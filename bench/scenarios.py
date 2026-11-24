@@ -1,0 +1,426 @@
+#!/usr/bin/env python3
+"""The benchmark scenarios, in one place.
+
+Each scenario is a named, versioned way of running one benchmark: the
+program and its arguments, its settings (an init.lua) and environment, and
+which numbers in what it prints are its measures. bench/run.sh, bench/compare
+and bench/nightly all run them from here. Change what a scenario does and
+its version goes up, so that bench/nightly does not set new numbers against
+old ones.
+
+    bench/scenarios.py list
+    bench/scenarios.py run [--build DIR] [--data DIR] NAME...
+
+`run` prints what each scenario's program prints (one JSON line a result,
+named by the scenario's label), as bench/run.sh writes it into its results.
+
+In a scenario's arguments, {data} is the folder of test files, {build} the
+build folder, {tmp} a scratch folder for the run and {size} the offscreen
+size. Its program is "blit", "launch" (blit_bench launch blit: a timed
+process start), "null" (the same for blit_null, an SDL program that draws
+nothing) or "core" (blit_bench run, the text core with no window).
+
+A measure is a dotted path into the program's JSON line ("frame_cpu_us.p50"),
+"value:NAME" for the value of a core line named NAME, or "stderr:REGEX" for
+the first group of the last match of REGEX in what the program said on
+stderr.
+"""
+import os
+import subprocess
+import sys
+
+SIZE = "2560x1600"
+
+# Settings, as init.lua files; {build} is the build folder (for the test
+# language server). Measure the defaults, except that no language server is
+# started (a real one working in the background would be measured along
+# with everything else), Vim's modes are off (the scenarios type, and typing
+# must type), and the tab bar, line numbers and indent lines are off, so that
+# a frame is the text view's alone and compares with earlier rounds.
+INITS = {
+    "bench": "blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\nblit.opt.editor.tab_bar = false\n"
+             "blit.opt.editor.line_numbers = false\nblit.opt.editor.indent_guides = false\n",
+    "full": "blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\n",
+    "modal": "blit.opt.lsp.enabled = false\nblit.opt.editor.modal = true\nblit.opt.editor.tab_bar = false\n"
+             "blit.opt.editor.line_numbers = false\nblit.opt.editor.indent_guides = false\n",
+    "lsp": 'blit.opt.lsp.servers.fake = { command = { "{build}/blit_fakelsp", "--utf8" }, languages = { "cpp" } }\n'
+           "blit.opt.editor.modal = false\n",
+    "lsp-quiet": 'blit.opt.lsp.servers.fake = { command = { "{build}/blit_fakelsp", "--utf8", "--quiet" }, languages = { "cpp" } }\n'
+                 "blit.opt.editor.modal = false\n",
+    # Everything on, as blit is used: a C++ file coloured by tree-sitter (when
+    # the cpp grammar is installed), the test language server attached and its
+    # diagnostics in, the tab bar, line numbers and indent lines, Vim's modes.
+    "everything": 'blit.opt.lsp.servers.fake = { command = { "{build}/blit_fakelsp", "--utf8" }, languages = { "cpp" } }\n',
+}
+
+
+class Measure:
+    def __init__(self, key, what, unit, higher=False):
+        self.key = key        # where the number is (see the top of this file)
+        self.what = what      # what it is, for tables: "a frame's CPU, p50"
+        self.unit = unit
+        self.higher = higher  # higher is better (else lower is)
+
+
+def frame_cpu():
+    return [Measure("frame_cpu_us.p50", "a frame's CPU, p50", "µs"),
+            Measure("frame_cpu_us.p99", "a frame's CPU, p99", "µs")]
+
+
+def gpu_fps():
+    return [Measure("fps_gpu_done", "frames a second, GPU done", "fps", higher=True)]
+
+
+class Scenario:
+    def __init__(self, name, version, title, args, measures, program="blit", init="bench", env=None,
+                 label=None, repeat=1, window=False, suite=True, default=False, nightly=True, needs=()):
+        self.name = name          # unique, what the tools are asked for by
+        self.version = version    # up by one whenever what it does changes
+        self.title = title        # what it does, for tables
+        self.args = args
+        self.measures = measures
+        self.program = program
+        self.init = init          # INITS' key, or None for no BLIT_INIT
+        self.env = env or {}
+        self.label = label        # the "bench" its JSON line is written with, when not the mode's own
+        self.repeat = repeat      # runs a round, their median the round's number
+        self.window = window      # opens a real window (not over ssh; not by default)
+        self.suite = suite        # one of bench/run.sh's
+        self.default = default    # run by bench/compare when no scenario is named
+        self.nightly = nightly and not window
+        self.needs = needs        # test files made on demand: "real", "wave"
+
+
+SCENARIOS = {}
+
+
+def add(*a, **k):
+    s = Scenario(*a, **k)
+    assert s.name not in SCENARIOS, s.name
+    SCENARIOS[s.name] = s
+
+
+def off(*args):
+    return ["--offscreen", "{size}", *args]
+
+
+# The text core, no window and no GPU (one line a result; bench/run.sh runs
+# these itself, with the rest of the files).
+add("core", 1, "The text core on the 100 MB C file", ["run", "{data}/code-100m.txt"], [
+    Measure("value:load_ms", "open", "ms"),
+    Measure("value:line_start_random_ns", "a random line's start", "ns"),
+    Measure("value:type_char_ns", "type a character", "ns"),
+    Measure("value:fill_frame_sequential_us", "a frame's cells", "µs"),
+], program="core", init=None, suite=False)
+
+# Frames, offscreen: drawn into a texture with no window.
+add("scroll", 1, "Scrolling the 100 MB C file", off("--bench", "scroll", "{data}/code-100m.txt"),
+    frame_cpu() + gpu_fps(), default=True)
+add("scroll_log", 1, "Scrolling the 1 GB log", off("--bench", "scroll", "{data}/log-1g.txt"), frame_cpu())
+add("scroll_utf8", 1, "Scrolling 16 MB of mixed-script UTF-8", off("--bench", "scroll", "{data}/utf8-16m.txt"), frame_cpu())
+add("select", 1, "Scrolling the 100 MB C file, all selected", off("--bench", "select", "{data}/code-100m.txt"), frame_cpu())
+add("jump", 1, "Jumping about the 1 GB log", off("--bench", "jump", "{data}/log-1g.txt"),
+    [Measure("fill_us.mean", "a frame's cells, mean", "µs")] + frame_cpu())
+add("hscroll", 1, "Scrolling the 1 GB log sideways", off("--bench", "hscroll", "{data}/log-1g.txt"),
+    frame_cpu(), default=True)
+add("hscroll_long", 1, "Scrolling along one 64 MB line", off("--bench", "hscroll", "--frames", "600", "{data}/longline-64m.txt"),
+    [Measure("fill_us.mean", "a frame's cells, mean", "µs")] + frame_cpu())
+add("hscroll_far", 1, "Scrolling 60 M columns into one 64 MB line",
+    off("--bench", "hscroll", "--frames", "300", "--col", "60000000", "{data}/longline-64m.txt"),
+    [Measure("fill_us.mean", "a frame's cells, mean", "µs")] + frame_cpu())
+add("type", 1, "Typing into the 100 MB C file", off("--bench", "type", "{data}/code-100m.txt"),
+    [Measure("step_us.mean", "an edit, mean", "µs")] + frame_cpu(), default=True)
+add("type_log", 1, "Typing into the 1 GB log", off("--bench", "type", "{data}/log-1g.txt"),
+    [Measure("step_us.mean", "an edit, mean", "µs")] + frame_cpu())
+# Typing as it arrives, a text event a frame through the real handlers:
+# without Vim, in Vim's Insert mode, and keys that are Normal-mode commands.
+add("keys", 1, "Keys into the 100 MB C file", off("--bench", "keys", "{data}/code-100m.txt"),
+    frame_cpu(), default=True)
+add("keys_insert", 1, "Keys in Vim's Insert mode", off("--bench", "keys", "--script", "text:i", "{data}/code-100m.txt"),
+    frame_cpu(), init="modal", label="keys_insert")
+add("keys_normal", 1, "Vim's Normal-mode motions", off("--bench", "keys", "{data}/code-100m.txt"),
+    frame_cpu(), init="modal", label="keys_normal", env={"BLIT_BENCH_KEYS": "wwwwwwwwjbbbbbbbbj"})
+# The same scroll with the tab bar, line numbers and indent lines on.
+add("scroll_full", 1, "Scrolling with the tab bar, numbers and indent lines", off("--bench", "scroll", "{data}/code-100m.txt"),
+    frame_cpu(), init="full", label="scroll_full")
+# And everything on: colours, the language server, the looks, Vim's modes.
+add("scroll_everything", 1, "Scrolling C++ with everything on",
+    off("--bench", "scroll", "--script", "ready;diag", "{data}/real-200k.cpp"),
+    frame_cpu(), init="everything", label="scroll_everything", needs=("real",))
+add("keys_everything", 1, "Keys into C++ with everything on",
+    off("--bench", "keys", "--script", "ready;diag;text:Go", "{data}/real-200k.cpp"),
+    frame_cpu(), init="everything", label="keys_everything", needs=("real",))
+# The window in four splits, three of them showing other files and standing still.
+add("scroll_4_splits", 1, "Scrolling in one of four splits",
+    off("--bench", "scroll", "--script",
+        "key:cmd+\\;open:src/font.cpp;key:cmd+shift+\\;open:src/render.cpp;key:cmd+alt+Left;"
+        "key:cmd+shift+\\;open:src/lsp.cpp;key:cmd+alt+Up", "{data}/code-100m.txt"),
+    frame_cpu(), init="full", label="scroll_4_splits", default=True)
+# GPU-bound throughput at the Mac display's full resolution.
+add("scroll_4k", 1, "Scrolling at 4608x2592", ["--offscreen", "4608x2592", "--bench", "scroll", "{data}/code-100m.txt"],
+    gpu_fps() + frame_cpu(), label="scroll_4k")
+# Typing with the test language server attached, and frames with every
+# kind of popup open.
+add("assist", 1, "Typing C++ with the test language server", off("--bench", "assist", "{data}/real-200k.cpp"),
+    frame_cpu(), init="lsp-quiet", needs=("real",))
+add("popups", 1, "Frames with every popup open", off("--bench", "popups", "{data}/real-200k.cpp"),
+    frame_cpu(), init="lsp", needs=("real",))
+
+# Not in bench/run.sh: what later rounds measured by hand.
+# Startup with no window: from exec to the first frame drawn offscreen.
+add("startup", 1, "Starting on the 1 MB C file, offscreen",
+    off("--bench", "startup", "{data}/code-1m.txt"),
+    [Measure("exec_to_first_frame_ms", "exec to the first frame", "ms"),
+     Measure("ms.first_frame_done", "main to the first frame", "ms")],
+    program="launch", repeat=5, suite=False, default=True)
+# Idle: three seconds of the main loop with nothing to do, after one to
+# settle. Nothing should be drawn, and nothing should wake it.
+add("idle", 1, "Three seconds idle, offscreen",
+    off("--shot", "{tmp}/idle.bmp", "--script", "imageframes:1000;imageframes:3000", "{data}/code-100m.txt"),
+    [Measure(r"stderr:(\d+) frames drawn", "frames drawn", "frames"),
+     Measure(r"stderr:woken (\d+) times", "wakes", "wakes")],
+    suite=False, default=True)
+# A terminal in front with a program pouring the 1 GB log into it, drawn as
+# the main loop takes in what has come before each frame.
+add("term_flood", 1, "A terminal taking in the 1 GB log",
+    off("--bench", "term", "--frames", "2000", "--script", "term;termwait:worker-00", "{data}/code-1m.txt"),
+    [Measure("step_us.mean", "taking in what came, mean", "µs")] + frame_cpu(),
+    env={"BLIT_TERM_SHELL": "exec cat {data}/log-1g.txt"}, label="term_flood", suite=False)
+# The wave tab on a million cycles of a clock, a 32-bit counter and a 16-bit
+# LFSR (a VCD written here, see make_wave): frames while it zooms or pans a
+# step a frame, and a step until every tile on show is sharp.
+add("wave_zoom", 1, "The wave tab zooming, a step a frame", off("--bench", "wavezoom", "{data}/wave-1m.vcd"),
+    frame_cpu() + [Measure(r"stderr:every tile sharp, ms: p50 ([\d.]+)", "a step to every tile sharp, p50", "ms")],
+    suite=False, needs=("wave",))
+add("wave_pan", 1, "The wave tab panning, a step a frame", off("--bench", "wavepan", "{data}/wave-1m.vcd"),
+    frame_cpu() + [Measure(r"stderr:every tile sharp, ms: p50 ([\d.]+)", "a page's pan to every tile sharp, p50", "ms")],
+    suite=False, needs=("wave",))
+
+# A real window, for a few seconds each (bench/run.sh's --no-window leaves
+# them out; bench/compare runs them only when named; never over ssh).
+add("startup_window", 1, "Starting on the 1 MB C file, in a window", ["--bench", "startup", "{data}/code-1m.txt"],
+    [Measure("exec_to_first_frame_ms", "exec to the first frame", "ms"), Measure("ms.sdl_init", "SDL_Init", "ms")],
+    program="launch", repeat=7, window=True)
+add("startup_window_log", 1, "Starting on the 1 GB log, in a window", ["--bench", "startup", "{data}/log-1g.txt"],
+    [Measure("exec_to_first_frame_ms", "exec to the first frame", "ms")], program="launch", repeat=3, window=True)
+add("startup_floor", 1, "Starting an SDL program that draws nothing", [],
+    [Measure("exec_to_first_frame_ms", "exec to the first frame", "ms")], program="null", repeat=7, window=True)
+add("keypress", 1, "A key press to the GPU done, in a window", ["--bench", "keypress", "{data}/code-100m.txt"],
+    [Measure("event_to_submit_us.p50", "event to submit, p50", "µs"),
+     Measure("event_to_gpu_done_us.p50", "event to the GPU done, p50", "µs")], window=True)
+add("scroll_window", 1, "Scrolling the 100 MB C file in a window", ["--bench", "scroll", "--frames", "2000", "{data}/code-100m.txt"],
+    frame_cpu(), window=True)
+add("pace", 1, "Frame pacing in a window", ["--bench", "pace", "{data}/code-100m.txt"],
+    [Measure("late_frames", "late frames", "frames"), Measure("frame_gap_ms.p99", "the gap between frames, p99", "ms")],
+    window=True)
+add("idle_window", 1, "Idle in a window", ["--bench", "idle", "{data}/code-100m.txt"],
+    [Measure("frames_drawn", "frames drawn", "frames"), Measure("cpu_percent", "CPU", "%")], window=True)
+
+# The order bench/run.sh writes them in (it runs the text core itself).
+SUITE_OFFSCREEN = ["assist", "popups", "scroll", "scroll_log", "scroll_utf8", "select", "jump", "hscroll", "hscroll_long",
+                   "hscroll_far", "type", "type_log", "keys", "keys_insert", "keys_normal", "scroll_full",
+                   "scroll_everything", "keys_everything", "scroll_4_splits", "scroll_4k"]
+SUITE_WINDOW = ["startup_window", "startup_window_log", "startup_floor", "keypress", "scroll_window", "pace", "idle_window"]
+
+GROUPS = {
+    "default": [s.name for s in SCENARIOS.values() if s.default],
+    "suite": SUITE_OFFSCREEN,
+    "suite_frames": [n for n in SUITE_OFFSCREEN if n not in ("assist", "popups")],
+    "offscreen": [s.name for s in SCENARIOS.values() if not s.window],
+    "nightly": [s.name for s in SCENARIOS.values() if s.nightly],
+    "window": [s.name for s in SCENARIOS.values() if s.window],
+}
+
+
+def expand(names):
+    """Scenario and group names to scenarios, in order, each once."""
+    out = []
+    for n in names:
+        for m in GROUPS.get(n, [n]):
+            if m not in SCENARIOS:
+                raise SystemExit("no scenario %r (bench/scenarios.py list names them)" % m)
+            if m not in out:
+                out.append(m)
+    return [SCENARIOS[m] for m in out]
+
+
+# ---------------------------------------------------------------- test files
+
+def make_wave(path, cycles=1_000_000):
+    """A VCD of a clock, a 32-bit counter and a 16-bit LFSR, written once."""
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write("$timescale 1ns $end\n$scope module top $end\n$var wire 1 ! clk $end\n"
+                "$var wire 32 \" count [31:0] $end\n$var wire 16 # lfsr [15:0] $end\n$upscope $end\n"
+                "$enddefinitions $end\n#0\n$dumpvars\n0!\nb0 \"\nb1 #\n$end\n")
+        lfsr = 1
+        chunk = []
+        for i in range(1, cycles + 1):
+            bit = ((lfsr >> 0) ^ (lfsr >> 2) ^ (lfsr >> 3) ^ (lfsr >> 5)) & 1
+            lfsr = (lfsr >> 1) | (bit << 15)
+            chunk.append("#%d\n1!\nb%s \"\nb%s #\n#%d\n0!\n" % (10 * i, format(i, "b"), format(lfsr, "b"), 10 * i + 5))
+            if len(chunk) == 20000:
+                f.write("".join(chunk))
+                chunk = []
+        f.write("".join(chunk))
+    os.replace(tmp, path)
+
+
+def prepare(data, build, names, src_root, log=sys.stderr):
+    """The test files the scenarios need, made when missing."""
+    os.makedirs(data, exist_ok=True)
+    bench = os.path.join(build, "blit_bench")
+    if not os.path.exists(os.path.join(data, "log-1g.txt")):
+        log.write("making the test files in %s (about 1.2 GB)\n" % data)
+        subprocess.run([bench, "gen", data], check=True, stdout=subprocess.DEVNULL)
+    needs = set(n for s in names for n in s.needs)
+    real = os.path.join(data, "real-200k.cpp")
+    if "real" in needs and not os.path.exists(real):
+        src = os.path.join(src_root, "src")
+        names = os.listdir(src)
+        parts = sorted(f for f in names if f.endswith(".cpp")) + sorted(f for f in names if f.endswith(".hpp"))
+        text = b"".join(open(os.path.join(src, f), "rb").read() for f in parts)
+        with open(real, "wb") as f:
+            f.write(text)
+    wave = os.path.join(data, "wave-1m.vcd")
+    if "wave" in needs and not os.path.exists(wave):
+        log.write("writing %s\n" % wave)
+        make_wave(wave)
+
+
+def write_inits(build):
+    """The init.lua files, in the build folder (they name its test server)."""
+    d = os.path.join(build, "bench-init")
+    os.makedirs(d, exist_ok=True)
+    for name, text in INITS.items():
+        p = os.path.join(d, name + ".lua")
+        body = text.replace("{build}", os.path.abspath(build))
+        if not os.path.exists(p) or open(p).read() != body:
+            with open(p, "w") as f:
+                f.write(body)
+    return d
+
+
+# ---------------------------------------------------------------- running
+
+def command(s, build, data, tmp):
+    build = os.path.abspath(build)
+    sub = {"{data}": data, "{build}": build, "{tmp}": tmp, "{size}": SIZE}
+
+    def fill(a):
+        for k, v in sub.items():
+            a = a.replace(k, v)
+        return a
+    args = [fill(a) for a in s.args]
+    blit, bench = os.path.join(build, "blit"), os.path.join(build, "blit_bench")
+    if s.program == "blit":
+        argv = [blit] + args
+    elif s.program == "launch":
+        argv = [bench, "launch", blit] + args
+    elif s.program == "null":
+        argv = [bench, "launch", os.path.join(build, "blit_null")] + args
+    elif s.program == "core":
+        argv = [bench] + args
+    else:
+        raise ValueError(s.program)
+    env = dict(os.environ)
+    env.pop("BLIT_INIT", None)
+    if s.init:
+        env["BLIT_INIT"] = os.path.join(write_inits(build), s.init + ".lua")
+    for k, v in s.env.items():
+        env[k] = fill(v)
+    return argv, env
+
+
+def run_once(s, build, data, tmp, cwd, timeout=900):
+    """Runs a scenario once: (its JSON lines, as text, relabelled; its stderr)."""
+    argv, env = command(s, build, data, tmp)
+    os.makedirs(tmp, exist_ok=True)
+    p = subprocess.run(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+    out, err = p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
+    if p.returncode != 0:
+        raise RuntimeError("%s exited with %d: %s" % (s.name, p.returncode, (err or out).strip()[-600:]))
+    lines = [ln for ln in out.splitlines() if ln.startswith("{")]
+    if s.label:
+        lines = [relabel(ln, s.label) for ln in lines]
+    return lines, err
+
+
+def relabel(line, label):
+    import re
+    return re.sub(r'"bench":"[^"]*"', '"bench":"%s"' % label, line, count=1)
+
+
+def measures_of(s, lines, err):
+    """{measure key: number} from one run's output."""
+    import json
+    import re
+    rows = [json.loads(ln) for ln in lines]
+    out = {}
+    for m in s.measures:
+        v = None
+        if m.key.startswith("stderr:"):
+            found = re.findall(m.key[len("stderr:"):], err)
+            if found:
+                v = float(found[-1])
+        elif m.key.startswith("value:"):
+            name = m.key[len("value:"):]
+            for r in rows:
+                if r.get("bench") == name and "value" in r:
+                    v = float(r["value"])
+        else:
+            for r in rows:
+                x = r
+                for part in m.key.split("."):
+                    x = x.get(part) if isinstance(x, dict) else None
+                if isinstance(x, (int, float)) and not isinstance(x, bool):
+                    v = float(x)
+        if v is None:
+            raise RuntimeError("%s: no %s in what it printed" % (s.name, m.key))
+        out[m.key] = v
+    return out
+
+
+def main(argv):
+    import argparse
+    import tempfile
+    ap = argparse.ArgumentParser(description="The benchmark scenarios: list them, or run some and print their results.")
+    sub = ap.add_subparsers(dest="cmd")
+    sub.add_parser("list")
+    r = sub.add_parser("run")
+    r.add_argument("--build", default=os.environ.get("BLIT_BUILD", "build-bench"))
+    r.add_argument("--data", default="bench/data")
+    r.add_argument("names", nargs="+")
+    a = ap.parse_args(argv)
+    if a.cmd == "list":
+        for name, s in SCENARIOS.items():
+            tags = [t for t, on in (("window", s.window), ("default", s.default), ("run.sh", s.suite and s.name in SUITE_OFFSCREEN + SUITE_WINDOW)) if on]
+            print("%-20s v%d  %s%s" % (name, s.version, s.title, "  [" + ", ".join(tags) + "]" if tags else ""))
+        print()
+        for g, names in GROUPS.items():
+            print("%-10s %s" % (g, " ".join(names)))
+        return 0
+    if a.cmd != "run":
+        ap.print_help()
+        return 2
+    root = os.getcwd()
+    data = os.path.abspath(a.data)
+    chosen = expand(a.names)
+    prepare(data, a.build, chosen, root)
+    tmp = tempfile.mkdtemp(prefix="blit-bench-")
+    status = 0
+    for s in chosen:
+        for _ in range(s.repeat):
+            try:
+                lines, err = run_once(s, a.build, data, tmp, root)
+            except (RuntimeError, subprocess.TimeoutExpired) as e:
+                sys.stderr.write("%s\n" % e)
+                status = 1
+                break
+            for ln in lines:
+                print(ln, flush=True)
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
