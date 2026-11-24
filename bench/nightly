@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""The nightly trend: the latest main built, measured, kept, and set against
+the nights before it.
+
+    bench/nightly [--rounds N] [--remote origin] [--branch main] [SCENARIO...]
+
+Meant for the Arch box, from a clone of blit there. It fetches the branch,
+exports and builds its tip in ~/.cache/blit-bench/ (as bench/compare does;
+a commit built before is reused), runs the scenarios (that commit's own
+bench/scenarios.py, its "nightly" group when none is named: everything with
+no window) N rounds, and appends the night to
+~/.local/share/blit-bench/history.jsonl, with each measure's median and its
+N numbers. The test files are kept in ~/.local/share/blit-bench/data.
+
+Then each measure is set against the same measure (same machine, same
+scenario version) on the last 14 nights: when tonight's median is past the
+worst of those, and further from their median than three times their
+spread (the median absolute deviation, scaled to a standard deviation) and
+2%, it prints a regression notice, and exits with 3. Improvements past the
+noise the same way are printed too. Fewer than 5 nights: nothing is judged.
+
+It installs nothing itself: a cron line runs it (see BENCH.md).
+"""
+import argparse
+import datetime
+import fcntl
+import importlib.util
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True  # (no __pycache__ in the repository)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import benchlib as L  # noqa: E402
+
+TRAIL = 14
+LEAST = 5
+
+
+def share_dir():
+    d = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "blit-bench")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def load_scenarios(src):
+    """The measured commit's own scenarios, or this checkout's when it has none."""
+    path = os.path.join(src, "bench", "scenarios.py")
+    if not os.path.exists(path):
+        import scenarios
+        return scenarios
+    spec = importlib.util.spec_from_file_location("scenarios_at_rev", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def judge(history, tonight, host):
+    """[(kind, text)] for each measure past the noise of the trailing nights."""
+    notes = []
+    for key, now in tonight["results"].items():
+        past = [h["results"][key] for h in history
+                if h.get("host") == host and key in h.get("results", {})
+                and h["results"][key].get("version") == now["version"]][-TRAIL:]
+        if len(past) < LEAST:
+            continue
+        meds = [p["median"] for p in past]
+        mid = L.median(meds)
+        spread = 1.4826 * L.median([abs(x - mid) for x in meds])
+        tol = max(3 * spread, 0.02 * abs(mid))
+        x = now["median"]
+        higher = now.get("higher", False)
+        worse = (x < min(meds) and x < mid - tol) if higher else (x > max(meds) and x > mid + tol)
+        better = (x > max(meds) and x > mid + tol) if higher else (x < min(meds) and x < mid - tol)
+        if worse or better:
+            change = (x - mid) / mid * 100 if mid else float("inf")
+            notes.append(("regression" if worse else "improvement",
+                          "%s, %s: %s %s against %s (%+.1f%%; the last %d nights %s to %s)" % (
+                              now["title"], now["what"], L.fmt(x), now["unit"], L.fmt(mid), change, len(past),
+                              L.fmt(min(meds)), L.fmt(max(meds)))))
+    return notes
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="bench/nightly", description=__doc__.split("\n\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n\n", 2)[2])
+    ap.add_argument("scenarios", nargs="*")
+    ap.add_argument("--rounds", type=int, default=3)
+    ap.add_argument("--remote", default="origin")
+    ap.add_argument("--branch", default="main")
+    ap.add_argument("--no-fetch", action="store_true", help="measure what was fetched last")
+    ap.add_argument("--rev", help="measure this revision instead of the branch's tip (nothing fetched)")
+    ap.add_argument("--history", help="the kept history (default ~/.local/share/blit-bench/history.jsonl)")
+    ap.add_argument("--data", help="the test files (default ~/.local/share/blit-bench/data)")
+    ap.add_argument("--cxx", help="the compiler (default g++-16 or g++)")
+    a = ap.parse_args()
+
+    share = share_dir()
+    lock = open(os.path.join(share, "nightly.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        raise SystemExit("another bench/nightly is running")
+    repo = L.repo_root()
+    L.linux_env()
+    ok, power_note = L.power()
+    if not ok:
+        raise SystemExit("not measuring tonight: " + power_note)
+    started = datetime.datetime.now().astimezone()
+    if not a.no_fetch and not a.rev:
+        if subprocess.run(["git", "-C", repo, "fetch", "--quiet", a.remote, a.branch]).returncode != 0:
+            raise SystemExit("could not fetch %s %s" % (a.remote, a.branch))
+    rev = L.Rev(repo, a.rev or "%s/%s" % (a.remote, a.branch))
+    L.say("%s: %s %s" % (started.strftime("%Y-%m-%d %H:%M"), rev.short, rev.subject))
+    idle_load = L.load()
+    if L.build(rev, a.cxx):
+        L.settle(idle_load)
+    S = load_scenarios(rev.src)
+    chosen = [s for s in S.expand(a.scenarios or ["nightly"]) if not s.window]
+    data = os.path.abspath(a.data) if a.data else os.path.join(share, "data")
+    S.prepare(data, rev.build, chosen, rev.src)
+    tmp = tempfile.mkdtemp(prefix="blit-nightly-")
+
+    values, failed, loads, driver = {}, {}, [L.load()], None
+    for r in range(a.rounds):
+        loads.append(L.load())
+        L.say("round %d of %d (load average %.1f)" % (r + 1, a.rounds, loads[-1]))
+        for sc in chosen:
+            if sc.name in failed:
+                continue
+            per = {}
+            try:
+                for _ in range(sc.repeat):
+                    lines, err = S.run_once(sc, rev.build, data, tmp, rev.src)
+                    for k, v in S.measures_of(sc, lines, err).items():
+                        per.setdefault(k, []).append(v)
+                    if lines and driver is None:
+                        driver = json.loads(lines[0]).get("driver")
+            except (RuntimeError, subprocess.TimeoutExpired) as e:
+                failed[sc.name] = str(e).splitlines()[0][:300]
+                continue
+            for k, v in per.items():
+                values.setdefault((sc.name, k), []).append(L.median(v))
+    loads.append(L.load())
+
+    results = {}
+    for sc in chosen:
+        for m in sc.measures:
+            v = values.get((sc.name, m.key))
+            if not v:
+                continue
+            results["%s/%s" % (sc.name, m.key)] = {
+                "version": sc.version, "title": sc.title, "what": m.what, "unit": m.unit, "higher": m.higher,
+                "median": L.median(v), "values": v}
+    host = socket.gethostname()
+    tonight = {"date": started.isoformat(timespec="seconds"), "host": host, "sha": rev.sha, "subject": rev.subject,
+               "machine": L.machine(), "driver": driver, "power": power_note, "load": [min(loads), max(loads)],
+               "rounds": a.rounds, "results": results, "failed": failed}
+    path = a.history or os.path.join(share, "history.jsonl")
+    history = []
+    if os.path.exists(path):
+        for line in open(path):
+            line = line.strip()
+            if line:
+                try:
+                    history.append(json.loads(line))
+                except ValueError:
+                    pass
+    with open(path, "a") as f:
+        f.write(json.dumps(tonight) + "\n")
+
+    print("%s %s %s; %d rounds; load average %.1f to %.1f; kept in %s" % (
+        started.strftime("%Y-%m-%d"), rev.short, rev.subject, a.rounds, min(loads), max(loads), path))
+    width = max([len(r["title"] + ", " + r["what"]) for r in results.values()] + [10])
+    for key, r in results.items():
+        print("  %-*s %12s %s" % (width, r["title"] + ", " + r["what"], L.fmt(r["median"]), r["unit"]))
+    for name, why in failed.items():
+        print("  %s: not measured (%s)" % (name, why))
+    notes = judge(history, tonight, host)
+    for kind, text in notes:
+        print("%s: %s" % (kind.upper() if kind == "regression" else kind, text))
+    nights = len([h for h in history if h.get("host") == host]) + 1
+    if nights < LEAST:
+        print("(%d night%s kept: trends are judged from %d)" % (nights, "" if nights == 1 else "s", LEAST))
+    elif not notes:
+        print("No change past the noise of the last nights.")
+    return 3 if any(k == "regression" for k, _ in notes) else 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)

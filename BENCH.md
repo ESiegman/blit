@@ -41,9 +41,10 @@ There are two kinds of benchmark:
 which is handy while changing something.
 
 Settings for the benchmarks are `init.lua` files (`BLIT_INIT` names one);
-`bench/run.sh` writes them into `bench/data`, among them `everything.lua`,
-with which `scroll_everything` and `keys_everything` run as blit is used:
-a C++ file in colour, the test language server attached, the looks.
+`bench/scenarios.py` writes them into the build's `bench-init` folder,
+among them `everything.lua`, with which `scroll_everything` and
+`keys_everything` run as blit is used: a C++ file in colour, the test
+language server attached, the looks.
 
 `blit_bench tree DIR [words]` times the finder on a real folder: reading
 it, finding names in it, and searching its files for each word given.
@@ -54,6 +55,49 @@ says whether something got slower; this says where the time is. (`leaks
 --atExit -- ./build-bench/blit ...` and `vmmap --summary PID` are the other
 two tools used below. `xctrace` needs the full Xcode, which this machine does
 not have.)
+
+### Before and after: `bench/compare`
+
+A round's before and after is one command:
+
+```bash
+bench/compare main work                        # the default scenarios, four rounds
+bench/compare 28af624 205bcee scroll wave_pan --rounds 6 --title "a hidden animation's timer let go"
+bench/compare HEAD~1 HEAD suite --out /tmp/round.md
+```
+
+Each revision (or `work`, the working tree as it is) is exported with `git
+archive` into `~/.cache/blit-bench/` and built there with the flags above; a
+commit built once is reused. On a Mac it refuses to measure on battery or in
+Low Power Mode (some 45% slower). Each scenario runs once on each build to
+warm up, then the rounds turn about, the order swapped each round. For each
+measure it prints the two medians, the change, and a Mann–Whitney U test's
+verdict on the rounds (better, worse, or no change past the noise; with
+fewer than four rounds the test can never say more than "no change"), then
+a draft of the round for this file: the machine, power, load average,
+rounds and table. The draft goes to stdout or `--out FILE`; only `--write`
+puts it in here. Raw results are kept in `~/.cache/blit-bench/runs/`.
+
+The scenarios are defined in one place, `bench/scenarios.py`, each named
+and versioned with its arguments, settings and measures; `bench/scenarios.py
+list` names them and their groups (`default`, `suite`, `offscreen`,
+`window`). `bench/run.sh` runs its frame and window scenarios from there.
+Beyond the suite: `startup` (offscreen, exec to the first frame), `idle`
+(three seconds offscreen: frames drawn and wakes), `term_flood` (a terminal
+taking in the 1 GB log), `wave_zoom` and `wave_pan` (the wave tab on a VCD
+of a million cycles, written into `bench/data` on first use) and `core`
+(the text core).
+
+`bench/nightly` is the same machinery for the Arch box's trend: run from a
+clone there, it fetches `main`, builds and measures it, appends the night to
+`~/.local/share/blit-bench/history.jsonl` and prints a notice (and exits 3)
+when a measure has moved past the noise of the last fourteen nights. It is
+not installed; with a clone at `~/blit` on the box, this would run it each
+night:
+
+```bash
+mkdir -p ~/.local/share/blit-bench && (crontab -l 2>/dev/null; echo '0 4 * * * $HOME/blit/bench/nightly >>$HOME/.local/share/blit-bench/nightly.log 2>&1') | crontab -
+```
 
 ## Where it stands
 
