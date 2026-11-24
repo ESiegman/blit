@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Measures one revision against another, turn about, and drafts BENCH.md's round.
+
+    bench/compare BEFORE AFTER [SCENARIO...] [--rounds N] [--title T]
+                  [--out FILE | --write] [--alpha A] [--cxx G++]
+
+BEFORE and AFTER are git revisions, or "work" for the working tree as it is.
+Each is exported (git archive) into ~/.cache/blit-bench/ and built there with
+the benchmarks' flags (Debug, compiled like a release); a revision built
+before is reused. On a Mac it refuses to run on battery or in Low Power Mode.
+Then each scenario (bench/scenarios.py; "default" when none is named, or a
+group: suite, offscreen, window) runs once on each build to warm up, and
+then N rounds turn about, the order swapped each round. Per measure: the
+medians, the change, and a Mann–Whitney U test's verdict on the N numbers of
+each side: better or worse past the noise, or no change past it.
+
+The draft round goes to stdout (or --out FILE); --write also puts it into
+BENCH.md, before "Tried and dropped". Raw results are kept in
+~/.cache/blit-bench/runs/.
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import textwrap
+
+sys.dont_write_bytecode = True  # (no __pycache__ in the repository)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import benchlib as L  # noqa: E402
+import scenarios as S  # noqa: E402
+
+
+def parse():
+    ap = argparse.ArgumentParser(prog="bench/compare", description=__doc__.split("\n\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n\n", 2)[2])
+    ap.add_argument("before")
+    ap.add_argument("after")
+    ap.add_argument("scenarios", nargs="*", help="scenario or group names (bench/scenarios.py list)")
+    ap.add_argument("--rounds", type=int, default=4, help="rounds turn about (default 4)")
+    ap.add_argument("--alpha", type=float, default=0.05, help="the test's level (default 0.05)")
+    ap.add_argument("--title", help="the round's title (default: AFTER's subject)")
+    ap.add_argument("--out", help="write the draft round to this file, not stdout")
+    ap.add_argument("--write", action="store_true", help="put the draft round into BENCH.md")
+    ap.add_argument("--no-warmup", action="store_true", help="no first run on each build left out")
+    ap.add_argument("--cxx", help="the compiler (default: Homebrew's g++-16 on a Mac, else g++-16 or g++)")
+    ap.add_argument("--data", help="the test files (default: the main checkout's bench/data)")
+    ap.add_argument("--force", action="store_true", help="measure even on battery or in Low Power Mode")
+    return ap.parse_args()
+
+
+def run(sc, rev, data, tmp, cwd):
+    """One run's worth of numbers: the median over the scenario's repeats."""
+    per = {}
+    raw = []
+    for _ in range(sc.repeat):
+        lines, err = S.run_once(sc, rev.build, data, tmp, cwd)
+        for k, v in S.measures_of(sc, lines, err).items():
+            per.setdefault(k, []).append(v)
+        raw += lines
+    return {k: L.median(v) for k, v in per.items()}, raw
+
+
+def main():
+    a = parse()
+    if a.rounds < 1:
+        raise SystemExit("--rounds must be 1 or more")
+    repo = L.repo_root(os.getcwd())
+    L.linux_env()
+    chosen = S.expand(a.scenarios or ["default"])
+    if os.environ.get("SSH_CONNECTION") and any(s.window for s in chosen):
+        raise SystemExit("window scenarios need a display, and this is an ssh session")
+    ok, power_note = L.power()
+    if not ok and not a.force:
+        raise SystemExit("not measuring: " + power_note)
+    if L.smallest_p(a.rounds, a.rounds) >= a.alpha:
+        L.say("note: with %d rounds the test can never pass %.2f (its smallest p is %.2f): every verdict will be "
+              "\"no change\"; use --rounds 4 or more for a verdict" % (a.rounds, a.alpha, L.smallest_p(a.rounds, a.rounds)))
+
+    before, after = L.Rev(repo, a.before), L.Rev(repo, a.after)
+    idle_load = L.load()
+    built = [L.build(rev, a.cxx) for rev in (before, after)]
+    if any(built):
+        L.settle(idle_load)
+    data = os.path.abspath(a.data) if a.data else L.data_dir(repo)
+    S.prepare(data, after.build, chosen, repo)
+    tmp = tempfile.mkdtemp(prefix="blit-compare-")
+    # Every run in the same folder (the repository's own), so that what a
+    # scenario opens there is the same file for both.
+    cwd = repo
+
+    numbers = {s.name: {"before": {}, "after": {}} for s in chosen}
+    failed = {}
+    rawlog = []
+    loads = [L.load()]
+    driver = None
+    sides = (("before", before), ("after", after))
+    if not a.no_warmup:
+        L.say("warming up: each scenario once on each build")
+        for sc in chosen:
+            for side, rev in sides:
+                try:
+                    run(sc, rev, data, tmp, cwd)
+                except (RuntimeError, subprocess.TimeoutExpired) as e:
+                    failed.setdefault(sc.name, "%s: %s" % (side, e))
+    for r in range(a.rounds):
+        loads.append(L.load())
+        L.say("round %d of %d (load average %.1f)" % (r + 1, a.rounds, loads[-1]))
+        order = sides if r % 2 == 0 else sides[::-1]
+        for sc in chosen:
+            if sc.name in failed:
+                continue
+            for side, rev in order:
+                try:
+                    vals, raw = run(sc, rev, data, tmp, cwd)
+                except (RuntimeError, subprocess.TimeoutExpired) as e:
+                    failed[sc.name] = "%s: %s" % (side, e)
+                    break
+                for k, v in vals.items():
+                    numbers[sc.name][side].setdefault(k, []).append(v)
+                for ln in raw:
+                    rawlog.append(json.dumps({"side": side, "rev": rev.sha or "work", "round": r + 1, "result": json.loads(ln)}))
+                    if driver is None:
+                        driver = json.loads(ln).get("driver")
+    loads.append(L.load())
+
+    rows = []
+    for sc in chosen:
+        if sc.name in failed:
+            continue
+        for m in sc.measures:
+            b, f = numbers[sc.name]["before"].get(m.key, []), numbers[sc.name]["after"].get(m.key, [])
+            if not b or not f:
+                continue
+            v, p, change = L.verdict(b, f, m.higher, a.alpha)
+            rows.append((sc, m, L.median(b), L.median(f), change, p, v))
+
+    runs = os.path.join(L.cache_dir(), "runs")
+    os.makedirs(runs, exist_ok=True)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    kept = os.path.join(runs, "%s-%s-%s.jsonl" % (stamp, before.key, after.key))
+    with open(kept, "w") as f:
+        f.write("\n".join(rawlog) + ("\n" if rawlog else ""))
+
+    # The table, for the terminal.
+    print("%s against %s, %d round%s turn about; %s; load average %.1f to %.1f" % (
+        after.name(), before.name(), a.rounds, "" if a.rounds == 1 else "s", power_note[0].lower() + power_note[1:], min(loads), max(loads)))
+    width = max([len("%s %s (%s)" % (sc.name, m.what, m.unit)) for sc, m, *_ in rows] + [10])
+    print("%-*s %12s %12s %8s %7s  %s" % (width, "", "before", "after", "change", "p", "verdict"))
+    for sc, m, mb, ma, change, p, v in rows:
+        print("%-*s %12s %12s %8s %7.3f  %s" % (width, sc.name + " " + m.what + " (" + m.unit + ")", L.fmt(mb), L.fmt(ma),
+                                                 "%+.1f%%" % change, p, {"same": "no change past the noise"}.get(v, v)))
+    for name, why in failed.items():
+        print("%s: not measured (%s)" % (name, why.splitlines()[0][:200]))
+    print("raw results: %s" % kept)
+
+    text = draft(a, repo, before, after, chosen, rows, failed, power_note, loads, driver)
+    if a.out:
+        with open(a.out, "w") as f:
+            f.write(text)
+        L.say("draft round written to %s" % a.out)
+    else:
+        print()
+        print(text, end="")
+    if a.write:
+        insert(repo, text)
+
+
+def draft(a, repo, before, after, chosen, rows, failed, power_note, loads, driver):
+    bench_md = os.path.join(repo, "BENCH.md")
+    last = 0
+    if os.path.exists(bench_md):
+        for n in re.findall(r"^### Round (\d+)", open(bench_md).read(), re.M):
+            last = max(last, int(n))
+    title = a.title or after.subject
+    m = L.machine()
+    sizes = sorted(set(arg for s in chosen for arg in s.args[1:2] if s.args[:1] == ["--offscreen"]))
+    sizes = [S.SIZE if x == "{size}" else x for x in sizes]
+    api, _, card = (driver or "").partition(" (")
+    api = {"metal": "Metal", "vulkan": "Vulkan"}.get(api, api or "?")
+    where = "%s (%s, %s)" % (m["where"], api, card.rstrip(")") or m["cpu"]) if driver else "%s (%s)" % (m["where"], m["cpu"])
+    lo, hi = min(loads), max(loads)
+    load = "%.0f" % lo if round(lo) == round(hi) else "%.0f to %.0f" % (lo, hi)
+    p = []
+    wrap = lambda t: textwrap.fill(t, 74, break_on_hyphens=False) + "\n"
+    p.append("### Round %d: %s\n\n" % (last + 1, title))
+    p.append(wrap("%s, %s's load average %s, so within this sitting only. Debug builds with Release's flags, "
+                  "%s against %s, turn about (`bench/compare`), %s, medians of %s:" % (
+                      power_note, m["where"], load, after.label(), before.label(),
+                      ("at %s offscreen on " % " and ".join(sizes) if sizes else "on ") + where, L.words(a.rounds) + (" round" if a.rounds == 1 else " rounds"))) + "\n")
+    p.append("| | before | after | change | |\n|---|---:|---:|---:|---|\n")
+    for sc, m_, mb, ma, change, pv, v in rows:
+        p.append("| %s: %s (%s) | %s | %s | %+.1f%% | %s |\n" % (
+            sc.title, m_.what, m_.unit, L.fmt(mb), L.fmt(ma), change, {"same": ""}.get(v, v)))
+    p.append("\n")
+    better = ["%s, %s (%+.1f%%)" % (sc.title.lower(), m_.what, c) for sc, m_, _, _, c, _, v in rows if v == "better"]
+    worse = ["%s, %s (%+.1f%%)" % (sc.title.lower(), m_.what, c) for sc, m_, _, _, c, _, v in rows if v == "worse"]
+    if not better and not worse:
+        p.append("No change past the noise.\n")
+    else:
+        if better:
+            p.append(wrap("Better past the noise: %s." % "; ".join(better)))
+        if worse:
+            p.append(wrap("Worse past the noise: %s." % "; ".join(worse)))
+        p.append("The rest: no change past the noise.\n" if len(better) + len(worse) < len(rows) else "")
+    for name, why in failed.items():
+        p.append("\n" + wrap("%s was not measured: %s" % (S.SCENARIOS[name].title, why.splitlines()[0][:200])))
+    return "".join(p)
+
+
+def insert(repo, text):
+    path = os.path.join(repo, "BENCH.md")
+    body = open(path).read()
+    mark = "### Tried and dropped"
+    at = body.find(mark)
+    if at < 0:
+        body = body.rstrip("\n") + "\n\n" + text
+    else:
+        body = body[:at] + text + "\n" + body[at:]
+    with open(path, "w") as f:
+        f.write(body)
+    L.say("the round is in %s" % path)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(130)
