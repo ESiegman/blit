@@ -505,7 +505,7 @@ if(BLIT_DEV)
     # How far a flash or an FPGA's load has got, from the engines' output replayed (tests/replay.sh).
     add_test(NAME progress COMMAND sh ${CMAKE_SOURCE_DIR}/tests/progress.sh $<TARGET_FILE:blit>)
     # Engines run with no terminal tab, here and there (tests/fake-ssh.sh): lines, JSON lines, a time limit, a cancel, which.
-    add_test(NAME engine COMMAND sh ${CMAKE_SOURCE_DIR}/tests/engine.sh $<TARGET_FILE:blit>)
+    blit_drive_test(engine)
     add_test(NAME problems COMMAND sh ${CMAKE_SOURCE_DIR}/tests/problems.sh $<TARGET_FILE:blit>)
     add_test(NAME markdown COMMAND sh ${CMAKE_SOURCE_DIR}/tests/markdown.sh $<TARGET_FILE:blit>)
     # A notebook's view beside its script (skipped with no python3 to write the notebooks).
