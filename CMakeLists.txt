@@ -524,7 +524,7 @@ if(BLIT_DEV)
     add_test(NAME keys COMMAND sh ${CMAKE_SOURCE_DIR}/tests/keys.sh $<TARGET_FILE:blit>)
     add_test(NAME debug COMMAND sh ${CMAKE_SOURCE_DIR}/tests/debug.sh $<TARGET_FILE:blit>)
     # The probe and port picker: USB devices named, the board object written, here and on another machine.
-    add_test(NAME probes COMMAND sh ${CMAKE_SOURCE_DIR}/tests/probes.sh $<TARGET_FILE:blit>)
+    blit_drive_test(probes)
     # Flashing: each tool's command line, its progress, only if changed, the chord, the Boards view, here and on another machine.
     add_test(NAME flash COMMAND sh ${CMAKE_SOURCE_DIR}/tests/flash.sh $<TARGET_FILE:blit>)
     # Boards on the debug door: each preset, F5 flashing first and running to main, attaching; against QEMU's Cortex-M3.
