@@ -17,6 +17,7 @@
 #include "picture.h"
 #include "qos.hpp"
 #include "remote.hpp"
+#include "wake.hpp"
 #endif
 
 namespace blit {
@@ -471,10 +472,7 @@ void App::start_syntax(u64 first_line, bool at_launch) {
         so.compile = *mode == 'p' ? SyntaxOptions::kPartsOnly : SyntaxOptions::kWholeOnly;
 #endif
     pane_->doc->syntax.set_notify([] {  // on the worker thread: wake the event loop
-        SDL_Event ev{};
-        ev.type = SDL_EVENT_USER;
-        ev.user.code = 3;
-        SDL_PushEvent(&ev);
+        post_wake(Wake::kSyntax);
     });
     const std::string& chosen = pane_->doc->lang;  // (one chosen from the status bar, over the file's name)
     if (!pane_->doc->syntax.attach(pane_->doc->ed.buf, chosen.empty() ? Syntax::language_for(pane_->doc->ed.path, first, cfg_.grammars) : chosen == "-" ? std::string() : chosen, so)) return;
@@ -511,10 +509,7 @@ void App::want_grammars() {
         if (g && grammar_state(*g) == GrammarState::kInstalled) continue;
         if (!asked) {
             grammars_.set_notify([] {  // on the installer's thread: wake the event loop
-                SDL_Event ev{};
-                ev.type = SDL_EVENT_USER;
-                ev.user.code = 5;
-                SDL_PushEvent(&ev);
+                post_wake(Wake::kGrammar);
             });
             asked = true;
         }
@@ -569,10 +564,7 @@ void App::grammar_install() {
     if (!g || g->repo.empty()) return notify("No grammar is known for " + name, 1);
     if (!grammar_missing() && grammar_state(*g) == GrammarState::kInstalled) return notify("The " + name + " grammar is installed");
     grammars_.set_notify([] {  // on the installer's thread: wake the event loop
-        SDL_Event ev{};
-        ev.type = SDL_EVENT_USER;
-        ev.user.code = 5;
-        SDL_PushEvent(&ev);
+        post_wake(Wake::kGrammar);
     });
     grammars_.forgive();  // (one that failed before may be tried again)
     grammars_.request(list, g->name);
@@ -1350,10 +1342,7 @@ void App::measure_widest() {
         if (stop.stop_requested()) return;
         doc->measured_cols = cols;
         doc->measured = true;
-        SDL_Event ev{};
-        ev.type = SDL_EVENT_USER;
-        ev.user.code = 8;
-        SDL_PushEvent(&ev);
+        post_wake(Wake::kWidest);
     });
 }
 
@@ -1951,140 +1940,140 @@ void App::handle_event(const SDL_Event& e) {
             break;
         case SDL_EVENT_USER: {
 #if BLIT_DEV
-            if (e.user.code == 99) {  // benchmark timer
+            if (e.user.code == static_cast<Sint32>(Wake::kBench)) {  // benchmark timer
                 running_ = false;
                 break;
             }
 #endif
-            if (e.user.code == 3) {  // the syntax worker has new colours
+            if (e.user.code == static_cast<Sint32>(Wake::kSyntax)) {  // the syntax worker has new colours
                 dirty_ = true;
                 break;
             }
-            if (e.user.code == 4) {  // the language server has sent something
+            if (e.user.code == static_cast<Sint32>(Wake::kLsp)) {  // the language server has sent something
                 sync_lsp();
                 break;
             }
-            if (e.user.code == 5) {  // a grammar has finished installing, or failed to
+            if (e.user.code == static_cast<Sint32>(Wake::kGrammar)) {  // a grammar has finished installing, or failed to
                 sync_grammars();
                 break;
             }
-            if (e.user.code == 6) {  // the file tree has read a folder
+            if (e.user.code == static_cast<Sint32>(Wake::kTree)) {  // the file tree has read a folder
                 sync_panel();
                 break;
             }
-            if (e.user.code == 10) {  // the worker that finds files and text has something
+            if (e.user.code == static_cast<Sint32>(Wake::kFind)) {  // the worker that finds files and text has something
                 find_sync();
                 break;
             }
-            if (e.user.code == 11) {  // a program a script started has said something, or ended
+            if (e.user.code == static_cast<Sint32>(Wake::kScript)) {  // a program a script started has said something, or ended
                 script_jobs();
                 break;
             }
-            if (e.user.code == 9) {  // git has finished something
+            if (e.user.code == static_cast<Sint32>(Wake::kGit)) {  // git has finished something
                 sync_git();
                 break;
             }
-            if (e.user.code == 8) {  // a file's widest line has been found
+            if (e.user.code == static_cast<Sint32>(Wake::kWidest)) {  // a file's widest line has been found
                 take_measured();
                 break;
             }
-            if (e.user.code == 12) {  // a connection to another machine, or a file from one, has news
+            if (e.user.code == static_cast<Sint32>(Wake::kRemote)) {  // a connection to another machine, or a file from one, has news
                 remote_sync();
                 break;
             }
-            if (e.user.code == 13) {  // a recording of a program has news (or has run a while longer)
+            if (e.user.code == static_cast<Sint32>(Wake::kProfile)) {  // a recording of a program has news (or has run a while longer)
                 prof_sync();
                 break;
             }
-            if (e.user.code == 14) {  // a terminal's program has written something, or ended
+            if (e.user.code == static_cast<Sint32>(Wake::kTerm)) {  // a terminal's program has written something, or ended
                 term_sync();
                 break;
             }
-            if (e.user.code == 15) {  // the debugger has said something
+            if (e.user.code == static_cast<Sint32>(Wake::kDebug)) {  // the debugger has said something
                 debug_sync();
                 break;
             }
-            if (e.user.code == 16) {  // what the working folder builds with has been found
+            if (e.user.code == static_cast<Sint32>(Wake::kBuild)) {  // what the working folder builds with has been found
                 build_sync();
                 break;
             }
-            if (e.user.code == 40) {  // a VUID's statement has been read from validusage.json
+            if (e.user.code == static_cast<Sint32>(Wake::kValidUsage)) {  // a VUID's statement has been read from validusage.json
                 valid_usage_sync();
                 break;
             }
-            if (e.user.code == 25) {  // something changed on disk in the folder worked in
+            if (e.user.code == static_cast<Sint32>(Wake::kWatch)) {  // something changed on disk in the folder worked in
                 watch_take();
                 break;
             }
-            if (e.user.code == 24) {  // the spelling of the words on show has been checked
+            if (e.user.code == static_cast<Sint32>(Wake::kSpell)) {  // the spelling of the words on show has been checked
                 spell_take();
                 break;
             }
-            if (e.user.code == 23) {  // a file's assembly has been read
+            if (e.user.code == static_cast<Sint32>(Wake::kAsm)) {  // a file's assembly has been read
                 asm_take();
                 break;
             }
-            if (e.user.code == 22) {  // the project's tests have been found
+            if (e.user.code == static_cast<Sint32>(Wake::kTests)) {  // the project's tests have been found
                 test_sync();
                 break;
             }
-            if (e.user.code == 17) {  // a picture has been read
+            if (e.user.code == static_cast<Sint32>(Wake::kPicture)) {  // a picture has been read
                 picture_sync();
                 break;
             }
-            if (e.user.code == 18) {  // a PDF has been read, or a page of one drawn
+            if (e.user.code == static_cast<Sint32>(Wake::kPdf)) {  // a PDF has been read, or a page of one drawn
                 pdf_sync();
                 break;
             }
-            if (e.user.code == 60) {  // a dump has been read further, a tile of its waves painted, or its view read
+            if (e.user.code == static_cast<Sint32>(Wake::kWave)) {  // a dump has been read further, a tile of its waves painted, or its view read
                 wave_sync();
                 break;
             }
-            if (e.user.code == 19) {  // the start screen's facts, or PyPI's list, have been found
+            if (e.user.code == static_cast<Sint32>(Wake::kStart)) {  // the start screen's facts, or PyPI's list, have been found
                 start_sync();
                 break;
             }
-            if (e.user.code == 21) {  // a later `blit` has handed files over
+            if (e.user.code == static_cast<Sint32>(Wake::kInstance)) {  // a later `blit` has handed files over
                 instance_take();
                 break;
             }
-            if (e.user.code == 20) {  // a Markdown preview has been drawn
+            if (e.user.code == static_cast<Sint32>(Wake::kMarkdown)) {  // a Markdown preview has been drawn
                 md_sync();
                 break;
             }
-            if (e.user.code == 26) {  // a notebook's kernel has said something
+            if (e.user.code == static_cast<Sint32>(Wake::kNotebook)) {  // a notebook's kernel has said something
                 nb_sync();
                 break;
             }
-            if (e.user.code == 44) {  // a project's Python has been found, or debugpy fetched
+            if (e.user.code == static_cast<Sint32>(Wake::kPython)) {  // a project's Python has been found, or debugpy fetched
                 py_sync();
                 break;
             }
-            if (e.user.code == 52) {  // the USB devices have been listed ("Choose the probe")
+            if (e.user.code == static_cast<Sint32>(Wake::kProbes)) {  // the USB devices have been listed ("Choose the probe")
                 probe_sync();
                 break;
             }
-            if (e.user.code == 53) {  // a flash's image has been found ("Flash the board")
+            if (e.user.code == static_cast<Sint32>(Wake::kFlash)) {  // a flash's image has been found ("Flash the board")
                 flash_sync();
                 break;
             }
-            if (e.user.code == 71) {  // a frame has been captured ("Capture a frame")
+            if (e.user.code == static_cast<Sint32>(Wake::kCapture)) {  // a frame has been captured ("Capture a frame")
                 capture_sync();
                 break;
             }
-            if (e.user.code == 57) {  // the serial ports have been listed ("Open a serial port")
+            if (e.user.code == static_cast<Sint32>(Wake::kSerialPorts)) {  // the serial ports have been listed ("Open a serial port")
                 serial_sync();
                 break;
             }
-            if (e.user.code == 63) {  // a port on another machine reached here has something to say (appforward.cpp)
+            if (e.user.code == static_cast<Sint32>(Wake::kForward)) {  // a port on another machine reached here has something to say (appforward.cpp)
                 forward_sync();
                 break;
             }
-            if (e.user.code == 83) {  // a board's RTT: channels found, a server ended, probe-rs's events (apprtt.cpp)
+            if (e.user.code == static_cast<Sint32>(Wake::kRtt)) {  // a board's RTT: channels found, a server ended, probe-rs's events (apprtt.cpp)
                 rtt_sync();
                 break;
             }
-            if (e.user.code == 84) {  // a firmware's board's ports have been listed (an ESP-IDF or PlatformIO Monitor)
+            if (e.user.code == static_cast<Sint32>(Wake::kFirmware)) {  // a firmware's board's ports have been listed (an ESP-IDF or PlatformIO Monitor)
                 firmware_sync();
                 break;
             }
@@ -2480,53 +2469,130 @@ void App::on_mouse_motion(const SDL_MouseMotionEvent& m) {
 }
 
 void App::loop() {
-    while (running_) {
-        SDL_Event e;
-        if (dirty_ || animating_ || fx_moving_) {
+    while (running_) loop_once(-1);
+}
+
+// One turn of the main loop: what has happened taken in (waited for, when
+// nothing is due, up to block_ms: -1 as long as it takes, 0 not at all),
+// the timers and the workers' news, the scroll and effects stepped, and a
+// frame drawn if one is due. Whether anything happened: an event, or a
+// frame. (The tests' waits run it too, so that waiting for one thing lets
+// everything else go on as it does for a person: App::settle_until.)
+bool App::loop_once(int block_ms) {
+    SDL_Event e;
+    bool happened = false;
+    if (dirty_ || animating_ || fx_moving_) {
+        while (SDL_PollEvent(&e)) handle(e), happened = true;
+    } else {
+        // Idle: block here, using no CPU, until something happens, or
+        // until the mouse has rested long enough for a hover popup, or a
+        // scroll thumb has been left alone long enough to fade.
+        int wait = -1;
+        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), script_ ? script_wait_ms() : -1})
+            if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
+        if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
+        if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
+            handle(e);
+            happened = true;
             while (SDL_PollEvent(&e)) handle(e);
-        } else {
-            // Idle: block here, using no CPU, until something happens, or
-            // until the mouse has rested long enough for a hover popup, or a
-            // scroll thumb has been left alone long enough to fade.
-            int wait = -1;
-            for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), script_ ? script_wait_ms() : -1})
-                if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
-            if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
-                handle(e);
-                while (SDL_PollEvent(&e)) handle(e);
-            }
-            lsp_tick();
-            git_tick();
-            fx_tick();
-            if (minimap_due_ns_ && now_ns() >= minimap_due_ns_) dirty_ = true;  // (typing has paused: the minimap made again)
-            if (spell_wait_ms() == 0) dirty_ = true;  // (and the words on show checked)
-            watch_tick();  // (what changed on disk has settled: the open files and git looked at)
-            nb_tick();     // (a running cell's outputs since the model was last given them)
-            if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
         }
-        if (script_) script_tick();  // timers, events, keys of a mapping that waited long enough
-        if (animating_ || fx_moving_) {
-            const u64 now = now_ns();
-            const double dt = std::min(static_cast<double>(now - last_step_ns_) * 1e-9, 0.05);
-            if (animating_) step_scroll(dt);
-            if (fx_moving_) step_fx(dt);
-            last_step_ns_ = now;
-        }
-        if (dirty_ && running_ && win_) {
-            // The wait for the display comes first, and then whatever input
-            // came in during it is taken in, so that it is in this frame
-            // and not the next one (a key typed while the view glides or
-            // scrolls shows a frame sooner).
-            choose_images();
-            pace();
-            if (gpu_.acquire() == Renderer::kDrawn)
-                while (running_ && SDL_PollEvent(&e)) handle(e);
-            if (!running_) gpu_.release();
-        }
-        if (dirty_ && running_) frame();
-        else gpu_.release();
-        if (!instance_waits_.empty()) instance_check_waits();
+        lsp_tick();
+        git_tick();
+        fx_tick();
+        if (minimap_due_ns_ && now_ns() >= minimap_due_ns_) dirty_ = true;  // (typing has paused: the minimap made again)
+        if (spell_wait_ms() == 0) dirty_ = true;  // (and the words on show checked)
+        watch_tick();  // (what changed on disk has settled: the open files and git looked at)
+        nb_tick();     // (a running cell's outputs since the model was last given them)
+        if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
     }
+    if (script_) script_tick();  // timers, events, keys of a mapping that waited long enough
+    if (animating_ || fx_moving_) {
+        const u64 now = now_ns();
+        const double dt = std::min(static_cast<double>(now - last_step_ns_) * 1e-9, 0.05);
+        if (animating_) step_scroll(dt);
+        if (fx_moving_) step_fx(dt);
+        last_step_ns_ = now;
+    }
+    if (dirty_ && running_ && win_) {
+        // The wait for the display comes first, and then whatever input
+        // came in during it is taken in, so that it is in this frame
+        // and not the next one (a key typed while the view glides or
+        // scrolls shows a frame sooner).
+        choose_images();
+        pace();
+        if (gpu_.acquire() == Renderer::kDrawn)
+            while (running_ && SDL_PollEvent(&e)) handle(e);
+        if (!running_) gpu_.release();
+    }
+    if (dirty_ && running_) {
+        frame();
+        happened = true;
+    } else {
+        gpu_.release();
+    }
+    if (!instance_waits_.empty()) instance_check_waits();
+    return happened;
+}
+
+// Turns of the main loop until done says so (true), or limit_ms has gone
+// by (false), the first taking in what has come already. Every wait of
+// the tests' is one: what is waited for is synced by its own wake as the
+// loop takes it, with everything else.
+bool App::settle_until(const std::function<bool()>& done, u64 limit_ms) {
+    const u64 until = now_ns() + limit_ms * 1'000'000ull;
+    // (What has come already taken in first: a worker's news waiting in
+    // the queue is not yet what it says, and nothing would look busy.)
+    loop_once(0);
+    while (!done()) {
+        if (now_ns() >= until) return false;
+        loop_once(1);
+    }
+    return true;
+}
+
+// Turns of the main loop until nothing is working (busy_now is empty) and
+// two turns in a row have taken in nothing and drawn nothing: what a
+// worker finishes is heard by the next turn after it. False at the limit.
+bool App::settle(u64 limit_ms) {
+    const u64 until = now_ns() + limit_ms * 1'000'000ull;
+    for (int quiet = 0; quiet < 2;) {
+        if (now_ns() >= until) return false;
+        const bool happened = loop_once(1);
+        quiet = !happened && busy_now().empty() ? quiet + 1 : 0;
+    }
+    return true;
+}
+
+// What is working off the main thread now, a word each, for what will
+// come back to it: what settle waits for, and says at its limit. (Not what
+// runs as long as it is let: terminals, serial and RTT tabs, a task the
+// user started, language servers indexing.)
+std::vector<std::string> App::busy_now() const {
+    std::vector<std::string> out;
+    auto add = [&](bool busy, const char* what) {
+        if (busy) out.emplace_back(what);
+    };
+    add(build_busy(), "build");
+    add(grammars_.busy(), "grammars");
+    add(build_first_busy(), "build first");
+    add(pictures_busy(), "pictures");
+    add(pdfs_busy(), "pdfs");
+    add(waves_busy(), "waves");
+    add(sim_busy(), "simulations");
+    add(md_busy(), "markdown");
+    add(panel_busy(), "tree");
+    add(find_busy(), "find");
+    add(remote_busy() || remote_listing_busy(), "remote");
+    add(!git_.idle() || git_due_ns_ != 0, "git");
+    add(py_busy(), "python");
+    add(project_busy(), "project");
+    add(prof_busy(), "profile");
+    add(probes_busy(), "probes");
+    add(flash_busy(), "flash");
+    add(firmware_busy(), "firmware");
+    add(serial_ports_busy(), "serial ports");
+    add(capture_busy(), "capture");
+    return out;
 }
 
 }  // namespace blit

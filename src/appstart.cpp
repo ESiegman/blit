@@ -38,6 +38,7 @@
 #include "textbox.hpp"
 #include "tree.hpp"
 #include "utf8.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -232,10 +233,7 @@ bool reached(const std::string& path, std::stop_token stop = {}) {
 }
 
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 19;  // (start_sync)
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kStart);  // (start_sync)
 }
 
 }  // namespace
@@ -1063,10 +1061,12 @@ void App::project_facts() {
 void App::project_facts_wait() {
     StartUi& s = *start_;
     project_facts();
-    for (const u64 until = now_ns() + 60'000'000'000ull; now_ns() < until; SDL_Delay(2)) {
-        std::lock_guard lock(s.facts_mu);
-        if (s.facts.done) break;
-    }
+    settle_until(
+        [&] {
+            std::lock_guard lock(s.facts_mu);
+            return s.facts.done;
+        },
+        60'000);
     start_sync();
 }
 
@@ -1189,10 +1189,7 @@ void App::project_libraries(const std::string& typed) {
                         sp->pypi_got_why = std::move(why);
                         sp->pypi_ready = true;
                     }
-                    SDL_Event ev{};
-                    ev.type = SDL_EVENT_USER;
-                    ev.user.code = 19;
-                    SDL_PushEvent(&ev);
+                    post_wake(Wake::kStart);
                 }).detach();
             }
             s.pypi_wanted = true;
@@ -1435,8 +1432,7 @@ void App::project_created() {
 // What the form waits for (for the tests: 60 s at most): the project being
 // made, or the facts a search of libraries waits for.
 void App::project_wait() {
-    StartUi& s = *start_;
-    for (const u64 until = now_ns() + 60'000'000'000ull; (s.creating || s.libraries_wanted || s.pypi_loading) && now_ns() < until; SDL_Delay(2)) start_sync();
+    settle_until([&] { return !project_busy(); }, 60'000);
 }
 
 // The New project tab's cells (start_layout): the form, section by
@@ -1730,5 +1726,7 @@ std::string App::start_dump() {
     }
     return out;
 }
+
+bool App::project_busy() const { return start_ && (start_->creating || start_->libraries_wanted || start_->pypi_loading); }
 
 }  // namespace blit

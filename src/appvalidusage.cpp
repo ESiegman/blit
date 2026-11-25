@@ -22,6 +22,7 @@
 #include "fsio.hpp"
 #include "grammars.hpp"
 #include "missing.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -316,10 +317,7 @@ std::string wrapped(const std::string& text, size_t width) {
 }
 
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 40;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kValidUsage);
 }
 
 // The thread's work: the file found (fetched, if there is none), indexed
@@ -469,13 +467,13 @@ void App::valid_usage_picked() {
 
 // (Tests.) The thread done (30 s at most), and what it read shown.
 void App::valid_usage_wait() {
-    for (int i = 0; i < 3000 && validusage_; ++i) {
-        {
+    settle_until(
+        [&] {
+            if (!validusage_) return true;
             std::lock_guard lock(validusage_->mu);
-            if (!validusage_->busy) break;
-        }
-        SDL_Delay(10);
-    }
+            return !validusage_->busy;
+        },
+        30'000);
     valid_usage_sync();
 }
 

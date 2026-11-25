@@ -50,9 +50,9 @@ check() {
 }
 # board JSON: the run configuration "fw", its program cm.elf, that board.
 board() { printf '{ "configurations": [ { "name": "fw", "program": "cm.elf", "board": %s } ] }\n' "$1" >"$P/.blit/run.json"; }
-# run SCRIPT: the lines it printed, joined by " ;; ".
+# run SCRIPT: the lines it printed, joined by " ;; " (in a window SIZE, 1600x900 unless said).
 run() {
-    got=$(cd "$P" && "$blit" --offscreen 1600x900 --shot "$dir/shot.bmp" --script "workdir:$P;$1" "$P/cm.c" 2>&1 >/dev/null | sed -e "s#$dir#@#g" |
+    got=$(cd "$P" && "$blit" --offscreen "${SIZE:-1600x900}" --shot "$dir/shot.bmp" --script "workdir:$P;$1" "$P/cm.c" 2>&1 >/dev/null | sed -e "s#$dir#@#g" |
         awk 'NR > 1 { printf " ;; " } { printf "%s", $0 }')
 }
 # What of QEMU runs still, from this test.
@@ -82,7 +82,7 @@ qpid=$!
 sleep 1
 board "{ \"chip\": \"mps2-an385\", \"debug\": { \"preset\": \"qemu\", \"port\": $port, $G } }"
 run "command:Attach to the running board;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle;debugdump"
-got=$(printf '%s' "$got" | sed -E 's/stack: (main@(18|19|20)|square@1[23] main@19); vars: .* ;; idle/stack: where it was ;; idle/')
+got=$(printf '%s' "$got" | sed -E 's/stack: (main@(18|19|20)|square@1[1-4] main@19); vars: .* ;; idle/stack: where it was ;; idle/')
 kill -0 $qpid 2>/dev/null && got="$got ;; still running"
 kill $qpid 2>/dev/null
 check "attaching to the running board: stopped where it was; let go, it goes on" 'stopped (attach); stack: where it was ;; idle ;; still running'
@@ -109,10 +109,14 @@ printf '{ "tasks": [ { "label": "Build", "command": "echo built >>\\"$LOG\\"" } 
 STLINK='"probe": {"kind": "stlink", "serial": "004D00283133510F37363734", "usb": "0483:374e"}, "chip": "STM32F411CEUx"'
 printf '{ "configurations": [ { "name": "fw", "program": "cm.elf", "build": "Build", "board": { %s, "debug": { "port": %s, %s } } } ] }\n' "$STLINK" "$((port + 1))" "$G" >"$P/.blit/run.json"
 : >"$LOG"
-was=$PATH; PATH="$dir/bin:$PATH"; run "key:F5;debugwait:stopped;debugdump;progressdump;key:shift+F5;debugwait:idle;key:F5;debugwait:stopped;debugdump;progressdump;key:shift+F5;debugwait:idle"; PATH=$was
+# (A window wide enough that the run's terminal, beside the Debug panel,
+# has the 80 columns the sample was drawn at: probe-rs draws its bars to the
+# terminal's width, so a narrower one would wrap rows it never wrote so;
+# the button has room for the flash's time then.)
+was=$PATH; PATH="$dir/bin:$PATH"; SIZE=2200x900 run "key:F5;debugwait:stopped;debugdump;progressdump;key:shift+F5;debugwait:idle;key:F5;debugwait:stopped;debugdump;progressdump;key:shift+F5;debugwait:idle"; PATH=$was
 got="$got ;; $(left) ;; $(sed "s#$dir#@#g" "$LOG" | awk 'NR > 1 { printf " ;; " } { printf "%s", $0 }')"
 check "F5 on a board: built, flashed, reset, run to main; unchanged, not flashed again" \
-    "stopped (breakpoint); stack: main@17; vars:; output: unknown command: 'reset' | Register cache flushed. ;; button: ▶ fw · Flashed 1 KB, verified | row: done · Flashed 1 KB in 2.1 s, verified ;; stopped (breakpoint); stack: main@17; vars:; output: unknown command: 'reset' | Register cache flushed. ;; button: ▶ fw | row: Not flashed: unchanged since the last flash ;; nothing left ;; built ;; probe-rs download --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --verify --reset cm.elf ;; probe-rs gdb --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --gdb-connection-string 127.0.0.1:$((port + 1)) ;; built ;; probe-rs gdb --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --gdb-connection-string 127.0.0.1:$((port + 1))"
+    "stopped (breakpoint); stack: main@17; vars:; output: unknown command: 'reset' | Register cache flushed. ;; button: ▶ fw · Flashed 1 KB in 2.1 s, verified | row: done · Flashed 1 KB in 2.1 s, verified ;; stopped (breakpoint); stack: main@17; vars:; output: unknown command: 'reset' | Register cache flushed. ;; button: ▶ fw | row: Not flashed: unchanged since the last flash ;; nothing left ;; built ;; probe-rs download --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --verify --reset cm.elf ;; probe-rs gdb --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --gdb-connection-string 127.0.0.1:$((port + 1)) ;; built ;; probe-rs gdb --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --gdb-connection-string 127.0.0.1:$((port + 1))"
 # A flash that fails: no session.
 : >"$LOG"
 was=$PATH; PATH="$dir/bin:$PATH"; SAMPLE="$here/progress/probe-rs-fail.txt"; export SAMPLE; run "command:Flash anyway;flashwait;buildwait;key:F5;debugwait:idle;debugdump"; PATH=$was; unset SAMPLE

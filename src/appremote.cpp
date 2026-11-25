@@ -19,6 +19,7 @@
 #include "remote.hpp"
 #include "serialtab.hpp"
 #include "wave.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -142,10 +143,7 @@ struct App::RemoteUi {
 namespace {
 
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 12;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kRemote);
 }
 
 std::string copy_of(const std::vector<Piece>& pieces) {
@@ -757,6 +755,7 @@ void App::remote_sync() {
     }
     if (up) {
         panel_refresh();
+        if (is_remote(build_root())) build_changed();  // (its tasks and run configurations, read with the connection)
         if (cfg_.git) git_.refresh();
         lsp_pending_ = true;
         {

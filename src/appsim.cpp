@@ -19,6 +19,7 @@
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "simrun.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -26,10 +27,7 @@ namespace {
 
 // (The wave tab's event: wave_sync takes what was found.)
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 60;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kWave);
 }
 
 i64 wall_now() { return static_cast<i64>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()); }

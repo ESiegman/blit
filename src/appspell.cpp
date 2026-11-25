@@ -15,6 +15,7 @@
 
 #include "app.hpp"
 #include "spell.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -76,10 +77,7 @@ struct SpellWork {
         cv.notify_all();
     }
     static void wake() {
-        SDL_Event ev{};
-        ev.type = SDL_EVENT_USER;
-        ev.user.code = 24;
-        SDL_PushEvent(&ev);
+        post_wake(Wake::kSpell);
     }
     void ask(Ask a) {
         {
@@ -109,6 +107,10 @@ namespace {
 
 enum Prose : u8 { kProseNone, kProseCode, kProseMarkdown, kProseAll };
 
+// A document whose words are checked when it is in front: a file's own
+// text (not a terminal's, a picture's, a preview's, ...).
+bool spell_checkable(const Doc& d) { return !d.read_only && !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.ed.path.empty(); }
+
 bool prose_style(Prose kind, std::string_view name) {
     if (kind == kProseCode) return name.starts_with("comment") || (name.starts_with("string") && !name.starts_with("string.special"));
     return !(name.find("raw") != std::string_view::npos || name.find("url") != std::string_view::npos || name.find("link") != std::string_view::npos ||
@@ -120,7 +122,7 @@ bool prose_style(Prose kind, std::string_view name) {
 void App::spell_marks(FrameDesc& fd) {
     if (!cfg_.spell || focus_view_ >= fd.view_count || !pane_ || !pane_->doc) return;
     Doc& d = *pane_->doc;
-    if (d.read_only || d.term || d.prof || d.md || d.image || d.pdf || d.ed.path.empty()) return;
+    if (!spell_checkable(d)) return;
     if (!spell_work_) spell_work_ = std::make_shared<SpellWork>();
     if (spell_work_->ready == 0) return;
     if (!spell_) spell_ = std::make_shared<SpellUi>();
@@ -209,8 +211,14 @@ void App::spell_take() {
     dirty_ = true;
 }
 
+// When the words on show are next asked about: -1 while nothing is due,
+// or what is due cannot be asked yet (the file it was for is not in front,
+// a terminal is, the checker is not known to be there: each wakes the main
+// loop itself when it changes). Due with nothing to ask, the loop would be
+// woken at once every turn, for good.
 int App::spell_wait_ms() const {
-    if (!spell_ || !spell_->due_ns) return -1;
+    if (!spell_ || !spell_->due_ns || !cfg_.spell || !spell_work_ || spell_work_->ready != 1) return -1;
+    if (!pane_ || !pane_->doc || pane_->doc->id != spell_->doc || !spell_checkable(*pane_->doc)) return -1;
     const u64 now = now_ns();
     return spell_->due_ns <= now ? 0 : static_cast<int>((spell_->due_ns - now) / 1'000'000 + 1);
 }
@@ -270,17 +278,19 @@ bool App::spell_fix() {
 // (once the checker has looked), or why there are none.
 std::string App::spell_dump() {
     if (!cfg_.spell) return "off";
-    for (const u64 until = now_ns() + 5'000'000'000ull; now_ns() < until;) {
-        frame();
-        bool idle = spell_work_ && spell_work_->ready != -1;
-        if (idle && spell_work_) {
-            std::lock_guard lock(spell_work_->mu);
-            idle = spell_work_->asks.empty() && !spell_work_->busy;
-        }
-        if (idle && spell_ && !spell_->due_ns) break;
-        spell_take();
-        SDL_Delay(5);
-    }
+    // (The words on show asked about as a frame is drawn, and checked: until
+    // the checker has nothing left and nothing is due.)
+    frame();
+    settle_until(
+        [&] {
+            bool idle = spell_work_ && spell_work_->ready != -1;
+            if (idle && spell_work_) {
+                std::lock_guard lock(spell_work_->mu);
+                idle = spell_work_->asks.empty() && !spell_work_->busy;
+            }
+            return idle && spell_ && !spell_->due_ns && !dirty_;
+        },
+        5'000);
     spell_take();
     if (!spell_work_ || spell_work_->ready != 1) return "no checker";
     std::string out;

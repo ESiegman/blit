@@ -16,6 +16,7 @@
 #include "look.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -2821,10 +2822,7 @@ void App::git_follow() {
         if (!root && !g.rooted && (g.doc == pane_->doc->id || pane_->doc->read_only)) return;  // (a diff tab is nobody's project)
     } else {
         git_.set_notify([] {  // on git's thread: wake the event loop
-            SDL_Event ev{};
-            ev.type = SDL_EVENT_USER;
-            ev.user.code = 9;
-            SDL_PushEvent(&ev);
+            post_wake(Wake::kGit);
         });
     }
     g.started = true;

@@ -41,16 +41,14 @@
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
 namespace {
 
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 15;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kDebug);
 }
 
 std::string quoted(std::string_view s) {
@@ -3327,6 +3325,11 @@ void App::debug_panel_draw(TextBox& box, bool focused) {
     const u32 cols = box.cols, rows = box.rows;
     using Row = DebugUi::Row;
     std::vector<Row>& out = u.rows;
+    // (The row chosen, as what it is: found again where the rows are now, a
+    // stop having changed what is above it.)
+    const bool chose = u.sel < out.size() && out[u.sel].act != DebugUi::kNone;
+    const DebugUi::Act chosen_act = chose ? out[u.sel].act : DebugUi::kNone;
+    const u32 chosen_index = chose ? out[u.sel].index : 0;
     out.clear();
     auto add = [&](DebugUi::Act act, u32 index, std::string text, Ink in = ink::kText, u32 indent = 0) -> Row& {
         out.push_back({act, index, std::move(text), in, indent, {}, {}, {}, ink::kMuted});
@@ -3550,6 +3553,12 @@ void App::debug_panel_draw(TextBox& box, bool focused) {
         if (!u.partial.empty()) add(DebugUi::kNone, 0, u.partial);
     }
     // The chosen row: one that does something.
+    if (chose && (u.sel >= out.size() || out[u.sel].act != chosen_act || out[u.sel].index != chosen_index))
+        for (u32 i = 0; i < out.size(); ++i)
+            if (out[i].act == chosen_act && out[i].index == chosen_index) {
+                u.sel = i;
+                break;
+            }
     if (u.sel >= out.size() || out[u.sel].act == DebugUi::kNone) {
         u.sel = 0;
         for (u32 i = 0; i < out.size(); ++i)
@@ -4376,23 +4385,16 @@ void App::debug_set(const std::string& what, const std::string& value) {
 // Waits (20 s at most) until the session is stopped, or over.
 void App::debug_wait(const std::string& state) {
     build_first_settle();  // (what F5 builds first, and the session after it)
-    for (const u64 flashing = now_ns() + 120'000'000'000ull; debugui_->board_waiting && (flash_busy() || build_first_busy()) && now_ns() < flashing;) {  // (F5 on a board: its flash, then the session)
-        flash_settle();
-        if (flash_busy()) build_wait();
-    }
-    const u64 until = now_ns() + 20'000'000'000ull;
+    // (F5 on a board: its flash, then the session.)
+    settle_until([&] { return !(debugui_->board_waiting && (flash_busy() || build_first_busy())); }, 120'000);
     DebugUi& u = *debugui_;
-    while (now_ns() < until) {
-        debug_sync();
+    auto there = [&] {
         const bool frames = !u.frames.empty() && !u.vars.empty() && u.asking == 0 && !u.fault_busy;  // (the stack, the first scope's variables, a board's fault looked for)
-        if (state == "answers" ? !u.dap || u.dap->answered() : state == "stopped" ? u.state == DebugUi::kStopped && frames : u.state == DebugUi::kIdle) break;
-        SDL_Delay(5);
-    }
-    // (A little longer for the variables' answers.)
-    for (int i = 0; i < 20; ++i) {
-        debug_sync();
-        SDL_Delay(5);
-    }
+        return state == "answers" ? !u.dap || u.dap->answered() : state == "stopped" ? u.state == DebugUi::kStopped && frames : u.state == DebugUi::kIdle;
+    };
+    settle_until(there, 20'000);
+    // (And every request then made answered: the variables' values.)
+    settle_until([&] { return !u.dap || u.dap->answered(); }, 2'000);
 }
 
 std::string App::debug_dump() {

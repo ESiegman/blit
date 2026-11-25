@@ -25,6 +25,7 @@
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -509,10 +510,7 @@ void App::start_lsp() {
     if (!a.notify_set) {
         a.notify_set = true;
         lsp_.set_notify([] {  // on a client's thread: wake the event loop
-            SDL_Event ev{};
-            ev.type = SDL_EVENT_USER;
-            ev.user.code = 4;
-            SDL_PushEvent(&ev);
+            post_wake(Wake::kLsp);
         });
         lsp_.set_python_source([this](const std::string& root) {  // (the project's Python: apppython.cpp)
             const std::optional<PyFound> f = py_known(root);

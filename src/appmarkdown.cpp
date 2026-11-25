@@ -50,6 +50,7 @@
 #include "syntax.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -296,10 +297,7 @@ std::string keep_picture(std::string_view bytes, std::string_view kind) {
 }
 
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 20;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kMarkdown);
 }
 
 }  // namespace
@@ -588,24 +586,10 @@ void App::md_unmade() {
 
 // For the tests: frames until every preview's text has been drawn as it is now (10 s at most).
 void App::md_wait() {
-    const u64 until = now_ns() + 10'000'000'000ull;
-    while (now_ns() < until) {
-        const u64 posted = md_worker_ ? md_worker_->posted : 0;
-        frame();
-        bool idle = true;
-        if (md_worker_) {
-            for (;;) {
-                {
-                    std::lock_guard l(md_worker_->mu);
-                    idle = md_worker_->todo.empty() && !md_worker_->busy;
-                }
-                if (idle || now_ns() >= until) break;
-                SDL_Delay(1);
-            }
-        }
-        md_sync();
-        if (!md_worker_ || md_worker_->posted == posted) break;
-    }
+    // (A preview drawn asks for its next rows, and for the pictures in
+    // them, as it is drawn: until the worker has drawn all it was asked
+    // for, the pictures asked for have come, and a frame asks for no more.)
+    settle_until([&] { return !md_busy() && !pictures_busy() && !dirty_; }, 20'000);
     frame();  // (the rows that came, put in the cells: what a click lands on)
 }
 
@@ -1230,6 +1214,12 @@ std::string App::md_diagram_dump() {
         return out;
     }
     return "no preview\n";
+}
+
+bool App::md_busy() const {
+    if (!md_worker_) return false;
+    std::lock_guard l(md_worker_->mu);
+    return !md_worker_->todo.empty() || md_worker_->busy;
 }
 
 }  // namespace blit

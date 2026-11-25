@@ -13,6 +13,7 @@
 #include "finder.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -962,10 +963,7 @@ struct ScriptApi {
         if (!s.jobs) {
             s.jobs = std::make_unique<Jobs>();
             s.jobs->set_notify([] {
-                SDL_Event ev{};
-                ev.type = SDL_EVENT_USER;
-                ev.user.code = 11;
-                SDL_PushEvent(&ev);
+                post_wake(Wake::kScript);
             });
         }
         if (lua_isfunction(L, 3)) {

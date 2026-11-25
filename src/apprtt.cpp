@@ -51,16 +51,14 @@
 #include "remote.hpp"
 #include "serialtab.hpp"
 #include "rtt.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
 namespace {
 
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 83;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kRtt);
 }
 
 std::string quoted(std::string_view s) {

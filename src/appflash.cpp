@@ -26,6 +26,7 @@
 #include "probes.hpp"
 #include "remote.hpp"
 #include "usb.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -39,10 +40,7 @@ struct Prepared {
 };
 
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 53;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kFlash);
 }
 
 // The newest bitstream (.bit, else .bin) under a folder, as a path from it
@@ -426,17 +424,13 @@ void App::flash_ended(u64 doc, bool well) {
 bool App::flash_busy() const { return flashui_ && (flashui_->busy || flashui_->run.doc); }
 
 void App::flash_settle() {
-    const u64 until = now_ns() + 60'000'000'000ull;
-    while (now_ns() < until) {
-        if (build_waiting()) build_settle();  // (a flash waiting for the folder's run configurations: read now)
-        build_first_settle();
-        if (!flashui_ || !flashui_->busy) {
-            if (!build_first_busy()) return;
-            continue;
-        }
-        flash_sync();
-        if (flashui_->busy) SDL_Delay(2);
-    }
+    // (Its image found, and the build before it, if any, done and taken.)
+    settle_until(
+        [&] {
+            if (build_waiting()) build_settle();  // (a flash waiting for the folder's run configurations: read now)
+            return (!flashui_ || !flashui_->busy) && !build_first_busy();
+        },
+        60'000);
 }
 
 std::string App::flash_dump() {
@@ -446,5 +440,6 @@ std::string App::flash_dump() {
     return c->name + ": tool " + flash_tool_for(b) + " | board " + b.flash_board + " | cable " + b.flash_cable + " | interface " + b.flash_interface + " | target " +
            b.flash_target + " | device " + b.flash_device + " | address " + b.flash_address + " | bitstream " + b.bitstream;
 }
+
 
 }  // namespace blit

@@ -15,16 +15,14 @@
 #include "fsio.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
 namespace {
 
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 71;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kCapture);
 }
 
 }  // namespace
@@ -96,11 +94,9 @@ void App::capture_sync() {
 }
 
 void App::capture_settle() {
-    const u64 until = now_ns() + 60'000'000'000ull;
-    while (captureui_ && captureui_->busy && now_ns() < until) {
-        capture_sync();
-        SDL_Delay(5);
-    }
+    settle_until([&] { return !captureui_ || !captureui_->busy; }, 60'000);
 }
+
+bool App::capture_busy() const { return captureui_ && captureui_->busy; }
 
 }  // namespace blit

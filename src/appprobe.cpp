@@ -20,6 +20,7 @@
 #include "boards.hpp"
 #include "probes.hpp"
 #include "remote.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -52,10 +53,7 @@ struct App::ProbeUi {
 namespace {
 
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 52;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kProbes);
 }
 
 // The devices on the machine `root` is on, as rows (a worker's call: on
@@ -179,12 +177,7 @@ void App::probe_take(const std::string& root, const ProbeRow& row) {
 }
 
 void App::probe_settle() {
-    if (!probeui_) return;
-    const u64 until = now_ns() + 60'000'000'000ull;
-    while (probeui_->busy && now_ns() < until) {
-        probe_sync();
-        if (probeui_->busy) SDL_Delay(2);
-    }
+    if (probeui_) settle_until([&] { return !probeui_->busy; }, 60'000);
 }
 
 std::string App::probe_dump() {
@@ -196,5 +189,7 @@ std::string App::probe_dump() {
         out += (out.empty() ? "" : " | ") + std::string(kRole[static_cast<int>(r.role)]) + " " + r.kind + " " + r.usb + ": " + r.text;
     return out.empty() ? "none" : out;
 }
+
+bool App::probes_busy() const { return probeui_ && probeui_->busy; }
 
 }  // namespace blit

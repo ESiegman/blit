@@ -23,16 +23,14 @@
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "tests.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
 namespace {
 
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 22;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kTests);
 }
 
 // A name as a regular expression matches it alone (CTest's -R).
@@ -131,6 +129,14 @@ struct App::TestUi {
 };
 
 void App::test_create() { testui_ = std::make_shared<TestUi>(); }
+
+// The tests are not the folder's worked in: never looked for, or looked
+// for in another (the working folder chosen since: a file opened first,
+// then its project).
+bool App::tests_stale() {
+    const TestUi& u = *testui_;
+    return !u.looking && (!u.looked || u.root != build_root());
+}
 
 // The folder's tests found again, on a thread: CTest's in every build
 // folder that has been configured, pytest's where there is Python to test.
@@ -558,7 +564,7 @@ const std::vector<std::pair<u32, int>>& App::test_defs(const Doc& d) {
     const std::string text = d.ed.buf.text(0, d.ed.buf.size());
     const std::string full = full_path(path);
     const std::vector<std::pair<u32, std::string>> defs = find_test_defs(text, py);
-    if (!defs.empty() && !u.looked && !u.looking) test_find();  // (a file with tests in it: the project's are looked for)
+    if (!defs.empty() && tests_stale()) test_find();  // (a file with tests in it: the project's are looked for)
     // (A parametrised pytest test is a case for each of its parameters,
     // "test_x[1-2]": each is the def's, one after another. Its id matched
     // whole: a module's test_x is not its TestK::test_x.)
@@ -710,7 +716,7 @@ void App::test_panel_draw(TextBox& box, bool focused) {
     TestUi& u = *testui_;
     Font& font = *font_;
     const u32 cols = box.cols, rows = box.rows;
-    if (!u.looked && !u.looking) test_find();
+    if (tests_stale()) test_find();
     u.rows.clear();
     for (size_t i = 0; i < u.tests.size(); ++i) {
         const TestCase& t = u.tests[i];
@@ -850,21 +856,20 @@ bool App::test_panel_key(const SDL_KeyboardEvent& k) {
 // For the tests: the tests found, by group, and how each went.
 std::string App::test_dump() {
     TestUi& u = *testui_;
-    if (!u.looked && !u.looking) test_find();
-    for (int i = 0; i < 600 && (u.looking || u.running || u.preparing || u.reading || build_first_busy()); ++i) {  // (finding them and running them, waited for: 60 s at most)
-        build_first_settle();  // (the build before them)
-        if (u.looking) {
-            if (u.worker.joinable()) u.worker.join();
-            test_sync();
-        }
-        if (u.preparing || u.reading) {  // (on another machine: what is asked there, waited for)
-            remote_sync();
-            SDL_Delay(100);
-        }
-        if (u.running) {
-            build_wait();
-            test_ended(u.term);
-        }
+    // (A look under way for another folder, waited for, then the folder's.)
+    for (int round = 0; round < 2 && (round == 0 || tests_stale()); ++round) {
+        if (tests_stale()) test_find();
+        // (Finding them, the build before them, what is asked on another
+        // machine, and running them, waited for: 60 s at most.)
+        settle_until(
+            [&] {
+                if (u.running) {  // (its end: its reports read)
+                    build_wait();
+                    test_ended(u.term);
+                }
+                return !(u.looking || u.running || u.preparing || u.reading || build_first_busy());
+            },
+            60'000);
     }
     if (u.tests.empty()) return u.note.empty() ? "none" : u.note;
     std::string here;  // (the marks in the file in front: line from 1, and how its test went)

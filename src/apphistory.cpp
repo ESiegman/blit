@@ -423,7 +423,7 @@ void App::disk_compare_show(u64 doc, std::string_view disk) {
 // For the tests: the versions kept of the file in front (saved or typed,
 // newest first), once what is being written has been.
 std::string App::history_dump() {
-    while (history_work_ && !history_work_->idle()) SDL_Delay(2);
+    settle_until([&] { return !history_work_ || history_work_->idle(); }, 10'000);
     std::string out;
     for (const HistoryEntry& e : history_list(history_folder(*pane_->doc))) out += e.saved ? "s" : "t";
     return out.empty() ? "none" : out;

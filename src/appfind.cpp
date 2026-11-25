@@ -22,6 +22,7 @@
 #include "textbox.hpp"
 #include "tree.hpp"
 #include "utf8.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -989,10 +990,7 @@ void App::find_open(int mode, const std::string& typed) {
         if (!f.engine) {
             f.engine = std::make_unique<Finder>();
             f.engine->set_notify([] {
-                SDL_Event ev{};
-                ev.type = SDL_EVENT_USER;
-                ev.user.code = 10;
-                SDL_PushEvent(&ev);
+                post_wake(Wake::kFind);
             });
         }
         FinderOptions o;
@@ -2846,13 +2844,9 @@ void App::find_remote_ready() {
 }
 
 void App::find_settle(bool listing) {
-    if (find_->engine) find_->engine->wait_idle();
-    // A folder on another machine is listed on the connection's thread: its
-    // listing too, when asked (ten seconds at most).
-    for (int i = 0; listing && i < 2000 && remote_listing_busy(); ++i) {
-        SDL_Delay(5);
-        remote_sync();
-    }
+    // (A folder on another machine is listed on the connection's thread:
+    // its listing too, when asked.)
+    settle_until([&] { return !find_busy() && !(listing && remote_listing_busy()); }, 10'000);
     if (listing) remote_sync();
     find_sync();
 }
@@ -2867,5 +2861,7 @@ std::string App::find_edge_dump() {
     const int ch = font_->cell_h();
     return "edge " + std::to_string(((find_->rect.y + find_->rect.h - g) % ch + ch) % ch);
 }
+
+bool App::find_busy() const { return find_ && find_->engine && !find_->engine->idle(); }
 
 }  // namespace blit

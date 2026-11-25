@@ -674,9 +674,9 @@ rm -f "$dir/down"
 
 # A build there: its output's tab names the machine, as a terminal's does.
 mkdir -p "$T/.mk" && printf 'all:\n\t@echo built\n' >"$T/.mk/Makefile"
-run "remotewait;frame;buildpanel;frame;buildrun;buildwait;frame;dump" "ssh://box$T/.mk"
+run "remotewait;buildsettle;frame;buildpanel;frame;buildrun;buildwait;frame;dump" "ssh://box$T/.mk"
 check "a build there: its tab names the machine" 'V(>[untitled*] / [make (box)*])0.70'
-run "remotewait;frame;buildpanel;frame;$drop;buildrun;buildwait;frame;key:cmd+alt+Down;termend;termdump" "ssh://box$T/.mk"
+run "remotewait;buildsettle;frame;buildpanel;frame;$drop;buildrun;buildwait;frame;key:cmd+alt+Down;termend;termdump" "ssh://box$T/.mk"
 check "one started just after the connection is lost: why, and no exit code" 'the connection to box was lost @1,0 4x64 ended 1'
 
 # Local history of a file there: kept here, at each save (and, at the
@@ -716,8 +716,10 @@ run "remotewait;panel;frame;gitwait;open:ssh://box$dir/ran/notes.txt;remotewait;
 check "a task there that ends: the tree, the open file and git there looked at again" 'tree: Makefile@42 notes.txt@57 ;; main | branches *main | commits 1 "first" | lines ;; tree: made.txt@42 Makefile@57 notes.txt@73 ;; one / two /  ;; main | changes M:notes.txt ?:made.txt | branches *main | commits 1 "first" | lines 2+'
 (cd "$dir/ran" && rm made.txt && git checkout -q notes.txt) || exit 1
 INIT="$dir/git.lua"
-run "remotewait;panel;frame;gitwait;open:ssh://box$dir/ran/notes.txt;remotewait;frame;text:X;buildrun;buildwait;ranwait;remotewait;frame;lsptext;statusdump" "ssh://box$dir/ran"
-check "and the open file changed here: kept, and said" 'blit: notes.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; Xone /  ;; box main notes.txt ● | Ln 1, Col 2 Tabs LF Plain text'
+# (git there asked again too: its answer waited for, the file's changed line
+# and the two files the task changed counted.)
+run "remotewait;panel;frame;gitwait;open:ssh://box$dir/ran/notes.txt;remotewait;frame;text:X;buildrun;buildwait;ranwait;remotewait;gitwait;frame;lsptext;statusdump" "ssh://box$dir/ran"
+check "and the open file changed here: kept, and said" 'blit: notes.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; Xone /  ;; box main ~1 2 files changed notes.txt ● | Ln 1, Col 2 Tabs LF Plain text'
 run "remotewait;panel;frame;buildrun;buildwait;buildrun;buildwait;ranwait;ranwait" "ssh://box$dir/ran"
 check "two that end together: looked at once" 'ranwait: nothing ended there'
 mkdir -p "$dir/ranhere" && cp "$dir/ran/Makefile" "$dir/ranhere/" && printf 'one\n' >"$dir/ranhere/notes.txt"

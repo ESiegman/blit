@@ -37,6 +37,7 @@
 #include "app.hpp"
 #include "grammars.hpp"
 #include "remote.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -300,10 +301,7 @@ struct App::SessionUi {
             fetched = std::move(got);
             ready = true;
             if (!wake) return;
-            SDL_Event ev{};
-            ev.type = SDL_EVENT_USER;
-            ev.user.code = 19;
-            SDL_PushEvent(&ev);
+            post_wake(Wake::kStart);
         });
     }
 

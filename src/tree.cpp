@@ -110,9 +110,14 @@ bool before(const Entry& a, const Entry& b) {
 std::vector<Entry> read_folder(const std::string& path, std::string* why) {
     std::vector<Entry> out;
     if (is_remote(path)) {  // another machine's, asked of it (on the reader's thread: it may wait for the connection)
-        std::string there;
+        std::string host, there;
         std::vector<RemoteEntry> list;
-        const std::shared_ptr<Remote> r = remote_for(path, &there, kRemoteWaitMs);
+        // (Waited for while the connection is being made; not past an attempt
+        // that has failed, through the retries after it: why, said now, and the
+        // tree read again when it comes up, App::remote_sync.)
+        split_remote(path, &host, &there);
+        const bool failed = Remote::get(host)->state() == Remote::kFailed;
+        const std::shared_ptr<Remote> r = remote_for(path, &there, failed ? 0 : kRemoteWaitMs);
         if (!r || !r->list(there, &list)) {
             if (!r || r->state() != Remote::kReady) {
                 *why = remote_error(path);

@@ -25,6 +25,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "json.hpp"
 #include "buildscan.hpp"
 #include "crashscan.hpp"
 #include "finder.hpp"
@@ -39,6 +40,7 @@
 #include "term.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -48,10 +50,7 @@ constexpr u32 kSelectionTone = 7;  // (Popup::tones: 1-6 the programs' backgroun
 constexpr u32 kMatchTone = 6;      // (and while a search's matches are lit, 6 theirs: the programs have 1-5)
 
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 14;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kTerm);
 }
 
 // A PNG a program sends a terminal (kitty's pictures), read by the system's reader.
@@ -769,6 +768,21 @@ struct App::TermDock {
 
 // ---------------------------------------------------------------- opening one
 
+namespace {
+
+// A terminal's grid in a pane's text area w x h (pixels), with half a cell
+// at each side; false (and the sizes untouched) when the area is too small
+// to hold one.
+bool term_grid(int w, int h, int cw, int ch, u32* cols, u32* rows) {
+    if (cw <= 0 || ch <= 0 || w < cw * 4 || h < ch * 2) return false;
+    const int margin = cw / 2;
+    *cols = static_cast<u32>(std::max(2, (w - 2 * margin) / cw));
+    *rows = static_cast<u32>(std::max(1, h / ch));
+    return true;
+}
+
+}  // namespace
+
 // A terminal in a new tab, in `dir` (the folder being worked in when none
 // is given): a shell there, or on the machine that folder is on. A hint
 // shows dimmed on its first line, above what the shell writes.
@@ -826,7 +840,17 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
     v->started_ns = now_ns();
     const std::vector<std::string> env = {"TERM=xterm-256color", "COLORTERM=truecolor", "TERM_PROGRAM=blit"};
     std::string err;
-    const u32 rows = 24, cols = 80;  // (the tab's own size follows at its first frame)
+    // The tab's own size from the start, the pane it goes into placed: a
+    // program that writes at once (a flash's progress bars, drawn in place
+    // to the width it is told) is not drawn at one size and wrapped again
+    // at another. 80x24 only where the pane has no room yet.
+    u32 rows = 24, cols = 80;
+    place_panes(px_w_, px_h_);
+    {
+        const int cw = font_->cell_w(), ch = font_->cell_h();
+        const int top = std::min(pane_->y0 + tabs_px(), pane_->y1);  // (a terminal's tab has no crumbs)
+        term_grid(pane_->x1 - pane_->x0, pane_->y1 - top, cw, ch, &cols, &rows);
+    }
     if (remote) {  // (connected to, and the shell started, on the reader's thread)
         v->host = host;
         v->remote_dir = dir;
@@ -1086,11 +1110,18 @@ void App::term_sync() {
                 // A command whose program the shell could not find (127): which, as the shell said, on which machine.
                 std::string missing;
                 if (v.status == 127 && !v.command.empty() && !v.unstarted) {
-                    std::string text;
-                    {
-                        std::lock_guard lock(v.mu);
-                        for (u32 r = 0; r <= v.term.cursor_row() && r < v.term.rows(); ++r) text += v.term.row_text(r) + "\n";
+                    // (Its last lines whole, as the shell wrote them: in a
+                    // narrow split the shell's line wraps, and its start may
+                    // have gone up into the history.)
+                    TermLines lines;
+                    term_lines(d, &lines);
+                    std::string_view text = lines.text;
+                    size_t from = text.size();
+                    for (int n = 0; n < 20 && from > 0; ++n) {  // (the start of the 20th line from the end)
+                        const size_t nl = text.rfind('\n', from - 1);
+                        from = nl == std::string_view::npos ? 0 : nl;
                     }
+                    text.remove_prefix(from);
                     if (const std::string program = shell_not_found(text); !program.empty()) missing = not_installed(program, v.host);
                 }
                 if (v.keep) {  // (a build's: how it went, and the time it took; one that never started has said why)
@@ -1508,6 +1539,20 @@ bool busy_with(const TermView& v, std::string* what) {
 
 }  // namespace
 
+// The tests: the program in the foreground of the terminal in front (the
+// one its keys go to, past its shell) is `text` (its words begin so): a
+// Ctrl+C typed then is that program's, not the shell's still starting it.
+bool App::term_wait_front(const std::string& text) {
+    if (!pane_->doc->term) return false;
+    const std::shared_ptr<TermView> v = pane_->doc->term;
+    return settle_until(
+        [&] {
+            std::string what;
+            return busy_with(*v, &what) && what.starts_with(text);
+        },
+        10'000);
+}
+
 // Closing a terminal whose program still runs ends it: asked first.
 bool App::term_may_close(size_t i) {
     if (i >= pane_->docs.size() || !pane_->docs[i]->term) return true;
@@ -1611,9 +1656,9 @@ void App::term_layout(FrameDesc& fd) {
         if (!pane->doc || !pane->doc->term || fd.popup_count >= std::size(fd.popups)) continue;
         TermView& v = *pane->doc->term;
         const int x = pane->x0, y = pane->text_y, w = pane->x1 - pane->x0, h = pane->y1 - pane->text_y;
-        if (w < cw * 4 || h < ch * 2) continue;
+        u32 cols, rows;
+        if (!term_grid(w, h, cw, ch, &cols, &rows)) continue;
         const int margin = cw / 2;
-        const u32 cols = static_cast<u32>(std::max(2, (w - 2 * margin) / cw)), rows = static_cast<u32>(std::max(1, h / ch));
         v.x = x, v.y = y, v.pad_x = margin, v.pad_y = (h - static_cast<int>(rows) * ch) / 2;
         const bool focused = pane.get() == pane_ && !find_open_ && !panel_has_keyboard();
         std::lock_guard lock(v.mu);
@@ -2333,8 +2378,7 @@ void App::term_end() {
     // (The terminal in front, else the hidden split's.)
     std::shared_ptr<TermView> v = pane_->doc->term;
     if (!v && dock_ && dock_->away && dock_->away->doc) v = dock_->away->doc->term;
-    const u64 until = now_ns() + 10'000'000'000ull;
-    while (v && !v->ended && now_ns() < until) SDL_Delay(5);
+    settle_until([&] { return !v || v->ended; }, 10'000);
     term_sync();
 }
 
@@ -2382,38 +2426,33 @@ bool App::term_click_text(const std::string& text) {
 // Waits (10 s at most) until the screen of the terminal in front shows this text.
 bool App::term_wait(const std::string& text) {
     if (!pane_->doc->term) return false;
-    const u64 until = now_ns() + 10'000'000'000ull;
-    TermView& v = *pane_->doc->term;
-    while (now_ns() < until) {
-        {
-            std::lock_guard lock(v.mu);
-            for (u32 r = 0; r < v.term.rows(); ++r)
-                if (v.term.row_text(r).find(text) != std::string::npos) return true;
-        }
-        SDL_Delay(5);
-    }
-    return false;
+    const std::shared_ptr<TermView> v = pane_->doc->term;
+    return settle_until(
+        [&] {
+            std::lock_guard lock(v->mu);
+            for (u32 r = 0; r < v->term.rows(); ++r)
+                if (v->term.row_text(r).find(text) != std::string::npos) return true;
+            return false;
+        },
+        10'000);
 }
 
 bool App::term_wait_last(const std::string& text) {
     if (!pane_->doc->term) return false;
-    const u64 until = now_ns() + 10'000'000'000ull;
-    TermView& v = *pane_->doc->term;
-    while (now_ns() < until) {
-        {
-            std::lock_guard lock(v.mu);
-            for (u32 r = v.term.rows(); r-- > 0;) {
-                std::string row = v.term.row_text(r);
+    const std::shared_ptr<TermView> v = pane_->doc->term;
+    return settle_until(
+        [&] {
+            std::lock_guard lock(v->mu);
+            for (u32 r = v->term.rows(); r-- > 0;) {
+                std::string row = v->term.row_text(r);
                 while (!row.empty() && row.back() == ' ') row.pop_back();
                 while (!row.empty() && row.front() == ' ') row.erase(0, 1);
                 if (row.empty()) continue;
-                if (row == text) return true;
-                break;
+                return row == text;
             }
-        }
-        SDL_Delay(5);
-    }
-    return false;
+            return false;
+        },
+        10'000);
 }
 
 // ---------------------------------------------------------------- its lines as text

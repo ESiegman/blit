@@ -24,16 +24,14 @@
 #include "serial.hpp"
 #include "serialtab.hpp"
 #include "usb.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
 namespace {
 
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 84;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kFirmware);
 }
 
 // The family a chip is of, as the ports are chosen by.
@@ -186,12 +184,9 @@ void App::firmware_ended(u64 doc) {
 }
 
 void App::firmware_settle() {
-    if (!firmwareui_) return;
-    const u64 until = now_ns() + 30'000'000'000ull;
-    while (firmwareui_->busy && now_ns() < until) {
-        firmware_sync();
-        if (firmwareui_->busy) SDL_Delay(2);
-    }
+    if (firmwareui_) settle_until([&] { return !firmwareui_->busy; }, 30'000);
 }
+
+bool App::firmware_busy() const { return firmwareui_ && firmwareui_->busy; }
 
 }  // namespace blit

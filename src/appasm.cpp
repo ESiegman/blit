@@ -11,6 +11,7 @@
 #include "asm.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -157,10 +158,7 @@ void App::asm_ask(Doc& d) {
                 std::lock_guard lock(w->mu);
                 w->done.emplace_back(id, std::move(v));
             }
-            SDL_Event ev{};
-            ev.type = SDL_EVENT_USER;
-            ev.user.code = 23;
-            SDL_PushEvent(&ev);
+            post_wake(Wake::kAsm);
         });
     });
 }

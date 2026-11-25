@@ -33,6 +33,7 @@
 #include "picture.h"
 #include "remote.hpp"
 #include "textbox.hpp"
+#include "wake.hpp"
 
 #if !defined(__APPLE__) && !defined(__linux__)
 // (No reader on other systems yet: picture_mac.m on a Mac, picture_linux.cpp on Linux.)
@@ -100,10 +101,7 @@ constexpr int kWebMs = 20000;           // a picture on the web: how long it may
 constexpr i64 kWebKeepNs = 86'400'000'000'000ll;  // and how long it is kept before it is fetched again
 
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 17;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kPicture);
 }
 
 // The animation timer that has fired, by its number (0: none). Its
@@ -970,12 +968,7 @@ std::string App::picture_frames(int ms) {
 // Waits until every picture asked for has been read (40 s at most: one on
 // another machine may wait for the connection).
 void App::picture_wait() {
-    const u64 until = now_ns() + 40'000'000'000ull;
-    while (pictures_busy() && now_ns() < until) {
-        picture_sync();
-        SDL_Delay(2);
-    }
-    picture_sync();
+    settle_until([&] { return !pictures_busy(); }, 40'000);
 }
 
 }  // namespace blit

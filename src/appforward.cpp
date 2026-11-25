@@ -14,6 +14,7 @@
 #include "app.hpp"
 #include "forward.hpp"
 #include "remote.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -24,10 +25,7 @@ struct App::ForwardUi {
 namespace {
 
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 63;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kForward);
 }
 
 bool all_digits(std::string_view s) { return !s.empty() && s.size() <= 5 && s.find_first_not_of("0123456789") == std::string_view::npos; }

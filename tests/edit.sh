@@ -237,6 +237,12 @@ else
     check "Option+Enter: its suggestions (the dictionary's last); chosen, it is right" "first function, and Add#numbrs mispelled#"
     got=$(BLIT_INIT="$dir/nospell.lua" "$blit" --offscreen 1400x600 --shot "$dir/shot.bmp" --script "frame;spelldump" "$dir/sp.c" 2>&1 >/dev/null | tail -1)
     check "editor.spell_check = false: none" "off"
+    # A terminal brought to the front while the words of a change were still
+    # due to be checked: the check waits for the file to be in front again,
+    # and the main loop rests meanwhile (it was woken every turn, for good).
+    # (wait:500: past the check's due time, which is what is tested.)
+    got=$(BLIT_TERM_SHELL=/bin/sh BLIT_INIT="$dir/vim.lua" "$blit" --offscreen 1400x600 --shot "$dir/shot.bmp" --script "frame;vim:Ax;key:Escape;frame;key:ctrl+\`;frame;wait:500;settle:3000;key:ctrl+\`;frame;spelldump" "$dir/sp.c" 2>&1 >/dev/null | sed -e 's/^settle: still busy.*/busy/' | tr '\n' '#')
+    check "a terminal in front before a change's words were checked: the loop rests, and they are checked after" "functon numbrs mispelled#"
 fi
 # On Linux, Hunspell or an English dictionary missing: nothing said as a
 # file opens, but asked for (Option+Enter on a word) which is missing,

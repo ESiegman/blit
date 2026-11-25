@@ -575,4 +575,9 @@ std::string GrammarInstaller::current() const {
     return s_->current;
 }
 
+bool GrammarInstaller::busy() const {
+    std::lock_guard lock(s_->mu);
+    return !s_->queue.empty() || !s_->current.empty() || !s_->done.empty();
+}
+
 }  // namespace blit

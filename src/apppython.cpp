@@ -47,6 +47,7 @@
 #include "missing.hpp"
 #include "remote.hpp"
 #include "spawn.hpp"
+#include "wake.hpp"
 
 extern char** environ;
 
@@ -61,10 +62,7 @@ constexpr const char* kDebugpyUrl =
 constexpr const char* kDebugpySha256 = "a9e9d3550e15ca479c59333e90845029190531f0cacfedab3b815a57bd913947";
 
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 44;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kPython);
 }
 
 // What a Python is asked (python -c this): its version, its own path, and
@@ -310,6 +308,7 @@ struct App::PyUi {
     std::string pin;              // blit.opt.python.interpreter
     std::map<std::string, std::string> chosen;  // the Python chosen for a root, by it
     std::unordered_map<std::string, std::string> roots;  // the root a folder asked about takes
+    std::unordered_map<std::string, std::string> tops;   // and the folder it was looked for up to (py_top, then): another now, it is looked for again
     std::unordered_map<std::string, PyFound> found;      // each root's Python
     std::unordered_map<std::string, std::string> sigs;   // and what the script said of it (kFind's sig)
     std::set<std::string> asked;   // folders being looked at
@@ -375,6 +374,7 @@ void App::PyUi::find(const Job& j) {
     const std::string root = said(out, "root");
     std::lock_guard lock(mu);
     asked.erase(j.dir);
+    tops[j.dir] = j.top;
     if (!ran || root.empty()) {
         failed.insert(j.dir);
         news.push_back(j.dir);
@@ -533,6 +533,13 @@ std::string App::py_top(const std::string& dir) const {
 std::optional<PyFound> App::py_known(const std::string& dir) {
     PyUi& u = *py_ui();
     std::lock_guard lock(u.mu);
+    // (Looked for up to another folder than the project's now, as before the
+    // project's folder was chosen: looked for again.)
+    const std::string top = py_top(dir);
+    if (const auto t = u.tops.find(dir); t != u.tops.end() && t->second != top) {
+        if (u.asked.insert(dir).second) u.queue({PyUi::Job::kFind, dir, top, false});
+        return std::nullopt;
+    }
     if (const auto r = u.roots.find(dir); r != u.roots.end())
         if (const auto f = u.found.find(r->second); f != u.found.end()) return f->second;
     if (u.failed.contains(dir)) {  // (another machine not reached: what would be run there, were it)
@@ -542,7 +549,7 @@ std::optional<PyFound> App::py_known(const std::string& dir) {
         f.command = f.console = "python3";
         return f;
     }
-    if (u.asked.insert(dir).second) u.queue({PyUi::Job::kFind, dir, py_top(dir), false});
+    if (u.asked.insert(dir).second) u.queue({PyUi::Job::kFind, dir, top, false});
     return std::nullopt;
 }
 
@@ -555,12 +562,14 @@ std::string App::py_wait(const std::shared_ptr<PyUi>& py, const std::string& dir
     PyUi& u = *py;
     std::unique_lock lock(u.mu);
     auto known = [&]() -> const PyFound* {
+        if (const auto t = u.tops.find(dir); t != u.tops.end() && t->second != top) return nullptr;  // (up to another folder: looked for again)
         const auto r = u.roots.find(dir);
         const auto f = r == u.roots.end() ? u.found.end() : u.found.find(r->second);
         return f == u.found.end() ? nullptr : &f->second;
     };
-    if (!known() && !u.failed.contains(dir) && u.asked.insert(dir).second) u.queue({PyUi::Job::kFind, dir, top, false});
-    u.cv.wait_for(lock, std::chrono::seconds(90), [&] { return known() || u.failed.contains(dir) || !u.asked.contains(dir); });
+    auto failed = [&] { return u.failed.contains(dir) && u.tops.contains(dir) && u.tops[dir] == top; };
+    if (!known() && !failed() && u.asked.insert(dir).second) u.queue({PyUi::Job::kFind, dir, top, false});
+    u.cv.wait_for(lock, std::chrono::seconds(90), [&] { return known() || failed() || !u.asked.contains(dir); });
     const PyFound* f = known();
     return f ? f->command : "python3";
 }
@@ -817,19 +826,13 @@ std::string App::py_dump() {
 
 // Until the workers have nothing left to do, and what they found is taken in (a minute at most).
 void App::py_settle() {
-    if (!pyui_) return;
-    const u64 until = now_ns() + 60'000'000'000ull;
-    for (;;) {
-        py_sync();
-        bool busy;
-        {
-            std::lock_guard lock(pyui_->mu);
-            busy = pyui_->busy();
-        }
-        if (!busy || now_ns() > until) break;
-        SDL_Delay(2);
-    }
-    py_sync();
+    settle_until([&] { return !py_busy(); }, 60'000);
+}
+
+bool App::py_busy() const {
+    if (!pyui_) return false;
+    std::lock_guard lock(pyui_->mu);
+    return pyui_->busy();
 }
 
 }  // namespace blit

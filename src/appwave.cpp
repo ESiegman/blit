@@ -46,12 +46,12 @@
 #include "textbox.hpp"
 #include "wavetile.hpp"
 #include "waveview.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
 namespace {
 
-constexpr u32 kWaveEvent = 60;                 // (the SDL user event's code: a dump read further, a tile painted, a view read)
 constexpr size_t kTileBudget = 128ull << 20;   // the tiles kept on the GPU, at most (the least lately drawn let go first)
 constexpr double kMostZoom = 1.0 / 64;         // time a device pixel, at the closest: 64 pixels a unit
 constexpr size_t kUndo = 100;                  // changes to the rows that u can undo
@@ -66,10 +66,7 @@ constexpr u32 kColourInk = 0;
 std::string g_wave_clipboard;  // (scripted runs: what y copied, here and not in the system's clipboard)
 
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = kWaveEvent;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kWave);
 }
 
 std::string leaf_of(const std::string& path) {
@@ -1963,18 +1960,11 @@ bool App::waves_busy() const {
 }
 
 void App::wave_wait(bool rows) {
-    const u64 until = now_ns() + 20'000'000'000ull;
     auto shown = [&] {  // (rows: only until the tab in front has its rows, the dump maybe still being read)
         const WaveView* v = pane_->doc->wave.get();
         return v && (v->started || !v->open_error.empty() || !v->fetch_error->empty() || (v->now.done && !v->now.error.empty() && v->wave->vars.empty()));
     };
-    while (now_ns() < until) {
-        wave_sync();
-        frame();
-        if (rows ? shown() : !waves_busy()) break;
-        SDL_Delay(2);
-    }
-    wave_sync();
+    settle_until([&] { return rows ? shown() : !waves_busy() && !dirty_; }, 20'000);
     frame();
 }
 
@@ -1991,7 +1981,7 @@ std::string App::wave_frames(int ms) {
         return u64{0};
     };
     const u64 read = bytes();
-    while (now_ns() < until) idle_step();
+    while (now_ns() < until) loop_once(1);
     return std::to_string(frames_ - before) + " frames drawn, " + std::to_string(bytes() - read) + " bytes read";
 }
 
@@ -2002,24 +1992,14 @@ std::string App::wave_frames(int ms) {
 bool App::wave_until(const std::string& path) {
     const u64 limit = now_ns() + 20'000'000'000ull;
     auto there = [&] { struct stat st{}; return ::stat(path.c_str(), &st) == 0; };
-    while (!there() && now_ns() < limit) idle_step();
+    while (!there() && now_ns() < limit) loop_once(1);
     if (!there()) return false;
     u64 drawn = frames_, quiet = now_ns();
     while (now_ns() - quiet < 300'000'000ull && now_ns() < limit) {
-        idle_step();
+        loop_once(1);
         if (frames_ != drawn) drawn = frames_, quiet = now_ns();
     }
     return true;
-}
-
-// (One turn of the main loop as it runs when idle: events handled, what
-// changed on disk heard, a frame drawn if one is due.)
-void App::idle_step() {
-    SDL_Event e;
-    while (SDL_PollEvent(&e)) handle(e);
-    watch_tick();
-    if (dirty_) frame();
-    SDL_Delay(1);
 }
 
 // The wave tab in front (the first there is), as the tests see it:

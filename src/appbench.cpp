@@ -24,6 +24,7 @@
 #include "crashscan.hpp"
 #include "linktab.hpp"
 #include "serialtab.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -566,10 +567,7 @@ struct Bench {
         SDL_AddTimer(
             static_cast<Uint32>(seconds * 1000),
             [](void*, SDL_TimerID, Uint32) -> Uint32 {
-                SDL_Event ev{};
-                ev.type = SDL_EVENT_USER;
-                ev.user.code = 99;
-                SDL_PushEvent(&ev);
+                post_wake(Wake::kBench);
                 return 0;
             },
             nullptr);
@@ -704,7 +702,8 @@ int App::run_bench() {
 // Scrolling is settled instantly, so the next event sees the final view.
 void App::run_script(const char* script) {
     std::string_view rest = script;
-    u64 clock_ns = now_ns();
+    if (!script_clock_ns_) script_clock_ns_ = now_ns();
+    u64& clock_ns = script_clock_ns_;
     while (!rest.empty()) {
         const size_t semi = rest.find(';');
         std::string_view item = rest.substr(0, semi);
@@ -752,36 +751,36 @@ void App::run_script(const char* script) {
                 start_lsp();
             }
             const u64 gen = lsp_.diagnostics_generation();
-            const u64 until = now_ns() + (verb == "wait" ? static_cast<u64>(std::atof(arg.c_str()) * 1e6) : 10'000'000'000ull);
             if (grammars_pending_) {
                 grammars_pending_ = false;
                 want_grammars();
             }
-            while (now_ns() < until) {
-                sync_lsp();
-                sync_grammars();
-                lsp_tick();
-                if (verb == "ready" && (lsp_.ready() || !lsp_.attached())) break;
-                if (verb == "diag" && (lsp_.diagnostics_generation() != gen || !lsp_.attached())) break;
-                SDL_Delay(2);
-            }
+            if (verb == "wait")  // (wait:MS: time itself, the main loop run through it)
+                settle_until([] { return false; }, static_cast<u64>(std::atof(arg.c_str())));
+            else
+                settle_until(
+                    [&] {
+                        if (verb == "ready") return lsp_.ready() || !lsp_.attached();
+                        return lsp_.diagnostics_generation() != gen || !lsp_.attached();
+                    },
+                    10'000);
             sync_lsp();
         } else if (verb == "lspsettle") {
-            const u64 until = now_ns() + 10'000'000'000ull;
+            // (The servers say nothing of being done: until they have started
+            // and 150 ms have brought no new problems, the main loop run.)
             u64 quiet_since = now_ns(), gen = ~0ull;
-            while (now_ns() < until) {
-                if (lsp_pending_) {
-                    lsp_pending_ = false;
-                    start_lsp();
-                }
-                sync_lsp();
-                lsp_tick();
-                const std::string d = lsp_.servers_dump();
-                const u64 g = lsp_.diagnostics_generation() + lsp_.problems_generation();
-                if (g != gen || d.find("starting") != std::string::npos || lsp_pending_) gen = g, quiet_since = now_ns();
-                else if (now_ns() - quiet_since > 150'000'000ull) break;
-                SDL_Delay(2);
-            }
+            settle_until(
+                [&] {
+                    if (lsp_pending_) {
+                        lsp_pending_ = false;
+                        start_lsp();
+                    }
+                    const std::string d = lsp_.servers_dump();
+                    const u64 g = lsp_.diagnostics_generation() + lsp_.problems_generation();
+                    if (g != gen || d.find("starting") != std::string::npos || lsp_pending_) gen = g, quiet_since = now_ns();
+                    return now_ns() - quiet_since > 150'000'000ull;
+                },
+                10'000);
         } else if (verb == "lspdump") {
             std::fprintf(stderr, "%s\n", lsp_dump().c_str());
         } else if (verb == "hoverdump") {  // the hover box: its rows and where it is down the window (after a frame); hoverdump:text, what its rows say
@@ -803,16 +802,9 @@ void App::run_script(const char* script) {
             else std::fprintf(stderr, "busy (%.0f%%)\n", 100.0 * cpu / wall);
         } else if (verb == "lspidle") {
             lsp_.set_idle_stop_ms(static_cast<u64>(std::atoll(arg.c_str())));
-        } else if (verb == "panel") {  // let the file tree finish reading folders (2 s at most)
-            const u64 until = now_ns() + 2'000'000'000ull;
-            for (int quiet = 0; quiet < 30 && now_ns() < until;) {
-                const bool was_dirty = dirty_;
-                dirty_ = false;
-                sync_panel();
-                quiet = dirty_ ? 0 : quiet + 1;
-                dirty_ = dirty_ || was_dirty;
-                SDL_Delay(2);
-            }
+        } else if (verb == "panel") {  // let the file tree finish reading folders (10 s at most)
+            settle_until([&] { return !panel_busy(); }, 10'000);
+            sync_panel();
         } else if (verb == "rclick") {
             float x = 0, y = 0;
             std::sscanf(arg.c_str(), "%f,%f", &x, &y);
@@ -897,19 +889,17 @@ void App::run_script(const char* script) {
             // files on show are in.
             auto settle = [&] {
                 git_follow();
-                const u64 until = now_ns() + 20'000'000'000ull;
-                for (int quiet = 0; quiet < 2 && now_ns() < until;) {
-                    sync_git();
-                    git_tick();
-                    if (git_.idle() && !git_due_ns_) {
-                        frame();  // which may ask for more
+                // (Idle twice in a row, a frame between: a frame may ask for more.)
+                int quiet = 0;
+                settle_until(
+                    [&] {
+                        if (!git_.idle() || git_due_ns_) return quiet = 0, false;
+                        frame();
                         sync_git();
                         quiet = git_.idle() && !git_due_ns_ ? quiet + 1 : 0;
-                    } else {
-                        quiet = 0;
-                        SDL_Delay(2);
-                    }
-                }
+                        return quiet >= 2;
+                    },
+                    20'000);
             };
             settle();
             if (verb == "git") {
@@ -1063,39 +1053,33 @@ void App::run_script(const char* script) {
         } else if (verb == "find") {  // the box that finds things, for a purpose that has no key of its own
             find_open(arg == "folder" ? kFindFolder : arg == "save" ? kFindSave : arg == "open" ? kFindOpen : arg == "text" ? kFindText : kFindNames);
         } else if (verb == "remotewait") {  // files on their way from other machines are here (or have failed)
-            const u64 until = now_ns() + 60'000'000'000ull;
-            for (;;) {
-                remote_sync();
-                bool loading = false;
-                for (const std::unique_ptr<Pane>& p : panes_)
-                    for (const std::shared_ptr<Doc>& d : p->docs) loading |= d->loading;
-                bool connecting = false;
-                for (const std::shared_ptr<Remote>& r : Remote::all()) connecting |= r->state() == Remote::kConnecting;
-                if (!Remote::asks().empty()) {  // ssh has a question: the script answers it
-                    remote_sync();
-                    break;
-                }
-                if ((!loading && !connecting && !remote_busy()) || now_ns() > until) break;
-                SDL_Delay(2);
-            }
+            settle_until(
+                [&] {
+                    if (!Remote::asks().empty()) return true;  // (ssh has a question: the script answers it)
+                    bool loading = false;
+                    for (const std::unique_ptr<Pane>& p : panes_)
+                        for (const std::shared_ptr<Doc>& d : p->docs) loading |= d->loading;
+                    bool connecting = false;
+                    for (const std::shared_ptr<Remote>& r : Remote::all()) connecting |= r->state() == Remote::kConnecting;
+                    return !loading && !connecting && !remote_busy();
+                },
+                60'000);
+            remote_sync();
         } else if (verb == "focus") {  // the window brought to the front (what that does, as the event does it)
             SDL_Event ev{};
             ev.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
             handle_event(ev);
         } else if (verb == "remoteback") {  // every connection up again, made again by itself (30 s at most)
-            const u64 until = now_ns() + 30'000'000'000ull;
-            for (;;) {
-                remote_sync();
-                bool all = true;
-                for (const std::shared_ptr<Remote>& r : Remote::all()) all &= r->state() == Remote::kReady;
-                if (all || now_ns() > until) {
-                    if (!all) std::fprintf(stderr, "remoteback: not back\n");
-                    break;
-                }
-                SDL_Delay(5);
-            }
+            auto all = [] {
+                for (const std::shared_ptr<Remote>& r : Remote::all())
+                    if (r->state() != Remote::kReady) return false;
+                return true;
+            };
+            if (!settle_until(all, 30'000)) std::fprintf(stderr, "remoteback: not back\n");
             remote_sync();
         } else if (verb == "remotelost") {  // a connection has been seen to go (10 s at most): what it went with is told
+            // (Watched, not waited for with the main loop: the loop would ask
+            // for the connection again as it saw it gone.)
             const u64 until = now_ns() + 10'000'000'000ull;
             for (bool lost = false; !lost && now_ns() < until; SDL_Delay(2))
                 for (const std::shared_ptr<Remote>& r : Remote::all()) lost |= r->state() == Remote::kFailed;
@@ -1129,36 +1113,21 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", tree_dump().c_str());
         } else if (verb == "watchheld") {  // watchheld:COMMAND, a shell command run while what is heard of the disk is held back
             if (watch_) watch_->held([&] { (void)std::system(arg.c_str()); });
-        } else if (verb == "watchwait") {  // something changed on disk: heard (3 s at most), the tree read again, the open files looked at
-            const u64 seen = watch_events_, until = now_ns() + 3'000'000'000ull;
-            while (watch_events_ == seen && now_ns() < until) {
-                watch_take();
-                SDL_Delay(2);
-            }
-            if (watch_events_ == seen) std::fprintf(stderr, "watchwait: nothing heard\n");
-            while (watch_due_ns_ && now_ns() < watch_due_ns_) {  // (and what is heard meanwhile, as the event loop would)
-                watch_take();
-                SDL_Delay(5);
-            }
-            watch_tick();
-            const u64 calm = now_ns() + 2'000'000'000ull;
-            while (panel_busy() && now_ns() < calm) {
-                sync_panel();
-                SDL_Delay(2);
-            }
+        } else if (verb == "watchwait") {  // something changed on disk: heard (10 s at most), settled and looked at (the tree read again, the open files looked at)
+            const u64 seen = watch_events_;
+            if (!settle_until([&] { return watch_events_ != seen; }, 10'000)) std::fprintf(stderr, "watchwait: nothing heard\n");
+            settle_until([&] { return !watch_due_ns_; }, 10'000);  // (the loop's watch_tick, once it is due)
+            settle_until([&] { return !panel_busy(); }, 10'000);
             sync_panel();
         } else if (verb == "ranwait") {  // what ran on another machine has ended: the tree, the open files and git there asked again (not waited for)
             if (!ran_due_ns_) std::fprintf(stderr, "ranwait: nothing ended there\n");
-            while (ran_due_ns_ && now_ns() < ran_due_ns_) SDL_Delay(2);
-            watch_tick();
+            settle_until([&] { return !ran_due_ns_; }, 10'000);  // (the loop's watch_tick, once it is due)
         } else if (verb == "treewait") {
-            const u64 until = now_ns() + 20'000'000'000ull;
-            while (panel_busy() && now_ns() < until) {
-                sync_panel();
-                SDL_Delay(2);
-            }
+            settle_until([&] { return !panel_busy(); }, 20'000);
             sync_panel();
         } else if (verb == "gitbusy") {
+            // (Watched, not waited for with the main loop: what is caught is
+            // git under way, which the loop would let it finish.)
             const u64 until = now_ns() + 20'000'000'000ull;
             while (!git_.working_on(pane_->doc->id) && now_ns() < until) SDL_Delay(1);
             if (!git_.working_on(pane_->doc->id)) std::fprintf(stderr, "gitbusy: git is not running for it\n");
@@ -1232,11 +1201,7 @@ void App::run_script(const char* script) {
             prof_stop();
         } else if (verb == "profwait") {  // the recording has finished (five minutes at most: a fresh machine's first xctrace takes its time)
             build_first_settle();  // (and the build before it)
-            const u64 until = now_ns() + 300'000'000'000ull;
-            while (prof_busy() && now_ns() < until) {
-                prof_sync();
-                SDL_Delay(5);
-            }
+            settle_until([&] { return !prof_busy(); }, 300'000);
             prof_sync();
         } else if (verb == "profpick") {  // profpick:SECTION:N, Enter on the Nth row of a section of the Profile tab (profiles, threads)
             const size_t sep = arg.find(':');
@@ -1315,9 +1280,7 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", snippet_dump().c_str());
         } else if (verb == "asmdump") {  // once a file's assembly is made: its lines (from 1) of the file's cursor line, as "line: lines"
             for (const u64 until = now_ns() + 60'000'000'000ull; asm_dump() == "asking" && now_ns() < until;) {
-                if (script_) script_jobs();
-                asm_take();
-                SDL_Delay(5);
+                loop_once(5);
             }
             frame();
             std::fprintf(stderr, "%s\n", asm_dump().c_str());
@@ -1366,8 +1329,7 @@ void App::run_script(const char* script) {
             }
         } else if (verb == "hierdump") {  // the call or type hierarchy on show: its rows (once the server has answered)
             for (const u64 until = now_ns() + 10'000'000'000ull; hier_dump() == "waiting" && now_ns() < until;) {
-                sync_lsp();
-                SDL_Delay(2);
+                loop_once(2);
             }
             std::fprintf(stderr, "%s\n", hier_dump().c_str());
         } else if (verb == "peekdump") {  // a peek's box: its file:line, that line, whether it has the keyboard and is inside its split
@@ -1378,13 +1340,8 @@ void App::run_script(const char* script) {
             frame();
             std::fprintf(stderr, "%s\n", peek_dump().c_str());
         } else if (verb == "lensdump") {  // the reference counts drawn in the split in front (once asked and answered: a second at most)
-            for (const u64 until = now_ns() + 3'000'000'000ull; now_ns() < until;) {
-                sync_lsp();
-                lsp_tick();
-                frame();
-                if (!lens_waiting()) break;
-                SDL_Delay(5);
-            }
+            frame();  // (the counts asked for as the split is drawn)
+            settle_until([&] { return !lens_waiting(); }, 3'000);
             std::fprintf(stderr, "%s\n", lens_dump().c_str());
         } else if (verb == "historydump") {  // the versions kept of the file in front, newest first: s saved, t while typing
             std::fprintf(stderr, "%s\n", history_dump().c_str());
@@ -1402,8 +1359,7 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", wrap_dump().c_str());
         } else if (verb == "prdump") {  // a pull request's comments, once gh has answered (as "path:line author")
             for (const u64 until = now_ns() + 10'000'000'000ull; script_ && script_busy() && now_ns() < until;) {
-                script_jobs();
-                SDL_Delay(5);
+                loop_once(5);
             }
             frame();
             std::fprintf(stderr, "%s\n", pr_dump().c_str());
@@ -1489,11 +1445,7 @@ void App::run_script(const char* script) {
         } else if (verb == "waveuntil") {  // waveuntil:FILE, the main loop run until FILE is there (a writer done) and nothing more is drawn (20 s at most)
             if (!wave_until(arg)) std::fprintf(stderr, "waveuntil: %s never came\n", arg.c_str());
         } else if (verb == "simwait") {  // the dumps of the simulation runs that ended looked for (20 s at most), and opened
-            const u64 until = now_ns() + 20'000'000'000ull;
-            while (sim_busy() && now_ns() < until) {
-                wave_sync();
-                SDL_Delay(2);
-            }
+            settle_until([&] { return !sim_busy(); }, 20'000);
         } else if (verb == "pdftextat") {  // pdftextat:N:TEXT, where TEXT is on page N (its text read): x0,y0,x1,y1 in pixels
             std::fprintf(stderr, "%s at %s\n", arg.c_str(), pdf_dump_more(arg).c_str());
         } else if (verb == "pixel") {  // pixel:X,Y, the colour of the last frame there (pixels, not points)
@@ -1573,12 +1525,8 @@ void App::run_script(const char* script) {
             rtt_sync();
             std::fprintf(stderr, "%s\n", rtt_dump().c_str());
         } else if (verb == "rttwait") {  // rttwait:TEXT, what rttdump prints has TEXT in it (10 s at most)
-            bool there = false;
-            for (const u64 until = now_ns() + 10'000'000'000ull; !there && now_ns() < until; SDL_Delay(5)) {
-                rtt_sync();
-                there = rtt_dump().find(arg) != std::string::npos;
-            }
-            if (!there) std::fprintf(stderr, "rttwait: no \"%s\" in %s\n", arg.c_str(), rtt_dump().c_str());
+            if (!settle_until([&] { return rtt_dump().find(arg) != std::string::npos; }, 10'000))
+                std::fprintf(stderr, "rttwait: no \"%s\" in %s\n", arg.c_str(), rtt_dump().c_str());
         } else if (verb == "serialwait") {  // "Open a serial port…" has listed the ports (and opened the box with them)
             serial_settle();
         } else if (verb == "serialdump") {  // the serial tab in front (else on show, else the only one): its title, state, settings, line changes done; then the picker's last rows
@@ -1587,13 +1535,13 @@ void App::run_script(const char* script) {
             // (The main loop run meanwhile, as when one waits for it: a tab
             // asked for before the folder's tasks were read opens once they
             // are, as build_sync runs what waited for them.)
-            bool there = false;
-            for (const u64 until = now_ns() + 10'000'000'000ull; !there && now_ns() < until;) {
-                idle_step();
-                term_sync();  // (the tabs' titles from their state, as it is read just after)
-                const std::shared_ptr<SerialTab> s = serial_here(nullptr, false);
-                there = s && s->dump().starts_with(arg + " ");
-            }
+            const bool there = settle_until(
+                [&] {
+                    term_sync();  // (the tabs' titles from their state, as it is read just after)
+                    const std::shared_ptr<SerialTab> s = serial_here(nullptr, false);
+                    return s && s->dump().starts_with(arg + " ");
+                },
+                10'000);
             if (!there) std::fprintf(stderr, "serialstate: not %s: %s\n", arg.c_str(), serial_dump().c_str());
         } else if (verb == "serialrelease") {  // serialrelease:SERIAL-OR-PORT, as a flash of a board with that probe or port lets go of it
             Board b;
@@ -1667,6 +1615,12 @@ void App::run_script(const char* script) {
             if (!build_run_named(arg)) std::fprintf(stderr, "buildrun: no \"%s\"\n", arg.c_str());
         } else if (verb == "problemsread") {  // problemsread:PATH, "Read the problems from this file" with that file chosen (buildwait waits for it)
             build_read(arg);
+        } else if (verb == "settle") {  // settle[:MS], the main loop run until nothing is working off it and nothing more comes (20 s at most), else what still is
+            if (!settle(arg.empty() ? 20'000 : static_cast<u64>(std::atoll(arg.c_str())))) {
+                std::string what;
+                for (const std::string& b : busy_now()) what += (what.empty() ? "" : ", ") + b;
+                std::fprintf(stderr, "settle: still busy: %s\n", what.empty() ? "nothing, but events still coming" : what.c_str());
+            }
         } else if (verb == "buildsettle") {  // the folder looked at for its tasks, as blit does as it starts, and what it found taken
             build_settle();
         } else if (verb == "buildwait") {  // the task run has ended, and the targets being listed are (60 s at most)
@@ -1674,9 +1628,8 @@ void App::run_script(const char* script) {
         } else if (verb == "progressdump") {  // the Run button's words and the last run's task row's (an engine's stage, then what it came to)
             std::fprintf(stderr, "%s\n", build_progress_dump().c_str());
         } else if (verb == "progresswait") {  // progresswait:TEXT, the Run button's words or the task row's have TEXT in them (10 s at most)
-            const u64 until = now_ns() + 10'000'000'000ull;
-            while (build_progress_dump().find(arg) == std::string::npos && now_ns() < until) SDL_Delay(5);
-            if (build_progress_dump().find(arg) == std::string::npos) std::fprintf(stderr, "progresswait: no \"%s\" in %s\n", arg.c_str(), build_progress_dump().c_str());
+            if (!settle_until([&] { return build_progress_dump().find(arg) != std::string::npos; }, 10'000))
+                std::fprintf(stderr, "progresswait: no \"%s\" in %s\n", arg.c_str(), build_progress_dump().c_str());
         } else if (verb == "enginerun") {  // enginerun:[host=H] [pty] [timeout=MS] [cancel=MS after its first line] [json] [input=TEXT] -- COMMAND, run by /bin/sh as an engine: its lines, then how it ended
             EngineSpec spec;
             u32 cancel_ms = 0;
@@ -1777,6 +1730,8 @@ void App::run_script(const char* script) {
         } else if (verb == "termlast") {  // termlast:TEXT, the terminal in front's last row with anything on it is TEXT (a fresh prompt: 10 s at most)
             if (!term_wait_last(arg)) std::fprintf(stderr, "termlast: the last row is not \"%s\"\n", arg.c_str());
             term_sync();
+        } else if (verb == "termfront") {  // termfront:TEXT, the program in front of the terminal's shell is that one (10 s at most)
+            if (!term_wait_front(arg)) std::fprintf(stderr, "termfront: \"%s\" not in front\n", arg.c_str());
         } else if (verb == "termend") {  // the terminal's program has ended (10 s at most)
             term_end();
         } else if (verb == "answer") {  // (save or dontsave; keep or end, for jobs on other machines)
@@ -1788,18 +1743,28 @@ void App::run_script(const char* script) {
         } else if (verb == "termdump") {
             term_sync();
             std::fprintf(stderr, "%s\n", term_dump().c_str());
+        } else if (verb == "termtext") {  // the terminal in front's whole text, its history too, a line at a time joined by "|"
+            term_sync();
+            TermLines lines;
+            if (!pane_->doc->term || !term_lines(*pane_->doc, &lines)) {
+                std::fprintf(stderr, "no terminal\n");
+            } else {
+                std::string text = lines.text;
+                while (!text.empty() && text.back() == '\n') text.pop_back();
+                std::replace(text.begin(), text.end(), '\n', '|');
+                std::fprintf(stderr, "%s\n", text.c_str());
+            }
         } else if (verb == "termdimdump") {  // the terminal in front's rows written dim (all of them: one part dim says so)
             term_sync();
             std::fprintf(stderr, "%s\n", term_dim_dump().c_str());
         } else if (verb == "fetchwait") {
-            const u64 want = std::strtoull(arg.c_str(), nullptr, 10), until = now_ns() + 10'000'000'000ull;
-            for (bool there = false; !there; SDL_Delay(2)) {
-                for (const RemoteFetch& f : Remote::fetches()) there |= f.done >= want;
-                if (!there && now_ns() > until) {
-                    std::fprintf(stderr, "fetchwait: not %s bytes\n", arg.c_str());
-                    break;
-                }
-            }
+            const u64 want = std::strtoull(arg.c_str(), nullptr, 10);
+            auto there = [&] {
+                for (const RemoteFetch& f : Remote::fetches())
+                    if (f.done >= want) return true;
+                return false;
+            };
+            if (!settle_until(there, 10'000)) std::fprintf(stderr, "fetchwait: not %s bytes\n", arg.c_str());
             remote_sync();
         } else if (verb == "fetchdump") {
             std::string out;
@@ -1850,14 +1815,10 @@ void App::run_script(const char* script) {
         } else if (verb == "luafile") {
             script_file(arg);
         } else if (verb == "luawait") {  // the scripts' timers and programs: MS milliseconds of them, or until none is left (10 s at most)
+            // (luawait:MS is time itself under test: the scripts' timers.)
             const bool timed = !arg.empty();
-            const u64 until = now_ns() + (timed ? static_cast<u64>(std::atof(arg.c_str()) * 1e6) : 10'000'000'000ull);
-            while (script_ && now_ns() < until) {
-                script_jobs();
-                script_tick();
-                if (!timed && !script_busy()) break;
-                SDL_Delay(1);
-            }
+            const u64 ms = timed ? static_cast<u64>(std::atof(arg.c_str())) : 10'000;
+            settle_until([&] { return !script_ || (!timed && !script_busy()); }, ms);
         } else if (verb == "luadump") {
             std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), script_dump().c_str());
         } else if (!verb.empty()) {

@@ -47,7 +47,7 @@ run "term;frame;termwait:\$;text:echo hel''lo;key:Return;termwait:hello;termlast
 check "a shell in the folder being worked in: what it is told, it does" "\$ echo hel''lo|hello|\$ @2,2 15x74"
 run "term;frame;termwait:\$;text:basename \$PWD;key:Return;termwait:work;termlast:\$;text:stty size;key:Return;termwait:15 74;termlast:\$;termdump"
 check "it runs in the working folder, and knows the tab's size" '$ basename $PWD|work|$ stty size|15 74|$ @4,2 15x74'
-run "term;frame;termwait:\$;text:sleep 30;key:Return;termwait:sleep;key:ctrl+c;termlast:\$;text:echo after-\$((1+1));key:Return;termwait:after-2;termlast:\$;termdump"
+run "term;frame;termwait:\$;text:sleep 30;key:Return;termfront:sleep 30;key:ctrl+c;termlast:\$;text:echo after-\$((1+1));key:Return;termwait:after-2;termlast:\$;termdump"
 case "$got" in *'after-2|$ @'*) got="interrupted" ;; esac
 check "Ctrl+C stops what runs" "interrupted"
 # A command chosen in Command search is the editor's, not a key for the
@@ -232,7 +232,7 @@ V="$dir/pipproj"
 mkdir -p "$V/venv/bin"
 printf '[build-system]\nrequires = ["setuptools"]\n\n[project]\nname = "pkg"\nversion = "0.1"\n' >"$V/pyproject.toml"
 printf '#!/bin/sh\necho "the venv/ Python"\nexec python3 "$@"\n' >"$V/venv/bin/python" && chmod +x "$V/venv/bin/python"
-got=$("$blit" --offscreen 900x700 --shot "$dir/shot.bmp" --script "workdir:$V;open:$V/pyproject.toml;command:Open the Python console;termwait:>>>;termdump" 2>&1 >/dev/null | grep -c 'the venv/ Python')
+got=$("$blit" --offscreen 900x700 --shot "$dir/shot.bmp" --script "workdir:$V;open:$V/pyproject.toml;command:Open the Python console;termwait:>>>;termtext" 2>&1 >/dev/null | grep -c "the venv/ Python")
 check "the console in a project with venv/: its Python" '1'
 rm -rf "$V/venv"
 got=$("$blit" --offscreen 900x700 --shot "$dir/shot.bmp" --script "workdir:$V;open:$V/pyproject.toml;command:Open the Python console;termwait:>>>;termdump" 2>&1 >/dev/null | grep -c '>>>')

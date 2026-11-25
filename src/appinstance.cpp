@@ -13,6 +13,7 @@
 #include "remote.hpp"
 #if defined(__APPLE__)
 #include "macapp.h"
+#include "wake.hpp"
 #endif
 
 namespace blit {
@@ -25,10 +26,7 @@ void App::instance_start() {
             std::lock_guard lock(instance_mu_);
             instance_in_.push_back(std::move(ask));
         }
-        SDL_Event ev{};
-        ev.type = SDL_EVENT_USER;
-        ev.user.code = 21;
-        SDL_PushEvent(&ev);
+        post_wake(Wake::kInstance);
     });
     if (!listening) instance_.reset();  // (another blit of this program has the socket: this one is on its own)
 }

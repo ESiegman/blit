@@ -25,6 +25,7 @@
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -122,10 +123,7 @@ u32 hash_of(std::string_view s) {
 }
 
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 13;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kProfile);
 }
 
 Uint32 tick(void*, SDL_TimerID, Uint32 interval) {  // (while recording: the time it has run, kept current)

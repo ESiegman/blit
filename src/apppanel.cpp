@@ -19,6 +19,7 @@
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "tree.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -273,10 +274,7 @@ struct App::Side {
 void App::panel_create() {
     side_ = std::make_shared<Side>();
     side_->tree.set_notify([] {  // on the tree's reader thread: wake the event loop
-        SDL_Event ev{};
-        ev.type = SDL_EVENT_USER;
-        ev.user.code = 6;
-        SDL_PushEvent(&ev);
+        post_wake(Wake::kTree);
     });
 }
 
@@ -635,10 +633,7 @@ void App::watch_follow() {
     if (!watch_) {
         watch_ = std::make_unique<DirWatch>();
         watch_->set_notify([] {
-            SDL_Event ev{};
-            ev.type = SDL_EVENT_USER;
-            ev.user.code = 25;
-            SDL_PushEvent(&ev);
+            post_wake(Wake::kWatch);
         });
     }
     const std::string root = s.rooted && !is_remote(s.tree.root()) && cfg_.watch ? s.tree.root() : std::string();
@@ -1461,10 +1456,12 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         s.file_full = full_path(pane_->doc->ed.path);
     }
     const std::string& open_file = s.file_full;
+    // (The Debug tab shows the run configuration's board too: the build's
+    // generation changes with it.)
     const bool stale = s.drawn_state != s.state || s.drawn_tree != s.tree.generation() || s.drawn_font != font_->generation() ||
                        s.drawn_rows != rows || s.drawn_cols != cols || s.drawn_file != open_file ||
                        (s.tab == kTabProblems && (s.drawn_diag != lsp_.problems_generation() || s.drawn_bprob != build_prob_gen_)) || (s.tab == kTabGit && s.drawn_git != git_gen_) ||
-                       (s.tab == kTabProfile && s.drawn_prof != prof_gen_) || (s.tab == kTabDebug && s.drawn_debug != debug_gen_) ||
+                       (s.tab == kTabProfile && s.drawn_prof != prof_gen_) || (s.tab == kTabDebug && (s.drawn_debug != debug_gen_ || s.drawn_build != build_gen_)) ||
                        (s.tab == kTabBuild && s.drawn_build != build_gen_) || (s.tab == kTabTests && s.drawn_tests != test_gen_);
     if (stale) {
         s.drawn_state = s.state;

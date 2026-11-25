@@ -28,6 +28,7 @@
 #include "remote.hpp"
 #include "serialtab.hpp"
 #include "usb.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -40,10 +41,7 @@ struct PortRow {
 };
 
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 57;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kSerialPorts);
 }
 
 std::string base_name(const std::string& path) {
@@ -206,12 +204,7 @@ SerialPortId App::serial_port_at(const std::string& path) {
 }
 
 void App::serial_settle() {
-    if (!serialui_) return;
-    const u64 until = now_ns() + 30'000'000'000ull;
-    while (serialui_->busy && now_ns() < until) {
-        serial_sync();
-        if (serialui_->busy) SDL_Delay(2);
-    }
+    if (serialui_) settle_until([&] { return !serialui_->busy; }, 30'000);
 }
 
 // The board's port (the run configuration's board: its serial.port, else
@@ -453,5 +446,7 @@ std::string App::serial_dump() {
     }
     return out.empty() ? "no serial tab" : out;
 }
+
+bool App::serial_ports_busy() const { return serialui_ && serialui_->busy; }
 
 }  // namespace blit

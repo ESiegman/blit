@@ -31,6 +31,7 @@
 #include "notebook.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -39,10 +40,7 @@ std::atomic<u64> models{0};  // (each model made, counted: what the view has dra
 
 // A kernel has said something (nb_sync takes it).
 void kernel_wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 26;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kNotebook);
 }
 
 // The model as the script's cells are now: each cell's own (as
@@ -519,25 +517,19 @@ void App::nb_forget(const Doc& d) {
 // waiting, and each has said it is ready (or, `started`, until a cell is
 // running and has given an output); 30 s at most. False: it did not come to that.
 bool App::nb_kernel_wait(bool started) {
-    const u64 until = now_ns() + 30'000'000'000ull;
-    for (;;) {
-        nb_sync();
-        nb_tick();
-        bool done = !started;
+    auto done = [&] {
+        bool ok = !started;
         for (Doc* d : open_docs()) {
             if (!d->nb) continue;
             const NotebookTab& nb = *d->nb;
-            if (started && nb.running.key && nb.started && !nb.outs.empty()) done = true;
-            if (!started && (nb.running.key || !nb.waiting.empty() || (nb.kernel && nb.kernel->pid() < 0))) done = false;
+            if (started && nb.running.key && nb.started && !nb.outs.empty()) ok = true;
+            if (!started && (nb.running.key || !nb.waiting.empty() || (nb.kernel && nb.kernel->pid() < 0))) ok = false;
         }
-        if (done) {
-            for (Doc* d : open_docs())  // (what has come so far, in the model now, not in a moment)
-                if (d->nb && d->nb->put_due && d->nb->running.key) put_running(*d, true, true);
-            break;
-        }
-        if (now_ns() >= until) return false;
-        SDL_Delay(5);
-    }
+        return ok;
+    };
+    if (!settle_until(done, 30'000)) return false;
+    for (Doc* d : open_docs())  // (what has come so far, in the model now, not in a moment)
+        if (d->nb && d->nb->put_due && d->nb->running.key) put_running(*d, true, true);
     frame();
     return true;
 }

@@ -389,6 +389,19 @@ public:
 private:
     bool init(std::string* err);
     void loop();
+    bool loop_once(int block_ms);  // one turn of the main loop: whether anything happened (app.cpp)
+    bool settle_until(const std::function<bool()>& done, u64 limit_ms);  // turns of it until done (false: at the limit)
+    bool settle(u64 limit_ms);  // turns of it until nothing is busy and nothing more comes
+    std::vector<std::string> busy_now() const;  // what is working off the main thread, a word each
+    bool build_busy() const;
+    bool probes_busy() const;
+    bool firmware_busy() const;
+    bool serial_ports_busy() const;
+    bool capture_busy() const;
+    bool find_busy() const;
+    bool md_busy() const;
+    bool py_busy() const;
+    bool project_busy() const;
     void handle(const SDL_Event& e);
     void handle_event(const SDL_Event& e);
     void on_key(const SDL_KeyboardEvent& k);
@@ -1229,7 +1242,6 @@ private:
     void wave_show(const std::string& full, bool front, bool again);
     std::string wave_frames(int ms);  // (the tests: frames drawn while the main loop runs)
     bool wave_until(const std::string& path);  // (the tests: the main loop run until a writer is done, and settled)
-    void idle_step();
 
     // Terminals (appterm.cpp): a tab running a shell, here or on another machine.
     // A terminal tab in dir (the working folder when none): a login shell, or
@@ -1432,6 +1444,7 @@ private:
     std::string term_dim_dump();  // (tests: the rows written dim, every cell with something in it)
     bool term_wait(const std::string& text);
     bool term_wait_last(const std::string& text);  // (tests: the last row with anything on it is that, trimmed: a fresh prompt)
+    bool term_wait_front(const std::string& text);  // (the tests: the program in front of the terminal's shell is that one, 10 s at most)
     // A terminal's stored lines, taken again if they have changed since
     // `out` was (false: they have not); its view scrolled to show one of
     // them (~0: back to the screen); and they, as a tab of text to read.
@@ -1600,6 +1613,7 @@ private:
     struct TestUi;
     void test_create();
     void test_find();
+    bool tests_stale();  // never looked for, or looked for in another folder than the one worked in
     void test_sync();
     void test_run(const std::vector<size_t>& which, bool coverage = false);  // (none: all of them; coverage: and what lines they ran)
     void test_run_failed();
@@ -1968,6 +1982,7 @@ private:
     // Benchmarks and screenshots (appbench.cpp): Debug builds only.
     int run_bench();
     int run_shot();
+    u64 script_clock_ns_ = 0;     // the scripts' stopwatch (clock, lap, within): kept from one run to the next
     void run_script(const char* script);
     friend struct Bench;
 

@@ -29,16 +29,14 @@
 #include "simrun.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
 namespace {
 
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 16;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kBuild);
 }
 
 std::string task_key(const BuildTask& t) { return t.system + "\t" + t.name; }
@@ -396,8 +394,10 @@ void App::build_follow() {
         // (A folder on another machine read once the connection to it is
         // made, as it may still be being made when the folder is opened: read
         // before, it was an empty folder, and kept so, no tasks and no run
-        // configurations, until it was looked at again.)
-        if (std::string there; is_remote(root) && !remote_for(root, &there, kRemoteWaitMs)) f.problem = remote_error(root);
+        // configurations, until it was looked at again. One that cannot be
+        // made is said by the connection; the folder is looked at again when
+        // it comes up: remote_sync.)
+        if (std::string there; is_remote(root)) remote_for(root, &there, kRemoteWaitMs);
         f.files = fs_list(root);
         // (The folder's own tasks first, then its run configurations, the first
         // of which is the Run button's.)
@@ -587,7 +587,6 @@ void App::build_first_take() {
 void App::build_first_settle() {
     if (!build_first_busy()) return;
     build_wait();
-    build_first_take();
 }
 
 // The folder's run configurations in a tab: .blit/run.json, made the first
@@ -1997,17 +1996,15 @@ std::string App::build_progress_dump() {
 
 void App::build_wait() {  // the build's program has ended, and the targets being listed, or a file being read for problems, are (60 s at most)
     BuildUi& u = *buildui_;
-    const u64 until = now_ns() + 60'000'000'000ull;
-    while (u.running && now_ns() < until) {
-        term_sync();
-        SDL_Delay(5);
-    }
+    settle_until([&] { return !u.running && !u.listing && !u.reading && !(u.first && u.first->ended); }, 60'000);
     term_sync();
     build_first_take();
-    while ((u.listing || u.reading) && now_ns() < until) {
-        SDL_Delay(5);
-        build_sync();
-    }
+}
+
+bool App::build_busy() const {
+    if (!buildui_) return false;
+    const BuildUi& u = *buildui_;
+    return u.looking || u.listing || u.reading || !u.when_ready.empty();
 }
 
 }  // namespace blit

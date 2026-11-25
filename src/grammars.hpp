@@ -79,6 +79,8 @@ public:
     std::vector<Done> poll();
     // The grammar being installed right now, or "".
     std::string current() const;
+    // One is queued or being installed, or one done not yet polled.
+    bool busy() const;
 
 private:
     struct State;

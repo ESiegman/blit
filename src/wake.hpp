@@ -1,0 +1,58 @@
+// What wakes the main loop from another thread: a worker, a reader, a
+// timer has something for it. Each is posted as an SDL user event whose
+// code names it, and the main loop syncs that part of blit from it
+// (App::handle). The numbers are fixed only so that a log line or a
+// debugger shows which; nothing outside blit sees them.
+#pragma once
+
+#include <SDL3/SDL.h>
+
+namespace blit {
+
+enum class Wake : Sint32 {
+    kSyntax = 3,        // the syntax worker has new colours
+    kLsp = 4,           // the language server has sent something
+    kGrammar = 5,       // a grammar has finished installing, or failed to
+    kTree = 6,          // the file tree has read a folder
+    kWidest = 8,        // a file's widest line has been found
+    kGit = 9,           // git has finished something
+    kFind = 10,         // the worker that finds files and text has something
+    kScript = 11,       // a program a script started has said something, or ended
+    kRemote = 12,       // a connection to another machine, or a file from one, has news
+    kProfile = 13,      // a recording of a program has news (or has run a while longer)
+    kTerm = 14,         // a terminal's program has written something, or ended
+    kDebug = 15,        // the debugger has said something
+    kBuild = 16,        // what the working folder builds with has been found, a run or a listing has news
+    kPicture = 17,      // a picture has been read, or an animation's frame is due
+    kPdf = 18,          // a PDF has been read, or a page of one drawn
+    kStart = 19,        // the start screen's facts, or PyPI's list, have been found
+    kMarkdown = 20,     // a Markdown preview has been drawn
+    kInstance = 21,     // a later `blit` has handed files over
+    kTests = 22,        // the project's tests have been found
+    kAsm = 23,          // a file's assembly has been read
+    kSpell = 24,        // the spelling of the words on show has been checked
+    kWatch = 25,        // something changed on disk in the folder worked in
+    kNotebook = 26,     // a notebook's kernel has said something
+    kValidUsage = 40,   // a VUID's statement has been read from validusage.json
+    kPython = 44,       // a project's Python has been found, or debugpy fetched
+    kProbes = 52,       // the USB devices have been listed ("Choose the probe")
+    kFlash = 53,        // a flash's image has been found ("Flash the board")
+    kSerialPorts = 57,  // the serial ports have been listed ("Open a serial port")
+    kWave = 60,         // a dump has been read further, a tile of its waves painted, or its view read
+    kForward = 63,      // a port on another machine reached here has something to say
+    kCapture = 71,      // a frame has been captured ("Capture a frame")
+    kRtt = 83,          // a board's RTT: channels found, a server ended, probe-rs's events
+    kFirmware = 84,     // a firmware's board's ports have been listed (an ESP-IDF or PlatformIO Monitor)
+    kDrive = 85,        // the tests' driver has a command (appdrive.cpp)
+    kBench = 99,        // a benchmark's timer
+};
+
+// The main loop woken for w (from any thread).
+inline void post_wake(Wake w) {
+    SDL_Event ev{};
+    ev.type = SDL_EVENT_USER;
+    ev.user.code = static_cast<Sint32>(w);
+    SDL_PushEvent(&ev);
+}
+
+}  // namespace blit

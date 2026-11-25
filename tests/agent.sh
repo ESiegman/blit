@@ -154,7 +154,7 @@ got="$got | $(ends_within 3) | $(sleep 2; [ -e "$dir/k7" ] && echo it ran to its
 check "and ended: it ends, and the agent at once" '1 job is running on box: keep it running, or end it? | gone | it was ended'
 settle
 # Stopped by hand: everything it runs ends, and it is not made again by itself.
-run "remotewait;key:ctrl+\`;frame;termwait:\$;${first}command:Stop the agent on the server;asked;termend;lua:os.execute('sleep 2');frame;termdump;statusdump" "$R/notes.txt"
+run "remotewait;key:ctrl+\`;frame;termwait:\$;${first}command:Stop the agent on the server;asked;termend;lua:os.execute('sleep 2');settle;termdump;statusdump" "$R/notes.txt"
 got="$got | $(serving) | $(tries) begun"
 check "the agent stopped by hand: what it ran ends, and it is not made again" "blit: blit's agent on box was stopped ;; Stop blit's agent on box? Everything it runs there ends, for every blit. ;; \$|[connection to box lost] ended -1 ;; box: agent stopped (connect again) Terminal: box | | gone | 1 begun"
 settle

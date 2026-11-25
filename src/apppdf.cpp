@@ -35,6 +35,7 @@
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -56,10 +57,7 @@ constexpr float kChosenWash = 0.4f, kFoundWash = 0.35f, kCurrentWash = 0.55f;
 std::string g_pdf_clipboard, g_pdf_opened;
 
 void wake() {
-    SDL_Event ev{};
-    ev.type = SDL_EVENT_USER;
-    ev.user.code = 18;
-    SDL_PushEvent(&ev);
+    post_wake(Wake::kPdf);
 }
 
 i64 stamp_of(const std::string& path) {
@@ -1478,14 +1476,8 @@ std::string App::pdf_page_rect(int page) {
 
 // Waits until the PDFs have been read and their pages on show drawn (20 s at most).
 void App::pdf_wait() {
-    const u64 until = now_ns() + 20'000'000'000ull;
-    while (now_ns() < until) {
-        pdf_sync();
-        frame();
-        if (!pdfs_busy()) break;
-        SDL_Delay(2);
-    }
-    pdf_sync();
+    settle_until([&] { return !pdfs_busy(); }, 20'000);
+    frame();  // (the pages on show drawn as they are now)
 }
 
 }  // namespace blit

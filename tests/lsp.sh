@@ -92,9 +92,11 @@ check() {
 # run SCRIPT [FILE]: the last line the script prints; lines that say what
 # was done (blit: ...) are kept apart, the last of them in $said. with
 # SETTINGS SCRIPT [FILE]: the same with other settings.
+# (Each run waits for the folder's task look blit makes as it starts, as a
+# person would see it done: the Run button names the Makefile's first task.)
 run() {
     fresh
-    out=$(BLIT_INIT="${init:-$dir/init.lua}" "$blit" --offscreen 1400x800 --shot "$dir/shot.bmp" --script "workdir:$P;frame;lspsettle;$1" "${2:-$P/a.cpp}" 2>&1 >/dev/null)
+    out=$(BLIT_INIT="${init:-$dir/init.lua}" "$blit" --offscreen 1400x800 --shot "$dir/shot.bmp" --script "workdir:$P;buildsettle;frame;lspsettle;$1" "${2:-$P/a.cpp}" 2>&1 >/dev/null)
     got=$(printf '%s\n' "$out" | grep -v '^blit: ' | tail -1)
     said=$(printf '%s\n' "$out" | grep '^blit: ' | tail -1)
 }
@@ -131,23 +133,23 @@ check "and nothing once it has finished" 'a.cpp | × 1 ▲ 1 Ln 1, Col 1 Tabs LF
 
 # Problems for the whole project, by file; F8 walks them across files.
 run "open:$P/b.py;open:$P/c.cpp;lspsettle;problemsdump"
-check "the Problems tab: every open file's problems, by file" 'button: ▶  | file 7 | file a.cpp | >H 1 text:46aa6896d35a2ff7 | E 1 found ERROR | W 3 found WARN | file b.py | H 1 text:3c0b00648b72acf9 | H 1 found HINT | file c.cpp | H 1 text:23d998acb00f2736 | W 1 found WARN'
+check "the Problems tab: every open file's problems, by file" 'button: ▶ make | file 7 | file a.cpp | >H 1 text:46aa6896d35a2ff7 | E 1 found ERROR | W 3 found WARN | file b.py | H 1 text:3c0b00648b72acf9 | H 1 found HINT | file c.cpp | H 1 text:23d998acb00f2736 | W 1 found WARN'
 run "open:$P/b.py;open:$P/c.cpp;lspsettle;open:$P/a.cpp;key:F8;key:F8;problemsdump"
-check "F8 goes to the next problem in the file" 'button: ▶  | file 7 | file a.cpp | H 1 text:46aa6896d35a2ff7 | E 1 found ERROR | >W 3 found WARN | file b.py | H 1 text:3c0b00648b72acf9 | H 1 found HINT | file c.cpp | H 1 text:23d998acb00f2736 | W 1 found WARN'
+check "F8 goes to the next problem in the file" 'button: ▶ make | file 7 | file a.cpp | H 1 text:46aa6896d35a2ff7 | E 1 found ERROR | >W 3 found WARN | file b.py | H 1 text:3c0b00648b72acf9 | H 1 found HINT | file c.cpp | H 1 text:23d998acb00f2736 | W 1 found WARN'
 run "open:$P/b.py;open:$P/c.cpp;lspsettle;open:$P/a.cpp;key:F8;key:F8;key:F8;dump"
 check "and on into the next file's" '>[a.cpp b.py* c.cpp]'
 run "open:$P/b.py;open:$P/c.cpp;lspsettle;open:$P/a.cpp;key:shift+F8;dump"
 check "Shift+F8 goes back, round the start into the last file" '>[a.cpp b.py c.cpp*]'
 with pull "problemsdump"
-check "a server that reports the whole project's problems: files that are not open too" 'button: ▶  | file 5 | file a.cpp | >H 1 text:46aa6896d35a2ff7 | E 1 found ERROR | W 3 found WARN | file c.cpp (not open) | H 1 text:23d998acb00f2736 | W 1 found WARN'
+check "a server that reports the whole project's problems: files that are not open too" 'button: ▶ make | file 5 | file a.cpp | >H 1 text:46aa6896d35a2ff7 | E 1 found ERROR | W 3 found WARN | file c.cpp (not open) | H 1 text:23d998acb00f2736 | W 1 found WARN'
 with pull "key:F8;key:F8;key:F8;key:F8;dump"
 check "F8 opens a file that is not open, at its problem" '>[a.cpp c.cpp*]'
 # What a server relates to a problem (clangd's relatedInformation: the
 # candidate a call did not match): under it, as a build problem's notes.
 run "key:cmd+shift+m;key:Down;problemsdump" "$P/r.cpp"
-check "a problem with related places: a triangle, shut" 'button: ▶  | file 2 | file r.cpp | H 1 text:4406ec36b4e58055 | >▸E 2 No matching function for call to '"'"'g'"'"''
+check "a problem with related places: a triangle, shut" 'button: ▶ make | file 2 | file r.cpp | H 1 text:4406ec36b4e58055 | >▸E 2 No matching function for call to '"'"'g'"'"''
 run "key:cmd+shift+m;key:Down;key:Right;key:Down;problemsdump" "$P/r.cpp"
-check "opened: its related place, further in" 'button: ▶  | file 2 | file r.cpp | H 1 text:4406ec36b4e58055 | ▾E 2 No matching function for call to '"'"'g'"'"' | >  1:6 Candidate function not viable: requires 0 arguments, but 1 was provided'
+check "opened: its related place, further in" 'button: ▶ make | file 2 | file r.cpp | H 1 text:4406ec36b4e58055 | ▾E 2 No matching function for call to '"'"'g'"'"' | >  1:6 Candidate function not viable: requires 0 arguments, but 1 was provided'
 run "key:cmd+shift+m;key:Down;key:Right;key:Down;key:Return;frame;statusdump" "$P/r.cpp"
 check "Enter on it: there" 'r.cpp | × 1 ▲ 0 Ln 1, Col 6 Tabs LF C++ · fakec'
 run "key:Down;key:Home;key:Right;key:Right;key:Right;key:Right;key:Right;key:Right;key:Right;key:Right;key:Right;key:Right;key:Right;key:Right;key:Right;key:Right;key:cmd+I;wait:300;frame;hoverdump:text" "$P/r.cpp"
@@ -512,8 +514,8 @@ printf '{"cells": [{"cell_type": "code", "source": ["x = 1\\n", "UNUSED"], "meta
  {"cell_type": "code", "source": ["UNUSED\\n", "y = 2"], "metadata": {}, "outputs": [], "execution_count": null},
  {"cell_type": "code", "source": ["UNUSED  # shown\\n", "# a note"], "metadata": {}, "outputs": [], "execution_count": null}],
  "metadata": {}, "nbformat": 4, "nbformat_minor": 5}\n' >"$P/n.ipynb"
-got=$(BLIT_INIT="$dir/init.lua" "$blit" --offscreen 1400x800 --shot "$dir/shot.bmp" --script "workdir:$P;frame;lspsettle;problemsdump" "$P/n.ipynb" 2>&1 >/dev/null | tail -1 | sed -e 's/ | >H 1 text:[0-9a-f]*//')
-check "a notebook: no unused value at a cell's end, but before it" 'button: ▶  | file 2 | file n.ipynb | W 6 Expression value is unused'
+got=$(BLIT_INIT="$dir/init.lua" "$blit" --offscreen 1400x800 --shot "$dir/shot.bmp" --script "workdir:$P;buildsettle;frame;lspsettle;problemsdump" "$P/n.ipynb" 2>&1 >/dev/null | tail -1 | sed -e 's/ | >H 1 text:[0-9a-f]*//')
+check "a notebook: no unused value at a cell's end, but before it" 'button: ▶ make | file 2 | file n.ipynb | W 6 Expression value is unused'
 
 # A file whose language's servers are none of them installed: said, once,
 # when it is opened (not only when a key asks the server for something),
