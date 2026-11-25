@@ -77,6 +77,19 @@ def go(b):
     return out
 
 
+def end_left(t):
+    """What a session left running (QEMU, gdb: their command lines name the
+    test's folder), ended by its pids."""
+    out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
+    for l in out.splitlines():
+        pid, _, cmd = l.strip().partition(" ")
+        if t.dir + "/" in cmd and int(pid) != os.getpid():
+            try:
+                os.kill(int(pid), 9)
+            except ProcessLookupError:
+                pass
+
+
 def run(t, src, *steps):
     """The lines a run printed, joined by " ;; " (each step a script, or go).
     What the compiler's code decides (where the code is and the stack, what
@@ -84,10 +97,13 @@ def run(t, src, *steps):
     are at, and every word of the status registers, are what is checked."""
     p = t.path("fw")
     b = t.blit(p + "/" + src, size="1600x900", cwd=p)
-    out = list(b.started) + said(b, "workdir:" + p)
-    for s in steps:
-        out += go(b) if s is go else said(b, s)
-    b.close()
+    try:
+        out = list(b.started) + said(b, "workdir:" + p)
+        for s in steps:
+            out += go(b) if s is go else said(b, s)
+    finally:
+        b.close()
+        end_left(t)
     lines = []
     for l in out:
         l = l.replace(t.dir, "@").replace("\t", " ")
