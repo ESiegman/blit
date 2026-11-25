@@ -1,5 +1,5 @@
 #!/bin/sh
-# A stand-in for GitHub's gh, for tests/git.sh: canned answers for the pull
+# A stand-in for GitHub's gh, for tests/drive/git.py: canned answers for the pull
 # request commands blit runs, each call written to $GH_LOG.
 printf '%s\n' "$*" >>"${GH_LOG:-/dev/null}"
 case "$1 $2" in

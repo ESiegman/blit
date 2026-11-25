@@ -468,8 +468,7 @@ if(BLIT_DEV)
     set_tests_properties(splits PROPERTIES SKIP_RETURN_CODE 77)
     # Git, end to end, in scratch repositories with a server that is a
     # folder beside them (skipped where there is no git).
-    add_test(NAME git COMMAND sh ${CMAKE_SOURCE_DIR}/tests/git.sh $<TARGET_FILE:blit>)
-    set_tests_properties(git PROPERTIES SKIP_RETURN_CODE 77)
+    blit_drive_test(git)
     # Modal editing through the real event handlers.
     add_test(NAME modal COMMAND sh ${CMAKE_SOURCE_DIR}/tests/modal.sh $<TARGET_FILE:blit>)
     # Language servers through the editor, against the test server beside it.
