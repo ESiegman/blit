@@ -473,7 +473,7 @@ if(BLIT_DEV)
     blit_drive_test(modal)
     # Language servers through the editor, against the test server beside it.
     add_test(NAME lsp COMMAND sh ${CMAKE_SOURCE_DIR}/tests/lsp.sh $<TARGET_FILE:blit>)
-    add_test(NAME look COMMAND sh ${CMAKE_SOURCE_DIR}/tests/look.sh $<TARGET_FILE:blit>)
+    blit_drive_test(look)
     # The file tree and the disk: watched, rows chosen, trashed, dragged into folders.
     add_test(NAME tree COMMAND sh ${CMAKE_SOURCE_DIR}/tests/tree.sh $<TARGET_FILE:blit>)
     set_tests_properties(tree PROPERTIES SKIP_RETURN_CODE 77)

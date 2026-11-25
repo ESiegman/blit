@@ -2596,6 +2596,7 @@ std::vector<std::string> App::busy_now() const {
     add(firmware_busy(), "firmware");
     add(serial_ports_busy(), "serial ports");
     add(capture_busy(), "capture");
+    add(minimap_due_ns_ != 0, "minimap");  // (its tiles made again once typing or the colours pause)
     return out;
 }
 
