@@ -68,6 +68,11 @@ void Jobs::push(JobEvent e) {
     if (tell) tell();
 }
 
+bool Jobs::waiting() const {
+    std::lock_guard lock(mu_);
+    return !events_.empty();
+}
+
 std::vector<JobEvent> Jobs::take() {
     std::vector<JobEvent> out;
     {

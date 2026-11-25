@@ -1629,7 +1629,10 @@ void App::script_tick() {
     // (The clock is read only when something here keeps time: this runs after every key.)
     if (!s.pending.empty() && now_ns() >= s.pending_until) script_match(true);
     if (!script_ || !script_->L) return;
-    if (!s.backlog.empty()) script_jobs();
+    // What programs have said, also when the wake for it was not heard
+    // (the scripts not ready for it then): told once for a run of events,
+    // one missed would have kept every later one waiting, for good.
+    if (!s.backlog.empty() || (s.jobs && s.jobs->waiting())) script_jobs();
     // Timers: each due one once, in the order they are due.
     if (!s.timers.empty()) {
         const u64 now = now_ns();
@@ -2040,7 +2043,7 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
 bool App::script_busy() const {
     if (!script_ || !script_->L) return false;
     const ScriptUi& s = *script_;
-    if (!s.pending.empty() || !s.queue.empty() || !s.backlog.empty() || (s.jobs && s.jobs->running() > 0) || !s.job_calls.empty() || !s.native_jobs.empty()) return true;
+    if (!s.pending.empty() || !s.queue.empty() || !s.backlog.empty() || (s.jobs && (s.jobs->running() > 0 || s.jobs->waiting())) || !s.job_calls.empty() || !s.native_jobs.empty()) return true;
     for (const ScriptUi::Timer& t : s.timers)
         if (!t.every) return true;
     return false;

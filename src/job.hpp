@@ -54,6 +54,7 @@ public:
     bool stop(u64 id);
     void stop_all();
     std::vector<JobEvent> take();
+    bool waiting() const;  // take() has something (whether or not the notify for it was heard)
     size_t running() const { return running_.load(); }
 
 private:
@@ -69,7 +70,7 @@ private:
     void run(Job* job, JobSpec spec);
     void push(JobEvent e);
 
-    std::mutex mu_;
+    mutable std::mutex mu_;
     std::function<void()> notify_;
     std::vector<JobEvent> events_;
     std::vector<std::unique_ptr<Job>> jobs_;
