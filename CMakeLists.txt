@@ -479,8 +479,7 @@ if(BLIT_DEV)
     # The settings screen, written into init.lua.
     blit_drive_test(settings)
     # Updates, against a release made in a scratch folder (file:// URLs).
-    add_test(NAME update COMMAND sh ${CMAKE_SOURCE_DIR}/tests/update.sh $<TARGET_FILE:blit>)
-    set_tests_properties(update PROPERTIES SKIP_RETURN_CODE 77)
+    blit_drive_test(update)
     # Dev containers, with a stand-in for docker.
     add_test(NAME container COMMAND sh ${CMAKE_SOURCE_DIR}/tests/container.sh $<TARGET_FILE:blit>)
     # The status bar's parts and clicks, a language with no colours, the window's title.
