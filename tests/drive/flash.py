@@ -1,0 +1,1167 @@
+"""Flashing the board and programming an FPGA (flash.cpp, appflash.cpp):
+each tool's command line for each kind of board, its progress and what it
+came to on the Run button and the configuration's row, "only if changed"
+(and Flash anyway; a failed or stopped flash never remembered as done),
+the build run first, a failure's problem, the keys, the Boards view
+(openFPGALoader's --scan-usb and --detect beside the probe picker's rows),
+an RP2040's .uf2 copied to its boot ROM's volume, and a board on another
+machine (tests/fake-ssh.sh stands in for ssh).
+
+Each tool is a stand-in on the PATH that writes its name and arguments to
+a log, then replays a sample of the tool's output (tests/replay.sh; the
+samples of tests/progress/, and tests/flash/ for the Boards view, each
+saying where it is from). The boot ROMs' volumes are folders here
+(BLIT_UF2_VOLUMES), each with the INFO_UF2.TXT its boot ROM writes, whose
+board "restarts" (the file taken away) once the copy is whole.
+"""
+
+import filecmp
+import glob
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import drive  # noqa: E402
+
+F = "command:Flash the board;flashwait"
+END = "go:a;go:b;buildwait;progressdump"
+ESP = '"probe": {"kind": "esp-usb-jtag", "serial": "F4:12:FA:00:00:01", "usb": "303a:1001"}, "serial": {"port": "/dev/ttyACM3"}, "elf": "build/app.elf"'
+STLINK = '"probe": {"kind": "stlink", "serial": "004D00283133510F37363734", "usb": "0483:374e"}, "chip": "STM32F411CEUx", "elf": "build/fw.elf"'
+V2 = '"probe": {"kind": "stlink", "serial": "6068C3BF286068C3BF286068C3BF28", "usb": "0483:3748"}, "chip": "STM32H743XIHx", "elf": "build/fw.elf", "flash": "openocd"'
+BASYS = '"probe": {"kind": "ftdi", "serial": "210183A8F2C1", "usb": "0403:6010"}'
+PICO = '"probe": {"kind": "pico-serial", "serial": "A58565170D696C53", "usb": "2e8a:000a"}, "serial": {"port": "/dev/ttyACM7"}'
+BOOT = '"probe": {"kind": "rp-boot", "usb": "2e8a:0003"}'
+DFU = '"probe": {"kind": "dfu", "serial": "205F34915741", "usb": "0483:df11"}, "elf": "build/fw.elf", "flash": {"address": "0x08000000"}'
+PROBE_RS = "probe-rs download --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --verify --reset build/fw.elf"
+FLASHED = "button: ▶ fw · Flashed 1 KB in N s, verified | row: done · Flashed 1 KB in N s, verified"
+PICKER = "fpga ftdi 0403:6010: Digilent FT2232 (FPGA)  210183A8F2C1  /dev/ttyUSB1 | probe stlink 0483:374e: ST-LINK V3E  004D00283133510F37363734  /dev/ttyACM0"
+TOOLS = ("esptool", "openocd", "openocd-esp32", "probe-rs", "JLinkExe", "openFPGALoader", "vivado", "picotool", "dfu-util", "pyocd", "STM32_Programmer_CLI", "iceprog", "ecpprog", "pgrcmd")
+
+# The stand-ins: each writes its name and its arguments (one with a space
+# in it quoted) to the log, J-Link's command file under it, then replays
+# the sample named in $SAMPLE. openFPGALoader asked for --scan-usb or
+# --detect replays $OFL_SCAN or $OFL_DETECT instead.
+STANDIN = """#!/bin/sh
+case "${1:-}" in
+    --scan-usb) exec sh "HERE/replay.sh" "$OFL_SCAN" ;;
+    --detect) printf '%s %s\\n' "TOOL" "$*" >>"$OFL_LOG"; exec sh "HERE/replay.sh" "$OFL_DETECT" ;;
+esac
+{
+    printf '%s' "TOOL"
+    for a in "$@"; do case $a in *' '*) printf " '%s'" "$a" ;; *) printf ' %s' "$a" ;; esac; done
+    echo
+    case " $* " in *" -CommandFile "*|*" -source "*) for a in "$@"; do f=$a; done; sed 's/^/  | /' "$f" ;; esac
+} >>"$LOG"
+[ -n "${MCS:-}" ] && : >"$f.mcs" && : >"$f.prm"  # (what Vivado's write_cfgmem writes beside the Tcl file)
+exec sh "HERE/replay.sh" "$(cat "$SAMPLE")"
+"""
+
+# mkelf FILE LOADED TAIL: a 32-bit ARM ELF whose one PT_LOAD segment (at
+# 0x08000000) is 256 bytes of LOADED, followed by 64 bytes of TAIL that no
+# segment loads (as debug information is). (A script: a case runs it from
+# blit's Lua.)
+MKELF = """#!/bin/sh
+exec perl -e '
+    my ($file, $loaded, $tail) = @ARGV;
+    my $eh = pack("a4CCCx9vvVVVVVvvvvvv", "\\x7fELF", 1, 1, 1, 2, 40, 1, 0x08000000, 52, 0, 0, 52, 32, 1, 40, 0, 0);
+    my $ph = pack("VVVVVVVV", 1, 84, 0x08000000, 0x08000000, 256, 256, 5, 4);
+    open(my $f, ">", $file) or die; binmode $f;
+    print $f $eh, $ph, $loaded x 256, $tail x 64;
+' "$@"
+"""
+
+FLASHER_ARGS = """{
+    "write_flash_args" : [ "--flash_mode", "dio",
+                           "--flash_size", "2MB",
+                           "--flash_freq", "80m" ],
+    "flash_settings" : {
+        "flash_mode": "dio",
+        "flash_size": "2MB",
+        "flash_freq": "80m"
+    },
+    "flash_files" : {
+        "0x0" : "bootloader/bootloader.bin",
+        "0x10000" : "app.bin",
+        "0x8000" : "partition_table/partition-table.bin"
+    },
+    "bootloader" : { "offset" : "0x0", "file" : "bootloader/bootloader.bin", "encrypted" : "false" },
+    "app" : { "offset" : "0x10000", "file" : "app.bin", "encrypted" : "false" },
+    "extra_esptool_args" : {
+        "after"  : "hard_reset",
+        "before" : "default_reset",
+        "stub"   : true,
+        "chip"   : "esp32s3"
+    }
+}
+"""
+RPI_RP2 = "UF2 Bootloader v3.0\nModel: Raspberry Pi RP2\nBoard-ID: RPI-RP2\n"
+
+
+def standin(t, tool):
+    t.write("bin/" + tool, STANDIN.replace("HERE", t.here).replace("TOOL", tool), 0o755)
+
+
+def mkelf(t, file, loaded, tail):
+    subprocess.run([t.path("mkelf"), file, loaded, tail], check=True)
+
+
+def mkuf2(t, file, n, family=0xE48BFF56):
+    """A UF2 of n 512-byte blocks, 256 bytes of each for the flash from
+    0x10000000, of that family (the RP2040's, unless said)."""
+    with open(file, "wb") as f:
+        for i in range(n):
+            f.write(struct.pack("<8I", 0x0A324655, 0x9E5D5157, 0x2000, 0x10000000 + 256 * i, 256, i, n, family) + bytes([i % 256]) * 256 + b"\0" * 220 + struct.pack("<I", 0x0AB16F30))
+
+
+def setup(t, *parts):
+    """What the suite has as it starts: the stand-ins on the PATH, mkelf, the
+    project (proj/: run.json with one configuration, its board as each case
+    writes it; build/fw.elf), a home, the fake ssh's home (there/). And
+    what earlier cases leave there for the later ones, as parts asks:
+    esp (an ESP-IDF build), fwbin (build/fw.bin), bits (bitstreams, the
+    newest build/top.bit), pico (a Pico SDK build), volumes (the boot ROMs'
+    volumes), usb (the Boards view's devices)."""
+    for d in ("home", "hold", "there", "bin", "proj/.blit", "proj/build"):
+        os.makedirs(t.path(d), exist_ok=True)
+    for tool in TOOLS:
+        standin(t, tool)
+    t.write("mkelf", MKELF, 0o755)
+    t.env.update(
+        HOME=t.path("home"),
+        REPLAY_HOLD=t.path("hold"),
+        BLIT_SSH=os.path.join(t.here, "fake-ssh.sh"),
+        BLIT_FAKE_HOME=t.path("there"),
+        LOG=t.path("log"),
+        SAMPLE=t.path("sample"),  # (the sample the next tool run replays)
+        OFL_LOG=t.path("ofl-log"),
+        PATH=t.path("bin") + os.pathsep + t.env["PATH"],
+    )
+    P = t.path("proj")
+    mkelf(t, P + "/build/fw.elf", "A", "x")
+    if "esp" in parts:
+        esp_build(t)
+    if "fwbin" in parts:
+        t.write("proj/build/fw.bin", "raw")
+    if "bits" in parts:
+        t.write("proj/build/old/top.bit", "old")
+        old = time.mktime((2026, 1, 1, 0, 0, 0, 0, 0, -1))
+        os.utime(P + "/build/old/top.bit", (old, old))
+        t.write("proj/build/top.bit", "bits")
+    if "pico" in parts:
+        pico_build(t)
+    if "volumes" in parts:
+        volumes(t)
+    if "usb" in parts:
+        usb(t)
+    return P
+
+
+def esp_build(t):
+    """ESP-IDF's build: its files, and flasher_args.json (written as ESP-IDF
+    v5.5's components/esptool_py/flasher_args.json.in writes it)."""
+    t.write("proj/build/bootloader/bootloader.bin", "boot")
+    t.write("proj/build/partition_table/partition-table.bin", "parts")
+    t.write("proj/build/app.bin", "app")
+    t.write("proj/build/flasher_args.json", FLASHER_ARGS)
+
+
+def pico_build(t):
+    """A Pico SDK build's outputs beside each other, as on the owner's Pico's
+    blinky (pico-sdk 2.3.1: NAME.elf, NAME.uf2, NAME.bin); its CMakeCache.txt."""
+    P = t.path("proj")
+    mkelf(t, P + "/build/blinky.elf", "P", "x")
+    mkuf2(t, P + "/build/blinky.uf2", 16)
+    t.write("proj/build/blinky.bin", "raw")
+    t.write("proj/build/CMakeCache.txt", "PICO_SDK_PATH:PATH=/Users/eren/pico/pico-sdk\nPICO_PLATFORM:STRING=rp2040\n")
+
+
+def volumes(t):
+    """The boot ROMs' volumes: an RP2040's, another board's, and an RP2350's folder (no INFO_UF2.TXT yet)."""
+    t.write("volumes/RPI-RP2/INFO_UF2.TXT", RPI_RP2)
+    t.write("volumes/Other/INFO_UF2.TXT", "UF2 Bootloader v1.0\nModel: Some Other Board\nBoard-ID: OTHER-1\n")
+    os.makedirs(t.path("volumes/RP2350"))
+    t.env["BLIT_UF2_VOLUMES"] = t.path("none") + os.pathsep + t.path("volumes")
+
+
+def usb(t):
+    """The devices: a Basys 3's FT2232 (its console on interface B) and an
+    ST-LINK, as Linux's /sys/bus/usb/devices has them (tests/drive/probes.py's)."""
+
+    def dev(folder, vid, pid, manufacturer, product, serial):
+        for f, v in (("idVendor", vid), ("idProduct", pid), ("bDeviceClass", "00"), ("manufacturer", manufacturer), ("product", product), ("serial", serial)):
+            t.write("usb/%s/%s" % (folder, f), v + "\n")
+
+    def iface(folder, number, tty):  # (cdc-acm's tty/ttyACM0, a usb-serial driver's ttyUSB0/tty/ttyUSB0)
+        os.makedirs(t.path("usb", folder, tty))
+        t.write("usb/%s/bInterfaceNumber" % folder, number + "\n")
+
+    dev("1-1", "0483", "374e", "STMicroelectronics", "STLINK-V3", "004D00283133510F37363734")
+    iface("1-1:1.1", "01", "tty/ttyACM0")
+    dev("1-7", "0403", "6010", "Digilent", "Digilent USB Device", "210183A8F2C1")
+    iface("1-7:1.0", "00", "ttyUSB0/tty/ttyUSB0")
+    iface("1-7:1.1", "01", "ttyUSB1/tty/ttyUSB1")
+    t.env["BLIT_USB_ROOT"] = t.path("usb")
+
+
+def board(t, json):
+    t.write("proj/.blit/run.json", '{"configurations": [{"name": "fw", "program": "build/fw.elf", "board": %s}]}\n' % json)
+
+
+def picoboard(t, json):
+    t.write("proj/.blit/run.json", '{"configurations": [{"name": "blinky", "program": "build/blinky", "board": %s}]}\n' % json)
+
+
+def go(t, script):
+    """go:NAME in a script: the sample let go on past its "@hold NAME"."""
+    return re.sub(r"go:([a-z]*)", lambda m: "lua:io.open('%s/%s','w'):close()" % (t.path("hold"), m.group(1)), script)
+
+
+def flash(t, sample, script, folder=None, init=None, scan="none", detect="none", timed=False, env=None):
+    """The sample the tool replays, and the script run in folder (the
+    project, or ssh://...); what the script printed, then the log. (A run's
+    time, where the tool does not give it, as N, unless timed.)"""
+    for f in glob.glob(t.path("hold", "*")) + glob.glob(t.path("log")):
+        os.remove(f)
+    t.write("sample", "%s/progress/%s.txt\n" % (t.here, sample))
+    script = go(t, script)
+    e = {"BLIT_INIT": init or t.path("init.lua"), "OFL_SCAN": "%s/flash/ofl-scan-%s.txt" % (t.here, scan), "OFL_DETECT": "%s/flash/ofl-detect-%s.txt" % (t.here, detect)}
+    e.update(env or {})
+    if folder and folder.startswith("ssh:"):
+        out = t.once("frame;" + script, folder, size="3000x700", env=e)
+    else:
+        # (blit started in the folder it works in: the tasks it looks for as it
+        # starts are that folder's, not those of wherever the suite runs.)
+        folder = folder or t.path("proj")
+        out = t.once("workdir:%s;frame;%s" % (folder, script), size="3000x700", env=e, cwd=folder)
+    out = [l.replace(t.dir, "~") for l in out]
+    if not timed:
+        out = [re.sub(r" in [0-9]*\.[0-9] s", " in N s", l) for l in out]
+    if os.path.exists(t.path("log")):
+        with open(t.path("log")) as f:
+            for l in f.read().split("\n")[:-1]:
+                l = re.sub(r"-CommandFile [^ ]*", "-CommandFile FILE", l.replace(t.dir, "~"))
+                out.append(re.sub(r"-source [^ ]*", "-source FILE", l))
+    return "\n".join(out)
+
+
+def said(t, script, env=None):
+    """The last line a run in the project printed (with nothing replaced)."""
+    out = t.once("workdir:%s;frame;%s" % (t.path("proj"), script), size="3000x700", env=env, cwd=t.path("proj"))
+    return out[-1] if out else ""
+
+
+def last(got, n=1):
+    return "\n".join(got.split("\n")[-n:])
+
+
+def grep(got, *patterns, v=False):
+    return "\n".join(l for l in got.split("\n") if any(re.search(p, l) for p in patterns) != v)
+
+
+def runs(t):
+    with open(t.path("log")) as f:
+        return "%d runs" % len(f.read().split("\n")[:-1])
+
+
+def without(t, d, *programs):
+    """d made a PATH on which those programs are not installed (tests/without.sh)."""
+    subprocess.run(["sh", "-c", '. "$1/without.sh" && d=$2 && shift 2 && without "$d" "$@"', "sh", t.here, d] + list(programs), check=True)
+
+
+def restarts(t, vol):
+    """The board taking the copy and restarting, as the copy finishes: once
+    vol/blinky.uf2 is whole, its INFO_UF2.TXT taken away."""
+
+    def whole():
+        try:
+            return os.path.getsize(os.path.join(vol, "blinky.uf2")) == 8192
+        except OSError:
+            return False
+
+    def watch():
+        if drive.wait_for(whole, 10):
+            try:
+                os.remove(os.path.join(vol, "INFO_UF2.TXT"))
+            except OSError:
+                pass
+
+    th = threading.Thread(target=watch, daemon=True)
+    th.start()
+    return th
+
+
+# ---------------------------------------------------------------- each tool
+
+
+def test_an_esp32_s3_esp_idf(t):
+    # An ESP32-S3 on its USB-Serial/JTAG, an ESP-IDF project: esptool (the
+    # probe's kind says it), the files and addresses flasher_args.json gives
+    # (written as ESP-IDF v5.5's components/esptool_py/flasher_args.json.in
+    # writes it), its options and resets in esptool v5's words.
+    setup(t, "esp")
+    board(t, "{%s}" % ESP)
+    t.check(
+        "ESP32-S3, ESP-IDF: esptool with flasher_args.json's files, its progress, then the summary",
+        flash(t, "esptool5", F + ";progresswait:Program 38%;progressdump;" + END, timed=True),
+        """button: ■ Program 38% 32.0/82.8 KB | row: Program 38% 32.0/82.8 KB
+button: ▶ fw · Flashed 170.5 KB in 8.8 s, verified | row: done · Flashed 170.5 KB in 8.8 s, verified
+esptool --chip esp32s3 -p /dev/ttyACM3 --before default-reset --after hard-reset write-flash --flash-mode dio --flash-size 2MB --flash-freq 80m 0x0 build/bootloader/bootloader.bin 0x8000 build/partition_table/partition-table.bin 0x10000 build/app.bin""",
+    )
+
+
+def test_through_espressifs_openocd(t):
+    # The same board through Espressif's OpenOCD: program_esp for each file,
+    # the interface and target for the probe and the chip; its failure (no
+    # board) a problem.
+    setup(t, "esp")
+    board(t, '{%s, "flash": "openocd"}' % ESP)
+    t.check(
+        "ESP32-S3 through Espressif's OpenOCD: program_esp, and a failure's problem",
+        flash(t, "openocd-esp32-fail", F + ";buildwait;progressdump;scandump"),
+        """button: ▶ fw · 1 error | row: failed: exited with code 1
+problems: 1
+E openocd:1 OpenOCD init failed: esp_usb_jtag: could not find or open device!
+openocd-esp32 -f interface/esp_usb_jtag.cfg -c 'adapter serial F4:12:FA:00:00:01' -f target/esp32s3.cfg -c 'program_esp build/bootloader/bootloader.bin 0x0 verify' -c 'program_esp build/partition_table/partition-table.bin 0x8000 verify' -c 'program_esp build/app.bin 0x10000 verify reset exit'""",
+    )
+
+
+def test_on_its_usb_serial_bridge(t):
+    # The same board on its USB serial bridge (a CH343 on the ESP32-S3 DevKit's
+    # UART port), chosen in the picker: a serial port with no probe and no
+    # chip. esptool, since the ESP-IDF build beside the configuration's
+    # program wrote flasher_args.json, whose chip it takes; without one, said.
+    P = setup(t, "esp")
+    board(t, '{"serial": {"port": "/dev/ttyACM0"}}')
+    t.check(
+        "a serial bridge with an ESP-IDF build: esptool, the chip from flasher_args.json",
+        flash(t, "esptool5", F + ";" + END, timed=True),
+        """button: ▶ fw · Flashed 170.5 KB in 8.8 s, verified | row: done · Flashed 170.5 KB in 8.8 s, verified
+esptool --chip esp32s3 -p /dev/ttyACM0 --before default-reset --after hard-reset write-flash --flash-mode dio --flash-size 2MB --flash-freq 80m 0x0 build/bootloader/bootloader.bin 0x8000 build/partition_table/partition-table.bin 0x10000 build/app.bin""",
+    )
+    os.remove(P + "/build/flasher_args.json")
+    t.check(
+        "a serial bridge with no ESP-IDF build: said",
+        said(t, F),
+        "blit: fw's board is a serial port with no flash tool or chip, and no ESP-IDF build says one (board.flash, or board.chip)",
+    )
+
+
+def test_an_st_link(t):
+    # An ST-LINK: probe-rs (its kind says it), the probe by its ids and serial
+    # number, verified and reset; its bars.
+    setup(t, "esp")
+    board(t, "{%s}" % STLINK)
+    t.check(
+        "ST-LINK: probe-rs, its bars, the summary",
+        flash(t, "probe-rs", F + ";progresswait:Program 0%;progressdump;" + END, timed=True),
+        """button: ■ Program 0% | row: Erase ✓ · Program 0%
+button: ▶ fw · Flashed 1 KB in 2.1 s, verified | row: done · Flashed 1 KB in 2.1 s, verified
+""" + PROBE_RS,
+    )
+
+
+def test_an_st_link_through_openocd(t):
+    # The same through OpenOCD: the ST-LINK's interface, its serial number, the
+    # STM32F4's target, program verify reset exit.
+    setup(t, "esp")
+    board(t, '{%s, "flash": "openocd"}' % STLINK)
+    t.check(
+        "ST-LINK through OpenOCD",
+        flash(t, "openocd", F + ";progresswait:Program;progressdump;" + END, timed=True),
+        """button: ■ Program | row: Program
+button: ▶ fw · Flashed 40.2 KB in 1.2 s, verified | row: done · Flashed 40.2 KB in 1.2 s, verified
+openocd -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c 'program build/fw.elf verify reset exit'""",
+    )
+    # An ST-LINK V2, the lab box's clone: its serial number 12 bytes of binary,
+    # which Linux reads as these (sysfs, in UTF-8) and OpenOCD in a language of
+    # its own as others, so OpenOCD is given where it is plugged in; the
+    # H743's target. Not plugged in: its serial number, as ever.
+    t.write("usb-v2/6-3/idVendor", "0483\n")
+    t.write("usb-v2/6-3/idProduct", "3748\n")
+    t.write("usb-v2/6-3/bDeviceClass", "00\n")
+    t.write("usb-v2/6-3/product", "STM32 STLink\n")
+    t.write("usb-v2/6-3/serial", b"\140\150\303\277\050\140\150\303\277\050\140\150\303\277\050\n")
+    board(t, "{%s}" % V2)
+    plugged = {"BLIT_USB_ROOT": t.path("usb-v2")}
+    t.check(
+        "an ST-LINK V2 through OpenOCD: by where it is plugged in",
+        last(flash(t, "openocd", F + ";" + END, env=plugged)),
+        "openocd -f interface/stlink.cfg -c 'adapter usb location 6-3' -f target/stm32h7x.cfg -c 'program build/fw.elf verify reset exit'",
+    )
+    # Plugged in again, the clone gives another serial number (the lab box's,
+    # the second time): the one ST-LINK V2 there is taken all the same, and
+    # probe-rs given the serial number it has now.
+    t.write("usb-v2/6-3/serial", b"7\303\277g\006BB20P!\010W\n")
+    t.check(
+        "(its serial number changed since: the one there is)",
+        last(flash(t, "openocd", F + ";" + END, env=plugged)),
+        "openocd -f interface/stlink.cfg -c 'adapter usb location 6-3' -f target/stm32h7x.cfg -c 'program build/fw.elf verify reset exit'",
+    )
+    board(t, "{%s}" % V2.replace('"flash": "openocd"', '"flash": "probe-rs"'))
+    t.check(
+        "(and probe-rs given its serial number now)",
+        last(flash(t, "probe-rs", F + ";" + END, env=plugged)),
+        "probe-rs download --chip STM32H743XIHx --probe 0483:3748:37C3BF67064242323050210857 --non-interactive --verify --reset build/fw.elf",
+    )
+    board(t, "{%s}" % V2)
+    shutil.rmtree(t.path("usb-v2/6-3"))
+    t.check(
+        "(not plugged in: its serial number)",
+        last(flash(t, "openocd", F + ";" + END, env=plugged)),
+        "openocd -f interface/stlink.cfg -c 'adapter serial 6068C3BF286068C3BF286068C3BF28' -f target/stm32h7x.cfg -c 'program build/fw.elf verify reset exit'",
+    )
+
+
+def test_a_cmsis_dap_with_a_bin(t):
+    # The Raspberry Pi Debug Probe (CMSIS-DAP) with a raw .bin: probe-rs given
+    # its format and address.
+    setup(t, "esp", "fwbin")
+    board(t, '{"probe": {"kind": "cmsis-dap", "serial": "E6633861A3978538", "usb": "2e8a:000c"}, "chip": "RP2040", "elf": "build/fw.bin", "flash": {"address": "0x10000000"}}')
+    t.check(
+        "CMSIS-DAP with a .bin: its format and address; a failure's problem",
+        flash(t, "probe-rs-fail", F + ";buildwait;progressdump;scandump"),
+        """button: ▶ fw · 1 error | row: failed: exited with code 1
+problems: 1
+E probe-rs:1 No connected probes were found.
+probe-rs download --chip RP2040 --probe 2e8a:000c:E6633861A3978538 --non-interactive --binary-format bin --base-address 0x10000000 --verify --reset build/fw.bin""",
+    )
+
+
+def test_a_j_link(t):
+    # A J-Link: J-Link Commander with a command file made for the run.
+    setup(t, "esp", "fwbin")
+    board(t, '{"probe": {"kind": "jlink", "serial": "000801234567", "usb": "1366:1015"}, "chip": "STM32F411RE", "elf": "build/fw.elf"}')
+    t.check(
+        "J-Link: J-Link Commander and its command file",
+        flash(t, "jlink", F + ";" + END, timed=True),
+        """button: ▶ fw · Flashed 128 KB in 3.9 s, verified | row: done · Flashed 128 KB in 3.9 s, verified
+JLinkExe -NoGui 1 -ExitOnError 1 -USB 000801234567 -CommandFile FILE
+  | device STM32F411RE
+  | si SWD
+  | speed 4000
+  | connect
+  | loadfile build/fw.elf
+  | r
+  | g
+  | exit""",
+    )
+    without(t, t.path("nojlink"), "JLinkExe")
+    t.check("a tool not on the PATH: said, naming this machine", said(t, F + ";buildwait", env={"BLIT_PROGRAM_DIRS": "", "PATH": t.path("nojlink")}), "blit: JLinkExe is not installed on %s" % t.machine)
+
+
+def test_a_basys_3(t):
+    # A Basys 3: openFPGALoader with the board's name and its cable's serial
+    # number, the newest bitstream the build made, into SRAM; the FPGA's flash
+    # with -f and --verify.
+    setup(t, "esp", "fwbin", "bits")
+    board(t, '{%s, "flash": {"tool": "openfpgaloader", "board": "basys3"}}' % BASYS)
+    t.check(
+        "Basys 3: openFPGALoader into SRAM, the newest bitstream",
+        flash(t, "ofl-sram", F + ";progresswait:Load 32%;progressdump;" + END),
+        """button: ■ Load 32% | row: Load 32%
+button: ▶ fw · Loaded into SRAM in N s | row: done · Loaded into SRAM in N s
+openFPGALoader -b basys3 --usb-serial-num 210183A8F2C1 build/top.bit""",
+    )
+    t.check(
+        "Basys 3: the FPGA's flash, verified",
+        flash(t, "ofl-flash", "command:Program the FPGA's flash;flashwait;progresswait:Program 38%;progressdump;" + END),
+        """button: ■ Program 38% | row: Load ✓ · Erase ✓ · Program 38%
+button: ▶ fw · Flashed in N s, verified | row: done · Flashed in N s, verified
+openFPGALoader -b basys3 --usb-serial-num 210183A8F2C1 -f --verify build/top.bit""",
+    )
+    board(t, '{%s, "bitstream": "build/old/top.bit"}' % BASYS)
+    t.check(
+        "an FTDI board with no tool said: openFPGALoader on Digilent's cable; the board's own bitstream",
+        last(flash(t, "ofl-sram", "command:Program the FPGA (SRAM);flashwait;" + END)),
+        "openFPGALoader -c digilent --usb-serial-num 210183A8F2C1 build/old/top.bit",
+    )
+    board(t, "{%s}" % STLINK)
+    t.check("programming an FPGA with an MCU's board: said", said(t, "command:Program the FPGA (SRAM);flashwait"), "blit: fw's board is not an FPGA's (it is flashed with probe-rs)")
+
+
+TCL_SRAM = """vivado -mode batch -nojournal -nolog -notrace -source FILE
+  | set ours [catch {close [socket localhost 3121]}]
+  | open_hw_manager
+  | connect_hw_server -allow_non_jtag
+  | open_hw_target [lindex [get_hw_targets */210183A8F2C1*] 0]
+  | set d [lindex [get_hw_devices -filter {PART =~ x*}] 0]
+  | foreach h [get_hw_devices] {if {[string match [get_property PART $h]* xc7a35tcpg236-1]} {set d $h}}
+  | if {[string match [get_property PART $d]* xc7a35tcpg236-1] == 0} {puts {ERROR: No device on the cable is a xc7a35tcpg236-1}; exit 1}
+  | current_hw_device $d
+  | set_property PROGRAM.FILE build/top.bit [current_hw_device]
+  | program_hw_devices [current_hw_device]
+  | close_hw_target
+  | disconnect_hw_server
+  | close_hw_manager
+  | if {$ours} {catch {exec pkill -u $::env(USER) -x hw_server}; catch {exec pkill -u $::env(USER) -x cs_server}}"""
+
+TCL_FLASH = """vivado -mode batch -nojournal -nolog -notrace -source FILE
+  | set ours [catch {close [socket localhost 3121]}]
+  | set p [lindex [get_cfgmem_parts mx25l3273f-spi-x1_x2_x4] 0]
+  | set m [info script].mcs
+  | write_cfgmem -force -format mcs -size [expr {max(1, [get_property MEM_DENSITY $p] / 8)}] -interface SPIx1 -loadbit [list up 0x0 build/top.bit] -file $m
+  | open_hw_manager
+  | connect_hw_server -allow_non_jtag
+  | open_hw_target [lindex [get_hw_targets */210183A8F2C1*] 0]
+  | set d [lindex [get_hw_devices -filter {PART =~ x*}] 0]
+  | foreach h [get_hw_devices] {if {[string match [get_property PART $h]* xc7a35tcpg236-1]} {set d $h}}
+  | if {[string match [get_property PART $d]* xc7a35tcpg236-1] == 0} {puts {ERROR: No device on the cable is a xc7a35tcpg236-1}; exit 1}
+  | current_hw_device $d
+  | create_hw_cfgmem -hw_device $d $p
+  | set c [get_property PROGRAM.HW_CFGMEM $d]
+  | set_property PROGRAM.FILES [list $m] $c
+  | set_property PROGRAM.ADDRESS_RANGE use_file $c
+  | set_property PROGRAM.UNUSED_PIN_TERMINATION pull-none $c
+  | set_property PROGRAM.BLANK_CHECK 0 $c
+  | set_property PROGRAM.ERASE 1 $c
+  | set_property PROGRAM.CFG_PROGRAM 1 $c
+  | set_property PROGRAM.VERIFY 1 $c
+  | set_property PROGRAM.CHECKSUM 0 $c
+  | create_hw_bitstream -hw_device $d [get_property PROGRAM.HW_CFGMEM_BITFILE $d]
+  | program_hw_devices $d
+  | program_hw_cfgmem -hw_cfgmem $c
+  | boot_hw_device $d
+  | close_hw_target
+  | disconnect_hw_server
+  | close_hw_manager
+  | if {$ours} {catch {exec pkill -u $::env(USER) -x hw_server}; catch {exec pkill -u $::env(USER) -x cs_server}}"""
+
+
+def test_the_basys_3_through_vivado(t):
+    # The Basys 3 through Vivado (its board.flash): batch mode with a Tcl file
+    # made for the run, the cable by its serial number, the device whose part
+    # begins the board's chip; into SRAM, its progress and summary.
+    setup(t, "esp", "fwbin", "bits")
+    board(t, '{%s, "chip": "xc7a35tcpg236-1", "flash": "vivado"}' % BASYS)
+    t.check(
+        "Basys 3 through Vivado: its Tcl, into SRAM",
+        flash(t, "vivado", "command:Program the FPGA (SRAM);flashwait;progresswait:Load;progressdump;" + END),
+        """button: ■ Load | row: Connect ✓ · Load
+button: ▶ fw · Loaded into SRAM in N s | row: done · Loaded into SRAM in N s
+""" + TCL_SRAM,
+    )
+    board(t, '{%s, "flash": "vivado"}' % BASYS)
+    t.check(
+        "Vivado with no chip said: the first of AMD's devices",
+        grep(flash(t, "vivado", "command:Program the FPGA (SRAM);flashwait;" + END), "hw_device", "string match"),
+        """  | set d [lindex [get_hw_devices -filter {PART =~ x*}] 0]
+  | current_hw_device $d
+  | set_property PROGRAM.FILE build/top.bit [current_hw_device]
+  | program_hw_devices [current_hw_device]""",
+    )
+    # A load that fails: the task failed with Vivado's exit status (not done),
+    # the problem in its words.
+    t.check(
+        "Vivado failing: its exit status kept",
+        grep(flash(t, "vivado-fail", "command:Program the FPGA (SRAM);flashwait;" + END + ";scandump"), "^vivado", r"^  \|", v=True),
+        """button: ▶ fw · 1 error · stopped in Load | row: failed: exited with code 1 · stopped in Load
+problems: 1
+E vivado:1 File missing.bit not found. Check file name and file permissions.""",
+    )
+
+
+def test_the_fpgas_flash_through_vivado(t):
+    # The FPGA's flash through Vivado: the flash part blit knows for the board
+    # (the Basys 3's, by its flash.board), the bitstream made a configuration
+    # memory file with its own SPI bus width (none said: 1), written, verified
+    # and booted from; its progress and summary.
+    setup(t, "esp", "fwbin", "bits")
+    board(t, '{%s, "chip": "xc7a35tcpg236-1", "flash": {"tool": "vivado", "board": "basys3"}}' % BASYS)
+    t.check(
+        "Basys 3 through Vivado: its Tcl, into its flash",
+        flash(t, "vivado-flash", "command:Program the FPGA's flash;flashwait;progresswait:Program;progressdump;" + END, timed=True),
+        """button: ■ Program | row: Connect ✓ · Load ✓ · Erase ✓ · Program
+button: ▶ fw · Flashed in 54.0 s, verified | row: done · Flashed in 54.0 s, verified
+""" + TCL_FLASH,
+    )
+    t.check(
+        "(the same bitstream again: not written again)",
+        grep(flash(t, "vivado-flash", "command:Program the FPGA's flash;flashwait;" + END + ";command:Program the FPGA's flash;flashwait;buildwait;progressdump"), "^button", "^vivado"),
+        """button: ▶ fw · Flashed in N s, verified | row: done · Flashed in N s, verified
+button: ▶ fw · Not programmed: unchanged since the last flash | row: Not programmed: unchanged since the last flash
+vivado -mode batch -nojournal -nolog -notrace -source FILE""",
+    )
+
+
+def test_vivados_files_gone_after(t):
+    # The Tcl file, and the .mcs and .prm Vivado writes beside it, gone after
+    # the run (into flash, and into SRAM, where there are none), in zsh too.
+    setup(t, "esp", "fwbin", "bits")
+    board(t, '{%s, "chip": "xc7a35tcpg236-1", "flash": {"tool": "vivado", "board": "basys3"}}' % BASYS)
+
+    def left():
+        out = []
+        with open(t.path("log")) as f:
+            for l in f.read().split("\n"):
+                m = re.match(r".* -source (.*)$", l)
+                if m:
+                    out += [p for p in (m.group(1), m.group(1) + ".mcs", m.group(1) + ".prm") if os.path.exists(p)]
+        return "\n".join(out)
+
+    shell = shutil.which("zsh") or os.environ.get("SHELL", "/bin/sh")
+    flash(t, "vivado-flash", "command:Program the FPGA's flash;flashwait;" + END, env={"MCS": "1", "SHELL": shell})
+    was_left = left()
+    flash(t, "vivado", "command:Program the FPGA (SRAM);flashwait;" + END, env={"SHELL": shell})
+    t.check("(the Tcl file, and the .mcs and .prm beside it, gone after)", was_left + left(), "")
+
+
+def hexfile(src, dst):
+    with open(src) as f:
+        hexes = "".join("".join(l.split()) for l in f.read().split("\n") if not l.startswith("#"))
+    with open(dst, "wb") as f:
+        f.write(bytes.fromhex(hexes))
+
+
+def test_the_boards_own_flash_part(t):
+    # The board's own flash part (flash.cfgmem) before the table's; a
+    # bitstream made for quad SPI (its header as Vivado wrote it) written as
+    # SPIx4, one with no width said as SPIx1.
+    P = setup(t, "esp", "fwbin", "bits")
+    hexfile(t.here + "/flash/vivado-head-x4.txt", P + "/build/quad.bit")
+    hexfile(t.here + "/flash/vivado-head-x1.txt", P + "/build/single.bit")
+    board(t, '{%s, "bitstream": "build/quad.bit", "flash": {"tool": "vivado", "board": "basys3", "cfgmem": "s25fl032p-spi-x1_x2_x4"}}' % BASYS)
+    t.check(
+        "the board's flash.cfgmem, and a quad SPI bitstream",
+        grep(flash(t, "vivado-flash", "command:Program the FPGA's flash;flashwait;" + END), "cfgmem_parts", "write_cfgmem"),
+        """  | set p [lindex [get_cfgmem_parts s25fl032p-spi-x1_x2_x4] 0]
+  | write_cfgmem -force -format mcs -size [expr {max(1, [get_property MEM_DENSITY $p] / 8)}] -interface SPIx4 -loadbit [list up 0x0 build/quad.bit] -file $m""",
+    )
+    board(t, '{%s, "bitstream": "build/single.bit", "flash": {"tool": "vivado", "board": "basys3"}}' % BASYS)
+    t.check(
+        "(a bitstream for one-bit SPI as Vivado writes it)",
+        grep(flash(t, "vivado-flash", "command:Program the FPGA's flash;flashwait;" + END), "write_cfgmem"),
+        "  | write_cfgmem -force -format mcs -size [expr {max(1, [get_property MEM_DENSITY $p] / 8)}] -interface SPIx1 -loadbit [list up 0x0 build/single.bit] -file $m",
+    )
+
+
+def test_vivados_failure(t):
+    # Vivado's failure, in its words; a board blit knows no flash part for.
+    setup(t, "esp", "fwbin", "bits")
+    board(t, '{%s, "flash": {"tool": "vivado", "board": "basys3", "cfgmem": "s25fl032p-spi-x1_x2_x4"}}' % BASYS)
+    t.check(
+        "Vivado told the wrong flash part: its words",
+        grep(flash(t, "vivado-flash-wrong", "command:Program the FPGA's flash;flashwait;" + END + ";scandump"), "^vivado", r"^  \|", v=True),
+        """button: ▶ fw · 1 error | row: failed: exited with code 1
+problems: 1
+E vivado:1 Flash Programming Unsuccessful. Part selected s25fl032p, but part mx25l3273f detected.""",
+    )
+    board(t, '{%s, "flash": "vivado"}' % BASYS)
+    t.check(
+        "the FPGA's flash through Vivado with no flash part: said",
+        said(t, "command:Program the FPGA's flash;flashwait"),
+        "blit: Vivado needs the board's flash part to write its flash: flash.cfgmem, as get_cfgmem_parts names it",
+    )
+    board(t, '{%s, "flash": {"tool": "vivado", "board": "cmoda7_35t"}}' % BASYS)
+    t.check(
+        "(nor for a board blit knows none for)",
+        said(t, "command:Program the FPGA's flash;flashwait"),
+        "blit: Vivado needs the board's flash part to write its flash: flash.cfgmem, as get_cfgmem_parts names it",
+    )
+
+
+def test_vivado_not_on_the_path(t):
+    # Vivado not on the PATH: where AMD installs it, the newest version (the
+    # folders as 2025.1 on lay them out, and as before), else said.
+    setup(t, "esp", "fwbin", "bits")
+    board(t, '{%s, "flash": "vivado"}' % BASYS)
+    for v in ("2025.1/Vivado/bin", "2026.2/Vivado/bin", "Vivado/2024.2/bin"):
+        t.write("xilinx/%s/vivado" % v, '#!/bin/sh\nprintf "%%s\\n" "$0" >>"$LOG"\nexec sh "%s/replay.sh" "%s/progress/vivado.txt"\n' % (t.here, t.here), 0o755)
+    os.makedirs(t.path("xilinx/2026.3/Vivado"))  # (a version with no vivado in it)
+    without(t, t.path("novivado"), "vivado")
+    out = t.once(
+        "workdir:%s;frame;command:Program the FPGA (SRAM);flashwait;buildwait;progressdump" % t.path("proj"),
+        size="3000x700",
+        env={"BLIT_PROGRAM_DIRS": "", "PATH": t.path("novivado"), "BLIT_VIVADO_HOMES": t.path("none") + os.pathsep + t.path("xilinx")},
+        cwd=t.path("proj"),
+    )
+    got = [re.sub(r" in [0-9]*\.[0-9] s", " in N s", l.replace(t.dir, "~")) for l in out]
+    with open(t.path("log")) as f:
+        got += [l.replace(t.dir, "~") for l in f.read().split("\n")[:-1]]
+    t.check(
+        "Vivado where AMD installs it: the newest",
+        "\n".join(got),
+        """button: ▶ fw · Loaded into SRAM in N s | row: done · Loaded into SRAM in N s
+~/xilinx/2026.2/Vivado/bin/vivado""",
+    )
+    os.remove(t.path("log"))
+    t.check(
+        "Vivado nowhere: said",
+        said(t, "command:Program the FPGA (SRAM);flashwait", env={"BLIT_PROGRAM_DIRS": "", "PATH": t.path("novivado"), "BLIT_VIVADO_HOMES": t.path("none")}),
+        "blit: vivado is not installed on %s (nor in /tools/Xilinx or /opt/Xilinx)" % t.machine,
+    )
+
+
+# ---------------------------------------------------------------- RP2040 and RP2350
+
+
+def test_a_pico_on_its_sdks_usb_serial(t):
+    # The Pico running the SDK's USB serial, chosen in the picker: picotool,
+    # its serial number, -f (it reboots the board into BOOTSEL), the ELF the
+    # build made beside the configuration's program; its real output.
+    setup(t, "esp", "fwbin", "bits", "pico")
+    picoboard(t, "{%s}" % PICO)
+    t.check(
+        "a Pico on its SDK's USB serial: picotool -f, its serial number, the ELF",
+        flash(t, "picotool", F + ";progresswait:Program 52%;progressdump;" + END),
+        """button: ■ Program 52% | row: Reboot ✓ · Program 52%
+button: ▶ blinky · Flashed in N s, verified | row: done · Flashed in N s, verified
+picotool load -v -x build/blinky.elf --ser A58565170D696C53 -f""",
+    )
+    # Its boot ROM (BOOTSEL), which has no serial number of its own: -f still
+    # (picotool takes a board in BOOTSEL as it is); a .uf2 named, or a .bin
+    # at its address.
+    picoboard(t, '{%s, "elf": "build/blinky.uf2"}' % BOOT)
+    t.check("the Pico in BOOTSEL: picotool without --ser, a .uf2", last(flash(t, "picotool-pty", F + ";" + END)), "picotool load -v -x build/blinky.uf2 -f")
+    picoboard(t, '{%s, "elf": "build/blinky.bin", "flash": {"address": "0x10004000"}}' % PICO)
+    t.check("a .bin, at its address", last(flash(t, "picotool", F + ";" + END)), "picotool load -v -x build/blinky.bin -o 0x10004000 --ser A58565170D696C53 -f")
+    picoboard(t, '{%s, "elf": "build/blinky.bin"}' % PICO)
+    t.check("a .bin with no address: picotool's own, the start of flash", last(flash(t, "picotool", F + ";" + END)), "picotool load -v -x build/blinky.bin --ser A58565170D696C53 -f")
+    # A file that is not there: said before picotool runs (with -f it would
+    # have rebooted the board into BOOTSEL to find it missing).
+    picoboard(t, '{%s, "elf": "build/gone.uf2"}' % PICO)
+    t.check("a Pico's image not there: said, and picotool not run", flash(t, "picotool", F + ";buildwait"), "blit: Cannot read build/gone.uf2: there is no such file")
+
+
+def test_a_pico_sdk_build_alone(t):
+    # A board with only a serial port, or nothing, and a Pico SDK build (no
+    # ESP-IDF one beside it): picotool.
+    P = setup(t, "esp", "fwbin", "bits", "pico")
+    os.remove(P + "/build/flasher_args.json")
+    for b in ('{"serial": {"port": "/dev/ttyACM7"}}', '{"chip": ""}'):
+        picoboard(t, b)
+        t.check("a board of %s, a Pico SDK build beside the ELF: picotool" % b, last(flash(t, "picotool", F + ";" + END)), "picotool load -v -x build/blinky.elf -f")
+    os.remove(P + "/build/CMakeCache.txt")
+    picoboard(t, '{"chip": ""}')
+    t.check("neither build: said", flash(t, "picotool", F), "blit: blinky's board has no flash tool, and its probe says none")
+
+
+def test_the_uf2_copy(t):
+    # The UF2 copy ("flash": "uf2"): the .uf2 beside the ELF copied to the
+    # boot ROM's volume (found by its INFO_UF2.TXT), its bytes for the flash as
+    # it goes, then done once the volume goes (the board restarting: here a
+    # watcher takes the volume's INFO_UF2.TXT away once the copy is whole).
+    P = setup(t, "esp", "fwbin", "bits", "pico", "volumes")
+    V = t.path("volumes")
+    picoboard(t, '{%s, "flash": "uf2"}' % BOOT)
+    restarts(t, V + "/RPI-RP2")
+    t.check(
+        "the UF2 copy: to the RPI-RP2 volume, its bytes for the flash, done as the volume goes",
+        flash(t, "picotool", F + ";buildwait;progressdump;scandump"),
+        """button: ▶ blinky · Flashed 4 KB in N s | row: done · Flashed 4 KB in N s
+problems: 0""",
+    )
+    t.check("(the copy, whole; picotool not run)", "same" if filecmp.cmp(P + "/build/blinky.uf2", V + "/RPI-RP2/blinky.uf2", shallow=False) else "different", "same")
+    t.write("volumes/RPI-RP2/INFO_UF2.TXT", RPI_RP2)
+    os.remove(V + "/RPI-RP2/blinky.uf2")
+    # What cannot be copied, said: a .uf2 for another family, a file that is no
+    # UF2, no volume, two.
+    mkuf2(t, P + "/build/other.uf2", 4, 0xE48BFF59)
+    picoboard(t, '{%s, "flash": "uf2", "elf": "build/other.uf2"}' % BOOT)
+    t.check("a .uf2 that is not the RP2040's: said", flash(t, "picotool", F), "blit: build/other.uf2 is not for the RP2040 (no block of it is of the RP2040's family, 0xe48bff56)")
+    picoboard(t, '{%s, "flash": "uf2", "elf": "build/blinky.bin"}' % BOOT)
+    os.rename(P + "/build/blinky.uf2", P + "/build/blinky.uf2.keep")
+    t.write("proj/build/blinky.uf2", "%512s" % "x")
+    t.check("a .uf2 that is no UF2: said", flash(t, "picotool", F), "blit: build/blinky.uf2 is not a UF2 (a block's magic numbers are wrong)")
+    os.rename(P + "/build/blinky.uf2.keep", P + "/build/blinky.uf2")
+    t.check("no volume: said", flash(t, "picotool", F, env={"BLIT_UF2_VOLUMES": t.path("none")}), "blit: No RPI-RP2 volume is mounted on %s: hold BOOTSEL while plugging the board in" % t.machine)
+    t.write("volumes/RP2350/INFO_UF2.TXT", "UF2 Bootloader v1.1\nModel: Raspberry Pi RP2350\nBoard-ID: RP2350\n")
+    t.check(
+        "two: said",
+        flash(t, "picotool", F),
+        "blit: 2 RP2 boot ROM volumes are mounted on %s (~/volumes/RP2350, ~/volumes/RPI-RP2): which is the board's is not known" % t.machine,
+    )
+
+
+# ---------------------------------------------------------------- the other flash engines
+
+
+def test_dfu_util(t):
+    # dfu-util for an STM32's DFU boot ROM: the .bin beside the ELF, DfuSe's
+    # address (then leave), the device by its ids and serial number; with no
+    # .bin, said.
+    P = setup(t, "esp", "fwbin", "bits", "pico", "volumes")
+    board(t, "{%s}" % DFU)
+    t.check(
+        "dfu-util: the .bin beside the ELF, its address",
+        flash(t, "dfu-util", F + ";progresswait:Program 50%;progressdump;" + END),
+        """button: ■ Program 50% 20.1 KB | row: Erase ✓ · Program 50% 20.1 KB
+button: ▶ fw · Flashed 40.2 KB in N s | row: done · Flashed 40.2 KB in N s
+dfu-util -d 0483:df11 -S 205F34915741 -a 0 -s 0x08000000:leave -D build/fw.bin""",
+    )
+    board(t, '{"probe": {"kind": "dfu", "usb": "1d50:6017"}, "elf": "build/fw.bin", "flash": {"tool": "dfu-util", "alt": "1"}}')
+    t.check("dfu-util, a DFU device (not DfuSe): its alternate setting, reset after", last(flash(t, "dfu-util", F + ";" + END)), "dfu-util -d 1d50:6017 -a 1 -D build/fw.bin -R")
+    os.rename(P + "/build/fw.bin", P + "/build/fw.away")
+    board(t, "{%s}" % DFU)
+    got = flash(t, "dfu-util", F)
+    os.rename(P + "/build/fw.away", P + "/build/fw.bin")
+    t.check("dfu-util with no .bin: said", got, "blit: dfu-util writes a .bin or a .dfu: no build/fw.bin beside build/fw.elf")
+    # ST's DFU boot ROM as the picker writes it, with no flash.address: the .bin
+    # where the ELF loads first (objcopy -O binary starts it there); a .bin
+    # with no ELF, and no address: said (dfu-util itself says only "Only DfuSe
+    # file version 1.1a is supported").
+    board(t, '{"probe": {"kind": "dfu", "serial": "200364500000", "usb": "0483:df11"}}')
+    t.check("dfu-util, ST's boot ROM with no address: the ELF's", last(flash(t, "dfu-util", F + ";" + END)), "dfu-util -d 0483:df11 -S 200364500000 -a 0 -s 0x08000000:leave -D build/fw.bin")
+    # Plugged in, the boot ROM given by where it is: its serial number is the
+    # chip's IDCODE and more that changes (the H743's "200364500000" read by
+    # the system, "200364500070" by dfu-util a minute on).
+    t.write("usb-rom/6-4/idVendor", "0483\n")
+    t.write("usb-rom/6-4/idProduct", "df11\n")
+    t.write("usb-rom/6-4/bDeviceClass", "00\n")
+    t.write("usb-rom/6-4/serial", "200364500070\n")
+    t.check(
+        "(plugged in: by where it is, not its serial number)",
+        last(flash(t, "dfu-util", F + ";" + END, env={"BLIT_USB_ROOT": t.path("usb-rom")})),
+        "dfu-util -d 0483:df11 -p 6-4 -a 0 -s 0x08000000:leave -D build/fw.bin",
+    )
+    t.write("proj/.blit/run.json", '{"configurations": [{"name": "fw", "program": "build/fw.bin", "board": {"probe": {"kind": "dfu", "usb": "0483:df11"}}}]}\n')
+    t.check("and a .bin alone, with no address: said", flash(t, "dfu-util", F), "blit: build/fw.bin is a .bin: the board's flash.address says where it goes")
+
+
+def test_pyocd(t):
+    # pyOCD: its target (flash.device, else the chip), the probe's unique ID.
+    setup(t, "esp", "fwbin", "bits", "pico", "volumes")
+    board(t, '{"probe": {"kind": "cmsis-dap", "serial": "E6633861A3978538", "usb": "2e8a:000c"}, "chip": "STM32F411CEUx", "elf": "build/fw.elf", "flash": {"tool": "pyocd", "device": "STM32F411CE"}}')
+    t.check(
+        "pyOCD: its target, the probe, its progress",
+        flash(t, "pyocd", F + ";progresswait:Program 52%;progressdump;" + END),
+        """button: ■ Program 52% | row: Erase ✓ · Program 52%
+button: ▶ fw · Flashed 16 KB in N s | row: done · Flashed 16 KB in N s
+pyocd load -W -t stm32f411ce -u E6633861A3978538 build/fw.elf""",
+    )
+    board(t, '{"probe": {"kind": "cmsis-dap", "serial": "E6633861A3978538", "usb": "2e8a:000c"}, "elf": "build/fw.bin", "flash": {"tool": "pyocd", "address": "0x08000000"}}')
+    t.check("pyOCD with no chip: said", flash(t, "pyocd", F), "blit: pyOCD needs the board's chip (its target), or flash.device")
+
+
+def test_stm32cubeprogrammer(t):
+    # STM32CubeProgrammer: the ST-LINK by its serial number, verified, reset.
+    setup(t, "esp", "fwbin", "bits", "pico", "volumes")
+    board(t, '{%s, "flash": "stm32cubeprogrammer"}' % STLINK)
+    t.check(
+        "STM32CubeProgrammer: the probe, -v, -rst",
+        last(flash(t, "stm32cube", F + ";" + END), 2),
+        """button: ▶ fw · Flashed in N s, verified | row: done · Flashed in N s, verified
+STM32_Programmer_CLI -c port=SWD sn=004D00283133510F37363734 -w build/fw.elf -v -rst""",
+    )
+    board(t, '{"probe": {"kind": "stlink", "serial": "004D00283133510F37363734", "usb": "0483:374e"}, "elf": "build/fw.bin", "flash": {"tool": "stm32cubeprogrammer", "address": "0x08000000"}}')
+    t.check("STM32CubeProgrammer: a .bin at its address", last(flash(t, "stm32cube", F + ";" + END)), "STM32_Programmer_CLI -c port=SWD sn=004D00283133510F37363734 -w build/fw.bin 0x08000000 -v -rst")
+
+
+def test_iceprog_and_ecpprog(t):
+    # iceprog and ecpprog: the FTDI chip by its ids and serial number, into
+    # SRAM (-S), or the flash.
+    P = setup(t, "esp", "fwbin", "bits", "pico", "volumes")
+    t.write("proj/build/top.bin", "ice")
+    os.remove(P + "/build/top.bit")
+    board(t, '{"probe": {"kind": "ftdi", "serial": "FT6SK8LR", "usb": "0403:6010"}, "bitstream": "build/top.bin", "flash": "iceprog"}')
+    t.check(
+        "iceprog: the chip, into SRAM",
+        flash(t, "iceprog-sram", "command:Program the FPGA (SRAM);flashwait;progresswait:Load;progressdump;" + END),
+        """button: ■ Load | row: Load
+button: ▶ fw · Loaded into SRAM in N s | row: done · Loaded into SRAM in N s
+iceprog -d s:0x0403:0x6010:FT6SK8LR -S build/top.bin""",
+    )
+    t.check(
+        "iceprog: the flash, read back",
+        flash(t, "iceprog", "command:Program the FPGA's flash;flashwait;progresswait:Program 49%;progressdump;" + END),
+        """button: ■ Program 49% | row: Erase ✓ · Program 49%
+button: ▶ fw · Flashed 31.5 KB in N s, verified | row: done · Flashed 31.5 KB in N s, verified
+iceprog -d s:0x0403:0x6010:FT6SK8LR build/top.bin""",
+    )
+    t.write("proj/build/top.bit", "bits")
+    board(t, '{"probe": {"kind": "ftdi", "usb": "0403:6010"}, "flash": "ecpprog"}')
+    t.check(
+        "ecpprog: the chip by its ids alone, into SRAM",
+        last(flash(t, "ecpprog-sram", F + ";" + END), 2),
+        """button: ▶ fw · Loaded into SRAM in N s | row: done · Loaded into SRAM in N s
+ecpprog -d i:0x0403:0x6010 -S build/top.bit""",
+    )
+
+
+def test_pgrcmd(t):
+    # pgrcmd: the board's chain file (else the newest .xcf), run every time
+    # (what it writes is the .xcf's to say); its return code in words.
+    P = setup(t, "esp", "fwbin", "bits", "pico", "volumes")
+    t.write("proj/impl/top.xcf", "<ispXCF/>\n")
+    board(t, '{"flash": "pgrcmd"}')
+    t.check(
+        "pgrcmd: the .xcf, its return code in words, run again",
+        flash(t, "pgrcmd", F + ";buildwait;progressdump;scandump;" + F + ";buildwait"),
+        """button: ▶ fw · 1 error | row: failed: exited with code 251
+problems: 1
+E pgrcmd:1 cable not detected (return code -5)
+pgrcmd -infile impl/top.xcf
+pgrcmd -infile impl/top.xcf""",
+    )
+    shutil.rmtree(P + "/impl")
+    t.check("pgrcmd with no .xcf: said", flash(t, "pgrcmd", F), "blit: No chain file for pgrcmd: the board's flash.xcf, or an .xcf under the folder")
+
+
+def test_each_tool_not_installed(t):
+    # Each tool not installed: said, naming the program and this machine.
+    # (Each left off the PATH, and blit's own folders after it none
+    # (BLIT_PROGRAM_DIRS), so that one installed here is not found, and run on
+    # whatever board is plugged in: the lab box has iceprog in /usr/bin, and
+    # its FTDI chip is the Basys 3's.)
+    setup(t, "esp", "fwbin", "bits", "pico", "volumes")
+    for tool, program in (("pyocd", "pyocd"), ("stm32cubeprogrammer", "STM32_Programmer_CLI"), ("iceprog", "iceprog"), ("ecpprog", "ecpprog"), ("pgrcmd", "pgrcmd")):
+        without(t, t.path("no-" + program), program)
+        board(t, '{"chip": "STM32F411CEUx", "elf": "build/fw.elf", "bitstream": "build/top.bit", "flash": {"tool": "%s", "xcf": "build/top.bit"}}' % tool)
+        t.check("%s not installed: said" % program, said(t, F, env={"BLIT_PROGRAM_DIRS": "", "PATH": t.path("no-" + program)}), "blit: %s is not installed on %s" % (program, t.machine))
+
+
+# ---------------------------------------------------------------- only if changed
+
+
+def test_only_if_changed(t):
+    # A flash that went well is not run again with the same image (the row and
+    # the button say so); a build that changes only what no segment loads is
+    # the same image; Flash anyway runs it; a changed image runs.
+    P = setup(t, "esp", "fwbin", "bits", "pico", "volumes")
+    board(t, "{%s}" % STLINK)
+    t.check(
+        "flashed again with the same image: not run, and said",
+        flash(t, "probe-rs", F + ";" + END + ";" + F + ";buildwait;progressdump"),
+        FLASHED + "\nbutton: ▶ fw · Not flashed: unchanged since the last flash | row: Not flashed: unchanged since the last flash\n" + PROBE_RS,
+    )
+    got = flash(t, "probe-rs", F + ";" + END + ";lua:os.execute('touch %s/build/fw.elf');%s;buildwait;progressdump;command:Flash anyway;flashwait;go:a;buildwait;progressdump" % (P, F))
+    t.check(
+        "Flash anyway: run",
+        "\n".join(got.split("\n")[1:]),
+        "button: ▶ fw · Not flashed: unchanged since the last flash | row: Not flashed: unchanged since the last flash\n" + FLASHED + "\n" + PROBE_RS + "\n" + PROBE_RS,
+    )
+    mk = t.path("mkelf")
+    got = flash(t, "probe-rs", "%s;go:a;buildwait;lua:os.execute('%s %s/build/fw.elf A y');%s;buildwait;progressdump;lua:os.execute('%s %s/build/fw.elf B y');%s;buildwait;progressdump" % (F, mk, P, F, mk, P, F))
+    t.check(
+        "what no segment loads changed: the same image; what one loads changed: flashed",
+        "\n".join(got.split("\n")[:2]) + "\n" + runs(t),
+        "button: ▶ fw · Not flashed: unchanged since the last flash | row: Not flashed: unchanged since the last flash\n" + FLASHED + "\n2 runs",
+    )
+
+
+def test_failed_or_stopped_not_remembered(t):
+    # A failed flash is not remembered as done (the same image again is
+    # flashed); nor is one stopped, which also forgets the flash before it.
+    setup(t, "esp", "fwbin", "bits", "pico", "volumes")
+    board(t, "{%s}" % STLINK)
+    got = flash(t, "probe-rs-fail", "%s;buildwait;progressdump;lua:io.open('%s','w'):write('%s/progress/probe-rs.txt'):close();%s;go:a;buildwait;progressdump" % (F, t.path("sample"), t.here, F))
+    t.check(
+        "a failed flash is not remembered: the same image again is flashed",
+        "\n".join(got.split("\n")[:2]),
+        "button: ▶ fw · 1 error | row: failed: exited with code 1\n" + FLASHED,
+    )
+    got = flash(t, "probe-rs", "%s;go:a;buildwait;lua:os.remove('%s/a');command:Flash anyway;flashwait;progresswait:Program 0%%;command:Stop the build;buildwait;%s;go:a;buildwait;progressdump" % (F, t.path("hold"), F))
+    t.check(
+        "a stopped flash is not remembered, and the one before it is forgotten: the same image again is flashed",
+        got.split("\n")[0] + "\n" + runs(t),
+        FLASHED + "\n3 runs",
+    )
+
+
+def test_an_sram_load_always_runs(t):
+    # An SRAM load is always run (the board's power may have gone since); the
+    # FPGA's flash is not run again unchanged.
+    setup(t, "esp", "fwbin", "bits", "pico", "volumes")
+    board(t, '{%s, "flash": {"tool": "openfpgaloader", "board": "basys3"}}' % BASYS)
+    got = flash(t, "ofl-sram", "%s;go:a;buildwait;lua:os.remove('%s/a');%s;go:a;buildwait;progressdump" % (F, t.path("hold"), F))
+    t.check("an SRAM load twice: run twice", got.split("\n")[0] + "\n" + runs(t), "button: ▶ fw · Loaded into SRAM in N s | row: done · Loaded into SRAM in N s\n2 runs")
+    got = flash(t, "ofl-flash", "command:Program the FPGA's flash;flashwait;go:a;buildwait;command:Program the FPGA's flash;flashwait;progressdump")
+    t.check("the FPGA's flash twice: the second not run", got.split("\n")[0] + "\n" + runs(t), "button: ▶ fw · Not programmed: unchanged since the last flash | row: Not programmed: unchanged since the last flash\n1 runs")
+
+
+# ---------------------------------------------------------------- the build first
+
+
+def test_the_build_first(t):
+    # The Build tab's Build runs first, then (as it went well) the flash; a
+    # build that fails flashes nothing.
+    setup(t, "esp", "fwbin", "bits", "pico", "volumes")
+    build = t.write(
+        "build.lua",
+        """blit.opt.lsp.enabled = false
+blit.opt.git.enabled = false
+blit.build.add("Stand-in", {detect = function() return true end, tasks = {
+  {name = "Build", cmd = "echo built >>%s; exit $(cat %s)", default = true},
+}})
+"""
+        % (t.path("log"), t.path("status")),
+    )
+    board(t, "{%s}" % STLINK)
+    t.write("status", "0\n")
+    t.check("the build first, then the flash", flash(t, "probe-rs", F + ";go:a;buildwait;progressdump", init=build), FLASHED + "\nbuilt\n" + PROBE_RS)
+    t.write("status", "3\n")
+    t.check("a build that fails: no flash", flash(t, "probe-rs", F + ";buildwait", init=build), "blit: Build failed: flashing fw did not start\nbuilt")
+
+
+# ---------------------------------------------------------------- the keys
+
+
+def test_the_keys(t):
+    # gB in Normal mode, Cmd+Ctrl+B (Alt+Shift+B where Ctrl is the editor's
+    # key) anywhere; named in the command search.
+    P = setup(t, "esp", "fwbin", "bits", "pico", "volumes")
+    chord, keys = ("cmd+ctrl+B", "Cmd+Ctrl+B  gB") if t.mac else ("alt+shift+B", "Alt+Shift+B  gB")
+    board(t, "{%s}" % STLINK)
+    t.write("proj/notes.txt", "notes\n")  # (a file in front, its text with the keyboard)
+
+    def search(got, tail):
+        return "\n".join(re.sub(tail[0], tail[1], re.sub(r"^commands \[[^]]*\] [0-9]* : >", "", l)) for l in got.split("\n"))
+
+    got = flash(t, "probe-rs", "open:%s/notes.txt;key:cmd+shift+p;text:flash the board;finddump;key:Escape" % P)
+    t.check("the command search: Flash the board first, with its keys", search(got, (r"\) .*", ")")), "Flash the board (%s)" % keys)
+    for k in ("vim:gB", "key:" + chord):
+        t.check("%s flashes the board" % k, flash(t, "probe-rs", "open:%s/notes.txt;%s;flashwait;go:a;buildwait;progressdump" % (P, k)), FLASHED + "\n" + PROBE_RS)
+    got = flash(t, "probe-rs", "open:%s/notes.txt;key:cmd+shift+p;text:program the fpga;finddump;key:Escape" % P)
+    t.check("the command search: programming the FPGA, both ways, first", search(got, (r" Record .*", "")), "Program the FPGA (SRAM) Program the FPGA's flash")
+
+
+# ---------------------------------------------------------------- the Boards view
+
+
+BASYS_ROWS = "fpga ftdi 0403:6010: Digilent FT2232 (FPGA)  210183A8F2C1  /dev/ttyUSB1 | fpga ftdi 0403:6010: Basys 3 (xc7a35t)  210183A8F2C1  /dev/ttyUSB1 | fpga ftdi 0403:6010: Arty A7-35T (xc7a35t)  210183A8F2C1  /dev/ttyUSB1 | fpga ftdi 0403:6010: Cmod A7-35T (xc7a35t)  210183A8F2C1  /dev/ttyUSB1 | probe stlink 0483:374e: ST-LINK V3E  004D00283133510F37363734  /dev/ttyACM0"
+
+
+def test_the_boards_view(t):
+    # The devices: a Basys 3's FT2232 (its console on interface B) and an
+    # ST-LINK, as Linux's /sys/bus/usb/devices has them (tests/drive/probes.py's).
+    P = setup(t, "esp", "fwbin", "bits", "pico", "volumes", "usb")
+    shutil.rmtree(P + "/.blit")
+    os.makedirs(P + "/.blit")
+    t.check("a Basys 3 seen by openFPGALoader: the boards with its FPGA, after its cable's row", flash(t, "probe-rs", "command:Choose the probe;probedump", scan="basys3", detect="basys3"), BASYS_ROWS)
+    with open(t.path("ofl-log")) as f:
+        t.check("(--detect asked through Digilent's cable, by its serial number)", f.read().rstrip("\n"), "openFPGALoader --detect -c digilent --usb-serial-num 210183A8F2C1")
+    t.check(
+        "Enter on the Basys 3: the board's flash openFPGALoader with -b basys3, its probe the cable",
+        flash(t, "probe-rs", "command:Choose the probe;probewait;text:Basys 3;key:Return;probewait;flashdump", scan="basys3", detect="basys3"),
+        """blit: proj's board: Basys 3 (xc7a35t) 210183A8F2C1, /dev/ttyUSB1
+proj: tool openfpgaloader | board basys3 | cable  | interface  | target  | device  | address  | bitstream """,
+    )
+    with open(P + "/.blit/run.json") as f:
+        t.check(
+            "(the file)",
+            f.read().replace("\n", "|"),
+            '{|  "configurations": [|    {|      "name": "proj",|      "program": "build/proj",|      "board": {|        "probe": {"kind": "ftdi", "serial": "210183A8F2C1", "usb": "0403:6010"},|        "serial": {"port": "/dev/ttyUSB1"},|        "flash": {"tool": "openfpgaloader", "board": "basys3"}|      }|    }|  ]|}|',
+        )
+    t.write("proj/.blit/run.json", '{"configurations": [{"name": "proj", "program": "build/proj", "board": {"flash": {"tool": "probe-rs", "address": "0x0", "cable": "ft2232"}}}]}\n')
+    t.check(
+        "a flash object there already: its tool and board set, its cable gone, the rest kept",
+        last(flash(t, "probe-rs", "command:Choose the probe;probewait;text:Cmod;key:Return;probewait;flashdump", scan="basys3", detect="basys3")),
+        "proj: tool openfpgaloader | board cmoda7_35t | cable  | interface  | target  | device  | address 0x0 | bitstream ",
+    )
+    t.write("proj/.blit/run.json", '{"configurations": [{"name": "proj", "program": "build/proj", "board": {"flash": {"tool": "vivado", "address": "0x0"}}}]}\n')
+    t.check(
+        "a board loaded through Vivado, chosen again: Vivado kept",
+        last(flash(t, "probe-rs", "command:Choose the probe;probewait;text:Basys 3;key:Return;probewait;flashdump", scan="basys3", detect="basys3")),
+        "proj: tool vivado | board basys3 | cable  | interface  | target  | device  | address 0x0 | bitstream ",
+    )
+    t.write("proj/.blit/run.json", '{"configurations": [{"name": "proj", "program": "build/proj", "board": {"flash": "vivado"}}]}\n')
+    t.check(
+        "(Vivado named alone: kept, as an object)",
+        last(flash(t, "probe-rs", "command:Choose the probe;probewait;text:Basys 3;key:Return;probewait;flashdump", scan="basys3", detect="basys3")),
+        "proj: tool vivado | board basys3 | cable  | interface  | target  | device  | address  | bitstream ",
+    )
+
+
+def test_openfpgaloader_seeing_nothing(t):
+    # openFPGALoader's own output with no board (captured on the Mac and on the
+    # Linux box): nothing is added; the same with openFPGALoader itself, where
+    # it is installed.
+    P = setup(t, "esp", "fwbin", "bits", "pico", "volumes", "usb")
+    shutil.rmtree(P + "/.blit")
+    os.makedirs(P + "/.blit")
+    t.check("openFPGALoader seeing nothing (its real output): the picker's rows alone", flash(t, "probe-rs", "command:Choose the probe;probedump"), PICKER)
+    t.check("a cable seen but no FPGA on it (--detect's real failure): the picker's rows alone", flash(t, "probe-rs", "command:Choose the probe;probedump", scan="basys3"), PICKER)
+    path = os.pathsep.join(d for d in t.env["PATH"].split(os.pathsep) if d != t.path("bin"))
+    ofl = shutil.which("openFPGALoader", path=path)
+    if ofl and subprocess.run([ofl, "--detect", "-c", "digilent"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+        os.remove(t.path("bin/openFPGALoader"))
+        os.symlink(ofl, t.path("bin/openFPGALoader"))
+        t.check("openFPGALoader itself, with no board: the picker's rows alone", flash(t, "probe-rs", "command:Choose the probe;probedump"), PICKER)
+        os.remove(t.path("bin/openFPGALoader"))
+        standin(t, "openFPGALoader")
+
+
+# ---------------------------------------------------------------- another machine
+
+
+def there(t):
+    """A board on another machine (there/fw): its build, a login there that
+    finds the stand-ins first (blit takes the PATH a login there has)."""
+    T = t.path("there/fw")
+    os.makedirs(T + "/.blit")
+    os.makedirs(T + "/build")
+    mkelf(t, T + "/build/fw.elf", "A", "x")
+    for f in (".profile", ".zprofile", ".bash_profile"):
+        t.write("there/" + f, 'PATH="%s:$PATH"\n' % t.path("bin"))
+    t.write("there/fw/.blit/run.json", '{"configurations": [{"name": "fw", "program": "build/fw.elf", "board": {%s}}]}\n' % STLINK)
+    return T
+
+
+def test_another_machine(t):
+    # A board on another machine: the tool found and run there (its stand-in
+    # on the PATH there), the image read there; the Boards view from
+    # openFPGALoader there, each row saying where.
+    setup(t, "esp", "fwbin", "bits", "pico", "volumes", "usb")
+    T = there(t)
+    flashed = "button: ▶ fw · Flashed 1 KB in 2.1 s, verified | row: done · Flashed 1 KB in 2.1 s, verified\n" + PROBE_RS
+    t.check("a board on another machine: flashed there", last(flash(t, "probe-rs", "remotewait;frame;boarddump;%s;go:a;buildwait;progressdump" % F, "ssh://box" + T, timed=True), 2), flashed)
+    got = flash(t, "probe-rs", "remotewait;frame;boarddump;%s;go:a;buildwait;%s;buildwait;progressdump" % (F, F), "ssh://box" + T)
+    t.check("(and not again, unchanged)", got.split("\n")[-2], "button: ▶ fw · Not flashed: unchanged since the last flash | row: Not flashed: unchanged since the last flash")
+    # Asked for as soon as the connection is up, its run configurations still
+    # being read there: the board is looked for once they have been, not said
+    # to be missing. (A new image, so that it flashes again.)
+    mkelf(t, T + "/build/fw.elf", "B", "y")
+    t.check("a board on another machine, asked for before its folder is read", last(flash(t, "probe-rs", "remotewait;%s;go:a;buildwait;progressdump" % F, "ssh://box" + T, timed=True), 2), flashed)
+    t.check(
+        "the Boards view there",
+        flash(t, "probe-rs", "remotewait;command:Choose the probe;probedump", "ssh://box" + T, scan="basys3", detect="basys3"),
+        "fpga ftdi 0403:6010: Digilent FT2232 (FPGA)  210183A8F2C1  /dev/ttyUSB1  on box | fpga ftdi 0403:6010: Basys 3 (xc7a35t)  210183A8F2C1  /dev/ttyUSB1  on box | fpga ftdi 0403:6010: Arty A7-35T (xc7a35t)  210183A8F2C1  /dev/ttyUSB1  on box | fpga ftdi 0403:6010: Cmod A7-35T (xc7a35t)  210183A8F2C1  /dev/ttyUSB1  on box | probe stlink 0483:374e: ST-LINK V3E  004D00283133510F37363734  /dev/ttyACM0  on box",
+    )
+
+
+def test_the_tools_not_installed_there(t):
+    # The tools not installed there (the login shell there keeps the PATH it
+    # is given, which has none of the stand-ins): the flash says which, and
+    # where; the Boards view lists the devices, and says the boards on the
+    # FPGA's cable go unnamed, and why.
+    setup(t, "esp", "fwbin", "bits", "pico", "volumes", "usb")
+    T = there(t)
+    V = t.path("volumes")
+    plainsh = t.write("plainsh", '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', 0o755)
+    without(t, t.path("bare"), "probe-rs", "openFPGALoader", "picotool", "dfu-util")
+    bare = {"PATH": t.path("bare"), "SHELL": plainsh}
+    mkelf(t, T + "/build/fw.elf", "C", "z")
+
+    def blit_said(got):
+        s = [l for l in got.split("\n") if l.startswith("blit: ")]
+        return s[-1] if s else ""
+
+    t.check("a tool not installed there: said, naming that machine", blit_said(flash(t, "probe-rs", "remotewait;%s;buildwait" % F, "ssh://box" + T, env=bare)), "blit: probe-rs is not installed on box")
+    got = flash(t, "probe-rs", "remotewait;command:Choose the probe;probedump", "ssh://box" + T, scan="basys3", detect="basys3", env=bare)
+    got = "".join(l + "/" for l in [l for l in got.split("\n") if not re.match(r"^blit: [^o]", l)][-2:])
+    t.check(
+        "the Boards view there without openFPGALoader: said",
+        got,
+        "blit: openFPGALoader is not installed on box: the boards on its cables are not named/fpga ftdi 0403:6010: Digilent FT2232 (FPGA)  210183A8F2C1  /dev/ttyUSB1  on box | probe stlink 0483:374e: ST-LINK V3E  004D00283133510F37363734  /dev/ttyACM0  on box/",
+    )
+    # A Pico on that machine with no picotool there: its .uf2 copied to the
+    # boot ROM's volume there; with none mounted there, said.
+    mkelf(t, T + "/build/blinky.elf", "P", "x")
+    mkuf2(t, T + "/build/blinky.uf2", 16)
+    t.write("there/fw/.blit/run.json", '{"configurations": [{"name": "blinky", "program": "build/blinky", "board": {%s}}]}\n' % BOOT)
+    restarts(t, V + "/RPI-RP2")
+    t.check("a Pico there with no picotool there: the UF2 copy there", last(flash(t, "picotool", "remotewait;%s;buildwait;progressdump" % F, "ssh://box" + T, env=bare)), "button: ▶ blinky · Flashed 4 KB in N s | row: done · Flashed 4 KB in N s")
+    e = dict(bare, BLIT_UF2_VOLUMES=t.path("none"))
+    t.check(
+        "no picotool there, and no volume: said",
+        blit_said(flash(t, "picotool", "remotewait;%s;buildwait" % F, "ssh://box" + T, env=e)),
+        "blit: picotool is not installed on box, and no RPI-RP2 volume is mounted: hold BOOTSEL while plugging the board in",
+    )
+    t.write("there/fw/.blit/run.json", '{"configurations": [{"name": "fw", "program": "build/fw.elf", "board": {%s}}]}\n' % DFU)
+    t.write("there/fw/build/fw.bin", "raw")
+    t.check("dfu-util not installed there: said", blit_said(flash(t, "dfu-util", "remotewait;%s;buildwait" % F, "ssh://box" + T, env=bare)), "blit: dfu-util is not installed on box")
