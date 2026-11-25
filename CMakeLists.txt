@@ -500,7 +500,7 @@ if(BLIT_DEV)
     # A folder's own tasks (.blit/tasks.json): variables, long tasks, Stop, the Lua events, notifications.
     blit_drive_test(tasks)
     # Vulkan's and Metal's validation messages as problems, and the spec's statements of VUIDs.
-    add_test(NAME validation COMMAND sh ${CMAKE_SOURCE_DIR}/tests/validation.sh $<TARGET_FILE:blit>)
+    blit_drive_test(validation)
     blit_drive_test(buildtools)
     # How far a flash or an FPGA's load has got, from the engines' output replayed (tests/replay.sh).
     add_test(NAME progress COMMAND sh ${CMAKE_SOURCE_DIR}/tests/progress.sh $<TARGET_FILE:blit>)
