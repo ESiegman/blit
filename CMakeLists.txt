@@ -511,7 +511,7 @@ if(BLIT_DEV)
     # A notebook's view beside its script (skipped with no python3 to write the notebooks).
     add_test(NAME notebook COMMAND sh ${CMAKE_SOURCE_DIR}/tests/notebook.sh $<TARGET_FILE:blit>)
     set_tests_properties(notebook PROPERTIES SKIP_RETURN_CODE 77)
-    add_test(NAME images COMMAND sh ${CMAKE_SOURCE_DIR}/tests/images.sh $<TARGET_FILE:blit>)
+    blit_drive_test(images)
     add_test(NAME remote COMMAND sh ${CMAKE_SOURCE_DIR}/tests/remote.sh $<TARGET_FILE:blit>)
     add_test(NAME agent COMMAND sh ${CMAKE_SOURCE_DIR}/tests/agent.sh $<TARGET_FILE:blit>)
     add_test(NAME profile COMMAND sh ${CMAKE_SOURCE_DIR}/tests/profile.sh $<TARGET_FILE:blit>)
