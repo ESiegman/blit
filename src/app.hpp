@@ -398,6 +398,7 @@ private:
     bool probes_busy() const;
     bool firmware_busy() const;
     bool serial_ports_busy() const;
+    bool serial_lines_busy() const;  // (a serial tab's line changes under way: SerialTab::busy)
     bool capture_busy() const;
     bool find_busy() const;
     bool md_busy() const;

@@ -67,6 +67,11 @@ public:
     // that machine ("" this one, else an ssh host).
     bool is(const std::string& serial, const std::string& port, const std::string& host);
     u64 came();  // (the benchmarks: how many bytes the device has sent since the tab opened)
+    // Line changes, speeds or breaks asked for and not yet done while it is
+    // open (a reset's steps, each at its time; one there not yet answered),
+    // or what came of them not yet taken by the main thread (the tests'
+    // settle waits for them: App::busy_now).
+    bool busy();
 
     // ---- the reader's thread
 
@@ -131,6 +136,7 @@ private:
     std::atomic<bool> want_release_{false};
     std::mutex open_mu_;  // (held while the reader opens the port: a release waits for that to be over)
     std::deque<Op> ops_;
+    int doing_ = 0;  // (ops taken from ops_ by the reader, not yet done)
     std::vector<std::string> asked_;  // (the tests: line changes as they were done)
     // A port on another machine: the ops sent to its pump, by their number
     // (0: those set again quietly), until it says how each went; and the

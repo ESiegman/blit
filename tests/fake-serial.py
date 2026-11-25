@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# A board on a serial port, for the tests (tests/serial.sh): a pseudo-
+# A board on a serial port, for the tests (tests/drive/serial.py): a pseudo-
 # terminal whose far end is the "device", linked at DEV/NAME as a USB
 # serial port's node would be (BLIT_USB_DEV points blit's stand-in sysfs at
 # DEV). What blit writes to the port is added to HEARD as it comes. It is
