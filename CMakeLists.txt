@@ -442,7 +442,7 @@ if(BLIT_DEV)
     add_executable(blit_fakedap tests/fake_dap.cpp)
     target_link_libraries(blit_fakedap PRIVATE blit_lsp)
   endif()
-  # The timeline model and the VCD reader, against real dumps (tests/wave.sh).
+  # The timeline model and the VCD reader, against real dumps (tests/drive/wave.py).
   add_executable(blit_timeline_test tests/timeline_test.cpp)
   target_link_libraries(blit_timeline_test PRIVATE blit_core)
   # The ELF reader and address to source, against addr2line (tests/elf.sh).
@@ -540,7 +540,7 @@ if(BLIT_DEV)
     # Characters of more than one code point (marks, emoji sequences, flags) and of other widths.
     add_test(NAME unicode COMMAND sh ${CMAKE_SOURCE_DIR}/tests/unicode.sh $<TARGET_FILE:blit>)
     # Waveforms: the timeline model and the VCD reader, on dumps from Icarus, Verilator, Yosys and pyvcd.
-    add_test(NAME wave COMMAND sh ${CMAKE_SOURCE_DIR}/tests/wave.sh $<TARGET_FILE:blit>)
+    blit_drive_test(wave)
     # The wave tab: a dump's waves, its keys, radixes, markers, groups, the view kept, its tiles' pixels.
     add_test(NAME wavetab COMMAND sh ${CMAKE_SOURCE_DIR}/tests/wavetab.sh $<TARGET_FILE:blit>)
     # Simulation runs: Verilator, Icarus and SymbiYosys tasks opening the dump they wrote; the last run's waves on gW.
