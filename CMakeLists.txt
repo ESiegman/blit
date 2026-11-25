@@ -448,7 +448,7 @@ if(BLIT_DEV)
   # The ELF reader and address to source, against addr2line (tests/elf.sh).
   add_executable(blit_elf_test tests/elf_test.cpp)
   target_link_libraries(blit_elf_test PRIVATE blit_core)
-  # The fault report's tables, for what QEMU cannot make (tests/faults.sh).
+  # The fault report's tables, for what QEMU cannot make (tests/drive/faults.py).
   add_executable(blit_fault_test tests/fault_test.cpp)
   target_link_libraries(blit_fault_test PRIVATE blit_core)
 
@@ -550,7 +550,7 @@ if(BLIT_DEV)
     add_test(NAME elf COMMAND sh ${CMAKE_SOURCE_DIR}/tests/elf.sh $<TARGET_FILE:blit>)
     blit_drive_test(crash)
     # The fault report: Cortex-M and RISC-V faults on QEMU, and the tables for what it cannot make.
-    add_test(NAME faults COMMAND sh ${CMAKE_SOURCE_DIR}/tests/faults.sh $<TARGET_FILE:blit>)
+    blit_drive_test(faults)
     # Every suite sees the dark appearance, whatever the machine is set to
     # (GitHub's machines are light), and the cell macOS's own font has at
     # 13 pt (16 x 31 pixels at twice the density), whatever fonts the
