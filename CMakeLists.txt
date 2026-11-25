@@ -484,7 +484,7 @@ if(BLIT_DEV)
     add_test(NAME update COMMAND sh ${CMAKE_SOURCE_DIR}/tests/update.sh $<TARGET_FILE:blit>)
     set_tests_properties(update PROPERTIES SKIP_RETURN_CODE 77)
     # Dev containers, with a stand-in for docker.
-    add_test(NAME container COMMAND sh ${CMAKE_SOURCE_DIR}/tests/container.sh $<TARGET_FILE:blit>)
+    blit_drive_test(container)
     # The status bar's parts and clicks, a language with no colours, the window's title.
     blit_drive_test(status)
     # Which language a file is, what init.lua says of languages, and the ones built in.

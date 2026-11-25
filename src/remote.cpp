@@ -110,6 +110,7 @@ constexpr std::string_view kBootstrap =
 
 std::mutex registry_mu;
 std::map<std::string, std::shared_ptr<Remote>> registry;
+bool all_closed = false;  // (under registry_mu) blit is quitting: Remote::close_all has been called, and no connection is made from now on
 std::function<void()> notify_fn;
 std::string askpass_program;  // (see Remote::set_askpass)
 
@@ -1137,6 +1138,16 @@ std::shared_ptr<Remote> Remote::get(const std::string& host) {
         return it->second;
     }
     std::shared_ptr<Remote> r(new Remote(host));
+    if (all_closed) {
+        // Quitting: a worker that is still going (the build's look at the
+        // folder's tasks, the tree's reader) is given one that has failed,
+        // not a new connection begun as blit ends.
+        Impl& m = *r->impl_;
+        m.closing = m.gone = true;
+        m.state = kFailed;
+        m.error = std::format("blit is quitting: no connection to {}", host);
+        return r;
+    }
     registry[host] = r;
     Remote* raw = r.get();
     raw->impl_->live_thread = std::jthread([raw] { raw->impl_->live(); });
@@ -1223,6 +1234,7 @@ void Remote::close_all(bool keep_working) {
     {
         std::lock_guard lock(registry_mu);
         gone.swap(registry);
+        all_closed = true;
     }
     for (auto& [host, r] : gone) r->impl_->close(keep_working);  // (what waits for one is woken, and fails)
 }
