@@ -496,7 +496,7 @@ if(BLIT_DEV)
     add_test(NAME lua COMMAND sh ${CMAKE_SOURCE_DIR}/tests/lua.sh $<TARGET_FILE:blit>)
     add_test(NAME start COMMAND sh ${CMAKE_SOURCE_DIR}/tests/start.sh $<TARGET_FILE:blit>)
     add_test(NAME session COMMAND sh ${CMAKE_SOURCE_DIR}/tests/session.sh $<TARGET_FILE:blit>)
-    add_test(NAME build COMMAND sh ${CMAKE_SOURCE_DIR}/tests/build.sh $<TARGET_FILE:blit>)
+    blit_drive_test(build)
     # A folder's own tasks (.blit/tasks.json): variables, long tasks, Stop, the Lua events, notifications.
     add_test(NAME tasks COMMAND sh ${CMAKE_SOURCE_DIR}/tests/tasks.sh $<TARGET_FILE:blit>)
     # Vulkan's and Metal's validation messages as problems, and the spec's statements of VUIDs.
