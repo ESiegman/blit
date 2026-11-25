@@ -445,7 +445,7 @@ if(BLIT_DEV)
   # The timeline model and the VCD reader, against real dumps (tests/wave.sh).
   add_executable(blit_timeline_test tests/timeline_test.cpp)
   target_link_libraries(blit_timeline_test PRIVATE blit_core)
-  # The ELF reader and address to source, against addr2line (tests/elf.sh).
+  # The ELF reader and address to source, against addr2line (tests/drive/elf.py).
   add_executable(blit_elf_test tests/elf_test.cpp)
   target_link_libraries(blit_elf_test PRIVATE blit_core)
   # The fault report's tables, for what QEMU cannot make (tests/faults.sh).
@@ -545,9 +545,9 @@ if(BLIT_DEV)
     add_test(NAME wavetab COMMAND sh ${CMAKE_SOURCE_DIR}/tests/wavetab.sh $<TARGET_FILE:blit>)
     # Simulation runs: Verilator, Icarus and SymbiYosys tasks opening the dump they wrote; the last run's waves on gW.
     add_test(NAME simrun COMMAND sh ${CMAKE_SOURCE_DIR}/tests/simrun.sh $<TARGET_FILE:blit>)
-    # The ELF reader and address to source against addr2line (tests/elf.sh),
+    # The ELF reader and address to source against addr2line (tests/drive/elf.py),
     # and crash dumps in a run's output decoded in place (tests/crash.sh).
-    add_test(NAME elf COMMAND sh ${CMAKE_SOURCE_DIR}/tests/elf.sh $<TARGET_FILE:blit>)
+    blit_drive_test(elf)
     add_test(NAME crash COMMAND sh ${CMAKE_SOURCE_DIR}/tests/crash.sh $<TARGET_FILE:blit>)
     # The fault report: Cortex-M and RISC-V faults on QEMU, and the tables for what it cannot make.
     add_test(NAME faults COMMAND sh ${CMAKE_SOURCE_DIR}/tests/faults.sh $<TARGET_FILE:blit>)

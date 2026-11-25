@@ -1,5 +1,5 @@
 // The ELF reader and address to source (src/elf.hpp, src/addrsrc.hpp), for
-// tests/elf.sh and the benchmarks:
+// tests/drive/elf.py and the benchmarks:
 //
 //   blit_elf_test lookup ELF [ADDR...]   each address (none: a line each on stdin)
 //                                        as `addr2line -pfiaC` prints it

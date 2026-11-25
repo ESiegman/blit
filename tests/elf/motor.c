@@ -1,4 +1,4 @@
-// A firmware's own code, for tests/elf.sh: a write through a null pointer
+// A firmware's own code, for tests/drive/elf.py: a write through a null pointer
 // two calls down, one of them inlined.
 #include "motor.h"
 
