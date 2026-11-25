@@ -542,7 +542,7 @@ if(BLIT_DEV)
     # Waveforms: the timeline model and the VCD reader, on dumps from Icarus, Verilator, Yosys and pyvcd.
     blit_drive_test(wave)
     # The wave tab: a dump's waves, its keys, radixes, markers, groups, the view kept, its tiles' pixels.
-    add_test(NAME wavetab COMMAND sh ${CMAKE_SOURCE_DIR}/tests/wavetab.sh $<TARGET_FILE:blit>)
+    blit_drive_test(wavetab)
     # Simulation runs: Verilator, Icarus and SymbiYosys tasks opening the dump they wrote; the last run's waves on gW.
     add_test(NAME simrun COMMAND sh ${CMAKE_SOURCE_DIR}/tests/simrun.sh $<TARGET_FILE:blit>)
     # The ELF reader and address to source against addr2line (tests/elf.sh),
