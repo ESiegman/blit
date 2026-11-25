@@ -13,7 +13,7 @@
 // pyOCD's load, STM32CubeProgrammer's, Vivado's hardware manager's into
 // SRAM and flash, iceprog, ecpprog and Lattice's pgrcmd.
 // Where each shape is from (a tool's source at a tag, or its output) is
-// said beside it; tests/progress.sh replays the outputs.
+// said beside it; tests/drive/progress.py replays the outputs.
 #include <algorithm>
 #include <array>
 #include <cctype>

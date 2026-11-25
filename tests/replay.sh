@@ -1,5 +1,5 @@
 #!/bin/sh
-# Stands in for a flashing tool in the tests (tests/progress.sh), as
+# Stands in for a flashing tool in the tests (tests/drive/progress.py), as
 # tests/fake_dap.cpp stands in for a debug adapter: it writes a tool's
 # output (a sample in tests/progress/) as the tool did, a piece at a time,
 # its bars redrawn with \r, at a chosen pace, and waits where told to.

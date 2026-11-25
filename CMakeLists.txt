@@ -503,7 +503,7 @@ if(BLIT_DEV)
     add_test(NAME validation COMMAND sh ${CMAKE_SOURCE_DIR}/tests/validation.sh $<TARGET_FILE:blit>)
     add_test(NAME buildtools COMMAND sh ${CMAKE_SOURCE_DIR}/tests/buildtools.sh $<TARGET_FILE:blit>)
     # How far a flash or an FPGA's load has got, from the engines' output replayed (tests/replay.sh).
-    add_test(NAME progress COMMAND sh ${CMAKE_SOURCE_DIR}/tests/progress.sh $<TARGET_FILE:blit>)
+    blit_drive_test(progress)
     # Engines run with no terminal tab, here and there (tests/fake-ssh.sh): lines, JSON lines, a time limit, a cancel, which.
     add_test(NAME engine COMMAND sh ${CMAKE_SOURCE_DIR}/tests/engine.sh $<TARGET_FILE:blit>)
     add_test(NAME problems COMMAND sh ${CMAKE_SOURCE_DIR}/tests/problems.sh $<TARGET_FILE:blit>)
