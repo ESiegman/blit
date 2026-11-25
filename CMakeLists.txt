@@ -493,7 +493,7 @@ if(BLIT_DEV)
     blit_drive_test(edit)
     add_test(NAME testing COMMAND sh ${CMAKE_SOURCE_DIR}/tests/testing.sh $<TARGET_FILE:blit>)
     add_test(NAME lua COMMAND sh ${CMAKE_SOURCE_DIR}/tests/lua.sh $<TARGET_FILE:blit>)
-    add_test(NAME start COMMAND sh ${CMAKE_SOURCE_DIR}/tests/start.sh $<TARGET_FILE:blit>)
+    blit_drive_test(start)
     blit_drive_test(session)
     add_test(NAME build COMMAND sh ${CMAKE_SOURCE_DIR}/tests/build.sh $<TARGET_FILE:blit>)
     # A folder's own tasks (.blit/tasks.json): variables, long tasks, Stop, the Lua events, notifications.
