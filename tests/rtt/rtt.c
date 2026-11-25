@@ -1,4 +1,4 @@
-// A program with SEGGER RTT's control block (tests/rtt.sh): `_SEGGER_RTT`,
+// A program with SEGGER RTT's control block (tests/drive/rtt.py): `_SEGGER_RTT`,
 // as SEGGER_RTT.c names it, in zeroed memory as SEGGER's is until the
 // program sets it up; and a function a crash's backtrace points into.
 struct rtt_buffer {
