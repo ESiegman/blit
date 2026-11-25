@@ -1219,7 +1219,7 @@ std::string App::md_diagram_dump() {
 bool App::md_busy() const {
     if (!md_worker_) return false;
     std::lock_guard l(md_worker_->mu);
-    return !md_worker_->todo.empty() || md_worker_->busy;
+    return !md_worker_->todo.empty() || md_worker_->busy || !md_worker_->done.empty();  // (done: drawn, not yet taken: the view is still the old one)
 }
 
 }  // namespace blit
