@@ -544,7 +544,7 @@ if(BLIT_DEV)
     # The wave tab: a dump's waves, its keys, radixes, markers, groups, the view kept, its tiles' pixels.
     blit_drive_test(wavetab)
     # Simulation runs: Verilator, Icarus and SymbiYosys tasks opening the dump they wrote; the last run's waves on gW.
-    add_test(NAME simrun COMMAND sh ${CMAKE_SOURCE_DIR}/tests/simrun.sh $<TARGET_FILE:blit>)
+    blit_drive_test(simrun)
     # The ELF reader and address to source against addr2line (tests/elf.sh),
     # and crash dumps in a run's output decoded in place (tests/crash.sh).
     add_test(NAME elf COMMAND sh ${CMAKE_SOURCE_DIR}/tests/elf.sh $<TARGET_FILE:blit>)

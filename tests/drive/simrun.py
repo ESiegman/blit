@@ -1,0 +1,214 @@
+"""Simulation runs and their waves (src/simrun.cpp, src/appsim.cpp): a task
+that runs Verilator, Icarus or SymbiYosys is a simulation (its row says
+so); as a run of one ends, the dump it wrote opens in the wave tab beside
+the run's terminal, or is read again if it is open (the view kept); which
+dump: the one its output names (Icarus's vvp, SymbiYosys's counterexample
+before its cover trace), else one its command names (a word, or
+$dumpfile in a source it names), else the newest written during the run,
+and none written before it. "Open the last run's waves" (gW): that dump
+again, or with no run yet the project's newest.
+
+Each simulator is a stand-in (tests/fake-sim.sh) writing a sample of the
+real tool's output (tests/sim, each saying what made it) and copies of
+the dumps the real tool wrote with it (tests/wave).
+"""
+
+import os
+import re
+import shutil
+import subprocess
+
+ENDED = "buildwait;simwait;wavewait"
+
+
+def J(lines):
+    return " ;; ".join(lines)
+
+
+def setup(t):
+    """The stand-ins, outside the project, each run by its whole path; a home of the test's own."""
+    t.env["HOME"] = t.path("home")
+    t.env["FAKE_SIM"] = t.path("fake")
+    os.makedirs(t.path("home"), exist_ok=True)
+    os.makedirs(t.path("fake"), exist_ok=True)
+    for name in ("verilator", "iverilog", "vvp", "sby", "Vtb", "runsim"):
+        t.write("bin/" + name, '#!/bin/sh\nexec sh "%s" %s "$@"\n' % (os.path.join(t.here, "fake-sim.sh"), name), 0o755)
+
+
+def sim(t, name, sample, *files):
+    """What each stand-in does in the next run: its sample, and "FROM TO" each file it writes."""
+    for ext in (".out", ".files"):
+        if os.path.exists(t.path("fake", name + ext)):
+            os.remove(t.path("fake", name + ext))
+    if sample:
+        t.write("fake/%s.out" % name, os.path.join(t.here, "sim", sample + ".txt") + "\n")
+    if files:
+        t.write("fake/%s.files" % name, "".join(f + "\n" for f in files))
+
+
+def fresh(t):
+    """The project: the design its dumps were made from, and a task for each
+    simulator, as tests/wave/make/make.sh runs them."""
+    P = t.path("proj")
+    B = t.path("bin")
+    shutil.rmtree(P, ignore_errors=True)
+    os.makedirs(P + "/.blit")
+    shutil.copy(os.path.join(t.here, "wave", "make", "counter.sv"), P)
+    t.write("proj/tb.v", 'module tb;\n    initial begin\n        $dumpfile("waves.vcd");\n        $dumpvars(0, tb);\n    end\nendmodule\n')
+    t.write(
+        "proj/.blit/tasks.json",
+        """{ "tasks": [
+  { "label": "Icarus", "command": "B/iverilog -g2012 '-DDUMPVARS=\\"icarus.vcd\\"' -DDUMPOFF -o tb.vvp counter.sv && B/vvp -n tb.vvp" },
+  { "label": "Icarus FST", "command": "B/iverilog -g2012 '-DDUMPVARS=\\"icarus.fst\\"' -DDUMPOFF -o tb-fst.vvp counter.sv && B/vvp -n tb-fst.vvp -fst" },
+  { "label": "Verilator", "command": "B/verilator --binary --trace -Wno-fatal '-DDUMPVARS=\\"verilator.vcd\\"' -DDUMPOFF --top-module tb counter.sv && ./obj_dir/Vtb" },
+  { "label": "Formal", "command": "B/sby -f counter.sby" },
+  { "label": "Bench", "command": "B/runsim tb.v", "kind": "simulation" },
+  { "label": "Lint", "command": "B/runsim counter.sv" }
+] }
+""".replace("B/", B + "/"),
+    )
+    return P
+
+
+def run(t, script):
+    """The project worked in, counter.sv in front: what was printed, a line each."""
+    P = t.path("proj")
+    out = t.once("workdir:%s;panel;frame;%s" % (P, script), P + "/counter.sv", size="1600x900")
+    return [l.replace(t.dir, "~") for l in out if not l.startswith("[")]
+
+
+def heads(lines):
+    """The first line of each wavedump."""
+    return J(l for l in lines if re.match(r"^[a-z_.-]*\.(vcd|fst): ", l))
+
+
+def W(t, name):
+    return os.path.join(t.here, "wave", name)
+
+
+def test_the_kinds(t):
+    # Each is a simulation, said on its row; one that runs none of them is
+    # not, unless it says it is.
+    setup(t)
+    fresh(t)
+    got = J(run(t, "buildpanel;builddump:rows"))
+    got = re.sub(r": [^|]*runsim[^|]*", ": not", re.sub(r": [^|]*simulation[^|]*", ": simulation", got))
+    t.check("the kinds: from the commands, and as said", got, "Icarus: simulation| Icarus FST: simulation| Verilator: simulation| Formal: simulation| Bench: simulation| Lint: not")
+
+
+def test_icarus(t):
+    # Icarus: vvp names its dump; the wave tab opens it beside the run's
+    # terminal (in the split with the file, the keyboard still there).
+    setup(t)
+    fresh(t)
+    sim(t, "iverilog", "")
+    sim(t, "vvp", "vvp", W(t, "icarus.vcd") + " icarus.vcd")
+    lines = run(t, "buildrun:Icarus;%s;wavedump;tabsdump" % ENDED)
+    t.check("Icarus: its dump opened, beside the terminal", J(l for l in lines if re.match(r"^(icarus|counter)", l)), "icarus.vcd: read, cursor 0 ps, view 0 ps to 2.772 us ;; counter.sv | icarus.vcd")
+
+
+def test_run_again(t):
+    # Run again (the same design built without DUMPOFF): the tab open is read
+    # again, the rows, radix, marker and cursor kept, its values the new run's.
+    setup(t)
+    fresh(t)
+    sim(t, "iverilog", "")
+    sim(t, "vvp", "vvp", W(t, "icarus.vcd") + " icarus.vcd")
+    keys = "key:j;key:j;key:j;key:j;key:r" + ";key:n" * 8 + ";key:m;key:a;key:n;key:n"
+    t.write("next/vvp.out", os.path.join(t.here, "sim", "vvp-rerun.txt") + "\n")
+    t.write("next/vvp.files", "%s %s\n" % (W(t, "icarus-rerun.vcd"), "icarus.vcd"))
+    again = "lua:os.execute('cp %s %s %s/')" % (t.path("next", "vvp.out"), t.path("next", "vvp.files"), t.path("fake"))
+    lines = run(t, "buildrun:Icarus;%s;%s;wavedump;%s;buildrun:Icarus;%s;wavedump;wavedump:load;tabsdump" % (ENDED, keys, again, ENDED))
+    t.check(
+        "run again: read again, the view kept, the values new",
+        J(l for l in lines if re.match(r"^(icarus.vcd|>  tb.count|   tb.en)", l)),
+        "icarus.vcd: read, cursor 105 ns, view 0 ps to 2.772 us, markers a=72 ns(-33 ns) ;; >  tb.count[7:0] = 10 unsigned ;;    tb.en = 1 ;; icarus.vcd: read, cursor 105 ns, view 0 ps to 2.737 us, markers a=72 ns(-33 ns) ;; >  tb.count[7:0] = 9 unsigned ;;    tb.en = 0",
+    )
+    t.check(
+        "(the same tab, read again once)",
+        J(re.sub(r"[0-9]* bytes", "N bytes", l) for l in lines if re.match(r"^(load|counter)", l)),
+        "load: icarus.vcd on show, N bytes read, grown 0 times, read again 1 times, waiting for more ;; counter.sv | icarus.vcd",
+    )
+
+
+def test_looked_for_late(t):
+    # A run's dump looked for late (the main thread busy as the run ended,
+    # here for 4 s: the lateness is what is tested): still the run's, its
+    # time measured from when the run started, not from when it is looked for.
+    setup(t)
+    fresh(t)
+    sim(t, "iverilog", "")
+    sim(t, "vvp", "vvp", W(t, "icarus.vcd") + " icarus.vcd")
+    lines = run(t, "buildrun:Icarus;buildwait;lua:os.execute('sleep 4');simwait;wavewait;wavedump")
+    t.check("a dump looked for late: found", heads(lines), "icarus.vcd: read, cursor 0 ps, view 0 ps to 2.772 us")
+
+
+def test_icarus_fst(t):
+    # Its FST.
+    setup(t)
+    fresh(t)
+    sim(t, "iverilog", "")
+    sim(t, "vvp", "vvp-fst", W(t, "icarus.fst") + " icarus.fst")
+    t.check("Icarus's FST", heads(run(t, "buildrun:Icarus FST;%s;wavedump" % ENDED)), "icarus.fst: read, cursor 0 ps, view 0 ps to 2.772 us")
+
+
+def test_verilator(t):
+    # Verilator: its program says nothing of its dump; the command names it
+    # (in a define), and it is the one written during the run.
+    setup(t)
+    fresh(t)
+    sim(t, "verilator", "verilator", t.path("bin", "Vtb") + " obj_dir/Vtb")
+    sim(t, "Vtb", "Vtb", W(t, "verilator.vcd") + " verilator.vcd", W(t, "yosys.vcd") + " obj_dir/other.vcd 1")
+    t.check("Verilator: the dump its command names, of the two written", heads(run(t, "buildrun:Verilator;%s;wavedump" % ENDED)), "verilator.vcd: read, cursor 0 ps, view 0 ps to 2.772 us")
+
+
+def test_symbiyosys(t):
+    # SymbiYosys: the failed assertion's counterexample, though a cover trace
+    # was written too (after it).
+    setup(t)
+    P = fresh(t)
+    for f in ("counter.v", "counter.sby"):
+        shutil.copy(os.path.join(t.here, "wave", "make", "formal", f), P)
+    sim(t, "sby", "sby", W(t, "sby-bmc.vcd") + " counter_bmc/engine_0/trace.vcd", W(t, "sby-cover.vcd") + " counter_cover/engine_0/trace0.vcd 1")
+    lines = run(t, "buildrun:Formal;%s;wavedump;builddump" % ENDED)
+    got = J(re.sub(r" \| Tasks:.*\(last", " (last", l) for l in lines if re.match(r"^(trace|Tasks)", l))
+    t.check("SymbiYosys: the counterexample, not the cover trace (written after it)", got, "trace.vcd: read, cursor 0 ns, view 0 ns to 80 ns ;; Tasks: Icarus Icarus FST Verilator >Formal Bench Lint (last: 2)")
+
+
+def test_dumpfile(t):
+    # A run of kind simulation whose output and command name no dump: the one
+    # its source's $dumpfile names, not a newer one; a dump written before the
+    # run is not taken for its own.
+    setup(t)
+    fresh(t)
+    sim(t, "runsim", "", W(t, "icarus.vcd") + " waves.vcd", W(t, "yosys.vcd") + " junk.vcd 1")
+    t.check("$dumpfile in a source the command names", heads(run(t, "buildrun:Bench;%s;wavedump" % ENDED)), "waves.vcd: read, cursor 0 ps, view 0 ps to 2.772 us")
+    P = fresh(t)
+    shutil.copy(W(t, "yosys.vcd"), P + "/old.vcd")
+    subprocess.run(["touch", "-t", "202601010000", P + "/old.vcd"], check=True)
+    sim(t, "runsim", "")
+    t.check("a run that wrote no dump: nothing opened", J(run(t, "buildrun:Bench;%s;wavedump;tabsdump" % ENDED)), "no wave tab ;; counter.sv")
+
+
+def test_the_last_runs_waves(t):
+    # "Open the last run's waves": named in the command search with gW; with
+    # no run yet, the project's newest dump; after a run (its tab closed),
+    # that run's dump.
+    setup(t)
+    P = fresh(t)
+    got = J(run(t, "key:cmd+shift+p;text:open the last run's waves;findwait;finddump;key:Escape"))
+    got = re.sub(r"\) .*", ")", re.sub(r".* : >", "", got))
+    t.check("the command search: with its keys", got, "Open the last run's waves (gW)")
+    shutil.copy(W(t, "yosys.vcd"), P + "/a.vcd")
+    shutil.copy(W(t, "icarus.vcd"), P + "/b.vcd")
+    subprocess.run(["touch", "-t", "202601010000", P + "/a.vcd"], check=True)
+    t.check("gW with no run: the newest dump in the project", heads(run(t, "vim:gW;simwait;wavewait;wavedump")), "b.vcd: read, cursor 0 ps, view 0 ps to 2.772 us")
+    P = fresh(t)
+    sim(t, "runsim", "", W(t, "icarus.vcd") + " waves.vcd")
+    shutil.copy(W(t, "yosys.vcd"), P + "/newer.vcd")
+    lines = run(t, "buildrun:Bench;%s;command:Close the tab;frame;tabsdump;lua:os.execute('touch %s/newer.vcd');vim:gW;simwait;wavewait;wavedump;tabsdump" % (ENDED, P))
+    t.check("gW after a run: its dump again", J(l for l in lines if re.match(r"^(counter|waves)", l)), "counter.sv ;; waves.vcd: read, cursor 0 ps, view 0 ps to 2.772 us ;; counter.sv | waves.vcd")
+    P = fresh(t)
+    got = J(run(t, "vim:gW;simwait;frame"))
+    found = re.findall(r"No waves[^;]*", got)
+    t.check("gW with none in the project: said", "\n".join(found).replace(P, "P"), "No waves (.vcd or .fst) in ~/proj")

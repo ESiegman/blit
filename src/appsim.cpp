@@ -33,11 +33,11 @@ void wake() {
 i64 wall_now() { return static_cast<i64>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()); }
 
 // A dump looked for: after a run in `dir` (what its output said and its
-// command named; how long ago it started), or the project's newest.
+// command named; when it started), or the project's newest.
 struct Seek {
     std::string dir;
     std::vector<std::string> said, named, sources;
-    i64 ago = -1;  // (-1: any time: the newest in the project)
+    i64 started = -1;  // (this machine's clock, seconds; -1: any time: the newest in the project)
     bool chord = false;
 };
 struct Found {
@@ -49,16 +49,19 @@ struct Found {
 // What a look comes to: the dump's whole path, or "" (a worker's call:
 // files read, here or there).
 std::string look_for(const Seek& l) {
+    // (How long ago the run started, as of now: the look may come well after
+    // the run ended, on a busy machine.)
+    const i64 ago = l.started < 0 ? -1 : std::max<i64>(0, wall_now() - l.started);
     std::string host, there;
     const bool remote = split_remote(l.dir, &host, &there);
     const std::string prefix = remote ? l.dir.substr(0, l.dir.size() - there.size()) : std::string();
     std::vector<SimDump> found;
     if (remote) {
         std::string out;
-        if (!fs_run(l.dir, sim_find_command(l.ago), &out, 20'000)) return {};
-        found = sim_find_read(out, l.ago);
+        if (!fs_run(l.dir, sim_find_command(ago), &out, 20'000)) return {};
+        found = sim_find_read(out, ago);
     } else {
-        found = sim_find_here(l.dir, l.ago >= 0 ? wall_now() - l.ago - 2 : 0);
+        found = sim_find_here(l.dir, l.started >= 0 ? l.started - 2 : 0);
     }
     std::vector<std::string> named = l.named;
     for (const std::string& s : l.sources) {
@@ -72,7 +75,7 @@ std::string look_for(const Seek& l) {
     if (!remote)
         for (const std::string& s : l.said) {
             struct stat st{};
-            if (s.starts_with('/') && ::stat(s.c_str(), &st) == 0 && (l.ago < 0 || st.st_mtime >= wall_now() - l.ago - 2)) return s;
+            if (s.starts_with('/') && ::stat(s.c_str(), &st) == 0 && (l.started < 0 || st.st_mtime >= l.started - 2)) return s;
         }
     return {};
 }
@@ -132,7 +135,7 @@ void App::sim_ended(u64 term, const std::string& dir, const std::string& cmd, i6
     Seek l;
     l.dir = dir;
     sim_named(cmd, &l.named, &l.sources);
-    l.ago = std::max<i64>(0, wall_now() - started);
+    l.started = started;
     simui_->ended.emplace_back(term, std::move(l));
     wake();
 }
