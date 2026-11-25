@@ -680,7 +680,10 @@ int App::run_bench() {
 //   wait:MS                let MS milliseconds pass, taking in whatever the server sends
 //   lspsettle              wait until every tab that can have a server has one that is up, and the servers
 //                          have gone quiet (10 s at most)
-//   lspdump                print the language servers (name, project, documents) and which tabs are on one
+//   lspwait[:indexed]      wait until what was asked of the servers is answered, and what is due to be asked
+//                          (the uses at the cursor, hints and colours) is asked and answered (:indexed, and
+//                          what they say they are busy with, an index, has ended) (20 s at most)
+//   lspdump               print the language servers (name, project, documents) and which tabs are on one
 //   lspidle:MS             a server with no documents left stops after MS milliseconds
 //   lsptext                print the text of the file in front, its lines joined by " / "
 //   lspextras[:colours]    print the inlay hints on show in the file in front, and the servers' colours there
@@ -781,6 +784,26 @@ void App::run_script(const char* script) {
                     return now_ns() - quiet_since > 150'000'000ull;
                 },
                 10'000);
+        } else if (verb == "lspwait") {
+            // lspwait: what was asked of the language servers answered, and
+            // what is due to be asked (the uses at the cursor, the hints and
+            // colours once typing has paused) asked and answered, twice in a
+            // row with a turn between (an answer may ask for more);
+            // lspwait:indexed, and what they say they are busy with (an
+            // index being built) ended too. 20 s at most.
+            int quiet = 0;
+            const bool indexed = arg == "indexed";
+            if (!settle_until(
+                    [&] {
+                        if (lsp_pending_) {
+                            lsp_pending_ = false;
+                            start_lsp();
+                        }
+                        quiet = lsp_asking() || (indexed && lsp_.progressing()) ? 0 : quiet + 1;
+                        return quiet >= 2;
+                    },
+                    20'000))
+                std::fprintf(stderr, "lspwait: still waiting for the servers\n");
         } else if (verb == "lspdump") {
             std::fprintf(stderr, "%s\n", lsp_dump().c_str());
         } else if (verb == "hoverdump") {  // the hover box: its rows and where it is down the window (after a frame); hoverdump:text, what its rows say

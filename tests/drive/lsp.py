@@ -1,0 +1,588 @@
+"""Language servers through the editor, against the predictable test server
+(tests/fake_lsp.cpp): several at once, every tab's file open on one, the
+Problems tab across files, references, the other places a name leads to
+(implementations, type definitions, declarations, the header or source,
+the file's outline, the project's symbols, its other uses in the file),
+rename, formatting, code actions, inlay hints and the servers' colours,
+by their keys and Vim's.
+"""
+
+import os
+import re
+import subprocess
+import sys
+
+import drive
+
+BASE = "blit.opt.git.enabled = false\nblit.opt.editor.modal = false\nblit.opt.editor.restore = false\n"
+
+
+def servers(fake):
+    return (
+        'blit.opt.lsp.servers.fakec = { command = { "%s", "--name", "c" }, languages = { "cpp" }, roots = { ".root" } }\n'
+        'blit.opt.lsp.servers.fakepy = { command = { "%s", "--utf8", "--name", "py" }, languages = { "python" }, roots = { ".root" } }\n'
+        "blit.opt.git.enabled = false\n"
+        "blit.opt.editor.restore = false\n" % (fake, fake)
+    )
+
+
+def one(name, fake, *flags):
+    """One server, the test server under a name, with its flags."""
+    words = "".join('"%s", ' % f for f in flags)
+    return 'blit.opt.lsp.servers.%s = { command = { "%s", %s"--name", "c" }, languages = { "cpp" }, roots = { ".root" } }\n' % (name, fake, words) + BASE
+
+
+def setup(t):
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    if not os.access(fake, os.X_OK):
+        raise RuntimeError("no %s" % fake)
+    s = servers(fake)
+    settings = {
+        "init": s + "blit.opt.editor.modal = false\n",
+        "vim": s + "blit.opt.editor.modal = true\n",
+        "save": s + "blit.opt.editor.modal = false\nblit.opt.lsp.format_on_save = true\n",
+        "hints": s + "blit.opt.editor.modal = false\nblit.opt.lsp.inlay_hints = true\n",
+        "plain": s + "blit.opt.editor.modal = false\nblit.opt.lsp.semantic_colors = false\n",
+        "themed": s + 'blit.opt.editor.modal = false\nblit.opt.syntax.styles["lsp.parameter"] = "#ff0000 italic"\n',
+        "clangd": one("clangd", fake),
+        "nouses": s + "blit.opt.editor.modal = false\nblit.opt.lsp.highlight_uses = false\n",
+        "nolens": s + "blit.opt.editor.modal = false\nblit.opt.lsp.reference_counts = false\n",
+        "pull": one("fakec", fake, "--workspace"),
+        "late": one("fakec", fake, "--late", "300"),
+        "hintsonce": one("fakec", fake, "--hints-once") + "blit.opt.lsp.inlay_hints = true\n",
+        "closing": one("fakec", fake, "--close-input", "200"),
+        # clangd (the test server under its name) indexing the project: for long,
+        # or done at once. (For long: ten minutes, longer than any run; the
+        # shell suite's five seconds were a guess at how long a run takes.)
+        "indexlong": one("clangd", fake, "--index", "600000"),
+        "index0": one("clangd", fake, "--index", "0"),
+        # and with its index turned off.
+        "indexoff": one("clangd", fake, "--background-index=false"),
+        # Finding definitions as clangd does: with its index off (in the open
+        # files only), and while it is built (in files that are not open too).
+        "defsoff": one("clangd", fake, "--background-index=false", "--defs", "open"),
+        "defsindex": one("clangd", fake, "--index", "600000", "--defs", "all"),
+        "comments": one("fakec", fake, "--comments"),
+    }
+    for name, text in settings.items():
+        t.write(name + ".lua", text)
+    t.env["BLIT_INIT"] = t.path("init.lua")
+
+
+def fresh(t):
+    P = t.path("proj")
+    subprocess.run(["rm", "-rf", P])
+    files = {
+        ".root": "",
+        "a.cpp": "int shared = 1; // ERROR\ncall(1,   2, 3);   \nWARN shared  \n",
+        "b.py": "shared = 2  # HINT\n",
+        "c.cpp": "int c; // WARN\n",
+        "d.cpp": "shared in d, not open\n",
+        "h.cpp": "int x;\ncall(1, 2, 3);\nauto width = p_size;\nWidget w; MAX_SIZE\n",
+        "e.cpp": "int one = 1;\nint two = one;\nint three = one + two;\n",
+        "src/app.cpp": "struct Widget {\n    int size;\n    void draw() {\n    }\n};\nint total(int n) {\n    return n;\n}\n",
+        "include/app.hpp": "struct Widget;\n",
+        "src/util.cpp": "int util() {\n    return 1;\n}\n",
+        "src/util.hpp": "// beside\n",
+        "include/util.hpp": "// included\n",
+        "w.cpp": "/* éé */ int wide(int n) {\n}\n",
+        "long.cpp": "".join(("int zeta = 1;" if i == 150 else "int l%d = %d;" % (i, i)) + "\n" for i in range(1, 300)) + "int last = zeta;\n",
+        "k.hip": "#if 0\nint off = 1;\n#elif 0\nint neither;\n#endif\n#ifdef __HIP_DEVICE_COMPILE__\nint device;\n#if 0\nint inner;\n#endif\n#else\nint host;\n#endif\n#ifndef __CUDA_ARCH__\nint host_too;\n#else\nint device_too;\n#endif\n#if defined(FOO) || \\\n    defined(__HIP_DEVICE_COMPILE__)\nint either;\n#endif\n",
+        "n.hip": "#if defined(__HIP_PLATFORM_NVIDIA__)\nint nv_side;\n#elif defined(__HIP_DEVICE_COMPILE__)\nint device_side;\n#else\nint host_side;\n#endif\n#if 0\n#elif defined(__CUDA_ARCH__)\nint arch_side;\n#endif\n#ifdef NOPE\n#ifdef __CUDA_ARCH__\nint deep;\n#else\nint deeper;\n#endif\n#elif defined(__CUDA_ARCH__)\nint arch_too;\n#endif\n",
+        "calls.cpp": "struct Shape {\n};\nstruct Circle : public Shape {\n};\nstruct Square : Shape {\n};\nint leaf(int n) {\n    return n;\n}\nint middle(int n) {\n    return leaf(n) + leaf(1);\n}\nint top() {\n    return middle(2);\n}\n",
+        "ring.cpp": "struct Ring {\n    void push(int v);\n    int pop();\n};\nvoid Ring::push(int v) {\n}\nint Ring::pop() {\n    return 0;\n}\nint drain(Ring& r) {\n    return r.pop();\n}\n",
+        "notes.txt": "plain words\n",
+        "r.cpp": "void DECL();\nint main() { NOVIABLE(1); }\n",
+        "fmt.hpp": "int format_record(int n);\n",
+        "fmt.cpp": "int format_record(int n) {\n    return n;\n}\n",
+        "lib/sink.cpp": "int n = format_record(2);\n",
+        "Makefile": 'twice:\n\t@echo "a.cpp:1:17: error: the same one, found by the build"\n\t@echo "a.cpp:2:1: error: one only the build found"\n\t@exit 2\n',
+    }
+    for rel, text in files.items():
+        t.write("proj/" + rel, text)
+    return P
+
+
+def run(t, script, file=None, init="init"):
+    """The last line the script prints, and apart the last of the lines that
+    say what was done ("blit: ..."). (Each run waits for the folder's task
+    look blit makes as it starts, as a person would see it done: the Run
+    button names the Makefile's first task.)"""
+    P = fresh(t)
+    out = t.once("workdir:%s;buildsettle;frame;lspsettle;%s" % (P, script), file or P + "/a.cpp", size="1400x800", env={"BLIT_INIT": t.path(init + ".lua")})
+    got = [l for l in out if not l.startswith("blit: ")]
+    said = [l for l in out if l.startswith("blit: ")]
+    return (got[-1] if got else ""), (said[-1] if said else "")
+
+
+def got(t, script, file=None, init="init"):
+    return run(t, script, file, init)[0]
+
+
+def read(path):
+    with open(path) as f:
+        return f.read()
+
+
+def right(n):
+    return ";".join(["key:Right"] * n)
+
+
+def test_several_servers_at_once(t):
+    # Several servers at once: each language's, each tab's file open on it.
+    setup(t)
+    P = t.path("proj")
+    t.check("a server for the file in front", got(t, "lspdump"), "fakec proj 1 | a.cpp+ | front followed 3")
+    t.check("C++ and Python together: two servers, every tab's file open", got(t, "open:%s/b.py;open:%s/c.cpp;lspsettle;lspdump" % (P, P)), "fakec proj 2; fakepy proj 1 | a.cpp+ b.py+ c.cpp+ | front followed 2")
+    # (wait:400: the server stops 150 ms after its last tab closed, a timer: time is what is tested.)
+    t.check("the last Python tab closed: its server stops a while after", got(t, "lspidle:150;open:%s/b.py;open:%s/c.cpp;lspsettle;open:%s/b.py;key:cmd+W;lspdump;wait:400;lspdump" % (P, P, P)), "fakec proj 2 | a.cpp+ c.cpp+ | front followed 2")
+    t.check("a tab closed: its file is closed on its server, which stays for the others", got(t, "open:%s/b.py;open:%s/c.cpp;lspsettle;open:%s/a.cpp;key:cmd+W;lspwait;lspdump" % (P, P, P)), "fakec proj 1; fakepy proj 1 | b.py+ c.cpp+ | front followed 2")
+
+
+def test_the_status_bar(t):
+    # The status bar: the server of the tab in front, and its problems.
+    setup(t)
+    P = t.path("proj")
+    t.check("the status bar names the tab's server, and counts its problems", got(t, "frame;statusdump"), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Tabs LF C++ · fakec")
+    t.check("a tab on no server: none named", got(t, "open:%s/notes.txt;lspsettle;frame;statusdump" % P), "notes.txt | Ln 1, Col 1 Tabs LF Plain text")
+    t.check("and back: its server and its problems at once", got(t, "open:%s/notes.txt;lspsettle;open:%s/a.cpp;frame;statusdump" % (P, P)), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Tabs LF C++ · fakec")
+    t.check("a problem both the build and the server found: counted once", got(t, "buildrun:make twice;buildwait;lspsettle;frame;statusdump"), "a.cpp | × 2 ▲ 1 Ln 1, Col 1 Tabs LF C++ · fakec")
+    t.check("clangd indexing: how far it has got, beside its name", got(t, "frame;statusdump", init="indexlong"), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Tabs LF C++ · clangd (indexing 1/2)")
+    t.check("and nothing once it has finished", got(t, "lspwait:indexed;frame;statusdump", init="index0"), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Tabs LF C++ · clangd")
+
+
+def test_problems_for_the_whole_project(t):
+    # Problems for the whole project, by file; F8 walks them across files.
+    setup(t)
+    P = t.path("proj")
+    opened = "open:%s/b.py;open:%s/c.cpp;lspsettle;" % (P, P)
+    t.check("the Problems tab: every open file's problems, by file", got(t, opened + "problemsdump"), "button: ▶ make | file 7 | file a.cpp | >H 1 text:46aa6896d35a2ff7 | E 1 found ERROR | W 3 found WARN | file b.py | H 1 text:3c0b00648b72acf9 | H 1 found HINT | file c.cpp | H 1 text:23d998acb00f2736 | W 1 found WARN")
+    t.check("F8 goes to the next problem in the file", got(t, opened + "open:%s/a.cpp;key:F8;key:F8;problemsdump" % P), "button: ▶ make | file 7 | file a.cpp | H 1 text:46aa6896d35a2ff7 | E 1 found ERROR | >W 3 found WARN | file b.py | H 1 text:3c0b00648b72acf9 | H 1 found HINT | file c.cpp | H 1 text:23d998acb00f2736 | W 1 found WARN")
+    t.check("and on into the next file's", got(t, opened + "open:%s/a.cpp;key:F8;key:F8;key:F8;dump" % P), ">[a.cpp b.py* c.cpp]")
+    t.check("Shift+F8 goes back, round the start into the last file", got(t, opened + "open:%s/a.cpp;key:shift+F8;dump" % P), ">[a.cpp b.py c.cpp*]")
+    t.check("a server that reports the whole project's problems: files that are not open too", got(t, "problemsdump", init="pull"), "button: ▶ make | file 5 | file a.cpp | >H 1 text:46aa6896d35a2ff7 | E 1 found ERROR | W 3 found WARN | file c.cpp (not open) | H 1 text:23d998acb00f2736 | W 1 found WARN")
+    t.check("F8 opens a file that is not open, at its problem", got(t, "key:F8;key:F8;key:F8;key:F8;dump", init="pull"), ">[a.cpp c.cpp*]")
+    # What a server relates to a problem (clangd's relatedInformation: the
+    # candidate a call did not match): under it, as a build problem's notes.
+    r = P + "/r.cpp"
+    t.check("a problem with related places: a triangle, shut", got(t, "key:cmd+shift+m;key:Down;problemsdump", r), "button: ▶ make | file 2 | file r.cpp | H 1 text:4406ec36b4e58055 | >▸E 2 No matching function for call to 'g'")
+    t.check("opened: its related place, further in", got(t, "key:cmd+shift+m;key:Down;key:Right;key:Down;problemsdump", r), "button: ▶ make | file 2 | file r.cpp | H 1 text:4406ec36b4e58055 | ▾E 2 No matching function for call to 'g' | >  1:6 Candidate function not viable: requires 0 arguments, but 1 was provided")
+    t.check("Enter on it: there", got(t, "key:cmd+shift+m;key:Down;key:Right;key:Down;key:Return;frame;statusdump", r), "r.cpp | × 1 ▲ 0 Ln 1, Col 6 Tabs LF C++ · fakec")
+    g = got(t, "key:Down;key:Home;%s;key:cmd+I;lspwait;frame;hoverdump:text" % right(14), r)
+    t.check("and in the hover, under its message (as clangd puts it in the message to a client that does not take them)", g.split(" /  / int NOVIABLE")[0], "error: No matching function for call to 'g' / r.cpp:1:6: Candidate function not viable: requires 0 arguments, but 1 was provided / clang ovl_no_viable_function_in_call")
+
+
+def test_find_references(t):
+    # Find references: a list like Search in files; Enter goes there; F4 steps on.
+    setup(t)
+    refs = right(5) + ";key:shift+F12;lspwait"
+    t.check("Shift+F12 lists the references: file, line, text", got(t, refs + ";finddump"), "pick [] 4 : >a.cpp:1  int shared = 1; // ERROR a.cpp:3  WARN shared   b.py:1  shared = 2  # HINT d.cpp:1  shared in d, not open")
+    t.check("Enter goes to the one chosen", got(t, refs + ";key:Down;key:Return;vimdump"), "NORMAL |  | 3:6 | WARN shared  ")
+    t.check("F4 goes to the next", got(t, refs + ";key:Return;key:F4;vimdump"), "NORMAL |  | 3:6 | WARN shared  ")
+    g, said = run(t, refs + ";key:Return;key:F4;key:F4;key:F4;dump")
+    t.check("on into other files, open or not", g + " / " + said, ">[a.cpp b.py d.cpp*] / blit: Reference 4 of 4")
+    g, said = run(t, refs + ";key:Return;key:F4;key:F4;key:F4;key:F4;key:shift+F4;dump")
+    t.check("round the end, and Shift+F4 back", g + " / " + said, ">[a.cpp b.py d.cpp*] / blit: Reference 4 of 4")
+    g, said = run(t, refs + ";key:Return;key:cmd+P;frame;key:Escape;key:F4;dump")
+    search_keys = "⇧⌘F" if sys.platform == "darwin" else "Ctrl+Shift+F"  # (as the bottom line writes Search in files' keys: symbols on a Mac)
+    t.check("another list made since: F4 is Search in files' again", g + " / " + said, ">[a.cpp*] / blit: No search in files yet: %s" % search_keys)
+    t.check("Vim's gr lists them too", got(t, "text:w;text:g;text:r;lspwait;finddump", init="vim"), "pick [] 4 : >a.cpp:1  int shared = 1; // ERROR a.cpp:3  WARN shared   b.py:1  shared = 2  # HINT d.cpp:1  shared in d, not open")
+    t.check("clangd before its index is built: its answer said to be the open files' only", got(t, refs + ";findheading", init="clangd"), "References (4, open files only)")
+    t.check("and with its index off", got(t, refs + ";findheading", init="indexoff"), "References (4, open files only)")
+    t.check("once it is built, not", got(t, refs + ";findheading", init="index0"), "References (4)")
+    g, said = run(t, "key:Down;key:End;key:shift+F12;lspwait;finddump")
+    t.check("nothing there: it says so", g + " / " + said, "closed / blit: No references found")
+
+
+def test_where_else_a_name_leads(t):
+    # Where else a name leads: one answer is gone to, several are listed.
+    setup(t)
+    P = t.path("proj")
+    e = P + "/e.cpp"
+    t.check("Cmd+F12 goes to the one implementation", got(t, right(5) + ";key:cmd+F12;lspwait;vimdump"), "NORMAL |  | 3:6 | WARN shared  ")
+    t.check("several are listed: file, line, text", got(t, right(5) + ";key:cmd+F12;lspwait;finddump", e), "pick [] 2 : >e.cpp:2  int two = one; e.cpp:3  int three = one + two;")
+    t.check("Enter goes to the one chosen", got(t, right(5) + ";key:cmd+F12;lspwait;key:Down;key:Return;vimdump", e), "NORMAL |  | 3:13 | int three = one + two;")
+    t.check("Cmd+Shift+F12, the type definition (a Location, not a list)", got(t, right(5) + ";key:cmd+shift+F12;lspwait;vimdump", e), "NORMAL |  | 3:13 | int three = one + two;")
+    t.check("Vim's gD, the declaration", got(t, "text:G;text:w;text:w;text:w;text:gD;lspwait;vimdump", e, init="vim"), "NORMAL |  | 1:5 | int one = 1;")
+    t.check("gy, the type definition", got(t, "text:w;text:gy;lspwait;vimdump", e, init="vim"), "NORMAL |  | 3:13 | int three = one + two;")
+    t.check("gd is still the definition", got(t, "text:G;text:w;text:w;text:w;text:gd;lspwait;vimdump", e, init="vim"), "NORMAL |  | 1:5 | int one = 1;")
+    t.check("a definition out of view is shown a third of the way down, not on the last row", got(t, "text:G;text:w;text:w;text:w;text:gd;lspwait;vimdump;rowsdump:1", P + "/long.cpp", init="vim"), "rows | int l144 = 144;")
+    g, said = run(t, "key:Down;key:End;key:cmd+F12;lspwait;finddump")
+    t.check("nothing there: it says so", g + " / " + said, "closed / blit: No implementation found")
+
+
+def test_the_header_or_source(t):
+    # The header for a source and the other way round: beside it, then up the
+    # folders; clangd, which knows from what includes what, asked first.
+    setup(t)
+    P = t.path("proj")
+    t.check("Option+F12 finds the header up the folders", got(t, "key:alt+F12;lspwait;dump", P + "/src/app.cpp"), ">[app.cpp app.hpp*]")
+    t.check("and back, to the tab it came from", got(t, "key:alt+F12;lspwait;key:alt+F12;lspwait;dump", P + "/src/app.cpp"), ">[app.cpp* app.hpp]")
+    t.check("one beside it first", got(t, "key:alt+F12;lspwait;vimdump", P + "/src/util.cpp"), "NORMAL |  | 1:1 | // beside")
+    t.check("clangd's answer where there is one", got(t, "key:alt+F12;lspwait;vimdump", P + "/src/util.cpp", init="clangd"), "NORMAL |  | 1:1 | // included")
+    g, said = run(t, "key:alt+F12;lspwait;dump", P + "/e.cpp")
+    t.check("none: it says so", g + " / " + said, ">[e.cpp*] / blit: No header or source found for e.cpp")
+
+
+def test_outline_and_symbols(t):
+    # The file's outline, and the project's symbols as they are typed.
+    setup(t)
+    app = t.path("proj/src/app.cpp")
+    t.check("Cmd+Option+O lists the file's symbols, nested", got(t, "key:cmd+alt+O;lspwait;finddump", app), "pick [] 3 : >Widget  · struct   draw()  · method total()  · function")
+    t.check("typing narrows them; Enter goes there", got(t, "key:cmd+alt+O;lspwait;text:dr;key:Return;vimdump", app), "NORMAL |  | 3:10 |     void draw() {")
+    t.check("Escape leaves the cursor where it was", got(t, ";".join(["key:Down"] * 6) + ";key:cmd+alt+O;lspwait;key:Up;key:Up;frame;key:Escape;vimdump", app), "NORMAL |  | 7:1 |     return n;")
+    t.check("Vim's gO", got(t, "text:gO;lspwait;finddump", app, init="vim"), "pick [] 3 : >Widget  · struct   draw()  · method total()  · function")
+    t.check("Cmd+Option+P asks the server as it is typed", got(t, "key:cmd+alt+P;frame;text:tot;frame;lspwait;frame;finddump", app), "pick [tot] 1 : >total  · function  · src/app.cpp:6")
+    t.check("Enter goes there", got(t, "key:cmd+alt+P;frame;text:tot;frame;lspwait;frame;key:Return;vimdump", app), "NORMAL |  | 6:5 | int total(int n) {")
+    t.check("in a file not open, past letters UTF-16 counts otherwise: to its name", got(t, "key:cmd+alt+P;frame;text:wide;frame;lspwait;frame;key:Return;vimdump", app), "NORMAL |  | 1:16 | /* éé */ int wide(int n) {")
+    t.check("Search everywhere has them too", got(t, "key:cmd+K;frame;text:draw;frame;lspwait;frame;finddump", app), "everywhere [draw] 1 : Symbols: >draw (method in Widget  · src/app.cpp:3)")
+    t.check("and goes to one", got(t, "key:cmd+K;frame;text:draw;frame;lspwait;frame;key:Return;vimdump", app), "NORMAL |  | 3:10 |     void draw() {")
+
+
+def test_hierarchies(t):
+    # Call and type hierarchies, a level at a time: the first level opened,
+    # Right opens a row's, Left closes it (or goes up), Enter goes there.
+    setup(t)
+    calls = t.path("proj/calls.cpp")
+    on_middle = ";".join(["key:Down"] * 9) + ";" + right(5)
+    t.check("the calls to a function", got(t, on_middle + ";command:Show the calls to this function;hierdump", calls), "▾ middle()  · function  · calls.cpp:10 |   ▸ top()  · function  · calls.cpp:14")
+    t.check("Right: the calls to a caller (none)", got(t, on_middle + ";command:Show the calls to this function;hierdump;key:Down;key:Right;hierdump", calls), "▾ middle()  · function  · calls.cpp:10 |   ▾ top()  · function  · calls.cpp:14")
+    t.check("the calls from it, each where it is", got(t, on_middle + ";command:Show the calls from this function;hierdump", calls), "▾ middle()  · function  · calls.cpp:10 |   ▸ leaf()  · function  · calls.cpp:7 |   ▸ leaf()  · function  · calls.cpp:7")
+    t.check("Left: a level closed", got(t, on_middle + ";command:Show the calls from this function;hierdump;key:Left;frame;hierdump", calls), "▸ middle()  · function  · calls.cpp:10")
+    t.check("Enter: to where it calls", got(t, on_middle + ";command:Show the calls to this function;hierdump;key:Down;key:Return;vimdump", calls), "NORMAL |  | 14:12 |     return middle(2);")
+    t.check("a type's subtypes", got(t, right(8) + ";command:Show the subtypes of this type;hierdump", calls), "▾ Shape  · struct  · calls.cpp:1 |   ▸ Circle  · struct  · calls.cpp:3 |   ▸ Square  · struct  · calls.cpp:5")
+    t.check("and supertypes", got(t, "key:Down;key:Down;" + right(8) + ";command:Show the supertypes of this type;hierdump", calls), "▾ Circle  · struct  · calls.cpp:3 |   ▸ Shape  · struct  · calls.cpp:1")
+
+
+def test_peek(t):
+    # Peek: the definition in a box under the line, with the keyboard; Esc
+    # closes it and gives the keyboard back; what is typed there is the file's.
+    setup(t)
+    e = t.path("proj/e.cpp")
+    t.check("a peek: the definition, in a box inside the split, with the keyboard", got(t, "vim:3G;vim:fw;command:Peek the definition;peekdump", e), "e.cpp:2 | int two = one; | keyboard | inside")
+    t.check("Esc: gone, the keyboard back where it was", got(t, "vim:3G;vim:fw;command:Peek the definition;peekdump;key:Escape;peekdump;vimdump", e), "NORMAL |  | 3:20 | int three = one + two;")
+    t.check("typed in the box: the file's", got(t, "vim:3G;vim:fw;command:Peek the definition;peekdump;vim:A // seen<Esc>;key:Escape;vim:2G;vimdump", e), "NORMAL |  | 2:22 | int two = one; // seen")
+
+
+def test_reference_counts(t):
+    # How many references each definition on show has, after its line; a
+    # click on one lists them.
+    setup(t)
+    app = t.path("proj/src/app.cpp")
+    t.check("each definition's references, counted", got(t, "lensdump", app), "1: 2 references | 3: 1 reference | 6: 1 reference")
+    t.check("a member defined outside its class: its own count, not the class's", got(t, "lensdump", t.path("proj/ring.cpp")), "1: 4 references | 5: 2 references | 7: 3 references | 10: 1 reference")
+    t.check("lsp.reference_counts = false: none", got(t, "lensdump", app, init="nolens"), "no counts")
+    t.check("clangd before its index is built: none (they would count the open files only)", got(t, "lensdump", app, init="indexlong"), "no counts")
+    t.check("once it is built: counted", got(t, "lensdump", app, init="index0"), "1: 2 references | 3: 1 reference | 6: 1 reference")
+
+
+def test_the_other_uses_of_a_name(t):
+    # The other uses of the name under the cursor, a moment after it stops.
+    setup(t)
+    P = t.path("proj")
+    e = P + "/e.cpp"
+    uses = right(5) + ";frame;lspwait;frame"
+    t.check("the name's uses in the file, marked", got(t, uses + ";usesdump", e), "uses: 1:5-8 2:11-14 3:13-16")
+    t.check("with the cursor just after it too", got(t, right(7) + ";frame;lspwait;frame;usesdump", e), "uses: 1:5-8 2:11-14 3:13-16")
+    t.check("gone when the cursor leaves the name", got(t, uses + ";key:Right;key:Right;key:Right;frame;usesdump", e), "uses: none")
+    t.check("and with a selection", got(t, uses + ";key:shift+Right;frame;usesdump", e), "uses: none")
+    t.check("none for a name used once", got(t, "key:Down;key:Down;" + right(6) + ";frame;lspwait;frame;usesdump", P + "/h.cpp"), "uses: none")
+    t.check("none with lsp.highlight_uses off", got(t, uses + ";usesdump", e, init="nouses"), "uses: none")
+
+
+def test_rename(t):
+    # Rename: where the name is, the new name in the box, what it changes, then the change.
+    setup(t)
+    P = t.path("proj")
+    on = right(5)
+    t.check("F2 asks for the new name, starting from the old", got(t, on + ";key:F2;lspwait;finddump"), "input [shared] 0 :")
+    common = on + ";key:F2;lspwait;key:ctrl+U;text:common;key:Return;lspwait"
+    t.check("then shows what it would change, file by file", got(t, common + ";finddump"), "pick [] 4 : >Rename to common: 4 edits in 3 files a.cpp  2 edits b.py  1 edit d.cpp  1 edit")
+    t.check("clangd before its index is built: said to be the open files' only", got(t, common + ";finddump", init="clangd"), "pick [] 4 : >Rename to common: 4 edits in 3 files (open files only) a.cpp  2 edits b.py  1 edit d.cpp  1 edit")
+    fmt = P + "/fmt.cpp"
+    g, said = run(t, on + ";key:F2;lspwait;finddump", fmt, init="clangd")
+    t.check("and a name declared in a file that is not open: not renamed, and why", g + " / " + said, "closed / blit: Cannot rename: it is declared in fmt.hpp, which is not open, and clangd's index is not built yet")
+    g, said = run(t, on + ";key:F2;lspwait;finddump", fmt, init="indexoff")
+    t.check("the same with the index off", g + " / " + said, "closed / blit: Cannot rename: it is declared in fmt.hpp, which is not open, and clangd's background index is off")
+    g, said = run(t, "open:%s/fmt.hpp;open:%s/fmt.cpp;lspsettle;%s;key:F2;lspwait;finddump" % (P, P, on), fmt, init="clangd")
+    t.check("with that file open: declared in a header, which files not open may use, not renamed", g + " / " + said, "closed / blit: Cannot rename: it is declared in fmt.hpp, a header that files not open may use, and clangd's index is not built yet")
+    t.check("and with the index built, renamed everywhere", got(t, on + ";key:F2;lspwait;key:ctrl+U;text:fmt_record;key:Return;lspwait;finddump", fmt, init="index0"), "pick [] 3 : >Rename to fmt_record: 2 edits in 2 files fmt.cpp  1 edit fmt.hpp  1 edit")
+    # Declared in an open header, called in an open file, defined in one that
+    # is not open: clangd with its index off gives the header's declaration as
+    # the definition (it cannot see the other); while it indexes, the file
+    # that defines it.
+    sink = P + "/lib/sink.cpp"
+    on_sink = on + ";" + right(3)
+    g, said = run(t, "open:%s/fmt.hpp;open:%s;lspsettle;%s;key:F2;lspwait;finddump" % (P, sink, on_sink), sink, init="defsoff")
+    t.check("defined in a file that is not open, and only a header's declaration known: not renamed", g + " / " + said, "closed / blit: Cannot rename: it is declared in fmt.hpp, a header that files not open may use, and clangd's background index is off")
+    g, said = run(t, on + ";key:F2;lspwait;finddump", P + "/fmt.hpp", init="defsoff")
+    t.check("the same from the header's declaration, with the header alone open", g + " / " + said, "closed / blit: Cannot rename: it is declared in fmt.hpp, a header that files not open may use, and clangd's background index is off")
+    g, said = run(t, "open:%s/fmt.hpp;open:%s;lspsettle;%s;key:F2;lspwait;finddump" % (P, sink, on_sink), sink, init="defsindex")
+    t.check("the index part built: still a header's name, not renamed", g + " / " + said, "closed / blit: Cannot rename: it is declared in fmt.hpp, a header that files not open may use, and clangd's index is not built yet")
+    g, said = run(t, "open:%s/fmt.hpp;open:%s/fmt.cpp;open:%s;lspsettle;%s;key:F2;lspwait;finddump" % (P, P, sink, on_sink), sink, init="defsoff")
+    g += " / " + said + " / " + (read(P + "/fmt.cpp") + read(sink)).replace("\n", "|")
+    t.check("with every file that uses it open too: still a header's name, not renamed", g, "closed / blit: Cannot rename: it is declared in fmt.hpp, a header that files not open may use, and clangd's background index is off / int format_record(int n) {|    return n;|}|int n = format_record(2);|")
+    g, said = run(t, common + ";key:Return;lspwait", init="clangd")
+    t.check("a name no header has, renamed, and said to be the open files' only", said + " / " + read(P + "/a.cpp").split("\n")[0], "blit: Renamed: 4 edits in 3 files (open files only) / int common = 1; // ERROR")
+    g, said = run(t, common + ";key:Return;lsptext")
+    g += " / " + said + " / " + read(P + "/d.cpp").rstrip("\n") + " / " + read(P + "/a.cpp").split("\n")[0]
+    t.check("Enter renames: the open file through its tab (and saves it), the other on disk", g, "int common = 1; // ERROR / call(1,   2, 3);    / WARN common   /  / blit: Renamed: 4 edits in 3 files / common in d, not open / int common = 1; // ERROR")
+    g, said = run(t, "key:Down;key:Down;key:End;text:z;key:Up;key:Up;key:Home;" + common + ";key:Return;lsptext")
+    g += " / " + said + " / " + read(P + "/a.cpp").split("\n")[0]
+    t.check("an open file with changes of its own: changed, not saved, and said", g, "int common = 1; // ERROR / call(1,   2, 3);    / WARN common  z /  / blit: Renamed: 4 edits in 3 files; a.cpp changed, not saved (it has changes of its own) / int shared = 1; // ERROR")
+    t.check("one undo takes it back in the open file", got(t, common + ";key:Return;key:cmd+Z;lsptext"), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   / ")
+    g, said = run(t, common + ";lua:blit.insert('x');key:Return;lsptext")
+    g += " / " + said + " / " + read(P + "/d.cpp").rstrip("\n")
+    t.check("typed in while what it changes is on show: Enter makes none of it", g, "int sxhared = 1; // ERROR / call(1,   2, 3);    / WARN shared   /  / blit: Cannot rename: the text changed meanwhile / shared in d, not open")
+    g, said = run(t, right(20) + ";key:F2;lspwait;finddump")
+    t.check("a name the server will not rename: it says why", g + " / " + said, "closed / blit: Cannot rename: ERROR cannot be renamed")
+    g, said = run(t, on + ";key:F2;lspwait;key:ctrl+U;text:common;key:Return;key:Home;text:xx;lspwait;lsptext", init="late")
+    t.check("typed in while a slow server renames: its edits, about the old text, are not made", g + " / " + said, "xxint shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   /  / blit: Cannot rename: the text changed meanwhile")
+
+
+# (The text's end: Cmd+Down on a Mac, Ctrl+End elsewhere.)
+TEXT_END = "cmd+Down" if sys.platform == "darwin" else "ctrl+End"
+
+
+def test_formatting_and_completion(t):
+    # Formatting: the file, the lines selected, Vim's gq, and before a save.
+    # A completion that is a snippet: put in with its tab stops, the first
+    # (in three places) filled in at once, then the next, then where it ends.
+    setup(t)
+    P = t.path("proj")
+    t.check("a snippet completed: its stops, the first in three places", got(t, "key:%s;text:for_l;key:ctrl+space;lspwait;key:Return;snippetdump" % TEXT_END), "[4:6-4:7,4:13-4:14,4:22-4:23] 4:17-4:18 4:26-4:26")
+    t.check("filled in at each stop", got(t, "key:%s;text:for_l;key:ctrl+space;lspwait;key:Return;text:j;key:Tab;text:10;key:Tab;text:go();lsptext" % TEXT_END), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   / for (j = 0; j < 10; ++j) {go()}")
+    # One name offered from two modules to import: each row says which.
+    t.check("completions alike but for their module: the module beside each", got(t, "key:%s;text:kepler;key:ctrl+space;lspwait;compdump" % TEXT_END), "kepler_dv  orbit.kepler · Auto-import | kepler_dv  orbit.other · Auto-import")
+    g, said = run(t, "key:alt+shift+F;lspwait;lsptext")
+    t.check("Option+Shift+F formats the file", g + " / " + said, "int shared = 1; // ERROR / call(1, 2, 3); / WARN shared /  / blit: Formatted")
+    t.check("one undo takes it back", got(t, "key:alt+shift+F;lspwait;key:cmd+Z;lsptext"), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   / ")
+    t.check("with a selection, its lines alone", got(t, "key:Down;key:Down;key:shift+End;key:alt+shift+F;lspwait;lsptext"), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared / ")
+    t.check("Vim's gqq formats the line", got(t, "text:j;text:g;text:q;text:q;lspwait;lsptext", init="vim"), "int shared = 1; // ERROR / call(1, 2, 3); / WARN shared   / ")
+    t.check("and gq with a motion, the lines it covers", got(t, "text:g;text:q;text:G;lspwait;lsptext", init="vim"), "int shared = 1; // ERROR / call(1, 2, 3); / WARN shared / ")
+    g = got(t, "text:x;key:cmd+S;lspwait;lsptext", init="save") + " / " + read(P + "/a.cpp").replace("\n", "|")
+    t.check("with lsp.format_on_save, a save formats first", g, "xint shared = 1; // ERROR / call(1, 2, 3); / WARN shared /  / xint shared = 1; // ERROR|call(1, 2, 3);|WARN shared|")
+
+
+def test_code_actions(t):
+    # Code actions: a menu of what the server offers at the cursor.
+    setup(t)
+    t.check("Option+Enter lists the actions here, a fix first", got(t, "key:Down;key:Down;key:alt+Return;lspwait;finddump"), "pick [] 4 : >Replace WARN with NOTE Make it capitals Add a comment above Not now (it never is)")
+    t.check("a fix makes its edit", got(t, "key:Down;key:Down;key:alt+Return;lspwait;key:Return;lsptext"), "int shared = 1; // ERROR / call(1,   2, 3);    / NOTE shared   / ")
+    on_name = "key:Down;key:Down;key:End;key:Left;key:Left;key:Left;key:Left"
+    t.check("on a name, without a problem: what can be done to it", got(t, on_name + ";key:alt+Return;lspwait;finddump"), "pick [] 3 : >Make it capitals Add a comment above Not now (it never is)")
+    t.check("one the server fills in when chosen", got(t, on_name + ";key:alt+Return;lspwait;key:Return;lspwait;lsptext"), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN SHARED   / ")
+    g, said = run(t, "key:Down;key:Down;key:alt+Return;lspwait;key:Down;key:Down;key:Return;lspwait;lsptext")
+    t.check("a command, whose edit the server asks for", g + " / " + said, "int shared = 1; // ERROR / call(1,   2, 3);    / // fake / WARN shared   /  / blit: Add a comment above")
+    g, said = run(t, "key:Down;key:Down;key:alt+Return;lspwait;key:Down;key:Down;key:Down;key:Return;lspwait;lsptext")
+    t.check("one that cannot be used says why", g + " / " + said, "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   /  / blit: Not now: it never is")
+    t.check("typed in while a slow server finds them: none can be used, and each says why", got(t, "key:Down;key:Down;key:alt+Return;key:End;text:z;lspwait;finddump", init="late"), "pick [] 4 : >Replace WARN with NOTE (the text changed meanwhile) Make it capitals (the text changed meanwhile) Add a comment above (the text changed meanwhile) Not now (it never is)")
+    g, said = run(t, on_name + ";key:alt+Return;lspwait;key:Return;key:Home;text:z;lspwait;lsptext", init="late")
+    t.check("or while one is filled in: it is not made", g + " / " + said, "int shared = 1; // ERROR / call(1,   2, 3);    / zWARN shared   /  / blit: Make it capitals: the text changed meanwhile")
+
+
+LONG = "int y = 0; call(alpha, beta, gamma); then some more words to make this line long enough that it wraps a couple of times in a narrow view; call(1, 2, 3);"
+DRAWN = "int y = 0; call(first: alpha, second: beta, third: gamma); then some more words to make this line long enough that it wraps a couple of times in a narrow view; call(first: 1, second: 2, third: 3);"
+
+
+def wrapped(t, script, want="2"):
+    """With soft wrap: a long line with hints, wrapped in a narrow window:
+    that line's rows as drawn (the padding before each left out) joined by
+    a space, "too wide" after them if any row holds more than the wrap's
+    width, and then the wrap's rows (line@column)."""
+    P = fresh(t)
+    t.write("proj/wrap.cpp", "int x;\n%s\nauto width = p_size;\n" % LONG)
+    out = [l for l in t.once("workdir:%s;frame;lspsettle;frame;lspwait;frame;command:Toggle soft wrap;frame;%s;wrapdump;rowsdump:16" % (P, script), P + "/wrap.cpp", size="700x800", env={"BLIT_INIT": t.path("hints.lua")}) if not l.startswith("blit: ")][-2:]
+    width, at, lines, rows, over = 0, "", [], [], False
+    for l in out:
+        if l.startswith("width "):
+            width = int(re.match(r"[0-9]*", l.split()[1]).group(0) or 0)  # (awk's $2 + 0: "37," is 37)
+            at = l[l.index("rows: ") + 6:]
+            lines = [w.split("@")[0] for w in at.split()]
+        if l.startswith("rows "):
+            r = l.split(" |")
+            for j in range(1, len(r)):
+                if j - 1 < len(lines) and lines[j - 1] == want:
+                    s = r[j].lstrip(" ")
+                    rows.append(s)
+                    over |= len(s) > width
+    return " ".join(rows) + (" too wide" if over else ""), at
+
+
+def test_hints_and_colours(t):
+    # Inlay hints between the characters (off unless asked for), and the
+    # servers' colours over tree-sitter's.
+    setup(t)
+    P = t.path("proj")
+    h = P + "/h.cpp"
+    t.check("inlay hints where the server puts them, and its colours", got(t, "frame;lspwait;frame;lspextras", h, init="hints"), "hints: 2:6[first: ] 2:9[second: ] 2:12[third: ] 3:11[: int] | colours: call=function p_size=variable.parameter Widget=type MAX_SIZE=function.macro")
+    t.check("scrolled sideways into a hint: what is right of the edge of it, the text after it", got(t, "frame;lspwait;frame;key:Down;key:Down;col:7;rowsdump:3", h, init="hints"), "rows | |irst: 1, second: 2, third: 3); |idth = p_size;")
+    t.check("and past it: the text moves on a column at a time, the hint's room kept", got(t, "frame;lspwait;frame;key:Down;key:Down;col:12;rowsdump:3", h, init="hints"), "rows | | 1, second: 2, third: 3); |= p_size;")
+    t.check("none on the cursor's line", got(t, "key:Down;frame;lspwait;frame;lspextras", h, init="hints"), "hints: 3:11[: int] | colours: call=function p_size=variable.parameter Widget=type MAX_SIZE=function.macro")
+    t.check("kept in step with an edit until asked again", got(t, "frame;lspwait;frame;key:Down;key:Down;key:End;text: + 1;frame;lspextras", h, init="hints"), "hints: 2:6[first: ] 2:9[second: ] 2:12[third: ] | colours: call=function p_size=variable.parameter Widget=type MAX_SIZE=function.macro")
+    t.check("asked again, and answered with an error: the hints there stay", got(t, "frame;lspwait;frame;key:Down;key:Down;key:End;text: + 1;frame;lspwait;frame;lspextras", h, init="hintsonce"), "hints: 2:6[first: ] 2:9[second: ] 2:12[third: ] | colours: call=function p_size=variable.parameter Widget=type MAX_SIZE=function.macro")
+    t.check("and asked again once the text stands still", got(t, "frame;lspwait;frame;key:Up;text:auto p_size = 1;key:Return;frame;lspwait;frame;lspextras", h, init="hints"), "hints: 1:12[: int] 3:6[first: ] 3:9[second: ] 3:12[third: ] 4:11[: int] | colours: p_size=variable.parameter call=function p_size=variable.parameter Widget=type MAX_SIZE=function.macro")
+
+
+def test_hints_with_soft_wrap(t):
+    # With soft wrap: each hint on the row its column is on, and the rows make
+    # room for them, so that no text is lost.
+    setup(t)
+    g, rows = wrapped(t, "frame")
+    t.check("soft wrap: each hint on its row, the rows making room (no text lost)", g, DRAWN)
+    t.check("soft wrap with hints: the line wraps", "wraps" if "2@0 2@" in rows else "the line does not wrap: " + rows, "wraps")
+    g, at = wrapped(t, "key:Down;frame")
+    t.check("the cursor's line: no hints drawn, its rows as they were", g + " / " + at, LONG + " / " + rows)
+    g, at = wrapped(t, "key:End;key:Return;text:int z;frame", "3")
+    below = []
+    for i, w in enumerate(rows.split()):
+        l, c = w.split("@")
+        below.append("%d@%s" % (int(l) + (int(l) >= 2), c) + (" 2@0" if i == 0 else ""))
+    t.check("a line put in above: the hints move with their text, before they are asked for again", g + " / " + at, DRAWN + " / " + " ".join(below))
+    # Hints come for the lines near the view only, so they give rows to some
+    # lines and take them from others above it: the view stays on its line.
+    # Many hinted lines, wrapped: the hints at the top come, the view goes far
+    # down, and the row at its top (line@column) is the same before and after
+    # the hints there come (and those at the top go).
+    t.write("hintsnow.lua", read(t.path("hints.lua")) + "blit.opt.look.animations = false\n")
+    P = fresh(t)
+    t.write("proj/many.cpp", "int r = call(alpha, beta, gamma); and some words after it to wrap\n" * 400)
+    # (The file opened by the script, as a shell suite's run of --script had
+    # it opened at once: wrapped before its server is up, so that no hints
+    # have come for it before.)
+    out = t.once("workdir:%s;open:%s/many.cpp;frame;command:Toggle soft wrap;frame;lspsettle;frame;lspwait;frame;line:1000;frame;wrapdump;lspsettle;frame;lspwait;frame;wrapdump" % (P, P), size="400x400", env={"BLIT_INIT": t.path("hintsnow.lua")})
+    g = "".join(re.sub(r".*rows: ([0-9]*@[0-9]*).*", r"\1", l, count=1) + " " for l in out if l.startswith("width "))
+    t.check("soft wrap: the hints near the view come after a scroll, and the view stays where it was", "kept" if g == "199@0 199@0 " else g, "kept")
+    # The same where the row at the top is part of the way through its line
+    # (the hints of the lines on show unwrapped come first, so the view goes
+    # down to the middle of one): the hints for that line give it rows, and
+    # the row at the top is still the same, not the one as far through its
+    # rows. (It was: 197@26 then 197@20.)
+    out = t.once("workdir:%s;frame;lspsettle;frame;lspwait;command:Toggle soft wrap;frame;lspwait;frame;line:1000;frame;wrapdump;lspwait;frame;wrapdump" % P, P + "/many.cpp", size="400x400", env={"BLIT_INIT": t.path("hintsnow.lua")})
+    tops = [re.sub(r".*rows: ([0-9]*@[0-9]*).*", r"\1", l, count=1) for l in out if l.startswith("width ")]
+    g = " ".join(tops)
+    if len(tops) == 2 and tops[0] == tops[1]:
+        g = "kept" + ("" if tops[0].endswith("@0") else ", part of the way through its line")
+    t.check("soft wrap: hints for the line at the top, from part of the way through it: the same row stays at the top", g, "kept, part of the way through its line")
+
+
+def test_colours(t):
+    setup(t)
+    P = t.path("proj")
+    h = P + "/h.cpp"
+    t.check("no hints unless lsp.inlay_hints is on", got(t, "frame;lspwait;frame;lspextras", h), "hints: | colours: call=function p_size=variable.parameter Widget=type MAX_SIZE=function.macro")
+    t.check("a theme's own colour for a kind of token", got(t, "frame;lspwait;frame;lspextras", h, init="themed"), "hints: | colours: call=function p_size=lsp.parameter Widget=type MAX_SIZE=function.macro")
+    t.check("no colours of the server's with lsp.semantic_colors off", got(t, "frame;lspwait;frame;lspextras", h, init="plain"), "hints: | colours:")
+    # The lines the preprocessor leaves out (clangd's comment tokens) are drawn
+    # as comments, but for a HIP device branch's: clangd sees the host's side.
+    t.check("lines left out drawn as comments, a HIP device branch's not", got(t, "frame;lspwait;frame;lspextras", P + "/k.hip"), "hints: | colours: int off = 1;=comment #elif 0=comment int neither;=comment __HIP_DEVICE_COMPILE__=function.macro __CUDA_ARCH__=function.macro FOO=function.macro __HIP_DEVICE_COMPILE__=function.macro")
+    # clangd's run of lines left out goes on through an #elif or #else that
+    # follows a branch not taken: each branch in the run is judged by its own
+    # chain, so a device #elif after a skipped #if keeps its colours (but a
+    # device conditional nested in a run is left out on either side).
+    t.check("a HIP device #elif in the run of a branch not taken", got(t, "frame;lspwait;frame;lspextras", P + "/n.hip"), "hints: | colours: __HIP_PLATFORM_NVIDIA__=function.macro int nv_side;=comment NOPE=function.macro #ifdef __CUDA_ARCH__=comment int deep;=comment #else=comment int deeper;=comment #endif=comment")
+    # A server that sends real comments as comment tokens: none of them is
+    # under a directive, so none is walked back from to find one (which took
+    # 16 s for this file's 10000 comments). (clock and within: the time is
+    # what is tested.)
+    t.write("many/.root", "")
+    t.write("many/comments.cpp", "int a;\n// c\n" * 10000)
+    t.check("comment tokens for 10000 comments: taken in at once", got(t, "clock;frame;lspwait;frame;within:3000", t.path("many/comments.cpp"), init="comments"), "within 3000 ms")
+    # The servers' colours are the theme's of the appearance the window has,
+    # whichever the system is in (a test build's BLIT_APPEARANCE pins it).
+    t.env["BLIT_APPEARANCE"] = "light"
+    t.check("the servers' colours in a light appearance: the light theme's", got(t, "frame;lspwait;frame;lspextras:colours", h), "hints: | colours: call=function#325cc0 p_size=variable.parameter#1a1a1c Widget=type#a87b00 MAX_SIZE=function.macro#325cc0")
+    t.env["BLIT_APPEARANCE"] = "dark"
+    t.check("the servers' colours in a dark appearance: the dark theme's", got(t, "frame;lspwait;frame;lspextras:colours", h), "hints: | colours: call=function#61afef p_size=variable.parameter#dbdedb Widget=type#e5c07b MAX_SIZE=function.macro#61afef")
+
+
+def test_a_tall_hover(t):
+    # The hover is no taller than the room on the roomier side of its line: in
+    # a short window the test server's thirty rows about "tall" are cut short
+    # ("…"), and all of the box is on the window.
+    setup(t)
+    P = fresh(t)
+    t.write("proj/tall.cpp", "".join(("int tall;" if i == 12 else "int tall_%d;" % i) + "\n" for i in range(1, 41)))
+    out = t.once("workdir:%s;frame;lspsettle;%skey:Home;%s;key:cmd+I;lspwait;frame;hoverdump" % (P, "key:Down;" * 11, right(5)), P + "/tall.cpp", size="1200x500")
+    g = out[-1] if out else ""
+    f = g.split()
+
+    def num(s):
+        try:
+            return float(s)
+        except ValueError:
+            return None
+
+    if len(f) >= 8 and f[0] == "hover" and None not in (num(f[1]), num(f[3]), num(f[5]), num(f[7])) and num(f[1]) < 31 and num(f[3]) >= 0 and num(f[5]) <= num(f[7]):
+        g = "cut, on the window"
+    t.check("a tall hover in a short window: cut to the room there is", g, "cut, on the window")
+
+
+def fake_pid(t, b):
+    """The test server blit started."""
+    ps = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,command="], stdout=subprocess.PIPE, text=True).stdout
+    for l in ps.splitlines():
+        w = l.split(None, 2)
+        if len(w) == 3 and w[1] == str(b.proc.pid) and "blit_fakelsp" in w[2]:
+            return int(w[0])
+    return None
+
+
+def input_closed(pid):
+    """Whether the process has closed its standard input."""
+    if pid is None:
+        return False
+    if os.path.isdir("/proc/%d/fd" % pid):
+        return not os.path.exists("/proc/%d/fd/0" % pid)
+    r = subprocess.run(["lsof", "-a", "-p", str(pid), "-d", "0", "-F", "f"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    return "f0" not in r.stdout.split()
+
+
+def test_a_server_that_closes_its_input(t):
+    # A server that closes its input and keeps its output open: its output is
+    # waited for, with nothing spinning meanwhile.
+    setup(t)
+    P = fresh(t)
+    b = t.blit(P + "/a.cpp", size="1400x800", env={"BLIT_INIT": t.path("closing.lua")})
+    b("workdir:%s;buildsettle;frame;lspsettle" % P)
+    pid = fake_pid(t, b)
+    # (Until it has: it does once nothing has come for 200 ms.)
+    drive.wait_for(lambda: input_closed(pid), seconds=10)
+    t.check("a server's input closed, its output open: nothing spins", b.last("cpuquiet:1000"), "quiet")
+
+
+def test_a_notebook(t):
+    # A notebook: a cell's last expression is its value shown, not unused,
+    # whatever the server (which sees the script of its cells) says.
+    setup(t)
+    P = fresh(t)
+    t.write(
+        "proj/n.ipynb",
+        '{"cells": [{"cell_type": "code", "source": ["x = 1\\n", "UNUSED"], "metadata": {}, "outputs": [], "execution_count": null},\n'
+        ' {"cell_type": "code", "source": ["UNUSED\\n", "y = 2"], "metadata": {}, "outputs": [], "execution_count": null},\n'
+        ' {"cell_type": "code", "source": ["UNUSED  # shown\\n", "# a note"], "metadata": {}, "outputs": [], "execution_count": null}],\n'
+        ' "metadata": {}, "nbformat": 4, "nbformat_minor": 5}\n',
+    )
+    out = t.once("workdir:%s;buildsettle;frame;lspsettle;problemsdump" % P, P + "/n.ipynb", size="1400x800")
+    g = re.sub(r" \| >H 1 text:[0-9a-f]*", "", out[-1] if out else "", count=1)
+    t.check("a notebook: no unused value at a cell's end, but before it", g, "button: ▶ make | file 2 | file n.ipynb | W 6 Expression value is unused")
+
+
+def test_no_server_installed(t):
+    # A file whose language's servers are none of them installed: said, once,
+    # when it is opened (not only when a key asks the server for something),
+    # naming them and this machine; one server named alone.
+    setup(t)
+    P = fresh(t)
+    none = "blit.opt.git.enabled = false\nblit.opt.editor.modal = false\nblit.opt.lsp.servers.clangd = { enabled = false }\n"
+    for n in (1, 2, 3):
+        none += 'blit.opt.lsp.servers.none%d = { command = { "blit-no-such-server-%d" }, languages = { "cpp" } }\n' % (n, n)
+    t.write("none.lua", none)
+    t.write("none1.lua", "".join(l + "\n" for l in none.splitlines() if not re.search(r"none[23]", l)))
+    out = t.once("workdir:%s;frame;lspsettle;open:%s/c.cpp;frame;lspsettle" % (P, P), P + "/a.cpp", size="1400x800", env={"BLIT_INIT": t.path("none.lua")})
+    said = [l for l in out if "No language server" in l]
+    t.check("none installed: said once for the language", str(len(said)), "1")
+    # (Each by the program it is run as, which is what is missing: not the entry's name.)
+    t.check("and what", "\n".join(said), "blit: No language server for C++: none of blit-no-such-server-1, blit-no-such-server-2 or blit-no-such-server-3 is installed on %s (lsp.servers in Settings)" % t.machine)
+    out = t.once("workdir:%s;frame;lspsettle" % P, P + "/a.cpp", size="1400x800", env={"BLIT_INIT": t.path("none1.lua")})
+    t.check("one: named", "\n".join(l for l in out if "No language server" in l), "blit: No language server for C++: blit-no-such-server-1 is not installed on %s (lsp.servers in Settings)" % t.machine)

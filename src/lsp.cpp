@@ -1853,6 +1853,13 @@ struct Lsp::Conn::Worker {
             case kInTokens: on_tokens(n, result, w.about); break;
             case kInPull: on_pull(n, result, from_uri(w.about)); break;
             case kInWorkspacePull: on_workspace_pull(n, result); break;
+            case kInIgnore: {  // (answered: nothing else is needed of it)
+                In m;
+                m.kind = kInIgnore;
+                m.id = n;
+                c.push(std::move(m));
+                break;
+            }
             default: break;
         }
     }
@@ -3138,6 +3145,25 @@ void Lsp::execute(const LspAction& a) {
     const u32 id = next_id_++;
     send(*s->conn, R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"workspace/executeCommand","params":)" + a.command + "}", id, kInIgnore);
     ++sent_;
+    executing_.push_back(id);
+}
+
+bool Lsp::asking() const {
+    if (complete_id_ || hover_id_ || sig_id_ || def_id_ || refs_id_ || prepare_id_ || rename_id_ || format_id_ || actions_id_ || resolve_id_ ||
+        place_id_ || highlight_id_ || outline_id_ || found_id_ || switch_id_ || hier_id_ || !counting_.empty() || !executing_.empty() ||
+        !applies_.empty() || unopened_)
+        return true;
+    for (const std::unique_ptr<Document>& d : docs_)
+        if (d->hints_id || d->tokens_id || d->pull_id) return true;
+    for (const std::unique_ptr<Server>& sv : servers_)
+        if (sv->workspace_id) return true;
+    return false;
+}
+
+bool Lsp::progressing() const {
+    for (const std::unique_ptr<Server>& sv : servers_)
+        if (!sv->progress.empty()) return true;
+    return false;
 }
 
 bool Lsp::take_apply(LspWorkspaceEdit* edit, std::string* label) {
@@ -3420,6 +3446,9 @@ u32 Lsp::poll() {
             }
             case kInWorkspacePull:
                 if (s->workspace_id == m.id) s->workspace_id = 0;
+                break;
+            case kInIgnore:
+                std::erase(executing_, m.id);
                 break;
             case kInCompletion: {
                 if (m.id != complete_id_ || !front_asked) break;

@@ -742,6 +742,7 @@ private:
     bool lens_click(const SDL_MouseButtonEvent& b);
     std::string lens_dump();
     bool lens_waiting() const;
+    bool lsp_asking() const;
     std::vector<GridNote> lens_view_notes_;
     // Spelling (appspell.cpp).
     void spell_marks(FrameDesc& fd);

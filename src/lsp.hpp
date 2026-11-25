@@ -367,6 +367,12 @@ public:
     void count_references(u64 offset, u64 tag);
     std::vector<RefCount> take_counts() { return std::exchange(counts_, {}); }
     size_t counts_asked() const { return counting_.size(); }  // asked and not answered (for the tests)
+    // (Tests.) Something asked of the servers not answered yet (a question,
+    // a command run, a document's hints, colours or problems, a document
+    // still to be opened on one), or an edit a server asked for not yet
+    // taken; and whether any server says it is busy ($/progress: an index).
+    bool asking() const;
+    bool progressing() const;
     // Asks whether the name at offset can be renamed, and which bytes it is.
     // A server that does not say answers at once: renamable, the word there.
     void prepare_rename(u64 offset);
@@ -566,6 +572,7 @@ private:
         LspWorkspaceEdit edit;
     };
     std::vector<Apply> applies_;  // asked for, not yet taken
+    std::vector<u32> executing_;  // commands run (workspace/executeCommand) not yet answered
     Apply applying_;              // taken, not yet answered
 };
 
