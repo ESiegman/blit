@@ -11,6 +11,9 @@ while [ $# -gt 1 ]; do
     esac
 done
 [ -n "${BLIT_FAKE_HOME:-}" ] && HOME=$BLIT_FAKE_HOME && export HOME
+# BLIT_FAKE_DEAF=1: an ssh past hearing SIGTERM (ignored), as one stuck
+# where it cannot take it.
+[ -n "${BLIT_FAKE_DEAF:-}" ] && trap '' TERM
 # BLIT_FAKE_LOG=FILE: each connection begun is a line there (when, in
 # seconds), so that a test can count them.
 [ -n "${BLIT_FAKE_LOG:-}" ] && date +%s >>"$BLIT_FAKE_LOG"

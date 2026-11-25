@@ -454,6 +454,7 @@ struct Remote::Impl {
     // nudge) or by itself, while it is wanted.
     const std::string session = new_session_name();  // blit's name for itself there, the same each time
     bool closing = false;      // closed: made no more
+    int stop[2] = {-1, -1};    // written to as it is closed: a wait for ssh's first lines ends then (line), whatever ssh does
     bool ever_up = false;      // it has been up: once it goes, it is made again by itself
     bool refused_once = false; // ssh was refused: not made again until asked to by hand
     bool stopped = false;      // its agent was told to stop: likewise
@@ -622,12 +623,14 @@ struct Remote::Impl {
         if (notify_fn) notify_fn();
     }
 
-    // A line of the bootstrap's text (not the newline), waiting no longer than ms.
+    // A line of the bootstrap's text (not the newline), waiting no longer
+    // than ms, and not past the connection being closed (an ssh that does
+    // not end on SIGTERM would have held quitting up for ms).
     bool line(std::string* out, int ms) {
         out->clear();
         for (;;) {
-            pollfd p{from, POLLIN, 0};
-            if (::poll(&p, 1, ms) <= 0) return false;
+            pollfd p[2] = {{from, POLLIN, 0}, {stop[0], POLLIN, 0}};
+            if (::poll(p, stop[0] >= 0 ? 2 : 1, ms) <= 0 || (p[1].revents & POLLIN)) return false;
             char c;
             const ssize_t k = ::read(from, &c, 1);  // (one at a time: what follows the last line is the agent's)
             if (k <= 0) return false;
@@ -707,10 +710,20 @@ struct Remote::Impl {
             ssh = -1;
         }
         if (pid > 0) {
-            for (int i = 0; i < 20 && ::waitpid(pid, nullptr, WNOHANG) == 0; ++i) ::usleep(10'000);
-            if (::waitpid(pid, nullptr, WNOHANG) == 0) {
+            // ssh ends once its input has (the writer closes it); else it is
+            // told to, and then made to: an ssh (or what stands in for one)
+            // that is past hearing SIGTERM never holds up quitting.
+            auto gone_within = [pid](int ms) {
+                for (int i = 0; i < ms / 10; ++i, ::usleep(10'000))
+                    if (::waitpid(pid, nullptr, WNOHANG) != 0) return true;
+                return ::waitpid(pid, nullptr, WNOHANG) != 0;
+            };
+            if (!gone_within(200)) {
                 ::kill(pid, SIGTERM);
-                ::waitpid(pid, nullptr, 0);
+                if (!gone_within(1000)) {
+                    ::kill(pid, SIGKILL);
+                    ::waitpid(pid, nullptr, 0);
+                }
             }
         }
         if (writer.joinable()) writer.join();
@@ -1061,6 +1074,7 @@ struct Remote::Impl {
             goodbye = up && lasting;
             if (!up && ssh > 0) ::kill(ssh, SIGTERM);  // (still connecting: a password may be waited for)
         }
+        if (stop[1] >= 0) (void)!::write(stop[1], "x", 1);
         if (goodbye) {
             Writer w;
             w.u8(keep);
@@ -1075,7 +1089,13 @@ struct Remote::Impl {
     }
 };
 
-Remote::Remote(std::string host) : host_(std::move(host)), impl_(std::make_unique<Impl>()) { impl_->self = this; }
+Remote::Remote(std::string host) : host_(std::move(host)), impl_(std::make_unique<Impl>()) {
+    impl_->self = this;
+    if (::pipe(impl_->stop) == 0)
+        for (const int fd : impl_->stop) ::fcntl(fd, F_SETFD, FD_CLOEXEC);
+    else
+        impl_->stop[0] = impl_->stop[1] = -1;
+}
 
 Remote::~Remote() {
     Impl& m = *impl_;
@@ -1094,6 +1114,8 @@ Remote::~Remote() {
         if (p->pump_in.joinable()) p->pump_in.join();
         if (p->in_r >= 0) ::close(p->in_r);
     }
+    for (const int fd : m.stop)
+        if (fd >= 0) ::close(fd);
 }
 
 std::shared_ptr<Remote> Remote::get(const std::string& host) {

@@ -828,5 +828,19 @@ check "no ssh here: said, and on the status bar" "blit: ssh is not installed on 
 got=$(env -u BLIT_SSH -u BLIT_DOCKER PATH="$bare" BLIT_INIT="$dir/init.lua" "$blit" --offscreen 1600x700 --shot "$dir/shot.bmp" --script "remotewait;frame;statusdump" "docker://box$W/notes.txt" 2>&1 >/dev/null | tail -2 | join)
 check "no docker here, for a container: docker named (not ssh)" "blit: docker is not installed on $this ;; docker:box: docker is not installed on $this untitled | Ln 1, Col 1 Tabs LF Plain text"
 
+# Quitting while connecting to a host whose ssh does not hear SIGTERM: blit
+# ends all the same (it waited on that ssh for good). Time is what is tested
+# here: ended within seconds, not when the host comes back.
+echo hang >"$dir/down"
+( sleep 30; rm -f "$dir/down" ) &
+keeper=$!
+start=$(date +%s)
+BLIT_FAKE_DEAF=1 BLIT_INIT="$dir/init.lua" "$blit" --offscreen 800x600 --shot "$dir/shot.bmp" --script "frame;frame" "$R/notes.txt" >/dev/null 2>&1
+took=$(($(date +%s) - start))
+{ kill $keeper && wait $keeper; } 2>/dev/null
+rm -f "$dir/down"
+if [ $took -le 10 ]; then got="ended at once"; else got="ended after $took s"; fi
+check "quitting while an ssh that does not hear SIGTERM connects: blit ends all the same" "ended at once"
+
 [ -n "$print" ] || [ $failed = 1 ] || echo "remote ok"
 exit $failed
