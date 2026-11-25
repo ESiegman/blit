@@ -1,0 +1,323 @@
+"""Editing comforts: lines moved and copied, brackets and quotes closed as
+they are typed, and more carets than one. Needs the C++ grammar for the
+cases in a comment.
+"""
+
+import os
+import re
+import shutil
+
+BASE = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.restore = false"
+SNIPS = r'''blit.snippet("fn", "int ${1:name}(${2:void})\n{\n\t$0\n}", {lang = "cpp", desc = "a function"})
+blit.snippet("pair", "${1:a} = ${1:a} + ${2|one,two|};")
+blit.snippet("wrap", "(${TM_SELECTED_TEXT:nothing})$0")
+blit.snippet("rst", "if (!${1:rst_n}) ${2:q} <= 0; else $2 <= ${1};$0")'''
+
+UP = "keyof:Move the lines up"
+DOWN = "keyof:Move the lines down"
+
+
+def setup(t):
+    t.init(BASE + "\nblit.opt.editor.modal = false\n")
+    t.write("vim.lua", BASE + "\nblit.opt.editor.modal = true\n")
+    t.write("off.lua", BASE + "\nblit.opt.editor.modal = false\nblit.opt.editor.close_pairs = false\n")
+    t.write("snip.lua", BASE + "\nblit.opt.editor.modal = false\n" + SNIPS + "\n")
+    t.write("snipv.lua", BASE + "\nblit.opt.editor.modal = true\n" + SNIPS + "\n")
+
+
+def fresh(t):
+    t.write("l.txt", "one\ntwo\nthree\nfour")
+    t.write("m.txt", "foo one\nfoo two\nbar foo\nend\n")
+    t.write("p.cpp", "int f() {\n    g(x);\n}\n")
+
+
+def not_told(out):
+    return [l for l in out if not l.startswith("blit: ")]
+
+
+def run(t, script, file=None, init=None):
+    """The text after it, its lines joined by " / ", and the cursor
+    (vimdump's line:column), joined by " @ "."""
+    fresh(t)
+    env = {"BLIT_INIT": t.path(init + ".lua")} if init else None
+    out = not_told(t.once("frame;%s;frame;lsptext;vimdump" % script, file or t.path("l.txt"), size="1000x600", env=env))[-2:]
+    cursor = out[-1].split("|")[2].replace(" ", "") if out and len(out[-1].split("|")) > 2 else ""
+    return "%s @ %s" % (out[0] if out else "", cursor)
+
+
+def test_lines_moved_and_copied(t):
+    setup(t)
+    t.check("Option+Down: the line goes down past the next", run(t, DOWN), "two / one / three / four @ 2:1")
+    t.check("Option+Up: up", run(t, "key:Down;" + UP), "two / one / three / four @ 1:1")
+    t.check("onto the last line, which has no end of its own", run(t, "key:Down;key:Down;" + DOWN), "one / two / four / three @ 4:1")
+    t.check("the last line: nowhere to go", run(t, "key:Down;key:Down;key:Down;" + DOWN), "one / two / three / four @ 4:1")
+    t.check("the lines chosen (one the selection ends at the start of is not)", run(t, "key:Down;key:shift+Down;key:shift+Down;" + DOWN), "one / four / two / three @ 4:6")
+    t.check("one undo step (the cursor back where it was)", run(t, "key:Down;%s;key:cmd+Z" % DOWN), "one / two / three / four @ 2:1")
+    t.check("copied below: the cursor goes with the copy", run(t, "key:Down;command:Copy the lines down"), "one / two / two / three / four @ 3:1")
+    t.check("above: it stays with the lines it was on", run(t, "key:Down;command:Copy the lines up"), "one / two / two / three / four @ 2:1")
+    t.check("Vim: Visual mode's lines", run(t, "text:j;text:V;text:j;" + UP, init="vim"), "two / three / one / four @ 2:5")
+
+
+def test_brackets_and_quotes(t):
+    # Brackets and quotes closed as they are typed.
+    setup(t)
+    F = t.path("p.cpp")
+    t.check("an opening bracket puts its closer after the cursor", run(t, "key:Down;key:End;key:Return;text:h;text:(", F), "int f() { /     g(x); /     h() / } /  @ 3:7")
+    t.check("the closer typed steps over it", run(t, "key:Down;key:End;key:Return;text:h;text:(;text:a;text:)", F), "int f() { /     g(x); /     h(a) / } /  @ 3:9")
+    t.check("Backspace between them takes both", run(t, "key:Down;key:End;key:Return;text:h;text:(;key:Backspace", F), "int f() { /     g(x); /     h / } /  @ 3:6")
+    t.check("quotes the same way", run(t, 'key:Down;key:End;key:Return;text:s = ";text:x;text:"', F), 'int f() { /     g(x); /     s = "x" / } /  @ 3:12')
+    t.check("Enter between braces: an indented line between them", run(t, "key:Down;key:End;key:Return;text:{;key:Return;text:y", F), "int f() { /     g(x); /     { /         y /     } / } /  @ 4:10")
+    t.check("with a selection: round it", run(t, "key:Down;key:End;key:Left;key:Left;key:Left;key:shift+Right;text:[", F), "int f() { /     g([x]); / } /  @ 2:9")
+    t.check("not before a word", run(t, "key:Down;key:End;key:Left;key:Left;key:Left;text:(", F), "int f() { /     g((x); / } /  @ 2:8")
+    t.check("nor a quote after a letter, nor in a comment", run(t, "key:Down;key:End;key:Return;text:// it's (fine", F), "int f() { /     g(x); /     // it's (fine / } /  @ 3:18")
+    t.check("a closer it did not put in is typed", run(t, "key:Down;key:End;key:Left;key:Left;text:)", F), "int f() { /     g(x)); / } /  @ 2:9")
+    t.check("editor.close_pairs = false", run(t, "key:Down;key:End;key:Return;text:h;text:(", F, init="off"), "int f() { /     g(x); /     h( / } /  @ 3:7")
+    t.check("Vim's Insert mode", run(t, "text:jA;text: q(;text:1;text:);key:Escape", F, init="vim"), "int f() { /     g(x); q(1) / } /  @ 2:14")
+
+
+def test_enter_without_vim(t):
+    # Enter without Vim: the new line as far in as the one before, a level
+    # further after a line that opens one (by the language's rules, Vim's), a
+    # closer typed at the start of a line a level out; a line left holding only
+    # blanks is left empty; with no language known, only the line's own indent.
+    setup(t)
+    F = t.path("p.cpp")
+    t.write("q.py", "def f(x):\n")
+    t.write("q.lua", "if x then\n")
+    t.write("q.txt", "    one {\n")
+    t.check("C++: after { a level in, } typed goes a level out", run(t, "key:End;key:Return;text:if (x) {;key:Return;text:y();key:Return;text:}", F, init="off"), "int f() { /     if (x) { /         y() /     } /     g(x); / } /  @ 4:6")
+    t.check("the closer and its going out: one undo step", run(t, "key:End;key:Return;text:if (x) {;key:Return;text:y();key:Return;text:};key:cmd+z", F, init="off"), "int f() { /     if (x) { /         y() /          /     g(x); / } /  @ 4:9")
+    t.check("what is selected replaced; a closer that comes down goes out", run(t, "key:Down;key:End;key:Left;key:Left;key:Left;key:shift+Right;key:Return", F), "int f() { /     g( /     ); / } /  @ 3:5")
+    t.check(
+        "Python: after a colon a level in, after return a level out; else goes out",
+        run(t, "key:End;key:Return;text:for r in x:  # each;key:Return;text:if r:;key:Return;text:y = 1;key:Return;text:else:;key:Return;text:return 2;key:Return;text:z = 3", t.path("q.py")),
+        "def f(x): /     for r in x:  # each /         if r: /             y = 1 /         else: /             return 2 /         z = 3 /  @ 7:14",
+    )
+    t.check("Lua: then opens; end, then Enter, closes", run(t, "key:End;key:Return;text:f();key:Return;text:end;key:Return;text:g()", t.path("q.lua")), "if x then / \tf() / end / g() /  @ 4:4")
+    t.check("Enter and the line going out: one undo step", run(t, "key:End;key:Return;text:f();key:Return;text:end;key:Return;key:cmd+z", t.path("q.lua")), "if x then / \tf() / \tend /  @ 3:5")
+    t.check("no language: the line's indent, and a line of only blanks left empty", run(t, "key:End;key:Return;key:Return;text:two", t.path("q.txt")), "    one { /  /     two /  @ 3:8")
+    t.write("r.txt", "x\n")
+    t.check("a language chosen for the file: its rules from then on", run(t, "key:End;key:Return;statusclick:Plain;text:python;key:Return;text:if y:;key:Return;text:z", t.path("r.txt")), "x / if y: /     z /  @ 3:6")
+
+
+BELOW = "command:Add a caret on the line below"
+NEXT = "command:Add the next match to the carets"
+EVERY = "command:Add carets to every match"
+
+
+def carets(t, script, file=None, init=None):
+    """The text after it (" / " between lines) and every caret."""
+    fresh(t)
+    out = not_told(t.once("frame;%s;frame;lsptext;caretdump" % script, file or t.path("m.txt"), size="1000x600", env={"BLIT_INIT": init or t.path("init.lua")}))[-2:]
+    return "%s @ %s" % (out[0] if out else "", out[-1] if out else "")
+
+
+def test_more_carets_than_one(t):
+    # More carets than one: added on the lines below, at the next match and at
+    # every match; typing, deleting and moving at each, one undo for all; Esc
+    # leaves the primary; copied a line each, and pasted a line each where the
+    # lines are as many as the carets. (And with Vim: commands at each.)
+    # (The commands by name: off a Mac the line below has no key, and with Vim's
+    # modes Ctrl+D is Vim's. And the text's ends: Cmd+Up and Cmd+Down on a Mac,
+    # Ctrl+Home and Ctrl+End elsewhere.)
+    setup(t)
+    text_start = "cmd+Up" if t.mac else "ctrl+Home"
+    vim = t.path("vim.lua")
+    t.check("carets on the lines below, typed at each", carets(t, "%s;%s;key:End;text:!" % (BELOW, BELOW), t.path("l.txt")), "one! / two! / three! / four @ *1:5 2:5 3:7")
+    t.check("the next match, thrice, typed over", carets(t, "%s;%s;%s;text:X" % (NEXT, NEXT, NEXT)), "X one / X two / bar X / end /  @ 1:2 2:2 *3:6")
+    t.check("every match, deleted, then moved and typed at each (past a line's end: the next line)", carets(t, EVERY + ";key:Backspace;key:Right;text:_"), " _one /  _two / bar  / _end /  @ *1:3 2:3 4:2")
+    t.check("one undo for all, the primary's selection back; Esc leaves one", carets(t, EVERY + ";key:Backspace;key:cmd+z;key:Escape"), "foo one / foo two / bar foo / end /  @ *1:4-1:1")
+    t.check(
+        "copied a line each, pasted a line each",
+        carets(t, "%s;%s;key:End;key:shift+word+Left;key:cmd+c;key:Escape;key:%s;%s;%s;key:cmd+v" % (BELOW, BELOW, text_start, BELOW, BELOW)),
+        "onefoo one / twofoo two / foobar foo / end /  @ *1:4 2:4 3:4",
+    )
+    t.check("Vim: a command at each", carets(t, "%s;%s;text:A!;key:Escape" % (BELOW, BELOW), t.path("l.txt"), vim), "one! / two! / three! / four @ *1:4 2:4 3:6")
+    t.check("Vim: the matches as Visual mode's, changed at each", carets(t, "%s;%s;%s;text:cX;key:Escape" % (NEXT, NEXT, NEXT), t.path("m.txt"), vim), "X one / X two / bar X / end /  @ 1:1 2:1 *3:5")
+    t.check("Vim: undone once, for all", carets(t, "%s;%s;text:dw;text:u" % (BELOW, BELOW), t.path("m.txt"), vim), "foo one / foo two / bar foo / end /  @ *1:1")
+    t.write("q2.py", "def a():\ndef b():\n")
+    t.check("Enter at each, indented by the language's rules", carets(t, BELOW + ";key:End;key:Return;text:x", t.path("q2.py")), "def a(): /     x / def b(): /     x /  @ *2:6 4:6")
+    t.check("and undone once, for all", carets(t, BELOW + ";key:End;key:Return;key:cmd+z", t.path("q2.py")), "def a(): / def b(): /  @ *1:9")
+
+
+def test_snippets(t):
+    # Snippets of one's own: Tab after the trigger puts one in, indented, and
+    # goes from stop to stop; a stop in two places takes what is typed at both;
+    # a choice is chosen; one wraps what is selected (from the list of them);
+    # one for C++ is not put in elsewhere; undo, or Esc, ends it.
+    setup(t)
+
+    def snip(script, init="snip"):
+        t.write("s.cpp", "x\n")
+        return carets(t, script, t.path("s.cpp"), t.path(init + ".lua"))
+
+    t.check("Tab after a trigger: the snippet, filled in from stop to stop", snip("key:End;key:Return;text:fn;key:Tab;text:add;key:Tab;key:Tab;text:return 1"), "x / int add(void) / { / \treturn 1 / } /  @ *4:13")
+    t.check("Enter in one: as far in as the line", snip("key:End;key:Return;text:fn;key:Tab;text:add;key:Tab;key:Tab;text:a = 1;key:Return;text:return a"), "x / int add(void) / { / \ta = 1 / \treturn a / } /  @ *5:13")
+    t.check("with Vim, in Insert mode", snip("text:A;key:Return;text:fn;key:Tab;text:add;key:Tab;text:int a;key:Tab;text:return a;key:Escape", "snipv"), "x / int add(int a) / { / \treturn a / } /  @ *4:12")
+    t.check("a stop in two places, then a choice", snip("key:End;key:Return;text:pair;key:Tab;text:k;key:Tab;key:Down;key:Return"), "x / k = k + two; /  @ *2:12")
+    t.check("a stop's other places show its placeholder, not nothing", snip("key:End;key:Return;text:rst;key:Tab;key:Tab;key:Tab"), "x / if (!rst_n) q <= 0; else q <= rst_n; /  @ *2:37")
+    t.check("and what is typed at the stop goes in each", snip("key:End;key:Return;text:rst;key:Tab;key:Tab;text:r"), "x / if (!rst_n) r <= 0; else r <= rst_n; /  @ *2:14 2:27")
+    t.check("one wrapping what is selected, from the list", snip("key:shift+End;command:Insert a snippet…;text:wrap;key:Return;text:!"), "(x)! /  @ *1:5")
+    t.check("undo ends it (Tab then puts it in again, not on to its next stop)", snip("key:End;key:Return;text:fn;key:Tab;key:cmd+z;key:Tab"), "x / int name(void) / { / \t / } /  @ *2:9-2:5")
+    t.write("s.txt", "x\n")
+    t.check("a trigger inside a longer word, or for another language: a tab", carets(t, "key:End;key:Return;text:afn;key:Tab", t.path("s.txt"), t.path("snip.lua")), "x / afn\t /  @ *2:5")
+    if t.mac:  # (the cells' size is the font's: the Mac's, here)
+        t.check("Alt+click: a caret, gone again; Alt+drag: a column", carets(t, "click:70,50;release;click:70,76,alt;release;click:70,76,alt;release;click:70,63,alt;drag:90,89,alt;release;text:Q"), "fooQ one / fooQo / barQo / endQ /  @ 1:5 2:5 3:5 *4:5")
+
+
+def test_local_history(t):
+    # Local history: the text on disk kept at the first save (frames drawn
+    # while typing before it, as a window would), then each save; the versions
+    # listed, each tried out as a diff against now, one put back.
+    setup(t)
+    hist = {"BLIT_HISTORY_DIR": t.path("data")}
+    t.write("hist.txt", "one\ntwo\n")
+    h = t.path("hist.txt")
+    t.once("frame;text:X;frame;frame;save;text:Y;frame;save;frame", h, size="1000x600", env=hist)
+    out = t.once("frame;historydump", h, size="1000x600", env=hist)
+    t.check("local history: the text before the first save, and each save", out[-1] if out else "", "sss")
+    out = not_told(t.once("frame;command:Show the file's local history;frame;key:Down;frame;lsptext;key:Down;frame;key:Return;frame;lsptext;dump:tabs", h, size="1000x600", env=hist))
+    t.check("tried out: the diff against now; chosen: put back, the tab of diffs gone", "".join(l + "#" for l in out[-3:]), "@@ -1 +1 @@ / -Xone / +XYone /  two#one / two / #tabs: >[hist.txt*]#")
+    # Where the history cannot be kept (a file in the way of its folder): the
+    # file is saved all the same, and blit goes on.
+    t.write("nohist", "in the way\n")
+    t.write("hist2.txt", "one\n")
+    b = t.blit(t.path("hist2.txt"), size="1000x600", env={"BLIT_HISTORY_DIR": t.path("nohist")})
+    b("frame;text:X;save;frame")
+    b.close()
+    with open(t.path("hist2.txt")) as f:
+        t.check("local history that cannot be kept: saved all the same", "%s %s" % (b.proc.returncode, f.read().rstrip("\n")), "0 Xone")
+
+
+def test_spelling(t):
+    # Spelling: the words of comments and strings (not names, addresses or
+    # capitals), of Markdown's text (not its code); Option+Enter on one, its
+    # suggestions. Where there is no English checker, skipped.
+    setup(t)
+    t.write("sp.c", '// This functon adds the numbrs, see http://example.com/teh_page\nint totl_count = 0;  // HTTP and getValue are fine\nconst char* s = "a mispelled string";\n')
+    t.write("sp.md", "# Notes\n\nSome recieved text with `codde` in it.\n")
+    t.write("nospell.lua", BASE + "\nblit.opt.editor.modal = true\nblit.opt.editor.spell_check = false\n")
+    vim = {"BLIT_INIT": t.path("vim.lua")}
+    sp = t.path("sp.c")
+
+    def last(script, file=sp, env=vim):
+        out = t.once(script, file, size="1400x600", env=env)
+        return out[-1] if out else ""
+
+    # The words checked, whatever the checker: not an address's, a scheme's
+    # before "://" or a "mailto:" among them; a colon before a space keeps
+    # the word.
+    t.check("the words checked: none of an address", last("frame;spellwords:see http://example.com/teh_page and mailto:someone, Note: this works"), "see and Note this works")
+    got = last("frame;spelldump")
+    if got == "no checker":
+        print("spelling skipped: no English checker here")
+    else:
+        t.check("spelling: comments and strings, not names, addresses or capitals", got, "functon numbrs mispelled")
+        t.check("Markdown: its text, not its code", last("frame;spelldump", t.path("sp.md")), "recieved")
+        out = t.once("frame;spelldump;vim:ff;key:alt+Return;frame;finddump;key:Return;frame;spelldump", sp, size="1400x600", env=vim)
+        got = "".join(re.sub(r"pick \[\] [0-9]* : >([a-z]*) .*Add.*", r"first \1, and Add", l) + "#" for l in out[-2:])
+        t.check("Option+Enter: its suggestions (the dictionary's last); chosen, it is right", got, "first function, and Add#numbrs mispelled#")
+        t.check("editor.spell_check = false: none", last("frame;spelldump", env={"BLIT_INIT": t.path("nospell.lua")}), "off")
+        # A terminal brought to the front while the words of a change were still
+        # due to be checked: the check waits for the file to be in front again,
+        # and the main loop rests meanwhile (it was woken every turn, for good).
+        # (wait:500: past the check's due time, which is what is tested.)
+        out = t.once("frame;vim:Ax;key:Escape;frame;key:ctrl+`;frame;wait:500;settle:3000;key:ctrl+`;frame;spelldump", sp, size="1400x600", env={"BLIT_INIT": t.path("vim.lua"), "BLIT_TERM_SHELL": "/bin/sh"})
+        got = "".join(("busy" if l.startswith("settle: still busy") else l) + "#" for l in out)
+        t.check("a terminal in front before a change's words were checked: the loop rests, and they are checked after", got, "functon numbrs mispelled#")
+    # On Linux, Hunspell or an English dictionary missing: nothing said as a
+    # file opens, but asked for (Option+Enter on a word) which is missing,
+    # and the setting's row in Settings says so too. (The dictionaries
+    # hidden; the library as this machine has it.)
+    if not t.mac:
+        import glob
+
+        os.makedirs(t.path("no-dicts"), exist_ok=True)
+        lib = any(glob.glob(p) for p in ("/usr/lib/libhunspell*", "/usr/lib/*/libhunspell*", "/usr/lib64/libhunspell*"))
+        why = "hunspell has no English dictionary (en_US, en_GB or en) on this machine" if lib else "hunspell is not installed on this machine"
+        nod = {"BLIT_INIT": t.path("vim.lua"), "BLIT_HUNSPELL_DIRS": t.path("no-dicts")}
+        out = t.once("frame;spelldump;vim:j;frame;spelldump", sp, size="1400x600", env=nod)
+        t.check("no English checker on Linux: nothing said as a file opens", str(sum("not checked" in l for l in out)), "0")
+        out = t.once("frame;spelldump;vim:ff;key:alt+Return;frame", sp, size="1400x600", env=nod)
+        t.check("asked for on a word: which is missing", "\n".join(l for l in out if "Spelling is not checked" in l), "blit: Spelling is not checked: %s (editor.spell_check in Settings)" % why)
+        out = t.once("frame;spelldump;settingsopen:editor.spell_check;frame;settingsdump", sp, size="1400x600", env=nod)
+        t.check("and the setting's row says so", "\n".join(m.rstrip(" ") for l in out for m in re.findall(r"not checked here: [^|]*", l)), "not checked here: " + why)
+
+
+LONG = "This paragraph goes on for a good while so that it has to wrap onto the rows under it when the view is narrower than it is, which it will be here, more than once."
+
+
+def wr(t, script, file, init="vim"):
+    """What a run printed, but what it told."""
+    return not_told(t.once("frame;" + script, file, size="900x500", env={"BLIT_INIT": t.path(init + ".lua")}))
+
+
+def rows_of(line):
+    m = re.search(r", ([0-9]*) rows", line)
+    return int(m.group(1)) if m and m.group(1) else 0
+
+
+def ln_col(line):
+    return re.sub(r".*\| Ln ([0-9]*), Col ([0-9]*).*", r"\1:\2", line)
+
+
+def test_soft_wrap(t):
+    # Soft wrap: a Markdown file wraps (each break after a space), a C file
+    # not until Option+Z; gj and gk go by rows along the row, j by lines; a
+    # click on a wrapped row lands in its line; typing on keeps the map.
+    setup(t)
+    md = t.write("wrap.md", "# Title\n\n%s\n\nShort.\n" % LONG)
+    c = t.write("wrap.c", "int x; // %s\nint y;\n" % LONG)
+    got = wr(t, "wrapdump", md)[-1]
+    if got.startswith("width ") and rows_of(got) > 5:
+        got = "wraps"
+    t.check("a Markdown file wraps by default", got, "wraps")
+    breaks = [w[2:] for w in wr(t, "wrapdump", md)[-1].split(" ") if w.startswith("3@") and w != "3@0"]
+    ok = "wrapped"
+    for b in breaks:
+        ch = LONG[int(b) - 1 : int(b)]
+        if ch != " ":
+            ok = "broke at %s: [%s]" % (b, ch)
+    if not breaks:
+        ok = "no breaks"
+    t.check("each break after a space", ok, "wrapped")
+    t.check("a C file does not", wr(t, "wrapdump", c)[-1], "off")
+    t.check("Option+Z: it does, then not", "".join(re.sub(r"^width .*", "on", l) + " " for l in wr(t, "key:alt+z;wrapdump;key:alt+z;wrapdump", c)[-2:]), "on off ")
+    out = t.once("frame;settingsopen;command:Toggle soft wrap;wrapdump", c, size="900x500", env={"BLIT_INIT": t.path("vim.lua")})
+    t.check("a tab that does not wrap (the settings screen): said, and off", "".join(l + " " for l in out[-2:]), "blit: This tab does not wrap off ")
+    got = [ln_col(l) for l in wr(t, "vim:3G;vim:5l;frame;statusdump;vim:gj;frame;statusdump;vim:gk;frame;statusdump;vim:j;frame;statusdump", md)[-4:]]
+    first, second, back, next_ = (got + ["", "", "", ""])[:4]
+    got = " ".join(got) + " "
+    if second.startswith("3:") and int(second[2:]) > 10 and back == first and next_ == "4:1":
+        got = "rows"
+    t.check("gj and gk by rows along the row (the line the same); j by lines", got, "rows")
+    row2 = int(re.sub(r".*Col ([0-9]*).*", r"\1", wr(t, "vim:3G;vim:gj;frame;statusdump", md)[-1]))
+    got = ln_col(wr(t, "click:100,100;frame;statusdump", md)[-1])
+    if got.startswith("3:") and int(got[2:]) >= row2 - 2:
+        got = "row"
+    t.check("a click on a wrapped row lands in its line, along that row", got, "row")
+    a, b = [rows_of(l) for l in wr(t, "wrapdump;vim:3G;vim:A and some more words to make it longer still<Esc>;wrapdump", md)[-2:]]
+    t.check("typed on: more rows", "more" if b > a else "%d %d" % (a, b), "more")
+    # Six splits of one file (each a wrap that hears its edits, with the
+    # file's colours): the one typed in last keeps its map, as one split does.
+    os.makedirs(t.path("six"), exist_ok=True)
+    shutil.copy(md, t.path("six/wrap.md"))
+    more = "vim:3G;vim:A and some more words to make it longer still<Esc>;frame;wrapdump"
+    one = rows_of(wr(t, more, t.path("six/wrap.md"))[-1])
+    split = "key:cmd+shift+\\;text:wrap.md;findwait;key:Return"
+    out = t.once("workdir:%s;frame;%s;frame;%s" % (t.path("six"), ";".join([split] * 5), more), t.path("six/wrap.md"), size="900x1200", env={"BLIT_INIT": t.path("vim.lua")})
+    t.check("six splits of a file: each one's wrap hears the edits", rows_of(out[-1] if out else ""), one)
+    fold = t.write("fold.c", "int f() {\n    // %s\n    return 1;\n}\nint g;\n" % LONG)
+    if wr(t, "command:Fold every block;folddump", fold)[-1].startswith("folds none"):
+        print("soft wrap with folds skipped: nothing folds here (no grammar for C)")
+    else:
+        out = wr(t, "key:alt+z;command:Fold every block;frame;wrapdump;vim:gg;vim:j;frame;statusdump", fold)[-2:]
+        got = "".join(re.sub(r".*\| Ln ([0-9]*),.*", r"Ln \1", re.sub(r"^width [0-9]*, ([0-9]*) rows: (.*)", r"\1 rows: \2", l)) + " " for l in out)
+        t.check("folded lines take no rows (wrapped or not); j passes over them", got, "4 rows: 1@0 4@0 5@0 6@0 Ln 4 ")
+        # Folded again with nothing new to fold (the folds listen afresh), then
+        # a line opened above the fold before the next frame: the wrap measures
+        # it by the folds as that edit moved them, the header still on show.
+        got = re.sub(r"^width [0-9]*, ", "", wr(t, "key:alt+z;command:Fold every block;frame;command:Fold every block;vim:ggO<Esc>;frame;wrapdump", fold)[-1])
+        t.check("an edit straight after folding again: the folds have moved first", got, "5 rows: 1@0 2@0 5@0 6@0 7@0")
+    t.write("wrapall.lua", BASE + "\nblit.opt.editor.modal = true\nblit.opt.editor.soft_wrap = true\n")
+    t.check("editor.soft_wrap = true: every file", re.sub(r"^width .*", "on", wr(t, "wrapdump", c, "wrapall")[-1]), "on")
