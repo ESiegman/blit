@@ -546,9 +546,9 @@ if(BLIT_DEV)
     # Simulation runs: Verilator, Icarus and SymbiYosys tasks opening the dump they wrote; the last run's waves on gW.
     add_test(NAME simrun COMMAND sh ${CMAKE_SOURCE_DIR}/tests/simrun.sh $<TARGET_FILE:blit>)
     # The ELF reader and address to source against addr2line (tests/elf.sh),
-    # and crash dumps in a run's output decoded in place (tests/crash.sh).
+    # and crash dumps in a run's output decoded in place (tests/drive/crash.py).
     add_test(NAME elf COMMAND sh ${CMAKE_SOURCE_DIR}/tests/elf.sh $<TARGET_FILE:blit>)
-    add_test(NAME crash COMMAND sh ${CMAKE_SOURCE_DIR}/tests/crash.sh $<TARGET_FILE:blit>)
+    blit_drive_test(crash)
     # The fault report: Cortex-M and RISC-V faults on QEMU, and the tables for what it cannot make.
     add_test(NAME faults COMMAND sh ${CMAKE_SOURCE_DIR}/tests/faults.sh $<TARGET_FILE:blit>)
     # Every suite sees the dark appearance, whatever the machine is set to
