@@ -11,6 +11,7 @@
 // smaller as it is read when it is larger than wanted. A web address is
 // fetched by curl.
 #include "picture.h"
+#include "spawn.hpp"
 
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -877,8 +878,11 @@ int blit_fetch(const char* url, int timeout_ms, size_t max_bytes, char** data, s
     char* argv[std::size(words) + 1];
     for (size_t i = 0; i < std::size(words); ++i) argv[i] = words[i].data();
     argv[std::size(words)] = nullptr;
+    posix_spawnattr_t attr;
+    spawn_attr_init(&attr);
     pid_t pid = 0;
-    const int rc = posix_spawnp(&pid, "curl", &fa, nullptr, argv, environ);
+    const int rc = posix_spawnp(&pid, "curl", &fa, &attr, argv, environ);
+    posix_spawnattr_destroy(&attr);
     posix_spawn_file_actions_destroy(&fa);
     close(out[1]), close(er[1]);
     if (rc != 0) {

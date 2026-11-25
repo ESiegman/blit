@@ -16,6 +16,7 @@
 #include <unordered_map>
 
 #include "json.hpp"
+#include "spawn.hpp"
 
 #if !defined(_WIN32)
 #include <cerrno>
@@ -1009,10 +1010,10 @@ struct Lsp::Conn::Worker {
         spawn_chdir(&fa, c.root.c_str());
 #endif
         posix_spawnattr_t attr;
-        posix_spawnattr_init(&attr);
+        spawn_attr_init(&attr);
 #if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
         // Everything else this program has open stays out of the server.
-        posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
+        spawn_attr_flags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
 #elif defined(__GLIBC__)
         posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: the same, as the last of the file actions)
 #endif

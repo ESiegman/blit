@@ -22,6 +22,7 @@
 #include "json.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "spawn.hpp"
 
 extern char** environ;
 
@@ -1047,14 +1048,14 @@ bool start(const std::shared_ptr<Remote>& remote, const std::vector<std::string>
     posix_spawn_file_actions_adddup2(&fa, er[1], 2);
     if (!cwd.empty()) spawn_chdir(&fa, cwd.c_str());
     posix_spawnattr_t attr;
-    posix_spawnattr_init(&attr);
+    spawn_attr_init(&attr);
     short flags = POSIX_SPAWN_SETPGROUP;
 #if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
     flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
 #elif defined(__GLIBC__)
     posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: the same, as the last of the file actions)
 #endif
-    posix_spawnattr_setflags(&attr, flags);
+    spawn_attr_flags(&attr, flags);
     posix_spawnattr_setpgroup(&attr, 0);
     std::vector<std::string> words = argv;
     std::vector<char*> args;

@@ -20,6 +20,7 @@
 #include "fsio.hpp"
 #include "json.hpp"
 #include "remote.hpp"
+#include "spawn.hpp"
 
 extern char** environ;
 
@@ -132,7 +133,7 @@ bool Kernel::start(const std::string& python, const std::string& dir, const std:
         posix_spawn_file_actions_adddup2(&fa, er[1], 2);
         if (!dir.empty()) spawn_chdir(&fa, dir.c_str());
         posix_spawnattr_t attr;
-        posix_spawnattr_init(&attr);
+        spawn_attr_init(&attr);
         short flags = POSIX_SPAWN_SETPGROUP;
         posix_spawnattr_setpgroup(&attr, 0);
 #if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
@@ -140,7 +141,7 @@ bool Kernel::start(const std::string& python, const std::string& dir, const std:
 #elif defined(__GLIBC__)
         posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: the same, as the last of the file actions)
 #endif
-        posix_spawnattr_setflags(&attr, flags);
+        spawn_attr_flags(&attr, flags);
         std::vector<std::string> words = {"/bin/sh", "-c", "exec " + python + " \"$@\"", "sh", helper, notebook_dir};
         std::vector<char*> args;
         for (std::string& w : words) args.push_back(w.data());

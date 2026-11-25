@@ -18,6 +18,7 @@
 #include <memory>
 
 #include "remote.hpp"
+#include "spawn.hpp"
 
 extern char** environ;
 
@@ -226,9 +227,9 @@ bool fs_run(const std::string& dir, const std::string& command, std::string* out
     // Nothing else this process has open goes into the command: not the pipes of a language server
     // being started on another thread (whose reader would then wait for this command to end).
     posix_spawnattr_t attr;
-    posix_spawnattr_init(&attr);
+    spawn_attr_init(&attr);
 #if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-    posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
+    spawn_attr_flags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
 #elif defined(__GLIBC__)
     posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: the same, as the last of the file actions)
 #endif

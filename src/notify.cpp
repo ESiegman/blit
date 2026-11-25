@@ -12,6 +12,7 @@
 #include <thread>
 
 #include "remote.hpp"
+#include "spawn.hpp"
 
 #if defined(__APPLE__)
 #include "macapp.h"
@@ -60,12 +61,15 @@ void run(const std::vector<std::string>& argv) {
     posix_spawn_file_actions_t fa;
     posix_spawn_file_actions_init(&fa);
     for (const int fd : {0, 1, 2}) posix_spawn_file_actions_addopen(&fa, fd, "/dev/null", fd == 0 ? O_RDONLY : O_WRONLY, 0);
+    posix_spawnattr_t attr;
+    spawn_attr_init(&attr);
     pid_t pid = 0;
-    if (posix_spawn(&pid, args[0], &fa, nullptr, args.data(), environ) == 0) {
+    if (posix_spawn(&pid, args[0], &fa, &attr, args.data(), environ) == 0) {
         int st = 0;
         while (::waitpid(pid, &st, 0) < 0 && errno == EINTR) {
         }
     }
+    posix_spawnattr_destroy(&attr);
     posix_spawn_file_actions_destroy(&fa);
 }
 

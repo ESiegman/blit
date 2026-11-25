@@ -1,3 +1,4 @@
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -134,6 +135,13 @@ int main(int argc, char** argv) {
         std::perror(argv[2]);
         return 127;
     }
+#endif
+#if !defined(_WIN32)
+    // A write to a pipe whose reader has gone (a language server, git, ssh
+    // that ended) fails with EPIPE, and never ends blit; from the start, not
+    // from whichever of those came first. Not passed on to the programs
+    // blit starts (spawn.hpp; pty.cpp for terminals).
+    std::signal(SIGPIPE, SIG_IGN);
 #endif
     blit::Options opt;
     opt.t_main = blit::now_ns();

@@ -339,6 +339,13 @@ EOF2
 run "luawait"
 case $(uname -s) in Darwin) this="this Mac" ;; *) this="this machine" ;; esac
 check "a program that is not installed: said so, naming the machine" "-1 nothere-at-all is not installed on $this"
+fresh
+init <<'EOF2'
+local r = blit.system({ "sh", "-c", "yes | head -1" })
+print(r.code .. " " .. (r.stdout:gsub("\n", "")) .. " [" .. r.stderr .. "]")
+EOF2
+run "luawait"
+check "its signals as a shell gives them (blit ignores SIGPIPE, the program does not): a pipe's reader gone ends the writer quietly" "0 y []"
 
 # ---------------------------------------------------------------- the documents
 fresh

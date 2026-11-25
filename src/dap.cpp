@@ -17,6 +17,7 @@
 #include <thread>
 
 #include "remote.hpp"
+#include "spawn.hpp"
 
 extern char** environ;
 
@@ -124,9 +125,9 @@ bool Dap::start(const std::vector<std::string>& argv, const std::string& dir, st
         posix_spawn_file_actions_adddup2(&fa, er[1], 2);
         if (!dir.empty()) spawn_chdir(&fa, dir.c_str());
         posix_spawnattr_t attr;
-        posix_spawnattr_init(&attr);
+        spawn_attr_init(&attr);
 #if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-        posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
+        spawn_attr_flags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
 #elif defined(__GLIBC__)
         posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: the same, as the last of the file actions)
 #endif

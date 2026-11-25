@@ -46,6 +46,7 @@
 #include "fsio.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "spawn.hpp"
 
 extern char** environ;
 
@@ -197,9 +198,9 @@ int run_here(const std::vector<std::string>& argv, const std::string& dir, std::
 #endif
     }
     posix_spawnattr_t attr;
-    posix_spawnattr_init(&attr);
+    spawn_attr_init(&attr);
 #if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-    posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
+    spawn_attr_flags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
 #elif defined(__GLIBC__)
     posix_spawn_file_actions_addclosefrom_np(&fa, 3);
 #endif

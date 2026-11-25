@@ -31,6 +31,7 @@
 #include "agent/protocol.hpp"
 #include "finder.hpp"
 #include "missing.hpp"
+#include "spawn.hpp"
 
 extern char** environ;
 
@@ -773,9 +774,9 @@ struct Remote::Impl {
         posix_spawn_file_actions_adddup2(&fa, out[1], 1);
         posix_spawn_file_actions_adddup2(&fa, er[1], 2);
         posix_spawnattr_t attr;
-        posix_spawnattr_init(&attr);
+        spawn_attr_init(&attr);
 #if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-        posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
+        spawn_attr_flags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
 #elif defined(__GLIBC__)
         posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: the same, as the last of the file actions)
 #endif

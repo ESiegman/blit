@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "missing.hpp"
+#include "spawn.hpp"
 
 extern char** environ;
 
@@ -208,12 +209,12 @@ void Jobs::run(Job* job, JobSpec spec) {
     // (In a process group of its own, which it leads: asked to end, the
     // program and what it started end together, nothing left running.)
     posix_spawnattr_t attr;
-    posix_spawnattr_init(&attr);
+    spawn_attr_init(&attr);
     posix_spawnattr_setpgroup(&attr, 0);
 #if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT);
+    spawn_attr_flags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT);
 #else
-    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
+    spawn_attr_flags(&attr, POSIX_SPAWN_SETPGROUP);
 #if defined(__GLIBC__)
     posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: CLOEXEC_DEFAULT's work, as the last of the file actions)
 #endif

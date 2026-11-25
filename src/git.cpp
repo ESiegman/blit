@@ -20,6 +20,7 @@
 #include "missing.hpp"
 #include "qos.hpp"
 #include "utf8.hpp"
+#include "spawn.hpp"
 
 #if !defined(_WIN32)
 #include <fcntl.h>
@@ -1378,9 +1379,9 @@ Ran run_git(Child& child, const std::string& program, const std::string& root, c
     // another program being started at the same time on another thread
     // (whose reader would then wait for git to end, and git for it).
     posix_spawnattr_t attr;
-    posix_spawnattr_init(&attr);
+    spawn_attr_init(&attr);
 #if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-    posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
+    spawn_attr_flags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
 #elif defined(__GLIBC__)
     posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: the same, as the last of the file actions)
 #endif

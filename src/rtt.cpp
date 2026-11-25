@@ -14,6 +14,7 @@
 #include "flash.hpp"
 #include "json.hpp"
 #include "missing.hpp"
+#include "spawn.hpp"
 
 extern char** environ;
 
@@ -342,13 +343,13 @@ Spawned spawn_piped(const std::vector<std::string>& argv, const std::string& dir
 #endif
     }
     posix_spawnattr_t attr;
-    posix_spawnattr_init(&attr);
+    spawn_attr_init(&attr);
     // (A group of its own: ending it ends what a shell line started.)
     short flags = POSIX_SPAWN_SETPGROUP;
 #if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
     flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
 #endif
-    posix_spawnattr_setflags(&attr, flags);
+    spawn_attr_flags(&attr, flags);
     posix_spawnattr_setpgroup(&attr, 0);
     std::vector<std::string> words = argv;
     std::vector<char*> args;
