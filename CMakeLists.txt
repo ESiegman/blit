@@ -464,8 +464,7 @@ if(BLIT_DEV)
   if(NOT WIN32)
     # Tabs and splits through scripted mouse and key events (skipped where
     # the default font's cell size is not the one its positions assume).
-    add_test(NAME splits COMMAND sh ${CMAKE_SOURCE_DIR}/tests/splits.sh $<TARGET_FILE:blit>)
-    set_tests_properties(splits PROPERTIES SKIP_RETURN_CODE 77)
+    blit_drive_test(splits)
     # Git, end to end, in scratch repositories with a server that is a
     # folder beside them (skipped where there is no git).
     add_test(NAME git COMMAND sh ${CMAKE_SOURCE_DIR}/tests/git.sh $<TARGET_FILE:blit>)
