@@ -478,7 +478,7 @@ if(BLIT_DEV)
     add_test(NAME tree COMMAND sh ${CMAKE_SOURCE_DIR}/tests/tree.sh $<TARGET_FILE:blit>)
     set_tests_properties(tree PROPERTIES SKIP_RETURN_CODE 77)
     # The settings screen, written into init.lua.
-    add_test(NAME settings COMMAND sh ${CMAKE_SOURCE_DIR}/tests/settings.sh $<TARGET_FILE:blit>)
+    blit_drive_test(settings)
     # Updates, against a release made in a scratch folder (file:// URLs).
     add_test(NAME update COMMAND sh ${CMAKE_SOURCE_DIR}/tests/update.sh $<TARGET_FILE:blit>)
     set_tests_properties(update PROPERTIES SKIP_RETURN_CODE 77)
