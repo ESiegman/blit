@@ -43,6 +43,7 @@ struct Options {
     const char* bench = nullptr;   // benchmark scenario, see appbench.cpp
     const char* shot = nullptr;    // render one frame offscreen to this BMP and exit
     const char* script = nullptr;  // input events to replay before --shot, see run_script()
+    bool drive = false;            // --drive: the tests' driver, commands as JSON lines on stdin (appdrive.cpp)
     float pt = 0;                  // font size in points; 0 = from the config
     float scale = 0;               // 0 = ask the display
     int off_w = 0, off_h = 0;      // offscreen target size in pixels (no window)
@@ -1982,6 +1983,10 @@ private:
     // Benchmarks and screenshots (appbench.cpp): Debug builds only.
     int run_bench();
     int run_shot();
+    bool drive_begin();  // (the tests: what blit prints taken from the start, appdrive.cpp)
+    int run_drive();              // --drive: commands from stdin, answers on stdout (appdrive.cpp)
+    std::string state_json();     // the state the driver's "state" answers: panes, tabs, busy
+    std::string term_state_json(const Doc& d);  // (appterm.cpp) a terminal tab's size and rows, as members
     u64 script_clock_ns_ = 0;     // the scripts' stopwatch (clock, lap, within): kept from one run to the next
     void run_script(const char* script);
     friend struct Bench;

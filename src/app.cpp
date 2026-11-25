@@ -133,6 +133,9 @@ std::string_view init_template() { return {kInitTemplate, sizeof kInitTemplate -
 
 int App::run(const Options& opt) {
     opt_ = opt;
+#if BLIT_DEV
+    if (opt_.drive && !drive_begin()) return 1;  // (before init.lua: what it prints is the driver's too)
+#endif
     if (opt_.list_grammars || !opt_.install.empty()) {
         // No window for these: the settings (init.lua may say where a
         // grammar comes from), then the job, in the terminal.
@@ -186,6 +189,7 @@ int App::run(const Options& opt) {
         return 0;
     }
 #if BLIT_DEV
+    if (opt_.drive) return run_drive();
     if (opt_.shot) return run_shot();
     if (opt_.bench) return run_bench();
 #endif

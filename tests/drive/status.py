@@ -1,0 +1,123 @@
+"""The status bar and the window's title, through the real events: what the
+bar's parts say, what a click on each does (Ln, Col goes to a line; the
+indentation, the line ends and the language are chosen from a list for the
+file), a language whose grammar is missing ("no colours") and the command
+that gets it (grammars go in a scratch data folder, and a curl that fails
+stands in for the network), and the title.
+"""
+
+import filecmp
+import os
+import re
+
+INIT = """blit.opt.lsp.enabled = false
+blit.opt.git.enabled = false
+blit.opt.editor.modal = false
+blit.opt.syntax.grammars.wobble = { repo = "nobody/tree-sitter-wobble", rev = "v1", extensions = { "wob" } }
+blit.opt.syntax.grammars.wibble = { extensions = { "wib" } }
+"""
+PLAIN = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.syntax.enabled = false\n"
+STILL = (
+    "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\nblit.opt.editor.minimap = false\n"
+    "blit.opt.editor.spell_check = false\nblit.opt.look.animations = false\nblit.opt.look.cursor_glide_ms = 0\n"
+)
+
+
+def setup(t):
+    """The project (work/), a curl that fails, a scratch data folder for grammars."""
+    t.write("work/src/main.cpp", "int main() {\n  return 0;\n}\n")
+    t.write("work/notes.txt", "one\ntwo\nthree\n")
+    t.write("work/thing.wob", "wobble\n")
+    t.write("work/thing.wib", "wibble\n")
+    t.write("bin/curl", '#!/bin/sh\necho "curl: (6) Could not resolve host" >&2\nexit 6\n', 0o755)
+    os.makedirs(t.path("data"), exist_ok=True)
+    t.init(INIT)
+    t.env["XDG_DATA_HOME"] = t.path("data")
+    t.env["PATH"] = t.path("bin") + os.pathsep + t.env["PATH"]
+
+
+def run(t, script, file=None, init=None, folder=True, env=None):
+    """The last line the run printed, the test's folder written ~ and "blit: " left off."""
+    e = dict(env or {})
+    if init:
+        e["BLIT_INIT"] = t.write(init[0], init[1])
+    pre = "workdir:%s;" % t.path("work") if folder else ""
+    out = t.once(pre + "frame;" + script, *([file] if file else []), size="1400x700", env=e)
+    last = out[-1] if out else ""
+    return re.sub(r"^blit: ", "", last.replace(t.dir, "~"))
+
+
+def test_what_it_says(t):
+    setup(t)
+    w = t.path("work")
+    t.check("a language whose grammar is not installed: no colours", run(t, "statusdump", w + "/src/main.cpp"), "src/main.cpp | Ln 1, Col 1 Spaces: 2 LF C++ (no colours)")
+    t.check("plain text has none to miss", run(t, "statusdump", w + "/notes.txt"), "notes.txt | Ln 1, Col 1 Tabs LF Plain text")
+    t.check("nor has a file with colours turned off (syntax.enabled = false)", run(t, "statusdump", w + "/src/main.cpp", init=("plain.lua", PLAIN)), "NORMAL src/main.cpp | Ln 1, Col 1 Spaces: 2 LF C++")
+
+
+def test_the_cursor_a_key_at_a_time(t):
+    # Where the cursor is, a key at a time (the bar made again only where it
+    # says so, when nothing else changed), and what is drawn of it.
+    setup(t)
+    w = t.path("work")
+    t.check(
+        "typed, moved and selected a frame at a time",
+        run(t, "text:x;frame;text:y;frame;key:Down;frame;key:Left;frame;key:shift+Right;frame;key:shift+Right;frame;statusdump", w + "/notes.txt"),
+        "notes.txt ● | Ln 2, Col 4 (2 selected) Tabs LF Plain text",
+    )
+    still = {"BLIT_INIT": t.write("still.lua", STILL)}
+    steps, once = t.path("steps.bmp"), t.path("once.bmp")
+    t.once("workdir:%s;frame;text:x;frame;text:y;frame;key:Down;frame;key:Left;frame;key:shift+Right;frame;key:shift+Right;frame;settle;shotnow:%s" % (w, steps), w + "/notes.txt", size="1400x700", env=still)
+    t.once("workdir:%s;text:x;text:y;key:Down;key:Left;key:shift+Right;key:shift+Right;settle;shotnow:%s" % (w, once), w + "/notes.txt", size="1400x700", env=still)
+    t.check("the bar drawn a key at a time, as drawn once at the end", filecmp.cmp(steps, once, shallow=False), True)
+
+
+def test_installing_a_grammar(t):
+    # The command that gets a grammar, with the installer blit has.
+    setup(t)
+    w = t.path("work")
+    t.check("the command, for a file with no language", run(t, "command:Install the grammar", w + "/notes.txt"), "This file has no language")
+    t.check("a language nobody knows where to get a grammar for", run(t, "command:Install the grammar", w + "/thing.wib"), "No grammar is known for Wibble")
+    t.check(
+        "one fetched (here, a curl that fails): the bottom line says how it went",
+        run(t, "command:Install the grammar;settle", w + "/thing.wob"),
+        "The Wobble grammar was not installed: could not fetch https://github.com/nobody/tree-sitter-wobble/archive/v1.tar.gz: curl: (6) Could not resolve host",
+    )
+    without = t.path("without-curl")
+    os.system('. "%s/without.sh" && without "%s" curl' % (t.here, without))
+    t.check(
+        "no curl here at all: said so",
+        run(t, "command:Install the grammar;settle", w + "/thing.wob", env={"PATH": without, "BLIT_PROGRAM_DIRS": ""}),
+        "The Wobble grammar was not installed: curl is not installed on %s" % t.machine,
+    )
+
+
+def test_a_click_on_each_part(t):
+    setup(t)
+    w = t.path("work")
+    main, notes = w + "/src/main.cpp", w + "/notes.txt"
+    t.check("Ln, Col: Go to file, for a line", run(t, "statusclick:Ln;finddump", main), "names [:] 0 of 4 :")
+    t.check("a number and Enter: that line", run(t, "statusclick:Ln;text:3;key:Return;frame;statusdump", main), "src/main.cpp | Ln 3, Col 1 Spaces: 2 LF C++ (no colours)")
+    t.check("the indentation: a list, what the file has chosen", run(t, "statusclick:Spaces;finddump", main), "pick [] 5 : Tabs >Spaces: 2 Spaces: 3 Spaces: 4 Spaces: 8")
+    t.check("tabs chosen, for the file", run(t, "statusclick:Spaces;key:Up;key:Return;frame;statusdump", main), "src/main.cpp | Ln 1, Col 1 Tabs LF C++ (no colours)")
+    t.check("CRLF chosen: the line ends made so, not saved", run(t, "statusclick:LF;key:Down;key:Return;frame;statusdump", notes), "notes.txt ● | Ln 1, Col 1 Tabs CRLF Plain text")
+    t.check(
+        "and Enter puts in the same",
+        run(t, "statusclick:LF;key:Down;key:Return;key:End;key:Return;text:new;lua:print(((blit.text(0):gsub(string.char(13), '<CR>')):gsub(string.char(10), '|')))", notes),
+        "one<CR>|new<CR>|two<CR>|three<CR>|",
+    )
+    t.check("the list then has CRLF chosen", run(t, "statusclick:LF;key:Down;key:Return;frame;statusclick:CRLF;finddump", notes), "pick [] 2 : LF >CRLF")
+    t.check("the language: getting its grammar first, then every one, this one chosen", run(t, "statusclick:C++;finddump", main), "pick [] 28 : Install the C++ grammar Plain text Assembly C >C++ CMake")
+    t.check("another chosen: for this file, and it says so", run(t, "statusclick:C++;text:python;key:Return;frame;statusdump", main), "src/main.cpp | Ln 1, Col 1 Spaces: 2 LF Python (no colours)")
+    t.check("and the scripts hear of it", run(t, "statusclick:Plain;text:lua;key:Return;frame;lua:print(blit.info(0).language)", notes), "lua")
+    got = re.sub(r"/archive/.*", "/archive/...", run(t, "statusclick:C++;key:Up;key:Up;key:Up;key:Up;key:Return;settle", main))
+    t.check("the first row gets the grammar (and first the one it builds on)", got, "The C++ grammar was not installed: needs c first: could not fetch https://github.com/tree-sitter/tree-sitter-c/archive/...")
+
+
+def test_the_title(t):
+    setup(t)
+    main = t.path("work/src/main.cpp")
+    t.check("the file, and the project folder", run(t, "title", main), "main.cpp — blit (~/work)")
+    t.check("with a dot while it has unsaved changes", run(t, "text:x;title", main), "● main.cpp — blit (~/work)")
+    t.check("no project folder yet: the one the file would open at", run(t, "title", main, folder=False), "main.cpp — blit (~/work/src)")
+    t.check("the start screen", run(t, "title"), "blit (~/work)")

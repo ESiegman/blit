@@ -422,7 +422,7 @@ endif()
 
 if(BLIT_DEV)
   # The editor's benchmark and screenshot modes.
-  target_sources(blit PRIVATE src/appbench.cpp)
+  target_sources(blit PRIVATE src/appbench.cpp src/appdrive.cpp)
 
   # Random edits checked against a plain std::string model, and unit tests.
   add_executable(blit_fuzz tests/fuzz_buffer.cpp src/tree.cpp src/git.cpp src/instance.cpp src/folds.cpp src/tests.cpp src/snippet.cpp src/asm.cpp src/notebook.cpp src/nbview.cpp src/markdown.cpp src/history.cpp src/fsio.cpp src/wrap.cpp src/dap.cpp src/look.cpp src/raster.cpp src/diagram.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp)
@@ -454,6 +454,13 @@ if(BLIT_DEV)
 
   enable_testing()
   add_test(NAME fuzz COMMAND blit_fuzz 100 600)
+  # A suite of tests/drive/ (Python, driving blit --drive): run by
+  # tests/drive/run.py, 77 when it could not run here.
+  find_program(BLIT_PYTHON NAMES python3 REQUIRED)
+  function(blit_drive_test name)
+    add_test(NAME ${name} COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/drive/run.py ${name} $<TARGET_FILE:blit>)
+    set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
+  endfunction()
   if(NOT WIN32)
     # Tabs and splits through scripted mouse and key events (skipped where
     # the default font's cell size is not the one its positions assume).
@@ -479,7 +486,7 @@ if(BLIT_DEV)
     # Dev containers, with a stand-in for docker.
     add_test(NAME container COMMAND sh ${CMAKE_SOURCE_DIR}/tests/container.sh $<TARGET_FILE:blit>)
     # The status bar's parts and clicks, a language with no colours, the window's title.
-    add_test(NAME status COMMAND sh ${CMAKE_SOURCE_DIR}/tests/status.sh $<TARGET_FILE:blit>)
+    blit_drive_test(status)
     # Which language a file is, what init.lua says of languages, and the ones built in.
     add_test(NAME langs COMMAND sh ${CMAKE_SOURCE_DIR}/tests/langs.sh $<TARGET_FILE:blit>)
     add_test(NAME find COMMAND sh ${CMAKE_SOURCE_DIR}/tests/find.sh $<TARGET_FILE:blit>)

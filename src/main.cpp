@@ -179,6 +179,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--scale")) opt.scale = static_cast<float>(std::atof(value()));
         else if (!std::strcmp(a, "--shot")) opt.shot = value();
         else if (!std::strcmp(a, "--script")) opt.script = value();
+        else if (!std::strcmp(a, "--drive")) opt.drive = true;
         else if (!std::strcmp(a, "--select-all")) opt.select_all = true;
         else if (!std::strcmp(a, "--frames-in-flight")) opt.frames_in_flight = std::atoi(value());
         else if (!std::strcmp(a, "--present")) opt.present = value();
@@ -227,7 +228,7 @@ int main(int argc, char** argv) {
     // run is one of the tools (or a test, or asked to be a blit of its own).
     bool tool = opt.info || opt.list_grammars || !opt.install.empty();
 #if BLIT_DEV
-    tool = tool || opt.off_w > 0 || opt.bench || opt.shot || opt.script;
+    tool = tool || opt.off_w > 0 || opt.bench || opt.shot || opt.script || opt.drive;
 #endif
     if (!tool && !alone) {
         blit::InstanceAsk ask;

@@ -2536,4 +2536,20 @@ void App::term_lines_tab() {
     dirty_ = true;
 }
 
+// For the tests' driver: a terminal tab's screen, as JSON members (its
+// size, its rows as text), after a comma.
+std::string App::term_state_json(const Doc& d) {
+    std::string out;
+    if (!d.term) return out;
+    std::lock_guard lock(d.term->mu);
+    const Term& t = d.term->term;
+    out += ",\"size\":\"" + std::to_string(t.rows()) + "x" + std::to_string(t.cols()) + "\",\"rows\":[";
+    for (u32 r = 0; r < t.rows(); ++r) {
+        if (r) out += ',';
+        json::quote(out, t.row_text(r));
+    }
+    out += ']';
+    return out;
+}
+
 }  // namespace blit

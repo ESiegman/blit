@@ -1,0 +1,230 @@
+"""blit driven by the tests: `blit --offscreen WxH --drive` (src/appdrive.cpp).
+
+A test is a function `test_NAME(t)` in a suite (tests/drive/SUITE.py); t is a
+Test: a folder of its own, blit's environment for it, the blits it starts
+(each a Blit, ended with the test), and its checks. tests/drive/run.py runs a
+suite. The standard library only, and Python 3.9 (macOS's own).
+
+    def test_echo(t):
+        b = t.blit("a.txt", size="1200x700")
+        b("term;frame;termwait:$;text:echo hi;key:Return;termwait:hi;termlast:$")
+        t.check("echo", b.one("termdump"), "$ echo hi|hi|$ @2,2 18x74")
+
+A command answers with the lines blit printed while it ran; on a failure the
+whole of what each blit was told and said is printed after it.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # tests/
+
+
+class Skip(Exception):
+    """A test that cannot run here, and why (a tool not installed)."""
+
+
+class Failed(Exception):
+    """blit gave no answer, or ended."""
+
+
+class Blit:
+    """One blit, driven: each call runs a script of run_script's verbs."""
+
+    def __init__(self, test, binary, args, env, cwd, size, timeout):
+        self.test = test
+        self.timeout = timeout
+        self.transcript = []  # (what was sent, what came back), in order
+        cmd = [binary, "--offscreen", size, "--drive"] + list(args)
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, cwd=cwd, text=True, bufsize=1)
+        ready = self._read()
+        if not ready.get("ready"):
+            raise Failed("blit did not start: %r" % ready)
+        self.started = ready.get("log", [])  # what it printed as it started (init.lua's lines, warnings)
+        self.transcript.append(({"started": True}, ready))
+
+    def _read(self):
+        line = self.proc.stdout.readline()
+        if not line:
+            code = self.proc.poll()
+            raise Failed("blit ended (exit %s)" % code)
+        return json.loads(line)
+
+    def _send(self, obj):
+        if self.proc.poll() is not None:
+            raise Failed("blit has ended (exit %s)" % self.proc.returncode)
+        self.proc.stdin.write(json.dumps(obj) + "\n")
+        self.proc.stdin.flush()
+        answer = self._read()
+        self.transcript.append((obj, answer))
+        return answer
+
+    def __call__(self, script):
+        """Runs a script ("verb:arg;verb:arg"): the lines it printed."""
+        a = self._send({"script": script})
+        if "error" in a:
+            raise Failed(a["error"])
+        return a.get("out", [])
+
+    def do(self, verb, arg=None):
+        o = {"do": verb}
+        if arg is not None:
+            o["arg"] = arg
+        return self._send(o).get("out", [])
+
+    def one(self, script, sep="|"):
+        """The script's lines joined by sep (as a shell suite's `tr '\\n' '|'`), "" for none."""
+        return sep.join(self(script))
+
+    def last(self, script):
+        """The last line the script printed ("" for none)."""
+        out = self(script)
+        return out[-1] if out else ""
+
+    def state(self):
+        return self._send({"state": True})["state"]
+
+    def settle(self, ms=20000):
+        """The main loop run until nothing is busy: what still is, if it was not."""
+        out = self.do("settle", str(ms))
+        return [l for l in out if l.startswith("settle:")]
+
+    def close(self):
+        if self.proc.poll() is None:
+            try:
+                self.proc.stdin.write(json.dumps({"quit": True}) + "\n")
+                self.proc.stdin.flush()
+                self.proc.wait(timeout=20)
+            except Exception:
+                self.proc.kill()
+                self.proc.wait()
+
+    def told(self):
+        """The transcript, for a failure's report."""
+        out = []
+        for sent, answer in self.transcript:
+            out.append("    > %s" % json.dumps(sent))
+            for k in ("log", "out"):
+                for l in answer.get(k, []):
+                    out.append("      %s %s" % ("." if k == "log" else "|", l))
+            if "error" in answer:
+                out.append("      ! %s" % answer["error"])
+        return "\n".join(out)
+
+
+class Test:
+    """What a test is given: its folder, blit's environment, its checks."""
+
+    def __init__(self, suite, name, binary, printing):
+        self.suite = suite
+        self.name = name
+        self.binary = binary
+        self.printing = printing
+        self.here = HERE
+        self.dir = os.path.realpath(tempfile.mkdtemp(prefix="blit-%s-" % suite))
+        self.failures = []
+        self.blits = []
+        self.mac = sys.platform == "darwin"
+        self.machine = "this Mac" if self.mac else "this machine"
+        self.write("init.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n")
+        self.env = dict(os.environ)
+        self.env.update(
+            {
+                "BLIT_INIT": self.path("init.lua"),
+                "BLIT_RECENT_FILE": self.path("recent"),
+                "BLIT_CACHE_DIR": self.path("cache"),
+                "BLIT_APPEARANCE": "dark",
+                "BLIT_CELL": "16x31",
+            }
+        )
+
+    def path(self, *parts):
+        return os.path.join(self.dir, *parts)
+
+    def write(self, rel, text, mode=None):
+        p = self.path(rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w" if isinstance(text, str) else "wb") as f:
+            f.write(text)
+        if mode is not None:
+            os.chmod(p, mode)
+        return p
+
+    def init(self, lua):
+        """blit's init.lua for this test's blits (its default turns the language servers and git off)."""
+        self.write("init.lua", lua)
+
+    def blit(self, *files, size="1200x700", env=None, cwd=None, args=(), timeout=120):
+        """A blit for this test, with these files: ended with the test."""
+        e = dict(self.env)
+        if env:
+            for k, v in env.items():
+                if v is None:
+                    e.pop(k, None)
+                else:
+                    e[k] = v
+        b = Blit(self, self.binary, list(args) + [str(f) for f in files], e, cwd or self.dir, size, timeout)
+        self.blits.append(b)
+        return b
+
+    def once(self, script, *files, **kw):
+        """A blit started, the script run, the blit ended: every line it
+        printed, in order (as it started, then the script's), as a shell
+        suite's run of --script had them."""
+        b = self.blit(*files, **kw)
+        try:
+            a = b._send({"script": script})
+            if "error" in a:
+                raise Failed(a["error"])
+            return b.started + a.get("log", []) + a.get("out", [])
+        finally:
+            b.close()
+
+    def check(self, what, got, want):
+        if self.printing:
+            print("%s\n    %s" % (what, got))
+            return
+        if got != want:
+            self.failures.append((what, want, got))
+
+    def skip(self, why):
+        raise Skip(why)
+
+    def tool(self, *names):
+        """The first of these programs on the PATH, else the test is skipped."""
+        for n in names:
+            p = shutil.which(n)
+            if p:
+                return p
+        raise Skip("%s not installed on %s" % (" or ".join(names), self.machine))
+
+    def end(self):
+        for b in self.blits:
+            b.close()
+
+    def report(self):
+        out = []
+        for what, want, got in self.failures:
+            out.append("FAIL: %s: %s\n    expected %s\n    got      %s" % (self.name, what, want, got))
+        if self.failures:
+            for k, b in enumerate(self.blits):
+                out.append("  blit %d was told and said:\n%s" % (k + 1, b.told()))
+        return "\n".join(out)
+
+    def remove(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+def wait_for(cond, seconds=10, step=0.02):
+    """For a test's own helpers (a fake device's file there): True once cond is, False at the limit."""
+    end = time.time() + seconds
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(step)
+    return cond()
