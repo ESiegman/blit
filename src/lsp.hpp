@@ -313,6 +313,7 @@ public:
     bool attached() const;  // a server for it (or, after release(), the one it had)
     bool idle() const;      // that server, with no document in front
     bool ready() const;
+    bool diagnosed() const;  // its server's diagnostics are in for its text as it is now (the tests' diagwait)
     const std::string& server_name() const;
     const std::string& root() const;
     const std::string& path() const;  // the document's full path

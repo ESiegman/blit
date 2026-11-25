@@ -1,0 +1,245 @@
+"""Modal editing through the real event handlers: key presses and typed text
+as the window system delivers them, then where that leaves things. (What
+each Vim command does to a text is tested key by key in tests/fuzz_buffer.cpp;
+this is about the wiring: which keys reach Vim, and what the application
+does when Vim asks it to save, close, split.)
+"""
+
+import os
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.syntax.grammars.systemverilog = { extensions = { \"sv\" } }\n"
+
+
+def fresh(t):
+    """The files, as they were before any run changed them."""
+    t.write("a.txt", "hello world\nsecond line\n    third\n")
+    t.write("b.txt", "other\n")
+    t.write("c.c", "int x;\n    int y;\n")
+    t.write("d.py", "x = 1\n")
+    t.write("e.txt", "a.b axb [a.b]\n")
+    t.write("f.txt", "a" * 40 + " b\n")
+    t.write("n.txt", "".join("line %d\n" % i for i in range(1, 301)))
+
+
+def setup(t):
+    t.init(INIT)
+
+
+def lines(t, script, file=None, **kw):
+    """Every line a run of the script printed, on fresh files."""
+    fresh(t)
+    return t.once(script, file or t.path("a.txt"), size="1200x700", **kw)
+
+
+def run(t, script):
+    """The last line the script prints (vimdump or dump)."""
+    out = lines(t, script)
+    return out[-1] if out else ""
+
+
+def head(t, rel, n=1):
+    with open(t.path(rel)) as f:
+        return f.read().split("\n")[:n]
+
+
+def test_normal_insert_visual(t):
+    setup(t)
+    d = t.dir
+    t.check("it starts in Normal mode, on the first character", run(t, "frame;vimdump"), "NORMAL |  | 1:1 | hello world")
+    t.check("a typed character is a command, not text", run(t, "frame;text:x;vimdump"), "NORMAL |  | 1:1 | ello world")
+    t.check("i, and typing types", run(t, "frame;text:w;text:i;text:big ;vimdump"), "INSERT | -- INSERT -- | 1:11 | hello big world")
+    t.check("Esc is back to Normal mode, one character back", run(t, "frame;text:w;text:i;text:big ;key:Escape;vimdump"), "NORMAL |  | 1:10 | hello big world")
+    t.check("Return in Insert mode makes a line; k moves up", run(t, "frame;text:A;text:!;key:Return;text:new;key:Escape;text:k;vimdump"), "NORMAL |  | 1:3 | hello world!")
+    t.check("Backspace and the arrows in Insert mode", run(t, "frame;text:i;text:ab;key:Backspace;key:Left;text:X;key:Escape;vimdump"), "NORMAL |  | 1:1 | Xahello world")
+    t.check("the arrow keys move in Normal mode; dd keeps the column", run(t, "frame;key:Down;key:Right;key:Right;text:d;text:d;vimdump"), "NORMAL |  | 2:3 |     third")
+    t.check("Cmd+Z undoes", run(t, "frame;text:d;text:d;key:cmd+Z;vimdump"), "NORMAL |  | 1:1 | hello world")
+    t.check("Visual mode", run(t, "frame;text:v;text:e;vimdump"), "VISUAL | -- VISUAL -- | 1:5 | hello world")
+    t.check("and an operator on it", run(t, "frame;text:v;text:e;text:d;vimdump"), "NORMAL |  | 1:1 |  world")
+    t.check("a click puts the cursor on a character", run(t, "frame;click:200,90,1;release;text:x;vimdump"), "NORMAL |  | 3:8 |     thir")
+    t.check("a double click selects a word: Visual mode", run(t, "frame;click:60,45,2;release;vimdump"), "VISUAL | -- VISUAL -- | 1:5 | hello world")
+    t.check("a search being typed shows on the bottom line and moves the cursor", run(t, "frame;text:/;text:lin;vimdump"), "COMMAND | /lin | 2:8 | second line")
+    t.check("Return keeps it; n wraps round to it again", run(t, "frame;text:/;text:lin;key:Return;text:n;vimdump"), "NORMAL | search hit BOTTOM, continuing at TOP | 2:8 | second line")
+    t.check("Esc gives it up", run(t, "frame;text:/;text:lin;key:Escape;vimdump"), "NORMAL |  | 1:1 | hello world")
+    t.check("Cmd+F: / with the word under the cursor on it, selected", run(t, "frame;text:j;text:w;keyof:Find in this file;vimdump"), "COMMAND | /[line] | 2:8 | second line")
+    t.check("what is typed takes its place", run(t, "frame;text:j;text:w;keyof:Find in this file;text:th;vimdump"), "COMMAND | /th | 3:5 |     third")
+    t.check("Backspace clears it, and the line stays open", run(t, "frame;text:j;text:w;keyof:Find in this file;key:Backspace;vimdump"), "COMMAND | / | 2:8 | second line")
+    t.check("an arrow keeps it, to be typed onto", run(t, "frame;text:j;text:w;keyof:Find in this file;key:Right;text:s;vimdump"), "COMMAND | /lines | 2:8 | second line")
+    t.check("from Visual mode it is what is selected; Enter looks for it", run(t, "frame;text:v;text:e;keyof:Find in this file;key:Return;vimdump"), "NORMAL | search hit BOTTOM, continuing at TOP | 1:1 | hello world")
+    t.check("as it stands: a dot in it is a dot (it is put there as \\.)", run(t, "frame;open:%s/e.txt;text:v;text:2;text:l;keyof:Find in this file;key:Return;vimdump" % d), "NORMAL |  | 1:10 | a.b axb [a.b]")
+    t.check("the pattern Cmd+F puts there", run(t, "frame;open:%s/e.txt;text:v;text:2;text:l;keyof:Find in this file;vimdump" % d), r"COMMAND | /[a\.b] | 1:10 | a.b axb [a.b]")
+    t.check("a regular expression", run(t, r"frame;text:/;text:s\w\+d;key:Return;vimdump"), "NORMAL |  | 2:1 | second line")
+    t.check(":s with groups", run(t, r"frame;text::;text:%s/\(\w\+\) \(\w\+\)/\2 \1/;key:Return;text:g;text:g;vimdump"), "NORMAL |  | 1:1 | world hello")
+    t.check("a back-reference", run(t, r"frame;text:/;text:\(l\)\1;key:Return;vimdump"), "NORMAL |  | 1:3 | hello world")
+    t.check(":s with a look-behind", run(t, r"frame;text::;text:s/\(hello \)\@<=world/there/;key:Return;vimdump"), "NORMAL |  | 1:1 | hello there")
+    t.check(
+        "a pattern that takes the backtracker too long says so",
+        run(t, r"frame;open:%s/f.txt;text:/;text:\(a*\)*\1b;key:Return;vimdump" % d),
+        "NORMAL | E363: The pattern took too long here and was stopped (back-references and look-around are tried one way at a time) | 1:1 | aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b",
+    )
+    t.check("Cmd+Option+F, with modes too: replaced, in one step", run(t, "frame;key:cmd+alt+F;text:o;key:Tab;text:0;key:cmd+Return;vimdump"), "NORMAL | Replaced 3 matches | 1:5 | hell0 w0rld")
+    t.check("and u takes all of it back", run(t, "frame;key:cmd+alt+F;text:o;key:Tab;text:0;key:cmd+Return;key:Escape;text:u;vimdump"), "NORMAL |  | 1:5 | hello world")
+    t.check(":3 goes to line 3, in the same column", run(t, "frame;text::;text:3;key:Return;vimdump"), "NORMAL |  | 3:1 |     third")
+    t.check(":%s", run(t, "frame;text::;text:%s/o/0/g;key:Return;vimdump"), "NORMAL | 3 substitutions on 2 lines | 2:1 | sec0nd line")
+    t.check("an unknown command says so", run(t, "frame;text::;text:bogus;key:Return;vimdump"), "NORMAL | E492: Not an editor command: bogus | 1:1 | hello world")
+    t.check("Ctrl-V: Visual Block mode", run(t, "frame;key:ctrl+V;text:j;text:l;vimdump"), "V-BLOCK | -- VISUAL BLOCK -- | 2:2 | second line")
+    t.check("and an operator on the rectangle", run(t, "frame;key:ctrl+V;text:j;text:l;text:d;text:j;vimdump"), "NORMAL |  | 2:1 | cond line")
+    t.check("I in a block types on every line of it", run(t, "frame;key:ctrl+V;text:j;text:I;text:# ;key:Escape;text:j;vimdump"), "NORMAL |  | 2:1 | # second line")
+    t.check("Ctrl-O goes back to where a long move started", run(t, "frame;text:G;key:ctrl+O;vimdump"), "NORMAL |  | 1:1 | hello world")
+    t.check("and Tab (Ctrl-I) forward again", run(t, "frame;text:G;key:ctrl+O;key:Tab;vimdump"), "NORMAL |  | 3:1 |     third")
+
+
+def test_the_daily_commands_keys(t):
+    # The daily commands' keys in Normal mode (g and a capital Vim leaves
+    # free), named in the command search beside the commands they run.
+    setup(t)
+    d = t.dir
+    t.check("gS: stage the change at the cursor", run(t, "frame;key:cmd+shift+p;text:stage the change at;finddump"), "commands [stage the change at] 2 : >Git: Stage the change at the cursor (gS) Git: Unstage the change at the cursor")
+    t.check("gL: the file's history", run(t, "frame;key:cmd+shift+p;text:the file's history;finddump"), "commands [the file's history] 2 : >Show the file's local history Git: The file's history (gL)")
+    import re
+
+    got = run(t, "frame;key:cmd+shift+p;text:run the tests;finddump")
+    got = re.sub(r" Run the failed.*", "", re.sub(r" [0-9]* : >", " : >", got, count=1), count=1)
+    t.check("gX: run the tests", got, "commands [run the tests] : >Run the tests (gX)")
+    t.check("gC: reconnect", run(t, "frame;key:cmd+shift+p;text:reconnect;finddump"), "commands [reconnect] 1 : >Reconnect to the servers that dropped (gC)")
+    t.check("with nothing to stage, no history, no tests and no server, nothing moves", run(t, "frame;vim:gSgLgXgC;vimdump"), "NORMAL |  | 1:1 | hello world")
+    t.check("the jump list is kept while another file is in front", run(t, "frame;text:G;open:%s/b.txt;key:cmd+1;key:ctrl+O;vimdump" % d), "NORMAL |  | 1:1 | hello world")
+    t.check("a mark stays with its line when lines are added above", run(t, "frame;text:j;text:m;text:a;text:g;text:g;text:O;text:new;key:Escape;text:G;text:';text:a;vimdump"), "NORMAL |  | 3:1 | second line")
+    t.check("Ctrl-T in Insert mode indents the line", run(t, "frame;text:i;key:ctrl+T;text:x;key:Escape;vimdump"), "NORMAL |  | 1:5 |     xhello world")
+    t.check("Tab in Insert mode puts in the file's indentation: spaces to the next level", run(t, "frame;open:%s/d.py;text:o;key:Tab;text:y;key:Tab;text:z;key:Escape;vimdump" % d), "NORMAL |  | 2:9 |     y   z")
+    t.check("and in Replace mode Backspace takes it back out", run(t, "frame;text:l;text:R;key:Tab;text:X;key:Backspace;key:Backspace;key:Backspace;key:Backspace;key:Escape;vimdump"), "NORMAL |  | 1:1 | hello world")
+
+
+def typed(t, rel, script):
+    """The file after the script and a save, its lines joined by "|" (a tab shown as ">")."""
+    fresh(t)
+    t.write("m.sv", "module m;\nendmodule\n")
+    t.write("l.lua", "if x then\nend\n")
+    t.once("frame;%s;save" % script, t.path(rel), size="1200x700")
+    with open(t.path(rel)) as f:
+        return f.read().replace("\t", ">").replace("\n", "|")
+
+
+def test_indentation_as_typed(t):
+    setup(t)
+    t.check(
+        "Python: Enter after a colon goes a level in, after return a level out; else and ] go out",
+        typed(t, "d.py", "text:o;text:def f(rows):;key:Return;text:for r in rows:  # each;key:Return;text:if r:;key:Return;text:return 1;key:Return;text:else:;key:Return;text:pass;key:Return;text:y = [;key:Return;text:1,;key:Return;text:];key:Escape"),
+        "x = 1|def f(rows):|    for r in rows:  # each|        if r:|            return 1|        else:|            pass|        y = [|            1,|        ]|",
+    )
+    t.check("C: after { a level in, } a level out; o goes in as Enter does", typed(t, "c.c", "text:o;text:if (x) {;key:Return;text:y();key:Return;text:};key:Escape;text:k;text:o;text:z;key:Escape"), "int x;|if (x) {|    y()|    z|}|    int y;|")
+    t.check("blanks typed in front of a closer stay", typed(t, "c.c", "text:o;text:};key:Escape;text:I;text:  ;key:Escape"), "int x;|  }|    int y;|")
+    t.check(
+        "Lua: then, do and function open; end closes (Enter after it, or Esc)",
+        typed(t, "l.lua", "text:o;text:for i = 1, 3 do;key:Return;text:f(i);key:Return;text:end;key:Return;text:g = function();key:Return;text:return 1;key:Return;text:end;key:Escape"),
+        "if x then|>for i = 1, 3 do|>>f(i)|>end|>g = function()|>>return 1|>end|end|",
+    )
+    t.check(
+        "Lua: a function closed on its line, or in a string, opens nothing",
+        typed(
+            t,
+            "l.lua",
+            'text:o;text:table.sort(t, function(a, b) return a < b end);key:Return;text:blit.map("n", "x", function() blit.feed("y") end);key:Return;text:print("no function here");key:Return;text:if ok then f(function() g() end);key:Return;text:h();key:Escape',
+        ),
+        'if x then|>table.sort(t, function(a, b) return a < b end)|>blit.map("n", "x", function() blit.feed("y") end)|>print("no function here")|>if ok then f(function() g() end)|>>h()|end|',
+    )
+    t.check(
+        "SystemVerilog: begin and case open, endcase and end close",
+        typed(t, "m.sv", "text:o;text:always_comb begin;key:Return;text:unique case (s);key:Return;text:0: y = 1;key:Return;text:endcase ;key:Return;text:end else begin;key:Return;text:y = 0;key:Return;text:end;key:Escape"),
+        "module m;|>always_comb begin|>>unique case (s)|>>>0: y = 1|>>endcase |>end else begin|>>y = 0|>end|endmodule|",
+    )
+    t.check("a language chosen for the file: its rules from then on", typed(t, "b.txt", "text:A;key:Return;key:Escape;statusclick:Plain;text:python;key:Return;text:A;text:if y:;key:Return;text:z;key:Escape"), "other|if y:|>z|")
+
+
+def test_motions_views_and_comments(t):
+    setup(t)
+    d = t.dir
+    t.check("a search as an operator's motion", run(t, "frame;text:d;text:/;text:wor;key:Return;vimdump"), "NORMAL |  | 1:1 | world")
+    t.check("a search in Visual mode moves the end of the selection", run(t, "frame;text:v;text:/;text:wor;key:Return;vimdump"), "VISUAL | -- VISUAL -- | 1:7 | hello world")
+    t.check("G keeps the column (here the end of the line), as Neovim does", run(t, "frame;text:$;text:G;vimdump"), "NORMAL |  | 3:9 |     third")
+    t.check("a search's match out of view is shown a third of the way down", run(t, "frame;open:%s/n.txt;text:/;text:line 150;key:Return;rowsdump:1" % d), "rows | line 145")
+    t.check("above the view too", run(t, "frame;open:%s/n.txt;text:G;text:?;text:line 200;key:Return;rowsdump:1" % d), "rows | line 195")
+    t.check("a move that is no jump takes the view only as far as it must", run(t, "frame;open:%s/n.txt;text:3;text:0;text:j;rowsdump:1" % d), "rows | line 14")
+    t.check("editor.scrolloff keeps lines in view past the cursor", run(t, "frame;open:%s/n.txt;lua:blit.opt.editor.scrolloff = 3;text:3;text:0;text:j;rowsdump:1" % d), "rows | line 17")
+    t.check("Backspace goes back onto the line before", run(t, "frame;text:j;key:Backspace;vimdump"), "NORMAL |  | 1:11 | hello world")
+    t.check("and Space on to the next", run(t, "frame;text:$;text: ;vimdump"), "NORMAL |  | 2:1 | second line")
+    t.check("gcc in a file with no comment markers says so", run(t, "frame;text:g;text:c;text:c;vimdump"), "NORMAL | Option 'commentstring' is empty. | 1:1 | hello world")
+    t.check("gcc in a C file", run(t, "frame;open:%s/c.c;text:g;text:c;text:c;vimdump" % d), "NORMAL |  | 1:1 | // int x;")
+    t.check("gc with a motion: the markers line up", run(t, "frame;open:%s/c.c;text:g;text:c;text:j;text:j;vimdump" % d), "NORMAL |  | 2:1 | //     int y;")
+    t.check("gc in Visual mode, in Python", run(t, "frame;open:%s/d.py;text:V;text:g;text:c;vimdump" % d), "NORMAL |  | 1:1 | # x = 1")
+    t.check("[b is the tab before", run(t, "frame;open:%s/b.txt;text:[;text:b;dump" % d), ">[a.txt* b.txt]")
+    t.check("[B the first, ]b the next", run(t, "frame;open:%s/b.txt;open:%s/c.c;text:[;text:B;text:];text:b;dump" % (d, d)), ">[a.txt b.txt* c.c]")
+    t.check("]d with no diagnostics says so", run(t, "frame;text:];text:d;vimdump"), "NORMAL | No diagnostics in this file | 1:1 | hello world")
+
+
+def test_diagnostics(t):
+    # Diagnostics, from the test language server next to the editor (it marks the words ERROR, WARN, INFO and HINT).
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    if not os.access(fake, os.X_OK):
+        t.skip("no blit_fakelsp beside blit")
+    lsp = t.write("lsp.lua", 'blit.opt.git.enabled = false\nblit.opt.lsp.servers.fake = { command = { "%s", "--utf8" }, languages = { "cpp" } }\n' % fake)
+    t.write("e.cpp", "int a;\nint b; // an ERROR here\nint c;\nint d; // and a WARN\n")
+
+    def diag(script):
+        out = t.once("ready;diagwait;frame;%s;vimdump" % script, t.path("e.cpp"), size="1200x700", env={"BLIT_INIT": lsp})
+        return out[-1] if out else ""
+
+    t.check("]d goes to the next diagnostic", diag("text:];text:d"), "NORMAL |  | 2:14 | int b; // an ERROR here")
+    t.check("and to the one after", diag("text:];text:d;text:];text:d"), "NORMAL |  | 4:17 | int d; // and a WARN")
+    t.check("going round at the end of the file (the server puts one on the first line too)", diag("text:];text:d;text:];text:d;text:];text:d"), "NORMAL |  | 1:1 | int a;")
+    t.check("and on from there", diag("text:];text:d;text:];text:d;text:];text:d;text:];text:d"), "NORMAL |  | 2:14 | int b; // an ERROR here")
+    t.check("[d goes back, round the start", diag("text:[;text:d"), "NORMAL |  | 4:17 | int d; // and a WARN")
+    t.check("]D is the last, and Ctrl-O comes back from it", diag("text:];text:D;key:ctrl+O"), "NORMAL |  | 1:1 | int a;")
+
+
+def gf(t, script, file=None):
+    """The last two lines of a run from the file's folder, joined by " ":
+    beside the file first, then the working folder; a name in neither is
+    said so. (FILE as named.)"""
+    fresh(t)
+    t.write("gf/sh/include/common.glsl", "float x;\nfloat y;\n")
+    t.write("gf/sh/a.frag", '#version 450\n#include "include/common.glsl"\n#include "missing.h"\nsh/include/common.glsl:2: here\ninclude\n')
+    os.makedirs(t.path("gf/include"), exist_ok=True)
+    out = t.once("workdir:%s;frame;%s;vimdump;dump" % (t.path("gf"), script), file or t.path("gf/sh/a.frag"), size="1200x700", cwd=t.path("gf/sh"))
+    return "".join(l + " " for l in out[-2:])
+
+
+def test_what_vim_asks_of_the_application(t):
+    setup(t)
+    d = t.dir
+    out = lines(t, "frame;text:x;text::;text:w;key:Return;vimdump")
+    t.check(":w saves", "%s / %s" % (out[-1] if out else "", head(t, "a.txt")[0]), "NORMAL |  | 1:1 | ello world / ello world")
+    out = lines(t, "frame;text:x;text::;text:w|noh;key:Return;vimdump;tabsdump")
+    got = "".join(l + " " for l in out[-2:]) + "/ %s %d" % (head(t, "a.txt")[0], sum("noh" in n for n in os.listdir(d)))
+    t.check(":w|noh writes nothing: | is refused, not taken into the name", got, "NORMAL | E488: Trailing characters: |noh | 1:1 | ello world a.txt / hello world 0")
+    t.check("nor is what follows it left out without a word", run(t, "frame;text:x;text::;text:noh|w;key:Return;vimdump"), "NORMAL | E488: Trailing characters: |w | 1:1 | ello world")
+    t.check(":s with | after its flags runs neither", run(t, "frame;text::;text:s/l/L/g|s/o/0/g;key:Return;vimdump"), "NORMAL | E488: Trailing characters: |s/o/0/g | 1:1 | hello world")
+    t.check("while | inside the pattern is the pattern's", run(t, r"frame;text::;text:s/x\|w/0/;key:Return;vimdump"), "NORMAL |  | 1:1 | hello 0orld")
+    out = lines(t, "frame;text:x;text:j;text::;text:e!;key:Return;text:k;vimdump;tabsdump;statusdump")
+    t.check(":e! reads the file again, its changes dropped (no new tab)", " ".join(l[:40] for l in out[-3:]).rstrip(" "), "NORMAL |  | 1:1 | hello world a.txt NORMAL a.txt | Ln 1, Col 1 Spaces: 4 LF")
+    t.check(":e opens a file in a tab", run(t, "frame;text::;text:e b.txt;key:Return;dump"), ">[a.txt b.txt*]")
+    t.check("gf on a quoted include: the file beside the one it is in", gf(t, "text:j;text:$;text:h;text:h;text:gf"), "NORMAL |  | 1:1 | float x; >[a.frag common.glsl*] ")
+    t.check("a name found nowhere is said so, and no tab is opened", gf(t, "text:j;text:j;text:$;text:h;text:h;text:gf"), 'NORMAL | No file missing.h | 3:18 | #include "missing.h" >[a.frag*] ')
+    t.check("nor for a folder (include is one, in the working folder)", gf(t, "text:G;text:gf"), "NORMAL | No file include | 5:1 | include >[a.frag*] ")
+    t.check("path:line, from the working folder, at that line", gf(t, "text:4;text:G;text:gf"), "NORMAL |  | 2:1 | float y; >[a.frag common.glsl*] ")
+    t.check(":e in a folder that is not there says so", gf(t, "text::;text:e /nonexistent/dir/x.c;key:Return"), "NORMAL | No file /nonexistent/dir/x.c | 1:1 | #version 450 >[a.frag*] ")
+    t.check("and beside it when it was named from its own folder (blit a.frag)", gf(t, "text:j;text:$;text:h;text:h;text:gf", "a.frag"), "NORMAL |  | 1:1 | float x; >[a.frag common.glsl*] ")
+    t.check("gT goes to the tab before", run(t, "frame;text::;text:e b.txt;key:Return;text:g;text:T;dump"), ">[a.txt* b.txt]")
+    t.check(":q closes the tab", run(t, "frame;text::;text:e b.txt;key:Return;text::;text:q;key:Return;dump"), ">[a.txt*]")
+    t.check(":q! closes without asking; the last tab leaves a new file", run(t, "frame;text:x;text::;text:q!;key:Return;dump"), ">[untitled*]")
+    t.check("Ctrl-W v splits", run(t, "frame;key:ctrl+W;text:v;dump"), "H([a.txt*] | >[untitled*])0.50")
+    t.check("Ctrl-W h gives the keyboard to the split on the left", run(t, "frame;key:ctrl+W;text:v;key:ctrl+W;text:h;dump"), "H(>[a.txt*] | [untitled*])0.50")
+    t.check("Ctrl-W s splits below, Ctrl-W c closes it again", run(t, "frame;key:ctrl+W;text:s;key:ctrl+W;text:c;dump"), ">[a.txt*]")
+    t.check("in Insert mode Ctrl-W deletes a word, and v and h are letters", run(t, "frame;text:i;text:typed;key:ctrl+W;text:v;key:ctrl+W;text:h;vimdump"), "INSERT | -- INSERT -- | 1:2 | hhello world")
+    t.check("another file comes to the front: Normal mode there", run(t, "frame;text:i;text:abc;open:%s/b.txt;text:x;vimdump" % d), "NORMAL |  | 1:1 | ther")
+    t.check("and the one left behind was left in Normal mode too", run(t, "frame;text:i;text:abc;open:%s/b.txt;key:cmd+1;vimdump" % d), "NORMAL |  | 1:3 | abchello world")
+
+
+def test_with_modal_off(t):
+    # With modal off it is the editor it was.
+    setup(t)
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\n")
+    out = lines(t, "frame;text:x;key:End;text:!;save")
+    t.check("modal = false: typing types", (out[-1] if out else "") + head(t, "a.txt")[0], "xhello world!")
+    out = lines(t, "frame;key:Tab;text:x;key:Down;key:Down;key:Home;key:Tab;save")
+    t.check("modal = false: Tab puts in the file's indentation too", (out[-1] if out else "") + "".join(l + "|" for l in head(t, "a.txt", 3)), "    xhello world|second line|        third|")

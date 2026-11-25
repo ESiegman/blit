@@ -470,7 +470,7 @@ if(BLIT_DEV)
     add_test(NAME git COMMAND sh ${CMAKE_SOURCE_DIR}/tests/git.sh $<TARGET_FILE:blit>)
     set_tests_properties(git PROPERTIES SKIP_RETURN_CODE 77)
     # Modal editing through the real event handlers.
-    add_test(NAME modal COMMAND sh ${CMAKE_SOURCE_DIR}/tests/modal.sh $<TARGET_FILE:blit>)
+    blit_drive_test(modal)
     # Language servers through the editor, against the test server beside it.
     add_test(NAME lsp COMMAND sh ${CMAKE_SOURCE_DIR}/tests/lsp.sh $<TARGET_FILE:blit>)
     add_test(NAME look COMMAND sh ${CMAKE_SOURCE_DIR}/tests/look.sh $<TARGET_FILE:blit>)

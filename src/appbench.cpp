@@ -676,6 +676,7 @@ int App::run_bench() {
 //                          later rows) and change mark (+ added, ~ changed, - lines taken out, . neither)
 //   pan:DX,DY              a touchpad stroke; step:MS lets MS milliseconds of scrolling pass
 //   ready                  wait for the language server to be up (10 s at most)
+//   diagwait               wait for the file in front's diagnostics from its server, for its text as it is now (10 s at most)
 //   diag                   wait for the server's next set of diagnostics (10 s at most)
 //   wait:MS                let MS milliseconds pass, taking in whatever the server sends
 //   lspsettle              wait until every tab that can have a server has one that is up, and the servers
@@ -764,6 +765,15 @@ void App::run_script(const char* script) {
                         return lsp_.diagnostics_generation() != gen || !lsp_.attached();
                     },
                     10'000);
+            sync_lsp();
+        } else if (verb == "diagwait") {  // the file in front has its server's diagnostics for its text as it is now (10 s at most)
+            // (diag waits for the next set after it starts: one that came
+            // in already, while ready waited, is not waited for again.)
+            if (lsp_pending_) {
+                lsp_pending_ = false;
+                start_lsp();
+            }
+            if (!settle_until([&] { return lsp_.diagnosed() || !lsp_.attached(); }, 10'000)) std::fprintf(stderr, "diagwait: no diagnostics\n");
             sync_lsp();
         } else if (verb == "lspsettle") {
             // (The servers say nothing of being done: until they have started
