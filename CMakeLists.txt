@@ -520,7 +520,7 @@ if(BLIT_DEV)
     # notebook's 20 MB of output go by time: run alone, they are not slowed
     # by another suite on a busy machine.)
     set_tests_properties(profile term notebook PROPERTIES RUN_SERIAL TRUE)
-    add_test(NAME keys COMMAND sh ${CMAKE_SOURCE_DIR}/tests/keys.sh $<TARGET_FILE:blit>)
+    blit_drive_test(keys)
     add_test(NAME debug COMMAND sh ${CMAKE_SOURCE_DIR}/tests/debug.sh $<TARGET_FILE:blit>)
     # The probe and port picker: USB devices named, the board object written, here and on another machine.
     add_test(NAME probes COMMAND sh ${CMAKE_SOURCE_DIR}/tests/probes.sh $<TARGET_FILE:blit>)
