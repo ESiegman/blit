@@ -1069,14 +1069,21 @@ void App::run_script(const char* script) {
             SDL_Event ev{};
             ev.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
             handle_event(ev);
-        } else if (verb == "remoteback") {  // every connection up again, made again by itself (30 s at most)
+        } else if (verb == "remoteback") {  // remoteback[:MS], every connection up again, made again by itself (30 s at most, or MS where how soon is what is tested)
             auto all = [] {
                 for (const std::shared_ptr<Remote>& r : Remote::all())
                     if (r->state() != Remote::kReady) return false;
                 return true;
             };
-            if (!settle_until(all, 30'000)) std::fprintf(stderr, "remoteback: not back\n");
+            if (!settle_until(all, arg.empty() ? 30'000 : static_cast<u64>(std::atoll(arg.c_str())))) std::fprintf(stderr, "remoteback: not back\n");
             remote_sync();
+        } else if (verb == "remoteworking") {  // a program an agent there keeps is working (a job in front of a terminal's shell), as quitting would count it (10 s at most)
+            auto working = [] {
+                for (const std::shared_ptr<Remote>& r : Remote::all())
+                    if (r->working() > 0) return true;
+                return false;
+            };
+            if (!settle_until(working, 10'000)) std::fprintf(stderr, "remoteworking: nothing working there\n");
         } else if (verb == "remotelost") {  // a connection has been seen to go (10 s at most): what it went with is told
             // (Watched, not waited for with the main loop: the loop would ask
             // for the connection again as it saw it gone.)
