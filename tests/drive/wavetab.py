@@ -1,0 +1,886 @@
+"""The wave tab (src/appwave.cpp, waveview.cpp, wavetile.cpp): a .vcd opened
+shows its waves, not its text. On the real dumps in tests/wave (Icarus,
+Verilator, pyvcd; tests/wave/*.txt say what made each): the rows a dump
+starts with, values at the cursor in each radix (names given to values,
+fixed point, float), the keys (pan, zoom, fit, rows, next change,
+markers with deltas, a stretch chosen and zoomed to, a bus opened into its
+bits, groups, removing and undoing), the picker that adds a signal, the
+commands in Command search, the view kept in .blit/waves and brought back
+(rows whose signals the dump has not got left out), the tiles painted and
+their pixels where colour matters (x, z, a busy band, a high line), a dump
+over timeline.max_mb, one that cannot be read, dumps on another
+machine (tests/fake-ssh.sh stands in for ssh): one fetched whole, one too
+large to be yet, an ILA capture's CSV told from another .csv there; and
+ILA captures (Vivado's, of a Basys 3), as VCD and as CSV: their samples,
+radixes (ASCII and values given names too), triggers and windows; and
+times in a terminal (as Icarus and Verilator print them) Cmd+clicked into
+the cursor.
+
+As they change: a dump written again (a rerun) read
+again with the view kept, here and there; one still being written
+followed as it grows, live only while its tab is on show and the file
+changes, drawn at most 30 times a second, nothing drawn while idle; an
+FST still being written said, and read once closed.
+"""
+
+import glob
+import os
+import re
+import shutil
+import subprocess
+
+PLAIN = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+
+
+def J(lines):
+    return " ;; ".join(lines)
+
+
+def setup(t):
+    """The dumps, the captures and the logs of tests/wave in work/: its path."""
+    w = t.path("work")
+    os.makedirs(w, exist_ok=True)
+    for pat in ("*.vcd", "*.csv", "*.log"):
+        for f in glob.glob(os.path.join(t.here, "wave", pat)):
+            shutil.copy(f, w)
+    return w
+
+
+def fresh(t):
+    """No view kept of any dump."""
+    shutil.rmtree(t.path("work", ".blit"), ignore_errors=True)
+
+
+def run(t, size, script, file, keep=False, env=None):
+    """What the run printed, a line each (the test's folder written ~). Each
+    run starts with no view kept of any dump, unless keep."""
+    if not keep:
+        fresh(t)
+    out = t.once(script, file, size=size, env=env)
+    return [l.replace(t.dir, "~") for l in out if not l.startswith("[")]
+
+
+def head1(lines):
+    """The first line of a wavedump (what it shows, the cursor and the stretch on show)."""
+    return lines[0] if lines else ""
+
+
+def row(lines, pat):
+    """The row of a wavedump whose name begins so (a regex), as it is printed (> where it is the row chosen)."""
+    for l in lines:
+        if re.match(r"^>? *" + pat, l):
+            return l
+    return ""
+
+
+def names(lines, n, m):
+    """Lines N to M of a wavedump, its rows without their values."""
+    return J(re.sub(r" = .*", "", l) for l in lines[n - 1 : m])
+
+
+J7 = "key:j;key:j;key:j;key:j;key:j;key:j;key:j"
+STAR = "key:shift+8;wavedump"
+HASH = "key:shift+3;wavedump"
+MARKS = "frame;wavewait;key:j;key:j;key:j;key:j;key:n;key:n;key:m;key:a;key:n;key:n;key:n;key:m;key:b;key:n"
+
+
+def colour(name):
+    return "key:c;text:%s;findwait;key:Return" % name
+
+
+def test_opened(t):
+    # Opened, it is waves: the rows a dump starts with (a group for each scope,
+    # aliases left out: u_cnt's clk, en, rst and wrap are tb's), each value at
+    # the cursor (the start: x and z as Icarus dumped them), the radix of each
+    # bus (an integer signed).
+    W = setup(t)
+    got = J(run(t, "1600x900", "frame;wavewait;wavedump", W + "/icarus.vcd"))
+    t.check(
+        "icarus.vcd opened: its waves",
+        got,
+        "icarus.vcd: read, cursor 0 ps, view 0 ps to 2.772 us ;; >tb (open) ;;    tb.done =  ;;    tb.wrap = x ;;    tb.drv[3:0] = z hex ;;    tb.count[7:0] = xx hex ;;    tb.clk = 0 ;;    tb.en = 0 ;;    tb.nib[3:0] = x hex ;;    tb.rst = 1 ;;    tb.wide[95:0] = xxxxxxxxxxxxxxxxxxxxxxxx hex ;;    tb.steps[31:0] = 0 signed ;;    tb.temp = 0 ;;  tb.u_cnt (open) ;;    tb.u_cnt.W = 00000008 hex ;;    tb.u_cnt.count[7:0] = xx hex",
+    )
+    # A dump of one scope: its signals, with no group.
+    got = J(run(t, "1600x900", "frame;wavewait;wavedump", W + "/yosys.vcd"))
+    t.check("yosys.vcd: one scope, no group", got, "yosys.vcd: read, cursor 0 ns, view 0 ns to 242 ns ;; >counter.wrap = x ;;  counter.rst = 1 ;;  counter.en = x ;;  counter.count[7:0] = xx hex ;;  counter.clk = x")
+    # Strings and an event (pyvcd: task and fork scopes, GTKWave's strings).
+    got = J(run(t, "1600x900", "frame;wavewait;wavedump", W + "/pyvcd.vcd"))
+    t.check(
+        "pyvcd.vcd: strings, an event, a real",
+        got,
+        "pyvcd.vcd: read, cursor 0 ns, view 0 ns to 1.03 us ;; >top (open) ;;    top.clk = 0 ;;  top.uart (open) ;;    top.uart.tx = 1 ;;    top.uart.state = IDLE ;;    top.uart.volts = 3.3 ;;    top.uart.sent =  ;;  top.uart.fifo (open) ;;    top.uart.fifo.data = zzzz hex ;;    top.uart.fifo.level = 0 signed",
+    )
+
+
+def test_next_change(t):
+    # The cursor to the next change of the row chosen (n, N back), and the values there.
+    W = setup(t)
+    lines = run(t, "1600x900", "frame;wavewait;key:j;key:j;key:j;key:j;key:n;key:n;key:n;key:n;wavedump", W + "/icarus.vcd")
+    t.check("n: the next changes of tb.count", head1(lines), "icarus.vcd: read, cursor 35 ns, view 0 ps to 2.772 us")
+    lines = run(t, "1600x900", "frame;wavewait;key:j;key:j;key:j;key:j;key:n;key:n;key:n;key:n;key:shift+N;wavedump", W + "/icarus.vcd")
+    t.check("N: back one", head1(lines), "icarus.vcd: read, cursor 25 ns, view 0 ps to 2.772 us")
+    t.check("tb.count at 25 ns", row(lines, "  tb.count"), ">  tb.count[7:0] = 02 hex")
+    # A bit of a bus opened (Enter): n goes to where that bit changes.
+    lines = run(t, "1600x900", "frame;wavewait;key:j;key:j;key:j;key:j;key:Return;key:j;key:j;key:j;key:j;key:j;key:j;key:j;key:n;key:n;wavedump", W + "/icarus.vcd")
+    t.check("a bus opened: n on its bit 1 (from x to 0 at 5 ns, to 1 at 25 ns)", head1(lines), "icarus.vcd: read, cursor 25 ns, view 0 ps to 2.772 us")
+    t.check("bit 1 there", row(lines, r"count\[1\]"), ">    count[1] = 1")
+
+
+def test_star_and_hash(t):
+    # * and # (Vim's, for the value under the cursor): the cursor to the start
+    # of the next run of the row's value at the cursor (#: of the last run of
+    # it before the one the cursor is in), never a change inside a run, the
+    # view moved to keep it in sight; at the ends, none, said. Values are their
+    # bits: x matches x alone (tb.nib's 1x0z, partly x, is not x), z z alone;
+    # a bus wider than 64 bits, a real, a string; a bit of a bus opened, that
+    # bit's runs; a group's heading and an event have no value to look for.
+    W = setup(t)
+
+    def seen(lines, first):
+        """The cursor and the row chosen after each, and what was said, " ;; " between."""
+        return J(re.sub(r", view [^,]*", "", l) for l in lines if re.match("^" + first + "|^>|^blit: ", l))
+
+    icarus = W + "/icarus.vcd"
+    lines = run(t, "1600x900", "frame;wavewait;key:j;key:j;key:j;key:j;key:n;key:n;key:n;key:n;key:shift+N;%s;%s;%s;%s" % (STAR, STAR, HASH, HASH), icarus)
+    t.check(
+        "*: tb.count's 02 again once it has gone round, then none; # back, then none",
+        seen(lines, "icarus.vcd"),
+        "icarus.vcd: read, cursor 2.605 us ;; >  tb.count[7:0] = 02 hex ;; blit: No later time with 02 ;; icarus.vcd: read, cursor 2.605 us ;; >  tb.count[7:0] = 02 hex ;; icarus.vcd: read, cursor 25 ns ;; >  tb.count[7:0] = 02 hex ;; blit: No earlier time with 02 ;; icarus.vcd: read, cursor 25 ns ;; >  tb.count[7:0] = 02 hex",
+    )
+    lines = run(t, "1600x900", "frame;wavewait;key:j;key:j;key:j;key:j;key:=;key:=;key:=;key:=;key:=;key:n;key:n;key:n;key:n;key:shift+N;" + STAR, icarus)
+    t.check("*: the view moved to the cursor, zoomed in", head1(lines), "icarus.vcd: read, cursor 2.605 us, view 2.561688 us to 2.648313 us")
+    lines = run(t, "1600x900", "frame;wavewait;key:j;key:j;key:j;key:j;key:Return;key:j;key:n;wavedump;%s;%s;%s;%s;%s" % (STAR, STAR, STAR, HASH, HASH), icarus)
+    t.check(
+        "* on bit 7 of tb.count opened: the next run of its 0 (after $dumpoff's x, then after the wrap), not the bus's next change",
+        seen(lines, "icarus.vcd"),
+        "icarus.vcd: read, cursor 5 ns ;; >    count[7] = 0 ;; icarus.vcd: read, cursor 97 ns ;; >    count[7] = 0 ;; icarus.vcd: read, cursor 2.585 us ;; >    count[7] = 0 ;; blit: No later time with 0 ;; icarus.vcd: read, cursor 2.585 us ;; >    count[7] = 0 ;; icarus.vcd: read, cursor 97 ns ;; >    count[7] = 0 ;; icarus.vcd: read, cursor 5 ns ;; >    count[7] = 0",
+    )
+    lines = run(t, "1600x900", "frame;wavewait;%s;%s;%s;key:shift+N;key:shift+N;key:shift+N;key:shift+N;key:n;wavedump;%s" % (J7, STAR, STAR, STAR), icarus)
+    t.check(
+        "x: tb.nib's x again at $dumpoff, not its 1x0z; that one (X) never again",
+        seen(lines, "icarus.vcd"),
+        "icarus.vcd: read, cursor 72 ns ;; >  tb.nib[3:0] = x hex ;; blit: No later time with x ;; icarus.vcd: read, cursor 72 ns ;; >  tb.nib[3:0] = x hex ;; icarus.vcd: read, cursor 32 ns ;; >  tb.nib[3:0] = X hex ;; blit: No later time with X ;; icarus.vcd: read, cursor 32 ns ;; >  tb.nib[3:0] = X hex",
+    )
+    lines = run(t, "1600x900", "frame;wavewait;key:j;key:j;key:j;" + STAR, icarus)
+    t.check("z: tb.drv floating again", seen(lines, "icarus.vcd"), "icarus.vcd: read, cursor 137 ns ;; >  tb.drv[3:0] = z hex")
+    lines = run(t, "1600x900", "frame;wavewait;%s;key:j;key:j;key:n;key:n;%s;%s" % (J7, STAR, STAR), icarus)
+    t.check(
+        "96 bits: tb.wide's deadbeef... again after $dumpoff",
+        seen(lines, "icarus.vcd"),
+        "icarus.vcd: read, cursor 97 ns ;; >  tb.wide[95:0] = deadbeef0123456789abcdef hex ;; blit: No later time with deadbeef0123456789abcdef ;; icarus.vcd: read, cursor 97 ns ;; >  tb.wide[95:0] = deadbeef0123456789abcdef hex",
+    )
+    lines = run(t, "1600x900", "frame;wavewait;%s;key:j;key:j;key:j;key:j;key:n;key:n;%s;key:shift+N;%s" % (J7, STAR, STAR), icarus)
+    t.check(
+        "a real: tb.temp's -0.00225 again; its NaN (dumping off) never again",
+        seen(lines, "icarus.vcd"),
+        "icarus.vcd: read, cursor 97 ns ;; >  tb.temp = -0.00225 ;; blit: No later time with nan ;; icarus.vcd: read, cursor 72 ns ;; >  tb.temp = nan",
+    )
+    lines = run(t, "1600x900", "frame;wavewait;%s;key:j;key:j;key:j;key:j;%s;%s;%s;key:j;key:j;%s" % (STAR, STAR, STAR, HASH, STAR), W + "/pyvcd.vcd")
+    t.check(
+        "a string (top.uart.state), a group's heading and an event: none to look for",
+        seen(lines, "pyvcd.vcd"),
+        "blit: A group has no value of its own to look for ;; pyvcd.vcd: read, cursor 0 ns ;; >top (open) ;; pyvcd.vcd: read, cursor 420 ns ;; >  top.uart.state = IDLE ;; pyvcd.vcd: read, cursor 920 ns ;; >  top.uart.state = IDLE ;; pyvcd.vcd: read, cursor 420 ns ;; >  top.uart.state = IDLE ;; blit: An event has no value to look for ;; pyvcd.vcd: read, cursor 420 ns ;; >  top.uart.sent = ",
+    )
+    # (As a layout may give them: their own keys, * and #, as Command search runs them too.)
+    lines = run(
+        t,
+        "1600x900",
+        "frame;wavewait;key:j;key:j;key:j;key:j;key:n;key:n;key:n;key:n;key:shift+N;keyof:Waves: next time the row has the value at the cursor;wavedump;keyof:Waves: previous time the row had the value at the cursor;wavedump",
+        icarus,
+    )
+    got = J(re.sub(r", view .*", "", l) for l in lines if l.startswith("icarus"))
+    t.check("* and # by their own keys", got, "icarus.vcd: read, cursor 2.605 us ;; icarus.vcd: read, cursor 25 ns")
+
+
+def test_radixes(t):
+    # Each radix in turn (r), and names given to values, and fixed point.
+    W = setup(t)
+    icarus = W + "/icarus.vcd"
+    radix = "frame;wavewait;key:j;key:j;key:j;key:j" + ";key:n" * 19
+    want = [
+        ("hex", ">  tb.count[7:0] = 13 hex"),
+        ("unsigned", ">  tb.count[7:0] = 19 unsigned"),
+        ("signed", ">  tb.count[7:0] = 19 signed"),
+        ("binary", ">  tb.count[7:0] = 00010011 binary"),
+        ("octal", ">  tb.count[7:0] = 023 octal"),
+        ("ascii", ">  tb.count[7:0] = . ascii"),
+    ]
+    for r, (what, expect) in enumerate(want):
+        lines = run(t, "1600x900", "%s;%swavedump" % (radix, "key:r;" * r), icarus)
+        t.check(what, row(lines, "tb.count"), expect)
+    # Past the radixes a signal has (no names, no Q given, 8 bits: no float), round to hex.
+    lines = run(t, "1600x900", radix + ";key:r;key:r;key:r;key:r;key:r;key:r;wavedump", icarus)
+    t.check("round again to hex", row(lines, "tb.count"), ">  tb.count[7:0] = 13 hex")
+    lines = run(t, "1600x900", radix + ";command:Waves: name the row's values…;text:0x13=LOW 20=HIGH;key:Return;wavedump;key:n;wavedump", icarus)
+    t.check("names given to values: a value named, and one not (in hex)", J(l for l in lines if "tb.count[" in l), ">  tb.count[7:0] = LOW enum ;; >  tb.count[7:0] = HIGH enum")
+    lines = run(t, "1600x900", radix + ";command:Waves: the row in fixed point…;text:UQ4.4;key:Return;wavedump", icarus)
+    t.check("fixed point UQ4.4: 0x13", row(lines, "tb.count"), ">  tb.count[7:0] = 1.1875 fixed")
+    lines = run(t, "1600x900", radix + ";command:Waves: the row in fixed point…;text:Q4.3;key:Return;wavedump", icarus)
+    t.check("a Q that is not 8 bits: refused", row(lines, "tb.count"), ">  tb.count[7:0] = 13 hex")
+    # Signed fixed point and IEEE float on the 32-bit integer (-7 at 220 ns).
+    flt = "frame;wavewait;key:0" + ";key:j" * 10 + ";key:n;key:n;key:n;key:n"
+    lines = run(t, "1600x900", flt + ";wavedump", icarus)
+    t.check("steps: -7, signed", row(lines, "tb.steps"), ">  tb.steps[31:0] = -7 signed")
+    lines = run(t, "1600x900", flt + ";command:Waves: the row in fixed point…;text:Q30.2;key:Return;wavedump", icarus)
+    t.check("steps in Q30.2", row(lines, "tb.steps"), ">  tb.steps[31:0] = -1.75 fixed")
+    lines = run(t, "1600x900", flt + ";key:r;key:r;key:r;key:r;wavedump", icarus)
+    t.check("steps as a float (0xfffffff9: a NaN)", row(lines, "tb.steps"), ">  tb.steps[31:0] = -nan float")
+
+
+def test_the_view(t):
+    # The view: pan (h l, H L), zoom about the cursor (= -), fit (0).
+    W = setup(t)
+    lines = run(t, "1600x900", "frame;wavewait;key:=;wavedump;key:l;wavedump;key:shift+L;wavedump;key:h;wavedump;key:-;wavedump;key:0;wavedump", W + "/icarus.vcd")
+    got = J(l.replace("icarus.vcd: read, cursor 0 ps, ", "", 1) if l.startswith("icarus.vcd: read, cursor 0 ps, ") else l for l in lines if l.startswith("icarus.vcd"))
+    t.check(
+        "zoomed about the cursor, panned and fitted",
+        got,
+        "view 0 ps to 1.386 us ;; view 138.6 ns to 1.5246 us ;; view 1.5246 us to 2.9106 us ;; view 1.386 us to 2.772 us ;; view 693 ns to 3.465 us ;; view 0 ps to 2.772 us",
+    )
+
+
+def test_markers(t):
+    # Markers: m{a-z} at the cursor, '{a-z} back to one, each with its delta
+    # from the cursor; v chooses a stretch, z zooms to it; z with none zooms
+    # from the cursor to the last marker.
+    W = setup(t)
+    icarus = W + "/icarus.vcd"
+    t.check("two markers, and their deltas", head1(run(t, "1600x900", MARKS + ";wavedump", icarus)), "icarus.vcd: read, cursor 55 ns, view 0 ps to 2.772 us, markers a=15 ns(-40 ns) b=45 ns(-10 ns)")
+    t.check("'a: the cursor to marker a", head1(run(t, "1600x900", MARKS + ";key:';key:a;wavedump", icarus)), "icarus.vcd: read, cursor 15 ns, view 0 ps to 2.772 us, markers a=15 ns(+0 ps) b=45 ns(+30 ns)")
+    t.check("z: from the cursor to the last marker", head1(run(t, "1600x900", MARKS + ";key:z;wavedump", icarus)), "icarus.vcd: read, cursor 55 ns, view 44.5 ns to 55.5 ns, markers a=15 ns(-40 ns) b=45 ns(-10 ns)")
+    lines = run(t, "1600x900", MARKS + ";key:v;key:n;key:n;key:n;key:n;wavedump;key:z;wavedump", icarus)
+    t.check(
+        "v: a stretch chosen, and z zooms to it",
+        J(l for l in lines if l.startswith("icarus.vcd")),
+        "icarus.vcd: read, cursor 105 ns, view 0 ps to 2.772 us, chosen from 55 ns, markers a=15 ns(-90 ns) b=45 ns(-60 ns) ;; icarus.vcd: read, cursor 105 ns, view 52.5 ns to 107.5 ns, markers a=15 ns(-90 ns) b=45 ns(-60 ns)",
+    )
+    lines = run(t, "1600x900", MARKS + ";key:';key:q;wavedump", icarus)
+    t.check("'q with no marker q: nothing moves", head1([l for l in lines if not l.startswith("blit: ")]), "icarus.vcd: read, cursor 55 ns, view 0 ps to 2.772 us, markers a=15 ns(-40 ns) b=45 ns(-10 ns)")
+
+
+def test_rows(t):
+    # Rows: moved (J K), removed (dd) and back (u), grouped (V, j, gG), a group shut (Enter).
+    W = setup(t)
+    icarus = W + "/icarus.vcd"
+    t.check("J twice: tb.done two rows down", names(run(t, "1600x900", "frame;wavewait;key:j;key:shift+J;key:shift+J;wavedump", icarus), 3, 6), "   tb.wrap ;;    tb.drv[3:0] ;; >  tb.done ;;    tb.count[7:0]")
+    lines = run(t, "1600x900", "frame;wavewait;key:j;key:d;key:d;key:d;key:d;wavedump;key:u;wavedump", icarus)
+    t.check("dd twice, u once: tb.done gone, tb.wrap back", str(sum(1 for l in lines if "tb.done" in l or "tb.wrap" in l)), "1")
+    t.check(
+        "V, j j, gG: three rows in a group of their own",
+        names(run(t, "1600x900", "frame;wavewait;key:j;key:j;key:shift+V;key:j;key:j;key:g;key:shift+G;wavedump", icarus), 11, 15),
+        ">Group 1 (open) ;;    tb.wrap ;;    tb.drv[3:0] ;;    tb.count[7:0] ;;  tb.u_cnt (open)",
+    )
+    t.check("Enter on a group: shut", names(run(t, "1600x900", "frame;wavewait;key:Return;wavedump", icarus), 2, 4), ">tb (shut) ;;  tb.u_cnt (open) ;;    tb.u_cnt.W")
+
+
+def test_the_picker(t):
+    # The picker (/): a signal added after the row chosen; one listed already is chosen.
+    W = setup(t)
+    icarus = W + "/icarus.vcd"
+    t.check("/: tb.done added back", names(run(t, "1600x900", "frame;wavewait;key:j;key:d;key:d;key:/;text:tb.done;findwait;key:Return;wavedump", icarus), 2, 4), " tb (open) ;;    tb.wrap ;; >  tb.done")
+    lines = run(t, "1600x900", "frame;wavewait;key:/;text:u_cnt.W;findwait;key:Return;wavedump", icarus)
+    t.check("/: one listed already is chosen", "\n".join(re.sub(r" = .*", "", l) for l in lines if l.startswith(">")), ">  tb.u_cnt.W")
+
+
+def test_the_mouse(t):
+    # The mouse (window points: the pixels halved): a click on the traces puts
+    # the cursor there and chooses the row; a drag along the ruler zooms to
+    # that stretch.
+    W = setup(t)
+    icarus = W + "/icarus.vcd"
+    lines = run(t, "1600x900", "frame;wavewait;click:370,124;release;wavedump", icarus)
+    t.check("a click on tb.count at 500 ns", J(l for l in lines if l.startswith("icarus") or l.startswith(">")), "icarus.vcd: read, cursor 495 ns, view 0 ps to 2.772 us ;; >  tb.count[7:0] = 2f hex")
+    lines = run(t, "1600x900", "frame;wavewait;click:400,31;drag:450,31;drag:500,31;release;wavedump", icarus)
+    t.check("a drag along the ruler", head1(lines), "icarus.vcd: read, cursor 1.21 us, view 632.5 ns to 1.2375 us")
+
+
+def test_without_modes(t):
+    # Without Vim's modes, the same keys.
+    W = setup(t)
+    plain = t.write("plain.lua", PLAIN)
+    lines = run(t, "1600x900", "frame;wavewait;key:j;key:j;key:j;key:j;key:n;key:n;key:=;wavedump", W + "/icarus.vcd", env={"BLIT_INIT": plain})
+    t.check("without modes: j n =", "\n".join(l for l in lines if l.startswith("icarus")), "icarus.vcd: read, cursor 15 ns, view 7.5 ns to 1.3935 us")
+
+
+def test_commands(t):
+    # Its keys are commands: Command search finds them, and runs them.
+    W = setup(t)
+    icarus = W + "/icarus.vcd"
+    got = J(run(t, "1600x900", "frame;wavewait;key:cmd+shift+p;text:waves pan right a screen;findwait;finddump", icarus))
+    got = re.sub(r"\) .*", ")", re.sub(r".* : ", "", got))
+    t.check("Command search finds the keys", got, ">Waves: pan right a screen (Shift+L)")
+    lines = run(t, "1600x900", "frame;wavewait;command:Waves: zoom in about the cursor;command:Waves: zoom in about the cursor;wavedump", icarus)
+    t.check("a command run from the search", head1(lines), "icarus.vcd: read, cursor 0 ps, view 0 ps to 693 ns")
+    # (Listed only while a wave tab is in front: elsewhere they are nobody's.)
+    a = t.write("a.txt", "text\n")
+    got = J(run(t, "1600x900", "frame;key:cmd+shift+p;text:waves pan right a screen;findwait;finddump", a))
+    t.check("with no wave tab in front, not listed", "listed" if "Waves:" in got else "not listed", "not listed")
+
+
+def test_the_view_kept(t):
+    # The view kept (.blit/waves/icarus.json, beside the dump: no project
+    # folder here) and brought back as it was.
+    W = setup(t)
+    icarus = W + "/icarus.vcd"
+    kept = W + "/.blit/waves/icarus.json"
+    before = J(run(t, "1600x900", MARKS + ";key:k;key:r;key:Return;key:=;wavedump", icarus)).replace(">", " ")
+    t.check("the view kept in .blit/waves", "kept" if os.path.isfile(kept) else "not kept", "kept")
+    got = J(run(t, "1600x900", "frame;wavewait;wavedump", icarus, keep=True)).replace(">", " ")
+    t.check("and brought back as it was (but for the row chosen)", got, before)
+    # Rows of a kept view whose signals the dump has not: left out, and said.
+    with open(kept) as f:
+        text = f.read()
+    with open(kept, "w") as f:
+        f.write(text.replace('"tb.wrap"', '"tb.gone"'))
+    lines = run(t, "1600x900", "frame;wavewait;wavedump", icarus, keep=True)
+    t.check("a kept row the dump has not got", head1(lines), "icarus.vcd: read, cursor 55 ns, view 27.5 ns to 1.4135 us, 1 kept rows dropped, markers a=15 ns(-40 ns) b=45 ns(-10 ns)")
+    # Not changed by hand: nothing kept.
+    run(t, "1600x900", "frame;wavewait;key:j;key:k;wavedump", W + "/verilator.vcd")
+    t.check("a dump only looked at: nothing written", "kept" if os.path.isdir(W + "/.blit") else "nothing kept", "nothing kept")
+
+
+def test_colours(t):
+    # Colours (c, a picker of the theme's colours by name): a row given one,
+    # rows chosen (V) given one, a group's heading (its signals with none of
+    # their own drawn in it), undone (u); kept in the view and brought back;
+    # none clears it.
+    W = setup(t)
+    icarus = W + "/icarus.vcd"
+    kept = W + "/.blit/waves/icarus.json"
+    coloured = "frame;wavewait;key:j;key:j;key:j;key:j;%s;key:k;key:k;key:k;key:k;%s;key:j;key:shift+V;key:j;%s" % (colour("warning"), colour("keyword"), colour("hint"))
+    lines = run(t, "1600x900", coloured + ";wavedump", icarus)
+    got = J(re.sub(r" = [^ ]*", "", l) for l in lines[1:7])
+    t.check("c: a row, two rows chosen, a group (its others in its colour)", got, " tb (open) in keyword ;;    tb.done in hint ;; >  tb.wrap in hint ;;    tb.drv[3:0] hex in keyword ;;    tb.count[7:0] hex in warning ;;    tb.clk in keyword")
+    with open(kept) as f:
+        got = str(sum(1 for part in f.read().split(",") for l in part.split("\n") if '"colour"' in l))
+    t.check("kept in the view: the group's and three signals' own", got, "4")
+    before = J(lines).replace(">", " ")
+    got = J(run(t, "1600x900", "frame;wavewait;wavedump", icarus, keep=True)).replace(">", " ")
+    t.check("and brought back", got, before)
+    lines = run(t, "1600x900", "%s;key:k;key:k;%s;wavedump;key:u;wavedump;key:j;key:j;key:j;key:j;%s;wavedump" % (coloured, colour("none"), colour("none")), icarus)
+    got = J(re.sub(r" = [^ ]*", "", l) for l in lines if re.match(r"^ ?>? *(tb \(|tb.count)", l))
+    t.check(
+        "cleared (none), undone (u); a signal's own cleared, its group's",
+        got,
+        ">tb (open) ;;    tb.count[7:0] hex in warning ;; >tb (open) in keyword ;;    tb.count[7:0] hex in warning ;;  tb (open) in keyword ;; >  tb.count[7:0] hex in keyword",
+    )
+    with open(kept) as f:
+        t.check("(and none kept)", "kept" if '"colour":"warning"' in f.read() else "not kept", "not kept")
+    # The picker shows each colour before its name: a swatch drawn in it
+    # (blit-dark's error, warning, hint, accent and keyword colours), none
+    # before none; and the same as what is typed narrows the list.
+    got = J(run(t, "1600x900", "frame;wavewait;key:c;findwait;frame;finddump;text:war;findwait;frame;finddump", icarus))
+    t.check("c: the picker's rows with their colours' swatches", got, "pick [] 6 : >#e06c75 error #e5c07b warning #56b6c2 hint #61afef accent #c678dd keyword - none ;; pick [war] 1 : >#e5c07b warning")
+
+
+# Pixels: the colours wavedump:at gives, "R G B" each, " | " between.
+
+
+def pix(t, row_, time, dx, dy, n=1, zoom="", size="1200x800", file="icarus.vcd", keep=False):
+    """The colours of N pixels running from there (zoomed in first by zoom, keys), " | " between."""
+    out = run(t, size, "frame;wavewait;%swavewait;wavedump:at:%s,%s,%s,%s,%s" % (zoom, row_, time, dx, dy, n), t.path("work", file), keep=keep)
+    return "\n".join(re.sub(r"^at [-0-9,]* \| ", "", l) for l in out if l.startswith("at "))
+
+
+def rgb_is(c, what):
+    """Whether the colour is that."""
+    f = c.split()
+    if len(f) != 3:
+        return False
+    try:
+        r, g, b = (int(x) for x in f)
+    except ValueError:
+        return False
+    if what == "x":  # orange: red over green over blue
+        return r > b + 20 and r >= g and g > b
+    if what == "line":  # green
+        return g > r + 20 and g > b + 20
+    if what == "z":  # blue
+        return b > r + 40
+    if what == "bg":
+        return r < 50 and g < 50 and b < 50
+    return False
+
+
+def any_is(colours, what):
+    """Whether any of the colours given, " | " between, is that."""
+    return any(rgb_is(c, what) for c in colours.split(" | "))
+
+
+def filled(t, row_, time, dx, zoom=""):
+    """Six pixels running from DX, all drawn on: none the background."""
+    c = pix(t, row_, time, dx, 0, 6, zoom=zoom)
+    if "none" in c:
+        return False
+    return not any_is(c, "bg")
+
+
+def test_tiles(t):
+    # Tiles: painted on workers, none to come once waited for; at this width
+    # the clock is a busy band in places, zoomed out.
+    W = setup(t)
+    got = J(run(t, "1200x800", "frame;wavewait;wavedump:tiles", W + "/icarus.vcd"))
+    got = re.sub(r"last .*", "", re.sub(r"^tiles: [0-9]*", "tiles: N", got.replace(" painted,", ",", 1)))
+    t.check("tiles painted, none to come", got, "tiles: N, 1 sharp, 0 stretched, 0 to come, ")
+
+
+def test_pixels(t):
+    # Pixels: the x of tb.wide at the start (filled in the x ink, orange),
+    # the high line of tb.rst (the signal's ink, green), the z of tb.nib at the
+    # end (a dashed blue line), and tb.clk zoomed out: a busy band, filled
+    # across six pixels running, where zoomed in it is edges with room between.
+    setup(t)
+    zoom = "key:=;key:=;key:=;"
+    c = pix(t, 9, 16000, 0, -8, zoom=zoom)
+    t.check("x: tb.wide before 32 ns, filled in the x ink", "x" if rgb_is(c, "x") else "not x: " + c, "x")
+    c = pix(t, 8, 6000, 0, -10, zoom=zoom)
+    t.check("a high line: tb.rst at the start", "line" if rgb_is(c, "line") else "not the line: " + c, "line")
+    t.check("tb.clk zoomed in: edges, room between", "filled" if filled(t, 5, 200000, 0, zoom=zoom) else "room between", "room between")
+    t.check("z: tb.nib at the end, a dashed line in the z ink", "yes" if any_is(pix(t, 7, 2500000, 0, 0, 10), "z") else "no", "yes")
+    t.check("a busy band: tb.clk zoomed out", "filled" if filled(t, 5, 1000000, 0) else "room between", "filled")
+    t.check("beside it, tb.rst low: nothing in the middle of the row", "bg" if rgb_is(pix(t, 8, 1500000, 0, 0), "bg") else "not bg", "bg")
+
+
+def test_a_label_across_tiles(t):
+    # A bus's value written once in its run, though the run crosses from one
+    # tile into the next (tb.temp's NaN, $dumpoff's, 72 to 97 ns, zoomed in:
+    # a tile ends at 88.7 ns), each tile drawing its part of the one label;
+    # the same once the view has panned away and back (tiles kept, others
+    # painted meanwhile). The text's pixels along the middle of the row, from
+    # the run's start: where the first and last are (each tile wrote its own,
+    # 140 pixels apart, before).
+    setup(t)
+
+    def text_span(keys):
+        """The first and last pixels of text along tb.temp's NaN run, after keys."""
+        c = pix(t, 11, 72000, 8, 0, 270, zoom="key:=;key:=;key:=;key:=;key:=;" + keys, size="1600x900")
+        first = last = None
+        for k, rec in enumerate(c.split(" | "), 1):
+            f = rec.split()
+            if len(f) != 3:
+                continue
+            try:
+                r, g, b = (float(x) for x in f)
+            except ValueError:
+                continue
+            if r > 110 and (r - g) ** 2 < 625 and (g - b) ** 2 < 625:
+                if first is None:
+                    first = k
+                last = k
+        return [x for x in (first, last) if x is not None]
+
+    def once(span):
+        if len(span) == 2 and span[1] - span[0] < 60:
+            return "once, %d to %d" % (span[0], span[1])
+        return "not once: %s" % " ".join(str(x) for x in span)
+
+    span = text_span("key:l;")
+    got = once(span)
+    t.check("a run across two tiles: its value written once", got, "once, %d to %d" % tuple(span) if len(span) == 2 else "once")
+    t.check("(panned away and back: the same)", once(text_span("key:l;key:l;key:l;wavewait;key:h;key:h;")), got)
+
+
+def test_a_row_coloured(t):
+    # A row given a colour (c, error) draws its high line in that colour (red
+    # in blit-dark) where it was the signal's own (green); still red when the
+    # dump is opened again; green again once its colour is none.
+    setup(t)
+
+    def red(c):
+        f = c.split()
+        if len(f) != 3:
+            return False
+        r, g, b = (int(x) for x in f)
+        return r > g + 40 and r > b + 20
+
+    to_rst = "key:=;key:=;key:=" + ";key:j" * 8 + ";"
+    c = pix(t, 8, 6000, 0, -10, zoom=to_rst + colour("error") + ";")
+    t.check("a row coloured: tb.rst's high line in the errors' colour", "red" if red(c) else "not red: " + c, "red")
+    out = run(t, "1200x800", "frame;wavewait;wavedump:at:8,6000,0,-10,1", t.path("work", "icarus.vcd"), keep=True)
+    c = "\n".join(re.sub(r"^at [-0-9,]* \| ", "", l) for l in out if l.startswith("at "))
+    t.check("(opened again: still red)", "red" if red(c) else "not red: " + c, "red")
+    c = pix(t, 8, 6000, 0, -10, zoom=to_rst + colour("error") + ";" + colour("none") + ";")
+    t.check("its colour none: the signal's own again", "line" if rgb_is(c, "line") else "not the line: " + c, "line")
+    # A colour given paints again only the tiles of its block of rows (16
+    # rows): tb.wide opened into its bits (two blocks on show), tb.nib (in the
+    # first) coloured: its block's two tiles, not the second block's.
+    out = run(t, "1200x800", "frame;wavewait" + ";key:j" * 9 + ";key:Return;wavewait;wavedump:tiles;key:k;key:k;%s;wavewait;wavedump:tiles" % colour("hint"), t.path("work", "icarus.vcd"))
+    got = J(re.sub(r"^tiles: ([0-9]*) painted, ([0-9]*) sharp.*", r"\1 \2", l) for l in out if l.startswith("tiles"))
+    f = got.split()
+    ok = len(f) == 5 and f[1] == "2" and f[4] == "2" and int(f[3]) - int(f[0]) == 2
+    t.check("a row coloured: only its block's tiles painted again", "its block's 2 tiles" if ok else "painted " + got, "its block's 2 tiles")
+
+
+def test_past_max_mb_and_fst(t):
+    # A dump past timeline.max_mb: what it read shows, and the tab says why it stopped.
+    W = setup(t)
+    tl = os.path.join(os.path.dirname(t.binary), "blit_timeline_test")
+    if os.access(tl, os.X_OK):
+        subprocess.run([tl, "gen", t.path("big.vcd"), "48"], check=True, stdout=subprocess.DEVNULL)
+        small = t.write("small.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.timeline.max_mb = 16\n")
+        out = run(t, "1600x900", "frame;wavewait;wavedump", t.path("big.vcd"), env={"BLIT_INIT": small})
+        got = "\n".join(re.sub(r"read up to .*", "read up to …", re.sub(r"cursor.*stopped", "stopped", l)) for l in out if l.startswith("big.vcd"))
+        t.check("a dump past timeline.max_mb", got, "big.vcd: read, stopped: the dump needs more memory than timeline.max_mb allows: read up to …")
+    # An FST (Icarus's and Verilator's of the same runs as their VCDs): the
+    # same run, the same view, and its values at a time the same; except that
+    # Verilator's FST says steps is a signed integer, which its VCD cannot, so
+    # that it is shown signed.
+    for tool in ("icarus", "verilator"):
+        v = J(run(t, "1600x900", "frame;wavewait;wavedump", os.path.join(t.here, "wave", tool + ".vcd"))).replace(tool + ".vcd", "X")
+        if tool == "verilator":
+            v = v.replace("tb.steps[31:0] = 00000000 hex", "tb.steps[31:0] = 0 signed")
+        got = J(run(t, "1600x900", "frame;wavewait;wavedump", os.path.join(t.here, "wave", tool + ".fst"))).replace(tool + ".fst", "X")
+        t.check("%s's FST: as its VCD" % tool, got, v)
+    # One that cannot be read.
+    t.check("a dump that is not there", J(run(t, "1600x900", "frame;wavewait;wavedump", W + "/none.vcd")), "none.vcd: cannot show it: No such file or directory")
+
+
+def watched(W):
+    return "workdir:%s;panel;frame;wavewait" % W
+
+
+def test_run_again(t):
+    # Run again (the folder worked in, watched): a dump written again while
+    # it is open is read again, keeping the rows, the radix, the marker, the
+    # cursor and the whole run on show (the run's new end); the values are the
+    # new run's (Icarus's of the same design, built without DUMPOFF:
+    # tests/wave/icarus.txt). A row whose signal the new run has not got is
+    # left out, and said, as a kept view's is.
+    W = setup(t)
+    marked = "key:j;key:j;key:j;key:j;key:r" + ";key:n" * 8 + ";key:m;key:a;key:n;key:n"
+    fresh(t)
+    shutil.copy(W + "/icarus.vcd", W + "/run.vcd")
+    lines = run(t, "1600x900", "%s;%s;wavedump;lua:os.execute('cp %s/icarus-rerun.vcd %s/run.vcd');watchwait;wavewait;wavedump;wavedump:load" % (watched(W), marked, W, W), W + "/run.vcd")
+    got = J(re.sub(r"[0-9]* bytes", "N bytes", l) for l in lines if re.match(r"^(run.vcd|>  tb.count|   tb.en =|load)", l))
+    t.check(
+        "written again while open: read again, the view kept",
+        got,
+        "run.vcd: read, cursor 105 ns, view 0 ps to 2.772 us, markers a=72 ns(-33 ns) ;; >  tb.count[7:0] = 10 unsigned ;;    tb.en = 1 ;; run.vcd: read, cursor 105 ns, view 0 ps to 2.737 us, markers a=72 ns(-33 ns) ;; >  tb.count[7:0] = 9 unsigned ;;    tb.en = 0 ;; load: run.vcd on show, N bytes read, grown 0 times, read again 1 times, waiting for more",
+    )
+    fresh(t)
+    shutil.copy(W + "/icarus.vcd", W + "/run.vcd")
+    lines = run(t, "1600x900", "%s;key:=;lua:os.execute('cp %s/icarus-top.vcd %s/run.vcd');watchwait;wavewait;wavedump" % (watched(W), W, W), W + "/run.vcd")
+    got = J(l for l in lines if re.match(r"^(run.vcd| *tb.u_cnt)", l))
+    t.check("written again without two of its signals: they are left out, and said", got, "run.vcd: read, cursor 0 ps, view 0 ps to 1.386 us, 2 kept rows dropped ;;  tb.u_cnt (open)")
+
+
+def halves(t, W):
+    """The first half of Icarus's dump (cut in a line) and the rest: their paths, and its size."""
+    with open(W + "/icarus.vcd", "rb") as f:
+        data = f.read()
+    half = t.write("half.vcd", data[: len(data) // 2])
+    rest = t.write("rest.vcd", data[len(data) // 2 :])
+    return half, rest, len(data)
+
+
+def test_still_being_written(t):
+    # A dump still being written (the first half of Icarus's, cut in a line):
+    # what is there is shown, and what is added is read as it comes, the
+    # whole run on show following its end. A view not at the end stays where
+    # it is.
+    W = setup(t)
+    half, rest, size = halves(t, W)
+    fresh(t)
+    shutil.copy(half, W + "/grow.vcd")
+    lines = run(t, "1600x900", "%s;wavedump;lua:os.execute('cat %s >>%s/grow.vcd');watchwait;wavewait;wavedump;wavedump:load;wavedump:tiles;wavedump:at:5,2600000,0,0,6" % (watched(W), rest, W), W + "/grow.vcd")
+    t.check(
+        "followed as it grows: the end followed",
+        J(l for l in lines if re.match(r"^(grow.vcd|load)", l)),
+        "grow.vcd: read, cursor 0 ps, view 0 ps to 1.33 us ;; grow.vcd: read, following, cursor 0 ps, view 0 ps to 2.772 us ;; load: grow.vcd on show, %d bytes read, grown 1 times, read again 0 times, waiting for more" % size,
+    )
+    got = "\n".join(re.sub(r", last .*", "", re.sub(r"^tiles: [0-9]* painted, [0-9]* sharp", "tiles: sharp", l)) for l in lines if l.startswith("tiles"))
+    t.check("(its tiles painted again, sharp)", got, "tiles: sharp, 0 stretched, 0 to come")
+    c = "\n".join(re.sub(r"^at [-0-9,]* \| ", "", l) for l in lines if l.startswith("at "))
+    t.check("(tb.clk drawn to the new end)", "the end not drawn: " + c if any_is(c, "bg") else "drawn to the end", "drawn to the end")
+    fresh(t)
+    shutil.copy(half, W + "/grow.vcd")
+    lines = run(t, "1600x900", "%s;key:=;key:l;wavedump;lua:os.execute('cat %s >>%s/grow.vcd');watchwait;wavewait;wavedump" % (watched(W), rest, W), W + "/grow.vcd")
+    t.check(
+        "followed, a view not at the end: it stays",
+        J(l for l in lines if l.startswith("grow.vcd")),
+        "grow.vcd: read, cursor 0 ps, view 66.5 ns to 731.5 ns ;; grow.vcd: read, following, cursor 0 ps, view 66.5 ns to 731.5 ns",
+    )
+
+
+WRITER = """size=$(wc -c <"$1" | tr -d ' ')
+piece=$(( (size + 19) / 20 ))
+i=0
+while [ $i -lt 20 ]; do
+    dd if="$1" bs="$piece" skip=$i count=1 2>/dev/null >>"$2"
+    i=$((i + 1))
+    perl -e 'select(undef, undef, undef, 0.05)'
+done
+: >"$3"
+"""
+
+
+def test_live(t):
+    # Live, under the rule: while it is written (twenty pieces, 50 ms apart)
+    # the tab reads it and draws it again (with what the watched folder draws
+    # anyway) no more than 30 times a second; once it is not (its writer done,
+    # and what it last wrote read), nothing is drawn and nothing read. Nor is
+    # anything drawn before it is.
+    #
+    # (Time is what is tested here: the writer's pieces are paced 50 ms apart,
+    # and waveframes:MS counts the frames drawn in that long of the main loop,
+    # against the rule of 30 a second and against none while nothing changes.)
+    W = setup(t)
+    half, rest, _ = halves(t, W)
+    writer = t.write("writer.sh", WRITER)
+    written = t.path("written")
+    fresh(t)
+    shutil.copy(half, W + "/grow.vcd")
+    lines = run(
+        t,
+        "1600x900",
+        "%s;frame;waveframes:300;waveframes:500;lua:os.execute('sh %s %s %s/grow.vcd %s &');waveframes:2500;waveuntil:%s;waveframes:1000;wavedump" % (watched(W), writer, rest, W, written, written),
+        W + "/grow.vcd",
+    )
+
+    def line(n):
+        return lines[n - 1] if len(lines) >= n else ""
+
+    t.check("nothing drawn before it is written to", line(2), "0 frames drawn, 0 bytes read")  # (the first: what starting up still had to draw)
+    f = line(3).split()
+    ok = len(f) >= 4 and int(f[0]) <= 75 and int(f[3]) > 0
+    t.check("while it is written: read, at most 30 frames a second", "read, at most 30 frames a second" if ok else "%s frames, %s bytes" % (f[0] if f else "", f[3] if len(f) > 3 else ""), "read, at most 30 frames a second")
+    t.check("written no more: nothing drawn, nothing read", line(4), "0 frames drawn, 0 bytes read")
+    t.check("(and all of it read)", line(5), "grow.vcd: read, following, cursor 0 ps, view 0 ps to 2.772 us")
+
+
+def test_empty_when_opened(t):
+    # Opened while still empty (as Verilator 5.054 leaves a VCD it writes
+    # until its buffer fills): waited at, not said to be no dump, and read
+    # once something is written.
+    W = setup(t)
+    half, _, _ = halves(t, W)
+    fresh(t)
+    t.write("work/grow.vcd", "")
+    lines = run(t, "1600x900", "%s;wavedump;lua:os.execute('cat %s >>%s/grow.vcd');watchwait;wavewait;wavedump" % (watched(W), half, W), W + "/grow.vcd")
+    t.check("empty when opened: waited at, then read", J(l for l in lines if l.startswith("grow.vcd")), "grow.vcd: nothing in it yet ;; grow.vcd: read, following, cursor 0 ps, view 0 ps to 1.33 us")
+
+
+def test_behind_another_tab(t):
+    # Behind another tab it is not read; brought to the front, it is.
+    W = setup(t)
+    half, rest, _ = halves(t, W)
+    t.write("work/notes.txt", "text\n")
+    fresh(t)
+    shutil.copy(half, W + "/grow.vcd")
+    lines = run(
+        t,
+        "1600x900",
+        "%s;open:%s/notes.txt;frame;lua:os.execute('cat %s >>%s/grow.vcd');watchwait;frame;wavewait;wavedump:load;open:%s/grow.vcd;frame;wavewait;wavedump:load" % (watched(W), W, rest, W, W),
+        W + "/grow.vcd",
+    )
+    t.check(
+        "behind another tab: read once it is on show",
+        J(re.sub(r"[0-9]* bytes", "N bytes", l) for l in lines),
+        "load: grow.vcd behind another tab, N bytes read, grown 0 times, read again 0 times, changed, waiting for more ;; load: grow.vcd on show, N bytes read, grown 1 times, read again 0 times, waiting for more",
+    )
+
+
+def test_an_fst_being_written(t):
+    # An FST its writer has not closed (Icarus's, caught while it ran: its
+    # header alone; Verilator's, a header of zeros): said, and read once it
+    # has been (as libfst can only then).
+    W = setup(t)
+    for tool in ("icarus", "verilator"):
+        fresh(t)
+        shutil.copy(os.path.join(t.here, "wave", tool + "-writing.fst"), W + "/sim.fst")
+        lines = run(t, "1600x900", "%s;wavedump;lua:os.execute('cp %s/wave/%s.fst %s/sim.fst');watchwait;wavewait;wavedump" % (watched(W), t.here, tool, W), W + "/sim.fst")
+        t.check("%s: an FST still being written, then closed" % tool, J(l for l in lines if l.startswith("sim.fst")), "sim.fst: still being written ;; sim.fst: read, cursor 0 ps, view 0 ps to 2.772 us")
+
+
+def test_on_another_machine(t):
+    # On another machine: fetched whole, in parts (a 5 MB one too, as the
+    # reply may be no larger than 1 MB), and one larger than
+    # wave.remote_fetch_mb, which is not shown.
+    setup(t)
+    T = t.path("fake")
+    os.makedirs(T + "/work", exist_ok=True)
+    shutil.copy(os.path.join(t.here, "wave", "verilator.vcd"), T + "/work/")
+    large = ["$timescale 1ns $end", "$scope module t $end", "$var wire 1 ! a $end", "$upscope $end", "$enddefinitions $end"]
+    for i in range(500000):
+        large.append("#%d" % (i * 10))
+        large.append("%d!" % (i % 2))
+    t.write("fake/work/large.vcd", "\n".join(large) + "\n")
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": T})
+    there = "ssh://box" + T + "/work/"
+    t.check("another machine's dump, fetched whole", head1(run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "verilator.vcd")), "verilator.vcd: read, cursor 0 ps, view 0 ps to 2.772 us")
+    # Written again there: once blit looks again (as when a run there ends,
+    # or the window comes back to the front), its time stamp asked there, it
+    # is read again, the view kept.
+    shutil.copy(os.path.join(t.here, "wave", "icarus.vcd"), T + "/work/run.vcd")
+    subprocess.run(["touch", "-t", "202601010000", T + "/work/run.vcd"], check=True)
+    lines = run(t, "1600x900", "remotewait;frame;wavewait;key:m;key:a;reload;wavewait;wavedump;lua:os.execute('cp %s/wave/icarus-rerun.vcd %s/work/run.vcd');reload;wavewait;wavedump" % (t.here, T), there + "run.vcd")
+    t.check("another machine's dump written again: read again", J(l for l in lines if l.startswith("run.vcd")), "run.vcd: read, cursor 0 ps, view 0 ps to 2.772 us, markers a=0 ps(+0 ps) ;; run.vcd: read, cursor 0 ps, view 0 ps to 2.737 us, markers a=0 ps(+0 ps)")
+    t.check("another machine's dump over 4 MB, fetched in parts", head1(run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "large.vcd")), "large.vcd: read, cursor 0 ns, view 0 ns to 4.99999 ms")
+    fetch1 = t.write("fetch1.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.wave.remote_fetch_mb = 1\n")
+    lines = run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "large.vcd", env={"BLIT_INIT": fetch1})
+    t.check("one over wave.remote_fetch_mb: not shown, and why", "\n".join(l for l in lines if l.startswith("large.vcd")), "large.vcd: cannot show it: waves larger than 1 MB on another machine are not shown (wave.remote_fetch_mb)")
+    # Another machine's FST, which libfst reads by its path: fetched in parts
+    # into a file in the cache folder here, read, and that file removed.
+    shutil.copy(os.path.join(t.here, "wave", "verilator.fst"), T + "/work/")
+    t.check("another machine's FST, fetched and read", head1(run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "verilator.fst")), "verilator.fst: read, cursor 0 ps, view 0 ps to 2.772 us")
+    cache = t.path("cache", "waves")
+    t.check("(its copy here removed once read)", str(len(os.listdir(cache)) if os.path.isdir(cache) else 0), "0")
+    # Another machine's .csv: an ILA capture's (told by its first bytes,
+    # asked for alone as its tab opens) is fetched as any dump there is, and
+    # opens as its waves, in its radixes, with its triggers and windows; any
+    # other opens as text; a capture over wave.remote_fetch_mb is not shown.
+    for f in ("ila_windows.csv", "ila_radix.csv"):
+        shutil.copy(os.path.join(t.here, "wave", f), T + "/work/")
+    t.write("fake/work/table.csv", "a,b\n1,2\n")
+    with open(os.path.join(t.here, "wave", "ila_one.csv")) as f:
+        big = f.read().split("\n")[:2]
+    big += ["%d,%d,0,%02x,0,0,%d,0000" % (i, i, i % 256, i % 4096) for i in range(60000)]
+    t.write("fake/work/big.csv", "\n".join(big) + "\n")
+    t.check(
+        "another machine's ILA capture: its waves, triggers, windows and radixes",
+        J(run(t, "1600x900", "remotewait;frame;wavewait;key:n;wavedump", there + "ila_windows.csv")),
+        "ila_windows.csv: read, cursor 33, view 0 to 1023, triggers at 32 288 544 800, windows from 256 512 768 ;; >dut.count[7:0] = 0 signed ;;  dut.wrap = 0 ;;  dut.phase[1:0] = 2 octal ;;  dut.sum[11:0] = 255 unsigned ;;  dut.sw_q[3:0] = 0000 binary",
+    )
+    # (Shown in two splits while it was coming: the other split's view goes, with the split.)
+    t.check(
+        "another machine's capture shown in two splits as it came: one wave tab",
+        J(run(t, "1600x900", "key:cmd+\\;open:%sila_windows.csv;dump;remotewait;frame;wavewait;dump" % there, there + "ila_windows.csv")),
+        "H([ila_windows.csv*] | >[ila_windows.csv*])0.50 ;; >[ila_windows.csv*]",
+    )
+    t.check(
+        "another machine's capture in ASCII and with names",
+        J(run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "ila_radix.csv")),
+        "ila_radix.csv: read, cursor 100, view 0 to 1023, triggers at 100 ;; >dut.count[7:0] = 40 hex ;;  dut.ch[7:0] = z ascii ;;  dut.pair[7:0] = H ascii ;;  dut.odd[7:0] = z ascii ;;  dut.state[2:0] = 7",
+    )
+    t.check("another machine's CSV that is not a capture: text", J(run(t, "1600x900", "remotewait;frame;wavedump;rowsdump:2", there + "table.csv")), "no wave tab ;; rows | a,b | 1,2")
+    t.check("another machine's capture over 1 MB, fetched in parts", head1(run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "big.csv")), "big.csv: read, cursor 0, view 0 to 59999")
+    lines = run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "big.csv", env={"BLIT_INIT": fetch1})
+    t.check("a capture over wave.remote_fetch_mb: not shown, and why", "\n".join(l for l in lines if l.startswith("big.csv")), "big.csv: cannot show it: waves larger than 1 MB on another machine are not shown (wave.remote_fetch_mb)")
+
+
+def test_ila_captures(t):
+    # ILA captures (tests/wave/ila.txt): their times are samples; the cursor
+    # starts at the trigger; Vivado's own _TRIGGER, _WINDOW and _GAP are not
+    # rows (the triggers and windows are drawn instead); the CSV form's radix
+    # row is each probe's radix; the form with no radix row is not shown, and
+    # why. A CSV that is not a capture opens as text.
+    W = setup(t)
+    t.check(
+        "an ILA capture's VCD: samples, the cursor at the trigger",
+        J(run(t, "1600x900", "frame;wavewait;wavedump", W + "/ila_one.vcd")),
+        "ila_one.vcd: read, cursor 100, view 0 to 1023, triggers at 100 ;; >dut.count[7:0] = 40 hex ;;  dut.wrap = 0 ;;  dut.phase[1:0] = 0 hex ;;  dut.sum[11:0] = 03f hex ;;  dut.sw_q[3:0] = 0 hex",
+    )
+    t.check(
+        "its CSV: the same, in the radixes it gives",
+        J(run(t, "1600x900", "frame;wavewait;wavedump", W + "/ila_one.csv")),
+        "ila_one.csv: read, cursor 100, view 0 to 1023, triggers at 100 ;; >dut.count[7:0] = 40 hex ;;  dut.wrap = 0 ;;  dut.phase[1:0] = 0 hex ;;  dut.sum[11:0] = 63 unsigned ;;  dut.sw_q[3:0] = 0000 binary",
+    )
+    t.check(
+        "four windows: a trigger each, n from the first, a marker",
+        J(run(t, "1600x900", "frame;wavewait;key:n;key:n;key:m;key:a;wavedump", W + "/ila_windows.csv")),
+        "ila_windows.csv: read, cursor 34, view 0 to 1023, markers a=34(+0), triggers at 32 288 544 800, windows from 256 512 768 ;; >dut.count[7:0] = 1 signed ;;  dut.wrap = 0 ;;  dut.phase[1:0] = 2 octal ;;  dut.sum[11:0] = 0 unsigned ;;  dut.sw_q[3:0] = 0000 binary",
+    )
+    t.check("the CSV form with no radix row: not shown, and why", J(run(t, "1600x900", "frame;wavewait;wavedump", W + "/ila_one-legacy.csv")), "ila_one-legacy.csv: cannot show it: no radix row (-legacy_csv_file): write it with -csv_file")
+    t.write("work/table.csv", "a,b\n1,2\n")
+    t.check("a CSV that is not a capture: text", J(run(t, "1600x900", "frame;wavedump", W + "/table.csv")), "no wave tab")
+
+
+def test_ila_ascii_and_names(t):
+    # Probes in ASCII and with names for their values (tests/wave/ila_radix.txt):
+    # ASCII's start in ASCII, a character each (a byte not printable x), a
+    # wider one as its lowest byte; r goes round from there; state's values
+    # as written, a name or a value with none (7, in hex).
+    W = setup(t)
+    t.check(
+        "ASCII and names: at the trigger, a byte not printable, a comma, a name",
+        J(run(t, "1600x900", "frame;wavewait;wavedump;key:j;key:shift+N;wavedump;key:n;key:n;key:n;wavedump;key:j;key:j;key:j;key:n;wavedump", W + "/ila_radix.csv")),
+        "ila_radix.csv: read, cursor 100, view 0 to 1023, triggers at 100 ;; >dut.count[7:0] = 40 hex ;;  dut.ch[7:0] = z ascii ;;  dut.pair[7:0] = H ascii ;;  dut.odd[7:0] = z ascii ;;  dut.state[2:0] = 7 ;; ila_radix.csv: read, cursor 97, view 0 to 1023, triggers at 100 ;;  dut.count[7:0] = 3d hex ;; >dut.ch[7:0] = x ascii ;;  dut.pair[7:0] = x ascii ;;  dut.odd[7:0] = x ascii ;;  dut.state[2:0] = 7 ;; ila_radix.csv: read, cursor 102, view 0 to 1023, triggers at 100 ;;  dut.count[7:0] = 42 hex ;; >dut.ch[7:0] = i ascii ;;  dut.pair[7:0] = , ascii ;;  dut.odd[7:0] = i ascii ;;  dut.state[2:0] = IDLE ;; ila_radix.csv: read, cursor 117, view 0 to 1023, triggers at 100 ;;  dut.count[7:0] = 51 hex ;;  dut.ch[7:0] = H ascii ;;  dut.pair[7:0] = i ascii ;;  dut.odd[7:0] = H ascii ;; >dut.state[2:0] = LOAD",
+    )
+    r6 = ";".join(["key:r;wavedump"] * 6)
+    lines = run(t, "1600x900", "frame;wavewait;key:j;" + r6, W + "/ila_radix.csv")
+    t.check(
+        "r on an ASCII probe: hex, unsigned, signed, binary, octal, ASCII",
+        J(l for l in lines if "dut.ch" in l),
+        ">dut.ch[7:0] = 7a hex ;; >dut.ch[7:0] = 122 unsigned ;; >dut.ch[7:0] = 122 signed ;; >dut.ch[7:0] = 01111010 binary ;; >dut.ch[7:0] = 172 octal ;; >dut.ch[7:0] = z ascii",
+    )
+    t.check(
+        "a name among ASCII's characters, names in binary, octal, signed",
+        J(run(t, "1600x900", "frame;wavewait;wavedump;key:j" + ";key:n" * 8 + ";wavedump", W + "/ila_radix2.csv")),
+        "ila_radix2.csv: read, cursor 20, view 0 to 1023, triggers at 20 532, windows from 512 ;; >dut.count[7:0] = 100 octal ;;  dut.ch[7:0] = z ;;  dut.pair[15:0] = 31304 signed ;;  dut.odd[11:0] = 3962 unsigned ;;  dut.state[2:0] = 111 ;; ila_radix2.csv: read, cursor 28, view 0 to 1023, triggers at 20 532, windows from 512 ;;  dut.count[7:0] = 110 octal ;; >dut.ch[7:0] = AYE ;;  dut.pair[15:0] = 16674 signed ;;  dut.odd[11:0] = 1857 unsigned ;;  dut.state[2:0] = IDLE",
+    )
+    # The trigger's line, in the errors' ink (red), and the cursor's, moved
+    # ten samples on (n), in its own: four pixels about each.
+    lines = run(t, "1600x900", "frame;wavewait;key:0" + ";key:n" * 10 + ";wavewait;wavedump:at:8,100,-1,0,4;wavedump:at:8,110,-1,0,4", W + "/ila_one.vcd")
+    at = [re.sub(r"^at [-0-9,]* \| ", "", l) for l in lines if l.startswith("at ")]
+
+    def reds(colours):
+        n = 0
+        for rec in colours.split(" | "):
+            f = rec.split()
+            if len(f) == 3:
+                r, g, b = (int(x) for x in f)
+                if r > g + 60 and r > b + 30:
+                    n += 1
+        return n
+
+    trig = at[0] if at else ""
+    cur = at[1] if len(at) > 1 else trig
+    c = "red" if reds(trig) > 0 else "not red: " + trig
+    c += ", the cursor not" if reds(cur) == 0 else ", the cursor red too: " + cur
+    t.check("the trigger's line at sample 100: red", c, "red, the cursor not")
+
+
+def test_times_in_a_terminal(t):
+    # Times in a terminal, as testbenches print them (tests/wave/times.txt:
+    # make/times.v under Icarus and Verilator, times.vcd Icarus's dump of the
+    # same run, in 1ps): Cmd+click on one sets the wave tab's cursor there, a
+    # bare number in the dump's unit, one with a unit converted. The terminal
+    # is a split below the wave tab (Ctrl+`), and stays there to be clicked
+    # again; a shell of the test's own prints the logs.
+    W = setup(t)
+    t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' /bin/sh -i"
+    below = "frame;wavewait;key:ctrl+`;frame;termwait:$;key:space"
+
+    def clicks(log, *texts):
+        """The cursor after each Cmd+click, " ;; " between."""
+        s = "%s;text:cat %s/%s;key:Return;termwait:finish" % (below, W, log)
+        for c in texts:
+            s += ";termclick:%s;frame;wavedump" % c
+        out = []
+        for l in run(t, "1600x900", s, W + "/times.vcd"):
+            m = re.match(r"^times.vcd: read, cursor (.*), view .*", l)
+            if m:
+                out.append(m.group(1))
+            elif l.startswith("blit: ") or l.startswith("termclick: "):
+                out.append(l)
+        return J(out)
+
+    t.check(
+        "Icarus's: @ %0t, [%0t], %t, $timeformat's, Time:, $error's Time and $finish's",
+        clicks("times-icarus.log", "@ 50000", "62500]", "73000 count", "93.00 ns", "94.00 ns", "0.124us", "0.129us", "128500", "131500 (1ps)"),
+        "50 ns ;; 62.5 ns ;; 73 ns ;; 93 ns ;; 94 ns ;; 124 ns ;; 129 ns ;; 128.5 ns ;; 131.5 ns",
+    )
+    t.check(
+        "Verilator's: the same, and its $finish past the dump's end, said",
+        clicks("times-verilator.log", "@ 50000", "62500]", "73000 count", "93.00 ns", "0.1240us", "0.1290us]", "132ns"),
+        "50 ns ;; 62.5 ns ;; 73 ns ;; 93 ns ;; 124 ns ;; 129 ns ;; blit: 132 ns is not in times.vcd (0 ps to 131.5 ns) ;; 129 ns",
+    )
+    # Not times: a count after "count =", a version, a rate, the word Time itself.
+    t.check("not times: nothing moves", clicks("times-verilator.log", "9", "5.054", "4.249 ms/s", "Time:", "Verilog $stop"), "0 ps ;; 0 ps ;; 0 ps ;; 0 ps ;; 0 ps")
+    # A path:line in the same lines is still a path (it opens the file).
+    lines = run(t, "1600x900", "%s;text:cat %s/times-icarus.log;key:Return;termwait:finish;termclick:times.v:26;frame;dump" % (below, W), W + "/times.vcd")
+    got = lines[-1] if lines else ""
+    if re.search(r"No file.*times\.v", got) or "[times.v" in got:
+        got = "a path"
+    t.check("times.v:26 beside them: a path, not a time", got, "a path")
+    # The wave tab behind the terminal in the same split: brought to the front.
+    lines = run(t, "1600x900", "frame;wavewait;term;frame;termwait:$;text:cat %s/times-icarus.log;key:Return;termwait:finish;dump;termclick:94.00 ns;frame;dump;wavedump" % W, W + "/times.vcd")
+    got = J(re.sub(r", view .*", "", l) for l in lines if l.startswith(">[") or l.startswith("times.vcd"))
+    t.check("a wave tab behind: shown", got, ">[times.vcd Terminal*] ;; >[times.vcd* Terminal] ;; times.vcd: read, cursor 94 ns")
+    # With no wave tab open, a time is no target: the click is a click.
+    out = [l for l in t.once("term;frame;termwait:$;text:cat %s/times-icarus.log;key:Return;termwait:finish;termclick:@ 50000;frame;dump" % W, size="1600x900") if not l.startswith("[")]
+    t.check("no wave tab: the click is a click", out[-1] if out else "", ">[untitled Terminal*]")
+    # An ILA capture counts samples: a bare number is one, a time with a unit is none.
+    lines = run(t, "1600x900", "%s;text:echo @ 300 and 5 ns;key:Return;termwait:and 5;termclick:@ 300;frame;wavedump;termclick:5 ns;frame;wavedump" % below, W + "/ila_one.vcd")
+    got = J(re.sub(r", view .*", "", l) for l in lines if l.startswith("ila_one.vcd"))
+    t.check("an ILA capture: @ 300 is sample 300, 5 ns nothing", got, "ila_one.vcd: read, cursor 300 ;; ila_one.vcd: read, cursor 300")

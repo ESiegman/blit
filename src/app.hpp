@@ -1405,6 +1405,7 @@ private:
     void nb_tick();
     void nb_forget(const Doc& d);
     bool nb_kernel_wait(bool started);
+    bool nb_kernel_end_wait();
     std::string nb_kernel_dump();
     std::string nb_kernel_status(Doc& d, bool* lost);
     std::string nb_host_down(const Doc& d);

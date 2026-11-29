@@ -12,6 +12,11 @@ are.
     python3 tests/drive/run.py SUITE path/to/blit -k TEXT     only tests named so
     python3 tests/drive/run.py SUITE path/to/blit --repeat 20 twenty times over
 
+By hand, give a suite what ctest gives it (CMakeLists.txt):
+`BLIT_APPEARANCE=dark`, `BLIT_CELL=16x31` off a Mac, and
+`PYTHONCOERCECLOCALE=0`, so that on a machine with a C locale Python does
+not hand the programs a case runs C.UTF-8 in its place (PEP 538).
+
 ctest runs each as before, by its name: `blit_drive_test(SUITE)` in
 CMakeLists.txt in place of the suite's `add_test(... tests/SUITE.sh ...)`.
 

@@ -442,7 +442,7 @@ if(BLIT_DEV)
     add_executable(blit_fakedap tests/fake_dap.cpp)
     target_link_libraries(blit_fakedap PRIVATE blit_lsp)
   endif()
-  # The timeline model and the VCD reader, against real dumps (tests/wave.sh).
+  # The timeline model and the VCD reader, against real dumps (tests/drive/wave.py).
   add_executable(blit_timeline_test tests/timeline_test.cpp)
   target_link_libraries(blit_timeline_test PRIVATE blit_core)
   # The ELF reader and address to source, against addr2line (tests/drive/elf.py).
@@ -489,7 +489,7 @@ if(BLIT_DEV)
     blit_drive_test(shape)
     blit_drive_test(edit)
     blit_drive_test(testing)
-    add_test(NAME lua COMMAND sh ${CMAKE_SOURCE_DIR}/tests/lua.sh $<TARGET_FILE:blit>)
+    blit_drive_test(lua)
     blit_drive_test(start)
     blit_drive_test(session)
     add_test(NAME build COMMAND sh ${CMAKE_SOURCE_DIR}/tests/build.sh $<TARGET_FILE:blit>)
@@ -503,15 +503,14 @@ if(BLIT_DEV)
     # Engines run with no terminal tab, here and there (tests/fake-ssh.sh): lines, JSON lines, a time limit, a cancel, which.
     add_test(NAME engine COMMAND sh ${CMAKE_SOURCE_DIR}/tests/engine.sh $<TARGET_FILE:blit>)
     blit_drive_test(problems)
-    add_test(NAME markdown COMMAND sh ${CMAKE_SOURCE_DIR}/tests/markdown.sh $<TARGET_FILE:blit>)
+    blit_drive_test(markdown)
     # A notebook's view beside its script (skipped with no python3 to write the notebooks).
-    add_test(NAME notebook COMMAND sh ${CMAKE_SOURCE_DIR}/tests/notebook.sh $<TARGET_FILE:blit>)
-    set_tests_properties(notebook PROPERTIES SKIP_RETURN_CODE 77)
+    blit_drive_test(notebook)
     blit_drive_test(images)
     add_test(NAME remote COMMAND sh ${CMAKE_SOURCE_DIR}/tests/remote.sh $<TARGET_FILE:blit>)
     add_test(NAME agent COMMAND sh ${CMAKE_SOURCE_DIR}/tests/agent.sh $<TARGET_FILE:blit>)
-    add_test(NAME profile COMMAND sh ${CMAKE_SOURCE_DIR}/tests/profile.sh $<TARGET_FILE:blit>)
-    add_test(NAME profviews COMMAND sh ${CMAKE_SOURCE_DIR}/tests/profviews.sh $<TARGET_FILE:blit>)
+    blit_drive_test(profile)
+    blit_drive_test(profviews)
     blit_drive_test(term)
     # (Recording a profile, watching programs in a terminal and taking in a
     # notebook's 20 MB of output go by time: run alone, they are not slowed
@@ -536,11 +535,11 @@ if(BLIT_DEV)
     # Characters of more than one code point (marks, emoji sequences, flags) and of other widths.
     blit_drive_test(unicode)
     # Waveforms: the timeline model and the VCD reader, on dumps from Icarus, Verilator, Yosys and pyvcd.
-    add_test(NAME wave COMMAND sh ${CMAKE_SOURCE_DIR}/tests/wave.sh $<TARGET_FILE:blit>)
+    blit_drive_test(wave)
     # The wave tab: a dump's waves, its keys, radixes, markers, groups, the view kept, its tiles' pixels.
-    add_test(NAME wavetab COMMAND sh ${CMAKE_SOURCE_DIR}/tests/wavetab.sh $<TARGET_FILE:blit>)
+    blit_drive_test(wavetab)
     # Simulation runs: Verilator, Icarus and SymbiYosys tasks opening the dump they wrote; the last run's waves on gW.
-    add_test(NAME simrun COMMAND sh ${CMAKE_SOURCE_DIR}/tests/simrun.sh $<TARGET_FILE:blit>)
+    blit_drive_test(simrun)
     # The ELF reader and address to source against addr2line (tests/drive/elf.py),
     # and crash dumps in a run's output decoded in place (tests/drive/crash.py).
     blit_drive_test(elf)
@@ -551,8 +550,12 @@ if(BLIT_DEV)
     # (GitHub's machines are light), and the cell macOS's own font has at
     # 13 pt (16 x 31 pixels at twice the density), whatever fonts the
     # machine has: the cases' mouse positions, rows and corners are for it.
+    # And Python, which runs the driven suites, leaves a C locale as it is:
+    # otherwise it makes it C.UTF-8 for every program the suite starts (PEP
+    # 538), and a compiler run from a case writes curly quotes where the
+    # machine's own locale has straight ones.
     get_property(blit_tests DIRECTORY PROPERTY TESTS)
-    set(blit_test_env BLIT_APPEARANCE=dark)
+    set(blit_test_env BLIT_APPEARANCE=dark PYTHONCOERCECLOCALE=0)
     if(NOT APPLE)
       list(APPEND blit_test_env BLIT_CELL=16x31)
     endif()

@@ -524,7 +524,7 @@ def test_a_notebook(t):
     got = " | ".join(c["cell_type"] + ":" + "".join(c["source"]) + ":" + str(len(c.get("outputs", []))) for c in nb["cells"])
     t.check("saved: still a notebook, a changed cell's outputs kept (as Jupyter keeps them)", got, "markdown:# Sums:0 | code:total = sum(range(5))\nprint('total', total):1 | code:total * 2\ntotal * 2:1")
     # "Run the cell" in a script with # %% cells (not a notebook): in the
-    # console, the cursor to the next cell. (A notebook's run in its kernel: tests/notebook.sh.)
+    # console, the cursor to the next cell. (A notebook's run in its kernel: tests/drive/notebook.py.)
     t.write("py/cells.py", '# %%\ntotal = sum(range(5))\nprint("total", total)\n\n# %%\ntotal * 2\n')
     t.write("py/line.py", 'print("six", 6 * 7)\nprint("next")\n')
     out = py(t, "workdir:%s;open:%s/cells.py;vim:2G;command:Run the cell (# %%%%);docdump:0;command:Run the cell (# %%%%);command:Open the Python console;termwait:>>>;termwait:total 10;termwait:20;termdump" % (P, P))

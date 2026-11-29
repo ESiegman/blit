@@ -1,7 +1,7 @@
 // The timeline model and the VCD, FST and ILA CSV readers (src/timeline.hpp,
 // src/wave.hpp), checked against real dumps and captures (tests/wave: what
 // each was made with is beside it) and against slow answers worked out from
-// the same text by brute force. tests/wave.sh runs it.
+// the same text by brute force. tests/drive/wave.py runs it.
 //
 //   blit_timeline_test check DIR [SEEDS [SCRATCH]]  every check, on the dumps in DIR (files it writes go in SCRATCH)
 //   blit_timeline_test load FILE [MAX_MB]  reads a dump (VCD or FST) as blit does, on a thread, and says what came of it

@@ -1,0 +1,515 @@
+"""Scripts in Lua, through the real key and text events: init.lua's
+settings, mappings in each mode, commands, events, timers, programs, the
+documents, pickers and boxes, plugins (one installed with :PlugInstall
+from a repository in a scratch folder, never from the network), starting
+again when init.lua is saved, and scripts that fail or never end.
+"""
+
+import filecmp
+import os
+import re
+import shutil
+import subprocess
+
+
+def fresh(t):
+    """The settings file's folder (init.lua, lua/ and plugin/), blit's data
+    folder (plugins/ is in it) and the work folder, made again; init.lua's
+    start as every case's."""
+    t.C, t.D, t.W = t.path("config"), t.path("data"), t.path("work")
+    t.P = os.path.join(t.D, "blit", "plugins")
+    for d in (t.W, t.C, t.D):
+        shutil.rmtree(d, ignore_errors=True)
+        os.makedirs(d)
+    t.write("work/a.txt", "one\ntwo\nthree\n")
+    t.write("work/b.md", "# notes\n")
+    t.env["BLIT_INIT"] = os.path.join(t.C, "init.lua")
+    t.env["XDG_DATA_HOME"] = t.D
+    settings(t)
+
+
+def settings(t, extra=""):
+    """What every init.lua here starts with, then the case's own Lua: on the
+    same line as the case's first, so that the case's lines keep their
+    numbers (errors say them)."""
+    t.base = "blit.opt.lsp.enabled = false blit.opt.git.enabled = false %s " % extra
+
+
+def init(t, lua):
+    t.write("config/init.lua", t.base + lua)
+
+
+def run(t, script, shot=None):
+    """What the run said (messages, without "blit: " and without tracebacks,
+    and dumps), one after another with " ; " between. (Not that a language
+    server for a file is not installed: whether it is depends on the
+    machine; tests/drive/lsp.py tests that warning.)"""
+    if shot:
+        script += ";settle;shotnow:" + shot
+    out = t.once("frame;" + script, os.path.join(t.W, "a.txt"), size="1000x600")
+    keep = [l for l in out if not (l.startswith("stack traceback:") or l.startswith("\t") or l.startswith("guard") or l.startswith("blit: No language server for "))]
+    return " ; ".join(re.sub(r"^blit: ", "", l).replace(t.dir, "~") for l in keep)
+
+
+# ---------------------------------------------------------------- settings
+
+
+def test_settings(t):
+    fresh(t)
+    t.check("no init.lua, no plugins: no Lua at all", run(t, "luadump"), "no scripts")
+    fresh(t)
+    t.check(":lua makes a Lua state when there is none", run(t, "text::lua print(1 + 1);key:Return;luadump"), "2 ; lua | maps 0 | commands 4 | handlers 0 | timers 0 | floats 0 | toasts 1")
+    fresh(t)
+    init(t, 'blit.opt.editor.tab_width = 2\nblit.opt["font.size"] = 20\nblit.opt.font.features = { "ss01", "zero" }\n')
+    t.check("settings from init.lua", run(t, "lua:print(blit.opt.editor.tab_width, blit.opt.font.size, table.concat(blit.opt.font.features, ','))"), "2\t20\tss01,zero")
+    fresh(t)
+    init(
+        t,
+        'blit.opt.lsp.servers.mine = { command = { "mine-ls" }, languages = { "cpp" } }\nblit.opt.themes.night = { background = "#000000", syntax = { keyword = "#ff0000 bold" } }\nblit.opt.theme = "night"\nprint(blit.opt.theme.dark, blit.opt.editor.nonsense)\n',
+    )
+    t.check("tables of settings: a server, a theme", run(t, ""), "night\tnil")
+    fresh(t)
+    init(t, 'blit.opt.editor.tab_width = "wide"\n')
+    t.check("a wrong setting: an error that says where", run(t, "lua:print(blit.opt.editor.tab_width)"), "init.lua:1: editor.tab_width should be a number from 1 to 32 ; 4")
+    fresh(t)
+    init(t, "blit.opt.editor.nope = 1\n")
+    t.check("an unknown setting", run(t, ""), "init.lua:1: unknown setting editor.nope")
+    fresh(t)
+    t.check(":set, with the settings file's names and Vim's", run(t, "text::set tab_width=3 nolsp.enabled;key:Return;text::set ts? ligatures?;key:Return;vimdump"), "NORMAL | editor.tab_width=3  font.ligatures=false | 1:1 | one")
+    fresh(t)
+    t.check(":set nornu: Vim's name for relative numbers", run(t, "text::set nornu;key:Return;text::set rnu?;key:Return;vimdump"), "NORMAL | editor.relative_numbers=false | 1:1 | one")
+    fresh(t)
+    t.check(":set with a name that is no setting's", run(t, "text::set nonsense=1;key:Return;vimdump"), "NORMAL | E518: Unknown option: nonsense | 1:1 | one")
+    fresh(t)
+    got = run(t, "text::set tab_w;key:Tab;vimdump;text:=;key:Tab;vimdump;key:Return;text::set ts?;key:Return;vimdump").replace(" | 1:1 | one", "")
+    t.check(":set and Tab: the name completed, then what it is now; Enter sets it", got, "COMMAND | :set tab_width ; COMMAND | :set tab_width=4 ; NORMAL | editor.tab_width=4")
+    fresh(t)
+    got = run(t, "text::set tab;key:Tab;key:Tab;vimdump;key:shift+Tab;vimdump;key:Escape;text::set noli;key:Tab;vimdump").replace(" | 1:1 | one", "")
+    t.check("Tab again: the next name that fits, Shift+Tab the one before; no before a switch", got, "COMMAND | :set tab_width ; COMMAND | :set tab_bar ; COMMAND | :set noligatures")
+    fresh(t)
+    got = run(t, "text::set ligatures=;key:Tab;vimdump;key:Tab;vimdump;key:Escape;text::set dark=rose-pine-;key:Tab;vimdump;key:Tab;vimdump;key:Tab;vimdump").replace(" | 1:1 | one", "")
+    t.check(
+        "values: true or false for a switch, the themes' names for a theme",
+        got,
+        "COMMAND | :set ligatures=true ; COMMAND | :set ligatures=false ; COMMAND | :set dark=rose-pine-dawn ; COMMAND | :set dark=rose-pine-moon ; COMMAND | :set dark=rose-pine-dawn",
+    )
+
+
+def test_choosing_a_theme(t):
+    # Every theme in a list; each is put on as the choice comes to it, Esc puts
+    # the one there was back, Enter keeps it and writes it into init.lua (in
+    # its tab, not saved): over the line that sets it, else over the template's
+    # commented-out one, else at the end.
+    fresh(t)
+    t.check(
+        "the list, the one in use chosen; each put on as it is come to, Esc puts it back",
+        run(t, "command:Choose a theme;finddump;key:Down;key:Down;lua:print(blit.opt.theme.dark);key:Escape;lua:print(blit.opt.theme.dark)"),
+        "pick [] 5 : >blit-dark blit-light rose-pine rose-pine-dawn rose-pine-moon ; rose-pine ; blit-dark",
+    )
+    fresh(t)
+    init(t, '\n  blit.opt.theme.dark = "blit-light" -- for now\n')
+    t.check(
+        "Enter: put on, and the line that sets it changed, in init.lua's tab, unsaved",
+        run(t, "command:Choose a theme;key:Down;key:Return;frame;dump;vimdump;lua:print(blit.opt.theme.dark, blit.info(0).modified)"),
+        '>[a.txt init.lua*] ; NORMAL |  | 2:3 |   blit.opt.theme.dark = "rose-pine" -- for now ; rose-pine\ttrue',
+    )
+    fresh(t)
+    got = run(t, "command:Choose a theme;text:moon;key:Return;vimdump")
+    path = os.path.join(t.C, "init.lua")
+    n = ""
+    if os.path.exists(path):
+        with open(path) as f:
+            n = str(sum(1 for l in f if 'theme.dark = "blit-dark"' in l))
+    t.check("no init.lua: made from the template, the commented-out line taken, not saved", "%s / %s" % (got, n), 'NORMAL |  | 29:1 | blit.opt.theme.dark = "rose-pine-moon" / 1')
+    fresh(t)
+    init(t, 'print("hello")\n')
+    t.check("an init.lua without it: a line at the end", run(t, "command:Choose a theme;text:dawn;key:Return;vimdump"), 'hello ; NORMAL |  | 2:1 | blit.opt.theme.dark = "rose-pine-dawn"')
+
+
+def test_helpers(t):
+    # blit's helpers, settings set by tables
+    fresh(t)
+    t.check(
+        "blit.inspect: a list, names, a key that is not a name, a cycle, a depth",
+        run(t, "lua:print(blit.inspect({ 1, 'two', x = true, [3.5] = { y = 'z' } }));lua:local t = {} t.self = t print(blit.inspect(t));lua:print(blit.inspect({ a = { b = { c = 1 } } }, 2))"),
+        '{ 1, "two", [3.5] = { y = "z" }, x = true } ; { self = <cycle> } ; { a = { b = {...} } }',
+    )
+    t.check(
+        "blit.inspect: on lines of their own when one would be long",
+        run(t, "lua:print(blit.inspect({ alpha = 'aaaaaaaaaaaaaaaa', beta = 'bbbbbbbbbbbbbbbbbbbb', gamma = { 'cccccccccccccccccccc' } }))"),
+        '{ ;   alpha = "aaaaaaaaaaaaaaaa", ;   beta = "bbbbbbbbbbbbbbbbbbbb", ;   gamma = { "cccccccccccccccccccc" } ; }',
+    )
+    t.check(
+        "blit.split (white space, plain text, a pattern) and blit.trim",
+        run(t, "lua:print(table.concat(blit.split(' a  b c '), '|'));lua:print(table.concat(blit.split('a.b..c', '.', true), '|'));lua:print(table.concat(blit.split('k1=v1,k2=v2', '[=,]'), '|'));lua:print('[' .. blit.trim('  hi there ') .. ']')"),
+        "|a|b|c| ; a|b||c ; k1|v1|k2|v2 ; [hi there]",
+    )
+    t.check("print: each as tostring writes it, tabs between", run(t, "lua:print(1, nil, true, setmetatable({}, { __tostring = function() return 'T' end }))"), "1\tnil\ttrue\tT")
+    init(t, 'blit.opt.font = { size = 18, ligatures = false }\nblit.opt.editor = { tab_width = "wide" }\n')
+    t.check("blit.opt: a table of fields sets each; an error in one says where", run(t, "lua:print(blit.opt.font.size, blit.opt.font.ligatures)"), "init.lua:2: editor.tab_width should be a number from 1 to 32 ; 18\tfalse")
+
+
+def test_keys(t):
+    fresh(t)
+    init(t, 'blit.opt.keys.leader = " "\nblit.map("n", "<leader>w", function() print("w with count " .. blit.count()) end)\nblit.map("i", "jk", "<Esc>")\n')
+    t.check("a leader mapping with a count, and jk for Esc", run(t, "text: w;text:3 w;text:ihijk;vimdump"), "w with count 0 ; w with count 3 ; NORMAL |  | 1:2 | hione")
+    t.check("the leader waiting for the rest shows on the bottom line, as Vim's own keys do", run(t, "text:3 ;frame;vimline;text:w;frame;vimline"), " | 3<Space> ; w with count 3 ;  | ")
+    t.check("in Insert mode too", run(t, "text:ij;frame;vimline"), " | j")
+    # (luawait:1100 here and below: the time a mapping's first key waits for
+    # the rest, a second, is what is tested.)
+    t.check("the first key of a mapping goes in after the time has passed", run(t, "text:ij;luawait:1100;vimdump"), "INSERT | -- INSERT -- | 1:2 | jone")
+    t.check("and when the next key is not the mapping's", run(t, "text:ijx;vimdump"), "INSERT | -- INSERT -- | 1:3 | jxone")
+    fresh(t)
+    init(t, 'blit.map("n", "X", "dd")\nblit.map("n", "Y", "X", { remap = true })\nblit.map("n", "Z", "X")\n')
+    t.check("remap: keys that are mappings; not: Vim's own", run(t, "text:Y;lua:print(blit.info().lines);text:llZ;vimdump"), "2 ; NORMAL |  | 1:2 | to")
+    fresh(t)
+    init(t, 'blit.map("n", "g1", function() print("g1") end)\nblit.map("n", "g12", function() print("g12") end)\n')
+    t.check("a mapping that is the start of a longer one", run(t, "text:g12;text:g1;luawait:1100;text:g1x;vimdump"), "g12 ; g1 ; g1 ; NORMAL |  | 1:1 | ne")
+    fresh(t)
+    init(
+        t,
+        'blit.map("n", "<D-k>", function() print("cmd k") end)\nblit.map("n", "<C-j>", function() print("ctrl j") end)\nblit.map("n", "<F5>", function() print("f5") end)\nblit.map("n", "<S-Tab>", function() print("shift tab") end)\n',
+    )
+    t.check("Cmd, Ctrl, a function key, Shift with Tab", run(t, "key:gui+K;key:ctrl+J;key:F5;key:shift+Tab"), "cmd k ; ctrl j ; f5 ; shift tab")
+    fresh(t)
+    init(t, 'blit.map("i", "<M-j>", function() print("alt j") end)\n')
+    t.check("Option and a letter: what it types goes with it", run(t, "text:i;key:alt+J;text:∆;vimdump"), "alt j ; INSERT | -- INSERT -- | 1:1 | one")
+    fresh(t)
+    init(t, 'blit.map("n", "Q", "dd")\nblit.unmap("n", "Q")\nblit.map("x", "<leader>y", function() print(blit.selection()) end)\nblit.map("o", "q", "w")\n')
+    t.check("unmap; Visual mode; an operator waiting", run(t, "text:Q;text:ve\\y;key:Escape;text:0dq;vimdump"), "one\t1\t1\t1\t4 ; NORMAL |  | 1:1 | ")
+    fresh(t)
+    t.check(
+        ":nnoremap and :nmap",
+        run(t, "text::nnoremap Q dd;key:Return;text:Q;text::nmap;key:Return;luadump;vimdump"),
+        "lua | maps 1 | commands 4 | handlers 0 | timers 0 | floats 1 [n      Q              dd] | toasts 0 ; NORMAL |  | 1:1 | two",
+    )
+    fresh(t)
+    settings(t, "blit.opt.editor.modal = false")
+    init(t, 'blit.map("i", "<D-k>", function() print("cmd k, no modes") end)\nblit.map("i", "ab", "X")\n')
+    t.check("without Vim's modes the Insert mode mappings are the ones", run(t, "key:gui+K;text:ab;text:a;luawait:1100;lua:print(blit.lines(0, 1, 1)[1])"), "cmd k, no modes ; Xaone")
+    fresh(t)
+    init(t, 'blit.map("n", "<leader>h", function() blit.feed("ihi<Esc>") blit.normal("j") end)\n')
+    t.check("blit.feed and blit.normal", run(t, "text:\\h;vimdump"), "NORMAL |  | 2:2 | two")
+
+
+def test_commands(t):
+    fresh(t)
+    init(
+        t,
+        'blit.command("Hello", function(a) print("Hello " .. a.args .. " " .. #a.fargs .. " " .. tostring(a.bang)) end, { bang = true })\nblit.command("Quiet", function() end, { nargs = 0 })\nblit.command("Second", "2d")\n',
+    )
+    t.check(
+        "a command: its arguments, !, nargs; one that is a command line",
+        run(t, "text::Hello! a  b;key:Return;text::Quiet x;key:Return;vimdump;text::Second;key:Return;lua:print(blit.lines(0)[2])"),
+        "Hello a  b 2 true ; NORMAL | E471: Quiet takes no arguments | 1:1 | one ; three",
+    )
+    t.check(
+        "! where none is allowed; a command nobody has",
+        run(t, "text::Quiet!;key:Return;vimdump;text::Nothing;key:Return;vimdump"),
+        "NORMAL | E477: No ! allowed | 1:1 | one ; NORMAL | E492: Not an editor command: Nothing | 1:1 | one",
+    )
+    t.check(":= and :lua =", run(t, "text::=1 + 2;key:Return;text::lua =blit.opt.editor.tab_width;key:Return;lua:blit.cmd('Nothing')"), "3 ; 4 ; script:1: E492: Not an editor command: Nothing")
+    fresh(t)
+    s = t.write("work/s.lua", 'print("from a file " .. blit.buf())\n')
+    t.check(":luafile and :source", run(t, "text::luafile %s;key:Return;text::source %s;key:Return" % (s, s)), "from a file 1 ; from a file 1")
+
+
+def test_events(t):
+    fresh(t)
+    init(
+        t,
+        'blit.on("BufEnter", function(e) print("enter " .. e.file:match("[^/]+$")) end)\nblit.on("BufLeave", function(e) print("leave " .. e.file:match("[^/]+$")) end)\n'
+        'blit.on("FileType", function(e) print("filetype " .. e.match) end)\nblit.on("BufEnter", { pattern = "*.md" }, function() print("a markdown file") end)\n',
+    )
+    t.check("BufEnter, BufLeave, FileType, a pattern", run(t, "text::e %s/b.md;key:Return" % t.W), "filetype  ; enter a.txt ; filetype markdown ; leave a.txt ; enter b.md ; a markdown file")
+    fresh(t)
+    init(
+        t,
+        'blit.on("ModeChanged", function(e) print(e.match) end)\nblit.on("InsertLeave", function() print("left insert") end)\nblit.on("TextChanged", function() print("changed") end)\n'
+        'local id = blit.on("CursorMoved", function() print("moved") end)\nblit.on("CursorMoved", { once = true }, function() print("moved once") blit.off(id) end)\n',
+    )
+    t.check("modes, Insert mode left, text changed, the cursor, once, off", run(t, "text:ihi;key:Escape;text:j;text:j"), "n:i ; i:n ; left insert ; changed ; moved ; moved once")
+    fresh(t)
+    init(t, 'blit.on("BufWritePre", function(e) blit.set_lines(e.buf, 1, 1, { "ONE" }) blit.cmd("w") end)\nblit.on("BufWritePost", function(e) print("written " .. e.file:match("[^/]+$")) end)\n')
+    got = run(t, "text::w;key:Return")
+    with open(os.path.join(t.W, "a.txt")) as f:
+        first = f.readline().rstrip("\n")
+    t.check("BufWritePre changes the text first (and a save it makes fires nothing)", "%s / %s" % (got, first), "written a.txt / ONE")
+    fresh(t)
+    init(t, 'local g = blit.group("mine")\nblit.on("User", { pattern = "Ping", group = g }, function(e) print("ping " .. e.data.n) end)\nblit.on("User", { pattern = "Pong" }, function() print("pong") end)\n')
+    t.check("User events, and a group cleared", run(t, "lua:blit.emit('Ping', { n = 1 }) blit.emit('Pong') blit.group('mine') blit.emit('Ping', { n = 2 })"), "ping 1 ; pong")
+    fresh(t)
+    init(t, 'blit.on("Nonsense", function() end)\n')
+    t.check("an event that is not one", run(t, ""), 'init.lua:1: blit.on: unknown event "Nonsense"')
+
+
+def test_timers_and_programs(t):
+    fresh(t)
+    init(
+        t,
+        'local n = 0\nblit.defer(30, function() print("deferred") end)\nblit.schedule(function() print("scheduled") end)\nlocal t\n'
+        't = blit.every(10, function() n = n + 1 if n == 3 then blit.stop(t) print("every, 3 times") end end)\n',
+    )
+    # (luawait:150: 150 ms of the timers, which is what is tested.)
+    t.check("defer, schedule, every and stop", run(t, "luawait:150"), "scheduled ; deferred ; every, 3 times")
+    fresh(t)
+    init(
+        t,
+        """local said = {}
+local function done(what) said[#said + 1] = what if #said == 3 then table.sort(said) print(table.concat(said, " | ")) end end
+blit.system({ "sh", "-c", "printf out; printf err >&2; exit 3" }, {}, function(r) done(r.code .. " " .. r.stdout .. " " .. r.stderr) end)
+local parts = {}
+blit.system({ "sh", "-c", "echo a; sleep 0.05; echo b" }, { stdout = function(s) parts[#parts + 1] = s end }, function(r)
+  done("streamed " .. table.concat(parts):gsub("\\n", " ") .. "exit " .. r.code)
+end)
+local r = blit.system({ "cat" }, { stdin = "fed in" })
+print("waited " .. r.code .. " " .. r.stdout)
+local id = blit.system({ "sleep", "5" }, {}, function(r2) done("killed " .. r2.code) end)
+blit.kill(id)
+""",
+    )
+    t.check("programs: their output, as it comes, waited for, killed", run(t, "luawait"), "waited 0 fed in ; 3 out err | killed 143 | streamed a b exit 0")
+    fresh(t)
+    init(t, 'blit.opt.script.timeout_ms = 200\nblit.system({ "sleep", "5" })\n')
+    t.check("a program waited for longer than it may be", run(t, ""), "init.lua:2: blit.system: sleep did not finish in time (it was stopped)")
+    fresh(t)
+    init(t, 'local r = blit.system({ "sh", "-c", "pwd" }, { cwd = "/nonexistent/dir" })\nprint(r.code .. " " .. r.stderr)\nr = blit.system({ "sh", "-c", "pwd" }, { cwd = "ssh://box/home" })\nprint(r.code .. " " .. r.stderr)\n')
+    t.check(
+        "a folder that is not there: the folder blamed, not the program",
+        run(t, "luawait"),
+        "-1 cannot run sh in /nonexistent/dir: no such folder ; -1 cannot run sh in ssh://box/home: no such folder here (programs are run on this machine)",
+    )
+    fresh(t)
+    init(t, 'local r = blit.system({ "nothere-at-all", "x" })\nprint(r.code .. " " .. r.stderr)\n')
+    t.check("a program that is not installed: said so, naming the machine", run(t, "luawait"), "-1 nothere-at-all is not installed on %s" % t.machine)
+    fresh(t)
+    init(t, 'local r = blit.system({ "sh", "-c", "yes | head -1" })\nprint(r.code .. " " .. (r.stdout:gsub("\\n", "")) .. " [" .. r.stderr .. "]")\n')
+    t.check("its signals as a shell gives them (blit ignores SIGPIPE, the program does not): a pipe's reader gone ends the writer quietly", run(t, "luawait"), "0 y []")
+
+
+def test_the_documents(t):
+    fresh(t)
+    init(
+        t,
+        """blit.map("n", "<leader>t", function()
+  blit.set_lines(0, 2, 2, { "TWO", "two and a half" })
+  blit.set_lines(0, 1, 0, { "zero" })
+  blit.set_lines(0, -1, -1, {})
+  blit.set_lines(0, 5, 4, { "last" })
+  print((blit.text():gsub("\\n", "|")))
+  local i = blit.info()
+  print(i.name, i.lines, i.modified, i.language)
+end)
+""",
+    )
+    t.check(
+        "set_lines: replace, before, take away, after; one undo step",
+        run(t, "text:\\t;text:u;lua:print((blit.text():gsub('\\n', '|')))"),
+        "zero|one|TWO|two and a half|last| ; a.txt\t5\ttrue\t ; one|two|three|",
+    )
+    fresh(t)
+    t.check(
+        "the cursor, lines that are not there, another file",
+        run(t, "lua:blit.set_cursor(2, 3) print(blit.cursor());lua:print(blit.lines(0, 9, 9)[1], #blit.lines(0, 2, 3), blit.lines(0, -2, -2)[1]);lua:local b = blit.open('%s/b.md') print(#blit.bufs(), blit.info(b).language, blit.buf() == b)" % t.W),
+        "2\t3 ; nil\t2\ttwo ; 2\tmarkdown\ttrue",
+    )
+    fresh(t)
+    t.check(
+        "set_lines changes only what differs: the cursor stays; the same lines again are no change",
+        run(t, "lua:blit.set_cursor(3, 4);lua:blit.set_lines(0, 1, 3, { 'one', 'TWO', 'three' }) print(blit.cursor());lua:blit.set_lines(0, 1, 3, { 'one', 'TWO', 'three' }) blit.cmd('w') blit.set_lines(0, 1, -1, { 'one', 'TWO', 'three' }) print(blit.info().modified)"),
+        "3\t4 ; false",
+    )
+    fresh(t)
+    t.check(
+        "lines and buffers that are not there",
+        run(t, "lua:blit.set_cursor(9);lua:blit.set_lines(0, 7, 7, {});lua:blit.info(99)"),
+        "script:1: blit.set_cursor: there is no line 9 ; script:1: blit.set_lines: lines 7 to 7 are not in a text of 3 lines ; script:1: blit.info: no such buffer",
+    )
+
+
+def test_pickers_and_boxes(t):
+    fresh(t)
+    init(
+        t,
+        """blit.map("n", "<leader>p", function()
+  blit.ui.select({ { n = "apple" }, { n = "banana" }, { n = "cherry" } }, { prompt = "Fruit", format = function(x) return x.n end },
+    function(item, i) print(item and (item.n .. " " .. i) or "nothing") end)
+end)
+blit.map("n", "<leader>i", function()
+  blit.ui.input({ prompt = "Name", default = "ab" }, function(s) print("typed " .. tostring(s)) end)
+end)
+""",
+    )
+    t.check(
+        "select (items of any kind), Esc, input, a picker another box replaced",
+        run(t, "text:\\p;text:an;finddump;key:Return;text:\\p;key:Escape;text:\\i;text:c;key:Return;text:\\i;key:cmd+P;key:Escape"),
+        "pick [an] 1 : >banana ; banana 2 ; nothing ; typed abc ; typed nil",
+    )
+    fresh(t)
+    init(
+        t,
+        """blit.map("n", "<leader>f", function()
+  blit.ui.float("a box\\nof two lines", { title = "Box" })
+  blit.ui.float({ "stays" }, { close = "never", at = "top-right" })
+  blit.ui.float({ "goes" }, { timeout = 50, at = "center" })
+end)
+""",
+    )
+    t.check(
+        "boxes: shut by Esc, never, by the clock",
+        run(t, "text:\\f;luadump;key:Escape;luadump;lua:blit.ui.close(1);luadump"),
+        "lua | maps 1 | commands 4 | handlers 0 | timers 0 | floats 3 [a box] [stays] [goes] | toasts 0 ; lua | maps 1 | commands 4 | handlers 0 | timers 0 | floats 1 [stays] | toasts 0 ; lua | maps 1 | commands 4 | handlers 0 | timers 0 | floats 1 [stays] | toasts 0",
+    )
+    fresh(t)
+    init(t, 'blit.ui.float({ "goes" }, { timeout = 30, close = "never" })\nblit.ui.float({ "moves" }, { close = "move" })\n')
+    # (luawait:80: past the box's 30 ms, which is what is tested.)
+    t.check("a box with a time, and one that goes when the cursor moves", run(t, "luawait:80;text:j;luadump"), "lua | maps 0 | commands 4 | handlers 0 | timers 0 | floats 0 | toasts 0")
+    fresh(t)
+    init(
+        t,
+        """blit.on("VimEnter", function()
+  local ns = blit.ns("mine")
+  blit.mark(0, ns, 1, 1, 3, { kind = "error", note = "a note" })
+  blit.mark(0, ns, 2, 1, 2)
+  blit.mark(0, blit.ns("other"), 3, 1, 1, { kind = "hint" })
+  blit.clear_marks(0, ns)
+end)
+blit.ui.status("on the right")
+blit.notify("a warning", "warn")
+blit.notify("an error", "error")
+""",
+    )
+    t.check("marks, the bottom line, messages", run(t, "luadump"), "a warning ; an error ; lua | maps 0 | commands 4 | handlers 1 | timers 0 | floats 0 | toasts 2")
+    fresh(t)
+    init(t, 'blit.ui.status("on the right")\n')
+    t.check("blit.ui.status: in the status bar (kept over the indentation, where there is not room for all)", run(t, "workdir:%s;frame;statusdump" % t.W), "NORMAL a.txt | on the right Ln 1, Col 1 LF Plain text")
+    # Marks put in out of order are drawn as the same marks put in in order.
+    fresh(t)
+    in_order, shot = t.path("in_order.bmp"), t.path("shot.bmp")
+    init(
+        t,
+        """blit.on("VimEnter", function()
+  local ns = blit.ns("mine")
+  blit.mark(0, ns, 1, 1, 3, { kind = "error", note = "first" })
+  blit.mark(0, ns, 2, 1, 2, { kind = "match" })
+  blit.mark(0, ns, 3, 2, 4, { kind = "hint", note = "third" })
+end)
+""",
+    )
+    run(t, "", shot=in_order)
+    init(
+        t,
+        """blit.on("VimEnter", function()
+  local ns = blit.ns("mine")
+  blit.mark(0, ns, 3, 2, 4, { kind = "hint", note = "third" })
+  blit.mark(0, ns, 2, 1, 2, { kind = "match" })
+  blit.mark(0, ns, 1, 1, 3, { kind = "error", note = "first" })
+end)
+""",
+    )
+    run(t, "", shot=shot)
+    t.check("marks put in out of order are drawn the same", "same" if filecmp.cmp(shot, in_order, shallow=False) else "different", "same")
+    init(t, 'blit.on("VimEnter", function() blit.mark(0, blit.ns("x"), 1, 1, 3, { kind = "error" }) end)\n')
+    run(t, "", shot=shot)
+    t.check("(and other marks are drawn differently)", "same" if filecmp.cmp(shot, in_order, shallow=False) else "different", "different")
+    fresh(t)
+    init(t, 'blit.on("VimEnter", function() blit.mark(0, blit.ns("x"), 1, 1, 1, { kind = "wobbly" }) end)\n')
+    t.check("a mark of a kind there is not", run(t, ""), 'VimEnter: init.lua:1: blit.mark: unknown kind "wobbly" (match, select, error, warning, info, hint)')
+    fresh(t)
+    init(t, 'blit.cmd("2")\nblit.open("%s/b.md")\nblit.on("VimEnter", function() print(blit.info().name, #blit.bufs()) end)\n' % t.W)
+    t.check("init.lua opening a file and running a command: once blit has started", run(t, "text::bn;key:Return;vimdump"), "b.md\t2 ; NORMAL |  | 2:1 | two")
+
+
+def test_modules_and_plugins(t):
+    fresh(t)
+    t.write("config/lua/mine/init.lua", 'return { hi = function() return "module" end }\n')
+    t.write("config/plugin/after.lua", 'print("config plugin/ ran after init.lua: " .. tostring(INIT_DONE))\n')
+    t.write("data/blit/plugins/thing/lua/thing.lua", 'return { setup = function(o) print("thing set up with " .. o.x) end }\n')
+    t.write("data/blit/plugins/thing/plugin/go.lua", 'print("the plugin ran")\n')
+    init(t, 'print(require("mine").hi())\nrequire("thing").setup({ x = 7 })\nINIT_DONE = true\n')
+    t.check("require from lua/, a plugin's modules, plugin/ files after init.lua", run(t, ""), "module ; thing set up with 7 ; config plugin/ ran after init.lua: true ; the plugin ran")
+    fresh(t)
+    R, src = t.path("repo.git"), t.path("src")
+
+    def git(*args):
+        subprocess.run(["git"] + list(args), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    git("init", "--quiet", "--bare", R)
+    git("init", "--quiet", src)
+    t.write("src/plugin/p.lua", 'print("installed and loaded")\n')
+    git("-C", src, "add", "-A")
+    git("-C", src, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "--quiet", "-m", "one")
+    git("-C", src, "push", "--quiet", R, "HEAD:refs/heads/main")
+    git("--git-dir=" + R, "symbolic-ref", "HEAD", "refs/heads/main")
+    init(t, 'blit.plug("%s")\n' % R)
+    got = run(t, "text::PlugList;key:Return;luadump;key:Escape;text::PlugInstall;key:Return;luawait;text::PlugInstall;key:Return")
+    got += " / " + "\n".join(sorted(os.listdir(t.P)))
+    t.check(
+        ":PlugList, :PlugInstall (from a folder), and once it is there",
+        got,
+        "lua | maps 0 | commands 4 | handlers 0 | timers 0 | floats 1 [- repo  ~/repo.git] | toasts 0 ; installed and loaded ; Installed repo ; Every plugin named with blit.plug() is installed / repo",
+    )
+
+
+def test_starting_again_and_failing(t):
+    fresh(t)
+    init(t, 'print("init.lua ran")\n')
+    t.check("saving init.lua runs it again (and says so), and so does :Reload", run(t, "text::e %s/init.lua;key:Return;text::w;key:Return;text::Reload;key:Return" % t.C), "init.lua ran ; init.lua ran ; Settings applied ; init.lua ran")
+    fresh(t)
+    init(t, "blit.opt.editor.tab_width = 2\n")
+    t.check(
+        "init.lua saved with a line that is wrong: that line, and nothing applied said",
+        run(t, "text::e %s/init.lua;key:Return;vim:oblit.opt.editor.tabbar = false<Esc>;text::w;key:Return;lua:print(blit.opt.editor.tab_width)" % t.C),
+        "init.lua:2: unknown setting editor.tabbar ; 2",
+    )
+    fresh(t)
+    init(t, 'print("before"\n')
+    t.check("init.lua that does not parse", run(t, "text::lua print('still here');key:Return"), "init.lua:2: ')' expected (to close '(' at line 1) near <eof> ; still here")
+    fresh(t)
+    settings(t, "blit.opt.script.timeout_ms = 200")
+    init(t, 'blit.map("n", "L", function() print("mapped anyway") end)\nwhile true do end\n')
+    t.check("init.lua that never ends is stopped", run(t, "text:L"), "init.lua:2: stopped: a script ran for longer than script.timeout_ms ; mapped anyway")
+    fresh(t)
+    init(t, 'blit.map("n", "E", function() error("on purpose") end)\nblit.map("n", "R", function() blit.feed("R", true) end)\n')
+    t.check(
+        "a mapping that fails, one that types itself",
+        run(t, "text:E;text:R;text::messages;key:Return;luadump"),
+        "mapping E: init.lua:1: on purpose ; mapping R: init.lua:2: blit.feed: mappings that type mappings, more than 20 deep ; lua | maps 2 | commands 4 | handlers 0 | timers 0 | floats 1 [mapping E: init.lua:1: on purpose] | toasts 2",
+    )
+    fresh(t)
+    t.check(
+        "Vim's own errors are kept for :messages too",
+        run(t, "text::frobnicate;key:Return;text:/zzz;key:Return;lua:print(table.concat(blit.messages(), ' / '));text::messages;key:Return;luadump"),
+        "E492: Not an editor command: frobnicate / E486: Pattern not found: zzz ; lua | maps 0 | commands 4 | handlers 0 | timers 0 | floats 1 [E492: Not an editor command: frobnicate] | toasts 1",
+    )
+
+
+def test_odd_commands_and_lines(t):
+    # Commands named like :map commands, <args> in what a command runs, a
+    # command that runs itself, lines counted as Vim does (a final newline is no
+    # line of its own, and stays), a wrong argument that fails cleanly, and a
+    # script that catches its own timeout.
+    fresh(t)
+    init(t, 'blit.opt.script.timeout_ms = 300\nblit.command("Heatmap", function() print("hot") end)\nblit.command("Say", "lua print(\'<args>\')", { nargs = "*" })\nblit.command("Again", "Again")\n')
+    got = re.sub(r"\t.*E169.*", "\tE169", run(t, "lua:blit.cmd('Heatmap');lua:blit.cmd('Say <args>');lua:print(pcall(blit.cmd, 'Again'))"))
+    t.check("a command named like a mapping, <args> in its argument, one that runs itself", got, "hot ; <args> ; false\tE169")
+    fresh(t)
+    t.check("lines as Vim counts them; the final newline kept", run(t, "lua:print(blit.info(0).lines, #blit.lines(0, 1, -1));lua:blit.set_lines(0, 2, -1, { 'x' });lua:print((blit.text(0):gsub(string.char(10), '|')))"), "3\t3 ; one|x|")
+    fresh(t)
+    t.check("a wrong argument fails, it does not crash", run(t, "lua:print((pcall(blit.fs.read, '%s/a.txt', 'many')))" % t.W), "false")
+    fresh(t)
+    t.write("config/init.lua", "blit.opt.lsp.enabled = false blit.opt.script.timeout_ms = 300\n")
+    got = re.sub(r".*stopped: .*script.timeout_ms", "stopped", run(t, "lua:while true do pcall(function() while true do end end) end;lua:print('after')"))
+    t.check("a script that catches its own timeout is stopped all the same", got, "stopped ; after")
+    fresh(t)
+    t.check("blit.run: a command by its name, whole or its start; false for none", run(t, "lua:print(blit.run('Unfold every block'), blit.run('Fold every'), blit.run('No such command'))"), "true\ttrue\tfalse")
+
+
+def test_the_harness(t):
+    # On a Mac, run by the harness: what the system writes to the error output
+    # itself (AppKit's log lines; here a program started from Lua, as another
+    # would) is not among blit's lines, which still are.
+    if not t.mac:
+        t.skip("the system's own lines are left out on a Mac")
+    fresh(t)
+    t.check("the harness: the system's own lines left out, blit's kept", run(t, "lua:os.execute('echo the-system-says >&2');lua:print('blit says')"), "blit says")
