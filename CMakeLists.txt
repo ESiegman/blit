@@ -438,7 +438,7 @@ if(BLIT_DEV)
     target_link_libraries(blit_fakelsp PRIVATE blit_lsp)
     add_dependencies(blit_fuzz blit_fakelsp)
     target_compile_definitions(blit_fuzz PRIVATE BLIT_FAKE_LSP="$<TARGET_FILE:blit_fakelsp>")
-    # And a debug adapter (tests/debug.sh).
+    # And a debug adapter (tests/drive/debug.py).
     add_executable(blit_fakedap tests/fake_dap.cpp)
     target_link_libraries(blit_fakedap PRIVATE blit_lsp)
   endif()
@@ -521,7 +521,7 @@ if(BLIT_DEV)
     # by another suite on a busy machine.)
     set_tests_properties(profile term notebook PROPERTIES RUN_SERIAL TRUE)
     add_test(NAME keys COMMAND sh ${CMAKE_SOURCE_DIR}/tests/keys.sh $<TARGET_FILE:blit>)
-    add_test(NAME debug COMMAND sh ${CMAKE_SOURCE_DIR}/tests/debug.sh $<TARGET_FILE:blit>)
+    blit_drive_test(debug)
     # The probe and port picker: USB devices named, the board object written, here and on another machine.
     add_test(NAME probes COMMAND sh ${CMAKE_SOURCE_DIR}/tests/probes.sh $<TARGET_FILE:blit>)
     # Flashing: each tool's command line, its progress, only if changed, the chord, the Boards view, here and on another machine.

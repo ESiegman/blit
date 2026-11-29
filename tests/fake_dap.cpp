@@ -1,5 +1,5 @@
-// A debug adapter with predictable answers, for tests/debug.sh: it debugs
-// nothing, it says what the adapters blit meets would say. tests/debug.sh
+// A debug adapter with predictable answers, for tests/drive/debug.py: it debugs
+// nothing, it says what the adapters blit meets would say. tests/drive/debug.py
 // puts it in front of blit as the machine's debugger (an xcrun and a gdb of
 // its own first on the PATH, which start it).
 //

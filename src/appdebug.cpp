@@ -413,6 +413,7 @@ struct DebugSession {
     std::string exception;
     std::vector<std::string> exception_lines;
     std::string how;  // what the session began with: "launch", "attach" (a process), "core"
+    i64 pid = 0;      // the process attached to, where it was by its pid
     enum State : u8 { kIdle, kStarting, kRunning, kStopped } state = kIdle;
     std::string remote;  // "ssh://host" when the program is on another machine
     bool gdb = false;    // the debugger is gdb (its hit counts are from 0)
@@ -566,6 +567,17 @@ struct App::DebugUi : DebugSession {
     BuildTask::Debug conf;         // (and its "debug": the debugger, the request, the arguments laid over blit's...)
     bool board_waiting = false;    // F5 on a board: its build and flash under way, the session after them
     std::shared_ptr<const std::atomic<bool>> board_gone;  // the last board session's debugger (and its gdb server) let go of
+    // Processes attached to that are being let go of (each debugger ending
+    // on a thread of its own, the process told to go on after): blit,
+    // quitting, gives them a moment first, as one left half let go of
+    // stays stopped.
+    std::vector<std::shared_ptr<const std::atomic<bool>>> letting_go;
+    ~DebugUi() {
+        for (const u64 until = now_ns() + 3'000'000'000ull; now_ns() < until; SDL_Delay(5)) {
+            std::erase_if(letting_go, [](const std::shared_ptr<const std::atomic<bool>>& g) { return g->load(); });
+            if (letting_go.empty()) break;
+        }
+    }
     // Breakpoints: by file (its full path, ssh:// for another machine's), by
     // line (from 0), each with what it waits for, if anything.
     struct Break {
@@ -2175,6 +2187,8 @@ void App::debug_begin(const std::string& request, const std::string& args_in) {
     std::string arguments = args_in;
     if (arguments.starts_with("{")) arguments.insert(1, std::string("\"enableAutoVariableSummaries\":true") + (arguments.size() > 2 ? "," : ""));
     u.how = request == "launch" ? "launch" : arguments.find("coreFile") != std::string::npos ? "core" : "attach";
+    const size_t pid_at = u.how == "attach" ? args_in.find("\"pid\":") : std::string::npos;
+    u.pid = pid_at == std::string::npos ? 0 : std::atoll(args_in.c_str() + pid_at + 6);
     // (F5's launch: the program's environment as each debugger takes it, gdb
     // and debugpy an object, lldb-dap a list of NAME=value.)
     std::string env_object = "{", env_list = "[";
@@ -2257,8 +2271,21 @@ void App::debug_end() {
         for (auto& [l, b] : lines)
             if (b.by && b.by == u.dap.get()) b.id = 0, b.by = nullptr;
     if (u.dap && !u.dap->ended()) {
-        u.dap->request("disconnect", u.how == "attach" && !u.simulator ? "{\"terminateDebuggee\":false}" : "{\"terminateDebuggee\":true}");
-        const auto gone = u.dap->stop(300);
+        // (A process attached to is let go of, which takes the debugger a
+        // while: ended before it has, the process is left stopped. A program
+        // it ran ends with it whenever it ends. And once it has let go, one
+        // here is told to go on: lldb on a Mac at times leaves the stop it
+        // attached with to come after it has let go, and the process
+        // stopped, as `ps` says, T, until it is sent SIGCONT.)
+        const bool let_go = u.how == "attach" && !u.simulator;
+        u.dap->request("disconnect", let_go ? "{\"terminateDebuggee\":false}" : "{\"terminateDebuggee\":true}");
+        std::function<void()> after;
+        if (let_go && u.pid > 0 && u.remote.empty()) after = [pid = static_cast<pid_t>(u.pid)] { ::kill(pid, SIGCONT); };
+        const auto gone = u.dap->stop(let_go ? 10'000 : 300, std::move(after));
+        if (let_go) {
+            std::erase_if(u.letting_go, [](const std::shared_ptr<const std::atomic<bool>>& g) { return g->load(); });
+            u.letting_go.push_back(gone);
+        }
         if (u.board) u.board_gone = gone;  // (its gdb server goes with it: the next board session waits for that)  // (the adapter lets go of the program as it ends)
     }
     u.dap.reset();
