@@ -399,6 +399,7 @@ private:
     bool firmware_busy() const;
     bool serial_ports_busy() const;
     bool capture_busy() const;
+    bool debug_board_ending() const;  // the last board session's debugger, and its gdb server, still going (appdebug.cpp)
     bool find_busy() const;
     bool md_busy() const;
     bool py_busy() const;

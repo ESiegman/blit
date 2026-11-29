@@ -1,0 +1,351 @@
+"""Boards on the debug door (boarddebug.cpp, appdebug.cpp's board part): F5
+on a run configuration with a board starts its preset's gdb server and
+cross gdb, resets the board and runs to main, flashed first through
+"Flash the board" (only if changed); "Attach to the running board"
+connects with no reset and no flash; the server ends with the session;
+what is missing is said. Against QEMU's mps2-an385 (a Cortex-M3) running
+tests/boards/cm.c, built by Arm's GNU toolchain; the probes' presets'
+command lines from what each would start (no probe here). Skipped,
+saying why, where QEMU, the toolchain or a gdb that speaks DAP (14 or
+later, built with Python) is not installed.
+"""
+
+import glob
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import drive  # noqa: E402
+
+_tools = {}
+
+
+def tools(t):
+    """Arm's gcc, QEMU and a gdb for Arm with Python, else the test skipped, saying which is missing."""
+    if not _tools:
+        cc = shutil.which("arm-none-eabi-gcc") or (sorted(glob.glob(os.path.expanduser("~/.local/opt/arm-gnu-toolchain-*/bin/arm-none-eabi-gcc"))) or [None])[-1]
+        gdb = None
+        for g in ("arm-none-eabi-gdb", "gdb-multiarch", "gdb"):
+            p = shutil.which(g)
+            if p:
+                r = subprocess.run([p, "-q", "-batch", "-ex", "set architecture arm", "-ex", "python print(41 + 1)"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                if r.stdout.strip().split("\n")[-1] == "42":
+                    gdb = p
+                    break
+        _tools.update(cc=cc, qemu=shutil.which("qemu-system-arm"), gdb=gdb)
+    if not _tools["cc"]:
+        t.skip("no arm-none-eabi-gcc (Arm's GNU toolchain)")
+    if not _tools["qemu"]:
+        t.skip("no qemu-system-arm (QEMU)")
+    if not _tools["gdb"]:
+        t.skip("no arm-none-eabi-gdb, gdb-multiarch or gdb built for Arm with Python (gdb -i dap needs it)")
+    return _tools
+
+
+def setup(t):
+    """The firmware's folder (fw/: cm.c built), blit's init, a home, the log."""
+    tl = tools(t)
+    P = t.path("fw")
+    os.makedirs(P + "/.blit")
+    os.makedirs(t.path("bin"))
+    shutil.copy(os.path.join(t.here, "boards", "cm.c"), P)
+    shutil.copy(os.path.join(t.here, "boards", "cm.ld"), P)
+    r = subprocess.run([tl["cc"], "-mcpu=cortex-m3", "-mthumb", "-g", "-O0", "-nostdlib", "-T", "cm.ld", "-o", "cm.elf", "cm.c"], cwd=P)
+    if r.returncode:
+        raise drive.Failed("cm.c did not build")
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
+    os.makedirs(t.path("home"))
+    os.makedirs(t.path("hold"))
+    t.env.update(HOME=t.path("home"), REPLAY_HOLD=t.path("hold"), LOG=t.path("log"))
+    return P
+
+
+def board(t, json):
+    """The run configuration "fw", its program cm.elf, that board."""
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "cm.elf", "board": %s } ] }\n' % json)
+
+
+def run(t, script, size="1600x900", env=None):
+    """The lines the script printed, joined by " ;; "."""
+    P = t.path("fw")
+    out = t.once("workdir:%s;%s" % (P, script), P + "/cm.c", size=size, env=env, cwd=P)
+    return " ;; ".join(l.replace(t.dir, "@") for l in out)
+
+
+def qemus(t):
+    """The QEMUs this test's blits started that still run (their command lines name its folder)."""
+    r = subprocess.run(["pgrep", "-f", "qemu-system-arm.*%s/" % t.dir], stdout=subprocess.PIPE, text=True)
+    return [int(p) for p in r.stdout.split()]
+
+
+def left(t):
+    return "QEMU left running" if qemus(t) else "nothing left"
+
+
+def end_qemus(t):
+    """(As the shell suite's trap did: what this test left running, ended.)"""
+    for p in qemus(t):
+        try:
+            os.kill(p, signal.SIGKILL)
+        except OSError:
+            pass
+
+
+def log(t):
+    with open(t.path("log")) as f:
+        return " ;; ".join(l.replace(t.dir, "@") for l in f.read().split("\n") if l)
+
+
+def gdb(t):
+    return '"gdb": "%s"' % tools(t)["gdb"]
+
+
+def listening(port):
+    """Something listens on 127.0.0.1:PORT (asked of the system, not by connecting: a
+    connection to QEMU's gdb stub would stop its CPU)."""
+    if os.path.exists("/proc/net/tcp"):
+        with open("/proc/net/tcp") as f:
+            for l in f.read().split("\n")[1:]:
+                w = l.split()
+                if len(w) > 3 and w[1].endswith(":%04X" % port) and w[3] == "0A":
+                    return True
+        return False
+    r = subprocess.run(["lsof", "-nP", "-iTCP:%d" % port, "-sTCP:LISTEN"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    return r.returncode == 0 and bool(r.stdout.strip())
+
+
+def port():
+    return 20000 + os.getpid() % 20000
+
+
+def test_qemu(t):
+    # QEMU: started by gdb through a pipe, halted at its first instruction,
+    # the ELF loaded; F5 runs to main; the program's breakpoints; a step; the
+    # registers; Shift+F5 ends QEMU with the session.
+    setup(t)
+    try:
+        board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", %s } }' % gdb(t))
+        t.check("QEMU: F5 runs to main", run(t, "key:F5;debugwait:stopped;debugdump"), "stopped (breakpoint); stack: main@17; vars:")
+        got = run(t, "break:12;key:F5;debugwait:stopped;key:F5;debugwait:stopped;debugdump;key:F10;debugwait:stopped;debugdump;debugpanel;debugpick:vars:5;debugwait:answers;debugrows:Variables:9;key:shift+F5;debugwait:idle;debugdump")
+        t.check(
+            "QEMU: a breakpoint, a step, the registers; Shift+F5 ends it",
+            got + " ;; " + left(t),
+            "stopped (breakpoint); stack: square@12 main@19; vars: x=1 y=0 ;; stopped (step); stack: square@13 main@19; vars: x=1 y=1 ;; Variables | ▾ Arguments | x = 1  (u32) | ▾ Locals | y = 1  (u32) | ▾ Registers | r0 = 1  (long) | r1 = 0  (long) | r2 = 0  (long) ;; idle ;; nothing left",
+        )
+        # (Restart: QEMU ended, and another started, to main again.)
+        got = run(t, "key:F5;debugwait:stopped;key:F10;debugwait:stopped;key:cmd+shift+F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle")
+        t.check("QEMU: restart, to main again", got + " ;; " + left(t), "stopped (breakpoint); stack: main@17; vars: ;; nothing left")
+    finally:
+        end_qemus(t)
+
+
+def test_attaching(t):
+    # Attaching to a QEMU already running (with its gdb port): stopped where it
+    # is, nothing reset; Shift+F5 lets it go on.
+    P = setup(t)
+    p = port()
+    q = subprocess.Popen(
+        [tools(t)["qemu"], "-M", "mps2-an385", "-nographic", "-monitor", "none", "-serial", "none", "-kernel", P + "/cm.elf", "-gdb", "tcp:127.0.0.1:%d" % p],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        # (QEMU's gdb port open: what the attach needs.)
+        if not drive.wait_for(lambda: listening(p) or q.poll() is not None, 20) or q.poll() is not None:
+            raise drive.Failed("QEMU did not open its gdb port %d" % p)
+        board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", "port": %d, %s } }' % (p, gdb(t)))
+        got = run(t, "command:Attach to the running board;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle;debugdump")
+        got = re.sub(r"stack: (main@(18|19|20)|square@1[1-4] main@19); vars: .* ;; idle", "stack: where it was ;; idle", got)
+        if q.poll() is None:
+            got += " ;; still running"
+        t.check("attaching to the running board: stopped where it was; let go, it goes on", got, "stopped (attach); stack: where it was ;; idle ;; still running")
+    finally:
+        if q.poll() is None:
+            q.kill()
+        q.wait()
+
+
+STLINK = '"probe": {"kind": "stlink", "serial": "004D00283133510F37363734", "usb": "0483:374e"}, "chip": "STM32F411CEUx"'
+
+
+def test_flashed_first(t):
+    # Flashed first: an ST-LINK's board, flashed by probe-rs (a stand-in that
+    # replays probe-rs 0.32's bars), then debugged through probe-rs's gdb
+    # server (the stand-in runs QEMU as one, on the port blit gives it): its
+    # build first, the flash's progress, reset and run to main; the server
+    # ended with the session. Again with the image unchanged: not flashed,
+    # debugged all the same. (QEMU answers the reset that probe-rs's server
+    # would take, `monitor reset halt`, with its own words.)
+    P = setup(t)
+    p = port() + 1
+    t.write(
+        "bin/probe-rs",
+        """#!/bin/sh
+echo "probe-rs $*" >>"$LOG"
+case $1 in
+    download) exec sh "%s/replay.sh" "${SAMPLE:-%s/progress/probe-rs.txt}" ;;
+    gdb) while [ $# -gt 1 ]; do [ "$1" = --gdb-connection-string ] && a=$2; shift; done
+         [ -z "${SLOW_END:-}" ] && exec qemu-system-arm -M mps2-an385 -nographic -monitor none -serial none -kernel "%s/cm.elf" -S -gdb tcp:$a
+         # (SLOW_END: a server that takes a second to end once told to.)
+         qemu-system-arm -M mps2-an385 -nographic -monitor none -serial none -kernel "%s/cm.elf" -S -gdb tcp:$a & q=$!
+         trap 'sleep 1; kill $q; wait $q; exit 0' TERM
+         wait $q ;;
+esac
+"""
+        % (t.here, t.here, P, P),
+        0o755,
+    )
+    t.write("fw/.blit/tasks.json", '{ "tasks": [ { "label": "Build", "command": "echo built >>\\"$LOG\\"" } ] }\n')
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "cm.elf", "build": "Build", "board": { %s, "debug": { "port": %d, %s } } } ] }\n' % (STLINK, p, gdb(t)))
+    t.write("log", "")
+    path = t.path("bin") + os.pathsep + t.env["PATH"]
+    try:
+        # (A window wide enough that the run's terminal, beside the Debug panel,
+        # has the 80 columns the sample was drawn at: probe-rs draws its bars to the
+        # terminal's width, so a narrower one would wrap rows it never wrote so;
+        # the button has room for the flash's time then.)
+        got = run(
+            t,
+            "key:F5;debugwait:stopped;debugdump;progressdump;key:shift+F5;debugwait:idle;key:F5;debugwait:stopped;debugdump;progressdump;key:shift+F5;debugwait:idle",
+            size="2200x900",
+            env={"PATH": path},
+        )
+        t.check(
+            "F5 on a board: built, flashed, reset, run to main; unchanged, not flashed again",
+            "%s ;; %s ;; %s" % (got, left(t), log(t)),
+            "stopped (breakpoint); stack: main@17; vars:; output: unknown command: 'reset' | Register cache flushed. ;; button: ▶ fw · Flashed 1 KB in 2.1 s, verified | row: done · Flashed 1 KB in 2.1 s, verified ;; stopped (breakpoint); stack: main@17; vars:; output: unknown command: 'reset' | Register cache flushed. ;; button: ▶ fw | row: Not flashed: unchanged since the last flash ;; nothing left ;; built ;; probe-rs download --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --verify --reset cm.elf ;; probe-rs gdb --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --gdb-connection-string 127.0.0.1:%d ;; built ;; probe-rs gdb --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --gdb-connection-string 127.0.0.1:%d"
+            % (p, p),
+        )
+        # A server slow to end: the session is over (debugwait:idle) only once
+        # it has gone, and with it its hold on the port.
+        b = t.blit(P + "/cm.c", size="2200x900", env={"PATH": path, "SLOW_END": "1"}, cwd=P)
+        b("workdir:%s;key:F5;debugwait:stopped;key:shift+F5;debugwait:idle" % P)
+        t.check("a gdb server slow to end: the session over once it has gone", left(t), "nothing left")
+        b.close()
+        # A flash that fails: no session.
+        t.write("log", "")
+        got = run(t, "command:Flash anyway;flashwait;buildwait;key:F5;debugwait:idle;debugdump", env={"PATH": path, "SAMPLE": "%s/progress/probe-rs-fail.txt" % t.here})
+        with open(t.path("log")) as f:
+            servers = sum(1 for l in f.read().split("\n") if l.startswith("probe-rs gdb"))
+        t.check("a flash that fails: nothing debugged", "%s ;; %d servers" % (got, servers), "idle ;; 0 servers")
+    finally:
+        end_qemus(t)
+
+
+def plan(t, json):
+    """What the board's preset starts, F5's and attaching's."""
+    board(t, json)
+    return run(t, "boardplan;boardplan:attach")
+
+
+def first(got):
+    return got.split(" ;; ")[0]
+
+
+def test_what_each_preset_starts(t):
+    # What each preset starts (no probe here: their command lines), F5's and
+    # attaching's.
+    setup(t)
+    t.check(
+        "probe-rs (an ST-LINK's): its gdb server",
+        plan(t, "{ %s }" % STLINK),
+        'probe-rs | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | server: {probe-rs} gdb --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --gdb-connection-string 127.0.0.1:1337 | target: 127.0.0.1:1337 | after: monitor reset halt; maintenance flush register-cache | to main | flashed first | {"program":"@/fw/cm.elf","target":"127.0.0.1:1337"} ;; probe-rs | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | server: {probe-rs} gdb --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --gdb-connection-string 127.0.0.1:1337 | target: 127.0.0.1:1337 | after:  | {"program":"@/fw/cm.elf","target":"127.0.0.1:1337"}',
+    )
+    t.check(
+        "openocd: started by gdb through a pipe",
+        plan(t, '{ %s, "debug": "openocd" }' % STLINK),
+        "openocd | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | target: | exec {openocd} -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c '[target current] configure -event gdb-detach { resume }' | after: monitor reset halt; maintenance flush register-cache | to main | flashed first | {\"program\":\"@/fw/cm.elf\",\"target\":\"| exec \\\"$BLIT_SERVER\\\" -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c '[target current] configure -event gdb-detach { resume }'\"} ;; openocd | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | target: | exec {openocd} -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c '[target current] configure -event gdb-detach { resume }' | after:  | {\"program\":\"@/fw/cm.elf\",\"target\":\"| exec \\\"$BLIT_SERVER\\\" -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c '[target current] configure -event gdb-detach { resume }'\"}",
+    )
+    # An ST-LINK V2 (its serial number binary, which OpenOCD reads otherwise):
+    # OpenOCD given where it is plugged in, as flashing gives it (flash.py).
+    t.write("usb-v2/6-3/idVendor", "0483\n")
+    t.write("usb-v2/6-3/idProduct", "3748\n")
+    t.write("usb-v2/6-3/bDeviceClass", "00\n")
+    t.write("usb-v2/6-3/serial", b"\140\150\303\277\050\140\150\303\277\050\140\150\303\277\050\n")
+    t.env["BLIT_USB_ROOT"] = t.path("usb-v2")
+    got = plan(t, '{ "probe": {"kind": "stlink", "serial": "6068C3BF286068C3BF286068C3BF28", "usb": "0483:3748"}, "chip": "STM32H743XIHx", "debug": "openocd" }')
+    del t.env["BLIT_USB_ROOT"]
+    t.check("openocd, an ST-LINK V2: by where it is plugged in", "".join(a + "|" for a in sorted(set(re.findall(r"adapter [a-z ]*[^']*", got)))), "adapter usb location 6-3|")
+    t.check(
+        "jlink: SEGGER's GDB server",
+        first(plan(t, '{ "probe": {"kind": "jlink", "serial": "000801234567", "usb": "1366:0105"}, "chip": "STM32H743ZI" }')),
+        "jlink | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | server: {JLinkGDBServerCLExe|JLinkGDBServer} -device STM32H743ZI -if SWD -speed 4000 -port 2331 -swoport 2332 -telnetport 2333 -select 'USB=000801234567' -singlerun -nogui | target: 127.0.0.1:2331 | after: monitor reset; maintenance flush register-cache | to main | flashed first | {\"program\":\"@/fw/cm.elf\",\"target\":\"127.0.0.1:2331\"}",
+    )
+    t.check(
+        "esp: Espressif's OpenOCD through a pipe, its gdb, to app_main; attaching, no reset (no flash size: its gdb-attach resets otherwise)",
+        plan(t, '{ "probe": {"kind": "esp-usb-jtag", "serial": "AC:A7:04:2C:81:B4", "usb": "303a:1001"}, "chip": "ESP32-S3" }'),
+        "esp | gdb: xtensa-esp32s3-elf-gdb | target: | exec {openocd-esp32|openocd} -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -f interface/esp_usb_jtag.cfg -c 'adapter serial AC:A7:04:2C:81:B4' -f target/esp32s3.cfg -c '[target current] configure -event gdb-detach { resume }' | after: set remote hardware-watchpoint-limit 2; monitor reset halt; maintenance flush register-cache | to app_main | flashed first | {\"program\":\"@/fw/cm.elf\",\"target\":\"| exec \\\"$BLIT_SERVER\\\" -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -f interface/esp_usb_jtag.cfg -c 'adapter serial AC:A7:04:2C:81:B4' -f target/esp32s3.cfg -c '[target current] configure -event gdb-detach { resume }'\"} ;; esp | gdb: xtensa-esp32s3-elf-gdb | target: | exec {openocd-esp32|openocd} -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -c 'set ESP_FLASH_SIZE 0' -f interface/esp_usb_jtag.cfg -c 'adapter serial AC:A7:04:2C:81:B4' -f target/esp32s3.cfg -c '[target current] configure -event gdb-detach { resume }' | after: set remote hardware-watchpoint-limit 2 | {\"program\":\"@/fw/cm.elf\",\"target\":\"| exec \\\"$BLIT_SERVER\\\" -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -c 'set ESP_FLASH_SIZE 0' -f interface/esp_usb_jtag.cfg -c 'adapter serial AC:A7:04:2C:81:B4' -f target/esp32s3.cfg -c '[target current] configure -event gdb-detach { resume }'\"}",
+    )
+    t.check(
+        "blackmagic: its GDB port as extended-remote on gdb's command line, attach 1, gdb's load",
+        first(plan(t, '{ "probe": {"kind": "blackmagic", "serial": "7BB180B4", "usb": "1d50:6018", "gdb": "/dev/cu.usbmodem7BB180B41"}, "chip": "STM32F411CEUx" }')),
+        "blackmagic | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | gdb: -iex 'target extended-remote /dev/cu.usbmodem7BB180B41' -iex 'monitor swd_scan' | after: load | to main | flashed first | {\"program\":\"@/fw/cm.elf\",\"pid\":1}",
+    )
+    t.check(
+        "pyocd: its gdb server",
+        first(plan(t, '{ %s, "debug": "pyocd" }' % STLINK)),
+        'pyocd | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | server: {pyocd} gdbserver -t stm32f411ceux -u 004D00283133510F37363734 -p 3333 -T 3334 | target: 127.0.0.1:3333 | after: monitor reset halt; maintenance flush register-cache | to main | flashed first | {"program":"@/fw/cm.elf","target":"127.0.0.1:3333"}',
+    )
+    t.check(
+        "renode: its GDB server, the platform and the ELF loaded; attaching, to its port",
+        plan(t, '{ "chip": "stm32f4", "debug": { "preset": "renode", "machine": "platforms/cpus/stm32f4.repl", "port": 3340 } }'),
+        "renode | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | server: {renode} --disable-gui -e 'mach create' -e 'machine LoadPlatformDescription @platforms/cpus/stm32f4.repl' -e 'sysbus LoadELF @@/fw/cm.elf' -e 'machine StartGdbServer 3340' | target: 127.0.0.1:3340 | after: monitor start | to main | ended with it | {\"program\":\"@/fw/cm.elf\",\"target\":\"127.0.0.1:3340\"} ;; renode | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | target: 127.0.0.1:3340 | after:  | {\"program\":\"@/fw/cm.elf\",\"target\":\"127.0.0.1:3340\"}",
+    )
+    t.check(
+        "a board with no flash tool: gdb loads it",
+        first(plan(t, '{ "chip": "STM32F411CEUx", "debug": "probe-rs" }')),
+        'probe-rs | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | server: {probe-rs} gdb --chip STM32F411CEUx --non-interactive --gdb-connection-string 127.0.0.1:1337 | target: 127.0.0.1:1337 | after: monitor reset halt; maintenance flush register-cache; load | to main | flashed first | {"program":"@/fw/cm.elf","target":"127.0.0.1:1337"}',
+    )
+    t.check("what a preset needs and the board lacks: said", plan(t, '{ "debug": "probe-rs" }'), "probe-rs: probe-rs needs the board's chip ;; probe-rs: probe-rs needs the board's chip")
+    board(t, '{ "chip": "x", "debug": "gdbserver" }')
+    m = re.search(r"board.debug is one of [^;]*", run(t, "runconfdump"))
+    got = m.group(0).rstrip(" ") if m else re.sub(r"^.*(board.debug is one of)", r"\1", run(t, "frame;boardplan"))
+    t.check("a preset blit does not have: said", got, 'board.debug is one of "probe-rs", "openocd", "jlink", "esp", "blackmagic", "pyocd", "qemu", "renode"')
+
+
+def test_what_is_missing(t):
+    # What is missing, said, with the machine: the gdb (the first looked for,
+    # and the others), QEMU, a gdb too old, a gdb built without Python.
+    # A plain gdb is taken only where it is built for the ELF's architecture
+    # (Arch Linux's, Fedora's), not where it is for the machine's own alone.
+    setup(t)
+    tl = tools(t)
+    try:
+        bare = t.path("bare")
+        subprocess.run(["sh", "-c", '. "$1/without.sh" && without "$2" arm-none-eabi-gdb gdb-multiarch gdb qemu-system-arm', "sh", t.here, bare], check=True)
+        os.makedirs(t.path("nogdb"))
+        os.symlink(tl["qemu"], t.path("nogdb", "qemu-system-arm"))
+        t.write("nogdb/gdb", '#!/bin/sh\ncase "$1" in --version) echo "GNU gdb (GDB) 16.3" ;; *) echo "Undefined item: \\"arm\\"." >&2; exit 1 ;; esac\n', 0o755)
+        board(t, '{ "chip": "mps2-an385", "debug": "qemu" }')
+        t.check(
+            "no gdb for the ELF's machine (a gdb for another passed over): said",
+            run(t, "key:F5;debugwait:idle;debugdump", env={"PATH": t.path("nogdb") + os.pathsep + bare}),
+            "idle error: arm-none-eabi-gdb is not installed on %s (nor gdb-multiarch, a gdb built for Arm)" % t.machine,
+        )
+        os.makedirs(t.path("plaingdb"))
+        os.symlink(tl["qemu"], t.path("plaingdb", "qemu-system-arm"))
+        os.symlink(tl["gdb"], t.path("plaingdb", "gdb"))
+        got = run(t, "key:F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle", env={"PATH": t.path("plaingdb") + os.pathsep + bare})
+        t.check("a plain gdb built for Arm: taken", first(got), "stopped (breakpoint); stack: main@17; vars:")
+        os.makedirs(t.path("noqemu"))
+        os.symlink(tl["gdb"], t.path("noqemu", "arm-none-eabi-gdb"))
+        t.check("no QEMU: said", run(t, "key:F5;debugwait:idle;debugdump", env={"PATH": t.path("noqemu") + os.pathsep + bare}), "idle error: qemu-system-arm is not installed on %s" % t.machine)
+        t.write("bin/oldgdb", '#!/bin/sh\ncase "$1" in --version) echo "GNU gdb (Arm GNU Toolchain 12.3.Rel1 (Build arm-12.35)) 12.3.90.20230627-git" ;; *) exit 1 ;; esac\n', 0o755)
+        t.write(
+            "bin/nopython",
+            '#!/bin/sh\ncase "$1" in --version) echo "GNU gdb (Arm GNU Toolchain 15.2.Rel1 (Build arm-15.86)) 16.3.90.20250906-git" ;; *) echo "Interpreter \\`dap\' unrecognized" >&2; exit 1 ;; esac\n',
+            0o755,
+        )
+        board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", "gdb": "%s" } }' % t.path("bin/oldgdb"))
+        t.check("a gdb older than 14: said", run(t, "key:F5;debugwait:idle;debugdump"), "idle error: @/bin/oldgdb 12 is too old to be a debugger blit can use: 14 or newer speaks its protocol")
+        board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", "gdb": "%s" } }' % t.path("bin/nopython"))
+        t.check("a gdb built without Python: said", run(t, "key:F5;debugwait:idle;debugdump"), "idle error: @/bin/nopython on %s was built without Python, which gdb -i dap needs" % t.machine)
+        board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", "gdb": "no-such-gdb" } }')
+        t.check("the board's own gdb, not installed: said", run(t, "key:F5;debugwait:idle;debugdump"), "idle error: no-such-gdb is not installed on %s" % t.machine)
+    finally:
+        end_qemus(t)

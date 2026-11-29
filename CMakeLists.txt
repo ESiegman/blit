@@ -528,7 +528,7 @@ if(BLIT_DEV)
     # Flashing: each tool's command line, its progress, only if changed, the chord, the Boards view, here and on another machine.
     blit_drive_test(flash)
     # Boards on the debug door: each preset, F5 flashing first and running to main, attaching; against QEMU's Cortex-M3.
-    add_test(NAME boards COMMAND sh ${CMAKE_SOURCE_DIR}/tests/boards.sh $<TARGET_FILE:blit>)
+    blit_drive_test(boards)
     # Serial monitor tabs, on a pseudo-terminal standing in for a board: what comes and goes, times, hex, a reset's gap, flashing, the picker.
     add_test(NAME serial COMMAND sh ${CMAKE_SOURCE_DIR}/tests/serial.sh $<TARGET_FILE:blit>)
     # A board's RTT channels, semihosting and defmt as tabs, through stand-ins for OpenOCD, pyOCD, J-Link and probe-rs; on QEMU's Cortex-M3 where it is here.

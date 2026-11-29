@@ -309,7 +309,10 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     }
     sh += "exec 3<&0; ";
     if (!server.empty()) sh += server + " </dev/null " + (st.server_out.empty() ? std::string("1>&2") : "1>>" + sh_word(st.server_out)) + " & sp=$!; ";
-    sh += "trap 'pkill -TERM -P \"$gp\" 2>/dev/null; kill $gp $sp 2>/dev/null' EXIT; trap 'exit 143' TERM HUP INT; ";
+    // (The server waited for once it is told to end, a signal to this shell
+    // then not cutting that short: the session is over only once it is gone,
+    // and with it its hold on the probe, or the port.)
+    sh += "trap 'trap \"\" TERM HUP INT; pkill -TERM -P \"$gp\" 2>/dev/null; kill $gp $sp 2>/dev/null; [ -n \"$sp\" ] && wait $sp' EXIT; trap 'exit 143' TERM HUP INT; ";
     // (gdb's DAP takes a thread it is told of as the program running again
     // (GNU gdb 18.1 and esp-gdb 17.1, gdb/dap/events.py lines 93-96), which
     // holds for a process but not for a gdb server that lists an RTOS's

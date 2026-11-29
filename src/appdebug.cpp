@@ -2258,7 +2258,7 @@ void App::debug_end() {
             if (b.by && b.by == u.dap.get()) b.id = 0, b.by = nullptr;
     if (u.dap && !u.dap->ended()) {
         u.dap->request("disconnect", u.how == "attach" && !u.simulator ? "{\"terminateDebuggee\":false}" : "{\"terminateDebuggee\":true}");
-        const auto gone = u.dap->stop(300);
+        const auto gone = u.dap->stop(300, u.board ? 3000 : 500);  // (a board's: its gdb server is waited for as it ends)
         if (u.board) u.board_gone = gone;  // (its gdb server goes with it: the next board session waits for that)  // (the adapter lets go of the program as it ends)
     }
     u.dap.reset();
@@ -4382,7 +4382,10 @@ void App::debug_set(const std::string& what, const std::string& value) {
     ++debug_gen_;
 }
 
-// Waits (20 s at most) until the session is stopped, or over.
+bool App::debug_board_ending() const { return debugui_ && debugui_->board_gone && !*debugui_->board_gone; }
+
+// Waits (20 s at most) until the session is stopped, or over (a board's:
+// its debugger and its gdb server gone too).
 void App::debug_wait(const std::string& state) {
     build_first_settle();  // (what F5 builds first, and the session after it)
     // (F5 on a board: its flash, then the session.)
@@ -4390,7 +4393,7 @@ void App::debug_wait(const std::string& state) {
     DebugUi& u = *debugui_;
     auto there = [&] {
         const bool frames = !u.frames.empty() && !u.vars.empty() && u.asking == 0 && !u.fault_busy;  // (the stack, the first scope's variables, a board's fault looked for)
-        return state == "answers" ? !u.dap || u.dap->answered() : state == "stopped" ? u.state == DebugUi::kStopped && frames : u.state == DebugUi::kIdle;
+        return state == "answers" ? !u.dap || u.dap->answered() : state == "stopped" ? u.state == DebugUi::kStopped && frames : u.state == DebugUi::kIdle && !debug_board_ending();
     };
     settle_until(there, 20'000);
     // (And every request then made answered: the variables' values.)

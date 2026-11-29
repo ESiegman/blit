@@ -60,10 +60,11 @@ public:
     // The adapter is let go of, on a thread of its own that holds what it
     // needs (the main thread waits for none of it): given up to grace_ms first
     // to end of itself (after a disconnect, so that it can let go of the
-    // program it ran), then made to end, and reaped. Nothing more is sent.
-    // What it gives back is true once it has been reaped (a board's gdb
-    // server, which it ends, is gone with it: the next may have the probe).
-    std::shared_ptr<const std::atomic<bool>> stop(int grace_ms = 0);
+    // program it ran), then told to end (SIGTERM) and given up to ending_ms
+    // to go, then killed, and reaped. Nothing more is sent. What it gives
+    // back is true once it has been reaped (a board's gdb server, which it
+    // ends and waits for, is gone with it: the next may have the probe).
+    std::shared_ptr<const std::atomic<bool>> stop(int grace_ms = 0, int ending_ms = 500);
 
     struct Link;  // (dap.cpp: the adapter's pipes and process, and the thread reading it)
 

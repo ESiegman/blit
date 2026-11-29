@@ -1,4 +1,4 @@
-// A bare-metal Cortex-M3 program for QEMU's mps2-an385 (tests/boards.sh):
+// A bare-metal Cortex-M3 program for QEMU's mps2-an385 (tests/drive/boards.py):
 // its vector table, a reset handler that clears .bss, and a main that
 // calls a function in a loop, never ending, as firmware does.
 typedef unsigned int u32;

@@ -95,7 +95,7 @@ struct Dap::Link {
     void send(const std::string& frame);
     void write_pending();
     void kill_now(int sig);
-    void end(int grace_ms);
+    void end(int grace_ms, int ending_ms);
 };
 
 Dap::~Dap() { stop(); }
@@ -344,7 +344,7 @@ void Dap::Link::kill_now(int sig) {
 }
 
 // Letting go of the adapter (on a thread of its own: each step may wait).
-void Dap::Link::end(int grace_ms) {
+void Dap::Link::end(int grace_ms, int ending_ms) {
     for (int waited = 0; waited < grace_ms && !ended; waited += 10) ::usleep(10'000);
     const bool alive = !ended;
     reader.request_stop();  // (one still connecting stops; one starting the adapter there finishes that first)
@@ -361,7 +361,7 @@ void Dap::Link::end(int grace_ms) {
     ::close(wake_r), ::close(wake_w);
     if (pid > 0) {
         int st = 0;
-        for (int i = 0; i < 50 && ::waitpid(pid, &st, WNOHANG) == 0; ++i) ::usleep(10'000);
+        for (int waited = 0; waited < ending_ms && ::waitpid(pid, &st, WNOHANG) == 0; waited += 10) ::usleep(10'000);
         if (::waitpid(pid, &st, WNOHANG) == 0) {
             ::kill(pid, SIGKILL);
             ::waitpid(pid, &st, 0);
@@ -429,7 +429,7 @@ std::string Dap::errors() const {
     return link_->errors;
 }
 
-std::shared_ptr<const std::atomic<bool>> Dap::stop(int grace_ms) {
+std::shared_ptr<const std::atomic<bool>> Dap::stop(int grace_ms, int ending_ms) {
     auto gone = std::make_shared<std::atomic<bool>>(false);
     if (!link_) {
         *gone = true;
@@ -439,8 +439,8 @@ std::shared_ptr<const std::atomic<bool>> Dap::stop(int grace_ms) {
     // With no time to end of itself, it is told to at once, from here (a
     // thread just started may not run before blit itself has gone).
     if (grace_ms <= 0 && !l->ended) l->kill_now(SIGTERM);
-    std::thread([l = std::move(l), grace_ms, gone] {
-        l->end(grace_ms);
+    std::thread([l = std::move(l), grace_ms, ending_ms, gone] {
+        l->end(grace_ms, ending_ms);
         *gone = true;
     }).detach();
     return gone;

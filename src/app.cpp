@@ -2596,6 +2596,7 @@ std::vector<std::string> App::busy_now() const {
     add(firmware_busy(), "firmware");
     add(serial_ports_busy(), "serial ports");
     add(capture_busy(), "capture");
+    add(debug_board_ending(), "board debugger");
     return out;
 }
 
