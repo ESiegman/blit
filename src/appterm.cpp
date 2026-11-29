@@ -1039,6 +1039,20 @@ std::vector<std::pair<Doc*, std::shared_ptr<SerialTab>>> App::term_serials() {
     return out;
 }
 
+// A serial tab with work under way off the main thread that ends: line
+// changes, speeds or breaks asked for and not yet done, or what came of
+// them not yet said (App::busy_now, what the tests' settle waits for).
+bool App::serial_lines_busy() const {
+    auto busy = [](const Pane& p) {
+        for (const std::shared_ptr<Doc>& d : p.docs)
+            if (d->term && d->term->serial && d->term->serial->busy()) return true;
+        return false;
+    };
+    for (const std::unique_ptr<Pane>& p : panes_)
+        if (busy(*p)) return true;
+    return dock_ && dock_->away && busy(*dock_->away);
+}
+
 // Bytes to a terminal's program (a serial tab's device: a file sent to it),
 // as typing goes: what it takes now, the rest as it can.
 void App::term_send(const Doc& d, std::string_view bytes) {

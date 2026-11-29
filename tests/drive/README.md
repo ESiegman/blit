@@ -53,7 +53,8 @@ Never for a time. A script waits for what it means:
   `debugwait:stopped|idle|answers`, `serialstate:STATE`, `rttwait:TEXT`,
   `progresswait:TEXT`, `buildwait`, `buildsettle` (the task look blit makes
   as it starts), `flashwait`, `wavewait`, `imagewait`, `remotewait`,
-  `gitwait`, ... Each runs the main loop as it waits (App::
+  `gitwait`, `messagewait:TEXT` (blit has said it, a line :messages
+  lists), ... Each runs the main loop as it waits (App::
   settle_until), so what it waits for comes the way it does for a person.
 - a test's own condition, in Python, for a fake's files: `drive.wait_for`.
 

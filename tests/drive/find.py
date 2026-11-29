@@ -1,0 +1,328 @@
+"""Finding files, text and paths, through the real key and text events: what
+the box lists, what choosing something does, and that the system's file
+dialogs are no longer what opens, saves and chooses a folder.
+"""
+
+import os
+import shutil
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
+
+
+def fresh(t):
+    """The working folder (work/), made afresh, and no file opened lately
+    (each run its own, as each shell run was)."""
+    w = t.path("work")
+    shutil.rmtree(w, ignore_errors=True)
+    if os.path.exists(t.path("recent")):
+        os.remove(t.path("recent"))
+    for d in ("src/deep", "docs", "build", "node_modules/x"):
+        os.makedirs(os.path.join(w, d))
+    t.write("work/src/main.cpp", "alpha line\nthe needle is here\nomega\n")
+    t.write("work/src/helper.hpp", "int helper();\n// another Needle, with a capital\n")
+    t.write("work/src/deep/inner.txt", "deep down\n    indented needle line\n")
+    t.write("work/docs/notes.md", "notes about things\n")
+    t.write("work/build/out.txt", "needle in a built file\n")
+    t.write("work/node_modules/x/index.js", "needle in a module\n")
+    t.write("work/run.log", "needle in a log\n")
+    t.write("work/.gitignore", "*.log\n")
+    t.write("work/README.md", "top\n")
+    return w
+
+
+def last(lines):
+    return lines[-1] if lines else ""
+
+
+def run(t, script, init=None, env=None):
+    """The last line the script prints (finddump, dump or vimdump), in the
+    working folder made afresh, README.md open."""
+    w = fresh(t)
+    e = dict(env or {})
+    if init:
+        e["BLIT_INIT"] = init
+    return last(t.once("workdir:%s;frame;%s" % (w, script), w + "/README.md", size="1400x800", env=e))
+
+
+def line(path, n):
+    with open(path) as f:
+        lines = f.read().split("\n")
+    return lines[n - 1] if n <= len(lines) else ""
+
+
+def test_files_by_name(t):
+    t.init(INIT)
+    t.check("Cmd+P with nothing typed: the files open, then those opened lately", run(t, "key:cmd+P;finddump"), "names [] 1 of 6 : Open: >README.md")
+    t.check("Cmd+P finds the files, without what .gitignore and the usual rules leave out", run(t, "key:cmd+P;text:.;finddump"), "names [.] 6 of 6 : >.gitignore README.md docs/notes.md src/helper.hpp src/main.cpp src/deep/inner.txt")
+    t.check("what is typed narrows it", run(t, "key:cmd+P;text:main;finddump"), "names [main] 1 of 1 : >src/main.cpp")
+    t.check("the letters need not be next to one another", run(t, "key:cmd+P;text:hlp;finddump"), "names [hlp] 1 of 1 : >src/helper.hpp")
+    t.check("every word typed has to match; the best match is first", run(t, "key:cmd+P;text:src e;finddump"), "names [src e] 2 of 2 : >src/helper.hpp src/deep/inner.txt")
+    t.check("Enter opens the one chosen, in a tab", run(t, "key:cmd+P;text:inner;key:Return;dump"), ">[README.md inner.txt*]")
+    # The row chosen: its folder in an ink of its own, one that reads on that
+    # row's background (4.5:1), where the muted ink of the others would not.
+    t.check("the chosen row's folder in an ink that reads there, dark", run(t, "key:cmd+P;text:src e;findinks", env={"BLIT_APPEARANCE": "dark"}), "muted #7f848e 3.92, chosen #c4c8c8 4.85")
+    t.check("and light", run(t, "key:cmd+P;text:src e;findinks", env={"BLIT_APPEARANCE": "light"}), "muted #75777e 4.03, chosen #535459 4.95")
+    # (The muted ink of the two light themes is a step darker than it was, 4:1
+    # on a box's background: blit-light's, and rose-pine-dawn's, its palette's
+    # subtle.)
+    dawn = t.write("dawn.lua", INIT + 'blit.opt.theme.light = "rose-pine-dawn"\n')
+    t.check("and rose-pine-dawn", run(t, "key:cmd+P;text:src e;findinks", init=dawn, env={"BLIT_APPEARANCE": "light"}), "muted #797593 4.23, chosen #605b80 4.61")
+    t.check("Down chooses the next", run(t, "key:cmd+P;text:s;key:Down;key:Return;dump"), ">[README.md helper.hpp*]")
+    t.check("nothing found", run(t, "key:cmd+P;text:zzzz;finddump"), "names [zzzz] 0 of 0 :")
+    t.check("Esc shuts it", run(t, "key:cmd+P;text:main;key:Escape;finddump"), "closed")
+    t.check("and so does the key that opened it", run(t, "key:cmd+P;key:cmd+P;finddump"), "closed")
+    t.check("what was typed went into the box, not the file", run(t, "key:cmd+P;text:top;key:Escape;vimdump"), "NORMAL |  | 1:1 | top")
+    t.check("Backspace takes a letter back", run(t, "key:cmd+P;text:mainx;key:Backspace;key:Return;dump"), ">[README.md main.cpp*]")
+    t.check("a click beside the box shuts it", run(t, "key:cmd+P;text:inner;click:5,5;release;finddump"), "closed")
+
+
+def test_text_in_files(t):
+    t.init(INIT)
+    t.check("Cmd+Shift+F: the lines a word is on, either case, in the order of the files", run(t, "key:cmd+shift+F;text:needle;finddump"), "text [needle] 3 of 3 : >src/deep/inner.txt:2:14 src/helper.hpp:2:12 src/main.cpp:2:5")
+    t.check("a capital typed is a capital found", run(t, "key:cmd+shift+F;text:Needle;finddump"), "text [Needle] 1 of 1 : >src/helper.hpp:2:12")
+    t.check("words in any order, all on the line", run(t, "key:cmd+shift+F;text:here needle;finddump"), "text [here needle] 1 of 1 : >src/main.cpp:2:5")
+    t.check(
+        "Backspace after searches typed onto each other finds what the shorter word finds",
+        run(t, "key:cmd+shift+F;text:nee;findwait;text:d;findwait;text:le;findwait;text:sx;findwait;key:Backspace;findwait;key:Backspace;finddump"),
+        "text [needle] 3 of 3 : >src/deep/inner.txt:2:14 src/helper.hpp:2:12 src/main.cpp:2:5",
+    )
+    t.check(
+        "and back past where the words were typed: found again",
+        run(t, "key:cmd+shift+F;text:here needle;findwait;key:Backspace;key:Backspace;key:Backspace;key:Backspace;key:Backspace;key:Backspace;key:Backspace;finddump"),
+        "text [here] 1 of 1 : >src/main.cpp:2:15",
+    )
+    t.check("one letter is not searched for", run(t, "key:cmd+shift+F;text:n;finddump"), "text [n] 0 of 0 :")
+    t.check("Enter goes to the line, with the cursor on the word", run(t, "key:cmd+shift+F;text:needle;key:Down;key:Down;key:Return;vimdump"), "NORMAL |  | 2:5 | the needle is here")
+    t.check("and Ctrl-O comes back from it", run(t, "key:cmd+shift+F;text:indented;key:Return;key:ctrl+O;dump"), ">[README.md* inner.txt]")
+    t.check(
+        "Cmd+Shift+F turns a search for names into one for text, with what was typed",
+        run(t, "key:cmd+P;text:needle;key:cmd+shift+F;finddump"),
+        "text [needle] 3 of 3 : >src/deep/inner.txt:2:14 src/helper.hpp:2:12 src/main.cpp:2:5",
+    )
+    t.check("Tab does not (it has one meaning: on to the next)", run(t, "key:cmd+P;text:needle;key:Tab;finddump"), "names [needle] 0 of 0 :")
+    t.check(":find", run(t, "text::;text:find helper;key:Return;finddump"), "names [helper] 1 of 1 : >src/helper.hpp")
+    t.check(":grep", run(t, "text::;text:grep omega;key:Return;finddump"), "text [omega] 1 of 1 : >src/main.cpp:3:1")
+
+
+def test_replacing_in_files(t):
+    # Replacing in files: Cmd+Shift+H gives Search in files a second field
+    # (Tab then goes from one to the other); the lines then show what they
+    # would become, and what is typed is looked for as it stands (or as a
+    # regular expression, Option+R).
+    t.init(INIT)
+    w = t.path("work")
+    t.check(
+        "Cmd+Shift+H: Replace with, and each line before and after",
+        run(t, "key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;finddump"),
+        "text [needle] with> [pin] 3 of 3 : >src/deep/inner.txt:2:14=    indented pin line src/helper.hpp:2:12=// another pin, with a capital src/main.cpp:2:5=the pin is here",
+    )
+    t.check("Tab alone does not", run(t, "key:cmd+shift+F;text:needle;key:Tab;text:s;findwait;finddump"), "text [needles] 0 of 0 :")
+    t.check("with it there, Tab goes to the other field", run(t, "key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;key:Tab;text:s;findwait;finddump"), "text [needles] with [pin] 0 of 0 :")
+    t.check("Cmd+Shift+H opens it with that field; a capital typed is a capital found", run(t, "key:cmd+shift+H;text:Needle;findwait;finddump"), "text [Needle] with [] 1 of 1 : >src/helper.hpp:2:12=// another , with a capital")
+    t.check("with the field there what is typed is a phrase, as it stands", run(t, "key:cmd+shift+F;text:needle is;findwait;key:cmd+shift+H;findwait;finddump"), "text [needle is] with> [] 1 of 1 : >src/main.cpp:2:5=the  here")
+    t.check(
+        "Option+R: a regular expression",
+        run(t, "key:cmd+shift+F;key:alt+R;text:ne\\+dle\\|omega;findwait;finddump"),
+        "text [ne\\+dle\\|omega] .* 4 of 4 : >src/deep/inner.txt:2:14 src/helper.hpp:2:12 src/main.cpp:2:5 src/main.cpp:3:1",
+    )
+    t.check("Option+C: case as typed", run(t, "key:cmd+shift+F;key:alt+C;text:needle;findwait;finddump"), "text [needle] Aa 2 of 2 : >src/deep/inner.txt:2:14 src/main.cpp:2:5")
+    t.check("what is not a pattern says why", run(t, "key:cmd+shift+F;key:alt+R;text:\\(;findwait;finddump"), "text [\\(] .* (E54: Unmatched \\() 0 of 0 :")
+    t.check(
+        "a back-reference",
+        run(t, "key:cmd+shift+F;key:alt+R;text:n\\(e\\)\\1d;findwait;finddump"),
+        "text [n\\(e\\)\\1d] .* 3 of 3 : >src/deep/inner.txt:2:14 src/helper.hpp:2:12 src/main.cpp:2:5",
+    )
+    t.check("look-behind", run(t, "key:cmd+shift+F;key:alt+R;text:\\(the \\)\\@<=needle;findwait;finddump"), "text [\\(the \\)\\@<=needle] .* 1 of 1 : >src/main.cpp:2:5")
+    t.check(
+        "groups in what it becomes",
+        run(t, "key:cmd+shift+F;key:alt+R;text:\\(\\w\\+\\) \\(is\\);key:cmd+shift+H;text:\\2 \\u\\1;findwait;finddump"),
+        "text [\\(\\w\\+\\) \\(is\\)] with> [\\2 \\u\\1] .* 1 of 1 : >src/main.cpp:2:5=the is Needle here",
+    )
+    t.check(
+        "Cmd+Enter asks first",
+        run(t, "open:%s/src/main.cpp;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;finddump" % w),
+        "text [needle] with> [pin] asking 3 in 3 3 of 3 : >src/deep/inner.txt:2:14=    indented pin line src/helper.hpp:2:12=// another pin, with a capital src/main.cpp:2:5=the pin is here",
+    )
+    t.check(
+        "Esc: not now",
+        run(t, "open:%s/src/main.cpp;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Escape;finddump" % w),
+        "text [needle] with> [pin] 3 of 3 : >src/deep/inner.txt:2:14=    indented pin line src/helper.hpp:2:12=// another pin, with a capital src/main.cpp:2:5=the pin is here",
+    )
+    got = run(t, "open:%s/src/main.cpp;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;vim:j;vimdump;dump" % w)
+    got += " | %s | %s | %s" % (line(w + "/src/main.cpp", 2), line(w + "/src/helper.hpp", 2), line(w + "/src/deep/inner.txt", 2))
+    t.check("Enter: a file open in a tab is changed there and saved, the others where they are", got, ">[README.md main.cpp*] | the pin is here | // another pin, with a capital |     indented pin line")
+    got = run(t, "open:%s/src/main.cpp;vim:Ax<Esc>;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;vimdump" % w)
+    got += " | " + line(w + "/src/main.cpp", 2)
+    t.check(
+        "one with changes of its own: changed in its tab, not saved, and said",
+        got,
+        "NORMAL | Replaced 3 hits in 3 files; main.cpp changed, not saved (it has changes of its own) | 1:11 | alpha linex | the needle is here",
+    )
+    t.check(
+        "and the bottom line says how many",
+        run(t, "open:%s/src/main.cpp;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;vimdump" % w),
+        "NORMAL | Replaced 3 hits in 3 files | 1:1 | alpha line",
+    )
+    t.check(
+        "u takes it back in the file that was open (the cursor back where it was, then down onto it)",
+        run(t, "open:%s/src/main.cpp;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;text:j;text:u;text:j;vimdump" % w),
+        "NORMAL |  | 2:1 | the needle is here",
+    )
+
+
+def test_find_and_replace_in_the_file(t):
+    # Finding and replacing in the file in front: Cmd+Option+F (with Vim's modes as without).
+    t.init(INIT)
+    w = t.path("work")
+    t.check("Cmd+Option+F: the word at the cursor, chosen, and Replace with", run(t, "open:%s/src/main.cpp;text:j;text:w;key:cmd+alt+F;finddump" % w), "file [needle] with [] 1 of 1 at 15-21")
+    t.check(
+        "Enter replaces the match chosen and chooses the next (small letters: either case)",
+        run(t, "open:%s/src/main.cpp;key:cmd+alt+F;text:e;key:Tab;text:E;key:Return;key:Return;finddump" % w),
+        "file [e] with> [E] 3 of 8 at 16-17",
+    )
+    got = run(t, "open:%s/src/main.cpp;key:cmd+alt+F;key:alt+R;text:\\<\\(\\w\\)\\(\\w*\\);key:Tab;text:\\u\\1\\2;key:cmd+Return;vimdump;key:Escape;key:cmd+S" % w)
+    got += " | " + line(w + "/src/main.cpp", 2)
+    t.check("Cmd+Enter replaces them all, with a regular expression's groups", got, "NORMAL | Replaced 7 matches | 1:1 | Alpha Line | The Needle Is Here")
+
+
+def test_on_another_machine(t):
+    # On another machine (tests/fake-ssh.sh stands in for ssh): replaced there.
+    t.init(INIT)
+    there = t.path("there")
+    t.write("there/work/src/a.txt", "the needle\n")
+    t.write("there/work/b.txt", "no\nneedle two needle\n")
+    got = last(
+        t.once(
+            "remotewait;find:text;key:alt+R;text:ne\\+dle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;remotewait;vimdump",
+            "ssh://box%s/work" % there,
+            size="1400x800",
+            env={"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": there},
+        )
+    )
+    with open(there + "/work/src/a.txt") as f:
+        got += " | " + f.read().rstrip("\n")
+    got += " | " + line(there + "/work/b.txt", 2)
+    t.check("a folder on another machine: its files read and written there", got, "NORMAL | Replaced 3 hits in 2 files | 1:1 |  | the pin | pin two pin")
+
+
+def test_a_path(t):
+    # A path, where the system's dialogs used to be.
+    t.init(INIT)
+    w = t.path("work")
+    t.check("Cmd+O: the working directory as it is on disk, folders first", run(t, "keyof:Open a file;finddump"), "open [%s/] 7 : >../ build/ docs/ node_modules/ src/ README.md" % w)
+    t.check("Enter on a folder goes into it", run(t, "keyof:Open a file;text:sr;key:Return;finddump"), "open [%s/src/] 4 : >../ deep/ helper.hpp main.cpp" % w)
+    t.check("Enter on a file opens it", run(t, "keyof:Open a file;text:src/he;key:Return;dump"), ">[README.md helper.hpp*]")
+    t.check("Tab completes the name chosen", run(t, "keyof:Open a file;text:do;key:Tab;text:no;key:Tab;finddump"), "open [%s/docs/notes.md] 1 : >notes.md" % w)
+    t.check("the first row of a folder is the one above it", run(t, "keyof:Open a file;text:src/;key:Return;finddump"), "open [%s/] 7 : >../ build/ docs/ node_modules/ src/ README.md" % w)
+    t.check("a name that is not there opens a new file of that name", run(t, "keyof:Open a file;text:brand_new.txt;finddump;key:Return;dump"), ">[README.md brand_new.txt*]")
+    t.check("names with a dot in front show once a dot is typed", run(t, "keyof:Open a file;text:.g;finddump"), "open [%s/.g] 2 : >.gitignore run.log" % w)
+    t.check("Option+Backspace goes a folder back", run(t, "keyof:Open a file;text:src/deep/;key:alt+Backspace;finddump"), "open [%s/src/] 4 : >../ deep/ helper.hpp main.cpp" % w)
+
+
+def test_saving_a_new_file(t):
+    # Saving a new file asks for its name here.
+    t.init(INIT)
+    w = t.path("work")
+    t.check(
+        "Cmd+S in a new file asks for a name, starting in the working directory",
+        run(t, "keyof:New file;text:ihello there;key:Escape;key:cmd+S;finddump"),
+        "save [%s/] 7 : >../ build/ docs/ node_modules/ src/ README.md" % w,
+    )
+
+    def read(p):
+        try:
+            with open(p) as f:
+                return f.read().rstrip("\n")
+        except OSError:
+            return ""
+
+    got = run(t, "keyof:New file;text:ihello there;key:Escape;key:cmd+S;text:docs/new.txt;key:Return;dump")
+    t.check("the name typed is the file's from then on, and it is saved", got + " / " + read(w + "/docs/new.txt"), ">[README.md new.txt*] / hello there")
+    got = run(t, "keyof:New file;text:ireplaced;key:Escape;key:cmd+S;text:run.log;key:Return;dump")
+    t.check("saving under a name that is there writes over it", got + " / " + read(w + "/run.log"), ">[README.md run.log*] / replaced")
+    got = run(t, "keyof:New file;text:ikept;key:Escape;key:cmd+S;text:x.txt;key:Escape;dump")
+    t.check("Esc: no name, nothing saved", got + " / " + (w + "/x.txt" if os.path.exists(w + "/x.txt") else ""), ">[README.md untitled*] / ")
+
+
+def test_choosing_the_folder(t):
+    # Choosing the folder to work in.
+    t.init(INIT)
+    w = t.path("work")
+    t.check("a folder to work in: folders only, and this one first", run(t, "find:folder;finddump"), "folder [%s/] 6 : >./ ../ build/ docs/ node_modules/ src/" % w)
+    t.check(
+        "going into a folder and taking it makes it the working directory",
+        run(t, "find:folder;text:sr;key:Return;key:Return;key:cmd+P;text:.;finddump"),
+        "names [.] 3 of 3 : >deep/inner.txt helper.hpp main.cpp",
+    )
+
+
+def test_without_modes(t):
+    # With Vim's modes off it is all the same.
+    t.init(INIT + "blit.opt.editor.modal = false\n")
+    t.check("modal = false: Cmd+P and Enter", run(t, "key:cmd+P;text:notes;key:Return;dump"), ">[README.md notes.md*]")
+
+
+def test_cmd_f_without_modes(t):
+    # Cmd+F without modes: the box that finds in the file, the word at the
+    # cursor in it, selected; Enter the next match, Shift+Enter the one before.
+    t.init(INIT + "blit.opt.editor.modal = false\n")
+    r = t.path("r.txt")
+
+    def runf(script):
+        t.write("r.txt", "one two one\ntwo one\n")
+        return last(t.once("frame;" + script, r, size="1400x800"))
+
+    def now():
+        with open(r) as f:
+            return f.read().replace("\n", "/")
+
+    t.check("Cmd+F: the word at the cursor, its match chosen, and how many there are", runf("key:cmd+F;finddump"), "file [one] 1 of 3 at 0-3")
+    t.check("Enter: the next", runf("key:cmd+F;key:Return;finddump"), "file [one] 2 of 3 at 8-11")
+    t.check("Shift+Enter: the one before, round the top", runf("key:cmd+F;key:shift+Return;finddump"), "file [one] 3 of 3 at 16-19")
+    t.check("typing takes the place of what was there", runf("key:cmd+F;text:tw;finddump"), "file [tw] 1 of 2 at 4-6")
+    t.check("a capital typed is a capital found", runf("key:cmd+F;text:ONE;finddump"), "file [ONE] - of 0")
+    t.check("Option+C: case as typed, and off again", runf("key:cmd+F;key:alt+C;text:one;key:alt+C;finddump"), "file [one] 1 of 3 at 0-3")
+    t.check("Option+R: a regular expression", runf("key:cmd+F;key:alt+R;text:o.e\\|t.o;finddump"), "file [o.e\\|t.o] .* 1 of 5 at 0-3")
+    t.check("and one that is not says why", runf("key:cmd+F;key:alt+R;text:\\(;finddump"), "file [\\(] .* (E54: Unmatched \\()")
+    t.check("Cmd+G goes on with it after the box has gone", runf("key:cmd+F;key:Return;key:Escape;keyof:Find the next match;keyof:Find the next match;vimdump"), "NORMAL |  | 1:4 | one two one")
+    got = runf("key:cmd+F;text:two;key:cmd+alt+F;text:2;key:Return;finddump;save")
+    t.check("Cmd+Option+F in it: Replace with; Enter replaces the one chosen and chooses the next", got + " | " + now(), "file [two] with> [2] 1 of 1 at 10-13 | one 2 one/two one/")
+    runf("key:cmd+alt+F;key:Tab;text:1;key:cmd+Return;save")
+    t.check("Cmd+Option+F, then Cmd+Enter: all of them", now(), "1 two 1/two 1/")
+    runf("key:cmd+alt+F;key:alt+R;text:\\(o\\)\\(n\\)e;key:Tab;text:\\2\\1&;key:cmd+Return;save")
+    t.check("a regular expression's groups, and & for the match", now(), "noone two noone/two noone/")
+    runf("key:cmd+alt+F;key:Tab;text:1;key:cmd+Return;key:Escape;key:cmd+Z;save")
+    t.check("all of them are one undo step", now(), "one two one/two one/")
+
+
+def test_search_everywhere(t):
+    # Search everywhere: files, commands and settings in one box, each kind
+    # under its heading, a few of each. (The files listed by the worker that
+    # finds them: findwait.)
+    t.init(INIT + "blit.opt.editor.modal = false\n")
+    t.check("Cmd+K with nothing typed: the files open and opened lately", run(t, "key:cmd+K;finddump"), "everywhere [] 1 : Open: >README.md")
+    t.check("a file by its name", run(t, "key:cmd+K;text:help;findwait;frame;finddump"), "everywhere [help] 1 : Files: >src/helper.hpp")
+    t.check(
+        "each kind under its heading",
+        run(t, "key:cmd+K;text:wid;findwait;frame;finddump"),
+        "everywhere [wid] 6 : Commands: >Make the split wider Compare with disk Settings: editor.tab_width=4 editor.indent_width=0 panel.width=32 window.width=1100",
+    )
+    t.check("a setting, with its value", run(t, "key:cmd+K;text:line num;finddump"), "everywhere [line num] 1 : Settings: >editor.line_numbers=true")
+    t.check(
+        "commands and settings by the starts of their words, not any letters in order",
+        run(t, "key:cmd+K;text:tot;finddump"),
+        "everywhere [tot] 6 : Commands: >Reconnect to the servers that dropped Go to the next hit of Search in files Go to the previous hit of Search in files Go to the next tab Go to the previous tab Go to the last tab",
+    )
+    t.check("nothing", run(t, "key:cmd+K;text:qqqzzz;findwait;frame;finddump"), "everywhere [qqqzzz] 0 :")
+    t.check(
+        "Tab goes to the next kind",
+        run(t, "key:cmd+K;text:wid;findwait;frame;key:Tab;finddump"),
+        "everywhere [wid] 6 : Commands: Make the split wider Compare with disk Settings: >editor.tab_width=4 editor.indent_width=0 panel.width=32 window.width=1100",
+    )
+    t.check("Enter opens a file (the files waited for)", run(t, "key:cmd+K;text:help;key:Return;dump"), ">[README.md helper.hpp*]")
+    t.check("runs a command (Go to file)", run(t, "key:cmd+K;text:gofile;key:Return;finddump"), "names [] 1 of 6 : Open: >README.md")
+    t.check("and a setting is added to init.lua, its value selected", run(t, "key:cmd+K;text:line num;key:Return;text:false;vimdump"), "NORMAL |  | 4:37 | blit.opt.editor.line_numbers = false")
+    tmpl = t.write("tmpl.lua", INIT + '-- blit.opt.editor.tab_width = 4   -- columns\nblit.opt.editor.modal = false -- "x"\n')
+    t.check("the template's line of it, a comment, made a setting", run(t, "key:cmd+K;text:tab width;key:Return;text:8;vimdump", init=tmpl), "NORMAL |  | 3:30 | blit.opt.editor.tab_width = 8   -- columns")
+    # (Not "modal": elsewhere than macOS, Move the lines down's Alt+Down has its letters.)
+    t.check("the line that sets it", run(t, "key:cmd+K;text:editor.modal;key:Return;text:true;vimdump", init=tmpl), 'NORMAL |  | 4:29 | blit.opt.editor.modal = true -- "x"')

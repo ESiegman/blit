@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds tests/rtt/defmt-qemu.elf, the defmt firmware tests/rtt.sh runs on
+# Builds tests/rtt/defmt-qemu.elf, the defmt firmware tests/drive/rtt.py runs on
 # QEMU's mps2-an385 (Cortex-M3): defmt 1 over semihosting
 # (defmt-semihosting), one line at each level, a target timestamp, then a
 # semihosting exit. Needs rustup's thumbv7m-none-eabi target and Arm's

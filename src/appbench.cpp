@@ -1743,6 +1743,8 @@ void App::run_script(const char* script) {
         } else if (verb == "answer") {  // (save or dontsave; keep or end, for jobs on other machines)
             if (arg == "keep" || arg == "end") answer_keep_ = arg == "keep";
             else answer_save_ = arg == "save";
+        } else if (verb == "messagewait") {  // messagewait:TEXT, blit has said something with TEXT in it, a line :messages lists (10 s at most)
+            if (!settle_until([&] { return message_said(arg); }, 10'000)) std::fprintf(stderr, "messagewait: nothing said with \"%s\" in it\n", arg.c_str());
         } else if (verb == "asked") {  // the last question there was nobody to ask (a box would have asked it)
             std::fprintf(stderr, "%s\n", asked_.empty() ? "nothing asked" : asked_.c_str());
             asked_.clear();
