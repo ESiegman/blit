@@ -1,5 +1,5 @@
 // The fault report's tables (src/fault.hpp) for what a simulator cannot
-// make, for tests/faults.sh: what the core's registers and memory would
+// make, for tests/drive/faults.py: what the core's registers and memory would
 // hold, as each case's comment says where it is from; printed as the
 // Debug tab's line, then the report's lines, " | " between them.
 //

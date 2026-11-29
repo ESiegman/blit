@@ -448,7 +448,7 @@ if(BLIT_DEV)
   # The ELF reader and address to source, against addr2line (tests/elf.sh).
   add_executable(blit_elf_test tests/elf_test.cpp)
   target_link_libraries(blit_elf_test PRIVATE blit_core)
-  # The fault report's tables, for what QEMU cannot make (tests/faults.sh).
+  # The fault report's tables, for what QEMU cannot make (tests/drive/faults.py).
   add_executable(blit_fault_test tests/fault_test.cpp)
   target_link_libraries(blit_fault_test PRIVATE blit_core)
 
@@ -487,30 +487,30 @@ if(BLIT_DEV)
     # The status bar's parts and clicks, a language with no colours, the window's title.
     blit_drive_test(status)
     # Which language a file is, what init.lua says of languages, and the ones built in.
-    add_test(NAME langs COMMAND sh ${CMAKE_SOURCE_DIR}/tests/langs.sh $<TARGET_FILE:blit>)
-    add_test(NAME find COMMAND sh ${CMAKE_SOURCE_DIR}/tests/find.sh $<TARGET_FILE:blit>)
+    blit_drive_test(langs)
+    blit_drive_test(find)
     add_test(NAME shape COMMAND sh ${CMAKE_SOURCE_DIR}/tests/shape.sh $<TARGET_FILE:blit>)
     add_test(NAME edit COMMAND sh ${CMAKE_SOURCE_DIR}/tests/edit.sh $<TARGET_FILE:blit>)
-    add_test(NAME testing COMMAND sh ${CMAKE_SOURCE_DIR}/tests/testing.sh $<TARGET_FILE:blit>)
+    blit_drive_test(testing)
     add_test(NAME lua COMMAND sh ${CMAKE_SOURCE_DIR}/tests/lua.sh $<TARGET_FILE:blit>)
     add_test(NAME start COMMAND sh ${CMAKE_SOURCE_DIR}/tests/start.sh $<TARGET_FILE:blit>)
     add_test(NAME session COMMAND sh ${CMAKE_SOURCE_DIR}/tests/session.sh $<TARGET_FILE:blit>)
     add_test(NAME build COMMAND sh ${CMAKE_SOURCE_DIR}/tests/build.sh $<TARGET_FILE:blit>)
     # A folder's own tasks (.blit/tasks.json): variables, long tasks, Stop, the Lua events, notifications.
-    add_test(NAME tasks COMMAND sh ${CMAKE_SOURCE_DIR}/tests/tasks.sh $<TARGET_FILE:blit>)
+    blit_drive_test(tasks)
     # Vulkan's and Metal's validation messages as problems, and the spec's statements of VUIDs.
-    add_test(NAME validation COMMAND sh ${CMAKE_SOURCE_DIR}/tests/validation.sh $<TARGET_FILE:blit>)
-    add_test(NAME buildtools COMMAND sh ${CMAKE_SOURCE_DIR}/tests/buildtools.sh $<TARGET_FILE:blit>)
+    blit_drive_test(validation)
+    blit_drive_test(buildtools)
     # How far a flash or an FPGA's load has got, from the engines' output replayed (tests/replay.sh).
     add_test(NAME progress COMMAND sh ${CMAKE_SOURCE_DIR}/tests/progress.sh $<TARGET_FILE:blit>)
     # Engines run with no terminal tab, here and there (tests/fake-ssh.sh): lines, JSON lines, a time limit, a cancel, which.
     add_test(NAME engine COMMAND sh ${CMAKE_SOURCE_DIR}/tests/engine.sh $<TARGET_FILE:blit>)
-    add_test(NAME problems COMMAND sh ${CMAKE_SOURCE_DIR}/tests/problems.sh $<TARGET_FILE:blit>)
+    blit_drive_test(problems)
     add_test(NAME markdown COMMAND sh ${CMAKE_SOURCE_DIR}/tests/markdown.sh $<TARGET_FILE:blit>)
     # A notebook's view beside its script (skipped with no python3 to write the notebooks).
     add_test(NAME notebook COMMAND sh ${CMAKE_SOURCE_DIR}/tests/notebook.sh $<TARGET_FILE:blit>)
     set_tests_properties(notebook PROPERTIES SKIP_RETURN_CODE 77)
-    add_test(NAME images COMMAND sh ${CMAKE_SOURCE_DIR}/tests/images.sh $<TARGET_FILE:blit>)
+    blit_drive_test(images)
     add_test(NAME remote COMMAND sh ${CMAKE_SOURCE_DIR}/tests/remote.sh $<TARGET_FILE:blit>)
     add_test(NAME agent COMMAND sh ${CMAKE_SOURCE_DIR}/tests/agent.sh $<TARGET_FILE:blit>)
     add_test(NAME profile COMMAND sh ${CMAKE_SOURCE_DIR}/tests/profile.sh $<TARGET_FILE:blit>)
@@ -529,13 +529,13 @@ if(BLIT_DEV)
     # Boards on the debug door: each preset, F5 flashing first and running to main, attaching; against QEMU's Cortex-M3.
     add_test(NAME boards COMMAND sh ${CMAKE_SOURCE_DIR}/tests/boards.sh $<TARGET_FILE:blit>)
     # Serial monitor tabs, on a pseudo-terminal standing in for a board: what comes and goes, times, hex, a reset's gap, flashing, the picker.
-    add_test(NAME serial COMMAND sh ${CMAKE_SOURCE_DIR}/tests/serial.sh $<TARGET_FILE:blit>)
+    blit_drive_test(serial)
     # A board's RTT channels, semihosting and defmt as tabs, through stand-ins for OpenOCD, pyOCD, J-Link and probe-rs; on QEMU's Cortex-M3 where it is here.
-    add_test(NAME rtt COMMAND sh ${CMAKE_SOURCE_DIR}/tests/rtt.sh $<TARGET_FILE:blit>)
+    blit_drive_test(rtt)
     # ESP-IDF's and PlatformIO's projects: found, their SDK found without its export script, what is missing said, Flash and Monitor through blit's own.
-    add_test(NAME firmware COMMAND sh ${CMAKE_SOURCE_DIR}/tests/firmware.sh $<TARGET_FILE:blit>)
+    blit_drive_test(firmware)
     # The project's Python: found for each project and subproject, and what takes it.
-    add_test(NAME python COMMAND sh ${CMAKE_SOURCE_DIR}/tests/python.sh $<TARGET_FILE:blit>)
+    blit_drive_test(python)
     # Characters of more than one code point (marks, emoji sequences, flags) and of other widths.
     add_test(NAME unicode COMMAND sh ${CMAKE_SOURCE_DIR}/tests/unicode.sh $<TARGET_FILE:blit>)
     # Waveforms: the timeline model and the VCD reader, on dumps from Icarus, Verilator, Yosys and pyvcd.
@@ -545,11 +545,11 @@ if(BLIT_DEV)
     # Simulation runs: Verilator, Icarus and SymbiYosys tasks opening the dump they wrote; the last run's waves on gW.
     add_test(NAME simrun COMMAND sh ${CMAKE_SOURCE_DIR}/tests/simrun.sh $<TARGET_FILE:blit>)
     # The ELF reader and address to source against addr2line (tests/elf.sh),
-    # and crash dumps in a run's output decoded in place (tests/crash.sh).
+    # and crash dumps in a run's output decoded in place (tests/drive/crash.py).
     add_test(NAME elf COMMAND sh ${CMAKE_SOURCE_DIR}/tests/elf.sh $<TARGET_FILE:blit>)
-    add_test(NAME crash COMMAND sh ${CMAKE_SOURCE_DIR}/tests/crash.sh $<TARGET_FILE:blit>)
+    blit_drive_test(crash)
     # The fault report: Cortex-M and RISC-V faults on QEMU, and the tables for what it cannot make.
-    add_test(NAME faults COMMAND sh ${CMAKE_SOURCE_DIR}/tests/faults.sh $<TARGET_FILE:blit>)
+    blit_drive_test(faults)
     # Every suite sees the dark appearance, whatever the machine is set to
     # (GitHub's machines are light), and the cell macOS's own font has at
     # 13 pt (16 x 31 pixels at twice the density), whatever fonts the

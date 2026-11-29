@@ -1,5 +1,5 @@
 // A bare-metal Cortex-M3 program for QEMU's mps2-an385 that prints through
-// semihosting (tests/rtt.sh): SYS_WRITE0 (0x04, a string), SYS_WRITEC
+// semihosting (tests/drive/rtt.py): SYS_WRITE0 (0x04, a string), SYS_WRITEC
 // (0x03, a character) and SYS_WRITE (0x05) to the handle SYS_OPEN (0x01)
 // gives for ":tt", each a BKPT 0xAB with the operation in r0 and its
 // argument (a block's address) in r1 (Arm's "Semihosting for AArch32 and

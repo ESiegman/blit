@@ -216,6 +216,13 @@ void App::test_sync() {
     }
     if (!f) return;
     u.looking = false;
+    // (Found in a folder that is no longer the one worked in: a file opened
+    // first, its project chosen while they were being looked for. Looked
+    // for again there; a run asked for meanwhile waits for those.)
+    if (const std::string root = build_root(); !root.empty() && f->root != root) {
+        test_find();
+        return;
+    }
     u.looked = true;
     // How the tests that are still there went last time stays.
     for (TestCase& t : f->tests)
