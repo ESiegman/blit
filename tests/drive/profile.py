@@ -1,0 +1,143 @@
+"""Profiling, end to end: a program recorded by the system's profiler
+(xctrace here on a Mac), its tab, the times in its code, its threads, the
+profile kept beside the project and opened again; and the same on
+"another machine" through tests/fake-ssh.sh (which runs it here).
+Skipped where there is no profiler to run, and on a Mac on CI.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+
+
+def setup(t, *programs, there=False):
+    """The profiler (else the test is skipped), the programs built in here/ (and
+    spin in there/, the other machine's home), blit's settings. (Profiles are
+    kept beside the folder being worked in, which is blit's own folder when
+    none is chosen: blit runs in the test's folder, so that nothing is left
+    behind.)"""
+    if t.mac:
+        # (Not on CI: xctrace on GitHub's Mac runners now and then never ends.
+        # Reading its exports is tested from saved ones, tests/profile/*.xml.)
+        if os.environ.get("CI"):
+            t.skip("no live recordings on CI")
+        found = subprocess.run(["xcrun", "--find", "xctrace"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+        if not found and not os.access("/Applications/Xcode.app/Contents/Developer/usr/bin/xctrace", os.X_OK):
+            t.skip("no xctrace")
+        t.prof, t.main = "xctrace", "Main Thread"  # (the profiler, and what it calls the first thread)
+    else:
+        if not shutil.which("perf"):
+            t.skip("no perf")
+        t.prof, t.main = "perf", "threads"
+    T = t.path("there")
+    os.makedirs(t.path("here"))
+    os.makedirs(T)
+    dirs = {"spin": ["here"] + (["there"] if there else []), "threads": ["here"], "memwait": ["here"]}
+    for p in programs:
+        for d in dirs[p]:
+            shutil.copy(os.path.join(t.here, "profile", p + ".c"), t.path(d))
+            flags = ["-pthread"] if p != "spin" else []
+            subprocess.run(["cc", "-O1", "-g", "-fno-omit-frame-pointer"] + flags + ["-o", p, p + ".c"], cwd=t.path(d), check=True)
+    t.init(INIT)
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": T})
+
+
+def run(t, script):
+    """The lines it printed, joined by " ;; ", with the hot lines' own notes
+    (L) left out of the times on lines (where a loop's time lands is up to
+    the compiler; the functions' lines are not)."""
+    out = t.once(script, size="1600x900")
+    return " ;; ".join(re.sub(r" [0-9][0-9]*L", "", l.replace(t.dir, "@")) for l in out)
+
+
+def test_recorded_here(t):
+    setup(t, "spin")
+    here, prof = t.path("here"), t.prof
+    got = run(t, "prof:program=%s/spin;prof:args=40;profpanel;profrecord;profwait;frame;profdump;key:Return;frame;frame;profdump;statusdump" % here)
+    got = re.sub(r";; [^;]*spin\.c \| (Ln [0-9]*, Col [0-9]*).*", r";; \1", got)
+    t.check(
+        "recorded here: its tab, then the hottest function's source (at its definition) with the times in it",
+        got,
+        "1 profiles; spin by %s, 1 thread, over 10%%: inner@spin.c outer@spin.c; tab: zoom all ;; 1 profiles; spin by %s, 1 thread, over 10%%: inner@spin.c outer@spin.c; times on lines 9F 17F 25F ;; Ln 9, Col 1" % (prof, prof),
+    )
+    got = run(t, "prof:program=%s/spin;prof:args=40;profrecord;profwait;frame;key:space;frame;profdump;key:Escape;frame;profdump" % here)
+    t.check("the flame graph from the keyboard: Space zooms into the chosen function, Esc back out a level", " ".join(re.findall(r"zoom [a-z]*", got)), "zoom inner zoom outer")
+    got = run(t, "prof:program=%s/spin;prof:args=40;prof:annotate=off;profrecord;profwait;frame;open:%s/spin.c;frame;profdump" % (here, here))
+    t.check("inline performance labels turned off", got, "1 profiles; spin by %s, 1 thread, over 10%%: inner@spin.c outer@spin.c" % prof)
+    got = run(t, "prof:program=%s/spin;prof:args=20;profrecord;profwait;frame;open:%s/spin.c;frame;dump:tabs;click:200,12;drag:300,100;drag:760,250;release;frame;dump:moved" % (here, here))
+    t.check(
+        "a profile's tab is a tab like a file's: dragged into a split of its own",
+        re.sub(r"[0-9][0-9]:[0-9][0-9]:[0-9][0-9]", "hh:mm:ss", got),
+        "tabs: >[untitled Profile: spin hh:mm:ss spin.c*] ;; moved: H([untitled spin.c*] | >[Profile: spin hh:mm:ss*])0.50",
+    )
+    got = run(t, "prof:program=%s/no-such-program;profrecord;profwait;frame;profdump" % here)
+    if re.search(r"(?s)failed: .*0 profiles$", got):
+        got = "failed, 0 profiles"
+    t.check("a program that is not there: why, and no profile", got, "failed, 0 profiles")
+
+
+def test_record_builds_first(t):
+    # Record builds first where the folder has a build (make's make, here), and
+    # records only if it went well; one that fails says so.
+    setup(t, "spin")
+    made = t.path("made")
+    t.write("made/Makefile", "all:\n\techo built >>log\n\tcc -O1 -g -fno-omit-frame-pointer -o spin ../here/spin.c\n")
+    got = run(t, "workdir:%s;prof:program=%s/spin;prof:args=20;profrecord;profwait;frame;profdump" % (made, made))
+    with open(made + "/log") as f:
+        log = f.read().rstrip("\n")
+    t.check("Record builds first, then records what it built", "%s ;; %s" % (re.sub(r" by .*", "", got), log), "1 profiles; spin ;; built")
+    t.write("made/Makefile", "all:\n\techo broken >>log\n\texit 2\n")
+    got = run(t, "workdir:%s;prof:program=%s/spin;prof:args=20;profrecord;profwait;frame;profdump" % (made, made))
+    with open(made + "/log") as f:
+        last = f.read().rstrip("\n").split("\n")[-1]
+    t.check("a build that fails: it says so, and nothing is recorded", "%s ;; %s" % (got, last), "blit: make failed: Record did not start ;; 0 profiles ;; broken")
+
+
+def test_on_another_machine(t):
+    setup(t, "spin", there=True)
+    got = run(t, "prof:program=ssh://box%s/spin;prof:args=40;profrecord;profwait;frame;profdump;key:Return;remotewait;frame;frame;profdump" % t.path("there"))
+    t.check(
+        "recorded on another machine: its source opened from there, with the times",
+        got,
+        "1 profiles; spin by {0} on box, 1 thread, over 10%: inner@spin.c outer@spin.c; tab: zoom all ;; 1 profiles; spin by {0} on box, 1 thread, over 10%: inner@spin.c outer@spin.c; times on lines 9F 17F 25F".format(t.prof),
+    )
+
+
+def test_memory(t):
+    # Memory: the pages a program touches first (Instruments' Virtual Memory
+    # Trace; perf's page faults), each function by the bytes it first touched.
+    setup(t, "memwait")
+    got = run(t, "prof:program=%s/memwait;prof:kind=memory;profrecord;profwait;frame;profdump" % t.path("here"))
+    t.check("a memory profile: where new memory is first touched", got, "1 profiles; memwait (memory) by %s, 1 thread, over 10%%: big@memwait.c small@memwait.c; tab: zoom all" % t.prof)
+
+
+def test_waiting(t):
+    # Waiting: where threads wait (the System Call Trace; on Linux, perf's
+    # context switches, which need kernel.perf_event_paranoid at 1 or lower).
+    setup(t, "memwait")
+    got = run(t, "prof:program=%s/memwait;prof:args=waiting;prof:kind=waiting;profrecord;profwait;frame;profdump" % t.path("here"))
+    if "perf_event_paranoid" in got:
+        t.skip("perf_event_paranoid is above 1 here")
+    got = re.sub(r"over 10%:.*;", "over 10%: (system calls);", got)
+    t.check("a waiting profile: where the threads waited", got, "1 profiles; memwait (waiting) by %s, 2 thread, over 10%%: (system calls); tab: zoom all" % t.prof)
+
+
+def test_a_graph_per_thread_kept(t):
+    # A graph per thread: the Profile tab lists the threads of the profile shown
+    # (All threads, then the heaviest first), and the graph is of the one chosen.
+    setup(t, "threads")
+    here, prof = t.path("here"), t.prof
+    w = "workdir:" + here
+    got = run(t, "%s;prof:program=%s/threads;prof:args=30;profpanel;profrecord;profwait;frame;profdump;profpick:threads:2;frame;profdump;profpick:threads:1;frame;profdump" % (w, here))
+    head = "1 profiles; threads by %s, 2 thread, over 10%%: main_work@threads.c worker_work@threads.c; tab: " % prof
+    t.check("a graph per thread, the heaviest thread's first", got, head + "zoom all ;; " + head + "zoom worker, heaviest worker_work ;; " + head + "zoom all")
+    # Profiles kept: each one made is written into .blit/profiles in the folder
+    # being worked in; the Profile tab lists them there, and opens one again.
+    kept = sorted(os.listdir(here + "/.blit/profiles")) if os.path.isdir(here + "/.blit/profiles") else []
+    got = "\n".join(re.sub(r"-[0-9-]*\.blitprofile$", " (when).blitprofile", n) for n in kept if n.startswith("threads"))
+    t.check("the profile kept beside the project", got, "threads (when).blitprofile")
+    got = run(t, "%s;profpanel;frame;profwait;frame;profpick:profiles:1;profwait;frame;profdump;profpick:threads:3;frame;profdump" % w)
+    t.check("and opened again from the Profile tab, its threads with it", got, head + "zoom all ;; " + head + "zoom %s, heaviest main_work" % t.main)
