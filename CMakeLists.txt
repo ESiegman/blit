@@ -507,7 +507,7 @@ if(BLIT_DEV)
     # Engines run with no terminal tab, here and there (tests/fake-ssh.sh): lines, JSON lines, a time limit, a cancel, which.
     add_test(NAME engine COMMAND sh ${CMAKE_SOURCE_DIR}/tests/engine.sh $<TARGET_FILE:blit>)
     add_test(NAME problems COMMAND sh ${CMAKE_SOURCE_DIR}/tests/problems.sh $<TARGET_FILE:blit>)
-    add_test(NAME markdown COMMAND sh ${CMAKE_SOURCE_DIR}/tests/markdown.sh $<TARGET_FILE:blit>)
+    blit_drive_test(markdown)
     # A notebook's view beside its script (skipped with no python3 to write the notebooks).
     add_test(NAME notebook COMMAND sh ${CMAKE_SOURCE_DIR}/tests/notebook.sh $<TARGET_FILE:blit>)
     set_tests_properties(notebook PROPERTIES SKIP_RETURN_CODE 77)

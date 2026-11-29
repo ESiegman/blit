@@ -1,0 +1,717 @@
+"""The Markdown preview: what it draws of tests/markdown/*.md (compared with
+the .txt beside each: rows as text), Mermaid diagrams in it, code blocks
+in colour, the preview following the file as it is typed in,
+Cmd+Shift+V, and pictures on the web (fetched only when the setting says).
+"""
+
+import glob
+import os
+import re
+import shutil
+import subprocess
+import threading
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+DARK = INIT + 'blit.opt.theme.dark = "blit-dark"\nblit.opt.theme.light = "blit-dark"\n'
+LIGHT = 'blit.opt.theme.dark = "blit-light"; blit.opt.theme.light = "blit-light"'
+
+
+def setup(t):
+    t.init(INIT)
+
+
+def md(t, name):
+    return os.path.join(t.here, "markdown", name)
+
+
+def once(t, size, script, file, env=None):
+    """What a run printed, every line."""
+    return t.once(script, file, size=size, env=env)
+
+
+def run(t, size, file, script=""):
+    """What the preview shows, a row a line."""
+    return [l for l in once(t, size, "frame;mdpreview;frame;%s;mddump" % script, file) if not l.startswith("[")]
+
+
+def dump(t, size, file, script=""):
+    """The preview's diagrams as laid out."""
+    return [l for l in once(t, size, "frame;mdpreview;frame;%s;diagramdump" % script, file) if not l.startswith("[")]
+
+
+def inks(t, file):
+    """Each run of the preview's rows in its colour, in blit-dark whatever the system's appearance is."""
+    return once(t, "1600x1100", "frame;mdpreview;frame;mdwait;mdinks", file, env={"BLIT_INIT": t.write("dark.lua", DARK)})
+
+
+def looks(t, file, lua=""):
+    """Each run with its colour and style (mdlooks), with lua after the settings."""
+    return once(t, "1600x1100", "frame;mdpreview;frame;mdwait;mdlooks", file, env={"BLIT_INIT": t.write("looks.lua", DARK + lua + "\n")})
+
+
+def count(lines, pat):
+    """grep -c: how many lines have the pattern."""
+    return sum(1 for l in lines if re.search(pat, l))
+
+
+def pictures(lines):
+    """A diagram's picture as the one row "picture: diagram" (its name and its
+    size come from the font and the colours), the rows it covers as one."""
+    out, skip = [], False
+    for l in lines:
+        if l.startswith("picture: diagram:"):
+            if skip:
+                out.append("")
+            out.append("picture: diagram")
+            skip = True
+            continue
+        if skip and l == "":
+            continue
+        if skip:
+            out.append("")
+        skip = False
+        out.append(l)
+    return out
+
+
+def sed_range(lines, start, end):
+    """sed -n '/START/,/END/p': from a line START matches to the next END matches (looked for from the line after), again for each START after."""
+    out, inside = [], False
+    for l in lines:
+        if inside:
+            out.append(l)
+            inside = not end(l)
+        elif start(l):
+            out.append(l)
+            inside = True
+    return out
+
+
+def limited(t, secs, size, script, file):
+    """What a run printed, if it ended within secs seconds (else it is killed, as
+    timeout(1) did, and none): a limit for what must not hang, not a wait."""
+    b = t.blit(file, size=size)
+    timer = threading.Timer(secs, b.proc.kill)
+    timer.start()
+    try:
+        a = b._send({"script": script})
+        return b.started + a.get("log", []) + a.get("out", [])
+    except Exception:
+        return []
+    finally:
+        timer.cancel()
+        b.close()
+
+
+def test_drawn(t):
+    setup(t)
+    for f in ("sample", "edge", "diagrams", "code", "alerts", "notes", "headings", "tables", "math", "html", "defs", "lists"):
+        size = "3600x1100" if f in ("sample", "diagrams") else "1600x1100"
+        got = "\n".join(pictures(run(t, size, md(t, f + ".md")))).rstrip("\n")
+        with open(md(t, f + ".txt")) as fh:
+            want = fh.read().rstrip("\n")
+        t.check("%s.md drawn" % f, got, want)
+
+
+def test_alerts(t):
+    # Alerts: each kind's bar and title in a colour of its own (the theme's
+    # blue, green, purple, yellow and its errors'), what it says in the text's
+    # colour (a quote's is quieter), one inside another in its own.
+    setup(t)
+    lines = inks(t, md(t, "alerts.md"))
+    got = "".join(re.sub(r" *$", "", l) + " " for l in lines if re.search(r"\](Note|Tip|Important|Warning|Caution|Risks\.|A plain quote.*)$", l))
+    t.check(
+        "alerts: a bar and a title in each kind's colour",
+        got,
+        "[#61afef]▎ [#7f848e]A plain quote stays a quote. [#61afef]▌ [#61afef]Note [#98c379]▌ [#98c379]Tip [#c678dd]▌ [#c678dd]Important [#e5c07b]▌ [#e5c07b]Warning [#e06c75]▌ [#e06c75]Caution [#e06c75]▌ [#dbdedb]Risks. [#e06c75]▌ [#61afef]▌ [#61afef]Note [#61afef]• [#98c379]▌ [#98c379]Tip ",
+    )
+
+
+def levels(lines):
+    return "".join(l + " " for l in lines if re.search(r"\](One|Two|Three|Four|Five|Six)$", l))
+
+
+def test_headings(t):
+    # Headings: every level its own. The built-in themes name one colour for
+    # all headings: the first level has it, the levels under it other colours
+    # of the theme's (the fourth to sixth one between them), bold, the fifth
+    # slanted too and the sixth only slanted; a heavy line in the first
+    # level's colour under it, a quiet light one under the second. In the
+    # light theme too. A level the theme names a colour for has that; a
+    # colour a level above has is not taken again.
+    setup(t)
+    lines = looks(t, md(t, "headings.md"))
+    t.check("headings: each level its own colour or style", levels(lines), "[#e06c75 b]One [#61afef b]Two [#e5c07b b]Three [#c678dd b]Four [#c678dd bi]Five [#c678dd i]Six ")
+    # (The colour and the line's first character.)
+    found = [m.group(1) for m in (re.match(r"^(\[#[0-9a-f]*\](━|─))", l) for l in lines) if m]
+    got = "".join(" %d %s," % (found.count(k), k) for k in sorted(set(found), key=lambda s: s.encode()))
+    t.check("headings: a heavy line under the first level in its colour, a light quiet one under the second", got, " 4 [#7f848e]─, 3 [#e06c75]━,")
+    t.check("headings: emphasis and code in one", str(count(lines, r"^\[#c678dd b\]Four with \[#c678dd bi\]emphasis\[#c678dd b\] and \[#98c379 b t1\]code$")), "1")
+    t.check("headings: in the light theme", levels(looks(t, md(t, "headings.md"), LIGHT)), "[#ca3c2c b]One [#325cc0 b]Two [#a87b00 b]Three [#a626a4 b]Four [#a626a4 bi]Five [#a626a4 i]Six ")
+    got = levels(looks(t, md(t, "headings.md"), 'blit.opt.themes["blit-dark"] = { syntax = { ["markup.heading"] = "#61afef", ["markup.heading.3"] = "#00ff00" } }'))
+    t.check("headings: a level's own colour from the theme; one a level above has, not again", got, "[#61afef b]One [#e5c07b b]Two [#00ff00 b]Three [#c678dd b]Four [#c678dd bi]Five [#c678dd i]Six ")
+
+
+def test_tables(t):
+    # Tables: their lines in the quiet muted colour (not an accent's), the
+    # header's tint one band from the first line to the last (the lines
+    # between its cells tinted too, the outer ones not), body rows plain.
+    setup(t)
+    lines = looks(t, md(t, "tables.md"))
+    a = count(lines, r"^\[#7f848e\]│\[#dbdedb t2\] \[#dbdedb b t2\]Name\[#dbdedb t2\]      \[#7f848e t2\]│\[#dbdedb t2\] \[#dbdedb b t2\]Size\[#dbdedb t2\] \[#7f848e t2\]│\[#dbdedb t2\]  \[#dbdedb b t2\]Kind\[#dbdedb t2\]  \[#7f848e\]│$")
+    b = count([l for l in lines if re.search(r"^\[#[0-9a-f]*\](┌|├|└)", l)], r"^(?!\[#7f848e\])")
+    c = count([l for l in lines if "│" in l], r"t2.*main.cpp")
+    t.check("tables: quiet lines, the header's tint one band", "%d,%d,%d" % (a, b, c), "1,0,0")
+
+
+def test_math(t):
+    # Math: inline in the text's colour, slanted; display math slanted on a
+    # row of its own, in the middle (in a quote, in the quote's colour).
+    setup(t)
+    lines = looks(t, md(t, "math.md"))
+    got = "%d,%d,%d" % (
+        count(lines, r"^\[#dbdedb\]Euler.s identity \[#dbdedb i\]e\^\(iπ\) \+ 1 = 0\[#dbdedb\] links five$"),
+        count(lines, r"^\[#dbdedb\]  *\[#dbdedb i\]∑₁\^∞ 1/k² = π²/6$"),
+        count(lines, r"▎ \[#dbdedb\]  *\[#7f848e i\]E = mc²$"),
+    )
+    t.check("math: slanted, display math in the middle", got, "1,1,1")
+
+
+def test_inline_html(t):
+    # Inline HTML: <kbd> a key on the code's tone, <mark> and ==text== on a
+    # highlighter's, <u> underlined, <s> struck and quiet, <sup> raised, <a
+    # href> a link; <details> open, its summary after a marker, what it holds
+    # indented; <h1 align="center"> a heading in the middle.
+    setup(t)
+    lines = looks(t, md(t, "html.md"))
+    pats = [
+        r"^\[#dbdedb\]Press \[#dbdedb t1\][^\[]*Cmd[^\[]*\[#dbdedb\]\+\[#dbdedb t1\][^\[]*Shift",
+        r"\[#dbdedb\] and \[#dbdedb t5\]highlighted too\[#dbdedb\], but a == b is not\.$",
+        r"\[#dbdedb u\]Underlined\[#dbdedb\], \[#dbdedb u\]inserted\[#dbdedb\], \[#7f848e s\]struck",
+        r"\[#61afef >https://example.com/docs\]link",
+        r"^\[#61afef\]▾ \[#dbdedb b\]More about it$",
+        r"^\[#dbdedb\]  \[#dbdedb\]What it holds",
+        r"^\[#dbdedb\]  *\[#e06c75 b\]blit$",
+    ]
+    t.check("inline HTML: keys, highlights, underlines, links, details, a heading in the middle", ",".join(str(count(lines, p)) for p in pats), "1,1,1,1,1,1,1")
+
+
+def test_definition_lists(t):
+    # Definition lists: the term bold, its definitions indented under it,
+    # numbered quietly when there are more than one.
+    setup(t)
+    lines = looks(t, md(t, "defs.md"))
+    pats = [r"^\[#dbdedb b\]Apple$", r"^\[#7f848e\] 1\. \[#dbdedb\]A fruit", r"^\[#7f848e\] 2\. \[#dbdedb\]A company", r"^\[#dbdedb b\]Orange$", r"^\[#dbdedb\]    \[#dbdedb\]A citrus fruit\.$"]
+    t.check("definition lists: terms bold, definitions under them", ",".join(str(count(lines, p)) for p in pats), "1,1,1,1,1")
+
+
+def test_task_lists(t):
+    # Task lists: an open task's square quiet, a done one's crossed square in
+    # the accent and its text quiet; in the light theme too.
+    setup(t)
+    lines = looks(t, md(t, "lists.md"))
+    t.check("task lists: their squares in both themes (dark)", "".join(l + "," for l in lines[2:4]), "[#7f848e]□ [#dbdedb]to do,[#61afef]⊠ [#7f848e]done,")
+    lines = looks(t, md(t, "lists.md"), LIGHT)
+    t.check("task lists: their squares in both themes (light)", "".join(l + "," for l in lines[2:4]), "[#75777e]□ [#1a1a1c]to do,[#325cc0]⊠ [#75777e]done,")
+
+
+def test_footnotes(t):
+    # Footnotes: a mark is a link to its text at the end, the row that text
+    # starts on is named for it, and the mark after the text is a link back;
+    # one nothing refers to is not drawn (as on GitHub). A click on a mark puts its text
+    # on show (it was not), a click on the mark after the text puts the row
+    # that first referred to it at the top.
+    setup(t)
+    lines = looks(t, md(t, "notes.md"))
+    pats = [r"footnote\[#61afef >#fn-1\]¹\[#dbdedb\]\. A", r"^#fn-1 \[#61afef\]1\. \[#dbdedb\]My reference", r"\[#61afef >#fnref-1\]↩$", r"Never referred to", r"fn-5"]
+    t.check("footnotes: marks that go to their text, text that goes back", ",".join(str(count(lines, p)) for p in pats), "1,1,1,0,0")
+    text = "First[^a] words.\n\n"
+    for i in range(80):
+        if i == 40:
+            text += "Second[^b] words.\n\n"
+        text += "Line %d.\n\n" % i
+    text += "[^b]: The second.\n\n[^a]: The first.\n"
+    notes = t.write("notes.md", text)
+    out = once(t, "1600x1100", "frame;mdpreview;frame;mdwait;frame;mdtop;mdclick:#fnref-2;mdclick:#fn-1;frame;mdtop;mdclick:#fnref-2;frame;mdtop;mdclick:#fn-2;frame;mdtop;mdclick:#fnref-1;frame;mdtop", notes)
+    got = "".join(re.sub(r"^top 1[0-9][0-9]: Line.*", "down at its text", l) + "|" for l in out if not l.startswith("["))
+    t.check(
+        "a click on a footnote's mark shows its text; on the mark after the text, the row that referred to it",
+        got,
+        "top 0: First¹ words.|mdclick: no such link on show|down at its text|top 82: Second² words.|down at its text|top 0: First¹ words.|",
+    )
+
+
+def layout_problems(lines):
+    """What is wrong in a diagram's layout (diagramdump): an edge not drawn,
+    two nodes over each other, a label over a node, how many at a relation's
+    end (a label named A:word) over another label or with a line through it,
+    an edge that does not end on its nodes or that passes through another
+    node (or a subgraph neither end is in, or under a subgraph's title), a
+    subgraph partly over another; a line each, nothing when all is well."""
+    out = []
+    st = {"d": "", "want": "", "boxes": [], "edges": []}
+
+    def word(b):
+        return b[0] == "label" and ":" in b[1] and "->" not in b[1]
+
+    def apart(i, j):
+        return i[2] + i[4] <= j[2] or j[2] + j[4] <= i[2] or i[3] + i[5] <= j[3] or j[3] + j[5] <= i[3]
+
+    def within(o, i):
+        return i[2] >= o[2] and i[3] >= o[3] and i[2] + i[4] <= o[2] + o[4] and i[3] + i[5] <= o[3] + o[5]
+
+    def named(name):
+        for b in st["boxes"]:
+            if b[0] not in ("label", "title") and b[1] == name:
+                return b
+        return None
+
+    def holds(o, name):
+        # (A box flush with a side of its subgraph, as the periods of a timeline
+        # are with their section, is in it: the dump rounds to a tenth.)
+        j = named(name)
+        if j is None:
+            return False
+        return j[2] >= o[2] - 0.2 and j[3] >= o[3] - 0.2 and j[2] + j[4] <= o[2] + o[4] + 0.2 and j[3] + j[5] <= o[3] + o[5] + 0.2
+
+    def on(name, pt):
+        j = named(name)
+        if j is None:
+            return False
+        x, y = pt
+        return j[2] - 1 <= x <= j[2] + j[4] + 1 and j[3] - 1 <= y <= j[3] + j[5] + 1
+
+    def inside(b, x, y, m):
+        return x > b[2] + m and x < b[2] + b[4] - m and y > b[3] + m and y < b[3] + b[5] - m
+
+    def flush():
+        d, boxes, edges = st["d"], st["boxes"], st["edges"]
+        if st["want"] != "" and float(len(edges)) != float(st["want"]):
+            out.append("%s: %s edges, %d drawn" % (d, st["want"], len(edges)))
+        st["want"] = ""
+        for a in range(len(boxes)):
+            for b in range(a + 1, len(boxes)):
+                i, j = boxes[a], boxes[b]
+                if i[0] == "label" and j[0] == "label" and not word(i) and not word(j):
+                    continue
+                if i[0] == "cluster" or j[0] == "cluster":
+                    if i[0] == "cluster" and j[0] == "cluster" and not apart(i, j) and not within(i, j) and not within(j, i):
+                        out.append("%s: subgraphs %s and %s overlap" % (d, i[1], j[1]))
+                    continue
+                if not apart(i, j):
+                    out.append("%s: %s %s and %s %s overlap" % (d, i[0], i[1], j[0], j[1]))
+        for ef, et, p in edges:
+            k = len(p)
+            if k == 0:
+                p, k = [(0.0, 0.0)], 1  # (as awk takes a point that is not there)
+            for i in boxes:
+                if not word(i):
+                    continue
+                hit = False
+                for q in range(k - 1):
+                    (ax, ay), (bx, by) = p[q], p[q + 1]
+                    for s in range(9):
+                        f = s * 0.125
+                        if inside(i, ax + (bx - ax) * f, ay + (by - ay) * f, 1):
+                            out.append("%s: edge %s to %s passes through %s" % (d, ef, et, i[1]))
+                            hit = True
+                            break
+                    if hit:
+                        break
+            if not on(ef, p[0]) or not on(et, p[k - 1]):
+                out.append("%s: edge %s to %s does not end on its nodes" % (d, ef, et))
+            if ef == et:
+                continue
+            hit = False
+            for q in range(1, k - 1):
+                x, y = p[q]
+                for i in boxes:
+                    if i[0] == "node" and i[1] != ef and i[1] != et and inside(i, x, y, 2):
+                        out.append("%s: edge %s to %s passes through %s" % (d, ef, et, i[1]))
+                        hit = True
+                        break
+                if hit:
+                    break
+            # (nor under the title of a subgraph, which hid it)
+            for i in boxes:
+                if i[0] != "title":
+                    continue
+                for q in range(1, k - 1):
+                    if inside(i, p[q][0], p[q][1], 1):
+                        out.append("%s: edge %s to %s passes under the title of %s" % (d, ef, et, i[1]))
+                        break
+            # (and through no subgraph it has nothing to do with)
+            for i in boxes:
+                if i[0] != "cluster" or i[1] == ef or i[1] == et or holds(i, ef) or holds(i, et):
+                    continue
+                for q in range(1, k - 1):
+                    if inside(i, p[q][0], p[q][1], 2):
+                        out.append("%s: edge %s to %s passes through subgraph %s" % (d, ef, et, i[1]))
+                        break
+        st["boxes"], st["edges"] = [], []
+
+    def point(s):
+        x, y = s.split(",")[:2]
+        return (float(x), float(y))
+
+    for l in lines:
+        f = l.split()
+        if l.startswith("diagram "):
+            flush()
+            st["d"] = "%s %s" % (f[0], f[1] if len(f) > 1 else "")
+        elif l.startswith("edges "):
+            st["want"] = f[1] if len(f) > 1 else ""
+        elif re.match(r"^(node|cluster|label|title) ", l):
+            st["boxes"].append((f[0], f[1], float(f[-4]), float(f[-3]), float(f[-2]), float(f[-1])))
+        elif l.startswith("edge "):
+            st["edges"].append((f[1], f[2], [point(s) for s in f[3:]]))
+    flush()
+    return "\n".join(out)
+
+
+def laid(lines):
+    return count(lines, r"^diagram [0-9]* [0-9]*x[0-9]*$")
+
+
+def test_diagrams_laid_out(t):
+    # Flowcharts, state diagrams, sequence diagrams and pies are pictures, one
+    # for each; their layouts are clean, wide and narrow (in a sequence
+    # diagram, each participant's lifeline is a "cluster" its messages end on);
+    # a mistake shows the code under what it is.
+    setup(t)
+    for f in ("diagrams", "layout", "sequence"):
+        for size in ("3600x1100", "1200x1100"):
+            layout = dump(t, size, md(t, f + ".md"))
+            t.check("%s.md at %s: laid out with nothing over anything" % (f, size), layout_problems(layout), "")
+            got = "%d %d" % (laid(layout), count(run(t, size, md(t, f + ".md")), r"^picture: diagram:"))
+            want = {"diagrams": "5 5", "layout": "10 10"}.get(f, "6 6")
+            t.check("%s.md at %s: a picture for each diagram laid out" % (f, size), got, want)
+
+
+def test_class_diagrams(t):
+    # Class diagrams and entity relationship diagrams too: clean, wide and
+    # narrow (how many at a relation's end, as labels, clear of every box);
+    # each relation from its first class (or entity) to its second; a
+    # picture for each.
+    setup(t)
+    for size in ("3600x1100", "1200x1100"):
+        layout = dump(t, size, md(t, "classes.md"))
+        t.check("classes.md at %s: laid out with nothing over anything" % size, layout_problems(layout), "")
+        n, c, d = {}, {}, ""
+        for l in layout:
+            f = l.split()
+            if l.startswith("diagram "):
+                d = f[1] if len(f) > 1 else ""
+            if l.startswith("edge "):
+                n[d] = n.get(d, 0) + 1
+            if re.match(r"^label [^ ]*:", l) and not re.match(r"^label [^ ]*->", l):
+                c[d] = c.get(d, 0) + 1
+        got = "".join("%d:%d,%d " % (i, n.get(str(i), 0), c.get(str(i), 0)) for i in range(1, 8))
+        t.check("classes.md at %s: relations and their ends' words" % size, got, "1:3,0 2:8,0 3:7,6 4:4,0 5:4,0 6:4,0 7:15,14 ")
+        got = "".join(" ".join(l.split(" ")[:3]) + "," for l in layout if re.match(r"^edge (Customer Ticket|CUSTOMER ORDER|p a|Square Drawable) ", l))
+        t.check("classes.md at %s: relations from the first named to the second" % size, got, "edge Customer Ticket,edge Square Drawable,edge CUSTOMER ORDER,edge p a,")
+        got = "%d %d" % (laid(layout), count(run(t, size, md(t, "classes.md")), r"^picture: diagram:"))
+        t.check("classes.md at %s: a picture for each diagram laid out" % size, got, "7 7")
+
+
+def test_the_same_pixels_everywhere(t):
+    # The same pixels on every system: the diagrams' code calls none of the
+    # maths library's functions whose last bit may differ from one system's to
+    # another's (hypot, sin, pow...; sqrt is exact everywhere, and the
+    # rasterizer has a sine and cosine of its own).
+    pat = re.compile(r"std::(hypot|sin|cos|tan|asin|acos|atan2?|pow|exp|log|log2|log10|cbrt|erf)\(|[^_a-z](hypotf?|sinf|cosf|atan2f?|powf|expf|logf)\(")
+    found = []
+    for name in ("diagram", "flowchart", "raster", "classdiagram", "gantt", "mindmap", "sequence", "pie"):
+        path = os.path.join(t.here, "..", "src", name + ".cpp")
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for k, l in enumerate(f, 1):
+                l = l.rstrip("\n")
+                if pat.search(l) and "raster_sincos" not in l:
+                    found.append("%s:%d:%s" % (path, k, l))
+    t.check("diagrams: no maths whose results differ between systems", "\n".join(found), "")
+
+
+GROWN = "frame;mdpreview;frame;mdwait;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:End;text: & a1;frame;mdwait;text: & a2;frame;mdwait;text: & a3;frame;mdwait"
+
+
+def grown_run(t, args=()):
+    """layout.md typed in, a picture more each time, the shot taken: its exit code, whether the shot is there, and what it printed."""
+    g = t.path("grown.md")
+    shutil.copy(md(t, "layout.md"), g)
+    shot = t.path("grown.bmp")
+    if os.path.exists(shot):
+        os.remove(shot)
+    b = t.blit(g, size="3600x1100", args=args)
+    a = b._send({"script": GROWN + ";shotnow:" + shot})
+    b.close()
+    printed = b.started + a.get("log", []) + a.get("out", [])
+    return b.proc.returncode, os.path.isfile(shot) and os.path.getsize(shot) > 0, printed
+
+
+def test_typing_in_diagrams(t):
+    # Typing elsewhere in the file lays no diagram out again (the worker keeps
+    # them); typing in one lays out only that one.
+    setup(t)
+    typed = t.path("typed.md")
+    shutil.copy(md(t, "layout.md"), typed)
+    lines = dump(t, "3600x1100", typed, "mdwait;key:ctrl+Home;text:# Typed;key:Return;frame;mdwait;text:more;frame;mdwait")
+    t.check("typing elsewhere: each diagram laid out once", lines[0] if lines else "", "laid out 10")
+    lines = dump(t, "3600x1100", typed, "mdwait;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:End;text: & a1;frame;mdwait")
+    t.check("typing in the first diagram: that one laid out again", lines[0] if lines else "", "laid out 11")
+    # Each version of a diagram typed in is a picture of its own: those no
+    # preview shows any more are let go of at once (they held megabytes on the
+    # GPU each, for a minute).
+    lines = dump(t, "3600x1100", typed, "mdwait;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:End;text: & a1;frame;mdwait;text: & a2;frame;mdwait;text: & a3;frame;mdwait")
+    t.check("typing in a diagram: the pictures of its old versions let go of", "\n".join(l for l in lines if l.startswith("kept ")), "kept 10")
+    # Frames that draw more than those before (the preview's pictures coming
+    # in, a diagram typed in made again) are drawn, and the shot taken: the GPU
+    # reads only memory that is there. (Vulkan: a frame's uniforms, made larger,
+    # came back with the old buffer's handle, so its descriptor set was not
+    # written again and pointed at the freed memory, and the AMD card faulted
+    # and lost the device, Nov 2026.) Where Vulkan's validation layers are
+    # installed, the same under them, which find nothing to say.
+    code, shot, printed = grown_run(t)
+    lost = count(printed, r"(?i)gpuvm|context is lost|device lost|blit: vulkan")
+    t.check("frames drawing more and more pictures: all drawn, the GPU never lost", "%s %s %d" % (code, "shot" if shot else "", lost), "0 shot 0")
+    layers = glob.glob("/usr/share/vulkan/explicit_layer.d/*khronos_validation*") + glob.glob("/etc/vulkan/explicit_layer.d/*khronos_validation*")
+    if not t.mac and layers:
+        code, shot, printed = grown_run(t, args=("--debug-gpu",))
+        t.check("the same under Vulkan's validation layers: nothing said", "%s %d" % (code, count(printed, r"^blit: vulkan")), "0 0")
+
+
+def test_a_flowchart_drawn_down(t):
+    # A flowchart too wide across for the view is drawn down instead: wide, its
+    # nodes in a row; narrow, one under another.
+    setup(t)
+    for size in ("3600x1100", "1600x1100"):
+        rows = set()
+        for l in dump(t, size, md(t, "diagrams.md")):
+            if l.startswith("diagram 2"):
+                break
+            if l.startswith("node "):
+                f = l.split()
+                rows.add("%.0f" % (float(f[-3]) + float(f[-1]) / 2))
+        want = "1" if size == "3600x1100" else "5"
+        t.check("a flowchart LR at %s: its nodes in %s rows" % (size, want), str(len(rows)), want)
+
+
+def test_plans(t):
+    # Gantt charts, mindmaps and timelines are pictures too, laid out cleanly
+    # wide and narrow: no bars, nodes, labels or sections over each other, a
+    # mindmap's branches and a timeline's joins ending on their nodes and
+    # passing through no other; a mistake (a task after one there is not)
+    # shows the code under its line.
+    setup(t)
+    for size in ("3600x1100", "1200x1100"):
+        layout = dump(t, size, md(t, "plans.md"))
+        t.check("plans.md at %s: laid out with nothing over anything" % size, layout_problems(layout), "")
+        got = "%d,%d,%d,%d" % (laid(layout), count(layout, r"^diagram 7 error: line 4: no task nowhere to come after$"), count(layout, r"^edge "), count(layout, r"^node "))
+        t.check("plans.md at %s: six laid out (with their branches and joins), one mistake" % size, got, "6,1,31,63")
+        lines = run(t, size, md(t, "plans.md"))
+        t.check("plans.md at %s: a picture for each, the mistake's code under it" % size, "%d,%d" % (count(lines, r"^picture: diagram:"), count(lines, r"mermaid: line 4: no task nowhere")), "6,1")
+
+
+def test_today(t):
+    # A Gantt chart that marks today is laid out again when the day changes
+    # (and not before: its marker is at the day's midnight), at that day; one
+    # that does not is kept. (16081 is 11 January 2014.)
+    setup(t)
+    today = t.write("today.md", "```mermaid\ngantt\n  dateFormat YYYY-MM-DD\n  todayMarker stroke:#0f0\n  A :a, 2014-01-01, 30d\n  B :b, 2014-01-11, 2d\n```\n\n```mermaid\ngantt\n  A :c, 2014-01-01, 30d\n```\n")
+    n = b = tt = ""
+    for l in dump(t, "3600x1100", today, "mdwait;mdtoday:16080;key:ctrl+Home;text:x;key:Return;key:Left;frame;mdwait;text:y;frame;mdwait;mdtoday:16081;text:z;frame;mdwait"):
+        f = l.split()
+        if l.startswith("laid out"):
+            n = f[2]
+        if l.startswith("node b "):
+            b = f[2]
+        if l.startswith("today "):
+            tt = f[2]
+
+    def same(x, y):
+        try:
+            return float(x) == float(y)
+        except ValueError:
+            return x == y
+
+    t.check("a chart marking today: laid out again the next day, its marker at that day", "%s %d" % (n, 1 if b != "" and same(b, tt) else 0), "4 1")
+
+
+def test_code_colours(t):
+    # Code blocks in colour: each run of a row in the colour it is drawn in,
+    # with the theme's keywords made red. A language with a grammar is coloured
+    # by it, by its name or another (c++, py, sh); one with none stays as it was,
+    # a run in one colour. (Only where the grammars are installed.)
+    setup(t)
+    listed = subprocess.run([t.binary, "--grammars"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=t.env).stdout
+    if not all(re.search(r"(?m)^ *%s +installed" % g, listed) for g in ("cpp", "python", "bash")):
+        t.skip("the cpp, python and bash grammars are not all installed")
+    colours = t.write("colours.lua", DARK + 'blit.opt.themes["blit-dark"] = { syntax = { keyword = "#ff0000" } }\n')
+    lines = once(t, "1600x1100", "frame;mdpreview;frame;mdinks", md(t, "code.md"), env={"BLIT_INIT": colours})
+    got = "%d,%d,%d" % (count(lines, r"main.*\[#ff0000\]return"), count(lines, r"\[#ff0000\]def"), count(lines, r"\[#ff0000\]for.*\[#ff0000\]done"))
+    got += ",%d,%d" % (sum(l.count("[#") for l in lines if "int plain" in l), sum(l.count("[#") for l in lines if "no language" in l))
+    t.check("code blocks coloured by their language's grammar, in the theme's colours", got, "1,1,1,1,1")
+
+
+def test_diffs(t):
+    # Fenced diffs and patches: added lines in the Git views' colour for
+    # them, removed ones in the errors', a hunk's header in the accent, a
+    # file's header and git's notes quiet, the rest as code is.
+    setup(t)
+    picked = sed_range(inks(t, md(t, "code.md")), lambda l: "diff --git" in l, lambda l: "hello, world" in l)
+    got = "".join(re.sub(r"^\[#dbdedb\] ", "", l)[:12] + "," for l in picked)
+    t.check(
+        "diffs: added, removed, hunks and headers in their colours",
+        got,
+        "[#7f848e]dif,[#7f848e]ind,[#7f848e]---,[#7f848e]+++,[#61afef]@@ ,[#dbdedb]   ,[#e06c75]-  ,[#98c379]+  ,[#98c379]+  ,[#dbdedb]   ,[#7f848e]\\ N,,,[#7f848e]   ,[#61afef]@@ ,[#e06c75]-he,[#98c379]+he,",
+    )
+
+
+def test_it_follows_the_file(t):
+    # It follows the file: typed at the top, drawn at once.
+    setup(t)
+    live = t.path("live.md")
+    shutil.copy(md(t, "edge.md"), live)
+    lines = run(t, "1600x1100", live, "key:ctrl+Home;text:# Typed;key:Return;key:Return;frame")
+    t.check("what is typed in the file is in the preview", lines[0] if lines else "", "Typed")
+
+
+def test_preview_beside(t):
+    # Cmd+Shift+V: the preview in a split to the right, the keyboard left with the file; again, the same preview.
+    setup(t)
+    out = [l for l in once(t, "1600x1100", "frame;keyof:Preview beside the file;frame;keyof:Preview beside the file;frame;dump", md(t, "edge.md")) if not l.startswith("[")]
+    t.check("Cmd+Shift+V: beside it, once", out[-1] if out else "", "H(>[edge.md*] | [Preview: edge.md*])0.50")
+    # On a file that is not Markdown (a tool's report), it refuses on the
+    # bottom line rather than drawing the report as Markdown.
+    rpt = t.write("synth.rpt", "Copyright 1986-2025 Xilinx, Inc. All Rights Reserved.\n# Utilization\n| Site Type | Used |\n")
+    out = [l for l in once(t, "1600x1100", "frame;keyof:Preview beside the file;frame;dump", rpt) if not l.startswith("[")]
+    t.check("Cmd+Shift+V on a file that is not Markdown: refused", "".join(l + " " for l in out), "blit: No preview: synth.rpt is not Markdown, a notebook or an SVG >[synth.rpt*] ")
+
+
+def test_odd_text(t):
+    # Odd text: wide characters in a code block a few columns wide (it once
+    # drew rows forever), quotes nested thousands deep, a comment with blank
+    # lines in it, a pie's title on its first line, and a rule at the top that
+    # is not front matter. (A run that must not hang has a limit, as
+    # timeout(1) gave the shell's: killed past it, it printed nothing.)
+    setup(t)
+    wide = t.write("wide.md", "```\n漢字漢字\n```\n")
+    n = count(limited(t, 20, "420x600", "frame;mdpreview;frame;mddump", wide), "漢")
+    t.check("wide characters in a very narrow preview", "drawn" if n >= 1 else str(n), "drawn")
+    deep = t.write("deep.md", ">" * 5000 + " deep\n")
+    n = count(limited(t, 20, "1600x1100", "frame;mdpreview;frame;mddump", deep), ">")
+    t.check("quotes nested 5,000 deep: drawn (the deepest as text), no crash", "drawn" if n >= 1 else str(n), "drawn")
+    loops = t.write("loops.md", "```mermaid\nsequenceDiagram\n" + "".join("loop x%d\n" % i for i in range(2000)) + "A->>B: hi\n" + "end\n" * 2000 + "```\n")
+    n = count(limited(t, 20, "1600x1100", "frame;mdpreview;frame;mdwait;mddump", loops), r"^picture: diagram:")
+    t.check("a sequence diagram's loops nested 2,000 deep: drawn, in time", str(n), "1")
+    marks = t.write(
+        "marks.md",
+        "*a **b `c` [d](e) _f_ " * 20000 + "\n\n" + "[" * 100000 + "\n\n" + "~~a " * 100000 + "\n\n" + "<" * 100000 + ">\n\n" + "[" * 50000 + "]" * 50000 + "\n\n" + "[a](" * 50000 + "\n\nthe end\n",
+    )
+    n = count(limited(t, 10, "1600x1100", "frame;mdpreview;frame;mddump", marks), r"^the end")
+    t.check("lines of half a megabyte full of marks that close nothing: drawn, in time (each mark once looked to the end of the line)", str(n), "1")
+    # What the preview has learnt to draw since, by the hundred thousand too:
+    # footnotes' marks (of one that is there, and that close nothing), and
+    # footnotes that each refer to the next.
+    marks = t.write("marks.md", "[^a] " * 100000 + "\n\n" + "[^" * 100000 + "\n\n" + "".join("[^n%d]: to [^n%d] and [^a]\n" % (i, i + 1) for i in range(20000)) + "\n[^a]: the end\n")
+    n = count(limited(t, 10, "1600x1100", "frame;mdpreview;frame;mddump", marks), r"1\. the end ↩$")
+    t.check("footnotes' marks by the hundred thousand, and footnotes that refer to each other: drawn, in time", str(n), "1")
+    # Inline HTML by the hundred thousand: tags that close nothing (each
+    # looked to the end of the line for its closing tag), comments that never
+    # end, == that close nothing, and tags nested that deep.
+    marks = t.write(
+        "marks.md",
+        "<kbd>a " * 100000 + "\n\n" + "<sup>a <b>b <a href=x>c " * 30000 + "\n\n" + "a " + "<!-- a " * 100000 + "\n\n" + "==a " * 100000 + "\n\n" + "<b>" * 50000 + "x" + "</b>" * 50000 + "\n\n"
+        + "<details><summary>s</summary>\n" * 20000 + "\n\nthe end\n",
+    )
+    n = count(limited(t, 10, "1600x1100", "frame;mdpreview;frame;mddump", marks), r"^ *the end")
+    t.check("inline HTML's tags by the hundred thousand, comments that never end, nested that deep: drawn, in time", str(n), "1")
+    # Definitions by the hundred thousand, under one term and each under its own.
+    marks = t.write("marks.md", "term\n" + "".join(": d%d\n" % i for i in range(100000)) + "\n" + "".join("t%d\n: d\n" % i for i in range(50000)) + "\nthe end\n")
+    n = count(limited(t, 10, "1600x1100", "frame;mdpreview;frame;mddump", marks), r"^the end")
+    t.check("definitions by the hundred thousand: drawn, in time", str(n), "1")
+    # Math by the hundred thousand: $ that close nothing (each looked to the
+    # end of the line for its close), $$ and \( the same, $` with no `$, math
+    # that opens a hundred thousand braces and closes none, and math nested
+    # a hundred thousand deep.
+    marks = t.write(
+        "marks.md",
+        "$a " * 100000 + "\n\n" + "$$a " * 100000 + "\n\n" + "\\(a " * 100000 + "\n\n" + "$`a " * 100000 + "\n\n" + "$" + "x^{" * 100000 + "$\n\n" + "$" + "\\sqrt{" * 100000 + "x" + "}" * 100000 + "$\n\n"
+        + "$$\n" + "\\frac{a}{b} \\\\\n" * 50000 + "$$\n\nthe end\n",
+    )
+    n = count(limited(t, 10, "1600x1100", "frame;mdpreview;frame;mddump", marks), r"^the end")
+    t.check("math's marks by the hundred thousand, braces that never close and nested that deep: drawn, in time", str(n), "1")
+    nested = t.write("nested.md", "```mermaid\nflowchart TD\n" + "".join("subgraph s%d\n" % i for i in range(800)) + "x --> y\n" + "end\n" * 800 + "```\n")
+    n = count(limited(t, 20, "1600x1100", "frame;mdpreview;frame;mdwait;mddump", nested), r"subgraphs nested too deeply")
+    t.check("subgraphs nested 800 deep: said to be too deep (laid out, they ran a Mac's preview thread out of stack)", str(n), "1")
+    long_ = t.write("long.md", "```mermaid\ngraph TD\n" + "".join("a%d --> a%d\n" % (i, i + 1) for i in range(1399)) + "".join("a0 --> a%d\n" % (1399 - i % 50) for i in range(1500)) + "```\n")
+    n = count(limited(t, 20, "1600x1100", "frame;mdpreview;frame;mdwait;mddump", long_), r"too large to draw")
+    t.check("edges across thousands of ranks: too large to draw, said at once (they took seconds and gigabytes)", str(n), "1")
+    # Subgraphs, namespaces and composite states nested hundreds deep (each
+    # level laid out by recursion, on the worker: it ran out of stack): a
+    # mistake, said with its line.
+    nested = t.write(
+        "nested.md",
+        "```mermaid\nflowchart TD\n" + "".join("subgraph s%d\n" % i for i in range(500)) + "a --> b\n" + "end\n" * 500 + "```\n"
+        + "```mermaid\nclassDiagram\n" + "".join("namespace n%d {\n" % i for i in range(500)) + "class A\n" + "}\n" * 500 + "```\n"
+        + "```mermaid\nstateDiagram-v2\n" + "".join("state s%d {\nstate s%d {\n}\n}\n" % (i, i + 1) for i in range(300)) + "```\n",
+    )
+    got = "".join(l + "," for l in limited(t, 20, "1600x1100", "frame;mdpreview;frame;mdwait;mddump", nested) if "nested too deeply" in l)
+    t.check("subgraphs, namespaces and states nested hundreds deep: a mistake, no crash", got, "mermaid: line 34: subgraphs nested too deeply,mermaid: line 34: namespaces nested too deeply,mermaid: line 127: states nested too deeply,")
+    # A diagram's mistake in a narrow preview: wrapped, all of it shown (it ran
+    # off the right edge).
+    mistake = t.write("mistake.md", '```mermaid\nerDiagram\n    CUSTOMER ||--x{ ORDER : places\n```\n')
+    picked = sed_range(run(t, "900x600", mistake, "mdwait"), lambda l: l.startswith("mermaid: line 2"), lambda l: l.endswith('x{"'))
+    rows = max(len(picked), 1)  # (as wc -l counted printf's one line for none)
+    got = "%d rows: %s" % (rows, "".join(l + " " for l in picked) if picked else " ")
+    if not got.startswith("1 "):
+        got = got.split(" ", 1)[1]
+    t.check("a diagram's mistake, wrapped", got, 'rows: mermaid: line 2: a relation like ||--o{ is wanted at "||--x{" ')
+    odd = t.write("odd.md", '<!--\nhidden\n\nstill hidden\n-->\nshown\n\n```mermaid\npie title Pets\n  "Dogs" : 3\n  "Cats" : 1\n```\n')
+    lines = run(t, "1600x1100", odd, "mdwait")
+    seen = "%d,%d" % (count(lines, "hidden"), count(lines, "shown"))
+    got = "%s,%d" % (seen, count(dump(t, "1600x1100", odd), r"^node title "))
+    t.check("a comment over blank lines, gone; a pie's title on its first line", got, "0,1,1")
+    rule = t.write("rule.md", "---\nA rule above this line\n\nsome text\n\n---\n\nmore\n")
+    t.check("a rule at the top is not front matter", str(count(run(t, "1600x1100", rule), "A rule above this line")), "1")
+
+
+def test_web_pictures(t):
+    # Pictures on the web (markdown.web_pictures): their alt text, as a link,
+    # while the setting is off (as it starts); fetched when it is on (here from
+    # a server on this machine, never the network) and kept in blit's cache,
+    # and drawn from there once the server has gone.
+    setup(t)
+    info = subprocess.run([t.binary, "--offscreen", "800x600", "--info"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=t.env).stdout
+    if re.search(r"(?m)^pictures    none", info):
+        t.skip("blit reads no pictures on this system yet")
+    python = t.tool("python3")
+    site = t.path("site")
+    os.makedirs(site)
+    shutil.copy(os.path.join(t.here, "images", "quad.png"), site)
+    server = subprocess.Popen([python, "-u", "-m", "http.server", "0", "--bind", "127.0.0.1", "--directory", site], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        # (The port it took: the line it says it serves on, read as it comes.)
+        port = ""
+        for _ in range(20):
+            line = server.stdout.readline()
+            if not line:
+                break
+            m = re.search(r"port ([0-9]+)", line)
+            if m:
+                port = m.group(1)
+                break
+        web = t.write("web.md", "# Web\n\n![from the web](http://127.0.0.1:%s/quad.png)\n" % port)
+        on = t.write("web.lua", INIT + "blit.opt.markdown.web_pictures = true\n")
+
+        def shown(env=None):
+            lines = [l for l in once(t, "1600x1100", "frame;mdpreview;frame;imagewait;frame;mdwait;mddump", web, env=env) if not l.startswith("[") and l != ""]
+            return (lines[-1] if lines else "").replace(":%s/" % port, ":PORT/")
+
+        t.check("a picture on the web, the setting off: its alt text", shown(), "▣ from the web")
+        t.check("the setting on: fetched, and drawn", shown({"BLIT_INIT": on}), "picture: http://127.0.0.1:PORT/quad.png 8x4")
+    finally:
+        server.kill()
+        server.wait()
+    got = shown({"BLIT_INIT": on})
+    kept = len(os.listdir(t.path("cache", "pictures"))) if os.path.isdir(t.path("cache", "pictures")) else 0
+    t.check("the server gone: drawn from blit's cache", "%s, %d kept" % (got, kept), "picture: http://127.0.0.1:PORT/quad.png 8x4, 1 kept")
