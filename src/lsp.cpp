@@ -845,6 +845,7 @@ struct Lsp::Document final : EditListener {
     u64 col_line = ~0ull, col_off = 0;
     u32 col_units = 0;
     std::vector<Diagnostic> diags;
+    i64 diags_version = -1;  // the version the server's last diagnostics were for (none yet)
     u32 pull_id = 0;
     i64 pull_version = -1;
     bool pull_again = false;
@@ -2792,6 +2793,7 @@ const LspServer* Lsp::pick(const std::vector<LspServer>& servers, std::string_vi
 bool Lsp::attached() const { return last_ != nullptr; }
 bool Lsp::idle() const { return last_ && !front_; }
 bool Lsp::ready() const { return last_ && last_->ready; }
+bool Lsp::diagnosed() const { return front_ && front_->diags_version == front_->version; }
 bool Lsp::front_ready() const { return front_ && front_->opened && front_->server->ready; }
 
 const std::string& Lsp::server_name() const {
@@ -3312,6 +3314,7 @@ static bool ends_cell(const Buffer& b, u64 at) {
 }
 
 static void convert_diags(Lsp::Document& d, std::vector<RawDiag>& raw, bool utf16) {
+    d.diags_version = d.version;
     d.diags.clear();
     d.diags.reserve(raw.size());
     const bool notebook = d.path.ends_with(".ipynb");

@@ -1,0 +1,534 @@
+"""Terminals, through the real key and text events: a shell here and one on
+"another machine" (tests/fake-ssh.sh, which runs it here), its screen, its
+size, keys, the alternate screen, copying and pasting (a scripted run's
+own clipboard, never the system's), and the tab going when the shell ends.
+"""
+
+import base64
+import filecmp
+import json
+import os
+import re
+import shutil
+import subprocess
+
+
+def setup(t):
+    """work/ (the folder worked in), there/proj (the other machine's), the shell and its prompt."""
+    os.makedirs(t.path("work"), exist_ok=True)
+    os.makedirs(t.path("there/proj"), exist_ok=True)
+    t.env["BLIT_SSH"] = os.path.join(t.here, "fake-ssh.sh")
+    t.env["BLIT_FAKE_HOME"] = t.path("there")
+    # The same shell everywhere, with a prompt that is the same too: sh, or
+    # on a Mac dash (its sh, bash 3.2, now and then says "child setpgid
+    # (N to N): Operation not permitted" on the screen as its first command
+    # starts, on a busy machine: in a pseudo-terminal of Python's own too).
+    t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' %s -i" % ("/bin/dash" if t.mac else "/bin/sh")
+    # The editor's keys in a terminal: Cmd's on a Mac; elsewhere Ctrl alone is
+    # the program's, and copying, pasting and closing are Ctrl+Shift+C and V and
+    # Ctrl+F4 (README.md, "Keys without Cmd").
+    if t.mac:
+        return {"copy": "cmd+c", "paste": "cmd+v", "close": "cmd+W"}
+    return {"copy": "ctrl+shift+c", "paste": "ctrl+shift+v", "close": "ctrl+F4"}
+
+
+def lines(t, script, size="1200x600", work=True):
+    """Every line a run printed, the test's folder written @ (work: in work/)."""
+    pre = "workdir:%s;" % t.path("work") if work else ""
+    return [l.replace(t.dir, "@") for l in t.once(pre + script, size=size)]
+
+
+def run(t, script):
+    """The last line it printed (the folders made here written @)."""
+    out = lines(t, script)
+    return out[-1] if out else ""
+
+
+def fifo(t, rel):
+    """A named pipe in the test's folder: a program that reads it waits for the test."""
+    p = t.path(rel)
+    os.mkfifo(p)
+    return p
+
+
+def let_go(path):
+    """A line into the named pipe: what reads it goes on."""
+    with open(path, "w") as f:
+        f.write("go\n")
+
+
+def test_a_shell(t):
+    k = setup(t)
+    # (The tab is 15 rows of 74 columns at this size: its first frame tells the shell.)
+    # (What is waited for is what the shell prints, not what is typed: hel''lo, then hello.)
+    t.check("a shell in the folder being worked in: what it is told, it does", run(t, "term;frame;termwait:$;text:echo hel''lo;key:Return;termwait:hello;termlast:$;termdump"), "$ echo hel''lo|hello|$ @2,2 15x74")
+    t.check(
+        "it runs in the working folder, and knows the tab's size",
+        run(t, "term;frame;termwait:$;text:basename $PWD;key:Return;termwait:work;termlast:$;text:stty size;key:Return;termwait:15 74;termlast:$;termdump"),
+        "$ basename $PWD|work|$ stty size|15 74|$ @4,2 15x74",
+    )
+    got = run(t, "term;frame;termwait:$;text:sleep 30;key:Return;termfront:sleep 30;key:ctrl+c;termlast:$;text:echo after-$((1+1));key:Return;termwait:after-2;termlast:$;termdump")
+    if "after-2|$ @" in got:
+        got = "interrupted"
+    t.check("Ctrl+C stops what runs", got, "interrupted")
+    # A command chosen in Command search is the editor's, not a key for the
+    # program (where Ctrl is the editor's key, its Ctrl+C and Ctrl+W are the
+    # program's own): "Copy" stops nothing, "Close the tab" closes the tab.
+    # (What runs reads a named pipe, let go once Copy has been chosen: it is
+    # still running then.)
+    go = fifo(t, "work/go")
+    b = t.blit(size="1200x600")
+    b("workdir:%s;term;frame;termwait:$;text:head -1 go >/dev/null && echo done-$((1+1));key:Return;termfront:head;command:Copy" % t.path("work"))
+    let_go(go)
+    got = b.last("termwait:done-2;termlast:$;termdump")
+    if "|done-2|$ @" in got:
+        got = "not interrupted"
+    t.check("Copy from Command search: not the program's Ctrl+C", got, "not interrupted")
+    t.check("Close the tab from Command search: closed", run(t, "term;frame;termwait:$;command:Close the tab;tabsdump"), "untitled")
+    # (The prompt after what printf printed waited for too, on its row: the
+    # screen is read with it.)
+    t.check("the alternate screen (the cursor on the row it was on)", run(t, r"term;frame;termwait:$;text:printf '\033[?1049h\033[2J%s%s' FULL SCREEN;key:Return;termwait:FULLSCREEN;termlast:FULLSCREEN$;termdump"), "FULLSCREEN$ @1,12 15x74")
+    got = run(t, r"term;frame;termwait:$;text:printf '\033[?1049h\033[2J%s%s' FULL SCREEN;key:Return;termwait:FULLSCREEN;text:printf '\033[?1049l%s%s' BA CK;key:Return;termwait:BACK;termlast:BACK$;termdump")
+    if "FULL SCREEN|BACK$ " in got:
+        got = "the shell's screen as it was"
+    t.check("and back from it", got, "the shell's screen as it was")
+    t.check(
+        "a word chosen with a double click, copied, and pasted after the prompt",
+        run(t, "term;frame;termwait:$;text:echo copy-m''e;key:Return;termwait:copy-me;click:24,52,2;release;key:%s;key:%s;termwait:$ copy-me;termdump" % (k["copy"], k["paste"])),
+        "$ echo copy-m''e|copy-me|$ copy-me @2,9 15x74",
+    )
+    t.check("the shell ends: its tab goes", run(t, "term;frame;termwait:$;text:exit;key:Return;termend;frame;dump"), ">[untitled*]")
+
+
+def alllines(t, script):
+    """Every line a run printed joined by " ;; ", the screen's rows of a termdump left out."""
+    return " ;; ".join(re.sub(r"^.* @([0-9]*,[0-9]* [0-9]*x[0-9]*)", r"@\1", l) for l in lines(t, script))
+
+
+def test_finding_in_a_terminal(t):
+    # Cmd+F (and the command) in a terminal: the box that finds in a file, over
+    # the lines the terminal keeps (its history and its screen). The match
+    # nearest the bottom of the view is chosen first, of all of them counted;
+    # Up and Down go through them, the view going back to show the one chosen,
+    # each match lit in it (termdump: "lit" row:columns, the chosen *). What is
+    # typed in the box never reaches the program, and Esc shuts it, the view
+    # back on the screen.
+    # (Elsewhere Ctrl+F and Ctrl+Alt+F are the program's: the commands, then.)
+    setup(t)
+    find, replace = ("key:cmd+F", "key:cmd+alt+F") if t.mac else ("command:Find in this file", "command:Replace in this file")
+    forty = "term;frame;termwait:$;text:seq 1 40 | sed s/^/n/;key:Return;termwait:n40;termlast:$"
+    t.check(
+        "Cmd+F in a terminal: the newest match chosen, all those kept counted, the view gone back to it",
+        alllines(t, "%s;%s;text:n1;finddump;termdump" % (forty, find)),
+        "file [n1] 11 of 11 at 87-89 ;; @14,2 15x74 back 15 lit 0:0-2 lit 1:0-2 lit 2:0-2 lit 3:0-2 lit 4:0-2 lit 5:0-2 lit 6:0-2 lit 7:0-2*",
+    )
+    t.check(
+        "Up and Down: the one before and the next (round from the last to the first), the view following",
+        alllines(t, "%s;%s;text:n1;key:Up;finddump;termdump;key:Down;key:Down;finddump;termdump" % (forty, find)),
+        "file [n1] 10 of 11 at 83-85 ;; @14,2 15x74 back 15 lit 0:0-2 lit 1:0-2 lit 2:0-2 lit 3:0-2 lit 4:0-2 lit 5:0-2 lit 6:0-2* lit 7:0-2 ;; file [n1] 1 of 11 at 24-26 ;; @14,2 15x74 back 27 lit 1:0-2* lit 10:0-2 lit 11:0-2 lit 12:0-2 lit 13:0-2 lit 14:0-2",
+    )
+    t.check(
+        "the case as the editor's Find has it: either, as typed with a capital, exactly with Option+C",
+        alllines(t, "term;frame;termwait:$;text:echo Ab''c ab''c;key:Return;termwait:Abc;%s;text:abc;finddump;key:alt+C;finddump;key:alt+C;key:Escape;%s;text:Abc;finddump" % (find, find)),
+        "file [abc] 2 of 2 at 23-26 ;; file [abc] Aa 1 of 1 at 23-26 ;; file [Abc] 1 of 1 at 19-22",
+    )
+    t.check(
+        "what is typed in the box never reaches the shell",
+        run(t, "term;frame;termwait:$;%s;text:zz;key:BackSpace;key:Return;text:q;key:Up;key:Escape;text:echo do''ne;key:Return;termwait:done;termlast:$;termdump" % find),
+        "$ echo do''ne|done|$ @2,2 15x74",
+    )
+    t.check("Esc: the box shut, the view back on the screen, nothing lit", alllines(t, "%s;%s;text:n1;key:Escape;finddump;termdump" % (forty, find)), "closed ;; @14,2 15x74")
+    t.check(
+        "with modes or without, and from Replace too: the box (nothing replaced in a terminal)",
+        alllines(t, "%s;%s;finddump;key:Escape;%s;finddump;key:Escape;lua:blit.opt.editor.modal = false;%s;finddump" % (forty, find, replace, find)),
+        "file [] ;; file [] ;; file []",
+    )
+    t.check(
+        "a line the view wraps is found whole, lit on both its rows",
+        alllines(t, "term;frame;termwait:$;text:printf '%%070d' 0 && echo wrapme;key:Return;termwait:wrapme;termlast:$;%s;text:rapme;finddump;termdump" % find),
+        "file [rapme] 2 of 2 at 105-110 ;; @3,2 15x74 lit 0:28-33 lit 1:71-74* lit 2:0-2*",
+    )
+
+
+def test_the_terminals_lines_as_text(t):
+    # "Open the terminal's lines as text": a tab of them as they are now, named
+    # after the terminal, for reading: Vim's keys move, search and yank in it,
+    # and it refuses changes as any tab for reading does (without modes, what is
+    # typed goes nowhere).
+    # (The prompt after three waited for, as the last row: the lines are taken
+    # as they are, and the shell may not have printed it yet when three shows.)
+    setup(t)
+    three = r"term;frame;termwait:$;text:printf 'one\ntwo\nthree\n';key:Return;termwait:three;termlast:$;command:Open the terminal's lines as text"
+    out = t.once("workdir:%s;lua:blit.opt.editor.modal = true;%s;dump;lsptext" % (t.path("work"), three), size="1200x600")
+    t.check("the terminal's lines as a tab of text, beside it", "".join(l + "#" for l in out[-2:]), r">[untitled Terminal Terminal (lines)*]#$ printf 'one\ntwo\nthree\n' / one / two / three / $#")
+    out = t.once("workdir:%s;lua:blit.opt.editor.modal = true;%s;text:/^tw;key:Return;text:yy;vimdump;text:dd;text:x;text:p;vimdump;lsptext" % (t.path("work"), three), size="1200x600")
+    t.check(
+        "Vim's keys in it; its text refuses changes",
+        "".join(l + "#" for l in out[-3:]),
+        r"NORMAL |  | 3:1 | two#NORMAL | E21: Cannot make changes, 'modifiable' is off | 3:1 | two#$ printf 'one\ntwo\nthree\n' / one / two / three / $#",
+    )
+    out = t.once("workdir:%s;lua:blit.opt.editor.modal = false;%s;text:xyz;key:Return;key:BackSpace;lsptext" % (t.path("work"), three), size="1200x600")
+    t.check("and without modes", out[-1] if out else "", r"$ printf 'one\ntwo\nthree\n' / one / two / three / $")
+    got = run(t, "term;frame;termwait:$;text:exit 3;key:Return;termend;frame;termdump")
+    if "[exited with code 3]" in got and got.endswith(" ended 3"):
+        got = "ended 3, tab kept"
+    t.check("a shell that ends badly: the tab stays and says so", got, "ended 3, tab kept")
+    t.check("with Vim's keys on, keys typed go to the shell", run(t, "lua:blit.opt.editor.modal = true;term;frame;termwait:$;text:dd;text:i;text::wq;termwait:ddi:wq;termdump"), "$ ddi:wq @0,8 15x74")
+
+
+def test_the_mouse(t):
+    # The mouse, for a program that asks for it (cat -v shows what it is told):
+    # presses, drags and releases, and the wheel, as SGR says them (1002, 1006),
+    # and as X10 does (1000: no moves).
+    # (cat started once stty has changed the terminal, as its "ready" says.)
+    setup(t)
+    # (What cat shows waited for whole: the last report to its last byte.)
+    mouse = "stty -icanon -echo && echo rea''dy && cat -v;key:Return;termwait:ready"
+    t.check(
+        "the mouse told as SGR: a press, two drags, the release, the wheel up and down",
+        run(t, r"term;frame;termwait:$;text:printf '\033[?1002h\033[?1006h' && %s;click:100,100;drag:150,100;drag:200,130;release;mouse:300,150;wheel:1;wheel:-1;termwait:^[[<65;38;9M;termdump" % mouse),
+        r"$ printf '\033[?1002h\033[?1006h' && stty -icanon -echo && echo rea''dy &&| cat -v|ready|^[[<0;13;5M^[[<32;19;5M^[[<32;25;7M^[[<0;25;7m^[[<64;38;9M^[[<65;38;9M @3,70 15x74",
+    )
+    t.check(
+        "and as X10: a press and a release",
+        run(t, r"term;frame;termwait:$;text:printf '\033[?1000h' && %s;click:100,100;drag:150,100;release;termwait:^[[M#3%%;termdump" % mouse),
+        r"$ printf '\033[?1000h' && stty -icanon -echo && echo rea''dy && cat -v|ready|^[[M -%^[[M#3% @2,14 15x74",
+    )
+
+
+def test_a_new_width(t):
+    # A new width wraps the lines again: a line of 60 is two rows in a split
+    # half as wide, and one again when the tab is back where it was.
+    setup(t)
+    # (The prompt after the line waited for too: the screen is read with it.)
+    sixty = r"term;frame;termwait:$;text:printf '%060d\n' 7;key:Return;termwait:0007;termlast:$;key:cmd+alt+shift+Right;frame;termdump"
+    t.check("lines wrapped again when the width changes", re.sub("0+", "0", run(t, sixty + ";key:cmd+alt+shift+Left;frame;termdump")), r"$ printf '%060d\n' 7|07|$ @2,2 15x74")
+    t.check("(and in the narrower split)", re.sub("0+", "0", run(t, sixty)), r"$ printf '%060d\n' 7|0|07|$ @3,2 15x36")
+
+
+def runall(t, script):
+    """Every line a run printed joined by " ;; ", a pixel's colour said as red or not."""
+    out = []
+    for l in lines(t, script):
+        l = re.sub(r": 255 0 0$", ": red", l)
+        out.append(re.sub(r"^(pixel [0-9,]*): [0-9]* [0-9]* [0-9]*$", r"\1: not red", l))
+    return " ;; ".join(out)
+
+
+def test_pictures(t):
+    # Pictures: sixel's (a red block 40 pixels by 12), and kitty's (two pixels
+    # filling the four cells it asks for), where the cursor was, drawn over the
+    # terminal; they go up with the text, and come back into view with it.
+    setup(t)
+    t.write("work/red.six", "\x1bPq#1;2;100;0;0#1!40~-!40~\x1b\\")
+    t.write("work/kit.txt", "\x1b_Ga=T,f=24,s=2,v=1,i=5,c=4,r=1,q=2;/wAAAP8A\x1b\\")
+    pics = "term;frame;termwait:$;text:cat red.six && cat kit.txt && echo do''ne;key:Return;termwait:done;termlast:$;frame"
+    t.check(
+        "pictures in the terminal, sixel's and kitty's",
+        runall(t, pics + ";termdump;pixel:20,90;pixel:60,90"),
+        "$ cat red.six && cat kit.txt && echo do''ne|    done|$ @3,2 15x74 picture 40x12@1,0 picture 2x1@2,0 ;; pixel 20,90: red ;; pixel 60,90: not red",
+    )
+    t.check(
+        "they scroll with the text",
+        runall(t, pics + ";text:seq 1 20 && echo fin''ished;key:Return;termwait:finished;termlast:$;frame;termdump;pixel:20,90;key:shift+PageUp;frame;pixel:20,90"),
+        "8|9|10|11|12|13|14|15|16|17|18|19|20|finished|$ @14,2 15x74 picture 40x12@-10,0 picture 2x1@-9,0 ;; pixel 20,90: not red ;; pixel 20,90: red",
+    )
+    # (A PNG, in parts of 4096 bytes, as kitty's protocol has them sent: blit's own icon, 1024 pixels square, in eight columns.)
+    with open(os.path.join(t.here, "..", "res", "blit.png"), "rb") as f:
+        b64 = base64.b64encode(f.read()).decode()
+    parts = [b64[i : i + 4096] for i in range(0, len(b64), 4096)]
+    t.write("work/png.txt", "".join("\x1b_G%sm=%d;%s\x1b\\" % ("a=T,f=100,i=9,q=2,c=8," if i == 0 else "", 1 if i < len(parts) - 1 else 0, p) for i, p in enumerate(parts)))
+    info = subprocess.run([t.binary, "--offscreen", "800x600", "--info"], env=t.env, cwd=t.dir, capture_output=True, text=True).stdout
+    if any(l.startswith("pictures    none") for l in info.split("\n")):
+        print("a PNG sent in parts: skipped, blit reads no pictures on this system yet")
+    else:
+        t.check("a PNG sent in parts", runall(t, "term;frame;termwait:$;text:cat png.txt && echo do''ne;key:Return;termwait:done;termlast:$;frame;termdump"), "$ cat png.txt && echo do''ne|        done|$ @5,2 15x74 picture 1024x1024@1,0")
+
+
+def test_the_terminals_split(t):
+    # Ctrl+`: the terminals' split along the bottom (the build's output's too).
+    # (key:space before typing: a window sends a key before its text, and the
+    # text Ctrl+` itself might bring is dropped until then. The program says
+    # "running" once it runs, in the terminal's foreground; what is typed says
+    # run''ning.)
+    k = setup(t)
+    open_ = "key:ctrl+`;frame;termwait:$;key:space"
+    busy = "sh -c 'echo run''ning && exec sleep 30'"
+    t.check("Ctrl+`: a terminal in a split below the text, with the keyboard", run(t, open_ + ";dump"), "V([untitled*] / >[Terminal*])0.70")
+    t.check("the hint once, above the shell's first line", run(t, open_ + ";termdump"), "Ctrl+` back to the file|$ @1,2 3x74")
+    t.check("again: the keyboard back to the text, and the split out of the way", run(t, open_ + ";key:ctrl+`;frame;dump"), ">[untitled*]")
+    t.check("and again: the split back as it was", run(t, open_ + ";key:ctrl+`;frame;key:ctrl+`;frame;dump"), "V([untitled*] / >[Terminal*])0.70")
+    t.check("with the same terminal, its shell still there", run(t, open_ + ";text:echo hel''lo;key:Return;termwait:hello;termlast:$;key:ctrl+`;frame;key:ctrl+`;frame;termdump"), "$ echo hel''lo|hello|$ @2,2 3x74")
+    t.check("on show with the keyboard in the text: Ctrl+` gives the terminal the keyboard", run(t, open_ + ";click:300,100;release;frame;key:ctrl+`;frame;dump"), "V([untitled*] / >[Terminal*])0.70")
+    t.check("Ctrl+Shift+`: another terminal there", run(t, open_ + ";key:ctrl+shift+`;frame;termwait:$;dump"), "V([untitled*] / >[Terminal Terminal*])0.70")
+    # (The shell exits once the split is hidden: it reads a named pipe, let go then.)
+    go = fifo(t, "work/go")
+    b = t.blit(size="1200x600")
+    b("workdir:%s;%s;text:head -1 go >/dev/null && exit;key:Return;key:ctrl+`;frame" % (t.path("work"), open_))
+    let_go(go)
+    t.check("a shell that exits while hidden goes; Ctrl+` then opens a new one", b.last("termend;termdump;key:ctrl+`;frame;termwait:$;dump"), "V([untitled*] / >[Terminal*])0.70")
+    t.check("closing a terminal with only its shell: nothing asked", run(t, open_ + ";key:%s;asked" % k["close"]), "nothing asked")
+    # (The shell execs sleep just after it prints "running": the question names the program in front.)
+    t.check("closing one whose program still runs: asked first", run(t, open_ + ";text:%s;key:Return;termwait:running;termfront:sleep 30;key:%s;asked" % (busy, k["close"])), "'sleep 30' is still running in this terminal. Close it?")
+    t.check(
+        "quitting: the programs still running counted, hidden ones too",
+        run(t, open_ + ";text:%s;key:Return;termwait:running;key:ctrl+shift+`;frame;termwait:$;key:space;text:%s;key:Return;termwait:running;key:ctrl+`;key:cmd+Q;asked" % (busy, busy)),
+        "2 programs are still running in terminals. Quit and end them?",
+    )
+    t.check("and after the files to save", run(t, "key:Escape;text:i;text:x;%s;text:%s;key:Return;termwait:running;key:ctrl+`;key:cmd+Q;asked" % (open_, busy)), "Save the changes to a new file before quitting? 1 program is still running in a terminal.")
+    # (With no working folder chosen, the terminal's folder is found from the file in front, not from the new split.)
+    t.write("work/a.txt", "x\n")
+    out = lines(t, "open:%s;%s;text:basename $PWD;key:Return;termwait:work;termlast:$;dump;termdump" % (t.path("work/a.txt"), open_), work=False)
+    t.check("no working folder: Ctrl+` in the file's folder", "".join(l + " " for l in out[-2:]), "V([a.txt*] / >[Terminal*])0.70 $ basename $PWD|work|$ @2,2 3x74 ")
+    t.write("mk/Makefile", "all:\n\t@echo built\n")
+    t.check("the build's output and the terminal share the split", run(t, "workdir:%s;buildrun;buildwait;key:ctrl+`;frame;termwait:$;dump" % t.path("mk")), "V([untitled*] / >[make Terminal*])0.70")
+    t.check("a build brings the hidden split back, the keyboard staying in the text", run(t, "workdir:%s;%s;key:ctrl+`;frame;buildrun;buildwait;dump" % (t.path("mk"), open_)), "V(>[untitled*] / [Terminal make*])0.70")
+
+
+def test_on_another_machine(t):
+    # On another machine: the connection is made by the terminal itself.
+    setup(t)
+    T = t.path("there")
+    t.check(
+        "a terminal on another machine, in the folder there, at home there",
+        run(t, "workdir:ssh://box%s/proj;term;frame;termwait:$;text:echo $(basename $PWD)-$(basename $HOME);key:Return;termwait:proj-;termlast:$;termdump" % T),
+        "$ echo $(basename $PWD)-$(basename $HOME)|proj-there|$ @2,2 15x74",
+    )
+    t.check("and it knows the tab's size too", run(t, "workdir:ssh://box%s/proj;term;frame;termwait:$;text:stty size;key:Return;termwait:15 74;termlast:$;termdump" % T), "$ stty size|15 74|$ @2,2 15x74")
+
+
+def py(t, script):
+    """Every line a run of the Python cases printed (900x700, no folder chosen first)."""
+    return t.once(script, size="900x700")
+
+
+def test_the_python_console(t):
+    # The Python console: lines sent from a file before it has started (kept
+    # until it takes a paste), a block with a blank line in it whole; the
+    # cursor's line alone, and the cursor to the next.
+    setup(t)
+    P = t.path("py")
+    t.write("py/block.py", 'import math\n\ndef f(x):\n    y = x * 2\n\n    return y + math.floor(1.5)\n\nprint("got", f(20))\n')
+    out = py(t, "workdir:%s;open:%s/block.py;vim:ggVG;command:Send the lines to the Python console;command:Open the Python console;termwait:>>>;termwait:got 41;termdump" % (P, P))
+    t.check("lines sent whole, blank lines in them and between them kept", str(sum("got 41" in l for l in out)), "1")
+    t.write("py/line.py", 'print("six", 6 * 7)\nprint("next")\n')
+    out = py(t, "workdir:%s;open:%s/line.py;command:Send the lines to the Python console;docdump:0;command:Open the Python console;termwait:>>>;termwait:six 42;termdump" % (P, P))
+    got = "".join(("six 42" if "six 42" in l else l) + " " for l in out if l.startswith(">") or "six 42" in l)
+    t.check("the cursor's line, and the cursor to the next", got, '> |print("next") six 42 ')
+    # Which Python: a project's venv/ (not only .venv), and never uv's in a
+    # project that is not uv's (uv run would make a .venv and a uv.lock there).
+    V = t.path("pipproj")
+    t.write("pipproj/pyproject.toml", '[build-system]\nrequires = ["setuptools"]\n\n[project]\nname = "pkg"\nversion = "0.1"\n')
+    t.write("pipproj/venv/bin/python", '#!/bin/sh\necho "the venv/ Python"\nexec python3 "$@"\n', 0o755)
+    out = py(t, "workdir:%s;open:%s/pyproject.toml;command:Open the Python console;termwait:>>>;termtext" % (V, V))
+    t.check("the console in a project with venv/: its Python", str(sum("the venv/ Python" in l for l in out)), "1")
+    shutil.rmtree(t.path("pipproj/venv"))
+    out = py(t, "workdir:%s;open:%s/pyproject.toml;command:Open the Python console;termwait:>>>;termdump" % (V, V))
+    got = "%d %s" % (sum(">>>" in l for l in out), "".join(n + " " for n in sorted(os.listdir(V))))
+    t.check("and in one with no environment, not uv's: python3, nothing made in it", got, "1 pyproject.toml ")
+
+
+IPYTHON = r'''#!/usr/bin/env python3
+import codeop, sys
+sys.stdout.write("\033[?2004h")
+n = 1
+def whole(src):  # (a block that ends indented wants an empty line)
+    if src.split("\n")[-1][:1] in (" ", "\t"):
+        return False
+    try:
+        return codeop.compile_command(src + "\n", "<in>", "exec") is not None
+    except SyntaxError:
+        return True
+while True:
+    try:
+        lines = [input("In [%d]: " % n)]
+        while "\033[200~" in lines[0] and "\033[201~" not in lines[-1]:
+            lines.append(input())
+        src = "\n".join(lines).replace("\033[200~", "").replace("\033[201~", "")
+        while src.strip() and not whole(src):
+            more = input("   ...: ")
+            if not more:
+                break
+            src += "\n" + more
+    except EOFError:
+        break
+    if src.strip():
+        exec(compile(src + "\n", "<in>", "exec"))
+        n += 1
+'''
+
+SLOW_IPYTHON = r'''#!/usr/bin/env python3
+import codeop, contextlib, io, os, time, tty
+tty.setraw(0)
+def say(text):
+    time.sleep(0.3)
+    os.write(1, text.replace("\n", "\r\n").encode())
+def whole(src):
+    if src.split("\n")[-1][:1] in (" ", "\t"):
+        return False
+    try:
+        return codeop.compile_command(src + "\n", "<in>", "exec") is not None
+    except SyntaxError:
+        return True
+n, src, more, held = 1, "", False, b""
+say("\033[?2004hIn [1]: ")
+while True:
+    got = os.read(0, 4096)
+    if not got:
+        break
+    held += got
+    while held:
+        if held.startswith(b"\033[200~"):
+            end = held.find(b"\033[201~")
+            if end < 0:
+                break
+            src = held[6:end].decode().replace("\r", "\n")
+            held = held[end + 6:]
+            say(src.replace("\n", "\n   ...: "))
+            continue
+        c, held = held[:1], held[1:]
+        if c != b"\r":
+            continue
+        if not src.strip():
+            say("\nIn [%d]: " % n)
+            continue
+        if not more and not whole(src):
+            more = True
+            say("\n   ...: ")
+            continue
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            exec(compile(src + "\n", "<in>", "exec"))
+        n, src, more = n + 1, "", False
+        say("\n" + out.getvalue() + "In [%d]: " % n)
+'''
+
+WHOLE = 'total = 10\nfor a in range(3):\n    print("got", a + total)\nprint("done")\n'
+OPEN = 'total = 10\nfor a in range(3):\n    print("got", a + total)\n'
+
+
+def prompts(out):
+    """How many rows of the last termdump are IPython's second prompt."""
+    last = out[-1] if out else ""
+    return str(sum(1 for r in last.split("|") if r.startswith("In [2]:")))
+
+
+def test_a_console_like_ipython(t):
+    # A console that runs a whole pasted block on one Return, as IPython does
+    # (here a few lines of Python that do the same): no second Return, so no
+    # empty prompt after it. One that asks for more (a block that ends
+    # indented) is given it.
+    setup(t)
+    I = t.path("ipy")
+    t.write("ipy/.venv/bin/ipython", IPYTHON, 0o755)
+    t.write("ipy/whole.py", WHOLE)
+    t.write("ipy/open.py", OPEN)
+    # (The prompt after the result waited for, then half a second more: time
+    # itself, in which a second Return would show a second prompt.)
+    for f in ("whole", "open"):
+        out = py(t, "workdir:%s;open:%s/%s.py;vim:ggVG;command:Send the lines to the Python console;command:Open the Python console;termwait:got 12;termwait:In [2]:;wait:500;termdump" % (I, I, f))
+        t.check("a block sent to a console like IPython (%s.py): run once, one prompt after it" % f, prompts(out), "1")
+    # The same console slow to answer, as one on another machine is (here,
+    # like IPython, in raw mode, each answer a third of a second late): the
+    # second Return still waits for the prompt's answer to the first.
+    D = t.path("slow")
+    t.write("slow/.venv/bin/ipython", SLOW_IPYTHON, 0o755)
+    t.write("slow/whole.py", WHOLE)
+    t.write("slow/open.py", OPEN)
+    # (The prompt after the result waited for, since it comes 0.3 s after it,
+    # then a second more: time itself, in which a second run would show a
+    # second prompt.)
+    for f in ("whole", "open"):
+        out = py(t, "workdir:%s;open:%s/%s.py;vim:ggVG;command:Send the lines to the Python console;command:Open the Python console;termwait:got 12;termwait:In [2]:;wait:1000;termdump" % (D, D, f))
+        t.check("and one slow to answer (%s.py): run once, one prompt after it" % f, prompts(out), "1")
+
+
+NOTEBOOK = r"""{
+ "cells": [
+  {
+   "cell_type": "markdown",
+   "id": "m1",
+   "metadata": {},
+   "source": [
+    "# Sums"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": 1,
+   "id": "c1",
+   "metadata": {},
+   "outputs": [
+    {
+     "name": "stdout",
+     "output_type": "stream",
+     "text": [
+      "total 10\n"
+     ]
+    }
+   ],
+   "source": [
+    "total = sum(range(5))\n",
+    "print('total', total)"
+   ]
+  },
+  {
+   "cell_type": "code",
+   "execution_count": 2,
+   "id": "c2",
+   "metadata": {},
+   "outputs": [
+    {
+     "data": {
+      "text/plain": [
+       "20"
+      ]
+     },
+     "execution_count": 2,
+     "metadata": {},
+     "output_type": "execute_result"
+    }
+   ],
+   "source": [
+    "total * 2"
+   ]
+  }
+ ],
+ "metadata": {},
+ "nbformat": 4,
+ "nbformat_minor": 5
+}
+"""
+
+
+def test_a_notebook(t):
+    # A notebook: opened as the script of its cells, its saved outputs after
+    # them; edited and saved, written back as a notebook (a changed cell's
+    # outputs gone, the rest kept); Shift+Return runs a cell in the console
+    # and goes to the next.
+    setup(t)
+    P = t.path("py")
+    t.write("py/n.ipynb", NOTEBOOK)
+    out = py(t, "workdir:%s;open:%s/n.ipynb;lsptext;nbdump" % (P, P))
+    t.check("a notebook: the script of its cells, and their outputs after them", "".join(l + "#" for l in out[-2:]), "# %% [markdown] / # # Sums /  / # %% / total = sum(range(5)) / print('total', total) /  / # %% / total * 2 / #6: total 10 | 9: 20#")
+    # The outputs hold the font's glyphs: with the font made again (for other
+    # features, at the same size) they are made again too, and the frame is
+    # the one drawn with that font from the start.
+    zero = t.write("zero.lua", 'blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.font.features = { "zero" }\n')
+    t.once("workdir:%s;open:%s/n.ipynb;frame;frame;settle;frame;shotnow:%s" % (P, P, t.path("nb-zero.bmp")), size="900x700", env={"BLIT_INIT": zero})
+    t.once("workdir:%s;open:%s/n.ipynb;frame;frame;lua:blit.opt.font.features = { 'zero' };frame;frame;settle;frame;shotnow:%s" % (P, P, t.path("nb-rezero.bmp")), size="900x700")
+    t.check("a notebook's outputs kept the glyphs of the font there was", filecmp.cmp(t.path("nb-zero.bmp"), t.path("nb-rezero.bmp"), shallow=False), True)
+    py(t, "workdir:%s;open:%s/n.ipynb;vim:Gyyp;save" % (P, P))
+    with open(t.path("py/n.ipynb")) as f:
+        nb = json.load(f)
+    got = " | ".join(c["cell_type"] + ":" + "".join(c["source"]) + ":" + str(len(c.get("outputs", []))) for c in nb["cells"])
+    t.check("saved: still a notebook, a changed cell's outputs kept (as Jupyter keeps them)", got, "markdown:# Sums:0 | code:total = sum(range(5))\nprint('total', total):1 | code:total * 2\ntotal * 2:1")
+    # "Run the cell" in a script with # %% cells (not a notebook): in the
+    # console, the cursor to the next cell. (A notebook's run in its kernel: tests/notebook.sh.)
+    t.write("py/cells.py", '# %%\ntotal = sum(range(5))\nprint("total", total)\n\n# %%\ntotal * 2\n')
+    t.write("py/line.py", 'print("six", 6 * 7)\nprint("next")\n')
+    out = py(t, "workdir:%s;open:%s/cells.py;vim:2G;command:Run the cell (# %%%%);docdump:0;command:Run the cell (# %%%%);command:Open the Python console;termwait:>>>;termwait:total 10;termwait:20;termdump" % (P, P))
+    got = "".join(("total 10" if "total 10" in l else l) + " " for l in out if l.startswith(">") or "total 10" in l)
+    t.check("Run the cell, in a script: in the console, the cursor to the next cell", got, "> |total * 2 total 10 ")
+    out = [l for l in py(t, "workdir:%s;open:%s/line.py;command:Run the cell (# %%%%);frame" % (P, P)) if l.startswith("blit: ")]
+    t.check("Run the cell, in a file with no cells: said", out[-1] if out else "", "blit: The file has no # %% cells")

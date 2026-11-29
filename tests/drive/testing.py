@@ -1,0 +1,438 @@
+"""The Tests tab: a project's tests found (CTest's in a configured build
+folder; pytest's, where pytest is installed), run all, one, or the failed
+ones again, how each went read from the reports, and the marks where
+tests are defined. Needs cmake and a C++ compiler.
+"""
+
+import glob
+import os
+import re
+import shutil
+import subprocess
+import time
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\nblit.opt.editor.restore = false\n"
+
+CMAKELISTS = """cmake_minimum_required(VERSION 3.21)
+project(tp CXX)
+enable_testing()
+add_executable(check check.cpp)
+add_test(NAME adds COMMAND check adds)
+add_test(NAME breaks COMMAND check breaks)
+"""
+CHECK_CPP = """#include <cstdio>
+#include <cstring>
+// TEST(Not, Registered) is a test the runner does not have: no mark.
+int main(int argc, char** argv) {
+    if (argc > 1 && std::strcmp(argv[1], "breaks") == 0) return std::puts("2 + 2 is not 5"), 1;
+    return std::puts("ok"), 0;
+}
+"""
+
+# The .venv's stand-in for its Python: pytest and coverage.py as they would answer.
+VENV_PYTHON = r"""#!/bin/sh
+[ "$1" = -m ] || exit 1
+module=$2
+shift 2
+if [ "$module" = coverage ]; then
+    if [ "$1" = json ]; then  # json -q -o FILE
+        [ "$FAKE_ENV" = yes ] && printf '{"files": {"tests/test_v.py": {"executed_lines": [1, 2, 5], "missing_lines": [6]}}}' >"$4"
+        exit 0
+    fi
+    shift 3  # run -m pytest
+fi
+set -f  # (the ids are not patterns)
+ids=
+for a in "$@"; do
+    case $a in
+        --collect-only) printf 'tests/test_v.py::test_one\ntests/test_v.py::test_two\ntests/test_v.py::test_p[1]\ntests/test_v.py::test_p[2]\n\n4 tests collected in 0.01s\n'; exit 0 ;;
+        --junitxml=*) report=${a#--junitxml=} ;;
+        *::*) ids="$ids ${a#*::}" ;;
+    esac
+done
+if [ -e tests/test_bad.py ]; then  # (as pytest reports a module it cannot import: and nothing runs)
+    printf '<testsuites><testsuite><testcase classname="" name="tests.test_bad" time="0"><error message="collection failure">tests/test_bad.py:1: in &lt;module&gt;\nE   ModuleNotFoundError: No module named &apos;nosuch&apos;</error></testcase></testsuite></testsuites>' >"$report"
+    exit 2
+fi
+{
+    printf '<testsuites><testsuite>'
+    for t in ${ids:-test_one test_two test_p[1] test_p[2]}; do  # (those asked for; none: all, test_two failing)
+        if [ "$t" = test_two ]; then printf '<testcase classname="tests.test_v" name="%s" time="0.1"><failure message="no"/></testcase>' "$t"
+        else printf '<testcase classname="tests.test_v" name="%s" time="0.1"/>' "$t"; fi
+    done
+    printf '</testsuite></testsuites>'
+} >"$report"
+"""
+TEST_V = 'def test_one():\n    pass\n\n\ndef test_two():\n    pass\n\n\n@pytest.mark.parametrize("n", [1, 2])\ndef test_p(n):\n    assert n\n'
+
+
+def setup(t):
+    t.init(INIT)
+
+
+def cmake(*args, what="testing: cannot build the project"):
+    """cmake run as the shell suite ran it; its failure is the suite's."""
+    if subprocess.run(["cmake"] + list(args), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+        raise AssertionError(what)
+
+
+def has_pytest():
+    if shutil.which("pytest"):
+        return True
+    return subprocess.run(["python3", "-m", "pytest", "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
+def project(t):
+    """A project: two CTest tests (one fails), and two pytest ones (one fails), built."""
+    setup(t)
+    t.write("p/CMakeLists.txt", CMAKELISTS)
+    t.write("p/check.cpp", CHECK_CPP)
+    t.write(
+        "p/tests/test_math.py",
+        """def test_adds():
+    assert 1 + 1 == 2
+
+
+class TestMore:
+    def test_fails(self):
+        assert 2 + 2 == 5
+""",
+    )
+    P = t.path("p")
+    cmake("-S", P, "-B", P + "/build")
+    cmake("--build", P + "/build")
+    # (Where pytest is not installed, its tests are not found: the CTest part alone.)
+    pytest = has_pytest()
+    return P, pytest, (lambda s: s if pytest else "")
+
+
+def out(t, script, *files, size="1200x800", env=None):
+    return t.once(script, *files, size=size, env=env)
+
+
+def last(lines, keep=lambda l: True):
+    lines = [l for l in lines if keep(l)]
+    return lines[-1] if lines else ""
+
+
+def unsaid(l):
+    return not l.startswith("blit: ")
+
+
+def said(l):
+    return l.startswith("blit: ")
+
+
+def run(t, P, file, script, env=None):
+    """The last line the script prints (not blit's notifications)."""
+    return last(out(t, "workdir:%s;frame;%s" % (P, script), file, env=env), unsaid)
+
+
+def newer(t, build, path, text):
+    """path written with text, its build's outputs made older first: what
+    make tells by their times (to the second) sees it newer, as the shell
+    suite's second's sleep made sure."""
+    old = time.time() - 10
+    for f in glob.glob(build + "/**/*.o", recursive=True) + [build + "/check"]:
+        if os.path.exists(f):
+            os.utime(f, (old, old))
+    with open(path, "w") as f:
+        f.write(text)
+
+
+def test_ctest_and_pytest(t):
+    P, pytest, py = project(t)
+    c = P + "/check.cpp"
+    t.check("the tests found, by folder and file, none run yet", run(t, P, c, "testdump"), "build: .adds .breaks" + py(" | tests/test_math.py: .test_adds .test_fails"))
+    t.check("all run: each as its report says", run(t, P, c, "command:Run the tests;testdump"), "build: +adds xbreaks" + py(" | tests/test_math.py: +test_adds xtest_fails"))
+    vim = t.write("vim.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.restore = false\n")
+    t.check("and with gX in Normal mode", run(t, P, c, "vim:gX;testdump", env={"BLIT_INIT": vim}), "build: +adds xbreaks" + py(" | tests/test_math.py: +test_adds xtest_fails"))
+    t.check("one run from the tab", run(t, P, c, "testdump;command:Show Tests;frame;key:Down;key:Return;testdump"), "build: .adds xbreaks" + py(" | tests/test_math.py: .test_adds .test_fails"))
+    t.check("the failed ones again, none yet", last(out(t, "workdir:%s;frame;testdump;command:Run the failed tests again" % P, c), said), "blit: No test has failed")
+    if pytest:
+        m = P + "/tests/test_math.py"
+        t.check("the marks where they are defined, in the file in front", run(t, P, m, "testdump"), "build: .adds .breaks | tests/test_math.py: .test_adds .test_fails | here: 1. 6.")
+        t.check(
+            "the test at the cursor run: its mark too",
+            run(t, P, m, "key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;command:Run the test at the cursor;testdump"),
+            "build: .adds .breaks | tests/test_math.py: .test_adds xtest_fails | here: 1. 6x",
+        )
+        t.check("the failed ones again", run(t, P, m, "command:Run the tests;testdump;command:Run the failed tests again;testdump"), "build: +adds xbreaks | tests/test_math.py: +test_adds xtest_fails | here: 1+ 6x")
+
+
+def venv_project(t):
+    """A project whose .venv's Python answers as pytest and coverage.py would."""
+    setup(t)
+    t.write("venv/tests/test_v.py", TEST_V)
+    t.write("venv/.blit/run.json", '{ "configurations": [ { "name": "t", "program": "tests/test_v.py", "env": { "FAKE_ENV": "yes" } } ] }\n')
+    t.write("venv/.venv/bin/python", VENV_PYTHON, 0o755)
+    return t.path("venv")
+
+
+def test_the_projects_pytest(t):
+    # pytest and coverage.py as the project's Python has them (its .venv's,
+    # here one that answers as they would), not the PATH's; the coverage
+    # report made in the run configuration's environment too.
+    V = venv_project(t)
+    f = V + "/tests/test_v.py"
+    got = last(out(t, "workdir:%s;frame;builddump;command:Run the tests;testdump" % V, f))
+    t.check("pytest in the project's .venv: found and run", got, "tests/test_v.py: +test_one xtest_two +test_p[1] +test_p[2] | here: 1+ 5x 10+ 10+")
+    got = last(out(t, "workdir:%s;frame;testdump;vim:11G;command:Run the test at the cursor;testdump" % V, f))
+    t.check("a parametrised test at the cursor: its cases run, not the test before it", got, "tests/test_v.py: .test_one .test_two +test_p[1] +test_p[2] | here: 1. 5. 10+ 10+")
+    got = last(out(t, "workdir:%s;frame;builddump;command:Run the tests with coverage;testdump;coveragedump" % V, f))
+    t.check("and coverage.py there, its report in the run configuration's environment", got, "here: ran 1 2 5, missed 6 | files: tests/test_v.py=75%")
+    t.write("venv/tests/test_bad.py", "import nosuch\n")
+    got = last(out(t, "workdir:%s;frame;testdump;command:Run the tests;testdump" % V, f), said)
+    t.check("a module pytest could not collect: said, and why", got, "blit: pytest could not collect tests/test_bad.py: ModuleNotFoundError: No module named 'nosuch'")
+    os.remove(V + "/tests/test_bad.py")
+    os.remove(V + "/.venv/bin/python")
+    got = last(out(t, "workdir:%s;frame;testdump" % V, f))
+    if got.startswith("No tests found: ") and got.endswith("No module named pytest"):
+        got = "said"
+    if not has_pytest():
+        t.check("with no pytest: why none were found", got, "said")
+
+
+def test_one_name_twice(t):
+    # One name at a module's level and in its Test class: each def is its own
+    # test, and the cursor on one runs that one alone.
+    setup(t)
+    K = t.path("same")
+    t.write("same/tests/test_k.py", "def test_x():\n    pass\n\n\nclass TestK:\n    def test_x(self):\n        pass\n")
+    t.write(
+        "same/.venv/bin/python",
+        r"""#!/bin/sh
+shift 2  # -m pytest
+set -f
+ids=
+for a in "$@"; do
+    case $a in
+        --collect-only) printf 'tests/test_k.py::test_x\ntests/test_k.py::TestK::test_x\n\n2 tests collected in 0.01s\n'; exit 0 ;;
+        --junitxml=*) report=${a#--junitxml=} ;;
+        *::*) ids="$ids ${a#*::}" ;;
+    esac
+done
+{
+    printf '<testsuites><testsuite>'
+    for t in ${ids:-test_x TestK::test_x}; do
+        case $t in
+            TestK::*) printf '<testcase classname="tests.test_k.TestK" name="%s" time="0.1"/>' "${t#TestK::}" ;;
+            *) printf '<testcase classname="tests.test_k" name="%s" time="0.1"/>' "$t" ;;
+        esac
+    done
+    printf '</testsuite></testsuites>'
+} >"$report"
+""",
+        0o755,
+    )
+    f = K + "/tests/test_k.py"
+    got = last(out(t, "workdir:%s;frame;testdump;vim:1G;command:Run the test at the cursor;testdump" % K, f))
+    t.check("one name at a module's level and in a Test class: the cursor's alone", got, "tests/test_k.py: +test_x .test_x | here: 1+ 6.")
+    got = last(out(t, "workdir:%s;frame;testdump;vim:6G;command:Run the test at the cursor;testdump" % K, f))
+    t.check("and the cursor on the class's", got, "tests/test_k.py: .test_x +test_x | here: 1. 6+")
+
+
+def test_pinned(t):
+    # The Python blit.opt.python.interpreter pins, over the PATH's: pytest found
+    # and run with it (the .venv's stand-in above, out of any project).
+    setup(t)
+    N = t.path("pinned")
+    t.write("pinned/tests/test_v.py", TEST_V)
+    pinned = t.write("pinned-python", VENV_PYTHON, 0o755)
+    pin = t.write("pin.lua", INIT + 'blit.opt.python.interpreter = "%s"\n' % pinned)
+    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump" % N, N + "/tests/test_v.py", env={"BLIT_INIT": pin}))
+    t.check("pytest with the Python the settings pin", got, "tests/test_v.py: +test_one xtest_two +test_p[1] +test_p[2] | here: 1+ 5x 10+ 10+")
+
+
+def test_on_another_machine(t):
+    # On another machine (tests/fake-ssh.sh's): found and run with the .venv's
+    # Python there, and a run with coverage that recorded none names it by its
+    # path in the project, as here.
+    setup(t)
+    R = t.path("there/r")
+    t.write("there/r/tests/test_r.py", "def test_r():\n    pass\n")
+    t.write(
+        "there/r/.venv/bin/python",
+        r"""#!/bin/sh
+[ "$1" = -m ] || exit 1
+module=$2
+shift 2
+if [ "$module" = coverage ]; then
+    [ "$1" = json ] && exit 0  # (nothing recorded)
+    shift 3  # run -m pytest
+fi
+for a in "$@"; do
+    case $a in
+        --collect-only) printf 'tests/test_r.py::test_r\n\n1 test collected in 0.01s\n'; exit 0 ;;
+        --junitxml=*) printf '<testsuites><testsuite><testcase classname="tests.test_r" name="test_r" time="0.1"/></testsuite></testsuites>' >"${a#--junitxml=}" ;;
+    esac
+done
+""",
+        0o755,
+    )
+    env = {"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there")}
+    script = "remotewait;workdir:ssh://box%s;frame;testdump;command:Run the tests with coverage;testdump" % R
+    got = last(out(t, script, "ssh://box%s/tests/test_r.py" % R, env=env), unsaid)
+    t.check("on another machine: the .venv's pytest there", got, "tests/test_r.py: +test_r | here: 1+")
+    got = last(out(t, script, "ssh://box%s/tests/test_r.py" % R, env=env), said)
+    t.check("and coverage.py not there: named by its path in the project", got, "blit: No coverage was recorded (coverage.py installed for .venv/bin/python?)")
+
+
+def test_gcov_coverage(t):
+    # Coverage, read with GCC's gcov from a build made with --coverage: the
+    # lines run and missed, each file's share (none of a function no test calls).
+    setup(t)
+    gcc = None
+    for c in ("g++-16", "g++-15", "g++-14", "g++-13", "g++"):
+        if shutil.which(c):
+            v = subprocess.run([c, "--version"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
+            if "Free Software Foundation" in v:
+                gcc = c
+                break
+    if not gcc:
+        t.skip("no GCC on %s" % t.machine)
+    C = t.path("cov")
+    t.write("cov/CMakeLists.txt", "cmake_minimum_required(VERSION 3.21)\nproject(cov CXX)\nenable_testing()\nadd_executable(run run.cpp)\nadd_test(NAME runs COMMAND run)\n")
+    t.write(
+        "cov/run.cpp",
+        """int never() {
+    return 3;
+}
+
+int main() {
+    int sum = 0;
+    for (int i = 0; i < 3; ++i) sum += i;
+    return sum == 3 ? 0 : 1;
+}
+""",
+    )
+    cmake("-S", C, "-B", C + "/build", "-DCMAKE_CXX_COMPILER=" + gcc, "-DCMAKE_CXX_FLAGS=--coverage", what="testing: cannot build with coverage")
+    cmake("--build", C + "/build", what="testing: cannot build with coverage")
+    f = C + "/run.cpp"
+    got = last(out(t, "workdir:%s;frame;command:Run the tests with coverage;testdump;coveragedump" % C, f))
+    t.check("a run with coverage: the lines run and missed in the file in front, and its share", got, "here: ran 5 6 7 8, missed 1 2 | files: run.cpp=67%")
+    got = last(out(t, "workdir:%s;frame;command:Run the tests with coverage;testdump;command:Show or hide coverage;coveragedump" % C, f))
+    t.check("hidden", got, "here: none | files: run.cpp=67%")
+    got = last(out(t, "workdir:%s;frame;command:Run the tests with coverage;testdump;key:End;text:x;coveragedump" % C, f))
+    t.check("not on a file changed since", got, "here: none | files: run.cpp=67%")
+
+
+def test_llvm_gcov(t):
+    # Where the gcov on the PATH is LLVM's (Apple's), which has no JSON: said.
+    setup(t)
+    gcov = shutil.which("gcov")
+    v = subprocess.run([gcov, "--version"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout if gcov else ""
+    if "LLVM" not in (v.split("\n")[0] if v else "") or not shutil.which("c++"):
+        t.skip("the gcov on %s is not LLVM's" % t.machine)
+    L = t.path("llvmcov")
+    t.write("llvmcov/CMakeLists.txt", "cmake_minimum_required(VERSION 3.21)\nproject(cov CXX)\nenable_testing()\nadd_executable(run run.cpp)\nadd_test(NAME runs COMMAND run)\n")
+    t.write("llvmcov/run.cpp", "int main() { return 0; }\n")
+    cmake("-S", L, "-B", L + "/build", "-DCMAKE_CXX_COMPILER=c++", "-DCMAKE_CXX_FLAGS=--coverage", what="testing: cannot build with clang's coverage")
+    cmake("--build", L + "/build", what="testing: cannot build with clang's coverage")
+    got = last(out(t, "workdir:%s;frame;command:Run the tests with coverage;testdump" % L, L + "/run.cpp"), said)
+    got = re.sub(r"LLVM's \(.*\), which", "LLVM's (VERSION), which", got)
+    t.check("LLVM's gcov: named as one that cannot be read", got, "blit: No coverage could be read: the gcov here is LLVM's (VERSION), which cannot write the JSON blit reads; GCC's gcov can")
+
+
+def test_a_presets_layout(t):
+    # A preset's layout: configured into build/debug, one level in.
+    setup(t)
+    Q = t.path("q")
+    t.write("q/CMakeLists.txt", CMAKELISTS)
+    t.write("q/check.cpp", CHECK_CPP)
+    cmake("-S", Q, "-B", Q + "/build/debug", what="testing: cannot configure build/debug")
+    t.check("a build folder one level in (build/debug)", last(out(t, "workdir:%s;frame;testdump" % Q, Q + "/check.cpp")), "debug: .adds .breaks")
+    t.write("empty/a.txt", "")
+    got = last(out(t, "workdir:%s;frame;testdump" % t.path("empty"), t.path("empty/a.txt")))
+    t.check("none: where they would have been looked for", got, "No tests found: CTest's are found in a build folder that has been configured, pytest's beside a test_*.py")
+
+
+def test_a_task_that_runs_tests(t):
+    # A task of the Build tab's that runs a test program: its tests marked
+    # here as its output says how each went (tests/output: the real output of
+    # GoogleTest 1.17.0's and Catch2 3.8.1's programs and CTest 4.5's run, as
+    # tests/build.sh says), added under the task where no runner here has
+    # them, with their marks where they are defined; one run from here runs
+    # the task again.
+    P, pytest, py = project(t)
+    O = os.path.join(t.here, "output")
+    G = t.path("gt")
+    t.write(
+        "gt/tests/gtest_math.cpp",
+        """#include <gtest/gtest.h>
+#include "../math.h"
+
+TEST(Math, Adds) {
+    EXPECT_EQ(add(1, 2), 3);
+}
+
+TEST(Math, Breaks) {
+    EXPECT_EQ(add(1, 2), 4);
+    EXPECT_TRUE(add(2, 2) == 5) << "two and two";
+}
+
+TEST(Math, Later) {
+    GTEST_SKIP() << "not yet";
+}
+""",
+    )
+    t.write("gt/Makefile", 'gtest:\n\t@echo ran >>runs.log; cat "%s/gtest.txt"; exit 1\ncatch2:\n\t@cat "%s/catch2-durations.txt"; exit 1\n' % (O, O))
+    g = G + "/tests/gtest_math.cpp"
+    got = last(out(t, "workdir:%s;frame;buildrun:make gtest;buildwait;testdump" % G, g), unsaid)
+    t.check("GoogleTest's, from a task's output: under the task, and their marks", got, "make gtest (GoogleTest): +Math.Adds xMath.Breaks -Math.Later | here: 4+ 8x 13.")
+    got = last(out(t, "workdir:%s;frame;testdump;buildrun:make catch2;buildwait;testdump" % G, g), unsaid)
+    t.check("Catch2's (each named, with --durations yes), the tab looked at first", got, "make catch2 (Catch2): +adds numbers xbreaks on purpose -skipped for now")
+    if os.path.exists(G + "/runs.log"):
+        os.remove(G + "/runs.log")
+    out(t, "workdir:%s;frame;buildrun:make gtest;buildwait;testdump;command:Run the failed tests again;buildwait;builddump" % G, g)
+    with open(G + "/runs.log") as f:
+        got = str(len(f.read().splitlines()))
+    t.check("one of them run from here: the task again", got, "2")
+    t.write("p/Makefile", 'ctest:\n\t@cat "%s/ctest.txt"; exit 1\n' % O)
+    c = P + "/check.cpp"
+    t.check(
+        "CTest's own lines: the folder's tests of those names marked (one it has not, added)",
+        run(t, P, c, "buildrun:make ctest;buildwait;testdump"),
+        "build: +adds xbreaks" + py(" | tests/test_math.py: .test_adds .test_fails") + " | make ctest (CTest): -later",
+    )
+    t.check(
+        "and with the tab looked at first",
+        run(t, P, c, "testdump;buildrun:make ctest;buildwait;testdump"),
+        "build: +adds xbreaks" + py(" | tests/test_math.py: .test_adds .test_fails") + " | make ctest (CTest): -later",
+    )
+    os.remove(P + "/Makefile")
+
+
+def test_the_build_first(t):
+    # The folder's build first (CMake's Build, here), and the tests only if it
+    # went well: a check.cpp whose breaks passes now is built before they run;
+    # one that does not compile says so, and nothing runs.
+    P, pytest, py = project(t)
+    c = P + "/check.cpp"
+    newer(t, P + "/build", c, CHECK_CPP.replace('return std::puts("2 + 2 is not 5"), 1;', 'return std::puts("fixed"), 0;'))
+    t.check("the build before the tests: what they run is what was built", run(t, P, c, "command:Run the tests;testdump"), "build: +adds +breaks" + py(" | tests/test_math.py: +test_adds xtest_fails"))
+    newer(t, P + "/build", c, "int main( {\n")
+    lines = [l for l in out(t, "workdir:%s;frame;command:Run the tests;testdump" % P, P + "/tests/test_math.py") if not re.match(r"(Warning|  )", l)]
+    got = "".join(l + " " for l in lines[-2:])
+    t.check("a build that fails: it says so, and no test runs", got, "blit: Build failed: the tests did not start build: .adds .breaks" + py(" | tests/test_math.py: .test_adds .test_fails") + " ")
+
+
+def test_no_ctest(t):
+    # A configured build folder, and no ctest to ask (the user's shell keeps
+    # the PATH it is given, which has none): said, not just "No tests found".
+    setup(t)
+    C = t.path("conly")
+    t.write("conly/CMakeLists.txt", "cmake_minimum_required(VERSION 3.21)\nproject(c NONE)\nenable_testing()\nadd_test(NAME t COMMAND true)\n")
+    subprocess.run(["cmake", "-S", C, "-B", C + "/build"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    bare = t.path("bare")
+    subprocess.run(["sh", "-c", '. "$1/without.sh" && without "$2" ctest cmake', "sh", t.here, bare], check=True)
+    plainsh = t.write("plainsh", '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', 0o755)
+    env = {"SHELL": plainsh, "PATH": bare}
+    got = last(out(t, "workdir:%s;frame;testdump" % C, C + "/CMakeLists.txt", env=env), unsaid)
+    t.check("ctest not installed: said where the tests would be", got, "No tests found: ctest is not installed on %s" % t.machine)
+    # And where pytest's tests are found beside them (a .venv's Python that
+    # answers as pytest would): said above those, not only when there are none.
+    t.write("conly/tests/test_v.py", TEST_V)
+    t.write("conly/.venv/bin/python", '#!/bin/sh\nprintf "tests/test_v.py::test_one\\ntests/test_v.py::test_two\\n\\n2 tests collected in 0.01s\\n"\n', 0o755)
+    got = last(out(t, "workdir:%s;frame;command:Show Tests;frame;testdump" % C, C + "/CMakeLists.txt", env=env), unsaid)
+    t.check("ctest not installed, pytest's tests found: said above them", got, "ctest is not installed on %s, so CTest's tests are not listed | tests/test_v.py: .test_one .test_two" % t.machine)

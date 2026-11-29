@@ -1,0 +1,160 @@
+"""The start screen, through the real key and text events: when it shows,
+what its keys do, and the list of files and folders opened lately (kept
+in a scratch file named by BLIT_RECENT_FILE, never the real one).
+
+(A run here ends as a shell run of --script did: by its end, not by a
+quit.)
+"""
+
+import os
+import shutil
+
+import drive
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+ACTIONS = "n:New file p:New project… o:Open a file… f:Go to file s:Search in files d:Open a folder… r:Connect to a server… c:Settings q:Quit"
+AFTER_N = ACTIONS[len("n:New file ") :]
+
+
+def setup(t):
+    t.write("work/src/main.cpp", "int main() {}\n")
+    t.write("work/notes.txt", "notes\n")
+    t.init(INIT)
+    t.write("modal.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n")
+    t.write("off.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.start_screen = false\n")
+
+
+def forget(t):
+    """No file opened lately."""
+    if os.path.exists(t.path("recent")):
+        os.remove(t.path("recent"))
+
+
+def lines(t, script, arg=None, env=None, size="1000x700"):
+    """Every line a run printed (the test's folder written ~), the run ended by its end."""
+    b = t.blit(*([arg] if arg else []), size=size, env=env)
+    a = b._send({"script": script})
+    if "error" in a:
+        raise drive.Failed(a["error"])
+    try:
+        b.proc.stdin.close()
+    except BrokenPipeError:
+        pass
+    b.proc.wait(timeout=60)
+    return [l.replace(t.dir, "~") for l in b.started + a.get("log", []) + a.get("out", [])]
+
+
+def run(t, script, arg=None, init=None):
+    """The last line the run printed; init: the init.lua for this run only."""
+    out = lines(t, "workdir:%s;frame;%s" % (t.path("work"), script), arg, env={"BLIT_INIT": t.path(init + ".lua")} if init else None)
+    return out[-1] if out else ""
+
+
+def test_when_it_shows(t):
+    setup(t)
+    forget(t)
+    t.check("started with no file: the start screen, New file chosen", run(t, "startdump"), "start >n:New file " + AFTER_N)
+    t.check("started with a file: none", run(t, "startdump", t.path("work/notes.txt")), "no start screen")
+    t.check("editor.start_screen = false: none", run(t, "startdump", init="off"), "no start screen")
+
+
+def test_its_keys(t):
+    setup(t)
+    forget(t)
+    t.check("n: an empty file, and what is typed goes into it", run(t, "text:n;text:hi;frame;statusdump"), "untitled ● | Ln 1, Col 3 Tabs LF Plain text")
+    t.check("Esc: gone", run(t, "key:Escape;frame;startdump"), "no start screen")
+    t.check("j and k, Down and Up choose", run(t, "text:j;text:j;text:j;key:Down;key:Up;frame;startdump"), "start n:New file p:New project… o:Open a file… >f:Go to file s:Search in files d:Open a folder… r:Connect to a server… c:Settings q:Quit")
+    # The application's own chords reach it past the page: Command search, Go
+    # to file (Ctrl+P where Ctrl is the shortcut key: not a move up the list,
+    # which is Ctrl+P only on a Mac) and Flash the board (Alt+Shift+B there).
+    forget(t)
+    got = run(t, "keyof:Command search;finddump")
+    t.check("Command search's chord: its box, not a move on the list", "Command search" if got.startswith("commands [] ") else got, "Command search")
+    forget(t)
+    got = run(t, "keyof:Go to file;finddump")
+    t.check("Go to file's chord: its box, not a move on the list", "Go to file" if got.startswith("names [] ") else got, "Go to file")
+    forget(t)
+    # (What the command looks at first waited for: settle.)
+    t.check("Flash the board's chord: the command's", run(t, "keyof:Flash the board;settle"), "blit: No run configuration has a board")
+    t.check("Enter does what is chosen: the box that finds files", run(t, "text:j;text:j;text:j;key:Return;findwait;finddump"), "names [] 2 of 2 : >notes.txt src/main.cpp")
+    t.check("o: a file opened by its path", run(t, "text:o;finddump"), "open [~/work/] 3 : >../ src/ notes.txt")
+    t.check("Esc shuts the box, and the start screen is still there", run(t, "text:o;key:Escape;frame;startdump"), "start n:New file p:New project… >" + ACTIONS[len("n:New file p:New project… ") :])
+    t.check("a file opened from the box: the start screen is gone", run(t, "text:o;text:notes.txt;key:Return;frame;statusdump"), "notes.txt | Ln 1, Col 1 Tabs LF Plain text")
+    shutil.copy(t.path("init.lua"), t.path("settings.lua"))
+    t.check("c: the settings screen, in place of the empty tab", run(t, "text:c;frame;dump", init="settings"), ">[Settings*]")
+    t.check("with Vim: n, then Vim's keys", run(t, "text:n;text:ihello;key:Escape;frame;vimdump", init="modal"), "NORMAL |  | 1:5 | hello")
+
+
+def test_opened_lately(t):
+    # Opened lately: what is kept, what is shown, what the keys open.
+    setup(t)
+    forget(t)
+    W = t.path("work")
+    run(t, "frame", W + "/notes.txt")
+    run(t, "text:o;text:src/main.cpp;key:Return;frame")
+    with open(t.path("recent")) as f:
+        got = "".join(l.replace(t.dir, "~") + " " for l in f.read().split("\n")[:-1])
+    t.check("files opened are kept, the latest first", got, "f\t~/work/src/main.cpp f\t~/work/notes.txt ")
+    with open(t.path("recent"), "a") as f:
+        f.write("d\t%s/src\nf\t%s/gone.txt\n" % (W, W))
+    t.check("shown with numbers; one that is gone is left out", run(t, "startdump"), "start >n:New file %s 1:~/work/src/main.cpp 2:~/work/notes.txt 3:~/work/src/" % AFTER_N)
+    t.check("a number opens it", run(t, "text:2;frame;statusdump"), "notes.txt | Ln 1, Col 1 Tabs LF Plain text")
+    t.check("a folder: it is the first of those opened lately now, and the start screen stays", run(t, "text:3;frame;startdump"), "start n:New file %s >1:~/work/src/ 2:~/work/notes.txt 3:~/work/src/main.cpp" % AFTER_N)
+    t.check("and it is the working directory", run(t, "text:1;frame;lua:print(blit.workdir())"), "blit: ~/work/src")
+
+
+def test_a_box_over_it(t):
+    # A box opened over it (Go to file, by its key there: Ctrl+P, its chord
+    # on Linux, moves up the list) ends on the edge of one of its rows, so
+    # that no row shows half of itself under the box, at any size.
+    setup(t)
+    for size in ("1000x700", "1400x900", "1600x1000"):
+        out = lines(t, "workdir:%s;frame;text:f;findedge" % t.path("work"), size=size)
+        t.check("a box over it ends on a row's edge (%s)" % size, out[-1] if out else "", "edge 0")
+
+
+def test_the_new_project_tab(t):
+    # The New project tab, where what it runs is not installed (the user's
+    # shell keeps the PATH it is given, which has none of them; blit's data
+    # folder the test's own): uv (pip in its place), pkg-config (told apart
+    # from one with no modules) and curl (for PyPI's list), each said.
+    setup(t)
+    W = t.path("work")
+    bare = t.path("bare")
+    os.makedirs(bare)
+    for d in ("/usr/bin", "/bin"):
+        for n in os.listdir(d):
+            if not os.path.lexists(os.path.join(bare, n)):
+                os.symlink(os.path.join(d, n), os.path.join(bare, n))
+    for n in ("uv", "pkg-config", "pkgconf", "curl"):
+        if os.path.lexists(os.path.join(bare, n)):
+            os.remove(os.path.join(bare, n))
+    t.write("empty-pc/pkg-config", "#!/bin/sh\nexit 0\n", 0o755)  # (one with no modules: it lists none)
+    t.write("plainsh", '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', 0o755)
+
+    def np(path, script):
+        """The New project tab with that PATH, in the start screen's folder; the last line."""
+        env = {"SHELL": t.path("plainsh"), "PATH": path, "XDG_DATA_HOME": t.path("data")}
+        out = lines(t, "workdir:%s;frame;newproject;project:where=%s;%s" % (W, W, script), env=env)
+        return out[-1] if out else ""
+
+    def down(n):
+        return "key:Down;" * n
+
+    got = np(bare, "project:kind=Python;projectfacts")
+    got = got.split(" | missing: ", 1)[1] if " | missing: " in got else got
+    t.check("the facts: uv and pkg-config not installed", got, "uv is not installed on %s; pkg-config is not installed on %s;" % (t.machine, t.machine))
+    import re
+
+    got = np(bare, "project:kind=Python;projectfacts;%skey:Right;projectdump" % down(8))
+    got = re.sub(r" deps=.* \| ", " | ", re.sub(r" type=.* backend_pip=", " ... backend_pip=", got, count=1), count=1)
+    t.check("and pip in uv's place, its rows pip's (Right on Build backend: pip's that changes)", got, "kind=Python name= where=~/work git=on | manager=pip ... backend_pip=setuptools | at 8")
+    got = np(bare, "project:kind=C;project:build=Make;projectfacts;%skey:Return;projectwait;projectdump" % down(7))
+    t.check("C's libraries from pkg-config, and none: said", got.rsplit(" | ", 1)[-1], "error: pkg-config is not installed on %s." % t.machine)
+    got = np(t.path("empty-pc") + ":" + bare, "project:kind=C;project:build=Make;projectfacts;%skey:Return;projectwait;projectdump" % down(7))
+    t.check("and one with no modules: told apart", got.rsplit(" | ", 1)[-1], "error: pkg-config has no modules on %s." % t.machine)
+    t.check("PyPI's list, with no curl to fetch it: said under it", np(bare, "project:kind=Python;projectfacts;%skey:Return;projectwait;finddump" % down(9)), "pick [] (curl is not installed on %s) 1 : >  Another package, by its exact name…" % t.machine)
+    env = {"SHELL": t.path("plainsh"), "XDG_DATA_HOME": t.path("data2"), "BLIT_PYPI_URL": t.path("no-such.json")}
+    out = lines(t, "workdir:%s;frame;newproject;project:where=%s;project:kind=Python;projectfacts;%skey:Return;projectwait;finddump" % (W, W, down(9)), env=env)
+    got = (out[-1] if out else "").replace("Could not open file", "Couldn't open file")  # (curl's own words: the Mac's 8.7 says "Couldn't", Arch's 8.23 "Could not")
+    t.check("and one curl could not fetch: curl's words", got, "pick [] (curl: (37) Couldn't open file ~/no-such.json) 1 : >  Another package, by its exact name…")

@@ -11,9 +11,9 @@
 #include "app.hpp"
 #include "applua.hpp"
 #include "remote.hpp"
+#include "wake.hpp"
 #if defined(__APPLE__)
 #include "macapp.h"
-#include "wake.hpp"
 #endif
 
 namespace blit {

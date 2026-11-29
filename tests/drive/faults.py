@@ -1,0 +1,343 @@
+"""The fault report (fault.cpp, appdebug.cpp's board part): a board stopped
+in a fault handler shows a "Fault" section at the top of the Debug tab,
+what the fault is in a line, and "Show the fault report" opens it wide in
+a tab, where Enter on the stacked PC opens its source and disassembly.
+Against QEMU: Cortex-M3 (mps2-an385) UsageFaults, bus faults, a
+MemManage fault and a HardFault escalated, on the main stack and the
+process stack; a Cortex-M4 with its FPU frame (mps2-an386); a Cortex-M33
+(mps2-an505, ARMv8-M); a Cortex-M0 with no fault status registers
+(microbit); RISC-V (sifive_e) access faults and illegal instructions.
+Each firmware's handler spins, and the session is paused there (F6), as
+one looks at a board that has hung. Skipped, saying why, where QEMU, a
+toolchain or a gdb that speaks DAP (14 or later, built with Python) is
+not installed.
+"""
+
+import glob
+import os
+import re
+import shutil
+import subprocess
+
+REAL_HOME = os.environ.get("HOME", "")
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+
+
+def dap_gdb(arch, *names):
+    """The first of these gdbs built for arch and with Python."""
+    for g in names:
+        p = shutil.which(g)
+        if not p:
+            continue
+        try:
+            out = subprocess.run([p, "-q", "-batch", "-ex", "set architecture " + arch, "-ex", "python print(41 + 1)"], capture_output=True, text=True, timeout=60).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if out.strip().split("\n")[-1:] == ["42"]:
+            return p
+    return None
+
+
+def setup(t):
+    """The project (fw/), blit's environment for it."""
+    t.init(INIT)
+    t.env["HOME"] = t.path("home")
+    t.env["REPLAY_HOLD"] = t.path("hold")
+    os.makedirs(t.path("home"), exist_ok=True)
+    os.makedirs(t.path("hold"), exist_ok=True)
+    os.makedirs(t.path("fw/.blit"), exist_ok=True)
+    return t.path("fw")
+
+
+def board(t, machine, gdb=None):
+    """The run configuration "fw", its program fw.elf, QEMU's MACHINE."""
+    g = ', "gdb": "%s"' % gdb if gdb else ""
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "fw.elf", "board": { "chip": "%s", "debug": { "preset": "qemu"%s } } } ] }\n' % (machine, g))
+
+
+def said(b, script):
+    """What a script printed: the lines since the last command, then its own."""
+    a = b._send({"script": script})
+    if "error" in a:
+        raise RuntimeError(a["error"])
+    return a.get("log", []) + a.get("out", [])
+
+
+def go(b):
+    """F5 to main, on into the fault, paused in its handler (F6). The
+    firmware reaches its handler as soon as it runs on, but when is QEMU's
+    to say: it is paused until it is there (debugfault, unprinted, says
+    "no fault" while it is not), and let run on again each time it is not."""
+    out = said(b, "key:F5;debugwait:stopped;key:F5;debugwait:answers")
+    for _ in range(200):
+        out += said(b, "key:F6;debugwait:stopped")
+        if b.last("debugfault") != "no fault":
+            break
+        out += said(b, "key:F5;debugwait:answers")
+    return out
+
+
+def end_left(t):
+    """What a session left running (QEMU, gdb: their command lines name the
+    test's folder), ended by its pids."""
+    out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
+    for l in out.splitlines():
+        pid, _, cmd = l.strip().partition(" ")
+        if t.dir + "/" in cmd and int(pid) != os.getpid():
+            try:
+                os.kill(int(pid), 9)
+            except ProcessLookupError:
+                pass
+
+
+def run(t, src, *steps):
+    """The lines a run printed, joined by " ;; " (each step a script, or go).
+    What the compiler's code decides (where the code is and the stack, what
+    the registers held) is written #: the source lines the stacked PC and LR
+    are at, and every word of the status registers, are what is checked."""
+    p = t.path("fw")
+    b = t.blit(p + "/" + src, size="1600x900", cwd=p)
+    try:
+        out = list(b.started) + said(b, "workdir:" + p)
+        for s in steps:
+            out += go(b) if s is go else said(b, s)
+    finally:
+        b.close()
+        end_left(t)
+    lines = []
+    for l in out:
+        l = l.replace(t.dir, "@").replace("\t", " ")
+        l = re.sub(r"(stacked PC|mepc|stacked at|SP before)( +)0x[0-9a-f]{8}", r"\1\2#", l)
+        l = re.sub(r"(R0|R1|R2|R3|R12|LR|PC|xPSR|mepc|mtvec) ( *)0x[0-9a-f]{8}", r"\1 \2#", l)
+        l = re.sub(r"; a word of padding above( / +| )the frame", "", l)
+        l = re.sub(r"^0x[0-9a-f]+ ", "# ", l)
+        lines.append(l)
+    return " ;; ".join(lines)
+
+
+FAULT = ("debugfault;key:shift+F5;debugwait:idle",)
+REPORT = ("debugfault;debugfault:report;key:shift+F5;debugwait:idle",)
+
+
+def arm(t):
+    cc = shutil.which("arm-none-eabi-gcc") or next(iter(sorted(glob.glob(REAL_HOME + "/.local/opt/arm-gnu-toolchain-*/bin/arm-none-eabi-gcc"))[-1:]), None)
+    if not cc:
+        t.skip("no arm-none-eabi-gcc (Arm's GNU toolchain)")
+    if not shutil.which("qemu-system-arm"):
+        t.skip("no qemu-system-arm (QEMU)")
+    gdb = dap_gdb("arm", "arm-none-eabi-gdb", "gdb-multiarch", "gdb")
+    if not gdb:
+        t.skip("no arm-none-eabi-gdb, gdb-multiarch or gdb built for Arm with Python (gdb -i dap needs it)")
+    p = setup(t)
+    shutil.copy(os.path.join(t.here, "faults/cm.c"), p)
+
+    def fw(mode, cpu, ld, flags=()):
+        """fw.elf built."""
+        r = subprocess.run([cc, "-mcpu=" + cpu, "-mthumb", "-g", "-O0", "-nostdlib", "-Wl,--no-warn-rwx-segments", "-T", os.path.join(t.here, ld), "-DMODE=%d" % mode] + list(flags) + ["-o", "fw.elf", "cm.c"], cwd=p)
+        if r.returncode != 0:
+            raise RuntimeError("cm.c did not build (MODE=%d, %s)" % (mode, cpu))
+
+    return gdb, fw
+
+
+def test_cortex_m3(t):
+    gdb, fw = arm(t)
+    board(t, "mps2-an385", gdb)
+    fw(1, "cortex-m3", "boards/cm.ld")
+    t.check(
+        "Cortex-M3, UDF: a UsageFault, UNDEFINSTR, on the main stack; the report",
+        run(t, "cm.c", go, *REPORT),
+        "UsageFault: UNDEFINSTR, undefined instruction; main stack (MSP); no FPU frame; stacked PC # in cm.c:32 ;; UsageFault: UNDEFINSTR, undefined instruction  (Cortex-M3 r0p1) | Fault status | CFSR        0x00010000 | UNDEFINSTR (UsageFault): undefined instruction | HFSR        0x00000000  none set | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x00000000  not valid (BFARVALID is clear) | AFSR        0x00000000  the implementation's own | Exception return | EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words) | stacked at # (MSP at the exception's entry) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:67 | PC          #  motor_step, cm.c:32 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
+    )
+    # (The Debug tab's section; "Show the fault report"; Enter on its stacked
+    # PC: the faulting frame chosen, its source in front, its instruction in
+    # the disassembly beside it.)
+    t.check(
+        "the Fault section, the report's tab, Enter on the stacked PC",
+        run(t, "cm.c", go, "debugpanel;debugrows:Fault:4;debugpick:fault;tabsdump;debugfaultline:PC;key:Return;debugwait:answers;views;debugdisasm;debugrows:Call stack:4;key:shift+F5;debugwait:idle;debugfault"),
+        "Fault | UsageFault: UNDEFINSTR, | undefined instruction; main | stack (MSP); no FPU frame; ;; cm.c | Fault report ;; views: [cm.c#1 31:0     __asm volatile(\"udf #0\");]< ;; #  udf #0 ;; Call stack 4 | UsageFault_Handler cm.c:20 | <signal handler called> | ▸ motor_step cm.c:32 ;; no fault",
+    )
+    # (Not at a fault: nothing said.)
+    t.check("stopped at main: no fault", run(t, "cm.c", "key:F5;debugwait:stopped;debugfault;debugpanel;debugrows:Fault:2;key:shift+F5;debugwait:idle"), "no fault ;; no Fault")
+    # (A breakpoint in the handler, rather than a pause: the same.)
+    t.check(
+        "stopped at a breakpoint in the handler",
+        run(t, "cm.c", "break:20;key:F5;debugwait:stopped;key:F5;debugwait:stopped;debugdump;debugfault;key:shift+F5;debugwait:idle"),
+        "stopped (breakpoint); stack: UsageFault_Handler@20 <signal handler called>; vars: ;; UsageFault: UNDEFINSTR, undefined instruction; main stack (MSP); no FPU frame; stacked PC # in cm.c:32",
+    )
+
+    fw(1, "cortex-m3", "boards/cm.ld", ["-DPSP"])
+    t.check(
+        "UDF in thread mode on the process stack",
+        run(t, "cm.c", go, *REPORT),
+        "UsageFault: UNDEFINSTR, undefined instruction; thread stack (PSP); no FPU frame; stacked PC # in cm.c:32 ;; UsageFault: UNDEFINSTR, undefined instruction  (Cortex-M3 r0p1) | Fault status | CFSR        0x00010000 | UNDEFINSTR (UsageFault): undefined instruction | HFSR        0x00000000  none set | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x00000000  not valid (BFARVALID is clear) | AFSR        0x00000000  the implementation's own | Exception return | EXC_RETURN  0xfffffffd  thread mode, process stack (PSP), no FPU frame (8 words) | stacked at # (PSP) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:67 | PC          #  motor_step, cm.c:32 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
+    )
+    fw(2, "cortex-m3", "boards/cm.ld")
+    t.check("divide by zero (CCR.DIV_0_TRP): DIVBYZERO", run(t, "cm.c", go, *FAULT), "UsageFault: DIVBYZERO, divide by zero; main stack (MSP); no FPU frame; stacked PC # in cm.c:34")
+    fw(3, "cortex-m3", "boards/cm.ld")
+    t.check(
+        "a load from an unmapped address: a precise BusFault, BFAR valid",
+        run(t, "cm.c", go, *REPORT),
+        "BusFault: PRECISERR, precise data bus error at 0x5ff00000; main stack (MSP); no FPU frame; stacked PC # in cm.c:36 ;; BusFault: PRECISERR, precise data bus error at 0x5ff00000  (Cortex-M3 r0p1) | Fault status | CFSR        0x00008200 | PRECISERR (BusFault): precise data bus error: the stacked PC is the instruction that faulted | BFARVALID: BFAR holds the address that faulted | HFSR        0x00000000  none set | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x5ff00000  the address of the bus fault | AFSR        0x00000000  the implementation's own | Exception return | EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words) | stacked at # (MSP at the exception's entry) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:67 | PC          #  motor_step, cm.c:36 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
+    )
+    # (The report's tab laid out for its split: its long lines broken between
+    # words, a register's under its words; laid out again, wider, when the
+    # side panel goes.)
+    t.check(
+        "the report's lines fit its split, and fit it again when it widens",
+        run(t, "cm.c", go, "debugpick:fault;frame;lsptext;command:Show or hide the side panel;frame;lsptext;key:shift+F5;debugwait:idle"),
+        "BusFault: PRECISERR, precise data bus error at 0x5ff00000 /   (Cortex-M3 r0p1) /  / Fault status /   CFSR        0x00008200 /       PRECISERR (BusFault): precise data bus error: the stacked /         PC is the instruction that faulted /       BFARVALID: BFAR holds the address that faulted /   HFSR        0x00000000  none set /   MMFAR       0x00000000  not valid (MMARVALID is clear) /   BFAR        0x5ff00000  the address of the bus fault /   AFSR        0x00000000  the implementation's own /  / Exception return /   EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU /                           frame (8 words) /   stacked at # (MSP at the exception's entry) /  / Stacked frame /   R0          # /   R1          # /   R2          # /   R3          # /   R12         # /   LR          #  main, cm.c:67 /   PC          #  motor_step, cm.c:36 /   xPSR        #  thread mode /   SP before   #  the stack pointer before the /                           exception ;; BusFault: PRECISERR, precise data bus error at 0x5ff00000  (Cortex-M3 r0p1) /  / Fault status /   CFSR        0x00008200 /       PRECISERR (BusFault): precise data bus error: the stacked PC is the instruction that /         faulted /       BFARVALID: BFAR holds the address that faulted /   HFSR        0x00000000  none set /   MMFAR       0x00000000  not valid (MMARVALID is clear) /   BFAR        0x5ff00000  the address of the bus fault /   AFSR        0x00000000  the implementation's own /  / Exception return /   EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words) /   stacked at # (MSP at the exception's entry) /  / Stacked frame /   R0          # /   R1          # /   R2          # /   R3          # /   R12         # /   LR          #  main, cm.c:67 /   PC          #  motor_step, cm.c:36 /   xPSR        #  thread mode /   SP before   #  the stack pointer before the exception",
+    )
+    fw(4, "cortex-m3", "boards/cm.ld")
+    t.check(
+        "a store to an unmapped address: precise on QEMU (a real M3's write buffer makes it imprecise)",
+        run(t, "cm.c", go, *FAULT),
+        "BusFault: PRECISERR, precise data bus error at 0x5ff00000; main stack (MSP); no FPU frame; stacked PC # in cm.c:38",
+    )
+    fw(5, "cortex-m3", "boards/cm.ld")
+    t.check("a load the MPU forbids: MemManage, DACCVIOL, MMFAR valid", run(t, "cm.c", go, *FAULT), "MemManage: DACCVIOL, data access violation at 0x20000100; main stack (MSP); no FPU frame; stacked PC # in cm.c:40")
+    fw(6, "cortex-m3", "boards/cm.ld")
+    t.check(
+        "UDF with the fault handlers off: a HardFault, forced from the UsageFault",
+        run(t, "cm.c", go, *REPORT),
+        "HardFault, forced from UsageFault: UNDEFINSTR, undefined instruction; main stack (MSP); no FPU frame; stacked PC # in cm.c:32 ;; HardFault, forced from UsageFault: UNDEFINSTR, undefined instruction  (Cortex-M3 r0p1) | Fault status | CFSR        0x00010000 | UNDEFINSTR (UsageFault): undefined instruction | HFSR        0x40000000 | FORCED (HardFault): forced: a configurable fault escalated to HardFault (its handler disabled, or no higher in priority than what ran) | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x00000000  not valid (BFARVALID is clear) | AFSR        0x00000000  the implementation's own | Exception return | EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words) | stacked at # (MSP at the exception's entry) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:67 | PC          #  motor_step, cm.c:32 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
+    )
+
+
+def test_cortex_m4(t):
+    gdb, fw = arm(t)
+    board(t, "mps2-an386", gdb)
+    fw(1, "cortex-m4", "boards/cm.ld", ["-mfloat-abi=hard", "-mfpu=fpv4-sp-d16", "-DFPU"])
+    t.check(
+        "Cortex-M4 with its FPU on: the FP state stacked (26 words)",
+        run(t, "cm.c", go, *REPORT),
+        "UsageFault: UNDEFINSTR, undefined instruction; main stack (MSP); FPU frame; stacked PC # in cm.c:32 ;; UsageFault: UNDEFINSTR, undefined instruction  (Cortex-M4 r0p0) | Fault status | CFSR        0x00010000 | UNDEFINSTR (UsageFault): undefined instruction | HFSR        0x00000000  none set | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x00000000  not valid (BFARVALID is clear) | AFSR        0x00000000  the implementation's own | Exception return | EXC_RETURN  0xffffffe9  thread mode, main stack (MSP), FPU frame (26 words) | stacked at # (MSP at the exception's entry) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:67 | PC          #  motor_step, cm.c:32 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
+    )
+
+
+def test_cortex_m33(t):
+    gdb, fw = arm(t)
+    board(t, "mps2-an505", gdb)
+    fw(1, "cortex-m33", "faults/an505.ld")
+    t.check(
+        "Cortex-M33 (ARMv8-M, secure): EXC_RETURN's secure stack, SFSR read",
+        run(t, "cm.c", go, *REPORT),
+        "UsageFault: UNDEFINSTR, undefined instruction; main stack (MSP); no FPU frame; stacked PC # in cm.c:32 ;; UsageFault: UNDEFINSTR, undefined instruction  (Cortex-M33 r0p3) | Fault status | CFSR        0x00010000 | UNDEFINSTR (UsageFault): undefined instruction | HFSR        0x00000000  none set | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x00000000  not valid (BFARVALID is clear) | AFSR        0x00000000  the implementation's own | SFSR        0x00000000  none set | SFAR        0x00000000  not valid (SFARVALID is clear) | Exception return | EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words); secure stack, secure exception | stacked at # (MSP at the exception's entry) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:67 | PC          #  motor_step, cm.c:32 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
+    )
+
+
+def test_cortex_m0(t):
+    gdb, fw = arm(t)
+    board(t, "microbit", gdb)
+    fw(6, "cortex-m0", "faults/microbit.ld")
+    t.check(
+        "Cortex-M0: a HardFault, no fault status registers, the stacked frame",
+        run(t, "cm.c", go, *REPORT),
+        "HardFault (Cortex-M0: no fault status registers); main stack (MSP); no FPU frame; stacked PC # in cm.c:32 ;; HardFault  (Cortex-M0 r0p0: no fault status registers) | Fault status | ARMv6-M and v8-M Baseline have no CFSR, HFSR or fault address registers: every fault is a HardFault, and the stacked frame is all there is. | Exception return | EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words) | stacked at # (MSP at the exception's entry) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:67 | PC          #  motor_step, cm.c:32 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
+    )
+
+
+def test_risc_v(t):
+    rvcc = shutil.which("riscv64-elf-gcc") or shutil.which("riscv64-unknown-elf-gcc") or shutil.which("riscv-none-elf-gcc")
+    if not rvcc:
+        t.skip("no riscv64-elf-gcc (nor riscv64-unknown-elf-gcc, riscv-none-elf-gcc)")
+    if not shutil.which("qemu-system-riscv32"):
+        t.skip("no qemu-system-riscv32 (QEMU)")
+    rvgdb = dap_gdb("riscv:rv32", "riscv64-elf-gdb", "riscv64-unknown-elf-gdb", "riscv-none-elf-gdb", "gdb-multiarch", "gdb")
+    if not rvgdb:
+        t.skip("no riscv64-elf-gdb (nor riscv64-unknown-elf-gdb, riscv-none-elf-gdb, gdb-multiarch, a gdb built for RISC-V) built with Python")
+    p = setup(t)
+    shutil.copy(os.path.join(t.here, "faults/rv.c"), p)
+
+    def rvfw(mode):
+        r = subprocess.run([rvcc, "-march=rv32imac_zicsr", "-mabi=ilp32", "-g", "-O0", "-nostdlib", "-Wl,--no-warn-rwx-segments", "-T", os.path.join(t.here, "faults/sifive_e.ld"), "-DMODE=%d" % mode, "-o", "fw.elf", "rv.c"], cwd=p)
+        if r.returncode != 0:
+            raise RuntimeError("rv.c did not build (MODE=%d)" % mode)
+
+    board(t, "sifive_e", rvgdb)
+    rvfw(1)
+    t.check(
+        "RISC-V, a load from an unmapped address: load access fault, mtval the address",
+        run(t, "rv.c", go, *REPORT),
+        "Load access fault (mcause 5) at 0x60000000 (mtval); mepc # in rv.c:15 ;; Load access fault (mcause 5) | Trap | mcause      0x00000005  exception 5: Load access fault | mepc        #  motor_step, rv.c:15 | mtval       0x60000000  the address that faulted | mtvec       #  trap_handler, rv.c:9 (direct) | mstatus     0x00001800  MPP 3: it was in machine mode",
+    )
+    # (Enter on mepc, which is in no frame of the stack: the ELF's line, and the instruction there.)
+    t.check(
+        "Enter on mepc: its source and its instruction",
+        run(t, "rv.c", go, "debugpick:fault;debugfaultline:mepc;key:Return;debugwait:answers;views;debugdisasm;key:shift+F5;debugwait:idle"),
+        "views: [rv.c#1 14:0     sink = *(volatile u32*)0x60000000;]< ;; #  lw a4,0(a5)",
+    )
+    rvfw(2)
+    t.check("RISC-V, an illegal instruction", run(t, "rv.c", go, *FAULT), "Illegal instruction (mcause 2); mepc # in rv.c:13")
+    t.check("RISC-V stopped at main: no fault", run(t, "rv.c", "key:F5;debugwait:stopped;debugfault;key:shift+F5;debugwait:idle"), "no fault")
+    # (The Variables view's Registers: QEMU cannot read the time and timeh
+    # CSRs, which fails gdb's answer for all of them; the rest are read a
+    # page at a time, and those two said to be unreadable.)
+    got = run(t, "rv.c", "key:F5;debugwait:stopped;debugpanel;debugpick:vars:1;debugwait:answers;debugrows:Variables:200;key:shift+F5;debugwait:idle")
+    rows = []
+    for r in got.split("|"):
+        m = re.match(r"^ ?((zero|mcause|mtvec|time|timeh) .*[^ ]) *$", r)
+        if m:
+            rows.append(m.group(1))
+    t.check(
+        "the Variables view's Registers, two unreadable",
+        " | ".join(rows),
+        "zero = 0  (long) | mtvec = 0  (long) | mcause = 0  (long) | time cannot be read (remote failure reply '14') | timeh cannot be read (remote failure reply '14')",
+    )
+
+
+def test_tables(t):
+    # The reports' tables, for what QEMU cannot make (an imprecise bus fault,
+    # a SecureFault, ESP-IDF's panic frames, an ESP32-S3 stopped by its panic
+    # handler's breakpoint: blit_fault_test beside blit).
+    ft = os.path.join(os.path.dirname(t.binary), "blit_fault_test")
+    if not os.access(ft, os.X_OK):
+        t.skip("no blit_fault_test beside blit (a Debug build makes it)")
+
+    def table(name, want):
+        r = subprocess.run([ft, name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        t.check("table: " + name, " ;; ".join(r.stdout.rstrip("\n").split("\n")) if r.stdout else "", want)
+
+    table(
+        "imprecise",
+        "BusFault: IMPRECISERR, imprecise data bus error; main stack (MSP); no FPU frame; stacked PC 0x08001a40 in motor.c:212 ;; BusFault: IMPRECISERR, imprecise data bus error  (Cortex-M3 r2p1) | Fault status | CFSR        0x00000400 | IMPRECISERR (BusFault): imprecise data bus error: the stacked PC is after the instruction that faulted | HFSR        0x00000000  none set | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x00000000  not valid (BFARVALID is clear) | AFSR        0x00000000  the implementation's own | Exception return | EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words) | stacked at 0x20001fe0 (MSP at the exception's entry) | Stacked frame | R0          0x0000002a | R1          0x40011000 | R2          0x00000000 | R3          0x00000000 | R12         0x00000000 | LR          0x08001b03  main, main.c:30 [->] | PC          0x08001a40  motor_step, motor.c:212 [->] | xPSR        0x21000000  thread mode | SP before   0x20002000  the stack pointer before the exception | Imprecise bus fault | The write buffer let the program run on before the error came back: the store that faulted is before the stacked PC. | Setting ACTLR.DISDEFWBUF (bit 1 of 0xE000E008) turns the write buffer off on Cortex-M3 and M4, which makes such faults precise, at a cost in speed.",
+    )
+    table(
+        "imprecise-disdefwbuf",
+        "BusFault: IMPRECISERR, imprecise data bus error; main stack (MSP); no FPU frame; stacked PC 0x08001a40 in motor.c:212 ;; BusFault: IMPRECISERR, imprecise data bus error  (Cortex-M3 r2p1) | Fault status | CFSR        0x00000400 | IMPRECISERR (BusFault): imprecise data bus error: the stacked PC is after the instruction that faulted | HFSR        0x00000000  none set | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x00000000  not valid (BFARVALID is clear) | AFSR        0x00000000  the implementation's own | Exception return | EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words) | stacked at 0x20001fe0 (MSP at the exception's entry) | Stacked frame | R0          0x0000002a | R1          0x40011000 | R2          0x00000000 | R3          0x00000000 | R12         0x00000000 | LR          0x08001b03  main, main.c:30 [->] | PC          0x08001a40  motor_step, motor.c:212 [->] | xPSR        0x21000000  thread mode | SP before   0x20002000  the stack pointer before the exception | Imprecise bus fault | The write buffer let the program run on before the error came back: the store that faulted is before the stacked PC. | ACTLR.DISDEFWBUF is set already (ACTLR 0x00000002).",
+    )
+    table(
+        "securefault",
+        "SecureFault: INVEP, invalid entry point; thread stack (PSP); no FPU frame; stacked PC 0x10000800 ;; SecureFault: INVEP, invalid entry point  (Cortex-M33 r0p4) | Fault status | CFSR        0x00000000  none set | HFSR        0x00000000  none set | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x00000000  not valid (BFARVALID is clear) | AFSR        0x00000000  the implementation's own | SFSR        0x00000001 | INVEP (SecureFault): invalid entry point: non-secure code called secure code where there is no SG instruction | SFAR        0x00000000  not valid (SFARVALID is clear) | Exception return | EXC_RETURN  0xffffffbd  thread mode, process stack (PSP), no FPU frame (8 words); non-secure stack, secure exception | stacked at 0x20003f00 (PSP) | Stacked frame | R0          0x00000000 | R1          0x00000000 | R2          0x00000000 | R3          0x00000000 | R12         0x00000000 | LR          0x00200101 [->] | PC          0x10000800 [->] | xPSR        0x01000000  thread mode | SP before   0x20003f20  the stack pointer before the exception",
+    )
+    table(
+        "m0-forced",
+        "HardFault (Cortex-M0+: no fault status registers); main stack (MSP); no FPU frame; stacked PC 0x10000410 in motor.c:40 ;; HardFault  (Cortex-M0+ r0p1: no fault status registers) | Fault status | ARMv6-M and v8-M Baseline have no CFSR, HFSR or fault address registers: every fault is a HardFault, and the stacked frame is all there is. | Exception return | EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words) | stacked at 0x20041f08 (MSP at the exception's entry) | Stacked frame | R0          0x00000001 | R1          0x00000002 | R2          0x00000003 | R3          0x00000004 | R12         0x0000000c | LR          0x10000451 [->] | PC          0x10000410  motor_step, motor.c:40 [->] | xPSR        0x01000000  thread mode | SP before   0x20041f28  the stack pointer before the exception",
+    )
+    table(
+        "xtensa-rerun",
+        "StoreProhibited (EXCCAUSE 29), cache attribute does not allow store at 0x00000000 (EXCVADDR); EPC1 0x42009126 in main.c:10 ;; StoreProhibited (EXCCAUSE 29), cache attribute does not allow store | Exception | EXCCAUSE    29  StoreProhibited: cache attribute does not allow store | EPC1        0x42009126  motor_step, main.c:10 [->] | EXCVADDR    0x00000000  the address that faulted | ESP-IDF's panic handler set a breakpoint at the instruction that faulted and returned to it: the core stopped there.",
+    )
+    table("xtensa-user-break", "no fault")
+    table(
+        "xtensa-panic",
+        "LoadProhibited (EXCCAUSE 28), cache attribute does not allow load at 0x00000004 (EXCVADDR); EPC1 0x42009210 in sensor.c:77 ;; LoadProhibited (EXCCAUSE 28), cache attribute does not allow load | Exception | EXCCAUSE    28  LoadProhibited: cache attribute does not allow load | EPC1        0x42009210  read_sensor, sensor.c:77 [->] | EXCVADDR    0x00000004  the address that faulted | A0          0x82009300  returns to 0x42009300 [->] | A1          0x3fc9a1c0  the stack pointer | from ESP-IDF's panic frame at 0x3fc9a0b0",
+    )
+    table(
+        "xtensa-pseudo",
+        "Interrupt wdt timeout on CPU0 (ESP-IDF's cause 5); EPC1 0x42009210 in sensor.c:77 ;; Interrupt wdt timeout on CPU0 (ESP-IDF's cause 5) | Exception | EXCCAUSE    5  written by ESP-IDF's panicHandler | EPC1        0x42009210  read_sensor, sensor.c:77 [->] | EXCVADDR    0x00000000  not about an address for this cause | A0          0x82009300  returns to 0x42009300 [->] | A1          0x3fc9a1c0  the stack pointer | from ESP-IDF's panic frame at 0x3fc9a0b0",
+    )
+    table(
+        "xtensa-entry",
+        "StoreProhibited (EXCCAUSE 29), cache attribute does not allow store at 0x00000000 (EXCVADDR); EPC1 0x42009126 in main.c:10 ;; StoreProhibited (EXCCAUSE 29), cache attribute does not allow store | Exception | EXCCAUSE    29  StoreProhibited: cache attribute does not allow store | EPC1        0x42009126  motor_step, main.c:10 [->] | EXCVADDR    0x00000000  the address that faulted | from the core's registers, in ESP-IDF's panic handler (its frame could not be read here)",
+    )
+    table(
+        "riscv-panic",
+        "Store/AMO access fault (mcause 7); mepc 0x42005d6a in motor.c:12 ;; Store/AMO access fault (mcause 7) | Trap | mcause      0x00000007  exception 7: Store/AMO access fault | mepc        0x42005d6a  motor_step, motor.c:12 [->] | mtval       0x00000000  the address 0, or the core gives none | mtvec       0x40380001  _vector_table (vectored) | mstatus     0x00001880  MPP 3: it was in machine mode | from ESP-IDF's panic frame at 0x3fc8e0a0",
+    )
+    table("riscv-interrupt", "no fault")
+    table(
+        "riscv-rerun",
+        "Load access fault (mcause 5); mepc 0x42005d6a in motor.c:12 ;; Load access fault (mcause 5) | Trap | mcause      0x00000005  exception 5: Load access fault | mepc        0x42005d6a  motor_step, motor.c:12 [->] | mtval       0x00000000  the address 0, or the core gives none | mtvec       0x40380001  (vectored) | ESP-IDF's panic handler had a breakpoint set at the instruction that faulted and returned to it: the core stopped there.",
+    )
+    table("riscv-step", "no fault")

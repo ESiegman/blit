@@ -1,0 +1,201 @@
+"""The file tree and the disk: what another program changes there shown
+without asking, rows chosen with Cmd+click and Shift+click, several
+trashed at once, and rows dragged into a folder, through scripted mouse
+and key events. Each case starts from the same folder, made again.
+
+The tree is printed as its rows, each with where its middle is ("*"
+chosen, ">" selected). The mouse positions are for a 16 x 31 pixel cell
+(the default font at 13 pt on macOS); with another those cases are skipped.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\nblit.opt.git.enabled = false\n"
+
+
+def setup(t):
+    t.init(INIT)
+    t.env["BLIT_TRASH_DIR"] = t.path("bin")
+    return t.path("work")
+
+
+def fresh(t):
+    """work/ with x, y and z, and sub/q.txt; the Trash empty."""
+    shutil.rmtree(t.path("work"), ignore_errors=True)
+    shutil.rmtree(t.path("bin"), ignore_errors=True)
+    os.makedirs(t.path("bin"))
+    for f in "xyz":
+        t.write("work/%s.txt" % f, f + "\n")
+    t.write("work/sub/q.txt", "q\n")
+
+
+def files(root):
+    """The files under a folder, as find . -type f | sort says them."""
+    out = []
+    for d, _, names in os.walk(root):
+        for n in names:
+            p = os.path.join(d, n)
+            if os.path.isfile(p) and not os.path.islink(p):  # (-type f: not a link)
+                out.append("./" + os.path.relpath(p, root))
+    return "".join(f + " " for f in sorted(out))
+
+
+def tree_lines(t, script, env=None):
+    fresh(t)
+    out = t.once("key:cmd+B;panel;%s;treedump" % script, t.path("work/x.txt"), size="1600x900", env=env)
+    return [l for l in out if l.startswith("tree:") or "watchwait" in l]
+
+
+def check(t, name, script, want, disk=None):
+    """The last line the script's "treedump" prints; then, if given, the files on disk afterwards."""
+    out = tree_lines(t, script)
+    got = out[-1] if out else ""
+    on_disk = files(t.path("work"))
+    if t.printing:
+        print("%s\n    %s\n    %s" % (name, got, on_disk))
+        return
+    t.check(name, got, want)
+    if disk:
+        t.check(name + " (on disk)", on_disk, disk)
+
+
+def names(t, name, script, want):
+    """As check, the rows' names only (with any font: these click nothing)."""
+    out = tree_lines(t, script)
+    t.check(name, re.sub(r"@[0-9]*", "", out[-1] if out else ""), want)
+
+
+def test_what_another_program_changes(t):
+    T = setup(t)
+    names(t, "a file another program makes: shown", "lua:os.execute('echo n > %s/new.txt');watchwait" % T, "tree: sub/ new.txt x.txt y.txt z.txt")
+    names(t, "a file another program removes: gone", "lua:os.execute('rm %s/y.txt');watchwait" % T, "tree: sub/ x.txt z.txt")
+    # A tool writing its cache in the project (clangd's index, in .cache/clangd,
+    # for minutes as it builds): not heard at all, so an idle window is left
+    # idle. (The second watchwait hears nothing.)
+    out = tree_lines(t, "lua:os.execute('mkdir -p {T}/.cache/clangd/index');watchwait;lua:os.execute('echo s > {T}/.cache/clangd/index/a.idx');watchwait".format(T=T))
+    got = re.sub(r"@[0-9]*", "", "".join(l + "#" for l in out))
+    t.check("a cache written in the project: not heard", got, "watchwait: nothing heard#tree: .cache/ sub/ x.txt y.txt z.txt#")
+    # (Where the folder's row is, with this font, to open it with a click.)
+    out = [l for l in tree_lines(t, "frame") if l.startswith("tree:")]
+    suby = re.sub(r".* sub/@([0-9]*).*", r"\1", out[-1] if out else "")
+    opened = "click:60,%s;release;panel;" % suby
+    names(t, "a file made in an open folder: shown in it", opened + "lua:os.execute('echo r > %s/sub/r.txt');watchwait" % T, "tree: >sub/ sub/q.txt sub/r.txt x.txt y.txt z.txt")
+    names(
+        t,
+        "an open folder removed and made again: watched again",
+        opened + "lua:os.execute('rm -rf {T}/sub && mkdir {T}/sub');watchwait;lua:os.execute('echo r > {T}/sub/r.txt');watchwait".format(T=T),
+        "tree: >sub/ sub/r.txt x.txt y.txt z.txt",
+    )
+    names(
+        t,
+        "an open folder moved away and another made in its place: that one watched",
+        opened + "lua:os.execute('mv {T}/sub {T}/gone && mkdir {T}/sub');watchwait;lua:os.execute('echo r > {T}/sub/r.txt');watchwait".format(T=T),
+        "tree: gone/ >sub/ sub/r.txt x.txt y.txt z.txt",
+    )
+    # (Linux: more changes than inotify's queue holds while nothing is taken
+    # from it, so that it overflows and what came after is lost.)
+    if os.access("/proc/sys/fs/inotify/max_queued_events", os.R_OK):
+        with open("/proc/sys/fs/inotify/max_queued_events") as f:
+            many = f.read().strip()
+        flood = "cd {T}/sub && seq {n} | xargs touch && seq {n} | xargs rm".format(T=T, n=many)
+        names(t, "inotify's queue overflowing: everything read again", opened + "watchheld:%s && echo n > %s/new.txt;watchwait" % (flood, T), "tree: >sub/ sub/q.txt new.txt x.txt y.txt z.txt")
+        names(
+            t,
+            "and an open folder moved away in what was lost: the one in its place watched",
+            opened + "watchheld:{f} && mv {T}/sub {T}/gone && mkdir {T}/sub;watchwait;lua:os.execute('echo r > {T}/sub/r.txt');watchwait".format(f=flood, T=T),
+            "tree: gone/ >sub/ sub/r.txt x.txt y.txt z.txt",
+        )
+    # (Linux: the desktop's Trash, with where each thing came from in info/,
+    # written as a URL's path is; a name in info/ with nothing in files/ is
+    # taken all the same.)
+    if not t.mac:
+        fresh(t)
+        t.write("work/a%41b.txt", "t\n")
+        t.write("xdg/Trash/info/a%41b.txt.trashinfo", "")
+        t.once("key:cmd+B;panel;%skey:Down;key:Down;key:Delete;panel" % opened, t.path("work/x.txt"), size="1600x900", env={"BLIT_TRASH_DIR": "", "XDG_DATA_HOME": t.path("xdg")})
+        info = [l for l in (open(t.path("xdg/Trash/info/a%41b 2.txt.trashinfo")).read().split("\n") if os.path.exists(t.path("xdg/Trash/info/a%41b 2.txt.trashinfo")) else []) if l.startswith("Path=")]
+        got = files(t.path("xdg/Trash")) + "\n".join(info)
+        t.check("the Trash on Linux", got, "./files/a%%41b 2.txt ./info/a%%41b 2.txt.trashinfo ./info/a%%41b.txt.trashinfo Path=%s/a%%2541b.txt" % T)
+
+
+def test_an_open_file_another_program_writes(t):
+    T = setup(t)
+    fresh(t)
+    out = t.once("key:cmd+B;panel;lua:os.execute('echo changed > %s/x.txt');watchwait;docdump:0" % T, t.path("work/x.txt"), size="1600x900")
+    t.check("the open file another program writes: read again", out[-1] if out else "", "> |changed")
+    # (The new file put in its place, as git and most editors do: one written
+    # over where it is shows through the tab's mapping of it on Linux.)
+    fresh(t)
+    out = [l for l in t.once("key:cmd+B;panel;text:mine ;lua:os.execute('echo changed > {T}/x.new && mv {T}/x.new {T}/x.txt');watchwait;docdump:0".format(T=T), t.path("work/x.txt"), size="1600x900") if l != ""]
+    t.check(
+        "the open file with changes another program writes: kept, and said",
+        "".join(l + "#" for l in out[-2:]),
+        "blit: x.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two)#> mine |x#",
+    )
+    # Written over where it is: the tab's text stays as it was (it is copied at
+    # the first edit; before, the new text showed through on Linux).
+    fresh(t)
+    out = [l for l in t.once("key:cmd+B;panel;text:mine ;lua:os.execute('echo changed > %s/x.txt');watchwait;docdump:0" % T, t.path("work/x.txt"), size="1600x900") if l != ""]
+    t.check("the open file with changes written over where it is: its text kept", out[-1] if out else "", "> mine |x")
+
+
+def cell_or_skip(t):
+    fresh(t)
+    info = subprocess.run([t.binary, "--offscreen", "1600x900", "--info", t.path("work/x.txt")], env=t.env, cwd=t.dir, capture_output=True, text=True).stdout
+    if "cell 16 x 31 px" not in info:
+        t.skip("the cell size here is not the one the mouse positions were written for")
+
+
+def test_rows_chosen_trashed_and_dragged(t):
+    T = setup(t)
+    cell_or_skip(t)
+    check(t, "as it starts", "frame", "tree: sub/@42 x.txt@57 y.txt@73 z.txt@88")
+    check(
+        t,
+        "a file made in an open .github folder: shown (that is not git's own folder)",
+        "lua:os.execute('mkdir {T}/.github');watchwait;click:60,42;release;panel;lua:os.execute('echo w > {T}/.github/ci.yml');watchwait".format(T=T),
+        "tree: >.github/@42 .github/ci.yml@57 sub/@73 x.txt@88 y.txt@104 z.txt@119",
+    )
+    check(t, "Cmd+click: one more chosen", "click:60,57;release;click:60,88,1,cmd;release", "tree: sub/@42 *x.txt@57 y.txt@73 >*z.txt@88")
+    check(t, "Cmd+click on one chosen: not any more", "click:60,57;release;click:60,88,1,cmd;release;click:60,57,1,cmd;release", "tree: sub/@42 x.txt@57 y.txt@73 >z.txt@88")
+    check(t, "Shift+click: the rows from the selected one", "click:60,57;release;click:60,88,1,shift;release", "tree: sub/@42 *x.txt@57 *y.txt@73 >*z.txt@88")
+    check(t, "a plain click: one again", "click:60,57;release;click:60,88,1,shift;release;click:60,42;release", "tree: >sub/@42 x.txt@57 y.txt@73 z.txt@88")
+    check(t, "two chosen, trashed together", "click:60,57;release;click:60,88,1,cmd;release;key:cmd+Backspace;panel", "tree: sub/@42 y.txt@57", "./sub/q.txt ./y.txt ")
+    check(t, "a file dragged onto a folder: moved into it", "click:60,73;drag:70,60;drag:60,42;release;panel", "tree: sub/@42 x.txt@57 z.txt@73", "./sub/q.txt ./sub/y.txt ./x.txt ./z.txt ")
+    check(t, "the chosen ones dragged onto a folder: all moved", "click:60,57;release;click:60,88,1,cmd;release;click:60,88;drag:70,70;drag:60,42;release;panel", "tree: sub/@42 y.txt@57", "./sub/q.txt ./sub/x.txt ./sub/z.txt ./y.txt ")
+    check(
+        t,
+        "a file dragged onto a folder with a link of its name (to nothing) in it: not put over the link",
+        "lua:os.execute('ln -s nowhere %s/sub/y.txt');watchwait;click:60,73;drag:70,60;drag:60,42;release;panel" % T,
+        "tree: sub/@42 x.txt@57 >y.txt@73 z.txt@88",
+        "./sub/q.txt ./x.txt ./y.txt ./z.txt ",
+    )
+    # (One of three chosen has its name in the folder already: the other two
+    # moved all the same, and one notice says so and why that one was not.)
+    fresh(t)
+    out = t.once("key:cmd+B;panel;lua:os.execute('echo old > %s/sub/y.txt');click:60,57;release;click:60,88,1,shift;release;click:60,88;drag:70,70;drag:60,42;release;panel;treedump" % T, t.path("work/x.txt"), size="1600x900")
+    picked = set()  # (grep -A1 '^blit: \|^tree:': each, and the line after it; "--" between those apart)
+    for i, l in enumerate(out):
+        if l.startswith("blit: ") or l.startswith("tree:"):
+            picked.update(k for k in (i, i + 1) if k < len(out))
+    got, last = "", None
+    for i in sorted(picked):
+        got += ("--#" if last is not None and i != last + 1 else "") + out[i] + "#"
+        last = i
+    disk = files(t.path("work"))
+    if t.printing:
+        print("some of those chosen dragged onto a folder\n    %s\n    %s" % (got, disk))
+    else:
+        t.check("some of those chosen dragged onto a folder: the others moved, and said", got, 'blit: 2 of 3 moved into sub; not moved:#"y.txt" is already in sub#tree: sub/@42 y.txt@57#')
+        t.check("some of those chosen dragged onto a folder: the others moved, and said (on disk)", disk, "./sub/q.txt ./sub/x.txt ./sub/y.txt ./sub/z.txt ./y.txt ")
+    # (A folder, opened, and a file in it chosen with it, the file first.)
+    both = "lua:os.execute('mkdir %s/dest');watchwait;click:60,57;release;panel;click:60,73;release;click:60,57,1,cmd;release" % T
+    check(t, "a folder dragged with a file in it chosen too: the file stays in it", both + ";click:60,73;drag:70,60;drag:60,42;release;panel", "tree: dest/@42 x.txt@57 y.txt@73 z.txt@88", "./dest/sub/q.txt ./x.txt ./y.txt ./z.txt ")
+    check(t, "and trashed together: the same", both + ";key:cmd+Backspace;panel", "tree: dest/@42 x.txt@57 y.txt@73 z.txt@88", "./x.txt ./y.txt ./z.txt ")
+    if not t.printing:
+        t.check("trashed together: in the Trash", files(t.path("bin")), "./sub/q.txt ")
+    check(t, "a file from an open folder dropped below the rows: moved to the top", "click:60,42;release;panel;click:60,57;drag:70,100;drag:60,300;release;panel", "tree: sub/@42 >q.txt@57 x.txt@73 y.txt@88 z.txt@104", "./q.txt ./x.txt ./y.txt ./z.txt ")
+    check(t, "a file dropped in its own folder: nothing", "click:60,57;drag:70,70;drag:60,88;release;panel", "tree: sub/@42 >x.txt@57 y.txt@73 z.txt@88", "./sub/q.txt ./x.txt ./y.txt ./z.txt ")

@@ -1,0 +1,275 @@
+"""Sessions: a project folder opened again brings back what was open in it
+(the tabs and their order, the splits and their sizes, each file's cursor
+and view, the side panel's tab and width, the Build tab's task), through
+the real key and text events, the start screen, `blit DIR` and the box
+that opens folders. Kept in a scratch folder beside the file
+BLIT_RECENT_FILE names, never the real one; files on another machine are
+read through tests/fake-ssh.sh, as tests/remote.sh does.
+
+(A run here ends as a shell run of --script did: by its end, not by a
+quit, so that what it opened is kept only when the script quits.)
+"""
+
+import os
+import re
+import shutil
+
+import drive
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+
+
+def setup(t):
+    """work/ and other/, there/far on "another machine", and where sessions are kept."""
+    t.write("work/long.txt", "".join("line %d\n" % i for i in range(1, 301)))
+    t.write("work/notes.txt", "notes\nsecond line\nthird\n")
+    t.write("work/src/main.cpp", "int main() {}\n")
+    t.write("work/Makefile", "all:\n\techo all\ntest:\n\techo test\n")
+    t.write("other/x.txt", "other\n")
+    t.write("there/far/a.txt", "one\ntwo\nthree\n")
+    t.write("home/.ssh/config", "Host box\n    HostName example.invalid\n")
+    t.init(INIT)
+    t.write("off.lua", INIT + "blit.opt.editor.restore = false\n")
+    t.env["BLIT_SSH"] = os.path.join(t.here, "fake-ssh.sh")
+    t.env["BLIT_FAKE_HOME"] = t.path("there")
+    t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' /bin/sh -i"  # (a shell that is the same everywhere, as tests/term.sh has)
+    # The end of the file: Cmd+Down on a Mac, Ctrl+End elsewhere.
+    return "cmd+Down" if t.mac else "ctrl+End"
+
+
+def plain(got):
+    """(The status bar's icons beside a branch and another machine are the
+    font's, where it has them: the words are what is compared.)"""
+    for icon in ("⎇ ", "⇄ ", " "):
+        got = got.replace(icon, "")
+    return got
+
+
+def check(t, what, got, want):
+    t.check(what, plain(got), want)
+
+
+def lines(t, script, arg=None, init=None, size="1000x700"):
+    """Every line the run printed (the test's folder written ~). The run ends
+    as a shell run did: when the script quits, by that; else by its end,
+    which keeps nothing."""
+    b = t.blit(*([arg] if arg else []), size=size, env={"BLIT_INIT": t.path(init + ".lua")} if init else None)
+    a = b._send({"script": script})
+    if "error" in a:
+        raise drive.Failed(a["error"])
+    try:
+        b.proc.stdin.close()
+    except BrokenPipeError:
+        pass
+    b.proc.wait(timeout=60)
+    return [l.replace(t.dir, "~") for l in b.started + a.get("log", []) + a.get("out", [])]
+
+
+def run(t, script, arg=None, init=None):
+    """What the run printed, its lines joined by " ;; "."""
+    return " ;; ".join(lines(t, script, arg, init))
+
+
+def session_of(t, folder):
+    """The file its session was written in ("" for none)."""
+    s = t.path("sessions")
+    for n in sorted(os.listdir(s)) if os.path.isdir(s) else []:
+        with open(os.path.join(s, n)) as f:
+            if "folder\t" + folder in f.read().split("\n"):
+                return os.path.join(s, n)
+    return ""
+
+
+def kept_lines(t, folder):
+    f = session_of(t, folder)
+    if not f:
+        return []
+    with open(f) as h:
+        return [l.replace(t.dir, "~") for l in h.read().split("\n")[:-1]]
+
+
+def kept(t, folder):
+    """Its session as written, its lines joined."""
+    return " ;; ".join(kept_lines(t, folder))
+
+
+def sessions(t):
+    s = t.path("sessions")
+    return str(len(os.listdir(s)) if os.path.isdir(s) else 0)
+
+
+def left(t, doc_end):
+    """A folder worked in: two splits, the tabs and cursors, a task run, then quit."""
+    W = t.path("work")
+    run(t, "folder:{W};open:{W}/notes.txt;key:Down;key:End;open:{W}/long.txt;key:{e};key:cmd+\\;open:{W}/src/main.cpp;key:Right;key:Right;frame;buildrun:make test;buildwait;quit".format(W=W, e=doc_end))
+
+
+def test_what_is_kept_and_when(t):
+    doc_end = setup(t)
+    W = t.path("work")
+    run(t, "open:%s/notes.txt;quit" % W)
+    check(t, "a file opened, no folder opened to work in: nothing kept", sessions(t), "0")
+    run(t, "folder:{W};open:{W}/notes.txt;key:Down;key:End;open:{W}/long.txt;key:{e};key:cmd+\\;open:{W}/src/main.cpp;key:Right;key:Right;frame".format(W=W, e=doc_end))
+    check(t, "not before it quits", sessions(t), "0")
+    left(t, doc_end)
+    check(
+        t,
+        "on quit: the splits, the tabs in order, the cursors and views, the panel, the Build tab's task",
+        kept(t, W),
+        "blit session 1 ;; folder\t~/work ;; tabs\t3 ;; panel\t0\tFiles\t32 ;; build\tMake\tmake test ;; H\t0.5000 ;; pane\t1\t0 ;; file\t1\t11\t0.00\t0.00\t~/work/notes.txt ;; file\t300\t0\t281.10\t0.00\t~/work/long.txt ;; pane\t0\t1 ;; file\t0\t2\t0.00\t0.00\t~/work/src/main.cpp",
+    )
+
+
+START = "start >n:New file p:New project… o:Open a file… f:Go to file s:Search in files d:Open a folder… r:Connect to a server… c:Settings q:Quit "
+
+
+def test_brought_back(t):
+    doc_end = setup(t)
+    W = t.path("work")
+    left(t, doc_end)
+    check(t, "blit DIR: as it was left", run(t, "frame;dump;statusdump;builddump", W), "H([notes.txt long.txt*]@282 | >[main.cpp*])0.50 ;; src/main.cpp | Ln 1, Col 3 Tabs LF C++ ;; Make: make make all >make test")
+    check(t, "each file's cursor", run(t, "frame;key:cmd+alt+Left;key:cmd+1;frame;statusdump", W), "notes.txt | Ln 2, Col 12 Tabs LF Plain text")
+    check(t, "Recent says what will come back", run(t, "frame;startdump"), START + "1:~/work/(3) 2:~/work/src/main.cpp 3:~/work/long.txt 4:~/work/notes.txt")
+    check(t, "and the start screen's Recent brings it back", run(t, "frame;text:1;frame;dump;startdump"), "H([notes.txt long.txt*]@282 | >[main.cpp*])0.50 ;; no start screen")
+    check(t, "so does the box that opens folders (d)", run(t, "workdir:%s;frame;text:d;text:work;key:Return;key:Return;frame;dump" % t.dir), "H([notes.txt long.txt*]@282 | >[main.cpp*])0.50")
+    check(t, "editor.restore = false: nothing comes back", run(t, "frame;dump", W, init="off"), ">[untitled*]")
+    check(t, "and Recent says nothing of it", run(t, "frame;startdump", init="off"), START + "1:~/work/ 2:~/work/src/main.cpp 3:~/work/long.txt 4:~/work/notes.txt")
+
+
+def test_the_panels_tab_and_width(t):
+    # The panel's tab and width, as kept.
+    doc_end = setup(t)
+    W = t.path("work")
+    left(t, doc_end)
+    f = session_of(t, W)
+    with open(f) as h:
+        text = h.read()
+    with open(f, "w") as h:
+        h.write(re.sub(r"(?m)^panel\t.*", "panel\t1\tBuild\t40", text))
+    got = re.sub(r" ;; build.*", "", run(t, "frame;sessiondump", W))
+    check(t, "the side panel: shown, its tab, its width", got, "blit session 1 ;; folder\t~/work ;; tabs\t3 ;; panel\t1\tBuild\t40")
+
+
+def test_what_is_gone_stays_gone(t):
+    doc_end = setup(t)
+    W = t.path("work")
+    left(t, doc_end)
+    os.rename(t.path("work/notes.txt"), t.path("notes.txt"))
+    check(t, "a file that is gone is left out", run(t, "frame;dump", W), "H([long.txt*]@282 | >[main.cpp*])0.50")
+    os.rename(t.path("work/src/main.cpp"), t.path("main.cpp"))
+    check(t, "a split left with nothing goes", run(t, "frame;dump", W), ">[long.txt*]@282")
+
+
+def test_another_folder_opened(t):
+    # Another folder opened: the last one's session is kept then, and the window is this one's.
+    doc_end = setup(t)
+    W, V = t.path("work"), t.path("other")
+    left(t, doc_end)
+    run(t, "folder:%s;open:%s/x.txt;quit" % (V, V))
+    check(t, "another folder: its tabs in place of the last one's", run(t, "folder:%s;frame;key:cmd+alt+Left;key:Up;folder:%s;frame;dump" % (W, V)), ">[x.txt*]")
+    got = re.sub(r".*(file\t[^;]*long.txt).*", r"\1", kept(t, W))
+    check(t, "and the last one's kept as it was then", got, "file\t299\t0\t281.32\t0.00\t~/work/long.txt")
+    check(t, "a file with changes not saved stays (in the split with the keyboard)", run(t, "folder:%s;frame;key:cmd+alt+Left;text:zz;folder:%s;frame;dump" % (W, V)), ">[x.txt* long.txt]")
+    check(
+        t,
+        "the terminals' split along the bottom stays as it was, its shell still running",
+        run(t, "folder:%s;key:ctrl+`;frame;termwait:$;key:space;text:echo kep''t;key:Return;termwait:kept;folder:%s;frame;dump;key:ctrl+`;frame;termwait:kept;dump" % (V, W)),
+        "H(V(>[notes.txt long.txt*]@282 / [Terminal*])0.70 | [main.cpp*])0.50 ;; H(V([notes.txt long.txt*]@282 / >[Terminal*])0.70 | [main.cpp*])0.50",
+    )
+
+
+def top(got):
+    return re.sub(r".* rows: ([0-9]*)@.*", r"\1", got)
+
+
+def test_a_views_top(t):
+    # A view's top is kept as a line and the part through it, not as rows: a
+    # file that wraps comes back wider with the same line at the top, and one
+    # with blocks folded above its top comes back (its folds open) with that
+    # line at the top. A tab not in front keeps its line too.
+    setup(t)
+    X = t.path("wraps")
+    t.write("wraps/wrapped.md", "".join("Line %d of the file, which goes on with words for long enough that it wraps onto a second row and a third one in a view that is narrow\n" % i for i in range(1, 101)))
+    t.write("wraps/blocks.c", "".join("int f%d() {\n    int a = 1;\n    int b = 2;\n    return a + b;\n}\n" % i for i in range(1, 61)))
+    check(t, "a file that wraps: line 21 at the top, its second row", top(run(t, "folder:%s;open:%s/wrapped.md;line:62;frame;wrapdump;quit" % (X, X))), "21")
+    out = lines(t, "frame;wrapdump", X, size="1600x700")
+    check(t, "brought back wider (fewer rows to a line): line 21 at the top", top(out[-1] if out else ""), "21")
+    run(t, "folder:%s;open:%s/blocks.c;command:Fold every block;line:21;frame;quit" % (X, X))
+    got = re.sub(r".*;; pane[^;]*;; ", "", kept(t, X))
+    check(t, "kept: each tab's top line (the one not in front's too)", got, "file\t0\t0\t20.33\t0.00\t~/wraps/wrapped.md ;; file\t0\t0\t50.00\t0.00\t~/wraps/blocks.c")
+    check(t, "folded above the top, brought back open: line 51 at the top", run(t, "frame;dump", X), ">[wrapped.md blocks.c*]@51")
+    out = lines(t, "frame;key:cmd+1;frame;wrapdump", X, size="1600x700")
+    check(t, "and the tab behind it, wider: line 21 at the top", top(out[-1] if out else ""), "21")
+
+
+def test_one_file_in_two_splits(t):
+    # One file in two splits: both views come back, each where it was.
+    setup(t)
+    W = t.path("work")
+    run(t, "folder:{W};open:{W}/long.txt;key:Down;key:Down;key:cmd+\\;text:long.txt;findwait;key:Return;key:Down;key:Down;key:Down;quit".format(W=W))
+    check(t, "a file two splits showed: two views of it again, each with its own cursor", run(t, "folder:%s;frame;dump;views" % W), "H([long.txt*] | >[long.txt*])0.50 ;; views: [long.txt#3 2:0 line 3] [long.txt#3 5:0 line 6]<")
+
+
+def test_a_notebook(t):
+    # A notebook: its view beside it again, the keyboard on its script.
+    setup(t)
+    W = t.path("work")
+    t.write("work/n.ipynb", '{"cells": [{"cell_type": "code", "execution_count": 1, "metadata": {}, "outputs": [], "source": ["x = 1"]}], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}\n')
+    run(t, "folder:%s;open:%s/n.ipynb;mdwait;quit" % (W, W))
+    check(t, "a notebook: its view beside it again", run(t, "folder:%s;frame;mdwait;dump" % W), "H(>[n.ipynb*] | [Notebook: n.ipynb*])0.50")
+
+
+def test_another_machines_folder(t):
+    # Another machine's folder: its files come back when the connection is up.
+    setup(t)
+    R = "ssh://box%s/far" % t.path("there")
+    run(t, "folder:%s;open:%s/a.txt;remotewait;key:Down;key:Right;quit" % (R, R))
+    check(t, "another machine's: back when it is here, the cursor where it was", run(t, "remotewait;frame;dump;statusdump", R), ">[a.txt*] ;; box a.txt | Ln 2, Col 2 Tabs LF Plain text")
+    os.remove(t.path("there/far/a.txt"))
+    check(t, "and one gone there goes quietly", run(t, "remotewait;frame;dump", R), ">[untitled*]")
+    # An ILA capture's CSV there: its wave tab again (told by its first bytes
+    # again), not its text, nor gone.
+    shutil.copy(os.path.join(t.here, "wave", "ila_windows.csv"), t.path("there/far/cap.csv"))
+    run(t, "folder:%s;open:%s/cap.csv;remotewait;wavewait;quit" % (R, R))
+    got = re.sub(r" ;; >dut.*", "", run(t, "remotewait;frame;wavewait;dump;wavedump", R))
+    check(t, "another machine's ILA capture: its waves again", got, ">[cap.csv*] ;; cap.csv: read, cursor 32, view 0 to 1023, triggers at 32 288 544 800, windows from 256 512 768")
+
+
+def test_breakpoints_and_watches(t):
+    # The breakpoints (with what each waits for: a condition with a backslash
+    # in it, a message), the functions' and the expressions watched: kept, and
+    # back; and another folder's in their place.
+    setup(t)
+    W, V = t.path("work"), t.path("other")
+    C = r'breakif:3;text:s != "\t";key:Return;key:Return;text:x is {x};key:Return'
+    run(t, "folder:%s;open:%s/notes.txt;break:2;%s;command:Break at a function…;key:ctrl+U;text:square;key:Return;debugpanel;debugpick:add;text:x * 100;key:Return;quit" % (W, W, C))
+    got = " ;; ".join(l for l in kept_lines(t, W) if re.match(r"(break|function|watch)\t", l))
+    check(t, "kept: the breakpoints, the functions' and the watches", got, 'break\t1\t\t\t\t~/work/notes.txt ;; break\t2\ts != "\\\\t"\t\tx is {x}\t~/work/notes.txt ;; function\tsquare ;; watch\tx * 100')
+    check(t, "back: as they were", run(t, "debugbreaks;debugdump", W), 'notes.txt:2; notes.txt:3 if s != "\\t" log x is {x}; square() ;; idle; watch: x * 100')
+    run(t, "folder:%s;open:%s/x.txt;break:1;quit" % (V, V))
+    check(t, "another folder's in their place", run(t, "folder:%s;debugbreaks;folder:%s;debugbreaks;debugdump" % (W, V)), 'notes.txt:2; notes.txt:3 if s != "\\t" log x is {x}; square() ;; x.txt:1 ;; idle')
+    # One disabled (Space on it in the Debug tab): kept so, and back so.
+    run(t, "folder:%s;open:%s/notes.txt;break:1;debugpanel;debugpick:breaks:1;debugpanel;key:space;quit" % (W, W))
+    kept_breaks = " ;; ".join(l for l in kept_lines(t, W) if re.match(r"break(off)?\t", l))
+    got = kept_breaks + " ;; " + run(t, "debugbreaks", W)
+    check(
+        t,
+        "a breakpoint disabled: kept so, and back so",
+        got,
+        'breakoff\t0\t\t\t\t~/work/notes.txt ;; break\t1\t\t\t\t~/work/notes.txt ;; break\t2\ts != "\\\\t"\t\tx is {x}\t~/work/notes.txt ;; notes.txt:1 off; notes.txt:2; notes.txt:3 if s != "\\t" log x is {x}; square()',
+    )
+
+
+def test_the_language_chosen(t):
+    # The language chosen for a file from the status bar: kept, and back, in
+    # each split that shows it; a file whose language is its name's keeps none.
+    setup(t)
+    W = t.path("work")
+    t.write("work/link.txt", "SECTIONS { }\n")
+    run(t, "folder:{W};open:{W}/link.txt;frame;statusclick:Plain;text:python;key:Return;key:cmd+\\;open:{W}/notes.txt;quit".format(W=W))
+    check(t, "kept: the language chosen, once for the file", " ;; ".join(l for l in kept_lines(t, W) if l.startswith("lang\t")), "lang\tpython\t~/work/link.txt")
+    got = run(t, "frame;key:cmd+alt+Left;frame;statusdump;lua:print(blit.info(0).language)", W)
+    got = re.sub(r"^.* LF ", "", got, count=1).replace(" (no colours)", "", 1).replace("blit: ", "", 1)  # (whether its grammar is installed is this machine's)
+    check(t, "back: the file is that language again", got, "Python ;; python")
+    run(t, "folder:{W};open:{W}/link.txt;frame;statusclick:Python;text:plain;key:Return;quit".format(W=W))
+    check(t, "plain text chosen is kept too", " ;; ".join(l for l in kept_lines(t, W) if l.startswith("lang\t")), "lang\t-\t~/work/link.txt")

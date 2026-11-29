@@ -1,0 +1,144 @@
+"""The keyboard: the command search (every command, by name or by keys),
+the keys for what had none (moving tabs, resizing splits), and Back and
+Forward through the places jumps started from. Every command is run from
+the search once, each in a run of its own: none may fail or crash.
+"""
+
+import re
+
+import drive
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+MODAL = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
+
+# The keys as the commands' list writes them: a Mac's, or those of a system
+# where Ctrl is the editor's key (README.md, "Keys without Cmd").
+MAC = {
+    "split_keys": "Split to the right (Cmd+\\) Go to the split on the right (Cmd+Option+Right) Move the tab to the split on the right (Cmd+Option+Shift+Right) Make the split wider (Cmd+Ctrl+Right)",
+    "wider": "cmd+ctrl+Right",
+    "panel_typed": "cmd+b",
+    "panel_keys": "Show or hide the side panel (Cmd+B)",
+    "panel_map": "<D-b>",
+    "panel_chord": "Cmd+B",
+    "next_keys": "Go to the next tab (Ctrl+Tab  Cmd+Shift+])",
+}
+OTHER = {
+    "split_keys": "Split to the right (Ctrl+\\) Go to the split on the right (Ctrl+Alt+Right) Move the tab to the split on the right (Ctrl+Alt+Shift+Right) Make the split wider (Alt+Shift+Right)",
+    "wider": "alt+shift+Right",
+    "panel_typed": "ctrl+b",
+    "panel_keys": "Show or hide the side panel (Ctrl+B  Alt+B)",
+    "panel_map": "<C-b>",
+    "panel_chord": "Ctrl+B",
+    "next_keys": "Go to the next tab (Ctrl+Tab  Ctrl+Shift+]  Ctrl+PageDown)",
+}
+
+
+def setup(t):
+    t.write("work/notes.txt", "notes\n")
+    t.write("work/long.txt", "".join("line %d of long\n" % (i + 1) for i in range(60)))
+    t.write("work/short.txt", "one\ntwo\nthe word\n")
+    t.init(INIT)
+    t.write("modal.lua", MODAL)
+    t.env["BLIT_SSH"] = "/usr/bin/false"
+    t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' /bin/sh -i"
+    return MAC if t.mac else OTHER
+
+
+def run(t, script, file=None, modal=False):
+    """The last line the run printed (the test's folder written @); modal: the init.lua with modes."""
+    env = {"BLIT_INIT": t.path("modal.lua")} if modal else None
+    out = t.once("workdir:%s;%s" % (t.path("work"), script), file or t.path("work/notes.txt"), size="1200x700", env=env)
+    return (out[-1] if out else "").replace(t.dir, "@")
+
+
+def test_the_command_search(t):
+    k = setup(t)
+    t.check("the search: commands by name, with their keys, the best first", run(t, "key:cmd+shift+p;text:split right;finddump"), "commands [split right] 4 : >" + k["split_keys"])
+    t.check("keys typed: the command they are", run(t, "key:cmd+shift+p;text:%s;finddump" % k["panel_typed"]), "commands [%s] 1 : >%s" % (k["panel_typed"], k["panel_keys"]))
+    t.check("Option+K, then keys pressed: looked up", run(t, "key:cmd+shift+p;key:alt+K;key:ctrl+Tab;finddump"), "commands [Ctrl+Tab] 1 : >" + k["next_keys"])
+    t.check("and Option+K again: back to typing", run(t, "key:cmd+shift+p;key:alt+K;key:alt+K;text:split right;finddump"), "commands [split right] 4 : >" + k["split_keys"])
+    got = run(t, "key:cmd+shift+p;key:Tab;key:ctrl+Tab;finddump")
+    if got.startswith("commands [] "):
+        got = "nothing looked up"
+    t.check("Tab does not look keys up", got, "nothing looked up")
+
+
+def test_a_mapping_that_takes_a_key(t):
+    # A script's mapping that takes a command's key: keys looked up name it
+    # first, and Enter runs it, as the key would.
+    k = setup(t)
+    mapped = "frame;lua:blit.map('n','%s',function() blit.notify('mine') end, { desc = 'mine' })" % k["panel_map"]
+    named = "commands [%%s] 2 : >Mapping %s (n): mine (%s) %s" % (k["panel_map"], k["panel_chord"], k["panel_keys"])
+    t.check("a mapping that takes a command's key: named first", run(t, mapped + ";key:cmd+shift+p;key:alt+K;key:cmd+B;finddump", modal=True), named % k["panel_chord"])
+    t.check("and the same for its keys typed", run(t, mapped + ";key:cmd+shift+p;text:%s;finddump" % k["panel_typed"], modal=True), named % k["panel_typed"])
+    t.check("Enter on it runs the mapping", run(t, mapped + ";key:cmd+shift+p;key:alt+K;key:cmd+B;key:Return;frame", modal=True), "blit: mine")
+
+
+def test_keys_for_tabs_and_splits(t):
+    k = setup(t)
+    w = t.path("work")
+    t.check("a command run from the search: as its keys would", run(t, "key:cmd+shift+p;text:split below;key:Return;frame;dump"), "V([notes.txt*] / >[untitled*])0.50")
+    t.check("the split wider (two twentieths)", run(t, "key:cmd+\\;key:Escape;keyof:Make the split wider;keyof:Make the split wider;frame;dump"), "H([notes.txt*] | >[untitled*])0.40")
+    t.check("and by its keys", run(t, "key:cmd+\\;key:Escape;key:%s;key:%s;frame;dump" % (k["wider"], k["wider"])), "H([notes.txt*] | >[untitled*])0.40")
+    t.check("no keys are two commands'", run(t, "frame;keyclashes"), "no clashes")
+    t.check("the tab one place left", run(t, "key:cmd+t;key:cmd+t;key:ctrl+shift+pageup;frame;dump"), ">[notes.txt untitled* untitled]")
+    t.check("the tab left with keys a MacBook has (Cmd+Option+Shift+[)", run(t, "open:%s/long.txt;open:%s/short.txt;key:cmd+alt+shift+[;key:cmd+alt+shift+[;frame;dump" % (w, w)), ">[short.txt* notes.txt long.txt]")
+    t.check(
+        "and right (Cmd+Option+Shift+]), and Cmd+Shift+] still goes to the next tab",
+        run(t, "open:%s/long.txt;open:%s/short.txt;key:cmd+1;key:cmd+alt+shift+];frame;dump;key:cmd+shift+];frame;dump" % (w, w)),
+        ">[long.txt notes.txt short.txt*]",
+    )
+    t.check("the tab into a split of its own, and back", run(t, "key:cmd+t;key:cmd+alt+shift+right;frame;dump;key:cmd+alt+shift+left;frame;dump"), ">[notes.txt untitled*]")
+    t.check("the tab to a new split below", run(t, "key:cmd+t;key:cmd+alt+shift+down;frame;dump"), "V([notes.txt*] / >[untitled*])0.50")
+    t.check("a folder chosen by its path", run(t, "key:cmd+shift+o;finddump"), "folder [@/work/] 2 : >./ ../")
+
+
+def test_back_and_forward(t):
+    # Back (Ctrl+-) and forward (Ctrl+Shift+-) through one list of the places
+    # jumps started from: Go to file, Search in files, Vim's G and marks, in
+    # any mode, with no language server.
+    setup(t)
+    long_ = t.path("work/long.txt")
+    to40 = "key:cmd+p;text:long.txt;findwait;key:Return;key:cmd+p;text::40;key:Return"
+    t.check("Go to file and its :line go into the list", run(t, to40 + ";frame;jumpdump"), "notes.txt:1 long.txt:1 >")
+    t.check("Ctrl+- back to where each began, the file before too", run(t, to40 + ";keyof:Go back;keyof:Go back;frame;statusdump"), "notes.txt | Ln 1, Col 1 Tabs LF Plain text")
+    t.check(
+        "Ctrl+Shift+- forward again, to where the walk back began",
+        run(t, to40 + ";keyof:Go back;keyof:Go back;keyof:Go forward;keyof:Go forward;frame;jumpdump;statusdump"),
+        "long.txt | Ln 40, Col 1 Tabs LF Plain text",
+    )
+    t.check("a line found by Search in files, and back", run(t, "key:cmd+shift+f;text:the word;findwait;key:Return;keyof:Go back;frame;statusdump"), "notes.txt | Ln 1, Col 1 Tabs LF Plain text")
+    mark = "vim:G;key:cmd+p;text:short.txt;findwait;key:Return;vim:jjmagg'a"
+    t.check("Vim's long moves go in too: G, a mark", run(t, mark + ";jumpdump", long_, modal=True), "long.txt:1 long.txt:60 short.txt:3 short.txt:1 >")
+    t.check("Ctrl-O walks the same list, across files, and Ctrl-I comes back", run(t, mark + ";vim:<C-o>;vim:<C-o>;vim:<C-o>;vimdump;vim:<C-i>;vim:<C-i>;frame;vimdump", long_, modal=True), "NORMAL |  | 1:1 | one")
+    t.check("Ctrl+- in Insert mode too, which it stays in", run(t, "vim:Ggg;vim:i;keyof:Go back;frame;vimdump", long_, modal=True), "INSERT | -- INSERT -- | 60:1 | line 60 of long")
+    t.check(
+        "and to another file from Insert mode (Vim starts there in Normal mode)",
+        run(t, "vim:G;key:cmd+p;text:short.txt;findwait;key:Return;vim:i;keyof:Go back;frame;vimdump", long_, modal=True),
+        "NORMAL |  | 60:1 | line 60 of long",
+    )
+
+
+def test_every_command(t):
+    # Every command, from the search (Quit and Close the tab end the run; the rest leave it going).
+    setup(t)
+    commands = [re.sub(r";.*", "", l.split("\t")[0]) for l in t.once("commands", size="1200x700")]
+    bad = 0
+    for c in commands:
+        b = t.blit(t.path("work/notes.txt"), size="1200x700")
+        try:
+            out = b("workdir:%s;command:%s;frame;frame;key:Escape;frame" % (t.path("work"), c))
+            b.close()
+            code = b.proc.returncode
+        except drive.Failed as e:
+            out, code = [str(e)], b.proc.poll()
+        if any("command: no" in l for l in out):
+            code = 99
+        if code != 0:
+            print('FAIL: command "%s" (exit %s): %s' % (c, code, "\n".join(out[-2:])))
+            bad += 1
+        t.blits.remove(b)
+    got = "%d commands, %d failed" % (len(commands), bad)
+    if re.fullmatch(r"([6-9][0-9]|[1-9][0-9][0-9]) commands, 0 failed", got):
+        got = "every command runs"
+    t.check("every command runs from the search", got, "every command runs")
