@@ -2366,7 +2366,7 @@ void read_problems_test() {
 
 // The VCD reader (wave.hpp) on real dumps (tests/wave) mangled at random
 // and fed in pieces cut anywhere: it never fails, its lanes' times never go
-// back, and a lane's columns add up to its changes. (tests/wave.sh checks
+// back, and a lane's columns add up to its changes. (tests/drive/wave.py checks
 // what it reads.)
 void wave_test(int seeds) {
 #if defined(BLIT_PROFILE_DATA)

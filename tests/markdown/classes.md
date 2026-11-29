@@ -1,7 +1,7 @@
 # Classes and entities
 
 Class diagrams and entity relationship diagrams the preview lays out
-(tests/markdown.sh checks that nothing in them is over anything else).
+(tests/drive/markdown.py checks that nothing in them is over anything else).
 
 ```mermaid
 classDiagram

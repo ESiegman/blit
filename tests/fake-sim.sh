@@ -1,5 +1,5 @@
 #!/bin/sh
-# Stands in for a simulator in the tests (tests/simrun.sh), as
+# Stands in for a simulator in the tests (tests/drive/simrun.py), as
 # tests/replay.sh stands in for a flashing tool: run as NAME (verilator,
 # iverilog, vvp, sby, or the program Verilator built), it writes the tool's
 # real output that the test chose for this run, then the files the tool

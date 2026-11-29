@@ -1,6 +1,6 @@
 # Layouts
 
-Flowcharts and state diagrams the preview lays out (tests/markdown.sh
+Flowcharts and state diagrams the preview lays out (tests/drive/markdown.py
 checks that nothing in them is over anything else).
 
 ```mermaid
