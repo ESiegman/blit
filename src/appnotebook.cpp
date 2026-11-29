@@ -513,6 +513,18 @@ void App::nb_forget(const Doc& d) {
     d.nb->waiting.clear();
 }
 
+// For the tests: until no notebook has a kernel, each that ended (its
+// machine lost it, say) heard of and said; 30 s at most.
+bool App::nb_kernel_end_wait() {
+    return settle_until(
+        [&] {
+            for (Doc* d : open_docs())
+                if (d->nb && d->nb->kernel) return false;
+            return true;
+        },
+        30'000);
+}
+
 // For the tests: until no notebook's kernel is running a cell or has one
 // waiting, and each has said it is ready (or, `started`, until a cell is
 // running and has given an output); 30 s at most. False: it did not come to that.

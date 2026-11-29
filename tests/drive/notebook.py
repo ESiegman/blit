@@ -1,0 +1,728 @@
+"""A notebook's view: opened beside the script of its cells (from the
+command line too), its cells drawn as Jupyter shows them, each kind of
+output (text, stderr, a DataFrame's table, pictures, Markdown, JSON,
+LaTeX, an error's traceback in colour), a long one cut; following the
+script's cursor, a click taking the cursor to a cell; Cmd+Shift+V; a
+cell changed since it ran; outputs given as a kernel would, shown and
+saved; and broken notebooks. Cells run in the notebook's kernel (plain
+Python, and IPython where python3 has it): their outputs shown as they
+come and saved, an error, an interrupt, a restart, run all, a kernel
+that cannot start, and no process left behind.
+"""
+
+import base64
+import json
+import os
+import re
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import time
+import zlib
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import drive  # noqa: E402
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+SIZE = "2400x1500"
+
+
+def J(lines, sep="|"):
+    return "".join(l + sep for l in lines)
+
+
+def rs(lines):
+    """Their trailing spaces gone (sed 's/ *$//')."""
+    return [re.sub(r" *$", "", l) for l in lines]
+
+
+def grep(lines, pat):
+    return [l for l in lines if re.search(pat, l)]
+
+
+def grepv(lines, pat):
+    return [l for l in lines if not re.search(pat, l)]
+
+
+def setup(t):
+    """python3 (to write the notebooks with, as the shell suite did; the kernels' too), and blit's settings."""
+    t.tool("python3")
+    t.init(INIT)
+    t.close = "cmd+W" if t.mac else "ctrl+F4"
+
+
+def once(t, script, *files, env=None):
+    return t.once(script, *files, size=SIZE, env=env)
+
+
+def src(s):
+    return [l + "\n" for l in s.split("\n")[:-1]] + [s.split("\n")[-1]]
+
+
+def write_json(path, nb, pretty=True):
+    with open(path, "w") as f:
+        if pretty:
+            json.dump(nb, f, indent=1, sort_keys=True)
+        else:
+            json.dump(nb, f)
+
+
+def make(path):
+    """A notebook with an output of each kind (a picture made here: a PNG's bytes)."""
+
+    def png(w, h):
+        raw = b"".join(b"\x00" + bytes([200, 40, 40]) * w for _ in range(h))
+
+        def chunk(tag, d):
+            return struct.pack(">I", len(d)) + tag + d + struct.pack(">I", zlib.crc32(tag + d) & 0xFFFFFFFF)
+
+        return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+
+    def code(n, s, outputs):
+        return {"cell_type": "code", "execution_count": n, "metadata": {}, "outputs": outputs, "source": src(s)}
+
+    table = (
+        '<div><style scoped>.dataframe { x: y; }</style><table border="1" class="dataframe"><thead><tr style="text-align: right;">'
+        "<th></th><th>planet</th><th>moons</th></tr></thead><tbody><tr><th>0</th><td>Earth &amp; Moon</td><td>1</td></tr>"
+        "<tr><th>1</th><td>Mars</td><td>2</td></tr></tbody></table><p>2 rows</p></div>"
+    )
+    tb = [
+        "\u001b[0;31mZeroDivisionError\u001b[0m   Traceback (most recent call last)",
+        "Cell \u001b[0;32mIn[6], line 1\u001b[0m\n\u001b[0;32m----> 1\u001b[0m \u001b[38;5;241m1\u001b[39m\u001b[38;5;241m/\u001b[39m\u001b[38;5;241m0\u001b[39m",
+        "\u001b[0;31mZeroDivisionError\u001b[0m: division by zero",
+    ]
+    cells = [
+        {"cell_type": "markdown", "metadata": {}, "source": src("# Orbits\n\nThe **planets**.")},
+        code(1, "print('hello')", [{"name": "stdout", "output_type": "stream", "text": ["hel", "lo\n"]}, {"name": "stderr", "output_type": "stream", "text": "careful\n"}]),
+        code(2, "df", [{"data": {"text/html": table, "text/plain": "   planet"}, "execution_count": 2, "metadata": {}, "output_type": "execute_result"}]),
+        code(3, "plot()", [{"data": {"image/png": base64.b64encode(png(64, 32)).decode(), "text/plain": "<Figure size 64x32>"}, "metadata": {}, "output_type": "display_data"}]),
+        code(
+            4,
+            "show()",
+            [
+                {"data": {"text/markdown": "**bold** words", "text/plain": "md"}, "metadata": {}, "output_type": "display_data"},
+                {"data": {"application/json": {"name": "Earth", "moons": [1]}, "text/plain": "js"}, "metadata": {}, "output_type": "display_data"},
+                {"data": {"text/latex": "$E = mc^2$", "text/plain": "latex"}, "metadata": {}, "output_type": "display_data"},
+                {"data": {"text/plain": "42"}, "execution_count": 4, "metadata": {}, "output_type": "execute_result"},
+            ],
+        ),
+        code(
+            5,
+            "logo()",
+            [{"data": {"image/svg+xml": '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="#4c9be8"/></svg>', "text/plain": "<SVG logo>"}, "metadata": {}, "output_type": "display_data"}],
+        ),
+        code(6, "1/0", [{"ename": "ZeroDivisionError", "evalue": "division by zero", "output_type": "error", "traceback": tb}]),
+        code(7, "loop()", [{"name": "stdout", "output_type": "stream", "text": "".join("step %d\n" % i for i in range(100))}]),
+        {"cell_type": "raw", "metadata": {}, "source": src("as it is")},
+        code(None, "x = 1", []),
+    ]
+    write_json(path, {"cells": cells, "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+
+
+def make_run(path):
+    """A notebook to run."""
+
+    def code(s):
+        return {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": src(s)}
+
+    cells = [
+        {"cell_type": "markdown", "metadata": {}, "source": src("# Running")},
+        code("x = 21\nprint('half of', x * 2)\nx * 2"),
+        code("import sys\nprint('careful', file=sys.stderr)\n1/0"),
+        code("y = x + 1\ny"),
+    ]
+    write_json(path, {"cells": cells, "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+
+
+def view(t, script):
+    """The notebook's view as nbview gives it (rows as "line: text"), its trailing spaces gone."""
+    return rs(once(t, "open:%s;mdwait;imagewait;mdwait;%s;nbview" % (t.path("n.ipynb"), script)))
+
+
+def two(s):
+    """A shell's "${got% *}" and "${got#* }": up to the last space, and after the first."""
+    if " " not in s:
+        return s, s
+    return s[: s.rfind(" ")], s[s.find(" ") + 1 :]
+
+
+def coloured(lines, pat):
+    """The two colours sed's pattern takes from the lines, "coloured" when there are two and they differ."""
+    got = "\n".join(m.group(1) + " " + m.group(2) for m in (re.match(pat, l) for l in lines) if m)
+    a, b = two(got)
+    return "coloured" if got and a != b else got
+
+
+def alive(*pids):
+    """kill -0 on each: "alive PID " for each still there, then "gone"."""
+    out = ""
+    for p in pids:
+        try:
+            os.kill(int(p), 0)
+            out += "alive %s " % p
+        except (OSError, ValueError):
+            pass
+    return out + "gone"
+
+
+def gone(*pids):
+    """Waited for (each ended, or the limit): what alive says then."""
+    drive.wait_for(lambda: alive(*pids) == "gone", seconds=10)
+    return alive(*pids)
+
+
+def pid_of(lines):
+    for l in lines:
+        m = re.match(r"^python pid ([0-9]*) idle$", l)
+        if m:
+            return m.group(1)
+    return ""
+
+
+def test_opened(t):
+    # Opened: the script, and beside it the view (the keyboard on the script).
+    setup(t)
+    make(t.path("n.ipynb"))
+    out = once(t, "open:%s;mdwait;dump" % t.path("n.ipynb"))
+    t.check("opened: the script, and the notebook beside it", out[-1] if out else "", "H(>[n.ipynb*] | [Notebook: n.ipynb*])0.50")
+    # From the command line too: the script of its cells, not its JSON.
+    out = once(t, "mdwait;dump;lsptext;nbview", t.path("n.ipynb"))
+    got = "\n".join(re.sub(r" *$", "", l[:50]) for k, l in enumerate(out) if k in (0, 1, 3))
+    t.check("from the command line: the script of its cells, and the notebook beside it", got, "H(>[n.ipynb*] | [Notebook: n.ipynb*])0.50\n# %% [markdown] / # # Orbits / # / # The **planets\n2:         Orbits")
+
+
+def test_what_it_draws(t):
+    # What it draws (each row as the script's line it is of, and its text).
+    setup(t)
+    make(t.path("n.ipynb"))
+    al = view(t, "")
+    got = J(re.sub(r"^[0-9]*: *", "", l) for l in grep(al, r"In \[|Out\["))
+    t.check(
+        "code cells with In [n]: beside them, a result's Out[n]:",
+        got,
+        "In [1]:  print('hello')|In [2]:  df|Out[2]: ┌───┬──────────────┬───────┐|In [3]:  plot()|In [4]:  show()|Out[4]: 42|In [5]:  logo()|In [6]:  1/0|In [7]:  loop()|In [ ]:  x = 1|",
+    )
+    rows = [re.sub(r" +", " ", l) for l in grepv(grepv(grep(al, r"^(2|4|7|10): "), "━"), r"In \[")]
+    t.check(
+        "Markdown drawn; a stream written in parts, one text; stderr; a DataFrame as a table",
+        J(grepv(rows, r": *$")),
+        "2: Orbits|4: The planets.|7: hello|7: careful|10: Out[2]: ┌───┬──────────────┬───────┐|10: │ │ planet │ moons │|10: ├───┼──────────────┼───────┤|10: │ 0 │ Earth & Moon │ 1 │|10: │ 1 │ Mars │ 2 │|10: └───┴──────────────┴───────┘|10: 2 rows|",
+    )
+    rows = [re.sub(r"^[0-9]*: *", "", l) for l in grepv(grep(al, r"^(13|16): "), r"In \[")]
+    got = re.sub(r"nb-[0-9a-f]*\.png [0-9]*x[0-9]*", "nb-HASH.png", J(l for l in rows if l), count=1)
+    t.check("a picture shown from blit's cache; Markdown, JSON indented, LaTeX's math as text", got, 'picture: nb-HASH.png|bold words|{|"moons": [|1|],|"name": "Earth"|}|E = mc²|Out[4]: 42|')
+    pics = t.path("cache", "pictures")
+    names = sorted(os.listdir(pics)) if os.path.isdir(pics) else []
+    t.check("the picture written once, named by what is in it", str(sum(1 for n in names if re.match(r"^nb-[0-9a-f]*\.png$", n))), "1")
+    # Pictures not shown for 30 days go from the cache (the next time one is
+    # kept); one shown has its time set again, one newer stays.
+    old = time.mktime((2020, 1, 1, 0, 0, 0, 0, 0, -1))
+    shown = [n for n in names if re.match(r"^nb-[0-9a-f]*\.png$", n)]
+    for n in shown:
+        os.utime(os.path.join(pics, n), (old, old))
+    aa = t.write("cache/pictures/nb-00000000000000aa.png", "x")
+    os.utime(aa, (old, old))
+    t.write("cache/pictures/nb-00000000000000bb.png", "x")
+    once(t, "open:%s;mdwait;imagewait" % t.path("n.ipynb"))
+    names = os.listdir(pics)
+    now = time.time()
+    stale = sum(1 for n in names if n.startswith("nb-") and (now - os.path.getmtime(os.path.join(pics, n))) // 86400 > 29)
+    got = "%d %d" % (sum(1 for n in names if n.startswith("nb-")), stale)
+    svgs = sum(1 for n in names if re.match(r"^nb-[0-9a-f]*\.svg$", n))
+    t.check("pictures not shown for 30 days gone, those shown kept", got, "%d 0" % (svgs + 2))
+    kept = all(os.path.exists(os.path.join(pics, n)) for n in shown) and os.path.exists(os.path.join(pics, "nb-00000000000000bb.png"))
+    t.check("the picture shown, and the newer one, kept", kept, True)
+    rows = [re.sub(r"nb-[0-9a-f]*\.svg [0-9]*x[0-9]*", "nb-HASH.svg", re.sub(r"^[0-9]*: *", "", l), count=1) for l in grepv(grep(al, r"^19: "), r"In \[")]
+    svg = "\n".join(l for l in rows if l)
+    t.check("an SVG drawn where the system reads them, else its text", "ok" if svg in ("picture: nb-HASH.svg", "<SVG logo>") else svg, "ok")
+    rows = [re.sub(r"^[0-9]*: *", "", l) for l in grepv(grep(al, r"^(22|25|28): "), r"In \[")]
+    t.check(
+        "an error's traceback, a long output cut and how much more said, a raw cell",
+        J(l for l in rows if l),
+        "ZeroDivisionError   Traceback (most recent call last)|Cell In[6], line 1|----> 1 1/0|ZeroDivisionError: division by zero|" + J("step %d" % i for i in range(60)) + "… 40 more lines|as it is|",
+    )
+    # The traceback's colours: the theme's (the error's name in its colour for errors, not the text's).
+    out = once(t, "open:%s;mdwait;mdinks" % t.path("n.ipynb"))
+    t.check("a traceback's colours turned into the theme's", coloured(out, r".*\[#([0-9a-f]*)\]ZeroDivisionError\[#([0-9a-f]*)\]: division.*"), "coloured")
+
+
+def test_following_the_cursor(t):
+    # Following the script's cursor to its cell (from the blank row above it),
+    # and a click on a cell taking the cursor there, the keyboard back on the script.
+    setup(t)
+    n = t.path("n.ipynb")
+    make(n)
+    al = view(t, "")
+    rest = al[1:]
+
+    def line_of(pat):
+        for k, l in enumerate(rest, 1):
+            if re.search(pat, l):
+                return k
+        return 0
+
+    out = once(t, "open:%s;mdwait;imagewait;vim:25G;mdwait;nbview" % n)
+    t.check("the view follows the cursor to its cell", out[0] if out else "", "top %d @24" % (line_of(r"^24: *$") - 1))
+    mars, words = line_of(r"^10: .* Mars "), line_of(r"^4: .*The planets")
+    out = once(t, "open:%s;mdwait;imagewait;mdwait;nbclick:%d;docdump:0;dump;nbclick:%d;docdump:0" % (n, mars - 1, words - 1))
+    t.check("a click on an output: the cursor to its cell's first line; on Markdown, to its line", J(out, "#"), "#> |df#H(>[n.ipynb*] | [Notebook: n.ipynb*])0.50##> |# The **planets**.#")
+
+
+def test_preview_beside(t):
+    # Cmd+Shift+V: the view closed, and opened again; closing the script closes it.
+    setup(t)
+    n = t.path("n.ipynb")
+    make(n)
+    out = once(t, "open:%s;mdwait;keyof:Preview beside the file;dump;keyof:Preview beside the file;mdwait;dump;key:%s;dump" % (n, t.close))
+    t.check("Cmd+Shift+V closes the view and opens it again; closing the script closes it", J(out, "#"), ">[n.ipynb*]#H(>[n.ipynb*] | [Notebook: n.ipynb*])0.50#>[untitled*]#")
+
+
+def test_a_changed_cell(t):
+    # A cell changed since it ran: said, its outputs quieter; the model's cells.
+    setup(t)
+    n = t.path("n.ipynb")
+    make(n)
+    out = rs(once(t, "open:%s;mdwait;vim:10GAx<Esc>;mdwait;nbview;nbcells" % n))
+    got = "\n".join(grep(grep(out, r"^10: "), r"In|edited|Out") + grep(out, r"^[0-9]+ (code|markdown|raw)")[:4])
+    t.check(
+        "a changed cell: edited, under its label; the model's cells",
+        got,
+        "10: In [2]:  dfx\n10:  edited\n10: Out[2]: ┌───┬──────────────┬───────┐\n1 markdown same\n2 code [1] same stream stream\n3 code [2] changed execute_result\n4 code [3] same display_data",
+    )
+
+    def mars(script):
+        return "\n".join(m for l in grep(once(t, script), "Mars") for m in re.findall(r"\[#[0-9a-f]*\]Mars", l))
+
+    got = mars("open:%s;mdwait;vim:10GAx<Esc>;mdwait;mdinks" % n)
+    plain = mars("open:%s;mdwait;mdinks" % n)
+    t.check("a changed cell's outputs quieter", "quieter" if got and got != plain else got, "quieter")
+
+
+def test_outputs_given(t):
+    # Outputs given as a kernel gives them: drawn with the count, the line
+    # after the cell, and saved.
+    setup(t)
+    n, k = t.path("n.ipynb"), t.path("k.ipynb")
+    make(n)
+    shutil.copy(n, k)
+    outj = t.write("out.json", '[{"output_type": "stream", "name": "stdout", "text": "ran\\n"}, {"output_type": "execute_result", "execution_count": 8, "data": {"text/plain": "1"}, "metadata": {}}]')
+    out = rs(grep(once(t, "open:%s;mdwait;nbset:10,8,%s;nbset:9,8,%s;nbview;nbdump;save" % (k, outj, outj)), r"^31: |nbset|^[0-9]+: .* \| "))
+    t.check(
+        "a kernel's outputs: drawn, the count beside the cell, the line after it",
+        "\n".join(out),
+        "nbset: no such code cell, or not outputs\n31: In [8]:  x = 1\n31:\n31:         ran\n31: Out[8]: 1\n7: careful | 10: [table] | 13: [image/png] | 16: 42 | 19: [image/svg+xml] | 22: ZeroDivisionError: division by zero | 25: step 99 | 31: 1",
+    )
+    shutil.copy(n, k)
+    out = once(t, "open:%s;mdwait;lua:print(blit.info().modified);nbset:10,8,%s;lua:print(blit.info().modified);save;lua:print(blit.info().modified)" % (k, outj))
+    t.check("a kernel's outputs: the notebook changed (closing or quitting asks first), till saved", J(out, " "), "blit: false blit: true blit: false ")
+
+
+BROKEN = r"""{"cells": [
+ {"cell_type": "code", "execution_count": "seven", "metadata": {}, "outputs": {"not": "a list"}, "source": "a = 1"},
+ {"cell_type": "code", "execution_count": 2, "metadata": {}, "outputs": [
+   {"output_type": "display_data", "data": {"image/png": "!!!", "text/plain": "<Figure>"}, "metadata": {}},
+   {"output_type": "display_data", "data": {"image/png": "iVBORw0KGgo="}, "metadata": {"image/png": {"width": -5}}},
+   {"output_type": "execute_result", "data": {"text/plain": 42}, "metadata": {}},
+   {"output_type": "error", "ename": "E", "evalue": "v", "traceback": "not a list"},
+   {"output_type": "stream", "name": "stdout", "text": "\u001b[38;5;999modd\u001b[38;2;300m \u001b]8;;http://x\u001b\\link\u001b]8;;\u001b\\ \u001b["},
+   {"output_type": "display_data", "data": {"application/vnd.plotly.v1+json": {}}, "metadata": {}},
+   {"output_type": "execute_result", "execution_count": 2, "data": {"text/html": "<table><tr><td colspan=\"2\">wide</td></tr><tr><td rowspan=\"9\">tall</td><td>x"}, "metadata": {}},
+   {"output_type": "nonsense"}, 42, "text"], "source": "b"},
+ {"cell_type": "markdown", "metadata": {}, "source": 5},
+ {"cell_type": "mystery", "source": ["c = 3"]}], "metadata": {"kernelspec": 1}, "nbformat": 4, "nbformat_minor": 5}
+"""
+
+
+def test_broken_notebooks(t):
+    # Broken notebooks: JSON that is not a notebook opens as text, without a
+    # view; outputs that are not what they should be are drawn as far as they go.
+    setup(t)
+    bad = t.write("bad.ipynb", '{"cells": "no"}\n')
+    t.check("JSON that is not a notebook: as text, no view", J(once(t, "open:%s;mdwait;dump;nbview" % bad), "#"), ">[bad.ipynb*]#no notebook view#")
+    broken = t.write("broken.ipynb", BROKEN)
+    out = [re.sub(r" *$", "", re.sub(r"^[0-9]*: *", "", l)) for l in once(t, "open:%s;mdwait;imagewait;mdwait;nbview;nbdump" % broken)]
+    t.check(
+        "broken outputs drawn as far as they go",
+        J(l for l in out if l),
+        "top 0 @1|In [ ]:  a = 1|In [2]:  b|<Figure>|[image/png]|E: v|odd link|[application/vnd.plotly.v1+json]|Out[2]: ┌──────┬───┐|│ wide │   │|├──────┼───┤|│ tall │ x │|└──────┴───┘|In [ ]:  c = 3|odd link|",
+    )
+
+
+# ---------------------------------------------------------------- running cells
+
+
+def plain(t):
+    """A folder whose .venv's Python is python3 without its site-packages: plain
+    Python wherever the tests run (IPython's tracebacks and counts differ; it
+    has cases of its own, below). Its path."""
+    t.write("plain/.venv/bin/python", '#!/bin/sh\nexec python3 -S "$@"\n', 0o755)
+    make_run(t.path("plain", "r.ipynb"))
+    return t.path("plain")
+
+
+def run(t, script, env=None):
+    """blit on r.ipynb (made again first): what it says."""
+    make_run(t.path("plain", "r.ipynb"))
+    return rs(once(t, "open:%s;mdwait;%s" % (t.path("plain", "r.ipynb"), script), env=env))
+
+
+def outputs(path):
+    """Each cell of a saved notebook as "count: its outputs' types (a stream's text)"."""
+    out = []
+    with open(path) as f:
+        for c in json.load(f)["cells"]:
+            if c["cell_type"] != "code":
+                continue
+            kinds = [o["output_type"] + ("(" + "".join(o["text"]).strip() + ")" if o["output_type"] == "stream" else "") for o in c["outputs"]]
+            out.append((str(c["execution_count"]) + ": " + " ".join(kinds)).strip())
+    return "\n".join(out)
+
+
+def test_shift_return(t):
+    # Shift+Return: the cell run in the notebook's kernel, the cursor to the
+    # next cell; its outputs in the view as they would be in Jupyter, its line
+    # after it; the notebook changed, and saved with them.
+    setup(t)
+    p = plain(t)
+    out = run(t, "lua:print(blit.info().modified);vim:7G;key:shift+Return;docdump:0;nbwait;nbkernel;mdwait;nbview;nbdump;lua:print(blit.info().modified);save;lua:print(blit.info().modified)")
+    out = [l for l in grepv(out, "━") if l]
+    want = """blit: false
+> |import sys
+python pid %s idle
+top 0 @2
+2:         Running
+4:
+4:
+5: In [1]:  x = 21
+6:          print('half of', x * 2)
+7:          x * 2
+7:
+5:         half of 42
+5: Out[1]: 42
+9:
+9:
+10: In [ ]:  import sys
+11:          print('careful', file=sys.stderr)
+12:          1/0
+12:
+14:
+14:
+15: In [ ]:  y = x + 1
+16:          y
+16:
+7: 42
+blit: true
+blit: false""" % pid_of(out)
+    t.check("Shift+Return: run in the kernel, the cursor to the next cell, its outputs shown and its count; the notebook changed, and saved", "\n".join(out), want)
+    t.check("saved: the cell's outputs and count, as Jupyter writes them", outputs(p + "/r.ipynb"), "1: stream(half of 42) execute_result\nNone:\nNone:")
+    with open(p + "/r.ipynb") as f:
+        outs = json.load(f)["cells"][1]["outputs"]
+    t.check("saved: a stream's text and text/plain as their lines, as Jupyter writes them", json.dumps(outs[0]["text"]) + " " + json.dumps(outs[1]["data"]["text/plain"]), '["half of 42\\n"] ["42"]')
+
+
+def test_an_error_and_run_all(t):
+    # An error: its traceback (the cell's own lines, not the kernel's), and
+    # with it the cells after it, run with it, do not run (as in Jupyter).
+    setup(t)
+    p = plain(t)
+    al = run(t, "command:Run all the cells;nbwait;nbcells;mdwait;nbview")
+    t.check("run all, an error: the cells after it not run", "\n".join(grep(al, r"^[0-9] (code|markdown)")), "1 markdown same\n2 code [1] same stream execute_result\n3 code [2] same stream error\n4 code [ ] same")
+    rows = [re.sub(r"^[0-9]*: *", "", l) for l in grepv(grep(al, r"^10: "), r"In \[")]
+    t.check("an error's traceback, its stderr before it", J(l for l in rows if l), 'careful|Traceback (most recent call last):|File "<cell 2>", line 3, in <module>|1/0|~^~|ZeroDivisionError: division by zero|')
+    # Run all with no error: each in turn, counted in order.
+    out = run(t, "vim:12Gdd;command:Run all the cells;nbwait;nbcells;save")
+    t.check("run all: each cell in turn", "\n".join(out), "1 markdown same\n2 code [1] same stream execute_result\n3 code [2] same stream\n4 code [3] same execute_result")
+    t.check("run all, saved", outputs(p + "/r.ipynb"), "1: stream(half of 42) execute_result\n2: stream(careful)\n3: execute_result")
+    # Compared with disk once saved: the notebook as it would be saved, the same.
+    out = run(t, "save;command:Compare with disk;frame;lsptext")
+    t.check("a notebook compared with disk, as it is saved", out[-1] if out else "", "(the same as now)")
+
+
+def test_an_interrupt(t):
+    # While a cell runs: In [*], it and those waiting; what it has printed so
+    # far shown. An interrupt: KeyboardInterrupt in it, at once, and the cells
+    # waiting do not run. (How long it took is what "at once" is tested by.)
+    setup(t)
+    plain(t)
+    start = time.time()
+    al = run(t, "vim:7GA<CR>import time<CR>print('before', flush=True)<CR>time.sleep(30)<Esc>;command:Run all the cells;nbwait:started;nbkernel;nbcells;mdwait;nbview;command:Interrupt the kernel;nbwait;nbkernel;nbcells;nbview")
+    took = time.time() - start
+    t.check("running: In [*], it and the cells waiting", "\n".join(re.sub(r"pid [0-9]*", "pid P", l, count=1) for l in al[:5]), "python pid P running 2 waiting\n1 markdown same\n2 code [*] same stream\n3 code [*] same\n4 code [*] same")
+    rows = [re.sub(r"^5: *", "", re.sub(r"pid [0-9]*", "pid P", l, count=1)) for l in grep(al[5:], r"^(5: In|5: *before|5: *KeyboardInterrupt|python pid|[0-9] code)")]
+    t.check(
+        "interrupted: KeyboardInterrupt in the cell, the cells waiting not run",
+        J(rows),
+        "In [*]:  x = 21|before|python pid P idle|2 code [1] same stream error|3 code [ ] same|4 code [ ] same|In [1]:  x = 21|before|KeyboardInterrupt|",
+    )
+    t.check("interrupted at once, not after the sleep", "soon" if took < 20 else str(int(took)), "soon")
+
+
+def test_restart(t):
+    # Restart: what was defined is gone, and the counts start again.
+    setup(t)
+    plain(t)
+    al = run(t, "vim:7G;key:shift+Return;nbwait;nbkernel;command:Restart the kernel;nbwait;nbkernel;vim:16G;key:shift+Return;nbwait;nbcells;mdwait;nbview")
+    pids = [m.group(1) for m in (re.match(r"^python pid ([0-9]*) idle$", l) for l in al) if m]
+    ok = len(pids) == 2 and pids[0] != pids[1] and gone(pids[0]) == "gone"
+    t.check("restarted: another process, the one before it gone", "new" if ok else " ".join(pids) + " ", "new")
+    rows = [re.sub(r"^[0-9]*: *", "", l) for l in grep(al, r"^[0-9] code|NameError")]
+    t.check("restarted: x not defined, counted from 1", J(rows), "2 code [1] same stream execute_result|3 code [ ] same|4 code [1] same error|NameError: name 'x' is not defined|")
+
+
+def test_changed_after_it_ran(t):
+    # A cell changed after it ran keeps its outputs, said to be of other code,
+    # and saving keeps them (as Jupyter does); run again, they are its own.
+    setup(t)
+    p = plain(t)
+    al = run(t, "vim:7G;key:shift+Return;nbwait;vim:7GA + 1<Esc>;nbcells;mdwait;nbview;save;nbcells")
+    codes = grep(al, r"^2 code")
+    t.check("a cell changed after it ran: its outputs kept, of other code", codes[0] if codes else "", "2 code [1] changed stream execute_result")
+    t.check("a cell changed after it ran: said in the view", "\n".join(re.sub(r" +", " ", l) for l in grep(al, r"^[0-9]+: +edited")), "6: edited print('half of', x * 2)")
+    t.check("a cell changed after it ran: still said once saved", codes[-1] if codes else "", "2 code [1] changed stream execute_result")
+    t.check("a cell changed after it ran: saved with its outputs", outputs(p + "/r.ipynb").split("\n")[0], "1: stream(half of 42) execute_result")
+    out = run(t, "vim:7GA + 1<Esc>;vim:7G;key:shift+Return;nbwait;nbcells;nbdump")
+    t.check("run again: its own outputs", "\n".join(grep(out, r"^2 code|^7: ")), "2 code [1] same stream execute_result\n7: 43")
+
+
+def test_the_status_bar(t):
+    # The status bar says what the kernel is (Python or IPython, its version,
+    # what it runs in) and whether it is running a cell; on the view's tab too.
+    setup(t)
+    plain(t)
+    out = run(t, "frame;statusdump;vim:7GA<CR>import time<CR>time.sleep(30)<Esc>;vim:7G;key:shift+Return;nbwait:started;frame;statusdump;command:Interrupt the kernel;nbwait;frame;statusdump;key:cmd+alt+Right;frame;statusdump")
+    rows = [re.sub(r" Ln .*", "", re.sub(r"Python [0-9][0-9.a-z+]* \([^)]*\)", "Python V (P)", re.sub(r".*\| ", "", l), count=1), count=1) for l in grep(out, r"r\.ipynb")]
+    t.check("the status bar: the kernel, and whether it is busy", J(rows), "no kernel|Python V (P) · busy|Python V (P) · idle|Python V (P) · idle|")
+
+
+def test_nan(t):
+    # A result whose JSON has NaN and infinities (which JSON has no word for):
+    # shown, as null, and text that says NaN as it is.
+    setup(t)
+    p = plain(t)
+    code = "class J:\n    def _repr_json_(self):\n        return {'a': float('nan'), 'b': 'NaN here', 'c': [float('-inf'), 1.5]}\nJ()"
+    write_json(p + "/nan.ipynb", {"cells": [{"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": code}], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}, pretty=False)
+    out = once(t, "open:%s/nan.ipynb;mdwait;vim:2G;key:shift+Return;nbwait;nbcells;mdwait;nbview" % p)
+    rows = [re.sub(r" +", " ", re.sub(r"^Out\[1\]: *", "", re.sub(r"^[0-9]*: *", "", l))) for l in grepv(grep(out, r'^1 code|"[abc]"|null|1\.5'), "inf'")]
+    t.check("a result with NaN in its JSON: shown, as null", J(rows), '1 code [1] same execute_result|"a": null,|"b": "NaN here",|"c": [|null,|1.5|')
+
+
+def test_a_cells_terminal_width(t):
+    # A cell's terminal (COLUMNS) is as wide as the view draws its outputs: a
+    # rule as wide as it fills a row, whatever the window's width.
+    setup(t)
+    p = plain(t)
+    write_json(
+        p + "/cols.ipynb",
+        {"cells": [{"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": "import shutil\nprint('-' * shutil.get_terminal_size().columns)"}], "metadata": {}, "nbformat": 4, "nbformat_minor": 5},
+        pretty=False,
+    )
+
+    def rule(size):
+        out = t.once("open:%s/cols.ipynb;mdwait;vim:2G;key:shift+Return;nbwait;mdwait;nbview" % p, size=size)
+        return [len(re.sub(r"^[0-9]*: *", "", l)) for l in grep(out, r"^[0-9]+: *-+ *$")]
+
+    wide, narrow = rule("2400x1500"), rule("1400x1000")
+    ok = len(wide) == 1 and len(narrow) == 1 and wide != narrow
+    t.check("a cell's terminal as wide as the view's outputs", "fits" if ok else "%s/%s" % (J(wide and map(str, wide) or [], " "), J(narrow and map(str, narrow) or [], " ")), "fits")
+
+
+def test_twenty_megabytes(t):
+    # 20 MB printed over a few seconds: the main thread takes it in in time
+    # that grows as the output does (the model given it a few times a second,
+    # a long text cut to what the view shows), and all of it is saved. (The
+    # cell paces its own output, and nbspent measures the main thread's time:
+    # time is what is tested.)
+    setup(t)
+    p = plain(t)
+    code = "import sys, time\nfor i in range(100):\n    sys.stdout.write(('x' * 99 + '\\n') * 2000)\n    time.sleep(0.02)\nprint('end')"
+    write_json(p + "/big.ipynb", {"cells": [{"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": code}], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}, pretty=False)
+    out = once(t, "open:%s/big.ipynb;mdwait;vim:2G;clock;key:shift+Return;nbwait;nbspent:400;mdwait;nbview;save" % p)
+    got = J(re.sub(r"^[0-9]*: *", "", l) for l in grep(out, r"kernels taken|more lines"))
+    with open(p + "/big.ipynb") as f:
+        text = "".join(json.load(f)["cells"][0]["outputs"][0]["text"])
+    got += " %d %d" % (len(text), text.count("\n"))
+    t.check("20 MB printed: taken in at once, shown cut, saved whole", got, "kernels taken in within 400 ms|… 199971 more lines| 20000004 200001")
+
+
+SPAWN = "import subprocess<CR>p = subprocess.Popen(['sleep', '60'])<CR>print('child', p.pid)<CR>"
+
+
+def child_of(lines):
+    for l in lines:
+        m = re.match(r"^5: *child ([0-9]*)$", l)
+        if m:
+            return m.group(1)
+    return ""
+
+
+def test_no_process_left_behind(t):
+    # No process left behind: the kernel (and what a cell started) ends with
+    # the notebook's tab, and with blit. (Each waited for to be gone, as it
+    # is once its end has been taken.)
+    setup(t)
+    p = plain(t)
+    make_run(p + "/r.ipynb")
+    b = t.blit(size=SIZE)
+    out = rs(b("open:%s/r.ipynb;mdwait;vim:7GA<CR>%s<Esc>;vim:7G;key:shift+Return;nbwait;nbkernel;nbview;save;key:%s;dump" % (p, SPAWN, t.close)))
+    kernel, child = pid_of(out), child_of(out)
+    got = gone(kernel, child) if kernel and child else "kernel %r, child %r" % (kernel, child)
+    t.check("the notebook closed: its kernel and what it started, gone", got, "gone")
+    b.close()
+    out = run(t, "vim:7GA<CR>%s<Esc>;vim:7G;key:shift+Return;nbwait;nbkernel;nbview" % SPAWN)
+    kernel, child = pid_of(out), child_of(out)
+    got = gone(kernel, child) if kernel and child else "kernel %r, child %r" % (kernel, child)
+    t.check("blit quit: its kernels and what they started, gone", got, "gone")
+
+
+def test_a_kernel_that_cannot_run(t):
+    # A kernel that cannot run (the folder's Python is not one): said, and the
+    # cell is not left waiting.
+    setup(t)
+    p = plain(t)
+    os.makedirs(t.path("broken"))
+    shutil.copy(p + "/r.ipynb", t.path("broken", "r.ipynb"))
+    t.write("broken/.venv/bin/python", '#!/bin/sh\necho "not a Python" >&2\nexit 1\n', 0o755)
+    out = grep(once(t, "open:%s;mdwait;vim:7G;key:shift+Return;nbwait;frame;nbcells;nbkernel" % t.path("broken", "r.ipynb")), r"^blit: |^2 code|kernel")
+    got = "\n".join(out)
+    if re.match(r"(?s)^blit: The kernel has stopped: not a Python.*2 code \[ \] same.*no kernel$", got):
+        got = "said"
+    t.check("a kernel that cannot start: said, nothing left waiting", got, "said")
+    # Its Python not installed at all (python3, and uv for a uv project): which, and where.
+    nopy = t.path("nopy")
+    subprocess.run(["sh", "-c", '. "$1/without.sh" && without "$2" python3 uv', "sh", t.here, nopy], check=True)
+    for d in ("nopy-plain", "nopy-uv"):
+        os.makedirs(t.path(d))
+        shutil.copy(p + "/r.ipynb", t.path(d, "r.ipynb"))
+    t.write("nopy-uv/uv.lock", "")
+    for d, prog in (("nopy-plain", "python3"), ("nopy-uv", "uv")):
+        out = grep(once(t, "open:%s;mdwait;vim:7G;key:shift+Return;nbwait;frame" % t.path(d, "r.ipynb"), env={"PATH": nopy}), r"^blit: The kernel")
+        t.check("a kernel whose %s is not installed: said so" % prog, "\n".join(out), "blit: The kernel has stopped: %s is not installed on %s" % (prog, t.machine))
+
+
+def test_a_subproject(t):
+    # A notebook in a subproject of the folder being worked in (its own
+    # pyproject.toml and .venv): its kernel run with the subproject's Python,
+    # not the project's (each Python writes what it is asked to run).
+    setup(t)
+    p = plain(t)
+    os.makedirs(t.path("proj", "sub"))
+    shutil.copy(p + "/r.ipynb", t.path("proj", "sub", "r.ipynb"))
+    t.write("proj/sub/pyproject.toml", '[project]\nname = "sub"\n')
+    kernels = t.path("kernels")
+    for py in ("proj/.venv/bin/python", "proj/sub/.venv/bin/python"):
+        t.write(py, '#!/bin/sh\n[ "$1" = -c ] || echo "$0 ${1##*/}" >>"%s"\nexec python3 -S "$@"\n' % kernels, 0o755)
+    once(t, "workdir:%s;open:%s;mdwait;vim:7G;key:shift+Return;nbwait" % (t.path("proj"), t.path("proj", "sub", "r.ipynb")))
+    with open(kernels) as f:
+        got = J(re.sub(r"kernel-[0-9a-f]*\.py", "kernel-H.py", l.rstrip("\n").replace(t.dir, "@"), count=1) for l in f)
+    t.check("a notebook in a subproject: its kernel run with the subproject's Python", got, "@/proj/sub/.venv/bin/python kernel-H.py|")
+
+
+def remote_env(t, there, **extra):
+    e = {"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": there}
+    e.update(extra)
+    return e
+
+
+def agent_pids(there):
+    """The agents blit started there (this test's own: their path is in its folder)."""
+    ps = subprocess.run(["ps", "-axo", "pid=,command="], stdout=subprocess.PIPE, text=True).stdout
+    agent = there + "/.cache/blit/blit-agent"
+    return [int(l.split(None, 1)[0]) for l in ps.splitlines() if agent in l and len(l.split(None, 1)) == 2]
+
+
+def test_on_another_machine(t):
+    # A notebook on another machine (tests/fake-ssh.sh standing in for ssh,
+    # its home a folder here): read as one, its kernel run there (the helper
+    # written to blit's cache there), Ctrl+C sent there, saved as a notebook,
+    # and nothing left running there.
+    setup(t)
+    p = plain(t)
+    there = t.path("there")
+    t.write("there/work/.venv/bin/python", open(p + "/.venv/bin/python").read(), 0o755)
+    make_run(there + "/work/r.ipynb")
+    env = remote_env(t, there)
+    out = rs(
+        once(
+            t,
+            "open:ssh://box%s/work/r.ipynb;remotewait;mdwait;dump;vim:7G;key:shift+Return;nbwait;nbkernel;vim:11GA<CR>import time<CR>time.sleep(30)<Esc>;vim:10G;key:shift+Return;nbwait:started;command:Interrupt the kernel;nbwait;nbcells;mdwait;nbview;save;remotewait" % there,
+            env=env,
+        )
+    )
+    kernel = pid_of(out)
+    left = gone(*([kernel] if kernel else []))
+    rows = [re.sub(r"^[0-9]*: *", "", l) for l in grep(out, r"^H\(|^[0-9] code|KeyboardInterrupt$|^5: +half")]
+    t.check(
+        "on another machine: run there, interrupted there",
+        J(rows),
+        "H(>[r.ipynb*] | [Notebook: r.ipynb*])0.50|2 code [1] same stream execute_result|3 code [2] same stream error|4 code [ ] same|half of 42|KeyboardInterrupt|",
+    )
+    helpers = [n for n in os.listdir(there + "/.cache/blit") if re.match(r"^kernel-[0-9a-f]*\.py$", n)]
+    got = "%d %s %s" % (len(helpers), J(outputs(there + "/work/r.ipynb").split("\n")), left)
+    t.check("on another machine: the helper written there once, saved as a notebook, nothing left running", got, "1 1: stream(half of 42) execute_result|2: stream(careful) error|None:| gone")
+    # A cell there that writes files: once it has run, the tree lists the one
+    # it made and the open one it wrote is read again (nothing watches the disk there).
+    t.write("there/w/.venv/bin/python", open(p + "/.venv/bin/python").read(), 0o755)
+    t.write("there/w/notes.txt", "one\n")
+    cells = [
+        {"cell_type": "markdown", "metadata": {}, "source": ["# Writing"]},
+        {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": ["open('made.txt', 'w').close()\n", "open('notes.txt', 'a').write('two\\n')"]},
+    ]
+    write_json(there + "/w/w.ipynb", {"cells": cells, "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    out = once(
+        t,
+        "remotewait;key:cmd+shift+E;treewait;frame;treedump;key:Escape;open:ssh://box%s/w/w.ipynb;remotewait;mdwait;vim:7G;key:shift+Return;nbwait;ranwait;remotewait;treewait;frame;treedump;open:ssh://box%s/w/notes.txt;lsptext" % (there, there),
+        "ssh://box%s/w/notes.txt" % there,
+        env=env,
+    )
+    t.check("a cell there that has run: the tree and the open file there looked at again", J(re.sub(r"@[0-9]*", "", l) for l in grep(out, r"^tree:|^one|^ranwait")), "tree: .venv/ notes.txt w.ipynb|tree: .venv/ made.txt notes.txt w.ipynb|one / two / |")
+    # A slow host: the notebook comes after the keyboard has gone to another
+    # split, and its view opens beside it without taking the keyboard back.
+    make_run(there + "/work/r.ipynb")
+    out = once(t, "open:ssh://box%s/work/r.ipynb;key:cmd+\\;key:Escape;frame;dump;remotewait;mdwait;frame;dump" % there, env=remote_env(t, there, BLIT_FAKE_SLOW="0.3"))
+    t.check("a slow host: the view opens, the keyboard stays where it went", J(out), "H([r.ipynb*] | >[untitled*])0.50|H(H([r.ipynb*] | [Notebook: r.ipynb*])0.50 | >[untitled*])0.50|")
+    # Two blits writing the helper there at once each write their own file
+    # first (here: another's half-written one is in the way).
+    helper = [n for n in os.listdir(there + "/.cache/blit") if re.match(r"^kernel-[0-9a-f]*\.py$", n)][0]
+    os.remove(there + "/.cache/blit/" + helper)
+    os.mkdir(there + "/.cache/blit/" + helper + ".part")
+    out = grep(once(t, "open:ssh://box%s/work/r.ipynb;remotewait;mdwait;vim:7G;key:shift+Return;nbwait;nbcells" % there, env=env), r"^2 code|kernel")
+    t.check("the helper written there beside another's half-written one", "\n".join(out), "2 code [1] same stream execute_result")
+    os.rmdir(there + "/.cache/blit/" + helper + ".part")
+    # The kernel there lost with the machine's agent (killed, as a restart does):
+    # said once connected again (by itself), and the status bar's kernel says so
+    # (in red) until a cell starts another. (The agent killed by its pid; the
+    # kernel's end, heard once connected again, waited for: nbwait:ended.)
+    b = t.blit(size=SIZE, env=env)
+    said = []
+
+    def do(script):
+        a = b._send({"script": script})
+        said.extend(a.get("log", []) + a.get("out", []))
+
+    do("open:ssh://box%s/work/r.ipynb;remotewait;mdwait;vim:7G;key:shift+Return;nbwait;nbkernel" % there)
+    for pid in agent_pids(there):
+        os.kill(pid, signal.SIGKILL)
+    do("remotelost;remoteback;nbwait:ended;nbwait;frame;nbkernel;statusdump;key:shift+Return;nbwait;nbkernel")
+    b.close()
+    rows = [re.sub(r".*\| (kernel lost with box).*", r"\1", re.sub(r"pid [0-9]*", "pid P", l, count=1)) for l in grep(said, r"^blit: The kernel|^lost|^python|kernel lost")]
+    t.check("the connection lost under a kernel there: said, and in the status bar", J(rows), "python pid P idle|blit: The kernel has stopped: the connection to box was lost|lost with box|kernel lost with box|python pid P idle|")
+
+
+def test_ipython(t):
+    # With IPython, where python3 has it: its display hooks, magics and tracebacks.
+    setup(t)
+    if subprocess.run(["python3", "-c", "import IPython"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+        t.skip("no IPython for python3 here")
+    os.makedirs(t.path("ipython"))
+    make_run(t.path("ipython", "r.ipynb"))
+    al = rs(once(t, "open:%s;mdwait;vim:7GA<CR>from IPython.display import Markdown, display<CR>display(Markdown('**rich**'))<CR>%%time 1<Esc>;command:Run all the cells;nbwait;nbkernel;nbcells;mdwait;mdinks" % t.path("ipython", "r.ipynb")))
+    rows = grepv(grep([re.sub(r"\[#[0-9a-f]*\]", "", l) for l in al], r"^ipython|^[0-9] code|rich|Wall time|ZeroDivisionError|Out\["), r"display\(")
+    rows = [re.sub(r" +", " ", re.sub(r"^ *", "", re.sub(r"Wall time: .*", "Wall time", re.sub(r"^[0-9]*: *", "", re.sub(r"pid [0-9]*", "pid P", l, count=1))))) for l in rows]
+    t.check(
+        "IPython: display(), a magic, its counts, a traceback",
+        J(rows),
+        "ipython pid P idle|2 code [1] same stream display_data stream execute_result|3 code [2] same stream error|4 code [ ] same|rich|Wall time|Out[1]: 1|ZeroDivisionError Traceback (most recent call last)|ZeroDivisionError: division by zero|",
+    )
+    t.check("IPython: its traceback in colour", coloured(al, r".*\[#([0-9a-f]*)\]ZeroDivisionError\[#([0-9a-f]*)\] *Traceback.*"), "coloured")

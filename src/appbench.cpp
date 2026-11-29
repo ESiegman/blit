@@ -1298,9 +1298,10 @@ void App::run_script(const char* script) {
             if (std::sscanf(arg.c_str(), "%d,%d,%1023[^\n]", &cell, &count, file) == 3 && fs_read(file, &text, 64u << 20) && cell > 0) {
                 if (!nb_set_outputs(*pane_->doc, static_cast<size_t>(cell - 1), text, count)) std::fprintf(stderr, "nbset: no such code cell, or not outputs\n");
             }
-        } else if (verb == "nbwait") {  // nbwait: until no notebook's kernel runs a cell or has one waiting (and each is ready); nbwait:started, until a cell is running and has given an output
+        } else if (verb == "nbwait") {  // nbwait: until no notebook's kernel runs a cell or has one waiting (and each is ready); nbwait:started, until a cell is running and has given an output;
+                                        // nbwait:ended, until no notebook has a kernel (one that ended heard of, and said)
             py_settle();  // (a kernel starts once its Python is known)
-            if (!nb_kernel_wait(arg == "started")) std::fprintf(stderr, "nbwait: timed out\n");
+            if (!(arg == "ended" ? nb_kernel_end_wait() : nb_kernel_wait(arg == "started"))) std::fprintf(stderr, "nbwait: timed out\n");
         } else if (verb == "nbspent") {  // nbspent:MS, whether the main thread took in what kernels said (since clock) within that many ms
             const u64 ms = nb_spent_ns_ / 1'000'000, most = static_cast<u64>(std::atoll(arg.c_str()));
             if (ms <= most) std::fprintf(stderr, "kernels taken in within %llu ms\n", static_cast<unsigned long long>(most));
