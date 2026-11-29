@@ -1484,6 +1484,9 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s | debug: %s | profile: %s\n", t ? t->name.c_str() : "none", debug_target().c_str(), prof_target().c_str());
         } else if (verb == "builddump") {  // the tasks found (by system; > the Run button's), how the last run went, and the long tasks' runs
             std::fprintf(stderr, "%s\n", build_dump(arg).c_str());  // (builddump:text, the last run's output; builddump:NAME, a long task's)
+        } else if (verb == "buildtextwait") {  // buildtextwait:TEXT, the last run's output (builddump:text's) has TEXT in it (10 s at most)
+            if (!settle_until([&] { return build_dump("text").find(arg) != std::string::npos; }, 10'000))
+                std::fprintf(stderr, "buildtextwait: no \"%s\" in %s\n", arg.c_str(), build_dump("text").c_str());
         } else if (verb == "buildolder") {  // buildolder:S, the long tasks running made S seconds older (as if they had run that long)
             build_older(std::atoi(arg.c_str()));
         } else if (verb == "blur") {  // the window behind another (what that does, as the event does it)
@@ -1689,6 +1692,9 @@ void App::run_script(const char* script) {
             valid_usage_wait();
         } else if (verb == "problemsdump") {  // the Run button's words and the Problems tab's rows (> the one picked)
             std::fprintf(stderr, "%s\n", problems_dump().c_str());
+        } else if (verb == "problemswait") {  // problemswait:TEXT, what problemsdump prints has TEXT in it (10 s at most)
+            if (!settle_until([&] { return problems_dump().find(arg) != std::string::npos; }, 10'000))
+                std::fprintf(stderr, "problemswait: no \"%s\" in %s\n", arg.c_str(), problems_dump().c_str());
         } else if (verb == "scandump") {  // the build's problems in full after "problems: N", a line each (E or W, path:line:col, [code], message), its notes under it
             term_sync();
             const std::string* root = panel_root();
@@ -1737,6 +1743,8 @@ void App::run_script(const char* script) {
         } else if (verb == "answer") {  // (save or dontsave; keep or end, for jobs on other machines)
             if (arg == "keep" || arg == "end") answer_keep_ = arg == "keep";
             else answer_save_ = arg == "save";
+        } else if (verb == "messagewait") {  // messagewait:TEXT, blit has said something with TEXT in it, a line :messages lists (10 s at most)
+            if (!settle_until([&] { return message_said(arg); }, 10'000)) std::fprintf(stderr, "messagewait: nothing said with \"%s\" in it\n", arg.c_str());
         } else if (verb == "asked") {  // the last question there was nobody to ask (a box would have asked it)
             std::fprintf(stderr, "%s\n", asked_.empty() ? "nothing asked" : asked_.c_str());
             asked_.clear();

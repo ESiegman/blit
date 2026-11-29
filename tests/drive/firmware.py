@@ -1,0 +1,460 @@
+"""ESP-IDF's and PlatformIO's projects in the Build tab (buildsdk.cpp,
+appfirmware.cpp): found from their own files (a CMakeLists.txt that
+includes ESP-IDF's project.cmake, as idf.py v6.1.1 tests; platformio.ini's
+envs, default_envs, extends and ${...}), their SDK found in the home
+folder without its export script sourced (ESP-IDF's in ~/esp and its
+Python environment in ~/.espressif, the newest Python's; PlatformIO's pio
+in ~/.platformio/penv/bin), what is not installed said on the rows and
+when run, the commands run with the SDK's environment, a compiler's error
+in idf.py's output a problem, set-target's choice of ESP-IDF's own
+targets, menuconfig's tab given the keyboard, Flash through blit's own
+flash (esptool from ESP-IDF's environment with build/flasher_args.json;
+picotool for an RP2040, the board reset into BOOTSEL by a 1200 baud touch
+first) and Monitor in a serial tab at the project's speed, on the one port
+its chip's board could be on.
+
+The SDKs are stand-ins in a home folder made here: idf.py, idf_tools.py,
+ESP-IDF's Python, pio, esptool and picotool are scripts that say what
+they were given. The board is tests/fake-serial.py on a pseudo-terminal,
+its USB device a Pico in a stand-in sysfs (as tests/drive/serial.py has it).
+"""
+
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import drive  # noqa: E402
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
+
+
+def setup(t):
+    """The home folder, sealed off from the machine's own boards and tools: no
+    USB device but the stand-ins (an empty sysfs until the Pico's), and the
+    flash tools on the PATH stand-ins that say they were the PATH's (a real
+    esptool would look for a board on every serial port)."""
+    t.init(INIT)
+    home = t.path("home")
+    os.makedirs(home, exist_ok=True)
+    os.makedirs(t.path("nousb"), exist_ok=True)
+    t.env.update({"HOME": home, "SHELL": "/bin/sh", "LOG": t.path("log"), "BLIT_USB_ROOT": t.path("nousb"), "BLIT_USB_DEV": t.path("nousb")})
+    for k in ("IDF_PATH", "IDF_TOOLS_PATH", "PLATFORMIO_CORE_DIR"):
+        t.env.pop(k, None)
+    t.write("bin/esptool", '#!/bin/sh\necho "the PATH\'s esptool $*" >>"$LOG"\n', 0o755)
+    t.write("bin/picotool", '#!/bin/sh\necho "picotool $*" >>"$LOG"\n[ "$1" = load ] && echo "Loading into Flash:   [==============================]  100%"\nexit 0\n', 0o755)
+    t.real_path = t.env["PATH"]
+    t.env["PATH"] = t.path("bin") + os.pathsep + t.env["PATH"]
+
+
+def run(t, folder, script, lines=1, env=None, after=None):
+    """blit's last line (or `lines` of them, joined by " ~ "), the folder made
+    here written ~ and a run's time T; then the log of what the stand-ins
+    were given, if any, after " ~ ". (after: what a run's own line is made,
+    in place of the time.)"""
+    log = t.path("log")
+    if os.path.exists(log):
+        os.remove(log)
+    out = t.once("workdir:%s;frame;%s" % (folder, script), size="1400x900", env=env)
+    out = [re.sub(after or r"in [0-9.]* s\]", "after T]" if after else "in T]", l.replace(t.dir, "~"), count=1) for l in out]
+    got = " ~ ".join(out[-lines:]) if out else ""
+    if os.path.exists(log):
+        with open(log) as f:
+            got += " ~ " + " ~ ".join(f.read().replace(t.dir, "~").rstrip("\n").split("\n"))
+    return got
+
+
+def last_line(t, folder, script, env, after):
+    """A run's last line alone (no log), the folder written ~ and its time T."""
+    out = t.once("workdir:%s;frame;%s" % (folder, script), size="1400x900", env=env)
+    return re.sub(after, after.split(" ")[0] + " T]", out[-1].replace(t.dir, "~"), count=1) if out else ""
+
+
+def esp_idf(t):
+    """ESP-IDF v6.1 as install.sh leaves it: ~/esp/esp-idf, its Python
+    environments in ~/.espressif/python_env (an older Python's that would
+    not do, and 3.14's), idf_tools.py's export putting its tools/ on the
+    PATH; and the project, hello_world as ESP-IDF's examples have it, set
+    to the ESP32-S3."""
+    setup(t)
+    idf = "home/esp/esp-idf"
+    t.write(idf + "/tools/cmake/version.cmake", "set(IDF_VERSION_MAJOR 6)\nset(IDF_VERSION_MINOR 1)\nset(IDF_VERSION_PATCH 1)\n")
+    t.write(idf + "/tools/idf_py_actions/constants.py", "SUPPORTED_TARGETS = [\n    'esp32',\n    'esp32s3',\n]\nPREVIEW_TARGETS = ['linux', 'esp32h4']\n")
+    # (Its export warns, as the lab box's does of the system's clangd; with
+    # TOOLS_MISSING it fails, as with a toolchain not installed.)
+    t.write(
+        idf + "/tools/idf_tools.py",
+        """[ "$1" = export ] || exit 2
+if [ -n "${TOOLS_MISSING:-}" ]; then
+    echo "ERROR: tool xtensa-esp-elf has no installed versions. Please run 'install.sh' to install it." >&2
+    exit 1
+fi
+echo "WARNING: Not using an unsupported version of tool esp-clangd found in PATH: unknown." >&2
+printf 'export IDF_PYTHON_ENV_PATH="%s";export PATH="%s/tools:$PATH"\\n' "$FAKE_ENV" "$IDF_PATH"
+""",
+    )
+    # (idf.py says what it was given, and with what; a build of a project
+    # with main/broken in it fails as GCC does.)
+    t.write(
+        idf + "/tools/idf.py",
+        """#!/bin/sh
+echo "idf.py $* (IDF_PATH=$IDF_PATH, env ${IDF_PYTHON_ENV_PATH##*/})"
+if [ "$1" = build ] && [ -f main/broken ]; then
+    echo "$PWD/main/hello_world_main.c:12:5: error: 'x' undeclared (first use in this function)"
+    echo "ninja: build stopped: subcommand failed."
+    exit 2
+fi
+""",
+        0o755,
+    )
+    for py in ("3.9", "3.14"):
+        e = t.path("home/.espressif/python_env/idf6.1_py%s_env" % py)
+        t.write(e + "/bin/python", '#!/bin/sh\nFAKE_ENV=%s exec sh "$@"\n' % e, 0o755)
+    t.write("home/.espressif/python_env/idf6.1_py3.9_env/bin/python", '#!/bin/sh\necho "the older Python was taken" >&2\nexit 1\n', 0o755)
+    # (esptool in ESP-IDF's environment alone: not on the PATH.)
+    t.write(
+        "home/.espressif/python_env/idf6.1_py3.14_env/bin/esptool",
+        '#!/bin/sh\necho "esptool $*" >>"$LOG"\nexec sh "%s/replay.sh" "%s/progress/esptool5.txt"\n' % (t.here, t.here),
+        0o755,
+    )
+    t.write("hold/a", "")  # (its sample's one wait, let go of at once)
+    t.env["REPLAY_HOLD"] = t.path("hold")
+    t.write(
+        "hello/CMakeLists.txt",
+        """# The following lines of boilerplate have to be in your project's
+# CMakeLists in this exact order for cmake to work correctly
+cmake_minimum_required(VERSION 3.22)
+
+include( $ENV{IDF_PATH}/tools/cmake/project.cmake )
+project(hello_world)
+""",
+    )
+    t.write("hello/sdkconfig", 'CONFIG_IDF_TARGET="esp32s3"\nCONFIG_ESPTOOLPY_MONITOR_BAUD=74880\n')
+    t.write("hello/main/hello_world_main.c", "void app_main(void) {}\n")
+    return t.path("hello")
+
+
+ROWS = "Build: idf.py build | Flash: flash · esptool, build/flasher_args.json | Monitor: serial port at 74880 baud | Menuconfig: idf.py menuconfig | Size: idf.py size | Set target: idf.py set-target … | Reconfigure: idf.py reconfigure | Clean: idf.py clean | Full clean: idf.py fullclean"
+
+
+def test_esp_idf(t):
+    p = esp_idf(t)
+    t.check("an ESP-IDF project: its tasks, Build the Run button's; not CMake's", run(t, p, "builddump"), "ESP-IDF: >Build Flash Monitor Menuconfig Size Set target Reconfigure Clean Full clean")
+    t.check("each row's command; Flash and Monitor blit's own", run(t, p, "buildpanel;builddump:rows"), ROWS)
+    t.check(
+        "idf.py run with ESP-IDF's environment (export.sh never sourced): IDF_PATH, its newest Python's",
+        run(t, p, "buildrun:Build;buildwait;builddump:text"),
+        "|idf.py build (IDF_PATH=~/home/esp/esp-idf, env idf6.1_py3.14_env)|[done in T]",
+    )
+    t.check("the other tasks with it too", run(t, p, "buildrun:Size;buildwait;builddump:text"), "|idf.py size (IDF_PATH=~/home/esp/esp-idf, env idf6.1_py3.14_env)|[done in T]")
+    t.check(
+        "ESP-IDF's environment that cannot be set up: its own words, and nothing run",
+        last_line(t, p, "buildrun:Build;buildwait;builddump:text", {"TOOLS_MISSING": "1"}, r"after [0-9.]* s\]"),
+        "|ERROR: tool xtensa-esp-elf has no installed versions. Please run 'install.sh' to install it.|[failed with 1 after T]",
+    )
+    t.write("hello/main/broken", "")
+    got = run(t, p, "buildrun:Build;buildwait;progressdump;scandump", lines=2)
+    os.remove(t.path("hello/main/broken"))
+    t.check("a compiler's error in idf.py's output is a problem", got, "problems: 1 ~ E main/hello_world_main.c:12:5 'x' undeclared (first use in this function)")
+    t.check("Set target: ESP-IDF's own targets to choose from, the preview ones as such", run(t, p, "buildrun:Set target;finddump"), "pick [] 4 : >esp32 esp32s3 linux (preview) esp32h4 (preview)")
+    t.check(
+        "the one chosen set, a preview one with --preview",
+        run(t, p, "buildrun:Set target;text:h4;key:Return;buildwait;builddump:text"),
+        "|idf.py --preview set-target esp32h4 (IDF_PATH=~/home/esp/esp-idf, env idf6.1_py3.14_env)|[done in T]",
+    )
+    # (Its tab once its run has ended: buildwait.)
+    t.check("menuconfig's tab has the keyboard", run(t, p, "buildrun:Menuconfig;buildwait;tabsdump"), "Menuconfig")
+
+
+def test_flash(t):
+    # Flash: built first, then esptool (ESP-IDF's own, from its environment)
+    # with the files and addresses the build wrote, the chip from it; the
+    # progress on Flash's row.
+    p = esp_idf(t)
+    t.write(
+        "hello/build/flasher_args.json",
+        """{ "write_flash_args" : [ "--flash_mode", "dio", "--flash_size", "2MB", "--flash_freq", "80m" ],
+  "flash_files" : { "0x0" : "bootloader/bootloader.bin", "0x10000" : "hello_world.bin", "0x8000" : "partition_table/partition-table.bin" },
+  "extra_esptool_args" : { "after" : "hard_reset", "before" : "default_reset", "stub" : true, "chip" : "esp32s3" } }
+""",
+    )
+    t.write("hello/build/bootloader/bootloader.bin", "boot")
+    t.write("hello/build/partition_table/partition-table.bin", "parts")
+    t.write("hello/build/hello_world.bin", "app")
+    t.check(
+        "Flash: Build first, then esptool from ESP-IDF's environment with flasher_args.json's files",
+        run(t, p, "buildpanel;buildrun:Flash;flashwait;buildwait;builddump;progressdump", lines=2),
+        "ESP-IDF: Build >Flash Monitor Menuconfig Size Set target Reconfigure Clean Full clean (last: 0) (Flashed 170.5 KB in 8.8 s, verified) ~ button: ▶ Flash · Flashed 170.5 KB | row: done · Flashed 170.5 KB in 8.8 s, verified ~ esptool --chip esp32s3 --before default-reset --after hard-reset write-flash --flash-mode dio --flash-size 2MB --flash-freq 80m 0x0 build/bootloader/bootloader.bin 0x8000 build/partition_table/partition-table.bin 0x10000 build/hello_world.bin",
+    )
+    # ("Flash the board" with no run configuration: the project's own board.)
+    t.check(
+        "Flash the board: the project's own board when no run configuration has one",
+        run(t, p, "command:Flash the board;flashwait;buildwait;progressdump"),
+        "button: ▶ Build · Flashed 170.5 KB | row: done · Flashed 170.5 KB in 8.8 s, verified ~ esptool --chip esp32s3 --before default-reset --after hard-reset write-flash --flash-mode dio --flash-size 2MB --flash-freq 80m 0x0 build/bootloader/bootloader.bin 0x8000 build/partition_table/partition-table.bin 0x10000 build/hello_world.bin",
+    )
+    # (A run configuration's board, the port chosen for it: its port, the rest the project's.)
+    t.write("hello/.blit/run.json", '{ "configurations": [ { "name": "hello", "program": "build/hello", "board": { "serial": { "port": "/dev/ttyUSB7" } } } ] }\n')
+    got = run(t, p, "buildpanel;buildrun:Flash;flashwait;buildwait;progressdump")
+    shutil.rmtree(t.path("hello/.blit"))
+    t.check(
+        "a run configuration's board: its port, the image and chip the project's",
+        got,
+        "button: ▶ Flash · Flashed 170.5 KB | row: done · Flashed 170.5 KB in 8.8 s, verified ~ esptool --chip esp32s3 -p /dev/ttyUSB7 --before default-reset --after hard-reset write-flash --flash-mode dio --flash-size 2MB --flash-freq 80m 0x0 build/bootloader/bootloader.bin 0x8000 build/partition_table/partition-table.bin 0x10000 build/hello_world.bin",
+    )
+
+
+def test_not_installed(t):
+    # What is not installed: said on each row, and when run, and nothing run.
+    p = esp_idf(t)
+    machine = t.machine
+    envs = t.path("home/.espressif/python_env")
+    os.rename(envs + "/idf6.1_py3.14_env", t.path("env-away"))
+    os.rename(envs + "/idf6.1_py3.9_env", t.path("env-older"))
+    t.check(
+        "no Python environment for this ESP-IDF: said once, under its heading, and where install.sh is",
+        run(t, p, "buildpanel;builddump:rows"),
+        "! ESP-IDF's Python environment is not installed on %s: ~/esp/esp-idf/install.sh sets it up | " % machine + ROWS,
+    )
+    os.rename(t.path("env-away"), envs + "/idf6.1_py3.14_env")
+    os.rename(t.path("env-older"), envs + "/idf6.1_py3.9_env")
+    os.rename(t.path("home/esp/esp-idf"), t.path("idf-away"))
+    t.check("no ESP-IDF: said when run, nothing run", run(t, p, "buildrun:Build;buildwait"), "blit: ESP-IDF is not installed on %s (not in IDF_PATH, ~/esp or ~/.espressif)" % machine)
+    t.check(
+        "and on the row of the task that was run, the others' their commands",
+        run(t, p, "buildpanel;buildrun:Size;frame;builddump:rows"),
+        "! ESP-IDF is not installed on {m} (not in IDF_PATH, ~/esp or ~/.espressif) | Build: idf.py build | Flash: flash · esptool, build/flasher_args.json | Monitor: serial port at 74880 baud | Menuconfig: idf.py menuconfig | Size: ESP-IDF is not installed on {m} (not in IDF_PATH, ~/esp or ~/.espressif) | Set target: idf.py set-target … | Reconfigure: idf.py reconfigure | Clean: idf.py clean | Full clean: idf.py fullclean".format(
+            m=machine
+        ),
+    )
+    t.check("nor flashed: its build cannot be run", run(t, p, "buildpanel;buildrun:Flash;flashwait"), "blit: ESP-IDF is not installed on %s (not in IDF_PATH, ~/esp or ~/.espressif): flashing hello_world did not start" % machine)
+    # (IDF_PATH, in blit's environment, is looked in first.)
+    t.check("IDF_PATH where it is elsewhere", last_line(t, p, "buildrun:Build;buildwait;builddump:text", {"IDF_PATH": t.path("idf-away")}, r"in [0-9.]* s\]"), "|idf.py build (IDF_PATH=~/idf-away, env idf6.1_py3.14_env)|[done in T]")
+    os.rename(t.path("idf-away"), t.path("home/esp/esp-idf"))
+
+
+def test_cmake_only(t):
+    # A CMakeLists.txt that only mentions ESP-IDF (in a comment) is CMake's.
+    setup(t)
+    c = os.path.dirname(t.write("plain/CMakeLists.txt", "# include($ENV{IDF_PATH}/tools/cmake/project.cmake)\ncmake_minimum_required(VERSION 3.22)\nproject(plain)\n"))
+    t.check("not ESP-IDF's: CMake's", run(t, c, "builddump"), "CMake: >Build Configure Test")
+
+
+# ---------------------------------------------------------------- PlatformIO
+
+
+def platformio(t):
+    """pio where PlatformIO's installer puts it, not on the PATH; the
+    raspberrypi platform installed, with the Pico's manifest (its firmware
+    reset by a 1200 baud touch, as Arduino's core for it needs). (A machine
+    with a pio of its own on the PATH, which blit rightly takes first: the
+    stand-in goes before it on the PATH instead, and the cases of
+    PlatformIO's own place, and of none at all, cannot be had there.) An
+    upload of PlatformIO's own waits for the test to let it end (the file
+    go), as a real one takes its time."""
+    setup(t)
+    pio = t.path("home/.platformio")
+    penv = pio + "/penv/bin"
+    real = shutil.which("pio", path=t.real_path) or shutil.which("platformio", path=t.real_path)
+    if real:
+        print("SKIP: firmware's cases of ~/.platformio/penv/bin, and of no pio, need no pio on the PATH (%s is)" % real)
+        penv = t.path("bin")
+    t.write(
+        penv + "/pio",
+        '#!/bin/sh\necho "pio $*"\ncase " $* " in *" -t upload "*) n=0; while [ ! -e "%s" ] && [ $n -lt 1000 ]; do sleep 0.01; n=$((n + 1)); done ;; esac\n' % t.path("go"),
+        0o755,
+    )
+    t.write("home/.platformio/platforms/raspberrypi/boards/pico.json", '{ "build": { "mcu": "rp2040" }, "upload": { "use_1200bps_touch": true, "wait_for_upload_port": true } }\n')
+    os.makedirs(t.path("fw/src"), exist_ok=True)
+    os.makedirs(t.path("fw/test"), exist_ok=True)
+    t.write(
+        "fw/platformio.ini",
+        """; PlatformIO Project Configuration File
+[platformio]
+default_envs = pico2
+
+[env]
+monitor_speed = 115200
+
+[common]
+platform = raspberrypi
+
+[env:pico]
+extends = common
+board = pico
+framework = arduino
+
+[env:pico2]
+platform = ${common.platform}
+board = rpipico2
+upload_protocol = cmsis-dap   ; a probe: PlatformIO's own upload
+
+[env:s3]
+platform = espressif32
+board = esp32-s3-devkitc-1
+monitor_speed: 74880
+build_flags =
+    -DNAME=${this.__env__}
+""",
+    )
+    return t.path("fw"), real
+
+
+def test_platformio(t):
+    f, _ = platformio(t)
+    t.check(
+        "PlatformIO: each env's tasks, default_envs first, its Build the Run button's",
+        run(t, f, "builddump"),
+        "PlatformIO: >Build (pico2) Upload (pico2) Monitor (pico2) Test (pico2) Clean (pico2) Compile database (pico2) Build (pico) Upload (pico) Monitor (pico) Test (pico) Clean (pico) Compile database (pico) Build (s3) Upload (s3) Monitor (s3) Test (s3) Clean (s3) Compile database (s3)",
+    )
+    t.check(
+        "rows: an RP2040's upload blit's picotool, others PlatformIO's; speeds through [env] and an env's own",
+        run(t, f, "buildpanel;builddump:rows"),
+        "Build (pico2): pio run -e pico2 | Upload (pico2): flash · pio run -e pico2 -t upload | Monitor (pico2): serial port at 115200 baud | Test (pico2): pio test -e pico2 | Clean (pico2): pio run -e pico2 -t clean | Compile database (pico2): pio run -e pico2 -t compiledb | Build (pico): pio run -e pico | Upload (pico): flash · picotool .pio/build/pico/firmware.elf | Monitor (pico): serial port at 115200 baud | Test (pico): pio test -e pico | Clean (pico): pio run -e pico -t clean | Compile database (pico): pio run -e pico -t compiledb | Build (s3): pio run -e s3 | Upload (s3): flash · pio run -e s3 -t upload | Monitor (s3): serial port at 74880 baud | Test (s3): pio test -e s3 | Clean (s3): pio run -e s3 -t clean | Compile database (s3): pio run -e s3 -t compiledb",
+    )
+    t.check("pio run, from ~/.platformio/penv/bin (or the stand-in on the PATH)", run(t, f, "buildrun:Build (pico);buildwait;builddump:text"), "|pio run -e pico|[done in T]")
+
+
+class Board:
+    """The Pico, plugged in (a stand-in, tests/fake-serial.py): its USB
+    device in a stand-in sysfs (vendor and product as given), its port
+    ttyACM9; started afresh by start, told things by tell."""
+
+    def __init__(self, t, product="005e", manufacturer="Arduino", name="RaspberryPi Pico", serial="FAKE0002"):
+        self.t = t
+        self.dev, self.usb, self.ctl, self.heard = t.path("dev"), t.path("usb"), t.path("ctl"), t.path("heard")
+        self.iface = self.usb + "/1-3:1.0"
+        self.ids = (product, manufacturer, name, serial)
+        self.proc = None
+        t.env["BLIT_USB_ROOT"], t.env["BLIT_USB_DEV"] = self.usb, self.dev
+
+    def start(self):
+        self.stop()
+        for p in (self.dev, self.usb):
+            shutil.rmtree(p, ignore_errors=True)
+        for p in (self.ctl, self.heard):
+            if os.path.exists(p):
+                os.remove(p)
+        os.makedirs(self.dev)
+        os.makedirs(self.iface)
+        os.mkfifo(self.ctl)
+        product, manufacturer, name, serial = self.ids
+        for k, v in (("idVendor", "2e8a"), ("idProduct", product), ("bDeviceClass", "00"), ("manufacturer", manufacturer), ("product", name), ("serial", serial)):
+            self.t.write(self.usb + "/1-3/" + k, v + "\n")
+        self.t.write(self.iface + "/bInterfaceNumber", "00\n")
+        self.t.write(self.iface + "/interface", "Board CDC\n")
+        self.proc = subprocess.Popen([sys.executable, os.path.join(self.t.here, "fake-serial.py"), self.dev, "ttyACM9", self.heard, self.ctl, self.iface])
+        drive.wait_for(lambda: os.path.lexists(self.dev + "/ttyACM9"))
+
+    def stop(self):
+        if self.proc:
+            self.proc.send_signal(signal.SIGTERM)
+            self.proc.wait()
+            self.proc = None
+
+
+def agents(t):
+    """The pids of blit's agents run in the test's home (the "other machine" is this one)."""
+    out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
+    mark = t.path("home/.cache/blit/blit-agent")
+    return [int(l.split(None, 1)[0]) for l in out.splitlines() if mark in l]
+
+
+def end_agents(t):
+    for pid in agents(t):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def test_pico(t):
+    # The Pico, plugged in (a stand-in), running Arduino's core: Upload builds,
+    # finds its port, resets it into BOOTSEL with a 1200 baud touch, then
+    # picotool loads the ELF.
+    f, _ = platformio(t)
+    board = Board(t)
+    t.write("fw/.pio/build/pico/firmware.elf", "firmware")
+    try:
+        board.start()
+        t.check(
+            "Upload: built, the Pico's port touched at 1200 baud, then picotool",
+            run(t, f, "buildpanel;buildrun:Upload (pico);flashwait;buildwait;progressdump;builddump:text"),
+            "|Resetting into BOOTSEL: ~/dev/ttyACM9 at 1200 baud|Loading into Flash:   [==============================]  100%|[done in T] ~ picotool info ~ picotool load -v -x .pio/build/pico/firmware.elf -f",
+        )
+        # Monitor: the one port an RP2040's board could be on, at the env's speed;
+        # its serial tab.
+        board.start()
+        t.check(
+            "Monitor: the Pico's port found, at the env's speed",
+            run(t, f, "buildpanel;buildrun:Monitor (pico);firmwarewait;serialstate:open;serialdump"),
+            "ttyACM9 115200: open ttyACM9 115200 8N1 return CR dtr on rts on serial FAKE0002 kept 0 gaps 0",
+        )
+        # The project on another machine (tests/fake-ssh.sh standing in for ssh,
+        # the same home there): the port its board is on there, opened there by
+        # blit's agent (blit-agent --serial).
+        board.start()
+        os.makedirs(t.path("run"), mode=0o700, exist_ok=True)
+        far = {"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.env["HOME"], "BLIT_AGENT_RUN": t.path("run"), "BLIT_AGENT_IDLE": "4"}
+        got = run(t, f, "folder:ssh://box%s;remotewait;frame;buildpanel;buildrun:Monitor (pico);firmwarewait;serialstate:open;serialdump" % f, env=far)
+        end_agents(t)
+        t.check("Monitor on another machine: the Pico's port there, opened there", got, "ttyACM9 on box 115200: open ttyACM9 on box 115200 8N1 return CR dtr on rts on serial FAKE0002 kept 0 gaps 0")
+        # Asked for as the folder there is opened, the connection to it not yet
+        # made (an ssh that is slow to answer: held, BLIT_FAKE_DOWN's "hang",
+        # until the folder's look has begun, as the frame after it is opened
+        # begins it, the look here before it ended first): its tasks read once
+        # it is, not an empty folder's while it is being made (GitHub's
+        # runner, slow, 2026-11-24: "no Monitor (pico)").
+        board.start()
+        down = t.write("down", "hang")
+        b = t.blit(size="1400x900", env=dict(far, BLIT_FAKE_DOWN=down))
+        out = list(b.started)
+        for step in ("workdir:%s;frame;buildsettle;folder:ssh://box%s;frame;buildpanel" % (f, f), None, "buildrun:Monitor (pico);firmwarewait;serialstate:open;serialdump"):
+            if step is None:
+                os.remove(down)  # (the connection made)
+                continue
+            a = b._send({"script": step})
+            out += a.get("log", []) + a.get("out", [])
+        b.close()
+        end_agents(t)
+        t.check("and opened as the connection there is still being made: read once it is", out[-1] if out else "", "ttyACM9 on box 115200: open ttyACM9 on box 115200 8N1 return CR dtr on rts on serial FAKE0002 kept 0 gaps 0")
+        # (No such port: said.)
+        board.stop()
+        shutil.rmtree(board.usb)
+        os.makedirs(board.usb)
+        t.check("no port of its chip's: said", run(t, f, "buildpanel;buildrun:Monitor (pico);firmwarewait"), "blit: No serial port of an RP2040's is plugged in to %s" % t.machine)
+    finally:
+        board.stop()
+        end_agents(t)
+
+
+def test_esp32_upload(t):
+    # An ESP32's upload is PlatformIO's own (pio's stand-in waits over it for
+    # the test to let it end): the serial tab on the env's monitor_port lets
+    # go of the port while it runs, and has it back after, as blit's own
+    # flash does.
+    platformio(t)
+    board = Board(t)
+    t.env["BLIT_USB_ROOT"] = t.env["BLIT_USB_DEV"] = t.path("nousb")  # (the port named, on no USB device blit sees)
+    e =os.path.dirname(t.write("esp/platformio.ini", "[env:s3]\nplatform = espressif32\nboard = esp32-s3-devkitc-1\nmonitor_speed = 115200\nmonitor_port = %s/ttyACM9\n" % board.dev))
+    os.makedirs(e + "/src", exist_ok=True)
+    try:
+        board.start()
+        b = t.blit(size="1400x900")
+        b("workdir:%s;frame;buildpanel;buildrun:Monitor;serialstate:open;buildrun:Upload;serialstate:released" % e)
+        t.write("go", "")  # (the upload done)
+        got = b.last("buildwait;serialstate:open;serialdump")
+        t.check("PlatformIO's own upload: the serial tab lets go of the port while it runs, and has it back", got, "ttyACM9 115200: open ttyACM9 115200 8N1 return CR dtr on rts on kept 0 gaps 1")
+    finally:
+        board.stop()
+
+
+def test_no_pio(t):
+    # No pio anywhere: said, on its rows and when run.
+    f, real = platformio(t)
+    if real:
+        t.skip("a pio on the PATH (%s)" % real)
+    os.rename(t.path("home/.platformio/penv"), t.path("penv-away"))
+    t.check("no PlatformIO: said, and where it was looked for", run(t, f, "buildrun:Build (pico);buildwait"), "blit: PlatformIO is not installed on %s (no pio on the PATH, nor in ~/.platformio/penv/bin)" % t.machine)

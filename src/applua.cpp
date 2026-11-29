@@ -615,6 +615,13 @@ void App::keep_message(const std::string& text) {
     if (s.messages.size() > 200) s.messages.erase(s.messages.begin());
 }
 
+bool App::message_said(const std::string& text) const {
+    if (!script_) return false;
+    for (const std::string& m : script_->messages)
+        if (m.find(text) != std::string::npos) return true;
+    return false;
+}
+
 // ---------------------------------------------------------------- keys
 
 char App::script_mode_char() const {

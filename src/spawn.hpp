@@ -3,6 +3,8 @@
 #include <signal.h>
 #include <spawn.h>
 
+#include <initializer_list>
+
 // What every program blit starts is given, as a shell would give it: its
 // signals as they are by default, none blocked. blit ignores SIGPIPE (a
 // pipe to a program that has gone must not end blit), and a signal ignored
