@@ -288,6 +288,7 @@ void SerialTab::run_ops(int fd) {
             due.push_back(std::move(ops_.front()));
             ops_.pop_front();
         }
+        doing_ += static_cast<int>(due.size());
     }
     if (due.empty()) return;
     for (const Op& op : due) {
@@ -307,6 +308,7 @@ void SerialTab::run_ops(int fd) {
         }
         std::lock_guard lock(mu_);
         done_at(op, ok, err, cfg);
+        --doing_;
     }
     if (told) told();
 }
@@ -348,6 +350,11 @@ std::string SerialTab::waiting_text(const std::string& why, u8 state) const {
 u64 SerialTab::came() {
     std::lock_guard lock(mu_);
     return taken_total();
+}
+
+bool SerialTab::busy() {
+    std::lock_guard lock(mu_);
+    return !news_.empty() || (state_ == kOpen && (!ops_.empty() || doing_ > 0 || !sent_.empty()));
 }
 
 int SerialTab::wait_ms(int most) {

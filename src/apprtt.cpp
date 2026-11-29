@@ -94,7 +94,9 @@ u16 fresh_port() {
 // OpenOCD started), `rtt setup`, then `rtt start` and `rtt channels` every
 // 300 ms until the control block is found, then a server for each
 // up-channel, on the board's port + its number, else a free port. What it
-// found is handed to the main thread.
+// found is handed to the main thread once OpenOCD has answered for every
+// server (each listening, or said why not): a tab opened sooner would find
+// its server not there yet, and be refused, and try again a while later.
 struct RttDriver {
     std::string board;
     u16 base = 0;  // (0: each channel's server on a free port)
@@ -107,6 +109,8 @@ struct RttDriver {
     int servers_left = 0;     // (mu)
     std::vector<RttChannel> found;  // (mu) for the main thread, once
     std::vector<u16> ports;         // (mu) and each one's server
+    std::vector<RttChannel> starting;  // (mu) found, while their servers are being started
+    std::vector<u16> starting_ports;   // (mu)
     bool news = false;              // (mu)
     std::vector<std::string> said;  // (mu) for the main thread: what went wrong
     u32 tries = 0;                  // (mu) the times `rtt start` found nothing (the tests')
@@ -171,20 +175,24 @@ struct RttDriver {
                 }
                 step = kServers;
                 servers_left = static_cast<int>(up.size());
-                ports.clear();
+                starting_ports.clear();
                 for (const RttChannel& c : up) {
                     const u16 port = base ? static_cast<u16>(base + c.number) : fresh_port();
-                    ports.push_back(port);
+                    starting_ports.push_back(port);
                     send("rtt server start " + std::to_string(port) + " " + std::to_string(c.number));
                 }
-                found = up;
-                news = true;
+                starting = up;
                 break;
             }
             case kServers:
                 // (A port another program has: OpenOCD says so, "couldn't bind", and the tab waits.)
                 if (!a.empty() && (a.find("rror") != std::string::npos || a.find("couldn't") != std::string::npos)) said.push_back("OpenOCD: " + a), news = true;
-                if (--servers_left <= 0) step = kDone;
+                if (--servers_left <= 0) {  // (every server answered for: the tabs, each with its server there)
+                    step = kDone;
+                    found = std::move(starting);
+                    ports = std::move(starting_ports);
+                    news = true;
+                }
                 break;
             default:
                 break;

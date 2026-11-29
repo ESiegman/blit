@@ -1,4 +1,4 @@
-// Bare-metal Cortex-M programs that fault (tests/faults.sh), for QEMU's
+// Bare-metal Cortex-M programs that fault (tests/drive/faults.py), for QEMU's
 // mps2-an385 (Cortex-M3), mps2-an386 (M4 with its FPU), mps2-an505
 // (M33) and microbit (M0). Each fault handler spins, as a firmware's
 // default handler does, until the debugger pauses it. MODE chooses the

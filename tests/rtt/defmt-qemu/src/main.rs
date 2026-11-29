@@ -1,4 +1,4 @@
-// A defmt firmware for QEMU's mps2-an385 (tests/rtt.sh, built by build.sh):
+// A defmt firmware for QEMU's mps2-an385 (tests/drive/rtt.py, built by build.sh):
 // one log at each level and a println, each with a target timestamp (a
 // counter, 125 us a log), over semihosting (defmt-semihosting writes the
 // frames to the ":tt" handle), then a semihosting exit.

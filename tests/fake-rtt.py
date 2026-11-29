@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Stand-ins for the tools that serve a board's RTT channels and semihosting
-# output over TCP (tests/rtt.sh), shaped as each tool's own:
+# output over TCP (tests/drive/rtt.py), shaped as each tool's own:
 #
 #   fake-rtt.py openocd ARGS...    OpenOCD 0.12 with its Tcl server (-c 'tcl_port N'):
 #       commands end at 0x1a, each answer is the result then 0x1a
@@ -29,6 +29,9 @@
 # channels with that usage, as it did on the owner's ESP32-S3.
 # $FAKE_RTT_HOLD, if set: the lines sent only once that file is there (a
 # test that must be ready for the first, as a log started before it).
+# $FAKE_RTT_SERVE_HOLD, if set: OpenOCD's `rtt server start` answered (its
+# server started) only once that file is there, 10 s at most (a test that
+# looks at what blit does while it waits for the servers).
 # $FAKE_RTT_LOG, if set, gets a line for each command, connection and
 # config string, for the tests to read.
 import os
@@ -43,6 +46,7 @@ LOG = os.environ.get("FAKE_RTT_LOG")
 NAMES = {0: "Terminal", 1: "defmt", 2: "Trace"}
 LINES = int(os.environ.get("FAKE_RTT_LINES", "3"))
 HOLD = os.environ.get("FAKE_RTT_HOLD")  # (a file: the lines sent once it is there, 10 s at most)
+SERVE_HOLD = os.environ.get("FAKE_RTT_SERVE_HOLD")  # (a file: OpenOCD's servers started once it is there, 10 s at most)
 THEN = os.environ.get("FAKE_RTT_THEN", "").replace("\\n", "\n")
 FOUND_AT = int(os.environ.get("FAKE_RTT_FOUND_AT", "3"))
 UP = int(os.environ.get("FAKE_RTT_UP", "2"))
@@ -175,6 +179,9 @@ def openocd(argv):
                 out += "%d: %s 1024 2\n" % (k, NAMES.get(k, "ch%d" % k))
             return out + "Down-channels:\n0: Terminal 16 0\n"
         if w[:3] == ["rtt", "server", "start"]:
+            end = time.time() + 10
+            while SERVE_HOLD and not os.path.exists(SERVE_HOLD) and time.time() < end:
+                time.sleep(0.02)
             try:
                 channel_server(int(w[3]), int(w[4]))
             except OSError:  # (another program has the port: OpenOCD's add_service fails, src/server/server.c)

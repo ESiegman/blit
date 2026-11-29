@@ -2570,7 +2570,8 @@ bool App::settle(u64 limit_ms) {
 // What is working off the main thread now, a word each, for what will
 // come back to it: what settle waits for, and says at its limit. (Not what
 // runs as long as it is let: terminals, serial and RTT tabs, a task the
-// user started, language servers indexing.)
+// user started, language servers indexing; but what a serial tab was asked
+// to do to its port's lines, which ends.)
 std::vector<std::string> App::busy_now() const {
     std::vector<std::string> out;
     auto add = [&](bool busy, const char* what) {
@@ -2595,6 +2596,7 @@ std::vector<std::string> App::busy_now() const {
     add(flash_busy(), "flash");
     add(firmware_busy(), "firmware");
     add(serial_ports_busy(), "serial ports");
+    add(serial_lines_busy(), "serial lines");
     add(capture_busy(), "capture");
     add(minimap_due_ns_ != 0, "minimap");  // (its tiles made again once typing or the colours pause)
     return out;

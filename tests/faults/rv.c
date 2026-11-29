@@ -1,4 +1,4 @@
-// A bare-metal RISC-V program that faults (tests/faults.sh), for QEMU's
+// A bare-metal RISC-V program that faults (tests/drive/faults.py), for QEMU's
 // sifive_e (an RV32IMAC E31): its trap handler spins until the debugger
 // pauses it. MODE: 1 a load from an unmapped address (mcause 5, mtval
 // the address), 2 an illegal instruction (mcause 2).
