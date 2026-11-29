@@ -5291,31 +5291,31 @@ ctest --test-dir build-debug  # random edits and undo against a model, settings,
                               # column encodings and both ways of sending changes)
 ./build-debug/blit --offscreen 1400x440 --shot out.bmp \
     --script 'key:End;text:hello;key:shift+Home' file.txt
-tests/splits.sh build-debug/blit   # tabs and splits, by scripted mouse and keys (also run by ctest)
-tests/git.sh build-debug/blit      # git end to end, in scratch repositories with a "server" beside them
-tests/modal.sh build-debug/blit    # modal editing through the real key and text events
-tests/look.sh build-debug/blit     # the looks and the motion: frames compared pixel for pixel
-tests/status.sh build-debug/blit   # the status bar's parts and clicks, a language with no colours and getting its grammar (a curl that fails), the window's title
-tests/langs.sh build-debug/blit    # which language a file is, a grammar's parser alias, filenames, comment and name, a server's language_id; the built-in languages' names, comments, servers and colours (where installed)
+python3 tests/drive/run.py splits build-debug/blit  # tabs and splits, by scripted mouse and keys (also run by ctest)
+python3 tests/drive/run.py git build-debug/blit  # git end to end, in scratch repositories with a "server" beside them
+python3 tests/drive/run.py modal build-debug/blit  # modal editing through the real key and text events
+python3 tests/drive/run.py look build-debug/blit  # the looks and the motion: frames compared pixel for pixel
+python3 tests/drive/run.py status build-debug/blit  # the status bar's parts and clicks, a language with no colours and getting its grammar (a curl that fails), the window's title
+python3 tests/drive/run.py langs build-debug/blit  # which language a file is, a grammar's parser alias, filenames, comment and name, a server's language_id; the built-in languages' names, comments, servers and colours (where installed)
 python3 tests/drive/run.py find build-debug/blit  # finding files and text, opening, saving and choosing a folder by a typed path; finding and replacing in the file and in files (one open, others not, and through tests/fake-ssh.sh)
 tests/lua.sh build-debug/blit      # scripts: settings, mappings, commands, events, programs, pickers, plugins
-tests/start.sh build-debug/blit    # the start screen and the list of what was opened lately (a scratch one)
-tests/session.sh build-debug/blit  # sessions: kept on quit and when the folder changes, brought back by each way of opening a folder, with each file's chosen language
+python3 tests/drive/run.py start build-debug/blit  # the start screen and the list of what was opened lately (a scratch one)
+python3 tests/drive/run.py session build-debug/blit  # sessions: kept on quit and when the folder changes, brought back by each way of opening a folder, with each file's chosen language
 tests/remote.sh build-debug/blit   # another machine's files, git and language server, through tests/fake-ssh.sh (BLIT_FAKE_SLOW=SECONDS makes it a slow host; BLIT_AGENT_LEVEL=1 acts as an old agent)
 tests/agent.sh build-debug/blit    # the agent outlives the connection: what it keeps running taken back, connecting again by itself (and its limits), when the agent ends
 tests/profile.sh build-debug/blit  # profiling tests/profile/spin.c here and through tests/fake-ssh.sh (skipped with no profiler)
-tests/term.sh build-debug/blit     # terminals: a shell's output, size, keys, copy and paste, here and through tests/fake-ssh.sh;
-                                   # the split Ctrl+` shows and hides, and the questions about programs still running
-tests/keys.sh build-debug/blit     # the command search, the new keys, Back and Forward through the jumps, and every command run from the search
-tests/debug.sh build-debug/blit    # debugging tests/debug/count.c here and through tests/fake-ssh.sh (skipped with no debugger); a .py program and a pytest test under debugpy (blit's copy fetched from a wheel of the tests' own; live with uv's, where it has them)
-tests/python.sh build-debug/blit   # the project's Python: each project and subproject's, found again when a venv comes or goes, pinned, chosen and kept, in the status bar, the console's and the language server's (stand-in Pythons)
-tests/validation.sh build-debug/blit  # Vulkan's and Metal's validation messages as problems, the spec's statements of VUIDs
-tests/lsp.sh build-debug/blit      # language servers against the test server: several at once, Problems across files, references, rename, formatting, code actions, hints, colours
+python3 tests/drive/run.py term build-debug/blit  # terminals: a shell's output, size, keys, copy and paste, here and through tests/fake-ssh.sh;
+                                                  # the split Ctrl+` shows and hides, and the questions about programs still running
+python3 tests/drive/run.py keys build-debug/blit  # the command search, the new keys, Back and Forward through the jumps, and every command run from the search
+python3 tests/drive/run.py debug build-debug/blit  # debugging tests/debug/count.c here and through tests/fake-ssh.sh (skipped with no debugger); a .py program and a pytest test under debugpy (blit's copy fetched from a wheel of the tests' own; live with uv's, where it has them)
+python3 tests/drive/run.py python build-debug/blit  # the project's Python: each project and subproject's, found again when a venv comes or goes, pinned, chosen and kept, in the status bar, the console's and the language server's (stand-in Pythons)
+python3 tests/drive/run.py validation build-debug/blit  # Vulkan's and Metal's validation messages as problems, the spec's statements of VUIDs
+python3 tests/drive/run.py lsp build-debug/blit  # language servers against the test server: several at once, Problems across files, references, rename, formatting, code actions, hints, colours
 tests/build.sh build-debug/blit    # the Build tab (each kind of folder, init.lua's systems, running), a fake build's problems (F8, Cmd+click) and new projects (a stand-in vcpkg)
-tests/problems.sh build-debug/blit # problems from init.lua's own patterns (the manual's for Questa, Xcelium and UVM) and the tasks that name them, a failed run's, and from SARIF, GCC's JSON and logs
+python3 tests/drive/run.py problems build-debug/blit  # problems from init.lua's own patterns (the manual's for Questa, Xcelium and UVM) and the tasks that name them, a failed run's, and from SARIF, GCC's JSON and logs
 tests/markdown.sh build-debug/blit # the Markdown preview: tests/markdown/*.md against what they should draw, Mermaid, typing, Cmd+Shift+V, coloured code
 tests/notebook.sh build-debug/blit # a notebook's view: each kind of output, from the command line, following the cursor, clicks, Cmd+Shift+V, broken notebooks; cells run in its kernel: outputs shown and saved, errors, an interrupt, a restart, run all, on another machine (a slow one too), IPython where python3 has it, a long output taken in as it comes, NaN, the terminal's width, the status bar, the picture cache pruned, no process left
-tests/unicode.sh build-debug/blit  # characters made of several code points: the cursor over them, their widths, accents drawn over their letter
+python3 tests/drive/run.py unicode build-debug/blit  # characters made of several code points: the cursor over them, their widths, accents drawn over their letter
 python3 tests/drive/run.py images build-debug/blit  # pictures and PDFs (tests/images): the tabs, their pixels, zoom, pages, too large, broken, changed, over ssh, in the preview
 ```
 
