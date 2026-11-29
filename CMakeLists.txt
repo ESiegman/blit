@@ -513,7 +513,7 @@ if(BLIT_DEV)
     add_test(NAME agent COMMAND sh ${CMAKE_SOURCE_DIR}/tests/agent.sh $<TARGET_FILE:blit>)
     add_test(NAME profile COMMAND sh ${CMAKE_SOURCE_DIR}/tests/profile.sh $<TARGET_FILE:blit>)
     add_test(NAME profviews COMMAND sh ${CMAKE_SOURCE_DIR}/tests/profviews.sh $<TARGET_FILE:blit>)
-    add_test(NAME term COMMAND sh ${CMAKE_SOURCE_DIR}/tests/term.sh $<TARGET_FILE:blit>)
+    blit_drive_test(term)
     # (Recording a profile, watching programs in a terminal and taking in a
     # notebook's 20 MB of output go by time: run alone, they are not slowed
     # by another suite on a busy machine.)
