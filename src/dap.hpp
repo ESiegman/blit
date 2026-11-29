@@ -64,7 +64,8 @@ public:
     // to go, then killed, and reaped. Nothing more is sent. What it gives
     // back is true once it has been reaped (a board's gdb server, which it
     // ends and waits for, is gone with it: the next may have the probe).
-    std::shared_ptr<const std::atomic<bool>> stop(int grace_ms = 0, int ending_ms = 500);
+    // `after`, if given, is run on that thread once it has been reaped.
+    std::shared_ptr<const std::atomic<bool>> stop(int grace_ms = 0, int ending_ms = 500, std::function<void()> after = {});
 
     struct Link;  // (dap.cpp: the adapter's pipes and process, and the thread reading it)
 

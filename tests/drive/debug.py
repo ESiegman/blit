@@ -1,0 +1,1260 @@
+"""Debugging, end to end: tests/debug/count.c built with -g, breakpoints,
+stepping, continuing, the program's output, an expression evaluated,
+stopping; here, and on "another machine" through tests/fake-ssh.sh.
+Skipped where there is no debugger (lldb-dap on a Mac, gdb 14 or later
+or lldb-dap elsewhere).
+"""
+
+import glob
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import zipfile
+
+import drive
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+
+
+def mac():
+    return sys.platform == "darwin"
+
+
+def has_debugger():
+    if mac():
+        if subprocess.run(["xcrun", "--find", "lldb-dap"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+            return True
+        return os.access("/Applications/Xcode.app/Contents/Developer/usr/bin/lldb-dap", os.X_OK)
+    return bool(shutil.which("gdb") or shutil.which("lldb-dap"))
+
+
+def native():
+    """The debugger blit takes here: lldb-dap wherever there is one, else gdb."""
+    return "lldb" if mac() or shutil.which("lldb-dap") or shutil.which("lldb-vscode") else "gdb"
+
+
+def build(cwd, *cmd):
+    subprocess.run(list(cmd), cwd=cwd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def setup(t):
+    """here/ and there/ (the other machine's folder), count built in each."""
+    if not has_debugger():
+        t.skip("no lldb-dap" if mac() else "no debugger")
+    for d in ("here", "there"):
+        os.makedirs(t.path(d), exist_ok=True)
+        shutil.copy(os.path.join(t.here, "debug", "count.c"), t.path(d))
+        build(t.path(d), "cc", "-g", "-O0", "-o", "count", "count.c")
+    t.init(INIT)
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there")})
+
+
+def here(t, name, *cmd):
+    """tests/debug/NAME copied to here/, and built there by cmd (if given)."""
+    shutil.copy(os.path.join(t.here, "debug", name), t.path("here"))
+    if cmd:
+        build(t.path("here"), *cmd)
+
+
+def sort_vars(s):
+    """The variables of a stop in the order of their names: gdb lists a
+    block's own before the function's, lldb the other way round."""
+
+    def record(r):
+        parts = r.split("; ")
+        for i, p in enumerate(parts):
+            if p.startswith("vars: "):
+                parts[i] = "vars:" + "".join(" " + w for w in sorted(p[6:].split()))
+        return "; ".join(parts)
+
+    return " ;; ".join(record(r) for r in s.split(" ;; ")) if s else s
+
+
+def system_frames(s):
+    """What called main is the system's, where the debugger shows it: macOS's
+    loader's start; on Linux, glibc's start code, which lldb names
+    ___lldb_unnamed_symbol_N, glibc having no symbol for it."""
+    return re.sub(r"(main@[0-9]+) (start|___lldb_unnamed_symbol_[0-9]+)(@[0-9]+)?", r"\1", s)
+
+
+def check(t, what, got, want):
+    # (The status bar's icon beside another machine is the font's, where it has
+    # one; and it says "no colours" where the C grammar is not installed.)
+    got = sort_vars(system_frames(got.replace("⇄ ", "").replace(" (no colours)", "")))
+    t.check(what, got, sort_vars(want))
+
+
+def run(t, script, file=None, env=None):
+    """The lines the script printed, the test's folder written @, joined by " ;; "."""
+    out = t.once(script, file or t.path("here/count.c"), size="1600x900", env=env)
+    return " ;; ".join(l.replace(t.dir, "@") for l in out)
+
+
+def sub(pattern, repl, s, count=1):
+    """sed's s/// (count=0: with g)."""
+    return re.sub(pattern, repl, s, count=count)
+
+
+def no_start(s, count=1):
+    """(macOS's loader's frame after main's, whose line is its own.)"""
+    return sub(r" start(@[0-9]*)?;", ";", s, count)
+
+
+def program(t):
+    return "debug:program=" + t.path("here/count")
+
+
+def box(t, rel=""):
+    return "ssh://box" + t.path("there") + rel
+
+
+def test_breakpoints_stepping_stopping(t):
+    setup(t)
+    P = program(t)
+    got = run(t, P + ";break:8;key:F5;debugwait:stopped;debugdump;frame;statusdump")
+    check(t, "a breakpoint: stopped there, the stack and the variables, and its line in front", got, "stopped (breakpoint); stack: square@8 main@15; vars: x=1 y=1 ;; count.c | Ln 8, Col 1 Spaces: 4 LF C")
+    got = run(t, P + ";break:8;key:F5;debugwait:stopped;key:F10;debugwait:stopped;debugdump")
+    # (gdb stops at the function's closing brace on its way out, and from there
+    # in the caller once the line that called it is done; lldb in the caller, in
+    # the middle of that line: the Mac's at once, Linux's lldb 23 from the
+    # closing brace, as gdb.)
+    back = "stopped (step); stack: main@15; vars: total=0 i=1"
+    if "stack: square@9 " in got:
+        got = run(t, P + ";break:8;key:F5;debugwait:stopped;key:F10;debugwait:stopped;key:F10;debugwait:stopped;debugdump")
+        if native() == "gdb":
+            back = "stopped (step); stack: main@16; vars: total=1 i=1"
+    got = sub(r" start(@[0-9]*)?;", ";", sub(r" start(@[0-9]*)?$", "", got))  # (macOS's loader's frame, whose line is its own)
+    check(t, "F10 steps over (back out to the caller)", got, back)
+    got = run(t, P + ";break:8;key:F5;debugwait:stopped;key:F5;debugwait:stopped;debugdump")
+    check(t, "F5 goes on to the next stop; what the program printed is there", got, "stopped (breakpoint); stack: square@8 main@15; vars: x=2 y=4; output: i=1 total=1")
+    got = run(t, P + ";break:8;key:F5;debugwait:stopped;key:cmd+shift+y;text:x*10+y;key:Return;debugwait:stopped;debugdump")
+    check(t, "an expression evaluated where it stopped", got, "stopped (breakpoint); stack: square@8 main@15; vars: x=1 y=1; output: x*10+y = 11")
+    got = run(t, P + ";break:8;key:F5;debugwait:stopped;key:F9;key:F5;debugwait:idle;debugdump")
+    if re.match(r"idle; output: .*i=3 total=14.*exited with code 0", got):
+        got = "ran to its end"
+    check(t, "F9 takes the breakpoint away; F5 runs it to its end", got, "ran to its end")
+    got = run(t, P + ";break:16;key:F5;debugwait:stopped;key:shift+F5;debugwait:idle;debugdump")
+    check(t, "Shift+F5 stops it", got, "idle")
+    got = run(t, "debug:program=%s;key:F5;debugwait:idle;debugdump" % t.path("here/no-such"))
+    if got.startswith("idle error: cannot launch it"):
+        got = "it says why"
+    check(t, "a program that is not there", got, "it says why")
+
+
+def test_breakpoints_that_wait(t):
+    # Breakpoints that wait for something: Shift+F9 asks for a condition, a
+    # hit count and a message to log (each left empty: none).
+    setup(t)
+    P = program(t)
+    got = run(t, P + ";breakif:8;text:x == 2;key:Return;key:Return;key:Return;key:F5;debugwait:stopped;debugdump")
+    check(t, "a condition: it stops only where it holds", got, "stopped (breakpoint); stack: square@8 main@15; vars: x=2 y=4; output: i=1 total=1")
+    got = run(t, P + ";breakif:8;key:Return;text:3;key:Return;key:Return;debugbreaks;key:F5;debugwait:stopped;debugdump")
+    check(t, "a hit count: it stops the third time there", got, "count.c:8 hit 3 ;; stopped (breakpoint); stack: square@8 main@15; vars: x=3 y=9; output: i=1 total=1 | i=2 total=5")
+    got = run(t, P + ";break:8;break:16;debugpanel;debugpick:breaks:2;debugpanel;key:shift+F9;text:i == 2;key:Return;key:Return;key:Return;debugpick:breaks:1;debugpanel;key:Delete;debugbreaks;key:F5;debugwait:stopped;debugdump")
+    got = sub(r"main@16 [^;]*;", "main@16;", got)
+    check(t, "and from the Debug tab, the one chosen there", got, "count.c:16 if i == 2 ;; stopped (breakpoint); stack: main@16; vars: total=5 i=2; output: i=1 total=1")
+
+
+def test_watched_expressions(t):
+    # Expressions watched in the Debug tab, evaluated at each stop; changed, and taken away.
+    setup(t)
+    P = program(t)
+    W = "debugpanel;debugpick:add;text:x * 100;key:Return;debugpick:add;text:nope;key:Return"
+    got = run(t, P + ";break:8;" + W + ";key:F5;debugwait:stopped;key:F5;debugwait:stopped;debugdump")
+    got = sub(r"nope \([^)]*\)", "nope (why)", got)
+    check(t, "expressions watched, at each stop (and why one cannot be)", got, "stopped (breakpoint); stack: square@8 main@15; vars: x=2 y=4; watch: x * 100 = 200 | nope (why); output: i=1 total=1")
+    bs = ";".join(["key:Backspace"] * 7)
+    got = run(t, P + ";break:8;" + W + ";key:F5;debugwait:stopped;debugpick:watch:1;" + bs + ";text:y + 1;key:Return;debugpick:watch:2;key:Escape;debugpanel;key:Delete;debugwait:stopped;debugdump")
+    check(t, "one changed, one taken away", got, "stopped (breakpoint); stack: square@8 main@15; vars: x=1 y=1; watch: y + 1 = 2")
+
+
+def test_every_thread(t):
+    # Every thread: the stack of each, chosen from the list in the Debug tab.
+    setup(t)
+    here(t, "threads.c", "cc", "-g", "-O0", "-pthread", "-o", "threads", "threads.c")
+    got = run(t, "debug:program=%s;break:22;key:F5;debugwait:stopped;debugdump;debugpanel;debugpick:threads:2;debugwait:stopped;debugdump" % t.path("here/threads"), t.path("here/threads.c"))
+    # (what called main: the system's; where the thread is, in hex (lldb: and
+    # what it points at summed up) or, from gdb, a number)
+    got = sub(r"main@22 [^;]*;", "main@22;", got)
+    got = sub(r"t=0x[0-9a-f]* \{[^}]*\}", "t=0x", got)
+    got = sub(r"t=0x[0-9a-f]*", "t=0x", got)
+    got = sub(r"t=[1-9][0-9]*", "t=0x", got)
+    check(t, "the threads, and the second one's stack chosen", got, "stopped (breakpoint); threads: 2, #1 shown; stack: main@22; vars: t=0x ;; stopped (breakpoint); threads: 2, #2 shown; stack: wait_here@9 worker@13; vars:")
+
+
+def test_a_click_in_the_gutter(t):
+    # A click in the gutter's first cell (where the dot goes) sets one, and takes it away; it selects nothing.
+    setup(t)
+    got = run(t, "frame;breakclick:8;breakclick:15;frame;debugbreaks;breakclick:8;debugbreaks;seldump")
+    check(t, "a click beside a line's number", got, "count.c:8; count.c:15 ;; count.c:15 ;; none")
+
+
+def test_breakpoints_move_with_their_lines(t):
+    # Breakpoints move with their lines as the file is edited (as marks do):
+    # a line put above takes them down, lines taken away above take them up,
+    # one whose line goes stays where the line was; undone, they go back.
+    # (break:1 twice: the cursor to the first line, and no breakpoint there.)
+    setup(t)
+    got = run(t, "break:8;break:15;break:1;break:1;key:Return;debugbreaks;key:Down;key:Down;key:shift+Down;key:shift+Down;key:Backspace;debugbreaks;key:cmd+z;key:cmd+z;debugbreaks")
+    check(t, "breakpoints follow their lines", got, "count.c:9; count.c:16 ;; count.c:7; count.c:14 ;; count.c:8; count.c:15")
+    got = run(t, "lua:blit.opt.editor.modal = true;break:8;break:15;vim:ggO<Esc>;debugbreaks;vim:9Gdd;debugbreaks;vim:dk;debugbreaks")
+    check(t, "with Vim's keys too", got, "count.c:9; count.c:16 ;; count.c:9; count.c:15 ;; count.c:8; count.c:13")
+
+
+def test_what_the_debugger_says_of_them(t):
+    # What the debugger says of them: one on a line with no code it puts on the
+    # next line that has some (it is on that line from now, the move said);
+    # one in a library not loaded yet it has not verified until the library is
+    # loaded (said in a breakpoint event).
+    # (Line 10 is between two functions. lldb puts it on line 13, gdb 14 on the
+    # next line it has code for, whichever that is; gdb 18 puts it nowhere, "No
+    # compiled code for line 10", and has it pending: never hit, the program
+    # stopping at the next.)
+    setup(t)
+    got = run(t, program(t) + ";break:10;break:16;key:F5;debugwait:stopped;debugbreaks;debugdump")
+    got = system_frames(sub(r"; vars: .*", "", got))
+    m = re.match(r"count\.c:(\S*) moved from 10; count\.c:16 ;; stopped \(breakpoint\); stack: main@", got)
+    if m:
+        to = m.group(1)
+        if got == "count.c:%s moved from 10; count.c:16 ;; stopped (breakpoint); stack: main@%s" % (to, to) and to.isdigit() and int(to) > 10:
+            got = "moved on, and stopped there"
+    elif got == "count.c:10 unverified (pending); count.c:16 ;; stopped (breakpoint); stack: main@16" and native() == "gdb":
+        got = "moved on, and stopped there"
+    check(t, "a breakpoint on a line with no code: moved to one with some and stopped there, or (gdb 18) said to be pending", got, "moved on, and stopped there")
+    here(t, "loads.c")
+    here(t, "twice.c", "cc", "-g", "-O0", "-shared", "-fPIC", "-o", "loads.so", "twice.c")
+    build(t.path("here"), *(["cc", "-g", "-O0", "-o", "loads", "loads.c"] + ([] if mac() else ["-ldl"])))
+    got = run(t, "debug:program=%s;break:4;open:%s;break:14;key:F5;debugwait:stopped;debugbreaks;key:F5;debugwait:stopped;debugbreaks;debugdump" % (t.path("here/loads"), t.path("here/loads.c")), t.path("here/twice.c"))
+    got = sub(r" start(@[0-9]*)?$", "", sub(r"; vars: .*", "", sub(r"unverified \([^)]*\)", "unverified", got)))  # (gdb says why: it is "pending")
+    check(t, "a breakpoint in a library not loaded yet: not verified until it is", got, "loads.c:14; twice.c:4 unverified ;; loads.c:14; twice.c:4 ;; stopped (breakpoint); stack: twice@4 main@16")
+
+
+def test_on_another_machine(t):
+    # On another machine: the debugger runs there, its source opens from there.
+    setup(t)
+    got = run(t, "remotewait;debug:program=%s;break:8;key:F5;debugwait:stopped;debugdump;frame;statusdump" % box(t, "/count"), box(t, "/count.c"))
+    check(t, "on another machine", got, "stopped (breakpoint); stack: square@8 main@15; vars: x=1 y=1 ;; box count.c | Ln 8, Col 1 Spaces: 4 LF C")
+    got = run(t, "remotewait;debug:program=%s;breakif:8;key:Return;text:2;key:Return;key:Return;debugpanel;debugpick:add;text:y - x;key:Return;key:F5;debugwait:stopped;debugdump" % box(t, "/count"), box(t, "/count.c"))
+    check(t, "a hit count and a watch, there", got, "stopped (breakpoint); stack: square@8 main@15; vars: x=2 y=4; watch: y - x = 2; output: i=1 total=1")
+    # A program there that writes files: once the session is over, the tree
+    # lists the one it made and the open one it wrote is read again (nothing
+    # watches the disk there).
+    T = t.path("there")
+    t.write("there/w/notes.txt", "one\n")
+    t.write("there/wbin/writes.c", '#include <stdio.h>\nint main(void) {\n    FILE* f = fopen(OUT "/made.txt", "w");\n    fclose(f);\n    f = fopen(OUT "/notes.txt", "a");\n    fputs("two\\n", f);\n    fclose(f);\n    return 0;\n}\n')
+    build(T + "/wbin", "cc", "-g", "-O0", '-DOUT="%s/w"' % T, "-o", "writes", "writes.c")
+    got = run(t, "remotewait;key:cmd+shift+E;treewait;frame;treedump;debug:program=%s;key:F5;debugwait:idle;ranwait;remotewait;treewait;frame;treedump;lsptext;statusdump" % box(t, "/wbin/writes"), box(t, "/w/notes.txt"))
+    check(t, "a session there that ends: the tree and the open file there looked at again", got, "tree: notes.txt@42 ;; tree: made.txt@42 notes.txt@57 ;; one / two /  ;; box notes.txt | Ln 1, Col 1 Tabs LF Plain text")
+
+
+def test_on_a_slow_one(t):
+    # On a slow one (each answer held a while): F5 goes back to the keys at once
+    # and the tab says it is starting (the debugger is started there on a thread
+    # of its own), and the session works once it is up. Stopping it, while it
+    # starts (Shift+F5, or F5 again) or once it has stopped, waits for nothing.
+    # (clock and within: the time the keys took is what is tested.)
+    setup(t)
+    slow = {"BLIT_FAKE_SLOW": "0.2"}
+    got = run(t, "remotewait;debug:program=%s;break:8;clock;key:F5;within:300;debugdump;debugwait:stopped;debugdump;clock;key:shift+F5;within:300;debugdump" % box(t, "/count"), box(t, "/count.c"), env=slow)
+    check(t, "on a slow host: F5 at once, and the session once it is up; Shift+F5 at once", got, "within 300 ms ;; starting ;; stopped (breakpoint); stack: square@8 main@15; vars: x=1 y=1 ;; within 300 ms ;; idle")
+    got = run(t, "remotewait;debug:program=%s;key:F5;clock;key:shift+F5;within:300;debugdump;key:F5;clock;key:F5;within:300;debugdump;key:F5;debugwait:idle;debugdump" % box(t, "/count"), box(t, "/count.c"), env=slow)
+    if got.endswith("[exited with code 0]"):
+        got = got.split("; output: ", 1)[0] + "; ran to its end"
+    check(t, "stopped while it starts, by Shift+F5 or F5 again: at once (and it starts again after)", got, "within 300 ms ;; idle ;; within 300 ms ;; idle ;; idle; ran to its end")
+
+
+def test_logpoints_and_functions(t):
+    # Logpoints (a message said where it would stop, its {x} filled in) and
+    # breakpoints by a function's name.
+    setup(t)
+    P = program(t)
+    down7 = ";".join(["key:Down"] * 7)
+    got = run(t, P + ";" + down7 + ";key:shift+F9;frame;key:Return;frame;key:Return;frame;text:x is {x};key:Return;debugbreaks;key:F5;debugwait:idle;debugdump")
+    got = sub(r";; idle; output: .*(x is 3 \| i=3 total=14) .*", r";; \1", got)
+    check(t, "a logpoint: its message with the value, and no stop", got, "count.c:8 log x is {x} ;; x is 3 | i=3 total=14")
+    got = run(t, P + ";command:Break at a function…;frame;text:square;key:Return;debugbreaks;key:F5;debugwait:stopped;debugdump")
+    got = sub(r"; vars: .*", "", got)
+    check(t, "a breakpoint by a function's name: it stops where the function starts", got, "square() ;; stopped (breakpoint); stack: square@7 main@15")
+
+
+def test_set_watch_run_to_jump(t):
+    # A variable set where it stopped, a variable's writes watched, running to the
+    # cursor (the breakpoints as they were after), and jumping to it where the
+    # debugger can.
+    setup(t)
+    P = program(t)
+    got = run(t, P + ";break:7;key:F5;debugwait:stopped;debugpanel;debugpick:vars:2;key:F2;key:ctrl+U;text:5;key:Return;debugwait:stopped;key:F10;debugwait:stopped;debugdump")
+    check(t, "a variable set: the program goes on with its new value", got, "stopped (step); stack: square@8 main@15; vars: x=5 y=25")
+    got = run(t, P + ";break:15;key:F5;debugwait:stopped;debugpanel;debugpick:vars:2;key:w;debugwait:answers;debugbreaks;key:F5;debugwait:stopped;debugdump")
+    got = sub(r"; output: .*", "", no_start(sub(r"stopped \([^)]*\)", "stopped", got)))
+    if "cannot watch" in got:
+        check(t, "a variable's writes: this debugger cannot watch them, and it says so", got, "blit: This debugger cannot watch a variable's writes ;; count.c:15 ;; stopped; stack: main@15; vars: i=2 total=1")
+    else:
+        check(t, "a variable's writes watched: it stops where it is written", got, "count.c:15; writes to total ;; stopped; stack: main@16; vars: total=1 i=1")
+    got = run(t, P + ";break:13;key:F5;debugwait:stopped;key:cmd+P;text::16;key:Return;key:ctrl+F10;debugwait:stopped;debugdump;debugbreaks")
+    got = sub(r"; output: [^;]*;;", " ;;", no_start(sub(r"stopped \([^)]*\)", "stopped", got)))
+    check(t, "run to the cursor: it stops there, and the breakpoints are as they were", got, "stopped; stack: main@16; vars: total=1 i=1 ;; count.c:13")
+    got = run(t, P + ";break:13;key:F5;debugwait:stopped;key:cmd+P;text::18;key:Return;command:Jump to the cursor's line;debugwait:stopped;debugdump")
+    got = sub(r"; vars: .*", "", no_start(sub(r"stopped \([^)]*\)", "stopped", got)))
+    if "cannot jump" in got:
+        check(t, "a jump: this debugger cannot, and it says so", got, "blit: This debugger cannot jump ;; stopped; stack: main@13")
+    else:
+        check(t, "a jump to the cursor's line: it is there, the lines between not run", got, "stopped; stack: main@18")
+
+
+def records(got):
+    return got.split(" ;; ")
+
+
+def test_the_disassembly(t):
+    # The disassembly (the instructions are the machine's own: what is checked is
+    # the heading of the line they are of, and the addresses): the cursor on the
+    # instruction it stopped at, a step there an instruction's, and a breakpoint
+    # at an instruction (the line's own taken away) where it stops the next time.
+    setup(t)
+    P = program(t)
+    got = run(t, P + ";break:7;key:F5;debugwait:stopped;command:Show the disassembly;debugwait:answers;docdump:8;key:F10;debugwait:stopped;debugwait:answers;docdump:0;debugdump")
+    at = [r for r in records(got) if r.startswith(">")]
+
+    def address(r):
+        m = re.match(r"^> \|* *(0x[0-9a-f]*) ", r)
+        return m.group(1) if m else ""
+
+    first = address(at[0]) if at else ""
+    second = address(at[1]) if len(at) > 1 else ""
+    heading = ""
+    h = ""
+    for r in records(got):
+        if r.startswith(">"):
+            heading = h.lstrip(" ")
+            break
+        if re.match(r"^ *count\.c:", r):
+            h = r
+    stop = sub(r"; vars: .*", "", sub(r".* ;; stopped", "stopped", got))
+    step = "a step on" if first and second and int(second, 16) > int(first, 16) else "first %s, then %s" % (first, second)
+    got = "%s ;; %s ;; %s" % (heading, step, stop)
+    check(t, "the disassembly where it stopped, and a step of one instruction", got, "count.c:7  int y = x * x; ;; a step on ;; stopped (step); stack: square@7 main@15")
+    got = run(t, P + ";break:7;key:F5;debugwait:stopped;command:Show the disassembly;debugwait:answers;key:F9;debugpanel;debugpick:breaks:1;debugpanel;key:Delete;debugbreaks;key:F5;debugwait:stopped;debugdump")
+    got = sub(r" y=[-0-9]*", "", sub(r"stopped \([^)]*\)", "stopped", sub(r"at 0x[0-9a-f]*", "at ADDRESS", got)))
+    check(t, "a breakpoint at an instruction", got, "at ADDRESS ;; stopped; stack: square@7 main@15; vars: x=2; output: i=1 total=1")
+
+
+def total_bytes(got):
+    """(Where total is: its four bytes, after the cursor.)"""
+    out = ""
+    for r in records(got):
+        if r.startswith(">"):
+            m = re.match(r".*\|([0-9a-f?]*) ([0-9a-f?]*) ([0-9a-f?]*) ([0-9a-f?]*)", r)
+            if m:
+                out += " ".join(m.groups()) + ";"
+    return out
+
+
+def test_memory(t):
+    # Memory: where an expression points, the cursor on its byte; bytes written
+    # there (the program goes on with them); and a variable's own (M in the Debug
+    # tab), read again at the next stop with what changed.
+    setup(t)
+    P = program(t)
+    got = run(t, P + ";break:16;key:F5;debugwait:stopped;command:Show memory at…;text:&total;key:Return;debugwait:answers;docdump:0;command:Write to memory at the cursor…;text:2a 00;key:Return;debugwait:answers;key:F5;debugwait:stopped;debugdump")
+    got = "%s ;; %s" % (total_bytes(got), no_start(sub(r".* ;; stopped", "stopped", got)))
+    check(t, "memory where an expression points: written, and the program goes on with it", got, "01 00 00 00; ;; stopped (breakpoint); stack: main@16; vars: i=2 total=46; output: i=1 total=42")
+    got = run(t, P + ";break:15;key:F5;debugwait:stopped;debugpanel;debugpick:vars:total;key:m;debugwait:answers;docdump:0;key:F10;debugwait:stopped;debugwait:answers;key:ctrl+Tab;docdump:0;command:Previous page of memory;command:Next page of memory;debugwait:answers;docdump:0")
+    tops = set()
+    for r in records(got):
+        if r.startswith(">"):
+            m = re.match(r"^> \|*(0x[0-9a-f]*) ", r)
+            if m:
+                tops.add(m.group(1))
+    got = "%s ;; %d" % (total_bytes(got), len(tops))
+    check(t, "a variable's memory, read again at the next stop (and a page back and on, to where it was)", got, "00 00 00 00;01 00 00 00; ;; 1")
+
+
+def test_values_in_the_code(t):
+    # The values of the variables each line names, after it, from the start of the
+    # function it stopped in to where it stopped (not those in the string); and
+    # with debug.inline_values off, where it stopped alone.
+    setup(t)
+    got = run(t, program(t) + ";break:16;key:F5;debugwait:stopped;key:F5;debugwait:stopped;frame;debuginline;lua:blit.opt.debug.inline_values = false;frame;debuginline")
+    check(t, "the values in the code", got, "13: total = 5 | 14: i = 2 | 15: total = 5, i = 2 | 16: ◀ stopped: breakpoint   i = 2, total = 5 ;; 16: ◀ stopped: breakpoint")
+
+
+def test_two_sessions_and_completion(t):
+    # Two sessions at once (the breakpoints are both's): each stopped, one run
+    # on, the other chosen in the Debug tab as it was left; one stopped, the
+    # other takes its place. And what is typed to evaluate completed with Tab.
+    setup(t)
+    P = program(t)
+    got = run(t, P + ";break:8;key:F5;debugwait:stopped;command:Start another debugging session;debugwait:stopped;debugdump;key:F5;debugwait:stopped;debugdump;debugpanel;debugpick:sessions:2;debugwait:stopped;debugdump;key:shift+F5;debugwait:stopped;debugdump")
+    got = no_start(sub(r"; output: [^;]*$", "", sub(r"; output: [^;]* ;;", " ;;", got, 0)), 0)
+    check(t, "two sessions at once", got, "sessions: *count stopped, count stopped; stopped (breakpoint); stack: square@8 main@15; vars: x=1 y=1 ;; sessions: *count stopped, count stopped; stopped (breakpoint); stack: square@8 main@15; vars: x=2 y=4 ;; sessions: *count stopped, count stopped; stopped (breakpoint); stack: square@8 main@15; vars: x=1 y=1 ;; stopped (breakpoint); stack: square@8 main@15; vars: x=2 y=4")
+    got = run(t, P + ";break:16;key:F5;debugwait:stopped;key:cmd+shift+y;text:tot;key:Tab;debugwait:answers;finddump;key:Return;debugwait:stopped;debugdump")
+    got = no_start(got, 0)
+    if got.startswith("input [tot]"):  # (gdb has no completions: what is typed is evaluated as it stands, and gdb says why it cannot be)
+        got = sub(r"output: tot = \(.*\)$", "output: tot = (why not)", got)
+        check(t, "evaluate: this debugger completes nothing (as typed, evaluated)", got, "input [tot] 0 : ;; stopped (breakpoint); stack: main@16; vars: total=1 i=1; output: tot = (why not)")
+    else:
+        check(t, "evaluate: what is typed completed with Tab, then evaluated", got, "input [total] 0 : ;; stopped (breakpoint); stack: main@16; vars: total=1 i=1; output: total = 1")
+
+
+def system_abort(s):
+    """(What the system's abort is made of, under it: macOS's pthread_kill;
+    glibc's raise, and under it a frame lldb names ___lldb_unnamed_symbol_N
+    and gdb ???.)"""
+    s = sub(r"; stack: [^;]*pthread_kill[^;]*;", "; stack: abort;", s)
+    return sub(r"; stack: [^;]* raise;", "; stack: abort;", s)
+
+
+def test_console_and_exceptions(t):
+    # The debug console (Cmd+Option+Y) and exceptions, with lldb-dap, then gdb.
+    setup(t)
+    P = program(t)
+    here(t, "throws.cpp", "c++", "-g", "-O0", "-o", "throws", "throws.cpp")
+    if native() == "lldb":
+        # An expression, one of lldb's commands, a monitor line (to the gdb
+        # server, as lldb's `process plugin packet monitor`: macOS's debugserver
+        # has no monitor commands, and says E69; Linux's lldb-server answers
+        # nothing, which lldb says is UNIMPLEMENTED), what the program printed,
+        # and a command completed with Tab. (lldb 23 says first who it is, then
+        # what it has started; its results are numbered from where it is.)
+        got = run(t, P + ";break:8;key:F5;debugwait:stopped;key:cmd+alt+y;text:x*10+y;key:Return;debugwait:answers;text:frame variable;key:Return;debugwait:answers;text:monitor help;key:Return;debugwait:answers;key:F5;debugwait:stopped;text:fr;key:Tab;debugwait:answers;docdump:16")
+        got = sub(r" ;;   To get started with the debug console [^;]* ;;   For more information visit [^;]* ;;   Executable binary set to [^;]* ;;   Attached to process [0-9]+\.", "", got)
+        got = sub(r"\(int\) \$[0-9]+ = 11", "(int) $N = 11", got)
+        monitor = "response: E69" if mac() else "response:  ;;   error: UNIMPLEMENTED"
+        check(t, "the debug console: an expression, a command, a monitor line, the program's output, Tab", got, "Debug console ;;   › x*10+y ;;   (int) $N = 11 ;;   › frame variable ;;   (int) x = 1 ;;   (int) y = 1 ;;   › monitor help ;;     packet: qRcmd,68656c70 ;;   %s ;;   i=1 total=1 ;; > › frame|" % monitor)
+        # lldb-dap's exception filters in the Debug tab: with none on, an
+        # uncaught C++ exception stops where it ends the program (the abort);
+        # with C++ Throw on, where it is thrown, which says so after its line.
+        # (lldb 23 says what it is in the stop as well, and names a static
+        # function with its namespace's ::.)
+        got = run(t, "debug:program=%s;key:F5;debugwait:stopped;debugdump;debugpanel;debugpick:exceptions:2;key:shift+F5;debugwait:idle;debugbreaks;key:F5;debugwait:stopped;debugdump;frame;debuginline" % t.path("here/throws"), t.path("here/throws.cpp"))
+        got = system_abort(got)
+        got = sub(r"exception = 0x[0-9a-f]*", "exception = 0x", got)
+        got = sub(r"; output: [^;]*;;", " ;;", got)
+        got = sub(r"stopped \(exception: C\+\+ Throw\)", "stopped (exception)", got)
+        got = sub(r" ::check\(int\)", " check(int)", got)
+        check(t, "exceptions: uncaught, stopped at the abort; C++ Throw chosen, at the throw", got, "stopped (exception); exception: signal SIGABRT | (void *) exception = 0x; stack: abort; vars: n=3 ;; exception cpp_throw ;; stopped (exception); exception: C++ Throw; stack: __cxa_throw check(int)@5; vars: n=3 ;; 4: n = 3 | 5: ◀ exception: C++ Throw   n = 3")
+    else:
+        # gdb's command line takes its own commands, a line as it is: print's
+        # expression; a plain expression is no command of its (x*10+y is its x,
+        # examine, at the address 10); a monitor line straight to the target
+        # (with no gdb server, none to take it). What gdb says of itself before
+        # the program runs (a breakpoint in it not loaded yet) is the console's.
+        got = run(t, P + ";break:8;key:F5;debugwait:stopped;key:cmd+alt+y;text:print x*10+y;key:Return;debugwait:answers;text:x*10+y;key:Return;debugwait:answers;text:info locals;key:Return;debugwait:answers;text:monitor help;key:Return;debugwait:answers;key:F5;debugwait:stopped;docdump:16")
+        check(t, "the debug console with gdb: its commands, a plain expression none of them, a monitor line, the program's output", got, 'Debug console ;;   No source file named @/here/count.c. ;;   Breakpoint 1 (-source @/here/count.c -line 8) pending. ;;   › print x*10+y ;;   $1 = 11 ;;   › x*10+y ;;   Cannot access memory at address 0xa ;;   › info locals ;;   y = 1 ;;   › monitor help ;;   "monitor" command not supported by this target. ;;   i=1 total=1 ;; > › |')
+        # gdb's exception filters (Ada's first, then C++'s thrown, re-thrown
+        # and caught): with none on, the abort, a signal; with C++'s thrown on,
+        # its catchpoint at the throw, which it calls a breakpoint: an
+        # exception, the filter's label what it is.
+        got = run(t, "debug:program=%s;key:F5;debugwait:stopped;debugdump;debugpanel;debugrows:Exceptions:7;debugpick:exceptions:4;key:shift+F5;debugwait:idle;debugbreaks;key:F5;debugwait:stopped;debugdump;frame;debuginline" % t.path("here/throws"), t.path("here/throws.cpp"))
+        got = sub(r"; output: [^;]*;;", " ;;", system_abort(got))
+        check(t, "exceptions with gdb: uncaught, the abort; C++'s thrown chosen, at the throw", got, "stopped (signal); stack: abort; vars: n=3 ;; Exceptions | ○ Ada assertions | ○ Ada exceptions | ○ Ada exceptions without a handler | ○ C++ exceptions, when thrown | ○ C++ exceptions, when re-thrown | ○ C++ exceptions, when caught ;; exception throw ;; stopped (exception); exception: C++ exceptions, when thrown; stack: __cxa_throw check@5; vars: n=3 ;; 4: n = 3 | 5: ◀ exception: C++ exceptions, when thrown   n = 3")
+
+
+def test_containers(t):
+    # The standard library's containers, as the debugger's printers show them:
+    # their sizes, and a map's entries (lldb: each pair summed up from its
+    # members; gdb: its printer's keys and values put together, [key] = value).
+    setup(t)
+    here(t, "containers.cpp", "c++", "-g", "-O0", "-std=c++20", "-o", "containers", "containers.cpp")
+    got = run(t, "debug:program=%s;break:10;key:F5;debugwait:stopped;debugpanel;debugpick:vars:m;debugwait:stopped;debugdump" % t.path("here/containers"), t.path("here/containers.cpp"))
+    got = sub(r"; stack: [^;]*;", ";", got)
+    got = sub(r"std::vector of length 3, capacity 3", "size=3", got)
+    got = sub(r"std::map with 2 elements", "size=2", got)
+    got = got.replace(", second", ",second")
+    if '["a"]' in got:
+        check(t, "containers: sizes, and a map's entries as [key] = value (gdb)", got, 'stopped (breakpoint); vars: m=size=2 ["a"]=1 ["b"]=2 s="hello" v=size=3')
+    else:
+        check(t, "containers: sizes, and a map's entries summed up (lldb)", got, 'stopped (breakpoint); vars: m=size=2 [0]={first:"a",second:1} [1]={first:"b",second:2} s="hello" v=size=3')
+
+
+def test_hip(t):
+    # A HIP program, where ROCm is (its hipcc and rocgdb, and an AMD GPU): rocgdb
+    # chosen for it, a breakpoint in the kernel stopping a GPU wave, the waves
+    # named in the thread list, the kernel's frame and variables.
+    hipcc = shutil.which("hipcc") or ("/opt/rocm/bin/hipcc" if os.access("/opt/rocm/bin/hipcc", os.X_OK) else None)
+    rocgdb = shutil.which("rocgdb") or os.access("/opt/rocm/bin/rocgdb", os.X_OK)
+    if mac() or not hipcc or not rocgdb or not os.path.exists("/dev/kfd"):
+        t.skip("no ROCm and AMD GPU on %s" % t.machine)
+    setup(t)
+    here(t, "vadd.hip", hipcc, "-g", "-O0", "-o", "vadd", "vadd.hip")
+    got = run(t, "debug:program=%s;break:9;key:F5;debugwait:stopped;debugdump" % t.path("here/vadd"), t.path("here/vadd.hip"))
+    got = sub(r"threads: [0-9]*, #[0-9]* shown \([0-9]* GPU waves; shown: (GPU wave \([0-9,]*\))/[0-9]*\)", r"\1", got)
+    got = sub(r"; vars: .*", "", got)
+    check(t, "HIP: rocgdb, a breakpoint in the kernel: a GPU wave stopped there", got, "stopped (breakpoint); GPU wave (0,0,0); stack: vadd@9")
+
+
+def rounds(got):
+    return no_start(sub(r"rounds=[0-9]*", "rounds=N", got))
+
+
+def test_attaching(t):
+    # Attaching to a process that is running.
+    # (Not where Linux lets a debugger attach only to what it started itself:
+    # Yama's ptrace_scope above 0, unless the tests are root.)
+    try:
+        with open("/proc/sys/kernel/yama/ptrace_scope") as f:
+            scope = f.read().strip()
+    except OSError:
+        scope = "0"
+    if scope != "0" and os.getuid() != 0:
+        t.skip("Yama's ptrace_scope is %s" % scope)
+    setup(t)
+    here(t, "waits.c", "cc", "-g", "-O0", "-o", "waits", "waits.c")
+
+    # (A process to attach to: Popen returns once it is the program, exec'd,
+    # and a debugger can attach from then; the breakpoint is in its loop.)
+    def waiting(path):
+        p = subprocess.Popen([path], stdout=subprocess.DEVNULL)
+        t.procs.append(p)
+        return p
+
+    t.procs = []
+    try:
+        p = waiting(t.path("here/waits"))
+        got = run(t, "break:13;debugattach:%d;debugwait:stopped;debugdump" % p.pid, t.path("here/waits.c"))
+        end(p)
+        check(t, "attached to a process: it stops at a breakpoint as one launched would", rounds(got), "stopped (breakpoint); stack: main@13; vars: rounds=N")
+        # And one on another machine, from a folder there: the breakpoint set
+        # there by its path there, and the frame's source opened from there.
+        shutil.copy(os.path.join(t.here, "debug", "waits.c"), t.path("there"))
+        build(t.path("there"), "cc", "-g", "-O0", "-o", "waits", "waits.c")
+        p = waiting(t.path("there/waits"))
+        got = run(t, "remotewait;break:13;debugattach:%d;debugwait:stopped;debugdump;frame;statusdump;tabsdump" % p.pid, box(t, "/waits.c"))
+        end(p)
+        check(t, "attached on another machine: the same", rounds(got), "stopped (breakpoint); stack: main@13; vars: rounds=N ;; box waits.c | Ln 13, Col 1 Spaces: 4 LF C ;; waits.c")
+        p = waiting(t.path("here/waits"))
+        got = run(t, "break:13;debugattach:%d;debugwait:stopped;key:shift+F5;debugwait:idle;debugdump" % p.pid, t.path("here/waits.c"))
+
+        def stat():
+            if p.poll() is not None:
+                return ""
+            r = subprocess.run(["ps", "-o", "stat=", "-p", str(p.pid)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            return r.stdout.strip()
+
+        # (Let go of, it runs again: waited for until it does, or ends.)
+        drive.wait_for(lambda: stat() == "" or not stat().startswith("T"))
+        s = stat()
+        got += " ;; " + ("it was ended" if s == "" else "it was left stopped" if s.startswith("T") else "it goes on")
+        end(p)
+        check(t, "Shift+F5 lets a process attached to go on", got, "idle ;; it goes on")
+    finally:
+        for p in t.procs:
+            end(p)
+
+
+def end(p):
+    if p.poll() is None:
+        p.send_signal(signal.SIGTERM)
+    try:
+        p.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait()
+
+
+def test_a_core_file(t):
+    # A core file as the debugger writes it: lldb's save-core, gdb's generate-core-file.
+    setup(t)
+    here(t, "crash.c", "cc", "-g", "-O0", "-o", "crash", "crash.c")
+    core = t.path("here/crash.core")
+    # (Elsewhere than a Mac, gdb's core where there is a gdb: lldb-dap, which
+    # blit uses first where it is, reads it too, and lldb's own are minidumps
+    # gdb cannot read.)
+    if not mac() and shutil.which("gdb"):
+        cmd = ["gdb", "-batch", "-ex", "run", "-ex", "generate-core-file " + core, "./crash"]
+    else:
+        cmd = ["lldb", "-b", "-o", "run", "-k", "process save-core " + core, "-k", "quit", "./crash"]
+    subprocess.run(cmd, cwd=t.path("here"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if not os.path.exists(core) or os.path.getsize(core) == 0:
+        t.skip("the debugger wrote no core file")
+    got = run(t, "debugcore:%s:%s;debugwait:stopped;debugdump" % (t.path("here/crash"), core), t.path("here/crash.c"))
+    got = sub(r"^stopped \([^)]*\)", "stopped", sub(r"; stack: [^;]*;", ";", got))  # (the library frames above the program's: the system's own; gdb's word for why)
+    # (lldb on Linux says which signal it was, with who sent it.)
+    got = sub(r"; exception: signal: SIGABRT: [^;]*", "; exception: SIGABRT", got)
+    sig = "; exception: SIGABRT" if not mac() and native() == "lldb" else ""
+    check(t, "a core file: where it stopped, the program's own frame shown with its variables", got, "stopped%s; vars: depth=3 here=21" % sig)
+
+
+def test_restart(t):
+    # Restart (Cmd+Shift+F5): the program again from its start, the session's
+    # breakpoints kept (lldb-dap restarts it in the same session, as it says
+    # it can once it has launched; gdb's session is ended and begun again).
+    setup(t)
+    got = run(t, "frame;" + program(t) + ";break:8;key:F5;debugwait:stopped;key:F5;debugwait:stopped;debugdump;key:cmd+shift+F5;debugwait:stopped;debugdump;key:F5;debugwait:stopped;debugdump")
+    got = sub(r"; output: [^;]*( ;;|$)", r"\1", got, 0)
+    check(t, "restart: from the start again, its breakpoints kept", got, "stopped (breakpoint); stack: square@8 main@15; vars: x=2 y=4 ;; stopped (breakpoint); stack: square@8 main@15; vars: x=1 y=1 ;; stopped (breakpoint); stack: square@8 main@15; vars: x=2 y=4")
+
+
+def test_a_program_that_reads_its_input(t):
+    # A program that reads what is typed to it (C's stdin, here) is given a
+    # terminal tab in the terminals' split, its input and output that tab's
+    # (the keyboard stays where it was): what is typed there is the program's.
+    # (With lldb, on the tab's device by target.input-path and the like; gdb's
+    # inferior-tty.) Once the session is over the tab says it is done.
+    setup(t)
+    here(t, "asks.c", "cc", "-g", "-O0", "-o", "asks", "asks.c")
+    got = run(t, "frame;debug:program=%s;break:8;key:F5;debugwait:answers;command:Go to the split below;termwait:name?;text:blit;key:Return;command:Go to the split above;debugwait:stopped;debugdump;key:F5;debugwait:idle;debugdump;command:Go to the split below;termend;termdump" % t.path("here/asks"), t.path("here/asks.c"))
+    got = sub(r" start(@[0-9]*)?;", ";", got)
+    got = sub(r'name="blit\\n"[^;]*;', "name=blit ;", got)
+    got = sub(r"output: Process [0-9]* exited with status = 0 \(0x00000000\) *\| ", "output: ", got)
+    got = sub(r"\[done in [0-9.]* s\]", "[done]", got)
+    got = sub(r" @[0-9]*,[0-9]* [0-9]*x[0-9]*", "", got)
+    check(t, "a program that reads its input: a terminal tab of its own, what is typed there its", got, "stopped (breakpoint); stack: main@8; vars: name=blit ;; idle; output: [exited with code 0] ;; name? blit|hello, blit|[done] ended 0")
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def test_builds_first(t):
+    # Debug, the tests and Record build first where the folder has a build (the
+    # run configuration's, else the Build tab's Build: make's make, here), and
+    # go only if it went well; one that fails says so.
+    setup(t)
+    B = t.path("built")
+    os.makedirs(B)
+    shutil.copy(os.path.join(t.here, "debug", "count.c"), B)
+    t.write("built/Makefile", "count: FORCE\n\techo built >>log\n\tcc -g -O0 -o count count.c\nFORCE:\n")
+    got = run(t, "workdir:%s;builddump;debug:program=%s/count;break:8;key:F5;debugwait:stopped;debugdump;builddump" % (B, B), B + "/count.c")
+    got += " ;; " + read(B + "/log").rstrip("\n")
+    check(t, "F5 builds first (make, here), then debugs what it built", got, "Make: >make make count make FORCE ;; stopped (breakpoint); stack: square@8 main@15; vars: x=1 y=1 ;; Make: >make make count make FORCE (last: 0) ;; built")
+    t.write("built/Makefile", "count: FORCE\n\techo broken >>log\n\texit 2\nFORCE:\n")
+    got = run(t, "workdir:%s;builddump;debug:program=%s/count;break:8;key:F5;debugwait:stopped;debugdump" % (B, B), B + "/count.c")
+    got += " ;; " + read(B + "/log").rstrip("\n").split("\n")[-1]
+    check(t, "a build that fails: it says so, and nothing is debugged", got, "Make: >make make count make FORCE ;; blit: make failed: Debug did not start ;; idle ;; broken")
+    # (A run configuration's build is the one, and Restart builds again first: twice, then.)
+    os.remove(B + "/log")
+    t.write("built/Makefile", "count: FORCE\n\techo built >>log\n\tcc -g -O0 -o count count.c\nother:\n\techo other >>log\nFORCE:\n")
+    t.write("built/.blit/run.json", '{ "configurations": [ { "name": "count", "program": "count", "build": "make count" } ] }\n')
+    got = run(t, "workdir:%s;runconfdump;break:8;key:F5;debugwait:stopped;key:cmd+shift+F5;debugwait:stopped;debugdump" % B, B + "/count.c")
+    got = sub(r"; output: [^;]*$", "", got)
+    got += " ;; " + read(B + "/log").replace("\n", " ")
+    check(t, "a run configuration's build first, and again before a restart", got, "count | debug: count in built | profile: count in built ;; stopped (breakpoint); stack: square@8 main@15; vars: x=1 y=1 ;; built built ")
+
+
+# ---- A stand-in debugger (tests/fake_dap.cpp) as the machine's, started by
+# an xcrun, an lldb-dap and a gdb of its own first on the PATH: what the
+# debuggers blit meets say, where this machine's would not say it. (It is
+# lldb-dap everywhere, as blit takes lldb-dap first, the Mac's or Linux's,
+# wherever one is; gdb only where a case asks for gdb.)
+
+
+def fakedap(t):
+    p = os.path.join(os.path.dirname(t.binary), "blit_fakedap")
+    if not os.access(p, os.X_OK):
+        t.skip("no %s" % p)
+    return p
+
+
+def fake_setup(t):
+    setup(t)
+    dap = fakedap(t)
+    t.write("fake/bin/xcrun", '#!/bin/sh\ncase "$1" in --find) echo "%s" ;; lldb-dap) exec "%s" ;; *) exit 1 ;; esac\n' % (dap, dap), 0o755)
+    t.write("fake/bin/lldb-dap", '#!/bin/sh\nexec "%s"\n' % dap, 0o755)
+    t.write("fake/bin/gdb", '#!/bin/sh\ncase "$1" in --version) echo "GNU gdb (GDB) 15.1" ;; *) exec "%s" ;; esac\n' % dap, 0o755)
+    t.write("fake/prog", 'print("a program")\n')
+    return t.path("fake")
+
+
+def flog(t):
+    return t.path("fake/log")
+
+
+def fake(t, script, file=None, env=None):
+    """As run, with the stand-in; what it was asked is in fake/log."""
+    try:
+        os.remove(flog(t))
+    except OSError:
+        pass
+    e = {"PATH": t.path("fake/bin") + os.pathsep + t.env["PATH"], "BLIT_FAKE_DAP_LOG": flog(t)}
+    e.update(env or {})
+    return run(t, script, file, env=e)
+
+
+def logged(t, prefix):
+    """The stand-in's log's lines that start so."""
+    return [l for l in read(flog(t)).split("\n") if l.startswith(prefix)]
+
+
+def breakpoints_asked(t):
+    return " ;; ".join(sub(r'.*"breakpoints":', "", l) for l in logged(t, "setBreakpoints"))
+
+
+def test_fake_stopping_and_starting(t):
+    F = fake_setup(t)
+    # Stopping lets go of a process attached to (it goes on), and ends one launched.
+    fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;key:shift+F5;debugwait:idle" % F)
+    stops = "\n".join(logged(t, "disconnect"))
+    fake(t, "debugattach:4242;debugwait:stopped;key:shift+F5;debugwait:idle")
+    got = stops + " ;; " + "\n".join(logged(t, "disconnect"))
+    check(t, "stopping: a program launched ends, a process attached to goes on", got, 'disconnect {"terminateDebuggee":true} ;; disconnect {"terminateDebuggee":false}')
+    # A launch refused with no message: the reason is the error's own (lldb-dap's way).
+    got = fake(t, "debug:program=%s/no-such;key:F5;debugwait:idle;debugdump" % F)
+    check(t, "a launch refused: why, from the error the debugger gave", got, "idle error: cannot launch it: '@/fake/no-such' does not exist")
+
+
+def test_fake_output_and_completions(t):
+    F = fake_setup(t)
+    prog = F + "/prog"
+    # What the program printed in colour: the escape sequences left out (one cut between two events).
+    got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;debugdump" % prog, prog)
+    check(t, "what the program printed, without its escape sequences", got, "stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain")
+    # Completions whose start is counted from 0 (debugpy's), though blit asked for 1: after a dot, and a name alone.
+    got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;key:cmd+shift+y;text:df.desc;key:Tab;debugwait:answers;finddump;key:Escape;key:cmd+shift+y;text:tot;key:Tab;debugwait:answers;finddump;key:Return;debugwait:stopped;debugdump" % prog, prog)
+    check(t, "evaluate: completions counted from 0 go where they should", got, "input [df.describe] 0 : ;; input [total] 0 : ;; stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain | total = <total>")
+    # Tab straight after a dot: nothing of the word typed yet (debugpy's length 0), still counted from 0.
+    got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;key:cmd+shift+y;text:df.;key:Tab;debugwait:answers;finddump" % prog, prog)
+    check(t, "evaluate: completions straight after a dot go after it", got, "pick [] 4 : >df.describe df.dtypes df.shape df.total")
+
+
+def test_fake_breakpoints(t):
+    # What the debugger says of the breakpoints: one on a blank line put
+    # on the next (and kept there), one whose condition it refuses with
+    # its message, one in a file that is not there "pending", one in a
+    # library not loaded yet not verified until a breakpoint event says it
+    # is (once the program goes on).
+    F = fake_setup(t)
+    two = t.write("fake/two", "one\n\nthree\n")
+    t.write("fake/lib.py", "def twice(x):\n    return x + x\n")
+    got = fake(t, "debug:program=%s;break:2;breakif:1;text:nope > 1;key:Return;key:Return;key:Return;open:%s/lib.py;break:2;open:%s/gone.py;break:1;open:%s;key:F5;debugwait:stopped;debugwait:answers;debugbreaks;debugpanel;debugrows:Breakpoints:5;key:F5;debugwait:stopped;debugwait:answers;debugbreaks" % (two, F, F, two), two)
+    check(t, "breakpoints not verified (and why), and one moved", got, 'gone.py:1 unverified (pending); lib.py:2 unverified; two:1 unverified (No symbol "nope" in current context) if nope > 1; two:3 moved from 2; exception uncaught ;; Breakpoints 4 | ○ gone.py:1 not verified: pending | ○ lib.py:2 not verified | ◇ two:1 not verified: No symbol "nope" in current context, if nope > 1 | ● two:3 moved from line 2 ;; gone.py:1 unverified (pending); lib.py:2; two:1 unverified (No symbol "nope" in current context) if nope > 1; two:3 moved from 2; exception uncaught')
+    # One moved onto a line that has one: one breakpoint, given again.
+    got = fake(t, "debug:program=%s;break:2;break:3;key:F5;debugwait:stopped;debugwait:answers;debugbreaks" % two, two)
+    got += " ;; " + breakpoints_asked(t)
+    check(t, "one moved onto another: they are one", got, 'two:3; exception uncaught ;; [{"line":2},{"line":3}]} ;; [{"line":3}]}')
+    # Breakpoint events: one made by the debugger (gdb's `break`), and taken away.
+    got = fake(t, "debug:program=%s;break:3;key:F5;debugwait:stopped;debugbreaks;key:cmd+shift+y;text:break 1;key:Return;debugwait:answers;debugbreaks;key:cmd+shift+y;text:delete 2;key:Return;debugwait:answers;debugbreaks" % two, two)
+    check(t, "breakpoints the debugger makes and takes away", got, "two:3; exception uncaught ;; two:1; two:3; exception uncaught ;; two:3; exception uncaught")
+    # Disabled: Space on one in the Debug tab, Alt and a click on its dot,
+    # and the command for the cursor's line, each again enabled; one
+    # disabled is drawn so and not given to the debugger.
+    got = fake(t, "debug:program=%s;break:1;break:3;debugpanel;debugpick:breaks:1;debugpanel;key:space;debugbreaks;debugrows:Breakpoints:3;key:F5;debugwait:stopped;debugwait:answers;breakclick:3,alt;debugwait:answers;debugbreaks;command:Enable or disable the breakpoint;debugwait:answers;debugbreaks" % two, two)
+    got += " ;; " + breakpoints_asked(t)
+    check(t, "a breakpoint disabled and enabled: Space, Alt-click, the command", got, 'two:1 off; two:3 ;; Breakpoints 2 | ● two:1 disabled | ● two:3 ;; two:1 off; two:3 off; exception uncaught ;; two:1; two:3 off; exception uncaught ;; [{"line":3}]} ;; []} ;; [{"line":1}]}')
+
+
+def test_fake_gpu_waves(t):
+    # rocgdb's GPU waves (two thousand, and three threads of the program's
+    # own; stopped in a wave): the waves one row with their count, opened to
+    # list them below the variables, the wave that stopped under it all the
+    # same; a wave chosen from the list is under it too.
+    F = fake_setup(t)
+    prog = F + "/prog"
+    waves = {"BLIT_FAKE_DAP_WAVES": "2000"}
+    got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;debugwait:answers;debugdump;debugpanel;debugrows:Threads:9;debugpick:waves;debugrows:Threads:9;debugrows:Variables:7" % prog, prog, env=waves)
+    check(t, "GPU waves: one row, the stopped one under it, the stack and variables above the list", got, "stopped (breakpoint); threads: 2003, #1004 shown (2000 GPU waves; shown: GPU wave (250,0,0)/0); stack: vadd@1; vars: df=DataFrame total=1; output: red plain ;; Threads 2003 | vadd | vadd | vadd | ▸ GPU waves 2000 | ▸ GPU wave (250,0,0)/0 breakpoint | Call stack 1 | ▸ vadd prog:1 | Variables ;; Threads 2003 | vadd | vadd | vadd | ▾ GPU waves 2000 | ▸ GPU wave (250,0,0)/0 breakpoint | Call stack 1 | ▸ vadd prog:1 | Variables ;; Variables | ▾ Locals | df = DataFrame | total = 1 | GPU waves 2000 | GPU wave (0,0,0)/0 | GPU wave (0,0,0)/1")
+    got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;debugwait:answers;debugpanel;debugpick:waves;debugpick:threads:5;debugwait:stopped;key:Left;debugrows:Threads:8;debugdump" % prog, prog, env=waves)
+    check(t, "a wave chosen from the list: its stack, and it is under the waves' row with the one that stopped", got, "Threads 2003 | vadd | vadd | vadd | ▸ GPU waves 2000 | GPU wave (250,0,0)/0 breakpoint | ▸ GPU wave (0,0,0)/0 | Call stack 1 ;; stopped (breakpoint); threads: 2003, #4 shown (2000 GPU waves; shown: GPU wave (0,0,0)/0); stack: vadd@1; vars: df=DataFrame total=1; output: red plain")
+
+
+def test_fake_debug_console(t):
+    F = fake_setup(t)
+    prog = F + "/prog"
+    # The debug console: a line to the debugger's command line, its answer
+    # under it (a value with members opened a level, as the Variables view
+    # opens it), one refused as an error; the lines typed before with Up and
+    # Down (and what was being typed kept); Cmd+F over its lines. Its view
+    # follows the line typed on, from the first (its split just made). F5 from
+    # there shows where it stopped in the split above, the keyboard staying.
+    got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;key:cmd+alt+y;text:df;key:Return;debugwait:answers;text:nope;key:Return;debugwait:answers;frame;rowsdump:1;docdump:8;text:to;key:Up;docdump:0;key:Up;docdump:0;key:Up;key:Down;key:Down;docdump:0;key:Down;docdump:0;key:F5;debugwait:stopped;tabsdump;key:cmd+f;text:shape;finddump" % prog, prog)
+    check(t, "the debug console: scrolled to the line typed on; a value opened a level, an error, the history, F5, Cmd+F", got, "rows | # df ;; Debug console ;;   red plain ;;   › df ;;   ▾ DataFrame ;;     shape = (3, 2)  (tuple) ;;     ▸ columns = Index(['a', 'b'])  (Index) ;;   › nope ;;   NameError: name 'nope' is not defined ;; > › | ;; Debug console ;; > › nope| ;; Debug console ;; > › df| ;; Debug console ;; > › to| ;; Debug console ;; > › to| ;; Debug console ;; file [shape] 1 of 1 at 33-38")
+    # A line the program has not ended yet (its prompt) is shown above the
+    # line typed on, as it is; and the console has no line numbers.
+    got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;key:cmd+alt+y;frame;docdump:3;gutterdump" % prog, prog, env={"BLIT_FAKE_DAP_PROMPT": "Name? "})
+    check(t, "the debug console: a line not ended shown, and no line numbers", got, "Debug console ;;   red plain ;;   Name?  ;; > › | ;; gutter")
+    # What the debugger says of itself ("console" output: lldb-dap 23's
+    # lines as it starts, on Linux) is the debug console's alone, not the
+    # program's output; and a breakpoint's stop is "breakpoint", without the
+    # number lldb-dap 23 gives it as its text (the stand-in gives it always).
+    says = {"BLIT_FAKE_DAP_SAYS": 'To get started with the debug console try "<variable>", "<lldb-cmd>" or "help [<lldb-cmd>]"|Attached to process 4242.'}
+    got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;debugdump;key:cmd+alt+y;frame;docdump:4" % prog, prog, env=says)
+    check(t, "the debugger's own word: the debug console's, not the program's output", got, 'stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; Debug console ;;   To get started with the debug console try "<variable>", "<lldb-cmd>" or "help [<lldb-cmd>]" ;;   Attached to process 4242. ;;   red plain ;; > › |')
+    # With Vim's keys: Esc leaves the line, k goes up over the lines, Enter
+    # opens the value there a level more (and again shuts it), i comes back.
+    got = fake(t, "lua:blit.opt.editor.modal = true;debug:program=%s;key:F5;debugwait:stopped;key:cmd+alt+y;text:df;key:Return;debugwait:answers;key:Escape;vim:k;key:Return;debugwait:answers;docdump:3;key:Return;text:i;text:ok;docdump:2" % prog, prog)
+    check(t, "the debug console with Vim's keys: a member opened from the lines above, and back to the line", got, "Debug console ;;   › df ;;   ▾ DataFrame ;;     shape = (3, 2)  (tuple) ;; > |  ▾ columns = Index(['a', 'b'])  (Index) ;;       0 = 'a'  (str) ;;       1 = 'b'  (str) ;;   ›  ;; Debug console ;;     shape = (3, 2)  (tuple) ;;     ▸ columns = Index(['a', 'b'])  (Index) ;; > › ok|")
+    # Ctrl+` hides it with the terminals' split (it is the split's own, as
+    # they are), and Cmd+Option+Y brings it back.
+    got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;key:cmd+alt+y;dump;key:ctrl+`;dump;key:cmd+alt+y;dump" % prog, prog)
+    check(t, "the debug console hides with the terminals' split, and comes back", got, "V([prog*] / >[Debug console*])0.70 ;; >[prog*] ;; V([prog*] / >[Debug console*])0.70")
+    # A monitor line (a gdb server's command: OpenOCD's, a probe's) goes to
+    # gdb as it is; to lldb-dap as its command for it (above, on a Mac).
+    fake(t, "debug:program=%s;key:F5;debugwait:stopped;key:cmd+alt+y;text:monitor reset halt;key:Return;debugwait:answers" % prog, env={"BLIT_FAKE_DAP_GDB": "1"})
+    got = "\n".join(logged(t, "evaluate"))
+    check(t, "a monitor line to gdb: as it is", got, 'evaluate {"expression":"monitor reset halt","frameId":1,"context":"repl"}')
+
+
+def test_fake_exceptions(t):
+    # Exceptions (the stand-in has debugpy's filters): uncaught on, as the
+    # debugger has it; stopped at one, what it is, its stack trace and the
+    # one it was raised while handling, in the Debug tab and after its line.
+    F = fake_setup(t)
+    raises = t.write("fake/raises", 'raise ValueError("bad value")\n')
+    got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;debugbreaks;debugdump;frame;debuginline" % raises, raises)
+    check(t, "an exception stopped at: what the debugger says of it", got, "exception uncaught ;; stopped (exception: ValueError); exception: ValueError: bad value |   File \"@/fake/raises\", line 1, in <module> |     raise ValueError(\"bad value\") | ValueError: bad value | caused by KeyError: 'k' |   File \"@/fake/raises\", line 1, in <module> |     d[\"k\"]; stack: main@1; vars: df=DataFrame total=1 ;; 1: ◀ exception: ValueError: bad value")
+    # gdb's way: a breakpoint of its own for each filter on (its
+    # catchpoints, in its answer), and at one's stop "breakpoint", with that
+    # one's id: an exception all the same, the filter's label what it is
+    # (gdb has no exceptionInfo to ask), in the Debug tab and after its line.
+    got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;debugdump;frame;debuginline" % raises, raises, env={"BLIT_FAKE_DAP_GDB": "1"})
+    got += " ;; %d" % len(logged(t, "exceptionInfo"))
+    check(t, "an exception filter's breakpoint (gdb's): an exception, the filter's label what it is", got, "stopped (exception); exception: Uncaught Exceptions; stack: main@1; vars: df=DataFrame total=1 ;; 1: ◀ exception: Uncaught Exceptions ;; 0")
+    # Uncaught off (Enter on it in the Debug tab): it is not stopped at, and
+    # what the program wrote as errors is in the console.
+    got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;debugpanel;debugpick:exceptions:2;key:shift+F5;debugwait:idle;debugbreaks;key:F5;debugwait:idle;debugdump;key:cmd+alt+y;docdump:3" % raises, raises)
+    check(t, "an exception not stopped at", got, "no breakpoints ;; idle; output: Traceback (most recent call last): | ValueError: bad value | [exited with code 1] ;; Debug console ;;   Traceback (most recent call last): ;;   ValueError: bad value ;;   [exited with code 1] ;; > › |")
+    # A condition on one (Shift+F9 there), sent with the debugger's filter options.
+    got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;debugpanel;debugpick:exceptions:1;debugpanel;key:shift+F9;text:isinstance(e, KeyError);key:Return;debugwait:answers;debugbreaks" % F)
+    got += " ;; " + (logged(t, "setExceptionBreakpoints") or [""])[-1]
+    check(t, "an exception's condition", got, 'exception raised if isinstance(e, KeyError); exception uncaught ;; setExceptionBreakpoints {"filters":["uncaught"],"filterOptions":[{"filterId":"raised","condition":"isinstance(e, KeyError)"}]}')
+    # A debugger that says no defaults: none on; but for a .py program
+    # (debugpy, the stand-in here as the project's Python starts it),
+    # uncaught on and raised off.
+    t.write("fake/py/.venv/bin/python", '#!/bin/sh\nexec "%s"\n' % fakedap(t), 0o755)
+    t.write("fake/py/one.py", "print(1)\n")
+    nodefaults = {"BLIT_FAKE_DAP_NODEFAULTS": "1"}
+    c = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;debugbreaks" % F, env=nodefaults)
+    # (blit's copy of debugpy already unpacked, in a data folder of the
+    # test's own: nothing is fetched, whatever this machine has.)
+    t.write("fake/data/blit/debugpy/1.8.22/debugpy/__init__.py", "")
+    os.makedirs(t.path("fake/data/blit/debugpy/1.8.22/debugpy/adapter"), exist_ok=True)
+    got = fake(t, "workdir:%s/py;debug:program=%s/py/one.py;key:F5;debugwait:stopped;debugbreaks" % (F, F), F + "/py/one.py", env=dict(nodefaults, XDG_DATA_HOME=F + "/data"))
+    check(t, "no defaults: none on, but debugpy's uncaught", c + " ;; " + got, "no breakpoints ;; exception uncaught")
+
+
+def test_fake_kept_in_the_session(t):
+    # Kept in the folder's session: the exceptions chosen, and the lines
+    # typed in the console (Up brings them back after a restart).
+    F = fake_setup(t)
+    os.makedirs(F + "/proj")
+    fake(t, "folder:%s/proj;debug:program=%s/prog;key:F5;debugwait:stopped;debugpanel;debugpick:exceptions:1;key:cmd+alt+y;text:df;key:Return;debugwait:answers;text:total;key:Return;debugwait:answers;quit" % (F, F))
+    kept = []
+    for s in sorted(glob.glob(t.path("sessions", "*"))):
+        kept += [l.replace("\t", " ") for l in read(s).split("\n") if re.match(r"^(exception|console)\t", l)]
+    got = fake(t, "folder:%s/proj;debug:program=%s/prog;key:F5;debugwait:stopped;debugbreaks;key:cmd+alt+y;key:Up;docdump:0;key:Up;docdump:0" % (F, F))
+    check(t, "kept: the exceptions chosen, the console's lines", " ;; ".join(kept) + " ;; " + got, "exception raised 1  ;; console df ;; console total ;; exception raised; exception uncaught ;; Debug console ;; > › total| ;; Debug console ;; > › df|")
+
+
+def conf(t, debug):
+    t.write("fake/proj/.blit/run.json", '{ "configurations": [ { "name": "p", "program": "prog", "args": ["one"], "env": { "FAKE_ENV": "yes" }, "debug": %s } ] }\n' % debug)
+
+
+def launched(t):
+    out = []
+    for l in read(flog(t)).split("\n"):
+        l = l.replace(t.dir, "@")
+        m = re.match(r"^(launch|attach) (.*)$", l)
+        if m:
+            out.append(m.group(2).replace('"enableAutoVariableSummaries":true,', "", 1))
+    return "\n".join(out)
+
+
+def after_first(got):
+    """What the run printed after its first line (runconfdump's)."""
+    return got.split(" ;; ", 1)[1] if " ;; " in got else got
+
+
+def proj_setup(t):
+    F = fake_setup(t)
+    D = F + "/proj"
+    os.makedirs(D + "/.blit")
+    shutil.copy(F + "/prog", D + "/prog")
+    return F, D
+
+
+def test_fake_run_configuration(t):
+    # A run configuration's "debug": its arguments laid over those blit sends
+    # (an object's members merged, all the way down: the rest take the place
+    # of blit's), and its commands for the debugger once the session has
+    # started, each one's answer said (or why there is none).
+    F, D = proj_setup(t)
+    conf(t, '{ "arguments": { "stopOnEntry": true, "args": ["two"], "more": { "a": 1 } }, "after": ["settings set target.x 1", "fail here"] }')
+    got = fake(t, "workdir:%s;runconfdump;key:F5;debugwait:stopped;debugdump" % D, D + "/prog")
+    got = after_first(got) + " ;; " + launched(t)
+    check(t, "a run configuration's debug: its arguments over blit's, its commands once it has started", got, "stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: <settings set target.x 1> | fail here: can't evaluate expressions when the process is running. | red plain ;; " + '{"program":"@/fake/proj/prog","args":["two"],"cwd":"@/fake/proj","env":["FAKE_ENV=yes"],"stopOnEntry":true,"more":{"a":1}}')
+    # (Attaching, as to a gdb server: what it attaches to is its arguments'; Shift+F5 lets it go.)
+    conf(t, '{ "request": "attach", "arguments": { "target": "localhost:3333" } }')
+    got = fake(t, "workdir:%s;runconfdump;key:F5;debugwait:stopped;key:shift+F5;debugwait:idle;debugdump" % D, D + "/prog")
+    got = after_first(got) + " ;; " + launched(t) + " ;; " + "\n".join(logged(t, "disconnect"))
+    check(t, "a run configuration that attaches", got, 'idle ;; {"program":"@/fake/proj/prog","cwd":"@/fake/proj","target":"localhost:3333"} ;; disconnect {"terminateDebuggee":false}')
+    # Its commands once it is attached, connected to the target it names,
+    # where `monitor reset halt` reaches the gdb server: gdb (gdb 18, as the
+    # stand-in has it) attaches only once it is configured, and answers the
+    # attach then.
+    conf(t, '{ "request": "attach", "arguments": { "target": "localhost:3333" }, "after": ["monitor reset halt"] }')
+    got = fake(t, "workdir:%s;runconfdump;key:F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle" % D, D + "/prog", env={"BLIT_FAKE_DAP_GDB": "1"})
+    asked = [m.group(1) for m in (re.match(r"^(attach|configurationDone|evaluate)( .*)?$", l) for l in read(flog(t)).split("\n")) if m]
+    got = after_first(got) + " ;; " + " ".join(asked)
+    check(t, "an attach's commands once it is attached (gdb: after it is configured)", got, "stopped (breakpoint); stack: main; vars: df=DataFrame total=1; output: <monitor reset halt> ;; attach configurationDone evaluate")
+    # (A debugger of its own, a command line: run as written.)
+    t.write("fake/mydap", '#!/bin/sh\necho "mydap $*" >"%s/ran"\nexec "%s"\n' % (F, fakedap(t)), 0o755)
+    conf(t, '{ "adapter": "%s/mydap --verbose" }' % F)
+    got = fake(t, "workdir:%s;runconfdump;key:F5;debugwait:stopped;debugdump" % D, D + "/prog")
+    got = after_first(got) + " ;; " + read(F + "/ran").rstrip("\n")
+    check(t, "a run configuration's own debugger", got, "stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; mydap --verbose")
+
+
+def hide(t, *names):
+    """The PATH without some programs (the machine's lldb-dap, where it has
+    one: a Linux box with lldb; arm-none-eabi-gdb, which the cases below say
+    is not installed, whether or not it is): each folder one is in stood in
+    for by one of links to the rest of that folder's programs."""
+    out, n = [], 0
+    key = re.sub(r"[^a-z]", "-", " ".join(names))
+    for p in t.env["PATH"].split(os.pathsep):
+        if any(os.path.lexists(os.path.join(p, x)) for x in names):
+            n += 1
+            h = t.path("hidden-" + key, str(n))
+            if not os.path.isdir(h):
+                os.makedirs(h)
+                for f in os.listdir(p):
+                    if f not in names:
+                        os.symlink(os.path.join(p, f), os.path.join(h, f))
+            p = h
+        out.append(p)
+    return os.pathsep.join(out)
+
+
+def linux(t, gdb, lldb_dap, script, file=None):
+    """As fake, on "Linux": gdb that version (none: no gdb), lldb-dap there
+    if lldb_dap; what the run printed after its first line, then what ran."""
+    L = t.path("linux")
+    shutil.rmtree(L, ignore_errors=True)
+    os.makedirs(L + "/bin")
+    dap = fakedap(t)
+    t.write("linux/bin/uname", '#!/bin/sh\nif [ "$1" = -s ]; then echo Linux; else echo "Linux box 6.12.1"; fi\n', 0o755)
+    if gdb:
+        t.write("linux/bin/gdb", '#!/bin/sh\ncase "$1" in --version) echo "GNU gdb (GDB) %s" ;; *) unset BLIT_FAKE_DAP_RAN; echo "gdb $*" >"%s/ran"; exec "%s" ;; esac\n' % (gdb, L, dap), 0o755)
+    # (lldb-dap the stand-in itself, which says what it was started as.)
+    if lldb_dap:
+        os.symlink(dap, L + "/bin/lldb-dap")
+    try:
+        os.remove(flog(t))
+    except OSError:
+        pass
+    path = L + "/bin" + os.pathsep + (hide(t, "arm-none-eabi-gdb") if lldb_dap else hide(t, "lldb-dap", "lldb-vscode", "arm-none-eabi-gdb"))
+    got = run(t, script, file or t.path("fake/proj/prog"), env={"PATH": path, "BLIT_FAKE_DAP_LOG": flog(t), "BLIT_FAKE_DAP_RAN": L + "/ran"})
+    return after_first(got) + " ;; " + read(L + "/ran").replace(t.dir, "@").rstrip("\n")
+
+
+def real_debugger():
+    """(No debugger installed: which, and the machine, named. Only where none
+    is in /usr/bin or /opt/homebrew/bin, which blit looks in whatever the
+    PATH: not on a Linux box with gdb and lldb-dap installed.)"""
+    found = ""
+    for d in ("/usr/bin", "/opt/homebrew/bin"):
+        if os.access(d + "/gdb", os.X_OK) or os.access(d + "/lldb-dap", os.X_OK):
+            found = d
+    return found
+
+
+def test_fake_linux(t):
+    # The machine's debugger on Linux (the shell here told it is Linux by an
+    # uname of its own; the stand-in as its gdb and its lldb-dap): lldb-dap
+    # where there is one, else gdb 14 or later (gdb -i dap: its launch's
+    # environment an object, its own arguments' names passed on); and
+    # debug.adapter "gdb" asks for gdb, wherever lldb-dap is. (There is no gdb
+    # on this Mac: "GNU gdb (GDB) 15.1" is the first line of gdb's --version
+    # as GNU's builds print it, from its documentation; the real gdb's own
+    # checks are on the Linux box's list.)
+    F, D = proj_setup(t)
+    this = t.machine
+    conf(t, '{ "arguments": { "env": { "MORE": "1" }, "stopAtBeginningOfMainSubprogram": true } }')
+    got = linux(t, "15.1", True, "workdir:%s;runconfdump;key:F5;debugwait:stopped;debugdump" % D) + " ;; " + launched(t)
+    # (Started by its path, not its name: lldb-dap asks blit to run it again in
+    # a terminal, runInTerminal, by its own name made a path, from the
+    # folder it was started in where that name was all it had.)
+    check(t, "Linux: lldb-dap where there is one, started by its path (the environment a list, the configuration's object in its place)", got, 'stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; @/linux/bin/lldb-dap ;; {"program":"@/fake/proj/prog","args":["one"],"cwd":"@/fake/proj","env":{"MORE":"1"},"stopAtBeginningOfMainSubprogram":true}')
+    got = linux(t, "15.1", False, "workdir:%s;runconfdump;key:F5;debugwait:stopped;debugdump" % D) + " ;; " + launched(t)
+    check(t, "Linux: else gdb -i dap (the environment an object, merged with the configuration's)", got, 'stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; gdb -q -i dap ;; {"program":"@/fake/proj/prog","args":["one"],"cwd":"@/fake/proj","env":{"FAKE_ENV":"yes","MORE":"1"},"stopAtBeginningOfMainSubprogram":true}')
+    got = linux(t, "13.2", False, "workdir:%s;runconfdump;key:F5;debugwait:idle;debugdump" % D)
+    check(t, "Linux: a gdb older than 14 is no debugger blit can use", got, "idle error: gdb 13 is too old to be a debugger blit can use: 14 or newer speaks its protocol, and there is no lldb-dap ;; ")
+    if not real_debugger():
+        got = linux(t, "", False, "workdir:%s;runconfdump;key:F5;debugwait:idle;debugdump" % D)
+        check(t, "Linux: neither lldb-dap nor gdb installed: said", got, "idle error: No debugger: neither lldb-dap nor gdb is installed on %s ;; " % this)
+    else:
+        print("debug: the no-debugger cases skipped (a debugger in %s, which cannot be hidden)" % real_debugger())
+    conf(t, '{ "adapter": "gdb" }')
+    got = linux(t, "15.1", True, "workdir:%s;runconfdump;key:F5;debugwait:stopped;debugdump" % D)
+    check(t, "debug.adapter gdb: gdb, though lldb-dap is there", got, "stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; gdb -q -i dap")
+    got = linux(t, "12.1", True, "workdir:%s;runconfdump;key:F5;debugwait:idle;debugdump" % D)
+    check(t, "debug.adapter gdb, and it is too old", got, "idle error: gdb 12 is too old to be a debugger blit can use: 14 or newer speaks its protocol ;; ")
+    if not real_debugger():
+        got = linux(t, "", True, "workdir:%s;runconfdump;key:F5;debugwait:idle;debugdump" % D)
+        check(t, "debug.adapter gdb, and it is not installed", got, "idle error: gdb is not installed on %s ;; " % this)
+    conf(t, '{ "adapter": "lldb-dap" }')
+    got = linux(t, "15.1", False, "workdir:%s;runconfdump;key:F5;debugwait:idle;debugdump" % D)
+    check(t, "debug.adapter lldb-dap, and it is not installed", got, "idle error: lldb-dap is not installed on %s ;; " % this)
+    conf(t, '{ "adapter": "arm-none-eabi-gdb -i dap" }')
+    got = linux(t, "15.1", False, "workdir:%s;runconfdump;key:F5;debugwait:idle;debugdump" % D)
+    check(t, "debug.adapter a command line whose program is not installed", got, "idle error: arm-none-eabi-gdb is not installed on %s ;; " % this)
+    got = linux(t, "15.1", False, "workdir:%s;runconfdump;key:F5;debugwait:idle;debugpanel;debugrows:Working directory:6" % D)
+    got = sub(r"^Working directory \| [^|]* \| ", "Working directory | DIR | ", got)
+    check(t, "and the Debug tab shows all of it, on the rows it takes", got, "Working directory | DIR | arm-none-eabi-gdb is not | installed on %s | ▶ Start | Watch ;; " % this)
+
+
+def test_fake_restart(t):
+    # Restart where the debugger cannot (lldb-dap says it can only once it has
+    # launched; the stand-in does not): the session ended and begun again,
+    # launched twice; where it can, DAP's restart, given the launch's
+    # arguments, in the same session.
+    F = fake_setup(t)
+    got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;key:cmd+shift+F5;debugwait:stopped;debugdump" % F)
+    got += " ;; %d launches, %d disconnect, %d restarts" % (len(logged(t, "launch")), len(logged(t, "disconnect")), len(logged(t, "restart")))
+    check(t, "restart, ended and begun again", got, "stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; 2 launches, 1 disconnect, 0 restarts")
+    got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;key:cmd+shift+F5;debugwait:stopped;debugdump" % F, env={"BLIT_FAKE_DAP_RESTART": "1"})
+    restarts = [l.replace(t.dir, "@").replace('"enableAutoVariableSummaries":true,', "", 1)[len("restart "):] for l in logged(t, "restart ")]
+    got += " ;; %d launch ;; %s" % (len(logged(t, "launch")), "\n".join(restarts))
+    check(t, "restart, as the debugger restarts it", got, 'stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: restarted ;; 1 launch ;; {"arguments":{"program":"@/fake/prog","args":[],"cwd":"@/fake"}}')
+
+
+def test_fake_run_in_terminal(t):
+    # The program's input and output in a terminal tab: where the debugger
+    # asks blit to run it in one (runInTerminal: debugpy, lldb-dap on another
+    # machine, a debugger of a configuration's own), the tab runs what it
+    # asks, where it asks, with its environment and the configuration's;
+    # blit answers with its process. ("console": "terminal" asks for it; the
+    # stand-in's request is lldb-dap's as LLVM 21 makes it, its command a
+    # shell's here.)
+    F, D = proj_setup(t)
+    t.write("fake/mydap", '#!/bin/sh\necho "mydap $*" >"%s/ran"\nexec "%s"\n' % (F, fakedap(t)), 0o755)
+    conf(t, '{ "adapter": "%s/mydap", "console": "terminal" }' % F)
+    got = fake(t, "frame;workdir:%s;runconfdump;key:F5;debugwait:stopped;command:Go to the split below;termwait:in the terminal;text:typed;key:Return;termwait:read: typed;termdump" % D, D + "/prog")
+    answers = [re.sub(r"[0-9][0-9]*", "N", l) for l in logged(t, "answer:")]
+    got = after_first(got) + " ;; " + sub(r'.*"env":\[[^]]*\]', "", launched(t)) + " ;; " + "\n".join(answers)
+    got = sub(r" @[0-9]+,[0-9]+ [0-9]+x[0-9]+", "", got)
+    got = sub(r"\|\[done in [0-9.]+ s\] ended 0", "", got)  # (its end, where it came before the tab was looked at)
+    check(t, "runInTerminal: the program in a terminal tab, what is typed there its", got, 'in the terminal: yes in proj|typed|read: typed ;; ,"runInTerminal":true,"console":"integratedTerminal"} ;; answer:runInTerminal true {"processId":N,"shellProcessId":N}')
+    # (On another machine: the tab is there, as the program is.)
+    os.makedirs(t.path("there/fk"))
+    shutil.copy(F + "/prog", t.path("there/fk/prog"))
+    t.write("fake/logdap", '#!/bin/sh\nBLIT_FAKE_DAP_LOG="%s/log" exec "%s"\n' % (F, fakedap(t)), 0o755)
+    got = fake(t, "frame;remotewait;debug:program=%s;debug:adapter=%s/logdap;debug:console=terminal;key:F5;debugwait:stopped;command:Go to the split below;termwait:in the terminal;termdump;tabsdump" % (box(t, "/fk/prog"), F), box(t, "/fk/prog"))
+    got = sub(r" @[0-9]+,[0-9]+ [0-9]+x[0-9]+", "", got)
+    got += " ;; " + "\n".join(logged(t, "answer:"))
+    check(t, "runInTerminal on another machine: the tab there", got, "in the terminal: yes in fk ;; fake (box) ;; answer:runInTerminal true {}")
+
+
+def test_fake_which_get_a_terminal(t):
+    # Which programs read what is typed to them, and so get a terminal tab by
+    # default (debug.console "debug" keeps them in the Debug tab): C's stdin
+    # and scanf, C++'s std::cin, Python's input(); not count's printf.
+    F = fake_setup(t)
+    here(t, "asks.c", "cc", "-g", "-O0", "-o", "asks", "asks.c")
+    t.write("fake/cin.cpp", "#include <iostream>\n#include <string>\nint main() { std::string s; std::cin >> s; return 0; }\n")
+    t.write("fake/scan.c", '#include <stdio.h>\nint main(void) { int n = 0; return scanf("%d", &n); }\n')
+    build(F, "c++", "-g", "-o", "cin", "cin.cpp")
+    build(F, "cc", "-g", "-o", "scan", "scan.c")
+
+    def terminal_for(prog, more=""):
+        fake(t, "frame;debug:program=%s;%skey:F5;debugwait:stopped" % (prog, more), F + "/prog")
+        how = "terminal" if '"preRunCommands":["settings set target.input-path /dev/' in read(flog(t)) else "debug tab"
+        return "%s: %s" % (os.path.basename(prog), how)
+
+    got = " ;; ".join([terminal_for(t.path("here/asks")), terminal_for(F + "/cin"), terminal_for(F + "/scan"), terminal_for(t.path("here/count")), terminal_for(t.path("here/asks"), "debug:console=debug;")])
+    check(t, "the programs that read their input get a terminal", got, "asks: terminal ;; cin: terminal ;; scan: terminal ;; count: debug tab ;; asks: debug tab")
+    # (A .py program: debugpy is asked for its terminal, console "integratedTerminal",
+    # where it calls input(); the stand-in as the project's Python's debugpy.)
+    Q = F + "/pyq"
+    t.write("fake/pyq/.venv/bin/python", '#!/bin/sh\nexec "%s"\n' % fakedap(t), 0o755)
+    t.write("fake/pyq/asks.py", 'name = input("name? ")\nprint("hello,", name)\n')
+    t.write("fake/pyq/plain.py", 'print("hello")\n')
+    consoles = ""
+    for py in ("asks", "plain"):
+        fake(t, "frame;workdir:%s;debug:program=%s/%s.py;key:F5;debugwait:stopped" % (Q, Q, py), "%s/%s.py" % (Q, py))
+        found = [m.group(1) for m in (re.match(r'^launch .*"console":"([a-zA-Z]*)".*', l) for l in read(flog(t)).split("\n")) if m]
+        consoles += " %s: %s" % (py, "\n".join(found))
+    check(t, "a .py program that calls input(): debugpy asked for a terminal", consoles, " asks: integratedTerminal plain: internalConsole")
+
+
+# ---- A .py program: debugpy run with the project's Python (its .venv's, not
+# the PATH's). Where that has no debugpy of its own, blit fetches its own
+# copy for it: here from a wheel of the tests' own ($BLIT_DEBUGPY_URL,
+# whose debugpy's adapter is tests/fake_dap.cpp, saying first what started
+# it), into a data folder of their own, so nothing is fetched from PyPI.
+
+ADAPTER = """import os, sys
+import debugpy
+with open(os.environ["BLIT_FAKE_DEBUGPY_LOG"], "a") as f:
+    f.write("adapter " + sys.executable + " " + os.path.dirname(debugpy.__file__) + "\\n")
+os.execv(os.environ["BLIT_FAKE_DAP"], [os.environ["BLIT_FAKE_DAP"]])
+"""
+
+
+def wheel_setup(t):
+    setup(t)
+    t.tool("python3")
+    t.write("wheel/debugpy/__init__.py", "")
+    t.write("wheel/debugpy/adapter/__init__.py", "")
+    t.write("wheel/debugpy/adapter/__main__.py", ADAPTER)
+    subprocess.run(["python3", "-m", "zipfile", "-c", t.path("debugpy.whl"), "debugpy"], cwd=t.path("wheel"), check=True)
+    t.env.update({"XDG_DATA_HOME": t.path("data"), "BLIT_DEBUGPY_URL": t.path("debugpy.whl"), "BLIT_FAKE_DAP": os.path.join(os.path.dirname(t.binary), "blit_fakedap"), "BLIT_FAKE_DEBUGPY_LOG": t.path("adapter.log")})
+
+
+def test_debugpy_missing(t):
+    wheel_setup(t)
+    # A Python that cannot import debugpy, not even blit's copy: said so of it.
+    Y = t.path("py")
+    t.write("py/scripts/one.py", "print(1)\n")
+    nodebugpy = '#!/bin/sh\necho "$0: Error while finding module specification for \'debugpy.adapter\' (ModuleNotFoundError: No module named \'debugpy\')" >&2\nexit 1\n'
+    t.write("py/.venv/bin/python", nodebugpy, 0o755)
+    got = run(t, "workdir:%s;debug:program=%s/scripts/one.py;key:F5;debugwait:idle;debugdump" % (Y, Y), Y + "/scripts/one.py")
+    check(t, "a .py program: the project's Python, and debugpy missing there said so", got, "blit: Getting debugpy… ;; idle error: debugpy is not installed for .venv/bin/python")
+    # On another machine, the same: its .venv's Python there (not the PATH's
+    # python3 there), chosen in the project's folder there.
+    t.write("there/py/scripts/one.py", "print(1)\n")
+    t.write("there/py/.venv/bin/python", nodebugpy, 0o755)
+    got = run(t, "remotewait;workdir:%s;debug:program=%s;key:F5;debugwait:idle;debugdump" % (box(t, "/py"), box(t, "/py/scripts/one.py")), box(t, "/py/scripts/one.py"))
+    check(t, "a .py program on another machine: the project's Python there", got, "blit: Getting debugpy… ;; idle error: debugpy is not installed for .venv/bin/python")
+    # The copy could not be fetched: why, said with it.
+    got = run(t, "workdir:%s;debug:program=%s/scripts/one.py;key:F5;debugwait:idle;debugdump" % (Y, Y), Y + "/scripts/one.py", env={"XDG_DATA_HOME": t.path("data-none"), "BLIT_DEBUGPY_URL": t.path("no-such.whl")})
+    got = sub(r"Could not open file", "Couldn't open file", got)  # (curl's own words: the Mac's 8.7 says "Couldn't", Arch's 8.23 "Could not")
+    check(t, "blit's copy could not be had: why", got, "blit: Getting debugpy… ;; idle error: debugpy is not installed for .venv/bin/python, and blit's copy could not be had: could not fetch file://@/no-such.whl: curl: (37) Couldn't open file @/no-such.whl")
+    # No curl to fetch it with: that said.
+    nocurl = t.path("nocurl")
+    os.makedirs(nocurl)
+    for d in ("/usr/bin", "/bin"):
+        for f in os.listdir(d):
+            if f != "curl" and not os.path.lexists(os.path.join(nocurl, f)):
+                os.symlink(os.path.join(d, f), os.path.join(nocurl, f))
+    got = run(t, "workdir:%s;debug:program=%s/scripts/one.py;key:F5;debugwait:idle;debugdump" % (Y, Y), Y + "/scripts/one.py", env={"PATH": nocurl, "XDG_DATA_HOME": t.path("data-none2")})
+    check(t, "no curl to fetch blit's copy with: said", got, "blit: Getting debugpy… ;; idle error: debugpy is not installed for .venv/bin/python, and blit's copy could not be had: could not fetch file://@/debugpy.whl: curl is not installed on %s" % t.machine)
+
+
+def unpacked(t, folder):
+    """blit's copy of debugpy already there, unpacked from the tests' wheel,
+    as the cases before had left it (the shell suite ran them in one folder,
+    on one other machine)."""
+    with zipfile.ZipFile(t.path("debugpy.whl")) as z:
+        z.extractall(folder)
+
+
+def adapter_log(t):
+    return [l.replace(t.dir, "@") for l in read(t.path("adapter.log")).split("\n") if l]
+
+
+def venv(path):
+    subprocess.run(["python3", "-m", "venv", "--without-pip", path], check=True)
+
+
+def python_v(s):
+    return sub(r"python [0-9][0-9.a-z+]*", "python V", s)
+
+
+def test_debugpy_fetched(t):
+    wheel_setup(t)
+    fakedap(t)
+    # A venv's Python with no debugpy: blit's copy fetched (the wheel kept,
+    # for another machine), and the adapter run from it with that Python;
+    # the next time, the copy as it is.
+    Q = t.path("q")
+    venv(Q + "/.venv")
+    t.write("q/prog.py", 'print("a program")\n')
+    dq = {"XDG_DATA_HOME": t.path("data-q")}
+    first = run(t, "workdir:%s;debug:program=%s/prog.py;key:F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle" % (Q, Q), Q + "/prog.py", env=dq)
+    got = run(t, "workdir:%s;debug:program=%s/prog.py;key:F5;debugwait:stopped;key:shift+F5;debugwait:idle;pydump" % (Q, Q), Q + "/prog.py", env=dq)
+    got = "%s ;; %s ;; %s ;; %s" % (first, got, " ;; ".join(adapter_log(t)), "".join(f + " " for f in sorted(os.listdir(t.path("data-q/blit/debugpy")))))
+    check(t, "debugpy fetched for a Python without it: the adapter run from blit's copy, with that Python", python_v(got), "blit: Getting debugpy… ;; stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; @/q = @/q (.venv) @/q/.venv/bin/python V | debugpy @/data-q/blit/debugpy/1.8.22 ;; adapter @/q/.venv/bin/python @/data-q/blit/debugpy/1.8.22/debugpy ;; adapter @/q/.venv/bin/python @/data-q/blit/debugpy/1.8.22/debugpy ;; 1.8.22 debugpy-1.8.22-py2.py3-none-any.whl ")
+    # A Python with debugpy of its own: that one, and nothing fetched.
+    O = t.path("own")
+    venv(O + "/.venv")
+    shutil.copytree(t.path("wheel/debugpy"), glob.glob(O + "/.venv/lib/python*/site-packages")[0] + "/debugpy")
+    t.write("own/prog.py", 'print("a program")\n')
+    os.remove(t.path("adapter.log"))
+    got = run(t, "workdir:%s;debug:program=%s/prog.py;key:F5;debugwait:stopped;key:shift+F5;debugwait:idle;pydump" % (O, O), O + "/prog.py", env={"XDG_DATA_HOME": t.path("data-own")})
+    logs = "\n".join(sub(r"/lib/python[0-9.]*/", "/lib/pythonV/", l) for l in adapter_log(t))
+    own = len(os.listdir(t.path("data-own"))) if os.path.isdir(t.path("data-own")) else 0
+    got = "%s ;; %s ;; %d" % (got, logs, own)
+    check(t, "a Python with debugpy of its own: that one, nothing fetched", python_v(got), "@/own = @/own (.venv) @/own/.venv/bin/python V debugpy ;; adapter @/own/.venv/bin/python @/own/.venv/lib/pythonV/site-packages/debugpy ;; 0")
+    # On another machine: the copy there (the wheel fetched here copied
+    # there and unpacked in blit's cache there, above), the adapter run from
+    # it with the Python there.
+    venv(t.path("there/q/.venv"))
+    shutil.copy(Q + "/prog.py", t.path("there/q/"))
+    unpacked(t, t.path("there/.cache/blit/debugpy/1.8.22"))
+    os.remove(t.path("adapter.log"))
+    got = run(t, "remotewait;workdir:%s;debug:program=%s;key:F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle;pydump" % (box(t, "/q"), box(t, "/q/prog.py")), box(t, "/q/prog.py"), env=dq)
+    got += " ;; " + "\n".join(adapter_log(t))
+    check(t, "on another machine: blit's copy there, with the Python there", python_v(got), "stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; ssh://box@/there/q = ssh://box@/there/q (.venv) @/there/q/.venv/bin/python V | debugpy@box @/there/.cache/blit/debugpy/1.8.22 ;; adapter @/there/q/.venv/bin/python @/there/.cache/blit/debugpy/1.8.22/debugpy")
+
+
+def test_debug_the_pytest_test(t):
+    # Debug the pytest test at the cursor (the command, and the Tests tab's
+    # d on a test): debugpy runs pytest on it, in the project's folder, with
+    # the project's Python, stopping at the first failure; a parametrised
+    # test at the cursor, all its cases. (Its pytest a stand-in that lists
+    # the tests as pytest 9.2.0 does, the debugger's launch what is looked at.)
+    wheel_setup(t)
+    fakedap(t)
+    Pt = t.path("pt")
+    venv(Pt + "/.venv")
+    site = glob.glob(Pt + "/.venv/lib/python*/site-packages")[0]
+    t.write(site + "/pytest/__init__.py", "")
+    t.write(site + "/pytest/__main__.py", 'print("tests/test_t.py::test_one")\nprint("tests/test_t.py::test_p[1]")\nprint("tests/test_t.py::test_p[2]")\nprint()\nprint("3 tests collected in 0.00s")\n')
+    t.write("pt/tests/test_t.py", 'import pytest\n\n\ndef test_one():\n    pass\n\n\n@pytest.mark.parametrize("n", [1, 2])\ndef test_p(n):\n    assert n\n')
+    log = t.path("dap.log")
+    unpacked(t, t.path("data/blit/debugpy/1.8.22"))
+
+    def launches():  # (the launch the debugger was asked for)
+        return "\n".join(l.replace(t.dir, "@").replace('{"enableAutoVariableSummaries":true,', "{", 1) for l in read(log).split("\n") if l.startswith("launch"))
+
+    got = run(t, "workdir:%s;testdump;vim:10G;command:Debug the test at the cursor;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle" % Pt, Pt + "/tests/test_t.py", env={"BLIT_FAKE_DAP_LOG": log})
+    got += " ;; " + launches()
+    check(t, "debug the pytest test at the cursor: a parametrised one's cases", got, 'tests/test_t.py: .test_one .test_p[1] .test_p[2] | here: 4. 9. 9. ;; stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; launch {"module":"pytest","args":["tests/test_t.py::test_p","-x","-q"],"cwd":"@/pt","python":"@/pt/.venv/bin/python","type":"python","request":"launch","console":"internalConsole","justMyCode":true}')
+    os.remove(log)
+    run(t, "workdir:%s;testdump;command:Show Tests;frame;key:Down;key:Down;key:d;debugwait:stopped;key:shift+F5;debugwait:idle" % Pt, Pt + "/tests/test_t.py", env={"BLIT_FAKE_DAP_LOG": log})
+    check(t, "and one case from the Tests tab", launches(), 'launch {"module":"pytest","args":["tests/test_t.py::test_p[2]","-x","-q"],"cwd":"@/pt","python":"@/pt/.venv/bin/python","type":"python","request":"launch","console":"internalConsole","justMyCode":true}')
+
+
+def uvown(*args, cwd=None):
+    """uv with its own data folder, where its Pythons are: not the tests'."""
+    env = dict(os.environ)
+    env.pop("XDG_DATA_HOME", None)
+    return subprocess.run(["uv"] + list(args), cwd=cwd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
+def test_live_pytest(t):
+    # And live: real debugpy (installed by uv in a venv of the test's own, its
+    # files as blit's copy), real pytest, a breakpoint in the code a
+    # parametrised test calls, each case stopping there. (Skipped where uv
+    # cannot make the venvs from its cache, with no network.)
+    setup(t)
+    t.tool("uv")
+    L, dbg = t.path("live"), t.path("dbg")
+    os.makedirs(L + "/tests")
+    os.makedirs(dbg)
+    if not (uvown("venv", "-q", ".venv", cwd=L) and uvown("pip", "install", "--offline", "-q", "-p", ".venv/bin/python", "pytest", cwd=L) and uvown("venv", "-q", ".venv", cwd=dbg) and uvown("pip", "install", "--offline", "-q", "-p", ".venv/bin/python", "debugpy", cwd=dbg)):
+        t.skip("uv could not make its venvs offline")
+    subprocess.run(["python3", "-m", "zipfile", "-c", t.path("live.whl"), "debugpy"], cwd=glob.glob(dbg + "/.venv/lib/python*/site-packages")[0], check=True)
+    t.write("live/mod.py", "def double(x):\n    y = x * 2\n    return y\n")
+    t.write("live/conftest.py", "")
+    t.write("live/tests/test_live.py", 'import pytest\n\nfrom mod import double\n\n\n@pytest.mark.parametrize("n", [1, 2])\ndef test_double(n):\n    assert double(n) == 2 * n\n')
+    got = run(t, "workdir:%s;open:%s/mod.py;break:2;open:%s/tests/test_live.py;testdump;vim:8G;command:Debug the test at the cursor;debugwait:stopped;debugdump;key:F5;debugwait:stopped;debugdump;key:F5;debugwait:idle;debugdump" % (L, L, L), L + "/tests/test_live.py", env={"XDG_DATA_HOME": t.path("data-live"), "BLIT_DEBUGPY_URL": t.path("live.whl")})
+    got = sub(r" in [0-9.]*s ", " in Ns ", got)
+    check(t, "live: debugpy on pytest, each case stopping in the code it calls", got, "tests/test_live.py: .test_double[1] .test_double[2] | here: 7. 7. ;; blit: Getting debugpy… ;; stopped (breakpoint); stack: double@2 test_double@8; vars: x=1 ;; stopped (breakpoint); stack: double@2 test_double@8; vars: x=2 ;; idle; output: ..                                                                       [100%] | 2 passed in Ns | [exited with code 0]")
+
+
+def test_debugpy_itself(t):
+    # debugpy itself, where it can be had without the network (from uv's
+    # cache), in a venv made here: uncaught on, an exception stopped at (its
+    # traceback as Python writes it, the carets under the expression or not, by
+    # its version), and the console (Python's error, in a line).
+    setup(t)
+    t.tool("uv")
+    D = t.path("dpy")
+    os.makedirs(D)
+    if not (uvown("venv", "-q", "--offline", D + "/.venv") and uvown("pip", "install", "-q", "--offline", "--python", D + "/.venv/bin/python", "debugpy")):
+        t.skip("debugpy cannot be had here without the network")
+    t.write("dpy/raises.py", 'def f(d):\n    return d["k"]\n\ntotal = 1\nf({})\n')
+    got = run(t, "workdir:%s;debug:program=%s/raises.py;key:F5;debugwait:stopped;debugbreaks;debugdump;key:cmd+alt+y;text:total + 1;key:Return;debugwait:answers;text:nope;key:Return;debugwait:answers;docdump:4" % (D, D), D + "/raises.py")
+    got = sub(r" \|  *~*\^\^*", "", got, 0)
+    got = sub(r"(is not defined)\. Did you mean: 'None'\?", r"\1", got)
+    check(t, "debugpy: uncaught on, an exception stopped at, the console", got, "exception uncaught ;; stopped (exception: KeyError); exception: KeyError: 'k' |   File \"@/dpy/raises.py\", line 2, in f |     return d[\"k\"] |   File \"@/dpy/raises.py\", line 5, in <module> |     f({}) | KeyError: 'k'; stack: f@2 <module>@5; vars: d={} special variables= ;; Debug console ;;   › total + 1 ;;   2 ;;   › nope ;;   NameError: name 'nope' is not defined ;; > › |")

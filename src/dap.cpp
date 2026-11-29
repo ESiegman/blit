@@ -429,9 +429,10 @@ std::string Dap::errors() const {
     return link_->errors;
 }
 
-std::shared_ptr<const std::atomic<bool>> Dap::stop(int grace_ms, int ending_ms) {
+std::shared_ptr<const std::atomic<bool>> Dap::stop(int grace_ms, int ending_ms, std::function<void()> after) {
     auto gone = std::make_shared<std::atomic<bool>>(false);
     if (!link_) {
+        if (after) after();
         *gone = true;
         return gone;
     }
@@ -439,8 +440,9 @@ std::shared_ptr<const std::atomic<bool>> Dap::stop(int grace_ms, int ending_ms) 
     // With no time to end of itself, it is told to at once, from here (a
     // thread just started may not run before blit itself has gone).
     if (grace_ms <= 0 && !l->ended) l->kill_now(SIGTERM);
-    std::thread([l = std::move(l), grace_ms, ending_ms, gone] {
+    std::thread([l = std::move(l), grace_ms, ending_ms, gone, after = std::move(after)] {
         l->end(grace_ms, ending_ms);
+        if (after) after();
         *gone = true;
     }).detach();
     return gone;

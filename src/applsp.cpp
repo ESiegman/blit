@@ -2835,6 +2835,15 @@ void App::lens_saved() {
     if (assist_) assist_->lens_rev = ~0ull;
 }
 
+// (Tests: lspwait.) Something asked of the language servers not answered,
+// or due to be asked once the cursor has rested or typing has paused (the
+// uses of the name at the cursor, the hints and colours on show). The
+// reference counts are lensdump's own to wait for.
+bool App::lsp_asking() const {
+    const Assist& a = *assist_;
+    return lsp_pending_ || lsp_.asking() || a.uses_due_ns || a.extras_due_ns;
+}
+
 // Counts due to be asked for, or asked for and not yet answered.
 bool App::lens_waiting() const {
     const Assist& a = *assist_;

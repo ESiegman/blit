@@ -69,11 +69,23 @@ void App::wrap_sync(Pane& p) {
         }
         // A server answers for the lines near the view only, so its new
         // hints give rows to some lines and take them from others above
-        // it: the view stays on the line it was on.
-        const double ch = font_->cell_h(), top = p.wrap->top_line(p.scroll_y / ch), target = p.wrap->top_line(p.target_y / ch);
+        // it: the view stays on the row it was on, the same line from the
+        // same column (the top line's own rows may be others now: a part
+        // of the way through them would be another row).
+        const double ch = font_->cell_h();
+        struct At {
+            u64 line;
+            u32 col;
+            double part;  // (of a row: scrolling between two)
+        };
+        auto at = [&](double y) {
+            const double rows = std::max(0.0, y / ch), row = std::floor(rows);
+            return At{p.wrap->line_at(static_cast<u64>(row)), p.wrap->start_col(static_cast<u64>(row)), rows - row};
+        };
+        const At top = at(p.scroll_y), target = at(p.target_y);
         if (p.wrap->set_hints(std::move(h), key)) {
-            p.scroll_y = p.wrap->top_rows(top) * ch;
-            p.target_y = p.wrap->top_rows(target) * ch;
+            p.scroll_y = (static_cast<double>(p.wrap->row_at(top.line, top.col)) + top.part) * ch;
+            p.target_y = (static_cast<double>(p.wrap->row_at(target.line, target.col)) + target.part) * ch;
             p.cache_rev = ~0ull;
         }
     }

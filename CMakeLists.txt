@@ -438,7 +438,7 @@ if(BLIT_DEV)
     target_link_libraries(blit_fakelsp PRIVATE blit_lsp)
     add_dependencies(blit_fuzz blit_fakelsp)
     target_compile_definitions(blit_fuzz PRIVATE BLIT_FAKE_LSP="$<TARGET_FILE:blit_fakelsp>")
-    # And a debug adapter (tests/debug.sh).
+    # And a debug adapter (tests/drive/debug.py).
     add_executable(blit_fakedap tests/fake_dap.cpp)
     target_link_libraries(blit_fakedap PRIVATE blit_lsp)
   endif()
@@ -467,12 +467,11 @@ if(BLIT_DEV)
     blit_drive_test(splits)
     # Git, end to end, in scratch repositories with a server that is a
     # folder beside them (skipped where there is no git).
-    add_test(NAME git COMMAND sh ${CMAKE_SOURCE_DIR}/tests/git.sh $<TARGET_FILE:blit>)
-    set_tests_properties(git PROPERTIES SKIP_RETURN_CODE 77)
+    blit_drive_test(git)
     # Modal editing through the real event handlers.
     blit_drive_test(modal)
     # Language servers through the editor, against the test server beside it.
-    add_test(NAME lsp COMMAND sh ${CMAKE_SOURCE_DIR}/tests/lsp.sh $<TARGET_FILE:blit>)
+    blit_drive_test(lsp)
     blit_drive_test(look)
     # The file tree and the disk: watched, rows chosen, trashed, dragged into folders.
     blit_drive_test(tree)
@@ -519,7 +518,7 @@ if(BLIT_DEV)
     # by another suite on a busy machine.)
     set_tests_properties(profile term notebook PROPERTIES RUN_SERIAL TRUE)
     blit_drive_test(keys)
-    add_test(NAME debug COMMAND sh ${CMAKE_SOURCE_DIR}/tests/debug.sh $<TARGET_FILE:blit>)
+    blit_drive_test(debug)
     # The probe and port picker: USB devices named, the board object written, here and on another machine.
     blit_drive_test(probes)
     # Flashing: each tool's command line, its progress, only if changed, the chord, the Boards view, here and on another machine.
