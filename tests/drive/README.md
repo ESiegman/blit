@@ -55,7 +55,10 @@ Never for a time. A script waits for what it means:
   as it starts), `flashwait`, `wavewait`, `imagewait`, `remotewait`,
   `gitwait`, `messagewait:TEXT` (blit has said it, a line :messages
   lists), `problemswait:TEXT` (the Problems tab shows it),
-  `buildtextwait:TEXT` (the last run's output has it), ... Each runs the main loop as it waits (App::
+  `buildtextwait:TEXT` (the last run's output has it), `lspwait` (what
+  was asked of the language servers answered, and what is due to be asked
+  once the cursor rests or typing pauses asked and answered;
+  `lspwait:indexed`, and an index they are building done), ... Each runs the main loop as it waits (App::
   settle_until), so what it waits for comes the way it does for a person.
 - a test's own condition, in Python, for a fake's files: `drive.wait_for`.
 
