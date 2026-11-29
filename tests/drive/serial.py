@@ -2,7 +2,7 @@
 terminal tab whose program is the device on a port. The device is
 tests/fake-serial.py, a pseudo-terminal linked where a USB serial port's
 node would be, in a folder of its own (BLIT_USB_DEV), its USB device a
-Pico in a stand-in sysfs (BLIT_USB_ROOT, as tests/probes.sh has it): what
+Pico in a stand-in sysfs (BLIT_USB_ROOT, as tests/drive/probes.py has it): what
 it sends shown (LF alone a new line), typing and Return sent to it (CR,
 LF or CR LF), Cmd+F passing nothing through, host times per line, hex of
 the same bytes, the port gone and found again by its serial number at
@@ -261,7 +261,7 @@ def test_the_port_going_and_coming_back(t):
 
 
 def elf(path):
-    """A 32-bit ARM ELF with one segment to load, as tests/flash.sh makes it."""
+    """A 32-bit ARM ELF with one segment to load, as tests/drive/flash.py makes it."""
     eh = struct.pack("<4sBBB9xHHIIIIIHHHHHH", b"\x7fELF", 1, 1, 1, 2, 40, 1, 0x08000000, 52, 0, 0, 52, 32, 1, 40, 0, 0)
     ph = struct.pack("<8I", 1, 84, 0x08000000, 0x08000000, 256, 256, 5, 4)
     os.makedirs(os.path.dirname(path), exist_ok=True)

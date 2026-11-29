@@ -32,7 +32,7 @@ def setup(t):
     t.write("off.lua", INIT + "blit.opt.editor.restore = false\n")
     t.env["BLIT_SSH"] = os.path.join(t.here, "fake-ssh.sh")
     t.env["BLIT_FAKE_HOME"] = t.path("there")
-    t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' /bin/sh -i"  # (a shell that is the same everywhere, as tests/term.sh has)
+    t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' /bin/sh -i"  # (a shell that is the same everywhere, as tests/drive/term.py has)
     # The end of the file: Cmd+Down on a Mac, Ctrl+End elsewhere.
     return "cmd+Down" if t.mac else "ctrl+End"
 
