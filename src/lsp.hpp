@@ -367,6 +367,7 @@ public:
     void count_references(u64 offset, u64 tag);
     std::vector<RefCount> take_counts() { return std::exchange(counts_, {}); }
     size_t counts_asked() const { return counting_.size(); }  // asked and not answered (for the tests)
+    bool finding() const { return refs_id_ != 0 || found_id_ != 0; }  // references or the project's symbols asked and not answered (for the tests)
     // Asks whether the name at offset can be renamed, and which bytes it is.
     // A server that does not say answers at once: renamable, the word there.
     void prepare_rename(u64 offset);

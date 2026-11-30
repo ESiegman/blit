@@ -781,6 +781,10 @@ void App::run_script(const char* script) {
                     return now_ns() - quiet_since > 150'000'000ull;
                 },
                 10'000);
+        } else if (verb == "lspanswered") {  // the language server has answered what the box that finds things asked of it (references, the project's symbols), 10 s at most
+            if (!settle_until([&] { return !lsp_.finding(); }, 10'000)) std::fprintf(stderr, "lspanswered: no answer\n");
+        } else if (verb == "lspwait") {  // lspwait:TEXT, what lspdump prints has TEXT in it ("starting": a server being started, there too), 10 s at most
+            if (!settle_until([&] { return lsp_dump().find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "lspwait: no \"%s\" in %s\n", arg.c_str(), lsp_dump().c_str());
         } else if (verb == "lspdump") {
             std::fprintf(stderr, "%s\n", lsp_dump().c_str());
         } else if (verb == "hoverdump") {  // the hover box: its rows and where it is down the window (after a frame); hoverdump:text, what its rows say
@@ -1799,8 +1803,8 @@ void App::run_script(const char* script) {
                 out += r->host() + (st == Remote::kReady ? ": ready " + r->system() : st == Remote::kFailed ? ": failed: " + r->error() : ": connecting") + "; ";
             }
             std::fprintf(stderr, "%s\n", out.empty() ? "no connections" : out.c_str());
-        } else if (verb == "findwait") {  // the worker that finds files and text has finished, and a folder there has been listed
-            find_settle(true);
+        } else if (verb == "findwait") {  // findwait[:MS], the worker that finds files and text has finished, and a folder there has been listed (10 s at most, or MS: one waiting for a connection being made again)
+            find_settle(true, arg.empty() ? 10'000 : static_cast<u64>(std::atoll(arg.c_str())));
         } else if (verb == "finddump") {
             find_settle();
             std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), find_dump().c_str());

@@ -2843,10 +2843,10 @@ void App::find_remote_ready() {
     }
 }
 
-void App::find_settle(bool listing) {
+void App::find_settle(bool listing, u64 limit_ms) {
     // (A folder on another machine is listed on the connection's thread:
     // its listing too, when asked.)
-    settle_until([&] { return !find_busy() && !(listing && remote_listing_busy()); }, 10'000);
+    settle_until([&] { return !find_busy() && !(listing && remote_listing_busy()); }, limit_ms);
     if (listing) remote_sync();
     find_sync();
 }

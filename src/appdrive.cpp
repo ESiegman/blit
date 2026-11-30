@@ -5,7 +5,8 @@
 //   {"do": "VERB", "arg": "ARG"}   one of run_script's verbs (appbench.cpp)
 //   {"script": "V1:A1;V2:A2"}       several, as --script takes them
 //   {"state": true}                 the state: panes and their tabs, busy
-//   {"quit": true}                  blit ends, as it does when told to quit
+//   {"quit": true}                  blit ends, as it does when told to quit (but
+//                                   writes no session: as a --shot run ended)
 //
 // Each answer is {"n": N, "out": [...], "log": [...], "busy": [...]}: the
 // lines blit printed while the command ran (a verb's dump, a "blit: ..."
@@ -235,6 +236,7 @@ int App::run_drive() {
     DriveCommands& commands = *new DriveCommands;
     commands.start();
     u64 n = 0;
+    bool told_quit = false;  // (ended by the driver, not by a script's quit)
     std::string marker_base = "\x01" "blit-drive-end-";
     auto cut = [&](u64 k, std::string* out) {  // what was printed up to now (k: the marker's own number, each once)
         std::fflush(stdout);
@@ -269,6 +271,7 @@ int App::run_drive() {
         const json::Value c = doc.root();
         if (c["quit"].boolean()) {
             running_ = false;
+            told_quit = true;
             answer += "}\n";
             write_all(answers, answer);
             break;
@@ -305,7 +308,10 @@ int App::run_drive() {
     }
     std::fflush(stdout);
     std::fflush(stderr);
-    if (!running_) session_save();  // (it quit: as loop() ending does)
+    // A script that quit writes the session, as loop() ending does; ended
+    // by the driver, nothing is written, as a --script --shot run ended
+    // (App::run_shot): the next blit of the test does not take this one's tabs.
+    if (!running_ && !told_quit) session_save();
     ::close(answers);
     return 0;
 }

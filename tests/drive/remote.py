@@ -1,0 +1,1127 @@
+"""Working on another machine's files ("ssh://host/path"), with
+tests/fake-ssh.sh standing in for ssh: it runs what blit asks of the host
+here, in a home of its own, so blit's agent is copied and started as it
+would be there. No real host is ever asked anything.
+"""
+
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+import drive
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+GIT = "blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\n"
+VIM = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
+# The end of the file: Cmd+Down on macOS, Ctrl+End elsewhere.
+DOCEND = "key:cmd+Down" if sys.platform == "darwin" else "key:cmd+End"
+SAVEAS = "command:Save as…;key:ctrl+U;text:"
+SHELL = "exec env PS1='$ ' /bin/sh -i"
+UP5 = "key:Backspace;key:Backspace;key:Backspace;key:Backspace;key:Backspace"
+# A search there with the connection lost waits while it is being made again
+# by itself (blit gives a worker up to 30 s, kRemoteWaitMs), then says why:
+# findwait waits that long for it.
+LOST = 40000
+
+
+class Later:
+    """A step whose script is made when its turn comes (what is before it has
+    run), and run with the scripts after it as one, no turn of the main loop
+    between them (as a shell suite's one script had them)."""
+
+    def __init__(self, make):
+        self.make = make
+
+
+class There:
+    """The machine there (the fake ssh's home there/, its files showing as
+    ~/...), the folder work/ in it, and blit's settings for the runs."""
+
+    def __init__(self, t):
+        self.t = t
+        self.home = t.path("there")
+        self.work = os.path.join(self.home, "work")
+        self.r = "ssh://box" + self.work
+        self.agent = os.path.join(self.home, ".cache", "blit", "blit-agent")
+        t.write("there/work/notes.txt", "hello\nworld\n")
+        t.write("there/work/src/main.cpp", "int main() {}\n")
+        t.write("home/.ssh/config", "Host box\n    HostName example.invalid\nHost *.wild\n    User x\nHost other second\n")
+        self.init = t.write("init.lua", INIT)
+        self.git = t.write("git.lua", GIT)
+        t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": self.home, "BLIT_FAKE_DOWN": t.path("down")})
+
+    def pids(self):
+        r = subprocess.run(["pgrep", "-f", self.agent], stdout=subprocess.PIPE, text=True)
+        return [int(p) for p in r.stdout.split()]
+
+    def kill_agent(self):
+        """blit's agent there killed (as a restart does): a script's step, made when its turn comes."""
+        return Later(lambda: "lua:os.execute('kill -9 %s')" % " ".join(str(p) for p in self.pids()))
+
+    def drop(self):
+        """The connection dropped, as a lost link would: blit's agent there
+        killed, the host then out of reach (blit would connect again by
+        itself at once), and that seen. (Each run starts with it in reach again.)"""
+        down = self.t.path("down")
+        return Later(lambda: "lua:os.execute('echo refused > %s');lua:os.execute('kill -9 %s');remotelost" % (down, " ".join(str(p) for p in self.pids())))
+
+    def back(self):
+        return "lua:os.remove('%s')" % self.t.path("down")
+
+    def clean(self, lines):
+        return " ;; ".join(l.replace(self.home, "~").replace(self.t.dir, "@") for l in lines)
+
+    def end(self):
+        """No agent of this test's left there (where one was, the test failed to end it)."""
+        for p in self.pids():
+            try:
+                os.kill(p, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
+def say(b, script):
+    """A script run by a blit: what it printed meanwhile and while it ran, as a shell run's stderr had them."""
+    a = b._send({"script": script})
+    if "error" in a:
+        raise drive.Failed(a["error"])
+    return a.get("log", []) + a.get("out", [])
+
+
+def lines_of(there, steps, file=None, init=None, slow=None, env=None, size="1600x700", keep_down=False):
+    """A blit started (on a host that holds each answer `slow` seconds, if
+    given), each step run (a script, a Later, or a Python step given the
+    blit), the blit quit: every line it printed."""
+    t = there.t
+    if not keep_down and os.path.exists(t.path("down")):
+        os.remove(t.path("down"))
+    e = {"BLIT_INIT": init or there.init}
+    if slow:
+        e["BLIT_FAKE_SLOW"] = str(slow)
+    e.update(env or {})
+    if isinstance(steps, str):
+        steps = [steps]
+    b = t.blit(*([file] if file else []), size=size, env=e)
+    lines = list(b.started)
+    pending = []
+
+    def flush():
+        if pending:
+            lines.extend(say(b, ";".join(pending)))
+            pending.clear()
+
+    try:
+        for s in steps:
+            if isinstance(s, Later):
+                flush()
+                pending.append(s.make())
+            elif isinstance(s, str):
+                pending.append(s)
+            else:
+                flush()
+                s(b)
+        flush()
+    finally:
+        b.close()
+    return lines
+
+
+def run(there, steps, file=None, **kw):
+    """What the run printed, its lines joined by " ;; ", the home there written ~ and the test's folder @."""
+    return there.clean(lines_of(there, steps, file, **kw))
+
+
+def slow(there, steps, file=None, slow=0.5, **kw):
+    """As run, on a host that holds each answer that long (half a second)."""
+    return run(there, steps, file, slow=slow, **kw)
+
+
+def check(t, what, got, want):
+    # (The status bar's icons beside a branch and another machine are the
+    # font's, where it has them: the words are what is compared.)
+    t.check(what, got.replace("⎇ ", "").replace("⇄ ", "").replace(" ", ""), want)
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def flat(path):
+    """A file's text, its lines ended by spaces (tr '\\n' ' ')."""
+    return read(path).replace("\n", " ")
+
+
+def test_a_file_there(t):
+    # Its tab at once, the text when it comes.
+    there = There(t)
+    r, w = there.r, there.work
+    try:
+        got = run(there, "frame;statusdump", r + "/notes.txt")
+        got = re.sub(r"^(connecting to box… ).*/(notes\.txt loading…).*", r"\1\2", got)
+        check(t, 'opened: its tab at once, the text on its way', got, 'connecting to box… notes.txt loading…')
+        check(t, 'and then here', run(there, "remotewait;frame;statusdump;dump", r + "/notes.txt"), 'box ~/work/notes.txt | Ln 1, Col 1 Tabs LF Plain text ;; >[notes.txt*]')
+        got = run(there, "remotewait;text:X;save;frame;statusdump;remotewait;frame;statusdump", r + "/notes.txt")
+        check(t, 'saved there (on a thread: the tab says so meanwhile)', "%s | %s" % (got, flat(w + "/notes.txt")), 'box ~/work/notes.txt saving… | Ln 1, Col 2 Tabs LF Plain text ;; box ~/work/notes.txt | Ln 1, Col 2 Tabs LF Plain text | Xhello world ')
+        got = run(there, "remotewait;text:new;save;remotewait;frame;statusdump", r + "/fresh.txt")
+        check(t, 'one that is not there: made when saved', "%s | %s" % (got, read(w + "/fresh.txt").rstrip("\n")), 'box ~/work/fresh.txt | Ln 1, Col 4 Tabs LF Plain text | new')
+        check(t, 'a save that fails: the bottom line says why, and it is still changed', run(there, "remotewait;text:lost;save;remotewait;frame;statusdump", r + "/nowhere/lost.txt"), 'blit: cannot write ~/work/nowhere/lost.txt.blit-tmp: No such file or directory ;; box ~/work/nowhere/lost.txt ● | Ln 1, Col 5 Tabs LF Plain text')
+        check(t, 'a Save as that fails: the tab keeps its name (and is still saved)', run(there, "remotewait;frame;%s%s/nowhere/x.txt;remotewait;findwait;key:Return;remotewait;frame;statusdump;dump" % (SAVEAS, r), r + "/notes.txt"), 'blit: cannot write ~/work/nowhere/x.txt.blit-tmp: No such file or directory ;; box ~/work/notes.txt | Ln 1, Col 1 Tabs LF Plain text ;; >[notes.txt*]')
+        check(t, 'and one on this machine', run(there, "frame;%s%s/nowhere/x.txt;findwait;key:Return;frame;statusdump;dump" % (SAVEAS, w), w + "/notes.txt"), 'blit: cannot write: ~/work/nowhere/x.txt.blit-tmp ;; notes.txt | Ln 1, Col 1 Tabs LF Plain text ;; >[notes.txt*]')
+        got = run(there, "remotewait;frame;%s%s/copy.txt;remotewait;findwait;key:Return;remotewait;frame;statusdump;dump" % (SAVEAS, r), r + "/notes.txt")
+        check(t, 'and one that is written: the tab has the new name', "%s | %s" % (got, flat(w + "/copy.txt")), 'box ~/work/copy.txt | Ln 1, Col 1 Tabs LF Plain text ;; >[copy.txt*] | Xhello world ')
+    finally:
+        there.end()
+
+
+def lua_write(path, text):
+    """A Lua step writing a file (as another program would), its newlines written \\n."""
+    return "lua:local f = io.open('%s', 'w') f:write('%s') f:close()" % (path, text.replace("\n", "\\n"))
+
+
+def test_a_file_changed_there_under_changes_here(t):
+    # The tab keeps them, a notice says so, and the first save asks (Esc: not
+    # saved; or compared first, or saved over it). And one changed there with
+    # nothing to say so yet (the window not come back to): the save finds it,
+    # and asks too.
+    there = There(t)
+    T, d = there.home, t.dir
+    m = T + "/.moved/m.txt"
+    mr = "ssh://box" + m
+    changed = lua_write(m, "alpha\nTHERE\n")
+
+    def fresh_m():
+        t.write(m, "alpha\nbeta\n")
+
+    try:
+        fresh_m()
+        got = run(there, "remotewait;frame;%s;text:MINE;%s;reload;remotewait;frame;save;remotewait;finddump;key:Escape;frame;statusdump" % (DOCEND, changed), mr)
+        check(t, 'changed there under changes here: said, and saving asks', "%s | %s" % (got, flat(m)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; box ~/.moved/m.txt ● | Ln 3, Col 5 Tabs LF Plain text | alpha THERE ')
+        fresh_m()
+        check(t, 'and compared with what is there', run(there, "remotewait;frame;%s;text:MINE;%s;reload;remotewait;frame;save;key:Down;key:Return;remotewait;frame;dump;lsptext" % (DOCEND, changed), mr), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; >[m.txt m.txt (against disk, box)*] ;; @@ -1 +1 @@ /  alpha / -THERE / +beta / +MINE')
+        fresh_m()
+        got = run(there, "remotewait;frame;%s;text:MINE;%s;save;remotewait;finddump;key:Return;remotewait;frame;statusdump" % (DOCEND, changed), mr)
+        check(t, 'changed there unseen: the save asks, and saves over it', "%s | %s" % (got, flat(m)), 'pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; box ~/.moved/m.txt | Ln 3, Col 5 Tabs LF Plain text | alpha beta MINE')
+        fresh_m()
+        got = run(there, "remotewait;frame;%s;text:MINE;save;remotewait;text:X;save;remotewait;frame;statusdump" % DOCEND, mr)
+        check(t, 'saved twice, nothing changed there: no question', "%s | %s" % (got, flat(m)), 'box ~/.moved/m.txt | Ln 3, Col 6 Tabs LF Plain text | alpha beta MINEX')
+        fresh_m()
+        check(t, "the save's question with another box open: it waits for that one to close", run(there, "remotewait;frame;%s;text:MINE;%s;save;find:names;text:m.;remotewait;frame;finddump;key:Escape;finddump" % (DOCEND, changed), mr), 'names [m.] 1 of 1 : >m.txt ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk')
+        fresh_m()
+        here = d + "/m.txt"
+        changed_here = lua_write(here, "alpha\nTHERE\n")
+        t.write("m.txt", "alpha\nbeta\n")
+        got = run(there, "frame;%s;text:MINE;%s;reload;frame;save;finddump;key:Return;frame;statusdump" % (DOCEND, changed_here), here)
+        check(t, 'and the same on this machine', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; m.txt | Ln 3, Col 5 Tabs LF Plain text | alpha beta MINE')
+        # Save all with two of them: each is asked about in turn.
+        t.write("a.txt", "a\n")
+        t.write("b.txt", "b\n")
+        two = "frame;text:X;open:%s/b.txt;frame;text:Y;%s;%s;reload;frame" % (d, lua_write(d + "/a.txt", "A2\n"), lua_write(d + "/b.txt", "B2\n"))
+        got = run(there, two + ";command:Save all;frame;finddump;key:Return;frame;finddump;key:Return;frame;statusdump", d + "/a.txt")
+        check(t, 'Save all with two changed on disk: asked about each', "%s | %s" % (got, flat(d + "/a.txt") + flat(d + "/b.txt")), 'blit: a.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; blit: b.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (a.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; pick [] (b.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; b.txt | Ln 1, Col 2 Tabs LF Plain text | Xa Yb ')
+        # Closing its tab with Save, or quitting with Save: the save's question is
+        # part of that, which goes on once it is answered "Save over it" (and is
+        # called off by "Compare with disk", or Esc, the tab kept with its changes).
+        t.write("m.txt", "alpha\nbeta\n")
+        got = run(there, "frame;%s;text:MINE;%s;reload;frame;answer:save;key:cmd+W;finddump;key:Return;frame;finddump;dump" % (DOCEND, changed_here), here)
+        check(t, 'closed with Save, then Save over it: saved, and closed', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; >[untitled*] | alpha beta MINE')
+        # Vim's :wq is the same: it closes once saved over what is on disk.
+        wq = t.write("wq.lua", VIM)
+        t.write("m.txt", "alpha\nbeta\n")
+        got = run(there, "frame;vim:GoMINE<Esc>;%s;reload;frame;vim::wq<CR>;finddump;key:Return;frame;finddump;dump" % changed_here, here, init=wq)
+        check(t, ':wq, then Save over it: saved, and closed', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; >[untitled*] | alpha beta MINE ')
+        t.write("m.txt", "alpha\nbeta\n")
+        got = run(there, "frame;%s;text:MINE;%s;reload;frame;answer:save;key:cmd+W;key:Down;key:Return;frame;finddump;dump" % (DOCEND, changed_here), here)
+        check(t, 'and with Compare with disk: it stays, beside what is on disk', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; closed ;; >[m.txt m.txt (against disk)*] | alpha THERE ')
+        t.write("m.txt", "alpha\nbeta\n")
+        got = run(there, "frame;%s;text:MINE;%s;reload;frame;answer:save;key:cmd+W;key:Escape;frame;finddump;dump;statusdump;save;key:Return;frame;dump" % (DOCEND, changed_here), here)
+        check(t, 'or Esc: it stays (and saving it later does not close it)', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; closed ;; >[m.txt*] ;; m.txt ● | Ln 3, Col 5 Tabs LF Plain text ;; >[m.txt*] | alpha beta MINE')
+        t.write("a.txt", "a\n")
+        t.write("b.txt", "b\n")
+        got = run(there, two + ";answer:save;quit;finddump;key:Return;frame;finddump;alive;key:Return;frame;finddump;alive", d + "/a.txt")
+        check(t, 'quitting with two of them: asked about each, then out', "%s | %s" % (got, flat(d + "/a.txt") + flat(d + "/b.txt")), 'blit: a.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; blit: b.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (a.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; pick [] (b.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; running ;; closed ;; quitting | Xa Yb ')
+        t.write("a.txt", "a\n")
+        t.write("b.txt", "b\n")
+        got = run(there, two + ";answer:save;quit;key:Escape;frame;finddump;key:Return;frame;finddump;alive", d + "/a.txt")
+        check(t, 'and Esc to the first: still asked about the second, but not out', "%s | %s" % (got, flat(d + "/a.txt") + flat(d + "/b.txt")), 'blit: a.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; blit: b.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (b.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; running | A2 Yb ')
+        # And there: the file changed there seen (the window come back to), or
+        # found by the save itself while the close or the quit waits for it.
+        fresh_m()
+        got = run(there, "remotewait;frame;%s;text:MINE;%s;reload;remotewait;frame;answer:save;key:cmd+W;finddump;key:Return;remotewait;frame;finddump;dump" % (DOCEND, changed), mr)
+        check(t, 'there: closed with Save, then Save over it', "%s | %s" % (got, flat(m)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; >[untitled*] | alpha beta MINE')
+        fresh_m()
+        got = run(there, "remotewait;frame;%s;text:MINE;%s;answer:save;key:cmd+W;remotewait;finddump;key:Return;remotewait;frame;finddump;dump" % (DOCEND, changed), mr)
+        check(t, 'there, found by the save the close waits for: asked, then closed', "%s | %s" % (got, flat(m)), 'pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; >[untitled*] | alpha beta MINE')
+        fresh_m()
+        got = run(there, "remotewait;frame;%s;text:MINE;%s;answer:save;key:cmd+W;remotewait;key:Escape;remotewait;frame;finddump;dump;statusdump" % (DOCEND, changed), mr)
+        check(t, 'and Esc: it stays', "%s | %s" % (got, flat(m)), 'closed ;; >[m.txt*] ;; box ~/.moved/m.txt ● | Ln 3, Col 5 Tabs LF Plain text | alpha THERE ')
+        a, b = T + "/.moved/a.txt", T + "/.moved/b.txt"
+        t.write(a, "a\n")
+        t.write(b, "b\n")
+        got = run(
+            there,
+            "remotewait;frame;text:X;open:ssh://box%s;remotewait;frame;text:Y;%s;%s;answer:save;quit;remotewait;finddump;key:Return;frame;finddump;alive;key:Return;remotewait;frame;alive"
+            % (b, lua_write(a, "A2\n"), lua_write(b, "B2\n")),
+            "ssh://box" + a,
+        )
+        check(t, 'there, quitting with two the saves find changed: asked about each, then out', "%s | %s" % (got, flat(a) + flat(b)), 'pick [] (a.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; pick [] (b.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; running ;; quitting | Xa Yb ')
+    finally:
+        there.end()
+
+
+def test_a_slow_host(t):
+    # Each answer held half a second: saving goes back to the keys at once,
+    # and the file is saved as it was then when the write has been made
+    # (typing meanwhile is kept, and is not saved). Closing its tab, or
+    # quitting, waits for it, in a box that says so; Esc there calls that off.
+    there = There(t)
+    T = there.home
+    s = T + "/.slow/slow.txt"
+    L = "ssh://box" + T + "/.slow"
+    try:
+        t.write(s, "hello\nworld\n")
+        got = slow(there, "remotewait;text:S;clock;save;within:300;frame;statusdump;text:T;frame;statusdump;remotewait;frame;statusdump", L + "/slow.txt")
+        check(t, 'a save on a slow host: at once, and saved when written', "%s | %s" % (got, flat(s)), 'within 300 ms ;; box ~/.slow/slow.txt saving… | Ln 1, Col 2 Tabs LF Plain text ;; box ~/.slow/slow.txt saving… | Ln 1, Col 3 Tabs LF Plain text ;; box ~/.slow/slow.txt ● | Ln 1, Col 3 Tabs LF Plain text | Shello world ')
+        t.write(s, "hello\nworld\n")
+        got = slow(there, "remotewait;text:C;save;clock;key:cmd+W;within:300;finddump;dump;remotewait;finddump;dump", L + "/slow.txt")
+        check(t, 'closing it waits for the save', "%s | %s" % (got, flat(s)), 'within 300 ms ;; pick [] 1 : >Close without waiting ;; >[slow.txt*] ;; closed ;; >[untitled*] | Chello world ')
+        check(t, 'Esc: it stays', slow(there, "remotewait;text:E;save;key:cmd+W;key:Escape;finddump;remotewait;dump", L + "/slow.txt"), 'closed ;; >[slow.txt*]')
+        got = slow(there, "remotewait;text:N;save;key:cmd+W;key:Return;dump;remotewait", L + "/slow.txt")
+        check(t, 'closed without waiting: the save goes on', "%s | %s" % (got, flat(s)), '>[untitled*] | NEChello world ')
+        got = slow(there, "remotewait;text:Q;save;quit;finddump;alive;remotewait;finddump;alive", L + "/slow.txt")
+        check(t, 'quitting waits for it too', "%s | %s" % (got, flat(s)), 'pick [] 1 : >Quit without waiting ;; running ;; closed ;; quitting | QNEChello world ')
+        # (The second save once the first has been written there, before
+        # its answer is back: not given way to by the first, still waiting.)
+        m = T + "/.moved/m.txt"
+        t.write(m, "alpha\nbeta\n")
+        got = slow(
+            there,
+            ["remotewait;frame;%s;text:ONE;save" % DOCEND, lambda b: drive.wait_for(lambda: "ONE" in read(m)), "text:TWO;save;remotewait;frame;finddump;statusdump"],
+            "ssh://box" + m,
+        )
+        check(t, "saved again before the first is written: no question (it is blit's own write there)", "%s | %s" % (got, flat(m)), 'closed ;; box ~/.moved/m.txt | Ln 3, Col 7 Tabs LF Plain text | alpha beta ONETWO')
+    finally:
+        there.end()
+
+
+def test_folders_and_unreachable_hosts(t):
+    there = There(t)
+    r, d = there.r, t.dir
+    try:
+        check(t, 'a folder: the working directory', run(there, "remotewait;frame;lua:print(blit.workdir())", r), 'blit: ssh://box~/work')
+        got = " ;; ".join(lines_of(there, "remotewait;frame;statusdump;remotedump", r + "/notes.txt", env={"BLIT_FAKE_FAIL": "refused"}))
+        check(t, 'a host that cannot be reached: why, and the bar says so', got, 'blit: cannot connect to box: ssh: connect to host: refused ;; box: not connected (connect again) untitled | Ln 1, Col 1 Tabs LF Plain text ;; box: failed: cannot connect to box: ssh: connect to host: refused; ')
+        # And once it can be (connected again from the bar, or its command): what was opened is opened.
+        t.write("down", "refused\n")
+        got = run(there, "remotewait;frame;statusdump;%s;command:Reconnect to the servers that dropped;remotewait;frame;statusdump;dump" % there.back(), r + "/notes.txt", keep_down=True)
+        check(t, 'and connected again: opened then', got, 'blit: cannot connect to box: ssh: connect to host: refused ;; box: not connected (connect again) untitled | Ln 1, Col 1 Tabs LF Plain text ;; box ~/work/notes.txt | Ln 1, Col 1 Tabs LF Plain text ;; >[notes.txt*]')
+        # Unless something else was opened meanwhile: the bar no longer names box, and it is not opened then.
+        t.write("here/local.txt", "here\n")
+        t.write("down", "refused\n")
+        got = run(there, "remotewait;frame;open:%s/here/local.txt;frame;statusdump;%s;command:Reconnect to the servers that dropped;remotewait;frame;dump" % (d, there.back()), r + "/notes.txt", keep_down=True)
+        check(t, 'a file here opened meanwhile: box not named, and not opened when it can be', got, 'blit: cannot connect to box: ssh: connect to host: refused ;; local.txt | Ln 1, Col 1 Tabs LF Plain text ;; >[local.txt*]')
+        t.write("down", "refused\n")
+        got = run(there, "remotewait;frame;folder:%s/here;frame;statusdump;%s;command:Reconnect to the servers that dropped;remotewait;frame;dump;lua:print(blit.workdir())" % (d, there.back()), r, keep_down=True)
+        check(t, 'and a folder here', got, 'blit: cannot connect to box: ssh: connect to host: refused ;; untitled | Ln 1, Col 1 Tabs LF Plain text ;; >[untitled*] ;; blit: @/here')
+    finally:
+        there.end()
+
+
+def test_no_key_for_the_host(t):
+    # ssh's questions come to blit's box, hidden as they are typed. (The
+    # password is the test's own, made up here.)
+    there = There(t)
+    r, w = there.r, there.work
+    pw = "not-a-real-password-42"
+    env = {"BLIT_FAKE_PASSWORD": pw}
+    try:
+        check(t, 'a password asked for, and answered', run(there, "remotewait;finddump;text:%s;finddump;key:Return;remotewait;frame;statusdump" % pw, r + "/notes.txt", env=env), 'ask box "tester@box\'s password:" [] ;; ask box "tester@box\'s password:" [**********************] ;; box ~/work/notes.txt | Ln 1, Col 1 Tabs LF Plain text')
+        check(t, 'a wrong one: ssh says so', " ;; ".join(lines_of(there, "remotewait;text:wrong;key:Return;remotewait;frame;finddump", r + "/notes.txt", env=env)), 'blit: cannot connect to box: tester@box: Permission denied, please try again. ;; closed')
+        check(t, 'Esc: not connecting', " ;; ".join(lines_of(there, "remotewait;key:Escape;remotewait;frame;finddump", r + "/notes.txt", env=env)), 'blit: cannot connect to box: tester@box: Permission denied (publickey,password). ;; closed')
+        got = run(there, "find:folder;text:ssh://box%s/;remotewait;finddump;text:%s;key:Return;remotewait;findwait;finddump" % (w, pw), env=env)
+        check(t, 'asked while the box that opens folders is open: that box comes back', re.sub(r"\[[^]]*ssh://", "[ssh://", got), 'ask box "tester@box\'s password:" [] ;; folder [ssh://box~/work/] 3 : >./ ../ src/')
+    finally:
+        there.end()
+
+
+def test_folders_the_finder_and_the_box_that_opens_files(t):
+    there = There(t)
+    r, w, d = there.r, there.work, t.dir
+    # (What the cases before it left: fresh.txt made there, and notes.txt
+    # the file there opened lately.)
+    t.write("there/work/fresh.txt", "new\n")
+    t.write("recent", "f\t%s/notes.txt\n" % r)
+    try:
+        check(t, 'blit.fs, there', run(there, "remotewait;lua:local t = blit.fs.list('%s') table.sort(t, function(a, b) return a.name < b.name end) for _, e in ipairs(t) do print(e.name, e.type) end;lua:print(blit.fs.exists('%s/src'), blit.fs.exists('%s/gone'))" % (r, r, r), r), 'blit: fresh.txt\tfile ;; blit: notes.txt\tfile ;; blit: src\tdir ;; blit: dir\tnil')
+        check(t, 'files found by name there (the one opened lately first)', run(there, "remotewait;find:names;text:.;findwait;finddump", r), 'names [.] 3 of 3 : >notes.txt fresh.txt src/main.cpp')
+        check(t, 'text searched for there, and a line found opened', run(there, "remotewait;find:text;text:main;findwait;finddump;key:Return;remotewait;frame;statusdump", r), 'text [main] 1 of 1 : >src/main.cpp:1:5 ;; box src/main.cpp | Ln 1, Col 5 Tabs LF C++')
+        check(t, 'the connection lost: a search there says so, not that no line has it', run(there, ["remotewait;find:text;text:main;findwait;key:Escape", there.drop(), "find:text;text:main;findwait:%d;finddump" % LOST], r), 'text [main] 0 of 0 : (The connection to box was lost)')
+        check(t, 'and a folder there that could not be listed: why, in both', run(there, ["remotewait", there.drop(), "find:names;text:ma;findwait:%d;finddump;key:cmd+shift+F;findwait:%d;finddump" % (LOST, LOST)], r), 'names [ma] 0 of 0 : (The connection to box was lost) ;; text [ma] 0 of 0 : (The connection to box was lost)')
+        check(t, 'and Search everywhere: why, the commands still there; connected again, the files', run(there, ["remotewait", there.drop(), "key:cmd+K;text:reconn;findwait:%d;finddump;%s;key:Return;remotewait;key:cmd+K;text:main;findwait;finddump" % (LOST, there.back())], r), 'everywhere [reconn] 1 : (The connection to box was lost) Commands: >Reconnect to the servers that dropped ;; everywhere [main] 1 : Files: >src/main.cpp')
+        check(t, 'connected again while it is open: the files come', run(there, ["remotewait", there.drop(), "key:cmd+K;text:main;findwait:%d;finddump;%s;command:Reconnect to the servers that dropped;remotewait;findwait;finddump" % (LOST, there.back())], r), 'everywhere [main] 0 : (The connection to box was lost) ;; everywhere [main] 1 : Files: >src/main.cpp')
+        # A host that does not answer when it is connected to again (the link down:
+        # ssh waits): Enter just after typing does not wait for the files there.
+        # (Once blit has begun connecting again, by itself: the fake ssh's log
+        # has the second connection, which hangs.)
+        hang = "lua:os.execute('echo hang > %s')" % t.path("down")
+        log = t.path("tries")
+
+        def hanging(b):
+            drive.wait_for(lambda: len(read(log).splitlines()) >= 2)
+
+        got = " ;; ".join(lines_of(there, ["remotewait", there.drop(), hang, hanging, "key:cmd+K;text:main;clock;key:Return;within:300;%s;remotewait;findwait;finddump" % there.back()], r, env={"BLIT_FAKE_LOG": log}))
+        check(t, 'and Enter in it with no answer from there: no waiting', got, 'within 300 ms ;; everywhere [main] 1 : Files: >src/main.cpp')
+        for box in ("cmd+P", "cmd+shift+F"):
+            if os.path.exists(log):
+                os.remove(log)
+            got = " ;; ".join(lines_of(there, ["remotewait", there.drop(), hang, hanging, "key:%s;text:main;clock;key:Return;within:300;%s" % (box, there.back())], r, env={"BLIT_FAKE_LOG": log}))
+            check(t, "and Enter in Go to file or Search in files (%s) with no answer from there: no waiting" % box, got, "within 300 ms")
+        check(t, 'the box that opens files, in a folder there', run(there, "remotewait;find:open;remotewait;finddump;text:src/;remotewait;finddump", r), 'open [ssh://box~/work/] 4 : >../ src/ fresh.txt notes.txt ;; open [ssh://box~/work/src/] 2 : >../ main.cpp')
+        check(t, 'a folder listed on a slow host: typing goes on, and its files come when they do', slow(there, "remotewait;find:open;remotewait;clock;text:src/;within:300;finddump;text:m;remotewait;finddump", r), 'within 300 ms ;; open [ssh://box~/work/src/] 1 : >../ ;; open [ssh://box~/work/src/m] 1 : >main.cpp')
+        got = run(there, "find:folder;text:ssh://;finddump", env={"HOME": d + "/home"})
+        check(t, 'ssh:// typed: the hosts ~/.ssh/config names (not its patterns)', re.sub(r"\[.*ssh://", "[ssh://", got), 'folder [ssh://] 5 : >./ ../ box/ other/ second/')
+        got = run(there, "find:folder;text:ssh://tester@box;finddump;key:Return;remotewait;finddump;key:Return;lua:print(blit.workdir())", env={"HOME": d + "/home"})
+        check(t, 'a host it does not name, typed: offered as it is, and Enter goes to its home folder', re.sub(r"\[[^]]*ssh://", "[ssh://", got), 'folder [ssh://tester@box] 1 : >tester@box/ ;; folder [ssh://tester@box/~/] 3 : >./ ../ work/ ;; blit: ssh://tester@box~')
+    finally:
+        there.end()
+
+
+def git(cwd, home, *args):
+    subprocess.run(["git"] + list(args), cwd=cwd, env=dict(os.environ, HOME=home), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def test_git_run_there(t):
+    there = There(t)
+    T, d = there.home, t.dir
+    repo = d + "/repo"
+    rr = "ssh://box" + repo
+    t.write("repo/notes.txt", "one\ntwo\nthree\n")
+    os.makedirs(repo + "/src")
+    git(repo, T, "init", "-q", "-b", "main")
+    git(repo, T, "add", "-A")
+    git(repo, T, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "first")
+    t.write("repo/notes.txt", "one\nTWO\nthree\nfour\n")
+    try:
+        check(t, "git's view of a repository there", run(there, "remotewait;panel;frame;gitwait;frame;open:%s/notes.txt;remotewait;frame;gitwait;frame;gitwait;frame;gitdump" % rr, rr, init=there.git), 'main | changes M:notes.txt | branches *main | commits 1 "first" | lines 2~ 4+')
+        check(t, 'a diff there: its tab names the machine', run(there, "remotewait;panel;frame;gitwait;frame;git:diff:notes.txt;gitwait;dump", rr, init=there.git), '>[untitled notes.txt (changes, box)*]')
+        check(t, 'a tab closed while a slow blame of it runs: at once (the blame is stopped)', slow(
+                there,
+                "remotewait;panel;frame;gitwait;frame;open:%s/notes.txt;remotewait;frame;gitwait;frame;gitwait;command:Show or hide who changed each line (git blame);frame;gitbusy;clock;key:cmd+W;within:300;dump" % rr,
+                rr,
+                init=there.git,
+            ), 'within 300 ms ;; >[untitled*]')
+        # Another worktree there, opened from the Git tab: git there names it without
+        # the host, and the folder opened (and its file in front) is still that host's.
+        git(repo, T, "worktree", "add", "-q", "-b", "feature", d + "/repo-feature")
+        check(t, 'another worktree there: opened there', run(there, "remotewait;panel;frame;gitwait;frame;open:%s/notes.txt;remotewait;frame;gitwait;git:opentree:%s/repo-feature;gitwait;remotewait;frame;statusdump;lua:print(blit.workdir())" % (rr, d), rr, init=there.git), 'box feature notes.txt | Ln 1, Col 1 Tabs LF Plain text ;; blit: ssh://box@/repo-feature')
+        # A new worktree there: git there is given the path there (beside the
+        # repository), and the tree made is then opened there as another is.
+        got = run(there, "remotewait;panel;frame;gitwait;frame;open:%s/notes.txt;remotewait;frame;gitwait;git:worktree:topic;gitwait;remotewait;frame;statusdump;lua:print(blit.workdir())" % rr, rr, init=there.git)
+        listed = subprocess.run(["git", "worktree", "list", "--porcelain"], cwd=repo, env=dict(os.environ, HOME=T), stdout=subprocess.PIPE, text=True).stdout
+        check(t, 'a new worktree there: made there, and opened', "%s | %d" % (got, listed.splitlines().count("worktree %s/repo-topic" % d)), 'box topic notes.txt | Ln 1, Col 1 Tabs LF Plain text ;; blit: ssh://box@/repo-topic | 1')
+        # One git there will not make (its folder is there already): the Git tab
+        # says why (not what git said it was doing first), and the folder stays.
+        got = run(there, "remotewait;panel;frame;gitwait;frame;git:worktree:feature;gitwait;gitdump;lua:print(blit.workdir())", rr, init=there.git)
+        m = re.search(r".* \| note (.*) ;; (blit: ssh:[^ ]*)$", got)
+        check(t, 'a new worktree there that git refuses: why, and the folder stays', "%s ;; %s" % m.groups() if m else "", "New worktree: fatal: '@/repo-feature' already exists ;; blit: ssh://box@/repo")
+    finally:
+        there.end()
+
+
+def fakelsp(t):
+    """The test language server next to blit, or the test is skipped (as the shell suite's cases were left out)."""
+    p = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    if not os.access(p, os.X_OK):
+        t.skip("no blit_fakelsp next to blit")
+    return p
+
+
+def test_a_language_server_run_there(t):
+    # The test one, next to blit.
+    there = There(t)
+    d = t.dir
+    lsp = fakelsp(t)
+    try:
+        init = t.write("lsp.lua", 'blit.opt.git.enabled = false\nblit.opt.lsp.servers.fake = { command = { "%s", "--utf8" }, languages = { "cpp" }, roots = { "CMakeLists.txt" } }\n' % lsp)
+        t.write("proj/CMakeLists.txt", "")
+        t.write("proj/src/e.cpp", "int a;\nint b; // an ERROR here\nint c;\nint d; // and a WARN\n")
+        check(t, 'its diagnostics, in the file here', run(there, "remotewait;frame;ready;diag;frame;text:];text:d;vimdump", "ssh://box%s/proj/src/e.cpp" % d, init=init), 'NORMAL |  | 2:14 | int b; // an ERROR here')
+        # A symbol in a file there not open yet, past letters a server counting
+        # UTF-16 counts one unit each: the cursor at its name once the file is here.
+        init16 = t.write("lsp16.lua", 'blit.opt.git.enabled = false\nblit.opt.lsp.servers.fake = { command = { "%s" }, languages = { "cpp" }, roots = { "CMakeLists.txt" } }\n' % lsp)
+        t.write("proj/w.cpp", "/*" + "é" * 10 + "*/ int wide(int n) {\n}\n")
+        check(t, 'a symbol in a file not open there yet: at its name', run(there, "remotewait;frame;ready;key:cmd+alt+P;frame;text:wide;frame;lspanswered;frame;key:Return;remotewait;frame;vimdump", "ssh://box%s/proj/src/e.cpp" % d, init=init16), 'NORMAL |  | 1:30 | /*éééééééééé*/ int wide(int n) {')
+        # And a reference found there, in a file not open yet (whose line could
+        # not be read when it was found): at its name too, once the file is here.
+        t.write("proj/src/f.cpp", "int wide;\n")
+        f = "ssh://box%s/proj/src/f.cpp" % d
+        check(t, 'a reference in a file not open there yet: at its name', run(there, "remotewait;frame;ready;key:Right;key:Right;key:Right;key:Right;key:shift+F12;lspanswered;key:Down;key:Return;remotewait;frame;vimdump", f, init=init16), 'blit: Reference 2 of 2 ;; NORMAL |  | 1:30 | /*éééééééééé*/ int wide(int n) {')
+        check(t, 'and again by F4, once it is open', run(there, "remotewait;frame;ready;key:Right;key:Right;key:Right;key:Right;key:shift+F12;lspanswered;key:Down;key:Return;remotewait;frame;settle;key:F4;key:F4;frame;vimdump", f, init=init16), 'blit: Reference 2 of 2 ;; blit: Reference 1 of 2 ;; blit: Reference 2 of 2 ;; NORMAL |  | 1:30 | /*éééééééééé*/ int wide(int n) {')
+    finally:
+        there.end()
+
+
+def test_no_server_for_the_language_there(t):
+    # Three are named: said once, not once for each. And the connection lost
+    # while they are looked for there: that is said (once), not that none is
+    # installed.
+    there = There(t)
+    r, w = there.r, there.work
+    t.write("there/work/src/a.cpp", "int a;\n")
+    none = "blit.opt.git.enabled = false\nblit.opt.editor.modal = false\nblit.opt.lsp.servers.clangd = { enabled = false }"
+    for n in (1, 2, 3):
+        none += '\nblit.opt.lsp.servers.none%d = { command = { "blit-no-such-server-%d" }, languages = { "cpp" } }' % (n, n)
+    init = t.write("none.lua", none + "\n")
+    try:
+        check(t, 'no server there: said once, and in a toast which, and where', run(there, "remotewait;frame;lspsettle;settle;frame;lspsettle", r + "/src/a.cpp", init=init), 'blit: language server: no language server for this file is installed on box ;; blit: No language server for C++: none of blit-no-such-server-1, blit-no-such-server-2 or blit-no-such-server-3 is installed on box (lsp.servers in Settings)')
+        check(t, 'and the same with a user named', run(there, "remotewait;frame;lspsettle;settle;frame;lspsettle;settle;frame;lspsettle", "ssh://tester@box%s/src/a.cpp" % w, init=init), 'blit: language server: no language server for this file is installed on tester@box ;; blit: No language server for C++: none of blit-no-such-server-1, blit-no-such-server-2 or blit-no-such-server-3 is installed on tester@box (lsp.servers in Settings)')
+        # (The drop once they are being looked for there: "starting".)
+        check(t, 'the connection lost while one is looked for there: said, once', slow(there, ["remotewait;frame;lspwait:starting", there.drop(), "lspsettle;settle;lspsettle"], r + "/src/a.cpp", init=init), 'blit: language server: the connection to box was lost')
+    finally:
+        there.end()
+
+
+def test_the_tree_on_a_slow_host(t):
+    # New, rename and the Trash are done on its thread (the keys go on at
+    # once), and it shows them when they are done; a file open in a tab goes
+    # with its new name, and what fails says why.
+    there = There(t)
+    T, d = there.home, t.dir
+    t.write("there/.tree/a.txt", "a\n")
+    t.write("there/.tree/src/main.cpp", "")
+    try:
+        got = slow(
+            there,
+            "remotewait;treewait;open:ssh://box%s/.tree/a.txt;remotewait;key:cmd+shift+E;key:Down;key:cmd+N;text:made.txt;clock;key:Return;within:300;treewait;key:End;key:F2;%s;text:src;key:Return;treewait;frame;statusdump;key:F2;%s;text:b.txt;key:Return;treewait;frame;statusdump;key:Delete;treewait"
+            % (T, UP5, UP5),
+            "ssh://box%s/.tree" % T,
+            slow=0.3,
+        )
+        tree = T + "/.tree"
+        listed = subprocess.run("ls *", shell=True, cwd=tree, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout.replace("\n", " ")
+        trash = subprocess.run(["ls", T + "/.local/share/Trash/files"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout.rstrip("\n")
+        check(t, "the tree's changes there", "%s | %s| %s" % (got, listed, trash), 'within 300 ms ;; blit: "src" is already there ;; box a.txt | Ln 1, Col 1 Tabs LF Plain text ;; box b.txt | Ln 1, Col 1 Tabs LF Plain text | made.txt main.cpp | b.txt')
+        # The tree of a folder there, on a slow host: "Listing…" until its names
+        # come (not "This folder is empty"), and then what is in it.
+        t.write("there/.listed/some/one.txt", "")
+        os.makedirs(T + "/.listed/none")
+        check(t, 'a folder there on its way: listing, then its files', slow(there, "remotewait;key:cmd+shift+E;frame;treedump;treewait;frame;treedump", "ssh://box%s/.listed/some" % T, slow=0.3), 'tree: (Listing…) ;; tree: one.txt@42')
+        check(t, 'and an empty one', slow(there, "remotewait;key:cmd+shift+E;frame;treedump;treewait;frame;treedump", "ssh://box%s/.listed/none" % T, slow=0.3), 'tree: (Listing…) ;; tree: (This folder is empty)')
+        # And one that cannot be listed for want of the connection: why, not that it is empty.
+        got = " ;; ".join(lines_of(there, ["remotewait;key:cmd+shift+E;treewait;frame;treedump", there.drop(), "workdir:ssh://box%s/.listed/none;treewait;frame;treedump" % T], "ssh://box%s/.listed/some" % T))
+        check(t, 'a folder there with no connection: why', got, 'tree: one.txt@42 ;; tree: (The connection to box was lost)')
+    finally:
+        there.end()
+
+
+def fields(got):
+    """projectdump's fields left out."""
+    return re.sub(r" \| [a-z_]+=[^|]* \| at [0-9]+", "", got)
+
+
+def test_the_new_project_tab_there(t):
+    # Making a project there on a slow host: Create goes back to the keys at
+    # once (the form says it is creating), the project is made on its thread
+    # once what the host has has been looked at, and its main file opens; one
+    # that cannot be made says why in the form. What the host has is looked
+    # for on a thread too: a Location changed again, a name typed and Enter on
+    # the libraries wait for none of it (the search opens when it has come).
+    there = There(t)
+    T = there.home
+    try:
+        got = fields(slow(there, "newproject;project:where=ssh://box%s/proj;project:kind=C;project:build=Make;project:git=false;project:name=app;clock;projectcreate;within:300;projectdump;projectwait;projectdump;remotewait;frame;statusdump" % T, slow=0.2))
+        got = got.replace(" C (no colours)", " C")  # (whether this machine has C's grammar is not the question here)
+        made = []
+        for root, _, names in os.walk(T + "/proj/app"):
+            made += ["./" + os.path.relpath(os.path.join(root, n), T + "/proj/app") for n in names]
+        check(t, 'a project made there: at once, and made', "%s | %s" % (got, "".join(f + " " for f in sorted(made, key=lambda s: s.encode()))), 'within 300 ms ;; kind=C name=app where=ssh://box~/proj git=off | creating ;; kind=C name=app where=ssh://box~/proj git=off | made ssh://box~/proj/app ;; box src/main.c | Ln 1, Col 1 Spaces: 4 LF C | ./Makefile ./README.md ./compile_flags.txt ./include/app/app.h ./src/app.c ./src/main.c ./tests/test_app.c ')
+        check(t, 'and one that is there already: the form says so', fields(run(there, "newproject;project:where=ssh://box%s/proj;project:name=app;projectcreate;projectwait;projectdump" % T)), 'kind=C++ name=app where=ssh://box~/proj git=on | error: ssh://box~/proj/app is there already.')
+        got = fields(slow(there, "newproject;project:where=ssh://box%s/a;clock;project:where=ssh://box%s/proj;key:Down;text:n;text:b;key:Return;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;within:300;projectdump;projectwait;projectdump;finddump" % (T, T), slow=0.3))
+        got = re.sub(r" \| error: vcpkg is not to be found.*", " | searched", got)
+        got = re.sub(r"^(.*) ;; pick \[.*", r"\1 | searched", got)  # (its vcpkg there, or none)
+        check(t, 'what the host has, looked for meanwhile: the form goes on', got, 'within 300 ms ;; kind=C++ name=nb where=ssh://box~/proj git=on | looking ;; kind=C++ name=nb where=ssh://box~/proj git=on | searched')
+    finally:
+        there.end()
+
+
+def test_streams_held_there_and_here(t):
+    # A program there that writes far faster than what reads it here: no more
+    # than a few MB of it are held here (the agent stops reading it meanwhile,
+    # or, an older agent, the connection is not read), and all of it comes.
+    # And one that takes none of what it is sent for a while: no more than a
+    # few MB of it are held for it (the agent tells blit to hold the rest, so
+    # that what writes to it waits), and all of it comes.
+    there = There(t)
+    r = there.r
+    try:
+        check(t, 'a stream nobody reads for a while: held there', run(there, "remotewait;remotestream:67108864", r + "/notes.txt"), 'streamed 67108864 bytes (exit 0), held a few MB at most')
+        check(t, 'and from an agent that cannot pause it', " ;; ".join(lines_of(there, "remotewait;remotestream:67108864", r + "/notes.txt", env={"BLIT_AGENT_LEVEL": "1"})), 'streamed 67108864 bytes (exit 0), held a few MB at most')
+        check(t, 'a program there that takes no input for a while: held back here', run(there, "remotewait;remotefeed:67108864", r + "/notes.txt"), 'fed 67108864 bytes, it read 67108864 (exit 0), a few MB taken before it read')
+    finally:
+        there.end()
+
+
+NARROW = """#!/bin/sh
+# tests/fake-ssh.sh, with what blit sends coming to it at $BLIT_NARROW bytes a second.
+perl -e '$| = 1; my $rate = $ENV{BLIT_NARROW}; while ((my $n = sysread(STDIN, my $b, 16384)) > 0) { syswrite(STDOUT, $b) or exit 0; select(undef, undef, undef, $n / $rate) }' |
+    exec "HERE/fake-ssh.sh" "$@"
+"""
+SLOWBACK = """#!/bin/sh
+# tests/fake-ssh.sh, with what comes back from the host coming at $BLIT_NARROW bytes a second.
+"HERE/fake-ssh.sh" "$@" | exec perl -e '$| = 1; my $rate = $ENV{BLIT_NARROW}; while ((my $n = sysread(STDIN, my $b, 16384)) > 0) { syswrite(STDOUT, $b) or exit 0; select(undef, undef, undef, $n / $rate) }'
+"""
+
+
+def test_a_big_save_there(t):
+    # It does not hold up the keys to a terminal there: the file goes in
+    # parts, and what is small goes between them. (Over a connection that
+    # carries 8 MB a second to the host: the save takes two seconds. The keys
+    # are typed once its parts have begun coming there: the agent's file
+    # beside it, .blit-tmp.)
+    there = There(t)
+    r, w = there.r, there.work
+    narrow = t.write("narrow-ssh.sh", NARROW.replace("HERE", t.here), 0o755)
+    big = w + "/big/big.txt"
+    t.write(big, "".join("%063d\n" % n for n in range(1, 262145)))
+    try:
+        got = run(
+            there,
+            [
+                "remotewait;text:X;key:ctrl+`;frame;termwait:$;key:space;key:ctrl+`;frame;save;key:ctrl+`;key:space;frame",
+                lambda b: drive.wait_for(lambda: os.path.exists(big + ".blit-tmp")),
+                "clock;text:echo h''i;key:Return;termwait:hi;within:1000;remotewait;frame;statusdump",
+            ],
+            r + "/big/big.txt",
+            env={"BLIT_SSH": narrow, "BLIT_NARROW": "8000000", "BLIT_TERM_SHELL": SHELL},
+            init=there.init,
+        )
+        with open(big, "rb") as f:
+            head = f.read(3).decode()
+        check(t, 'a big save there: keys to a terminal there go between its parts', "%s | %s %d" % (got.replace(there.t.dir, "@"), head, os.path.getsize(big)), 'within 1000 ms ;; box Terminal: box | | X00 16777217')
+        got = run(there, "remotewait;text:Y;save;remotewait;frame;statusdump", r + "/big/big.txt", env={"BLIT_AGENT_LEVEL": "2"})
+        with open(big, "rb") as f:
+            head = f.read(3).decode()
+        check(t, 'and to an agent from before parts: whole', "%s | %s %d" % (got, head, os.path.getsize(big)), 'box ~/work/big/big.txt | Ln 1, Col 2 Tabs LF Plain text | YX0 16777218')
+    finally:
+        there.end()
+
+
+def test_a_big_file_read_from_there(t):
+    # It comes the same way: in parts of about 1 MB (kReadAt), with what else
+    # the connection carries going between them, the status bar saying how
+    # much has come, and a click there stopping it. (Over a connection that
+    # brings 8 MB a second back from the host: the 20 MB file takes over two
+    # seconds.) No frame from the agent is larger than a part.
+    there = There(t)
+    r, w = there.r, there.work
+    back = t.write("slow-ssh.sh", SLOWBACK.replace("HERE", t.here), 0o755)
+    t.write(w + "/big/dump.txt", "".join("%063d\n" % n for n in range(1, 327681)))
+    t.write(w + "/big/after.txt", "after\n")
+
+    def slowly(script):
+        got = run(there, script, r + "/notes.txt", env={"BLIT_SSH": back, "BLIT_NARROW": "8000000", "BLIT_TERM_SHELL": SHELL})
+        return re.sub(r"loading [0-9]* of", "loading N of", got)
+
+    try:
+        got = slowly(
+            "remotewait;key:ctrl+`;frame;termwait:$;key:space;key:ctrl+`;frame;open:%s/big/dump.txt;fetchwait:2000000;frame;statusdump;key:ctrl+`;key:space;frame;clock;text:echo h''i;key:Return;termwait:hi;within:2000;fetchdump;remotewait;key:ctrl+`;%s;frame;statusdump;remoteframes"
+            % (r, DOCEND)
+        )
+        # (Within 2 s, with the fetch still going after (fetchdump): the whole 20 MB
+        # takes 2.5 s at this rate, and before parts the terminal waited for all of
+        # it, 2.9 s; GitHub's runner answered in 1.1 s, this Mac in 0.2.)
+        check(t, 'a big file read from there: in parts, said as it comes, a terminal there answering meanwhile', got, 'box ~/work/big/dump.txt loading N of 20 MB… | Ln 1, Col 1 Tabs LF Plain text ;; within 2000 ms ;; fetching dump.txt (20 MB) ;; box ~/work/big/dump.txt | Ln 327681, Col 1 Tabs LF Plain text ;; box: no frame over 1 MB')
+        check(t, 'stopped from the status bar: its tab goes, and the connection goes on', slowly("remotewait;open:%s/big/dump.txt;fetchwait:2000000;frame;statusclick:loading;remotewait;fetchdump;open:%s/big/after.txt;remotewait;frame;dump;statusdump;remoteframes" % (r, r)), 'blit: Stopped reading ssh://box~/work/big/dump.txt ;; nothing fetched ;; >[notes.txt after.txt*] ;; box ~/work/big/after.txt | Ln 1, Col 1 Tabs LF Plain text ;; box: no frame over 1 MB')
+        check(t, 'and by closing its tab', slowly("remotewait;open:%s/big/dump.txt;fetchwait:2000000;key:cmd+W;clock;remotewait;within:500;fetchdump;frame;dump" % r), 'within 500 ms ;; nothing fetched ;; >[notes.txt*]')
+        # From an agent before parts (level 4): whole, as before.
+        check(t, 'and from an agent before parts: whole', run(there, "remotewait;fetchdump;%s;frame;statusdump" % DOCEND, r + "/big/dump.txt", env={"BLIT_AGENT_LEVEL": "4"}), 'nothing fetched ;; box ~/work/big/dump.txt | Ln 327681, Col 1 Tabs LF Plain text')
+        # Any large answer comes in parts: a folder of 20,000 names (1.3 MB of them).
+        os.makedirs(w + "/many")
+        for n in range(1, 20001):
+            open("%s/many/%060d" % (w, n), "w").close()
+        got = run(there, "remotewait;lua:local f = io.open('%s', 'w') f:write(#blit.fs.list('%s/many')) f:close();remoteframes" % (t.path("count"), r), r + "/notes.txt")
+        check(t, "a large answer (a folder's names): in parts", "%s | %s names" % (got, read(t.path("count"))), 'box: no frame over 1 MB | 20000 names')
+    finally:
+        there.end()
+
+
+def test_paths_there_and_the_machine_named(t):
+    # gf and a click on a path there (Cmd+click in a terminal takes the same
+    # way): the file there, or, if it is not there, no new tab but a word.
+    there = There(t)
+    r, w, d = there.r, there.work, t.dir
+    t.write(w + "/links.txt", "src/main.cpp\nmissing.cpp\nmissing.cpp:3\n")
+    vim = t.write("vim.lua", VIM)
+    try:
+        check(t, 'gf on a name there opens the file there', run(there, "remotewait;vim:gf;remotewait;frame;dump", r + "/links.txt", init=vim), '>[links.txt main.cpp*]')
+        check(t, 'one that is not there is said so, and leaves no tab', run(there, "remotewait;vim:jgf;remotewait;frame;dump", r + "/links.txt", init=vim), 'blit: No file ssh://box~/work/missing.cpp ;; >[links.txt*]')
+        check(t, 'nor does it at a line (as a click on a path:line does)', run(there, "remotewait;vim:2jgf;remotewait;frame;dump", r + "/links.txt", init=vim), 'blit: No file ssh://box~/work/missing.cpp ;; >[links.txt*]')
+        os.remove(w + "/links.txt")
+        # The status bar names the machine of the tab in front: none for a file
+        # here, with the folder there; a terminal's own, with the folder on another.
+        t.write("local.txt", "here\n")
+        got = run(there, "remotewait;open:%s/local.txt;frame;statusdump" % d, r)
+        check(t, 'a file here, the folder there: no machine', re.sub(r"[^ ]*/local\.txt.*", "local.txt", got), 'local.txt')  # (the file's path, and what follows it, as wide as the window allows)
+        got = " ;; ".join(lines_of(there, "remotewait;key:ctrl+`;frame;termwait:$;workdir:%s;remotewait;frame;statusdump" % r, "ssh://other" + w, env={"BLIT_TERM_SHELL": SHELL}))
+        check(t, "a terminal on one machine, the folder on another: the terminal's", got, 'other Terminal: other |')
+    finally:
+        there.end()
+
+
+def nocolours(got):
+    """(Whether this machine has C++'s grammar is not the question here.)"""
+    return got.replace(" (no colours)", "")
+
+
+def test_header_and_source_there(t):
+    # Looked for there (with no language server to ask): beside it, elsewhere
+    # in the project (not in a build folder), or none; on a slow host, the
+    # keys go on meanwhile.
+    there = There(t)
+    r, w = there.r, there.work
+    t.write(w + "/sw/a.hpp", "int a();\n")
+    t.write(w + "/sw/a.cpp", "int a() { return 1; }\n")
+    t.write(w + "/sw/z.hpp", "int z;\n")
+    t.write(w + "/sw/include/kernels.hpp", "int k();\n")
+    t.write(w + "/sw/src/gpu/kernels.hip", "int k() { return 2; }\n")
+    t.write(w + "/sw/build/kernels.cpp", "")
+    sw = "command:Switch between header and source;remotewait;frame;statusdump"
+    try:
+        check(t, 'the other half, there', nocolours(run(there, "remotewait;open:{0}/sw/a.hpp;remotewait;{1};open:{0}/sw/include/kernels.hpp;remotewait;{1};open:{0}/sw/z.hpp;remotewait;{1}".format(r, sw), r + "/sw")), 'box a.cpp | Ln 1, Col 1 Tabs LF C++ ;; box src/gpu/kernels.hip | Ln 1, Col 1 Tabs LF C++ ;; blit: No header or source found for z.hpp ;; box z.hpp | Ln 1, Col 1 Tabs LF C++')
+        check(t, 'and on a slow host', nocolours(slow(there, "remotewait;open:%s/sw/include/kernels.hpp;remotewait;clock;command:Switch between header and source;within:300;remotewait;frame;statusdump" % r, r + "/sw")), 'within 300 ms ;; box src/gpu/kernels.hip | Ln 1, Col 1 Tabs LF C++')
+    finally:
+        there.end()
+
+
+def test_run_configurations_there(t):
+    # The Run button runs the program there, by its path there (not
+    # ssh://...), in its folder, after its build.
+    there = There(t)
+    r, w, T = there.r, there.work, there.home
+    t.write(w + "/run/bin/hello", '#!/bin/sh\necho "ran $1 in $(basename "$PWD")" >"$HOME/ran.txt"\n', 0o755)
+    t.write(w + "/run/Makefile", "all:\n\ttouch built\n")
+    t.write(w + "/run/.blit/run.json", '{ "configurations": [ { "name": "hello", "program": "bin/hello", "args": ["5"] } ] }\n')
+    try:
+        got = run(there, "remotewait;frame;buildrun;buildwait;builddump", r + "/run")
+        check(t, 'a run configuration there: run there', "%s | %s" % (got, read(T + "/ran.txt").rstrip("\n")), 'Run: >hello | Make: make make all (last: 0) | ran 5 in run')
+        t.write(w + "/run/.blit/run.json", '{ "configurations": [ { "name": "hello", "program": "bin/hello", "args": ["6"], "cwd": "bin", "build": "make" } ] }\n')
+        got = run(there, "remotewait;frame;buildrun;buildwait;builddump", r + "/run")
+        check(t, 'and with its build first, in its own folder', "%s | %s | %s" % (got, read(T + "/ran.txt").rstrip("\n"), "".join(n + " " for n in sorted((n for n in os.listdir(w + "/run") if not n.startswith(".")), key=lambda s: s.encode()))), 'Run: >hello | Make: make make all (last: 0) | ran 6 in bin | Makefile bin built ')
+    finally:
+        there.end()
+
+
+PYTEST = """#!/bin/sh
+for a in "$@"; do
+    case $a in
+        --collect-only) printf 'tests/test_a.py::test_one\\ntests/test_a.py::test_two\\n'; exit 0 ;;
+        --junitxml=*) out=${a#--junitxml=} ;;
+    esac
+done
+printf '<testsuites><testsuite><testcase classname="tests.test_a" name="test_one" time="0.01"/><testcase classname="tests.test_a" name="test_two" time="0.01"><failure message="1 is not 2">x</failure></testcase></testsuite></testsuites>\\n' >"$out" || exit 1
+exit 1
+"""
+COVERAGE = """#!/bin/sh
+case $1 in
+    run) shift 3; exec pytest "$@" ;;
+    json) while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
+          printf '{"files": {"tests/test_a.py": {"executed_lines": [1, 2, 5, 6], "missing_lines": [3]}}}\\n' >"$out" ;;
+esac
+"""
+
+
+def test_python_and_tests_there(t):
+    there = There(t)
+    r, w, T, d = there.r, there.work, there.home, t.dir
+    term = lambda got: re.sub(r" @[0-9,]* [0-9x]*$", "", got)
+    try:
+        # The Python console in a folder there with a virtual environment: its
+        # IPython, by its path there; chosen there, so that opening it waits for
+        # nothing on a slow host.
+        t.write(w + "/py/.venv/bin/ipython", '#!/bin/sh\nprintf "In [1]: "\nread line\n', 0o755)
+        check(t, "the Python console there: the folder's IPython", term(run(there, "remotewait;command:Open the Python console;frame;termwait:In [1];termdump", r + "/py")), 'In [1]:')
+        check(t, 'opened at once on a slow host', term(slow(there, "remotewait;clock;command:Open the Python console;within:300;termwait:In [1];termdump", r + "/py")), 'within 300 ms ;; In [1]:')
+        # pytest there (a stand-in, on the PATH the host is given: one test that
+        # passes, one that fails, and its report where it is told to write it).
+        t.write("bin/pytest", PYTEST, 0o755)
+        t.write(w + "/py/tests/test_a.py", "def test_one():\n    pass\n\n\ndef test_two():\n    assert 1 == 2\n")
+        path = {"PATH": d + "/bin" + os.pathsep + t.env["PATH"]}
+        check(t, 'the tests run on a slow host: at once, and how they went', slow(there, "remotewait;testdump;clock;command:Run the tests;within:300;testdump", r + "/py", env=path), 'tests/test_a.py: .test_one .test_two ;; within 300 ms ;; blit: 1 failed, 1 passed ;; tests/test_a.py: +test_one xtest_two')
+        # Their reports are written there and read back, not in this machine's temp
+        # folder (which the host cannot write in here: on a real host it is not
+        # there); and the marks beside the tests in a file there. With coverage too
+        # (coverage.py's stand-in: the run through pytest's, and what ran as JSON).
+        t.write("bin/coverage", COVERAGE, 0o755)
+        os.makedirs(d + "/ro")
+        os.chmod(d + "/ro", 0o555)
+        reports = lambda: str(sum(1 for n in os.listdir(T + "/.cache/blit") if "blit-tests" in n))
+        ro = dict(path, TMPDIR=d + "/ro")
+        got = " ;; ".join(lines_of(there, "workdir:%s/py;remotewait;testdump;command:Run the tests;testdump" % r, r + "/py/tests/test_a.py", env=ro))
+        check(t, "pytest's report read back from there, and the marks in the file there", "%s | %s" % (got, reports()), 'tests/test_a.py: .test_one .test_two | here: 1. 5. ;; blit: 1 failed, 1 passed ;; tests/test_a.py: +test_one xtest_two | here: 1+ 5x | 0')
+        got = " ;; ".join(lines_of(there, "workdir:%s/py;remotewait;command:Run the tests with coverage;testdump;coveragedump" % r, r + "/py/tests/test_a.py", env=ro))
+        check(t, "and coverage.py's", "%s | %s" % (got, reports()), 'blit: Looking for the tests… ;; blit: Coverage: 80% of the lines in 1 files ;; tests/test_a.py: +test_one xtest_two | here: 1+ 5x ;; here: ran 1 2 5 6, missed 3 | files: tests/test_a.py=80% | 0')
+        # CTest's, in a build folder there (where cmake is, to configure it).
+        cmake = shutil.which("cmake")
+        if cmake:
+            t.write(w + "/ct/CMakeLists.txt", 'cmake_minimum_required(VERSION 3.21)\nproject(ct NONE)\nenable_testing()\nadd_test(NAME passes COMMAND sh -c "exit 0")\nadd_test(NAME fails COMMAND sh -c "exit 1")\n')
+            subprocess.run([cmake, "-S", w + "/ct", "-B", w + "/ct/build"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            got = " ;; ".join(lines_of(there, "remotewait;testdump;command:Run the tests;testdump", r + "/ct", env={"TMPDIR": d + "/ro"}))
+            check(t, "CTest's tests there: found, run, and their report read back", "%s | %s" % (got, reports()), 'build: .passes .fails ;; blit: 1 failed, 1 passed ;; build: +passes xfails | 0')
+            # And with GCC's coverage (where there is a GCC): the build folder's
+            # compiler read there first, gcov's report read back.
+            gcc = None
+            for c in ("g++-16", "g++-15", "g++-14", "g++-13", "g++"):
+                if shutil.which(c) and "Free Software Foundation" in subprocess.run([c, "--version"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout:
+                    gcc = c
+                    break
+            if gcc:
+                t.write(w + "/cov/CMakeLists.txt", "cmake_minimum_required(VERSION 3.21)\nproject(cov CXX)\nenable_testing()\nadd_executable(run run.cpp)\nadd_test(NAME runs COMMAND run)\n")
+                t.write(w + "/cov/run.cpp", "int never() {\n    return 3;\n}\n\nint main() {\n    int sum = 0;\n    for (int i = 0; i < 3; ++i) sum += i;\n    return sum == 3 ? 0 : 1;\n}\n")
+                subprocess.run([cmake, "-S", w + "/cov", "-B", w + "/cov/build", "-DCMAKE_CXX_COMPILER=" + gcc, "-DCMAKE_CXX_FLAGS=--coverage"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+                subprocess.run([cmake, "--build", w + "/cov/build"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+                out = lines_of(there, "workdir:%s/cov;remotewait;command:Run the tests with coverage;testdump;coveragedump" % r, r + "/cov/run.cpp", env={"TMPDIR": d + "/ro"})
+                check(t, "GCC's coverage there", "%s | %s" % (out[-1] if out else "", reports()), 'here: ran 5 6 7 8, missed 1 2 | files: run.cpp=67% | 0')
+                # Asked for again on a slow host while the compiler is still being
+                # read there: the tests run once, and what ran is shown. (The
+                # first ask is reading it from the moment it is made.)
+                got = slow(there, "workdir:%s/cov;remotewait;testdump;command:Run the tests with coverage;command:Run the tests with coverage;testdump;coveragedump" % r, r + "/cov/run.cpp", slow=0.3)
+                check(t, 'and asked for twice on a slow host: run once', "%s | %s" % (got, reports()), 'build: .runs ;; blit: Coverage: 67% of the lines in 1 files ;; build: +runs ;; here: ran 5 6 7 8, missed 1 2 | files: run.cpp=67% | 0')
+    finally:
+        if os.path.isdir(d + "/ro"):
+            os.chmod(d + "/ro", 0o755)
+        there.end()
+
+
+def test_when_blit_goes(t):
+    # All its agent started there goes, and the agent too: a language server
+    # whose worker will not end on SIGTERM and holds the server's output open
+    # is ended with its process group, killed if it must.
+    there = There(t)
+    d = t.dir
+    lsp = fakelsp(t)
+    t.write("srv/CMakeLists.txt", "")
+    t.write("srv/a.cpp", "int a;\n")
+    t.write("lingers.sh", "#!/bin/sh\ntrap '' TERM\nsleep 600 &\necho $! >\"%s/lingers.pid\"\nexec \"%s\" \"$@\"\n" % (d, lsp), 0o755)
+    lingers = t.write("lingers.lua", 'blit.opt.git.enabled = false\nblit.opt.lsp.servers.fake = { command = { "%s" }, languages = { "cpp" }, roots = { "CMakeLists.txt" } }\n' % (d + "/lingers.sh"))
+    worker = None
+    try:
+        run(there, "remotewait;frame;ready", "ssh://box%s/srv/a.cpp" % d, init=lingers)
+        w = read(d + "/lingers.pid").strip()
+        worker = int(w) if w else None
+
+        def alive():
+            up = False
+            if worker:
+                try:
+                    os.kill(worker, 0)
+                    up = True
+                except OSError:
+                    pass
+            return "running" if up or there.pids() else "ended"
+
+        drive.wait_for(lambda: alive() == "ended", seconds=6)
+        got = "%s %s" % ("a worker" if worker else "", alive())
+        check(t, "blit gone: the agent and a language server's stubborn worker end there", got, 'a worker ended')
+        # A server that has exited while what it started still holds its
+        # output: its pid is kept (not waited for) until that output closes, so
+        # that what is sent to its process group cannot reach another program
+        # given the pid meanwhile. (Read once the server has exited: a zombie.)
+        t.write("leaves.sh", '#!/bin/sh\necho $$ >"%s/leaves.pid"\nsleep 30 &\n' % d, 0o755)
+        leaves = t.write("leaves.lua", 'blit.opt.git.enabled = false\nblit.opt.lsp.servers.fake = { command = { "%s" }, languages = { "cpp" }, roots = { "CMakeLists.txt" } }\n' % (d + "/leaves.sh"))
+
+        def stat():
+            p = read(d + "/leaves.pid").strip()
+            return subprocess.run(["ps", "-o", "stat=", "-p", p], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout.strip()[:1] if p else ""
+
+        got = run(
+            there,
+            ["remotewait;frame", lambda b: drive.wait_for(lambda: stat() == "Z"), "lua:print('held ' .. blit.system({ 'sh', '-c', 'ps -o stat= -p $(cat %s/leaves.pid)' }).stdout:sub(1, 1))" % d],
+            "ssh://box%s/srv/a.cpp" % d,
+            init=leaves,
+        )
+        leader = int(read(d + "/leaves.pid").strip() or 0)
+
+        def gone():
+            try:
+                os.kill(leader, 0)
+                return False
+            except OSError:
+                return True
+
+        drive.wait_for(gone, seconds=6)
+        check(t, 'a server that exited before its worker: its pid kept until the worker has gone', "%s, %s" % (got, "then gone" if gone() else "still there"), 'blit: held Z, then gone')
+    finally:
+        if worker:
+            try:
+                os.kill(worker, signal.SIGKILL)  # (where it failed: none left behind by the test)
+            except OSError:
+                pass
+        there.end()
+
+
+def test_terminals_there(t):
+    # The machine there lost what blit ran (its agent killed: as a restart does):
+    # a terminal there says so once connected again, not that its program failed.
+    there = There(t)
+    r, w, d = there.r, there.work, t.dir
+    sh = {"BLIT_TERM_SHELL": SHELL}
+    ended = lambda lines: " ;; ".join(re.sub(r" @.*ended", " ended", l) for l in lines)
+    try:
+        check(t, 'a terminal there whose machine lost it', ended(lines_of(there, ["remotewait;key:ctrl+`;frame;termwait:$", there.kill_agent(), "termend;termdump"], r + "/notes.txt", env=sh)), 'Ctrl+` back to the file|$|[connection to box lost] ended -1')
+        check(t, 'and one opened just after: why, and no exit code', ended(lines_of(there, ["remotewait", there.drop(), "key:ctrl+`;frame;termend;termdump"], r + "/notes.txt")), 'Ctrl+` back to the file|the connection to box was lost ended 1')
+        # A terminal on another machine than the folder's: the status bar names the terminal's.
+        check(t, 'a terminal on another machine: the bar names its machine', " ;; ".join(lines_of(there, "remotewait;frame;statusdump;term:ssh://other%s;remotewait;termwait:$;frame;statusdump" % w, r, env=sh)), 'box untitled | Ln 1, Col 1 Tabs LF Plain text ;; other Terminal: other |')
+        # A terminal on this machine from a folder there: a shell here, in the
+        # home folder (or the folder here opened last), and the bar names no
+        # machine for it (nor the folder's, when that could not be reached).
+        os.makedirs(d + "/lastlocal")
+
+        def here_term(recent, env=None):
+            t.write("recent-term", recent)
+            if os.path.exists(d + "/pwd.txt"):
+                os.remove(d + "/pwd.txt")
+            e = dict(sh, HOME=d + "/home", BLIT_RECENT_FILE=d + "/recent-term")
+            e.update(env or {})
+            got = " ;; ".join(lines_of(there, "remotewait;frame;command:New terminal on this machine;termwait:$;text:pwd >%s/pwd.txt && echo w''rote;key:Return;termwait:wrote;frame;statusdump;dump" % d, r, env=e, keep_down=True))
+            return "%s | %s" % (got, read(d + "/pwd.txt").replace(d, "@").rstrip("\n"))
+
+        check(t, 'a terminal on this machine from a folder there: in the home folder', here_term(""), 'Terminal | ;; V([untitled*] / >[Terminal*])0.70 | @/home')
+        check(t, 'or in the folder here opened last', here_term("d\tssh://box%s/src\nd\t%s/gone\nd\t%s/lastlocal\nd\t%s/home\n" % (w, d, d, d)), 'Terminal | ;; V([untitled*] / >[Terminal*])0.70 | @/lastlocal')
+        t.write("down", "refused\n")
+        got = here_term("", {"BLIT_FAKE_DOWN": d + "/down"})
+        check(t, "and with the folder's machine not reached: no machine named", re.sub(r"^blit: cannot connect to box: ssh: connect to host: refused ;; ", "", got), 'Terminal | ;; V([untitled*] / >[Terminal*])0.70 | @/home')
+        os.remove(d + "/down")
+    finally:
+        there.end()
+
+
+def test_a_build_there(t):
+    # Its output's tab names the machine, as a terminal's does.
+    there = There(t)
+    T = there.home
+    t.write(T + "/.mk/Makefile", "all:\n\t@echo built\n")
+    mk = "ssh://box%s/.mk" % T
+    try:
+        check(t, 'a build there: its tab names the machine', run(there, "remotewait;buildsettle;frame;buildpanel;frame;buildrun;buildwait;frame;dump", mk), 'V(>[untitled*] / [make (box)*])0.70')
+        check(t, 'one started just after the connection is lost: why, and no exit code', run(there, ["remotewait;buildsettle;frame;buildpanel;frame", there.drop(), "buildrun;buildwait;frame;key:cmd+alt+Down;termend;termdump"], mk), 'the connection to box was lost @1,0 4x64 ended 1')
+    finally:
+        there.end()
+
+
+def test_local_history_there(t):
+    # Kept here, at each save (and, at the first, the text as it was read
+    # from there), from the text here; listed, tried out and put back as a
+    # file here's, the put back saved there as any edit is. The same path on
+    # another host, or on this machine, has a history of its own (each in a
+    # folder named by a hash of its whole path).
+    there = There(t)
+    T, d = there.home, t.dir
+    t.env["BLIT_HISTORY_DIR"] = d + "/data"
+    t.write(T + "/.hist/h.txt", "one\ntwo\n")
+    h = "ssh://box%s/.hist/h.txt" % T
+    paths = lambda: "".join(l + " " for l in sorted(read(d + "/data/history/" + n + "/path").replace(T, "~").strip("\n") for n in os.listdir(d + "/data/history")))
+    try:
+        got = run(there, "remotewait;frame;text:X;save;remotewait;text:Y;save;remotewait;frame;historydump", h)
+        check(t, 'a save there: kept in its local history (the text as read, and each save)', "%s | %s" % (got, flat(T + "/.hist/h.txt")), 'sss | XYone two ')
+        got = run(there, "remotewait;frame;command:Show the file's local history;frame;key:Down;frame;lsptext;key:Down;frame;key:Return;frame;lsptext;dump:tabs;save;remotewait;frame;statusdump", h)
+        check(t, 'tried out, put back, and saved there', "%s | %s" % (got, flat(T + "/.hist/h.txt")), '@@ -1 +1 @@ / -Xone / +XYone /  two ;; one / two /  ;; tabs: >[h.txt*] ;; box ~/.hist/h.txt | Ln 1, Col 1 Tabs LF Plain text | one two ')
+        run2 = run(there, "remotewait;frame;historydump", "ssh://other%s/.hist/h.txt" % T)
+        got = run(there, "frame;historydump", T + "/.hist/h.txt")
+        odd = sum(1 for n in os.listdir(d + "/data/history") if not re.fullmatch(r"[0-9a-f]{16}", n))
+        check(t, "another host's same path, and this machine's: histories of their own", "%s | %s | %s | %d" % (run2, got, paths(), odd), 'none | none | ssh://box~/.hist/h.txt  | 0')
+        got = run(there, "remotewait;frame;text:O;save;remotewait;frame;historydump", "ssh://other%s/.hist/h.txt" % T)
+        check(t, 'saved from the other host: kept apart', "%s | %s" % (got, paths()), 'ss | ssh://box~/.hist/h.txt ssh://other~/.hist/h.txt ')
+        t.write(T + "/.hist/z.txt", "zed\n")
+        check(t, 'on a slow host, the first save (the text as read kept with it) asks nothing of the host', slow(there, "remotewait;frame;text:Z;clock;save;within:300;remotewait;frame;historydump", "ssh://box%s/.hist/z.txt" % T), 'within 300 ms ;; ss')
+    finally:
+        there.end()
+
+
+def test_a_task_that_ends_there(t):
+    # Nothing watches the disk there, so what it wrote is looked for then (a
+    # moment later, once for all that end meanwhile): the tree lists the file
+    # it made, the open file it wrote is read again (or, changed here, kept
+    # with a word about it), and the Git tab counts the changes.
+    there = There(t)
+    T, d = there.home, t.dir
+    ran = d + "/ran"
+    rr = "ssh://box" + ran
+    t.write("ran/notes.txt", "one\n")
+    t.write("ran/Makefile", "all:\n\t@echo made >made.txt\n\t@echo two >>notes.txt\n")
+    git(ran, T, "init", "-q", "-b", "main")
+    git(ran, T, "add", "-A")
+    git(ran, T, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "first")
+    try:
+        check(t, 'a task there that ends: the tree, the open file and git there looked at again', run(there, "remotewait;panel;frame;gitwait;open:%s/notes.txt;remotewait;frame;treewait;treedump;gitdump;buildrun;buildwait;ranwait;remotewait;treewait;gitwait;frame;treedump;lsptext;gitdump" % rr, rr, init=there.git), 'tree: Makefile@42 notes.txt@57 ;; main | branches *main | commits 1 "first" | lines ;; tree: made.txt@42 Makefile@57 notes.txt@73 ;; one / two /  ;; main | changes M:notes.txt ?:made.txt | branches *main | commits 1 "first" | lines 2+')
+        os.remove(ran + "/made.txt")
+        subprocess.run(["git", "checkout", "-q", "notes.txt"], cwd=ran, check=True)
+        # (git there asked again too: its answer waited for, the file's changed line
+        # and the two files the task changed counted.)
+        check(t, 'and the open file changed here: kept, and said', run(there, "remotewait;panel;frame;gitwait;open:%s/notes.txt;remotewait;frame;text:X;buildrun;buildwait;ranwait;remotewait;gitwait;frame;lsptext;statusdump" % rr, rr, init=there.git), 'blit: notes.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; Xone /  ;; box main ~1 2 files changed notes.txt ● | Ln 1, Col 2 Tabs LF Plain text')
+        check(t, 'two that end together: looked at once', run(there, "remotewait;panel;frame;buildrun;buildwait;buildrun;buildwait;ranwait;ranwait", rr), 'ranwait: nothing ended there')
+        t.write("ranhere/Makefile", read(ran + "/Makefile"))
+        t.write("ranhere/notes.txt", "one\n")
+        check(t, 'one here: left to the watcher', run(there, "panel;frame;buildrun;buildwait;ranwait", d + "/ranhere"), 'ranwait: nothing ended there')
+    finally:
+        there.end()
+
+
+def test_a_python_file_there(t):
+    # Its project's Python found there (through the agent, on a worker:
+    # nothing here waits for it, on a slow host either), named in the status
+    # bar, and the Python console started there with it. (The Python, a
+    # stand-in answering what blit asks a Python, and saying what it is asked
+    # to run.)
+    there = There(t)
+    r, w, T, d = there.r, there.work, there.home, t.dir
+    t.write(w + "/pyr/.venv/bin/python", '#!/bin/sh\nif [ "$1" = -c ]; then printf "3.99.1\\n%%s\\n0\\n" "$0"; exit 0; fi\necho "ran $0" >>"%s"\nexec python3 "$@"\n' % (d + "/ran-there"), 0o755)
+    t.write(w + "/pyr/a.py", "x = 1\n")
+    try:
+        got = slow(there, "remotewait;workdir:%s/pyr;clock;frame;key:Down;frame;within:300;pywait;frame;statusdump;pydump;command:Open the Python console;termwait:>>>" % r, r + "/pyr/a.py")
+        check(t, "a Python file there: its project's Python there, found without waiting here; the console there with it", "%s ;; %s" % (got.replace(" (no colours)", ""), read(d + "/ran-there").replace(T, "~").rstrip("\n")), 'within 300 ms ;; box a.py | Python 3.99 (.venv) Ln 2, Col 1 Spaces: 4 LF Python ;; ssh://box~/work/pyr = ssh://box~/work/pyr (.venv) ~/work/pyr/.venv/bin/python 3.99.1 ;; ran ~/work/pyr/.venv/bin/python')
+        # The Pythons there to choose from (of them, the project's venv; the
+        # others, the PATH's and uv's there, are this machine's).
+        t.write(w + "/pyr/.venv/pyvenv.cfg", "home = /usr/bin\n")
+        got = run(there, "remotewait;workdir:%s/pyr;frame;pywait;frame;statusclick:Python 3.99;pywait;finddump" % r, r + "/pyr/a.py")
+        got = re.sub(r"^blit: [^;]*;; ", "", got)
+        got = re.sub(r"^pick [^:]* : ", "", got)
+        parts = got.split(" Python ")
+        got = "".join((" Python " if i else "") + p for i, p in enumerate(parts) if re.search(r"work/pyr|Automatic", p))
+        check(t, 'and the Pythons there to choose from', got, '>Automatic Python 3.99.1 · .venv · ~/work/pyr/.venv/bin/python')
+        # A language server there for Python files told the project's Python there,
+        # once it is up (tests/fake_lsp.cpp asking for it as pyright does).
+        lsp = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+        if os.access(lsp, os.X_OK):
+            t.write(w + "/pyr/pyproject.toml", '[project]\nname = "pyr"\n')
+            pylsp = t.write("pylsp.lua", 'blit.opt.git.enabled = false\nblit.opt.lsp.servers.fakepy = { command = { "%s", "--section", "python.pythonPath", "--configured", "%s" }, languages = { "python" }, roots = { "pyproject.toml" } }\n' % (lsp, d + "/configured"))
+            # (What it was told last: asked before the venv was found it is told
+            # none first, else the venv's Python at once; which comes first is the
+            # machine's speed. Waited for: the venv's.)
+            told = lambda: (read(d + "/configured").replace(T, "~").splitlines() or [""])[-1]
+            want = 'python.pythonPath = "~/work/pyr/.venv/bin/python"'
+            run(there, ["remotewait;frame;ready;pywait", lambda b: drive.wait_for(lambda: told() == want)], r + "/pyr/a.py", init=pylsp)
+            check(t, "a server there for Python files: told the project's Python there", told(), 'python.pythonPath = "~/work/pyr/.venv/bin/python"')
+    finally:
+        there.end()
+
+
+TCP = """import socket, sys, threading
+if sys.argv[1] == "free":
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); sys.exit(0)
+port = int(sys.argv[2])
+if sys.argv[1] == "server":
+    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", port)); s.listen(8)
+    def serve(c):
+        while True:
+            b = c.recv(65536)
+            if not b: break
+            c.sendall(b.upper())
+        c.close()
+    while True:
+        c, _ = s.accept(); threading.Thread(target=serve, args=(c,), daemon=True).start()
+c = socket.create_connection(("localhost", port), timeout=10); c.sendall(sys.argv[3].encode()); c.shutdown(socket.SHUT_WR)
+got = b""
+while True:
+    b = c.recv(65536)
+    if not b: break
+    got += b
+print(got.decode() or "(nothing)")
+"""
+
+
+def test_a_tcp_port_there(t):
+    # A TCP port there reached as one here (blit-agent --connect, src/forward.cpp):
+    # a server there that gives back what it is sent in capitals; a client here
+    # that sends a word, ends its side, and prints what came back.
+    there = There(t)
+    r, d = there.r, t.dir
+    tcp = t.write("tcp.py", TCP)
+    free = lambda: subprocess.run([sys.executable, tcp, "free"], stdout=subprocess.PIPE, text=True).stdout.strip()
+    there_port, here_port, none_port = free(), free(), free()
+    server = subprocess.Popen([sys.executable, tcp, "server", there_port])
+
+    def listening():
+        try:
+            socket.create_connection(("127.0.0.1", int(there_port)), timeout=1).close()
+            return True
+        except OSError:
+            return False
+
+    def ports(s):
+        s = s.replace(there_port, "THERE").replace(here_port, "HERE").replace(none_port, "NONE")
+        return re.sub(r"localhost:[0-9][0-9]*", "localhost:ANY", s)
+
+    try:
+        drive.wait_for(listening)
+        client = "lua:os.execute('%s %s client %s hello > %s')"
+        got = run(there, "remotewait;forward:%s:localhost:%s;%s;forwarddump" % (here_port, there_port, client % ("python3", tcp, here_port, d + "/tcp1")), r)
+        check(t, 'a port there reached at a port here: what is sent there comes back', "%s | %s" % (ports(got), read(d + "/tcp1").rstrip("\n")), 'blit: localhost:HERE here reaches localhost:THERE on box ;; localhost:HERE localhost:THERE on box 0 | HELLO')
+        check(t, 'the same number here when it is free; another when not (said)', ports(run(there, "remotewait;forward:%s;forwarddump" % there_port, r)), 'blit: localhost:ANY here reaches localhost:THERE on box (port THERE is in use here) ;; localhost:ANY localhost:THERE on box 0')
+        # (Why it ended, said once the agent's word of it has been taken in: settle.)
+        got = run(there, "remotewait;forward:%s:localhost:%s;%s;settle;forwarddump" % (here_port, none_port, client % ("python3", tcp, here_port, d + "/tcp2")), r)
+        check(t, 'nothing listening there: the connection ends, and why is said', "%s | %s" % (ports(got), read(d + "/tcp2").rstrip("\n")), 'blit: localhost:HERE here reaches localhost:NONE on box ;; blit: box: Cannot connect to localhost:NONE: Connection refused ;; localhost:HERE localhost:NONE on box 0 | (nothing)')
+        got = run(there, "remotewait;forward:%s:localhost:%s;command:Stop reaching a port on another machine…;finddump;key:Return;forwarddump;lua:os.execute('python3 %s client %s hello > %s 2>&1')" % (here_port, there_port, tcp, here_port, d + "/tcp3"), r)
+        last = (read(d + "/tcp3").splitlines() or [""])[-1].split(":")[0]
+        check(t, 'stopped: no longer reached', "%s | %s" % (ports(got), last), 'blit: localhost:HERE here reaches localhost:THERE on box ;; pick [] 1 : >localhost:HERE  localhost:THERE on box ;; blit: localhost:HERE no longer reaches localhost:THERE on box ;; no ports reached | ConnectionRefusedError')
+        check(t, 'not a port: said', run(there, "remotewait;forward:a:b;forward:70000", r), 'blit: Not a port: a:b (a port, HOST:PORT, or LOCAL:HOST:PORT) ;; blit: Not a port: 70000 (a port, HOST:PORT, or LOCAL:HOST:PORT)')
+        check(t, 'a project here: nothing to reach', run(there, "command:Reach a port on the project's machine…", d + "/m.txt"), 'blit: The project is on this machine: its ports are reached here as they are')
+        got = " ;; ".join(ports(l) for l in lines_of(there, "remotewait;forward:%s:localhost:%s;lua:os.execute('python3 %s client %s hello > /dev/null 2>&1');forwarddump" % (here_port, there_port, tcp, here_port), r, env={"BLIT_AGENT_LEVEL": "5"}))
+        check(t, 'an agent from before the pumps: said', got, "blit: localhost:HERE here reaches localhost:THERE on box ;; blit: blit's agent on box is too old to reach a port there ;; localhost:HERE localhost:THERE on box 0")
+    finally:
+        server.kill()
+        server.wait()
+        there.end()
+
+
+def test_the_agent_copied_once(t):
+    # The agent was copied there once, into the cache blit keeps in that home.
+    there = There(t)
+    try:
+        run(there, "remotewait", there.r + "/notes.txt")
+        run(there, "remotewait", there.r + "/notes.txt")
+        got = " ".join(re.sub(r"-[0-9a-f]*$", "", n) for n in sorted(os.listdir(there.home + "/.cache/blit")))
+        u = os.uname()
+        check(t, "the agent, copied once", got, "blit-agent-%s-%s" % (u.sysname, u.machine))
+    finally:
+        there.end()
+
+
+def test_no_ssh_on_this_machine(t):
+    # Nor docker, for a container: which, said, and on the status bar in place
+    # of "not connected".
+    there = There(t)
+    bare = t.path("bare")
+    os.system('. "%s/without.sh" && without "%s" ssh docker' % (t.here, bare))
+    env = {"BLIT_SSH": None, "BLIT_DOCKER": None, "PATH": bare}
+    try:
+        got = " ;; ".join(lines_of(there, "remotewait;frame;statusdump", there.r + "/notes.txt", env=env)[-2:])
+        check(t, "no ssh here: said, and on the status bar", got, "blit: ssh is not installed on %s ;; box: ssh is not installed on %s untitled | Ln 1, Col 1 Tabs LF Plain text" % (t.machine, t.machine))
+        got = " ;; ".join(lines_of(there, "remotewait;frame;statusdump", "docker://box%s/notes.txt" % there.work, env=env)[-2:])
+        check(t, "no docker here, for a container: docker named (not ssh)", got, "blit: docker is not installed on %s ;; docker:box: docker is not installed on %s untitled | Ln 1, Col 1 Tabs LF Plain text" % (t.machine, t.machine))
+    finally:
+        there.end()
+
+
+def test_quitting_while_connecting(t):
+    # Quitting while connecting to a host whose ssh does not hear SIGTERM: blit
+    # ends all the same (it waited on that ssh for good). Time is what is tested
+    # here: ended within seconds, not when the host comes back.
+    there = There(t)
+    try:
+        t.write("down", "hang\n")
+        start = time.time()
+        lines_of(there, "frame;frame", there.r + "/notes.txt", size="800x600", env={"BLIT_FAKE_DEAF": "1"}, keep_down=True)
+        took = time.time() - start
+        check(t, 'quitting while an ssh that does not hear SIGTERM connects: blit ends all the same', "ended at once" if took <= 10 else "ended after %d s" % took, 'ended at once')
+    finally:
+        if os.path.exists(t.path("down")):
+            os.remove(t.path("down"))  # (the fake ssh, waiting while it is there, ends)
+        there.end()
