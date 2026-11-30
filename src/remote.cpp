@@ -409,9 +409,11 @@ constexpr int kTriesMost = 4;
 constexpr u64 kTriesNs = 30'000'000'000ull;
 constexpr u64 kBackoffMs[] = {500, 2000, 5000, 10'000, 20'000, 30'000, 60'000};
 // A worker that wants the connection waits for it while it is being made
-// again, for this long after it went (a save just after a drop goes once
-// the connection is back).
-constexpr u64 kQueueNs = 10'000'000'000ull;
+// again: while a try is under way, or the next is this near (the first ones
+// after a drop, which a blip's end comes in time for). Once the next is
+// further off, it is not waited for (a save just after a drop goes once the
+// connection is back; one while the host stays down fails at once).
+constexpr u64 kSoonNs = 2'000'000'000ull;
 
 u64 wall_ns() { return static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count()); }
 
@@ -650,6 +652,7 @@ struct Remote::Impl {
                 for (;;) {
                     while (!tries.empty() && now_ns() - tries.front() >= kTriesNs) tries.pop_front();
                     if (closing || static_cast<int>(tries.size()) < kTriesMost) break;
+                    if (retry_ns) retry_ns = tries.front() + kTriesNs;  // (by itself: when it will be, for those waiting)
                     cv.wait_for(lock, std::chrono::nanoseconds(tries.front() + kTriesNs - now_ns()));
                 }
                 if (closing) return;
@@ -1298,15 +1301,15 @@ bool Remote::stop_agent() {
     return true;
 }
 
-// Ready, or (for a while after it went, while it is being made again by
-// itself) once it is back: a save just after a drop waits for that.
+// Ready, or (while it is being made again by itself, and the next try is
+// soon) once it is back: a save just after a drop waits for that.
 bool Remote::wait_ready(int ms) {
     Impl& m = *impl_;
     const u64 until = now_ns() + static_cast<u64>(std::max(ms, 0)) * 1'000'000;
     std::unique_lock lock(m.mu);
     for (;;) {
         if (m.up && m.state == kReady) return true;
-        const bool coming = m.state == kConnecting || (m.state == kReady && !m.up) || (m.retry_ns && now_ns() - m.failed_ns < kQueueNs) || m.asked;
+        const bool coming = m.state == kConnecting || (m.state == kReady && !m.up) || (m.retry_ns && (m.retry_ns == ~0ull || m.retry_ns <= now_ns() + kSoonNs)) || m.asked;
         if (m.closing || !coming || now_ns() >= until) return false;
         m.cv.wait_for(lock, std::chrono::nanoseconds(std::min<u64>(until - now_ns(), 100'000'000)));
     }
