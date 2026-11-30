@@ -165,9 +165,9 @@ def test_problems_for_the_whole_project(t):
     # What a server relates to a problem (clangd's relatedInformation: the
     # candidate a call did not match): under it, as a build problem's notes.
     r = P + "/r.cpp"
-    t.check("a problem with related places: a triangle, shut", got(t, "key:cmd+shift+m;key:Down;problemsdump", r), "button: ▶ make | file 2 | file r.cpp | H 1 text:4406ec36b4e58055 | >▸E 2 No matching function for call to 'g'")
-    t.check("opened: its related place, further in", got(t, "key:cmd+shift+m;key:Down;key:Right;key:Down;problemsdump", r), "button: ▶ make | file 2 | file r.cpp | H 1 text:4406ec36b4e58055 | ▾E 2 No matching function for call to 'g' | >  1:6 Candidate function not viable: requires 0 arguments, but 1 was provided")
-    t.check("Enter on it: there", got(t, "key:cmd+shift+m;key:Down;key:Right;key:Down;key:Return;frame;statusdump", r), "r.cpp | × 1 ▲ 0 Ln 1, Col 6 Tabs LF C++ · fakec")
+    t.check("a problem with related places: a triangle, shut", got(t, "diagwait;key:cmd+shift+m;key:Down;problemsdump", r), "button: ▶ make | file 2 | file r.cpp | H 1 text:4406ec36b4e58055 | >▸E 2 No matching function for call to 'g'")
+    t.check("opened: its related place, further in", got(t, "diagwait;key:cmd+shift+m;key:Down;key:Right;key:Down;problemsdump", r), "button: ▶ make | file 2 | file r.cpp | H 1 text:4406ec36b4e58055 | ▾E 2 No matching function for call to 'g' | >  1:6 Candidate function not viable: requires 0 arguments, but 1 was provided")
+    t.check("Enter on it: there", got(t, "diagwait;key:cmd+shift+m;key:Down;key:Right;key:Down;key:Return;frame;statusdump", r), "r.cpp | × 1 ▲ 0 Ln 1, Col 6 Tabs LF C++ · fakec")
     g = got(t, "key:Down;key:Home;%s;key:cmd+I;lspwait;frame;hoverdump:text" % right(14), r)
     t.check("and in the hover, under its message (as clangd puts it in the message to a client that does not take them)", g.split(" /  / int NOVIABLE")[0], "error: No matching function for call to 'g' / r.cpp:1:6: Candidate function not viable: requires 0 arguments, but 1 was provided / clang ovl_no_viable_function_in_call")
 
@@ -367,16 +367,16 @@ def test_formatting_and_completion(t):
 def test_code_actions(t):
     # Code actions: a menu of what the server offers at the cursor.
     setup(t)
-    t.check("Option+Enter lists the actions here, a fix first", got(t, "key:Down;key:Down;key:alt+Return;lspwait;finddump"), "pick [] 4 : >Replace WARN with NOTE Make it capitals Add a comment above Not now (it never is)")
-    t.check("a fix makes its edit", got(t, "key:Down;key:Down;key:alt+Return;lspwait;key:Return;lsptext"), "int shared = 1; // ERROR / call(1,   2, 3);    / NOTE shared   / ")
+    t.check("Option+Enter lists the actions here, a fix first", got(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;finddump"), "pick [] 4 : >Replace WARN with NOTE Make it capitals Add a comment above Not now (it never is)")
+    t.check("a fix makes its edit", got(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;key:Return;lsptext"), "int shared = 1; // ERROR / call(1,   2, 3);    / NOTE shared   / ")
     on_name = "key:Down;key:Down;key:End;key:Left;key:Left;key:Left;key:Left"
     t.check("on a name, without a problem: what can be done to it", got(t, on_name + ";key:alt+Return;lspwait;finddump"), "pick [] 3 : >Make it capitals Add a comment above Not now (it never is)")
     t.check("one the server fills in when chosen", got(t, on_name + ";key:alt+Return;lspwait;key:Return;lspwait;lsptext"), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN SHARED   / ")
-    g, said = run(t, "key:Down;key:Down;key:alt+Return;lspwait;key:Down;key:Down;key:Return;lspwait;lsptext")
+    g, said = run(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;key:Down;key:Down;key:Return;lspwait;lsptext")
     t.check("a command, whose edit the server asks for", g + " / " + said, "int shared = 1; // ERROR / call(1,   2, 3);    / // fake / WARN shared   /  / blit: Add a comment above")
-    g, said = run(t, "key:Down;key:Down;key:alt+Return;lspwait;key:Down;key:Down;key:Down;key:Return;lspwait;lsptext")
+    g, said = run(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;key:Down;key:Down;key:Down;key:Return;lspwait;lsptext")
     t.check("one that cannot be used says why", g + " / " + said, "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   /  / blit: Not now: it never is")
-    t.check("typed in while a slow server finds them: none can be used, and each says why", got(t, "key:Down;key:Down;key:alt+Return;key:End;text:z;lspwait;finddump", init="late"), "pick [] 4 : >Replace WARN with NOTE (the text changed meanwhile) Make it capitals (the text changed meanwhile) Add a comment above (the text changed meanwhile) Not now (it never is)")
+    t.check("typed in while a slow server finds them: none can be used, and each says why", got(t, "diagwait;key:Down;key:Down;key:alt+Return;key:End;text:z;lspwait;finddump", init="late"), "pick [] 4 : >Replace WARN with NOTE (the text changed meanwhile) Make it capitals (the text changed meanwhile) Add a comment above (the text changed meanwhile) Not now (it never is)")
     g, said = run(t, on_name + ";key:alt+Return;lspwait;key:Return;key:Home;text:z;lspwait;lsptext", init="late")
     t.check("or while one is filled in: it is not made", g + " / " + said, "int shared = 1; // ERROR / call(1,   2, 3);    / zWARN shared   /  / blit: Make it capitals: the text changed meanwhile")
 

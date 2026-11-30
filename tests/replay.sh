@@ -60,7 +60,8 @@ exec perl -e '
         if ($l =~ /^\@pace (\d+)$/) { $pace = $1; next }
         if ($l =~ /^\@exit (\d+)$/) { $code = $1; next }
         if ($l =~ /^\@hold (\S+)$/) {
-            for (my $w = 0; !-e "$hold/$1" && $w < 600; ++$w) { select(undef, undef, undef, 0.02) }
+            my $until = time() + 12;  # (12 s by the clock: on a loaded machine 600 waits of 20 ms took minutes)
+            while (!-e "$hold/$1" && time() < $until) { select(undef, undef, undef, 0.02) }
             next;
         }
         my $end = ($l =~ s/\\c$//) ? "" : "\n";

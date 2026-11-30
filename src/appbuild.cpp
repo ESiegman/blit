@@ -1994,11 +1994,26 @@ std::string App::build_progress_dump() {
     return "button: " + build_label() + " | row: " + row;
 }
 
-void App::build_wait() {  // the build's program has ended, and the targets being listed, or a file being read for problems, are (60 s at most)
+bool App::build_wait() {  // the build's program has ended, and the targets being listed, or a file being read for problems, are (60 s at most)
     BuildUi& u = *buildui_;
-    settle_until([&] { return !u.running && !u.listing && !u.reading && !(u.first && u.first->ended); }, 60'000);
+    const bool done = settle_until([&] { return !u.running && !u.listing && !u.reading && !(u.first && u.first->ended); }, 60'000);
     term_sync();
     build_first_take();
+    return done;
+}
+
+std::string App::build_wait_left() const {
+    if (!buildui_) return "nothing";
+    const BuildUi& u = *buildui_;
+    std::string out;
+    auto add = [&](bool b, const char* w) {
+        if (b) out += (out.empty() ? "" : ", ") + std::string(w);
+    };
+    add(u.running, "the run");
+    add(u.listing, "the targets' list");
+    add(u.reading, "a file of problems");
+    add(u.first && u.first->ended, "the build first's end");
+    return out.empty() ? "nothing" : out;
 }
 
 bool App::build_busy() const {

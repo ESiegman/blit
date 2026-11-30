@@ -321,7 +321,7 @@ def test_folders_and_unreachable_hosts(t):
         check(t, 'a host that cannot be reached: why, and the bar says so', got, 'blit: cannot connect to box: ssh: connect to host: refused ;; box: not connected (connect again) untitled | Ln 1, Col 1 Tabs LF Plain text ;; box: failed: cannot connect to box: ssh: connect to host: refused; ')
         # And once it can be (connected again from the bar, or its command): what was opened is opened.
         t.write("down", "refused\n")
-        got = run(there, "remotewait;frame;statusdump;%s;command:Reconnect to the servers that dropped;remotewait;frame;statusdump;dump" % there.back(), r + "/notes.txt", keep_down=True)
+        got = run(there, "remotewait;frame;statusdump;%s;command:Reconnect to the servers that dropped;remotewait;settle;statusdump;dump" % there.back(), r + "/notes.txt", keep_down=True)
         check(t, 'and connected again: opened then', got, 'blit: cannot connect to box: ssh: connect to host: refused ;; box: not connected (connect again) untitled | Ln 1, Col 1 Tabs LF Plain text ;; box ~/work/notes.txt | Ln 1, Col 1 Tabs LF Plain text ;; >[notes.txt*]')
         # Unless something else was opened meanwhile: the bar no longer names box, and it is not opened then.
         t.write("here/local.txt", "here\n")
@@ -388,7 +388,7 @@ def test_folders_the_finder_and_the_box_that_opens_files(t):
         check(t, 'a folder listed on a slow host: typing goes on, and its files come when they do', slow(there, "remotewait;find:open;remotewait;clock;text:src/;within:300;finddump;text:m;remotewait;finddump", r), 'within 300 ms ;; open [ssh://box~/work/src/] 1 : >../ ;; open [ssh://box~/work/src/m] 1 : >main.cpp')
         got = run(there, "find:folder;text:ssh://;finddump", env={"HOME": d + "/home"})
         check(t, 'ssh:// typed: the hosts ~/.ssh/config names (not its patterns)', re.sub(r"\[.*ssh://", "[ssh://", got), 'folder [ssh://] 5 : >./ ../ box/ other/ second/')
-        got = run(there, "find:folder;text:ssh://tester@box;finddump;key:Return;remotewait;finddump;key:Return;lua:print(blit.workdir())", env={"HOME": d + "/home"})
+        got = run(there, "find:folder;text:ssh://tester@box;finddump;key:Return;remotewait;settle;finddump;key:Return;lua:print(blit.workdir())", env={"HOME": d + "/home"})
         check(t, 'a host it does not name, typed: offered as it is, and Enter goes to its home folder', re.sub(r"\[[^]]*ssh://", "[ssh://", got), 'folder [ssh://tester@box] 1 : >tester@box/ ;; folder [ssh://tester@box/~/] 3 : >./ ../ work/ ;; blit: ssh://tester@box~')
     finally:
         there.end()

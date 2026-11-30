@@ -423,9 +423,9 @@ void App::flash_ended(u64 doc, bool well) {
 
 bool App::flash_busy() const { return flashui_ && (flashui_->busy || flashui_->run.doc); }
 
-void App::flash_settle() {
+bool App::flash_settle() {
     // (Its image found, and the build before it, if any, done and taken.)
-    settle_until(
+    return settle_until(
         [&] {
             if (build_waiting()) build_settle();  // (a flash waiting for the folder's run configurations: read now)
             return (!flashui_ || !flashui_->busy) && !build_first_busy();

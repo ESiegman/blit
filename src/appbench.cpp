@@ -1623,7 +1623,7 @@ void App::run_script(const char* script) {
         } else if (verb == "probewait") {  // the probe picker has listed the devices (and opened the box with them), or written the board chosen
             probe_settle();
         } else if (verb == "flashwait") {  // "Flash the board": its build first, and its image found (then buildwait waits for the tool)
-            flash_settle();
+            if (!flash_settle()) std::fprintf(stderr, "flashwait: the flash still being got ready at its limit\n");
         } else if (verb == "firmwarewait") {  // an ESP-IDF or PlatformIO Monitor: the ports its board could be on, listed and taken
             firmware_settle();
         } else if (verb == "buildlook") {  // buildlook:N, the folder looked at for its tasks N times, waited for: the first look's time, and the rest's median
@@ -1672,7 +1672,7 @@ void App::run_script(const char* script) {
         } else if (verb == "buildsettle") {  // the folder looked at for its tasks, as blit does as it starts, and what it found taken
             build_settle();
         } else if (verb == "buildwait") {  // the task run has ended, and the targets being listed are (60 s at most)
-            build_wait();
+            if (!build_wait()) std::fprintf(stderr, "buildwait: still running at its limit (%s)\n", build_wait_left().c_str());
         } else if (verb == "progressdump") {  // the Run button's words and the last run's task row's (an engine's stage, then what it came to)
             std::fprintf(stderr, "%s\n", build_progress_dump().c_str());
         } else if (verb == "progresswait") {  // progresswait:TEXT, the Run button's words or the task row's have TEXT in them (10 s at most)

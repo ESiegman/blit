@@ -674,6 +674,7 @@ def test_vivado_not_on_the_path(t):
         t.write("xilinx/%s/vivado" % v, '#!/bin/sh\nprintf "%%s\\n" "$0" >>"$LOG"\nexec sh "%s/replay.sh" "%s/progress/vivado.txt"\n' % (t.here, t.here), 0o755)
     os.makedirs(t.path("xilinx/2026.3/Vivado"))  # (a version with no vivado in it)
     without(t, t.path("novivado"), "vivado")
+    t.write("hold/a", "")  # (the sample's "@hold a" let go: its middle is not what is tested here)
     out = t.once(
         "workdir:%s;frame;command:Program the FPGA (SRAM);flashwait;buildwait;progressdump" % t.path("proj"),
         size="3000x700",

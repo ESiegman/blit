@@ -1678,7 +1678,8 @@ private:
     void build_layout(int w, FrameDesc& fd);
     bool build_mouse_down(const SDL_MouseButtonEvent& b);
     std::string build_dump(const std::string& what = {});  // (what: "text", the last run's output, or a long task's by its name)
-    void build_wait();
+    bool build_wait();  // (false: still going at its limit)
+    std::string build_wait_left() const;  // (what build_wait still waits for, in words)
     void panel_show_build();
     // Tasks of .blit/tasks.json (appbuild.cpp): the variables their commands
     // may name, as they are now; a run's tab closed; the wait until a long
@@ -2055,7 +2056,7 @@ private:
     bool flash_busy() const;  // an image being found, or a flash running
     void flash_sync();
     void flash_ended(u64 doc, bool well);  // a run has ended (well: it exited 0, was not stopped, and said no failure)
-    void flash_settle();                   // (the tests: the build first, and the image found, waited for)
+    bool flash_settle();                   // (the tests: the build first, and the image found, waited for; false: not at its limit)
     std::string flash_dump();              // (the tests: the board's flash object as read)
     // ESP-IDF's and PlatformIO's tasks that are blit's own (appfirmware.cpp:
     // build.hpp's BuildTask::action): Flash, through flash_board, and
