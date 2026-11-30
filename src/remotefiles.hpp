@@ -1,0 +1,107 @@
+#pragma once
+// Files on other machines, read, written and listed off the main thread
+// (remotefiles.cpp; remote.hpp has the connections): a worker reads files
+// (opened, looked at again, compared), a saver writes them in the order
+// asked, a lister lists folders for the box that opens files, and errands
+// run other work that waits on a connection. Nothing here waits for the
+// network on the main thread; what the threads have done is taken from
+// here (take_*) and wakes the main loop as Wake::kRemote. The app
+// (appremote.cpp) fills its tabs in from it.
+#include <deque>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "buffer.hpp"
+#include "common.hpp"
+#include "remote.hpp"
+
+namespace blit {
+
+// Work done on a thread of its own that waits on a connection; what it
+// gives back is run on the main thread.
+using RemoteErrand = std::function<std::function<void()>(std::stop_token)>;
+
+class RemoteFiles {
+public:
+    static constexpr int kCapture = 8;  // (a Done's status, past Remote::fetch's own: an ILA capture's CSV, not read)
+
+    // A file read: as Remote::fetch's status (6: a folder; kCapture), its
+    // bytes or why not, and its time there.
+    struct Done {
+        u64 doc = 0;
+        std::string path;
+        int status = 0;
+        std::string bytes, error;
+        i64 modified = 0;
+        bool reload = false;
+        i64 known = 0;  // (a reload: the time of the file it was asked against)
+        bool compare = false;
+    };
+    // A save asked for: the text as it was (its pieces, which stay as they
+    // are while the document is open; or a copy), the document's place in
+    // its history, the name it had (Save as), and the time of the file
+    // there it was read from (0: written whatever is there).
+    struct Save {
+        u64 doc = 0;
+        std::string path;
+        std::vector<Piece> pieces;
+        std::string text;
+        u64 point = 0;
+        std::optional<std::string> was;
+        i64 known = 0;
+        u64 revision = 0;  // (the document's, when it was asked for)
+    };
+    // A save written, or not (moved: the file there changed since it was read).
+    struct Saved {
+        u64 doc = 0;
+        std::string path;
+        u64 point = 0;
+        bool ok = false;
+        std::string error;
+        i64 modified = 0;
+        std::optional<std::string> was;
+        bool moved = false;
+    };
+
+    RemoteFiles();
+    ~RemoteFiles();  // (the connections closed for good, those the agents keep working kept as keep_working says)
+    RemoteFiles(const RemoteFiles&) = delete;
+    RemoteFiles& operator=(const RemoteFiles&) = delete;
+    void keep_working(bool keep);
+
+    void errand(RemoteErrand work);
+    void load(u64 doc, const std::string& path, bool reload, i64 known);  // (one asked for already is not asked again)
+    void compare(u64 doc, const std::string& path);
+    void save(Save s);  // (a save of the same document still waiting its turn gives way)
+    // A document's text is about to go: a save copying it now finishes the
+    // copy first, and one waiting its turn takes a copy of its own now.
+    void forget(u64 doc);
+    // A folder listed: true with what is in it (nothing, if it could not be
+    // listed) once it has been; false while that is on its way (or there is
+    // no connection: not asked again until listing_again).
+    bool listing(const std::string& dir, std::vector<RemoteEntry>* out);
+    bool listing_busy() const;
+    void listing_again();
+
+    // (Main thread.) Saves under way: of a document, of any, the text the
+    // last of a document's took (as its revision), and their paths (doc 0: all).
+    bool saving(u64 doc) const;
+    bool saving_any() const;
+    bool saving_all(u64 doc, u64 revision) const;
+    std::vector<std::string> saving_paths(u64 doc) const;
+
+    // What the threads have done since last asked.
+    std::vector<Done> take_done();
+    std::vector<Saved> take_saved();  // (and those documents' saves under way counted down)
+    std::vector<std::function<void()>> take_errands();
+    bool busy() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace blit

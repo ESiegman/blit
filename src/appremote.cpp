@@ -5,140 +5,33 @@
 // pieces it is made of, which never change) and a thread of its own writes
 // it there while typing goes on; the tab says "saving…" until it has been
 // written. A folder there for the box that opens files is listed on a thread
-// too. Nothing on the main thread waits for the network.
-#include <condition_variable>
-#include <cstring>
-#include <deque>
+// too. Nothing on the main thread waits for the network: the threads are
+// RemoteFiles' (remotefiles.hpp); here, what they did put into the tabs,
+// the box that waits for saves, and the connections followed.
 #include <map>
-#include <mutex>
-#include <optional>
 
 #include "app.hpp"
 #include "notebook.hpp"
-#include "qos.hpp"
 #include "remote.hpp"
+#include "remotefiles.hpp"
 #include "serialtab.hpp"
 #include "wake.hpp"
-#include "wave.hpp"
-#include "wavetabs.hpp"
 
 namespace blit {
 
-namespace {
-constexpr int kCapture = 8;  // (a Done's status: past Remote::fetch's own)
-}  // namespace
-
 struct App::RemoteUi {
-    struct Job {
-        u64 doc = 0;
-        std::string path;
-        bool reload = false;  // only if it has changed there since known
-        i64 known = 0;
-        bool compare = false;  // (read for "Compare with disk")
-    };
-    struct Done {
-        u64 doc = 0;
-        std::string path;
-        int status = 0;  // as Remote::fetch; 6: a folder; kCapture: an ILA capture's CSV, not read
-        std::string bytes, error;
-        i64 modified = 0;
-        bool reload = false;
-        i64 known = 0;  // (a reload: the time of the file it was asked against)
-        bool compare = false;
-    };
-    std::map<std::string, Remote::State> seen;  // (main thread) each connection as it was last time
-    std::mutex mu;
-    std::condition_variable_any cv;
-    std::deque<Job> jobs;
-    std::vector<Done> done;
-    size_t busy = 0;  // jobs taken and not done
-    // The document being read now, and what stops that (its tab closed).
-    u64 reading = 0;
-    std::stop_source reading_stop;
-
-    // Saving. A save holds the pieces of the text as it was (their bytes are
-    // the document's, and stay as they are while it is open); the saver copies
-    // them out before it writes, and a document about to go waits for that
-    // copy, or has a save still waiting its turn take its own (remote_forget).
-    struct Save {
-        u64 doc = 0;
-        std::string path;
-        std::vector<Piece> pieces;
-        std::string text;  // (the copy, once there is one)
-        u64 point = 0;     // where the document's history was (Editor::save_point)
-        std::optional<std::string> was;  // (Save as: the name it had)
-        i64 known = 0;  // the time of the file there it was read from (0: written whatever is there)
-    };
-    struct Saved {
-        u64 doc = 0;
-        std::string path;
-        u64 point = 0;
-        bool ok = false;
-        std::string error;
-        i64 modified = 0;
-        std::optional<std::string> was;
-        bool moved = false;  // (not written: the file there changed since it was read)
-    };
-    std::deque<Save> saves;    // waiting their turn
-    std::vector<Saved> saved;  // written (or not), for the main thread
-    u64 copying = 0;           // the document whose text the saver is copying now
-    std::condition_variable_any copied;
-    // (Main thread.) The documents with saves under way: how many, and the
-    // revision of the text the last of them took.
-    struct Saving {
-        u64 doc = 0;
-        int count = 0;
-        u64 revision = 0;
-        std::string path;
-    };
-    std::vector<Saving> saving;
+    RemoteFiles files;
+    std::map<std::string, Remote::State> seen;  // each connection as it was last time
     // What waits for saves under way, with the box that says so open: a tab
     // to close (doc), or quitting (asking again about what is not saved, or not).
     enum : u8 { kHoldNone, kHoldClose, kHoldQuit, kHoldQuitNow };
     u8 hold = kHoldNone;
     u64 hold_doc = 0;
     u64 unheld_doc = 0;  // "Close without waiting": its tab closes now (once)
-
-    // Listing a folder for the box that opens files: the one to list next,
-    // the one being listed, and the answer for the main thread.
-    struct Listing {
-        std::string dir;
-        bool connected = true;  // (false: no connection; it is asked again once one comes up)
-        std::vector<RemoteEntry> entries;
-    };
-    std::string list_wanted, list_doing;
-    std::optional<Listing> listed;
-    std::string list_failed;  // (main thread) one that had no connection
-
-    // Errands (remote_errand): those waiting, how many are under way, and
-    // what the main thread is to do with what they found.
-    std::deque<RemoteErrand> errands;
-    size_t running = 0;
-    std::vector<std::function<void()>> errands_done;
-
-    // (Main thread.) A file or folder opened while its machine could not be
-    // reached: the status bar names that machine (to connect again), and it
-    // is opened once the connection is up.
+    // A file or folder opened while its machine could not be reached: the
+    // status bar names that machine (to connect again), and it is opened
+    // once the connection is up.
     std::string unreached;
-
-    std::jthread worker, saver, lister, errander;  // (last: stopped first)
-
-    // Quitting: what the agents there keep working is kept running (asked: remote_quit_jobs).
-    bool keep_working = false;
-
-    ~RemoteUi() {
-        worker.request_stop();
-        saver.request_stop();
-        lister.request_stop();
-        errander.request_stop();
-        Remote::close_all(keep_working, true);  // (for good: a call they are waiting on fails at once, and none is made again)
-    }
-
-    Saving* saving_of(u64 doc) {
-        for (Saving& x : saving)
-            if (x.doc == doc) return &x;
-        return nullptr;
-    }
 };
 
 namespace {
@@ -147,29 +40,7 @@ void wake() {
     post_wake(Wake::kRemote);
 }
 
-std::string copy_of(const std::vector<Piece>& pieces) {
-    size_t n = 0;
-    for (const Piece& p : pieces) n += p.len;
-    std::string out;
-    out.resize_and_overwrite(n, [&](char* at, size_t) {
-        for (const Piece& p : pieces) {
-            std::memcpy(at, p.p, p.len);
-            at += p.len;
-        }
-        return n;
-    });
-    return out;
-}
-
 std::string name_of(const std::string& path) { return path.substr(path.find_last_of('/') + 1); }
-
-// The connection for a path, waited for as a worker may, but not past a
-// request to stop (quitting does not wait for a host that is still coming up).
-std::shared_ptr<Remote> connection(const std::string& path, std::string* there, std::stop_token stop) {
-    std::shared_ptr<Remote> r;
-    for (int waited = 0; !r && waited < kRemoteWaitMs && !stop.stop_requested(); waited += 200) r = remote_for(path, there, 200);
-    return r;
-}
 
 }  // namespace
 
@@ -180,178 +51,24 @@ void App::remote_start() {
     Remote::set_notify(wake);  // a connection is up, or has failed (or ssh has a question)
     Remote::set_askpass(program_path());  // (ssh's questions come here: see remote_asks)
     remote_ = std::make_shared<RemoteUi>();
-    RemoteUi* u = remote_.get();
-    u->worker = std::jthread([u](std::stop_token stop) {
-        thread_soon(Soon::kWaitedFor);
-        for (;;) {
-            RemoteUi::Job j;
-            {
-                std::unique_lock lock(u->mu);
-                if (!u->cv.wait(lock, stop, [&] { return !u->jobs.empty(); })) return;
-                j = std::move(u->jobs.front());
-                u->jobs.pop_front();
-                ++u->busy;
-                u->reading = j.doc;
-                u->reading_stop = {};
-            }
-            RemoteUi::Done d{j.doc, j.path, 0, {}, {}, 0, j.reload, 0, j.compare};
-            std::string there;
-            bool keep = true;
-            if (const std::shared_ptr<Remote> r = remote_for(j.path, &there, kRemoteWaitMs); !r) {
-                d.status = 5;
-                d.error = remote_error(j.path);
-                keep = !j.reload;  // (a file looked at again says nothing when there is no connection)
-            } else if (RemoteStat st; j.reload && (!r->stat(there, &st) || st.kind != 1 || st.modified_ns == j.known)) {
-                keep = false;  // the same as when it was read
-            } else {
-                // (A large one in parts, shown on the bottom row as it comes: it stops there, or when its tab closes, or blit quits.)
-                constexpr u64 kMost = (1ull << 30) - 4096;  // (an older agent's: a frame over 1 GiB drops the connection, and the reply, with its header, must fit)
-                std::stop_source halt;
-                {
-                    std::lock_guard lock(u->mu);
-                    halt = u->reading_stop;
-                }
-                const std::stop_callback quitting(stop, [halt]() mutable { halt.request_stop(); });
-                // (A .csv whose first line is an ILA capture's opens as its waves: its first
-                // bytes asked for alone, and the wave tab fetches the rest.)
-                if (std::string head; !j.reload && !j.compare && WaveTabs::is_csv_path(j.path) &&
-                                      r->fetch(there, 0, kDumpHead, kDumpHead, &head, halt.get_token()) == 0 && dump_kind(head) == DumpKind::kIlaCsv)
-                    d.status = kCapture;
-                else
-                    d.status = r->fetch(there, 0, ~0ull, kMost, &d.bytes, halt.get_token(), {}, &d.modified);
-                if (d.status == 2 && r->stat(there, &st) && st.kind == 2) d.status = 6;
-            }
-            d.known = j.known;
-            {
-                std::lock_guard lock(u->mu);
-                --u->busy;
-                u->reading = 0;
-                if (keep) u->done.push_back(std::move(d));
-            }
-            wake();
-        }
-    });
-    // Saves, in the order they were asked for.
-    u->saver = std::jthread([u](std::stop_token stop) {
-        thread_soon(Soon::kWaitedFor);
-        // The time of this thread's last write of each file: a second save
-        // asked for before the first was written knows the time from before
-        // it (the file has not changed there for having been written here).
-        std::map<std::string, i64> written;
-        for (;;) {
-            RemoteUi::Save s;
-            {
-                std::unique_lock lock(u->mu);
-                if (!u->cv.wait(lock, stop, [&] { return !u->saves.empty(); })) return;
-                s = std::move(u->saves.front());
-                u->saves.pop_front();
-                if (!s.pieces.empty()) u->copying = s.doc;
-            }
-            if (!s.pieces.empty()) {  // (memory speed: the document may go once this is done)
-                s.text = copy_of(s.pieces);
-                s.pieces = {};
-                {
-                    std::lock_guard lock(u->mu);
-                    u->copying = 0;
-                }
-                u->copied.notify_all();
-            }
-            RemoteUi::Saved d{s.doc, s.path, s.point, false, {}, 0, std::move(s.was)};
-            std::string there;
-            RemoteStat st;
-            if (const std::shared_ptr<Remote> r = connection(s.path, &there, stop); !r) d.error = remote_error(s.path);
-            else if (s.known && r->stat(there, &st) && st.kind == 1 && st.modified_ns != s.known && st.modified_ns != written[s.path])
-                d.moved = true, d.modified = st.modified_ns;  // (asked about first)
-            else if ((d.ok = r->write(there, std::move(s.text), &d.error, &d.modified))) written[s.path] = d.modified;
-            {
-                std::lock_guard lock(u->mu);
-                u->saved.push_back(std::move(d));
-            }
-            wake();
-        }
-    });
-    // Folders listed for the box that opens files: only the last one asked
-    // for matters (what is typed moves on).
-    u->lister = std::jthread([u](std::stop_token stop) {
-        thread_soon(Soon::kWaitedFor);
-        for (;;) {
-            RemoteUi::Listing l;
-            {
-                std::unique_lock lock(u->mu);
-                if (!u->cv.wait(lock, stop, [&] { return !u->list_wanted.empty(); })) return;
-                l.dir = u->list_doing = std::exchange(u->list_wanted, {});
-            }
-            std::string there;
-            if (const std::shared_ptr<Remote> r = connection(l.dir, &there, stop); !r) l.connected = false;
-            else if (!r->list(there, &l.entries)) l.entries.clear(), l.connected = r->state() == Remote::kReady;
-            {
-                std::lock_guard lock(u->mu);
-                u->list_doing.clear();
-                u->listed = std::move(l);
-            }
-            wake();
-        }
-    });
-    // Errands, in the order they were asked for.
-    u->errander = std::jthread([u](std::stop_token stop) {
-        thread_soon(Soon::kWaitedFor);
-        for (;;) {
-            RemoteErrand e;
-            {
-                std::unique_lock lock(u->mu);
-                if (!u->cv.wait(lock, stop, [&] { return !u->errands.empty(); })) return;
-                e = std::move(u->errands.front());
-                u->errands.pop_front();
-                ++u->running;
-            }
-            std::function<void()> then = e(stop);
-            {
-                std::lock_guard lock(u->mu);
-                --u->running;
-                if (then) u->errands_done.push_back(std::move(then));
-            }
-            wake();
-        }
-    });
 }
 
 void App::remote_errand(RemoteErrand work) {
-    if (!remote_) return;
-    {
-        std::lock_guard lock(remote_->mu);
-        remote_->errands.push_back(std::move(work));
-    }
-    remote_->cv.notify_all();  // (the others wait on it too)
+    if (remote_) remote_->files.errand(std::move(work));
 }
 
 void App::remote_load(const Doc& d, bool reload) {
     if (!remote_) return;
     if (reload && remote_saving(d.id)) return;  // (being written there: what is there is what it is writing)
-    {
-        std::lock_guard lock(remote_->mu);
-        for (const RemoteUi::Job& j : remote_->jobs)
-            if (j.doc == d.id && !j.compare) return;  // (asked for already)
-        remote_->jobs.push_back({d.id, d.ed.path, reload, d.disk_stamp});
-    }
-    remote_->cv.notify_all();  // (the saver and the lister wait on it too)
+    remote_->files.load(d.id, d.ed.path, reload, d.disk_stamp);
 }
 
 // "Compare with disk" on a file there: read on the worker, and compared when it is here.
 void App::remote_compare(const Doc& d) {
-    if (!remote_) return;
-    {
-        std::lock_guard lock(remote_->mu);
-        remote_->jobs.push_back({d.id, d.ed.path, false, 0, true});
-    }
-    remote_->cv.notify_all();
+    if (remote_) remote_->files.compare(d.id, d.ed.path);
 }
 
-bool App::remote_busy() const {
-    if (!remote_) return false;
-    std::lock_guard lock(remote_->mu);
-    return !remote_->jobs.empty() || remote_->busy || !remote_->done.empty() || !remote_->saving.empty() || !remote_->saved.empty() ||
-           !remote_->list_wanted.empty() || !remote_->list_doing.empty() || !remote_->errands.empty() || remote_->running || !remote_->errands_done.empty();
-}
+bool App::remote_busy() const { return remote_ && remote_->files.busy(); }
 
 // ---------------------------------------------------------------- saving
 
@@ -359,8 +76,7 @@ bool App::remote_busy() const {
 // same document still waiting its turn gives way to this one.
 void App::remote_save(Doc& d, bool over) {
     if (!remote_) return;
-    RemoteUi& u = *remote_;
-    RemoteUi::Save s;
+    RemoteFiles::Save s;
     s.doc = d.id;
     s.path = d.ed.path;
     s.point = d.ed.save_point();
@@ -368,56 +84,21 @@ void App::remote_save(Doc& d, bool over) {
     s.known = over || s.was ? 0 : d.disk_stamp;  // (a Save as writes over what is there: it has been asked about)
     if (d.nb) s.text = nb_json(d);  // (a notebook: written as one)
     else d.ed.buf.snapshot(&s.pieces);
-    bool instead = false;
-    {
-        std::lock_guard lock(u.mu);
-        for (RemoteUi::Save& q : u.saves)
-            if (q.doc == d.id) {
-                q = std::move(s);
-                instead = true;
-                break;
-            }
-        if (!instead) u.saves.push_back(std::move(s));
-        RemoteUi::Saving* x = u.saving_of(d.id);
-        if (!x) x = &u.saving.emplace_back(RemoteUi::Saving{d.id, 0, 0, {}});
-        if (!instead) ++x->count;
-        x->revision = d.ed.revision();
-        x->path = d.ed.path;
-    }
-    u.cv.notify_all();
+    s.revision = d.ed.revision();
+    remote_->files.save(std::move(s));
     ++remote_gen_;  // (the status bar says "saving…")
     dirty_ = true;
 }
 
-bool App::remote_saving(u64 doc) const {
-    if (!remote_) return false;
-    for (const RemoteUi::Saving& x : remote_->saving)
-        if (x.doc == doc) return true;
-    return false;
-}
+bool App::remote_saving(u64 doc) const { return remote_ && remote_->files.saving(doc); }
 
 // Changed by nothing but saves under way: its text is the one the last of them is writing.
-bool App::remote_saving_all(const Doc& d) const {
-    if (!remote_) return false;
-    for (const RemoteUi::Saving& x : remote_->saving)
-        if (x.doc == d.id) return x.revision == d.ed.revision();
-    return false;
-}
+bool App::remote_saving_all(const Doc& d) const { return remote_ && remote_->files.saving_all(d.id, d.ed.revision()); }
 
-// A document's text is about to go (its tab closes, or it is read again): a
-// save copying it now finishes the copy first, and one waiting its turn
-// takes a copy of its own now (closing a tab never loses a save asked for).
+// A document's text is about to go (its tab closes, or it is read again):
+// a save asked for is never lost (RemoteFiles::forget).
 void App::remote_forget(u64 doc) {
-    if (!remote_) return;
-    RemoteUi& u = *remote_;
-    std::unique_lock lock(u.mu);
-    if (u.reading == doc) u.reading_stop.request_stop();  // (its text on its way: not wanted now)
-    u.copied.wait(lock, [&] { return u.copying != doc; });
-    for (RemoteUi::Save& s : u.saves)
-        if (s.doc == doc && !s.pieces.empty()) {
-            s.text = copy_of(s.pieces);
-            s.pieces = {};
-        }
+    if (remote_) remote_->files.forget(doc);
 }
 
 // Closing a tab, or quitting, while a save is under way waits for it: a box
@@ -438,7 +119,7 @@ bool App::remote_hold_close(size_t i) {
 // Either way all else there was to ask about has been: "Quit without
 // waiting" quits.)
 bool App::remote_hold_quit(bool asked) {
-    if (!remote_ || remote_->saving.empty()) return false;
+    if (!remote_ || !remote_->files.saving_any()) return false;
     remote_hold_box(asked ? RemoteUi::kHoldQuit : RemoteUi::kHoldQuitNow, 0);
     return true;
 }
@@ -448,11 +129,10 @@ void App::remote_hold_box(u8 what, u64 doc) {
     // "Saving notes.txt on devbox…", or how many files.
     std::string names;
     size_t files = 0;
-    for (const RemoteUi::Saving& x : u.saving) {
-        if (what == RemoteUi::kHoldClose && x.doc != doc) continue;
+    for (const std::string& path : u.files.saving_paths(what == RemoteUi::kHoldClose ? doc : 0)) {
         ++files;
         std::string host, there;
-        split_remote(x.path, &host, &there);
+        split_remote(path, &host, &there);
         names = name_of(there) + " on " + host;
     }
     const std::string prompt = (files > 1 ? "Saving " + std::to_string(files) + " files" : "Saving " + names) + "\xE2\x80\xA6";
@@ -484,17 +164,11 @@ void App::remote_hold_box(u8 what, u64 doc) {
 // not; and what was waiting for them goes on.
 void App::remote_saved() {
     RemoteUi& u = *remote_;
-    std::vector<RemoteUi::Saved> saved;
-    {
-        std::lock_guard lock(u.mu);
-        saved.swap(u.saved);
-        for (const RemoteUi::Saved& x : saved)
-            if (RemoteUi::Saving* s = u.saving_of(x.doc); s && --s->count <= 0) std::erase_if(u.saving, [&](const RemoteUi::Saving& y) { return y.doc == x.doc; });
-    }
+    std::vector<RemoteFiles::Saved> saved = u.files.take_saved();
     if (saved.empty()) return;
     ++remote_gen_;
     dirty_ = true;
-    for (RemoteUi::Saved& x : saved) {
+    for (RemoteFiles::Saved& x : saved) {
         Doc* d = find_doc(x.doc);
         if (!d || d->ed.path != x.path) continue;  // closed, or saved under another name since
         if (x.moved) {  // changed there since it was read: whether to write over it is asked
@@ -531,7 +205,7 @@ void App::remote_saved() {
     // What waited for them, once they are all written.
     const u8 hold = u.hold;
     const u64 doc = u.hold_doc;
-    if (hold == RemoteUi::kHoldNone || (hold == RemoteUi::kHoldClose ? remote_saving(doc) : !u.saving.empty())) return;
+    if (hold == RemoteUi::kHoldNone || (hold == RemoteUi::kHoldClose ? remote_saving(doc) : u.files.saving_any())) return;
     u.hold = RemoteUi::kHoldNone;
     find_drop_script();  // (the box that said so)
     if (quit_after_ask_) {
@@ -554,27 +228,7 @@ void App::remote_saved() {
 // A folder there, for the box that opens files: true with what is in it
 // (nothing, if it could not be listed) once it has been listed; false while
 // that is on its way, after which find_remote_ready() asks again.
-bool App::remote_listing(const std::string& dir, std::vector<RemoteEntry>* out) {
-    if (!remote_) return false;
-    RemoteUi& u = *remote_;
-    {
-        std::lock_guard lock(u.mu);
-        if (u.listed && u.listed->dir == dir) {
-            RemoteUi::Listing l = std::move(*u.listed);
-            u.listed.reset();
-            if (!l.connected) {
-                u.list_failed = dir;  // (not asked again until a connection comes up)
-                return false;
-            }
-            *out = std::move(l.entries);
-            return true;
-        }
-        if (u.list_failed == dir || u.list_wanted == dir || u.list_doing == dir) return false;
-        u.list_wanted = dir;
-    }
-    u.cv.notify_all();
-    return false;
-}
+bool App::remote_listing(const std::string& dir, std::vector<RemoteEntry>* out) { return remote_ && remote_->files.listing(dir, out); }
 
 std::string App::remote_unreached() const {
     std::string host, there;
@@ -588,11 +242,7 @@ void App::remote_unreached_drop(const std::string& opened) {
     if (remote_ && opened != remote_->unreached) remote_->unreached.clear();
 }
 
-bool App::remote_listing_busy() const {
-    if (!remote_) return false;
-    std::lock_guard lock(remote_->mu);
-    return !remote_->list_wanted.empty() || !remote_->list_doing.empty();
-}
+bool App::remote_listing_busy() const { return remote_ && remote_->files.listing_busy(); }
 
 // A file from another machine is in its tab: what opening a file starts.
 void App::remote_opened(Pane& p, Doc& d, bool fresh) {
@@ -638,7 +288,7 @@ bool App::remote_quit_jobs() {
     int total = 0;
     for (const std::shared_ptr<Remote>& r : Remote::all())
         if (const int n = r->working(); n > 0) jobs.emplace_back(r->host(), n), total += n;
-    if (remote_) remote_->keep_working = false;
+    if (remote_) remote_->files.keep_working(false);
     if (!total) return true;
     std::string what;
     for (size_t i = 0; i < jobs.size(); ++i) {
@@ -666,7 +316,7 @@ bool App::remote_quit_jobs() {
 #endif
     SDL_ShowMessageBox(&box, &hit);
     if (hit == 0) return false;
-    if (remote_) remote_->keep_working = hit == 1;
+    if (remote_) remote_->files.keep_working(hit == 1);
     return true;
 }
 
@@ -759,10 +409,7 @@ void App::remote_sync() {
         if (is_remote(build_root())) build_changed();  // (its tasks and run configurations, read with the connection)
         if (cfg_.git) git_.refresh();
         lsp_pending_ = true;
-        {
-            std::lock_guard lock(remote_->mu);
-            remote_->list_failed.clear();
-        }
+        remote_->files.listing_again();
         // (What could not be opened for want of the connection, opened now.)
         std::string host, there;
         if (split_remote(remote_->unreached, &host, &there))
@@ -771,18 +418,8 @@ void App::remote_sync() {
     }
     find_remote_ready();  // (a folder typed into the box, listed now)
     remote_saved();
-    std::vector<std::function<void()>> errands;
-    {
-        std::lock_guard lock(remote_->mu);
-        errands.swap(remote_->errands_done);
-    }
-    for (const std::function<void()>& then : errands) then();
-    std::vector<RemoteUi::Done> done;
-    {
-        std::lock_guard lock(remote_->mu);
-        done.swap(remote_->done);
-    }
-    for (RemoteUi::Done& x : done) {
+    for (const std::function<void()>& then : remote_->files.take_errands()) then();
+    for (RemoteFiles::Done& x : remote_->files.take_done()) {
         Pane* where = nullptr;
         size_t at = 0;
         Doc* d = find_doc(x.doc, &where, &at);
@@ -809,7 +446,7 @@ void App::remote_sync() {
             notify("Stopped reading " + x.path);
             continue;
         }
-        if (x.status == kCapture) {  // an ILA capture: its wave tab in this one's place (appwave.cpp)
+        if (x.status == RemoteFiles::kCapture) {  // an ILA capture: its wave tab in this one's place (appwave.cpp)
             session_dropped(x.doc, {});  // (a session's place in its text, if it was one's, does not apply)
             wave_open(x.path, where, at);
             continue;

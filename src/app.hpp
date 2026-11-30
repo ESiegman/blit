@@ -31,6 +31,7 @@
 #include "lsp.hpp"
 #include "picturestore.hpp"
 #include "project.hpp"
+#include "remotefiles.hpp"
 #include "render.hpp"
 #include "termtabs.hpp"
 #include "syntax.hpp"
@@ -948,7 +949,7 @@ private:
 
     // Files on other machines (appremote.cpp): read on a thread of their
     // own, while their tab is already there.
-    struct RemoteUi;
+    struct RemoteUi;  // (remotefiles.hpp: the threads that read, write and list files there; RemoteUi, what is done with that)
     void remote_start();
     void remote_load(const Doc& d, bool reload);
     void remote_sync();
@@ -979,7 +980,6 @@ private:
     // An errand to another machine for the main thread (a file looked for
     // there, a report read back), run on a thread of its own in the order
     // asked: `work` returns what the main thread then does (remote_sync).
-    using RemoteErrand = std::function<std::function<void()>(std::stop_token)>;
     void remote_errand(RemoteErrand work);
     std::string remote_unreached() const;  // the machine of what was opened while it could not be reached ("": none)
     void remote_unreached_drop(const std::string& opened);  // something else opened: that one is not opened when it can be
