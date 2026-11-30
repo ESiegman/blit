@@ -170,7 +170,7 @@ def test_problems_for_the_whole_project(t):
     t.check("a problem with related places: a triangle, shut", got(t, "diagwait;key:cmd+shift+m;key:Down;problemsdump", r), "button: ▶ make | file 2 | file r.cpp | H 1 text:4406ec36b4e58055 | >▸E 2 No matching function for call to 'g'")
     t.check("opened: its related place, further in", got(t, "diagwait;key:cmd+shift+m;key:Down;key:Right;key:Down;problemsdump", r), "button: ▶ make | file 2 | file r.cpp | H 1 text:4406ec36b4e58055 | ▾E 2 No matching function for call to 'g' | >  1:6 Candidate function not viable: requires 0 arguments, but 1 was provided")
     t.check("Enter on it: there", got(t, "diagwait;key:cmd+shift+m;key:Down;key:Right;key:Down;key:Return;frame;statusdump", r), "r.cpp | × 1 ▲ 0 Ln 1, Col 6 Tabs LF C++ · fakec")
-    g = got(t, "key:Down;key:Home;%s;key:cmd+I;lspwait;frame;hoverdump:text" % right(14), r)
+    g = got(t, "diagwait;key:Down;key:Home;%s;key:cmd+I;lspwait;frame;hoverdump:text" % right(14), r)
     t.check("and in the hover, under its message (as clangd puts it in the message to a client that does not take them)", g.split(" /  / int NOVIABLE")[0], "error: No matching function for call to 'g' / r.cpp:1:6: Candidate function not viable: requires 0 arguments, but 1 was provided / clang ovl_no_viable_function_in_call")
 
 
