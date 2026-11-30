@@ -565,7 +565,7 @@ def test_a_notebook(t):
         ' {"cell_type": "code", "source": ["UNUSED  # shown\\n", "# a note"], "metadata": {}, "outputs": [], "execution_count": null}],\n'
         ' "metadata": {}, "nbformat": 4, "nbformat_minor": 5}\n',
     )
-    out = t.once("workdir:%s;buildsettle;frame;lspsettle;problemsdump" % P, P + "/n.ipynb", size="1400x800")
+    out = t.once("workdir:%s;buildsettle;frame;lspsettle;problemswait:file n.ipynb;problemsdump" % P, P + "/n.ipynb", size="1400x800")
     g = re.sub(r" \| >H 1 text:[0-9a-f]*", "", out[-1] if out else "", count=1)
     t.check("a notebook: no unused value at a cell's end, but before it", g, "button: ▶ make | file 2 | file n.ipynb | W 6 Expression value is unused")
 
