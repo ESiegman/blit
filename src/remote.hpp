@@ -140,10 +140,11 @@ public:
     // (null: the person would not answer, and connecting fails).
     static std::vector<RemoteAsk> asks();
     static void answer(u64 id, const std::string* text);
-    // Each connection closed (quitting). An agent that lasts is told: what
-    // it runs for this blit ends, but with keep_working what is working.
-    // From then on get makes none: what asks for one has one that failed.
-    static void close_all(bool keep_working = false);
+    // Each connection closed. An agent that lasts is told: what it runs for
+    // this blit ends, but with keep_working what is working. for_good
+    // (blit is quitting): from then on get makes none, and what asks for one
+    // has one that failed (a worker still going must not start another).
+    static void close_all(bool keep_working = false, bool for_good = false);
 
     ~Remote();
     State state() const;

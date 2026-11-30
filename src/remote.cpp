@@ -110,7 +110,7 @@ constexpr std::string_view kBootstrap =
 
 std::mutex registry_mu;
 std::map<std::string, std::shared_ptr<Remote>> registry;
-bool all_closed = false;  // (under registry_mu) blit is quitting: Remote::close_all has been called, and no connection is made from now on
+bool all_closed = false;  // (under registry_mu) blit is quitting: Remote::close_all(..., true) has been called, and no connection is made from now on
 std::function<void()> notify_fn;
 std::string askpass_program;  // (see Remote::set_askpass)
 
@@ -1229,12 +1229,12 @@ std::vector<std::shared_ptr<Remote>> Remote::all() {
     return out;
 }
 
-void Remote::close_all(bool keep_working) {
+void Remote::close_all(bool keep_working, bool for_good) {
     std::map<std::string, std::shared_ptr<Remote>> gone;
     {
         std::lock_guard lock(registry_mu);
         gone.swap(registry);
-        all_closed = true;
+        all_closed = all_closed || for_good;
     }
     for (auto& [host, r] : gone) r->impl_->close(keep_working);  // (what waits for one is woken, and fails)
 }

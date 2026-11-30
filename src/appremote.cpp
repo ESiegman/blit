@@ -130,7 +130,7 @@ struct App::RemoteUi {
         saver.request_stop();
         lister.request_stop();
         errander.request_stop();
-        Remote::close_all(keep_working);  // (a call they are waiting on fails at once)
+        Remote::close_all(keep_working, true);  // (for good: a call they are waiting on fails at once, and none is made again)
     }
 
     Saving* saving_of(u64 doc) {
