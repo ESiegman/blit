@@ -1,0 +1,861 @@
+"""The Build tab and the start screen's New project tab: what each kind of
+folder is found to build with, init.lua's own systems (blit.build.add),
+running a task in the output terminal, and new projects made from the
+form (and init.lua's own kinds, blit.project.add). vcpkg is a stand-in
+folder here: its catalog and a port's usage notes, nothing installed.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+import drive
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
+PLAIN = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+# (What a fake build prints first, before its output: that the output
+# split has been laid out, as a window does at once. A terminal is 80
+# columns until then; this one is narrower once it is.)
+LAID_OUT = "while [ \"$(stty size | cut -d' ' -f2)\" = 80 ]; do sleep 0.01; done  # (the output split laid out first, as a window does at once)\n"
+
+
+def setup(t):
+    """The home (new projects go in ~/Dev by default), and a stand-in vcpkg."""
+    t.env["HOME"] = t.path("home")  # (new projects go in ~/Dev by default)
+    os.makedirs(t.path("home", "Dev"))
+    # A stand-in vcpkg: its catalog, and fmt's usage notes.
+    v = t.path("vcpkg")
+    t.write("vcpkg/scripts/buildsystems/vcpkg.cmake", "")
+    t.write("vcpkg/versions/baseline.json", '{"default": {"fmt": {"baseline": "11.0.2"}, "zlib": {"baseline": "1.3.1"}}}\n')
+    t.write("vcpkg/ports/fmt/vcpkg.json", '{"name": "fmt", "description": "Formatting"}\n')
+    t.write("vcpkg/ports/zlib/vcpkg.json", '{"name": "zlib", "description": "Compression"}\n')
+    t.write(
+        "vcpkg/ports/fmt/usage",
+        "fmt provides CMake targets:\n\n    find_package(fmt CONFIG REQUIRED)\n    target_link_libraries(main PRIVATE fmt::fmt)\n\n    # Or\n    find_package(fmt CONFIG REQUIRED)\n    target_link_libraries(main PRIVATE fmt::fmt-header-only)\n",
+    )
+    t.env["VCPKG_ROOT"] = v
+    os.makedirs(t.path("none"))
+
+
+def folders(t):
+    """Folders of each kind."""
+    for d in ("cm", "pre", "mk", "ms", "uv/tests", "pip/.venv", "rs"):
+        os.makedirs(t.path(d), exist_ok=True)
+    t.write("cm/CMakeLists.txt", "project(x)\n")
+    t.write("pre/CMakeLists.txt", "project(x)\n")
+    t.write(
+        "pre/CMakePresets.json",
+        '{"version": 6,\n "configurePresets": [{"name": "base", "hidden": true, "binaryDir": "${sourceDir}/out/${presetName}"}, {"name": "dev", "inherits": "base"}],\n "buildPresets": [{"name": "dev", "configurePreset": "dev"}]}\n',
+    )
+    t.write("mk/Makefile", "CC := cc\nall:\n\techo built-it\nx.o: x.c\ntest install:\n\ttrue\nclean:\n\trm -f x\n%.o: %.c\nfail:\n\texit 2\n")
+    t.write("ms/meson.build", "project('x', 'c')\n")
+    t.write("uv/main.py", "print(1)\n")
+    t.write("uv/uv.lock", "")
+    t.write("pip/pyproject.toml", '[project]\nname = "p"\n')
+    t.write("rs/Cargo.toml", '[package]\nname = "rs"\n')
+
+
+def run(t, folder, script, init=None, size="1000x700", env=None, n=1, sep="|"):
+    """The last line the run printed (the last n, joined by sep), the test's
+    folder written ~. init: the init.lua for this run only."""
+    e = dict(env or {})
+    if init:
+        e["BLIT_INIT"] = init
+    out = [l.replace(t.dir, "~") for l in t.once("workdir:%s;frame;%s" % (folder, script), size=size, env=e)]
+    if n == 1:
+        return out[-1] if out else ""
+    return sep.join(out[-n:])
+
+
+def rows(got):
+    """The Problems tab's rows, from the first file's (problemsdump's after its button and its run)."""
+    return "file " + got.split(" | file ", 1)[1] if " | file " in got else got
+
+
+def read(path):
+    with open(path) as f:
+        return f.read()
+
+
+def ls(path, names):
+    """Those of these names in the folder, in ls's order, a space after each."""
+    return "".join(n + " " for n in sorted(os.listdir(path)) if n in names)
+
+
+BUILD_DEV = "lua:for _, t in ipairs(blit.build.tasks()) do if t.name == 'Build (dev)' then print(t.cmd) end end"
+
+
+def test_what_each_folder_builds_with(t):
+    setup(t)
+    folders(t)
+    d = t.dir
+    t.check('CMakeLists.txt, never configured', run(t, d + "/cm", "builddump"), 'CMake: >Build Configure Test')
+    t.check("presets: the ones shown, a build preset's folder by its preset", run(t, d + "/pre", "builddump"), 'CMake: Configure (dev) >Build (dev)')
+    t.check('a build preset whose folder is not configured yet: configured first', run(t, d + "/pre", BUILD_DEV), 'blit: cmake --preset dev && cmake --build --preset dev')
+    t.write("pre/out/dev/CMakeCache.txt", "")
+    t.check("configured: its folder (an inherited ${presetName}, the preset's own name) is still its preset's", run(t, d + "/pre", "builddump"), 'CMake: Configure (dev) >Build (dev)')
+    t.check('and built alone', run(t, d + "/pre", BUILD_DEV), 'blit: cmake --build --preset dev')
+    # A binaryDir outside the folder: an absolute one, looked at where it is;
+    # one with a macro not known here ($env{}), never configured again and again.
+    t.write("pre-abs/CMakeLists.txt", "project(x)\n")
+    t.write("pre-env/CMakeLists.txt", "project(x)\n")
+    t.write("pre-abs/CMakePresets.json", '{"version": 6, "configurePresets": [{"name": "dev", "binaryDir": "%s/elsewhere/${presetName}"}], "buildPresets": [{"name": "dev", "configurePreset": "dev"}]}\n' % d)
+    t.write("pre-env/CMakePresets.json", '{"version": 6, "configurePresets": [{"name": "dev", "binaryDir": "$env{TMPDIR}/blit-never/${presetName}"}], "buildPresets": [{"name": "dev", "configurePreset": "dev"}]}\n')
+    t.check('an absolute binaryDir not configured yet: configured first', run(t, d + "/pre-abs", BUILD_DEV), 'blit: cmake --preset dev && cmake --build --preset dev')
+    t.write("elsewhere/dev/CMakeCache.txt", "")
+    t.check('an absolute binaryDir configured: built alone', run(t, d + "/pre-abs", BUILD_DEV), 'blit: cmake --build --preset dev')
+    t.check('a binaryDir with $env{}: built alone (where it is is not known here)', run(t, d + "/pre-env", BUILD_DEV), 'blit: cmake --build --preset dev')
+    # A build preset of CMakeUserPresets.json that inherits one of CMakePresets.json.
+    t.write("pre-user/CMakeLists.txt", "project(x)\n")
+    t.write("pre-user/CMakePresets.json", '{"version": 6, "configurePresets": [{"name": "base", "binaryDir": "${sourceDir}/build/${presetName}"}], "buildPresets": [{"name": "base", "hidden": true, "configurePreset": "base"}]}\n')
+    t.write("pre-user/CMakeUserPresets.json", '{"version": 6, "buildPresets": [{"name": "dev", "inherits": "base"}]}\n')
+    t.check("a user build preset inheriting the project's: its configure preset found there", run(t, d + "/pre-user", BUILD_DEV), 'blit: cmake --preset base && cmake --build --preset dev')
+    t.check('a Makefile: make, and its targets (not files, patterns or variables)', run(t, d + "/mk", "builddump"), 'Make: >make make all make test make install make clean make fail')
+    t.check('meson.build, not set up yet', run(t, d + "/ms", "builddump"), 'Meson: >Build Set up')
+    t.check('uv: run, test, sync', run(t, d + "/uv", "builddump"), 'Python: >Run Test Sync')
+    t.check("pip: its .venv's python", run(t, d + "/pip", "builddump"), 'Python: >Install (editable)')
+    t.check("other languages are init.lua's to add", run(t, d + "/rs", "builddump"), 'nothing')
+
+
+def test_init_luas_own(t):
+    setup(t)
+    folders(t)
+    cargo = t.write(
+        "cargo.lua",
+        'blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.build.add("Cargo", {detect = "Cargo.toml", tasks = {{name = "Build", cmd = "cargo build", default = true}, "cargo test"}})\n',
+    )
+    t.check('blit.build.add: files and a list', run(t, t.path("rs"), "builddump", init=cargo), 'Cargo: >Build cargo test')
+    fn = t.write(
+        "fn.lua",
+        "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
+        'blit.build.add("Mine", {first = true,\n'
+        '  detect = function(root, files) for _, f in ipairs(files) do if f.name == "Makefile" then return true end end end,\n'
+        '  tasks = function(root, files) return {{name = "Hi", cmd = "echo hi from " .. #files}} end})\n'
+        'blit.build.remove("Make")\n',
+    )
+    t.check('functions, first, and a built-in taken away', run(t, t.path("mk"), "lua:local t = blit.build.tasks() print(t[1].system .. ' ' .. t[1].cmd .. ' ' .. #t .. ' ' .. table.concat(blit.build.systems(), ','))", init=fn), 'blit: Mine echo hi from 1 1 Mine,ESP-IDF,PlatformIO,CMake,Meson,Autotools,Ninja,Python')
+
+
+def test_running(t):
+    # Running: in the output terminal, how it ended.
+    setup(t)
+    folders(t)
+    mk = t.path("mk")
+    t.check("the Run button's task, to its end", run(t, mk, "buildrun;buildwait;builddump"), 'Make: >make make all make test make install make clean make fail (last: 0)')
+    t.check("a task that fails: its status, and it is the Run button's now", run(t, mk, "buildrun:make fail;buildwait;builddump"), 'Make: make make all make test make install make clean >make fail (last: 2)')
+    t.check('blit.build.run', run(t, mk, "lua:print(blit.build.run('make clean'), blit.build.run('no such'));buildwait;builddump"), 'Make: make make all make test make install >make clean make fail (last: 0)')
+
+
+ERRS = r"""e=$(printf '\033')
+printf '%s[01m%s[Ksrc/a.c:3:9:%s[m%s[K %s[01;31m%s[Kerror: %s[m%s[K'"'"'x'"'"' undeclared\n' $e $e $e $e $e $e $e $e
+printf '    3 | int c = x;\n      |         ^\n'
+printf 'src/b.h:2:5: warning: unused [-Wunused]\nsrc/b.h:2:5: warning: unused [-Wunused]\n'
+printf 'src/a.c:3:9: note: each undeclared identifier is reported only once\ng++: error: no input files\n'
+printf '\r[1/2] Building C object a.o\033[K\r[2/2] Linking C executable p\033[K\r\n'
+printf 'ninja: Entering directory `lib'"'"'\nFAILED: c.o\nc.c:4:3: error: bad\n'
+printf 'make -C sub\nd.c:2:1: warning: in a folder make went into\n'
+printf 'CMake Warning at cmake/x.cmake:2 (message):\n  look here\n\n\n'
+printf 'Traceback (most recent call last):\n  File "%s/tool.py", line 2, in <module>\n    raise ValueError("boom")\nValueError: boom\n' "$(pwd -P)"
+printf 'src/a.c:7:9: error: second\n'
+exit 2
+"""
+
+
+def fb(t):
+    """A fake build printing what compilers, CMake, Ninja, make and Python
+    print (GCC's colours, Ninja's progress written over itself, a header's
+    warning twice), its files there to go to."""
+    f = t.path("fb")
+    t.write("fb/src/a.c", "int a;\nint b;\nint c = x;\nint d;\nint e;\nint f;\nint g = y;\n")
+    t.write("fb/src/b.h", "#pragma once\nint unused;\n")
+    t.write("fb/lib/c.c", "\n\n\n  bad();\n")
+    t.write("fb/sub/d.c", "one\ntwo\n")
+    t.write("fb/cmake/x.cmake", 'cmake_minimum_required(VERSION 3.20)\nmessage(WARNING "look here")\n')
+    t.write("fb/tool.py", 'import sys\nraise ValueError("boom")\n')
+    t.write("fb/errs.sh", LAID_OUT + ERRS)
+    t.write("fb/Makefile", "errors:\n\tsh errs.sh\nok:\n\techo fine\n")
+    return f
+
+
+def test_problems_a_build_reports(t):
+    setup(t)
+    f = fb(t)
+    t.check("a build's problems: a file's together, in the order the files came", run(t, f, "buildrun:make errors;buildwait;problemsdump"), "button: ▶ make errors · 4 errors | make errors 7 · failed (exit 2) | file src/a.c | >E 3:9 'x' undeclared | E 7:9 second | file src/b.h | W 2:5 unused [-Wunused] | file lib/c.c | E 4:3 bad | file sub/d.c | W 2:1 in a folder make went into | file cmake/x.cmake | W 2 look here | file tool.py | E 2 ValueError: boom")
+    t.check('counted in the status bar', run(t, f, "buildrun:make errors;buildwait;frame;statusdump"), 'NORMAL untitled | × 4 ▲ 3 Ln 1, Col 1 LF Plain text')
+    t.check('F8: the next problem, across files', run(t, f, "buildrun:make errors;buildwait;key:F8;key:F8;key:F8;frame;statusdump"), 'NORMAL src/b.h | × 4 ▲ 3 Ln 2, Col 5 Tabs LF C++')
+    t.check('and the Problems tab picks it', rows(run(t, f, "buildrun:make errors;buildwait;key:F8;key:F8;key:F8;problemsdump")), "file src/a.c | E 3:9 'x' undeclared | E 7:9 second | file src/b.h | >W 2:5 unused [-Wunused] | file lib/c.c | E 4:3 bad | file sub/d.c | W 2:1 in a folder make went into | file cmake/x.cmake | W 2 look here | file tool.py | E 2 ValueError: boom")
+    t.check('Shift+F8 from the start: the last', run(t, f, "buildrun:make errors;buildwait;key:shift+F8;frame;statusdump"), 'NORMAL tool.py | × 4 ▲ 3 Ln 2, Col 1 LF Python')
+    t.check('Cmd+click on a path:line in the output: from the folder Ninja went into', run(t, f, "buildrun:make errors;frame;buildwait;frame;termclick:c.c:4:3;frame;statusdump"), 'NORMAL lib/c.c | × 4 ▲ 3 Ln 4, Col 3 Spaces: 2 LF C')
+    t.check('and on Python\'s File "path", line N (a long line, wrapped)', run(t, f, 'buildrun:make errors;frame;buildwait;frame;termclick:tool.py", line 2;frame;statusdump'), 'NORMAL tool.py | × 4 ▲ 3 Ln 2, Col 1 LF Python')
+    t.check("Cmd+click on what is not a place: nothing opens (the click is the terminal's)", run(t, f, "buildrun:make errors;frame;buildwait;frame;termclick:Linking;frame;statusdump"), 'make errors | × 4 ▲ 3')
+    t.check('the next run starts with none', run(t, f, "buildrun:make errors;buildwait;buildrun:make ok;buildwait;problemsdump"), 'button: ▶ make ok | file 0')
+
+
+def test_in_the_text(t):
+    # Each problem underlined in its file, from its column over the word
+    # there (the line's text where it gives none), the cursor's line's error
+    # in words after it; moved as lines go in or out above, gone when its
+    # own line is changed, and all gone at the next run.
+    setup(t)
+    f = fb(t)
+    plain = t.write("plain.lua", PLAIN)
+    a = f + "/src/a.c"
+    t.check("a build's problems underlined in their file", run(t, f, "buildrun:make errors;buildwait;open:%s;buildmarks" % a, init=plain), '3:9-9E 7:9-9E')
+    t.check("the cursor's line: its error in words", run(t, f, "buildrun:make errors;buildwait;open:%s;frame;key:Down;key:Down;buildmarks" % a, init=plain), "3:9-9E 7:9-9E | 3: 'x' undeclared")
+    t.check('a warning over its word', run(t, f, "buildrun:make errors;buildwait;open:%s/src/b.h;buildmarks" % f, init=plain), '2:5-10W')
+    # Problems read from a file beside the run's: the run is still open, and so are its marks.
+    t.write("fb/other.log", "elsewhere.c:1:1: error: not this file\n")
+    t.check("problems read from a file: the run's marks kept", run(t, f, "buildrun:make errors;buildwait;open:%s;frame;problemsread:%s/other.log;buildwait;frame;buildmarks" % (a, f), init=plain), '3:9-9E 7:9-9E')
+    t.check("no column: the line's text", run(t, f, "buildrun:make errors;buildwait;open:%s/cmake/x.cmake;buildmarks" % f, init=plain), '2:1-28W')
+    t.check('a line put in above: they move down with their lines', run(t, f, "buildrun:make errors;buildwait;open:%s;frame;key:Return;buildmarks" % a, init=plain), '4:9-9E 8:9-9E')
+    t.check("a line opened after one's text: it stays, the next moves", run(t, f, "buildrun:make errors;buildwait;open:%s;frame;key:Down;key:Down;key:End;key:Return;buildmarks" % a, init=plain), '3:9-9E 8:9-9E')
+    t.check('its own line changed: that one gone', run(t, f, "buildrun:make errors;buildwait;open:%s;frame;key:Down;key:Down;key:End;key:Left;text:1;buildmarks" % a, init=plain), '7:9-9E')
+    t.check('a line taken out above: up with their lines', run(t, f, "buildrun:make errors;buildwait;open:%s;frame;key:Down;key:shift+Down;key:Delete;buildmarks" % a, init=plain), "2:9-9E 6:9-9E | 2: 'x' undeclared")
+    t.check('the next run: none', run(t, f, "buildrun:make errors;buildwait;open:%s;buildrun:make ok;buildwait;buildmarks" % a, init=plain), 'none')
+
+
+def test_messages_over_lines(t):
+    setup(t)
+    f = fb(t)
+    # Clang writing to a terminal (under make) wraps its message to the
+    # terminal's width: a long path leaves none on the first line.
+    t.write(
+        "fb/wrapped.sh",
+        r"""printf 'src/a.c:5:1: error: \n      use of undeclared identifier '"'"'x'"'"'\n    5 | int e;\n      | ^\n'
+printf 'src/a.c:6:1: warning: no member named\n      '"'"'y'"'"' in '"'"'S'"'"'\n    6 | int f;\n'
+printf 'src/a.c:7:1: error: not wrapped\n'
+exit 2
+""",
+    )
+    with open(f + "/Makefile", "a") as m:
+        m.write("wrapped:\n\tsh wrapped.sh\n")
+    # CMake's error in a module of its own: at the first frame of the call
+    # stack under it that is in the project (relative, or under the folder).
+    t.write(
+        "fb/stack.sh",
+        r"""printf 'CMake Error at /opt/cmake/Modules/CMakeDetermineHIPCompiler.cmake:210 (message):\n  Failed to find ROCm.\nCall Stack (most recent call first):\n  /opt/cmake/Modules/CMakeOther.cmake:3 (include)\n  CMakeLists.txt:9 (project)\n\n\n'
+printf 'CMake Warning at /opt/cmake/Modules/Find.cmake:7 (message):\n  First.\n\n  Second.\nCall Stack (most recent call first):\n  FB/cmake/x.cmake:2 (find_package)\n\n'
+printf 'CMake Error at cmake/x.cmake:2 (message):\n  In the project.\nCall Stack (most recent call first):\n  CMakeLists.txt:4 (include)\n\n'
+printf 'CMake Error at /opt/cmake/Modules/Lone.cmake:1 (message):\n  No stack.\n\n-- Configuring incomplete, errors occurred!\n'
+exit 1
+""".replace("FB/", f + "/"),
+    )
+    with open(f + "/Makefile", "a") as m:
+        m.write("stack:\n\tsh stack.sh\n")
+        m.write("phantom:\n\t@echo \"program_source:26:30: error: use of undeclared identifier 'pulze'\"; exit 1\n")
+    t.check("clang's message wrapped onto the lines under it: joined", run(t, f, "buildrun:make wrapped;buildwait;problemsdump"), "button: ▶ make wrapped · 2 errors | make wrapped 3 · failed (exit 2) | file src/a.c | >E 5:1 use of undeclared identifier 'x' | W 6:1 no member named 'y' in 'S' | E 7:1 not wrapped")
+    # With no line numbers (Clang before 17, -fno-diagnostics-show-line-numbers)
+    # the source line is printed as it is: one six spaces in, with the carets
+    # under it, is not more of the message.
+    t.write(
+        "fb/snippet.sh",
+        r"""printf 'src/b.c:3:16: error: no member named '"'"'yyy'"'"' in '"'"'S'"'"'\n      return s.yyy;\n             ~ ^\n'
+printf 'src/b.c:6:11: warning: unused variable '"'"'u'"'"'\n      int u = 3;\n          ^\n'
+printf 'src/b.c:8:7: error: \n      wrapped onto the next line\n      f(x);\n        ^\n'
+exit 2
+""",
+    )
+    with open(f + "/Makefile", "a") as m:
+        m.write("snippet:\n\tsh snippet.sh\n")
+    t.check('a source line six spaces in, with no line number: not joined', run(t, f, "buildrun:make snippet;buildwait;problemsdump"), "button: ▶ make snippet · 2 errors | make snippet 3 · failed (exit 2) | file src/b.c | >E 3:16 no member named 'yyy' in 'S' | W 6:11 unused variable 'u' | E 8:7 wrapped onto the next line")
+    t.check("a problem whose file is nowhere (Metal's run-time program_source): counted and listed, F8 says it and goes nowhere", run(t, f, "buildrun:make phantom;buildwait;problemsdump;key:F8", n=3, sep="/") + "/", "button: ▶ make phantom · 1 error | make phantom 1 · failed (exit 2) | file program_source | >E 26:30 use of undeclared identifier 'pulze'/blit: Problem 1 of 1: use of undeclared identifier 'pulze'/")
+    t.check("CMake's error in its own module: at the project's frame of its call stack", run(t, f, "buildrun:make stack;buildwait;problemsdump"), 'button: ▶ make stack · 3 errors | make stack 4 · failed (exit 2) | file CMakeLists.txt | >E 9 Failed to find ROCm. (from /opt/cmake/Modules/CMakeDetermineHIPCompiler.cmake:210) | file cmake/x.cmake | W 2 First. (from /opt/cmake/Modules/Find.cmake:7) | E 2 In the project. | file /opt/cmake/Modules/Lone.cmake | E 1 No stack.')
+
+
+GCC = """In file included from inc/c.h:2,
+                 from b.cpp:1:
+inc/a.h: In function 'int f()':
+inc/a.h:2:25: error: 'y' was not declared in this scope
+    2 | inline int f() { return y; }
+      |                         ^
+b.cpp: In function 'int main()':
+b.cpp:5:6: error: too many arguments to function 'void g()'
+    5 |     g(1);
+      |     ~^~~
+b.cpp:2:6: note: declared here
+    2 | void g();
+      |      ^
+b.cpp: In instantiation of 'void h(T) [with T = int]':
+b.cpp:6:6:   required from here
+    6 |     h(3);
+      |     ~^~~
+b.cpp:3:36: error: request for member 'nope' in 't', which is of non-class type 'int'
+    3 | template <class T> void h(T t) { t.nope(); }
+      |                                  ~~^~~~
+"""
+CLANG = """In file included from b.cpp:1:
+In file included from ./inc/c.h:2:
+./inc/a.h:2:25: error: use of undeclared identifier 'y'
+    2 | inline int f() { return y; }
+      |                         ^
+b.cpp:5:5: error: no matching function for call to 'g'
+    5 |     g(1);
+      |     ^
+b.cpp:2:6: note: candidate function not viable: requires 0 arguments, but 1 was provided
+    2 | void g();
+      |      ^
+b.cpp:3:35: error: member reference base type 'int' is not a structure or union
+    3 | template <class T> void h(T t) { t.nope(); }
+      |                                  ~^~~~~
+b.cpp:6:5: note: in instantiation of function template specialization 'h<int>' requested here
+    6 |     h(3);
+      |     ^
+3 errors generated.
+"""
+OPEN_ALL = "key:cmd+shift+m;key:Right;key:Down;key:Down;key:Down;key:Right;key:Down;key:Down;key:Right;key:Down;key:Down"
+
+
+def notes(t):
+    """A compiler's notes: b.cpp below, and what g++-16 and Apple clang 21 print for it."""
+    t.write("notes/inc/a.h", "#pragma once\ninline int f() { return y; }\n")
+    t.write("notes/inc/c.h", '#pragma once\n#include "a.h"\n')
+    t.write("notes/b.cpp", '#include "inc/c.h"\nvoid g();\ntemplate <class T> void h(T t) { t.nope(); }\nint main() {\n    g(1);\n    h(3);\n}\n')
+    t.write("notes/gcc.txt", GCC)
+    t.write("notes/clang.txt", CLANG)
+    t.write("notes/Makefile", "gcc:\n\t@cat gcc.txt; exit 1\nclang:\n\t@cat clang.txt; exit 1\n")
+    return t.path("notes")
+
+
+def test_a_compilers_notes(t):
+    # A compiler's notes, the include chain before its problem and GCC's
+    # instantiation context: the problem's notes, shown under it in the
+    # Problems tab once it is opened (Right; Left closes it). Real output, as
+    # g++-16 (Homebrew GCC 16.2.0) and Apple clang 21.0.0 print it for b.cpp
+    # below (on macOS, not to a terminal).
+    setup(t)
+    n = notes(t)
+    t.check("GCC's notes, include chain and instantiation: under their problems, shut (a triangle says so)", run(t, n, "buildrun:make gcc;buildwait;problemsdump"), "button: ▶ make gcc · 3 errors | make gcc 3 · failed (exit 2) | file inc/a.h | >▸E 2:25 'y' was not declared in this scope | file b.cpp | ▸E 5:6 too many arguments to function 'void g()' | ▸E 3:36 request for member 'nope' in 't', which is of non-class type 'int'")
+    t.check("opened (Right on each, Down through them): the header's chain, the note, the instantiation", rows(run(t, n, "buildrun:make gcc;buildwait;%s;problemsdump" % OPEN_ALL)), "file inc/a.h | ▾E 2:25 'y' was not declared in this scope |   c.h:2 included here |   b.cpp:1 included here | file b.cpp | ▾E 5:6 too many arguments to function 'void g()' |   2:6 declared here | ▾E 3:36 request for member 'nope' in 't', which is of non-class type 'int' |   In instantiation of 'void h(T) [with T = int]' | >  6:6 required from here")
+    t.check("Clang's: its chain a line each, its instantiation a note", rows(run(t, n, "buildrun:make clang;buildwait;%s;problemsdump" % OPEN_ALL)), "file inc/a.h | ▾E 2:25 use of undeclared identifier 'y' |   b.cpp:1 included here |   c.h:2 included here | file b.cpp | ▾E 5:5 no matching function for call to 'g' |   2:6 candidate function not viable: requires 0 arguments, but 1 was provided | ▾E 3:35 member reference base type 'int' is not a structure or union | >  6:5 in instantiation of function template specialization 'h<int>' requested here")
+    t.check('Enter on a note: its place', run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;key:Right;key:Down;key:Return;frame;statusdump"), 'NORMAL inc/c.h | × 3 ▲ 0 Ln 2, Col 1 Tabs LF C++')
+    t.check('Right on an open problem: its first note; Left: back to the problem', rows(run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;key:Right;key:Right;key:Down;key:Left;problemsdump")), "file inc/a.h | >▾E 2:25 'y' was not declared in this scope |   c.h:2 included here |   b.cpp:1 included here | file b.cpp | ▸E 5:6 too many arguments to function 'void g()' | ▸E 3:36 request for member 'nope' in 't', which is of non-class type 'int'")
+    t.check('and Left again shuts it: Down goes on to the next problem', rows(run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;key:Right;key:Down;key:Left;key:Left;key:Down;problemsdump")), "file inc/a.h | ▸E 2:25 'y' was not declared in this scope | file b.cpp | >▸E 5:6 too many arguments to function 'void g()' | ▸E 3:36 request for member 'nope' in 't', which is of non-class type 'int'")
+    t.check('F8 goes through the problems, not their notes', run(t, n, "buildrun:make gcc;buildwait;%s;key:Escape;key:F8;key:F8;frame;statusdump" % OPEN_ALL), 'NORMAL b.cpp | × 3 ▲ 0 Ln 5, Col 6 Spaces: 4 LF C++')
+
+
+def test_clicks_on_a_problem(t):
+    # A click on a problem's triangle opens it (and again shuts it), where a
+    # click on the rest of its row goes to it; a click on a note goes to its place.
+    setup(t)
+    n = notes(t)
+    info = subprocess.run([t.binary, "--offscreen", "1000x700", "--info"], env=dict(t.env, BLIT_INIT=t.path("init.lua")), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=60).stdout
+    scale, cw_px, ch_px = re.search(r"at scale ([0-9.]+), cell ([0-9]+) x ([0-9]+) px", info).groups()
+    scale, cw_px, ch_px = float(scale), int(cw_px), int(ch_px)
+    at_row = lambda r: int((r * ch_px + ch_px * 3 / 4) / scale)  # (the mouse goes by points, the cells by pixels)
+    cw = int(cw_px / scale)
+    y3, y4 = at_row(3), at_row(4)
+    before_b = lambda got: rows(got).split(" | file b.cpp")[0]
+    t.check('a click on the triangle: its notes shown', before_b(run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:2,%d;release;frame;problemsdump" % y3)), "file inc/a.h | >▾E 2:25 'y' was not declared in this scope |   c.h:2 included here |   b.cpp:1 included here")
+    t.check('and again: hidden', before_b(run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:2,%d;release;frame;click:2,%d;release;frame;problemsdump" % (y3, y3))), "file inc/a.h | >▸E 2:25 'y' was not declared in this scope")
+    t.check('a click on a note: its place', run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:2,%d;release;frame;click:%d,%d;release;frame;statusdump" % (y3, cw * 12, y4)), 'NORMAL inc/c.h | × 3 ▲ 0 Ln 2, Col 1 Tabs LF C++')
+    t.check('a click on the rest of the row: the problem', run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:%d,%d;release;frame;statusdump" % (cw * 12, y3)), 'NORMAL inc/a.h | × 3 ▲ 0 Ln 2, Col 25 Tabs LF C++')
+
+
+def test_cmake_build_type_and_target(t):
+    # CMake's build type and target, chosen in the Build tab (Enter on each):
+    # Release, then the target app of the folder's own (CMake's help lists
+    # them); Build configures with the type and builds that target alone.
+    cmake = t.tool("cmake")
+    setup(t)
+    tt = t.path("types")
+    t.write("types/CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(two C)\nadd_executable(app app.c)\nadd_executable(tool tool.c)\n")
+    t.write("types/app.c", "int main(void) { return 0; }\n")
+    t.write("types/tool.c", "int main(void) { return 0; }\n")
+    subprocess.run([cmake, "-S", ".", "-B", "build"], cwd=tt, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    out = t.once(
+        "workdir:%s;frame;key:cmd+shift+u;builddump;frame;key:Up;key:Up;key:Return;key:Return;key:Down;key:Return;buildwait;finddump;key:Down;key:Return;frame;buildrun:Build;buildwait;builddump" % tt,
+        tt + "/CMakeLists.txt",
+        size="1000x700",
+    )
+    got = "".join(l + "/" for l in out[-2:])
+    cache = re.search(r"(?m)^CMAKE_BUILD_TYPE:STRING=(.*)$", read(tt + "/build/CMakeCache.txt"))
+    got = "%s %s %s" % (got, cache.group(1) if cache else "", ls(tt + "/build", ("app", "tool")))
+    t.check('CMake: the build type and a target chosen, and built so', got, 'pick [] 3 : >all app tool/CMake: >Build Test Clean Configure (last: 0)/ Release app ')
+    if shutil.which("ninja"):
+        tn = t.path("types-ninja")
+        t.write("types-ninja/CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(two C)\nadd_library(core STATIC core.c)\nadd_executable(app app.c)\nadd_subdirectory(sub)\n")
+        t.write("types-ninja/sub/CMakeLists.txt", "add_executable(tool ../app.c)\n")
+        t.write("types-ninja/app.c", "int main(void) { return 0; }\n")
+        t.write("types-ninja/core.c", "int core(void) { return 0; }\n")
+        subprocess.run([cmake, "-S", ".", "-B", "build", "-G", "Ninja"], cwd=tn, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        t.check('with Ninja: the executables of the top folder too (its help has phony names alone)', run(t, tn, "key:cmd+shift+u;builddump;frame;key:Up;key:Return;buildwait;finddump"), 'pick [] 4 : >all core tool app')
+    # The targets are listed on a thread of their own (on another machine
+    # the listing is a round trip): a slow cmake does not hold the window,
+    # and the picker opens once they are listed. (Its second is the slowness
+    # under test.)
+    t.write("slow/cmake", '#!/bin/sh\nsleep 1\nexec "%s" "$@"\n' % cmake, 0o755)
+    out = t.once("workdir:%s;frame;key:cmd+shift+u;builddump;frame;key:Up;key:Return;finddump;buildwait;finddump" % tt, size="1000x700", env={"PATH": t.path("slow") + os.pathsep + t.env["PATH"]})
+    t.check('a slow listing of the targets: the window not held, the picker opened after', "".join(l + "/" for l in out[-2:]), 'closed/pick [] 3 : >all app tool/')
+    # No cmake to list them with (the user's shell keeps the PATH it is
+    # given, which has none): said, not "CMake did not list the targets".
+    bare = t.path("bare")
+    os.system('. "%s/without.sh" && without "%s" cmake' % (t.here, bare))
+    plainsh = t.write("plainsh", '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', 0o755)
+    got = run(t, tt, "key:cmd+shift+u;builddump;frame;key:Up;key:Return;buildwait", env={"SHELL": plainsh, "PATH": bare})
+    t.check("no cmake to list the targets: said", got, "blit: cmake is not installed on %s" % t.machine)
+    # A preset project: the target chosen is built (after the preset's name).
+    tp = t.path("types-preset")
+    for f in ("CMakeLists.txt", "app.c", "tool.c"):
+        t.write("types-preset/" + f, read(tt + "/" + f))
+    t.write("types-preset/CMakePresets.json", '{"version": 3, "configurePresets": [{"name": "dev", "binaryDir": "${sourceDir}/build/${presetName}"}], "buildPresets": [{"name": "dev", "configurePreset": "dev"}]}\n')
+    subprocess.run([cmake, "--preset", "dev"], cwd=tp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    got = run(t, tp, "key:cmd+shift+u;builddump;frame;key:Up;key:Up;key:Return;buildwait;key:Down;key:Return;frame;buildrun:Build (dev);buildwait;builddump")
+    t.check("a preset's build: the target chosen, and built so", "%s %s" % (got, ls(tp + "/build/dev", ("app", "tool"))), 'CMake: Configure (dev) >Build (dev) (last: 0) app ')
+
+
+def test_the_sanitizers_reports(t):
+    # The sanitizers' reports, as a program run prints them: AddressSanitizer
+    # (its first frame the system's, the next the program's own), UBSan's
+    # runtime error, ThreadSanitizer's race, LeakSanitizer's leaks (each a
+    # problem); and a program really built with AddressSanitizer, run.
+    setup(t)
+    s = t.path("san")
+    t.write("san/a.c", "#include <stdlib.h>\nint main(void)\n{\n    int* p = malloc(4 * sizeof(int));\n    return p[4];\n}\n")
+    t.write("san/t.c", "int f(void);\nint g(void);\nint h(void);\n")
+    t.write(
+        "san/reports.sh",
+        LAID_OUT
+        + r"""printf '=================================================================\n==4242==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x602000000014 at pc 0x1 bp 0x2 sp 0x3\n'
+printf 'READ of size 4 at 0x602000000014 thread T0\n    #0 0x7fff in memcpy (/usr/lib/libc.so.6+0x10)\n    #1 0x5555 in main S/a.c:5:12\n    #2 0x5556 in start (/usr/lib/dyld+0x20)\n'
+printf 'SUMMARY: AddressSanitizer: heap-buffer-overflow S/a.c:5:12 in main\n'
+printf 'S/t.c:2:5: runtime error: signed integer overflow: 2147483647 + 1 cannot be represented in type int\n'
+printf '==================\nWARNING: ThreadSanitizer: data race (pid=77)\n  Write of size 4 at 0x7b04 by thread T1:\n    #0 f S/t.c:1:5 (t+0x12)\n  Previous read of size 4 at 0x7b04 by main thread:\n    #0 g S/t.c:2:5 (t+0x34)\nSUMMARY: ThreadSanitizer: data race S/t.c:1:5 in f\n'
+printf '==9==ERROR: LeakSanitizer: detected memory leaks\n\nDirect leak of 64 byte(s) in 1 object(s) allocated from:\n    #0 0x1 in malloc (/usr/lib/libasan.so+0x9)\n    #1 0x2 in h S/t.c:3:5\n\nIndirect leak of 8 byte(s) in 1 object(s) allocated from:\n    #0 0x1 in malloc (/usr/lib/libasan.so+0x9)\n    #1 0x3 in main S/a.c:3:5\nSUMMARY: AddressSanitizer: 72 byte(s) leaked in 2 allocation(s).\n'
+exit 1
+""".replace("S/", s + "/"),
+    )
+    t.write("san/Makefile", "reports:\n\tsh reports.sh\nasan:\n\tcc -g -O0 -fsanitize=address -o a a.c && ./a\n")
+    after_run = lambda got: re.sub(r"^button: [^|]*\| [^|]*\| ", "", got)
+    t.check("the sanitizers' reports: where in the program's own code, and what (each with its stack's frames, shut)", after_run(run(t, s, "buildrun:make reports;buildwait;problemsdump")), 'file a.c | >▸E 5:12 AddressSanitizer: heap-buffer-overflow: READ of size 4 | ▸E 3:5 LeakSanitizer: detected memory leaks: Indirect leak of 8 byte(s) in 1 object(s) | file t.c | E 2:5 runtime error: signed integer overflow: 2147483647 + 1 cannot be represented in type int | ▸E 1:5 ThreadSanitizer: data race: Write of size 4 | ▸E 3:5 LeakSanitizer: detected memory leaks: Direct leak of 64 byte(s) in 1 object(s)')
+    t.check("opened: every frame, a heading over each stack, a leak's own stack", after_run(
+            run(
+                t,
+                s,
+                "buildrun:make reports;buildwait;key:cmd+shift+m;key:Right;key:Down;key:Down;key:Down;key:Down;key:Down;key:Right;key:Down;key:Down;key:Down;key:Down;key:Right;key:Down;key:Down;key:Down;key:Down;key:Down;key:Right;problemsdump",
+            )
+        ), 'file a.c | ▾E 5:12 AddressSanitizer: heap-buffer-overflow: READ of size 4 |   READ of size 4 thread T0 |   #0 memcpy (/usr/lib/libc.so.6+0x10) |   5:12 #1 main |   #2 start (/usr/lib/dyld+0x20) | ▾E 3:5 LeakSanitizer: detected memory leaks: Indirect leak of 8 byte(s) in 1 object(s) |   #0 malloc (/usr/lib/libasan.so+0x9) |   3:5 #1 main | file t.c | E 2:5 runtime error: signed integer overflow: 2147483647 + 1 cannot be represented in type int | ▾E 1:5 ThreadSanitizer: data race: Write of size 4 |   Write of size 4 by thread T1 |   1:5 #0 f |   Previous read of size 4 by main thread |   2:5 #0 g | >▾E 3:5 LeakSanitizer: detected memory leaks: Direct leak of 64 byte(s) in 1 object(s) |   #0 malloc (/usr/lib/libasan.so+0x9) |   3:5 #1 h')
+    probe = subprocess.run(["cc", "-fsanitize=address", "-x", "c", "-o", "/dev/null", "-"], cwd=s, input="int main(void){return 0;}\n", text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if probe.returncode == 0:
+        got = after_run(run(t, s, "buildrun:make asan;buildwait;problemsdump"))
+        got = re.sub(r"E 5:[0-9]* ", "E 5 ", got)  # (a column, or none, as the symbolizer has it)
+        t.check('a program built with AddressSanitizer, run: its report read', got, 'file a.c | >▸E 5 AddressSanitizer: heap-buffer-overflow: READ of size 4')
+
+
+def test_bare_names(t):
+    # On macOS ASan symbolises with atos, into bare names: each the project's
+    # one file of that name, wherever it is.
+    setup(t)
+    a = t.path("asanbare")
+    t.write("asanbare/src/ring.cpp", "1\n2\n3\n4\nvoid push(double);\n")
+    t.write("asanbare/tests/test_ring.cpp", "1\n2\nint main() {}\n")
+    t.write(
+        "asanbare/report.sh",
+        LAID_OUT
+        + r"""printf '==1==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x1 at pc 0x1 bp 0x2 sp 0x3\nWRITE of size 8 at 0x1 thread T0\n'
+printf '    #0 0x1 in ring::push(double) ring.cpp:5\n    #1 0x2 in main test_ring.cpp:3\n    #2 0x3 in start (dyld:arm64e+0x1)\n'
+printf 'SUMMARY: AddressSanitizer: heap-buffer-overflow ring.cpp:5 in ring::push(double)\n'
+exit 1
+""",
+    )
+    t.write("asanbare/Makefile", "asan:\n\tsh report.sh\n")
+    t.check("a bare name: the project's file of it", run(t, a, "buildrun:make asan;buildwait;problemsdump"), 'button: ▶ make asan · 1 error | make asan 1 · failed (exit 2) | file src/ring.cpp | >▸E 5 AddressSanitizer: heap-buffer-overflow: WRITE of size 8')
+    t.check('F8 goes there', run(t, a, "buildrun:make asan;buildwait;key:F8;frame;statusdump"), 'NORMAL ring.cpp | × 1 ▲ 0 Ln 5, Col 1 Tabs LF C++')
+    t.check("and Cmd+click on another frame's", run(t, a, "buildrun:make asan;frame;buildwait;frame;termclick:test_ring.cpp:3;frame;statusdump"), 'NORMAL test_ring.cpp | × 1 ▲ 0 Ln 3, Col 1 LF C++')
+
+
+RACE_C = """#include <pthread.h>
+#include <stdio.h>
+
+int counter;
+
+static void bump(void) { counter++; }
+
+static void* worker(void* arg) {
+    (void)arg;
+    bump();
+    return NULL;
+}
+
+int main(void) {
+    pthread_t a, b;
+    pthread_create(&a, NULL, worker, NULL);
+    pthread_create(&b, NULL, worker, NULL);
+    pthread_join(a, NULL);
+    pthread_join(b, NULL);
+    printf("%d\\n", counter);
+    return 0;
+}
+"""
+HEAP_C = """#include <stdlib.h>
+
+static int last(int* v, int n) { return v[n]; }
+
+int main(void) {
+    int* v = malloc(4 * sizeof(int));
+    for (int i = 0; i < 4; ++i) v[i] = i;
+    int x = last(v, 4);
+    free(v);
+    return x;
+}
+"""
+RACE_MAC = """==================
+WARNING: ThreadSanitizer: data race (pid=77554)
+  Write of size 4 at 0x0001007ec000 by thread T2:
+    #0 bump race.c:6 (race:arm64+0x100000780)
+    #1 worker race.c:10 (race:arm64+0x10000073c)
+
+  Previous write of size 4 at 0x0001007ec000 by thread T1:
+    #0 bump race.c:6 (race:arm64+0x100000780)
+    #1 worker race.c:10 (race:arm64+0x10000073c)
+
+  Location is global 'counter' at 0x0001007ec000 (race+0x100008000)
+
+  Thread T2 (tid=13477301, running) created by main thread at:
+    #0 pthread_create <null> (libclang_rt.tsan_osx_dynamic.dylib:arm64e+0x33bac)
+    #1 main race.c:17 (race:arm64+0x1000006a8)
+
+  Thread T1 (tid=13477300, finished) created by main thread at:
+    #0 pthread_create <null> (libclang_rt.tsan_osx_dynamic.dylib:arm64e+0x33bac)
+    #1 main race.c:16 (race:arm64+0x100000690)
+
+SUMMARY: ThreadSanitizer: data race race.c:6 in bump
+==================
+2
+ThreadSanitizer: reported 1 warnings
+"""
+RACE_LIN = """==================
+WARNING: ThreadSanitizer: data race (pid=153459)
+  Read of size 4 at 0x562e1a301064 by thread T2:
+    #0 bump @DIR@/race.c:6 (race+0x11ec) (BuildId: 4c88c9be284ec0ac009da024f791b809167a904b)
+    #1 worker @DIR@/race.c:10 (race+0x1234) (BuildId: 4c88c9be284ec0ac009da024f791b809167a904b)
+    #2 <null> <null> (libtsan.so.2+0x557e9) (BuildId: fad1b3f53c846e11570baa72e153cca909e3f7d2)
+
+  Previous write of size 4 at 0x562e1a301064 by thread T1:
+    #0 bump @DIR@/race.c:6 (race+0x1204) (BuildId: 4c88c9be284ec0ac009da024f791b809167a904b)
+    #1 worker @DIR@/race.c:10 (race+0x1234) (BuildId: 4c88c9be284ec0ac009da024f791b809167a904b)
+    #2 <null> <null> (libtsan.so.2+0x557e9) (BuildId: fad1b3f53c846e11570baa72e153cca909e3f7d2)
+
+  Location is global 'counter' of size 4 at 0x562e1a301064 (race+0x4064)
+
+  Thread T2 (tid=153462, running) created by main thread at:
+    #0 pthread_create <null> (libtsan.so.2+0x616c9) (BuildId: fad1b3f53c846e11570baa72e153cca909e3f7d2)
+    #1 main @DIR@/race.c:17 (race+0x12a5) (BuildId: 4c88c9be284ec0ac009da024f791b809167a904b)
+
+  Thread T1 (tid=153461, finished) created by main thread at:
+    #0 pthread_create <null> (libtsan.so.2+0x616c9) (BuildId: fad1b3f53c846e11570baa72e153cca909e3f7d2)
+    #1 main @DIR@/race.c:16 (race+0x1288) (BuildId: 4c88c9be284ec0ac009da024f791b809167a904b)
+
+SUMMARY: ThreadSanitizer: data race @DIR@/race.c:6 in bump
+==================
+2
+ThreadSanitizer: reported 1 warnings
+"""
+HEAP_MAC = """=================================================================
+==77556==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x602000000940 at pc 0x0001045746dc bp 0x00016b88a300 sp 0x00016b88a2f8
+READ of size 4 at 0x602000000940 thread T0
+    #0 0x0001045746d8 in last heap.c:3
+    #1 0x000104574644 in main heap.c:8
+    #2 0x00018cae4d78 in start+0x19f8 (dyld:arm64e+0x31d78)
+
+0x602000000940 is located 0 bytes after 16-byte region [0x602000000930,0x602000000940)
+allocated by thread T0 here:
+    #0 0x000104ebd274 in malloc+0x78 (libclang_rt.asan_osx_dynamic.dylib:arm64e+0x41274)
+    #1 0x00010457458c in main heap.c:6
+    #2 0x00018cae4d78 in start+0x19f8 (dyld:arm64e+0x31d78)
+
+SUMMARY: AddressSanitizer: heap-buffer-overflow heap.c:3 in last
+"""
+HEAP_LIN = """=================================================================
+==153463==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x7b7f749e0020 at pc 0x55cd3a9e91e4 bp 0x7fff4b26af90 sp 0x7fff4b26af80
+READ of size 4 at 0x7b7f749e0020 thread T0
+    #0 0x55cd3a9e91e3 in last @DIR@/heap.c:3
+    #1 0x55cd3a9e9272 in main @DIR@/heap.c:8
+    #2 0x7f5f75c27780  (/usr/lib/libc.so.6+0x27780) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #3 0x7f5f75c278b8 in __libc_start_main (/usr/lib/libc.so.6+0x278b8) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #4 0x55cd3a9e90b4 in _start (@DIR@/heap+0x10b4) (BuildId: f7b92652f5329f7ee6aa7c6893319b1f54644afe)
+
+0x7b7f749e0020 is located 0 bytes after 16-byte region [0x7b7f749e0010,0x7b7f749e0020)
+allocated by thread T0 here:
+    #0 0x7f5f7612c0c1 in malloc (/usr/lib/libasan.so.8+0x12c0c1) (BuildId: b8a4241051a1621937fdc46e867ba7ecb56d96ea)
+    #1 0x55cd3a9e91f9 in main @DIR@/heap.c:6
+    #2 0x7f5f75c27780  (/usr/lib/libc.so.6+0x27780) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #3 0x7f5f75c278b8 in __libc_start_main (/usr/lib/libc.so.6+0x278b8) (BuildId: 6961407ef2e7877eabf5ed8c5a39aea9de7194c1)
+    #4 0x55cd3a9e90b4 in _start (@DIR@/heap+0x10b4) (BuildId: f7b92652f5329f7ee6aa7c6893319b1f54644afe)
+
+SUMMARY: AddressSanitizer: heap-buffer-overflow @DIR@/heap.c:3 in last
+"""
+
+
+def test_real_sanitizer_reports(t):
+    # Real reports, as the programs below print them when built with clang's
+    # -fsanitize=thread and -fsanitize=address (Apple clang 21.0.0, macOS: bare
+    # names, by atos) and with GCC's (gcc 16.2.1, Arch Linux: full paths, here
+    # the folder's in place of the one they were built in). A race is one
+    # problem, its two accesses' stacks (and the threads' making) its notes.
+    setup(t)
+    rs = t.path("realsan")
+    t.write("realsan/race.c", RACE_C)
+    t.write("realsan/heap.c", HEAP_C)
+    t.write("realsan/race.mac.txt", RACE_MAC)
+    t.write("realsan/race.lin.txt", RACE_LIN)
+    t.write("realsan/heap.mac.txt", HEAP_MAC)
+    t.write("realsan/heap.lin.txt", HEAP_LIN)
+    t.write("realsan/race.lin.out", RACE_LIN.replace("@DIR@", rs))
+    t.write("realsan/heap.lin.out", HEAP_LIN.replace("@DIR@", rs))
+    t.write("realsan/Makefile", "tsan:\n\t@cat race.mac.txt; exit 1\ntsan-gcc:\n\t@cat race.lin.out; exit 1\nasan:\n\t@cat heap.mac.txt; exit 1\nasan-gcc:\n\t@cat heap.lin.out; exit 1\n")
+    opened = "buildwait;key:cmd+shift+m;key:Right;problemsdump"
+    t.check("ThreadSanitizer's race (clang, macOS): one problem, both accesses' stacks and the threads' under it", run(t, rs, "buildrun:make tsan;" + opened), 'button: ▶ make tsan · 1 error | make tsan 1 · failed (exit 2) | file race.c | >▾E 6 ThreadSanitizer: data race: Write of size 4 |   Write of size 4 by thread T2 |   6 #0 bump |   10 #1 worker |   Previous write of size 4 by thread T1 |   6 #0 bump |   10 #1 worker |   Thread T2 (tid=13477301, running) created by main thread at |   #0 pthread_create <null> (libclang_rt.tsan_osx_dynamic.dylib:arm64e+0x33bac) |   17 #1 main |   Thread T1 (tid=13477300, finished) created by main thread at |   #0 pthread_create <null> (libclang_rt.tsan_osx_dynamic.dylib:arm64e+0x33bac) |   16 #1 main')
+    t.check("and GCC's (Linux): its build ids left out", run(t, rs, "buildrun:make tsan-gcc;" + opened), 'button: ▶ make tsan-gcc · 1 error | make tsan-gcc 1 · failed (exit 2) | file race.c | >▾E 6 ThreadSanitizer: data race: Read of size 4 |   Read of size 4 by thread T2 |   6 #0 bump |   10 #1 worker |   #2 <null> <null> (libtsan.so.2+0x557e9) |   Previous write of size 4 by thread T1 |   6 #0 bump |   10 #1 worker |   #2 <null> <null> (libtsan.so.2+0x557e9) |   Thread T2 (tid=153462, running) created by main thread at |   #0 pthread_create <null> (libtsan.so.2+0x616c9) |   17 #1 main |   Thread T1 (tid=153461, finished) created by main thread at |   #0 pthread_create <null> (libtsan.so.2+0x616c9) |   16 #1 main')
+    t.check("AddressSanitizer's (clang, macOS): the access's stack, and the allocation's", run(t, rs, "buildrun:make asan;" + opened), 'button: ▶ make asan · 1 error | make asan 1 · failed (exit 2) | file heap.c | >▾E 3 AddressSanitizer: heap-buffer-overflow: READ of size 4 |   READ of size 4 thread T0 |   3 #0 last |   8 #1 main |   #2 start+0x19f8 (dyld:arm64e+0x31d78) |   allocated by thread T0 here |   #0 malloc+0x78 (libclang_rt.asan_osx_dynamic.dylib:arm64e+0x41274) |   6 #1 main |   #2 start+0x19f8 (dyld:arm64e+0x31d78)')
+    t.check("and GCC's (Linux): a frame with no name, its module", run(t, rs, "buildrun:make asan-gcc;" + opened), 'button: ▶ make asan-gcc · 1 error | make asan-gcc 1 · failed (exit 2) | file heap.c | >▾E 3 AddressSanitizer: heap-buffer-overflow: READ of size 4 |   READ of size 4 thread T0 |   3 #0 last |   8 #1 main |   #2 (/usr/lib/libc.so.6+0x27780) |   #3 __libc_start_main (/usr/lib/libc.so.6+0x278b8) |   #4 _start (~/realsan/heap+0x10b4) |   allocated by thread T0 here |   #0 malloc (/usr/lib/libasan.so.8+0x12c0c1) |   6 #1 main |   #2 (/usr/lib/libc.so.6+0x27780) |   #3 __libc_start_main (/usr/lib/libc.so.6+0x278b8) |   #4 _start (~/realsan/heap+0x10b4)')
+    t.check("Enter on the other access's frame: there", run(t, rs, "buildrun:make tsan;buildwait;key:cmd+shift+m;key:Right;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;frame;statusdump"), 'NORMAL race.c | × 1 ▲ 0 Ln 10, Col 1 Spaces: 4 LF C')
+    t.write("notes.txt", "one\ntwo\n")
+    got = run(
+        t,
+        t.path("none"),
+        "open:%s;frame;term;frame;termwait:$;text:echo ../notes.txt:2:3: h''ere;key:Return;termwait:here;frame;termclick:notes.txt:2;frame;statusdump" % t.path("notes.txt"),
+        env={"BLIT_TERM_SHELL": "exec env PS1='$ ' /bin/sh -i"},
+    )
+    t.check("Cmd+click in any terminal (a shell's)", re.sub(r"NORMAL [^ ]*notes\.txt", "NORMAL notes.txt", got), 'NORMAL notes.txt | Ln 2, Col 3 Tabs LF Plain text')
+
+
+VIVADO = """Parsing XDC File [TF/ip/clk_wiz/clk_wiz.xdc] for cell 'clk_wiz/inst'
+Parsing XDC File [TF/constrs/top.xdc]
+Finished Parsing XDC File [TF/constrs/top.xdc]
+------------------------------------------------------------------------------------------------
+| Design Timing Summary
+| ---------------------
+------------------------------------------------------------------------------------------------
+
+    WNS(ns)      TNS(ns)  TNS Failing Endpoints  TNS Total Endpoints      WHS(ns)      THS(ns)  THS Failing Endpoints  THS Total Endpoints     WPWS(ns)     TPWS(ns)  TPWS Failing Endpoints  TPWS Total Endpoints
+    -------      -------  ---------------------  -------------------      -------      -------  ---------------------  -------------------     --------     --------  ----------------------  --------------------
+     -0.842      -12.375                     31                  845        0.124        0.000                      0                  845        4.020        0.000                       0                   412
+
+
+Timing constraints are not met.
+"""
+
+
+def last(got):
+    """builddump's: how the last run went, and what it came to."""
+    return re.sub(r"^.*(\(last: )", r"\1", got)
+
+
+def test_test_frameworks_sizes_and_timing(t):
+    # Test frameworks' output, sizes and timing, as a task prints them: each
+    # failure a problem at its place, and what the run came to on its task's
+    # row. tests/output has the real output of each: GoogleTest 1.17.0, Catch2
+    # 3.8.1, doctest 2.4.12 and Unity 2.6.1 programs (one test passing, one
+    # failing, one skipped) built with GCC 16 on Linux (Apple clang 21 gave
+    # the same); CTest 4.5 on macOS; arm-none-eabi-size and ld
+    # --print-memory-usage (binutils 2.40, Debian 12's gcc-arm-none-eabi
+    # 12.2) of a firmware linked twice, the second with 120 more bytes of
+    # table; nextpnr-ice40 0.11.1 (hdlc/nextpnr) placing a small design at
+    # 12 MHz and at 400 MHz. Vivado is not on either machine: its timing
+    # summary below is the shape its documentation (UG906, UG835's
+    # report_timing_summary) gives, with made-up figures.
+    setup(t)
+    o = os.path.join(t.here, "output")
+    tf = t.path("tf")
+    os.makedirs(tf + "/constrs")
+    mk = "".join('%s:\n\t@cat "%s/%s.txt"; exit 1\n' % (k, o, k) for k in ("gtest", "catch2", "doctest", "unity", "ctest", "size-arm", "nextpnr-pass"))
+    mk += 'fw:\n\t@if [ -e .built ]; then cat "%s/ld-memory-bigger.txt"; else cat "%s/ld-memory.txt"; touch .built; fi\n' % (o, o)
+    mk += 'once:\n\t@if [ -e .ran ]; then echo nothing to say; else cat "%s/unity.txt"; touch .ran; fi\n' % o
+    mk += "pnr:\n\t./nextpnr-ice40 --hx1k --package tq144 --json blink.json --pcf blink.pcf --freq 400 --asc blink.asc\nnopcf:\n\t@./nextpnr-ice40\nvivado:\n\t@cat vivado.txt\n"
+    t.write("tf/Makefile", mk)
+    t.write("tf/nextpnr-ice40", '#!/bin/sh\ncat "%s/nextpnr-fail.txt"\nexit 1\n' % o, 0o755)
+    t.write("tf/vivado.txt", VIVADO.replace("TF/", tf + "/"))
+    t.check('GoogleTest: each failure at its place, the test and its expectation', run(t, tf, "buildrun:make gtest;buildwait;problemsdump"), 'button: ▶ make gtest · 2 errors | make gtest 2 · failed (exit 2) | file tests/gtest_math.cpp | >E 9 Math.Breaks: Expected equality of these values: add(1, 2); Which is: 3; 4 | E 10 Math.Breaks: Value of: add(2, 2) == 5; Actual: false; Expected: true; two and two')
+    t.check("and its count on the task's row", last(run(t, tf, "buildrun:make gtest;buildwait;builddump")), '(last: 2) (1 passed, 1 failed, 1 skipped)')
+    t.check('Catch2: the expression and its expansion', run(t, tf, "buildrun:make catch2;buildwait;problemsdump"), 'button: ▶ make catch2 · 2 errors | make catch2 2 · failed (exit 2) | file tests/catch_math.cpp | >E 10 breaks on purpose: CHECK( x == 4 ); with expansion: 3 == 4 | E 11 breaks on purpose: REQUIRE( add(2, 2) == 5 ); with expansion: 4 == 5')
+    t.check("and Catch2's count", last(run(t, tf, "buildrun:make catch2;buildwait;builddump")), '(last: 2) (1 passed, 1 failed, 1 skipped)')
+    t.check("doctest's failures, with their values", run(t, tf, "buildrun:make doctest;buildwait;problemsdump"), 'button: ▶ make doctest · 2 errors | make doctest 2 · failed (exit 2) | file tests/doctest_math.cpp | >E 10 breaks on purpose: CHECK( add(1, 2) == 4 ) is NOT correct! values: CHECK( 3 == 4 ) | E 11 breaks on purpose: REQUIRE_EQ( add(2, 2), 5 ) is NOT correct! values: REQUIRE_EQ( 4, 5 )')
+    t.check("and doctest's count", last(run(t, tf, "buildrun:make doctest;buildwait;builddump")), '(last: 2) (1 passed, 1 failed, 1 skipped)')
+    t.check("Unity's failure", run(t, tf, "buildrun:make unity;buildwait;problemsdump"), 'button: ▶ make unity · 1 error | make unity 1 · failed (exit 2) | file tests/test_unity.c | >E 12 test_breaks: Expected 4 Was 3')
+    t.check("and Unity's count", last(run(t, tf, "buildrun:make unity;buildwait;builddump")), '(last: 2) (1 passed, 1 failed, 1 skipped)')
+    t.check("CTest's count, from its line for each test (the one skipped its own count calls passed)", last(run(t, tf, "buildrun:make ctest;buildwait;builddump")), '(last: 2) (1 passed, 1 failed, 1 skipped)')
+    t.check('on the Run button too, where it has room', run(t, tf, "buildrun:make unity;buildwait;problemsdump", size="3000x700"), 'button: ▶ make unity · 1 error · 1 passed, 1 failed, 1 skipped | make unity 1 · failed (exit 2) | file tests/test_unity.c | >E 12 test_breaks: Expected 4 Was 3')
+    t.check('what a run came to', last(run(t, tf, "buildrun:make once;buildwait;builddump")), '(last: 0) (1 passed, 1 failed, 1 skipped)')
+    t.check('gone when the task runs again and says nothing of it', last(run(t, tf, "buildrun:make once;buildwait;builddump")), '(last: 0)')
+    t.check("arm-none-eabi-size's table", last(run(t, tf, "buildrun:make size-arm;buildwait;builddump")), '(last: 2) (text 4 KB, data 4 B, bss 3 KB)')
+    t.check("the linker's memory regions, and the change since the task's last run", last(run(t, tf, "buildrun:make fw;buildwait;buildrun:make fw;buildwait;builddump")), '(last: 0) (FLASH 4.1 KB / 256 KB (1.6%) +120 B, RAM 3 KB / 64 KB (4.7%))')
+    t.check('(kept for the session: nothing to set the first run after a start against)', last(run(t, tf, "buildrun:make fw;buildwait;builddump")), '(last: 0) (FLASH 4.1 KB / 256 KB (1.6%), RAM 3 KB / 64 KB (4.7%))')
+    t.check("nextpnr's clock, after routing, and its slack", last(run(t, tf, "buildrun:make nextpnr-pass;buildwait;builddump")), '(last: 2) (clk 122.7 MHz, slack +75.19 ns)')
+    t.check('a clock that misses', last(run(t, tf, "buildrun:make pnr;buildwait;builddump")), '(last: 2) (clk 122.7 MHz, slack -5.65 ns)')
+    t.check("an error (nextpnr stopped for it) at the constraints file make echoed nextpnr's command with", run(t, tf, "buildrun:make pnr;buildwait;problemsdump"), "button: ▶ make pnr · 1 error | make pnr 1 · failed (exit 2) | file blink.pcf | >E 1 Timing not met: clock 'clk' at 122.73 MHz, 400.00 MHz asked for (slack -5.65 ns)")
+    t.check("with none named: under the tool's name", run(t, tf, "buildrun:make nopcf;buildwait;problemsdump"), "button: ▶ make nopcf · 1 error | make nopcf 1 · failed (exit 2) | file nextpnr | >E 1 Timing not met: clock 'clk' at 122.73 MHz, 400.00 MHz asked for (slack -5.65 ns)")
+    t.check("Vivado's: at the project's constraints file (not an IP's)", run(t, tf, "buildrun:make vivado;buildwait;problemsdump"), 'button: ▶ make vivado · 1 warning | make vivado 1 · done | file constrs/top.xdc | >W 1 Timing constraints are not met: WNS -0.842 ns, TNS -12.375 ns (31 failing endpoints)')
+    t.check('and its summary', last(run(t, tf, "buildrun:make vivado;buildwait;builddump")), '(last: 0) (WNS -0.842 ns, TNS -12.375 ns, WHS +0.124 ns)')
+
+
+def files_in(path):
+    """Every file under the folder, ./ before each, sorted as C sorts, a space after each."""
+    out = []
+    for root, _, names in os.walk(path):
+        for n in names:
+            out.append("./" + os.path.relpath(os.path.join(root, n), path))
+    return "".join(f + " " for f in sorted(out, key=lambda s: s.encode()))
+
+
+def test_new_projects(t):
+    setup(t)
+    none = t.path("none")
+    p = t.path("projects")
+    t.write("projects/taken/x", "")
+    t.check('the New project tab: C++ first, with its fields', run(t, none, "newproject;startdump"), 'new project: kind=C++ name= where=~/Dev git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0')
+    t.check('keys: down to Builds, a choice along', run(t, none, "newproject;key:Down;key:Down;key:Down;key:Down;key:Right;key:Right;projectdump"), 'kind=C++ name= where=~/Dev git=on | target=Shared library std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true install=true clangd=true tidy=false format=None readme=true configure=true | at 4')
+    t.check('a field shown only for some values: Install rules, for a library', run(t, none, "newproject;key:Down;key:Down;key:Down;key:Down;key:Left;projectdump"), 'kind=C++ name= where=~/Dev git=on | target=Header-only library std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true install=true clangd=true tidy=false format=None readme=true configure=true | at 4')
+    t.check('no name', run(t, none, "newproject;projectcreate;projectwait;projectdump"), 'kind=C++ name= where=~/Dev git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0 | error: It needs a name first.')
+    t.check('a folder that is there', run(t, none, "newproject;project:where=%s;project:name=taken;projectcreate;projectwait;startdump" % p), 'new project: kind=C++ name=taken where=~/projects git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0 | error: ~/projects/taken is there already.')
+    t.check('made: the start screen goes, its main file is open', run(t, none, "newproject;project:where=%s;project:libraries=fmt zlib;project:configure=false;project:git=false;project:name=app;projectcreate;projectwait;frame;statusdump" % p), 'NORMAL src/main.cpp | Ln 1, Col 1 Spaces: 4 LF C++')
+    t.check('the files: headers in include/, sources in src/', files_in(p + "/app"), './.clangd ./CMakeLists.txt ./CMakePresets.json ./README.md ./include/app/app.hpp ./src/app.cpp ./src/main.cpp ./tests/test_app.cpp ./vcpkg.json ')
+    t.check('vcpkg: the toolchain, fmt by its usage notes (the first way), zlib by none', "".join(l + "|" for l in read(p + "/app/CMakeLists.txt").splitlines() if re.search(r'fmt|zlib|TOOLCHAIN_FILE "', l)), '  set(CMAKE_TOOLCHAIN_FILE "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake" CACHE FILEPATH "vcpkg\'s toolchain")|find_package(fmt CONFIG REQUIRED)|target_link_libraries(app_core PUBLIC fmt::fmt)|# zlib: vcpkg says what to find_package and link (target_link_libraries(app_core PUBLIC ...)) when it installs it.|')
+    t.check('vcpkg.json', re.sub(r"[ \n]", "", read(p + "/app/vcpkg.json")), '{"name":"app","version-string":"0.1.0","dependencies":["fmt","zlib"]}')
+    t.check('C with make: made, git init run, and the Build tab has it', run(t, none, "newproject;project:where=%s;project:kind=C;project:build=Make;project:name=cm;projectcreate;projectwait;buildwait;builddump" % p), 'Make: >make make all make run make test make release make clean (last: 0)')
+    t.check('git init', "git" if os.path.isdir(p + "/cm/.git") else "no .git", 'git')
+    t.check('and it builds, and its test passes', run(t, p + "/cm", "buildrun:make test;buildwait;builddump"), 'Make: make make all make run >make test make release make clean (last: 0)')
+    t.check('Python: a script with pip', run(t, none, "newproject;project:where=%s;project:kind=Python;project:manager=pip;project:type=Script;project:install=false;project:name=tool;projectcreate;projectwait;projectdump" % p), 'kind=Python name=tool where=~/projects git=on | manager=pip type=Script python=3.13 backend_pip=hatchling deps= ruff=true types=mypy readme=true install=false | at 0 | made ~/projects/tool')
+    run(t, none, "newproject;project:where=%s;project:kind=HIP;project:configure=false;project:git=false;project:name=stencil;projectcreate;projectwait" % p)
+    got = run(t, p + "/stencil", "builddump")
+    db = re.search(r"(?m)^ *CompilationDatabase: (.*)$", read(p + "/stencil/.clangd"))
+    t.check('HIP: the Run button builds release, the preset it configures and .clangd reads', "%s | %s" % (got, db.group(1) if db else ""), 'CMake: Configure (release) Configure (debug) Configure (ci) >Build (release) Build (debug) Build (ci) Test (release) Test (debug) Test (ci) | build/release')
+
+    t.write("notes.txt", "notes\n")
+    t.check('New project (Cmd+Option+N) once a file is open: the form, in a tab of its own', run(t, none, "open:%s;frame;key:cmd+alt+n;frame;startdump" % t.path("notes.txt")), 'new project: kind=C++ name= where=~/Dev git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0')
+    t.check("and Esc there: the start screen's Start tab", run(t, none, "open:%s;frame;key:cmd+alt+n;frame;key:Escape;frame;startdump" % t.path("notes.txt")).split(" o:")[0], 'start >n:New file p:New project…')
+
+
+def test_init_luas_own_kinds(t):
+    # init.lua's own kinds, and one taken away.
+    setup(t)
+    none = t.path("none")
+    p = t.path("projects")
+    kind = t.write(
+        "kind.lua",
+        """blit.opt.lsp.enabled = false
+blit.opt.git.enabled = false
+blit.project.add("Notes", {description = "Markdown notes",
+  fields = {{key = "title", label = "Title", default = "untitled"}, {key = "toc", label = "Contents", kind = "switch", default = true}},
+  create = function(dir, v)
+    blit.fs.write(dir .. "/notes.md", "# " .. v.title .. (v.toc and "\\n\\n[TOC]\\n" or "\\n"))
+    return "notes.md"
+  end})
+blit.project.remove("Python")
+""",
+    )
+    t.check('a kind taken away is not there', run(t, none, "newproject;project:where=%s;project:kind=Python;projectdump" % p, init=kind), 'kind=C++ name= where=~/projects git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0')
+    t.check('blit.project.add: its create made it, and its file is open', run(t, none, "newproject;project:where=%s;project:kind=Notes;project:title=Ideas;project:git=false;project:name=notes;projectcreate;projectwait;frame;statusdump" % p, init=kind), 'NORMAL notes.md | Ln 1, Col 1 Tabs LF Markdown')
+    t.check('with the values set', read(p + "/notes/notes.md").replace("\n", "|"), '# Ideas||[TOC]|')
+
+
+def test_run_configurations(t):
+    # Run configurations: .blit/run.json beside the project, run by the Run
+    # button (its build first), and what Debug and Profile run.
+    setup(t)
+    r = t.path("rc")
+    os.makedirs(r + "/build")
+    t.write("rc/Makefile", "all:\n\t@printf '#!/bin/sh\\necho args: \"$$*\" greeting: \"$$GREETING\" in: \"$$(pwd)\"\\n' > build/hello && chmod +x build/hello && echo built\n")
+    t.write(
+        "rc/.blit/run.json",
+        """{ "configurations": [
+  { "name": "hello", "program": "build/hello", "args": ["one", "two words"], "env": { "GREETING": "hi there" }, "cwd": "build", "build": "make" },
+  { "name": "plain", "program": "build/hello", "args": "x y" } ] }
+""",
+    )
+    t.check("run configurations, before what the folder builds with; the first is the Run button's", run(t, r, "builddump"), 'Run: >hello plain | Make: make make all')
+    t.check('Debug and Profile take its program, arguments, folder and environment', run(t, r, "runconfdump"), "hello | debug: hello one 'two words' in build GREETING=hi there | profile: hello one 'two words' in build GREETING=hi there")
+    t.check('Run: its build, then it', run(t, r, "buildrun;buildwait;builddump"), 'Run: >hello plain | Make: make make all (last: 0)')
+    t.check('(the build ran first)', "built" if os.access(r + "/build/hello", os.X_OK) else "missing", 'built')
+    t.check('another chosen: theirs too', run(t, r, "buildrun:plain;buildwait;runconfdump"), 'plain | debug: hello x y in rc | profile: hello x y in rc')
+    t.check('and chosen with Space, not run: theirs too', run(t, r, "builddump;buildpanel;frame;key:Home;key:Down;key:space;frame;runconfdump"), 'plain | debug: hello x y in rc | profile: hello x y in rc')
+    # Environments: run.json's sets of variables, one chosen in the Build tab
+    # (Enter on its row: none, then each in turn), laid over each
+    # configuration's own for Run, Debug and Profile. A capture preset among
+    # them: Metal's adds MTL_CAPTURE_ENABLED=1; RenderDoc's runs the program by
+    # renderdoccmd, its captures in .blit/captures (a stand-in that says what
+    # it was given, then runs it).
+    t.write(
+        "rc/.blit/run.json",
+        """{ "environments": {
+    "validation": { "VK_INSTANCE_LAYERS": "VK_LAYER_KHRONOS_validation", "VK_LAYER_ENABLES": "VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT" },
+    "frames": { "capture": "metal" },
+    "renderdoc": { "capture": "renderdoc", "ENABLE_VULKAN_RENDERDOC_CAPTURE": "1" } },
+  "configurations": [
+    { "name": "hello", "program": "build/hello", "args": ["one"], "env": { "GREETING": "hi" }, "cwd": "build" } ] }
+""",
+    )
+    e = "runconfdump;command:Show Build;frame;key:Home;frame"
+    t.check('environments: none chosen to begin with', run(t, r, e + ";builddump;runconfdump"), 'hello | debug: hello one in build GREETING=hi | profile: hello one in build GREETING=hi')
+    t.check("the first chosen: its variables after the configuration's own", run(t, r, e + ";key:Return;frame;runconfdump"), 'hello | debug: hello one in build GREETING=hi VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT | profile: hello one in build GREETING=hi VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT')
+    t.check("Metal's capture preset: MTL_CAPTURE_ENABLED", run(t, r, e + ";key:Return;key:Return;frame;runconfdump"), 'hello | debug: hello one in build GREETING=hi MTL_CAPTURE_ENABLED=1 | profile: hello one in build GREETING=hi MTL_CAPTURE_ENABLED=1')
+    t.check('and round to none again', run(t, r, e + ";key:Return;key:Return;key:Return;key:Return;frame;runconfdump"), 'hello | debug: hello one in build GREETING=hi | profile: hello one in build GREETING=hi')
+    t.write("rdbin/renderdoccmd", '#!/bin/sh\necho "renderdoccmd $1 $2 $3 $4"\nshift 4\nexec "$@"\n', 0o755)
+    got = run(t, r, e + ";key:Return;key:Return;key:Return;frame;buildrun;buildwait;builddump:text", env={"PATH": t.path("rdbin") + os.pathsep + t.env["PATH"]})
+    got = "%s %s" % (re.sub(r"\[done in [0-9.]* s\]", "", got), "made" if os.path.isdir(r + "/.blit/captures") else "")
+    t.check("RenderDoc's: the program run by renderdoccmd capture, its captures in .blit/captures", got, '|renderdoccmd capture -w -c ~/rc/.blit/captures/hello|args: one greeting: hi in: ~/rc/build| made')
+    # "Capture a frame" under Metal's preset: gpucapture takes one of the
+    # program the Run button runs, into .blit/captures; not running, said.
+    # (On a Mac with Xcode's gpucapture and a Metal device.)
+    if t.mac and shutil.which("gpucapture"):
+        m = t.path("metal")
+        os.makedirs(m + "/.blit")
+        subprocess.run(["clang", "-fobjc-arc", "-framework", "Metal", "-framework", "Foundation", "-o", m + "/spin", os.path.join(t.here, "capture", "spin.m")], check=True)
+        t.write("metal/.blit/run.json", '{ "environments": { "frames": { "capture": "metal" } }, "configurations": [ { "name": "spin", "program": "spin" } ] }\n')
+        c = run(t, m, e + ";key:Return;frame;command:Capture a frame")
+        # (Captured once spin says it has its device: "pid N on DEVICE", in the output below.)
+        try:
+            got = run(t, m, e + ";key:Return;frame;buildrun;key:cmd+alt+Down;termwait: on ;key:cmd+alt+Up;command:Capture a frame;capturewait")
+        finally:
+            r2 = subprocess.run(["pgrep", "-f", m + "/spin"], stdout=subprocess.PIPE, text=True)
+            for pid in r2.stdout.split():
+                subprocess.run(["kill", pid])
+        stamp = lambda s: re.sub(r"-[0-9]{8}-[0-9]{6}\.", "-TIME.", s)
+        caps = " ".join(stamp(f) for f in sorted(os.listdir(m + "/.blit/captures"))) if os.path.isdir(m + "/.blit/captures") else ""
+        t.check("Capture a frame: gpucapture's, into .blit/captures", "%s ;; %s ;; %s" % (c, stamp(got), caps), 'blit: The program is not running: Run it first, in this environment ;; blit: Captured .blit/captures/spin-TIME.gputrace ;; spin-TIME.gputrace')
+    else:
+        print("build: Capture a frame skipped (Metal's gpucapture is a Mac's)")
+    t.write("rc/.blit/run.json", '{ "configurations": [ { "name": "x" } ] }\n')
+    said = [l for l in t.once("workdir:%s;frame;builddump" % r, size="1000x700") if l.startswith("blit: ")]
+    t.check('a configuration without its program: said', said[-1] if said else "", 'blit: .blit/run.json: a configuration needs a "name" and a "program"')
+    t.write("fresh/Makefile", "all:\n\ttrue\n")
+    t.check('Edit the run configurations: made, with one to fill in', run(t, t.path("fresh"), "command:Edit the run configurations;frame;lsptext"), '{ /   "configurations": [ /     { /       "name": "fresh", /       "program": "build/fresh", /       "args": [], /       "env": {}, /       "cwd": "." /     } /   ] / } / ')
+
+
+SUM_C = "// sums\nint sum(const int* a, int n) {\n    int s = 0;\n    for (int i = 0; i < n; ++i) s += a[i];\n    return s;\n}\n#ifndef STEP\n#error no STEP\n#endif\n"
+
+
+def lines_of(got, line):
+    """"lines" when the assembly's dump has instructions for that line."""
+    return "lines" if re.match(r"%d: [0-9]" % line, got) else got
+
+
+def test_a_files_assembly(t):
+    # A file's assembly beside it: from its own command in a build folder's
+    # compile_commands.json (its -D is needed), linked line by line, and made
+    # again when the file is saved; with no such command, the plain compiler's.
+    setup(t)
+    a = t.path("asm")
+    os.makedirs(a + "/plain")
+    t.write("asm/sum.c", SUM_C)
+    t.write("asm/build/compile_commands.json", '[{"directory": "%s", "command": "cc -O0 -DSTEP=1 -c sum.c -o build/sum.o", "file": "sum.c"}]\n' % a)
+    t.check("a comment's line: none of the assembly", run(t, a, "open:%s/sum.c;command:Show the assembly beside the file;asmdump" % a), '1:')
+    first = run(t, a, "open:%s/sum.c;command:Show the assembly beside the file;key:Down;key:Down;key:Down;asmdump;vim:O<Esc>j;save;asmdump" % a, n=2) + "|"
+    loop, moved = first.split("|", 1)
+    t.check("the loop's line: its instructions", lines_of(loop, 4), 'lines')
+    t.check("a line put above it and saved: made again, the same instructions now the next line's", moved[:-1] if moved.endswith("|") else moved, "5:" + loop[len("4:") :])
+    ap = t.path("asmpre")
+    t.write("asmpre/sum.c", SUM_C)
+    t.write("asmpre/build/debug/compile_commands.json", '[{"directory": "%s", "command": "cc -O0 -DSTEP=1 -c sum.c -o build/debug/sum.o", "file": "sum.c"}]\n' % ap)
+    t.check("a preset's database, one level into build (build/debug)", lines_of(run(t, ap, "open:%s/sum.c;command:Show the assembly beside the file;key:Down;key:Down;key:Down;asmdump" % ap), 4), 'lines')
+    t.write("asmpre/build/release/compile_commands.json", '[{"directory": "%s", "command": "cc -O0 -c sum.c -o build/release/sum.o", "file": "sum.c"}]\n' % ap)
+    os.rename(ap + "/build/debug", ap + "/build/zdebug")
+    t.write("asmpre/.clangd", "CompileFlags:\n  CompilationDatabase: build/zdebug\n")
+    t.check('of two, the one .clangd names', lines_of(run(t, ap, "open:%s/sum.c;command:Show the assembly beside the file;key:Down;key:Down;key:Down;asmdump" % ap), 4), 'lines')
+    t.write("asm/plain/two.c", "int twice(int x) { return 2 * x; }\n")
+    t.check("no compile_commands.json: the plain compiler's", lines_of(run(t, a + "/plain", "open:%s/plain/two.c;command:Show the assembly beside the file;asmdump" % a), 1), 'lines')
+    t.write("asm/plain/bad.c", "int broken( {\n")
+    got = run(t, a + "/plain", "open:%s/plain/bad.c;command:Show the assembly beside the file;asmdump" % a)
+    t.check("a file that does not compile: the compiler's errors in the tab", "said" if "error" in got else got, 'said')
+    t.check('a file not saved yet: said', run(t, a + "/plain", "command:Show the assembly beside the file"), 'blit: The assembly is made from the file on disk: save it first')

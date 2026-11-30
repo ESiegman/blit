@@ -814,6 +814,10 @@ void App::run_script(const char* script) {
                     },
                     20'000))
                 std::fprintf(stderr, "lspwait: still waiting for the servers\n");
+        } else if (verb == "lspanswered") {  // the language server has answered what the box that finds things asked of it (references, the project's symbols), 10 s at most
+            if (!settle_until([&] { return !lsp_.finding(); }, 10'000)) std::fprintf(stderr, "lspanswered: no answer\n");
+        } else if (verb == "lspdumpwait") {  // lspdumpwait:TEXT, what lspdump prints has TEXT in it ("starting": a server being started, there too), 10 s at most
+            if (!settle_until([&] { return lsp_dump().find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "lspdumpwait: no \"%s\" in %s\n", arg.c_str(), lsp_dump().c_str());
         } else if (verb == "lspdump") {
             std::fprintf(stderr, "%s\n", lsp_dump().c_str());
         } else if (verb == "hoverdump") {  // the hover box: its rows and where it is down the window (after a frame); hoverdump:text, what its rows say
@@ -1102,14 +1106,21 @@ void App::run_script(const char* script) {
             SDL_Event ev{};
             ev.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
             handle_event(ev);
-        } else if (verb == "remoteback") {  // every connection up again, made again by itself (30 s at most)
+        } else if (verb == "remoteback") {  // remoteback[:MS], every connection up again, made again by itself (30 s at most, or MS where how soon is what is tested)
             auto all = [] {
                 for (const std::shared_ptr<Remote>& r : Remote::all())
                     if (r->state() != Remote::kReady) return false;
                 return true;
             };
-            if (!settle_until(all, 30'000)) std::fprintf(stderr, "remoteback: not back\n");
+            if (!settle_until(all, arg.empty() ? 30'000 : static_cast<u64>(std::atoll(arg.c_str())))) std::fprintf(stderr, "remoteback: not back\n");
             remote_sync();
+        } else if (verb == "remoteworking") {  // a program an agent there keeps is working (a job in front of a terminal's shell), as quitting would count it (10 s at most)
+            auto working = [] {
+                for (const std::shared_ptr<Remote>& r : Remote::all())
+                    if (r->working() > 0) return true;
+                return false;
+            };
+            if (!settle_until(working, 10'000)) std::fprintf(stderr, "remoteworking: nothing working there\n");
         } else if (verb == "remotelost") {  // a connection has been seen to go (10 s at most): what it went with is told
             // (Watched, not waited for with the main loop: the loop would ask
             // for the connection again as it saw it gone.)
@@ -1826,8 +1837,8 @@ void App::run_script(const char* script) {
                 out += r->host() + (st == Remote::kReady ? ": ready " + r->system() : st == Remote::kFailed ? ": failed: " + r->error() : ": connecting") + "; ";
             }
             std::fprintf(stderr, "%s\n", out.empty() ? "no connections" : out.c_str());
-        } else if (verb == "findwait") {  // the worker that finds files and text has finished, and a folder there has been listed
-            find_settle(true);
+        } else if (verb == "findwait") {  // findwait[:MS], the worker that finds files and text has finished, and a folder there has been listed (10 s at most, or MS: one waiting for a connection being made again)
+            find_settle(true, arg.empty() ? 10'000 : static_cast<u64>(std::atoll(arg.c_str())));
         } else if (verb == "finddump") {
             find_settle();
             std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), find_dump().c_str());

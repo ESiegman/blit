@@ -712,7 +712,7 @@ private:
     std::string find_edge_dump();  // (tests: the box's lower edge against the start screen's rows)
     std::string find_heading() const;  // (the tests: what the box says it lists, "References (4)")
     std::string find_inks_dump();  // (tests) the inks of the rows' secondary text
-    void find_settle(bool listing = false);
+    void find_settle(bool listing = false, u64 limit_ms = 10'000);
     void find_save_for(u64 doc);  // the document the name being asked for is for
     // The box as a picker for a script (input: a line to type, no list).
     void find_pick(std::vector<std::string> items, const std::string& prompt, bool input, const std::string& typed);

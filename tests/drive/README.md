@@ -63,8 +63,12 @@ Never for a time. A script waits for what it means:
   `buildtextwait:TEXT` (the last run's output has it), `lspwait` (what
   was asked of the language servers answered, and what is due to be asked
   once the cursor rests or typing pauses asked and answered;
-  `lspwait:indexed`, and an index they are building done), ... Each runs the main loop as it waits (App::
-  settle_until), so what it waits for comes the way it does for a person.
+  `lspwait:indexed`, and an index they are building done),
+  `lspanswered` (references or the project's symbols answered),
+  `lspdumpwait:TEXT` (lspdump says it), `remoteworking` (a job runs
+  there), `nbwait:ended`, `diagwait`, ... Each runs the main loop as it
+  waits (App::settle_until), so what it waits for comes the way it does for
+  a person.
 - a test's own condition, in Python, for a fake's files: `drive.wait_for`.
 
 A `wait:MS` is allowed only where time itself is what is tested (a timer, a

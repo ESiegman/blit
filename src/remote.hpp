@@ -142,6 +142,7 @@ public:
     static void answer(u64 id, const std::string* text);
     // Each connection closed (quitting). An agent that lasts is told: what
     // it runs for this blit ends, but with keep_working what is working.
+    // From then on get makes none: what asks for one has one that failed.
     static void close_all(bool keep_working = false);
 
     ~Remote();

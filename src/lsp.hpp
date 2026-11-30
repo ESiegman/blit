@@ -374,6 +374,7 @@ public:
     // taken; and whether any server says it is busy ($/progress: an index).
     bool asking() const;
     bool progressing() const;
+    bool finding() const { return refs_id_ != 0 || found_id_ != 0; }  // references or the project's symbols asked and not answered (for the tests)
     // Asks whether the name at offset can be renamed, and which bytes it is.
     // A server that does not say answers at once: renamable, the word there.
     void prepare_rename(u64 offset);

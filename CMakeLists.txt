@@ -480,7 +480,7 @@ if(BLIT_DEV)
     # Updates, against a release made in a scratch folder (file:// URLs).
     blit_drive_test(update)
     # Dev containers, with a stand-in for docker.
-    add_test(NAME container COMMAND sh ${CMAKE_SOURCE_DIR}/tests/container.sh $<TARGET_FILE:blit>)
+    blit_drive_test(container)
     # The status bar's parts and clicks, a language with no colours, the window's title.
     blit_drive_test(status)
     # Which language a file is, what init.lua says of languages, and the ones built in.
@@ -492,7 +492,7 @@ if(BLIT_DEV)
     blit_drive_test(lua)
     blit_drive_test(start)
     blit_drive_test(session)
-    add_test(NAME build COMMAND sh ${CMAKE_SOURCE_DIR}/tests/build.sh $<TARGET_FILE:blit>)
+    blit_drive_test(build)
     # A folder's own tasks (.blit/tasks.json): variables, long tasks, Stop, the Lua events, notifications.
     blit_drive_test(tasks)
     # Vulkan's and Metal's validation messages as problems, and the spec's statements of VUIDs.
@@ -501,14 +501,14 @@ if(BLIT_DEV)
     # How far a flash or an FPGA's load has got, from the engines' output replayed (tests/replay.sh).
     blit_drive_test(progress)
     # Engines run with no terminal tab, here and there (tests/fake-ssh.sh): lines, JSON lines, a time limit, a cancel, which.
-    add_test(NAME engine COMMAND sh ${CMAKE_SOURCE_DIR}/tests/engine.sh $<TARGET_FILE:blit>)
+    blit_drive_test(engine)
     blit_drive_test(problems)
     blit_drive_test(markdown)
     # A notebook's view beside its script (skipped with no python3 to write the notebooks).
     blit_drive_test(notebook)
     blit_drive_test(images)
-    add_test(NAME remote COMMAND sh ${CMAKE_SOURCE_DIR}/tests/remote.sh $<TARGET_FILE:blit>)
-    add_test(NAME agent COMMAND sh ${CMAKE_SOURCE_DIR}/tests/agent.sh $<TARGET_FILE:blit>)
+    blit_drive_test(remote)
+    blit_drive_test(agent)
     blit_drive_test(profile)
     blit_drive_test(profviews)
     blit_drive_test(term)
