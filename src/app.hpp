@@ -18,6 +18,7 @@
 #include "builds.hpp"
 #include "buildscan.hpp"
 #include "config.hpp"
+#include "debugger.hpp"
 #include "editor.hpp"
 #include "folds.hpp"
 #include "font.hpp"
@@ -69,8 +70,6 @@ struct Options {
     float fps_cap = 0;             // frames per second to hold to without a window (tests of the cap)
 };
 
-// A path made whole (from the current directory); its folder is parent_of (fsio.hpp).
-std::string full_path(const std::string& path);
 // A language's name as people write it: "C++" for "cpp", or what its
 // grammar in `own` (the settings) names it (appstatus.cpp).
 std::string language_name(const std::string& id, std::span<const GrammarSource> own = {});
@@ -1375,7 +1374,7 @@ private:
     void prof_toggle_labels();
 
     // Debugging (appdebug.cpp, dap.hpp): breakpoints, a session, the Debug tab.
-    struct DebugUi;
+    struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
     void debug_create();
     bool debug_running() const;
     void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
@@ -1407,12 +1406,7 @@ private:
     std::string debug_board_name() const;  // the run configuration a board session under way debugs ("" none)
     bool debug_board_stopped(const json::Value& body);  // a board's stop: passed over on the way to main (true)
     // A board's stop at a fault (fault.hpp): read, named, reported.
-    struct DebugVar {  // a member of a reference, as the debugger gives it (debug_variables)
-        std::string name, value, type;
-        i64 ref = 0, named = 0;
-        u64 addr = 0;
-        bool unreadable = false;  // the debugger could not read it: `value` says why
-    };
+    using DebugVar = Debugger::DebugVar;  // a member of a reference, as the debugger gives it (debug_variables)
     void debug_variables(i64 ref, i64 named, std::function<void(std::vector<DebugVar>)> then);
     void debug_registers(i64 frame, std::function<void(std::map<std::string, u64, std::less<>>)> then);
     void debug_read_words(u64 addr, u32 count, std::function<void(std::vector<i64>)> then);
@@ -1978,7 +1972,6 @@ private:
     u64 test_gen_ = 1;  // counts up whenever what the Tests tab shows may have changed
     BuildCounts build_counts_;  // what the Build tab, the Run button and the status bar draw from (builds.hpp)
     u64 debug_gen_ = 1;  // counts up whenever breakpoints, the Debug tab or the stopped line may have changed
-    std::vector<GridNote> debug_notes_[kMaxViews];
     std::shared_ptr<ProfUi> profui_;  // (before remote_: a recording on another machine ends when its connection does)
     u64 prof_gen_ = 1;                // counts up whenever what the Profile tab shows may have changed
     bool term_drop_text_ = false;     // the text a key sent to a terminal as itself also brings is not typed again

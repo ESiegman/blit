@@ -1,0 +1,271 @@
+#pragma once
+// Debugging (debugger.cpp; dap.hpp talks to the debugger): breakpoints in
+// the gutter, which move with their lines as the file is edited; sessions
+// (lldb-dap, gdb, debugpy; here, on another machine, on a board through its
+// debug preset); the Debug tab; the line it stopped on and the values in
+// the text; the fault report, the disassembly, memory and the debug
+// console, each in a tab of its own. This is the debugger's state and its
+// logic; the app around it (appdebug.cpp) has the tabs, the splits, the
+// editor and the frame, and is the Host: what the debugger asks of the rest
+// of blit. What its debuggers say wakes the main loop as Wake::kDebug.
+#include <SDL3/SDL.h>
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "build.hpp"
+#include "common.hpp"
+#include "look.hpp"
+
+namespace blit {
+
+class Editor;
+class Syntax;
+struct BoardDebug;
+struct BoardStreams;
+struct GridSpec;
+struct TextBox;
+namespace json {
+class Value;
+}
+
+class Debugger {
+public:
+    // The document in front, as the debugger asks of it.
+    struct Front {
+        u64 doc = 0;
+        Editor* ed = nullptr;
+        bool file = false;  // (a file's text: not a terminal's, nor a profile's)
+        bool loading = false;
+    };
+    // A view of the window, for the line it stopped on and the values: its
+    // document's text and syntax, and its grid.
+    struct View {
+        u64 doc = 0;
+        Editor* ed = nullptr;
+        const Syntax* syntax = nullptr;
+        GridSpec* grid = nullptr;
+    };
+    struct Host {
+        virtual ~Host() = default;
+        virtual TabLooks looks() = 0;
+        virtual void redraw() = 0;
+        virtual bool modal() = 0;          // (Vim's keys)
+        virtual bool vim_normal_idle() = 0;  // (in Normal mode, nothing half typed)
+        virtual bool inline_values() = 0;  // (debug.inline_values)
+        virtual void notify(const std::string& text, int level = 0) = 0;
+        // The find box: text typed (or a file's path, or a folder's), one of several chosen,
+        // and what is typed in it now.
+        enum Ask : u8 { kText, kFile, kFolder };
+        virtual void ask(Ask what, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) = 0;
+        virtual void choose_item(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chose) = 0;
+        virtual void find_on_tab(std::function<void(const std::string&)> tab) = 0;
+        virtual std::string find_typed() = 0;
+        virtual void find_set_typed(const std::string& text) = 0;
+        virtual std::string chord_text(SDL_Keycode key, SDL_Keymod mod) = 0;
+        // Folders: the one worked in ("": none), the build's, the default one.
+        virtual std::string folder() = 0;
+        virtual std::string build_root() = 0;
+        virtual std::string default_workdir() = 0;
+        // The side panel.
+        virtual int panel_px() = 0;
+        virtual int panel_tab() = 0;
+        virtual bool panel_has_keyboard() = 0;
+        virtual void panel_toggle() = 0;
+        virtual void panel_show_debug() = 0;
+        virtual void panel_focus(bool on) = 0;
+        // The documents: the one in front, any by its id, each open one.
+        virtual Front front() = 0;
+        virtual Editor* editor_of(u64 doc) = 0;
+        virtual void each_doc(const std::function<void(u64, Editor&)>& fn) = 0;
+        virtual bool open_path(const std::string& path) = 0;
+        virtual void scroll_to_cursor() = 0;  // (the document in front)
+        // Its tabs: brought to the front (made, the first time: `id` set),
+        // their text put in, the width of the split showing one (0: none on
+        // show), the console's line typed on put in; the source of a frame
+        // shown (in the split the keyboard came from, if it is in the
+        // terminals' split); a terminal for the program; the debug console.
+        virtual void tab(u64& id, const char* title, bool no_numbers) = 0;
+        virtual void tab_fill(u64 doc, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col, bool errors) = 0;
+        virtual u32 tab_width(u64 doc) = 0;
+        virtual void console_line(u64 doc, u64 start, const std::string& input, size_t at) = 0;
+        // A file at a line (from 0), in front (beside: from the terminals'
+        // split, in the split the keyboard came from, the keyboard staying
+        // there); one still being read goes there once read, if `when_read`.
+        virtual void open_at(const std::string& path, u64 line, bool beside, bool when_read) = 0;
+        virtual u64 terminal(const std::string& dir, const std::string& command, const std::string& title) = 0;
+        virtual void console(bool toggle) = 0;
+        virtual i64 term_pid(u64 doc) = 0;
+        virtual std::string term_tty(u64 doc) = 0;
+        // The build, the board, Python.
+        virtual const BuildTask* run_config() = 0;
+        virtual const BuildTask* board_config() = 0;
+        virtual void build_first(const std::string& what, std::function<void()> go, const BuildTask* config = nullptr) = 0;
+        virtual bool build_first_busy() = 0;
+        virtual void build_first_settle() = 0;
+        virtual bool build_ready_for(const std::string& root) = 0;
+        virtual void build_when_ready(std::function<void()> go) = 0;
+        virtual void flash_board(std::function<void(bool)> then) = 0;
+        virtual bool flash_busy() = 0;
+        virtual void probe_choose() = 0;
+        virtual BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) = 0;
+        virtual void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) = 0;
+        virtual bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) = 0;
+        virtual std::string py_adapter(const std::string& dir, std::string* python) = 0;
+        virtual bool py_debug_ready(const std::string& dir, std::function<void()> then) = 0;
+        virtual std::string py_debugpy_why(const std::string& remote) = 0;
+        virtual std::string python_exe(const std::string& root) = 0;  // (the project's interpreter, but for uv's: "")
+        virtual std::string python_named(const std::string& python, const std::string& root) = 0;
+        virtual bool ran_there(const std::string& dir) = 0;
+    };
+
+    Debugger(Host& host, u64& gen);
+    ~Debugger();
+    Debugger(const Debugger&) = delete;
+    Debugger& operator=(const Debugger&) = delete;
+
+    bool debug_running() const;
+    void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
+    void debug_edit_break();
+    void debug_send_breaks(const std::string& path);
+    bool debug_chosen_break(i64 at, std::string* path, u32* line);
+    void debug_enable_break(i64 line = -1);  // (-1: the cursor's, or the Debug tab's chosen)
+    void debug_breaks_said(const std::string& path, const std::vector<u32>& asked, bool ok, const json::Value& answers, const std::string& message);
+    void debug_breaks_moved(const std::string& path, const std::vector<std::pair<u32, u32>>& moves);
+    void debug_break_event(const json::Value& body);
+    u32 debug_gutter(u64 doc, Editor& ed, u64 line);
+    std::string debug_session_text() const;  // (the breakpoints and watches, in the folder's session)
+    void debug_session_take(const std::vector<std::string>& lines);
+    std::vector<u64> debug_break_lines(u64 doc, const Editor& ed);  // (the file's breakpoints' lines, from 0: the scroll bar's marks)
+    void debug_start();
+    // A session's start (appdebug.cpp): the debugger started, then told to
+    // launch, to attach to a process, or to open a core file.
+    bool debug_open(const std::string& near, const std::string& dir, bool python, const std::string& adapter = {});
+    void debug_pytest(const std::string& root, const std::string& id);  // (a pytest test, under debugpy)
+    void debug_begin(const std::string& request, const std::string& arguments);
+    void debug_send_after();
+    void debug_launch();   // (F5's, once what it builds first has been built)
+    const BuildTask* debug_board_config();  // the run configuration F5 debugs as a board, through its preset
+    void debug_board(bool attach);          // F5 on a board (built, flashed, reset, run to main), or the running board attached to
+    bool debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan);
+    std::string debug_board_dump(bool attach);  // (the tests: what its preset starts)
+    void debug_board_begin(const BuildTask& c, const BoardDebug& plan, const std::string& elf, bool attach);
+    std::string debug_board_name() const;  // the run configuration a board session under way debugs ("" none)
+    bool debug_board_stopped(const json::Value& body);  // a board's stop: passed over on the way to main (true)
+    // A board's stop at a fault (fault.hpp): read, named, reported.
+    struct DebugVar {  // a member of a reference, as the debugger gives it (debug_variables)
+        std::string name, value, type;
+        i64 ref = 0, named = 0;
+        u64 addr = 0;
+        bool unreadable = false;  // the debugger could not read it: `value` says why
+    };
+    void debug_variables(i64 ref, i64 named, std::function<void(std::vector<DebugVar>)> then);
+    void debug_registers(i64 frame, std::function<void(std::map<std::string, u64, std::less<>>)> then);
+    void debug_read_words(u64 addr, u32 count, std::function<void(std::vector<i64>)> then);
+    void debug_fault_look();
+    void debug_fault_cm(u64 gen);
+    void debug_fault_done(u64 gen);
+    void debug_fault_take();
+    void debug_fault_open();  // "Show the fault report"
+    void debug_fault_fill(bool fresh);
+    void debug_fault_relayout();  // (the report's tab, for its split's width now)
+    bool debug_fault_key(const SDL_KeyboardEvent& k);  // Enter on the report's stacked PC: its source and instructions
+    void debug_fault_goto(u64 addr);
+    std::string debug_fault_dump(bool report);  // (the tests: the Debug tab's line, or the report's lines)
+    bool debug_fault_line(const std::string& name);  // (the tests: the report's cursor on a register's line)
+    std::string debug_disasm_dump();  // (the tests: the disassembly tab's line at its cursor)
+    void debug_restart();  // the session ended and started again as it was (built again first, as F5 builds)
+    std::string debug_in_terminal(const std::string& arguments);  // (the debugger's runInTerminal: a terminal tab running it; what blit answers)
+    void debug_attach_pick();
+    void debug_attach(i64 pid);
+    void debug_core_pick();
+    void debug_core(const std::string& program, const std::string& core);
+    void debug_send_functions();
+    void debug_break_function();
+    void debug_set_value(u32 var);
+    void debug_watch_writes(u32 var);
+    void debug_send_data();
+    void debug_run_to_cursor();
+    void debug_jump_to_cursor();
+    bool debug_disasm_front() const;
+    void debug_disasm_open();
+    void debug_disasm_ask(bool from_ip = false);
+    void debug_send_instructions();
+    void debug_memory_pick();
+    void debug_memory_at(const std::string& expr, const std::string& name);
+    void debug_memory_open(u64 addr, const std::string& name);
+    void debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 byte);
+    void debug_memory_page(int by);
+    void debug_memory_ask(i64 line, i32 byte);
+    void debug_memory_write();
+    void debug_end();
+    void debug_park();
+    void debug_switch(size_t i);
+    void debug_each_other(const std::function<void()>& fn);
+    void debug_start_another();
+    void debug_sync_session(bool* stopped);
+    void debug_command(const std::string& what);
+    void debug_frame(u32 i, bool show);
+    void debug_stack();
+    void debug_thread(u32 i);
+    void debug_name_waves();
+    void debug_watch_eval();
+    void debug_expand(u32 i);
+    void debug_sync();
+    void debug_evaluate(const std::string& start = {});
+    void debug_complete(const std::string& typed);
+    void debug_panel_draw(struct TextBox& box, bool focused);
+    void debug_do(u32 i);
+    void debug_panel_click(int row, int col, const SDL_MouseButtonEvent& b);
+    bool debug_panel_key(const SDL_KeyboardEvent& k);
+    void debug_set(const std::string& what, const std::string& value);
+    std::string debug_dump();
+    std::string debug_breaks_dump();
+    std::string debug_inline_dump();  // (the notes after the lines of the first view, as last drawn)
+    std::string debug_rows_dump(const std::string& from, u32 n);  // (the Debug tab's rows from a heading, as last drawn)
+    bool debug_pick(const std::string& section, u32 n, const std::string& name = {});
+    // The exceptions the debugger stops at (its filters, chosen in the Debug
+    // tab), what it says of the one it stopped at; and the debug console, a
+    // tab in the terminals' split: what the debugger says, and its command line.
+    void debug_send_exceptions();
+    void debug_exception_info(i64 thread);
+    bool debug_console_doc(u64 doc) const;
+    bool debug_console_key(const SDL_KeyboardEvent& k);
+    bool debug_console_text(const char* text);
+    void debug_console_fill(bool to_input);
+    void debug_console_line();
+    void debug_console_send();
+    void debug_console_complete();
+    void debug_console_value(u64 id);
+    // What Debug runs (a run configuration's: its program, arguments,
+    // folder, environment and how), and that in words (the tests').
+    void debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how = {});
+    std::string debug_target() const;
+    // The line it stopped on and the values, in the views.
+    void debug_marks(std::span<const View> views);
+    // The debug console's tab: made by the app (its id given here), its text.
+    u64 debug_console_tab() const;
+    void debug_console_made(u64 doc, u64 back);
+    void debug_console_typing();
+    u64 debug_disasm_doc() const;  // the disassembly's tab (0: none)
+    u64 debug_console_back() const;  // the split the keyboard came to the console from
+    bool debug_board_ending() const;  // the last board session's debugger, and its gdb server, still going
+    // (The tests: a board's build and flash under way, the session after
+    // them; the session as `state` says ("answers", "stopped", else ended),
+    // and what was asked of its debugger answered.)
+    bool debug_board_waiting() const;
+    bool debug_settled(const std::string& state) const;
+    bool debug_answered() const;
+
+private:
+    struct State;
+    Host& host_;
+    u64& gen_;
+    std::shared_ptr<State> s_;
+};
+
+}  // namespace blit
