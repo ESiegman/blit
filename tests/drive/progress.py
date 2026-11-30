@@ -270,7 +270,7 @@ def test_the_uf2_copy(t):
     setup(t)
     t.check(
         "the UF2 copy: its bytes, then the summary",
-        flash(t, "UF2", "uf2copy", "uf2", "progresswait:Program 52%;progressdump;go:a;progresswait:Restart;buildwait;progressdump;scandump"),
+        flash(t, "UF2", "uf2copy", "uf2", "progresswait:Program 52%;progressdump;go:a;progresswait:Restart;go:b;buildwait;progressdump;scandump"),
         """button: ■ Program 52% 16.0/30.8 KB | row: Program 52% 16.0/30.8 KB
 button: ▶ UF2 · Flashed 30.8 KB in N s | row: done · Flashed 30.8 KB in N s
 problems: 0""",

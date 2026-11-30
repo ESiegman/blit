@@ -23,4 +23,5 @@ UF2 copied 91% 28672 B/31488 B
 UF2 copied 97% 30720 B/31488 B
 UF2 copied 100% 31488 B/31488 B
 UF2 waiting for the board to restart
+@hold b
 UF2 wrote 31488 bytes into flash: the board restarted

@@ -116,15 +116,15 @@ def test_each_folder(t):
 
 def test_nothing_waits(t):
     # Nothing waits for it: a Python slow to answer, the file shown meanwhile
-    # without it, and with it once it has answered. (The stand-in's two
-    # seconds, and within:500, are time itself: what is tested is that the
-    # main thread does not wait for it.)
+    # without it, and with it once it has answered. (The stand-in's six
+    # seconds, and within:2000, are time itself: what is tested is that the
+    # main thread does not wait for it, by a margin a slow machine keeps.)
     setup(t)
     S = t.path("slow")
-    venv(t, S + "/.venv", "3.97.0", "2")
+    venv(t, S + "/.venv", "3.97.0", "6")
     t.write("slow/a.py", "x = 1\n")
-    got = run(t, "workdir:%s;clock;frame;key:Down;frame;within:500;statusdump;pywait;frame;statusdump" % S, S + "/a.py")
-    check(t, "a Python slow to answer: nothing waits for it", got, "within 500 ms ;; a.py | Ln 2, Col 1 Spaces: 4 LF Python ;; a.py | Python 3.97 (.venv) Ln 2, Col 1 Spaces: 4 LF Python")
+    got = run(t, "workdir:%s;clock;frame;key:Down;frame;within:2000;statusdump;pywait;frame;statusdump" % S, S + "/a.py")
+    check(t, "a Python slow to answer: nothing waits for it", got, "within 2000 ms ;; a.py | Ln 2, Col 1 Spaces: 4 LF Python ;; a.py | Python 3.97 (.venv) Ln 2, Col 1 Spaces: 4 LF Python")
 
 
 def test_looked_at_again(t):
