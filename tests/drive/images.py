@@ -177,8 +177,11 @@ def test_animation(t):
     # loop that long and counts what it drew: the time is what is measured.)
     pics = setup(t)
     gif = pics + "/anim.gif"
-    t.check("an animated GIF, in its tab", run(t, "800x600", "frame;imagewait;frame;imagedump", gif), "anim.gif: ready GIF 32x24 read 32x24 frame 1 of 3 playing zoom 400% middle 0.50,0.50")
-    t.check("an animated PNG, in its tab", run(t, "800x600", "frame;imagewait;frame;imagedump", pics + "/anim.png"), "anim.png: ready PNG 32x24 read 32x24 frame 1 of 3 playing zoom 400% middle 0.50,0.50")
+    # (Which of its frames it is at when dumped is how long the dump took after
+    # its first was drawn: N. That each is drawn, and as it says, follows.)
+    playing = lambda got: re.sub(r" frame [0-9] of 3 playing", " frame N of 3 playing", got)
+    t.check("an animated GIF, in its tab", playing(run(t, "800x600", "frame;imagewait;frame;imagedump", gif)), "anim.gif: ready GIF 32x24 read 32x24 frame N of 3 playing zoom 400% middle 0.50,0.50")
+    t.check("an animated PNG, in its tab", playing(run(t, "800x600", "frame;imagewait;frame;imagedump", pics + "/anim.png")), "anim.png: ready PNG 32x24 read 32x24 frame N of 3 playing zoom 400% middle 0.50,0.50")
     got = run(t, "800x600", "frame;imagewait;frame;imageframes:1200", gif)
     n = int(re.sub(r" frames drawn.*", "", got))
     t.check("its frames drawn as they come (about 9 in 1.2 s)", "a frame for each of its frames" if 4 <= n <= 14 else "%d frames drawn" % n, "a frame for each of its frames")
