@@ -2,10 +2,9 @@
 
 The suites in this folder drive a headless blit through `blit --offscreen
 WxH --drive` (src/appdrive.cpp): JSON commands on its stdin, an answer for
-each on its stdout. They replace the shell suites in tests/*.sh, a suite at
-a time; the fakes those use (fake-ssh.sh, fake-serial.py, fake-rtt.py,
-replay.sh, without.sh, ...) stay in tests/ and are used from here as they
-are.
+each on its stdout. They are all of blit's suites (the shell suites they
+replaced are gone); the fakes in tests/ (fake-ssh.sh, fake-serial.py,
+fake-rtt.py, replay.sh, without.sh, ...) are used from here as they are.
 
     python3 tests/drive/run.py SUITE path/to/blit             the suite
     python3 tests/drive/run.py SUITE path/to/blit --print     what each check gets
@@ -80,7 +79,7 @@ The terminal's prompt: after a command's output, `termlast:$` before
 reading the screen or typing the next command (the shell may not have
 printed it yet).
 
-## Moving a shell suite
+## How the suites were moved
 
 Every check kept: its name and its expected text as they were (the same
 dump verbs print the same lines), unless the expected text held a timing
