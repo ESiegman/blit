@@ -28,6 +28,7 @@
 #include "keymods.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
+#include "picturestore.hpp"
 #include "project.hpp"
 #include "render.hpp"
 #include "syntax.hpp"
@@ -116,7 +117,7 @@ struct NotebookCell;  // (notebook.hpp)
 struct MergeView;    // a merge tab (appgit.cpp)
 struct RebaseView;   // an interactive rebase's tab (appgit.cpp)
 struct SettingsView;  // the settings screen's tab (appsettings.cpp)
-struct ImageView;    // an image file's tab (appimage.cpp)
+struct ImageView;    // an image file's tab (imagetabs.cpp)
 struct PdfView;      // a PDF's tab (pdftabs.cpp)
 struct WaveView;     // a dump's waves' tab (wavetabs.cpp)
 struct RemoteEntry;  // a folder's entry on another machine (remote.hpp)
@@ -132,40 +133,6 @@ class StreamTab;     // what a monitor tab keeps of a stream (streamtab.hpp)
 class LinkTab;       // a board's RTT channel or semihosting output as a tab (linktab.hpp)
 struct LinkSpec;     // (linktab.hpp)
 enum class FlashMode : u8;  // what a flash writes (flash.hpp)
-
-// A picture read from its file and put on the GPU (appimage.cpp).
-struct PictureInfo {
-    enum : u8 { kReading, kReady, kFailed };
-    u8 state = kReading;
-    bool clear = false;   // some of it is see-through
-    bool again = false;   // being read again (its file changed); what is here stays until then
-    u32 gpu = 0;          // the renderer's id for it
-    int w = 0, h = 0;     // as read (smaller than it is, if it is very large)
-    int full_w = 0, full_h = 0, frames = 1;
-    std::string kind, error;
-    u64 bytes = 0;        // the file's size
-    i64 stamp = 0;        // its change time when it was read (a file here)
-    u64 used_ns = 0;      // when it was last drawn or asked about
-    // An animation (a GIF, an animated PNG or WebP): each frame's picture on
-    // the GPU (0: not yet; it goes up the first time it is shown), how long
-    // each shows, the frames not up yet (let go once all are), which one is
-    // shown, until when (0: it is not playing), and how many times it has
-    // played through, of how many (0: for ever).
-    std::vector<u32> frame_gpu, frame_ms;
-    std::shared_ptr<u8> frames_waiting;
-    int frames_w = 0, frames_h = 0;
-    u32 frame = 0, played = 0, loops = 0;
-    u64 frame_due_ns = 0;
-    bool finished = false;
-    // Drawn from shapes (an SVG): drawn again at the size it is shown, from
-    // its file's bytes, one size at a time; the largest size it was shown
-    // at in the frame it was last drawn in, and in the frame before that.
-    bool vector = false, redrawing = false;
-    bool made = false;  // made in memory (a diagram's), not read from a file
-    std::shared_ptr<const std::string> source;
-    u64 shown_frame = 0;
-    int shown_w = 0, shown_h = 0, before_w = 0, before_h = 0;
-};
 
 class App;
 namespace json {
@@ -264,7 +231,7 @@ struct Doc {
     std::shared_ptr<struct Minimap> minimap;  // its minimap's tiles (appminimap.cpp)
     u64 hl_gen = 0;  // counts up as its syntax colours change
     signed char wrap_choice = -1;  // its own soft wrap (Toggle soft wrap): 1 on, 0 off, -1 as the settings say
-    std::shared_ptr<ImageView> image;  // an image file's tab: drawn over it too (appimage.cpp)
+    std::shared_ptr<ImageView> image;  // an image file's tab: drawn over it too (imagetabs.hpp)
     std::shared_ptr<PdfView> pdf;      // a PDF's tab: drawn over it too (pdftabs.hpp)
     std::shared_ptr<WaveView> wave;    // a dump's waves' tab: drawn over it too (wavetabs.hpp)
     bool term_closed = false;        // (its program has ended, and that has been seen to)
@@ -1117,32 +1084,23 @@ private:
     void md_wait();   // (for the tests: until every preview asked for is drawn)
     void md_unmade();  // (the diagrams' pictures no preview names, let go of)
 
-    // Pictures (appimage.cpp): image files read on a thread of their own and
-    // put on the GPU, for an image file's tab and the Markdown preview.
+    // Pictures (appimage.cpp): the store (picturestore.hpp) that reads image
+    // files and puts them on the GPU, for an image file's tab (imagetabs.hpp),
+    // the Markdown preview and notebooks; made when one is first asked for.
     struct Pictures;
-    static bool is_picture_path(std::string_view path);
-    static bool is_svg_path(std::string_view path);
-    void svg_preview();   // (appimage.cpp) an SVG's picture beside its text
+    Pictures& pictures();
+    void svg_preview();   // an SVG's picture beside its text
     void preview_open();  // Cmd+Shift+V: that, or the Markdown preview
-    const PictureInfo* picture(const std::string& path);
-    // A picture made in memory (a diagram's, by the Markdown preview), by a
-    // name of its own: put on the GPU the first time it is asked for (and
-    // again if it has been let go).
+    const PictureInfo* picture(const std::string& path);  // (PictureStore::get, and the rest as it has them)
     const PictureInfo* picture_made(const std::string& name, const u8* rgba, int w, int h);
-    // Those made pictures that `named` says no preview names any more, let
-    // go of now (on the GPU too); how many made ones are left.
     size_t pictures_unmade(const std::function<bool(const std::string&)>& named);
-    // What to draw of it now, shown w by h pixels: an animation's frame (its
-    // next asked for when it is due), a drawing from shapes made again at
-    // that size if it was made at another.
-    u32 picture_gpu(const std::string& path, double w, double h);
-    void picture_due(u64 at_ns);  // the timer that wakes the loop for an animation's next frame
+    u32 picture_gpu(const std::string& path, double w, double h);  // (in the frame being drawn)
     void picture_sync();
     void picture_drawn();  // (after a frame drawn: no animation on show in it, its timer let go)
     void picture_recheck();
-    void picture_tidy();
     void picture_wait();
     bool pictures_busy() const;
+    u64 pictures_gen() const;  // counts up whenever a picture has been read (or could not be)
     bool image_open(const std::string& full);
     void image_layout(FrameDesc& fd);
     bool image_hit(int px, int py, Pane** pane);
@@ -1963,7 +1921,6 @@ private:
     SDL_Window* win_ = nullptr;
     Renderer gpu_;
     std::shared_ptr<Pictures> pictures_;  // (after gpu_: its reader stops first)
-    u64 pictures_gen_ = 0;  // counts up whenever a picture has been read (or could not be)
     std::shared_ptr<Pdfs> pdfs_;  // (after gpu_ too)
     std::shared_ptr<Waves> waves_;  // (and this)
     std::shared_ptr<MdWorker> md_worker_;

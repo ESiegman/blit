@@ -723,13 +723,13 @@ void App::md_layout(FrameDesc& fd) {
             mix(&fallbacks, sizeof fallbacks);
         }
         // Its text handed to the worker when it, the width or the height change, a picture comes, a notebook's outputs change, or the diagrams' look changes.
-        if (src && (src->ed.revision() != v.asked_rev || width != v.asked_width || rows != v.asked_tall || pictures_gen_ != v.asked_pictures || cfg_.markdown_web_pictures != v.asked_web ||
+        if (src && (src->ed.revision() != v.asked_rev || width != v.asked_width || rows != v.asked_tall || pictures_gen() != v.asked_pictures || cfg_.markdown_web_pictures != v.asked_web ||
                     nb_gen != v.asked_nb || look != v.asked_look)) {
             if (!md_worker_) md_worker_ = std::make_shared<MdWorker>();
             v.base = !src->ed.path.empty() ? parent_of(full_path(src->ed.path)) : std::string();
             MdWorker::Job j;
             j.view = pane->doc->id;
-            j.rev = src->ed.revision(), j.pictures = pictures_gen_, j.width = width, j.tall = rows;
+            j.rev = src->ed.revision(), j.pictures = pictures_gen(), j.width = width, j.tall = rows;
             j.text = src->ed.buf.text(0, src->ed.buf.size());
             j.base = v.base;
             j.web = cfg_.markdown_web_pictures;

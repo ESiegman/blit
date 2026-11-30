@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "imagetabs.hpp"
 #include "notebook.hpp"
 #include "pdftabs.hpp"
 #include "wavetabs.hpp"
@@ -225,7 +226,7 @@ bool App::init(std::string* err) {
     commands_create();
     jumps_create();
     // (A file on another machine, a picture, a PDF or a dump's waves is opened once the window is up.)
-    const bool later_file = opt_.file && (is_remote(opt_.file) || is_picture_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file));
+    const bool later_file = opt_.file && (is_remote(opt_.file) || ImageTabs::is_picture_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file));
     bool folder = false;  // blit DIR: a folder to work in, and its session (see appsession.cpp)
     if (opt_.file && !later_file)
         loader = std::jthread([&] {
@@ -733,7 +734,7 @@ bool App::open_path(const char* p, bool must_exist) {
         notify("No file " + full, 1);
         return false;
     }
-    if (is_picture_path(full)) return image_open(full);  // a picture: in a tab of its own (appimage.cpp)
+    if (ImageTabs::is_picture_path(full)) return image_open(full);  // a picture: in a tab of its own (appimage.cpp)
     if (PdfTabs::is_pdf_path(full)) return pdf_open(full);        // a PDF too (apppdf.cpp)
     if (WaveTabs::is_wave_path(full)) return wave_open(full);      // and a dump's waves (appwave.cpp)
     auto fresh = std::make_shared<Doc>();

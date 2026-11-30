@@ -1,0 +1,325 @@
+// An image file in a tab of its own (imagetabs.hpp): the picture fitted to
+// the tab (never made larger than it is), zoomed with + and - (Cmd too), a
+// pinch or Cmd+wheel, moved by dragging it, the wheel, or the arrow keys; 0
+// fits it again and 1 shows it at its own size. The row at the bottom says
+// what it is. Its picture is the store's (picturestore.hpp); the tabs, their
+// splits and the main loop are the app's (appimage.cpp).
+#include "imagetabs.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+
+#include "config.hpp"
+#include "font.hpp"
+#include "keymods.hpp"
+#include "look.hpp"
+#include "picturestore.hpp"
+#include "render.hpp"
+#include "textbox.hpp"
+
+namespace blit {
+
+namespace {
+
+std::string size_text(u64 bytes) {
+    char b[32];
+    if (bytes < 1024) std::snprintf(b, sizeof b, "%llu bytes", static_cast<unsigned long long>(bytes));
+    else if (bytes < 1024 * 1024) std::snprintf(b, sizeof b, "%.1f KB", static_cast<double>(bytes) / 1024);
+    else std::snprintf(b, sizeof b, "%.1f MB", static_cast<double>(bytes) / (1024 * 1024));
+    return b;
+}
+
+std::string leaf_of(const std::string& path) {
+    const size_t slash = path.find_last_of('/');
+    return slash == std::string::npos ? path : path.substr(slash + 1);
+}
+
+}  // namespace
+
+// An image file's tab.
+struct ImageView {
+    std::string path;
+    double zoom = 0;            // pixels of the window to a pixel of the picture; 0: fitted to the tab
+    double cx = 0.5, cy = 0.5;  // the point of the picture at the middle of the tab (0 to 1 across it)
+    u64 source = 0;             // the text tab this shows the picture of (an SVG's, Cmd+Shift+V), or 0
+    // As drawn: where the picture may be, its size there, and the bottom row.
+    int ax = 0, ay = 0, aw = 0, ah = 0;
+    double scale = 1;
+    int x = 0, y = 0, w = 0, h = 0;  // the tab
+    float rect[4] = {};              // where all of the picture was drawn
+    TextBox box;
+    u64 key = 0;
+    bool dragging = false;
+    float drag_x = 0, drag_y = 0;
+};
+
+bool ImageTabs::is_picture_path(std::string_view path) {
+    const size_t dot = path.find_last_of('.');
+    if (dot == std::string_view::npos || path.find('/', dot) != std::string_view::npos) return false;
+    std::string ext(path.substr(dot + 1));
+    for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    // (Not SVG: it is text, and opens as text; Cmd+Shift+V shows its picture
+    // beside it, as it does a Markdown file's preview.)
+    static const char* const kKinds[] = {"png", "jpg", "jpeg", "jpe", "gif", "bmp", "webp", "heic", "heif", "avif", "tif", "tiff", "ico", "icns", "tga", "psd", "jp2", "exr", "hdr", "apng"};
+    return std::ranges::any_of(kKinds, [&](const char* k) { return ext == k; });
+}
+
+bool ImageTabs::is_svg_path(std::string_view path) {
+    const size_t dot = path.find_last_of('.');
+    if (dot == std::string_view::npos || path.size() - dot != 4) return false;
+    std::string ext(path.substr(dot + 1));
+    for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return ext == "svg";
+}
+
+ImageTabs::ImageTabs(Host& host, PictureStore& store) : host_(host), store_(store) {}
+
+std::shared_ptr<ImageView> ImageTabs::open(const std::string& full, u64 source) {
+    auto v = std::make_shared<ImageView>();
+    v->path = full;
+    v->source = source;
+    store_.get(full);
+    return v;
+}
+
+const std::string& ImageTabs::path(const ImageView& v) { return v.path; }
+u64 ImageTabs::source(const ImageView& v) { return v.source; }
+
+namespace {
+
+// The scale that fits the picture into the area, never larger than one
+// pixel of it to a point.
+// The scale that fits the picture into the area. One that is small (an
+// icon, pixel art) is drawn larger by whole steps, so that its pixels stay
+// sharp squares, until it takes about half the room; one larger than the
+// room is made smaller to fit.
+double fit_scale(const PictureInfo& p, int aw, int ah, double density) {
+    if (p.full_w <= 0 || p.full_h <= 0) return 1;
+    const double fit = std::min(static_cast<double>(aw) / p.full_w, static_cast<double>(ah) / p.full_h);
+    if (fit < density) return fit;
+    const double half = std::min(aw / 2.0 / p.full_w, ah / 2.0 / p.full_h);
+    return density * std::max(1.0, std::floor(half / density));
+}
+
+// The middle kept where the picture still covers the area (or in the middle, where it does not).
+void keep_in(ImageView& v, const PictureInfo& p, double scale) {
+    const double w = p.full_w * scale, h = p.full_h * scale;
+    v.cx = w <= v.aw ? 0.5 : std::clamp(v.cx, v.aw / (2 * w), 1 - v.aw / (2 * w));
+    v.cy = h <= v.ah ? 0.5 : std::clamp(v.cy, v.ah / (2 * h), 1 - v.ah / (2 * h));
+}
+
+// Zoomed by `by`, the point of the picture at (px, py) in the window staying where it is.
+void zoom_at(ImageView& v, const PictureInfo& p, double by, double px, double py) {
+    if (p.full_w <= 0 || p.full_h <= 0) return;
+    const double now = v.scale, next = std::clamp(now * by, 0.01, 64.0);
+    const double mx = v.ax + v.aw / 2.0, my = v.ay + v.ah / 2.0;
+    const double u = v.cx + (px - mx) / (p.full_w * now), w = v.cy + (py - my) / (p.full_h * now);
+    v.cx = u - (px - mx) / (p.full_w * next);
+    v.cy = w - (py - my) / (p.full_h * next);
+    v.zoom = next;
+    v.scale = next;
+    keep_in(v, p, next);
+}
+
+}  // namespace
+
+void ImageTabs::layout(std::span<const Placed> on_show, FrameDesc& fd, u64 frame) {
+    const TabLooks tl = host_.looks();
+    Font& font = *tl.font;
+    const Theme& theme = *tl.theme;
+    const double density = tl.density;
+    const int cw = font.cell_w(), ch = font.cell_h();
+    const ThemeColors& tc = *tl.colours;
+    for (const Placed& at : on_show) {
+        if (fd.popup_count >= std::size(fd.popups)) continue;
+        ImageView& v = *at.view;
+        const int x = at.x, y = at.y, w = at.w, h = at.h;
+        if (w < cw * 4 || h < ch * 3) continue;
+        v.x = x, v.y = y, v.w = w, v.h = h;
+        const u32 cols = static_cast<u32>(w / cw), rows = static_cast<u32>(h / ch);
+        const int pad_x = (w - static_cast<int>(cols) * cw) / 2, pad_y = (h - static_cast<int>(rows) * ch) / 2;
+        // The picture's room: all but the bottom row, a little in from the edges.
+        const int margin = std::max(cw, static_cast<int>(8 * density));
+        v.ax = x + margin, v.ay = y + margin;
+        v.aw = std::max(1, w - 2 * margin), v.ah = std::max(1, h - pad_y - ch - 2 * margin);
+        const PictureInfo* p = store_.get(v.path);
+        if (p->state == PictureInfo::kReady) {
+            v.scale = v.zoom > 0 ? v.zoom : fit_scale(*p, v.aw, v.ah, density);
+            keep_in(v, *p, v.scale);
+        }
+        // The bottom row: what it is, how large, how far zoomed, and the keys
+        // (made again only when one of those changes).
+        const int percent = static_cast<int>(std::lround(v.scale / density * 100));
+        u64 key = 1469598103934665603ull;
+        auto mix = [&](u64 k) { key = (key ^ k) * 1099511628211ull; };
+        mix(cols), mix(rows), mix(font.generation()), mix(p->state), mix(p->gpu), mix(static_cast<u64>(percent));
+        if (key != v.key) {
+            v.key = key;
+            std::string info, keys;
+            u32 info_ink = kInkMuted;
+            if (p->state == PictureInfo::kReading) {
+                info = "Reading…";
+            } else if (p->state == PictureInfo::kFailed) {
+                info = "Cannot show it: " + p->error;
+                info_ink = kInkDiagnostic;
+            } else {
+                info = p->kind + "   " + std::to_string(p->full_w) + " × " + std::to_string(p->full_h) + "   " + size_text(p->bytes);
+                if (p->frame_gpu.size() > 1) info += "   " + std::to_string(p->frames) + " frames";
+                else if (p->frames > 1) info += "   " + std::to_string(p->frames) + " pictures, the first shown";
+                info += "   " + std::to_string(percent) + "%";
+                keys = "1";
+            }
+            v.box.resize(cols, rows);
+            const u32 r = rows - 1;
+            // (From the text edge, as every bar: the name, what it is, and on the right the keys.)
+            const u32 edge = static_cast<u32>(std::max(1, (tl.look.edge - pad_x + cw - 1) / cw));
+            u32 c = put(v.box, font, r, edge, leaf_of(v.path), ink::kStrong);
+            c = v.box.put(font, r, c + 3, info, info_ink);
+            static constexpr Hint kHints[] = {{"+ -", "zoom"}, {"0", "fit"}, {"1", "actual size"}};
+            const u32 kw = hints_width(kHints, font);
+            if (!keys.empty() && c + 3 + kw + edge < cols) put_hints(v.box, font, r, cols - edge - kw, kHints);
+        }
+        Popup& q = fd.popups[fd.popup_count++];
+        q = Popup{};
+        q.x = x, q.y = y, q.w = w, q.h = h;
+        q.pad_x = pad_x, q.pad_y = pad_y;
+        q.cols = v.box.cols, q.rows = v.box.rows;
+        q.cells = v.box.cells.data();
+        q.border_px = 0;
+        q.bg = theme.bg;
+        if (p->state != PictureInfo::kReady || fd.picture_count >= std::size(fd.pictures)) continue;
+        const double pw = p->full_w * v.scale, ph = p->full_h * v.scale;
+        const u32 image = store_.gpu(v.path, pw, ph, frame);
+        PictureDraw& d = fd.pictures[fd.picture_count++];
+        d = PictureDraw{};
+        d.image = image;
+        const double left = v.ax + v.aw / 2.0 - v.cx * pw, top = v.ay + v.ah / 2.0 - v.cy * ph;
+        d.rect[0] = static_cast<float>(std::round(left)), d.rect[1] = static_cast<float>(std::round(top));
+        d.rect[2] = static_cast<float>(std::round(left + pw)), d.rect[3] = static_cast<float>(std::round(top + ph));
+        d.clip[0] = v.ax, d.clip[1] = v.ay, d.clip[2] = v.ax + v.aw, d.clip[3] = v.ay + v.ah;
+        d.after = fd.popup_count;
+        d.sharp = !p->vector && pw / p->w >= 3;
+        d.clear = p->clear;
+        std::copy(d.rect, d.rect + 4, v.rect);
+        if (p->clear) {  // (a checkerboard behind what is see-through)
+            d.checker = std::round(8 * density);
+            for (int c = 0; c < 3; ++c) {
+                const float fg = c == 0 ? tc.foreground.r : c == 1 ? tc.foreground.g : tc.foreground.b;
+                d.check_a[c] = theme.bg[c] + (fg - theme.bg[c]) * 0.08f;  // (two tones far enough apart that the picture's edge shows)
+                d.check_b[c] = theme.bg[c] + (fg - theme.bg[c]) * 0.18f;
+            }
+            d.check_a[3] = d.check_b[3] = 1;
+        }
+    }
+}
+
+bool ImageTabs::hit(const ImageView& v, int px, int py) { return px >= v.x && py >= v.y && px < v.x + v.w && py < v.y + v.h; }
+
+bool ImageTabs::key(ImageView& v, const SDL_KeyboardEvent& k) {
+    // (The editor's key with these is still the picture's: Cmd on a Mac, Ctrl elsewhere.)
+    if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI) & ~kPrimaryMod) return false;
+    const PictureInfo* p = store_.get(v.path);
+    if (p->state != PictureInfo::kReady) return false;
+    const bool cmd = (k.mod & kPrimaryMod) != 0;
+    const double mx = v.ax + v.aw / 2.0, my = v.ay + v.ah / 2.0;
+    const double step_x = std::max(1.0, v.aw * 0.1) / (p->full_w * v.scale), step_y = std::max(1.0, v.ah * 0.1) / (p->full_h * v.scale);
+    switch (k.key) {
+        case SDLK_EQUALS:
+        case SDLK_PLUS:
+        case SDLK_KP_PLUS: zoom_at(v, *p, 1.25, mx, my); break;
+        case SDLK_MINUS:
+        case SDLK_KP_MINUS: zoom_at(v, *p, 0.8, mx, my); break;
+        case SDLK_0:
+        case SDLK_KP_0: v.zoom = 0, v.cx = v.cy = 0.5; break;
+        case SDLK_1:
+        case SDLK_KP_1:
+            if (cmd) return false;
+            zoom_at(v, *p, host_.looks().density / v.scale, mx, my);
+            break;
+        default:
+            if (cmd) return false;
+            switch (k.key) {
+                case SDLK_LEFT:
+                case SDLK_H: v.cx -= step_x; break;
+                case SDLK_RIGHT:
+                case SDLK_L: v.cx += step_x; break;
+                case SDLK_UP:
+                case SDLK_K: v.cy -= step_y; break;
+                case SDLK_DOWN:
+                case SDLK_J: v.cy += step_y; break;
+                default: return false;
+            }
+            keep_in(v, *p, v.scale);
+    }
+    return true;  // (a key's text is not typed after it)
+}
+
+// The wheel moves a zoomed picture; with Cmd (or Ctrl), it zooms, about the mouse.
+void ImageTabs::wheel(ImageView& v, const SDL_MouseWheelEvent& w, float mx, float my, SDL_Keymod mod) {
+    const PictureInfo* p = store_.get(v.path);
+    if (p->state != PictureInfo::kReady) return;
+    if (mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL)) {
+        zoom_at(v, *p, std::pow(1.1, w.y), mx, my);
+    } else {
+        // (As the text scrolls: a touchpad's fractions 10 points a unit, a wheel's notches some lines.)
+        const bool precise = w.y != std::floor(w.y) || w.x != std::floor(w.x);
+        const TabLooks tl = host_.looks();
+        const double step = precise ? 10.0 * tl.scale : host_.scroll_lines() * tl.font->cell_h();
+        v.cx += w.x * step / (p->full_w * v.scale);
+        v.cy -= w.y * step / (p->full_h * v.scale);
+        keep_in(v, *p, v.scale);
+    }
+}
+
+void ImageTabs::pinch(ImageView& v, float by, float mx, float my) {
+    const PictureInfo* p = store_.get(v.path);
+    if (p->state == PictureInfo::kReady && by > 0) zoom_at(v, *p, by, mx, my);
+}
+
+// A click (the tab given the keyboard: the app's to do) starts a drag that
+// moves the picture; two clicks switch between fitted and its own size.
+void ImageTabs::mouse_down(ImageView& v, const SDL_MouseButtonEvent& b, float px, float py) {
+    if (b.button != SDL_BUTTON_LEFT) return;
+    const PictureInfo* p = store_.get(v.path);
+    if (p->state != PictureInfo::kReady) return;
+    if (b.clicks == 2) {
+        if (v.zoom > 0) v.zoom = 0, v.cx = v.cy = 0.5;
+        else zoom_at(v, *p, host_.looks().density / v.scale, px, py);
+        return;
+    }
+    v.dragging = true;
+    v.drag_x = px, v.drag_y = py;
+}
+
+bool ImageTabs::held(const ImageView& v) { return v.dragging; }
+
+void ImageTabs::mouse_motion(ImageView& v, float px, float py) {
+    const PictureInfo* p = store_.get(v.path);
+    if (p->state == PictureInfo::kReady) {
+        v.cx -= (px - v.drag_x) / (p->full_w * v.scale);
+        v.cy -= (py - v.drag_y) / (p->full_h * v.scale);
+        keep_in(v, *p, v.scale);
+    }
+    v.drag_x = px, v.drag_y = py;
+}
+
+void ImageTabs::mouse_up(ImageView& v) { v.dragging = false; }
+
+// An image tab (the first in front), as the tests see it.
+std::string ImageTabs::dump(const ImageView& v) {
+    const double density = host_.looks().density;
+    const PictureInfo* p = store_.get(v.path);
+    if (p->state == PictureInfo::kReading) return leaf_of(v.path) + ": reading";
+    if (p->state == PictureInfo::kFailed) return leaf_of(v.path) + ": failed (" + p->error + ")";
+    char b[320], anim[96] = "";
+    if (p->frame_gpu.size() > 1)
+        std::snprintf(anim, sizeof anim, " frame %u of %zu%s", p->frame + 1, p->frame_gpu.size(), p->finished ? " (played)" : p->frame_due_ns ? " playing" : "");
+    std::snprintf(b, sizeof b, "ready %s %dx%d read %dx%d%s%s zoom %d%% middle %.2f,%.2f at %d,%d,%d,%d", p->kind.c_str(), p->full_w, p->full_h, p->w, p->h, p->clear ? " clear" : "", anim,
+                  static_cast<int>(std::lround(v.scale / density * 100)), v.cx, v.cy, static_cast<int>(v.rect[0]), static_cast<int>(v.rect[1]), static_cast<int>(v.rect[2]),
+                  static_cast<int>(v.rect[3]));
+    return leaf_of(v.path) + ": " + b;
+}
+
+}  // namespace blit
