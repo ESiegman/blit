@@ -25,6 +25,8 @@
 #include "grammars.hpp"
 #include "instance.hpp"
 #include "keymap.hpp"
+#include "keymods.hpp"
+#include "look.hpp"
 #include "lsp.hpp"
 #include "project.hpp"
 #include "render.hpp"
@@ -62,21 +64,6 @@ struct Options {
     double launch_wall = 0;        // wall clock (s) just before exec, from the bench launcher
     float fps_cap = 0;             // frames per second to hold to without a window (tests of the cap)
 };
-
-// The platform's shortcut modifier (Cmd on macOS, Ctrl elsewhere) and the
-// modifier that moves by words (Option on macOS, Ctrl elsewhere).
-#if defined(__APPLE__)
-inline constexpr SDL_Keymod kPrimaryMod = SDL_KMOD_GUI;
-inline constexpr SDL_Keymod kWordMod = SDL_KMOD_ALT;
-#else
-inline constexpr SDL_Keymod kPrimaryMod = SDL_KMOD_CTRL;
-inline constexpr SDL_Keymod kWordMod = SDL_KMOD_CTRL;
-#endif
-// Ctrl is both the editor's key and Vim's (everywhere but on a Mac). With
-// modes on, Vim keeps its Ctrl keys while the text has the keyboard, and
-// the editor's commands it takes them from are on Ctrl+Shift or Alt as well
-// (README.md, "Keys without Cmd"; vim_owns_key() in appvim.cpp).
-inline constexpr bool kCtrlShared = kPrimaryMod == SDL_KMOD_CTRL;
 
 // A path made whole (from the current directory); its folder is parent_of (fsio.hpp).
 std::string full_path(const std::string& path);
@@ -130,7 +117,7 @@ struct MergeView;    // a merge tab (appgit.cpp)
 struct RebaseView;   // an interactive rebase's tab (appgit.cpp)
 struct SettingsView;  // the settings screen's tab (appsettings.cpp)
 struct ImageView;    // an image file's tab (appimage.cpp)
-struct PdfView;      // a PDF's tab (apppdf.cpp)
+struct PdfView;      // a PDF's tab (pdftabs.cpp)
 struct WaveView;     // a dump's waves' tab (wavetabs.cpp)
 struct RemoteEntry;  // a folder's entry on another machine (remote.hpp)
 struct ProbeRow;     // a row of the probe picker (probes.hpp)
@@ -278,7 +265,7 @@ struct Doc {
     u64 hl_gen = 0;  // counts up as its syntax colours change
     signed char wrap_choice = -1;  // its own soft wrap (Toggle soft wrap): 1 on, 0 off, -1 as the settings say
     std::shared_ptr<ImageView> image;  // an image file's tab: drawn over it too (appimage.cpp)
-    std::shared_ptr<PdfView> pdf;      // a PDF's tab: drawn over it too (apppdf.cpp)
+    std::shared_ptr<PdfView> pdf;      // a PDF's tab: drawn over it too (pdftabs.hpp)
     std::shared_ptr<WaveView> wave;    // a dump's waves' tab: drawn over it too (wavetabs.hpp)
     bool term_closed = false;        // (its program has ended, and that has been seen to)
     std::unique_ptr<Highlights> marks;
@@ -928,22 +915,10 @@ private:
 
     // Looks and motion (appfx.cpp).
     struct Fx;
-    struct Look {
-        // Corner radii, in pixels: of a floating box, of a lit row or tab, of
-        // what is selected in the text, of a search match, of the cursor.
-        // And how far a floating box's shadow reaches (0: no shadows).
-        float box = 0, pill = 0, sel = 0, match = 0, cursor = 0, shadow = 0;
-        // Spacing, in pixels (set in points, so the same on any display; see
-        // look.hpp): from a box's edge, or the window's, to its text; from a
-        // box's edge to the rounded bar behind a lit row (so that box and bar
-        // are rounded about the same centre); above the first row of a box
-        // and below its last; from a floating box to what it belongs to; an
-        // outline or a rule.
-        int edge = 0, inset = 0, pad_y = 0, gap = 0, hair = 1;
-    };
     enum : int { kFxCompletion, kFxDoc, kFxHover, kFxSignature, kFxMenu, kFxGhost, kFxFinder, kFxScript, kFxToast, kFxKinds };
     void fx_create();
     Look look() const;
+    TabLooks tab_looks() const;  // (what the tabs drawn by classes of their own are drawn with: wavetabs.hpp, pdftabs.hpp)
     void fx_kick();
     void fx_float(Popup& p, int kind);
     void fx_begin_layout();
@@ -1180,9 +1155,9 @@ private:
     std::string image_dump();
     std::string picture_frames(int ms);  // (for the tests: frames drawn in `ms` milliseconds of the main loop)
 
-    // PDFs (apppdf.cpp): in a tab of their own, pages drawn on a thread of their own.
-    struct Pdfs;
-    static bool is_pdf_path(std::string_view path);
+    // PDFs (apppdf.cpp; pdftabs.hpp): in a tab of their own, pages drawn on a thread of their own.
+    struct Pdfs;  // (pdftabs.hpp: what the tabs show and are asked; Pdfs lends them the app's services)
+    std::vector<PdfView*> pdf_views(bool front) const;  // in their tabs' order (front: those in front of their splits)
     bool pdf_open(const std::string& full);
     void pdf_sync();
     void pdf_recheck();
@@ -1200,8 +1175,6 @@ private:
     std::string pdf_dump_more(std::string_view what);
     std::string pdf_page_rect(int page);
     bool pdf_text(const char* text);  // a password typed, or what to find
-    void pdf_find(Doc& doc);
-    void pdf_copy(Doc& doc);
     // Waves (appwave.cpp): a dump in a tab of its own (wavetabs.hpp: what
     // it shows and is asked); Waves lends it the app's services.
     struct Waves;

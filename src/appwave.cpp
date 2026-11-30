@@ -21,9 +21,7 @@ struct App::Waves final : WaveTabs::Host {
 
     explicit Waves(App& a) : app(a), tabs(*this, a.gpu_) {}
 
-    WaveTabs::Looks looks() override {
-        return {app.font_.get(), &app.theme_, &app.cfg_.theme(app.dark()), app.theme_gen_, app.scale_, app.look().edge};
-    }
+    TabLooks looks() override { return app.tab_looks(); }
     WaveTabs::Settings settings() override {
         return {static_cast<u64>(app.cfg_.timeline_max_mb) << 20, static_cast<u64>(app.cfg_.wave_remote_fetch_mb) << 20, app.cfg_.scroll_lines};
     }

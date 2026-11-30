@@ -38,7 +38,7 @@ void App::fx_create() { fx_ = std::make_shared<Fx>(); }
 // The sizes of things, in pixels. Everything rounded is sized from one
 // setting, so that the corners of a menu, of the row lit in it and of a
 // selection in the text stay in proportion.
-App::Look App::look() const {
+Look App::look() const {
     Look l;
     const float r = cfg_.look_rounding * scale_;
     const float cw = font_ ? static_cast<float>(font_->cell_w()) : 16, ch = font_ ? static_cast<float>(font_->cell_h()) : 31;
@@ -58,6 +58,10 @@ App::Look App::look() const {
     l.cursor = std::round(r * 0.25f);
     l.shadow = cfg_.look_shadows ? std::round(22 * scale_) : 0;
     return l;
+}
+
+TabLooks App::tab_looks() const {
+    return {font_.get(), &theme_, &cfg_.theme(dark()), theme_gen_, scale_, density_, look()};
 }
 
 // Something has begun to move: frames follow one another until it is there.

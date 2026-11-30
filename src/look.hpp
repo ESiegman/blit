@@ -32,6 +32,37 @@ inline constexpr float kLookGapPt = 3;     // a floating box to what it belongs 
 inline constexpr u32 kLookPageCols = 72;   // a whole-page column (the start screen, New project)
 inline constexpr u32 kLookPickerCols = 80; // the widest a picker (Go to file, the command search) grows
 
+// The spacing and the corners, in pixels (App::look() makes them from the
+// points above, for the display's density).
+struct Look {
+    // Corner radii, in pixels: of a floating box, of a lit row or tab, of
+    // what is selected in the text, of a search match, of the cursor.
+    // And how far a floating box's shadow reaches (0: no shadows).
+    float box = 0, pill = 0, sel = 0, match = 0, cursor = 0, shadow = 0;
+    // Spacing, in pixels (set in points, so the same on any display; see
+    // above): from a box's edge, or the window's, to its text; from a
+    // box's edge to the rounded bar behind a lit row (so that box and bar
+    // are rounded about the same centre); above the first row of a box
+    // and below its last; from a floating box to what it belongs to; an
+    // outline or a rule.
+    int edge = 0, inset = 0, pad_y = 0, gap = 0, hair = 1;
+};
+
+struct Theme;        // render.hpp
+struct ThemeColors;  // config.hpp
+
+// What a tab drawn by a class of its own is drawn with (App::tab_looks()):
+// the font, the theme (its palette, and its colours by name), and the
+// spacing; pixels a point, and pixels a window coordinate.
+struct TabLooks {
+    Font* font = nullptr;
+    const Theme* theme = nullptr;
+    const ThemeColors* colours = nullptr;
+    u64 theme_gen = 0;  // counts up each time the theme's colours change
+    float scale = 1, density = 1;
+    Look look;
+};
+
 // An ink and a face, by what the text is for.
 struct Ink {
     u32 ink = 0, style = 0;

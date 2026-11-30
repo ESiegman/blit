@@ -885,7 +885,7 @@ void WaveTabs::sync(std::span<WaveView* const> all) {
 
 void WaveTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
     Impl& m = *impl_;
-    const Looks lk = m.host.looks();
+    const TabLooks lk = m.host.looks();
     Font& font = *lk.font;
     const Theme& theme = *lk.theme;
     // The colours rows can be given, the theme's of those names; and the
@@ -937,7 +937,7 @@ void WaveTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
 }
 
 void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& fd, std::vector<WaveTileJob>& want, std::vector<WaveTileJob>& later) {
-    const Looks lk = host.looks();
+    const TabLooks lk = host.looks();
     Font& font = *lk.font;
     const Theme& theme = *lk.theme;
     const int cw = font.cell_w(), ch = font.cell_h();
@@ -953,7 +953,7 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
     const int pad_x = (w - static_cast<int>(cols) * cw) / 2, pad_y = (h - static_cast<int>(rows) * ch) / 2;
     v.pad_x = pad_x, v.pad_y = pad_y, v.cols = cols;
     // Columns: names, values at the cursor, then the traces to the right edge.
-    const u32 edge = static_cast<u32>(std::max(1, (lk.edge - pad_x + cw - 1) / cw));
+    const u32 edge = static_cast<u32>(std::max(1, (lk.look.edge - pad_x + cw - 1) / cw));
     v.name_cols = std::clamp<u32>(cols / 5, 12, 40);
     v.value_cols = std::clamp<u32>(cols / 9, 8, 24);
     v.trace_col = edge + v.name_cols + 1 + v.value_cols + 1;
@@ -1727,7 +1727,7 @@ WaveTabs::Key WaveTabs::key(WaveView& v, const SDL_KeyboardEvent& k, bool modal)
 
 void WaveTabs::wheel(WaveView& v, const SDL_MouseWheelEvent& e, float mx, SDL_Keymod mod) {
     if (!v.started) return;
-    const Looks lk = impl_->host.looks();
+    const TabLooks lk = impl_->host.looks();
     const int ch = lk.font->cell_h();
     const bool precise = e.y != std::floor(e.y) || e.x != std::floor(e.x);
     if (mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL)) {  // zoomed about the mouse

@@ -18,29 +18,17 @@
 #include <vector>
 
 #include "common.hpp"
+#include "look.hpp"
 
 namespace blit {
 
-class Font;
 class Renderer;
 struct FrameDesc;
 struct TextPlace;
-struct Theme;
-struct ThemeColors;
 struct WaveView;
 
 class WaveTabs {
 public:
-    // How the tabs are drawn: the font, the theme (its palette, and its
-    // colours by name, which rows are given), and the spacing.
-    struct Looks {
-        Font* font = nullptr;
-        const Theme* theme = nullptr;
-        const ThemeColors* colours = nullptr;
-        u64 theme_gen = 0;  // counts up each time the theme's colours change
-        float scale = 1;    // pixels per point
-        int edge = 0;       // from a tab's edge to its text, in pixels
-    };
     struct Settings {
         u64 most = 0;         // the memory a dump's lanes may take
         u64 remote_most = 0;  // a dump on another machine fetched up to this
@@ -48,7 +36,7 @@ public:
     };
     struct Host {
         virtual ~Host() = default;
-        virtual Looks looks() = 0;
+        virtual TabLooks looks() = 0;
         virtual Settings settings() = 0;
         virtual bool window_shown() = 0;  // (what changed on disk is read only for a tab on show in a window that is)
         // The folder watched ("" none), and a file in it heard as it is written.
