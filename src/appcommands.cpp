@@ -18,6 +18,7 @@
 #include "look.hpp"
 #include "regex.hpp"
 #include "remote.hpp"
+#include "wavetabs.hpp"
 
 namespace blit {
 
@@ -455,8 +456,8 @@ void App::commands_create() {
     own("Show or hide inline performance labels", {}, [this] { prof_toggle_labels(); });
     sent("Zoom the flame graph into the chosen function", {key(SDLK_SPACE)});
     sent("Zoom the flame graph out", {key(SDLK_ESCAPE)});
-    // The wave tab's (its keys are its own there: appwave.cpp).
-    for (int i = 0; const WaveCommand& w : wave_commands())
+    // The wave tab's (its keys are its own there: wavetabs.cpp).
+    for (int i = 0; const WaveTabs::Command& w : WaveTabs::commands())
         c.push_back({w.title, w.key ? std::vector<Chord>{key(w.key, w.shift ? kS : 0)} : std::vector<Chord>{}, false, [this, at = i++] { wave_run(at); }, true});
     // Git.
     git("Git: Commit", "commit");

@@ -1,5 +1,5 @@
 #pragma once
-// What the wave tab lists and how (appwave.cpp): its rows (signals of a
+// What the wave tab lists and how (wavetabs.cpp): its rows (signals of a
 // dump, groups of them, a bus opened into its bits), each value written in
 // the row's radix, and the view as it is kept beside the project
 // (.blit/waves/<dump>.json): rows by hierarchical path, radix, groups,

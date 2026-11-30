@@ -1,5 +1,5 @@
 #pragma once
-// The wave tab's lanes as pictures (appwave.cpp places them as PictureDraws):
+// The wave tab's lanes as pictures (wavetabs.cpp places them as PictureDraws):
 // tiles of kWaveTile device pixels across and a block of rows down, each a
 // stretch of time at one zoom, painted from the lanes (timeline.hpp) on two
 // to four workers with raster.hpp, and the same pixels on every system.

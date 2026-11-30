@@ -24,6 +24,14 @@ extern char** environ;
 
 namespace blit {
 
+std::string parent_of(const std::string& path) {
+    std::string host, there;
+    if (split_remote(path, &host, &there)) return remote_path(host, parent_of(there));  // (another machine's: its parent there)
+    const size_t slash = path.find_last_of("/\\");
+    if (slash == std::string::npos) return ".";
+    return slash == 0 ? "/" : path.substr(0, slash);
+}
+
 std::vector<FsEntry> fs_list(const std::string& dir) {
     std::vector<FsEntry> out;
     if (is_remote(dir)) {

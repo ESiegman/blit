@@ -1,4 +1,4 @@
-"""The wave tab (src/appwave.cpp, waveview.cpp, wavetile.cpp): a .vcd opened
+"""The wave tab (src/wavetabs.cpp, appwave.cpp, waveview.cpp, wavetile.cpp): a .vcd opened
 shows its waves, not its text. On the real dumps in tests/wave (Icarus,
 Verilator, pyvcd; tests/wave/*.txt say what made each): the rows a dump
 starts with, values at the cursor in each radix (names given to values,

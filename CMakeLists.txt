@@ -360,10 +360,11 @@ target_sources(blit PRIVATE src/forward.cpp src/appforward.cpp)
 target_sources(blit PRIVATE src/flash.cpp src/appflash.cpp src/boards.cpp src/boarddebug.cpp src/appcapture.cpp src/buildsdk.cpp src/appfirmware.cpp)
 # Crash dumps in a run's output, decoded against its ELF.
 target_sources(blit PRIVATE src/appcrash.cpp)
-# The wave tab: a dump's rows and their values (waveview.cpp), and its lanes
-# in tiles and the workers that paint them (wavetile.cpp: the same pixels on
-# every system, as the diagrams' below).
-target_sources(blit PRIVATE src/appwave.cpp src/waveview.cpp src/wavetile.cpp)
+# The wave tab: its views (wavetabs.cpp; in the app, appwave.cpp), a dump's
+# rows and their values (waveview.cpp), and its lanes in tiles and the
+# workers that paint them (wavetile.cpp: the same pixels on every system, as
+# the diagrams' below).
+target_sources(blit PRIVATE src/appwave.cpp src/wavetabs.cpp src/waveview.cpp src/wavetile.cpp)
 # Simulation runs: which simulator a task runs, and the dump a run wrote,
 # opened in the wave tab as it ends.
 target_sources(blit PRIVATE src/simrun.cpp src/appsim.cpp)

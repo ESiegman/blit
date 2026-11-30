@@ -18,8 +18,9 @@
 #include "qos.hpp"
 #include "remote.hpp"
 #include "serialtab.hpp"
-#include "wave.hpp"
 #include "wake.hpp"
+#include "wave.hpp"
+#include "wavetabs.hpp"
 
 namespace blit {
 
@@ -213,7 +214,7 @@ void App::remote_start() {
                 const std::stop_callback quitting(stop, [halt]() mutable { halt.request_stop(); });
                 // (A .csv whose first line is an ILA capture's opens as its waves: its first
                 // bytes asked for alone, and the wave tab fetches the rest.)
-                if (std::string head; !j.reload && !j.compare && App::is_csv_path(j.path) &&
+                if (std::string head; !j.reload && !j.compare && WaveTabs::is_csv_path(j.path) &&
                                       r->fetch(there, 0, kDumpHead, kDumpHead, &head, halt.get_token()) == 0 && dump_kind(head) == DumpKind::kIlaCsv)
                     d.status = kCapture;
                 else

@@ -16,14 +16,6 @@
 
 namespace blit {
 
-std::string parent_of(const std::string& path) {
-    std::string host, there;
-    if (split_remote(path, &host, &there)) return remote_path(host, parent_of(there));  // (another machine's: its parent there)
-    const size_t slash = path.find_last_of("/\\");
-    if (slash == std::string::npos) return ".";
-    return slash == 0 ? "/" : path.substr(0, slash);
-}
-
 std::string full_path(const std::string& path) {
     if (path.empty()) return {};
     if (path[0] == '/' || is_remote(path)) return path;

@@ -17,6 +17,8 @@ struct FsEntry {
     bool dir = false;
 };
 
+// A path's folder (another machine's: its folder there).
+std::string parent_of(const std::string& path);
 // The folder's entries, sorted by name (none if it cannot be read).
 std::vector<FsEntry> fs_list(const std::string& dir);
 // 0: nothing there, 1: a file, 2: a folder.

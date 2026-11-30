@@ -20,6 +20,7 @@
 #include "editor.hpp"
 #include "folds.hpp"
 #include "font.hpp"
+#include "fsio.hpp"
 #include "git.hpp"
 #include "grammars.hpp"
 #include "instance.hpp"
@@ -77,8 +78,7 @@ inline constexpr SDL_Keymod kWordMod = SDL_KMOD_CTRL;
 // (README.md, "Keys without Cmd"; vim_owns_key() in appvim.cpp).
 inline constexpr bool kCtrlShared = kPrimaryMod == SDL_KMOD_CTRL;
 
-// A path's folder, and a path made whole (from the current directory).
-std::string parent_of(const std::string& path);
+// A path made whole (from the current directory); its folder is parent_of (fsio.hpp).
 std::string full_path(const std::string& path);
 // A language's name as people write it: "C++" for "cpp", or what its
 // grammar in `own` (the settings) names it (appstatus.cpp).
@@ -131,7 +131,7 @@ struct RebaseView;   // an interactive rebase's tab (appgit.cpp)
 struct SettingsView;  // the settings screen's tab (appsettings.cpp)
 struct ImageView;    // an image file's tab (appimage.cpp)
 struct PdfView;      // a PDF's tab (apppdf.cpp)
-struct WaveView;     // a dump's waves' tab (appwave.cpp)
+struct WaveView;     // a dump's waves' tab (wavetabs.cpp)
 struct RemoteEntry;  // a folder's entry on another machine (remote.hpp)
 struct ProbeRow;     // a row of the probe picker (probes.hpp)
 struct BoardDebug;   // what a board's debug preset starts (boarddebug.hpp)
@@ -279,7 +279,7 @@ struct Doc {
     signed char wrap_choice = -1;  // its own soft wrap (Toggle soft wrap): 1 on, 0 off, -1 as the settings say
     std::shared_ptr<ImageView> image;  // an image file's tab: drawn over it too (appimage.cpp)
     std::shared_ptr<PdfView> pdf;      // a PDF's tab: drawn over it too (apppdf.cpp)
-    std::shared_ptr<WaveView> wave;    // a dump's waves' tab: drawn over it too (appwave.cpp)
+    std::shared_ptr<WaveView> wave;    // a dump's waves' tab: drawn over it too (wavetabs.hpp)
     bool term_closed = false;        // (its program has ended, and that has been seen to)
     std::unique_ptr<Highlights> marks;
 
@@ -1202,17 +1202,10 @@ private:
     bool pdf_text(const char* text);  // a password typed, or what to find
     void pdf_find(Doc& doc);
     void pdf_copy(Doc& doc);
-    // Waves (appwave.cpp): a dump in a tab of its own, read on a thread of
-    // its own, its lanes painted in tiles on workers; its keys are commands.
+    // Waves (appwave.cpp): a dump in a tab of its own (wavetabs.hpp: what
+    // it shows and is asked); Waves lends it the app's services.
     struct Waves;
-    struct WaveCommand {
-        const char* title;
-        SDL_Keycode key;  // (0: none of one key)
-        bool shift;
-    };
-    static std::span<const WaveCommand> wave_commands();
-    static bool is_wave_path(std::string_view path);
-    static bool is_csv_path(std::string_view path);
+    std::vector<WaveView*> wave_views(bool front) const;  // in their tabs' order (front: those in front of their splits)
     // A dump in a tab of its own: after the one in front, or (`in`) in place
     // of tab `at` there (another machine's .csv found to be an ILA capture).
     bool wave_open(const std::string& full, Pane* in = nullptr, size_t at = 0);
@@ -1225,12 +1218,7 @@ private:
     bool wave_mouse_down(const SDL_MouseButtonEvent& b);
     bool wave_mouse_motion(const SDL_MouseMotionEvent& m);
     void wave_mouse_up();
-    void wave_run(int index);  // wave_commands()[index]
-    void wave_act(int act);
-    void wave_add(WaveView& v, u32 var);
-    void wave_mark(WaveView& v, char letter, bool go);
-    void wave_format(WaveView& v, bool names, const std::string& text);
-    void wave_colour(WaveView& v, u8 colour);
+    void wave_run(int index);  // WaveTabs::commands()[index], on the tab in front
     bool waves_busy() const;
     void wave_wait(bool rows = false);
     std::string wave_dump(std::string_view what);
@@ -1242,7 +1230,6 @@ private:
     // again or read on, once its tab is on show; one shown or read again
     // for a run that ended (appsim.cpp).
     void wave_recheck();
-    void wave_again(WaveView& v, bool whole);
     void wave_show(const std::string& full, bool front, bool again);
     std::string wave_frames(int ms);  // (the tests: frames drawn while the main loop runs)
     bool wave_until(const std::string& path);  // (the tests: the main loop run until a writer is done, and settled)
