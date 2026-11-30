@@ -24,6 +24,7 @@
 #include "font.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
+#include "gitpanel.hpp"
 #include "grammars.hpp"
 #include "instance.hpp"
 #include "keymap.hpp"
@@ -1660,7 +1661,7 @@ private:
     std::string vim_line_dump() const;
 
     // Git (appgit.cpp).
-    struct GitUi;
+    struct GitUi;  // (gitpanel.hpp: the Git tab and what git says; GitUi lends it the app's services, and has the marks in the text)
     void git_create();
     void git_follow();
     void sync_git();
