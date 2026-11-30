@@ -18,6 +18,8 @@
 #include <deque>
 #include <filesystem>
 #include <format>
+#include <map>
+#include <unordered_map>
 
 #include "json.hpp"
 #include "missing.hpp"
@@ -1168,6 +1170,75 @@ std::string alloc_library(std::string* err) {
 #endif
 }
 
+// perf script's source lines that perf left as "module[offset]" (perf 7.3.6
+// gives no file and line where 7.3.4 did, built as Arch builds it) found by
+// addr2line, on the machine the modules are on, and put in their place as
+// "file:line"; those it does not know (no debug information) left as they
+// are. A perf that finds them itself leaves none such: then nothing is run.
+std::string perf_lines_found(std::string text, const std::shared_ptr<Remote>& remote) {
+    struct Spot {
+        size_t at, len;  // (the source line's place in text)
+        u64 offset;
+    };
+    std::map<std::string, std::vector<Spot>> by_module;
+    std::string_view module;  // (the last frame's)
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string::npos) nl = text.size();
+        const std::string_view line = std::string_view(text).substr(at, nl - at);
+        const std::string_view t = trim(line);
+        if (line.starts_with('\t') || line.starts_with("   ")) {  // a frame: "ip symbol (module)"
+            module = {};
+            if (t.ends_with(')')) {
+                const size_t open = t.rfind(" (");
+                if (open != std::string_view::npos && t.size() > open + 3 && t[open + 2] == '/') module = t.substr(open + 2, t.size() - open - 3);
+            }
+        } else if (line.starts_with("  ") && t.ends_with(']') && !module.empty()) {  // its source line, as "name[offset]"
+            const size_t open = t.rfind('[');
+            u64 off = 0;
+            const std::string_view hex = t.substr(open + 1, t.size() - open - 2);
+            if (open != std::string_view::npos && open > 0 && !hex.empty() && std::from_chars(hex.data(), hex.data() + hex.size(), off, 16).ec == std::errc() &&
+                t.substr(0, open) == base_name(module))
+                by_module[std::string(module)].push_back({at, line.size(), off});
+        }
+        at = nl + 1;
+    }
+    if (by_module.empty()) return text;
+    std::vector<std::pair<Spot, std::string>> found;
+    for (auto& [mod, spots] : by_module) {
+        std::vector<u64> offsets;
+        for (const Spot& sp : spots) offsets.push_back(sp.offset);
+        std::ranges::sort(offsets);
+        offsets.erase(std::unique(offsets.begin(), offsets.end()), offsets.end());
+        std::unordered_map<u64, std::string> where;
+        for (size_t from = 0; from < offsets.size(); from += 400) {
+            const size_t to = std::min(offsets.size(), from + 400);
+            std::vector<std::string> argv{"addr2line", "-e", mod};
+            for (size_t k = from; k < to; ++k) argv.push_back(std::format("0x{:x}", offsets[k]));
+            Run r;
+            std::string said, ignore;
+            if (!start(remote, argv, "", &r, &ignore)) return text;  // (no addr2line there: as perf gave them)
+            finish(r, &said, &ignore);
+            size_t k = from;
+            for (size_t a = 0; a < said.size() && k < to; ++k) {
+                size_t e = said.find('\n', a);
+                if (e == std::string::npos) e = said.size();
+                std::string_view l = std::string_view(said).substr(a, e - a);
+                if (const size_t d = l.find(" (discriminator"); d != std::string_view::npos) l = l.substr(0, d);
+                std::string_view file;
+                u32 n = 0;
+                if (!l.starts_with("??") && split_srcline(l, &file, &n) && n > 0) where[offsets[k]] = std::string(l);
+                a = e + 1;
+            }
+        }
+        for (const Spot& sp : spots)
+            if (auto it = where.find(sp.offset); it != where.end()) found.push_back({sp, "  " + it->second});
+    }
+    std::ranges::sort(found, [](const auto& a, const auto& b) { return a.first.at > b.first.at; });  // (from the end: the places before stay where they are)
+    for (const auto& [sp, l] : found) text.replace(sp.at, sp.len, l);
+    return text;
+}
+
 // The sampler's addresses named, with their source lines: by atos on a Mac
 // (an image's addresses at a time, with its base), by addr2line elsewhere.
 // The system's own images are left to the names dladdr gave. (`missing`:
@@ -1405,6 +1476,31 @@ struct ProfileJob::Impl {
             p->when = when;
         }
 
+        // What perf may record there for a user who is not root, as
+        // kernel.perf_event_paranoid says: at 2 (most systems' own) their own
+        // programs in user space, which is what a time or memory profile
+        // records; at 3 and 4 (Debian's and Ubuntu's) nothing; a waiting
+        // profile reads the scheduler's events, which need 1 or lower.
+        if (tool == "perf") {
+            std::string setting = "/proc/sys/kernel/perf_event_paranoid";
+            if (const char* f = std::getenv("BLIT_PERF_PARANOID"); f && *f) setting = f;  // (the tests: a file standing in for it, as BLIT_USB_ROOT for sysfs)
+            Run pr;
+            std::string out, ignore;
+            if (start(remote, {"/bin/sh", "-c", "cat \"$1\" 2>/dev/null; id -u", "sh", setting}, "", &pr, &ignore) && finish(pr, &out, &ignore) == 0) {
+                const size_t nl = out.find('\n');
+                const bool known = nl != std::string::npos && nl > 0;
+                const int level = known ? std::atoi(out.c_str()) : 0, uid = known ? std::atoi(out.c_str() + nl + 1) : 0;
+                const int most = req.kind == ProfileRequest::kWaiting ? 1 : 2;
+                if (known && uid != 0 && level > most) {
+                    const std::string set = " (sudo sysctl kernel.perf_event_paranoid=" + std::to_string(most) + ", and a file in /etc/sysctl.d to keep it)";
+                    if (req.kind == ProfileRequest::kWaiting)
+                        return fail("A waiting profile needs kernel.perf_event_paranoid at 1 or lower, and it is " + std::to_string(level) + " on " + machine_name(host) + set);
+                    return fail("perf may not record a user's programs on " + machine_name(host) + ": kernel.perf_event_paranoid is " + std::to_string(level) +
+                                " there, and 2 or lower lets it" + set);
+                }
+            }
+        }
+
         // A folder for what is recorded.
         std::string dir;
         if (remote) {
@@ -1441,10 +1537,12 @@ struct ProfileJob::Impl {
         if (tool == "perf") {
             // Time: samples at a frequency. Memory: every page fault (where
             // memory is first touched). Waiting: every context switch, and
-            // the switches themselves (when each thread ran again).
-            if (req.kind == ProfileRequest::kMemory) argv = {"perf", "record", "-e", "page-faults", "-c", "1", "-g", "--user-callchains", "-o", dir + "/perf.data"};
+            // the switches themselves (when each thread ran again). Time and
+            // memory in user space only (--all-user): the program's own, and
+            // all that a user may record at kernel.perf_event_paranoid 2.
+            if (req.kind == ProfileRequest::kMemory) argv = {"perf", "record", "-e", "page-faults", "-c", "1", "--all-user", "-g", "--user-callchains", "-o", dir + "/perf.data"};
             else if (req.kind == ProfileRequest::kWaiting) argv = {"perf", "record", "-e", "context-switches", "-c", "1", "--switch-events", "-g", "--user-callchains", "-o", dir + "/perf.data"};
-            else argv = {"perf", "record", "-F", freq, "-g", "--user-callchains", "-o", dir + "/perf.data"};
+            else argv = {"perf", "record", "-F", freq, "--all-user", "-g", "--user-callchains", "-o", dir + "/perf.data"};
             if (req.dwarf) argv.insert(std::ranges::find(argv, std::string("-g")), {"--call-graph", "dwarf"});
 
         } else {
@@ -1471,7 +1569,7 @@ struct ProfileJob::Impl {
         argv.push_back(there);
         argv.insert(argv.end(), req.args.begin(), req.args.end());
         std::string output, rec_err;
-        for (int attempt = 0; attempt < 2; ++attempt) {
+        for (int attempt = 0; attempt < 3; ++attempt) {
             Run r;
             std::string err;
             if (!start(remote, argv, cwd, &r, &err)) {
@@ -1495,11 +1593,15 @@ struct ProfileJob::Impl {
                 std::lock_guard lock(mu);
                 recording = false;
             }
-            // An older perf has no --user-callchains: once more without it.
-            if (tool == "perf" && attempt == 0 && rec_err.find("user-callchains") != std::string::npos) {
-                std::erase(argv, std::string("--user-callchains"));
-                continue;
-            }
+            // An older perf has no --user-callchains, or no --all-user: once
+            // more without the one it does not know.
+            bool again = false;
+            for (const char* option : {"--user-callchains", "--all-user"})
+                if (tool == "perf" && rec_err.find(option + 2) != std::string::npos && std::ranges::find(argv, std::string(option)) != argv.end()) {
+                    std::erase(argv, std::string(option));
+                    again = true;
+                }
+            if (again) continue;
             if (code == 127 || (code < 0 && rec_err.empty())) {
                 clean();
                 return fail(code < 0 ? remote_error(req.program) : tool + " is not installed" + where);
@@ -1559,6 +1661,7 @@ struct ProfileJob::Impl {
             const std::string why = last_line(rec_err.empty() ? err : rec_err);
             return fail(tool + " could not record it" + (why.empty() ? std::string() : ": " + why));
         }
+        if (tool == "perf") text = perf_lines_found(std::move(text), remote);
         const std::string prefix = host.empty() ? std::string() : remote_prefix(host);
         std::string perr;
         bool ok;

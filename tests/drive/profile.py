@@ -125,6 +125,47 @@ def test_waiting(t):
     t.check("a waiting profile: where the threads waited", got, "1 profiles; memwait (waiting) by %s, 2 thread, over 10%%: (system calls); tab: zoom all" % t.prof)
 
 
+def test_what_perf_may_record(t):
+    # What perf may record for a user, as kernel.perf_event_paranoid says
+    # (a file stands in for it, BLIT_PERF_PARANOID): at 2, most systems' own,
+    # a time profile records (user space only: --all-user), and a waiting
+    # profile, which reads the scheduler's events, says it needs 1; at 4
+    # (Ubuntu's; Debian's 3 alike) nothing is recorded, and that is said,
+    # here and on another machine, with the setting that lets it.
+    if t.mac:
+        t.skip("perf is Linux's (Instruments needs no such setting)")
+    setup(t, "spin", there=True)
+    here = t.path("here")
+    t.write("level2", "2\n")
+    t.write("level4", "4\n")
+    level = lambda n: {"BLIT_PERF_PARANOID": t.path("level%d" % n)}
+
+    def said(script, n):
+        out = t.once(script, size="1600x900", env=level(n))
+        return " ;; ".join(l.replace(t.dir, "@") for l in out if l.startswith("blit: ") and "perf_event_paranoid" in l or l.startswith("1 profiles"))
+
+    got = said("prof:program=%s/spin;prof:args=40;profrecord;profwait;frame;profdump" % here, 2)
+    t.check("at 2: a time profile recorded, the user's own program", re.sub(r";.*", "", got), "1 profiles")
+    got = said("prof:program=%s/spin;prof:args=waiting;prof:kind=waiting;profrecord;profwait;frame;profdump" % here, 2)
+    t.check(
+        "at 2: a waiting profile says what it needs, and how",
+        got,
+        "blit: Profiling failed: A waiting profile needs kernel.perf_event_paranoid at 1 or lower, and it is 2 on this machine (sudo sysctl kernel.perf_event_paranoid=1, and a file in /etc/sysctl.d to keep it)",
+    )
+    got = said("prof:program=%s/spin;prof:args=40;profrecord;profwait;frame;profdump" % here, 4)
+    t.check(
+        "at 4: nothing recorded, and why",
+        got,
+        "blit: Profiling failed: perf may not record a user's programs on this machine: kernel.perf_event_paranoid is 4 there, and 2 or lower lets it (sudo sysctl kernel.perf_event_paranoid=2, and a file in /etc/sysctl.d to keep it)",
+    )
+    got = said("prof:program=ssh://box%s/spin;prof:args=40;profrecord;profwait;frame;profdump" % t.path("there"), 4)
+    t.check(
+        "at 4 on another machine: that machine named",
+        got,
+        "blit: Profiling failed: perf may not record a user's programs on box: kernel.perf_event_paranoid is 4 there, and 2 or lower lets it (sudo sysctl kernel.perf_event_paranoid=2, and a file in /etc/sysctl.d to keep it)",
+    )
+
+
 def test_a_graph_per_thread_kept(t):
     # A graph per thread: the Profile tab lists the threads of the profile shown
     # (All threads, then the heaviest first), and the graph is of the one chosen.
