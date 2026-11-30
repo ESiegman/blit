@@ -291,7 +291,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             // one a file or folder opened could not be reached on), and how
             // its connection is.
             {
-                const std::string& own = d.term ? term_folder(*d.term) : ed.path;
+                const std::string& own = d.term ? TermTabs::folder(*d.term) : ed.path;
                 std::string host, there;
                 if (split_remote(own, &host, &there) || (own.empty() && ((root && split_remote(*root, &host, &there)) || !(host = remote_unreached()).empty()))) {
                     std::shared_ptr<Remote> r;

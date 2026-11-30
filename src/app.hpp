@@ -31,6 +31,7 @@
 #include "picturestore.hpp"
 #include "project.hpp"
 #include "render.hpp"
+#include "termtabs.hpp"
 #include "syntax.hpp"
 #include "vim.hpp"
 #include "watch.hpp"
@@ -91,25 +92,8 @@ struct PyFound {
 struct Profile;      // (profile.hpp)
 struct ProfileFunc;
 struct ProfView;     // a profile's tab (appprofile.cpp)
-struct TermView;     // a terminal's tab (appterm.cpp)
+struct TermView;     // a terminal's tab (termtabs.cpp)
 struct CrashOptions; // what a run's crash dumps are decoded with (crashscan.hpp)
-// A terminal's stored lines (its history and its screen) as text, a line
-// as the program wrote it (the rows a wrap made joined again): where each
-// row starts in it, the first row's number (as the terminal counts its
-// lines: it stays as lines go off the top), the row below the view, and
-// what they were taken from (appterm.cpp).
-struct TermLines {
-    std::string text;
-    std::vector<u64> rows;
-    u64 first = 0, below = 0, gen = ~0ull;
-    u32 cols = 0;
-    bool alt = false;
-};
-// A match lit in a terminal's view: on a row of it, columns [col0, col1).
-struct TermLit {
-    u32 row = 0, col0 = 0, col1 = 0;
-    bool chosen = false;
-};
 struct MdView;       // a Markdown preview's tab (appmarkdown.cpp)
 struct AsmTab;       // a file's assembly's tab (appasm.cpp)
 struct NotebookTab;  // a Jupyter notebook's tab (appnotebook.cpp)
@@ -1165,7 +1149,12 @@ private:
     std::string wave_frames(int ms);  // (the tests: frames drawn while the main loop runs)
     bool wave_until(const std::string& path);  // (the tests: the main loop run until a writer is done, and settled)
 
-    // Terminals (appterm.cpp): a tab running a shell, here or on another machine.
+    // Terminals (appterm.cpp): a tab running a shell, here or on another
+    // machine (termtabs.hpp: what they show and are asked; Terms lends them
+    // the app's services).
+    struct Terms;
+    Terms& terms();
+    std::vector<TermView*> term_views() const;  // those in front of their splits
     // A terminal tab in dir (the working folder when none): a login shell, or
     // `command` run by sh, whose tab stays when it ends and says how (and
     // keeps `title`). Its document's id; 0 if it could not start.
@@ -1186,6 +1175,7 @@ private:
     // `crash` says); a tab's, if it is one; every one, hidden ones too; and
     // bytes to a terminal's program, as typed.
     u64 term_open_serial(const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash);
+    u64 term_put_monitor(std::shared_ptr<TermView> v, const std::string& title, bool focus);  // (in the terminals' split)
     std::shared_ptr<SerialTab> term_serial(const Doc& d);
     std::vector<std::pair<Doc*, std::shared_ptr<SerialTab>>> term_serials();
     void term_send(const Doc& d, std::string_view bytes);
@@ -1296,7 +1286,6 @@ private:
     static std::string python_named(const std::string& python, const std::string& root);  // (as a message names it)
     TermView* py_console(bool keyboard);
     void py_send(std::string code);
-    void py_flush(TermView& v);
     void py_send_lines();
     // Jupyter notebooks (appnotebook.cpp).
     bool nb_load(Doc& d);
@@ -1349,16 +1338,11 @@ private:
     void dock_hide();
     bool term_may_close(size_t i);  // the tab's program still running: asked first (false: the user said no)
     size_t term_busy_count();       // programs still running in terminals, hidden ones too
-    static const std::string& term_folder(const TermView& v);  // where it was started (ssh://host/... there)
     void term_sync();
     void term_layout(FrameDesc& fd);
-    void term_pictures(FrameDesc& fd, TermView& v, int x, int y, int w, int h);
-    void term_copy(TermView& v);
-    void term_paste(TermView& v);
     bool term_key(const SDL_KeyboardEvent& k);
     bool term_text(const char* text);
-    bool term_hit(int px, int py, Pane** pane, u64* line, u32* col);
-    bool term_mouse_cell(struct TermView& v, int px, int py, u32* row, u32* col);
+    bool term_hit(int px, int py, Pane** pane);
     bool term_mouse_down(const SDL_MouseButtonEvent& b);
     bool term_mouse_motion(const SDL_MouseMotionEvent& m);
     void term_mouse_up();
@@ -1374,7 +1358,6 @@ private:
     bool term_lines(const Doc& d, TermLines* out);
     void term_view_line(const Doc& d, u64 line);
     void term_lines_tab();
-    bool term_go_place(TermView& v, u64 line, u32 col);  // Cmd+click: the path:line there opened
     bool term_click_text(const std::string& text);       // (tests) Cmd+click on this text in a terminal on show
     void term_end();
 
@@ -1932,6 +1915,7 @@ private:
     std::vector<std::unique_ptr<Pane>> panes_;
     std::unique_ptr<SplitNode> split_;
     std::shared_ptr<TermDock> dock_;  // (after panes_: a hidden terminals' split goes first)
+    std::shared_ptr<Terms> terms_;    // (made the first time)
     Pane* pane_ = nullptr;
     u64 next_doc_id_ = 1, next_pane_id_ = 1;
     Lsp lsp_;

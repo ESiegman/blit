@@ -1,0 +1,206 @@
+#pragma once
+// The terminal tabs: each a program under a pseudo-terminal (or on another
+// machine through blit's agent, or a serial port's device, or a board's
+// stream), its screen, and how it is drawn and typed into (termtabs.cpp).
+// This is what they show and what they are asked; the app around them
+// (appterm.cpp) has the tabs, the splits (the terminals' split along the
+// bottom among them), the Python console's tab, the main loop, and takes
+// what they have to say (sync) to the build and the Problems tab. It is
+// the Host: what they ask of it.
+//
+// A tab's view (TermView) is the app's to keep, with its tab; it is opaque
+// to it, and given back here to be drawn and asked. What a program writes
+// wakes the main loop as Wake::kTerm.
+#include <SDL3/SDL.h>
+
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "buildscan.hpp"
+#include "common.hpp"
+#include "crashscan.hpp"
+#include "look.hpp"
+
+namespace blit {
+
+class LinkTab;
+class Renderer;
+class SerialTab;
+class StreamTab;
+enum class SerialReturn : u8;
+struct BuildMatchers;
+struct FrameDesc;
+struct LinkSpec;
+struct SerialConfig;
+struct SerialPortId;
+struct TermView;
+
+// A terminal's stored lines (its history and its screen) as text, a line
+// as the program wrote it (the rows a wrap made joined again): where each
+// row starts in it, the first row's number (as the terminal counts its
+// lines: it stays as lines go off the top), the row below the view, and
+// what they were taken from (TermTabs::lines).
+struct TermLines {
+    std::string text;
+    std::vector<u64> rows;
+    u64 first = 0, below = 0, gen = ~0ull;
+    u32 cols = 0;
+    bool alt = false;
+};
+// A match lit in a terminal's view: on a row of it, columns [col0, col1).
+struct TermLit {
+    u32 row = 0, col0 = 0, col1 = 0;
+    bool chosen = false;
+};
+
+class TermTabs {
+public:
+    struct Host {
+        virtual ~Host() = default;
+        virtual TabLooks looks() = 0;
+        // The system's clipboard: false where there is none (a scripted run
+        // has its own, here).
+        virtual bool clipboard_set(const std::string& text) = 0;
+        virtual bool clipboard_get(std::string* text) = 0;
+        // A search's matches lit in tab `doc` (0: none), and those in its
+        // view's rows (first: the line at its top, counted as the search does).
+        virtual u64 find_key(u64 doc) = 0;
+        virtual void find_lit(u64 doc, u64 first, u32 rows, u32 cols, bool alt, std::vector<TermLit>* out) = 0;
+        // Cmd+click on a place a program printed: a file opened there; a
+        // time, the wave tab's cursor there (while one is open).
+        virtual void go_to(const std::string& path, u32 line, u32 col) = 0;
+        virtual bool waves_open() = 0;
+        virtual bool go_to_time(const TextPlace& time) = 0;
+    };
+
+    TermTabs(Host& host, Renderer& gpu);
+    TermTabs(const TermTabs&) = delete;
+    TermTabs& operator=(const TermTabs&) = delete;
+
+    // A terminal's grid in a pane's text area w x h (pixels), with half a
+    // cell at each side; false (and the sizes untouched) when the area is
+    // too small to hold one.
+    static bool grid(int w, int h, int cw, int ch, u32* cols, u32* rows);
+
+    // What a new terminal runs, where, and how large it starts.
+    struct Start {
+        std::string dir;           // the folder (ssh://host/... for one on another machine)
+        std::string command;       // a command's (a build's): run by the user's shell, its tab kept when it ends; none, a login shell
+        std::string title;         // its name, whatever its program calls itself
+        std::string hint;          // shown dimmed on its first line
+        bool console = false;      // the Python console's
+        std::shared_ptr<const BuildMatchers> matchers;  // (a command's output read for problems with these,)
+        const CrashOptions* crash = nullptr;            // (and for crash dumps, decoded so)
+        u32 cols = 80, rows = 24;
+    };
+    // Started: here, a pty and its program now; there, on the reader's
+    // thread. Null, and why, if it could not start.
+    std::shared_ptr<TermView> open(const Start& s, std::string* why);
+    // A serial monitor's (serialtab.hpp), and a board's stream's (linktab.hpp),
+    // started from `dir` (where Cmd+click on a place it prints looks).
+    std::shared_ptr<TermView> open_serial(const std::string& dir, const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash);
+    std::shared_ptr<TermView> open_link(const std::string& dir, LinkSpec spec, SerialReturn ret, const CrashOptions& crash);
+
+    static void set_doc(TermView& v, u64 doc);  // its tab's id (once it has a tab)
+
+    // What it is.
+    static const std::string& folder(const TermView& v);  // where it was started (ssh://host/... there)
+    static const std::string& host(const TermView& v);    // the machine it runs on ("": this one)
+    static std::shared_ptr<SerialTab> serial(const TermView& v);
+    static std::shared_ptr<LinkTab> link(const TermView& v);
+    static std::shared_ptr<StreamTab> stream(const TermView& v);
+    static bool keep(const TermView& v);     // a command's: kept when it ends
+    static bool python(const TermView& v);   // the Python console's
+    static bool ended(const TermView& v);
+    static bool lasting(const TermView& v);  // run by an agent that keeps it running when blit goes
+    // Whether it runs something besides its shell, and what, in words (a
+    // build's command; the program in the foreground of a shell here).
+    static bool busy_with(const TermView& v, std::string* what);
+    static i64 pid(const TermView& v);  // its program's process here, while it runs (0: there, ended)
+    static std::string tty(const TermView& v);
+
+    // What it is asked.
+    void send(TermView& v, std::string_view bytes);  // bytes to its program, as typed (the view back at the screen)
+    void stop(TermView& v, bool hard);               // its program ended (hard: killed), its tab and text kept
+    void python_code(TermView& v, const std::string& code);  // code to the console, as a paste, and run (kept until it can take one)
+
+    // What it has to say since it was last asked: a monitor's news, its
+    // name, the problems and crashes a command's output showed, the test
+    // results and how it came out, how far it has got, and its end.
+    struct News {
+        bool monitor = false;  // (a serial port's or a board's stream's: news, title and crashes)
+        std::vector<std::pair<std::string, int>> notices;
+        std::string title;  // what to name its tab ("": as it is)
+        bool found_new = false;
+        std::vector<BuildProblem> found;
+        std::vector<BuildScan::TestResult> results;
+        std::optional<BuildScan::Outcome> outcome;
+        std::optional<BuildScan::Progress> progress;
+        bool ended = false;  // (it has ended: said once, on the first sync after)
+        int status = 0;      // (how: its exit code; -1 its connection went)
+        bool lost = false, unstarted = false;
+        std::string missing;  // (a command whose program the shell could not find: which, on which machine)
+    };
+    News sync(TermView& v);
+    // Its end written on its screen: a command's (status: as the build takes it), or a shell's that did not exit well.
+    void say_ended(TermView& v, int status, const std::string& missing);
+
+    // The views on show, each where its tab is (focused: the keyboard on
+    // it), drawn.
+    struct Placed {
+        TermView* view;
+        int x, y, w, h;
+        bool focused;
+    };
+    void layout(std::span<const Placed> on_show, FrameDesc& fd);
+    // The cell under a point (line counted from the oldest in the history), as last laid out.
+    static bool hit(TermView& v, int px, int py, int cw, int ch, u64* line, u32* col);
+
+    enum class Key {
+        kNotMine,
+        kTook,     // taken (sent to its program, or copied)
+        kChanged,  // taken, and what is on show changed
+        kTookKey,  // taken, and the key's text is not typed after it
+    };
+    // (command: a command's keys, sent by the command search: copying and
+    // the rest are the terminal's, and no key is the program's.)
+    Key key(TermView& v, const SDL_KeyboardEvent& k, bool command);
+    bool text(TermView& v, const char* text);  // (whether what is on show changed)
+    void mouse_down(TermView& v, const SDL_MouseButtonEvent& b, int px, int py, SDL_Keymod mod);
+    // The mouse moved (left: its left button held): to a program that asked
+    // to be told, or what is chosen. Whether one of `on_show` took it (and
+    // `changed`: what is on show changed).
+    bool mouse_motion(std::span<TermView* const> on_show, int px, int py, bool left, SDL_Keymod mod, bool* changed);
+    void mouse_up(std::span<TermView* const> on_show, int px, int py, SDL_Keymod mod);
+    bool wheel(TermView& v, float y, int px, int py, SDL_Keymod mod);  // (whether what is on show changed)
+
+    // Its lines as text, taken again if they have changed since `out` was;
+    // its view scrolled to show one of them (~0: back to the screen).
+    static bool lines(TermView& v, TermLines* out);
+    static void view_line(TermView& v, u64 line);
+
+    // (The tests.)
+    std::string dump(TermView& v);
+    static std::string dim_dump(TermView& v);
+    static bool shows(TermView& v, const std::string& text);      // the screen has this text
+    static bool last_row_is(TermView& v, const std::string& text);  // the last row with anything on it is this, trimmed
+    // Where this text first shows, its first letter's middle in the window
+    // (the view scrolled to it, if it is in the history).
+    bool text_at(TermView& v, const std::string& text, float* x, float* y);
+    static std::string state_json(TermView& v);
+
+private:
+    Host& host_;
+    Renderer& gpu_;
+    std::string clip_;  // (a scripted run's clipboard)
+    void copy(TermView& v);
+    void paste(TermView& v);
+    bool go_place(TermView& v, u64 line, u32 col);
+    void flush_python(TermView& v);
+};
+
+}  // namespace blit

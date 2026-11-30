@@ -676,7 +676,7 @@ void App::remote_stop_agent() {
     std::string host, there;
     const Doc& d = *pane_->doc;
     const std::string* root = panel_root();
-    if (!split_remote(d.term ? term_folder(*d.term) : d.ed.path, &host, &there) && !(root && split_remote(*root, &host, &there))) {
+    if (!split_remote(d.term ? TermTabs::folder(*d.term) : d.ed.path, &host, &there) && !(root && split_remote(*root, &host, &there))) {
         for (const std::shared_ptr<Remote>& r : Remote::all())
             if (r->state() == Remote::kReady) {
                 if (!host.empty()) return notify("Which server: open a file or folder on it first");
@@ -736,7 +736,7 @@ void App::remote_sync() {
         };
         if (const std::string* root = panel_root()) add(*root);
         for (const std::unique_ptr<Pane>& p : panes_)
-            for (const std::shared_ptr<Doc>& d : p->docs) add(d->term ? term_folder(*d->term) : d->ed.path);
+            for (const std::shared_ptr<Doc>& d : p->docs) add(d->term ? TermTabs::folder(*d->term) : d->ed.path);
         for (const auto& [d, s] : term_serials())  // (a serial tab on a port there: its pump runs on the connection)
             if (const std::string h = s->id().host; !h.empty()) add(remote_prefix(h) + "/");
         Remote::set_wanted(hosts);
