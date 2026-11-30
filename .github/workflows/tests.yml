@@ -45,7 +45,7 @@ jobs:
           build-debug/blit --grammars
 
       - name: Test
-        run: ctest --test-dir build-debug -j 2 --timeout 900 --output-on-failure
+        run: ctest --test-dir build-debug -j 4 --timeout 900 --output-on-failure
 
       - name: Keep what the tests left
         if: failure()
