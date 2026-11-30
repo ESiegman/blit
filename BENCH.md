@@ -3530,6 +3530,115 @@ M5 Pro), medians of four rounds of the frame's CPU p50:
 
 No change past the noise.
 
+### Round 81: milestone 6b, stage 5: App's subsystems as classes of their own
+
+Waves, PDFs, pictures, terminals, the build, files on other machines, the
+debugger and the Git tab moved out of App into classes of their own
+(fcad605 to ca2ae35); no drawing code changed. On AC power (`pmset`:
+powermode 2), the Mac's load average 2 to 6, so within this sitting only.
+Debug builds with Release's flags, ca2ae35 against 6c35d6c, turn about
+(`bench/compare`), at 4608x2592 and 2560x1600 offscreen on the Mac (Metal,
+Apple M5 Pro), medians of four rounds:
+
+| | before | after | change | |
+|---|---:|---:|---:|---|
+| The text core on the 100 MB C file: open (ms) | 1.83 | 1.84 | +0.1% |  |
+| The text core on the 100 MB C file: a random line's start (ns) | 234.0 | 230.8 | -1.4% |  |
+| The text core on the 100 MB C file: type a character (ns) | 22.77 | 22.84 | +0.3% |  |
+| The text core on the 100 MB C file: a frame's cells (µs) | 1.32 | 1.33 | +0.2% |  |
+| Scrolling the 100 MB C file: a frame's CPU, p50 (µs) | 52.11 | 52.34 | +0.4% |  |
+| Scrolling the 100 MB C file: a frame's CPU, p99 (µs) | 248.0 | 252.3 | +1.8% |  |
+| Scrolling the 100 MB C file: frames a second, GPU done (fps) | 16,348 | 16,412 | +0.4% |  |
+| Scrolling the 1 GB log: a frame's CPU, p50 (µs) | 54.96 | 54.92 | -0.1% |  |
+| Scrolling the 1 GB log: a frame's CPU, p99 (µs) | 346.0 | 358.1 | +3.5% |  |
+| Scrolling 16 MB of mixed-script UTF-8: a frame's CPU, p50 (µs) | 52.73 | 52.69 | -0.1% |  |
+| Scrolling 16 MB of mixed-script UTF-8: a frame's CPU, p99 (µs) | 279.8 | 265.4 | -5.2% |  |
+| Scrolling the 100 MB C file, all selected: a frame's CPU, p50 (µs) | 67.42 | 67.42 | +0.0% |  |
+| Scrolling the 100 MB C file, all selected: a frame's CPU, p99 (µs) | 271.6 | 268.1 | -1.3% |  |
+| Jumping about the 1 GB log: a frame's cells, mean (µs) | 1.69 | 1.65 | -1.8% |  |
+| Jumping about the 1 GB log: a frame's CPU, p50 (µs) | 446.2 | 484.2 | +8.5% | worse |
+| Jumping about the 1 GB log: a frame's CPU, p99 (µs) | 567.5 | 715.9 | +26.1% |  |
+| Scrolling the 1 GB log sideways: a frame's CPU, p50 (µs) | 48.71 | 48.50 | -0.4% |  |
+| Scrolling the 1 GB log sideways: a frame's CPU, p99 (µs) | 130.1 | 192.8 | +48.2% |  |
+| Scrolling along one 64 MB line: a frame's cells, mean (µs) | 0.515 | 0.510 | -1.0% |  |
+| Scrolling along one 64 MB line: a frame's CPU, p50 (µs) | 48.56 | 48.69 | +0.3% |  |
+| Scrolling along one 64 MB line: a frame's CPU, p99 (µs) | 279.0 | 218.6 | -21.7% |  |
+| Scrolling 60 M columns into one 64 MB line: a frame's cells, mean (µs) | 1.40 | 1.39 | -0.4% |  |
+| Scrolling 60 M columns into one 64 MB line: a frame's CPU, p50 (µs) | 52.95 | 52.29 | -1.3% |  |
+| Scrolling 60 M columns into one 64 MB line: a frame's CPU, p99 (µs) | 251.4 | 573.5 | +128.1% |  |
+| Typing into the 100 MB C file: an edit, mean (µs) | 4.99 | 4.97 | -0.4% |  |
+| Typing into the 100 MB C file: a frame's CPU, p50 (µs) | 53.08 | 52.90 | -0.3% |  |
+| Typing into the 100 MB C file: a frame's CPU, p99 (µs) | 150.8 | 165.1 | +9.5% |  |
+| Typing into the 1 GB log: an edit, mean (µs) | 41.89 | 41.64 | -0.6% |  |
+| Typing into the 1 GB log: a frame's CPU, p50 (µs) | 54.62 | 54.38 | -0.5% |  |
+| Typing into the 1 GB log: a frame's CPU, p99 (µs) | 168.1 | 165.9 | -1.3% |  |
+| Keys into the 100 MB C file: a frame's CPU, p50 (µs) | 48.46 | 48.66 | +0.4% |  |
+| Keys into the 100 MB C file: a frame's CPU, p99 (µs) | 111.7 | 124.6 | +11.5% |  |
+| Keys in Vim's Insert mode: a frame's CPU, p50 (µs) | 49.79 | 49.73 | -0.1% |  |
+| Keys in Vim's Insert mode: a frame's CPU, p99 (µs) | 129.9 | 117.3 | -9.7% |  |
+| Vim's Normal-mode motions: a frame's CPU, p50 (µs) | 52.46 | 52.50 | +0.1% |  |
+| Vim's Normal-mode motions: a frame's CPU, p99 (µs) | 145.9 | 183.1 | +25.5% |  |
+| Scrolling with the tab bar, numbers and indent lines: a frame's CPU, p50 (µs) | 55.33 | 55.42 | +0.2% |  |
+| Scrolling with the tab bar, numbers and indent lines: a frame's CPU, p99 (µs) | 246.3 | 251.2 | +2.0% |  |
+| Scrolling C++ with everything on: a frame's CPU, p50 (µs) | 57.64 | 57.23 | -0.7% |  |
+| Scrolling C++ with everything on: a frame's CPU, p99 (µs) | 270.9 | 269.8 | -0.4% |  |
+| Keys into C++ with everything on: a frame's CPU, p50 (µs) | 49.27 | 49.46 | +0.4% |  |
+| Keys into C++ with everything on: a frame's CPU, p99 (µs) | 242.8 | 203.2 | -16.3% |  |
+| Scrolling in one of four splits: a frame's CPU, p50 (µs) | 56.70 | 56.75 | +0.1% |  |
+| Scrolling in one of four splits: a frame's CPU, p99 (µs) | 226.4 | 247.8 | +9.5% |  |
+| Scrolling at 4608x2592: frames a second, GPU done (fps) | 6,437 | 6,460 | +0.4% |  |
+| Scrolling at 4608x2592: a frame's CPU, p50 (µs) | 140.1 | 140.0 | -0.0% |  |
+| Scrolling at 4608x2592: a frame's CPU, p99 (µs) | 892.8 | 908.6 | +1.8% |  |
+| Typing C++ with the test language server: a frame's CPU, p50 (µs) | 51.77 | 51.81 | +0.1% |  |
+| Typing C++ with the test language server: a frame's CPU, p99 (µs) | 241.8 | 211.5 | -12.5% |  |
+| Frames with every popup open: a frame's CPU, p50 (µs) | 56.79 | 56.90 | +0.2% |  |
+| Frames with every popup open: a frame's CPU, p99 (µs) | 179.3 | 187.0 | +4.3% |  |
+| Starting on the 1 MB C file, offscreen: exec to the first frame (ms) | 93.63 | 95.09 | +1.6% |  |
+| Starting on the 1 MB C file, offscreen: main to the first frame (ms) | 81.66 | 83.52 | +2.3% |  |
+| Three seconds idle, offscreen: frames drawn (frames) | 0 | 0 | +0.0% |  |
+| Three seconds idle, offscreen: wakes (wakes) | 0 | 0 | +0.0% |  |
+| A terminal taking in the 1 GB log: taking in what came, mean (µs) | 6.93 | 7.59 | +9.5% |  |
+| A terminal taking in the 1 GB log: a frame's CPU, p50 (µs) | 53.69 | 52.59 | -2.1% |  |
+| A terminal taking in the 1 GB log: a frame's CPU, p99 (µs) | 336.0 | 349.1 | +3.9% |  |
+| The wave tab zooming, a step a frame: a frame's CPU, p50 (µs) | 57.29 | 69.22 | +20.8% |  |
+| The wave tab zooming, a step a frame: a frame's CPU, p99 (µs) | 352.0 | 482.7 | +37.1% |  |
+| The wave tab zooming, a step a frame: a step to every tile sharp, p50 (ms) | 0.550 | 0.535 | -2.7% |  |
+| The wave tab panning, a step a frame: a frame's CPU, p50 (µs) | 66.00 | 65.31 | -1.0% |  |
+| The wave tab panning, a step a frame: a frame's CPU, p99 (µs) | 358.1 | 266.3 | -25.6% |  |
+| The wave tab panning, a step a frame: a page's pan to every tile sharp, p50 (ms) | 0.835 | 0.850 | +1.8% |  |
+
+Worse past the noise: jumping about the 1 gb log, a frame's CPU, p50
+(+8.5%).
+The rest: no change past the noise.
+
+The jump came with the terminals' move (8d02edc; the three moves before it
+measure as 6c35d6c does, ten rounds each). A jump's frame is 70%
+`minimap_tile`, whose source did not change: App's members moved, the
+compiler laid the function out again, and its pixel loop, which read the
+vector's pointer again for each pixel, ran slower. Round 82 takes that
+read out of the loop.
+
+### Round 82: the minimap's pixels, the vector's pointer held
+
+`minimap_tile` writes a tile's pixels through a pointer it holds, not
+through the vector at each pixel: a byte stored through `rgba[...]` may be
+the vector's own pointer as far as the compiler knows, so it was read again
+for each one, and how fast that loop ran depended on where the function
+landed. On AC power (`pmset`: powermode 2), the Mac's load average 6 to 7,
+so within this sitting only. Debug builds with Release's flags, turn about
+(`bench/compare`), at 2560x1600 offscreen (Metal, Apple M5 Pro), medians of
+ten rounds of a frame's CPU jumping about the 1 GB log:
+
+| | p50 (µs) | p99 (µs) |
+|---|---:|---:|
+| ca2ae35 (after stage 5) | 484.0 | 558.2 |
+| the pointer held | 448.1 | 518.2 |
+| 6c35d6c (before stage 5), its own pairing | 448.9 | 503.5 |
+| the pointer held, against it | 447.0 | 505.2 |
+
+Against ca2ae35: better past the noise (-7.4% p50, -7.2% p99). Against
+6c35d6c: no change past the noise. Stage 5's jump is won back.
+
 ### Tried and dropped
 
 - **Smaller or larger pieces** (1, 2, 8 KB instead of 4 KB): line lookups

@@ -125,8 +125,11 @@ void App::minimap_tile(Doc& d, u64 index, std::vector<u8>& rgba) {
     const u8 bg[4] = {static_cast<u8>(theme_.bg[0] * 255), static_cast<u8>(theme_.bg[1] * 255), static_cast<u8>(theme_.bg[2] * 255), 255};
     const size_t row_bytes = static_cast<size_t>(pw) * 4;
     rgba.resize(row_bytes * static_cast<size_t>(ph));
-    for (size_t k = 0; k < row_bytes; k += 4) std::memcpy(&rgba[k], bg, 4);
-    for (size_t k = row_bytes; k < rgba.size(); k += row_bytes) std::memcpy(&rgba[k], rgba.data(), row_bytes);  // (the first row, again and again)
+    // (Held, not asked of the vector at each pixel: a byte stored through it
+    // may be the vector's own pointer as far as the compiler knows.)
+    u8* const px = rgba.data();
+    for (size_t k = 0; k < row_bytes; k += 4) std::memcpy(px + k, bg, 4);
+    for (size_t k = row_bytes; k < rgba.size(); k += row_bytes) std::memcpy(px + k, px, row_bytes);  // (the first row, again and again)
     const Buffer& b = d.ed.buf;
     static const Highlights kNone;  // (not a temporary: with one, the file's highlights were copied for each tile)
     const Highlights& hl = d.syntax.active() ? d.syntax.highlights() : kNone;
@@ -186,8 +189,10 @@ void App::minimap_tile(Doc& d, u64 index, std::vector<u8>& rgba) {
                 continue;
             }
             const u8* rgb = inks[st ? (d.style_bits[st] >> kCellInkShift) & 31 : 0];
-            for (int y = 0; y < lp; ++y)
-                for (int x = 0; x < cp; ++x) std::memcpy(&rgba[((static_cast<size_t>(l - first) * lp + y) * pw + inset + col * cp + x) * 4], rgb, 3);
+            for (int y = 0; y < lp; ++y) {
+                u8* const at = px + ((static_cast<size_t>(l - first) * lp + y) * pw + inset + col * cp) * 4;
+                for (int x = 0; x < cp; ++x) std::memcpy(at + static_cast<size_t>(x) * 4, rgb, 3);
+            }
             ++col;
         }
         if (l + 1 < last) {
