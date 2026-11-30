@@ -29,6 +29,8 @@ import re
 import shutil
 import subprocess
 
+import drive
+
 PLAIN = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
 
@@ -57,6 +59,17 @@ def run(t, size, script, file, keep=False, env=None):
     if not keep:
         fresh(t)
     out = t.once(script, file, size=size, env=env)
+    return [l.replace(t.dir, "~") for l in out if not l.startswith("[")]
+
+
+def two_splits_as_it_comes(t, there):
+    """The capture's tab there, still coming, split in two and opened in the
+    new split too, then waited for. (Split once its tab is there: before, a
+    slow machine split an empty window, and the open went to the one tab.)"""
+    fresh(t)
+    b = t.blit(there + "ila_windows.csv", size="1600x900")
+    drive.wait_for(lambda: any(tab.get("label") == "ila_windows.csv" for p in b.state()["panes"] for tab in p["tabs"]), 30)
+    out = b("key:cmd+\\;open:%sila_windows.csv;dump;remotewait;frame;wavewait;dump" % there)
     return [l.replace(t.dir, "~") for l in out if not l.startswith("[")]
 
 
@@ -744,7 +757,7 @@ def test_on_another_machine(t):
     # (Shown in two splits while it was coming: the other split's view goes, with the split.)
     t.check(
         "another machine's capture shown in two splits as it came: one wave tab",
-        J(run(t, "1600x900", "key:cmd+\\;open:%sila_windows.csv;dump;remotewait;frame;wavewait;dump" % there, there + "ila_windows.csv")),
+        J(two_splits_as_it_comes(t, there)),
         "H([ila_windows.csv*] | >[ila_windows.csv*])0.50 ;; >[ila_windows.csv*]",
     )
     t.check(
