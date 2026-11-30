@@ -1,0 +1,194 @@
+#pragma once
+// Building (builds.cpp): what the working folder builds with (build.cpp's
+// finders, run.json's run configurations, and what init.lua adds), the
+// Build tab, the Run button at the window's top right, the runs of tasks
+// in output terminals and the problems their output reports (the Problems
+// tab's, F8's, and the underlines in the text). This is its state and its
+// logic; the app around it (appbuild.cpp) has the splits, the editor and
+// the frame, and is the Host: what the build asks of the rest of blit (a
+// terminal to run a command in, the board flashed, the tests told, the
+// debugger and the profiler given the run configuration, and the rest).
+// What its workers find wakes the main loop as Wake::kBuild.
+#include <SDL3/SDL.h>
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "build.hpp"
+#include "buildscan.hpp"
+#include "common.hpp"
+#include "fsio.hpp"
+#include "look.hpp"
+
+namespace blit {
+
+class Editor;
+struct FrameDesc;
+struct GridSpec;
+struct SerialPortId;
+struct TermLines;
+struct TextBox;
+
+// The build's problems as the Problems tab heads them: a group for each
+// open run that has some or failed with none, and one for a file they were
+// read from, in their order; each a stretch of Builds::build_problems().
+struct BuildGroup {
+    std::string title;    // the run's name, or the file's
+    std::string state;    // how the run goes: "running…", "done", "stopped", "failed (exit 2)" ("" for a file)
+    bool failed = false;  // (that said as a failure)
+    std::string why;      // one that failed with no error in its output, under its heading: "no problem found in its output", "cmake is not installed on this Mac"
+    u32 first = 0, count = 0;
+};
+
+// What the Build tab, the Run button and the status bar draw from: counted
+// up as they change, and how many errors and warnings the runs have (the
+// app's own, so that the status bar asks at every key with no pointer).
+struct BuildCounts {
+    u64 gen = 1;       // what the Build tab or the Run button shows may have changed
+    u64 prob_gen = 1;  // the problems changed
+    u32 errors = 0, warnings = 0;
+};
+
+class Builds {
+public:
+    struct Host {
+        virtual ~Host() = default;
+        virtual TabLooks looks() = 0;
+        virtual void redraw() = 0;
+        virtual void frame() = 0;  // (the tests: a frame drawn now)
+        virtual bool front() = 0;  // the window is in front
+        virtual std::string root() = 0;  // the folder worked in (else the default one)
+        virtual TaskVars vars() = 0;     // what a task's command may name, from the file in front
+        virtual bool notify_runs() = 0;      // (build.notify: a run that ends behind another window said by the system)
+        virtual bool inline_problems() = 0;  // (lsp.inline: the cursor line's first error in words after it)
+        virtual void notify(const std::string& text, int level = 0) = 0;
+        virtual bool confirm(const std::string& question, const std::string& yes) = 0;
+        virtual void choose_item(const std::string& title, std::vector<std::string> items, std::function<void(int)> chose) = 0;
+        virtual void open_path(const std::string& path) = 0;
+        virtual bool go_to_place(const std::string& path, u32 line, u32 col) = 0;
+        virtual Editor* editor_of(u64 doc) = 0;  // an open document's text (null: it has gone)
+        // The side panel.
+        virtual int panel_px() = 0;
+        virtual int panel_tab() = 0;
+        virtual void panel_toggle() = 0;
+        virtual void panel_show_build() = 0;
+        virtual void panel_show_problems() = 0;
+        virtual void panel_problem_seen(size_t i) = 0;
+        // A command run in an output terminal (in the terminals' split, by
+        // the last run's `near`, `old`'s tab closed): its tab's document (0:
+        // it could not start). And a terminal's program ended, its process,
+        // its lines, what they have to say taken in.
+        virtual u64 open_run(u64 near, u64 old, const std::string& dir, const std::string& cmd, const std::string& title, const std::vector<std::string>& problems, const BuildTask* task) = 0;
+        virtual bool close_tab(u64 doc) = 0;  // (and its program; false: it is in no split on show)
+        virtual void term_stop(u64 doc, bool hard) = 0;
+        virtual i64 term_pid(u64 doc) = 0;
+        virtual bool term_lines(u64 doc, TermLines* out) = 0;
+        virtual void term_sync() = 0;
+        // init.lua's systems and handlers.
+        virtual void script_build(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>* tasks) = 0;
+        virtual std::vector<std::string> script_hidden_builds() = 0;
+        virtual void script_build_event(bool done, const std::string& name, const std::string& kind, const std::string& command, int status, u32 errors, u32 warnings, bool stopped, double seconds) = 0;
+        // The others a run concerns.
+        virtual void config_taken(const BuildTask& t, const std::string& cwd) = 0;  // the run configuration Debug and Profile take
+        virtual void flash_task(const BuildTask& t) = 0;
+        virtual void flash_ended(u64 doc, bool ok) = 0;
+        virtual void firmware_monitor(const BuildTask& t) = 0;
+        virtual void hold_board(const BuildTask& t, u64 doc) = 0;  // (the serial tabs on its board's port let go of while it runs)
+        virtual void firmware_ended(u64 doc) = 0;
+        virtual void sim_ended(u64 doc, const std::string& dir, const std::string& cmd, i64 started_at) = 0;
+        virtual void test_ended(u64 doc) = 0;
+        virtual void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) = 0;
+        virtual bool ran_there(const std::string& dir) = 0;  // (on another machine: what it wrote looked for there, and git with it)
+        virtual void git_look() = 0;
+    };
+
+    Builds(Host& host, BuildCounts& counts);
+    ~Builds();
+    Builds(const Builds&) = delete;
+    Builds& operator=(const Builds&) = delete;
+
+    // The folder, its tasks and run configurations.
+    void build_follow();   // after each frame: the folder looked at, when it changed
+    void build_sync();     // what the workers found
+    void build_changed();  // look again (init.lua's systems changed, or Cmd+R)
+    void build_settle();   // looked at now, and waited for
+    std::vector<BuildTask> build_tasks();
+    bool build_ready_for(const std::string& root);
+    void build_when_ready(std::function<void()> go);
+    bool build_waiting() const;
+    std::string build_looked_root(const std::string& otherwise) const;  // the folder its tasks are from, once looked at
+    const BuildTask* run_config() const;
+    void run_config_take();
+    void run_config_edit();
+    const BuildTask* board_config();
+    const BuildTask* board_config_on(const SerialPortId& port);
+    std::string build_chosen() const;
+    void build_choose(const std::string& key);
+    void build_environment_apply();
+    const RunEnvironment* run_environment() const;
+    i64 run_config_pid();
+    void build_option(int row);
+
+    // Runs.
+    u64 build_command(const std::string& dir, const std::string& cmd, const std::string& title, const std::vector<std::string>& problems, const BuildTask* task);
+    u64 build_run_on(const std::string& row, const std::string& dir, const BuildTask& task);
+    void build_note(const std::string& row, const std::string& words);
+    void build_run(int index, const std::string& chosen = {});
+    bool build_run_named(const std::string& name);
+    void build_stop();
+    bool build_left(u64 doc) const;
+    void build_ended(u64 doc, int status, const std::string& missing);
+    void build_forget(u64 doc);
+    void build_first(const std::string& what, std::function<void()> go, const BuildTask* config);
+    bool build_first_busy() const;
+    void build_first_take();
+    int build_wait_ms() const;
+    void build_older(int seconds);
+    bool build_idle() const;  // (the run ended, and the targets' list and a file's problems are in)
+
+    // What runs report.
+    void build_found(u64 doc, std::vector<BuildProblem> found);
+    void build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found);
+    void build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, const BuildScan::Outcome* outcome);
+    void build_progress(u64 doc, const BuildScan::Progress& p);
+    const std::vector<BuildProblem>& build_problems() const;
+    const std::vector<BuildGroup>& build_groups();
+    int build_failed() const;
+    std::string build_failure() const;
+    void build_read(const std::string& path);  // (a full path)
+    void build_go(size_t i);
+    bool build_step(int by);
+    // Its problems underlined in the text of the document in front (`doc`,
+    // its editor `ed`, its full path `full`; none: no file's), in `grid`, its view's edge at
+    // column `edge`, the cursor on line `cur_line`.
+    void build_marks(u64 doc, Editor* ed, const std::string& full, GridSpec* grid, u32 edge, u64 cur_line);
+    std::string build_marks_dump(u64 doc);
+
+    // The Build tab, and the Run button at the top right of a window
+    // `window_w` wide whose tab bar is `bar` pixels tall (none on the
+    // start screen).
+    void build_panel_draw(TextBox& box, bool focused);
+    void build_panel_click(int row, int col, const SDL_MouseButtonEvent& b);
+    bool build_panel_key(const SDL_KeyboardEvent& k);
+    std::string build_label(int window_w) const;
+    void build_measure(int window_w, int bar, bool start_shown);
+    int build_reserve() const;
+    void build_layout(int w, int bar, FrameDesc& fd);
+    bool build_mouse_down(const SDL_MouseButtonEvent& b, int px, int py);
+
+    // (The tests.)
+    std::string build_dump(const std::string& what);
+    std::string build_progress_dump(int window_w);
+    std::string build_wait_left() const;
+    bool build_busy() const;
+
+private:
+    struct State;
+    Host& host_;
+    BuildCounts& c_;
+    std::shared_ptr<State> s_;  // (its workers hold it weakly)
+};
+
+}  // namespace blit

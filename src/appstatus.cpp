@@ -190,7 +190,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(git_gen_);
     mix(d.hunks_gen);
     mix(lsp_.diagnostics_generation() * 1000003 + lsp_.state_generation());
-    mix(build_prob_gen_);
+    mix(build_counts_.prob_gen);
     mix(std::hash<std::string>{}(script_status_));
     mix(d.indent_tabs ? indent_step() + 1000 : indent_step());
     mix(cols);
@@ -404,14 +404,14 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             // The problems: the language server's in the open file, and the
             // last build's across files. One both found (in the file, on the
             // same line, as serious) is counted once.
-            u32 errors = build_errors_, warnings = build_warnings_;
+            u32 errors = build_counts_.errors, warnings = build_counts_.warnings;
             bool server_ready = false;
             const std::string* server = lsp_.server_of(d.id, &server_ready);
             if (const std::vector<Diagnostic>* diags = server ? lsp_.diagnostics_of(d.id) : nullptr) {
-                if (u.diag_gen != lsp_.diagnostics_generation() || u.diag_doc != d.id || u.diag_build != build_prob_gen_) {
+                if (u.diag_gen != lsp_.diagnostics_generation() || u.diag_doc != d.id || u.diag_build != build_counts_.prob_gen) {
                     u.diag_gen = lsp_.diagnostics_generation();
                     u.diag_doc = d.id;
-                    u.diag_build = build_prob_gen_;
+                    u.diag_build = build_counts_.prob_gen;
                     u.errors = u.warnings = 0;
                     const std::string file = is_remote(ed.path) ? ed.path : full_path(ed.path);
                     std::vector<std::pair<u32, u8>> built;  // (line from 1, severity)

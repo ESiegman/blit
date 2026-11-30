@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "build.hpp"
+#include "builds.hpp"
 #include "buildscan.hpp"
 #include "config.hpp"
 #include "editor.hpp"
@@ -295,18 +296,6 @@ struct Pane {
     bool has_thumb = false;  // there is something to scroll (set when it is laid out)
     u64 thumb_until_ns = 0;
     double thumb_x = -1, thumb_y = -1;
-};
-
-// The build's problems as the Problems tab heads them (appbuild.cpp): a
-// group for each open run that has some or failed with none, and one for a
-// file they were read from, in their order; each a stretch of
-// App::build_problems().
-struct BuildGroup {
-    std::string title;    // the run's name, or the file's
-    std::string state;    // how the run goes: "running…", "done", "stopped", "failed (exit 2)" ("" for a file)
-    bool failed = false;  // (that said as a failure)
-    std::string why;      // one that failed with no error in its output, under its heading: "no problem found in its output", "cmake is not installed on this Mac"
-    u32 first = 0, count = 0;
 };
 
 // How the window is split: a leaf shows a pane, anything else is two
@@ -1513,8 +1502,9 @@ private:
     // Building (appbuild.cpp, build.cpp): what the working folder builds
     // with, the Build tab, the Run button at the top right, and the output
     // terminal below the text that runs a task.
-    struct BuildUi;
+    struct BuildUi;  // (builds.hpp: the build's state and logic; BuildUi lends it the app's services)
     void build_create();
+    u64 build_terminal(u64 near, u64 old, const std::string& dir, const std::string& cmd, const std::string& title, const std::vector<std::string>& problems, const BuildTask* task);
     // The Tests tab, test runs and their marks in the text (apptest.cpp).
     struct TestUi;
     void test_create();
@@ -1986,9 +1976,7 @@ private:
     void sim_last_waves();
     bool sim_busy() const;
     u64 test_gen_ = 1;  // counts up whenever what the Tests tab shows may have changed
-    u64 build_gen_ = 1;  // counts up whenever what the Build tab or the Run button shows may have changed
-    u64 build_prob_gen_ = 1;  // counts up whenever the build's problems change
-    u32 build_errors_ = 0, build_warnings_ = 0;  // how many of each (the status bar asks at every key: not behind a pointer)
+    BuildCounts build_counts_;  // what the Build tab, the Run button and the status bar draw from (builds.hpp)
     u64 debug_gen_ = 1;  // counts up whenever breakpoints, the Debug tab or the stopped line may have changed
     std::vector<GridNote> debug_notes_[kMaxViews];
     std::shared_ptr<ProfUi> profui_;  // (before remote_: a recording on another machine ends when its connection does)

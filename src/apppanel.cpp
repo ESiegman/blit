@@ -1460,9 +1460,9 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
     // generation changes with it.)
     const bool stale = s.drawn_state != s.state || s.drawn_tree != s.tree.generation() || s.drawn_font != font_->generation() ||
                        s.drawn_rows != rows || s.drawn_cols != cols || s.drawn_file != open_file ||
-                       (s.tab == kTabProblems && (s.drawn_diag != lsp_.problems_generation() || s.drawn_bprob != build_prob_gen_)) || (s.tab == kTabGit && s.drawn_git != git_gen_) ||
-                       (s.tab == kTabProfile && s.drawn_prof != prof_gen_) || (s.tab == kTabDebug && (s.drawn_debug != debug_gen_ || s.drawn_build != build_gen_)) ||
-                       (s.tab == kTabBuild && s.drawn_build != build_gen_) || (s.tab == kTabTests && s.drawn_tests != test_gen_);
+                       (s.tab == kTabProblems && (s.drawn_diag != lsp_.problems_generation() || s.drawn_bprob != build_counts_.prob_gen)) || (s.tab == kTabGit && s.drawn_git != git_gen_) ||
+                       (s.tab == kTabProfile && s.drawn_prof != prof_gen_) || (s.tab == kTabDebug && (s.drawn_debug != debug_gen_ || s.drawn_build != build_counts_.gen)) ||
+                       (s.tab == kTabBuild && s.drawn_build != build_counts_.gen) || (s.tab == kTabTests && s.drawn_tests != test_gen_);
     if (stale) {
         s.drawn_state = s.state;
         s.drawn_tree = s.tree.generation();
@@ -1471,11 +1471,11 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         s.drawn_cols = cols;
         s.drawn_file = open_file;
         s.drawn_diag = lsp_.problems_generation();
-        s.drawn_bprob = build_prob_gen_;
+        s.drawn_bprob = build_counts_.prob_gen;
         s.drawn_git = git_gen_;
         s.drawn_prof = prof_gen_;
         s.drawn_debug = debug_gen_;
-        s.drawn_build = build_gen_;
+        s.drawn_build = build_counts_.gen;
         s.drawn_tests = test_gen_;
         TextBox& box = s.box;
         box.resize(cols, rows);
