@@ -155,7 +155,9 @@ def test_problems_for_the_whole_project(t):
     # Problems for the whole project, by file; F8 walks them across files.
     setup(t)
     P = t.path("proj")
-    opened = "open:%s/b.py;open:%s/c.cpp;lspsettle;" % (P, P)
+    # (lspsettle is 150 ms with no new problems: a server slow to send its
+    # first ones, on a loaded machine, is waited for by its file's.)
+    opened = "open:%s/b.py;open:%s/c.cpp;lspsettle;problemswait:file b.py;problemswait:file c.cpp;" % (P, P)
     t.check("the Problems tab: every open file's problems, by file", got(t, opened + "problemsdump"), "button: ▶ make | file 7 | file a.cpp | >H 1 text:46aa6896d35a2ff7 | E 1 found ERROR | W 3 found WARN | file b.py | H 1 text:3c0b00648b72acf9 | H 1 found HINT | file c.cpp | H 1 text:23d998acb00f2736 | W 1 found WARN")
     t.check("F8 goes to the next problem in the file", got(t, opened + "open:%s/a.cpp;key:F8;key:F8;problemsdump" % P), "button: ▶ make | file 7 | file a.cpp | H 1 text:46aa6896d35a2ff7 | E 1 found ERROR | >W 3 found WARN | file b.py | H 1 text:3c0b00648b72acf9 | H 1 found HINT | file c.cpp | H 1 text:23d998acb00f2736 | W 1 found WARN")
     t.check("and on into the next file's", got(t, opened + "open:%s/a.cpp;key:F8;key:F8;key:F8;dump" % P), ">[a.cpp b.py* c.cpp]")
