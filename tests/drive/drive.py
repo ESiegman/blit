@@ -23,6 +23,7 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # tests/
+SLOW_STEP = 30  # (seconds: a step that took longer is named)
 
 
 class Skip(Exception):
@@ -60,7 +61,11 @@ class Blit:
             raise Failed("blit has ended (exit %s)" % self.proc.returncode)
         self.proc.stdin.write(json.dumps(obj) + "\n")
         self.proc.stdin.flush()
+        start = time.time()
         answer = self._read()
+        took = time.time() - start
+        if took > SLOW_STEP:  # (named, as run.py names a slow test: a wait that went to its limit and still passed)
+            print("(slow step in %s: %.0f s: %s)" % (self.test.name, took, json.dumps(obj)[:300]), flush=True)
         self.transcript.append((obj, answer))
         return answer
 
