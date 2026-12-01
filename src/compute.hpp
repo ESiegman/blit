@@ -18,12 +18,15 @@
 #include <utility>
 #include <vector>
 
+#include <cmath>
+
 #include "common.hpp"
 
 struct SDL_KeyboardEvent;
 
 namespace blit {
 
+struct Chart;
 class Font;
 class SqlDb;
 class SqlTable;
@@ -35,6 +38,28 @@ struct ComputeKernel {
     std::string full;       // as the database names it
     u64 dispatches = 0;
     double total = 0, mean = 0, least = 0, most = 0;  // ns
+    // Its roofline point: GFLOP/s, and FLOPs per byte at each of kRoofLevels (NaN: none).
+    double perf = NAN;
+    double ai[5] = {NAN, NAN, NAN, NAN, NAN};
+};
+
+// The memory levels a kernel's roofline points are at (kernel_roofline_data's
+// columns, as rocprof-compute names them on the plot).
+inline constexpr u32 kComputeRoofRows = 22;  // (the roofline's picture: rows of the tab)
+inline constexpr const char* kRoofLevels[5] = {"HBM", "L2", "L1", "LDS", "L0"};
+
+// The roofline's ceilings, measured by its benchmark (workload's
+// roofline_bench_extdata): bandwidths in GB/s, peaks in GFLOP/s (GOP/s).
+struct ComputeRoof {
+    struct Bw {
+        std::string level;  // "HBM", "MALL", "L2", "L1", "LDS"
+        double gbs = 0;
+    };
+    std::vector<Bw> bws;            // (slowest first)
+    std::vector<std::string> types; // the data types with a peak: "FP32", "FP16", "I8", ...
+    std::unordered_map<std::string, double> peaks;  // as named there: "FP32Flops", "MFMAF16Flops", "MFMAI8Ops"
+    std::string matrix = "MFMA";    // (or "WMMA")
+    double peak(const std::string& type, bool matrix_ops) const;  // NaN: none
 };
 
 struct ComputeMetric {
@@ -65,7 +90,12 @@ struct ComputeModel {
     std::vector<ComputeMetric> metrics;
     std::vector<ComputeTable> tables;
     std::shared_ptr<const ComputeValues> all;  // the workload's values
+    ComputeRoof roof;
+    bool has_roof = false;  // (ceilings or points: block 4 drawn)
 };
+
+// The roofline for one data type, one level of points (-1: all), as the chart renderer draws it.
+void compute_roof_chart(const ComputeModel& m, u32 type, i32 level, Chart* out);
 
 // Whether a database's list of tables (SqlDb::objects) is an analysis
 // database's.
@@ -87,11 +117,18 @@ struct ComputeView {
     bool g = false;
     // The blocks as lines: a block's title, a table's title, its columns' names, a metric, a gap.
     struct Line {
-        enum Kind : u8 { kBlock, kSub, kHead, kRow, kGap } kind = kGap;
+        enum Kind : u8 { kBlock, kSub, kHead, kRow, kGap, kRoofTitle, kRoof } kind = kGap;
         u32 table = 0, metric = 0;
     };
     std::vector<Line> lines;
-    u32 btop = 0, cur = 0;  // the first line on show, and the cursor's (a metric's)
+    u32 btop = 0, cur = 0;  // the first line on show, and the cursor's (a metric's, or the roofline's title)
+    // The roofline (block 4): its data type, the level of points shown (-1: all).
+    u32 roof_type = 0;
+    i32 roof_level = -1;
+    bool on_roof() const { return cur < lines.size() && lines[cur].kind == Line::kRoofTitle; }
+    bool roof_drawn = false;  // (its picture on show: set by the table tab)
+    std::string roof_error;
+    i64 roof_line() const;    // its picture's first line (-1: none)
     // As last laid out (rows of the box).
     u32 list_r0 = 0, list_n = 0, blocks_r0 = 0, blocks_n = 0, cols = 0;
     std::string message;

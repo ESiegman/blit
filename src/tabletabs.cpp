@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <mutex>
 #include <optional>
@@ -133,6 +134,24 @@ struct PlotJob {
 
 namespace {
 
+// A chart laid out at the job's size and painted, in its font and inks.
+bool chart_picture(const Chart& c, const PlotJob& j, std::stop_token stop, ChartFrame* frame, std::vector<u8>* rgba, std::string* why) {
+    DiagramFont font;
+    font.open(j.font_path, j.font_index, font_fallbacks());
+    DiagramStyle st;
+    st.font = &font;
+    st.size = j.size;
+    st.palette = j.pal;
+    st.stop = stop;
+    Drawing d;
+    if (!chart_layout(c, st, static_cast<float>(j.w) / j.density, static_cast<float>(j.h) / j.density, &d, frame, why)) return false;
+    if (stop.stop_requested()) return false;
+    RasterImage img(j.w, j.h);
+    diagram_paint(d, j.density, font, &img);
+    *rgba = std::move(img.pixels());
+    return true;
+}
+
 // The plot's numbers from the rows, laid out and painted.
 void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& rows, ChartFrame* frame, std::vector<u8>* rgba, std::string* why) {
     if (j.all)
@@ -197,25 +216,14 @@ void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& row
         c.x.title = j.x < 0 ? "row" : j.cols[static_cast<size_t>(j.x)].name;
         if (j.ys.size() == 1) c.y.title = ycol.name, c.series[0].name.clear();
     }
-    DiagramFont font;
-    font.open(j.font_path, j.font_index, font_fallbacks());
-    DiagramStyle st;
-    st.font = &font;
-    st.size = j.size;
-    st.palette = j.pal;
-    st.stop = stop;
-    Drawing d;
-    if (!chart_layout(c, st, static_cast<float>(j.w) / j.density, static_cast<float>(j.h) / j.density, &d, frame, why)) return;
-    RasterImage img(j.w, j.h);
-    diagram_paint(d, j.density, font, &img);
-    *rgba = std::move(img.pixels());
+    chart_picture(c, j, stop, frame, rgba, why);
 }
 
 }  // namespace
 
 // What a worker hands back.
 struct TableDone {
-    enum Kind : u8 { kNone, kRead, kOrder, kFound, kStats, kPlot, kCompute } kind = kNone;
+    enum Kind : u8 { kNone, kRead, kOrder, kFound, kStats, kPlot, kCompute, kRoof } kind = kNone;
     u64 gen = 0;  // (the job's: an older one's result is dropped)
     std::unique_ptr<TableSource> src;
     std::string why;
@@ -302,6 +310,16 @@ struct TableView {
     bool compute_on = false;
     std::jthread values;  // (a kernel's values being read)
     TextBox desc_box;
+    // Its roofline's picture (block 4), drawn on its own thread for a key
+    // (its size, the theme, the data type and level), as a plot is.
+    std::jthread roofer;
+    u32 roof_image = 0;
+    u64 roof_asked = 0, roof_have = 0;
+    int roof_iw = 0, roof_ih = 0, rx = 0, ry = 0;  // (its size, and where it is: pixels)
+    float roof_density = 1;
+    ChartFrame roof_frame;
+    Chart roof_chart;
+    i64 roof_pointer = -1;  // the mark under the pointer
 
     // The plot (p): of what, drawn by its own thread for a key (its size,
     // the theme, the rows, what is plotted), and as drawn.
@@ -343,7 +361,9 @@ struct TableView {
         worker.request_stop();
         plotter.request_stop();
         values.request_stop();
+        roofer.request_stop();
         if (gpu && plot_image) gpu->image_drop(plot_image);
+        if (gpu && roof_image) gpu->image_drop(roof_image);
     }
 };
 
@@ -457,6 +477,106 @@ struct TableTabs::Impl {
         });
     }
 
+    // A picture's font, inks and density, as the tab's.
+    void job_looks(PlotJob& j, const TabLooks& lk) {
+        j.density = std::max(1.0f, lk.density);
+        j.size = lk.font->px() / j.density * 0.85f;
+        j.font_path = lk.font->path(), j.font_index = lk.font->index();
+        host.chart_inks(j.pal.ink);
+        std::copy(lk.theme->bg, lk.theme->bg + 3, j.pal.bg);
+    }
+
+    // The roofline drawn again, for `key`, w by h pixels, on its thread.
+    void roof_ask(TableView& v, const TabLooks& lk, u64 key, int w, int h) {
+        v.roof_asked = key;
+        v.roofer.request_stop();
+        v.roofer = {};
+        auto j = std::make_shared<PlotJob>();
+        j->w = w, j->h = h;
+        job_looks(*j, lk);
+        auto c = std::make_shared<Chart>();
+        compute_roof_chart(*v.compute->m, v.compute->roof_type, v.compute->roof_level, c.get());
+        std::shared_ptr<TableShared> sh = v.sh;
+        {
+            std::lock_guard lock(sh->mu);
+            sh->plotting = true;
+        }
+        v.roofer = std::jthread([sh, j, c, key](std::stop_token stop) {
+            TableDone d;
+            d.kind = TableDone::kRoof;
+            d.key = key;
+            d.w = j->w, d.h = j->h, d.density = j->density;
+            if (chart_picture(*c, *j, stop, &d.frame, &d.rgba, &d.why)) d.chart = std::move(*c);
+            {
+                std::lock_guard lock(sh->mu);
+                sh->plotting = false;
+                if (!stop.stop_requested()) sh->done.push_back(std::move(d));
+            }
+            post_wake(Wake::kTable);
+        });
+    }
+
+    // Block 4 on show: its place, asked for again when what it shows changed.
+    void roof_layout(TableView& v, const TabLooks& lk) {
+        ComputeView& c = *v.compute;
+        const i64 at = c.roof_line();
+        if (at < 0) return;
+        const int cw = lk.font->cell_w(), ch = lk.font->cell_h();
+        v.rx = v.x + v.pad_x + 2 * cw;
+        v.ry = v.y + v.pad_y + static_cast<int>(static_cast<i64>(c.blocks_r0) + at - static_cast<i64>(c.btop)) * ch;
+        // (as tall as the blocks have room for, under its title: no taller than its rows)
+        const u32 rows_for = std::clamp<u32>(c.blocks_n > 1 ? c.blocks_n - 1 : 1, 10, kComputeRoofRows);
+        const int w = static_cast<int>(c.cols > 4 ? c.cols - 4 : 1) * cw, h = static_cast<int>(rows_for) * ch;
+        const bool on_show = at + kComputeRoofRows > c.btop && at < static_cast<i64>(c.btop + c.blocks_n);
+        if (!on_show || w < cw * 20) return;
+        u64 k = 14695981039346656037ull;
+        auto mix = [&](u64 x) { k = (k ^ x) * 1099511628211ull; };
+        mix(static_cast<u64>(w)), mix(static_cast<u64>(h)), mix(lk.theme_gen), mix(static_cast<u64>(lk.density * 100)), mix(lk.font->generation());
+        mix(reinterpret_cast<std::uintptr_t>(c.m.get())), mix(c.roof_type), mix(static_cast<u64>(c.roof_level + 1));
+        k |= 1;
+        if (k != v.roof_asked) roof_ask(v, lk, k, w, h);
+    }
+
+    // The roofline's picture, clipped to the blocks, and rings round the
+    // chosen kernel's points and the one under the pointer.
+    void roof_pictures(TableView& v, const TabLooks& lk, FrameDesc& fd) {
+        if (!v.roof_image || !v.compute->roof_error.empty()) return;
+        const ComputeView& c = *v.compute;
+        const int ch = lk.font->cell_h();
+        const int clip[4] = {v.x, v.y + v.pad_y + static_cast<int>(c.blocks_r0) * ch, v.x + v.w, v.y + v.pad_y + static_cast<int>(c.blocks_r0 + c.blocks_n) * ch};
+        auto draw = [&](u32 image, float x0, float y0, float x1, float y1) {
+            if (fd.picture_count >= std::size(fd.pictures)) return;
+            PictureDraw& d = fd.pictures[fd.picture_count++];
+            d = PictureDraw{};
+            d.image = image;
+            d.rect[0] = x0, d.rect[1] = y0, d.rect[2] = x1, d.rect[3] = y1;
+            std::copy(clip, clip + 4, d.clip);
+            d.after = fd.popup_count;
+            d.clear = true;
+        };
+        const float x0 = static_cast<float>(v.rx), y0 = static_cast<float>(v.ry);
+        draw(v.roof_image, x0, y0, x0 + static_cast<float>(v.roof_iw), y0 + static_cast<float>(v.roof_ih));
+        const u32 r = ring_for(lk);
+        const float half = static_cast<float>(ring_px) / 2;
+        auto ring_at = [&](const ChartFrame::Mark& k) {
+            const float rx = x0 + k.x * v.roof_density, ry = y0 + k.y * v.roof_density;
+            draw(r, rx - half, ry - half, rx + half, ry + half);
+        };
+        for (const ChartFrame::Mark& k : v.roof_frame.marks)
+            if (c.kernel > 0 && k.point + 1 == c.kernel) ring_at(k);
+        if (v.roof_pointer >= 0 && static_cast<size_t>(v.roof_pointer) < v.roof_frame.marks.size()) ring_at(v.roof_frame.marks[static_cast<size_t>(v.roof_pointer)]);
+    }
+
+    // A roofline point said: its kernel, level, intensity and rate.
+    std::string roof_reading(const TableView& v, i64 m) const {
+        if (m < 0 || static_cast<size_t>(m) >= v.roof_frame.marks.size()) return {};
+        const ChartFrame::Mark& k = v.roof_frame.marks[static_cast<size_t>(m)];
+        const ChartSeries& se = v.roof_chart.series[k.series];
+        const ComputeModel& cm = *v.compute->m;
+        const std::string name = k.point + 1 < cm.kernels.size() ? cm.kernels[k.point + 1].name : std::string();
+        return name + " \xC2\xB7 " + se.name + " " + chart_number(se.x[k.point]) + " FLOP/byte \xC2\xB7 " + chart_number(se.y[k.point]) + " " + v.roof_chart.y.title;
+    }
+
     // The plot drawn again, for `key`, on its thread.
     void plot_ask(TableView& v, const TabLooks& lk, u64 key) {
         v.plot_asked = key;
@@ -477,11 +597,7 @@ struct TableTabs::Impl {
         }
         j->x = v.plot_x, j->ys = v.plot_ys, j->counts = v.plot_counts, j->cols = v.cols;
         j->w = v.cw, j->h = v.ch;
-        j->density = std::max(1.0f, lk.density);
-        j->size = lk.font->px() / j->density * 0.85f;
-        j->font_path = lk.font->path(), j->font_index = lk.font->index();
-        host.chart_inks(j->pal.ink);
-        std::copy(lk.theme->bg, lk.theme->bg + 3, j->pal.bg);
+        job_looks(*j, lk);
         std::shared_ptr<TableShared> sh = v.sh;
         {
             std::lock_guard lock(sh->mu);
@@ -979,6 +1095,24 @@ void TableTabs::sync(std::span<TableView* const> all) {
                 if (d.cut) m.say(v, "The first " + commas(kSqlRowsMost) + " rows");
                 continue;
             }
+            if (d.kind == TableDone::kRoof) {
+                if (!v.compute || d.key != v.roof_asked) continue;
+                v.roof_have = d.key;
+                v.roof_pointer = -1;
+                v.compute->roof_drawn = true;
+                if (d.rgba.empty()) {
+                    v.compute->roof_error = d.why.empty() ? std::string("Nothing to draw") : d.why;
+                    continue;
+                }
+                v.compute->roof_error.clear();
+                const u32 id = m.gpu.image_add(d.rgba.data(), d.w, d.h);
+                if (v.roof_image) m.gpu.image_drop(v.roof_image);
+                v.roof_image = id;
+                v.roof_iw = d.w, v.roof_ih = d.h, v.roof_density = d.density;
+                v.roof_frame = std::move(d.frame);
+                v.roof_chart = std::move(d.chart);
+                continue;
+            }
             if (d.kind == TableDone::kCompute) {
                 if (!v.compute || d.kernel != v.compute->kernel) continue;  // (another chosen since)
                 if (d.values) {
@@ -1078,7 +1212,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         auto mix = [&](u64 k) { key = (key ^ k) * 1099511628211ull; };
         mix(cols), mix(rows), mix(font.generation()), mix(lk.theme_gen), mix(v.gen), mix(v.row), mix(v.col), mix(v.top), mix(v.left);
         mix(static_cast<u64>(progress * 1000)), mix(fetched), mix(working), mix(v.visual), mix(v.vrow), mix(v.vcol), mix(v.info);
-        mix(v.compute_on), mix(v.compute ? v.compute->vals_kernel : 0), mix(v.plot), mix(v.plot_have), mix(v.plot_image), mix(std::hash<std::string>{}(v.plot_error)), mix(static_cast<u64>(v.pointer + 1));
+        mix(v.compute_on), mix(v.compute ? v.compute->vals_kernel : 0), mix(v.roof_have), mix(static_cast<u64>(v.roof_pointer + 1)), mix(v.plot), mix(v.plot_have), mix(v.plot_image), mix(std::hash<std::string>{}(v.plot_error)), mix(static_cast<u64>(v.pointer + 1));
         if (key == v.key) {
             Popup& q = fd.popups[fd.popup_count++];
             q = Popup{};
@@ -1086,7 +1220,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             q.cols = v.box.cols, q.rows = v.box.rows, q.cells = v.box.cells.data();
             q.border_px = 0, q.bg = lk.theme->bg, q.palette = &v.palette[0][0];
             m.plot_pictures(v, lk, fd);
-            if (v.compute && v.compute_on) m.desc_popup(v, lk, fd);
+            if (v.compute && v.compute_on) m.roof_pictures(v, lk, fd), m.desc_popup(v, lk, fd);
             continue;
         }
         v.key = key;
@@ -1108,6 +1242,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             put(rows / 2, cols > width_of(what) ? (cols - width_of(what)) / 2 : 0, fit(what, cols), v.error.empty() ? kInkMuted : kInkDiagnostic);
         } else if (v.compute && v.compute_on) {
             compute_layout(*v.compute, box, font, cols, rows, kInkNumber);
+            m.roof_layout(v, lk);
         } else {
             v.info_at = v.info && cols > kInfoCols + v.gutter + 8 ? cols - kInfoCols : cols;
             // The columns on show, from `left`.
@@ -1233,7 +1368,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         q.cols = box.cols, q.rows = box.rows, q.cells = box.cells.data();
         q.border_px = 0, q.bg = lk.theme->bg, q.palette = &v.palette[0][0];
         m.plot_pictures(v, lk, fd);
-        if (v.compute && v.compute_on) m.desc_popup(v, lk, fd);
+        if (v.compute && v.compute_on) m.roof_pictures(v, lk, fd), m.desc_popup(v, lk, fd);
     }
 }
 
@@ -1503,6 +1638,17 @@ void TableTabs::wheel(TableView& v, const SDL_MouseWheelEvent& e, SDL_Keymod mod
 }
 
 bool TableTabs::mouse_motion(TableView& v, float px, float py) {
+    if (v.compute && v.compute_on && v.roof_image) {
+        i64 at = -1;
+        const float x = (px - static_cast<float>(v.rx)) / v.roof_density, y = (py - static_cast<float>(v.ry)) / v.roof_density;
+        if (x >= 0 && y >= 0 && x * v.roof_density < static_cast<float>(v.roof_iw) && y * v.roof_density < static_cast<float>(v.roof_ih)) at = v.roof_frame.nearest(x, y, kPlotReach);
+        if (at == v.roof_pointer) return false;
+        v.roof_pointer = at;
+        v.compute->message = impl_->roof_reading(v, at);
+        ++v.gen;
+        impl_->host.redraw();
+        return true;
+    }
     if (!v.plot) return false;
     i64 at = -1;
     if (v.plot_image && v.plot_error.empty() && v.plot_density > 0) {
@@ -1521,7 +1667,13 @@ void TableTabs::mouse_down(TableView& v, const SDL_MouseButtonEvent& b, float px
     if (v.compute && v.compute_on) {
         const TabLooks lk = m.host.looks();
         const int gy = (static_cast<int>(py) - v.y - v.pad_y) / std::max(1, lk.font->cell_h());
-        if (gy >= 0 && compute_click(*v.compute, static_cast<u32>(gy), b.clicks).kind == ComputeAct::kChoose) m.compute_values_ask(v);
+        const u32 was = v.compute->kernel;
+        if (gy >= 0) compute_click(*v.compute, static_cast<u32>(gy), b.clicks);
+        if (v.roof_image) {  // (a point on the roofline: its kernel chosen)
+            mouse_motion(v, px, py);
+            if (v.roof_pointer >= 0) v.compute->kernel = v.roof_frame.marks[static_cast<size_t>(v.roof_pointer)].point + 1;
+        }
+        if (v.compute->kernel != was) m.compute_values_ask(v);
         ++v.gen;
         m.host.redraw();
         return;
@@ -1604,6 +1756,25 @@ std::string TableTabs::dump(const TableView& v) const {
 
 std::string TableTabs::dump_more(const TableView* v, std::string_view what) const {
     if (!v) return "no table tab";
+    if (v->compute && v->compute_on && what == "roof") {
+        if (!v->compute->m->has_roof) return "no roofline";
+        if (!v->roof_image || v->roof_have != v->roof_asked) return v->compute->roof_error.empty() ? "roofline: drawing" : "roofline: " + v->compute->roof_error;
+        const ChartFrame& f = v->roof_frame;
+        std::string out = "roofline x " + chart_number(f.x0) + ".." + chart_number(f.x1) + " y " + chart_number(f.y0) + ".." + chart_number(f.y1) + " |";
+        for (const ChartRule& r : v->roof_chart.rules) out += " " + r.name + ",";
+        if (out.back() == ',') out.pop_back();
+        out += " | levels";
+        for (const ChartSeries& se : v->roof_chart.series) out += " " + se.name;
+        out += " | marks " + std::to_string(f.marks.size());
+        for (size_t i = 0; i < f.marks.size(); ++i)
+            if (v->compute->kernel > 0 && f.marks[i].point + 1 == v->compute->kernel) out += " | " + impl_->roof_reading(*v, static_cast<i64>(i));
+        if (v->roof_pointer >= 0) out += " | pointer " + impl_->roof_reading(*v, v->roof_pointer);
+        if (!f.marks.empty() && v->roof_density > 0) {  // (the first mark, in the window's points: for a test's pointer)
+            const ChartFrame::Mark& k = f.marks.front();
+            out += " | first mark at " + std::to_string(static_cast<int>(std::lround(static_cast<float>(v->rx) / v->roof_density + k.x))) + "," + std::to_string(static_cast<int>(std::lround(static_cast<float>(v->ry) / v->roof_density + k.y)));
+        }
+        return out;
+    }
     if (v->compute && v->compute_on && (what == "desc" || what == "blocks" || what == "block" || what == "kernels")) return compute_dump(*v->compute, what);
     if (what == "clip") return "copied: " + one_line(v->clip);
     if (what == "opened") return "opened: " + (v->opened.empty() ? std::string("nothing") : v->opened);

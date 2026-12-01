@@ -36,12 +36,14 @@ struct ChartAxis {
 };
 
 // A line across the plot from (x0, y0) to (x1, y1), in the data's numbers,
-// cut to the plot; its name written along it at its right end.
+// cut to the plot; its name written over it, `label_at` of the way along
+// what is on show (1: at its right end, 0: its left).
 struct ChartRule {
     double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     std::string name;
     u8 ink = kMdMuted;
     bool dashed = false;
+    float label_at = 1;
 };
 
 struct Chart {

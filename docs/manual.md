@@ -4804,8 +4804,22 @@ Peak, and so on). A Percent of Peak column has a bar.
 | The kernel list | `j` / `k` choose a kernel, and the blocks follow it; `gg` / `G` the first and last |
 | The blocks | Tab or Enter moves between the list and the blocks; `j` / `k` a metric; a number key jumps to that block (`2` speed of light); `]` / `[` the next and previous block |
 | Description | `K` on a metric shows its description from the database; `K` again or Esc hides it |
+| Roofline | `4` goes to it; there, `j` / `k` choose kernels, `l` shows one memory level's points (then the next, then all), `t` the next data type |
 | Copy | `y` the metric's row, or the kernel's whole name |
 | Tables | Backspace shows the database's tables, as any database's, and Backspace there comes back; `:` asks it in SQL |
+
+Block 4 is the roofline, when the analysis has one (`rocprof-compute
+profile --roofline`). Both axes are log scales: arithmetic intensity in
+FLOPs per byte along the bottom, GFLOP/s up the side (GOP/s for integer
+types). The bandwidth ceilings the roofline benchmark measured slope up
+to the peaks, and the VALU and MFMA peaks for one data type run flat
+(FP32 first, as rocprof-compute draws it). MALL is measured but not
+drawn, as in rocprof-compute's own plot. Each kernel has a point at
+each memory level (HBM, L2, L1, LDS), coloured by level. The chosen
+kernel's points are ringed. Point at a point to see its kernel, level,
+intensity and rate on the bottom row; click it to choose that kernel. The
+picture is drawn on a thread of its own, at the tab's width and as tall
+as the blocks have room for.
 
 The blocks come from the database's metric definitions, so a metric a
 newer rocprof-compute adds shows up as it is. A schema version this
