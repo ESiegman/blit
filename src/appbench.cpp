@@ -20,6 +20,7 @@
 #include "fsio.hpp"
 #include "notify.hpp"
 #include "profile.hpp"
+#include "profread.hpp"
 #include "remote.hpp"
 #include "crashscan.hpp"
 #include "linktab.hpp"
@@ -1253,10 +1254,10 @@ void App::run_script(const char* script) {
             frame();  // (its rows as they are now)
             if (!prof_pick(arg.substr(0, sep), sep == std::string::npos ? 1 : static_cast<u32>(std::atoi(arg.c_str() + sep + 1))))
                 std::fprintf(stderr, "profpick: no %s\n", arg.c_str());
-        } else if (verb == "profopen") {  // profopen:FILE, a profile kept (.json) or perf script's text, opened in a tab
-            std::string text, why;
+        } else if (verb == "profopen") {  // profopen:FILE, a profile kept (.json), perf script's text, or what "Open a profile…" reads (profread.hpp), opened in a tab
+            std::string why;
             auto p = std::make_shared<Profile>();
-            const bool ok = fs_read(arg, &text, 64u << 20) && (arg.ends_with(".json") ? Profile::from_json(text, p.get(), &why) : parse_perf_script(text, {}, p.get(), &why));
+            const bool ok = read_profile_file(arg, std::stop_token(), p.get(), &why);
             if (!ok) std::fprintf(stderr, "profopen: %s\n", why.c_str());
             else {
                 if (p->backend.empty()) p->backend = "perf", p->when = "00:00";

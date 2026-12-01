@@ -22,6 +22,7 @@
 #include "fsio.hpp"
 #include "look.hpp"
 #include "profile.hpp"
+#include "profread.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
@@ -348,7 +349,7 @@ std::string kept_name(const Profile& p) {
 // What a profile is of, as its tab and the panel say it ("Profile" for
 // time on the CPU).
 std::string kind_title(const Profile& p) {
-    return p.kind == "memory" ? "Memory" : p.kind == "waiting" ? "Waiting" : p.kind == "allocations" ? "Allocations" : p.kind == "held" ? "Held at the end" : "Profile";
+    return p.kind == "memory" ? "Memory" : p.kind == "waiting" ? "Waiting" : p.kind == "allocations" ? "Allocations" : p.kind == "held" ? "Held at the end" : p.kind == "gpu" ? "GPU time" : "Profile";
 }
 
 // The time a kept profile's name says it was kept, to sort them by ("2026-11-16-230501").
@@ -430,6 +431,15 @@ void App::prof_keep(const std::shared_ptr<Profile>& p) {
     }).detach();
 }
 
+// "Open a profile…": a file (here, or another machine's) read as whichever
+// kind of profile it is (profread.hpp), in a tab of its own.
+void App::prof_open_pick() {
+    const std::string start = prof_kept_folder();
+    find_choose(kFindOpen, "Open a profile", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
+        if (!path.empty()) prof_open_kept(path);
+    });
+}
+
 // A kept profile read (on a thread), and opened when it has been.
 void App::prof_open_kept(const std::string& path) {
     ProfUi& u = *profui_;
@@ -445,7 +455,8 @@ void App::prof_open_kept(const std::string& path) {
     std::thread([k, path] {
         std::string bytes, why;
         auto p = std::make_shared<Profile>();
-        const bool ok = fs_read_whole(path, &bytes, &why, 1ull << 30, std::stop_token()) && Profile::from_json(bytes, p.get(), &why);
+        const bool ok = read_profile_file(path, std::stop_token(), p.get(), &why);  // (blit's own, or another tool's: profread.hpp)
+        if (ok) p->finish();
         {
             std::lock_guard lock(k->mu);
             if (ok) k->read.emplace_back(path, std::move(p));
@@ -1072,6 +1083,8 @@ void App::prof_layout(FrameDesc& fd) {
                 std::snprintf(sum, sizeof sum, "%.1f MB new \xC2\xB7 %s faults \xC2\xB7 %u thread%s", static_cast<double>(p.weight) / 1048576.0, with_commas(p.samples).c_str(), p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "allocations" || p.kind == "held")  // (bytes, from the allocations sampled)
                 std::snprintf(sum, sizeof sum, "%.1f MB %s \xC2\xB7 %s sampled", static_cast<double>(p.weight) / 1048576.0, p.kind == "held" ? "held at the end" : "allocated", with_commas(p.samples).c_str());
+            else if (p.kind == "gpu")  // (a rocpd trace: each kernel dispatch and memory copy a sample, weighing its time)
+                std::snprintf(sum, sizeof sum, "%s dispatch%s and copies \xC2\xB7 %.2f ms on the GPU \xC2\xB7 %u lane%s", with_commas(p.samples).c_str(), p.samples == 1 ? "" : "es", static_cast<double>(p.weight) * 1e-6, p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "waiting")
                 std::snprintf(sum, sizeof sum, "%.2f s waited \xC2\xB7 %s waits \xC2\xB7 %u thread%s", static_cast<double>(p.weight) * 1e-9, with_commas(p.samples).c_str(), p.threads, p.threads == 1 ? "" : "s");
             else

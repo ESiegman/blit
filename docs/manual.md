@@ -2330,6 +2330,20 @@ Each recording opens in a tab of its own:
   profile's tab (the heading says which, and its share); *All threads*
   shows them all together again. Thread names are the program's own
   (`pthread_setname_np`), or what the profiler calls them.
+- **Other tools' profiles.** "Open a profile…" reads a file, here or on
+  another machine, as whichever of these it is, and opens it as blit's own,
+  so every view above works on it, Compare included:
+  - a rocpd database (rocprofv3's, or rocprof-sys's): the GPU's time, each
+    kernel dispatch weighing how long it ran, with a lane for each GPU
+    queue, and each memory copy on a lane of copies. The heading names the
+    GPU. Another machine's is asked there by blit's agent. Comparing two
+    runs shows which kernel got slower. (CPU samples from rocprof-sys are
+    not read yet.)
+  - speedscope's JSON: each profile in it a thread, sampled or evented.
+  - collapsed stacks (`outer;inner;leaf 12`, a line each), as perf's
+    stackcollapse, py-spy and `heaptrack_print -F` write them; a frame
+    written `name (file.py:12)` keeps its file and line.
+  - perf script's text, and blit's own kept profiles.
 
 Each profile is **kept** beside the project, in `.blit/profiles` in the
 folder being worked in (or the program's folder when none is), as

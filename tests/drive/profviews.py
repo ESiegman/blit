@@ -100,3 +100,85 @@ def test_every_allocation(t):
     out = t.once("prof:program=%s;prof:kind=allocations;profrecord;profwait;frame;profnote;profpanel;profpick:profiles:2;frame;profnote" % allocs, size="1600x900", env={"PATH": bare})
     rows = [re.sub(r"; [0-9.]* MB still held .*", "; (held)", re.sub(r"; [0-9][0-9]* allocations, .*", "; (allocations)", l)) for l in out if not l.startswith("[")]
     t.check("no %s: said in both profiles" % namer, " ;; ".join(rows), "{0} is not installed on {1}, so {2}; (allocations) ;; {0} is not installed on {1}, so {2}; (held)".format(namer, t.machine, lost))
+
+
+# Profiles from other tools (profread.cpp): rocpd's GPU time, speedscope's
+# JSON, collapsed stacks; read as blit's own, so every view works on them.
+
+def make_rocpd(path, slower=False):
+    """A rocpd database as rocprofv3 writes one (schema 3.0.4: the views a
+    reader asks, with the columns a real MI300X trace had): three kernels,
+    one twice, on one queue; two copies to the GPU. Later (slower): the
+    matmul twice as long."""
+    import sqlite3
+    db = sqlite3.connect(path)
+    for q in ("CREATE TABLE rocpd_metadata (id INTEGER PRIMARY KEY, tag TEXT, value TEXT)",
+              "INSERT INTO rocpd_metadata VALUES (1, 'schema_version', '3.0.4'), (5, 'schema_creation_time', '2026-12-01 19:04:19')",
+              "CREATE TABLE processes (command TEXT, hostname TEXT, start INTEGER)",
+              "INSERT INTO processes VALUES ('./app --size 1024', 'gpubox', 1000)",
+              "CREATE TABLE rocpd_info_agent (type TEXT, absolute_index INTEGER, name TEXT, product_name TEXT)",
+              "INSERT INTO rocpd_info_agent VALUES ('CPU', 0, 'Xeon', 'Xeon'), ('GPU', 1, 'gfx942', 'AMD Instinct MI300X VF')",
+              "CREATE TABLE kernels (name TEXT, start INTEGER, \"end\" INTEGER, agent_abs_index INTEGER, queue TEXT)",
+              "CREATE TABLE memory_copies (name TEXT, start INTEGER, \"end\" INTEGER)"):
+        db.execute(q)
+    mm = 600_000 if slower else 300_000
+    for k in (("vector_add(float*)", 1_000_000, 1_050_000), ("vector_add(float*)", 1_100_000, 1_150_000),
+              ("matmul(float const*)", 1_200_000, 1_200_000 + mm), ("__amd_rocclr_copyBuffer", 2_000_000, 2_005_000)):
+        db.execute("INSERT INTO kernels VALUES (?, ?, ?, 1, 'Queue 0')", k)
+    for c in (("MEMORY_COPY_HOST_TO_DEVICE", 100_000, 400_000), ("MEMORY_COPY_HOST_TO_DEVICE", 500_000, 800_000)):
+        db.execute("INSERT INTO memory_copies VALUES (?, ?, ?)", c)
+    db.commit()
+    db.close()
+    return path
+
+
+SPEEDSCOPE = """{"$schema": "https://www.speedscope.app/file-format-schema.json", "name": "job",
+ "shared": {"frames": [{"name": "main", "file": "job.py", "line": 1}, {"name": "load", "file": "job.py", "line": 5}, {"name": "parse", "file": "job.py", "line": 9}]},
+ "profiles": [
+  {"type": "sampled", "name": "MainThread", "unit": "milliseconds", "startValue": 0, "endValue": 40,
+   "samples": [[0, 1], [0, 1, 2], [0, 2]], "weights": [10, 20, 10]},
+  {"type": "evented", "name": "Worker", "unit": "milliseconds", "startValue": 0, "endValue": 60,
+   "events": [{"type": "O", "frame": 0, "at": 0}, {"type": "O", "frame": 2, "at": 10}, {"type": "C", "frame": 2, "at": 40}, {"type": "C", "frame": 0, "at": 60}]}
+ ]}
+"""
+
+COLLAPSED = "main;mid;leaf_a 10\nmain;mid;leaf_b 30\nmain;other;leaf_a 20\nworker;leaf_b (w.py:7) 40\n"
+
+
+def whole(t, script, size="1600x900", **kw):
+    """profdump's lines whole (what was read, by what, its threads, its heaviest), and tabsdump's."""
+    return " ;; ".join(l for l in t.once(script, size=size, **kw) if "profiles;" in l or l.startswith("untitled |") or l.startswith("GPU") or l.startswith("profopen:"))
+
+
+def test_other_tools(t):
+    t.init(INIT)
+    db = make_rocpd(t.path("app_results.db"))
+    t.check("a rocpd trace: the GPU's time, each dispatch and copy weighing its own, a lane for the queue and one for copies", whole(t, "profopen:%s;frame;profdump;key:b;frame;profdump;tabsdump" % db),
+            "1 profiles; app (gpu) by rocpd 3.0.4 · AMD Instinct MI300X VF (gfx942) on gpubox, 2 thread, over 10%: Host to device matmul; tab: zoom all ;; 1 profiles; app (gpu) by rocpd 3.0.4 · AMD Instinct MI300X VF (gfx942) on gpubox, 2 thread, over 10%: Host to device matmul; tab: zoom all, bottom-up: Host to device=60% matmul=30% vector_add=10.0% __amd_rocclr_copyBuffer=0.5% ;; untitled | GPU time: app 19:04")
+    sp = t.write("job.speedscope.json", SPEEDSCOPE)
+    t.check("speedscope's JSON: a thread a profile, sampled and evented", whole(t, "profopen:%s;frame;profdump;key:b;frame;profdump" % sp),
+            "1 profiles; job by speedscope, 2 thread, over 10%: load@job.py main@job.py parse@job.py; tab: zoom all ;; 1 profiles; job by speedscope, 2 thread, over 10%: load@job.py main@job.py parse@job.py; tab: zoom all, bottom-up: parse=60% main=30% load=10%")
+    co = t.write("stacks.collapsed", COLLAPSED)
+    t.check("collapsed stacks, a line each (a frame's file and line as py-spy writes them)", whole(t, "profopen:%s;frame;profdump;key:b;frame;profdump" % co),
+            "1 profiles; stacks.collapsed by collapsed stacks, 1 thread, over 10%: leaf_a leaf_b@w.py; tab: zoom all ;; 1 profiles; stacks.collapsed by collapsed stacks, 1 thread, over 10%: leaf_a leaf_b@w.py; tab: zoom all, bottom-up: leaf_b=70% leaf_a=30%")
+    t.check("a file that is none of them", whole(t, "profopen:%s;frame;profdump" % t.write("notes.txt", "just some words\n")),
+            "profopen: not a profile this reader knows (rocpd, speedscope, collapsed stacks, perf script, blit's own)")
+
+
+def test_rocpd_compared(t):
+    t.init(INIT)
+    a, b = make_rocpd(t.path("run1_results.db")), make_rocpd(t.path("run2_results.db"), slower=True)
+    got = run(t, "profopen:%s;profopen:%s;frame;command:Compare with a profile…;key:Return;frame;profdump" % (a, b))
+    t.check("two rocpd runs compared: which kernel got slower", got,
+            "zoom all, compared with 19:04: matmul 30%→46% Host to device 60%→46% vector_add 10.0%→7.7% __amd_rocclr_copyBuffer 0.5%→0.4%, frames: Kernels=1 Memory copies=5")
+
+
+def test_rocpd_on_another_machine(t):
+    t.init(INIT)
+    T = t.path("fake")
+    os.makedirs(T + "/work", exist_ok=True)
+    make_rocpd(T + "/work/app_results.db")
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": T})
+    got = whole(t, "remotewait;profopen:ssh://box%s/work/app_results.db;frame;profdump" % T)
+    t.check("another machine's rocpd trace, asked there", got,
+            "1 profiles; app (gpu) by rocpd 3.0.4 · AMD Instinct MI300X VF (gfx942) on gpubox, 2 thread, over 10%: Host to device matmul; tab: zoom all")
