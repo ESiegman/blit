@@ -32,6 +32,10 @@ struct App::Tables final : TableTabs::Host {
         });
     }
     void go_to(const std::string& path, u32 line, u32 col) override { app.go_to_place(path, line, col); }
+    void retitle(u64 doc, const std::string& title) override {
+        if (Doc* d = app.find_doc(doc)) d->title = title;
+        app.dirty_ = true;
+    }
     void chart_inks(float (*ink)[3]) override {
         const TabLooks lk = app.tab_looks();
         md_ink_colours(*lk.colours, lk.theme->bg, ink);
@@ -148,7 +152,7 @@ bool App::table_wheel(const SDL_MouseWheelEvent& w) {
     Pane* pane = nullptr;
     const float mx = mouse_x_ * density_, my = mouse_y_ * density_;
     if (!table_hit(static_cast<int>(mx), static_cast<int>(my), &pane)) return false;
-    tables_->tabs.wheel(*pane->doc->table, w, SDL_GetModState());
+    tables_->tabs.wheel(*pane->doc->table, w, SDL_GetModState(), my);
     dirty_ = true;
     return true;
 }

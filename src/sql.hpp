@@ -2,9 +2,11 @@
 // SQLite, linked in (third_party/sqlite, compiled as C): a database opened
 // read only and asked in SQL, its answers kept as a table's rows
 // (table.hpp). SQLite is built multi-threaded, not serialized: a
-// connection is one thread's at a time, and a stop token interrupts what
+// connection is one thread's at a time (each call holds it whole, so two
+// threads may ask one database in turn), and a stop token interrupts what
 // it is doing.
 #include <memory>
+#include <mutex>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -62,7 +64,9 @@ public:
 
 private:
     SqlDb() = default;
+    std::unique_ptr<SqlTable> run(std::string_view sql, u64 most, std::stop_token stop, std::string_view what, bool* cut, std::string* why);
     sqlite3* db_ = nullptr;
+    std::mutex mu_;
 };
 
 bool is_db_path(std::string_view path);  // .db, .db3, .sqlite, .sqlite3

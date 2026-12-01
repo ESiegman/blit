@@ -40,6 +40,7 @@ public:
         virtual void go_to(const std::string& path, u32 line, u32 col) = 0;  // a cell's path:line opened
         virtual void show_text(const std::string& title, const std::string& text) = 0;  // a long cell, in a tab to read
         virtual void chart_inks(float (*ink)[3]) = 0;  // the Markdown preview's inks (MdInk), for a plot
+        virtual void retitle(u64 doc, const std::string& title) = 0;  // the tab's name ("Compute: name")
     };
 
     TableTabs(Host& host, Renderer& gpu);
@@ -70,7 +71,7 @@ public:
         kTook,     // taken (its text, if any, not typed after it)
     };
     Key key(TableView& v, const SDL_KeyboardEvent& k);
-    void wheel(TableView& v, const SDL_MouseWheelEvent& e, SDL_Keymod mod);
+    void wheel(TableView& v, const SDL_MouseWheelEvent& e, SDL_Keymod mod, float py);  // (py: the pointer's, pixels)
     void mouse_down(TableView& v, const SDL_MouseButtonEvent& b, float px, float py);
     bool mouse_motion(TableView& v, float px, float py);  // (over a plot: whether what it reads out changed)
 

@@ -4785,6 +4785,36 @@ a newer one stopping the one before, with what is under way on the bottom
 row; the rows sorted or filtered keep the cursor on the row it was on.
 Another machine's file is fetched whole, in parts, as its text would be.
 
+### The Compute tab
+
+A rocprof-compute analysis database (`rocprof-compute analyze
+--output-format db`) opens as its report, in a tab named "Compute:" and
+the workload. The heading gives the GPU and its arch, the partition
+modes, and ROCm's and rocprof-compute's versions, then the kernels,
+dispatches and GPU time. Under it is the kernel list, the most time first:
+each kernel's share of the GPU time with a bar, its dispatches, and its
+total and mean time, with the least and most when there is room. Its first
+row is all kernels, the workload's own values. Under the list are the
+report's blocks, each with its tables, in rocprof-compute's order. Each
+table's columns are the values the database holds for it (Avg, Min, Max,
+Peak, and so on). A Percent of Peak column has a bar.
+
+| | |
+|---|---|
+| The kernel list | `j` / `k` choose a kernel, and the blocks follow it; `gg` / `G` the first and last |
+| The blocks | Tab or Enter moves between the list and the blocks; `j` / `k` a metric; a number key jumps to that block (`2` speed of light); `]` / `[` the next and previous block |
+| Description | `K` on a metric shows its description from the database; `K` again or Esc hides it |
+| Copy | `y` the metric's row, or the kernel's whole name |
+| Tables | Backspace shows the database's tables, as any database's, and Backspace there comes back; `:` asks it in SQL |
+
+The blocks come from the database's metric definitions, so a metric a
+newer rocprof-compute adds shows up as it is. A schema version this
+reader wasn't written for is named in the heading, and what it knows is
+shown. When a database has several workloads (`analyze -p A -p B`), the
+first is shown. Another machine's database is fetched whole, up to 512
+MB, and read here. The chosen kernel's values are read on a thread of
+their own.
+
 ### Plots
 
 `p` plots the cursor's column under the rows, the table taking the top
@@ -4814,7 +4844,7 @@ numbers, other numbers or text; an empty cell is a null, and a blob shows
 its first bytes as hex. The database is opened read only, and nothing is
 written to it. Up to 5,000,000 rows of a table or an answer are held,
 the bottom row saying so when there were more. Another machine's database
-is fetched whole, up to 64 MB, and asked here.
+is fetched whole, up to 512 MB, and asked here.
 
 ## Waves
 

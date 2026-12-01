@@ -162,6 +162,11 @@ std::string SqlDb::quoted(std::string_view name) {
 }
 
 std::unique_ptr<SqlTable> SqlDb::query(std::string_view sql, u64 most, std::stop_token stop, std::string_view what, bool* cut, std::string* why) {
+    std::lock_guard lock(mu_);
+    return run(sql, most, stop, what, cut, why);
+}
+
+std::unique_ptr<SqlTable> SqlDb::run(std::string_view sql, u64 most, std::stop_token stop, std::string_view what, bool* cut, std::string* why) {
     *cut = false;
     why->clear();
     sqlite3_progress_handler(db_, kStepsBetweenLooks, stop_asked, &stop);
@@ -207,8 +212,9 @@ std::unique_ptr<SqlTable> SqlDb::query(std::string_view sql, u64 most, std::stop
 }
 
 std::unique_ptr<SqlTable> SqlDb::objects(std::stop_token stop, std::string* why) {
+    std::lock_guard lock(mu_);
     bool cut = false;
-    auto list = query("SELECT name, type FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite!_%' ESCAPE '!' ORDER BY type = 'view', name", ~0ull, stop, {}, &cut, why);
+    auto list = run("SELECT name, type FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite!_%' ESCAPE '!' ORDER BY type = 'view', name", ~0ull, stop, {}, &cut, why);
     if (!list) return nullptr;
     auto out = std::make_unique<SqlTable>(std::vector<std::string>{"name", "kind", "rows", "columns"}, "tables");
     std::vector<std::string> cells;
@@ -225,7 +231,7 @@ std::unique_ptr<SqlTable> SqlDb::objects(std::stop_token stop, std::string* why)
         if (sqlite3_prepare_v3(db_, all.c_str(), -1, 0, &st, nullptr) == SQLITE_OK && st) cols = std::to_string(sqlite3_column_count(st));
         sqlite3_finalize(st);
         if (table)
-            if (auto c = query("SELECT count(*) FROM " + quoted(name), 1, stop, {}, &cut, &err); c && c->rows()) rows = c->cell(0, 0);
+            if (auto c = run("SELECT count(*) FROM " + quoted(name), 1, stop, {}, &cut, &err); c && c->rows()) rows = c->cell(0, 0);
         out->seen_[2] |= rows.empty() ? 0 : kSeenInt;
         out->seen_[3] |= cols.empty() ? 0 : kSeenInt;
         out->add({name, table ? "table" : "view", rows, cols});

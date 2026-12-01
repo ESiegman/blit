@@ -17,6 +17,7 @@
 
 #include "buildscan.hpp"
 #include "chart.hpp"
+#include "compute.hpp"
 #include "config.hpp"
 #include "fsio.hpp"
 #include "raster.hpp"
@@ -31,7 +32,8 @@ namespace blit {
 
 namespace {
 
-constexpr u64 kRemoteMost = 64ull << 20;  // (a CSV or database on another machine is fetched whole up to this)
+constexpr u64 kRemoteMost = 64ull << 20;     // (a CSV on another machine is fetched whole up to this)
+constexpr u64 kRemoteDbMost = 512ull << 20;  // (a database: rocprof-compute's analysis, say)
 constexpr u64 kSqlRowsMost = 5'000'000;   // (a table's or query's rows held, at most)
 constexpr u32 kWidthMost = 32, kWidthLeast = 3;
 constexpr u32 kGap = 2;                   // (cells between columns)
@@ -213,7 +215,7 @@ void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& row
 
 // What a worker hands back.
 struct TableDone {
-    enum Kind : u8 { kNone, kRead, kOrder, kFound, kStats, kPlot } kind = kNone;
+    enum Kind : u8 { kNone, kRead, kOrder, kFound, kStats, kPlot, kCompute } kind = kNone;
     u64 gen = 0;  // (the job's: an older one's result is dropped)
     std::unique_ptr<TableSource> src;
     std::string why;
@@ -231,6 +233,10 @@ struct TableDone {
     std::vector<u32> rows;
     u64 key = 0;
     std::shared_ptr<SqlDb> db;  // (a database's: kept to be asked again)
+    std::shared_ptr<const ComputeModel> compute;  // (a rocprof-compute analysis database's)
+    std::shared_ptr<const ComputeValues> values;   // (kCompute: a kernel's values)
+    u32 kernel = 0;
+    std::string not_compute;  // (why a database with compute_ tables was not read as an analysis)
     std::string table;          // (its table or query read; empty: its list of tables)
     bool cut = false;           // (more rows than kSqlRowsMost)
 };
@@ -243,6 +249,7 @@ struct TableShared {
     u64 fetched = 0;       // (another machine's: bytes come)
     bool working = false;  // (a job under way)
     bool plotting = false;  // (a plot being drawn)
+    bool computing = false;  // (a kernel's values being read)
 };
 
 struct TableView {
@@ -289,6 +296,13 @@ struct TableView {
     std::string clip, opened;
     u64 rows_gen = 0;  // (counts up as the rows shown change)
 
+    // A rocprof-compute analysis database: shown as the Compute tab
+    // (compute.hpp) in place of its list of tables (Backspace: that list).
+    std::unique_ptr<ComputeView> compute;
+    bool compute_on = false;
+    std::jthread values;  // (a kernel's values being read)
+    TextBox desc_box;
+
     // The plot (p): of what, drawn by its own thread for a key (its size,
     // the theme, the rows, what is plotted), and as drawn.
     bool plot = false;
@@ -328,6 +342,7 @@ struct TableView {
         reader.request_stop();
         worker.request_stop();
         plotter.request_stop();
+        values.request_stop();
         if (gpu && plot_image) gpu->image_drop(plot_image);
     }
 };
@@ -390,6 +405,56 @@ struct TableTabs::Impl {
         v.plot_rows.clear();
         v.chart = {};
         v.frame = {};
+    }
+
+    // A metric's description (K), in a box under its row (or over it).
+    void desc_popup(TableView& v, const TabLooks& lk, FrameDesc& fd) {
+        const ComputeView& c = *v.compute;
+        const std::vector<std::string> lines = compute_desc(c, c.cols > 8 ? c.cols - 8 : 1);
+        if (lines.empty() || fd.popup_count >= std::size(fd.popups)) return;
+        Font& font = *lk.font;
+        const int cw = font.cell_w(), ch = font.cell_h();
+        u32 w = 0;
+        for (const std::string& l : lines) w = std::max(w, width_of(l));
+        v.desc_box.resize(w, static_cast<u32>(lines.size()));
+        for (u32 i = 0; i < lines.size(); ++i) v.desc_box.put(font, i, 0, lines[i], i == 0 ? 0 : kInkMuted, i == 0 ? Font::kBold : 0);
+        Popup& q = fd.popups[fd.popup_count++];
+        q = Popup{};
+        q.pad_x = cw, q.pad_y = ch / 2;  // (whole rows of the tab's covered: none cut in half)
+        q.cols = v.desc_box.cols, q.rows = v.desc_box.rows, q.cells = v.desc_box.cells.data();
+        q.w = static_cast<int>(w) * cw + 2 * q.pad_x, q.h = static_cast<int>(lines.size() + 1) * ch;
+        q.border_px = static_cast<float>(lk.look.hair), q.radius = lk.look.box;
+        const int row_y = v.y + v.pad_y + static_cast<int>(c.blocks_r0 + (c.cur - c.btop)) * ch;
+        q.y = row_y + ch + q.h <= v.y + v.h ? row_y + ch : std::max(v.y, row_y - q.h);
+        q.x = v.x + v.pad_x;  // (from the tab's first column: nothing under its round corners)
+    }
+
+    // The chosen kernel's values read, on their own thread (all kernels': the model's).
+    void compute_values_ask(TableView& v) {
+        ComputeView& c = *v.compute;
+        v.values.request_stop();
+        v.values = {};
+        if (c.kernel == 0) {
+            c.vals = c.m->all, c.vals_kernel = 0;
+            return;
+        }
+        std::shared_ptr<TableShared> sh = v.sh;
+        {
+            std::lock_guard lock(sh->mu);
+            sh->computing = true;
+        }
+        v.values = std::jthread([sh, db = v.db, m = c.m, k = c.kernel](std::stop_token stop) {
+            TableDone d;
+            d.kind = TableDone::kCompute;
+            d.kernel = k;
+            d.values = compute_values(*db, *m, m->kernels[k].uuid, stop, &d.why);
+            {
+                std::lock_guard lock(sh->mu);
+                sh->computing = false;
+                if (!stop.stop_requested()) sh->done.push_back(std::move(d));
+            }
+            post_wake(Wake::kTable);
+        });
     }
 
     // The plot drawn again, for `key`, on its thread.
@@ -848,8 +913,8 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
                 std::lock_guard lock(sh->mu);
                 sh->fetched = done;
             };
-            if (!fs_read_range(full, 0, ~0ull, kRemoteMost, &given, &d.why, stop, fetched)) {
-                if (d.why.starts_with("the file is too big")) d.why = database ? "databases larger than 64 MB on another machine are not shown yet" : "tables larger than 64 MB on another machine are not shown yet";
+            if (!fs_read_range(full, 0, ~0ull, database ? kRemoteDbMost : kRemoteMost, &given, &d.why, stop, fetched)) {
+                if (d.why.starts_with("the file is too big")) d.why = database ? "databases larger than 512 MB on another machine are not shown yet" : "tables larger than 64 MB on another machine are not shown yet";
                 return;
             }
         }
@@ -857,7 +922,13 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
             std::unique_ptr<SqlDb> db = have || is_remote(full) ? SqlDb::from_bytes(given, &d.why) : SqlDb::open_file(full, &d.why);
             given = {};
             if (!db) return;
-            d.src = db->objects(stop, &d.why);
+            std::unique_ptr<SqlTable> objects = db->objects(stop, &d.why);
+            if (objects && compute_is(*objects)) {  // (rocprof-compute's analysis: the Compute tab)
+                std::string why;
+                d.compute = compute_load(*db, stop, &why);
+                if (!d.compute && !stop.stop_requested()) d.not_compute = why.empty() ? std::string("it could not be read") : why;  // (said; its tables shown)
+            }
+            d.src = std::move(objects);
             d.db = std::move(db);
         } else if (have || is_remote(full)) {
             d.src = CsvSource::from_bytes(std::move(given), name, stop, progress, &d.why);
@@ -897,7 +968,25 @@ void TableTabs::sync(std::span<TableView* const> all) {
                 std::shared_ptr<TableSource> src = std::move(d.src);
                 if (v.db && d.table.empty()) v.listing = src;
                 m.show(v, std::move(src), 0);
+                if (d.compute) {
+                    v.compute = std::make_unique<ComputeView>();
+                    compute_start(*v.compute, d.compute);
+                    v.compute_on = true;
+                    m.host.retitle(v.doc, "Compute: " + (d.compute->workload.empty() ? v.name : d.compute->workload));
+                } else if (!d.not_compute.empty()) {
+                    m.say(v, "Not read as rocprof-compute's analysis: " + d.not_compute, true);
+                }
                 if (d.cut) m.say(v, "The first " + commas(kSqlRowsMost) + " rows");
+                continue;
+            }
+            if (d.kind == TableDone::kCompute) {
+                if (!v.compute || d.kernel != v.compute->kernel) continue;  // (another chosen since)
+                if (d.values) {
+                    v.compute->vals = std::move(d.values);
+                    v.compute->vals_kernel = d.kernel;
+                } else {
+                    v.compute->message = d.why.empty() ? "Its values could not be read" : d.why;
+                }
                 continue;
             }
             if (d.kind == TableDone::kPlot) {
@@ -989,7 +1078,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         auto mix = [&](u64 k) { key = (key ^ k) * 1099511628211ull; };
         mix(cols), mix(rows), mix(font.generation()), mix(lk.theme_gen), mix(v.gen), mix(v.row), mix(v.col), mix(v.top), mix(v.left);
         mix(static_cast<u64>(progress * 1000)), mix(fetched), mix(working), mix(v.visual), mix(v.vrow), mix(v.vcol), mix(v.info);
-        mix(v.plot), mix(v.plot_have), mix(v.plot_image), mix(std::hash<std::string>{}(v.plot_error)), mix(static_cast<u64>(v.pointer + 1));
+        mix(v.compute_on), mix(v.compute ? v.compute->vals_kernel : 0), mix(v.plot), mix(v.plot_have), mix(v.plot_image), mix(std::hash<std::string>{}(v.plot_error)), mix(static_cast<u64>(v.pointer + 1));
         if (key == v.key) {
             Popup& q = fd.popups[fd.popup_count++];
             q = Popup{};
@@ -997,6 +1086,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             q.cols = v.box.cols, q.rows = v.box.rows, q.cells = v.box.cells.data();
             q.border_px = 0, q.bg = lk.theme->bg, q.palette = &v.palette[0][0];
             m.plot_pictures(v, lk, fd);
+            if (v.compute && v.compute_on) m.desc_popup(v, lk, fd);
             continue;
         }
         v.key = key;
@@ -1016,6 +1106,8 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                                      : fetched && v.reading ? "Fetching " + v.name + ": " + commas(fetched >> 10) + " KB"
                                                : "Reading " + v.name + (progress > 0 ? " " + std::to_string(static_cast<int>(progress * 100)) + "%" : std::string());
             put(rows / 2, cols > width_of(what) ? (cols - width_of(what)) / 2 : 0, fit(what, cols), v.error.empty() ? kInkMuted : kInkDiagnostic);
+        } else if (v.compute && v.compute_on) {
+            compute_layout(*v.compute, box, font, cols, rows, kInkNumber);
         } else {
             v.info_at = v.info && cols > kInfoCols + v.gutter + 8 ? cols - kInfoCols : cols;
             // The columns on show, from `left`.
@@ -1141,6 +1233,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         q.cols = box.cols, q.rows = box.rows, q.cells = box.cells.data();
         q.border_px = 0, q.bg = lk.theme->bg, q.palette = &v.palette[0][0];
         m.plot_pictures(v, lk, fd);
+        if (v.compute && v.compute_on) m.desc_popup(v, lk, fd);
     }
 }
 
@@ -1150,10 +1243,39 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
     if (k.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI)) return Key::kNotMine;
     Impl& m = *impl_;
     const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0, ctrl = (k.mod & SDL_KMOD_CTRL) != 0;
+    // The Compute tab's own keys (compute.hpp); `:` asks its database in SQL.
+    if (v.compute && v.compute_on && v.src) {
+        const ComputeAct a = compute_key(*v.compute, k);
+        switch (a.kind) {
+            case ComputeAct::kNotMine:
+                if (k.key == SDLK_SEMICOLON && shift) break;
+                return Key::kNotMine;
+            case ComputeAct::kChoose: m.compute_values_ask(v); break;
+            case ComputeAct::kTables: v.compute_on = false; break;
+            case ComputeAct::kCopy:
+                v.clip = a.text;
+                m.host.copy(a.text);
+                v.compute->message = "Copied";
+                break;
+            default: break;
+        }
+        if (a.kind != ComputeAct::kNotMine) {
+            ++v.gen;
+            m.host.redraw();
+            return Key::kTook;
+        }
+    }
     // A database: Backspace goes back to its list of tables (from a table
-    // still being read, too); `:` asks it in SQL.
+    // still being read, too), and from the list to the Compute tab; `:` asks it in SQL.
     if (v.db && v.listing && k.key == SDLK_BACKSPACE && !ctrl) {
-        if (v.src == v.listing) return Key::kTook;
+        if (v.src == v.listing) {
+            if (v.compute && !v.compute_on) {
+                v.compute_on = true;
+                ++v.gen;
+                m.host.redraw();
+            }
+            return Key::kTook;
+        }
         v.reader.request_stop();
         v.reader = {};
         v.reading = false;
@@ -1166,6 +1288,7 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
     if (v.db && k.key == SDLK_SEMICOLON && shift) {
         m.host.ask_text(v.doc, "SQL", [&m](TableView& t, const std::string& sql) {
             if (sql.find_first_not_of(" \t") == std::string::npos) return;
+            t.compute_on = false;
             m.db_read(t, sql, sql);
             m.host.redraw();
         });
@@ -1347,9 +1470,18 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
     return Key::kNotMine;
 }
 
-void TableTabs::wheel(TableView& v, const SDL_MouseWheelEvent& e, SDL_Keymod mod) {
+void TableTabs::wheel(TableView& v, const SDL_MouseWheelEvent& e, SDL_Keymod mod, float py) {
     if (!v.src) return;
     Impl& m = *impl_;
+    if (v.compute && v.compute_on) {
+        const TabLooks lk = m.host.looks();
+        const int ch = lk.font->cell_h();
+        const int gy = (static_cast<int>(py) - v.y - v.pad_y) / std::max(1, ch);
+        compute_wheel(*v.compute, static_cast<u32>(std::max(0, gy)), static_cast<i64>(std::lround(-e.y * m.host.scroll_lines())));
+        ++v.gen;
+        m.host.redraw();
+        return;
+    }
     const float lines = m.host.scroll_lines();
     const bool across = (mod & SDL_KMOD_SHIFT) || std::fabs(e.x) > std::fabs(e.y);
     if (across) {
@@ -1386,6 +1518,14 @@ bool TableTabs::mouse_motion(TableView& v, float px, float py) {
 void TableTabs::mouse_down(TableView& v, const SDL_MouseButtonEvent& b, float px, float py) {
     if (!v.src || b.button != SDL_BUTTON_LEFT) return;
     Impl& m = *impl_;
+    if (v.compute && v.compute_on) {
+        const TabLooks lk = m.host.looks();
+        const int gy = (static_cast<int>(py) - v.y - v.pad_y) / std::max(1, lk.font->cell_h());
+        if (gy >= 0 && compute_click(*v.compute, static_cast<u32>(gy), b.clicks).kind == ComputeAct::kChoose) m.compute_values_ask(v);
+        ++v.gen;
+        m.host.redraw();
+        return;
+    }
     // On a plot: a point's row is the cursor's (a count's bar: the first row with its value).
     if (v.plot && py >= static_cast<float>(v.cy)) {
         mouse_motion(v, px, py);
@@ -1431,7 +1571,7 @@ void TableTabs::mouse_down(TableView& v, const SDL_MouseButtonEvent& b, float px
 bool TableTabs::busy(std::span<TableView* const> all) const {
     for (TableView* const v : all) {
         std::lock_guard lock(v->sh->mu);
-        if (v->sh->working || v->sh->plotting || !v->sh->done.empty()) return true;
+        if (v->sh->working || v->sh->plotting || v->sh->computing || !v->sh->done.empty()) return true;
     }
     return false;
 }
@@ -1441,6 +1581,7 @@ bool TableTabs::busy(std::span<TableView* const> all) const {
 // (their numbers in the file, and their cells on show joined by commas).
 std::string TableTabs::dump(const TableView& v) const {
     if (!v.src) return v.name + (v.error.empty() ? " reading" : ": " + v.error);
+    if (v.compute && v.compute_on) return compute_dump(*v.compute, {});
     std::string out = v.name + " " + std::to_string(v.src->rows()) + " rows " + std::to_string(v.cols.size()) + " cols";
     if (v.shown() != v.src->rows()) out += " (" + std::to_string(v.shown()) + " shown)";
     if (const std::string k = v.src->kind(); !k.empty()) out += " " + k;
@@ -1463,6 +1604,7 @@ std::string TableTabs::dump(const TableView& v) const {
 
 std::string TableTabs::dump_more(const TableView* v, std::string_view what) const {
     if (!v) return "no table tab";
+    if (v->compute && v->compute_on && (what == "desc" || what == "blocks" || what == "block" || what == "kernels")) return compute_dump(*v->compute, what);
     if (what == "clip") return "copied: " + one_line(v->clip);
     if (what == "opened") return "opened: " + (v->opened.empty() ? std::string("nothing") : v->opened);
     if (what == "plot") {

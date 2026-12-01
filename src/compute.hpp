@@ -1,0 +1,117 @@
+#pragma once
+// The Compute tab: a rocprof-compute analysis database (`rocprof-compute
+// analyze --output-format db`, its tables prefixed compute_) shown as
+// rocprof-compute's report is, in blit. A heading (the workload, the GPU and
+// its arch, its partition modes, ROCm's and the tool's versions), the kernel
+// list with each one's share of the GPU time, and every block of metrics drawn
+// from metric_definition as it is grouped there (table_name, then
+// sub_table_name), so a metric AMD adds appears unchanged; a value column
+// named "Percent of Peak" drawn with a bar. The chosen kernel's values (the
+// first row: all kernels, the workload's own) are read on a thread of the
+// table tab's (tabletabs.cpp), which owns the database and lays this out
+// in its place.
+#include <memory>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "common.hpp"
+
+struct SDL_KeyboardEvent;
+
+namespace blit {
+
+class Font;
+class SqlDb;
+class SqlTable;
+struct TextBox;
+
+struct ComputeKernel {
+    i64 uuid = -1;          // (-1: all kernels, the workload's values)
+    std::string name;       // its short name, else its name
+    std::string full;       // as the database names it
+    u64 dispatches = 0;
+    double total = 0, mean = 0, least = 0, most = 0;  // ns
+};
+
+struct ComputeMetric {
+    i64 uuid = 0;
+    std::string id, name, desc, unit;  // id: "2.1.3"
+};
+
+// A block's table (a sub_table_name of a table_name): its metrics in the
+// report's order.
+struct ComputeTable {
+    std::string block_no, block, sub;  // ("2", "System Speed-of-Light", "Speed-of-Light")
+    std::vector<u32> metrics;          // (in ComputeModel::metrics)
+};
+
+// Each metric's values, as named, in the order the database has them.
+struct ComputeValues {
+    std::unordered_map<i64, std::vector<std::pair<std::string, double>>> of;
+};
+
+struct ComputeModel {
+    std::string workload, gpu, arch, partition, rocm, tool, schema;
+    bool schema_unknown = false;  // (a major version this reader was not written for)
+    i64 workload_id = 0;
+    u32 workloads = 1;
+    std::vector<ComputeKernel> kernels;  // [0]: all kernels
+    double total = 0;                    // ns, every kernel's
+    u64 dispatches = 0;
+    std::vector<ComputeMetric> metrics;
+    std::vector<ComputeTable> tables;
+    std::shared_ptr<const ComputeValues> all;  // the workload's values
+};
+
+// Whether a database's list of tables (SqlDb::objects) is an analysis
+// database's.
+bool compute_is(const SqlTable& objects);
+// Its heading, kernels, metrics and the workload's values. Null with *why
+// when it fails, or stopped (*why empty).
+std::unique_ptr<ComputeModel> compute_load(SqlDb& db, std::stop_token stop, std::string* why);
+// A kernel's values (uuid -1: the workload's).
+std::shared_ptr<const ComputeValues> compute_values(SqlDb& db, const ComputeModel& m, i64 kernel, std::stop_token stop, std::string* why);
+
+// What the tab shows, and where it is in it.
+struct ComputeView {
+    std::shared_ptr<const ComputeModel> m;
+    std::shared_ptr<const ComputeValues> vals;  // the chosen kernel's (while its own are read: the last)
+    u32 kernel = 0, vals_kernel = 0;            // the chosen (in m->kernels), and whose vals are
+    u32 ktop = 0;                               // the kernel list's first row on show
+    bool blocks = false;                        // the keyboard's: the blocks (else the kernel list)
+    bool desc = false;                          // the cursor's metric's description shown
+    bool g = false;
+    // The blocks as lines: a block's title, a table's title, its columns' names, a metric, a gap.
+    struct Line {
+        enum Kind : u8 { kBlock, kSub, kHead, kRow, kGap } kind = kGap;
+        u32 table = 0, metric = 0;
+    };
+    std::vector<Line> lines;
+    u32 btop = 0, cur = 0;  // the first line on show, and the cursor's (a metric's)
+    // As last laid out (rows of the box).
+    u32 list_r0 = 0, list_n = 0, blocks_r0 = 0, blocks_n = 0, cols = 0;
+    std::string message;
+};
+
+void compute_start(ComputeView& v, std::shared_ptr<const ComputeModel> m);
+// The tab's cells, in a box of cols by rows.
+void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows, u32 ink_number);
+// The description box's lines (empty: none), laid out by the table tab over the rest.
+std::vector<std::string> compute_desc(const ComputeView& v, u32 width);
+
+struct ComputeAct {
+    enum Kind : u8 { kNotMine, kTook, kChoose, kTables, kCopy } kind = kNotMine;
+    std::string text;  // kCopy's
+};
+ComputeAct compute_key(ComputeView& v, const SDL_KeyboardEvent& k);
+ComputeAct compute_click(ComputeView& v, u32 row, u32 clicks);
+void compute_wheel(ComputeView& v, u32 row, i64 lines);
+// (The tests: the tab as they see it; "block", the cursor's table whole;
+// "desc", the description shown; "blocks", each block with its metrics' count.)
+std::string compute_dump(const ComputeView& v, std::string_view what);
+
+}  // namespace blit
