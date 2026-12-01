@@ -4,6 +4,7 @@
 #include "chart.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 
 namespace blit {
@@ -255,7 +256,14 @@ bool chart_layout(const Chart& c, const DiagramStyle& style, float w, float h, D
         out->shape(std::move(box), {}, axis, 1);
     }
 
-    // The rules, their names along them.
+    // The rules, their names along them: a name that would cover one
+    // already written moved along its line (or under it, at its end).
+    std::vector<std::array<float, 4>> named;  // (x0, y0, x1, y1 of each written)
+    auto clear_of = [&](float x0, float y0, float x1, float y1) {
+        for (const auto& n : named)
+            if (x0 < n[2] && x1 > n[0] && y0 < n[3] && y1 > n[1]) return false;
+        return true;
+    };
     for (const ChartRule& r : c.rules) {
         if (!usable(r.x0, c.x.log) || !usable(r.x1, c.x.log) || !usable(r.y0, c.y.log) || !usable(r.y1, c.y.log)) continue;
         float seg[4];
@@ -265,21 +273,34 @@ bool chart_layout(const Chart& c, const DiagramStyle& style, float w, float h, D
         const DiagramColour rc = pal.of(r.ink);
         out->shape(std::move(p), {}, rc, 1.2f, r.dashed ? std::vector<float>{4, 3} : std::vector<float>{});
         if (!r.name.empty()) {
-            const float t = std::clamp(r.label_at, 0.0f, 1.0f);
-            const float lx = seg[0] + (seg[2] - seg[0]) * t, ly = seg[1] + (seg[3] - seg[1]) * t;
-            const int align = t < 0.5f ? 0 : 2;
-            if (align == 2) {
-                out->text(r.name, std::min(lx, f.px + f.pw - 2), std::max(ly - small * 0.4f, f.py + small), small, rc, font, align);
-            } else {
-                // (Toward its left end, on its line, over a patch of the background:
-                // lines close together cross a name written beside them.)
-                const float x = std::max(lx + 2, f.px + 2), y = std::clamp(ly + small * 0.35f, f.py + small, f.py + f.ph - 2);
-                const float tw = font.width(r.name, small);
-                RasterPath bg;
-                bg.rect(x - small * 0.25f, y - small * 0.95f, tw + small * 0.5f, small * 1.3f, small * 0.2f);
-                out->shape(std::move(bg), DiagramColour{pal.bg[0], pal.bg[1], pal.bg[2], 1});
-                out->text(r.name, x, y, small, rc, font, 0);
+            const float tw = font.width(r.name, small);
+            const float t0 = std::clamp(r.label_at, 0.0f, 1.0f);
+            const int align = t0 < 0.5f ? 0 : 2;
+            // (Where it may go, in turn: along its line from label_at, over it
+            // and then under it; the first clear of the names written.)
+            float bx = 0, by = 0;
+            bool placed = false;
+            for (int k = 0; k < 12 && !placed; ++k) {
+                const float t = std::clamp(align == 0 ? t0 + 0.07f * static_cast<float>(k / 2) : t0 - 0.1f * static_cast<float>(k / 2), 0.0f, 1.0f);
+                const float lx = seg[0] + (seg[2] - seg[0]) * t, ly = seg[1] + (seg[3] - seg[1]) * t;
+                const bool under = k % 2 == 1;
+                if (align == 2) {
+                    bx = std::min(lx, f.px + f.pw - 2) - tw;
+                    by = std::clamp(under ? ly + small * 1.15f : ly - small * 0.4f, f.py + small, f.py + f.ph - 2);
+                } else {
+                    if (under) continue;  // (on its line: under it is the next line's)
+                    bx = std::max(lx + 2, f.px + 2);
+                    by = std::clamp(ly + small * 0.35f, f.py + small, f.py + f.ph - 2);
+                }
+                placed = clear_of(bx - small * 0.25f, by - small * 0.95f, bx + tw + small * 0.25f, by + small * 0.35f);
             }
+            named.push_back({bx - small * 0.25f, by - small * 0.95f, bx + tw + small * 0.25f, by + small * 0.35f});
+            if (align == 0) {  // (on its line, over a patch of the background: lines close together cross a name beside them)
+                RasterPath bg;
+                bg.rect(bx - small * 0.25f, by - small * 0.95f, tw + small * 0.5f, small * 1.3f, small * 0.2f);
+                out->shape(std::move(bg), DiagramColour{pal.bg[0], pal.bg[1], pal.bg[2], 1});
+            }
+            out->text(r.name, bx, by, small, rc, font, 0);
         }
     }
 

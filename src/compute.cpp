@@ -134,8 +134,8 @@ double value_in(const std::vector<std::pair<std::string, double>>* vs, const std
 }
 
 // Where the cursor may be: a metric, or the roofline.
-bool stop_at(const ComputeView::Line& l) { return l.kind == ComputeView::Line::kRow || l.kind == ComputeView::Line::kRoofTitle; }
-bool block_at(const ComputeView::Line& l) { return l.kind == ComputeView::Line::kBlock || l.kind == ComputeView::Line::kRoofTitle; }
+bool stop_at(const ComputeView::Line& l) { return l.kind == ComputeView::Line::kRow || l.kind == ComputeView::Line::kRoofTitle || l.kind == ComputeView::Line::kMemTitle; }
+bool block_at(const ComputeView::Line& l) { return l.kind == ComputeView::Line::kBlock || l.kind == ComputeView::Line::kRoofTitle || l.kind == ComputeView::Line::kMemTitle; }
 
 u32 first_row_of(const ComputeView& v, size_t from) {
     for (size_t i = from; i < v.lines.size(); ++i)
@@ -170,7 +170,7 @@ void step(ComputeView& v, i64 by) {
 bool jump(ComputeView& v, std::string_view no) {
     for (size_t i = 0; i < v.lines.size(); ++i) {
         const ComputeView::Line& l = v.lines[i];
-        if ((l.kind == ComputeView::Line::kBlock && v.m->tables[l.table].block_no == no) || (l.kind == ComputeView::Line::kRoofTitle && no == "4")) {
+        if ((l.kind == ComputeView::Line::kBlock && v.m->tables[l.table].block_no == no) || (l.kind == ComputeView::Line::kRoofTitle && no == "4") || (l.kind == ComputeView::Line::kMemTitle && no == "3")) {
             v.cur = first_row_of(v, i);
             v.btop = static_cast<u32>(i);
             v.blocks = true;
@@ -304,9 +304,16 @@ std::unique_ptr<ComputeModel> compute_load(SqlDb& db, std::stop_token stop, std:
     m->partition = w->cell(0, 4) + (w->cell(0, 4).empty() || w->cell(0, 5).empty() ? "" : " ") + w->cell(0, 5);
     const std::string wid = std::to_string(m->workload_id);
 
-    // The kernels, the most time first, after "All kernels".
+    // The kernels, the most time first, after "All kernels". (short_name came
+    // with a later schema than 2.2.0, rocprof-compute 3.9.0's.)
+    bool short_names = false;
+    if (auto c = ask(db, "SELECT name FROM pragma_table_info('compute_kernel')", stop, why)) {
+        for (u64 r = 0; r < c->rows(); ++r) short_names = short_names || c->cell(r, 0) == "short_name";
+    } else {
+        return nullptr;
+    }
     auto ks = ask(db,
-                  "SELECT k.kernel_uuid, coalesce(nullif(k.short_name, ''), k.kernel_name), k.kernel_name, count(d.dispatch_uuid), "
+                  std::string("SELECT k.kernel_uuid, ") + (short_names ? "coalesce(nullif(k.short_name, ''), k.kernel_name)" : "k.kernel_name") + ", k.kernel_name, count(d.dispatch_uuid), "
                   "total(d.end_timestamp - d.start_timestamp), min(d.end_timestamp - d.start_timestamp), max(d.end_timestamp - d.start_timestamp) "
                   "FROM compute_kernel k LEFT JOIN compute_dispatch d ON d.kernel_uuid = k.kernel_uuid WHERE k.workload_id = " + wid +
                       " GROUP BY k.kernel_uuid ORDER BY 5 DESC, 2",
@@ -350,6 +357,7 @@ std::unique_ptr<ComputeModel> compute_load(SqlDb& db, std::stop_token stop, std:
         if (m->tables.empty() || m->tables.back().block_no != no || m->tables.back().block != d.table || m->tables.back().sub != d.sub)
             m->tables.push_back({no, d.table, d.sub, {}});
         m->tables.back().metrics.push_back(static_cast<u32>(m->metrics.size()));
+        m->by_id[d.m.id] = static_cast<u32>(m->metrics.size());
         m->metrics.push_back(std::move(d.m));
     }
     m->all = compute_values(db, *m, -1, stop, why);
@@ -399,6 +407,14 @@ std::unique_ptr<ComputeModel> compute_load(SqlDb& db, std::stop_token stop, std:
         }
     }
     if (!m->roof.bws.empty() || !m->roof.peaks.empty()) m->has_roof = true;
+
+    // The memory chart's layout (null in older databases, and for a family with none).
+    if (auto c = ask(db, "SELECT memory_chart_layout_extdata FROM compute_workload WHERE workload_id = " + wid, stop, &ignore); c && c->rows() && !c->cell(0, 0).empty()) {
+        auto mem = std::make_shared<MemLayout>();
+        std::string bad;
+        if (memchart_parse(c->cell(0, 0), mem.get(), &bad)) m->mem = std::move(mem);
+        else m->mem_note = "Block 3 as a table: " + bad;
+    }
     return m;
 }
 
@@ -409,7 +425,25 @@ std::shared_ptr<const ComputeValues> compute_values(SqlDb& db, const ComputeMode
     if (!t) return nullptr;
     auto out = std::make_shared<ComputeValues>();
     for (u64 r = 0; r < t->rows(); ++r) out->of[std::atoll(t->cell(r, 0).c_str())].emplace_back(t->cell(r, 1), number(t->cell(r, 2)));
+    // A value with a peak and no percent of it (rocprof-compute 3.9's
+    // databases hold none): worked out, as its report shows it.
+    for (auto& [metric, vs] : out->of) {
+        double val = NAN, peak = NAN;
+        bool pct = false;
+        for (const auto& [name, v] : vs) {
+            if (name == kPercentOfPeak) pct = true;
+            else if ((name == "Avg" || name == "Value") && !std::isfinite(val)) val = v;
+            else if (name == "Peak" || (name == "Peak (Empirical)" && !std::isfinite(peak))) peak = v;
+        }
+        if (!pct && std::isfinite(val) && std::isfinite(peak) && peak > 0) vs.emplace_back(std::string(kPercentOfPeak), val / peak * 100);
+    }
     return out;
+}
+
+i64 ComputeView::mem_line() const {
+    for (size_t i = 0; i < lines.size(); ++i)
+        if (lines[i].kind == Line::kMem) return static_cast<i64>(i);
+    return -1;
 }
 
 i64 ComputeView::roof_line() const {
@@ -418,25 +452,35 @@ i64 ComputeView::roof_line() const {
     return -1;
 }
 
-void compute_start(ComputeView& v, std::shared_ptr<const ComputeModel> m) {
-    v.m = std::move(m);
-    v.vals = v.m->all;
-    v.kernel = v.vals_kernel = 0;
-    v.ktop = v.btop = v.cur = 0;
+namespace {
+
+// The blocks as lines: tables, and the memory chart's and roofline's pictures in their places.
+void make_lines(ComputeView& v) {
     v.lines.clear();
-    v.roof_type = 0, v.roof_level = -1;
     std::string block;
+    bool memmed = !v.m->mem;
+    auto mem = [&] {  // (block 3: its picture, then its table)
+        if (!v.lines.empty()) v.lines.push_back({ComputeView::Line::kGap, 0, 0});
+        v.lines.push_back({ComputeView::Line::kMemTitle, 0, 0});
+        for (u32 i = 0; i < v.mem_rows; ++i) v.lines.push_back({ComputeView::Line::kMem, 0, i});
+        memmed = true;
+        block = "3";
+    };
     bool roofed = !v.m->has_roof;
     auto roof = [&] {  // (block 4, between 3 and 5 as the report has it)
         if (!v.lines.empty()) v.lines.push_back({ComputeView::Line::kGap, 0, 0});
         v.lines.push_back({ComputeView::Line::kRoofTitle, 0, 0});
         for (u32 i = 0; i < kRoofRows; ++i) v.lines.push_back({ComputeView::Line::kRoof, 0, i});
         roofed = true;
+        block = "4";
     };
     for (u32 t = 0; t < v.m->tables.size(); ++t) {
         const ComputeTable& tb = v.m->tables[t];
-        if (!roofed && std::atoi(tb.block_no.c_str()) > 4) roof();
-        const std::string b = tb.block_no + " " + tb.block;
+        const int no = std::atoi(tb.block_no.c_str());
+        if (!memmed && no >= 3) mem();
+        if (!roofed && no >= 4) roof();
+        // (blocks 3 and 4 titled by their pictures, their tables under them)
+        const std::string b = no == 3 && v.m->mem ? std::string("3") : no == 4 && v.m->has_roof ? std::string("4") : tb.block_no + " " + tb.block;
         if (b != block) {
             if (!v.lines.empty()) v.lines.push_back({ComputeView::Line::kGap, t, 0});
             v.lines.push_back({ComputeView::Line::kBlock, t, 0});
@@ -446,8 +490,66 @@ void compute_start(ComputeView& v, std::shared_ptr<const ComputeModel> m) {
         v.lines.push_back({ComputeView::Line::kHead, t, 0});
         for (const u32 k : tb.metrics) v.lines.push_back({ComputeView::Line::kRow, t, k});
     }
+    if (!memmed) mem();
     if (!roofed) roof();
+}
+
+}  // namespace
+
+void compute_start(ComputeView& v, std::shared_ptr<const ComputeModel> m) {
+    v.m = std::move(m);
+    v.vals = v.m->all;
+    v.kernel = v.vals_kernel = 0;
+    v.ktop = v.btop = v.cur = 0;
+    v.roof_type = 0, v.roof_level = -1;
+    v.mem_item = 0;
+    make_lines(v);
     v.cur = first_row_of(v, 0);
+    if (!v.m->mem_note.empty()) v.message = v.m->mem_note;
+}
+
+void compute_mem_rows(ComputeView& v, u32 rows) {
+    if (rows == v.mem_rows || !v.m) return;
+    const ComputeView::Line at = v.cur < v.lines.size() ? v.lines[v.cur] : ComputeView::Line{};
+    const i64 top = static_cast<i64>(v.btop) + (v.btop > static_cast<u32>(std::max<i64>(v.mem_line(), 0)) ? static_cast<i64>(rows) - static_cast<i64>(v.mem_rows) : 0);
+    v.mem_rows = rows;
+    make_lines(v);
+    for (u32 i = 0; i < v.lines.size(); ++i)
+        if (v.lines[i].kind == at.kind && v.lines[i].table == at.table && v.lines[i].metric == at.metric) {
+            v.cur = i;
+            break;
+        }
+    v.btop = static_cast<u32>(std::clamp<i64>(top, 0, v.lines.empty() ? 0 : static_cast<i64>(v.lines.size()) - 1));
+}
+
+std::unordered_map<std::string, MemValue> compute_mem_values(const ComputeView& v) {
+    std::unordered_map<std::string, MemValue> out;
+    if (!v.m || !v.m->mem) return out;
+    auto put = [&](const MemMetric& mm) {
+        const auto it = v.m->by_id.find(mm.metric_id);
+        if (it == v.m->by_id.end()) return;
+        const ComputeMetric& mt = v.m->metrics[it->second];
+        const auto* vs = values_of(v.vals.get(), mt.uuid);
+        double val = value_in(vs, "Value");
+        if (!std::isfinite(val)) val = value_in(vs, "Avg");
+        if (!std::isfinite(val) && vs && !vs->empty()) val = vs->front().second;
+        if (!std::isfinite(val)) return;
+        MemValue mv;
+        const bool pct = mt.unit == "Pct" || mt.unit == "%" || mt.unit == "pct" || mt.unit == "Percent";
+        if (pct) {
+            char b[32];
+            std::snprintf(b, sizeof b, "%.1f%%", val);
+            mv.text = b;
+        } else {
+            mv.text = value_text(val) + (mt.unit.empty() ? "" : " " + mt.unit);
+        }
+        if (mm.bar) mv.frac = std::clamp(val / 100, 0.0, 1.0);
+        out[mm.metric_id] = mv;
+    };
+    for (const MemBlock& b : v.m->mem->blocks)
+        for (const MemMetric& mm : b.content) put(mm);
+    for (const MemArrow& a : v.m->mem->arrows) put(a.m);
+    return out;
 }
 
 void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows, u32 ink_number) {
@@ -521,6 +623,7 @@ void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows
     v.blocks_n = rows > v.blocks_r0 + 1 ? rows - 1 - v.blocks_r0 : 0;
     if (v.cur < v.btop) v.btop = v.cur;
     if (v.blocks_n && v.cur >= v.btop + v.blocks_n) v.btop = v.cur - v.blocks_n + 1;
+    if (v.on_mem() && v.cur + v.mem_rows + 1 > v.btop + v.blocks_n) v.btop = std::min(v.cur, v.cur + v.mem_rows + 1 - std::min(v.blocks_n, v.cur + v.mem_rows + 1));
     if (v.on_roof() && v.cur + kRoofRows + 1 > v.btop + v.blocks_n) v.btop = std::min(v.cur, v.cur + kRoofRows + 1 - std::min(v.blocks_n, v.cur + kRoofRows + 1));  // (the picture whole, if it fits)
     // (Each table's columns, as wide as what they hold.)
     struct Widths {
@@ -563,6 +666,19 @@ void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows
                 else if (li == v.cur) put(r, 0, "\xE2\x96\xB8", kInkAccent);
                 break;
             }
+            case ComputeView::Line::kMemTitle: {
+                const u32 e2 = put(r, 1, "3. Memory Chart", 0, Font::kBold);
+                put(r, e2 + 3, fit_text(m.mem->description, cols > e2 + 4 ? cols - e2 - 4 : 1), kInkMuted);
+                if (li == v.cur && v.blocks) lit(r, 0, cols);
+                else if (li == v.cur) put(r, 0, "\xE2\x96\xB8", kInkAccent);
+                break;
+            }
+            case ComputeView::Line::kMem:
+                if (l.metric == std::min<u32>(v.mem_rows / 2, 3) && (!v.mem_drawn || !v.mem_error.empty())) {
+                    const std::string s = v.mem_error.empty() ? std::string("Drawing the memory chart\xE2\x80\xA6") : v.mem_error;
+                    put(r, cols > width_of(s) ? (cols - width_of(s)) / 2 : 0, s, v.mem_error.empty() ? kInkMuted : kInkDiagnostic);
+                }
+                break;
             case ComputeView::Line::kRoof:
                 if (l.metric == kRoofRows / 2 && (!v.roof_drawn || !v.roof_error.empty())) {
                     const std::string s = v.roof_error.empty() ? std::string("Drawing the roofline\xE2\x80\xA6") : v.roof_error;
@@ -620,14 +736,22 @@ void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows
         where += " \xC2\xB7 " + m.tables[l.table].block_no + " " + m.tables[l.table].block + " \xC2\xB7 " + m.metrics[l.metric].id;
     }
     if (v.on_roof()) where += " \xC2\xB7 4 Roofline";
+    if (v.on_mem() && !m.mem->items.empty()) where += " \xC2\xB7 3 Memory Chart \xC2\xB7 " + m.mem->item_name(m.mem->items[static_cast<size_t>(std::clamp<i32>(v.mem_item, 0, static_cast<i32>(m.mem->items.size()) - 1))]);
     if (v.vals_kernel != v.kernel) where += " \xC2\xB7 reading its values\xE2\x80\xA6";
     e = put(rows - 1, 1, fit_text(where, cols > 2 ? cols - 2 : 1), kInkMuted);
     if (!v.message.empty() && e + 3 + width_of(v.message) < cols) put(rows - 1, cols - 1 - width_of(v.message), v.message, kInkMuted);
 }
 
 std::vector<std::string> compute_desc(const ComputeView& v, u32 width) {
-    if (!v.desc || !v.m || v.cur >= v.lines.size() || v.lines[v.cur].kind != ComputeView::Line::kRow) return {};
-    const ComputeMetric& mt = v.m->metrics[v.lines[v.cur].metric];
+    if (!v.desc || !v.m || v.cur >= v.lines.size()) return {};
+    const ComputeMetric* found = nullptr;
+    if (v.lines[v.cur].kind == ComputeView::Line::kRow) found = &v.m->metrics[v.lines[v.cur].metric];
+    else if (v.on_mem() && v.mem_item >= 0 && static_cast<size_t>(v.mem_item) < v.m->mem->items.size()) {
+        const auto it = v.m->by_id.find(v.m->mem->item_metric(v.m->mem->items[static_cast<size_t>(v.mem_item)]).metric_id);
+        if (it != v.m->by_id.end()) found = &v.m->metrics[it->second];
+    }
+    if (!found) return {};
+    const ComputeMetric& mt = *found;
     std::vector<std::string> out{mt.id + " " + mt.name};
     for (std::string& l : wrap_words(mt.desc.empty() ? std::string("No description in the database") : mt.desc, std::min(width, kDescWidth))) out.push_back(std::move(l));
     return out;
@@ -670,6 +794,30 @@ ComputeAct compute_key(ComputeView& v, const SDL_KeyboardEvent& k) {
         const std::string no(1, static_cast<char>('0' + (k.key - SDLK_0)));
         if (!jump(v, no)) v.message = "No block " + no;
         return a;
+    }
+    // On the memory chart: j/k its metrics and arrows, Enter its metric's row in block 3's table.
+    if (v.blocks && v.on_mem()) {
+        const i32 n = static_cast<i32>(v.m->mem->items.size());
+        switch (k.key) {
+            case SDLK_J: case SDLK_DOWN: v.mem_item = std::min(n - 1, v.mem_item + 1); return a;
+            case SDLK_K:
+                if (shift) break;
+                v.mem_item = std::max(0, v.mem_item - 1);
+                return a;
+            case SDLK_UP: v.mem_item = std::max(0, v.mem_item - 1); return a;
+            case SDLK_RETURN: case SDLK_KP_ENTER: {
+                if (v.mem_item < 0 || v.mem_item >= n) return a;
+                const std::string id = v.m->mem->item_metric(v.m->mem->items[static_cast<size_t>(v.mem_item)]).metric_id;
+                for (u32 i = 0; i < v.lines.size(); ++i)
+                    if (v.lines[i].kind == ComputeView::Line::kRow && v.m->metrics[v.lines[i].metric].id == id) {
+                        v.cur = i;
+                        return a;
+                    }
+                v.message = "No row for " + id + " in block 3";
+                return a;
+            }
+            default: break;
+        }
     }
     // On the roofline: j/k its kernels, l the level of points shown, t the data type.
     if (v.blocks && v.on_roof()) {
@@ -744,6 +892,13 @@ ComputeAct compute_click(ComputeView& v, u32 row, u32 clicks) {
     } else if (row >= v.blocks_r0 && row < v.blocks_r0 + v.blocks_n) {
         const u32 li = v.btop + (row - v.blocks_r0);
         if (li < v.lines.size() && v.lines[li].kind == ComputeView::Line::kRow) v.cur = li, v.blocks = true;
+        if (li < v.lines.size() && (v.lines[li].kind == ComputeView::Line::kMemTitle || v.lines[li].kind == ComputeView::Line::kMem)) {
+            for (u32 i = li + 1; i-- > 0;)
+                if (v.lines[i].kind == ComputeView::Line::kMemTitle) {
+                    v.cur = i, v.blocks = true;
+                    break;
+                }
+        }
         if (li < v.lines.size() && (v.lines[li].kind == ComputeView::Line::kRoofTitle || v.lines[li].kind == ComputeView::Line::kRoof)) {
             for (u32 i = li + 1; i-- > 0;)
                 if (v.lines[i].kind == ComputeView::Line::kRoofTitle) {
@@ -784,9 +939,27 @@ std::string compute_dump(const ComputeView& v, std::string_view what) {
         for (const std::string& l : d) out += (out.empty() ? "" : " / ") + l;
         return out.empty() ? "no description shown" : out;
     }
+    if (what == "chart" || what == "chart items") {
+        if (!m.mem) return "no memory chart" + (m.mem_note.empty() ? std::string() : ": " + m.mem_note);
+        const MemLayout& l = *m.mem;
+        const auto vals = compute_mem_values(v);
+        auto said = [&](const MemLayout::Item& it) {
+            const MemMetric& mm = l.item_metric(it);
+            const auto f = vals.find(mm.metric_id);
+            return l.item_name(it) + " " + (f == vals.end() ? std::string("\xE2\x80\x94") : f->second.text);
+        };
+        std::string out = "memory chart " + l.description + " | blocks " + std::to_string(l.blocks.size()) + " arrows " + std::to_string(l.arrows.size()) + " items " + std::to_string(l.items.size());
+        if (what == "chart items") {
+            for (const MemLayout::Item& it : l.items) out += " | " + said(it);
+            return out;
+        }
+        if (v.mem_item >= 0 && static_cast<size_t>(v.mem_item) < l.items.size()) out += " | chosen " + said(l.items[static_cast<size_t>(v.mem_item)]);
+        return out;
+    }
     if (what == "blocks") {
         std::string out;
         for (const ComputeView::Line& l : v.lines) {
+            if (l.kind == ComputeView::Line::kMemTitle) out += (out.empty() ? "" : " | ") + std::string("3 Memory Chart");
             if (l.kind == ComputeView::Line::kRoofTitle) out += (out.empty() ? "" : " | ") + std::string("4 Roofline");
             if (l.kind != ComputeView::Line::kHead) continue;
             const ComputeTable& t = m.tables[l.table];
@@ -820,6 +993,7 @@ std::string compute_dump(const ComputeView& v, std::string_view what) {
     out += std::string(" | ") + (v.blocks ? "blocks" : "list");
     if (v.cur < v.lines.size() && v.lines[v.cur].kind == ComputeView::Line::kRow) out += " | at " + row_text(v, v.cur);
     if (v.on_roof()) out += " | at the roofline";
+    if (v.on_mem()) out += " | at the memory chart";
     if (!v.message.empty()) out += " | " + v.message;
     return out;
 }

@@ -4797,16 +4797,29 @@ total and mean time, with the least and most when there is room. Its first
 row is all kernels, the workload's own values. Under the list are the
 report's blocks, each with its tables, in rocprof-compute's order. Each
 table's columns are the values the database holds for it (Avg, Min, Max,
-Peak, and so on). A Percent of Peak column has a bar.
+Peak, and so on). A Percent of Peak column has a bar. Where the database
+holds a value and its peak but no percent of it (rocprof-compute 3.9's
+don't), the percent is worked out from them, as rocprof-compute's report
+shows it.
 
 | | |
 |---|---|
 | The kernel list | `j` / `k` choose a kernel, and the blocks follow it; `gg` / `G` the first and last |
 | The blocks | Tab or Enter moves between the list and the blocks; `j` / `k` a metric; a number key jumps to that block (`2` speed of light); `]` / `[` the next and previous block |
 | Description | `K` on a metric shows its description from the database; `K` again or Esc hides it |
+| Memory chart | `3` goes to it; there, `j` / `k` choose a metric or an arrow, Enter goes to its row in block 3's table, `K` shows its description |
 | Roofline | `4` goes to it; there, `j` / `k` choose kernels, `l` shows one memory level's points (then the next, then all), `t` the next data type |
 | Copy | `y` the metric's row, or the kernel's whole name |
 | Tables | Backspace shows the database's tables, as any database's, and Backspace there comes back; `:` asks it in SQL |
+
+Block 3 is the memory chart, drawn from the layout rocprof-compute stores
+with the analysis (from its schema 2.4.0): the compute units, the caches,
+the fabric and memory as blocks in columns, a block above or below the
+grid where the GPU has one (xGMI), the hit rates and utilisations with
+bars, and the traffic between them as arrows with their values, coloured
+by kind (read, write, atomic). It shows the chosen kernel's values. Block
+3's own table follows it. A database without a layout (older ones) shows
+block 3 as that table alone.
 
 Block 4 is the roofline, when the analysis has one (`rocprof-compute
 profile --roofline`). Both axes are log scales: arithmetic intensity in

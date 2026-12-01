@@ -21,6 +21,7 @@
 #include <cmath>
 
 #include "common.hpp"
+#include "memchart.hpp"
 
 struct SDL_KeyboardEvent;
 
@@ -92,6 +93,9 @@ struct ComputeModel {
     std::shared_ptr<const ComputeValues> all;  // the workload's values
     ComputeRoof roof;
     bool has_roof = false;  // (ceilings or points: block 4 drawn)
+    std::shared_ptr<const MemLayout> mem;  // block 3's layout (null: block 3 as a table)
+    std::string mem_note;                  // (why a layout there was not read)
+    std::unordered_map<std::string, u32> by_id;  // a metric_id's metric
 };
 
 // The roofline for one data type, one level of points (-1: all), as the chart renderer draws it.
@@ -117,7 +121,7 @@ struct ComputeView {
     bool g = false;
     // The blocks as lines: a block's title, a table's title, its columns' names, a metric, a gap.
     struct Line {
-        enum Kind : u8 { kBlock, kSub, kHead, kRow, kGap, kRoofTitle, kRoof } kind = kGap;
+        enum Kind : u8 { kBlock, kSub, kHead, kRow, kGap, kRoofTitle, kRoof, kMemTitle, kMem } kind = kGap;
         u32 table = 0, metric = 0;
     };
     std::vector<Line> lines;
@@ -126,6 +130,13 @@ struct ComputeView {
     u32 roof_type = 0;
     i32 roof_level = -1;
     bool on_roof() const { return cur < lines.size() && lines[cur].kind == Line::kRoofTitle; }
+    // The memory chart (block 3): the item chosen on it, the rows its picture takes.
+    i32 mem_item = 0;
+    u32 mem_rows = 16;
+    bool mem_drawn = false;
+    std::string mem_error;
+    bool on_mem() const { return cur < lines.size() && lines[cur].kind == Line::kMemTitle; }
+    i64 mem_line() const;  // its picture's first line (-1: none)
     bool roof_drawn = false;  // (its picture on show: set by the table tab)
     std::string roof_error;
     i64 roof_line() const;    // its picture's first line (-1: none)
@@ -135,6 +146,10 @@ struct ComputeView {
 };
 
 void compute_start(ComputeView& v, std::shared_ptr<const ComputeModel> m);
+// The memory chart's picture `rows` tall (the lines made again, the cursor where it was).
+void compute_mem_rows(ComputeView& v, u32 rows);
+// The memory chart's metrics as it shows them, for the chosen kernel.
+std::unordered_map<std::string, MemValue> compute_mem_values(const ComputeView& v);
 // The tab's cells, in a box of cols by rows.
 void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows, u32 ink_number);
 // The description box's lines (empty: none), laid out by the table tab over the rest.

@@ -49,9 +49,45 @@ ROOF = {"HBMBw": 4300.5, "MALLBw": 9800, "L2Bw": 14500, "L1Bw": 34000, "LDSBw": 
         "MFMAF16Flops": 1307400, "MFMAF32Flops": 163400, "MFMAI8Ops": 2614900}
 
 
-def make_analysis(path, schema="2.5.0", workload=True, roofline=True):
+# A memory chart layout as rocprof-compute stores it (src/memory_chart/README.md),
+# laid out as its gfx942 layout is: the compute list, two stacked panels, L2, the
+# fabric with xGMI above it; grouped inline arrows, stacked ones, one up.
+LAYOUT = {
+    "archs": ["gfx942"], "description": "CU, L1s, L2, Data Fabric; xGMI above the fabric.", "version": "1.0.0",
+    "scope": {"labels": ["GPU (XCD)", "Fabric"], "split": "fabric"},
+    "blocks": [
+        {"id": "cu", "title": "Compute Units", "column": 0, "row": 0, "order": 0, "style": "list",
+         "content": [{"metric_id": "3.1.0", "title": "Wave Occ", "category": "util", "bar": False}]},
+        {"id": "vl1d", "title": "VL1D", "column": 1, "row": 0, "order": 0, "style": "panel",
+         "content": [{"metric_id": "3.1.3", "title": "Hit", "category": "hit", "bar": True}]},
+        {"id": "lds", "title": "LDS", "column": 1, "row": 0, "order": 1, "style": "panel",
+         "content": [{"metric_id": "3.1.4", "title": "Util", "category": "util", "bar": True}]},
+        {"id": "l2", "title": "L2", "column": 2, "row": 0, "order": 0, "style": "panel",
+         "content": [{"metric_id": "3.1.6", "title": "Hit", "category": "hit", "bar": True}]},
+        {"id": "fabric", "title": "Data Fabric", "column": 3, "row": 0, "order": 0, "style": "panel"},
+        {"id": "xgmi", "title": "xGMI", "column": 3, "row": -1, "style": "panel"},
+    ],
+    "arrows": [
+        {"from": "cu", "to": "vl1d", "direction": "backward", "metric_id": "3.1.1", "title": "Read", "category": "read", "style": "inline", "group": "Buffer Request"},
+        {"from": "cu", "to": "vl1d", "direction": "forward", "metric_id": "3.1.2", "title": "Write", "category": "write", "style": "inline", "group": "Buffer Request"},
+        {"from": "cu", "to": "lds", "direction": "both", "metric_id": "3.1.5", "title": "Instr", "category": "neutral", "style": "inline"},
+        {"from": "vl1d", "to": "l2", "direction": "backward", "metric_id": "3.1.7", "title": "Read BW", "category": "read", "style": "stacked"},
+        {"from": "l2", "to": "fabric", "direction": "backward", "metric_id": "3.1.8", "title": "Read BW", "category": "read", "style": "stacked"},
+        {"from": "fabric", "to": "xgmi", "direction": "backward", "metric_id": "3.1.9", "title": "Read BW", "category": "read", "style": "inline"},
+    ],
+}
+# (metric_id, name, unit, the workload's value, vector_add's)
+CHART = (("3.1.0", "Wave Occupancy", "Wavefronts", 1210, 1500), ("3.1.1", "VL1D Rd", "Requests", 512, 600), ("3.1.2", "VL1D Wr", "Requests", 256, 300),
+         ("3.1.3", "VL1D Hit", "Pct", 12.5, 10), ("3.1.4", "LDS Util", "Pct", 0, 0), ("3.1.5", "LDS Req", "Requests", 0, 0),
+         ("3.1.6", "L2 Hit", "Pct", 48.25, 40), ("3.1.7", "L2 Rd BW", "Gb/s", 3900.5, 4100), ("3.1.8", "Fabric Rd BW", "Gb/s", 3800, 4000),
+         ("3.1.9", "xGMI Rd BW", "Gb/s", 0, 0))
+
+
+def make_analysis(path, schema="2.5.0", workload=True, roofline=True, layout=True, short_names=True, percent=True):
     db = sqlite3.connect(path)
     for q in SCHEMA:
+        if not short_names:  # (schema 2.2.0, rocprof-compute 3.9.0's: no short_name, no layout)
+            q = q.replace(", short_name VARCHAR", "").replace(", memory_chart_layout_extdata JSON", "")
         db.execute(q)
     db.execute("INSERT INTO compute_metadata VALUES (1, '3.10.0', 'abc123', ?)", (schema,))
     if workload:
@@ -62,17 +98,32 @@ def make_analysis(path, schema="2.5.0", workload=True, roofline=True):
             # (Performance in GFLOP/s, then FLOPs per byte at L0, L1, L2, HBM and LDS: none at L0, as on MI300)
             db.execute("INSERT INTO compute_kernel_roofline_data VALUES (1, 1, 1500.25, NULL, 0.5, 0.25, 0.083, NULL)")
             db.execute("INSERT INTO compute_kernel_roofline_data VALUES (2, 2, 440, NULL, 4.0, 2.0, 0.5, 8.0)")
-        db.execute("INSERT INTO compute_kernel VALUES (1, 1, 'vector_add(float const*, float const*, float*, int)', 'vector_add')")
-        db.execute("INSERT INTO compute_kernel VALUES (2, 1, 'reduce_sum(float const*, float*, int)', NULL)")
+        if short_names:
+            db.execute("INSERT INTO compute_kernel VALUES (1, 1, 'vector_add(float const*, float const*, float*, int)', 'vector_add')")
+            db.execute("INSERT INTO compute_kernel VALUES (2, 1, 'reduce_sum(float const*, float*, int)', NULL)")
+        else:
+            db.execute("INSERT INTO compute_kernel VALUES (1, 1, 'vector_add(float const*, float const*, float*, int)')")
+            db.execute("INSERT INTO compute_kernel VALUES (2, 1, 'reduce_sum(float const*, float*, int)')")
+        if layout and short_names:
+            db.execute("UPDATE compute_workload SET memory_chart_layout_extdata = ?", (json.dumps(LAYOUT),))
         for i, (k, ns) in enumerate(((1, 1000), (1, 2000), (1, 3000), (2, 2000))):
             db.execute("INSERT INTO compute_dispatch VALUES (?, ?, ?, 0, ?, ?)", (i + 1, k, i + 1, 10_000 * i, 10_000 * i + ns))
         for u, (mid, name, table, sub, unit, desc, wv, k1, k2) in enumerate(METRICS):
             db.execute("INSERT INTO compute_metric_definition VALUES (?, 1, ?, ?, ?, ?, ?, ?)", (u + 1, name, mid, desc, table, sub, unit))
             for vn, val in wv.items():
+                if vn == "Percent of Peak" and not percent:
+                    continue
                 db.execute("INSERT INTO compute_workload_metric_value (metric_uuid, workload_id, value_name, value) VALUES (?, 1, ?, ?)", (u + 1, vn, val))
             for kid, vals in ((1, k1), (2, k2)):
                 for vn, val in vals.items():
+                    if vn == "Percent of Peak" and not percent:
+                        continue
                     db.execute("INSERT INTO compute_kernel_metric_value (metric_uuid, kernel_uuid, value_name, value) VALUES (?, ?, ?, ?)", (u + 1, kid, vn, val))
+        for i, (mid, name, unit, wv, kv) in enumerate(CHART):
+            u = 100 + i
+            db.execute("INSERT INTO compute_metric_definition VALUES (?, 1, ?, ?, ?, 'Memory Chart', 'Memory Chart', ?)", (u, name, mid, name + ", as the chart shows it.", unit))
+            db.execute("INSERT INTO compute_workload_metric_value (metric_uuid, workload_id, value_name, value) VALUES (?, 1, 'Value', ?)", (u, wv))
+            db.execute("INSERT INTO compute_kernel_metric_value (metric_uuid, kernel_uuid, value_name, value) VALUES (?, 1, 'Value', ?)", (u, kv))
     db.commit()
     db.close()
     return path
@@ -91,7 +142,7 @@ def test_opening(t):
     t.check("the kernels, the most time first, each one's share", run(t, "tablewait;tabledump:kernels", p),
             "All kernels 4 8.00 µs 100.0% | vector_add 3 6.00 µs 75.0% | reduce_sum(float const*, float*, int) 1 2.00 µs 25.0%")
     t.check("every block, in the report's order (2.1.10 after 2.1.2)", run(t, "tablewait;tabledump:blocks", p),
-            "2 System Speed-of-Light / Speed-of-Light 3 | 4 Roofline | 7 Wavefront / Wavefront Launch Stats 1 | 10 Compute Units - Instruction Mix / Overall Instruction Mix 2")
+            "2 System Speed-of-Light / Speed-of-Light 3 | 3 Memory Chart | 3 Memory Chart 10 | 4 Roofline | 7 Wavefront / Wavefront Launch Stats 1 | 10 Compute Units - Instruction Mix / Overall Instruction Mix 2")
     t.check("a block whole: its columns as the database names its values", run(t, "tablewait;tabledump:block", p),
             "2 System Speed-of-Light / Speed-of-Light | Avg, Peak, Percent of Peak | 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop"
             " | 2.1.2 L2 Cache Hit Rate Avg 61.50 Peak 100 Percent of Peak 61.5% Pct | 2.1.10 HBM Bandwidth Avg 4,200.50 Peak 5,300 Percent of Peak 79.2% Gb/s")
@@ -141,7 +192,35 @@ def test_roofline(t):
     q = make_analysis(t.path("noroof.db"), roofline=False)
     got = run(t, "tablewait;tabledump:blocks;key:4;tabledump;tabledump:roof", q)
     t.check("no roofline in it: no block 4", got,
-            "2 System Speed-of-Light / Speed-of-Light 3 | 7 Wavefront / Wavefront Launch Stats 1 | 10 Compute Units - Instruction Mix / Overall Instruction Mix 2 ;; compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8.00 µs | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop | No block 4 ;; no roofline")
+            "2 System Speed-of-Light / Speed-of-Light 3 | 3 Memory Chart | 3 Memory Chart 10 | 7 Wavefront / Wavefront Launch Stats 1 | 10 Compute Units - Instruction Mix / Overall Instruction Mix 2 ;; compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8.00 µs | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop | No block 4 ;; no roofline")
+
+
+def test_memory_chart(t):
+    t.init(INIT)
+    p = make_analysis(t.path("rocprof_compute_vadd.db"))
+    got = run(t, "tablewait;key:3;frame;tablewait;frame;tablewait;tabledump;tabledump:chart items", p)
+    t.check("3: the memory chart from its layout, every metric and arrow in the chart's order", got,
+            "compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8.00 µs | kernel All kernels | blocks | at the memory chart ;; memory chart CU, L1s, L2, Data Fabric; xGMI above the fabric. | blocks 6 arrows 6 items 10 | Compute Units Wave Occ 1,210 Wavefronts | Compute Units to VL1D Buffer Request Read 512 Requests | Compute Units to VL1D Buffer Request Write 256 Requests | Compute Units to LDS Instr 0 Requests | VL1D Hit 12.5% | LDS Util 0.0% | VL1D to L2 Read BW 3,900.50 Gb/s | L2 Hit 48.2% | L2 to Data Fabric Read BW 3,800 Gb/s | Data Fabric to xGMI Read BW 0 Gb/s")
+    got = run(t, "tablewait;key:3;frame;tablewait;key:j;key:j;tabledump:chart;key:shift+K;tabledump:desc;key:Escape;key:Return;tabledump", p)
+    t.check("j/k its items, K one's description, Enter its row in block 3's table", got,
+            "memory chart CU, L1s, L2, Data Fabric; xGMI above the fabric. | blocks 6 arrows 6 items 10 | chosen Compute Units to VL1D Buffer Request Write 256 Requests ;; 3.1.2 VL1D Wr / VL1D Wr, as the chart shows it. ;; compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8.00 µs | kernel All kernels | blocks | at 3.1.2 VL1D Wr Value 256 Requests")
+    got = run(t, "tablewait;key:j;tablewait;key:3;frame;tablewait;frame;tablewait;tabledump:chart items", p)
+    t.check("a kernel chosen: its values", got,
+            "memory chart CU, L1s, L2, Data Fabric; xGMI above the fabric. | blocks 6 arrows 6 items 10 | Compute Units Wave Occ 1,500 Wavefronts | Compute Units to VL1D Buffer Request Read 600 Requests | Compute Units to VL1D Buffer Request Write 300 Requests | Compute Units to LDS Instr 0 Requests | VL1D Hit 10.0% | LDS Util 0.0% | VL1D to L2 Read BW 4,100 Gb/s | L2 Hit 40.0% | L2 to Data Fabric Read BW 4,000 Gb/s | Data Fabric to xGMI Read BW 0 Gb/s")
+    q = make_analysis(t.path("nolayout.db"), layout=False)
+    got = run(t, "tablewait;tabledump:blocks;tabledump:chart", q)
+    t.check("no layout in it: block 3 as a table", got,
+            "2 System Speed-of-Light / Speed-of-Light 3 | 3 Memory Chart 10 | 4 Roofline | 7 Wavefront / Wavefront Launch Stats 1 | 10 Compute Units - Instruction Mix / Overall Instruction Mix 2 ;; no memory chart")
+
+
+def test_schema_2_2(t):
+    # (rocprof-compute 3.9.0, ROCm 10.1: schema 2.2.0, no short_name, no
+    # memory chart layout, no Percent of Peak stored: worked out from Avg and Peak)
+    t.init(INIT)
+    p = make_analysis(t.path("old.db"), schema="2.2.0", short_names=False, percent=False)
+    got = run(t, "tablewait;frame;tabledump;tabledump:kernels;tabledump:chart", p)
+    t.check("an older analysis: read, its kernels by their names, percent of peak worked out", got,
+            "compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.2.0 | kernels 2 dispatches 4 8.00 µs | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop ;; All kernels 4 8.00 µs 100.0% | vector_add(float const*, float const*, float*, int) 3 6.00 µs 75.0% | reduce_sum(float const*, float*, int) 1 2.00 µs 25.0% ;; no memory chart")
 
 
 def test_tables_and_sql(t):

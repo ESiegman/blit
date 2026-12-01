@@ -223,7 +223,7 @@ void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& row
 
 // What a worker hands back.
 struct TableDone {
-    enum Kind : u8 { kNone, kRead, kOrder, kFound, kStats, kPlot, kCompute, kRoof } kind = kNone;
+    enum Kind : u8 { kNone, kRead, kOrder, kFound, kStats, kPlot, kCompute, kRoof, kMem } kind = kNone;
     u64 gen = 0;  // (the job's: an older one's result is dropped)
     std::unique_ptr<TableSource> src;
     std::string why;
@@ -245,6 +245,7 @@ struct TableDone {
     std::shared_ptr<const ComputeValues> values;   // (kCompute: a kernel's values)
     u32 kernel = 0;
     std::string not_compute;  // (why a database with compute_ tables was not read as an analysis)
+    std::vector<MemBox> hits;  // (kMem: each item's box, points)
     std::string table;          // (its table or query read; empty: its list of tables)
     bool cut = false;           // (more rows than kSqlRowsMost)
 };
@@ -320,6 +321,13 @@ struct TableView {
     ChartFrame roof_frame;
     Chart roof_chart;
     i64 roof_pointer = -1;  // the mark under the pointer
+    // Its memory chart's picture (block 3), drawn as the roofline's is.
+    std::jthread memer;
+    u32 mem_image = 0;
+    u64 mem_asked = 0, mem_have = 0;
+    int mem_iw = 0, mem_ih = 0, mx = 0, my = 0;
+    float mem_density = 1;
+    std::vector<MemBox> mem_hits;
 
     // The plot (p): of what, drawn by its own thread for a key (its size,
     // the theme, the rows, what is plotted), and as drawn.
@@ -362,6 +370,8 @@ struct TableView {
         plotter.request_stop();
         values.request_stop();
         roofer.request_stop();
+        memer.request_stop();
+        if (gpu && mem_image) gpu->image_drop(mem_image);
         if (gpu && plot_image) gpu->image_drop(plot_image);
         if (gpu && roof_image) gpu->image_drop(roof_image);
     }
@@ -516,6 +526,63 @@ struct TableTabs::Impl {
         });
     }
 
+    // Block 3 on show: its place, asked for again when what it shows changed.
+    void mem_layout(TableView& v, const TabLooks& lk) {
+        ComputeView& c = *v.compute;
+        const i64 at = c.mem_line();
+        if (at < 0 || !c.m->mem) return;
+        const int cw = lk.font->cell_w(), ch = lk.font->cell_h();
+        v.mx = v.x + v.pad_x + 2 * cw;
+        v.my = v.y + v.pad_y + static_cast<int>(static_cast<i64>(c.blocks_r0) + at - static_cast<i64>(c.btop)) * ch;
+        const int w = static_cast<int>(c.cols > 4 ? c.cols - 4 : 1) * cw;
+        const bool on_show = at + c.mem_rows > c.btop && at < static_cast<i64>(c.btop + c.blocks_n);
+        if (!on_show || w < cw * 20) return;
+        u64 k = 14695981039346656037ull;
+        auto mix = [&](u64 x) { k = (k ^ x) * 1099511628211ull; };
+        mix(static_cast<u64>(w)), mix(lk.theme_gen), mix(static_cast<u64>(lk.density * 100)), mix(lk.font->generation());
+        mix(reinterpret_cast<std::uintptr_t>(c.m.get())), mix(reinterpret_cast<std::uintptr_t>(c.vals.get())), mix(static_cast<u64>(c.mem_item + 1));
+        k |= 1;
+        if (k == v.mem_asked) return;
+        v.mem_asked = k;
+        v.memer.request_stop();
+        v.memer = {};
+        auto j = std::make_shared<PlotJob>();
+        j->w = w;
+        job_looks(*j, lk);
+        auto vals = std::make_shared<std::unordered_map<std::string, MemValue>>(compute_mem_values(c));
+        std::shared_ptr<TableShared> sh = v.sh;
+        {
+            std::lock_guard lock(sh->mu);
+            sh->plotting = true;
+        }
+        v.memer = std::jthread([sh, j, vals, layout = c.m->mem, chosen = c.mem_item, key = k](std::stop_token stop) {
+            TableDone d;
+            d.kind = TableDone::kMem;
+            d.key = key;
+            d.density = j->density;
+            DiagramFont font;
+            font.open(j->font_path, j->font_index, font_fallbacks());
+            DiagramStyle st;
+            st.font = &font;
+            st.size = j->size;
+            st.palette = j->pal;
+            st.stop = stop;
+            Drawing dr;
+            if (memchart_draw(*layout, *vals, chosen, st, static_cast<float>(j->w) / j->density, &dr, &d.hits, &d.why) && !stop.stop_requested()) {
+                d.w = static_cast<int>(std::ceil(dr.w * j->density)), d.h = static_cast<int>(std::ceil(dr.h * j->density));
+                RasterImage img(d.w, d.h);
+                diagram_paint(dr, j->density, font, &img);
+                d.rgba = std::move(img.pixels());
+            }
+            {
+                std::lock_guard lock(sh->mu);
+                sh->plotting = false;
+                if (!stop.stop_requested()) sh->done.push_back(std::move(d));
+            }
+            post_wake(Wake::kTable);
+        });
+    }
+
     // Block 4 on show: its place, asked for again when what it shows changed.
     void roof_layout(TableView& v, const TabLooks& lk) {
         ComputeView& c = *v.compute;
@@ -540,10 +607,19 @@ struct TableTabs::Impl {
     // The roofline's picture, clipped to the blocks, and rings round the
     // chosen kernel's points and the one under the pointer.
     void roof_pictures(TableView& v, const TabLooks& lk, FrameDesc& fd) {
-        if (!v.roof_image || !v.compute->roof_error.empty()) return;
         const ComputeView& c = *v.compute;
         const int ch = lk.font->cell_h();
         const int clip[4] = {v.x, v.y + v.pad_y + static_cast<int>(c.blocks_r0) * ch, v.x + v.w, v.y + v.pad_y + static_cast<int>(c.blocks_r0 + c.blocks_n) * ch};
+        if (v.mem_image && c.mem_error.empty() && fd.picture_count < std::size(fd.pictures)) {  // (the memory chart's, first)
+            PictureDraw& d = fd.pictures[fd.picture_count++];
+            d = PictureDraw{};
+            d.image = v.mem_image;
+            d.rect[0] = static_cast<float>(v.mx), d.rect[1] = static_cast<float>(v.my), d.rect[2] = static_cast<float>(v.mx + v.mem_iw), d.rect[3] = static_cast<float>(v.my + v.mem_ih);
+            std::copy(clip, clip + 4, d.clip);
+            d.after = fd.popup_count;
+            d.clear = true;
+        }
+        if (!v.roof_image || !v.compute->roof_error.empty()) return;
         auto draw = [&](u32 image, float x0, float y0, float x1, float y1) {
             if (fd.picture_count >= std::size(fd.pictures)) return;
             PictureDraw& d = fd.pictures[fd.picture_count++];
@@ -1095,6 +1171,24 @@ void TableTabs::sync(std::span<TableView* const> all) {
                 if (d.cut) m.say(v, "The first " + commas(kSqlRowsMost) + " rows");
                 continue;
             }
+            if (d.kind == TableDone::kMem) {
+                if (!v.compute || d.key != v.mem_asked) continue;
+                v.mem_have = d.key;
+                v.compute->mem_drawn = true;
+                if (d.rgba.empty()) {
+                    v.compute->mem_error = d.why.empty() ? std::string("Nothing to draw") : d.why;
+                    continue;
+                }
+                v.compute->mem_error.clear();
+                const u32 id = m.gpu.image_add(d.rgba.data(), d.w, d.h);
+                if (v.mem_image) m.gpu.image_drop(v.mem_image);
+                v.mem_image = id;
+                v.mem_iw = d.w, v.mem_ih = d.h, v.mem_density = d.density;
+                v.mem_hits = std::move(d.hits);
+                const int ch = std::max(1, m.host.looks().font->cell_h());
+                compute_mem_rows(*v.compute, static_cast<u32>(std::max(4, (d.h + ch - 1) / ch)));  // (as many rows as it is tall)
+                continue;
+            }
             if (d.kind == TableDone::kRoof) {
                 if (!v.compute || d.key != v.roof_asked) continue;
                 v.roof_have = d.key;
@@ -1212,7 +1306,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         auto mix = [&](u64 k) { key = (key ^ k) * 1099511628211ull; };
         mix(cols), mix(rows), mix(font.generation()), mix(lk.theme_gen), mix(v.gen), mix(v.row), mix(v.col), mix(v.top), mix(v.left);
         mix(static_cast<u64>(progress * 1000)), mix(fetched), mix(working), mix(v.visual), mix(v.vrow), mix(v.vcol), mix(v.info);
-        mix(v.compute_on), mix(v.compute ? v.compute->vals_kernel : 0), mix(v.roof_have), mix(static_cast<u64>(v.roof_pointer + 1)), mix(v.plot), mix(v.plot_have), mix(v.plot_image), mix(std::hash<std::string>{}(v.plot_error)), mix(static_cast<u64>(v.pointer + 1));
+        mix(v.compute_on), mix(v.compute ? v.compute->vals_kernel : 0), mix(v.roof_have), mix(v.mem_have), mix(v.compute ? v.compute->mem_rows : 0), mix(static_cast<u64>(v.roof_pointer + 1)), mix(v.plot), mix(v.plot_have), mix(v.plot_image), mix(std::hash<std::string>{}(v.plot_error)), mix(static_cast<u64>(v.pointer + 1));
         if (key == v.key) {
             Popup& q = fd.popups[fd.popup_count++];
             q = Popup{};
@@ -1242,6 +1336,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             put(rows / 2, cols > width_of(what) ? (cols - width_of(what)) / 2 : 0, fit(what, cols), v.error.empty() ? kInkMuted : kInkDiagnostic);
         } else if (v.compute && v.compute_on) {
             compute_layout(*v.compute, box, font, cols, rows, kInkNumber);
+            m.mem_layout(v, lk);
             m.roof_layout(v, lk);
         } else {
             v.info_at = v.info && cols > kInfoCols + v.gutter + 8 ? cols - kInfoCols : cols;
@@ -1669,6 +1764,13 @@ void TableTabs::mouse_down(TableView& v, const SDL_MouseButtonEvent& b, float px
         const int gy = (static_cast<int>(py) - v.y - v.pad_y) / std::max(1, lk.font->cell_h());
         const u32 was = v.compute->kernel;
         if (gy >= 0) compute_click(*v.compute, static_cast<u32>(gy), b.clicks);
+        if (v.mem_image && px >= static_cast<float>(v.mx) && py >= static_cast<float>(v.my) && px < static_cast<float>(v.mx + v.mem_iw) && py < static_cast<float>(v.my + v.mem_ih)) {
+            const float x = (px - static_cast<float>(v.mx)) / v.mem_density, y = (py - static_cast<float>(v.my)) / v.mem_density;
+            for (size_t i = 0; i < v.mem_hits.size(); ++i) {
+                const MemBox& h = v.mem_hits[i];
+                if (h.w > 0 && x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h) v.compute->mem_item = static_cast<i32>(i);
+            }
+        }
         if (v.roof_image) {  // (a point on the roofline: its kernel chosen)
             mouse_motion(v, px, py);
             if (v.roof_pointer >= 0) v.compute->kernel = v.roof_frame.marks[static_cast<size_t>(v.roof_pointer)].point + 1;
@@ -1775,7 +1877,7 @@ std::string TableTabs::dump_more(const TableView* v, std::string_view what) cons
         }
         return out;
     }
-    if (v->compute && v->compute_on && (what == "desc" || what == "blocks" || what == "block" || what == "kernels")) return compute_dump(*v->compute, what);
+    if (v->compute && v->compute_on && (what == "desc" || what == "blocks" || what == "block" || what == "kernels" || what == "chart" || what == "chart items")) return compute_dump(*v->compute, what);
     if (what == "clip") return "copied: " + one_line(v->clip);
     if (what == "opened") return "opened: " + (v->opened.empty() ? std::string("nothing") : v->opened);
     if (what == "plot") {
