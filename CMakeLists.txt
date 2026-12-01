@@ -245,7 +245,7 @@ set_target_properties(blit_sqlite PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF IN
 if(NOT WIN32)
   add_executable(blit-agent src/agent/blit-agent.cpp src/finder.cpp src/fuzzy.cpp src/pty.cpp src/usb.cpp src/serial.cpp src/pump.cpp)
   target_include_directories(blit-agent PRIVATE src)
-  target_link_libraries(blit-agent PRIVATE Threads::Threads)
+  target_link_libraries(blit-agent PRIVATE Threads::Threads blit_sqlite)  # (kQuery: another machine's databases asked there)
   # (USB devices, for the probe picker: src/usb.cpp reads them through IOKit.)
   target_sources(blit_core PRIVATE src/usb.cpp)
   if(APPLE)

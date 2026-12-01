@@ -195,6 +195,8 @@ public:
     bool trash(const std::string& path, std::string* err);
     std::string realpath(const std::string& path);
     std::string which(const std::string& program);
+    // A SQLite database there asked (kQuery, agent 7): the answer as the agent sends it (sql.cpp reads it).
+    bool query(const std::string& path, const std::string& sql, u64 most, std::string* answer);
     // The finder's work, done there: a folder's files, and text searched for in them.
     bool walk(const std::string& root, const FinderOptions& o, FileIndex* out, u32* walk_id);
     bool grep(u32 walk_id, const std::vector<u32>* only, const std::string& typed, u64 most_bytes, u32 most_lines, std::vector<FindHit>* hits,

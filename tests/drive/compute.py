@@ -249,5 +249,6 @@ def test_on_another_machine(t):
     os.makedirs(T + "/work", exist_ok=True)
     make_analysis(T + "/work/rocprof_compute_vadd.db")
     t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": T})
-    got = run(t, "remotewait;frame;tablewait;frame;tabledump;key:j;tablewait;tabledump", "ssh://box" + T + "/work/rocprof_compute_vadd.db")
-    t.check("another machine's analysis, fetched and read here", " ;; ".join(l.split(" | ")[5] for l in got.split(" ;; ")), "kernel All kernels ;; kernel vector_add")
+    got = run(t, "remotewait;frame;tablewait;frame;tabledump;key:j;tablewait;tabledump;tabledump:db;key:4;frame;tablewait;frame;tablewait;tabledump:roof", "ssh://box" + T + "/work/rocprof_compute_vadd.db")
+    t.check("another machine's analysis, asked there: the kernels, a kernel's values, the roofline", " ;; ".join(l.split(" | ")[5] if l.startswith("compute") else l.split(" | first mark")[0].split(" | ")[0] for l in got.split(" ;; ")),
+            "kernel All kernels ;; kernel vector_add ;; database: asked there ;; roofline x 0.01..1000 y 43.01..490k")

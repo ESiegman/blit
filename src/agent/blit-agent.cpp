@@ -65,6 +65,8 @@
 #include <thread>
 #include <vector>
 
+#include <sqlite3.h>
+
 #include "finder.hpp"
 #include "protocol.hpp"
 #include "pty.hpp"
@@ -188,6 +190,90 @@ void on_its_own(F&& f) {
         f();
         --working_threads;
     }).detach();
+}
+
+// ---------------------------------------------------------------- databases
+
+// A SQLite database here asked (kQuery), as blit asks one of its own
+// (sql.cpp): opened read only, one statement that reads, its cells as text
+// (a null empty, a blob's first bytes as hex), each column's kinds of value.
+void run_query(const std::string& path, const std::string& sql, uint64_t most, Writer& out) {
+    auto fail = [&](const std::string& why) { out.u8(1).str(why); };
+    if (FILE* f = std::fopen(path.c_str(), "rb")) {
+        char head[16] = {};
+        const size_t n = std::fread(head, 1, sizeof head, f);
+        std::fclose(f);
+        if (n != 0 && (n < sizeof head || std::memcmp(head, "SQLite format 3", 16) != 0)) return fail("not a SQLite database");
+    } else {
+        return fail(std::strerror(errno));
+    }
+    sqlite3* db = nullptr;
+    if (sqlite3_open_v2(path.c_str(), &db, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) {
+        const std::string why = db ? sqlite3_errmsg(db) : "out of memory";
+        sqlite3_close_v2(db);
+        return fail(why);
+    }
+    sqlite3_busy_timeout(db, 1000);
+    struct Close {
+        sqlite3* db;
+        ~Close() { sqlite3_close_v2(db); }
+    } close{db};
+    sqlite3_stmt* st = nullptr;
+    const char* tail = nullptr;
+    if (sqlite3_prepare_v3(db, sql.data(), static_cast<int>(sql.size()), 0, &st, &tail) != SQLITE_OK) return fail(sqlite3_errmsg(db));
+    std::unique_ptr<sqlite3_stmt, int (*)(sqlite3_stmt*)> hold(st, sqlite3_finalize);
+    if (!st) return fail("no statement");
+    for (const char* p = tail; p && p < sql.data() + sql.size(); ++p)
+        if (*p != ' ' && *p != '\n' && *p != '\t' && *p != '\r' && *p != ';') return fail("one statement at a time");
+    if (!sqlite3_stmt_readonly(st)) return fail("only what reads");
+    const int n = sqlite3_column_count(st);
+    Writer rows;
+    uint64_t count = 0;
+    bool cut = false;
+    std::vector<uint8_t> seen(static_cast<size_t>(n), 0);
+    for (;;) {
+        const int rc = sqlite3_step(st);
+        if (rc == SQLITE_DONE) break;
+        if (rc != SQLITE_ROW) return fail(sqlite3_errmsg(db));
+        if (count >= most || rows.b.size() > kQueryMost) {
+            cut = true;
+            break;
+        }
+        for (int c = 0; c < n; ++c) {
+            uint8_t& k = seen[static_cast<size_t>(c)];
+            switch (sqlite3_column_type(st, c)) {
+                case SQLITE_NULL: rows.str("", 0); continue;
+                case SQLITE_INTEGER: k |= 1; break;
+                case SQLITE_FLOAT: k |= 2; break;
+                case SQLITE_BLOB: {
+                    k |= 4;
+                    const auto* b = static_cast<const uint8_t*>(sqlite3_column_blob(st, c));
+                    const int len = sqlite3_column_bytes(st, c);
+                    std::string s = "x'";
+                    char h[3];
+                    for (int i = 0; i < len && i < 32; ++i) {
+                        std::snprintf(h, sizeof h, "%02x", b[i]);
+                        s += h;
+                    }
+                    s += len > 32 ? "\xE2\x80\xA6' (" + std::to_string(len) + " bytes)" : std::string("'");
+                    rows.str(s);
+                    continue;
+                }
+                default: k |= 4; break;
+            }
+            const auto* t = reinterpret_cast<const char*>(sqlite3_column_text(st, c));
+            rows.str(t ? t : "", t ? static_cast<size_t>(sqlite3_column_bytes(st, c)) : 0);
+        }
+        ++count;
+    }
+    out.u8(0).str("").u8(cut).u32(static_cast<uint32_t>(n));
+    for (int c = 0; c < n; ++c) {
+        const char* name = sqlite3_column_name(st, c);
+        out.str(name ? name : "");
+    }
+    out.u64(count);
+    out.b += rows.b;
+    for (const uint8_t k : seen) out.u8(k);
 }
 
 // ---------------------------------------------------------------- files
@@ -833,6 +919,15 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
                 const uint8_t status = read_part(path, offset, length, &data, &size, &m);
                 Writer out;
                 out.u8(status).u64(size).i64(m).str(data);
+                reply(*cl, id, out, true);
+            });
+        }
+        case kQuery: {
+            std::string path = r.str(), sql = r.str();
+            const uint64_t most = r.u64();
+            return on_its_own([cl, id, path = std::move(path), sql = std::move(sql), most] {
+                Writer out;
+                run_query(path, sql, most, out);
                 reply(*cl, id, out, true);
             });
         }

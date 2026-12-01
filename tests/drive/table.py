@@ -191,9 +191,14 @@ def test_database_on_another_machine(t):
     os.makedirs(T + "/work", exist_ok=True)
     make_db(T + "/work/people.db")
     t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": T})
-    got = run(t, "remotewait;frame;tablewait;frame;tabledump;key:j;key:Return;tablewait;frame;tabledump", "ssh://box" + T + "/work/people.db")
-    t.check("another machine's database, fetched and asked here", " ;; ".join(l.split(" | cols")[0] for l in got.split(" ;; ")),
-            "people.db 3 rows 4 cols tables | cursor 1,1 ;; people.db 4 rows 3 cols people | cursor 1,1")
+    got = run(t, "remotewait;frame;tablewait;frame;tabledump;tabledump:db;key:j;key:Return;tablewait;frame;tabledump", "ssh://box" + T + "/work/people.db")
+    t.check("another machine's database, asked there by blit's agent (only answers cross)", " ;; ".join(l.split(" | cols")[0] for l in got.split(" ;; ")),
+            "people.db 3 rows 4 cols tables | cursor 1,1 ;; database: asked there ;; people.db 4 rows 3 cols people | cursor 1,1")
+    got = run(t, "remotewait;frame;tablewait;key:shift+semicolon;text:select city, count(*) n from people group by city order by n desc, city;key:Return;tablewait;frame;tabledump;key:shift+semicolon;text:delete from people;key:Return;tablewait;frame;tabledump", "ssh://box" + T + "/work/people.db")
+    t.check("SQL asked there too, and nothing written there either", " ;; ".join(l.split(" | cursor")[0] + (" | " + l.split(" | ")[-1] if "only" in l else "") for l in got.split(" ;; ")),
+            "people.db 3 rows 2 cols select city, count(*) n from people group by city order by n desc, city ;; people.db 3 rows 4 cols tables | only what reads")
+    notdb = t.write("fake/work/notes.db", "just text\n")
+    t.check("another machine's file that is not a database", run(t, "remotewait;frame;tablewait;frame;tabledump", "ssh://box" + T + "/work/notes.db"), "notes.db: not a SQLite database")
 
 
 NUMBERS = "t,ms,mb,host\n1,10,5,a\n2,30,6,b\n3,20,9,a\n4,40,7,c\n5,25,8,a\n"

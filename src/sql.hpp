@@ -18,6 +18,10 @@
 struct sqlite3;
 
 namespace blit {
+class Remote;
+}
+
+namespace blit {
 
 // An answer's rows, held whole: each row's cells one after another, each
 // its length and its text (a null as an empty cell, a blob as hex).
@@ -52,6 +56,10 @@ public:
     // machine). Null with *why when it is not a SQLite database.
     static std::unique_ptr<SqlDb> open_file(const std::string& path, std::string* why);
     static std::unique_ptr<SqlDb> from_bytes(std::string_view bytes, std::string* why);
+    // One on another machine, asked there by blit's agent (kQuery): only
+    // answers cross. Null with *why when it is not a SQLite database.
+    static std::unique_ptr<SqlDb> on(std::shared_ptr<Remote> remote, std::string there, std::string* why);
+    bool remote() const { return remote_ != nullptr; }
 
     // The answer to `sql`, up to `most` rows (*cut: there were more); null
     // with *why when it fails, or stopped (*why empty). `what` names it on
@@ -66,6 +74,8 @@ private:
     SqlDb() = default;
     std::unique_ptr<SqlTable> run(std::string_view sql, u64 most, std::stop_token stop, std::string_view what, bool* cut, std::string* why);
     sqlite3* db_ = nullptr;
+    std::shared_ptr<Remote> remote_;  // (asked there: no db_)
+    std::string there_;
     std::mutex mu_;
 };
 

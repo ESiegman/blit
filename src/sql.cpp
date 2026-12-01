@@ -2,8 +2,12 @@
 
 #include <sqlite3.h>
 
+#include "agent/protocol.hpp"
+#include "remote.hpp"
+
 #include <cstdio>
 #include <cstring>
+#include <unordered_map>
 
 namespace blit {
 
@@ -155,6 +159,16 @@ std::unique_ptr<SqlDb> SqlDb::from_bytes(std::string_view bytes, std::string* wh
     return d;
 }
 
+std::unique_ptr<SqlDb> SqlDb::on(std::shared_ptr<Remote> remote, std::string there, std::string* why) {
+    std::unique_ptr<SqlDb> d(new SqlDb);
+    d->remote_ = std::move(remote);
+    d->there_ = std::move(there);
+    // (asked once: a file that is not a database says so now, as open_file does)
+    bool cut = false;
+    if (!d->query("SELECT 1 FROM sqlite_schema LIMIT 1", 1, {}, {}, &cut, why)) return nullptr;
+    return d;
+}
+
 std::string SqlDb::quoted(std::string_view name) {
     std::string q = "\"";
     for (const char c : name) q += c == '"' ? std::string("\"\"") : std::string(1, c);
@@ -169,6 +183,33 @@ std::unique_ptr<SqlTable> SqlDb::query(std::string_view sql, u64 most, std::stop
 std::unique_ptr<SqlTable> SqlDb::run(std::string_view sql, u64 most, std::stop_token stop, std::string_view what, bool* cut, std::string* why) {
     *cut = false;
     why->clear();
+    if (remote_) {  // (asked there: the agent's answer read into a table)
+        if (stop.stop_requested()) return nullptr;
+        std::string a;
+        if (!remote_->query(there_, std::string(sql), most, &a)) {
+            if (!stop.stop_requested()) *why = "blit's agent on " + remote_->host() + " did not answer";
+            return nullptr;
+        }
+        if (stop.stop_requested()) return nullptr;
+        blit_wire::Reader r(a.data(), a.size());
+        const u8 status = r.u8();
+        const std::string err = r.str();
+        if (status != 0) return *why = err.empty() ? std::string("it could not be asked") : err, nullptr;
+        *cut = r.u8() != 0;
+        std::vector<std::string> names(r.u32());
+        for (std::string& n : names) n = r.str();
+        const u64 rows = r.u64();
+        auto out = std::make_unique<SqlTable>(std::move(names), std::string(what));
+        std::vector<std::string> cells(out->cols_.size());
+        for (u64 i = 0; i < rows && r.ok; ++i) {
+            for (std::string& c : cells) c = r.str();
+            out->add(cells);
+        }
+        for (u8& k : out->seen_) k = r.u8();
+        if (!r.ok) return *why = "blit's agent sent a broken answer", nullptr;
+        out->done();
+        return out;
+    }
     sqlite3_progress_handler(db_, kStepsBetweenLooks, stop_asked, &stop);
     struct Unhook {
         sqlite3* db;
@@ -212,29 +253,45 @@ std::unique_ptr<SqlTable> SqlDb::run(std::string_view sql, u64 most, std::stop_t
 }
 
 std::unique_ptr<SqlTable> SqlDb::objects(std::stop_token stop, std::string* why) {
+    // (In two questions, whether here or there: the list with each one's
+    // columns, then every table's rows counted at once, a few hundred to a
+    // question. A view whose tables are gone has no columns: then none are
+    // said.)
     std::lock_guard lock(mu_);
     bool cut = false;
-    auto list = run("SELECT name, type FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite!_%' ESCAPE '!' ORDER BY type = 'view', name", ~0ull, stop, {}, &cut, why);
+    const std::string where = " FROM sqlite_schema s WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite!_%' ESCAPE '!' ORDER BY type = 'view', name";
+    std::string err;
+    auto list = run("SELECT name, type, (SELECT count(*) FROM pragma_table_info(s.name))" + where, ~0ull, stop, {}, &cut, &err);
+    const bool cols = list != nullptr;
+    if (!list) list = run("SELECT name, type, ''" + where, ~0ull, stop, {}, &cut, why);
     if (!list) return nullptr;
-    auto out = std::make_unique<SqlTable>(std::vector<std::string>{"name", "kind", "rows", "columns"}, "tables");
-    std::vector<std::string> cells;
-    for (u64 r = 0; r < list->rows(); ++r) {
+    std::unordered_map<std::string, std::string> counts;
+    std::vector<std::string> tables;
+    for (u64 r = 0; r < list->rows(); ++r)
+        if (list->cell(r, 1) == "table") tables.push_back(list->cell(r, 0));
+    constexpr size_t kAtOnce = 400;  // (SQLite's compound selects: 500 at most)
+    for (size_t at = 0; at < tables.size(); at += kAtOnce) {
         if (stop.stop_requested()) return nullptr;
-        list->row(r, cells);
-        const std::string& name = cells[0];
-        const bool table = cells[1] == "table";
-        std::string rows, cols;
-        std::string err;
-        // (Its columns from the statement, not run; a view whose tables are gone has none.)
-        sqlite3_stmt* st = nullptr;
-        const std::string all = "SELECT * FROM " + quoted(name);
-        if (sqlite3_prepare_v3(db_, all.c_str(), -1, 0, &st, nullptr) == SQLITE_OK && st) cols = std::to_string(sqlite3_column_count(st));
-        sqlite3_finalize(st);
-        if (table)
-            if (auto c = run("SELECT count(*) FROM " + quoted(name), 1, stop, {}, &cut, &err); c && c->rows()) rows = c->cell(0, 0);
+        std::string q;
+        for (size_t i = at; i < std::min(tables.size(), at + kAtOnce); ++i) {
+            std::string lit = "'";
+            for (const char c : tables[i]) lit += c == '\'' ? std::string("''") : std::string(1, c);
+            q += (q.empty() ? "" : " UNION ALL ") + ("SELECT " + lit + "', count(*) FROM " + quoted(tables[i]));
+        }
+        if (auto c = run(q, ~0ull, stop, {}, &cut, &err))
+            for (u64 r = 0; r < c->rows(); ++r) counts[c->cell(r, 0)] = c->cell(r, 1);
+    }
+    auto out = std::make_unique<SqlTable>(std::vector<std::string>{"name", "kind", "rows", "columns"}, "tables");
+    for (u64 r = 0; r < list->rows(); ++r) {
+        const std::string name = list->cell(r, 0);
+        const bool table = list->cell(r, 1) == "table";
+        const auto it = counts.find(name);
+        const std::string rows = table && it != counts.end() ? it->second : std::string();
+        std::string ncols = cols ? list->cell(r, 2) : std::string();
+        if (ncols == "0") ncols.clear();
         out->seen_[2] |= rows.empty() ? 0 : kSeenInt;
-        out->seen_[3] |= cols.empty() ? 0 : kSeenInt;
-        out->add({name, table ? "table" : "view", rows, cols});
+        out->seen_[3] |= ncols.empty() ? 0 : kSeenInt;
+        out->add({name, table ? "table" : "view", rows, ncols});
     }
     out->seen_[0] = out->seen_[1] = kSeenText;
     out->done();

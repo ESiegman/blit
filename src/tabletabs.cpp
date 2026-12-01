@@ -1100,7 +1100,23 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
             std::lock_guard lock(sh->mu);
             sh->progress = total ? static_cast<double>(done) / static_cast<double>(total) : 0;
         };
-        if (!have && is_remote(full)) {  // (another machine's: fetched whole first)
+        // Another machine's database: asked there by its agent (kQuery, agent 7),
+        // only answers crossing; with an older agent, fetched whole as a CSV is.
+        std::unique_ptr<SqlDb> there_db;
+        if (database && !have && is_remote(full)) {
+            std::string there;
+            std::shared_ptr<Remote> r;
+            for (int waited = 0; !r && waited < 30000 && !stop.stop_requested(); waited += 200) r = remote_for(full, &there, 200);
+            if (!r) {
+                if (!stop.stop_requested()) d.why = remote_error(full);
+                return;
+            }
+            if (r->agent_level() >= 7) {
+                there_db = SqlDb::on(std::move(r), there, &d.why);
+                if (!there_db) return;
+            }
+        }
+        if (!have && is_remote(full) && !there_db) {  // (another machine's: fetched whole first)
             auto fetched = [&](u64 done, u64) {
                 std::lock_guard lock(sh->mu);
                 sh->fetched = done;
@@ -1111,7 +1127,7 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
             }
         }
         if (database) {  // its list of tables first
-            std::unique_ptr<SqlDb> db = have || is_remote(full) ? SqlDb::from_bytes(given, &d.why) : SqlDb::open_file(full, &d.why);
+            std::unique_ptr<SqlDb> db = there_db ? std::move(there_db) : have || is_remote(full) ? SqlDb::from_bytes(given, &d.why) : SqlDb::open_file(full, &d.why);
             given = {};
             if (!db) return;
             std::unique_ptr<SqlTable> objects = db->objects(stop, &d.why);
@@ -1880,6 +1896,7 @@ std::string TableTabs::dump_more(const TableView* v, std::string_view what) cons
     if (v->compute && v->compute_on && (what == "desc" || what == "blocks" || what == "block" || what == "kernels" || what == "chart" || what == "chart items")) return compute_dump(*v->compute, what);
     if (what == "clip") return "copied: " + one_line(v->clip);
     if (what == "opened") return "opened: " + (v->opened.empty() ? std::string("nothing") : v->opened);
+    if (what == "db") return !v->db ? std::string("no database") : v->db->remote() ? std::string("database: asked there") : std::string("database: here");
     if (what == "plot") {
         if (!v->plot) return "no plot";
         if (!v->plot_error.empty()) return "plot: " + v->plot_error;

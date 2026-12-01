@@ -4838,9 +4838,9 @@ The blocks come from the database's metric definitions, so a metric a
 newer rocprof-compute adds shows up as it is. A schema version this
 reader wasn't written for is named in the heading, and what it knows is
 shown. When a database has several workloads (`analyze -p A -p B`), the
-first is shown. Another machine's database is fetched whole, up to 512
-MB, and read here. The chosen kernel's values are read on a thread of
-their own.
+first is shown. Another machine's database is asked there, as any
+database is. The chosen kernel's values are read on a thread of their
+own.
 
 ### Plots
 
@@ -4871,7 +4871,9 @@ numbers, other numbers or text; an empty cell is a null, and a blob shows
 its first bytes as hex. The database is opened read only, and nothing is
 written to it. Up to 5,000,000 rows of a table or an answer are held,
 the bottom row saying so when there were more. Another machine's database
-is fetched whole, up to 512 MB, and asked here.
+is asked there, by blit's agent: only the answers cross, however large
+the file is. (An agent from before this, from an older blit's build, can't
+do that: the file is fetched whole then, up to 512 MB, and asked here.)
 
 ## Waves
 

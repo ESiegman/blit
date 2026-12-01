@@ -1598,6 +1598,12 @@ std::string Remote::realpath(const std::string& path) {
     return r.str();
 }
 
+bool Remote::query(const std::string& path, const std::string& sql, u64 most, std::string* answer) {
+    Writer w;
+    w.str(path).str(sql).u64(most);
+    return impl_->call(kQuery, w.b, answer, 600'000);
+}
+
 std::string Remote::which(const std::string& program) {
     Writer w;
     w.str(program);

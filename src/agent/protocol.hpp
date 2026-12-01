@@ -70,6 +70,12 @@ enum Op : uint8_t {
     kReadAt,     // str path, u64 offset, u64 length -> u8 status (as kRead's), u64 size (the whole file's), i64 modified, bytes
                  //   (from agent 5: a part of a file, no more than kReadAtMost of it; what is past its end is not
                  //   there. blit fetches a large file as a run of these, about 1 MB each)
+    kQuery,      // str path, str sql, u64 most rows -> u8 status (0 answered, 1 failed), str error, u8 cut, u32 n,
+                 //   n * str column, u64 rows, rows * n * str cell, n * u8 seen
+                 //   (from agent 7: a SQLite database there asked, read only, one statement that reads; only the
+                 //   answer crosses, its cells as text (a null empty, a blob as hex), and each column's kinds of
+                 //   value seen (1 whole number, 2 other number, 4 text); cut: there were more rows than `most`,
+                 //   or more than kQueryMost of answer. A large answer comes in kPart frames)
     kProxyEnv = 90,  // u32 n, n * str "NAME=value" (from blit-agent --attach, before blit's first: the environment of
                      //   this connection there, the PATH a login has now and SSH_AUTH_SOCK, for the programs started on it)
     // Sent by the agent.
@@ -99,18 +105,21 @@ enum : uint8_t { kFirst = 1, kLast = 2 };
 // large answer, not all of it). And the most one kReadAt reads.
 constexpr size_t kPartMost = 1u << 20;
 constexpr uint64_t kReadAtMost = 16u << 20;
+// The most of an answer kQuery sends (the rows past it left out, and said).
+constexpr size_t kQueryMost = 256u << 20;
 
 // The agent's own version, the number at the end of what it says to kHello
 // ("blit-agent 3"). It counts what an agent can do that one before it
 // could not (2: kFlow, kQuiet; 3: kWritePart, kInFlow; 4: it outlives the
 // connection, kResume, kKeep, kBusy, kGoodbye, kStop, kWorking; 5: kReadAt,
 // and large replies in kPart frames; 6: the pumps, `blit-agent --serial` and
-// `--connect`, which blit starts as programs with kSpawn: pump.hpp), so that
+// `--connect`, which blit starts as programs with kSpawn: pump.hpp; 7:
+// kQuery, SQLite linked in), so that
 // blit asks an older one only for what it knows. (A blit always brings its own agent; an older one is
 // met only when the agents kept in agent/bin were built from older
 // sources.) blit says its own level the same way, in kHello (5: it puts
 // kPart frames together).
-constexpr uint32_t kAgentLevel = 6;
+constexpr uint32_t kAgentLevel = 7;
 constexpr uint32_t kBlitLevel = 5;
 
 // A message being put together.
