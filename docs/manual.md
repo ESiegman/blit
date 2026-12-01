@@ -4751,6 +4751,39 @@ Enter tries it on the reading thread, and the tab says so if it does not
 open it. The password is not written anywhere, said in any message, kept
 in the session, or kept in memory once tried (its bytes are wiped).
 
+## Tables
+
+A CSV or TSV file opens as a table in a tab of its own (here or on another
+machine): the columns' names along the top with a mark for what each
+holds (`#` whole numbers, `.` numbers, `T` text), each row's number in the
+file down the left, numbers to the right in the theme's colour for them,
+and empty cells left blank. The separator is found from the first line (a
+comma, a tab, a semicolon or a bar outside quotes; a `.tsv` is tab
+separated), and quoted fields may hold separators, quotes written twice
+and line breaks. The row at the bottom says where the cursor is, of how
+many rows, how they are sorted and filtered, and what is being worked on.
+
+| | |
+|---|---|
+| Move | `h` `j` `k` `l` and the arrows (`w` / `b` a column too), a count before them; `0` / `$` the first and last column; `gg` / `G` the first and last row, `NG` row N; Ctrl+D / Ctrl+U half a screen, Ctrl+F / Ctrl+B and Page Down / Up a screen; the wheel (Shift, or sideways, the columns) |
+| Find | `/` in every column, `g/` in the cursor's (smart case: a capital makes it exact), then `n` / `N` |
+| Sort | `s` on a column: up, then down, then the file's order again; or click its name |
+| Filter | `f` on a column, then what to keep: `> 3`, `<= 1e-3`, `== Rome` (or `== "two words"`), `!= x`, `~ regex`, `null`, `!null`; filters add up, and `F` clears them |
+| A column's figures | `i`: its rows, empty ones, distinct values, and of numbers the least, most, mean and spread with a histogram; `i` again or Esc hides them |
+| Widths, hiding | `<` / `>` narrower and wider; `-` hides the column, `=` shows them all |
+| Copy | `y` the cell, `Y` the row (tab separated), Ctrl+V then a move and `y` a block; `gy` the block (or the row) as a Markdown table |
+| Open | Enter (or two clicks) on a cell naming `path:line` goes there; on one longer than its column, its text opens in a tab of its own |
+
+The command "Show the CSV or TSV file as a table, or as text" opens the
+same file the other way, beside it.
+
+The file is read on a thread of its own: where each row starts is found
+once (about a second for 1 GB), and a row's cells are read when it comes
+into view. Sorting, filtering, finding and counting run on another thread,
+a newer one stopping the one before, with what is under way on the bottom
+row; the rows sorted or filtered keep the cursor on the row it was on.
+Another machine's file is fetched whole, in parts, as its text would be.
+
 ## Waves
 
 A simulation's dump (`.vcd`) opens in a tab of its own, as its waves, not

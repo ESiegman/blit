@@ -11,6 +11,7 @@
 #include <map>
 
 #include "app.hpp"
+#include "tabletabs.hpp"
 #include "notebook.hpp"
 #include "remote.hpp"
 #include "remotefiles.hpp"
@@ -449,6 +450,11 @@ void App::remote_sync() {
         if (x.status == RemoteFiles::kCapture) {  // an ILA capture: its wave tab in this one's place (appwave.cpp)
             session_dropped(x.doc, {});  // (a session's place in its text, if it was one's, does not apply)
             wave_open(x.path, where, at);
+            continue;
+        }
+        if (x.status == 0 && !d->as_text && TableTabs::is_table_path(x.path)) {  // a CSV or TSV that is not a capture: its table in this one's place (apptable.cpp)
+            session_dropped(x.doc, {});
+            table_open(x.path, where, at, &x.bytes);
             continue;
         }
         if (x.status != 0 && session_dropped(x.doc, x.status == 5 ? x.error : x.status == 1 || x.status == 6 ? std::string() : "cannot read " + x.path)) {

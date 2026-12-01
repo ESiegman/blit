@@ -165,7 +165,7 @@ void App::snippet_go(size_t k) {
 bool App::snippet_key(const SDL_KeyboardEvent& k) {
     if (k.key != SDLK_TAB || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
     Doc& d = *pane_->doc;
-    if (d.read_only || d.term || d.prof || d.md || d.image || d.pdf || find_open_ || panel_has_keyboard()) return false;
+    if (d.read_only || d.term || d.prof || d.md || d.image || d.pdf || d.table || find_open_ || panel_has_keyboard()) return false;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
     Editor& ed = d.ed;
     if (snippet_live()) {

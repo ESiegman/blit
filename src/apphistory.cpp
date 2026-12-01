@@ -383,7 +383,7 @@ void App::save_ask_next() {
 // file has on disk now (another machine's is read there first, on a thread).
 void App::disk_compare() {
     const Doc& d = *pane_->doc;
-    if (d.ed.path.empty() || d.read_only || d.loading || d.term || d.prof || d.md || d.image || d.pdf) return notify("Not a file");
+    if (d.ed.path.empty() || d.read_only || d.loading || d.term || d.prof || d.md || d.image || d.pdf || d.table) return notify("Not a file");
     if (is_remote(d.ed.path)) return remote_compare(d);  // (shown when it has been read: disk_compare_show)
     std::string disk;
     if (!fs_read(d.ed.path, &disk, 1ull << 30)) return notify("Cannot read " + base_name(d.ed.path));

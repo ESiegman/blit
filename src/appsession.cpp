@@ -411,7 +411,7 @@ std::string App::session_text() {
             if (d.loading) {  // (on its way from another machine: where it is to go)
                 if (d.goto_line != ~0ull) line = d.goto_line, col = d.goto_col;
                 if (const auto v = u.views.find(d.id); v != u.views.end()) top = v->second.first, left = v->second.second;
-            } else if (!d.image && !d.pdf) {
+            } else if (!d.image && !d.pdf && !d.table) {
                 const u64 cur = std::min(caret_in(p, d).cursor, d.ed.buf.size());
                 line = d.ed.buf.line_of(cur);
                 col = cur - d.ed.buf.line_start(line);
@@ -554,7 +554,7 @@ void App::session_apply(Session& st) {
                         d.goto_col = f.col;
                         d.goto_utf16 = false;
                         u.views[d.id] = {f.top, f.left};
-                    } else if (!d.image && !d.pdf) {
+                    } else if (!d.image && !d.pdf && !d.table) {
                         Editor& ed = d.ed;
                         const u64 last = ed.buf.line_count() > 0 ? ed.buf.line_count() - 1 : 0, line = std::min(f.line, last);
                         const u64 start = ed.buf.line_start(line);

@@ -1,0 +1,467 @@
+#include "table.hpp"
+
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <cstring>
+#include <unordered_set>
+
+#include "regex.hpp"
+
+namespace blit {
+
+namespace {
+
+constexpr u64 kStepBytes = 64ull << 20;  // (progress said, and a stop looked for, this often while indexing)
+constexpr u64 kSampleRows = 4096;        // (rows a column's type is guessed from)
+constexpr u64 kDistinctMost = 100'000;   // (distinct values counted up to this many)
+
+std::string_view trim(std::string_view s) {
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.remove_suffix(1);
+    return s;
+}
+
+bool is_null(std::string_view s) {
+    s = trim(s);
+    return s.empty() || s == "NULL" || s == "null" || s == "NaN" || s == "nan";
+}
+
+bool cell_int(std::string_view s) {
+    s = trim(s);
+    if (!s.empty() && s.front() == '+') s.remove_prefix(1);
+    i64 v = 0;
+    const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
+    return ec == std::errc{} && end == s.data() + s.size() && !s.empty();
+}
+
+// The fields of one line, unquoted, into out (as many as it has: a
+// separator last has an empty field after it).
+void split(std::string_view line, char sep, std::vector<std::string>& out) {
+    out.clear();
+    size_t i = 0;
+    for (;;) {
+        std::string f;
+        if (i < line.size() && line[i] == '"') {
+            ++i;
+            for (;;) {
+                const size_t q = line.find('"', i);
+                if (q == std::string_view::npos) {
+                    f.append(line.substr(i));
+                    i = line.size();
+                    break;
+                }
+                f.append(line.substr(i, q - i));
+                i = q + 1;
+                if (i < line.size() && line[i] == '"') {
+                    f.push_back('"');
+                    ++i;
+                    continue;
+                }
+                break;
+            }
+        }
+        // (up to the separator: a field's text, or what follows a closing quote)
+        const size_t s = line.find(sep, std::min(i, line.size()));
+        f.append(line.substr(std::min(i, line.size()), s == std::string_view::npos ? std::string_view::npos : s - i));
+        out.push_back(std::move(f));
+        if (s == std::string_view::npos) return;
+        i = s + 1;
+    }
+}
+
+// Field c of a line, unquoted ("" past its last).
+std::string field(std::string_view line, char sep, u32 c) {
+    size_t i = 0;
+    for (u32 k = 0;; ++k) {
+        // Where this field ends: the separator after it, outside quotes.
+        size_t end = i;
+        bool quoted = false;
+        while (end < line.size() && (quoted || line[end] != sep)) {
+            if (line[end] == '"') quoted = !quoted;
+            ++end;
+        }
+        if (k == c) {
+            std::vector<std::string> one;
+            split(line.substr(i, end - i), sep, one);
+            return one.empty() ? std::string() : std::move(one.front());
+        }
+        if (end >= line.size()) return {};
+        i = end + 1;
+    }
+}
+
+char sniff(std::string_view head) {
+    const char cands[] = {',', '\t', ';', '|'};
+    size_t counts[4] = {};
+    bool quoted = false;
+    for (const char ch : head) {
+        if (ch == '"') quoted = !quoted;
+        if (quoted) continue;
+        if (ch == '\n') break;
+        for (int k = 0; k < 4; ++k)
+            if (ch == cands[k]) ++counts[k];
+    }
+    int best = 0;
+    for (int k = 1; k < 4; ++k)
+        if (counts[k] > counts[best]) best = k;
+    return cands[best];
+}
+
+bool ends_with_nocase(std::string_view s, std::string_view tail) {
+    if (s.size() < tail.size()) return false;
+    for (size_t i = 0; i < tail.size(); ++i)
+        if (std::tolower(static_cast<unsigned char>(s[s.size() - tail.size() + i])) != tail[i]) return false;
+    return true;
+}
+
+}  // namespace
+
+bool cell_number(std::string_view s, double* out) {
+    s = trim(s);
+    if (!s.empty() && s.front() == '+') s.remove_prefix(1);
+    if (s.empty()) return false;
+    double v = 0;
+    const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
+    if (ec != std::errc{} || end != s.data() + s.size()) return false;
+    if (out) *out = v;
+    return true;
+}
+
+bool is_table_path(std::string_view path) { return ends_with_nocase(path, ".csv") || ends_with_nocase(path, ".tsv"); }
+
+std::string TableSource::cell(u64 r, u32 c) const {
+    std::vector<std::string> cells;
+    row(r, cells);
+    return c < cells.size() ? cells[c] : std::string();
+}
+
+CsvSource::~CsvSource() {
+    if (mapped_ && map_) ::munmap(const_cast<char*>(map_), size_);
+}
+
+std::unique_ptr<CsvSource> CsvSource::open_file(const std::string& path, std::stop_token stop, const std::function<void(u64, u64)>& progress, std::string* why) {
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return *why = std::strerror(errno), nullptr;
+    struct stat st{};
+    if (::fstat(fd, &st) != 0) {
+        *why = std::strerror(errno);
+        ::close(fd);
+        return nullptr;
+    }
+    std::unique_ptr<CsvSource> s(new CsvSource);
+    s->size_ = static_cast<size_t>(st.st_size);
+    if (s->size_) {
+        void* m = ::mmap(nullptr, s->size_, PROT_READ, MAP_PRIVATE, fd, 0);
+        if (m == MAP_FAILED) {
+            *why = std::strerror(errno);
+            ::close(fd);
+            return nullptr;
+        }
+        ::madvise(m, s->size_, MADV_SEQUENTIAL);
+        s->map_ = static_cast<const char*>(m);
+        s->mapped_ = true;
+    }
+    ::close(fd);
+    if (!s->index(path, stop, progress, why)) return nullptr;
+    if (s->mapped_) ::madvise(const_cast<char*>(s->map_), s->size_, MADV_RANDOM);
+    return s;
+}
+
+std::unique_ptr<CsvSource> CsvSource::from_bytes(std::string bytes, std::string_view name, std::stop_token stop, const std::function<void(u64, u64)>& progress, std::string* why) {
+    std::unique_ptr<CsvSource> s(new CsvSource);
+    s->owned_ = std::move(bytes);
+    s->map_ = s->owned_.data();
+    s->size_ = s->owned_.size();
+    if (!s->index(name, stop, progress, why)) return nullptr;
+    return s;
+}
+
+bool CsvSource::index(std::string_view name, std::stop_token stop, const std::function<void(u64, u64)>& progress, std::string* why) {
+    const char* const d = map_;
+    const size_t n = size_;
+    size_t at = n >= 3 && std::memcmp(d, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;  // (a byte order mark before the header)
+    sep_ = ends_with_nocase(name, ".tsv") ? '\t' : sniff(std::string_view(d + at, std::min<size_t>(n - at, 64 * 1024)));
+
+    // The rows' starts: a line break ends one where the quotes before it in
+    // the row are even (a quoted field's line break does not).
+    std::vector<u64> starts;
+    starts.reserve(n / 64 + 16);
+    bool quoted = false;
+    u64 next_step = kStepBytes;
+    size_t row_at = at;
+    starts.push_back(row_at);
+    while (at < n) {
+        const char* nl = static_cast<const char*>(std::memchr(d + at, '\n', n - at));
+        const size_t end = nl ? static_cast<size_t>(nl - d) : n;
+        for (const char* q = d + at; (q = static_cast<const char*>(std::memchr(q, '"', static_cast<size_t>(d + end - q)))); ++q) quoted = !quoted;
+        at = end + 1;
+        if (!quoted && end < n) {
+            row_at = at;
+            if (row_at < n) starts.push_back(row_at);
+        }
+        if (at >= next_step) {
+            next_step += kStepBytes;
+            if (stop.stop_requested()) return why->clear(), false;
+            if (progress) progress(at, n);
+        }
+    }
+    starts.push_back(n);  // (the end)
+    if (starts.size() < 2 || starts.front() >= n) {  // (nothing in it: no columns)
+        starts_.clear();
+        return true;
+    }
+
+    // The header: the columns' names.
+    starts_ = std::move(starts);
+    std::vector<std::string> cells;
+    split(line(~0ull), sep_, cells);
+    starts_.erase(starts_.begin());  // (data rows from here on)
+    u32 ncols = static_cast<u32>(cells.size());
+    const u64 sample = std::min<u64>(rows(), kSampleRows);
+    std::vector<std::vector<std::string>> first(sample);
+    for (u64 r = 0; r < sample; ++r) {
+        split(line(r), sep_, first[r]);
+        ncols = std::max<u32>(ncols, static_cast<u32>(first[r].size()));
+    }
+    cols_.assign(ncols, {});
+    for (u32 c = 0; c < ncols; ++c) {
+        const std::string nm = c < cells.size() ? std::string(trim(cells[c])) : std::string();
+        cols_[c].name = nm.empty() ? "column " + std::to_string(c + 1) : nm;
+        bool any = false, ints = true, nums = true;
+        for (u64 r = 0; r < sample && (ints || nums); ++r) {
+            if (c >= first[r].size() || is_null(first[r][c])) continue;
+            any = true;
+            if (ints && !cell_int(first[r][c])) ints = false;
+            if (!ints && nums && !cell_number(first[r][c], nullptr)) nums = false;
+        }
+        cols_[c].type = !any ? ColType::kText : ints ? ColType::kInt : nums ? ColType::kFloat : ColType::kText;
+    }
+    if (progress) progress(n, n);
+    return true;
+}
+
+// Data row r (~0: the header, while starts_ still has it first): its line,
+// without its line break.
+std::string_view CsvSource::line(u64 r) const {
+    const u64 i = r == ~0ull ? 0 : r;
+    const u64 b = starts_[i];
+    u64 e = starts_[i + 1];
+    while (e > b && (map_[e - 1] == '\n' || map_[e - 1] == '\r')) --e;
+    return std::string_view(map_ + b, e - b);
+}
+
+void CsvSource::row(u64 r, std::vector<std::string>& out) const {
+    if (r >= rows()) {
+        out.assign(cols_.size(), {});
+        return;
+    }
+    split(line(r), sep_, out);
+    out.resize(cols_.size());
+}
+
+std::string CsvSource::cell(u64 r, u32 c) const {
+    if (r >= rows() || c >= cols_.size()) return {};
+    return field(line(r), sep_, c);
+}
+
+// ---------------------------------------------------------------- filters
+
+bool TableFilter::parse(u32 col, std::string_view typed, TableFilter* out, std::string* why) {
+    TableFilter f;
+    f.col = col;
+    std::string_view s = trim(typed);
+    f.text = std::string(s);
+    if (s.empty()) return *why = "nothing to filter by", false;
+    if (s == "null") return f.op = kNull, *out = std::move(f), true;
+    if (s == "!null") return f.op = kNotNull, *out = std::move(f), true;
+    static const struct {
+        std::string_view sym;
+        Op op;
+    } ops[] = {{">=", kGe}, {"<=", kLe}, {"!=", kNe}, {"==", kEq}, {">", kGt}, {"<", kLt}, {"~", kMatch}, {"=", kEq}};
+    bool found = false;
+    for (const auto& o : ops)
+        if (s.starts_with(o.sym)) {
+            f.op = o.op;
+            s.remove_prefix(o.sym.size());
+            found = true;
+            break;
+        }
+    if (!found) f.op = kEq;
+    s = trim(s);
+    if (s.size() >= 2 && s.front() == '"' && s.back() == '"') s = s.substr(1, s.size() - 2);
+    if (s.empty()) return *why = "nothing to compare with", false;
+    f.value = std::string(s);
+    if (f.op == kMatch) {
+        std::string err;
+        VimRegex::Options o;
+        o.ignore_case = o.smart_case = true;
+        f.re = VimRegex::compile(f.value, o, &err);
+        if (!f.re) return *why = err, false;
+    } else {
+        f.numeric = cell_number(f.value, &f.num);
+    }
+    *out = std::move(f);
+    return true;
+}
+
+bool TableFilter::pass(std::string_view cell) const {
+    const bool null = is_null(cell);
+    if (op == kNull) return null;
+    if (op == kNotNull) return !null;
+    if (null) return op == kNe;
+    if (op == kMatch) {
+        RegexMatch m;
+        return re && re->search(cell, 0, cell.size(), &m);
+    }
+    int cmp;
+    if (double v = 0; numeric && cell_number(cell, &v)) cmp = v < num ? -1 : v > num ? 1 : 0;
+    else if (numeric && op != kEq && op != kNe) return false;  // (a number asked for: text is neither more nor less)
+    else {
+        const std::string_view t = trim(cell);
+        cmp = t < std::string_view(value) ? -1 : t > std::string_view(value) ? 1 : 0;
+    }
+    switch (op) {
+        case kGt: return cmp > 0;
+        case kGe: return cmp >= 0;
+        case kLt: return cmp < 0;
+        case kLe: return cmp <= 0;
+        case kEq: return cmp == 0;
+        case kNe: return cmp != 0;
+        default: return false;
+    }
+}
+
+std::vector<u32> table_filter(const TableSource& src, const std::vector<TableFilter>& filters, std::stop_token stop) {
+    std::vector<u32> out;
+    const u64 n = src.rows();
+    std::vector<std::string> cells;
+    for (u64 r = 0; r < n; ++r) {
+        if ((r & 0xFFFF) == 0 && stop.stop_requested()) return {};
+        bool ok = true;
+        if (filters.size() == 1) ok = filters[0].pass(src.cell(r, filters[0].col));
+        else {
+            src.row(r, cells);
+            for (const TableFilter& f : filters)
+                if (!f.pass(f.col < cells.size() ? cells[f.col] : std::string_view())) {
+                    ok = false;
+                    break;
+                }
+        }
+        if (ok) out.push_back(static_cast<u32>(r));
+    }
+    return out;
+}
+
+void table_sort(const TableSource& src, std::vector<u32>& rows, u32 col, bool ascending, std::stop_token stop) {
+    if (col >= src.columns().size()) return;
+    const bool numeric = src.columns()[col].type != ColType::kText;
+    std::vector<u32> pos(rows.size());
+    for (u32 i = 0; i < pos.size(); ++i) pos[i] = i;
+    if (numeric) {
+        std::vector<double> keys(rows.size());
+        for (size_t i = 0; i < rows.size(); ++i) {
+            if ((i & 0xFFFF) == 0 && stop.stop_requested()) return;
+            if (!cell_number(src.cell(rows[i], col), &keys[i])) keys[i] = std::nan("");
+        }
+        std::ranges::stable_sort(pos, [&](u32 a, u32 b) {
+            const double x = keys[a], y = keys[b];
+            if (std::isnan(x) || std::isnan(y)) return !std::isnan(x) && std::isnan(y);  // (empty ones last, either way)
+            return ascending ? x < y : x > y;
+        });
+    } else {
+        std::vector<std::string> keys(rows.size());
+        for (size_t i = 0; i < rows.size(); ++i) {
+            if ((i & 0xFFFF) == 0 && stop.stop_requested()) return;
+            keys[i] = src.cell(rows[i], col);
+        }
+        std::ranges::stable_sort(pos, [&](u32 a, u32 b) {
+            const bool ea = is_null(keys[a]), eb = is_null(keys[b]);
+            if (ea || eb) return !ea && eb;
+            return ascending ? keys[a] < keys[b] : keys[a] > keys[b];
+        });
+    }
+    if (stop.stop_requested()) return;
+    std::vector<u32> sorted(rows.size());
+    for (size_t i = 0; i < pos.size(); ++i) sorted[i] = rows[pos[i]];
+    rows = std::move(sorted);
+}
+
+i64 table_find(const TableSource& src, const std::vector<u32>& rows, u64 count, u64 from, std::string_view needle, i64 col, bool forward, std::stop_token stop) {
+    if (!count || needle.empty()) return -1;
+    const bool exact = std::ranges::any_of(needle, [](char ch) { return ch >= 'A' && ch <= 'Z'; });
+    std::string want(needle);
+    if (!exact) std::ranges::transform(want, want.begin(), [](char ch) { return static_cast<char>(std::tolower(static_cast<unsigned char>(ch))); });
+    auto holds = [&](std::string s) {
+        if (!exact) std::ranges::transform(s, s.begin(), [](char ch) { return static_cast<char>(std::tolower(static_cast<unsigned char>(ch))); });
+        return s.find(want) != std::string::npos;
+    };
+    std::vector<std::string> cells;
+    for (u64 k = 1; k <= count; ++k) {
+        if ((k & 0xFFFF) == 0 && stop.stop_requested()) return -1;
+        const u64 at = forward ? (from + k) % count : (from + count - k % count) % count;
+        const u64 r = rows.empty() ? at : rows[at];
+        if (col >= 0) {
+            if (holds(src.cell(r, static_cast<u32>(col)))) return static_cast<i64>(at);
+            continue;
+        }
+        src.row(r, cells);
+        for (std::string& c : cells)
+            if (holds(std::move(c))) return static_cast<i64>(at);
+    }
+    return -1;
+}
+
+TableStats table_stats(const TableSource& src, const std::vector<u32>& rows, bool all, u32 col, std::stop_token stop) {
+    TableStats s;
+    s.col = col;
+    if (col >= src.columns().size()) return s;
+    s.numeric = src.columns()[col].type != ColType::kText;
+    const u64 n = all ? src.rows() : rows.size();
+    std::unordered_set<std::string> seen;
+    std::vector<double> nums;
+    double mean = 0, m2 = 0;
+    for (u64 i = 0; i < n; ++i) {
+        if ((i & 0xFFFF) == 0 && stop.stop_requested()) return s;
+        std::string c = src.cell(all ? i : rows[i], col);
+        ++s.count;
+        if (is_null(c)) {
+            ++s.nulls;
+            continue;
+        }
+        if (seen.size() < kDistinctMost) seen.insert(c);
+        else if (!seen.contains(c)) s.distinct_more = true;
+        if (s.numeric) {
+            double v = 0;
+            if (!cell_number(c, &v)) continue;
+            if (nums.empty()) s.min = s.max = v;
+            s.min = std::min(s.min, v), s.max = std::max(s.max, v);
+            nums.push_back(v);
+            const double d = v - mean;
+            mean += d / static_cast<double>(nums.size());
+            m2 += d * (v - mean);
+        } else {
+            if (s.shortest.empty() || c.size() < s.shortest.size()) s.shortest = c;
+            if (c.size() > s.longest.size()) s.longest = std::move(c);
+        }
+    }
+    s.distinct = seen.size();
+    if (s.numeric && !nums.empty()) {
+        s.mean = mean;
+        s.sd = nums.size() > 1 ? std::sqrt(m2 / static_cast<double>(nums.size() - 1)) : 0;
+        s.bins.assign(16, 0);
+        const double span = s.max - s.min;
+        for (const double v : nums) {
+            const size_t b = span > 0 ? std::min<size_t>(15, static_cast<size_t>((v - s.min) / span * 16)) : 0;
+            ++s.bins[b];
+        }
+    }
+    return s;
+}
+
+}  // namespace blit

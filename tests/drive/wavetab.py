@@ -765,7 +765,7 @@ def test_on_another_machine(t):
         J(run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "ila_radix.csv")),
         "ila_radix.csv: read, cursor 100, view 0 to 1023, triggers at 100 ;; >dut.count[7:0] = 40 hex ;;  dut.ch[7:0] = z ascii ;;  dut.pair[7:0] = H ascii ;;  dut.odd[7:0] = z ascii ;;  dut.state[2:0] = 7",
     )
-    t.check("another machine's CSV that is not a capture: text", J(run(t, "1600x900", "remotewait;frame;wavedump;rowsdump:2", there + "table.csv")), "no wave tab ;; rows | a,b | 1,2")
+    t.check("another machine's CSV that is not a capture: a table", J(run(t, "1600x900", "remotewait;frame;tablewait;wavedump;tabledump", there + "table.csv")), "no wave tab ;; table.csv 1 rows 2 cols ',' | cursor 1,1 | cols a# b# | rows 1:1,2")
     t.check("another machine's capture over 1 MB, fetched in parts", head1(run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "big.csv")), "big.csv: read, cursor 0, view 0 to 59999")
     lines = run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "big.csv", env={"BLIT_INIT": fetch1})
     t.check("a capture over wave.remote_fetch_mb: not shown, and why", "\n".join(l for l in lines if l.startswith("big.csv")), "big.csv: cannot show it: waves larger than 1 MB on another machine are not shown (wave.remote_fetch_mb)")
@@ -776,7 +776,7 @@ def test_ila_captures(t):
     # starts at the trigger; Vivado's own _TRIGGER, _WINDOW and _GAP are not
     # rows (the triggers and windows are drawn instead); the CSV form's radix
     # row is each probe's radix; the form with no radix row is not shown, and
-    # why. A CSV that is not a capture opens as text.
+    # why. A CSV that is not a capture opens as a table.
     W = setup(t)
     t.check(
         "an ILA capture's VCD: samples, the cursor at the trigger",
@@ -795,7 +795,7 @@ def test_ila_captures(t):
     )
     t.check("the CSV form with no radix row: not shown, and why", J(run(t, "1600x900", "frame;wavewait;wavedump", W + "/ila_one-legacy.csv")), "ila_one-legacy.csv: cannot show it: no radix row (-legacy_csv_file): write it with -csv_file")
     t.write("work/table.csv", "a,b\n1,2\n")
-    t.check("a CSV that is not a capture: text", J(run(t, "1600x900", "frame;wavedump", W + "/table.csv")), "no wave tab")
+    t.check("a CSV that is not a capture: a table", J(run(t, "1600x900", "frame;tablewait;wavedump;tabledump", W + "/table.csv")), "no wave tab ;; table.csv 1 rows 2 cols ',' | cursor 1,1 | cols a# b# | rows 1:1,2")
 
 
 def test_ila_ascii_and_names(t):

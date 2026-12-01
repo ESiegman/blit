@@ -2,6 +2,7 @@
 #include "imagetabs.hpp"
 #include "notebook.hpp"
 #include "pdftabs.hpp"
+#include "tabletabs.hpp"
 #include "wavetabs.hpp"
 
 #include <algorithm>
@@ -225,8 +226,8 @@ bool App::init(std::string* err) {
     test_create();
     commands_create();
     jumps_create();
-    // (A file on another machine, a picture, a PDF or a dump's waves is opened once the window is up.)
-    const bool later_file = opt_.file && (is_remote(opt_.file) || ImageTabs::is_picture_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file));
+    // (A file on another machine, a picture, a PDF, a dump's waves or a table is opened once the window is up.)
+    const bool later_file = opt_.file && (is_remote(opt_.file) || ImageTabs::is_picture_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file) || TableTabs::is_table_path(opt_.file));
     bool folder = false;  // blit DIR: a folder to work in, and its session (see appsession.cpp)
     if (opt_.file && !later_file)
         loader = std::jthread([&] {
@@ -548,7 +549,7 @@ void App::sync_grammars() {
 // is made again, not at every frame.
 bool App::grammar_missing() {
     const Doc& d = *pane_->doc;
-    if (!cfg_.syntax || d.syntax.active() || d.term || d.prof || d.md || d.image || d.pdf || d.wave) return false;
+    if (!cfg_.syntax || d.syntax.active() || d.term || d.prof || d.md || d.image || d.pdf || d.table || d.wave) return false;
     const std::string lang = file_language();
     if (lang.empty()) return false;
     SyntaxOptions so;
@@ -721,7 +722,7 @@ bool App::open_path(const char* p, bool must_exist) {
     remote_unreached_drop(full);
     Pane* where = nullptr;
     size_t have = 0;
-    if (find_open(full, &where, &have)) {
+    if (!text_open_ && find_open(full, &where, &have)) {
         if (where != pane_ && shareable(*where->docs[have])) {
             show_also(where, have);
             return true;
@@ -737,6 +738,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (ImageTabs::is_picture_path(full)) return image_open(full);  // a picture: in a tab of its own (appimage.cpp)
     if (PdfTabs::is_pdf_path(full)) return pdf_open(full);        // a PDF too (apppdf.cpp)
     if (WaveTabs::is_wave_path(full)) return wave_open(full);      // and a dump's waves (appwave.cpp)
+    if (!text_open_ && !is_remote(full) && TableTabs::is_table_path(full)) return table_open(full);  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
     auto fresh = std::make_shared<Doc>();
     fresh->ed.tab_width = cfg_.tab_width;
     std::string err;
@@ -745,6 +747,7 @@ bool App::open_path(const char* p, bool must_exist) {
         fresh->ed.path = full;
         fresh->loading = fresh->read_only = true;
         fresh->must_exist = must_exist;
+        fresh->as_text = text_open_;  // (a CSV or TSV: its text, not its table, when it comes)
     } else if (fresh->ed.open(p, &err)) {
         if (is_notebook_path(full)) nb_load(*fresh);  // (a notebook: the script of its cells)
     } else {
@@ -950,7 +953,7 @@ bool App::save() {
 // finds things, which starts at the name it has (save_named() saves it).
 void App::save_as() {
     const Doc& d = *pane_->doc;
-    if (d.read_only || d.term || d.prof || d.md || d.image || d.pdf) return;  // (no text of its own to write)
+    if (d.read_only || d.term || d.prof || d.md || d.image || d.pdf || d.table) return;  // (no text of its own to write)
     std::string typed = d.ed.path;
     if (const char* home = SDL_getenv("HOME"); home && *home && !is_remote(typed)) {  // (shown as the box shows paths: ~ for the home folder)
         const std::string h = home;
@@ -1179,7 +1182,7 @@ void App::jump_record() { jump_note(*pane_->doc, pane_->doc->ed.cursor()); }
 
 bool App::jump_note(const Doc& d, u64 off) {
     if (!jumps_ || jumps_->going) return false;
-    if (d.term || d.prof || d.md || d.image || d.pdf || d.wave || (d.ed.path.empty() && d.ed.buf.size() == 0)) return false;  // (no text to come back to)
+    if (d.term || d.prof || d.md || d.image || d.pdf || d.table || d.wave || (d.ed.path.empty() && d.ed.buf.size() == 0)) return false;  // (no text to come back to)
     Jumps& j = *jumps_;
     const Buffer& b = d.ed.buf;
     Jumps::Place p;
@@ -1560,6 +1563,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     md_layout(fd);    // (and a Markdown preview's)
     image_layout(fd);  // (and an image file's)
     pdf_layout(fd);    // (and a PDF's)
+    table_layout(fd);  // (and a table's)
     wave_layout(fd);   // (and a dump's waves')
     minimap_layout(fd);  // (and each split's minimap, down its right)
     build_layout(w, fd);  // the Run button, over the top right tab bar's end
@@ -1899,6 +1903,7 @@ void App::handle_event(const SDL_Event& e) {
             if (md_mouse_down(e.button)) break;    // a Markdown preview
             if (image_mouse_down(e.button)) break;  // an image file's tab
             if (pdf_mouse_down(e.button)) break;    // a PDF's
+            if (table_mouse_down(e.button)) break;  // a table's
             if (wave_mouse_down(e.button)) break;   // a dump's waves'
             if (term_mouse_down(e.button)) break;  // a terminal's
             if (splits_mouse_down(e.button)) break;  // a divider
@@ -2032,6 +2037,10 @@ void App::handle_event(const SDL_Event& e) {
                 pdf_sync();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kTable)) {  // a table has been read, or its rows ordered, found in or counted
+                table_sync();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kWave)) {  // a dump has been read further, a tile of its waves painted, or its view read
                 wave_sync();
                 break;
@@ -2144,6 +2153,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
         if (image_key(k)) return;  // an image file's (appimage.cpp)
         if (pdf_key(k)) return;    // a PDF's (apppdf.cpp)
+        if (table_key(k)) return;  // a table's (apptable.cpp)
         if (wave_key(k)) return;   // a dump's waves' (appwave.cpp)
         // Ctrl+` and Ctrl+Shift+`, the terminals' split (appcommands.cpp), are never a terminal's own keys.
         if (k.key == SDLK_GRAVE && (k.mod & SDL_KMOD_CTRL) && !(k.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI)) && command_key(k)) {
@@ -2370,6 +2380,7 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (md_wheel(w)) return;     // or a Markdown preview
     if (image_wheel(w)) return;  // or an image file's tab
     if (pdf_wheel(w)) return;    // or a PDF's
+    if (table_wheel(w)) return;  // or a table's
     if (wave_wheel(w)) return;   // or a dump's waves'
     if (term_wheel(w)) return;   // or a terminal's
     Pane* const focused = pane_;
@@ -2585,6 +2596,7 @@ std::vector<std::string> App::busy_now() const {
     add(build_first_busy(), "build first");
     add(pictures_busy(), "pictures");
     add(pdfs_busy(), "pdfs");
+    add(tables_busy(), "tables");
     add(waves_busy(), "waves");
     add(sim_busy(), "simulations");
     add(md_busy(), "markdown");

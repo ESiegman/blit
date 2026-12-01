@@ -1,0 +1,133 @@
+"""Tables: a CSV or TSV file in a tab of its own (tabletabs.cpp). Read:
+the separator found, quoted fields with commas, quotes and line breaks in
+them, each column's type guessed; moved about in with Vim's keys; sorted
+(numbers as numbers, empty cells last, the cursor kept on its row),
+filtered by the small language, searched, a column's figures counted;
+cells, rows and blocks copied (TSV, or a Markdown table); Enter on a
+path:line cell, and on a long one; columns hidden and widened; the file as
+its text and back; on another machine (tests/fake-ssh.sh stands in for
+ssh), as a table and as its text.
+"""
+
+import os
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+
+PEOPLE = 'name,score,city,note\nada,3.5,"Paris, FR",first\nbob,12,Rome,"two\nlines"\ncy,,Oslo,"say ""hi"""\ndee,7,Rome,src/main.cpp:3\n'
+
+
+def setup(t, text=PEOPLE, name="people.csv"):
+    t.init(INIT)
+    return t.write(name, text)
+
+
+def run(t, script, path, size="1400x700", **kw):
+    return " ;; ".join(l for l in t.once(script, path, size=size, **kw) if not l.startswith("["))
+
+
+def test_reading(t):
+    p = setup(t)
+    t.check("read: the columns, their types, quoted fields whole", run(t, "tablewait;frame;tabledump", p),
+            "people.csv 4 rows 4 cols ',' | cursor 1,1 | cols nameT score. cityT noteT | rows 1:ada,3.5,Paris, FR,first 2:bob,12,Rome,two\\nlines 3:cy,,Oslo,say \"hi\" 4:dee,7,Rome,src/main.cpp:3")
+    tsv = t.write("k.tsv", "id\tms\n1\t10\n2\t20\n")
+    t.check("a TSV: tab separated, whole numbers", run(t, "tablewait;frame;tabledump", tsv), "k.tsv 2 rows 2 cols tab | cursor 1,1 | cols id# ms# | rows 1:1,10 2:2,20")
+    semi = t.write("s.csv", "\ufeffa;b\r\n1;x\r\n2;y\r\n")
+    t.check("semicolons found, a byte order mark and CRs left out", run(t, "tablewait;frame;tabledump", semi), "s.csv 2 rows 2 cols ';' | cursor 1,1 | cols a# bT | rows 1:1,x 2:2,y")
+    empty = t.write("e.csv", "only,names\n")
+    t.check("a header and no rows", run(t, "tablewait;frame;tabledump", empty), "e.csv 0 rows 2 cols ',' | cursor 1,1 | cols onlyT namesT | rows")
+    t.check("the tab's kind", run(t, "tablewait;tabsdump", p), "people.csv")
+
+
+def test_moving(t):
+    p = setup(t)
+    got = run(t, "tablewait;frame;key:j;key:l;tabledump;key:shift+G;key:shift+4;tabledump;key:g;key:g;key:0;tabledump;key:3;key:shift+G;tabledump;key:2;key:j;tabledump", p)
+    t.check("hjkl, G, $, gg, 0, NG, a count", " ;; ".join(l.split(" | ")[1] for l in got.split(" ;; ")), "cursor 2,2 ;; cursor 4,4 ;; cursor 1,1 ;; cursor 3,1 ;; cursor 4,1")
+
+
+def test_sorting(t):
+    p = setup(t)
+    got = run(t, "tablewait;key:l;key:s;tablewait;frame;tabledump;key:s;tablewait;frame;tabledump;key:s;tablewait;frame;tabledump", p)
+    want = ("people.csv 4 rows 4 cols ',' | cursor 1,2 | sorted score up | cols nameT score. cityT noteT | rows 1:ada,3.5,Paris, FR,first 4:dee,7,Rome,src/main.cpp:3 2:bob,12,Rome,two\\nlines 3:cy,,Oslo,say \"hi\""
+            " ;; people.csv 4 rows 4 cols ',' | cursor 3,2 | sorted score down | cols nameT score. cityT noteT | rows 2:bob,12,Rome,two\\nlines 4:dee,7,Rome,src/main.cpp:3 1:ada,3.5,Paris, FR,first 3:cy,,Oslo,say \"hi\""
+            " ;; people.csv 4 rows 4 cols ',' | cursor 1,2 | cols nameT score. cityT noteT | rows 1:ada,3.5,Paris, FR,first 2:bob,12,Rome,two\\nlines 3:cy,,Oslo,say \"hi\" 4:dee,7,Rome,src/main.cpp:3")
+    t.check("s: up (numbers as numbers, the empty one last), down, then the file's order; the cursor kept on its row", got, want)
+
+
+def test_filtering(t):
+    p = setup(t)
+    rows = lambda got: " ;; ".join(l.split(" | rows ")[1] if " | rows " in l else l for l in got.split(" ;; "))
+    t.check("f > 5", rows(run(t, "tablewait;key:l;key:f;text:> 5;key:Return;tablewait;frame;tabledump", p)), "2:bob,12,Rome,two\\nlines 4:dee,7,Rome,src/main.cpp:3")
+    t.check("f null, and F clears", rows(run(t, "tablewait;key:l;key:f;text:null;key:Return;tablewait;frame;tabledump;key:shift+F;tablewait;frame;tabledump", p)),
+            "3:cy,,Oslo,say \"hi\" ;; 1:ada,3.5,Paris, FR,first 2:bob,12,Rome,two\\nlines 3:cy,,Oslo,say \"hi\" 4:dee,7,Rome,src/main.cpp:3 | Filters cleared")
+    t.check("f ~ regex, and a second filter with it", rows(run(t, "tablewait;key:l;key:l;key:f;text:~ ^R;key:Return;tablewait;key:h;key:f;text:>= 10;key:Return;tablewait;frame;tabledump", p)), "2:bob,12,Rome,two\\nlines")
+    got = run(t, "tablewait;key:l;key:l;key:f;text:== Oslo;key:Return;tablewait;frame;tabledump", p)
+    t.check("f == text, said on the dump", got.split(" | cols")[0], "people.csv 4 rows 4 cols (1 shown) ',' | cursor 1,3 | filter city == Oslo")
+    t.check("a filter nothing passes", run(t, "tablewait;key:l;key:f;text:> 100;key:Return;tablewait;frame;tabledump", p).split(" | ")[-1], "No row passes the filter")
+    t.check("a filter that is not one", run(t, "tablewait;key:l;key:f;text:~ \\(;key:Return;tablewait;frame;tabledump", p).split(" | ")[-1].split(":")[0], "Filter")
+
+
+def test_finding(t):
+    p = setup(t)
+    got = run(t, "tablewait;key:/;text:rome;key:Return;tablewait;tabledump;key:n;tablewait;tabledump;key:n;tablewait;tabledump;key:shift+N;tablewait;tabledump", p)
+    t.check("/ (any column, smart case), n, wrapping round, N", " ;; ".join(l.split(" | ")[1] for l in got.split(" ;; ")), "cursor 2,1 ;; cursor 4,1 ;; cursor 2,1 ;; cursor 4,1")
+    got = run(t, "tablewait;key:g;key:/;text:Paris;key:Return;tablewait;tabledump;key:l;key:l;key:g;key:/;text:Paris;key:Return;tablewait;tabledump", p)
+    t.check("g/ in the cursor's column only", " ;; ".join(l.split(" | ")[1] + (" | " + l.split(" | ")[-1] if "Not found" in l else "") for l in got.split(" ;; ")), "cursor 1,1 | Not found: Paris ;; cursor 1,3")
+
+
+def test_figures(t):
+    p = setup(t)
+    t.check("i on a number column", run(t, "tablewait;key:l;key:i;tablewait;tabledump:info", p), "score: rows 4 empty 1 distinct 3 least 3.5 most 12 mean 7.5 spread 4.272 bins 1 0 0 0 0 0 1 0 0 0 0 0 0 0 0 1")
+    t.check("i on a text column", run(t, "tablewait;key:l;key:l;key:i;tablewait;tabledump:info", p), "city: rows 4 empty 0 distinct 3 shortest Rome longest Paris, FR")
+
+
+def test_copying(t):
+    p = setup(t)
+    t.check("y: the cell; Y: the row as TSV (a line break quoted)", run(t, "tablewait;key:j;key:y;tabledump:clip;key:shift+Y;tabledump:clip", p), 'copied: bob ;; copied: bob\\t12\\tRome\\t"two\\nlines"')
+    t.check("Ctrl+V and y: a block as TSV", run(t, "tablewait;key:ctrl+v;key:j;key:l;key:y;tabledump:clip", p), "copied: ada\\t3.5\\nbob\\t12")
+    t.check("gy: the block as a Markdown table", run(t, "tablewait;key:ctrl+v;key:j;key:l;key:g;key:y;tabledump:clip", p), "copied: | name | score |\\n| --- | ---: |\\n| ada | 3.5 |\\n| bob | 12 |")
+
+
+def test_enter(t):
+    p = setup(t)
+    t.write("src/main.cpp", "int main() {\n    return 0;\n}\n")
+    got = run(t, "tablewait;key:shift+G;key:shift+4;key:Return;tabledump:opened;statusdump", p)
+    t.check("Enter on a path:line cell: the file at that line", got.split(" ;; ")[0], "opened: src/main.cpp:3")
+    got = run(t, "tablewait;key:j;key:shift+4;key:Return;tabledump:opened;tabsdump", p)
+    t.check("Enter on a cell longer than its column: its text in a tab", got, "opened: text of note ;; people.csv | note, row 2")
+
+
+def test_columns(t):
+    p = setup(t)
+    got = run(t, "tablewait;key:l;key:-;frame;tabledump;key:=;frame;tabledump", p)
+    t.check("- hides a column, = shows them all", " ;; ".join(l.split(" | ")[2] for l in got.split(" ;; ")), "cols nameT cityT noteT ;; cols nameT score. cityT noteT")
+
+
+def test_text_and_back(t):
+    p = setup(t)
+    b = t.blit(p, size="1400x700")
+    kinds = lambda: " ".join(tab["kind"] + ("*" if tab["front"] else "") for pane in b.state()["panes"] for tab in pane["tabs"])
+    b("tablewait")
+    got = [kinds()]
+    b("command:Show the CSV or TSV file as a table, or as text")
+    got.append(kinds())
+    b("command:Show the CSV or TSV file as a table, or as text")
+    got.append(kinds())
+    t.check("the table's file as its text (beside it), then the table brought back", " ;; ".join(got), "table* ;; table text* ;; table* text")
+
+
+def test_on_another_machine(t):
+    t.init(INIT)
+    T = t.path("fake")
+    os.makedirs(T + "/work", exist_ok=True)
+    with open(T + "/work/people.csv", "w") as f:
+        f.write(PEOPLE)
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": T})
+    there = "ssh://box" + T + "/work/"
+    got = run(t, "remotewait;frame;tablewait;frame;tabledump", there + "people.csv")
+    t.check("another machine's CSV, fetched and read", got.split(" | rows")[0], "people.csv 4 rows 4 cols ',' | cursor 1,1 | cols nameT score. cityT noteT")
+    with open(T + "/work/big.csv", "w") as f:
+        f.write("a,b\n" + ("1234567,8901234\n" * 300_000))
+    got = run(t, "remotewait;frame;tablewait;frame;tabledump", there + "big.csv")
+    t.check("one over 4 MB there, fetched in parts", got.split(" | rows")[0], "big.csv 300000 rows 2 cols ',' | cursor 1,1 | cols a# b#")
+    got = run(t, "remotewait;frame;tablewait;command:Show the CSV or TSV file as a table, or as text;remotewait;frame;dump;lua:print(blit.lines(0, 1, 1)[1])", there + "people.csv")
+    t.check("and as its text, in a tab beside it", got, ">[people.csv people.csv*] ;; blit: name,score,city,note")

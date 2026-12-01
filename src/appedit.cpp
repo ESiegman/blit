@@ -185,7 +185,7 @@ bool App::pair_key(const SDL_KeyboardEvent& k) {
     if (cfg_.modal && vim_.mode() != Vim::kInsert) return false;
     Doc& d = *pane_->doc;
     Editor& ed = d.ed;
-    if (d.read_only || d.term || d.prof || d.image || d.pdf || d.md || ed.has_selection() || ed.multi()) return false;
+    if (d.read_only || d.term || d.prof || d.image || d.pdf || d.table || d.md || ed.has_selection() || ed.multi()) return false;
     const u64 cur = ed.cursor();
     if (cur == 0) return false;
     const char prev = char_at(ed, cur - 1), next = char_at(ed, cur);

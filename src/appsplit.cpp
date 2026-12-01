@@ -219,7 +219,7 @@ void App::split_close() {
     Pane* const p = pane_;
     if (p->floating) return peek_close();
     if (p == dock_pane()) return dock_hide();
-    auto blank = [](const Doc& d) { return d.ed.path.empty() && !d.ed.modified() && d.ed.buf.size() == 0 && !d.term && !d.prof && !d.md && !d.image && !d.pdf && d.title.empty(); };
+    auto blank = [](const Doc& d) { return d.ed.path.empty() && !d.ed.modified() && d.ed.buf.size() == 0 && !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table && d.title.empty(); };
     const bool last = std::ranges::none_of(panes_, [&](const std::unique_ptr<Pane>& q) { return q.get() != p && q.get() != dock_pane(); });
     if (last) {  // (beside the terminals' split, if that is on show, there is no other)
         for (size_t i = p->docs.size(); i-- > 0;) {

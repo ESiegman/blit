@@ -185,7 +185,7 @@ void App::views_edited(Doc& d, u64 start, u64 old_end, u64 new_end) {
 // What can show in two splits at once: a file's text. (A terminal, a
 // profile, a preview, a picture or a PDF has one view, with state of its own.)
 bool App::shareable(const Doc& d) const {
-    return !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.wave && !d.gitview && d.title.empty() && !d.ed.path.empty();
+    return !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table && !d.wave && !d.gitview && d.title.empty() && !d.ed.path.empty();
 }
 
 // Shows, in the focused split, a file another split shows: the same
@@ -938,6 +938,41 @@ std::string App::gutter_dump() {
         out += " " + (one.empty() ? std::string(".") : one);
     }
     return out;
+}
+
+// A tab that was to show a file's text given to `fresh` in its place (a
+// capture's waves, another machine's table): another split showing that
+// text too lets it go (such a tab is shown in one split).
+bool App::doc_in_place(Pane* in, size_t in_at, std::shared_ptr<Doc> fresh) {
+    const u64 was = in->docs[in_at]->id;
+    Pane* const focused = pane_;
+    for (bool again = true; again;) {
+        again = false;
+        // (Closing the view may remove its split: looked for again from the start.)
+        for (size_t k = 0; k < panes_.size() && !again; ++k) {
+            Pane* const p = panes_[k].get();
+            for (size_t i = 0; p != in && i < p->docs.size(); ++i)
+                if (p->docs[i]->id == was) {
+                    pane_ = p;
+                    tab_close(i, true);
+                    again = true;
+                    break;
+                }
+        }
+    }
+    pane_ = std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& p) { return p.get() == focused; }) ? focused : in;
+    Doc* const old = in->docs[in_at].get();
+    const bool front = in->doc == old;
+    forget_doc(old);
+    in->docs[in_at] = std::move(fresh);
+    if (front) {
+        in->doc = in->docs[in_at].get();
+        in->scroll_x = in->scroll_y = in->target_x = in->target_y = 0;
+        in->cache_rev = ~0ull;
+    }
+    pick_theme();
+    dirty_ = true;
+    return true;
 }
 
 }  // namespace blit

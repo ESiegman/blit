@@ -44,6 +44,7 @@ enum class Wake : Sint32 {
     kRtt = 83,          // a board's RTT: channels found, a server ended, probe-rs's events
     kFirmware = 84,     // a firmware's board's ports have been listed (an ESP-IDF or PlatformIO Monitor)
     kDrive = 85,        // the tests' driver has a command (appdrive.cpp)
+    kTable = 86,        // a table has been read, or its rows sorted, filtered, found in or counted
     kBench = 99,        // a benchmark's timer
 };
 

@@ -109,7 +109,7 @@ enum Prose : u8 { kProseNone, kProseCode, kProseMarkdown, kProseAll };
 
 // A document whose words are checked when it is in front: a file's own
 // text (not a terminal's, a picture's, a preview's, ...).
-bool spell_checkable(const Doc& d) { return !d.read_only && !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.ed.path.empty(); }
+bool spell_checkable(const Doc& d) { return !d.read_only && !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table && !d.ed.path.empty(); }
 
 bool prose_style(Prose kind, std::string_view name) {
     if (kind == kProseCode) return name.starts_with("comment") || (name.starts_with("string") && !name.starts_with("string.special"));

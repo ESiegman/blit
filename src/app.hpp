@@ -105,6 +105,7 @@ struct RebaseView;   // an interactive rebase's tab (appgit.cpp)
 struct SettingsView;  // the settings screen's tab (appsettings.cpp)
 struct ImageView;    // an image file's tab (imagetabs.cpp)
 struct PdfView;      // a PDF's tab (pdftabs.cpp)
+struct TableView;    // a table's tab (tabletabs.cpp)
 struct WaveView;     // a dump's waves' tab (wavetabs.cpp)
 struct RemoteEntry;  // a folder's entry on another machine (remote.hpp)
 struct ProbeRow;     // a row of the probe picker (probes.hpp)
@@ -219,6 +220,8 @@ struct Doc {
     signed char wrap_choice = -1;  // its own soft wrap (Toggle soft wrap): 1 on, 0 off, -1 as the settings say
     std::shared_ptr<ImageView> image;  // an image file's tab: drawn over it too (imagetabs.hpp)
     std::shared_ptr<PdfView> pdf;      // a PDF's tab: drawn over it too (pdftabs.hpp)
+    std::shared_ptr<TableView> table;  // a CSV or TSV file's table: drawn over it too (tabletabs.hpp)
+    bool as_text = false;              // (a CSV or TSV file on another machine asked for as its text: not made a table when it comes)
     std::shared_ptr<WaveView> wave;    // a dump's waves' tab: drawn over it too (wavetabs.hpp)
     bool term_closed = false;        // (its program has ended, and that has been seen to)
     std::unique_ptr<Highlights> marks;
@@ -1106,6 +1109,22 @@ private:
     std::string pdf_dump_more(std::string_view what);
     std::string pdf_page_rect(int page);
     bool pdf_text(const char* text);  // a password typed, or what to find
+    // Tables (apptable.cpp; tabletabs.hpp): a CSV or TSV file in a tab of its own, read and ordered on workers.
+    struct Tables;  // (tabletabs.hpp: what the tabs show and are asked; Tables lends them the app's services)
+    std::vector<TableView*> table_views(bool front) const;  // in their tabs' order (front: those in front of their splits)
+    bool table_open(const std::string& full, Pane* in = nullptr, size_t in_at = 0, std::string* bytes = nullptr);  // (in: in that tab's place; bytes: fetched already)
+    bool doc_in_place(Pane* in, size_t in_at, std::shared_ptr<Doc> fresh);  // (apptabs.cpp: a tab that was to show a file's text given to another kind)
+    void table_toggle();  // the table in front as its text, or the CSV or TSV file in front as a table
+    void table_sync();
+    void table_layout(FrameDesc& fd);
+    bool table_hit(int px, int py, Pane** pane);
+    bool table_key(const SDL_KeyboardEvent& k);
+    bool table_wheel(const SDL_MouseWheelEvent& w);
+    bool table_mouse_down(const SDL_MouseButtonEvent& b);
+    bool tables_busy() const;
+    void table_wait();
+    std::string table_dump(std::string_view what = {});
+    bool text_open_ = false;  // (open_path, this once: a CSV or TSV file's text, not its table)
     // Waves (appwave.cpp): a dump in a tab of its own (wavetabs.hpp: what
     // it shows and is asked); Waves lends it the app's services.
     struct Waves;
@@ -1890,6 +1909,7 @@ private:
     Renderer gpu_;
     std::shared_ptr<Pictures> pictures_;  // (after gpu_: its reader stops first)
     std::shared_ptr<Pdfs> pdfs_;  // (after gpu_ too)
+    std::shared_ptr<Tables> tables_;
     std::shared_ptr<Waves> waves_;  // (and this)
     std::shared_ptr<MdWorker> md_worker_;
     std::unique_ptr<Font> font_;

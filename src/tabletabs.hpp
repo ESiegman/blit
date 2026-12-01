@@ -1,0 +1,82 @@
+#pragma once
+// The table tabs: a CSV or TSV file as a table in a tab of its own (table.hpp
+// has the rows and what is done with them; tabletabs.cpp how they are read
+// on a worker, drawn, moved about in with Vim's keys, sorted, filtered,
+// found in, counted and copied). This is what they show and what they are
+// asked; the app around them (apptable.cpp) has the tabs, the splits and
+// the main loop, and is the Host: what they ask of it.
+//
+// A tab's view (TableView) is the app's to keep, with its tab; it is opaque
+// to it, and given back here to be drawn and asked. What a worker finishes
+// wakes the main loop as Wake::kTable.
+#include <SDL3/SDL.h>
+
+#include <functional>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+
+#include "common.hpp"
+#include "look.hpp"
+
+namespace blit {
+
+struct FrameDesc;
+struct TableView;
+
+class TableTabs {
+public:
+    struct Host {
+        virtual ~Host() = default;
+        virtual TabLooks looks() = 0;
+        virtual float scroll_lines() = 0;  // lines a notch of the mouse wheel
+        virtual void redraw() = 0;
+        virtual void copy(const std::string& text) = 0;  // into the system's clipboard
+        // Something typed for tab `doc` (its view given to the answer, if
+        // the tab is still there): what to find, a filter.
+        virtual void ask_text(u64 doc, const std::string& title, std::function<void(TableView&, const std::string&)> answer) = 0;
+        virtual void go_to(const std::string& path, u32 line, u32 col) = 0;  // a cell's path:line opened
+        virtual void show_text(const std::string& title, const std::string& text) = 0;  // a long cell, in a tab to read
+    };
+
+    explicit TableTabs(Host& host);
+    ~TableTabs();
+    TableTabs(const TableTabs&) = delete;
+    TableTabs& operator=(const TableTabs&) = delete;
+
+    static bool is_table_path(std::string_view path);
+
+    // A view of the table at `full` for tab `doc`, read from now (another
+    // machine's fetched first, up to 64 MB, unless its bytes are given).
+    std::shared_ptr<TableView> open(const std::string& full, u64 doc, std::string* bytes = nullptr);
+    // What the workers have done: a file read, rows sorted, filtered, found, counted.
+    void sync(std::span<TableView* const> all);
+    struct Placed {
+        TableView* view;
+        int x, y, w, h;
+    };
+    void layout(std::span<const Placed> on_show, FrameDesc& fd);
+    static bool hit(const TableView& v, int px, int py);  // (in pixels: as last laid out)
+
+    enum class Key {
+        kNotMine,
+        kTook,     // taken (its text, if any, not typed after it)
+    };
+    Key key(TableView& v, const SDL_KeyboardEvent& k);
+    void wheel(TableView& v, const SDL_MouseWheelEvent& e, SDL_Keymod mod);
+    void mouse_down(TableView& v, const SDL_MouseButtonEvent& b, float px, float py);
+
+    bool busy(std::span<TableView* const> all) const;  // a file being read, a worker at work
+
+    // (The tests: the tab as they see it; with `what`: "clip", what was
+    // copied; "info", a column's figures; "opened", what Enter opened.)
+    std::string dump(const TableView& v) const;
+    std::string dump_more(const TableView* v, std::string_view what) const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace blit

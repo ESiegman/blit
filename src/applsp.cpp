@@ -153,7 +153,7 @@ const char* severity_word(u8 s) {
 
 // A tab whose text a language server could follow (not a diff, a
 // terminal, a profile, a preview, a picture or a PDF).
-bool server_text(const Doc& d) { return !d.read_only && !d.term && !d.prof && !d.md && !d.image && !d.pdf; }
+bool server_text(const Doc& d) { return !d.read_only && !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table; }
 
 // The program a server is run as, as a warning names it ("basedpyright-langserver", not the entry's "pyright").
 std::string program_of(const LspServer& s) {

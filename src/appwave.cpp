@@ -88,39 +88,7 @@ bool App::wave_open(const std::string& full, Pane* in, size_t in_at) {
         watch_follow();
         if (watch_) watch_->file(full);
     }
-    if (in && in_at < in->docs.size()) {
-        // In place of the tab that was to show its text: another split
-        // showing that too lets it go (a wave tab is shown in one split).
-        const u64 was = in->docs[in_at]->id;
-        Pane* const focused = pane_;
-        for (bool again = true; again;) {
-            again = false;
-            // (Closing the view may remove its split: looked for again from the start.)
-            for (size_t k = 0; k < panes_.size() && !again; ++k) {
-                Pane* const p = panes_[k].get();
-                for (size_t i = 0; p != in && i < p->docs.size(); ++i)
-                    if (p->docs[i]->id == was) {
-                        pane_ = p;
-                        tab_close(i, true);
-                        again = true;
-                        break;
-                    }
-            }
-        }
-        pane_ = std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& p) { return p.get() == focused; }) ? focused : in;
-        Doc* const old = in->docs[in_at].get();
-        const bool front = in->doc == old;
-        forget_doc(old);
-        in->docs[in_at] = std::move(fresh);
-        if (front) {
-            in->doc = in->docs[in_at].get();
-            in->scroll_x = in->scroll_y = in->target_x = in->target_y = 0;
-            in->cache_rev = ~0ull;
-        }
-        pick_theme();
-        dirty_ = true;
-        return true;
-    }
+    if (in && in_at < in->docs.size()) return doc_in_place(in, in_at, std::move(fresh));
     const bool reuse = pane_->doc->ed.path.empty() && !pane_->doc->ed.modified() && pane_->doc->ed.buf.size() == 0 && !pane_->doc->read_only;
     size_t at = pane_->tab + 1;
     if (reuse) {

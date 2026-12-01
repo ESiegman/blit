@@ -76,7 +76,7 @@ std::string word_at(const Buffer& buf, u64 off) {
 
 // A tab with text of its own to search (not a terminal, a profile, a
 // preview, a picture, a PDF or waves).
-bool has_text(const Doc& d) { return !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.wave; }
+bool has_text(const Doc& d) { return !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table && !d.wave; }
 
 }  // namespace
 
@@ -336,6 +336,7 @@ void App::commands_create() {
     own("Toggle presentation mode", {}, [this] { focus_toggle(kFocusShow); });
     own("Toggle soft wrap", {key(SDLK_Z, kA)}, [this] { wrap_toggle(); });
     own("Show the file's local history", {}, [this] { history_show(); });
+    own("Show the CSV or TSV file as a table, or as text", {}, [this] { table_toggle(); });
     own("Compare with disk", {}, [this] { disk_compare(); });
     own("Show the assembly beside the file", {}, [this] { asm_open(); });
     // Terminals: in the split along the bottom.

@@ -178,7 +178,7 @@ std::string note_place(const ProblemNote& n, const std::string* problem) {
 
 // A tab whose text a language server could have (not a terminal, a
 // profile, a preview, a picture or a PDF).
-bool server_text_doc(const Doc& d) { return !d.read_only && !d.term && !d.prof && !d.md && !d.image && !d.pdf; }
+bool server_text_doc(const Doc& d) { return !d.read_only && !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table; }
 
 // The row of a problem (numbered the build's first, then the language
 // server's), or of one of its notes (note >= 0).

@@ -1,0 +1,122 @@
+#pragma once
+// Tables, knowing nothing of the window: a source of rows (a CSV or TSV
+// file, and later a query's answer), and what is done with them on a
+// worker: sorting, filtering, searching, each column's figures. The table
+// tab (tabletabs.hpp) draws one and asks these.
+#include <functional>
+#include <memory>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "common.hpp"
+
+namespace blit {
+
+class VimRegex;
+
+enum class ColType : u8 {
+    kText,
+    kInt,    // every cell a whole number (or empty)
+    kFloat,  // every cell a number (or empty)
+};
+
+struct TableColumn {
+    std::string name;
+    ColType type = ColType::kText;
+    u32 width = 0;  // in cells, from its name and its first rows (capped)
+};
+
+// Where a table's rows come from.
+class TableSource {
+public:
+    virtual ~TableSource() = default;
+    virtual const std::vector<TableColumn>& columns() const = 0;
+    virtual u64 rows() const = 0;  // (its header not counted)
+    // Row r's cells as text (unquoted), one for each column (missing ones empty).
+    virtual void row(u64 r, std::vector<std::string>& out) const = 0;
+    virtual std::string cell(u64 r, u32 c) const;
+    virtual std::string kind() const { return {}; }  // (the tests': a CSV's separator)
+};
+
+// Comma or tab separated values (RFC 4180: quoted fields may hold the
+// separator, line breaks and "" for a quote), the first row the columns'
+// names. Indexed once: where each row starts, a quoted line break not
+// ending one.
+class CsvSource final : public TableSource {
+public:
+    ~CsvSource() override;
+    // A file here (mapped), or bytes fetched from another machine. The
+    // separator from the name (.tsv: a tab) or else the first line (the one
+    // of , \t ; | found most outside quotes). Null with *why when it cannot
+    // be read; stopped, null with *why empty. progress(done, total) now and
+    // then, on the calling thread.
+    static std::unique_ptr<CsvSource> open_file(const std::string& path, std::stop_token stop, const std::function<void(u64, u64)>& progress, std::string* why);
+    static std::unique_ptr<CsvSource> from_bytes(std::string bytes, std::string_view name, std::stop_token stop, const std::function<void(u64, u64)>& progress, std::string* why);
+
+    const std::vector<TableColumn>& columns() const override { return cols_; }
+    u64 rows() const override { return starts_.empty() ? 0 : starts_.size() - 1; }
+    void row(u64 r, std::vector<std::string>& out) const override;
+    std::string cell(u64 r, u32 c) const override;
+    char separator() const { return sep_; }
+    std::string kind() const override { return sep_ == '\t' ? "tab" : std::string("'") + sep_ + "'"; }
+
+private:
+    CsvSource() = default;
+    bool index(std::string_view name, std::stop_token stop, const std::function<void(u64, u64)>& progress, std::string* why);
+    std::string_view line(u64 r) const;  // (data row r, its line break and a CR before it left off)
+
+    std::string owned_;
+    const char* map_ = nullptr;  // (a mapped file's, else owned_'s)
+    size_t size_ = 0;
+    bool mapped_ = false;
+    char sep_ = ',';
+    std::vector<TableColumn> cols_;
+    std::vector<u64> starts_;  // where each data row starts, and the end
+};
+
+// A filter on one column, from what was typed after `f`: "> 3", "<= 1e-3",
+// "~ regex", "== x" (or "== \"x y\""), "!= x", "null", "!null"; bare text
+// is "== text" on a text column, a number on a number column.
+struct TableFilter {
+    enum Op : u8 { kGt, kGe, kLt, kLe, kEq, kNe, kMatch, kNull, kNotNull };
+    u32 col = 0;
+    Op op = kEq;
+    std::string text;  // (as typed: shown on the bottom row)
+    std::string value;
+    double num = 0;
+    bool numeric = false;  // value is a number: compared as one
+    std::shared_ptr<const VimRegex> re;
+    static bool parse(u32 col, std::string_view typed, TableFilter* out, std::string* why);
+    bool pass(std::string_view cell) const;
+};
+
+// What a column holds, for `i`: counts, and of a number column its range,
+// mean, spread and a histogram of 16 bins.
+struct TableStats {
+    u32 col = 0;
+    u64 count = 0, nulls = 0, distinct = 0;
+    bool distinct_more = false;  // (counted up to a limit: more than distinct)
+    bool numeric = false;
+    double min = 0, max = 0, mean = 0, sd = 0;
+    std::string shortest, longest;  // (a text column's)
+    std::vector<u64> bins;
+};
+
+// The source's rows that pass every filter, in order.
+std::vector<u32> table_filter(const TableSource& src, const std::vector<TableFilter>& filters, std::stop_token stop);
+// `rows` sorted by column `col` (numbers as numbers, empty cells last), stably.
+void table_sort(const TableSource& src, std::vector<u32>& rows, u32 col, bool ascending, std::stop_token stop);
+// The next row (in `rows`' order, or the source's when it is empty) after
+// `from` (before it, going back) with a cell holding `needle` (any column,
+// or column col), wrapping round; -1 for none. Smart case: a capital in it
+// makes it exact.
+i64 table_find(const TableSource& src, const std::vector<u32>& rows, u64 count, u64 from, std::string_view needle, i64 col, bool forward, std::stop_token stop);
+// Column col's figures over `rows` (every row, with `all`).
+TableStats table_stats(const TableSource& src, const std::vector<u32>& rows, bool all, u32 col, std::stop_token stop);
+
+bool is_table_path(std::string_view path);  // .csv, .tsv
+bool cell_number(std::string_view s, double* out);  // the whole of it a number (spaces round it allowed)
+
+}  // namespace blit
