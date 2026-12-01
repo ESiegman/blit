@@ -6,7 +6,9 @@ filtered by the small language, searched, a column's figures counted;
 cells, rows and blocks copied (TSV, or a Markdown table); Enter on a
 path:line cell, and on a long one; columns hidden and widened; the file as
 its text and back; on another machine (tests/fake-ssh.sh stands in for
-ssh), as a table and as its text.
+ssh), as a table and as its text. A SQLite database (sql.cpp): its tables
+and views listed, one opened with Enter and left with Backspace, asked in
+SQL with `:`, nothing written; here and on another machine.
 """
 
 import os
@@ -131,3 +133,64 @@ def test_on_another_machine(t):
     t.check("one over 4 MB there, fetched in parts", got.split(" | rows")[0], "big.csv 300000 rows 2 cols ',' | cursor 1,1 | cols a# b#")
     got = run(t, "remotewait;frame;tablewait;command:Show the CSV or TSV file as a table, or as text;remotewait;frame;dump;lua:print(blit.lines(0, 1, 1)[1])", there + "people.csv")
     t.check("and as its text, in a tab beside it", got, ">[people.csv people.csv*] ;; blit: name,score,city,note")
+
+
+def make_db(path):
+    import sqlite3
+    db = sqlite3.connect(path)
+    for q in ("CREATE TABLE people (name TEXT, score REAL, city TEXT)",
+              "INSERT INTO people VALUES ('ada', 3.5, 'Paris'), ('bob', 12, 'Rome'), ('cy', NULL, 'Oslo'), ('dee', 7, 'Rome')",
+              'CREATE TABLE "odd ""name""" (id INTEGER PRIMARY KEY, blob BLOB)',
+              'INSERT INTO "odd ""name""" VALUES (1, x\'00ff10\')',
+              "CREATE VIEW romans AS SELECT name, score FROM people WHERE city = 'Rome'"):
+        db.execute(q)
+    db.commit()
+    db.close()
+    return path
+
+
+def test_database(t):
+    t.init(INIT)
+    p = make_db(t.path("people.db"))
+    t.check("a database: its tables and views", run(t, "tablewait;frame;tabledump", p),
+            "people.db 3 rows 4 cols tables | cursor 1,1 | cols nameT kindT rows# columns# | rows 1:odd \"name\",table,1,2 2:people,table,4,3 3:romans,view,,2")
+    got = run(t, "tablewait;key:j;key:Return;tablewait;frame;tabledump;tabledump:opened", p)
+    t.check("Enter: a table, its columns' kinds from its values", got,
+            "people.db 4 rows 3 cols people | cursor 1,1 | cols nameT score. cityT | rows 1:ada,3.5,Paris 2:bob,12.0,Rome 3:cy,,Oslo 4:dee,7.0,Rome ;; opened: table people")
+    got = run(t, "tablewait;key:j;key:Return;tablewait;key:l;key:s;tablewait;frame;tabledump;key:BackSpace;frame;tabledump", p)
+    t.check("sorted as a CSV is; Backspace: the list again, the cursor where it was", " ;; ".join(l.split(" | cols")[0] for l in got.split(" ;; ")),
+            "people.db 4 rows 3 cols people | cursor 1,2 | sorted score up ;; people.db 3 rows 4 cols tables | cursor 2,1")
+    got = run(t, "tablewait;key:Return;tablewait;frame;tabledump", p)
+    t.check("a quoted name, a blob as hex", got.split(" | cursor")[0] + " |" + got.split(" | rows")[1], 'people.db 1 rows 2 cols odd "name" | 1:1,x\'00ff10\'')
+    got = run(t, "tablewait;key:3;key:shift+G;key:Return;tablewait;frame;tabledump", p)
+    t.check("a view", got, "people.db 2 rows 2 cols romans | cursor 1,1 | cols nameT score. | rows 1:bob,12.0 2:dee,7.0")
+
+
+def test_database_sql(t):
+    t.init(INIT)
+    p = make_db(t.path("people.db"))
+    got = run(t, "tablewait;key:shift+semicolon;text:select city, count(*) n from people group by city order by n desc, city;key:Return;tablewait;frame;tabledump", p)
+    t.check(": asks it in SQL", got, "people.db 3 rows 2 cols select city, count(*) n from people group by city order by n desc, city | cursor 1,1 | cols cityT n# | rows 1:Rome,2 2:Oslo,1 3:Paris,1")
+    got = run(t, "tablewait;key:shift+semicolon;text:select nope from people;key:Return;tablewait;frame;tabledump", p)
+    t.check("SQL that fails: the list, and why", got.split(" | ")[0] + " | " + got.split(" | ")[-1], "people.db 3 rows 4 cols tables | no such column: nope")
+    got = run(t, "tablewait;key:shift+semicolon;text:delete from people;key:Return;tablewait;frame;tabledump", p)
+    t.check("nothing written", got.split(" | ")[-1], "only what reads")
+
+
+def test_database_not_one(t):
+    t.init(INIT)
+    p = t.write("notes.db", "just some text, not a database\n")
+    t.check("a .db that is not SQLite's", run(t, "tablewait;frame;tabledump", p), "notes.db: not a SQLite database")
+    empty = t.write("empty.db", "")
+    t.check("an empty one: no tables", run(t, "tablewait;frame;tabledump", empty).split(" | cols")[0], "empty.db 0 rows 4 cols tables | cursor 1,1")
+
+
+def test_database_on_another_machine(t):
+    t.init(INIT)
+    T = t.path("fake")
+    os.makedirs(T + "/work", exist_ok=True)
+    make_db(T + "/work/people.db")
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": T})
+    got = run(t, "remotewait;frame;tablewait;frame;tabledump;key:j;key:Return;tablewait;frame;tabledump", "ssh://box" + T + "/work/people.db")
+    t.check("another machine's database, fetched and asked here", " ;; ".join(l.split(" | cols")[0] for l in got.split(" ;; ")),
+            "people.db 3 rows 4 cols tables | cursor 1,1 ;; people.db 4 rows 3 cols people | cursor 1,1")

@@ -1,0 +1,238 @@
+#include "sql.hpp"
+
+#include <sqlite3.h>
+
+#include <cstdio>
+#include <cstring>
+
+namespace blit {
+
+namespace {
+
+constexpr int kStepsBetweenLooks = 10'000;  // (SQLite's steps between looks for a stop)
+constexpr u32 kBlobShown = 32;              // (a blob's first bytes, as hex)
+
+enum Seen : u8 { kSeenInt = 1, kSeenFloat = 2, kSeenText = 4 };
+
+void put_len(std::string& s, u64 n) {
+    while (n >= 0x80) {
+        s += static_cast<char>((n & 0x7f) | 0x80);
+        n >>= 7;
+    }
+    s += static_cast<char>(n);
+}
+
+u64 get_len(const char*& p) {
+    u64 n = 0;
+    for (u32 shift = 0;; shift += 7) {
+        const u8 b = static_cast<u8>(*p++);
+        n |= static_cast<u64>(b & 0x7f) << shift;
+        if (!(b & 0x80)) return n;
+    }
+}
+
+bool ends_with_nocase(std::string_view s, std::string_view tail) {
+    if (s.size() < tail.size()) return false;
+    for (size_t i = 0; i < tail.size(); ++i) {
+        char c = s[s.size() - tail.size() + i];
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        if (c != tail[i]) return false;
+    }
+    return true;
+}
+
+constexpr char kMagic[] = "SQLite format 3";  // (and its nul: the file's first 16 bytes)
+
+int stop_asked(void* p) { return static_cast<const std::stop_token*>(p)->stop_requested() ? 1 : 0; }
+
+std::string said(sqlite3* db) {
+    std::string s = db ? sqlite3_errmsg(db) : "out of memory";
+    return s;
+}
+
+// One value of a step's row, as text, and what kind it was.
+std::string value_text(sqlite3_stmt* st, int c, u8* seen) {
+    switch (sqlite3_column_type(st, c)) {
+        case SQLITE_NULL: return {};
+        case SQLITE_INTEGER: *seen |= kSeenInt; break;
+        case SQLITE_FLOAT: *seen |= kSeenFloat; break;
+        case SQLITE_BLOB: {
+            *seen |= kSeenText;
+            const auto* b = static_cast<const u8*>(sqlite3_column_blob(st, c));
+            const int n = sqlite3_column_bytes(st, c);
+            std::string s = "x'";
+            char h[3];
+            for (int i = 0; i < n && i < static_cast<int>(kBlobShown); ++i) {
+                std::snprintf(h, sizeof h, "%02x", b[i]);
+                s += h;
+            }
+            s += n > static_cast<int>(kBlobShown) ? "\xE2\x80\xA6' (" + std::to_string(n) + " bytes)" : std::string("'");
+            return s;
+        }
+        default: *seen |= kSeenText; break;
+    }
+    const auto* t = reinterpret_cast<const char*>(sqlite3_column_text(st, c));
+    return t ? std::string(t, static_cast<size_t>(sqlite3_column_bytes(st, c))) : std::string();
+}
+
+}  // namespace
+
+bool is_db_path(std::string_view path) {
+    return ends_with_nocase(path, ".db") || ends_with_nocase(path, ".db3") || ends_with_nocase(path, ".sqlite") || ends_with_nocase(path, ".sqlite3");
+}
+
+SqlTable::SqlTable(std::vector<std::string> names, std::string what) : what_(std::move(what)) {
+    cols_.reserve(names.size());
+    for (std::string& n : names) cols_.push_back({std::move(n), ColType::kText, 0});
+    seen_.assign(cols_.size(), 0);
+}
+
+void SqlTable::add(const std::vector<std::string>& cells) {
+    for (size_t c = 0; c < cols_.size(); ++c) {
+        const std::string empty;
+        const std::string& s = c < cells.size() ? cells[c] : empty;
+        put_len(data_, s.size());
+        data_ += s;
+    }
+    starts_.push_back(data_.size());
+}
+
+void SqlTable::done() {
+    for (size_t c = 0; c < cols_.size(); ++c) {
+        const u8 s = seen_[c];
+        cols_[c].type = (s & kSeenText) || !s ? ColType::kText : (s & kSeenFloat) ? ColType::kFloat : ColType::kInt;
+    }
+}
+
+void SqlTable::row(u64 r, std::vector<std::string>& out) const {
+    out.resize(cols_.size());
+    const char* p = data_.data() + starts_[r];
+    for (std::string& s : out) {
+        const u64 n = get_len(p);
+        s.assign(p, n);
+        p += n;
+    }
+}
+
+std::string SqlTable::cell(u64 r, u32 c) const {
+    if (c >= cols_.size()) return {};
+    const char* p = data_.data() + starts_[r];
+    for (u32 i = 0; i < c; ++i) p += get_len(p);
+    const u64 n = get_len(p);
+    return std::string(p, n);
+}
+
+SqlDb::~SqlDb() {
+    if (db_) sqlite3_close_v2(db_);
+}
+
+std::unique_ptr<SqlDb> SqlDb::open_file(const std::string& path, std::string* why) {
+    if (FILE* f = std::fopen(path.c_str(), "rb")) {
+        char head[16] = {};
+        const size_t n = std::fread(head, 1, sizeof head, f);
+        std::fclose(f);
+        if (n != 0 && (n < sizeof head || std::memcmp(head, kMagic, sizeof kMagic) != 0)) return *why = "not a SQLite database", nullptr;
+    } else {
+        return *why = std::strerror(errno), nullptr;
+    }
+    std::unique_ptr<SqlDb> d(new SqlDb);
+    if (sqlite3_open_v2(path.c_str(), &d->db_, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) return *why = said(d->db_), nullptr;
+    sqlite3_busy_timeout(d->db_, 1000);
+    return d;
+}
+
+std::unique_ptr<SqlDb> SqlDb::from_bytes(std::string_view bytes, std::string* why) {
+    if (!bytes.empty() && (bytes.size() < 100 || std::memcmp(bytes.data(), kMagic, sizeof kMagic) != 0)) return *why = "not a SQLite database", nullptr;
+    std::unique_ptr<SqlDb> d(new SqlDb);
+    if (sqlite3_open_v2(":memory:", &d->db_, SQLITE_OPEN_READWRITE, nullptr) != SQLITE_OK) return *why = said(d->db_), nullptr;
+    if (bytes.empty()) return d;
+    auto* buf = static_cast<u8*>(sqlite3_malloc64(bytes.size()));
+    if (!buf) return *why = "out of memory", nullptr;
+    std::memcpy(buf, bytes.data(), bytes.size());
+    buf[18] = buf[19] = 1;  // (a database in WAL mode read as a plain one: its bytes are all there is)
+    const auto n = static_cast<sqlite3_int64>(bytes.size());
+    if (sqlite3_deserialize(d->db_, "main", buf, n, n, SQLITE_DESERIALIZE_FREEONCLOSE | SQLITE_DESERIALIZE_READONLY) != SQLITE_OK) return *why = said(d->db_), nullptr;
+    return d;
+}
+
+std::string SqlDb::quoted(std::string_view name) {
+    std::string q = "\"";
+    for (const char c : name) q += c == '"' ? std::string("\"\"") : std::string(1, c);
+    return q + "\"";
+}
+
+std::unique_ptr<SqlTable> SqlDb::query(std::string_view sql, u64 most, std::stop_token stop, std::string_view what, bool* cut, std::string* why) {
+    *cut = false;
+    why->clear();
+    sqlite3_progress_handler(db_, kStepsBetweenLooks, stop_asked, &stop);
+    struct Unhook {
+        sqlite3* db;
+        ~Unhook() { sqlite3_progress_handler(db, 0, nullptr, nullptr); }
+    } unhook{db_};
+    sqlite3_stmt* st = nullptr;
+    const char* tail = nullptr;
+    if (sqlite3_prepare_v3(db_, sql.data(), static_cast<int>(sql.size()), 0, &st, &tail) != SQLITE_OK) {
+        if (!stop.stop_requested()) *why = said(db_);
+        return nullptr;
+    }
+    std::unique_ptr<sqlite3_stmt, int (*)(sqlite3_stmt*)> hold(st, sqlite3_finalize);
+    if (!st) return *why = "no statement", nullptr;
+    for (const char* p = tail; p && p < sql.data() + sql.size(); ++p)
+        if (*p != ' ' && *p != '\n' && *p != '\t' && *p != '\r' && *p != ';') return *why = "one statement at a time", nullptr;
+    if (!sqlite3_stmt_readonly(st)) return *why = "only what reads", nullptr;
+    const int n = sqlite3_column_count(st);
+    std::vector<std::string> names;
+    for (int c = 0; c < n; ++c) {
+        const char* name = sqlite3_column_name(st, c);
+        names.emplace_back(name ? name : "");
+    }
+    auto out = std::make_unique<SqlTable>(std::move(names), std::string(what));
+    std::vector<std::string> cells(static_cast<size_t>(n));
+    for (;;) {
+        const int rc = sqlite3_step(st);
+        if (rc == SQLITE_DONE) break;
+        if (rc != SQLITE_ROW) {
+            if (!stop.stop_requested()) *why = said(db_);
+            return nullptr;
+        }
+        if (out->rows() >= most) {
+            *cut = true;
+            break;
+        }
+        for (int c = 0; c < n; ++c) cells[static_cast<size_t>(c)] = value_text(st, c, &out->seen_[static_cast<size_t>(c)]);
+        out->add(cells);
+    }
+    out->done();
+    return out;
+}
+
+std::unique_ptr<SqlTable> SqlDb::objects(std::stop_token stop, std::string* why) {
+    bool cut = false;
+    auto list = query("SELECT name, type FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite!_%' ESCAPE '!' ORDER BY type = 'view', name", ~0ull, stop, {}, &cut, why);
+    if (!list) return nullptr;
+    auto out = std::make_unique<SqlTable>(std::vector<std::string>{"name", "kind", "rows", "columns"}, "tables");
+    std::vector<std::string> cells;
+    for (u64 r = 0; r < list->rows(); ++r) {
+        if (stop.stop_requested()) return nullptr;
+        list->row(r, cells);
+        const std::string& name = cells[0];
+        const bool table = cells[1] == "table";
+        std::string rows, cols;
+        std::string err;
+        // (Its columns from the statement, not run; a view whose tables are gone has none.)
+        sqlite3_stmt* st = nullptr;
+        const std::string all = "SELECT * FROM " + quoted(name);
+        if (sqlite3_prepare_v3(db_, all.c_str(), -1, 0, &st, nullptr) == SQLITE_OK && st) cols = std::to_string(sqlite3_column_count(st));
+        sqlite3_finalize(st);
+        if (table)
+            if (auto c = query("SELECT count(*) FROM " + quoted(name), 1, stop, {}, &cut, &err); c && c->rows()) rows = c->cell(0, 0);
+        out->seen_[2] |= rows.empty() ? 0 : kSeenInt;
+        out->seen_[3] |= cols.empty() ? 0 : kSeenInt;
+        out->add({name, table ? "table" : "view", rows, cols});
+    }
+    out->seen_[0] = out->seen_[1] = kSeenText;
+    out->done();
+    return out;
+}
+
+}  // namespace blit

@@ -19,6 +19,7 @@
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "render.hpp"
+#include "sql.hpp"
 #include "table.hpp"
 #include "textbox.hpp"
 #include "wake.hpp"
@@ -27,7 +28,8 @@ namespace blit {
 
 namespace {
 
-constexpr u64 kRemoteMost = 64ull << 20;  // (a CSV on another machine is fetched whole up to this)
+constexpr u64 kRemoteMost = 64ull << 20;  // (a CSV or database on another machine is fetched whole up to this)
+constexpr u64 kSqlRowsMost = 5'000'000;   // (a table's or query's rows held, at most)
 constexpr u32 kWidthMost = 32, kWidthLeast = 3;
 constexpr u32 kGap = 2;                   // (cells between columns)
 constexpr u32 kInfoCols = 38;             // (the column's figures, at the right)
@@ -114,6 +116,9 @@ struct TableDone {
     i64 keep = -1;  // (the row the cursor was on, where it is now in the order)
     i64 found = -1;
     TableStats stats;
+    std::shared_ptr<SqlDb> db;  // (a database's: kept to be asked again)
+    std::string table;          // (its table or query read; empty: its list of tables)
+    bool cut = false;           // (more rows than kSqlRowsMost)
 };
 
 // What a worker shares with the view, the view's to keep alive.
@@ -135,6 +140,12 @@ struct TableView {
 
     std::shared_ptr<TableSource> src;  // (shared with the worker)
     bool reading = true;
+    // A database: the connection (its reader's alone, one read at a time),
+    // its list of tables kept to go back to, and what is on show of it.
+    std::shared_ptr<SqlDb> db;
+    std::shared_ptr<TableSource> listing;
+    u64 listing_row = 0;
+    std::string table;
     std::string error;
     std::vector<TableColumn> cols;
     std::vector<bool> hidden;
@@ -213,6 +224,65 @@ struct TableTabs::Impl {
             post_wake(Wake::kTable);
         });
         ++v.gen;
+    }
+
+    // A read on the view's reader (one at a time; a newer stops the one
+    // before): a file, a database's table or a query's answer.
+    void read(TableView& v, std::function<void(std::stop_token, TableDone&)> fn) {
+        v.reader.request_stop();
+        v.reader = {};
+        std::shared_ptr<TableShared> sh = v.sh;
+        {
+            std::lock_guard lock(sh->mu);
+            sh->working = true;
+            sh->progress = 0;
+        }
+        v.reading = true;
+        v.error.clear();
+        v.reader = std::jthread([sh, fn = std::move(fn)](std::stop_token stop) {
+            TableDone d;
+            d.kind = TableDone::kRead;
+            fn(stop, d);
+            if (!d.src && d.why.empty() && !stop.stop_requested()) d.why = "could not be read";
+            {
+                std::lock_guard lock(sh->mu);
+                sh->working = false;
+                if (!stop.stop_requested()) sh->done.push_back(std::move(d));
+            }
+            post_wake(Wake::kTable);
+        });
+        ++v.gen;
+    }
+
+    // A source on show from its first row (or `row`), as read: no order, filter or figures.
+    void show(TableView& v, std::shared_ptr<TableSource> src, u64 row) {
+        v.worker.request_stop();
+        ++v.job_gen;
+        v.job_what.clear();
+        v.src = std::move(src);
+        v.order.clear();
+        v.all = true;
+        v.filters.clear();
+        v.sort_col = -1;
+        v.stats.reset();
+        v.info = v.visual = false;
+        v.row = row, v.col = 0, v.top = 0, v.left = 0;
+        widths(v);
+        show_row(v);
+        ++v.gen;
+    }
+
+    // A database's table read (all its rows, up to kSqlRowsMost), or what `sql` answers.
+    void db_read(TableView& v, const std::string& table, const std::string& sql) {
+        if (!v.db) return;
+        if (v.src && v.src == v.listing) v.listing_row = v.row;
+        std::shared_ptr<SqlDb> db = v.db;
+        v.src.reset();
+        v.table = table;
+        read(v, [db, table, sql](std::stop_token stop, TableDone& d) {
+            d.table = table;
+            d.src = db->query(sql, kSqlRowsMost, stop, table, &d.cut, &d.why);
+        });
     }
 
     // The rows shown made again: filtered, then sorted (the cursor kept on its row).
@@ -379,8 +449,14 @@ struct TableTabs::Impl {
         say(v, "Copied " + what);
     }
 
-    // Enter: a cell naming a place in a file goes there; a long one opens to be read.
+    // Enter: a database's table opens; a cell naming a place in a file goes
+    // there; a long one opens to be read.
     void enter(TableView& v) {
+        if (v.db && v.src == v.listing) {
+            const std::string name = cell(v, v.row, 0);
+            v.opened = "table " + name;
+            return db_read(v, name, "SELECT * FROM " + SqlDb::quoted(name));
+        }
         const std::string c = cell(v, v.row, v.col);
         if (TextPlace p; !c.empty() && place_in_text(c, 0, &p) && p.line > 0) {
             v.opened = p.path + ":" + std::to_string(p.line);
@@ -409,6 +485,7 @@ TableTabs::TableTabs(Host& host) : impl_(std::make_unique<Impl>(host)) {}
 TableTabs::~TableTabs() = default;
 
 bool TableTabs::is_table_path(std::string_view path) { return blit::is_table_path(path); }
+bool TableTabs::is_db_path(std::string_view path) { return blit::is_db_path(path); }
 
 std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std::string* bytes) {
     auto v = std::make_shared<TableView>();
@@ -417,38 +494,36 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
     const size_t slash = full.find_last_of('/');
     v->name = slash == std::string::npos ? full : full.substr(slash + 1);
     std::shared_ptr<TableShared> sh = v->sh;
-    sh->working = true;
     std::string given;
     const bool have = bytes != nullptr;
     if (have) given = std::move(*bytes);
-    v->reader = std::jthread([full, name = v->name, sh, have, given = std::move(given)](std::stop_token stop) mutable {
-        TableDone d;
-        d.kind = TableDone::kRead;
+    const bool database = is_db_path(full);
+    impl_->read(*v, [full, name = v->name, sh, have, database, given = std::move(given)](std::stop_token stop, TableDone& d) mutable {
         auto progress = [&](u64 done, u64 total) {
             std::lock_guard lock(sh->mu);
             sh->progress = total ? static_cast<double>(done) / static_cast<double>(total) : 0;
         };
-        if (have) {
-            d.src = CsvSource::from_bytes(std::move(given), name, stop, progress, &d.why);
-        } else if (is_remote(full)) {
-            std::string bytes;
+        if (!have && is_remote(full)) {  // (another machine's: fetched whole first)
             auto fetched = [&](u64 done, u64) {
                 std::lock_guard lock(sh->mu);
                 sh->fetched = done;
             };
-            if (!fs_read_range(full, 0, ~0ull, kRemoteMost, &bytes, &d.why, stop, fetched))
-                d.why = d.why.starts_with("the file is too big") ? "tables larger than 64 MB on another machine are not shown yet" : d.why;
-            else d.src = CsvSource::from_bytes(std::move(bytes), name, stop, progress, &d.why);
+            if (!fs_read_range(full, 0, ~0ull, kRemoteMost, &given, &d.why, stop, fetched)) {
+                if (d.why.starts_with("the file is too big")) d.why = database ? "databases larger than 64 MB on another machine are not shown yet" : "tables larger than 64 MB on another machine are not shown yet";
+                return;
+            }
+        }
+        if (database) {  // its list of tables first
+            std::unique_ptr<SqlDb> db = have || is_remote(full) ? SqlDb::from_bytes(given, &d.why) : SqlDb::open_file(full, &d.why);
+            given = {};
+            if (!db) return;
+            d.src = db->objects(stop, &d.why);
+            d.db = std::move(db);
+        } else if (have || is_remote(full)) {
+            d.src = CsvSource::from_bytes(std::move(given), name, stop, progress, &d.why);
         } else {
             d.src = CsvSource::open_file(full, stop, progress, &d.why);
         }
-        if (!d.src && d.why.empty() && !stop.stop_requested()) d.why = "could not be read";
-        {
-            std::lock_guard lock(sh->mu);
-            sh->working = false;
-            if (!stop.stop_requested()) sh->done.push_back(std::move(d));
-        }
-        post_wake(Wake::kTable);
     });
     return v;
 }
@@ -468,12 +543,21 @@ void TableTabs::sync(std::span<TableView* const> all) {
             ++v.gen;
             if (d.kind == TableDone::kRead) {
                 v.reading = false;
+                if (d.db) v.db = std::move(d.db);
                 if (!d.src) {
-                    v.error = d.why;
+                    if (v.db && v.listing) {  // (a table or query that failed: back to the list, saying why)
+                        m.show(v, v.listing, v.listing_row);
+                        v.table.clear();
+                        m.say(v, d.why, true);
+                    } else {
+                        v.error = d.why;
+                    }
                     continue;
                 }
-                v.src = std::move(d.src);
-                m.widths(v);
+                std::shared_ptr<TableSource> src = std::move(d.src);
+                if (v.db && d.table.empty()) v.listing = src;
+                m.show(v, std::move(src), 0);
+                if (d.cut) m.say(v, "The first " + commas(kSqlRowsMost) + " rows");
                 continue;
             }
             if (d.gen != v.job_gen) continue;  // (a job since asked for in its place)
@@ -550,7 +634,8 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
 
         if (!v.src) {
             const std::string what = !v.error.empty() ? v.name + ": " + v.error
-                                     : fetched ? "Fetching " + v.name + ": " + commas(fetched >> 10) + " KB"
+                                     : !v.table.empty() ? "Reading " + v.table
+                                     : fetched && v.reading ? "Fetching " + v.name + ": " + commas(fetched >> 10) + " KB"
                                                : "Reading " + v.name + (progress > 0 ? " " + std::to_string(static_cast<int>(progress * 100)) + "%" : std::string());
             put(rows / 2, cols > width_of(what) ? (cols - width_of(what)) / 2 : 0, fit(what, cols), v.error.empty() ? kInkMuted : kInkDiagnostic);
         } else {
@@ -645,7 +730,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                 }
             }
             // The bottom row: where the cursor is, how the rows are ordered, what is under way.
-            std::string where = "row " + commas(rows_n ? v.row + 1 : 0) + " of " + commas(rows_n);
+            std::string where = (v.db ? (v.table.empty() ? std::string("tables") : v.table) + " \xC2\xB7 " : std::string()) + "row " + commas(rows_n ? v.row + 1 : 0) + " of " + commas(rows_n);
             if (v.src->rows() != rows_n) where += " (" + commas(v.src->rows()) + " in all)";
             if (!v.cols.empty()) where += " \xC2\xB7 col " + std::to_string(v.col + 1) + " of " + std::to_string(v.cols.size()) + " " + v.cols[v.col].name;
             if (v.sort_col >= 0) where += " \xC2\xB7 sorted by " + v.cols[static_cast<size_t>(v.sort_col)].name + (v.sort_asc ? " \xE2\x86\x91" : " \xE2\x86\x93");
@@ -670,7 +755,27 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
     if (k.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI)) return Key::kNotMine;
     Impl& m = *impl_;
     const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0, ctrl = (k.mod & SDL_KMOD_CTRL) != 0;
+    // A database: Backspace goes back to its list of tables (from a table
+    // still being read, too); `:` asks it in SQL.
+    if (v.db && v.listing && k.key == SDLK_BACKSPACE && !ctrl) {
+        if (v.src == v.listing) return Key::kTook;
+        v.reader.request_stop();
+        v.reader = {};
+        v.reading = false;
+        v.table.clear();
+        m.show(v, v.listing, v.listing_row);
+        m.host.redraw();
+        return Key::kTook;
+    }
     if (!v.src) return k.key == SDLK_ESCAPE ? Key::kNotMine : Key::kTook;
+    if (v.db && k.key == SDLK_SEMICOLON && shift) {
+        m.host.ask_text(v.doc, "SQL", [&m](TableView& t, const std::string& sql) {
+            if (sql.find_first_not_of(" \t") == std::string::npos) return;
+            m.db_read(t, sql, sql);
+            m.host.redraw();
+        });
+        return Key::kTook;
+    }
     const u64 n = v.shown();
     const u64 page = std::max<u32>(1, v.data_rows());
     const u64 cnt = v.count.empty() ? 1 : std::stoull(v.count);
@@ -830,6 +935,7 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
             return done();
         case SDLK_RETURN: case SDLK_KP_ENTER:
             if (n) m.enter(v);
+            if (!v.src) return m.host.redraw(), Key::kTook;  // (a database's table being read)
             return done();
         default: break;
     }

@@ -1,5 +1,6 @@
 // The table tabs in the app (tabletabs.hpp has what they show and are
-// asked): a CSV or TSV file opened as a table in a tab, or as its text;
+// asked): a CSV or TSV file opened as a table in a tab, or as its text,
+// and a SQLite database's tables;
 // their views given to them in their tabs' order, each where its tab is;
 // keys and the mouse passed to the one they are for; and the find box, the
 // clipboard, files opened at a line and text tabs lent to them (Tables,
@@ -55,8 +56,8 @@ std::vector<TableView*> App::table_views(bool front) const {
     return out;
 }
 
-// A CSV or TSV file as a table in a tab of its own (open_path() sends it
-// here; another machine's comes as text first, and its bytes are given
+// A CSV or TSV file as a table in a tab of its own, or a database's tables
+// (open_path() sends them here; another machine's CSV comes as text first, and its bytes are given
 // here once they are there and it is not a capture: appremote.cpp).
 bool App::table_open(const std::string& full, Pane* in, size_t in_at, std::string* bytes) {
     if (!tables_) tables_ = std::make_shared<Tables>(*this);

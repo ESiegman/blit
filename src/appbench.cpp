@@ -732,6 +732,7 @@ void App::run_script(const char* script) {
                 else if (name.starts_with("gui+")) mod |= SDL_KMOD_LGUI, name.erase(0, 4);
                 else break;
             }
+            if (name == "semicolon") name = ";";  // (a script's items are split at semicolons)
             e.type = SDL_EVENT_KEY_DOWN;
             e.key.key = SDL_GetKeyFromName(name.c_str());
             e.key.mod = mod;

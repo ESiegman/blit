@@ -1,0 +1,70 @@
+#pragma once
+// SQLite, linked in (third_party/sqlite, compiled as C): a database opened
+// read only and asked in SQL, its answers kept as a table's rows
+// (table.hpp). SQLite is built multi-threaded, not serialized: a
+// connection is one thread's at a time, and a stop token interrupts what
+// it is doing.
+#include <memory>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "common.hpp"
+#include "table.hpp"
+
+struct sqlite3;
+
+namespace blit {
+
+// An answer's rows, held whole: each row's cells one after another, each
+// its length and its text (a null as an empty cell, a blob as hex).
+class SqlTable final : public TableSource {
+public:
+    explicit SqlTable(std::vector<std::string> names, std::string what = {});
+    const std::vector<TableColumn>& columns() const override { return cols_; }
+    u64 rows() const override { return starts_.size() - 1; }
+    void row(u64 r, std::vector<std::string>& out) const override;
+    std::string cell(u64 r, u32 c) const override;
+    std::string kind() const override { return what_; }
+
+    void add(const std::vector<std::string>& cells);  // (a row)
+    void done();                                      // (the columns' types, from the values' kinds seen)
+
+private:
+    friend class SqlDb;
+    std::vector<TableColumn> cols_;
+    std::string what_;
+    std::string data_;
+    std::vector<u64> starts_{0};
+    std::vector<u8> seen_;  // (each column's: 1 a whole number seen, 2 another number, 4 text)
+};
+
+class SqlDb {
+public:
+    ~SqlDb();
+    SqlDb(const SqlDb&) = delete;
+    SqlDb& operator=(const SqlDb&) = delete;
+
+    // A file here, read only, or a database's bytes (fetched from another
+    // machine). Null with *why when it is not a SQLite database.
+    static std::unique_ptr<SqlDb> open_file(const std::string& path, std::string* why);
+    static std::unique_ptr<SqlDb> from_bytes(std::string_view bytes, std::string* why);
+
+    // The answer to `sql`, up to `most` rows (*cut: there were more); null
+    // with *why when it fails, or stopped (*why empty). `what` names it on
+    // the tests' dumps.
+    std::unique_ptr<SqlTable> query(std::string_view sql, u64 most, std::stop_token stop, std::string_view what, bool* cut, std::string* why);
+    // Its tables and views: name, kind, rows (a table's, counted), columns.
+    std::unique_ptr<SqlTable> objects(std::stop_token stop, std::string* why);
+
+    static std::string quoted(std::string_view name);  // ("a name" in SQL)
+
+private:
+    SqlDb() = default;
+    sqlite3* db_ = nullptr;
+};
+
+bool is_db_path(std::string_view path);  // .db, .db3, .sqlite, .sqlite3
+
+}  // namespace blit

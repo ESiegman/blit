@@ -45,10 +45,12 @@ public:
     TableTabs(const TableTabs&) = delete;
     TableTabs& operator=(const TableTabs&) = delete;
 
-    static bool is_table_path(std::string_view path);
+    static bool is_table_path(std::string_view path);  // a CSV or TSV
+    static bool is_db_path(std::string_view path);     // a SQLite database: its tables
 
     // A view of the table at `full` for tab `doc`, read from now (another
-    // machine's fetched first, up to 64 MB, unless its bytes are given).
+    // machine's fetched first, up to 64 MB, unless its bytes are given); a
+    // database's list of its tables, Enter on one opening it.
     std::shared_ptr<TableView> open(const std::string& full, u64 doc, std::string* bytes = nullptr);
     // What the workers have done: a file read, rows sorted, filtered, found, counted.
     void sync(std::span<TableView* const> all);

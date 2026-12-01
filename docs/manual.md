@@ -4784,6 +4784,21 @@ a newer one stopping the one before, with what is under way on the bottom
 row; the rows sorted or filtered keep the cursor on the row it was on.
 Another machine's file is fetched whole, in parts, as its text would be.
 
+### Databases
+
+A SQLite database (`.db`, `.db3`, `.sqlite`, `.sqlite3`) opens in the same
+kind of tab, as a list of its tables and views: each one's name, kind,
+rows (a table's, counted) and columns. Enter on one opens it as a table,
+with all that tables have above; Backspace goes back to the list, the
+cursor where it was. `:` asks the database in SQL, one statement that
+reads, and shows its answer as a table (an error is said on the bottom
+row). A column's mark comes from the values in it: SQLite's whole
+numbers, other numbers or text; an empty cell is a null, and a blob shows
+its first bytes as hex. The database is opened read only, and nothing is
+written to it. Up to 5,000,000 rows of a table or an answer are held,
+the bottom row saying so when there were more. Another machine's database
+is fetched whole, up to 64 MB, and asked here.
+
 ## Waves
 
 A simulation's dump (`.vcd`) opens in a tab of its own, as its waves, not

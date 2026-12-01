@@ -25,6 +25,7 @@ HarfBuzz are used only if the system has them, and are not carried either.
 | [libwebp](https://chromium.googlesource.com/webm/libwebp) | 1.2 | Linux | `libwebp`, `libwebpdemux` | BSD 3-Clause License |
 | [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) | 1.4 | Linux (compiled in) |  | Apache License 2.0 or MIT License (used here under MIT) |
 | [libfst](https://github.com/gtkwave/libfst), with LZ4 and FastLZ | commit b2681f9 (12 Nov 2026) | macOS and Linux, and the Linux agents (compiled in) |  | MIT License (LZ4: BSD 2-Clause License; FastLZ: MIT License) |
+| [SQLite](https://sqlite.org) | 3.54.1 (16 Oct 2026) | macOS and Linux (compiled in) |  | Public domain |
 | [zlib](https://zlib.net) | 1.3.1 | the Linux agents (linked in, from Debian's in Docker's gcc:16) |  | zlib License |
 
 ## SDL3
@@ -718,6 +719,21 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
+
+## SQLite
+
+https://sqlite.org, public domain. Its amalgamation (`sqlite3.c` and
+`sqlite3.h`, version 3.54.1) is in `third_party/sqlite` as sqlite.org
+gives it. In place of a licence, its sources carry this:
+
+```text
+The author disclaims copyright to this source code.  In place of
+a legal notice, here is a blessing:
+
+   May you do good and not evil.
+   May you find forgiveness for yourself and forgive others.
+   May you share freely, never taking more than you give.
 ```
 
 ## zlib
