@@ -17,7 +17,7 @@ struct App::Tables final : TableTabs::Host {
     App& app;
     TableTabs tabs;
 
-    explicit Tables(App& a) : app(a), tabs(*this) {}
+    explicit Tables(App& a) : app(a), tabs(*this, a.gpu_) {}
 
     TabLooks looks() override { return app.tab_looks(); }
     float scroll_lines() override { return app.cfg_.scroll_lines; }
@@ -32,6 +32,10 @@ struct App::Tables final : TableTabs::Host {
         });
     }
     void go_to(const std::string& path, u32 line, u32 col) override { app.go_to_place(path, line, col); }
+    void chart_inks(float (*ink)[3]) override {
+        const TabLooks lk = app.tab_looks();
+        md_ink_colours(*lk.colours, lk.theme->bg, ink);
+    }
     void show_text(const std::string& title, const std::string& text) override {
         Doc* d = app.add_doc(app.pane_->tab + 1);
         d->title = title;
@@ -158,6 +162,16 @@ bool App::table_mouse_down(const SDL_MouseButtonEvent& b) {
     dirty_ = true;
     tables_->tabs.mouse_down(*pane->doc->table, b, px, py);
     return true;
+}
+
+// Over a plot: what is under the pointer, read out.
+bool App::table_mouse_motion(const SDL_MouseMotionEvent& m) {
+    if (!tables_ || dragging_ || dragging_thumb_) return false;
+    Pane* pane = nullptr;
+    const float px = m.x * density_, py = m.y * density_;
+    if (!table_hit(static_cast<int>(px), static_cast<int>(py), &pane)) return false;
+    tables_->tabs.mouse_motion(*pane->doc->table, px, py);
+    return false;  // (the pointer's shape and the rest still follow it)
 }
 
 bool App::tables_busy() const { return tables_ && tables_->tabs.busy(table_views(false)); }

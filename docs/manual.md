@@ -4773,6 +4773,7 @@ many rows, how they are sorted and filtered, and what is being worked on.
 | Widths, hiding | `<` / `>` narrower and wider; `-` hides the column, `=` shows them all |
 | Copy | `y` the cell, `Y` the row (tab separated), Ctrl+V then a move and `y` a block; `gy` the block (or the row) as a Markdown table |
 | Open | Enter (or two clicks) on a cell naming `path:line` goes there; on one longer than its column, its text opens in a tab of its own |
+| Plot | `p` on a column, or on a Ctrl+V block, plots it under the rows; `p` again or Esc closes it |
 
 The command "Show the CSV or TSV file as a table, or as text" opens the
 same file the other way, beside it.
@@ -4783,6 +4784,22 @@ into view. Sorting, filtering, finding and counting run on another thread,
 a newer one stopping the one before, with what is under way on the bottom
 row; the rows sorted or filtered keep the cursor on the row it was on.
 Another machine's file is fetched whole, in parts, as its text would be.
+
+### Plots
+
+`p` plots the cursor's column under the rows, the table taking the top
+half of the tab. A column of numbers is drawn as a line against the rows'
+places. A text column is drawn as bars counting its 30 commonest values.
+On a Ctrl+V block, the block's first column runs along the bottom and
+each column of numbers after it is a series, with a legend. Numbers along
+the bottom are joined by a line while they rise, and are drawn as points
+when they don't. A text column along the bottom names each bar, for up to
+400 rows. The plot follows the rows as they are sorted and filtered, and
+a ring marks the cursor's row on it. Point at a point to read its row and
+numbers on the bottom row; click it to put the cursor on its row. The plot
+is drawn on a thread of its own, in the Markdown preview's colours and
+the editor's font. A long line is thinned to the points that change its
+shape at the plot's width.
 
 ### Databases
 

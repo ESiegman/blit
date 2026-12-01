@@ -1941,6 +1941,7 @@ void App::handle_event(const SDL_Event& e) {
             if (term_mouse_motion(e.motion)) break;  // choosing text in a terminal
             if (image_mouse_motion(e.motion) || pdf_mouse_motion(e.motion)) break;  // a picture or a PDF's pages being dragged
             if (wave_mouse_motion(e.motion)) break;  // the waves' cursor, or a stretch of their ruler
+            table_mouse_motion(e.motion);            // a plot's point under the pointer, read out
             hover_update(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));
             if (!dragging_ && !dragging_thumb_ &&
                 (splits_mouse_motion(e.motion) || tabs_mouse_motion(e.motion) || panel_mouse_motion(e.motion) || start_mouse_motion(e.motion) ||

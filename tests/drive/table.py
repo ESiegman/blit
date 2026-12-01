@@ -194,3 +194,48 @@ def test_database_on_another_machine(t):
     got = run(t, "remotewait;frame;tablewait;frame;tabledump;key:j;key:Return;tablewait;frame;tabledump", "ssh://box" + T + "/work/people.db")
     t.check("another machine's database, fetched and asked here", " ;; ".join(l.split(" | cols")[0] for l in got.split(" ;; ")),
             "people.db 3 rows 4 cols tables | cursor 1,1 ;; people.db 4 rows 3 cols people | cursor 1,1")
+
+
+NUMBERS = "t,ms,mb,host\n1,10,5,a\n2,30,6,b\n3,20,9,a\n4,40,7,c\n5,25,8,a\n"
+SCATTER = "x,y\n3,1\n1,2\n2,4\n"
+
+
+def plot(got):
+    return " ;; ".join(l.split(" | last mark at")[0] for l in got.split(" ;; "))
+
+
+def test_plot(t):
+    p = setup(t, NUMBERS, "n.csv")
+    got = run(t, "tablewait;key:l;key:p;frame;tablewait;tabledump:plot;key:j;frame;tabledump:plot", p)
+    t.check("p: the column against the rows' places, a line; the cursor's point", plot(got),
+            "plot line | x row 0.5..5.5 | y ms 5..45 | points 5 marks 5 | cursor row 1 · ms 10 ;; plot line | x row 0.5..5.5 | y ms 5..45 | points 5 marks 5 | cursor row 2 · ms 30")
+    got = run(t, "tablewait;key:shift+4;key:p;frame;tablewait;tabledump:plot", p)
+    t.check("p on a text column: its values counted, the commonest first", plot(got), "plot bars | x host -0.5..2.5 names a b c | y rows 0..3.5 | points 3 marks 3 | cursor a: 3 rows")
+    got = run(t, "tablewait;key:ctrl+v;key:l;key:l;key:shift+G;key:p;frame;tablewait;tabledump:plot", p)
+    t.check("a block: its first column along x, the numbers after it up, each a series", plot(got), "plot line | x t 0.5..5.5 | y ms mb 0..45 | points 10 marks 10 | cursor row 5 · t 5 · mb 8")
+    people = t.write("people.csv", PEOPLE)
+    got = run(t, "tablewait;key:ctrl+v;key:l;key:shift+G;key:p;frame;tablewait;tabledump:plot", people)
+    t.check("a block whose first column is text: bars, named", plot(got), "plot bars | x name -0.5..3.5 names ada bob cy dee | y score 0..14 | points 4 marks 3 | cursor row 4 · name dee · score 7")
+    got = run(t, "tablewait;key:l;key:l;key:ctrl+v;key:l;key:p;frame;tabledump", people)
+    t.check("a block with no numbers after its first column", got.split(" | ")[-1], "Nothing to plot: no column of numbers after the first")
+    got = run(t, "tablewait;key:l;key:p;frame;tablewait;key:p;frame;tabledump:plot;key:p;frame;tablewait;key:Escape;frame;tabledump:plot", p)
+    t.check("p again, or Escape: no plot", got, "no plot ;; no plot")
+
+
+def test_plot_more(t):
+    p = setup(t, SCATTER, "s.csv")
+    got = run(t, "tablewait;key:ctrl+v;key:l;key:shift+G;key:p;frame;tablewait;tabledump:plot", p)
+    t.check("numbers along x not rising: markers", plot(got), "plot markers | x x 0.5..3.5 | y y 0.5..4.5 | points 3 marks 3 | cursor row 3 · x 2 · y 4")
+    n = setup(t, NUMBERS, "n.csv")
+    got = run(t, "tablewait;key:l;key:p;frame;tablewait;key:s;tablewait;key:s;tablewait;key:g;key:g;frame;tablewait;tabledump:plot", n)
+    t.check("sorted: plotted again in the rows' new order", plot(got), "plot line | x row 0.5..5.5 | y ms 5..45 | points 5 marks 5 | cursor row 4 · ms 40")
+    at = run(t, "tablewait;key:l;key:p;frame;tablewait;tabledump:plot", n).split(" | last mark at ")[1]
+    got = run(t, "tablewait;key:l;key:p;frame;tablewait;mouse:%s;frame;tabledump:plot;click:%s;frame;tabledump" % (at, at), n)
+    t.check("the pointer on a point: read out; a click: its row the cursor's", " ;; ".join(l.split(" | ")[-2] if "pointer" in l else l.split(" | ")[1] for l in got.split(" ;; ")), "pointer row 5 · ms 25 ;; cursor 5,2")
+
+
+def test_plot_database(t):
+    t.init(INIT)
+    p = make_db(t.path("people.db"))
+    got = run(t, "tablewait;key:shift+semicolon;text:select city, count(*) n from people group by city order by n desc, city;key:Return;tablewait;key:ctrl+v;key:l;key:shift+G;key:p;frame;tablewait;tabledump:plot", p)
+    t.check("an answer in SQL, plotted", plot(got), "plot bars | x city -0.5..2.5 names Rome Oslo Paris | y n 0..2.5 | points 3 marks 3 | cursor row 3 · city Paris · n 1")

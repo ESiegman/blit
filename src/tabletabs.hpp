@@ -22,6 +22,7 @@
 
 namespace blit {
 
+class Renderer;
 struct FrameDesc;
 struct TableView;
 
@@ -38,9 +39,10 @@ public:
         virtual void ask_text(u64 doc, const std::string& title, std::function<void(TableView&, const std::string&)> answer) = 0;
         virtual void go_to(const std::string& path, u32 line, u32 col) = 0;  // a cell's path:line opened
         virtual void show_text(const std::string& title, const std::string& text) = 0;  // a long cell, in a tab to read
+        virtual void chart_inks(float (*ink)[3]) = 0;  // the Markdown preview's inks (MdInk), for a plot
     };
 
-    explicit TableTabs(Host& host);
+    TableTabs(Host& host, Renderer& gpu);
     ~TableTabs();
     TableTabs(const TableTabs&) = delete;
     TableTabs& operator=(const TableTabs&) = delete;
@@ -50,7 +52,9 @@ public:
 
     // A view of the table at `full` for tab `doc`, read from now (another
     // machine's fetched first, up to 64 MB, unless its bytes are given); a
-    // database's list of its tables, Enter on one opening it.
+    // database's list of its tables, Enter on one opening it. `p` plots
+    // the column, or a block's columns, under the rows (chart.hpp), drawn on
+    // a thread of its own.
     std::shared_ptr<TableView> open(const std::string& full, u64 doc, std::string* bytes = nullptr);
     // What the workers have done: a file read, rows sorted, filtered, found, counted.
     void sync(std::span<TableView* const> all);
@@ -68,11 +72,13 @@ public:
     Key key(TableView& v, const SDL_KeyboardEvent& k);
     void wheel(TableView& v, const SDL_MouseWheelEvent& e, SDL_Keymod mod);
     void mouse_down(TableView& v, const SDL_MouseButtonEvent& b, float px, float py);
+    bool mouse_motion(TableView& v, float px, float py);  // (over a plot: whether what it reads out changed)
 
     bool busy(std::span<TableView* const> all) const;  // a file being read, a worker at work
 
     // (The tests: the tab as they see it; with `what`: "clip", what was
-    // copied; "info", a column's figures; "opened", what Enter opened.)
+    // copied; "info", a column's figures; "opened", what Enter opened;
+    // "plot", what is plotted and where.)
     std::string dump(const TableView& v) const;
     std::string dump_more(const TableView* v, std::string_view what) const;
 

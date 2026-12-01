@@ -43,6 +43,9 @@
 
 namespace blit {
 
+// The Markdown preview's inks for a theme (appmarkdown.cpp).
+void md_ink_colours(const ThemeColors& tc, const float* bg, float (*ink)[3]);
+
 struct Options {
     const char* file = nullptr;
     std::vector<OpenAsk> more;     // the other files named after it (instance.hpp)
@@ -1121,6 +1124,7 @@ private:
     bool table_key(const SDL_KeyboardEvent& k);
     bool table_wheel(const SDL_MouseWheelEvent& w);
     bool table_mouse_down(const SDL_MouseButtonEvent& b);
+    bool table_mouse_motion(const SDL_MouseMotionEvent& m);
     bool tables_busy() const;
     void table_wait();
     std::string table_dump(std::string_view what = {});

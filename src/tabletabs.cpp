@@ -13,10 +13,13 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <unordered_map>
 
 #include "buildscan.hpp"
+#include "chart.hpp"
 #include "config.hpp"
 #include "fsio.hpp"
+#include "raster.hpp"
 #include "remote.hpp"
 #include "render.hpp"
 #include "sql.hpp"
@@ -34,6 +37,9 @@ constexpr u32 kWidthMost = 32, kWidthLeast = 3;
 constexpr u32 kGap = 2;                   // (cells between columns)
 constexpr u32 kInfoCols = 38;             // (the column's figures, at the right)
 constexpr u32 kInkNumber = 1;             // (the palette's: the theme's colour for numbers)
+constexpr size_t kPlotNamesMost = 400;    // (rows a text column names along a plot's axis, at most)
+constexpr size_t kPlotCountsMost = 30;    // (a text column plotted: its commonest values)
+constexpr float kPlotReach = 12;          // (points from a marker the pointer reads it)
 
 std::string commas(u64 n) {
     std::string s = std::to_string(n);
@@ -105,9 +111,109 @@ std::string md_cell(const std::string& s) {
 
 }  // namespace
 
+// What a plot is made from, taken on the main thread.
+struct PlotJob {
+    std::shared_ptr<TableSource> src;
+    bool all = true;
+    u64 r0 = 0, r1 = 0;     // (all: the source's rows from and to)
+    std::vector<u32> rows;  // (else: those plotted, in the order shown)
+    u64 first_place = 1;    // the first's place among the rows shown (from 1)
+    i64 x = -1;
+    std::vector<u32> ys;
+    bool counts = false;
+    std::vector<TableColumn> cols;
+    int w = 0, h = 0;  // pixels
+    float density = 1, size = 13;
+    std::string font_path;
+    int font_index = 0;
+    DiagramPalette pal;
+};
+
+namespace {
+
+// The plot's numbers from the rows, laid out and painted.
+void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& rows, ChartFrame* frame, std::vector<u8>* rgba, std::string* why) {
+    if (j.all)
+        for (u64 r = j.r0; r <= j.r1; ++r) rows.push_back(static_cast<u32>(r));
+    else rows = std::move(j.rows);
+    std::vector<std::string> cells;
+    const TableColumn& ycol = j.cols[j.ys[0]];
+    if (j.counts) {  // a text column: how many rows hold each of its commonest values
+        std::unordered_map<std::string, u64> n;
+        for (size_t i = 0; i < rows.size(); ++i) {
+            if ((i & 0xffff) == 0 && stop.stop_requested()) return;
+            std::string v(trimmed(j.src->cell(rows[i], j.ys[0])));
+            ++n[v.empty() ? std::string("(empty)") : std::move(v)];
+        }
+        std::vector<std::pair<std::string, u64>> top(n.begin(), n.end());
+        std::ranges::sort(top, [](const auto& a, const auto& b) { return a.second != b.second ? a.second > b.second : a.first < b.first; });
+        if (top.size() > kPlotCountsMost) top.resize(kPlotCountsMost);
+        ChartSeries se;
+        se.kind = ChartSeries::kBars;
+        for (size_t i = 0; i < top.size(); ++i) {
+            c.x.names.push_back(top[i].first);
+            se.x.push_back(static_cast<double>(i));
+            se.y.push_back(static_cast<double>(top[i].second));
+        }
+        c.series.push_back(std::move(se));
+        c.x.title = ycol.name + (n.size() > kPlotCountsMost ? " (the " + std::to_string(kPlotCountsMost) + " commonest of " + commas(n.size()) + ")" : std::string());
+        c.y.title = "rows";
+        rows.clear();
+    } else {
+        const bool names = j.x >= 0 && j.cols[static_cast<size_t>(j.x)].type == ColType::kText;
+        if (names && rows.size() > kPlotNamesMost) {
+            *why = "Too many rows to name along the plot (" + commas(rows.size()) + "): plot a block of " + std::to_string(kPlotNamesMost) + " or fewer";
+            return;
+        }
+        std::vector<double> xs;
+        xs.reserve(rows.size());
+        c.series.resize(j.ys.size());
+        for (ChartSeries& se : c.series) se.y.reserve(rows.size());
+        double v = 0;
+        for (size_t i = 0; i < rows.size(); ++i) {
+            if ((i & 0xffff) == 0 && stop.stop_requested()) return;
+            j.src->row(rows[i], cells);
+            if (j.x < 0) xs.push_back(static_cast<double>(j.first_place + i));
+            else if (names) {
+                xs.push_back(static_cast<double>(i));
+                c.x.names.emplace_back(trimmed(static_cast<size_t>(j.x) < cells.size() ? cells[static_cast<size_t>(j.x)] : std::string()));
+            } else {
+                xs.push_back(static_cast<size_t>(j.x) < cells.size() && cell_number(cells[static_cast<size_t>(j.x)], &v) ? v : NAN);
+            }
+            for (size_t k = 0; k < j.ys.size(); ++k) c.series[k].y.push_back(j.ys[k] < cells.size() && cell_number(cells[j.ys[k]], &v) ? v : NAN);
+        }
+        bool rising = true;
+        double last = -INFINITY;
+        for (const double x : xs)
+            if (std::isfinite(x)) rising = rising && x >= last, last = x;
+        const ChartSeries::Kind kind = names ? ChartSeries::kBars : j.x < 0 || rising ? ChartSeries::kLine : ChartSeries::kMarkers;
+        for (size_t k = 0; k < j.ys.size(); ++k) {
+            c.series[k].kind = kind;
+            c.series[k].x = xs;
+            c.series[k].name = j.cols[j.ys[k]].name;
+        }
+        c.x.title = j.x < 0 ? "row" : j.cols[static_cast<size_t>(j.x)].name;
+        if (j.ys.size() == 1) c.y.title = ycol.name, c.series[0].name.clear();
+    }
+    DiagramFont font;
+    font.open(j.font_path, j.font_index, font_fallbacks());
+    DiagramStyle st;
+    st.font = &font;
+    st.size = j.size;
+    st.palette = j.pal;
+    st.stop = stop;
+    Drawing d;
+    if (!chart_layout(c, st, static_cast<float>(j.w) / j.density, static_cast<float>(j.h) / j.density, &d, frame, why)) return;
+    RasterImage img(j.w, j.h);
+    diagram_paint(d, j.density, font, &img);
+    *rgba = std::move(img.pixels());
+}
+
+}  // namespace
+
 // What a worker hands back.
 struct TableDone {
-    enum Kind : u8 { kNone, kRead, kOrder, kFound, kStats } kind = kNone;
+    enum Kind : u8 { kNone, kRead, kOrder, kFound, kStats, kPlot } kind = kNone;
     u64 gen = 0;  // (the job's: an older one's result is dropped)
     std::unique_ptr<TableSource> src;
     std::string why;
@@ -116,6 +222,14 @@ struct TableDone {
     i64 keep = -1;  // (the row the cursor was on, where it is now in the order)
     i64 found = -1;
     TableStats stats;
+    // A plot drawn: its picture, how it was laid out, each point's row.
+    std::vector<u8> rgba;
+    int w = 0, h = 0;
+    float density = 1;
+    ChartFrame frame;
+    Chart chart;
+    std::vector<u32> rows;
+    u64 key = 0;
     std::shared_ptr<SqlDb> db;  // (a database's: kept to be asked again)
     std::string table;          // (its table or query read; empty: its list of tables)
     bool cut = false;           // (more rows than kSqlRowsMost)
@@ -128,6 +242,7 @@ struct TableShared {
     double progress = 0;   // (reading: how far)
     u64 fetched = 0;       // (another machine's: bytes come)
     bool working = false;  // (a job under way)
+    bool plotting = false;  // (a plot being drawn)
 };
 
 struct TableView {
@@ -172,6 +287,27 @@ struct TableView {
     std::string message;
     bool message_bad = false;
     std::string clip, opened;
+    u64 rows_gen = 0;  // (counts up as the rows shown change)
+
+    // The plot (p): of what, drawn by its own thread for a key (its size,
+    // the theme, the rows, what is plotted), and as drawn.
+    bool plot = false;
+    i64 plot_x = -1;  // the column along x; -1: the rows' places
+    std::vector<u32> plot_ys;
+    bool plot_counts = false;  // a text column: its commonest values counted
+    u64 plot_r0 = 0, plot_r1 = ~0ull;  // (the rows on show plotted, from and to)
+    u64 plot_asked = 0, plot_have = 0;
+    std::jthread plotter;
+    Renderer* gpu = nullptr;
+    u32 plot_image = 0;
+    ChartFrame frame;
+    Chart chart;  // (its numbers: what the pointer reads)
+    std::vector<u32> plot_rows;  // each point's row in the source
+    int plot_iw = 0, plot_ih = 0;  // (its picture's size, pixels)
+    float plot_density = 1;        // (its pixels to a point)
+    int cx = 0, cy = 0, cw = 0, ch = 0;  // (the plot's place, pixels)
+    i64 pointer = -1;  // the mark under the pointer
+    std::string plot_error;
 
     // As last laid out.
     int x = 0, y = 0, w = 0, h = 0, pad_x = 0, pad_y = 0;
@@ -184,16 +320,217 @@ struct TableView {
 
     u64 shown() const { return all ? (src ? src->rows() : 0) : order.size(); }
     u64 source_row(u64 r) const { return all ? r : order[r]; }
-    u32 data_rows() const { return grid_rows > 2 ? grid_rows - 2 : 0; }
+    u32 data_rows() const {
+        const u32 r = grid_rows > 2 ? grid_rows - 2 : 0;
+        return plot ? r / 2 : r;
+    }
     ~TableView() {
         reader.request_stop();
         worker.request_stop();
+        plotter.request_stop();
+        if (gpu && plot_image) gpu->image_drop(plot_image);
     }
 };
 
 struct TableTabs::Impl {
     Host& host;
-    explicit Impl(Host& h) : host(h) {}
+    Renderer& gpu;
+    u32 ring = 0;  // (the ring round the cursor's point on a plot: for this theme and density)
+    u64 ring_key = 0;
+    int ring_px = 0;
+    Impl(Host& h, Renderer& g) : host(h), gpu(g) {}
+    ~Impl() {
+        if (ring) gpu.image_drop(ring);
+    }
+
+    // p: the cursor's column against the rows' places (a text column: its
+    // commonest values counted), or a block's columns, the first along x
+    // and the numbers after it up (its rows only). Again: no plot.
+    void plot_toggle(TableView& v) {
+        if (v.plot && !v.visual) return plot_off(v);
+        std::vector<u32> cs;
+        u64 r0 = 0, r1 = ~0ull;
+        if (v.visual) {
+            for (u32 c = std::min(v.col, v.vcol); c <= std::max(v.col, v.vcol); ++c)
+                if (!v.hidden[c]) cs.push_back(c);
+            r0 = std::min(v.row, v.vrow), r1 = std::max(v.row, v.vrow);
+            v.visual = false;
+        } else {
+            cs.push_back(v.col);
+        }
+        v.plot_x = -1, v.plot_ys.clear(), v.plot_counts = false;
+        if (cs.size() == 1) {
+            v.plot_ys.push_back(cs[0]);
+            v.plot_counts = v.cols[cs[0]].type == ColType::kText;
+        } else {
+            v.plot_x = cs[0];
+            for (size_t k = 1; k < cs.size(); ++k)
+                if (v.cols[cs[k]].type != ColType::kText) v.plot_ys.push_back(cs[k]);
+            if (v.plot_ys.empty()) return say(v, "Nothing to plot: no column of numbers after the first", true);
+        }
+        v.plot_r0 = r0, v.plot_r1 = r1;
+        v.plot = true;
+        v.plot_asked = 0;
+        v.pointer = -1;
+        v.plot_error.clear();
+    }
+
+    void plot_off(TableView& v) {
+        v.plot = false;
+        v.plotter.request_stop();
+        v.plotter = {};
+        {
+            std::lock_guard lock(v.sh->mu);
+            v.sh->plotting = false;
+        }
+        if (v.plot_image) gpu.image_drop(v.plot_image);
+        v.plot_image = 0;
+        v.plot_asked = v.plot_have = 0;
+        v.pointer = -1;
+        v.plot_rows.clear();
+        v.chart = {};
+        v.frame = {};
+    }
+
+    // The plot drawn again, for `key`, on its thread.
+    void plot_ask(TableView& v, const TabLooks& lk, u64 key) {
+        v.plot_asked = key;
+        v.plotter.request_stop();
+        v.plotter = {};
+        auto j = std::make_shared<PlotJob>();
+        j->src = v.src;
+        const u64 n = v.shown();
+        const u64 r0 = std::min(v.plot_r0, n ? n - 1 : 0), r1 = std::min(v.plot_r1, n ? n - 1 : 0);
+        j->first_place = r0 + 1;
+        if (!n) {
+            j->all = false;
+        } else if (v.all) {
+            j->r0 = r0, j->r1 = r1;
+        } else {
+            j->all = false;
+            j->rows.assign(v.order.begin() + static_cast<std::ptrdiff_t>(r0), v.order.begin() + static_cast<std::ptrdiff_t>(r1) + 1);
+        }
+        j->x = v.plot_x, j->ys = v.plot_ys, j->counts = v.plot_counts, j->cols = v.cols;
+        j->w = v.cw, j->h = v.ch;
+        j->density = std::max(1.0f, lk.density);
+        j->size = lk.font->px() / j->density * 0.85f;
+        j->font_path = lk.font->path(), j->font_index = lk.font->index();
+        host.chart_inks(j->pal.ink);
+        std::copy(lk.theme->bg, lk.theme->bg + 3, j->pal.bg);
+        std::shared_ptr<TableShared> sh = v.sh;
+        {
+            std::lock_guard lock(sh->mu);
+            sh->plotting = true;
+        }
+        v.plotter = std::jthread([sh, j, key](std::stop_token stop) {
+            TableDone d;
+            d.kind = TableDone::kPlot;
+            d.key = key;
+            d.w = j->w, d.h = j->h, d.density = j->density;
+            if (j->all || !j->rows.empty()) plot_make(*j, stop, d.chart, d.rows, &d.frame, &d.rgba, &d.why);
+            else d.why = "No rows to plot";
+            {
+                std::lock_guard lock(sh->mu);
+                sh->plotting = false;
+                if (!stop.stop_requested()) sh->done.push_back(std::move(d));
+            }
+            post_wake(Wake::kTable);
+        });
+    }
+
+    // The ring drawn round the cursor's point (the theme's accent).
+    u32 ring_for(const TabLooks& lk) {
+        const float density = std::max(1.0f, lk.density);
+        const Rgb a = lk.colours ? lk.colours->accent : Rgb{1, 1, 1};
+        const u64 key = (lk.theme_gen << 16) ^ static_cast<u64>(density * 100);
+        if (ring && key == ring_key) return ring;
+        if (ring) gpu.image_drop(ring);
+        ring_px = static_cast<int>(std::ceil(14 * density));
+        RasterImage img(ring_px, ring_px);
+        RasterPath p;
+        const float r = static_cast<float>(ring_px) / 2;
+        p.ellipse(r, r, r - 1.5f * density, r - 1.5f * density);
+        const RasterLines o = raster_stroke(raster_flatten(p, 1, 0, 0), RasterStroke{2 * density});
+        const float c[4] = {a.r, a.g, a.b, 1};
+        img.fill(o, c);
+        ring = gpu.image_add(img.pixels().data(), ring_px, ring_px);
+        ring_key = key;
+        return ring;
+    }
+
+    // The plot's picture over the tab's text, and the ring round the
+    // pointer's mark, else the cursor's point.
+    void plot_pictures(TableView& v, const TabLooks& lk, FrameDesc& fd) {
+        if (!v.plot || !v.plot_image || !v.plot_error.empty() || fd.picture_count >= std::size(fd.pictures)) return;
+        const int clip[4] = {v.x, v.y, v.x + v.w, v.y + v.h};
+        auto draw = [&](u32 image, float x0, float y0, float x1, float y1) {
+            if (fd.picture_count >= std::size(fd.pictures)) return;
+            PictureDraw& d = fd.pictures[fd.picture_count++];
+            d = PictureDraw{};
+            d.image = image;
+            d.rect[0] = x0, d.rect[1] = y0, d.rect[2] = x1, d.rect[3] = y1;
+            std::copy(clip, clip + 4, d.clip);
+            d.after = fd.popup_count;
+            d.clear = true;
+        };
+        const float x0 = static_cast<float>(v.cx), y0 = static_cast<float>(v.cy);
+        draw(v.plot_image, x0, y0, x0 + static_cast<float>(v.plot_iw), y0 + static_cast<float>(v.plot_ih));
+        float px = 0, py = 0;
+        bool at = false;
+        if (v.pointer >= 0 && static_cast<size_t>(v.pointer) < v.frame.marks.size()) {
+            const ChartFrame::Mark& k = v.frame.marks[static_cast<size_t>(v.pointer)];
+            px = k.x, py = k.y, at = true;
+        } else {
+            at = cursor_point(v, &px, &py);
+        }
+        if (!at) return;
+        const u32 r = ring_for(lk);
+        const float half = static_cast<float>(ring_px) / 2;
+        const float rx = x0 + px * v.plot_density, ry = y0 + py * v.plot_density;
+        draw(r, rx - half, ry - half, rx + half, ry + half);
+    }
+
+    // Where the cursor's row is on the plot (points, in the chart's own
+    // place): its value's bar, or its point of the cursor's column (else the
+    // first plotted). False when it is not plotted, or not a number.
+    bool cursor_point(const TableView& v, float* x, float* y) const {
+        if (!v.plot_image || v.chart.series.empty() || !v.src) return false;
+        if (v.plot_counts) {
+            std::string val(trimmed(v.src->cell(v.source_row(v.row), v.plot_ys[0])));
+            if (val.empty()) val = "(empty)";
+            for (const ChartFrame::Mark& k : v.frame.marks)
+                if (k.point < v.chart.x.names.size() && v.chart.x.names[k.point] == val) return *x = k.x, *y = k.y, true;
+            return false;
+        }
+        const u64 n = v.shown();
+        const u64 r0 = std::min(v.plot_r0, n ? n - 1 : 0);
+        if (v.row < r0 || v.row - r0 >= v.plot_rows.size()) return false;
+        const size_t p = static_cast<size_t>(v.row - r0);
+        size_t k = 0;
+        for (size_t i = 0; i < v.plot_ys.size(); ++i)
+            if (v.plot_ys[i] == v.col) k = i;
+        const ChartSeries& se = v.chart.series[k];
+        if (p >= se.y.size() || !std::isfinite(se.y[p]) || !std::isfinite(se.x[p])) return false;
+        if (se.kind == ChartSeries::kBars) {
+            for (const ChartFrame::Mark& m : v.frame.marks)
+                if (m.series == k && m.point == p) return *x = m.x, *y = m.y, true;
+            return false;
+        }
+        *x = v.frame.to_x(se.x[p]), *y = v.frame.to_y(se.y[p]);
+        return v.frame.inside(*x, *y);
+    }
+
+    // What the pointer (or the cursor) is on, said: the mark's row and numbers.
+    std::string reading(const TableView& v, i64 m) const {
+        if (m < 0 || static_cast<size_t>(m) >= v.frame.marks.size()) return {};
+        const ChartFrame::Mark& k = v.frame.marks[static_cast<size_t>(m)];
+        const ChartSeries& se = v.chart.series[k.series];
+        if (v.plot_counts) return (k.point < v.chart.x.names.size() ? v.chart.x.names[k.point] : std::string()) + ": " + commas(static_cast<u64>(se.y[k.point])) + " rows";
+        std::string out = k.point < v.plot_rows.size() ? "row " + commas(v.plot_rows[k.point] + 1u) : std::string();
+        if (v.plot_x >= 0) out += " \xC2\xB7 " + v.chart.x.title + " " + (k.point < v.chart.x.names.size() ? v.chart.x.names[k.point] : figure(se.x[k.point]));
+        out += " \xC2\xB7 " + v.cols[v.plot_ys[k.series]].name + " " + figure(se.y[k.point]);
+        return out;
+    }
 
     void say(TableView& v, std::string text, bool bad = false) {
         v.message = std::move(text);
@@ -260,6 +597,8 @@ struct TableTabs::Impl {
         ++v.job_gen;
         v.job_what.clear();
         v.src = std::move(src);
+        ++v.rows_gen;
+        if (v.plot) plot_off(v);
         v.order.clear();
         v.all = true;
         v.filters.clear();
@@ -481,7 +820,7 @@ struct TableTabs::Impl {
     }
 };
 
-TableTabs::TableTabs(Host& host) : impl_(std::make_unique<Impl>(host)) {}
+TableTabs::TableTabs(Host& host, Renderer& gpu) : impl_(std::make_unique<Impl>(host, gpu)) {}
 TableTabs::~TableTabs() = default;
 
 bool TableTabs::is_table_path(std::string_view path) { return blit::is_table_path(path); }
@@ -490,6 +829,7 @@ bool TableTabs::is_db_path(std::string_view path) { return blit::is_db_path(path
 std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std::string* bytes) {
     auto v = std::make_shared<TableView>();
     v->doc = doc;
+    v->gpu = &impl_->gpu;
     v->path = full;
     const size_t slash = full.find_last_of('/');
     v->name = slash == std::string::npos ? full : full.substr(slash + 1);
@@ -560,9 +900,30 @@ void TableTabs::sync(std::span<TableView* const> all) {
                 if (d.cut) m.say(v, "The first " + commas(kSqlRowsMost) + " rows");
                 continue;
             }
+            if (d.kind == TableDone::kPlot) {
+                if (!v.plot || d.key != v.plot_asked) continue;  // (one since asked for, or none now)
+                v.plot_have = d.key;
+                v.pointer = -1;
+                if (!d.why.empty() || d.rgba.empty()) {
+                    v.plot_error = d.why.empty() ? std::string("Nothing to plot") : d.why;
+                    if (v.plot_image) m.gpu.image_drop(v.plot_image);
+                    v.plot_image = 0;
+                    continue;
+                }
+                v.plot_error.clear();
+                const u32 id = m.gpu.image_add(d.rgba.data(), d.w, d.h);
+                if (v.plot_image) m.gpu.image_drop(v.plot_image);
+                v.plot_image = id;
+                v.frame = std::move(d.frame);
+                v.chart = std::move(d.chart);
+                v.plot_rows = std::move(d.rows);
+                v.plot_iw = d.w, v.plot_ih = d.h, v.plot_density = d.density;
+                continue;
+            }
             if (d.gen != v.job_gen) continue;  // (a job since asked for in its place)
             v.job_what.clear();
             if (d.kind == TableDone::kOrder) {
+                ++v.rows_gen;
                 v.order = std::move(d.order);
                 v.all = d.all;
                 v.row = d.keep >= 0 ? static_cast<u64>(d.keep) : 0;
@@ -609,16 +970,33 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         const u64 rows_n = v.shown();
         v.gutter = static_cast<u32>(commas(v.src ? std::max<u64>(1, v.src->rows()) : 1).size()) + 2;  // (a cell either side of the numbers)
         if (resized) m.show_row(v), m.show_col(v);
+        // The plot's place: under the rows (after a rule), left of the column's figures.
+        const u32 plot_row = v.data_rows() + 2;
+        const u32 text_right = v.info && cols > kInfoCols + v.gutter + 8 ? cols - kInfoCols : cols;
+        if (v.plot && v.src) {
+            v.cx = p.x + v.pad_x + cw, v.cy = p.y + v.pad_y + static_cast<int>(plot_row) * ch;
+            v.cw = std::max(0, static_cast<int>(text_right) - 2) * cw;
+            v.ch = rows > plot_row + 1 ? static_cast<int>(rows - 1 - plot_row) * ch : 0;
+            u64 pk = 14695981039346656037ull;
+            auto pmix = [&](u64 k) { pk = (pk ^ k) * 1099511628211ull; };
+            pmix(static_cast<u64>(v.cw)), pmix(static_cast<u64>(v.ch)), pmix(lk.theme_gen), pmix(static_cast<u64>(lk.density * 100)), pmix(font.generation());
+            pmix(v.rows_gen), pmix(static_cast<u64>(v.plot_x + 1)), pmix(v.plot_counts), pmix(v.plot_r0), pmix(v.plot_r1);
+            for (const u32 c : v.plot_ys) pmix(c);
+            pk |= 1;  // (never 0: none asked)
+            if (pk != v.plot_asked && v.cw >= cw * 16 && v.ch >= ch * 4) m.plot_ask(v, lk, pk);
+        }
         u64 key = 1469598103934665603ull;
         auto mix = [&](u64 k) { key = (key ^ k) * 1099511628211ull; };
         mix(cols), mix(rows), mix(font.generation()), mix(lk.theme_gen), mix(v.gen), mix(v.row), mix(v.col), mix(v.top), mix(v.left);
         mix(static_cast<u64>(progress * 1000)), mix(fetched), mix(working), mix(v.visual), mix(v.vrow), mix(v.vcol), mix(v.info);
+        mix(v.plot), mix(v.plot_have), mix(v.plot_image), mix(std::hash<std::string>{}(v.plot_error)), mix(static_cast<u64>(v.pointer + 1));
         if (key == v.key) {
             Popup& q = fd.popups[fd.popup_count++];
             q = Popup{};
             q.x = p.x, q.y = p.y, q.w = p.w, q.h = p.h, q.pad_x = v.pad_x, q.pad_y = v.pad_y;
             q.cols = v.box.cols, q.rows = v.box.rows, q.cells = v.box.cells.data();
             q.border_px = 0, q.bg = lk.theme->bg, q.palette = &v.palette[0][0];
+            m.plot_pictures(v, lk, fd);
             continue;
         }
         v.key = key;
@@ -685,6 +1063,21 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                 }
             }
             if (!rows_n) put(2, v.gutter, v.filters.empty() ? "No rows" : "No row passes the filter", kInkMuted);
+            // The plot's rule, and its words while there is no picture.
+            if (v.plot) {
+                const u32 rr = plot_row - 1;
+                std::string rule;
+                for (u32 x = 0; x < text_right; ++x) rule += "\xE2\x94\x80";
+                put(rr, 0, rule, kInkMuted);
+                const std::string what = !v.plot_error.empty()                                ? v.plot_error
+                                         : v.cw < cw * 16 || v.ch < ch * 4                    ? std::string("No room for the plot")
+                                         : !v.plot_image || v.plot_have != v.plot_asked ? std::string("Plotting\xE2\x80\xA6")
+                                                                                              : std::string();
+                if (!what.empty() && (!v.plot_image || !v.plot_error.empty()) && rows > plot_row + 1) {
+                    const u32 mid = plot_row + (rows - 1 - plot_row) / 2;
+                    put(mid, text_right > width_of(what) ? (text_right - width_of(what)) / 2 : 0, fit(what, text_right), v.plot_error.empty() ? kInkMuted : kInkDiagnostic);
+                }
+            }
             // The column's figures, at the right.
             if (v.info && v.info_at < cols) {
                 const u32 ix = v.info_at + 1, iw = cols - ix - 1;
@@ -737,6 +1130,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             for (const TableFilter& f : v.filters) where += " \xC2\xB7 " + v.cols[f.col].name + " " + f.text;
             const u32 e = put(rows - 1, 1, fit(where, cols > 2 ? cols - 2 : 1), kInkMuted);
             std::string right = working && !v.job_what.empty() ? v.job_what + "\xE2\x80\xA6" : v.message;
+            if (v.plot && v.pointer >= 0 && right.empty()) right = m.reading(v, v.pointer);
             if (v.visual) right = "block: y copies, gy as Markdown";
             if (!right.empty() && e + 3 + width_of(right) < cols)
                 put(rows - 1, cols - 1 - width_of(right), right, (working || v.visual) ? kInkAccent : v.message_bad ? kInkDiagnostic : kInkMuted);
@@ -746,6 +1140,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         q.x = p.x, q.y = p.y, q.w = p.w, q.h = p.h, q.pad_x = v.pad_x, q.pad_y = v.pad_y;
         q.cols = box.cols, q.rows = box.rows, q.cells = box.cells.data();
         q.border_px = 0, q.bg = lk.theme->bg, q.palette = &v.palette[0][0];
+        m.plot_pictures(v, lk, fd);
     }
 }
 
@@ -805,7 +1200,11 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
         }
     }
     if (k.key == SDLK_ESCAPE) {
-        if (v.count.empty() && !v.g && !v.visual && !v.info && v.message.empty()) return Key::kNotMine;
+        if (v.count.empty() && !v.g && !v.visual && !v.info && v.message.empty()) {
+            if (!v.plot) return Key::kNotMine;
+            m.plot_off(v);  // (last: the plot)
+            return done();
+        }
         v.visual = v.info = false;
         v.message.clear();
         return done();
@@ -933,6 +1332,10 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
             }
             v.visual = false;
             return done();
+        case SDLK_P:
+            if (shift) break;
+            m.plot_toggle(v);
+            return done();
         case SDLK_RETURN: case SDLK_KP_ENTER:
             if (n) m.enter(v);
             if (!v.src) return m.host.redraw(), Key::kTook;  // (a database's table being read)
@@ -967,9 +1370,39 @@ void TableTabs::wheel(TableView& v, const SDL_MouseWheelEvent& e, SDL_Keymod mod
     m.host.redraw();
 }
 
+bool TableTabs::mouse_motion(TableView& v, float px, float py) {
+    if (!v.plot) return false;
+    i64 at = -1;
+    if (v.plot_image && v.plot_error.empty() && v.plot_density > 0) {
+        const float x = (px - static_cast<float>(v.cx)) / v.plot_density, y = (py - static_cast<float>(v.cy)) / v.plot_density;
+        if (x >= 0 && y >= 0 && x * v.plot_density < static_cast<float>(v.plot_iw) && y * v.plot_density < static_cast<float>(v.plot_ih)) at = v.frame.nearest(x, y, kPlotReach);
+    }
+    if (at == v.pointer) return false;
+    v.pointer = at;
+    impl_->host.redraw();
+    return true;
+}
+
 void TableTabs::mouse_down(TableView& v, const SDL_MouseButtonEvent& b, float px, float py) {
     if (!v.src || b.button != SDL_BUTTON_LEFT) return;
     Impl& m = *impl_;
+    // On a plot: a point's row is the cursor's (a count's bar: the first row with its value).
+    if (v.plot && py >= static_cast<float>(v.cy)) {
+        mouse_motion(v, px, py);
+        if (v.pointer >= 0 && !v.plot_counts) {
+            const ChartFrame::Mark& k = v.frame.marks[static_cast<size_t>(v.pointer)];
+            const u64 n = v.shown();
+            const u64 r = std::min(v.plot_r0, n ? n - 1 : 0) + k.point;
+            if (r < n) {
+                v.row = r;
+                if (k.series < v.plot_ys.size()) v.col = v.plot_ys[k.series];
+                m.show_row(v), m.show_col(v);
+            }
+        }
+        ++v.gen;
+        m.host.redraw();
+        return;
+    }
     const TabLooks lk = m.host.looks();
     const int cw = lk.font->cell_w(), ch = lk.font->cell_h();
     const int gx = (static_cast<int>(px) - v.x - v.pad_x) / cw, gy = (static_cast<int>(py) - v.y - v.pad_y) / ch;
@@ -998,7 +1431,7 @@ void TableTabs::mouse_down(TableView& v, const SDL_MouseButtonEvent& b, float px
 bool TableTabs::busy(std::span<TableView* const> all) const {
     for (TableView* const v : all) {
         std::lock_guard lock(v->sh->mu);
-        if (v->sh->working || !v->sh->done.empty()) return true;
+        if (v->sh->working || v->sh->plotting || !v->sh->done.empty()) return true;
     }
     return false;
 }
@@ -1032,6 +1465,38 @@ std::string TableTabs::dump_more(const TableView* v, std::string_view what) cons
     if (!v) return "no table tab";
     if (what == "clip") return "copied: " + one_line(v->clip);
     if (what == "opened") return "opened: " + (v->opened.empty() ? std::string("nothing") : v->opened);
+    if (what == "plot") {
+        if (!v->plot) return "no plot";
+        if (!v->plot_error.empty()) return "plot: " + v->plot_error;
+        if (!v->plot_image || v->plot_have != v->plot_asked) return "plot: drawing";
+        static const char* const kKinds[] = {"line", "steps", "area", "markers", "bars"};
+        const Chart& c = v->chart;
+        const ChartFrame& f = v->frame;
+        std::string out = "plot " + std::string(c.series.empty() ? "nothing" : kKinds[c.series[0].kind]);
+        out += " | x " + c.x.title + " " + chart_number(f.x0) + ".." + chart_number(f.x1);
+        if (!c.x.names.empty()) {
+            out += " names";
+            for (size_t i = 0; i < c.x.names.size() && i < 6; ++i) out += " " + c.x.names[i];
+        }
+        out += " | y";
+        for (const ChartSeries& se : c.series) out += " " + (se.name.empty() ? c.y.title : se.name);
+        out += " " + chart_number(f.y0) + ".." + chart_number(f.y1);
+        size_t points = 0;
+        for (const ChartSeries& se : c.series) points += se.y.size();
+        out += " | points " + std::to_string(points) + " marks " + std::to_string(f.marks.size());
+        float x = 0, y = 0;
+        if (impl_->cursor_point(*v, &x, &y)) {
+            const i64 k = f.nearest(x, y, 0.5f);
+            out += " | cursor " + (k >= 0 ? impl_->reading(*v, k) : std::string("on the plot"));
+        }
+        if (v->pointer >= 0) out += " | pointer " + impl_->reading(*v, v->pointer);
+        if (!f.marks.empty() && v->plot_density > 0) {  // (the last mark, in the window's points: for a test's pointer)
+            const ChartFrame::Mark& k = f.marks.back();
+            out += " | last mark at " + std::to_string(static_cast<int>(std::lround(static_cast<float>(v->cx) / v->plot_density + k.x))) + "," +
+                   std::to_string(static_cast<int>(std::lround(static_cast<float>(v->cy) / v->plot_density + k.y)));
+        }
+        return out;
+    }
     if (what == "info") {
         if (!v->stats) return "no figures";
         const TableStats& s = *v->stats;

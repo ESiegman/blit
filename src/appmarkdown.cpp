@@ -302,6 +302,14 @@ void wake() {
 
 }  // namespace
 
+// The preview's inks for a theme, `ink` kMdInkCount of them (the table
+// tab's charts, drawn as its diagrams are).
+void md_ink_colours(const ThemeColors& tc, const float* bg, float (*ink)[3]) {
+    MdView v;
+    colours(tc, bg, v);
+    for (u32 i = 0; i < kMdInkCount; ++i) std::copy(v.palette[i], v.palette[i] + 3, ink[i]);
+}
+
 struct App::MdWorker {
     struct Job {
         u64 view = 0;  // the preview's document
