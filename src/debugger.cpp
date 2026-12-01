@@ -1081,8 +1081,8 @@ void Debugger::debug_break_event(const json::Value& body) {
         const std::string where = u.here(x["source"]["path"].str());
         State::Break& made = u.breaks[where][static_cast<u32>(line - 1)];
         made.take(x, u.dap.get());
-        host_.each_doc([&](u64 id, Editor& ed) {  // (its file's lines followed, where it is open)
-            if (!ed.path.empty() && full_path(ed.path) == where) u.follow(this, id, ed);
+        host_.each_doc([&](u64 doc, Editor& ed) {  // (its file's lines followed, where it is open)
+            if (!ed.path.empty() && full_path(ed.path) == where) u.follow(this, doc, ed);
         });
     } else {
         return;

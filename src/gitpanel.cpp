@@ -72,11 +72,6 @@ std::vector<std::string> wrapped(std::string_view text, u32 cols) {
 
 
 
-i64 stamp_of(const std::string& path) {
-    SDL_PathInfo info;
-    return SDL_GetPathInfo(path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
-}
-
 // A row of the commit message as the field shows it: its bytes of the
 // message, the line of the message it is part of, and the column of that
 // line it starts at.
@@ -161,15 +156,6 @@ std::vector<GitRef> refs_of(std::string_view s) {
         out.push_back(std::move(ref));
     }
     return out;
-}
-
-// The file a path names, from the top of a repository; empty if it is not
-// in it. (Git names the top by its real path: so is a file here.)
-std::string in_repo(const std::string& root, std::string full) {
-    char real[PATH_MAX];
-    if (!is_remote(full) && realpath(full.c_str(), real)) full = real;
-    if (root.empty() || !full.starts_with(root + "/")) return {};
-    return full.substr(root.size() + 1);
 }
 
 

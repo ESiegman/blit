@@ -41,57 +41,6 @@ i64 stamp_of(const std::string& path) {
     return SDL_GetPathInfo(path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
 }
 
-// A row of the commit message as the field shows it: its bytes of the
-// message, the line of the message it is part of, and the column of that
-// line it starts at.
-struct MsgRow {
-    u32 b0 = 0, b1 = 0;
-    u32 line = 0, col = 0;
-};
-
-// The message's rows: each of its lines broken, between words where it
-// can be, into rows of at most `room` columns. An empty line is a row.
-void wrap_message(const std::string& m, u32 room, std::vector<MsgRow>* out) {
-    out->clear();
-    room = std::max<u32>(room, 1);
-    const u8* p = reinterpret_cast<const u8*>(m.data());
-    u32 line = 0;
-    for (size_t at = 0;;) {
-        size_t end = m.find('\n', at);
-        if (end == std::string::npos) end = m.size();
-        size_t b0 = at;
-        u32 col = 0;
-        do {
-            size_t i = b0, gap = std::string::npos;
-            u32 w = 0;
-            while (i < end) {
-                const Decoded d = decode_utf8(p + i, end - i);
-                const u32 cw = cp_width(d.cp);
-                if (w + cw > room && i > b0) break;
-                w += cw;
-                i += d.len;
-                if (d.cp == ' ') gap = i;
-            }
-            if (i < end && gap != std::string::npos && gap > b0) i = gap;  // (after the last space that fits)
-            out->push_back({static_cast<u32>(b0), static_cast<u32>(i), line, col});
-            col += width_of(std::string_view(m).substr(b0, i - b0));
-            b0 = i;
-        } while (b0 < end);
-        if (end >= m.size()) break;
-        at = end + 1;
-        ++line;
-    }
-}
-
-// The row the caret is on: the last that starts at or before it (so at the
-// place a line is broken, the row after).
-u32 caret_row(const std::vector<MsgRow>& rows, size_t caret) {
-    u32 r = 0;
-    for (u32 i = 0; i < rows.size(); ++i)
-        if (rows[i].b0 <= caret) r = i;
-    return r;
-}
-
 // What a file's diff tab shows: what is staged of it, or what is not. (The
 // prefixes are spelt out: a patch of it goes back to git apply, whatever
 // the user's settings for diffs.)
@@ -106,39 +55,6 @@ std::vector<std::string> diff_args(const std::string& rel, bool staged) {
 // left of its minimap, `map_px` wide (0: none). (Less one: the scroll bar's strip is over
 // the last.)
 u32 text_cols(const Pane& p, int cell_w, int map_px) { return static_cast<u32>(std::max(1, (p.x1 - p.text_x - map_px) / std::max(1, cell_w) - 1)); }
-
-// A character as UTF-8 (the graph's are all below U+10000).
-std::string utf8_of(char32_t c) {
-    std::string out;
-    if (c < 0x80) out += static_cast<char>(c);
-    else if (c < 0x800) out += static_cast<char>(0xC0 | c >> 6), out += static_cast<char>(0x80 | (c & 0x3F));
-    else out += static_cast<char>(0xE0 | c >> 12), out += static_cast<char>(0x80 | (c >> 6 & 0x3F)), out += static_cast<char>(0x80 | (c & 0x3F));
-    return out;
-}
-
-// What points at a commit, from git's decoration ("HEAD -> main,
-// origin/main, origin/HEAD, tag: v1"): the branch checked out, others, the
-// server's (its HEAD left out) and tags.
-struct GitRef {
-    std::string name;
-    bool head = false, remote = false, tag = false;
-};
-std::vector<GitRef> refs_of(std::string_view s) {
-    std::vector<GitRef> out;
-    while (!s.empty()) {
-        const size_t comma = s.find(", ");
-        std::string_view r = s.substr(0, comma);
-        s = comma == std::string_view::npos ? std::string_view{} : s.substr(comma + 2);
-        GitRef ref;
-        if (r.starts_with("HEAD -> ")) r.remove_prefix(8), ref.head = true;
-        else if (r.starts_with("tag: ")) r.remove_prefix(5), ref.tag = true;
-        else if (r.ends_with("/HEAD")) continue;
-        else ref.remote = r.find('/') != std::string_view::npos && r != "HEAD";  // (a branch may have a / in its name: then it shows as the server's, quietly)
-        ref.name = r;
-        out.push_back(std::move(ref));
-    }
-    return out;
-}
 
 // The file a path names, from the top of a repository; empty if it is not
 // in it. (Git names the top by its real path: so is a file here.)
