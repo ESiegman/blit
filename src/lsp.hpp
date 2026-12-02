@@ -257,6 +257,7 @@ public:
         kLenses = 8388608,    // some document's code lenses
         kWatchers = 4194304,  // a server asked to hear of files changing, or stopped asking (see watches_files())
         kLink = 16777216,     // the answer to link(): link_target()
+        kCommand = 33554432,  // the answer to run_command(): command_result()
     };
     // The levels of a hierarchy asked for under an item.
     enum HierKind : u8 { kCallsIn, kCallsOut, kSupertypes, kSubtypes };
@@ -444,6 +445,15 @@ public:
     // same completions_serial().
     void resolve_completion(size_t i);
     void execute(const LspAction& a);         // its command run (whatever it changes comes as kApplyEdit)
+    // A command ({"command": NAME, "arguments": [...]}) run for its answer,
+    // by a server of the document in front (0: its own): the answer as
+    // JSON (or why it failed), as kCommand. The commands its servers run,
+    // each with its server, and a server's name as shown.
+    void run_command(const std::string& command, u32 server = 0);
+    const std::string& command_result() const { return command_result_; }
+    bool command_failed() const { return command_failed_; }
+    std::vector<std::pair<std::string, u32>> commands() const;
+    const std::string& server_shown(u32 id) const;
     // Inlay hints for some lines of a document (they come as kHints), and
     // the semantic tokens of a whole one (kTokens).
     void ask_hints(u64 key, u64 first_line, u64 last_line);
@@ -655,6 +665,9 @@ private:
     std::vector<std::pair<u32, Server*>> actions_more_;
     std::vector<LspAction> actions_got_;
     Server* resolve_server_ = nullptr;
+    u32 command_id_ = 0;
+    std::string command_result_;
+    bool command_failed_ = false;
     bool actions_flush_ = false;
     Server* format_server_ = nullptr;
     struct Apply {

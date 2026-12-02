@@ -767,6 +767,9 @@ private:
     void lens_saved();
     bool lens_click(const SDL_MouseButtonEvent& b);
     void lens_run(size_t i);  // the notes' i-th piece, as clicked (tests: lensclick:I)
+    bool client_command(const std::string& command, u32 server);  // slang.quickPick and the like, carried out here
+    void lsp_run_command();
+    void command_answer(const std::string& name, const std::string& result, bool failed);
     std::string lens_dump();
     bool lens_waiting() const;
     bool lsp_asking() const;

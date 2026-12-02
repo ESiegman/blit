@@ -1990,8 +1990,19 @@ made); on a Mac, every folder under it.
   fills in later is asked for as it comes into view. A click runs its
   command: by the server, where the server runs it; showing references
   (VS Code's `editor.action.showReferences`) as Find references does;
-  any other command of VS Code's own is named, since blit has no such
-  command. (clangd, pyright and ruff send none.)
+  slang-server's own client commands are carried out here: `slang.quickPick`
+  shows its list, and the command it names is run with the item chosen;
+  `slang.showLocation` goes to its place; `slang.showInHierarchy` goes to
+  the hierarchical path's declaration (the path map, see Schematics). A
+  code action naming one of those does the same. Any other command of
+  VS Code's own is named, since blit has no such command. (clangd, pyright
+  and ruff send none.)
+- **Run a language server command…** lists the commands the file's servers
+  run (their `executeCommand` list; a server beside the file's own is
+  named), asks for the arguments as JSON (a list, or values with commas;
+  nothing for none) and runs the one chosen. An answer that names places
+  (Locations, as slang-server's `slang.getDriversWithLocation` gives) is a
+  list to choose from, one place gone to; any other answer is said.
 - **The server's colours** (semantic tokens) over tree-sitter's, where they
   say more: a type, a parameter, a macro, a namespace, a member of an enum.
   A file that tree-sitter does not colour gets the server's alone. Lines

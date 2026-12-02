@@ -462,6 +462,7 @@ enum : u8 {
     kInReferences, kInPrepareRename, kInRename, kInFormat, kInActions, kInResolve, kInHints, kInTokens,
     kInPull, kInWorkspacePull, kInApplyEdit, kInRefresh, kInIgnore, kInPlaces, kInHighlight, kInOutline, kInSymbols, kInSwitch,
     kInHierarchy, kInCount, kInProgress, kInItemResolve, kInWatch, kInUnwatch, kInLenses, kInLensResolve, kInLinks, kInLinkResolve,
+    kInCommand,
 };
 
 struct RawLens {
@@ -2072,6 +2073,19 @@ struct Lsp::Conn::Worker {
             case kInTokens: on_tokens(n, result, w.about); break;
             case kInPull: on_pull(n, result, from_uri(w.about)); break;
             case kInWorkspacePull: on_workspace_pull(n, result); break;
+            case kInCommand: {  // (a command run for its answer: the answer as JSON, or the error's message)
+                In m;
+                m.kind = kInCommand;
+                m.id = n;
+                if (v["error"].exists()) {
+                    m.flag = true;
+                    m.text = v["error"]["message"].str();
+                } else {
+                    json::dump(m.text, result);
+                }
+                c.push(std::move(m));
+                break;
+            }
             case kInIgnore: {  // (answered: nothing else is needed of it)
                 In m;
                 m.kind = kInIgnore;
@@ -3639,9 +3653,34 @@ void Lsp::execute(const LspAction& a) {
     executing_.push_back(id);
 }
 
+void Lsp::run_command(const std::string& command, u32 server) {
+    if (!front_ready()) return;
+    Server* s = server ? server_by_id(server) : front_->server;
+    if (!s || !s->ready) return;
+    command_result_.clear();
+    command_failed_ = false;
+    ask_with(s, "workspace/executeCommand", command, kInCommand, &command_id_);
+}
+
+std::vector<std::pair<std::string, u32>> Lsp::commands() const {
+    std::vector<std::pair<std::string, u32>> out;
+    if (!front_ready()) return out;
+    for (const std::string& c : front_->server->caps.commands) out.push_back({c, front_->server->id});
+    for (const std::unique_ptr<Document>& x : docs_)  // (and those of the servers beside it)
+        if (x->primary == front_ && x->server->ready)
+            for (const std::string& c : x->server->caps.commands) out.push_back({c, x->server->id});
+    return out;
+}
+
+const std::string& Lsp::server_shown(u32 id) const {
+    static const std::string none;
+    const Server* s = server_by_id(id);
+    return s ? s->shown : none;
+}
+
 bool Lsp::asking() const {
     if (complete_id_ || item_resolve_id_ || hover_id_ || sig_id_ || def_id_ || refs_id_ || prepare_id_ || rename_id_ || format_id_ || actions_id_ || resolve_id_ ||
-        !actions_more_.empty() ||
+        !actions_more_.empty() || command_id_ ||
         place_id_ || highlight_id_ || outline_id_ || found_id_ || switch_id_ || hier_id_ || link_id_ || !counting_.empty() || !executing_.empty() ||
         !applies_.empty() || unopened_)
         return true;
@@ -3998,6 +4037,13 @@ u32 Lsp::poll() {
                 break;
             case kInIgnore:
                 std::erase(executing_, m.id);
+                break;
+            case kInCommand:
+                if (m.id != command_id_) break;
+                command_id_ = 0;
+                command_result_ = std::move(m.text);
+                command_failed_ = m.flag;
+                news |= kCommand;
                 break;
             case kInCompletion: {
                 if (m.id != complete_id_ || !front_asked) break;

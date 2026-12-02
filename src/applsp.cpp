@@ -26,6 +26,7 @@
 #include "engine.hpp"
 #include "install.hpp"
 #include "fsio.hpp"
+#include "json.hpp"
 #include "look.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
@@ -418,6 +419,7 @@ struct App::Assist {
     bool format_pending = false, format_quiet = false;
     // Code actions asked for, and one being resolved before it is applied.
     bool actions_pending = false, resolving = false;
+    std::string command_asked;  // the name of a command run for its answer (Run a language server command…), until it comes
     u64 actions_doc = 0;
     // Lines of the document in front with a problem the server can fix.
     u64 marks_doc = ~0ull, marks_gen = ~0ull;
@@ -870,8 +872,11 @@ void App::sync_lsp() {
             } else if (!acts.empty()) {
                 std::string said;
                 if (!acts[0].edit.empty()) lsp_apply(acts[0].edit, &said);
-                if (!acts[0].command.empty()) lsp_.execute(acts[0]);
-                else notify(acts[0].title);
+                if (!acts[0].command.empty()) {
+                    if (!client_command(acts[0].command, acts[0].server)) lsp_.execute(acts[0]);
+                } else {
+                    notify(acts[0].title);
+                }
             }
         } else if (acts.empty() || lsp_.front() != a.actions_doc) {
             notify("No actions here");
@@ -899,11 +904,20 @@ void App::sync_lsp() {
                 }
                 std::string said;
                 if (!act.edit.empty()) lsp_apply(act.edit, &said);
-                if (!act.command.empty()) lsp_.execute(act);  // (what it changes, the server asks for, under its own name)
-                else notify(act.title);
+                if (!act.command.empty()) {  // (what it changes, the server asks for, under its own name)
+                    if (!client_command(act.command, act.server)) lsp_.execute(act);
+                } else {
+                    notify(act.title);
+                }
             });
         }
         dirty_ = true;
+    }
+
+    // A command run for its answer: the places it names, else what it says.
+    if ((news & Lsp::kCommand) && !a.command_asked.empty()) {
+        const std::string name = std::exchange(a.command_asked, {});
+        command_answer(name, lsp_.command_result(), lsp_.command_failed());
     }
 
     // A server asks for an edit to be made (a command's).
@@ -3261,10 +3275,151 @@ void App::lens_run(size_t i) {
         } else if (l.name == "editor.action.showReferences" || l.name == "editor.action.findReferences" || l.name == "editor.action.peekLocations") {
             a.refs_pending = true;
             lsp_.references(l.off, false);
-        } else {
+        } else if (!client_command(l.command, 0)) {
             notify(l.name + " is a command of another editor's, which blit does not have", 1);
         }
     }
+}
+
+namespace {
+
+// A place a command's argument or answer names: a Location ({uri, range}),
+// a LocationLink ({targetUri, targetSelectionRange}), or one under
+// "location"; its line's text read where the file is here.
+bool json_place(json::Value v, LspPlace* out) {
+    if (!v.is_object()) return false;
+    if (v["location"].is_object()) return json_place(v["location"], out);
+    const bool link = v["targetUri"].is_string();
+    const std::string uri(link ? v["targetUri"].str() : v["uri"].str());
+    if (uri.empty()) return false;
+    json::Value r = link ? (v["targetSelectionRange"].is_object() ? v["targetSelectionRange"] : v["targetRange"]) : v["range"];
+    out->path = Lsp::uri_path(uri);
+    if (out->path.empty()) return false;
+    out->line = static_cast<u32>(r["start"]["line"].integer());
+    out->col = static_cast<u32>(r["start"]["character"].integer());
+    out->end_col = r["end"]["line"].integer() == r["start"]["line"].integer() ? static_cast<u32>(r["end"]["character"].integer()) : out->col;
+    std::string text;
+    if (!is_remote(out->path) && fs_read(out->path, &text)) {
+        size_t at = 0;
+        for (u32 l = 0; l < out->line && at != std::string::npos; ++l) at = text.find('\n', at), at = at == std::string::npos ? at : at + 1;
+        if (at != std::string::npos) out->text = text.substr(at, text.find('\n', at) - at);
+    }
+    return true;
+}
+
+}  // namespace
+
+// The commands a server's lenses and actions name that the editor itself
+// carries out (slang-server's): slang.quickPick, a list to choose from, the
+// command it names then run with the value chosen; slang.showLocation, the
+// place it names; slang.showInHierarchy, the hierarchical path's
+// declaration (the HDL path map). False: none of those.
+bool App::client_command(const std::string& command, u32 server) {
+    json::Doc doc;
+    if (!doc.parse(command)) return false;
+    const json::Value v = doc.root();
+    const std::string name(v["command"].str());
+    const json::Value args = v["arguments"];
+    if (name == "slang.quickPick") {
+        const json::Value pick = args.at(0);
+        std::vector<std::string> items, values;
+        for (json::Value it : pick["items"]) {
+            const std::string desc(it["description"].str());
+            items.push_back(std::string(it["label"].str()) + (desc.empty() ? "" : "  " + desc));
+            std::string value;
+            json::dump(value, it["value"].exists() ? it["value"] : it["label"]);
+            values.push_back(std::move(value));
+        }
+        const std::string then(pick["onSelectCommand"].str());
+        if (items.empty()) return notify("Nothing to choose from"), true;
+        std::string prompt(pick["placeholder"].str());
+        if (prompt.empty()) prompt = "Choose";
+        find_choose_item(prompt, std::move(items), [this, values, then, server](int i) {
+            if (i < 0 || static_cast<size_t>(i) >= values.size() || then.empty()) return;
+            LspAction x;
+            x.title = then;
+            x.server = server;
+            x.command = R"({"command":)";
+            json::quote(x.command, then);
+            x.command += R"(,"arguments":[)" + values[static_cast<size_t>(i)] + "]}";
+            if (!client_command(x.command, server)) lsp_.execute(x);
+        });
+        return true;
+    }
+    if (name == "slang.showLocation") {
+        LspPlace p;
+        bool found = json_place(args.at(0), &p);
+        if (!found && args.at(0).is_string()) {  // (a URI, then a position)
+            p.path = Lsp::uri_path(args.at(0).str());
+            json::Value at = args.at(1)["position"].is_object() ? args.at(1)["position"] : args.at(1);
+            p.line = static_cast<u32>(at["line"].integer());
+            p.col = static_cast<u32>(at["character"].integer());
+            found = !p.path.empty();
+        }
+        if (!found) return notify("slang.showLocation names no place", 1), true;
+        go_to_place(p.path, p.line + 1, p.col + 1);
+        return true;
+    }
+    if (name == "slang.showInHierarchy") {
+        const json::Value a0 = args.at(0);
+        const std::string path(a0.is_string() ? a0.str() : a0["hierPath"].is_string() ? a0["hierPath"].str() : a0["path"].str());
+        if (path.empty()) return notify("slang.showInHierarchy names no path", 1), true;
+        hdl_go_path(path);
+        return true;
+    }
+    return false;
+}
+
+// Run a language server command…: one of the commands the file's servers
+// run, with arguments typed as JSON (none: an empty list); its answer comes
+// to command_answer().
+void App::lsp_run_command() {
+    const std::vector<std::pair<std::string, u32>> list = lsp_.commands();
+    if (list.empty()) return notify(lsp_.ready() ? lsp_.server_name() + " runs no commands" : "No language server for this file");
+    std::vector<std::string> items;
+    const u32 own = list.front().second;
+    for (const auto& [name, server] : list) items.push_back(name + (server == own ? std::string() : "  " + lsp_.server_shown(server)));
+    find_choose_item("Run a language server command", std::move(items), [this, list](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= list.size()) return;
+        const auto [name, server] = list[static_cast<size_t>(i)];
+        find_choose(kFindInput, "Arguments of " + name + " (JSON: a list, or values with commas)", {}, [this, name, server](const std::string& typed) {
+            std::string args = typed;
+            while (!args.empty() && args.back() == ' ') args.pop_back();
+            json::Doc d, list;
+            if (args.empty()) args = "[]";
+            else if (d.parse(args) && d.root().is_array()) {}  // (a list: the arguments)
+            else if (list.parse("[" + args + "]")) args = "[" + args + "]";  // (one value, or several with commas)
+            else return notify("Not JSON: " + typed, 1);
+            std::string cmd = R"({"command":)";
+            json::quote(cmd, name);
+            cmd += R"(,"arguments":)" + args + "}";
+            assist_->command_asked = name;
+            lsp_.run_command(cmd, server);
+        });
+    });
+}
+
+// A command's answer: the places it names, to choose from (one: gone to),
+// else what it said.
+void App::command_answer(const std::string& name, const std::string& result, bool failed) {
+    if (failed) return notify(name + ": " + (result.empty() ? std::string("failed") : result), 1);
+    json::Doc d;
+    std::vector<LspPlace> places;
+    if (d.parse(result)) {
+        const json::Value v = d.root();
+        if (v.is_array()) {
+            for (json::Value x : v) {
+                LspPlace p;
+                if (json_place(x, &p)) places.push_back(std::move(p));
+            }
+        } else if (LspPlace p; json_place(v, &p)) {
+            places.push_back(std::move(p));
+        }
+    }
+    if (!places.empty()) return lsp_show_places(std::move(places), "Place");
+    std::string said = result == "null" || result.empty() ? std::string("done") : result;
+    if (said.size() > 300) said = said.substr(0, 299) + "\xE2\x80\xA6";
+    notify(name + ": " + said);
 }
 
 // A file saved: what refers to what may have changed.

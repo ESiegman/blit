@@ -71,7 +71,13 @@
 //   code lenses  on each line with LENS in it: "Comment above" (fake.comment,
 //                its own command), "Show uses" (filled in by codeLens/resolve:
 //                editor.action.showReferences) and "$(play) Client only"
-//                (fake.client, a command it does not run)
+//                (fake.client, a command it does not run); on each with PICK,
+//                slang-server's client commands: "Pick one" (slang.quickPick
+//                of alpha and beta, then fake.chosen with the value, which
+//                puts "// chose VALUE" at the top) and "Where"
+//                (slang.showLocation, the first line's fifth column)
+//   commands     fake.places answers with the first two lines' places,
+//                fake.echo with its arguments
 //   links        each "https://..." a link to itself; GO:NAME (up to a space)
 //                to the file NAME beside the document, at line 2 column 3
 //                ("#L2,3"); LATE to https://late.example/, its target filled
@@ -928,6 +934,32 @@ void resolve(Value id, Value action) {
 
 // The command asks the editor for its edit, and answers once the editor has.
 void execute(Value id, Value params) {
+    if (params["command"].str() == "fake.chosen") {  // (the choice, as a comment at the top)
+        std::string chose;
+        json::dump(chose, params["arguments"].at(0));
+        std::string m = R"({"jsonrpc":"2.0","id":9101,"method":"workspace/applyEdit","params":{"label":"Chosen","edit":{"changes":{)";
+        json::quote(m, uri);
+        m += R"(:[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":)";
+        json::quote(m, "// chose " + chose + "\n");
+        m += "}]}}}}";
+        send(m);
+        return reply(id, "null");
+    }
+    if (params["command"].str() == "fake.places") {  // (its answer: the first two lines of the document)
+        std::string r = "[";
+        for (int l = 0; l < 2; ++l) {
+            r += l ? "," : "";
+            r += R"({"uri":)";
+            json::quote(r, uri);
+            r += R"(,"range":{"start":{"line":)" + std::to_string(l) + R"(,"character":0},"end":{"line":)" + std::to_string(l) + R"(,"character":1}}})";
+        }
+        return reply(id, r + "]");
+    }
+    if (params["command"].str() == "fake.echo") {  // (its answer: its arguments)
+        std::string r;
+        json::dump(r, params["arguments"]);
+        return reply(id, r);
+    }
     if (params["command"].str() != "fake.comment") return reply_error(id, "no such command");
     const std::string u(params["arguments"].at(0).str());
     const long line = static_cast<long>(params["arguments"].at(1).integer());
@@ -955,6 +987,15 @@ void code_lenses(Value id) {
             r += "," + std::to_string(line) + "]}}";
             r += R"(,{"range":)" + range + R"(,"data":{"line":)" + std::to_string(line) + "}}";
             r += R"(,{"range":)" + range + R"(,"command":{"title":"$(play) Client only","command":"fake.client"}})";
+        }
+        if (text.substr(at, end - at).find("PICK") != std::string::npos) {  // (slang-server's: a list the client shows, then a command run with the choice)
+            const std::string range = R"({"start":{"line":)" + std::to_string(line) + R"(,"character":0},"end":{"line":)" + std::to_string(line) + R"(,"character":4}})";
+            if (r.size() > 1) r += ',';
+            r += R"({"range":)" + range + R"(,"command":{"title":"Pick one","command":"slang.quickPick","arguments":[{"placeholder":"Which one",)"
+                 R"("items":[{"label":"alpha","description":"the first","value":"a"},{"label":"beta","value":{"n":2}}],"onSelectCommand":"fake.chosen"}]}})";
+            r += R"(,{"range":)" + range + R"(,"command":{"title":"Where","command":"slang.showLocation","arguments":[{"uri":)";
+            json::quote(r, uri);
+            r += R"(,"range":{"start":{"line":0,"character":4},"end":{"line":0,"character":5}}}]}})";
         }
         at = end + 1;
     }
@@ -1423,7 +1464,7 @@ int main(int argc, char** argv) {
                                R"("referencesProvider":true,"renameProvider":)" +
                                (prepare ? R"({"prepareProvider":true})" : "true") +
                                (no_format ? R"(,"documentFormattingProvider":false,"documentRangeFormattingProvider":false,)" : R"(,"documentFormattingProvider":true,"documentRangeFormattingProvider":true,)") +
-                               R"("codeActionProvider":{"resolveProvider":true},"codeLensProvider":{"resolveProvider":true},"documentLinkProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["fake.comment"]},)"
+                               R"("codeActionProvider":{"resolveProvider":true},"codeLensProvider":{"resolveProvider":true},"documentLinkProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["fake.comment","fake.chosen","fake.places","fake.echo"]},)"
                                R"("inlayHintProvider":true,"implementationProvider":true,"typeDefinitionProvider":true,)"
                                R"("declarationProvider":true,"documentHighlightProvider":true,"documentSymbolProvider":true,)"
                                R"("workspaceSymbolProvider":true,"callHierarchyProvider":true,"typeHierarchyProvider":true,)"
