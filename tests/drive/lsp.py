@@ -197,6 +197,33 @@ def test_navigation_by_role(t):
     t.check("a server beside it not for navigation: not asked", got(t, "diagwait;key:Down;key:End;key:Left;key:Left;key:F12;lspwait;statusdump", e, init="besidenone"), "e.cpp | Ln 2, Col 13 Tabs LF C++ · fakec + fakenav")
 
 
+def test_completion_without_a_server(t):
+    # Where no server completes a file: its words (the nearest first, and
+    # the other open files' of its language) and one's own snippets, from
+    # the third letter typed in code (Tcl here: no server), on Ctrl+Space in
+    # prose too.
+    setup(t)
+    P = fresh(t)
+    t.write("words.lua", BASE + 'blit.snippet("planet", "planet(${1:name})$0", {desc = "a planet"})\n')
+    t.write("nowords.lua", BASE + "blit.opt.editor.word_completion = false\n")
+    t.write("proj/w.tcl", "plain words and planks\nwordy\n")
+    t.write("proj/x.tcl", "plaintive\n")
+    t.write("proj/w.txt", "plain words and planks\n")
+    w = P + "/w.tcl"
+    def comp(script, init="words", file=w):
+        out = t.once("workdir:%s;frame;%s" % (P, script), file, size="1400x800", env={"BLIT_INIT": t.path(init + ".lua")})
+        return [l for l in out if not l.startswith("blit: ")][-1] if out else ""
+    t.check("three letters typed: the words that match, the nearest first, a snippet", comp("key:%s;text:pla;frame;compdump" % TEXT_END), "plain | planet  a planet | planks")
+    t.check("Return: the word put in", comp("key:%s;text:pla;frame;key:Return;lsptext" % TEXT_END), "plain words and planks / wordy / plain")
+    t.check("the snippet: put in with its stops", comp("key:%s;text:plan;frame;key:Return;text:mars;key:Tab;text:!;lsptext" % TEXT_END), "plain words and planks / wordy / planet(mars)!")
+    t.check("Ctrl+Space with one letter", comp("key:%s;text:w;key:ctrl+space;frame;compdump" % TEXT_END), "wordy | words")
+    t.check("the other open files' words, with their names", comp("open:%s/x.tcl;open:%s;key:%s;text:pla;frame;compdump" % (P, w, TEXT_END)), "plain | planet  a planet | planks | plaintive  x.tcl")
+    t.check("prose: not while typing", comp("key:%s;text:pla;frame;compdump" % TEXT_END, file=P + "/w.txt"), "no completions")
+    t.check("prose: on Ctrl+Space", comp("key:%s;text:pla;key:ctrl+space;frame;compdump" % TEXT_END, file=P + "/w.txt"), "plain | planet  a planet | planks")
+    t.check("two letters: nothing yet", comp("key:%s;text:pl;frame;compdump" % TEXT_END), "no completions")
+    t.check("editor.word_completion off: none", comp("key:%s;text:pla;frame;compdump" % TEXT_END, init="nowords"), "no completions")
+
+
 def test_the_status_bar(t):
     # The status bar: the server of the tab in front, and its problems.
     setup(t)

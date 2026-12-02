@@ -230,6 +230,7 @@ def test_servers(t):
         + """blit.opt.lsp.servers.fakesv = { command = { "%(f)s", "--name", "sv" }, languages = { "systemverilog" }, roots = { ".root" } }
 blit.opt.lsp.servers.fakecpp = { command = { "%(f)s", "--name", "cpp" }, languages = { "cpp" }, roots = { ".root" } }
 blit.opt.lsp.servers.verible = { enabled = false }
+blit.opt.lsp.servers["slang-server"] = { enabled = false }
 """
         % {"f": f},
     )

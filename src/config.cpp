@@ -373,9 +373,10 @@ struct Parser {
         }
         if (key == "lsp.enabled" || key == "lsp.completion" || key == "lsp.inline_diagnostics" || key == "lsp.format_on_save" ||
             key == "lsp.inlay_hints" || key == "lsp.semantic_colors" || key == "lsp.highlight_uses" || key == "lsp.reference_counts" ||
-            key == "lsp.code_lenses") {
+            key == "lsp.code_lenses" || key == "editor.word_completion") {
             bool* out = key == "lsp.enabled"          ? &c.lsp
                         : key == "lsp.completion"     ? &c.lsp_completion
+                        : key == "editor.word_completion" ? &c.word_completion
                         : key == "lsp.format_on_save" ? &c.lsp_format_on_save
                         : key == "lsp.inlay_hints"    ? &c.lsp_inlay_hints
                         : key == "lsp.semantic_colors" ? &c.lsp_semantic
@@ -851,6 +852,7 @@ const Getter kGetters[] = {
     BLIT_GET("lsp.enabled", flag(c.lsp)),
     BLIT_GET("lsp.max_file_mb", num(c.lsp_max_mb)),
     BLIT_GET("lsp.completion", flag(c.lsp_completion)),
+    BLIT_GET("editor.word_completion", flag(c.word_completion)),
     BLIT_GET("lsp.inline_diagnostics", flag(c.lsp_inline)),
     BLIT_GET("lsp.hover_ms", num(c.lsp_hover_ms)),
     BLIT_GET("lsp.format_on_save", flag(c.lsp_format_on_save)),

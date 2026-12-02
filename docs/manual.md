@@ -1872,6 +1872,14 @@ made); on a Mac, every folder under it.
   selected, from one that sends its list without them). An item that needs something added
   elsewhere, such as an import, adds it; where the server says where it
   is from (the module an auto-import takes it from), each row says so.
+  Where no server completes the file (none for its language, none
+  installed, `lsp.enabled = false`), the list is made of the words of
+  the file, the nearest to the cursor first, then those of the other open
+  files of its language with each file's name, and one's own snippets for
+  the language (`blit.snippet`, see Snippets), which go in with their
+  stops. In code it comes from the third letter of a word typed; in plain
+  text and Markdown only on Ctrl+Space, since Return there ends a line.
+  `blit.opt.editor.word_completion = false` leaves it out.
 - **Hover**: rest the mouse on a name (or press Cmd+I) for its type and
   documentation, above the line or below it; one taller than the room
   on either side is cut short to the room there is, with "…" at its end.

@@ -201,6 +201,21 @@ bool App::snippet_key(const SDL_KeyboardEvent& k) {
     return true;
 }
 
+// One's own snippets for a language, as completions (where no server completes).
+void App::snippet_items(const std::string& lang, std::vector<CompletionItem>* out) {
+    if (!script_) return;
+    for (const ScriptUi::OwnSnippet& sn : script_->snippets) {
+        if (sn.trigger.empty() || (!sn.langs.empty() && std::ranges::find(sn.langs, lang) == sn.langs.end())) continue;
+        CompletionItem it;
+        it.label = it.filter = sn.trigger;
+        it.insert = sn.body;
+        it.snippet = true;
+        it.kind = 15;  // (Snippet)
+        it.detail = sn.desc.empty() ? "snippet" : sn.desc;
+        out->push_back(std::move(it));
+    }
+}
+
 // One's own snippets for the file in front, to choose from; the one chosen
 // goes in place of what is selected (its TM_SELECTED_TEXT).
 void App::snippet_pick() {

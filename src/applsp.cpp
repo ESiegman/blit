@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <set>
 #include <span>
+#include <unordered_set>
 
 #include <sys/stat.h>
 
@@ -307,6 +308,12 @@ struct App::Assist {
     // match items that are there.
     std::string comp_prefix;
     u64 comp_serial = ~0ull, comp_from = 0;
+    // The list made here where no server completes: the words of the open
+    // files of the language (the file's own nearest the cursor first) and
+    // one's own snippets for it. own: it is the one shown.
+    bool own = false;
+    std::vector<CompletionItem> own_items;
+    u64 own_serial = 1ull << 62;
     u32 sel = 0, top = 0;
     TextBox comp_box, doc_box;
     SDL_Rect comp_rect{};
@@ -591,6 +598,7 @@ void App::lsp_close(u32 what) {
     Assist& a = *assist_;
     if ((what & kPopCompletion) && (a.comp_open || a.comp_pending)) {
         a.comp_open = a.comp_pending = false;
+        a.own = false;
         dirty_ = true;
     }
     if ((what & kPopHover) && (a.hover_open || a.hover_pending || a.hover_due_ns)) {
@@ -1693,7 +1701,7 @@ std::string App::lsp_extras_dump(bool colours) {
 std::string App::completion_dump() {
     const Assist& a = *assist_;
     if (!a.comp_open) return "no completions";
-    const std::vector<CompletionItem>& items = lsp_.completions();
+    const std::vector<CompletionItem>& items = comp_items();
     std::string out;
     for (const auto& s : a.shown) out += (out.empty() ? "" : " | ") + items[s.item].label + (items[s.item].detail.empty() ? "" : "  " + items[s.item].detail);
     if (a.sel < a.shown.size() && !items[a.shown[a.sel].item].doc.empty()) {
@@ -1732,9 +1740,98 @@ std::string App::hover_dump(bool text) {
 
 // ---------------------------------------------------------------- completion
 
+// The list completions are chosen from: the server's, or the one made here.
+const std::vector<CompletionItem>& App::comp_items() const { return assist_->own ? assist_->own_items : const_cast<Lsp&>(lsp_).completions(); }
+u64 App::comp_items_serial() const { return assist_->own ? assist_->own_serial : lsp_.completions_serial(); }
+
+// Whether the file in front completes from its words and snippets: no server
+// that completes, and text one types in.
+bool App::own_completion() const {
+    const Doc* d = pane_->doc;
+    if (!cfg_.word_completion || !d || d->read_only || d->term || d->wave || d->sch || d->image || d->pdf || d->table || d->prof) return false;
+    return !(lsp_.ready() && lsp_.can_complete() && lsp_doc_ == d);
+}
+
+// A file of a language other than prose (plain text, Markdown).
+bool App::code_file() const {
+    const std::string l = file_language();
+    return !l.empty() && l != "markdown" && l != "text";
+}
+
+// The words of the open files of the file's language (its own first, nearest
+// the cursor first; none shorter than three letters or longer than sixty;
+// the word at the cursor left out) and one's own snippets for the language.
+void App::own_completions(u64 start, u64 cur) {
+    Assist& a = *assist_;
+    a.own_items.clear();
+    ++a.own_serial;
+    const std::string lang = file_language();
+    snippet_items(lang, &a.own_items);
+    std::unordered_set<std::string> seen;
+    for (const CompletionItem& it : a.own_items) seen.insert(it.label);
+    auto add_words = [&](const Buffer& b, u64 from, u64 to, std::vector<std::pair<u64, std::string>>* out) {
+        std::string text = b.text(from, to - from);
+        for (size_t i = 0; i < text.size();) {
+            if (!word_byte(static_cast<u8>(text[i])) || std::isdigit(static_cast<unsigned char>(text[i]))) {
+                // (a number, or a word's tail after one: skipped whole)
+                if (std::isdigit(static_cast<unsigned char>(text[i])))
+                    while (i < text.size() && word_byte(static_cast<u8>(text[i]))) ++i;
+                else
+                    ++i;
+                continue;
+            }
+            size_t e = i;
+            while (e < text.size() && word_byte(static_cast<u8>(text[e]))) ++e;
+            const u64 at = from + i;
+            if (e - i >= 3 && e - i <= 60 && !(at <= cur && from + e >= start)) out->push_back({at, text.substr(i, e - i)});
+            i = e;
+        }
+    };
+    // (Its own: two megabytes about the cursor at most.)
+    Editor& ed = pane_->doc->ed;
+    const u64 size = ed.buf.size(), span = 1u << 20;
+    std::vector<std::pair<u64, std::string>> words;
+    add_words(ed.buf, cur > span ? cur - span : 0, std::min(size, cur + span), &words);
+    std::ranges::stable_sort(words, [cur](const auto& x, const auto& y) {
+        const u64 dx = x.first > cur ? x.first - cur : cur - x.first, dy = y.first > cur ? y.first - cur : cur - y.first;
+        return dx < dy;
+    });
+    auto take = [&](const std::string& w, const char* from) {
+        if (a.own_items.size() >= 5000 || !seen.insert(w).second) return;
+        CompletionItem it;
+        it.label = it.filter = it.insert = w;
+        it.kind = 1;  // (Text)
+        it.detail = from;
+        a.own_items.push_back(std::move(it));
+    };
+    for (const auto& [at, w] : words) take(w, "");
+    for (Doc* d : open_docs()) {  // (the other open files of its language: a megabyte of each)
+        if (d == pane_->doc || d->loading || doc_language(*d) != lang) continue;
+        std::vector<std::pair<u64, std::string>> theirs;
+        add_words(d->ed.buf, 0, std::min<u64>(d->ed.buf.size(), span), &theirs);
+        const std::string name = d->ed.path.substr(d->ed.path.find_last_of('/') + 1);
+        for (const auto& [at, w] : theirs) take(w, name.c_str());
+    }
+}
+
 void App::request_completion(char trigger) {
     Assist& a = *assist_;
+    if (own_completion()) {  // (no server completes this file: its words and snippets)
+        const u64 cur = pane_->doc->ed.cursor();
+        u64 start = cur;
+        char b;
+        while (start > 0 && cur - start < 200 && pane_->doc->ed.buf.read(start - 1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) --start;
+        a.comp_anchor = start;
+        a.comp_trigger = 0;
+        a.comp_pending = false;
+        a.own = true;
+        own_completions(start, cur);
+        if (!filter_completions()) lsp_close(kPopCompletion);
+        dirty_ = true;
+        return;
+    }
     if (!lsp_.can_complete()) return;
+    a.own = false;
     const u64 cur = pane_->doc->ed.cursor();
     u64 start = cur;
     if (!trigger) {
@@ -1759,11 +1856,11 @@ bool App::filter_completions() {
     const std::string prefix = pane_->doc->ed.buf.text(a.comp_anchor, cur - a.comp_anchor);
     for (const char c : prefix)
         if (!word_byte(static_cast<u8>(c))) return false;
-    const std::vector<CompletionItem>& items = lsp_.completions();
+    const std::vector<CompletionItem>& items = comp_items();
     // A letter typed onto the word: only what matched before can match now.
     // (Matching is by letters in order, so what has all of the longer word's has all of the shorter's.)
     const bool narrower = a.comp_from == a.comp_anchor && prefix.size() > a.comp_prefix.size() && prefix.starts_with(a.comp_prefix);
-    if (narrower && was == lsp_.completions_serial()) {
+    if (narrower && was == comp_items_serial()) {
         size_t keep = 0;
         for (const Assist::Shown& x : a.shown)
             if (const int score = lsp_match(prefix, items[x.item].filter); score >= 0) a.shown[keep++] = {x.item, score};
@@ -1780,7 +1877,7 @@ bool App::filter_completions() {
         std::sort(a.shown.begin(), a.shown.end(), [](const Assist::Shown& x, const Assist::Shown& y) { return x.score != y.score ? x.score > y.score : x.item < y.item; });
     a.comp_prefix = prefix;
     a.comp_from = a.comp_anchor;
-    a.comp_serial = lsp_.completions_serial();
+    a.comp_serial = comp_items_serial();
     // One candidate that is already typed out is nothing to offer.
     if (a.shown.empty() || (a.shown.size() == 1 && items[a.shown[0].item].insert == prefix)) return false;
     a.sel = a.top = 0;
@@ -1791,7 +1888,7 @@ bool App::filter_completions() {
 void App::accept_completion() {
     Assist& a = *assist_;
     if (!a.comp_open || a.sel >= a.shown.size()) return;
-    const CompletionItem item = lsp_.completions()[a.shown[a.sel].item];  // a copy: the edit below invalidates the list
+    const CompletionItem item = comp_items()[a.shown[a.sel].item];  // a copy: the edit below invalidates the list
     lsp_close(kPopCompletion);
     const u64 cur = pane_->doc->ed.cursor();
     u64 from = item.replace_from != ~0ull ? std::min(item.replace_from, cur) : a.comp_anchor;
@@ -2015,18 +2112,36 @@ void App::go_back() {
 void App::lsp_typed(std::string_view text) {
     Assist& a = *assist_;
     a.typed_ns = now_ns();
-    if (!lsp_.ready() || text.empty()) return;
+    if (text.empty()) return;
+    if (own_completion()) {  // (no server completes it: its words and snippets, from the third letter of a word typed in code)
+        const char c = text.back();
+        const bool ident = word_byte(static_cast<u8>(c));
+        if (a.comp_open) {
+            if (!ident || !filter_completions()) lsp_close(kPopCompletion);
+            dirty_ = true;
+        } else if (ident && cfg_.lsp_completion && code_file()) {  // (in prose, only when asked: Return there ends a line)
+            const u64 cur = pane_->doc->ed.cursor();
+            u64 start = cur;
+            char b;
+            while (start > 0 && cur - start < 4 && pane_->doc->ed.buf.read(start - 1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) --start;
+            if (cur - start >= 3 && !std::isdigit(static_cast<unsigned char>(pane_->doc->ed.buf.text(start, 1)[0]))) request_completion(0);
+        }
+        if (!lsp_.ready()) return;
+    }
+    if (!lsp_.ready()) return;
     lsp_close(kPopHover);
     const char c = text.back();
     const bool ident = word_byte(static_cast<u8>(c));
-    if (a.comp_open) {
+    if (a.own) {
+        // (done above)
+    } else if (a.comp_open) {
         if (!ident || !filter_completions()) lsp_close(kPopCompletion);
         else if (lsp_.completions_incomplete()) request_completion(0), a.comp_open = true;  // keep showing; a fuller list is coming
         dirty_ = true;
     } else if (a.comp_pending && !ident) {
         lsp_close(kPopCompletion);
     }
-    if (!a.comp_open && !a.comp_pending && cfg_.lsp_completion) {
+    if (!a.comp_open && !a.comp_pending && cfg_.lsp_completion && !own_completion()) {
         if (text.size() == 1 && lsp_.completion_trigger(c)) request_completion(c);
         else if (ident) request_completion(0);
     }
@@ -2088,6 +2203,10 @@ bool App::lsp_key(const SDL_KeyboardEvent& k) {
     if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && alt && !shift && !ctrl && !cmd) {
         lsp_actions();
         term_drop_text_ = true;
+        return true;
+    }
+    if (((ctrl && k.key == SDLK_SPACE && !shift) || (alt && k.key == SDLK_ESCAPE)) && own_completion()) {  // (no server completes it: its words and snippets)
+        request_completion(0);
         return true;
     }
     if (!lsp_.ready()) {
@@ -2487,7 +2606,7 @@ void App::lsp_layout(int w, int h, FrameDesc& fd) {
     }
 
     if (a.comp_open && !a.shown.empty()) {
-        const std::vector<CompletionItem>& items = lsp_.completions();
+        const std::vector<CompletionItem>& items = comp_items();
         const u32 rows = std::min<u32>(static_cast<u32>(a.shown.size()), 10);
         a.comp_rows = rows;
         a.sel = std::min<u32>(a.sel, static_cast<u32>(a.shown.size()) - 1);
@@ -2533,7 +2652,7 @@ void App::lsp_layout(int w, int h, FrameDesc& fd) {
         const Popup* list = place(a.comp_box, x - 2 * cw, y, false, &a.comp_rect, kFxCompletion);
         // What the selected item is, beside the list (the server asked for
         // the rest of it, where it said little).
-        lsp_.resolve_completion(a.shown[a.sel].item);
+        if (!a.own) lsp_.resolve_completion(a.shown[a.sel].item);
         const CompletionItem& sel = items[a.shown[a.sel].item];
         if (list && (!sel.doc.empty() || width_of(sel.detail) > detail_w)) {
             std::vector<Line> lines;

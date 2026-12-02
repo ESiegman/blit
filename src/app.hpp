@@ -607,6 +607,14 @@ private:
     void goto_definition();
     void go_back();
     void lsp_typed(std::string_view text);
+    // Completion where no server completes the file: its words and one's
+    // own snippets (applsp.cpp).
+    bool own_completion() const;
+    bool code_file() const;
+    void own_completions(u64 start, u64 cur);
+    void snippet_items(const std::string& lang, std::vector<CompletionItem>* out);  // (appsnippet.cpp)
+    const std::vector<CompletionItem>& comp_items() const;
+    u64 comp_items_serial() const;
     bool lsp_key(const SDL_KeyboardEvent& k);
     bool lsp_completing() const;  // a completion list is open
     void lsp_after_key(SDL_Keycode key);
