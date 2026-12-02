@@ -261,3 +261,86 @@ def test_schematic_to_the_waves(t):
     t.check("g w on the port odd: top.odd chosen in the waves", ">top.odd = 0" in got.split(" ;; sim.vcd")[-1], True)
     got = wrun(t, p, sch + "key:l;key:l;schematicwait;key:g;key:w;frame;wavedump")
     t.check("g w on the instance u_cnt: its output's net, n", ">top.n[3:0] = 0 hex" in got.split(" ;; sim.vcd")[-1], True)
+
+
+TWO = """module counter (input logic clk, input logic rst, input logic en, output logic [3:0] q);
+    always_ff @(posedge clk) if (rst) q <= '0; else if (en) q <= q + 1'b1;
+endmodule
+
+module top (input logic clk, input logic rst, input logic go, output logic [3:0] a, output logic [3:0] b);
+    counter u_a (.clk(clk), .rst(rst), .en(go), .q(a));
+    counter u_b (.clk(clk), .rst(rst), .en(1'b1), .q(b));
+endmodule
+"""
+
+VCD_TWO = """$timescale 1ns $end
+$scope module top $end
+$var wire 1 ! clk $end
+$var wire 1 " rst $end
+$var wire 1 # go $end
+$var wire 4 $ a [3:0] $end
+$var wire 4 % b [3:0] $end
+$scope module u_a $end
+$var wire 1 ! clk $end
+$var wire 1 " rst $end
+$var wire 1 # en $end
+$var wire 4 $ q [3:0] $end
+$upscope $end
+$scope module u_b $end
+$var wire 1 ! clk $end
+$var wire 1 " rst $end
+$var wire 1 & en $end
+$var wire 4 % q [3:0] $end
+$upscope $end
+$upscope $end
+$enddefinitions $end
+#0
+0!
+1"
+0#
+b0 $
+b0 %
+1&
+#5
+1!
+#10
+0!
+0"
+#15
+1!
+b1 $
+b101 %
+#20
+0!
+"""
+
+
+def test_two_instances(t):
+    t.write("w/top.sv", TWO)
+    t.write("w/files.f", "top.sv\n")
+    t.write("w/sim.vcd", VCD_TWO)
+    t.init(INIT)
+    p = t.path("w")
+    # (clk chosen, the cursor to 15 ns; then u_b's own en chosen)
+    to15 = "key:j;key:n;key:n;key:n;"
+    got = wrun(t, p, to15 + "key:cmd+alt+Left;frame;frame;hdlvalues;key:cmd+alt+Right;key:j;key:j;key:j;key:j;key:j;key:j;wavedump;key:cmd+alt+Left;frame;frame;hdlvalues")
+    vals = [l for l in got.split(" ;; ") if l.startswith("1: ")]
+    t.check("counter's lines: the first instance's values (u_a's q is 1)", len(vals) == 2 and "2: clk = 1, rst = 0, q = 1, en = 0" in vals[0], True)
+    t.check("a row of u_b's chosen in the waves: u_b's (q is 5, en tied high)", len(vals) == 2 and "2: clk = 1, rst = 0, q = 5, en = 1" in vals[1], True)
+    t.check("top's lines: top's own", len(vals) == 2 and "6: clk = 1, rst = 0, go = 0, a = 1" in vals[1], True)
+    got = wrun(t, p, "key:cmd+alt+Left;vim:2Gfq;command:Add the signal at the cursor to the waves;frame;finddump;key:Down;key:Return;frame;wavedump")
+    t.check("q of counter, which has two instances: a list asks which", "pick [] 2 : >top.u_a.q top.u_b.q" in got, True)
+    t.check("the second chosen: top.u_b.q added", ">  top.u_b.q[3:0] = 0 hex" in got.split(" ;; sim.vcd")[-1], True)
+
+
+def test_drivers_in_a_state_machine(t):
+    t.write("u/uart_rx.sv", UART)
+    t.write("u/files.f", "uart_rx.sv\n")
+    t.init(INIT)
+    p = t.path("u")
+    got = run(t, "workdir:%s;vim:3G0f,b;command:Show the drivers and loads of the signal at the cursor;frame;finddump;key:Escape;vim:3G$b;command:Show the drivers and loads of the signal at the cursor;frame;finddump" % p, p + "/uart_rx.sv", cwd=p)
+    picks = [l for l in got.split(" ;; ") if l.startswith("pick")]
+    t.check("state: driven where it is assigned with <= at a statement's start, read in a case, an if, an assign (== and a right-hand side)", picks[0],
+            "pick [] 6 : >drives  7: if (rst) state <= IDLE; drives  8: else state <= next; reads   11: next = state; reads   12: case (state) reads   20: if (state == BITS) begin reads   26: assign valid = state == STOP;")
+    t.check("next: driven by = in the case items (not by n == 3'd7), read once", picks[1],
+            "pick [] 6 : >drives  11: next = state; drives  13: IDLE:  if (!rx) next = START; drives  14: START: next = BITS; drives  15: BITS:  if (n == 3'd7) next = STOP; drives  16: STOP:  next = IDLE; reads   8: else state <= next;")
