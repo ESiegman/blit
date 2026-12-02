@@ -5088,9 +5088,17 @@ The tab shows one module, left to right:
 - clocks, resets and nets that drive more than 16 pins as a stub with the
   net's name at each pin, not wired.
 
-Wires run across and down between the layers, and one that goes back to
-the left (a register's output feeding what feeds it) runs underneath. The
-picture moves and zooms as a picture's tab does.
+Wires run across and down, each finding its way around the boxes and the
+words beside them: none crosses a box or a word, and two nets cross but
+never run along each other. A net's wires share a trunk, with a dot where
+three or more ways meet; one that goes back to the left (a register's
+output feeding what feeds it) finds its way around too. A pin fed from
+several places (parts of a bus from different drivers, constants between
+them) has a row for each, the most significant at the top. A module's
+inputs are a column at the left and its outputs one at the right, each
+level with what it is wired to where there is room. (In a very large
+module, the wires past what the search has time for are drawn across and
+down without it.) The picture moves and zooms as a picture's tab does.
 
 | | |
 |---|---|

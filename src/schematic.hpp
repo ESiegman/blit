@@ -7,11 +7,13 @@
 // bits ([7:4]). Clocks, resets and nets that drive many pins (more than
 // stub_fanout) are not wired: a stub with the net's name at each pin.
 // Laid out left to right in layers by blit's layered engine
-// (diagram_layered); each wire runs across and down from its pin to the
-// next, a wire back to the left round under what is between. Drawn as a
+// (diagram_layered), the module's inputs in a column at the left and its
+// outputs in one at the right; each wire finds its way across and down
+// between the boxes and the words beside them, off every other net's
+// wires (it may cross one, never run along it), a net's wires sharing
+// what they can of their way (a dot where one branches off). Drawn as a
 // Drawing (diagram.hpp), so it is painted as the Markdown preview's
-// pictures are. (Stage 2: channels that keep wires apart, fan-out trunks,
-// bus rippers.)
+// pictures are.
 #include <string>
 #include <vector>
 
@@ -26,6 +28,12 @@ struct SchPin {
     u32 width = 1;
     bool out = false;
     float x = 0, y = 0;  // laid out: where wires meet it
+    // What comes to an in pin from several places (parts of a bus from
+    // different drivers, constants between them) has a row each, the most
+    // significant at the top: how many, and how far apart they are laid out.
+    u32 rows = 1;
+    float step = 0;
+    bool under = false;  // met from below (a multiplexer's select)
 };
 
 struct SchNode {
@@ -43,6 +51,7 @@ struct SchNode {
 
 struct SchWire {
     int from = 0, from_pin = 0, to = 0, to_pin = 0;
+    int to_row = 0;     // its row of the pin it drives
     std::string net;    // the net's name, where it has one
     u32 width = 1;
     std::string slice;  // the bits of the driver's pin it takes, where not all of them ("[7:4]")
@@ -54,6 +63,17 @@ struct SchStub {
     bool out = false;
     std::string net;       // the net's name, or a constant's value (8'h55)
     bool value = false;    // a constant driven into the pin
+    int row = 0;           // its row of the pin
+};
+
+// Words beside a pin, where they were laid out (wires keep off them): a
+// stub's net or constant, a bus's width or part.
+struct SchLabel {
+    std::string text;
+    float x = 0, y = 0;  // its baseline: its left end, or its right (align 2)
+    float size = 0;
+    u8 align = 0;
+    bool value = false;
 };
 
 struct SchOptions {
@@ -66,6 +86,8 @@ struct Schematic {
     std::vector<SchWire> wires;
     std::vector<SchStub> stubs;
     std::vector<DiagramVec> dots;  // where a wire branches off a trunk
+    std::vector<SchLabel> labels;
+    std::vector<std::pair<DiagramVec, DiagramVec>> ticks;  // each stub's short line from its pin
     float w = 0, h = 0;
     std::string note;  // (what could not be shown as it is, said beside it)
 };

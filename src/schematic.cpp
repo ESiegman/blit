@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <queue>
 
 namespace blit {
 
@@ -188,21 +189,35 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
         s.nodes.push_back(std::move(n));
     }
 
-    // Each load's bits in runs: from one driver's consecutive bits, or constants.
+    // A run of a node's pin's bits as the source names them: a port's by
+    // its declared range ([8:1], or [0:7] counting up), a cell's from 0.
+    auto part = [&](int node, size_t lo, size_t hi) {
+        const SchNode& n = s.nodes[static_cast<size_t>(node)];
+        if (n.sym != SchNode::kPort || n.index < 0) return range(lo, hi);
+        const NlPort& p = m.ports[static_cast<size_t>(n.index)];
+        const i64 a = p.upto ? p.offset + static_cast<i64>(p.bits.size()) - 1 - static_cast<i64>(hi) : p.offset + static_cast<i64>(hi);
+        const i64 b = p.upto ? p.offset + static_cast<i64>(p.bits.size()) - 1 - static_cast<i64>(lo) : p.offset + static_cast<i64>(lo);
+        return a == b ? "[" + std::to_string(a) + "]" : "[" + std::to_string(a) + ":" + std::to_string(b) + "]";
+    };
+    // Each load's bits in runs: from one driver's consecutive bits, or
+    // constants. Each run has a row of the pin, the most significant first.
     for (const Load& ld : loads) {
         const std::vector<i64>& bits = *ld.bits;
+        const size_t wire0 = s.wires.size(), stub0 = s.stubs.size();
+        int runs = 0;
         size_t i = 0;
         while (i < bits.size()) {
             if (bits[i] < 0) {  // (constants: their value at the pin, into the bits they are of it)
                 size_t j = i;
                 std::vector<i64> run;
                 while (j < bits.size() && bits[j] < 0) run.push_back(bits[j++]);
-                s.stubs.push_back({ld.node, ld.pin, false, const_text(run) + (run.size() != bits.size() ? " \xE2\x86\x92 " + range(i, j - 1) : std::string()), true});
+                s.stubs.push_back({ld.node, ld.pin, false, const_text(run) + (run.size() != bits.size() ? " \xE2\x86\x92 " + part(ld.node, i, j - 1) : std::string()), true, runs++});
                 i = j;
                 continue;
             }
             const auto d = driver.find(bits[i]);
-            if (d == driver.end()) {  // (undriven: left unwired)
+            // (undriven: left unwired; and a port that is both ways is not wired to itself)
+            if (d == driver.end() || d->second.node == ld.node) {
                 ++i;
                 continue;
             }
@@ -214,29 +229,34 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
             }
             SchWire w;
             w.from = d->second.node, w.from_pin = d->second.pin, w.to = ld.node, w.to_pin = ld.pin;
+            w.to_row = runs++;
             w.width = static_cast<u32>(j - i);
             const u32 dw = s.nodes[static_cast<size_t>(w.from)].outs[static_cast<size_t>(w.from_pin)].width;
-            if (w.width != dw) w.slice = range(d->second.at, d->second.at + (j - i) - 1);
+            if (w.width != dw) w.slice = part(w.from, d->second.at, d->second.at + (j - i) - 1);
             if (const NlNet* net = m.net_of(bits[i]); net && !net->hidden) w.net = net->name;
             s.wires.push_back(std::move(w));
             i = j;
         }
+        s.nodes[static_cast<size_t>(ld.node)].ins[static_cast<size_t>(ld.pin)].rows = static_cast<u32>(std::max(1, runs));
+        for (size_t k = wire0; k < s.wires.size(); ++k) s.wires[k].to_row = runs - 1 - s.wires[k].to_row;
+        for (size_t k = stub0; k < s.stubs.size(); ++k) s.stubs[k].row = runs - 1 - s.stubs[k].row;
     }
 
     // Clocks, resets and nets that drive many pins: stubs, not wires.
     {
         std::map<std::pair<int, int>, std::vector<size_t>> by_driver;
-        for (size_t k = 0; k < s.wires.size(); ++k)
-            if (s.nodes[static_cast<size_t>(s.wires[k].from)].kind != SchNode::kConst) by_driver[{s.wires[k].from, s.wires[k].from_pin}].push_back(k);
+        for (size_t k = 0; k < s.wires.size(); ++k) by_driver[{s.wires[k].from, s.wires[k].from_pin}].push_back(k);
         std::vector<bool> gone(s.wires.size(), false);
         for (const auto& [drv, ks] : by_driver) {
             bool clock = false, reset = false;
             std::string net;
             for (const size_t k : ks) {
                 const SchWire& w = s.wires[k];
-                const std::string& pin = s.nodes[static_cast<size_t>(w.to)].ins[static_cast<size_t>(w.to_pin)].name;
-                clock = clock || clockish(pin);
-                reset = reset || resetish(pin);
+                const SchNode& to = s.nodes[static_cast<size_t>(w.to)];
+                // (a pin is a clock or a reset by its name on a register only: a blackbox's C or R may be anything)
+                const std::string& pin = to.ins[static_cast<size_t>(w.to_pin)].name;
+                clock = clock || (to.sym == SchNode::kFlop && clockish(pin));
+                reset = reset || (to.sym == SchNode::kFlop && resetish(pin));
                 if (net.empty()) net = w.net;
             }
             const SchNode& dn = s.nodes[static_cast<size_t>(drv.first)];
@@ -246,10 +266,10 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
             // (a net with no name is wired however it is used: a stub of it would say nothing)
             if (!(ks.size() > opt.stub_fanout || (!net.empty() && (clock || reset) && ks.size() >= 2))) continue;
             if (net.empty()) net = (dn.name.empty() ? dn.label : dn.name) + "." + dn.outs[static_cast<size_t>(drv.second)].name;
-            s.stubs.push_back({drv.first, drv.second, true, net});
+            s.stubs.push_back({drv.first, drv.second, true, net, false, 0});
             for (const size_t k : ks) {
                 gone[k] = true;
-                s.stubs.push_back({s.wires[k].to, s.wires[k].to_pin, false, net + s.wires[k].slice});
+                s.stubs.push_back({s.wires[k].to, s.wires[k].to_pin, false, net + s.wires[k].slice, false, s.wires[k].to_row});
             }
         }
         std::vector<SchWire> kept;
@@ -258,14 +278,18 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
         s.wires = std::move(kept);
     }
 
-    // Each node's size from its pins and words.
+    // Each node's size from its pins (a row for each run into one) and words.
     for (SchNode& n : s.nodes) {
-        const size_t rows = std::max<size_t>({n.ins.size(), n.outs.size(), 1});
+        // (a multiplexer's select comes in at the bottom, where it is one run)
+        if (n.sym == SchNode::kMux && n.ins.size() >= 2 && n.ins.back().rows == 1) n.ins.back().under = true;
+        size_t in_rows = 0;
+        for (const SchPin& p : n.ins) in_rows += p.rows;
+        const size_t rows = std::max<size_t>({in_rows, n.outs.size(), 1});
         float w = 0, h = static_cast<float>(rows) * pitch + pad;
         switch (n.sym) {
             case SchNode::kPort:
-                w = font.width(n.label, sz) + sz * 1.6f;
-                h = sz * 1.6f;
+                w = font.width(n.label, sz, true) + sz * 1.6f;
+                h = std::max(sz * 1.6f, static_cast<float>(rows) * pitch);
                 break;
             case SchNode::kValue:
                 w = font.width(n.label, small) + sz * 0.8f;
@@ -277,7 +301,7 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
                 break;
             case SchNode::kNot: case SchNode::kBuf:
                 w = sz * 2.0f;
-                h = sz * 1.8f;
+                h = std::max(sz * 1.8f, static_cast<float>(rows) * pitch);
                 break;
             case SchNode::kMux:
                 w = sz * 2.2f;
@@ -312,181 +336,519 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
     LayeredGraph g;
     g.dir = 'R';
     g.sep = 1;
-    // (room beside each node for the words at its pins: constants, stubs' names)
-    std::vector<float> beside(s.nodes.size(), 0);
-    for (const SchStub& st : s.stubs) beside[static_cast<size_t>(st.node)] = std::max(beside[static_cast<size_t>(st.node)], font.width(st.net, small) + sz * 1.6f);
+    auto word_of = [](const SchWire& w) { return !w.slice.empty() ? w.slice : w.width > 1 ? std::to_string(w.width) : std::string(); };
+    // (room beside each node for the words at its pins: constants, stubs' names, buses' widths and parts)
+    std::vector<float> room_l(s.nodes.size(), 0), room_r(s.nodes.size(), 0);
+    for (const SchStub& st : s.stubs) {
+        const SchNode& n = s.nodes[static_cast<size_t>(st.node)];
+        if (!st.out && n.ins[static_cast<size_t>(st.pin)].under) continue;
+        float& room = (st.out ? room_r : room_l)[static_cast<size_t>(st.node)];
+        room = std::max(room, font.width(st.net, small) + sz * 1.6f);
+    }
+    for (const SchWire& w : s.wires) {
+        const std::string word = word_of(w);
+        if (word.empty() || s.nodes[static_cast<size_t>(w.to)].ins[static_cast<size_t>(w.to_pin)].under) continue;
+        room_l[static_cast<size_t>(w.to)] = std::max(room_l[static_cast<size_t>(w.to)], font.width(word, small * 0.9f) + sz * 0.9f);
+    }
     for (size_t i = 0; i < s.nodes.size(); ++i) {
         LayeredGraph::Node gn;
         gn.id = std::to_string(i);
         gn.w = s.nodes[i].w, gn.h = s.nodes[i].h;
-        gn.end_room = beside[i];
+        gn.end_room = std::max(room_l[i], room_r[i]);
         g.nodes.push_back(std::move(gn));
     }
-    std::map<std::pair<int, int>, size_t> edge_of;  // (one layered edge for each pair of nodes wired)
-    std::vector<size_t> wire_edge(s.wires.size());
-    for (size_t k = 0; k < s.wires.size(); ++k) {
-        const SchWire& w = s.wires[k];
-        const auto [it, fresh] = edge_of.try_emplace({w.from, w.to}, g.edges.size());
-        if (fresh) {
+    {
+        std::map<std::pair<int, int>, size_t> edge_of;  // (one layered edge for each pair of nodes wired)
+        for (const SchWire& w : s.wires) {
+            if (w.from == w.to) continue;
+            const auto [it, fresh] = edge_of.try_emplace({w.from, w.to}, g.edges.size());
+            if (!fresh) continue;
             LayeredGraph::Edge e;
             e.from = w.from, e.to = w.to;
             g.edges.push_back(std::move(e));
         }
-        wire_edge[k] = it->second;
     }
     if (!diagram_layered(&g, style, why)) return false;
-    s.w = g.w, s.h = g.h;
-    // The module's inputs at its left edge, its outputs at its right (past
-    // everything else), as a schematic has them.
+    // The module's inputs in a column of their own at the left, its outputs
+    // in one at the right (past everything else and the words beside it),
+    // as a schematic has them. One wired to a single pin near its own
+    // height is moved level with it (its wire straight); then those in a
+    // column are kept apart down it.
+    auto run_at = [](const SchPin& p, int row) { return DiagramVec{p.x, p.y + (static_cast<float>(row) - static_cast<float>(p.rows - 1) / 2) * p.step}; };
+    auto place = [&] {
+        for (size_t i = 0; i < s.nodes.size(); ++i) {
+            SchNode& n = s.nodes[i];
+            n.x = g.nodes[i].x - n.w / 2, n.y = g.nodes[i].y - n.h / 2;
+            const float top = n.sym == SchNode::kBox ? sz * 2.2f : n.sym == SchNode::kFlop ? sz * 0.3f : 0;
+            // (the first `count` of its in pins down its side from y0, a row each run)
+            auto place_ins = [&](float y0, float span, size_t count) {
+                size_t total = 0, c = 0;
+                for (size_t k = 0; k < count; ++k) total += n.ins[k].rows;
+                const float step = span / static_cast<float>(std::max<size_t>(total, 1));
+                for (size_t k = 0; k < count; ++k) {
+                    SchPin& p = n.ins[k];
+                    p.x = n.x - (n.sym == SchNode::kXor ? sz * 0.35f : 0), p.step = step;  // (an XOR's at its outer arc)
+                    p.y = y0 + step * (static_cast<float>(c) + static_cast<float>(p.rows) / 2);
+                    c += p.rows;
+                }
+            };
+            if (n.sym == SchNode::kMux && !n.ins.empty() && n.ins.back().under) {  // (its select at the bottom, the data at its side)
+                place_ins(n.y + n.h * 0.1f, n.h * 0.8f, n.ins.size() - 1);
+                SchPin& sel = n.ins.back();
+                sel.x = n.x + n.w / 2, sel.y = n.y + n.h * 0.9f, sel.step = 0;
+            } else {
+                place_ins(n.y + top, n.h - top, n.ins.size());
+            }
+            const float step = (n.h - top) / static_cast<float>(std::max<size_t>(n.outs.size(), 1));
+            for (size_t k = 0; k < n.outs.size(); ++k) n.outs[k].x = n.x + n.w + (n.invert ? sz * 0.5f : 0), n.outs[k].y = n.y + top + step * (static_cast<float>(k) + 0.5f);
+        }
+    };
     {
-        float right = 0, widest_out = 0;
-        for (size_t i = 0; i < s.nodes.size(); ++i) {
-            const SchNode& n = s.nodes[i];
-            if (n.kind == SchNode::kOut) widest_out = std::max(widest_out, n.w);
-            else right = std::max(right, g.nodes[i].x + n.w / 2 + beside[i]);
-        }
-        const float at = right + sz * 3;
-        for (size_t i = 0; i < s.nodes.size(); ++i) {
-            const SchNode& n = s.nodes[i];
-            if (n.kind == SchNode::kIn) g.nodes[i].x = n.w / 2;
-            else if (n.kind == SchNode::kOut) g.nodes[i].x = at + n.w / 2;
-        }
-        if (widest_out > 0) s.w = at + widest_out;
-    }
-    for (size_t i = 0; i < s.nodes.size(); ++i) {
-        SchNode& n = s.nodes[i];
-        n.x = g.nodes[i].x - n.w / 2, n.y = g.nodes[i].y - n.h / 2;
-        const float top = n.sym == SchNode::kBox ? sz * 2.2f : n.sym == SchNode::kFlop ? sz * 0.3f : 0;
-        const float room = n.h - top;
-        auto place = [&](std::vector<SchPin>& pins, float x) {
-            const float step = room / static_cast<float>(std::max<size_t>(pins.size(), 1));
-            for (size_t k = 0; k < pins.size(); ++k) pins[k].x = x, pins[k].y = n.y + top + step * (static_cast<float>(k) + 0.5f);
+        auto column = [&](SchNode::Kind kind, bool left) {
+            std::vector<size_t> col;
+            float edge = left ? 1e30f : -1e30f, widest = 0;
+            for (size_t i = 0; i < s.nodes.size(); ++i) {
+                const SchNode& n = s.nodes[i];
+                if (n.kind == kind) {
+                    col.push_back(i);
+                    widest = std::max(widest, left ? n.w + room_r[i] : room_l[i]);
+                } else if (left) {
+                    if (n.kind != SchNode::kOut) edge = std::min(edge, g.nodes[i].x - n.w / 2 - room_l[i]);  // (an output is moved too)
+                } else {
+                    edge = std::max(edge, g.nodes[i].x + n.w / 2 + room_r[i]);
+                }
+            }
+            if (col.empty() || std::fabs(edge) > 1e29f) return;
+            // (their left sides in a line; the outputs' past the words at their own pins too)
+            const float x0 = left ? edge - sz * 3 - widest : edge + std::max(sz * 3, widest + sz);
+            for (const size_t i : col) g.nodes[i].x = x0 + s.nodes[i].w / 2;
         };
-        place(n.ins, n.x);
-        place(n.outs, n.x + n.w + (n.invert ? sz * 0.5f : 0));
-        if (n.sym == SchNode::kMux && n.ins.size() >= 2) {  // (its select at the bottom, the data at its side)
-            SchPin& sel = n.ins.back();
-            sel.x = n.x + n.w / 2, sel.y = n.y + n.h * 0.9f;
-            const float step = n.h * 0.8f / static_cast<float>(n.ins.size() - 1);
-            for (size_t k = 0; k + 1 < n.ins.size(); ++k) n.ins[k].y = n.y + n.h * 0.1f + step * (static_cast<float>(k) + 0.5f);
+        column(SchNode::kIn, true);
+        column(SchNode::kOut, false);
+        place();
+        std::vector<int> wired(s.nodes.size(), 0);
+        std::vector<float> level(s.nodes.size(), 0);
+        for (const SchWire& w : s.wires) {
+            const DiagramVec a{0, s.nodes[static_cast<size_t>(w.from)].outs[static_cast<size_t>(w.from_pin)].y};
+            const DiagramVec b = run_at(s.nodes[static_cast<size_t>(w.to)].ins[static_cast<size_t>(w.to_pin)], w.to_row);
+            ++wired[static_cast<size_t>(w.from)], ++wired[static_cast<size_t>(w.to)];
+            if (s.nodes[static_cast<size_t>(w.to)].kind == SchNode::kOut) ++wired[static_cast<size_t>(w.from)];  // (an input wired to an output: the output moves)
+            level[static_cast<size_t>(w.from)] = b.y - a.y, level[static_cast<size_t>(w.to)] = a.y - b.y;
         }
+        for (const SchNode::Kind kind : {SchNode::kIn, SchNode::kOut}) {
+            std::vector<size_t> col;
+            for (size_t i = 0; i < s.nodes.size(); ++i) {
+                if (s.nodes[i].kind != kind) continue;
+                col.push_back(i);
+                if (wired[i] == 1 && std::fabs(level[i]) < sz * 1.2f) g.nodes[i].y += level[i];
+            }
+            std::ranges::stable_sort(col, [&](size_t a, size_t b) { return g.nodes[a].y < g.nodes[b].y; });
+            float floor = -1e30f;
+            for (const size_t i : col) {
+                const float top = g.nodes[i].y - s.nodes[i].h / 2;
+                if (top < floor) g.nodes[i].y += floor - top;
+                floor = g.nodes[i].y + s.nodes[i].h / 2 + sz * 0.9f;
+            }
+        }
+        place();
     }
-    // The wires, orthogonally. A wire forward follows its layered edge's
-    // path (each layer it passes, at the height the layout kept for it
-    // there, through no box), and between layers runs down a track of the
-    // gap: one track for each net there, its wires sharing it as a trunk
-    // (a dot where one branches off), the tracks in a gap kept apart by
-    // assigning them as intervals are coloured (each the lowest free one).
-    // A wire back to the left (a register's output to what feeds it) goes
-    // out to the right, under what is between, and in from the left.
-    struct Level {
-        float x0, x1, y;
-    };
-    struct Vert {
-        size_t wire;
-        int gap;  // (its gap's key)
-        float lo, hi;  // the gap's x
-        float y0, y1;
-    };
-    std::vector<std::vector<Level>> levels(s.wires.size());
-    std::vector<Vert> verts;
-    std::vector<bool> back(s.wires.size(), false);
-    for (size_t k = 0; k < s.wires.size(); ++k) {
-        const SchWire& w = s.wires[k];
-        const SchPin& a = s.nodes[static_cast<size_t>(w.from)].outs[static_cast<size_t>(w.from_pin)];
-        const SchPin& b = s.nodes[static_cast<size_t>(w.to)].ins[static_cast<size_t>(w.to_pin)];
-        if (b.x <= a.x + sz * 1.5f) {
-            back[k] = true;
+    // The words at the pins, and each stub's short line.
+    for (const SchStub& st : s.stubs) {
+        const SchNode& n = s.nodes[static_cast<size_t>(st.node)];
+        const SchPin& p = st.out ? n.outs[static_cast<size_t>(st.pin)] : n.ins[static_cast<size_t>(st.pin)];
+        const DiagramVec at = st.out ? DiagramVec{p.x, p.y} : run_at(p, st.row);
+        if (!st.out && p.under) {
+            const float below = n.y + n.h;
+            s.ticks.push_back({at, {at.x, below + sz * 1.0f}});
+            s.labels.push_back({st.net, at.x - sz * 0.3f, below + sz * 1.0f, small, 2, st.value});
             continue;
         }
-        std::vector<Level>& lv = levels[k];
-        lv.push_back({a.x, a.x + sz * 0.4f, a.y});
-        const LayeredGraph::Edge& e = g.edges[wire_edge[k]];
-        for (size_t p = 1; p + 1 < e.pts.size(); ++p) {
-            const DiagramVec q = e.pts[p];
-            if (q.x <= a.x || q.x >= b.x) continue;
-            if (std::fabs(lv.back().y - q.y) < 0.5f && lv.size() > 1) lv.back().x0 = std::min(lv.back().x0, q.x), lv.back().x1 = std::max(lv.back().x1, q.x);
-            else lv.push_back({q.x, q.x, q.y});
-        }
-        lv.push_back({b.x - sz * 0.4f, b.x, b.y});
-        for (size_t i = 0; i + 1 < lv.size(); ++i) {
-            if (std::fabs(lv[i].y - lv[i + 1].y) < 0.5f) continue;
-            const float lo = lv[i].x1, hi = lv[i + 1].x0;
-            verts.push_back({k, static_cast<int>(std::lround((lo + hi) / 2 / std::max(1.0f, sz))), lo, hi, std::min(lv[i].y, lv[i + 1].y), std::max(lv[i].y, lv[i + 1].y)});
-        }
+        const float dir = st.out ? 1.f : -1.f;
+        s.ticks.push_back({at, {at.x + dir * sz * 1.2f, at.y}});
+        s.labels.push_back({st.net, at.x + dir * sz * 1.4f, at.y + sz * 0.3f, small, static_cast<u8>(st.out ? 0 : 2), st.value});
     }
-    // Each gap's trunks (a net's verticals there, as one) given tracks.
-    std::map<std::pair<int, std::pair<int, int>>, std::vector<size_t>> trunk_of;  // (gap, driver) -> its verticals
-    for (size_t i = 0; i < verts.size(); ++i) trunk_of[{verts[i].gap, {s.wires[verts[i].wire].from, s.wires[verts[i].wire].from_pin}}].push_back(i);
-    struct Trunk {
-        int gap;
-        float y0, y1, lo, hi;
-        std::vector<size_t> verts;
-        int track = 0;
+    const size_t stub_labels = s.labels.size();
+    for (const SchWire& w : s.wires) {
+        const std::string word = word_of(w);
+        if (word.empty()) continue;
+        const SchNode& n = s.nodes[static_cast<size_t>(w.to)];
+        const SchPin& p = n.ins[static_cast<size_t>(w.to_pin)];
+        const DiagramVec at = run_at(p, w.to_row);
+        if (p.under) s.labels.push_back({word, at.x - sz * 0.3f, n.y + n.h + sz * 1.0f, small * 0.9f, 2, false});
+        else s.labels.push_back({word, at.x - sz * 0.3f, at.y - sz * 0.3f, small * 0.9f, 2, false});
+    }
+
+    // The wires. Each finds its way over a grid of lines (a line at every
+    // pin's height, and others between) from what is drawn of its net so
+    // far to its pin: through no box and no words, along no line another
+    // net is on or too near (it may cross one), with as few corners as it
+    // can. A net's wires so share what they can of their way, as a trunk.
+    struct Rect {
+        float x0, y0, x1, y1;
     };
-    std::vector<Trunk> trunks;
-    for (const auto& [key, vs] : trunk_of) {
-        Trunk t{key.first, 1e30f, -1e30f, -1e30f, 1e30f, vs, 0};
-        for (const size_t i : vs) t.y0 = std::min(t.y0, verts[i].y0), t.y1 = std::max(t.y1, verts[i].y1), t.lo = std::max(t.lo, verts[i].lo), t.hi = std::min(t.hi, verts[i].hi);
-        trunks.push_back(std::move(t));
+    std::vector<Rect> walls;
+    for (const SchNode& n : s.nodes)
+        walls.push_back({n.x - sz * 0.5f - (n.sym == SchNode::kXor ? sz * 0.35f : 0), n.y - sz * 0.5f, n.x + n.w + (n.invert ? sz * 0.5f : 0) + sz * 0.5f, n.y + n.h + sz * 0.5f});
+    auto label_box = [&](const SchLabel& l) {
+        const float w = font.width(l.text, l.size), x0 = l.align == 2 ? l.x - w : l.x;
+        return Rect{x0, l.y - l.size * 0.8f, x0 + w, l.y + l.size * 0.1f};
+    };
+    for (size_t i = 0; i < s.labels.size(); ++i) {
+        const Rect r = label_box(s.labels[i]);
+        // (a stub's words are on its pin's line; a wire's sit just over the wire)
+        walls.push_back({r.x0 - sz * 0.25f, r.y0 - sz * 0.1f, r.x1 + sz * 0.25f, r.y1 + (i < stub_labels ? sz * 0.2f : sz * 0.1f)});
     }
-    std::map<int, std::vector<size_t>> by_gap;
-    for (size_t i = 0; i < trunks.size(); ++i) by_gap[trunks[i].gap].push_back(i);
-    std::vector<float> vert_x(verts.size(), 0);
-    for (auto& [gap, ts] : by_gap) {
-        std::ranges::sort(ts, [&](size_t x, size_t y) { return trunks[x].y0 < trunks[y].y0; });
-        std::vector<float> ends;  // (each track's last end)
-        for (const size_t i : ts) {
-            Trunk& t = trunks[i];
-            size_t track = 0;
-            while (track < ends.size() && ends[track] > t.y0 - sz * 0.4f) ++track;
-            if (track == ends.size()) ends.push_back(0);
-            ends[track] = t.y1;
-            t.track = static_cast<int>(track);
+    for (const auto& [a, b] : s.ticks) walls.push_back({std::min(a.x, b.x) - sz * 0.5f, std::min(a.y, b.y) - sz * 0.5f, std::max(a.x, b.x) + sz * 0.5f, std::max(a.y, b.y) + sz * 0.5f});
+
+    const float grid = sz * 0.6f, apart = sz * 0.45f;
+    Rect all{1e30f, 1e30f, -1e30f, -1e30f};
+    for (const Rect& r : walls) all.x0 = std::min(all.x0, r.x0), all.y0 = std::min(all.y0, r.y0), all.x1 = std::max(all.x1, r.x1), all.y1 = std::max(all.y1, r.y1);
+    if (walls.empty()) all = {0, 0, 0, 0};
+    const float around = grid * (8 + static_cast<float>(std::min<size_t>(40, s.wires.size() / 3)));
+    // The lines: every `grid`, and where a pin must be met exactly (one of the first too near one of those left out).
+    auto lines_of = [&](float lo, float hi, std::vector<float> pins) {
+        std::ranges::sort(pins);
+        std::vector<float> got;
+        for (const float p : pins)
+            if (got.empty() || p - got.back() > 0.01f) got.push_back(p);
+        const size_t exact = got.size();
+        for (float v = lo; v <= hi; v += grid) {
+            const auto it = std::lower_bound(got.begin(), got.begin() + static_cast<std::ptrdiff_t>(exact), v);
+            const bool near_next = it != got.begin() + static_cast<std::ptrdiff_t>(exact) && *it - v < grid * 0.3f;
+            const bool near_last = it != got.begin() && v - *(it - 1) < grid * 0.3f;
+            if (!near_next && !near_last) got.push_back(v);
         }
-        const float n = static_cast<float>(ends.size());
-        for (const size_t i : ts) {
-            const Trunk& t = trunks[i];
-            const float room = std::max(sz * 0.4f, t.hi - t.lo - sz * 0.8f);
-            const float step = std::min(sz * 0.6f, room / std::max(1.0f, n));
-            const float x = (t.lo + t.hi) / 2 + (static_cast<float>(t.track) - (n - 1) / 2) * step;
-            for (const size_t v : t.verts) vert_x[v] = x;
-            // (where a branch leaves the trunk between its ends: a dot)
-            if (t.verts.size() > 1)
-                for (const size_t v : t.verts)
-                    for (const float y : {verts[v].y0, verts[v].y1})
-                        if (y > t.y0 + 0.5f && y < t.y1 - 0.5f) s.dots.push_back({x, y});
-        }
+        std::ranges::sort(got);
+        return got;
+    };
+    std::vector<float> pin_xs, pin_ys;
+    for (const SchWire& w : s.wires) {
+        const SchPin& a = s.nodes[static_cast<size_t>(w.from)].outs[static_cast<size_t>(w.from_pin)];
+        const SchPin& b = s.nodes[static_cast<size_t>(w.to)].ins[static_cast<size_t>(w.to_pin)];
+        pin_ys.push_back(a.y);
+        if (b.under) pin_xs.push_back(b.x);
+        else pin_ys.push_back(run_at(b, w.to_row).y);
     }
-    std::vector<size_t> next_vert(s.wires.size(), 0);
-    std::vector<std::vector<size_t>> wire_verts(s.wires.size());
-    for (size_t i = 0; i < verts.size(); ++i) wire_verts[verts[i].wire].push_back(i);
-    for (size_t k = 0; k < s.wires.size(); ++k) {
+    const std::vector<float> xs = lines_of(all.x0 - around, all.x1 + around, pin_xs), ys = lines_of(all.y0 - around, all.y1 + around, pin_ys);
+    const int nx = static_cast<int>(xs.size()), ny = static_cast<int>(ys.size());
+    const bool maze = !s.wires.empty() && static_cast<long long>(nx) * ny <= 3'000'000;  // (past that: each wire across and down, as it comes)
+    auto index_of = [](const std::vector<float>& v, float at) {
+        const auto it = std::lower_bound(v.begin(), v.end(), at - 0.005f);
+        return static_cast<int>(it - v.begin());
+    };
+    std::vector<u8> wall, close;
+    std::vector<int> h_net, v_net, h_kept, v_kept;  // the net on the line right of (and under) each crossing; the net a pin's way out keeps
+    std::vector<std::pair<int, int>> x_near, y_near;  // each line's neighbours too near to run beside
+    if (maze) {
+        const size_t cells = static_cast<size_t>(nx) * static_cast<size_t>(ny);
+        wall.assign(cells, 0), close.assign(cells, 0);
+        h_net.assign(cells, -1), v_net.assign(cells, -1), h_kept.assign(cells, -1), v_kept.assign(cells, -1);
+        auto fill = [&](std::vector<u8>& into, const Rect& r) {
+            const int i0 = static_cast<int>(std::upper_bound(xs.begin(), xs.end(), r.x0) - xs.begin()), i1 = static_cast<int>(std::lower_bound(xs.begin(), xs.end(), r.x1) - xs.begin());
+            const int j0 = static_cast<int>(std::upper_bound(ys.begin(), ys.end(), r.y0) - ys.begin()), j1 = static_cast<int>(std::lower_bound(ys.begin(), ys.end(), r.y1) - ys.begin());
+            for (int j = j0; j < j1; ++j)
+                for (int i = i0; i < i1; ++i) into[static_cast<size_t>(j) * static_cast<size_t>(nx) + static_cast<size_t>(i)] = 1;
+        };
+        for (const Rect& r : walls) fill(wall, r), fill(close, {r.x0 - sz, r.y0 - sz, r.x1 + sz, r.y1 + sz});
+        auto nears = [&](const std::vector<float>& v) {
+            std::vector<std::pair<int, int>> got(v.size());
+            for (int i = 0; i < static_cast<int>(v.size()); ++i) {
+                int lo = i, hi = i;
+                while (lo > 0 && v[static_cast<size_t>(i)] - v[static_cast<size_t>(lo - 1)] < apart) --lo;
+                while (hi + 1 < static_cast<int>(v.size()) && v[static_cast<size_t>(hi + 1)] - v[static_cast<size_t>(i)] < apart) ++hi;
+                got[static_cast<size_t>(i)] = {lo, hi};
+            }
+            return got;
+        };
+        x_near = nears(xs), y_near = nears(ys);
+    }
+    auto cell = [&](int ix, int iy) { return static_cast<size_t>(iy) * static_cast<size_t>(nx) + static_cast<size_t>(ix); };
+    // May net `net` run along the line from crossing (ix, iy) right (or
+    // down) to the next: no other net on it, on the same line just before
+    // or after it, or on a line too near beside it.
+    auto free_h = [&](int net, int ix, int iy) {
+        const auto [j0, j1] = y_near[static_cast<size_t>(iy)];
+        for (int j = j0; j <= j1; ++j) {
+            for (int i = std::max(0, ix - 1); i <= std::min(nx - 2, ix + 1); ++i)
+                if (const int o = h_net[cell(i, j)]; o >= 0 && o != net) return false;
+            for (int i = ix; i <= ix + 1; ++i)
+                if (const int o = h_kept[cell(i, j)]; o >= 0 && o != net) return false;
+        }
+        return true;
+    };
+    auto free_v = [&](int net, int ix, int iy) {
+        const auto [i0, i1] = x_near[static_cast<size_t>(ix)];
+        for (int i = i0; i <= i1; ++i) {
+            for (int j = std::max(0, iy - 1); j <= std::min(ny - 2, iy + 1); ++j)
+                if (const int o = v_net[cell(i, j)]; o >= 0 && o != net) return false;
+            for (int j = iy; j <= iy + 1; ++j)
+                if (const int o = v_kept[cell(i, j)]; o >= 0 && o != net) return false;
+        }
+        return true;
+    };
+
+    // Each wire's net (its driver's pin), and where its ends leave their
+    // boxes: the first crossing out of the pin clear of everything.
+    std::map<std::pair<int, int>, int> net_of;
+    struct Net {
+        int root = -1;
+        std::vector<int> tree;        // the crossings its wires are on so far
+        std::map<int, int> parent;    // each one's next towards the driver (-1: the root)
+        std::vector<int> ends;        // where its wires leave the grid for their pins
+    };
+    std::vector<Net> nets;
+    std::vector<int> wire_net(s.wires.size(), -1), wire_end(s.wires.size(), -1);
+    enum { kEast, kWest, kSouth, kNorth };
+    if (maze) {
+        for (size_t k = 0; k < s.wires.size(); ++k) {
+            const SchWire& w = s.wires[k];
+            const SchPin& a = s.nodes[static_cast<size_t>(w.from)].outs[static_cast<size_t>(w.from_pin)];
+            const auto [it, fresh] = net_of.try_emplace({w.from, w.from_pin}, static_cast<int>(nets.size()));
+            if (fresh) {
+                Net net;
+                const int iy = index_of(ys, a.y);
+                for (int ix = static_cast<int>(std::upper_bound(xs.begin(), xs.end(), a.x + 0.01f) - xs.begin()); ix < nx && iy < ny; ++ix)
+                    if (!wall[cell(ix, iy)]) {
+                        net.root = static_cast<int>(cell(ix, iy));
+                        break;
+                    }
+                nets.push_back(std::move(net));
+            }
+            wire_net[k] = it->second;
+            const SchPin& b = s.nodes[static_cast<size_t>(w.to)].ins[static_cast<size_t>(w.to_pin)];
+            const DiagramVec at = run_at(b, w.to_row);
+            if (b.under) {
+                const int ix = index_of(xs, at.x);
+                for (int iy = static_cast<int>(std::upper_bound(ys.begin(), ys.end(), at.y + 0.01f) - ys.begin()); iy < ny && ix < nx; ++iy)
+                    if (!wall[cell(ix, iy)]) {
+                        wire_end[k] = static_cast<int>(cell(ix, iy));
+                        break;
+                    }
+            } else {
+                const int iy = index_of(ys, at.y);
+                for (int ix = static_cast<int>(std::lower_bound(xs.begin(), xs.end(), at.x - 0.01f) - xs.begin()) - 1; ix >= 0 && iy < ny; --ix)
+                    if (!wall[cell(ix, iy)]) {
+                        wire_end[k] = static_cast<int>(cell(ix, iy));
+                        break;
+                    }
+            }
+        }
+        // (a pin's way out is its net's: another may cross it, not run into it)
+        for (size_t k = 0; k < s.wires.size(); ++k) {
+            const SchPin& b = s.nodes[static_cast<size_t>(s.wires[k].to)].ins[static_cast<size_t>(s.wires[k].to_pin)];
+            if (wire_end[k] >= 0) (b.under ? v_kept : h_kept)[static_cast<size_t>(wire_end[k])] = wire_net[k];
+        }
+        for (size_t n = 0; n < nets.size(); ++n)
+            if (nets[n].root >= 0) h_kept[static_cast<size_t>(nets[n].root)] = static_cast<int>(n);
+    }
+
+    // The search: from any crossing of the net's tree to the wire's end,
+    // the cheapest way (its length, a corner and a crossing each costing
+    // more; `strict`: off other nets' lines, else along them at a price).
+    std::vector<float> cost;
+    std::vector<u32> stamp;
+    std::vector<u8> came;  // (the way it was going before each: 4, where it starts)
+    u32 search_id = 0;
+    long long work = 200'000'000;
+    if (maze) cost.assign(wall.size() * 4, 0), stamp.assign(wall.size() * 4, 0), came.assign(wall.size() * 4, 4);
+    const float corner = sz * 2.5f, crossing = sz * 1.2f;
+    auto search = [&](int net, int end, int end_dir, bool strict) -> std::vector<int> {
+        const Net& nt = nets[static_cast<size_t>(net)];
+        ++search_id;
+        using Item = std::pair<float, int>;
+        std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
+        const int ex = end % nx, ey = end / nx;
+        const float root_x = xs[static_cast<size_t>(nt.root % nx)];
+        auto ahead = [&](int c) { return std::fabs(xs[static_cast<size_t>(c % nx)] - xs[static_cast<size_t>(ex)]) + std::fabs(ys[static_cast<size_t>(c / nx)] - ys[static_cast<size_t>(ey)]); };
+        auto start = [&](int c, int dir) {
+            const size_t st = static_cast<size_t>(c) * 4 + static_cast<size_t>(dir);
+            stamp[st] = search_id, cost[st] = 0, came[st] = 4;
+            open.push({ahead(c), static_cast<int>(st)});
+        };
+        if (nt.tree.size() <= 1) {
+            start(nt.root, kEast);  // (out of its pin, to the right)
+        } else {
+            for (const int c : nt.tree)
+                for (int dir = 0; dir < 4; ++dir) start(c, dir);
+        }
+        int found = -1;
+        long long steps = 0;
+        while (!open.empty()) {
+            const auto [f, st] = open.top();
+            open.pop();
+            const int c = st / 4, dir = st % 4;
+            const float so_far = cost[static_cast<size_t>(st)];
+            if (f > so_far + ahead(c) + 0.01f) continue;  // (a better way to it was found since)
+            if (c == end) {
+                found = st;
+                break;
+            }
+            if (++steps > 1'500'000 || --work < 0 || (steps % 8192 == 0 && style.stop.stop_requested())) break;
+            const int ix = c % nx, iy = c / nx;
+            for (int to = 0; to < 4; ++to) {
+                if ((to ^ 1) == dir) continue;  // (not back the way it came)
+                const int jx = ix + (to == kEast ? 1 : to == kWest ? -1 : 0), jy = iy + (to == kSouth ? 1 : to == kNorth ? -1 : 0);
+                if (jx < 0 || jy < 0 || jx >= nx || jy >= ny || wall[cell(jx, jy)]) continue;
+                const bool across = to == kEast || to == kWest;
+                const int lx = std::min(ix, jx), ly = std::min(iy, jy);
+                float step = across ? xs[static_cast<size_t>(lx + 1)] - xs[static_cast<size_t>(lx)] : ys[static_cast<size_t>(ly + 1)] - ys[static_cast<size_t>(ly)];
+                const float len = step;
+                if (close[cell(jx, jy)]) step *= 1.5f;  // (rather not along a box's side)
+                const bool clear = across ? free_h(net, lx, ly) : free_v(net, lx, ly);
+                if (!clear) {
+                    if (strict) continue;
+                    step += sz * 8;
+                }
+                if (to != dir) step += corner;
+                // (another net's line met square: crossed)
+                if (across) {
+                    const int up = jy > 0 ? v_net[cell(jx, jy - 1)] : -1, down = v_net[cell(jx, jy)];
+                    if ((up >= 0 && up != net) || (down >= 0 && down != net)) step += crossing;
+                } else {
+                    const int left = jx > 0 ? h_net[cell(jx - 1, jy)] : -1, right = h_net[cell(jx, jy)];
+                    if ((left >= 0 && left != net) || (right >= 0 && right != net)) step += crossing;
+                    // (a net turns down as soon as it may: its wires share that as their trunk)
+                    step += len * 0.04f * std::min(1.0f, std::fabs(xs[static_cast<size_t>(jx)] - root_x) / (sz * 60));
+                }
+                const int next = static_cast<int>(cell(jx, jy));
+                if (next == end && to != end_dir) step += corner;
+                const size_t ns = static_cast<size_t>(next) * 4 + static_cast<size_t>(to);
+                const float total = so_far + step;
+                if (stamp[ns] == search_id && cost[ns] <= total) continue;
+                stamp[ns] = search_id, cost[ns] = total, came[ns] = static_cast<u8>(dir);
+                open.push({total + ahead(next), static_cast<int>(ns)});
+            }
+        }
+        std::vector<int> path;
+        for (int st = found; st >= 0;) {
+            const int c = st / 4, dir = st % 4, before = came[static_cast<size_t>(st)];
+            path.push_back(c);
+            if (before > 3) break;
+            st = (c - (dir == kEast ? 1 : dir == kWest ? -1 : dir == kSouth ? nx : -nx)) * 4 + before;
+        }
+        std::ranges::reverse(path);
+        return path;
+    };
+    // (Where the search cannot be made, or finds no way: across, down and across, or round under what is between.)
+    auto plain = [&](size_t k) {
         SchWire& w = s.wires[k];
         const SchPin& a = s.nodes[static_cast<size_t>(w.from)].outs[static_cast<size_t>(w.from_pin)];
-        const SchPin& b = s.nodes[static_cast<size_t>(w.to)].ins[static_cast<size_t>(w.to_pin)];
-        if (back[k]) {
-            const float jitter = static_cast<float>(static_cast<int>(k * 7 % 9) - 4) * sz * 0.3f;
-            const float left = b.x - sz * 1.0f - std::fabs(jitter) * 0.5f, right = a.x + sz * 1.0f + std::fabs(jitter) * 0.5f;
-            float under = std::max(a.y, b.y);
-            for (const SchNode& n : s.nodes)
-                if (n.x + n.w >= left && n.x <= right) under = std::max(under, n.y + n.h);
-            under += sz * 0.8f + std::fabs(jitter);
-            w.pts = {{a.x, a.y}, {right, a.y}, {right, under}, {left, under}, {left, b.y}, {b.x, b.y}};
-            s.h = std::max(s.h, under + sz);
-            continue;
+        const SchPin& bp = s.nodes[static_cast<size_t>(w.to)].ins[static_cast<size_t>(w.to_pin)];
+        const DiagramVec b = run_at(bp, w.to_row);
+        if (b.x > a.x + sz * 1.5f && !bp.under) {
+            const float x = (a.x + b.x) / 2;
+            w.pts = {{a.x, a.y}, {x, a.y}, {x, b.y}, b};
+            return;
         }
-        const std::vector<Level>& lv = levels[k];
-        w.pts = {{a.x, a.y}};
-        size_t vi = 0;
-        for (size_t i = 0; i + 1 < lv.size(); ++i) {
-            if (std::fabs(lv[i].y - lv[i + 1].y) < 0.5f) continue;
-            const float x = vi < wire_verts[k].size() ? vert_x[wire_verts[k][vi++]] : (lv[i].x1 + lv[i + 1].x0) / 2;
-            w.pts.push_back({x, lv[i].y});
-            w.pts.push_back({x, lv[i + 1].y});
+        const float left = b.x - sz, right = a.x + sz;
+        float under = std::max(a.y, b.y);
+        for (const SchNode& n : s.nodes)
+            if (n.x + n.w >= std::min(left, right) && n.x <= std::max(left, right)) under = std::max(under, n.y + n.h);
+        under += sz;
+        if (bp.under) w.pts = {{a.x, a.y}, {right, a.y}, {right, under}, {b.x, under}, b};
+        else w.pts = {{a.x, a.y}, {right, a.y}, {right, under}, {left, under}, {left, b.y}, b};
+    };
+    {
+        // The shortest first (those forward before those back), so that the long go round them.
+        std::vector<size_t> order(s.wires.size());
+        std::vector<float> far(s.wires.size(), 0);
+        for (size_t k = 0; k < order.size(); ++k) {
+            order[k] = k;
+            const SchWire& w = s.wires[k];
+            const SchPin& a = s.nodes[static_cast<size_t>(w.from)].outs[static_cast<size_t>(w.from_pin)];
+            const DiagramVec b = run_at(s.nodes[static_cast<size_t>(w.to)].ins[static_cast<size_t>(w.to_pin)], w.to_row);
+            far[k] = std::fabs(b.x - a.x) + std::fabs(b.y - a.y) + (b.x < a.x ? 1e6f : 0);
         }
-        w.pts.push_back({b.x, b.y});
-        (void)next_vert;
+        std::ranges::stable_sort(order, [&](size_t x, size_t y) { return far[x] < far[y]; });
+        for (const size_t k : order) {
+            if (style.stop.stop_requested()) {
+                *why = "stopped";
+                return false;
+            }
+            SchWire& w = s.wires[k];
+            const int n = wire_net[k], end = wire_end[k];
+            if (!maze || n < 0 || end < 0 || nets[static_cast<size_t>(n)].root < 0) {
+                plain(k);
+                continue;
+            }
+            Net& nt = nets[static_cast<size_t>(n)];
+            if (nt.tree.empty()) nt.tree.push_back(nt.root), nt.parent[nt.root] = -1;
+            const SchPin& bp = s.nodes[static_cast<size_t>(w.to)].ins[static_cast<size_t>(w.to_pin)];
+            const int end_dir = bp.under ? kNorth : kEast;
+            std::vector<int> path;
+            if (nt.parent.count(end)) path = {end};
+            if (path.empty()) path = search(n, end, end_dir, true);
+            if (path.empty()) path = search(n, end, end_dir, false);
+            if (path.empty()) {
+                plain(k);
+                continue;
+            }
+            for (size_t i = 1; i < path.size(); ++i) {
+                const int p = path[i - 1], c = path[i];
+                if (p / nx == c / nx) h_net[static_cast<size_t>(std::min(p, c))] = n;
+                else v_net[static_cast<size_t>(std::min(p, c))] = n;
+                if (nt.parent.try_emplace(c, p).second) nt.tree.push_back(c);
+            }
+            nt.ends.push_back(end);
+            // Its points: from its pin, back along the tree to the driver's.
+            const SchPin& a = s.nodes[static_cast<size_t>(w.from)].outs[static_cast<size_t>(w.from_pin)];
+            std::vector<DiagramVec> pts{run_at(bp, w.to_row)};
+            for (int c = end, guard = nx * ny; c >= 0 && guard-- > 0;) {
+                pts.push_back({xs[static_cast<size_t>(c % nx)], ys[static_cast<size_t>(c / nx)]});
+                const auto up = nt.parent.find(c);
+                c = up == nt.parent.end() ? -1 : up->second;
+            }
+            pts.push_back({a.x, a.y});
+            std::ranges::reverse(pts);
+            for (const DiagramVec& q : pts) {  // (its corners only)
+                const size_t m2 = w.pts.size();
+                if (m2 >= 2 && ((std::fabs(w.pts[m2 - 2].x - w.pts[m2 - 1].x) < 0.01f && std::fabs(w.pts[m2 - 1].x - q.x) < 0.01f) ||
+                                (std::fabs(w.pts[m2 - 2].y - w.pts[m2 - 1].y) < 0.01f && std::fabs(w.pts[m2 - 1].y - q.y) < 0.01f)))
+                    w.pts.back() = q;
+                else if (m2 == 0 || std::fabs(w.pts.back().x - q.x) + std::fabs(w.pts.back().y - q.y) > 0.01f)
+                    w.pts.push_back(q);
+            }
+        }
+    }
+    // A dot where a net's wires part: a crossing of its tree three ways or more meet at.
+    for (const Net& nt : nets) {
+        std::map<int, int> ways;
+        for (const auto& [c, p] : nt.parent)
+            if (p >= 0) ++ways[c], ++ways[p];
+        if (!nt.parent.empty()) ++ways[nt.root];
+        std::vector<int> ends = nt.ends;
+        std::ranges::sort(ends);
+        ends.erase(std::unique(ends.begin(), ends.end()), ends.end());
+        for (const int c : ends) ++ways[c];
+        for (const auto& [c, n] : ways)
+            if (n >= 3) s.dots.push_back({xs[static_cast<size_t>(c % nx)], ys[static_cast<size_t>(c / nx)]});
+    }
+
+    // The whole: every box, word and wire, from 0, 0.
+    {
+        Rect box{1e30f, 1e30f, -1e30f, -1e30f};
+        auto take = [&](float x, float y) { box.x0 = std::min(box.x0, x), box.y0 = std::min(box.y0, y), box.x1 = std::max(box.x1, x), box.y1 = std::max(box.y1, y); };
+        for (const SchNode& n : s.nodes) take(n.x - sz * 0.4f, n.y), take(n.x + n.w + sz * 0.6f, n.y + n.h);
+        for (const SchLabel& l : s.labels) {
+            const Rect r = label_box(l);
+            take(r.x0, r.y0), take(r.x1, r.y1 + l.size * 0.2f);
+        }
+        for (const auto& [a, b] : s.ticks) take(a.x, a.y), take(b.x, b.y);
+        for (const SchWire& w : s.wires)
+            for (const DiagramVec& q : w.pts) take(q.x, q.y);
+        if (box.x1 < box.x0) box = {0, 0, 0, 0};
+        const float dx = -box.x0, dy = -box.y0;
+        for (SchNode& n : s.nodes) {
+            n.x += dx, n.y += dy;
+            for (SchPin& p : n.ins) p.x += dx, p.y += dy;
+            for (SchPin& p : n.outs) p.x += dx, p.y += dy;
+        }
+        for (SchLabel& l : s.labels) l.x += dx, l.y += dy;
+        for (auto& [a, b] : s.ticks) a.x += dx, a.y += dy, b.x += dx, b.y += dy;
+        for (SchWire& w : s.wires)
+            for (DiagramVec& q : w.pts) q.x += dx, q.y += dy;
+        for (DiagramVec& q : s.dots) q.x += dx, q.y += dy;
+        s.w = box.x1 - box.x0, s.h = box.y1 - box.y0;
     }
     const size_t stubbed = static_cast<size_t>(std::ranges::count_if(s.stubs, [](const SchStub& st) { return !st.value && !st.out; }));
     if (stubbed) s.note = std::to_string(stubbed) + (stubbed == 1 ? " pin" : " pins") + " of clocks, resets and nets of many loads shown as stubs";
@@ -511,36 +873,22 @@ void schematic_draw(const Schematic& s, const DiagramStyle& style, int lit, Draw
         dot.ellipse(X(p.x), Y(p.y), line * 2.2f, line * 2.2f);
         d.shape(std::move(dot), wire, {});
     }
-    std::map<std::pair<int, int>, int> labels_at;  // (several words at a pin: one above the other)
-    // Wires under the symbols; a bus thicker, its width and part said by it.
+    // Wires under the symbols; a bus thicker.
     for (const SchWire& w : s.wires) {
         if (w.pts.size() < 2) continue;
         RasterPath path;
         path.move_to(X(w.pts[0].x), Y(w.pts[0].y));
         for (size_t k = 1; k < w.pts.size(); ++k) path.line_to(X(w.pts[k].x), Y(w.pts[k].y));
         d.shape(std::move(path), {}, wire, w.width > 1 ? line * 2.4f : line, {}, RasterStroke::kButt);
-        std::string label = !w.slice.empty() ? w.slice : w.width > 1 ? std::to_string(w.width) : std::string();
-        if (label.empty()) continue;
-        const DiagramVec end = w.pts.back();
-        const int nth = labels_at[{w.to, w.to_pin}]++;
-        d.text(label, X(end.x) - sz * 0.3f, Y(end.y) - sz * 0.3f - static_cast<float>(nth) * small, small * 0.9f, word, font, 2);
     }
-    // Stubs: a short line from the pin and the net's name.
-    for (const SchStub& st : s.stubs) {
-        const SchNode& n = s.nodes[static_cast<size_t>(st.node)];
-        const SchPin& p = st.out ? n.outs[static_cast<size_t>(st.pin)] : n.ins[static_cast<size_t>(st.pin)];
-        const float dir = st.out ? 1.f : -1.f, len = sz * 1.2f;
-        const int nth = labels_at[{st.out ? -1 - st.node : st.node, st.pin}]++;  // (several at a pin: one above another)
-        if (nth > 0) {
-            d.text(st.net, X(p.x) + dir * (len + sz * 0.2f), Y(p.y) + sz * 0.3f - static_cast<float>(nth) * small * 1.1f, small, st.value ? muted : word, font, st.out ? 0 : 2);
-            continue;
-        }
+    // Stubs: a short line from the pin. The words at the pins: a stub's net, a bus's width and part.
+    for (const auto& [a, b] : s.ticks) {
         RasterPath path;
-        path.move_to(X(p.x), Y(p.y));
-        path.line_to(X(p.x) + dir * len, Y(p.y));
+        path.move_to(X(a.x), Y(a.y));
+        path.line_to(X(b.x), Y(b.y));
         d.shape(std::move(path), {}, wire, line);
-        d.text(st.net, X(p.x) + dir * (len + sz * 0.2f), Y(p.y) + sz * 0.3f, small, st.value ? muted : word, font, st.out ? 0 : 2);
     }
+    for (const SchLabel& l : s.labels) d.text(l.text, X(l.x), Y(l.y), l.size, l.value ? muted : word, font, l.align);
 
     for (size_t i = 0; i < s.nodes.size(); ++i) {
         const SchNode& n = s.nodes[i];
@@ -557,6 +905,15 @@ void schematic_draw(const Schematic& s, const DiagramStyle& style, int lit, Draw
                 p.close();
                 break;
             case SchNode::kOr: case SchNode::kXor:
+                // (each pin's wire on to the curve of its back)
+                for (const SchPin& pin : n.ins)
+                    for (u32 r = 0; r < pin.rows; ++r) {
+                        const float py = Y(pin.y) + (static_cast<float>(r) - static_cast<float>(pin.rows - 1) / 2) * pin.step, t = std::clamp((py - y) / h, 0.0f, 1.0f);
+                        RasterPath in;
+                        in.move_to(X(pin.x), py);
+                        in.line_to(X(pin.x) + 2 * t * (1 - t) * w * 0.3f + line, py);
+                        d.shape(std::move(in), {}, wire, pin.width > 1 ? line * 2.4f : line, {}, RasterStroke::kButt);
+                    }
                 p.move_to(x, y);
                 p.quad_to(x + w * 0.65f, y, x + w, y + h / 2);
                 p.quad_to(x + w * 0.65f, y + h, x, y + h);
@@ -626,8 +983,11 @@ void schematic_draw(const Schematic& s, const DiagramStyle& style, int lit, Draw
                 break;
             case SchNode::kMux: {
                 const float lbl = font.ascent(small) * 0.35f;
-                for (size_t k = 0; k + 1 < n.ins.size(); ++k)  // (each input's select value)
-                    d.text(n.ins.size() == 3 ? std::to_string(k) : n.ins[k].name, x + sz * 0.25f, Y(n.ins[k].y) + lbl, small * 0.85f, muted, font);
+                const bool two = n.ins.size() == 3 && n.type != "$pmux";
+                for (size_t k = 0; k < n.ins.size(); ++k) {  // (each input's select value; a select at the side by its name)
+                    if (n.ins[k].under) continue;
+                    d.text(two && k < 2 ? std::to_string(k) : n.ins[k].name, x + sz * 0.25f, Y(n.ins[k].y) + lbl, small * 0.85f, muted, font);
+                }
                 break;
             }
             case SchNode::kFlop: {
