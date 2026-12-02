@@ -5095,7 +5095,11 @@ The tab shows one module, left to right:
   <<), and a submodule as a box with its module, parameters, instance and
   pins;
 - wires from the pin that drives a net to each pin it drives, a bus
-  thicker with its width, and a part of one with its bits (`[7:4]`);
+  thicker with its width, and a part of one with its bits (`[7:4]`),
+  leaving the bus at a ripper: the corner where it turns off the bus cut
+  at 45 degrees, the bus's width before it and the part's after (where
+  the part runs on straight to its pin, it narrows where it parts from
+  the bus);
 - a constant as its value at the pin it drives (`8'h55`);
 - clocks, resets and nets that drive more than 16 pins as a stub with the
   net's name at each pin, not wired.
@@ -5117,6 +5121,22 @@ down without it.) The picture moves and zooms as a picture's tab does.
 | `h` `j` `k` `l` | choose the cell or port that way |
 | Enter | on a submodule: its own schematic; Backspace comes back out |
 | `gd` | the chosen one's place in the source |
+| `v` | the gate view, or back to the RTL view |
+| `+` | (gate view) the cone one level deeper |
+| `>` | (gate view) what drives the chosen cell, added to the cone |
+
+The **gate view** (`v`) is the same module after yosys's `synth`, made
+the first time it is asked for (the hierarchy kept, so Enter and
+Backspace work as before): its gates (AND, NAND, OR, XOR, NOT,
+multiplexers) and flip-flops. A module synthesised is too large to read
+whole, so it opens as a cone: the cells within two levels of what drives
+the chosen port or cell's nets (with nothing chosen, the module's
+outputs). A pin fed from a cell outside the cone shows a stub with the
+net's name and an ellipsis. `+` takes the cone a level deeper, and `>`
+adds what drives the chosen cell; the cone is laid out again each time.
+The bottom line says how many of the module's cells it shows, and what
+it is drawn back from. Going into a submodule opens a cone of its own,
+back from its outputs.
 
 **Show the design hierarchy** lists the design from each top (a module
 no other instantiates) down through its instances, `instance : module`,

@@ -56,6 +56,14 @@ struct SchWire {
     u32 width = 1;
     std::string slice;  // the bits of the driver's pin it takes, where not all of them ("[7:4]")
     std::vector<DiagramVec> pts;  // laid out
+    // A part of a bus leaves it at a ripper: a corner cut at 45 degrees
+    // where the wire turns off the bus (or off its driver's pin, where it is
+    // the bus's only wire). pts[ripper] to pts[ripper + 1] is that cut: the
+    // bus's width before it, the part's after (-1: none). Where the part
+    // goes on straight from the bus to its pin, the two are the one point
+    // where it narrows.
+    int ripper = -1;
+    u32 bus = 0;  // (the bus's width: its driver's pin's)
 };
 
 struct SchStub {
@@ -78,6 +86,10 @@ struct SchLabel {
 
 struct SchOptions {
     u32 stub_fanout = 16;  // a net that drives more pins than this is drawn as stubs
+    // Only these of the module's cells (by their index; null: all), as a
+    // gate view's cone: the ports wired to them, and at a pin fed from a
+    // cell left out, a stub with the net's name and an ellipsis.
+    const std::vector<bool>* cells = nullptr;
 };
 
 struct Schematic {
@@ -91,6 +103,13 @@ struct Schematic {
     float w = 0, h = 0;
     std::string note;  // (what could not be shown as it is, said beside it)
 };
+
+// A gate view's cone: the cells of the module within `depth` levels of
+// fan-in back from the bits `roots` (the cells driving them are the
+// first level).
+std::vector<bool> schematic_cone(const NlModule& m, const std::vector<i64>& roots, u32 depth);
+// One level more of a cone behind one of its cells: what drives its inputs.
+void schematic_cone_behind(const NlModule& m, size_t cell, std::vector<bool>* cone);
 
 // The module as nodes and wires, laid out for a style (its font and size).
 // False with *why when it is too large to lay out, or asked to stop.

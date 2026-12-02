@@ -50,12 +50,21 @@ struct SchView {
     bool fsm_mode = false;
     std::vector<Fsm> fsms;
     int fsm = -1, state = -1;
+    // (the gate view, v: yosys's synth of the same sources, made once; the
+    // module shown as a cone back from `roots`, `cone` its cells)
+    bool gate = false;
+    std::shared_ptr<const Netlist> gate_nl;
+    std::vector<std::string> root_names;  // (what the cone is drawn back from, by name: the ports or nets chosen in the RTL view)
+    std::vector<i64> roots;
+    std::vector<bool> cone;
+    u32 depth = 2;
 };
 
 struct App::SchUi {
     struct Done {
         u64 doc = 0;
         bool painted = false;  // (else a netlist)
+        bool gate = false;     // (a gate netlist)
         std::shared_ptr<const Netlist> nl;
         std::shared_ptr<const Schematic> sch;
         std::vector<u8> rgba;
@@ -136,15 +145,25 @@ void App::schematic_open(bool fsm) {
     tab_show(pane_->tab + 1);
     dirty_ = true;
 
-    // yosys, on a thread: its front end asked about once, then the netlist.
-    const u64 id = d->id;
+    schematic_make(d->id, *v, fsm ? 1 : 0);
+}
+
+// yosys, on a thread: its front end asked about once, then the netlist
+// (mode 0 the RTL view's, 1 for the state machines, 2 the gate view's).
+void App::schematic_make(u64 id, const SchView& v, int mode) {
     std::shared_ptr<SchUi> keep = schui_;
     ++schui_->busy;
-    const std::string root = v->root, top = v->top;
-    const std::vector<std::string> files = v->files, incdirs = v->incdirs, defines = v->defines;
-    schui_->threads.emplace_back([keep, id, root, top, files, incdirs, defines, fsm](std::stop_token stop) {
+    const std::string root = v.root;
+    std::string top = v.top;
+    if (top.empty() && v.nl)  // (the gate view: the top the RTL view's yosys found)
+        for (const NlModule& m : v.nl->modules)
+            if (m.top) top = m.name;
+    const std::vector<std::string> files = v.files, incdirs = v.incdirs, defines = v.defines;
+    const bool fsm = mode == 1, gate = mode == 2;
+    schui_->threads.emplace_back([keep, id, root, top, files, incdirs, defines, fsm, gate](std::stop_token stop) {
         SchUi::Done r;
         r.doc = id;
+        r.gate = gate;
         auto run = [&](const std::vector<std::string>& argv, std::string* out, std::string* err) {
             EngineSpec spec;
             spec.argv = argv;
@@ -204,7 +223,8 @@ void App::schematic_open(bool fsm) {
             }
             script += top.empty() ? "hierarchy -check -auto-top; " : "hierarchy -check -top " + yq(top) + "; ";
             // (the state machines: found before opt merges their registers' enables and resets, which hides them)
-            script += fsm ? "proc; opt_clean; fsm_detect; fsm_extract; write_json -compat-int" : "proc; opt -purge; write_json -compat-int";
+            if (gate) script += "synth" + (top.empty() ? std::string(" -auto-top") : " -top " + yq(top)) + "; write_json -compat-int";  // (synth keeps the hierarchy)
+            else script += fsm ? "proc; opt_clean; fsm_detect; fsm_extract; write_json -compat-int" : "proc; opt -purge; write_json -compat-int";
             std::string out, err;
             const EngineExit ex = run({"yosys", "-q", "-p", script}, &out, &err);
             if (!ex.started) {
@@ -234,13 +254,19 @@ void App::schematic_open(bool fsm) {
 namespace {
 
 // The module a view shows: the one gone into last, else the top.
+// (In the gate view, the gate netlist's: the same module there, else its top.)
 const NlModule* shown_module(const SchView& v) {
-    if (!v.nl) return nullptr;
-    if (!v.stack.empty()) return v.nl->find(v.stack.back());
-    for (const NlModule& m : v.nl->modules)
+    const std::shared_ptr<const Netlist>& nl = v.gate ? v.gate_nl : v.nl;
+    if (!nl) return nullptr;
+    if (!v.stack.empty())
+        if (const NlModule* m = nl->find(v.stack.back()); m || !v.gate) return m;
+    for (const NlModule& m : nl->modules)
         if (m.top) return &m;
-    return v.nl->modules.empty() ? nullptr : &v.nl->modules.front();
+    return nl->modules.empty() ? nullptr : &nl->modules.front();
 }
+
+// The words before a module's name in its tab's title.
+const char* title_of(const SchView& v) { return v.gate ? "Gates: " : "Schematic: "; }
 
 }  // namespace
 
@@ -262,6 +288,16 @@ void App::schematic_done() {
             if (!r.why.empty()) {
                 v.message = r.why;
                 notify(r.why, 2);
+                continue;
+            }
+            if (r.gate) {  // the gate view's netlist: the module shown as a cone in it
+                v.gate_nl = std::move(r.nl);
+                v.gate = true;
+                v.lit = -1;
+                schematic_cone(v, true);
+                if (const NlModule* m = shown_module(v)) d->title = title_of(v) + m->shown;
+                ++schui_->busy;
+                schematic_paint(d->id, v, true);
                 continue;
             }
             v.nl = std::move(r.nl);
@@ -364,6 +400,14 @@ void App::schematic_done() {
         picture_made(v.picture, r.rgba.data(), r.w, r.h, true);  // (painted over the theme's background)
         if (d->image) ImageTabs::repoint(*d->image, v.picture);
         v.message = v.sch && !v.sch->note.empty() ? v.sch->note : std::string();
+        if (v.gate)
+            if (const NlModule* m = shown_module(v)) {
+                const size_t in = static_cast<size_t>(std::ranges::count(v.cone, true));
+                std::string from;
+                for (const std::string& n : v.root_names) from += (from.empty() ? "" : ", ") + n;
+                v.message = "Gates: " + std::to_string(in) + " of " + std::to_string(m->cells.size()) + " cells, back from " + (from.empty() ? std::string("its outputs") : from) +
+                            (v.message.empty() ? "" : " \xC2\xB7 " + v.message);
+            }
         pictures_unmade([&](const std::string& n) { return !n.starts_with("schematic:" + std::to_string(d->id) + ":") || n == v.picture; });
     }
     dirty_ = true;
@@ -406,8 +450,9 @@ void App::schematic_paint(u64 id, SchView& v, bool relayout) {
     const float size = lk.font->px() / std::max(1.0f, lk.density);
     const float density = std::max(1.0f, lk.density);
     const std::vector<FontFile> fallbacks = font_fallbacks();
-    std::shared_ptr<const Netlist> nl = v.nl;
+    std::shared_ptr<const Netlist> nl = v.gate ? v.gate_nl : v.nl;
     std::shared_ptr<const Schematic> had = relayout ? nullptr : v.sch;
+    std::vector<bool> cone = v.gate ? v.cone : std::vector<bool>{};
     const std::string module = m->name;
     const int lit = v.lit;
     // (a state machine: drawn as its Mermaid state diagram, the chosen state lit)
@@ -420,7 +465,7 @@ void App::schematic_paint(u64 id, SchView& v, bool relayout) {
         };
         mermaid = fsm_mermaid(v.fsms[static_cast<size_t>(v.fsm)], v.state, hex(pal.tone(kMdAccent, 0.3f)), hex(pal.of(kMdAccent)));
     }
-    ui->threads.emplace_back([ui, id, nl, had, module, lit, gen, pal, font_path, font_index, size, density, fallbacks, mermaid](std::stop_token stop) {
+    ui->threads.emplace_back([ui, id, nl, had, module, lit, gen, pal, font_path, font_index, size, density, fallbacks, mermaid, cone](std::stop_token stop) {
         SchUi::Done r;
         r.doc = id, r.painted = true, r.gen = gen;
         DiagramFont font;
@@ -441,7 +486,6 @@ void App::schematic_paint(u64 id, SchView& v, bool relayout) {
                 const float scale = std::min({density, 4096 / std::max(1.0f, dr.w), 4096 / std::max(1.0f, dr.h)});
                 RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
                 diagram_paint(dr, scale, font, &img);
-            over_background(img, pal);
                 over_background(img, pal);
                 r.w = img.w(), r.h = img.h();
                 r.rgba = std::move(img.pixels());
@@ -455,8 +499,10 @@ void App::schematic_paint(u64 id, SchView& v, bool relayout) {
             auto s = std::make_shared<Schematic>();
             const NlModule* mod = nl->find(module);
             std::string why;
+            SchOptions opt;
+            if (!cone.empty()) opt.cells = &cone;
             if (!mod) r.why = "No module " + module + " in the netlist";
-            else if (!schematic_build(*nl, *mod, SchOptions{}, st, s.get(), &why)) r.why = why.empty() ? std::string("It could not be laid out") : why;
+            else if (!schematic_build(*nl, *mod, opt, st, s.get(), &why)) r.why = why.empty() ? std::string("It could not be laid out") : why;
             else sch = std::move(s);
         }
         if (sch) {
@@ -466,6 +512,7 @@ void App::schematic_paint(u64 id, SchView& v, bool relayout) {
             const float scale = std::min({density, 4096 / std::max(1.0f, dr.w), 4096 / std::max(1.0f, dr.h)});
             RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
             diagram_paint(dr, scale, font, &img);
+            over_background(img, pal);
             r.w = img.w(), r.h = img.h();
             r.rgba = std::move(img.pixels());
             r.sch = std::move(sch);
@@ -492,7 +539,8 @@ bool App::schematic_key(const SDL_KeyboardEvent& k) {
     auto into = [&](const std::string& module) {
         v.stack.push_back(module);
         v.lit = -1;
-        if (const NlModule* m = shown_module(v)) d->title = "Schematic: " + m->shown;
+        if (v.gate) v.root_names.clear(), v.depth = 2, schematic_cone(v, true);  // (a cone of its own, back from its outputs)
+        if (const NlModule* m = shown_module(v)) d->title = title_of(v) + m->shown;
         ++schui_->busy;
         schematic_paint(d->id, v, true);
     };
@@ -585,7 +633,8 @@ bool App::schematic_key(const SDL_KeyboardEvent& k) {
             if (v.stack.size() <= 1) return true;
             v.stack.pop_back();
             v.lit = -1;
-            if (const NlModule* m = shown_module(v)) d->title = "Schematic: " + m->shown;
+            if (v.gate) v.root_names.clear(), v.depth = 2, schematic_cone(v, true);
+            if (const NlModule* m = shown_module(v)) d->title = title_of(v) + m->shown;
             ++schui_->busy;
             schematic_paint(d->id, v, true);
             return true;
@@ -593,9 +642,100 @@ bool App::schematic_key(const SDL_KeyboardEvent& k) {
             if (shift) return false;
             notify("The netlist is made again when the schematic is shown again (Show the schematic)", 0);
             return true;
+        case SDLK_V: {  // the gate view, a cone back from what is chosen; or back to the RTL view
+            if (shift || v.making) return !shift;
+            if (v.gate) {
+                v.gate = false;
+                v.lit = -1;
+                if (const NlModule* m = shown_module(v)) d->title = title_of(v) + m->shown;
+                ++schui_->busy;
+                schematic_paint(d->id, v, true);
+                return true;
+            }
+            v.root_names.clear();
+            v.depth = 2;
+            if (v.sch && v.lit >= 0)
+                if (const NlModule* m = shown_module(v)) {
+                    const SchNode& n = v.sch->nodes[static_cast<size_t>(v.lit)];
+                    if (n.sym == SchNode::kPort) {
+                        v.root_names.push_back(n.name);
+                    } else if (n.index >= 0 && static_cast<size_t>(n.index) < m->cells.size()) {
+                        for (const NlConn& c : m->cells[static_cast<size_t>(n.index)].conns)
+                            if (c.dir == NlDir::kOut && !c.bits.empty())
+                                if (const NlNet* net = m->net_of(c.bits[0]); net && !net->hidden) v.root_names.push_back(net->name);
+                    }
+                }
+            if (!v.gate_nl) {
+                v.making = true;
+                v.message = "Making the gate netlist with yosys\xE2\x80\xA6";
+                notify(v.message, 0);
+                schematic_make(d->id, v, 2);
+                return true;
+            }
+            v.gate = true;
+            v.lit = -1;
+            schematic_cone(v, true);
+            if (const NlModule* m = shown_module(v)) d->title = title_of(v) + m->shown;
+            ++schui_->busy;
+            schematic_paint(d->id, v, true);
+            return true;
+        }
+        case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS:  // (the gate view: its cone one level deeper)
+            if (!v.gate || (k.key == SDLK_EQUALS && !shift)) return false;
+            ++v.depth;
+            schematic_cone(v, true);
+            ++schui_->busy;
+            schematic_paint(d->id, v, true);
+            return true;
+        case SDLK_PERIOD: case SDLK_GREATER: {  // (the gate view: what drives the chosen cell's inputs, added)
+            if (!v.gate || (k.key == SDLK_PERIOD && !shift)) return false;
+            const NlModule* m = shown_module(v);
+            if (!m || !v.sch || v.lit < 0) return true;
+            const SchNode& n = v.sch->nodes[static_cast<size_t>(v.lit)];
+            if (n.sym == SchNode::kPort || n.index < 0) return true;
+            const size_t before = static_cast<size_t>(std::ranges::count(v.cone, true));
+            schematic_cone_behind(*m, static_cast<size_t>(n.index), &v.cone);
+            if (static_cast<size_t>(std::ranges::count(v.cone, true)) == before) {
+                notify("Nothing more drives it in this module", 0);
+                return true;
+            }
+            v.lit = -1;
+            ++schui_->busy;
+            schematic_paint(d->id, v, true);
+            return true;
+        }
         default: break;
     }
     return false;
+}
+
+void App::schematic_cone(SchView& v, bool fresh) {
+    const NlModule* m = shown_module(v);
+    if (!m || !v.gate) return;
+    if (!fresh && v.cone.size() == m->cells.size()) return;
+    v.roots.clear();
+    for (const std::string& name : v.root_names) {
+        const auto port = std::ranges::find_if(m->ports, [&](const NlPort& p) { return p.name == name; });
+        if (port != m->ports.end()) {
+            v.roots.insert(v.roots.end(), port->bits.begin(), port->bits.end());
+            continue;
+        }
+        for (const NlNet& net : m->nets)
+            if (net.name == name) {
+                v.roots.insert(v.roots.end(), net.bits.begin(), net.bits.end());
+                break;
+            }
+    }
+    if (v.roots.empty()) {  // (none of those in the gates: back from the module's outputs)
+        v.root_names.clear();
+        for (const NlPort& p : m->ports)
+            if (p.dir != NlDir::kIn) v.roots.insert(v.roots.end(), p.bits.begin(), p.bits.end());
+    }
+    v.cone = ::blit::schematic_cone(*m, v.roots, v.depth);
+    if (std::ranges::none_of(v.cone, [](bool b) { return b; }) && !v.root_names.empty()) {  // (an input chosen: no cell drives it)
+        v.root_names.clear();
+        schematic_cone(v, true);
+    }
 }
 
 bool App::schematic_idle() const { return !schui_ || schui_->busy == 0; }
@@ -613,7 +753,7 @@ std::string App::schematic_dump() {
     if (!v.sch) return "schematic: " + (v.message.empty() ? std::string("none yet") : v.message);
     std::string out = ::blit::schematic_dump(*v.sch);
     out += "\nlit " + (v.lit < 0 ? std::string("none") : (v.sch->nodes[static_cast<size_t>(v.lit)].name.empty() ? v.sch->nodes[static_cast<size_t>(v.lit)].label : v.sch->nodes[static_cast<size_t>(v.lit)].name));
-    out += " | stack " + std::to_string(v.stack.size()) + (v.message.empty() ? "" : " | " + v.message);
+    out += " | stack " + std::to_string(v.stack.size()) + (v.gate ? " | gates" : "") + (v.message.empty() ? "" : " | " + v.message);
     return out;
 }
 

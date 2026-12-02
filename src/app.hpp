@@ -453,6 +453,8 @@ private:
     bool schematic_idle() const;                   // (tests) nothing being made
     std::string schematic_dump();                  // (tests) the tab in front's schematic
     void schematic_paint(u64 doc, SchView& v, bool relayout);  // (its module laid out again or not, painted on a thread)
+    void schematic_make(u64 doc, const SchView& v, int mode);  // (yosys on a thread: 0 RTL, 1 state machines, 2 gates)
+    void schematic_cone(SchView& v, bool fresh);                // (the gate view's cone of the module shown, made again from its roots when fresh)
     std::shared_ptr<ImageView> picture_view(const std::string& name);  // a picture tab's view of a picture made in memory
     struct SchUi;
     std::shared_ptr<SchUi> schui_;

@@ -61,8 +61,8 @@ def test_schematic(t):
     t.init(INIT)
     p = t.path("s")
     got = run(t, "workdir:%s;command:Show the schematic;schematicwait;frame;schematicwait;schematicdump;tabsdump" % p, p + "/top.sv", cwd=p)
-    t.check("the file's module, its ports, the submodule as a box with its pins, a part of a bus", all(w in got for w in (
-        "schematic top:", "in go go", "out odd odd", "u_cnt (clk en rst -> q:4)", "wire u_cnt.q -> odd.odd n [0]", "Schematic: top")) and re.search(r"sub counter( #\(W=4\))? u_cnt", got) is not None, True)
+    t.check("the file's module, its ports, the submodule as a box with its pins, a part of a bus leaving it at a ripper", all(w in got for w in (
+        "schematic top:", "in go go", "out odd odd", "u_cnt (clk en rst -> q:4)", "wire u_cnt.q -> odd.odd n [0] ripper", "Schematic: top")) and re.search(r"sub counter( #\(W=4\))? u_cnt", got) is not None, True)
     got = run(t, "workdir:%s;command:Show the schematic;schematicwait;frame;schematicwait;key:l;schematicwait;key:l;schematicwait;key:Return;schematicwait;frame;schematicdump;key:BackSpace;schematicwait;schematicdump" % p,
               p + "/top.sv", cwd=p)
     t.check("into the submodule with Enter, and back out with Backspace", (re.search(r"schematic counter( #\(W=4\))?:", got) is not None) and got.rstrip().endswith("| stack 1"), True)
@@ -110,6 +110,23 @@ def test_state_machine(t):
         t.check("the state machine: " + what, what in got, True)
     got = run(t, "workdir:%s;command:Show the state machines;schematicwait;frame;schematicwait;key:j;key:j;schematicwait;key:Return;frame;statusdump" % p, p + "/uart_rx.sv", cwd=p)
     t.check("j j from IDLE is START (yosys's order: IDLE BITS START STOP); Enter: its case item", "Ln 14, Col 13" in got.split(" ;; ")[-1], True)
+
+
+
+def test_gate_cone(t):
+    import shutil
+    if not shutil.which("yosys"):
+        t.skip("yosys is not installed here")
+    t.write("u/uart_rx.sv", UART)
+    t.init(INIT)
+    p = t.path("u")
+    start = "workdir:%s;command:Show the schematic;schematicwait;frame;schematicwait;key:v;schematicwait;frame;schematicwait;schematicdump" % p
+    got = run(t, start + ";key:shift+=;schematicwait;frame;schematicdump;key:v;schematicwait;frame;schematicdump;tabsdump", p + "/uart_rx.sv", cwd=p)
+    cones = [(int(a), int(b)) for a, b in re.findall(r"Gates: (\d+) of (\d+) cells, back from its outputs", got)]
+    t.check("v: the gate view, a cone of its cells back from the outputs", len(cones) >= 2 and 0 < cones[0][0] < cones[0][1] and "| gates" in got, True)
+    t.check("+: a level deeper, more of its cells", len(cones) >= 2 and cones[1][0] > cones[0][0], True)
+    t.check("a pin fed from a cell out of the cone: a stub with an ellipsis", "\u2026" in got, True)
+    t.check("v again: back to the RTL view", got.split(" ;; ")[-2].count("| gates") == 0 and "Schematic: uart_rx" in got.split(" ;; ")[-1], True)
 
 
 def test_structure(t):

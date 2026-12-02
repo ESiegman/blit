@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <map>
 #include <queue>
+#include <set>
 
 namespace blit {
 
@@ -102,6 +103,50 @@ std::string range(size_t lo, size_t hi) { return hi == lo ? "[" + std::to_string
 
 }  // namespace
 
+namespace {
+
+// Each bit's driving cell in a module.
+std::map<i64, size_t> cell_drivers(const NlModule& m) {
+    std::map<i64, size_t> drv;
+    for (size_t i = 0; i < m.cells.size(); ++i)
+        for (const NlConn& c : m.cells[i].conns)
+            if (c.dir == NlDir::kOut)
+                for (const i64 b : c.bits)
+                    if (b >= 0) drv[b] = i;
+    return drv;
+}
+
+}  // namespace
+
+std::vector<bool> schematic_cone(const NlModule& m, const std::vector<i64>& roots, u32 depth) {
+    const std::map<i64, size_t> drv = cell_drivers(m);
+    std::vector<bool> in(m.cells.size(), false);
+    std::vector<i64> bits = roots;
+    for (u32 level = 0; level < depth && !bits.empty(); ++level) {
+        std::vector<i64> next;
+        for (const i64 b : bits) {
+            const auto it = drv.find(b);
+            if (it == drv.end() || in[it->second]) continue;
+            in[it->second] = true;
+            for (const NlConn& c : m.cells[it->second].conns)
+                if (c.dir != NlDir::kOut) next.insert(next.end(), c.bits.begin(), c.bits.end());
+        }
+        bits = std::move(next);
+    }
+    return in;
+}
+
+void schematic_cone_behind(const NlModule& m, size_t cell, std::vector<bool>* cone) {
+    if (cell >= m.cells.size()) return;
+    cone->resize(m.cells.size(), false);
+    (*cone)[cell] = true;
+    const std::map<i64, size_t> drv = cell_drivers(m);
+    for (const NlConn& c : m.cells[cell].conns)
+        if (c.dir != NlDir::kOut)
+            for (const i64 b : c.bits)
+                if (const auto it = drv.find(b); it != drv.end()) (*cone)[it->second] = true;
+}
+
 bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt, const DiagramStyle& style, Schematic* out, std::string* why) {
     Schematic& s = *out;
     s = Schematic{};
@@ -123,9 +168,21 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
         std::string pin_name;
     };
     std::vector<Load> loads;
+    // (a cone: the bits its cells take and drive; those driven by the cells left out)
+    const std::vector<bool>* only = opt.cells && opt.cells->size() == m.cells.size() ? opt.cells : nullptr;
+    std::set<i64> kept_in, kept_out, cut;
+    if (only)
+        for (size_t i = 0; i < m.cells.size(); ++i)
+            for (const NlConn& c : m.cells[i].conns)
+                for (const i64 b : c.bits) {
+                    if (b < 0) continue;
+                    if (c.dir == NlDir::kOut) ((*only)[i] ? kept_out : cut).insert(b);
+                    else if ((*only)[i]) kept_in.insert(b);
+                }
 
     for (size_t i = 0; i < m.ports.size(); ++i) {
         const NlPort& p = m.ports[i];
+        if (only && !std::ranges::any_of(p.bits, [&](i64 b) { return p.dir == NlDir::kOut ? kept_out.contains(b) : kept_in.contains(b); })) continue;
         SchNode n;
         n.kind = p.dir == NlDir::kIn ? SchNode::kIn : p.dir == NlDir::kOut ? SchNode::kOut : SchNode::kInOut;
         n.sym = SchNode::kPort;
@@ -145,6 +202,7 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
         if (p.dir != NlDir::kIn) loads.push_back({me, 0, &m.ports[i].bits, p.name});
     }
     for (size_t i = 0; i < m.cells.size(); ++i) {
+        if (only && !(*only)[i]) continue;
         const NlCell& c = m.cells[i];
         SchNode n;
         n.index = static_cast<i64>(i);
@@ -212,6 +270,17 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
                 std::vector<i64> run;
                 while (j < bits.size() && bits[j] < 0) run.push_back(bits[j++]);
                 s.stubs.push_back({ld.node, ld.pin, false, const_text(run) + (run.size() != bits.size() ? " \xE2\x86\x92 " + part(ld.node, i, j - 1) : std::string()), true, runs++});
+                i = j;
+                continue;
+            }
+            if (cut.contains(bits[i]) && !driver.contains(bits[i])) {  // (from a cell out of the cone: the net's name, and more behind it)
+                size_t j = i;
+                while (j < bits.size() && bits[j] >= 0 && cut.contains(bits[j]) && !driver.contains(bits[j])) ++j;
+                const NlNet* net = m.net_of(bits[i]);
+                std::string name = net && !net->hidden ? net->name : net ? net->name : std::string("net");
+                if (name.starts_with('$')) name = "\xE2\x80\xA6";
+                else name += " \xE2\x80\xA6";
+                s.stubs.push_back({ld.node, ld.pin, false, name, false, runs++});
                 i = j;
                 continue;
             }
@@ -810,6 +879,84 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
             }
         }
     }
+    // Rippers: each part of a bus cut off at the corner where it turns off
+    // the bus, the first crossing (from its pin back) that more than its own
+    // wire goes through, or where nothing else goes with it, its first
+    // corner past its driver's pin.
+    if (maze) {
+        std::vector<std::map<int, int>> through(nets.size());  // (each crossing: how many wires' ends are past it)
+        for (size_t k = 0; k < s.wires.size(); ++k) {
+            const int n = wire_net[k];
+            if (n < 0 || wire_end[k] < 0 || s.wires[k].pts.empty()) continue;
+            const Net& nt = nets[static_cast<size_t>(n)];
+            for (int c = wire_end[k], guard = nx * ny; c >= 0 && guard-- > 0;) {
+                ++through[static_cast<size_t>(n)][c];
+                const auto up = nt.parent.find(c);
+                c = up == nt.parent.end() ? -1 : up->second;
+            }
+        }
+        for (size_t k = 0; k < s.wires.size(); ++k) {
+            SchWire& w = s.wires[k];
+            w.bus = s.nodes[static_cast<size_t>(w.from)].outs[static_cast<size_t>(w.from_pin)].width;
+            const int n = wire_net[k];
+            if (w.slice.empty() || w.bus <= 1 || n < 0 || wire_end[k] < 0 || w.pts.size() < 2) continue;
+            const Net& nt = nets[static_cast<size_t>(n)];
+            const std::map<int, int>& thr = through[static_cast<size_t>(n)];
+            int branch = -1;
+            for (int c = wire_end[k], guard = nx * ny; c >= 0 && guard-- > 0;) {
+                if (const auto t = thr.find(c); t != thr.end() && t->second >= 2) {
+                    branch = c;
+                    break;
+                }
+                const auto up = nt.parent.find(c);
+                c = up == nt.parent.end() ? -1 : up->second;
+            }
+            // (the corner at the branch, else the next one on towards the pin)
+            size_t at = 1;
+            if (branch >= 0) {
+                const DiagramVec b{xs[static_cast<size_t>(branch % nx)], ys[static_cast<size_t>(branch / nx)]};
+                at = 0;
+                for (size_t i = 0; i + 1 < w.pts.size() && !at; ++i) {
+                    const DiagramVec p = w.pts[i], q = w.pts[i + 1];
+                    if (i > 0 && std::fabs(p.x - b.x) + std::fabs(p.y - b.y) < 0.01f) {
+                        at = i;
+                    } else if (std::fabs(q.x - b.x) + std::fabs(q.y - b.y) < 0.01f) {
+                        at = i + 1;
+                    } else if (b.x >= std::min(p.x, q.x) - 0.01f && b.x <= std::max(p.x, q.x) + 0.01f && b.y >= std::min(p.y, q.y) - 0.01f && b.y <= std::max(p.y, q.y) + 0.01f) {
+                        at = i + 1;
+                        // (on straight to its pin from there: no corner to cut, only the bus narrowing there)
+                        if (at + 1 >= w.pts.size()) {
+                            w.pts.insert(w.pts.begin() + static_cast<std::ptrdiff_t>(at), {b, b});
+                            w.ripper = static_cast<int>(at);
+                            at = 0;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (at == 1 && w.pts.size() == 2 && branch < 0) {  // (straight from its driver, alone: narrowing a little way out)
+                const DiagramVec a = w.pts[0], e = w.pts[1];
+                const float len = std::fabs(e.x - a.x) + std::fabs(e.y - a.y);
+                if (len > sz * 2) {
+                    const DiagramVec mid{a.x + (e.x - a.x) / len * sz, a.y + (e.y - a.y) / len * sz};
+                    w.pts.insert(w.pts.begin() + 1, {mid, mid});
+                    w.ripper = 1;
+                }
+                continue;
+            }
+            if (at == 0 || at + 1 >= w.pts.size()) continue;
+            const DiagramVec p = w.pts[at - 1], c = w.pts[at], q = w.pts[at + 1];
+            const float len_in = std::fabs(c.x - p.x) + std::fabs(c.y - p.y), len_out = std::fabs(q.x - c.x) + std::fabs(q.y - c.y);
+            const float r = std::min({sz * 0.7f, len_in * 0.5f, len_out * 0.5f});
+            if (r < sz * 0.15f) continue;
+            const DiagramVec din{(c.x - p.x) / len_in, (c.y - p.y) / len_in}, dout{(q.x - c.x) / len_out, (q.y - c.y) / len_out};
+            if (std::fabs(din.x * dout.x + din.y * dout.y) > 0.5f) continue;  // (no turn there)
+            w.pts[at] = {c.x - din.x * r, c.y - din.y * r};
+            w.pts.insert(w.pts.begin() + static_cast<std::ptrdiff_t>(at) + 1, DiagramVec{c.x + dout.x * r, c.y + dout.y * r});
+            w.ripper = static_cast<int>(at);
+        }
+    }
+
     // A dot where a net's wires part: a crossing of its tree three ways or more meet at.
     for (const Net& nt : nets) {
         std::map<int, int> ways;
@@ -850,7 +997,8 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
         for (DiagramVec& q : s.dots) q.x += dx, q.y += dy;
         s.w = box.x1 - box.x0, s.h = box.y1 - box.y0;
     }
-    const size_t stubbed = static_cast<size_t>(std::ranges::count_if(s.stubs, [](const SchStub& st) { return !st.value && !st.out; }));
+    auto behind = [](const SchStub& st) { return st.net.ends_with("\xE2\x80\xA6"); };  // (fed from out of a cone)
+    const size_t stubbed = static_cast<size_t>(std::ranges::count_if(s.stubs, [&](const SchStub& st) { return !st.value && !st.out && !behind(st); }));
     if (stubbed) s.note = std::to_string(stubbed) + (stubbed == 1 ? " pin" : " pins") + " of clocks, resets and nets of many loads shown as stubs";
     return true;
 }
@@ -876,10 +1024,20 @@ void schematic_draw(const Schematic& s, const DiagramStyle& style, int lit, Draw
     // Wires under the symbols; a bus thicker.
     for (const SchWire& w : s.wires) {
         if (w.pts.size() < 2) continue;
-        RasterPath path;
-        path.move_to(X(w.pts[0].x), Y(w.pts[0].y));
-        for (size_t k = 1; k < w.pts.size(); ++k) path.line_to(X(w.pts[k].x), Y(w.pts[k].y));
-        d.shape(std::move(path), {}, wire, w.width > 1 ? line * 2.4f : line, {}, RasterStroke::kButt);
+        // (a part of a bus: the bus's width up to its ripper, the part's from there)
+        auto stroke = [&](size_t from, size_t to, u32 width) {
+            RasterPath path;
+            path.move_to(X(w.pts[from].x), Y(w.pts[from].y));
+            for (size_t k = from + 1; k <= to; ++k) path.line_to(X(w.pts[k].x), Y(w.pts[k].y));
+            d.shape(std::move(path), {}, wire, width > 1 ? line * 2.4f : line, {}, RasterStroke::kButt);
+        };
+        const size_t last = w.pts.size() - 1;
+        if (w.ripper > 0 && static_cast<size_t>(w.ripper) < last) {
+            stroke(0, static_cast<size_t>(w.ripper), w.bus);
+            stroke(static_cast<size_t>(w.ripper), last, w.width);
+        } else {
+            stroke(0, last, w.width);
+        }
     }
     // Stubs: a short line from the pin. The words at the pins: a stub's net, a bus's width and part.
     for (const auto& [a, b] : s.ticks) {
@@ -1067,7 +1225,7 @@ std::string schematic_dump(const Schematic& s) {
     };
     for (const SchWire& w : s.wires)
         out += "\nwire " + pin_name(w.from, w.from_pin, true) + " -> " + pin_name(w.to, w.to_pin, false) + (w.net.empty() ? "" : " " + w.net) + (w.slice.empty() ? "" : " " + w.slice) +
-               (w.width > 1 ? " :" + std::to_string(w.width) : "");
+               (w.width > 1 ? " :" + std::to_string(w.width) : "") + (w.ripper >= 0 ? " ripper" : "");
     for (const SchStub& st : s.stubs) out += "\nstub " + pin_name(st.node, st.pin, st.out) + " " + st.net;
     return out;
 }
