@@ -384,6 +384,18 @@ struct Parser {
             if (!as_bool(v, out)) warn(std::string(key) + " should be true or false");
             return;
         }
+        if (key.starts_with("format.programs.")) {  // format.programs.LANGUAGE = { "ruff", "format", "-" }
+            const std::string lang(key.substr(16));
+            std::vector<std::string> words;
+            if (lang.empty() || !as_string_array(v, &words)) return warn(std::string(key) + " should be a list like [\"ruff\", \"format\", \"-\"]");
+            if (words.empty()) c.format_programs.erase(lang);
+            else c.format_programs[lang] = std::move(words);
+            return;
+        }
+        if (key == "format.on_save") {
+            if (!as_bool(v, &c.format_on_save)) warn("format.on_save should be true or false");
+            return;
+        }
         if (key == "lsp.max_file_mb") return number(key, v, 0, 2047, &c.lsp_max_mb);
         if (key == "lsp.hover_ms") return number(key, v, 0, 10000, &c.lsp_hover_ms);
         if (key.starts_with("lsp.servers.")) {
@@ -836,6 +848,7 @@ const Getter kGetters[] = {
     BLIT_GET("lsp.inline_diagnostics", flag(c.lsp_inline)),
     BLIT_GET("lsp.hover_ms", num(c.lsp_hover_ms)),
     BLIT_GET("lsp.format_on_save", flag(c.lsp_format_on_save)),
+    BLIT_GET("format.on_save", flag(c.format_on_save)),
     BLIT_GET("lsp.inlay_hints", flag(c.lsp_inlay_hints)),
     BLIT_GET("lsp.semantic_colors", flag(c.lsp_semantic)),
     BLIT_GET("lsp.highlight_uses", flag(c.lsp_uses)),

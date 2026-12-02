@@ -105,11 +105,15 @@ def test_every_allocation(t):
 # Profiles from other tools (profread.cpp): rocpd's GPU time, speedscope's
 # JSON, collapsed stacks; read as blit's own, so every view works on them.
 
-def make_rocpd(path, slower=False):
+def make_rocpd(path, slower=False, kernels=True, cpu=False):
     """A rocpd database as rocprofv3 writes one (schema 3.0.4: the views a
     reader asks, with the columns a real MI300X trace had): three kernels,
     one twice, on one queue; two copies to the GPU. Later (slower): the
-    matmul twice as long."""
+    matmul twice as long. With cpu, the CPU's samples as rocprof-sys
+    writes them (an MI300X's rocprof-sys 1.9.0): each frame a row, the
+    outermost first, its own library's frames among them and its signal
+    handler's after a trampoline; a millisecond apart, four in inner (its
+    line known), two in setup."""
     import sqlite3
     db = sqlite3.connect(path)
     for q in ("CREATE TABLE rocpd_metadata (id INTEGER PRIMARY KEY, tag TEXT, value TEXT)",
@@ -123,10 +127,23 @@ def make_rocpd(path, slower=False):
         db.execute(q)
     mm = 600_000 if slower else 300_000
     for k in (("vector_add(float*)", 1_000_000, 1_050_000), ("vector_add(float*)", 1_100_000, 1_150_000),
-              ("matmul(float const*)", 1_200_000, 1_200_000 + mm), ("__amd_rocclr_copyBuffer", 2_000_000, 2_005_000)):
+              ("matmul(float const*)", 1_200_000, 1_200_000 + mm), ("__amd_rocclr_copyBuffer", 2_000_000, 2_005_000)) if kernels else ():
         db.execute("INSERT INTO kernels VALUES (?, ?, ?, 1, 'Queue 0')", k)
-    for c in (("MEMORY_COPY_HOST_TO_DEVICE", 100_000, 400_000), ("MEMORY_COPY_HOST_TO_DEVICE", 500_000, 800_000)):
+    for c in (("MEMORY_COPY_HOST_TO_DEVICE", 100_000, 400_000), ("MEMORY_COPY_HOST_TO_DEVICE", 500_000, 800_000)) if kernels else ():
         db.execute("INSERT INTO memory_copies VALUES (?, ?, ?)", c)
+    if cpu:
+        db.execute("CREATE TABLE samples (category TEXT, tid INTEGER, timestamp INTEGER, event_id INTEGER, extdata TEXT, line_info TEXT)")
+        libc, tool, app = "/lib/x86_64-linux-gnu/libc.so.6", "/opt/rocm/lib/librocprof-sys-dl.so.1.9.0", "/work/app"
+        event = 0
+        for n, leaf in enumerate(["inner"] * 4 + ["setup"] * 2):
+            frames = [("__libc_start_main", libc, None), ("ompt_start_tool", tool, None), ("main", app, None)]
+            frames += [("work", app, None), ("inner", app, ("app.cpp", 12))] if leaf == "inner" else [("setup", app, None)]
+            frames += [("__sigaction", libc, None), ("std::_Rb_tree::_M_emplace_unique", "/opt/rocm/lib/librocprof-sys.so.1.9.0", None)]
+            for name, module, line in frames:
+                event += 1
+                db.execute("INSERT INTO samples VALUES ('timer_sampling', 4242, ?, ?, ?, ?)",
+                           (3_000_000 + n * 1_000_000, event, '{"file":"%s","name":"%s","pc":"7AEA3182A28B"}' % (module, name),
+                            '{"file":"%s","line":%d}' % line if line else "{}"))
     db.commit()
     db.close()
     return path
@@ -163,6 +180,17 @@ def test_other_tools(t):
             "1 profiles; stacks.collapsed by collapsed stacks, 1 thread, over 10%: leaf_a leaf_b@w.py; tab: zoom all ;; 1 profiles; stacks.collapsed by collapsed stacks, 1 thread, over 10%: leaf_a leaf_b@w.py; tab: zoom all, bottom-up: leaf_b=70% leaf_a=30%")
     t.check("a file that is none of them", whole(t, "profopen:%s;frame;profdump" % t.write("notes.txt", "just some words\n")),
             "profopen: not a profile this reader knows (rocpd, speedscope, collapsed stacks, perf script, blit's own)")
+
+
+def test_rocpd_cpu_samples(t):
+    t.init(INIT)
+    db = make_rocpd(t.path("host_results.db"), kernels=False, cpu=True)
+    t.check("rocprof-sys's CPU samples: each a stack again, rocprof-sys's own frames and its signal handler left out, a millisecond each", whole(t, "profopen:%s;frame;profdump;key:b;frame;profdump" % db),
+            "1 profiles; app by rocpd 3.0.4 · AMD Instinct MI300X VF (gfx942) on gpubox, 1 thread, over 10%: inner@app.cpp setup; tab: zoom all"
+            " ;; 1 profiles; app by rocpd 3.0.4 · AMD Instinct MI300X VF (gfx942) on gpubox, 1 thread, over 10%: inner@app.cpp setup; tab: zoom all, bottom-up: inner=67% setup=33%")
+    both = make_rocpd(t.path("both_results.db"), cpu=True)
+    t.check("with the GPU's kernels: the CPU's thread a lane beside the queue's and the copies'", whole(t, "profopen:%s;frame;profdump" % both).split(", over")[0],
+            "1 profiles; app (gpu) by rocpd 3.0.4 · AMD Instinct MI300X VF (gfx942) on gpubox, 3 thread")
 
 
 def test_rocpd_compared(t):

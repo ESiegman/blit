@@ -1876,6 +1876,11 @@ bool Vim::motion(Editor& ed, u32 c, bool ctrl, u32 count, bool counted, Motion* 
                 m.jump = true;
                 break;
             }
+            if (u64 mate = 0; word_mate && word_mate(cur, &mate)) {  // (a word that pairs: begin and end, module and endmodule)
+                m.to = mate;
+                m.jump = true;
+                break;
+            }
             const u64 end = ed.line_end(line);
             u64 at = cur;
             static const char pairs[] = "()[]{}";

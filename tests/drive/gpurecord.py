@@ -9,6 +9,7 @@ tools are stand-ins (tests/gpu: what rocprofv3 1.4.1 and rocprof-compute
 import os
 import re
 import shutil
+import time
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 GPU = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "gpu"))
@@ -96,7 +97,7 @@ def test_pc_samples(t):
             "1 profiles; saxpy (gpusamples) by rocprofv3 · stochastic PC sampling, 1 thread, over 10%: __amd_rocclr_fillBufferUnAligned saxpy@saxpy.hip; tab: zoom all"
             " ;; 1 profiles; saxpy (gpusamples) by rocprofv3 · stochastic PC sampling, 1 thread, over 10%: __amd_rocclr_fillBufferUnAligned saxpy@saxpy.hip; times on lines 1F 2L 3L")
     t.check("sampled stochastically, the kernels traced with it", log(t),
-            "rocprofv3 --kernel-trace --pc-sampling-beta-enabled --pc-sampling-method stochastic --pc-sampling-unit cycles --pc-sampling-interval 1048576 --output-format csv -d @/.blit/profiles/gpu -o saxpy-DATE -- @/here/saxpy")
+            "rocprofv3 --kernel-trace --pc-sampling-beta-enabled --pc-sampling-method stochastic --pc-sampling-unit cycles --pc-sampling-interval 65536 --output-format csv -d @/.blit/profiles/gpu -o saxpy-DATE -- @/here/saxpy")
     kept = t.path(".blit", "profiles", "gpu")
     csv = [f for f in os.listdir(kept) if f.endswith("_pc_sampling_stochastic.csv")]
     got = run(t, "profopen:%s;frame;profdump" % os.path.join(kept, csv[0])) if csv else "none kept"
@@ -120,7 +121,7 @@ def test_counters(t):
     setup(t)
     here = t.path("here")
     got = run(t, "profpanel;prof:program=%s/saxpy;prof:args=4;prof:kind=gpucounters;profrecord;profwait;tablewait;frame;tabsdump" % here)
-    t.check("counters: profiled, analyzed, the analysis open as the Compute tab", got, "Compute: vadd")
+    t.check("counters: profiled, analyzed, the analysis open as the Compute tab, named as rocprof-compute names its workload", got, "Compute: saxpy-DATE")
     t.check("rocprof-compute's two steps, the workload kept for comparing runs", log(t),
             "rocprof-compute profile --output-directory @/.blit/profiles/gpu/saxpy-DATE/workload -- @/here/saxpy 4"
             " ;; rocprof-compute analyze -p @/.blit/profiles/gpu/saxpy-DATE/workload --output-format db --output-name saxpy-DATE")
@@ -129,6 +130,31 @@ def test_counters(t):
     got = run(t, "profpanel;prof:program=%s/saxpy;prof:kind=gpucounters;profrecord;profwait;frame;profdump" % here, env={"GPU_FAKE_ARCH": "gfx1100"})
     t.check("a GPU rocprof-compute does not profile: why, in its words without its colours", got,
             "failed: rocprof-compute could not profile it: Detected GPU architecture: gfx1100 is currently NOT supported by the profile mode.; Cannot find a supported arch in rocminfo.")
+
+
+def test_compared_runs(t):
+    setup(t)
+    here = t.path("here")
+    record = "profpanel;prof:program=%s/saxpy;prof:kind=gpucounters;profrecord;profwait;tablewait;frame;tabsdump" % here
+    run(t, record)
+    time.sleep(1.1)  # (another second: another name)
+    run(t, record)
+    log(t)
+    kept = t.path(".blit", "profiles", "gpu")
+    dbs = sorted(f for f in os.listdir(kept) if f.endswith(".db"))
+    t.check("two runs kept", len(dbs), 2)
+    if len(dbs) != 2:
+        return
+    first, second = (d[:-3] for d in dbs)
+    lines = t.once("tablewait;frame;key:b;comparewait;frame;finddump;key:Return;comparewait;frame;tablewait;frame;tabsdump;tabledump", os.path.join(kept, dbs[1]), size="1600x900")
+    got = " ;; ".join(l.replace(first, "FIRST").replace(second, "SECOND") for l in lines if l.startswith(("pick ", "Compute:", "compute ")))
+    t.check("b in the later run's Compute tab: the earlier run's workload offered, compared by rocprof-compute there, the comparison opened", got,
+            "pick [] 1 : >FIRST \u00b7 gfx942 ;; Compute: SECOND | Compute: SECOND ;; compute SECOND | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8.00 \u00b5s"
+            " | against FIRST 16.00 \u00b5s \u221250.0% | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop | baseline 617.25 +100.0% (changed)")
+    with open(t.path("log")) as f:
+        said = f.read().replace(t.dir, "@").strip()
+    t.check("analyze -p BASE -p THIS, its database named for both", said.replace(first, "FIRST").replace(second, "SECOND"),
+            "rocprof-compute analyze -p @/.blit/profiles/gpu/FIRST/workload -p @/.blit/profiles/gpu/SECOND/workload --output-format db --output-name SECOND-vs-FIRST")
 
 
 def test_engines_from_init(t):

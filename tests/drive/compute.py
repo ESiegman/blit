@@ -83,7 +83,7 @@ CHART = (("3.1.0", "Wave Occupancy", "Wavefronts", 1210, 1500), ("3.1.1", "VL1D 
          ("3.1.9", "xGMI Rd BW", "Gb/s", 0, 0))
 
 
-def make_analysis(path, schema="2.5.0", workload=True, roofline=True, layout=True, short_names=True, percent=True):
+def make_analysis(path, schema="2.5.0", workload=True, roofline=True, layout=True, short_names=True, percent=True, name="vadd"):
     db = sqlite3.connect(path)
     for q in SCHEMA:
         if not short_names:  # (schema 2.2.0, rocprof-compute 3.9.0's: no short_name, no layout)
@@ -93,7 +93,7 @@ def make_analysis(path, schema="2.5.0", workload=True, roofline=True, layout=Tru
     if workload:
         info = {"gpu_model": "MI300X", "gpu_arch": "gfx942", "compute_partition": "SPX", "memory_partition": "NPS1", "rocm_version": "10.2.0"}
         roof = json.dumps(ROOF) if roofline else None
-        db.execute("INSERT INTO compute_workload (workload_id, name, sub_name, sys_info_extdata, roofline_bench_extdata) VALUES (1, 'vadd', 'MI300X', ?, ?)", (json.dumps(info), roof))
+        db.execute("INSERT INTO compute_workload (workload_id, name, sub_name, sys_info_extdata, roofline_bench_extdata) VALUES (1, ?, 'MI300X', ?, ?)", (name, json.dumps(info), roof))
         if roofline:
             # (Performance in GFLOP/s, then FLOPs per byte at L0, L1, L2, HBM and LDS: none at L0, as on MI300)
             db.execute("INSERT INTO compute_kernel_roofline_data VALUES (1, 1, 1500.25, NULL, 0.5, 0.25, 0.083, NULL)")
@@ -126,6 +126,64 @@ def make_analysis(path, schema="2.5.0", workload=True, roofline=True, layout=Tru
             db.execute("INSERT INTO compute_kernel_metric_value (metric_uuid, kernel_uuid, value_name, value) VALUES (?, 1, 'Value', ?)", (u, kv))
     db.commit()
     db.close()
+    return path
+
+
+# The tables' own ids, each made anew in a merged database (as
+# `analyze -p A -p B` numbers them: every workload's rows after the last's).
+IDS = {"compute_workload": ("workload_id",), "compute_metric_definition": ("metric_uuid", "workload_id"), "compute_kernel": ("kernel_uuid", "workload_id"),
+       "compute_dispatch": ("dispatch_uuid", "kernel_uuid"), "compute_kernel_metric_value": ("value_uuid", "metric_uuid", "kernel_uuid"),
+       "compute_workload_metric_value": ("value_uuid", "metric_uuid", "workload_id"), "compute_kernel_roofline_data": ("roofline_uuid", "kernel_uuid")}
+KEY = {"workload_id": "compute_workload", "metric_uuid": "compute_metric_definition", "kernel_uuid": "compute_kernel", "dispatch_uuid": "compute_dispatch",
+       "value_uuid": None, "roofline_uuid": "compute_kernel_roofline_data"}
+
+
+def merge_analyses(path, parts):
+    """One database of several workloads, as `analyze -p A -p B` writes
+    it: parts is [(database, workload name)], the baseline first."""
+    out = sqlite3.connect(path)
+    for q in SCHEMA:
+        out.execute(q)
+    out.execute("INSERT INTO compute_metadata VALUES (1, '3.10.0', 'abc123', '2.5.0')")
+    base = {k: 0 for k in KEY}
+    for db_path, name in parts:
+        src = sqlite3.connect(db_path)
+        most = dict(base)
+        for table, ids in IDS.items():
+            cols = [r[1] for r in src.execute("PRAGMA table_info(%s)" % table)]
+            for row in src.execute("SELECT * FROM %s" % table):
+                row = list(row)
+                for c in ids:
+                    i = cols.index(c)
+                    off = base["value_uuid"] if c == "value_uuid" else base[c]
+                    row[i] = row[i] + off
+                    if c == ids[0]:
+                        most[c] = max(most[c], row[i])
+                if table == "compute_workload":
+                    row[cols.index("name")] = name
+                out.execute("INSERT INTO %s (%s) VALUES (%s)" % (table, ",".join(cols), ",".join("?" * len(cols))), row)
+        base = most
+        src.close()
+    out.commit()
+    out.close()
+    return path
+
+
+def make_compared(path, before="vadd-before", after="vadd"):
+    """Two workloads, `before` the baseline: its dispatches twice as long,
+    VALU FLOPs half, the L2's hit rate a little lower (a small change)."""
+    a = make_analysis(path + ".a.db")
+    b = make_analysis(path + ".b.db")
+    db = sqlite3.connect(a)
+    db.execute("UPDATE compute_dispatch SET end_timestamp = start_timestamp + 2 * (end_timestamp - start_timestamp)")
+    for table in ("compute_kernel_metric_value", "compute_workload_metric_value"):
+        db.execute("UPDATE %s SET value = value / 2 WHERE value_name = 'Avg' AND metric_uuid = 1" % table)
+        db.execute("UPDATE %s SET value = value - 0.5 WHERE value_name = 'Avg' AND metric_uuid = 3" % table)
+    db.commit()
+    db.close()
+    merge_analyses(path, [(a, before), (b, after)])
+    os.remove(a)
+    os.remove(b)
     return path
 
 
@@ -221,6 +279,34 @@ def test_schema_2_2(t):
     got = run(t, "tablewait;frame;tabledump;tabledump:kernels;tabledump:chart", p)
     t.check("an older analysis: read, its kernels by their names, percent of peak worked out", got,
             "compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.2.0 | kernels 2 dispatches 4 8.00 µs | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop ;; All kernels 4 8.00 µs 100.0% | vector_add(float const*, float const*, float*, int) 3 6.00 µs 75.0% | reduce_sum(float const*, float*, int) 1 2.00 µs 25.0% ;; no memory chart")
+
+
+def test_compared(t):
+    t.init(INIT)
+    p = make_compared(t.path("vadd-vs-before.db"))
+    head = "compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8.00 µs"
+    t.check("two workloads (analyze -p A -p B): the last, against the first as its baseline", run(t, "tablewait;frame;tabledump", p),
+            head + " | against vadd-before 16.00 µs −50.0% | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop | baseline 617.25 +100.0% (changed)")
+    t.check("its tab's name", run(t, "tablewait;frame;tabsdump", p), "Compute: vadd")
+    t.check("each kernel's time and the baseline's, matched by name", run(t, "tablewait;tabledump:kernels", p),
+            "All kernels 4 8.00 µs 100.0% was 16.00 µs −50.0% | vector_add 3 6.00 µs 75.0% was 12.00 µs −50.0% | reduce_sum(float const*, float*, int) 1 2.00 µs 25.0% was 4.00 µs −50.0%")
+    t.check("a block: each metric's baseline and change, one under 2% not a change", run(t, "tablewait;frame;tabledump:block", p),
+            "2 System Speed-of-Light / Speed-of-Light | Avg, Peak, Percent of Peak | 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop | baseline 617.25 +100.0% (changed)"
+            " | 2.1.2 L2 Cache Hit Rate Avg 61.50 Peak 100 Percent of Peak 61.5% Pct | baseline 61 +0.8% | 2.1.10 HBM Bandwidth Avg 4,200.50 Peak 5,300 Percent of Peak 79.2% Gb/s | baseline 4,200.50 +0.0%")
+    t.check("a kernel chosen: its values and the baseline's of the same kernel", run(t, "tablewait;key:j;tablewait;frame;tabledump:block", p),
+            "2 System Speed-of-Light / Speed-of-Light | Avg, Peak, Percent of Peak | 2.1.0 VALU FLOPs Avg 1,500.25 Peak 163,400 Percent of Peak 0.9% Gflop | baseline 750.12 +100.0% (changed)"
+            " | 2.1.2 L2 Cache Hit Rate Avg 55 Peak 100 Percent of Peak 55.0% Pct | baseline 54.50 +0.9% | 2.1.10 HBM Bandwidth Avg 4,900 Peak 5,300 Percent of Peak 92.5% Gb/s | baseline 4,900 +0.0%")
+    t.check("t: only what changed, every block without a change left out", run(t, "tablewait;key:t;frame;tabledump:blocks;key:t;tabledump:blocks", p),
+            "2 System Speed-of-Light / Speed-of-Light 1 | 3 Memory Chart | 4 Roofline"
+            " ;; 2 System Speed-of-Light / Speed-of-Light 3 | 3 Memory Chart | 3 Memory Chart 10 | 4 Roofline | 7 Wavefront / Wavefront Launch Stats 1 | 10 Compute Units - Instruction Mix / Overall Instruction Mix 2")
+    got = run(t, "tablewait;key:b;comparewait;frame;finddump;key:Return;tablewait;frame;tabledump;key:b;comparewait;frame;finddump;key:Return;tablewait;frame;tabledump", p)
+    t.check("b: compared with another of its workloads, or with none (no folder beside it)", got,
+            "pick [] 1 : >No baseline ;; " + head + " | workload 2 of 2 | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop"
+            " ;; pick [] 1 : >vadd-before (in this database) ;; " + head + " | against vadd-before 16.00 µs −50.0% | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop | baseline 617.25 +100.0% (changed)")
+    os.makedirs(t.path("alone"), exist_ok=True)
+    one = make_analysis(t.path("alone", "rocprof_compute_vadd.db"))
+    said = "No workload to compare vadd with: none other in its database, and no workload folder beside it in " + t.path("alone")
+    t.check("one workload and none beside it: nothing to compare with, said", "messagewait:" in run(t, "tablewait;key:b;comparewait;frame;messagewait:%s" % said, one), False)
 
 
 def test_tables_and_sql(t):

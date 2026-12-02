@@ -243,6 +243,7 @@ struct TableDone {
     std::shared_ptr<SqlDb> db;  // (a database's: kept to be asked again)
     std::shared_ptr<const ComputeModel> compute;  // (a rocprof-compute analysis database's)
     std::shared_ptr<const ComputeValues> values;   // (kCompute: a kernel's values)
+    std::shared_ptr<const ComputeValues> base_values;  // (kCompute, compared: the baseline's of that kernel)
     u32 kernel = 0;
     std::string not_compute;  // (why a database with compute_ tables was not read as an analysis)
     std::vector<MemBox> hits;  // (kMem: each item's box, points)
@@ -465,7 +466,7 @@ struct TableTabs::Impl {
         v.values.request_stop();
         v.values = {};
         if (c.kernel == 0) {
-            c.vals = c.m->all, c.vals_kernel = 0;
+            compute_set_values(c, 0, c.m->all, c.m->base ? c.m->base->all : nullptr);
             return;
         }
         std::shared_ptr<TableShared> sh = v.sh;
@@ -478,6 +479,30 @@ struct TableTabs::Impl {
             d.kind = TableDone::kCompute;
             d.kernel = k;
             d.values = compute_values(*db, *m, m->kernels[k].uuid, stop, &d.why);
+            if (const i64 b = compute_base_kernel(*m, k); d.values && b != -2) d.base_values = compute_values(*db, *m->base, b, stop, &d.why);
+            {
+                std::lock_guard lock(sh->mu);
+                sh->computing = false;
+                if (!stop.stop_requested()) sh->done.push_back(std::move(d));
+            }
+            post_wake(Wake::kTable);
+        });
+    }
+
+    // The database's workloads read again: `shown` compared with `base` (rows; -1 the last, and none).
+    void compute_reload(TableView& v, i64 shown, i64 base) {
+        if (!v.compute || !v.db) return;
+        v.values.request_stop();
+        std::shared_ptr<TableShared> sh = v.sh;
+        {
+            std::lock_guard lock(sh->mu);
+            sh->computing = true;
+        }
+        v.compute->message = "Reading the workloads\xE2\x80\xA6";
+        v.values = std::jthread([sh, db = v.db, shown, base](std::stop_token stop) {
+            TableDone d;
+            d.kind = TableDone::kCompute;
+            d.compute = compute_load(*db, stop, &d.why, shown, base);
             {
                 std::lock_guard lock(sh->mu);
                 sh->computing = false;
@@ -1223,11 +1248,20 @@ void TableTabs::sync(std::span<TableView* const> all) {
                 v.roof_chart = std::move(d.chart);
                 continue;
             }
+            if (d.kind == TableDone::kCompute && d.compute) {  // (read again: other workloads compared)
+                if (!v.compute) continue;
+                const bool hidden = v.compute->small_hidden;
+                compute_start(*v.compute, d.compute);
+                v.compute->small_hidden = hidden;
+                compute_set_values(*v.compute, 0, d.compute->all, d.compute->base ? d.compute->base->all : nullptr);
+                v.compute_on = true;
+                m.host.retitle(v.doc, "Compute: " + (d.compute->workload.empty() ? v.name : d.compute->workload));
+                continue;
+            }
             if (d.kind == TableDone::kCompute) {
                 if (!v.compute || d.kernel != v.compute->kernel) continue;  // (another chosen since)
                 if (d.values) {
-                    v.compute->vals = std::move(d.values);
-                    v.compute->vals_kernel = d.kernel;
+                    compute_set_values(*v.compute, d.kernel, std::move(d.values), std::move(d.base_values));
                 } else {
                     v.compute->message = d.why.empty() ? "Its values could not be read" : d.why;
                 }
@@ -1498,6 +1532,7 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
                 return Key::kNotMine;
             case ComputeAct::kChoose: m.compute_values_ask(v); break;
             case ComputeAct::kTables: v.compute_on = false; break;
+            case ComputeAct::kCompare: m.host.compute_compare(v.doc, v.path, v.compute->m); break;
             case ComputeAct::kCopy:
                 v.clip = a.text;
                 m.host.copy(a.text);
@@ -1837,6 +1872,8 @@ void TableTabs::mouse_down(TableView& v, const SDL_MouseButtonEvent& b, float px
     ++v.gen;
     m.host.redraw();
 }
+
+void TableTabs::compute_reload(TableView& v, i64 shown, i64 base) { impl_->compute_reload(v, shown, base); }
 
 bool TableTabs::busy(std::span<TableView* const> all) const {
     for (TableView* const v : all) {

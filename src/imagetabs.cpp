@@ -85,6 +85,10 @@ std::shared_ptr<ImageView> ImageTabs::open(const std::string& full, u64 source) 
 }
 
 const std::string& ImageTabs::path(const ImageView& v) { return v.path; }
+void ImageTabs::repoint(ImageView& v, const std::string& full) {
+    v.path = full;
+    v.key = 0;  // (its bottom row made again)
+}
 u64 ImageTabs::source(const ImageView& v) { return v.source; }
 
 namespace {

@@ -22,6 +22,7 @@
 #include <unordered_map>
 
 #include "json.hpp"
+#include "install.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
 #include "spawn.hpp"
@@ -1485,8 +1486,10 @@ struct ProfileJob::Impl {
         // have. -1: it could not be started; 127: not found (*missing says
         // which).
         std::string missing;
+        // (rocprof-compute's: see rocm_tool_shell)
+        const bool compute = req.kind == ProfileRequest::kGpuCounters;
         auto run_tool = [&](std::vector<std::string> argv, const std::string& in, State st, const std::string& what, std::string* out, std::string* err) {
-            argv.insert(argv.begin(), {"/bin/sh", "-c", "PATH=\"${PATH:-/usr/bin:/bin}:/opt/rocm/bin\"; export PATH; exec \"$@\"", "sh"});
+            argv.insert(argv.begin(), {"/bin/sh", "-c", rocm_tool_shell(compute), "sh"});
             Run r;
             if (!start(remote, argv, in, &r, err)) return -1;
             {
@@ -1541,6 +1544,7 @@ struct ProfileJob::Impl {
             if (gone(code, err)) return;
             p->output = said(out, err);
             if (code != 0 && stop) return fail("Stopped before rocprof-compute had all its counters");
+            if (code != 0 && rocprof_compute_python_missing(p->output)) return fail(rocprof_compute_python_text(p->output, host));
             if (code != 0) return fail("rocprof-compute could not profile it" + where + compute_errors(p->output));
             argv = engine("analyze");
             argv.insert(argv.end(), {"analyze", "-p", workload, "--output-format", "db", "--output-name", name});
@@ -1548,6 +1552,7 @@ struct ProfileJob::Impl {
             code = run_tool(argv, dir, kReading, "Analyzing the counters", &out, &err);
             if (gone(code, err)) return;
             const std::string db = made(".db");
+            if (code != 0 && rocprof_compute_python_missing(said(out, err))) return fail(rocprof_compute_python_text(said(out, err), host));
             if (code != 0 || db.empty()) return fail("rocprof-compute could not analyze it" + where + compute_errors(said(out, err)));
             {
                 std::lock_guard lock(mu);
@@ -1574,7 +1579,10 @@ struct ProfileJob::Impl {
             struct Way {
                 const char *method, *unit, *interval;
             };
-            constexpr Way kWays[] = {{"stochastic", "cycles", "1048576"}, {"host_trap", "time", "1"}};
+            // (Every 65536 cycles: on an MI300X, 1048576 left a run of a
+            // millisecond with 20 samples, and 16384 and less lose samples,
+            // unsaid, as the hardware's buffer fills.)
+            constexpr Way kWays[] = {{"stochastic", "cycles", "65536"}, {"host_trap", "time", "1"}};
             bool beta = true;
             std::string refused;
             for (size_t w = 0; w < std::size(kWays); ++w) {

@@ -188,6 +188,31 @@ not there, blit says so where the feature shows how it went, naming the
 program and the machine: `gh is not installed on this Mac`, `cmake is not
 installed on lab`.
 
+When something you'd see the result of needs a program that isn't there
+(a build, a flash, a profile, a command typed in a terminal, a language
+server's errors in a file you open, spelling, git's marks, the start
+screen's facts), and blit knows how to install it on that machine, the
+message that says it is missing has an **Install** button, each time it
+is needed again. "Install a missing program…" in the command search lists
+every one found missing so far. Choosing one asks the machine what it
+installs with (pacman, apt, dnf or yum, zypper, apk, Homebrew or MacPorts,
+and uv for Python's tools) and whether its package lists have the program,
+then asks you first, saying where it comes from and how much it fetches
+with what it needs ("hunspell hunspell-en-us from archive.ubuntu.com
+(0.8 MB, 5 packages with what they need)"). blit installs only through
+those: where none of the machine's package managers has the program, it
+says so and installs nothing. A step that needs root runs as it is where
+blit is root, with sudo where sudo asks nothing, with doas where doas asks
+nothing, and otherwise asks for sudo's password in blit's box, the way
+ssh's questions are asked. A program that needs Python packages it can't
+find (rocprof-compute's analyze step) gets a venv of blit's own,
+`~/.local/share/blit/venvs/NAME`, made with uv where it is there (with
+Python 3.12) and else with the newest `python3.N` there; blit runs that
+program with it from then on. ROCm's tools come from AMD's repository
+where the machine has it (`amdrocm-profiler10.1` for ROCm 10.1's
+rocprof-compute), so they match the ROCm there. What it ran and printed
+is in `:messages`.
+
 Everything blit does can be done from the keyboard. **Cmd+Shift+P**
 (Ctrl+Shift+P elsewhere) searches every command by its name or its keys,
 shows the keys of each, and runs the one chosen; typing `cmd+b` finds what
@@ -1801,9 +1826,18 @@ Settings)"; turning those servers off there says nothing more.
 ![clangd: a completion list, a problem underlined, inlay hints and colours from the server](media/lsp.png)
 
 - **Problems** get a wavy underline in the colour of their kind (error,
-  warning, information, hint). The line the cursor is on shows its most
-  serious problem in words at its end; resting the mouse on an underline, or
-  Cmd+I with the cursor there, shows all of it. The Problems tab of the
+  warning, information, hint). The line the cursor is on shows its first
+  error in words at its end. That note is left out while you type (in
+  Insert mode, and for a moment and a half after a key typed), since it
+  would change with every key. When the note doesn't say everything (the
+  line has several problems, only warnings, or a message longer than the
+  room there), the line's problems are shown in full under it, except
+  while typing or when another box is open. Resting the mouse on an
+  underline, or Cmd+I with the cursor there, shows all of it.
+- **clangd without a compile command.** When a C or C++ source clangd has
+  isn't in the `compile_commands.json` clangd would find (beside it, in a
+  folder above, in a build folder, or the one `.clangd` names), or there
+  is none, blit says so once, since clangd then guesses the file's flags. The Problems tab of the
   [side panel](#side-panel) lists every file's, and F8 / Shift+F8 go
   through them. What the server relates to a problem (its
   `relatedInformation`: clangd's notes, such as the candidate a call did
@@ -1879,7 +1913,21 @@ Settings)"; turning those servers off there says nothing more.
 - **Formatting** with Option+Shift+F: the whole file, or the lines of the
   selection (Vim's `gq` with a motion, `gqq` for a line, or `gq` on a
   Visual selection). One undo takes it back. With `lsp.format_on_save`
-  the file is formatted before it is written.
+  the file is formatted before it is written. A language can have a
+  program of its own that formats it instead, reading the file on its
+  input and writing it formatted, `{file}` in its words standing for the
+  file's path. It formats the whole file, on the file's machine, and
+  `format.on_save` runs it before the file is written (as
+  `lsp.format_on_save` also does):
+
+  ```lua
+  blit.opt.format.programs.python = { "ruff", "format", "--stdin-filename", "{file}", "-" }
+  blit.opt.format.programs.cpp = { "clang-format", "--assume-filename={file}" }
+  blit.opt.format.programs.systemverilog = { "verible-verilog-format", "-" }
+  blit.opt.format.on_save = true
+  ```
+
+  Only what changed is replaced, so the cursor stays where it was.
 - **Fixes and refactorings** (code actions) with Option+Enter: a menu of
   what the server offers at the cursor or for the selection, fixes for the
   problems there first. Choosing one makes its change or runs its command.
@@ -1956,6 +2004,27 @@ installed.
 | Devicetree | `dts-lsp` |
 
 Tcl, Metal, assembly, linker scripts and Kconfig have none.
+
+**SystemVerilog's structure.** In SystemVerilog and Verilog, the
+outline, breadcrumbs and sticky lines know modules, interfaces, programs,
+packages, classes, functions, tasks, `always`, `initial` and named
+`begin : label` blocks, generate blocks and instances (by their instance
+names). Blocks of words fold as braces do: `module`…`endmodule`,
+`begin`…`end`, `case`…`endcase`, `fork`…`join`, `function`…`endfunction`
+and the like. `%` on either word goes to the other.
+
+**Verilog file lists.** A project's file list (`files.f`, `rtl.f`,
+`sources.f`, `filelist.f`, else any `.f` in the working folder) is read
+as simulators read one: sources, `+incdir+`, `-I`, `+define+`, `-D`, `-y`,
+`-v`, `+libext+`, `--top`, nested `-f` (paths from the first list's
+folder) and `-F` (from its own), `$VAR` and comments. verible is handed
+what it says (a flat copy in blit's cache, as `--file_list_path`, since
+verible's own lists have no `-f`), unless the list is `verible.filelist`,
+which it reads itself. In a list, `gf` on a word opens what it names
+(`+incdir+rtl/inc` names its folder, `-F sub.f` the list). A file or
+folder a list names that isn't there, a list that includes itself, and a
+switch without its value are problems, under "File list" and the list's
+name, found as the list is opened and each time it is saved.
 
 In init.lua a built-in server can be changed or switched off, and a server
 for any other language described. That language is named in
@@ -2297,9 +2366,10 @@ where its threads waited:
       as **GPU time**, the same as a rocpd database opened with "Open a
       profile…" (below).
     - **GPU PC samples**: rocprofv3's PC sampling, stochastic where the GPU
-      can (an MI300), else by host traps (an MI200), with the kernels
-      traced beside them. Each sample counts once for the kernel it was in,
-      at its source line, so the source gets `●` labels as a CPU profile's
+      can (an MI300, every 65,536 cycles: fewer lose samples there), else
+      by host traps (an MI200), with the kernels traced beside them. Each
+      sample counts once for the kernel it was in, at its source line (the
+      kernel's own line where the code was inlined into it), so the source gets `●` labels as a CPU profile's
       does (with the code built with `-g`). Its tab is "GPU samples". A GPU
       that cannot be sampled (a Radeon RX 7900, say) gets rocprofv3's own
       words for why.
@@ -2313,9 +2383,14 @@ where its threads waited:
     What they make is kept on the program's machine, in the project's
     `.blit/profiles/gpu` when the project is there (else beside the
     working directory): the rocpd database, the CSV files, or the
-    analysis database with the workload folder beside it. blit looks for
-    the tools on the PATH and then in `/opt/rocm/bin`, and says which is
-    missing, and on which machine. `blit.gpu.engines` in init.lua gives a
+    analysis database with the workload folder beside it, which
+    [comparing runs](#the-compute-tab) uses. blit looks for the tools on
+    the PATH and then in `/opt/rocm/bin`, and says which is missing, and on
+    which machine, with an Install button where blit can install it there.
+    rocprof-compute runs with blit's venv of its Python packages where
+    blit made one, and with `ROCM_VER` set from ROCm's own version file
+    where ROCm 10's layout keeps it (`/opt/rocm/core-10.1/.info`) and
+    `/opt/rocm/.info` is missing. `blit.gpu.engines` in init.lua gives a
     machine's own commands, by the machine's name (`here` for this one):
 
     ```lua
@@ -2376,9 +2451,11 @@ Each recording opens in a tab of its own:
   - a rocpd database (rocprofv3's, or rocprof-sys's): the GPU's time, each
     kernel dispatch weighing how long it ran, with a lane for each GPU
     queue, and each memory copy on a lane of copies. The heading names the
-    GPU. Another machine's is asked there by blit's agent. Comparing two
-    runs shows which kernel got slower. (CPU samples from rocprof-sys are
-    not read yet.)
+    GPU. rocprof-sys's CPU samples are read too: each sample's stack, without
+    rocprof-sys's own frames and its signal handler, weighing its thread's
+    time between samples, on a lane for the thread (a trace with no GPU
+    work opens as CPU time). Another machine's is asked there by blit's
+    agent. Comparing two runs shows which kernel got slower.
   - rocprofv3's PC samples (`…_pc_sampling_stochastic.csv` or
     `…_host_trap.csv`), the kernels' names read from the
     `…_kernel_trace.csv` beside them.
@@ -4867,6 +4944,7 @@ shows it.
 | Memory chart | `3` goes to it; there, `j` / `k` choose a metric or an arrow, Enter goes to its row in block 3's table, `K` shows its description |
 | Roofline | `4` goes to it; there, `j` / `k` choose kernels, `l` shows one memory level's points (then the next, then all), `t` the next data type |
 | Copy | `y` the metric's row, or the kernel's whole name |
+| Compare | `b` compares with another workload; `t`, while compared, shows only the metrics that changed, and again all |
 | Tables | Backspace shows the database's tables, as any database's, and Backspace there comes back; `:` asks it in SQL |
 
 Block 3 is the memory chart, drawn from the layout rocprof-compute stores
@@ -4894,10 +4972,31 @@ as the blocks have room for.
 The blocks come from the database's metric definitions, so a metric a
 newer rocprof-compute adds shows up as it is. A schema version this
 reader wasn't written for is named in the heading, and what it knows is
-shown. When a database has several workloads (`analyze -p A -p B`), the
-first is shown. Another machine's database is asked there, as any
-database is. The chosen kernel's values are read on a thread of their
-own.
+shown. Another machine's database is asked there, as any database is.
+The chosen kernel's values are read on a thread of their own.
+
+**Comparing runs.** A database of several workloads (`rocprof-compute
+analyze -p A -p B`) shows the last, compared with the first as its
+baseline, as rocprof-compute compares them. The heading says "against"
+the baseline, with its GPU time and the change. The kernel list gives each
+kernel's baseline time and the change in place of the least and most,
+kernels matched by name ("none" for one the baseline didn't run; the
+heading counts those only in the baseline). Each table gains three
+columns for its first value column (Avg, or Value): the baseline's value,
+the change, and the change in percent. A change under 2% is drawn muted,
+and `t` leaves only the metrics that changed (and the blocks that have
+any), then all again.
+
+`b` chooses what to compare with: another workload in the database, no
+baseline, or a workload folder beside the database (the GPU counters kind
+keeps each run's, `.blit/profiles/gpu/NAME/workload`), each with its GPU's
+arch, "(another GPU)" when it isn't this one's. A folder chosen is
+compared by rocprof-compute's `analyze -p THAT -p THIS --output-format db`
+on the database's machine, with `blit.gpu.engines`' `analyze` command
+there; the database it makes, `THIS-vs-THAT.db` beside the others, opens
+in a tab of its own. rocprof-compute compares workload folders, so a
+database whose own folder isn't beside it can be compared with its own
+workloads only, and blit says so.
 
 ### Plots
 
@@ -4931,6 +5030,61 @@ the bottom row saying so when there were more. Another machine's database
 is asked there, by blit's agent: only the answers cross, however large
 the file is. (An agent from before this, from an older blit's build, can't
 do that: the file is fetched whole then, up to 512 MB, and asked here.)
+
+## Schematics and state machines
+
+**Show the schematic** draws a Verilog or SystemVerilog design as yosys
+reads it. Its sources are the project's file list (see Verilog file
+lists, under Language servers), with its include folders, defines and
+`--top`, or else the `.sv` and `.v` files beside the file in front. The
+top is the list's, else the module of the file in front, else the one
+yosys finds. yosys runs with `read_slang` where it has that front end,
+and otherwise with its own `read_verilog -sv`, which reads less of
+SystemVerilog (blit says so once). Then it runs `hierarchy`, `proc` and
+`opt`, and blit reads the netlist. Where yosys isn't installed, blit says
+so, with Install where it can install it.
+
+The tab shows one module, left to right:
+- its inputs at the left edge and its outputs at the right;
+- each cell as its symbol: gates, a multiplexer with its inputs' select
+  values, a flip-flop with its pins and a clock wedge, operators (+, ==,
+  <<), and a submodule as a box with its module, parameters, instance and
+  pins;
+- wires from the pin that drives a net to each pin it drives, a bus
+  thicker with its width, and a part of one with its bits (`[7:4]`);
+- a constant as its value at the pin it drives (`8'h55`);
+- clocks, resets and nets that drive more than 16 pins as a stub with the
+  net's name at each pin, not wired.
+
+Wires run across and down between the layers, and one that goes back to
+the left (a register's output feeding what feeds it) runs underneath. The
+picture moves and zooms as a picture's tab does.
+
+| | |
+|---|---|
+| `h` `j` `k` `l` | choose the cell or port that way |
+| Enter | on a submodule: its own schematic; Backspace comes back out |
+| `gd` | the chosen one's place in the source |
+
+**Show the design hierarchy** lists the design from each top (a module
+no other instantiates) down through its instances, `instance : module`,
+read from the sources' text (the file list's, else the files beside the
+one in front, open tabs as they are). Enter goes to the instance. The same
+index is the **path map**: in a wave tab, `gd` on a signal goes to where
+the sources declare it, whatever wrote the dump (`top.u_rx.state`,
+Verilator's `TOP.top…`, Vivado's `top/u_rx/state_reg[1]`, Quartus's
+`top|u_rx`, generate blocks' `gen[3]`), or to its module when no
+declaration of it is found.
+
+**Show the state machines** runs yosys's `fsm_detect` and `fsm_extract`
+on the same sources and draws each state machine it finds as a state
+diagram (a list to choose from when there are several). States are
+named by the enum the state signal is. The input that sends every state
+to the reset state is drawn as where it starts. Each transition is
+labelled with its condition on the inputs, a comparison yosys made shown
+as written in the source (`n == 3'd7`), and a state staying where it is
+isn't drawn. `j` and `k` choose a state, and Enter or `gd` goes to its
+`case` item in the source.
 
 ## Waves
 

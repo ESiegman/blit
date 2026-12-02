@@ -2019,7 +2019,7 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
     for (size_t i = s.toasts.size(); i-- > 0;) {
         if (fd.popup_count >= kMaxPopups) break;
         ScriptUi::Toast& t = s.toasts[i];
-        if (!t.until) t.until = now + (t.level == kError ? 10'000'000'000ull : t.level == kWarn ? 6'000'000'000ull : 4'000'000'000ull);
+        if (!t.until) t.until = now + (t.act ? 20'000'000'000ull : t.level == kError ? 10'000'000'000ull : t.level == kWarn ? 6'000'000'000ull : 4'000'000'000ull);
         if (t.font != font.generation()) {
             t.font = font.generation();
             // Wrapped at 60 columns; at most 12 lines, the last ending in an
@@ -2050,11 +2050,13 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
             }
             while (lines.size() > 1 && lines.back().empty()) lines.pop_back();
             if (more) lines.back() += "\xE2\x80\xA6";
-            u32 widest = 1;
+            const std::string button = t.action.empty() ? std::string() : "[ " + t.action + " ]";
+            u32 widest = std::max<u32>(1, width_of(button));
             for (const std::string& l : lines) widest = std::max(widest, width_of(l));
-            t.box.resize(widest, static_cast<u32>(lines.size()));
+            t.box.resize(widest, static_cast<u32>(lines.size() + (button.empty() ? 0 : 1)));
             const u32 ink = t.level == kError ? kInkDiagnostic : t.level == kWarn ? kInkDiagnostic + 1 : 0;
             for (u32 r = 0; r < lines.size(); ++r) t.box.put(font, r, 0, lines[r], ink);
+            if (!button.empty()) t.box.put(font, static_cast<u32>(lines.size()), widest - width_of(button), button, kInkAccent, Font::kBold);
         }
         Popup& p = fd.popups[fd.popup_count++];
         p.cols = t.box.cols;
@@ -2069,6 +2071,7 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
         p.y = std::max(0, y);
         y -= gap;
         p.border_px = border;
+        t.x = p.x, t.y = p.y, t.w = p.w, t.h = p.h;
         fx_float(p, kFxToast);
     }
 }

@@ -7,8 +7,26 @@
 // shell said in its place is read here.
 #include <string>
 #include <string_view>
+#include <vector>
+
+#include "common.hpp"
 
 namespace blit {
+
+// What was found missing, and where, as a feature needed it (any thread):
+// one the owner used, one that checks what he opened (a language server's
+// errors, spelling, git's marks), or anything whose result he sees (the
+// start screen's facts). The app offers to install each one it knows a way
+// to install (install.hpp) on that machine, again each time it is needed.
+// not_installed_quiet is for a check whose result nobody sees.
+struct MissingSeen {
+    std::string key;   // the program ("cmake"), or what it needs ("rocprof-compute:python")
+    std::string host;  // "" this machine
+    u64 times = 0;     // how often it has been needed
+};
+void missing_note(std::string_view key, std::string_view host);
+u64 missing_generation();               // (changes as one is noted)
+std::vector<MissingSeen> missing_seen();  // every one noted, in order
 
 // The machine as the warnings name it: this one, or a host by its name.
 inline std::string machine_name(std::string_view host) {
@@ -20,8 +38,14 @@ inline std::string machine_name(std::string_view host) {
     return std::string(host);
 }
 
-inline std::string not_installed(std::string_view program, std::string_view host) {
+inline std::string not_installed_quiet(std::string_view program, std::string_view host) {
     return std::string(program) + " is not installed on " + machine_name(host);
+}
+
+// (A feature the owner used needed it: offered.)
+inline std::string not_installed(std::string_view program, std::string_view host) {
+    missing_note(program, host);
+    return not_installed_quiet(program, host);
 }
 
 // The program a shell (or env, or uv run) said it could not find, in what

@@ -42,6 +42,7 @@ struct ComputeKernel {
     // Its roofline point: GFLOP/s, and FLOPs per byte at each of kRoofLevels (NaN: none).
     double perf = NAN;
     double ai[5] = {NAN, NAN, NAN, NAN, NAN};
+    i32 base = -1;          // the same kernel in the baseline (its base->kernels), matched by name; -1: none
 };
 
 // The memory levels a kernel's roofline points are at (kernel_roofline_data's
@@ -96,6 +97,12 @@ struct ComputeModel {
     std::shared_ptr<const MemLayout> mem;  // block 3's layout (null: block 3 as a table)
     std::string mem_note;                  // (why a layout there was not read)
     std::unordered_map<std::string, u32> by_id;  // a metric_id's metric
+    // Several workloads (`analyze -p A -p B`): this is the last, compared
+    // with the baseline, the first, as rocprof-compute compares them.
+    std::shared_ptr<const ComputeModel> base;
+    std::vector<std::string> workload_names;  // each, in the database's order
+    u32 shown_row = 0, base_row = 0;          // (in workload_names)
+    u32 base_only = 0;                        // kernels only in the baseline
 };
 
 // The roofline for one data type, one level of points (-1: all), as the chart renderer draws it.
@@ -105,15 +112,22 @@ void compute_roof_chart(const ComputeModel& m, u32 type, i32 level, Chart* out);
 // database's.
 bool compute_is(const SqlTable& objects);
 // Its heading, kernels, metrics and the workload's values. Null with *why
-// when it fails, or stopped (*why empty).
-std::unique_ptr<ComputeModel> compute_load(SqlDb& db, std::stop_token stop, std::string* why);
+// when it fails, or stopped (*why empty). With several workloads, `shown`
+// (by its row: -1 the last) compared with `base` (0 the first; -1 none).
+std::unique_ptr<ComputeModel> compute_load(SqlDb& db, std::stop_token stop, std::string* why, i64 shown = -1, i64 base = 0);
 // A kernel's values (uuid -1: the workload's).
 std::shared_ptr<const ComputeValues> compute_values(SqlDb& db, const ComputeModel& m, i64 kernel, std::stop_token stop, std::string* why);
+// The baseline's kernel to read with kernel k (in m.kernels) compared: its
+// uuid (-1: the workload's), or -2 for none (no baseline, or no such kernel there).
+i64 compute_base_kernel(const ComputeModel& m, u32 k);
 
 // What the tab shows, and where it is in it.
 struct ComputeView {
     std::shared_ptr<const ComputeModel> m;
     std::shared_ptr<const ComputeValues> vals;  // the chosen kernel's (while its own are read: the last)
+    std::shared_ptr<const ComputeValues> base_vals;  // (compared) the baseline's of the same kernel
+    bool small_hidden = false;                  // (compared) metrics changed less than small_pct left out
+    double small_pct = 2.0;                     // (a change smaller is muted)
     u32 kernel = 0, vals_kernel = 0;            // the chosen (in m->kernels), and whose vals are
     u32 ktop = 0;                               // the kernel list's first row on show
     bool blocks = false;                        // the keyboard's: the blocks (else the kernel list)
@@ -146,6 +160,8 @@ struct ComputeView {
 };
 
 void compute_start(ComputeView& v, std::shared_ptr<const ComputeModel> m);
+// A kernel's values read (and the baseline's of it, compared).
+void compute_set_values(ComputeView& v, u32 kernel, std::shared_ptr<const ComputeValues> vals, std::shared_ptr<const ComputeValues> base);
 // The memory chart's picture `rows` tall (the lines made again, the cursor where it was).
 void compute_mem_rows(ComputeView& v, u32 rows);
 // The memory chart's metrics as it shows them, for the chosen kernel.
@@ -156,7 +172,7 @@ void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows
 std::vector<std::string> compute_desc(const ComputeView& v, u32 width);
 
 struct ComputeAct {
-    enum Kind : u8 { kNotMine, kTook, kChoose, kTables, kCopy } kind = kNotMine;
+    enum Kind : u8 { kNotMine, kTook, kChoose, kTables, kCopy, kCompare } kind = kNotMine;  // (kCompare: "Compare with a workload…")
     std::string text;  // kCopy's
 };
 ComputeAct compute_key(ComputeView& v, const SDL_KeyboardEvent& k);

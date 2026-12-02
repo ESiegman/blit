@@ -84,7 +84,8 @@ if "csv" in opt("--output-format", ""):
         cols = ["Sample_Timestamp", "Exec_Mask", "Dispatch_Id", "Instruction", "Instruction_Comment", "Correlation_Id"]
         if stochastic:
             cols += ["Wave_Issued_Instruction", "Instruction_Type", "Stall_Reason", "Wave_Count"]
-        rows = [(1, "s_mov_b32 s0, 0", "")] * 2 + [(2, "global_load_b32 v1, v[2:3], off", "%s:2" % source)] * 2 + [(2, "v_fmac_f32_e32 v1, s0, v2", "%s:3" % source)] * 6
+        rows = [(1, "s_mov_b32 s0, 0", "")] * 2 + [(2, "global_load_b32 v1, v[2:3], off", "%s:2" % source)] * 2 + [(2, "v_fmac_f32_e32 v1, s0, v2", "%s:3" % source)] * 3 \
+            + [(2, "s_waitcnt lgkmcnt(0)", "/opt/rocm/include/hip/amd_detail/amd_hip_runtime.h:251 -> /opt/rocm/include/hip/amd_detail/amd_hip_runtime.h:305 -> %s:3" % source)] * 3  # (inlined, as an MI300X writes it)
         with open(base + "_pc_sampling_%s.csv" % method, "w") as f:
             f.write(",".join('"%s"' % c for c in cols) + "\n")
             for n, (dispatch, inst, where) in enumerate(rows):

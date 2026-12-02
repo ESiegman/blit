@@ -274,7 +274,7 @@ const PictureInfo* PictureStore::get(const std::string& path) {
     return &it->second;
 }
 
-const PictureInfo* PictureStore::made(const std::string& name, const u8* rgba, int w, int h) {
+const PictureInfo* PictureStore::made(const std::string& name, const u8* rgba, int w, int h, bool opaque) {
     Impl& m = *impl_;
     auto it = m.known.find(name);
     if (it == m.known.end()) {
@@ -283,7 +283,7 @@ const PictureInfo* PictureStore::made(const std::string& name, const u8* rgba, i
         p.gpu = m.gpu.image_add(rgba, w, h);
         p.state = p.gpu ? PictureInfo::kReady : PictureInfo::kFailed;
         p.w = p.full_w = w, p.h = p.full_h = h;
-        p.clear = true;
+        p.clear = !opaque;
         p.kind = "diagram";
         p.bytes = static_cast<u64>(w) * static_cast<u64>(h) * 4;
         it = m.known.emplace(name, std::move(p)).first;

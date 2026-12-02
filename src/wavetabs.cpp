@@ -108,7 +108,7 @@ enum WaveAct : u8 {
     kWavePanLeft, kWavePanRight, kWavePageLeft, kWavePageRight, kWaveZoomIn, kWaveZoomOut, kWaveFit,
     kWaveDown, kWaveUp, kWaveMoveDown, kWaveMoveUp, kWaveNext, kWavePrev, kWaveSameNext, kWaveSamePrev, kWaveAdd, kWaveMark, kWaveGoMark,
     kWaveRange, kWaveZoomRange, kWaveRadix, kWaveOpen, kWaveRows, kWaveGroup, kWaveRemove, kWaveUndo,
-    kWaveCopyPath, kWaveCopyValue, kWaveNames, kWaveFixed, kWaveRename, kWaveColour,
+    kWaveCopyPath, kWaveCopyValue, kWaveSource, kWaveNames, kWaveFixed, kWaveRename, kWaveColour,
 };
 
 namespace {
@@ -151,6 +151,7 @@ constexpr WaveKey kWaveKeys[] = {
     {{"Waves: undo the last change to the rows", SDLK_U, false}, kWaveUndo},
     {{"Waves: copy the signal's path", 0, false}, kWaveCopyPath},                 // yy
     {{"Waves: copy the value at the cursor", 0, false}, kWaveCopyValue},          // yv
+    {{"Waves: go to the signal's declaration", 0, false}, kWaveSource},           // gd
     {{"Waves: name the row's values\xE2\x80\xA6", 0, false}, kWaveNames},
     {{"Waves: the row in fixed point\xE2\x80\xA6", 0, false}, kWaveFixed},
     {{"Waves: rename the group\xE2\x80\xA6", 0, false}, kWaveRename},
@@ -1510,6 +1511,9 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             v.undo.pop_back();
             edited();
             break;
+        case kWaveSource:
+            if (sig) host.source_of(w.path(sig->var));
+            break;
         case kWaveCopyPath: case kWaveCopyValue: {
             if (!sig) break;
             std::string text;
@@ -1685,6 +1689,7 @@ WaveTabs::Key WaveTabs::key(WaveView& v, const SDL_KeyboardEvent& k, bool modal)
         if ((first == 'm' || first == '\'') && letter && !shift) m.mark(v, c, first == '\'');
         else if (first == 'd' && c == 'd' && !shift) m.act(v, kWaveRemove);
         else if (first == 'g' && c == 'g' && shift) m.act(v, kWaveGroup);
+        else if (first == 'g' && c == 'd' && !shift) m.act(v, kWaveSource);
         else if (first == 'g' && c == 'w' && shift && modal) return took(Key::kLastRun);  // (gW, as in a file)
         else if (first == 'y' && c == 'y' && !shift) m.act(v, kWaveCopyPath);
         else if (first == 'y' && c == 'v' && !shift) m.act(v, kWaveCopyValue);

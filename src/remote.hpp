@@ -17,6 +17,7 @@
 // from the main thread.
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -140,6 +141,10 @@ public:
     // (null: the person would not answer, and connecting fails).
     static std::vector<RemoteAsk> asks();
     static void answer(u64 id, const std::string* text);
+    // A question of blit's own put the same way (sudo's password, for an
+    // install): it waits for the answer (nullopt: none was given, or stop).
+    // Never on the main thread.
+    static std::optional<std::string> ask(const std::string& host, const std::string& prompt, bool secret, std::stop_token stop);
     // Each connection closed. An agent that lasts is told: what it runs for
     // this blit ends, but with keep_working what is working. for_good
     // (blit is quitting): from then on get makes none, and what asks for one

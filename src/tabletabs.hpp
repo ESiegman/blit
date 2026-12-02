@@ -23,6 +23,7 @@
 namespace blit {
 
 class Renderer;
+struct ComputeModel;
 struct FrameDesc;
 struct TableView;
 
@@ -41,6 +42,9 @@ public:
         virtual void show_text(const std::string& title, const std::string& text) = 0;  // a long cell, in a tab to read
         virtual void chart_inks(float (*ink)[3]) = 0;  // the Markdown preview's inks (MdInk), for a plot
         virtual void retitle(u64 doc, const std::string& title) = 0;  // the tab's name ("Compute: name")
+        // "Compare with a workload…" (b in the Compute tab): the database at
+        // `path` (as opened: another machine's with its prefix), as read.
+        virtual void compute_compare(u64 doc, const std::string& path, std::shared_ptr<const ComputeModel> m) = 0;
     };
 
     TableTabs(Host& host, Renderer& gpu);
@@ -76,6 +80,9 @@ public:
     bool mouse_motion(TableView& v, float px, float py);  // (over a plot: whether what it reads out changed)
 
     bool busy(std::span<TableView* const> all) const;  // a file being read, a worker at work
+    // A Compute tab's workloads read again: `shown` compared with `base`
+    // (their rows in the database; shown -1: the last; base -1: none).
+    void compute_reload(TableView& v, i64 shown, i64 base);
 
     // (The tests: the tab as they see it; with `what`: "clip", what was
     // copied; "info", a column's figures; "opened", what Enter opened;

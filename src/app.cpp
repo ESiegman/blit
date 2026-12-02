@@ -351,6 +351,7 @@ bool App::init(std::string* err) {
     }
     start_init();  // (shown if no file was given)
     if (file_ok && !pane_->doc->ed.path.empty()) recent_add(pane_->doc->ed.path, false);
+    if (file_ok && is_file_list_path(pane_->doc->ed.path)) hdl_list_check(pane_->doc->ed.path);  // (a Verilog file list given: its problems)
     script_started(!file_ok && !folder);
     if (later_file) open_path(opt_.file);
     if (folder && !project_open(opt_.file) && !panel_px()) panel_toggle();  // (the folder, shown)
@@ -795,6 +796,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (remote) remote_load(*pane_->docs[at], false);  // (the scripts hear of it when it is here)
     else if (script_) script_opened(pane_->doc->id, pane_->doc->disk_stamp == 0);  // (BufReadPost or BufNewFile, and FileType, at the next tick)
     if (pane_->doc->nb && !restoring_) md_open();  // (a notebook: drawn beside its script)
+    if (!remote && is_file_list_path(p)) hdl_list_check(p);  // (a Verilog file list: what it names that is not there, as problems)
     return true;
 }
 
@@ -942,6 +944,7 @@ bool App::save() {
         if (path.ends_with(kRunConfigs)) build_changed();  // (the run configurations: the Build tab reads them again)
         script_saved(path);  // or one of the scripts (they run again)
         asm_saved(path);     // (its assembly made again)
+        hdl_list_check(path);  // (a Verilog file list: checked again)
         lens_saved();        // (and what refers to what counted again)
         history_saved(*pane_->doc);  // (a version kept in its local history)
         if (script_) script_write(true, id);
@@ -1893,6 +1896,7 @@ void App::handle_event(const SDL_Event& e) {
             mouse_x_ = e.button.x;
             mouse_y_ = e.button.y;
             if (find_open_ && find_mouse_down(e.button)) break;  // on the box that finds things, or beside it (which shuts it)
+            if (toast_mouse_down(e.button)) break;  // a message's button (Install)
             if (status_mouse_down(e.button)) break;
             if (const JumpFrom from = jump_from(); panel_mouse_down(e.button)) {  // (a problem, a file: Ctrl+- comes back from it)
                 jump_if_moved(from);
@@ -1965,6 +1969,22 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kLsp)) {  // the language server has sent something
                 sync_lsp();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kCdb)) {  // a C or C++ file's compile command looked for
+                cdb_done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kSchematic)) {  // a netlist made, or a schematic painted
+                schematic_done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kCompare)) {  // workloads listed to compare with, or two compared
+                compute_compare_done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kInstall)) {  // an install's plan is made, or its steps have run
+                install_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kGrammar)) {  // a grammar has finished installing, or failed to
@@ -2153,6 +2173,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (!boxed) {
         if (prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
         if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
+        if (schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
         if (image_key(k)) return;  // an image file's (appimage.cpp)
         if (pdf_key(k)) return;    // a PDF's (apppdf.cpp)
         if (table_key(k)) return;  // a table's (apptable.cpp)
@@ -2525,6 +2546,7 @@ bool App::loop_once(int block_ms) {
         nb_tick();     // (a running cell's outputs since the model was last given them)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
     }
+    install_sync();  // (a program found missing since: offered)
     if (script_) script_tick();  // timers, events, keys of a mapping that waited long enough
     if (animating_ || fx_moving_) {
         const u64 now = now_ns();

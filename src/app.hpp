@@ -43,6 +43,13 @@
 
 namespace blit {
 
+struct ComputeModel;
+struct FileList;
+struct HdlIndex;
+struct SchView;
+
+bool is_file_list_path(std::string_view path);  // a Verilog file list (.f, verible.filelist)
+
 // The Markdown preview's inks for a theme (appmarkdown.cpp).
 void md_ink_colours(const ThemeColors& tc, const float* bg, float (*ink)[3]);
 
@@ -222,6 +229,7 @@ struct Doc {
     u64 hl_gen = 0;  // counts up as its syntax colours change
     signed char wrap_choice = -1;  // its own soft wrap (Toggle soft wrap): 1 on, 0 off, -1 as the settings say
     std::shared_ptr<ImageView> image;  // an image file's tab: drawn over it too (imagetabs.hpp)
+    std::shared_ptr<SchView> sch;      // a schematic's tab (appschematic.cpp): its picture is `image`'s
     std::shared_ptr<PdfView> pdf;      // a PDF's tab: drawn over it too (pdftabs.hpp)
     std::shared_ptr<TableView> table;  // a CSV or TSV file's table: drawn over it too (tabletabs.hpp)
     bool as_text = false;              // (a CSV or TSV file on another machine asked for as its text: not made a table when it comes)
@@ -399,6 +407,56 @@ private:
     void want_grammars();
     void sync_grammars();
     void grammar_install();  // the grammar of the file in front's language, fetched and built (a command)
+    // Installing what a feature found missing (install.hpp, appinstall.cpp):
+    // offered as each is found (a message with Install on it), and listed by
+    // a command; asked about on that machine, then put to the owner with
+    // where it comes from, then run there.
+    void install_sync();                                            // (each turn of the loop: new ones offered)
+    void install_offer(const std::string& key, const std::string& host);
+    void install_list();                                            // the command: every one offered, to choose
+    void install_done();                                            // (Wake::kInstall: a plan or a run has ended)
+    std::string install_dump();                                     // (tests)
+    bool install_idle() const;                                      // (tests) nothing being asked about or installed
+    std::string install_plan_dump(const std::string& key, const std::string& host);  // (tests) the way there, asked now
+    std::string toast_dump();                                       // (tests) the messages on show, a button's word in brackets
+    void toast_click_newest();                                      // (tests) the newest message with a button: its button
+    // "Compare with a workload…" in a Compute tab (b): another workload in
+    // its database, or a workload folder beside it compared by
+    // rocprof-compute's analyze -p BASE -p THIS on that machine, whose
+    // database then opens (apptable.cpp).
+    void compute_compare(u64 doc, const std::string& full, std::shared_ptr<const ComputeModel> m);
+    void compute_compare_done();  // (Wake::kCompare)
+    bool compare_idle() const;    // (tests) no listing or comparing running, nothing left to take
+    // A Verilog file list's own problems, in the Problems tab under its
+    // name: read as it is opened and saved (apphdl.cpp).
+    void hdl_list_check(const std::string& path);
+    // The working folder's file list (files.f, rtl.f, ...), as last read
+    // (null: none); and a server's command given what it says (verible's
+    // --file_list_path, a flat list in blit's cache).
+    std::shared_ptr<const FileList> hdl_project_list(std::string* path = nullptr);
+    // The design's hierarchy, from its sources' text (hdlindex.hpp): the
+    // list's files, else the .sv and .v files beside the file in front.
+    // A command lists it from each top; a hierarchical name (a wave's
+    // signal, gd there) goes to the place that declares it.
+    std::shared_ptr<const HdlIndex> hdl_index_now();
+    void hdl_hierarchy();
+    void hdl_go_path(const std::string& path);
+    void hdl_server_args(LspServer* s);
+    // A Verilog design's schematic (appschematic.cpp): yosys makes its
+    // netlist from the project's file list (or the file's folder) on a
+    // thread, a module of it is laid out and painted on another, and shown
+    // as a picture in a tab of its own; h j k l choose a cell, Enter goes
+    // into a submodule and Backspace back out, gd to a cell's source.
+    void schematic_open(bool fsm = false);  // (fsm: its state machines, as state diagrams)
+    void schematic_done();                         // (Wake::kSchematic)
+    bool schematic_key(const SDL_KeyboardEvent& k);
+    bool schematic_idle() const;                   // (tests) nothing being made
+    std::string schematic_dump();                  // (tests) the tab in front's schematic
+    void schematic_paint(u64 doc, SchView& v, bool relayout);  // (its module laid out again or not, painted on a thread)
+    std::shared_ptr<ImageView> picture_view(const std::string& name);  // a picture tab's view of a picture made in memory
+    struct SchUi;
+    std::shared_ptr<SchUi> schui_;
+    bool toast_mouse_down(const SDL_MouseButtonEvent& b);           // a message's action
     bool grammar_missing();  // that language has none installed: its colours are missing
     void open_config();
     // The text's shape from its syntax tree (appshape.cpp).
@@ -1075,7 +1133,7 @@ private:
     void svg_preview();   // an SVG's picture beside its text
     void preview_open();  // Cmd+Shift+V: that, or the Markdown preview
     const PictureInfo* picture(const std::string& path);  // (PictureStore::get, and the rest as it has them)
-    const PictureInfo* picture_made(const std::string& name, const u8* rgba, int w, int h);
+    const PictureInfo* picture_made(const std::string& name, const u8* rgba, int w, int h, bool opaque = false);
     size_t pictures_unmade(const std::function<bool(const std::string&)>& named);
     u32 picture_gpu(const std::string& path, double w, double h);  // (in the frame being drawn)
     void picture_sync();
@@ -2009,6 +2067,19 @@ private:
     bool answer_save_ = false;        // (and closing or quitting with changes answered Save there, not Don't Save)
     bool answer_keep_ = false;        // (and quitting with jobs on other machines answered Keep Running there, not End Them)
     std::shared_ptr<RemoteUi> remote_;
+    struct InstallUi;
+    std::shared_ptr<InstallUi> install_;
+    struct CompareUi;
+    std::shared_ptr<CompareUi> compare_;
+    struct HdlUi;
+    std::shared_ptr<HdlUi> hdl_;
+    // A C or C++ source clangd has without a compile command for it: said
+    // once (applsp.cpp).
+    bool format_with_program();  // the file in front by its language's format.programs entry (false: none)
+    void cdb_check(const std::string& path);
+    void cdb_done();  // (Wake::kCdb)
+    struct CdbUi;
+    std::shared_ptr<CdbUi> cdb_;
     u64 remote_gen_ = 0;      // counts up whenever a connection or a file on its way has news
     u64 git_gen_ = 1;         // counts up whenever what the Git tab shows may have changed
     u64 git_due_ns_ = 0;      // when to look again whether a blame is wanted (0: no need)

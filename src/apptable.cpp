@@ -7,9 +7,16 @@
 // their Host).
 #include <SDL3/SDL.h>
 
+#include <mutex>
+
 #include "app.hpp"
+#include "compute.hpp"
+#include "engine.hpp"
+#include "install.hpp"
+#include "missing.hpp"
 #include "remote.hpp"
 #include "tabletabs.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -32,6 +39,7 @@ struct App::Tables final : TableTabs::Host {
         });
     }
     void go_to(const std::string& path, u32 line, u32 col) override { app.go_to_place(path, line, col); }
+    void compute_compare(u64 doc, const std::string& path, std::shared_ptr<const ComputeModel> m) override { app.compute_compare(doc, path, std::move(m)); }
     void retitle(u64 doc, const std::string& title) override {
         if (Doc* d = app.find_doc(doc)) d->title = title;
         app.dirty_ = true;
@@ -192,6 +200,230 @@ std::string App::table_dump(std::string_view what) {
 void App::table_wait() {
     settle_until([&] { return !tables_busy(); }, 20'000);
     frame();
+}
+
+// ---------------------------------------------------------------- compared
+
+struct App::CompareUi {
+    struct Done {
+        u64 doc = 0;
+        std::string host, prefix, dir, self;     // where the database is, and its own workload's folder
+        std::shared_ptr<const ComputeModel> m;
+        bool listed = false;                      // (else compared)
+        std::vector<std::pair<std::string, std::string>> folders;  // each workload folder beside it, its GPU's arch
+        std::string db, why;                      // (compared) the database it made, or why not
+    };
+    std::mutex mu;
+    std::vector<Done> done;                 // (under mu)
+    std::vector<std::shared_ptr<Engine>> runs;
+};
+
+namespace {
+
+// rocprof-compute's ERROR lines, their colours gone; else its last line.
+std::string compute_said(const std::string& text) {
+    std::string out, last;
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string::npos) nl = text.size();
+        std::string l;
+        for (size_t k = at; k < nl; ++k) {
+            if (text[k] == '\x1b') {
+                while (k < nl && !std::isalpha(static_cast<unsigned char>(text[k]))) ++k;
+                continue;
+            }
+            if (text[k] != '\r') l += text[k];
+        }
+        at = nl + 1;
+        const size_t a = l.find_first_not_of(" \t");
+        if (a == std::string::npos) continue;
+        l = l.substr(a);
+        last = l;
+        if (l.starts_with("ERROR ")) out += (out.empty() ? "" : "; ") + l.substr(6);
+    }
+    return out.empty() ? last : out;
+}
+
+std::string base_of(const std::string& path) {
+    const size_t slash = path.rfind('/');
+    return slash == std::string::npos ? path : path.substr(slash + 1);
+}
+
+// A workload folder's name: its parent's (".../saxpy-2026-12-01-142233/workload").
+std::string workload_name(const std::string& folder) {
+    const std::string parent = folder.substr(0, folder.rfind('/'));
+    return base_of(parent);
+}
+
+}  // namespace
+
+void App::compute_compare(u64 doc, const std::string& full, std::shared_ptr<const ComputeModel> m) {
+    if (!m) return;
+    if (!compare_) compare_ = std::make_shared<CompareUi>();
+    std::string host, path = full;
+    if (is_remote(full)) split_remote(full, &host, &path);
+    CompareUi::Done d;
+    d.doc = doc, d.host = host, d.prefix = host.empty() ? std::string() : remote_prefix(host), d.m = m, d.listed = true;
+    d.dir = path.substr(0, path.rfind('/'));
+    d.self = d.dir + "/" + m->workload + "/workload";
+    // The workload folders beside it (as the GPU counters kind keeps them), each with its GPU's arch.
+    EngineSpec spec;
+    spec.host = host;
+    spec.argv = {"/bin/sh", "-c",
+                 "for d in \"$1\"/*/workload; do [ -f \"$d/sysinfo.csv\" ] || continue; "
+                 "a=$(awk -F, 'NR==1 {for (i = 1; i <= NF; i++) {f = $i; gsub(/\"/, \"\", f); if (f == \"gpu_arch\") c = i}} NR==2 && c {v = $c; gsub(/\"/, \"\", v); print v}' \"$d/sysinfo.csv\" 2>/dev/null); "
+                 "echo \"$d|$a\"; done; true",
+                 "sh", d.dir};
+    spec.timeout_ms = 30'000;
+    auto lines = std::make_shared<std::vector<std::string>>();
+    auto mu = std::make_shared<std::mutex>();
+    std::shared_ptr<CompareUi> keep = compare_;
+    keep->runs.push_back(Engine::run(
+        std::move(spec),
+        [lines, mu](std::string_view line, Engine::Stream s) {
+            if (s != Engine::kOut) return;
+            std::lock_guard lock(*mu);
+            lines->emplace_back(line);
+        },
+        [keep, lines, mu, d](const EngineExit&) mutable {
+            {
+                std::lock_guard lock(*mu);
+                for (const std::string& l : *lines)
+                    if (const size_t bar = l.rfind('|'); bar != std::string::npos) d.folders.push_back({l.substr(0, bar), l.substr(bar + 1)});
+            }
+            {
+                std::lock_guard lock(keep->mu);
+                keep->done.push_back(std::move(d));
+            }
+            post_wake(Wake::kCompare);
+        }));
+}
+
+bool App::compare_idle() const {
+    if (!compare_) return true;
+    std::lock_guard lock(compare_->mu);
+    if (!compare_->done.empty()) return false;
+    return std::ranges::none_of(compare_->runs, [](const std::shared_ptr<Engine>& e) { return e->running(); });
+}
+
+void App::compute_compare_done() {
+    if (!compare_) return;
+    CompareUi& u = *compare_;
+    std::vector<CompareUi::Done> done;
+    {
+        std::lock_guard lock(u.mu);
+        done.swap(u.done);
+    }
+    std::erase_if(u.runs, [](const std::shared_ptr<Engine>& e) { return !e->running(); });
+    for (CompareUi::Done& d : done) {
+        if (!d.listed) {
+            if (!d.why.empty()) {
+                notify(d.why, 2);
+                continue;
+            }
+            table_open(d.prefix + d.db);
+            continue;
+        }
+        const ComputeModel& m = *d.m;
+        // What to compare with: the database's other workloads, none, and the folders beside it.
+        struct Choice {
+            i64 row = -2;          // (a workload in the database; -1: none)
+            std::string folder;    // (else a folder beside it)
+        };
+        std::vector<std::string> items;
+        std::vector<Choice> choices;
+        for (u32 r = 0; r < m.workload_names.size(); ++r) {
+            if (r == m.shown_row || (m.base && r == m.base_row)) continue;
+            items.push_back(m.workload_names[r] + " (in this database)");
+            choices.push_back({r, {}});
+        }
+        if (m.base) {
+            items.push_back("No baseline");
+            choices.push_back({-1, {}});
+        }
+        bool self_there = false;
+        for (const auto& [folder, arch] : d.folders) {
+            if (folder == d.self) {
+                self_there = true;
+                continue;
+            }
+            std::string label = workload_name(folder);
+            if (!arch.empty()) label += " \xC2\xB7 " + arch;
+            if (!arch.empty() && !m.arch.empty() && arch != m.arch) label += " (another GPU)";
+            items.push_back(label);
+            choices.push_back({-2, folder});
+        }
+        if (items.empty()) {
+            notify("No workload to compare " + m.workload + " with: none other in its database, and no workload folder beside it in " + d.dir + (d.host.empty() ? "" : " on " + d.host), 1);
+            continue;
+        }
+        auto ctx = std::make_shared<CompareUi::Done>(std::move(d));
+        find_choose_item("Compare " + m.workload + " with", std::move(items), [this, ctx, choices, self_there](int i) {
+            if (i < 0 || static_cast<size_t>(i) >= choices.size()) return;
+            const Choice& c = choices[static_cast<size_t>(i)];
+            Doc* doc = find_doc(ctx->doc);
+            if (c.row != -2) {
+                if (doc && doc->table && tables_) tables_->tabs.compute_reload(*doc->table, ctx->m->shown_row, c.row);
+                return;
+            }
+            if (!self_there)
+                return notify("This database's own workload folder is not beside it (" + ctx->self + "), and rocprof-compute compares workload folders", 1);
+            // rocprof-compute's analyze -p BASE -p THIS, there, into a database beside them.
+            std::string name = ctx->m->workload + "-vs-" + workload_name(c.folder);
+            for (char& ch : name)
+                if (!std::isalnum(static_cast<unsigned char>(ch)) && ch != '_' && ch != '-') ch = '_';
+            std::vector<std::string> argv{"/bin/sh", "-c", rocm_tool_shell(true), "sh"};
+            const auto engines = script_gpu_engines(ctx->host.empty() ? "here" : ctx->host);
+            std::vector<std::string> tool{"rocprof-compute"};
+            for (const char* k : {"analyze", "rocprof_compute"})
+                if (const auto it = engines.find(k); it != engines.end() && !it->second.empty()) {
+                    tool = it->second;
+                    break;
+                }
+            argv.insert(argv.end(), tool.begin(), tool.end());
+            argv.insert(argv.end(), {"analyze", "-p", c.folder, "-p", ctx->self, "--output-format", "db", "--output-name", name});
+            EngineSpec spec;
+            spec.host = ctx->host;
+            spec.argv = std::move(argv);
+            spec.cwd = ctx->dir;
+            notify("Comparing " + ctx->m->workload + " with " + workload_name(c.folder) + ": rocprof-compute on " + machine_name(ctx->host) + "\xE2\x80\xA6");
+            auto said = std::make_shared<std::string>();
+            auto mu = std::make_shared<std::mutex>();
+            std::shared_ptr<CompareUi> keep = compare_;
+            CompareUi::Done r;
+            r.doc = ctx->doc, r.host = ctx->host, r.prefix = ctx->prefix, r.dir = ctx->dir;
+            r.db = ctx->dir + "/" + name + ".db";
+            keep->runs.push_back(Engine::run(
+                std::move(spec),
+                [said, mu](std::string_view line, Engine::Stream) {
+                    std::lock_guard lock(*mu);
+                    if (said->size() < (256u << 10)) said->append(line).push_back('\n');
+                },
+                [keep, said, mu, r, tool](const EngineExit& e) mutable {
+                    std::string text;
+                    {
+                        std::lock_guard lock(*mu);
+                        text = *said;
+                    }
+                    if (e.code == 127) {
+                        const std::string missing = shell_not_found(text);
+                        r.why = not_installed(missing.empty() ? tool[0] : missing, r.host) + " (nor in /opt/rocm/bin)";
+                    } else if (e.code != 0 && rocprof_compute_python_missing(text)) {
+                        r.why = rocprof_compute_python_text(text, r.host);
+                    } else if (e.code != 0 || !e.started) {
+                        const std::string why = !e.error.empty() ? e.error : compute_said(text);
+                        r.why = "rocprof-compute could not compare them" + (r.host.empty() ? std::string() : " on " + r.host) + (why.empty() ? "" : ": " + why);
+                    }
+                    {
+                        std::lock_guard lock(keep->mu);
+                        keep->done.push_back(std::move(r));
+                    }
+                    post_wake(Wake::kCompare);
+                }));
+        });
+        find_ask_footer(self_there || d.folders.empty() ? std::string() : "This database's own workload folder is not beside it");
+    }
+    dirty_ = true;
 }
 
 }  // namespace blit

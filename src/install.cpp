@@ -1,0 +1,476 @@
+#include "install.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <mutex>
+
+#include "engine.hpp"
+#include "missing.hpp"
+
+namespace blit {
+
+namespace {
+
+// A way to install a program: a manager and its packages ("{rocm}" in a
+// name: ROCm's version there, as "10.1"; "{kernel}": the running kernel's,
+// as uname -r says it). Only package managers: a program none of the
+// machine's has is said so, and not fetched from anywhere else. The names
+// were checked against each distribution's lists (repology.org, 2026-12):
+// Arch, Debian 13, Ubuntu 24.04, Fedora 43, CentOS Stream 9 (yum, the same
+// names as dnf), openSUSE Tumbleweed, Alpine, Homebrew and MacPorts. One the
+// machine's lists don't have is passed over for the next way.
+struct Way {
+    const char* manager;  // "pacman", "apt", "dnf" (and yum), "zypper", "apk", "brew", "port", "uv", or "venv" (blit's venv for a program's Python packages)
+    const char* packages; // space between several
+};
+
+struct Recipe {
+    const char* key;
+    std::vector<Way> ways;      // tried in order: the first the machine has, whose packages are there
+    const char* also = nullptr; // what it needs installed with it (another recipe's key)
+    const char* title = nullptr;
+};
+
+const std::vector<Recipe>& recipes() {
+    static const std::vector<Recipe> r = {
+        {"cmake", {{"pacman", "cmake"}, {"apt", "cmake"}, {"dnf", "cmake"}, {"zypper", "cmake"}, {"apk", "cmake"}, {"brew", "cmake"}, {"port", "cmake"}}},
+        {"ctest", {{"pacman", "cmake"}, {"apt", "cmake"}, {"dnf", "cmake"}, {"zypper", "cmake"}, {"apk", "cmake"}, {"brew", "cmake"}, {"port", "cmake"}}},
+        {"ninja", {{"pacman", "ninja"}, {"apt", "ninja-build"}, {"dnf", "ninja-build"}, {"zypper", "ninja"}, {"apk", "ninja-build ninja-is-really-ninja"}, {"brew", "ninja"}, {"port", "ninja"}}},
+        {"make", {{"pacman", "make"}, {"apt", "make"}, {"dnf", "make"}, {"zypper", "make"}, {"apk", "make"}}},
+        {"cc", {{"pacman", "gcc"}, {"apt", "build-essential"}, {"dnf", "gcc"}, {"zypper", "gcc"}, {"apk", "build-base"}}},
+        {"git", {{"pacman", "git"}, {"apt", "git"}, {"dnf", "git"}, {"zypper", "git"}, {"apk", "git"}, {"brew", "git"}, {"port", "git"}}},
+        {"curl", {{"pacman", "curl"}, {"apt", "curl"}, {"dnf", "curl"}, {"zypper", "curl"}, {"apk", "curl"}, {"brew", "curl"}, {"port", "curl"}}},
+        {"pkg-config", {{"pacman", "pkgconf"}, {"apt", "pkg-config"}, {"dnf", "pkgconf-pkg-config"}, {"zypper", "pkgconf-pkg-config"}, {"apk", "pkgconf"}, {"brew", "pkgconf"}, {"port", "pkgconf"}}},
+        {"uv", {{"pacman", "uv"}, {"dnf", "uv"}, {"apk", "uv"}, {"brew", "uv"}, {"port", "uv"}}},
+        {"python3", {{"pacman", "python"}, {"apt", "python3 python3-venv"}, {"dnf", "python3"}, {"zypper", "python3"}, {"apk", "python3"}, {"brew", "python"}}},
+        {"gdb", {{"pacman", "gdb"}, {"apt", "gdb"}, {"dnf", "gdb"}, {"zypper", "gdb"}, {"apk", "gdb"}, {"port", "gdb"}}},
+        {"lldb", {{"pacman", "lldb"}, {"apt", "lldb"}, {"dnf", "lldb"}, {"zypper", "lldb"}, {"apk", "lldb"}, {"brew", "llvm"}}},
+        {"lldb-dap", {{"pacman", "lldb"}, {"apt", "lldb"}, {"dnf", "lldb"}, {"zypper", "lldb"}, {"apk", "lldb"}, {"brew", "llvm"}}},
+        {"llvm-objdump", {{"pacman", "llvm"}, {"apt", "llvm"}, {"dnf", "llvm"}, {"zypper", "llvm"}, {"apk", "llvm"}, {"brew", "llvm"}}},
+        {"clang-format", {{"pacman", "clang"}, {"apt", "clang-format"}, {"dnf", "clang-tools-extra"}, {"zypper", "clang-tools"}, {"apk", "clang-extra-tools"}, {"brew", "clang-format"}}},
+        {"clangd", {{"pacman", "clang"}, {"apt", "clangd"}, {"dnf", "clang-tools-extra"}, {"zypper", "clang-tools"}, {"apk", "clang-extra-tools"}, {"brew", "llvm"}}},
+        {"valgrind", {{"pacman", "valgrind"}, {"apt", "valgrind"}, {"dnf", "valgrind"}, {"zypper", "valgrind"}, {"apk", "valgrind"}, {"port", "valgrind"}}},
+        {"heaptrack", {{"pacman", "heaptrack"}, {"apt", "heaptrack"}, {"dnf", "heaptrack"}, {"zypper", "heaptrack"}}},
+        {"perf", {{"pacman", "perf"}, {"apt", "linux-perf"}, {"apt", "linux-tools-{kernel} linux-tools-common"}, {"dnf", "perf"}, {"zypper", "perf"}, {"apk", "perf"}}},
+        {"hunspell", {{"pacman", "hunspell hunspell-en_us"}, {"apt", "hunspell hunspell-en-us"}, {"dnf", "hunspell hunspell-en-US"}, {"zypper", "hunspell myspell-en_US"},
+                      {"apk", "hunspell hunspell-en"}, {"brew", "hunspell"}, {"port", "hunspell hunspell-en"}}},
+        {"lua-language-server", {{"pacman", "lua-language-server"}, {"zypper", "lua-language-server"}, {"apk", "lua-language-server"}, {"brew", "lua-language-server"}, {"port", "lua-language-server"}}},
+        {"marksman", {{"pacman", "marksman"}, {"brew", "marksman"}, {"port", "marksman"}}},
+        {"taplo", {{"zypper", "taplo"}, {"apk", "taplo"}, {"brew", "taplo"}, {"port", "taplo"}}},
+        {"yaml-language-server", {{"pacman", "yaml-language-server"}, {"apk", "yaml-language-server"}, {"brew", "yaml-language-server"}, {"port", "yaml-language-server"}}},
+        {"bash-language-server", {{"pacman", "bash-language-server"}, {"brew", "bash-language-server"}, {"port", "bash-language-server"}}},
+        {"neocmakelsp", {{"zypper", "neocmakelsp"}, {"apk", "neocmakelsp"}, {"brew", "neocmakelsp"}, {"port", "neocmakelsp"}}},
+        {"cmake-language-server", {{"uv", "cmake-language-server"}, {"brew", "cmake-language-server"}, {"port", "cmake-language-server"}}},
+        {"pylsp", {{"uv", "python-lsp-server"}}},
+        {"glsl_analyzer", {{"dnf", "glsl-analyzer"}}},
+        {"basedpyright", {{"uv", "basedpyright"}, {"brew", "basedpyright"}}},
+        {"basedpyright-langserver", {{"uv", "basedpyright"}, {"brew", "basedpyright"}}},
+        {"pyright", {{"uv", "pyright"}, {"pacman", "pyright"}, {"brew", "pyright"}, {"port", "pyright"}}},
+        {"pyright-langserver", {{"uv", "pyright"}, {"pacman", "pyright"}, {"brew", "pyright"}, {"port", "pyright"}}},
+        {"ruff", {{"uv", "ruff"}, {"pacman", "ruff"}, {"dnf", "ruff"}, {"apk", "ruff"}, {"brew", "ruff"}}},
+        {"esptool", {{"uv", "esptool"}, {"pacman", "esptool"}, {"apt", "esptool"}, {"dnf", "esptool"}, {"apk", "esptool"}, {"brew", "esptool"}, {"port", "esptool"}}},
+        {"esptool.py", {{"uv", "esptool"}, {"pacman", "esptool"}, {"apt", "esptool"}, {"dnf", "esptool"}, {"apk", "esptool"}, {"brew", "esptool"}, {"port", "esptool"}}},
+        {"picotool", {{"apt", "picotool"}, {"zypper", "picotool"}, {"brew", "picotool"}}},
+        {"openocd", {{"pacman", "openocd"}, {"apt", "openocd"}, {"dnf", "openocd"}, {"zypper", "openocd"}, {"apk", "openocd"}, {"brew", "open-ocd"}, {"port", "openocd"}}},
+        {"probe-rs", {{"pacman", "probe-rs"}, {"brew", "probe-rs-tools"}}},
+        {"dfu-util", {{"pacman", "dfu-util"}, {"apt", "dfu-util"}, {"dnf", "dfu-util"}, {"zypper", "dfu-util"}, {"apk", "dfu-util"}, {"brew", "dfu-util"}, {"port", "dfu-util"}}},
+        {"arm-none-eabi-gcc", {{"pacman", "arm-none-eabi-gcc arm-none-eabi-newlib"}, {"apt", "gcc-arm-none-eabi"}, {"dnf", "arm-none-eabi-gcc-cs"}, {"apk", "gcc-arm-none-eabi"},
+                               {"brew", "arm-none-eabi-gcc"}, {"port", "arm-none-eabi-gcc"}}},
+        {"openFPGALoader", {{"pacman", "openfpgaloader"}, {"apt", "openfpgaloader"}, {"apk", "openfpgaloader"}, {"brew", "openfpgaloader"}}},
+        {"yosys", {{"pacman", "yosys"}, {"apt", "yosys"}, {"dnf", "yosys"}, {"apk", "yosys"}, {"brew", "yosys"}}},
+        {"verilator", {{"pacman", "verilator"}, {"apt", "verilator"}, {"dnf", "verilator"}, {"zypper", "verilator"}, {"apk", "verilator"}, {"brew", "verilator"}, {"port", "verilator"}}},
+        {"iverilog", {{"pacman", "iverilog"}, {"apt", "iverilog"}, {"dnf", "iverilog"}, {"zypper", "iverilog"}, {"apk", "iverilog"}, {"brew", "icarus-verilog"}, {"port", "iverilog"}}},
+        // ROCm's: AMD's own repositories (apt, dnf, zypper) name them by
+        // ROCm's version from 10 on (amdrocm-profiler10.1), as before by the tool.
+        {"rocprofv3", {{"apt", "amdrocm-profiler-base{rocm}"}, {"apt", "rocprofiler-sdk"}, {"dnf", "amdrocm-profiler-base{rocm}"}, {"dnf", "rocprofiler-sdk"},
+                       {"zypper", "amdrocm-profiler-base{rocm}"}, {"zypper", "rocprofiler-sdk"}, {"pacman", "rocprofiler-sdk"}}},
+        {"rocprof-compute", {{"apt", "amdrocm-profiler{rocm}"}, {"apt", "rocprofiler-compute"}, {"dnf", "amdrocm-profiler{rocm}"}, {"dnf", "rocprofiler-compute"},
+                             {"zypper", "amdrocm-profiler{rocm}"}, {"zypper", "rocprofiler-compute"}}, "rocprof-compute:python"},
+        {"rocprof-compute:python", {{"venv", "rocprof-compute"}}, nullptr, "rocprof-compute's Python packages"},
+    };
+    return r;
+}
+
+const Recipe* recipe(std::string_view key) {
+    for (const Recipe& r : recipes())
+        if (key == r.key) return &r;
+    return nullptr;
+}
+
+std::vector<std::string> words(std::string_view s) {
+    std::vector<std::string> out;
+    size_t at = 0;
+    while (at < s.size()) {
+        const size_t sp = s.find(' ', at);
+        const size_t end = sp == std::string_view::npos ? s.size() : sp;
+        if (end > at) out.emplace_back(s.substr(at, end - at));
+        at = end + 1;
+    }
+    return out;
+}
+
+// A word as the shell reads it, whatever is in it.
+std::string sq(std::string_view s) {
+    std::string out = "'";
+    for (const char c : s) {
+        if (c == '\'') out += "'\\''";
+        else out += c;
+    }
+    return out + "'";
+}
+
+// Where installed programs are, which a PATH from a login may not have.
+constexpr const char* kPath = "PATH=\"${PATH:-/usr/bin:/bin}:/usr/local/bin:/opt/homebrew/bin:/usr/sbin:/sbin:$HOME/.local/bin:/opt/rocm/bin\"; export PATH; ";
+
+struct Ran {
+    EngineExit exit;
+    std::string out;  // its output and errors, as they came
+};
+
+Ran run_sh(const std::string& host, const std::string& script, const std::string& input, const std::function<void(std::string_view)>& on_line, std::stop_token stop,
+           u32 timeout_ms) {
+    Ran r;
+    std::mutex mu;
+    EngineSpec spec;
+    spec.host = host;
+    spec.argv = {"/bin/sh", "-c", script};
+    spec.input = input;
+    spec.timeout_ms = timeout_ms;
+    auto engine = Engine::run(
+        std::move(spec),
+        [&](std::string_view line, Engine::Stream) {
+            {
+                std::lock_guard lock(mu);
+                r.out.append(line);
+                r.out += '\n';
+            }
+            if (on_line) on_line(line);
+        },
+        [&](const EngineExit& e) {
+            std::lock_guard lock(mu);
+            r.exit = e;
+        });
+    while (!engine->wait(100))
+        if (stop.stop_requested()) engine->cancel();
+    return r;
+}
+
+std::string last_lines(const std::string& out, size_t n) {
+    std::vector<std::string_view> lines;
+    size_t at = 0;
+    while (at < out.size()) {
+        size_t end = out.find('\n', at);
+        if (end == std::string::npos) end = out.size();
+        if (end > at) lines.emplace_back(std::string_view(out).substr(at, end - at));
+        at = end + 1;
+    }
+    std::string s;
+    for (size_t i = lines.size() > n ? lines.size() - n : 0; i < lines.size(); ++i) s += (s.empty() ? "" : "\n") + std::string(lines[i]);
+    return s;
+}
+
+std::string url_host(std::string_view url) {
+    if (const size_t p = url.find("://"); p != std::string_view::npos) url.remove_prefix(p + 3);
+    return std::string(url.substr(0, url.find('/')));
+}
+
+std::string megabytes(double bytes) {
+    char b[32];
+    if (bytes < 100e3) std::snprintf(b, sizeof b, "%.0f kB", bytes / 1e3);
+    else std::snprintf(b, sizeof b, bytes >= 10e6 ? "%.0f MB" : "%.1f MB", bytes / 1e6);
+    return b;
+}
+
+// What a way's step runs.
+InstallStep step_of(const std::string& manager, const std::vector<std::string>& pkgs) {
+    std::string list;
+    for (const std::string& p : pkgs) list += " " + sq(p);
+    std::string shown;
+    for (const std::string& p : pkgs) shown += " " + p;
+    if (manager == "apt") return {"apt-get install" + shown, "export DEBIAN_FRONTEND=noninteractive; apt-get install -y" + list, true};
+    if (manager == "pacman") return {"pacman -S" + shown, "pacman -S --needed --noconfirm" + list, true};
+    if (manager == "dnf") return {"dnf install" + shown, "dnf install -y" + list, true};
+    if (manager == "yum") return {"yum install" + shown, "yum install -y" + list, true};
+    if (manager == "zypper") return {"zypper install" + shown, "zypper --non-interactive install" + list, true};
+    if (manager == "apk") return {"apk add" + shown, "apk add" + list, true};
+    if (manager == "port") return {"port install" + shown, "port -N install" + list, true};
+    if (manager == "brew") return {"brew install" + shown, "brew install" + list, false};
+    std::string script;
+    for (const std::string& p : pkgs) script += (script.empty() ? "" : " && ") + std::string("uv tool install ") + sq(p);
+    return {"uv tool install" + shown, script, false};  // (uv)
+}
+
+// blit's venv for a program's Python packages: its requirements.txt
+// (beside it, in libexec, as ROCm puts it), into a venv made by uv with a
+// Python its pins have wheels for, else by the newest python3.N there.
+InstallStep venv_step(const std::string& program, const InstallHost& h) {
+    const std::string v = install_venv(program);
+    std::string s = "set -e; p=$(command -v " + sq(program) + ") || { echo " + sq(program + " is not there to read its requirements.txt from") + "; exit 1; }; ";
+    s += "d=$(dirname \"$(readlink -f \"$p\")\"); req=\"\"; ";
+    s += "for f in \"$d/../libexec/rocprofiler-compute/requirements.txt\" \"$d/../libexec/" + program + "/requirements.txt\" \"$d/requirements.txt\"; do [ -f \"$f\" ] && { req=$f; break; }; done; ";
+    s += "[ -n \"$req\" ] || { echo \"no requirements.txt beside $p\"; exit 1; }; echo \"Its packages: $req\"; ";
+    s += "v=" + v + "; ";
+    if (h.has("uv")) {
+        s += "uv venv --allow-existing --python 3.12 \"$v\"; uv pip install --python \"$v/bin/python\" -r \"$req\"";
+    } else {
+        s += "py=; for c in python3.13 python3.12 python3.11 python3.10 python3; do command -v $c >/dev/null 2>&1 && { py=$c; break; }; done; ";
+        s += "[ -n \"$py\" ] || { echo 'no python3 there'; exit 1; }; \"$py\" -m venv \"$v\"; \"$v/bin/pip\" install -r \"$req\"";
+    }
+    return {"a venv of " + program + "'s requirements.txt", s, false};
+}
+
+}  // namespace
+
+bool InstallHost::has(std::string_view manager) const { return std::ranges::find(managers, manager) != managers.end(); }
+
+InstallHost install_probe_read(std::string_view said) {
+    InstallHost h;
+    size_t at = 0;
+    while (at < said.size()) {
+        size_t end = said.find('\n', at);
+        if (end == std::string_view::npos) end = said.size();
+        const std::string_view line = said.substr(at, end - at);
+        at = end + 1;
+        const size_t eq = line.find('=');
+        if (eq == std::string_view::npos) continue;
+        const std::string_view k = line.substr(0, eq), v = line.substr(eq + 1);
+        if (k == "os") h.os = v;
+        else if (k == "id") h.id = v;
+        else if (k == "like") h.like = v;
+        else if (k == "name" && !v.empty() && v != "macOS ") h.name = v;
+        else if (k == "root") h.root = v == "0";
+        else if (k == "sudo") h.sudo = true;
+        else if (k == "sudo_free") h.sudo_free = true;
+        else if (k == "doas") h.doas = true;
+        else if (k == "doas_free") h.doas_free = true;
+        else if (k == "kernel") h.kernel = v;
+        else if (k == "manager") h.managers.emplace_back(v == "apt-get" ? std::string_view("apt") : v);
+        else if (k == "rocm" && h.rocm.empty()) h.rocm = v;
+        else if (k == "pyvenv") h.pyvenv = true;
+        else if (k == "home") h.home = v;
+    }
+    if (h.name.empty()) h.name = h.id.empty() ? h.os : h.id;
+    return h;
+}
+
+bool install_probe(const std::string& host, InstallHost* out, std::string* why) {
+    std::string s = kPath;
+    s += "echo \"os=$(uname -s)\"; f=${BLIT_OS_RELEASE:-/etc/os-release}; ";
+    s += "if [ -r \"$f\" ]; then ( . \"$f\"; echo \"id=$ID\"; echo \"like=$ID_LIKE\"; echo \"name=$PRETTY_NAME\" ); fi; ";
+    s += "[ \"$(uname -s)\" = Darwin ] && echo \"name=macOS $(sw_vers -productVersion 2>/dev/null)\"; ";
+    s += "echo \"root=$(id -u)\"; ";
+    s += "if command -v sudo >/dev/null 2>&1; then echo sudo=1; sudo -n true 2>/dev/null && echo sudo_free=1; fi; ";
+    s += "if command -v doas >/dev/null 2>&1; then echo doas=1; doas -n true 2>/dev/null && echo doas_free=1; fi; ";
+    s += "for m in ${BLIT_INSTALL_MANAGERS:-brew port pacman apt-get dnf yum zypper apk uv}; do command -v $m >/dev/null 2>&1 && echo \"manager=$m\"; done; ";  // (the tests: only their stand-ins)
+    s += "echo \"kernel=$(uname -r)\"; ";
+    s += "for v in /opt/rocm/.info/version /opt/rocm/core*/.info/version; do [ -r \"$v\" ] && echo \"rocm=$(head -n1 \"$v\")\"; done; ";
+    s += "r=$(readlink -f /opt/rocm 2>/dev/null); case $r in */rocm-[0-9]*) echo \"rocm=${r##*/rocm-}\";; esac; ";
+    s += "python3 -c 'import ensurepip, venv' >/dev/null 2>&1 && echo pyvenv=1; ";
+    s += "echo \"home=$HOME\"; true";
+    const Ran r = run_sh(host, s, "", nullptr, {}, 30'000);
+    if (r.exit.code != 0) {
+        if (why) *why = !r.exit.error.empty() ? r.exit.error : "cannot ask " + machine_name(host) + " what it installs with" + (r.out.empty() ? "" : ": " + last_lines(r.out, 2));
+        return false;
+    }
+    *out = install_probe_read(r.out);
+    return true;
+}
+
+bool install_known(std::string_view key) { return recipe(key) != nullptr; }
+
+std::string install_title(std::string_view key) {
+    const Recipe* r = recipe(key);
+    return r && r->title ? std::string(r->title) : std::string(key);
+}
+
+bool InstallPlan::root() const {
+    return std::ranges::any_of(steps, [](const InstallStep& s) { return s.root; });
+}
+
+InstallPlan install_plan(const std::string& host, const InstallHost& h, const std::string& key) {
+    InstallPlan p;
+    p.key = key, p.host = host, p.title = install_title(key);
+    const Recipe* r = recipe(key);
+    if (!r) return p.why = "blit knows no way to install " + p.title, p;
+    const std::string mm = h.rocm.substr(0, h.rocm.find('.', h.rocm.find('.') + 1));  // ("10.1.0": "10.1")
+
+    // The ways this machine has, their packages named.
+    struct Cand {
+        std::string manager;
+        std::vector<std::string> pkgs;
+    };
+    std::vector<Cand> cands;
+    for (const Way& w : r->ways) {
+        const std::string m = w.manager;
+        if (m == "venv") {
+            if (!h.has("uv") && !h.pyvenv) {  // (Debian's python3 makes none without python3-venv)
+                if (!h.has("apt")) return p.why = "neither uv nor a python3 that makes venvs is on " + machine_name(host), p;
+                p.steps.push_back(step_of("apt", {"python3-venv"}));
+                p.froms.push_back("python3-venv from its apt lists");
+            }
+            p.steps.push_back(venv_step(w.packages, h));
+            p.froms.push_back(std::string("the packages of ") + w.packages + "'s requirements.txt from PyPI" + (h.has("uv") ? ", into a venv with uv's Python 3.12" : ", into a venv") +
+                              " (~/.local/share/blit/venvs/" + w.packages + ")");
+            p.programs.push_back(w.packages);
+            return p;
+        }
+        // (yum, where there is no dnf: the same packages, by their names)
+        const std::string mgr = m == "dnf" && !h.has("dnf") && h.has("yum") ? std::string("yum") : m;
+        if (!h.has(mgr)) continue;
+        std::string pk = w.packages;
+        if (const size_t at = pk.find("{rocm}"); at != std::string::npos) {
+            if (mm.empty()) continue;
+            pk.replace(at, 6, mm);
+        }
+        if (const size_t at = pk.find("{kernel}"); at != std::string::npos) {
+            if (h.kernel.empty()) continue;
+            pk.replace(at, 8, h.kernel);
+        }
+        cands.push_back({mgr, words(pk)});
+    }
+    if (cands.empty()) {  // (none of the package managers that have it is there: said, and nothing is installed)
+        std::string ms;
+        for (const Way& w : r->ways)
+            if (std::string_view(w.manager) != "venv" && ms.find(w.manager) == std::string::npos) ms += (ms.empty() ? "" : ", ") + std::string(w.manager);
+        p.why = "blit knows no way to install " + p.title + " on " + machine_name(host) + " (" + h.name + "): it has none of " + ms + ", the package managers that have it";
+        return p;
+    }
+
+    // Each one asked about there, all at once: "i size from" for those
+    // found, nothing for the rest.
+    std::string s = kPath;
+    for (size_t i = 0; i < cands.size(); ++i) {
+        const Cand& c = cands[i];
+        std::string all = "ok=1; size=; from=; ";
+        for (const std::string& pkg : c.pkgs) {
+            const std::string q = sq(pkg);
+            if (c.manager == "apt")
+                all += "z=$(apt-cache show --no-all-versions -- " + q + " 2>/dev/null | sed -n 's/^Size: //p' | head -n1); [ -n \"$z\" ] || ok=; "
+                       "[ -n \"$from\" ] || from=$(apt-cache policy -- " + q + " 2>/dev/null | awk '/^ +[0-9-]+ +[a-z]+:\\/\\// {print $2; exit}'); ";
+            else if (c.manager == "pacman")
+                all += "o=$(pacman -Si -- " + q + " 2>/dev/null) || ok=; size=\"$size $(printf '%s\\n' \"$o\" | sed -n 's/^Download Size *: //p' | head -n1 | tr ' ' _)\"; "
+                       "[ -n \"$from\" ] || from=$(printf '%s\\n' \"$o\" | sed -n 's/^Repository *: //p' | head -n1); ";
+            else if (c.manager == "dnf" || c.manager == "yum")
+                all += "o=$(" + c.manager + " info -q " + q + " 2>/dev/null) && [ -n \"$o\" ] || ok=; size=\"$size $(printf '%s\\n' \"$o\" | sed -n 's/^Size *: //p' | head -n1 | tr ' ' _)\"; "
+                       "[ -n \"$from\" ] || from=$(printf '%s\\n' \"$o\" | sed -n 's/^\\(Repository\\|From repo\\) *: //p' | head -n1); ";
+            else if (c.manager == "zypper")
+                all += "o=$(zypper --non-interactive --quiet info -- " + q + " 2>/dev/null); printf '%s\\n' \"$o\" | grep -q '^Name *:' || ok=; "
+                       "size=\"$size $(printf '%s\\n' \"$o\" | sed -n 's/^Installed Size *: //p' | head -n1 | tr ' ' _)\"; "
+                       "[ -n \"$from\" ] || from=$(printf '%s\\n' \"$o\" | sed -n 's/^Repository *: //p' | head -n1); ";
+            else if (c.manager == "apk")
+                all += "[ -n \"$(apk search -e -- " + q + " 2>/dev/null)\" ] || ok=; from=\"Alpine's lists\"; ";
+            else if (c.manager == "port")
+                all += "port -q info --name -- " + q + " >/dev/null 2>&1 || ok=; from=MacPorts; ";
+            else if (c.manager == "brew")
+                all += "brew info --formula -- " + q + " >/dev/null 2>&1 || ok=; from=Homebrew; ";
+            else
+                all += "from=PyPI; ";
+        }
+        if (c.manager == "apt") {  // (what apt would fetch, its dependencies with it: bytes, and how many)
+            std::string list;
+            for (const std::string& pkg : c.pkgs) list += " " + sq(pkg);
+            all += "[ -n \"$ok\" ] && size=$(apt-get --print-uris -qq install" + list + " 2>/dev/null | awk '{s+=$3; n++} END {print s\"_\"n}'); ";
+        }
+        s += "( " + all + "[ -n \"$ok\" ] && echo \"" + std::to_string(i) + "|$from|$size\" ); ";
+    }
+    s += "true";
+    const Ran ran = run_sh(host, s, "", nullptr, {}, 120'000);
+    if (ran.exit.code != 0 && ran.out.empty()) {
+        p.why = !ran.exit.error.empty() ? ran.exit.error : "cannot ask " + machine_name(host) + "'s package lists";
+        return p;
+    }
+    size_t found = cands.size();
+    std::string from, sizes;
+    size_t at = 0;
+    while (at < ran.out.size()) {
+        size_t end = ran.out.find('\n', at);
+        if (end == std::string::npos) end = ran.out.size();
+        const std::string line = ran.out.substr(at, end - at);
+        at = end + 1;
+        const size_t b1 = line.find('|'), b2 = b1 == std::string::npos ? b1 : line.find('|', b1 + 1);
+        if (b2 == std::string::npos) continue;
+        const size_t i = std::strtoul(line.c_str(), nullptr, 10);
+        if (i >= found) continue;
+        found = i, from = line.substr(b1 + 1, b2 - b1 - 1), sizes = line.substr(b2 + 1);
+    }
+    if (found == cands.size()) {
+        std::string tried;
+        for (const Cand& c : cands) {
+            std::string pk;
+            for (const std::string& w : c.pkgs) pk += (pk.empty() ? "" : " ") + w;
+            tried += (tried.empty() ? "" : ", ") + c.manager + " " + pk;
+        }
+        p.why = "no package of " + p.title + " is in " + machine_name(host) + "'s lists (" + tried + ")";
+        return p;
+    }
+    const Cand& c = cands[found];
+    // Where it comes from and how much: apt's sizes are bytes, the others' as they print them.
+    std::string size;
+    if (c.manager == "apt") {
+        const std::string t = words(sizes).empty() ? std::string() : words(sizes)[0];
+        const double bytes = std::strtod(t.c_str(), nullptr);
+        const long n = t.find('_') == std::string::npos ? 0 : std::strtol(t.c_str() + t.find('_') + 1, nullptr, 10);
+        if (bytes > 0) size = megabytes(bytes) + (n > static_cast<long>(c.pkgs.size()) ? ", " + std::to_string(n) + " packages with what they need" : "");
+    } else {
+        for (std::string w : words(sizes)) {
+            std::ranges::replace(w, '_', ' ');
+            size += (size.empty() ? "" : " + ") + w;
+        }
+    }
+    if (c.manager == "apt") from = url_host(from);
+    std::string pk;
+    for (const std::string& w : c.pkgs) pk += (pk.empty() ? "" : " ") + w;
+    p.froms.push_back(pk + (from.empty() ? "" : " from " + from) + (size.empty() ? "" : " (" + size + ")"));
+    p.steps.push_back(step_of(c.manager, c.pkgs));
+    p.programs.push_back(key);
+    if (r->also) {  // (what it needs with it: a venv of its packages, say)
+        const InstallPlan more = install_plan(host, h, r->also);
+        for (const std::string& f : more.froms) p.froms.push_back(f);
+        for (const InstallStep& st : more.steps) p.steps.push_back(st);
+    }
+    return p;
+}
+
+std::string install_run(const InstallPlan& p, const InstallHost& h, const std::function<void(std::string_view)>& on_line, const std::function<std::optional<std::string>()>& ask,
+                        std::stop_token stop) {
+    std::optional<std::string> password;
+    bool asked = false;
+    for (const InstallStep& st : p.steps) {
+        if (stop.stop_requested()) return "Stopped";
+        if (on_line) on_line("$ " + st.what);
+        std::string script = std::string(kPath) + st.script, input;
+        if (st.root && !h.root) {
+            if (!h.sudo && h.doas_free) {
+                script = "doas -n /bin/sh -c " + sq(script);
+            } else if (!h.sudo) {
+                return st.what + " needs root on " + machine_name(p.host) + ", and " +
+                       (h.doas ? std::string("doas there asks for its password on a terminal, which blit cannot answer") : "sudo is not there");
+            } else if (h.sudo_free) {
+                script = "sudo -n /bin/sh -c " + sq(script);
+            } else {
+                if (!asked) password = ask ? ask() : std::nullopt, asked = true;
+                if (!password) return "Called off: no password for sudo";
+                script = "sudo -k -S -p '' /bin/sh -c " + sq(script);
+                input = *password + "\n";
+            }
+        }
+        const Ran r = run_sh(p.host, script, input, on_line, stop, 0);
+        volatile char* w = input.data();  // (the password not left lying in memory)
+        for (size_t i = 0; i < input.size(); ++i) w[i] = 0;
+        if (stop.stop_requested()) return "Stopped";
+        if (r.exit.code != 0) {
+            std::string said = last_lines(r.out, 3);
+            if (said.find("incorrect password") != std::string::npos || said.find("Sorry, try again") != std::string::npos) said = "sudo: the password was not right";
+            return st.what + " failed on " + machine_name(p.host) + (r.exit.error.empty() ? "" : ": " + r.exit.error) + (said.empty() ? "" : ": " + said);
+        }
+    }
+    if (password) {
+        volatile char* w = password->data();
+        for (size_t i = 0; i < password->size(); ++i) w[i] = 0;
+    }
+    Engine::forget(p.host);  // (asked for again: there now)
+    return {};
+}
+
+}  // namespace blit

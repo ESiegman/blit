@@ -1195,6 +1195,29 @@ void Remote::answer(u64 id, const std::string* text) {
     asks_cv.notify_all();
 }
 
+std::optional<std::string> Remote::ask(const std::string& host, const std::string& prompt, bool secret, std::stop_token stop) {
+    AskSlot slot;
+    slot.ask.host = host;
+    slot.ask.prompt = prompt;
+    slot.ask.secret = secret;
+    {
+        std::lock_guard lock(asks_mu);
+        slot.ask.id = next_ask++;
+        pending_asks[slot.ask.id] = &slot;
+    }
+    if (notify_fn) notify_fn();
+    {
+        std::unique_lock lock(asks_mu);
+        while (!slot.done && !stop.stop_requested()) asks_cv.wait_for(lock, std::chrono::milliseconds(100));
+        pending_asks.erase(slot.ask.id);
+    }
+    if (notify_fn) notify_fn();  // (the box asking it goes, if it was not answered there)
+    std::optional<std::string> out;
+    if (slot.done && !slot.cancelled) out = slot.answer;
+    wipe(slot.answer);
+    return out;
+}
+
 void Remote::reconnect(const std::string& host) {
     std::shared_ptr<Remote> r;
     {

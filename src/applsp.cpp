@@ -19,6 +19,8 @@
 #include <sys/stat.h>
 
 #include "app.hpp"
+#include "engine.hpp"
+#include "install.hpp"
 #include "fsio.hpp"
 #include "look.hpp"
 #include "missing.hpp"
@@ -28,6 +30,8 @@
 #include "wake.hpp"
 
 namespace blit {
+
+constexpr u64 kNoteAfterTyping = 1'500'000'000;  // (the cursor line's note back once typing has paused this long)
 
 namespace {
 
@@ -197,6 +201,12 @@ std::string why_no_server(const Config& cfg, const Lsp& lsp, bool following, con
 // None of the servers set up for a language is installed on a machine, in
 // words: said once, when a file of it is opened.
 std::string no_server_installed(const std::string& language, const std::vector<std::string>& names, const std::string& host) {
+    if (names.size() > 1)  // (the first of them blit can install, offered)
+        for (const std::string& n : names)
+            if (install_known(n)) {
+                missing_note(n, host);
+                break;
+            }
     std::string list;
     for (size_t i = 0; i < names.size(); ++i) list += (i == 0 ? "" : i + 1 == names.size() ? " or " : ", ") + names[i];
     return "No language server for " + language + ": " +
@@ -321,6 +331,9 @@ struct App::Assist {
     std::vector<u32> note_cells;
     u64 deco_gen = ~0ull, deco_top = ~0ull, deco_rev = ~0ull, deco_line = ~0ull, deco_doc = ~0ull;
     u32 deco_rows = 0, deco_font = ~0u, deco_edge = ~0u;
+    bool deco_typing = false;  // (the cursor line's note left out while typing)
+    u64 typed_ns = 0;          // when text was last typed (the note comes back once it has paused)
+    TextBox diag_box;          // the cursor line's problems in full, under it
     u64 deco_key = 0;
 
     // Servers that would not start, or died, since the settings were last
@@ -463,7 +476,10 @@ void App::lsp_reconcile() {
     const std::vector<LspServer> all = lsp_server_list(cfg_.lsp_servers);
     std::vector<LspServer> here;  // (another machine's are filtered by its own failures, below)
     for (const LspServer& s : all)
-        if (std::find(a.failed.begin(), a.failed.end(), s.name) == a.failed.end()) here.push_back(s);
+        if (std::find(a.failed.begin(), a.failed.end(), s.name) == a.failed.end()) {
+            here.push_back(s);
+            hdl_server_args(&here.back());  // (a Verilog project's file list, for its server)
+        }
     const double most = static_cast<double>(cfg_.lsp_max_mb) * 1048576.0;
     for (Doc* dp : open_docs()) {  // (each once, however many splits show it)
             Doc& d = *dp;
@@ -488,7 +504,11 @@ void App::lsp_reconcile() {
                 for (const LspServer& s : all)
                     if (std::find(a.failed.begin(), a.failed.end(), s.name + "@" + host) == a.failed.end()) theirs.push_back(s);
             bool wait = false;
-            if (lsp_.open(d.id, d.ed, d.ed.path, lang, remote ? theirs : here, &wait) || wait) continue;
+            if (lsp_.open(d.id, d.ed, d.ed.path, lang, remote ? theirs : here, &wait)) {
+                if (!remote && (lang == "c" || lang == "cpp" || lang == "cuda")) cdb_check(d.ed.path);  // (clangd without its command: said once)
+                continue;
+            }
+            if (wait) continue;
             a.tried.push_back({d.id, d.ed.path});
             // None taken here: none of the language's servers installed, said (another machine's says so itself).
             if (remote || lang.empty() || a.said_missing.contains(lang)) continue;
@@ -1451,7 +1471,70 @@ void App::lsp_rename_checked(const std::vector<LspPlace>& found, bool defined) {
     lsp_.prepare_rename(pane_->doc->ed.cursor());
 }
 
+// The file in front formatted by its language's program (format.programs):
+// its text on the program's input, the program's output in its place as one
+// undo step, only what changed replaced (the cursor and marks stay put).
+// False if its language has no program. On its machine, a few seconds at most.
+bool App::format_with_program() {
+    Doc& d = *pane_->doc;
+    const std::string lang = file_language();
+    const auto it = cfg_.format_programs.find(lang);
+    if (it == cfg_.format_programs.end() || it->second.empty()) return false;
+    std::string host, there;
+    const std::string full = full_path(d.ed.path);
+    const bool remote = split_remote(full, &host, &there);
+    const std::string file = remote ? there : full;
+    std::vector<std::string> argv;
+    for (std::string w : it->second) {
+        for (size_t at = w.find("{file}"); at != std::string::npos; at = w.find("{file}", at + file.size())) w.replace(at, 6, file);
+        argv.push_back(std::move(w));
+    }
+    EngineSpec spec;
+    spec.host = host;
+    spec.argv = argv;
+    spec.cwd = file.empty() ? std::string() : parent_of(file);
+    spec.input = d.ed.buf.text(0, d.ed.buf.size());
+    spec.timeout_ms = 10'000;
+    std::string out, err;
+    std::mutex mu;
+    EngineExit ex;
+    auto e = Engine::run(
+        std::move(spec),
+        [&](std::string_view line, Engine::Stream st) {
+            std::lock_guard l(mu);
+            (st == Engine::kErr ? err : out).append(line).push_back('\n');
+        },
+        [&](const EngineExit& x) {
+            std::lock_guard l(mu);
+            ex = x;
+        });
+    e->wait(11'000);
+    if (!ex.started || ex.code == 127) {
+        notify(!ex.error.empty() ? ex.error : not_installed(argv[0], host), 1);
+        return true;
+    }
+    if (ex.timed_out) return notify(argv[0] + " took too long to format it", 1), true;
+    if (ex.code != 0) {
+        std::string why = err.empty() ? out : err;
+        while (!why.empty() && why.back() == '\n') why.pop_back();
+        if (const size_t nl = why.rfind('\n'); nl != std::string::npos) why = why.substr(nl + 1);
+        return notify(argv[0] + " could not format it" + (why.empty() ? std::string() : ": " + why), 2), true;
+    }
+    // (lines came a line at a time: the file's last newline as it was)
+    const std::string was = d.ed.buf.text(0, d.ed.buf.size());
+    if (!was.ends_with('\n') && out.ends_with('\n')) out.pop_back();
+    if (out == was) return true;
+    size_t pre = 0;
+    while (pre < out.size() && pre < was.size() && out[pre] == was[pre]) ++pre;
+    size_t post = 0;
+    while (post < out.size() - pre && post < was.size() - pre && out[out.size() - 1 - post] == was[was.size() - 1 - post]) ++post;
+    d.ed.replace(pre, was.size() - post, std::string_view(out).substr(pre, out.size() - pre - post));
+    dirty_ = true;
+    return true;
+}
+
 void App::lsp_format() {
+    if (format_with_program()) return;  // (its language's program, where it has one)
     Doc& d = *pane_->doc;
     u64 lo = d.ed.sel_min(), hi = d.ed.sel_max();
     if (cfg_.modal) {
@@ -1492,6 +1575,7 @@ void App::lsp_format_lines(u64 l0, u64 l1) {
 // in as usual).
 void App::lsp_format_on_save() {
     Assist& a = *assist_;
+    if ((cfg_.format_on_save || cfg_.lsp_format_on_save) && format_with_program()) return;  // (its language's program first)
     if (!cfg_.lsp || !cfg_.lsp_format_on_save) return;
     Doc& d = *pane_->doc;
     if (!lsp_.is_open(d.id)) return;
@@ -1773,6 +1857,8 @@ int App::lsp_wait_ms() const {
     if (a.extras_due_ns && (!due || a.extras_due_ns < due)) due = a.extras_due_ns;
     if (a.uses_due_ns && (!due || a.uses_due_ns < due)) due = a.uses_due_ns;
     if (a.lens_due_ns && (!due || a.lens_due_ns < due)) due = a.lens_due_ns;
+    // (typing paused: the cursor line's note back then)
+    if (const u64 back = a.typed_ns + kNoteAfterTyping; a.typed_ns && back > now_ns() && (!due || back < due)) due = back;
     if (!due) return -1;
     const u64 now = now_ns();
     return due <= now ? 0 : static_cast<int>(std::min<u64>((due - now) / 1'000'000 + 1, 1u << 30));
@@ -1895,6 +1981,7 @@ void App::go_back() {
 // After typed text has gone in.
 void App::lsp_typed(std::string_view text) {
     Assist& a = *assist_;
+    a.typed_ns = now_ns();
     if (!lsp_.ready() || text.empty()) return;
     lsp_close(kPopHover);
     const char c = text.back();
@@ -2069,9 +2156,13 @@ void App::lsp_decorate(const GridSpec& g) {
     // The first column the view's right edge cuts (a message stops short of it).
     const i64 right = std::llround(pane_->scroll_x) - pad_x_ + (pane_->x1 - pane_->text_x);
     const u32 edge = right > 0 ? static_cast<u32>(right / font_->cell_w()) : 0;
-    if (a.deco_gen == lsp_.diagnostics_generation() && a.deco_top == g.top_line && a.deco_rows == g.rows && a.deco_key == g.rows_key && a.deco_doc == pane_->doc->id &&
+    // (While typing, in Insert mode or a moment after a key typed: the
+    // cursor line's note not drawn, as it would change with every key.)
+    const bool typing = (cfg_.modal && (vim_.mode() == Vim::kInsert || vim_.mode() == Vim::kReplace)) || (a.typed_ns && now_ns() < a.typed_ns + kNoteAfterTyping);
+    if (a.deco_typing == typing && a.deco_gen == lsp_.diagnostics_generation() && a.deco_top == g.top_line && a.deco_rows == g.rows && a.deco_key == g.rows_key && a.deco_doc == pane_->doc->id &&
         a.deco_rev == pane_->doc->ed.revision() && a.deco_line == pane_->cur_line && a.deco_font == font_->generation() && a.deco_edge == edge)
         return;
+    a.deco_typing = typing;
     a.deco_gen = lsp_.diagnostics_generation();
     a.deco_doc = pane_->doc->id;
     a.deco_top = g.top_line;
@@ -2118,7 +2209,7 @@ void App::lsp_decorate(const GridSpec& g) {
         }
         // The cursor's line shows its first error in words. (Warnings and
         // hints keep to their underline: the hover and the Problems tab say them.)
-        if (cfg_.lsp_inline && !note && d.severity == 1 && b.line_of(d.start) <= pane_->cur_line && b.line_of(d.end) >= pane_->cur_line &&
+        if (cfg_.lsp_inline && !typing && !note && d.severity == 1 && b.line_of(d.start) <= pane_->cur_line && b.line_of(d.end) >= pane_->cur_line &&
             pane_->cur_line >= first && pane_->cur_line < last)
             note = &d;
     }
@@ -2222,6 +2313,42 @@ void App::lsp_layout(int w, int h, FrameDesc& fd) {
         return &p;
     };
     const u32 max_cols = static_cast<u32>(std::max(20, (w - 4 * cw) / cw));
+
+    // The cursor line's problems in full, under it, when the note at its
+    // end does not say all of them (several, or a message of more lines or
+    // more than fits there); not while typing, nor over another box.
+    if (cfg_.lsp_inline && !a.sig_open && !a.hover_open && !a.comp_open && !a.deco_typing) {
+        static const std::vector<Diagnostic> none;
+        const std::vector<Diagnostic>* of = lsp_.diagnostics_of(pane_->doc->id);
+        const Buffer& b = pane_->doc->ed.buf;
+        std::vector<const Diagnostic*> here;
+        for (const Diagnostic& d : of ? *of : none)
+            if (b.line_of(d.start) <= pane_->cur_line && b.line_of(std::max(d.end, d.start)) >= pane_->cur_line) here.push_back(&d);
+        bool more = here.size() > 1;
+        if (here.size() == 1) {
+            const std::string& msg = here[0]->message;
+            const u32 room = a.notes.empty() ? 0 : a.notes.front().count;  // (what the note had room for)
+            more = msg.find('\n') != std::string::npos || here[0]->severity != 1 || width_of(msg) > room;
+        }
+        if (more && !here.empty()) {
+            std::vector<Line> lines;
+            for (const Diagnostic* d : here) {
+                const u32 ink = d->severity == 1 ? ink::kError.ink : d->severity == 2 ? kInkDiagnostic + 1 : kInkMuted;
+                std::string_view rest = d->message;
+                bool first = true;
+                while (!rest.empty() || first) {
+                    const size_t nl = rest.find('\n');
+                    lines.push_back({std::string(rest.substr(0, nl)), first ? ink : kInkMuted, 0, false, 0, 0, 0, 0});
+                    rest = nl == std::string_view::npos ? std::string_view{} : rest.substr(nl + 1);
+                    first = false;
+                }
+            }
+            set_lines(a.diag_box, *font_, wrap(lines, std::min<u32>(max_cols, 100), 12));
+            int x, y;
+            at_offset(b.line_start(pane_->cur_line), &x, &y);
+            place(a.diag_box, x, y, false, nullptr, kFxHover);
+        }
+    }
 
     if (a.sig_open) {
         const SignatureInfo& sig = lsp_.signature_info();
@@ -2856,6 +2983,54 @@ std::string App::lens_dump() {
     std::string out;
     for (const std::string& t : a.lens_texts) out += (out.empty() ? "" : " | ") + t;
     return out.empty() ? "no counts" : out;
+}
+
+// A C or C++ source clangd has: whether a compile_commands.json it would
+// find has its command, looked at on a thread; said once if not (a file
+// missing from one, once for that file; none there, once for the project),
+// since clangd then guesses its flags and its errors may not be the
+// build's. A header is left alone: clangd takes one's from a source.
+int compile_command_known(const std::string& file, const std::string& root, std::string* db);
+
+struct App::CdbUi {
+    std::mutex mu;
+    std::vector<std::string> said;  // (under mu) what to say
+    std::set<std::string> asked, projects;
+    std::vector<std::jthread> threads;
+};
+
+void App::cdb_check(const std::string& path) {
+    static constexpr std::string_view kHeaders[] = {".h", ".hh", ".hpp", ".hxx", ".h++", ".inl", ".ipp", ".cuh", ".tcc"};
+    for (const std::string_view h : kHeaders)
+        if (path.ends_with(h)) return;
+    if (!cdb_) cdb_ = std::make_shared<CdbUi>();
+    if (!cdb_->asked.insert(path).second) return;
+    const std::string root = panel_root() ? *panel_root() : parent_of(path);
+    std::shared_ptr<CdbUi> keep = cdb_;
+    cdb_->threads.emplace_back([keep, path, root](std::stop_token) {
+        std::string db;
+        const int known = compile_command_known(path, root, &db);
+        if (known == 1) return;
+        const std::string name = path.substr(path.rfind('/') + 1);
+        std::string said = known == 0 ? "No compile command for " + name + " in " + db + ": clangd guesses its flags"
+                                      : "No compile_commands.json for " + name + " (nor in a build folder): clangd guesses its flags";
+        {
+            std::lock_guard l(keep->mu);
+            if (known < 0 && !keep->projects.insert(root).second) return;  // (once for a project)
+            keep->said.push_back(std::move(said));
+        }
+        post_wake(Wake::kCdb);
+    });
+}
+
+void App::cdb_done() {
+    if (!cdb_) return;
+    std::vector<std::string> said;
+    {
+        std::lock_guard l(cdb_->mu);
+        said.swap(cdb_->said);
+    }
+    for (const std::string& s : said) notify(s, 1);
 }
 
 }  // namespace blit

@@ -326,6 +326,10 @@ void App::commands_create() {
     sent("Go back", {mac ? key(SDLK_MINUS, kC) : key(SDLK_LEFT, kA)});
     sent("Go forward", {mac ? key(SDLK_MINUS, kC | kS) : key(SDLK_RIGHT, kA)});
     own("Install the grammar for this file's language", {}, [this] { grammar_install(); });
+    own("Install a missing program\xE2\x80\xA6", {}, [this] { install_list(); });
+    own("Show the schematic", {}, [this] { schematic_open(); });
+    own("Show the state machines", {}, [this] { schematic_open(true); });
+    own("Show the design hierarchy", {}, [this] { hdl_hierarchy(); });
     own("Go to the next problem", {key(SDLK_F8)}, [this] { problem_step(1); });
     own("Go to the previous problem", {key(SDLK_F8, kS)}, [this] { problem_step(-1); });
     own("Show the Vulkan spec's statement of the picked problem's VUID", {}, [this] { valid_usage_picked(); });

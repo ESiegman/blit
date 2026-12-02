@@ -39,6 +39,9 @@ public:
     // the text tab it shows the picture of (an SVG's), or 0.
     std::shared_ptr<ImageView> open(const std::string& full, u64 source = 0);
     static const std::string& path(const ImageView& v);
+    // The view shows another picture from now (a drawing made again: a
+    // schematic with another cell lit), its zoom and place kept.
+    static void repoint(ImageView& v, const std::string& full);
     static u64 source(const ImageView& v);
 
     // The views on show, each where its tab is, drawn in frame `frame`.

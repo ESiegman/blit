@@ -2,7 +2,8 @@
 (tests/drive/gpurecord.py): `profile --output-directory W -- program`
 runs the program and leaves a workload in W; `analyze -p W --output-format
 db --output-name N` writes N.db in the folder it runs in, an analysis
-database as tests/drive/compute.py makes one. The test's switches, from
+database as tests/drive/compute.py makes one (with `-p A -p B`, one of both
+workloads, A the baseline). The test's switches, from
 the environment:
 
   GPU_FAKE_LOG   a file each run's words are added to, a line each
@@ -36,14 +37,24 @@ if args[0] == "profile":
     os.makedirs(work, exist_ok=True)
     with open(os.path.join(work, "pmc_perf.csv"), "w") as f:
         f.write("Dispatch_ID,Kernel_Name\n0,saxpy\n")
+    with open(os.path.join(work, "sysinfo.csv"), "w") as f:  # (some of its columns, as 3.9.0 writes them)
+        f.write("workload_path,command,gpu_model,gpu_arch,compute_partition\n%s,%s,MI300X_A1,%s,SPX\n" % (work, " ".join(args[args.index("--") + 1 :]), os.environ.get("GPU_FAKE_WORKLOAD_ARCH", "gfx942")))
     sys.exit(subprocess.call(args[args.index("--") + 1 :]))
 if args[0] == "analyze":
-    if not os.path.exists(os.path.join(opt("-p"), "pmc_perf.csv")):
-        print("  \x1b[31mERROR\x1b[0m No workload in %s" % opt("-p"))
-        sys.exit(1)
+    paths = [args[i + 1] for i, a in enumerate(args) if a == "-p"]
+    for p in paths:
+        if not os.path.exists(os.path.join(p, "pmc_perf.csv")):
+            print("  \x1b[31mERROR\x1b[0m No workload in %s" % p)
+            sys.exit(1)
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "drive"))
     import compute
 
-    compute.make_analysis(opt("--output-name") + ".db")
+    out = opt("--output-name") + ".db"
+    if len(paths) == 1:
+        compute.make_analysis(out, name=os.path.normpath(paths[0]).split("/")[-2])
+    else:  # (`-p A -p B`: one database of both, each named as rocprof-compute names it, its folder's parent)
+        names = [os.path.normpath(p).split("/")[-2] for p in paths]
+        compute.make_compared(out, names[0], names[1])
+    print("\x1b[33mWARNING\x1b[0m Created file: " + out)
     sys.exit(0)
 sys.exit("rocprof-compute: no such mode " + args[0])

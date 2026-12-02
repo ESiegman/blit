@@ -321,3 +321,20 @@ def test_soft_wrap(t):
         t.check("an edit straight after folding again: the folds have moved first", got, "5 rows: 1@0 2@0 5@0 6@0 7@0")
     t.write("wrapall.lua", BASE + "\nblit.opt.editor.modal = true\nblit.opt.editor.soft_wrap = true\n")
     t.check("editor.soft_wrap = true: every file", re.sub(r"^width .*", "on", wr(t, "wrapdump", c, "wrapall")[-1]), "on")
+
+
+def test_format_with_a_program(t):
+    setup(t)
+    t.write("f.py", "x = 1\ny = 2\n")
+    prog = 'import sys; sys.stdout.write(sys.stdin.read().replace("y", "why"))'
+    t.write("fmt.lua", BASE + "\nblit.opt.editor.modal = false\nblit.opt.format.programs.python = { \"python3\", \"-c\", %s }\n" % lua_str(prog))
+    got = run(t, "key:Down;key:End;frame;command:Format the file, or the selected lines;frame", t.path("f.py"), init="fmt")
+    t.check("Format the file: the language's program, only what changed replaced", got.split(" @ ")[0], "x = 1 / why = 2 / ")
+    bad = 'import sys; sys.stderr.write("bad indent\\n"); sys.exit(1)'
+    t.write("bad.lua", BASE + "\nblit.opt.editor.modal = false\nblit.opt.format.programs.python = { \"python3\", \"-c\", %s }\n" % lua_str(bad))
+    out = " ;; ".join(t.once("frame;command:Format the file, or the selected lines;frame;messagewait:python3 could not format it: bad indent;lsptext", t.path("f.py"), env={"BLIT_INIT": t.path("bad.lua")}))
+    t.check("a program that fails: why, in its words, the text as it was", ("messagewait:" not in out) and ("x = 1 / y = 2" in out), True)
+
+
+def lua_str(s):
+    return "[[" + s + "]]"

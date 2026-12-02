@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "app.hpp"
+#include "filelist.hpp"
 #include "buildscan.hpp"
 #include "look.hpp"
 #include "remote.hpp"
@@ -141,6 +142,7 @@ void App::vim_create() {
         return s;
     };
     vim_.clipboard_set = [](const std::string& s) { SDL_SetClipboardText(s.c_str()); };
+    vim_.word_mate = [this](u64 at, u64* to) { return pane_ && pane_->doc && pane_->doc->syntax.active() && pane_->doc->syntax.structure().word_mate(at, to); };
 }
 
 // Vim works on the document in front. When that has become another one,
@@ -348,6 +350,23 @@ void App::vim_text(const char* text) {
 // be looked for here: it is asked for beside the file, and said so there
 // if it is not.)
 void App::open_named(std::string name) {
+    // In a Verilog file list (.f), a word names a path as the list says it
+    // ("+incdir+rtl/inc", "-Iinc", "-F sub.f"), from the list's own folder.
+    if (const std::string& me = pane_->doc->ed.path; me.ends_with(".f") || me.ends_with("verible.filelist")) {
+        const std::string self = full_path(me);
+        std::string host, there;
+        const bool far = split_remote(self, &host, &there);
+        const std::string mine = far ? there : self;
+        const std::string path = filelist_path_at(name, mine.substr(0, mine.rfind('/')));
+        if (path.empty()) return vim_.say(name + " names no file");
+        const std::string full = far ? self.substr(0, self.size() - there.size()) + path : path;
+        SDL_PathInfo info;
+        if (!far && SDL_GetPathInfo(full.c_str(), &info) && info.type == SDL_PATHTYPE_DIRECTORY) return vim_.say(full + " is a folder");
+        if (!far && !SDL_GetPathInfo(full.c_str(), &info)) return vim_.say("No file " + full);
+        remember_place();
+        open_path(full.c_str(), true);
+        return;
+    }
     if (!name.empty() && name[0] == '~' && SDL_getenv("HOME")) name = std::string(SDL_getenv("HOME")) + name.substr(1);
     while (name.size() > 1 && name.back() == ':') name.pop_back();
     u32 at[2] = {0, 0};

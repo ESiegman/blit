@@ -22,6 +22,7 @@ struct App::Waves final : WaveTabs::Host {
     explicit Waves(App& a) : app(a), tabs(*this, a.gpu_) {}
 
     TabLooks looks() override { return app.tab_looks(); }
+    void source_of(const std::string& path) override { app.hdl_go_path(path); }
     WaveTabs::Settings settings() override {
         return {static_cast<u64>(app.cfg_.timeline_max_mb) << 20, static_cast<u64>(app.cfg_.wave_remote_fetch_mb) << 20, app.cfg_.scroll_lines};
     }

@@ -155,6 +155,11 @@ struct Config {
     bool lsp_inline = true;          // show the message of a problem at the end of the cursor's line
     float lsp_hover_ms = 350;        // how long the mouse rests before a hover popup
     bool lsp_format_on_save = false; // the server formats a file before it is written
+    // A program that formats a language's files, stdin to stdout, by
+    // language ({file} in its words: the file's path): "Format the file"
+    // and formatting on save use it before a language server.
+    std::map<std::string, std::vector<std::string>> format_programs;
+    bool format_on_save = false;     // the program formats a file before it is written
     bool lsp_inlay_hints = false;    // parameter names and deduced types between the characters, as the server gives them
     bool lsp_semantic = true;        // the server's colours (semantic tokens) over tree-sitter's, where it says more
     bool lsp_uses = true;            // the other uses of the symbol at the cursor marked, once it has rested

@@ -39,7 +39,7 @@ namespace {
 // of one, or one level into that: a preset's build/debug; the one its
 // .clangd names first), else the plain compiler for its kind. False: not a
 // file that has one.
-bool command_for(const std::string& file, const std::string& root, std::vector<std::string>* argv, std::string* dir) {
+bool command_for(const std::string& file, const std::string& root, std::vector<std::string>* argv, std::string* dir, std::string* db_seen = nullptr) {
     for (std::string at = parent_of(file); !at.empty();) {
         std::vector<std::string> dbs{at + "/compile_commands.json"};
         if (std::string clangd; fs_read(at + "/.clangd", &clangd, 64u << 10))
@@ -56,13 +56,16 @@ bool command_for(const std::string& file, const std::string& root, std::vector<s
         }
         for (const std::string& db : dbs) {
             std::string text;
-            if (fs_read(db, &text, 256u << 20) && asm_command(text, file, argv, dir)) return true;
+            if (!fs_read(db, &text, 256u << 20)) continue;
+            if (db_seen && db_seen->empty()) *db_seen = db;
+            if (asm_command(text, file, argv, dir)) return true;
         }
         if (at == root || at == "/") break;
         const std::string up = parent_of(at);
         if (up == at) break;
         at = up;
     }
+    if (db_seen) return false;  // (asked only whether a database has it)
     const std::string ext = file.substr(std::min(file.size(), file.find_last_of('.') + 1));
     const bool c = ext == "c", cpp = ext == "cpp" || ext == "cc" || ext == "cxx" || ext == "c++" || ext == "mm";
     if (!c && !cpp && ext != "m") return false;
@@ -73,6 +76,16 @@ bool command_for(const std::string& file, const std::string& root, std::vector<s
 }
 
 }  // namespace
+
+// Whether a compile_commands.json clangd would find has a command for the
+// file (as command_for looks): 1 yes, 0 one is there without it (*db which), -1 none is there.
+int compile_command_known(const std::string& file, const std::string& root, std::string* db) {
+    std::vector<std::string> argv;
+    std::string dir, seen;
+    if (command_for(file, root, &argv, &dir, &seen)) return 1;
+    if (db) *db = seen;
+    return seen.empty() ? -1 : 0;
+}
 
 // The front file's assembly, in a tab in a split to its right (or that tab
 // brought to the front, if there is one); from the assembly, back to its file.

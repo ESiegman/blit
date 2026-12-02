@@ -45,6 +45,7 @@ public:
         virtual void redraw() = 0;
         virtual void notify(const std::string& text, int level = 0) = 0;
         virtual void copy(const std::string& text) = 0;  // into the system's clipboard
+        virtual void source_of(const std::string& path) = 0;  // gd: a signal's place in the source, by its path in the dump (the HDL path map)
         // A question about tab `doc` (its view given to the answer, if the
         // tab is still there): one of `items` chosen (with `swatches`, the
         // colours drawn beside them, if any), or text typed.

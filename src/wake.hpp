@@ -45,6 +45,10 @@ enum class Wake : Sint32 {
     kFirmware = 84,     // a firmware's board's ports have been listed (an ESP-IDF or PlatformIO Monitor)
     kDrive = 85,        // the tests' driver has a command (appdrive.cpp)
     kTable = 86,        // a table has been read, or its rows sorted, filtered, found in or counted
+    kInstall = 87,      // an install's plan has been made, or its steps have run
+    kCompare = 88,      // workloads to compare with have been listed, or rocprof-compute has compared two
+    kSchematic = 89,    // yosys has made a netlist, or a schematic has been painted
+    kCdb = 90,          // whether a C or C++ file has a compile command has been looked at
     kBench = 99,        // a benchmark's timer
 };
 

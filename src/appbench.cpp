@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "missing.hpp"
 #include "spell.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
@@ -993,6 +994,13 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", tabs_dump().c_str());
         } else if (verb == "crumbsdump") {  // the breadcrumbs of the split in front
             std::fprintf(stderr, "%s\n", crumbs_dump().c_str());
+        } else if (verb == "wordsdump") {  // the pairs of words the syntax tree found (SystemVerilog's begin and end), each line:col to line:col
+            settle_syntax();
+            const Editor& ed = pane_->doc->ed;
+            std::string out;
+            auto at = [&](u64 o) { const u64 l = ed.buf.line_of(o); return std::to_string(l + 1) + ":" + std::to_string(o - ed.buf.line_start(l) + 1); };
+            for (const SyntaxWords& w : pane_->doc->syntax.structure().words) out += (out.empty() ? "" : " ") + at(w.open) + "-" + at(w.close);
+            std::fprintf(stderr, "words %s\n", out.empty() ? "none" : out.c_str());
         } else if (verb == "shapedump") {  // the brackets on show by depth, and the pair at the cursor
             std::fprintf(stderr, "%s\n", shape_dump().c_str());
         } else if (verb == "usesdump") {  // the uses of the symbol at the cursor, as they are marked
@@ -1241,6 +1249,32 @@ void App::run_script(const char* script) {
         } else if (verb == "profpanel") {  // the side panel's Profile tab
             if (!panel_px()) panel_toggle();
             panel_show_profile();
+        } else if (verb == "missing") {  // missing:KEY[@HOST], a feature found KEY not installed there (as not_installed says it)
+            const size_t at = arg.find('@');
+            not_installed(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1));
+            install_sync();
+        } else if (verb == "install") {  // install:KEY[@HOST], as its offer's Install was clicked; then installwait
+            const size_t at = arg.find('@');
+            install_offer(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1));
+        } else if (verb == "installwait") {  // what install asked of the machine, or ran there, has come back (60 s at most)
+            if (!settle_until([&] { return install_idle(); }, 60'000)) std::fprintf(stderr, "installwait: still at it\n");
+        } else if (verb == "comparewait") {  // "Compare with a workload…": its listing, or rocprof-compute's comparison, come back and taken (60 s at most)
+            if (!settle_until([&] { return compare_idle(); }, 60'000)) std::fprintf(stderr, "comparewait: still at it\n");
+        } else if (verb == "hdlpath") {  // hdlpath:PATH, a hierarchical name gone to as a wave's gd goes (the HDL path map)
+            hdl_go_path(arg);
+        } else if (verb == "schematicwait") {  // the schematic in front: its netlist made and its picture painted (60 s at most)
+            if (!settle_until([&] { return schematic_idle(); }, 60'000)) std::fprintf(stderr, "schematicwait: still at it\n");
+        } else if (verb == "schematicdump") {  // the schematic in front: its nodes, wires and stubs, what is lit
+            std::fprintf(stderr, "%s\n", schematic_dump().c_str());
+        } else if (verb == "installplan") {  // installplan:KEY[@HOST], the way to install it there: where from, then each step
+            const size_t at = arg.find('@');
+            std::fprintf(stderr, "%s\n", install_plan_dump(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1)).c_str());
+        } else if (verb == "installdump") {  // what has been offered, each one's state
+            std::fprintf(stderr, "%s\n", install_dump().c_str());
+        } else if (verb == "toastdump") {  // the messages on show, a button's word in brackets
+            std::fprintf(stderr, "%s\n", toast_dump().c_str());
+        } else if (verb == "toastclick") {  // the newest message with a button: its button
+            toast_click_newest();
         } else if (verb == "profkind") {  // profkind[:next], what the Record row records (next: it clicked first), once whether the program has the GPU's code is known
             prof_gpu_check();
             settle_until([&] { return prof_gpu_known(); }, 30'000);

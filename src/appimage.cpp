@@ -83,7 +83,9 @@ void App::preview_open() {
 
 const PictureInfo* App::picture(const std::string& path) { return pictures().store.get(path); }
 
-const PictureInfo* App::picture_made(const std::string& name, const u8* rgba, int w, int h) { return pictures().store.made(name, rgba, w, h); }
+std::shared_ptr<ImageView> App::picture_view(const std::string& name) { return pictures().tabs.open(name); }
+
+const PictureInfo* App::picture_made(const std::string& name, const u8* rgba, int w, int h, bool opaque) { return pictures().store.made(name, rgba, w, h, opaque); }
 
 size_t App::pictures_unmade(const std::function<bool(const std::string&)>& named) { return pictures_ ? pictures_->store.unmade(named) : 0; }
 

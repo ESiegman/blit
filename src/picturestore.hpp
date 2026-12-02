@@ -68,7 +68,7 @@ public:
     const PictureInfo* get(const std::string& path);
     // A picture made in memory (a diagram's), by a name of its own: put on
     // the GPU the first time it is asked for (and again if it has been let go).
-    const PictureInfo* made(const std::string& name, const u8* rgba, int w, int h);
+    const PictureInfo* made(const std::string& name, const u8* rgba, int w, int h, bool opaque = false);  // (opaque: no checkerboard behind it)
     // Those made pictures that `named` says no one names any more, let go
     // of now (on the GPU too); how many made ones are left.
     size_t unmade(const std::function<bool(const std::string&)>& named);

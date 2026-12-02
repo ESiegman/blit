@@ -201,6 +201,51 @@ void next_block(ComputeView& v, int dir) {
     }
 }
 
+// Compared: a table's column the change is of (its first that is not a
+// percent of peak), and a metric's value there in the baseline, now, and
+// by how much it changed (small: less than v.small_pct, or in neither).
+std::string main_col(const std::vector<std::string>& cols) {
+    for (const std::string& c : cols)
+        if (c != kPercentOfPeak) return c;
+    return cols.empty() ? std::string() : cols[0];
+}
+
+struct Change {
+    double before = NAN, after = NAN, pct = NAN;
+    bool small = true;
+};
+
+Change change_of(const ComputeView& v, const ComputeMetric& mt, const std::string& col) {
+    Change c;
+    if (!v.m || !v.m->base || col.empty()) return c;
+    c.after = value_in(values_of(v.vals.get(), mt.uuid), col);
+    const ComputeModel& b = *v.m->base;
+    if (const auto it = b.by_id.find(mt.id); it != b.by_id.end()) c.before = value_in(values_of(v.base_vals.get(), b.metrics[it->second].uuid), col);
+    const bool had = std::isfinite(c.before), has = std::isfinite(c.after);
+    if (had && has) {
+        if (c.before == 0) c.pct = c.after == 0 ? 0 : c.after > 0 ? INFINITY : -INFINITY;
+        else c.pct = (c.after - c.before) / std::fabs(c.before) * 100;
+        c.small = std::fabs(c.pct) < v.small_pct;
+    } else {
+        c.small = had == has;  // (in one and not the other: a change)
+    }
+    return c;
+}
+
+std::string pct_text(double pct) {
+    if (std::isnan(pct)) return {};
+    if (std::isinf(pct)) return pct > 0 ? "from 0" : "to 0";
+    char b[32];
+    std::snprintf(b, sizeof b, "%+.1f%%", pct);
+    if (b[0] == '-') return "\xE2\x88\x92" + std::string(b + 1);  // (a minus sign)
+    return b;
+}
+
+double time_pct(double before, double after) {
+    if (!(before > 0)) return after > 0 ? INFINITY : NAN;
+    return (after - before) / before * 100;
+}
+
 std::string row_text(const ComputeView& v, u32 line) {
     const ComputeView::Line& l = v.lines[line];
     const ComputeMetric& mt = v.m->metrics[l.metric];
@@ -212,6 +257,13 @@ std::string row_text(const ComputeView& v, u32 line) {
         if (!s.empty()) out += " " + c + " " + s;
     }
     if (!mt.unit.empty()) out += " " + mt.unit;
+    if (v.m->base) {
+        const std::string col = main_col(columns_of(*v.m, t, v.vals.get()));
+        const Change c = change_of(v, mt, col);
+        out += " | baseline " + (std::isfinite(c.before) ? cell_text(col, c.before) : std::string("none"));
+        if (!std::isnan(c.pct)) out += " " + pct_text(c.pct);
+        if (!c.small) out += " (changed)";
+    }
     return out;
 }
 
@@ -282,26 +334,13 @@ bool compute_is(const SqlTable& objects) {
     return false;
 }
 
-std::unique_ptr<ComputeModel> compute_load(SqlDb& db, std::stop_token stop, std::string* why) {
-    auto m = std::make_unique<ComputeModel>();
-    if (auto t = ask(db, "SELECT compute_version, schema_version FROM compute_metadata LIMIT 1", stop, why); t && t->rows()) {
-        m->tool = t->cell(0, 0), m->schema = t->cell(0, 1);
-        m->schema_unknown = !m->schema.empty() && std::atoi(m->schema.c_str()) != kSchemaMajor;
-    } else if (!t) {
-        return nullptr;
-    }
-    // The first workload (several: `analyze -p A -p B`, compared in a later stage).
-    auto w = ask(db,
-                 "SELECT workload_id, name, json_extract(sys_info_extdata, '$.gpu_model'), json_extract(sys_info_extdata, '$.gpu_arch'), "
-                 "json_extract(sys_info_extdata, '$.compute_partition'), json_extract(sys_info_extdata, '$.memory_partition'), "
-                 "json_extract(sys_info_extdata, '$.rocm_version') FROM compute_workload ORDER BY workload_id",
-                 stop, why);
-    if (!w) return nullptr;
-    if (!w->rows()) return *why = "no workload in it", nullptr;
-    m->workloads = static_cast<u32>(w->rows());
-    m->workload_id = std::atoll(w->cell(0, 0).c_str());
-    m->workload = w->cell(0, 1), m->gpu = w->cell(0, 2), m->arch = w->cell(0, 3), m->rocm = w->cell(0, 6);
-    m->partition = w->cell(0, 4) + (w->cell(0, 4).empty() || w->cell(0, 5).empty() ? "" : " ") + w->cell(0, 5);
+namespace {
+
+// One workload's kernels, metrics, values, roofline and memory chart (row `row` of w).
+bool load_row(SqlDb& db, ComputeModel* m, const SqlTable& w, u64 row, std::stop_token stop, std::string* why) {
+    m->workload_id = std::atoll(w.cell(row, 0).c_str());
+    m->workload = w.cell(row, 1), m->gpu = w.cell(row, 2), m->arch = w.cell(row, 3), m->rocm = w.cell(row, 6);
+    m->partition = w.cell(row, 4) + (w.cell(row, 4).empty() || w.cell(row, 5).empty() ? "" : " ") + w.cell(row, 5);
     const std::string wid = std::to_string(m->workload_id);
 
     // The kernels, the most time first, after "All kernels". (short_name came
@@ -310,7 +349,7 @@ std::unique_ptr<ComputeModel> compute_load(SqlDb& db, std::stop_token stop, std:
     if (auto c = ask(db, "SELECT name FROM pragma_table_info('compute_kernel')", stop, why)) {
         for (u64 r = 0; r < c->rows(); ++r) short_names = short_names || c->cell(r, 0) == "short_name";
     } else {
-        return nullptr;
+        return false;
     }
     auto ks = ask(db,
                   std::string("SELECT k.kernel_uuid, ") + (short_names ? "coalesce(nullif(k.short_name, ''), k.kernel_name)" : "k.kernel_name") + ", k.kernel_name, count(d.dispatch_uuid), "
@@ -318,7 +357,7 @@ std::unique_ptr<ComputeModel> compute_load(SqlDb& db, std::stop_token stop, std:
                   "FROM compute_kernel k LEFT JOIN compute_dispatch d ON d.kernel_uuid = k.kernel_uuid WHERE k.workload_id = " + wid +
                       " GROUP BY k.kernel_uuid ORDER BY 5 DESC, 2",
                   stop, why);
-    if (!ks) return nullptr;
+    if (!ks) return false;
     m->kernels.push_back({-1, "All kernels", "All kernels"});
     for (u64 r = 0; r < ks->rows(); ++r) {
         ComputeKernel k;
@@ -342,7 +381,7 @@ std::unique_ptr<ComputeModel> compute_load(SqlDb& db, std::stop_token stop, std:
 
     // The metrics, in the report's order, in their blocks' tables.
     auto ms = ask(db, "SELECT metric_uuid, metric_id, name, description, table_name, sub_table_name, unit FROM compute_metric_definition WHERE workload_id = " + wid, stop, why);
-    if (!ms) return nullptr;
+    if (!ms) return false;
     struct Def {
         ComputeMetric m;
         std::string table, sub;
@@ -361,7 +400,7 @@ std::unique_ptr<ComputeModel> compute_load(SqlDb& db, std::stop_token stop, std:
         m->metrics.push_back(std::move(d.m));
     }
     m->all = compute_values(db, *m, -1, stop, why);
-    if (!m->all) return nullptr;
+    if (!m->all) return false;
 
     // The roofline: the benchmark's ceilings, each kernel's point at each level.
     std::string ignore;
@@ -414,6 +453,48 @@ std::unique_ptr<ComputeModel> compute_load(SqlDb& db, std::stop_token stop, std:
         std::string bad;
         if (memchart_parse(c->cell(0, 0), mem.get(), &bad)) m->mem = std::move(mem);
         else m->mem_note = "Block 3 as a table: " + bad;
+    }
+    return true;
+}
+
+}  // namespace
+
+std::unique_ptr<ComputeModel> compute_load(SqlDb& db, std::stop_token stop, std::string* why, i64 shown, i64 base) {
+    auto m = std::make_unique<ComputeModel>();
+    if (auto t = ask(db, "SELECT compute_version, schema_version FROM compute_metadata LIMIT 1", stop, why); t && t->rows()) {
+        m->tool = t->cell(0, 0), m->schema = t->cell(0, 1);
+        m->schema_unknown = !m->schema.empty() && std::atoi(m->schema.c_str()) != kSchemaMajor;
+    } else if (!t) {
+        return nullptr;
+    }
+    // The workloads (several: `analyze -p A -p B`).
+    auto w = ask(db,
+                 "SELECT workload_id, name, json_extract(sys_info_extdata, '$.gpu_model'), json_extract(sys_info_extdata, '$.gpu_arch'), "
+                 "json_extract(sys_info_extdata, '$.compute_partition'), json_extract(sys_info_extdata, '$.memory_partition'), "
+                 "json_extract(sys_info_extdata, '$.rocm_version') FROM compute_workload ORDER BY workload_id",
+                 stop, why);
+    if (!w) return nullptr;
+    if (!w->rows()) return *why = "no workload in it", nullptr;
+    const u64 rows = w->rows();
+    m->workloads = static_cast<u32>(rows);
+    for (u64 r = 0; r < rows; ++r) m->workload_names.push_back(w->cell(r, 1));
+    const u64 at = shown < 0 || static_cast<u64>(shown) >= rows ? rows - 1 : static_cast<u64>(shown);
+    m->shown_row = m->base_row = static_cast<u32>(at);
+    if (!load_row(db, m.get(), *w, at, stop, why)) return nullptr;
+    // The baseline, its kernels matched by name with these.
+    if (rows > 1 && base >= 0 && static_cast<u64>(base) < rows && static_cast<u64>(base) != at) {
+        auto b = std::make_unique<ComputeModel>();
+        b->tool = m->tool, b->schema = m->schema, b->schema_unknown = m->schema_unknown, b->workloads = m->workloads;
+        if (!load_row(db, b.get(), *w, static_cast<u64>(base), stop, why)) return nullptr;
+        std::unordered_map<std::string, i32> by_name;
+        for (size_t i = 1; i < b->kernels.size(); ++i) by_name.try_emplace(b->kernels[i].full, static_cast<i32>(i));
+        m->kernels[0].base = 0;
+        u32 matched = 0;
+        for (size_t i = 1; i < m->kernels.size(); ++i)
+            if (const auto it = by_name.find(m->kernels[i].full); it != by_name.end()) m->kernels[i].base = it->second, ++matched;
+        m->base_only = static_cast<u32>(b->kernels.size() - 1) - std::min<u32>(matched, static_cast<u32>(b->kernels.size() - 1));
+        m->base_row = static_cast<u32>(base);
+        m->base = std::move(b);
     }
     return m;
 }
@@ -480,6 +561,15 @@ void make_lines(ComputeView& v) {
         if (!memmed && no >= 3) mem();
         if (!roofed && no >= 4) roof();
         // (blocks 3 and 4 titled by their pictures, their tables under them)
+        std::vector<u32> rows;
+        if (v.small_hidden && v.m->base) {  // (only what changed)
+            const std::string col = main_col(columns_of(*v.m, tb, v.vals.get()));
+            for (const u32 k : tb.metrics)
+                if (!change_of(v, v.m->metrics[k], col).small) rows.push_back(k);
+            if (rows.empty()) continue;
+        } else {
+            rows = tb.metrics;
+        }
         const std::string b = no == 3 && v.m->mem ? std::string("3") : no == 4 && v.m->has_roof ? std::string("4") : tb.block_no + " " + tb.block;
         if (b != block) {
             if (!v.lines.empty()) v.lines.push_back({ComputeView::Line::kGap, t, 0});
@@ -488,7 +578,7 @@ void make_lines(ComputeView& v) {
         }
         if (!tb.sub.empty() && tb.sub != tb.block) v.lines.push_back({ComputeView::Line::kSub, t, 0});
         v.lines.push_back({ComputeView::Line::kHead, t, 0});
-        for (const u32 k : tb.metrics) v.lines.push_back({ComputeView::Line::kRow, t, k});
+        for (const u32 k : rows) v.lines.push_back({ComputeView::Line::kRow, t, k});
     }
     if (!memmed) mem();
     if (!roofed) roof();
@@ -496,8 +586,40 @@ void make_lines(ComputeView& v) {
 
 }  // namespace
 
+namespace {
+
+// The lines made again (the metrics left out changed), the cursor where it was if it is still there.
+void remake(ComputeView& v) {
+    const ComputeView::Line at = v.cur < v.lines.size() ? v.lines[v.cur] : ComputeView::Line{};
+    make_lines(v);
+    v.cur = first_row_of(v, 0);
+    for (u32 i = 0; i < v.lines.size(); ++i)
+        if (v.lines[i].kind == at.kind && v.lines[i].table == at.table && v.lines[i].metric == at.metric) {
+            v.cur = i;
+            break;
+        }
+    if (v.btop >= v.lines.size()) v.btop = v.lines.empty() ? 0 : static_cast<u32>(v.lines.size() - 1);
+}
+
+}  // namespace
+
+i64 compute_base_kernel(const ComputeModel& m, u32 k) {
+    if (!m.base || k >= m.kernels.size()) return -2;
+    const i32 b = m.kernels[k].base;
+    if (b < 0 || static_cast<size_t>(b) >= m.base->kernels.size()) return -2;
+    return m.base->kernels[static_cast<size_t>(b)].uuid;
+}
+
+void compute_set_values(ComputeView& v, u32 kernel, std::shared_ptr<const ComputeValues> vals, std::shared_ptr<const ComputeValues> base) {
+    v.vals = std::move(vals);
+    v.base_vals = std::move(base);
+    v.vals_kernel = kernel;
+    if (v.small_hidden && v.m && v.m->base) remake(v);
+}
+
 void compute_start(ComputeView& v, std::shared_ptr<const ComputeModel> m) {
     v.m = std::move(m);
+    v.base_vals = v.m->base ? v.m->base->all : nullptr;
     v.vals = v.m->all;
     v.kernel = v.vals_kernel = 0;
     v.ktop = v.btop = v.cur = 0;
@@ -505,6 +627,7 @@ void compute_start(ComputeView& v, std::shared_ptr<const ComputeModel> m) {
     v.mem_item = 0;
     make_lines(v);
     v.cur = first_row_of(v, 0);
+    v.message.clear();
     if (!v.m->mem_note.empty()) v.message = v.m->mem_note;
 }
 
@@ -561,6 +684,7 @@ void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows
     };
     // The heading.
     std::string top = "Compute: " + (m.workload.empty() ? std::string("(no name)") : m.workload);
+    if (m.base) top += " against " + (m.base->workload.empty() ? std::string("(no name)") : m.base->workload);
     u32 e = put(0, 1, fit_text(top, cols > 2 ? cols - 2 : 1), 0, Font::kBold);
     std::string gpu;
     for (const std::string* s : {&m.gpu, &m.arch, &m.partition})
@@ -569,7 +693,13 @@ void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows
     if (!m.tool.empty()) gpu += (gpu.empty() ? "" : " \xC2\xB7 ") + ("rocprof-compute " + m.tool);
     if (e + 3 < cols) put(0, e + 3, fit_text(gpu, cols - e - 3), kInkMuted);
     std::string counts = commas(m.kernels.size() - 1) + (m.kernels.size() == 2 ? " kernel" : " kernels") + " \xC2\xB7 " + commas(m.dispatches) + (m.dispatches == 1 ? " dispatch" : " dispatches") + " \xC2\xB7 " + duration(m.total) + " on the GPU";
-    if (m.workloads > 1) counts += " \xC2\xB7 workload 1 of " + std::to_string(m.workloads);
+    if (m.base) {
+        counts += " \xC2\xB7 baseline " + duration(m.base->total);
+        if (const std::string pc = pct_text(time_pct(m.base->total, m.total)); !pc.empty()) counts += " (" + pc + ")";
+        if (m.base_only) counts += " \xC2\xB7 " + commas(m.base_only) + (m.base_only == 1 ? " kernel" : " kernels") + " only in the baseline";
+    } else if (m.workloads > 1) {
+        counts += " \xC2\xB7 workload " + std::to_string(m.shown_row + 1) + " of " + std::to_string(m.workloads);
+    }
     e = put(1, 1, fit_text(counts, cols > 2 ? cols - 2 : 1), kInkMuted);
     if (m.schema_unknown && e + 3 < cols) put(1, e + 3, fit_text("schema " + m.schema + ", newer than this reader: what it knows is shown", cols - e - 3), kInkDiagnostic);
 
@@ -584,14 +714,16 @@ void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows
     // and most left out when the name would have fewer than 30 cells)
     constexpr u32 kTime = 10, kCount = 10, kNameLeast = 30;
     const u32 c_share = 1, c_name = c_share + kShareBar + 9;
+    const bool cmp = m.base != nullptr;  // (compared: the baseline's total and the change in place of least and most)
     const bool extremes = cols > c_name + kNameLeast + 5 * (kTime + 2);
-    const u32 times = (extremes ? 4 : 2) * (kTime + 2) + kCount + 2;
+    const u32 times = (extremes || cmp ? 4 : 2) * (kTime + 2) + kCount + 2;
     const u32 name_w = cols > c_name + times + 1 ? cols - c_name - times - 1 : 8;
     const u32 c_n = c_name + name_w + 2, c_total = c_n + kCount + 2, c_mean = c_total + kTime + 2, c_least = c_mean + kTime + 2, c_most = c_least + kTime + 2;
     put(hr, c_share, "share", kInkMuted), put(hr, c_name, "kernel", kInkMuted);
     put(hr, c_n, pad_left("dispatches", kCount), kInkMuted);
     put(hr, c_total, pad_left("total", kTime), kInkMuted), put(hr, c_mean, pad_left("mean", kTime), kInkMuted);
-    if (extremes) put(hr, c_least, pad_left("least", kTime), kInkMuted), put(hr, c_most, pad_left("most", kTime), kInkMuted);
+    if (cmp) put(hr, c_least, pad_left("baseline", kTime), kInkMuted), put(hr, c_most, pad_left("change", kTime), kInkMuted);
+    else if (extremes) put(hr, c_least, pad_left("least", kTime), kInkMuted), put(hr, c_most, pad_left("most", kTime), kInkMuted);
     for (u32 i = 0; i < v.list_n && v.ktop + i < m.kernels.size(); ++i) {
         const u32 r = v.list_r0 + i, k = v.ktop + i;
         const ComputeKernel& kn = m.kernels[k];
@@ -605,7 +737,14 @@ void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows
         put(r, c_name, fit_text(kn.name, name_w), k == 0 ? kInkMuted : 0, k == v.kernel ? Font::kBold : 0);
         put(r, c_n, pad_left(commas(kn.dispatches), kCount), ink_number);
         put(r, c_total, pad_left(duration(kn.total), kTime), ink_number), put(r, c_mean, pad_left(duration(kn.mean), kTime), ink_number);
-        if (extremes) {
+        if (cmp) {
+            const ComputeModel& b = *m.base;
+            const bool there = kn.base >= 0 && static_cast<size_t>(kn.base) < b.kernels.size();
+            const double before = k == 0 ? b.total : there ? b.kernels[static_cast<size_t>(kn.base)].total : NAN;
+            put(r, c_least, pad_left(std::isfinite(before) ? duration(before) : std::string("none"), kTime), std::isfinite(before) ? ink_number : kInkMuted);
+            const double pc = std::isfinite(before) ? time_pct(before, kn.total) : NAN;
+            put(r, c_most, pad_left(pct_text(pc), kTime), std::isfinite(pc) && std::fabs(pc) < v.small_pct ? kInkMuted : kInkAccent);
+        } else if (extremes) {
             put(r, c_least, pad_left(std::isfinite(kn.least) ? duration(kn.least) : "", kTime), ink_number);
             put(r, c_most, pad_left(std::isfinite(kn.most) ? duration(kn.most) : "", kTime), ink_number);
         }
@@ -630,6 +769,13 @@ void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows
         u32 name = 6;
         std::vector<std::string> cols;
         std::vector<u32> w;
+        std::string main;                 // (compared: the column the change is of)
+        u32 wb = 0, wc = 0, wp = 0;       // (compared: baseline, change, change %)
+    };
+    auto change_cell = [](const std::string& col, const Change& c) {
+        if (!std::isfinite(c.before) || !std::isfinite(c.after)) return std::string();
+        if (c.after == c.before || (std::isfinite(c.pct) && std::fabs(c.pct) < 0.05)) return std::string("0");  // (none, or a rounding's: nothing to read)
+        return (c.after >= c.before ? "+" : "\xE2\x88\x92") + cell_text(col, std::fabs(c.after - c.before));
     };
     std::unordered_map<u32, Widths> widths;
     auto widths_of = [&](u32 t) -> const Widths& {
@@ -646,6 +792,16 @@ void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows
             for (size_t c = 0; c < wd.cols.size(); ++c) {
                 const u32 n = width_of(cell_text(wd.cols[c], value_in(vs, wd.cols[c])));
                 wd.w[c] = std::max(wd.w[c], wd.cols[c] == kPercentOfPeak ? n + kBar + 1 : n);
+            }
+        }
+        if (m.base) {
+            wd.main = main_col(wd.cols);
+            wd.wb = width_of("Baseline"), wd.wc = width_of("Change"), wd.wp = width_of("Change %");
+            for (const u32 k : tb.metrics) {
+                const Change c = change_of(v, m.metrics[k], wd.main);
+                wd.wb = std::max(wd.wb, width_of(std::isfinite(c.before) ? cell_text(wd.main, c.before) : std::string("none")));
+                wd.wc = std::max(wd.wc, width_of(change_cell(wd.main, c)));
+                wd.wp = std::max(wd.wp, width_of(pct_text(c.pct)));
             }
         }
         return wd;
@@ -696,6 +852,11 @@ void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows
                     put(r, x, pad_left(wd.cols[c], wd.w[c]), kInkMuted);
                     x += wd.w[c] + 2;
                 }
+                if (m.base) {
+                    put(r, x, pad_left("Baseline", wd.wb), kInkMuted), x += wd.wb + 2;
+                    put(r, x, pad_left("Change", wd.wc), kInkMuted), x += wd.wc + 2;
+                    put(r, x, pad_left("Change %", wd.wp), kInkMuted), x += wd.wp + 2;
+                }
                 put(r, x, "Unit", kInkMuted);
                 break;
             }
@@ -717,6 +878,14 @@ void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows
                     }
                     x += wd.w[c] + 2;
                 }
+                if (m.base) {  // the baseline's, and the change (a small one muted)
+                    const Change ch = change_of(v, mt, wd.main);
+                    const std::string b = std::isfinite(ch.before) ? cell_text(wd.main, ch.before) : std::string("none");
+                    put(r, x + wd.wb - width_of(b), b, std::isfinite(ch.before) ? ink_number : kInkMuted), x += wd.wb + 2;
+                    const std::string d = change_cell(wd.main, ch), pc = pct_text(ch.pct);
+                    put(r, x + wd.wc - width_of(d), d, ch.small ? kInkMuted : ink_number), x += wd.wc + 2;
+                    put(r, x + wd.wp - width_of(pc), pc, ch.small ? kInkMuted : kInkAccent, ch.small ? 0 : Font::kBold), x += wd.wp + 2;
+                }
                 put(r, x, mt.unit, kInkMuted);
                 if (li == v.cur) {
                     if (v.blocks) lit(r, 2, std::min(cols, x + std::max<u32>(4, width_of(mt.unit)) + 1));
@@ -737,6 +906,8 @@ void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows
     }
     if (v.on_roof()) where += " \xC2\xB7 4 Roofline";
     if (v.on_mem() && !m.mem->items.empty()) where += " \xC2\xB7 3 Memory Chart \xC2\xB7 " + m.mem->item_name(m.mem->items[static_cast<size_t>(std::clamp<i32>(v.mem_item, 0, static_cast<i32>(m.mem->items.size()) - 1))]);
+    if (m.base && v.small_hidden) where += " \xC2\xB7 only changes of " + value_text(v.small_pct) + "% or more";
+    if (m.base && v.kernel > 0 && m.kernels[v.kernel].base < 0) where += " \xC2\xB7 not in the baseline";
     if (v.vals_kernel != v.kernel) where += " \xC2\xB7 reading its values\xE2\x80\xA6";
     e = put(rows - 1, 1, fit_text(where, cols > 2 ? cols - 2 : 1), kInkMuted);
     if (!v.message.empty() && e + 3 + width_of(v.message) < cols) put(rows - 1, cols - 1 - width_of(v.message), v.message, kInkMuted);
@@ -874,6 +1045,17 @@ ComputeAct compute_key(ComputeView& v, const SDL_KeyboardEvent& k) {
             else a.text = v.m->kernels[v.kernel].full;
             return a;
         case SDLK_BACKSPACE: a.kind = ComputeAct::kTables; return a;
+        case SDLK_B:  // "Compare with a workload…"
+            if (shift) break;
+            a.kind = ComputeAct::kCompare;
+            return a;
+        case SDLK_T:  // (compared) only what changed, or everything
+            if (shift || !v.m->base) break;
+            v.small_hidden = !v.small_hidden;
+            remake(v);
+            if (v.small_hidden && std::ranges::none_of(v.lines, [](const ComputeView::Line& l) { return l.kind == ComputeView::Line::kRow; }))
+                v.message = "Nothing changed by " + value_text(v.small_pct) + "% or more";
+            return a;
         default: break;
     }
     if ((k.key >= SDLK_A && k.key <= SDLK_Z) || k.key == SDLK_SPACE) return a;  // (nobody's here)
@@ -963,7 +1145,9 @@ std::string compute_dump(const ComputeView& v, std::string_view what) {
             if (l.kind == ComputeView::Line::kRoofTitle) out += (out.empty() ? "" : " | ") + std::string("4 Roofline");
             if (l.kind != ComputeView::Line::kHead) continue;
             const ComputeTable& t = m.tables[l.table];
-            out += (out.empty() ? "" : " | ") + t.block_no + " " + t.block + (t.sub.empty() || t.sub == t.block ? "" : " / " + t.sub) + " " + std::to_string(t.metrics.size());
+            size_t shown = 0;  // (its metrics on show: all, unless only changes are)
+            for (const ComputeView::Line& r : v.lines) shown += r.kind == ComputeView::Line::kRow && r.table == l.table;
+            out += (out.empty() ? "" : " | ") + t.block_no + " " + t.block + (t.sub.empty() || t.sub == t.block ? "" : " / " + t.sub) + " " + std::to_string(shown);
         }
         return out.empty() ? "no blocks" : out;
     }
@@ -983,12 +1167,19 @@ std::string compute_dump(const ComputeView& v, std::string_view what) {
             char pc[16];
             std::snprintf(pc, sizeof pc, "%.1f%%", m.total > 0 ? k.total / m.total * 100 : 0.0);
             out += (out.empty() ? "" : " | ") + k.name + " " + commas(k.dispatches) + " " + duration(k.total) + " " + pc;
+            if (m.base) {
+                const bool there = k.base >= 0 && static_cast<size_t>(k.base) < m.base->kernels.size();
+                const double before = &k == &m.kernels[0] ? m.base->total : there ? m.base->kernels[static_cast<size_t>(k.base)].total : NAN;
+                out += std::isfinite(before) ? " was " + duration(before) + " " + pct_text(time_pct(before, k.total)) : std::string(" new");
+            }
         }
         return out;
     }
     std::string out = "compute " + m.workload + " | " + m.gpu + " " + m.arch + " " + m.partition + " | ROCm " + m.rocm + " | rocprof-compute " + m.tool + " schema " + m.schema;
     if (m.schema_unknown) out += " (unknown)";
     out += " | kernels " + std::to_string(m.kernels.size() - 1) + " dispatches " + std::to_string(m.dispatches) + " " + duration(m.total);
+    if (m.base) out += " | against " + m.base->workload + " " + duration(m.base->total) + " " + pct_text(time_pct(m.base->total, m.total)) + (m.base_only ? " | only in the baseline " + std::to_string(m.base_only) : "") + (v.small_hidden ? " | changes only" : "");
+    else if (m.workloads > 1) out += " | workload " + std::to_string(m.shown_row + 1) + " of " + std::to_string(m.workloads);
     out += " | kernel " + m.kernels[v.kernel].name + (v.vals_kernel != v.kernel ? " (reading)" : "");
     out += std::string(" | ") + (v.blocks ? "blocks" : "list");
     if (v.cur < v.lines.size() && v.lines[v.cur].kind == ComputeView::Line::kRow) out += " | at " + row_text(v, v.cur);

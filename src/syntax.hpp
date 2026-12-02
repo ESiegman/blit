@@ -65,13 +65,23 @@ struct SyntaxScope {
     u64 start = 0, end = 0;  // bytes, the whole of it
     u64 name_at = 0;      // where its name is
 };
+// A pair of words that open and close a block (SystemVerilog's module and
+// endmodule, begin and end, case and endcase): where each is, as bytes.
+struct SyntaxWords {
+    u64 open = 0, open_end = 0, close = 0, close_end = 0;
+    bool operator==(const SyntaxWords&) const = default;
+};
 struct SyntaxStructure {
     std::vector<std::pair<u64, u64>> pairs;  // brackets: where each opens and where it closes, by where it opens
+    std::vector<SyntaxWords> words;          // words that pair up as brackets do, by where they open
     std::vector<SyntaxFold> folds;           // by header; at most one a line
     std::vector<SyntaxScope> scopes;         // in the order they start (an enclosing one first)
-    bool empty() const { return pairs.empty() && folds.empty() && scopes.empty(); }
+    bool empty() const { return pairs.empty() && folds.empty() && scopes.empty() && words.empty(); }
+    // The words pair at `at` (in either word): where the other word starts.
+    bool word_mate(u64 at, u64* to) const;
     void clear() {
         pairs.clear();
+        words.clear();
         folds.clear();
         scopes.clear();
     }

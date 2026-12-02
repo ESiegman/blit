@@ -100,8 +100,12 @@ bool parse_pc_samples(std::string samples, std::string kernels, Profile* out, st
         const auto d = dispatches.find(id);
         kernel = cell(r, c_kernel);
         if (kernel.empty()) kernel = d != dispatches.end() ? d->second.kernel : "Dispatch " + id;
-        // Its source line, as the code object's debug information has it: "/path/k.hip:12".
-        const std::string where = cell(r, c_where);
+        // Its source line, as the code object's debug information has it:
+        // "/path/k.hip:12", or where it was inlined from first, outward
+        // ("amd_hip_runtime.h:251 -> amd_hip_runtime.h:305 -> /path/k.hip:13"
+        // on an MI300X): the last is the kernel's own line.
+        std::string where = cell(r, c_where);
+        if (const size_t arrow = where.rfind(" -> "); arrow != std::string::npos) where = where.substr(arrow + 4);
         file.clear();
         u32 line = 0;
         if (const size_t colon = where.rfind(':'); colon != std::string::npos && colon > 0 && colon + 1 < where.size() &&
@@ -295,7 +299,65 @@ bool read_rocpd(SqlDb& db, std::stop_token stop, Profile* out, std::string* why)
             t0 = std::min(t0, start), t1 = std::max(t1, end);
         }
     }
-    if (!p.samples) return *why = "no kernel dispatches or memory copies in it (traced without --kernel-trace?)", false;
+    // The CPU's samples (rocprof-sys's: timer_sampling, overflow_sampling),
+    // each frame of a sample a row of its own, outermost first, at the
+    // sample's time: a stack again, rocprof-sys's own frames left out and
+    // the sampler's signal handler cut off (from the trampoline in). Each
+    // weighs its thread's time between samples (the median, in ns).
+    const bool gpu_seen = p.samples > 0;
+    if (auto ss = ask(db,
+                      "SELECT tid, timestamp, json_extract(extdata, '$.name'), json_extract(extdata, '$.file'), json_extract(line_info, '$.file'), json_extract(line_info, '$.line') "
+                      "FROM samples WHERE category IN ('timer_sampling', 'overflow_sampling') ORDER BY tid, timestamp, event_id",
+                      stop, &ignore);
+        ss && ss->rows()) {
+        struct Frame {
+            std::string name, module, file;
+            u32 line = 0;
+        };
+        struct Sample {
+            double t = 0;
+            std::vector<Frame> stack;  // (outermost first)
+        };
+        std::map<std::string, std::vector<Sample>> by_thread;
+        bool cut = false;
+        for (u64 r = 0; r < ss->rows(); ++r) {
+            if ((r & 0xfff) == 0 && stop.stop_requested()) return false;
+            const std::string tid = ss->cell(r, 0);
+            const double t = number(ss->cell(r, 1));
+            std::vector<Sample>& v = by_thread[tid];
+            if (v.empty() || v.back().t != t) v.push_back({t, {}}), cut = false;
+            if (cut) continue;
+            std::string name = ss->cell(r, 2), module = ss->cell(r, 3);
+            if (name == "__sigaction" || name == "__restore_rt" || name == "__kernel_rt_sigreturn") {
+                cut = true;  // (from here in, the sampler's handler)
+                continue;
+            }
+            if (module.find("librocprof-sys") != std::string::npos) continue;
+            const std::string line = ss->cell(r, 5);
+            v.back().stack.push_back({std::move(name), std::move(module), ss->cell(r, 4), static_cast<u32>(std::strtoul(line.c_str(), nullptr, 10))});
+        }
+        std::vector<Profile::Frame> stack;
+        for (auto& [tid, samples] : by_thread) {
+            std::vector<double> gaps;
+            for (size_t i = 1; i < samples.size(); ++i) gaps.push_back(samples[i].t - samples[i - 1].t);
+            double w = 1e6;  // (one sample alone: a millisecond)
+            if (!gaps.empty()) {
+                std::nth_element(gaps.begin(), gaps.begin() + static_cast<std::ptrdiff_t>(gaps.size() / 2), gaps.end());
+                if (gaps[gaps.size() / 2] > 0) w = gaps[gaps.size() / 2];
+            }
+            const std::string where = "CPU \xC2\xB7 thread " + tid;
+            const u64 l = lane(where);
+            for (const Sample& s : samples) {
+                if (s.stack.empty()) continue;
+                stack.clear();
+                for (auto it = s.stack.rbegin(); it != s.stack.rend(); ++it) stack.push_back({it->name, it->module, it->file, it->line});
+                p.add(stack, static_cast<u64>(w), l, where, s.t * 1e-9);
+                t0 = std::min(t0, s.t), t1 = std::max(t1, s.t + w);
+            }
+        }
+        if (!gpu_seen && p.samples) p.kind = "time";  // (the CPU's alone)
+    }
+    if (!p.samples) return *why = "no kernel dispatches, memory copies or CPU samples in it (traced without --kernel-trace?)", false;
     p.seconds = (t1 - t0) * 1e-9;
     return true;
 }

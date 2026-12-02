@@ -1,0 +1,120 @@
+"""Installing what a feature found missing (install.cpp, appinstall.cpp):
+offered with an Install button on the message that says it is missing and
+by "Install a missing program…"; the machine asked what it installs with
+and whether its lists have the package, the owner asked with where it
+comes from and how big it is; then run, sudo's password typed into blit's
+box where sudo asks for one. Here the package manager, sudo and uv are
+stand-ins (each logs its words), and the machine says it is Ubuntu
+(BLIT_OS_RELEASE), so that nothing is installed for real.
+"""
+
+import os
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+
+LOG = 'echo "$(basename "$0") $*" >> "$INSTALL_LOG"\n'
+APT_CACHE = "#!/bin/sh\n" + LOG + """case "$1" in
+  show) for p in "$@"; do case $p in hunspell|hunspell-en-us|python3-venv) echo "Package: $p"; echo "Size: 250000";; esac; done;;
+  policy) echo "  Candidate: 1.7"; echo "     500 http://archive.example.org/ubuntu noble/main amd64 Packages";;
+esac
+"""
+APT_GET = "#!/bin/sh\n" + LOG + """case "$1" in
+  --print-uris) echo "'http://archive.example.org/h.deb' h.deb 250000 MD5Sum:0"; echo "'http://archive.example.org/e.deb' e.deb 500000 MD5Sum:0"; echo "'http://archive.example.org/d.deb' d.deb 50000 MD5Sum:0";;
+  *) [ "$(id -u)" = 0 ] || [ -n "$FAKE_ROOT" ] || { echo "E: Could not open lock file - are you root?"; exit 100; }; echo "Setting up $3 ...";;
+esac
+"""
+# sudo: asks a password (-n fails); -S reads it from its input, "pw" right.
+SUDO = "#!/bin/sh\n" + LOG + """[ "$1" = -n ] && exit 1
+while [ $# -gt 0 ]; do case $1 in -k|-S) shift;; -p) shift 2;; *) break;; esac; done
+read -r pw
+[ "$pw" = pw ] || { echo "Sorry, try again."; echo "sudo: 1 incorrect password attempt"; exit 1; }
+FAKE_ROOT=1 exec "$@"
+"""
+UV = "#!/bin/sh\n" + LOG
+OS_RELEASE = 'PRETTY_NAME="Ubuntu 24.04.5 LTS"\nNAME="Ubuntu"\nID=ubuntu\nID_LIKE=debian\n'
+
+
+def setup(t, tools=("apt-get", "apt-cache", "sudo")):
+    for name, text in (("apt-get", APT_GET), ("apt-cache", APT_CACHE), ("sudo", SUDO), ("uv", UV)):
+        if name in tools:
+            t.write("bin/" + name, text, 0o755)
+    t.write("os-release", OS_RELEASE)
+    t.init(INIT)
+    t.env.update({"PATH": t.path("bin") + ":/usr/bin:/bin", "INSTALL_LOG": t.path("log"), "BLIT_OS_RELEASE": t.path("os-release"),
+                  "BLIT_INSTALL_MANAGERS": "apt-get uv"})  # (only the stand-ins: not this machine's own brew or pacman)
+
+
+def run(t, script, **kw):
+    return " ;; ".join(l.replace(t.dir, "@") for l in t.once(script, size="1400x900", **kw) if not l.startswith("["))
+
+
+def log(t):
+    p = t.path("log")
+    if not os.path.exists(p):
+        return ""
+    with open(p) as f:
+        text = f.read()
+    os.remove(p)
+    return " ;; ".join(l.replace(t.dir, "@") for l in text.splitlines() if not l.startswith(("apt-cache", "apt-get --print-uris", "sudo -n true")))
+
+
+def test_offered(t):
+    setup(t)
+    t.check("a program found missing: said, with Install on it; and listed by the command", run(t, "missing:hunspell;frame;toastdump;installdump"),
+            "hunspell is not installed on %s [Install] ;; hunspell on %s" % (t.machine, t.machine))
+    t.check("one blit knows no way to install: said as before, nothing offered", run(t, "missing:no-such-tool;frame;toastdump;installdump"),
+            "no messages ;; nothing offered")
+
+
+def test_offered_each_time(t):
+    setup(t)
+    t.check("needed again: offered again, one message of it at a time", run(t, "missing:hunspell;frame;missing:hunspell;frame;toastdump"),
+            "hunspell is not installed on %s [Install]" % t.machine)
+
+
+def test_asked_then_installed(t):
+    setup(t)
+    got = run(t, "missing:hunspell;toastclick;installwait;finddump;key:Return;installwait;finddump;text:pw;key:Return;installwait;installdump")
+    for what in (">Install Not now", "ask  \"sudo's password on %s, to install hunspell\" []" % t.machine, "hunspell on %s (installed)" % t.machine):
+        t.check("Install: the machine asked, the owner asked first; then sudo's password asked in blit's box, and it is installed: " + what, what in got, True)
+    t.check("apt-get run with sudo, the password given to it", " ;; ".join(l.split(" /bin/sh")[0].strip() for l in log(t).split(" ;; ")),
+            "sudo -k -S -p ;; apt-get install -y hunspell hunspell-en-us")
+
+
+def test_where_from(t):
+    setup(t)
+    t.check("where it comes from and how much, its dependencies counted; each step, and which as root", run(t, "installplan:hunspell"),
+            "from hunspell hunspell-en-us from archive.example.org (0.8 MB, 3 packages with what they need) | apt-get install hunspell hunspell-en-us (as root)")
+    t.check("rocprof-compute's Python packages: a venv of blit's, by python3 where there is no uv", run(t, "installplan:rocprof-compute:python", env={"BLIT_INSTALL_MANAGERS": "apt-get"}),
+            "from the packages of rocprof-compute's requirements.txt from PyPI, into a venv (~/.local/share/blit/venvs/rocprof-compute) | a venv of rocprof-compute's requirements.txt")
+
+
+def test_not_now_and_wrong_password(t):
+    setup(t)
+    run(t, "missing:hunspell;toastclick;installwait;key:Down;key:Return;installwait")
+    t.check("Not now: nothing run", log(t), "")
+    got = run(t, "missing:hunspell;toastclick;installwait;key:Return;installwait;text:nope;key:Return;installwait;installdump;messagewait:the password was not right")
+    t.check("a wrong password: said, and offered again", got.split(" ;; ")[-1], "hunspell on %s" % t.machine)
+
+
+def test_no_way_here(t):
+    setup(t, tools=())
+    got = run(t, "installplan:hunspell")
+    t.check("a machine with none of its package managers: why, by name", got.startswith("no way: blit knows no way to install hunspell on %s (" % t.machine) and
+            got.endswith("): it has none of pacman, apt, dnf, zypper, apk, brew, port, the package managers that have it"), True)
+    got = run(t, "missing:hunspell;toastclick;installwait;messagewait:blit knows no way to install hunspell on")
+    t.check("and so after Install", "messagewait:" in got, False)
+
+
+def test_python_packages(t):
+    setup(t, tools=("uv",))
+    t.write("rocm/bin/rocprof-compute", "#!/bin/sh\n", 0o755)
+    t.write("rocm/libexec/rocprofiler-compute/requirements.txt", "pandas==2.2.3\n")
+    t.env["PATH"] = t.path("rocm", "bin") + ":" + t.env["PATH"]
+    got = run(t, "missing:rocprof-compute:python;frame;toastdump;toastclick;installwait;finddump;key:Return;installwait;installdump")
+    for what in ("rocprof-compute's Python packages are not installed on %s [Install]" % t.machine, ">Install Not now", "into a venv with uv's Python 3.12",
+                 "rocprof-compute's Python packages on %s (installed)" % t.machine):
+        t.check("rocprof-compute's Python packages, blit's venv of its requirements.txt by uv: " + what, what in got, True)
+    t.check("uv's venv, then its packages", log(t),
+            'uv venv --allow-existing --python 3.12 %s/.local/share/blit/venvs/rocprof-compute ;; uv pip install --python %s/.local/share/blit/venvs/rocprof-compute/bin/python -r @/rocm/bin/../libexec/rocprofiler-compute/requirements.txt'
+            % (os.environ.get("HOME", ""), os.environ.get("HOME", "")))

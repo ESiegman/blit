@@ -1,0 +1,596 @@
+// A Verilog or SystemVerilog design's schematic in a tab of its own
+// (schematic.hpp draws it, netlist.hpp reads yosys's netlist). "Show the
+// schematic" runs yosys on the project's sources (its file list, filelist.hpp,
+// else the .sv and .v files in the file's folder), with its include folders
+// and defines, on a thread: `read_slang` where the yosys there has that
+// front end (asked once), else `read_verilog -sv`; then hierarchy, proc and
+// opt, and the netlist as JSON. A module of it is laid out and painted on
+// another thread, and shown as a picture (the picture tab's: its zoom, its
+// moving about). Keys: h j k l choose the cell or port that way, Enter on a
+// submodule goes into it and Backspace back out, gd goes to the chosen
+// one's source, r makes the netlist again.
+#include <SDL3/SDL.h>
+
+#include <cmath>
+#include <map>
+#include <mutex>
+#include <thread>
+
+#include "app.hpp"
+#include "diagram.hpp"
+#include "engine.hpp"
+#include "filelist.hpp"
+#include "fsm.hpp"
+#include "hdlindex.hpp"
+#include "fsio.hpp"
+#include "imagetabs.hpp"
+#include "missing.hpp"
+#include "netlist.hpp"
+#include "picturestore.hpp"
+#include "schematic.hpp"
+#include "wake.hpp"
+
+namespace blit {
+
+void md_ink_colours(const ThemeColors& tc, const float* bg, float (*ink)[3]);
+
+struct SchView {
+    std::string root;                      // where yosys runs, and the sources' paths are from
+    std::vector<std::string> files, incdirs, defines;
+    std::string top;                       // (empty: the one yosys finds)
+    std::shared_ptr<const Netlist> nl;
+    std::vector<std::string> stack;        // the modules gone into, the one shown last
+    std::shared_ptr<const Schematic> sch;  // as laid out
+    int lit = -1;
+    u64 gen = 0;                           // (each picture painted: its name's number)
+    std::string picture;                   // the picture shown
+    std::string message;                   // what went wrong, or what it is doing
+    bool making = false, painting = false, g = false;
+    // ("Show the state machines": the netlist's, the one shown, the state chosen)
+    bool fsm_mode = false;
+    std::vector<Fsm> fsms;
+    int fsm = -1, state = -1;
+};
+
+struct App::SchUi {
+    struct Done {
+        u64 doc = 0;
+        bool painted = false;  // (else a netlist)
+        std::shared_ptr<const Netlist> nl;
+        std::shared_ptr<const Schematic> sch;
+        std::vector<u8> rgba;
+        int w = 0, h = 0;
+        u64 gen = 0;
+        std::string why, said;
+    };
+    std::mutex mu;
+    std::vector<Done> done;
+    std::map<std::string, int> slang;  // (under mu) whether yosys has read_slang: 1 yes, 0 no
+    std::vector<std::jthread> threads;
+    int busy = 0;
+};
+
+namespace {
+
+// A word as yosys's command line reads it.
+std::string yq(const std::string& s) { return s.find_first_of(" \t;\"") == std::string::npos ? s : "\"" + s + "\""; }
+
+std::string module_of_text(const std::string& text) {
+    size_t at = 0;
+    while ((at = text.find("module", at)) != std::string::npos) {
+        const bool word = (at == 0 || !std::isalnum(static_cast<unsigned char>(text[at - 1]))) && at + 6 < text.size() && std::isspace(static_cast<unsigned char>(text[at + 6]));
+        at += 6;
+        if (!word) continue;
+        while (at < text.size() && std::isspace(static_cast<unsigned char>(text[at]))) ++at;
+        size_t end = at;
+        while (end < text.size() && (std::isalnum(static_cast<unsigned char>(text[end])) || text[end] == '_' || text[end] == '$')) ++end;
+        if (end > at) return text.substr(at, end - at);
+    }
+    return {};
+}
+
+}  // namespace
+
+void App::schematic_open(bool fsm) {
+    if (!schui_) schui_ = std::make_shared<SchUi>();
+    // The sources: the project's file list, else this file's folder's.
+    auto v = std::make_shared<SchView>();
+    std::string list;
+    const std::shared_ptr<const FileList> fl = hdl_project_list(&list);
+    const std::string here = full_path(pane_->doc->ed.path);
+    if (is_remote(here)) return notify("A schematic of another machine's design is not made yet", 1);
+    if (fl && !fl->files.empty()) {
+        v->root = list.substr(0, list.rfind('/'));
+        v->files = fl->files, v->incdirs = fl->incdirs, v->defines = fl->defines, v->top = fl->top;
+    } else {
+        const std::string dir = here.empty() ? (panel_root() ? *panel_root() : default_workdir()) : here.substr(0, here.rfind('/'));
+        v->root = dir;
+        for (const FsEntry& e : fs_list(dir))
+            if (!e.dir && (e.name.ends_with(".sv") || e.name.ends_with(".v"))) v->files.push_back(dir + "/" + e.name);
+        if (v->files.empty()) return notify("No Verilog or SystemVerilog files in " + dir + ", and no file list (files.f) in the working folder", 1);
+    }
+    // (the top: the list's, else the module of the file in front that no
+    // other module instantiates, else the file's first module)
+    if (v->top.empty() && (here.ends_with(".sv") || here.ends_with(".v")) && std::ranges::find(v->files, here) != v->files.end()) {
+        const std::string text = pane_->doc->ed.buf.text(0, std::min<u64>(pane_->doc->ed.buf.size(), 1u << 20));
+        if (const std::shared_ptr<const HdlIndex> ix = hdl_index_now())
+            for (const std::string& t : ix->tops)
+                if (const auto it = ix->modules.find(t); it != ix->modules.end() && it->second.at.file == here) {
+                    v->top = t;
+                    break;
+                }
+        if (v->top.empty()) v->top = module_of_text(text);
+    }
+    v->message = "Making the netlist with yosys\xE2\x80\xA6";
+    v->making = true;
+    v->fsm_mode = fsm;
+    if (fsm) v->message = "Finding the state machines with yosys\xE2\x80\xA6";
+    Doc* d = add_doc(pane_->tab + 1);
+    d->title = std::string(fsm ? "FSM: " : "Schematic: ") + (v->top.empty() ? std::string("design") : v->top);
+    d->read_only = true;
+    d->sch = v;
+    v->picture = "schematic:" + std::to_string(d->id) + ":0";
+    static const u8 kClear[4] = {0, 0, 0, 0};
+    picture_made(v->picture, kClear, 1, 1);
+    d->image = picture_view(v->picture);
+    tab_show(pane_->tab + 1);
+    dirty_ = true;
+
+    // yosys, on a thread: its front end asked about once, then the netlist.
+    const u64 id = d->id;
+    std::shared_ptr<SchUi> keep = schui_;
+    ++schui_->busy;
+    const std::string root = v->root, top = v->top;
+    const std::vector<std::string> files = v->files, incdirs = v->incdirs, defines = v->defines;
+    schui_->threads.emplace_back([keep, id, root, top, files, incdirs, defines, fsm](std::stop_token stop) {
+        SchUi::Done r;
+        r.doc = id;
+        auto run = [&](const std::vector<std::string>& argv, std::string* out, std::string* err) {
+            EngineSpec spec;
+            spec.argv = argv;
+            spec.cwd = root;
+            spec.timeout_ms = 300'000;
+            std::mutex m;
+            EngineExit ex;
+            auto e = Engine::run(
+                std::move(spec),
+                [&](std::string_view line, Engine::Stream st) {
+                    std::lock_guard l(m);
+                    std::string& to = st == Engine::kErr ? *err : *out;
+                    to.append(line).push_back('\n');
+                },
+                [&](const EngineExit& x) {
+                    std::lock_guard l(m);
+                    ex = x;
+                });
+            while (!e->wait(100))
+                if (stop.stop_requested()) e->cancel();
+            return ex;
+        };
+        int slang = -1;
+        {
+            std::lock_guard l(keep->mu);
+            if (const auto it = keep->slang.find(""); it != keep->slang.end()) slang = it->second;
+        }
+        if (slang < 0) {
+            std::string out, err;
+            // (yosys says "No such command" and still ends well, and -q keeps
+            // even that back: asked without it, the command's own help is what tells)
+            const EngineExit ex = run({"yosys", "-p", "help read_slang"}, &out, &err);
+            if (!ex.started || (ex.code == 127)) {
+                r.why = not_installed("yosys", {});
+            } else {
+                const std::string said = out + err;
+                slang = ex.code == 0 && said.find("No such command") == std::string::npos ? 1 : 0;  // ("No such command or cell type: read_slang")
+                std::lock_guard l(keep->mu);
+                keep->slang[""] = slang;
+            }
+        }
+        if (r.why.empty()) {
+            std::string script;
+            if (slang == 1) {
+                script = "read_slang";
+                for (const std::string& i : incdirs) script += " -I " + yq(i);
+                for (const std::string& dd : defines) script += " -D " + yq(dd);
+                if (!top.empty()) script += " --top " + yq(top);
+                for (const std::string& f : files) script += " " + yq(f);
+                script += "; ";
+            } else {
+                script = "read_verilog -sv";
+                for (const std::string& i : incdirs) script += " -I" + yq(i);
+                for (const std::string& dd : defines) script += " -D" + yq(dd);
+                for (const std::string& f : files) script += " " + yq(f);
+                script += "; ";
+            }
+            script += top.empty() ? "hierarchy -check -auto-top; " : "hierarchy -check -top " + yq(top) + "; ";
+            // (the state machines: found before opt merges their registers' enables and resets, which hides them)
+            script += fsm ? "proc; opt_clean; fsm_detect; fsm_extract; write_json -compat-int" : "proc; opt -purge; write_json -compat-int";
+            std::string out, err;
+            const EngineExit ex = run({"yosys", "-q", "-p", script}, &out, &err);
+            if (!ex.started) {
+                r.why = !ex.error.empty() ? ex.error : not_installed("yosys", {});
+                if (ex.error.find("not installed") == std::string::npos && ex.error.find("No such file") != std::string::npos) r.why = not_installed("yosys", {});
+            } else if (ex.code != 0) {
+                // (yosys's first ERROR line says why)
+                std::string said = err + out;
+                const size_t at = said.find("ERROR:");
+                r.why = "yosys could not make the netlist" + (at == std::string::npos ? std::string() : ": " + said.substr(at + 7, said.find('\n', at) - at - 7));
+            } else {
+                auto nl = std::make_shared<Netlist>();
+                std::string why;
+                if (netlist_parse(out, nl.get(), &why)) r.nl = std::move(nl);
+                else r.why = "yosys's netlist could not be read: " + why;
+            }
+            if (slang == 0) r.said = "SystemVerilog read by yosys's own reader (read_slang is not in the yosys here): some of it may not be";
+        }
+        {
+            std::lock_guard l(keep->mu);
+            keep->done.push_back(std::move(r));
+        }
+        post_wake(Wake::kSchematic);
+    });
+}
+
+namespace {
+
+// The module a view shows: the one gone into last, else the top.
+const NlModule* shown_module(const SchView& v) {
+    if (!v.nl) return nullptr;
+    if (!v.stack.empty()) return v.nl->find(v.stack.back());
+    for (const NlModule& m : v.nl->modules)
+        if (m.top) return &m;
+    return v.nl->modules.empty() ? nullptr : &v.nl->modules.front();
+}
+
+}  // namespace
+
+
+void App::schematic_done() {
+    if (!schui_) return;
+    std::vector<SchUi::Done> done;
+    {
+        std::lock_guard l(schui_->mu);
+        done.swap(schui_->done);
+    }
+    for (SchUi::Done& r : done) {
+        --schui_->busy;
+        Doc* d = find_doc(r.doc);
+        if (!d || !d->sch) continue;
+        SchView& v = *d->sch;
+        if (!r.painted) {  // a netlist
+            v.making = false;
+            if (!r.why.empty()) {
+                v.message = r.why;
+                notify(r.why, 2);
+                continue;
+            }
+            v.nl = std::move(r.nl);
+            v.stack.clear();
+            if (v.fsm_mode) {  // the state machines in it, each condition yosys made named by its source
+                std::map<std::string, std::vector<std::string>> files;
+                auto source = [&](const std::string& src) -> std::string {
+                    std::string file;
+                    u32 line = 0, col = 0;
+                    if (!netlist_src(src, &file, &line, &col) || !col) return {};
+                    const size_t dash = src.rfind('-'), dot = src.rfind('.');  // (the range's dash: the last; a path may have its own)
+                    if (dash == std::string::npos || dot == std::string::npos || dot < dash) return {};
+                    const u32 end_line = static_cast<u32>(std::atoi(src.c_str() + dash + 1)), end_col = static_cast<u32>(std::atoi(src.c_str() + dot + 1));
+                    if (end_line != line || end_col <= col) return {};
+                    if (!file.empty() && file[0] != '/') file = v.root + "/" + file;
+                    auto [it, fresh] = files.try_emplace(file);
+                    if (fresh) {
+                        std::string text;
+                        if (fs_read(file, &text)) {
+                            size_t at = 0;
+                            while (at <= text.size()) {
+                                const size_t nl = std::min(text.find('\n', at), text.size());
+                                it->second.push_back(text.substr(at, nl - at));
+                                at = nl + 1;
+                            }
+                        }
+                    }
+                    if (line == 0 || line > it->second.size() || col - 1 >= it->second[line - 1].size()) return {};
+                    return it->second[line - 1].substr(col - 1, end_col - col);
+                };
+                v.fsms.clear();
+                for (const NlModule& m : v.nl->modules)
+                    for (Fsm& f : fsm_from_netlist(m, source)) v.fsms.push_back(std::move(f));
+                if (v.fsms.empty()) {
+                    v.message = "yosys found no state machine in it";
+                    notify(v.message, 1);
+                    continue;
+                }
+                auto show = [this, id = d->id](int which) {
+                    Doc* dd = find_doc(id);
+                    if (!dd || !dd->sch || which < 0) return;
+                    SchView& vv = *dd->sch;
+                    vv.fsm = which, vv.state = vv.fsms[static_cast<size_t>(which)].reset;
+                    const Fsm& f = vv.fsms[static_cast<size_t>(which)];
+                    dd->title = "FSM: " + (f.module.starts_with('\\') ? f.module.substr(1) : f.module) + "." + f.signal;
+                    ++schui_->busy;
+                    schematic_paint(id, vv, true);
+                };
+                if (v.fsms.size() == 1) {
+                    show(0);
+                } else {
+                    std::vector<std::string> items;
+                    for (const Fsm& f : v.fsms) items.push_back(f.module + "." + f.signal + " (" + std::to_string(f.states.size()) + " states)");
+                    find_choose_item("Which state machine", std::move(items), show);
+                }
+                continue;
+            }
+            if (const NlModule* m = shown_module(v)) {
+                v.stack.push_back(m->name);
+                d->title = "Schematic: " + m->shown;
+            }
+            if (!r.said.empty()) notify(r.said, 1);
+            v.lit = -1;
+            ++schui_->busy;
+            schematic_paint(d->id, v, true);
+            continue;
+        }
+        v.painting = false;
+        if (!r.why.empty()) {
+            v.message = r.why;
+            continue;
+        }
+        if (r.gen != v.gen) continue;  // (another since)
+        if (r.sch) v.sch = std::move(r.sch);
+        v.picture = "schematic:" + std::to_string(d->id) + ":" + std::to_string(r.gen) + "/" + d->title;  // (the picture tab's bottom row shows what is after the slash)
+        picture_made(v.picture, r.rgba.data(), r.w, r.h, true);  // (painted over the theme's background)
+        if (d->image) ImageTabs::repoint(*d->image, v.picture);
+        v.message = v.sch && !v.sch->note.empty() ? v.sch->note : std::string();
+        pictures_unmade([&](const std::string& n) { return !n.starts_with("schematic:" + std::to_string(d->id) + ":") || n == v.picture; });
+    }
+    dirty_ = true;
+}
+
+namespace {
+
+// A picture painted clear around what is drawn, put over the theme's
+// background (the picture tab would show a checkerboard through it).
+void over_background(RasterImage& img, const DiagramPalette& pal) {
+    std::vector<u8>& px = img.pixels();
+    const float bg[3] = {pal.bg[0] * 255, pal.bg[1] * 255, pal.bg[2] * 255};
+    for (size_t k = 0; k + 3 < px.size(); k += 4) {
+        const float a = px[k + 3] / 255.f;
+        for (int c = 0; c < 3; ++c) px[k + static_cast<size_t>(c)] = static_cast<u8>(std::min(255.f, px[k + static_cast<size_t>(c)] + bg[c] * (1 - a)));
+        px[k + 3] = 255;
+    }
+}
+
+}  // namespace
+
+// The view's module laid out (when it is another) and painted with its
+// chosen node lit, on a thread; its picture comes back as Wake::kSchematic.
+void App::schematic_paint(u64 id, SchView& v, bool relayout) {
+    std::shared_ptr<SchUi> ui = schui_;
+    const TabLooks lk = tab_looks();
+    const NlModule* m = shown_module(v);
+    if (!m) {
+        v.message = "No module in the netlist";
+        --ui->busy;
+        return;
+    }
+    v.painting = true;
+    const u64 gen = ++v.gen;
+    DiagramPalette pal;
+    md_ink_colours(*lk.colours, lk.theme->bg, pal.ink);
+    std::copy(lk.theme->bg, lk.theme->bg + 3, pal.bg);
+    const std::string font_path = lk.font->path();
+    const int font_index = lk.font->index();
+    const float size = lk.font->px() / std::max(1.0f, lk.density);
+    const float density = std::max(1.0f, lk.density);
+    const std::vector<FontFile> fallbacks = font_fallbacks();
+    std::shared_ptr<const Netlist> nl = v.nl;
+    std::shared_ptr<const Schematic> had = relayout ? nullptr : v.sch;
+    const std::string module = m->name;
+    const int lit = v.lit;
+    // (a state machine: drawn as its Mermaid state diagram, the chosen state lit)
+    std::string mermaid;
+    if (v.fsm_mode && v.fsm >= 0) {
+        auto hex = [](DiagramColour c) {
+            char b[16];
+            std::snprintf(b, sizeof b, "#%02x%02x%02x", static_cast<int>(c.r * 255), static_cast<int>(c.g * 255), static_cast<int>(c.b * 255));
+            return std::string(b);
+        };
+        mermaid = fsm_mermaid(v.fsms[static_cast<size_t>(v.fsm)], v.state, hex(pal.tone(kMdAccent, 0.3f)), hex(pal.of(kMdAccent)));
+    }
+    ui->threads.emplace_back([ui, id, nl, had, module, lit, gen, pal, font_path, font_index, size, density, fallbacks, mermaid](std::stop_token stop) {
+        SchUi::Done r;
+        r.doc = id, r.painted = true, r.gen = gen;
+        DiagramFont font;
+        font.open(font_path, font_index, fallbacks);
+        DiagramStyle st;
+        st.font = &font;
+        st.size = size;
+        st.room = 1e6f;
+        st.palette = pal;
+        st.stop = stop;
+        std::shared_ptr<const Schematic> sch = had;
+        if (!mermaid.empty()) {  // (a state diagram, by the diagrams' own layout)
+            Drawing dr;
+            std::string err;
+            if (diagram_make(mermaid, st, &dr, &err) != kDiagramDrawn) {
+                r.why = "The state diagram could not be drawn: " + err;
+            } else {
+                const float scale = std::min({density, 4096 / std::max(1.0f, dr.w), 4096 / std::max(1.0f, dr.h)});
+                RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
+                diagram_paint(dr, scale, font, &img);
+            over_background(img, pal);
+                over_background(img, pal);
+                r.w = img.w(), r.h = img.h();
+                r.rgba = std::move(img.pixels());
+            }
+            std::lock_guard l(ui->mu);
+            ui->done.push_back(std::move(r));
+            post_wake(Wake::kSchematic);
+            return;
+        }
+        if (!sch) {
+            auto s = std::make_shared<Schematic>();
+            const NlModule* mod = nl->find(module);
+            std::string why;
+            if (!mod) r.why = "No module " + module + " in the netlist";
+            else if (!schematic_build(*nl, *mod, SchOptions{}, st, s.get(), &why)) r.why = why.empty() ? std::string("It could not be laid out") : why;
+            else sch = std::move(s);
+        }
+        if (sch) {
+            Drawing dr;
+            schematic_draw(*sch, st, lit, &dr);
+            // (at the display's density, no side more than a picture may have)
+            const float scale = std::min({density, 4096 / std::max(1.0f, dr.w), 4096 / std::max(1.0f, dr.h)});
+            RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
+            diagram_paint(dr, scale, font, &img);
+            r.w = img.w(), r.h = img.h();
+            r.rgba = std::move(img.pixels());
+            r.sch = std::move(sch);
+        }
+        {
+            std::lock_guard l(ui->mu);
+            ui->done.push_back(std::move(r));
+        }
+        post_wake(Wake::kSchematic);
+    });
+}
+
+bool App::schematic_key(const SDL_KeyboardEvent& k) {
+    Doc* d = pane_->doc;
+    if (!d || !d->sch || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
+    SchView& v = *d->sch;
+    const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0;
+    auto relight = [&](int to) {
+        if (to < 0 || to == v.lit || !v.sch) return;
+        v.lit = to;
+        ++schui_->busy;
+        schematic_paint(d->id, v, false);
+    };
+    auto into = [&](const std::string& module) {
+        v.stack.push_back(module);
+        v.lit = -1;
+        if (const NlModule* m = shown_module(v)) d->title = "Schematic: " + m->shown;
+        ++schui_->busy;
+        schematic_paint(d->id, v, true);
+    };
+    if (v.fsm_mode) {  // a state machine: j/k the states, Enter or gd the chosen one's case in the source
+        if (v.fsm < 0) return false;
+        const Fsm& f = v.fsms[static_cast<size_t>(v.fsm)];
+        const int n = static_cast<int>(f.states.size());
+        auto pick = [&](int to) {
+            if (n == 0) return;
+            v.state = (to % n + n) % n;
+            ++schui_->busy;
+            schematic_paint(d->id, v, false);
+        };
+        auto to_source = [&] {
+            if (v.state < 0) return;
+            std::string file;
+            u32 line = 0, col = 0;
+            if (!netlist_src(f.src, &file, &line, &col)) return notify("No source place for it in the netlist", 1);
+            if (!file.empty() && file[0] != '/') file = v.root + "/" + file;
+            // (its case item: the state's name and a colon, after the declaration)
+            std::string text;
+            const std::string& name = f.states[static_cast<size_t>(v.state)].name;
+            if (fs_read(file, &text)) {
+                u32 ln = 1;
+                size_t at = 0;
+                while (at < text.size()) {
+                    const size_t nl = std::min(text.find('\n', at), text.size());
+                    const std::string_view l(text.data() + at, nl - at);
+                    if (ln > line)
+                        for (size_t p = l.find(name); p != std::string_view::npos; p = l.find(name, p + 1)) {
+                            const bool start = p == 0 || !(std::isalnum(static_cast<unsigned char>(l[p - 1])) || l[p - 1] == '_');
+                            size_t q = p + name.size();
+                            while (q < l.size() && (l[q] == ' ' || l[q] == '\t')) ++q;
+                            if (start && q < l.size() && l[q] == ':' && (q + 1 >= l.size() || l[q + 1] != ':')) return void(go_to_place(file, ln, static_cast<u32>(p + 1)));
+                        }
+                    ++ln;
+                    at = nl + 1;
+                }
+            }
+            go_to_place(file, line, col);  // (no case item found: its declaration)
+        };
+        if (v.g) {
+            v.g = false;
+            if (k.key == SDLK_D && !shift) to_source();
+            return true;
+        }
+        switch (k.key) {
+            case SDLK_J: case SDLK_L: if (shift) return false; pick(v.state + 1); return true;
+            case SDLK_K: case SDLK_H: if (shift) return false; pick(v.state - 1); return true;
+            case SDLK_G: if (shift) return false; v.g = true; return true;
+            case SDLK_RETURN: case SDLK_KP_ENTER: to_source(); return true;
+            default: return false;
+        }
+    }
+    if (v.g) {
+        v.g = false;
+        if (k.key == SDLK_D && !shift && v.sch && v.lit >= 0) {  // gd: the chosen one's source
+            std::string file;
+            u32 line = 0, col = 0;
+            if (!netlist_src(v.sch->nodes[static_cast<size_t>(v.lit)].src, &file, &line, &col)) {
+                notify("No source place for it in the netlist", 1);
+                return true;
+            }
+            if (!file.empty() && file[0] != '/') file = v.root + "/" + file;
+            go_to_place(file, line, col);
+            return true;
+        }
+        return true;
+    }
+    switch (k.key) {
+        case SDLK_H: if (shift) return false; relight(schematic_step(*v.sch, v.lit, -1, 0)); return true;
+        case SDLK_L: if (shift) return false; relight(schematic_step(*v.sch, v.lit, 1, 0)); return true;
+        case SDLK_J: if (shift) return false; relight(schematic_step(*v.sch, v.lit, 0, 1)); return true;
+        case SDLK_K: if (shift) return false; relight(schematic_step(*v.sch, v.lit, 0, -1)); return true;
+        case SDLK_G:
+            if (shift) return false;
+            v.g = true;
+            return true;
+        case SDLK_RETURN: case SDLK_KP_ENTER: {
+            if (!v.sch || v.lit < 0) return true;
+            const SchNode& n = v.sch->nodes[static_cast<size_t>(v.lit)];
+            if (n.kind != SchNode::kSub) {
+                notify("Not a submodule", 1);
+                return true;
+            }
+            into(n.type);
+            return true;
+        }
+        case SDLK_BACKSPACE:
+            if (v.stack.size() <= 1) return true;
+            v.stack.pop_back();
+            v.lit = -1;
+            if (const NlModule* m = shown_module(v)) d->title = "Schematic: " + m->shown;
+            ++schui_->busy;
+            schematic_paint(d->id, v, true);
+            return true;
+        case SDLK_R:
+            if (shift) return false;
+            notify("The netlist is made again when the schematic is shown again (Show the schematic)", 0);
+            return true;
+        default: break;
+    }
+    return false;
+}
+
+bool App::schematic_idle() const { return !schui_ || schui_->busy == 0; }
+
+std::string App::schematic_dump() {
+    Doc* d = pane_->doc;
+    if (!d || !d->sch) return "no schematic";
+    SchView& v = *d->sch;
+    if (v.fsm_mode) {
+        if (v.fsm < 0) return "fsm: " + (v.message.empty() ? std::string("none yet") : v.message);
+        const Fsm& f = v.fsms[static_cast<size_t>(v.fsm)];
+        return "fsm " + f.signal + " of " + std::to_string(v.fsms.size()) + " | state " + (v.state >= 0 ? f.states[static_cast<size_t>(v.state)].name : std::string("none")) + "\n" +
+               fsm_mermaid(f, -1, "", "");
+    }
+    if (!v.sch) return "schematic: " + (v.message.empty() ? std::string("none yet") : v.message);
+    std::string out = ::blit::schematic_dump(*v.sch);
+    out += "\nlit " + (v.lit < 0 ? std::string("none") : (v.sch->nodes[static_cast<size_t>(v.lit)].name.empty() ? v.sch->nodes[static_cast<size_t>(v.lit)].label : v.sch->nodes[static_cast<size_t>(v.lit)].name));
+    out += " | stack " + std::to_string(v.stack.size()) + (v.message.empty() ? "" : " | " + v.message);
+    return out;
+}
+
+}  // namespace blit

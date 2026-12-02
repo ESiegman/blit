@@ -392,6 +392,7 @@ bool compile_set(const TSLanguage* language, std::string_view src, const std::ve
 // a stopgap until the whole query is ready.
 struct Bundle {
     const TSLanguage* language = nullptr;
+    bool verilog = false;  // (SystemVerilog's grammar: its structure from a table, structure_sv)
     std::vector<std::string> names{""};  // style names; index = style id
     std::mutex mu;
     std::condition_variable cv;
@@ -413,6 +414,7 @@ std::shared_ptr<Bundle> get_bundle(const std::string& lang, const SyntaxOptions&
 
     auto b = std::make_shared<Bundle>();
     b->language = load_language(lang, opt, err);
+    b->verilog = lang == "systemverilog" || lang == "verilog" || parser_of(lang, opt) == "systemverilog";
     if (!b->language) return nullptr;
 
     // Every folder's version of the query, best first. Later ones are only
@@ -597,9 +599,17 @@ struct Syntax::Engine {
         u8 definition = 0;  // see definition_kind()
         u8 fold = 0;        // 1 a comment, 2 a block, 3 a #if
         char bracket = 0;   // an anonymous node that is one bracket
+        // (SystemVerilog's, from its table: how its name is found, and
+        // whether it is a block of words that pair up)
+        u8 named = 0;        // 1 a name field (its own, or its header's or body's), 2 the label after ':', 3 an instance's, 4 a word ("initial")
+        bool words = false;
+        const char* word = nullptr;  // (named 4)
     };
     std::vector<Kind> kinds;
     const Kind& kind_of(TSNode n);
+    // (SystemVerilog's) a definition's name node; a block's pair of words.
+    TSNode sv_name(TSNode n, u8 how);
+    bool sv_words(TSNode n, SyntaxWords* out, u32* close_row);
 
     ~Engine() {
         for (TSQueryCursor* c : cursors) ts_query_cursor_delete(c);
@@ -879,9 +889,135 @@ const Syntax::Engine::Kind& Syntax::Engine::kind_of(TSNode n) {
         if (type.size() == 1 && std::string_view("()[]{}").find(type[0]) != std::string_view::npos) k.bracket = type[0];
         return k;
     }
+    if (bundle && bundle->verilog) {  // (SystemVerilog: its own table, the generic guesses would miss most)
+        struct Row {
+            const char* type;
+            u8 kind, named;
+            bool words;
+            const char* word;
+        };
+        static constexpr Row kSv[] = {
+            {"module_declaration", 2, 1, true, nullptr},      {"interface_declaration", 11, 1, true, nullptr}, {"program_declaration", 2, 1, true, nullptr},
+            {"package_declaration", 4, 1, true, nullptr},     {"class_declaration", 5, 1, true, nullptr},      {"function_declaration", 12, 1, true, nullptr},
+            {"task_declaration", 12, 1, true, nullptr},       {"class_constructor_declaration", 9, 4, true, "new"}, {"checker_declaration", 2, 1, true, nullptr},
+            {"covergroup_declaration", 23, 1, true, nullptr}, {"always_construct", 12, 2, false, nullptr},     {"initial_construct", 12, 4, false, "initial"},
+            {"final_construct", 12, 4, false, "final"},       {"generate_block", 3, 1, true, nullptr},         {"seq_block", 3, 2, true, nullptr},
+            {"par_block", 3, 2, true, nullptr},               {"module_instantiation", 19, 3, false, nullptr}, {"case_statement", 0, 0, true, nullptr},
+            {"generate_region", 0, 0, true, nullptr},         {"clocking_declaration", 23, 1, true, nullptr},  {"property_declaration", 12, 1, true, nullptr},
+            {"sequence_declaration", 12, 1, true, nullptr},   {"specify_block", 0, 0, true, nullptr},
+        };
+        for (const Row& r : kSv)
+            if (type == r.type) {
+                k.definition = r.kind, k.named = r.named, k.words = r.words, k.word = r.word;
+                if (r.words) k.fold = 4;
+                break;
+            }
+        if (type.find("comment") != std::string_view::npos) k.fold = 1;
+        return k;
+    }
     k.definition = definition_kind(type);
     k.fold = type.find("comment") != std::string_view::npos ? 1 : (type == "block" || type.ends_with("_block")) ? 2 : type.starts_with("preproc_if") ? 3 : 0;
     return k;
+}
+
+// (SystemVerilog's) the node that names a definition, by how its table row
+// says: 1 a name field, its own or a child's (module_ansi_header's,
+// function_body_declaration's); 2 a block's label (the identifier after
+// `begin :`), for an always block its statement's block's; 3 an
+// instance's name (name_of_instance's instance_name).
+TSNode Syntax::Engine::sv_name(TSNode n, u8 how) {
+    TSNode none{};
+    if (how == 1) {
+        TSNode name = ts_node_child_by_field_name(n, "name", 4);
+        if (!ts_node_is_null(name)) return name;
+        const u32 count = ts_node_named_child_count(n);
+        for (u32 i = 0; i < count && i < 4; ++i) {
+            name = ts_node_child_by_field_name(ts_node_named_child(n, i), "name", 4);
+            if (!ts_node_is_null(name)) return name;
+        }
+        return none;
+    }
+    if (how == 2) {
+        // (down to the first block, a few levels: an always block's statement is one)
+        TSNode at = n;
+        for (int depth = 0; depth < 6 && !ts_node_is_null(at); ++depth) {
+            const std::string_view t = ts_node_type(at);
+            if (t == "seq_block" || t == "par_block") {
+                const u32 count = ts_node_child_count(at);
+                for (u32 i = 0; i + 1 < count && i < 4; ++i)
+                    if (std::string_view(ts_node_type(ts_node_child(at, i))) == ":" && ts_node_is_named(ts_node_child(at, i + 1))) return ts_node_child(at, i + 1);
+                return none;
+            }
+            TSNode next{};
+            const u32 count = ts_node_named_child_count(at);
+            for (u32 i = 0; i < count; ++i) {
+                const TSNode c = ts_node_named_child(at, i);
+                const std::string_view t2 = ts_node_type(c);
+                if (t2 == "statement" || t2 == "statement_item" || t2 == "statement_or_null" || t2 == "procedural_timing_control_statement" || t2 == "seq_block" || t2 == "par_block") {
+                    next = c;
+                    if (t2 != "procedural_timing_control_statement") break;
+                }
+            }
+            at = next;
+        }
+        return none;
+    }
+    if (how == 3) {
+        TSNode at = n;
+        for (int depth = 0; depth < 3 && !ts_node_is_null(at); ++depth) {
+            const TSNode name = ts_node_child_by_field_name(at, "instance_name", 13);
+            if (!ts_node_is_null(name)) return name;
+            TSNode next{};
+            const u32 count = ts_node_named_child_count(at);
+            for (u32 i = 0; i < count; ++i) {
+                const std::string_view t = ts_node_type(ts_node_named_child(at, i));
+                if (t == "hierarchical_instance" || t == "name_of_instance") {
+                    next = ts_node_named_child(at, i);
+                    break;
+                }
+            }
+            at = next;
+        }
+    }
+    return none;
+}
+
+// (SystemVerilog's) a block's opening word (its first token: module,
+// begin, case, fork, ...) and its closing one (end..., join...), found from
+// its last tokens back (endfunction is its body's last).
+bool Syntax::Engine::sv_words(TSNode n, SyntaxWords* out, u32* close_row) {
+    TSNode first = n;
+    while (ts_node_child_count(first) > 0) first = ts_node_child(first, 0);
+    if (ts_node_is_null(first) || ts_node_is_named(first)) return false;
+    const std::string_view open = ts_node_type(first);
+    static constexpr std::string_view kOpen[] = {"module", "macromodule", "interface", "program", "package", "class", "function", "task", "begin", "case", "casex",
+                                                 "casez", "randcase", "fork", "generate", "covergroup", "property", "sequence", "clocking", "checker", "config", "specify", "primitive", "table"};
+    if (std::ranges::find(kOpen, open) == std::end(kOpen)) return false;
+    // (the closing word: the last token that starts with end or join, from the back, a few levels down)
+    TSNode at = n;
+    for (int depth = 0; depth < 4 && !ts_node_is_null(at); ++depth) {
+        TSNode deeper{};
+        for (u32 i = ts_node_child_count(at); i-- > 0;) {
+            const TSNode c = ts_node_child(at, i);
+            const std::string_view t = ts_node_type(c);
+            if (!ts_node_is_named(c) && (t.starts_with("end") || t.starts_with("join"))) {
+                out->open = ts_node_start_byte(first), out->open_end = ts_node_end_byte(first);
+                out->close = ts_node_start_byte(c), out->close_end = ts_node_end_byte(c);
+                *close_row = ts_node_start_point(c).row;
+                return true;
+            }
+            if (ts_node_is_named(c) && ts_node_child_count(c) > 0 && ts_node_is_null(deeper)) {
+                const std::string_view ct = ts_node_type(c);
+                if (ct.ends_with("_body_declaration") || ct.ends_with("_declaration") || ct == "class_constructor_declaration") deeper = c;
+            }
+            if (ts_node_is_named(c)) {
+                if (t.ends_with("identifier")) continue;  // (end : label)
+                break;  // (only what follows the last named child is the block's own end)
+            }
+        }
+        at = deeper;
+    }
+    return false;
 }
 
 // The shape of bytes [lo, hi), and what encloses them: one walk down the
@@ -987,7 +1123,34 @@ void Syntax::Engine::shape(u32 lo, u32 hi, SyntaxStructure* out, bool paint_brac
         }
         u32 inner_depth = scope_depth;
         u8 inner_kind = scope_kind;
-        if (k.definition && !ts_node_is_null(ts_node_child_by_field_name(n, "body", 4))) {
+        if (k.words) {  // (SystemVerilog's: its opening word, its closing one, a fold between)
+            SyntaxWords w;
+            u32 close_row = 0;
+            if (sv_words(n, &w, &close_row)) {
+                if (w.close_end > lo && w.open < hi) out->words.push_back(w);
+                if (close_row > row + 1) out->folds.push_back({row, close_row - 1});
+            }
+        }
+        if (k.named) {  // (SystemVerilog's definitions: named from the table)
+            std::string called;
+            u64 name_at = ts_node_start_byte(n);
+            const TSNode name = sv_name(n, k.named);
+            if (k.named == 4) called = k.word;
+            else if (!ts_node_is_null(name)) called = node_text(name, &buf, 160), name_at = ts_node_start_byte(name);
+            if (k.named == 2) {  // (an always block: its kind, and its label if it has one)
+                const std::string_view t = ts_node_type(n);
+                if (t == "always_construct") {
+                    const TSNode kw = ts_node_child(n, 0);
+                    const std::string word = ts_node_is_null(kw) ? std::string("always") : std::string(node_text(kw, &buf, 40));
+                    called = called.empty() ? word : word + " " + called;
+                }
+            }
+            if (!called.empty() && k.definition) {
+                out->scopes.push_back({std::move(called), k.definition, scope_depth, ts_node_start_byte(n), ts_node_end_byte(n), name_at});
+                inner_depth = scope_depth + 1;
+                inner_kind = k.definition;
+            }
+        } else if (k.definition && !ts_node_is_null(ts_node_child_by_field_name(n, "body", 4))) {
             TSNode name = ts_node_child_by_field_name(n, "name", 4);
             if (ts_node_is_null(name)) {
                 TSNode d = n;
@@ -1019,10 +1182,31 @@ void Syntax::Engine::shape(u32 lo, u32 hi, SyntaxStructure* out, bool paint_brac
     std::ranges::sort(out->pairs);
 }
 
+bool SyntaxStructure::word_mate(u64 at, u64* to) const {
+    for (const SyntaxWords& w : words) {
+        if (at >= w.open && at < w.open_end) return *to = w.close, true;
+        if (at >= w.close && at < w.close_end) return *to = w.open, true;
+    }
+    return false;
+}
+
 void SyntaxStructure::edit(const TextEdit& e) {
     const u64 start = e.start, old_end = e.old_end;
     const u64 d = e.new_end - e.old_end;  // (as two's complement: added, it moves either way)
     size_t keep = 0;
+    for (SyntaxWords w : words) {
+        if (w.close_end <= start) {
+        } else if (w.open >= old_end) {
+            w.open += d, w.open_end += d, w.close += d, w.close_end += d;
+        } else if (w.open_end <= start && w.close >= old_end) {
+            w.close += d, w.close_end += d;
+        } else {
+            continue;  // (a word of it was in what was cut)
+        }
+        words[keep++] = w;
+    }
+    words.resize(keep);
+    keep = 0;
     for (auto& [o, cl] : pairs) {
         if (cl < start) {
         } else if (o >= old_end) {

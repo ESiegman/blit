@@ -237,7 +237,7 @@ void Jobs::run(Job* job, JobSpec spec) {
             last.err = "cannot run " + spec.argv[0] + " in " + spec.cwd + ": no such folder" +
                        (spec.cwd.find("://") != std::string::npos ? " here (programs are run on this machine)" : "");
         else if (rc == ENOENT && spec.argv[0].find('/') == std::string::npos)
-            last.err = not_installed(spec.argv[0], {});  // (not on the PATH)
+            last.err = not_installed(spec.argv[0], {});  // (not on the PATH: what runs through here, blit runs as asked)
         else
             last.err = "cannot run " + spec.argv[0] + ": " + std::strerror(rc);
         return finish();
