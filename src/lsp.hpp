@@ -566,6 +566,7 @@ private:
     Document* doc_of(u64 key) const;
     Document* formatter(Document* d, bool range) const;  // the file's server beside its own with formatting, else its own (null: none can)
     Server* server_by_id(u32 id) const;
+    Document* asked_doc(bool (*can)(const Server&)) const;  // the document in front on the server to ask (null: none can answer)
     Document* add_document(Server* s, u64 key, Editor* ed, const Buffer* buf, const std::string& as_given, const std::string& full,
                            const std::string& language);
     void drop_document(Document* d, bool tell);

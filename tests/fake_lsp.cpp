@@ -40,6 +40,9 @@
 //               capitals ("SHARED_lint"), so a test can tell which of a
 //               file's servers answered
 // --no-format   no formatting (as basedpyright and slang-server)
+// --no-navigation  no hover, definitions, references, other places, uses,
+//               outline, project symbols or hierarchies (as Ruff); with
+//               --signed, its hover ends "(NAME)"
 // --opened FILE add a line to FILE for each document opened: the language
 //               it was said to be in (languageId), and its file's name
 // --section NAME  a setting it asks for (workspace/configuration) once
@@ -141,7 +144,7 @@ long die_after = -1;
 long pad_items = 0;
 bool quiet = false, pull = false, workspace = false, prepare = true, by_changes = false, noise = false, default_rename = false, hints_once = false, log_lines = false;
 bool comment_tokens = false;
-bool signed_answers = false, no_format = false;
+bool signed_answers = false, no_format = false, no_navigation = false;
 long hints_answered = 0;
 long handled = 0;
 std::string source = "fake";
@@ -499,6 +502,7 @@ void hover(Value id, Value params) {
     const std::string w = word_at(off);
     if (w.empty()) return reply(id, "null");
     std::string md = "```cpp\nint " + w + "\n```\n---\nAbout **" + w + "**: see [the docs](http://example.com).";
+    if (signed_answers) md += " (" + source + ")";
     if (w == "config") md += "\n\nconfig=" + config_value;
     if (w == "tall") {  // (taller than a short window)
         md = "```cpp\nint tall\n";
@@ -1388,6 +1392,7 @@ int main(int argc, char** argv) {
         else if (a == "--name" && i + 1 < argc) source = argv[++i];
         else if (a == "--signed") signed_answers = true;
         else if (a == "--no-format") no_format = true;
+        else if (a == "--no-navigation") no_navigation = true;
         else if (a == "--log") log_lines = true;
         else if (a == "--opened" && i + 1 < argc) opened_log = argv[++i];
         else if (a == "--watch" && i + 1 < argc) watch_log = argv[++i];
@@ -1424,6 +1429,12 @@ int main(int argc, char** argv) {
                                R"("workspaceSymbolProvider":true,"callHierarchyProvider":true,"typeHierarchyProvider":true,)"
                                R"("semanticTokensProvider":{"legend":{"tokenTypes":["type","parameter","function","macro","comment"],)"
                                R"("tokenModifiers":["readonly"]},"full":{"delta":true}})";
+            if (no_navigation)
+                for (const char* what : {"hover", "definition", "references", "implementation", "typeDefinition", "declaration", "documentHighlight", "documentSymbol",
+                                         "workspaceSymbol", "callHierarchy", "typeHierarchy"}) {
+                    const std::string on = std::string("\"") + what + "Provider\":true";
+                    if (const size_t at = caps.find(on); at != std::string::npos) caps.replace(at, on.size(), std::string("\"") + what + "Provider\":false");
+                }
             if (pull) caps += std::string(R"(,"diagnosticProvider":{"interFileDependencies":false,"workspaceDiagnostics":)") + (workspace ? "true" : "false") + "}";
             caps += "}}";
             reply(id, caps);

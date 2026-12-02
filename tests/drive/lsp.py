@@ -73,6 +73,9 @@ def setup(t):
         # each signing what it answers; the one beside it without those roles.
         "besideroles": one("fakec", fake, "--signed") + 'blit.opt.lsp.servers.fakelint = { command = { "%s", "--name", "lint", "--signed" }, languages = { "cpp" }, roots = { ".root" }, roles = { "diagnostics", "formatting", "actions" } }\n' % fake,
         "besidenofmt": one("fakec", fake, "--signed", "--no-format") + 'blit.opt.lsp.servers.fakelint = { command = { "%s", "--name", "lint", "--signed" }, languages = { "cpp" }, roots = { ".root" }, roles = { "diagnostics" } }\n' % fake,
+        # The file's own server with no navigation, and one beside it for it.
+        "besidenav": one("fakec", fake, "--no-navigation", "--signed") + 'blit.opt.lsp.servers.fakenav = { command = { "%s", "--name", "nav", "--signed" }, languages = { "cpp" }, roots = { ".root" }, roles = { "navigation" } }\n' % fake,
+        "besidenone": one("fakec", fake, "--no-navigation", "--signed") + 'blit.opt.lsp.servers.fakenav = { command = { "%s", "--name", "nav", "--signed" }, languages = { "cpp" }, roots = { ".root" }, roles = { "diagnostics" } }\n' % fake,
         "lintonly": 'blit.opt.lsp.servers.fakelint = { command = { "%s", "--name", "lint" }, languages = { "cpp" }, roots = { ".root" }, roles = { "diagnostics" } }\nblit.opt.lsp.servers.clangd = { enabled = false }\n' % fake + BASE,
     }
     for name, text in settings.items():
@@ -177,6 +180,21 @@ def test_formatting_and_actions_by_role(t):
     t.check("a command from the server beside it: run by it, its edit asked for by it", g, "int shared = 1; // ERROR / call(1,   2, 3);    / // lint / WARN shared   / ")
     g, said = run(t, "diagwait;key:alt+shift+F;lspwait;lsptext", init="besidenofmt")
     t.check("the file's own server cannot format and the one beside it is not for formatting: none", g + " / " + said, "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   /  / blit: fakec does not format")
+
+
+def test_navigation_by_role(t):
+    # Questions the file's own server cannot answer go to a server beside it
+    # for navigation; to none that is not for it.
+    setup(t)
+    P = t.path("proj")
+    e = P + "/e.cpp"
+    t.check("hover: from the server beside it", got(t, "diagwait;key:Down;key:End;key:Left;key:Left;key:cmd+I;lspwait;frame;hoverdump:text", e, init="besidenav"), "int one /  / About one: see the docs. (nav)")
+    t.check("a definition: from it", got(t, "diagwait;key:Down;key:End;key:Left;key:Left;key:F12;lspwait;statusdump", e, init="besidenav"), "e.cpp | Ln 1, Col 5 Tabs LF C++ · fakec + fakenav")
+    t.check("the outline: from it (the server's, its functions' parentheses)", got(t, "diagwait;command:Show the file's outline;lspwait;finddump", P + "/src/app.cpp", init="besidenav"),
+            "pick [] 3 : >Widget  · struct   draw()  · method total()  · function")
+    t.check("with none for navigation: the syntax tree's", got(t, "diagwait;command:Show the file's outline;lspwait;finddump", P + "/src/app.cpp", init="besidenone"),
+            "pick [] 3 : >Widget  · struct   draw  · method total  · function")
+    t.check("a server beside it not for navigation: not asked", got(t, "diagwait;key:Down;key:End;key:Left;key:Left;key:F12;lspwait;statusdump", e, init="besidenone"), "e.cpp | Ln 2, Col 13 Tabs LF C++ · fakec + fakenav")
 
 
 def test_the_status_bar(t):

@@ -2047,8 +2047,8 @@ installed.
 Tcl, Metal, assembly, linker scripts and Kconfig have none.
 
 **Servers beside the file's own.** A server can have `roles`: what it is
-for beside the file's own server, of `"diagnostics"`, `"formatting"` and
-`"actions"`. Ruff's are all three, and so are verible's. A file is open on
+for beside the file's own server, of `"diagnostics"`, `"formatting"`,
+`"actions"` and `"navigation"`. Ruff's are all three, and so are verible's. A file is open on
 its own server (the first installed one with no roles) and on every
 installed server with roles for its language as well, and the status bar
 names them all (`basedpyright + ruff`):
@@ -2061,8 +2061,12 @@ names them all (`basedpyright + ruff`):
   those of each server beside it that is for `"actions"`, once all have
   answered. Each is filled in and run by the server that offered it, and
   each server is given only the problems it found;
-- the rest (completion, hover, definitions, references, rename, hints,
-  the outline) is the file's own server's.
+- hover, definitions and the other places a name leads to, references,
+  the uses of a name, the outline, the project's symbols, hierarchies and
+  links are asked of the file's own server, or, where it cannot answer
+  that question, of a server beside it for `"navigation"`;
+- the rest (completion, signatures, rename, hints, lenses, colours) is
+  the file's own server's.
 
 Where no server without roles is installed, a server with roles is the
 file's own and does everything it can: verible alone for SystemVerilog,

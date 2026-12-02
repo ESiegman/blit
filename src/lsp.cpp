@@ -3126,7 +3126,13 @@ const std::string& Lsp::path() const {
     static const std::string none;
     return front_ ? front_->path : none;
 }
-bool Lsp::counts_utf16() const { return last_ ? last_->caps.utf16 : true; }
+bool Lsp::counts_utf16() const {
+    // (The answers it is for are those of the server last asked: the file's own, or one beside it.)
+    if (asked_ && front_ && asked_ != last_)
+        for (const std::unique_ptr<Document>& x : docs_)
+            if (x->primary == front_ && x->server == asked_) return asked_->caps.utf16;
+    return last_ ? last_->caps.utf16 : true;
+}
 bool Lsp::partial() const { return last_ && (last_->index == 1 || last_->index == 2); }
 std::string Lsp::partial_why() const {
     if (!partial()) return {};
@@ -3144,31 +3150,48 @@ const std::vector<Diagnostic>* Lsp::diagnostics_of(u64 key) const {
 }
 
 bool Lsp::can_complete() const { return front_ready() && front_->server->caps.completion; }
-bool Lsp::can_hover() const { return front_ready() && front_->server->caps.hover; }
+// The document in front on the server a question goes to: the file's own
+// server where it can answer it, else a server beside it for "navigation"
+// that can (verible's definitions where the file's own has none).
+Lsp::Document* Lsp::asked_doc(bool (*can)(const Server&)) const {
+    if (!front_ready()) return nullptr;
+    if (can(*front_->server)) return front_;
+    for (const std::unique_ptr<Document>& x : docs_)
+        if (x->primary == front_ && x->opened && x->server->ready && lsp_has_role(x->server->roles, "navigation") && can(*x->server)) return x.get();
+    return nullptr;
+}
+
+namespace {
+bool caps_hover(const Lsp::Server& s) { return s.caps.hover; }
+bool caps_definition(const Lsp::Server& s) { return s.caps.definition; }
+bool caps_references(const Lsp::Server& s) { return s.caps.references; }
+bool caps_highlight(const Lsp::Server& s) { return s.caps.highlight; }
+bool caps_outline(const Lsp::Server& s) { return s.caps.outline; }
+bool caps_symbols(const Lsp::Server& s) { return s.caps.symbols; }
+bool caps_links(const Lsp::Server& s) { return s.caps.links; }
+bool caps_calls(const Lsp::Server& s) { return s.caps.calls; }
+bool caps_types(const Lsp::Server& s) { return s.caps.types; }
+bool caps_implementation(const Lsp::Server& s) { return s.caps.implementation; }
+bool caps_type_definition(const Lsp::Server& s) { return s.caps.type_definition; }
+bool caps_declaration(const Lsp::Server& s) { return s.caps.declaration; }
+bool (*const kPlaceCaps[])(const Lsp::Server&) = {caps_implementation, caps_type_definition, caps_declaration, caps_definition};
+}  // namespace
+
+bool Lsp::can_hover() const { return asked_doc(caps_hover); }
 bool Lsp::can_signature() const { return front_ready() && front_->server->caps.signature; }
-bool Lsp::can_define() const { return front_ready() && front_->server->caps.definition; }
-bool Lsp::can_link() const { return front_ready() && front_->server->caps.links; }
+bool Lsp::can_define() const { return asked_doc(caps_definition); }
+bool Lsp::can_link() const { return asked_doc(caps_links); }
 
 std::string Lsp::uri_path(std::string_view uri) {
     if (const size_t cut = uri.find_first_of("#?"); cut != std::string_view::npos) uri = uri.substr(0, cut);
     return uri_to_path(uri);
 }
-bool Lsp::can_references() const { return front_ready() && front_->server->caps.references; }
-bool Lsp::can_place(PlaceKind kind) const {
-    if (!front_ready()) return false;
-    const Caps& c = front_->server->caps;
-    switch (kind) {
-        case kImplementation: return c.implementation;
-        case kTypeDefinition: return c.type_definition;
-        case kDeclaration: return c.declaration;
-        case kDefinitions: return c.definition;
-    }
-    return false;
-}
-bool Lsp::can_highlight() const { return front_ready() && front_->server->caps.highlight; }
-bool Lsp::can_hierarchy(bool types) const { return front_ready() && (types ? front_->server->caps.types : front_->server->caps.calls); }
-bool Lsp::can_outline() const { return front_ready() && front_->server->caps.outline; }
-bool Lsp::can_find_symbols() const { return front_ready() && front_->server->caps.symbols; }
+bool Lsp::can_references() const { return asked_doc(caps_references); }
+bool Lsp::can_place(PlaceKind kind) const { return asked_doc(kPlaceCaps[kind]); }
+bool Lsp::can_highlight() const { return asked_doc(caps_highlight); }
+bool Lsp::can_hierarchy(bool types) const { return asked_doc(types ? caps_types : caps_calls); }
+bool Lsp::can_outline() const { return asked_doc(caps_outline); }
+bool Lsp::can_find_symbols() const { return asked_doc(caps_symbols); }
 bool Lsp::can_switch() const { return front_ready() && front_->server->shown.find("clangd") != std::string::npos; }
 bool Lsp::can_rename() const { return front_ready() && front_->server->caps.rename; }
 // (A server beside the file's own that is for formatting formats it, where
@@ -3264,7 +3287,7 @@ void Lsp::complete(u64 offset, char trigger) {
 
 void Lsp::hover(u64 offset) {
     if (!can_hover()) return;
-    ask(front_, "textDocument/hover", offset, kInHover, {}, &hover_id_);
+    ask(asked_doc(caps_hover), "textDocument/hover", offset, kInHover, {}, &hover_id_);
     hover_at_ = offset;
 }
 
@@ -3275,32 +3298,32 @@ void Lsp::signature(u64 offset) {
 
 void Lsp::definition(u64 offset) {
     if (!can_define()) return;
-    ask(front_, "textDocument/definition", offset, kInDefinition, {}, &def_id_);
+    ask(asked_doc(caps_definition), "textDocument/definition", offset, kInDefinition, {}, &def_id_);
 }
 
 void Lsp::references(u64 offset, bool declaration) {
     if (!can_references()) return;
-    ask(front_, "textDocument/references", offset, kInReferences, declaration ? R"(,"context":{"includeDeclaration":true})" : R"(,"context":{"includeDeclaration":false})", &refs_id_);
+    ask(asked_doc(caps_references), "textDocument/references", offset, kInReferences, declaration ? R"(,"context":{"includeDeclaration":true})" : R"(,"context":{"includeDeclaration":false})", &refs_id_);
 }
 
 void Lsp::places(u64 offset, PlaceKind kind) {
     if (!can_place(kind)) return;
     static const char* const kMethods[] = {"textDocument/implementation", "textDocument/typeDefinition", "textDocument/declaration", "textDocument/definition"};
     place_kind_ = kind;
-    ask(front_, kMethods[kind], offset, kInPlaces, {}, &place_id_);
+    ask(asked_doc(kPlaceCaps[kind]), kMethods[kind], offset, kInPlaces, {}, &place_id_);
 }
 
 void Lsp::highlight(u64 offset) {
     if (!can_highlight()) return;
     highlight_at_ = offset;
     highlight_doc_ = front_;
-    ask(front_, "textDocument/documentHighlight", offset, kInHighlight, {}, &highlight_id_);
+    ask(asked_doc(caps_highlight), "textDocument/documentHighlight", offset, kInHighlight, {}, &highlight_id_);
 }
 
 void Lsp::hierarchy_prepare(u64 offset, bool types) {
     if (!can_hierarchy(types)) return;
     hier_.clear();
-    ask(front_, types ? "textDocument/prepareTypeHierarchy" : "textDocument/prepareCallHierarchy", offset, kInHierarchy, {}, &hier_id_);
+    ask(asked_doc(types ? caps_types : caps_calls), types ? "textDocument/prepareTypeHierarchy" : "textDocument/prepareCallHierarchy", offset, kInHierarchy, {}, &hier_id_);
 }
 
 void Lsp::count_references(u64 offset, u64 tag) {
@@ -3318,15 +3341,16 @@ void Lsp::count_references(u64 offset, u64 tag) {
         it = counting_.erase(it);
     }
     u32 id = 0;  // (one of many under way: none is cancelled for it)
-    ask(front_, "textDocument/references", offset, kInCount, R"(,"context":{"includeDeclaration":false})", &id);
-    if (id) counting_[id] = {{tag, offset, 0}, front_->server};
+    Document* d = asked_doc(caps_references);
+    ask(d, "textDocument/references", offset, kInCount, R"(,"context":{"includeDeclaration":false})", &id);
+    if (id) counting_[id] = {{tag, offset, 0}, d->server};
 }
 
 void Lsp::hierarchy_expand(const std::string& raw, HierKind kind) {
     if (!can_hierarchy(kind >= kSupertypes)) return;
     static const char* const kMethods[] = {"callHierarchy/incomingCalls", "callHierarchy/outgoingCalls", "typeHierarchy/supertypes", "typeHierarchy/subtypes"};
     hier_.clear();
-    ask_with(front_->server, kMethods[kind], "{\"item\":" + raw + "}", kInHierarchy, &hier_id_);
+    ask_with(asked_doc(kind >= kSupertypes ? caps_types : caps_calls)->server, kMethods[kind], "{\"item\":" + raw + "}", kInHierarchy, &hier_id_);
 }
 
 // A question whose parameters are not a document and a place.
@@ -3347,11 +3371,12 @@ void Lsp::link(u64 offset) {
     link_ = {};
     if (!can_link()) return;
     link_at_ = offset;
-    link_version_ = front_->version;
+    Document* d = asked_doc(caps_links);
+    link_version_ = d->version;
     std::string p = R"({"textDocument":{"uri":)";
-    json::quote(p, front_->uri);
+    json::quote(p, d->uri);
     p += "}}";
-    ask_with(front_->server, "textDocument/documentLink", p, kInLinks, &link_id_);
+    ask_with(d->server, "textDocument/documentLink", p, kInLinks, &link_id_);
 }
 
 void Lsp::outline() {
@@ -3360,7 +3385,7 @@ void Lsp::outline() {
     std::string p = R"({"textDocument":{"uri":)";
     json::quote(p, front_->uri);
     p += "}}";
-    ask_with(front_->server, "textDocument/documentSymbol", p, kInOutline, &outline_id_);
+    ask_with(asked_doc(caps_outline)->server, "textDocument/documentSymbol", p, kInOutline, &outline_id_);
 }
 
 void Lsp::find_symbols(const std::string& query) {
@@ -3369,7 +3394,7 @@ void Lsp::find_symbols(const std::string& query) {
     std::string p = R"({"query":)";
     json::quote(p, query);
     p += "}";
-    ask_with(front_->server, "workspace/symbol", p, kInSymbols, &found_id_);
+    ask_with(asked_doc(caps_symbols)->server, "workspace/symbol", p, kInSymbols, &found_id_);
 }
 
 void Lsp::switch_header() {
@@ -3904,7 +3929,10 @@ u32 Lsp::poll() {
                 if (d->server == s && d->path == path) return d.get();
             return nullptr;
         };
-        const bool front_asked = front_ && front_->server == s;
+        // (Answers about the document in front: from its own server, or one beside it a question went to.)
+        bool front_asked = front_ && front_->server == s;
+        if (front_ && !front_asked)
+            for (const std::unique_ptr<Document>& x : docs_) front_asked = front_asked || (x->primary == front_ && x->server == s);
         switch (m.kind) {
             case kInReady: {
                 s->caps = std::move(m.caps);
