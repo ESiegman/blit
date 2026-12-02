@@ -373,8 +373,16 @@ struct App::Assist {
     std::vector<GridNote> lens_notes;
     std::vector<std::vector<u32>> lens_cells;
     std::vector<std::string> lens_texts;
-    std::vector<u64> lens_at;  // (each note's definition: where its name is)
-    u64 lens_key[5] = {};
+    // What a click on a line's note does, by its columns: a count (k = the
+    // definition's place) or a server's lens (k = its index).
+    struct LensHit {
+        u64 line = 0;
+        u32 col0 = 0, col1 = 0;
+        bool server = false;
+        u64 k = 0;
+    };
+    std::vector<LensHit> lens_hits;
+    u64 lens_key[6] = {};
     std::string hier_title;
     u8 hier_kind = 0;
     int hier_asking = -1;
@@ -622,7 +630,8 @@ void App::sync_lsp() {
         lsp_pending_ = true;  // (and the tabs it had, or that waited for one to come up, are offered another)
         dirty_ = true;
     }
-    if (news & (Lsp::kDiagnostics | Lsp::kHints | Lsp::kTokens | Lsp::kProgress)) dirty_ = true;
+    if (news & (Lsp::kDiagnostics | Lsp::kHints | Lsp::kTokens | Lsp::kProgress | Lsp::kLenses)) dirty_ = true;
+    if (news & Lsp::kLenses) assist_->lens_key[0] = ~0ull;  // (drawn again)
     if ((news & (Lsp::kState | Lsp::kProgress)) && a.lens_partial != lsp_.partial()) {
         a.lens_partial = lsp_.partial();
         a.lens_rev = ~0ull;  // (the counts it had asked again, or none)
@@ -2880,9 +2889,12 @@ std::string App::hier_dump() {
 // when the text changes or a file is saved.
 void App::lens_marks(FrameDesc& fd) {
     Assist& a = *assist_;
-    if (!cfg_.lsp_ref_counts || focus_view_ >= fd.view_count || !lsp_.ready() || lsp_doc_ != pane_->doc || !lsp_.can_references()) return;
-    if (lsp_.partial()) return;  // (counts of the open files' references only would be wrong: none until the server knows the project)
+    if (focus_view_ >= fd.view_count || !lsp_.ready() || lsp_doc_ != pane_->doc) return;
     Doc& d = *pane_->doc;
+    // (Counts: none while clangd knows the open files only, which would count those alone.)
+    const bool counts = cfg_.lsp_ref_counts && lsp_.can_references() && !lsp_.partial();
+    const bool lenses = cfg_.lsp_code_lenses && lsp_.can_lens(d.id);
+    if (!counts && !lenses) return;
     const u64 now = now_ns();
     if (a.lens_doc != d.id || a.lens_rev != d.ed.revision()) {  // (another file, or this one changed: the counts it had are gone)
         a.lens_doc = d.id;
@@ -2896,10 +2908,12 @@ void App::lens_marks(FrameDesc& fd) {
     GridSpec& g = fd.views[focus_view_].grid;
     const std::vector<SyntaxScope>& scopes = d.syntax.structure().scopes;
     auto counted = [](u8 kind) { return kind == 12 || kind == 6 || kind == 5 || kind == 23 || kind == 9 || kind == 11 || kind == 10; };
-    if (a.lens_due_ns && now >= a.lens_due_ns) {
+    const bool due = a.lens_due_ns && now >= a.lens_due_ns;
+    if (due) {
         a.lens_due_ns = 0;
         size_t asked = 0;
         for (const SyntaxScope& sc : scopes) {
+            if (!counts) break;
             if (!counted(sc.kind) || sc.name_at >= d.ed.buf.size() || a.lens_asked.contains(sc.name_at)) continue;
             const u64 line = d.ed.buf.line_of(sc.name_at);
             if (line < g.top_line || line >= g.bottom()) continue;
@@ -2907,7 +2921,7 @@ void App::lens_marks(FrameDesc& fd) {
             lsp_.count_references(last_name_part(d.ed.buf, sc.name_at), a.lens_tag);  // (a member defined out of its class: its own count, not the class's)
             if (++asked == 40) break;
         }
-    } else if (!a.lens_due_ns) {  // (scrolled to more: asked for in a moment)
+    } else if (!a.lens_due_ns && counts) {  // (scrolled to more: asked for in a moment)
         for (const SyntaxScope& sc : scopes)
             if (counted(sc.kind) && sc.name_at < d.ed.buf.size() && !a.lens_asked.contains(sc.name_at)) {
                 const u64 line = d.ed.buf.line_of(sc.name_at);
@@ -2917,29 +2931,68 @@ void App::lens_marks(FrameDesc& fd) {
                 }
             }
     }
-    if (a.lens_counts.empty()) return;
-    const u64 key[5] = {a.lens_tag, g.top_line, g.bottom(), a.lens_counts.size(), font_->generation()};
+    // The server's lenses: the whole file's, once typing has paused.
+    if (lenses && !a.lens_due_ns && !lsp_.lenses_current(d.id)) lsp_.ask_lenses(d.id);
+    const std::vector<CodeLens>* server = lenses ? lsp_.lenses(d.id) : nullptr;
+    if (a.lens_counts.empty() && (!server || server->empty())) {
+        a.lens_hits.clear();
+        a.lens_notes.clear();
+        a.lens_texts.clear();
+        return;
+    }
+    const u64 key[6] = {a.lens_tag, g.top_line, g.bottom(), a.lens_counts.size(), font_->generation(), server ? lsp_.lenses_generation(d.id) + 1 : 0};
     if (!std::equal(std::begin(key), std::end(key), std::begin(a.lens_key))) {
         std::copy(std::begin(key), std::end(key), std::begin(a.lens_key));
         a.lens_notes.clear();
         a.lens_cells.clear();
         a.lens_texts.clear();
-        a.lens_at.clear();
-        Font& font = *font_;
+        a.lens_hits.clear();
+        // Each line's pieces: its definition's count first, then the server's lenses, in order.
+        std::map<u64, std::vector<std::pair<std::string, Assist::LensHit>>> lines;
         for (const auto& [at, n] : a.lens_counts) {
             if (at >= d.ed.buf.size()) continue;
             const u64 line = d.ed.buf.line_of(at);
-            if (line < g.top_line || line >= g.bottom()) continue;
-            if (std::ranges::any_of(a.lens_notes, [&](const GridNote& x) { return x.line == line; })) continue;
-            const std::string said = n == 1 ? "1 reference" : std::to_string(n) + " references";
+            if (line < g.top_line || line >= g.bottom() || lines.contains(line)) continue;
+            lines[line].push_back({n == 1 ? "1 reference" : std::to_string(n) + " references", {line, 0, 0, false, at}});
+        }
+        if (server)
+            for (size_t i = 0; i < server->size(); ++i) {
+                const CodeLens& l = (*server)[i];
+                if (l.off > d.ed.buf.size()) continue;
+                const u64 line = d.ed.buf.line_of(l.off);
+                if (line < g.top_line || line >= g.bottom()) continue;
+                if (l.title.empty()) {  // (still to be filled in: asked for, as it comes into view)
+                    lsp_.resolve_lens(d.id, i);
+                    continue;
+                }
+                // ("$(play) Run": VS Code's icon names, left out.)
+                std::string title = l.title;
+                for (size_t at = title.find("$("); at != std::string::npos; at = title.find("$(", at)) {
+                    const size_t end = title.find(')', at);
+                    if (end == std::string::npos) break;
+                    title.erase(at, end + 1 - at);
+                    while (at < title.size() && title[at] == ' ') title.erase(at, 1);
+                }
+                if (!title.empty()) lines[line].push_back({title, {line, 0, 0, true, i}});
+            }
+        Font& font = *font_;
+        for (auto& [line, pieces] : lines) {
+            const u64 start = d.ed.buf.line_start(line);
+            const u32 col = d.ed.col_between(start, d.ed.line_end(line)) + 3;
+            std::string said;
+            for (auto& [text, hit] : pieces) {
+                if (!said.empty()) said += " \xC2\xB7 ";
+                hit.col0 = col + width_of(said);
+                said += text;
+                hit.col1 = col + width_of(said);
+                a.lens_hits.push_back(hit);
+            }
             TextBox box;
             box.resize(width_of(said), 1);
             put(box, font, 0, 0, said, ink::kMuted);
             a.lens_cells.push_back(std::move(box.cells));
             a.lens_texts.push_back(std::to_string(line + 1) + ": " + said);
-            a.lens_at.push_back(at);
-            const u64 start = d.ed.buf.line_start(line);
-            a.lens_notes.push_back({line, d.ed.col_between(start, d.ed.line_end(line)) + 3, nullptr, static_cast<u32>(a.lens_cells.back().size())});
+            a.lens_notes.push_back({line, col, nullptr, static_cast<u32>(a.lens_cells.back().size())});
         }
         for (size_t k = 0; k < a.lens_notes.size(); ++k) a.lens_notes[k].cells = a.lens_cells[k].data();
     }
@@ -2951,24 +3004,54 @@ void App::lens_marks(FrameDesc& fd) {
     g.notes = lens_view_notes_;
 }
 
-// A click on a count: those references, listed as Find references lists them.
+// A click on a count: those references, listed as Find references lists
+// them. On a server's lens: its command run, by the server where it runs
+// it, else the editor's own commands blit knows (showing references).
 bool App::lens_click(const SDL_MouseButtonEvent& b) {
     Assist& a = *assist_;
-    if (b.button != SDL_BUTTON_LEFT || a.lens_notes.empty() || a.lens_doc != pane_->doc->id || a.lens_rev != pane_->doc->ed.revision() || !lsp_.ready()) return false;
+    if (b.button != SDL_BUTTON_LEFT || a.lens_hits.empty() || a.lens_doc != pane_->doc->id || a.lens_rev != pane_->doc->ed.revision() || !lsp_.ready()) return false;
     const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_);
     if (py < pane_->text_y || py >= pane_->y1 || px < pane_->text_x || px >= pane_->x1) return false;
     u64 line = 0;
     u32 col = 0;
     point_line_col(b.x, b.y, &line, &col);
-    for (size_t k = 0; k < a.lens_notes.size() && k < a.lens_at.size(); ++k) {
-        const GridNote& n = a.lens_notes[k];
-        if (n.line != line || col < n.col || col > n.col + n.count) continue;
-        lsp_close(kPopAll);
-        a.refs_pending = true;
-        lsp_.references(a.lens_at[k], false);  // (those counted: not the definition itself)
+    for (size_t i = 0; i < a.lens_hits.size(); ++i) {
+        const Assist::LensHit& h = a.lens_hits[i];
+        if (h.line != line || col < h.col0 || col >= h.col1) continue;
+        lens_run(i);
         return true;
     }
     return false;
+}
+
+// The note's i-th piece, as a click on it.
+void App::lens_run(size_t i) {
+    Assist& a = *assist_;
+    if (i >= a.lens_hits.size()) return;
+    const Assist::LensHit h = a.lens_hits[i];
+    {
+        lsp_close(kPopAll);
+        if (!h.server) {
+            a.refs_pending = true;
+            lsp_.references(h.k, false);  // (those counted: not the definition itself)
+            return;
+        }
+        const std::vector<CodeLens>* list = lsp_.lenses(pane_->doc->id);
+        if (!list || h.k >= list->size()) return;
+        const CodeLens& l = (*list)[h.k];
+        if (l.name.empty()) return;  // (says something, does nothing)
+        if (lsp_.runs_command(l.name)) {
+            LspAction x;
+            x.title = l.title;
+            x.command = l.command;
+            lsp_.execute(x);
+        } else if (l.name == "editor.action.showReferences" || l.name == "editor.action.findReferences" || l.name == "editor.action.peekLocations") {
+            a.refs_pending = true;
+            lsp_.references(l.off, false);
+        } else {
+            notify(l.name + " is a command of another editor's, which blit does not have", 1);
+        }
+    }
 }
 
 // A file saved: what refers to what may have changed.
@@ -2988,7 +3071,7 @@ bool App::lsp_asking() const {
 // Counts due to be asked for, or asked for and not yet answered.
 bool App::lens_waiting() const {
     const Assist& a = *assist_;
-    return a.lens_due_ns || a.lens_asked.size() > a.lens_counts.size();
+    return a.lens_due_ns || a.lens_asked.size() > a.lens_counts.size() || lsp_.asking();
 }
 
 // For the tests: the counts drawn in the split in front, or none.

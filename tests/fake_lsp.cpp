@@ -59,6 +59,10 @@
 //                client takes those
 //   completion   a fixed vocabulary, replacing the word before the cursor
 //                (delta's documentation given only by completionItem/resolve)
+//   code lenses  on each line with LENS in it: "Comment above" (fake.comment,
+//                its own command), "Show uses" (filled in by codeLens/resolve:
+//                editor.action.showReferences) and "$(play) Client only"
+//                (fake.client, a command it does not run)
 //   hover        a description of the word under the cursor (thirty rows of
 //                it for "tall")
 //   signature    one signature, for the call the cursor is in
@@ -911,6 +915,35 @@ void execute(Value id, Value params) {
     reply(id, "null");
 }
 
+void code_lenses(Value id) {
+    std::string r = "[";
+    long line = 0;
+    for (size_t at = 0; at <= text.size(); ++line) {
+        size_t end = text.find('\n', at);
+        if (end == std::string::npos) end = text.size();
+        if (text.substr(at, end - at).find("LENS") != std::string::npos) {
+            const std::string range = R"({"start":{"line":)" + std::to_string(line) + R"(,"character":0},"end":{"line":)" + std::to_string(line) + R"(,"character":4}})";
+            if (r.size() > 1) r += ',';
+            r += R"({"range":)" + range + R"(,"command":{"title":"Comment above","command":"fake.comment","arguments":[)";
+            json::quote(r, uri);
+            r += "," + std::to_string(line) + "]}}";
+            r += R"(,{"range":)" + range + R"(,"data":{"line":)" + std::to_string(line) + "}}";
+            r += R"(,{"range":)" + range + R"(,"command":{"title":"$(play) Client only","command":"fake.client"}})";
+        }
+        at = end + 1;
+    }
+    reply(id, r + "]");
+}
+
+void resolve_lens(Value id, Value lens) {
+    const long line = static_cast<long>(lens["data"]["line"].integer());
+    const std::string range = R"({"start":{"line":)" + std::to_string(line) + R"(,"character":0},"end":{"line":)" + std::to_string(line) + R"(,"character":4}})";
+    std::string r = R"({"range":)" + range + R"(,"command":{"title":"Show uses","command":"editor.action.showReferences","arguments":[)";
+    json::quote(r, uri);
+    r += R"(,{"line":)" + std::to_string(line) + R"(,"character":0},[]]}})";
+    reply(id, r);
+}
+
 void inlay_hints(Value id, Value params) {
     const size_t a = offset_of(params["range"]["start"]), b = offset_of(params["range"]["end"]);
     std::string r = "[";
@@ -1335,7 +1368,7 @@ int main(int argc, char** argv) {
                                R"("referencesProvider":true,"renameProvider":)" +
                                (prepare ? R"({"prepareProvider":true})" : "true") +
                                R"(,"documentFormattingProvider":true,"documentRangeFormattingProvider":true,)"
-                               R"("codeActionProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["fake.comment"]},)"
+                               R"("codeActionProvider":{"resolveProvider":true},"codeLensProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["fake.comment"]},)"
                                R"("inlayHintProvider":true,"implementationProvider":true,"typeDefinitionProvider":true,)"
                                R"("declarationProvider":true,"documentHighlightProvider":true,"documentSymbolProvider":true,)"
                                R"("workspaceSymbolProvider":true,"callHierarchyProvider":true,"typeHierarchyProvider":true,)"
@@ -1480,6 +1513,10 @@ int main(int argc, char** argv) {
             resolve(id, params);
         } else if (method == "workspace/executeCommand") {
             execute(id, params);
+        } else if (method == "textDocument/codeLens") {
+            code_lenses(id);
+        } else if (method == "codeLens/resolve") {
+            resolve_lens(id, params);
         } else if (method == "textDocument/inlayHint") {
             if (hints_once && hints_answered++) reply_error(id, "no hints now");
             else inlay_hints(id, params);

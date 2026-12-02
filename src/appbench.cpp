@@ -831,6 +831,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", t.c_str());
         } else if (verb == "lspextras") {
             std::fprintf(stderr, "%s\n", lsp_extras_dump(arg == "colours").c_str());
+        } else if (verb == "lensclick") {  // lensclick:I, the I-th piece of the notes after the lines, clicked
+            lens_run(static_cast<size_t>(std::atoll(arg.c_str())));
         } else if (verb == "compdump") {  // the completion list's rows: label and detail
             std::fprintf(stderr, "%s\n", completion_dump().c_str());
         } else if (verb == "cpuquiet") {  // cpuquiet:MS, the CPU time every thread took while the main one slept MS ms: "quiet" under a quarter of it

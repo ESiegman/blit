@@ -730,10 +730,11 @@ private:
     // (`moved` hears each, from 0), starting on `at`: Enter is `chose`, Esc
     // `cancelled` (appfind.cpp; the theme picker's).
     void find_on_side(std::function<bool(int, bool)> fn);
-    // Reference counts after the definitions (applsp.cpp).
+    // Reference counts and the servers' code lenses after their lines (applsp.cpp).
     void lens_marks(FrameDesc& fd);
     void lens_saved();
     bool lens_click(const SDL_MouseButtonEvent& b);
+    void lens_run(size_t i);  // the notes' i-th piece, as clicked (tests: lensclick:I)
     std::string lens_dump();
     bool lens_waiting() const;
     bool lsp_asking() const;

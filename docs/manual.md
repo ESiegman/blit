@@ -1962,8 +1962,16 @@ made); on a Mac, every folder under it.
   when the text changes or a file is saved. A click on one lists those
   references, as Find references does. None are shown while clangd knows
   only the open files (they would count those alone), and all come once
-  its index is built. (Code lenses as servers send them are not asked
-  for: clangd, pyright and ruff send none.)
+  its index is built.
+- **Code lenses**, with `lsp.code_lenses`: what a server says about a
+  stretch of the file (rust-analyzer's "Run" and "Debug" over a test, a
+  count of implementations) after its line, muted, beside the reference
+  count. They are asked for once typing has paused, and one the server
+  fills in later is asked for as it comes into view. A click runs its
+  command: by the server, where the server runs it; showing references
+  (VS Code's `editor.action.showReferences`) as Find references does;
+  any other command of VS Code's own is named, since blit has no such
+  command. (clangd, pyright and ruff send none.)
 - **The server's colours** (semantic tokens) over tree-sitter's, where they
   say more: a type, a parameter, a macro, a namespace, a member of an enum.
   A file that tree-sitter does not colour gets the server's alone. Lines
@@ -1982,6 +1990,7 @@ blit.opt.lsp.inlay_hints = true      -- parameter names and deduced types betwee
 blit.opt.lsp.semantic_colors = false -- tree-sitter's colours alone (on)
 blit.opt.lsp.highlight_uses = false  -- no marks on the other uses of the name under the cursor (on)
 blit.opt.lsp.reference_counts = false -- no counts of references after the definitions (on)
+blit.opt.lsp.code_lenses = false     -- no code lenses after their lines (on)
 ```
 
 The server's colours use the theme's colour for what tree-sitter calls the

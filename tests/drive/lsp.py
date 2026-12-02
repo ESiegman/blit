@@ -47,6 +47,7 @@ def setup(t):
         "clangd": one("clangd", fake),
         "nouses": s + "blit.opt.editor.modal = false\nblit.opt.lsp.highlight_uses = false\n",
         "nolens": s + "blit.opt.editor.modal = false\nblit.opt.lsp.reference_counts = false\n",
+        "nocodelens": s + "blit.opt.editor.modal = false\nblit.opt.lsp.code_lenses = false\n",
         "pull": one("fakec", fake, "--workspace"),
         "late": one("fakec", fake, "--late", "300"),
         "hintsonce": one("fakec", fake, "--hints-once") + "blit.opt.lsp.inlay_hints = true\n",
@@ -623,3 +624,25 @@ def test_watched_files(t):
     heard = open(log).read().split("\n") if os.path.exists(log) else []
     t.check("made, changed, a folder's files made (keep.me: as it is made or taken away only), taken away with it", " | ".join(l for l in heard if l),
             "1 conf.toml | 2 conf.toml | 1 sub/a.watched | 1 sub/keep.me | 3 sub/a.watched | 3 sub/keep.me")
+
+
+def test_code_lenses(t):
+    # The server's code lenses after their lines, beside the counts: one
+    # filled in as it comes into view; a click runs its command, by the
+    # server where it runs it.
+    setup(t)
+
+    def lens(script, init="init"):
+        P = fresh(t)
+        t.write("proj/lens.cpp", "int x;\nLENS here\n")
+        out = t.once("workdir:%s;buildsettle;frame;lspsettle;lspwait;frame;lspwait;frame;lensdump;%s" % (P, script), P + "/lens.cpp", size="1400x800", env={"BLIT_INIT": t.path(init + ".lua")})
+        return [l for l in out if not l.startswith("blit: ")], [l for l in out if l.startswith("blit: ")]
+
+    got_, _ = lens("frame")
+    t.check("its lenses, one filled in when on show, VS Code's icon names left out", got_[-1] if got_ else "", "2: Comment above \u00b7 Show uses \u00b7 Client only")
+    got_, _ = lens("lensclick:0;lspwait;frame;lsptext")
+    t.check("a click on one the server runs: its command, and the edit it asks for", got_[-1] if got_ else "", "int x; / // fake / LENS here / ")
+    _, said = lens("lensclick:2;frame")
+    t.check("one only another editor runs: said", said[-1] if said else "", "blit: fake.client is a command of another editor's, which blit does not have")
+    got_, _ = lens("frame", init="nocodelens")
+    t.check("lsp.code_lenses = false: none", got_[-1] if got_ else "", "no counts")

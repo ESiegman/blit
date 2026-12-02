@@ -456,7 +456,12 @@ enum : u8 {
     kInReady = 1, kInFailed, kInStopped, kInDiagnostics, kInCompletion, kInHover, kInSignature, kInDefinition,
     kInReferences, kInPrepareRename, kInRename, kInFormat, kInActions, kInResolve, kInHints, kInTokens,
     kInPull, kInWorkspacePull, kInApplyEdit, kInRefresh, kInIgnore, kInPlaces, kInHighlight, kInOutline, kInSymbols, kInSwitch,
-    kInHierarchy, kInCount, kInProgress, kInItemResolve, kInWatch, kInUnwatch,
+    kInHierarchy, kInCount, kInProgress, kInItemResolve, kInWatch, kInUnwatch, kInLenses, kInLensResolve,
+};
+
+struct RawLens {
+    RawRange r;
+    std::string title, name, command, resolve;
 };
 
 // A file pattern a server watches (client/registerCapability for
@@ -467,7 +472,7 @@ struct RawWatch {
     u8 kind = 7;  // (1 made, 2 changed, 4 taken away)
 };
 // What a server asks to have asked again (kInRefresh).
-enum : u8 { kRefreshTokens = 1, kRefreshHints = 2, kRefreshDiagnostics = 4 };
+enum : u8 { kRefreshTokens = 1, kRefreshHints = 2, kRefreshDiagnostics = 4, kRefreshLenses = 8 };
 
 RawRange range_of(Value r) {
     RawRange out;
@@ -636,6 +641,8 @@ struct Caps {
     bool references = false, rename = false, prepare_rename = false, formatting = false, range_formatting = false;
     bool actions = false, resolve = false, hints = false, tokens = false, tokens_delta = false, pull = false, workspace_pull = false;
     bool execute = false;
+    std::vector<std::string> commands;  // (those it runs: executeCommandProvider)
+    bool lens = false;
     bool implementation = false, type_definition = false, declaration = false, highlight = false, outline = false, symbols = false;
     bool calls = false, types = false;  // call and type hierarchies
     u8 index = 0;  // clangd's background index (clangd_index())
@@ -671,6 +678,7 @@ struct In {
     std::vector<LspSymbol> symbols;
     std::vector<LspHierItem> hier;
     std::vector<RawWatch> watches;
+    std::vector<RawLens> lenses;
     std::string message;  // (a progress's: its title is in result_id, how far in percent in version)
 };
 
@@ -868,6 +876,13 @@ struct Lsp::Document final : EditListener {
     i64 hints_version = -1;
     u64 hints_first = 1, hints_last = 0;  // the lines they were asked for (none yet)
     bool hints_stale = true;              // the text changed since
+    std::vector<CodeLens> lenses;
+    u64 lenses_gen = 0;
+    u64 lenses_given = 0;  // (as lenses_gen, but only as they are replaced or some go: their places in the list)
+    u32 lenses_id = 0;
+    i64 lenses_version = -1;
+    bool lenses_stale = true;
+    std::map<u32, std::pair<size_t, u64>> lens_resolving;  // request -> which lens, of which lenses_given
     std::vector<SemanticToken> tokens;
     u64 tokens_gen = 0;
     u32 tokens_id = 0;
@@ -899,6 +914,7 @@ struct Lsp::Conn::Worker {
     json::Doc settings;
     bool utf16 = true;
     bool item_resolve = false;  // (it answers completionItem/resolve)
+    bool lens_resolve = false;  // (and codeLens/resolve)
     // Semantic tokens as last sent for each document (by uri), which a
     // delta is applied to.
     struct Tokens {
@@ -1127,7 +1143,7 @@ struct Lsp::Conn::Worker {
                  R"("codeAction":{"codeActionLiteralSupport":{"codeActionKind":{"valueSet":["","quickfix","refactor","refactor.extract",)"
                  R"("refactor.inline","refactor.rewrite","source","source.organizeImports","source.fixAll"]}},)"
                  R"("isPreferredSupport":true,"disabledSupport":true,"dataSupport":true,"resolveSupport":{"properties":["edit"]}},)"
-                 R"("inlayHint":{},)"
+                 R"("inlayHint":{},"codeLens":{},)"
                  R"("semanticTokens":{"requests":{"full":{"delta":true}},"formats":["relative"],)"
                  R"("tokenTypes":["namespace","type","class","enum","interface","struct","typeParameter","parameter","variable",)"
                  R"("property","enumMember","event","function","method","macro","keyword","modifier","comment","string","number",)"
@@ -1138,7 +1154,7 @@ struct Lsp::Conn::Worker {
                  R"("workspace":{"configuration":true,"workspaceFolders":true,"applyEdit":true,"workspaceEdit":{"documentChanges":true},)"
                  R"("didChangeWatchedFiles":{"dynamicRegistration":true,"relativePatternSupport":true},)"
                  R"("executeCommand":{},"semanticTokens":{"refreshSupport":true},"inlayHint":{"refreshSupport":true},)"
-                 R"("diagnostics":{"refreshSupport":true}},)"
+                 R"("diagnostics":{"refreshSupport":true},"codeLens":{"refreshSupport":true}},)"
                  R"("window":{"workDoneProgress":true}})");
         w.end_object().end_object();
         frame(w.out);
@@ -1196,6 +1212,9 @@ struct Lsp::Conn::Worker {
         caps.actions = truthy(ap);
         caps.resolve = ap["resolveProvider"].boolean(false);
         caps.execute = truthy(sc["executeCommandProvider"]);
+        for (Value k : sc["executeCommandProvider"]["commands"]) caps.commands.emplace_back(k.str());
+        caps.lens = truthy(sc["codeLensProvider"]);
+        lens_resolve = sc["codeLensProvider"]["resolveProvider"].boolean(false);
         caps.hints = truthy(sc["inlayHintProvider"]);
         const Value tp = sc["semanticTokensProvider"];
         caps.tokens = tp.is_object() && truthy(tp["full"]);
@@ -1255,10 +1274,12 @@ struct Lsp::Conn::Worker {
             m.wedit = workspace_edit(params["edit"]);
             c.push(std::move(m));
             return;
-        } else if (method == "workspace/semanticTokens/refresh" || method == "workspace/inlayHint/refresh" || method == "workspace/diagnostic/refresh") {
+        } else if (method == "workspace/semanticTokens/refresh" || method == "workspace/inlayHint/refresh" || method == "workspace/diagnostic/refresh" ||
+                   method == "workspace/codeLens/refresh") {
             In m;
             m.kind = kInRefresh;
-            m.id = method == "workspace/semanticTokens/refresh" ? kRefreshTokens : method == "workspace/inlayHint/refresh" ? kRefreshHints : kRefreshDiagnostics;
+            m.id = method == "workspace/semanticTokens/refresh" ? kRefreshTokens : method == "workspace/inlayHint/refresh" ? kRefreshHints
+                 : method == "workspace/codeLens/refresh" ? kRefreshLenses : kRefreshDiagnostics;
             c.push(std::move(m));
             reply += R"(,"result":null})";
         } else if (method == "client/registerCapability" || method == "client/unregisterCapability") {
@@ -1289,8 +1310,7 @@ struct Lsp::Conn::Worker {
             }
             if (!m.watches.empty()) c.push(std::move(m));
             reply += R"(,"result":null})";
-        } else if (method == "window/workDoneProgress/create" || method == "window/showMessageRequest" ||
-                   method == "workspace/codeLens/refresh") {
+        } else if (method == "window/workDoneProgress/create" || method == "window/showMessageRequest") {
             reply += R"(,"result":null})";
         } else {
             reply += R"(,"error":{"code":-32601,"message":"not supported"}})";
@@ -1750,6 +1770,40 @@ struct Lsp::Conn::Worker {
         c.push(std::move(m));
     }
 
+    RawLens lens(Value l) {
+        RawLens r;
+        r.r = range_of(l["range"]);
+        const Value cmd = l["command"];
+        if (cmd.is_object()) {
+            r.title = cmd["title"].str();
+            r.name = cmd["command"].str();
+            json::Writer w;
+            w.begin_object().member("command", cmd["command"].str()).key("arguments");
+            std::string args;
+            if (cmd["arguments"].exists()) json::dump(args, cmd["arguments"]);
+            w.raw(args.empty() ? "[]" : args).end_object();
+            r.command = std::move(w.out);
+        } else if (lens_resolve) {
+            json::dump(r.resolve, l);
+        }
+        // (Line breaks in one would not fit at a line's end.)
+        std::replace(r.title.begin(), r.title.end(), '\n', ' ');
+        return r;
+    }
+
+    void on_lenses(u32 id, Value result, bool resolved) {
+        In m;
+        m.kind = resolved ? kInLensResolve : kInLenses;
+        m.id = id;
+        if (resolved) {
+            if (result.is_object()) m.lenses.push_back(lens(result));
+        } else {
+            for (Value l : result) m.lenses.push_back(lens(l));
+            std::stable_sort(m.lenses.begin(), m.lenses.end(), [](const RawLens& a, const RawLens& b) { return a.r.l0 != b.r.l0 ? a.r.l0 < b.r.l0 : a.r.c0 < b.r.c0; });
+        }
+        c.push(std::move(m));
+    }
+
     void on_hints(u32 id, Value result, bool error) {
         In m;
         m.kind = kInHints;
@@ -1925,6 +1979,8 @@ struct Lsp::Conn::Worker {
             }
             case kInActions: on_actions(n, result, false); break;
             case kInResolve: on_actions(n, result, true); break;
+            case kInLenses: on_lenses(n, result, false); break;
+            case kInLensResolve: on_lenses(n, result, true); break;
             case kInItemResolve: {  // (its documentation and detail: the rest stays as it was)
                 In m;
                 m.kind = kInItemResolve;
@@ -2319,6 +2375,14 @@ void Lsp::Document::on_edit(const TextEdit& e) {
         ++hints_gen;
     }
     hints_stale = true;
+    if (!lenses.empty()) {
+        const size_t had = lenses.size();
+        std::erase_if(lenses, [&](const CodeLens& l) { return l.off > e.start && l.off < e.old_end; });
+        if (lenses.size() != had) ++lenses_given;
+        for (CodeLens& l : lenses) l.off = moved(l.off, e.start);
+        ++lenses_gen;
+    }
+    lenses_stale = true;
     if (!tokens.empty()) {
         std::erase_if(tokens, [&](const SemanticToken& t) { return t.end > e.start && t.start < e.old_end; });
         for (SemanticToken& t : tokens) {
@@ -3346,7 +3410,7 @@ bool Lsp::asking() const {
         !applies_.empty() || unopened_)
         return true;
     for (const std::unique_ptr<Document>& d : docs_)
-        if (d->hints_id || d->tokens_id || d->pull_id) return true;
+        if (d->hints_id || d->tokens_id || d->pull_id || d->lenses_id || !d->lens_resolving.empty()) return true;
     for (const std::unique_ptr<Server>& sv : servers_)
         if (sv->workspace_id) return true;
     return false;
@@ -3446,6 +3510,54 @@ u64 Lsp::hints_given(u64 key) const {
 bool Lsp::hints_cover(u64 key, u64 first_line, u64 last_line) const {
     const Document* d = doc_of(key);
     return d && !d->hints_stale && d->hints_first <= first_line && d->hints_last >= last_line;
+}
+
+bool Lsp::can_lens(u64 key) const {
+    const Document* d = doc_of(key);
+    return d && d->opened && d->server->ready && d->server->caps.lens;
+}
+
+void Lsp::ask_lenses(u64 key) {
+    Document* d = doc_of(key);
+    if (!d || !d->opened || !d->server->ready || !d->server->caps.lens || d->lenses_id) return;
+    const u32 id = next_id_++;
+    std::string m = R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"textDocument/codeLens","params":{"textDocument":{"uri":)";
+    json::quote(m, d->uri);
+    m += "}}}";
+    send(*d->server->conn, std::move(m), id, kInLenses);
+    ++sent_;
+    d->lenses_id = id;
+    d->lenses_version = d->version;
+    d->lenses_stale = false;
+}
+
+bool Lsp::lenses_current(u64 key) const {
+    const Document* d = doc_of(key);
+    return d && (!d->lenses_stale || d->lenses_id);
+}
+
+const std::vector<CodeLens>* Lsp::lenses(u64 key) const {
+    const Document* d = doc_of(key);
+    return d ? &d->lenses : nullptr;
+}
+
+u64 Lsp::lenses_generation(u64 key) const {
+    const Document* d = doc_of(key);
+    return d ? d->lenses_gen : 0;
+}
+
+void Lsp::resolve_lens(u64 key, size_t i) {
+    Document* d = doc_of(key);
+    if (!d || !d->opened || !d->server->ready || i >= d->lenses.size() || d->lenses[i].resolve.empty()) return;
+    const u32 id = next_id_++;
+    send(*d->server->conn, R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"codeLens/resolve","params":)" + d->lenses[i].resolve + "}", id, kInLensResolve);
+    ++sent_;
+    d->lenses[i].resolve.clear();
+    d->lens_resolving[id] = {i, d->lenses_given};
+}
+
+bool Lsp::runs_command(std::string_view name) const {
+    return front_ready() && std::ranges::find(front_->server->caps.commands, name) != front_->server->caps.commands.end();
 }
 
 bool Lsp::can_tokens(u64 key) const {
@@ -3831,6 +3943,50 @@ u32 Lsp::poll() {
                         if (a.disabled.empty()) a.disabled = "the text changed meanwhile";
                 news |= kActions;
                 break;
+            case kInLenses: {
+                Document* d = nullptr;
+                for (const std::unique_ptr<Document>& x : docs_)
+                    if (x->server == s && x->lenses_id == m.id) d = x.get();
+                if (!d) break;
+                d->lenses_id = 0;
+                if (d->lenses_version != d->version) {
+                    d->lenses_stale = true;  // (about a text that has changed since: asked again)
+                    break;
+                }
+                d->lenses.clear();
+                d->lens_resolving.clear();
+                for (RawLens& r : m.lenses) {
+                    CodeLens l;
+                    l.off = offset_at(*d->buf, r.r.l0, r.r.c0, s->caps.utf16);
+                    l.title = std::move(r.title);
+                    l.name = std::move(r.name);
+                    l.command = std::move(r.command);
+                    l.resolve = std::move(r.resolve);
+                    if (!l.title.empty() || !l.resolve.empty()) d->lenses.push_back(std::move(l));
+                }
+                ++d->lenses_gen;
+                ++d->lenses_given;
+                news |= kLenses;
+                break;
+            }
+            case kInLensResolve: {
+                for (const std::unique_ptr<Document>& x : docs_) {
+                    if (x->server != s) continue;
+                    const auto it = x->lens_resolving.find(m.id);
+                    if (it == x->lens_resolving.end()) continue;
+                    const auto [i, given] = it->second;
+                    x->lens_resolving.erase(it);
+                    if (given != x->lenses_given || i >= x->lenses.size() || m.lenses.empty()) break;
+                    CodeLens& l = x->lenses[i];
+                    l.title = std::move(m.lenses[0].title);
+                    l.name = std::move(m.lenses[0].name);
+                    l.command = std::move(m.lenses[0].command);
+                    ++x->lenses_gen;
+                    news |= kLenses;
+                    break;
+                }
+                break;
+            }
             case kInWatch:
                 for (RawWatch& w : m.watches) s->watches.push_back(std::move(w));
                 news |= kWatchers;
@@ -3979,11 +4135,13 @@ u32 Lsp::poll() {
                     if (d->server != s) continue;
                     if (m.id == kRefreshTokens) d->tokens_version = -1, ++d->tokens_gen;
                     if (m.id == kRefreshHints) d->hints_stale = true, ++d->hints_gen;
+                    if (m.id == kRefreshLenses) d->lenses_stale = true, ++d->lenses_gen;
                     if (m.id == kRefreshDiagnostics && s->caps.pull) pull_document(d.get());
                 }
                 if (m.id == kRefreshDiagnostics) pull_workspace(s);
                 if (m.id == kRefreshTokens) news |= kTokens;
                 if (m.id == kRefreshHints) news |= kHints;
+                if (m.id == kRefreshLenses) news |= kLenses;
                 break;
             default: break;
         }

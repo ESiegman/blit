@@ -170,6 +170,16 @@ struct LspAction {
     std::string resolve;     // the whole action (JSON), when the server fills in the rest on asking
 };
 
+// A server's code lens: something to say (and maybe do) about a stretch
+// of a document, shown at the end of its line ("Run test", "3 implementations").
+struct CodeLens {
+    u64 off = 0;           // where what it is about starts, kept in step with edits
+    std::string title;     // what it says (empty: the server is still to fill it in)
+    std::string name;      // its command's name ("rust-analyzer.runSingle"); empty: none
+    std::string command;   // {command, arguments}, as workspace/executeCommand takes it
+    std::string resolve;   // the lens as sent, while it is still to be filled in
+};
+
 // A note the server would put between characters: a parameter's name
 // before an argument, a deduced type after a name.
 struct InlayHint {
@@ -227,6 +237,7 @@ public:
         kHierarchy = 524288,  // a call or type hierarchy's items (see hierarchy_list())
         kCounts = 1048576,    // how many references places have (see take_counts())
         kProgress = 2097152,  // what a server says it is busy with changed (see progress_of())
+        kLenses = 8388608,    // some document's code lenses
         kWatchers = 4194304,  // a server asked to hear of files changing, or stopped asking (see watches_files())
     };
     // The levels of a hierarchy asked for under an item.
@@ -465,6 +476,17 @@ public:
     u64 hints_given(u64 key) const;  // (changes as new ones come, not as an edit moves them: they move as it says)
     bool hints_cover(u64 key, u64 first_line, u64 last_line) const;  // asked for these lines since the text last changed
     bool can_hint(u64 key) const;
+    // Code lenses (textDocument/codeLens): asked for the whole document;
+    // current until it changes or the server says they have.
+    bool can_lens(u64 key) const;
+    void ask_lenses(u64 key);
+    bool lenses_current(u64 key) const;
+    const std::vector<CodeLens>* lenses(u64 key) const;
+    u64 lenses_generation(u64 key) const;  // changes whenever they are other, or move
+    void resolve_lens(u64 key, size_t i);  // its title and command filled in (codeLens/resolve), once
+    // Whether the front document's server runs a command of this name
+    // (its executeCommandProvider), rather than the editor.
+    bool runs_command(std::string_view name) const;
     const std::vector<SemanticToken>* tokens(u64 key) const;
     u64 tokens_generation(u64 key) const;
     bool tokens_current(u64 key) const;  // for the text as it is now (or asked for it)
