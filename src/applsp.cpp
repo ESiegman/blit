@@ -2219,7 +2219,7 @@ void App::link_unlinked(u64 offset, std::string word, bool click) {
     }
     // (A sentence's full stop after an address, or the bracket around it, is not part of it.)
     while (!word.empty() && std::strchr(".,;:!?", word.back())) word.pop_back();
-    for (const auto [open, close] : {std::pair{'(', ')'}, std::pair{'[', ']'}, std::pair{'{', '}'}}) {
+    for (const auto& [open, close] : {std::pair{'(', ')'}, std::pair{'[', ']'}, std::pair{'{', '}'}}) {
         if (!word.empty() && word.front() == open && std::ranges::count(word, close) <= 1) word.erase(0, 1);
         if (!word.empty() && word.back() == close && std::ranges::count(word, open) < std::ranges::count(word, close)) word.pop_back();
     }
