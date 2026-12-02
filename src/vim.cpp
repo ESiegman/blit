@@ -4118,6 +4118,20 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
             requests_.push_back({VimRequest::kOpen, text.substr(a, b - a), 1});
             return done();
         }
+        case kG | 'x': {
+            // The link under the cursor: the server's, else the address or
+            // file name written there (up to a space, a quote or an angle bracket).
+            const u64 start = ed.buf.line_start(line), end = ed.line_end(line);
+            const std::string text = ed.buf.text(start, end - start);
+            auto in_name = [&](size_t i) { return i < text.size() && !std::strchr(" \t\"'<>`", text[i]) && text[i]; };
+            size_t a = static_cast<size_t>(cur - start), b = a;
+            if (in_name(a)) {
+                while (a > 0 && in_name(a - 1)) --a;
+                while (in_name(b)) ++b;
+            }
+            requests_.push_back({VimRequest::kLink, text.substr(a, b - a)});
+            return done();
+        }
         case 'u':
             if (refuse()) return done();
             for (u32 i = 0; i < times && ed.undo(); ++i) go(ed, ed.cursor());  // (back where it was before the change)

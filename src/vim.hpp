@@ -86,6 +86,7 @@ struct VimRequest {
         kFold,        // zc zo za (n 0, 1, 2: the fold at the cursor closed, opened, switched), zM zR (n 3, 4: all closed, all opened)
         kReload,      // :e!: the file read again, its changes here dropped
         kCommand,     // gS gL gX gC: a command of the editor's, by its name (arg; kVimCommands)
+        kLink,        // gx: the link at the cursor (arg: the address or name written there, if any)
     };
     u8 kind = 0;
     std::string arg;

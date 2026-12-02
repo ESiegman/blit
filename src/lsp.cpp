@@ -456,12 +456,23 @@ enum : u8 {
     kInReady = 1, kInFailed, kInStopped, kInDiagnostics, kInCompletion, kInHover, kInSignature, kInDefinition,
     kInReferences, kInPrepareRename, kInRename, kInFormat, kInActions, kInResolve, kInHints, kInTokens,
     kInPull, kInWorkspacePull, kInApplyEdit, kInRefresh, kInIgnore, kInPlaces, kInHighlight, kInOutline, kInSymbols, kInSwitch,
-    kInHierarchy, kInCount, kInProgress, kInItemResolve, kInWatch, kInUnwatch, kInLenses, kInLensResolve,
+    kInHierarchy, kInCount, kInProgress, kInItemResolve, kInWatch, kInUnwatch, kInLenses, kInLensResolve, kInLinks, kInLinkResolve,
 };
 
 struct RawLens {
     RawRange r;
     std::string title, name, command, resolve;
+};
+
+// A document link (textDocument/documentLink): its stretch, and where it
+// goes: a file of the project's machine (at.path, maybe at a line), or an
+// address of anything else (url). Neither while the server is still to
+// fill it in (resolve, the link as sent).
+struct RawLink {
+    RawRange r;
+    std::string url, resolve;
+    LspLocation at;
+    bool line = false;  // (the target names a line)
 };
 
 // A file pattern a server watches (client/registerCapability for
@@ -643,6 +654,7 @@ struct Caps {
     bool execute = false;
     std::vector<std::string> commands;  // (those it runs: executeCommandProvider)
     bool lens = false;
+    bool links = false;  // (documentLinkProvider)
     bool implementation = false, type_definition = false, declaration = false, highlight = false, outline = false, symbols = false;
     bool calls = false, types = false;  // call and type hierarchies
     u8 index = 0;  // clangd's background index (clangd_index())
@@ -679,6 +691,7 @@ struct In {
     std::vector<LspHierItem> hier;
     std::vector<RawWatch> watches;
     std::vector<RawLens> lenses;
+    std::vector<RawLink> links;
     std::string message;  // (a progress's: its title is in result_id, how far in percent in version)
 };
 
@@ -915,6 +928,7 @@ struct Lsp::Conn::Worker {
     bool utf16 = true;
     bool item_resolve = false;  // (it answers completionItem/resolve)
     bool lens_resolve = false;  // (and codeLens/resolve)
+    bool link_resolve = false;  // (and documentLink/resolve)
     // Semantic tokens as last sent for each document (by uri), which a
     // delta is applied to.
     struct Tokens {
@@ -1143,7 +1157,7 @@ struct Lsp::Conn::Worker {
                  R"("codeAction":{"codeActionLiteralSupport":{"codeActionKind":{"valueSet":["","quickfix","refactor","refactor.extract",)"
                  R"("refactor.inline","refactor.rewrite","source","source.organizeImports","source.fixAll"]}},)"
                  R"("isPreferredSupport":true,"disabledSupport":true,"dataSupport":true,"resolveSupport":{"properties":["edit"]}},)"
-                 R"("inlayHint":{},"codeLens":{},)"
+                 R"("inlayHint":{},"codeLens":{},"documentLink":{"tooltipSupport":true},)"
                  R"("semanticTokens":{"requests":{"full":{"delta":true}},"formats":["relative"],)"
                  R"("tokenTypes":["namespace","type","class","enum","interface","struct","typeParameter","parameter","variable",)"
                  R"("property","enumMember","event","function","method","macro","keyword","modifier","comment","string","number",)"
@@ -1215,6 +1229,8 @@ struct Lsp::Conn::Worker {
         for (Value k : sc["executeCommandProvider"]["commands"]) caps.commands.emplace_back(k.str());
         caps.lens = truthy(sc["codeLensProvider"]);
         lens_resolve = sc["codeLensProvider"]["resolveProvider"].boolean(false);
+        caps.links = truthy(sc["documentLinkProvider"]);
+        link_resolve = sc["documentLinkProvider"]["resolveProvider"].boolean(false);
         caps.hints = truthy(sc["inlayHintProvider"]);
         const Value tp = sc["semanticTokensProvider"];
         caps.tokens = tp.is_object() && truthy(tp["full"]);
@@ -1804,6 +1820,54 @@ struct Lsp::Conn::Worker {
         c.push(std::move(m));
     }
 
+    // Where a link's target goes. A file's ("file:///a/b.h", "file:///a/b.h#L12",
+    // "#L12,3" or "#12:3": a line from 1, and a column) on the server's
+    // machine; anything else ("https://...") as it is.
+    RawLink link(Value l) {
+        RawLink r;
+        r.r = range_of(l["range"]);
+        const std::string_view t = l["target"].str();
+        if (t.empty()) {
+            if (link_resolve) json::dump(r.resolve, l);
+            return r;
+        }
+        if (!t.starts_with("file:")) {
+            r.url = t;
+            return r;
+        }
+        std::string_view base = t, frag;
+        if (const size_t hash = t.find('#'); hash != std::string_view::npos) base = t.substr(0, hash), frag = t.substr(hash + 1);
+        if (const size_t q = base.find('?'); q != std::string_view::npos) base = base.substr(0, q);
+        r.at.path = from_uri(base);
+        if (!frag.empty() && (frag[0] == 'L' || frag[0] == 'l')) frag.remove_prefix(1);
+        auto number = [&](u32* out) {
+            size_t i = 0;
+            u32 n = 0;
+            for (; i < frag.size() && i < 9 && frag[i] >= '0' && frag[i] <= '9'; ++i) n = n * 10 + static_cast<u32>(frag[i] - '0');
+            frag.remove_prefix(i);
+            if (i && n) *out = n - 1;
+            return i > 0;
+        };
+        r.line = number(&r.at.line);
+        if (r.line && !frag.empty() && (frag[0] == ',' || frag[0] == ':' || frag[0] == 'C' || frag[0] == 'c')) {
+            frag.remove_prefix(1);
+            number(&r.at.character);
+        }
+        return r;
+    }
+
+    void on_links(u32 id, Value result, bool resolved) {
+        In m;
+        m.kind = resolved ? kInLinkResolve : kInLinks;
+        m.id = id;
+        if (resolved) {
+            if (result.is_object()) m.links.push_back(link(result));
+        } else {
+            for (Value l : result) m.links.push_back(link(l));
+        }
+        c.push(std::move(m));
+    }
+
     void on_hints(u32 id, Value result, bool error) {
         In m;
         m.kind = kInHints;
@@ -1981,6 +2045,8 @@ struct Lsp::Conn::Worker {
             case kInResolve: on_actions(n, result, true); break;
             case kInLenses: on_lenses(n, result, false); break;
             case kInLensResolve: on_lenses(n, result, true); break;
+            case kInLinks: on_links(n, result, false); break;
+            case kInLinkResolve: on_links(n, result, true); break;
             case kInItemResolve: {  // (its documentation and detail: the rest stays as it was)
                 In m;
                 m.kind = kInItemResolve;
@@ -2517,7 +2583,7 @@ void Lsp::drop_document(Document* d, bool tell) {
     if (front_ == d) {
         front_ = nullptr;
         complete_id_ = hover_id_ = sig_id_ = def_id_ = refs_id_ = prepare_id_ = rename_id_ = actions_id_ = resolve_id_ = 0;
-        place_id_ = highlight_id_ = outline_id_ = switch_id_ = 0;
+        place_id_ = highlight_id_ = outline_id_ = switch_id_ = link_id_ = 0;
         highlights_.clear();
         outline_.clear();
         complete_first_edit_ = ~0ull;
@@ -2723,7 +2789,7 @@ void Lsp::follow(u64 key) {
     materialize(was);
     // What was asked about the one in front is for nobody now.
     complete_id_ = hover_id_ = sig_id_ = def_id_ = refs_id_ = prepare_id_ = rename_id_ = actions_id_ = resolve_id_ = 0;
-    place_id_ = highlight_id_ = outline_id_ = switch_id_ = 0;
+    place_id_ = highlight_id_ = outline_id_ = switch_id_ = link_id_ = 0;
     highlights_.clear();
     outline_.clear();
     complete_first_edit_ = ~0ull;
@@ -3004,6 +3070,12 @@ bool Lsp::can_complete() const { return front_ready() && front_->server->caps.co
 bool Lsp::can_hover() const { return front_ready() && front_->server->caps.hover; }
 bool Lsp::can_signature() const { return front_ready() && front_->server->caps.signature; }
 bool Lsp::can_define() const { return front_ready() && front_->server->caps.definition; }
+bool Lsp::can_link() const { return front_ready() && front_->server->caps.links; }
+
+std::string Lsp::uri_path(std::string_view uri) {
+    if (const size_t cut = uri.find_first_of("#?"); cut != std::string_view::npos) uri = uri.substr(0, cut);
+    return uri_to_path(uri);
+}
 bool Lsp::can_references() const { return front_ready() && front_->server->caps.references; }
 bool Lsp::can_place(PlaceKind kind) const {
     if (!front_ready()) return false;
@@ -3157,6 +3229,19 @@ u32 Lsp::ask_with(Server* s, const char* method, const std::string& params, u8 k
     ++sent_;
     *latest = id;
     return id;
+}
+
+// The document's links (textDocument/documentLink: the server has no
+// question for one place), the one at offset picked from them as they come.
+void Lsp::link(u64 offset) {
+    link_ = {};
+    if (!can_link()) return;
+    link_at_ = offset;
+    link_version_ = front_->version;
+    std::string p = R"({"textDocument":{"uri":)";
+    json::quote(p, front_->uri);
+    p += "}}";
+    ask_with(front_->server, "textDocument/documentLink", p, kInLinks, &link_id_);
 }
 
 void Lsp::outline() {
@@ -3406,7 +3491,7 @@ void Lsp::execute(const LspAction& a) {
 
 bool Lsp::asking() const {
     if (complete_id_ || item_resolve_id_ || hover_id_ || sig_id_ || def_id_ || refs_id_ || prepare_id_ || rename_id_ || format_id_ || actions_id_ || resolve_id_ ||
-        place_id_ || highlight_id_ || outline_id_ || found_id_ || switch_id_ || hier_id_ || !counting_.empty() || !executing_.empty() ||
+        place_id_ || highlight_id_ || outline_id_ || found_id_ || switch_id_ || hier_id_ || link_id_ || !counting_.empty() || !executing_.empty() ||
         !applies_.empty() || unopened_)
         return true;
     for (const std::unique_ptr<Document>& d : docs_)
@@ -3861,6 +3946,37 @@ u32 Lsp::poll() {
                     if (b > a) highlights_.push_back({a, b});
                 }
                 news |= kHighlights;
+                break;
+            }
+            case kInLinks:
+            case kInLinkResolve: {
+                if (m.id != link_id_ || !front_asked) break;
+                link_id_ = 0;
+                link_ = {};
+                news |= kLink;
+                if (link_version_ != front_->version) break;  // (about a text that has changed since: no link said)
+                const RawLink* hit = nullptr;
+                if (m.kind == kInLinkResolve) {
+                    if (!m.links.empty()) hit = &m.links[0];
+                } else {
+                    // (The narrowest one there, should they nest.)
+                    u64 width = ~0ull;
+                    for (const RawLink& r : m.links) {
+                        const u64 lo = offset_at(*front_->buf, r.r.l0, r.r.c0, s->caps.utf16), hi = offset_at(*front_->buf, r.r.l1, r.r.c1, s->caps.utf16);
+                        if (lo <= link_at_ && link_at_ < hi && hi - lo < width) hit = &r, width = hi - lo;
+                    }
+                    if (hit && hit->url.empty() && !hit->at.valid() && !hit->resolve.empty()) {  // (its target still to be filled in: asked for)
+                        ask_with(s, "documentLink/resolve", hit->resolve, kInLinkResolve, &link_id_);
+                        news &= ~kLink;  // (the answer is the resolved one's)
+                        break;
+                    }
+                }
+                if (hit) {
+                    link_.found = true;
+                    link_.url = hit->url;
+                    link_.at = hit->at;
+                    link_.line = hit->line;
+                }
                 break;
             }
             case kInOutline: {

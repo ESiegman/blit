@@ -63,6 +63,10 @@
 //                its own command), "Show uses" (filled in by codeLens/resolve:
 //                editor.action.showReferences) and "$(play) Client only"
 //                (fake.client, a command it does not run)
+//   links        each "https://..." a link to itself; GO:NAME (up to a space)
+//                to the file NAME beside the document, at line 2 column 3
+//                ("#L2,3"); LATE to https://late.example/, its target filled
+//                in only by documentLink/resolve
 //   hover        a description of the word under the cursor (thirty rows of
 //                it for "tall")
 //   signature    one signature, for the call the cursor is in
@@ -944,6 +948,32 @@ void resolve_lens(Value id, Value lens) {
     reply(id, r);
 }
 
+void document_links(Value id) {
+    std::string r = "[";
+    auto add = [&](size_t a, size_t b, const std::string& target, bool late) {
+        if (r.size() > 1) r += ',';
+        r += R"({"range":)";
+        range_json(r, a, b);
+        if (late) {
+            r += R"(,"data":7})";
+        } else {
+            r += R"(,"target":)";
+            json::quote(r, target);
+            r += "}";
+        }
+    };
+    auto word_end = [&](size_t from) {
+        size_t b = from;
+        while (b < text.size() && text[b] != ' ' && text[b] != '\n' && text[b] != '"') ++b;
+        return b;
+    };
+    for (size_t at = text.find("https://"); at != std::string::npos; at = text.find("https://", at + 1)) add(at, word_end(at), text.substr(at, word_end(at) - at), false);
+    const std::string dir = uri.substr(0, uri.rfind('/') + 1);
+    for (size_t at = text.find("GO:"); at != std::string::npos; at = text.find("GO:", at + 1)) add(at, word_end(at), dir + text.substr(at + 3, word_end(at) - at - 3) + "#L2,3", false);
+    for (size_t at = text.find("LATE"); at != std::string::npos; at = text.find("LATE", at + 1)) add(at, at + 4, {}, true);
+    reply(id, r + "]");
+}
+
 void inlay_hints(Value id, Value params) {
     const size_t a = offset_of(params["range"]["start"]), b = offset_of(params["range"]["end"]);
     std::string r = "[";
@@ -1368,7 +1398,7 @@ int main(int argc, char** argv) {
                                R"("referencesProvider":true,"renameProvider":)" +
                                (prepare ? R"({"prepareProvider":true})" : "true") +
                                R"(,"documentFormattingProvider":true,"documentRangeFormattingProvider":true,)"
-                               R"("codeActionProvider":{"resolveProvider":true},"codeLensProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["fake.comment"]},)"
+                               R"("codeActionProvider":{"resolveProvider":true},"codeLensProvider":{"resolveProvider":true},"documentLinkProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["fake.comment"]},)"
                                R"("inlayHintProvider":true,"implementationProvider":true,"typeDefinitionProvider":true,)"
                                R"("declarationProvider":true,"documentHighlightProvider":true,"documentSymbolProvider":true,)"
                                R"("workspaceSymbolProvider":true,"callHierarchyProvider":true,"typeHierarchyProvider":true,)"
@@ -1513,6 +1543,13 @@ int main(int argc, char** argv) {
             resolve(id, params);
         } else if (method == "workspace/executeCommand") {
             execute(id, params);
+        } else if (method == "textDocument/documentLink") {
+            document_links(id);
+        } else if (method == "documentLink/resolve") {
+            std::string r;
+            json::dump(r, params);
+            r.pop_back();  // (the link as sent, its target added)
+            reply(id, r + R"(,"target":"https://late.example/"})");
         } else if (method == "textDocument/codeLens") {
             code_lenses(id);
         } else if (method == "codeLens/resolve") {

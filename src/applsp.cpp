@@ -385,6 +385,11 @@ struct App::Assist {
     u64 lens_key[6] = {};
     std::string hier_title;
     u8 hier_kind = 0;
+    // A document link asked for (gx 1, Cmd+click 2), where, and what is
+    // written there, for when the server has none there.
+    u8 link_pending = 0;
+    u64 link_off = 0;
+    std::string link_word;
     int hier_asking = -1;
     bool hier_waiting = false;
     // The uses of the symbol at the cursor: asked once the cursor has rested,
@@ -678,6 +683,13 @@ void App::sync_lsp() {
         peek_show(lsp_.definition_target());
     } else if (news & Lsp::kDefinition) {
         goto_definition();
+    }
+    if ((news & Lsp::kLink) && a.link_pending) {
+        const bool click = a.link_pending == 2;
+        a.link_pending = 0;
+        const LspLink& l = lsp_.link_target();
+        if (l.found) link_follow(l);
+        else link_unlinked(a.link_off, std::exchange(a.link_word, {}), click);
     }
 
     // References: in a list, the file, the line and its text, as Search in files has them.
@@ -2151,11 +2163,93 @@ bool App::lsp_click(float x, float y, bool cmd) {
         return true;
     }
     lsp_close(kPopAll);
-    if (cmd && lsp_.can_define()) {
-        lsp_.definition(offset_at_point(x, y));
+    if (cmd && (lsp_.can_link() || lsp_.can_define())) {
+        lsp_link(offset_at_point(x, y), {}, true);
         return true;
     }
     return false;
+}
+
+// ---------------------------------------------------------------- links
+
+// The server's links are asked for whole (it has no question for one
+// place), each time: they change with the text, and are wanted seldom.
+void App::lsp_link(u64 offset, std::string word, bool click) {
+    Assist& a = *assist_;
+    if (lsp_.can_link()) {
+        a.link_pending = click ? 2 : 1;
+        a.link_off = offset;
+        a.link_word = std::move(word);
+        lsp_.link(offset);
+        return;
+    }
+    link_unlinked(offset, std::move(word), click);
+}
+
+// A link of the server's: an address to the system's opener, a file to a
+// tab (at its line, if it names one).
+void App::link_follow(const LspLink& l) {
+    if (!l.url.empty()) {
+        open_url(l.url);
+        return;
+    }
+    if (!l.at.valid()) {
+        notify("The link goes nowhere the server says");
+        return;
+    }
+    if (l.line) {
+        go_to_place(l.at.path, l.at.line + 1, l.at.character + 1);
+        return;
+    }
+    if (!is_remote(l.at.path) && !SDL_GetPathInfo(l.at.path.c_str(), nullptr)) {
+        notify("No file " + l.at.path, 1);
+        return;
+    }
+    remember_place();
+    open_path(l.at.path.c_str(), true);
+}
+
+// No link of the server's there: a click goes to the definition, as
+// before; gx takes what is written there, an address to the opener and
+// anything else as gf takes a file's name.
+void App::link_unlinked(u64 offset, std::string word, bool click) {
+    if (click) {
+        if (lsp_.can_define()) lsp_.definition(offset);
+        return;
+    }
+    // (A sentence's full stop after an address, or the bracket around it, is not part of it.)
+    while (!word.empty() && std::strchr(".,;:!?", word.back())) word.pop_back();
+    for (const auto [open, close] : {std::pair{'(', ')'}, std::pair{'[', ']'}, std::pair{'{', '}'}}) {
+        if (!word.empty() && word.front() == open && std::ranges::count(word, close) <= 1) word.erase(0, 1);
+        if (!word.empty() && word.back() == close && std::ranges::count(word, open) < std::ranges::count(word, close)) word.pop_back();
+    }
+    while (!word.empty() && std::strchr(".,;:!?", word.back())) word.pop_back();
+    if (word.empty()) {
+        notify("No link under the cursor");
+        return;
+    }
+    const size_t scheme = word.find("://");
+    const bool address = (scheme != std::string::npos && scheme > 0 &&
+                          std::all_of(word.begin(), word.begin() + static_cast<std::ptrdiff_t>(scheme), [](char c) { return std::isalnum(static_cast<u8>(c)) || c == '+' || c == '-' || c == '.'; })) ||
+                         word.starts_with("mailto:") || word.starts_with("www.");
+    if (!address) {
+        open_named(word);
+        return;
+    }
+    if (word.starts_with("file://")) {  // (a file of this machine's: in blit)
+        std::string path = Lsp::uri_path(word);
+        if (!path.empty()) {
+            if (!SDL_GetPathInfo(path.c_str(), nullptr)) notify("No file " + path, 1);
+            else go_to_place(path, 0, 0);
+            return;
+        }
+    }
+    open_url(word.starts_with("www.") ? "https://" + word : word);
+}
+
+void App::open_url(const std::string& url) {
+    if (win_) SDL_OpenURL(url.c_str());
+    else std::fprintf(stderr, "blit: opens %s\n", url.c_str());
 }
 
 // ---------------------------------------------------------------- drawing

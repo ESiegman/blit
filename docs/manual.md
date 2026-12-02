@@ -454,7 +454,10 @@ on numbers, `q` and `@` for macros (`@@` again, `Q` the one recorded last),
 `[b ]b` (the tab before and after; `[B ]B` the first and last), `gf` (the
 file named under the cursor: beside the file it is in first, as a quoted
 include is, then in the working folder; `path:line` at that line; "No file
-NAME" when it is in neither), `[<Space>` and `]<Space>` (an empty line
+NAME" when it is in neither), `gx` (the link under the cursor: the
+language server's document link, else an address written there, opened
+with the system's opener, or a file's name, as `gf` takes it),
+`[<Space>` and `]<Space>` (an empty line
 above or below), `ZZ ZQ`, Ctrl-D Ctrl-U Ctrl-F Ctrl-B Ctrl-E Ctrl-Y,
 `zz zt zb`, `zc zo za zM zR` (folding, below), Ctrl-L (as `:noh`), Ctrl-W with `h j k l w` (to another split),
 `v s` (split) and `c q` (close), and with a language server `gd` (or
@@ -1875,6 +1878,15 @@ made); on a Mac, every folder under it.
 - **Signature help** appears after `(` and follows the argument being typed.
 - **Go to definition** with F12 or Cmd+click, and Ctrl+- to come back. A
   definition in another file opens that file.
+- **Document links**: where the server marks a stretch of text as a link
+  (an `#include`'s file, an address in a comment), Cmd+click on it (Ctrl+click
+  off a Mac) or Vim's `gx` follows it, rather than going to a definition. A
+  file opens in a tab, at the line its link names (`#L12`, `#L12,3`); an
+  address goes to the system's opener. One the server fills in only when
+  asked is asked for then. With no link of the server's there, Cmd+click
+  goes to the definition as before, and `gx` takes the address or file
+  name written under the cursor (a full stop or comma after it, or a
+  bracket around it, left out; `www.` is taken as `https://www.`).
 - **Peek at the definition** with Option+Shift+F12: the definition in a
   box under the cursor's line (above it, when there is more room there),
   a dozen lines or so across the split; the split under it is dimmed. The

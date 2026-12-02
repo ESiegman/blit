@@ -109,6 +109,17 @@ struct LspLocation {
     bool valid() const { return !path.empty(); }
 };
 
+// A document link at a place (textDocument/documentLink): found or not,
+// and where it goes, a file (at, a line in it as the server counts) or
+// an address of anything else (url). Found with neither: it goes nowhere
+// the server would say.
+struct LspLink {
+    bool found = false;
+    std::string url;
+    LspLocation at;
+    bool line = false;  // (at names a line: else the file, wherever its cursor is)
+};
+
 // A place in a file, as found references are: the line (from 0), the
 // bytes of the name on it, and the line's text where it could be read.
 // (Where it could not, on another machine, the columns are as the server
@@ -239,6 +250,7 @@ public:
         kProgress = 2097152,  // what a server says it is busy with changed (see progress_of())
         kLenses = 8388608,    // some document's code lenses
         kWatchers = 4194304,  // a server asked to hear of files changing, or stopped asking (see watches_files())
+        kLink = 16777216,     // the answer to link(): link_target()
     };
     // The levels of a hierarchy asked for under an item.
     enum HierKind : u8 { kCallsIn, kCallsOut, kSupertypes, kSubtypes };
@@ -358,6 +370,7 @@ public:
     bool can_hover() const;
     bool can_signature() const;
     bool can_define() const;
+    bool can_link() const;
     bool can_references() const;
     bool can_rename() const;
     bool can_format(bool range) const;
@@ -373,6 +386,7 @@ public:
     void hover(u64 offset);
     void signature(u64 offset);
     void definition(u64 offset);
+    void link(u64 offset);                      // the document link at offset: link_target(), as kLink
     void references(u64 offset, bool declaration = true);
     void places(u64 offset, PlaceKind kind);    // the answer, place_list(), comes as kPlaces
     void highlight(u64 offset);                 // highlights(), as kHighlights
@@ -439,6 +453,7 @@ public:
     u64 hover_offset() const { return hover_at_; }
     const SignatureInfo& signature_info() const { return sig_; }
     const LspLocation& definition_target() const { return def_; }
+    const LspLink& link_target() const { return link_; }
     const std::vector<LspPlace>& reference_list() const { return refs_; }
     const std::vector<LspPlace>& place_list() const { return places_; }
     PlaceKind place_kind() const { return place_kind_; }
@@ -510,6 +525,9 @@ public:
     // Byte offset of a position the server gave, in any document.
     u64 offset_at(const Buffer& b, u32 line, u32 character) const { return offset_at(b, line, character, counts_utf16()); }
     static u64 offset_at(const Buffer& b, u32 line, u32 character, bool utf16);
+    // A file: URI's path (its %-escapes undone; a #fragment or ?query left
+    // out), empty for any other address.
+    static std::string uri_path(std::string_view uri);
     // The same in a text held whole (a file that is not open).
     static u64 offset_in(std::string_view text, u32 line, u32 character, bool utf16);
     // UTF-16 code units in some text (what a column counts, in that encoding).
@@ -576,6 +594,10 @@ private:
     std::vector<InfoLine> hover_lines_;
     SignatureInfo sig_;
     LspLocation def_;
+    LspLink link_;
+    u32 link_id_ = 0;
+    u64 link_at_ = 0;
+    i64 link_version_ = -1;
     std::vector<LspPlace> refs_;
     std::vector<LspHierItem> hier_;
     u32 hier_id_ = 0;

@@ -593,6 +593,12 @@ private:
     bool lsp_completing() const;  // a completion list is open
     void lsp_after_key(SDL_Keycode key);
     bool lsp_click(float x, float y, bool cmd);
+    // gx and Cmd+click: the server's document link at offset, else (gx) the
+    // address or file name written there, (a click) the definition.
+    void lsp_link(u64 offset, std::string word, bool click);
+    void link_follow(const LspLink& l);
+    void link_unlinked(u64 offset, std::string word, bool click);
+    void open_url(const std::string& url);  // with the system's opener (a test run says it instead)
     void lsp_decorate(const GridSpec& g);
     void lsp_layout(int w, int h, FrameDesc& fd);
     void lsp_forgive();  // servers that failed may be tried again

@@ -646,3 +646,27 @@ def test_code_lenses(t):
     t.check("one only another editor runs: said", said[-1] if said else "", "blit: fake.client is a command of another editor's, which blit does not have")
     got_, _ = lens("frame", init="nocodelens")
     t.check("lsp.code_lenses = false: none", got_[-1] if got_ else "", "no counts")
+
+
+def test_document_links(t):
+    # gx on a server's document link: an address to the system's opener (a
+    # test run says it), a file at the line it names, one filled in by
+    # documentLink/resolve; with no link of the server's there, the
+    # address or file name written there.
+    setup(t)
+
+    def link(script):
+        P = fresh(t)
+        t.write("proj/links.cpp", "// see https://example.com/doc and GO:target.cpp\nLATE here\nplain www.blit.dev/x, and notes.txt\n  x\n")
+        t.write("proj/target.cpp", "one\ntwo three\n")
+        out = t.once("workdir:%s;buildsettle;frame;lspsettle;%s" % (P, script), P + "/links.cpp", size="1400x800", env={"BLIT_INIT": t.path("vim.lua")})
+        got_ = [l for l in out if not l.startswith("blit: ")]
+        said = [l for l in out if l.startswith("blit: ")]
+        return (got_[-1] if got_ else ""), (said[-1] if said else "")
+
+    t.check("an address the server links: opened", link("text:fh;text:gx;lspwait;frame")[1], "blit: opens https://example.com/doc")
+    t.check("a file the server links: at the line and column its target names", link("text:fG;text:gx;lspwait;frame;vimdump")[0], "NORMAL |  | 2:3 | two three")
+    t.check("a link the server fills in when asked: opened once it has", link("text:j;text:gx;lspwait;lspwait;frame")[1], "blit: opens https://late.example/")
+    t.check("no link of the server's: an address written there (its comma left out)", link("text:2j;text:fw;text:gx;lspwait;frame")[1], "blit: opens https://www.blit.dev/x")
+    t.check("no link of the server's: a file's name, as gf takes it", link("text:2j;text:$;text:gx;lspwait;frame;vimdump")[0], "NORMAL |  | 1:1 | plain words")
+    t.check("nothing there: said", link("text:3j;text:0;text:gx;lspwait;frame")[1], "blit: No link under the cursor")
