@@ -2082,6 +2082,14 @@ private:
     void cdb_done();  // (Wake::kCdb)
     struct CdbUi;
     std::shared_ptr<CdbUi> cdb_;
+    // Files on disk made, changed or taken away, for the servers that watch
+    // them (workspace/didChangeWatchedFiles): the folders the watcher heard
+    // compared with how they were, on a thread (applsp.cpp).
+    void lsp_files_watch();  // (on Lsp::kWatchers) the servers' folders seen as they are
+    void lsp_files_heard(const std::vector<std::string>& dirs, const std::vector<std::string>& trees);
+    void lsp_files_done();  // (Wake::kLspFiles)
+    struct FilesUi;
+    std::shared_ptr<FilesUi> files_;
     u64 remote_gen_ = 0;      // counts up whenever a connection or a file on its way has news
     u64 git_gen_ = 1;         // counts up whenever what the Git tab shows may have changed
     u64 git_due_ns_ = 0;      // when to look again whether a blame is wanted (0: no need)

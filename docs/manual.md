@@ -1831,6 +1831,16 @@ file's server wrote to its error output and the messages it sent to be
 logged, kept in blit's cache folder (`lsp/clangd.log`) and started afresh
 each time the server starts.
 
+A server that asks to hear of files changing on disk (pyright and
+basedpyright for Python files and their settings, rust-analyzer for
+`Cargo.toml`, and others) is told of each file its patterns match as it
+is made, changed or taken away by another program: a git checkout, a
+build, a script. blit hears of them through the folder watching the side
+panel's file tree does, so only in the folder the tree is rooted at, on
+this machine, with `panel.watch` on in Settings. On Linux that is the
+folders the tree has read (a folder made in one is looked into as it is
+made); on a Mac, every folder under it.
+
 ![clangd: a completion list, a problem underlined, inlay hints and colours from the server](media/lsp.png)
 
 - **Problems** get a wavy underline in the colour of their kind (error,
@@ -1855,7 +1865,8 @@ each time the server starts.
   light bulb in the line numbers marks a problem the server has a fix for.
 - **Completions** appear while typing and narrow as more is typed; the
   letters that matched are picked out, and the selected item's type and
-  documentation show beside the list. An item that needs something added
+  documentation show beside the list (asked of the server as it is
+  selected, from one that sends its list without them). An item that needs something added
   elsewhere, such as an import, adds it; where the server says where it
   is from (the module an auto-import takes it from), each row says so.
 - **Hover**: rest the mouse on a name (or press Cmd+I) for its type and

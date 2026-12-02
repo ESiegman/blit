@@ -15,6 +15,7 @@
 #include <thread>
 #include <unordered_map>
 
+#include "finder.hpp"
 #include "json.hpp"
 #include "spawn.hpp"
 
@@ -455,7 +456,15 @@ enum : u8 {
     kInReady = 1, kInFailed, kInStopped, kInDiagnostics, kInCompletion, kInHover, kInSignature, kInDefinition,
     kInReferences, kInPrepareRename, kInRename, kInFormat, kInActions, kInResolve, kInHints, kInTokens,
     kInPull, kInWorkspacePull, kInApplyEdit, kInRefresh, kInIgnore, kInPlaces, kInHighlight, kInOutline, kInSymbols, kInSwitch,
-    kInHierarchy, kInCount, kInProgress,
+    kInHierarchy, kInCount, kInProgress, kInItemResolve, kInWatch, kInUnwatch,
+};
+
+// A file pattern a server watches (client/registerCapability for
+// workspace/didChangeWatchedFiles): matched against the path under `base`,
+// or the whole path when there is none.
+struct RawWatch {
+    std::string id, base, glob;
+    u8 kind = 7;  // (1 made, 2 changed, 4 taken away)
 };
 // What a server asks to have asked again (kInRefresh).
 enum : u8 { kRefreshTokens = 1, kRefreshHints = 2, kRefreshDiagnostics = 4 };
@@ -661,6 +670,7 @@ struct In {
     std::string result_id;
     std::vector<LspSymbol> symbols;
     std::vector<LspHierItem> hier;
+    std::vector<RawWatch> watches;
     std::string message;  // (a progress's: its title is in result_id, how far in percent in version)
 };
 
@@ -805,6 +815,7 @@ struct Lsp::Server {
     std::map<std::string, std::map<std::string, std::string, std::less<>>> language_ids;
     Caps caps;
     bool ready = false;
+    std::vector<RawWatch> watches;  // the files it asked to hear of changing
     // clangd's background index: 0 not clangd, 1 off, 2 not built yet, 3
     // built (its first indexing has ended; it goes on as files change).
     // Until it is built clangd knows only the open files.
@@ -887,6 +898,7 @@ struct Lsp::Conn::Worker {
     std::unordered_map<u32, Waiting> waiting;  // request id -> what kind of answer it gets
     json::Doc settings;
     bool utf16 = true;
+    bool item_resolve = false;  // (it answers completionItem/resolve)
     // Semantic tokens as last sent for each document (by uri), which a
     // delta is applied to.
     struct Tokens {
@@ -1103,7 +1115,8 @@ struct Lsp::Conn::Worker {
                  R"("synchronization":{"didSave":true},)"
                  R"("publishDiagnostics":{"versionSupport":true,"relatedInformation":true,"codeActionsInline":true},)"
                  R"("completion":{"contextSupport":true,"completionItem":{"snippetSupport":true,"insertReplaceSupport":true,)"
-                 R"("labelDetailsSupport":true,"documentationFormat":["plaintext","markdown"]}},)"
+                 R"("labelDetailsSupport":true,"documentationFormat":["plaintext","markdown"],)"
+                 R"("resolveSupport":{"properties":["documentation","detail"]}}},)"
                  R"("hover":{"contentFormat":["markdown","plaintext"]},)"
                  R"("signatureHelp":{"signatureInformation":{"documentationFormat":["plaintext","markdown"],)"
                  R"("parameterInformation":{"labelOffsetSupport":true},"activeParameterSupport":true}},)"
@@ -1123,6 +1136,7 @@ struct Lsp::Conn::Worker {
                  R"("modification","documentation","defaultLibrary"],"overlappingTokenSupport":false,"multilineTokenSupport":false},)"
                  R"("diagnostic":{"relatedDocumentSupport":false}},)"
                  R"("workspace":{"configuration":true,"workspaceFolders":true,"applyEdit":true,"workspaceEdit":{"documentChanges":true},)"
+                 R"("didChangeWatchedFiles":{"dynamicRegistration":true,"relativePatternSupport":true},)"
                  R"("executeCommand":{},"semanticTokens":{"refreshSupport":true},"inlayHint":{"refreshSupport":true},)"
                  R"("diagnostics":{"refreshSupport":true}},)"
                  R"("window":{"workDoneProgress":true}})");
@@ -1157,6 +1171,7 @@ struct Lsp::Conn::Worker {
         const Value cp = sc["completionProvider"];
         caps.completion = truthy(cp);
         triggers(cp["triggerCharacters"], &caps.completion_triggers);
+        item_resolve = cp["resolveProvider"].boolean(false);
         caps.hover = truthy(sc["hoverProvider"]);
         const Value sp = sc["signatureHelpProvider"];
         caps.signature = truthy(sp);
@@ -1246,8 +1261,35 @@ struct Lsp::Conn::Worker {
             m.id = method == "workspace/semanticTokens/refresh" ? kRefreshTokens : method == "workspace/inlayHint/refresh" ? kRefreshHints : kRefreshDiagnostics;
             c.push(std::move(m));
             reply += R"(,"result":null})";
-        } else if (method == "client/registerCapability" || method == "client/unregisterCapability" ||
-                   method == "window/workDoneProgress/create" || method == "window/showMessageRequest" ||
+        } else if (method == "client/registerCapability" || method == "client/unregisterCapability") {
+            // (Only the files it watches are of use here; the rest is said yes to and left.)
+            In m;
+            m.kind = method == "client/registerCapability" ? kInWatch : kInUnwatch;
+            const Value list = m.kind == kInWatch ? params["registrations"] : params["unregisterations"].exists() ? params["unregisterations"] : params["unregistrations"];
+            for (Value r : list) {
+                if (r["method"].str() != "workspace/didChangeWatchedFiles") continue;
+                if (m.kind == kInUnwatch) {
+                    m.watches.push_back({std::string(r["id"].str()), {}, {}, 0});
+                    continue;
+                }
+                for (Value w : r["registerOptions"]["watchers"]) {
+                    RawWatch x;
+                    x.id = r["id"].str();
+                    x.kind = static_cast<u8>(std::clamp<i64>(w["kind"].integer(7), 0, 7));
+                    const Value g = w["globPattern"];
+                    if (g.is_string()) {
+                        x.glob = g.str();
+                    } else {
+                        x.glob = g["pattern"].str();
+                        const Value b = g["baseUri"];
+                        x.base = from_uri(b.is_string() ? b.str() : b["uri"].str());
+                    }
+                    if (!x.glob.empty()) m.watches.push_back(std::move(x));
+                }
+            }
+            if (!m.watches.empty()) c.push(std::move(m));
+            reply += R"(,"result":null})";
+        } else if (method == "window/workDoneProgress/create" || method == "window/showMessageRequest" ||
                    method == "workspace/codeLens/refresh") {
             reply += R"(,"result":null})";
         } else {
@@ -1368,6 +1410,8 @@ struct Lsp::Conn::Worker {
                 o.doc += l.text;
             }
             for (Value e : it["additionalTextEdits"]) r.extra.push_back({range_of(e["range"]), std::string(e["newText"].str())});
+            // (Said little: the server is asked for the rest when it is selected.)
+            if (item_resolve && (o.doc.empty() || o.detail.empty())) json::dump(o.resolve, it);
             // Leading blanks some servers put in labels for alignment.
             while (!o.label.empty() && o.label.front() == ' ') o.label.erase(0, 1);
             m.items.push_back(std::move(r));
@@ -1881,6 +1925,17 @@ struct Lsp::Conn::Worker {
             }
             case kInActions: on_actions(n, result, false); break;
             case kInResolve: on_actions(n, result, true); break;
+            case kInItemResolve: {  // (its documentation and detail: the rest stays as it was)
+                In m;
+                m.kind = kInItemResolve;
+                m.id = n;
+                if (result.is_object()) {
+                    m.text = result["detail"].str();
+                    doc_lines(result["documentation"], &m.lines);
+                }
+                c.push(std::move(m));
+                break;
+            }
             case kInHints: on_hints(n, result, v["error"].exists()); break;
             case kInTokens: on_tokens(n, result, w.about); break;
             case kInPull: on_pull(n, result, from_uri(w.about)); break;
@@ -3190,6 +3245,92 @@ void Lsp::resolve_action(const LspAction& a) {
     resolve_version_ = front_->version;
 }
 
+namespace {
+
+// A pattern's {a,b} alternatives, each a pattern without them.
+void expand_braces(const std::string& p, std::vector<std::string>* out) {
+    const size_t open = p.find('{');
+    if (open == std::string::npos || out->size() > 64) {
+        out->push_back(p);
+        return;
+    }
+    int depth = 0;
+    size_t close = open, from = open + 1;
+    std::vector<std::string> alts;
+    for (; close < p.size(); ++close) {
+        const char ch = p[close];
+        if (ch == '{') ++depth;
+        else if (ch == '}' && --depth == 0) break;
+        else if (ch == ',' && depth == 1) alts.push_back(p.substr(from, close - from)), from = close + 1;
+    }
+    if (close >= p.size()) {
+        out->push_back(p);
+        return;
+    }
+    alts.push_back(p.substr(from, close - from));
+    for (const std::string& a : alts) expand_braces(p.substr(0, open) + a + p.substr(close + 1), out);
+}
+
+bool watch_matches(const RawWatch& w, const std::string& path) {
+    std::string_view t = path;
+    if (!w.base.empty()) {
+        if (!t.starts_with(w.base) || t.size() <= w.base.size() || t[w.base.size()] != '/') return false;
+        t.remove_prefix(w.base.size() + 1);
+    }
+    std::vector<std::string> pats;
+    expand_braces(w.glob, &pats);
+    for (const std::string& p : pats)
+        if (Finder::glob(p, t)) return true;
+    return false;
+}
+
+}  // namespace
+
+bool Lsp::watches_files() const {
+    for (const std::unique_ptr<Server>& s : servers_)
+        if (s->remote.empty() && !s->watches.empty()) return true;
+    return false;
+}
+
+std::vector<std::string> Lsp::watched_roots() const {
+    std::vector<std::string> out;
+    for (const std::unique_ptr<Server>& s : servers_)
+        if (s->remote.empty() && !s->watches.empty() && !s->root.empty() && std::ranges::find(out, s->root) == out.end()) out.push_back(s->root);
+    return out;
+}
+
+void Lsp::files_changed(const std::vector<FileChange>& changes) {
+    for (const std::unique_ptr<Server>& s : servers_) {
+        if (!s->remote.empty() || s->watches.empty() || !s->conn || !s->ready) continue;
+        std::string m;
+        for (const FileChange& f : changes) {
+            const u8 bit = f.type == FileChange::kCreated ? 1 : f.type == FileChange::kChanged ? 2 : 4;
+            if (std::ranges::none_of(s->watches, [&](const RawWatch& w) { return (w.kind & bit) && watch_matches(w, f.path); })) continue;
+            m += m.empty() ? R"({"jsonrpc":"2.0","method":"workspace/didChangeWatchedFiles","params":{"changes":[)" : ",";
+            m += R"({"uri":)";
+            json::quote(m, path_to_uri(f.path));
+            m += R"(,"type":)" + std::to_string(static_cast<int>(f.type)) + "}";
+        }
+        if (m.empty()) continue;
+        m += "]}}";
+        send(*s->conn, std::move(m));
+        ++sent_;
+    }
+}
+
+void Lsp::resolve_completion(size_t i) {
+    if (!front_ready() || i >= items_.size() || items_[i].resolve.empty()) return;
+    Server* s = front_->server;
+    cancel(s, &item_resolve_id_);
+    const u32 id = next_id_++;
+    send(*s->conn, R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"completionItem/resolve","params":)" + items_[i].resolve + "}", id, kInItemResolve);
+    ++sent_;
+    items_[i].resolve.clear();
+    item_resolve_id_ = id;
+    item_resolve_at_ = i;
+    item_resolve_serial_ = items_serial_;
+}
+
 void Lsp::execute(const LspAction& a) {
     if (!front_ready() || a.command.empty()) return;
     Server* s = front_->server;
@@ -3200,7 +3341,7 @@ void Lsp::execute(const LspAction& a) {
 }
 
 bool Lsp::asking() const {
-    if (complete_id_ || hover_id_ || sig_id_ || def_id_ || refs_id_ || prepare_id_ || rename_id_ || format_id_ || actions_id_ || resolve_id_ ||
+    if (complete_id_ || item_resolve_id_ || hover_id_ || sig_id_ || def_id_ || refs_id_ || prepare_id_ || rename_id_ || format_id_ || actions_id_ || resolve_id_ ||
         place_id_ || highlight_id_ || outline_id_ || found_id_ || switch_id_ || hier_id_ || !counting_.empty() || !executing_.empty() ||
         !applies_.empty() || unopened_)
         return true;
@@ -3690,6 +3831,29 @@ u32 Lsp::poll() {
                         if (a.disabled.empty()) a.disabled = "the text changed meanwhile";
                 news |= kActions;
                 break;
+            case kInWatch:
+                for (RawWatch& w : m.watches) s->watches.push_back(std::move(w));
+                news |= kWatchers;
+                break;
+            case kInUnwatch:
+                for (const RawWatch& w : m.watches) std::erase_if(s->watches, [&](const RawWatch& x) { return x.id == w.id; });
+                news |= kWatchers;
+                break;
+            case kInItemResolve: {
+                if (m.id != item_resolve_id_) break;
+                item_resolve_id_ = 0;
+                if (item_resolve_serial_ != items_serial_ || item_resolve_at_ >= items_.size()) break;
+                CompletionItem& it = items_[item_resolve_at_];
+                if (it.detail.empty()) it.detail = std::move(m.text);
+                if (it.doc.empty())
+                    for (const InfoLine& l : m.lines) {
+                        if (it.doc.size() > 2000) break;
+                        if (!it.doc.empty()) it.doc += '\n';
+                        it.doc += l.text;
+                    }
+                news |= kCompletion;
+                break;
+            }
             case kInResolve:
                 if (m.id != resolve_id_ || !front_asked) break;
                 resolve_id_ = 0;

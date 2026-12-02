@@ -7,6 +7,9 @@
 // lsp.hpp). Nothing waits for a server, except formatting before a save,
 // which waits a moment at most.
 #include <algorithm>
+#include <thread>
+#include <mutex>
+#include <condition_variable>
 #include <array>
 #include <cctype>
 #include <cmath>
@@ -628,10 +631,13 @@ void App::sync_lsp() {
         a.action_lines.clear();
         ++lsp_marks_gen_;
     }
+    if (news & Lsp::kWatchers) lsp_files_watch();
     if ((news & Lsp::kCompletion) && a.comp_pending) {
         a.comp_pending = false;
         if (!filter_completions()) lsp_close(kPopCompletion);
         dirty_ = true;
+    } else if (news & Lsp::kCompletion) {
+        dirty_ = true;  // (an item's documentation filled in)
     }
     if ((news & Lsp::kHover) && a.hover_pending && lsp_.hover_offset() == a.hover_off) {
         a.hover_pending = false;
@@ -1669,6 +1675,11 @@ std::string App::completion_dump() {
     const std::vector<CompletionItem>& items = lsp_.completions();
     std::string out;
     for (const auto& s : a.shown) out += (out.empty() ? "" : " | ") + items[s.item].label + (items[s.item].detail.empty() ? "" : "  " + items[s.item].detail);
+    if (a.sel < a.shown.size() && !items[a.shown[a.sel].item].doc.empty()) {
+        std::string doc = items[a.shown[a.sel].item].doc;
+        std::replace(doc.begin(), doc.end(), '\n', ' ');
+        out += " || " + doc;
+    }
     return out;
 }
 
@@ -2417,7 +2428,9 @@ void App::lsp_layout(int w, int h, FrameDesc& fd) {
         int x, y;
         at_offset(a.comp_anchor, &x, &y);
         const Popup* list = place(a.comp_box, x - 2 * cw, y, false, &a.comp_rect, kFxCompletion);
-        // What the selected item is, beside the list.
+        // What the selected item is, beside the list (the server asked for
+        // the rest of it, where it said little).
+        lsp_.resolve_completion(a.shown[a.sel].item);
         const CompletionItem& sel = items[a.shown[a.sel].item];
         if (list && (!sel.doc.empty() || width_of(sel.detail) > detail_w)) {
             std::vector<Line> lines;
@@ -3032,6 +3045,81 @@ void App::cdb_done() {
         said.swap(cdb_->said);
     }
     for (const std::string& s : said) notify(s, 1);
+}
+
+// ---------------------------------------------------------------- files watched
+
+struct App::FilesUi {
+    std::mutex mu;
+    std::condition_variable_any cv;
+    std::vector<std::string> seed, dirs, trees;  // what the thread is to look at
+    std::vector<FileChange> out;                 // what it found
+    std::vector<std::string> seeded;             // (the main thread's: the roots asked for)
+    FileSnapshots snaps;                         // (the thread's own)
+    std::jthread worker;
+};
+
+void App::lsp_files_watch() {
+    if (!lsp_.watches_files()) return;
+    if (!files_) {
+        files_ = std::make_shared<FilesUi>();
+        FilesUi* f = files_.get();
+        f->worker = std::jthread([f](std::stop_token stop) {
+            static const std::vector<std::string> kSkip = {"node_modules", ".cache", "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache"};
+            while (!stop.stop_requested()) {
+                std::vector<std::string> seed, dirs, trees;
+                {
+                    std::unique_lock l(f->mu);
+                    f->cv.wait(l, stop, [&] { return !f->seed.empty() || !f->dirs.empty() || !f->trees.empty(); });
+                    if (stop.stop_requested()) return;
+                    seed.swap(f->seed);
+                    dirs.swap(f->dirs);
+                    trees.swap(f->trees);
+                }
+                for (const std::string& r : seed) f->snaps.seed(r, kSkip, 200'000, stop);
+                for (const std::string& t : trees)
+                    for (std::string& d : f->snaps.under(t))
+                        if (std::ranges::find(dirs, d) == dirs.end()) dirs.push_back(std::move(d));
+                std::vector<FileChange> found = f->snaps.look(dirs);
+                if (found.empty()) continue;
+                {
+                    std::lock_guard l(f->mu);
+                    for (FileChange& c : found) f->out.push_back(std::move(c));
+                }
+                post_wake(Wake::kLspFiles);
+            }
+        });
+    }
+    std::vector<std::string> roots = lsp_.watched_roots();
+    std::erase_if(roots, [&](const std::string& r) { return std::ranges::find(files_->seeded, r) != files_->seeded.end(); });
+    if (roots.empty()) return;
+    for (const std::string& r : roots) files_->seeded.push_back(r);
+    {
+        std::lock_guard l(files_->mu);
+        for (const std::string& r : roots) files_->seed.push_back(r);
+    }
+    files_->cv.notify_one();
+}
+
+void App::lsp_files_heard(const std::vector<std::string>& dirs, const std::vector<std::string>& trees) {
+    if (!files_ || (dirs.empty() && trees.empty())) return;
+    {
+        std::lock_guard l(files_->mu);
+        for (const std::string& d : dirs)
+            if (std::ranges::find(files_->dirs, d) == files_->dirs.end()) files_->dirs.push_back(d);
+        for (const std::string& d : trees) files_->trees.push_back(d);
+    }
+    files_->cv.notify_one();
+}
+
+void App::lsp_files_done() {
+    if (!files_) return;
+    std::vector<FileChange> found;
+    {
+        std::lock_guard l(files_->mu);
+        found.swap(files_->out);
+    }
+    if (!found.empty()) lsp_.files_changed(found);
 }
 
 // "Restart the language server": every server stopped, the ones that

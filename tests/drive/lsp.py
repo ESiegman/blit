@@ -355,7 +355,9 @@ def test_formatting_and_completion(t):
     t.check("a snippet completed: its stops, the first in three places", got(t, "key:%s;text:for_l;key:ctrl+space;lspwait;key:Return;snippetdump" % TEXT_END), "[4:6-4:7,4:13-4:14,4:22-4:23] 4:17-4:18 4:26-4:26")
     t.check("filled in at each stop", got(t, "key:%s;text:for_l;key:ctrl+space;lspwait;key:Return;text:j;key:Tab;text:10;key:Tab;text:go();lsptext" % TEXT_END), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   / for (j = 0; j < 10; ++j) {go()}")
     # One name offered from two modules to import: each row says which.
-    t.check("completions alike but for their module: the module beside each", got(t, "key:%s;text:kepler;key:ctrl+space;lspwait;compdump" % TEXT_END), "kepler_dv  orbit.kepler · Auto-import | kepler_dv  orbit.other · Auto-import")
+    t.check("completions alike but for their module: the module beside each", got(t, "key:%s;text:kepler;key:ctrl+space;lspwait;compdump" % TEXT_END).split(" || ")[0], "kepler_dv  orbit.kepler · Auto-import | kepler_dv  orbit.other · Auto-import")
+    # An item sent without its documentation: asked for when it is selected.
+    t.check("an item's documentation asked of the server when it is selected", got(t, "key:%s;text:delt;key:ctrl+space;lspwait;frame;lspwait;frame;compdump" % TEXT_END), "delta  double || Asked for: delta.")
     g, said = run(t, "key:alt+shift+F;lspwait;lsptext")
     t.check("Option+Shift+F formats the file", g + " / " + said, "int shared = 1; // ERROR / call(1, 2, 3); / WARN shared /  / blit: Formatted")
     t.check("one undo takes it back", got(t, "key:alt+shift+F;lspwait;key:cmd+Z;lsptext"), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   / ")
@@ -600,3 +602,24 @@ def test_restart_and_log(t):
     t.check("its log: started where and when, what it printed for people, the messages it logged", ("clangd.log" in got) and ("fake: indexing 3 files" in got) and ("[info] fake: ready" in got), True)
     got = " ;; ".join(t.once("lspwait;frame;command:Restart the language server;frame;lspwait;frame;messagewait:Language servers started again;lspdump", t.path("a.cpp"), env={"BLIT_CACHE_DIR": t.path("cache")}))
     t.check("restarted: said, and the file on a server again", ("messagewait:" not in got), True)
+
+
+def test_watched_files(t):
+    # A server that asks to hear of files changing on disk
+    # (workspace/didChangeWatchedFiles) is told of those its patterns
+    # match: made, changed, taken away, in a folder made and taken away.
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    log = t.path("heard.txt")
+    t.init(one("clangd", fake, "--watch", log))
+    t.write("w/.root", "")
+    t.write("w/a.cpp", "int main() {}\n")
+    W = t.path("w")
+    sh = lambda c: "lua:os.execute('%s');watchwait;wait:600" % c
+    t.once(";".join(["workdir:%s" % W, "lspwait", "frame", "wait:800",
+                     sh("echo x > %s/conf.toml" % W), sh("echo yy >> %s/conf.toml" % W), sh("echo x > %s/other.txt" % W),
+                     sh("mkdir %s/sub && echo k > %s/sub/keep.me && echo a > %s/sub/a.watched" % (W, W, W)),
+                     sh("echo b >> %s/sub/keep.me" % W), sh("rm -rf %s/sub" % W)]), W + "/a.cpp")
+    heard = open(log).read().split("\n") if os.path.exists(log) else []
+    t.check("made, changed, a folder's files made (keep.me: as it is made or taken away only), taken away with it", " | ".join(l for l in heard if l),
+            "1 conf.toml | 2 conf.toml | 1 sub/a.watched | 1 sub/keep.me | 3 sub/a.watched | 3 sub/keep.me")

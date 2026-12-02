@@ -1975,6 +1975,10 @@ void App::handle_event(const SDL_Event& e) {
                 cdb_done();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kLspFiles)) {  // files the servers watch changed
+                lsp_files_done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kSchematic)) {  // a netlist made, or a schematic painted
                 schematic_done();
                 break;

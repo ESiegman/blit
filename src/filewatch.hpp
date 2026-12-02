@@ -1,0 +1,48 @@
+#pragma once
+// Which files were made, changed or taken away, from the folders a watcher
+// (watch.hpp) says something changed in: each folder's entries as last
+// seen, compared with what is there now. For the language servers that ask
+// to hear of files changing (workspace/didChangeWatchedFiles).
+#include <map>
+#include <stop_token>
+#include <string>
+#include <vector>
+
+#include "common.hpp"
+
+namespace blit {
+
+struct FileChange {
+    enum Type : u8 { kCreated = 1, kChanged = 2, kDeleted = 3 };  // (the protocol's numbers)
+    std::string path;
+    Type type = kChanged;
+};
+
+class FileSnapshots {
+public:
+    // Every folder under root seen as it is now (not .git's, nor folders
+    // named in `skip`), at most `most` entries in all.
+    void seed(const std::string& root, const std::vector<std::string>& skip, size_t most, std::stop_token stop = {});
+    // What changed in these folders since they were last seen. A folder
+    // made is looked into (its files made); one taken away, its files as
+    // last seen taken away. A folder not seen before tells only the files
+    // in it changed since the snapshots began.
+    std::vector<FileChange> look(const std::vector<std::string>& dirs);
+    size_t folders() const { return dirs_.size(); }
+    // The folders seen under `dir` (with it), for a watcher that lost track there.
+    std::vector<std::string> under(const std::string& dir) const;
+
+private:
+    struct Stamp {
+        i64 mtime = 0, size = 0;
+        bool dir = false;
+    };
+    using Entries = std::map<std::string, Stamp>;
+    static bool read(const std::string& dir, Entries* out);
+    void look_one(const std::string& dir, std::vector<FileChange>* out, int depth);
+    void gone(const std::string& dir, std::vector<FileChange>* out);
+    std::map<std::string, Entries> dirs_;
+    i64 since_ = 0;  // (ns: when the first was seen)
+};
+
+}  // namespace blit

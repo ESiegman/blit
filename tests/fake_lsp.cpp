@@ -43,6 +43,11 @@
 // --configured FILE  add a line to FILE for each answer: "NAME = value"
 // --log         once initialized, a line on its error output and a
 //               window/logMessage, as servers log for people
+// --watch FILE  once initialized, ask to hear of files changing
+//               (client/registerCapability): *.toml and *.watched under its
+//               folder, and keep.me anywhere only as it is made or taken
+//               away; add a line to FILE for each one heard of: its type
+//               (1 made, 2 changed, 3 taken away) and its path under the folder
 //
 // It keeps every document it is sent. What it does with one:
 //   diagnostics  one for every ERROR, WARN, INFO and HINT in the text, plus a
@@ -53,6 +58,7 @@
 //                candidate (the first DECL) a related place, where the
 //                client takes those
 //   completion   a fixed vocabulary, replacing the word before the cursor
+//                (delta's documentation given only by completionItem/resolve)
 //   hover        a description of the word under the cursor (thirty rows of
 //                it for "tall")
 //   signature    one signature, for the call the cursor is in
@@ -126,6 +132,7 @@ long handled = 0;
 std::string source = "fake";
 std::string defs;  // --defs: "open" or "all"
 std::string opened_log;  // --opened
+std::string watch_log;   // --watch
 std::vector<std::string> sections;  // --section (none given: "fake.level")
 std::string configured_log;        // --configured
 
@@ -441,7 +448,9 @@ void completion(Value id, Value params) {
         char sort[16];
         std::snprintf(sort, sizeof sort, "%05d", order);
         r += ",\"sortText\":\"" + std::string(sort) + "\"";
-        r += ",\"documentation\":{\"kind\":\"markdown\",\"value\":\"About **" + label + "**.\"}";
+        // (delta's documentation only when asked for: completionItem/resolve)
+        if (label == "delta") r += R"(,"data":{"word":"delta"})";
+        else r += ",\"documentation\":{\"kind\":\"markdown\",\"value\":\"About **" + label + "**.\"}";
         if (label == "for_loop") {
             r += R"(,"insertTextFormat":2,"insertText":"for (${1:i} = 0; ${1:i} < ${2:n}; ++${1:i}) {$0}")";
         } else {
@@ -1298,6 +1307,7 @@ int main(int argc, char** argv) {
         else if (a == "--name" && i + 1 < argc) source = argv[++i];
         else if (a == "--log") log_lines = true;
         else if (a == "--opened" && i + 1 < argc) opened_log = argv[++i];
+        else if (a == "--watch" && i + 1 < argc) watch_log = argv[++i];
         else if (a == "--section" && i + 1 < argc) sections.push_back(argv[++i]);
         else if (a == "--configured" && i + 1 < argc) configured_log = argv[++i];
     }
@@ -1320,7 +1330,7 @@ int main(int argc, char** argv) {
             root_path = path_of(std::string(params["rootUri"].str()));
             std::string caps = std::string(R"({"capabilities":{"positionEncoding":")") + (utf16 ? "utf-16" : "utf-8") +
                                R"(","textDocumentSync":{"openClose":true,"change":)" + std::to_string(sync_kind) +
-                               R"(,"save":true},"completionProvider":{"triggerCharacters":[".",">",":"]},"hoverProvider":true,)"
+                               R"(,"save":true},"completionProvider":{"triggerCharacters":[".",">",":"],"resolveProvider":true},"hoverProvider":true,)"
                                R"("signatureHelpProvider":{"triggerCharacters":["(",","]},"definitionProvider":true,)"
                                R"("referencesProvider":true,"renameProvider":)" +
                                (prepare ? R"({"prepareProvider":true})" : "true") +
@@ -1334,6 +1344,23 @@ int main(int argc, char** argv) {
             if (pull) caps += std::string(R"(,"diagnosticProvider":{"interFileDependencies":false,"workspaceDiagnostics":)") + (workspace ? "true" : "false") + "}";
             caps += "}}";
             reply(id, caps);
+        } else if (method == "initialized" && !watch_log.empty()) {
+            std::string base;
+            json::quote(base, "file://" + root_path);
+            send(R"({"jsonrpc":"2.0","id":9002,"method":"client/registerCapability","params":{"registrations":[{"id":"w1","method":"workspace/didChangeWatchedFiles",)"
+                 R"("registerOptions":{"watchers":[{"globPattern":{"baseUri":)" + base + R"(,"pattern":"**/*.{toml,watched}"}},)"
+                 R"({"globPattern":"**/keep.me","kind":5}]}}]}})");
+            continue;
+        } else if (method == "workspace/didChangeWatchedFiles") {
+            if (FILE* f = std::fopen(watch_log.c_str(), "a")) {
+                for (Value ch : params["changes"]) {
+                    std::string p = path_of(std::string(ch["uri"].str()));
+                    if (p.starts_with(root_path + "/")) p = p.substr(root_path.size() + 1);
+                    std::fprintf(f, "%d %s\n", static_cast<int>(ch["type"].integer()), p.c_str());
+                }
+                std::fclose(f);
+            }
+            continue;
         } else if (method == "initialized" && log_lines) {
             std::fprintf(stderr, "fake: indexing 3 files\n");
             std::fflush(stderr);
@@ -1404,6 +1431,14 @@ int main(int argc, char** argv) {
         } else if (method == "textDocument/didSave") {
         } else if (method == "textDocument/completion") {
             completion(id, params);
+        } else if (method == "completionItem/resolve") {  // the item back, its documentation filled in
+            std::string r = "{\"label\":";
+            json::quote(r, params["label"].str());
+            r += ",\"detail\":";
+            json::quote(r, params["detail"].str());
+            r += ",\"documentation\":{\"kind\":\"markdown\",\"value\":\"Asked for: **";
+            r += std::string(params["data"]["word"].str()) + "**.\"}}";
+            reply(id, r);
         } else if (method == "textDocument/hover") {
             hover(id, params);
         } else if (method == "textDocument/signatureHelp") {

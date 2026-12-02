@@ -676,6 +676,7 @@ void App::watch_take() {
     if (heard.dirs.empty() && heard.trees.empty()) return;
     const std::string cache = root + "/.cache";
     bool files = false, shown = false;
+    std::vector<std::string> lsp_dirs, lsp_trees;  // (for the servers that watch files)
     for (std::vector<std::string>* list : {&heard.dirs, &heard.trees}) {
         const bool tree = list == &heard.trees;
         for (std::string dir : *list) {
@@ -695,12 +696,14 @@ void App::watch_take() {
                 continue;
             }
             if (in_git_dir(dir, root)) continue;  // (git's own: what it says may have changed)
+            (tree ? lsp_trees : lsp_dirs).push_back(dir);
             FileTree::Node* node = s.tree.find(dir);
             if (!node || !node->dir || !node->loaded) continue;
             if (tree) s.tree.refresh_under(node);
             else s.tree.refresh(node);
         }
     }
+    lsp_files_heard(lsp_dirs, lsp_trees);
     if (!files && !shown) return;
     if (files && !watch_due_ns_) watch_due_ns_ = now_ns() + 300'000'000ull;
     ++watch_events_;

@@ -31,6 +31,7 @@
 #include <utility>
 #include <vector>
 
+#include "filewatch.hpp"
 #include "config.hpp"
 #include "editor.hpp"
 
@@ -82,6 +83,9 @@ struct CompletionItem {
         std::string text;
     };
     std::vector<Extra> extra;  // edits elsewhere, such as an import to add
+    // The item as the server sent it, to ask it for the rest
+    // (completionItem/resolve) when it says little; empty once asked.
+    std::string resolve;
 };
 
 // One line of text for a popup.
@@ -223,6 +227,7 @@ public:
         kHierarchy = 524288,  // a call or type hierarchy's items (see hierarchy_list())
         kCounts = 1048576,    // how many references places have (see take_counts())
         kProgress = 2097152,  // what a server says it is busy with changed (see progress_of())
+        kWatchers = 4194304,  // a server asked to hear of files changing, or stopped asking (see watches_files())
     };
     // The levels of a hierarchy asked for under an item.
     enum HierKind : u8 { kCallsIn, kCallsOut, kSupertypes, kSubtypes };
@@ -315,6 +320,13 @@ public:
     // ---- the document in front
 
     bool attached() const;  // a server for it (or, after release(), the one it had)
+    // Some server on this machine asked to hear of files changing
+    // (workspace/didChangeWatchedFiles), and the folders it works in.
+    bool watches_files() const;
+    std::vector<std::string> watched_roots() const;
+    // Files made, changed or taken away on disk: told to each server whose
+    // patterns they match.
+    void files_changed(const std::vector<FileChange>& changes);
     bool idle() const;      // that server, with no document in front
     bool ready() const;
     bool diagnosed() const;  // its server's diagnostics are in for its text as it is now (the tests' diagwait)
@@ -389,6 +401,10 @@ public:
     // The actions for the bytes lo..hi, with the problems there.
     void code_actions(u64 lo, u64 hi);
     void resolve_action(const LspAction& a);  // its edit filled in: arrives as kActions
+    // The rest of completions()[i] (its documentation, its detail), asked of
+    // the server once, when it is selected: arrives as kCompletion with the
+    // same completions_serial().
+    void resolve_completion(size_t i);
     void execute(const LspAction& a);         // its command run (whatever it changes comes as kApplyEdit)
     // Inlay hints for some lines of a document (they come as kHints), and
     // the semantic tokens of a whole one (kTokens).
@@ -564,6 +580,9 @@ private:
     // resolved were asked at: edits that arrive about a text changed since
     // are not used (their places are the old text's).
     i64 rename_version_ = 0, actions_version_ = 0, resolve_version_ = 0;
+    u32 item_resolve_id_ = 0;
+    size_t item_resolve_at_ = 0;
+    u64 item_resolve_serial_ = 0;
     std::string rename_text_, rename_error_;
     LspWorkspaceEdit rename_edit_;
     std::vector<ByteEdit> format_edits_;
