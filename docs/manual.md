@@ -1823,6 +1823,14 @@ machine, opening the file says so, once for the language: "No language
 server for C++: clangd is not installed on this Mac (lsp.servers in
 Settings)"; turning those servers off there says nothing more.
 
+**Restart the language server** (in the command palette) stops every
+server and starts the open files' servers again, trying once more any
+that would not start, for a server that has lost its way, one just
+installed, or a setting a server reads only when it starts. **Show the language server's log** opens what the front
+file's server wrote to its error output and the messages it sent to be
+logged, kept in blit's cache folder (`lsp/clangd.log`) and started afresh
+each time the server starts.
+
 ![clangd: a completion list, a problem underlined, inlay hints and colours from the server](media/lsp.png)
 
 - **Problems** get a wavy underline in the colour of their kind (error,
@@ -1837,7 +1845,8 @@ Settings)"; turning those servers off there says nothing more.
 - **clangd without a compile command.** When a C or C++ source clangd has
   isn't in the `compile_commands.json` clangd would find (beside it, in a
   folder above, in a build folder, or the one `.clangd` names), or there
-  is none, blit says so once, since clangd then guesses the file's flags. The Problems tab of the
+  is none, blit says so once, since clangd then guesses the file's flags.
+- **Every file's problems.** The Problems tab of the
   [side panel](#side-panel) lists every file's, and F8 / Shift+F8 go
   through them. What the server relates to a problem (its
   `relatedInformation`: clangd's notes, such as the candidate a call did
@@ -5039,8 +5048,11 @@ lists, under Language servers), with its include folders, defines and
 `--top`, or else the `.sv` and `.v` files beside the file in front. The
 top is the list's, else the module of the file in front, else the one
 yosys finds. yosys runs with `read_slang` where it has that front end,
-and otherwise with its own `read_verilog -sv`, which reads less of
-SystemVerilog (blit says so once). Then it runs `hierarchy`, `proc` and
+keeping each module as its own (`--keep-hierarchy`), and otherwise with
+its own `read_verilog -sv`, which reads less of SystemVerilog (blit says
+so once). yosys-slang keeps no names for an enum's values; a state
+machine's states are then named from the source's `typedef enum` that
+the state signal is declared with. Then it runs `hierarchy`, `proc` and
 `opt`, and blit reads the netlist. Where yosys isn't installed, blit says
 so, with Install where it can install it.
 
