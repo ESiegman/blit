@@ -5,6 +5,8 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <thread>
 
 #include "app.hpp"
 #include "buildscan.hpp"
@@ -13,19 +15,58 @@
 #include "fsio.hpp"
 #include "json.hpp"
 #include "lsp.hpp"
+#include "remote.hpp"
+#include "wake.hpp"
 
 namespace blit {
+
+// A row of the design hierarchy as shown.
+struct HdlHierRow {
+    u32 depth = 0;
+    std::string name, module;  // u_cnt, counter (a generate block: g[0], "")
+    std::string path;          // top.u_cnt, as slang-server names it
+    HdlPlace at;
+    bool open = false;
+    bool leaf = false;         // known to have nothing under it
+    bool tried = false;        // (a top: its level asked for as the box opened)
+};
 
 struct App::HdlUi {
     std::map<std::string, u64> list_ids;  // each list's problems' heading, by its path
     // The working folder's file list, as last read, and each list's change time then.
-    std::string root, list;
+    std::string root, list, want;
     std::vector<std::pair<std::string, i64>> stamps;
     std::shared_ptr<const FileList> fl;
     i64 root_stamp = -1;
     // The hierarchy index, and each source's change time when it was made.
     std::shared_ptr<const HdlIndex> index;
     std::vector<std::pair<std::string, i64>> index_stamps;
+    // "Show the design hierarchy": its rows as shown, each instance's level
+    // made when it is opened (from slang-server's elaborated scopes where it
+    // runs for the file, else from the index).
+    using Row = HdlHierRow;
+    std::vector<Row> rows;
+    std::shared_ptr<const HdlIndex> rows_ix;
+    bool slang = false;   // its levels slang-server's
+    int asking = -1;      // the row whose level slang-server is asked for
+    // Another machine's design (its working folder ssh://host/...): the file
+    // list and the sources read there on a worker, their texts kept; what
+    // waited for them run once they have come.
+    struct Far {
+        std::string root;  // the folder it is of
+        std::string list;  // its list (ssh://host/...), "" none
+        std::shared_ptr<const FileList> fl;  // its paths as this machine names them (ssh://host/...)
+        std::shared_ptr<const HdlIndex> index;
+        std::shared_ptr<const std::map<std::string, std::string>> texts;  // each source's text, by path
+        std::vector<std::pair<std::string, i64>> stamps;  // (each source's time there)
+        std::string why;   // why it could not be read
+        u64 at_ns = 0;     // when it was last read
+    };
+    std::mutex mu;
+    Far far;                // (under mu: as the worker last left it)
+    bool far_busy = false;  // (main thread) a worker reading it
+    std::vector<std::function<void()>> far_then;
+    std::jthread far_worker;
 };
 
 namespace {
@@ -51,12 +92,27 @@ FileListIo local_io() {
 bool is_file_list_path(std::string_view path) { return path.ends_with(".f") || path.ends_with("/verible.filelist") || path == "verible.filelist"; }
 
 void App::hdl_list_check(const std::string& path) {
-    if (!is_file_list_path(path) || is_remote(path)) return;
+    if (!is_file_list_path(path)) return;
     if (!hdl_) hdl_ = std::make_shared<HdlUi>();
     const std::string full = full_path(path);
+    if (is_remote(full)) {  // (another machine's: read there with its design, if it is that design's list)
+        hdl_far(full.substr(0, full.rfind('/')), [this, full] {
+            std::shared_ptr<const FileList> fl;
+            {
+                std::lock_guard l(hdl_->mu);
+                if (hdl_->far.list == full) fl = hdl_->far.fl;
+            }
+            if (fl) hdl_list_problems(full, *fl);
+        }, true);
+        return;
+    }
+    hdl_list_problems(full, filelist_read(full, local_io()));
+}
+
+// A list's problems in the Problems tab, under its name (those it had gone).
+void App::hdl_list_problems(const std::string& full, const FileList& fl) {
     u64& id = hdl_->list_ids[full];
     if (!id) id = next_doc_id_++;
-    const FileList fl = filelist_read(full, local_io());
     std::vector<BuildProblem> found;
     for (const FileListProblem& p : fl.problems) {
         BuildProblem b;
@@ -72,25 +128,45 @@ void App::hdl_list_check(const std::string& path) {
     build_crashes(id, "File list " + full.substr(slash == std::string::npos ? 0 : slash + 1), std::move(found));
 }
 
-// The working folder's file list (filelist_candidates: files.f, rtl.f, ...),
-// read again when it or a list it includes has changed; null when there is
-// none (or the folder is another machine's: not yet).
+// The working folder's file list: the one blit.opt.hdl.filelist names (a
+// path, or a name in the working folder), else the likely one there
+// (filelist_candidates: files.f, rtl.f, ...); read again when it or a list
+// it includes has changed; null when there is none. Another machine's is
+// read on a worker (hdl_far): null until it has come.
 std::shared_ptr<const FileList> App::hdl_project_list(std::string* path) {
     const std::string* root = panel_root();
-    if (!root || is_remote(*root)) return nullptr;
+    if (!root) return nullptr;
     if (!hdl_) hdl_ = std::make_shared<HdlUi>();
     HdlUi& h = *hdl_;
+    if (is_remote(*root)) {
+        hdl_far(*root);
+        std::lock_guard l(h.mu);
+        if (h.far.root != *root) return nullptr;
+        if (path) *path = h.far.list;
+        return h.far.fl;
+    }
     const i64 rs = stamp_of(*root);
-    bool fresh = h.root == *root && h.root_stamp == rs;
+    bool fresh = h.root == *root && h.root_stamp == rs && h.want == cfg_.hdl_filelist;
     for (const auto& [p, st] : h.stamps) fresh = fresh && stamp_of(p) == st;
     if (!fresh) {
-        h.root = *root, h.root_stamp = rs, h.list.clear(), h.fl = nullptr, h.stamps.clear();
-        std::vector<std::string> names;
-        for (const FsEntry& e : fs_list(*root))
-            if (!e.dir) names.push_back(e.name);
-        const std::vector<std::string> lists = filelist_candidates(names, {});
-        if (!lists.empty()) {
-            h.list = *root + "/" + lists[0];
+        h.root = *root, h.root_stamp = rs, h.want = cfg_.hdl_filelist, h.list.clear(), h.fl = nullptr, h.stamps.clear();
+        std::string found;
+        if (!h.want.empty()) {  // (the one named: a path, ~/..., or a name in the working folder)
+            std::string want = h.want;
+            if (const char* home = SDL_getenv("HOME"); want.starts_with("~/") && home) want = home + want.substr(1);
+            if (want[0] != '/') want = *root + "/" + want;
+            if (fs_kind(want) == 1) found = want;
+            else notify("blit.opt.hdl.filelist names " + h.want + ", which is not there", 1);
+        }
+        if (found.empty()) {
+            std::vector<std::string> names;
+            for (const FsEntry& e : fs_list(*root))
+                if (!e.dir) names.push_back(e.name);
+            const std::vector<std::string> lists = filelist_candidates(names, {});
+            if (!lists.empty()) found = *root + "/" + lists[0];
+        }
+        if (!found.empty()) {
+            h.list = found;
             auto fl = std::make_shared<FileList>(filelist_read(h.list, local_io()));
             for (const std::string& l : fl->lists) h.stamps.push_back({l, stamp_of(l)});
             h.fl = std::move(fl);
@@ -98,6 +174,198 @@ std::shared_ptr<const FileList> App::hdl_project_list(std::string* path) {
     }
     if (path) *path = h.list;
     return h.fl;
+}
+
+namespace {
+
+bool hdl_source_name(std::string_view n) { return n.ends_with(".sv") || n.ends_with(".v") || n.ends_with(".svh") || n.ends_with(".vh"); }
+
+}  // namespace
+
+// Another machine's design (`root`, ssh://host/...): its list and sources
+// read there on a worker, again when it was last read more than a second
+// ago; the texts of its files open here taken as they are in their tabs.
+// `then` runs once it has come (now, if it is fresh). False while it is
+// still to come.
+bool App::hdl_far(const std::string& root, std::function<void()> then, bool again) {
+    if (!hdl_) hdl_ = std::make_shared<HdlUi>();
+    HdlUi& h = *hdl_;
+    bool have = false;
+    u64 at = 0;
+    {
+        std::lock_guard l(h.mu);
+        have = h.far.root == root && (h.far.index || !h.far.why.empty());
+        at = h.far.at_ns;
+    }
+    if (have && then && !h.far_busy && !again) then();
+    else if (then) h.far_then.push_back(std::move(then));
+    if (h.far_busy || (have && !again && SDL_GetTicksNS() - at < 1'000'000'000)) return have;
+    // (the texts of its sources open here: as they are in their tabs)
+    std::map<std::string, std::string> open;
+    for (Doc* d : open_docs())
+        if (!d->loading && d->ed.path.starts_with(root) && hdl_source_name(d->ed.path)) open[d->ed.path] = d->ed.buf.text(0, d->ed.buf.size());
+    std::string want = cfg_.hdl_filelist;
+    std::string front;
+    if (pane_ && pane_->doc && is_remote(pane_->doc->ed.path)) front = pane_->doc->ed.path;
+    HdlUi::Far had;
+    {
+        std::lock_guard l(h.mu);
+        if (h.far.root == root) had = h.far;
+    }
+    h.far_busy = true;
+    std::shared_ptr<HdlUi> keep = hdl_;
+    h.far_worker = std::jthread([keep, root, want, front, open = std::move(open), had = std::move(had)](std::stop_token stop) mutable {
+        HdlUi::Far f;
+        f.root = root;
+        f.at_ns = SDL_GetTicksNS();
+        std::string host, there_root;
+        split_remote(root, &host, &there_root);
+        const std::string prefix = remote_prefix(host);
+        std::string there;
+        std::shared_ptr<Remote> r;
+        for (int waited = 0; !r && waited < 30000 && !stop.stop_requested(); waited += 200) r = remote_for(root, &there, 200);
+        if (!r) {
+            f.why = remote_error(root);
+        } else {
+            FileListIo io;
+            io.read = [&](const std::string& p, std::string* t) { return r->read(p, 16u << 20, t) == 0; };
+            io.exists = [&](const std::string& p, bool dir) {
+                RemoteStat st;
+                return r->stat(p, &st) && st.kind == (dir ? 2 : 1);
+            };
+            io.env = [](const std::string&) { return std::string(); };
+            // (its list: the one named, else the likely one in the folder)
+            std::string list;
+            if (!want.empty()) {
+                std::string w = want;
+                if (w.starts_with("~/")) w = r->home() + w.substr(1);
+                if (w[0] != '/') w = there + "/" + w;
+                if (io.exists(w, false)) list = w;
+            }
+            std::vector<RemoteEntry> entries;
+            if (list.empty() && r->list(there, &entries)) {
+                std::vector<std::string> names;
+                for (const RemoteEntry& e : entries)
+                    if (!e.dir) names.push_back(e.name);
+                const std::vector<std::string> lists = filelist_candidates(names, {});
+                if (!lists.empty()) list = there + "/" + lists[0];
+            }
+            std::vector<std::string> files;  // (there)
+            if (!list.empty()) {
+                FileList fl = filelist_read(list, io);
+                files = fl.files;
+                auto mark = [&](std::vector<std::string>& v) {
+                    for (std::string& x : v) x = prefix + x;
+                };
+                mark(fl.files), mark(fl.incdirs), mark(fl.libdirs), mark(fl.libfiles), mark(fl.lists);
+                for (FileListProblem& pr : fl.problems) {
+                    pr.list = prefix + pr.list;
+                    if (const size_t at = pr.message.find(": /"); at != std::string::npos) pr.message.insert(at + 2, prefix);  // ("no such file: ssh://host/...")
+                }
+                f.list = prefix + list;
+                f.fl = std::make_shared<const FileList>(std::move(fl));
+            } else {  // (no list: the sources beside the file in front, else in the folder)
+                std::string dir = there;
+                if (std::string fh, ft; !front.empty() && split_remote(front, &fh, &ft) && fh == host) dir = ft.substr(0, ft.rfind('/'));
+                std::vector<RemoteEntry> in;
+                if (r->list(dir, &in))
+                    for (const RemoteEntry& e : in)
+                        if (!e.dir && hdl_source_name(e.name)) files.push_back(dir + "/" + e.name);
+            }
+            // (each source's time there: those unchanged since the last reading kept)
+            bool same = had.index && had.texts && had.stamps.size() == files.size();
+            for (const std::string& x : files) {
+                RemoteStat st;
+                const i64 t = r->stat(x, &st) ? st.modified_ns : 0;
+                f.stamps.push_back({prefix + x, t});
+            }
+            for (size_t i = 0; same && i < files.size(); ++i) same = had.stamps[i] == f.stamps[i];
+            for (const auto& [p, text] : open) same = same && had.texts->contains(p) && had.texts->at(p) == text;
+            if (same) {
+                f.index = had.index, f.texts = had.texts;
+            } else {
+                auto texts = std::make_shared<std::map<std::string, std::string>>();
+                std::vector<std::pair<std::string, std::string>> all;
+                for (const std::string& x : files) {
+                    if (stop.stop_requested()) return;
+                    std::string text;
+                    if (const auto it = open.find(prefix + x); it != open.end()) text = it->second;
+                    else if (r->read(x, 16u << 20, &text) != 0) continue;
+                    all.push_back({prefix + x, text});
+                    (*texts)[prefix + x] = std::move(text);
+                }
+                f.index = std::make_shared<const HdlIndex>(hdl_index(all));
+                f.texts = std::move(texts);
+            }
+        }
+        {
+            std::lock_guard l(keep->mu);
+            keep->far = std::move(f);
+        }
+        post_wake(Wake::kHdl);
+    });
+    return have;
+}
+
+// (Wake::kHdl) another machine's design has been read: what waited for it.
+void App::hdl_far_done() {
+    if (!hdl_) return;
+    HdlUi& h = *hdl_;
+    h.far_busy = false;
+    std::string why;
+    {
+        std::lock_guard l(h.mu);
+        why = h.far.why;
+    }
+    if (!why.empty() && !h.far_then.empty()) notify(why, 1);
+    std::vector<std::function<void()>> then = std::exchange(h.far_then, {});
+    if (why.empty())
+        for (auto& f : then) f();
+    dirty_ = true;
+}
+
+bool App::hdl_far_busy() const { return hdl_ && hdl_->far_busy; }
+
+// A source's text: as it is in its tab, else as another machine's design
+// last read it, else from the disk here.
+bool App::hdl_text(const std::string& file, std::string* text) {
+    for (Doc* d : open_docs())
+        if (!d->loading && (d->ed.path == file || full_path(d->ed.path) == file)) return *text = d->ed.buf.text(0, d->ed.buf.size()), true;
+    if (is_remote(file)) {
+        if (!hdl_) return false;
+        std::lock_guard l(hdl_->mu);
+        if (!hdl_->far.texts) return false;
+        const auto it = hdl_->far.texts->find(file);
+        if (it == hdl_->far.texts->end()) return false;
+        *text = it->second;
+        return true;
+    }
+    return fs_read(file, text, 16u << 20);
+}
+
+std::vector<std::string> App::hdl_far_files() {
+    std::vector<std::string> out;
+    if (!hdl_) return out;
+    std::lock_guard l(hdl_->mu);
+    if (hdl_->far.texts)
+        for (const auto& [f, t] : *hdl_->far.texts) out.push_back(f);
+    return out;
+}
+
+// What waits for another machine's design: true (and `then` kept for when
+// it has come, which is said) when the design in front is another
+// machine's and is still to come.
+bool App::hdl_wait_far(std::function<void()> then) {
+    const std::string* root = panel_root();
+    std::string r = root && is_remote(*root) ? *root : std::string();
+    if (r.empty() && pane_ && pane_->doc && is_remote(pane_->doc->ed.path)) r = pane_->doc->ed.path.substr(0, pane_->doc->ed.path.rfind('/'));
+    if (r.empty()) return false;
+    if (hdl_far(r)) return false;
+    hdl_far(r, std::move(then));
+    std::string host, there;
+    split_remote(r, &host, &there);
+    notify("Reading the design on " + host + "\xE2\x80\xA6");
+    return true;
 }
 
 // A server's command with what the project's file list says, where the
@@ -110,7 +378,7 @@ void App::hdl_server_args(LspServer* s) {
         if (w.starts_with("--file_list_path")) return;  // (set by its settings)
     std::string list;
     const std::shared_ptr<const FileList> fl = hdl_project_list(&list);
-    if (!fl) return;
+    if (!fl || is_remote(list)) return;  // (another machine's list: its servers there find their own)
     if (s->name == "slang-server") {  // (the list flat, as a .f slang reads, given with slang.setBuildFile once it is up)
         std::string text;
         for (const std::string& d : fl->incdirs) text += "+incdir+" + d + "\n";
@@ -145,6 +413,16 @@ void App::hdl_server_args(LspServer* s) {
 std::shared_ptr<const HdlIndex> App::hdl_index_now() {
     if (!hdl_) hdl_ = std::make_shared<HdlUi>();
     HdlUi& h = *hdl_;
+    {  // (another machine's design: as last read there, read again on a worker if it is not fresh)
+        const std::string* root = panel_root();
+        std::string r = root && is_remote(*root) ? *root : std::string();
+        if (r.empty() && pane_ && pane_->doc && is_remote(pane_->doc->ed.path)) r = pane_->doc->ed.path.substr(0, pane_->doc->ed.path.rfind('/'));
+        if (!r.empty()) {
+            hdl_far(r);
+            std::lock_guard l(h.mu);
+            return h.far.root == r ? h.far.index : nullptr;
+        }
+    }
     std::vector<std::string> files;
     if (const std::shared_ptr<const FileList> fl = hdl_project_list(); fl && !fl->files.empty()) {
         files = fl->files;
@@ -179,20 +457,180 @@ std::shared_ptr<const HdlIndex> App::hdl_index_now() {
     return h.index;
 }
 
+namespace {
+
+std::string hier_text(const HdlHierRow& r) {
+    std::string t(2 * std::min<u32>(r.depth, 16), ' ');
+    t += r.open ? "\xE2\x96\xBE " : r.leaf ? "  " : "\xE2\x96\xB8 ";  // ▾ open, ▸ not yet
+    t += r.name;
+    if (!r.module.empty() && r.module != r.name) t += " : " + r.module;
+    return t;
+}
+
+// The level under a row, from the index: its module's instances (in their generate blocks).
+std::vector<HdlHierRow> index_level(const HdlIndex& ix, const HdlHierRow& r) {
+    std::vector<HdlHierRow> out;
+    const auto m = ix.modules.find(r.module);
+    if (m == ix.modules.end()) return out;
+    for (const HdlInstance& in : m->second.instances) {
+        HdlHierRow c;
+        c.depth = r.depth + 1;
+        c.name = (in.scope.empty() ? "" : in.scope + ".") + in.name;
+        c.module = in.module;
+        c.path = r.path + "." + c.name;
+        c.at = in.at;
+        const auto sub = ix.modules.find(in.module);
+        c.leaf = sub == ix.modules.end() || sub->second.instances.empty() || in.module == r.module;
+        out.push_back(std::move(c));
+    }
+    return out;
+}
+
+// The level under a row, from slang-server's slang.getScope answer: its
+// instances, and its generate blocks (an array's elements each a row, g[0]).
+std::vector<HdlHierRow> slang_level(json::Value list, const HdlHierRow& r) {
+    std::vector<HdlHierRow> out;
+    auto place = [](json::Value loc) {
+        HdlPlace at;
+        at.file = Lsp::uri_path(loc["uri"].str());
+        at.line = static_cast<u32>(loc["range"]["start"]["line"].integer()) + 1;
+        at.col = static_cast<u32>(loc["range"]["start"]["character"].integer()) + 1;
+        return at;
+    };
+    for (json::Value x : list) {
+        const std::string kind(x["kind"].str()), name(x["instName"].str());
+        auto add = [&](const std::string& shown, json::Value item, bool leaf) {
+            HdlHierRow c;
+            c.depth = r.depth + 1;
+            c.name = shown;
+            c.module = std::string(item["declName"].str());
+            c.path = r.path + "." + shown;
+            c.at = place(item["instLoc"]);
+            c.leaf = leaf;
+            out.push_back(std::move(c));
+        };
+        if (kind == "Instance") {
+            add(name, x, !x["hasChildren"].boolean(true));
+        } else if (kind == "Scope") {
+            add(name, x, false);
+        } else if (kind == "ScopeArray") {
+            for (json::Value e : x["children"]) add(name + std::string(e["instName"].str()), e, false);
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
 void App::hdl_hierarchy() {
+    if (hdl_wait_far([this] { hdl_hierarchy(); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
     if (!ix || ix->modules.empty()) return notify("No Verilog modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
-    const std::vector<HdlRow> rows = hdl_tree(*ix);
-    std::vector<std::string> items;
-    for (const HdlRow& r : rows) items.push_back(std::string(r.depth * 2, ' ') + r.name + (r.name == r.module ? std::string() : " : " + r.module));
-    find_choose_item("Design hierarchy", std::move(items), [this, rows](int i) {
-        if (i < 0 || static_cast<size_t>(i) >= rows.size()) return;
-        const HdlPlace& at = rows[static_cast<size_t>(i)].at;
-        go_to_place(at.file, at.line, at.col);
+    HdlUi& h = *hdl_;
+    h.rows.clear();
+    h.rows_ix = ix;
+    h.asking = -1;
+    h.slang = false;
+    // (slang-server, where it runs for the file in front: the levels are its
+    // elaborated ones, generate loops' blocks each a row; each top's first
+    // level asked for in turn)
+    for (const auto& [name, server] : lsp_.commands())
+        if (name == "slang.getScope") h.slang = true;
+    for (const std::string& t : ix->tops) {
+        HdlUi::Row r;
+        r.name = r.module = r.path = t;
+        r.at = ix->modules.at(t).at;
+        h.rows.push_back(r);
+        if (h.slang) continue;
+        std::vector<HdlUi::Row> under = index_level(*ix, r);
+        h.rows.back().open = !under.empty(), h.rows.back().leaf = under.empty();  // (each top's first level shown)
+        h.rows.insert(h.rows.end(), under.begin(), under.end());
+    }
+    find_choose_item("Design hierarchy", hdl_hier_texts(), [this](int i) {
+        if (!hdl_ || i < 0 || static_cast<size_t>(i) >= hdl_->rows.size()) return;
+        const HdlPlace at = hdl_->rows[static_cast<size_t>(i)].at;
+        if (!at.file.empty()) go_to_place(at.file, at.line, at.col);
     });
+    find_on_side([this](int i, bool right) { return hdl_hier_side(i, right); });
+    if (h.slang) hdl_hier_tops();
+}
+
+// (slang-server's levels: the next top not yet opened, asked for; each
+// answer asks for the one after it)
+void App::hdl_hier_tops() {
+    if (!hdl_ || !find_open_) return;
+    for (size_t i = 0; i < hdl_->rows.size(); ++i)
+        if (hdl_->rows[i].depth == 0 && !hdl_->rows[i].open && !hdl_->rows[i].leaf && !hdl_->rows[i].tried) {
+            hdl_->rows[i].tried = true;
+            hdl_hier_side(static_cast<int>(i), true);
+            return;
+        }
+}
+
+std::vector<std::string> App::hdl_hier_texts() {
+    std::vector<std::string> out;
+    for (const HdlUi::Row& r : hdl_->rows) out.push_back(hier_text(r));
+    return out;
+}
+
+// Right on a row: its level made (asked of slang-server, or read from the
+// index); Left: an open one closed, else the choice to the row it is under.
+bool App::hdl_hier_side(int index, bool right) {
+    if (!hdl_ || index < 0 || static_cast<size_t>(index) >= hdl_->rows.size()) return false;
+    HdlUi& h = *hdl_;
+    const size_t i = static_cast<size_t>(index);
+    HdlUi::Row& r = h.rows[i];
+    auto put = [this](size_t at, std::vector<HdlUi::Row> under) {
+        HdlUi& hh = *hdl_;
+        if (at >= hh.rows.size()) return;
+        hh.rows[at].open = !under.empty();
+        hh.rows[at].leaf = under.empty();
+        hh.rows.insert(hh.rows.begin() + static_cast<std::ptrdiff_t>(at + 1), under.begin(), under.end());
+        if (find_open_) find_set_rows(hdl_hier_texts(), at);
+    };
+    if (right) {
+        if (r.open || r.leaf || h.asking >= 0) return true;
+        r.tried = true;
+        const HdlUi::Row asked = r;
+        std::string args = "[";
+        json::quote(args, r.path);
+        args += "]";
+        if (h.slang && lsp_ask_command("slang.getScope", args, [this, i, asked, put](const std::string& result, bool failed) {
+                if (!hdl_) return;
+                hdl_->asking = -1;
+                if (i >= hdl_->rows.size() || hdl_->rows[i].path != asked.path || hdl_->rows[i].open) return;
+                json::Doc d;
+                std::vector<HdlUi::Row> under;
+                if (!failed && d.parse(result) && d.root().is_array()) under = slang_level(d.root(), asked);
+                else if (hdl_->rows_ix) under = index_level(*hdl_->rows_ix, asked);  // (slang-server could not say: what the sources' text says)
+                put(i, std::move(under));
+                hdl_hier_tops();
+            })) {
+            h.asking = static_cast<int>(i);
+            return true;
+        }
+        if (h.rows_ix) put(i, index_level(*h.rows_ix, r));
+        hdl_hier_tops();
+        return true;
+    }
+    if (r.open) {
+        size_t end = i + 1;
+        while (end < h.rows.size() && h.rows[end].depth > r.depth) ++end;
+        h.rows.erase(h.rows.begin() + static_cast<std::ptrdiff_t>(i + 1), h.rows.begin() + static_cast<std::ptrdiff_t>(end));
+        r.open = false;
+        find_set_rows(hdl_hier_texts(), i);
+        return true;
+    }
+    for (size_t k = i; k-- > 0;)
+        if (h.rows[k].depth < r.depth) {
+            find_set_rows(hdl_hier_texts(), k);
+            break;
+        }
+    return true;
 }
 
 void App::hdl_go_path(const std::string& path) {
+    if (hdl_wait_far([this, path] { hdl_go_path(path); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
     HdlPlace at;
     std::string what;

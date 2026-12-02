@@ -225,6 +225,7 @@ bool App::hdl_name_here(std::string* module, std::string* name) {
 }
 
 void App::hdl_wave_add_here() {
+    if (hdl_wait_far([this] { hdl_wave_add_here(); })) return;
     std::string module, name;
     if (hdl_name_here(&module, &name)) hdl_wave_add(module, name);
 }
@@ -238,7 +239,7 @@ void App::hdl_drivers(const std::string& module, const std::string& name) {
     if (!ix || mit == ix->modules.end()) return notify("No module " + module + " in the sources", 1);
     const HdlModule& m = mit->second;
     std::string text;
-    if (!fs_read(m.at.file, &text)) return notify("Could not read " + m.at.file, 1);
+    if (!hdl_text(m.at.file, &text)) return notify("Could not read " + m.at.file, 1);
     u32 end_line = ~0u;
     module_at(*ix, m.at.file, m.at.line, &end_line);
     const auto decl = m.signals.find(name);
@@ -249,7 +250,7 @@ void App::hdl_drivers(const std::string& module, const std::string& name) {
         const auto ps = pm->second.signals.find(port);
         if (ps == pm->second.signals.end()) return false;
         std::string t;
-        if (!fs_read(ps->second.file, &t)) return false;
+        if (!hdl_text(ps->second.file, &t)) return false;
         size_t at = 0;
         for (u32 l = 1; l < ps->second.line && at != std::string::npos; ++l) at = t.find('\n', at) == std::string::npos ? std::string::npos : t.find('\n', at) + 1;
         if (at == std::string::npos) return false;
@@ -341,12 +342,14 @@ void App::hdl_drivers(const std::string& module, const std::string& name) {
 }
 
 void App::hdl_drivers_here() {
+    if (hdl_wait_far([this] { hdl_drivers_here(); })) return;
     std::string module, name;
     if (hdl_name_here(&module, &name)) hdl_drivers(module, name);
 }
 
 // gD in a wave tab: the signal's drivers and loads, by its path in the dump.
 void App::hdl_drivers_path(const std::string& path) {
+    if (hdl_wait_far([this, path] { hdl_drivers_path(path); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
     HdlPlace at;
     std::string what;
@@ -440,6 +443,30 @@ void App::hdl_wave_marks(FrameDesc& fd) {
         }
         g.notes = notes;
     }
+}
+
+bool App::hdl_wave_bits(const std::string& module, const std::string& signal, std::string* bits, u64* key) {
+    Pane* wp = nullptr;
+    size_t wt = 0;
+    WaveView* v = hdl_wave(&wp, &wt);
+    if (!v) return false;
+    const u64 wdoc = wp->docs[wt]->id;
+    *key = WaveTabs::change_key(*v) * 31 + wdoc;
+    if (!hdlw_) hdlw_ = std::make_shared<HdlWaves>();
+    const u64 now = SDL_GetTicksNS();
+    if (!hdlw_->ix || now - hdlw_->ix_ns > 1'000'000'000) hdlw_->ix = hdl_index_now(), hdlw_->ix_ns = now;
+    if (!hdlw_->ix) return false;
+    const HdlWaveMap* map = hdl_wave_map(*v, wdoc, hdlw_->ix);
+    if (!map) return false;
+    *key = *key * 31 + map->vars;
+    const auto mod = map->of.find(module);
+    if (mod == map->of.end() || mod->second.empty()) return false;
+    const std::map<std::string, u32>* sigs = &mod->second.begin()->second;
+    const i64 chosen = WaveTabs::chosen_var(*v);
+    if (chosen >= 0 && static_cast<size_t>(chosen) < map->var_at.size() && map->var_at[static_cast<size_t>(chosen)].first == module)
+        if (const auto it = mod->second.find(map->var_at[static_cast<size_t>(chosen)].second); it != mod->second.end()) sigs = &it->second;
+    const auto s = sigs->find(signal);
+    return s != sigs->end() && WaveTabs::bits_at_cursor(*v, s->second, bits);
 }
 
 // (The tests: the values after the lines of the file in front, as last drawn.)

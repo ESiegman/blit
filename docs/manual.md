@@ -2112,10 +2112,18 @@ packages, classes, functions, tasks, `always`, `initial` and named
 `begin : label` blocks, generate blocks and instances (by their instance
 names). Blocks of words fold as braces do: `module`…`endmodule`,
 `begin`…`end`, `case`…`endcase`, `fork`…`join`, `function`…`endfunction`
-and the like. `%` on either word goes to the other.
+and the like. `%` on either word goes to the other, and with the cursor
+in one, both words are marked as a bracket and its pair are. In Vim,
+`aB` and `iB` take the block of such words around the cursor (`case`
+to `endcase`, `begin` to `end`) where it is nearer in than the braces
+around it: `iB` takes the lines inside whole when the words are on lines
+of their own (a `begin : label`'s label stays with it), and a count the
+block around that.
 
-**Verilog file lists.** A project's file list (`files.f`, `rtl.f`,
-`sources.f`, `filelist.f`, else any `.f` in the working folder) is read
+**Verilog file lists.** A project's file list (the one
+`blit.opt.hdl.filelist` names, a path or a name in the working folder such
+as `"lists/sim.f"`; else `files.f`, `rtl.f`, `sources.f`, `filelist.f`, or
+any other `.f` in the working folder) is read
 as simulators read one: sources, `+incdir+`, `-I`, `+define+`, `-D`, `-y`,
 `-v`, `+libext+`, `--top`, nested `-f` (paths from the first list's
 folder) and `-F` (from its own), `$VAR` and comments. verible is handed
@@ -2128,7 +2136,11 @@ list's. In a list, `gf` on a word opens what it names
 (`+incdir+rtl/inc` names its folder, `-F sub.f` the list). A file or
 folder a list names that isn't there, a list that includes itself, and a
 switch without its value are problems, under "File list" and the list's
-name, found as the list is opened and each time it is saved.
+name, found as the list is opened and each time it is saved. Another
+machine's list (a working folder there, `ssh://host/...`) is read there,
+with its design's sources, so that the hierarchy, the path map and the
+schematic work on its design as they do here; its servers there are not
+handed it (slang-server and verible find a list there themselves).
 
 In init.lua a built-in server can be changed or switched off, and a server
 for any other language described. That language is named in
@@ -5149,7 +5161,10 @@ so once). yosys-slang keeps no names for an enum's values; a state
 machine's states are then named from the source's `typedef enum` that
 the state signal is declared with. Then it runs `hierarchy`, `proc` and
 `opt`, and blit reads the netlist. Where yosys isn't installed, blit says
-so, with Install where it can install it.
+so, with Install where it can install it. Another machine's design
+(the working folder or the file in front there) is read there first,
+which blit says, and yosys runs there, on that machine's paths; `gd`
+goes to its sources there.
 
 The tab shows one module, left to right:
 - its inputs at the left edge and its outputs at the right;
@@ -5205,7 +5220,13 @@ back from its outputs.
 **Show the design hierarchy** lists the design from each top (a module
 no other instantiates) down through its instances, `instance : module`,
 read from the sources' text (the file list's, else the files beside the
-one in front, open tabs as they are). Enter goes to the instance. The same
+one in front, open tabs as they are), as a tree in the find box: each
+top's first level open, **Right** on an instance making its level (▸ not
+made yet, ▾ open), **Left** closing an open one or going to the row it
+is under. Where slang-server runs for the file in front, the levels are
+its elaborated ones (`slang.getScope`): a generate loop's blocks each a
+row (`g[0]`, `g[1]`, ...), as the text alone cannot give them. Enter goes
+to the instance. The same
 index is the **path map**: in a wave tab, `gd` on a signal goes to where
 the sources declare it, whatever wrote the dump (`top.u_rx.state`,
 Verilator's `TOP.top…`, Vivado's `top/u_rx/state_reg[1]`, Quartus's
@@ -5223,7 +5244,8 @@ on show, else the first open):
   a signal in a wave tab, list each line of its module that names it:
   first the lines that drive it (`q <=`, `q =`, `assign q`, a part of it,
   an instance's output wired to it), then those that read it. Enter goes
-  to the line.
+  to the line. A type's name (`state_t`) or an enum's value (`IDLE`) is
+  said to be one, not taken for a signal.
 - After each line on show of a module's source, the values at the wave
   cursor of the signals the line names, muted (`odd = 1, n = 1`), for
   the instance the row chosen in the waves is of (else the module's first
@@ -5238,7 +5260,10 @@ to the reset state is drawn as where it starts. Each transition is
 labelled with its condition on the inputs, a comparison yosys made shown
 as written in the source (`n == 3'd7`), and a state staying where it is
 isn't drawn. `j` and `k` choose a state, and Enter or `gd` goes to its
-`case` item in the source.
+`case` item in the source. With a wave tab open whose dump has the state
+signal, the state the machine is in at the wave cursor is the one lit,
+following the cursor (for the instance the row chosen there is of, else
+the first). `g w` adds the state signal to the waves and chooses it.
 
 ## Waves
 

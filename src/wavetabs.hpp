@@ -124,6 +124,7 @@ public:
     static i64 chosen_var(const WaveView& v);
     static u64 change_key(const WaveView& v);
     static bool value_at_cursor(const WaveView& v, u32 var, std::string* out);
+    static bool bits_at_cursor(const WaveView& v, u32 var, std::string* out);  // (its bits, most significant first: "01", "0x")
 
     // (The tests and the benchmarks.)
     std::string dump(WaveView& v, std::string_view what);

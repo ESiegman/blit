@@ -444,6 +444,7 @@ struct Parser {
             return;
         }
         if (key == "python.interpreter") return text(key, v, &c.python_interpreter);
+        if (key == "hdl.filelist") return text(key, v, &c.hdl_filelist);
         if (key == "wave.source_values") {
             if (!as_bool(v, &c.wave_source_values)) warn(std::string(key) + " should be true or false");
             return;
@@ -872,6 +873,7 @@ const Getter kGetters[] = {
     BLIT_GET("debug.inline_values", flag(c.debug_inline_values)),
     BLIT_GET("wave.source_values", flag(c.wave_source_values)),
     BLIT_GET("python.interpreter", str(c.python_interpreter)),
+    BLIT_GET("hdl.filelist", str(c.hdl_filelist)),
     BLIT_GET("panel.open", flag(c.panel_open)),
     BLIT_GET("panel.width", num(c.panel_width)),
     BLIT_GET("scroll.lines", num(c.scroll_lines)),

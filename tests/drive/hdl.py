@@ -38,6 +38,57 @@ def test_list_problems(t):
     t.check("saved without them: its problems gone", "no such file" in got.split(" ;; ")[-1], False)
 
 
+DEFS_TOP = '`include "defs.svh"\n' + """module counter (input logic clk, input logic rst, input logic en, output logic [`WIDTH-1:0] q);
+    always_ff @(posedge clk) if (rst) q <= '0; else if (en) q <= q + 1'b1;
+endmodule
+
+module top (input logic clk, input logic rst, input logic go, output logic [`WIDTH-1:0] n, output logic [`WIDTH-1:0] m);
+`ifdef WITH_SPARE
+    counter u_spare (.clk(clk), .rst(rst), .en(1'b1), .q(m));
+`else
+    assign m = '0;
+`endif
+    counter u_cnt (.clk(clk), .rst(rst), .en(go), .q(n));
+endmodule
+"""
+
+
+def test_list_for_the_tools(t):
+    # The list's include folders and defines reach yosys: the schematic of a
+    # design that needs both (`WIDTH from an included file, an instance
+    # under an `ifdef the list defines).
+    import shutil
+    if not shutil.which("yosys"):
+        t.skip("yosys is not installed here")
+    t.write("d/rtl/top.sv", DEFS_TOP)
+    t.write("d/rtl/inc/defs.svh", "`define WIDTH 6\n")
+    t.write("d/files.f", "+incdir+rtl/inc\n+define+WITH_SPARE\nrtl/top.sv\n")
+    t.init(INIT)
+    p = t.path("d")
+    got = run(t, "workdir:%s;command:Show the schematic;schematicwait;frame;schematicwait;schematicdump" % p, p + "/rtl/top.sv", cwd=p)
+    t.check("the included file's width (6) and the defined instance (u_spare)", "out n n (n:6" in got and "sub counter u_spare" in got, True)
+
+
+def test_list_named_in_init(t):
+    # blit.opt.hdl.filelist names the list (here one in a folder of its own),
+    # in place of the files.f the folder has.
+    t.write("n/a.sv", "module a; b u_b(); endmodule\nmodule b; endmodule\n")
+    t.write("n/other.sv", "module other; endmodule\n")
+    t.write("n/files.f", "other.sv\n")
+    t.write("n/lists/design.f", "-F ../files_a.f\n")
+    t.write("n/files_a.f", "a.sv\n")
+    p = t.path("n")
+    t.init(INIT)
+    got = run(t, "workdir:%s;command:Show the design hierarchy;frame;finddump" % p, p + "/a.sv", cwd=p)
+    t.check("without the setting: files.f", got.split(" ;; ")[-1], "pick [] 1 : >  other")
+    t.init(INIT + 'blit.opt.hdl.filelist = "lists/design.f"\n')
+    got = run(t, "workdir:%s;command:Show the design hierarchy;frame;finddump" % p, p + "/a.sv", cwd=p)
+    t.check("with it: the list it names, and the lists that one includes", got.split(" ;; ")[-1], "pick [] 2 : >\u25be a     u_b : b")
+    t.init(INIT + 'blit.opt.hdl.filelist = "nope.f"\n')
+    got = run(t, "workdir:%s;command:Show the design hierarchy;frame;messagewait:nope.f" % p, p + "/a.sv", cwd=p)
+    t.check("a list that is not there: said", "messagewait:" not in got, True)
+
+
 def test_gf_in_a_list(t):
     p = project(t)
     got = run(t, "workdir:%s;frame;vim:gf;frame;tabsdump" % p, p + "/files.f", cwd=p)
@@ -117,6 +168,53 @@ def test_state_machine(t):
 
 
 
+# A dump of UART's state machine: IDLE, then START at 10 ns, BITS at 20 ns.
+VCD_UART = """$timescale 1ns $end
+$scope module uart_rx $end
+$var wire 1 ! clk $end
+$var wire 1 " rst $end
+$var wire 1 # rx $end
+$var wire 2 $ state [1:0] $end
+$upscope $end
+$enddefinitions $end
+#0
+0!
+1"
+1#
+b0 $
+#5
+1!
+0"
+0#
+#10
+0!
+b1 $
+#15
+1!
+#20
+0!
+b10 $
+#25
+1!
+"""
+
+
+def test_state_machine_and_the_waves(t):
+    import shutil
+    if not shutil.which("yosys"):
+        t.skip("yosys is not installed here")
+    t.write("u/uart_rx.sv", UART)
+    t.write("u/files.f", "uart_rx.sv\n")
+    t.write("u/sim.vcd", VCD_UART)
+    t.init(INIT)
+    p = t.path("u")
+    fsm = "workdir:%s;key:cmd+\\;open:%s/sim.vcd;frame;wavewait;key:cmd+alt+Left;command:Show the state machines;schematicwait;frame;schematicwait;" % (p, p)
+    got = run(t, fsm + "frame;schematicdump;key:cmd+alt+Right;key:j;key:j;key:j;key:n;frame;key:cmd+alt+Left;frame;schematicwait;schematicdump;key:cmd+alt+Right;key:n;frame;key:cmd+alt+Left;frame;schematicwait;schematicdump", p + "/uart_rx.sv", cwd=p)
+    states = re.findall(r"\| state (\w+)", got)
+    t.check("the state lit follows the wave cursor: IDLE at 0, START at 10 ns, BITS at 20 ns", states, ["IDLE", "START", "BITS"])
+    got = run(t, fsm + "key:g;key:w;frame;wavedump", p + "/uart_rx.sv", cwd=p)
+    t.check("g w: the state signal chosen in the waves", ">uart_rx.state[1:0]" in got.split(" ;; sim.vcd")[-1], True)
+
 def test_gate_cone(t):
     import shutil
     if not shutil.which("yosys"):
@@ -175,6 +273,19 @@ def test_hierarchy_and_paths(t):
     t.check("a dump's path (Verilator's TOP first) to the declaration: q in counter", "Ln 1, Col" in got.split(" ;; ")[-1] and "top.sv" in got, True)
     got = run(t, "workdir:%s;hdlpath:uart_rx/state_reg[1];frame;statusdump" % p, p + "/top.sv", cwd=p)
     t.check("Vivado's name for a register (state_reg[1]): the enum-typed state", "Ln 3, Col 13" in got.split(" ;; ")[-1], True)
+
+
+def test_hierarchy_level_by_level(t):
+    t.write("h/top.sv", "module leaf; endmodule\nmodule mid; leaf u_a(); leaf u_b(); endmodule\nmodule top; mid u_mid(); endmodule\n")
+    t.write("h/files.f", "top.sv\n")
+    t.init(INIT)
+    p = t.path("h")
+    got = run(t, "workdir:%s;command:Show the design hierarchy;frame;finddump;key:Down;key:Right;frame;finddump;key:Left;frame;finddump;key:Right;key:Down;key:Left;frame;finddump" % p, p + "/top.sv", cwd=p)
+    picks = [l for l in got.split(" ;; ") if l.startswith("pick")]
+    t.check("a top's first level shown, an instance with more under it marked", picks[0] if picks else "", "pick [] 2 : >\u25be top   \u25b8 u_mid : mid")
+    t.check("Right: its level made", picks[1] if len(picks) > 1 else "", "pick [] 4 : \u25be top >  \u25be u_mid : mid       u_a : leaf       u_b : leaf")
+    t.check("Left: closed again", picks[2] if len(picks) > 2 else "", "pick [] 2 : \u25be top >  \u25b8 u_mid : mid")
+    t.check("Left on a row under another: to that one", picks[3] if len(picks) > 3 else "", "pick [] 4 : \u25be top >  \u25be u_mid : mid       u_a : leaf       u_b : leaf")
 
 
 # A dump of TOP's design as a simulator writes it: u_cnt's ports the same
@@ -330,6 +441,39 @@ b101 %
 #20
 0!
 """
+
+
+def test_another_machines_design(t):
+    # A design on another machine (tests/fake-ssh.sh: "box" is here, its
+    # paths ssh://box/...): its list and sources read there, the hierarchy,
+    # the path map from its waves, drivers and loads, the values at the wave
+    # cursor, and its schematic made by the yosys there.
+    import os
+    import shutil
+    t.write("far/top.sv", TOP)
+    t.write("far/files.f", "top.sv\n")
+    t.write("far/sim.vcd", VCD)
+    t.write("home/.keep", "")
+    t.init(INIT)
+    env = {"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("home")}
+    p = "ssh://box" + t.path("far")
+    def far(script, **kw):
+        return run(t, "workdir:%s;remotewait;frame;%s" % (p, script), p + "/top.sv", env=env, **kw)
+    got = far("command:Show the design hierarchy;settle;frame;finddump")
+    t.check("the hierarchy, from the list there", got.split(" ;; ")[-1], "pick [] 2 : >\u25be top     u_cnt : counter")
+    t.check("said while it is read", "blit: Reading the design on box\u2026" in got, True)
+    got = far("vim:7G0f[h;command:Show the drivers and loads of the signal at the cursor;settle;frame;finddump;key:Return;frame;statusdump")
+    t.check("drivers and loads of n there", "pick [] 2 : >drives  6: counter #(.W(4)) u_cnt (.clk(clk), .rst(rst), .en(go), .q(n)); reads   7: assign odd = n[0];" in got, True)
+    t.check("Enter: there, at the driver", "box top.sv" in got.split(" ;; ")[-1] and "Ln 6, Col 63" in got.split(" ;; ")[-1], True)
+    got = far("key:cmd+\\;open:%s/sim.vcd;frame;wavewait;remotewait;wavewait;key:j;key:n;key:cmd+alt+Left;settle;frame;frame;hdlvalues" % p)
+    t.check("its dump's values after its lines", got.split(" ;; ")[-1].endswith("7: odd = 0, n = 0"), True)
+    if shutil.which("yosys"):
+        got = far("command:Show the schematic;settle;schematicwait;frame;schematicwait;schematicdump;key:l;key:l;schematicwait;key:g;key:d;settle;frame;statusdump")
+        t.check("its schematic, made by the yosys there", "sub counter" in got and "u_cnt (clk en rst -> q:4)" in got, True)
+        t.check("gd from it: the source there", "box top.sv" in got.split(" ;; ")[-1], True)
+    t.write("far/files.f", "top.sv\ngone.sv\n")
+    got = run(t, "workdir:%s;remotewait;frame;problemswait:no such file;problemsdump" % p, p + "/files.f", env=env)
+    t.check("its list's problems, read there", "no such file: ssh://box@/far/gone.sv" in got, True)
 
 
 def test_two_instances(t):

@@ -1885,6 +1885,17 @@ bool WaveTabs::value_at_cursor(const WaveView& v, u32 var, std::string* out) {
     return true;
 }
 
+bool WaveTabs::bits_at_cursor(const WaveView& v, u32 var, std::string* out) {
+    std::shared_lock lock(v.wave->mu, std::try_to_lock);
+    if (!lock.owns_lock() || var >= v.wave->vars.size()) return false;
+    const Lane& lane = v.wave->lanes[v.wave->vars[var].lane];
+    WaveFormat f;
+    f.radix = WaveRadix::kBinary;
+    out->clear();
+    wave_value(lane, lane.at(v.cursor), f, out);
+    return true;
+}
+
 bool WaveTabs::shown(const WaveView& v) {
     return v.started || !v.open_error.empty() || !v.fetch_error->empty() || (v.now.done && !v.now.error.empty() && v.wave->vars.empty());
 }

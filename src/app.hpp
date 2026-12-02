@@ -439,7 +439,17 @@ private:
     // A command lists it from each top; a hierarchical name (a wave's
     // signal, gd there) goes to the place that declares it.
     std::shared_ptr<const HdlIndex> hdl_index_now();
+    bool hdl_far(const std::string& root, std::function<void()> then = {}, bool again = false);  // another machine's design read (false: still to come; again: read once more first)
+    void hdl_list_problems(const std::string& list, const struct FileList& fl);
+    void hdl_far_done();                                                     // (Wake::kHdl)
+    bool hdl_far_busy() const;
+    bool hdl_wait_far(std::function<void()> then);  // (true: the design is another machine's, still to come; then run once it has)
+    bool hdl_text(const std::string& file, std::string* text);
+    std::vector<std::string> hdl_far_files();  // another machine's design's sources, as last read  // a source's text: its tab's, another machine's as read, else the disk's
     void hdl_hierarchy();
+    std::vector<std::string> hdl_hier_texts();
+    bool hdl_hier_side(int index, bool right);
+    void hdl_hier_tops();
     void hdl_go_path(const std::string& path);
     void hdl_server_args(LspServer* s);
     // The path map between the sources and the waves (apphdlwave.cpp): a
@@ -457,6 +467,11 @@ private:
     void hdl_drivers_here();
     void hdl_drivers_path(const std::string& path);
     void hdl_wave_marks(FrameDesc& fd);
+    // A module's signal at the wave cursor, its bits (the instance the row
+    // chosen there is of, else the first): false with no wave tab or no such
+    // signal in it. *key changes when the cursor, the row chosen or what is read does.
+    bool hdl_wave_bits(const std::string& module, const std::string& signal, std::string* bits, u64* key);
+    void schematic_wave_follow();  // (each frame) a state machine on show lit at the state the waves' cursor is in
     std::string hdl_wave_marks_dump();
     // A Verilog design's schematic (appschematic.cpp): yosys makes its
     // netlist from the project's file list (or the file's folder) on a
@@ -770,6 +785,7 @@ private:
     void lens_run(size_t i);  // the notes' i-th piece, as clicked (tests: lensclick:I)
     bool client_command(const std::string& command, u32 server);  // slang.quickPick and the like, carried out here
     void lsp_run_command();
+    bool lsp_ask_command(const std::string& name, const std::string& args, std::function<void(const std::string& result, bool failed)> then);
     void command_answer(const std::string& name, const std::string& result, bool failed, bool utf16);  // (utf16: the columns of the places it names)
     std::string lens_dump();
     bool lens_waiting() const;

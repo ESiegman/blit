@@ -421,6 +421,7 @@ struct App::Assist {
     bool actions_pending = false, resolving = false;
     std::string command_asked;  // the name of a command run for its answer (Run a language server command…), until it comes
     u32 command_server = 0;     // the server it was run by
+    std::function<void(const std::string& result, bool failed)> command_then;  // (one run by blit itself: its answer to that)
     u64 actions_doc = 0;
     // Lines of the document in front with a problem the server can fix.
     u64 marks_doc = ~0ull, marks_gen = ~0ull;
@@ -933,7 +934,8 @@ void App::sync_lsp() {
     // A command run for its answer: the places it names, else what it says.
     if ((news & Lsp::kCommand) && !a.command_asked.empty()) {
         const std::string name = std::exchange(a.command_asked, {});
-        command_answer(name, lsp_.command_result(), lsp_.command_failed(), lsp_.counts_utf16(a.command_server));
+        if (auto then = std::exchange(a.command_then, {})) then(lsp_.command_result(), lsp_.command_failed());
+        else command_answer(name, lsp_.command_result(), lsp_.command_failed(), lsp_.counts_utf16(a.command_server));
     }
 
     // A server asks for an edit to be made (a command's).
@@ -3421,9 +3423,29 @@ void App::lsp_run_command() {
             cmd += R"(,"arguments":)" + args + "}";
             assist_->command_asked = name;
             assist_->command_server = server;
+            assist_->command_then = {};
             lsp_.run_command(cmd, server);
         });
     });
+}
+
+// A command one of the file's servers runs (slang-server's slang.getScope),
+// run by blit for its answer, which goes to `then` (on the main thread).
+// False if none of them runs it, or one is still being answered.
+bool App::lsp_ask_command(const std::string& name, const std::string& args, std::function<void(const std::string& result, bool failed)> then) {
+    if (!assist_ || !assist_->command_asked.empty()) return false;
+    for (const auto& [n, server] : lsp_.commands()) {
+        if (n != name) continue;
+        std::string cmd = R"({"command":)";
+        json::quote(cmd, name);
+        cmd += R"(,"arguments":)" + args + "}";
+        assist_->command_asked = name;
+        assist_->command_server = server;
+        assist_->command_then = std::move(then);
+        lsp_.run_command(cmd, server);
+        return true;
+    }
+    return false;
 }
 
 // A command's answer: the places it names, to choose from (one: gone to),

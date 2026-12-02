@@ -50,6 +50,7 @@ enum class Wake : Sint32 {
     kSchematic = 89,    // yosys has made a netlist, or a schematic has been painted
     kCdb = 90,          // whether a C or C++ file has a compile command has been looked at
     kLspFiles = 91,     // files the language servers watch have been made, changed or taken away
+    kHdl = 92,          // another machine's Verilog design (its file list and sources) has been read
     kBench = 99,        // a benchmark's timer
 };
 

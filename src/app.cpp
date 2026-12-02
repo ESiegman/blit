@@ -796,7 +796,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (remote) remote_load(*pane_->docs[at], false);  // (the scripts hear of it when it is here)
     else if (script_) script_opened(pane_->doc->id, pane_->doc->disk_stamp == 0);  // (BufReadPost or BufNewFile, and FileType, at the next tick)
     if (pane_->doc->nb && !restoring_) md_open();  // (a notebook: drawn beside its script)
-    if (!remote && is_file_list_path(p)) hdl_list_check(p);  // (a Verilog file list: what it names that is not there, as problems)
+    if (is_file_list_path(p)) hdl_list_check(p);  // (a Verilog file list: what it names that is not there, as problems; another machine's read there)
     return true;
 }
 
@@ -1592,6 +1592,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (script_) script_layout(w, h, fd);  // marks, boxes and messages of the scripts'
     prof_marks(fd);  // inline performance labels (after a server's and the scripts' notes)
     hdl_wave_marks(fd);  // the values at a wave tab's cursor, after the design's lines that name them
+    schematic_wave_follow();
     debug_marks(fd);  // and where the program being debugged has stopped
     panel_menu_layout(w, h, fd);
     if (find_open_) find_layout(w, h, fd);
@@ -1978,6 +1979,10 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kLspFiles)) {  // files the servers watch changed
                 lsp_files_done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kHdl)) {  // another machine's design read
+                hdl_far_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kSchematic)) {  // a netlist made, or a schematic painted
@@ -2636,6 +2641,7 @@ std::vector<std::string> App::busy_now() const {
     add(py_busy(), "python");
     add(project_busy(), "project");
     add(prof_busy(), "profile");
+    add(hdl_far_busy(), "design there");
     add(probes_busy(), "probes");
     add(flash_busy(), "flash");
     add(firmware_busy(), "firmware");

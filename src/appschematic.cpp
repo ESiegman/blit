@@ -50,6 +50,7 @@ struct SchView {
     bool fsm_mode = false;
     std::vector<Fsm> fsms;
     int fsm = -1, state = -1;
+    u64 wave_key = 0;  // (the wave tab's, when the state at its cursor was last looked at)
     // (the gate view, v: yosys's synth of the same sources, made once; the
     // module shown as a cone back from `roots`, `cone` its cells)
     bool gate = false;
@@ -103,14 +104,19 @@ std::string module_of_text(const std::string& text) {
 void App::schematic_open(bool fsm) {
     if (!schui_) schui_ = std::make_shared<SchUi>();
     // The sources: the project's file list, else this file's folder's.
+    if (hdl_wait_far([this, fsm] { schematic_open(fsm); })) return;  // (another machine's design: once it has been read)
     auto v = std::make_shared<SchView>();
     std::string list;
     const std::shared_ptr<const FileList> fl = hdl_project_list(&list);
     const std::string here = full_path(pane_->doc->ed.path);
-    if (is_remote(here)) return notify("A schematic of another machine's design is not made yet", 1);
+    const std::string* proot = panel_root();
     if (fl && !fl->files.empty()) {
         v->root = list.substr(0, list.rfind('/'));
         v->files = fl->files, v->incdirs = fl->incdirs, v->defines = fl->defines, v->top = fl->top;
+    } else if (is_remote(here) || (proot && is_remote(*proot))) {  // (another machine's, with no list: the sources read there)
+        v->files = hdl_far_files();
+        v->root = is_remote(here) ? here.substr(0, here.rfind('/')) : *proot;
+        if (v->files.empty()) return notify("No Verilog or SystemVerilog files in " + v->root + ", and no file list (files.f) in the working folder", 1);
     } else {
         const std::string dir = here.empty() ? (panel_root() ? *panel_root() : default_workdir()) : here.substr(0, here.rfind('/'));
         v->root = dir;
@@ -158,14 +164,22 @@ void App::schematic_make(u64 id, const SchView& v, int mode) {
     if (top.empty() && v.nl)  // (the gate view: the top the RTL view's yosys found)
         for (const NlModule& m : v.nl->modules)
             if (m.top) top = m.name;
-    const std::vector<std::string> files = v.files, incdirs = v.incdirs, defines = v.defines;
+    std::vector<std::string> files = v.files, incdirs = v.incdirs, defines = v.defines;
     const bool fsm = mode == 1, gate = mode == 2;
-    schui_->threads.emplace_back([keep, id, root, top, files, incdirs, defines, fsm, gate](std::stop_token stop) {
+    // (another machine's design: yosys run there, on the paths as that machine names them)
+    std::string host, there_root = root;
+    if (split_remote(root, &host, &there_root)) {
+        for (std::vector<std::string>* list : {&files, &incdirs})
+            for (std::string& f : *list)
+                if (std::string h, t; split_remote(f, &h, &t)) f = t;
+    }
+    schui_->threads.emplace_back([keep, id, root = there_root, host, top, files, incdirs, defines, fsm, gate](std::stop_token stop) {
         SchUi::Done r;
         r.doc = id;
         r.gate = gate;
         auto run = [&](const std::vector<std::string>& argv, std::string* out, std::string* err) {
             EngineSpec spec;
+            spec.host = host;
             spec.argv = argv;
             spec.cwd = root;
             spec.timeout_ms = 300'000;
@@ -189,7 +203,7 @@ void App::schematic_make(u64 id, const SchView& v, int mode) {
         int slang = -1;
         {
             std::lock_guard l(keep->mu);
-            if (const auto it = keep->slang.find(""); it != keep->slang.end()) slang = it->second;
+            if (const auto it = keep->slang.find(host); it != keep->slang.end()) slang = it->second;
         }
         if (slang < 0) {
             std::string out, err;
@@ -197,12 +211,12 @@ void App::schematic_make(u64 id, const SchView& v, int mode) {
             // even that back: asked without it, the command's own help is what tells)
             const EngineExit ex = run({"yosys", "-p", "help read_slang"}, &out, &err);
             if (!ex.started || (ex.code == 127)) {
-                r.why = not_installed("yosys", {});
+                r.why = not_installed("yosys", host);
             } else {
                 const std::string said = out + err;
                 slang = ex.code == 0 && said.find("No such command") == std::string::npos ? 1 : 0;  // ("No such command or cell type: read_slang")
                 std::lock_guard l(keep->mu);
-                keep->slang[""] = slang;
+                keep->slang[host] = slang;
             }
         }
         if (r.why.empty()) {
@@ -228,8 +242,8 @@ void App::schematic_make(u64 id, const SchView& v, int mode) {
             std::string out, err;
             const EngineExit ex = run({"yosys", "-q", "-p", script}, &out, &err);
             if (!ex.started) {
-                r.why = !ex.error.empty() ? ex.error : not_installed("yosys", {});
-                if (ex.error.find("not installed") == std::string::npos && ex.error.find("No such file") != std::string::npos) r.why = not_installed("yosys", {});
+                r.why = !ex.error.empty() ? ex.error : not_installed("yosys", host);
+                if (ex.error.find("not installed") == std::string::npos && ex.error.find("No such file") != std::string::npos) r.why = not_installed("yosys", host);
             } else if (ex.code != 0) {
                 // (yosys's first ERROR line says why)
                 std::string said = err + out;
@@ -253,6 +267,28 @@ void App::schematic_make(u64 id, const SchView& v, int mode) {
 
 namespace {
 
+// A source file as the netlist names it (yosys's src: as it was handed the
+// file, or from where it ran), as this machine names it: another machine's
+// design's with its ssh://host before it.
+std::string src_path(const SchView& v, const std::string& file) {
+    if (file.empty()) return file;
+    if (file[0] != '/') return v.root + "/" + file;
+    std::string host, there;
+    if (split_remote(v.root, &host, &there)) return remote_prefix(host) + file;
+    return file;
+}
+
+// The source's name of a module yosys names: its $paramod\counter\W=... is
+// counter, \uart_rx is uart_rx.
+std::string source_module(std::string module) {
+    if (module.starts_with("$paramod")) {
+        const size_t a = module.find('\\'), b = a == std::string::npos ? a : module.find('\\', a + 1);
+        if (a != std::string::npos) module = module.substr(a + 1, b == std::string::npos ? std::string::npos : b - a - 1);
+    }
+    if (module.starts_with('\\')) module.erase(0, 1);
+    return module;
+}
+
 // The module a view shows: the one gone into last, else the top.
 // (In the gate view, the gate netlist's: the same module there, else its top.)
 const NlModule* shown_module(const SchView& v) {
@@ -270,6 +306,39 @@ const char* title_of(const SchView& v) { return v.gate ? "Gates: " : "Schematic:
 
 }  // namespace
 
+
+// A state machine on show follows the waves: when the wave tab's cursor (or
+// the row chosen, or what is read) has changed, the state its signal is in
+// there is the one chosen and lit.
+void App::schematic_wave_follow() {
+    if (!schui_ || !waves_) return;
+    for (const std::unique_ptr<Pane>& p : panes_) {
+        Doc* d = p->doc;
+        if (!d || !d->sch || !d->sch->fsm_mode || d->sch->fsm < 0) continue;
+        SchView& v = *d->sch;
+        const Fsm& f = v.fsms[static_cast<size_t>(v.fsm)];
+        std::string bits;
+        u64 key = 0;
+        if (!hdl_wave_bits(source_module(f.module), f.signal, &bits, &key)) {
+            v.wave_key = key;
+            continue;
+        }
+        if (key == v.wave_key) continue;
+        v.wave_key = key;
+        // (its code as the dump writes it: the same bits, the shorter padded with 0s)
+        int at = -1;
+        for (size_t i = 0; i < f.states.size(); ++i) {
+            std::string a = f.states[i].code, b = bits;
+            const size_t n = std::max(a.size(), b.size());
+            a.insert(0, n - a.size(), '0'), b.insert(0, n - b.size(), '0');
+            if (a == b) at = static_cast<int>(i);
+        }
+        if (at < 0 || at == v.state) continue;
+        v.state = at;
+        ++schui_->busy;
+        schematic_paint(d->id, v, false);
+    }
+}
 
 void App::schematic_done() {
     if (!schui_) return;
@@ -312,11 +381,11 @@ void App::schematic_done() {
                     if (dash == std::string::npos || dot == std::string::npos || dot < dash) return {};
                     const u32 end_line = static_cast<u32>(std::atoi(src.c_str() + dash + 1)), end_col = static_cast<u32>(std::atoi(src.c_str() + dot + 1));
                     if (end_line != line || end_col <= col) return {};
-                    if (!file.empty() && file[0] != '/') file = v.root + "/" + file;
+                    file = src_path(v, file);
                     auto [it, fresh] = files.try_emplace(file);
                     if (fresh) {
                         std::string text;
-                        if (fs_read(file, &text)) {
+                        if (hdl_text(file, &text)) {
                             size_t at = 0;
                             while (at <= text.size()) {
                                 const size_t nl = std::min(text.find('\n', at), text.size());
@@ -338,8 +407,8 @@ void App::schematic_done() {
                     std::string file, decl, all;
                     u32 line = 0, col = 0;
                     if (netlist_src(f.src, &file, &line, &col)) {
-                        if (!file.empty() && file[0] != '/') file = v.root + "/" + file;
-                        if (fs_read(file, &all)) {
+                        file = src_path(v, file);
+                        if (hdl_text(file, &all)) {
                             size_t at = 0;
                             for (u32 l = 1; l < line && at != std::string::npos; ++l) {
                                 at = all.find('\n', at);
@@ -351,7 +420,7 @@ void App::schematic_done() {
                     for (const std::string& other : v.files)
                         if (other != file) {
                             std::string more;
-                            if (fs_read(other, &more)) all += "\n" + more;
+                            if (hdl_text(other, &more)) all += "\n" + more;
                         }
                     fsm_names_from_source(&f, decl, all);
                 }
@@ -559,11 +628,11 @@ bool App::schematic_key(const SDL_KeyboardEvent& k) {
             std::string file;
             u32 line = 0, col = 0;
             if (!netlist_src(f.src, &file, &line, &col)) return notify("No source place for it in the netlist", 1);
-            if (!file.empty() && file[0] != '/') file = v.root + "/" + file;
+            file = src_path(v, file);
             // (its case item: the state's name and a colon, after the declaration)
             std::string text;
             const std::string& name = f.states[static_cast<size_t>(v.state)].name;
-            if (fs_read(file, &text)) {
+            if (hdl_text(file, &text)) {
                 u32 ln = 1;
                 size_t at = 0;
                 while (at < text.size()) {
@@ -585,6 +654,7 @@ bool App::schematic_key(const SDL_KeyboardEvent& k) {
         if (v.g) {
             v.g = false;
             if (k.key == SDLK_D && !shift) to_source();
+            if (k.key == SDLK_W && !shift) hdl_wave_add(source_module(f.module), f.signal);  // (g w: its state signal in the waves)
             return true;
         }
         switch (k.key) {
@@ -616,15 +686,8 @@ bool App::schematic_key(const SDL_KeyboardEvent& k) {
                 notify("No named net to add: it is yosys's own", 1);
                 return true;
             }
-            // (the source's name of the module: yosys's $paramod\counter\W=... is counter)
-            std::string module = m->name;
-            if (module.starts_with("$paramod")) {
-                const size_t a = module.find('\\'), b = a == std::string::npos ? a : module.find('\\', a + 1);
-                if (a != std::string::npos) module = module.substr(a + 1, b == std::string::npos ? std::string::npos : b - a - 1);
-            }
-            if (module.starts_with('\\')) module.erase(0, 1);
             net = net.substr(0, net.find('['));
-            hdl_wave_add(module, net);
+            hdl_wave_add(source_module(m->name), net);
             return true;
         }
         if (k.key == SDLK_D && !shift && v.sch && v.lit >= 0) {  // gd: the chosen one's source
@@ -634,12 +697,13 @@ bool App::schematic_key(const SDL_KeyboardEvent& k) {
                 notify("No source place for it in the netlist", 1);
                 return true;
             }
-            if (!file.empty() && file[0] != '/') file = v.root + "/" + file;
+            file = src_path(v, file);
             go_to_place(file, line, col);
             return true;
         }
         return true;
     }
+    if (!v.sch && (k.key == SDLK_H || k.key == SDLK_J || k.key == SDLK_K || k.key == SDLK_L) && !shift) return true;  // (nothing drawn: yosys could not make it, or it is still being made)
     switch (k.key) {
         case SDLK_H: if (shift) return false; relight(schematic_step(*v.sch, v.lit, -1, 0)); return true;
         case SDLK_L: if (shift) return false; relight(schematic_step(*v.sch, v.lit, 1, 0)); return true;
