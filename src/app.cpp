@@ -1591,6 +1591,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     spell_marks(fd);    // words not known, underlined
     if (script_) script_layout(w, h, fd);  // marks, boxes and messages of the scripts'
     prof_marks(fd);  // inline performance labels (after a server's and the scripts' notes)
+    hdl_wave_marks(fd);  // the values at a wave tab's cursor, after the design's lines that name them
     debug_marks(fd);  // and where the program being debugged has stopped
     panel_menu_layout(w, h, fd);
     if (find_open_) find_layout(w, h, fd);

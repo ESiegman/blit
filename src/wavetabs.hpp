@@ -46,6 +46,7 @@ public:
         virtual void notify(const std::string& text, int level = 0) = 0;
         virtual void copy(const std::string& text) = 0;  // into the system's clipboard
         virtual void source_of(const std::string& path) = 0;  // gd: a signal's place in the source, by its path in the dump (the HDL path map)
+        virtual void drivers_of(const std::string& path) = 0;  // gD: what drives and reads it there
         // A question about tab `doc` (its view given to the answer, if the
         // tab is still there): one of `items` chosen (with `swatches`, the
         // colours drawn beside them, if any), or text typed.
@@ -108,6 +109,21 @@ public:
     static bool shown(const WaveView& v);  // its rows made, or why it cannot be shown said
     static bool sharp(const WaveView& v);  // every tile on show painted at its zoom
     static u64 bytes_read(const WaveView& v);
+
+    // What the source asks of a dump (the HDL path map, apphdlwave.cpp):
+    // each variable's path and name, by its number (none until its header
+    // is read); a variable added to the rows (it chosen if it is listed);
+    // the row chosen's variable (-1: none, or a group's heading); a key
+    // that changes when the cursor, the row chosen or what is read does;
+    // a variable's value at the cursor in the radix it starts in (false
+    // while the reading has the dump).
+    static size_t var_count(const WaveView& v);
+    static std::vector<std::string> var_paths(const WaveView& v);
+    static std::vector<std::string> var_names(const WaveView& v);
+    void add_var(WaveView& v, u32 var);
+    static i64 chosen_var(const WaveView& v);
+    static u64 change_key(const WaveView& v);
+    static bool value_at_cursor(const WaveView& v, u32 var, std::string* out);
 
     // (The tests and the benchmarks.)
     std::string dump(WaveView& v, std::string_view what);

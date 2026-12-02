@@ -108,7 +108,7 @@ enum WaveAct : u8 {
     kWavePanLeft, kWavePanRight, kWavePageLeft, kWavePageRight, kWaveZoomIn, kWaveZoomOut, kWaveFit,
     kWaveDown, kWaveUp, kWaveMoveDown, kWaveMoveUp, kWaveNext, kWavePrev, kWaveSameNext, kWaveSamePrev, kWaveAdd, kWaveMark, kWaveGoMark,
     kWaveRange, kWaveZoomRange, kWaveRadix, kWaveOpen, kWaveRows, kWaveGroup, kWaveRemove, kWaveUndo,
-    kWaveCopyPath, kWaveCopyValue, kWaveSource, kWaveNames, kWaveFixed, kWaveRename, kWaveColour,
+    kWaveCopyPath, kWaveCopyValue, kWaveSource, kWaveNames, kWaveFixed, kWaveRename, kWaveColour, kWaveDrivers,
 };
 
 namespace {
@@ -152,6 +152,7 @@ constexpr WaveKey kWaveKeys[] = {
     {{"Waves: copy the signal's path", 0, false}, kWaveCopyPath},                 // yy
     {{"Waves: copy the value at the cursor", 0, false}, kWaveCopyValue},          // yv
     {{"Waves: go to the signal's declaration", 0, false}, kWaveSource},           // gd
+    {{"Waves: the signal's drivers and loads in the source", 0, false}, kWaveDrivers},  // gD
     {{"Waves: name the row's values\xE2\x80\xA6", 0, false}, kWaveNames},
     {{"Waves: the row in fixed point\xE2\x80\xA6", 0, false}, kWaveFixed},
     {{"Waves: rename the group\xE2\x80\xA6", 0, false}, kWaveRename},
@@ -1514,6 +1515,9 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
         case kWaveSource:
             if (sig) host.source_of(w.path(sig->var));
             break;
+        case kWaveDrivers:
+            if (sig) host.drivers_of(w.path(sig->var));
+            break;
         case kWaveCopyPath: case kWaveCopyValue: {
             if (!sig) break;
             std::string text;
@@ -1690,6 +1694,7 @@ WaveTabs::Key WaveTabs::key(WaveView& v, const SDL_KeyboardEvent& k, bool modal)
         else if (first == 'd' && c == 'd' && !shift) m.act(v, kWaveRemove);
         else if (first == 'g' && c == 'g' && shift) m.act(v, kWaveGroup);
         else if (first == 'g' && c == 'd' && !shift) m.act(v, kWaveSource);
+        else if (first == 'g' && c == 'd' && shift) m.act(v, kWaveDrivers);
         else if (first == 'g' && c == 'w' && shift && modal) return took(Key::kLastRun);  // (gW, as in a file)
         else if (first == 'y' && c == 'y' && !shift) m.act(v, kWaveCopyPath);
         else if (first == 'y' && c == 'v' && !shift) m.act(v, kWaveCopyValue);
@@ -1821,6 +1826,63 @@ bool WaveTabs::busy(std::span<WaveView* const> all, std::span<WaveView* const> o
         if (!impl_->ops.empty() || impl_->io_busy || !impl_->reads.empty()) return true;
     }
     return impl_->painter && impl_->painter->busy();
+}
+
+size_t WaveTabs::var_count(const WaveView& v) {
+    if (!v.started) return 0;
+    std::shared_lock lock(v.wave->mu);
+    return v.wave->vars.size();
+}
+
+std::vector<std::string> WaveTabs::var_paths(const WaveView& v) {
+    std::vector<std::string> out;
+    if (!v.started) return out;
+    std::shared_lock lock(v.wave->mu);
+    out.reserve(v.wave->vars.size());
+    for (u32 i = 0; i < v.wave->vars.size(); ++i) out.push_back(v.wave->path(i));
+    return out;
+}
+
+std::vector<std::string> WaveTabs::var_names(const WaveView& v) {
+    std::vector<std::string> out;
+    if (!v.started) return out;
+    std::shared_lock lock(v.wave->mu);
+    out.reserve(v.wave->vars.size());
+    for (const WaveVar& var : v.wave->vars) out.push_back(var.name);
+    return out;
+}
+
+void WaveTabs::add_var(WaveView& v, u32 var) { impl_->add(v, var); }
+
+i64 WaveTabs::chosen_var(const WaveView& v) {
+    if (!v.started || v.sel >= v.rows.size()) return -1;
+    const WaveSignal* s = wave_row_signal(v.items, v.rows[v.sel]);
+    return s ? static_cast<i64>(s->var) : -1;
+}
+
+u64 WaveTabs::change_key(const WaveView& v) {
+    u64 h = 1469598103934665603ull;
+    for (const u64 x : {v.cursor, static_cast<u64>(v.sel), static_cast<u64>(v.rows.size()), v.now.changes, v.now.reached, static_cast<u64>(v.now.done), static_cast<u64>(v.started)})
+        h = (h ^ x) * 1099511628211ull;
+    return h;
+}
+
+bool WaveTabs::value_at_cursor(const WaveView& v, u32 var, std::string* out) {
+    std::shared_lock lock(v.wave->mu, std::try_to_lock);
+    if (!lock.owns_lock() || var >= v.wave->vars.size()) return false;
+    const WaveVar& wv = v.wave->vars[var];
+    const Lane& lane = v.wave->lanes[wv.lane];
+    WaveFormat f;
+    f.radix = wave_radix_default(wv);
+    if (const auto it = v.enums.find(v.wave->path(var)); it != v.enums.end()) f.radix = WaveRadix::kEnum, f.names = it->second;
+    for (const WaveRow& r : v.rows)  // (listed: as its row writes it)
+        if (const WaveSignal* sig = wave_row_signal(v.items, r); sig && sig->var == var && r.kind == WaveRow::kSignal) {
+            f = sig->fmt;
+            break;
+        }
+    out->clear();
+    wave_value(lane, lane.at(v.cursor), f, out);
+    return true;
 }
 
 bool WaveTabs::shown(const WaveView& v) {

@@ -443,6 +443,10 @@ struct Parser {
             return;
         }
         if (key == "python.interpreter") return text(key, v, &c.python_interpreter);
+        if (key == "wave.source_values") {
+            if (!as_bool(v, &c.wave_source_values)) warn(std::string(key) + " should be true or false");
+            return;
+        }
         if (key == "debug.inline_values") {
             if (!as_bool(v, &c.debug_inline_values)) warn(std::string(key) + " should be true or false");
             return;
@@ -864,6 +868,7 @@ const Getter kGetters[] = {
     BLIT_GET("timeline.max_mb", num(c.timeline_max_mb)),
     BLIT_GET("wave.remote_fetch_mb", num(c.wave_remote_fetch_mb)),
     BLIT_GET("debug.inline_values", flag(c.debug_inline_values)),
+    BLIT_GET("wave.source_values", flag(c.wave_source_values)),
     BLIT_GET("python.interpreter", str(c.python_interpreter)),
     BLIT_GET("panel.open", flag(c.panel_open)),
     BLIT_GET("panel.width", num(c.panel_width)),

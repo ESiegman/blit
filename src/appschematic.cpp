@@ -597,6 +597,36 @@ bool App::schematic_key(const SDL_KeyboardEvent& k) {
     }
     if (v.g) {
         v.g = false;
+        if (k.key == SDLK_W && !shift) {  // g w: the chosen port's or cell's net in the waves
+            if (!v.sch || v.lit < 0) return true;
+            const NlModule* m = shown_module(v);
+            const SchNode& n = v.sch->nodes[static_cast<size_t>(v.lit)];
+            std::string net;
+            if (n.sym == SchNode::kPort) {
+                net = n.name;
+            } else if (m && n.index >= 0 && static_cast<size_t>(n.index) < m->cells.size()) {
+                for (const NlConn& c : m->cells[static_cast<size_t>(n.index)].conns)
+                    if (c.dir == NlDir::kOut && !c.bits.empty())
+                        if (const NlNet* nn = m->net_of(c.bits[0]); nn && !nn->hidden) {
+                            net = nn->name;
+                            break;
+                        }
+            }
+            if (!m || net.empty()) {
+                notify("No named net to add: it is yosys's own", 1);
+                return true;
+            }
+            // (the source's name of the module: yosys's $paramod\counter\W=... is counter)
+            std::string module = m->name;
+            if (module.starts_with("$paramod")) {
+                const size_t a = module.find('\\'), b = a == std::string::npos ? a : module.find('\\', a + 1);
+                if (a != std::string::npos) module = module.substr(a + 1, b == std::string::npos ? std::string::npos : b - a - 1);
+            }
+            if (module.starts_with('\\')) module.erase(0, 1);
+            net = net.substr(0, net.find('['));
+            hdl_wave_add(module, net);
+            return true;
+        }
         if (k.key == SDLK_D && !shift && v.sch && v.lit >= 0) {  // gd: the chosen one's source
             std::string file;
             u32 line = 0, col = 0;

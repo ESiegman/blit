@@ -5121,6 +5121,7 @@ down without it.) The picture moves and zooms as a picture's tab does.
 | `h` `j` `k` `l` | choose the cell or port that way |
 | Enter | on a submodule: its own schematic; Backspace comes back out |
 | `gd` | the chosen one's place in the source |
+| `g w` | the chosen port's net, or a cell's output net, in the waves (see the path map below) |
 | `v` | the gate view, or back to the RTL view |
 | `+` | (gate view) the cone one level deeper |
 | `>` | (gate view) what drives the chosen cell, added to the cone |
@@ -5147,6 +5148,24 @@ the sources declare it, whatever wrote the dump (`top.u_rx.state`,
 Verilator's `TOP.top…`, Vivado's `top/u_rx/state_reg[1]`, Quartus's
 `top|u_rx`, generate blocks' `gen[3]`), or to its module when no
 declaration of it is found.
+
+The path map works the other way too, with a wave tab open (the first one
+on show, else the first open):
+- **Add the signal at the cursor to the waves** (in a Verilog source)
+  adds the signal under the cursor to the wave tab, after its row chosen,
+  and chooses it; a signal already there is chosen. Where the design has
+  several instances of the module, a list asks which. A schematic's `g w`
+  does the same for its chosen port's net, or a cell's output net.
+- **Show the drivers and loads of the signal at the cursor**, and `gD` on
+  a signal in a wave tab, list each line of its module that names it:
+  first the lines that drive it (`q <=`, `q =`, `assign q`, a part of it,
+  an instance's output wired to it), then those that read it. Enter goes
+  to the line.
+- After each line on show of a module's source, the values at the wave
+  cursor of the signals the line names, muted (`odd = 1, n = 1`), for
+  the instance the row chosen in the waves is of (else the module's first
+  in the dump). They follow the cursor. `blit.opt.wave.source_values =
+  false` leaves them out.
 
 **Show the state machines** runs yosys's `fsm_detect` and `fsm_extract`
 on the same sources and draws each state machine it finds as a state
@@ -5193,6 +5212,7 @@ under the scope's name, a signal seen under another name (an alias, as
 | Choose rows / group them | `V`, then `j` `k`; `g` `G` makes a group of their signals (or of the row) |
 | Remove the row / undo a change to the rows | `d` `d` / `u` |
 | Copy the signal's path / its value at the cursor | `y` `y` / `y` `v` |
+| The signal's declaration / its drivers and loads in the source | `g` `d` / `g` `D` (the path map, under Schematics) |
 | The cursor | a click on the waves (which chooses its row too); drag to move it |
 | Zoom to a stretch | drag along the ruler |
 

@@ -442,6 +442,22 @@ private:
     void hdl_hierarchy();
     void hdl_go_path(const std::string& path);
     void hdl_server_args(LspServer* s);
+    // The path map between the sources and the waves (apphdlwave.cpp): a
+    // signal of the source added to a wave tab, its drivers and loads, the
+    // values at the wave cursor after the source's lines.
+    struct HdlWaves;
+    std::shared_ptr<HdlWaves> hdlw_;
+    struct WaveView* hdl_wave(Pane** pane, size_t* tab);
+    const struct HdlWaveMap* hdl_wave_map(struct WaveView& v, u64 doc, std::shared_ptr<const struct HdlIndex> ix = nullptr);
+    void hdl_wave_add(const std::string& module, const std::string& name);
+    void wave_add_var(struct WaveView& v, u32 var);  // (appwave.cpp)
+    void hdl_wave_add_here();
+    bool hdl_name_here(std::string* module, std::string* name);
+    void hdl_drivers(const std::string& module, const std::string& name);
+    void hdl_drivers_here();
+    void hdl_drivers_path(const std::string& path);
+    void hdl_wave_marks(FrameDesc& fd);
+    std::string hdl_wave_marks_dump();
     // A Verilog design's schematic (appschematic.cpp): yosys makes its
     // netlist from the project's file list (or the file's folder) on a
     // thread, a module of it is laid out and painted on another, and shown

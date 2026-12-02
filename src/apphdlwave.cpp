@@ -1,0 +1,453 @@
+// The HDL path map between a design's sources and its waves (hdlindex.hpp
+// maps a dump's names to the places that declare them): a signal in the
+// source added to a wave tab (the instance chosen where the design has
+// several), a signal's drivers and loads in its module's source (gD in a
+// wave tab, or from the source), a schematic's net added to the waves
+// (g w), and the values at the wave cursor drawn after each line of a
+// module's source that names its signals, for the instance chosen in the
+// waves (the one the row chosen there is of, else the first).
+#include <algorithm>
+#include <map>
+#include <memory>
+
+#include "app.hpp"
+#include "fsio.hpp"
+#include "hdlindex.hpp"
+#include "textbox.hpp"
+#include "wavetabs.hpp"
+
+namespace blit {
+
+// A wave tab's variables as the sources name them: by module, the
+// instances' paths in the dump ("tb.u_top.u_rx"), and in each the signals'
+// names and their variables.
+struct HdlWaveMap {
+    size_t vars = 0;
+    std::shared_ptr<const HdlIndex> ix;
+    std::map<std::string, std::map<std::string, std::map<std::string, u32>>> of;
+    std::vector<std::pair<std::string, std::string>> var_at;  // (each variable's module and instance; "" none)
+};
+
+struct App::HdlWaves {
+    using Map = HdlWaveMap;
+    std::map<u64, Map> maps;  // by the wave tab's doc
+    struct Notes {
+        u64 key[8] = {};
+        std::vector<std::pair<u64, std::vector<u32>>> lines;
+        std::vector<std::string> texts;
+    };
+    std::map<u64, Notes> notes;  // by the source's doc
+    std::vector<GridNote> view_notes[kMaxViews];
+    // (the index the values are drawn from, looked at again a second after
+    // the last look: it stats each source file)
+    std::shared_ptr<const HdlIndex> ix;
+    u64 ix_ns = 0;
+};
+
+namespace {
+
+bool hdl_source(std::string_view path) { return path.ends_with(".sv") || path.ends_with(".v") || path.ends_with(".svh") || path.ends_with(".vh"); }
+
+bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '$'; }
+
+// The module of the index a place in a file is in: the last that starts at or before its line.
+const HdlModule* module_at(const HdlIndex& ix, const std::string& file, u32 line, u32* end_line) {
+    const HdlModule* best = nullptr;
+    u32 next = ~0u;
+    for (const auto& [name, m] : ix.modules) {
+        if (m.at.file != file) continue;
+        if (m.at.line <= line && (!best || m.at.line > best->at.line)) best = &m;
+    }
+    if (!best) return nullptr;
+    for (const auto& [name, m] : ix.modules)
+        if (m.at.file == file && m.at.line > best->at.line) next = std::min(next, m.at.line);
+    if (end_line) *end_line = next;
+    return best;
+}
+
+// The words of a line that are names (not in a comment or a string, not a
+// number, not a part after a dot, as `.port(` is), each with its column.
+std::vector<std::pair<size_t, std::string_view>> names_in(std::string_view text) {
+    std::vector<std::pair<size_t, std::string_view>> out;
+    bool in_string = false;
+    for (size_t i = 0; i < text.size();) {
+        const char c = text[i];
+        if (in_string) {
+            if (c == '\\') ++i;
+            else if (c == '"') in_string = false;
+            ++i;
+            continue;
+        }
+        if (c == '"') {
+            in_string = true;
+            ++i;
+            continue;
+        }
+        if (c == '/' && i + 1 < text.size() && text[i + 1] == '/') break;
+        if (c == '\'' || std::isdigit(static_cast<unsigned char>(c))) {  // (a number: 8'hff, 3'd7, 12)
+            ++i;
+            while (i < text.size() && (word_char(text[i]) || text[i] == '\'')) ++i;
+            continue;
+        }
+        if (!word_char(c) || c == '$') {
+            ++i;
+            if (c == '$' || c == '`')
+                while (i < text.size() && word_char(text[i])) ++i;  // ($display, `define)
+            continue;
+        }
+        size_t e = i;
+        while (e < text.size() && word_char(text[e])) ++e;
+        size_t b = i;
+        while (b > 0 && text[b - 1] == ' ') --b;
+        if (!(b > 0 && text[b - 1] == '.')) out.push_back({i, text.substr(i, e - i)});
+        i = e;
+    }
+    return out;
+}
+
+}  // namespace
+
+// The wave tab the source talks to: the first in front of a split, else the
+// first open (its pane and tab).
+WaveView* App::hdl_wave(Pane** pane, size_t* tab) {
+    for (const std::unique_ptr<Pane>& p : panes_)
+        if (p->doc && p->doc->wave) {
+            if (pane) *pane = p.get();
+            if (tab) *tab = p->tab;
+            return p->doc->wave.get();
+        }
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (size_t i = 0; i < p->docs.size(); ++i)
+            if (p->docs[i]->wave) {
+                if (pane) *pane = p.get();
+                if (tab) *tab = i;
+                return p->docs[i]->wave.get();
+            }
+    return nullptr;
+}
+
+// A wave tab's variables mapped to the sources (made again when the dump
+// has more of them, or the sources changed).
+const HdlWaveMap* App::hdl_wave_map(WaveView& v, u64 doc, std::shared_ptr<const HdlIndex> ix) {
+    if (!hdlw_) hdlw_ = std::make_shared<HdlWaves>();
+    if (!ix) ix = hdl_index_now();
+    if (!ix) return nullptr;
+    HdlWaveMap& m = hdlw_->maps[doc];
+    if (m.ix == ix && m.vars == WaveTabs::var_count(v)) return &m;
+    const std::vector<std::string> paths = WaveTabs::var_paths(v);
+    m = {};
+    m.ix = ix, m.vars = paths.size();
+    m.var_at.resize(paths.size());
+    for (u32 i = 0; i < paths.size(); ++i) {
+        const std::string& p = paths[i];
+        HdlPlace at;
+        std::string what;
+        if (!hdl_path_place(*ix, p, &at, &what) || !what.starts_with("signal ")) continue;
+        const size_t in = what.rfind(" in ");
+        if (in == std::string::npos) continue;
+        const std::string name = what.substr(7, in - 7), module = what.substr(in + 4);
+        const size_t dot = p.rfind('.');
+        const std::string inst = dot == std::string::npos ? std::string() : p.substr(0, dot);
+        m.of[module][inst].try_emplace(name, i);
+        m.var_at[i] = {module, inst};
+    }
+    return &m;
+}
+
+void App::hdl_wave_add(const std::string& module, const std::string& name) {
+    Pane* pane = nullptr;
+    size_t tab = 0;
+    WaveView* v = hdl_wave(&pane, &tab);
+    if (!v) return notify("No wave tab is open to add " + name + " to", 1);
+    const u64 doc = pane->docs[tab]->id;
+    const HdlWaveMap* m = hdl_wave_map(*v, doc);
+    if (!m) return notify("No Verilog sources found: no file list (files.f) in the working folder", 1);
+    std::vector<std::pair<std::string, u32>> found;  // (each instance with the signal: its path, its variable)
+    if (const auto mod = m->of.find(module); mod != m->of.end())
+        for (const auto& [inst, sigs] : mod->second)
+            if (const auto s = sigs.find(name); s != sigs.end()) found.push_back({inst, s->second});
+    if (found.empty()) return notify("The waves have no " + name + " of " + module + " (" + WaveTabs::path(*v).substr(WaveTabs::path(*v).rfind('/') + 1) + ")", 1);
+    auto add = [this, doc](u32 var) {
+        Pane* p = nullptr;
+        size_t t = 0;
+        WaveView* w = hdl_wave(&p, &t);
+        if (!w || p->docs[t]->id != doc) return;
+        wave_add_var(*w, var);
+        if (p->tab != t) {  // (brought to the front of its split, the keys left where they are)
+            Pane* keys = pane_;
+            focus_pane(p);
+            tab_show(t);
+            focus_pane(keys);
+        }
+        dirty_ = true;
+    };
+    if (found.size() == 1) return add(found.front().second);
+    std::vector<std::string> items;
+    for (const auto& [inst, var] : found) items.push_back(inst + "." + name);
+    find_choose_item("Add to the waves: which instance", std::move(items), [found, add](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < found.size()) add(found[static_cast<size_t>(i)].second);
+    });
+}
+
+// The name at the cursor in a Verilog source, and the module it is in.
+bool App::hdl_name_here(std::string* module, std::string* name) {
+    Doc* d = pane_->doc;
+    if (!d || d->wave || d->sch || !hdl_source(d->ed.path)) {
+        notify("Not in a Verilog or SystemVerilog source", 1);
+        return false;
+    }
+    const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
+    const std::string file = full_path(d->ed.path);
+    const Buffer& buf = d->ed.buf;
+    const u64 at = d->ed.cursor(), line = buf.line_of(at), start = buf.line_start(line);
+    const std::string text = buf.text(start, d->ed.line_end(line) - start);
+    size_t b = static_cast<size_t>(at - start), e = b;
+    while (b > 0 && word_char(text[b - 1])) --b;
+    while (e < text.size() && word_char(text[e])) ++e;
+    if (e == b) {
+        notify("No name at the cursor", 1);
+        return false;
+    }
+    *name = text.substr(b, e - b);
+    const HdlModule* m = ix ? module_at(*ix, file, static_cast<u32>(line + 1), nullptr) : nullptr;
+    if (!m) {
+        notify("No module of the design here", 1);
+        return false;
+    }
+    if (!m->signals.contains(*name)) {
+        notify(*name + " is not a signal of " + m->name, 1);
+        return false;
+    }
+    *module = m->name;
+    return true;
+}
+
+void App::hdl_wave_add_here() {
+    std::string module, name;
+    if (hdl_name_here(&module, &name)) hdl_wave_add(module, name);
+}
+
+// A signal's drivers and loads in its module's source: each line that names
+// it, a driver where it is assigned (`name <=`, `name =`, `assign name`, a
+// part of it too) or an instance's output is wired to it, a load where else.
+void App::hdl_drivers(const std::string& module, const std::string& name) {
+    const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
+    const auto mit = ix ? ix->modules.find(module) : decltype(ix->modules.end()){};
+    if (!ix || mit == ix->modules.end()) return notify("No module " + module + " in the sources", 1);
+    const HdlModule& m = mit->second;
+    std::string text;
+    if (!fs_read(m.at.file, &text)) return notify("Could not read " + m.at.file, 1);
+    u32 end_line = ~0u;
+    module_at(*ix, m.at.file, m.at.line, &end_line);
+    const auto decl = m.signals.find(name);
+    // (an instance's port: whether it is an output, from its module's declaration of it)
+    auto port_out = [&](const std::string& mod, const std::string& port) {
+        const auto pm = ix->modules.find(mod);
+        if (pm == ix->modules.end()) return false;
+        const auto ps = pm->second.signals.find(port);
+        if (ps == pm->second.signals.end()) return false;
+        std::string t;
+        if (!fs_read(ps->second.file, &t)) return false;
+        size_t at = 0;
+        for (u32 l = 1; l < ps->second.line && at != std::string::npos; ++l) at = t.find('\n', at) == std::string::npos ? std::string::npos : t.find('\n', at) + 1;
+        if (at == std::string::npos) return false;
+        const std::string ln = t.substr(at, t.find('\n', at) - at);
+        const std::string before = ln.substr(0, std::min<size_t>(ln.size(), ps->second.col ? ps->second.col - 1 : ln.size()));
+        return before.find("output") != std::string::npos || before.find("inout") != std::string::npos;
+    };
+    struct Row {
+        bool driver;
+        u32 line, col;
+        std::string text;
+    };
+    std::vector<Row> rows;
+    // (the instance a line's `.port(name)` is in: the last instance started at or before it)
+    std::vector<const HdlInstance*> insts;
+    for (const HdlInstance& in : m.instances) insts.push_back(&in);
+    std::ranges::sort(insts, [](const HdlInstance* a, const HdlInstance* b) { return a->at.line < b->at.line; });
+    bool in_block_comment = false;
+    u32 ln = 1;
+    for (size_t at = 0; at <= text.size() && ln < end_line; ++ln) {
+        const size_t nl = std::min(text.find('\n', at), text.size());
+        std::string line = text.substr(at, nl - at);
+        at = nl + 1;
+        if (ln < m.at.line) continue;
+        // (block comments blanked)
+        for (size_t i = 0; i < line.size(); ++i) {
+            if (in_block_comment) {
+                if (line.compare(i, 2, "*/") == 0) in_block_comment = false, line[i] = line[i + 1] = ' ', ++i;
+                else line[i] = ' ';
+            } else if (line.compare(i, 2, "/*") == 0) {
+                in_block_comment = true, line[i] = line[i + 1] = ' ', ++i;
+            }
+        }
+        for (const auto& [col, word] : names_in(line)) {
+            if (word != name) continue;
+            if (decl != m.signals.end() && decl->second.line == ln && decl->second.col == col + 1) continue;  // (its declaration)
+            bool driver = false;
+            size_t e = col + word.size();
+            while (e < line.size() && line[e] == ' ') ++e;
+            while (e < line.size() && line[e] == '[') {  // (a part of it: q[3:0] <=)
+                int depth = 0;
+                for (; e < line.size(); ++e) {
+                    if (line[e] == '[') ++depth;
+                    else if (line[e] == ']' && --depth == 0) break;
+                }
+                ++e;
+                while (e < line.size() && line[e] == ' ') ++e;
+            }
+            if (e < line.size() && ((line[e] == '=' && (e + 1 >= line.size() || line[e + 1] != '=')) || line.compare(e, 2, "<=") == 0)) {
+                // (`<=` after an `if (` or in a condition is a comparison: only at a statement's start)
+                size_t s = col;
+                while (s > 0 && line[s - 1] == ' ') --s;
+                const std::string_view head = std::string_view(line).substr(0, s);
+                const bool start = s == 0 || head.ends_with(";") || head.ends_with("begin") || head.ends_with("else") || head.ends_with(")") || head.ends_with(":") ||
+                                   head.ends_with("assign") || head.ends_with("{");
+                driver = line[e] == '=' || start;
+            }
+            if (!driver) {  // (wired to an instance's output: .q(name))
+                size_t p = col;
+                while (p > 0 && line[p - 1] == ' ') --p;
+                if (p > 0 && line[p - 1] == '(') {
+                    size_t q = p - 1;
+                    while (q > 0 && line[q - 1] == ' ') --q;
+                    size_t ps = q;
+                    while (ps > 0 && word_char(line[ps - 1])) --ps;
+                    if (ps > 0 && line[ps - 1] == '.' && ps < q) {
+                        const HdlInstance* in = nullptr;
+                        for (const HdlInstance* i : insts)
+                            if (i->at.line <= ln) in = i;
+                        if (in) driver = port_out(in->module, line.substr(ps, q - ps));
+                    }
+                }
+            }
+            std::string shown = line;
+            const size_t lead = shown.find_first_not_of(" \t");
+            shown = lead == std::string::npos ? std::string() : shown.substr(lead);
+            rows.push_back({driver, ln, static_cast<u32>(col + 1), shown});
+            break;  // (a line once)
+        }
+    }
+    if (rows.empty()) return notify("Nothing in " + module + " names " + name, 1);
+    std::ranges::stable_sort(rows, [](const Row& a, const Row& b) { return a.driver > b.driver; });
+    std::vector<std::string> items;
+    for (const Row& r : rows) items.push_back(std::string(r.driver ? "drives  " : "reads   ") + std::to_string(r.line) + ": " + r.text);
+    const std::string file = m.at.file;
+    find_choose_item(name + " in " + module + ": drivers and loads", std::move(items), [this, rows, file](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < rows.size()) go_to_place(file, rows[static_cast<size_t>(i)].line, rows[static_cast<size_t>(i)].col);
+    });
+}
+
+void App::hdl_drivers_here() {
+    std::string module, name;
+    if (hdl_name_here(&module, &name)) hdl_drivers(module, name);
+}
+
+// gD in a wave tab: the signal's drivers and loads, by its path in the dump.
+void App::hdl_drivers_path(const std::string& path) {
+    const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
+    HdlPlace at;
+    std::string what;
+    if (!ix || !hdl_path_place(*ix, path, &at, &what) || !what.starts_with("signal ")) return notify("No source declares " + path, 1);
+    const size_t in = what.rfind(" in ");
+    hdl_drivers(what.substr(in + 4), what.substr(7, in - 7));
+}
+
+// After each line on show of a module's source that names its signals, their
+// values at the wave cursor (the instance's the row chosen in the waves is
+// of, else the first instance's). One note to a line: another's goes first.
+void App::hdl_wave_marks(FrameDesc& fd) {
+    if (!waves_ || !cfg_.wave_source_values) return;
+    Pane* wp = nullptr;
+    size_t wt = 0;
+    WaveView* v = hdl_wave(&wp, &wt);
+    if (!v) return;
+    const u64 wdoc = wp->docs[wt]->id;
+    if (!hdlw_) hdlw_ = std::make_shared<HdlWaves>();
+    Font& font = *font_;
+    bool looked = false;
+    for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
+        GridSpec& g = fd.views[vi].grid;
+        Doc* d = find_doc(g.doc);
+        if (!d || d->loading || d->wave || d->sch || !hdl_source(d->ed.path)) continue;
+        if (!looked) {
+            looked = true;
+            const u64 now = SDL_GetTicksNS();
+            if (!hdlw_->ix || now - hdlw_->ix_ns > 1'000'000'000) hdlw_->ix = hdl_index_now(), hdlw_->ix_ns = now;
+        }
+        if (!hdlw_->ix) return;
+        const HdlWaveMap* map = hdl_wave_map(*v, wdoc, hdlw_->ix);
+        if (!map || map->of.empty()) return;
+        HdlWaves::Notes& nt = hdlw_->notes[d->id];
+        const u64 key[8] = {WaveTabs::change_key(*v), wdoc, d->ed.revision(), g.top_line, g.bottom(), font.generation(), reinterpret_cast<u64>(map->ix.get()), map->vars};
+        if (!std::equal(std::begin(key), std::end(key), std::begin(nt.key))) {
+            nt.lines.clear();
+            nt.texts.clear();
+            bool partial = false;
+            const std::string file = full_path(d->ed.path);
+            const i64 chosen = WaveTabs::chosen_var(*v);
+            const Buffer& buf = d->ed.buf;
+            for (u64 l = g.top_line; l < g.bottom() && l < buf.line_count(); ++l) {
+                u32 end_line = ~0u;
+                const HdlModule* m = module_at(*map->ix, file, static_cast<u32>(l + 1), &end_line);
+                if (!m) continue;
+                const auto mod = map->of.find(m->name);
+                if (mod == map->of.end() || mod->second.empty()) continue;
+                // (the instance: the chosen row's, if it is of this module)
+                const std::map<std::string, u32>* sigs = &mod->second.begin()->second;
+                if (chosen >= 0 && static_cast<size_t>(chosen) < map->var_at.size() && map->var_at[static_cast<size_t>(chosen)].first == m->name)
+                    if (const auto it = mod->second.find(map->var_at[static_cast<size_t>(chosen)].second); it != mod->second.end()) sigs = &it->second;
+                const u64 start = buf.line_start(l);
+                const std::string text = buf.text(start, d->ed.line_end(l) - start);
+                std::string said;
+                std::vector<std::string_view> seen;
+                for (const auto& [col, word] : names_in(text)) {
+                    const auto s = sigs->find(std::string(word));
+                    if (s == sigs->end() || std::ranges::find(seen, word) != seen.end()) continue;
+                    seen.push_back(word);
+                    std::string value;
+                    if (!WaveTabs::value_at_cursor(*v, s->second, &value)) {
+                        partial = true;
+                        continue;
+                    }
+                    if (value.empty()) continue;
+                    if (width_of(value) > 24) value = value.substr(0, 23) + "\xE2\x80\xA6";
+                    said += (said.empty() ? "" : ", ") + std::string(word) + " = " + value;
+                }
+                if (said.empty()) continue;
+                TextBox box;
+                box.resize(std::min<u32>(width_of(said), 160), 1);
+                box.put(font, 0, 0, said, kInkMuted);
+                nt.lines.push_back({l, std::move(box.cells)});
+                nt.texts.push_back(std::to_string(l + 1) + ": " + said);
+            }
+            if (partial) nt.key[0] = 0, dirty_ = true;  // (the reading had the dump: again next frame)
+            else std::copy(std::begin(key), std::end(key), std::begin(nt.key));
+        }
+        if (nt.lines.empty()) continue;
+        std::vector<GridNote>& notes = hdlw_->view_notes[vi];
+        notes.assign(g.notes.begin(), g.notes.end());
+        const size_t had = notes.size();
+        for (const auto& [l, cells] : nt.lines) {
+            if (l < g.top_line || l >= g.bottom() || l >= d->ed.buf.line_count()) continue;
+            bool taken = false;
+            for (size_t k = 0; k < had && !taken; ++k) taken = notes[k].line == l;
+            if (taken) continue;
+            const u64 start = d->ed.buf.line_start(l), end = d->ed.line_end(l);
+            notes.push_back({l, d->ed.col_between(start, end) + 3, cells.data(), static_cast<u32>(cells.size())});
+        }
+        g.notes = notes;
+    }
+}
+
+// (The tests: the values after the lines of the file in front, as last drawn.)
+std::string App::hdl_wave_marks_dump() {
+    if (!hdlw_ || !pane_->doc) return "none";
+    const auto it = hdlw_->notes.find(pane_->doc->id);
+    if (it == hdlw_->notes.end() || it->second.texts.empty()) return "none";
+    std::string out;
+    for (const std::string& t : it->second.texts) out += (out.empty() ? "" : " | ") + t;
+    return out;
+}
+
+}  // namespace blit

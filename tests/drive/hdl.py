@@ -1,6 +1,10 @@
 """Verilog and SystemVerilog projects (filelist.cpp, apphdl.cpp): a file
 list's own problems under its name in the Problems tab, as it is opened and
-saved; `gf` on a word in a list opens what it names.
+saved; `gf` on a word in a list opens what it names. The schematic, the
+state machines, the hierarchy, and the path map between the sources and a
+wave tab: a dump's names to declarations, a signal added from the source or
+a schematic's `g w`, drivers and loads (`gD`), the values at the wave
+cursor after the source's lines.
 """
 
 import re
@@ -154,3 +158,106 @@ def test_hierarchy_and_paths(t):
     t.check("a dump's path (Verilator's TOP first) to the declaration: q in counter", "Ln 1, Col" in got.split(" ;; ")[-1] and "top.sv" in got, True)
     got = run(t, "workdir:%s;hdlpath:uart_rx/state_reg[1];frame;statusdump" % p, p + "/top.sv", cwd=p)
     t.check("Vivado's name for a register (state_reg[1]): the enum-typed state", "Ln 3, Col 13" in got.split(" ;; ")[-1], True)
+
+
+# A dump of TOP's design as a simulator writes it: u_cnt's ports the same
+# variables as top's (aliases, so not among the rows a dump starts with).
+VCD = """$timescale 1ns $end
+$scope module top $end
+$var wire 1 ! clk $end
+$var wire 1 " rst $end
+$var wire 1 # go $end
+$var wire 4 $ n [3:0] $end
+$var wire 1 % odd $end
+$scope module u_cnt $end
+$var wire 1 ! clk $end
+$var wire 1 " rst $end
+$var wire 1 # en $end
+$var wire 4 $ q [3:0] $end
+$upscope $end
+$upscope $end
+$enddefinitions $end
+#0
+0!
+1"
+0#
+b0 $
+0%
+#5
+1!
+#10
+0!
+0"
+1#
+#15
+1!
+b1 $
+1%
+#20
+0!
+#25
+1!
+b10 $
+0%
+#30
+0!
+"""
+
+
+def waves(t):
+    t.write("w/top.sv", TOP)
+    t.write("w/files.f", "top.sv\n")
+    t.write("w/sim.vcd", VCD)
+    t.init(INIT)
+    return t.path("w")
+
+
+def wrun(t, p, script, **kw):
+    """A run on the design of waves() with no view of its dump kept, the dump
+    open in a split on the right, top.sv on the left."""
+    import shutil
+    shutil.rmtree(p + "/.blit", ignore_errors=True)
+    return run(t, "workdir:%s;key:cmd+\\;open:%s/sim.vcd;frame;wavewait;%s" % (p, p, script), p + "/top.sv", cwd=p, **kw)
+
+
+def test_values_at_the_wave_cursor(t):
+    p = waves(t)
+    # (rst chosen, n to its change at 10 ns; then clk chosen, n to 15 ns)
+    got = wrun(t, p, "key:j;key:n;wavedump;key:cmd+alt+Left;frame;frame;hdlvalues;key:cmd+alt+Right;key:k;key:n;wavedump;key:cmd+alt+Left;frame;frame;hdlvalues")
+    parts = got.split(" ;; ")
+    at10 = [l for l in parts if l.startswith("1: ")][0]
+    t.check("at 10 ns: the values after each line that names them, the port list's too", at10,
+            "1: clk = 0, rst = 0, en = 1, q = 0 | 2: clk = 0, rst = 0, q = 0, en = 1 | 5: clk = 0, rst = 0, go = 1, n = 0, odd = 0 | 6: clk = 0, rst = 0, go = 1, n = 0 | 7: odd = 0, n = 0")
+    at15 = [l for l in parts if l.startswith("1: ")][1]
+    t.check("the wave cursor moved to 15 ns: the values there", "7: odd = 1, n = 1" in at15 and "2: clk = 1, rst = 0, q = 1, en = 1" in at15, True)
+    t.init(INIT + "blit.opt.wave.source_values = false\n")
+    got = wrun(t, p, "key:cmd+alt+Left;frame;frame;hdlvalues")
+    t.check("wave.source_values off: none", got.split(" ;; ")[-1], "none")
+
+
+def test_add_from_the_source(t):
+    p = waves(t)
+    got = wrun(t, p, "key:cmd+alt+Left;vim:2Gfq;command:Add the signal at the cursor to the waves;frame;wavedump;statusdump")
+    t.check("q of counter (an alias of top.n, not among the rows): added after the row chosen, and chosen", " top.clk = 0 ;; >top.u_cnt.q[3:0] = 0 hex ;;  top.rst" in got, True)
+    t.check("the keys left in the source", got.split(" ;; ")[-1].startswith("NORMAL top.sv"), True)
+
+
+def test_drivers_and_loads(t):
+    p = waves(t)
+    got = wrun(t, p, "key:cmd+alt+Left;vim:7G0f[h;command:Show the drivers and loads of the signal at the cursor;frame;finddump;key:Return;frame;statusdump")
+    t.check("n in top: driven by the counter's output q, read by the assign", "pick [] 2 : >drives  6: counter #(.W(4)) u_cnt (.clk(clk), .rst(rst), .en(go), .q(n)); reads   7: assign odd = n[0];" in got, True)
+    t.check("Enter: to the driver, n in .q(n)", "Ln 6, Col 63" in got.split(" ;; ")[-1], True)
+    got = wrun(t, p, "key:j;key:j;key:j;key:g;key:shift+D;frame;finddump")
+    t.check("gD on top.n in the waves: the same", got.endswith("pick [] 2 : >drives  6: counter #(.W(4)) u_cnt (.clk(clk), .rst(rst), .en(go), .q(n)); reads   7: assign odd = n[0];"), True)
+
+
+def test_schematic_to_the_waves(t):
+    import shutil
+    if not shutil.which("yosys"):
+        t.skip("yosys is not installed here")
+    p = waves(t)
+    sch = "key:cmd+alt+Left;command:Show the schematic;schematicwait;frame;schematicwait;"
+    got = wrun(t, p, sch + "key:l;key:l;key:l;schematicwait;key:g;key:w;frame;wavedump")
+    t.check("g w on the port odd: top.odd chosen in the waves", ">top.odd = 0" in got.split(" ;; sim.vcd")[-1], True)
+    got = wrun(t, p, sch + "key:l;key:l;schematicwait;key:g;key:w;frame;wavedump")
+    t.check("g w on the instance u_cnt: its output's net, n", ">top.n[3:0] = 0 hex" in got.split(" ;; sim.vcd")[-1], True)
