@@ -1190,6 +1190,14 @@ bool SyntaxStructure::word_mate(u64 at, u64* to) const {
     return false;
 }
 
+const SyntaxWords* SyntaxStructure::word_block(u64 at, u32 count) const {
+    std::vector<const SyntaxWords*> around;
+    for (const SyntaxWords& w : words)
+        if (w.open <= at && at < w.close_end) around.push_back(&w);
+    std::ranges::sort(around, [](const SyntaxWords* a, const SyntaxWords* b) { return a->open > b->open; });
+    return count >= 1 && count <= around.size() ? around[count - 1] : nullptr;
+}
+
 void SyntaxStructure::edit(const TextEdit& e) {
     const u64 start = e.start, old_end = e.old_end;
     const u64 d = e.new_end - e.old_end;  // (as two's complement: added, it moves either way)

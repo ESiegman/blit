@@ -143,6 +143,13 @@ void App::vim_create() {
     };
     vim_.clipboard_set = [](const std::string& s) { SDL_SetClipboardText(s.c_str()); };
     vim_.word_mate = [this](u64 at, u64* to) { return pane_ && pane_->doc && pane_->doc->syntax.active() && pane_->doc->syntax.structure().word_mate(at, to); };
+    vim_.word_block = [this](u64 at, u32 count, u64* open, u64* open_end, u64* close, u64* close_end) {
+        if (!pane_ || !pane_->doc || !pane_->doc->syntax.active()) return false;
+        const SyntaxWords* w = pane_->doc->syntax.structure().word_block(at, count);
+        if (!w) return false;
+        *open = w->open, *open_end = w->open_end, *close = w->close, *close_end = w->close_end;
+        return true;
+    };
 }
 
 // Vim works on the document in front. When that has become another one,

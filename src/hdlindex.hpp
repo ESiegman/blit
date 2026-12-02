@@ -34,6 +34,8 @@ struct HdlModule {
     std::string name;
     HdlPlace at;
     std::map<std::string, HdlPlace> signals;  // ports, nets, variables, parameters
+    std::map<std::string, HdlPlace> types;    // its typedefs' names (state_t)
+    std::map<std::string, std::string> values;  // an enum typedef's names, each to its type's (IDLE: state_t)
     std::vector<std::string> labels;          // its generate (and begin) blocks' labels
     std::vector<HdlInstance> instances;
 };

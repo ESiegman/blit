@@ -2278,12 +2278,15 @@ bool Vim::text_object(Editor& ed, u32 c, bool around, u32 count, u64* lo, u64* h
                     if (i == 0) break;
                     --i;
                 }
-                if (a == kNone || (round + 1 < count && a == 0)) return false;
+                if (a == kNone || (round + 1 < count && a == 0)) {
+                    a = kNone;
+                    break;
+                }
                 from = a - 1;
             }
             u64 b = kNone;
             depth = 0;
-            for (u64 i = a + 1, steps = 0; i < size && steps < kFar; ++i, ++steps) {
+            for (u64 i = a + 1, steps = 0; a != kNone && i < size && steps < kFar; ++i, ++steps) {
                 const char ch = static_cast<char>(p.at(i));
                 if (ch == open) ++depth;
                 else if (ch == close && depth-- == 0) {
@@ -2291,7 +2294,26 @@ bool Vim::text_object(Editor& ed, u32 c, bool around, u32 count, u64* lo, u64* h
                     break;
                 }
             }
-            if (b == kNone) return false;
+            // B in a language whose words pair (SystemVerilog's begin and
+            // end): those words' block where it is nearer in than the braces.
+            if (u64 o = 0, oe = 0, cl = 0, ce = 0; c == 'B' && word_block && word_block(cur, count, &o, &oe, &cl, &ce) && (b == kNone || o > a)) {
+                *lo = around ? o : oe;
+                *hi = around ? ce : cl;
+                if (!around) {
+                    // (what is inside on lines of its own: those lines, whole; the open word's label, `begin : name`, left with it)
+                    const u64 ol = ed.buf.line_of(oe), cl_line = ed.buf.line_of(cl);
+                    std::string rest = ed.buf.text(oe, ed.line_end(ol) - oe);
+                    std::erase_if(rest, [](char x) { return x == ' ' || x == '\t'; });
+                    const bool label = rest.starts_with(':') && rest.size() > 1 && std::ranges::all_of(rest.substr(1), [](char x) { return std::isalnum(static_cast<unsigned char>(x)) || x == '_'; });
+                    if ((rest.empty() || label) && first_nonblank(ed, cl_line) == cl && ol + 1 < cl_line) {
+                        *lo = ed.buf.line_start(ol + 1);
+                        *hi = ed.buf.line_start(cl_line);
+                        *linewise = true;
+                    }
+                }
+                return true;
+            }
+            if (a == kNone || b == kNone) return false;
             if (around) {
                 *lo = a;
                 *hi = b + 1;

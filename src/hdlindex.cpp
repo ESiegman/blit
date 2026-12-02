@@ -123,6 +123,28 @@ size_t skip_group(const std::vector<Tok>& t, size_t at) {
 // ranges), each name, until ; or the next declaring word.
 void declarations(const std::vector<Tok>& t, size_t from, size_t to, const std::string& file, HdlModule* m) {
     for (size_t i = from; i < to; ++i) {
+        if (t[i].text == "typedef") {  // (a type's name and an enum's values: not signals)
+            size_t k = i + 1, name = 0, values = 0;
+            for (; k < to && t[k].text != ";"; ++k) {
+                if (t[k].text == "{" && !values) values = k;
+                if (t[k].text == "(" || t[k].text == "[" || t[k].text == "{") k = skip_group(t, k);
+                else if (t[k].ident && !keyword(t[k].text)) name = k;
+            }
+            if (name) {
+                m->types.try_emplace(t[name].text, HdlPlace{file, t[name].line, t[name].col});
+                if (values) {
+                    const size_t close = skip_group(t, values);
+                    bool want = true;
+                    for (size_t v = values + 1; v < close; ++v) {
+                        if (t[v].text == "(" || t[v].text == "[" || t[v].text == "{") v = skip_group(t, v);
+                        else if (t[v].text == ",") want = true;
+                        else if (want && t[v].ident) m->values.try_emplace(t[v].text, t[name].text), want = false;
+                    }
+                }
+            }
+            i = k;
+            continue;
+        }
         if (!t[i].ident || !decl_word(t[i].text)) continue;
         bool want = true;  // (a name may come next)
         for (size_t k = i + 1; k < to; ++k) {

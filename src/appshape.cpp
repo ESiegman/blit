@@ -1,5 +1,6 @@
 // The shape of the text, from its syntax tree (the worker's SyntaxStructure,
-// made with the colours): the bracket that pairs with the one at the cursor.
+// made with the colours): the bracket that pairs with the one at the cursor,
+// and the word that pairs with the one it is in (begin and end).
 // (Brackets coloured by depth come with the colours themselves.)
 #include <algorithm>
 #include <cctype>
@@ -15,13 +16,26 @@ namespace blit {
 namespace {
 
 // The bracket at the cursor (or just before it) and the one it pairs with,
-// as the tree has them: where each is.
-bool matched_pair(const Doc& d, u64* a, u64* b) {
+// as the tree has them: where each is, and (a_end, b_end) past each. Else
+// the pair of words the cursor is in (module and endmodule, begin and end),
+// each whole.
+bool matched_pair(const Doc& d, u64* a, u64* b, u64* a_end = nullptr, u64* b_end = nullptr) {
     if (!d.syntax.active()) return false;
-    const std::vector<std::pair<u64, u64>>& pairs = d.syntax.structure().pairs;
+    const SyntaxStructure& st = d.syntax.structure();
+    const std::vector<std::pair<u64, u64>>& pairs = st.pairs;
     const Editor& ed = d.ed;
-    if (pairs.empty() || ed.has_selection()) return false;
+    if ((pairs.empty() && st.words.empty()) || ed.has_selection()) return false;
     const u64 cur = ed.cursor();
+    auto words = [&] {
+        for (const SyntaxWords& w : st.words)
+            if ((cur >= w.open && cur < w.open_end) || (cur >= w.close && cur < w.close_end)) {
+                *a = w.open, *b = w.close;
+                if (a_end) *a_end = w.open_end;
+                if (b_end) *b_end = w.close_end;
+                return true;
+            }
+        return false;
+    };
     auto bracket = [&](u64 at, bool* open) {
         char ch = 0;
         if (at >= ed.buf.size() || ed.buf.read(at, &ch, 1) != 1) return false;
@@ -31,7 +45,7 @@ bool matched_pair(const Doc& d, u64* a, u64* b) {
     bool open = false;
     u64 at = cur;
     if (!bracket(at, &open)) {
-        if (cur == 0 || !bracket(cur - 1, &open)) return false;
+        if (cur == 0 || !bracket(cur - 1, &open)) return words();
         at = cur - 1;
     }
     const std::pair<u64, u64>* hit = nullptr;
@@ -42,9 +56,11 @@ bool matched_pair(const Doc& d, u64* a, u64* b) {
         for (const std::pair<u64, u64>& p : pairs)
             if (p.second == at) hit = &p;
     }
-    if (!hit) return false;
+    if (!hit) return words();
     *a = hit->first;
     *b = hit->second;
+    if (a_end) *a_end = *a + 1;
+    if (b_end) *b_end = *b + 1;
     return true;
 }
 
@@ -53,16 +69,17 @@ bool matched_pair(const Doc& d, u64* a, u64* b) {
 // The bracket at the cursor and its pair, marked as a match is, in the
 // split that has the keyboard.
 void App::shape_marks(FrameDesc& fd) {
-    u64 a = 0, b = 0;
-    if (focus_view_ >= fd.view_count || !matched_pair(*pane_->doc, &a, &b)) return;
+    u64 a = 0, b = 0, a_end = 0, b_end = 0;
+    if (focus_view_ >= fd.view_count || !matched_pair(*pane_->doc, &a, &b, &a_end, &b_end)) return;
     const Editor& ed = pane_->doc->ed;
     GridSpec& grid = fd.views[focus_view_].grid;
     shape_decos_.assign(grid.decos.begin(), grid.decos.end());
-    for (const u64 o : {a, b}) {
+    for (const auto [o, e] : {std::pair{a, a_end}, std::pair{b, b_end}}) {
         const u64 line = ed.buf.line_of(o);
         if (line < grid.top_line || line >= grid.top_line + grid.rows) continue;
         const u32 c0 = ed.col_between(ed.buf.line_start(line), o);
-        shape_decos_.push_back({line, c0, c0 + 1, kDecoMatch});
+        const u32 c1 = ed.col_between(ed.buf.line_start(line), std::min(e, ed.line_end(line)));
+        shape_decos_.push_back({line, c0, std::max(c1, c0 + 1), kDecoMatch});
     }
     grid.decos = shape_decos_;
 }
@@ -168,13 +185,13 @@ std::string App::shape_dump() {
         }
     }
     out += " | inks " + std::to_string(inks.size());
-    u64 a = 0, b = 0;
-    if (!matched_pair(d, &a, &b)) return out + " | match none";
-    auto where = [&](u64 o) {
+    u64 a = 0, b = 0, a_end = 0, b_end = 0;
+    if (!matched_pair(d, &a, &b, &a_end, &b_end)) return out + " | match none";
+    auto where = [&](u64 o, u64 e) {
         const u64 line = ed.buf.line_of(o);
-        return std::to_string(line + 1) + ":" + std::to_string(o - ed.buf.line_start(line) + 1);
+        return std::to_string(line + 1) + ":" + std::to_string(o - ed.buf.line_start(line) + 1) + (e > o + 1 ? "-" + std::to_string(e - ed.buf.line_start(line)) : "");
     };
-    return out + " | match " + where(a) + " " + where(b);
+    return out + " | match " + where(a, a_end) + " " + where(b, b_end);
 }
 
 // ---------------------------------------------------------------- breadcrumbs

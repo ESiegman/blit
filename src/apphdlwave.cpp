@@ -215,7 +215,9 @@ bool App::hdl_name_here(std::string* module, std::string* name) {
         return false;
     }
     if (!m->signals.contains(*name)) {
-        notify(*name + " is not a signal of " + m->name, 1);
+        if (m->types.contains(*name)) notify(*name + " is a type in " + m->name + ", not a signal", 1);
+        else if (const auto v = m->values.find(*name); v != m->values.end()) notify(*name + " is a value of " + v->second + ", not a signal", 1);
+        else notify(*name + " is not a signal of " + m->name, 1);
         return false;
     }
     *module = m->name;

@@ -210,6 +210,10 @@ public:
     // The word that pairs with one at `at` (SystemVerilog's begin and end,
     // module and endmodule): % goes to where it starts.
     std::function<bool(u64 at, u64* to)> word_mate;
+    // The count-th pair of such words around `at` (1: the innermost), each
+    // word's start and end: aB and iB take it where it is nearer in than
+    // the braces around.
+    std::function<bool(u64 at, u32 count, u64* open, u64* open_end, u64* close, u64* close_end)> word_block;
 
     // The search pattern whose matches are to be shown (hlsearch), or empty.
     // A pattern with nothing special in it is looked for as text (the

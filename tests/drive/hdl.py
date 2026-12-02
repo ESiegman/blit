@@ -143,6 +143,23 @@ def test_structure(t):
     t.check("% on begin goes to its end", "Ln 9, Col 5" in got.split(" ;; ")[-1], True)
     got = run(t, "settle;vim:1G;frame;vim:%;frame;statusdump", p)
     t.check("% on module goes to endmodule", "Ln 27, Col 1" in got.split(" ;; ")[-1], True)
+    got = run(t, "settle;vim:6G;frame;vim:30|;frame;shapedump;vim:9G;frame;shapedump;vim:1G0;frame;shapedump", p)
+    marks = [l.split(" | match ")[-1] for l in got.split(" ;; ") if " | match " in l]
+    t.check("the match mark on paired words: begin and its end, from either; module and endmodule, each whole", marks, ["6:30-34 9:5-7", "6:30-34 9:5-7", "1:1-6 27:1-9"])
+    got = sel(t, "settle;vim:7G;frame;vim:viB;frame;seldump", p)
+    t.check("viB in a begin's block: its lines inside", got, "        if (rst) state <= IDLE; /         else state <= next; / ")
+    got = sel(t, "settle;vim:21G;frame;vim:0f{l;frame;vim:vaB;frame;seldump", p)
+    t.check("vaB inside braces within a begin's block: the braces, which are nearer in", got, "{rx, shift[7:1]}")
+    got = sel(t, "settle;vim:13G;frame;vim:vaB;frame;seldump", p)
+    t.check("vaB in a case: case to endcase", got.startswith("case (state) / ") and got.endswith("        endcase"), True)
+    got = sel(t, "settle;vim:13G;frame;vim:v2aB;frame;seldump", p)
+    t.check("v2aB: the block around that, always_comb's begin", got.startswith("begin / ") and got.endswith("    end"), True)
+
+
+def sel(t, script, *files):
+    """What seldump says (its brackets off) at the end of the script."""
+    out = [l for l in t.once(script, *files, size="1400x900") if l.startswith("[") and l.endswith("]")]
+    return out[-1][1:-1] if out else ""
 
 
 def test_hierarchy_and_paths(t):
@@ -344,3 +361,7 @@ def test_drivers_in_a_state_machine(t):
             "pick [] 6 : >drives  7: if (rst) state <= IDLE; drives  8: else state <= next; reads   11: next = state; reads   12: case (state) reads   20: if (state == BITS) begin reads   26: assign valid = state == STOP;")
     t.check("next: driven by = in the case items (not by n == 3'd7), read once", picks[1],
             "pick [] 6 : >drives  11: next = state; drives  13: IDLE:  if (!rx) next = START; drives  14: START: next = BITS; drives  15: BITS:  if (n == 3'd7) next = STOP; drives  16: STOP:  next = IDLE; reads   8: else state <= next;")
+    said = run(t, "workdir:%s;vim:2G$b;command:Show the drivers and loads of the signal at the cursor;frame;vim:13G0w;command:Show the drivers and loads of the signal at the cursor;frame" % p, p + "/uart_rx.sv", cwd=p)
+    said = [l for l in said.split(" ;; ") if l.startswith("blit: ")]
+    t.check("a type's name (state_t): said to be a type, not listed as a signal", said[0] if said else "", "blit: state_t is a type in uart_rx, not a signal")
+    t.check("an enum's value (IDLE): said to be its type's", said[1] if len(said) > 1 else "", "blit: IDLE is a value of state_t, not a signal")

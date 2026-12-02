@@ -79,6 +79,8 @@ struct SyntaxStructure {
     bool empty() const { return pairs.empty() && folds.empty() && scopes.empty() && words.empty(); }
     // The words pair at `at` (in either word): where the other word starts.
     bool word_mate(u64 at, u64* to) const;
+    // The count-th pair around `at` (1: the innermost; `at` in either word counts).
+    const SyntaxWords* word_block(u64 at, u32 count) const;
     void clear() {
         pairs.clear();
         words.clear();
