@@ -1,6 +1,7 @@
 #include "fsm.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <map>
 
@@ -172,6 +173,90 @@ std::vector<Fsm> fsm_from_netlist(const NlModule& m, const std::function<std::st
         out.push_back(std::move(f));
     }
     return out;
+}
+
+namespace {
+
+// A literal's value: 5, 'd5, 2'b01, 8'hff, 3'o7 (x and z bits: -1).
+long long literal(std::string_view v) {
+    std::string t;
+    for (const char c : v)
+        if (c != '_' && c != ' ') t += c;
+    const size_t q = t.find('\'');
+    if (q == std::string::npos) return std::strtoll(t.c_str(), nullptr, 10);
+    std::string rest = t.substr(q + 1);
+    if (!rest.empty() && (rest[0] == 's' || rest[0] == 'S')) rest.erase(0, 1);
+    if (rest.empty()) return -1;
+    const char base = static_cast<char>(std::tolower(static_cast<unsigned char>(rest[0])));
+    const std::string digits = rest.substr(1);
+    if (digits.find_first_of("xXzZ?") != std::string::npos) return -1;
+    return std::strtoll(digits.c_str(), nullptr, base == 'b' ? 2 : base == 'o' ? 8 : base == 'h' ? 16 : 10);
+}
+
+bool word_at(std::string_view s, size_t at, size_t len) {
+    const auto w = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '$'; };
+    return (at == 0 || !w(s[at - 1])) && (at + len >= s.size() || !w(s[at + len]));
+}
+
+}  // namespace
+
+bool fsm_names_from_source(Fsm* f, std::string_view decl, std::string_view text) {
+    // The enum typedefs: `typedef enum [base] { ... } TYPE;`, by TYPE.
+    std::map<std::string, std::string_view, std::less<>> enums;
+    for (size_t at = text.find("typedef"); at != std::string_view::npos; at = text.find("typedef", at + 7)) {
+        if (!word_at(text, at, 7)) continue;
+        const size_t open = text.find('{', at), close = open == std::string_view::npos ? open : text.find('}', open);
+        const size_t semi = close == std::string_view::npos ? close : text.find(';', close);
+        if (semi == std::string_view::npos) break;
+        if (text.substr(at, open - at).find("enum") == std::string_view::npos) continue;
+        std::string_view name = text.substr(close + 1, semi - close - 1);
+        while (!name.empty() && std::isspace(static_cast<unsigned char>(name.front()))) name.remove_prefix(1);
+        while (!name.empty() && std::isspace(static_cast<unsigned char>(name.back()))) name.remove_suffix(1);
+        if (!name.empty()) enums.emplace(std::string(name), text.substr(open + 1, close - open - 1));
+    }
+    if (enums.empty()) return false;
+    // The state signal's type: the first word of its declaration
+    // (`state_t state, next;`), else the enum type some declaration in the
+    // text names the signal with.
+    const auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    size_t a = decl.find_first_not_of(" \t"), b = a;
+    while (b < decl.size() && ident(decl[b])) ++b;
+    auto it = a == std::string_view::npos ? enums.end() : enums.find(decl.substr(a, b - a));
+    for (auto e = enums.begin(); it == enums.end() && e != enums.end(); ++e)
+        for (size_t at = text.find(e->first); at != std::string_view::npos && it == enums.end(); at = text.find(e->first, at + 1)) {
+            if (!word_at(text, at, e->first.size())) continue;
+            const size_t semi = text.find(';', at);
+            const std::string_view rest = text.substr(at + e->first.size(), semi == std::string_view::npos ? std::string_view::npos : semi - at - e->first.size());
+            for (size_t s = rest.find(f->signal); s != std::string_view::npos; s = rest.find(f->signal, s + 1))
+                if (word_at(rest, s, f->signal.size())) { it = e; break; }
+        }
+    if (it == enums.end()) return false;
+    // Its members, valued as SystemVerilog values them (each one more than the last, from 0).
+    std::map<long long, std::string> by_value;
+    long long next = 0;
+    const std::string_view body = it->second;
+    size_t from = 0;
+    while (from <= body.size()) {
+        size_t comma = body.find(',', from);
+        if (comma == std::string_view::npos) comma = body.size();
+        const std::string_view item = body.substr(from, comma - from);
+        from = comma + 1;
+        const size_t eq = item.find('=');
+        std::string_view name = item.substr(0, eq);
+        while (!name.empty() && std::isspace(static_cast<unsigned char>(name.front()))) name.remove_prefix(1);
+        while (!name.empty() && std::isspace(static_cast<unsigned char>(name.back()))) name.remove_suffix(1);
+        if (name.empty()) continue;
+        if (eq != std::string_view::npos) next = literal(item.substr(eq + 1));
+        if (next >= 0) by_value[next] = std::string(name);
+        ++next;
+    }
+    bool any = false;
+    for (FsmState& st : f->states) {
+        long long v = 0;
+        for (const char c : st.code) v = v * 2 + (c == '1');
+        if (const auto m = by_value.find(v); m != by_value.end()) st.name = m->second, any = true;
+    }
+    return any;
 }
 
 std::string fsm_mermaid(const Fsm& f, int lit, const std::string& lit_fill, const std::string& lit_stroke) {

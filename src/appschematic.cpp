@@ -189,7 +189,7 @@ void App::schematic_open(bool fsm) {
         if (r.why.empty()) {
             std::string script;
             if (slang == 1) {
-                script = "read_slang";
+                script = "read_slang --keep-hierarchy";  // (else slang inlines the submodules: no boxes to go into)
                 for (const std::string& i : incdirs) script += " -I " + yq(i);
                 for (const std::string& dd : defines) script += " -D " + yq(dd);
                 if (!top.empty()) script += " --top " + yq(top);
@@ -295,6 +295,30 @@ void App::schematic_done() {
                 v.fsms.clear();
                 for (const NlModule& m : v.nl->modules)
                     for (Fsm& f : fsm_from_netlist(m, source)) v.fsms.push_back(std::move(f));
+                // (States known only by their codes, as yosys-slang leaves them:
+                // named from the enum their signal is declared as, in the source.)
+                for (Fsm& f : v.fsms) {
+                    if (std::ranges::none_of(f.states, [](const FsmState& st) { return st.name == "S" + st.code; })) continue;
+                    std::string file, decl, all;
+                    u32 line = 0, col = 0;
+                    if (netlist_src(f.src, &file, &line, &col)) {
+                        if (!file.empty() && file[0] != '/') file = v.root + "/" + file;
+                        if (fs_read(file, &all)) {
+                            size_t at = 0;
+                            for (u32 l = 1; l < line && at != std::string::npos; ++l) {
+                                at = all.find('\n', at);
+                                if (at != std::string::npos) ++at;
+                            }
+                            if (at != std::string::npos) decl = all.substr(at, all.find('\n', at) - at);
+                        }
+                    }
+                    for (const std::string& other : v.files)
+                        if (other != file) {
+                            std::string more;
+                            if (fs_read(other, &more)) all += "\n" + more;
+                        }
+                    fsm_names_from_source(&f, decl, all);
+                }
                 if (v.fsms.empty()) {
                     v.message = "yosys found no state machine in it";
                     notify(v.message, 1);

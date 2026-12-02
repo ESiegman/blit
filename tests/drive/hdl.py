@@ -3,6 +3,8 @@ list's own problems under its name in the Problems tab, as it is opened and
 saved; `gf` on a word in a list opens what it names.
 """
 
+import re
+
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
 
 LIST = "rtl/a.sv\n+incdir+rtl/inc\n-F sub/sub.f\nrtl/gone.sv\n+incdir+rtl/nope\n"
@@ -60,10 +62,10 @@ def test_schematic(t):
     p = t.path("s")
     got = run(t, "workdir:%s;command:Show the schematic;schematicwait;frame;schematicwait;schematicdump;tabsdump" % p, p + "/top.sv", cwd=p)
     t.check("the file's module, its ports, the submodule as a box with its pins, a part of a bus", all(w in got for w in (
-        "schematic top:", "in go go", "out odd odd", "sub counter #(W=4) u_cnt (clk en rst -> q:4)", "wire u_cnt.q -> odd.odd n [0]", "Schematic: top")), True)
+        "schematic top:", "in go go", "out odd odd", "u_cnt (clk en rst -> q:4)", "wire u_cnt.q -> odd.odd n [0]", "Schematic: top")) and re.search(r"sub counter( #\(W=4\))? u_cnt", got) is not None, True)
     got = run(t, "workdir:%s;command:Show the schematic;schematicwait;frame;schematicwait;key:l;schematicwait;key:l;schematicwait;key:Return;schematicwait;frame;schematicdump;key:BackSpace;schematicwait;schematicdump" % p,
               p + "/top.sv", cwd=p)
-    t.check("into the submodule with Enter, and back out with Backspace", ("schematic counter #(W=4)" in got) and got.rstrip().endswith("| stack 1"), True)
+    t.check("into the submodule with Enter, and back out with Backspace", (re.search(r"schematic counter( #\(W=4\))?:", got) is not None) and got.rstrip().endswith("| stack 1"), True)
 
 
 UART = """module uart_rx (input logic clk, input logic rst, input logic rx, output logic [7:0] data, output logic valid);

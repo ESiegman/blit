@@ -588,3 +588,15 @@ def test_no_server_installed(t):
     t.check("and what", "\n".join(said), "blit: No language server for C++: none of blit-no-such-server-1, blit-no-such-server-2 or blit-no-such-server-3 is installed on %s (lsp.servers in Settings)" % t.machine)
     out = t.once("workdir:%s;frame;lspsettle" % P, P + "/a.cpp", size="1400x800", env={"BLIT_INIT": t.path("none1.lua")})
     t.check("one: named", "\n".join(l for l in out if "No language server" in l), "blit: No language server for C++: blit-no-such-server-1 is not installed on %s (lsp.servers in Settings)" % t.machine)
+
+
+def test_restart_and_log(t):
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    t.init(one("clangd", fake, "--log"))  # (in clangd's place: the first server for C++)
+    t.write(".root", "")
+    t.write("a.cpp", "int main() {}\n")
+    got = " ;; ".join(t.once("lspwait;frame;command:Show the language server's log;frame;tabsdump;lsptext", t.path("a.cpp"), env={"BLIT_CACHE_DIR": t.path("cache")}))
+    t.check("its log: started where and when, what it printed for people, the messages it logged", ("clangd.log" in got) and ("fake: indexing 3 files" in got) and ("[info] fake: ready" in got), True)
+    got = " ;; ".join(t.once("lspwait;frame;command:Restart the language server;frame;lspwait;frame;messagewait:Language servers started again;lspdump", t.path("a.cpp"), env={"BLIT_CACHE_DIR": t.path("cache")}))
+    t.check("restarted: said, and the file on a server again", ("messagewait:" not in got), True)

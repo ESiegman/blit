@@ -41,6 +41,8 @@
 //               changed, as pyright does (more than one: each; none given:
 //               "fake.level")
 // --configured FILE  add a line to FILE for each answer: "NAME = value"
+// --log         once initialized, a line on its error output and a
+//               window/logMessage, as servers log for people
 //
 // It keeps every document it is sent. What it does with one:
 //   diagnostics  one for every ERROR, WARN, INFO and HINT in the text, plus a
@@ -117,7 +119,7 @@ int slow_ms = 0, late_ms = 0, close_input_ms = 0, index_ms = -1;
 long long index_end = -1;  // when the indexing under way ends (ms of the steady clock; -1: none under way)
 long die_after = -1;
 long pad_items = 0;
-bool quiet = false, pull = false, workspace = false, prepare = true, by_changes = false, noise = false, default_rename = false, hints_once = false;
+bool quiet = false, pull = false, workspace = false, prepare = true, by_changes = false, noise = false, default_rename = false, hints_once = false, log_lines = false;
 bool comment_tokens = false;
 long hints_answered = 0;
 long handled = 0;
@@ -1294,6 +1296,7 @@ int main(int argc, char** argv) {
         else if (a == "--defs" && i + 1 < argc) defs = argv[++i];
         else if (a == "--comments") comment_tokens = true;
         else if (a == "--name" && i + 1 < argc) source = argv[++i];
+        else if (a == "--log") log_lines = true;
         else if (a == "--opened" && i + 1 < argc) opened_log = argv[++i];
         else if (a == "--section" && i + 1 < argc) sections.push_back(argv[++i]);
         else if (a == "--configured" && i + 1 < argc) configured_log = argv[++i];
@@ -1331,6 +1334,11 @@ int main(int argc, char** argv) {
             if (pull) caps += std::string(R"(,"diagnosticProvider":{"interFileDependencies":false,"workspaceDiagnostics":)") + (workspace ? "true" : "false") + "}";
             caps += "}}";
             reply(id, caps);
+        } else if (method == "initialized" && log_lines) {
+            std::fprintf(stderr, "fake: indexing 3 files\n");
+            std::fflush(stderr);
+            send(R"({"jsonrpc":"2.0","method":"window/logMessage","params":{"type":3,"message":"fake: ready"}})");
+            continue;
         } else if (method == "initialized" || method == "workspace/didChangeConfiguration") {
             // (Asked again when told the settings changed, as pyright does.)
             if (sections.empty()) sections.push_back("fake.level");

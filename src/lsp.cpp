@@ -23,6 +23,7 @@
 #include <climits>
 #include <csignal>
 #include <fcntl.h>
+#include <ctime>
 #include <poll.h>
 #include <spawn.h>
 #include <sys/stat.h>
@@ -894,6 +895,33 @@ struct Lsp::Conn::Worker {
     };
     std::unordered_map<std::string, Tokens> tokens;
 
+    // The log: begun with a line saying which server, where and when (a log
+    // grown past 4 MB starts again); the messages a server logs added to it.
+    std::string log_file;
+    void start_log(const std::string& path) {
+        log_file = path;
+        if (path == "/dev/null") return;
+        if (const size_t slash = path.rfind('/'); slash != std::string::npos) ::mkdir(path.substr(0, slash).c_str(), 0755);
+        struct stat st;
+        const bool big = ::stat(path.c_str(), &st) == 0 && st.st_size > (4 << 20);
+        if (std::FILE* f = std::fopen(path.c_str(), big ? "w" : "a")) {
+            const std::time_t now = std::time(nullptr);
+            char when[32];
+            std::strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", std::localtime(&now));
+            std::fprintf(f, "--- %s (%s) started in %s at %s\n", c.server.name.c_str(), c.program.c_str(), c.root.c_str(), when);
+            std::fclose(f);
+        }
+    }
+    void log_message(Value p) {
+        if (log_file.empty()) log_file = Lsp::log_path(c.server.name);
+        static const char* const kType[] = {"", "error", "warning", "info", "log", "debug"};
+        const i64 t = std::clamp<i64>(p["type"].integer(4), 0, 5);
+        if (std::FILE* f = std::fopen(log_file.c_str(), "a")) {
+            std::fprintf(f, "[%s] %.*s\n", kType[t], static_cast<int>(p["message"].str().size()), p["message"].str().data());
+            std::fclose(f);
+        }
+    }
+
     // Paths as the server knows them (another machine's, without "ssh://host").
     std::string to_uri(const std::string& p) const { return path_to_uri(c.remote.empty() || !p.starts_with(c.remote) ? p : p.substr(c.remote.size())); }
     std::string there(const std::string& p) const { return c.remote.empty() || !p.starts_with(c.remote) ? p : p.substr(c.remote.size()); }
@@ -1003,10 +1031,12 @@ struct Lsp::Conn::Worker {
         posix_spawn_file_actions_init(&fa);
         posix_spawn_file_actions_adddup2(&fa, in_pipe[0], 0);
         posix_spawn_file_actions_adddup2(&fa, out_pipe[1], 1);
-        // What the server prints for humans goes nowhere, or to the file
-        // named by BLIT_LSP_LOG when someone wants to read it.
+        // What the server prints for people goes to its log in blit's cache
+        // ("Show the language server's log"), or to the file BLIT_LSP_LOG names.
         const char* log = std::getenv("BLIT_LSP_LOG");
-        posix_spawn_file_actions_addopen(&fa, 2, log && *log ? log : "/dev/null", O_WRONLY | O_CREAT | O_APPEND, 0644);
+        const std::string logp = log && *log ? std::string(log) : Lsp::log_path(c.server.name);
+        start_log(logp);
+        posix_spawn_file_actions_addopen(&fa, 2, logp.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
 #if defined(__APPLE__) || defined(__GLIBC__)
         spawn_chdir(&fa, c.root.c_str());
 #endif
@@ -1762,6 +1792,7 @@ struct Lsp::Conn::Worker {
             if (id.exists()) answer_request(id, method, v["params"]);
             else if (method == "textDocument/publishDiagnostics") on_diagnostics(v["params"]);
             else if (method == "$/progress") on_progress(v["params"]);
+            else if (method == "window/logMessage" || method == "window/showMessage") log_message(v["params"]);
             return;
         }
         if (!id.is_number()) return;
@@ -2621,6 +2652,24 @@ void Lsp::stop_server(Server* s, bool kill_now) {
 #endif
     if (!s->closed.empty()) ++problems_gen_;
     std::erase_if(servers_, [&](const std::unique_ptr<Server>& x) { return x.get() == s; });
+}
+
+namespace {
+std::mutex log_dir_mu;
+std::string log_dir_now;
+}  // namespace
+
+void Lsp::set_log_dir(const std::string& dir) {
+    std::lock_guard l(log_dir_mu);
+    log_dir_now = dir;
+}
+
+std::string Lsp::log_path(const std::string& server_name) {
+    std::string name = server_name;
+    for (char& ch : name)
+        if (ch == '/' || ch == ' ' || ch == ':') ch = '_';
+    std::lock_guard l(log_dir_mu);
+    return log_dir_now.empty() ? std::string("/dev/null") : log_dir_now + "/" + name + ".log";
 }
 
 void Lsp::shutdown() {

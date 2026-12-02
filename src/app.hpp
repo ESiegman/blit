@@ -2075,6 +2075,8 @@ private:
     std::shared_ptr<HdlUi> hdl_;
     // A C or C++ source clangd has without a compile command for it: said
     // once (applsp.cpp).
+    void lsp_restart();  // every server stopped and started again for the open files
+    void lsp_log();      // the front file's server's log, opened
     bool format_with_program();  // the file in front by its language's format.programs entry (false: none)
     void cdb_check(const std::string& path);
     void cdb_done();  // (Wake::kCdb)

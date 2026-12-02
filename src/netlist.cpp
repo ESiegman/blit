@@ -36,7 +36,14 @@ std::string text_of(const json::Value& v) {
 // "$paramod\counter\W=s32'00000000000000000000000000001000\D=..." as
 // "counter #(W=8, D=...)": its hdlname, or the name after $paramod\.
 std::string shown_of(std::string_view name, std::string_view hdlname) {
-    if (!name.starts_with("$paramod")) return std::string(!hdlname.empty() ? hdlname : name.starts_with('\\') ? name.substr(1) : name);
+    if (!name.starts_with("$paramod")) {
+        if (!hdlname.empty()) return std::string(hdlname);
+        if (name.starts_with('\\')) name.remove_prefix(1);
+        // (yosys-slang names each elaborated module after an instance of it,
+        // `counter$top.u_cnt`: the module's own name is the part before.)
+        if (const size_t d = name.find('$'); d != std::string_view::npos && d > 0) name = name.substr(0, d);
+        return std::string(name);
+    }
     std::vector<std::string_view> parts;
     size_t at = 0;
     while (at <= name.size()) {

@@ -252,6 +252,10 @@ public:
     // Where a program is: the name itself if it is a path, else the first
     // match on PATH and the usual install folders. Empty if nowhere.
     static std::string find_program(const std::string& name);
+    // A server's log: what it prints for people and the messages it logs
+    // (window/logMessage, showMessage), in blit's cache, a file each server name.
+    static std::string log_path(const std::string& server_name);
+    static void set_log_dir(const std::string& dir);  // (blit's cache's lsp folder: set by the app; without it, logs go nowhere)
 
     // ---- documents: one for each tab
 

@@ -532,6 +532,7 @@ void App::start_lsp() {
         lsp_.set_notify([] {  // on a client's thread: wake the event loop
             post_wake(Wake::kLsp);
         });
+        Lsp::set_log_dir(cache_dir() + "/lsp");  // (each server's log: "Show the language server's log")
         lsp_.set_python_source([this](const std::string& root) {  // (the project's Python: apppython.cpp)
             const std::optional<PyFound> f = py_known(root);
             return f ? f->exe : std::string();
@@ -3031,6 +3032,30 @@ void App::cdb_done() {
         said.swap(cdb_->said);
     }
     for (const std::string& s : said) notify(s, 1);
+}
+
+// "Restart the language server": every server stopped, the ones that
+// would not start forgiven, and the open files' servers started again.
+void App::lsp_restart() {
+    Assist& a = *assist_;
+    stop_lsp();
+    a.failed.clear();
+    a.tried.clear();
+    a.said_missing.clear();
+    lsp_.shutdown();
+    start_lsp();
+    notify(cfg_.lsp ? "Language servers started again" : "Language servers are off (lsp.enabled in Settings)");
+}
+
+// "Show the language server's log": the log of the server the file in
+// front has (else the last one started), opened as a file.
+void App::lsp_log() {
+    std::string name = lsp_.attached() ? lsp_.server_name() : std::string();
+    if (const size_t at = name.find('@'); at != std::string::npos) name.resize(at);  // (another machine's: name@host)
+    if (name.empty()) return notify("No language server for this file", 1);
+    const std::string path = Lsp::log_path(name);
+    if (fs_kind(path) != 1) return notify("No log of " + name + " yet", 1);
+    open_path(path.c_str(), true);
 }
 
 }  // namespace blit

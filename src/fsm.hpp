@@ -10,6 +10,7 @@
 // (flowchart.cpp).
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "common.hpp"
@@ -41,6 +42,14 @@ struct Fsm {
 // of a src place ("top.sv:31.24-31.33"), for a condition yosys made from an
 // expression ("" if it cannot be read: the cell's type is said instead).
 std::vector<Fsm> fsm_from_netlist(const NlModule& m, const std::function<std::string(const std::string& src)>& source);
+
+// Names for states that have only their codes (a front end that keeps no
+// enum names: yosys-slang), from the source: the type the state signal is
+// declared with (`decl`, the declaration's line) and that type's
+// `typedef enum ... { A, B = 2'b10, C } type;` in `text` (the design's
+// sources), its values counted as SystemVerilog counts them. False if no
+// such enum is found.
+bool fsm_names_from_source(Fsm* f, std::string_view decl, std::string_view text);
 
 // As a Mermaid state diagram, a state lit (-1: none) with a fill and an
 // outline ("#rrggbb").
