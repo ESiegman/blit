@@ -105,6 +105,13 @@ def test_every_allocation(t):
 # Profiles from other tools (profread.cpp): rocpd's GPU time, speedscope's
 # JSON, collapsed stacks; read as blit's own, so every view works on them.
 
+def utc_here(*ymdhm):
+    """A time in UTC (rocpd's creation time) as this machine's clock shows it, HH:MM."""
+    import calendar
+    import time
+    return time.strftime("%H:%M", time.localtime(calendar.timegm(tuple(ymdhm) + (0, 0, 0, 0))))
+
+
 def make_rocpd(path, slower=False, kernels=True, cpu=False):
     """A rocpd database as rocprofv3 writes one (schema 3.0.4: the views a
     reader asks, with the columns a real MI300X trace had): three kernels,
@@ -171,7 +178,7 @@ def test_other_tools(t):
     t.init(INIT)
     db = make_rocpd(t.path("app_results.db"))
     t.check("a rocpd trace: the GPU's time, each dispatch and copy weighing its own, a lane for the queue and one for copies", whole(t, "profopen:%s;frame;profdump;key:b;frame;profdump;tabsdump" % db),
-            "1 profiles; app (gpu) by rocpd 3.0.4 · AMD Instinct MI300X VF (gfx942) on gpubox, 2 thread, over 10%: Host to device matmul; tab: zoom all ;; 1 profiles; app (gpu) by rocpd 3.0.4 · AMD Instinct MI300X VF (gfx942) on gpubox, 2 thread, over 10%: Host to device matmul; tab: zoom all, bottom-up: Host to device=60% matmul=30% vector_add=10.0% __amd_rocclr_copyBuffer=0.5% ;; untitled | GPU time: app 19:04")
+            "1 profiles; app (gpu) by rocpd 3.0.4 · AMD Instinct MI300X VF (gfx942) on gpubox, 2 thread, over 10%: Host to device matmul; tab: zoom all ;; 1 profiles; app (gpu) by rocpd 3.0.4 · AMD Instinct MI300X VF (gfx942) on gpubox, 2 thread, over 10%: Host to device matmul; tab: zoom all, bottom-up: Host to device=60% matmul=30% vector_add=10.0% __amd_rocclr_copyBuffer=0.5% ;; untitled | GPU time: app " + utc_here(2026, 12, 1, 19, 4))
     sp = t.write("job.speedscope.json", SPEEDSCOPE)
     t.check("speedscope's JSON: a thread a profile, sampled and evented", whole(t, "profopen:%s;frame;profdump;key:b;frame;profdump" % sp),
             "1 profiles; job by speedscope, 2 thread, over 10%: load@job.py main@job.py parse@job.py; tab: zoom all ;; 1 profiles; job by speedscope, 2 thread, over 10%: load@job.py main@job.py parse@job.py; tab: zoom all, bottom-up: parse=60% main=30% load=10%")
@@ -198,7 +205,7 @@ def test_rocpd_compared(t):
     a, b = make_rocpd(t.path("run1_results.db")), make_rocpd(t.path("run2_results.db"), slower=True)
     got = run(t, "profopen:%s;profopen:%s;frame;command:Compare with a profile…;key:Return;frame;profdump" % (a, b))
     t.check("two rocpd runs compared: which kernel got slower", got,
-            "zoom all, compared with 19:04: matmul 30%→46% Host to device 60%→46% vector_add 10.0%→7.7% __amd_rocclr_copyBuffer 0.5%→0.4%, frames: Kernels=1 Memory copies=5")
+            "zoom all, compared with " + utc_here(2026, 12, 1, 19, 4) + ": matmul 30%→46% Host to device 60%→46% vector_add 10.0%→7.7% __amd_rocclr_copyBuffer 0.5%→0.4%, frames: Kernels=1 Memory copies=5")
 
 
 def test_rocpd_on_another_machine(t):

@@ -89,6 +89,13 @@ def test_trace_on_another_machine(t):
             "rocprofv3 --runtime-trace --kernel-trace --memory-copy-trace --marker-trace --output-format rocpd -d @/there/.blit/profiles/gpu -o saxpy-DATE -- @/there/saxpy")
 
 
+def test_pc_samples_on_another_machine(t):
+    setup(t)
+    there = t.path("there")
+    script = "profpanel;prof:program=ssh://box%s/saxpy;prof:kind=gpusamples;profrecord;profwait;frame;open:ssh://box%s/saxpy.hip;remotewait;frame;frame;profdump" % (there, there)
+    t.check("PC samples there: the lines' times in that machine's source", run(t, script).split(" ;; ")[-1].split("; ")[-1], "times on lines 1F 2L 3L")
+
+
 def test_pc_samples(t):
     setup(t)
     here = t.path("here")

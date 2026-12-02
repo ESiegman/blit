@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <map>
 #include <memory>
 #include <unordered_map>
@@ -255,7 +257,14 @@ bool read_rocpd(SqlDb& db, std::stop_token stop, Profile* out, std::string* why)
     std::string gpu;
     if (auto a = ask(db, "SELECT product_name, name FROM rocpd_info_agent WHERE type = 'GPU' ORDER BY absolute_index", stop, &ignore); a && a->rows())
         gpu = a->cell(0, 0).empty() ? a->cell(0, 1) : a->cell(0, 0) + " (" + a->cell(0, 1) + ")";
-    if (created.size() >= 16) p.when = created.substr(11, 5);
+    // (SQLite's CURRENT_TIMESTAMP, which rocpd's is: UTC; shown in this machine's time, as a profile blit records is)
+    if (std::tm t{}; std::sscanf(created.c_str(), "%d-%d-%d %d:%d:%d", &t.tm_year, &t.tm_mon, &t.tm_mday, &t.tm_hour, &t.tm_min, &t.tm_sec) == 6) {
+        t.tm_year -= 1900, t.tm_mon -= 1;
+        const std::time_t at = ::timegm(&t);
+        std::tm local{};
+        char when[8];
+        if (::localtime_r(&at, &local) && std::strftime(when, sizeof when, "%H:%M", &local)) p.when = when;
+    }
     p.backend = "rocpd " + schema + (gpu.empty() ? "" : " \xC2\xB7 " + gpu);
     p.kind = "gpu";
     p.unit = "ns";
@@ -393,6 +402,15 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
         fs_read_whole(path.substr(0, at) + "_kernel_trace.csv", &kernels, &ignore, kFileMost, stop);
         if (!parse_pc_samples(std::move(text), std::move(kernels), out, why)) return false;
         if (out->program.empty()) out->program = std::string(base_of(path));
+        // (another machine's samples: their source files are that machine's)
+        if (std::string host, there; split_remote(path, &host, &there)) {
+            const std::string prefix = remote_prefix(host);
+            for (ProfileFunc& f : out->funcs)
+                if (f.file.starts_with('/')) f.file = prefix + f.file;
+            std::map<std::string, std::map<u32, ProfileLine>> lines;
+            for (auto& [file, by_line] : out->lines) lines[file.starts_with('/') ? prefix + file : file] = std::move(by_line);
+            out->lines = std::move(lines);
+        }
         return true;
     }
     const std::string_view t = trim(text);
