@@ -505,6 +505,7 @@ void App::lsp_reconcile() {
             here.push_back(s);
             hdl_server_args(&here.back());  // (a Verilog project's file list, for its server)
         }
+    lsp_.start_commands(here);
     const double most = static_cast<double>(cfg_.lsp_max_mb) * 1048576.0;
     for (Doc* dp : open_docs()) {  // (each once, however many splits show it)
             Doc& d = *dp;

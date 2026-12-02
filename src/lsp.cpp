@@ -865,6 +865,7 @@ struct Lsp::Server {
     std::string python_path, python_sent;
     std::map<std::string, std::string> settings_of;
     std::vector<std::string> roles;  // what it is for beside a file's own server (none: everything)
+    std::vector<std::string> start_commands;  // run once it is up (see LspServer)
 };
 
 // One open document.
@@ -2696,7 +2697,13 @@ bool Lsp::open(u64 key, Editor& ed, const std::string& path, const std::string& 
     const std::string root = find_root(full.substr(0, full.rfind('/')), server->roots);
     auto server_here = [&](const LspServer& want, const std::string& prog, const std::string& top) {
         for (const std::unique_ptr<Server>& have : servers_)
-            if (have->remote.empty() && have->name == want.name && have->program == prog && have->root == top) return have.get();
+            if (have->remote.empty() && have->name == want.name && have->program == prog && have->root == top) {
+                if (have->start_commands != want.start_commands) {  // (the file list known since it started, or another: told it now)
+                    have->start_commands = want.start_commands;
+                    if (have->ready) send_start(have.get());
+                }
+                return have.get();
+            }
         return start_server(want, prog, top, {}, {});
     };
     Server* s = server_here(*server, program, root);
@@ -2746,6 +2753,7 @@ Lsp::Server* Lsp::start_server(const LspServer& server, const std::string& progr
     s->remote = remote;
     s->language_ids[server.name] = server.language_ids;
     s->roles = server.roles;
+    s->start_commands = server.start_commands;
     if (!remote.empty()) {
         s->shown += at_host(remote);  // (one that fails there may yet do here, and the other way round)
         for (const LspServer& c : candidates) s->candidates.push_back(c.name), s->language_ids[c.name] = c.language_ids;
@@ -3653,6 +3661,25 @@ void Lsp::execute(const LspAction& a) {
     executing_.push_back(id);
 }
 
+void Lsp::start_commands(const std::vector<LspServer>& servers) {
+    for (const std::unique_ptr<Server>& s : servers_) {
+        if (!s->remote.empty()) continue;
+        const auto it = std::ranges::find(servers, s->name, &LspServer::name);
+        if (it == servers.end() || it->start_commands == s->start_commands) continue;
+        s->start_commands = it->start_commands;  // (the file list known since it started, or another: told it now)
+        if (s->ready) send_start(s.get());
+    }
+}
+
+void Lsp::send_start(Server* s) {
+    for (const std::string& c : s->start_commands) {
+        const u32 id = next_id_++;
+        send(*s->conn, R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"workspace/executeCommand","params":)" + c + "}", id, kInIgnore);
+        ++sent_;
+        executing_.push_back(id);
+    }
+}
+
 void Lsp::run_command(const std::string& command, u32 server) {
     if (!front_ready()) return;
     Server* s = server ? server_by_id(server) : front_->server;
@@ -3989,6 +4016,7 @@ u32 Lsp::poll() {
                     if (s->python_path != s->python_sent) send_python(s);
                 }
                 if (s->caps.workspace_pull) pull_workspace(s);
+                send_start(s);  // (blit's own calls for it: slang-server's file list)
                 unopened_ = true;  // (its documents go to it below)
                 ++state_gen_;
                 news |= kState;

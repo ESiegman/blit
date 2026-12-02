@@ -2117,7 +2117,10 @@ as simulators read one: sources, `+incdir+`, `-I`, `+define+`, `-D`, `-y`,
 folder) and `-F` (from its own), `$VAR` and comments. verible is handed
 what it says (a flat copy in blit's cache, as `--file_list_path`, since
 verible's own lists have no `-f`), unless the list is `verible.filelist`,
-which it reads itself. In a list, `gf` on a word opens what it names
+which it reads itself. slang-server is given a flat copy too, a `.f` it
+reads, with its `slang.setBuildFile` command once it is up (and again
+when the list changes), so its macros, include folders and files are the
+list's. In a list, `gf` on a word opens what it names
 (`+incdir+rtl/inc` names its folder, `-F sub.f` the list). A file or
 folder a list names that isn't there, a list that includes itself, and a
 switch without its value are problems, under "File list" and the list's

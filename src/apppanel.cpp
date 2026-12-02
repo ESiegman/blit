@@ -356,6 +356,7 @@ void App::panel_set_workdir(const std::string& path) {
     if (script_) script_dir(path);  // (DirChanged, at the next tick)
     s.tree.set_root(path);
     s.rooted = true;
+    lsp_pending_ = true;  // (a Verilog project's file list there, for its servers: lsp_reconcile)
     s.selected.clear();
     s.top = 0;
     s.input = Side::kNoInput;

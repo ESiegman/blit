@@ -450,6 +450,9 @@ public:
     // JSON (or why it failed), as kCommand. The commands its servers run,
     // each with its server, and a server's name as shown.
     void run_command(const std::string& command, u32 server = 0);
+    // The servers' calls once up (LspServer::start_commands) as the list has
+    // them now: a running server whose are other is told them.
+    void start_commands(const std::vector<LspServer>& servers);
     const std::string& command_result() const { return command_result_; }
     bool command_failed() const { return command_failed_; }
     std::vector<std::pair<std::string, u32>> commands() const;
@@ -576,6 +579,7 @@ private:
     Document* doc_of(u64 key) const;
     Document* formatter(Document* d, bool range) const;  // the file's server beside its own with formatting, else its own (null: none can)
     Server* server_by_id(u32 id) const;
+    void send_start(Server* s);  // its start_commands run
     Document* asked_doc(bool (*can)(const Server&)) const;  // the document in front on the server to ask (null: none can answer)
     Document* add_document(Server* s, u64 key, Editor* ed, const Buffer* buf, const std::string& as_given, const std::string& full,
                            const std::string& language);

@@ -11,6 +11,7 @@
 #include "filelist.hpp"
 #include "hdlindex.hpp"
 #include "fsio.hpp"
+#include "json.hpp"
 #include "lsp.hpp"
 
 namespace blit {
@@ -104,12 +105,29 @@ std::shared_ptr<const FileList> App::hdl_project_list(std::string* path) {
 // has no -f: written flat into blit's cache, sources, +incdir+ and
 // +define+). (slang-server: milestone 10.)
 void App::hdl_server_args(LspServer* s) {
-    if (s->name != "verible" || s->command.empty()) return;
+    if ((s->name != "verible" && s->name != "slang-server") || s->command.empty()) return;
     for (const std::string& w : s->command)
         if (w.starts_with("--file_list_path")) return;  // (set by its settings)
     std::string list;
     const std::shared_ptr<const FileList> fl = hdl_project_list(&list);
-    if (!fl || list.ends_with("/verible.filelist")) return;  // (verible reads that one itself)
+    if (!fl) return;
+    if (s->name == "slang-server") {  // (the list flat, as a .f slang reads, given with slang.setBuildFile once it is up)
+        std::string text;
+        for (const std::string& d : fl->incdirs) text += "+incdir+" + d + "\n";
+        for (const std::string& d : fl->defines) text += "+define+" + d + "\n";
+        for (const std::string& f : fl->files) text += f + "\n";
+        const std::string dir = cache_dir() + "/hdl";
+        std::string err;
+        if (!fs_mkdirs(dir, &err)) return;
+        const std::string out = dir + "/slang-" + std::to_string(std::hash<std::string>{}(list)) + ".f";
+        std::string had;
+        if (!fs_read(out, &had) || had != text) fs_write(out, text, &err);
+        std::string cmd = R"({"command":"slang.setBuildFile","arguments":[)";
+        json::quote(cmd, out);
+        s->start_commands.push_back(cmd + "]}");
+        return;
+    }
+    if (list.ends_with("/verible.filelist")) return;  // (verible reads that one itself)
     std::string text = "# written by blit from " + list + "\n";
     for (const std::string& d : fl->incdirs) text += "+incdir+" + d + "\n";
     for (const std::string& d : fl->defines) text += "+define+" + d + "\n";

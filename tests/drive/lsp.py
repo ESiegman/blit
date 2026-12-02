@@ -760,6 +760,23 @@ def test_client_commands(t):
     t.check("one whose answer is something else: said", said[-1] if said else "", "blit: fake.echo: [\"hi\",3]")
 
 
+def test_slang_server_file_list(t):
+    # slang-server is handed the project's file list once it is up
+    # (slang.setBuildFile), as a flat .f in blit's cache.
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    P = fresh(t)
+    t.write("proj/rtl/top.sv", "module top; endmodule\n")
+    t.write("proj/files.f", "+define+WIDTH=4\n+incdir+rtl\nrtl/top.sv\n")
+    log = t.path("commands.log")
+    t.write("slang.lua", BASE + 'blit.opt.lsp.servers["slang-server"] = { command = { "%s", "--commands", "%s" }, roots = { ".root" } }\nblit.opt.lsp.servers.verible = { enabled = false }\n' % (fake, log))
+    t.once("workdir:%s;frame;lspsettle;lspwait" % P, P + "/rtl/top.sv", size="1400x800", cwd=P, env={"BLIT_INIT": t.path("slang.lua"), "BLIT_CACHE_DIR": t.path("cache")})
+    said = read(log) if os.path.exists(log) else ""
+    m = re.match(r'slang.setBuildFile \["(.*)"\]', said)
+    t.check("slang.setBuildFile with a list in blit's cache", bool(m) and m.group(1).startswith(t.path("cache")), True)
+    t.check("the list flat: its defines, include folders and files", read(m.group(1)).replace(P, "@") if m else "", "+incdir+@/rtl\n+define+WIDTH=4\n@/rtl/top.sv\n")
+
+
 def test_document_links(t):
     # gx on a server's document link: an address to the system's opener (a
     # test run says it), a file at the line it names, one filled in by

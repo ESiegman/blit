@@ -39,6 +39,8 @@
 //               comment its command adds and after the word it makes
 //               capitals ("SHARED_lint"), so a test can tell which of a
 //               file's servers answered
+// --commands FILE  add a line to FILE for each command it is asked to run:
+//               its name and its arguments as JSON
 // --no-format   no formatting (as basedpyright and slang-server)
 // --no-navigation  no hover, definitions, references, other places, uses,
 //               outline, project symbols or hierarchies (as Ruff); with
@@ -151,6 +153,7 @@ long pad_items = 0;
 bool quiet = false, pull = false, workspace = false, prepare = true, by_changes = false, noise = false, default_rename = false, hints_once = false, log_lines = false;
 bool comment_tokens = false;
 bool signed_answers = false, no_format = false, no_navigation = false;
+std::string commands_log;
 long hints_answered = 0;
 long handled = 0;
 std::string source = "fake";
@@ -934,6 +937,13 @@ void resolve(Value id, Value action) {
 
 // The command asks the editor for its edit, and answers once the editor has.
 void execute(Value id, Value params) {
+    if (!commands_log.empty())
+        if (FILE* f = std::fopen(commands_log.c_str(), "a")) {
+            std::string args;
+            json::dump(args, params["arguments"]);
+            std::fprintf(f, "%s %s\n", std::string(params["command"].str()).c_str(), args.c_str());
+            std::fclose(f);
+        }
     if (params["command"].str() == "fake.chosen") {  // (the choice, as a comment at the top)
         std::string chose;
         json::dump(chose, params["arguments"].at(0));
@@ -1433,6 +1443,7 @@ int main(int argc, char** argv) {
         else if (a == "--name" && i + 1 < argc) source = argv[++i];
         else if (a == "--signed") signed_answers = true;
         else if (a == "--no-format") no_format = true;
+        else if (a == "--commands" && i + 1 < argc) commands_log = argv[++i];
         else if (a == "--no-navigation") no_navigation = true;
         else if (a == "--log") log_lines = true;
         else if (a == "--opened" && i + 1 < argc) opened_log = argv[++i];

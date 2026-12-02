@@ -101,6 +101,10 @@ struct LspServer {
     // such server, the first installed, and every installed server with
     // roles for its language beside it (lsp.cpp, Lsp::open).
     std::vector<std::string> roles;
+    // (Blit's own, not a setting: workspace/executeCommand calls made once
+    // it is up, each {"command": ..., "arguments": [...]}: slang-server's
+    // slang.setBuildFile with the project's file list.)
+    std::vector<std::string> start_commands;
     bool operator==(const LspServer&) const = default;
 };
 
