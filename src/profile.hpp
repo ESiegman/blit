@@ -18,6 +18,7 @@
 #include <memory>
 #include <mutex>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -193,9 +194,31 @@ struct ProfileRequest {
     // Or (here only) every allocation, sampled by bytes, through blit's own
     // allocator in front of the program's (src/alloc): what was allocated,
     // and what was still held when it ended.
-    enum Kind : u8 { kTime, kMemory, kWaiting, kAllocations };
+    // Or (a program with HIP's code for the GPU in it) the GPU's: a trace
+    // by rocprofv3 (each kernel dispatch and memory copy, as rocpd: the
+    // Profile tab's GPU time); its PCs sampled by rocprofv3 (each sample
+    // where a kernel was, by source line); or its counters by
+    // rocprof-compute, profiled and analyzed (the analysis database, for
+    // the Compute tab). Kept beside the project, on the program's machine.
+    enum Kind : u8 { kTime, kMemory, kWaiting, kAllocations, kGpuTrace, kGpuSamples, kGpuCounters };
     Kind kind = kTime;
+    bool gpu() const { return kind >= kGpuTrace; }
+    // The GPU's tools there, as init.lua's blit.gpu.engines has them for
+    // that machine: "rocprofv3", "rocprof_compute", "analyze" (rocprof-compute's
+    // analyze step, which may want a Python of its own), each the words a
+    // command starts with. Those not given: the tool by its name, ROCm's
+    // /opt/rocm/bin after the PATH.
+    std::map<std::string, std::vector<std::string>> engines;
+    // What reads rocprofv3's results (its rocpd database; its PC samples,
+    // with the kernels traced beside them), here or ssh://host/...:
+    // profread.hpp's read_profile_file, which this library does not have.
+    bool (*reader)(const std::string& path, std::stop_token stop, Profile* out, std::string* why) = nullptr;
+    std::string keep;  // where the GPU's results are kept, on the program's machine (no ssh://); empty: the working directory's .blit/profiles/gpu
 };
+
+// The program has HIP's code for the GPU in it (a .hip_fatbin), here or on
+// another machine. (It waits for the machine's connection: a worker's call.)
+bool program_has_gpu_code(const std::string& program);
 
 // Records a program and reads what was recorded, on a thread of its own.
 class ProfileJob {
@@ -211,6 +234,7 @@ public:
     double elapsed() const;      // seconds since the recording started
     std::shared_ptr<Profile> result() const;
     std::shared_ptr<Profile> held() const;  // (allocations: what was still held at the end)
+    std::string database() const;  // (GPU counters: the analysis database made, ssh://host/... for another machine's)
     std::string error() const;
     const ProfileRequest& request() const { return req_; }
 

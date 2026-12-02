@@ -529,6 +529,7 @@ if(BLIT_DEV)
     blit_drive_test(keys)
     blit_drive_test(table)
     blit_drive_test(compute)
+  blit_drive_test(gpurecord)
     blit_drive_test(debug)
     # The probe and port picker: USB devices named, the board object written, here and on another machine.
     blit_drive_test(probes)

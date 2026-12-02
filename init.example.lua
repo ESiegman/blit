@@ -249,5 +249,9 @@
 -- blit.command("Hello", function(a) print("Hello " .. a.args) end)
 -- blit.on("BufWritePost", { pattern = "*.lua" }, function(e) print("saved " .. e.file) end)
 
+-- The GPU's tools on a machine (by its name; "here" for this one), for the
+-- Profile tab's GPU kinds: each the words its command starts with.
+-- blit.gpu.engines.here = { rocprofv3 = "rocprofv3", rocprof_compute = "rocprof-compute", analyze = { "python3", "/opt/rocm/bin/rocprof-compute" } }
+
 -- A tool's messages as problems (the manual has Questa's, Xcelium's and UVM's):
 -- blit.build.matcher("mytool", { pattern = "^(%a+): ([^:]+):(%d+): (.*)$", severity = 1, file = 2, line = 3, message = 4 })

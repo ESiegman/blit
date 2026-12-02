@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <map>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 #include "fsio.hpp"
@@ -12,6 +13,7 @@
 #include "profile.hpp"
 #include "remote.hpp"
 #include "sql.hpp"
+#include "table.hpp"
 
 namespace blit {
 
@@ -57,7 +59,70 @@ std::unique_ptr<SqlTable> ask(SqlDb& db, const std::string& sql, std::stop_token
 
 double number(const std::string& s) { return s.empty() ? NAN : std::strtod(s.c_str(), nullptr); }
 
+// A column of a CSV by its name (-1: none such).
+i64 column_of(const TableSource& t, std::string_view name) {
+    const std::vector<TableColumn>& cols = t.columns();
+    for (size_t c = 0; c < cols.size(); ++c)
+        if (cols[c].name == name) return static_cast<i64>(c);
+    return -1;
+}
+
 }  // namespace
+
+bool parse_pc_samples(std::string samples, std::string kernels, Profile* out, std::string* why) {
+    Profile& p = *out;
+    auto s = CsvSource::from_bytes(std::move(samples), "samples.csv", {}, {}, why);
+    if (!s) return false;
+    const i64 c_time = column_of(*s, "Sample_Timestamp"), c_dispatch = column_of(*s, "Dispatch_Id"), c_where = column_of(*s, "Instruction_Comment"),
+              c_kernel = column_of(*s, "Kernel_Name"), c_stall = column_of(*s, "Stall_Reason");
+    if (column_of(*s, "Instruction") < 0 || c_dispatch < 0) return *why = "not rocprofv3's PC samples (no Instruction and Dispatch_Id columns)", false;
+    // Each dispatch's kernel and GPU, from the kernels traced with them.
+    struct Dispatch {
+        std::string kernel, agent;
+    };
+    std::unordered_map<std::string, Dispatch> dispatches;
+    if (!kernels.empty()) {
+        std::string ignore;
+        if (auto k = CsvSource::from_bytes(std::move(kernels), "kernel_trace.csv", {}, {}, &ignore)) {
+            const i64 id = column_of(*k, "Dispatch_Id"), name = column_of(*k, "Kernel_Name"), agent = column_of(*k, "Agent_Id");
+            if (id >= 0 && name >= 0)
+                for (u64 r = 0; r < k->rows(); ++r)
+                    dispatches[k->cell(r, static_cast<u32>(id))] = {k->cell(r, static_cast<u32>(name)), agent >= 0 ? k->cell(r, static_cast<u32>(agent)) : std::string()};
+        }
+    }
+    auto cell = [&](u64 r, i64 c) { return c < 0 ? std::string() : s->cell(r, static_cast<u32>(c)); };
+    std::map<std::string, u64> lanes;
+    std::vector<Profile::Frame> frames(1);
+    double t0 = INFINITY, t1 = -INFINITY;
+    std::string kernel, file;
+    for (u64 r = 0; r < s->rows(); ++r) {
+        const std::string id = cell(r, c_dispatch);
+        const auto d = dispatches.find(id);
+        kernel = cell(r, c_kernel);
+        if (kernel.empty()) kernel = d != dispatches.end() ? d->second.kernel : "Dispatch " + id;
+        // Its source line, as the code object's debug information has it: "/path/k.hip:12".
+        const std::string where = cell(r, c_where);
+        file.clear();
+        u32 line = 0;
+        if (const size_t colon = where.rfind(':'); colon != std::string::npos && colon > 0 && colon + 1 < where.size() &&
+                                                   std::all_of(where.begin() + static_cast<std::ptrdiff_t>(colon) + 1, where.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+            file = where.substr(0, colon);
+            line = static_cast<u32>(std::strtoul(where.c_str() + colon + 1, nullptr, 10));
+        }
+        frames[0] = {kernel, kernel.starts_with("__amd_rocclr") ? std::string_view("ROCm runtime") : std::string_view(p.program), file, line};
+        const std::string lane_name = d != dispatches.end() && !d->second.agent.empty() ? "GPU \xC2\xB7 " + d->second.agent : std::string("GPU");
+        const u64 lane = lanes.try_emplace(lane_name, lanes.size() + 1).first->second;
+        const double t = number(cell(r, c_time));
+        p.add(frames, 1, lane, lane_name, std::isfinite(t) ? t * 1e-9 : -1);
+        if (std::isfinite(t)) t0 = std::min(t0, t), t1 = std::max(t1, t);
+    }
+    if (!p.samples) return *why = "no samples in it (the kernels ran too briefly to be sampled?)", false;
+    p.seconds = t1 > t0 ? (t1 - t0) * 1e-9 : 0;
+    p.kind = "gpusamples";
+    p.unit = "samples";
+    p.backend = std::string("rocprofv3 \xC2\xB7 ") + (c_stall >= 0 ? "stochastic" : "host-trap") + " PC sampling";
+    return true;
+}
 
 bool parse_collapsed(std::string_view text, Profile* out, std::string* why) {
     Profile& p = *out;
@@ -260,6 +325,14 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
     }
     std::string text;
     if (!fs_read_whole(path, &text, why, kFileMost, stop)) return false;
+    // rocprofv3's PC samples ("run_pc_sampling_stochastic.csv"), with the kernels traced beside them ("run_kernel_trace.csv").
+    if (const size_t at = path.rfind("_pc_sampling_"); at != std::string::npos && path.ends_with(".csv")) {
+        std::string kernels, ignore;
+        fs_read_whole(path.substr(0, at) + "_kernel_trace.csv", &kernels, &ignore, kFileMost, stop);
+        if (!parse_pc_samples(std::move(text), std::move(kernels), out, why)) return false;
+        if (out->program.empty()) out->program = std::string(base_of(path));
+        return true;
+    }
     const std::string_view t = trim(text);
     if (t.starts_with('{')) {
         if (t.find("\"blit_profile\"") != std::string_view::npos) return Profile::from_json(text, out, why);

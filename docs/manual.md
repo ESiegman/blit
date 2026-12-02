@@ -2289,6 +2289,46 @@ where its threads waited:
     this machine only, and not for a program the system protects (one in
     `/usr/bin`, or signed to refuse it).
 
+  - **GPU trace**, **GPU PC samples**, **GPU counters**: offered after
+    those four for a program with HIP's code in it (its file has a
+    `.hip_fatbin`), on its machine. Each runs one of ROCm's tools there:
+    - **GPU trace**: `rocprofv3 --runtime-trace --kernel-trace
+      --memory-copy-trace --marker-trace --output-format rocpd`. It opens
+      as **GPU time**, the same as a rocpd database opened with "Open a
+      profile…" (below).
+    - **GPU PC samples**: rocprofv3's PC sampling, stochastic where the GPU
+      can (an MI300), else by host traps (an MI200), with the kernels
+      traced beside them. Each sample counts once for the kernel it was in,
+      at its source line, so the source gets `●` labels as a CPU profile's
+      does (with the code built with `-g`). Its tab is "GPU samples". A GPU
+      that cannot be sampled (a Radeon RX 7900, say) gets rocprofv3's own
+      words for why.
+    - **GPU counters**: rocprof-compute's `profile` step, which runs the
+      program once for each pass of counters and measures the roofline,
+      then its `analyze` step into a database. The database opens as the
+      [Compute tab](#the-compute-tab). rocprof-compute's errors are shown
+      without their colours: "gfx1100 is currently NOT supported by the
+      profile mode", for one.
+
+    What they make is kept on the program's machine, in the project's
+    `.blit/profiles/gpu` when the project is there (else beside the
+    working directory): the rocpd database, the CSV files, or the
+    analysis database with the workload folder beside it. blit looks for
+    the tools on the PATH and then in `/opt/rocm/bin`, and says which is
+    missing, and on which machine. `blit.gpu.engines` in init.lua gives a
+    machine's own commands, by the machine's name (`here` for this one):
+
+    ```lua
+    blit.gpu.engines.mi300 = {
+      rocprof_compute = { "env", "ROCM_VER=10.1.0", "rocprof-compute" },
+      analyze = { "/root/rcvenv/bin/python3", "/opt/rocm/bin/rocprof-compute" },
+    }
+    ```
+
+    Each is the words a command starts with: `rocprofv3`, `rocprof_compute`,
+    and `analyze` (rocprof-compute's analyze step, which may want a Python
+    environment of its own; without one it is `rocprof_compute`'s).
+
   The command search has "Record a memory profile…" and "Record a
   profile… waiting" beside "Record a profile…". A memory or waiting
   profile is a profile like the others: a flame graph and the functions
@@ -2339,6 +2379,9 @@ Each recording opens in a tab of its own:
     GPU. Another machine's is asked there by blit's agent. Comparing two
     runs shows which kernel got slower. (CPU samples from rocprof-sys are
     not read yet.)
+  - rocprofv3's PC samples (`…_pc_sampling_stochastic.csv` or
+    `…_host_trap.csv`), the kernels' names read from the
+    `…_kernel_trace.csv` beside them.
   - speedscope's JSON: each profile in it a thread, sampled or evented.
   - collapsed stacks (`outer;inner;leaf 12`, a line each), as perf's
     stackcollapse, py-spy and `heaptrack_print -F` write them; a frame

@@ -214,7 +214,16 @@ struct App::ProfUi {
     u32 frequency = 999;
     bool dwarf = false;
     bool annotate = true;
-    ProfileRequest::Kind kind = ProfileRequest::kTime;  // what it records: time, memory, waiting
+    ProfileRequest::Kind kind = ProfileRequest::kTime;  // what it records: time, memory, waiting, allocations, the GPU's
+    // Whether the program has HIP's code for the GPU in it, asked on a
+    // thread when it changes (-1: not known yet): the GPU's kinds are
+    // offered then.
+    struct GpuCode {
+        std::mutex mu;
+        std::string program;
+        int has = -1;
+    };
+    std::shared_ptr<GpuCode> gpu_code = std::make_shared<GpuCode>();
     std::unique_ptr<ProfileJob> job;
     SDL_TimerID timer = 0;
     std::string error;
@@ -300,6 +309,17 @@ void App::prof_record(bool built) {
     r.frequency = u.frequency;
     r.dwarf = u.dwarf;
     r.kind = u.kind;
+    if (r.gpu()) {
+        // The GPU's tools as init.lua has them for that machine, and the
+        // results kept beside the project where it is on that machine.
+        std::string host, there, kh, kthere;
+        const bool remote = split_remote(u.program, &host, &there);
+        r.engines = script_gpu_engines(remote ? host : "here");
+        r.reader = read_profile_file;
+        const std::string kept = prof_kept_folder();
+        const bool kremote = split_remote(kept, &kh, &kthere);
+        if (!kept.empty() && kremote == remote && kh == host) r.keep = (kremote ? kthere : kept) + "/gpu";
+    }
     // The arguments as a shell would split them (quotes keep spaces in).
     std::string word;
     bool any = false;
@@ -349,7 +369,17 @@ std::string kept_name(const Profile& p) {
 // What a profile is of, as its tab and the panel say it ("Profile" for
 // time on the CPU).
 std::string kind_title(const Profile& p) {
-    return p.kind == "memory" ? "Memory" : p.kind == "waiting" ? "Waiting" : p.kind == "allocations" ? "Allocations" : p.kind == "held" ? "Held at the end" : p.kind == "gpu" ? "GPU time" : "Profile";
+    return p.kind == "memory" ? "Memory" : p.kind == "waiting" ? "Waiting" : p.kind == "allocations" ? "Allocations" : p.kind == "held" ? "Held at the end" : p.kind == "gpu" ? "GPU time" : p.kind == "gpusamples" ? "GPU samples" : "Profile";
+}
+
+// What the Record row says the next recording is of, and the tests' word for it.
+const char* kind_name(ProfileRequest::Kind k) {
+    constexpr const char* kNames[] = {"Time on the CPU", "Memory first touched", "Time waiting", "Every allocation", "GPU trace", "GPU PC samples", "GPU counters"};
+    return kNames[k];
+}
+const char* kind_word(ProfileRequest::Kind k) {
+    constexpr const char* kWords[] = {"time", "memory", "waiting", "allocations", "gputrace", "gpusamples", "gpucounters"};
+    return kWords[k];
 }
 
 // The time a kept profile's name says it was kept, to sort them by ("2026-11-16-230501").
@@ -401,6 +431,29 @@ void App::prof_list_kept() {
                 k->listed = folder;
             }
             --k->busy;
+        }
+        wake();
+    }).detach();
+}
+
+// Whether the program has HIP's code for the GPU in it, asked (on a
+// thread) when it is another program now.
+void App::prof_gpu_check() {
+    ProfUi& u = *profui_;
+    std::shared_ptr<ProfUi::GpuCode> g = u.gpu_code;
+    const std::string program = u.program;
+    {
+        std::lock_guard lock(g->mu);
+        if (g->program == program) return;
+        g->program = program;
+        g->has = program.empty() ? 0 : -1;
+        if (program.empty()) return;
+    }
+    std::thread([g, program] {
+        const bool has = program_has_gpu_code(program);
+        {
+            std::lock_guard lock(g->mu);
+            if (g->program == program) g->has = has;
         }
         wake();
     }).detach();
@@ -505,8 +558,12 @@ void App::prof_sync() {
     }
     std::shared_ptr<Profile> p = u.job->result();
     std::shared_ptr<Profile> held = u.job->held();
+    const std::string db = u.job->database();
     u.job.reset();
-    if (!p) return;
+    if (!p) {
+        if (!db.empty()) table_open(db);  // (the GPU's counters: the analysis, as the Compute tab)
+        return;
+    }
     if (held) {  // (allocations: what was still held at the end too, in a tab behind)
         u.done.insert(u.done.begin(), held);
         prof_keep(held);
@@ -654,7 +711,19 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
         tool = "perf";
 #endif
     }
-    const std::string by = u.kind == ProfileRequest::kAllocations ? std::string("blit's sampler") : tool.empty() ? std::string("Profiler") : tool == "perf" ? "perf" : "xctrace";
+    prof_gpu_check();
+    int gpu_code;
+    {
+        std::lock_guard lock(u.gpu_code->mu);
+        gpu_code = u.gpu_code->has;
+    }
+    if (gpu_code == 0 && u.kind >= ProfileRequest::kGpuTrace) u.kind = ProfileRequest::kTime;  // (another program, without the GPU's code)
+    const std::string by = u.kind == ProfileRequest::kAllocations ? std::string("blit's sampler")
+                           : u.kind == ProfileRequest::kGpuCounters ? std::string("rocprof-compute")
+                           : u.kind >= ProfileRequest::kGpuTrace    ? std::string("rocprofv3")
+                           : tool.empty()                           ? std::string("Profiler")
+                           : tool == "perf"                         ? "perf"
+                                                                    : "xctrace";
     put(box, font, 1, 0, fit_text(by + (remote ? " on " + host : ", local"), cols), ink::kMuted);
     u32 r = 2;
     // A field: its heading, and under it its value, or (quietly) what it is when not set.
@@ -677,8 +746,7 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
         u.rows[r] = {ProfUi::kKind, 0};
         const u32 c = put(box, font, r, 0, "Record", ink::kText);
         put(box, font, r++, c + 2,
-            u.kind == ProfileRequest::kMemory ? "Memory first touched" : u.kind == ProfileRequest::kWaiting ? "Time waiting" : u.kind == ProfileRequest::kAllocations ? "Every allocation" : "Time on the CPU",
-            ink::kMuted);
+            fit_text(kind_name(u.kind), cols > c + 2 ? cols - c - 2 : 1), ink::kMuted);
     }
     ++r;
     if (r < rows) {  // record, or stop: the button, with its key on the right
@@ -737,6 +805,8 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
         else if (p.kind == "allocations") std::snprintf(t, sizeof t, "%s  allocated %.1f MB", p.when.c_str(), static_cast<double>(p.weight) / 1048576.0);
         else if (p.kind == "held") std::snprintf(t, sizeof t, "%s  held %.1f MB", p.when.c_str(), static_cast<double>(p.weight) / 1048576.0);
         else if (p.kind == "waiting") std::snprintf(t, sizeof t, "%s  waiting %.2f s", p.when.c_str(), static_cast<double>(p.weight) * 1e-9);
+        else if (p.kind == "gpu") std::snprintf(t, sizeof t, "%s  GPU %.2f ms", p.when.c_str(), static_cast<double>(p.weight) * 1e-6);
+        else if (p.kind == "gpusamples") std::snprintf(t, sizeof t, "%s  %s samples", p.when.c_str(), with_commas(p.samples).c_str());
         else std::snprintf(t, sizeof t, "%s  %.1f s", p.when.c_str(), p.seconds);
         if (c + 4 < cols) put(box, font, r, c + 2, fit_text(t, cols - c - 2), ink::kMuted);
     }
@@ -827,7 +897,11 @@ void App::prof_do(u32 row) {
         case ProfUi::kRecord: prof_record(); break;
         case ProfUi::kStop: prof_stop(); break;
         case ProfUi::kDwarf: u.dwarf = !u.dwarf; break;
-        case ProfUi::kKind: u.kind = static_cast<ProfileRequest::Kind>((u.kind + 1) % 4); break;
+        case ProfUi::kKind: {  // (the GPU's three after the four, for a program with the GPU's code in it)
+            std::lock_guard lock(u.gpu_code->mu);
+            u.kind = static_cast<ProfileRequest::Kind>((u.kind + 1) % (u.gpu_code->has == 1 ? 7 : 4));
+            break;
+        }
         case ProfUi::kAnnotate:
             u.annotate = !u.annotate;
             for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
@@ -1085,6 +1159,8 @@ void App::prof_layout(FrameDesc& fd) {
                 std::snprintf(sum, sizeof sum, "%.1f MB %s \xC2\xB7 %s sampled", static_cast<double>(p.weight) / 1048576.0, p.kind == "held" ? "held at the end" : "allocated", with_commas(p.samples).c_str());
             else if (p.kind == "gpu")  // (a rocpd trace: each kernel dispatch and memory copy a sample, weighing its time)
                 std::snprintf(sum, sizeof sum, "%s dispatch%s and copies \xC2\xB7 %.2f ms on the GPU \xC2\xB7 %u lane%s", with_commas(p.samples).c_str(), p.samples == 1 ? "" : "es", static_cast<double>(p.weight) * 1e-6, p.threads, p.threads == 1 ? "" : "s");
+            else if (p.kind == "gpusamples")  // (rocprofv3's PC samples: each where a kernel was)
+                std::snprintf(sum, sizeof sum, "%s PC samples \xC2\xB7 %.2f s \xC2\xB7 %u GPU%s", with_commas(p.samples).c_str(), p.seconds, p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "waiting")
                 std::snprintf(sum, sizeof sum, "%.2f s waited \xC2\xB7 %s waits \xC2\xB7 %u thread%s", static_cast<double>(p.weight) * 1e-9, with_commas(p.samples).c_str(), p.threads, p.threads == 1 ? "" : "s");
             else
@@ -1709,9 +1785,20 @@ void App::prof_set(const std::string& what, const std::string& value) {
     else if (what == "cwd") u.cwd = full_path(value);
     else if (what == "dwarf") u.dwarf = value == "on";
     else if (what == "annotate") u.annotate = value != "off";
-    else if (what == "kind") u.kind = value == "memory" ? ProfileRequest::kMemory : value == "waiting" ? ProfileRequest::kWaiting : value == "allocations" ? ProfileRequest::kAllocations : ProfileRequest::kTime;
+    else if (what == "kind") {
+        u.kind = ProfileRequest::kTime;
+        for (u8 k = 0; k <= ProfileRequest::kGpuCounters; ++k)
+            if (value == kind_word(static_cast<ProfileRequest::Kind>(k))) u.kind = static_cast<ProfileRequest::Kind>(k);
+    }
     ++prof_gen_;
 }
+
+bool App::prof_gpu_known() const {
+    std::lock_guard lock(profui_->gpu_code->mu);
+    return profui_->gpu_code->has >= 0;
+}
+
+std::string App::prof_kind_word() const { return kind_word(profui_->kind); }
 
 bool App::prof_busy() const {
     if (!profui_) return false;
@@ -1725,7 +1812,7 @@ bool App::prof_pick(const std::string& section, u32 n) {
     ProfUi& u = *profui_;
     for (u32 i = 0, seen = 0; i < u.rows.size(); ++i) {
         const ProfUi::Act a = u.rows[i].act;
-        const bool in = section == "threads" ? a == ProfUi::kThread : section == "profiles" && (a == ProfUi::kOpen || a == ProfUi::kOpenKept);
+        const bool in = section == "threads" ? a == ProfUi::kThread : section == "kind" ? a == ProfUi::kKind : section == "profiles" && (a == ProfUi::kOpen || a == ProfUi::kOpenKept);
         if (in && ++seen == std::max(1u, n)) {
             prof_do(i);
             return true;

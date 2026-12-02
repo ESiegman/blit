@@ -1235,12 +1235,20 @@ void App::run_script(const char* script) {
                 std::fprintf(stderr, "fed %llu bytes, it read %llu (exit %d), %s\n", static_cast<unsigned long long>(fed.load()), std::strtoull(out.c_str(), nullptr, 10), code,
                              how.c_str());
             }
-        } else if (verb == "prof") {  // prof:what=value (program, args, cwd, dwarf, annotate, kind: time, memory or waiting)
+        } else if (verb == "prof") {  // prof:what=value (program, args, cwd, dwarf, annotate, kind: time, memory, waiting, allocations, gputrace, gpusamples, gpucounters)
             const size_t eq = arg.find('=');
             prof_set(arg.substr(0, eq), eq == std::string::npos ? std::string() : arg.substr(eq + 1));
         } else if (verb == "profpanel") {  // the side panel's Profile tab
             if (!panel_px()) panel_toggle();
             panel_show_profile();
+        } else if (verb == "profkind") {  // profkind[:next], what the Record row records (next: it clicked first), once whether the program has the GPU's code is known
+            prof_gpu_check();
+            settle_until([&] { return prof_gpu_known(); }, 30'000);
+            if (arg == "next") {
+                frame();
+                prof_pick("kind", 1);
+            }
+            std::fprintf(stderr, "profkind: %s\n", prof_kind_word().c_str());
         } else if (verb == "profrecord") {
             prof_record();
         } else if (verb == "profstop") {

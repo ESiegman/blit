@@ -432,6 +432,32 @@ bool App::script_project_create(const std::string& kind, const std::string& dir,
     return true;
 }
 
+// init.lua's blit.gpu.engines[host]: the commands of the GPU's tools on
+// that machine ("here": this one), each a word or a list of words, by the
+// tool's name ("rocprofv3", "rocprof_compute", "analyze"). Those not set
+// are not in it.
+std::map<std::string, std::vector<std::string>> App::script_gpu_engines(const std::string& host) {
+    std::map<std::string, std::vector<std::string>> out;
+    if (!script_ || !script_->L) return out;
+    lua_State* const L = script_->L;
+    const int top = lua_gettop(L);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, script_->api);
+    if (lua_getfield(L, -1, "gpu") == LUA_TTABLE && lua_getfield(L, -1, "engines") == LUA_TTABLE && lua_getfield(L, -1, host.c_str()) == LUA_TTABLE) {
+        lua_pushnil(L);
+        while (lua_next(L, -2)) {
+            if (lua_type(L, -2) == LUA_TSTRING) {
+                std::vector<std::string> words;
+                if (lua_type(L, -1) == LUA_TSTRING) words.emplace_back(script::str_at(L, -1));
+                else words = script::strings_at(L, -1);
+                if (!words.empty()) out[std::string(script::str_at(L, -2))] = std::move(words);
+            }
+            lua_pop(L, 1);
+        }
+    }
+    lua_settop(L, top);
+    return out;
+}
+
 // blit[table][name] on the stack, if it is a function (as script_api).
 bool App::script_lib(const char* table, const char* name) {
     lua_State* L = script_->L;

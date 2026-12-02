@@ -1,0 +1,151 @@
+"""The GPU's Record kinds in the Profile tab: rocprofv3's trace and PC
+samples, rocprof-compute's counters, offered for a program with HIP's code
+in it and run on its machine (here, and "another machine" through
+tests/fake-ssh.sh), what they make kept beside the project and read. The
+tools are stand-ins (tests/gpu: what rocprofv3 1.4.1 and rocprof-compute
+3.9.0 write, in their formats), so that no GPU is needed.
+"""
+
+import os
+import re
+import shutil
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+GPU = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "gpu"))
+
+# A HIP program as far as blit can tell (its file has a .hip_fatbin's name in it), and its source.
+SAXPY = '#!/bin/sh\n# .hip_fatbin: the GPU\'s code, as a HIP program has it\necho "saxpy ran $*"\n'
+PLAIN = "#!/bin/sh\necho plain\n"
+SAXPY_HIP = "__global__ void saxpy(float a, const float* x, float* y, int n) {\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n    if (i < n) y[i] = a * x[i] + y[i];\n}\n"
+
+
+def setup(t, tools=("rocprofv3", "rocprof-compute"), init=INIT):
+    """The stand-ins on the PATH (those named), the programs in here/ and
+    there/ (the other machine's home)."""
+    for tool in tools:
+        t.write("bin/" + tool, '#!/bin/sh\nexec python3 %s/fake-%s.py "$@"\n' % (GPU, tool), 0o755)
+    for d in ("here", "there"):
+        t.write(d + "/saxpy", SAXPY, 0o755)
+        t.write(d + "/plain", PLAIN, 0o755)
+        t.write(d + "/saxpy.hip", SAXPY_HIP)
+    t.init(init)
+    t.env.update({"PATH": t.path("bin") + ":/usr/bin:/bin", "GPU_FAKE_LOG": t.path("log"), "BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there")})
+
+
+def run(t, script, **kw):
+    """profdump's lines (a failure as "failed: why"), and tabsdump's."""
+    out = []
+    for l in t.once(script, size="1600x900", **kw):
+        l = re.sub(r"[0-9]{4}-[0-9][0-9]-[0-9][0-9]-[0-9]{6}", "DATE", l.replace(t.dir, "@"))
+        l = re.sub(r"[0-9][0-9]:[0-9][0-9](:[0-9][0-9])?", "hh:mm", l)
+        if l.startswith("failed: "):
+            l = re.sub(r"; [0-9]+ profiles.*", "", l)
+        if "profiles" in l or l.startswith(("failed: ", "profkind:", "untitled", "Compute:")):
+            out.append(l)
+    return " ;; ".join(out)
+
+
+def log(t):
+    """The tools' runs, a line each, and the log emptied."""
+    p = t.path("log")
+    if not os.path.exists(p):
+        return ""
+    with open(p) as f:
+        text = f.read()
+    os.remove(p)
+    return " ;; ".join(re.sub(r"[0-9]{4}-[0-9][0-9]-[0-9][0-9]-[0-9]{6}", "DATE", l.replace(t.dir, "@")) for l in text.splitlines())
+
+
+def test_offered_for_gpu_programs(t):
+    setup(t)
+    nexts = ";profkind:next" * 7
+    t.check("a program without the GPU's code: the four kinds, in turn", run(t, "profpanel;prof:program=%s/plain;profkind%s" % (t.path("here"), ";profkind:next" * 4)),
+            "profkind: time ;; profkind: memory ;; profkind: waiting ;; profkind: allocations ;; profkind: time")
+    t.check("with HIP's code in it: the GPU's three after them", run(t, "profpanel;prof:program=%s/saxpy;profkind%s" % (t.path("here"), nexts)),
+            "profkind: time ;; profkind: memory ;; profkind: waiting ;; profkind: allocations ;; profkind: gputrace ;; profkind: gpusamples ;; profkind: gpucounters ;; profkind: time")
+    t.check("asked on the other machine, for a program there", run(t, "profpanel;prof:program=ssh://box%s/saxpy;profkind;profkind:next;profkind:next;profkind:next;profkind:next" % t.path("there")),
+            "profkind: time ;; profkind: memory ;; profkind: waiting ;; profkind: allocations ;; profkind: gputrace")
+
+
+def test_trace(t):
+    setup(t)
+    got = run(t, "profpanel;prof:program=%s/saxpy;prof:args=4;prof:kind=gputrace;profrecord;profwait;frame;profdump;tabsdump" % t.path("here"))
+    t.check("a trace: rocprofv3's rocpd read as the GPU's time, its tab", got,
+            "1 profiles; saxpy (gpu) by rocpd 3.0.4 · AMD Radeon RX 7900 XT (gfx1100), 2 thread, over 10%: Host to device saxpy; tab: zoom all ;; untitled | GPU time: saxpy hh:mm")
+    t.check("rocprofv3 asked for each HIP call, dispatch, copy and marker, kept beside the project", log(t),
+            "rocprofv3 --runtime-trace --kernel-trace --memory-copy-trace --marker-trace --output-format rocpd -d @/.blit/profiles/gpu -o saxpy-DATE -- @/here/saxpy 4")
+    kept = sorted(os.listdir(t.path(".blit", "profiles", "gpu")))
+    t.check("its database kept", re.sub(r"[0-9]{4}-[0-9-]{5}-[0-9]{6}", "DATE", " ".join(kept)), "saxpy-DATE_results.db")
+
+
+def test_trace_on_another_machine(t):
+    setup(t)
+    there = t.path("there")
+    got = run(t, "profpanel;prof:program=ssh://box%s/saxpy;prof:kind=gputrace;profrecord;profwait;frame;profdump" % there)
+    t.check("traced there, read there (blit's agent asks its database)", got,
+            "1 profiles; saxpy (gpu) by rocpd 3.0.4 · AMD Radeon RX 7900 XT (gfx1100) on box, 2 thread, over 10%: Host to device saxpy; tab: zoom all")
+    t.check("kept beside the program there (the project is here)", log(t),
+            "rocprofv3 --runtime-trace --kernel-trace --memory-copy-trace --marker-trace --output-format rocpd -d @/there/.blit/profiles/gpu -o saxpy-DATE -- @/there/saxpy")
+
+
+def test_pc_samples(t):
+    setup(t)
+    here = t.path("here")
+    script = "profpanel;prof:program=%s/saxpy;prof:kind=gpusamples;profrecord;profwait;frame;profdump;open:%s/saxpy.hip;frame;frame;profdump" % (here, here)
+    t.check("PC samples: each in a kernel, at its source line; the lines' times in the source", run(t, script),
+            "1 profiles; saxpy (gpusamples) by rocprofv3 · stochastic PC sampling, 1 thread, over 10%: __amd_rocclr_fillBufferUnAligned saxpy@saxpy.hip; tab: zoom all"
+            " ;; 1 profiles; saxpy (gpusamples) by rocprofv3 · stochastic PC sampling, 1 thread, over 10%: __amd_rocclr_fillBufferUnAligned saxpy@saxpy.hip; times on lines 1F 2L 3L")
+    t.check("sampled stochastically, the kernels traced with it", log(t),
+            "rocprofv3 --kernel-trace --pc-sampling-beta-enabled --pc-sampling-method stochastic --pc-sampling-unit cycles --pc-sampling-interval 1048576 --output-format csv -d @/.blit/profiles/gpu -o saxpy-DATE -- @/here/saxpy")
+    kept = t.path(".blit", "profiles", "gpu")
+    csv = [f for f in os.listdir(kept) if f.endswith("_pc_sampling_stochastic.csv")]
+    got = run(t, "profopen:%s;frame;profdump" % os.path.join(kept, csv[0])) if csv else "none kept"
+    t.check("its samples kept, and opened again (Open a profile…), the kernels' names from beside them", got,
+            "1 profiles; saxpy-DATE_pc_sampling_stochastic.csv (gpusamples) by rocprofv3 · stochastic PC sampling, 1 thread, over 10%: __amd_rocclr_fillBufferUnAligned saxpy@saxpy.hip; tab: zoom all")
+    got = run(t, "profpanel;prof:program=%s/saxpy;prof:kind=gpusamples;profrecord;profwait;frame;profdump" % here, env={"GPU_FAKE_PCS": "host_trap"})
+    t.check("a GPU that cannot sample stochastically (an MI200): by host traps", got,
+            "1 profiles; saxpy (gpusamples) by rocprofv3 · host-trap PC sampling, 1 thread, over 10%: __amd_rocclr_fillBufferUnAligned saxpy@saxpy.hip; tab: zoom all")
+    t.check("tried that way after the other", " ".join(re.findall(r"--pc-sampling-method ([a-z_]*)", log(t))), "stochastic host_trap")
+    got = run(t, "profpanel;prof:program=%s/saxpy;prof:kind=gpusamples;profrecord;profwait;frame;profdump" % here, env={"GPU_FAKE_PCS": "none"})
+    t.check("a GPU that cannot be sampled at all (an RX 7900): rocprofv3's words", got,
+            "failed: rocprofv3 cannot sample the PCs of the GPU: Given PC sampling configuration is not supported on any of the agents.See supported configurations with 'rocprofv3-avail info --pc-sampling'")
+    log(t)
+    got = run(t, "profpanel;prof:program=%s/saxpy;prof:kind=gpusamples;profrecord;profwait;frame;profdump" % here, env={"GPU_FAKE_NO_BETA": "1"})
+    t.check("a rocprofv3 without the beta switch: once more without it", re.sub(r";; .*", "", got).strip(),
+            "1 profiles; saxpy (gpusamples) by rocprofv3 · stochastic PC sampling, 1 thread, over 10%: __amd_rocclr_fillBufferUnAligned saxpy@saxpy.hip; tab: zoom all")
+    t.check("its runs: with the switch, then without", " | ".join("beta" if "beta" in l else "none" for l in log(t).split(" ;; ")), "beta | none")
+
+
+def test_counters(t):
+    setup(t)
+    here = t.path("here")
+    got = run(t, "profpanel;prof:program=%s/saxpy;prof:args=4;prof:kind=gpucounters;profrecord;profwait;tablewait;frame;tabsdump" % here)
+    t.check("counters: profiled, analyzed, the analysis open as the Compute tab", got, "Compute: vadd")
+    t.check("rocprof-compute's two steps, the workload kept for comparing runs", log(t),
+            "rocprof-compute profile --output-directory @/.blit/profiles/gpu/saxpy-DATE/workload -- @/here/saxpy 4"
+            " ;; rocprof-compute analyze -p @/.blit/profiles/gpu/saxpy-DATE/workload --output-format db --output-name saxpy-DATE")
+    kept = sorted(os.listdir(t.path(".blit", "profiles", "gpu")))
+    t.check("the analysis and the workload kept", re.sub(r"[0-9]{4}-[0-9-]{5}-[0-9]{6}", "DATE", " ".join(kept)), "saxpy-DATE saxpy-DATE.db")
+    got = run(t, "profpanel;prof:program=%s/saxpy;prof:kind=gpucounters;profrecord;profwait;frame;profdump" % here, env={"GPU_FAKE_ARCH": "gfx1100"})
+    t.check("a GPU rocprof-compute does not profile: why, in its words without its colours", got,
+            "failed: rocprof-compute could not profile it: Detected GPU architecture: gfx1100 is currently NOT supported by the profile mode.; Cannot find a supported arch in rocminfo.")
+
+
+def test_engines_from_init(t):
+    setup(t, init=INIT + 'blit.gpu.engines.here = { rocprof_compute = { "env", "FOO=profile", "rocprof-compute" }, analyze = { "env", "FOO=analyze", "rocprof-compute" } }\n')
+    run(t, "profpanel;prof:program=%s/saxpy;prof:kind=gpucounters;profrecord;profwait;tablewait;frame;tabsdump" % t.path("here"))
+    t.check("init.lua's commands for this machine: each step's own", " | ".join(l.split(" ")[1] + " " + l.split(" ")[-1] for l in log(t).split(" ;; ")), "profile FOO=profile | analyze FOO=analyze")
+    setup(t, init=INIT + 'blit.gpu.engines.box = { rocprofv3 = { "env", "FOO=box", "rocprofv3" } }\nblit.gpu.engines.here = { rocprofv3 = "no-such-rocprofv3" }\n')
+    got = run(t, "profpanel;prof:program=ssh://box%s/saxpy;prof:kind=gputrace;profrecord;profwait;frame;profdump" % t.path("there"))
+    t.check("another machine's, by its name", got, "1 profiles; saxpy (gpu) by rocpd 3.0.4 · AMD Radeon RX 7900 XT (gfx1100) on box, 2 thread, over 10%: Host to device saxpy; tab: zoom all")
+    t.check("run there as it says", log(t).split(" ")[-1], "FOO=box")
+
+
+def test_tools_missing(t):
+    if os.path.exists("/opt/rocm/bin/rocprofv3") or shutil.which("rocprofv3"):
+        t.skip("ROCm is installed here")
+    setup(t, tools=())
+    got = run(t, "profpanel;prof:program=%s/saxpy;prof:kind=gputrace;profrecord;profwait;frame;profdump" % t.path("here"))
+    t.check("which program is missing, and where", got, "failed: rocprofv3 is not installed on %s (nor in /opt/rocm/bin)" % t.machine)
+    got = run(t, "profpanel;prof:program=ssh://box%s/saxpy;prof:kind=gpucounters;profrecord;profwait;frame;profdump" % t.path("there"))
+    t.check("and on another machine", got, "failed: rocprof-compute is not installed on box (nor in /opt/rocm/bin)")

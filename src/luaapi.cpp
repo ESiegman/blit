@@ -562,6 +562,12 @@ struct ScriptApi {
         lua_setfield(L, -2, "opt");
         lua_newtable(L);
         lua_setfield(L, -2, "g");
+        // blit.gpu.engines[host] (data only): the GPU's tools on that machine
+        // ("here": this one), each the words its command starts with.
+        lua_newtable(L);
+        lua_newtable(L);
+        lua_setfield(L, -2, "engines");
+        lua_setfield(L, -2, "gpu");
         lua_pushcfunction(L, api<ScriptApi::print>);
         lua_setglobal(L, "print");
         lua_getglobal(L, "os");

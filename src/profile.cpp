@@ -1328,6 +1328,7 @@ struct ProfileJob::Impl {
     State state = kStarting;
     std::string status = "Starting", error;
     std::shared_ptr<Profile> result, held;
+    std::string database;  // (GPU counters: the analysis database)
     std::function<void()> notify;
     std::chrono::steady_clock::time_point started{};
     bool recording = false;
@@ -1437,6 +1438,234 @@ struct ProfileJob::Impl {
         set(kDone, "Done");
     }
 
+    // The GPU's (a program with HIP's code in it): rocprofv3 or
+    // rocprof-compute run on the program's machine, what they make kept
+    // beside the project there (.blit/profiles/gpu), then read.
+    void gpu(const ProfileRequest& req, std::shared_ptr<Profile> p, const std::string& host, const std::string& there, const std::string& cwd,
+             const std::shared_ptr<Remote>& remote) {
+        const std::string where = host.empty() ? "" : " on " + host;
+        const std::string prefix = host.empty() ? std::string() : remote_prefix(host);
+        auto engine = [&](std::string_view key) -> std::vector<std::string> {
+            for (const std::string_view k : {key, key == "analyze" ? std::string_view("rocprof_compute") : key})
+                if (auto it = req.engines.find(std::string(k)); it != req.engines.end() && !it->second.empty()) return it->second;
+            return {key == "rocprofv3" ? "rocprofv3" : "rocprof-compute"};
+        };
+        // Its name: the program's, and when ("saxpy-2026-12-01-142233"),
+        // as rocprof-compute's names may be (letters, digits, _ and -).
+        std::string name(base_name(there));
+        for (char& c : name)
+            if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-') c = '_';
+        {
+            const std::time_t now = std::time(nullptr);
+            std::tm local{};
+            ::localtime_r(&now, &local);
+            char when[32];
+            std::strftime(when, sizeof when, "-%Y-%m-%d-%H%M%S", &local);
+            name += when;
+        }
+        const std::string dir = req.keep.empty() ? cwd + "/.blit/profiles/gpu" : req.keep;
+        {
+            Run mk;
+            std::string out, err;
+            if (!start(remote, {"mkdir", "-p", "--", dir}, "", &mk, &err) || finish(mk, &out, &err) != 0)
+                return fail("cannot make " + dir + where + (err.empty() ? std::string() : ": " + last_line(err)));
+        }
+        // What runs the program (in its environment) after a tool's own words.
+        std::vector<std::string> program{"--"};
+        if (!req.env.empty()) {
+            program.push_back("env");
+            program.insert(program.end(), req.env.begin(), req.env.end());
+        }
+        program.push_back(there);
+        program.insert(program.end(), req.args.begin(), req.args.end());
+
+        // A tool run to its end, through a shell that has ROCm's own folder
+        // after the PATH (where ROCm puts them, which a PATH may not have).
+        // Stop ends it as Ctrl-C would, and both tools then keep what they
+        // have. -1: it could not be started; 127: not found (*missing says
+        // which).
+        std::string missing;
+        auto run_tool = [&](std::vector<std::string> argv, const std::string& in, State st, const std::string& what, std::string* out, std::string* err) {
+            argv.insert(argv.begin(), {"/bin/sh", "-c", "PATH=\"${PATH:-/usr/bin:/bin}:/opt/rocm/bin\"; export PATH; exec \"$@\"", "sh"});
+            Run r;
+            if (!start(remote, argv, in, &r, err)) return -1;
+            {
+                std::lock_guard lock(mu);
+                run = r;
+                (st == kRecording ? recording : reading) = true;
+                if (started == std::chrono::steady_clock::time_point{}) started = std::chrono::steady_clock::now();
+            }
+            set(st, what + where);
+            if (stop) r.signal(SIGINT);
+            const int code = finish(r, out, err, 64 * 1024);
+            {
+                std::lock_guard lock(mu);
+                recording = reading = false;
+            }
+            if (code == 127) {
+                missing = shell_not_found(*err);
+                if (missing.empty()) missing = argv[4];
+            }
+            return code;
+        };
+        auto gone = [&](int code, const std::string& err) {
+            if (code == 127) return fail(not_installed(missing, host) + " (nor in /opt/rocm/bin)"), true;
+            if (code == -1) return fail(err), true;
+            if (code < 0 && err.empty()) return fail(remote_error(req.program)), true;
+            if (quit) return fail("Stopped"), true;
+            return false;
+        };
+        // The first file a tool made in dir (or a folder in it) whose name is name + suffix.
+        auto made = [&](const std::string& suffix) {
+            Run r;
+            std::string out, ignore;
+            if (!start(remote, {"/bin/sh", "-c", "for f in \"$1\"/\"$2\"*\"$3\" \"$1\"/*/\"$2\"*\"$3\"; do [ -f \"$f\" ] && echo \"$f\" && break; done", "sh", dir, name, suffix}, "",
+                       &r, &ignore))
+                return std::string();
+            finish(r, &out, &ignore);
+            return last_line(out);
+        };
+        auto said = [](const std::string& out, const std::string& err) { return out.empty() ? err : out + (err.empty() ? "" : "\n" + err); };
+
+        if (req.kind == ProfileRequest::kGpuCounters) {
+            // rocprof-compute: its profile step (the program run once for
+            // each pass of counters, and its roofline measured), then
+            // analyze, whose database the Compute tab shows. The workload's
+            // folder stays, for comparing runs.
+            const std::string workload = dir + "/" + name + "/workload";
+            std::vector<std::string> argv = engine("rocprof_compute");
+            argv.insert(argv.end(), {"profile", "--output-directory", workload});
+            argv.insert(argv.end(), program.begin(), program.end());
+            std::string out, err;
+            int code = run_tool(argv, cwd, kRecording, "Profiling the GPU's counters", &out, &err);
+            if (gone(code, err)) return;
+            p->output = said(out, err);
+            if (code != 0 && stop) return fail("Stopped before rocprof-compute had all its counters");
+            if (code != 0) return fail("rocprof-compute could not profile it" + where + compute_errors(p->output));
+            argv = engine("analyze");
+            argv.insert(argv.end(), {"analyze", "-p", workload, "--output-format", "db", "--output-name", name});
+            out.clear(), err.clear();
+            code = run_tool(argv, dir, kReading, "Analyzing the counters", &out, &err);
+            if (gone(code, err)) return;
+            const std::string db = made(".db");
+            if (code != 0 || db.empty()) return fail("rocprof-compute could not analyze it" + where + compute_errors(said(out, err)));
+            {
+                std::lock_guard lock(mu);
+                database = prefix + db;
+            }
+            set(kDone, "Done");
+            return;
+        }
+
+        std::string out, err, suffix;
+        if (req.kind == ProfileRequest::kGpuTrace) {
+            // Each HIP call, kernel dispatch, memory copy and marker, as rocpd.
+            std::vector<std::string> argv = engine("rocprofv3");
+            argv.insert(argv.end(), {"--runtime-trace", "--kernel-trace", "--memory-copy-trace", "--marker-trace", "--output-format", "rocpd", "-d", dir, "-o", name});
+            argv.insert(argv.end(), program.begin(), program.end());
+            const int code = run_tool(argv, cwd, kRecording, "Tracing the GPU", &out, &err);
+            if (gone(code, err)) return;
+            suffix = "_results.db";
+        } else {
+            // The PCs sampled: stochastically (MI300's) where the GPU can,
+            // else by host traps (MI200's); the kernels traced too, for the
+            // names of the kernels the samples were in. An older rocprofv3
+            // wants PC sampling's beta switch, a later one may not know it.
+            struct Way {
+                const char *method, *unit, *interval;
+            };
+            constexpr Way kWays[] = {{"stochastic", "cycles", "1048576"}, {"host_trap", "time", "1"}};
+            bool beta = true;
+            std::string refused;
+            for (size_t w = 0; w < std::size(kWays); ++w) {
+                std::vector<std::string> argv = engine("rocprofv3");
+                argv.push_back("--kernel-trace");
+                if (beta) argv.push_back("--pc-sampling-beta-enabled");
+                argv.insert(argv.end(), {"--pc-sampling-method", kWays[w].method, "--pc-sampling-unit", kWays[w].unit, "--pc-sampling-interval", kWays[w].interval,
+                                         "--output-format", "csv", "-d", dir, "-o", name});
+                argv.insert(argv.end(), program.begin(), program.end());
+                out.clear(), err.clear();
+                const int code = run_tool(argv, cwd, kRecording, "Sampling the GPU's PCs", &out, &err);
+                if (gone(code, err)) return;
+                const std::string all = said(out, err);
+                if (beta && all.find("pc-sampling-beta-enabled") != std::string::npos && all.find("unrecognized") != std::string::npos) {
+                    beta = false;
+                    --w;
+                    continue;
+                }
+                if (code != 0 && all.find("not supported") != std::string::npos) {
+                    if (refused.empty()) refused = last_line(err.empty() ? out : err);
+                    continue;
+                }
+                refused.clear();
+                suffix = std::string("_pc_sampling_") + kWays[w].method + ".csv";
+                break;
+            }
+            if (suffix.empty()) {
+                p->output = said(out, err);
+                if (const size_t at = refused.find("] "); at != std::string::npos) refused = refused.substr(at + 2);  // (glog's "E1201 18:41:27.62 ... tool.cpp:2508] ")
+                return fail("rocprofv3 cannot sample the PCs of the GPU" + where + ": " + refused);
+            }
+        }
+        p->output = said(out, err);
+        const std::string file = made(suffix);
+        if (file.empty()) {
+            const std::string why = last_line(err);
+            return fail("rocprofv3 recorded nothing" + where + (why.empty() ? std::string() : ": " + why));
+        }
+        set(kReading, "Reading what rocprofv3 recorded" + where);
+        Profile q;
+        q.program = prefix + there;  // (the kernels' module)
+        std::string why;
+        const bool ok = req.reader && req.reader(prefix + file, {}, &q, &why);
+        if (quit) return fail("Stopped");
+        if (!ok) return fail("cannot read what rocprofv3 recorded" + where + ": " + why);
+        q.program = prefix + there;
+        q.args = p->args;
+        q.host = host;
+        q.when = p->when;
+        q.output = p->output;
+        auto r = std::make_shared<Profile>(std::move(q));
+        r->finish();
+        {
+            std::lock_guard lock(mu);
+            result = std::move(r);
+        }
+        set(kDone, "Done");
+    }
+
+    // What rocprof-compute said went wrong (its ERROR lines, and the
+    // warnings that say why: "gfx1100 is currently NOT supported"), its
+    // colours taken out; else its last line.
+    static std::string compute_errors(const std::string& text) {
+        std::string out, last;
+        for (size_t at = 0; at < text.size();) {
+            size_t nl = text.find('\n', at);
+            if (nl == std::string::npos) nl = text.size();
+            std::string l;
+            for (size_t k = at; k < nl; ++k) {
+                if (text[k] == '\x1b') {  // (an escape: up to its final letter)
+                    while (k < nl && !std::isalpha(static_cast<unsigned char>(text[k]))) ++k;
+                    continue;
+                }
+                if (text[k] != '\r') l += text[k];
+            }
+            at = nl + 1;
+            const size_t a = l.find_first_not_of(" \t");
+            if (a == std::string::npos) continue;
+            l = l.substr(a);
+            last = l;
+            for (const char* word : {"ERROR ", "WARNING "})
+                if (l.starts_with(word) && (word[0] == 'E' || l.find("NOT supported") != std::string::npos)) {
+                    l = l.substr(std::strlen(word));
+                    while (!l.empty() && l.back() == ' ') l.pop_back();
+                    out += (out.empty() ? "" : "; ") + l;
+                }
+        }
+        if (out.empty()) out = last;
+        return out.empty() ? std::string() : ": " + out;
+    }
+
     void work(const ProfileRequest& req) {
         // Where it runs, and with which profiler.
         std::string host, there = req.program, cwd = req.cwd;
@@ -1465,7 +1694,7 @@ struct ProfileJob::Impl {
         auto p = std::make_shared<Profile>();
         p->program = there;
         for (const std::string& a : req.args) p->args += (p->args.empty() ? "" : " ") + a;
-        p->backend = tool;
+        p->backend = req.gpu() ? std::string(req.kind == ProfileRequest::kGpuCounters ? "rocprof-compute" : "rocprofv3") : tool;
         p->host = host;
         {
             const std::time_t now = std::time(nullptr);
@@ -1475,6 +1704,7 @@ struct ProfileJob::Impl {
             std::strftime(when, sizeof when, "%H:%M:%S", &local);
             p->when = when;
         }
+        if (req.gpu()) return gpu(req, p, host, there, cwd, remote);
 
         // What perf may record there for a user who is not root, as
         // kernel.perf_event_paranoid says: at 2 (most systems' own) their own
@@ -1751,9 +1981,27 @@ std::shared_ptr<Profile> ProfileJob::held() const {
     return impl_->held;
 }
 
+std::string ProfileJob::database() const {
+    std::lock_guard lock(impl_->mu);
+    return impl_->database;
+}
+
 std::string ProfileJob::error() const {
     std::lock_guard lock(impl_->mu);
     return impl_->error;
+}
+
+bool program_has_gpu_code(const std::string& program) {
+    std::string host, there = program;
+    std::shared_ptr<Remote> remote;
+    if (split_remote(program, &host, &there)) {
+        remote = remote_for(program, &there, kRemoteWaitMs);
+        if (!remote) return false;
+    }
+    Run r;
+    std::string ignore;
+    if (!start(remote, {"grep", "-q", "-a", "-m1", "hip_fatbin", "--", there}, "", &r, &ignore)) return false;
+    return finish(r, nullptr, nullptr) == 0;
 }
 
 }  // namespace blit

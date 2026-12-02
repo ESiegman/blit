@@ -1001,6 +1001,9 @@ private:
     void prof_open(std::shared_ptr<Profile> p);
     std::string prof_kept_folder() const;
     void prof_list_kept();
+    void prof_gpu_check();  // (whether the program has the GPU's code in it, asked again when it changes)
+    bool prof_gpu_known() const;     // (that, for the tests: known now)
+    std::string prof_kind_word() const;  // (what the next recording is of, for the tests: "time", "gputrace", ...)
     void prof_keep(const std::shared_ptr<Profile>& p);
     void prof_open_kept(const std::string& path);
     void prof_thread(struct ProfView& v, int i);
@@ -1655,7 +1658,8 @@ private:
     std::vector<std::string> script_hidden_builds() const;
     void script_build(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>* tasks);
     std::shared_ptr<const BuildMatchers> script_matchers(const std::vector<std::string>& names);  // its patterns a run's output is read with (BuildTask::problems)
-    std::vector<ProjectKind> script_project_kinds();  // the built-in kinds it kept, and its own
+    std::vector<ProjectKind> script_project_kinds();
+    std::map<std::string, std::vector<std::string>> script_gpu_engines(const std::string& host);  // init.lua's blit.gpu.engines[host] ("here": this machine)  // the built-in kinds it kept, and its own
     bool script_project_create(const std::string& kind, const std::string& dir, const ProjectValues& values, std::string* open, std::string* then, std::string* err);
     void lsp_forget_failed(const std::string& suffix);  // (applsp.cpp) servers that failed there may be tried again
 
