@@ -417,8 +417,8 @@ struct Parser {
                 s = &c.lsp_servers.back();
                 s->name = name;
             }
-            if (field == "command" || field == "languages" || field == "roots") {
-                std::vector<std::string>* list = field == "command" ? &s->command : field == "languages" ? &s->languages : &s->roots;
+            if (field == "command" || field == "languages" || field == "roots" || field == "roles") {
+                std::vector<std::string>* list = field == "command" ? &s->command : field == "languages" ? &s->languages : field == "roots" ? &s->roots : &s->roles;
                 if (!as_string_array(v, list)) warn(std::string(key) + " should be a list like [\"clangd\", \"--log=error\"]");
                 return;
             }

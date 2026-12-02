@@ -2029,7 +2029,7 @@ installed.
 | Language | Servers, the first one found is used |
 |---|---|
 | C, C++, HIP, CUDA (told it as `cuda-cpp`) | `clangd` |
-| Python | `pyright`, `basedpyright`, `pylsp` |
+| Python | `pyright`, `basedpyright`, `pylsp`; `ruff` beside |
 | CMake | `neocmakelsp`, `cmake-language-server` |
 | JSON | `vscode-json-language-server` |
 | TOML | `taplo` |
@@ -2037,7 +2037,7 @@ installed.
 | Markdown | `marksman` |
 | Shell | `bash-language-server` |
 | Lua | `lua-language-server` |
-| SystemVerilog, Verilog | `verible-verilog-ls` (verible) |
+| SystemVerilog, Verilog | `slang-server`; `verible-verilog-ls` (verible) beside |
 | GLSL | `glsl_analyzer`, `shader-language-server` |
 | WGSL | `wgsl-analyzer`, `shader-language-server` |
 | HLSL | `shader-language-server` |
@@ -2045,6 +2045,39 @@ installed.
 | Devicetree | `dts-lsp` |
 
 Tcl, Metal, assembly, linker scripts and Kconfig have none.
+
+**Servers beside the file's own.** A server can have `roles`: what it is
+for beside the file's own server, of `"diagnostics"`, `"formatting"` and
+`"actions"`. Ruff's are all three, and so are verible's. A file is open on
+its own server (the first installed one with no roles) and on every
+installed server with roles for its language as well, and the status bar
+names them all (`basedpyright + ruff`):
+- the problems are those of every server, each server's replacing only
+  its own as it sends new ones (the Problems tab, the squiggles, the
+  status bar's counts);
+- formatting is done by a server beside it that is for `"formatting"` and
+  can format (Ruff, verible), else by the file's own;
+- Option+Enter lists the actions of the file's own server first, then
+  those of each server beside it that is for `"actions"`, once all have
+  answered. Each is filled in and run by the server that offered it, and
+  each server is given only the problems it found;
+- the rest (completion, hover, definitions, references, rename, hints,
+  the outline) is the file's own server's.
+
+Where no server without roles is installed, a server with roles is the
+file's own and does everything it can: verible alone for SystemVerilog,
+Ruff alone for Python. A file on another machine is open on its own server
+alone. `roles = { "all" }` makes one a file's own server
+wherever it is first, and `enabled = false` leaves it out:
+
+```lua
+blit.opt.lsp.servers.ruff = { enabled = false }   -- basedpyright alone
+blit.opt.lsp.servers.mylint = {                   -- a linter of your own beside clangd
+  command = { "mylint-ls" },
+  languages = { "cpp" },
+  roles = { "diagnostics" },
+}
+```
 
 **SystemVerilog's structure.** In SystemVerilog and Verilog, the
 outline, breadcrumbs and sticky lines know modules, interfaces, programs,

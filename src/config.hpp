@@ -96,6 +96,11 @@ struct LspServer {
     // The protocol's name for a language, where the server wants another
     // than blit's: by blit's name ("cuda": "cuda-cpp"), "" for every one.
     std::map<std::string, std::string, std::less<>> language_ids;
+    // What it is for, beside the file's own server: "diagnostics",
+    // "formatting", "actions". Empty (or "all"): everything; a file has one
+    // such server, the first installed, and every installed server with
+    // roles for its language beside it (lsp.cpp, Lsp::open).
+    std::vector<std::string> roles;
     bool operator==(const LspServer&) const = default;
 };
 

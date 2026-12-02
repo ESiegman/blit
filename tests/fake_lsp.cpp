@@ -3,7 +3,7 @@
 //   blit_fakelsp [--utf8] [--full] [--slow MS] [--late MS] [--die-after N] [--items N] [--quiet]
 //                [--pull] [--workspace] [--no-prepare] [--default-rename] [--changes] [--noise]
 //                [--close-input MS] [--hints-once] [--index MS] [--defs open|all] [--comments] [--name NAME]
-//                [--opened FILE] [--section NAME] [--configured FILE]
+//                [--opened FILE] [--section NAME] [--configured FILE] [--signed] [--no-format]
 //
 // --utf8        agree to count columns in bytes (the default is UTF-16)
 // --full        ask for the whole document on every change
@@ -34,6 +34,12 @@
 //               where it is declared (as a declaration answers)
 // --comments    send each // comment as a comment token too (as some servers do)
 // --name NAME   what diagnostics give as their source (default "fake")
+// --signed      its NAME after each code action's title ("Make it capitals
+//               (lint)"), after each line it formats (" // lint"), in the
+//               comment its command adds and after the word it makes
+//               capitals ("SHARED_lint"), so a test can tell which of a
+//               file's servers answered
+// --no-format   no formatting (as basedpyright and slang-server)
 // --opened FILE add a line to FILE for each document opened: the language
 //               it was said to be in (languageId), and its file's name
 // --section NAME  a setting it asks for (workspace/configuration) once
@@ -135,6 +141,7 @@ long die_after = -1;
 long pad_items = 0;
 bool quiet = false, pull = false, workspace = false, prepare = true, by_changes = false, noise = false, default_rename = false, hints_once = false, log_lines = false;
 bool comment_tokens = false;
+bool signed_answers = false, no_format = false;
 long hints_answered = 0;
 long handled = 0;
 std::string source = "fake";
@@ -835,6 +842,7 @@ void formatting(Value id, Value params, bool range) {
             }
             while (now.size() > lead && now.back() == ' ') now.pop_back();
             if (lead == was.size()) now.clear();  // (a line of blanks alone: they are all at its end)
+            if (now != was && signed_answers) now += " // " + source;
             if (now != was) {
                 if (!first) r += ',';
                 first = false;
@@ -852,6 +860,13 @@ void formatting(Value id, Value params, bool range) {
     reply(id, r);
 }
 
+// An action's title as JSON, signed with --signed.
+std::string titled(const char* t) {
+    std::string r = R"("title":)";
+    json::quote(r, signed_answers ? std::string(t) + " (" + source + ")" : std::string(t));
+    return r;
+}
+
 void code_actions(Value id, Value params) {
     const size_t a = offset_of(params["range"]["start"]);
     size_t start = 0;
@@ -862,7 +877,7 @@ void code_actions(Value id, Value params) {
         if (d["message"].str() != "found WARN\nsecond line") continue;
         if (!first) r += ',';
         first = false;
-        r += R"({"title":"Replace WARN with NOTE","kind":"quickfix","isPreferred":true,"diagnostics":[)";
+        r += "{" + titled("Replace WARN with NOTE") + R"(,"kind":"quickfix","isPreferred":true,"diagnostics":[)";
         json::dump(r, d);
         r += R"(],"edit":{"changes":{)";
         json::quote(r, uri);
@@ -873,7 +888,7 @@ void code_actions(Value id, Value params) {
     if (!w.empty()) {
         if (!first) r += ',';
         first = false;
-        r += R"({"title":"Make it capitals","kind":"refactor.rewrite","data":{"uri":)";
+        r += "{" + titled("Make it capitals") + R"(,"kind":"refactor.rewrite","data":{"uri":)";
         json::quote(r, uri);
         r += R"(,"start":)" + std::to_string(start) + R"(,"word":)";
         json::quote(r, w);
@@ -882,10 +897,10 @@ void code_actions(Value id, Value params) {
     if (!first) r += ',';
     long line, ch;
     position_of(text, a, &line, &ch);
-    r += R"({"title":"Add a comment above","kind":"refactor","command":{"title":"Add a comment above","command":"fake.comment","arguments":[)";
+    r += "{" + titled("Add a comment above") + R"(,"kind":"refactor","command":{"title":"Add a comment above","command":"fake.comment","arguments":[)";
     json::quote(r, uri);
     r += "," + std::to_string(line) + "]}}";
-    r += R"(,{"title":"Not now","kind":"refactor","disabled":{"reason":"it never is"}})";
+    r += ",{" + titled("Not now") + R"(,"kind":"refactor","disabled":{"reason":"it never is"}})";
     r += "]";
     reply(id, r);
 }
@@ -896,7 +911,8 @@ void resolve(Value id, Value action) {
     const size_t start = static_cast<size_t>(data["start"].integer());
     std::string word(data["word"].str()), upper = word;
     for (char& c : upper) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    std::string r = R"({"title":"Make it capitals","kind":"refactor.rewrite","edit":{"changes":{)";
+    if (signed_answers) upper += "_" + source;  // (by the server that filled it in)
+    std::string r = "{" + titled("Make it capitals") + R"(,"kind":"refactor.rewrite","edit":{"changes":{)";
     json::quote(r, uri);
     r += R"(:[{"range":)";
     range_json(r, start, start + word.size());
@@ -914,7 +930,9 @@ void execute(Value id, Value params) {
     std::string m = R"({"jsonrpc":"2.0","id":9100,"method":"workspace/applyEdit","params":{"label":"Add a comment above","edit":{"changes":{)";
     json::quote(m, u);
     m += R"(:[{"range":{"start":{"line":)" + std::to_string(line) + R"(,"character":0},"end":{"line":)" + std::to_string(line) +
-         R"(,"character":0}},"newText":"// fake\n"}]}}}})";
+         R"(,"character":0}},"newText":)";
+    json::quote(m, "// " + std::string(signed_answers ? source : "fake") + "\n");  // (signed: by the server that ran it)
+    m += "}]}}}}";
     send(m);
     reply(id, "null");
 }
@@ -1368,6 +1386,8 @@ int main(int argc, char** argv) {
         else if (a == "--defs" && i + 1 < argc) defs = argv[++i];
         else if (a == "--comments") comment_tokens = true;
         else if (a == "--name" && i + 1 < argc) source = argv[++i];
+        else if (a == "--signed") signed_answers = true;
+        else if (a == "--no-format") no_format = true;
         else if (a == "--log") log_lines = true;
         else if (a == "--opened" && i + 1 < argc) opened_log = argv[++i];
         else if (a == "--watch" && i + 1 < argc) watch_log = argv[++i];
@@ -1397,7 +1417,7 @@ int main(int argc, char** argv) {
                                R"("signatureHelpProvider":{"triggerCharacters":["(",","]},"definitionProvider":true,)"
                                R"("referencesProvider":true,"renameProvider":)" +
                                (prepare ? R"({"prepareProvider":true})" : "true") +
-                               R"(,"documentFormattingProvider":true,"documentRangeFormattingProvider":true,)"
+                               (no_format ? R"(,"documentFormattingProvider":false,"documentRangeFormattingProvider":false,)" : R"(,"documentFormattingProvider":true,"documentRangeFormattingProvider":true,)") +
                                R"("codeActionProvider":{"resolveProvider":true},"codeLensProvider":{"resolveProvider":true},"documentLinkProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["fake.comment"]},)"
                                R"("inlayHintProvider":true,"implementationProvider":true,"typeDefinitionProvider":true,)"
                                R"("declarationProvider":true,"documentHighlightProvider":true,"documentSymbolProvider":true,)"

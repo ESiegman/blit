@@ -14,7 +14,8 @@ import sys
 
 import drive
 
-BASE = "blit.opt.git.enabled = false\nblit.opt.editor.modal = false\nblit.opt.editor.restore = false\n"
+# (Ruff, where it is installed, would open each Python file beside its server.)
+BASE = "blit.opt.git.enabled = false\nblit.opt.editor.modal = false\nblit.opt.editor.restore = false\nblit.opt.lsp.servers.ruff = { enabled = false }\n"
 
 
 def servers(fake):
@@ -22,7 +23,8 @@ def servers(fake):
         'blit.opt.lsp.servers.fakec = { command = { "%s", "--name", "c" }, languages = { "cpp" }, roots = { ".root" } }\n'
         'blit.opt.lsp.servers.fakepy = { command = { "%s", "--utf8", "--name", "py" }, languages = { "python" }, roots = { ".root" } }\n'
         "blit.opt.git.enabled = false\n"
-        "blit.opt.editor.restore = false\n" % (fake, fake)
+        "blit.opt.editor.restore = false\n"
+        "blit.opt.lsp.servers.ruff = { enabled = false }\n" % (fake, fake)
     )
 
 
@@ -64,6 +66,14 @@ def setup(t):
         "defsoff": one("clangd", fake, "--background-index=false", "--defs", "open"),
         "defsindex": one("clangd", fake, "--index", "600000", "--defs", "all"),
         "comments": one("fakec", fake, "--comments"),
+        # A server with roles beside the file's own (as Ruff beside
+        # basedpyright), and alone.
+        "beside": one("fakec", fake) + 'blit.opt.lsp.servers.fakelint = { command = { "%s", "--name", "lint" }, languages = { "cpp" }, roots = { ".root" }, roles = { "diagnostics" } }\n' % fake,
+        # The file's own server and one beside it for formatting and actions,
+        # each signing what it answers; the one beside it without those roles.
+        "besideroles": one("fakec", fake, "--signed") + 'blit.opt.lsp.servers.fakelint = { command = { "%s", "--name", "lint", "--signed" }, languages = { "cpp" }, roots = { ".root" }, roles = { "diagnostics", "formatting", "actions" } }\n' % fake,
+        "besidenofmt": one("fakec", fake, "--signed", "--no-format") + 'blit.opt.lsp.servers.fakelint = { command = { "%s", "--name", "lint", "--signed" }, languages = { "cpp" }, roots = { ".root" }, roles = { "diagnostics" } }\n' % fake,
+        "lintonly": 'blit.opt.lsp.servers.fakelint = { command = { "%s", "--name", "lint" }, languages = { "cpp" }, roots = { ".root" }, roles = { "diagnostics" } }\nblit.opt.lsp.servers.clangd = { enabled = false }\n' % fake + BASE,
     }
     for name, text in settings.items():
         t.write(name + ".lua", text)
@@ -138,6 +148,35 @@ def test_several_servers_at_once(t):
     # (wait:400: the server stops 150 ms after its last tab closed, a timer: time is what is tested.)
     t.check("the last Python tab closed: its server stops a while after", got(t, "lspidle:150;open:%s/b.py;open:%s/c.cpp;lspsettle;open:%s/b.py;key:cmd+W;lspdump;wait:400;lspdump" % (P, P, P)), "fakec proj 2 | a.cpp+ c.cpp+ | front followed 2")
     t.check("a tab closed: its file is closed on its server, which stays for the others", got(t, "open:%s/b.py;open:%s/c.cpp;lspsettle;open:%s/a.cpp;key:cmd+W;lspwait;lspdump" % (P, P, P)), "fakec proj 1; fakepy proj 1 | b.py+ c.cpp+ | front followed 2")
+
+
+def test_servers_beside(t):
+    # A server with roles opens the file too, beside its own server; the
+    # problems of both, each server's replacing only its own.
+    setup(t)
+    P = t.path("proj")
+    t.check("the file on both servers: its problems from each", got(t, "diagwait;lspdump", init="beside"), "fakec proj 1; fakelint proj 1 | a.cpp+ | front followed 6")
+    t.check("the status bar names both", "fakec + fakelint" in got(t, "diagwait;frame;statusdump", init="beside"), True)
+    t.check("the Problems tab: both servers' problems in the file", got(t, "diagwait;problemsdump", init="beside"),
+            "button: ▶ make | file 6 | file a.cpp | >H 1 text:46aa6896d35a2ff7 | H 1 text:46aa6896d35a2ff7 | E 1 found ERROR | E 1 found ERROR | W 3 found WARN | W 3 found WARN")
+    t.check("an edit: each server's problems for the new text, the others' kept", got(t, "diagwait;key:Down;key:Down;key:Home;text:ERROR ;diagwait;lspdump", init="beside"), "fakec proj 1; fakelint proj 1 | a.cpp+ | front followed 8")
+    t.check("the tab closed: closed on both", got(t, "diagwait;open:%s/c.cpp;diagwait;open:%s/a.cpp;key:cmd+W;lspwait;lspdump" % (P, P), init="beside"), "fakec proj 1; fakelint proj 1 | c.cpp+ | front followed 4")
+    t.check("a server with roles and none for everything: the file's own", got(t, "diagwait;lspdump", init="lintonly"), "fakelint proj 1 | a.cpp+ | front followed 3")
+
+
+def test_formatting_and_actions_by_role(t):
+    # A server beside the file's own with formatting formats it; the actions
+    # are both servers', each resolved and run by its own.
+    setup(t)
+    g, said = run(t, "diagwait;key:alt+shift+F;lspwait;lsptext", init="besideroles")
+    t.check("formatted by the server beside it, which is for formatting", g, "int shared = 1; // ERROR / call(1, 2, 3); // lint / WARN shared // lint / ")
+    t.check("the actions of both, the file's own server's first", got(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;finddump", init="besideroles"),
+            "pick [] 8 : >Replace WARN with NOTE (c) Make it capitals (c) Add a comment above (c) Not now (c) (it never is) Replace WARN with NOTE (lint) Make it capitals (lint)")
+    t.check("one from the server beside it, filled in when chosen: by that server", got(t, "diagwait;key:Down;key:Down;key:End;key:Left;key:Left;key:Left;key:Left;key:alt+Return;lspwait;key:Down;key:Down;key:Down;key:Return;lspwait;lsptext", init="besideroles"), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN SHARED_lint   / ")
+    g, said = run(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;lspwait;lsptext", init="besideroles")
+    t.check("a command from the server beside it: run by it, its edit asked for by it", g, "int shared = 1; // ERROR / call(1,   2, 3);    / // lint / WARN shared   / ")
+    g, said = run(t, "diagwait;key:alt+shift+F;lspwait;lsptext", init="besidenofmt")
+    t.check("the file's own server cannot format and the one beside it is not for formatting: none", g + " / " + said, "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   /  / blit: fakec does not format")
 
 
 def test_the_status_bar(t):

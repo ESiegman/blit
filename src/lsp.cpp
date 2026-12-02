@@ -54,32 +54,36 @@ const std::vector<LspServer>& builtin_lsp_servers() {
         // beside its name.)
         // (CUDA too, by the name VS Code gives it.)
         {"clangd", {"clangd", "--background-index", "-j=4"}, {"c", "cpp", "cuda"},
-         {"compile_commands.json", "compile_flags.txt", ".clangd", ".git"}, "", "", true, {{"cuda", "cuda-cpp"}}},
+         {"compile_commands.json", "compile_flags.txt", ".clangd", ".git"}, "", "", true, {{"cuda", "cuda-cpp"}}, {}},
         {"pyright", {"pyright-langserver", "--stdio"}, {"python"},
-         {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "pyrightconfig.json", ".git"}, "", "", true, {}},
+         {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "pyrightconfig.json", ".git"}, "", "", true, {}, {}},
         {"basedpyright", {"basedpyright-langserver", "--stdio"}, {"python"},
-         {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "pyrightconfig.json", ".git"}, "", "", true, {}},
-        {"pylsp", {"pylsp"}, {"python"}, {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", ".git"}, "", "", true, {}},
+         {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "pyrightconfig.json", ".git"}, "", "", true, {}, {}},
+        {"pylsp", {"pylsp"}, {"python"}, {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", ".git"}, "", "", true, {}, {}},
+        // Ruff beside whichever of those is there: its problems, its
+        // formatting and its fixes (alone, everything it does).
+        {"ruff", {"ruff", "server"}, {"python"}, {"pyproject.toml", "ruff.toml", ".ruff.toml", ".git"}, "", "", true, {}, {"diagnostics", "formatting", "actions"}},
         // For those projects' other files (init.lua too).
-        {"neocmakelsp", {"neocmakelsp", "stdio"}, {"cmake"}, {".git"}, "", "", true, {}},
-        {"cmake-language-server", {"cmake-language-server"}, {"cmake"}, {".git"}, "", "", true, {}},
-        {"vscode-json-language-server", {"vscode-json-language-server", "--stdio"}, {"json"}, {".git"}, "", "", true, {}},
-        {"taplo", {"taplo", "lsp", "stdio"}, {"toml"}, {".git"}, "", "", true, {}},
-        {"yaml-language-server", {"yaml-language-server", "--stdio"}, {"yaml"}, {".git"}, "", "", true, {}},
-        {"marksman", {"marksman", "server"}, {"markdown"}, {".marksman.toml", ".git"}, "", "", true, {}},
-        {"bash-language-server", {"bash-language-server", "start"}, {"bash"}, {".git"}, "", "", true, {}},
-        {"lua-language-server", {"lua-language-server"}, {"lua"}, {".luarc.json", ".luarc.jsonc", ".git"}, "", "", true, {}},
-        // Hardware. (slang-server joins verible for SystemVerilog once a
-        // file can have two servers.)
-        {"verible", {"verible-verilog-ls"}, {"systemverilog", "verilog"}, {"verible.filelist", ".git"}, "", "", true, {}},
+        {"neocmakelsp", {"neocmakelsp", "stdio"}, {"cmake"}, {".git"}, "", "", true, {}, {}},
+        {"cmake-language-server", {"cmake-language-server"}, {"cmake"}, {".git"}, "", "", true, {}, {}},
+        {"vscode-json-language-server", {"vscode-json-language-server", "--stdio"}, {"json"}, {".git"}, "", "", true, {}, {}},
+        {"taplo", {"taplo", "lsp", "stdio"}, {"toml"}, {".git"}, "", "", true, {}, {}},
+        {"yaml-language-server", {"yaml-language-server", "--stdio"}, {"yaml"}, {".git"}, "", "", true, {}, {}},
+        {"marksman", {"marksman", "server"}, {"markdown"}, {".marksman.toml", ".git"}, "", "", true, {}, {}},
+        {"bash-language-server", {"bash-language-server", "start"}, {"bash"}, {".git"}, "", "", true, {}, {}},
+        {"lua-language-server", {"lua-language-server"}, {"lua"}, {".luarc.json", ".luarc.jsonc", ".git"}, "", "", true, {}, {}},
+        // Hardware: slang-server, with verible beside it for its lint,
+        // formatting and fixes (alone, everything it does).
+        {"slang-server", {"slang-server"}, {"systemverilog", "verilog"}, {".slang", ".git"}, "", "", true, {}, {}},
+        {"verible", {"verible-verilog-ls"}, {"systemverilog", "verilog"}, {"verible.filelist", ".git"}, "", "", true, {}, {"diagnostics", "formatting", "actions"}},
         // Shaders: for GLSL and WGSL their own servers first, then the one for three.
-        {"glsl_analyzer", {"glsl_analyzer"}, {"glsl"}, {".git"}, "", "", true, {}},
-        {"wgsl-analyzer", {"wgsl-analyzer"}, {"wgsl"}, {".git"}, "", "", true, {}},
+        {"glsl_analyzer", {"glsl_analyzer"}, {"glsl"}, {".git"}, "", "", true, {}, {}},
+        {"wgsl-analyzer", {"wgsl-analyzer"}, {"wgsl"}, {".git"}, "", "", true, {}, {}},
         {"shader-language-server", {"shader-language-server", "--stdio", "--glsl", "--hlsl", "--wgsl"}, {"glsl", "hlsl", "wgsl"}, {".git"}, "", "",
-         true, {}},
-        {"slangd", {"slangd"}, {"slang"}, {"slangdconfig.json", ".git"}, "", "", true, {}},
+         true, {}, {}},
+        {"slangd", {"slangd"}, {"slang"}, {"slangdconfig.json", ".git"}, "", "", true, {}, {}},
         // Firmware.
-        {"dts-lsp", {"dts-lsp"}, {"devicetree"}, {".git"}, "", "", true, {}},
+        {"dts-lsp", {"dts-lsp"}, {"devicetree"}, {".git"}, "", "", true, {}, {}},
     };
     return list;
 }
@@ -94,6 +98,7 @@ std::vector<LspServer> lsp_server_list(const std::vector<LspServer>& from_settin
             if (s.languages.empty()) s.languages = b.languages;
             if (s.roots.empty()) s.roots = b.roots;
             if (s.language_ids.empty()) s.language_ids = b.language_ids;
+            if (s.roles.empty()) s.roles = b.roles;
         }
         list.push_back(std::move(s));
     }
@@ -858,12 +863,17 @@ struct Lsp::Server {
     bool python = false;
     std::string python_path, python_sent;
     std::map<std::string, std::string> settings_of;
+    std::vector<std::string> roles;  // what it is for beside a file's own server (none: everything)
 };
 
 // One open document.
 struct Lsp::Document final : EditListener {
     Lsp* hub = nullptr;
     Server* server = nullptr;
+    // The same file on a server beside its own (one with roles: Ruff beside
+    // basedpyright): the document on its own server, whose diagnostics its
+    // are put with (it keeps none itself). Null for that one.
+    Document* primary = nullptr;
     u64 key = 0;
     Editor* ed = nullptr;  // null for attach()'s
     const Buffer* buf = nullptr;
@@ -2512,7 +2522,7 @@ void Lsp::Document::on_edit(const TextEdit& e) {
 
 Lsp::Document* Lsp::doc_of(u64 key) const {
     for (const std::unique_ptr<Document>& d : docs_)
-        if (d->key == key) return d.get();
+        if (d->key == key && !d->primary) return d.get();
     return nullptr;
 }
 
@@ -2579,10 +2589,19 @@ void Lsp::flush_opens() {
 // reports to it, and whatever was said about it is forgotten.
 void Lsp::drop_document(Document* d, bool tell) {
     if (!d) return;
+    if (!d->primary) {  // (the same file on the servers beside its own goes with it)
+        std::vector<Document*> beside;
+        for (const std::unique_ptr<Document>& x : docs_)
+            if (x->primary == d) beside.push_back(x.get());
+        for (Document* x : beside) drop_document(x, tell);
+    } else if (std::erase_if(d->primary->diags, [&](const Diagnostic& x) { return x.from == d->server->id; })) {
+        ++diags_gen_, ++problems_gen_;
+    }
     materialize(d);
     if (front_ == d) {
         front_ = nullptr;
         complete_id_ = hover_id_ = sig_id_ = def_id_ = refs_id_ = prepare_id_ = rename_id_ = actions_id_ = resolve_id_ = 0;
+        actions_more_.clear();
         place_id_ = highlight_id_ = outline_id_ = switch_id_ = link_id_ = 0;
         highlights_.clear();
         outline_.clear();
@@ -2661,12 +2680,19 @@ bool Lsp::open(u64 key, Editor& ed, const std::string& path, const std::string& 
     if (!realpath(path.c_str(), real)) return false;  // not on disk yet: nothing a server could use
     const std::string full = real;
     const std::string root = find_root(full.substr(0, full.rfind('/')), server->roots);
-    Server* s = nullptr;
-    for (const std::unique_ptr<Server>& have : servers_)
-        if (have->remote.empty() && have->name == server->name && have->program == program && have->root == root) s = have.get();
-    if (!s) s = start_server(*server, program, root, {}, {});
+    auto server_here = [&](const LspServer& want, const std::string& prog, const std::string& top) {
+        for (const std::unique_ptr<Server>& have : servers_)
+            if (have->remote.empty() && have->name == want.name && have->program == prog && have->root == top) return have.get();
+        return start_server(want, prog, top, {}, {});
+    };
+    Server* s = server_here(*server, program, root);
     if (!s) return false;
-    add_document(s, key, &ed, &ed.buf, path, full, language);
+    Document* d = add_document(s, key, &ed, &ed.buf, path, full, language);
+    // And on each server with roles for the language beside it.
+    for (const auto& [other, prog] : beside(servers, language, server->name)) {
+        Server* o = server_here(*other, prog, find_root(full.substr(0, full.rfind('/')), other->roots));
+        if (o) add_document(o, key, &ed, &ed.buf, path, full, language)->primary = d;
+    }
     return true;
 #endif
 }
@@ -2705,6 +2731,7 @@ Lsp::Server* Lsp::start_server(const LspServer& server, const std::string& progr
     s->root = root;
     s->remote = remote;
     s->language_ids[server.name] = server.language_ids;
+    s->roles = server.roles;
     if (!remote.empty()) {
         s->shown += at_host(remote);  // (one that fails there may yet do here, and the other way round)
         for (const LspServer& c : candidates) s->candidates.push_back(c.name), s->language_ids[c.name] = c.language_ids;
@@ -2739,7 +2766,7 @@ const std::string* Lsp::opened_as(u64 key) const {
 
 u64 Lsp::key_of(const std::string& path) const {
     for (const std::unique_ptr<Document>& d : docs_)
-        if (d->path == path && d->key != ~0ull) return d->key;
+        if (d->path == path && d->key != ~0ull && !d->primary) return d->key;
     return 0;
 }
 
@@ -2747,6 +2774,14 @@ const std::string* Lsp::server_of(u64 key, bool* ready) const {
     const Document* d = doc_of(key);
     if (ready) *ready = d && d->server->ready;
     return d ? &d->server->shown : nullptr;
+}
+
+std::vector<std::string> Lsp::beside_of(u64 key) const {
+    std::vector<std::string> out;
+    const Document* d = doc_of(key);
+    for (const std::unique_ptr<Document>& x : docs_)
+        if (d && x->primary == d) out.push_back(x->server->shown);
+    return out;
 }
 
 const std::string* Lsp::progress_of(u64 key) const {
@@ -2757,6 +2792,16 @@ const std::string* Lsp::progress_of(u64 key) const {
 void Lsp::refresh(u64 key) {
     Document* d = doc_of(key);
     if (!d || !d->ed || d->ed->revision() == d->rev) return;
+    for (const std::unique_ptr<Document>& x : docs_)  // (the file on the servers beside its own: sent it whole too)
+        if (x->primary == d && x->ed->revision() != x->rev) {
+            x->rev = x->ed->revision();
+            x->col_line = ~0ull;
+            if (!x->opened || x->server->caps.sync == 0) continue;
+            ++x->version;
+            send_document(*x, false, x->change_head + std::to_string(x->version) + R"(},"contentChanges":[{"text":)", "}]}}", true);
+            ++sent_;
+            if (x->server->caps.pull) pull_document(x.get());
+        }
     d->rev = d->ed->revision();
     d->col_line = ~0ull;
     // What was said about the old text no longer lines up with this one.
@@ -2789,6 +2834,7 @@ void Lsp::follow(u64 key) {
     materialize(was);
     // What was asked about the one in front is for nobody now.
     complete_id_ = hover_id_ = sig_id_ = def_id_ = refs_id_ = prepare_id_ = rename_id_ = actions_id_ = resolve_id_ = 0;
+    actions_more_.clear();
     place_id_ = highlight_id_ = outline_id_ = switch_id_ = link_id_ = 0;
     highlights_.clear();
     outline_.clear();
@@ -2821,6 +2867,9 @@ void Lsp::stop_server(Server* s, bool kill_now) {
     for (Document* d : on) drop_document(d, !kill_now);
     if (last_ == s) last_ = nullptr;
     if (asked_ == s) asked_ = nullptr;
+    if (resolve_server_ == s) resolve_server_ = nullptr, resolve_id_ = 0;
+    if (format_server_ == s) format_server_ = nullptr, format_id_ = 0;
+    if (std::erase_if(actions_more_, [&](const auto& a) { return a.second == s; })) actions_flush_ = true;
     std::erase_if(applies_, [&](const Apply& a) { return a.server == s; });
     if (applying_.server == s) applying_.server = nullptr;
     std::erase_if(counting_, [&](const auto& c) { return c.second.server == s; });  // (their answers will not come)
@@ -3019,22 +3068,50 @@ std::string Lsp::find_program(const std::string& name) {
 #endif
 }
 
+bool lsp_full_server(const LspServer& s) { return s.roles.empty() || std::ranges::find(s.roles, std::string_view("all")) != s.roles.end(); }
+
+bool lsp_has_role(const std::vector<std::string>& roles, std::string_view role) {
+    return roles.empty() || std::ranges::find(roles, std::string_view("all")) != roles.end() || std::ranges::find(roles, role) != roles.end();
+}
+
+// (A server with roles is a file's own only where no server for everything is installed.)
 const LspServer* Lsp::pick(const std::vector<LspServer>& servers, std::string_view language, std::string* program) {
     if (language.empty()) return nullptr;
-    for (const LspServer& s : servers) {
-        if (!s.enabled || s.command.empty() || std::find(s.languages.begin(), s.languages.end(), language) == s.languages.end()) continue;
-        std::string found = find_program(s.command[0]);
-        if (found.empty()) continue;
-        if (program) *program = std::move(found);
-        return &s;
-    }
+    for (const bool full : {true, false})
+        for (const LspServer& s : servers) {
+            if (!s.enabled || s.command.empty() || std::find(s.languages.begin(), s.languages.end(), language) == s.languages.end()) continue;
+            if (full && !lsp_full_server(s)) continue;
+            std::string found = find_program(s.command[0]);
+            if (found.empty()) continue;
+            if (program) *program = std::move(found);
+            return &s;
+        }
     return nullptr;
+}
+
+std::vector<std::pair<const LspServer*, std::string>> Lsp::beside(const std::vector<LspServer>& servers, std::string_view language, std::string_view own) {
+    std::vector<std::pair<const LspServer*, std::string>> out;
+    if (language.empty()) return out;
+    for (const LspServer& s : servers) {
+        if (!s.enabled || s.command.empty() || s.name == own || lsp_full_server(s) ||
+            std::find(s.languages.begin(), s.languages.end(), language) == s.languages.end())
+            continue;
+        if (std::ranges::any_of(out, [&](const auto& o) { return o.first->name == s.name; })) continue;
+        std::string found = find_program(s.command[0]);
+        if (!found.empty()) out.push_back({&s, std::move(found)});
+    }
+    return out;
 }
 
 bool Lsp::attached() const { return last_ != nullptr; }
 bool Lsp::idle() const { return last_ && !front_; }
 bool Lsp::ready() const { return last_ && last_->ready; }
-bool Lsp::diagnosed() const { return front_ && front_->diags_version == front_->version; }
+bool Lsp::diagnosed() const {
+    if (!front_ || front_->diags_version != front_->version) return false;
+    for (const std::unique_ptr<Document>& d : docs_)  // (and those beside it that are up, theirs)
+        if (d->primary == front_ && d->opened && d->server->ready && d->diags_version != d->version) return false;
+    return true;
+}
 bool Lsp::front_ready() const { return front_ && front_->opened && front_->server->ready; }
 
 const std::string& Lsp::server_name() const {
@@ -3094,12 +3171,45 @@ bool Lsp::can_outline() const { return front_ready() && front_->server->caps.out
 bool Lsp::can_find_symbols() const { return front_ready() && front_->server->caps.symbols; }
 bool Lsp::can_switch() const { return front_ready() && front_->server->shown.find("clangd") != std::string::npos; }
 bool Lsp::can_rename() const { return front_ready() && front_->server->caps.rename; }
-bool Lsp::can_format(bool range) const { return front_ready() && (range ? front_->server->caps.range_formatting || front_->server->caps.formatting : front_->server->caps.formatting); }
-bool Lsp::can_act() const { return front_ready() && front_->server->caps.actions; }
+// (A server beside the file's own that is for formatting formats it, where
+// it can: Ruff beside basedpyright, verible beside slang-server.)
+Lsp::Document* Lsp::formatter(Document* d, bool range) const {
+    if (!d) return nullptr;
+    auto can = [&](const Document* x) {
+        const Caps& c = x->server->caps;
+        return x->opened && x->server->ready && (c.formatting || (range && c.range_formatting));
+    };
+    for (const std::unique_ptr<Document>& x : docs_)
+        if (x->primary == d && lsp_has_role(x->server->roles, "formatting") && can(x.get())) return x.get();
+    return can(d) ? d : nullptr;
+}
+
+Lsp::Server* Lsp::server_by_id(u32 id) const {
+    for (const std::unique_ptr<Server>& s : servers_)
+        if (s->id == id) return s.get();
+    return nullptr;
+}
+
+bool Lsp::can_format(bool range) const { return front_ready() && formatter(front_, range); }
+bool Lsp::can_act() const {
+    if (!front_ready()) return false;
+    if (front_->server->caps.actions) return true;
+    for (const std::unique_ptr<Document>& x : docs_)
+        if (x->primary == front_ && lsp_has_role(x->server->roles, "actions") && x->opened && x->server->ready && x->server->caps.actions) return true;
+    return false;
+}
 bool Lsp::completion_trigger(char c) const { return front_ready() && front_->server->caps.completion_triggers.find(c) != std::string::npos; }
 bool Lsp::signature_trigger(char c) const { return front_ready() && front_->server->caps.signature_triggers.find(c) != std::string::npos; }
 
 void Lsp::did_save() {
+    for (const std::unique_ptr<Document>& x : docs_)  // (the file on the servers beside its own)
+        if (front_ && x->primary == front_ && x->opened && x->server->caps.save) {
+            std::string m = R"({"jsonrpc":"2.0","method":"textDocument/didSave","params":{"textDocument":{"uri":)";
+            json::quote(m, x->uri);
+            m += "}}}";
+            send(*x->server->conn, std::move(m));
+            ++sent_;
+        }
     Document* d = front_;
     if (!d || !d->opened || !d->server->caps.save) {
         if (d && d->server->caps.workspace_pull) pull_workspace(d->server);
@@ -3322,8 +3432,8 @@ void Lsp::rename(u64 offset, const std::string& name) {
 }
 
 void Lsp::format(u64 lo, u64 hi, bool whole, u64 key) {
-    Document* d = key ? doc_of(key) : front_;
-    if (!d || !d->opened || !d->server->ready) return;
+    Document* d = formatter(key ? doc_of(key) : front_, !whole);
+    if (!d) return;
     const Caps& caps = d->server->caps;
     if (!whole && !caps.range_formatting) whole = true;
     if (whole ? !caps.formatting : !caps.range_formatting) return;
@@ -3350,6 +3460,7 @@ void Lsp::format(u64 lo, u64 hi, bool whole, u64 key) {
     ++sent_;
     format_id_ = id;
     format_key_ = d->key;
+    format_server_ = d->server;
     format_version_ = d->version;
     format_edits_.clear();
     format_failed_ = false;
@@ -3359,34 +3470,47 @@ void Lsp::code_actions(u64 lo, u64 hi) {
     if (!can_act()) return;
     Document* d = front_;
     cancel(d->server, &actions_id_);
+    for (auto [id, s] : actions_more_) cancel(s, &id);
+    actions_more_.clear();
+    actions_got_.clear();
     asked_ = d->server;
-    const u32 id = next_id_++;
-    std::string m = R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"textDocument/codeAction","params":{"textDocument":{"uri":)";
-    json::quote(m, d->uri);
-    m += R"(},"range":{"start":)";
-    d->position_json(m, lo);
-    m += R"(,"end":)";
-    d->position_json(m, hi);
-    m += R"(},"context":{"diagnostics":[)";
-    bool first = true;
-    for (const Diagnostic& x : d->diags) {
-        if (x.raw.empty() || x.start > hi || std::max(x.end, x.start + 1) < lo) continue;
-        if (!first) m += ',';
-        first = false;
-        m += x.raw;
-    }
-    m += "]}}}";
-    send(*d->server->conn, std::move(m), id, kInActions);
-    ++sent_;
-    actions_id_ = id;
+    // (Of the file's own server and of each beside it for actions, each with
+    // the problems there that it said.)
+    auto ask_on = [&](Document* on) {
+        const u32 id = next_id_++;
+        std::string m = R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"textDocument/codeAction","params":{"textDocument":{"uri":)";
+        json::quote(m, on->uri);
+        m += R"(},"range":{"start":)";
+        on->position_json(m, lo);
+        m += R"(,"end":)";
+        on->position_json(m, hi);
+        m += R"(},"context":{"diagnostics":[)";
+        bool first = true;
+        for (const Diagnostic& x : d->diags) {
+            if (x.raw.empty() || x.from != on->server->id || x.start > hi || std::max(x.end, x.start + 1) < lo) continue;
+            if (!first) m += ',';
+            first = false;
+            m += x.raw;
+        }
+        m += "]}}}";
+        send(*on->server->conn, std::move(m), id, kInActions);
+        ++sent_;
+        return id;
+    };
+    if (d->server->caps.actions) actions_id_ = ask_on(d);
+    for (const std::unique_ptr<Document>& x : docs_)
+        if (x->primary == d && lsp_has_role(x->server->roles, "actions") && x->opened && x->server->ready && x->server->caps.actions)
+            actions_more_.push_back({ask_on(x.get()), x->server});
     actions_version_ = d->version;
     actions_.clear();
 }
 
 void Lsp::resolve_action(const LspAction& a) {
-    if (!front_ready() || a.resolve.empty() || !front_->server->caps.resolve) return;
-    Server* s = front_->server;
-    cancel(s, &resolve_id_);
+    if (!front_ready() || a.resolve.empty()) return;
+    Server* s = a.server ? server_by_id(a.server) : front_->server;  // (the server that offered it)
+    if (!s || !s->ready || !s->caps.resolve) return;
+    cancel(resolve_server_ ? resolve_server_ : s, &resolve_id_);
+    resolve_server_ = s;
     const u32 id = next_id_++;
     send(*s->conn, R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"codeAction/resolve","params":)" + a.resolve + "}", id, kInResolve);
     ++sent_;
@@ -3482,7 +3606,8 @@ void Lsp::resolve_completion(size_t i) {
 
 void Lsp::execute(const LspAction& a) {
     if (!front_ready() || a.command.empty()) return;
-    Server* s = front_->server;
+    Server* s = a.server ? server_by_id(a.server) : front_->server;  // (the server that offered it)
+    if (!s || !s->ready) return;
     const u32 id = next_id_++;
     send(*s->conn, R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"workspace/executeCommand","params":)" + a.command + "}", id, kInIgnore);
     ++sent_;
@@ -3491,6 +3616,7 @@ void Lsp::execute(const LspAction& a) {
 
 bool Lsp::asking() const {
     if (complete_id_ || item_resolve_id_ || hover_id_ || sig_id_ || def_id_ || refs_id_ || prepare_id_ || rename_id_ || format_id_ || actions_id_ || resolve_id_ ||
+        !actions_more_.empty() ||
         place_id_ || highlight_id_ || outline_id_ || found_id_ || switch_id_ || hier_id_ || link_id_ || !counting_.empty() || !executing_.empty() ||
         !applies_.empty() || unopened_)
         return true;
@@ -3726,10 +3852,14 @@ static bool ends_cell(const Buffer& b, u64 at) {
     return true;
 }
 
-static void convert_diags(Lsp::Document& d, std::vector<RawDiag>& raw, bool utf16) {
-    d.diags_version = d.version;
-    d.diags.clear();
-    d.diags.reserve(raw.size());
+// (Into the file's own document's list, in place of what this server said
+// before: each of a file's servers says its own.)
+static void convert_diags(Lsp::Document& from, std::vector<RawDiag>& raw, bool utf16) {
+    from.diags_version = from.version;
+    Lsp::Document& d = from.primary ? *from.primary : from;
+    const u32 id = from.server->id;
+    std::erase_if(d.diags, [&](const Diagnostic& x) { return x.from == id; });
+    d.diags.reserve(d.diags.size() + raw.size());
     const bool notebook = d.path.ends_with(".ipynb");
     for (RawDiag& r : raw) {
         Diagnostic x;
@@ -3746,6 +3876,7 @@ static void convert_diags(Lsp::Document& d, std::vector<RawDiag>& raw, bool utf1
         x.code = std::move(r.code);
         x.raw = std::move(r.raw);
         x.related = std::move(r.related);
+        x.from = id;
         d.diags.push_back(std::move(x));
     }
     std::stable_sort(d.diags.begin(), d.diags.end(), [](const Diagnostic& a, const Diagnostic& b) { return a.start < b.start; });
@@ -4037,8 +4168,10 @@ u32 Lsp::poll() {
                 format_id_ = 0;
                 format_edits_.clear();
                 format_failed_ = m.flag;
-                Document* d = doc_of(format_key_);
-                if (!d || d->server != s) break;
+                Document* d = nullptr;  // (the file on the server that formatted it: its own, or one beside it)
+                for (const std::unique_ptr<Document>& x : docs_)
+                    if (x->key == format_key_ && x->server == s) d = x.get();
+                if (!d || s != format_server_) break;
                 if (d->version == format_version_) {
                     for (LspTextEdit& t : m.edits) {
                         const u64 a = offset_at(*d->buf, t.l0, t.c0, s->caps.utf16), z = offset_at(*d->buf, t.l1, t.c1, s->caps.utf16);
@@ -4050,15 +4183,25 @@ u32 Lsp::poll() {
                 news |= kFormat;
                 break;
             }
-            case kInActions:
-                if (m.id != actions_id_ || !front_asked) break;
-                actions_id_ = 0;
-                actions_ = std::move(m.actions);
-                if (front_->version != actions_version_)  // (typed in meanwhile: what they would change is the old text's)
-                    for (LspAction& a : actions_)
-                        if (a.disabled.empty()) a.disabled = "the text changed meanwhile";
+            case kInActions: {
+                const bool own = m.id == actions_id_ && front_asked;
+                const auto more = std::ranges::find_if(actions_more_, [&](const auto& a) { return a.first == m.id && a.second == s; });
+                if (!own && more == actions_more_.end()) break;
+                if (own) actions_id_ = 0;
+                else actions_more_.erase(more);
+                for (LspAction& a : m.actions) {
+                    a.server = s->id;
+                    if (front_ && front_->version != actions_version_ && a.disabled.empty())  // (typed in meanwhile: what they would change is the old text's)
+                        a.disabled = "the text changed meanwhile";
+                }
+                // (The file's own server's first, then those beside it, once all have answered.)
+                actions_got_.insert(own ? actions_got_.begin() : actions_got_.end(), std::make_move_iterator(m.actions.begin()), std::make_move_iterator(m.actions.end()));
+                if (actions_id_ || !actions_more_.empty()) break;
+                actions_ = std::move(actions_got_);
+                actions_got_.clear();
                 news |= kActions;
                 break;
+            }
             case kInLenses: {
                 Document* d = nullptr;
                 for (const std::unique_ptr<Document>& x : docs_)
@@ -4127,10 +4270,10 @@ u32 Lsp::poll() {
                 break;
             }
             case kInResolve:
-                if (m.id != resolve_id_ || !front_asked) break;
+                if (m.id != resolve_id_ || s != resolve_server_) break;
                 resolve_id_ = 0;
                 actions_ = std::move(m.actions);
-                for (LspAction& a : actions_) a.resolve.clear();
+                for (LspAction& a : actions_) a.resolve.clear(), a.server = s->id;
                 if (front_->version != resolve_version_)
                     for (LspAction& a : actions_)
                         if (a.disabled.empty()) a.disabled = "the text changed meanwhile";
@@ -4264,6 +4407,12 @@ u32 Lsp::poll() {
     }
     flush_opens();
     if (!applies_.empty()) news |= kApplyEdit;
+    if (actions_flush_ && !actions_id_ && actions_more_.empty()) {  // (a server beside the file's own went before it answered: the others' actions)
+        actions_ = std::move(actions_got_);
+        actions_got_.clear();
+        news |= kActions;
+    }
+    actions_flush_ = false;
     return news;
 }
 

@@ -43,6 +43,10 @@ const std::vector<LspServer>& builtin_lsp_servers();
 // filled in from the built-in server of the same name, if there is one),
 // then the remaining built-in ones.
 std::vector<LspServer> lsp_server_list(const std::vector<LspServer>& from_settings);
+// A server for everything a file asks (no roles, or "all"), and whether a
+// server with these roles is for one thing ("formatting").
+bool lsp_full_server(const LspServer& s);
+bool lsp_has_role(const std::vector<std::string>& roles, std::string_view role);
 
 // How well `pattern` (what has been typed) matches `text` (a completion):
 // -1 for not at all, higher for better. `at`, if given, receives the byte
@@ -67,6 +71,7 @@ struct Diagnostic {
     std::string source, code;
     std::string raw;  // as the server sent it (JSON): handed back when its fixes are asked for
     std::vector<DiagRelated> related;
+    u32 from = 0;  // (the server that said it: a file's servers each send theirs)
 };
 
 struct CompletionItem {
@@ -179,6 +184,7 @@ struct LspAction {
     LspWorkspaceEdit edit;   // what it changes, if it says
     std::string command;     // the command to run (JSON), if any
     std::string resolve;     // the whole action (JSON), when the server fills in the rest on asking
+    u32 server = 0;          // (the server that offered it, which resolves and runs it: a file's own or one beside it)
 };
 
 // A server's code lens: something to say (and maybe do) about a stretch
@@ -280,6 +286,11 @@ public:
     // Where a program is: the name itself if it is a path, else the first
     // match on PATH and the usual install folders. Empty if nowhere.
     static std::string find_program(const std::string& name);
+    // The installed servers with roles for the language, other than the
+    // file's own (named `own`), each with its program's full path: a file
+    // is open on each of them too.
+    static std::vector<std::pair<const LspServer*, std::string>> beside(const std::vector<LspServer>& servers, std::string_view language,
+                                                                       std::string_view own);
     // A server's log: what it prints for people and the messages it logs
     // (window/logMessage, showMessage), in blit's cache, a file each server name.
     static std::string log_path(const std::string& server_name);
@@ -305,6 +316,8 @@ public:
     // none), and whether it is up. What it says changes only with
     // state_generation().
     const std::string* server_of(u64 key, bool* ready = nullptr) const;
+    // The servers beside it that it is open on too, as they are shown.
+    std::vector<std::string> beside_of(u64 key) const;
     // What that server says it is busy with ($/progress: "indexing 31/72"),
     // the latest of it; null when nothing. Changes with state_generation().
     const std::string* progress_of(u64 key) const;
@@ -551,6 +564,8 @@ private:
     Server* start_server(const LspServer& s, const std::string& program, const std::string& root, const std::string& remote,
                          std::vector<LspServer> candidates);
     Document* doc_of(u64 key) const;
+    Document* formatter(Document* d, bool range) const;  // the file's server beside its own with formatting, else its own (null: none can)
+    Server* server_by_id(u32 id) const;
     Document* add_document(Server* s, u64 key, Editor* ed, const Buffer* buf, const std::string& as_given, const std::string& full,
                            const std::string& language);
     void drop_document(Document* d, bool tell);
@@ -634,6 +649,13 @@ private:
     i64 format_version_ = 0;
     bool format_failed_ = false;
     std::vector<LspAction> actions_;
+    // (Asked of the servers beside the file's own with actions as well: each
+    // answer kept until the last is in.)
+    std::vector<std::pair<u32, Server*>> actions_more_;
+    std::vector<LspAction> actions_got_;
+    Server* resolve_server_ = nullptr;
+    bool actions_flush_ = false;
+    Server* format_server_ = nullptr;
     struct Apply {
         Server* server = nullptr;
         std::string id;  // the request's id (JSON)
