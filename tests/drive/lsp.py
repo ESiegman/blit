@@ -738,9 +738,9 @@ def test_client_commands(t):
     # choice; a place), and Run a language server command….
     setup(t)
 
-    def lens(script):
+    def lens(script, text="int x;\nPICK here\n"):
         P = fresh(t)
-        t.write("proj/pick.cpp", "int x;\nPICK here\n")
+        t.write("proj/pick.cpp", text)
         out = t.once("workdir:%s;buildsettle;frame;lspsettle;lspwait;frame;lspwait;frame;lensdump;%s" % (P, script), P + "/pick.cpp", size="1400x800", env={"BLIT_INIT": t.path("init.lua")})
         return [l for l in out if not l.startswith("blit: ")], [l for l in out if l.startswith("blit: ")]
 
@@ -753,11 +753,15 @@ def test_client_commands(t):
     got_, _ = lens("lensclick:1;frame;statusdump")
     t.check("slang.showLocation: there", got_[-1] if got_ else "", "pick.cpp | Ln 1, Col 5 Tabs LF C++ \u00b7 fakec")
     got_, _ = lens("command:Run a language server command…;frame;finddump")
-    t.check("Run a language server command…: the server's commands", got_[-1] if got_ else "", "pick [] 4 : >fake.comment fake.chosen fake.places fake.echo")
+    t.check("Run a language server command…: the server's commands", got_[-1] if got_ else "", "pick [] 5 : >fake.comment fake.chosen fake.places fake.echo fake.show")
     got_, _ = lens("command:Run a language server command…;text:fake.places;findwait;key:Return;frame;key:Return;lspwait;frame;finddump")
     t.check("one whose answer is places: to choose from", got_[-1] if got_ else "", "pick [] 2 : >pick.cpp:1  int x; pick.cpp:2  PICK here")
     _, said = lens("command:Run a language server command…;text:fake.echo;findwait;key:Return;frame;text:\"hi\", 3;key:Return;lspwait;frame")
     t.check("one whose answer is something else: said", said[-1] if said else "", "blit: fake.echo: [\"hi\",3]")
+    got_, _ = lens("command:Run a language server command\u2026;text:fake.show;findwait;key:Return;frame;key:Return;lspwait;frame;statusdump")
+    t.check("a server asking for a place to be shown (window/showDocument): there", got_[-1] if got_ else "", "pick.cpp | Ln 2, Col 3 Tabs LF C++ \u00b7 fakec")
+    got_, _ = lens("command:Run a language server command\u2026;text:fake.show;findwait;key:Return;frame;key:Return;lspwait;frame;statusdump", text="int x;\n\u00e9PICK here\n")
+    t.check("its column in UTF-16 units, as the server counts", got_[-1] if got_ else "", "pick.cpp | Ln 2, Col 3 Tabs LF C++ \u00b7 fakec")
 
 
 def test_slang_server_file_list(t):

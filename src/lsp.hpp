@@ -258,6 +258,7 @@ public:
         kWatchers = 4194304,  // a server asked to hear of files changing, or stopped asking (see watches_files())
         kLink = 16777216,     // the answer to link(): link_target()
         kCommand = 33554432,  // the answer to run_command(): command_result()
+        kShow = 67108864,     // a server asks for a file to be shown (window/showDocument): show_document()
     };
     // The levels of a hierarchy asked for under an item.
     enum HierKind : u8 { kCallsIn, kCallsOut, kSupertypes, kSubtypes };
@@ -371,6 +372,7 @@ public:
     const std::string& root() const;
     const std::string& path() const;  // the document's full path
     bool counts_utf16() const;
+    bool counts_utf16(u32 server) const;  // that server's (by id; 0: the file's own)
     // Whether its answers cover the open files only: clangd with its
     // background index off, or not built yet. Why, in words ("clangd's
     // index is not built yet").
@@ -457,6 +459,13 @@ public:
     bool command_failed() const { return command_failed_; }
     std::vector<std::pair<std::string, u32>> commands() const;
     const std::string& server_shown(u32 id) const;
+    // The file (or, external, the address) a server last asked to have
+    // shown, with the place (at: it named one; its column as that server
+    // counts, UTF-16 units if utf16).
+    const LspLocation& show_document(bool* at, bool* utf16, bool* external) const {
+        *at = show_at_, *utf16 = show_utf16_, *external = show_external_;
+        return show_;
+    }
     // Inlay hints for some lines of a document (they come as kHints), and
     // the semantic tokens of a whole one (kTokens).
     void ask_hints(u64 key, u64 first_line, u64 last_line);
@@ -670,6 +679,8 @@ private:
     std::vector<LspAction> actions_got_;
     Server* resolve_server_ = nullptr;
     u32 command_id_ = 0;
+    LspLocation show_;
+    bool show_at_ = false, show_utf16_ = false, show_external_ = false;
     std::string command_result_;
     bool command_failed_ = false;
     bool actions_flush_ = false;

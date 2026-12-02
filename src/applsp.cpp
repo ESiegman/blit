@@ -420,6 +420,7 @@ struct App::Assist {
     // Code actions asked for, and one being resolved before it is applied.
     bool actions_pending = false, resolving = false;
     std::string command_asked;  // the name of a command run for its answer (Run a language server command…), until it comes
+    u32 command_server = 0;     // the server it was run by
     u64 actions_doc = 0;
     // Lines of the document in front with a problem the server can fix.
     u64 marks_doc = ~0ull, marks_gen = ~0ull;
@@ -915,10 +916,24 @@ void App::sync_lsp() {
         dirty_ = true;
     }
 
+    // A server asks for a file to be shown (slang-server's Go to Instantiation): there.
+    if (news & Lsp::kShow) {
+        bool at = false, utf16 = false, external = false;
+        const LspLocation& l = lsp_.show_document(&at, &utf16, &external);
+        if (external) {
+            notify("A language server asks to open " + l.path);
+        } else if (at) {
+            lsp_go_place(l.path, l.line, l.character, utf16);
+        } else {
+            go_to_place(l.path, 1, 0);
+        }
+        dirty_ = true;
+    }
+
     // A command run for its answer: the places it names, else what it says.
     if ((news & Lsp::kCommand) && !a.command_asked.empty()) {
         const std::string name = std::exchange(a.command_asked, {});
-        command_answer(name, lsp_.command_result(), lsp_.command_failed());
+        command_answer(name, lsp_.command_result(), lsp_.command_failed(), lsp_.counts_utf16(a.command_server));
     }
 
     // A server asks for an edit to be made (a command's).
@@ -2099,6 +2114,16 @@ void App::goto_definition() {
     }
     pane_->doc->ed.move_to(Lsp::offset_at(pane_->doc->ed.buf, loc.line, loc.character, utf16), false);
     scroll_to_cursor(true);
+}
+
+// A place a server names (a line and a column from 0, the column as the
+// server counts): the file at it, a column in UTF-16 units worked out
+// against its text, here or once it has come.
+void App::lsp_go_place(const std::string& path, u32 line, u32 character, bool utf16) {
+    if (!go_to_place(path, line + 1, character + 1) || !utf16) return;
+    Doc& d = *pane_->doc;
+    if (d.loading) d.goto_utf16 = true;  // (goto_col is the server's: show_place)
+    else if (line < d.ed.buf.line_count()) show_place(line, Lsp::offset_at(d.ed.buf, line, character, true) - d.ed.buf.line_start(line));
 }
 
 // Notes where the cursor is, as somewhere go_back() returns to (before
@@ -3358,7 +3383,7 @@ bool App::client_command(const std::string& command, u32 server) {
             found = !p.path.empty();
         }
         if (!found) return notify("slang.showLocation names no place", 1), true;
-        go_to_place(p.path, p.line + 1, p.col + 1);
+        lsp_go_place(p.path, p.line, p.col, lsp_.counts_utf16(server));
         return true;
     }
     if (name == "slang.showInHierarchy") {
@@ -3395,6 +3420,7 @@ void App::lsp_run_command() {
             json::quote(cmd, name);
             cmd += R"(,"arguments":)" + args + "}";
             assist_->command_asked = name;
+            assist_->command_server = server;
             lsp_.run_command(cmd, server);
         });
     });
@@ -3402,7 +3428,7 @@ void App::lsp_run_command() {
 
 // A command's answer: the places it names, to choose from (one: gone to),
 // else what it said.
-void App::command_answer(const std::string& name, const std::string& result, bool failed) {
+void App::command_answer(const std::string& name, const std::string& result, bool failed, bool utf16) {
     if (failed) return notify(name + ": " + (result.empty() ? std::string("failed") : result), 1);
     json::Doc d;
     std::vector<LspPlace> places;
@@ -3411,9 +3437,13 @@ void App::command_answer(const std::string& name, const std::string& result, boo
         if (v.is_array()) {
             for (json::Value x : v) {
                 LspPlace p;
-                if (json_place(x, &p)) places.push_back(std::move(p));
+                if (!json_place(x, &p)) continue;
+                if (x["path"].is_string()) p.text = x["path"].str();  // (slang-server's: the hierarchical name of each)
+                p.utf16 = utf16;
+                places.push_back(std::move(p));
             }
         } else if (LspPlace p; json_place(v, &p)) {
+            p.utf16 = utf16;
             places.push_back(std::move(p));
         }
     }

@@ -643,6 +643,7 @@ private:
     // outline; the project's symbols, asked for as they are typed.
     void lsp_places(Lsp::PlaceKind kind);
     void lsp_show_places(std::vector<LspPlace> list, const std::string& word);
+    void lsp_go_place(const std::string& path, u32 line, u32 character, bool utf16);  // a server's place (from 0; its column as it counts)
     void lsp_switch_header();
     std::string other_half(const std::string& path) const;
     void other_half_open(const std::string& path);  // (another machine's looked for on an errand there)
@@ -769,7 +770,7 @@ private:
     void lens_run(size_t i);  // the notes' i-th piece, as clicked (tests: lensclick:I)
     bool client_command(const std::string& command, u32 server);  // slang.quickPick and the like, carried out here
     void lsp_run_command();
-    void command_answer(const std::string& name, const std::string& result, bool failed);
+    void command_answer(const std::string& name, const std::string& result, bool failed, bool utf16);  // (utf16: the columns of the places it names)
     std::string lens_dump();
     bool lens_waiting() const;
     bool lsp_asking() const;

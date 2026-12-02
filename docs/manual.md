@@ -2002,7 +2002,11 @@ made); on a Mac, every folder under it.
   named), asks for the arguments as JSON (a list, or values with commas;
   nothing for none) and runs the one chosen. An answer that names places
   (Locations, as slang-server's `slang.getDriversWithLocation` gives) is a
-  list to choose from, one place gone to; any other answer is said.
+  list to choose from (with the hierarchical name of each, where the answer
+  gives one), one place gone to; any other answer is said.
+- **A server asking to show a file** (`window/showDocument`, as
+  slang-server's "Go to Instantiation" lens does): it is opened at the
+  place it names; an address that is not a file is said.
 - **The server's colours** (semantic tokens) over tree-sitter's, where they
   say more: a type, a parameter, a macro, a namespace, a member of an enum.
   A file that tree-sitter does not colour gets the server's alone. Lines

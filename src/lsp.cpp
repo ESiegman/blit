@@ -462,7 +462,7 @@ enum : u8 {
     kInReferences, kInPrepareRename, kInRename, kInFormat, kInActions, kInResolve, kInHints, kInTokens,
     kInPull, kInWorkspacePull, kInApplyEdit, kInRefresh, kInIgnore, kInPlaces, kInHighlight, kInOutline, kInSymbols, kInSwitch,
     kInHierarchy, kInCount, kInProgress, kInItemResolve, kInWatch, kInUnwatch, kInLenses, kInLensResolve, kInLinks, kInLinkResolve,
-    kInCommand,
+    kInCommand, kInShowDocument,
 };
 
 struct RawLens {
@@ -1181,7 +1181,7 @@ struct Lsp::Conn::Worker {
                  R"("didChangeWatchedFiles":{"dynamicRegistration":true,"relativePatternSupport":true},)"
                  R"("executeCommand":{},"semanticTokens":{"refreshSupport":true},"inlayHint":{"refreshSupport":true},)"
                  R"("diagnostics":{"refreshSupport":true},"codeLens":{"refreshSupport":true}},)"
-                 R"("window":{"workDoneProgress":true}})");
+                 R"("window":{"workDoneProgress":true,"showDocument":{"support":true}}})");
         w.end_object().end_object();
         frame(w.out);
     }
@@ -1338,6 +1338,16 @@ struct Lsp::Conn::Worker {
             }
             if (!m.watches.empty()) c.push(std::move(m));
             reply += R"(,"result":null})";
+        } else if (method == "window/showDocument") {  // (a file to show, at a place: slang-server's "Go to Instantiation")
+            In m;
+            m.kind = kInShowDocument;
+            const std::string_view uri = params["uri"].str();
+            if (uri.starts_with("file:") && !params["external"].boolean(false)) m.text = from_uri(uri);
+            else m.message = uri;
+            m.flag = params["selection"].is_object();
+            if (m.flag) m.range = range_of(params["selection"]);
+            c.push(std::move(m));
+            reply += R"(,"result":{"success":true}})";
         } else if (method == "window/workDoneProgress/create" || method == "window/showMessageRequest") {
             reply += R"(,"result":null})";
         } else {
@@ -3155,6 +3165,10 @@ bool Lsp::counts_utf16() const {
             if (x->primary == front_ && x->server == asked_) return asked_->caps.utf16;
     return last_ ? last_->caps.utf16 : true;
 }
+bool Lsp::counts_utf16(u32 server) const {
+    const Server* s = server ? server_by_id(server) : front_ ? front_->server : nullptr;
+    return s ? s->caps.utf16 : true;
+}
 bool Lsp::partial() const { return last_ && (last_->index == 1 || last_->index == 2); }
 std::string Lsp::partial_why() const {
     if (!partial()) return {};
@@ -4065,6 +4079,16 @@ u32 Lsp::poll() {
                 break;
             case kInIgnore:
                 std::erase(executing_, m.id);
+                break;
+            case kInShowDocument:
+                show_ = {};
+                show_.path = m.text.empty() ? m.message : m.text;
+                show_.line = m.flag ? m.range.l0 : 0;
+                show_.character = m.flag ? m.range.c0 : 0;
+                show_utf16_ = s->caps.utf16;
+                show_at_ = m.flag;
+                show_external_ = m.text.empty();
+                news |= kShow;
                 break;
             case kInCommand:
                 if (m.id != command_id_) break;

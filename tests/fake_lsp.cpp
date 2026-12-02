@@ -79,7 +79,9 @@
 //                puts "// chose VALUE" at the top) and "Where"
 //                (slang.showLocation, the first line's fifth column)
 //   commands     fake.places answers with the first two lines' places,
-//                fake.echo with its arguments
+//                fake.echo with its arguments; fake.show asks the client to
+//                show the document's second line, third column
+//                (window/showDocument)
 //   links        each "https://..." a link to itself; GO:NAME (up to a space)
 //                to the file NAME beside the document, at line 2 column 3
 //                ("#L2,3"); LATE to https://late.example/, its target filled
@@ -965,6 +967,13 @@ void execute(Value id, Value params) {
         }
         return reply(id, r + "]");
     }
+    if (params["command"].str() == "fake.show") {  // (the client asked to show the document's second line, third column)
+        std::string m = R"({"jsonrpc":"2.0","id":9102,"method":"window/showDocument","params":{"uri":)";
+        json::quote(m, uri);
+        m += R"(,"takeFocus":true,"selection":{"start":{"line":1,"character":2},"end":{"line":1,"character":3}}}})";
+        send(m);
+        return reply(id, "true");
+    }
     if (params["command"].str() == "fake.echo") {  // (its answer: its arguments)
         std::string r;
         json::dump(r, params["arguments"]);
@@ -1475,7 +1484,7 @@ int main(int argc, char** argv) {
                                R"("referencesProvider":true,"renameProvider":)" +
                                (prepare ? R"({"prepareProvider":true})" : "true") +
                                (no_format ? R"(,"documentFormattingProvider":false,"documentRangeFormattingProvider":false,)" : R"(,"documentFormattingProvider":true,"documentRangeFormattingProvider":true,)") +
-                               R"("codeActionProvider":{"resolveProvider":true},"codeLensProvider":{"resolveProvider":true},"documentLinkProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["fake.comment","fake.chosen","fake.places","fake.echo"]},)"
+                               R"("codeActionProvider":{"resolveProvider":true},"codeLensProvider":{"resolveProvider":true},"documentLinkProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["fake.comment","fake.chosen","fake.places","fake.echo","fake.show"]},)"
                                R"("inlayHintProvider":true,"implementationProvider":true,"typeDefinitionProvider":true,)"
                                R"("declarationProvider":true,"documentHighlightProvider":true,"documentSymbolProvider":true,)"
                                R"("workspaceSymbolProvider":true,"callHierarchyProvider":true,"typeHierarchyProvider":true,)"
