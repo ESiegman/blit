@@ -50,7 +50,8 @@ class There:
                 "BLIT_FAKE_LOG": t.path("tries"),
                 "BLIT_AGENT_RUN": t.path("run"),
                 "BLIT_AGENT_IDLE": "4",
-                "BLIT_TERM_SHELL": "exec env PS1='$ ' /bin/sh -i",
+                # (BLIT_TEST_SH: another shell for its terminals, dash say, whose jobs a hangup does not reach as bash's do)
+                "BLIT_TERM_SHELL": "exec env PS1='$ ' %s -i" % os.environ.get("BLIT_TEST_SH", "/bin/sh"),
             }
         )
 

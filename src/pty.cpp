@@ -113,11 +113,16 @@ bool pty_spawn(const std::vector<std::string>& argv, const std::string& cwd, con
         ::close(master);
         for (int fd = 3; fd < max_fd; ++fd) ::close(fd);  // (nothing of blit's is the shell's)
         if (!cwd.empty()) (void)::chdir(cwd.c_str());
-        // (Signals the parent ignores are not the program's to ignore.)
+        // (Signals the parent ignores are not the program's to ignore: blit's
+        // agent ignores SIGHUP, and a shell that keeps an ignored hangup
+        // ignored, as dash does, would pass that on to its jobs, which a
+        // terminal hung up on would then not end.)
         ::signal(SIGPIPE, SIG_DFL);
         ::signal(SIGINT, SIG_DFL);
         ::signal(SIGQUIT, SIG_DFL);
         ::signal(SIGCHLD, SIG_DFL);
+        ::signal(SIGHUP, SIG_DFL);
+        ::signal(SIGTERM, SIG_DFL);
         ::execve(program.c_str(), args.data(), envp.data());
         ::_exit(127);
     }

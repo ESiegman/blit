@@ -2369,7 +2369,8 @@ The agent ends:
 - when blit quits, at once if nothing is working there. If something is,
   quitting asks *2 jobs are running on box: keep them running, or end
   them?*: Keep Running leaves them to their end (the agent then ends as in
-  the first case), End Them ends them, Cancel stays;
+  the first case), End Them ends them (a terminal hung up on, and the
+  program in front of its shell, whatever the shell), Cancel stays;
 - on *Stop the agent on the server* (Command search), which asks first
   and ends everything the agent runs there, for every blit (the server of
   the tab in front, or of the folder). It is not made again by itself
@@ -3960,7 +3961,7 @@ leaves only the core's own breakpoints, two on an ESP32-S3.)
 | `esp` | Espressif's OpenOCD (`openocd-esp32`, else `openocd`) through a pipe, as `openocd`, with `interface/esp_usb_jtag.cfg` and `target/esp32s3.cfg`; Espressif's gdb for the chip (`xtensa-esp32s3-elf-gdb`, `riscv32-esp-elf-gdb`); two hardware watchpoints; to `app_main` |
 | `blackmagic` | no server: the probe's own GDB port (`probe.gdb`, which the probe picker writes) as `-iex 'target extended-remote PORT' -iex 'monitor swd_scan'` on gdb's command line, then `attach 1`; loaded by gdb |
 | `pyocd` | `pyocd gdbserver -t CHIP -u SERIAL -p 3333 -T 3334` (the chip as pyOCD's target type, in lower case) |
-| `qemu` | QEMU started by gdb through a pipe: `qemu-system-arm -M MACHINE -nographic -monitor none -serial none -kernel ELF -S -gdb stdio` (`qemu-system-riscv32` for a RISC-V ELF); ended with the session. Attaching: to a QEMU already running with its gdb port (`-s`, or `-gdb tcp::PORT`) |
+| `qemu` | QEMU started by gdb through a pipe: `qemu-system-arm -M MACHINE -nographic -monitor none -serial none -kernel ELF -S -gdb stdio` (`qemu-system-riscv32` for a RISC-V ELF); ended with the session. With semihosting or RTT shown, QEMU runs beside gdb with its gdb stub on a Unix socket of the session's own in `/tmp` on the machine it runs on (`debug.port` given: that TCP port), so that two sessions at once never meet. Attaching: to a QEMU already running with its gdb port (`-s`, or `-gdb tcp::PORT`) |
 | `renode` | `renode --disable-gui SCRIPT -e 'machine StartGdbServer 3333'`, or with no script `-e 'mach create' -e 'machine LoadPlatformDescription @PLATFORM' -e 'sysbus LoadELF @ELF'`; `monitor start`; ended with the session |
 
 The `debug` object's other members: `gdb`, the gdb to use (else the one

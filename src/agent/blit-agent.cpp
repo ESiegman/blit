@@ -641,8 +641,14 @@ bool spawn(Session& s, uint32_t id, const std::string& cwd, std::vector<std::str
     // server's worker, is ended with it when blit goes.)
     posix_spawnattr_t attr;
     posix_spawnattr_init(&attr);
-    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
+    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF);
     posix_spawnattr_setpgroup(&attr, 0);
+    {  // (what the agent ignores, a hangup above all, not ignored by what it starts)
+        sigset_t def;
+        sigemptyset(&def);
+        for (const int sig : {SIGHUP, SIGTERM, SIGINT, SIGQUIT, SIGPIPE}) sigaddset(&def, sig);
+        posix_spawnattr_setsigdefault(&attr, &def);
+    }
     pid_t pid = 0;
     const int rc = ::posix_spawnp(&pid, args[0], &fa, &attr, args.data(), envp.data());
     posix_spawnattr_destroy(&attr);

@@ -1,6 +1,7 @@
 #include "boarddebug.hpp"
 
 #include <cstdlib>
+#include <random>
 
 #include "flash.hpp"
 #include "json.hpp"
@@ -137,6 +138,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     // What the session attaches to, and the gdb server, if any, started
     // beside gdb (its output where gdb's errors go).
     std::string target, server, extra;
+    std::string socket;  // (a server's Unix socket, made by it, waited for before gdb starts and taken away after)
     std::string reset = "monitor reset halt";
     std::string servers;  // (the server's programs: the first there is run)
     auto server_named = [&](std::string_view programs) {  // ($BLIT_SERVER: the first there)
@@ -244,10 +246,21 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
             servers = "qemu-system-*";
             if (!st.server_out.empty()) {
                 // (Its output a file of its own, the semihosting tab's (rtt.hpp):
-                // a server beside gdb on its gdb port, which gdb connects to,
-                // trying again while it starts: gdb's `tcp auto-retry`.)
-                server = "\"$BLIT_SERVER\"" + words({"-M", machine, "-nographic", "-monitor", "none", "-serial", "none", "-kernel", elf, "-S", "-gdb", "tcp:" + here}) + st.qemu_words;
-                target = here;
+                // a server beside gdb, which gdb connects to. Its gdb stub on a
+                // Unix socket of this session's own in /tmp on the machine it
+                // runs on, so that two sessions at once never meet (a fixed
+                // port would be the other's, and gdb trying again could reach
+                // its QEMU); on board.debug.port where that names one.)
+                std::string where = "tcp:" + here;
+                if (b.debug_port.empty()) {
+                    std::random_device rd;
+                    char name[64];
+                    std::snprintf(name, sizeof name, "/tmp/blit-qemu-%08x%08x.sock", rd(), rd());
+                    socket = name;
+                    where = "unix:" + socket + ",server=on,wait=off";
+                }
+                server = "\"$BLIT_SERVER\"" + words({"-M", machine, "-nographic", "-monitor", "none", "-serial", "none", "-kernel", elf, "-S", "-gdb", where}) + st.qemu_words;
+                target = socket.empty() ? here : socket;
             } else {
                 target = "| exec \"$BLIT_SERVER\"" + words({"-M", machine, "-nographic", "-monitor", "none", "-serial", "none", "-kernel", elf, "-S", "-gdb", "stdio"}) + st.qemu_words;
             }
@@ -308,11 +321,15 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
               "done; return 1; else " + mac + "; fi; }; n=0; until here; do n=$((n + 1)); [ $n -gt 100 ] && break; sleep 0.1; done; ";
     }
     sh += "exec 3<&0; ";
+    if (!socket.empty()) sh += "rm -f " + sh_word(socket) + "; ";
     if (!server.empty()) sh += server + " </dev/null " + (st.server_out.empty() ? std::string("1>&2") : "1>>" + sh_word(st.server_out)) + " & sp=$!; ";
+    if (!socket.empty())  // (its socket there before gdb is told to connect to it: 10 s at most, less if the server ends)
+        sh += "n=0; until [ -S " + sh_word(socket) + " ]; do n=$((n + 1)); [ $n -gt 200 ] && break; kill -0 $sp 2>/dev/null || break; sleep 0.05; done; ";
     // (The server waited for once it is told to end, a signal to this shell
     // then not cutting that short: the session is over only once it is gone,
     // and with it its hold on the probe, or the port.)
-    sh += "trap 'trap \"\" TERM HUP INT; pkill -TERM -P \"$gp\" 2>/dev/null; kill $gp $sp 2>/dev/null; [ -n \"$sp\" ] && wait $sp' EXIT; trap 'exit 143' TERM HUP INT; ";
+    sh += "trap 'trap \"\" TERM HUP INT; pkill -TERM -P \"$gp\" 2>/dev/null; kill $gp $sp 2>/dev/null; [ -n \"$sp\" ] && wait $sp" +
+          (socket.empty() ? std::string() : "; rm -f " + socket) + "' EXIT; trap 'exit 143' TERM HUP INT; ";
     // (gdb's DAP takes a thread it is told of as the program running again
     // (GNU gdb 18.1 and esp-gdb 17.1, gdb/dap/events.py lines 93-96), which
     // holds for a process but not for a gdb server that lists an RTOS's
