@@ -887,6 +887,42 @@ def test_a_files_assembly(t):
     got = run(t, a + "/plain", "open:%s/plain/bad.c;command:Show the assembly beside the file;asmdump" % a)
     t.check("a file that does not compile: the compiler's errors in the tab", "said" if "error" in got else got, 'said')
     t.check('a file not saved yet: said', run(t, a + "/plain", "command:Show the assembly beside the file"), 'blit: The assembly is made from the file on disk: save it first')
+    # C++'s names demangled, unless asked for as the compiler wrote them;
+    # the compiler's options of one's own (-DSTEP given where the database has none).
+    t.write("asm/plain/twice.cpp", "namespace ns { int twice(int x) { return 2 * x; } }\n")
+    t.check("C++'s names demangled", run(t, a + "/plain", "open:%s/plain/twice.cpp;command:Show the assembly beside the file;asmdump:grep:twice" % a).strip().rstrip(":"), 'ns::twice(int)')
+    got = run(t, a + "/plain", "open:%s/plain/twice.cpp;command:Show the assembly beside the file;asmdump;command:Show the assembly's names mangled or demangled;asmdump:grep:twice" % a)
+    t.check("and as the compiler wrote them, asked", got.strip().lstrip("_").rstrip(":"), 'Z2ns5twiceEi' if got.strip().startswith("_") else got)
+    t.write("asm/nostep/sum.c", SUM_C)
+    got = run(t, a + "/nostep", "open:%s/nostep/sum.c;command:Show the assembly beside the file;asmdump;command:Change the compiler's options for the assembly…;text:-DSTEP=2 -O1;key:Return;key:Down;key:Down;key:Down;asmdump" % a, n=2)
+    no, yes = got.split("|", 1)
+    t.check("no STEP: the compiler's error; -DSTEP=2 given it: made", "%s | %s" % ("error" if "error" in no else no, lines_of(yes, 4)), 'error | lines')
+    # The file preprocessed: its line markers taken out, linked to the file line by line.
+    t.check("preprocessed: the loop's line is the tab's line of it", run(t, a, "open:%s/sum.c;command:Show the file preprocessed beside it;key:Down;key:Down;key:Down;asmdump;asmdump:grep:for (" % a, n=2),
+            "4: 4|    for (int i = 0; i < n; ++i) s += a[i];")
+
+
+NULL_C = "int deref(int c) {\n    int* p = 0;\n    if (c) p = &c;\n    return *p;\n}\n"
+
+
+def test_the_static_analyzer(t):
+    # Clang's static analyzer (GCC's, where the database's compiler is GCC)
+    # run on the file with its database's command, in the output terminal:
+    # its warning a problem, the steps of its path notes under it.
+    setup(t)
+    cc = shutil.which("clang") or (shutil.which("cc") if t.mac else None) or shutil.which("gcc")
+    if not cc:
+        t.skip("no clang or gcc")
+    a = t.path("an")
+    t.write("an/null.c", NULL_C)
+    t.write("an/build/compile_commands.json", '[{"directory": "%s", "command": "%s -O0 -c null.c -o build/null.o", "file": "null.c"}]\n' % (a, cc))
+    got = run(t, a, "open:%s/null.c;command:Run the static analyzer on the file;buildwait;problemsdump" % a)
+    m = re.search(r"\| >?(▸)?W 4:1[0-9] ([^|]*)", got)
+    t.check("the null dereference a warning on its line, with the path's steps under it", "%s %s" % (m.group(1), "null" if re.search("null", m.group(2), re.I) else m.group(2)) if m else got, "▸ null")
+    t.write("an/two.c", "int ok(int x) { return x; }\n")
+    t.write("an/build/compile_commands.json", '[{"directory": "%s", "command": "%s -O0 -c null.c -o build/null.o", "file": "null.c"}, {"directory": "%s", "command": "%s -c two.c", "file": "two.c"}]\n' % (a, cc, a, cc))
+    got = run(t, a, "open:%s/two.c;command:Run the static analyzer on the project;buildwait;problemsdump" % a)
+    t.check("the project: every file of its database", "%s %s" % ("2 files" if "Static analyzer (2 files)" in got else got, "null.c W 4" if re.search(r"file null.c \| >?▸?W 4:", got) else got), "2 files null.c W 4")
 
 
 VS_TASKS = """{

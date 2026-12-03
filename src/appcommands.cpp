@@ -400,6 +400,11 @@ void App::commands_create() {
     own("Show the CSV or TSV file as a table, or as text", {}, [this] { table_toggle(); });
     own("Compare with disk", {}, [this] { disk_compare(); });
     own("Show the assembly beside the file", {}, [this] { asm_open(); });
+    own("Show the file preprocessed beside it", {}, [this] { asm_open(true); });
+    own("Change the compiler's options for the assembly\xE2\x80\xA6", {}, [this] { asm_options(); });
+    own("Show the assembly's names mangled or demangled", {}, [this] { asm_mangled(); });
+    own("Run the static analyzer on the file", {}, [this] { analyze(false); });
+    own("Run the static analyzer on the project", {}, [this] { analyze(true); });
     // Terminals: in the split along the bottom.
     own("Show or hide the terminal", {key(SDLK_GRAVE, ctl)}, [this] { term_toggle(); });
     own("New terminal", {key(SDLK_GRAVE, ctl | kS)}, [this] { term_new(); });

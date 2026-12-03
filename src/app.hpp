@@ -1425,11 +1425,15 @@ private:
     // beside a Markdown file that shows it drawn, Mermaid diagrams and all.
     void md_open();
     // A file's assembly beside it (appasm.cpp).
-    void asm_open();
+    void asm_open(bool preprocessed = false);
+    void asm_options();
+    void asm_mangled();
+    Doc* asm_tab_of(Doc* d);
+    void analyze(bool whole);
     void asm_ask(Doc& d);
     void asm_saved(const std::string& path);
     void asm_marks(FrameDesc& fd);
-    std::string asm_dump();
+    std::string asm_dump(const std::string& arg = {});
     void asm_take();
     std::shared_ptr<struct AsmWork> asm_work_;
     std::vector<GridDeco> asm_decos_[kMaxViews];

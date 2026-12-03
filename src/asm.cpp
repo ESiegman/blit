@@ -1,7 +1,10 @@
 #include "asm.hpp"
 
+#include <cxxabi.h>
+
 #include <algorithm>
 #include <charconv>
+#include <cstdlib>
 #include <map>
 
 #include "json.hpp"
@@ -53,7 +56,40 @@ bool code_section(std::string_view d) {
     return name.starts_with(".text") || name.starts_with("__TEXT,__text") || name.starts_with("__TEXT,__textcoal");
 }
 
+bool name_byte(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '$'; }
+
 }  // namespace
+
+std::string demangle_names(std::string_view text) {
+    std::string out;
+    size_t copied = 0;
+    for (size_t i = 0; i + 2 < text.size(); ++i) {
+        // A name that starts here: _Z..., or Mach-O's __Z... (an underscore put before each).
+        if (text[i] != '_' || (i > 0 && name_byte(text[i - 1]))) continue;
+        const size_t z = text[i + 1] == 'Z' ? i : text[i + 1] == '_' && text[i + 2] == 'Z' ? i + 1 : std::string_view::npos;
+        if (z == std::string_view::npos) continue;
+        size_t end = z;
+        while (end < text.size() && name_byte(text[end])) ++end;
+        if (end - z < 4 || end - z > 4096) continue;
+        std::string name(text.substr(z, end - z));
+        // (GCC's local copies and clones: .constprop.0, .isra.0, .cold, kept after the name.)
+        std::string tail;
+        if (const size_t dot = name.find('.'); dot != std::string::npos) tail = name.substr(dot), name.resize(dot);
+        int status = 0;
+        char* d = abi::__cxa_demangle(name.c_str(), nullptr, nullptr, &status);
+        if (d && status == 0) {
+            out.append(text.substr(copied, i - copied));
+            out += d;
+            out += tail;
+            copied = end;
+        }
+        std::free(d);
+        i = end - 1;
+    }
+    if (!copied) return std::string(text);
+    out.append(text.substr(copied));
+    return out;
+}
 
 // The assembler's comment mark, from the first line that is all comment:
 // '#' (x86), ';' (Apple's arm64) or "//" (arm64 elsewhere).
@@ -70,7 +106,7 @@ std::string_view comment_mark(std::string_view text) {
     return "#";
 }
 
-AsmView read_asm(std::string_view text, std::string_view source) {
+AsmView read_asm(std::string_view text, std::string_view source, bool demangle) {
     AsmView v;
     const std::string_view mark_of = comment_mark(text);
     const char quote_or_mark[] = {'"', mark_of[0], 0};
@@ -134,7 +170,7 @@ AsmView read_asm(std::string_view text, std::string_view source) {
             for (const std::string_view p : {"Ltmp", "Lfunc_begin", "Lfunc_end", "Lcfi", "Ldebug", "Ltext", "Letext", "LVL", "LVU", "LFB", "LFE", "LCFI"}) debug = debug || name.starts_with(p);
             if (debug) continue;
             mark(3);
-            v.text += t;
+            v.text += demangle ? demangle_names(t) : std::string(t);
         } else {
             // An instruction: its name, then (from the ninth column) its operands.
             mark(0);
@@ -144,13 +180,15 @@ AsmView read_asm(std::string_view text, std::string_view source) {
             v.text += name;
             if (gap != std::string_view::npos) {
                 v.text.append(name.size() < 8 ? 8 - name.size() : 1, ' ');
-                for (const char ch : trim(t.substr(gap))) v.text += ch == '\t' ? ' ' : ch;
+                std::string ops(trim(t.substr(gap)));
+                std::ranges::replace(ops, '\t', ' ');
+                v.text += demangle ? demangle_names(ops) : ops;
             }
         }
         if (!note.empty()) {
             mark(4);
             v.text += "  ";
-            v.text += note;
+            v.text += demangle ? demangle_names(note) : std::string(note);
         }
         v.text += '\n';
         const auto f = files.find(file);
@@ -160,59 +198,160 @@ AsmView read_asm(std::string_view text, std::string_view source) {
     return v;
 }
 
-bool asm_command(std::string_view compile_commands, std::string_view file, std::vector<std::string>* argv, std::string* dir) {
+namespace {
+
+// The words of a database entry's command: its arguments, else its
+// command as a shell splits it (quotes and backslashes).
+std::vector<std::string> entry_words(json::Value e) {
+    std::vector<std::string> words;
+    if (e["arguments"].is_array()) {
+        for (const json::Value a : e["arguments"]) words.emplace_back(a.str());
+        return words;
+    }
+    const std::string_view c = e["command"].str();
+    std::string w;
+    bool any = false;
+    char quote = 0;
+    for (size_t i = 0; i < c.size(); ++i) {
+        const char ch = c[i];
+        if (quote) {
+            if (ch == quote) quote = 0;
+            else if (ch == '\\' && quote == '"' && i + 1 < c.size()) w += c[++i];
+            else w += ch;
+        } else if (ch == '"' || ch == '\'') {
+            quote = ch, any = true;
+        } else if (ch == '\\' && i + 1 < c.size()) {
+            w += c[++i];
+        } else if (ch == ' ' || ch == '\t') {
+            if (any || !w.empty()) words.push_back(w);
+            w.clear(), any = false;
+        } else {
+            w += ch;
+        }
+    }
+    if (any || !w.empty()) words.push_back(w);
+    return words;
+}
+
+std::string entry_file(json::Value e) {
+    std::string path(e["file"].str());
+    const std::string_view d = e["directory"].str();
+    if (!path.empty() && path[0] != '/') path = std::string(d) + "/" + path;
+    return path;
+}
+
+}  // namespace
+
+bool compile_entry(std::string_view compile_commands, std::string_view file, std::vector<std::string>* words, std::string* dir) {
     json::Doc doc;
     if (!doc.parse(std::string(compile_commands))) return false;
     for (const json::Value e : doc.root()) {
-        std::string path(e["file"].str());
-        const std::string d(e["directory"].str());
-        if (!path.empty() && path[0] != '/') path = d + "/" + path;
-        if (path != file) continue;
-        std::vector<std::string> words;
-        if (e["arguments"].is_array()) {
-            for (const json::Value a : e["arguments"]) words.emplace_back(a.str());
-        } else {
-            // The command as a shell splits it (quotes and backslashes).
-            const std::string_view c = e["command"].str();
-            std::string w;
-            bool any = false;
-            char quote = 0;
-            for (size_t i = 0; i < c.size(); ++i) {
-                const char ch = c[i];
-                if (quote) {
-                    if (ch == quote) quote = 0;
-                    else if (ch == '\\' && quote == '"' && i + 1 < c.size()) w += c[++i];
-                    else w += ch;
-                } else if (ch == '"' || ch == '\'') {
-                    quote = ch, any = true;
-                } else if (ch == '\\' && i + 1 < c.size()) {
-                    w += c[++i];
-                } else if (ch == ' ' || ch == '\t') {
-                    if (any || !w.empty()) words.push_back(w);
-                    w.clear(), any = false;
-                } else {
-                    w += ch;
-                }
-            }
-            if (any || !w.empty()) words.push_back(w);
-        }
-        if (words.empty()) return false;
-        // Its object and its dependencies left out; the assembly, with line information, to the standard output.
-        argv->clear();
-        for (size_t i = 0; i < words.size(); ++i) {
-            const std::string& w = words[i];
-            if (w == "-o" || w == "-MF" || w == "-MT" || w == "-MQ") {
-                ++i;
-                continue;
-            }
-            if (w == "-c" || w == "-MD" || w == "-MMD" || w.starts_with("-o") || w.starts_with("-flto") || w == "-g0") continue;
-            argv->push_back(w);
-        }
-        argv->insert(argv->begin() + 1, {"-S", "-g", "-fno-asynchronous-unwind-tables", "-o", "-"});
-        *dir = d;
+        if (entry_file(e) != file) continue;
+        *words = entry_words(e);
+        if (words->empty()) return false;
+        *dir = std::string(e["directory"].str());
         return true;
     }
     return false;
+}
+
+std::vector<std::string> compile_files(std::string_view compile_commands) {
+    std::vector<std::string> out;
+    json::Doc doc;
+    if (!doc.parse(std::string(compile_commands))) return out;
+    for (const json::Value e : doc.root())
+        if (std::string f = entry_file(e); !f.empty() && std::ranges::find(out, f) == out.end()) out.push_back(std::move(f));
+    return out;
+}
+
+std::vector<std::string> compile_view_command(std::vector<std::string> words, AsmKind kind, const std::vector<std::string>& extra) {
+    // Its object and its dependencies left out; what is asked for, to the standard output.
+    std::vector<std::string> argv;
+    for (size_t i = 0; i < words.size(); ++i) {
+        const std::string& w = words[i];
+        if (w == "-o" || w == "-MF" || w == "-MT" || w == "-MQ") {
+            ++i;
+            continue;
+        }
+        if (w == "-c" || w == "-MD" || w == "-MMD" || w.starts_with("-o") || w.starts_with("-flto") || w == "-g0") continue;
+        argv.push_back(w);
+    }
+    if (argv.empty()) return argv;
+    if (kind == AsmKind::kPreprocessed) argv.insert(argv.begin() + 1, {"-E", "-o", "-"});
+    else argv.insert(argv.begin() + 1, {"-S", "-g", "-fno-asynchronous-unwind-tables", "-o", "-"});
+    // (The options asked for last, so that they win: -O3 over the database's -O0.)
+    argv.insert(argv.end() - 1, extra.begin(), extra.end());
+    return argv;
+}
+
+bool asm_command(std::string_view compile_commands, std::string_view file, std::vector<std::string>* argv, std::string* dir, AsmKind kind,
+                 const std::vector<std::string>& extra) {
+    std::vector<std::string> words;
+    if (!compile_entry(compile_commands, file, &words, dir)) return false;
+    *argv = compile_view_command(std::move(words), kind, extra);
+    return !argv->empty();
+}
+
+AsmView read_preprocessed(std::string_view text, std::string_view source) {
+    AsmView v;
+    bool ours = false;  // (in the file compiled, not a header it includes)
+    u32 line = 0;
+    bool blank = false;
+    size_t at = 0;
+    while (at < text.size()) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        std::string_view l = text.substr(at, nl - at);
+        at = nl + 1;
+        if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
+        // A line marker: # 12 "file" flags (GCC's and Clang's), or #line 12 "file" (MSVC's form).
+        if (l.starts_with("# ") || l.starts_with("#line ")) {
+            std::string_view rest = trim(l.substr(l[1] == ' ' ? 2 : 6));
+            if (!rest.empty() && rest[0] >= '0' && rest[0] <= '9') {
+                line = static_cast<u32>(number(rest));
+                const size_t q = rest.find('"'), q2 = q == std::string_view::npos ? q : rest.find('"', q + 1);
+                if (q2 != std::string_view::npos) ours = same_file(rest.substr(q + 1, q2 - q - 1), source);
+                continue;
+            }
+        }
+        // (Runs of blank lines as one: a header's are many.)
+        const bool empty = trim(l).empty();
+        if (!(empty && blank)) {
+            v.text.append(l);
+            v.text += '\n';
+            v.line.push_back(ours && !empty ? line : 0);
+        }
+        blank = empty;
+        ++line;
+    }
+    if (!v.text.empty()) v.text.pop_back();
+    return v;
+}
+
+std::vector<std::string> analyzer_command(std::vector<std::string> words, bool apple) {
+    std::vector<std::string> argv;
+    if (words.empty()) return argv;
+    // Which compiler: Clang's analyzer, else GCC's (cc and c++ are Clang on a Mac, GCC elsewhere).
+    size_t first = 0;
+    if (words.size() > 1 && (words[0].ends_with("ccache") || words[0].ends_with("sccache"))) first = 1;
+    const std::string& cc = words[first];
+    const std::string name = cc.substr(cc.find_last_of('/') + 1);
+    const bool clang = name.find("clang") != std::string::npos || (apple && (name == "cc" || name == "c++"));
+    for (size_t i = first; i < words.size(); ++i) {
+        const std::string& w = words[i];
+        if (w == "-o" || w == "-MF" || w == "-MT" || w == "-MQ") {
+            ++i;
+            continue;
+        }
+        if (w == "-c" || w == "-MD" || w == "-MMD" || w.starts_with("-o") || w.starts_with("-flto") || w.starts_with("-fdiagnostics-color") ||
+            w.starts_with("-fcolor-diagnostics") || w == "-Werror" || w.starts_with("-Werror="))
+            continue;
+        argv.push_back(w);
+    }
+    // Each step of a path the analyzer found told as a note, under its warning.
+    if (clang) argv.insert(argv.begin() + 1, {"--analyze", "-Xclang", "-analyzer-output=text", "-fno-color-diagnostics", "-o", "/dev/null"});
+    else argv.insert(argv.begin() + 1, {"-fanalyzer", "-fsyntax-only", "-fdiagnostics-path-format=separate-events", "-fdiagnostics-color=never"});
+    return argv;
 }
 
 }  // namespace blit
