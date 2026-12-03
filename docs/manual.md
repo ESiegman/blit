@@ -1996,6 +1996,19 @@ made); on a Mac, every folder under it.
   is fetched with curl and kept in blit's cache, so it opens again with no
   network. Enter on a link in the Docs tab follows it there; Shift+Enter,
   and a link to any other site, opens the browser.
+- **Python's library documentation**: `K` on a name of a package whose
+  Sphinx documentation has an inventory (`objects.inv`: NumPy, SciPy,
+  pandas, Matplotlib, PyTorch, and those `docs.sphinx` names as
+  `"package=address"`) opens the name's page there (the inventory fetched
+  once, then kept); in a notebook whose kernel is running, `K` documents
+  the value the name has there (pydoc's, from the kernel); else pydoc's.
+- **DevDocs**: **Download a DevDocs set…** lists DevDocs' sets (its
+  `docs.json`) and downloads the one chosen into blit's cache (only then:
+  nothing is fetched otherwise). From then on, with no network, its
+  entries are in "Search the documentation", `K` in C and C++ finds a
+  name (`std::vector`, `printf`) in its C and C++ sets before the man
+  pages, and its pages, links and all, are read from it. `docs.devdocs`
+  names another place to fetch from (a mirror).
 - **Signature help** appears after `(` and follows the argument being typed.
 - **Go to definition** with F12 or Cmd+click, and Ctrl+- to come back. A
   definition in another file opens that file.
@@ -5981,6 +5994,7 @@ src/editorconfig.* .editorconfig read: its files up to the root, its sections' g
 src/appeditorconfig.cpp a file's .editorconfig in its tab: indentation and tabs when shown, trimming and a last newline when saved
 src/vscode.*       VS Code's tasks.json and launch.json read (JSON with comments), as tasks and run configurations of another tool's
 src/trust.*        folders trusted to run another tool's files, remembered
+src/appdevdocs.cpp DevDocs' sets: listed and downloaded on request, then read offline (K, the search, their pages)
 src/htmldoc.*      the HTML reader: a page parsed with lexbor (third_party/lexbor) and written as the Docs tab's Markdown
 src/projenv.*      a project's environment: what its folder adds to a login shell there (.blit/env, direnv, mise), for its servers, debugger and kernel
 src/macapp.*       the application around blit on macOS: coming to the front (Objective-C)

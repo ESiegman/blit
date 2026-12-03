@@ -1996,6 +1996,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kDocs)) {  // a man page read
+                devdocs_done();
                 man_done();
                 break;
             }

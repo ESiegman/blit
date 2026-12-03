@@ -383,6 +383,14 @@ void Kernel::value(u64 id, std::string_view expr) {
     link_->send(line);
 }
 
+void Kernel::doc(u64 id, std::string_view expr) {
+    if (!link_) return;
+    std::string line = "{\"op\":\"doc\",\"id\":" + std::to_string(id) + ",\"expr\":";
+    json::quote(line, expr);
+    line += "}\n";
+    link_->send(line);
+}
+
 void Kernel::interrupt() {
     if (!link_ || link_->ended) return;
     const i64 helper = link_->helper_pid;
@@ -743,7 +751,7 @@ def reader():  # what blit asks; when blit has gone, so does this
             msg = json.loads(line)
         except ValueError:
             continue
-        if msg.get("op") in ("run", "value"):
+        if msg.get("op") in ("run", "value", "doc"):
             todo.put(msg)
         elif msg.get("op") == "interrupt" and running:
             signal.pthread_kill(main_thread, signal.SIGINT)
@@ -822,12 +830,30 @@ def value_table(msg):
     return out
 
 
+def doc_of(msg):
+    """K in a notebook: the documentation of the value the name has, as
+    pydoc writes it (help()'s text)."""
+    import pydoc
+    expr = msg.get("expr", "")
+    ns = shell.user_ns if shell is not None else namespace
+    out = {"type": "value", "id": msg.get("id", 0), "expr": expr, "doc": True}
+    try:
+        value = eval(compile(expr, "<doc>", "eval"), ns)
+    except BaseException as e:
+        out.update(ok=False, error="%s: %s" % (type(e).__name__, e))
+        return out
+    # (a string is a name to pydoc: its class's documentation, as help() of an instance would be)
+    target = type(value) if isinstance(value, (str, bytes, int, float, bool)) else value
+    out.update(ok=True, text=pydoc.render_doc(target, renderer=pydoc.plaintext))
+    return out
+
+
 while True:
     msg = todo.get()
     cell = msg.get("id", 0)
-    if msg.get("op") == "value":
+    if msg.get("op") in ("value", "doc"):
         try:
-            send(value_table(msg))
+            send(doc_of(msg) if msg.get("op") == "doc" else value_table(msg))
         except BaseException as e:
             send({"type": "value", "id": cell, "ok": False, "error": "%s: %s" % (type(e).__name__, e)})
         continue

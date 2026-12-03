@@ -44,6 +44,7 @@
 namespace blit {
 
 std::string docs_markdown(std::string_view md);  // Markdown made easy to read as text (appdocs.cpp)
+std::string docs_man_text(std::string_view text);  // a man page's (or pydoc's) plain text as Markdown (appdocs.cpp)
 
 struct ComputeModel;
 struct FileList;
@@ -809,7 +810,19 @@ private:
     void man_open(const std::string& spec, const std::string& sections = {});  // (sections: where spec names none, those looked in in turn, "3 2")
     void pydoc_open(const std::string& name);
     void docs_search();
-    void docs_url(const std::string& url);
+    void docs_url(const std::string& url, bool known_host = false);
+    bool sphinx_lookup(const std::string& name);
+    // DevDocs sets (appdevdocs.cpp): downloaded on request, then offline.
+    std::shared_ptr<struct DevDocs> devdocs_;
+    struct DevDocs& devdocs();
+    void devdocs_fetch(const std::string& what, const std::string& slug, const std::string& script);
+    void devdocs_choose();
+    void devdocs_done();
+    bool devdocs_open(const std::string& slug, const std::string& path, const std::string& title = {});
+    bool devdocs_lookup(const std::vector<std::string>& slugs, const std::string& name);
+    void devdocs_entries(std::vector<std::string>* items, std::vector<std::pair<std::string, std::string>>* where);
+    bool nb_doc(Doc& d, const std::string& expr);  // (appnotebook.cpp: K with a notebook's kernel)
+    std::map<std::string, std::map<std::string, std::string>> sphinx_;  // each inventory's entries, by its base address (read when first asked)  // a Python name in its package's Sphinx inventory (objects.inv): its page in the Docs tab; false if none is known for it
     void open_link(const std::string& url, bool shift = false);  // a link followed: a documentation page in the Docs tab, else (or with Shift) the browser  // a documentation page by its address, in the Docs tab (a web page of a documentation host's, fetched and read; a file here)  // "Search the documentation": the man pages there, one chosen opened  // a Python name's documentation (pydoc's, with the project's Python), in the Docs tab
     bool docs_lookup(u64 off);  // K with nothing from a server: the word's documentation by the file's language (man pages, pydoc); false if none is looked for
     void man_done();  // (Wake::kDocs)

@@ -11,9 +11,12 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <thread>
+
+#include <zlib.h>
 
 #include "app.hpp"
 #include "build.hpp"
@@ -555,8 +558,13 @@ void App::open_link(const std::string& url, bool shift) {
 // as HTML read (htmldoc.hpp) or as Markdown; a web page of a documentation
 // host's (or one fetched before: blit's cache), fetched with curl and read.
 // Another site's is not fetched: Shift+Enter is the browser's.
-void App::docs_url(const std::string& url_in) {
+void App::docs_url(const std::string& url_in, bool known_host) {
     std::string url = url_in;
+    if (url.starts_with("devdocs://")) {  // (a DevDocs set's page: devdocs://SLUG/PATH)
+        const size_t slash = url.find('/', 10);
+        if (slash == std::string::npos || !devdocs_open(url.substr(10, slash - 10), url.substr(slash + 1))) notify("Not a DevDocs set downloaded: " + url, 1);
+        return;
+    }
     std::string path;
     if (url.starts_with("file://")) path = url.substr(7);
     else if (url.starts_with("/")) path = url, url = "file://" + url;
@@ -577,7 +585,7 @@ void App::docs_url(const std::string& url_in) {
         const HtmlDoc h = html_read(cached, url);
         return docs_open(h.title.empty() ? host : h.title, h.markdown, url);
     }
-    if (!docs_host(host, cfg_.docs_hosts)) return notify(host + " is not a documentation host (docs.hosts in Settings)", 1);
+    if (!known_host && !docs_host(host, cfg_.docs_hosts)) return notify(host + " is not a documentation host (docs.hosts in Settings)", 1);
     auto job = std::make_shared<ManJob>();
     job->title = job->name = host;
     job->what = "page";
@@ -585,6 +593,98 @@ void App::docs_url(const std::string& url_in) {
     man_jobs_.push_back(job);
     notify("Fetching " + url + "\xE2\x80\xA6");
     docs_run(job, "o=$(curl -fsSL --max-time 30 -A blit " + sh_word(url) + " 2>&1) || { echo none; printf '%s\\n' \"$o\" | tail -n 1 >&2; exit 0; }; echo html; printf '%s\\n' \"$o\"");
+}
+
+namespace {
+
+// Python packages whose Sphinx documentation has an inventory (objects.inv)
+// at its base: these, and docs.sphinx's ("name=base address").
+std::string sphinx_base(const std::string& top, const std::vector<std::string>& more) {
+    for (const std::string& m : more)
+        if (const size_t eq = m.find('='); eq != std::string::npos && m.substr(0, eq) == top) return m.substr(eq + 1);
+    static constexpr std::pair<std::string_view, std::string_view> kKnown[] = {
+        {"numpy", "https://numpy.org/doc/stable/"}, {"scipy", "https://docs.scipy.org/doc/scipy/"}, {"pandas", "https://pandas.pydata.org/docs/"},
+        {"matplotlib", "https://matplotlib.org/stable/"}, {"torch", "https://docs.pytorch.org/docs/stable/"}};
+    for (const auto& [name, base] : kKnown)
+        if (name == top) return std::string(base);
+    return {};
+}
+
+// An inventory's entries, name to its page's address (from the base): its
+// zlib part read ("name domain:role priority uri dispname" a line, $ in uri
+// standing for the name).
+std::map<std::string, std::string> sphinx_read(const std::string& bytes) {
+    std::map<std::string, std::string> out;
+    size_t at = 0;
+    for (int header = 0; header < 4 && at < bytes.size(); ++header) at = bytes.find('\n', at) + 1;
+    if (at == 0 || at >= bytes.size()) return out;
+    std::string text;
+    z_stream z{};
+    if (inflateInit(&z) != Z_OK) return out;
+    z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(bytes.data() + at));
+    z.avail_in = static_cast<uInt>(bytes.size() - at);
+    char buf[65536];
+    int rc = Z_OK;
+    while (rc == Z_OK && text.size() < (256u << 20)) {
+        z.next_out = reinterpret_cast<Bytef*>(buf);
+        z.avail_out = sizeof buf;
+        rc = inflate(&z, Z_NO_FLUSH);
+        text.append(buf, sizeof buf - z.avail_out);
+    }
+    inflateEnd(&z);
+    for (size_t p = 0; p < text.size();) {
+        size_t nl = text.find('\n', p);
+        if (nl == std::string::npos) nl = text.size();
+        const std::string_view l(text.data() + p, nl - p);
+        p = nl + 1;
+        // (name may have spaces in a std:label's: the domain:role is the word after it, then a number)
+        const size_t sp1 = l.find(' ');
+        if (sp1 == std::string_view::npos) continue;
+        const size_t sp2 = l.find(' ', sp1 + 1), sp3 = sp2 == std::string_view::npos ? sp2 : l.find(' ', sp2 + 1);
+        if (sp3 == std::string_view::npos) continue;
+        const std::string_view name = l.substr(0, sp1), role = l.substr(sp1 + 1, sp2 - sp1 - 1);
+        if (!role.starts_with("py:")) continue;
+        const size_t sp4 = l.find(' ', sp3 + 1);
+        std::string uri(l.substr(sp3 + 1, sp4 == std::string_view::npos ? std::string_view::npos : sp4 - sp3 - 1));
+        if (uri.ends_with('$')) uri = uri.substr(0, uri.size() - 1) + std::string(name);
+        out.emplace(std::string(name), std::move(uri));
+    }
+    return out;
+}
+
+std::string inv_cache(const std::string& base) { return cache_dir() + "/docs/inv/" + std::to_string(std::hash<std::string>{}(base)) + ".inv"; }
+
+}  // namespace
+
+// K on a Python name whose package has a Sphinx inventory (numpy.array):
+// its page in the Docs tab. The inventory is fetched once (curl, then
+// kept in blit's cache); its entries are read when first asked.
+bool App::sphinx_lookup(const std::string& name) {
+    const std::string top = name.substr(0, name.find('.'));
+    const std::string base = sphinx_base(top, cfg_.docs_sphinx);
+    if (base.empty()) return false;
+    std::string bytes;
+    if (!fs_read(inv_cache(base), &bytes, 64u << 20)) {
+        auto job = std::make_shared<ManJob>();
+        job->title = job->name = name;
+        job->what = "inventory";
+        job->file = base;
+        man_jobs_.push_back(job);
+        notify("Fetching " + base + "objects.inv\xE2\x80\xA6");
+        // (written straight to the cache: it is zlib's bytes, not text)
+        std::string err;
+        fs_mkdirs(cache_dir() + "/docs/inv", &err);
+        docs_run(job, "curl -fsSL --max-time 30 -A blit -o " + sh_word(inv_cache(base) + ".part") + " " + sh_word(base + "objects.inv") + " && mv " +
+                          sh_word(inv_cache(base) + ".part") + " " + sh_word(inv_cache(base)) + " && echo inv || echo none");
+        return true;
+    }
+    auto& inv = sphinx_[base];
+    if (inv.empty()) inv = sphinx_read(bytes);
+    // (the name as written; else a class's or function's of the package's top: numpy.ndarray.shape, np's aliases not known)
+    auto it = inv.find(name);
+    if (it == inv.end()) return false;
+    docs_url(url_join(base, it->second), true);
+    return true;
 }
 
 // "Search the documentation": every man page on the machine the file in
@@ -635,13 +735,22 @@ bool App::docs_lookup(u64 off) {
     const u64 line = b.line_of(off), start = b.line_start(line);
     const std::string text = b.text(start, d.ed.line_end(line) - start);
     size_t w0 = static_cast<size_t>(off - start), w1 = w0;
-    auto part = [&](char ch) { return word_char(ch) || (py && ch == '.') || (sh && ch == '-'); };
+    auto part = [&](char ch) { return word_char(ch) || (py && ch == '.') || (sh && ch == '-') || (c && ch == ':'); };
     while (w0 > 0 && part(text[w0 - 1])) --w0;
     while (w1 < text.size() && part(text[w1])) ++w1;
     std::string word = text.substr(w0, w1 - w0);
     while (!word.empty() && word.back() == '.') word.pop_back();
     if (word.empty()) return notify("No name under the cursor", 1), true;
-    if (py) pydoc_open(word);
+    if (c) {  // (C++'s scope, std::vector, kept; DevDocs' C and C++ sets first, then the man pages)
+        while (word.starts_with(':')) word.erase(0, 1);
+        while (word.ends_with(':')) word.pop_back();
+        if (devdocs_lookup(lang == "c" ? std::vector<std::string>{"c"} : std::vector<std::string>{"cpp", "c"}, word)) return true;
+        const size_t scope = word.rfind("::");
+        return man_open(scope == std::string::npos ? word : word.substr(scope + 2), "3 2"), true;
+    }
+    if (py && nb_doc(d, word)) {  // (a notebook's kernel: the value the name has there)
+    } else if (py && sphinx_lookup(word)) {
+    } else if (py) pydoc_open(word);
     else man_open(word, c ? "3 2" : "1 8");
     return true;
 }
@@ -665,6 +774,12 @@ void App::man_done() {
             for (const char* ext : {".gz", ".bz2", ".xz", ".zst"})
                 if (base.ends_with(ext)) base.resize(base.size() - std::strlen(ext));
             if (base.starts_with(j->name + ".") && base.size() > j->name.size() + 1) j->title = j->name + "(" + base.substr(j->name.size() + 1) + ")";
+        }
+        if (j->what == "inventory") {  // (an inventory fetched: the name looked up in it, else pydoc's)
+            unnotify("Fetching " + j->file + "objects.inv\xE2\x80\xA6");
+            if (j->kind != "inv") notify("Cannot fetch " + j->file + "objects.inv", 1);
+            if (j->kind != "inv" || !sphinx_lookup(j->name)) pydoc_open(j->name);
+            continue;
         }
         if (j->what == "page") {  // (a web page fetched: kept in the cache, read)
             unnotify("Fetching " + j->file + "\xE2\x80\xA6");
@@ -694,12 +809,19 @@ void App::man_done() {
             }
             std::ranges::sort(names);
             names.erase(std::unique(names.begin(), names.end()), names.end());
-            if (names.empty()) {
+            // (and the DevDocs sets' entries, after the man pages)
+            std::vector<std::string> items = names;
+            std::vector<std::pair<std::string, std::string>> sets;
+            devdocs_entries(&items, &sets);
+            if (items.empty()) {
                 notify("No man pages" + where, 1);
                 continue;
             }
-            find_choose_item("Documentation", names, [this, names](int i) {
-                if (i >= 0 && static_cast<size_t>(i) < names.size()) man_open(names[static_cast<size_t>(i)]);
+            find_choose_item("Documentation", std::move(items), [this, names, sets](int i) {
+                if (i < 0) return;
+                if (static_cast<size_t>(i) < names.size()) return man_open(names[static_cast<size_t>(i)]);
+                const size_t k = static_cast<size_t>(i) - names.size();
+                if (k < sets.size()) devdocs_open(sets[k].first, sets[k].second);
             });
             continue;
         }

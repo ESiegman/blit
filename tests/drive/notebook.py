@@ -755,3 +755,7 @@ def test_value_at_the_cursor(t):
     t.check("a list of lists", any("Value: grid (2 rows)" in l for l in out), True)
     out = table("vim:4G0;command:Show the value at the cursor;messagewait:not a table")
     t.check("a string: no table, said", any("word: not a table: builtins.str" in l for l in out), True)
+    # K on a name, its kernel running: the documentation of the value it has
+    # there (pydoc's, from the kernel), in the Docs tab.
+    out = table("vim:4G0;vim:K;nbwait;settle;frame;tabsdump")
+    t.check("K: the value's documentation, from the kernel", [l for l in out if l.startswith("Docs:") or "Docs: word" in l][-1:], ["Docs: word"])

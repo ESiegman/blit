@@ -202,6 +202,8 @@
 ---------------------------------------------------------------- finding
 -- blit.opt.search.ignore = {}       -- more to leave out of Cmd+P and Cmd+Shift+F, in .gitignore's syntax: { "*.log", "/dist/" }
 -- blit.opt.docs.hosts = {}         -- more hosts whose pages open in the Docs tab: { "docs.example.com" }
+-- blit.opt.docs.sphinx = {}        -- Python packages' Sphinx documentation, K looks names up in: { "mypkg=https://mypkg.readthedocs.io/en/latest/" }
+-- blit.opt.docs.devdocs = ""        -- where DevDocs is, for a mirror (its docs.json, and each set's files under it); empty: DevDocs' own
 -- blit.opt.search.gitignore = true  -- leave out what .gitignore files say (build folders and compiled files are left out anyway)
 -- blit.opt.search.hidden = true     -- show files and folders whose names start with a dot
 

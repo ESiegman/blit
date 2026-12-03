@@ -7,6 +7,7 @@ rename, formatting, code actions, inlay hints and the servers' colours,
 by their keys and Vim's.
 """
 
+import json
 import os
 import re
 import subprocess
@@ -717,8 +718,58 @@ def test_the_html_reader(t):
         t.check("gx on a documentation host's page: fetched into the Docs tab", out[-1] if out else "", "Docs: json — JSON encoder and decoder — Python 3.15 documentation")
         out = t.once("workdir:%s;frame;vim:$;vim:gx;settle;frame" % P, P + "/links.txt", size="1400x900", env={"BLIT_INIT": t.path("hosts.lua")})
         t.check("another site's: the browser's", [l for l in out if l.startswith("blit: opens")][-1:], ["blit: opens https://example.com/x"])
+        # K on a Python name whose package's Sphinx documentation has an
+        # inventory (docs.sphinx naming one, here): fetched, the name looked
+        # up in it, its page in the Docs tab.
+        import zlib
+        os.makedirs(t.path("site"), exist_ok=True)
+        body = "mypkg.thing py:function 1 api.html#$ -\nmypkg py:module 0 index.html#module-$ -\nA label std:label -1 x.html#a A label\n"
+        with open(t.path("site/objects.inv"), "wb") as f:
+            f.write(b"# Sphinx inventory version 2\n# Project: mypkg\n# Version: 1\n# The remainder of this file is compressed using zlib.\n" + zlib.compress(body.encode()))
+        t.write("site/api.html", '<html><head><title>mypkg API</title></head><body><div class="body" role="main"><dl><dt id="mypkg.thing">mypkg.thing()</dt><dd><p>Does the thing.</p></dd></dl></div></body></html>')
+        site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), lambda *a, **k: http.server.SimpleHTTPRequestHandler(*a, directory=t.path("site"), **k))
+        site.RequestHandlerClass.log_message = lambda *a: None
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        try:
+            t.write("sphinx.lua", BASE + 'blit.opt.editor.modal = true\nblit.opt.lsp.enabled = false\nblit.opt.docs.sphinx = { "mypkg=http://127.0.0.1:%d/" }\n' % site.server_address[1])
+            t.write("proj/use.py", "import mypkg\nmypkg.thing()\n")
+            out = [l for l in t.once("workdir:%s;frame;vim:2G;vim:K;settle;wait:500;settle;frame;tabsdump;vim:ggVG;frame;seldump" % P, P + "/use.py", size="1400x900", env={"BLIT_INIT": t.path("sphinx.lua")}) if not l.startswith("blit: ")]
+            t.check("K on a name its package's inventory has: its page", out[-2:], ["Docs: mypkg API", "[mypkg.thing() /  / Does the thing.]"])
+        finally:
+            site.shutdown()
     finally:
         server.shutdown()
+
+
+def test_devdocs(t):
+    # A DevDocs set, downloaded on request ("Download a DevDocs set…", from
+    # a stand-in served here: docs.devdocs names it): then, with no network,
+    # K in C++ finds a name in it, its page read from the set, a link in it
+    # followed in the set, its entries in "Search the documentation".
+    import http.server
+    import threading
+    setup(t)
+    P = fresh(t)
+    t.write("dd/docs.json", json.dumps([{"name": "C++", "slug": "cpp", "version": "", "db_size": 2000000}]))
+    t.write("dd/cpp/index.json", json.dumps({"entries": [{"name": "std::vector", "path": "container/vector", "type": "Containers"}, {"name": "printf", "path": "io/c/fprintf", "type": "IO"}]}))
+    t.write("dd/cpp/db.json", json.dumps({"container/vector": '<h1>std::vector</h1><p>A sequence. See <a href="../io/c/fprintf">printf</a>.</p>', "io/c/fprintf": "<h1>printf</h1><p>Prints.</p>"}))
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), lambda *a, **k: Quiet(*a, directory=t.path("dd"), **k))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        t.write("dd.lua", BASE + 'blit.opt.editor.modal = true\nblit.opt.lsp.enabled = false\nblit.opt.docs.devdocs = "http://127.0.0.1:%d"\n' % server.server_address[1])
+        env = {"BLIT_INIT": t.path("dd.lua"), "PATH": "/usr/bin:/bin"}
+        t.write("proj/v.cpp", "std::vector<int> v;\n")
+        out = t.once("workdir:%s;frame;command:Download a DevDocs set…;settle;wait:300;settle;frame;finddump;key:Return;settle;wait:500;settle;frame" % P, P + "/v.cpp", size="1400x900", env=env)
+        t.check("its sets listed, the one chosen downloaded", [l for l in out if l.startswith("pick ") or "downloaded:" in l][-2:], ["pick [] 1 : >C++  · 2 MB", "blit: DevDocs' C++ downloaded: 2 entries"])
+    finally:
+        server.shutdown()
+    out = [l for l in t.once("workdir:%s;frame;vim:ff;vim:K;settle;frame;tabsdump;vim:ggVG;frame;seldump;key:Escape;vim:/printf;key:Return;key:Return;settle;frame;tabsdump" % P, P + "/v.cpp", size="1400x900", env=env) if not l.startswith("blit: ")]
+    t.check("then, offline: K on std::vector, its page from the set; a link in it followed there", out[-3:], ["Docs: std::vector", "[# std::vector /  / A sequence. See [printf](devdocs://cpp/io/c/fprintf).]", "Docs: printf"])
+    out = [l for l in t.once("workdir:%s;frame;command:Search the documentation…;settle;frame;text:vector;frame;finddump" % P, P + "/v.cpp", size="1400x900", env=dict(env, PATH="/nonexistent")) if l.startswith("pick")]
+    t.check("its entries searched with the man pages", out[-1:], ["pick [vector] 1 : >std::vector  · C++"])
 
 
 def test_a_tall_hover(t):

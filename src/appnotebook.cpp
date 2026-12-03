@@ -299,6 +299,17 @@ void App::nb_value_at_cursor() {
     notify("Working out " + expr + "\xE2\x80\xA6");
 }
 
+// K in a notebook whose kernel is running: the documentation of the value
+// the name has there (pydoc's, from the kernel). False with no kernel.
+bool App::nb_doc(Doc& d, const std::string& expr) {
+    if (!d.nb || !d.nb->kernel || d.nb->kernel->ended()) return false;
+    NotebookTab& nb = *d.nb;
+    nb.kernel->doc(++nb.values, expr);
+    ++nb.values_due;
+    notify("Working out " + expr + "\xE2\x80\xA6");
+    return true;
+}
+
 // Its answer: the table's file opened in the table view (on the kernel's
 // machine), named by the expression; else what went wrong, said.
 void App::nb_value_shown(Doc& d, const std::string& json_line) {
@@ -308,6 +319,7 @@ void App::nb_value_shown(Doc& d, const std::string& json_line) {
     const std::string expr(v["expr"].str());
     unnotify("Working out " + expr + "\xE2\x80\xA6");
     if (!v["ok"].boolean()) return notify(expr + ": " + std::string(v["error"].str()), 1);
+    if (v["doc"].boolean()) return docs_open(expr, docs_man_text(v["text"].str()));  // (K: its documentation, from the kernel)
     std::string path(v["path"].str());
     if (std::string host, there; split_remote(d.ed.path, &host, &there)) path = remote_prefix(host) + path;
     if (!open_path(path.c_str())) return;
