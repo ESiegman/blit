@@ -10,3 +10,4 @@ build-*/
 PLAN.md
 TODO.md
 docs/review.md
+__pycache__/

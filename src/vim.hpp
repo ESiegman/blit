@@ -89,6 +89,7 @@ struct VimRequest {
         kLink,        // gx: the link at the cursor (arg: the address or name written there, if any)
         kAlternate,   // <C-^>, :e #, :b#: the file shown here before this one (n: the count, 0 none)
         kShell,       // :!CMD (arg; ranged: the lines line0 to line1 filtered through it, their text in `name`), the ! operator
+        kChange,      // ]c [c: n git changes on (or back)
     };
     u8 kind = 0;
     std::string arg;

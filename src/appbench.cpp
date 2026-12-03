@@ -31,6 +31,7 @@
 #include "crashscan.hpp"
 #include "linktab.hpp"
 #include "serialtab.hpp"
+#include "tree.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -719,6 +720,8 @@ int App::run_bench() {
 //   gitwait                wait for git to finish; gitdump[:LABEL] also prints what it has told the editor
 //   gitview[:LABEL]        print the diff tab in front: its hunks, and its lines with what is coloured added or taken away
 //   gitfield               print the rows of the commit message as its field shows them
+//   codecolours            print the code colours of the diff or merge tab in front (its styles), and its gutter's bars
+//   gitbefore              print the box of a change's old text: its heading, then its lines (- taken away, + added)
 //   gutterclick:N          a click on the change's mark beside line N of the file in front
 //   breakclick:N           a click in the gutter's first cell beside line N (where a breakpoint's dot goes)
 //   gutterdump             print the rows of the line numbers in front: each one's number (none on a wrapped line's
@@ -1053,8 +1056,23 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", git_merge_dump().c_str());
         } else if (verb == "gitview") {
             std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), git_view_dump().c_str());
+        } else if (verb == "codecolours") {  // a diff or a merge tab's code colours: its styles' names, and the lines its gutter marks added (+) and taken away (-)
+            settle_until([&] { return gitui_colouring_idle(); }, 10'000);
+            frame();
+            sync_git();
+            const Doc& d = *pane_->doc;
+            std::string out = d.code_styles.empty() ? std::string("no code colours") : "code colours:";
+            for (const std::string& n : d.code_styles) out += " " + n;
+            if (!d.line_signs.empty()) {
+                out += " | bars";
+                for (size_t l = 0; l < d.line_signs.size(); ++l)
+                    if (d.line_signs[l]) out += " " + std::to_string(l + 1) + (d.line_signs[l] == 1 ? "+" : "-");
+            }
+            std::fprintf(stderr, "%s\n", out.c_str());
         } else if (verb == "gitfield") {
             std::fprintf(stderr, "%s\n", git_field_dump().c_str());
+        } else if (verb == "gitbefore") {
+            std::fprintf(stderr, "%s\n", git_before_dump().c_str());
         } else if (verb == "gutterclick" || verb == "breakclick") {  // (where the gutter last drew that line's mark: its last cell; or its first; N,alt: with Alt held)
             const double ch = font_->cell_h(), cw = font_->cell_w();
             const double py = pane_->text_y + (std::atof(arg.c_str()) - 1) * ch - pane_->scroll_y + ch / 2,
@@ -1259,6 +1277,25 @@ void App::run_script(const char* script) {
                     pane_->doc->ed.move_to(a, false);
                     break;
                 }
+            }
+        } else if (verb == "panelopen") {  // panelopen:PATH, Enter on that row of the Files tab (from its folder)
+            if (const std::string* root = panel_root()) panel_activate(*root + "/" + arg);
+            settle_until([&] { return !panel_busy(); }, 10'000);
+            sync_panel();
+        } else if (verb == "archivewait") {  // what was asked of an archive (a file taken out, all of it extracted) is done (20 s at most)
+            if (!settle_until([&] { return archive_errands_ == 0; }, 20'000)) std::fprintf(stderr, "archivewait: still under way\n");
+            settle_until([&] { return !panel_busy(); }, 10'000);
+            sync_panel();
+        } else if (verb == "extract") {  // extract:PATH (from the folder), "Extract to…" on its row: the box it opens
+            if (const std::string* root = panel_root()) archive_extract_to(*root + "/" + arg);
+        } else if (verb == "extractto") {  // extractto:PATH|FOLDER, and that folder chosen (FOLDER as given: a path, or ssh://)
+            const size_t bar = arg.find('|');
+            const std::string* root = panel_root();
+            if (root && bar != std::string::npos) {
+                std::string file, inner;
+                const std::string p = *root + "/" + arg.substr(0, bar);
+                if (!archive_split(p, &file, &inner)) file = p;
+                archive_extract_run(file, inner, arg.substr(bar + 1));
             }
         } else if (verb == "treedump") {
             std::fprintf(stderr, "%s\n", tree_dump().c_str());

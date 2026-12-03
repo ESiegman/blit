@@ -47,6 +47,14 @@ struct BenchChange {
 // Each benchmark of the base against the same name in the new run (lower is better).
 std::vector<BenchChange> bench_compare(const BenchRun& base, const BenchRun& now);
 
+// blit --bisect-bench BASE RESULTS COMMAND...: what git bisect run runs to
+// have benchmark results decide (appgit.cpp's "Bisect run…"). RESULTS is
+// taken away, COMMAND run, and what it wrote compared with BASE: 1 (bad)
+// where any benchmark is slower beyond the noise, 0 (good) where none is,
+// 125 (skip) where the command failed or wrote nothing readable. Said on
+// the standard output, for git's.
+int bench_bisect(int argc, char** argv);
+
 // The Mann-Whitney U test's two-sided p for two samples (normal approximation, ties corrected).
 double mann_whitney_p(const std::vector<double>& a, const std::vector<double>& b);
 

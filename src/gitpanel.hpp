@@ -68,6 +68,15 @@ enum : u32 {
     kActNewTree,      // a working tree made for a branch, beside the repository
     kActRemoveTree,   // the picked working tree taken away
     kActSubmodules,   // the submodules checked out at the commits the repository wants
+    kActBeforeHere,   // the change at the cursor's old text, in a box under it
+    kActRevertHere,   // the change at the cursor put back as the last commit has it
+    kActAmend,        // the last commit made again: with what is staged, and the message field's words (or its own)
+    kActBisectStart,  // git bisect started (with the commits named: the bad one, then good ones)
+    kActBisectGood,   // the commit picked (or checked out) marked good, bad, or skipped
+    kActBisectBad,
+    kActBisectSkip,
+    kActBisectRun,    // git bisect run with a command (none: which is asked, Host::bisect_pick)
+    kActBisectReset,  // the bisect ended, back where it started
 };
 
 // What a diff tab shows: a file's changes not staged yet, what of it is
@@ -162,6 +171,7 @@ public:
         virtual void merge_open(const std::string& full) = 0;
         virtual void stage_here(bool stage) = 0;
         virtual void blame_toggle() = 0;  // (the file in front's blame, shown or not)
+        virtual void bisect_pick() = 0;   // (what git bisect run runs, asked: a task, its exit status or its benchmark results deciding)
         // The pull request of the branch checked out and its checks, in a few
         // words ("#12 ✓3 ✗1"), as last heard ("": none, or not known yet).
         virtual std::string branch_pr(const std::string& root, const std::string& branch) = 0;

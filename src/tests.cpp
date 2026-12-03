@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 
 #include "json.hpp"
 
@@ -235,6 +237,42 @@ std::vector<std::pair<std::string, FileCoverage>> parse_coverage_py(std::string_
         finish(c);
         out.emplace_back(whole(std::string(f.key()), dir), std::move(c));
     }
+    return out;
+}
+
+std::vector<std::pair<std::string, FileCoverage>> parse_lcov(std::string_view text, const std::string& dir) {
+    std::vector<std::pair<std::string, FileCoverage>> out;
+    std::string file;
+    std::map<u32, u64> lines;  // (a line twice, as from two runs merged: its counts added)
+    auto done = [&] {
+        if (file.empty()) return;
+        FileCoverage c;
+        for (const auto& [n, count] : lines) (count ? c.hit : c.missed).push_back(n);
+        finish(c);
+        out.emplace_back(whole(file, dir), std::move(c));
+        file.clear(), lines.clear();
+    };
+    for (size_t at = 0; at < text.size();) {
+        size_t end = text.find('\n', at);
+        if (end == std::string_view::npos) end = text.size();
+        std::string_view l = text.substr(at, end - at);
+        at = end + 1;
+        if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
+        if (l.starts_with("SF:")) {
+            done();
+            file = std::string(l.substr(3));
+        } else if (l.starts_with("DA:") && !file.empty()) {  // DA:line,count[,checksum]
+            u32 n = 0;
+            u64 count = 0;
+            const auto [p, ec] = std::from_chars(l.data() + 3, l.data() + l.size(), n);
+            if (ec != std::errc() || p == l.data() + l.size() || *p != ',' || !n) continue;
+            std::from_chars(p + 1, l.data() + l.size(), count);
+            lines[n] += count;
+        } else if (l == "end_of_record") {
+            done();
+        }
+    }
+    done();
     return out;
 }
 

@@ -38,9 +38,9 @@ constexpr u32 kHeadRows = 2;  // the tab bar and the line under it that names th
 constexpr u64 kAheadNs = 1'000'000'000;  // letters typed ahead in the tree within this of each other make one name
 
 const char* const kMenu[] = {"New file", "New folder", "Rename", "Move to Trash", "Make it the project folder",
-                             "Go to the parent folder", "Choose a folder\xE2\x80\xA6", "Refresh"};
-const char* const kMenuKeys[] = {"Cmd+N", "Cmd+Shift+N", "F2", kCtrlShared ? "Delete" : "Cmd+Backspace", "", "Cmd+Up", "", "Cmd+R"};
-enum : u32 { kMenuNewFile, kMenuNewFolder, kMenuRename, kMenuTrash, kMenuSetRoot, kMenuParent, kMenuChoose, kMenuRefresh, kMenuCount };
+                             "Go to the parent folder", "Choose a folder\xE2\x80\xA6", "Refresh", "Extract to\xE2\x80\xA6"};
+const char* const kMenuKeys[] = {"Cmd+N", "Cmd+Shift+N", "F2", kCtrlShared ? "Delete" : "Cmd+Backspace", "", "Cmd+Up", "", "Cmd+R", ""};
+enum : u32 { kMenuNewFile, kMenuNewFolder, kMenuRename, kMenuTrash, kMenuSetRoot, kMenuParent, kMenuChoose, kMenuRefresh, kMenuExtract, kMenuCount };
 
 constexpr u32 kNoCell = 0;  // the one cell of a box that is all margin (a line)
 constexpr u32 kFieldTone = 1;  // the background of a field typed into (Popup::tones; the Git tab's message)
@@ -328,6 +328,8 @@ void App::panel_apply_config(bool at_start) {
     }
     if (at_start && cfg_.panel_open && !s.open) panel_toggle();
 }
+
+std::string App::panel_selected() const { return side_ ? side_->selected : std::string(); }
 
 // Reads the open folders again: files may have come and gone.
 void App::panel_refresh() {
@@ -678,7 +680,7 @@ void App::watch_follow() {
         rwatch_->watch(there);
         if (!there.empty()) {
             for (const FileTree::Row& r : s.tree.rows())
-                if (r.node->dir && r.node->open) rwatch_->add(s.tree.path_of(r.node));
+                if (r.node->dir && r.node->open && !r.node->archive) rwatch_->add(s.tree.path_of(r.node));
             for (const std::unique_ptr<Pane>& p : panes_)
                 for (const std::shared_ptr<Doc>& d : p->docs)
                     if (!d->ed.path.empty()) rwatch_->file(d->ed.path);  // (one on another host is not this one's: let be)
@@ -693,7 +695,7 @@ void App::watch_follow() {
     }
     if (root.empty()) return;
     for (const FileTree::Row& r : s.tree.rows())
-        if (r.node->dir && r.node->open) watch_->add(s.tree.path_of(r.node));
+        if (r.node->dir && r.node->open && !r.node->archive) watch_->add(s.tree.path_of(r.node));
     watch_->add(root);
 }
 
@@ -1016,6 +1018,7 @@ void App::panel_activate(const std::string& path) {
         dirty_ = true;
         return;
     }
+    if (node->archive) return archive_open_file(path);  // (in an archive: taken out to the cache, and opened there)
     open_path(path.c_str());  // its tab, or a new one
     panel_focus(false);
 }
@@ -1123,11 +1126,12 @@ void App::panel_menu_do(u32 item) {
     switch (item) {
         case kMenuTrash: panel_trash(target); break;
         case kMenuSetRoot:
-            if (node) {
-                panel_set_workdir(node->dir ? target : parent_of(target));
-                recent_add(node->dir ? target : parent_of(target), true);
+            if (node && !(node->archive == 2)) {
+                panel_set_workdir(node->dir && !node->archive ? target : parent_of(target));
+                recent_add(node->dir && !node->archive ? target : parent_of(target), true);
             }
             break;
+        case kMenuExtract: archive_extract_to(target); break;
         case kMenuParent: panel_set_workdir(parent_of(s.tree.root())); break;
         case kMenuChoose: find_open(kFindFolder); break;  // typed, with the folders listed (appfind.cpp)
         case kMenuRefresh: s.tree.refresh(); break;
@@ -1831,7 +1835,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                 } else {
                     const bool is_open = open_node && n == open_node;
                     if (n->dir) put(box, font, r, c0, n->open ? "\xE2\x96\xBE" : "\xE2\x96\xB8", ink::kMuted);  // a small triangle, down or right
-                    icon(r, c0 + 2, file_icon(n->name, n->dir, n->open));
+                    icon(r, c0 + 2, file_icon(n->name, n->dir && n->archive != 1, n->open));  // (an archive: its own icon)
                     // Its marks at the right (a file's problems and git's
                     // letter, a folder's dot), and dimmed if .gitignore
                     // leaves it out (or a folder above it).
