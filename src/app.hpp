@@ -923,6 +923,13 @@ private:
     void ci_rerun(bool cancel);
     void ci_artefact(i64 run, const std::string& title, const std::string& name, u64 size, bool expired);  // (appci.cpp: Enter on one)
     void ci_artefact_read(i64 run, const std::string& title, const std::string& name, const std::string& dir);
+    // The workbench (milestone 24). A database's query buffer (appsql.cpp):
+    // a .sql file in the cache whose first line names the database, Cmd+Enter
+    // running the statement at the cursor into its table tab (apptable.cpp).
+    static std::string sql_buffer_db(const Doc& d);
+    void sql_buffer_open(const std::string& db = {});
+    bool sql_key(const SDL_KeyboardEvent& k);
+    void table_query(const std::string& db, const std::string& sql);
     std::map<i64, u64> ci_tabs_;            // (each run's tab, by its id)
     std::map<std::string, u64> ci_logs_;    // (each job's log's tab, by its title)
     // Results tabs (appresults.cpp): Search in files' hits, references, a

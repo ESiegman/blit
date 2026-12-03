@@ -50,6 +50,7 @@ public:
         // as a picture (P): the .npy at `full`, in the inspector.
         virtual std::string python_for(const std::string& full) = 0;
         virtual void open_picture(const std::string& full) = 0;
+        virtual void query_buffer(const std::string& db) = 0;  // Q in a database's tab: its query buffer (appsql.cpp)
     };
 
     TableTabs(Host& host, Renderer& gpu);
@@ -85,6 +86,9 @@ public:
     void mouse_down(TableView& v, const SDL_MouseButtonEvent& b, float px, float py);
     bool mouse_motion(TableView& v, float px, float py);  // (over a plot: whether what it reads out changed)
 
+    // A database's tab asked `sql` (a query buffer's statement: appsql.cpp),
+    // its answer shown as `:`'s is; once it is read, if it is being read now.
+    void query(TableView& v, const std::string& sql);
     bool busy(std::span<TableView* const> all) const;  // a file being read, a worker at work
     // A Compute tab's workloads read again: `shown` compared with `base`
     // (their rows in the database; shown -1: the last; base -1: none).

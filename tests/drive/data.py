@@ -10,6 +10,7 @@ Python module is installed, else skipped).
 """
 
 import io
+import re
 import os
 import shutil
 import struct
@@ -136,3 +137,45 @@ def test_hdf5(t):
             " ;; f.h5 4 rows 5 cols ',' | cursor 2,1 | cols nameT kindT shapeT typeT attributesT | rows 1:/,group,,,run=7 2:/g,group,,, 3:/g/m,dataset,(2, 2, 3),int32,unit=mV 4:/v,dataset,(2,),float64, | /g is a group: its datasets are listed under it"
             " ;; f.h5 2 rows 3 cols ',' | cursor 1,1 | cols 0# 1# 2# | rows 1:0,1,2 2:3,4,5"
             " ;; f.h5 2 rows 3 cols ',' | cursor 1,1 | cols 0# 1# 2# | rows 1:6,7,8 2:9,10,11")
+
+
+def make_db(path):
+    import sqlite3
+    db = sqlite3.connect(path)
+    for q in ("CREATE TABLE people (name TEXT, score REAL, city TEXT)",
+              "INSERT INTO people VALUES ('ada', 3.5, 'Paris'), ('bob', 12, 'Rome'), ('cy', NULL, 'Oslo'), ('dee', 7, 'Rome')",
+              "CREATE VIEW romans AS SELECT name, score FROM people WHERE city = 'Rome'"):
+        db.execute(q)
+    db.commit()
+    db.close()
+    return path
+
+
+ENTER = "key:cmd+Return" if __import__("sys").platform == "darwin" else "key:ctrl+Return"
+
+
+def test_query_buffer(t):
+    t.init(INIT)
+    p = make_db(t.path("people.db"))
+    got = run(t, "tablewait;key:shift+Q;frame;dump;docdump:0;%s;tablewait;frame;tabledump;dump" % ENTER, p)
+    t.check("Q: the database's query buffer beside it, its first statement run into the table tab (the keyboard staying in the buffer)",
+            [re.sub(r"people\.db-[0-9]+\.sql", "people.db-N.sql", l) for l in got.split(" ;; ") if l],
+            ["H([people.db*] | >[people.db-N.sql*])0.50", "> |SELECT name, type FROM sqlite_schema ORDER BY name;",
+             "people.db 2 rows 2 cols SELECT name, type FROM sqlite_schema ORDER BY name | cursor 1,1 | cols nameT typeT | rows 1:people,table 2:romans,view",
+             "H([people.db*] | >[people.db-N.sql*])0.50"])
+
+
+def test_query_buffer_statements(t):
+    t.init(INIT)
+    p = make_db(t.path("people.db"))
+    q = t.write("q.sql", "-- blit: query %s\nselect 1 as a; -- one; two\nselect 'x;y' as b, /* ; */ 2 as c;\n\nselect city, count(*) n from people group by city order by n desc, city;\n" % p)
+    got = run(t, "key:Down;key:End;%s;tablewait;frame;tabledump;dump;key:Down;key:Down;key:Home;%s;tablewait;frame;tabledump;key:Down;%s;tablewait;frame;tabledump" % (ENTER, ENTER, ENTER), q)
+    t.check("a file whose first line names a database: the statement at the cursor (; in quotes and comments not ending one; a blank line: the one before), its tab made under it",
+            got.split(" ;; "),
+            ["people.db 1 rows 1 cols select 1 as a | cursor 1,1 | cols a# | rows 1:1",
+             "V(>[q.sql*] / [people.db*])0.50",
+             "people.db 1 rows 2 cols select 'x;y' as b, /* ; */ 2 as c | cursor 1,1 | cols bT c# | rows 1:x;y,2",
+             "people.db 3 rows 2 cols select city, count(*) n from people group by city order by n desc, city | cursor 1,1 | cols cityT n# | rows 1:Rome,2 2:Oslo,1 3:Paris,1"])
+    w = t.write("w.sql", "-- blit: query %s\ndelete from people;\n" % p)
+    got = run(t, "key:Down;%s;tablewait;frame;tabledump" % ENTER, w)
+    t.check("nothing written", got.split(" | ")[-1], "only what reads")

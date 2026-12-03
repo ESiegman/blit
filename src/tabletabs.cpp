@@ -308,6 +308,7 @@ struct TableView {
     std::string member;
     u64 page = 0, pages = 1, data_total = 0;
     std::jthread pictured;  // (a dataset being written out to be shown as a picture)
+    std::string pending_sql;  // (a query buffer's statement, asked before the database was read)
     std::string table;
     std::string error;
     std::vector<TableColumn> cols;
@@ -1274,6 +1275,16 @@ TableTabs::~TableTabs() = default;
 
 bool TableTabs::is_table_path(std::string_view path) { return blit::is_table_path(path); }
 bool TableTabs::is_db_path(std::string_view path) { return blit::is_db_path(path); }
+
+void TableTabs::query(TableView& v, const std::string& sql) {
+    if (!v.db) {
+        v.pending_sql = sql;
+        return;
+    }
+    v.compute_on = false;
+    impl_->db_read(v, sql, sql);
+    impl_->host.redraw();
+}
 bool TableTabs::is_data_path(std::string_view path) { return is_data_table_path(path); }
 
 std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std::string* bytes) {
@@ -1413,6 +1424,12 @@ void TableTabs::sync(std::span<TableView* const> all) {
                     m.say(v, "Not read as rocprof-compute's analysis: " + d.not_compute, true);
                 }
                 if (d.cut) m.say(v, "The first " + commas(kSqlRowsMost) + " rows");
+                if (v.db && !v.pending_sql.empty() && d.table.empty()) {  // (a query buffer's statement, asked while it was being read)
+                    const std::string sql = std::move(v.pending_sql);
+                    v.pending_sql.clear();
+                    v.compute_on = false;
+                    m.db_read(v, sql, sql);
+                }
                 if (v.data_total > v.src->rows()) m.say(v, "The first " + commas(v.src->rows()) + " of " + commas(v.data_total) + " rows");
                 continue;
             }
@@ -1795,6 +1812,10 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
         if (to != v.page) m.member_read(v, v.member, to);
         else m.say(v, k.key == SDLK_RIGHTBRACKET ? "The last slice" : "The first slice");
         m.host.redraw();
+        return Key::kTook;
+    }
+    if (v.db && k.key == SDLK_Q && shift && !ctrl) {  // Q: the database's query buffer (appsql.cpp)
+        m.host.query_buffer(v.path);
         return Key::kTook;
     }
     if (v.data != DataKind::kNone && k.key == SDLK_P && shift && !ctrl) {
