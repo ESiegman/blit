@@ -117,6 +117,9 @@ struct GridSpec {
     // through.
     u32 guide_step = 0;
     u32 guide_inks = 0;
+    // White space shown (whitespace_grid()): a space as a faint dot, a tab
+    // as an arrow in its first cell.
+    bool whitespace = false;
     // Underlines and notes, laid over the text by decorate_grid().
     std::span<const GridDeco> decos;
     std::span<const GridNote> notes;
@@ -187,6 +190,10 @@ struct GuideCache {
 // Marks the cells that carry an indent line. Call after fill_grid() and
 // before decorate_grid(): an underline takes a cell over.
 void guide_grid(const Buffer& buf, const GridSpec& g, u32* cells, GuideCache& cache);
+// Shows the spaces and tabs in cells fill_grid() made (g.whitespace): a
+// faint dot for a space, an arrow for a tab. Call after guide_grid(), which
+// reads the blanks.
+void whitespace_grid(const Buffer& buf, Font& font, const GridSpec& g, u32* cells);
 // Lays the spec's underlines and notes over cells that fill_grid() made.
 void decorate_grid(const GridSpec& g, u32* cells);
 // Marks the corners at which the outline of what is selected turns, for

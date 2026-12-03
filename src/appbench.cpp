@@ -2140,6 +2140,8 @@ void App::run_script(const char* script) {
             const bool timed = !arg.empty();
             const u64 ms = timed ? static_cast<u64>(std::atof(arg.c_str())) : 10'000;
             settle_until([&] { return !script_ || (!timed && !script_busy()); }, ms);
+        } else if (verb == "floatdump") {  // the box on top (:ls, :reg, what :! printed): its title, then its lines, " / " between
+            std::fprintf(stderr, "%s\n", vim_float_dump().c_str());
         } else if (verb == "luadump") {
             std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), script_dump().c_str());
         } else if (!verb.empty()) {

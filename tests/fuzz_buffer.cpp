@@ -5651,6 +5651,72 @@ void vim_test() {
         const char* after;
     };
     static const Case cases[] = {
+        // Jump labels: gs, the text, the label (the nearest "a", then "s"; none that follows a match).
+        {"|abc abd abe", "gsaba", "abc |abd abe"},
+        {"|abc abd abe", "gsabs", "abc abd |abe"},
+        {"|abc abd abe", "gsab<CR>", "abc |abd abe"},
+        {"|abc xyz", "gsxy", "abc |xyz"},
+        {"|abc Abd", "gsAb", "abc |Abd"},
+        {"|one two three", "dgstw", "|two three"},
+        {"|one two three", "vgsthd", "|hree"},
+        {"|abc", "gsq", "|abc"},
+        {"|abc abd abe", "gsab<Esc>x", "|bc abd abe"},
+        {"|abc abd", "gsab", "abc |abd"},  // (one place: there at once)
+        // Surround: ys adds, ds takes away, cs changes; an opening bracket with blanks inside.
+        {"he|llo world", "ysiw)", "|(hello) world"},
+        {"he|llo world", "ysiw(", "|( hello ) world"},
+        {"he|llo world", "ysiw\"", "|\"hello\" world"},
+        {"|hello world", "ys2w]", "|[hello world]"},
+        {"  he|llo world  ", "yss}", "  |{hello world}  "},
+        {"he|llo world", "ysiwtdiv<CR>", "|<div>hello</div> world"},
+        {"he|llo world", "ysiw<em>", "|<em>hello</em> world"},
+        {"he|llo world", "ysiwtp class=\"x\"<CR>", "|<p class=\"x\">hello</p> world"},
+        {"he|llo world", "ysiwfprint<CR>", "|print(hello) world"},
+        {"a\n|b\nc", "ysj{", "a\n|{\nb\nc\n}"},
+        {"  |x = 1", "ySS{", "  |{\n      x = 1\n  }"},
+        {"f(|x)", "ds(", "f|x"},
+        {"f( |x )", "ds(", "f|x"},
+        {"f( |x )", "ds)", "f| x "},
+        {"say \"hi |there\" now", "ds\"", "say |hi there now"},
+        {"say 'hi |there' now", "cs'\"", "say |\"hi there\" now"},
+        {"[a, |b]", "cs])", "|(a, b)"},
+        {"[a, |b]", "cs]{", "|{ a, b }"},
+        {"<b>bo|ld</b>", "dst", "|bold"},
+        {"<b>bo|ld</b>", "cst<em>", "|<em>bold</em>"},
+        {"<b>bo|ld</b>", "csttem<CR>", "|<em>bold</em>"},
+        {"(\"q|\")", "cs\"'", "(|'q')"},
+        {"x = foo(b|ar)", "dsf", "x = |bar"},
+        {"x = (a (|b) c)", "2ds)", "x = |a (b) c"},
+        {"he|llo", "ysiw)u", "he|llo"},
+        {"he|llo there", "ysiw)W.", "(hello) |(there)"},
+        {"ab|c", "ysiwq", "ab|c"},
+        {"he|llo world", "viwS)", "|(hello) world"},
+        {"a\n|b\nc", "VS{", "a\n|{\nb\n}\nc"},
+        {"f(|x)", "ds]", "f(|x)"},
+        // Exchange: cx marks, cx again swaps; cxx a line; Visual X; cxc forgets.
+        {"|one two", "cxiwwcxiw", "two |one"},
+        {"one |two", "cxiwbcxiw", "|two one"},
+        {"|a\nb\nc", "cxxjjcxx", "c\nb\n|a"},
+        {"|one two three", "cxiwwwcxiw", "three two |one"},
+        {"|one two", "cxiwcxcwcxiw", "one |two"},
+        {"|one two", "viwXwviwX", "two |one"},
+        {"|one two", "cxawcxiw", "|onetwo"},  // (one inside the other: the larger becomes the smaller)
+        {"|one two", "cxiwwcxiwu", "one |two"},
+        // Arguments: ia the one the cursor is in, aa with its comma.
+        {"f(a, b|b, c)", "dia", "f(a, |, c)"},
+        {"f(a, b|b, c)", "daa", "f(a, |c)"},
+        {"f(a, bb, |c)", "daa", "f(a, bb|)"},
+        {"f(|a, bb, c)", "daa", "f(|bb, c)"},
+        {"f(|only)", "daa", "f(|)"},
+        {"f(a, g(x, |y), c)", "dia", "f(a, g(x, |), c)"},
+        {"f(a, g(x, |y), c)", "d2ia", "f(a, |, c)"},
+        {"f(a, \"x|, y\", c)", "daa", "f(a, |c)"},
+        {"f(a|, b)", "daa", "f(a|)"},  // (on a comma: the one after it)
+        {"f(a, [1, 2], |c)", "daa", "f(a, [1, 2]|)"},
+        {"f(\n  a,\n  |b\n)", "daa", "f(\n  |a\n)"},
+        {"f(a, b|)", "cia<Esc>", "f(a,| )"},
+        {"f(|a, b)", "via<Esc>", "f(|a, b)"},
+        {"{ x|, y }", "dia", "{ x|, y }"},
         // Moving.
         {"|one two three", "w", "one |two three"},
         {"|one two three", "2w", "one two |three"},
@@ -6031,9 +6097,8 @@ void vim_test() {
         {"|a", "3ox<Esc>u", "|a"},
         // Visual mode: the keys for whole lines, and the rest.
         {"one\nt|wo\nthree", "vD", "one\nt|hree"},
-        {"one\nt|wo\nthree", "vjX", "o|ne"},
+        {"one\nt|wo\nthree", "vjD", "o|ne"},  // (X and S in Visual mode are exchange's and surround's, below)
         {"one\nt|wo\nthree", "vYp", "one\ntwo\n|two\nthree"},
-        {"a\n  b|c\nd", "vSx<Esc>", "a\n  |x\nd"},
         {"a\n  b|c\nd", "vRx<Esc>", "a\n  |x\nd"},
         {"a\nb|c d\ne", "vCx<Esc>", "a\n|x\ne"},
         {"ab|c\ndef", "vjIX<Esc>", "|Xabc\ndef"},
@@ -6187,7 +6252,6 @@ void vim_test() {
         {"|a a\na a", ":s/a/b/g<CR>j:&&<CR>", "b b\n|b b"},
         {"|abc", ":s/\\(/x/<CR>", "|abc"},
         {"|ab\nab\nab", ":%s/b\\n/-/<CR>", "|a-a-ab"},
-        {"|1\n1\n1", "qa<C-a>jqQ", "2\n2\n|1"},
         {"|ab", "ylgp", "aa|b"},
         {"|a\nb", "yygp", "a\na\n|b"},
         {"a\n|b", "yygP", "a\nb\n|b"},
@@ -6254,7 +6318,6 @@ void vim_test() {
         {"a\n|b\nc", "2]<Space>", "a\n|b\n\n\nc"},
         {"a\n|b", "]<Space>.", "a\n|b\n\n"},
         {"|1\n1\n1\n1", "qa<C-a>qjVj@a", "2\n2\n|2\n1"},
-        {"|1\n1\n1\n1", "qa<C-a>qjVjQ", "2\n2\n|2\n1"},
         {"|ab\ncd\nef", "qaAx<Esc>quggVG@a", "abx\ncdx\nef|x"},
         // <C-u> and <C-w> in Insert mode are an undo step of their own from there on (undone, the cursor goes back to where it was then, as in Neovim).
         {"|x", "ifoo <C-u>bar<Esc>u", "foo |x"},
@@ -6403,6 +6466,81 @@ void vim_test() {
         {"a1\nb2\n  c|3\nd4\ne5\nf6\ng7\n(h8)", "d50%", "a1\nb2\ne|5\nf6\ng7\n(h8)"},
         {"a1\nb2\n  c|3\nd4\ne5\nf6\ng7\n(h8)", "V25%d", "a1\nd|4\ne5\nf6\ng7\n(h8)"},
         {"a1\nb2\n  c|3\nd4\ne5\nf6\ng7\n(h8)", "50%<C-o>", "a1\nb2\n  c|3\nd4\ne5\nf6\ng7\n(h8)"},
+        // Ex: "|" between commands; a range's offsets, marks and patterns.
+        {"|a b\nc d", ":s/a/x/|s/b/y/<CR>", "|x y\nc d"},
+        {"|a\nb\nc", ":2d|1d<CR>", "|c"},
+        {"|a\nb\nc", ":s/q/x/|2d<CR>", "|a\nb\nc"},
+        {"|a b", R"(:s/a\|b/x/g<CR>)", "|x x"},
+        {"|a\nb\nc\nd\ne", ":.+1,$-1d<CR>", "a\n|e"},
+        {"|a\nb\nc\nd\ne", ":+2d<CR>", "a\nb\n|d\ne"},
+        {"a\nb\nc\nd\n|e", ":-3,-2d<CR>", "a\n|d\ne"},
+        {"|a\nb\nc\nd\ne", ":/c/d<CR>", "a\nb\n|d\ne"},
+        {"|a\nb\nc\nd\ne", ":/b/,/d/d<CR>", "a\n|e"},
+        {"a\nb\nc\nd\n|e", ":?b?d<CR>", "a\n|c\nd\ne"},
+        {"|a\nb\nc\nd\ne", ":/b/+1d<CR>", "a\nb\n|d\ne"},
+        {"|a\nb\nc\nd\ne", ":2;+1d<CR>", "a\n|d\ne"},
+        {"a\n|b\nc\nd\ne", "mxjj:'x,.d<CR>", "a\n|e"},
+        {"|a\nb\nc", ":3<CR>:-1<CR>", "a\n|b\nc"},
+        {"|a\nb\nc", ":2d x<CR>\"xp", "a\nc\n|b"},
+        {"|a\nb\nc\nd", ":d 2<CR>", "|c\nd"},
+        {"|a\nb\nc", ":2ka<CR>G'add", "a\n|c"},
+        {"|x\ny", ":>><CR>", "        |x\ny"},
+        // :g, :v, :normal.
+        {"|a1\nb\na2\nc", ":g/a/d<CR>", "b\n|c"},
+        {"|a1\nb\na2\nc", ":v/a/d<CR>", "a1\n|a2"},
+        {"|a1\nb\na2\nc", ":g!/a/d<CR>", "a1\n|a2"},
+        {"|a\na\nb", ":g/a/s/a/x/<CR>", "x\n|x\nb"},
+        {"|a\nb\na", ":g/a/normal Ax<CR>", "ax\nb\na|x"},
+        {"|a\nb\nc", ":g/^/m0<CR>", "|c\nb\na"},
+        {"|a\nb\nc", ":g/./t.<CR>", "a\na\nb\nb\nc\n|c"},
+        {"|a\nb\nc", ":%norm Ax<CR>", "ax\nbx\nc|x"},
+        {"|a\nb\nc", ":2,3normal! I- <CR>", "a\n- b\n-| c"},
+        {"a |b", ":normal x<CR>", "a| "},
+        {"|a\nb\nc", ":normal dd<CR>u", "|a\nb\nc"},
+        {"|a\nb\na", ":g/a/d<CR>u", "|a\nb\na"},
+        {"|ab\nab", ":g/a/normal ddp<CR>", "ab\n|ab"},
+        {"|x\na\nx\na", ":g/x/+1d<CR>", "x\n|x"},
+        {"|foo\nbar\nfoo", ":g/foo/s//X/<CR>", "X\nbar\n|X"},
+        // :m, :t, :co.
+        {"|a\nb\nc", ":m$<CR>", "b\nc\n|a"},
+        {"a\nb\n|c", ":m0<CR>", "|c\na\nb"},
+        {"|a\nb\nc\nd", ":1,2m3<CR>", "c\na\n|b\nd"},
+        {"a\nb\nc\n|d", ":3,4m1<CR>", "a\nc\n|d\nb"},
+        {"|a\nb\nc", ":m+1<CR>", "b\n|a\nc"},
+        {"a\n|b\nc", ":m-2<CR>", "|b\na\nc"},
+        {"|a\nb\nc", ":1,2m1<CR>", "|a\nb\nc"},  // (E134)
+        {"|a\nb", ":t.<CR>", "a\n|a\nb"},
+        {"|a\nb", ":t$<CR>", "a\nb\n|a"},
+        {"a\n|b", ":co0<CR>", "|b\na\nb"},
+        {"|a\nb\nc", ":1,2t$<CR>", "a\nb\nc\na\n|b"},
+        // :sort.
+        {"|c\na\nb", ":sort<CR>", "|a\nb\nc"},
+        {"|c\na\nb", ":sort!<CR>", "|c\nb\na"},
+        {"|b\nB\na\nA", ":sort i<CR>", "|a\nA\nb\nB"},
+        {"|x10\nx9\nx-2\nnone", ":sort n<CR>", "|none\nx-2\nx9\nx10"},
+        {"|b\na\nb\na", ":sort u<CR>", "|a\nb"},
+        {"|0x1f\n0xa\n3", ":sort x<CR>", "|3\n0xa\n0x1f"},
+        {"|a 3\nb 1\nc 2", R"(:sort /\a /<CR>)", "|b 1\nc 2\na 3"},
+        {"|a3 x\nb1 y\nc2 z", R"(:sort /\d/ r<CR>)", "|b1 y\nc2 z\na3 x"},
+        {"z\n|c\na\nb\ny", ":2,4sort<CR>", "z\n|a\nb\nc\ny"},
+        {"|1.5\n1.25\n-3", ":sort f<CR>", "|-3\n1.25\n1.5"},
+        // :j, :p, ranges that cannot be.
+        {"|a\nb\nc", ":j<CR>", "a| b\nc"},
+        {"|a\nb\nc", ":1,3j<CR>", "a b| c"},
+        {"|a\nb\nc", ":/zzz/d<CR>", "|a\nb\nc"},
+        {"|a\nb\nc", ":'zd<CR>", "|a\nb\nc"},
+        {"|a\nb\nc", ":2,3m2<CR>", "|a\nb\nc"},
+        // smartcase stays off unless asked (Vim's own default): see below.
+        // An operator and then a key that is no motion: the operator is given up, and the next key is a command of its own.
+        {"|abc", "dqx", "|bc"},
+        {"|abc", "d@x", "|bc"},
+        {"|abc", "dKx", "|bc"},
+        {"|abc", "g~Qx", "|bc"},
+        {"|abc", "d<C-x>x", "|bc"},
+        {"|abc", "dzx", "|bc"},
+        {"|abc", "\"adZx", "|bc"},
+        // The ! operator opens the command line with the lines' range.
+        {"|b\na\nc", "!j<Esc>", "|b\na\nc"},
     };
     int wrong = 0;
     for (const Case& c : cases) {
@@ -6442,6 +6580,8 @@ void vim_test() {
             {"a\r\n|b", "yyp", "a\r\nb\r\n|b"},
             {"|a\r\nb", "yjGp", "a\r\nb\r\n|a\r\nb"},
             {"|ab\r\ncd", "<C-v>jlyjp", "ab\r\nc|abd\r\n cd"},
+            {"|a\r\nb", ":m$<CR>", "b\r\n|a"},
+            {"|a\r\nb\r\nc", ":sort!<CR>", "|c\r\nb\r\na"},
             {"|a b\r\nc", ":s/ /\\r/<CR>", "|a\r\nb\r\nc"},
             {"|a b\r\nc d", ":%s/ /\\r/c<CR>yy", "a\r\nb\r\n|c\r\nd"},
             {"|a\r\nb\r\nc", "\"ayw\"Ayy\"ap", "a\r\n|a\r\na\r\nb\r\nc"},
@@ -7269,6 +7409,124 @@ void vim_test() {
         check(vim.mode() == Vim::kVisual && lo == 0 && hi == 6 && ed.cursor() == 5 && !ed.has_selection(), "a dragged selection becomes Visual mode");
         vim.keys(ed, "d");
         check(ed.buf.text(0, 3) == "one", "and can be operated on");
+    }
+    // af if ac ic and ]m [m ]M [M: by the definitions the syntax tree has.
+    {
+        auto run = [](const char* text, u64 at, const char* keys, std::vector<Vim::Scope> scopes) {
+            Editor ed;
+            ed.insert(text);
+            ed.move_to(at, false);
+            Vim vim;
+            vim.resume(ed);
+            ed.watch = &vim;
+            vim.scopes = [scopes](std::vector<Vim::Scope>* out) { *out = scopes; };
+            vim.keys(ed, keys);
+            return std::pair{ed.buf.text(0, ed.buf.size()), ed.cursor()};
+        };
+        // class A {\n  void f(int x) {\n    a;\n    b;\n  }\n  int g() { return 1; }\n};\nint h;\n
+        const char* c = "class A {\n  void f(int x) {\n    a;\n    b;\n  }\n  int g() { return 1; }\n};\nint h;\n";
+        const std::string_view cv = c;
+        const u64 f0 = cv.find("void"), f1 = cv.find("  }\n") + 3, g0 = cv.find("int g"), g1 = cv.find("1; }") + 4, a0 = 0, a1 = cv.find("};") + 2;
+        const std::vector<Vim::Scope> sc{{a0, a1, 6, 5}, {f0, f1, f0 + 5, 6}, {g0, g1, g0 + 4, 6}};
+        const u64 in_f = cv.find("b;");
+        check(run(c, in_f, "daf", sc).first == "class A {\n  int g() { return 1; }\n};\nint h;\n", "daf: the function's lines");
+        check(run(c, in_f, "dif", sc).first == "class A {\n  void f(int x) {\n  }\n  int g() { return 1; }\n};\nint h;\n", "dif: its body's lines");
+        check(run(c, cv.find("return"), "dif", sc).first == "class A {\n  void f(int x) {\n    a;\n    b;\n  }\n  int g() {  }\n};\nint h;\n", "dif: a body on its header's line");
+        check(run(c, in_f, "dic", sc).first == "class A {\n};\nint h;\n", "dic: the class's body");
+        check(run(c, in_f, "dac", sc).first == "int h;\n", "dac: all of it");
+        check(run(c, 0, "]m", sc).second == f0, "]m: to where the next function starts");
+        check(run(c, 0, "2]m", sc).second == g0, "2]m");
+        check(run(c, in_f, "[m", sc).second == f0, "[m: back to where this one starts");
+        check(run(c, in_f, "]M", sc).second == f1 - 1, "]M: to where it ends");
+        check(run(c, cv.find("class"), "daf", sc).first == "class A {\n  int g() { return 1; }\n};\nint h;\n", "daf outside any: the next one");
+        check(run(c, cv.find("int h"), "daf", {}).first == c, "daf with no tree: nothing");
+        // Python: no braces, the lines under the header.
+        const char* py = "def f(x):\n    a = 1\n    return a\n\nz = 2\n";
+        const std::string_view pv = py;
+        const std::vector<Vim::Scope> ps{{0, pv.find("return a") + 8, 4, 12}};
+        check(run(py, pv.find("a = 1"), "dif", ps).first == "def f(x):\n\nz = 2\n", "dif: Python's body");
+        check(run(py, pv.find("a = 1"), "daf", ps).first == "\nz = 2\n", "daf: Python's def");
+        const char* lua = "function f(x)\n  a()\nend\n";
+        const std::vector<Vim::Scope> ls{{0, std::string_view(lua).find("end") + 3, 9, 12}};
+        check(run(lua, 16, "dif", ls).first == "function f(x)\nend\n", "dif: Lua's body, its end left");
+    }
+    // =: lines as far in as the language's rules put them.
+    {
+        static const IndentRules kC{.brackets = true};
+        static const IndentRules kPy{.brackets = true, .colon = true, .closers = "else elif except finally", .enders = "return pass raise break continue"};
+        auto run = [](const IndentRules* rules, const char* text, const char* keys) {
+            Editor ed;
+            ed.insert(text);
+            ed.move_to(0, false);
+            Vim vim;
+            vim.resume(ed);
+            ed.watch = &vim;
+            vim.indent_rules = rules;
+            vim.comment_left = "// ";
+            vim.keys(ed, keys);
+            return std::pair{ed.buf.text(0, ed.buf.size()), vim.take()};
+        };
+        check(run(&kC, "f() {\nx;\n      if (a) {\n   y;\n }\n  \n}\n", "=G").first == "f() {\n    x;\n    if (a) {\n        y;\n    }\n\n}\n", "=G: every line by the rules");
+        check(run(&kC, "f() {\nx;\ny;\n}\n", "j==").first == "f() {\n    x;\ny;\n}\n", "==: the one line");
+        check(run(&kC, "f() {\nx;\ny;\n}\n", "jVj=").first == "f() {\n    x;\n    y;\n}\n", "Visual =");
+        check(run(&kC, "f() {\nx; // {\ny;\n}\n", "=G").first == "f() {\n    x; // {\n    y;\n}\n", "=: a comment's bracket opens nothing");
+        check(run(&kC, "f() {\nx;\ny;\n}\n", "=Gu").first == "f() {\nx;\ny;\n}\n", "=: undone at once");
+        check(run(&kPy, "def f():\nx = 1\nif x:\ny\nz\nreturn\n", "=G").first == "def f():\n    x = 1\n    if x:\n        y\n        z\n        return\n", "=: Python, a level in after a colon");
+        check(run(&kPy, "def f():\n    if x:\n        return\nz\n", "=G").first == "def f():\n    if x:\n        return\nz\n", "=: Python, a line out further than after a return stays");
+        check(run(&kPy, "if x:\n    y\n    else:\n    z\n", "=G").first == "if x:\n    y\nelse:\n    z\n", "=: Python, else a level out");
+        auto [text, reqs] = run(nullptr, "a\nb\nc\n", "=j");
+        check(text == "a\nb\nc\n" && reqs.size() == 1 && reqs[0].kind == VimRequest::kFormat && reqs[0].line0 == 0 && reqs[0].line1 == 1, "=: without rules, the server formats the lines");
+    }
+    // 'ignorecase' and 'smartcase': a search typed in lower case finds either; one with a capital, that case.
+    {
+        Editor ed;
+        ed.insert("Foo foo FOO\n");
+        ed.move_to(0, false);
+        Vim vim;
+        vim.resume(ed);
+        ed.watch = &vim;
+        vim.ignore_case = vim.smart_case = true;
+        vim.keys(ed, "/FOO<CR>");
+        check(ed.cursor() == 8, "smartcase: a capital makes the case count");
+        vim.keys(ed, "0/foo<CR>n");
+        check(ed.cursor() == 8, "smartcase: none, and either case is found");
+        vim.keys(ed, "0/Foo<CR>");
+        check(ed.cursor() == 0, "smartcase: only that case (round to the one at the start)");
+        vim.smart_case = false;
+        vim.keys(ed, "0/FOO<CR>");
+        check(ed.cursor() == 4, "ignorecase alone: capitals or not");
+        vim.keys(ed, "0/FOO\\C<CR>");
+        check(ed.cursor() == 8, "\\C still decides");
+        vim.ignore_case = false;
+        vim.keys(ed, "0/foo\\c<CR>n");
+        check(ed.cursor() == 8, "\\c too");
+        vim.ignore_case = vim.smart_case = true;
+        vim.keys(ed, ":s/foo/x/g<CR>");
+        check(ed.buf.text(0, ed.buf.size()) == "x x x\n", ":s by the same rules");
+        vim.keys(ed, "u:s/Foo/x/g<CR>");
+        check(ed.buf.text(0, ed.buf.size()) == "x foo FOO\n", ":s with a capital");
+        vim.keys(ed, "u0*");
+        check(ed.cursor() == 4, "* with ignorecase (and smartcase does not apply to it)");
+    }
+    // Ctrl-^ and :e #: the file shown before, asked of the application.
+    {
+        Editor ed;
+        ed.insert("x\n");
+        Vim vim;
+        vim.resume(ed);
+        vim.keys(ed, "<C-^>3<C-6>:e #<CR>:b#<CR>");
+        std::vector<VimRequest> asked = vim.take();
+        check(asked.size() == 4 && asked[0].kind == VimRequest::kAlternate && asked[0].n == 0 && asked[1].kind == VimRequest::kAlternate && asked[1].n == 3 &&
+                  asked[2].kind == VimRequest::kAlternate && asked[3].kind == VimRequest::kAlternate,
+              "<C-^>, :e # and :b# ask for the file before");
+        vim.keys(ed, ":w|noh<CR>");
+        asked = vim.take();
+        check(asked.size() == 2 && asked[0].kind == VimRequest::kSave && asked[0].arg.empty() && asked[1].kind == VimRequest::kNoHighlight, ":w|noh: two commands");
+        vim.keys(ed, ":2,3!sort -r<CR>:!ls<CR>:w !wc<CR>:r !date<CR>");
+        asked = vim.take();
+        check(asked.size() == 4 && asked[0].kind == VimRequest::kShell && asked[0].arg == "sort -r" && asked[0].ranged && asked[1].kind == VimRequest::kShell &&
+                  asked[1].arg == "ls" && !asked[1].ranged && asked[2].n == 1 && asked[2].name == "x\n" && asked[3].n == 2 && asked[3].arg == "date",
+              ":! with and without lines, :w !, :r !");
     }
     // Searching a text bigger than one window of the scan, both ways and around the ends.
     {
@@ -8205,55 +8463,62 @@ int main(int argc, char** argv) {
     if (!mkdtemp(scratch.data())) fail("a scratch folder", 0, 0);
     setenv("TMPDIR", scratch.c_str(), 1);
 #endif
-    for (int s = 1; s <= seeds; ++s) run(static_cast<u64>(s), steps);
-    for (int s = 1; s <= seeds; ++s) run_editor(static_cast<u64>(s), steps);
-    truncated_file_test();
-    config_test();
-    view_test(seeds);
-    atlas_test();
-    long_line_test();
-    vim_test();
-    carets_test(seeds);
-    timeline_test();
-    snippets_test();
-    asm_test();
-    notebook_test();
-    notebook_view_test();
-    notebook_bounds_test();
-    notebook_kept_test();
-    markdown_test();
-    notebook_match_test(seeds * 10);
-    history_test();
-    wrap_test();
-    find_test();
-    folds_test();
-    tests_test();
-    script_test();
-    term_test(seeds);
-    profile_test();
-    dap_test();
-    remote_test();
-    git_test(seeds);
-    tree_test();
-    instance_test();
-    json_test();
-    parsers_test(seeds);
-    lsp_test();
-    styles_test();
-    edge_test();
-    box_test();
-    fit_test();
-    match_test();
-    read_problems_test();
-    wave_test(seeds);
-    ila_csv_test(seeds);
-    highlights_test();
-    syntax_test();
-    raster_test();
-    diagram_test();
-    sequence_test();
-    plans_test();
-    elf_test(seeds);
+    // BLIT_FUZZ_ONLY="vim_test carets_test": only those (while working on them).
+    const char* only_env = std::getenv("BLIT_FUZZ_ONLY");
+    auto only = [&](std::string_view name) {
+        if (!only_env || !*only_env) return true;
+        const std::string list = std::string(" ") + only_env + " ";
+        return list.find(" " + std::string(name) + " ") != std::string::npos;
+    };
+    if (only("run")) for (int s = 1; s <= seeds; ++s) run(static_cast<u64>(s), steps);
+    if (only("run_editor")) for (int s = 1; s <= seeds; ++s) run_editor(static_cast<u64>(s), steps);
+    if (only("truncated_file_test")) truncated_file_test();
+    if (only("config_test")) config_test();
+    if (only("view_test")) view_test(seeds);
+    if (only("atlas_test")) atlas_test();
+    if (only("long_line_test")) long_line_test();
+    if (only("vim_test")) vim_test();
+    if (only("carets_test")) carets_test(seeds);
+    if (only("timeline_test")) timeline_test();
+    if (only("snippets_test")) snippets_test();
+    if (only("asm_test")) asm_test();
+    if (only("notebook_test")) notebook_test();
+    if (only("notebook_view_test")) notebook_view_test();
+    if (only("notebook_bounds_test")) notebook_bounds_test();
+    if (only("notebook_kept_test")) notebook_kept_test();
+    if (only("markdown_test")) markdown_test();
+    if (only("notebook_match_test")) notebook_match_test(seeds * 10);
+    if (only("history_test")) history_test();
+    if (only("wrap_test")) wrap_test();
+    if (only("find_test")) find_test();
+    if (only("folds_test")) folds_test();
+    if (only("tests_test")) tests_test();
+    if (only("script_test")) script_test();
+    if (only("term_test")) term_test(seeds);
+    if (only("profile_test")) profile_test();
+    if (only("dap_test")) dap_test();
+    if (only("remote_test")) remote_test();
+    if (only("git_test")) git_test(seeds);
+    if (only("tree_test")) tree_test();
+    if (only("instance_test")) instance_test();
+    if (only("json_test")) json_test();
+    if (only("parsers_test")) parsers_test(seeds);
+    if (only("lsp_test")) lsp_test();
+    if (only("styles_test")) styles_test();
+    if (only("edge_test")) edge_test();
+    if (only("box_test")) box_test();
+    if (only("fit_test")) fit_test();
+    if (only("match_test")) match_test();
+    if (only("read_problems_test")) read_problems_test();
+    if (only("wave_test")) wave_test(seeds);
+    if (only("ila_csv_test")) ila_csv_test(seeds);
+    if (only("highlights_test")) highlights_test();
+    if (only("syntax_test")) syntax_test();
+    if (only("raster_test")) raster_test();
+    if (only("diagram_test")) diagram_test();
+    if (only("sequence_test")) sequence_test();
+    if (only("plans_test")) plans_test();
+    if (only("elf_test")) elf_test(seeds);
 #if !defined(_WIN32)
     std::system(("rm -rf '" + scratch + "'").c_str());
 #endif

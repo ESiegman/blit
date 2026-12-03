@@ -173,6 +173,10 @@ struct Config {
     bool start_screen = true;   // started with no file: the start screen (what to do first, what was opened lately)
     bool restore = true;        // a project folder opened again: its tabs, splits, cursors and side panel as they were left
     bool modal = true;          // Vim's modes and keys; false: an editor where typing types
+    // Vim's 'ignorecase' and 'smartcase' for / ? :s :g (\c and \C in a pattern still decide).
+    bool ignore_case = false, smart_case = false;
+    bool whitespace = false;    // spaces and tabs drawn as faint marks (Vim's 'list')
+    u32 ruler = 0;              // a faint line down after this column (Vim's 'colorcolumn'); 0: none
 
     // [syntax]
     bool syntax = true;         // highlight with tree-sitter when a grammar is installed

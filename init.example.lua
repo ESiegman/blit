@@ -198,6 +198,10 @@
 -- blit.opt.editor.indent_guides = true  -- a coloured line down each level of indentation
 -- blit.opt.editor.indent_width = 0      -- columns per level for those lines; 0 = worked out from each file
 -- blit.opt.editor.scrolloff = 0         -- lines kept in view above and below the cursor (a jump's place is a third of the way down)
+-- blit.opt.editor.ignore_case = false  -- Vim's / ? :s :g find either case (Vim's ignorecase; \c and \C in a pattern still decide)
+-- blit.opt.editor.smart_case = false   -- and with it, a pattern with a capital in it finds only that case (Vim's smartcase)
+-- blit.opt.editor.whitespace = false   -- spaces and tabs drawn as faint dots and arrows (Vim's list)
+-- blit.opt.editor.ruler = 0            -- a faint line down after this column, 80 or 100 (Vim's colorcolumn); 0 = none
 
 ---------------------------------------------------------------- scrolling
 -- blit.opt.scroll.lines = 3         -- lines per mouse wheel notch

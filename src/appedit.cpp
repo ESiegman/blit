@@ -303,9 +303,17 @@ void App::closer_out(u64 line) { indent_closer(*vim_.indent_rules, pane_->doc->e
 void App::caret_marks(FrameDesc& fd) {
     if (focus_view_ >= fd.view_count) return;
     const Editor& ed = pane_->doc->ed;
-    if (!ed.multi()) return;
+    const u64 placed = cfg_.modal ? vim_.placed() : ~0ull;  // (a cursor Q put where the primary still is)
+    if (!ed.multi() && placed == ~0ull) return;
     GridSpec& g = fd.views[focus_view_].grid;
     caret_decos_.assign(g.decos.begin(), g.decos.end());
+    if (placed != ~0ull && placed <= ed.buf.size()) {
+        const u64 line = ed.buf.line_of(placed);
+        if (line >= g.top_line && line < g.bottom()) {
+            const u32 col = ed.col_between(ed.buf.line_start(line), placed);
+            caret_decos_.push_back({line, col, col + 1, kDecoCaret});
+        }
+    }
     const Buffer& b = ed.buf;
     const bool visual = cfg_.modal && vim_.visual();
     for (const Editor::Caret& c : ed.carets()) {
@@ -330,15 +338,18 @@ void App::caret_marks(FrameDesc& fd) {
 
 // Cmd+D: the word at the cursor selected; then, each time, the next place
 // the selection's text is found (after the last caret, round past the end)
-// gets a caret of its own, selected, the view going to it. (every: all of
-// them at once.)
-void App::caret_add_match(bool every) {
+// gets a caret of its own, selected, the view going to it. A word taken
+// from the cursor so is looked for as a whole word. (every: all of them at
+// once; skip: the next instead of the one the primary has, which goes.)
+void App::caret_add_match(bool every, bool skip) {
     Doc& d = *pane_->doc;
     Editor& ed = d.ed;
     if (cfg_.modal) vim_attach();  // (first: taken up, Vim puts the selection away)
     if (cfg_.modal && vim_.visual()) carets_from_visual();  // (Visual mode's selections, as the editor's)
     if (!ed.has_selection()) {
         ed.select_word(ed.cursor());
+        caret_word_ = ed.selection_text();
+        caret_history_.clear();
         if (!every) {
             if (cfg_.modal) carets_to_visual();
             scroll_to_cursor();
@@ -348,26 +359,179 @@ void App::caret_add_match(bool every) {
     }
     const std::string what = ed.selection_text();
     if (what.empty()) return;
+    const bool whole = what == caret_word_;
     const std::string text = ed.buf.text(0, ed.buf.size());
+    auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || static_cast<unsigned char>(c) >= 0x80; };
+    auto fits = [&](size_t at) {
+        if (!whole) return true;
+        return (at == 0 || !word_char(text[at - 1])) && (at + what.size() >= text.size() || !word_char(text[at + what.size()]));
+    };
+    auto next = [&](size_t from) {
+        size_t at = text.find(what, from);
+        while (at != std::string::npos && !fits(at)) at = text.find(what, at + 1);
+        return at;
+    };
     auto taken = [&](u64 at) {
         for (const Editor::Caret& c : ed.all_carets())
             if (std::min(c.cursor, c.anchor) == at) return true;
         return false;
     };
     if (every) {
-        for (size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + what.size()))
+        for (size_t at = next(0); at != std::string::npos; at = next(at + what.size()))
             if (!taken(at)) ed.add_caret({at + what.size(), at, ~0u});
     } else {
         u64 last = 0;
         for (const Editor::Caret& c : ed.all_carets()) last = std::max(last, std::max(c.cursor, c.anchor));
-        size_t at = text.find(what, last);
-        if (at == std::string::npos || taken(at)) at = text.find(what);
-        while (at != std::string::npos && taken(at)) at = text.find(what, at + 1);
-        if (at == std::string::npos) return notify("No more of it to find");
-        ed.add_primary({at + what.size(), at, ~0u});
+        size_t at = next(last);
+        if (at == std::string::npos || taken(at)) at = next(0);
+        while (at != std::string::npos && taken(at)) at = next(at + 1);
+        if (at == std::string::npos) {
+            if (cfg_.modal) carets_to_visual();
+            return notify("No more of it to find");
+        }
+        if (skip) {
+            ed.set_caret({at + what.size(), at, ~0u});
+        } else {
+            caret_history_.push_back(ed.caret());
+            ed.add_primary({at + what.size(), at, ~0u});
+        }
     }
     if (cfg_.modal) carets_to_visual();  // (selected carets are Visual mode's to go on with)
     scroll_to_cursor();
+    dirty_ = true;
+}
+
+// Cmd+U: the caret Cmd+D added last goes, the one before it the primary again.
+void App::caret_pop() {
+    Editor& ed = pane_->doc->ed;
+    if (cfg_.modal) vim_attach();
+    if (!ed.multi()) return;
+    const bool visual = cfg_.modal && vim_.visual();
+    if (visual) carets_from_visual();
+    Editor::Caret back;
+    bool found = false;
+    while (!caret_history_.empty() && !found) {
+        back = caret_history_.back();
+        caret_history_.pop_back();
+        for (const Editor::Caret& c : ed.carets())
+            if (std::min(c.cursor, c.anchor) == std::min(back.cursor, back.anchor)) {
+                back = c;
+                found = true;
+            }
+    }
+    if (!found) back = ed.carets().back();  // (none kept: the last of the others)
+    std::vector<Editor::Caret> keep;
+    for (const Editor::Caret& c : ed.carets())
+        if (c.cursor != back.cursor || c.anchor != back.anchor) keep.push_back(c);
+    ed.clear_carets();
+    ed.set_caret(back);
+    ed.add_carets(keep);
+    if (visual) carets_to_visual();
+    scroll_to_cursor();
+    dirty_ = true;
+}
+
+// A caret at the end of each line what is selected is on (the primary on
+// the last), each selection's lines alike; with Vim on each line's last
+// character, in Normal mode.
+void App::carets_per_line() {
+    Editor& ed = pane_->doc->ed;
+    if (cfg_.modal) vim_attach();
+    if (cfg_.modal && vim_.visual()) carets_from_visual();
+    std::vector<Editor::Caret> made;
+    for (const Editor::Caret& c : ed.all_carets()) {
+        const u64 lo = std::min(c.cursor, c.anchor), hi = std::max(c.cursor, c.anchor);
+        const u64 l0 = ed.buf.line_of(lo);
+        u64 l1 = ed.buf.line_of(hi);
+        if (hi > lo && l1 > l0 && hi == ed.buf.line_start(l1)) --l1;  // (up to the start of a line: not that one)
+        for (u64 l = l0; l <= l1; ++l) {
+            u64 at = ed.line_end(l);
+            if (cfg_.modal && at > ed.buf.line_start(l)) at = ed.prev_char(at);
+            made.push_back({at, at, ~0u});
+        }
+    }
+    if (made.empty()) return;
+    ed.clear_carets();
+    ed.set_caret(made.back());
+    made.pop_back();
+    ed.add_carets(made);
+    if (cfg_.modal) vim_after(Vim::kHandled);
+    dirty_ = true;
+}
+
+// The matches of a pattern (Vim's kind, as :s takes) in each selection,
+// each selected with a caret of its own; split: the text between them.
+void App::carets_by_pattern(bool split) {
+    if (cfg_.modal) vim_attach();
+    if (cfg_.modal && vim_.visual()) carets_from_visual();
+    Editor& ed = pane_->doc->ed;
+    if (!ed.has_selection() && !ed.multi()) return notify("Select the text to look in first");
+    find_choose(kFindInput, split ? "Split by" : "Select", "", [this, split](const std::string& typed) {
+        if (typed.empty() || !pane_ || !pane_->doc) return;
+        Editor& e = pane_->doc->ed;
+        const Vim::Pattern p = Vim::parse_pattern(typed);
+        if (!p.error.empty()) return notify(p.error);
+        std::vector<Editor::Caret> made;
+        for (const Editor::Caret& c : e.all_carets()) {
+            const u64 lo = std::min(c.cursor, c.anchor), hi = std::max(c.cursor, c.anchor);
+            u64 from = lo;
+            Vim::each_whole(e.buf, p, lo, hi, false, [&](const RegexMatch& m) {
+                if (m.end > hi) return false;
+                if (split) {
+                    if (m.start > from) made.push_back({m.start, from, ~0u});
+                    from = m.end;
+                } else if (m.end > m.start) {
+                    made.push_back({m.end, m.start, ~0u});
+                }
+                return true;
+            });
+            if (split && hi > from) made.push_back({hi, from, ~0u});
+        }
+        if (made.empty()) return notify(split ? "Nothing left between its matches" : "No match in what is selected");
+        e.clear_carets();
+        e.set_caret(made.back());
+        made.pop_back();
+        e.add_carets(made);
+        if (cfg_.modal) carets_to_visual();
+        dirty_ = true;
+    });
+}
+
+// Blanks before each line's first caret until every one is in the column
+// of the one furthest right (the other carets on a line move with it).
+void App::carets_align() {
+    if (cfg_.modal) vim_attach();
+    Editor& ed = pane_->doc->ed;
+    if (!ed.multi()) return;
+    std::vector<std::pair<u64, u32>> firsts;  // (each line's first caret: where, and its column)
+    u32 most = 0;
+    for (const Editor::Caret& c : ed.all_carets()) {
+        const u64 at = std::min(c.cursor, c.anchor), line = ed.buf.line_of(at);
+        if (!firsts.empty() && ed.buf.line_of(firsts.back().first) == line) continue;
+        const u32 col = ed.col_between(ed.buf.line_start(line), at);
+        firsts.push_back({at, col});
+        most = std::max(most, col);
+    }
+    // (Each caret after the blanks put in before it: worked out here, the
+    // edits' own moving of carets at the very place being either way.)
+    size_t primary = 0;
+    std::vector<Editor::Caret> all = ed.all_carets(&primary);
+    auto moved = [&](u64 at) {
+        u64 by = 0;
+        for (const auto& [where, col] : firsts)
+            if (where <= at) by += most - col;
+        return at + by;
+    };
+    for (Editor::Caret& c : all) c.cursor = moved(c.cursor), c.anchor = moved(c.anchor);
+    ed.begin_group();
+    for (size_t i = firsts.size(); i-- > 0;)
+        if (firsts[i].second < most) ed.replace(firsts[i].first, firsts[i].first, std::string(most - firsts[i].second, ' '));
+    ed.end_group();
+    ed.clear_carets();
+    ed.set_caret(all[primary]);
+    all.erase(all.begin() + static_cast<std::ptrdiff_t>(primary));
+    ed.add_carets(all);
+    if (cfg_.modal) vim_after(Vim::kHandled);
     dirty_ = true;
 }
 

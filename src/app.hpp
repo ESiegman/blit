@@ -430,7 +430,13 @@ private:
     std::string snippet_dump();
     u32 vim_feed(const VimKey& v);
     void edit_key(const SDL_KeyboardEvent& k, i64 page);
-    void caret_add_match(bool every);
+    void caret_add_match(bool every, bool skip = false);
+    void caret_pop();               // the caret added last taken back (Cmd+U)
+    void carets_per_line();         // a caret at the end of each line selected
+    void carets_by_pattern(bool split);  // the matches of a pattern in what is selected, each selected (split: what is between them)
+    void carets_align();            // blanks before the carets until they are in one column
+    std::vector<Editor::Caret> caret_history_;  // (each primary before Cmd+D added the next: Cmd+U goes back)
+    std::string caret_word_;        // (the word Cmd+D took from the cursor: what it looks for, as a whole word)
     void caret_add_line(int dir);
     void carets_to_visual();
     void carets_from_visual();
@@ -1193,6 +1199,16 @@ private:
     void vim_mouse();
     int vim_px() const;
     void vim_layout(int w, int h, FrameDesc& fd);
+    // Milestone 13's Ex side (appvim.cpp): <C-^>, :!, the lists.
+    void vim_alternate(i64 n);
+    void vim_shell(const VimRequest& q);
+    void vim_shell_done();  // (Wake::kShell)
+    bool vim_shell_busy() const;
+    bool vim_list(const VimRequest& q);  // :ls :reg :marks :jumps; false: not one of them
+    void vim_float(std::string title, std::vector<std::string> lines);
+    std::string vim_float_dump() const;  // (the tests' floatdump)
+    bool vim_complete(int by);  // Tab (1) or Shift+Tab (-1) on the command line: a command's name, a file's
+    std::vector<std::string> jump_lines() const;  // :jumps (app.cpp)
 
     // The start screen (appstart.cpp), and the files and folders opened lately.
     struct StartUi;

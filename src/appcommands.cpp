@@ -485,12 +485,19 @@ void App::commands_create() {
     own("Break at a function\xE2\x80\xA6", {}, [this] { debug_break_function(); });
     own("Add the next match to the carets", {key(SDLK_D, kP)}, [this] { caret_add_match(false); });
     own("Add carets to every match", {key(SDLK_L, kP | kS)}, [this] { caret_add_match(true); });
+    own("Skip this match for the next", {key(SDLK_D, kP | kA | kS)}, [this] { caret_add_match(false, true); });
+    own("Take back the last caret added", {key(SDLK_U, kP)}, [this] { caret_pop(); });
+    own("Add a caret at the end of each line selected", {key(SDLK_I, kA | kS)}, [this] { carets_per_line(); });
+    own("Select each match of a pattern\xE2\x80\xA6", {}, [this] { carets_by_pattern(false); });
+    own("Split the selection by a pattern\xE2\x80\xA6", {}, [this] { carets_by_pattern(true); });
+    own("Line the carets up", {}, [this] { carets_align(); });
     own("Add a caret on the line above", mac ? std::vector<Chord>{key(SDLK_UP, kC | kS)} : std::vector<Chord>{}, [this] { caret_add_line(-1); });
     own("Add a caret on the line below", mac ? std::vector<Chord>{key(SDLK_DOWN, kC | kS)} : std::vector<Chord>{}, [this] { caret_add_line(1); });
     own("Insert a snippet\xE2\x80\xA6", {}, [this] { snippet_pick(); });
     own("Compare with a profile\xE2\x80\xA6", {}, [this] { prof_compare_pick(); });
     own("Open a profile\xE2\x80\xA6", {}, [this] { prof_open_pick(); });
     own("Leave one caret", {}, [this] {
+        if (cfg_.modal) vim_.end_carets(pane_->doc->ed);
         pane_->doc->ed.clear_carets();
         dirty_ = true;
     });
