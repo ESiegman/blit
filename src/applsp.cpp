@@ -23,6 +23,7 @@
 #include <sys/stat.h>
 
 #include "app.hpp"
+#include "projenv.hpp"
 #include "engine.hpp"
 #include "install.hpp"
 #include "fsio.hpp"
@@ -353,6 +354,7 @@ struct App::Assist {
     // Tabs that no server took, by document and the name it had then: not
     // looked at again until something changes (a server comes or goes).
     std::vector<std::pair<u64, std::string>> tried;
+    bool waiting = false;  // a file waits for its server (its project's environment, or a server there finding its project)
     // Languages (and "@host" there) whose servers were said not to be installed.
     std::set<std::string> said_missing;
     bool notify_set = false;
@@ -506,9 +508,11 @@ void App::lsp_reconcile() {
         if (std::find(a.failed.begin(), a.failed.end(), s.name) == a.failed.end()) {
             here.push_back(s);
             hdl_server_args(&here.back());  // (a Verilog project's file list, for its server)
+            cmake_server_args(&here.back());  // (clangd: the active CMake configuration's commands and compilers)
         }
     lsp_.start_commands(here);
     const double most = static_cast<double>(cfg_.lsp_max_mb) * 1048576.0;
+    a.waiting = false;
     for (Doc* dp : open_docs()) {  // (each once, however many splits show it)
             Doc& d = *dp;
             const bool wanted = server_text(d) && !d.loading && !d.ed.path.empty() && static_cast<double>(d.ed.buf.size()) <= most;
@@ -536,7 +540,10 @@ void App::lsp_reconcile() {
                 if (!remote && (lang == "c" || lang == "cpp" || lang == "cuda")) cdb_check(d.ed.path);  // (clangd without its command: said once)
                 continue;
             }
-            if (wait) continue;
+            if (wait) {
+                a.waiting = true;
+                continue;
+            }
             a.tried.push_back({d.id, d.ed.path});
             // None taken here: none of the language's servers installed, said (another machine's says so itself).
             if (remote || lang.empty() || a.said_missing.contains(lang)) continue;
@@ -561,6 +568,13 @@ void App::start_lsp() {
             post_wake(Wake::kLsp);
         });
         Lsp::set_log_dir(cache_dir() + "/lsp");  // (each server's log: "Show the language server's log")
+        project_env_notify([] { post_wake(Wake::kProjectEnv); });
+        lsp_.set_env_source([](const std::string& dir, std::vector<std::string>* vars) {  // (the project's environment: projenv.hpp)
+            const ProjectEnv e = project_env(dir);
+            if (!e.ready) return false;
+            *vars = e.vars;
+            return true;
+        });
         lsp_.set_python_source([this](const std::string& root) {  // (the project's Python: apppython.cpp)
             const std::optional<PyFound> f = py_known(root);
             return f ? f->exe : std::string();
@@ -3549,7 +3563,7 @@ void App::lens_saved() {
 // reference counts are lensdump's own to wait for.
 bool App::lsp_asking() const {
     const Assist& a = *assist_;
-    return lsp_pending_ || lsp_.asking() || a.uses_due_ns || a.extras_due_ns;
+    return lsp_pending_ || lsp_.asking() || a.uses_due_ns || a.extras_due_ns || a.waiting;
 }
 
 // Counts due to be asked for, or asked for and not yet answered.

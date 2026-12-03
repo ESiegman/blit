@@ -2,12 +2,15 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <functional>
 #include <string_view>
+#include <thread>
 
 #include "json.hpp"
 #include "match.hpp"
 #include "probes.hpp"
+#include "projenv.hpp"
 #include "remote.hpp"
 #include "simrun.hpp"
 
@@ -148,6 +151,19 @@ std::string build_configure(const PresetLists& lists, std::string_view name, int
         }
     return {};
 }
+
+// (A project's presets files read, for the two below.)
+struct PresetFiles {
+    json::Doc docs[2];
+    PresetLists configures;
+    explicit PresetFiles(const std::string& root) {
+        const char* const names[2] = {"CMakePresets.json", "CMakeUserPresets.json"};
+        for (int i = 0; i < 2; ++i) {
+            std::string text;
+            if (fs_read(root + "/" + names[i], &text) && docs[i].parse(text)) configures.push_back(docs[i].root()["configurePresets"]);
+        }
+    }
+};
 
 void cmake(Look& c) {
     if (!c.file("CMakeLists.txt")) return;
@@ -369,6 +385,20 @@ const std::vector<std::string>& build_systems() {
 
 std::string sh_word(std::string_view word) { return sh_quote(word); }
 
+std::vector<std::string> cmake_preset_names(const std::string& root) {
+    const PresetFiles f(root);
+    std::vector<std::string> out;
+    for (const json::Value& list : f.configures)
+        for (const json::Value p : list)
+            if (!p["hidden"].boolean() && !p["name"].str().empty()) out.emplace_back(p["name"].str());
+    return out;
+}
+
+std::string cmake_preset_dir(const std::string& root, std::string_view preset) {
+    const PresetFiles f(root);
+    return preset_dir(f.configures, preset);
+}
+
 std::vector<BuildTask> read_tasks(const std::string& root, std::string* problem) {
     std::vector<BuildTask> out;
     std::string text;
@@ -498,7 +528,17 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
         t.system = "Run";
         t.config = true;
         t.name = std::string(c["name"].str());
-        std::string program(c["program"].str());
+        // ($NAME and ${NAME} in its program, arguments, folder and variables:
+        // the project's environment's (projenv.hpp), then blit's own here;
+        // there, only the project's, the rest left for the shell there.)
+        // (A worker's call: the environment is waited for, as long as a server's start waits.)
+        ProjectEnv penv = project_env(root);
+        for (int waited = 0; !penv.ready && waited < 4000; waited += 50) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            penv = project_env(root);
+        }
+        auto expand = [&](std::string_view v) { return project_env_expand(v, penv.all.empty() ? penv.vars : penv.all, !remote); };
+        std::string program = expand(c["program"].str());
         if (t.name.empty() || program.empty()) {
             *problem = std::string(kRunConfigs) + ": a configuration needs a \"name\" and a \"program\"";
             continue;
@@ -508,13 +548,13 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
                     : remote                                                           ? prefix + program  // (a whole path in a project there is a path there)
                                                                                        : program;
         if (c["args"].is_array()) {
-            for (const json::Value a : c["args"]) t.args += (t.args.empty() ? "" : " ") + sh_quote(a.str());
+            for (const json::Value a : c["args"]) t.args += (t.args.empty() ? "" : " ") + sh_quote(expand(a.str()));
         } else {
-            t.args = std::string(c["args"].str());
+            t.args = std::string(c["args"].str());  // (a line for the shell, which expands it)
         }
-        for (const json::Value e : c["env"]) t.env.push_back(std::string(e.key()) + "=" + std::string(e.str()));
-        const std::string_view cwd = c["cwd"].str();
-        t.cwd = cwd == "." ? std::string() : std::string(cwd);
+        for (const json::Value e : c["env"]) t.env.push_back(std::string(e.key()) + "=" + expand(e.str()));
+        const std::string cwd = expand(c["cwd"].str());
+        t.cwd = cwd == "." ? std::string() : cwd;
         t.before = std::string(c["build"].str());
         if (c["problems"].is_string()) t.problems.emplace_back(c["problems"].str());
         for (const json::Value m : c["problems"]) t.problems.emplace_back(m.str());

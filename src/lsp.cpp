@@ -188,10 +188,10 @@ std::string home_dir() {
     return h ? h : "";
 }
 
-// PATH, plus the folders package managers install into. A program started
-// from the Dock gets a PATH without them.
-std::string search_path() {
-    std::string path = std::getenv("PATH") ? std::getenv("PATH") : "";
+// PATH (or `base`: a project's), plus the folders package managers install
+// into. A program started from the Dock gets a PATH without them.
+std::string search_path(const std::string& base = {}) {
+    std::string path = !base.empty() ? base : std::getenv("PATH") ? std::getenv("PATH") : "";
     const std::string home = home_dir();
     std::vector<std::string> more;
     // (BLIT_PROGRAM_DIRS, the tests': the folders looked in after the PATH
@@ -797,6 +797,7 @@ struct Lsp::Conn {
     // Set before the worker starts.
     LspServer server;
     std::string program, root, path_env;
+    std::vector<std::string> env;  // (the project's environment but PATH, which is path_env: projenv.hpp)
     // A server on another machine: "ssh://host", which the paths here start
     // with and the server's do not; the servers that may be the one (the
     // first that is installed there is, chosen by the worker); and the
@@ -1053,7 +1054,7 @@ struct Lsp::Conn::Worker {
             for (size_t i = 1; i < c.server.command.size(); ++i) argv.push_back(c.server.command[i]);
             RemoteProc p;
             p.errors = false;  // (what it says for people is not kept: it stays there)
-            if (!c.rconn->spawn(argv, there(c.root), {}, &p, why)) {
+            if (!c.rconn->spawn(argv, there(c.root), c.env, &p, why)) {
                 *why = "cannot start " + c.program + ": " + *why;
                 return false;
             }
@@ -1107,9 +1108,11 @@ struct Lsp::Conn::Worker {
         argv.push_back(c.program.data());
         for (size_t i = 1; i < c.server.command.size(); ++i) argv.push_back(c.server.command[i].data());
         argv.push_back(nullptr);
-        std::vector<std::string> env_store;
+        std::vector<std::string> env_store;  // (blit's own, the project's over it, its PATH ours with the install folders)
+        auto named = [](std::string_view e, std::string_view in) { return in.size() > e.find('=') && in.substr(0, e.find('=') + 1) == e.substr(0, e.find('=') + 1); };
         for (char** e = environ; e && *e; ++e)
-            if (std::strncmp(*e, "PATH=", 5) != 0) env_store.emplace_back(*e);
+            if (std::strncmp(*e, "PATH=", 5) != 0 && std::ranges::none_of(c.env, [&](const std::string& p) { return named(p, *e); })) env_store.emplace_back(*e);
+        env_store.insert(env_store.end(), c.env.begin(), c.env.end());
         env_store.push_back("PATH=" + c.path_env);
         std::vector<char*> envp;
         for (std::string& e : env_store) envp.push_back(e.data());
@@ -2699,14 +2702,29 @@ bool Lsp::open(u64 key, Editor& ed, const std::string& path, const std::string& 
                 return true;
             }
         }
-        Server* s = start_server(candidates[0], candidates[0].command[0], path.substr(0, path.rfind('/')), remote, candidates);
+        std::vector<std::string> env;  // (the project's environment there)
+        if (env_source_ && !env_source_(path.substr(0, path.rfind('/')), &env)) {
+            if (wait) *wait = true;
+            return false;
+        }
+        Server* s = start_server(candidates[0], candidates[0].command[0], path.substr(0, path.rfind('/')), remote, candidates, env);
         if (!s) return false;
         s->language = language;
         add_document(s, key, &ed, &ed.buf, path, path, language);
         return true;
     }
+    // The project's environment first (its PATH may have the server: direnv,
+    // mise, a .blit/env's `module load`): the file waits while it is asked.
+    std::vector<std::string> env;
+    if (env_source_ && !env_source_(path.substr(0, path.rfind('/')), &env)) {
+        if (wait) *wait = true;
+        return false;
+    }
+    std::string project_path;
+    for (const std::string& e : env)
+        if (e.starts_with("PATH=")) project_path = e.substr(5);
     std::string program;
-    const LspServer* server = pick(servers, language, &program);
+    const LspServer* server = pick(servers, language, &program, project_path);
     if (!server) return false;
     char real[PATH_MAX];
     if (!realpath(path.c_str(), real)) return false;  // not on disk yet: nothing a server could use
@@ -2721,13 +2739,13 @@ bool Lsp::open(u64 key, Editor& ed, const std::string& path, const std::string& 
                 }
                 return have.get();
             }
-        return start_server(want, prog, top, {}, {});
+        return start_server(want, prog, top, {}, {}, env);
     };
     Server* s = server_here(*server, program, root);
     if (!s) return false;
     Document* d = add_document(s, key, &ed, &ed.buf, path, full, language);
     // And on each server with roles for the language beside it.
-    for (const auto& [other, prog] : beside(servers, language, server->name)) {
+    for (const auto& [other, prog] : beside(servers, language, server->name, project_path)) {
         Server* o = server_here(*other, prog, find_root(full.substr(0, full.rfind('/')), other->roots));
         if (o) add_document(o, key, &ed, &ed.buf, path, full, language)->primary = d;
     }
@@ -2736,9 +2754,9 @@ bool Lsp::open(u64 key, Editor& ed, const std::string& path, const std::string& 
 }
 
 Lsp::Server* Lsp::start_server(const LspServer& server, const std::string& program, const std::string& root, const std::string& remote,
-                               std::vector<LspServer> candidates) {
+                               std::vector<LspServer> candidates, const std::vector<std::string>& env) {
 #if defined(_WIN32)
-    (void)server, (void)program, (void)root, (void)remote, (void)candidates;
+    (void)server, (void)program, (void)root, (void)remote, (void)candidates, (void)env;
     return nullptr;
 #else
     auto conn = std::make_shared<Conn>();
@@ -2754,7 +2772,12 @@ Lsp::Server* Lsp::start_server(const LspServer& server, const std::string& progr
     conn->program = program;
     conn->root = root;
     conn->remote = remote;
-    conn->path_env = search_path();
+    std::string project_path;  // (the project's PATH, where its environment sets one)
+    for (const std::string& e : env)
+        if (e.starts_with("PATH=")) project_path = e.substr(5);
+        else conn->env.push_back(e);
+    if (!remote.empty() && !project_path.empty()) conn->env.push_back("PATH=" + project_path);  // (there, as it is)
+    conn->path_env = search_path(project_path);
     conn->inbox = inbox_;
     // Writing to a server that has died must be an error, not the end of
     // this program.
@@ -3085,9 +3108,9 @@ void Lsp::send_python(Server* s) {
     queue(*s->conn, std::move(o));
 }
 
-std::string Lsp::find_program(const std::string& name) {
+std::string Lsp::find_program(const std::string& name, const std::string& path_in) {
 #if defined(_WIN32)
-    (void)name;
+    (void)name, (void)path_in;
     return {};
 #else
     if (name.empty()) return {};
@@ -3095,7 +3118,7 @@ std::string Lsp::find_program(const std::string& name) {
         const std::string full = name.starts_with("~/") ? home_dir() + name.substr(1) : name;
         return runnable(full) ? full : std::string();
     }
-    const std::string path = search_path();
+    const std::string path = search_path(path_in);
     size_t at = 0;
     while (at <= path.size()) {
         const size_t colon = path.find(':', at);
@@ -3115,13 +3138,13 @@ bool lsp_has_role(const std::vector<std::string>& roles, std::string_view role) 
 }
 
 // (A server with roles is a file's own only where no server for everything is installed.)
-const LspServer* Lsp::pick(const std::vector<LspServer>& servers, std::string_view language, std::string* program) {
+const LspServer* Lsp::pick(const std::vector<LspServer>& servers, std::string_view language, std::string* program, const std::string& path) {
     if (language.empty()) return nullptr;
     for (const bool full : {true, false})
         for (const LspServer& s : servers) {
             if (!s.enabled || s.command.empty() || std::find(s.languages.begin(), s.languages.end(), language) == s.languages.end()) continue;
             if (full && !lsp_full_server(s)) continue;
-            std::string found = find_program(s.command[0]);
+            std::string found = find_program(s.command[0], path);
             if (found.empty()) continue;
             if (program) *program = std::move(found);
             return &s;
@@ -3129,7 +3152,8 @@ const LspServer* Lsp::pick(const std::vector<LspServer>& servers, std::string_vi
     return nullptr;
 }
 
-std::vector<std::pair<const LspServer*, std::string>> Lsp::beside(const std::vector<LspServer>& servers, std::string_view language, std::string_view own) {
+std::vector<std::pair<const LspServer*, std::string>> Lsp::beside(const std::vector<LspServer>& servers, std::string_view language, std::string_view own,
+                                                                   const std::string& path) {
     std::vector<std::pair<const LspServer*, std::string>> out;
     if (language.empty()) return out;
     for (const LspServer& s : servers) {
@@ -3137,7 +3161,7 @@ std::vector<std::pair<const LspServer*, std::string>> Lsp::beside(const std::vec
             std::find(s.languages.begin(), s.languages.end(), language) == s.languages.end())
             continue;
         if (std::ranges::any_of(out, [&](const auto& o) { return o.first->name == s.name; })) continue;
-        std::string found = find_program(s.command[0]);
+        std::string found = find_program(s.command[0], path);
         if (!found.empty()) out.push_back({&s, std::move(found)});
     }
     return out;

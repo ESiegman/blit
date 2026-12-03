@@ -1745,6 +1745,10 @@ private:
     void build_follow();   // after each frame: the folder looked at, when it changed
     void build_sync();     // what the worker that looked found
     void build_changed();  // look again (init.lua's systems changed, or Cmd+R)
+    // The project's active CMake configuration (appcmake.cpp).
+    void cmake_choose();
+    void cmake_server_args(LspServer* s);
+    std::string cmake_dump(const std::string& what = {});
     void build_settle();   // looked at now, and waited for
     std::vector<BuildTask> build_tasks();
     // (task: the Build tab's task it runs, if it is one: a long one's in a tab of its own, which the next run leaves alone.)

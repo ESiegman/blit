@@ -24,6 +24,7 @@
 #include <deque>
 
 #include "app.hpp"
+#include "projenv.hpp"
 #include "fsio.hpp"
 #include "kernel.hpp"
 #include "look.hpp"
@@ -366,7 +367,7 @@ bool App::nb_start(Doc& d) {
     const std::optional<PyFound> py = py_known(folder);
     auto k = std::make_unique<Kernel>();
     std::string err;
-    if (!k->start(py ? py->command : std::string("python3"), dir, folder, kernel_wake, &err)) {
+    if (!k->start(py ? py->command : std::string("python3"), dir, folder, kernel_wake, &err, project_env_exports(project_env(folder, 0).vars))) {
         notify("The kernel could not start: " + err, 2);
         return false;
     }

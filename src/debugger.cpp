@@ -14,6 +14,7 @@
 // (appdebug.cpp); what the debugger asks of the rest of blit is
 // Debugger::Host (debugger.hpp).
 #include "debugger.hpp"
+#include "projenv.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -93,7 +94,8 @@ constexpr std::string_view kNoDebugger = "blit-no-debugger: ";
 // lldb-dap where there is one elsewhere, else gdb (14 and later speak the
 // protocol: gdb -i dap); debugpy for Python. A program with HIP's code for
 // the GPU in it ($BLIT_DEBUG_PROGRAM has a .hip_fatbin) gets ROCm's rocgdb
-// where there is one: a gdb that sees the GPU's waves as threads, its
+// where there is one (on the PATH, in $ROCM_PATH/bin, /opt/rocm/bin or the
+// newest /opt/rocm-*/bin): a gdb that sees the GPU's waves as threads, its
 // kernels' frames and variables. `want` (a run configuration's
 // debug.adapter) is "lldb-dap" or "gdb" for that one alone, wherever it is.
 // gdb's program writes where gdb's messages go, a pipe, and C's stdio holds
@@ -106,7 +108,7 @@ std::string native(std::string_view want) {
         "exec xcrun lldb-dap; fi; ";
     const std::string rocm =
         "if [ -n \"$BLIT_DEBUG_PROGRAM\" ] && grep -q -a -m1 hip_fatbin \"$BLIT_DEBUG_PROGRAM\" 2>/dev/null; then "
-        "for d in rocgdb /opt/rocm/bin/rocgdb; do if command -v $d >/dev/null 2>&1; then echo 'blit-debugger: gdb (rocgdb)' >&2; command -v stdbuf >/dev/null 2>&1 && exec stdbuf -oL $d -q -i dap; exec $d -q -i dap; fi; done; fi; ";
+        "for d in rocgdb ${ROCM_PATH:+\"$ROCM_PATH/bin/rocgdb\"} /opt/rocm/bin/rocgdb $(ls -d /opt/rocm-*/bin/rocgdb 2>/dev/null | sort -t- -k2 -V | tail -n 1); do if command -v $d >/dev/null 2>&1; then echo 'blit-debugger: gdb (rocgdb)' >&2; command -v stdbuf >/dev/null 2>&1 && exec stdbuf -oL $d -q -i dap; exec $d -q -i dap; fi; done; fi; ";
     // (By its path: lldb-dap asks for itself to be run in a terminal, runInTerminal, by
     // the name it was started with, made a path from the folder it was started in.)
     const std::string lldb = "for d in lldb-dap lldb-vscode; do p=$(command -v $d 2>/dev/null) && [ -n \"$p\" ] && exec \"$p\"; done; ";
@@ -1348,7 +1350,9 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     // there on the Dap's own thread: the tab says Starting… meanwhile, and what
     // is asked of it below is sent once it has started.)
     std::string err;
-    std::string exports;  // (the debugger has them, and the program it starts)
+    // (the debugger has them, and the program it starts: the project's
+    // environment, as its language servers have it, then the run's own)
+    std::string exports = project_env_exports(project_env(dir, 0).vars);
     for (const std::string& e : u.env) exports += "export " + sh_word(e) + "; ";
     if (const std::string prog = near.empty() || !remote ? near : there; !prog.empty() && !python)
         exports += "BLIT_DEBUG_PROGRAM=" + sh_word(prog) + "; export BLIT_DEBUG_PROGRAM; ";  // (what it debugs: HIP's gets rocgdb)

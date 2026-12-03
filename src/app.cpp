@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "projenv.hpp"
 #include "imagetabs.hpp"
 #include "notebook.hpp"
 #include "pdftabs.hpp"
@@ -1985,6 +1986,11 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPlots)) {  // a figure shown by a Python process
                 plots_take();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kProjectEnv)) {  // a project's environment: the files waiting for it go on to their servers
+                lsp_pending_ = true;
+                dirty_ = true;
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kDocs)) {  // a man page read

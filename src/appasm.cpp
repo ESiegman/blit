@@ -8,6 +8,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "cmakeproj.hpp"
 #include "asm.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
@@ -40,6 +41,16 @@ namespace {
 // .clangd names first), else the plain compiler for its kind. False: not a
 // file that has one.
 bool command_for(const std::string& file, const std::string& root, std::vector<std::string>* argv, std::string* dir, std::string* db_seen = nullptr) {
+    // (The active CMake configuration's first: its own database, else the one written from CMake's answer.)
+    if (!root.empty() && !is_remote(root)) {
+        const std::string build = cmake_active_build(root);
+        for (const std::string& db : {build + "/compile_commands.json", cache_dir() + "/cmake/" + std::to_string(std::hash<std::string>{}(build)) + "/compile_commands.json"}) {
+            std::string text;
+            if (build.empty() || !fs_read(db, &text, 256u << 20)) continue;
+            if (db_seen && db_seen->empty()) *db_seen = db;
+            if (asm_command(text, file, argv, dir)) return true;
+        }
+    }
     for (std::string at = parent_of(file); !at.empty();) {
         std::vector<std::string> dbs{at + "/compile_commands.json"};
         if (std::string clangd; fs_read(at + "/.clangd", &clangd, 64u << 10))

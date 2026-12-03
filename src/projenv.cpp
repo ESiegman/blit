@@ -1,0 +1,298 @@
+#include "projenv.hpp"
+
+#include <sys/stat.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <map>
+#include <mutex>
+#include <thread>
+
+#include "build.hpp"
+#include "engine.hpp"
+#include "remote.hpp"
+
+namespace blit {
+
+namespace {
+
+struct Entry {
+    ProjectEnv env;
+    std::chrono::steady_clock::time_point asked;
+    unsigned gen = 0;
+};
+
+std::mutex g_mu;
+std::map<std::string, Entry> g_envs;
+unsigned g_gen = 0;
+std::function<void()> g_notify;
+
+bool there(const std::string& path) {
+    struct stat st;
+    return ::stat(path.c_str(), &st) == 0;
+}
+
+// The environment as `env -0` gives it, written in hex (what reads a
+// program's output keeps text, not NULs nor escapes): back to its entries.
+std::vector<std::string> unhex(std::string_view hex) {
+    std::vector<std::string> out;
+    std::string cur;
+    auto nib = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
+    for (size_t i = 0; i + 1 < hex.size(); i += 2) {
+        const int a = nib(hex[i]), b = nib(hex[i + 1]);
+        if (a < 0 || b < 0) break;
+        const char c = static_cast<char>(a * 16 + b);
+        if (c == '\0') {
+            if (cur.find('=') != std::string::npos) out.push_back(std::move(cur));
+            cur.clear();
+        } else {
+            cur += c;
+        }
+    }
+    if (cur.find('=') != std::string::npos) out.push_back(std::move(cur));
+    return out;
+}
+
+// What the project's folder sets beyond what the login shell had before it
+// went there (its .blit/env, direnv's, mise's: the account's own startup
+// files are blit's already), the shell's bookkeeping left out. A PATH the
+// project puts folders before or after is that, around the PATH of what
+// starts there (`base`: blit's own, or the agent's), not the login shell's
+// in its place.
+std::vector<std::string> beyond(const std::vector<std::string>& base, const std::vector<std::string>& login, const std::vector<std::string>& proj) {
+    std::vector<std::string> out;
+    auto value = [](const std::vector<std::string>& env, std::string_view name) {
+        for (const std::string& e : env)
+            if (e.size() > name.size() && e[name.size()] == '=' && std::string_view(e).starts_with(name)) return e.substr(name.size() + 1);
+        return std::string();
+    };
+    for (const std::string& e : proj) {
+        const std::string_view name = std::string_view(e).substr(0, e.find('='));
+        if (name == "PWD" || name == "OLDPWD" || name == "SHLVL" || name == "_") continue;
+        if (std::ranges::find(login, e) != login.end()) continue;
+        if (name == "PATH") {
+            const std::string was = value(login, "PATH"), now = e.substr(5), own = value(base, "PATH");
+            if (const size_t at = was.empty() ? std::string::npos : now.find(was); at != std::string::npos && !own.empty()) {
+                out.push_back("PATH=" + now.substr(0, at) + own + now.substr(at + was.size()));
+                continue;
+            }
+        }
+        out.push_back(e);
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
+// The shell line that asks: the environment it starts with, then the login
+// shell's in the folder (the account's own shell where it takes sh's words,
+// else sh), each as hex after its tag.
+std::string asking(const std::string& folder) {
+    const std::string hex = "env -0 2>/dev/null | od -An -v -tx1 | tr -d ' \\n'";
+    const std::string inner =
+        "printf '\\nblit-env-login:'; " + hex + "; printf '\\n'; "
+        "cd \"$1\" || exit 1; "
+        "if [ -f .blit/env ]; then . ./.blit/env; fi; "
+        "if command -v direnv >/dev/null 2>&1; then eval \"$(direnv export bash 2>/dev/null)\"; fi; "
+        "if command -v mise >/dev/null 2>&1; then eval \"$(mise env -s bash 2>/dev/null)\"; fi; "
+        "printf '\\nblit-env:'; " + hex + "; printf '\\n'";
+    return "printf 'blit-env-base:'; " + hex + "; printf '\\n'; "
+           "s=\"${SHELL:-/bin/sh}\"; case \"${s##*/}\" in bash|zsh|sh|dash|ksh|mksh|yash) ;; *) s=/bin/sh ;; esac; "
+           "exec \"$s\" -lc " + sh_word(inner) + " sh " + sh_word(folder);
+}
+
+void ask(const std::string& root, unsigned gen, unsigned wait_ms) {
+    // (Told again once what waits for it may go on without it.)
+    std::thread([wait_ms] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(wait_ms + 50));
+        std::function<void()> tell;
+        {
+            std::lock_guard l(g_mu);
+            tell = g_notify;
+        }
+        if (tell) tell();
+    }).detach();
+    std::thread([root, gen] {
+        std::string host, folder = root;
+        split_remote(root, &host, &folder);
+        EngineSpec es;
+        es.host = host;
+        es.argv = {"/bin/sh", "-c", asking(folder)};
+        es.timeout_ms = 20'000;
+        std::string base, login, proj, said;
+        std::mutex m;
+        EngineExit ex;
+        auto e = Engine::run(
+            std::move(es),
+            [&](std::string_view line, Engine::Stream st) {
+                std::lock_guard l(m);
+                if (st == Engine::kErr) {
+                    if (said.size() < 2000) said.append(line).push_back('\n');
+                } else if (line.starts_with("blit-env-base:")) {
+                    base = line.substr(14);
+                } else if (line.starts_with("blit-env-login:")) {
+                    login = line.substr(15);
+                } else if (line.starts_with("blit-env:")) {
+                    proj = line.substr(9);
+                }
+            },
+            [&](const EngineExit& x) {
+                std::lock_guard l(m);
+                ex = x;
+            });
+        while (!e->wait(200)) {}
+        ProjectEnv got;
+        got.ready = true;
+        {
+            std::lock_guard l(m);
+            if (proj.empty()) {
+                while (!said.empty() && said.back() == '\n') said.pop_back();
+                got.error = !ex.started ? (ex.error.empty() ? std::string("its shell could not be started") : ex.error)
+                            : ex.timed_out ? std::string("its shell took too long")
+                                           : said.empty() ? std::string("its shell said nothing") : said.substr(said.rfind('\n') == std::string::npos ? 0 : said.rfind('\n') + 1);
+            } else {
+                got.vars = beyond(unhex(base), unhex(login), unhex(proj));
+                got.all = unhex(base);  // (what starts there, with the project's over it)
+                for (const std::string& v : got.vars) {
+                    const std::string_view name = std::string_view(v).substr(0, v.find('=') + 1);
+                    std::erase_if(got.all, [&](const std::string& had) { return std::string_view(had).starts_with(name); });
+                    got.all.push_back(v);
+                }
+            }
+        }
+        std::function<void()> tell;
+        {
+            std::lock_guard l(g_mu);
+            const auto it = g_envs.find(root);
+            if (it == g_envs.end() || it->second.gen != gen) return;  // (forgotten meanwhile)
+            it->second.env = std::move(got);
+            tell = g_notify;
+        }
+        if (tell) tell();
+    }).detach();
+}
+
+}  // namespace
+
+std::string project_env_root(const std::string& dir) {
+    std::string host, folder;
+    if (split_remote(dir, &host, &folder)) return dir;
+    std::string d = dir;
+    while (d.size() > 1 && d.back() == '/') d.pop_back();
+    for (std::string at = d; !at.empty();) {
+        for (const char* mark : {"/.blit", "/.envrc", "/mise.toml", "/.mise.toml", "/.tool-versions", "/.git"})
+            if (there(at + mark)) return at;
+        const size_t slash = at.rfind('/');
+        if (slash == std::string::npos || slash == 0) break;
+        at.resize(slash);
+    }
+    return d;
+}
+
+ProjectEnv project_env(const std::string& dir, unsigned wait_ms) {
+    if (dir.empty()) return {true, {}, {}, {}};
+    const std::string root = project_env_root(dir);
+    std::lock_guard l(g_mu);
+    auto it = g_envs.find(root);
+    if (it == g_envs.end()) {
+        Entry e;
+        e.asked = std::chrono::steady_clock::now();
+        e.gen = ++g_gen;
+        it = g_envs.emplace(root, std::move(e)).first;
+        ask(root, it->second.gen, wait_ms);
+    }
+    ProjectEnv out = it->second.env;
+    if (!out.ready && std::chrono::steady_clock::now() - it->second.asked > std::chrono::milliseconds(wait_ms)) {
+        out.ready = true;
+        out.error = "still being asked";
+    }
+    return out;
+}
+
+void project_env_forget(const std::string& dir) {
+    std::lock_guard l(g_mu);
+    g_envs.erase(project_env_root(dir));
+}
+
+void project_env_notify(std::function<void()> fn) {
+    std::lock_guard l(g_mu);
+    g_notify = std::move(fn);
+}
+
+bool project_env_get(const std::vector<std::string>& vars, std::string_view name, std::string* value) {
+    for (const std::string& e : vars)
+        if (e.size() > name.size() && e[name.size()] == '=' && std::string_view(e).starts_with(name)) {
+            if (value) *value = e.substr(name.size() + 1);
+            return true;
+        }
+    return false;
+}
+
+std::string project_env_expand(std::string_view text, const std::vector<std::string>& vars, bool own) {
+    std::string out;
+    auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (text[i] != '$' || i + 1 >= text.size()) {
+            out += text[i];
+            continue;
+        }
+        if (text[i + 1] == '$') {
+            out += '$';
+            ++i;
+            continue;
+        }
+        size_t a = i + 1, b;
+        const bool braced = text[a] == '{';
+        if (braced) {
+            b = text.find('}', a);
+            if (b == std::string_view::npos) {
+                out += text[i];
+                continue;
+            }
+            ++a;
+        } else {
+            b = a;
+            if (b < text.size() && std::isdigit(static_cast<unsigned char>(text[b]))) {
+                out += text[i];
+                continue;
+            }
+            while (b < text.size() && word(text[b])) ++b;
+        }
+        const std::string name(text.substr(a, b - a));
+        std::string value;
+        const char* mine = own && !name.empty() ? std::getenv(name.c_str()) : nullptr;
+        if (!name.empty() && (project_env_get(vars, name, &value) || (mine && (value = mine, true)))) {
+            out += value;
+            i = braced ? b : b - 1;
+        } else {
+            out += text[i];  // (left as written)
+        }
+    }
+    return out;
+}
+
+std::string project_env_exports(const std::vector<std::string>& vars) {
+    std::string out;
+    for (const std::string& e : vars) {
+        const size_t eq = e.find('=');
+        if (eq == std::string::npos || eq == 0) continue;
+        out += "export " + e.substr(0, eq) + "=" + sh_word(e.substr(eq + 1)) + "; ";
+    }
+    return out;
+}
+
+std::string project_env_dump(const std::string& dir) {
+    for (int waited = 0; waited < 20'000; waited += 50) {
+        const ProjectEnv e = project_env(dir, 60'000);
+        if (e.ready) {
+            if (!e.error.empty()) return "error: " + e.error;
+            std::string out;
+            for (const std::string& v : e.vars) out += (out.empty() ? "" : " | ") + v;
+            return out.empty() ? "none" : out;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    return "not come";
+}
+
+}  // namespace blit

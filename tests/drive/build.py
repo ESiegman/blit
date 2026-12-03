@@ -119,6 +119,28 @@ def test_what_each_folder_builds_with(t):
     t.check("other languages are init.lua's to add", run(t, d + "/rs", "builddump"), 'nothing')
 
 
+def test_the_active_cmake_configuration(t):
+    # "Choose the CMake configuration…": a folder it was configured in, chosen,
+    # asked about through CMake's file API (configured again, as it was
+    # configured before blit asked); then its targets, a Run task for its
+    # executable, the Target row's list from it, and clangd's database
+    # written from it (the folder exports none).
+    setup(t)
+    t.tool("cmake")
+    gen = ["-G", "Ninja"] if shutil.which("ninja") else []
+    P = t.path("cm")
+    t.write("cm/CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(demo CXX)\nadd_library(util util.cpp)\nadd_executable(app main.cpp)\ntarget_link_libraries(app util)\n")
+    t.write("cm/util.cpp", "int util() { return 1; }\n")
+    t.write("cm/main.cpp", "int util();\nint main() { return util() - 1; }\n")
+    subprocess.run(["cmake", "-S", P, "-B", P + "/build", "-DCMAKE_BUILD_TYPE=Debug"] + gen, capture_output=True, check=True)
+    choose = "buildsettle;command:Choose the CMake configuration\u2026;luawait;frame;finddump;key:Return;buildwait;buildsettle;frame"
+    out = [l for l in t.once("workdir:%s;frame;%s;cmakedump" % (P, choose)) if l.startswith("pick ") or l.startswith("build |")]
+    t.check("the folders it was configured in, to choose from; chosen: configured again, so CMake says what it has", out, ["pick [] 1 : >  Folder build", "build | Debug | app:EXECUTABLE=app util:STATIC_LIBRARY"])
+    t.check("a task to run its executable", "Run app" in run(t, P, "buildsettle;builddump"), True)
+    t.check("clangd's database: written from what CMake said, with its compiler", run(t, P, "cmakedump:db").startswith("written | 2 commands | "), True)
+    t.check("kept: the next time, the same", run(t, P, "cmakedump"), "build | Debug | app:EXECUTABLE=app util:STATIC_LIBRARY")
+
+
 def test_init_luas_own(t):
     setup(t)
     folders(t)

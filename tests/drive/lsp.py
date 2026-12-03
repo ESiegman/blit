@@ -154,6 +154,29 @@ def test_several_servers_at_once(t):
     t.check("a tab closed: its file is closed on its server, which stays for the others", got(t, "open:%s/b.py;open:%s/c.cpp;lspsettle;open:%s/a.cpp;key:cmd+W;lspwait;lspdump" % (P, P, P)), "fakec proj 1; fakepy proj 1 | b.py+ c.cpp+ | front followed 2")
 
 
+def test_the_projects_environment(t):
+    # What a login shell in the project's folder sets (its .blit/env
+    # sourced here; direnv and mise the same way where installed): the
+    # project's servers are looked for on its PATH and started with it, and
+    # run.json's $NAME are its variables.
+    setup(t)
+    P = fresh(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    t.write("proj/.blit/env", 'export BLIT_PROJ_VAR=from-env\nexport PATH="$PWD/tools:$PATH"\n')
+    t.write("proj/tools/projlsp", '#!/bin/sh\nexec "%s" --name c "$@"\n' % fake, 0o755)
+    t.write("proj/.blit/run.json", '{ "configurations": [ { "name": "show", "program": "/bin/echo", "args": ["$BLIT_PROJ_VAR", "${BLIT_PROJ_VAR}x", "$NOT_SET_HERE"] } ] }\n')
+    t.write("projenv.lua", BASE + 'blit.opt.lsp.servers.projc = { command = { "projlsp" }, languages = { "cpp" }, roots = { ".root" } }\nblit.opt.lsp.servers.clangd = { enabled = false }\n')
+    env = {"BLIT_INIT": t.path("projenv.lua"), "SHELL": "/bin/sh", "BLIT_PROGRAM_DIRS": ""}
+    out = [l for l in t.once("workdir:%s;projenvdump:%s" % (P, P), P + "/a.cpp", size="1400x800", env=env) if not l.startswith("blit: ")]
+    got_ = out[-1].split(" | ") if out else []
+    t.check("its .blit/env's variables", [v for v in got_ if v.startswith("BLIT_PROJ_VAR=")], ["BLIT_PROJ_VAR=from-env"])
+    t.check("and its PATH, the project's tools first", any(v.startswith("PATH=%s/tools:" % P) for v in got_), True)
+    out = [l for l in t.once("workdir:%s;buildsettle;frame;lspsettle;diagwait;lspdump" % P, P + "/a.cpp", size="1400x800", env=env) if not l.startswith("blit: ")]
+    t.check("a server only on the project's PATH: found there, and started", out[-1] if out else "", "projc proj 1 | a.cpp+ | front followed 3")
+    out = [l for l in t.once("workdir:%s;buildsettle;projenvdump:%s;buildrun:show;buildwait;builddump:text" % (P, P), P + "/a.cpp", size="1400x800", env=env) if not l.startswith("blit: ")]
+    t.check("run.json's $NAME and ${NAME}: the project's; one not set, left as written", (out[-1] if out else "").strip("|").split("|")[0], "from-env from-envx $NOT_SET_HERE")
+
+
 def test_servers_beside(t):
     # A server with roles opens the file too, beside its own server; the
     # problems of both, each server's replacing only its own.

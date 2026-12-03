@@ -1863,6 +1863,24 @@ machine, opening the file says so, once for the language: "No language
 server for C++: clangd is not installed on this Mac (lsp.servers in
 Settings)"; turning those servers off there says nothing more.
 
+**The project's environment.** A project's servers, its debugger and its
+notebook kernel are started with what the project's folder adds to a
+login shell there, asked once a folder (by your shell, `$SHELL -lc`, on
+the machine the folder is on) and kept; a PATH it puts folders before or
+after is those around blit's own. What it adds comes from
+`.blit/env`, a shell snippet blit
+sources there (`module load rocm`, `export CUDA_HOME=...`), direnv's
+`.envrc` as direnv allows it (`direnv allow` is its own trust), and mise's
+tools and variables as mise trusts its file. The project's folder is the
+nearest one up with `.blit`, `.envrc`, `mise.toml`, `.tool-versions` or
+`.git`. A server is looked for on that PATH first, so a clangd or a ruff
+that direnv or mise puts there is the one used. A file waits for its
+project's environment before its server starts, three seconds at most.
+In `.blit/run.json`, `$NAME` and `${NAME}` in a configuration's program,
+arguments (a list of them), folder and variables are the project's, then
+blit's own (on another machine, the project's there; any other is left
+as it is written, `$$` for a `$`).
+
 **Restart the language server** (in the command palette) stops every
 server and starts the open files' servers again, trying once more any
 that would not start, for a server that has lost its way, one just
@@ -3016,8 +3034,8 @@ way too: debugpy runs pytest on it in the project's folder
 (`python -m pytest path::Class::test -x -q`; a parametrised test at the
 cursor, all its cases, as running it there does), and it stops at
 breakpoints in the test and in the code it calls. A program with HIP's code for the GPU in it is debugged with
-ROCm's `rocgdb`, where there is one (on the PATH or in
-`/opt/rocm/bin`): a breakpoint in a kernel stops a GPU wave there, with the
+ROCm's `rocgdb`, where there is one (on the PATH, in `$ROCM_PATH/bin`,
+`/opt/rocm/bin` or the newest `/opt/rocm-*/bin`): a breakpoint in a kernel stops a GPU wave there, with the
 kernel's frame and variables. The GPU's waves, named by their work-group
 and number ("GPU wave (0,0,0)/0"), are one row under the program's own
 threads, *GPU waves* and how many (there may be thousands): Right or Enter
@@ -3323,6 +3341,22 @@ build type; a preset's build is given the target
 (`cmake --build --preset debug --target app`). The targets are listed on
 a thread of their own (on another machine, a round trip), and the
 picker opens once they are.
+
+**Choose the CMake configuration…** (Command search) makes one of the
+project's build folders its active configuration: a configure preset (as
+`cmake --list-presets` lists them, else as the presets files name them)
+or a folder it was configured in. blit leaves a query of its own in that
+folder for CMake's file API (`.cmake/api/v1/query/client-blit`), which
+CMake answers at each configure; a folder configured before the query was
+there is configured again at once, with its Configure task, so that it
+does. From the answer, and kept per project until another is chosen:
+clangd is given the folder's `compile_commands.json` (one written from
+the answer into blit's cache when the folder exports none) and
+`--query-driver` for its compilers, so a cross compiler's own headers and
+target are clangd's too; the test list has that folder's CTest tests
+alone; the assembly view takes that folder's commands first; each of its
+executables has a **Run NAME** task under CMake, which F5 debugs; and the
+Target row lists its targets from the answer, without running anything.
 
 ### The assembly beside the file
 
@@ -5872,6 +5906,9 @@ src/appbench.cpp  in-app benchmarks, scripted input, screenshots (Debug builds)
 src/instance.*     one blit takes the files: a later `blit file` hands them over through a socket (and waits, with -w)
 src/appinstance.cpp the files handed over, and folders dropped on the window, opened; the blit command put on the PATH
 src/loginpath.*    started from the Dock: the PATH a login shell has, kept from the last time
+src/cmakeproj.*    CMake's file API: the query blit leaves in a build folder, and its answer read (targets, commands, compilers)
+src/appcmake.cpp   the active CMake configuration: chosen, kept, and given to clangd, the tests, the assembly view, Run and the Target row
+src/projenv.*      a project's environment: what its folder adds to a login shell there (.blit/env, direnv, mise), for its servers, debugger and kernel
 src/macapp.*       the application around blit on macOS: coming to the front (Objective-C)
 res/               blit.app: Info.plist, the icon and the script that draws it (icon.py)
 third_party/libfst/ libfst, which reads FST files (compiled in as C, for blit and the Linux agents), at the commit its config.h names

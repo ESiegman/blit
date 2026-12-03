@@ -182,6 +182,12 @@ inline constexpr const char* kCaptures = ".blit/captures";  // where captures go
 void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string& root);
 // A word as sh reads it back (in single quotes when it needs them).
 std::string sh_word(std::string_view word);
+// A project's configure presets (CMakePresets.json's and
+// CMakeUserPresets.json's, hidden ones left out), and one's binaryDir
+// (relative to the folder, the macros that can be known here filled in;
+// "" if it cannot be).
+std::vector<std::string> cmake_preset_names(const std::string& root);
+std::string cmake_preset_dir(const std::string& root, std::string_view preset);
 
 // The built-in systems' names, in the order they are looked for.
 const std::vector<std::string>& build_systems();

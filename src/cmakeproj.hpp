@@ -1,0 +1,59 @@
+#pragma once
+// A CMake build folder as CMake's file API describes it: what blit asks
+// for (a query of its own in the folder, answered at each configure), and
+// what the answer says: its build type and generator, its targets (each
+// one's kind, its files on disk, its sources and how each is compiled) and
+// the compilers. From those, the project's active configuration drives
+// clangd, the tests, the assembly view, Run and the Target row
+// (appcmake.cpp).
+#include <map>
+#include <string>
+#include <vector>
+
+#include "common.hpp"
+
+namespace blit {
+
+struct CmakeTarget {
+    std::string name, type;               // type: EXECUTABLE, STATIC_LIBRARY, SHARED_LIBRARY, MODULE_LIBRARY, OBJECT_LIBRARY, INTERFACE_LIBRARY, UTILITY
+    std::vector<std::string> artifacts;   // whole paths of what it makes (an executable's program)
+    std::vector<std::string> sources;     // whole paths of its sources compiled
+    std::vector<std::string> commands;    // each source's command (a shell line), as compile_commands.json has it
+};
+
+struct CmakeModel {
+    std::string source, build;            // the project's top folder and the build folder (whole paths)
+    std::string build_type, generator;    // from its cache: CMAKE_BUILD_TYPE (as configured), CMAKE_GENERATOR
+    std::vector<CmakeTarget> targets;
+    std::map<std::string, std::string> compilers;  // language (C, CXX, CUDA, HIP, ...) -> the compiler's whole path
+};
+
+// The query blit leaves in a build folder (.cmake/api/v1/query/client-blit/
+// query.json), so that the next configure answers it. False, with why, if
+// it cannot be written.
+bool cmake_query(const std::string& build, std::string* why);
+
+// The latest answer in a build folder; false (with why) if there is none
+// yet (configured before the query was there: configure again).
+bool cmake_read(const std::string& build, CmakeModel* out, std::string* why);
+
+// A compile_commands.json from the model (a command for each source of each
+// target), for a folder configured without CMAKE_EXPORT_COMPILE_COMMANDS.
+std::string cmake_compile_db(const CmakeModel& m);
+
+// A project's active build folder (as chosen, relative to its folder, or a
+// whole path), kept in blit's cache; "" for none. From any thread
+// (appcmake.cpp).
+std::string cmake_active(const std::string& root);
+void cmake_active_set(const std::string& root, const std::string& dir);
+std::string cmake_active_build(const std::string& root);  // (its whole path)
+// The folder of the compile_commands.json clangd is given for the project:
+// the active folder's own, else one written from CMake's answer into blit's
+// cache; "" for none. And the compilers it was made with (appcmake.cpp).
+std::string cmake_compile_db_dir(const std::string& root, std::vector<std::string>* compilers);
+
+// The configure presets `cmake --list-presets` prints (its conditions
+// applied, its includes read): each name.
+std::vector<std::string> cmake_listed_presets(std::string_view printed);
+
+}  // namespace blit

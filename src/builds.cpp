@@ -22,6 +22,7 @@
 #include <unordered_map>
 
 #include "buildread.hpp"
+#include "cmakeproj.hpp"
 #include "crashscan.hpp"
 #include "editor.hpp"
 #include "flash.hpp"
@@ -414,6 +415,23 @@ void Builds::build_follow() {
         f.tasks.insert(f.tasks.end(), std::make_move_iterator(configs.begin()), std::make_move_iterator(configs.end()));
         std::vector<BuildTask> found = detect_builds(root, f.files, hidden);
         f.tasks.insert(f.tasks.end(), std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
+        // (The active CMake configuration's executables, each a task that runs
+        // it and that F5 debugs: appcmake.cpp.)
+        if (const std::string build = cmake_active_build(root); !build.empty() && !is_remote(root)) {
+            CmakeModel m;
+            std::string why;
+            if (cmake_read(build, &m, &why))
+                for (const CmakeTarget& t : m.targets) {
+                    if (t.type != "EXECUTABLE" || t.artifacts.empty()) continue;
+                    BuildTask r;
+                    r.system = "CMake";
+                    r.name = "Run " + t.name;
+                    r.config = true;
+                    r.program = t.artifacts[0];
+                    r.cmd = sh_word(t.artifacts[0]);
+                    f.tasks.push_back(std::move(r));
+                }
+        }
         {
             std::lock_guard lock(u.mu);
             u.found = std::move(f);
@@ -1657,9 +1675,23 @@ void Builds::build_option(int row) {
                            " --target help); s=$?; printf '%s\\n\\f\\n' \"$o\"; case \"$o\" in *': phony'*) " + build + " -- -t targets all;; esac; exit $s";
     u.listing = true;
     std::thread([wp = std::weak_ptr<State>(s_), root = u.root, sh] {
+        State::Listed l;
+        // (The active configuration's, as CMake described it: nothing run.)
+        CmakeModel m;
+        std::string why;
+        if (const std::string active = is_remote(root) ? std::string() : cmake_active_build(root); !active.empty() && cmake_read(active, &m, &why)) {
+            l.ran = true;
+            l.targets.push_back("all");
+            for (const CmakeTarget& t : m.targets)
+                if (t.type != "UTILITY" && t.type != "INTERFACE_LIBRARY") l.targets.push_back(t.name);
+            if (const std::shared_ptr<State> sp = wp.lock()) {
+                std::lock_guard lock(sp->mu);
+                sp->listed = std::move(l);
+            }
+            return wake();
+        }
         std::string out;
         const bool ok = fs_run(root, sh, &out, 60000);
-        State::Listed l;
         bool said = false;
         l.targets = cmake_targets(out, &said);
         l.ran = ok || said;

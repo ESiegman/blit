@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "projenv.hpp"
 #include "missing.hpp"
 #include "spell.hpp"
 #include "engine.hpp"
@@ -835,6 +836,10 @@ void App::run_script(const char* script) {
             lens_run(static_cast<size_t>(std::atoll(arg.c_str())));
         } else if (verb == "compdump") {  // the completion list's rows: label and detail
             std::fprintf(stderr, "%s\n", completion_dump().c_str());
+        } else if (verb == "cmakedump") {  // the active CMake configuration: its folder, build type and targets (kind, an executable's program)
+            std::fprintf(stderr, "%s\n", cmake_dump(arg).c_str());
+        } else if (verb == "projenvdump") {  // projenvdump:DIR, what the project DIR is in sets (waited for): NAME=value, " | " between
+            std::fprintf(stderr, "%s\n", project_env_dump(arg).c_str());
         } else if (verb == "popupsdump") {  // how many boxes (completion, hover, signature, problems) the last frame drew
             std::fprintf(stderr, "popups %u\n", lsp_popups_open());
         } else if (verb == "cpuquiet") {  // cpuquiet:MS, the CPU time every thread took while the main one slept MS ms: "quiet" under a quarter of it

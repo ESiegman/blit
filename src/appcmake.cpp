@@ -1,0 +1,220 @@
+// The project's active CMake configuration: one build folder of the
+// project's (a preset's binaryDir, or a folder it was configured in), chosen
+// with "Choose the CMake configuration…" and kept per project. CMake's file
+// API is asked about it (cmakeproj.hpp: a query left in the folder, answered
+// at each configure), and its answer drives:
+//   - clangd: the folder's compile_commands.json (else one written from the
+//     answer into blit's cache), and --query-driver with its compilers;
+//   - the test list: CTest's tests of that folder alone;
+//   - the assembly view: that folder's commands first;
+//   - Run: a task for each of its executables (F5 debugs them);
+//   - the Build tab's Target row: its targets, read from the answer.
+#include <algorithm>
+#include <map>
+#include <mutex>
+
+#include "app.hpp"
+#include "build.hpp"
+#include "cmakeproj.hpp"
+#include "fsio.hpp"
+#include "json.hpp"
+#include "remote.hpp"
+
+namespace blit {
+
+namespace {
+
+// (Kept for the session's life and in blit's cache: each project's folder and its active build folder.)
+std::mutex g_mu;
+std::map<std::string, std::string> g_active;
+bool g_loaded = false;
+
+std::string active_file() { return cache_dir() + "/cmake-active"; }
+
+void load_active() {
+    if (g_loaded) return;
+    g_loaded = true;
+    std::string text;
+    if (!fs_read(active_file(), &text)) return;
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string::npos) nl = text.size();
+        const std::string line = text.substr(at, nl - at);
+        at = nl + 1;
+        if (const size_t tab = line.find('\t'); tab != std::string::npos) g_active[line.substr(0, tab)] = line.substr(tab + 1);
+    }
+}
+
+void save_active() {
+    std::string text, err;
+    for (const auto& [root, dir] : g_active) text += root + "\t" + dir + "\n";
+    fs_write(active_file(), text, &err);
+}
+
+}  // namespace
+
+std::string cmake_active(const std::string& root) {
+    std::lock_guard l(g_mu);
+    load_active();
+    const auto it = g_active.find(root);
+    return it == g_active.end() ? std::string() : it->second;
+}
+
+void cmake_active_set(const std::string& root, const std::string& dir) {
+    std::lock_guard l(g_mu);
+    load_active();
+    if (dir.empty()) g_active.erase(root);
+    else g_active[root] = dir;
+    save_active();
+}
+
+// The active build folder's whole path ("" if none is chosen).
+std::string cmake_active_build(const std::string& root) {
+    const std::string dir = cmake_active(root);
+    return dir.empty() ? std::string() : dir.starts_with('/') ? dir : root + "/" + dir;
+}
+
+// The compile_commands.json clangd is given for the project: the active
+// folder's own, else one written from CMake's answer (in blit's cache);
+// "" for none. And the compilers it was made with.
+std::string cmake_compile_db_dir(const std::string& root, std::vector<std::string>* compilers) {
+    const std::string build = cmake_active_build(root);
+    if (build.empty()) return {};
+    CmakeModel m;
+    std::string why;
+    const bool known = cmake_read(build, &m, &why);
+    if (known && compilers)
+        for (const auto& [lang, path] : m.compilers) compilers->push_back(path);
+    if (fs_kind(build + "/compile_commands.json") == 1) return build;
+    if (!known) return {};
+    const std::string dir = cache_dir() + "/cmake/" + std::to_string(std::hash<std::string>{}(build));
+    std::string err, had;
+    const std::string db = cmake_compile_db(m);
+    if (!fs_read(dir + "/compile_commands.json", &had, 256u << 20) || had != db)
+        if (!fs_mkdirs(dir, &err) || !fs_write(dir + "/compile_commands.json", db, &err)) return {};
+    return dir;
+}
+
+// clangd for the working folder's project: its active configuration's
+// commands (--compile-commands-dir), and --query-driver for the compilers
+// in them (a cross compiler's own headers and target, which clangd does not
+// know without it). Not where its settings give either already.
+void App::cmake_server_args(LspServer* s) {
+    if (s->name != "clangd" || s->command.empty()) return;
+    const std::string* root = panel_root();
+    if (!root || is_remote(*root)) return;
+    std::vector<std::string> compilers;
+    const std::string db = cmake_compile_db_dir(*root, &compilers);
+    const bool has_db = std::ranges::any_of(s->command, [](const std::string& w) { return w.starts_with("--compile-commands-dir"); });
+    const bool has_driver = std::ranges::any_of(s->command, [](const std::string& w) { return w.starts_with("--query-driver"); });
+    if (!db.empty() && !has_db) s->command.push_back("--compile-commands-dir=" + db);
+    if (!has_driver) {
+        // (From the database's commands too: the first word of each, where it is a whole path.)
+        if (!db.empty()) {
+            std::string text;
+            json::Doc doc;
+            if (fs_read(db + "/compile_commands.json", &text, 256u << 20) && doc.parse(text))
+                for (const json::Value c : doc.root()) {
+                    std::string first;
+                    if (c["arguments"].is_array() && c["arguments"].size()) first = std::string(c["arguments"].at(0).str());
+                    else first = std::string(c["command"].str()).substr(0, std::string(c["command"].str()).find(' '));
+                    if (first.size() > 1 && (first.front() == '\'' || first.front() == '"')) first = first.substr(1, first.size() - 2);
+                    if (first.starts_with('/') && std::ranges::find(compilers, first) == compilers.end()) compilers.push_back(first);
+                    if (compilers.size() > 16) break;
+                }
+        }
+        std::string list;
+        for (const std::string& c : compilers) list += (list.empty() ? "" : ",") + c;
+        if (!list.empty()) s->command.push_back("--query-driver=" + list);
+    }
+}
+
+// "Choose the CMake configuration…": the project's configure presets (as
+// `cmake --list-presets` gives them, else as its presets files name them)
+// and the folders it was configured in; the one chosen is the project's
+// active one, asked about through CMake's file API, and configured now if
+// it has not been since (so that CMake answers).
+void App::cmake_choose() {
+    const std::string* rootp = panel_root();
+    if (!rootp) return notify("No folder open", 1);
+    const std::string root = *rootp;
+    if (fs_kind(root + "/CMakeLists.txt") != 1) return notify("Not a CMake project: no CMakeLists.txt in " + root, 1);
+    script_run({"cmake", "--list-presets"}, root, [this, root](int code, const std::string& out, const std::string&) {
+        struct Choice {
+            std::string shown, dir, configure;  // (configure: the Build tab's task that configures it)
+        };
+        std::vector<Choice> choices;
+        std::vector<std::string> presets = code == 0 ? cmake_listed_presets(out) : cmake_preset_names(root);
+        for (const std::string& p : presets) {
+            const std::string dir = cmake_preset_dir(root, p);
+            choices.push_back({"Preset " + p + (dir.empty() ? "" : "  \xC2\xB7 " + dir), dir, "Configure (" + p + ")"});
+        }
+        auto configured = [&](const std::string& d) { return fs_kind(root + "/" + d + "/CMakeCache.txt") == 1; };
+        for (const FsEntry& e : fs_list(root)) {
+            if (!e.dir || !(e.name.starts_with("build") || e.name.starts_with("cmake-build") || e.name == "out")) continue;
+            std::vector<std::string> dirs;
+            if (configured(e.name)) dirs.push_back(e.name);
+            else
+                for (const FsEntry& in : fs_list(root + "/" + e.name))
+                    if (in.dir && configured(e.name + "/" + in.name)) dirs.push_back(e.name + "/" + in.name);
+            for (const std::string& d : dirs)
+                if (std::ranges::none_of(choices, [&](const Choice& c) { return c.dir == d; }))
+                    choices.push_back({"Folder " + d, d, d == "build" ? std::string("Configure") : "Configure (" + d + ")"});
+        }
+        if (choices.empty()) choices.push_back({"Folder build  \xC2\xB7 not configured yet", "build", "Configure"});
+        const std::string now = cmake_active(root);
+        std::vector<std::string> items;
+        for (const Choice& c : choices) items.push_back((c.dir == now ? "\xE2\x97\x8F " : "  ") + c.shown);
+        find_choose_item("CMake configuration", std::move(items), [this, root, choices](int i) {
+            if (i < 0 || static_cast<size_t>(i) >= choices.size()) return;
+            const Choice& c = choices[static_cast<size_t>(i)];
+            if (c.dir.empty()) return notify("Its build folder is not known here (a binaryDir with $env{}): configure it with its task", 1);
+            cmake_active_set(root, c.dir);
+            const std::string build = root + "/" + c.dir;
+            std::string why;
+            if (!cmake_query(build, &why)) return notify("Cannot ask CMake about " + c.dir + ": " + why, 2);
+            CmakeModel m;
+            if (fs_kind(build + "/CMakeCache.txt") != 1 || !cmake_read(build, &m, &why)) {
+                notify("CMake configuration: " + c.dir + ", configured now so that CMake describes it");
+                if (!build_run_named(c.configure)) notify("No task " + c.configure + " in the Build tab", 1);
+            } else {
+                notify("CMake configuration: " + c.dir + (m.build_type.empty() ? "" : " (" + m.build_type + ")"));
+            }
+            build_changed();  // (its Run tasks and Target row from it)
+            test_find();      // (its tests alone)
+            if (cfg_.lsp) lsp_restart();  // (clangd given its commands)
+        });
+    });
+}
+
+// For the tests: the active configuration, its build type, and its targets
+// (kind, and an executable's program); "db": clangd's database.
+std::string App::cmake_dump(const std::string& what) {
+    const std::string* root = panel_root();
+    if (!root) return "no folder";
+    if (what == "db") {  // (clangd's: the build folder's own, or one written; how many commands, and the compilers)
+        std::vector<std::string> compilers;
+        const std::string db = cmake_compile_db_dir(*root, &compilers);
+        if (db.empty()) return "no database";
+        std::string text;
+        json::Doc doc;
+        const size_t n = fs_read(db + "/compile_commands.json", &text, 256u << 20) && doc.parse(text) ? doc.root().size() : 0;
+        std::string out = (db.starts_with(cache_dir()) ? "written" : "own") + std::string(" | ") + std::to_string(n) + " commands |";
+        for (const std::string& c : compilers) out += " " + c.substr(c.rfind('/') + 1);
+        return out;
+    }
+    const std::string build = cmake_active_build(*root);
+    if (build.empty()) return "none";
+    CmakeModel m;
+    std::string why;
+    if (!cmake_read(build, &m, &why)) return cmake_active(*root) + " | " + why;
+    std::string out = cmake_active(*root) + " | " + m.build_type + " |";
+    for (const CmakeTarget& t : m.targets) {
+        if (t.type == "UTILITY") continue;
+        out += " " + t.name + ":" + t.type;
+        if (t.type == "EXECUTABLE" && !t.artifacts.empty()) out += "=" + t.artifacts[0].substr(t.artifacts[0].rfind('/') + 1);
+    }
+    return out;
+}
+
+}  // namespace blit

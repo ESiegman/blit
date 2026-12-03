@@ -279,20 +279,26 @@ public:
     // project folder's interpreter as that machine names it ("" while it is
     // not known), and set_python tells the servers of that folder, once it is.
     void set_python_source(std::function<std::string(const std::string& root)> source) { python_source_ = std::move(source); }
+    // The environment of the project a folder is in (projenv.hpp), for the
+    // servers started for its files: false while it is being asked (the
+    // file waits, as for a server finding its project), else its variables.
+    void set_env_source(std::function<bool(const std::string& dir, std::vector<std::string>* vars)> source) { env_source_ = std::move(source); }
     void set_python(const std::string& root, const std::string& path);
 
     // The first server in the list that handles the language and whose
     // program can be found. *program gets the program's full path.
+    // (`path`: a project's PATH to look on, "" blit's own.)
     static const LspServer* pick(const std::vector<LspServer>& servers, std::string_view language,
-                                 std::string* program);
+                                 std::string* program, const std::string& path = {});
     // Where a program is: the name itself if it is a path, else the first
-    // match on PATH and the usual install folders. Empty if nowhere.
-    static std::string find_program(const std::string& name);
+    // match on PATH (or `path`: a project's) and the usual install folders.
+    // Empty if nowhere.
+    static std::string find_program(const std::string& name, const std::string& path = {});
     // The installed servers with roles for the language, other than the
     // file's own (named `own`), each with its program's full path: a file
     // is open on each of them too.
     static std::vector<std::pair<const LspServer*, std::string>> beside(const std::vector<LspServer>& servers, std::string_view language,
-                                                                       std::string_view own);
+                                                                       std::string_view own, const std::string& path = {});
     // A server's log: what it prints for people and the messages it logs
     // (window/logMessage, showMessage), in blit's cache, a file each server name.
     static std::string log_path(const std::string& server_name);
@@ -585,7 +591,7 @@ public:
 
 private:
     Server* start_server(const LspServer& s, const std::string& program, const std::string& root, const std::string& remote,
-                         std::vector<LspServer> candidates);
+                         std::vector<LspServer> candidates, const std::vector<std::string>& env = {});
     Document* doc_of(u64 key) const;
     Document* formatter(Document* d, bool range) const;  // the file's server beside its own with formatting, else its own (null: none can)
     Server* server_by_id(u32 id) const;
@@ -619,6 +625,7 @@ private:
     std::vector<std::string> failed_;
     std::vector<Missing> missing_;
     std::function<std::string(const std::string&)> python_source_;
+    std::function<bool(const std::string&, std::vector<std::string>*)> env_source_;
 
     u64 state_gen_ = 0;  // which documents are on which servers, and how those are
     u64 diags_gen_ = 0, problems_gen_ = 0, problems_built_ = ~0ull;

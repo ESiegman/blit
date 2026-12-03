@@ -18,6 +18,7 @@
 #include <unordered_map>
 
 #include "app.hpp"
+#include "cmakeproj.hpp"
 #include "look.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
@@ -167,6 +168,8 @@ void App::test_find() {
                 for (const FsEntry& s : fs_list(d))
                     if (s.dir && configured(d + "/" + s.name)) dirs.push_back(d + "/" + s.name);
         }
+        // (With an active CMake configuration, that folder's tests alone: appcmake.cpp.)
+        if (const std::string active = is_remote(root) ? std::string() : cmake_active_build(root); !active.empty() && configured(active)) dirs = {active};
         std::string host, there;
         const bool remote = split_remote(root, &host, &there);
         bool no_ctest = false;  // (the shell that would run it found none: said, where no test is found or above those that are)
