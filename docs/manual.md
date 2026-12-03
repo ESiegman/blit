@@ -6528,6 +6528,13 @@ Verilog or SystemVerilog source it names); else the newest `.vcd` or
 Each only if it was written during the run: a run that wrote none opens
 nothing. On another machine the folder is looked through there.
 
+**Coverage of a simulation run.** A run that wrote line coverage (a file
+under its folder with "cov" in its name: Verilator's `coverage.dat`, read
+through `verilator_coverage --write-info`, or an lcov `.info` made from
+one) has it shown in the sources' gutters, as a test run's with coverage
+is (see the Tests tab), and says how many files it covers and where it
+was read from.
+
 **Open the last run's waves** (`gW` in Normal mode, and in a wave tab;
 Command search) opens the dump the last simulation run wrote again, or,
 with no run yet, the newest dump in the project; with none, it says so.

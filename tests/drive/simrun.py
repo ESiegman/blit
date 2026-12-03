@@ -162,6 +162,20 @@ def test_verilator(t):
     t.check("Verilator: the dump its command names, of the two written", heads(run(t, "buildrun:Verilator;%s;wavedump" % ENDED)), "verilator.vcd: read, cursor 0 ps, view 0 ps to 2.772 us")
 
 
+def test_verilator_coverage(t):
+    # The line coverage a Verilator run wrote (an lcov tracefile, as
+    # verilator_coverage --write-info makes from its coverage.dat), in the
+    # sources' gutters as a test run's with coverage is.
+    setup(t)
+    fresh(t)
+    t.write("cov/coverage.info", "TN:verilator_coverage\nSF:counter.sv\nDA:12,40\nDA:13,4\nDA:14,0\nDA:15,40\nend_of_record\n")
+    sim(t, "verilator", "verilator", t.path("bin", "Vtb") + " obj_dir/Vtb")
+    sim(t, "Vtb", "Vtb", W(t, "verilator.vcd") + " verilator.vcd", t.path("cov", "coverage.info") + " logs/coverage.info")
+    got = run(t, "buildrun:Verilator;%s;toastdump;coveragedump" % ENDED)
+    t.check("said where it was read from", any("Coverage of 1 file from logs/coverage.info" in l for l in got), True)
+    t.check("the source's lines: those that ran and those missed", got[-1], "here: ran 12 13 15, missed 14 | files: counter.sv=75%")
+
+
 def test_symbiyosys(t):
     # SymbiYosys: the failed assertion's counterexample, though a cover trace
     # was written too (after it).
