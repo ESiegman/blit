@@ -7,8 +7,11 @@ namespace blit {
 void App::workbench_done() {
     json_done();
     log_done();
+    containers_done();
 }
 
-bool App::workbench_busy() const { return json_busy(); }
+bool App::workbench_busy() const { return json_busy() || containers_busy(); }
+
+void App::workbench_layout() { containers_shown(); }
 
 }  // namespace blit

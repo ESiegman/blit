@@ -1662,6 +1662,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     image_layout(fd);  // (and an image file's)
     pdf_layout(fd);    // (and a PDF's)
     table_layout(fd);  // (and a table's)
+    workbench_layout();  // (the live tabs on show: containers, machines)
     wave_layout(fd);   // (and a dump's waves')
     minimap_layout(fd);  // (and each split's minimap, down its right)
     build_layout(w, fd);  // the Run button, over the top right tab bar's end
@@ -2332,6 +2333,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (sql_key(k)) return;    // a query buffer's Cmd+Enter: its statement, into its database's tab (appsql.cpp)
         if (json_key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
         if (log_key(k)) return;    // the system log's: v, f, F, Space, Enter (applog.cpp)
+        if (containers_key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
         if (pr_tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
         if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)

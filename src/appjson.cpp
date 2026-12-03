@@ -243,6 +243,27 @@ void App::json_tree_open() {
     });
 }
 
+// A JSON tree of what `read` gives (on a worker): docker inspect's answer, say.
+void App::json_open_from(const std::string& key, const std::string& name, std::function<bool(std::stop_token, std::string*, std::string*)> read) {
+    std::shared_ptr<JsonUi> ui = json_ui();
+    ++ui->working;
+    ui->workers.emplace_back([ui, key, name, read = std::move(read)](std::stop_token stop) {
+        JsonUi::Done done;
+        done.path = key, done.name = name;
+        std::string text;
+        if (read(stop, &text, &done.why)) {
+            auto doc = std::make_shared<json::Doc>();
+            if (doc->parse(std::move(text))) done.doc_read = std::move(doc);
+            else done.why = name + ": not JSON";
+        } else if (done.why.empty()) {
+            done.why = name + ": stopped";
+        }
+        std::lock_guard lock(ui->mu);
+        ui->done.push_back(std::move(done));
+        post_wake(Wake::kWorkbench);
+    });
+}
+
 void App::json_done() {
     if (!json_ui_) return;
     JsonUi& ui = *json_ui_;

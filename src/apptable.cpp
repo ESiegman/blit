@@ -15,6 +15,7 @@
 #include "install.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "table.hpp"
 #include "tabletabs.hpp"
 #include "wake.hpp"
 

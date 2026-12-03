@@ -261,6 +261,7 @@ struct Doc {
     std::shared_ptr<struct ResultsTab> results;  // a results tab's: its hits, and what each line is (appresults.cpp)
     std::shared_ptr<struct JsonTab> jtree;       // a JSON tree's tab: what is open, and what each line is (appjson.cpp)
     std::shared_ptr<struct LogTab> log;          // the system log's tab: its entries, as they come (applog.cpp)
+    std::shared_ptr<struct ContainersTab> containers;  // the containers tab's: docker's containers, images and compose projects (appcontainers.cpp)
     i64 issue = 0;  // an issue's tab: its number (appissues.cpp)
     std::shared_ptr<AsmTab> asmv;    // a file's assembly's tab (appasm.cpp)
     std::shared_ptr<NotebookTab> nb;  // a notebook's: what it was, its outputs (appnotebook.cpp)
@@ -948,6 +949,7 @@ private:
     static std::string json_host(const std::string& path);
     void json_filter(u64 doc, const std::string& expr);
     void json_table(Doc& d, json::Value v, const std::string& path);
+    void json_open_from(const std::string& key, const std::string& name, std::function<bool(std::stop_token, std::string*, std::string*)> read);
     // The system log, followed (applog.cpp).
     struct LogUi;
     std::shared_ptr<LogUi> log_ui_;
@@ -957,7 +959,21 @@ private:
     bool log_key(const SDL_KeyboardEvent& k);
     std::string log_dump();
     void log_wait(u64 n);
+    // The containers tab (appcontainers.cpp).
+    struct ContainersUi;
+    std::shared_ptr<ContainersUi> containers_ui_;
+    bool containers_busy() const;
+    void containers_open();
+    void containers_list(Doc& d);
+    void containers_done();
+    void containers_fill(Doc& d);
+    void containers_act(Doc& d, std::vector<std::string> args, const std::string& said);
+    bool containers_key(const SDL_KeyboardEvent& k);
+    void containers_inspect(Doc& d, const std::string& what, const std::string& name);
+    void containers_shown();
+    std::string containers_dump();
     void workbench_done();  // (Wake::kWorkbench)
+    void workbench_layout();  // (each frame: which live tabs are on show)
     bool workbench_busy() const;
     std::map<i64, u64> ci_tabs_;            // (each run's tab, by its id)
     std::map<std::string, u64> ci_logs_;    // (each job's log's tab, by its title)

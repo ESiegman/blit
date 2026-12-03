@@ -1,0 +1,84 @@
+"""The workbench's live tabs and diffs (milestone 24): docker's containers,
+images and compose projects (a stand-in for docker, BLIT_DOCKER, answering
+as docker's command line does: no real docker is asked anything), their
+CPU and memory while the tab is on show, and what each key asks docker.
+"""
+
+import os
+import re
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+
+DOCKER = r"""#!/bin/sh
+# A stand-in for docker: containers api and db, each running or not as
+# $STATE/NAME says; every call written to $LOG.
+echo "$*" >>"$LOG"
+st() { cat "$STATE/$1" 2>/dev/null || echo "$2"; }
+row() {
+    s=$(st "$1" "$3")
+    if [ "$s" = running ]; then status="Up 2 hours"; else status="Exited (0) 3 days ago"; fi
+    printf '{"ID":"%s0000000000000000","Names":"%s","Image":"%s","State":"%s","Status":"%s","Ports":"%s","RunningFor":"3 days ago"}\n' "$1" "$1" "$2" "$s" "$status" "$4"
+}
+case "$1" in
+    ps) [ -f "$STATE/api.gone" ] || row api ubuntu:24.04 running "0.0.0.0:8080->80/tcp"; row db postgres:16 exited "" ;;
+    images) echo '{"Repository":"ubuntu","Tag":"24.04","ID":"sha256:abcdef0123456789","Size":"78MB","CreatedSince":"2 weeks ago"}' ;;
+    compose) echo '[{"Name":"web","Status":"running(2)","ConfigFiles":"/srv/web/compose.yaml"}]' ;;
+    stats) [ "$(st api running)" = running ] && echo '{"Name":"api","CPUPerc":"1.50%","MemUsage":"20MiB / 1GiB"}' ;;
+    events) exec sleep 60 ;;
+    stop) echo exited >"$STATE/$2" ;;
+    start|restart) echo running >"$STATE/$2" ;;
+    rm) touch "$STATE/$3.gone" ;;
+    inspect) echo '[{"Id":"api0000","Name":"/api","State":{"Running":true,"Pid":42}}]' ;;
+esac
+"""
+
+
+def setup(t):
+    t.init(INIT)
+    os.makedirs(t.path("state"), exist_ok=True)
+    t.write("log", "")
+    docker = t.write("docker.sh", DOCKER, mode=0o755)
+    env = dict(t.env)
+    env.update({"BLIT_DOCKER": docker, "STATE": t.path("state"), "LOG": t.path("log")})
+    return env, t.write("x.txt", "x\n")
+
+
+def asked(t):
+    with open(t.path("log")) as f:
+        return [l.strip() for l in f if not l.startswith(("ps ", "images", "compose ls", "stats", "events"))]
+
+
+def test_containers(t):
+    env, x = setup(t)
+    got = t.once("command:Show the containers;containerswait:image ubuntu;containersdump;containerswait:1.50%;containersdump;resultsdump", x, env=env)
+    got = [l for l in got if not l.startswith("[")]
+    t.check("the containers, compose projects and images, then a running one's CPU and memory (asked while on show)", got[:2],
+            ["Containers: %s | api ubuntu:24.04 running | db postgres:16 exited | compose web running(2) | image ubuntu:24.04" % t.machine,
+             "Containers: %s | api ubuntu:24.04 running 1.50%% 20MiB | db postgres:16 exited | compose web running(2) | image ubuntu:24.04" % t.machine])
+    t.check("its lines", re.sub(r" +", " ", got[2]),
+            re.sub(r" +", " ", "Containers: %s: Containers: %s  · 2 containers, 1 running|Enter logs · x shell · o open · s start/stop · r restart · D remove · i inspect · R again|"
+                   "|>● api  ubuntu:24.04  Up 2 hours  1.50%  20MiB  0.0.0.0:8080->80/tcp|○ db  postgres:16  Exited (0) 3 days ago||Compose projects|  web  running(2)  /srv/web/compose.yaml||Images|  ubuntu:24.04  sha256:abcde  78MB  2 weeks ago" % (t.machine, t.machine)))
+
+
+def test_container_actions(t):
+    env, x = setup(t)
+    got = t.once("command:Show the containers;containerswait:image ubuntu;key:s;containerswait:api ubuntu:24.04 exited;containersdump;key:s;containerswait:api ubuntu:24.04 running;key:Down;key:shift+D;containerswait:db;containersdump", x, env=env)
+    got = [l for l in got if not l.startswith("[") and l.startswith("Containers")]
+    t.check("s stops a running one, and starts it again; D removes one (asked first)", got,
+            ["Containers: %s | api ubuntu:24.04 exited | db postgres:16 exited | compose web running(2) | image ubuntu:24.04" % t.machine,
+             "Containers: %s | api ubuntu:24.04 running | db postgres:16 exited | compose web running(2) | image ubuntu:24.04" % t.machine])
+    t.check("what docker was asked", asked(t), ["stop api", "start api", "rm -f db"])
+
+
+def test_container_inspect(t):
+    env, x = setup(t)
+    got = t.once("command:Show the containers;containerswait:image ubuntu;key:i;settle;resultsdump", x, env=env)
+    t.check("i: docker inspect as a JSON tree", [l for l in got if l.startswith("JSON")],
+            ["JSON: inspect api: >▾ inspect api: […] 1 item|  ▸ [0]: {…} 3 keys"])
+
+
+def test_containers_no_docker(t):
+    env, x = setup(t)
+    env["BLIT_DOCKER"] = t.path("nope")
+    got = t.once("command:Show the containers;settle;containersdump", x, env=env)
+    t.check("no docker: said in the tab", [l for l in got if l.startswith("Containers")], ["Containers: %s | docker is not installed on %s" % (t.machine, t.machine)])
