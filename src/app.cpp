@@ -360,6 +360,7 @@ bool App::init(std::string* err) {
     if (later_file) open_path(opt_.file);
     if (folder && !project_open(opt_.file) && !panel_px()) panel_toggle();  // (the folder, shown)
     for (const OpenAsk& f : opt_.more) open_place(f);
+    instance_remote_edits();  // (and those of EDITOR in a terminal on another machine)
     instance_start();  // (files from a later `blit` come here)
     update_check(false);  // (a newer release, once a day: appupdate.cpp)
     return true;
@@ -647,7 +648,7 @@ void App::apply_config(Config next) {
     const bool python_changed = next.python_interpreter != cfg_.python_interpreter;
     cfg_ = std::move(next);
     if (python_changed) py_pin();  // (every folder's Python looked for again)
-    Remote::set_agent_times(cfg_.agent_idle * 60, cfg_.agent_keep * 3600);  // (the next connection's hello says them)
+    remote_settings();  // (the next connection's hello says the times)
     for (const std::unique_ptr<Pane>& p : panes_) {
         for (const std::shared_ptr<Doc>& d : p->docs) d->ed.tab_width = cfg_.tab_width;
         p->cache_rev = ~0ull;  // columns depend on the tab width
@@ -2104,6 +2105,10 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kStart)) {  // the start screen's facts, or PyPI's list, have been found
                 start_sync();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kJobs)) {  // a batch job submitted, or the queue looked at
+                jobs_sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kInstance)) {  // a later `blit` has handed files over

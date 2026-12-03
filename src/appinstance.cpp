@@ -31,12 +31,38 @@ void App::instance_start() {
     if (!listening) instance_.reset();  // (another blit of this program has the socket: this one is on its own)
 }
 
+// Its asker told that blit is done with its files.
+static void instance_answer(InstanceAsk& ask) {
+    if (ask.done) ask.done();
+    else InstanceServer::answer(ask.fd, "done\n");
+}
+
+// EDITOR in a terminal on another machine (blit-agent --edit there): its
+// files open here as `blit -w` would open them, and the agent is told when
+// their tabs are closed. Taken in scripted runs too (instance_start is not).
+void App::instance_remote_edits() {
+    Remote::set_edit_notify([this](const std::string& host, u32 edit, std::vector<std::string> files) {
+        InstanceAsk ask;
+        for (const std::string& f : files)
+            if (!f.empty() && f[0] == '/') ask.files.push_back({remote_path(host, f)});
+        ask.wait = true;
+        ask.done = [host, edit] {
+            if (const std::shared_ptr<Remote> r = Remote::get(host)) r->edited(edit);
+        };
+        {
+            std::lock_guard lock(instance_mu_);
+            instance_in_.push_back(std::move(ask));
+        }
+        post_wake(Wake::kInstance);
+    });
+}
+
 void App::instance_stop() {
     if (instance_) instance_->stop();
     std::lock_guard lock(instance_mu_);
-    for (InstanceAsk& ask : instance_in_) InstanceServer::answer(ask.fd, "done\n");
+    for (InstanceAsk& ask : instance_in_) instance_answer(ask);
     instance_in_.clear();
-    for (InstanceAsk& ask : instance_waits_) InstanceServer::answer(ask.fd, "done\n");  // (blit going: their editor is done)
+    for (InstanceAsk& ask : instance_waits_) instance_answer(ask);  // (blit going: their editor is done)
     instance_waits_.clear();
 }
 
@@ -66,7 +92,7 @@ void App::instance_take() {
         bool any = false;
         for (const OpenAsk& f : ask.files) any = open_place(f) || any;
         if (ask.wait && any) instance_waits_.push_back(std::move(ask));
-        else InstanceServer::answer(ask.fd, "done\n");  // (one that did not wait has had its answer)
+        else instance_answer(ask);  // (one that did not wait has had its answer)
     }
     if (win_) {
         if (SDL_GetWindowFlags(win_) & SDL_WINDOW_MINIMIZED) SDL_RestoreWindow(win_);
@@ -86,7 +112,7 @@ void App::instance_check_waits() {
             size_t at = 0;
             if (find_open(is_remote(f.path) ? f.path : full_path(f.path), &where, &at)) return false;
         }
-        InstanceServer::answer(ask.fd, "done\n");
+        instance_answer(ask);
         return true;
     });
 }

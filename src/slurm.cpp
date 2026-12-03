@@ -1,0 +1,180 @@
+// Slurm's four calls (slurm.hpp): sbatch --parsable, squeue --me --json,
+// scancel, and scontrol show job for a job's state and output paths.
+#include "slurm.hpp"
+
+#include <algorithm>
+
+#include "build.hpp"
+#include "fsio.hpp"
+#include "json.hpp"
+#include "remote.hpp"
+
+namespace blit {
+
+namespace {
+
+// A number as squeue's JSON gives it: a plain one (Slurm 21, 22), or
+// {"set": true, "number": N} (23 on); -1 when it is not set.
+i64 slurm_number(const json::Value& v) {
+    if (v.is_object()) return v["set"].boolean(true) ? v["number"].integer(-1) : -1;
+    return v.is_number() ? v.integer(-1) : -1;
+}
+
+// A state: a string (Slurm 21, 22), or a list of them (23 on: the first
+// is the state, the rest are flags).
+std::string slurm_state(const json::Value& v) {
+    if (v.is_array()) return v.size() ? std::string(v.at(0).str()) : std::string();
+    return std::string(v.str());
+}
+
+// The folder's machine's path for `path`, the folder being on that machine.
+std::string there_of(const std::string& path) {
+    std::string host, there;
+    return split_remote(path, &host, &there) ? there : path;
+}
+
+// A command run in a login shell in `dir` (on its machine), what it
+// printed (and its errors) in `out`; false when it failed.
+bool slurm_run(const std::string& dir, const std::string& command, std::string* out) {
+    const bool ok = fs_run(dir, command + " 2>&1", out, 30'000);
+    while (!out->empty() && (out->back() == '\n' || out->back() == ' ')) out->pop_back();
+    return ok;
+}
+
+class Slurm final : public Scheduler {
+public:
+    bool submit(const std::string& dir, const std::string& path, std::string* id, std::string* why) override {
+        std::string out;
+        const bool ok = slurm_run(dir, "sbatch --parsable " + sh_word(there_of(path)), &out);
+        *id = ok ? slurm_parse_sbatch(out) : std::string();
+        if (id->empty()) *why = out.empty() ? "sbatch could not be run" : out.substr(0, out.find('\n'));
+        return !id->empty();
+    }
+    bool list(const std::string& dir, std::vector<SchedJob>* jobs, std::string* why) override {
+        std::string out;
+        if (!slurm_run(dir, "squeue --me --json", &out) || !slurm_parse_squeue_json(out, jobs)) {
+            *why = out.empty() ? "squeue could not be run" : out.substr(0, out.find('\n'));
+            return false;
+        }
+        return true;
+    }
+    bool cancel(const std::string& dir, const std::string& id, std::string* why) override {
+        std::string out;
+        if (slurm_run(dir, "scancel " + sh_word(id), &out)) return true;
+        *why = out.empty() ? "scancel could not be run" : out.substr(0, out.find('\n'));
+        return false;
+    }
+    bool show(const std::string& dir, const std::string& id, SchedJob* job) override {
+        std::string out;
+        return slurm_run(dir, "scontrol show job " + sh_word(id), &out) && slurm_parse_scontrol(out, job);
+    }
+};
+
+}  // namespace
+
+std::unique_ptr<Scheduler> slurm_scheduler() { return std::make_unique<Slurm>(); }
+
+bool slurm_parse_squeue_json(const std::string& text, std::vector<SchedJob>* out) {
+    out->clear();
+    json::Doc doc;
+    if (!doc.parse(text)) return false;
+    const json::Value jobs = doc.root()["jobs"];
+    if (!jobs.is_array()) return false;
+    for (const json::Value& j : jobs) {
+        SchedJob s;
+        const i64 id = slurm_number(j["job_id"]), array = slurm_number(j["array_job_id"]), task = slurm_number(j["array_task_id"]);
+        s.name = j["name"].str();
+        s.state = slurm_state(j["job_state"]);
+        s.out = j["standard_output"].str();
+        s.err = j["standard_error"].str();
+        if (array > 0) {
+            s.array = std::to_string(array);
+            if (task >= 0) s.task = std::to_string(task);
+            else if (const std::string_view left = j["array_task_string"].str(); !left.empty()) s.task = "[" + std::string(left) + "]";
+            s.id = s.array + "_" + s.task;
+        } else {
+            s.id = std::to_string(id);
+        }
+        out->push_back(std::move(s));
+    }
+    return true;
+}
+
+bool slurm_parse_scontrol(const std::string& text, SchedJob* out) {
+    // KEY=value words, the first record's (an array's tasks each have one).
+    const size_t end = text.find("\n\n");
+    const std::string_view rec = std::string_view(text).substr(0, end);
+    auto field = [&](std::string_view key) -> std::string {
+        for (size_t at = 0; (at = rec.find(key, at)) != std::string_view::npos; at += key.size()) {
+            if (at > 0 && rec[at - 1] != ' ' && rec[at - 1] != '\n') continue;
+            if (at + key.size() >= rec.size() || rec[at + key.size()] != '=') continue;
+            const size_t from = at + key.size() + 1;
+            // (A path may have spaces: StdOut=, StdErr= are alone on their lines.)
+            const bool alone = key == "StdOut" || key == "StdErr" || key == "JobName";
+            const size_t to = rec.find(alone ? '\n' : ' ', from);
+            std::string v(rec.substr(from, to == std::string_view::npos ? std::string_view::npos : to - from));
+            while (!v.empty() && (v.back() == '\n' || v.back() == ' ')) v.pop_back();
+            if (key == "JobName") v = v.substr(0, v.find(" UserId="));  // (JobName= shares its line)
+            return v;
+        }
+        return {};
+    };
+    const std::string id = field("JobId");
+    if (id.empty()) return false;
+    const std::string array = field("ArrayJobId"), task = field("ArrayTaskId");
+    out->array = array;
+    out->task = task;
+    out->id = array.empty() ? id : array + "_" + task;
+    out->name = field("JobName");
+    out->state = field("JobState");
+    out->out = field("StdOut");
+    out->err = field("StdErr");
+    return true;
+}
+
+std::string slurm_parse_sbatch(const std::string& text) {
+    // "48211", or "48211;cluster" (and perhaps warnings before it).
+    std::string last = text.substr(text.rfind('\n') == std::string::npos ? 0 : text.rfind('\n') + 1);
+    last = last.substr(0, last.find(';'));
+    return !last.empty() && std::ranges::all_of(last, [](char c) { return c >= '0' && c <= '9'; }) ? last : std::string();
+}
+
+std::string slurm_short_state(const std::string& state) {
+    static const std::pair<const char*, const char*> kShort[] = {
+        {"PENDING", "PD"},       {"RUNNING", "R"},       {"COMPLETING", "CG"},   {"COMPLETED", "CD"}, {"FAILED", "F"},
+        {"CANCELLED", "CA"},     {"TIMEOUT", "TO"},      {"OUT_OF_MEMORY", "OOM"}, {"NODE_FAIL", "NF"}, {"PREEMPTED", "PR"},
+        {"SUSPENDED", "S"},      {"BOOT_FAIL", "BF"},    {"DEADLINE", "DL"},     {"REQUEUED", "RQ"},  {"CONFIGURING", "CF"},
+        {"STOPPED", "ST"},       {"RESIZING", "RS"},     {"SPECIAL_EXIT", "SE"}, {"REVOKED", "RV"},
+    };
+    for (const auto& [l, s] : kShort)
+        if (state == l) return s;
+    return state;
+}
+
+bool slurm_live(const std::string& state) {
+    return state == "PENDING" || state == "RUNNING" || state == "COMPLETING" || state == "CONFIGURING" || state == "SUSPENDED" || state == "REQUEUED" ||
+           state == "RESIZING" || state == "STOPPED";
+}
+
+std::vector<u32> slurm_late_directives(const std::string& script) {
+    std::vector<u32> late;
+    bool command = false;
+    u32 n = 0;
+    for (size_t at = 0; at <= script.size();) {
+        size_t nl = script.find('\n', at);
+        if (nl == std::string::npos) nl = script.size();
+        std::string_view line = std::string_view(script).substr(at, nl - at);
+        at = nl + 1;
+        ++n;
+        while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) line.remove_prefix(1);
+        if (line.starts_with("#SBATCH")) {
+            if (command) late.push_back(n);
+        } else if (!line.empty() && line.front() != '#' && line != "\r") {
+            command = true;
+        }
+        if (nl == script.size()) break;
+    }
+    return late;
+}
+
+}  // namespace blit

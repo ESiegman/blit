@@ -9,6 +9,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <chrono>
 #include <cstring>
 #include <utility>
 
@@ -21,44 +22,8 @@ namespace {
 
 constexpr size_t kConnsMost = 32;  // connections joined at once, at most
 
-// A socket listening on the loopback at `port` (0: any), v4 or v6; -1 with errno.
-int listen_on(bool v6, u16 port) {
-    const int fd = ::socket(v6 ? AF_INET6 : AF_INET, SOCK_STREAM, 0);
-    if (fd < 0) return -1;
-    ::fcntl(fd, F_SETFD, FD_CLOEXEC);
-    const int one = 1;
-    ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-    int ok;
-    if (v6) {
-        ::setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &one, sizeof one);
-        sockaddr_in6 a{};
-        a.sin6_family = AF_INET6;
-        a.sin6_addr = in6addr_loopback;
-        a.sin6_port = htons(port);
-        ok = ::bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a);
-    } else {
-        sockaddr_in a{};
-        a.sin_family = AF_INET;
-        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        a.sin_port = htons(port);
-        ok = ::bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a);
-    }
-    if (ok != 0 || ::listen(fd, 16) != 0) {
-        const int e = errno;
-        ::close(fd);
-        errno = e;
-        return -1;
-    }
-    ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
-    return fd;
-}
-
-u16 port_of(int fd) {
-    sockaddr_in a{};
-    socklen_t len = sizeof a;
-    if (::getsockname(fd, reinterpret_cast<sockaddr*>(&a), &len) != 0) return 0;
-    return ntohs(a.sin_port);
-}
+int listen_on(bool v6, u16 port) { return pump_listen(v6, port); }
+u16 port_of(int fd) { return pump_port_of(fd); }
 
 }  // namespace
 
@@ -247,6 +212,127 @@ LoopbackDial forward_dial(const std::string& host) {
         reap(false);
         return {p.out, p.in};
     };
+}
+
+// ---------------------------------------------------------------- a port there reaching one here
+
+std::shared_ptr<Reverse> Reverse::open(const std::string& host, u16 there, const std::string& target) {
+    std::shared_ptr<Reverse> r(new Reverse());
+    r->host_ = host, r->there_ = there, r->target_ = target;
+    Reverse* raw = r.get();
+    r->thread_ = std::jthread([raw](std::stop_token stop) { raw->run(stop); });
+    return r;
+}
+
+Reverse::~Reverse() {
+    thread_.request_stop();
+    if (thread_.joinable()) thread_.join();
+}
+
+std::string Reverse::address() const {
+    const u16 b = bound_;
+    return "localhost:" + std::to_string(b ? b : there_) + " on " + host_;
+}
+
+std::string Reverse::state() const {
+    std::lock_guard lock(mu_);
+    return state_;
+}
+
+std::vector<std::string> Reverse::take_errors() {
+    std::lock_guard lock(mu_);
+    return std::exchange(errors_, {});
+}
+
+void Reverse::error(const std::string& why) {
+    {
+        std::lock_guard lock(mu_);
+        errors_.push_back(why);
+    }
+    if (told) told();
+}
+
+void Reverse::set_state(const std::string& s) {
+    {
+        std::lock_guard lock(mu_);
+        if (state_ == s) return;
+        state_ = s;
+    }
+    if (told) told();
+}
+
+// The agent there listening (blit-agent --accept), its connections joined
+// to the target here; made again when the connection to the machine is,
+// until stopped, or until the port there cannot be listened on.
+void Reverse::run(std::stop_token stop) {
+    const std::string root = remote_prefix(host_) + "/";
+    while (!stop.stop_requested()) {
+        std::shared_ptr<Remote> c;
+        std::string there;
+        set_state("waiting for " + host_);
+        while (!c && !stop.stop_requested()) c = remote_for(root, &there, 250);
+        if (!c) return;
+        if (c->agent_level() < 9) {  // (blit brings its own agent: an older one is met only when the agents kept were built from older sources)
+            set_state("failed");
+            return error("blit's agent on " + host_ + " is too old to listen on a port there");
+        }
+        RemoteProc p;
+        std::string err;
+        if (!c->spawn({c->agent_path(), "--accept", std::to_string(there_)}, {}, {}, &p, &err)) {
+            for (int i = 0; i < 20 && !stop.stop_requested(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(50));  // (the connection went meanwhile: tried again once it is back)
+            continue;
+        }
+        // Its first line: "listening PORT", or why not (it then ends).
+        std::string line;
+        char buf[512];
+        for (const u64 until = now_ns() + 12'000'000'000ull; line.find('\n') == std::string::npos && now_ns() < until && !stop.stop_requested();) {
+            pollfd e{p.err, POLLIN, 0};
+            if (::poll(&e, 1, 100) <= 0) continue;
+            const ssize_t k = ::read(p.err, buf, sizeof buf);
+            if (k <= 0) break;
+            line.append(buf, static_cast<size_t>(k));
+        }
+        const std::string first = line.substr(0, line.find('\n'));
+        auto reap = [&] {
+            ::close(p.in);
+            ::close(p.out);
+            if (p.err >= 0) ::close(p.err);
+            if (c->wait(p.id, 3000) == -2) {
+                c->kill(p.id, SIGKILL);
+                c->wait(p.id, 3000);
+            }
+        };
+        if (!first.starts_with("listening ")) {
+            c->kill(p.id, SIGTERM);
+            reap();
+            if (stop.stop_requested()) return;
+            set_state("failed");
+            return error(host_ + ": " + (first.empty() ? std::string("blit's agent did not say it was listening") : first));
+        }
+        bound_ = static_cast<u16>(std::atoi(first.c_str() + 10));
+        set_state("listening");
+        std::thread drain([fd = p.err] {  // (what else it says: nothing it is asked for)
+            char sink[512];
+            while (::read(fd, sink, sizeof sink) > 0) {}
+        });
+        pump_mux(p.out, p.in, {}, [this](u32) {
+            std::string why;
+            const int fd = pump_dial(target_, &why);
+            if (fd < 0) error(address() + ": " + why + " here");
+            return fd;
+        }, [&] { return stop.stop_requested(); });
+        if (stop.stop_requested()) c->kill(p.id, SIGHUP);
+        ::close(p.in);
+        ::close(p.out);
+        p.in = p.out = -1;
+        if (c->wait(p.id, 3000) == -2) {
+            c->kill(p.id, SIGKILL);
+            c->wait(p.id, 3000);
+        }
+        drain.join();
+        ::close(p.err);
+        bound_ = 0;
+    }
 }
 
 bool forward_local(const std::string& root, const std::string& target, std::shared_ptr<Forward>* keep, std::string* address, std::string* err) {

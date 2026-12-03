@@ -23,6 +23,7 @@
 #include "look.hpp"
 #include "profile.hpp"
 #include "profread.hpp"
+#include "projenv.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
@@ -305,7 +306,8 @@ void App::prof_record(bool built) {
     ProfileRequest r;
     r.program = u.program;
     r.cwd = u.cwd;
-    r.env = u.env;
+    r.env = project_env(u.cwd.empty() ? build_root() : u.cwd, 0).vars;  // (the project's, then the run configuration's over them)
+    r.env.insert(r.env.end(), u.env.begin(), u.env.end());
     r.frequency = u.frequency;
     r.dwarf = u.dwarf;
     r.kind = u.kind;

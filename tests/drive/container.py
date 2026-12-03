@@ -213,3 +213,89 @@ def test_no_server_in_it(t):
         "blit: language server: no language server for this file is installed on docker:box\n"
         "blit: No language server for C++: none of blit-no-such-server-1, blit-no-such-server-2 or blit-no-such-server-3 is installed on docker:box (lsp.servers in Settings)",
     )
+
+
+REST = """{
+  "image": "ubuntu:24.04",
+  "workspaceFolder": "%s",
+  "mounts": ["source=%s,target=/cache,type=bind", { "source": "vol", "target": "/vol", "type": "volume" }],
+  "containerUser": "root",
+  "remoteUser": "me",
+  "remoteEnv": { "BAR": "baz" },
+  "privileged": true,
+  "capAdd": ["SYS_ADMIN"],
+  "forwardPorts": [%s],
+  "initializeCommand": "echo init >> init.txt",
+  "onCreateCommand": "echo oncreate >> steps.txt",
+  "updateContentCommand": ["sh", "-c", "echo update >> steps.txt"],
+  "postCreateCommand": { "one": "echo postcreate >> steps.txt" },
+  "postStartCommand": "echo start >> steps.txt",
+  "postAttachCommand": "echo attach >> steps.txt",
+  "features": { "ghcr.io/devcontainers/features/node:1": {} },
+  "customizations": { "vscode": { "extensions": [] } }
+}"""
+
+
+def free_port():
+    import socket
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def test_the_rest_of_devcontainer_json(t):
+    # mounts, containerUser, remoteUser, remoteEnv, privileged, capAdd,
+    # forwardPorts, and the commands in their order: initializeCommand here,
+    # onCreate, updateContent and postCreate once, postStart when started,
+    # postAttach each time it is opened; the keys blit takes no notice of named.
+    w = setup(t)
+    port = free_port()
+    fresh(t, w, REST % (w, t.path("cache"), port))
+    look = "lua:local h = blit.workdir():match('^docker://([^/]+)') print(blit.system({'sh', '-c', 'echo bar=$BAR'}, {host = 'docker:' .. h}).stdout)"
+    out = t.once("command:Open in the dev container;luawait;remotewait;forwardwait;%s;forwarddump" % look, w, size="1200x700")
+    got = [re.sub(r"@[0-9]+", "", named(t, l)) for l in out]
+    has(t, "the keys it takes no notice of: named", got, re.escape("blit: devcontainer.json: blit takes no notice of features and customizations"))
+    t.check("the commands, in their order, in the workspace", read(os.path.join(w, "steps.txt")), "oncreate\nupdate\npostcreate\nstart\nattach\n")
+    t.check("initializeCommand: in the folder here", read(os.path.join(w, "init.txt")), "init\n")
+    asked = read(t.path("log"))
+    want = "--mount source=@/cache,target=/cache,type=bind --mount source=vol,target=/vol,type=volume -u root --privileged --cap-add=SYS_ADMIN ubuntu:24.04 "
+    t.check("docker run: the mounts, containerUser, privileged and capAdd", want if want in named(t, asked) else named(t, asked), want)
+    t.check("blit's agent and the commands: as remoteUser", [l.split(" NAME")[0] for l in named(t, asked).splitlines() if l.startswith("exec")],
+            ["exec -w %s -u me" % w.replace(t.dir, "@")] * 5 + ["exec -i -u me"])
+    has(t, "remoteEnv: in what blit runs there", got, "^blit: bar=baz$")
+    has(t, "forwardPorts: reached", got, "^localhost:%d localhost:%d on docker:NAME " % (port, port))
+    # Opened again, running: postAttachCommand alone.
+    t.once("command:Open in the dev container;luawait;remotewait", w, size="1200x700")
+    t.check("opened again: postAttachCommand alone", read(os.path.join(w, "steps.txt")), "oncreate\nupdate\npostcreate\nstart\nattach\nattach\n")
+
+
+def test_a_folder_on_another_machine(t):
+    # A folder on another machine (tests/fake-ssh.sh): docker there, run by
+    # blit's agent there, the container's workspace docker://NAME@box/...
+    w = setup(t)
+    there = t.path("there")
+    w = os.path.join(there, "work")
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": there})
+    os.makedirs(os.path.join(w, ".devcontainer"))
+    t.write(os.path.join(w, "notes.txt"), "hi\n")
+    t.write(os.path.join(w, ".devcontainer", "devcontainer.json"), '{ "image": "ubuntu:24.04", "workspaceFolder": "%s", "postCreateCommand": "echo made >> made.txt" }\n' % w)
+    t.write("log", "")
+    try:
+        out = t.once("remotewait;command:Open in the dev container;luawait;remotewait;treewait;frame;statusdump;treedump;remotelog", "ssh://box" + w, size="1200x700")
+        got = [re.sub(r"@[0-9]+", "", named(t, l)) for l in out]
+        has(t, "made there and opened through box's agent", got, r"^docker:NAME@box ")
+        has(t, "its files in the tree", got, r"^tree: \.devcontainer/ made\.txt notes\.txt$")
+        has(t, "the log: docker exec on box, by its agent", got, r"docker exec on box, by its agent")
+        t.check("asked of docker there: is it there, make it, postCreateCommand, the agent", log(t), "inspect -f|run -d|exec -w|exec -i|")
+        want = "--mount type=bind,source=%s,target=%s" % (w, w)
+        t.check("docker run there: the folder there mounted", want if want in read(t.path("log")) else read(t.path("log")), want)
+    finally:
+        import signal
+        import subprocess
+        for p in subprocess.run(["pgrep", "-f", os.path.join(there, ".cache")], stdout=subprocess.PIPE, text=True).stdout.split():
+            try:
+                os.kill(int(p), signal.SIGKILL)
+            except ProcessLookupError:
+                pass

@@ -17,6 +17,7 @@
 #include <mutex>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -68,6 +69,54 @@ private:
     bool refused_ = false;   // (the listener's: too many at once, said)
     std::jthread listener_;  // (last: stopped and joined first)
 };
+
+// A port on `host` listened on there (its loopback; `there`: the port, 0
+// for one that machine gives), each connection made to it joined to
+// `target` here ("localhost:3000"), as ssh -R joins them, over blit's own
+// connection: blit's agent there run as a pump (blit-agent --accept), its
+// connections carried as pump_mux's frames. Started again when the
+// connection to the machine is made again, until it is let go of, or the
+// port there cannot be listened on (said).
+class Reverse {
+public:
+    static std::shared_ptr<Reverse> open(const std::string& host, u16 there, const std::string& target);
+    ~Reverse();  // no longer listened on there, and its connections ended
+    Reverse(const Reverse&) = delete;
+    Reverse& operator=(const Reverse&) = delete;
+
+    const std::string& host() const { return host_; }
+    const std::string& target() const { return target_; }
+    u16 there() const { return there_; }       // as asked for
+    u16 bound() const { return bound_; }       // as the agent listens on it (0: not now)
+    std::string address() const;               // "localhost:PORT on HOST"
+    std::string state() const;                 // "waiting for HOST", "listening", "failed"
+    std::vector<std::string> take_errors();    // as Forward's
+    std::function<void()> told;                // (set before the first word: a thread of its own calls it)
+    bool said = false;                         // (the main thread's: its listening said)
+
+private:
+    Reverse() = default;
+    void run(std::stop_token stop);
+    void error(const std::string& why);
+    void set_state(const std::string& s);
+
+    std::string host_, target_;
+    u16 there_ = 0;
+    std::atomic<u16> bound_{0};
+    mutable std::mutex mu_;
+    std::string state_;                // (mu_)
+    std::vector<std::string> errors_;  // (mu_)
+    std::jthread thread_;              // (last: stopped and joined first)
+};
+
+// A port listening on a machine (listening_ports: `ss -ltnpH`'s lines, or
+// `lsof -nP -iTCP -sTCP:LISTEN`'s): its number, where it listens
+// ("loopback", "all", or the address), and the program, where it is said.
+struct ListeningPort {
+    u16 port = 0;
+    std::string where, program;
+};
+std::vector<ListeningPort> listening_ports(std::string_view text);
 
 // The loopback module's way of connecting (loopback.hpp) to a port on
 // `host`, the end as that machine names it ("127.0.0.1:19021"): blit's

@@ -22,6 +22,7 @@
 #include "spell.hpp"
 #include "texdata.hpp"
 #include "engine.hpp"
+#include "forward.hpp"
 #include "fsio.hpp"
 #include "notify.hpp"
 #include "profile.hpp"
@@ -1807,6 +1808,27 @@ void App::run_script(const char* script) {
             std::string host, there;
             if (split_remote(build_root(), &host, &there)) forward_open(host, arg);
             else std::fprintf(stderr, "forward: the project is on this machine\n");
+        } else if (verb == "jobswait") {  // jobswait[:TEXT], the batch jobs' asks answered (and their rows with TEXT in them)
+            settle_until([&] { return !jobs_busy() && (arg.empty() || jobs_dump().find(arg) != std::string::npos); }, 30'000);
+            jobs_sync();
+        } else if (verb == "jobsdump") {  // the Jobs section's rows, and the status bar's word
+            std::fprintf(stderr, "%s\n", jobs_dump().c_str());
+        } else if (verb == "editwait") {  // files asked for by an EDITOR (blit -w, or blit-agent --edit there) opened, and waited on
+            settle_until(
+                [&] {
+                    std::lock_guard lock(instance_mu_);
+                    return instance_in_.empty() && !instance_waits_.empty();
+                },
+                30'000);
+        } else if (verb == "forwardwait") {  // each -R port listening there, or failed (and said)
+            settle_until([&] { return forward_settled(); }, 30'000);
+            forward_sync();
+        } else if (verb == "listening") {  // listening:FILE, the ports `ss -ltnpH` or `lsof` printed in FILE, as the port picker reads them
+            std::string text;
+            fs_read(arg, &text);
+            std::string out;
+            for (const ListeningPort& p : listening_ports(text)) out += (out.empty() ? "" : " | ") + std::to_string(p.port) + " " + p.where + (p.program.empty() ? "" : " " + p.program);
+            std::fprintf(stderr, "%s\n", out.empty() ? "none" : out.c_str());
         } else if (verb == "forwarddump") {  // each port reached here: its address, what it reaches, and its connections now (what went wrong with one said first)
             forward_sync();
             std::fprintf(stderr, "%s\n", forward_dump().c_str());

@@ -306,7 +306,10 @@ namespace {
 constexpr int kTypeRow = -2, kTargetRow = -3;  // (the Build tab's rows for CMake's build type and target)
 constexpr int kEnvRow = -4;                     // (and for the run configurations' environment)
 constexpr int kNoteRow = -5;                    // (a line of what a system needs that is not there, said once under its heading)
-bool choosable(int task) { return task >= 0 || task == kTypeRow || task == kTargetRow || task == kEnvRow; }
+constexpr int kJobRow = -100;                   // (a batch job's row: kJobRow - its number among them)
+bool is_job(int task) { return task <= kJobRow; }
+size_t job_of(int task) { return static_cast<size_t>(kJobRow - task); }
+bool choosable(int task) { return task >= 0 || task == kTypeRow || task == kTargetRow || task == kEnvRow || is_job(task); }
 
 // A CMake task's command with the build type and target chosen: a
 // configure given -DCMAKE_BUILD_TYPE (and, where a build is all it does, a
@@ -1402,7 +1405,13 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
         ++u.rows[heading].count;
         u.rows.push_back({static_cast<int>(i), t.name, 0});
     }
-    if (u.tasks.empty()) {
+    // The batch jobs, under the tasks.
+    const std::vector<Host::Job> jobs = host_.jobs();
+    if (!jobs.empty()) {
+        u.rows.push_back({-1, "Jobs", static_cast<u32>(jobs.size())});
+        for (size_t i = 0; i < jobs.size(); ++i) u.rows.push_back({kJobRow - static_cast<int>(i), jobs[i].id, 0});
+    }
+    if (u.tasks.empty() && jobs.empty()) {
         if (looking) {
             put(box, font, 1, 0, "Looking at " + fit_text(where, cols > 12 ? cols - 12 : 1, true) + "\xE2\x80\xA6", ink::kMuted);
             return;
@@ -1422,6 +1431,7 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
     // At the bottom, the keys: on one line where they fit, else on two (the
     // second said more briefly where the panel is narrow).
     Hint keys[2] = {{"Enter", "run"}, {"space", "make it the Run button's task"}};
+    if (u.sel < u.rows.size() && is_job(u.rows[u.sel].task)) keys[0] = {"Enter", "follow its log"}, keys[1] = {"Delete", "cancel it"};
     std::string brief;
     u32 foot = 1;
     if (hints_width(keys, font) > cols) {
@@ -1454,6 +1464,19 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
         }
         if (row.task == kNoteRow) {
             put(box, font, y, 2, row.text, ink::kError);
+            continue;
+        }
+        if (is_job(row.task)) {  // a batch job: its id, its state (squeue's short form), its name
+            const Host::Job& j = jobs[job_of(row.task)];
+            u32 c = put(box, font, y, 2, j.id, ink::kText);
+            const bool bad = j.state == "F" || j.state == "CA" || j.state == "TO" || j.state == "OOM" || j.state == "NF" || j.state == "BF";
+            if (c + 1 < cols) c = put(box, font, y, c + 1, j.state, bad ? ink::kError : j.state == "R" || j.state.ends_with(" R") ? ink::kAccent : ink::kMuted);
+            if (c + 2 < cols && !j.name.empty()) put(box, font, y, c + 1, fit_text(j.name, cols - c - 1), ink::kMuted);
+#if BLIT_DEV
+            u.drawn_rows.push_back(j.id + " " + j.state + " " + j.name);
+            u.drawn_shown.push_back(j.id + " " + j.state + " " + j.name);
+#endif
+            if (u.top + r == u.sel) light_row(box, y, focused);
             continue;
         }
         if (row.task < 0) {
@@ -1557,6 +1580,12 @@ void Builds::build_panel_click(int row, int col, const SDL_MouseButtonEvent& b) 
     const u32 i = u.top + static_cast<u32>(row - 2);
     if (i >= u.rows.size() || !choosable(u.rows[i].task)) return;
     u.sel = i;
+    if (is_job(u.rows[i].task)) {  // a batch job: chosen, and its log followed with a second click
+        if (b.clicks >= 2) host_.job_follow(job_of(u.rows[i].task));
+        ++c_.gen;
+        host_.redraw();
+        return;
+    }
     if (u.rows[i].task < 0) {  // CMake's build type or target, the environment: changed
         build_option(u.rows[i].task);
         return;
@@ -1600,9 +1629,15 @@ bool Builds::build_panel_key(const SDL_KeyboardEvent& k) {
                 run_config_take();
             }
             break;
+        case SDLK_DELETE:
+        case SDLK_BACKSPACE:
+            if (u.sel < n && is_job(u.rows[u.sel].task)) host_.job_cancel(job_of(u.rows[u.sel].task));
+            else return false;
+            break;
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
-            if (u.sel < n && u.rows[u.sel].task >= 0) build_run(u.rows[u.sel].task);
+            if (u.sel < n && is_job(u.rows[u.sel].task)) host_.job_follow(job_of(u.rows[u.sel].task));
+            else if (u.sel < n && u.rows[u.sel].task >= 0) build_run(u.rows[u.sel].task);
             else if (u.sel < n && choosable(u.rows[u.sel].task)) build_option(u.rows[u.sel].task);
             break;
         default: return false;

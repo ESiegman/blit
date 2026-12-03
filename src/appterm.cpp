@@ -17,6 +17,7 @@
 #include "fsio.hpp"
 #include "linktab.hpp"
 #include "notify.hpp"
+#include "projenv.hpp"
 #include "remote.hpp"
 #include "serialtab.hpp"
 
@@ -87,6 +88,7 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
     s.crash = crash;
     s.integrate = cfg_.term_integration;
     s.shell_dir = cache_dir() + "/shell";
+    s.env = project_env(s.dir, 0).vars;  // (as it has come: asked now if it has not been, for the next)
     // The tab's own size from the start, the pane it goes into placed: a
     // program that writes at once (a flash's progress bars, drawn in place
     // to the width it is told) is not drawn at one size and wrapped again

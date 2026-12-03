@@ -224,6 +224,9 @@ void App::commands_create() {
     own("Rebuild the dev container", {}, [this] { container_open(true); });
     sent("Save", {key(SDLK_S, kP)});
     own("Save as\xE2\x80\xA6", {key(SDLK_S, kP | kS)}, [this] { save_as(); });
+    own("Save a copy on this machine\xE2\x80\xA6", {}, [this] { copy_pick(true); });
+    own("Save a copy on another machine\xE2\x80\xA6", {}, [this] { copy_pick(false); });
+    own("Submit the file as a Slurm job", {}, [this] { job_submit(); });
     own("Save all", {key(SDLK_S, kP | kA)}, [this] { save_all(); });
     sent("Close the tab", also({key(SDLK_W, kP)}, {key(SDLK_F4, kP)}));
     sent("Settings", {key(SDLK_COMMA, kP)});
