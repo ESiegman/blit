@@ -483,7 +483,7 @@ void App::PyUi::fetch(const Job& j) {
     } else if (const std::shared_ptr<Remote> r = remote_for(j.dir, &there, kRemoteWaitMs); !r || r->home().empty()) {
         why = remote_error(j.dir);
     } else {
-        const std::string cache = r->home() + "/.cache/blit/debugpy";
+        const std::string cache = r->cache() + "/debugpy";
         at = cache + "/" + kDebugpyVersion;
         RemoteStat st;
         std::string bytes;

@@ -297,7 +297,9 @@ struct App::Find {
     };
     std::string dir, leaf, listed;
     std::vector<Entry> listing, entries;
-    u64 save_doc = 0;  // kFindSave: the document a name is wanted for
+    u64 save_doc = 0;       // kFindSave: the document a name is wanted for
+    std::string copy_from;  // kFindSave: or the file a copy of is to be saved (on another machine, or this one from one)
+    bool copy_here = false;  // (that copy on this machine: what is typed is this machine's path)
 
     // A script's picker (kFindPick) or line to type (kFindInput): what it
     // offers, and the word that says what it is for.
@@ -958,6 +960,12 @@ void App::find_toggle(bool regex) {
 void App::find_create() { find_ = std::make_shared<Find>(); }
 
 void App::find_save_for(u64 doc) { find_->save_doc = doc; }
+void App::find_copy_for(const std::string& from, bool here) {
+    find_->copy_from = from;
+    find_->copy_here = here;
+    find_->listed.clear();
+    find_query();  // (listed again: what is typed is this machine's path, or the other's)
+}
 
 bool App::find_is_open() const { return find_open_; }
 
@@ -985,6 +993,8 @@ void App::find_open(int mode, const std::string& typed) {
     f.on_side = nullptr;
     f.question.clear();
     f.swatch.clear();
+    f.copy_from.clear();
+    f.copy_here = false;
     if (auto back = std::exchange(f.cancelled, nullptr)) back();  // (what a list tried out is put back)
     if (mode != kFindNames && mode != kFindText) f.into_pane = 0;  // (Tab between those two keeps it)
     if (find_open_ && f.mode == kFindAsk && mode != kFindAsk) {  // (ssh's question waits, and comes back when this box shuts)
@@ -1623,7 +1633,8 @@ void App::find_query() {
         return;
     }
     const std::string* root = panel_root();
-    const std::string full = in_full(f.typed, root ? *root : default_workdir());
+    // (A copy saved on this machine of one on another: its paths are this machine's.)
+    const std::string full = in_full(f.typed, f.copy_here ? home_dir() : root ? *root : default_workdir());
     const size_t slash = full.rfind('/');
     f.dir = full.substr(0, slash + 1);
     f.leaf = full.substr(slash + 1);
@@ -1940,7 +1951,9 @@ void App::find_accept() {
             if (!SDL_ShowMessageBox(&box, &hit) || hit != 1) return;
         }
         const u64 doc = f.save_doc;
+        const std::string from = f.copy_from;
         find_close(true);
+        if (!from.empty()) return copy_file(from, path);
         save_named(path, doc);
     }
 }

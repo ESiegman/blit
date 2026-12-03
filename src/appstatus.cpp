@@ -203,6 +203,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     const std::string kernel = start ? std::string() : nb_kernel_status(d, &kernel_lost);  // (a notebook's)
     mix(std::hash<std::string>{}(kernel));
     mix(py_gen_);  // (the project's Python, named for a Python file)
+    const std::string job = jobs_word();  // (the latest batch job still in the queue)
+    mix(std::hash<std::string>{}(job));
     // And apart from those, where the cursor is and what is selected (the
     // text's revision for what that holds): when only these change, as with
     // every key typed, and the words for them are as wide as they were, they
@@ -407,6 +409,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
 
             // On the right, what is least needed first to go.
             if (!script_status_.empty()) u.right.push_back({script_status_, ink::kText, kNone, 2, 4});  // (the user's own: kept over the indentation and line ends)
+            if (!job.empty()) u.right.push_back({job, ink::kText, kNone, 2, 3});
             // The problems: the language server's in the open file, and the
             // last build's across files. One both found (in the file, on the
             // same line, as serious) is counted once.

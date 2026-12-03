@@ -1,5 +1,6 @@
 #include "config.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -310,6 +311,55 @@ struct Parser {
         if (key == "remote.agent_idle") return number(key, v, 1, 1440, &c.agent_idle);
         if (key == "remote.poll") return number(key, v, 1, 600, &c.remote_poll);
         if (key == "remote.agent_keep") return number(key, v, 1, 720, &c.agent_keep);
+        if (key.starts_with("remote.ports.")) {  // remote.ports.NAME.host, .forward
+            const std::string_view rest = key.substr(13);
+            const size_t dot = rest.rfind('.');
+            const std::string_view name = dot == std::string_view::npos ? std::string_view{} : rest.substr(0, dot), field = dot == std::string_view::npos ? rest : rest.substr(dot + 1);
+            if (name.empty() || (field != "host" && field != "forward")) return warn(std::string(key) + ": a port's settings are host and forward");
+            PortPreset& pp = c.remote_ports[std::string(name)];
+            return text(key, v, field == "host" ? &pp.host : &pp.forward);
+        }
+        if (key.starts_with("remote.hosts.")) {
+            // remote.hosts.NAME.env.VAR, .wrap, .agent_dir, .via (NAME may have
+            // dots in it: login.cluster.org; so it is what is between).
+            const std::string_view rest = key.substr(13);
+            const size_t env = rest.rfind(".env.");
+            std::string_view name, field;
+            if (rest.ends_with(".wrap")) name = rest.substr(0, rest.size() - 5), field = "wrap";
+            else if (rest.ends_with(".agent_dir")) name = rest.substr(0, rest.size() - 10), field = "agent_dir";
+            else if (rest.ends_with(".via")) name = rest.substr(0, rest.size() - 4), field = "via";
+            else if (env != std::string_view::npos && env > 0) name = rest.substr(0, env), field = rest.substr(env + 1);
+            if (name.empty()) return warn(std::string(key) + ": a host's settings are env, wrap, agent_dir and via");
+            HostSettings& h = c.remote_hosts[std::string(name)];
+            if (field == "wrap") {
+                if (!as_string_array(v, &h.wrap)) warn(std::string(key) + " should be a list like [\"apptainer\", \"exec\", \"img.sif\"]");
+                return;
+            }
+            if (field == "via") {
+                if (!as_string_array(v, &h.via) || std::ranges::any_of(h.via, [](const std::string& w) { return w.find_first_of("'\n") != std::string::npos; })) {
+                    h.via.clear();
+                    warn(std::string(key) + " should be a list like [\"srun\", \"--jobid=48211\", \"--overlap\"], with no ' in it");
+                }
+                return;
+            }
+            std::string s;
+            if (field == "agent_dir") {
+                if (!as_string(v, &s) || s.find_first_of("'\"`\\\n") != std::string::npos) return warn(std::string(key) + " should be a folder like \"/scratch/$USER/blit\", with no quotes in it");
+                while (s.size() > 1 && s.back() == '/') s.pop_back();
+                h.agent_dir = std::move(s);
+                return;
+            }
+            const std::string var(field.substr(4));
+            if (var.empty() || var.find('=') != std::string::npos) return warn(std::string(key) + ": env's names are variables' names");
+            double d;
+            bool b;
+            if (as_number(v, &d)) s = std::string(trim(v));
+            else if (as_bool(v, &b)) s = b ? "1" : "0";
+            else if (!as_string(v, &s)) return warn(std::string(key) + " should be a quoted string");
+            std::erase_if(h.env, [&](const std::string& e) { return e.starts_with(var + "="); });
+            h.env.push_back(var + "=" + s);
+            return;
+        }
         if (key == "look.presentation_size") {
             double n = 0;
             if (!as_number(v, &n) || n < 0 || n > 96) return warn("look.presentation_size should be a size from 6 to 96, or 0");
@@ -445,6 +495,10 @@ struct Parser {
             return;
         }
         if (key == "python.interpreter") return text(key, v, &c.python_interpreter);
+        if (key == "python.kernel_wrap") {
+            if (!as_string_array(v, &c.python_kernel_wrap)) warn("python.kernel_wrap should be a list like [\"srun\", \"--pty\"]");
+            return;
+        }
         if (key == "docs.devdocs") return text(key, v, &c.docs_devdocs);
         if (key == "docs.packs") return text(key, v, &c.docs_packs);
         if (key == "docs.sphinx") {
@@ -896,6 +950,7 @@ const Getter kGetters[] = {
     BLIT_GET("debug.inline_values", flag(c.debug_inline_values)),
     BLIT_GET("wave.source_values", flag(c.wave_source_values)),
     BLIT_GET("python.interpreter", str(c.python_interpreter)),
+    BLIT_GET("python.kernel_wrap", list(c.python_kernel_wrap)),
     BLIT_GET("docs.hosts", list(c.docs_hosts)),
     BLIT_GET("docs.pdfs", list(c.docs_pdfs)),
     BLIT_GET("docs.sphinx", list(c.docs_sphinx)),

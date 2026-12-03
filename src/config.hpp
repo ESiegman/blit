@@ -85,6 +85,28 @@ struct GrammarSource {
 
 // How to run one language server. In the settings file, a server with the
 // name of a built-in one starts from that and changes what it lists.
+// A host's own (remote.hosts.NAME, NAME as ssh://NAME/ writes it): what
+// every program blit starts there has (env), the command they are started
+// under there (wrap: apptainer exec --rocm img.sif), the folder blit's
+// agent and cache are kept in there in place of ~/.cache/blit, and what the
+// agent is started under (via: srun into a job's node).
+struct HostSettings {
+    std::vector<std::string> env;   // "NAME=value"
+    std::vector<std::string> wrap;  // a command's words, the program's after them
+    std::string agent_dir;          // ("" for ~/.cache/blit; $HOME, $USER and the like are the shell's there)
+    std::vector<std::string> via;   // what the agent itself is started under there (srun --jobid=48211 --overlap)
+    bool operator==(const HostSettings&) const = default;
+};
+
+// A port reached, named (remote.ports.NAME), for "Reach a port…" to offer:
+// the machine (none: the project's) and what is typed for it there ("8888",
+// "9000:localhost:8888", "-R 9000:3000").
+struct PortPreset {
+    std::string host;
+    std::string forward;
+    bool operator==(const PortPreset&) const = default;
+};
+
 struct LspServer {
     std::string name;
     std::vector<std::string> command;    // program and arguments
@@ -136,6 +158,8 @@ struct Config {
     // and no blit attached before it ends, and hours it keeps what is working
     // with no blit attached.
     u32 agent_idle = 10, agent_keep = 24;
+    std::map<std::string, HostSettings> remote_hosts;  // remote.hosts.NAME
+    std::map<std::string, PortPreset> remote_ports;    // remote.ports.NAME
     u32 remote_poll = 5;  // seconds between looks at another machine's folder where its agent cannot watch it (remotewatch.hpp)
     bool tab_bar = true;        // the row of open files along the top
     bool status_bar = true;     // the row across the bottom: the repository, the file, the cursor, problems
@@ -203,6 +227,7 @@ struct Config {
     std::string docs_devdocs;  // where DevDocs is (its docs.json and its sets' files under it); empty: DevDocs' own  // "package=base address" of Sphinx documentation with an objects.inv (more than the built-in ones)  // more hosts whose pages open in the Docs tab (appdocs.cpp has the built-in ones)
     bool python_plots = true;         // what Python processes blit starts show, in the Plots tab (appplots.cpp)
     std::string python_interpreter;   // the Python every project takes, a path or a command ("": each its own, apppython.cpp)
+    std::vector<std::string> python_kernel_wrap;  // the words a notebook's kernel's Python is run under (srun, apptainer exec IMG)
     bool git = true;        // show git's view of the files: changed lines, the Git tab of the side panel
 
     // [panel]

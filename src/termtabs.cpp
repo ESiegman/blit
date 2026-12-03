@@ -41,6 +41,7 @@
 #include "look.hpp"
 #include "missing.hpp"
 #include "picture.h"
+#include "projenv.hpp"
 #include "pty.hpp"
 #include "pump.hpp"
 #include "remote.hpp"
@@ -795,7 +796,9 @@ std::shared_ptr<TermView> TermTabs::open(const Start& s, std::string* why) {
 #endif
     // A build's: the command, run by the user's login shell (its PATH is a
     // terminal's, where a blit started from the Dock has little).
-    if (!command.empty()) argv = {"/bin/sh", "-c", lang + "exec \"${SHELL:-/bin/sh}\" -lc \"$1\"", "sh", command};
+    // (The project's variables exported on its line, after the login
+    // shell's files: a PATH they set is under the project's.)
+    if (!command.empty()) argv = {"/bin/sh", "-c", lang + "exec \"${SHELL:-/bin/sh}\" -lc \"$1\"", "sh", project_env_exports(s.env) + command};
     v->keep = !command.empty();
     v->python = console;
     v->command = command;
@@ -829,7 +832,8 @@ std::shared_ptr<TermView> TermTabs::open(const Start& s, std::string* why) {
     if (v->scan) v->scan->use_command(command);
     if (v->scan && s.crash) v->crash = std::make_unique<CrashScan>(*s.crash);
     v->started_ns = now_ns();
-    const std::vector<std::string> env = {"TERM=xterm-256color", "COLORTERM=truecolor", "TERM_PROGRAM=blit"};
+    std::vector<std::string> env = {"TERM=xterm-256color", "COLORTERM=truecolor", "TERM_PROGRAM=blit"};
+    if (command.empty()) env.insert(env.end(), s.env.begin(), s.env.end());  // (a shell's: what it starts has them)
     const u32 rows = s.rows, cols = s.cols;
     if (remote) {  // (connected to, and the shell started, on the reader's thread)
         v->host = host;

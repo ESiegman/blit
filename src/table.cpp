@@ -6,11 +6,13 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <bit>
 #include <charconv>
 #include <cmath>
 #include <cstring>
 #include <unordered_set>
 
+#include "agent/protocol.hpp"
 #include "regex.hpp"
 
 namespace blit {
@@ -139,6 +141,12 @@ std::string TableSource::cell(u64 r, u32 c) const {
     std::vector<std::string> cells;
     row(r, cells);
     return c < cells.size() ? cells[c] : std::string();
+}
+
+TableStats TableSource::stats_there(u32 col) const {
+    TableStats s;
+    s.col = col;
+    return s;
 }
 
 CsvSource::~CsvSource() {
@@ -462,6 +470,28 @@ TableStats table_stats(const TableSource& src, const std::vector<u32>& rows, boo
         }
     }
     return s;
+}
+
+std::string table_stats_encode(const TableStats& s) {
+    blit_wire::Writer w;
+    w.u32(s.col).u64(s.count).u64(s.nulls).u64(s.distinct).u8(s.distinct_more).u8(s.numeric);
+    for (const double d : {s.min, s.max, s.mean, s.sd}) w.u64(std::bit_cast<uint64_t>(d));
+    w.str(s.shortest).str(s.longest).u32(static_cast<uint32_t>(s.bins.size()));
+    for (const u64 b : s.bins) w.u64(b);
+    return w.b;
+}
+
+bool table_stats_decode(std::string_view bytes, TableStats* out) {
+    blit_wire::Reader r(bytes.data(), bytes.size());
+    TableStats s;
+    s.col = r.u32(), s.count = r.u64(), s.nulls = r.u64(), s.distinct = r.u64();
+    s.distinct_more = r.u8() != 0, s.numeric = r.u8() != 0;
+    for (double* d : {&s.min, &s.max, &s.mean, &s.sd}) *d = std::bit_cast<double>(r.u64());
+    s.shortest = r.str(), s.longest = r.str();
+    for (uint32_t n = r.u32(); n > 0 && r.ok && s.bins.size() < 4096; --n) s.bins.push_back(r.u64());
+    if (!r.ok) return false;
+    *out = std::move(s);
+    return true;
 }
 
 }  // namespace blit
