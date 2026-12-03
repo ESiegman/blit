@@ -7344,6 +7344,33 @@ void vim_test() {
         vim.keys(ed, "d");
         check(ed.buf.text(0, 3) == "one", "and can be operated on");
     }
+    // =: lines as far in as the language's rules put them.
+    {
+        static const IndentRules kC{.brackets = true};
+        static const IndentRules kPy{.brackets = true, .colon = true, .closers = "else elif except finally", .enders = "return pass raise break continue"};
+        auto run = [](const IndentRules* rules, const char* text, const char* keys) {
+            Editor ed;
+            ed.insert(text);
+            ed.move_to(0, false);
+            Vim vim;
+            vim.resume(ed);
+            ed.watch = &vim;
+            vim.indent_rules = rules;
+            vim.comment_left = "// ";
+            vim.keys(ed, keys);
+            return std::pair{ed.buf.text(0, ed.buf.size()), vim.take()};
+        };
+        check(run(&kC, "f() {\nx;\n      if (a) {\n   y;\n }\n  \n}\n", "=G").first == "f() {\n    x;\n    if (a) {\n        y;\n    }\n\n}\n", "=G: every line by the rules");
+        check(run(&kC, "f() {\nx;\ny;\n}\n", "j==").first == "f() {\n    x;\ny;\n}\n", "==: the one line");
+        check(run(&kC, "f() {\nx;\ny;\n}\n", "jVj=").first == "f() {\n    x;\n    y;\n}\n", "Visual =");
+        check(run(&kC, "f() {\nx; // {\ny;\n}\n", "=G").first == "f() {\n    x; // {\n    y;\n}\n", "=: a comment's bracket opens nothing");
+        check(run(&kC, "f() {\nx;\ny;\n}\n", "=Gu").first == "f() {\nx;\ny;\n}\n", "=: undone at once");
+        check(run(&kPy, "def f():\nx = 1\nif x:\ny\nz\nreturn\n", "=G").first == "def f():\n    x = 1\n    if x:\n        y\n        z\n        return\n", "=: Python, a level in after a colon");
+        check(run(&kPy, "def f():\n    if x:\n        return\nz\n", "=G").first == "def f():\n    if x:\n        return\nz\n", "=: Python, a line out further than after a return stays");
+        check(run(&kPy, "if x:\n    y\n    else:\n    z\n", "=G").first == "if x:\n    y\nelse:\n    z\n", "=: Python, else a level out");
+        auto [text, reqs] = run(nullptr, "a\nb\nc\n", "=j");
+        check(text == "a\nb\nc\n" && reqs.size() == 1 && reqs[0].kind == VimRequest::kFormat && reqs[0].line0 == 0 && reqs[0].line1 == 1, "=: without rules, the server formats the lines");
+    }
     // 'ignorecase' and 'smartcase': a search typed in lower case finds either; one with a capital, that case.
     {
         Editor ed;

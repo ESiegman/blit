@@ -319,6 +319,7 @@ private:
     bool motion(Editor& ed, u32 c, bool ctrl, u32 count, bool counted, Motion* out);
     bool text_object(Editor& ed, u32 c, bool around, u32 count, u64* lo, u64* hi, bool* linewise);
     void operate(Editor& ed, char op, u64 lo, u64 hi, bool linewise);
+    void reindent(Editor& ed, u64 line0, u64 line1);
     void operate_lines(Editor& ed, char op, u64 line0, u64 line1, bool keep_column = false);
     void toggle_comment(Editor& ed, u64 line0, u64 line1);
     bool commented(const Editor& ed, u64 line) const;

@@ -2433,9 +2433,10 @@ void Vim::operate(Editor& ed, char op, u64 lo, u64 hi, bool linewise) {
         open_command(ed, ':', (first == last ? rel(first) : rel(first) + "," + rel(last)) + "!", false);
         return;
     }
-    if (op == '<' || op == '>' || op == kOpComment || op == kOpFormat) {
+    if (op == '<' || op == '>' || op == '=' || op == kOpComment || op == kOpFormat) {
         const u64 first = ed.buf.line_of(lo), last = hi > lo ? ed.buf.line_of(hi - 1) : first;
-        if (op == kOpFormat) requests_.push_back({VimRequest::kFormat, {}, 0, false, false, {}, first, last, true});
+        if (op == '=') reindent(ed, first, last);
+        else if (op == kOpFormat) requests_.push_back({VimRequest::kFormat, {}, 0, false, false, {}, first, last, true});
         else if (op == kOpComment) toggle_comment(ed, first, last);
         else operate_lines(ed, op, first, last, true);
         return;
@@ -2540,6 +2541,54 @@ void Vim::operate_lines(Editor& ed, char op, u64 line0, u64 line1, bool keep_col
     // (As an operator the cursor stays in its column on the first line; ":>" puts it on the text.)
     if (keep_column) go(ed, std::min(ed.off_at(line0, want_col_), line_last(ed, line0)), true);
     else go(ed, first_nonblank(ed, line0));
+}
+
+// =: each line as far in as the language's rules put it, worked out from
+// the code line above (as Enter after it would), a closer ("}", "end") a
+// level out. Empty lines lose their blanks. After a line that ends its
+// level (Python's return) one already further out than a level stays
+// there. Without rules the language server formats the lines, as gq does.
+void Vim::reindent(Editor& ed, u64 line0, u64 line1) {
+    line1 = std::min(line1, lines_of(ed) - 1);
+    if (!indent_rules) {
+        requests_.push_back({VimRequest::kFormat, {}, 0, false, false, {}, line0, line1, true});
+        return;
+    }
+    const IndentRules& r = *indent_rules;
+    auto cols_of = [&](std::string_view s) {
+        u32 cols = 0;
+        for (const char c : s) cols = c == '\t' ? (cols / ed.tab_width + 1) * ed.tab_width : cols + 1;
+        return cols;
+    };
+    ed.begin_group();
+    for (u64 l = line0; l <= line1; ++l) {
+        const u64 start = ed.buf.line_start(l), text = first_nonblank(ed, l), end = ed.line_end(l);
+        const std::string now = ed.buf.text(start, text - start);
+        std::string want;
+        if (text < end) {
+            u64 above = l;
+            while (above > 0 && first_nonblank(ed, above - 1) == ed.line_end(above - 1)) --above;
+            if (above > 0) {
+                --above;
+                const std::string base = indent_of(ed, above);
+                want = indent_after(r, ed, above, ed.line_end(above), base, shift, comment_left);
+                if (one_of(r.enders, first_word(code_of(ed, above, ed.line_end(above), comment_left))) && cols_of(now) < cols_of(want)) want = now;  // (out further after a return already: trusted, as Vim's Python rules do)
+            }
+        }
+        if (want != now) ed.replace(start, text, want);
+        if (text < end) {
+            std::string closer;
+            if (closer_indent(r, ed, l, shift, comment_left, &closer)) {
+                const u64 s2 = ed.buf.line_start(l);
+                ed.replace(s2, first_nonblank(ed, l), closer);
+            }
+        }
+    }
+    ed.end_group();
+    changing_ = true;
+    go(ed, first_nonblank(ed, line0));
+    const u64 n = line1 - line0 + 1;
+    if (n > 2) message_ = std::to_string(n) + " lines indented ";
 }
 
 // Is the line a comment from its first character that is not blank? (Told
@@ -3267,7 +3316,7 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
             open_command(ed, ':', "'<,'>!", false);
             return settle();
         }
-        if (mode_ == kVisualBlock && !lines && op != kOpComment && op != kOpFormat) {
+        if (mode_ == kVisualBlock && !lines && op != kOpComment && op != kOpFormat && op != '=') {
             block_do(ed, op, total());
             return settle();
         }
@@ -3614,7 +3663,7 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
     if (!ctrl) {
         char op = 0;
         switch (c) {
-            case 'd': case 'c': case 'y': case '<': case '>': case '!': op = static_cast<char>(c); break;
+            case 'd': case 'c': case 'y': case '<': case '>': case '!': case '=': op = static_cast<char>(c); break;
             case kG | '~': op = '~'; break;
             case kG | 'u': op = 'u'; break;
             case kG | 'U': op = 'U'; break;

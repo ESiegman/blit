@@ -503,6 +503,56 @@ i32 line_indent(const Buffer& buf, u64 line, u32 tab, u64* start = nullptr) {
 
 }  // namespace
 
+// Spaces and tabs shown. Each row's line is read from its start (columns
+// go by tabs and wide characters) up to the row's last column; a cell is
+// changed only if it holds the blank the fill put there.
+void whitespace_grid(const Buffer& buf, Font& font, const GridSpec& g, u32* cells) {
+    if (!g.whitespace || !g.rows) return;
+    const u32 lead = std::min(g.lead, g.cols), cols = g.cols - lead;
+    const u32 tab = std::max<u32>(1, g.tab_width);
+    const u32 dot = font.cell_glyph(0xB7) & (Font::kPict - 1), arrow = font.cell_glyph(0x2192) & (Font::kPict - 1);
+    const u64 lines = buf.line_count();
+    constexpr u32 kInkMask = 31u << kCellInkShift;
+    for (u32 r = 0; r < g.rows; ++r) {
+        const u64 line = g.line_at(r);
+        if (line >= lines) continue;
+        const u32 from = g.col_at(r);
+        const u64 to = std::min<u64>(g.end_at(r), u64(from) + cols);
+        u32* row = cells + static_cast<size_t>(r) * g.cols + lead;
+        Buffer::Reader rd = buf.line_reader(line);
+        u64 col = 0, read = 0;
+        bool done = false;
+        while (!done && col < to && read < (1u << 22)) {
+            const std::string_view c = rd.chunk();
+            if (c.empty()) break;
+            for (size_t i = 0; i < c.size() && col < to; ++i) {
+                const u8 b = static_cast<u8>(c[i]);
+                u32 w = 1;
+                if (b == '\n') {
+                    done = true;
+                    break;
+                }
+                if (b == '\r' && (i + 1 == c.size() || c[i + 1] == '\n')) continue;
+                if (b == '\t') w = static_cast<u32>((col / tab + 1) * tab - col);
+                else if (b >= 0x80 && b < 0xC0) continue;  // (a character's later bytes take no column)
+                else if (b >= 0x80) {
+                    const Decoded d = decode_utf8(reinterpret_cast<const u8*>(c.data()) + i, c.size() - i);
+                    const u32 gl = font.cell_glyph(d.cp);
+                    w = gl & Font::kJoin && !(gl & Font::kWide) ? 0 : gl & Font::kWide ? 2 : 1;
+                }
+                if ((b == ' ' || b == '\t') && col >= from) {
+                    u32& cell = row[col - from];
+                    const bool guide = (cell & kCellDecoMask) == kDecoGuide << kCellDecoShift;  // (an indent line's cell keeps its ink: the line is drawn in it)
+                    if ((cell & 0xFFFFu) == ' ') cell = (cell & ~(0xFFFFu | (guide ? 0 : kInkMask))) | (b == ' ' ? dot : arrow) | (guide ? 0 : kInkMuted << kCellInkShift);
+                }
+                col += w;
+            }
+            read += c.size();
+            rd.advance(static_cast<u32>(c.size()));
+        }
+    }
+}
+
 // Indent lines. A line gets one for every level it is indented by; a blank
 // line gets those of the lines around it, so that the lines of a block run
 // through the gaps in it. How far each row is indented is read off the cells

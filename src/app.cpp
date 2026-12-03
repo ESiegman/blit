@@ -1704,6 +1704,7 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
         g.guide_step = indent_step();
         g.guide_inks = guide_inks_;
     }
+    g.whitespace = cfg_.whitespace;
     // How round things are. (A radius for what is selected only while
     // something is: the shader that rounds it costs a little more.)
     const Look lk = look();
@@ -1758,6 +1759,25 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
     if (!p.has_thumb) {  // (nothing to fade: no frames are spent on it; it starts again when there is something to scroll)
         p.thumb_alpha = 0;
         p.thumb_x = p.thumb_y = -1;
+    }
+    // A line down the text after column editor.ruler (Vim's colorcolumn),
+    // under what is laid over the text later (a sticky header, a box).
+    if (cfg_.ruler > 0 && !p.doc->marks && fd.popup_count < std::size(fd.popups)) {
+        static constexpr u32 kNoCell = 0;
+        const i64 x = p.text_x + pad_x_ - sx + static_cast<i64>(cfg_.ruler) * cw;
+        if (x > p.text_x && x < p.x1) {
+            Popup& r = fd.popups[fd.popup_count++];
+            r.x = static_cast<int>(x);
+            r.y = p.text_y;
+            r.w = std::max(1, look().hair);
+            r.h = th;
+            r.cols = r.rows = 1;
+            r.pad_x = r.w;  // (no cell shows: the box is all margin, in the outline's colour)
+            r.cells = &kNoCell;
+            r.border_px = 0;
+            r.bg = theme_.popup_border;
+            r.opacity = 0.6f;
+        }
     }
     gutter_layout(px_w_, px_h_, fd);
     tabs_layout(px_w_, px_h_, fd, focused);

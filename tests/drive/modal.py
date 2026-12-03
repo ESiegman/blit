@@ -305,3 +305,45 @@ def test_command_line_preview_and_completion(t):
     t.write("sub/inner.txt", "x\n")
     t.check("a folder with / after it, to go on into", run(t, "workdir:%s;frame;text::;text:e su;key:Tab;key:Tab;vimdump" % d), "COMMAND | :e sub/ | 1:1 | hello world")
     t.check("and on into it", run(t, "workdir:%s;frame;text::;text:e sub/;key:Tab;vimdump" % d), "COMMAND | :e sub/inner.txt | 1:1 | hello world")
+
+
+def bmp_columns(path):
+    """The columns of a BMP (as SDL writes one: 32 bits, bottom up or top
+    down) and its rows, as lists of (r, g, b)."""
+    import struct
+    with open(path, "rb") as f:
+        data = f.read()
+    off, = struct.unpack_from("<I", data, 10)
+    w, h, = struct.unpack_from("<ii", data, 18)
+    bpp, = struct.unpack_from("<H", data, 28)
+    step = bpp // 8
+    rows = []
+    for y in range(abs(h)):
+        base = off + y * w * step
+        rows.append([tuple(data[base + x * step: base + x * step + 3]) for x in range(w)])
+    if h > 0:
+        rows.reverse()
+    return w, rows
+
+
+def test_reindent_whitespace_and_ruler(t):
+    """= puts lines where the language's rules do; :set list shows spaces
+    and tabs; :set cc=N draws a line down the text after column N."""
+    setup(t)
+    t.write("g.c", "int f() {\nint x;\nreturn x;\n}\n")
+    out = t.once("frame;text:=G;vimdump", t.path("g.c"), size="1200x700")
+    t.check("=G: the C function's lines a level in", out[-1], "NORMAL | 4 lines indented  | 1:1 | int f() {")
+    out = t.once("frame;text:=G;text::w;key:Return;frame", t.path("g.c"), size="1200x700")
+    with open(t.path("g.c")) as f:
+        t.check("and written so (in the file's indent unit)", f.read().replace("\t", "    "), "int f() {\n    int x;\n    return x;\n}\n")
+    t.write("w.txt", "a\tb c\n  d\n")
+    t.check(":set list: a space a dot, a tab an arrow then blanks", t.once("frame;text::;text:set list;key:Return;rowsdump:2", t.path("w.txt"), size="1200x700")[-1], "rows | a#  b#c | ##d")
+    t.check("without it, blanks", t.once("frame;rowsdump:2", t.path("w.txt"), size="1200x700")[-1], "rows | a   b c |   d")
+    a, b = t.path("plain.bmp"), t.path("ruled.bmp")
+    t.once("frame;shotnow:%s" % a, t.path("w.txt"), size="800x400")
+    t.once("frame;text::;text:set cc=20;key:Return;frame;shotnow:%s" % b, t.path("w.txt"), size="800x400")
+    w, ra = bmp_columns(a)
+    _, rb = bmp_columns(b)
+    y = len(ra) // 2  # (a row of the text area, below the lines)
+    changed = [x for x in range(w) if ra[y][x] != rb[y][x]]
+    t.check(":set cc=20: a line one or two pixels wide down the text", 0 < len(changed) <= 4 and max(changed) - min(changed) < 4, True)
