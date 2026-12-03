@@ -1860,9 +1860,8 @@ at once. A word Cmd+D took from the cursor is looked for as a whole word
 (`foo` does not stop in `food`); text you selected yourself, anywhere.
 Cmd+Option+Shift+D skips the match the last caret has for the next one, and
 Cmd+U takes back the caret added last. Option+Shift+I puts a caret at the
-end of each line selected, and "Select the matches of a pattern in the
-selection…" and "Split the selection by a pattern…" in the command search
-select each match of a pattern (Vim's kind, as `:s` takes) in what is
+end of each line selected, and "Select each match of a pattern…" and
+"Split the selection by a pattern…" in the command search select each match of a pattern (Vim's kind, as `:s` takes) in what is
 selected, or what lies between them. "Line the carets up" puts blanks
 before each line's first caret until all are in one column. Ctrl+Shift+Up and Down add a caret on the line above or below,
 Option+click adds one where you click (on one, it goes), and Option+drag

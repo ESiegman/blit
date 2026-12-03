@@ -456,7 +456,7 @@ void App::commands_create() {
     own("Skip this match for the next", {key(SDLK_D, kP | kA | kS)}, [this] { caret_add_match(false, true); });
     own("Take back the last caret added", {key(SDLK_U, kP)}, [this] { caret_pop(); });
     own("Add a caret at the end of each line selected", {key(SDLK_I, kA | kS)}, [this] { carets_per_line(); });
-    own("Select the matches of a pattern in the selection\xE2\x80\xA6", {}, [this] { carets_by_pattern(false); });
+    own("Select each match of a pattern\xE2\x80\xA6", {}, [this] { carets_by_pattern(false); });
     own("Split the selection by a pattern\xE2\x80\xA6", {}, [this] { carets_by_pattern(true); });
     own("Line the carets up", {}, [this] { carets_align(); });
     own("Add a caret on the line above", mac ? std::vector<Chord>{key(SDLK_UP, kC | kS)} : std::vector<Chord>{}, [this] { caret_add_line(-1); });

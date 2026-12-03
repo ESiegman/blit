@@ -257,9 +257,9 @@ def test_ex_commands_of_the_application(t):
     t.check(":e # is the same", run(t, "frame;text::;text:e b.txt;key:Return;text::;text:e #;key:Return;dump"), ">[a.txt* b.txt]")
     t.check("with none yet it says so", run(t, "frame;key:ctrl+6;vimdump"), "NORMAL | E23: No alternate file | 1:1 | hello world")
     t.check("a count: that tab", run(t, "frame;text::;text:e b.txt;key:Return;text:1;key:ctrl+6;dump"), ">[a.txt* b.txt]")
-    out = lines(t, "frame;text::;text:%!sort -r;key:Return;settle;vimdump;text:j;vimdump;text:j;vimdump")
+    out = lines(t, "frame;text::;text:%!LC_ALL=C sort -r;key:Return;settle;vimdump;text:j;vimdump;text:j;vimdump")
     t.check(":%!CMD: the lines through it, in their place", " / ".join(out[-3:]), "NORMAL | 3 lines filtered | 1:1 | second line / NORMAL |  | 2:1 | hello world / NORMAL |  | 3:1 |     third")
-    t.check("one step to undo", run(t, "frame;text::;text:%!sort -r;key:Return;settle;text:u;vimdump"), "NORMAL |  | 1:1 | hello world")
+    t.check("one step to undo", run(t, "frame;text::;text:%!LC_ALL=C sort -r;key:Return;settle;text:u;vimdump"), "NORMAL |  | 1:1 | hello world")
     t.check("the ! operator: !jCMD", run(t, "frame;text:!;text:j;vimdump"), "COMMAND | :.,.+1! | 1:1 | hello world")
     t.check("and what it does", run(t, "frame;text:!;text:j;text:tr a-z A-Z;key:Return;settle;vimdump"), "NORMAL | 2 lines filtered | 1:1 | HELLO WORLD")
     t.check("!! on a line", run(t, "frame;text:j;text:!!;text:rev;key:Return;settle;vimdump"), "NORMAL | 1 line filtered | 2:1 | enil dnoces")
@@ -270,7 +270,7 @@ def test_ex_commands_of_the_application(t):
     t.check(":r !CMD: under the line", run(t, "frame;text::;text:r !echo new;key:Return;settle;vimdump;text:k;vimdump"), "NORMAL |  | 1:1 | hello world")
     out = lines(t, "frame;text::;text:r !echo new;key:Return;settle;vimdump")
     t.check(":r ! leaves the cursor on what came", out[-1], "NORMAL | 1 line read | 2:1 | new")
-    t.check(":w !CMD: the file's lines given to it, nothing written", run(t, "frame;text:x;text::;text:w !wc -l;key:Return;settle;vimdump").replace("       ", " "), "NORMAL | 3 | 1:1 | ello world")
+    t.check(":w !CMD: the file's lines given to it, nothing written", run(t, "frame;text:x;text::;text:w !grep -c ^;key:Return;settle;vimdump"), "NORMAL | 3 | 1:1 | ello world")
     t.check(":ls", run(t, "workdir:%s;frame;text::;text:e b.txt;key:Return;text:x;text::;text:ls;key:Return;floatdump" % d),
             "Buffers / " + ('  1 #   "a.txt"'.ljust(40) + "line 1") + " / " + ('  2 %a+ "b.txt"'.ljust(40) + "line 1"))
     t.check(":reg", run(t, "frame;text:y;text:w;text:j;text:d;text:d;text::;text:reg;key:Return;floatdump"),

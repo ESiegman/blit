@@ -146,7 +146,7 @@ def test_more_carets_than_one(t):
     t.check("skipped: the next instead", carets(t, "%s;%s;command:Skip this match for the next;text:X" % (NEXT, NEXT), w), "X food foo X / x:1 / long:2 /  @ 1:2 *1:13")
     t.check("Cmd+U: the last added taken back", carets(t, "%s;%s;command:Take back the last caret added;text:X" % (NEXT, NEXT), w), "X food foo foo / x:1 / long:2 /  @ *1:2")
     t.check("a caret at the end of each line selected", carets(t, "key:shift+Down;key:shift+Down;command:Add a caret at the end of each line selected;text:!", w), "foo food foo foo! / x:1! / long:2 /  @ 1:18 *2:5")
-    t.check("the matches of a pattern in what is selected", carets(t, "key:shift+End;command:Select the matches of a pattern in the selection\u2026;text:fo*;key:Return;text:Y", w), "Y Yd Y Y / x:1 / long:2 /  @ 1:2 1:4 1:7 *1:9")
+    t.check("the matches of a pattern in what is selected", carets(t, "key:shift+End;command:Select each match of a pattern\u2026;text:fo*;key:Return;text:Y", w), "Y Yd Y Y / x:1 / long:2 /  @ 1:2 1:4 1:7 *1:9")
     t.check("split by one", carets(t, "key:shift+End;command:Split the selection by a pattern\u2026;text: ;key:Return;text:Z", w), "Z Z Z Z / x:1 / long:2 /  @ 1:2 1:4 1:6 *1:8")
     t.check("the carets lined up", carets(t, "key:Down;key:Right;key:shift+Right;%s;command:Line the carets up;key:Left;text:|" % EVERY, w), "foo food foo foo / x   |:1 / long|:2 /  @ *2:6 3:6")
 
