@@ -2544,6 +2544,8 @@ private:
     bool cpp_busy() const;
     void remarks_open(const std::string& path);  // "Read the optimisation remarks…": a file or a folder of them
     void remarks_pick();
+    void coverage_pick();  // "Load coverage from a file…"
+    void coverage_open(const std::string& path);
     void cdb_check(const std::string& path);
     void cdb_done();  // (Wake::kCdb)
     struct CdbUi;

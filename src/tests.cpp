@@ -276,6 +276,64 @@ std::vector<std::pair<std::string, FileCoverage>> parse_lcov(std::string_view te
     return out;
 }
 
+std::vector<std::pair<std::string, FileCoverage>> parse_gcov_text(std::string_view text, const std::string& dir) {
+    std::vector<std::pair<std::string, FileCoverage>> out;
+    FileCoverage* c = nullptr;
+    std::string cwd = dir;
+    for (size_t at = 0; at < text.size();) {
+        size_t end = text.find('\n', at);
+        if (end == std::string_view::npos) end = text.size();
+        std::string_view l = text.substr(at, end - at);
+        at = end + 1;
+        // "    count:  line:source", the count "-" (no code), "#####" (none ran it), "=====" (only by an exception's path).
+        const size_t c1 = l.find(':');
+        if (c1 == std::string_view::npos) continue;
+        const size_t c2 = l.find(':', c1 + 1);
+        if (c2 == std::string_view::npos) continue;
+        std::string_view count = l.substr(0, c1), num = l.substr(c1 + 1, c2 - c1 - 1);
+        while (!count.empty() && count.front() == ' ') count.remove_prefix(1);
+        while (!num.empty() && num.front() == ' ') num.remove_prefix(1);
+        u32 n = 0;
+        std::from_chars(num.data(), num.data() + num.size(), n);
+        if (n == 0) {  // a heading: the file's name, where it ran
+            const std::string_view rest = l.substr(c2 + 1);
+            if (rest.starts_with("Source:")) {
+                const std::string path = whole(std::string(rest.substr(7)), cwd);
+                c = nullptr;
+                if (path.empty() || path.starts_with("/usr/") || path.find("/include/c++/") != std::string::npos) continue;  // (the system's headers)
+                for (auto& [p, f] : out)
+                    if (p == path) c = &f;
+                if (!c) c = &out.emplace_back(path, FileCoverage{}).second;
+            }
+            continue;
+        }
+        if (!c || count == "-") continue;
+        const bool ran = count != "#####" && count != "=====" && !count.starts_with('0');
+        // (A file's lines given again, by another object or a header's other users: run if any ran it.)
+        if (ran) {
+            std::erase(c->missed, n);
+            if (std::ranges::find(c->hit, n) == c->hit.end()) c->hit.push_back(n);
+        } else if (std::ranges::find(c->hit, n) == c->hit.end() && std::ranges::find(c->missed, n) == c->missed.end()) {
+            c->missed.push_back(n);
+        }
+    }
+    for (auto& [p, f] : out) finish(f);
+    return out;
+}
+
+std::vector<std::pair<std::string, FileCoverage>> parse_coverage_file(std::string_view text, const std::string& dir, std::string* kind) {
+    const size_t first = text.find_first_not_of(" \t\r\n");
+    const std::string_view t = first == std::string_view::npos ? std::string_view() : text.substr(first);
+    if (t.starts_with("TN:") || t.starts_with("SF:")) return *kind = "lcov", parse_lcov(text, dir);
+    if (t.starts_with('{')) {
+        if (t.find("\"gcc_version\"") != std::string_view::npos || t.find("\"format_version\"") != std::string_view::npos) return *kind = "gcov's JSON", parse_gcov_json(text, dir);
+        if (t.find("\"executed_lines\"") != std::string_view::npos) return *kind = "coverage.py's JSON", parse_coverage_py(text, dir);
+    }
+    if (t.find(":    0:Source:") != std::string_view::npos || t.find(":0:Source:") != std::string_view::npos) return *kind = "gcov's text", parse_gcov_text(text, dir);
+    *kind = {};
+    return {};
+}
+
 std::vector<std::pair<u32, std::string>> find_test_defs(std::string_view text, bool python) {
     std::vector<std::pair<u32, std::string>> out;
     std::string cls;      // (Python: the Test class the lines are in)

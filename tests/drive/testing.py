@@ -317,21 +317,55 @@ int main() {
     t.check("not on a file changed since", got, "here: none | files: run.cpp=67%")
 
 
-def test_llvm_gcov(t):
-    # Where the gcov on the PATH is LLVM's (Apple's), which has no JSON: said.
+RUN_CPP = """int never() {
+    return 3;
+}
+
+int main() {
+    int sum = 0;
+    for (int i = 0; i < 3; ++i) sum += i;
+    return sum == 3 ? 0 : 1;
+}
+"""
+
+
+def ran_missed(got):
+    """Whether a coverage dump has main's loop run and never's body missed (Clang's tools count lines a little otherwise than GCC's)."""
+    m = re.match(r"here: ran ([\d ]*), missed ([\d ]*) \| files: run.cpp=(\d+)%", got)
+    if not m:
+        return got
+    return "loop ran, never missed" if "7" in m.group(1).split() and "2" in m.group(2).split() and "7" not in m.group(2).split() else got
+
+
+def test_clang_coverage(t):
+    # Clang's coverage: built with --coverage, read with LLVM's gcov's text
+    # (it writes no JSON); built with -fprofile-instr-generate
+    # -fcoverage-mapping, each test's profile merged by llvm-profdata and
+    # exported by llvm-cov as lcov. And a coverage file from elsewhere loaded.
     setup(t)
-    gcov = shutil.which("gcov")
-    v = subprocess.run([gcov, "--version"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout if gcov else ""
-    if "LLVM" not in (v.split("\n")[0] if v else "") or not shutil.which("c++"):
-        t.skip("the gcov on %s is not LLVM's" % t.machine)
+    cxx = "c++" if t.mac else shutil.which("clang++")
+    if not cxx or not shutil.which(cxx):
+        t.skip("no Clang on %s" % t.machine)
     L = t.path("llvmcov")
     t.write("llvmcov/CMakeLists.txt", "cmake_minimum_required(VERSION 3.21)\nproject(cov CXX)\nenable_testing()\nadd_executable(run run.cpp)\nadd_test(NAME runs COMMAND run)\n")
-    t.write("llvmcov/run.cpp", "int main() { return 0; }\n")
-    cmake("-S", L, "-B", L + "/build", "-DCMAKE_CXX_COMPILER=c++", "-DCMAKE_CXX_FLAGS=--coverage", what="testing: cannot build with clang's coverage")
+    t.write("llvmcov/run.cpp", RUN_CPP)
+    cmake("-S", L, "-B", L + "/build", "-DCMAKE_CXX_COMPILER=" + cxx, "-DCMAKE_CXX_FLAGS=--coverage", what="testing: cannot build with clang's coverage")
     cmake("--build", L + "/build", what="testing: cannot build with clang's coverage")
-    got = last(out(t, "workdir:%s;frame;command:Run the tests with coverage;testdump" % L, L + "/run.cpp"), said)
-    got = re.sub(r"LLVM's \(.*\), which", "LLVM's (VERSION), which", got)
-    t.check("LLVM's gcov: named as one that cannot be read", got, "blit: No coverage could be read: the gcov here is LLVM's (VERSION), which cannot write the JSON blit reads; GCC's gcov can")
+    got = last(out(t, "workdir:%s;frame;command:Run the tests with coverage;testdump;coveragedump" % L, L + "/run.cpp"))
+    t.check("--coverage: LLVM's gcov's text read", ran_missed(got), "loop ran, never missed")
+    profdata = shutil.which("llvm-profdata") or (subprocess.run(["xcrun", "-f", "llvm-profdata"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout.strip() if t.mac else "")
+    if profdata:
+        S = t.path("srccov")
+        t.write("srccov/CMakeLists.txt", "cmake_minimum_required(VERSION 3.21)\nproject(cov CXX)\nenable_testing()\nadd_executable(run run.cpp)\nadd_test(NAME runs COMMAND run)\n")
+        t.write("srccov/run.cpp", RUN_CPP)
+        cmake("-S", S, "-B", S + "/build", "-DCMAKE_CXX_COMPILER=" + cxx, "-DCMAKE_CXX_FLAGS=-fprofile-instr-generate -fcoverage-mapping", what="testing: cannot build with source-based coverage")
+        cmake("--build", S + "/build", what="testing: cannot build with source-based coverage")
+        got = last(out(t, "workdir:%s;frame;command:Run the tests with coverage;testdump;coveragedump" % S, S + "/run.cpp"))
+        t.check("source-based: the profiles merged, exported as lcov and read", ran_missed(got), "loop ran, never missed")
+    # A file from elsewhere: lcov (Verilator's, a CI run's), gcov's JSON or text, coverage.py's JSON.
+    t.write("llvmcov/elsewhere.info", "TN:\nSF:%s/run.cpp\nDA:2,0\nDA:6,1\nDA:7,4\nend_of_record\n" % L)
+    got = last(out(t, "workdir:%s;frame;coverageread:%s/elsewhere.info;settle;coveragedump" % (L, L), L + "/run.cpp"))
+    t.check("loaded from an lcov file", got, "here: ran 6 7, missed 2 | files: run.cpp=67%")
 
 
 def test_a_presets_layout(t):

@@ -1,6 +1,7 @@
 // C and C++ depth (milestone 23): the tools' results read on workers and
 // put to use on the main thread. Clang's optimisation remarks as problems
-// (what it did not do) and as a table of every remark by pass.
+// (what it did not do) and as a table of every remark by pass; coverage
+// from a file (lcov, gcov's JSON or text, coverage.py's JSON).
 #include <algorithm>
 #include <mutex>
 #include <thread>
@@ -8,6 +9,7 @@
 #include "app.hpp"
 #include "fsio.hpp"
 #include "remarks.hpp"
+#include "tests.hpp"
 #include "remote.hpp"
 #include "wake.hpp"
 
@@ -99,6 +101,44 @@ void App::remarks_open(const std::string& given) {
         std::string err;
         if (!fs_mkdirs(parent_of(tsv), &err) || !fs_write(tsv, remarks_table(all), &err)) return [err](App& a) { a.notify("Cannot write the remarks' table: " + err, 1); };
         return [tsv](App& a) { a.table_open(tsv); };
+    });
+}
+
+// ---------------------------------------------------------------- coverage from a file
+
+void App::coverage_pick() {
+    const std::string root = build_root();
+    find_choose(kFindOpen, "Coverage (lcov, gcov's, coverage.py's)", root.empty() ? std::string() : root + "/", [this](const std::string& path) {
+        if (!path.empty()) coverage_open(path);
+    });
+}
+
+// A coverage file read (here, or another machine's), and shown as a run's
+// with coverage is: the project's own files of it.
+void App::coverage_open(const std::string& given) {
+    const std::string path = is_remote(given) ? given : full_path(given);
+    std::string root = build_root();
+    if (root.empty()) root = parent_of(path);
+    cpp_job([path, root](std::stop_token stop) -> std::function<void(App&)> {
+        std::string text, why, kind;
+        if (!fs_read_whole(path, &text, &why, 512ull << 20, stop)) return [path, why](App& a) { a.notify("Cannot read " + path + ": " + why, 1); };
+        std::string host, there;
+        const bool remote = split_remote(path, &host, &there);
+        std::vector<std::pair<std::string, FileCoverage>> files = parse_coverage_file(text, parent_of(remote ? there : path), &kind);
+        if (remote)
+            for (auto& [p, c] : files)
+                if (p.starts_with('/')) p = remote_path(host, p);
+        const std::string name = path.substr(path.find_last_of('/') + 1);
+        if (kind.empty()) return [name](App& a) { a.notify(name + " is not coverage blit reads (lcov, gcov's JSON or text, coverage.py's JSON)", 1); };
+        return [files = std::move(files), root, name, kind](App& a) mutable {
+            size_t hit = 0, all = 0;
+            for (const auto& [p, c] : files)
+                if (p.starts_with(root + "/")) hit += c.hit.size(), all += c.hit.size() + c.missed.size();
+            const size_t n = a.test_take_coverage(std::move(files), root);
+            a.notify(n ? name + " (" + kind + "): " + std::to_string(static_cast<int>(100.0 * static_cast<double>(hit) / static_cast<double>(std::max<size_t>(all, 1)) + 0.5)) +
+                             "% of the lines in " + std::to_string(n) + (n == 1 ? " file" : " files")
+                       : name + " (" + kind + ") has no coverage of " + root);
+        };
     });
 }
 

@@ -63,6 +63,12 @@ std::vector<std::pair<std::string, FileCoverage>> parse_coverage_py(std::string_
 // An lcov tracefile (lcov's, gcovr's --lcov, llvm-cov export -format=lcov,
 // coverage.py's lcov): SF: a file (from `dir` when not whole), DA: its lines.
 std::vector<std::pair<std::string, FileCoverage>> parse_lcov(std::string_view text, const std::string& dir);
+// gcov's text (its .gcov files, or -t, to the standard output: LLVM's gcov,
+// Apple's, writes no JSON): each file's "-:0:Source:" heading, then a line
+// each ("count:line:source"; "#####" none ran it, "-" no code).
+std::vector<std::pair<std::string, FileCoverage>> parse_gcov_text(std::string_view text, const std::string& dir);
+// A coverage file of whichever of those kinds it is (kind: which, or empty: none).
+std::vector<std::pair<std::string, FileCoverage>> parse_coverage_file(std::string_view text, const std::string& dir, std::string* kind);
 
 // Where tests are defined in a source file: each line (from 0) and the name
 // its runner gives it. C and C++: TEST(A, B), TEST_F, TEST_P and TYPED_TEST

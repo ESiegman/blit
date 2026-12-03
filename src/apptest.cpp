@@ -116,6 +116,7 @@ struct App::TestUi {
     struct CovReport {
         std::string path, dir;
         bool python = false;
+        char kind = 'j';  // what it is: 'j' gcov's JSON, 'p' coverage.py's, 'l' lcov (llvm-cov's), 't' gcov's text (LLVM's gcov)
     };
     std::vector<CovReport> cov_reports;
     // On another machine: the build folders' CMakeCache.txt, read there
@@ -311,6 +312,11 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
     // blit's cache there (read back once the run has ended, test_ended).
     std::string host, there, tmp;
     const bool remote = split_remote(u.root, &host, &there);
+#if defined(__APPLE__)
+    bool darwin = true;  // (where the tests run: a Mac's c++ is Clang)
+#else
+    bool darwin = false;
+#endif
     if (remote) {
         if (u.preparing) return;  // (a run is on its way: pressed again meanwhile, it would run twice)
         if (coverage && !dirs.empty() && !u.caches) {  // (the folders' compilers first, read there: then it runs)
@@ -330,6 +336,7 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
         std::string in;
         const std::shared_ptr<Remote> r = remote_for(u.root, &in);
         tmp = remote_path(host, r && !r->cache().empty() ? r->cache() : std::string("/tmp"));
+        darwin = r && r->system().starts_with("Darwin");
     } else {
         std::error_code ec;
         tmp = std::filesystem::temp_directory_path(ec).string();
@@ -349,6 +356,7 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
             if (u.tests[i].runner == TestCase::kCTest && u.tests[i].dir == d) names += (names.empty() ? "" : "|") + exactly(u.tests[i].id);
         std::string gcov;  // (with coverage: the gcov of the compiler the folder builds with, GCC's)
         std::string compiler;  // (and where that one says its gcov is, when it is not on the PATH)
+        bool clang = false;    // (or Clang: its source-based coverage, else LLVM's gcov's text)
         if (coverage) {
             std::string cache;
             if (u.caches) cache = (*u.caches)[d];
@@ -359,15 +367,48 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
             if (gpp != std::string::npos && (slash == std::string::npos || gpp > slash)) {
                 compiler = cc;
                 gcov = cc.replace(gpp, 3, "gcov");
-            } else if (cc.empty() || cc.ends_with("/c++")) gcov = "gcov";
-            else notify("Coverage is read with GCC's gcov: " + d.substr(d.rfind('/') + 1) + " builds with " + cc.substr(slash + 1));
+            } else if (cc.find("clang") != std::string::npos || ((cc.empty() || cc.ends_with("/c++")) && darwin)) {
+                clang = true;  // (Apple's c++ is Clang)
+            } else if (cc.empty() || cc.ends_with("/c++")) {
+                gcov = "gcov";
+            } else {
+                notify("Coverage is read with GCC's gcov or LLVM's tools: " + d.substr(d.rfind('/') + 1) + " builds with " + cc.substr(slash + 1));
+            }
         }
-        const std::string clear = gcov.empty() ? std::string() : "find " + here(d) + " -name '*.gcda' -delete; ";  // (this run's alone)
-        parts.push_back(clear + env + "ctest --test-dir " + here(d) + " --output-on-failure --output-junit " + here(report(d)) + (all ? "" : " -R " + sh_word("^(" + names + ")$")));
+        const std::string clear = gcov.empty() && !clang ? std::string() : "find " + here(d) + " -name '*.gcda' -delete; ";  // (this run's alone)
+        // (Clang's source-based coverage: each test's profile written beside the reports, for llvm-profdata.)
+        const std::string raw = clang ? tmp + "/blit-cov-" + std::to_string(::getpid()) + "-" + std::to_string(u.runs + 1) : std::string();
+        const std::string profile = clang ? "LLVM_PROFILE_FILE=" + here(raw + "-%p.profraw") + " " : std::string();
+        parts.push_back(clear + profile + env + "ctest --test-dir " + here(d) + " --output-on-failure --output-junit " + here(report(d)) + (all ? "" : " -R " + sh_word("^(" + names + ")$")));
+        if (clang) {
+            // Its profiles merged and exported as lcov, with every test program's
+            // coverage map; else (built with --coverage) LLVM's gcov's text.
+            // llvm-profdata and llvm-cov from the PATH, else Xcode's.
+            std::string programs;
+            for (const size_t i : pick)
+                if (u.tests[i].runner == TestCase::kCTest && u.tests[i].dir == d && !u.tests[i].command.empty()) {
+                    const std::string w = here(u.tests[i].command[0]);
+                    if (programs.find(" " + w) == std::string::npos) programs += (programs.empty() ? " " : " -object ") + w;
+                }
+            const std::string lcov = report(), text = report();
+            u.reports.pop_back(), u.reports.pop_back();
+            u.cov_reports.push_back({lcov, d, false, 'l'});
+            u.cov_reports.push_back({text, d, false, 't'});
+            const std::string tool = "$(command -v llvm-%s || xcrun -f llvm-%s 2>/dev/null || echo llvm-%s)";
+            auto named = [&](const char* t) {
+                std::string x = tool;
+                for (size_t at; (at = x.find("%s")) != std::string::npos;) x.replace(at, 2, t);
+                return x;
+            };
+            parts.push_back("(cd " + here(d) + " && if ls " + here(raw) + "-*.profraw >/dev/null 2>&1; then " + named("profdata") + " merge -sparse " + here(raw) + "-*.profraw -o " +
+                            here(raw + ".profdata") + " && " + named("cov") + " export -format=lcov -instr-profile " + here(raw + ".profdata") + programs + " > " + here(lcov) +
+                            " 2>/dev/null; rm -f " + here(raw) + "-*.profraw " + here(raw + ".profdata") + "; else " + named("cov") + " gcov -t $(find . -name '*.gcda') > " +
+                            here(text) + " 2>/dev/null; fi)");
+        }
         if (!gcov.empty()) {
             const std::string out = report();
             u.reports.pop_back();
-            u.cov_reports.push_back({out, d, false});
+            u.cov_reports.push_back({out, d, false, 'j'});
             // (Arch's gcc15 has g++-15 but its gcov only in GCC's own folder, which -print-prog-name knows.)
             const std::string run = compiler.empty() ? sh_word(gcov) : "\"$(command -v " + sh_word(gcov) + " || " + sh_word(compiler) + " -print-prog-name=gcov)\"";
             // (LLVM's gcov, Apple's, has no JSON: which it is, kept beside the report to say so.)
@@ -385,7 +426,7 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
             parts.push_back(env + cov + " run -m pytest -q --junitxml=" + here(report()) + (all ? "" : ids));
             const std::string out = report();
             u.reports.pop_back();
-            u.cov_reports.push_back({out, u.root, true});
+            u.cov_reports.push_back({out, u.root, true, 'p'});
             parts.push_back(env + cov + " json -q -o " + here(out));  // (in the run configuration's environment too)
         } else {
             parts.push_back(env + python_module(u.python, "pytest") + " -q --junitxml=" + here(report()) + (all ? "" : ids));
@@ -428,7 +469,7 @@ void App::test_ended(u64 doc) {
     for (const auto& [r, of] : u.reports) paths.emplace_back(r, 64u << 20);
     for (const TestUi::CovReport& r : u.cov_reports) paths.emplace_back(r.path, 256u << 20);
     for (const TestUi::CovReport& r : u.cov_reports)  // (beside gcov's: which gcov it was, if LLVM's, which cannot be read)
-        if (!r.python) paths.emplace_back(r.path + ".llvm", 4096);
+        if (r.kind == 'j') paths.emplace_back(r.path + ".llvm", 4096);
     if (!is_remote(u.root)) {
         std::vector<std::string> texts(paths.size());
         for (size_t i = 0; i < paths.size(); ++i) {
@@ -463,7 +504,7 @@ void App::test_take(std::vector<std::string> texts) {
     std::string uncollected;  // (the first module pytest could not collect, and why: the run stopped there)
     u32 more = 0;
     size_t k = 0;
-    texts.resize(u.reports.size() + u.cov_reports.size() + std::ranges::count(u.cov_reports, false, &TestUi::CovReport::python));
+    texts.resize(u.reports.size() + u.cov_reports.size() + std::ranges::count(u.cov_reports, 'j', &TestUi::CovReport::kind));
     for (const auto& [r, of] : u.reports) {
         const std::string& xml = texts[k++];
         for (const TestOutcome& o : parse_junit(xml)) {
@@ -500,7 +541,9 @@ void App::test_take(std::vector<std::string> texts) {
         for (const TestUi::CovReport& r : u.cov_reports) {
             const std::string& text = texts[k++];
             if (!text.empty())
-                for (auto& [whole, c] : r.python ? parse_coverage_py(text, on_host(r.dir)) : parse_gcov_json(text, on_host(r.dir))) {
+                for (auto& [whole, c] : r.kind == 'p' ? parse_coverage_py(text, on_host(r.dir)) : r.kind == 'l' ? parse_lcov(text, on_host(r.dir))
+                                        : r.kind == 't'                 ? parse_gcov_text(text, on_host(r.dir))
+                                                                        : parse_gcov_json(text, on_host(r.dir))) {
                     const std::string path = remote && whole.starts_with('/') ? remote_path(host, whole) : whole;  // (another machine's: its paths there)
                     if (!path.starts_with(u.root + "/") || path.find("/_deps/") != std::string::npos || path.find("/CMakeFiles/") != std::string::npos) continue;  // (the project's own)
                     hit += c.hit.size();
@@ -510,7 +553,7 @@ void App::test_take(std::vector<std::string> texts) {
                 }
         }
         for (const TestUi::CovReport& r : u.cov_reports)
-            if (!r.python)
+            if (r.kind == 'j')
                 if (const std::string& v = texts[k++]; !v.empty()) llvm = v;
         u.cov_reports.clear();
         std::ranges::sort(u.cov_files);
@@ -519,7 +562,8 @@ void App::test_take(std::vector<std::string> texts) {
         while (!llvm.empty() && (llvm.back() == '\n' || llvm.back() == ' ')) llvm.pop_back();
         notify(!uncollected.empty()                    ? uncollected
                : u.coverage.empty() && !llvm.empty() ? "No coverage could be read: the gcov here is LLVM's (" + llvm + "), which cannot write the JSON blit reads; GCC's gcov can"
-               : u.coverage.empty() ? std::string(python ? "No coverage was recorded (coverage.py installed for " + python_named(u.python, u.root) + "?)" : "No coverage was recorded (built with --coverage?)")
+               : u.coverage.empty() ? std::string(python ? "No coverage was recorded (coverage.py installed for " + python_named(u.python, u.root) + "?)"
+                                                 : "No coverage was recorded (built with --coverage, or Clang's -fprofile-instr-generate -fcoverage-mapping?)")
                                     : "Coverage: " + std::to_string(static_cast<int>(100.0 * static_cast<double>(hit) / static_cast<double>(std::max<size_t>(all, 1)) + 0.5)) + "% of the lines in " + std::to_string(u.cov_files.size()) + " files");
         ++test_gen_;
         dirty_ = true;
