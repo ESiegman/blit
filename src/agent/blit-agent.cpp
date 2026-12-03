@@ -34,6 +34,9 @@
 #include <poll.h>
 #include <spawn.h>
 #include <sys/file.h>
+#if defined(__linux__)
+#include <sys/inotify.h>
+#endif
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -57,6 +60,7 @@
 #include <deque>
 #include <format>
 #include <map>
+#include <set>
 #include <memory>
 #include <span>
 #include <mutex>
@@ -104,6 +108,17 @@ struct Client {
     std::shared_ptr<Session> session;  // (main loop) once it has said hello (or asked for anything)
     std::vector<std::string> env;      // (main loop) from blit-agent --attach: the environment of the connection there
     std::atomic<uint32_t> level{0};  // what it says of itself in kHello (5: it puts kPart frames together)
+    // Folders watched for it (kWatch), by their numbers (main loop): each
+    // with inotify's descriptor, what each of its watches is (a folder, or
+    // a file told as its folder), and what has been heard and not yet told.
+    struct Watching {
+        int fd = -1;
+        std::map<int, std::pair<std::string, bool>> wds;  // (path, a file's)
+        std::set<std::string> heard;
+        bool all = false, lost = false;
+        Clock::time_point since{};
+    };
+    std::map<uint32_t, Watching> watches;
     // What is to go to it, from any thread: a frame goes out whole. What
     // cannot go now waits here, for the main loop to send as it can.
     std::mutex mu;
@@ -853,6 +868,115 @@ void stop_listening() {
     lock_fd = -1;
 }
 
+// ---------------------------------------------------------------- folders watched (kWatch)
+
+// What changes in a folder is told this long after the first of it, with
+// what else changed meanwhile (a build writes many files at once).
+constexpr auto kWatchGather = std::chrono::milliseconds(100);
+
+void watch_end(Client::Watching& w) {
+    if (w.fd >= 0) ::close(w.fd);
+    w.fd = -1;
+    w.wds.clear();
+}
+
+// It cannot watch (no inotify here, or too many folders): told so, and
+// what was heard let go of: blit looks itself from now on.
+void watch_lost(Client::Watching& w) {
+    watch_end(w);
+    w.heard.clear();
+    w.all = false;
+    w.lost = true;
+    w.since = Clock::now() - kWatchGather;
+}
+
+[[maybe_unused]] void watch_heard(Client::Watching& w, const std::string& dir) {
+    if (w.heard.empty() && !w.all) w.since = Clock::now();
+    if (w.heard.size() < 4096) w.heard.insert(dir);
+    else w.all = true;
+}
+
+void watch_op(Client& cl, uint32_t watch, uint8_t what, const std::string& path) {
+    Client::Watching& w = cl.watches[watch];
+    if (what == kWatchStop) {
+        watch_end(w);
+        cl.watches.erase(watch);
+        return;
+    }
+    if (w.lost) return;
+#if defined(__linux__)
+    if (what == kWatchRoot) {
+        watch_end(w);
+        w.heard.clear();
+        w.all = false;
+        w.fd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        if (w.fd < 0) return watch_lost(w);
+    }
+    if (w.fd < 0) return;
+    for (const auto& [wd, it] : w.wds)
+        if (it.first == path) return;  // (watched already)
+    const bool file = what == kWatchFile;
+    const uint32_t mask = file ? IN_MODIFY | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF
+                               : IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR;
+    const int wd = ::inotify_add_watch(w.fd, path.c_str(), mask);
+    if (wd >= 0) w.wds[wd] = {path, file};
+    else if (errno == ENOSPC) watch_lost(w);  // (the system's most watches for this user: fs.inotify.max_user_watches)
+#else
+    (void)path;
+    watch_lost(w);
+#endif
+}
+
+// What inotify has heard for a watch.
+void watch_read([[maybe_unused]] Client::Watching& w) {
+#if defined(__linux__)
+    alignas(inotify_event) char buf[16384];
+    for (;;) {
+        const ssize_t got = ::read(w.fd, buf, sizeof buf);
+        if (got <= 0) break;
+        for (char* p = buf; p < buf + got;) {
+            const auto* e = reinterpret_cast<const inotify_event*>(p);
+            p += sizeof(inotify_event) + e->len;
+            if (e->mask & IN_Q_OVERFLOW) {
+                if (!w.all && w.heard.empty()) w.since = Clock::now();
+                w.all = true;
+                continue;
+            }
+            const auto it = w.wds.find(e->wd);
+            if (it == w.wds.end()) continue;
+            const auto [path, file] = it->second;
+            if (file) {
+                const size_t slash = path.rfind('/');
+                watch_heard(w, slash == 0 ? "/" : path.substr(0, slash));
+            } else {
+                watch_heard(w, path);
+                if (e->mask & (IN_DELETE_SELF | IN_MOVE_SELF)) {  // (the folder itself gone: the one it was in too)
+                    const size_t slash = path.rfind('/');
+                    if (slash != std::string::npos) watch_heard(w, slash == 0 ? "/" : path.substr(0, slash));
+                }
+            }
+            if (e->mask & IN_IGNORED) w.wds.erase(e->wd);
+        }
+    }
+#endif
+}
+
+// What has been heard, told once it has gathered.
+void watch_tell(Client& cl) {
+    const Clock::time_point now = Clock::now();
+    for (auto& [id, w] : cl.watches) {
+        if (w.heard.empty() && !w.all && !(w.lost && w.since != Clock::time_point{})) continue;
+        if (now - w.since < kWatchGather) continue;
+        Writer m;
+        m.u32(id).u8(static_cast<uint8_t>((w.lost ? kChangedLost : 0) | (w.all ? kChangedAll : 0))).u32(static_cast<uint32_t>(w.heard.size()));
+        for (const std::string& d : w.heard) m.str(d);
+        send_frame(cl, kChanged, 0, m.b);
+        w.heard.clear();
+        w.all = false;
+        w.since = {};
+    }
+}
+
 void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::string_view body) {
     Reader r(body.data(), body.size());
     Writer w;
@@ -1018,6 +1142,13 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             const bool ok = ::realpath(path.c_str(), real) != nullptr;
             w.u8(ok).str(ok ? std::string(real) : path);
             return reply(*cl, id, w);
+        }
+        case kWatch: {
+            const uint32_t watch = r.u32();
+            const uint8_t what = r.u8();
+            const std::string path = r.str();
+            if (r.ok) watch_op(*cl, watch, what, path);
+            return;
         }
         case kWhich: {
             w.str(which(r.str(), s.var("PATH")));
@@ -1256,6 +1387,8 @@ void run(std::shared_ptr<Client> first) {
             }
             if (c.session && c.session->client == *it) detach(*c.session);
             c.session.reset();
+            for (auto& [wid, w] : c.watches) watch_end(w);
+            c.watches.clear();
             if (c.in >= 0) ::close(c.in);
             if (c.out >= 0 && c.out != c.in) ::close(c.out);
             c.in = c.out = -1;
@@ -1320,6 +1453,11 @@ void run(std::shared_ptr<Client> first) {
                 else if (c.in >= 0 && c.close_in && !c.pty) ::close(c.in), c.in = -1;  // (a terminal's input is its output: it stays)
             }
         }
+        const size_t watches_at = fds.size();
+        std::vector<Client::Watching*> watched;
+        for (const std::shared_ptr<Client>& c : clients)
+            for (auto& [wid, w] : c->watches)
+                if (w.fd >= 0) fds.push_back({w.fd, POLLIN, 0}), watched.push_back(&w);
         if (::poll(fds.data(), fds.size(), 50) < 0 && errno != EINTR) return;
         if (fds[0].revents & POLLIN)
             while (::read(wake_r, buf, sizeof buf) > 0) {}
@@ -1378,7 +1516,10 @@ void run(std::shared_ptr<Client> first) {
             cl->got.erase(0, at);
         }
         // What the programs wrote, and what they are to be given.
-        for (size_t i = 0; children_at + i < fds.size(); ++i) {
+        for (size_t i = 0; i < watched.size(); ++i)
+            if (fds[watches_at + i].revents & POLLIN) watch_read(*watched[i]);
+        for (const std::shared_ptr<Client>& c : clients) watch_tell(*c);
+        for (size_t i = 0; children_at + i < watches_at; ++i) {
             if (!fds[children_at + i].revents) continue;
             Child& c = *who[i].first;
             Session& s = *whose[i];

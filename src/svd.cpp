@@ -1,5 +1,7 @@
 #include "svd.hpp"
 
+#include "xmltree.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <map>
@@ -9,45 +11,7 @@ namespace blit {
 
 namespace {
 
-// A small XML tree: what an SVD needs (elements, their text and attributes).
-struct X {
-    std::string name, text;
-    std::vector<std::pair<std::string, std::string>> attrs;
-    std::vector<std::unique_ptr<X>> kids;
-    const X* kid(std::string_view n) const {
-        for (const auto& k : kids)
-            if (k->name == n) return k.get();
-        return nullptr;
-    }
-    std::string get(std::string_view n) const {
-        const X* k = kid(n);
-        return k ? k->text : std::string();
-    }
-    std::string attr(std::string_view n) const {
-        for (const auto& [k, v] : attrs)
-            if (k == n) return v;
-        return {};
-    }
-};
-
-std::string unescape(std::string_view s) {
-    std::string o;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] != '&') {
-            o += s[i];
-            continue;
-        }
-        static const std::pair<std::string_view, char> kE[] = {{"&lt;", '<'}, {"&gt;", '>'}, {"&amp;", '&'}, {"&quot;", '"'}, {"&apos;", '\''}};
-        bool took = false;
-        for (const auto& [e, c] : kE)
-            if (s.substr(i).starts_with(e)) {
-                o += c, i += e.size() - 1, took = true;
-                break;
-            }
-        if (!took) o += '&';
-    }
-    return o;
-}
+using X = XmlNode;
 
 std::string squash(std::string_view s) {  // (a description's runs of blanks and line breaks, one space)
     std::string o;
@@ -61,59 +25,6 @@ std::string squash(std::string_view s) {  // (a description's runs of blanks and
     }
     while (!o.empty() && o.back() == ' ') o.pop_back();
     return o;
-}
-
-std::unique_ptr<X> parse(std::string_view s) {
-    auto root = std::make_unique<X>();
-    std::vector<X*> open{root.get()};
-    size_t i = 0;
-    while (i < s.size()) {
-        const size_t lt = s.find('<', i);
-        if (lt == std::string_view::npos) break;
-        if (lt > i && open.size() > 1) open.back()->text += unescape(s.substr(i, lt - i));
-        if (s.substr(lt).starts_with("<!--")) {
-            const size_t e = s.find("-->", lt);
-            i = e == std::string_view::npos ? s.size() : e + 3;
-            continue;
-        }
-        if (s.substr(lt).starts_with("<?") || s.substr(lt).starts_with("<!")) {
-            const size_t e = s.find('>', lt);
-            i = e == std::string_view::npos ? s.size() : e + 1;
-            continue;
-        }
-        const size_t gt = s.find('>', lt);
-        if (gt == std::string_view::npos) break;
-        std::string_view tag = s.substr(lt + 1, gt - lt - 1);
-        i = gt + 1;
-        if (tag.starts_with('/')) {
-            if (open.size() > 1) open.pop_back();
-            continue;
-        }
-        const bool empty = tag.ends_with('/');
-        if (empty) tag.remove_suffix(1);
-        size_t e = 0;
-        while (e < tag.size() && !std::isspace(static_cast<unsigned char>(tag[e]))) ++e;
-        auto x = std::make_unique<X>();
-        x->name = std::string(tag.substr(0, e));
-        if (const size_t colon = x->name.find(':'); colon != std::string::npos) x->name.erase(0, colon + 1);  // (a namespace's prefix)
-        for (size_t a = e; a < tag.size();) {  // (attributes: name="value")
-            while (a < tag.size() && std::isspace(static_cast<unsigned char>(tag[a]))) ++a;
-            const size_t eq = tag.find('=', a);
-            if (eq == std::string_view::npos) break;
-            const size_t q = tag.find_first_of("\"'", eq);
-            if (q == std::string_view::npos) break;
-            const size_t qe = tag.find(tag[q], q + 1);
-            if (qe == std::string_view::npos) break;
-            std::string key(tag.substr(a, eq - a));
-            while (!key.empty() && key.back() == ' ') key.pop_back();
-            x->attrs.push_back({key, unescape(tag.substr(q + 1, qe - q - 1))});
-            a = qe + 1;
-        }
-        X* p = x.get();
-        open.back()->kids.push_back(std::move(x));
-        if (!empty) open.push_back(p);
-    }
-    return root;
 }
 
 u64 num(std::string_view s) {
@@ -278,7 +189,7 @@ const SvdRegister* Svd::reg(std::string_view peripheral_name, std::string_view r
 }
 
 bool svd_read(std::string_view xml, Svd* out, std::string* why) {
-    const std::unique_ptr<X> root = parse(xml);
+    const std::unique_ptr<X> root = xml_parse(xml);
     const X* dev = root->kid("device");
     if (!dev) return *why = "not a CMSIS-SVD file (no <device>)", false;
     out->device = dev->get("name");

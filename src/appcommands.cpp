@@ -218,6 +218,7 @@ void App::commands_create() {
     own("Connect to a server\xE2\x80\xA6", {}, [this] { find_open(kFindFolder, "ssh://"); });
     own("Reconnect to the servers that dropped", {}, [this] { remote_reconnect(); });
     own("Stop the agent on the server", {}, [this] { remote_stop_agent(); });
+    own("Show the remote log", {}, [this] { remote_log(); });
     own("Open in the dev container", {}, [this] { container_open(false); });
     own("Rebuild the dev container", {}, [this] { container_open(true); });
     sent("Save", {key(SDLK_S, kP)});
@@ -237,6 +238,9 @@ void App::commands_create() {
     own("Find in this file", also({key(SDLK_F, kP)}, {key(SDLK_F, kA)}), [this] { find_in_file(); });
     own("Replace in this file", {key(SDLK_F, kP | kA)}, [this] { find_in_file(true); });
     own("Replace in files", {key(SDLK_H, kP | kS)}, [this] { find_replace_in_files(); });
+    // Pinned files: up to four per project folder, each on a key of its own (g1 to g4 in Normal mode too, kVimCommands).
+    own("Pin this file (or unpin it)", {key(SDLK_0, kA)}, [this] { pin_toggle(); });
+    for (u32 n = 1; n <= 4; ++n) own("Go to pinned file " + std::to_string(n), {key(static_cast<SDL_Keycode>(SDLK_0 + n), kA)}, [this, n] { pin_go(n - 1); });
     // (Their keys work while a find box is open, and are its own then: Option
     // and a letter types a character everywhere else.)
     c.push_back({"Find: regular expressions on or off", {key(SDLK_R, kA)}, false, [this] { find_toggle(true); }});
@@ -337,6 +341,8 @@ void App::commands_create() {
     own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
     own("Show the CI runs", {}, [this] { ci_runs(); });
     own("Search the documentation\xE2\x80\xA6", {}, [this] { docs_search(); });
+    own("Search the document library\xE2\x80\xA6", {}, [this] { library_search(); });
+    own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { pack_find(); });
     own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { devdocs_choose(); });
     own("Choose the CMake configuration\xE2\x80\xA6", {}, [this] { cmake_choose(); });
     own("Git: Make a pull request of this branch\xE2\x80\xA6", {}, [this] { pr_create(); });

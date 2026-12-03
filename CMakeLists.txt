@@ -155,23 +155,18 @@ else()
   # Debug build compiled like a release has on, wins over the plain one.)
   set_target_properties(blit_gpu PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
   # Pictures (src/picture_linux.cpp): PNG, JPEG, GIF and WebP by their own
-  # libraries, linked in (small, and nothing at startup); SVG by librsvg
-  # and PDF by poppler, both drawing through cairo, which are loaded when
-  # first wanted (they bring GLib and much more): only their headers are
-  # needed to build, and without them blit builds without SVG or PDF.
+  # libraries, linked in (small, and nothing at startup); SVG by librsvg,
+  # drawing through cairo, loaded when first wanted (they bring GLib and
+  # much more): only its headers are needed to build, and without them
+  # blit builds without SVG. PDFs are read by poppler's programs (pdfinfo,
+  # pdftoppm, pdftotext, pdftohtml), run apart: poppler is GPL, and is not
+  # loaded into blit (the owner's answer 40).
   find_package(PNG REQUIRED)
   find_package(GIF REQUIRED)
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(BLIT_PICTURES REQUIRED IMPORTED_TARGET libturbojpeg libwebp libwebpdemux)
   target_link_libraries(blit_gpu PUBLIC PNG::PNG GIF::GIF PkgConfig::BLIT_PICTURES ${CMAKE_DL_LIBS})
-  pkg_check_modules(BLIT_POPPLER poppler-glib cairo)
   pkg_check_modules(BLIT_RSVG librsvg-2.0 cairo)
-  if(BLIT_POPPLER_FOUND)
-    target_include_directories(blit_gpu SYSTEM PRIVATE ${BLIT_POPPLER_INCLUDE_DIRS})
-    target_compile_definitions(blit_gpu PRIVATE BLIT_HAVE_POPPLER=1)
-  else()
-    message(STATUS "poppler-glib's headers not found: building without PDFs")
-  endif()
   if(BLIT_RSVG_FOUND)
     target_include_directories(blit_gpu SYSTEM PRIVATE ${BLIT_RSVG_INCLUDE_DIRS})
     target_compile_definitions(blit_gpu PRIVATE BLIT_HAVE_RSVG=1)
@@ -238,9 +233,10 @@ target_sources(blit_core PRIVATE src/wavefst.cpp)
 # SQLite (third_party/sqlite: the 3.54.1 amalgamation, as sqlite.org gives
 # it), compiled as C, optimized in every build and out of link-time
 # optimization as libfst is. Read only and from worker threads: no loadable
-# extensions, no memory counting, a connection one thread's at a time.
+# extensions, no memory counting, a connection one thread's at a time;
+# FTS5 for the document library's full-text index (doclib.cpp).
 add_library(blit_sqlite STATIC third_party/sqlite/sqlite3.c)
-target_compile_definitions(blit_sqlite PRIVATE SQLITE_OMIT_LOAD_EXTENSION SQLITE_DEFAULT_MEMSTATUS=0 SQLITE_THREADSAFE=2 SQLITE_OMIT_DEPRECATED SQLITE_OMIT_SHARED_CACHE SQLITE_LIKE_DOESNT_MATCH_BLOBS)
+target_compile_definitions(blit_sqlite PRIVATE SQLITE_ENABLE_FTS5 SQLITE_OMIT_LOAD_EXTENSION SQLITE_DEFAULT_MEMSTATUS=0 SQLITE_THREADSAFE=2 SQLITE_OMIT_DEPRECATED SQLITE_OMIT_SHARED_CACHE SQLITE_LIKE_DOESNT_MATCH_BLOBS)
 target_include_directories(blit_sqlite SYSTEM INTERFACE third_party/sqlite)
 target_compile_options(blit_sqlite PRIVATE -O2 -w)
 set_target_properties(blit_sqlite PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
@@ -323,7 +319,7 @@ if(NOT WIN32)
     target_compile_options(blit-agent PRIVATE -mcpu=apple-m1)
   endif()
   blit_static_runtime(blit-agent)
-  target_sources(blit_core PRIVATE src/remote.cpp src/profile.cpp)
+  target_sources(blit_core PRIVATE src/remote.cpp src/remotewatch.cpp src/profile.cpp)
   target_sources(blit_core PRIVATE src/term.cpp src/pty.cpp src/history.cpp)
   # (A terminal's pictures may come zlib compressed: kitty's graphics protocol.)
   find_package(ZLIB REQUIRED)
@@ -400,7 +396,7 @@ target_link_libraries(blit_lsp PUBLIC blit_core)
 
 # The editor. Shaders are compiled offline by shaders/build.sh and the results
 # are checked in under shaders/gen, so this needs no shader tools.
-add_executable(blit src/main.cpp src/app.cpp src/applsp.cpp src/apppanel.cpp src/apptabs.cpp src/appsplit.cpp src/appgit.cpp src/gitpanel.cpp src/appvim.cpp src/appshape.cpp src/appedit.cpp src/apptest.cpp src/folds.cpp src/snippet.cpp src/appsnippet.cpp src/appfx.cpp src/appfind.cpp src/appstatus.cpp src/appstart.cpp src/appsession.cpp src/appremote.cpp src/remotefiles.cpp src/appprofile.cpp src/appterm.cpp src/termtabs.cpp src/apppython.cpp src/appcommands.cpp src/appdebug.cpp src/debugger.cpp src/svd.cpp src/appbuild.cpp src/builds.cpp src/appmarkdown.cpp src/appdocs.cpp src/appplots.cpp src/projenv.cpp src/appcmake.cpp src/cmakeproj.cpp src/editorconfig.cpp src/appeditorconfig.cpp src/vscode.cpp src/trust.cpp src/htmldoc.cpp src/appdevdocs.cpp src/appasm.cpp src/asm.cpp src/appnotebook.cpp src/notebook.cpp src/nbview.cpp src/kernel.cpp src/texdata.cpp src/inspect.cpp src/apppeek.cpp src/apphistory.cpp src/wrap.cpp src/appwrap.cpp src/apppr.cpp src/appci.cpp src/appfocus.cpp src/appsettings.cpp src/appupdate.cpp src/appcontainer.cpp src/watch.cpp src/appminimap.cpp src/appspell.cpp src/spell.cpp src/appimage.cpp src/imagetabs.cpp src/picturestore.cpp src/apppdf.cpp src/pdftabs.cpp src/apptable.cpp src/appbenchres.cpp src/benchres.cpp src/appreport.cpp src/report.cpp src/tabletabs.cpp src/table.cpp src/sql.cpp src/compute.cpp src/memchart.cpp src/profread.cpp src/appinstance.cpp src/instance.cpp src/loginpath.cpp src/look.cpp src/build.cpp src/engine.cpp src/filelist.cpp src/apphdl.cpp src/apphdlwave.cpp src/appschematic.cpp src/hdlindex.cpp src/netlist.cpp src/schematic.cpp src/fsm.cpp src/install.cpp src/appinstall.cpp src/tests.cpp src/fsio.cpp src/project.cpp src/libraries.cpp src/markdown.cpp src/dap.cpp src/applua.cpp src/luaapi.cpp src/git.cpp src/tree.cpp src/render.cpp src/raster.cpp src/diagram.cpp src/chart.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp)
+add_executable(blit src/main.cpp src/app.cpp src/applsp.cpp src/apppanel.cpp src/apptabs.cpp src/appsplit.cpp src/appgit.cpp src/gitpanel.cpp src/appvim.cpp src/appshape.cpp src/appedit.cpp src/apptest.cpp src/folds.cpp src/snippet.cpp src/appsnippet.cpp src/appfx.cpp src/appfind.cpp src/appstatus.cpp src/appstart.cpp src/appsession.cpp src/appremote.cpp src/remotefiles.cpp src/appprofile.cpp src/appterm.cpp src/termtabs.cpp src/apppython.cpp src/appcommands.cpp src/appdebug.cpp src/debugger.cpp src/svd.cpp src/xmltree.cpp src/appbuild.cpp src/builds.cpp src/appmarkdown.cpp src/appdocs.cpp src/applibrary.cpp src/apppacks.cpp src/packs.cpp src/appplots.cpp src/projenv.cpp src/appcmake.cpp src/cmakeproj.cpp src/editorconfig.cpp src/appeditorconfig.cpp src/vscode.cpp src/trust.cpp src/htmldoc.cpp src/appdevdocs.cpp src/appasm.cpp src/asm.cpp src/appnotebook.cpp src/notebook.cpp src/nbview.cpp src/kernel.cpp src/texdata.cpp src/inspect.cpp src/doclib.cpp src/apppeek.cpp src/apphistory.cpp src/wrap.cpp src/appwrap.cpp src/apppr.cpp src/appci.cpp src/appfocus.cpp src/appsettings.cpp src/appupdate.cpp src/appcontainer.cpp src/watch.cpp src/appminimap.cpp src/appspell.cpp src/spell.cpp src/appimage.cpp src/imagetabs.cpp src/picturestore.cpp src/apppdf.cpp src/pdftabs.cpp src/apptable.cpp src/appbenchres.cpp src/benchres.cpp src/appreport.cpp src/report.cpp src/tabletabs.cpp src/table.cpp src/sql.cpp src/compute.cpp src/memchart.cpp src/profread.cpp src/appinstance.cpp src/instance.cpp src/loginpath.cpp src/look.cpp src/build.cpp src/engine.cpp src/filelist.cpp src/apphdl.cpp src/apphdlwave.cpp src/appschematic.cpp src/hdlindex.cpp src/netlist.cpp src/schematic.cpp src/fsm.cpp src/install.cpp src/appinstall.cpp src/tests.cpp src/fsio.cpp src/project.cpp src/libraries.cpp src/markdown.cpp src/dap.cpp src/applua.cpp src/luaapi.cpp src/git.cpp src/tree.cpp src/render.cpp src/raster.cpp src/diagram.cpp src/chart.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp)
 # The Vulkan spec's statements of the validation layers' VUIDs.
 target_sources(blit PRIVATE src/appvalidusage.cpp)
 # The system's notifications (a task that ended behind another window).
@@ -580,6 +576,8 @@ if(BLIT_DEV)
     # Which language a file is, what init.lua says of languages, and the ones built in.
     blit_drive_test(langs)
     blit_drive_test(find)
+    # Go to file's preview and ranking, pinned files, the tree's marks, reveal and type-ahead.
+    blit_drive_test(finding)
     blit_drive_test(shape)
     blit_drive_test(edit)
     blit_drive_test(testing)

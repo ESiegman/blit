@@ -391,6 +391,11 @@ void App::sync_git() {
 // the text is not the one they were worked out for, and for its blame a
 // little after the text last changed. One question at a time per document;
 // the next goes out when the answer is in.
+const GitStatus* App::git_status_known() const {
+    if (!cfg_.git || !gitui_ || !gitui_->m().status.repo) return nullptr;
+    return &gitui_->m().status;
+}
+
 App::GitSummary App::git_summary() const {
     GitSummary s;
     if (!cfg_.git || !gitui_) return s;

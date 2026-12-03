@@ -374,6 +374,13 @@ static std::string recent_file(const Options& opt, bool windowed) {
     return grammar_dir() + "/recent";
 }
 
+std::string App::kept_file(const char* name) const {
+    const std::string recent = recent_file(opt_, win_ != nullptr);
+    if (recent.empty()) return {};
+    const size_t slash = recent.find_last_of('/');
+    return (slash == std::string::npos ? std::string(".") : recent.substr(0, slash)) + "/" + name;
+}
+
 void App::start_init() {
     if (!start_) start_ = std::make_shared<StartUi>();
     StartUi& s = *start_;
@@ -426,6 +433,14 @@ std::vector<std::string> App::recent_files(size_t most) const {
         if (out.size() >= most) break;
         if (!r.dir && still_there(r)) out.push_back(r.path);
     }
+    return out;
+}
+
+std::vector<std::string> App::recent_remote_folders() const {
+    std::vector<std::string> out;
+    if (!start_) return out;
+    for (const Recent& r : start_->recent)
+        if (r.dir && is_remote(r.path)) out.push_back(r.path);
     return out;
 }
 

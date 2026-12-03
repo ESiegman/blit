@@ -314,6 +314,7 @@ struct Parser {
             return;
         }
         if (key == "remote.agent_idle") return number(key, v, 1, 1440, &c.agent_idle);
+        if (key == "remote.poll") return number(key, v, 1, 600, &c.remote_poll);
         if (key == "remote.agent_keep") return number(key, v, 1, 720, &c.agent_keep);
         if (key == "look.presentation_size") {
             double n = 0;
@@ -451,12 +452,20 @@ struct Parser {
         }
         if (key == "python.interpreter") return text(key, v, &c.python_interpreter);
         if (key == "docs.devdocs") return text(key, v, &c.docs_devdocs);
+        if (key == "docs.packs") return text(key, v, &c.docs_packs);
         if (key == "docs.sphinx") {
             if (!as_string_array(v, &c.docs_sphinx)) warn("docs.sphinx should be a list like [\"mypkg=https://mypkg.readthedocs.io/en/latest/\"]");
             return;
         }
         if (key == "docs.hosts") {
             if (!as_string_array(v, &c.docs_hosts)) warn("docs.hosts should be a list like [\"docs.example.com\"]");
+            return;
+        }
+        if (key == "docs.pdfs") {  // (each setting adds its folders: the project file's to the user's)
+            std::vector<std::string> more;
+            if (!as_string_array(v, &more)) return warn("docs.pdfs should be a list like [\"~/Documents/Datasheets\"]");
+            for (std::string& f : more)
+                if (std::ranges::find(c.docs_pdfs, f) == c.docs_pdfs.end()) c.docs_pdfs.push_back(std::move(f));
             return;
         }
         if (key == "python.plots") {
@@ -478,6 +487,10 @@ struct Parser {
             return;
         }
         if (key == "panel.width") return number(key, v, 12, 200, &c.panel_width);
+        if (key == "panel.reveal") {
+            if (!as_bool(v, &c.panel_reveal)) warn("panel.reveal should be true or false");
+            return;
+        }
         if (key == "scroll.lines") return number(key, v, 0.1, 100, &c.scroll_lines);
         if (key == "scroll.ease_ms") return number(key, v, 0, 2000, &c.scroll_ease_ms);
         if (key == "search.ignore") {
@@ -486,6 +499,10 @@ struct Parser {
         }
         if (key == "search.gitignore" || key == "search.hidden") {
             if (!as_bool(v, key == "search.gitignore" ? &c.search_gitignore : &c.search_hidden)) warn(std::string(key) + " should be true or false");
+            return;
+        }
+        if (key == "search.preview") {
+            if (!as_bool(v, &c.search_preview)) warn(std::string(key) + " should be true or false");
             return;
         }
         if (key == "markdown.web_pictures") {
@@ -844,6 +861,7 @@ const Getter kGetters[] = {
     BLIT_GET("editor.whitespace", flag(c.whitespace)),
     BLIT_GET("editor.ruler", num(c.ruler)),
     BLIT_GET("remote.agent_idle", num(c.agent_idle)),
+    BLIT_GET("remote.poll", num(c.remote_poll)),
     BLIT_GET("remote.agent_keep", num(c.agent_keep)),
     BLIT_GET("editor.line_numbers", flag(c.line_numbers)),
     BLIT_GET("editor.relative_numbers", flag(c.relative_numbers)),
@@ -897,18 +915,22 @@ const Getter kGetters[] = {
     BLIT_GET("wave.source_values", flag(c.wave_source_values)),
     BLIT_GET("python.interpreter", str(c.python_interpreter)),
     BLIT_GET("docs.hosts", list(c.docs_hosts)),
+    BLIT_GET("docs.pdfs", list(c.docs_pdfs)),
     BLIT_GET("docs.sphinx", list(c.docs_sphinx)),
     BLIT_GET("docs.devdocs", str(c.docs_devdocs)),
+    BLIT_GET("docs.packs", str(c.docs_packs)),
     BLIT_GET("python.plots", flag(c.python_plots)),
     BLIT_GET("hdl.filelist", str(c.hdl_filelist)),
     BLIT_GET("panel.open", flag(c.panel_open)),
     BLIT_GET("panel.width", num(c.panel_width)),
+    BLIT_GET("panel.reveal", flag(c.panel_reveal)),
     BLIT_GET("scroll.lines", num(c.scroll_lines)),
     BLIT_GET("scroll.ease_ms", num(c.scroll_ease_ms)),
     BLIT_GET("scroll.momentum", flag(c.scroll_momentum)),
     BLIT_GET("search.ignore", list(c.search_ignore)),
     BLIT_GET("search.gitignore", flag(c.search_gitignore)),
     BLIT_GET("search.hidden", flag(c.search_hidden)),
+    BLIT_GET("search.preview", flag(c.search_preview)),
     BLIT_GET("markdown.web_pictures", flag(c.markdown_web_pictures)),
     BLIT_GET("look.rounding", num(c.look_rounding)),
     BLIT_GET("look.shadows", flag(c.look_shadows)),

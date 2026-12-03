@@ -38,6 +38,7 @@
 #include "termtabs.hpp"
 #include "syntax.hpp"
 #include "vim.hpp"
+#include "remotewatch.hpp"
 #include "watch.hpp"
 #include "wrap.hpp"
 
@@ -118,6 +119,8 @@ struct RebaseView;   // an interactive rebase's tab (appgit.cpp)
 struct SettingsView;  // the settings screen's tab (appsettings.cpp)
 struct ImageView;    // an image file's tab (imagetabs.cpp)
 struct InspectRemote;  // a remote kernel's array (inspect.hpp)
+class DocLibrary;      // the document library (doclib.hpp)
+struct PackRef;        // a CMSIS-Pack (packs.hpp)
 struct PdfView;      // a PDF's tab (pdftabs.cpp)
 struct TableView;    // a table's tab (tabletabs.cpp)
 struct WaveView;     // a dump's waves' tab (wavetabs.cpp)
@@ -772,6 +775,7 @@ private:
     std::string find_edge_dump();  // (tests: the box's lower edge against the start screen's rows)
     std::string find_heading() const;  // (the tests: what the box says it lists, "References (4)")
     std::string find_inks_dump();  // (tests) the inks of the rows' secondary text
+    std::string find_preview_dump();  // (tests) the preview: where, its file and first lines, whether coloured
     void find_settle(bool listing = false, u64 limit_ms = 10'000);
     void find_save_for(u64 doc);  // the document the name being asked for is for
     // The box as a picker for a script (input: a line to type, no list).
@@ -928,7 +932,13 @@ private:
     int watch_wait_ms() const;
     bool panel_drop(const std::string& path, float x, float y);
     std::string tree_dump();
+    std::string tree_marks_dump();  // (tests) the rows on show with their marks: git's letter, problems, a folder's dot, "~" before what .gitignore leaves out
+    void panel_marks();   // what the tree marks, made again if git, the problems or the folder have changed
+    void panel_reveal();  // the folders down to the file in front opened, as they are read
+    void panel_front(const std::string& full);  // another file has come to the front: shown in the tree
+    void panel_type_ahead(std::string_view text);  // letters typed in the file tree: the next row whose name starts so
     std::unique_ptr<DirWatch> watch_;
+    std::unique_ptr<RemoteWatch> rwatch_;  // (the working folder when it is on another machine: remotewatch.hpp)
     std::string watch_real_;
     u64 watch_due_ns_ = 0, watch_events_ = 0;
     // (Another machine has no watcher: a task, a debug session or a kernel's
@@ -1006,6 +1016,7 @@ private:
     // changes (the project's symbols): `typed` is told each new text, and
     // find_set_items() brings the rows for it.
     void find_live_items(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose);
+    void find_live_rows(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose);
     void find_set_items(std::vector<std::string> items);
     void find_on_tab(std::function<void(const std::string&)> fn);
     void find_take_typed(std::function<void(const std::string&)> fn);  // (Enter with no row that matches: what is typed, to fn)
@@ -1037,6 +1048,7 @@ private:
     std::shared_ptr<Jumps> jumps_;
     // (The overhaul's entry points; each is implemented by the part named.)
     void find_step(int by);                      // appfind.cpp: the next (1) or previous (-1) hit of the last search in files
+    std::vector<std::string> recent_remote_folders() const;  // appstart.cpp: folders on other machines opened lately, the latest first
     std::vector<std::string> recent_files(size_t most) const;  // appstart.cpp: files opened lately, the latest first, that are still there
     std::string recent_local_folder() const;                    // appstart.cpp: the latest folder on this machine opened that is still there (none: empty)
     void save_as();                              // app.cpp: the file in front, under a name asked for
@@ -1058,6 +1070,31 @@ private:
     // The box's toggles: regular expressions (Option+R) and exact case (Option+C).
     void find_toggle(bool regex);                // appfind.cpp
     std::shared_ptr<Find> find_;
+    // Files used lately in the project folder, for Go to file's ranking
+    // (frecency): how many times each has come to the front, and when it
+    // last did (seconds since 1970), by full path; kept in the folder's
+    // session (appfind.cpp, appsession.cpp).
+    struct FileUse {
+        u32 count = 0;
+        i64 when = 0;
+        u64 seq = 0;  // (in this run: which came to the front later, within a second)
+    };
+    std::map<std::string, FileUse> uses_;
+    u64 used_front_ = 0, use_seq_ = 0;  // the document last counted as come to the front
+    void use_note();      // the file in front counted, if it has just come there
+    static int use_boost(const FileUse& u, i64 now);  // how far up Go to file a use takes a file
+    // Pinned files (appfind.cpp): up to four per project folder, on fixed
+    // keys, kept in its session; full paths.
+    std::vector<std::string> pins_;
+    void pin_toggle();     // the file in front pinned, or unpinned
+    void pin_go(size_t n);  // (from 0)
+    std::string pins_dump() const;
+    // The commands run lately from the command search, the latest first
+    // (their names), kept beside `recent` (appfind.cpp).
+    std::vector<std::string> recent_commands_;
+    bool recent_commands_read_ = false;
+    void command_used(const std::string& title);
+    std::string kept_file(const char* name) const;  // appstart.cpp: a file of blit's own beside `recent` ("": this run keeps none)
 
     // Looks and motion (appfx.cpp).
     struct Fx;
@@ -1172,6 +1209,8 @@ private:
     void find_remote_ready();
     void remote_opened(Pane& p, Doc& d, bool fresh);
     void remote_reconnect();
+    void remote_log();
+    std::string remote_log_text() const;
     // Quitting, with programs kept working on other machines: whether they
     // are kept running or ended, asked (false: quitting is called off).
     bool remote_quit_jobs();
@@ -1311,6 +1350,27 @@ private:
     struct Pdfs;  // (pdftabs.hpp: what the tabs show and are asked; Pdfs lends them the app's services)
     std::vector<PdfView*> pdf_views(bool front) const;  // in their tabs' order (front: those in front of their splits)
     bool pdf_open(const std::string& full);
+    void pdf_show(int page, const std::string& find);
+
+    // The document library (applibrary.cpp, doclib.hpp): docs.pdfs's
+    // folders' PDFs in a full-text index; searched, K on a register's name,
+    // DOCID#page=N links.
+    void library_sync(bool again = false);  // its folders as the settings and the working folder have them now (and blit's packs'); again: looked through again
+    void library_search();
+    bool library_k();
+    bool library_link(const std::string& link);
+    void library_open(const std::string& path, int page, const std::string& find);
+    bool library_busy() const;
+    std::string library_dump(const std::string& what);
+    // CMSIS-Packs' books and SVD (apppacks.cpp, packs.hpp).
+    struct PackJob;
+    std::shared_ptr<PackJob> pack_job_;
+    void pack_find();
+    void pack_index(const std::string& chip);
+    void pack_list(const std::string& chip);
+    void pack_take(const PackRef& ref, const std::string& chip, const std::string& root, const std::string& config);
+    void pack_done();
+    bool pack_busy() const;
     void pdf_sync();
     void pdf_recheck();
     void pdf_layout(FrameDesc& fd);
@@ -1924,6 +1984,7 @@ private:
         size_t changed = 0;  // files that differ from the last commit, or are new
     };
     GitSummary git_summary() const;
+    const GitStatus* git_status_known() const;  // (appgit.cpp) what git last said of the repository worked in; null: none, or git is off
     void vim_marks(FrameDesc& fd);
     std::string vim_dump();
     std::string vim_line_dump() const;
@@ -2150,6 +2211,7 @@ private:
     // the working folder becomes its project's; its settings, over
     // init.lua's while it is (taken away when another folder is).
     std::string project_lua_;
+    std::shared_ptr<DocLibrary> library_;
     std::vector<ConfigSetting> project_settings_;
     bool project_running_ = false;
     void project_script(const std::string& dir);

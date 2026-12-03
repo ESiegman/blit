@@ -1,4 +1,6 @@
 #include "app.hpp"
+
+#include "doclib.hpp"
 #include "projenv.hpp"
 #include "imagetabs.hpp"
 #include "notebook.hpp"
@@ -673,6 +675,7 @@ void App::apply_config(Config next) {
         else std::fprintf(stderr, "blit: %s\n", err.c_str());
     }
     pick_theme();
+    library_sync();
     dirty_ = true;
 }
 
@@ -2045,6 +2048,7 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kDocs)) {  // a man page read
                 devdocs_done();
+                pack_done();
                 man_done();
                 break;
             }
@@ -2630,6 +2634,7 @@ bool App::loop_once(int block_ms) {
         nb_tick();     // (a running cell's outputs since the model was last given them)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
     }
+    use_note();      // (a file come to the front since: counted for Go to file's ranking)
     install_sync();  // (a program found missing since: offered)
     if (script_) script_tick();  // timers, events, keys of a mapping that waited long enough
     if (animating_ || fx_moving_) {

@@ -95,6 +95,8 @@ GitStatus parse_status(std::string_view z) {
             e.index = e.work = '?';
             e.path = rec.substr(2);
             st.entries.push_back(std::move(e));
+        } else if (rec[0] == '!' && st.ignored.size() < 5000) {  // (--ignored: what is left out; a folder all of it is, once)
+            st.ignored.emplace_back(rec.substr(2));
         }
     }
     return st;
@@ -1615,7 +1617,7 @@ struct Git::Worker {
             trees = run_git(tree_child, program, root, {"worktree", "list", "--porcelain"}, {});
             if (modules) subs = run_git(sub_child, program, root, {"submodule", "status"}, {});
         });
-        const Ran st = git({"status", "--porcelain=v2", "--branch", "-z"});
+        const Ran st = git({"status", "--porcelain=v2", "--branch", "--ignored", "-z"});
         refs_thread.join();
         log_thread.join();
         stash_thread.join();

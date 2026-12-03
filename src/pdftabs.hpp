@@ -68,6 +68,9 @@ public:
     // How many pages it has (0: not read, or locked); one gone to (from 0), as a jump Ctrl-O comes back from.
     static int pages(const PdfView& v);
     static void go_page(PdfView& v, int page);
+    // A page shown (from 0), with what is looked for in it found (and the
+    // first found on it or after it chosen); before it is read, once it is.
+    void show(PdfView& v, int page, const std::string& find);
     bool text(PdfView& v, const char* text);
     void wheel(PdfView& v, const SDL_MouseWheelEvent& e, float mx, float my, SDL_Keymod mod);
     void pinch(PdfView& v, float by, float mx, float my);
