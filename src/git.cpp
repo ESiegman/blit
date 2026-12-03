@@ -384,6 +384,19 @@ bool parse_blame(std::string_view text, GitBlame* out) {
     return !out->lines.empty();
 }
 
+std::string github_repo(std::string_view url) {
+    size_t at = url.find("github.com");
+    if (at == std::string_view::npos) return {};
+    std::string_view rest = url.substr(at + 10);
+    if (rest.empty() || (rest[0] != '/' && rest[0] != ':')) return {};
+    rest.remove_prefix(1);
+    while (rest.ends_with('/')) rest.remove_suffix(1);
+    if (rest.ends_with(".git")) rest.remove_suffix(4);
+    const size_t slash = rest.find('/');
+    if (slash == std::string_view::npos || slash == 0 || slash + 1 >= rest.size() || rest.find('/', slash + 1) != std::string_view::npos) return {};
+    return std::string(rest);
+}
+
 std::string message_without_comments(std::string_view text) {
     std::string out;
     for (size_t at = 0; at < text.size();) {
@@ -1526,6 +1539,7 @@ struct Git::Worker {
 
     // The worker's own.
     std::string program, root, gitdir, head, head_message;
+    std::string origin;  // where origin is (its URL), read as the repository is found
     std::string missing;  // (git is not installed where the folder is: said)
     // The committed text of files compared so far, as line hashes (and the
     // text itself); a null entry is a file with no committed version. And
@@ -1590,6 +1604,7 @@ struct Git::Worker {
         root.clear();
         gitdir.clear();
         head.clear();
+        origin.clear();
         bases.clear();
         staged.clear();
         std::string host, there;
@@ -1608,6 +1623,7 @@ struct Git::Worker {
         root = r.out.substr(0, nl);
         gitdir = trimmed(r.out.substr(nl + 1));
         if (remote) root = remote_path(host, root), gitdir = remote_path(host, gitdir);
+        origin = trimmed(git({"config", "--get", "remote.origin.url"}).out);
     }
 
     void read_status(Result& res) {
@@ -1691,6 +1707,7 @@ struct Git::Worker {
             head_message = res.status.head.empty() ? std::string() : trimmed(git({"log", "-1", "--format=%B"}).out);
         }
         res.status.head_message = head_message;
+        res.status.origin = origin;
         res.branches = parse_branches(refs.out, &res.tags);
         if (!of.empty() && log.code != 0) {  // (the branch has gone: the one checked out, then)
             {

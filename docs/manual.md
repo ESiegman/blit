@@ -1005,8 +1005,23 @@ branch line names the branch's pull request and its checks (`#12 ✓3 ✗1
 ●1`), asked of `gh` in the background (again a minute later, or when the
 branch changes), for a repository whose remote is on GitHub.
 
-What posts to GitHub (an answer, a review) is asked about first. Each runs
-in the background; what goes wrong is what `gh` said.
+**Issues** go through `gh` too. "Git: Issues…" lists the open ones (number,
+title, who opened it, its labels and how many comments); the one chosen
+opens its tab, as Markdown made readable: what it is, who opened it, its
+state and date, labels, who it is for and its milestone, then its
+description and its conversation. With an issue's tab in front, **Git:
+Comment on the issue…**, **Git: Close the issue…** (completed, or not
+planned) and **Git: Open the issue again** do that, and **Git: New
+issue…** asks for a title and a description and makes one, its tab opened;
+each is asked about first.
+
+What posts to GitHub (an answer, a review, a comment) is asked about first.
+Each runs in the background; what goes wrong is what `gh` said. A
+repository on another machine (a folder opened over ssh) is GitHub's to
+`gh` through its origin: `gh` runs here, pointed at it by `-R owner/name`,
+and a pull request is checked out there by git (its head fetched as the
+branch `pr-N`, then switched to). One whose origin is not on GitHub is
+said to be.
 
 **CI runs** go through `gh` too. "Show the CI runs" lists the repository's
 latest, the newest first: ✓ passed, ✗ failed, ⊘ cancelled or skipped, ●

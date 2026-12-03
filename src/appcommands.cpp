@@ -339,6 +339,15 @@ void App::commands_create() {
     own("Search the documentation\xE2\x80\xA6", {}, [this] { docs_search(); });
     own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { devdocs_choose(); });
     own("Choose the CMake configuration\xE2\x80\xA6", {}, [this] { cmake_choose(); });
+    own("Git: Issues\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) issue_list();
+    });
+    own("Git: Comment on the issue\xE2\x80\xA6", {}, [this] { issue_tell("comment"); });
+    own("Git: Close the issue\xE2\x80\xA6", {}, [this] { issue_tell("close"); });
+    own("Git: Open the issue again", {}, [this] { issue_tell("reopen"); });
+    own("Git: New issue\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) issue_create();
+    });
     own("Git: Make a pull request of this branch\xE2\x80\xA6", {}, [this] { pr_create(); });
     own("Git: Comment on the pull request\xE2\x80\xA6", {}, [this] { pr_tell("comment"); });
     own("Git: Approve the pull request", {}, [this] { pr_tell("approve"); });

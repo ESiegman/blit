@@ -12,6 +12,7 @@
 #include "gitpanel.hpp"
 #include "json.hpp"
 #include "look.hpp"
+#include "remote.hpp"
 #include "textbox.hpp"
 
 namespace blit {
@@ -71,12 +72,35 @@ std::string gh_failed(int code, const std::string& out, const std::string& err) 
 
 }  // namespace
 
-// The command gh is run with, in the repository (its answer to done).
+// The command gh is run with, in the repository (its answer to done). A
+// repository on another machine: gh runs here, pointed at it by -R (its
+// origin's GitHub name), and gh api's {owner}/{repo} spelt out.
 void App::pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done) {
     const std::string root = git_root();
     if (root.empty()) return notify("Not in a git repository");
+    std::string cwd = root;
+    if (!gh_there(args, &cwd)) return;
     args.insert(args.begin(), gh_program());
-    script_run(std::move(args), root, std::move(done));
+    script_run(std::move(args), cwd, std::move(done));
+}
+
+// For a repository on another machine (gh_run's): false, said, when gh
+// cannot be pointed at it.
+bool App::gh_there(std::vector<std::string>& args, std::string* cwd) {
+    const std::string root = git_root();
+    std::string host, there;
+    if (!split_remote(root, &host, &there)) return true;
+    const std::string repo = github_repo(git_origin());
+    if (repo.empty()) {
+        notify("The repository on " + host + " has no origin on GitHub, which gh needs", 1);
+        return false;
+    }
+    for (std::string& a : args)
+        for (size_t at = a.find("{owner}/{repo}"); at != std::string::npos; at = a.find("{owner}/{repo}", at + repo.size())) a.replace(at, 14, repo);
+    if (!args.empty() && args[0] != "api") args.insert(args.begin() + static_cast<std::ptrdiff_t>(std::min<size_t>(2, args.size())), {"-R", repo});
+    const char* home = SDL_getenv("HOME");
+    *cwd = home && *home ? home : "/";
+    return true;
 }
 
 // "Git: Pull requests…": the open ones, then what to do with the one chosen.
@@ -133,6 +157,13 @@ void App::pr_menu(i64 n) {
 // Checked out (gh makes or updates its branch), and its comments asked for:
 // they show after their lines in the files from then on.
 void App::pr_checkout(i64 n) {
+    if (is_remote(git_root())) {  // (gh would check it out here: there, git fetches its head as a branch, pr-N, and it is switched to)
+        const std::string branch = "pr-" + std::to_string(n);
+        git_.run({"fetch", "origin", "+pull/" + std::to_string(n) + "/head:" + branch}, "Fetch #" + std::to_string(n));
+        git_.run({"switch", branch}, "Switch to " + branch);
+        pr_comments(n, false);
+        return;
+    }
     pr_run({"pr", "checkout", std::to_string(n)}, [this, n](int code, const std::string& out, const std::string& err) {
         if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
         if (cfg_.git) git_.refresh();
@@ -526,7 +557,9 @@ void App::pr_tab_fill(i64 n, const std::string& view) {
     set_language(*d, "markdown");
     // (the base and the pull request's head fetched, for its files' diffs: refs/blit/pr/N)
     const std::string root = git_root();
-    if (!root.empty())
+    if (!root.empty() && is_remote(root))  // (there: by blit's git, which runs where the repository is)
+        git_.text(0, {"fetch", "--quiet", "origin", tab->base, "+pull/" + std::to_string(n) + "/head:refs/blit/pr/" + std::to_string(n)}, {});
+    else if (!root.empty())
         script_run({"git", "fetch", "--quiet", "origin", tab->base, "+pull/" + std::to_string(n) + "/head:refs/blit/pr/" + std::to_string(n)}, root, [](int, const std::string&, const std::string&) {});
     dirty_ = true;
 }
@@ -670,14 +703,21 @@ std::string App::pr_branch_state(const std::string& root, const std::string& bra
     const u64 now = SDL_GetTicksNS();
     if (key != b.key) b.key = key, b.state.clear(), b.at_ns = 0;
     if (b.asking || (b.at_ns && now - b.at_ns < 60'000'000'000ull)) return b.state;
-    std::string config;
-    if (!fs_read(root + "/.git/config", &config) || config.find("github.com") == std::string::npos) {
-        b.at_ns = now;  // (not GitHub's: not asked)
-        return b.state;
+    if (github_repo(git_origin()).empty()) {
+        std::string config;
+        if (is_remote(root) || !fs_read(root + "/.git/config", &config) || config.find("github.com") == std::string::npos) {
+            b.at_ns = now;  // (not GitHub's: not asked)
+            return b.state;
+        }
     }
     b.asking = true;
     b.at_ns = now;
-    script_run({gh_program(), "pr", "view", "--json", "number,statusCheckRollup"}, root, [this, key](int code, const std::string& out, const std::string&) {
+    std::vector<std::string> args = {"pr", "view", "--json", "number,statusCheckRollup"};
+    std::string cwd = root;
+    if (is_remote(root)) args.insert(args.begin() + 2, branch);  // (gh cannot tell the branch checked out there: named)
+    if (!gh_there(args, &cwd)) return b.state;
+    args.insert(args.begin(), gh_program());
+    script_run(std::move(args), cwd, [this, key](int code, const std::string& out, const std::string&) {
         PrBranch& p = pr_branch_;
         p.asking = false;
         if (p.key != key) return;

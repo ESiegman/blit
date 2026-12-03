@@ -241,6 +241,7 @@ struct Doc {
     std::shared_ptr<struct DocsTab> docs;  // the Docs tab's: its pages (appdocs.cpp)
     std::shared_ptr<struct CiTab> ci;      // a CI run's tab: its jobs, by line (appci.cpp)
     std::shared_ptr<struct PrTab> prtab;   // a pull request's tab: what each line is (apppr.cpp)
+    i64 issue = 0;  // an issue's tab: its number (appissues.cpp)
     std::shared_ptr<AsmTab> asmv;    // a file's assembly's tab (appasm.cpp)
     std::shared_ptr<NotebookTab> nb;  // a notebook's: what it was, its outputs (appnotebook.cpp)
     std::shared_ptr<SettingsView> settings;  // the settings screen's: its settings, a line each (appsettings.cpp)
@@ -872,6 +873,8 @@ private:
     std::string git_root() const;
     std::string git_folder() const;
     void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done);
+    bool gh_there(std::vector<std::string>& args, std::string* cwd);  // (a repository on another machine: gh -R, run here)
+    std::string git_origin() const;  // the URL of the repository's origin ("": none)
     // CI runs (appci.cpp): listed, a run's jobs, a job's log read as a build's output.
     void ci_runs();
     void ci_run(i64 run, const std::string& title);
@@ -897,6 +900,14 @@ private:
     void pr_pending_submit();
     void pr_create();
     std::map<i64, u64> pr_tabs_;  // (each pull request's tab, by its number)
+    // Issues, through gh (appissues.cpp): listed, an issue's tab, commented
+    // on, closed, opened again, a new one.
+    void issue_list();
+    void issue_tab(i64 n);
+    i64 issue_here();
+    void issue_tell(const std::string& what);
+    void issue_create();
+    std::map<i64, u64> issue_tabs_;  // (each issue's tab, by its number)
     std::string pr_branch_state(const std::string& root, const std::string& branch);  // (the Git tab's: its pull request's checks)
     struct PrBranch {
         std::string key, state;  // (root and branch, as last asked; what gh said)

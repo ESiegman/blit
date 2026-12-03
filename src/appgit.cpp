@@ -220,6 +220,7 @@ void App::git_create() { gitui_ = std::make_shared<GitUi>(*this); }
 
 // The top of the repository being worked in (empty: none).
 std::string App::git_root() const { return gitui_ && gitui_->m().status.repo ? gitui_->m().status.root : std::string(); }
+std::string App::git_origin() const { return gitui_ && gitui_->m().status.repo ? gitui_->m().status.origin : std::string(); }
 // The folder git looks at, a repository or not ("": none yet).
 std::string App::git_folder() const { return gitui_ ? gitui_->m().dir : std::string(); }
 

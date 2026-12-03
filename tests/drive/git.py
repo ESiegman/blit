@@ -938,6 +938,60 @@ def test_ci_runs(t):
     check(t, "(gh told to)", "\n".join(l for l in read(log).split("\n") if l.startswith("run rerun")), "run rerun 7001 --failed")
 
 
+def test_issues(t):
+    # Issues, through the stand-in for gh: listed; one's tab (what it is,
+    # its labels, who it is for, its description and conversation); a
+    # comment, closed, opened again and a new one, each asked first, as gh
+    # was told.
+    setup(t)
+    fresh(t)
+    log = t.path("gh.log")
+    t.env.update({"BLIT_GH": os.path.join(t.here, "fake-gh.sh"), "GH_LOG": log})
+    t.write("gh.log", "")
+    poem = t.path("ada/poem.txt")
+    issues = "frame;gitwait;command:Git: Issues;luawait;frame"
+    tab = issues + ";key:Return;luawait;frame"
+
+    def gh(prefix):
+        return [l for l in read(log).split("\n") if l.startswith(prefix)]
+
+    check(t, "the open issues", run(t, poem, issues + ";finddump"), "pick [] 2 : >#7  The poem is too quiet  \u00b7 cy  \u00b7 bug, poem  \u00b7 1 comment #5  Rhymes  \u00b7 bo")
+    got = lines(t, tab + ";tabsdump;lsptext", poem)
+    check(t, "one's tab", got[-2] if len(got) > 1 else "", "poem.txt | Issue #7")
+    check(t, "what it says", got[-1] if got else "",
+          "# #7 The poem is too quiet /  / cy \u00b7 open \u00b7 2026-11-30 \u00b7 bug \u00b7 for ada \u00b7 v1 /  / ## Description /  / Line two cannot be heard. /  / ## Conversation /  / ### bo \u00b7 2026-11-30 /  / Agreed.")
+    t.write("gh.log", "")
+    t.check("a comment, asked first", "Post this comment on issue #7 on GitHub?" in lines(t, tab + ";command:Git: Comment on the issue\u2026;text:Me too;key:Return;asked", poem), True)
+    check(t, "(gh told)", "\n".join(gh("issue comment")), "issue comment 7 --body Me too")
+    check(t, "closed as not planned, asked first", run(t, poem, tab + ";command:Git: Close the issue\u2026;frame;key:Down;key:Return;asked"), "Close issue #7 on GitHub (not planned)?")
+    check(t, "(gh closed it)", "\n".join(gh("issue close")), "issue close 7 --reason not planned")
+    check(t, "opened again, asked first", run(t, poem, tab + ";command:Git: Open the issue again;asked"), "Open issue #7 again on GitHub?")
+    t.write("gh.log", "")
+    got = run(t, poem, "frame;gitwait;command:Git: New issue\u2026;frame;text:Louder;key:Return;frame;text:Much louder;key:Return;asked")
+    check(t, "a new one, asked first", got, "Make an issue on GitHub: \u201cLouder\u201d?")
+    check(t, "(gh made it)", "\n".join(gh("issue create")), "issue create --title Louder --body Much louder")
+
+
+def test_gh_for_a_repository_on_another_machine(t):
+    # A repository on another machine (tests/fake-ssh.sh stands in for ssh):
+    # gh runs here, pointed at it by -R (its origin's GitHub name), gh api's
+    # {owner}/{repo} spelt out; one whose origin is not GitHub's: said.
+    setup(t)
+    fresh(t)
+    log = t.path("gh.log")
+    t.write("gh.log", "")
+    plainsh = t.write("plainsh", '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', 0o755)
+    os.makedirs(t.path("there"))
+    env = {"SHELL": plainsh, "BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there"), "BLIT_GH": os.path.join(t.here, "fake-gh.sh"), "GH_LOG": log}
+    there = "ssh://box" + t.path("ada/poem.txt")
+    out = [l for l in t.once("remotewait;frame;gitwait;command:Git: Issues;luawait;frame", there, env=env) if l.startswith("blit: ")]
+    check(t, "an origin that is not GitHub's: said", out[-1] if out else "", "blit: The repository on box has no origin on GitHub, which gh needs")
+    git(t, "ada", "remote", "set-url", "origin", "git@github.com:o/r.git")
+    t.once("remotewait;frame;gitwait;command:Git: Issues;luawait;frame;command:Show the CI runs;luawait;frame", there, env=env)
+    got = [l for l in read(log).split("\n") if l]
+    check(t, "gh pointed at it with -R", " ;; ".join(got[:2]), "issue list -R o/r --limit 50 --json number,title,author,labels,comments,updatedAt ;; run list -R o/r --limit 30 --json databaseId,number,status,conclusion,workflowName,displayTitle,headBranch,event,createdAt")
+
+
 def test_git_not_installed_there(t):
     # git not installed on the machine the folder is on (tests/fake-ssh.sh
     # stands in for ssh, and the login shell there keeps the PATH it is

@@ -43,7 +43,13 @@ struct GitStatus {
     // stopped rebase will make (MERGE_MSG; a rebase's message), its
     // comments left out; and the last commit's whole message.
     std::string merge_msg, head_message;
+    std::string origin;  // the URL of the remote called origin ("": none)
 };
+
+// The GitHub repository a remote's URL is, as gh's -R takes it ("owner/name";
+// "" if it is not GitHub's): https://github.com/o/r(.git),
+// git@github.com:o/r(.git), ssh://git@github.com/o/r(.git).
+std::string github_repo(std::string_view url);
 
 // A message as git writes it for an editor, without its comment lines
 // ("#" first) and the empty lines at its end.
