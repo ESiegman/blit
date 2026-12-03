@@ -198,6 +198,50 @@ void App::vim_create() {
 // Vim works on the document in front. When that has become another one,
 // the old one is left tidily (Insert mode ends there) and the new one is
 // taken up in Normal mode. Also tells Vim what it needs to know of the view.
+namespace {
+
+// Where an offset in a document is, as a state file keeps a mark: its
+// file, the line and the byte in it (false: a document with no file).
+bool mark_place(const Doc& d, u64 off, std::string* path, u64* line, u64* col) {
+    if (d.ed.path.empty() || !d.title.empty() || d.loading) return false;
+    const Buffer& b = d.ed.buf;
+    off = std::min(off, b.size());
+    *path = full_path(d.ed.path);
+    *line = b.line_of(off);
+    *col = off - b.line_start(*line);
+    return true;
+}
+
+}  // namespace
+
+std::string App::vim_state_text() {
+    return vim_.state_text([this](u64 buffer, u64 off, std::string* path, u64* line, u64* col) {
+        const Doc* d = find_doc(buffer);
+        return d && mark_place(*d, off, path, line, col);
+    }) + jumps_text();
+}
+
+void App::vim_state_take(std::string_view text) {
+    vim_.state_take(text);
+    jumps_take(text);
+    for (const std::unique_ptr<Pane>& p : panes_)  // (the documents open: their marks from the file now)
+        for (const std::shared_ptr<Doc>& d : p->docs) vim_marks_in(*d);
+}
+
+void App::vim_marks_in(Doc& d) {
+    if (d.ed.path.empty() || !d.title.empty() || d.loading || d.term) return;
+    vim_.marks_for(d.id, full_path(d.ed.path), [&](u64 line, u64 col) {
+        const Buffer& b = d.ed.buf;
+        const u64 l = std::min<u64>(line, b.line_count() ? b.line_count() - 1 : 0), start = b.line_start(l);
+        return std::min(start + col, d.ed.line_end(l));
+    });
+}
+
+// A document closed: its marks kept by its file.
+void App::vim_doc_closed(const Doc& d) {
+    vim_.marks_away(d.id, [&](u64, u64 off, std::string* path, u64* line, u64* col) { return mark_place(d, off, path, line, col); });
+}
+
 void App::vim_attach() {
     if (!cfg_.modal || !font_) return;
     Doc& d = *pane_->doc;
@@ -222,6 +266,7 @@ void App::vim_attach() {
         vim_.buffer_id = d.id;  // (before resume(): the places kept for this document come back)
         vim_.resume(d.ed);
         d.ed.watch = &vim_;     // marks and the like move with the text
+        vim_marks_in(d);  // (the marks a state file kept for its file, or a closed tab of it had)
         pane_->cache_rev = ~0ull;
     }
     vim_.buffer_id = d.id;

@@ -1080,6 +1080,9 @@ private:
     JumpFrom jump_from() const;
     void jump_if_moved(const JumpFrom& from);
     std::string jump_dump() const;
+    // The places as a project's Vim state file keeps them ("jump" lines), and back.
+    std::string jumps_text() const;
+    void jumps_take(std::string_view text);
     std::shared_ptr<Jumps> jumps_;
     // (The overhaul's entry points; each is implemented by the part named.)
     void find_step(int by);                      // appfind.cpp: the next (1) or previous (-1) hit of the last search in files
@@ -1157,6 +1160,12 @@ private:
     struct VimUi;
     void vim_create();
     void vim_attach();
+    // A project's Vim state (registers, macros, history, marks, the jumps),
+    // as its state file has it (appvim.cpp; written and read by appsession.cpp).
+    std::string vim_state_text();
+    void vim_state_take(std::string_view text);
+    void vim_doc_closed(const Doc& d);
+    void vim_marks_in(Doc& d);  // the marks kept for its file, given to it
     void vim_language();
     std::string indent_unit();
     bool vim_selection(u64* lo, u64* hi) const;

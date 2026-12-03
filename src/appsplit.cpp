@@ -195,6 +195,7 @@ void App::forget_doc(const Doc* d) {
     wrap_forget(*d);     // (and the soft wrap maps made for it)
     if (d->nb) nb_forget(*d);  // (a notebook's kernel ends)
     build_forget(d->id);  // (a run of a task's: no longer the Build tab's)
+    vim_doc_closed(*d);   // (its marks kept by its file)
 }
 
 Pane* App::split_pane(Pane* target, Edge edge) {

@@ -1280,6 +1280,38 @@ void App::jump_walk(i64 by) {
     }
 }
 
+// The places, oldest first, as "jump", the line, the byte in it, the file
+// (a new file's, known only by its document, are left out).
+std::string App::jumps_text() const {
+    std::string out;
+    if (!jumps_) return out;
+    for (const Jumps::Place& p : jumps_->list)
+        if (!p.path.empty() && p.path.find('\n') == std::string::npos) out += "jump\t" + std::to_string(p.line) + "\t" + std::to_string(p.col) + "\t" + p.path + "\n";
+    return out;
+}
+
+void App::jumps_take(std::string_view text) {
+    if (!jumps_) return;
+    Jumps& j = *jumps_;
+    j.list.clear();
+    while (!text.empty()) {
+        const size_t nl = text.find('\n');
+        std::string_view line = text.substr(0, nl);
+        text = nl == std::string_view::npos ? std::string_view{} : text.substr(nl + 1);
+        if (!line.starts_with("jump\t")) continue;
+        line.remove_prefix(5);
+        Jumps::Place p;
+        const size_t a = line.find('\t'), b = a == std::string_view::npos ? a : line.find('\t', a + 1);
+        if (b == std::string_view::npos || b + 1 >= line.size()) continue;
+        p.line = std::strtoull(std::string(line.substr(0, a)).c_str(), nullptr, 10);
+        p.col = std::strtoull(std::string(line.substr(a + 1, b - a - 1)).c_str(), nullptr, 10);
+        p.path = line.substr(b + 1);
+        j.list.push_back(std::move(p));
+        if (j.list.size() > 100) j.list.erase(j.list.begin());
+    }
+    j.at = j.list.size();
+}
+
 // :jumps: the places, the one walked back to marked ">", each with its line's text where its file is open.
 std::vector<std::string> App::jump_lines() const {
     std::vector<std::string> out{" jump line  col file/text"};

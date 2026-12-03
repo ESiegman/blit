@@ -172,7 +172,8 @@ side panel (shown or not, its tab, its width), the Build tab's task, the
 Python chosen for the project, and
 the breakpoints (with their conditions, hit counts and messages, and
 those disabled), the
-functions' and the expressions watched. A folder's row
+functions' and the expressions watched, and Vim's registers, marks,
+history and jumps (see "Kept with the project" under Modal editing). A folder's row
 in Recent says what will come back (`blit  ~/Dev · 7 tabs`). The session
 is written when blit quits and when another folder is opened, one small
 file per folder in `sessions` beside `recent`. A file that is gone is left out
@@ -652,6 +653,16 @@ its output takes their place; `:r !command` puts its output under the
 line, `:w !command` gives it the lines and shows what it said. `:ls`
 (`:buffers`, `:files`), `:reg` (`:di`), `:marks` and `:jumps` show their
 lists in a box.
+
+**Kept with the project.** A folder worked in keeps its Vim state with
+its session, in a file beside it: the registers (`"a` to `"z`, `"0` to
+`"9`, `"-` and `""`; one over a megabyte is not kept), the macros, the
+last 200 command lines and searches (`n` finds the last search again),
+each file's marks (`ma` in a file comes back in it, given to its tab as it
+comes in front, a closed tab's too) and the jump list across files
+(`<C-o>` goes back to where the last run left off). Opening the folder
+again brings it back; opening another folder takes that one's, where it
+has one. `blit.opt.editor.restore = false` keeps none.
 
 `|` starts another command on the same line (`:w | noh`); `:g`, `:normal`, `:!`, `:r !`, `:w !`, `:lua`, the mappings,
 `:command`, `:grep` and a script's command keep the rest as part of what

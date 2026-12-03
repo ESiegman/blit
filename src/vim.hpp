@@ -9,6 +9,7 @@
 // VimKey, and what is not the text's business (save, close, another split)
 // goes out as a VimRequest for the application to carry out.
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -169,6 +170,22 @@ public:
     // What :reg and :marks list (only those named in `which`, if any), a line each, a heading first.
     std::vector<std::string> registers_list(std::string_view which) const;
     std::vector<std::string> marks_list(const Editor& ed, std::string_view which) const;
+
+    // What a project keeps of Vim from one run to the next (its state file,
+    // appsession.cpp): the registers, the macros, the command line's and
+    // search's history, and the marks as places in files. `where` gives a
+    // document's file and the line and byte in it of an offset (false: it has
+    // no file, and its marks are not kept).
+    using MarkWhere = std::function<bool(u64 buffer, u64 off, std::string* path, u64* line, u64* col)>;
+    std::string state_text(const MarkWhere& where) const;
+    // A state file read: what it has takes the place of what there is. Its
+    // marks are given to each file's document as it comes in front (marks_for).
+    void state_take(std::string_view text);
+    // The marks kept for the file `path`, given to its document (`off`: a
+    // line and a byte in it as an offset there).
+    void marks_for(u64 buffer, const std::string& path, const std::function<u64(u64 line, u64 col)>& off);
+    // A document closed: its marks kept by its file, for when it is opened again.
+    void marks_away(u64 buffer, const MarkWhere& where);
 
     // Another document comes to the front. suspend() is for the one that
     // was there (Insert mode ends in it); forget() instead, if it has gone;
@@ -452,6 +469,12 @@ private:
 
     std::unordered_map<char, std::shared_ptr<const Register>> regs_;
     std::unordered_map<u64, u64> marks_;  // buffer id * 256 + the mark's letter -> offset
+    // Marks of files with no document open (a state file's, a closed one's): letter, line, byte in it.
+    struct FileMark {
+        char name = 0;
+        u64 line = 0, col = 0;
+    };
+    std::map<std::string, std::vector<FileMark>> file_marks_;
 
     // Insert mode.
     u32 insert_count_ = 1;

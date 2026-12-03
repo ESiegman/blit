@@ -275,3 +275,25 @@ def test_the_language_chosen(t):
     check(t, "back: the file is that language again", got, "Python ;; python")
     run(t, "folder:{W};open:{W}/link.txt;frame;statusclick:Python;text:plain;key:Return;quit".format(W=W))
     check(t, "plain text chosen is kept too", " ;; ".join(l for l in kept_lines(t, W) if l.startswith("lang\t")), "lang\t-\t~/work/link.txt")
+
+
+def test_vims_state(t):
+    # Vim's registers, macros, marks, history and jumps, kept with the
+    # folder's session (a state file beside it), come back with it.
+    setup(t)
+    W = t.path("work")
+    t.write("vim.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n")
+    run(t, "folder:{W};open:{W}/notes.txt;vim:gg\"ayy;vim:jma;vim:/third<CR>;vim::1<CR>;vim:qbA!<Esc>q;vim:u;open:{W}/long.txt;vim:50Gmb;quit".format(W=W), init="vim")
+    kept_state = open(session_of(t, W) + ".vim").read().replace(t.dir, "~")
+    t.check("the state file: its registers, macro, history, marks and jumps",
+            [l for l in kept_state.split("\n") if l.split("\t")[0] in ("reg", "macro", "hist", "mark") and (l[:6] in ("reg\ta\t", "macro\t") or l.startswith(("hist", "mark")))],
+            ["reg\ta\tl\tnotes\\n", "macro\tb\t0:65 0:33 1:0", "hist\t/third", "hist\t:1", "mark\tb\t49\t0\t~/work/long.txt", "mark\ta\t1\t0\t~/work/notes.txt"])
+    t.write("vim.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n")
+    back = lines(t, "frame;key:cmd+1;frame;vim:<C-o>;frame;vimdump;statusdump", W, init="vim")
+    t.check("<C-o> first thing: the last jump kept, in the other file", [l for l in back if l.startswith("NORMAL") or l.startswith("long")], ["NORMAL |  | 1:1 | line 1", "NORMAL long.txt | Ln 1, Col 1 Tabs LF Plain text"])
+    got = lines(t, "frame;key:cmd+1;frame;vim:G\"ap;vimdump;vim:'a;vimdump;vim:ggn;vimdump;vim:@b;vimdump;key:cmd+2;frame;vim:'b;vimdump;vim:<C-o>;vimdump", W, init="vim")
+    t.check("brought back: \"a put, 'a, n, @b; 'b in the other file (its mark given as it comes in front), <C-o>",
+            [l for l in got if l.startswith("NORMAL")],
+            ["NORMAL |  | 4:1 | notes", "NORMAL |  | 2:1 | second line", "NORMAL |  | 3:1 | third", "NORMAL |  | 3:6 | third!", "NORMAL |  | 50:1 | line 50", "NORMAL |  | 1:1 | notes"])
+    t.check("and the jumps", [l for l in kept_state.split("\n") if l.startswith("jump")],
+            ["jump\t1\t0\t~/work/notes.txt", "jump\t2\t0\t~/work/notes.txt", "jump\t0\t0\t~/work/long.txt"])

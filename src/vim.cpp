@@ -4,6 +4,8 @@
 #include <atomic>
 #include <cctype>
 #include <cstring>
+#include <map>
+#include <set>
 #include <type_traits>
 
 #include "casemap.hpp"
@@ -6496,6 +6498,193 @@ std::vector<std::string> Vim::marks_list(const Editor& ed, std::string_view whic
     add('<', last_vstart_ == kNone ? kNone : std::min(last_vstart_, last_vend_));
     add('>', last_vstart_ == kNone ? kNone : std::max(last_vstart_, last_vend_));
     return out;
+}
+
+// ---------------------------------------------------------------- the state file
+
+namespace {
+
+constexpr std::string_view kStateFirst = "blit vim 1";
+
+// A field of the state file: \ \t \n and \r written as escapes.
+std::string state_escape(std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (const char c : s) {
+        if (c == '\\') out += "\\\\";
+        else if (c == '\t') out += "\\t";
+        else if (c == '\n') out += "\\n";
+        else if (c == '\r') out += "\\r";
+        else out += c;
+    }
+    return out;
+}
+
+std::string state_unescape(std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] != '\\' || i + 1 == s.size()) {
+            out += s[i];
+            continue;
+        }
+        const char n = s[++i];
+        out += n == 't' ? '\t' : n == 'n' ? '\n' : n == 'r' ? '\r' : n;
+    }
+    return out;
+}
+
+// A line's fields, split at tabs (the last takes the rest).
+std::vector<std::string_view> state_fields(std::string_view line, size_t most) {
+    std::vector<std::string_view> out;
+    while (out.size() + 1 < most) {
+        const size_t tab = line.find('\t');
+        if (tab == std::string_view::npos) break;
+        out.push_back(line.substr(0, tab));
+        line.remove_prefix(tab + 1);
+    }
+    out.push_back(line);
+    return out;
+}
+
+u64 state_number(std::string_view s) {
+    u64 n = 0;
+    for (const char c : s) {
+        if (c < '0' || c > '9') return n;
+        n = n * 10 + static_cast<u64>(c - '0');
+    }
+    return n;
+}
+
+bool kept_mark(u64 name) { return (name >= 'a' && name <= 'z') || (name >= 'A' && name <= 'Z'); }
+bool kept_register(char name) { return (name >= 'a' && name <= 'z') || (name >= '0' && name <= '9') || name == '-' || name == '"'; }
+
+constexpr size_t kStateHistory = 200;     // the command lines and searches kept
+constexpr size_t kStateRegister = 1 << 20;  // a register bigger than this is not kept
+
+}  // namespace
+
+std::string Vim::state_text(const MarkWhere& where) const {
+    std::string out = std::string(kStateFirst) + "\n";
+    // Registers: reg, its name, l (whole lines) b (a block) or c, its text.
+    std::vector<char> names;
+    for (const auto& [name, r] : regs_)
+        if (kept_register(name) && r && r->text.size() <= kStateRegister) names.push_back(name);
+    std::ranges::sort(names);
+    for (const char name : names) {
+        const Register& r = *regs_.at(name);
+        out += "reg\t" + std::string(1, name) + "\t" + (r.blockwise ? "b" : r.linewise ? "l" : "c") + "\t" + state_escape(r.text) + "\n";
+    }
+    // Macros: macro, its name, its keys (each: its kind, c for Ctrl, the character).
+    std::vector<char> macro_names;
+    for (const auto& [name, keys] : macros_)
+        if (kept_register(name) && !keys.empty()) macro_names.push_back(name);
+    std::ranges::sort(macro_names);
+    for (const char name : macro_names) {
+        out += "macro\t" + std::string(1, name) + "\t";
+        const std::vector<VimKey>& keys = macros_.at(name);
+        for (size_t i = 0; i < keys.size(); ++i)
+            out += (i ? " " : "") + std::to_string(keys[i].kind) + (keys[i].ctrl ? "c" : "") + ":" + std::to_string(keys[i].ch);
+        out += "\n";
+    }
+    // The history: hist, ":" "/" or "?" with what was typed, oldest first.
+    for (size_t i = history_.size() > kStateHistory ? history_.size() - kStateHistory : 0; i < history_.size(); ++i)
+        out += "hist\t" + state_escape(history_[i]) + "\n";
+    // Marks: mark, its letter, the line and the byte in it, the file.
+    std::map<std::string, std::vector<FileMark>> marks = file_marks_;
+    std::map<std::string, std::set<char>> open;  // (a file with a document: its marks are the document's)
+    for (const auto& [key, off] : marks_) {
+        const u64 buffer = key / 256;
+        const char name = static_cast<char>(key % 256);
+        if (!kept_mark(key % 256)) continue;
+        std::string path;
+        u64 line = 0, col = 0;
+        if (!where || !where(buffer, off, &path, &line, &col) || path.empty()) continue;
+        if (!open[path].insert(name).second) continue;
+        std::vector<FileMark>& those = marks[path];
+        std::erase_if(those, [&](const FileMark& m) { return m.name == name; });
+        those.push_back({name, line, col});
+    }
+    for (auto& [path, those] : marks) {
+        if (path.find('\n') != std::string::npos) continue;
+        std::ranges::sort(those, {}, &FileMark::name);
+        for (const FileMark& m : those) out += "mark\t" + std::string(1, m.name) + "\t" + std::to_string(m.line) + "\t" + std::to_string(m.col) + "\t" + path + "\n";
+    }
+    return out;
+}
+
+void Vim::state_take(std::string_view text) {
+    if (!text.starts_with(kStateFirst)) return;
+    std::erase_if(regs_, [](const auto& kv) { return kept_register(kv.first); });  // (the file has what is kept)
+    macros_.clear();
+    history_.clear();
+    file_marks_.clear();
+    std::erase_if(marks_, [](const auto& kv) { return kept_mark(kv.first % 256); });
+    while (!text.empty()) {
+        const size_t nl = text.find('\n');
+        const std::string_view line = text.substr(0, nl);
+        text = nl == std::string_view::npos ? std::string_view{} : text.substr(nl + 1);
+        const std::vector<std::string_view> f = state_fields(line, 5);
+        if (f[0] == "reg" && f.size() >= 4 && f[1].size() == 1 && kept_register(f[1][0])) {
+            auto r = std::make_shared<Register>();
+            r->linewise = f[2] == "l";
+            r->blockwise = f[2] == "b";
+            r->text = state_unescape(state_fields(line, 4)[3]);
+            regs_[f[1][0]] = std::move(r);
+        } else if (f[0] == "macro" && f.size() >= 3 && f[1].size() == 1 && kept_register(f[1][0])) {
+            std::vector<VimKey>& keys = macros_[f[1][0]];
+            std::string_view rest = state_fields(line, 3)[2];
+            while (!rest.empty()) {
+                const size_t sp = rest.find(' ');
+                const std::string_view k = rest.substr(0, sp);
+                rest = sp == std::string_view::npos ? std::string_view{} : rest.substr(sp + 1);
+                const size_t colon = k.find(':');
+                if (colon == std::string_view::npos) continue;
+                VimKey key;
+                key.kind = static_cast<u8>(std::min<u64>(state_number(k), VimKey::kDelete));
+                key.ctrl = k.substr(0, colon).ends_with('c');
+                key.ch = static_cast<u32>(state_number(k.substr(colon + 1)));
+                keys.push_back(key);
+            }
+        } else if (f[0] == "hist" && f.size() >= 2) {
+            std::string h = state_unescape(state_fields(line, 2)[1]);
+            if (h.size() > 1 && (h[0] == ':' || h[0] == '/' || h[0] == '?')) history_.push_back(std::move(h));
+        } else if (f[0] == "mark" && f.size() == 5 && f[1].size() == 1 && kept_mark(static_cast<u8>(f[1][0])) && !f[4].empty()) {
+            file_marks_[std::string(f[4])].push_back({f[1][0], state_number(f[2]), state_number(f[3])});
+        }
+    }
+    history_at_ = history_.size();
+    // The last search: n and N look for it again.
+    for (auto it = history_.rbegin(); it != history_.rend(); ++it)
+        if ((*it)[0] == '/' || (*it)[0] == '?') {
+            pattern_ = typed_pattern(std::string_view(*it).substr(1));
+            search_forward_ = (*it)[0] == '/';
+            break;
+        }
+}
+
+void Vim::marks_for(u64 buffer, const std::string& path, const std::function<u64(u64 line, u64 col)>& off) {
+    const auto it = file_marks_.find(path);
+    if (it == file_marks_.end()) return;
+    for (const FileMark& m : it->second) marks_.try_emplace(buffer * 256 + static_cast<u8>(m.name), off(m.line, m.col));  // (one set since is newer)
+    file_marks_.erase(it);
+}
+
+void Vim::marks_away(u64 buffer, const MarkWhere& where) {
+    for (auto it = marks_.begin(); it != marks_.end();) {
+        if (it->first / 256 != buffer) {
+            ++it;
+            continue;
+        }
+        std::string path;
+        u64 line = 0, col = 0;
+        if (kept_mark(it->first % 256) && where && where(buffer, it->second, &path, &line, &col) && !path.empty()) {
+            std::vector<FileMark>& those = file_marks_[path];
+            std::erase_if(those, [&](const FileMark& m) { return m.name == static_cast<char>(it->first % 256); });
+            those.push_back({static_cast<char>(it->first % 256), line, col});
+        }
+        it = marks_.erase(it);
+    }
 }
 
 // ---------------------------------------------------------------- keys in

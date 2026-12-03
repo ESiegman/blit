@@ -84,6 +84,9 @@ std::string session_file(const std::string& dir, const std::string& folder) {
     return dir + name;
 }
 
+// Its Vim state's (registers, marks, history, jumps: Vim::state_text), beside it.
+std::string vim_state_file(const std::string& dir, const std::string& folder) { return session_file(dir, folder) + ".vim"; }
+
 // A folder as sessions know it: whole, with no slash at its end.
 std::string folder_key(const std::string& path) {
     std::string out = full_path(path);
@@ -268,6 +271,7 @@ struct App::SessionUi {
     std::string folder;  // the project folder whose session this window holds ("": none)
     std::map<std::string, int> tabs;           // each folder's tab count, as Recent shows it
     std::map<std::string, std::string> wrote;  // what this run last wrote for a folder (newer than its file while that is on its way)
+    std::map<std::string, std::string> vim_wrote;  // and of its Vim state
     // Files from another machine still on their way: the view to give each when it is here.
     std::map<u64, std::pair<double, double>> views;
     std::string dropped_why;  // what was last said of one that could not be read (said once)
@@ -377,6 +381,13 @@ bool App::project_open(const std::string& path) {
     pins_.clear();  // (the last folder's: kept in its session)
     std::erase_if(uses_, [&](const auto& kv) { return !kv.first.starts_with(dir + "/"); });
     if (!cfg_.restore || u.dir.empty()) return false;
+    // Its Vim state (registers, marks, history, jumps), if it has one: before
+    // its files come back, so that their marks are there when they do.
+    if (cfg_.modal) {
+        const auto vim_wrote = u.vim_wrote.find(dir);
+        const std::string vim = vim_wrote != u.vim_wrote.end() ? vim_wrote->second : read_file(vim_state_file(u.dir, dir));
+        if (!vim.empty()) vim_state_take(vim);
+    }
     const auto wrote = u.wrote.find(dir);
     const std::string text = wrote != u.wrote.end() ? wrote->second : read_file(session_file(u.dir, dir));
     Session st;
@@ -469,6 +480,11 @@ void App::session_save() {
     u.wrote[u.folder] = text;
     ++session_gen_;
     u.write(session_file(u.dir, u.folder), std::move(text));
+    if (cfg_.modal) {  // (with Vim off, the state a run with it kept is left as it is)
+        std::string vim = vim_state_text();
+        u.vim_wrote[u.folder] = vim;
+        u.write(vim_state_file(u.dir, u.folder), std::move(vim));
+    }
 }
 
 std::string App::session_dump() {
