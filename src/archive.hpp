@@ -1,0 +1,58 @@
+#pragma once
+// Archives read as folders (the Files tab, a CI run's artefacts): zip and
+// what is a zip under another name (.whl, .jar, a CMSIS .pack), tar, and a
+// tar packed by gzip (.tar.gz, .tgz) or zstd (.tar.zst). What each holds,
+// listed; one file of it, or all of it, taken out. Nothing here knows about
+// windows or other machines: an archive is its bytes.
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "common.hpp"
+
+namespace blit {
+
+// Whether a file's name is one of those (by its ending, any case).
+bool is_archive_name(std::string_view name);
+
+struct ArchiveEntry {
+    std::string path;  // inside the archive, '/' between folders, no '/' at either end
+    bool dir = false;
+    u64 size = 0;      // its bytes, taken out
+    // (where it is: a zip's local header, or a tar's data, in the bytes it was read from)
+    u64 at = 0, packed = 0;
+    u16 method = 0;    // a zip's: 0 stored, 8 deflated
+};
+
+struct Archive {
+    std::string kind;  // "zip", "tar", "tar.gz", "tar.zst"
+    // Every file and folder (a folder a file is in is listed even when the
+    // archive names only the file), in the order the archive has them.
+    std::vector<ArchiveEntry> entries;
+    // The bytes the entries are in: the zip's own, or the tar's (unpacked).
+    std::string bytes;
+};
+
+// The archive in `bytes` (the file's), read: false, and why, if it is not
+// one of those or is damaged. A packed tar is unpacked here (to at most
+// `most` bytes).
+bool archive_read(std::string bytes, std::string_view name, Archive* out, std::string* why, u64 most = 1ull << 30);
+
+// What is directly in a folder of it ("": its top), each once: folders
+// first, then files, each by name.
+std::vector<const ArchiveEntry*> archive_folder(const Archive& a, std::string_view folder);
+
+// One file of it, taken out.
+bool archive_take(const Archive& a, const ArchiveEntry& e, std::string* out, std::string* why);
+
+// The part of it at `under` ("": all of it; a folder: that folder and all
+// in it; a file: that file), each entry with where it lands, from the folder
+// it is taken out to (the folder or file itself at the top of it), but what
+// would land outside that ("../", a drive's name).
+std::vector<std::pair<const ArchiveEntry*, std::string>> archive_part(const Archive& a, std::string_view under);
+
+// That part written under `dir` (made where it is not). The files written count up in *n.
+bool archive_extract(const Archive& a, std::string_view under, const std::string& dir, u32* n, std::string* why);
+
+}  // namespace blit

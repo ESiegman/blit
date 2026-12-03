@@ -212,11 +212,25 @@ struct Doc {
     // Cmd+Option+B, or the Git tab's Blame).
     Git* git = nullptr;  // set once something has been asked about this document
     std::vector<GitHunk> hunks;
+    std::shared_ptr<const std::string> hunks_base;  // the committed text they were worked out against (what a revert puts back)
     u64 hunks_rev = ~0ull, hunks_asked = ~0ull, hunks_gen = 0;
     std::shared_ptr<GitBlame> blame;
     u64 blame_rev = ~0ull, blame_asked = ~0ull, blame_gen = 0;
     bool blame_on = false;
+    // A blame tab's: the commit whose version of a file it shows, and the
+    // file's name there (its blame is of that version); whether that text
+    // has come. And a line whose commit is to be shown (blame_then_do 1),
+    // or blamed past (2), once the blame being worked out comes.
+    std::string blame_at, blame_rel;
+    bool blame_loaded = false;
+    u64 blame_then = ~0ull;
+    u8 blame_then_do = 0;
     std::shared_ptr<struct GitView> gitview;  // a diff tab's: what it shows, how it was asked for, its hunks
+    // A diff or a merge tab's code coloured as its language is (appgit.cpp):
+    // the syntax styles its marks have from 5 on, by name; and in one column,
+    // each line's bar in the gutter (1 added, 2 taken away).
+    std::vector<std::string> code_styles;
+    std::vector<u8> line_signs;
     std::shared_ptr<RebaseView> rebase;  // an interactive rebase's tab: the commits, and what is done with each (appgit.cpp)
     std::shared_ptr<MergeView> merge;  // a merge tab's: a conflicted file's three versions, and what is taken of each (appgit.cpp)
     u64 seen_rev = ~0ull, changed_ns = 0;  // when its text was last seen to have changed
@@ -243,6 +257,7 @@ struct Doc {
     std::shared_ptr<struct CiTab> ci;      // a CI run's tab: its jobs, by line (appci.cpp)
     std::shared_ptr<struct PrTab> prtab;   // a pull request's tab: what each line is (apppr.cpp)
     std::shared_ptr<struct ResultsTab> results;  // a results tab's: its hits, and what each line is (appresults.cpp)
+    i64 issue = 0;  // an issue's tab: its number (appissues.cpp)
     std::shared_ptr<AsmTab> asmv;    // a file's assembly's tab (appasm.cpp)
     std::shared_ptr<NotebookTab> nb;  // a notebook's: what it was, its outputs (appnotebook.cpp)
     std::shared_ptr<SettingsView> settings;  // the settings screen's: its settings, a line each (appsettings.cpp)
@@ -891,12 +906,16 @@ private:
     std::string git_root() const;
     std::string git_folder() const;
     void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done);
+    bool gh_there(std::vector<std::string>& args, std::string* cwd);  // (a repository on another machine: gh -R, run here)
+    std::string git_origin() const;  // the URL of the repository's origin ("": none)
     // CI runs (appci.cpp): listed, a run's jobs, a job's log read as a build's output.
     void ci_runs();
     void ci_run(i64 run, const std::string& title);
     bool ci_key(const SDL_KeyboardEvent& k);
     void ci_log(i64 run, i64 job, const std::string& title);
     void ci_rerun(bool cancel);
+    void ci_artefact(i64 run, const std::string& title, const std::string& name, u64 size, bool expired);  // (appci.cpp: Enter on one)
+    void ci_artefact_read(i64 run, const std::string& title, const std::string& name, const std::string& dir);
     std::map<i64, u64> ci_tabs_;            // (each run's tab, by its id)
     std::map<std::string, u64> ci_logs_;    // (each job's log's tab, by its title)
     // Results tabs (appresults.cpp): Search in files' hits, references, a
@@ -932,6 +951,14 @@ private:
     void pr_pending_submit();
     void pr_create();
     std::map<i64, u64> pr_tabs_;  // (each pull request's tab, by its number)
+    // Issues, through gh (appissues.cpp): listed, an issue's tab, commented
+    // on, closed, opened again, a new one.
+    void issue_list();
+    void issue_tab(i64 n);
+    i64 issue_here();
+    void issue_tell(const std::string& what);
+    void issue_create();
+    std::map<i64, u64> issue_tabs_;  // (each issue's tab, by its number)
     std::string pr_branch_state(const std::string& root, const std::string& branch);  // (the Git tab's: its pull request's checks)
     struct PrBranch {
         std::string key, state;  // (root and branch, as last asked; what gh said)
@@ -1290,6 +1317,14 @@ private:
     std::string remote_unreached() const;  // the machine of what was opened while it could not be reached ("": none)
     void remote_unreached_drop(const std::string& opened);  // something else opened: that one is not opened when it can be
     bool panel_busy() const;  // (apppanel.cpp) the file tree is reading folders, or changing another machine's files
+    // Archives as folders (apparchive.cpp): a file of one opened (taken out
+    // to the cache first), and all of one taken out to a folder asked for,
+    // here or on another machine (written there by its agent).
+    void archive_open_file(const std::string& path);
+    void archive_extract_to(const std::string& path);
+    void archive_errand(RemoteErrand work);
+    void archive_extract_run(const std::string& file, const std::string& inner, std::string dir);  // (the folder chosen)
+    u32 archive_errands_ = 0;  // (taking out under way, for the tests)
 
     // Profiling (appprofile.cpp): the side panel's Profile tab, a tab for
     // each profile (a flame graph and the functions), inline performance labels.
@@ -1910,6 +1945,8 @@ private:
     std::string test_dump();
     const struct FileCoverage* test_coverage(const Doc& d);  // (the lines a run with coverage ran in it, while shown and the file is as it was)
     void test_coverage_toggle();
+    u32 test_take_outcomes(const std::vector<struct TestOutcome>& outcomes);  // (a CI run's JUnit reports: how many were the Tests tab's)
+    size_t test_take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root);  // (a CI run's lcov)
     std::string coverage_dump();
     void panel_show_tests();
     std::string build_root() const;
@@ -2105,6 +2142,11 @@ private:
     void git_history(bool lines);
     void git_compare_pick();
     void git_compare(const std::string& rev, const std::string& rel);
+    // The whole project's diff (appgit.cpp): against a commit (the files as
+    // they are), or a branch's since it left another (`base`...HEAD).
+    void git_project_pick(bool branch);
+    void git_project_diff(const std::string& rev, bool branch);
+    bool git_view_goto_file(Doc& d);  // Enter in such a tab: the file at the line the cursor is on
     // A picture's diff (a changed PNG, an EXR): its two versions compared in
     // the inspector (inspect.hpp) rather than as text: the one at the
     // commit (or in the index) got with git show into blit's cache, against
@@ -2118,6 +2160,31 @@ private:
     void picture_compare_pick();  // "Compare the picture with another…"  // the file's commits, or the chosen lines', in a diff tab
     std::string git_commit_at(const Doc& d);
     void git_stage_here(bool stage);  // the hunk or the lines chosen at the cursor, in a diff tab or a file
+    // A file's changes since the last commit (appgit.cpp): the cursor to the
+    // next (n > 0) or one before (n < 0), a change's old text in a box under
+    // it, and a change put back as it was committed.
+    void git_change_go(i64 n);
+    // Blame (appgit.cpp): the commit that last changed the cursor's line,
+    // shown; the file as that commit's parent had it, blamed, in a tab.
+    void git_blame_commit();
+    void git_blame_back();
+    void git_blame_then(Doc& d);
+    void git_blame_open(const std::string& rev, const std::string& rel, u32 line);
+    // What git bisect run runs (appgit.cpp): a task of the folder's or a
+    // command typed, decided by its exit status or by the benchmark results
+    // it writes compared with a run kept (blit --bisect-bench).
+    void git_bisect_pick();
+    // A diff or a merge tab's code given its syntax colours, worked out on
+    // a thread of their own and taken once its text is still the same
+    // (in one column every line of code: the sign and the gutter say what
+    // changed; elsewhere the code that did not change).
+    void git_colour_code(Doc& d, std::vector<GitCode> codes, std::vector<GitCodeRun> runs, bool all, const std::string& path);
+    void git_colours_take();
+    bool gitui_colouring_idle() const;  // (no tab's code is being coloured)
+    void git_before_show();
+    void git_revert_here();
+    void git_before_layout(FrameDesc& fd);
+    std::string git_before_dump();
     void git_view_toggle();           // a diff tab in two columns, or back in one
     void git_message_changed();
     std::string git_view_dump();
@@ -2174,6 +2241,7 @@ private:
     void panel_toggle();
     void panel_focus(bool on);
     void panel_refresh();
+    std::string panel_selected() const;  // the Files tab's row selected (its path), or ""
     bool panel_has_keyboard() const;
     // The tab the side panel shows, in the order of its tabs: 0 Files,
     // 1 Problems, 2 Git, 3 Profile, 4 Debug, 5 Build.
@@ -2406,6 +2474,13 @@ private:
     void lsp_restart();  // every server stopped and started again for the open files
     void lsp_log();      // the front file's server's log, opened
     bool format_with_program();  // the file in front by its language's format.programs entry (false: none)
+    // Formatting of only the lines changed since the last commit (the
+    // command, and format.changed_lines on save): the formatter's text put
+    // in only where it touches those (false: the file has no committed
+    // version, all of it is new, and the whole of it is taken).
+    void format_changed();
+    bool format_only_changed(Doc& d, const std::string& formatted);
+    bool format_changed_ = false;  // (the format asked for is of those lines)
     void cdb_check(const std::string& path);
     void cdb_done();  // (Wake::kCdb)
     struct CdbUi;

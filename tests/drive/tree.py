@@ -199,3 +199,76 @@ def test_rows_chosen_trashed_and_dragged(t):
         t.check("trashed together: in the Trash", files(t.path("bin")), "./sub/q.txt ")
     check(t, "a file from an open folder dropped below the rows: moved to the top", "click:60,42;release;panel;click:60,57;drag:70,100;drag:60,300;release;panel", "tree: sub/@42 >q.txt@57 x.txt@73 y.txt@88 z.txt@104", "./q.txt ./x.txt ./y.txt ./z.txt ")
     check(t, "a file dropped in its own folder: nothing", "click:60,57;drag:70,70;drag:60,88;release;panel", "tree: sub/@42 >x.txt@57 y.txt@73 z.txt@88", "./sub/q.txt ./x.txt ./y.txt ./z.txt ")
+
+
+def archives(t):
+    """work/ with a.zip, b.tar.gz, c.tar.zst and d.whl (a zip by another name), each
+    holding top.txt and in/deep.txt; one zip with a path that leaves its folder."""
+    import io
+    import tarfile
+    import zipfile
+
+    fresh(t)
+    files_in = {"top.txt": b"top\n", "in/deep.txt": b"deep\n"}
+    for name in ("a.zip", "d.whl"):
+        with zipfile.ZipFile(t.path("work/" + name), "w", zipfile.ZIP_DEFLATED) as z:
+            for p, b in files_in.items():
+                z.writestr(p, b)
+    for name, mode in (("b.tar.gz", "w:gz"), ("c.tar", "w")):
+        with tarfile.open(t.path("work/" + name), mode) as tf:
+            for p, b in files_in.items():
+                info = tarfile.TarInfo(p)
+                info.size = len(b)
+                tf.addfile(info, io.BytesIO(b))
+    try:
+        from compression import zstd
+
+        with open(t.path("work/c.tar"), "rb") as f:
+            packed = zstd.compress(f.read())
+        with open(t.path("work/c.tar.zst"), "wb") as f:
+            f.write(packed)
+    except ImportError:
+        pass
+    os.remove(t.path("work/c.tar"))
+    with zipfile.ZipFile(t.path("work/bad.zip"), "w") as z:
+        z.writestr("../escaped.txt", b"no\n")
+        z.writestr("fine.txt", b"yes\n")
+
+
+def test_archives_as_folders(t):
+    T = setup(t)
+    has_zstd = True
+    try:
+        from compression import zstd  # noqa: F401
+    except ImportError:
+        has_zstd = False
+
+    def run(script):
+        archives(t)
+        return t.once("key:cmd+B;panel;%s" % script, t.path("work/x.txt"), size="1600x900")
+
+    def tree(out):
+        rows = [l for l in out if l.startswith("tree:")]
+        return re.sub(r"@\d+", "", rows[-1]) if rows else ""
+
+    out = run("treedump")
+    zst = "c.tar.zst/ " if has_zstd else ""
+    t.check("archives listed as folders", tree(out), "tree: a.zip/ b.tar.gz/ bad.zip/ " + zst + "d.whl/ sub/ x.txt y.txt z.txt")
+    out = run("panelopen:a.zip;treedump;panelopen:a.zip/in;treedump")
+    t.check("a zip opened: its folders, then its files", tree(out), "tree: a.zip/ a.zip/in/ a.zip/in/deep.txt a.zip/top.txt b.tar.gz/ bad.zip/ " + zst + "d.whl/ sub/ x.txt y.txt z.txt")
+    for name in ["b.tar.gz", "d.whl"] + (["c.tar.zst"] if has_zstd else []):
+        out = run("panelopen:%s;panelopen:%s/in;treedump" % (name, name))
+        t.check("%s opened" % name, " ".join(w for w in tree(out).split() if w.startswith(name)), "%s/ %s/in/ %s/in/deep.txt %s/top.txt" % ((name,) * 4))
+    # Enter on a file in one: taken out to the cache, opened there, read only.
+    out = run("panelopen:b.tar.gz;panelopen:b.tar.gz/in;panelopen:b.tar.gz/in/deep.txt;archivewait;frame;tabsdump;lsptext;key:x;lsptext")
+    t.check("Enter on a file in it: its tab", "x.txt | deep.txt" in out, True)
+    t.check("and its text, read only", [l for l in out if l.startswith("deep")], ["deep / ", "deep / "])
+    # Extract to…: the box, with a folder by its name beside it.
+    out = run("extract:a.zip;frame;finddump")
+    t.check("Extract to…: asked where, a new folder by its name beside it", [l for l in out if l.startswith("folder [")], ["folder [%s/a] 1 : >+a" % T])
+    run("extractto:a.zip|%s/out;archivewait" % T)
+    t.check("all of it extracted", files(T + "/out"), "./in/deep.txt ./top.txt ")
+    run("extractto:c.tar.zst/in|%s/part;archivewait" % T if has_zstd else "extractto:b.tar.gz/in|%s/part;archivewait" % T)
+    t.check("a folder of it extracted: the folder, with what is in it", files(T + "/part"), "./in/deep.txt ")
+    run("extractto:bad.zip|%s/bad;archivewait" % T)
+    t.check("nothing extracted outside the folder", files(T + "/bad") + str(os.path.exists(T + "/escaped.txt")), "./fine.txt False")

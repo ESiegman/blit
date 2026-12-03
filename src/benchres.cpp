@@ -2,7 +2,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <fstream>
 #include <map>
+#include <sstream>
+#if !defined(_WIN32)
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 #include "json.hpp"
 
@@ -209,6 +216,60 @@ std::vector<BenchChange> bench_compare(const BenchRun& base, const BenchRun& now
     for (const BenchRow& n : now.rows)
         if (!seen.contains(n.name)) out.push_back({n.name, n.unit, std::nan(""), n.value, 0, 0, "only in the new"});
     return out;
+}
+
+int bench_bisect(int argc, char** argv) {
+    constexpr int kSkip = 125;
+    if (argc < 5) {
+        std::printf("usage: blit --bisect-bench BASE RESULTS COMMAND...\n");
+        return kSkip;
+    }
+    auto read = [](const char* path, std::vector<BenchRun>* runs) {
+        std::ifstream in(path, std::ios::binary);
+        if (!in) return std::printf("bench: %s could not be read\n", path), false;
+        std::stringstream text;
+        text << in.rdbuf();
+        std::vector<std::string> names;
+        std::string why;
+        if (!bench_read(text.str(), runs, &names, &why) || runs->empty()) return std::printf("bench: %s: %s\n", path, why.c_str()), false;
+        return true;
+    };
+    std::vector<BenchRun> base, now;
+    if (!read(argv[2], &base)) return kSkip;
+    std::remove(argv[3]);  // (not last commit's, read again)
+    std::fflush(stdout);
+#if defined(_WIN32)
+    std::printf("bench: not on Windows\n");
+    return kSkip;
+#else
+    const pid_t pid = ::fork();
+    if (pid < 0) return kSkip;
+    if (pid == 0) {
+        ::execvp(argv[4], argv + 4);
+        std::perror(argv[4]);
+        ::_exit(127);
+    }
+    int status = 0;
+    while (::waitpid(pid, &status, 0) < 0) {
+    }
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        std::printf("bench: the run failed (%d): skipped\n", WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+        return kSkip;
+    }
+#endif
+    if (!read(argv[3], &now)) return kSkip;
+    int slower = 0, faster = 0, same = 0;
+    for (const BenchChange& c : bench_compare(base.front(), now.back())) {
+        if (std::isnan(c.base) || std::isnan(c.now)) continue;
+        if (c.verdict == 0) {
+            ++same;
+            continue;
+        }
+        (c.verdict > 0 ? slower : faster) += 1;
+        std::printf("bench: %s %s %+.1f%% (%s)\n", c.name.c_str(), c.verdict > 0 ? "slower" : "faster", c.change * 100.0, c.how.c_str());
+    }
+    std::printf("bench: %d slower, %d faster, %d the same: %s\n", slower, faster, same, slower ? "bad" : "good");
+    return slower ? 1 : 0;
 }
 
 }  // namespace blit
