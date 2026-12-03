@@ -171,6 +171,7 @@ struct App::GitUi final : GitPanel::Host {
     }
     void merge_open(const std::string& full) override { app.git_merge_open(full); }
     void rebase_open(const std::string& base) override { app.git_rebase_open(base); }
+    std::string branch_pr(const std::string& root, const std::string& branch) override { return app.pr_branch_state(root, branch); }
     void view_toggle() override { app.git_view_toggle(); }
     void stage_here(bool stage) override { app.git_stage_here(stage); }
     void blame_toggle() override {

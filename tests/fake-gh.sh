@@ -9,7 +9,16 @@ case "$1 $2" in
         git checkout -q -B "pr-$3" ;;
     "pr diff")
         printf '%s\n' 'diff --git a/poem.txt b/poem.txt' 'index 1111111..2222222 100644' '--- a/poem.txt' '+++ b/poem.txt' '@@ -1,3 +1,3 @@' ' one' '-two' '+TWO' ' three' ;;
-    "pr review") ;;
+    "pr review"|"pr comment"|"pr merge") ;;
+    "pr view")
+        case "$*" in
+            *statusCheckRollup*body*|*body*statusCheckRollup*)
+                printf '%s\n' '{"number":12,"title":"Louder poem","body":"Makes the **second** line\nlouder.","author":{"login":"bo"},"state":"OPEN","isDraft":false,"reviewDecision":"REVIEW_REQUIRED","headRefName":"loud","baseRefName":"main","additions":1,"deletions":1,"files":[{"path":"poem.txt","additions":1,"deletions":1}],"statusCheckRollup":[{"__typename":"CheckRun","name":"macos","workflowName":"tests","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/actions/runs/7001/job/8001"},{"__typename":"CheckRun","name":"lint","workflowName":"tests","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/o/r/actions/runs/7001/job/8002"}],"comments":[{"author":{"login":"cy"},"body":"Looks good to me.","createdAt":"2026-11-30T09:00:00Z"}],"mergeable":"MERGEABLE","url":"https://github.com/o/r/pull/12"}' ;;
+            *)
+                printf '%s\n' '{"number":12,"statusCheckRollup":[{"status":"COMPLETED","conclusion":"FAILURE"},{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"IN_PROGRESS","conclusion":""}]}' ;;
+        esac ;;
+    "pr create")
+        printf '%s\n' 'https://github.com/o/r/pull/12' ;;
     "api -X")
         printf '{}\n' ;;
     "api repos/{owner}/{repo}/pulls/12/comments")

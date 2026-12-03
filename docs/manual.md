@@ -931,6 +931,29 @@ or a review's verdict); the one chosen offers:
   there) or answered (the answer goes to its thread).
 - **Approve**, **Ask for changes…** (what should change asked for) and
   **Comment…**.
+- **Open it in a tab**: the pull request's tab, as Markdown: its title, who
+  wants what merged into what, its state, the review's verdict, how much
+  it changes and whether it merges cleanly; its description; its checks,
+  each marked; its files; its conversation; and its review threads (each
+  line's comments, answers under them). Enter on a check opens its CI run
+  (below); on a file, its diff in blit's own diff tab, against where the
+  pull request branches from its base (both fetched as the tab opens, the
+  pull request's head as `refs/blit/pr/N`); on a review thread's comment,
+  what can be done with it (go to its line, answer it).
+
+With a pull request's tab open (in front, or the last one opened), Command
+search has **Git: Comment on the pull request…**, **Git: Approve the pull
+request**, **Git: Ask for changes to the pull request…** and **Git: Merge
+the pull request…** (a merge commit, squashed, or rebased). **Git: Add a
+line comment to the pending review…** keeps a comment on the line the
+cursor is on in a file of the repository (listed in the tab under "Pending
+review"); **Git: Send the pending review…** sends them all as one review,
+with its verdict (a comment, an approval, changes asked for) and its own
+words. **Git: Make a pull request of this branch…** asks for its title (the
+last commit's, to change) and its description, and makes it. The Git tab's
+branch line names the branch's pull request and its checks (`#12 ✓3 ✗1
+●1`), asked of `gh` in the background (again a minute later, or when the
+branch changes), for a repository whose remote is on GitHub.
 
 What posts to GitHub (an answer, a review) is asked about first. Each runs
 in the background; what goes wrong is what `gh` said.

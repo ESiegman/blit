@@ -162,6 +162,9 @@ public:
         virtual void merge_open(const std::string& full) = 0;
         virtual void stage_here(bool stage) = 0;
         virtual void blame_toggle() = 0;  // (the file in front's blame, shown or not)
+        // The pull request of the branch checked out and its checks, in a few
+        // words ("#12 ✓3 ✗1"), as last heard ("": none, or not known yet).
+        virtual std::string branch_pr(const std::string& root, const std::string& branch) = 0;
     };
 
     GitPanel(Host& host, Git& git, u64& gen);

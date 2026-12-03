@@ -336,6 +336,13 @@ void App::commands_create() {
     own("Show the drivers and loads of the signal at the cursor", {}, [this] { hdl_drivers_here(); });
     own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
     own("Show the CI runs", {}, [this] { ci_runs(); });
+    own("Git: Make a pull request of this branch\xE2\x80\xA6", {}, [this] { pr_create(); });
+    own("Git: Comment on the pull request\xE2\x80\xA6", {}, [this] { pr_tell("comment"); });
+    own("Git: Approve the pull request", {}, [this] { pr_tell("approve"); });
+    own("Git: Ask for changes to the pull request\xE2\x80\xA6", {}, [this] { pr_tell("request-changes"); });
+    own("Git: Merge the pull request\xE2\x80\xA6", {}, [this] { pr_tell("merge"); });
+    own("Git: Add a line comment to the pending review\xE2\x80\xA6", {}, [this] { pr_pending_add(); });
+    own("Git: Send the pending review\xE2\x80\xA6", {}, [this] { pr_pending_submit(); });
     own("Run the CI run's failed jobs again", {}, [this] { ci_rerun(false); });
     own("Cancel the CI run", {}, [this] { ci_rerun(true); });
     own("Open a man page\xE2\x80\xA6", {}, [this] {

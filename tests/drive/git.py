@@ -754,6 +754,43 @@ def test_pull_requests(t):
     check(t, "gh not installed: said", out[-1] if out else "", "blit: gh is not installed on %s" % t.machine)
 
 
+def test_pull_request_tab(t):
+    # A pull request's tab (through the stand-in for gh): what it is, its
+    # description, checks, files, conversation and review threads; Enter on
+    # a check, its CI run; a comment, a merge, a pending review's line
+    # comments sent as one review, and a new pull request, each asked first.
+    setup(t)
+    fresh(t)
+    log = t.path("gh.log")
+    t.env.update({"BLIT_GH": os.path.join(t.here, "fake-gh.sh"), "GH_LOG": log})
+    t.write("gh.log", "")
+    poem = t.path("ada/poem.txt")
+    tab = "frame;gitwait;command:Git: Pull requests;luawait;frame;key:Return;frame;text:in a tab;findwait;key:Return;luawait;luawait;frame"
+
+    def gh(prefix):
+        return [l for l in read(log).split("\n") if l.startswith(prefix)]
+
+    got = lines(t, tab + ";tabsdump;lsptext", poem)
+    check(t, "its tab", got[-2] if len(got) > 1 else "", "poem.txt | PR #12")
+    check(t, "what it says", got[-1] if got else "",
+          "# #12 Louder poem /  / bo \u00b7 loud \u2192 main \u00b7 open \u00b7 review required \u00b7 +1 \u22121 \u00b7 mergeable /  / ## Description /  / Makes the second line louder. /  / "
+          "## Checks /  / \u2717 tests / macos / \u2713 tests / lint /  / ## Files /  / poem.txt  +1 \u22121 /  / ## Conversation /  / ### cy \u00b7 2026-11-30 /  / Looks good to me. /  / "
+          "## Review threads /  / ### poem.txt:2 / ada: Why shout? It is loud. /   bo: For effect. /  / ### poem.txt:4 / ada: Nice. /  / ### poem.txt (taken out) / cy: Keep it.")
+    got = lines(t, tab + ";" + ";".join(["key:Down"] * 10) + ";key:Return;luawait;frame;tabsdump", poem)
+    check(t, "Enter on a check: its CI run", got[-1] if got else "", "poem.txt | PR #12 | CI: run 7001")
+    t.write("gh.log", "")
+    t.check("a comment, asked first", "Post this comment on #12 on GitHub?" in lines(t, tab + ";command:Git: Comment on the pull request\u2026;text:Nice;key:Return;asked", poem), True)
+    check(t, "(gh told)", "\n".join(gh("pr comment")), "pr comment 12 --body Nice")
+    check(t, "merged (squashed), asked first", run(t, poem, tab + ";command:Git: Merge the pull request\u2026;frame;key:Down;key:Return;asked"), "Merge #12 on GitHub (squashed)?")
+    check(t, "(gh merged it)", "\n".join(gh("pr merge")), "pr merge 12 --squash")
+    t.write("gh.log", "")
+    got = run(t, poem, tab + ";open:%s;key:Down;command:Git: Add a line comment to the pending review\u2026;text:Too loud;key:Return;frame;command:Git: Send the pending review\u2026;frame;key:Down;key:Down;key:Return;text:Please;key:Return;asked" % poem)
+    check(t, "a pending review's line comment, sent as one review, asked first", got, "Send a review of #12 with 1 line comment on GitHub?")
+    check(t, "(gh told: one review, its line comment in it)", "\n".join(gh("api -X POST")), "api -X POST repos/{owner}/{repo}/pulls/12/reviews -f event=REQUEST_CHANGES -f body=Please -f comments[][path]=poem.txt -F comments[][line]=2 -f comments[][body]=Too loud")
+    t.write("gh.log", "")
+    check(t, "a new pull request, its title the last commit's, asked first", run(t, poem, "frame;gitwait;command:Git: Make a pull request of this branch\u2026;luawait;frame;finddump;key:Return;frame;key:Return;asked"), "Make a pull request on GitHub of this branch: \u201cStart\u201d?")
+
+
 def test_ci_runs(t):
     # CI runs, through the stand-in for gh: listed; one's jobs and steps in
     # a tab; Enter on the failed job, its log in a tab, read as a build's

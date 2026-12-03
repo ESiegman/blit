@@ -8,6 +8,8 @@
 #include <cstdlib>
 
 #include "app.hpp"
+#include "fsio.hpp"
+#include "gitpanel.hpp"
 #include "json.hpp"
 #include "look.hpp"
 #include "textbox.hpp"
@@ -30,6 +32,14 @@ struct PrComment {
 struct PrUi {
     std::vector<PrInfo> open;
     i64 number = 0;                  // the one the comments are of
+    // The pending review's line comments, kept until it is sent (of pending_number).
+    struct Pending {
+        std::string path;
+        i64 line = 0;
+        std::string body;
+    };
+    std::vector<Pending> pending;
+    i64 pending_number = 0;
     std::vector<PrComment> comments;
     // The notes after the commented lines on show, for each view.
     struct Notes {
@@ -105,7 +115,7 @@ void App::pr_list() {
 void App::pr_menu(i64 n) {
     const std::string tag = "#" + std::to_string(n);
     std::vector<std::string> rows = {"Check out " + tag, "Show the changes of " + tag, "The comments on its lines", "Approve " + tag, "Ask for changes to " + tag + "\xE2\x80\xA6",
-                                     "Comment on " + tag + "\xE2\x80\xA6"};
+                                     "Comment on " + tag + "\xE2\x80\xA6", "Open " + tag + " in a tab"};
     find_choose_item("Pull request " + tag, std::move(rows), [this, n](int k) {
         switch (k) {
             case 0: pr_checkout(n); break;
@@ -114,6 +124,7 @@ void App::pr_menu(i64 n) {
             case 3: pr_review(n, "approve"); break;
             case 4: pr_review(n, "request-changes"); break;
             case 5: pr_review(n, "comment"); break;
+            case 6: pr_tab(n); break;
             default: break;
         }
     });
@@ -317,6 +328,375 @@ std::string App::pr_dump() {
     size_t notes = 0;
     for (const PrUi::Notes& v : pr_->views) notes += v.notes.size();
     return out + " | notes " + std::to_string(notes);
+}
+
+}  // namespace blit
+
+namespace blit {
+
+// ---------------------------------------------------------------- the PR tab
+
+// A pull request's tab: what it is, its description, its checks, its files,
+// its conversation and its review threads, as Markdown in a read-only tab;
+// Enter on a check opens its CI run, on a file its diff (blit's own diff
+// tab, against the base it branches from), on a thread's comment its
+// line. What it can be told (comment, approve, ask for changes, merge, the
+// pending review's line comments sent as one review) is asked first.
+struct PrTab {
+    i64 number = 0;
+    std::string base, head;
+    struct Row {
+        enum : u8 { kNone, kFile, kCheck, kComment } kind = kNone;
+        std::string path;  // a file's
+        i64 run = 0;       // a check's CI run
+        size_t comment = 0;
+    };
+    std::vector<Row> rows;  // by line
+};
+
+namespace {
+
+std::string pr_mark(std::string_view status, std::string_view conclusion, std::string_view state) {
+    if (!state.empty()) {  // (a status, not a check run: SUCCESS, FAILURE, PENDING, ERROR)
+        if (state == "SUCCESS") return "\xE2\x9C\x93";
+        if (state == "FAILURE" || state == "ERROR") return "\xE2\x9C\x97";
+        return "\xE2\x97\x8B";
+    }
+    if (status != "COMPLETED") return status == "IN_PROGRESS" ? "\xE2\x97\x8F" : "\xE2\x97\x8B";
+    if (conclusion == "SUCCESS") return "\xE2\x9C\x93";
+    if (conclusion == "FAILURE" || conclusion == "TIMED_OUT" || conclusion == "STARTUP_FAILURE" || conclusion == "ACTION_REQUIRED") return "\xE2\x9C\x97";
+    return "\xE2\x8A\x98";
+}
+
+std::string lower_words(std::string s) {
+    for (char& c : s) c = c == '_' ? ' ' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+}  // namespace
+
+// The pull request's tab, made (or made again) from what gh says of it and of its lines' comments.
+void App::pr_tab(i64 n) {
+    if (!pr_) pr_ = std::make_shared<PrUi>();
+    const std::string fields = "number,title,body,author,state,isDraft,reviewDecision,headRefName,baseRefName,additions,deletions,files,statusCheckRollup,comments,mergeable,url";
+    pr_run({"pr", "view", std::to_string(n), "--json", fields}, [this, n](int code, const std::string& out, const std::string& err) {
+        if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+        auto view = std::make_shared<std::string>(out);
+        pr_run({"api", "repos/{owner}/{repo}/pulls/" + std::to_string(n) + "/comments", "--paginate"}, [this, n, view](int code2, const std::string& out2, const std::string& err2) {
+            if (code2 != 0) notify(gh_failed(code2, out2, err2), code2 < 0 ? 1 : 0);
+            // (its lines' comments kept, as pr_comments keeps them: threads, and the notes after the lines)
+            PrUi& u = *pr_;
+            u.number = n;
+            u.comments.clear();
+            json::Doc cdoc;
+            if (code2 == 0 && cdoc.parse(out2))
+                for (const json::Value c : cdoc.root()) {
+                    PrComment m;
+                    m.id = c["id"].integer();
+                    m.reply_to = c["in_reply_to_id"].integer();
+                    m.path = std::string(c["path"].str());
+                    m.author = std::string(c["user"]["login"].str());
+                    m.body = std::string(c["body"].str());
+                    m.line = c["line"].integer();
+                    m.taken_out = c["side"].str() == "LEFT";
+                    u.comments.push_back(std::move(m));
+                }
+            for (PrUi::Notes& v : u.views) v.key[0] = ~0ull;
+            pr_tab_fill(n, *view);
+        });
+    });
+}
+
+void App::pr_tab_fill(i64 n, const std::string& view) {
+    json::Doc doc;
+    if (!doc.parse(view)) return notify("gh's answer could not be read", 1);
+    const json::Value v = doc.root();
+    auto tab = std::make_shared<PrTab>();
+    tab->number = n;
+    tab->base = std::string(v["baseRefName"].str());
+    tab->head = std::string(v["headRefName"].str());
+    std::string text;
+    auto put = [&](const std::string& line, PrTab::Row row = {}) {
+        text += line + "\n";
+        tab->rows.push_back(std::move(row));
+    };
+    auto put_block = [&](std::string_view body) {
+        for (size_t at = 0; at <= body.size();) {
+            const size_t nl = std::min(body.find('\n', at), body.size());
+            std::string l(body.substr(at, nl - at));
+            std::erase(l, '\r');
+            put(l);
+            at = nl + 1;
+        }
+    };
+    put("# #" + std::to_string(n) + " " + std::string(v["title"].str()));
+    put("");
+    std::string state = lower_words(std::string(v["state"].str()));
+    if (v["isDraft"].boolean()) state = "draft";
+    std::string said = std::string(v["author"]["login"].str()) + " \xC2\xB7 " + tab->head + " \xE2\x86\x92 " + tab->base + " \xC2\xB7 " + state;
+    if (const std::string d(v["reviewDecision"].str()); !d.empty()) said += " \xC2\xB7 " + lower_words(d);
+    said += " \xC2\xB7 +" + std::to_string(v["additions"].integer()) + " \xE2\x88\x92" + std::to_string(v["deletions"].integer());
+    if (const std::string m(v["mergeable"].str()); !m.empty() && m != "UNKNOWN") said += " \xC2\xB7 " + lower_words(m);
+    put(said);
+    put("");
+    put("## Description");
+    put("");
+    const std::string body(v["body"].str());
+    if (body.find_first_not_of(" \n\r") == std::string::npos) put("(none)");
+    else put_block(docs_markdown(body));
+    put("");
+    put("## Checks");
+    put("");
+    size_t checks = 0;
+    for (const json::Value c : v["statusCheckRollup"]) {
+        const std::string name = c["name"].exists() ? std::string(c["name"].str()) : std::string(c["context"].str());
+        const std::string wf(c["workflowName"].str());
+        // (a check run's page: .../actions/runs/RUN/job/JOB: its run opens in a CI run's tab)
+        PrTab::Row row;
+        const std::string url(c["detailsUrl"].exists() ? c["detailsUrl"].str() : c["targetUrl"].str());
+        if (const size_t at = url.find("/actions/runs/"); at != std::string::npos) row.kind = PrTab::Row::kCheck, row.run = std::atoll(url.c_str() + at + 14);
+        put(pr_mark(c["status"].str(), c["conclusion"].str(), c["state"].str()) + " " + (wf.empty() ? "" : wf + " / ") + name, row);
+        ++checks;
+    }
+    if (!checks) put("(none)");
+    put("");
+    put("## Files");
+    put("");
+    for (const json::Value f : v["files"]) {
+        PrTab::Row row;
+        row.kind = PrTab::Row::kFile;
+        row.path = std::string(f["path"].str());
+        put(row.path + "  +" + std::to_string(f["additions"].integer()) + " \xE2\x88\x92" + std::to_string(f["deletions"].integer()), row);
+    }
+    put("");
+    put("## Conversation");
+    for (const json::Value c : v["comments"]) {
+        put("");
+        put("### " + std::string(c["author"]["login"].str()) + " \xC2\xB7 " + std::string(c["createdAt"].str()).substr(0, 10));
+        put("");
+        put_block(docs_markdown(c["body"].str()));
+    }
+    if (v["comments"].size() == 0) put(""), put("(none)");
+    put("");
+    put("## Review threads");
+    const PrUi& u = *pr_;
+    bool any = false;
+    for (size_t i = 0; i < u.comments.size(); ++i) {
+        const PrComment& c = u.comments[i];
+        if (c.reply_to) continue;
+        any = true;
+        put("");
+        PrTab::Row row;
+        row.kind = PrTab::Row::kComment;
+        row.comment = i;
+        put("### " + c.path + (c.taken_out ? " (taken out)" : c.line ? ":" + std::to_string(c.line) : " (changed since)"), row);
+        auto one = [&](const PrComment& x, size_t at) {
+            PrTab::Row r;
+            r.kind = PrTab::Row::kComment;
+            r.comment = at;
+            const std::string lead = x.reply_to ? "  " : "";
+            std::string b = x.body;
+            std::replace(b.begin(), b.end(), '\n', ' ');
+            put(lead + x.author + ": " + b, r);
+        };
+        one(c, i);
+        for (size_t j = 0; j < u.comments.size(); ++j)
+            if (u.comments[j].reply_to == c.id) one(u.comments[j], j);
+    }
+    if (!any) put(""), put("(none)");
+    if (!u.pending.empty() && u.pending_number == n) {
+        put("");
+        put("## Pending review");
+        put("");
+        for (const PrUi::Pending& p : u.pending) {
+            PrTab::Row row;
+            row.kind = PrTab::Row::kFile;
+            row.path = p.path;
+            put(p.path + ":" + std::to_string(p.line) + "  " + p.body, row);
+        }
+    }
+    while (text.ends_with('\n')) text.pop_back();
+    u64& id = pr_tabs_[n];
+    Doc* d = debug_tab(id, ("PR #" + std::to_string(n)).c_str());
+    d->prtab = tab;
+    d->measurer = {};
+    d->ed.open_bytes({}, text);
+    d->ed.mark_saved();
+    d->wrap_choice = 1;
+    set_language(*d, "markdown");
+    // (the base and the pull request's head fetched, for its files' diffs: refs/blit/pr/N)
+    const std::string root = git_root();
+    if (!root.empty())
+        script_run({"git", "fetch", "--quiet", "origin", tab->base, "+pull/" + std::to_string(n) + "/head:refs/blit/pr/" + std::to_string(n)}, root, [](int, const std::string&, const std::string&) {});
+    dirty_ = true;
+}
+
+// Enter in a pull request's tab: a check's CI run, a file's diff, a comment's line.
+bool App::pr_tab_key(const SDL_KeyboardEvent& k) {
+    Doc* d = pane_->doc;
+    if (!d || !d->prtab || (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
+    const PrTab t = *d->prtab;
+    const u64 line = d->ed.buf.line_of(d->ed.cursor());
+    term_drop_text_ = true;
+    if (line >= t.rows.size()) return true;
+    const PrTab::Row& r = t.rows[line];
+    switch (r.kind) {
+        case PrTab::Row::kCheck: ci_run(r.run, "run " + std::to_string(r.run)); break;
+        case PrTab::Row::kFile: {
+            const std::string pr = "refs/blit/pr/" + std::to_string(t.number);
+            git_open_view({"diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "origin/" + t.base + "..." + pr, "--", r.path}, std::string(gitui::name_of(r.path)) + " (#" + std::to_string(t.number) + ")", gitui::kViewOther, r.path);
+            break;
+        }
+        case PrTab::Row::kComment:
+            if (pr_ && pr_->number == t.number) pr_comment_menu(r.comment);
+            break;
+        default: break;
+    }
+    return true;
+}
+
+// The pull request whose tab is in front (else the last one opened): 0 if none.
+i64 App::pr_here() {
+    if (pane_->doc && pane_->doc->prtab) return pane_->doc->prtab->number;
+    return pr_ ? pr_->number : 0;
+}
+
+// What is told to it from its tab: a comment, a review, a merge (asked first).
+void App::pr_tell(const std::string& what) {
+    const i64 n = pr_here();
+    if (!n) return notify("No pull request open in a tab", 1);
+    const std::string tag = "#" + std::to_string(n);
+    auto again = [this, n](int code, const std::string& out, const std::string& err) {
+        if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+        pr_tab(n);
+    };
+    if (what == "comment") {
+        find_choose(kFindInput, "Comment on " + tag, {}, [this, n, tag, again](const std::string& text) {
+            if (text.empty() || !confirm("Post this comment on " + tag + " on GitHub?\n\n" + text, "Post")) return;
+            pr_run({"pr", "comment", std::to_string(n), "--body", text}, again);
+        });
+    } else if (what == "merge") {
+        find_choose_item("Merge " + tag, {"Merge commit", "Squash and merge", "Rebase and merge"}, [this, n, tag, again](int k) {
+            if (k < 0 || k > 2) return;
+            static const char* const kHow[] = {"--merge", "--squash", "--rebase"};
+            if (!confirm("Merge " + tag + " on GitHub (" + std::string(k == 0 ? "a merge commit" : k == 1 ? "squashed" : "rebased") + ")?", "Merge")) return;
+            pr_run({"pr", "merge", std::to_string(n), kHow[k]}, again);
+        });
+    } else if (what == "approve" || what == "request-changes") {
+        pr_review(n, what);
+    }
+}
+
+// A comment on the line the cursor is on, kept for the pull request's pending review.
+void App::pr_pending_add() {
+    const i64 n = pr_here();
+    if (!n) return notify("No pull request open in a tab", 1);
+    Doc& d = *pane_->doc;
+    const std::string root = git_root();
+    const std::string full = full_path(d.ed.path);
+    const std::string rel = root.empty() || d.ed.path.empty() || !full.starts_with(root + "/") ? std::string() : full.substr(root.size() + 1);
+    if (rel.empty()) return notify("Not a file of the repository", 1);
+    const i64 line = static_cast<i64>(d.ed.buf.line_of(d.ed.cursor())) + 1;
+    find_choose(kFindInput, "Comment on " + rel + ":" + std::to_string(line), {}, [this, n, rel, line](const std::string& text) {
+        if (text.empty()) return;
+        PrUi& u = *pr_;
+        if (u.pending_number != n) u.pending.clear(), u.pending_number = n;
+        u.pending.push_back({rel, line, text});
+        notify(std::to_string(u.pending.size()) + (u.pending.size() == 1 ? " comment" : " comments") + " in the pending review of #" + std::to_string(n));
+        if (pr_tabs_.contains(n)) pr_tab(n);
+    });
+}
+
+// The pending review sent, as one review: its line comments, with a verdict and a word.
+void App::pr_pending_submit() {
+    if (!pr_ || pr_->pending.empty()) return notify("No pending review", 1);
+    const i64 n = pr_->pending_number;
+    const std::string tag = "#" + std::to_string(n);
+    find_choose_item("Send the review of " + tag, {"Comment", "Approve", "Ask for changes"}, [this, n, tag](int k) {
+        if (k < 0 || k > 2) return;
+        static const char* const kEvent[] = {"COMMENT", "APPROVE", "REQUEST_CHANGES"};
+        find_choose(kFindInput, "The review's own words", {}, [this, n, tag, k](const std::string& body) {
+            const PrUi& u = *pr_;
+            if (!confirm("Send a review of " + tag + " with " + std::to_string(u.pending.size()) + (u.pending.size() == 1 ? " line comment" : " line comments") + " on GitHub?", "Send")) return;
+            std::vector<std::string> args = {"api", "-X", "POST", "repos/{owner}/{repo}/pulls/" + std::to_string(n) + "/reviews", "-f", std::string("event=") + kEvent[k]};
+            if (!body.empty()) args.insert(args.end(), {"-f", "body=" + body});
+            for (const PrUi::Pending& p : u.pending)
+                args.insert(args.end(), {"-f", "comments[][path]=" + p.path, "-F", "comments[][line]=" + std::to_string(p.line), "-f", "comments[][body]=" + p.body});
+            pr_run(std::move(args), [this, n](int code, const std::string& out, const std::string& err) {
+                if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+                pr_->pending.clear();
+                notify("Review sent");
+                pr_tab(n);
+            });
+        });
+    });
+}
+
+// A pull request made of the branch checked out: its title (the last
+// commit's, to change) and its description asked for, then made (asked first).
+void App::pr_create() {
+    const std::string root = git_root();
+    if (root.empty()) return notify("Not in a git repository");
+    script_run({"git", "log", "-1", "--format=%s"}, root, [this](int, const std::string& subject, const std::string&) {
+        std::string first = subject.substr(0, subject.find('\n'));
+        find_choose(kFindInput, "Title", first, [this](const std::string& title) {
+            if (title.empty()) return;
+            find_choose(kFindInput, "Description", {}, [this, title](const std::string& body) {
+                if (!confirm("Make a pull request on GitHub of this branch: \xE2\x80\x9C" + title + "\xE2\x80\x9D?", "Make It")) return;
+                pr_run({"pr", "create", "--title", title, "--body", body}, [this](int code, const std::string& out, const std::string& err) {
+                    if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+                    const std::string url = first_line(out);
+                    const size_t slash = url.rfind('/');
+                    const i64 made = slash == std::string::npos ? 0 : std::atoll(url.c_str() + slash + 1);
+                    notify("Made " + (made ? "#" + std::to_string(made) : url));
+                    if (made) pr_tab(made);
+                });
+            });
+        });
+    });
+}
+
+}  // namespace blit
+
+namespace blit {
+
+// The Git tab's word on the branch checked out: its pull request and its
+// checks ("#12 ✓3 ✗1 ●1"), asked of gh in the background, again a minute
+// after it was last asked or when the branch changes; only for a
+// repository with a remote on GitHub.
+std::string App::pr_branch_state(const std::string& root, const std::string& branch) {
+    PrBranch& b = pr_branch_;
+    const std::string key = root + "\n" + branch;
+    const u64 now = SDL_GetTicksNS();
+    if (key != b.key) b.key = key, b.state.clear(), b.at_ns = 0;
+    if (b.asking || (b.at_ns && now - b.at_ns < 60'000'000'000ull)) return b.state;
+    std::string config;
+    if (!fs_read(root + "/.git/config", &config) || config.find("github.com") == std::string::npos) {
+        b.at_ns = now;  // (not GitHub's: not asked)
+        return b.state;
+    }
+    b.asking = true;
+    b.at_ns = now;
+    script_run({gh_program(), "pr", "view", "--json", "number,statusCheckRollup"}, root, [this, key](int code, const std::string& out, const std::string&) {
+        PrBranch& p = pr_branch_;
+        p.asking = false;
+        if (p.key != key) return;
+        p.state.clear();
+        json::Doc doc;
+        if (code != 0 || !doc.parse(out)) return;
+        const json::Value v = doc.root();
+        int pass = 0, fail = 0, wait = 0;
+        for (const json::Value c : v["statusCheckRollup"]) {
+            const std::string m = pr_mark(c["status"].str(), c["conclusion"].str(), c["state"].str());
+            (m == "\xE2\x9C\x93" ? pass : m == "\xE2\x9C\x97" ? fail : wait) += 1;
+        }
+        p.state = "#" + std::to_string(v["number"].integer());
+        if (pass) p.state += " \xE2\x9C\x93" + std::to_string(pass);
+        if (fail) p.state += " \xE2\x9C\x97" + std::to_string(fail);
+        if (wait) p.state += " \xE2\x97\x8F" + std::to_string(wait);
+        dirty_ = true;
+    });
+    return b.state;
 }
 
 }  // namespace blit

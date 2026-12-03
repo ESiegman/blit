@@ -43,6 +43,8 @@
 
 namespace blit {
 
+std::string docs_markdown(std::string_view md);  // Markdown made easy to read as text (appdocs.cpp)
+
 struct ComputeModel;
 struct FileList;
 struct HdlIndex;
@@ -224,6 +226,7 @@ struct Doc {
     std::shared_ptr<MdView> md;      // a Markdown preview's tab: drawn over it too (appmarkdown.cpp)
     std::shared_ptr<struct DocsTab> docs;  // the Docs tab's: its pages (appdocs.cpp)
     std::shared_ptr<struct CiTab> ci;      // a CI run's tab: its jobs, by line (appci.cpp)
+    std::shared_ptr<struct PrTab> prtab;   // a pull request's tab: what each line is (apppr.cpp)
     std::shared_ptr<AsmTab> asmv;    // a file's assembly's tab (appasm.cpp)
     std::shared_ptr<NotebookTab> nb;  // a notebook's: what it was, its outputs (appnotebook.cpp)
     std::shared_ptr<SettingsView> settings;  // the settings screen's: its settings, a line each (appsettings.cpp)
@@ -788,6 +791,7 @@ private:
     bool client_command(const std::string& command, u32 server);  // slang.quickPick and the like, carried out here
     void lsp_run_command();
     // The Docs tab (appdocs.cpp): hover and man pages, a history of pages.
+    // (docs_markdown, a free function: Markdown made easy to read as text.)
     Doc* docs_tab(bool make);
     void docs_show(Doc& d);
     void docs_open(const std::string& title, std::string markdown);
@@ -837,6 +841,21 @@ private:
     void pr_comment_menu(size_t i);
     void pr_review(i64 n, const std::string& kind);
     void pr_marks(FrameDesc& fd);
+    void pr_tab(i64 n);
+    void pr_tab_fill(i64 n, const std::string& view);
+    bool pr_tab_key(const SDL_KeyboardEvent& k);
+    i64 pr_here();
+    void pr_tell(const std::string& what);
+    void pr_pending_add();
+    void pr_pending_submit();
+    void pr_create();
+    std::map<i64, u64> pr_tabs_;  // (each pull request's tab, by its number)
+    std::string pr_branch_state(const std::string& root, const std::string& branch);  // (the Git tab's: its pull request's checks)
+    struct PrBranch {
+        std::string key, state;  // (root and branch, as last asked; what gh said)
+        u64 at_ns = 0;
+        bool asking = false;
+    } pr_branch_;
     std::string pr_dump();
     std::shared_ptr<struct PrUi> pr_;
     // Dev containers (appcontainer.cpp).

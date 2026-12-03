@@ -677,6 +677,9 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
         if (g.status.ahead) counts = "\xE2\x86\x91" + std::to_string(g.status.ahead);
         if (g.status.behind) counts += (counts.empty() ? "\xE2\x86\x93" : " \xE2\x86\x93") + std::to_string(g.status.behind);
         const char* state = g.status.rebasing ? "rebasing" : g.status.picking ? "cherry-picking" : g.status.merging ? "merging" : nullptr;
+        // (its pull request's checks, where it has one on GitHub)
+        const std::string pr = g.status.branch.empty() ? std::string() : host_.branch_pr(g.status.root, g.status.branch);
+        if (!pr.empty()) counts += (counts.empty() ? "" : "  ") + pr;
         const u32 tail = (counts.empty() ? 0 : width_of(counts) + 1) + (state ? width_of(state) + 1 : 0);
         u32 c = put(box, font, 1, 0, "\xE2\x8E\x87 ", ink::kMuted);  // a branch sign
         const std::string branch = g.status.branch.empty() ? "(no branch) " + g.status.head : g.status.branch;
