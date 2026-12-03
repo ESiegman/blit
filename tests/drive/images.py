@@ -20,6 +20,7 @@ text.pdf, pages.pdf and shapes.svg are written by hand.
 import os
 import re
 import shutil
+import math
 import struct
 import subprocess
 import zlib
@@ -417,3 +418,143 @@ def test_pdf_find_modes_marks_dark_and_keys(t):
     t.check("v, motions, y: from the first line on show ($: its line's end)", got, "copied: A page of text ;;  ;; copied: A page of text ;; The quick brown f")
     got = run(t, "1200x900", "frame;pdfwait;frame;pdfwait;key:v;key:j;key:j;key:j;key:shift+4;key:g;key:y;pdfwait;pdfclip", tb)
     t.check("gy: a table, a tab between its columns", got, "copied: Register\tOffset\tReset ;; CTRL\t0x00\t0x00000000 ;; LOAD\t0x04\t0x00FFFFFF ;; VAL\t0x08\t0x0 ;; ")
+
+
+# Pictures as data (texdata.hpp, milestone 9): read as the file has its
+# values, not as 8-bit colour. Every file here is made by the test: PFM,
+# Radiance HDR (flat lines and run-length ones) and .npy by Python below,
+# OpenEXR by blit_exr_fixture (tests/exr_fixture.cpp) through the vendored
+# OpenEXRCore, in each lossless compression it has, lines and tiles, half
+# and float, HTJ2K among them. Its picture is 37 x 23, R = x/8 + y,
+# G = -(x*y)/16, B = ((x + 2y) mod 7)/4, A = 1, R at (3, 4) NaN and G at
+# (5, 6) +Inf: values exact in half and float.
+
+TW, TH = 37, 23
+
+
+def tex_value(x, y, c):
+    if c == 0:
+        return float("nan") if (x, y) == (3, 4) else x / 8 + y
+    if c == 1:
+        return float("inf") if (x, y) == (5, 6) else -(x * y) / 16
+    if c == 2:
+        return ((x + 2 * y) % 7) / 4
+    return 1.0
+
+
+def tex_want(fmt, chans, value, at):
+    """What texdump prints for a picture of these values (value(x, y, c))."""
+    vals = [value(x, y, c) for y in range(TH) for x in range(TW) for c in range(chans)]
+    fin = [v for v in vals if v == v and abs(v) != float("inf")]
+    lines = ["tex %s %dx%dx%d lo %.9g hi %.9g nans %d infs %d sum %.17g" % (fmt, TW, TH, chans, min(fin), max(fin),
+                                                                           sum(1 for v in vals if v != v), sum(1 for v in vals if abs(v) == float("inf")), sum(fin))]
+    names = "RGBA"
+    for (x, y), rgba in at:
+        lines.append("tex at %d,%d%s  rgba %s" % (x, y, "".join("  %s %s" % ("" if chans == 1 else names[c], "%.6g" % value(x, y, c)) for c in range(chans)), rgba))
+    return lines
+
+
+def texdump(t, path, at):
+    script = "texdump:" + path + "".join(",%d,%d" % xy for xy, _ in at)
+    return [l for l in t.once(script, size="400x300") if l.startswith("tex ")]
+
+
+def test_pictures_as_data(t):
+    t.init(INIT)
+    d = t.path("texdata")
+    os.makedirs(d, exist_ok=True)
+    # (NaN magenta, Inf yellow; (8, 2): R 3, G -1, B 1.25 shown as they are, clamped)
+    marks = [((3, 4), "255,0,255,255"), ((5, 6), "255,255,0,255"), ((8, 2), "255,0,255,255")]
+
+    # PFM, RGB: rows from the bottom, little-endian (scale -1).
+    pfm = os.path.join(d, "p.pfm")
+    with open(pfm, "wb") as f:
+        f.write(b"PF\n%d %d\n-1.0\n" % (TW, TH))
+        for y in reversed(range(TH)):
+            f.write(b"".join(struct.pack("<3f", *(tex_value(x, y, c) for c in range(3))) for x in range(TW)))
+    t.check("PFM", texdump(t, pfm, marks[:2] + [((8, 2), "255,0,255,255")]), tex_want("PFM RGB float32", 3, tex_value, marks))
+
+    # .npy: float32 RGBA, and unsigned 16-bit grey.
+    def npy(path, descr, shape, data):
+        head = "{'descr': '%s', 'fortran_order': False, 'shape': %s, }" % (descr, shape)
+        head += " " * (63 - (10 + len(head)) % 64) + "\n"
+        with open(path, "wb") as f:
+            f.write(b"\x93NUMPY\x01\x00" + struct.pack("<H", len(head)) + head.encode() + data)
+    n1 = os.path.join(d, "rgba.npy")
+    npy(n1, "<f4", "(%d, %d, 4)" % (TH, TW), b"".join(struct.pack("<f", tex_value(x, y, c)) for y in range(TH) for x in range(TW) for c in range(4)))
+    t.check(".npy, float32 RGBA", texdump(t, n1, marks), tex_want("npy <f4 (%d, %d, 4)" % (TH, TW), 4, tex_value, marks))
+    grey = lambda x, y, c: float(x * 1000 + y)
+    n2 = os.path.join(d, "grey.npy")
+    npy(n2, "<u2", "(%d, %d)" % (TH, TW), b"".join(struct.pack("<H", x * 1000 + y) for y in range(TH) for x in range(TW)))
+    got = texdump(t, n2, [((36, 22), "")])
+    t.check(".npy, uint16 grey (one channel: viridis)", got[:1] + [re.sub(r"  rgba .*", "", got[1]) if len(got) > 1 else ""],
+            [tex_want("npy <u2 (%d, %d)" % (TH, TW), 1, grey, [])[0], "tex at 36,22   36022"])
+
+    # Radiance HDR: RGBE, flat lines and run-length ones (the reader's two kinds).
+    def rgbe(r, g, b):
+        v = max(r, g, b)
+        if v < 1e-32:
+            return bytes(4)
+        m, e = math.frexp(v)
+        s = m * 256 / v
+        return bytes([int(r * s), int(g * s), int(b * s), e + 128])
+    hdr_v = lambda x, y, c: (x / 8, y / 4, 0.5)[c]
+    pix = [[rgbe(*(hdr_v(x, y, c) for c in range(3))) for x in range(TW)] for y in range(TH)]
+    decoded = lambda x, y, c: 0.0 if pix[y][x][3] == 0 else pix[y][x][c] * math.ldexp(1, pix[y][x][3] - 136)
+
+    def rle(vals):
+        out, i = b"", 0
+        while i < len(vals):
+            j = i
+            while j < len(vals) and j - i < 127 and vals[j] == vals[i]:
+                j += 1
+            if j - i >= 3:
+                out += bytes([128 + j - i, vals[i]])
+                i = j
+                continue
+            j = i
+            while j < len(vals) and j - i < 128 and not (j + 2 < len(vals) and vals[j] == vals[j + 1] == vals[j + 2]):
+                j += 1
+            out += bytes([j - i]) + bytes(vals[i:j])
+            i = j
+        return out
+    for kind in ("flat", "rle"):
+        p = os.path.join(d, kind + ".hdr")
+        with open(p, "wb") as f:
+            f.write(b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y %d +X %d\n" % (TH, TW))
+            for y in range(TH):
+                if kind == "flat":
+                    f.write(b"".join(pix[y]))
+                else:
+                    f.write(bytes([2, 2, TW >> 8, TW & 255]) + b"".join(rle([pix[y][x][c] for x in range(TW)]) for c in range(4)))
+        at = [((8, 4), ""), ((36, 22), "")]
+        got = [re.sub(r"  rgba .*", "", l) for l in texdump(t, p, at)]
+        t.check("Radiance HDR, " + kind + " lines", got, [re.sub(r"  rgba .*", "", l) for l in tex_want("Radiance RGBE", 3, decoded, at)])
+
+    # OpenEXR, by the vendored OpenEXRCore: every lossless compression, lines and tiles, half and float.
+    fixture = os.path.join(os.path.dirname(t.binary), "blit_exr_fixture")
+    t.check("blit_exr_fixture beside blit", os.access(fixture, os.X_OK), True)
+    if not os.access(fixture, os.X_OK):
+        return
+    simd = subprocess.run([fixture, "--simd"], capture_output=True, text=True).stdout.strip()
+    print("    OpenJPH's SIMD here: " + simd)
+    if simd.startswith("x86_64"):
+        t.check("OpenJPH's SIMD chosen (x86_64: SSE at least)", simd not in ("x86_64 generic", "x86_64 mmx"), True)
+    for comp in ("none", "rle", "zips", "zip", "piz", "zstd", "htj2k32", "htj2k256"):
+        for storage in ("scan", "tile"):
+            for ptype in ("half", "float"):
+                if comp.startswith("htj2k") and ptype == "float":
+                    continue  # (HTJ2K in OpenEXR: half and integer channels only)
+                p = os.path.join(d, "%s-%s-%s.exr" % (comp, storage, ptype))
+                r = subprocess.run([fixture, p, comp, storage, ptype], capture_output=True, text=True)
+                t.check("written: " + os.path.basename(p), r.returncode, 0)
+                if r.returncode:
+                    print("    " + r.stderr.strip())
+                    continue
+                fmt = "OpenEXR RGBA" + (" tiled" if storage == "tile" else "")
+                t.check("OpenEXR, %s, %s, %s" % (comp, "tiles" if storage == "tile" else "lines", ptype), texdump(t, p, marks), tex_want(fmt, 4, tex_value, marks))
+    # Not one: said why.
+    bad = os.path.join(d, "bad.exr")
+    with open(bad, "wb") as f:
+        f.write(b"v/1\x01 not an EXR")
+    t.check("not an OpenEXR file", texdump(t, bad, []), ["tex not read: not an OpenEXR file, or one it cannot read"])

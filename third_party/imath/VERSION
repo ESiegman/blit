@@ -1,0 +1,6 @@
+Imath 3.2.3 (released 2026-08-18), BSD-3-Clause
+from https://github.com/AcademySoftwareFoundation/Imath/releases/download/v3.2.3/Imath-3.2.3.tar.gz
+sha256 72f498e7073890a2a1b870e453908a07c9725f9d1384527043a38578bfb4ef31  Imath-3.2.3.tar.gz (684,604 bytes)
+kept, as they are: LICENSE.md, src/Imath/*.h and half.cpp (OpenEXRCore's half conversions)
+left out: the rest of src/Imath's sources, the Python bindings, tests, docs, website
+written by hand: config/Imath/ImathConfig.h (the CMake template's values: Imath_3_2, the half lookup table, noexcept)

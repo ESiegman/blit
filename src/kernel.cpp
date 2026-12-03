@@ -391,6 +391,14 @@ void Kernel::doc(u64 id, std::string_view expr) {
     link_->send(line);
 }
 
+void Kernel::picture(u64 id, std::string_view expr) {
+    if (!link_) return;
+    std::string line = "{\"op\":\"picture\",\"id\":" + std::to_string(id) + ",\"expr\":";
+    json::quote(line, expr);
+    line += "}\n";
+    link_->send(line);
+}
+
 void Kernel::interrupt() {
     if (!link_ || link_->ended) return;
     const i64 helper = link_->helper_pid;
@@ -751,7 +759,7 @@ def reader():  # what blit asks; when blit has gone, so does this
             msg = json.loads(line)
         except ValueError:
             continue
-        if msg.get("op") in ("run", "value", "doc"):
+        if msg.get("op") in ("run", "value", "doc", "picture"):
             todo.put(msg)
         elif msg.get("op") == "interrupt" and running:
             signal.pthread_kill(main_thread, signal.SIGINT)
@@ -848,12 +856,46 @@ def doc_of(msg):
     return out
 
 
+def picture_of(msg):
+    """An array as a picture: the value written as a .npy where blit reads
+    it (2-D, or rows, columns and 1 to 4 channels), its region only where
+    one is asked ([y0, y1, x0, x1, step]: a remote kernel's visible part),
+    with the whole one's extent and NaN count for the range keys."""
+    import numpy
+    expr = msg.get("expr", "")
+    ns = shell.user_ns if shell is not None else namespace
+    out = {"type": "value", "id": msg.get("id", 0), "expr": expr, "picture": True}
+    try:
+        a = numpy.asarray(eval(compile(expr, "<picture>", "eval"), ns))
+    except BaseException as e:
+        out.update(ok=False, error="%s: %s" % (type(e).__name__, e))
+        return out
+    if a.ndim == 3 and a.shape[0] in (1, 3, 4) and a.shape[2] > 4:  # (channels first, as torch has them)
+        a = numpy.moveaxis(a, 0, -1)
+    if a.ndim not in (2, 3) or (a.ndim == 3 and a.shape[2] > 4):
+        out.update(ok=False, error="not a picture's shape: %s" % (a.shape,))
+        return out
+    finite = a[numpy.isfinite(a)] if a.dtype.kind == "f" else a
+    out.update(shape=list(a.shape), dtype=str(a.dtype), lo=float(finite.min()) if finite.size else 0.0, hi=float(finite.max()) if finite.size else 0.0,
+               nans=int(numpy.isnan(a).sum()) if a.dtype.kind == "f" else 0)
+    r = msg.get("region")
+    if r:
+        y0, y1, x0, x1, step = r
+        a = a[y0:y1:step, x0:x1:step]
+    if a.dtype.kind == "f" and a.dtype != numpy.float32:
+        a = a.astype(numpy.float32)
+    path = os.path.join(tempfile.gettempdir(), "blit-picture-%d-%d.npy" % (os.getpid(), msg.get("id", 0)))
+    numpy.save(path, numpy.ascontiguousarray(a))
+    out.update(ok=True, path=path)
+    return out
+
+
 while True:
     msg = todo.get()
     cell = msg.get("id", 0)
-    if msg.get("op") in ("value", "doc"):
+    if msg.get("op") in ("value", "doc", "picture"):
         try:
-            send(doc_of(msg) if msg.get("op") == "doc" else value_table(msg))
+            send(doc_of(msg) if msg.get("op") == "doc" else picture_of(msg) if msg.get("op") == "picture" else value_table(msg))
         except BaseException as e:
             send({"type": "value", "id": cell, "ok": False, "error": "%s: %s" % (type(e).__name__, e)})
         continue

@@ -1,0 +1,13 @@
+OpenEXR 3.5.5 (released 2026-11-22), BSD-3-Clause
+from https://github.com/AcademySoftwareFoundation/openexr/releases/download/v3.5.5/openexr-3.5.5.tar.gz
+sha256 66699e84a31fb787461f0fdbeff7507479ae4096119d3a12670f9baedb8288eb  openexr-3.5.5.tar.gz (26,498,349 bytes)
+kept, as they are: LICENSE.md; src/lib/OpenEXRCore (the C library; its CMakeLists.txt left out);
+  external/deflate (libdeflate 1.26, MIT: COPYING, libdeflate.h, common_defs.h, lib/; #included by
+  OpenEXRCore's compression.c, not compiled on its own);
+  external/zstd (zstd 1.5.7, BSD-3-Clause: LICENSE, lib/zstd.h, zstd_errors.h, lib/{common,compress,decompress}; its .S left out);
+  external/OpenJPH (OpenJPH 0.33.0, BSD-2-Clause: LICENSE, src/core, with its x86 SIMD files, SSE to AVX-512
+  (compiled on x86_64 only, each with its own flags, picked at run time; it has none for ARM); left out:
+  its VSX (POWER) and WASM files, for targets blit does not build for)
+left out: the C++ library (OpenEXR, OpenEXRUtil, Iex, IlmThread sources), the tools, tests, docs, website, bindings
+written by hand: config/OpenEXRConfig.h, config/OpenEXRConfigInternal.h, config/IlmThreadConfig.h
+  (the CMake templates' values for this build: internal deflate, zstd, Imath and OpenJPH)

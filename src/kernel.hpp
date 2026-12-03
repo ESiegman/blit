@@ -58,6 +58,7 @@ public:
     // as a kValue event (its JSON: ok, path, rows, cols, cut; or error).
     void value(u64 id, std::string_view expr);
     void doc(u64 id, std::string_view expr);  // (K in a notebook: the value's documentation, pydoc's, as a kValue event with "doc" and "text")
+    void picture(u64 id, std::string_view expr);  // (an array as a picture: a .npy written, as a kValue event with "picture", "path", "shape", "lo", "hi", "nans"; texdata.hpp reads it)
     // The cell running stopped: Ctrl+C in it (SIGINT to the helper).
     void interrupt();
     std::vector<Event> poll();

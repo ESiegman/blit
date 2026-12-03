@@ -248,6 +248,53 @@ target_include_directories(blit_lexbor SYSTEM PUBLIC third_party/lexbor/source)
 target_compile_options(blit_lexbor PRIVATE -O2 -w)
 set_target_properties(blit_lexbor PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
 
+# OpenEXR (third_party/openexr: 3.5.5, BSD-3-Clause; OpenEXRCore, its C
+# library, alone, with the libdeflate, zstd and OpenJPH it carries, and
+# third_party/imath: 3.2.3, BSD-3-Clause, for its half; config headers
+# written by hand; VERSION says where from and the checksums): .exr files read
+# as data for milestone 9's inspector (texdata.cpp). libdeflate is #included
+# by compression.c, so it is not compiled on its own. OpenJPH's SIMD files
+# (x86_64 only: it has none for ARM) each with its own flags, as its CMake
+# has them, the CPU's chosen at run time (archlinux's Zen 5: AVX-512).
+file(GLOB BLIT_OPENEXR_SOURCES CONFIGURE_DEPENDS third_party/openexr/src/lib/OpenEXRCore/*.c third_party/openexr/src/lib/OpenEXRCore/*.cpp)
+file(GLOB_RECURSE BLIT_ZSTD_SOURCES CONFIGURE_DEPENDS third_party/openexr/external/zstd/lib/common/*.c third_party/openexr/external/zstd/lib/compress/*.c
+     third_party/openexr/external/zstd/lib/decompress/*.c)
+file(GLOB_RECURSE BLIT_OPENJPH_SOURCES CONFIGURE_DEPENDS third_party/openexr/external/OpenJPH/src/core/*.cpp third_party/openexr/external/OpenJPH/src/core/*.c)
+set(BLIT_OPENJPH_SIMD_FLAGS codestream/ojph_codestream_sse.cpp -msse codestream/ojph_codestream_sse2.cpp -msse2 codestream/ojph_codestream_avx.cpp -mavx
+    codestream/ojph_codestream_avx2.cpp -mavx2 coding/ojph_block_decoder_ssse3.cpp -mssse3 coding/ojph_block_decoder_avx2.cpp -mavx2
+    coding/ojph_block_encoder_avx2.cpp -mavx2 transform/ojph_colour_sse.cpp -msse transform/ojph_colour_sse2.cpp -msse2 transform/ojph_colour_avx.cpp -mavx
+    transform/ojph_colour_avx2.cpp -mavx2 transform/ojph_transform_sse.cpp -msse transform/ojph_transform_sse2.cpp -msse2
+    transform/ojph_transform_avx.cpp -mavx transform/ojph_transform_avx2.cpp -mavx2
+    coding/ojph_block_encoder_avx512.cpp -mavx512f,-mavx512cd transform/ojph_transform_avx512.cpp -mavx512f,-mavx512cd)
+set(BLIT_X86_64 OFF)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+  set(BLIT_X86_64 ON)
+endif()
+while(BLIT_OPENJPH_SIMD_FLAGS)
+  list(POP_FRONT BLIT_OPENJPH_SIMD_FLAGS blit_file blit_flag)
+  set(blit_file ${CMAKE_CURRENT_SOURCE_DIR}/third_party/openexr/external/OpenJPH/src/core/${blit_file})
+  if(BLIT_X86_64)
+    string(REPLACE "," ";" blit_flag "${blit_flag}")  # (more than one: "-mavx512f,-mavx512cd")
+    set_source_files_properties(${blit_file} PROPERTIES COMPILE_OPTIONS "${blit_flag}")
+  else()
+    list(REMOVE_ITEM BLIT_OPENJPH_SOURCES ${blit_file})
+  endif()
+endwhile()
+add_library(blit_openexr STATIC ${BLIT_OPENEXR_SOURCES} ${BLIT_ZSTD_SOURCES} ${BLIT_OPENJPH_SOURCES} third_party/imath/src/Imath/half.cpp)
+target_compile_definitions(blit_openexr PRIVATE _FILE_OFFSET_BITS=64 ZSTD_DISABLE_ASM ZSTDLIB_VISIBILITY= ZSTDERRORLIB_VISIBILITY=
+                           OJPH_POSIX_MEMALIGN_EXISTS)
+# (openexr.h itself has <Imath/ImathConfig.h>: that folder public too)
+target_include_directories(blit_openexr SYSTEM PUBLIC third_party/openexr/src/lib/OpenEXRCore third_party/openexr/config third_party/imath/config)
+target_include_directories(blit_openexr SYSTEM PRIVATE third_party/openexr/external/zstd/lib third_party/openexr/external/OpenJPH/src/core
+                           third_party/openexr/external/OpenJPH/src/core/openjph third_party/imath/src third_party/imath/src/Imath
+                           third_party/imath/config/Imath)
+# (C++ there, OpenEXRCore's HTJ2K and OpenJPH, throws and catches: the
+# exceptions OpenJPH raises are caught in internal_ht.cpp and become error
+# codes, so none reaches blit, which is built without them.)
+target_compile_options(blit_openexr PRIVATE -O2 -w $<$<COMPILE_LANGUAGE:CXX>:-fexceptions -frtti>)
+target_link_libraries(blit_openexr PRIVATE Threads::Threads)  # (OpenJPH's std::call_once)
+set_target_properties(blit_openexr PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
+
 # Working on another machine's files (src/remote.*): blit's agent runs there.
 # This machine's kind of agent is built here (for any Mac of its kind, not
 # just this one's processor) and carried inside blit, as are Linux's, which
@@ -351,7 +398,7 @@ target_link_libraries(blit_lsp PUBLIC blit_core)
 
 # The editor. Shaders are compiled offline by shaders/build.sh and the results
 # are checked in under shaders/gen, so this needs no shader tools.
-add_executable(blit src/main.cpp src/app.cpp src/applsp.cpp src/apppanel.cpp src/apptabs.cpp src/appsplit.cpp src/appgit.cpp src/gitpanel.cpp src/appvim.cpp src/appshape.cpp src/appedit.cpp src/apptest.cpp src/folds.cpp src/snippet.cpp src/appsnippet.cpp src/appfx.cpp src/appfind.cpp src/appstatus.cpp src/appstart.cpp src/appsession.cpp src/appremote.cpp src/remotefiles.cpp src/appprofile.cpp src/appterm.cpp src/termtabs.cpp src/apppython.cpp src/appcommands.cpp src/appdebug.cpp src/debugger.cpp src/svd.cpp src/appbuild.cpp src/builds.cpp src/appmarkdown.cpp src/appdocs.cpp src/appplots.cpp src/projenv.cpp src/appcmake.cpp src/cmakeproj.cpp src/editorconfig.cpp src/appeditorconfig.cpp src/vscode.cpp src/trust.cpp src/htmldoc.cpp src/appdevdocs.cpp src/appasm.cpp src/asm.cpp src/appnotebook.cpp src/notebook.cpp src/nbview.cpp src/kernel.cpp src/apppeek.cpp src/apphistory.cpp src/wrap.cpp src/appwrap.cpp src/apppr.cpp src/appci.cpp src/appfocus.cpp src/appsettings.cpp src/appupdate.cpp src/appcontainer.cpp src/watch.cpp src/appminimap.cpp src/appspell.cpp src/spell.cpp src/appimage.cpp src/imagetabs.cpp src/picturestore.cpp src/apppdf.cpp src/pdftabs.cpp src/apptable.cpp src/appbenchres.cpp src/benchres.cpp src/appreport.cpp src/report.cpp src/tabletabs.cpp src/table.cpp src/sql.cpp src/compute.cpp src/memchart.cpp src/profread.cpp src/appinstance.cpp src/instance.cpp src/loginpath.cpp src/look.cpp src/build.cpp src/engine.cpp src/filelist.cpp src/apphdl.cpp src/apphdlwave.cpp src/appschematic.cpp src/hdlindex.cpp src/netlist.cpp src/schematic.cpp src/fsm.cpp src/install.cpp src/appinstall.cpp src/tests.cpp src/fsio.cpp src/project.cpp src/libraries.cpp src/markdown.cpp src/dap.cpp src/applua.cpp src/luaapi.cpp src/git.cpp src/tree.cpp src/render.cpp src/raster.cpp src/diagram.cpp src/chart.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp)
+add_executable(blit src/main.cpp src/app.cpp src/applsp.cpp src/apppanel.cpp src/apptabs.cpp src/appsplit.cpp src/appgit.cpp src/gitpanel.cpp src/appvim.cpp src/appshape.cpp src/appedit.cpp src/apptest.cpp src/folds.cpp src/snippet.cpp src/appsnippet.cpp src/appfx.cpp src/appfind.cpp src/appstatus.cpp src/appstart.cpp src/appsession.cpp src/appremote.cpp src/remotefiles.cpp src/appprofile.cpp src/appterm.cpp src/termtabs.cpp src/apppython.cpp src/appcommands.cpp src/appdebug.cpp src/debugger.cpp src/svd.cpp src/appbuild.cpp src/builds.cpp src/appmarkdown.cpp src/appdocs.cpp src/appplots.cpp src/projenv.cpp src/appcmake.cpp src/cmakeproj.cpp src/editorconfig.cpp src/appeditorconfig.cpp src/vscode.cpp src/trust.cpp src/htmldoc.cpp src/appdevdocs.cpp src/appasm.cpp src/asm.cpp src/appnotebook.cpp src/notebook.cpp src/nbview.cpp src/kernel.cpp src/texdata.cpp src/apppeek.cpp src/apphistory.cpp src/wrap.cpp src/appwrap.cpp src/apppr.cpp src/appci.cpp src/appfocus.cpp src/appsettings.cpp src/appupdate.cpp src/appcontainer.cpp src/watch.cpp src/appminimap.cpp src/appspell.cpp src/spell.cpp src/appimage.cpp src/imagetabs.cpp src/picturestore.cpp src/apppdf.cpp src/pdftabs.cpp src/apptable.cpp src/appbenchres.cpp src/benchres.cpp src/appreport.cpp src/report.cpp src/tabletabs.cpp src/table.cpp src/sql.cpp src/compute.cpp src/memchart.cpp src/profread.cpp src/appinstance.cpp src/instance.cpp src/loginpath.cpp src/look.cpp src/build.cpp src/engine.cpp src/filelist.cpp src/apphdl.cpp src/apphdlwave.cpp src/appschematic.cpp src/hdlindex.cpp src/netlist.cpp src/schematic.cpp src/fsm.cpp src/install.cpp src/appinstall.cpp src/tests.cpp src/fsio.cpp src/project.cpp src/libraries.cpp src/markdown.cpp src/dap.cpp src/applua.cpp src/luaapi.cpp src/git.cpp src/tree.cpp src/render.cpp src/raster.cpp src/diagram.cpp src/chart.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp)
 # The Vulkan spec's statements of the validation layers' VUIDs.
 target_sources(blit PRIVATE src/appvalidusage.cpp)
 # The system's notifications (a task that ended behind another window).
@@ -398,7 +445,7 @@ set_source_files_properties(src/wavetile.cpp PROPERTIES COMPILE_OPTIONS "-ffp-co
 # off). They are drawn on the preview's thread, never on a frame's path.
 set_source_files_properties(src/raster.cpp src/diagram.cpp src/chart.cpp src/memchart.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto")
 target_include_directories(blit PRIVATE ${LUA_INCLUDE_DIR})
-target_link_libraries(blit PRIVATE blit_view blit_syntax blit_lsp blit_gpu blit_sqlite blit_lexbor SDL3::SDL3 ${LUA_LIBRARY})
+target_link_libraries(blit PRIVATE blit_view blit_syntax blit_lsp blit_gpu blit_sqlite blit_lexbor blit_openexr SDL3::SDL3 ${LUA_LIBRARY})
 
 blit_static_runtime(blit)
 
@@ -469,6 +516,12 @@ if(BLIT_DEV)
   # The ELF reader and address to source, against addr2line (tests/drive/elf.py).
   add_executable(blit_elf_test tests/elf_test.cpp)
   target_link_libraries(blit_elf_test PRIVATE blit_core)
+  # OpenEXR files for the reader's tests, written by the vendored OpenEXRCore
+  # (tests/drive/images.py), and which SIMD OpenJPH chose here.
+  add_executable(blit_exr_fixture tests/exr_fixture.cpp)
+  target_link_libraries(blit_exr_fixture PRIVATE blit_openexr)
+  target_include_directories(blit_exr_fixture SYSTEM PRIVATE third_party/openexr/external/OpenJPH/src/core/openjph)
+  add_dependencies(blit blit_exr_fixture)
   # The fault report's tables, for what QEMU cannot make (tests/drive/faults.py).
   add_executable(blit_fault_test tests/fault_test.cpp)
   target_link_libraries(blit_fault_test PRIVATE blit_core)

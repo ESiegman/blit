@@ -18,6 +18,7 @@
 #include "projenv.hpp"
 #include "missing.hpp"
 #include "spell.hpp"
+#include "texdata.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
 #include "notify.hpp"
@@ -856,6 +857,30 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", cmake_dump(arg).c_str());
         } else if (verb == "projenvdump") {  // projenvdump:DIR, what the project DIR is in sets (waited for): NAME=value, " | " between
             std::fprintf(stderr, "%s\n", project_env_dump(arg).c_str());
+        } else if (verb == "texdump") {  // texdump:PATH[,X,Y]...: the file read as data (texdata.hpp): format, size, range, NaN and Inf, the finite values' sum, and at each X,Y its values and the display transform's colour
+            std::vector<std::string> parts;
+            for (size_t i = 0; i <= arg.size();) {
+                const size_t c = std::min(arg.find(',', i), arg.size());
+                parts.push_back(arg.substr(i, c - i));
+                i = c + 1;
+            }
+            std::string bytes, why;
+            TextureData t;
+            if (!fs_read(parts[0], &bytes, 512u << 20)) std::fprintf(stderr, "tex cannot read %s\n", parts[0].c_str());
+            else if (!texture_read(parts[0], bytes, &t, &why)) std::fprintf(stderr, "tex not read: %s\n", why.c_str());
+            else {
+                double sum = 0;
+                for (const float v : t.px)
+                    if (std::isfinite(v)) sum += static_cast<double>(v);
+                std::fprintf(stderr, "tex %s %dx%dx%d lo %.9g hi %.9g nans %llu infs %llu sum %.17g\n", t.format.c_str(), t.w, t.h, t.channels, static_cast<double>(t.lo),
+                             static_cast<double>(t.hi), static_cast<unsigned long long>(t.nans), static_cast<unsigned long long>(t.infs), sum);
+                for (size_t i = 1; i + 1 < parts.size(); i += 2) {
+                    const int x = std::atoi(parts[i].c_str()), y = std::atoi(parts[i + 1].c_str());
+                    std::vector<u8> rgba;
+                    texture_transform(t, TextureView{}, x, y, 1, 1, 1, &rgba);
+                    std::fprintf(stderr, "tex at %s  rgba %d,%d,%d,%d\n", texture_value(t, x, y).c_str(), rgba[0], rgba[1], rgba[2], rgba[3]);
+                }
+            }
         } else if (verb == "popupsdump") {  // how many boxes (completion, hover, signature, problems) the last frame drew
             std::fprintf(stderr, "popups %u\n", lsp_popups_open());
         } else if (verb == "cpuquiet") {  // cpuquiet:MS, the CPU time every thread took while the main one slept MS ms: "quiet" under a quarter of it
