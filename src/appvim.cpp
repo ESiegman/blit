@@ -119,6 +119,13 @@ const IndentRules* indent_rules(const std::string& lang) {
 }  // namespace
 
 struct App::VimUi {
+    // Carets without 'follow': the command being typed at the primary, Vim
+    // as it was before it, the text's revision then, and the undo group
+    // open over it (and in which file).
+    std::vector<VimKey> mc_keys;
+    std::optional<Vim> mc_before;
+    u64 mc_revision = 0;
+    Editor* mc_group = nullptr;
     // The line at the bottom, and what it was drawn from.
     TextBox line;
     std::string status, right;
@@ -193,6 +200,12 @@ void App::vim_attach() {
     if (!cfg_.modal || !font_) return;
     Doc& d = *pane_->doc;
     if (vim_doc_ != d.id || vim_pane_ != pane_->id) {
+        if (VimUi& u = *vimui_; u.mc_group) {  // (a command at the primary left half typed: its undo step closed where it was open)
+            if (Doc* old = find_doc(vim_doc_); old && &old->ed == u.mc_group) old->ed.end_group();
+            u.mc_group = nullptr;
+            u.mc_keys.clear();
+            u.mc_before.reset();
+        }
         if (Doc* old = find_doc(vim_doc_); old && old != &d) {
             vim_.suspend(old->ed);
             old->ed.watch = nullptr;
@@ -340,11 +353,52 @@ bool App::vim_key(const SDL_KeyboardEvent& k) {
 // played.
 u32 App::vim_feed(const VimKey& v) {
     Editor& ed = pane_->doc->ed;
+    VimUi& u = *vimui_;
     const bool fresh = !vim_.pending() && vim_.showcmd().empty() && !vim_.awaiting_char();
     const bool normal = vim_.mode() == Vim::kNormal;
+    const bool typing = vim_.mode() == Vim::kInsert || vim_.mode() == Vim::kReplace;
     const bool once = !ed.multi() || vim_.mode() == Vim::kCommand ||
                       (fresh && normal && !v.kind && ((v.ch == 'u' && !v.ctrl) || (v.ch == 'r' && v.ctrl) || v.ch == 'q' || v.ch == '@' || v.ch == ':' || v.ch == '/' || v.ch == '?'));
-    if (once) return vim_.feed(ed, v);
+    std::vector<Vim::CaretOp> ops;
+    auto finish = [&](u32 r) {
+        for (Vim::CaretOp& op : vim_.take_caret_ops()) ops.push_back(std::move(op));
+        vim_.apply_carets(ed, ops);
+        return r;
+    };
+    if (once && u.mc_keys.empty()) return finish(vim_.feed(ed, v));
+    if (!vim_.follow && !typing && vim_.mode() != Vim::kCommand) {
+        // Without 'follow': the keys go to the primary alone, and a command
+        // that changed the text (or went on into Insert mode) is done again
+        // at each of the other carets, Vim as it was before it there, all
+        // one step to undo.
+        if (u.mc_keys.empty()) {
+            u.mc_before = vim_;
+            u.mc_revision = ed.revision();
+            ed.begin_group(ed.cursor());
+            u.mc_group = &ed;
+        }
+        u.mc_keys.push_back(v);
+        const u32 r = vim_.feed(ed, v);
+        for (Vim::CaretOp& op : vim_.take_caret_ops()) ops.push_back(std::move(op));
+        const bool now_typing = vim_.mode() == Vim::kInsert || vim_.mode() == Vim::kReplace;
+        if (!vim_.idle() && !now_typing && vim_.mode() != Vim::kCommand) return finish(r);
+        if ((ed.revision() != u.mc_revision || now_typing) && ops.empty()) {
+            const Vim after = vim_;
+            ed.each_other_caret([&] {
+                vim_ = *u.mc_before;
+                for (const VimKey& k : u.mc_keys) vim_.feed(ed, k);
+                Editor::Caret c = ed.caret();
+                c.anchor = c.cursor;
+                ed.set_caret(c);
+            });
+            vim_ = after;
+        }
+        u.mc_keys.clear();
+        u.mc_before.reset();
+        if (u.mc_group == &ed) ed.end_group();
+        u.mc_group = nullptr;
+        return finish(r);
+    }
     const Vim before = vim_;
     Vim after = vim_;
     u32 r = 0;
@@ -352,6 +406,7 @@ u32 App::vim_feed(const VimKey& v) {
         vim_ = before;
         if (vim_.visual()) vim_.set_visual_start(ed.anchor());
         r |= vim_.feed(ed, v);
+        for (Vim::CaretOp& op : vim_.take_caret_ops()) ops.push_back(std::move(op));
         // (The caret keeps where its Visual mode began as its anchor; out of it, none.)
         Editor::Caret c = ed.caret();
         c.anchor = vim_.visual() ? vim_.visual_start() : c.cursor;
@@ -360,7 +415,7 @@ u32 App::vim_feed(const VimKey& v) {
     });
     vim_ = after;
     if (vim_.visual()) vim_.set_visual_start(ed.anchor());
-    return r;
+    return finish(r);
 }
 
 // Typed text: in Insert mode it goes into the document, elsewhere each

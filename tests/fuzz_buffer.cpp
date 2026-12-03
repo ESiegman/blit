@@ -6238,7 +6238,6 @@ void vim_test() {
         {"|a a\na a", ":s/a/b/g<CR>j:&&<CR>", "b b\n|b b"},
         {"|abc", ":s/\\(/x/<CR>", "|abc"},
         {"|ab\nab\nab", ":%s/b\\n/-/<CR>", "|a-a-ab"},
-        {"|1\n1\n1", "qa<C-a>jqQ", "2\n2\n|1"},
         {"|ab", "ylgp", "aa|b"},
         {"|a\nb", "yygp", "a\na\n|b"},
         {"a\n|b", "yygP", "a\nb\n|b"},
@@ -6305,7 +6304,6 @@ void vim_test() {
         {"a\n|b\nc", "2]<Space>", "a\n|b\n\n\nc"},
         {"a\n|b", "]<Space>.", "a\n|b\n\n"},
         {"|1\n1\n1\n1", "qa<C-a>qjVj@a", "2\n2\n|2\n1"},
-        {"|1\n1\n1\n1", "qa<C-a>qjVjQ", "2\n2\n|2\n1"},
         {"|ab\ncd\nef", "qaAx<Esc>quggVG@a", "abx\ncdx\nef|x"},
         // <C-u> and <C-w> in Insert mode are an undo step of their own from there on (undone, the cursor goes back to where it was then, as in Neovim).
         {"|x", "ifoo <C-u>bar<Esc>u", "foo |x"},

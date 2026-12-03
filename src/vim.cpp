@@ -24,6 +24,7 @@ constexpr char kOpFormat = 2;        // the operator "gq": the language server f
 constexpr char kOpSurround = 3;      // "ys": what it goes over gets a pair of characters around it (typed next)
 constexpr char kOpSurroundLines = 4; // "yS": the same, the text on lines of its own between them, a level in
 constexpr char kOpExchange = 5;      // "cx": the first time marks the text, the second swaps the two
+constexpr char kOpPlace = 6;         // "zq": a cursor at each place a motion goes to, again and again
 constexpr u32 kBack = 8;             // the Backspace key, as a motion
 
 std::string_view trimmed(std::string_view s) {
@@ -1452,7 +1453,8 @@ void Vim::edited(u64 start, u64 old_end, u64 new_end) {
     for (auto& [key, at] : marks_)
         if (key >> 8 == buffer_id) fix(at);
     for (u64& at : jumps_) fix(at);
-    fix(prev_jump_), fix(last_change_), fix(last_insert_at_), fix(last_vstart_), fix(last_vend_);
+    fix(prev_jump_), fix(last_change_), fix(last_insert_at_), fix(last_vstart_), fix(last_vend_), fix(placed_);
+    for (u64& at : saved_carets_) fix(at);
     // The lines :g and :normal have still to visit: one whose line break
     // went (or whose start went with the end of the text) is gone.
     for (auto& list : line_marks_)
@@ -2014,6 +2016,26 @@ bool Vim::motion(Editor& ed, u32 c, bool ctrl, u32 count, bool counted, Motion* 
             }
             m.to = at;
             m.ok = at != cur;
+            break;
+        }
+        case kLB | 'C':
+        case kRB | 'C': {
+            // To the count-th next caret ("[C": before), round past the end;
+            // with none, the last carets' places (an exclusive motion).
+            std::vector<u64> at;
+            for (const Editor::Caret& k : ed.carets()) at.push_back(k.cursor);
+            if (at.empty()) at = saved_carets_;
+            if (placed_ != kNone) at.push_back(placed_);
+            std::ranges::sort(at);
+            std::erase(at, cur);
+            const bool back = (c & kLB) != 0;
+            u64 to = cur;
+            for (u32 i = 0; i < count && !at.empty() && ed.on_primary(); ++i) {
+                auto it = back ? std::ranges::lower_bound(at, to) : std::ranges::upper_bound(at, to);
+                to = back ? (it == at.begin() ? at.back() : *std::prev(it)) : (it == at.end() ? at.front() : *it);
+            }
+            m.to = std::min(to, ed.buf.size());
+            m.ok = to != cur || !ed.on_primary();
             break;
         }
         case kLB | 'm':
@@ -2894,6 +2916,102 @@ void Vim::exchange(Editor& ed, u64 lo, u64 hi) {
     changing_ = true;
 }
 
+// ---- multiple cursors
+
+// zq{motion}: from the cursor (or the start of what was selected) the
+// motion again and again, a cursor at each place it stops, until it stops
+// going on, comes round to one it found, or leaves the range.
+void Vim::place_by_motion(Editor& ed, u32 c, bool ctrl, u32 count, bool counted) {
+    const u64 cur = ed.cursor(), size = ed.buf.size();
+    const bool limited = place_lo_ != kNone;
+    const u64 lo = limited ? place_lo_ : 0, hi = limited ? place_hi_ : size;
+    const bool search = !ctrl && (c == 'n' || c == 'N' || c == '*' || c == '#');
+    const bool finds = !ctrl && (c == 'f' || c == 't' || c == 'F' || c == 'T' || c == ';' || c == ',');
+    std::vector<u64> at;
+    u64 pos = limited ? lo : cur;
+    // (The start of the range, or of the text, is a place too, unless the motion looks for a character.)
+    if ((limited || cur == 0) && !finds && !search) at.push_back(pos);
+    const u32 want = want_col_;
+    for (u32 guard = 0; guard < 100000; ++guard) {
+        ed.move_to(pos, false);
+        Motion m;
+        if (!motion(ed, c, ctrl, count, counted, &m) || !m.ok) break;
+        const u64 to = m.to;
+        if (to == pos || (!search && to < pos) || to >= std::max(hi, lo + 1) || to < lo) break;
+        if (std::ranges::find(at, to) != at.end()) break;
+        at.push_back(to);
+        pos = to;
+    }
+    want_col_ = want;
+    ed.move_to(cur, false);
+    place_lo_ = place_hi_ = kNone;
+    if (!at.empty()) say(std::to_string(at.size()) + (at.size() == 1 ? " cursor" : " cursors"));
+    caret_op(ed, {CaretOp::kAdd, 0, 0, std::move(at)});
+}
+
+void Vim::apply_carets(Editor& ed, const std::vector<CaretOp>& ops) {
+    for (const CaretOp& op : ops) {
+        switch (op.kind) {
+            case CaretOp::kToggle: {
+                const u64 at = std::min(op.at, ed.buf.size());
+                if (op.n != 1 && ed.remove_caret_at(at)) {
+                } else if (op.n != 1 && placed_ == at) {
+                    placed_ = kNone;
+                } else if (op.n != 2) {
+                    if (at == ed.cursor()) placed_ = at;
+                    else ed.add_caret({at, at, ~0u});
+                }
+                follow = false;
+                break;
+            }
+            case CaretOp::kAdd: {
+                std::vector<Editor::Caret> cs;
+                for (const u64 at : op.list)
+                    if (at != ed.cursor() && at <= ed.buf.size()) cs.push_back({at, at, ~0u});
+                ed.add_carets(cs);
+                break;
+            }
+            case CaretOp::kClear: end_carets(ed); break;
+            case CaretOp::kRestore: {
+                if (ed.multi() || saved_carets_.empty()) break;
+                std::vector<Editor::Caret> cs;
+                for (size_t i = 1; i < saved_carets_.size(); ++i) cs.push_back({std::min(saved_carets_[i], ed.buf.size()), std::min(saved_carets_[i], ed.buf.size()), ~0u});
+                go(ed, std::min(saved_carets_[0], ed.buf.size()));
+                ed.add_carets(cs);
+                break;
+            }
+            case CaretOp::kCounter: {
+                // (From the last to the first, so that each number goes in where its caret is.)
+                const std::vector<Editor::Caret> all = ed.all_carets();
+                ed.begin_group();
+                for (size_t i = all.size(); i-- > 0;) {
+                    const u64 at = std::min(all[i].cursor, all[i].anchor);
+                    ed.replace(at, at, std::to_string(op.n + static_cast<i64>(i)));
+                }
+                ed.end_group();
+                break;
+            }
+            case CaretOp::kFollow: follow = op.n == 1 ? true : op.n == 2 ? false : !follow; break;
+        }
+    }
+    // A cursor placed where the primary was: one of its own once the primary has moved.
+    if (placed_ != kNone && placed_ != ed.cursor()) {
+        ed.add_caret({std::min(placed_, ed.buf.size()), std::min(placed_, ed.buf.size()), ~0u});
+        placed_ = kNone;
+    }
+}
+
+void Vim::end_carets(Editor& ed) {
+    if (ed.multi() || placed_ != kNone) {
+        saved_carets_.assign(1, ed.cursor());
+        for (const Editor::Caret& c : ed.carets()) saved_carets_.push_back(c.cursor);
+        if (placed_ != kNone) saved_carets_.push_back(placed_);
+    }
+    ed.clear_carets();
+    placed_ = kNone;
+    follow = true;
+}
+
 // ---------------------------------------------------------------- operators
 
 // Does an operator to the bytes [lo, hi). Linewise: they are whole lines.
@@ -2902,6 +3020,7 @@ void Vim::operate(Editor& ed, char op, u64 lo, u64 hi, bool linewise) {
     if (hi < lo) std::swap(lo, hi);
     const u64 size = ed.buf.size();
     hi = std::min(hi, size);
+    if (op == kOpPlace) return;  // (zq with a text object: not a motion to go on with)
     if (op != 'y' && refuse()) return;
     if (op == kOpSurround || op == kOpSurroundLines) {
         surround_.waiting = true;
@@ -4055,6 +4174,10 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
                 return apply(m);
             }
             case kMacroStart:
+                if (c == '=') {  // q=: 'follow' on or off ("1q=" on, "2q=" off)
+                    caret_op(ed, {CaretOp::kFollow, 0, counted_ ? static_cast<i64>(count_) : 0, {}});
+                    return done();
+                }
                 if (c < 128 && std::isalnum(static_cast<int>(c))) {
                     macro_into_ = lower(static_cast<char>(c));
                     macro_append_ = c >= 'A' && c <= 'Z';  // "qA": on the end of what "qa" recorded
@@ -4146,6 +4269,16 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
                     if (c == 'Z') requests_.push_back({VimRequest::kSave, {}, 0, false, true});
                     else if (c == 'Q') requests_.push_back({VimRequest::kClose, {}, 0, true, false});
                     return done();
+                }
+                if (c == 'q') {  // zq{motion}: a cursor at each place the motion goes to (in Visual mode, within what is selected)
+                    place_lo_ = place_hi_ = kNone;
+                    if (visual()) {
+                        visual_range(ed, &place_lo_, &place_hi_);
+                        leave_visual(ed);
+                        go(ed, cur);
+                    }
+                    op_ = kOpPlace;
+                    return kHandled;
                 }
                 const i64 here = static_cast<i64>(line), rows = static_cast<i64>(view_rows);
                 if (c == 'z' || c == '.') requests_.push_back({VimRequest::kScroll, {}, std::max<i64>(0, here - rows / 2)});
@@ -4308,6 +4441,10 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
         return done();
     }
 
+    if (op_ == kOpPlace) {
+        place_by_motion(ed, c, ctrl, times, counted);
+        return done();
+    }
     // Motions.
     Motion m;
     repeat_find_ = (c == ';' || c == ',') && !found_now;
@@ -4468,6 +4605,7 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
             case 'l':
                 highlight_on_ = false;
                 requests_.push_back({VimRequest::kNoHighlight, {}});
+                caret_op(ed, {CaretOp::kClear, 0, 0, {}});  // (and the carets go, Neovim's)
                 return done();
             case ']':
                 remember_jump(ed, cur);
@@ -4476,6 +4614,13 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
             case 't': requests_.push_back({VimRequest::kBack, {}}); return done();  // back from where <C-]> went
             case '^':
             case '6': requests_.push_back({VimRequest::kAlternate, {}, counted ? static_cast<i64>(times) : 0}); return done();  // the file shown here before
+            case kG | 'a':  // g CTRL-A with carets: a number at each, counting up from 1 (or the count)
+                if (ed.multi() || !ed.on_primary()) {
+                    caret_op(ed, {CaretOp::kCounter, 0, counted ? static_cast<i64>(times) : 1, {}});
+                    changing_ = true;
+                    return done();
+                }
+                [[fallthrough]];
             case 'a':
             case 'x': {
                 // The number under or after the cursor, up or down by the count:
@@ -4505,7 +4650,7 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
                     i = to;
                 }
                 if (!base) return done();
-                const long long by = (c == 'a' ? 1 : -1) * static_cast<long long>(times);
+                const long long by = ((c & 0xFF) == 'a' ? 1 : -1) * static_cast<long long>(times);
                 const std::string old = text.substr(digits, b - digits);
                 std::string out;
                 if (base == 10) {
@@ -4590,9 +4735,18 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
             case 'u': return on_selection('u');
             case 'U': return on_selection('U');
             case 'r': await_ = kReplaceChar; return kHandled;
-            case 'Q':
-                if (mode_ == kVisualLine) return play_on_lines(macro_rec_);
-                break;
+            case 'Q': {  // a cursor on each line selected, in the cursor's column; 'follow' on
+                const u64 l0 = ed.buf.line_of(lo), l1 = hi > lo ? ed.buf.line_of(hi - 1) : l0;
+                const u32 col = ed.col_between(ed.buf.line_start(line), cur);
+                std::vector<u64> at;
+                for (u64 l = l0; l <= l1; ++l)
+                    if (l != line) at.push_back(std::min(ed.off_at(l, col), line_last(ed, l)));
+                leave_visual(ed);
+                go(ed, cur);
+                caret_op(ed, {CaretOp::kAdd, 0, 0, std::move(at)});
+                caret_op(ed, {CaretOp::kFollow, 0, 1, {}});
+                return done();
+            }
             case 'J':
             case kG | 'J': {
                 const u64 l0 = ed.buf.line_of(lo), l1 = hi > lo ? ed.buf.line_of(hi - 1) : l0;
@@ -4895,7 +5049,12 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
             await_ = kMacroStart;
             return kHandled;
         case '@': await_ = kMacroPlay; return kHandled;
-        case 'Q': return play(macro_rec_, times);  // the macro recorded last
+        case 'Q':  // a cursor here, or none ("1Q" only adds, "2Q" only takes away)
+            caret_op(ed, {CaretOp::kToggle, cur, counted ? static_cast<i64>(count_) : 0, {}});
+            return done();
+        case kG | 'Q':  // the last carets back, and the primary where it was
+            caret_op(ed, {CaretOp::kRestore, 0, 0, {}});
+            return done();
         case 'm': await_ = kMarkSet; return kHandled;
         case ':':
         case '/':

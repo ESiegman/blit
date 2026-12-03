@@ -153,8 +153,11 @@ public:
     // q, @, and Ctrl-R or Ctrl-V in Insert mode): no mapping applies to it.
     bool awaiting_char() const {
         return await_ == kFindChar || await_ == kReplaceChar || await_ == kRegisterName || await_ == kMarkSet || await_ == kMarkJump || await_ == kMacroStart ||
-               await_ == kMacroPlay || await_ == kInsertRegister || await_ == kInsertLiteral;
+               await_ == kMacroPlay || await_ == kInsertRegister || await_ == kInsertLiteral || await_ == kSurroundAdd || await_ == kSurroundName ||
+               await_ == kSurroundDelete || await_ == kSurroundChange || await_ == kSurroundChangeTo;
     }
+    // Normal mode with no command begun.
+    bool idle() const { return mode_ == kNormal && !op_ && !counted_ && !reg_ && await_ == kNothing; }
     // Runs a command line, as typed after ":" (for scripts).
     void ex(Editor& ed, std::string_view line) { run_command(ed, std::string(line)); }
     std::vector<VimRequest> take() { return std::exchange(requests_, {}); }
@@ -305,6 +308,27 @@ public:
         u64 line0 = 0, line1 = 0;
         bool all = false;
     };
+    // Multiple cursors, Neovim's way (Q, zq, {Visual}Q, q=, CTRL-L, gQ,
+    // g CTRL-A, ]C [C). What a command asks of the carets is kept until
+    // the application has run the command at each caret it runs it at,
+    // and then done once (apply_carets()).
+    struct CaretOp {
+        enum Kind : u8 { kToggle, kAdd, kClear, kRestore, kCounter, kFollow } kind = kToggle;
+        u64 at = 0;
+        i64 n = 0;
+        std::vector<u64> list;
+    };
+    std::vector<CaretOp> take_caret_ops() { return std::exchange(caret_ops_, {}); }
+    void apply_carets(Editor& ed, const std::vector<CaretOp>& ops);
+    // The carets ended (Esc, CTRL-L): where they were kept for gQ and ]C.
+    void end_carets(Editor& ed);
+    // 'follow' (q=): every key at every caret, motions too. Off (after Q),
+    // keys move the primary alone and what a command changes is changed
+    // again at each of the others.
+    bool follow = true;
+    // A cursor Q placed where the primary still is (it becomes a caret of
+    // its own when the primary moves away), or kNone.
+    u64 placed() const { return placed_; }
     // The text cx marked, waiting for the second (shown lit).
     bool exchange_marked(u64* lo, u64* hi) const {
         *lo = exchange_.lo, *hi = exchange_.hi;
@@ -341,6 +365,7 @@ private:
     bool surround_find(Editor& ed, u32 ch, u32 count, u64* olo, u64* ohi, u64* clo, u64* chi);
     void surround_change(Editor& ed, u32 ch, bool to_new);
     void exchange(Editor& ed, u64 lo, u64 hi);
+    void place_by_motion(Editor& ed, u32 c, bool ctrl, u32 count, bool counted);
     bool scope_object(Editor& ed, const Scope& s, bool around, u64* lo, u64* hi, bool* linewise);
     bool argument_object(Editor& ed, bool around, u32 count, u64* lo, u64* hi);
     void operate_lines(Editor& ed, char op, u64 line0, u64 line1, bool keep_column = false);
@@ -540,6 +565,13 @@ private:
         bool set = false;
         u64 lo = 0, hi = 0;
     } exchange_;
+    std::vector<CaretOp> caret_ops_;
+    u64 placed_ = ~0ull;
+    std::vector<u64> saved_carets_;  // the last carets' places, the primary's first (gQ, ]C)
+    u64 place_lo_ = ~0ull, place_hi_ = ~0ull;  // zq in Visual mode: the range it places in
+    void caret_op(const Editor& ed, CaretOp op) {
+        if (ed.on_primary()) caret_ops_.push_back(std::move(op));
+    }
     std::vector<std::pair<u64, u64>> node_history_;  // what each "an" in Visual mode grew from ("in" goes back)
 };
 

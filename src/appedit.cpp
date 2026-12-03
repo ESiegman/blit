@@ -303,9 +303,17 @@ void App::closer_out(u64 line) { indent_closer(*vim_.indent_rules, pane_->doc->e
 void App::caret_marks(FrameDesc& fd) {
     if (focus_view_ >= fd.view_count) return;
     const Editor& ed = pane_->doc->ed;
-    if (!ed.multi()) return;
+    const u64 placed = cfg_.modal ? vim_.placed() : ~0ull;  // (a cursor Q put where the primary still is)
+    if (!ed.multi() && placed == ~0ull) return;
     GridSpec& g = fd.views[focus_view_].grid;
     caret_decos_.assign(g.decos.begin(), g.decos.end());
+    if (placed != ~0ull && placed <= ed.buf.size()) {
+        const u64 line = ed.buf.line_of(placed);
+        if (line >= g.top_line && line < g.bottom()) {
+            const u32 col = ed.col_between(ed.buf.line_start(line), placed);
+            caret_decos_.push_back({line, col, col + 1, kDecoCaret});
+        }
+    }
     const Buffer& b = ed.buf;
     const bool visual = cfg_.modal && vim_.visual();
     for (const Editor::Caret& c : ed.carets()) {

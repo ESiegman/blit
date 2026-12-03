@@ -377,3 +377,32 @@ def test_surround_and_exchange(t):
     t.check("and Enter puts it in", run(t, "frame;text:ysiwtdiv;key:Return;vimdump"), "NORMAL |  | 1:1 | <div>hello</div> world")
     t.check("cs changes them, ds takes them away", run(t, "frame;text:ysiw);text:cs)];text:ds];vimdump"), "NORMAL |  | 1:1 | hello world")
     t.check("cx and cx: the words change places", run(t, "frame;text:cxiw;text:w;text:cxiw;vimdump"), "NORMAL |  | 1:7 | world hello")
+
+
+def test_multiple_cursors_neovims_way(t):
+    """Q places a cursor and the primary goes on alone ('follow' off): a
+    change is made at each; {Visual}Q a cursor a line, following; zq a
+    cursor at each place a motion goes; g CTRL-A numbers them; CTRL-L ends
+    them and gQ brings them back."""
+    setup(t)
+    t.write("m.txt", "aaa\nbbb\nccc\n")
+    def go(script):
+        return t.once("frame;" + script + ";caretdump", t.path("m.txt"), size="1200x700")[-1]
+    def text(script):
+        t.once("frame;" + script + ";text::w;key:Return", t.path("m.txt"), size="1200x700")
+        with open(t.path("m.txt")) as f:
+            body = f.read()
+        t.write("m.txt", "aaa\nbbb\nccc\n")
+        return body
+    t.check("Q, j, Q, j: two cursors left behind, the primary below", go("text:Q;text:j;text:Q;text:j"), "1:1 2:1 *3:1")
+    t.check("]C to the next cursor, round", go("text:Q;text:j;text:Q;text:j;text:]C"), "1:1 *1:1 2:1")  # (the primary on the first, which Q there would take away)
+    t.check("zqw: a cursor at each word", go("text:zqw"), "*1:1 2:1 3:1")
+    t.check("and x deletes at all three", text("text:Q;text:j;text:Q;text:j;text:x"), "aa\nbb\ncc\n")
+    t.check("undone at once", text("text:Q;text:j;text:Q;text:j;text:x;text:u"), "aaa\nbbb\nccc\n")
+    t.check("cw, typed, Esc: at each", text("text:Q;text:j;text:Q;text:j;text:cw;text:x;key:Escape"), "x\nx\nx\n")
+    t.check("2Q takes one away", text("text:Q;text:j;text:Q;text:k;text:2Q;text:j;text:x"), "aaa\nbb\nccc\n")
+    t.check("Visual Q: a cursor a line, and keys follow", text("text:V;text:j;text:j;text:Q;text:A;text:!;key:Escape"), "aaa!\nbbb!\nccc!\n")
+    t.check("g CTRL-A: numbers counting up", text("text:V;text:j;text:j;text:Q;text:g;key:ctrl+A"), "1aaa\n2bbb\n3ccc\n")
+    t.check("zqj: each line from here", text("text:zqj;text:I;text:-;key:Escape"), "-aaa\n-bbb\n-ccc\n")
+    t.check("CTRL-L ends them", text("text:zqj;key:ctrl+L;text:x"), "aa\nbbb\nccc\n")
+    t.check("gQ brings them back", text("text:zqj;key:ctrl+L;text:gQ;text:x"), "aa\nbb\ncc\n")

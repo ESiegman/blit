@@ -2299,8 +2299,9 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (tabs_key(k)) return;   // a new tab, another tab, this tab closed
     if (k.key == SDLK_ESCAPE && snippet_) snippet_end();  // (Esc ends a snippet, and does what it does)
     // Esc with more carets than one leaves the primary alone (with Vim, in Normal mode).
-    if (k.key == SDLK_ESCAPE && pane_->doc->ed.multi() && (!cfg_.modal || (vim_.mode() == Vim::kNormal && !vim_.pending() && vim_.showcmd().empty()))) {
-        pane_->doc->ed.clear_carets();
+    if (k.key == SDLK_ESCAPE && (pane_->doc->ed.multi() || (cfg_.modal && vim_.placed() != ~0ull)) && (!cfg_.modal || (vim_.mode() == Vim::kNormal && !vim_.pending() && vim_.showcmd().empty()))) {
+        if (cfg_.modal) vim_.end_carets(pane_->doc->ed);  // (kept for gQ and ]C)
+        else pane_->doc->ed.clear_carets();
         dirty_ = true;
         return;
     }
