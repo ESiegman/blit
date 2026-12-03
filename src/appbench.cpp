@@ -1566,6 +1566,15 @@ void App::run_script(const char* script) {
                 out += "\n" + std::string(l == at ? "> " : "  ") + text;
             }
             std::fprintf(stderr, "%s\n", out.c_str());
+        } else if (verb == "resultsdump") {  // the tab in front's title, then its lines joined by "|" (the cursor's marked >), and "editing" if it is edited in place
+            const Editor& ed = pane_->doc->ed;
+            const u64 at = ed.buf.line_of(ed.cursor());
+            std::string out = pane_->doc->title + (pane_->doc->read_only ? "" : " editing") + ":";
+            for (u64 l = 0; l < ed.buf.line_count(); ++l) {
+                const u64 b = ed.buf.line_start(l);
+                out += (l ? "|" : " ") + std::string(l == at ? ">" : "") + ed.buf.text(b, ed.line_end(l) - b);
+            }
+            std::fprintf(stderr, "%s\n", out.c_str());
         } else if (verb == "newproject") {  // the start screen's New project tab
             project_page(true);
         } else if (verb == "project") {  // project:key=value (kind, name, where, git, or a field of the kind's)

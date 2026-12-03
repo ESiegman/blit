@@ -905,6 +905,7 @@ void App::open_setting(const std::string& key) {
 }
 
 bool App::save() {
+    if (pane_->doc->results && !pane_->doc->read_only) return results_save(*pane_->doc);  // a results tab edited in place: its lines to their files (appresults.cpp)
     if (pane_->doc->read_only) return false;  // a diff is not a file
     if (pane_->doc->ed.path.empty()) {  // a new file: a name for it is asked for (appfind.cpp), and it is saved when there is one
         find_open(kFindSave);
@@ -2210,6 +2211,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (plots_key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (report_key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
         if (ci_key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
+        if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
         if (pr_tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
         if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
         if (schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys

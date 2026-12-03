@@ -234,6 +234,7 @@ struct Doc {
     std::shared_ptr<struct DocsTab> docs;  // the Docs tab's: its pages (appdocs.cpp)
     std::shared_ptr<struct CiTab> ci;      // a CI run's tab: its jobs, by line (appci.cpp)
     std::shared_ptr<struct PrTab> prtab;   // a pull request's tab: what each line is (apppr.cpp)
+    std::shared_ptr<struct ResultsTab> results;  // a results tab's: its hits, and what each line is (appresults.cpp)
     std::shared_ptr<AsmTab> asmv;    // a file's assembly's tab (appasm.cpp)
     std::shared_ptr<NotebookTab> nb;  // a notebook's: what it was, its outputs (appnotebook.cpp)
     std::shared_ptr<SettingsView> settings;  // the settings screen's: its settings, a line each (appsettings.cpp)
@@ -873,6 +874,34 @@ private:
     void ci_rerun(bool cancel);
     std::map<i64, u64> ci_tabs_;            // (each run's tab, by its id)
     std::map<std::string, u64> ci_logs_;    // (each job's log's tab, by its title)
+    // Results tabs (appresults.cpp): Search in files' hits, references, a
+    // call hierarchy or the problems, as a tab of the lines they are on, a
+    // line of the file on each side; ] and [ go through them, Enter goes to
+    // one, dd drops one; a search's replace takes those left; and edited in
+    // place, the lines are written back when it is saved.
+    struct ResultHit {
+        std::string path;           // in full (here or on another machine)
+        u32 line = 0, col = 0, len = 0;  // from 0; len: the match's bytes (0: not known)
+        std::string text;           // the line as it was found ("": read from the file)
+        std::string label;          // said after it (a problem's message, a caller's name)
+        u8 severity = 0;            // a problem's: 1 an error, 2 a warning
+    };
+    struct ResultReplace {
+        Vim::Pattern pattern;
+        std::string with;
+        bool rules = false;
+    };
+    void results_open(int kind);  // 0 Search in files' hits, 1 the references, 2 the call hierarchy, 3 the problems
+    void results_show(const std::string& title, std::vector<ResultHit> hits, const ResultReplace* replace);
+    bool results_key(const SDL_KeyboardEvent& k);
+    void results_replace();       // a search's replace, in the hits left
+    void results_edit();          // edited in place, or read only again
+    bool results_save(Doc& d);    // its changed lines written to their files
+    bool find_results(std::vector<ResultHit>* out, std::string* what, ResultReplace* replace);  // (appfind.cpp) Search in files' hits on show, else the last
+    bool lsp_results(int kind, std::vector<ResultHit>* out, std::string* what);  // (applsp.cpp) the references, or the hierarchy on show
+    std::map<std::string, u64> results_tabs_;  // (each results tab, by its title)
+    void results_fill(Doc& d, i64 near_row);  // its text made again from the hits left, the cursor on the hit nearest that row
+    bool results_lines(const std::string& path, std::vector<std::string>* lines);  // a file's lines: its tab's, else as on disk
     void pr_list();
     void pr_menu(i64 n);
     void pr_checkout(i64 n);

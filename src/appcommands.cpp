@@ -247,6 +247,13 @@ void App::commands_create() {
     // (Or of the references found, while their list is the last one made.)
     own("Go to the next hit of Search in files", {key(SDLK_F4)}, [this] { if (!lsp_step(1)) find_step(1); });
     own("Go to the previous hit of Search in files", {key(SDLK_F4, kS)}, [this] { if (!lsp_step(-1)) find_step(-1); });
+    // Results as a tab (appresults.cpp): ] [ Enter and dd there; a search's replace in the hits left; the lines edited in place.
+    own("Open Search in files' hits as a tab", {}, [this] { results_open(0); });
+    own("Open the references as a tab", {}, [this] { results_open(1); });
+    own("Open the call hierarchy as a tab", {}, [this] { results_open(2); });
+    own("Open the problems as a tab", {}, [this] { results_open(3); });
+    own("Replace in the hits left", {}, [this] { results_replace(); });
+    own("Edit the results in place", {}, [this] { results_edit(); });
     // Editing.
     sent("Undo", {key(SDLK_Z, kP)});
     sent("Redo", {key(SDLK_Z, kP | kS), key(SDLK_Y, kP)});

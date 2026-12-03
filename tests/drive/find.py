@@ -20,7 +20,6 @@ def fresh(t):
         os.makedirs(os.path.join(w, d))
     t.write("work/src/main.cpp", "alpha line\nthe needle is here\nomega\n")
     t.write("work/src/helper.hpp", "int helper();\n// another Needle, with a capital\n")
-    t.write("work/src/deep/inner.txt", "deep down\n    indented needle line\n")
     t.write("work/docs/notes.md", "notes about things\n")
     t.write("work/build/out.txt", "needle in a built file\n")
     t.write("work/node_modules/x/index.js", "needle in a module\n")
@@ -326,3 +325,71 @@ def test_search_everywhere(t):
     t.check("the template's line of it, a comment, made a setting", run(t, "key:cmd+K;text:tab width;key:Return;text:8;vimdump", init=tmpl), "NORMAL |  | 3:30 | blit.opt.editor.tab_width = 8   -- columns")
     # (Not "modal": elsewhere than macOS, Move the lines down's Alt+Down has its letters.)
     t.check("the line that sets it", run(t, "key:cmd+K;text:editor.modal;key:Return;text:true;vimdump", init=tmpl), 'NORMAL |  | 4:29 | blit.opt.editor.modal = true -- "x"')
+
+
+OPEN_HITS = "command:Open Search in files' hits as a tab"
+
+
+def test_results_as_a_tab(t):
+    # Search in files' hits as a tab: a heading for each file, the lines of
+    # its hits (numbered with ":") with a line on each side; ] and [ go
+    # through them, Enter goes to one, dd drops one; replace then takes only
+    # those left (resultsdump: the tab's lines, the cursor's >).
+    t.init(INIT)
+    w = t.path("work")
+    search = "key:cmd+shift+F;text:needle;findwait;"
+    t.check(
+        "the hits as a tab, the cursor on the first",
+        run(t, search + OPEN_HITS + ";resultsdump"),
+        "Search: needle: src/deep/inner.txt  (1 hit)|  1  deep down|>  2:     indented needle line||src/helper.hpp  (1 hit)|  1  int helper();|  2: // another Needle, with a capital||src/main.cpp  (1 hit)|  1  alpha line|  2: the needle is here|  3  omega",
+    )
+    got = run(t, search + OPEN_HITS + ";key:];key:];key:Return;vimdump")
+    t.check("] twice and Enter: the third, in its file, the cursor on the word", got.endswith("| 2:5 | the needle is here"), True)
+    got = run(t, search + OPEN_HITS + ";key:];key:];key:[;resultsdump")
+    t.check("[ the one before", ">  2: // another Needle" in got, True)
+    t.check(
+        "dd drops the hit, its file's heading with it",
+        run(t, search + OPEN_HITS + ";key:d;key:d;resultsdump"),
+        "Search: needle: src/helper.hpp  (1 hit)|  1  int helper();|>  2: // another Needle, with a capital||src/main.cpp  (1 hit)|  1  alpha line|  2: the needle is here|  3  omega",
+    )
+    t.check("dd on a heading: the file's", run(t, search + OPEN_HITS + ";vim:gg;key:d;key:d;key:d;key:d;resultsdump"), "Search: needle: src/main.cpp  (1 hit)|  1  alpha line|>  2: the needle is here|  3  omega")
+    got = run(t, search + "key:cmd+shift+H;text:pin;findwait;" + OPEN_HITS + ";key:d;key:d;command:Replace in the hits left;resultsdump")
+    got += " | %s | %s | %s" % (line(w + "/src/deep/inner.txt", 2), line(w + "/src/helper.hpp", 2), line(w + "/src/main.cpp", 2))
+    t.check(
+        "replace: only in the hits left, the tab showing what they are now",
+        got,
+        "Search: needle: src/helper.hpp  (1 hit)|  1  int helper();|>  2: // another pin, with a capital||src/main.cpp  (1 hit)|  1  alpha line|  2: the pin is here|  3  omega |     indented needle line | // another pin, with a capital | the pin is here",
+    )
+    t.check("asked first", run(t, search + "key:cmd+shift+H;text:pin;findwait;" + OPEN_HITS + ";command:Replace in the hits left;asked"), "Replace on the 3 lines left, in 3 files?")
+    t.check("nothing to replace with: said", "blit: These results have nothing to replace with" in " ".join(t.once("workdir:%s;frame;%s%s;command:Replace in the hits left;frame" % (fresh(t), search, OPEN_HITS), size="1400x800")), True)
+    # The problems as a tab: the message under its line.
+    fresh(t)
+    t.write("work/errs.txt", "%s/src/main.cpp:2:5: error: no needles here\n" % w)
+    got = last(t.once("workdir:%s;frame;problemsread:%s/errs.txt;buildwait;command:Open the problems as a tab;resultsdump" % (w, w), size="1400x800"))
+    t.check("the problems as a tab", got, "Problems: src/main.cpp  (1 hit)|  1  alpha line|>  2: the needle is here|     ↳ error: no needles here|  3  omega")
+
+
+def test_results_edited_in_place(t):
+    # "Edit the results in place": the lines changed there, and saved, are
+    # written to their files: one open in a tab changed there (one undo
+    # step) and saved; any other where it is.
+    t.init(INIT)
+    w = t.path("work")
+    edit = "key:cmd+shift+F;text:needle;findwait;" + OPEN_HITS + ";command:Edit the results in place;"
+    got = run(t, edit + "vim:/needle<CR>cwpin<Esc>;save;resultsdump")
+    t.check(
+        "a line changed and saved: written to its file",
+        got + " | " + line(w + "/src/deep/inner.txt", 2),
+        "Search: needle editing: src/deep/inner.txt  (1 hit)|  1  deep down|>  2:     indented pin line||src/helper.hpp  (1 hit)|  1  int helper();|  2: // another Needle, with a capital||src/main.cpp  (1 hit)|  1  alpha line|  2: the needle is here|  3  omega |     indented pin line",
+    )
+    got = run(t, "open:%s/src/main.cpp;%svim:11G/needle<CR>cwpin<Esc>2Gwcwbeep<Esc>;save;open:%s/src/main.cpp;vim:2G;vimdump" % (w, edit, w))
+    t.check("several files: each written, the open one in its tab, saved", (got.split(" | ")[-1], line(w + "/src/main.cpp", 2), line(w + "/src/deep/inner.txt", 1)), ("the pin is here", "the pin is here", "beep down"))
+    got = run(t, "open:%s/src/main.cpp;%svim:11G/needle<CR>cwpin<Esc>;save;open:%s/src/main.cpp;vim:u2G;vimdump" % (w, edit, w))
+    t.check("undone in its tab as one step", got.split(" | ")[-1], "the needle is here")
+    out = t.once("workdir:%s;frame;%svim:Goadded<Esc>;save;frame" % (fresh(t), edit), w + "/README.md", size="1400x800")
+    t.check("a line added: not written, said", any("Lines were added or taken out" in l for l in out), True)
+    out = t.once("workdir:%s;frame;%svim:ggAx<Esc>;save;frame" % (fresh(t), edit), w + "/README.md", size="1400x800")
+    t.check("a heading changed: not written, said", any("only the files' lines can be changed" in l for l in out), True)
+    out = t.once("workdir:%s;frame;%svim:/needle<CR>0x<Esc>;save;frame" % (fresh(t), edit), w + "/README.md", size="1400x800")
+    t.check("a line's number changed: not written, said", any("leave the numbers as they are" in l for l in out), True)
+    t.check("read only again: its keys back", run(t, edit + "command:Edit the results in place;key:d;key:d;resultsdump").startswith("Search: needle: src/helper.hpp"), True)
