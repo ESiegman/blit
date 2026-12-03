@@ -336,6 +336,21 @@ struct SplitNode {
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // where it was last placed
 };
 
+// A hit a results tab shows (appresults.cpp), and what a search's hits are
+// replaced with.
+struct ResultHit {
+    std::string path;                // in full (here or on another machine)
+    u32 line = 0, col = 0, len = 0;  // from 0; len: the match's bytes (0: not known)
+    std::string text;                // the line as it was found ("": read from the file)
+    std::string label;               // said under it (a problem's message, a caller's name)
+    u8 severity = 0;                 // a problem's: 1 an error, 2 a warning
+};
+struct ResultReplace {
+    Vim::Pattern pattern;
+    std::string with;
+    bool rules = false;
+};
+
 class App {
 public:
     App();
@@ -879,18 +894,6 @@ private:
     // line of the file on each side; ] and [ go through them, Enter goes to
     // one, dd drops one; a search's replace takes those left; and edited in
     // place, the lines are written back when it is saved.
-    struct ResultHit {
-        std::string path;           // in full (here or on another machine)
-        u32 line = 0, col = 0, len = 0;  // from 0; len: the match's bytes (0: not known)
-        std::string text;           // the line as it was found ("": read from the file)
-        std::string label;          // said after it (a problem's message, a caller's name)
-        u8 severity = 0;            // a problem's: 1 an error, 2 a warning
-    };
-    struct ResultReplace {
-        Vim::Pattern pattern;
-        std::string with;
-        bool rules = false;
-    };
     void results_open(int kind);  // 0 Search in files' hits, 1 the references, 2 the call hierarchy, 3 the problems
     void results_show(const std::string& title, std::vector<ResultHit> hits, const ResultReplace* replace);
     bool results_key(const SDL_KeyboardEvent& k);

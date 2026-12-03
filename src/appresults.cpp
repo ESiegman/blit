@@ -22,9 +22,9 @@ namespace blit {
 
 struct ResultsTab {
     std::string title;
-    std::vector<App::ResultHit> hits;  // those left, in the order found
+    std::vector<ResultHit> hits;  // those left, in the order found
     bool can_replace = false;
-    App::ResultReplace replace;
+    ResultReplace replace;
     bool editing = false;
     bool pending_d = false;  // (d typed: a second drops the hit)
     std::vector<std::string> files;  // in full, by their order in the tab
