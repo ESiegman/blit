@@ -7314,7 +7314,8 @@ void git_test(int seeds) {
                               "1 A. N... 000000 100644 100644 aaaa bbbb new.txt\0"
                               "2 R. N... 100644 100644 100644 aaaa bbbb R100 after.txt\0before.txt\0"
                               "u UU N... 100644 100644 100644 100644 aaaa bbbb cccc both.txt\0"
-                              "? notes.txt\0"s;
+                              "? notes.txt\0"
+                              "! build/\0! run.log\0"s;
         const GitStatus st = parse_status(z);
         check(st.repo && st.branch == "main" && st.upstream == "origin/main" && st.head == "01234567" && st.ahead == 2 && st.behind == 1,
               "status: the branch lines");
@@ -7324,6 +7325,7 @@ void git_test(int seeds) {
         check(st.entries[2].path == "after.txt" && st.entries[2].from == "before.txt" && st.entries[2].index == 'R', "status: a rename");
         check(st.entries[3].conflict && st.entries[3].path == "both.txt" && !st.entries[3].staged(), "status: a conflict");
         check(st.entries[4].path == "notes.txt" && st.entries[4].unstaged() && st.entries[4].index == '?', "status: an untracked file");
+        check(st.ignored.size() == 2 && st.ignored[0] == "build/" && st.ignored[1] == "run.log", "status: what is ignored, apart from the entries");
         const GitStatus fresh = parse_status("# branch.oid (initial)\0# branch.head master\0"s);
         check(fresh.head.empty() && fresh.branch == "master", "status: a repository with no commit yet");
         const GitStatus loose = parse_status("# branch.oid 0123456789abcdef0123456789abcdef01234567\0# branch.head (detached)\0"s);

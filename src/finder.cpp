@@ -127,16 +127,22 @@ bool read_file(const std::string& path, u64 max_bytes, std::string* into, bool t
     return ok;
 }
 
-// The places in a list of the files with these paths, in order. (One pass
-// over the list, comparing only the paths as long as one of these.)
-std::vector<u32> files_named(const FileIndex& ix, const std::vector<std::string>& paths) {
+// The places in a list of the files with these paths, in the order of the
+// list, and with each the boost given for its path (0 if none was). (One
+// pass over the list, comparing only the paths as long as one of these.)
+std::vector<u32> files_named(const FileIndex& ix, const std::vector<std::string>& paths, const std::vector<int>& boosts, std::vector<int>* boost_out) {
     std::vector<u32> out;
+    boost_out->clear();
     u64 lengths = 0;
     for (const std::string& p : paths) lengths |= 1ull << (p.size() & 63);
     for (size_t i = 0; i < ix.size() && out.size() < paths.size(); ++i) {
         const std::string_view p = ix.path(i);
         if (!((lengths >> (p.size() & 63)) & 1)) continue;
-        if (std::ranges::find(paths, p) != paths.end()) out.push_back(static_cast<u32>(i));
+        if (const auto it = std::ranges::find(paths, p); it != paths.end()) {
+            out.push_back(static_cast<u32>(i));
+            const size_t k = static_cast<size_t>(it - paths.begin());
+            boost_out->push_back(k < boosts.size() ? boosts[k] : 0);
+        }
     }
     return out;
 }
@@ -374,7 +380,7 @@ std::shared_ptr<FileIndex> Finder::walk(const std::string& root, const FinderOpt
 // ---------------------------------------------------------------- searching
 
 void Finder::rank_names(const FileIndex& ix, std::span<const FuzzyTerm> terms, FindResults* out, const std::atomic<u64>* epoch, u64 mine, const std::vector<u32>* among,
-                        std::vector<u32>* matched, std::span<const u32> preferred) {
+                        std::vector<u32>* matched, std::span<const u32> preferred, std::span<const int> boost) {
     out->hits.clear();
     out->matched = 0;
     if (matched) matched->clear();
@@ -390,10 +396,16 @@ void Finder::rank_names(const FileIndex& ix, std::span<const FuzzyTerm> terms, F
     };
     std::vector<Scored> all;
     const size_t looked = among ? among->size() : n;
+    // (A preferred file's boost, if it has one, is added to its score: how
+    // much it has been used lately, so that a file used often comes before
+    // one that matches a little better.)
+    const bool boosted = !boost.empty() && boost.size() == preferred.size();
     for (size_t k = 0; k < looked; ++k) {
         if ((k & 4095) == 0 && epoch && epoch->load(std::memory_order_relaxed) != mine) return;
         const u32 i = among ? (*among)[k] : static_cast<u32>(k);
-        const int s = fuzzy_path_score(terms, ix.path(i));
+        int s = fuzzy_path_score(terms, ix.path(i));
+        if (s >= 0 && boosted)
+            if (const auto it = std::ranges::lower_bound(preferred, i); it != preferred.end() && *it == i) s += boost[static_cast<size_t>(it - preferred.begin())];
         if (s >= 0) all.push_back({i, s});
     }
     out->matched = all.size();
@@ -535,18 +547,20 @@ void Finder::search_names(u64 serial, const std::string& typed, std::shared_ptr<
     // when they or the list change).
     if (ix && !terms.empty()) {
         std::vector<std::string> paths;
+        std::vector<int> boosts;
         bool again = false;
         {
             std::lock_guard lock(mu_);
             again = pref_done_ != pref_gen_ || pref_ix_ != ix;
             if (again) {
                 paths = pref_;
+                boosts = pref_boosts_;
                 pref_done_ = pref_gen_;
             }
         }
         if (again) {
             pref_ix_ = ix;
-            pref_files_ = files_named(*ix, paths);
+            pref_files_ = files_named(*ix, paths, boosts, &pref_file_boosts_);
         }
     }
     if (ix && !ix->error.empty()) {  // (another machine's that could not be listed: why)
@@ -555,7 +569,9 @@ void Finder::search_names(u64 serial, const std::string& typed, std::shared_ptr<
         return;
     }
     std::vector<u32> matched;
-    if (ix) rank_names(*ix, terms, r.get(), &search_epoch_, mine, b ? &b->files : nullptr, &matched, pref_ix_ == ix ? std::span<const u32>(pref_files_) : std::span<const u32>());
+    const bool pref = pref_ix_ == ix;
+    if (ix) rank_names(*ix, terms, r.get(), &search_epoch_, mine, b ? &b->files : nullptr, &matched, pref ? std::span<const u32>(pref_files_) : std::span<const u32>(),
+                       pref ? std::span<const int>(pref_file_boosts_) : std::span<const int>());
     if (search_epoch_.load() != mine) return;  // overtaken: its answer is no longer wanted
     if (ix && !terms.empty()) names_bases_.add({typed, ix, std::move(matched), 0});
     publish(std::move(r));
@@ -773,10 +789,11 @@ void Finder::set_options(FinderOptions o) {
     opt_ = std::move(o);
 }
 
-void Finder::set_preferred(std::vector<std::string> paths) {
+void Finder::set_preferred(std::vector<std::string> paths, std::vector<int> boosts) {
     std::lock_guard lock(mu_);
-    if (paths == pref_) return;  // (nothing to look for again)
+    if (paths == pref_ && boosts == pref_boosts_) return;  // (nothing to look for again)
     pref_ = std::move(paths);
+    pref_boosts_ = std::move(boosts);
     ++pref_gen_;
 }
 
