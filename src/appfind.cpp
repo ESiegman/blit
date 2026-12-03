@@ -675,13 +675,13 @@ void App::Find::list_near(App& a) {
     f.near.emplace_back();
     // (The open files by when each was last in front, the latest first; one
     // never counted, in the order of the tabs, after those.)
-    std::vector<std::pair<i64, std::string>> open;
+    std::vector<std::pair<std::pair<i64, u64>, std::string>> open;
     for (const std::unique_ptr<Pane>& p : a.panes_)
         for (const std::shared_ptr<Doc>& d : p->docs)
             if (d.get() != a.pane_->doc && !d->ed.path.empty() && d->title.empty()) {
                 std::string full = full_path(d->ed.path);
                 const auto use = a.uses_.find(full);
-                open.emplace_back(use == a.uses_.end() ? 0 : use->second.when, std::move(full));
+                open.emplace_back(use == a.uses_.end() ? std::pair<i64, u64>{} : std::pair{use->second.when, use->second.seq}, std::move(full));
             }
     std::ranges::stable_sort(open, [](const auto& x, const auto& y) { return x.first > y.first; });
     for (const auto& [when, full] : open) add(full);
@@ -761,10 +761,12 @@ void App::use_note() {
     const Doc& d = *pane_->doc;
     if (d.id == used_front_) return;
     used_front_ = d.id;
+    panel_front(d.ed.path.empty() || !d.title.empty() ? std::string() : full_path(d.ed.path));
     if (d.ed.path.empty() || !d.title.empty() || pane_->floating) return;
     FileUse& u = uses_[full_path(d.ed.path)];
     ++u.count;
     u.when = static_cast<i64>(std::time(nullptr));
+    u.seq = ++use_seq_;
     // (The 400 used most lately are kept.)
     if (uses_.size() > 400) {
         auto oldest = uses_.begin();

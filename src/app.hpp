@@ -928,6 +928,7 @@ private:
     std::string tree_marks_dump();  // (tests) the rows on show with their marks: git's letter, problems, a folder's dot, "~" before what .gitignore leaves out
     void panel_marks();   // what the tree marks, made again if git, the problems or the folder have changed
     void panel_reveal();  // the folders down to the file in front opened, as they are read
+    void panel_front(const std::string& full);  // another file has come to the front: shown in the tree
     void panel_type_ahead(std::string_view text);  // letters typed in the file tree: the next row whose name starts so
     std::unique_ptr<DirWatch> watch_;
     std::string watch_real_;
@@ -1067,9 +1068,10 @@ private:
     struct FileUse {
         u32 count = 0;
         i64 when = 0;
+        u64 seq = 0;  // (in this run: which came to the front later, within a second)
     };
     std::map<std::string, FileUse> uses_;
-    u64 used_front_ = 0;  // the document last counted as come to the front
+    u64 used_front_ = 0, use_seq_ = 0;  // the document last counted as come to the front
     void use_note();      // the file in front counted, if it has just come there
     static int use_boost(const FileUse& u, i64 now);  // how far up Go to file a use takes a file
     // Pinned files (appfind.cpp): up to four per project folder, on fixed

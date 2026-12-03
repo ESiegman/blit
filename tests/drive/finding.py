@@ -39,6 +39,11 @@ def last(lines):
     return lines[-1] if lines else ""
 
 
+def plain(got):
+    """(Whether a file's colours are in depends on its grammar being installed here.)"""
+    return got.replace(" coloured:", " plain:")
+
+
 def run(t, script, size=NARROW, init=None, keep=False):
     """The last line the script prints, README.md open in work/ (afresh,
     unless `keep`: as the run before left it)."""
@@ -51,7 +56,7 @@ def test_preview(t):
     t.init(INIT)
     t.check("a wide window: the box 60% of it, the preview beside the list", run(t, "key:cmd+P;text:inner;findpreview", WIDE), "beside 42/105 src/deep/inner.txt plain: 1 deep down | 2     indented needle line | 3 the end")
     t.check("a narrow one: under the list", run(t, "key:cmd+P;text:inner;findpreview"), "under src/deep/inner.txt plain: 1 deep down | 2     indented needle line | 3 the end")
-    t.check("Down: the next file's", run(t, "key:cmd+P;text:md;key:Down;findpreview", WIDE), "beside 42/105 README.md plain: 1 top")
+    t.check("Down: the next file's", plain(run(t, "key:cmd+P;text:md;key:Down;findpreview", WIDE)), "beside 42/105 docs/more.md plain: 1 more notes")
     t.check("a line found in files: the file around it, the line marked", run(t, "key:cmd+shift+F;text:needle;findpreview", WIDE), "beside 52/105 src/deep/inner.txt:2 plain: 1 deep down | >2     indented needle line | 3 the end")
     t.check("a binary file: said so", run(t, "key:cmd+P;text:blob;findpreview", WIDE), "beside 42/105 blob.bin (A binary file)")
     t.check("the commands: none", run(t, "key:cmd+shift+p;findpreview", WIDE), "no preview")
@@ -67,7 +72,7 @@ def test_frecency(t):
     t.check(
         "nothing typed: the files open, the one used last first, the one in front last",
         run(t, "key:cmd+P;text:notes;key:Return;key:cmd+P;text:inner;key:Return;key:cmd+P;text:more;key:Return;key:cmd+P;finddump"),
-        "names [] 4 of 9 : Open: >inner.txt notes.md README.md more.md",
+        "names [] 4 of 6 : Open: >src/deep/inner.txt docs/notes.md README.md docs/more.md",
     )
     # A file used often, in a session before, comes first among those as good
     # as it (here, with nothing open or opened lately to say otherwise).
@@ -82,7 +87,7 @@ def test_recent_commands(t):
     t.init(INIT)
     fresh(t)
     W = t.path("work")
-    script = "workdir:%s;frame;key:cmd+shift+p;text:toggle word wrap;key:Return;key:cmd+shift+p;finddump" % W
+    script = "workdir:%s;frame;key:cmd+shift+p;text:toggle soft wrap;key:Return;key:cmd+shift+p;finddump" % W
     got = last(t.once(script, W + "/README.md", size=NARROW))
     t.check("a command run: first of those listed with nothing typed", re.sub(r" .*", "", got.split(">", 1)[1]) if ">" in got else got, "Toggle")
     got = last(t.once("workdir:%s;frame;key:cmd+shift+p;finddump" % W, W + "/README.md", size=NARROW))
@@ -95,7 +100,7 @@ def test_pinned(t):
     t.check("and again unpins it", run(t, "key:cmd+P;text:notes;key:Return;key:alt+0;key:alt+0;pinsdump"), "pins: none")
     t.check("Option+1 goes to it", run(t, "key:cmd+P;text:notes;key:Return;key:alt+0;key:cmd+P;text:inner;key:Return;key:alt+1;dump"), ">[README.md notes.md* inner.txt]")
     t.check("four at most", run(t, "key:alt+0;key:cmd+P;text:notes;key:Return;key:alt+0;key:cmd+P;text:more;key:Return;key:alt+0;key:cmd+P;text:inner;key:Return;key:alt+0;key:cmd+P;text:main;key:Return;key:alt+0;pinsdump"), "pins: 1=README.md 2=notes.md 3=more.md 4=inner.txt")
-    t.check("listed first with nothing typed", run(t, "key:cmd+P;text:notes;key:Return;key:alt+0;key:cmd+P;finddump"), "names [] 3 of 8 : Pinned: >notes.md Open: README.md notes.md")
+    t.check("listed first with nothing typed", run(t, "key:cmd+P;text:notes;key:Return;key:alt+0;key:cmd+P;finddump"), "names [] 2 of 6 : Pinned: >docs/notes.md Open: README.md")
     W = t.path("work")
     fresh(t)
     t.once("folder:{W};open:{W}/docs/notes.md;key:alt+0;quit".format(W=W), size=NARROW)
@@ -138,11 +143,12 @@ def test_reveal(t):
     t.init(INIT + "blit.opt.editor.modal = false\n")
     t.write("work/x.txt", "x\n")
     t.write("work/sub/q.txt", "q\n")
+    t.write("work/Makefile", "all:\n")  # (what makes work/ the project, and the tree's top)
     got = last(t.once("key:cmd+B;panel;frame;panel;frame;treedump", t.path("work/sub/q.txt"), size="1600x900"))
-    t.check("the file in front: its folder opened", re.sub(r"@[0-9]*", "", got), "tree: sub/ sub/q.txt x.txt")
+    t.check("the file in front: its folder opened", re.sub(r"@[0-9]*", "", got), "tree: sub/ sub/q.txt Makefile x.txt")
     off = t.write("off.lua", INIT + "blit.opt.editor.modal = false\nblit.opt.panel.reveal = false\n")
     got = last(t.once("key:cmd+B;panel;frame;panel;frame;treedump", t.path("work/sub/q.txt"), size="1600x900", env={"BLIT_INIT": off}))
-    t.check("panel.reveal = false: left shut", re.sub(r"@[0-9]*", "", got), "tree: sub/ x.txt")
+    t.check("panel.reveal = false: left shut", re.sub(r"@[0-9]*", "", got), "tree: sub/ Makefile x.txt")
 
 
 def test_type_ahead(t):
@@ -151,7 +157,7 @@ def test_type_ahead(t):
         t.write("work/" + f, f + "\n")
 
     def sel(script):
-        got = last(t.once("key:cmd+B;panel;%s;treedump" % script, t.path("work/x.txt"), size="1600x900"))
+        got = last(t.once("key:cmd+shift+E;panel;%s;treedump" % script, t.path("work/x.txt"), size="1600x900"))
         m = re.search(r" >([^@ ]*)", got)
         return m.group(1) if m else got
 

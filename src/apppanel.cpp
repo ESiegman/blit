@@ -279,9 +279,8 @@ struct App::Side {
     u64 ahead_ns = 0;
     bool ahead_drop = false;
     // The file in front shown in the tree: the file its folders are being
-    // opened down to (as each is read), and the one last shown so.
-    std::string reveal, revealed;
-    const void* revealed_doc = nullptr;  // (the Doc that was in front: another one is revealed, the same one moved is not)
+    // opened down to (as each is read).
+    std::string reveal;
     // What the tree marks, by path (the tree's): a file's git letter and
     // problems, and a folder's dot, in the ink of what matters most under
     // it (rank: 1 added, 2 changed or removed, 3 a warning, 4 a conflict, 5
@@ -926,22 +925,21 @@ int row_of(const std::vector<FileTree::Row>& rows, FileTree& tree, const std::st
 
 }  // namespace
 
+// Another file has come to the front (use_note): shown in the tree. Not
+// the same one moved or renamed, so that a file dragged into a folder in
+// the tree leaves that folder as it was.
+void App::panel_front(const std::string& full) {
+    if (side_) side_->reveal = cfg_.panel_reveal ? full : std::string();
+}
+
 // The file in front shown in the tree (unless panel.reveal is off): each
 // folder down to it opened, as each is read (another machine's may take a
 // moment), then the tree scrolled to it. Which row is selected stays as it
 // was; the file's name is lit, as the file in front's always is.
+
 void App::panel_reveal() {
     Side& s = *side_;
     if (!s.rooted) return;
-    // (Another file in front, not the same one moved or renamed: a file
-    // dragged into a folder in the tree leaves the folder as it was.)
-    const void* doc = pane_ && pane_->doc ? static_cast<const void*>(&*pane_->doc) : nullptr;
-    if (s.file_full != s.revealed) {
-        s.revealed = s.file_full;
-        const bool other = doc != s.revealed_doc || s.file_full.empty();
-        if (other) s.reveal = cfg_.panel_reveal && !s.file_full.empty() && s.file_full.starts_with(s.tree.root() + "/") ? s.file_full : std::string();
-    }
-    s.revealed_doc = doc;
     if (s.reveal.empty() || !s.open) return;
     const std::string& root = s.tree.root();
     if (!s.reveal.starts_with(root + "/")) return s.reveal.clear();
