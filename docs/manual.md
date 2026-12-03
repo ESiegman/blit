@@ -3542,15 +3542,29 @@ it, Delete takes it away), and what the program printed.
   instruction it stopped at marked as the line is. There F10 and F11 step
   an instruction at a time, and F9 puts a breakpoint at an instruction (the
   Debug tab lists them under *Instruction breakpoints*). It follows the
-  frame chosen.
+  frame chosen. *Show the disassembly at…* shows it at an address, a
+  function or what an expression points to instead, until the next stop.
 - **Memory.** *Show memory at…* opens a page of memory (4 KB) where an
   expression points (`&total`, `p`, `0x16fdfe0c8`), the cursor on that
-  byte; M on a variable in the Debug tab opens where the variable is. Each
-  line is sixteen bytes, as numbers and as characters, `??` where it cannot
-  be read. It is read again at each stop, what changed since in the accent.
-  *Write to memory at the cursor…* writes bytes typed as hex (`2a 00`)
-  where the cursor is; *Next page of memory* and *Previous page of memory*
-  turn the pages.
+  byte; a length after a comma shows that much instead (`buf, 64`,
+  `0x20000000, 0x400`). M on a variable in the Debug tab opens where the
+  variable is. Each line is sixteen bytes, as numbers and as characters,
+  `??` where it cannot be read. It is read again at each stop, what changed
+  since in the accent. *Show memory as bytes or words…* shows it as bytes
+  or as words of 2, 4 or 8 bytes (little-endian, the most significant digit
+  first). *Write to memory at the cursor…* writes bytes typed as hex (`2a
+  00`) where the cursor is, or with words shown, the word under it typed as
+  a number; *Next page of memory* and *Previous page of memory* turn the
+  pages, as long as what is shown; *Save the memory shown…* writes its
+  bytes to a file (those that could not be read as 0, and said).
+- **Registers.** A frame's Registers scope shows whole numbers in hex, and
+  a core's status registers in words after their values: on a Cortex-M
+  `xpsr` as its flags (upper case set, lower case clear: `nZCvq`), T and
+  the exception it is in (`Thread mode`, `HardFault (3)`, `IRQ 21`),
+  `control` (`privileged, MSP`), `primask`, `basepri` and `faultmask`; on
+  RISC-V `mstatus` (`MIE mpie MPP=M`) and `mcause` (`illegal
+  instruction`). A scope the debugger calls expensive is listed shut, and
+  read only when it is opened.
 - **The values in the code.** While it is stopped, each line of the
   function it stopped in, from its start to where it stopped, has after it
   the values of the variables it names (those of the frame shown; not in a
@@ -4745,6 +4759,39 @@ stopped, **Cmd+I** (Vim's `K`) on `PERIPH->REG` in the source (as CMSIS's
 headers name them: `USART2->CR1`) shows that register: its address, size,
 access and description, its value now and its fields (in hex, as the tab
 writes them).
+
+Without `board.svd`, the SVD of the chip's pack is used when *Find the
+pack for this chip…* has fetched it before. On a Cortex-M (as the SVD's
+`<cpu>` says, else as its registers say at a stop) the core's own
+peripherals are added after the chip's, at the architecture's addresses,
+so a board with no SVD at all still has them: **NVIC**, each interrupt's
+enable, pending, active and priority (as wide as the SVD's
+`nvicPrioBits`), named from the SVD's interrupts (`USART2`); **SCB**, with
+CPUID, ICSR, VTOR, AIRCR, the handler priorities and the fault status
+registers; **SysTick**; and the **MPU** (the v6-M, v7-M or v8-M layout:
+RNR chooses the region RBAR and the rest show). A chip's own SCB, SysTick
+or MPU, where its SVD has one, stays in their place; its NVIC gives way.
+
+The tab's keys, while the board is stopped:
+
+- **F2** on a register writes it whole (a number: `0x1234`, `0b101`,
+  `42`); on a field, its named values to choose from (or a number), and
+  only that field is written: the register is read, the field changed in
+  it, and written back, with the bits of the other fields that a 1 clears
+  or a 0 sets (the SVD's `modifiedWriteValues`: `oneToClear`, ...)
+  written as the value that leaves them as they are. Read-only fields and
+  registers, and a field of a register that cannot be read, say why not.
+  The register is read again after.
+- **Right** and **Left** open and shut a peripheral (Enter too); **Enter**
+  on a register reads it again, even one that reading changes.
+- **r** reads the open peripherals again, and the register under the
+  cursor even where reading it changes it.
+- **h** shows values in hex, binary or decimal in turn.
+- **p** pins the peripheral to the top (kept in the folder's session).
+- **/** filters by the name of a peripheral, its group or a register;
+  nothing typed shows them all.
+
+Values that changed since the stop before are in the accent colour.
 
 **Show the fault report** (that section's row, or Command search) opens
 it wide in a tab: every bit set in words, the stacked frame and the
