@@ -660,7 +660,7 @@ struct TermView {
     // where tail starts, nothing (what came before it, its errors, after
     // it); then the file's bytes, counted, each line's end as a terminal's.
     std::string follow_take(std::string_view got) {
-        std::string in;
+        std::string head;
         if (follow_from == 0) {
             follow_said.append(got);
             static constexpr std::string_view kSays = "\x1b]1337;BlitFollow=";
@@ -669,18 +669,18 @@ struct TermView {
             if (bel == std::string::npos) {
                 if (follow_said.size() < 4096) return {};
                 follow_from = 1;  // (it never said: from the start, as far as is known)
-                in.swap(follow_said);
+                head.swap(follow_said);
             } else {
                 const u64 from = std::strtoull(follow_said.c_str() + at + kSays.size(), nullptr, 10);
                 follow_from = std::max<u64>(from, 1);
                 follow_skip = follow_said.compare(bel - 2, 2, ";g") == 0;  // (sh's guess, part way into a line: that line left off; not a byte it was given, where it had got to)
-                in = follow_said.substr(0, at);
+                head = follow_said.substr(0, at);
                 follow_said.erase(0, bel + 1);
                 std::string rest;
                 rest.swap(follow_said);
-                return in + follow_bytes(rest);
+                return head + follow_bytes(rest);
             }
-            return in;
+            return head;
         }
         return follow_bytes(got);
     }
@@ -692,14 +692,14 @@ struct TermView {
             b.remove_prefix(nl + 1);
             follow_skip = false;
         }
-        std::string out;
-        out.reserve(b.size() + b.size() / 16);
+        std::string fed;
+        fed.reserve(b.size() + b.size() / 16);
         for (const char c : b) {
-            if (c == '\n' && !follow_cr) out += '\r';
-            out += c;
+            if (c == '\n' && !follow_cr) fed += '\r';
+            fed += c;
             follow_cr = c == '\r';
         }
-        return out;
+        return fed;
     }
     // Its connection went, and tail with it: said, and tail started there
     // again from the byte after the last read, once the connection is back.
@@ -1472,7 +1472,7 @@ void pictures(FrameDesc& fd, TermView& v, int x, int y, int w, int h, int cw, in
 // place in the whole (an error's over a success's). Each in a box of its
 // own in the margin, whose one cell reaches past it: only the bar's side
 // of the cell is drawn.
-void marks(FrameDesc& fd, TermView& v, int x, int y, int w, int h, int cw, int ch, Font& font, const Theme& theme) {
+void marks(FrameDesc& fd, TermView& v, int x, int y, int w, int h, int cw, int /*ch*/, Font& font, const Theme& theme) {
     const Term& t = v.term;
     const std::deque<TermCommand>& cmds = t.commands();
     const u64 hist = t.history(), first = t.lines_gone() + hist - v.scroll;  // (the line at the view's top)

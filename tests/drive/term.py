@@ -32,10 +32,10 @@ def setup(t):
     return {"copy": "ctrl+shift+c", "paste": "ctrl+shift+v", "close": "ctrl+F4"}
 
 
-def lines(t, script, size="1200x600", work=True):
+def lines(t, script, size="1200x600", work=True, env=None):
     """Every line a run printed, the test's folder written @ (work: in work/)."""
     pre = "workdir:%s;" % t.path("work") if work else ""
-    return [l.replace(t.dir, "@") for l in t.once(pre + script, size=size)]
+    return [l.replace(t.dir, "@") for l in t.once(pre + script, size=size, env=env)]
 
 
 def run(t, script):
@@ -557,8 +557,8 @@ def test_prompts_marked(t):
     )
     t.check(
         "the next prompt, and past the last: back to the screen",
-        " ;; ".join(lines(t, marks + ";command:Go to the previous prompt;command:Go to the previous prompt;command:Go to the next prompt;termmarks;command:Go to the next prompt;termmarks")[-2:]),
-        "prompt 1 $ 1:3 > 2 = 3 | prompt 4 $ 4:3 * ;; prompt 1 $ 1:3 > 2 = 3 | prompt 4 $ 4:3",
+        " ;; ".join(lines(t, marks + ";command:Go to the previous prompt;command:Go to the previous prompt;command:Go to the next prompt;termmarks;command:Go to the next prompt;termmarks")[-3:]),
+        "prompt 1 $ 1:3 > 2 = 3 | prompt 4 $ 4:3 * ;; blit: No prompt after this one ;; prompt 1 $ 1:3 > 2 = 3 | prompt 4 $ 4:3",
     )
     t.check("with no output chosen: the last command's", run(t, marks + ";command:Select the command's output;termmarks"), "prompt 1 $ 1:3 > 2 = 3 | prompt 4 $ 4:3 | selected 2-3")
     if t.mac:
@@ -570,9 +570,11 @@ def test_prompts_marked(t):
     t.check("the marks as tmux passes them through", run(t, "term;frame;termwait:$;text:sh tm.sh;key:Return;termwait:T1;termlast:$;termmarks"), "prompt 1 $ 1:3")
     # No marks: no prompt guessed at, and said so.
     out = lines(t, "term;frame;termwait:$;text:echo a;key:Return;termwait:a;termlast:$;termmarks;command:Go to the previous prompt;frame")
-    t.check("a shell that marks nothing: no prompts, said", [out[-1]] + said(out)[-1:], ["none", "The shell marks no prompts (blit's shell integration, or the shell's own)"])
+    t.check("a shell that marks nothing: no prompts, said", out[-2:], ["none", "blit: The shell marks no prompts (blit's shell integration, or the shell's own)"])
     # On the full screen of a program, its lines are its own.
-    t.check("the alternate screen: no marks taken", run(t, "term;frame;termwait:$;text:printf '\\033[?1049h\\033]133;A\\007X\\033[?1049l';key:Return;termlast:$;termmarks"), "none")
+    # (What has a ";" in it, in a script of its own: a drive script's items are split at semicolons.)
+    t.write("work/alt.sh", "printf '\\033[?1049h\\033]133;A\\007X\\033[?1049l'\n")
+    t.check("the alternate screen: no marks taken", run(t, "term;frame;termwait:$;text:sh alt.sh;key:Return;termlast:$;termmarks"), "none")
 
 
 def test_a_real_shell_marked(t):
@@ -604,18 +606,23 @@ def test_a_real_shell_marked(t):
 def test_what_programs_ask(t):
     # OSC 52: the clipboard set (what is pasted next); OSC 8: a link, opened
     # with Cmd+click (a file: in the editor); OSC 9 and 777: a notification,
-    # on the bottom line while blit is in front.
+    # on the bottom line while blit is in front. (Each printf in a script of
+    # its own: a drive script's items are split at semicolons.)
     k = setup(t)
     t.write("work/a.txt", "the file\n")
     clip = base64.b64encode(b"from-osc").decode()
-    t.check("OSC 52: the clipboard set", run(t, "term;frame;termwait:$;text:printf '\\033]52;c;%s\\007';key:Return;termlast:$;key:%s;termwait:$ from-osc;termdump" % (clip, k["paste"])), "$ printf '\\033]52;c;%s\\007'|$ from-osc @1,10 15x74" % clip)
-    link = "printf '\\033]8;;file://%s\\033\\\\here\\033]8;;\\033\\\\ and not\\n'" % t.path("work/a.txt")
-    t.check("OSC 8: the link, where it is", run(t, "term;frame;termwait:$;text:%s;key:Return;termwait:here;termlast:$;termmarks" % link), "link 1:0 file://@/work/a.txt")
-    out = lines(t, "term;frame;termwait:$;text:%s;key:Return;termwait:here;termlast:$;termclick:here;frame;tabsdump" % link)
+    t.write("work/clip.sh", "printf '\\033]52;c;%s\\007'\n" % clip)
+    t.write("work/link.sh", "printf '\\033]8;;file://%s\\033\\\\here\\033]8;;\\033\\\\ and not\\n'\n" % t.path("work/a.txt"))
+    t.write("work/n9.sh", "printf '\\033]9;all done\\007'\n")
+    t.write("work/n777.sh", "printf '\\033]777;notify;Built;no errors\\007'\n")
+    t.write("work/behind.sh", "sleep 1; printf '\\033]9;behind\\007'\n")
+    t.check("OSC 52: the clipboard set", run(t, "term;frame;termwait:$;text:sh clip.sh;key:Return;termlast:$;key:%s;termwait:$ from-osc;termdump" % k["paste"]), "$ sh clip.sh|$ from-osc @1,10 15x74")
+    t.check("OSC 8: the link, where it is", run(t, "term;frame;termwait:$;text:sh link.sh;key:Return;termwait:here;termlast:$;termmarks"), "link 1:0 file://@/work/a.txt")
+    out = lines(t, "term;frame;termwait:$;text:sh link.sh;key:Return;termwait:here;termlast:$;termclick:here;frame;tabsdump")
     t.check("and Cmd+click on it: the file opened", "a.txt" in (out[-1] if out else ""), True)
-    out = lines(t, "term;frame;termwait:$;text:printf '\\033]9;all done\\007';key:Return;termlast:$;messagewait:all done;frame")
+    out = lines(t, "term;frame;termwait:$;text:sh n9.sh;key:Return;termlast:$;messagewait:all done;frame")
     t.check("OSC 9: said", said(out)[-1:], ["Terminal: all done"])
-    out = lines(t, "term;frame;termwait:$;text:printf '\\033]777;notify;Built;no errors\\007';key:Return;termlast:$;messagewait:no errors;frame")
+    out = lines(t, "term;frame;termwait:$;text:sh n777.sh;key:Return;termlast:$;messagewait:no errors;frame")
     t.check("OSC 777: said", said(out)[-1:], ["Built: no errors"])
     # Behind another window: the system's notification (a stand-in on PATH writes down its words).
     said_to = t.path("said")
@@ -623,7 +630,7 @@ def test_what_programs_ask(t):
     with open(t.path("stub/osascript" if t.mac else "stub/gdbus"), "w") as f:
         f.write('#!/bin/sh\nfor a in "$@"; do printf "%%s|" "$a"; done >>"%s"\nprintf "\\n" >>"%s"\n' % (said_to, said_to))
     os.chmod(t.path("stub/osascript" if t.mac else "stub/gdbus"), 0o755)
-    lines(t, "term;frame;termwait:$;text:printf '\\033]9;behind\\007';blur;key:Return;termlast:$;notifywait", env={"PATH": t.path("stub") + ":" + os.environ.get("PATH", "")})
+    lines(t, "term;frame;termwait:$;text:sh behind.sh;key:Return;blur;termwait:$ sh behind.sh;termlast:$;notifywait", env={"PATH": t.path("stub") + ":" + os.environ.get("PATH", "")})
     heard = open(said_to).read() if os.path.exists(said_to) else ""
     t.check("behind another window: the system told", "behind" in heard, True)
 
@@ -647,12 +654,13 @@ def test_following_a_file(t):
     # problems in them in the Problems tab; typing goes nowhere.
     setup(t)
     log = t.write("work/log.txt", "first\nsecond\n")
+    t.write("work/x.c", "one\ntwo\n")  # (the file a problem names, there: a problem is found only in a file that is)
     b = t.blit(size="1200x600")
     b("workdir:%s;follow:%s;frame;termwait:second" % (t.path("work"), log))
     with open(log, "a") as f:
         f.write("third\nx.c:2:1: error: it broke\n")
     t.check("its lines, and those added", b.last("termwait:it broke;termdump"), "first|second|third|x.c:2:1: error: it broke @4,0 15x74")
-    t.check("its tab, read only", b.last("tabsdump"), "untitled Follow: log.txt*")
+    t.check("its tab, read only", b.last("tabsdump"), "untitled | Follow: log.txt")
     t.check("the problem in its lines", "it broke" in b.last("problemswait:it broke;problemsdump"), True)
     t.check("typing: nothing for tail", b.last("text:abc;key:Return;frame;termdump"), "first|second|third|x.c:2:1: error: it broke @4,0 15x74")
     b.close()
@@ -664,4 +672,4 @@ def test_following_a_file(t):
     t.check("a long file: its last 64 KB, from a line's start", m.group(1) if m else out[-1:], str(65536 // 11))
     T = t.path("there")
     t.write("there/proj/r.log", "far away\n")
-    t.check("a file on another machine", lines(t, "workdir:ssh://box%s/proj;follow:ssh://box%s/proj/r.log;frame;termwait:far away;tabsdump" % (T, T))[-1], "untitled Follow: r.log (box)*")
+    t.check("a file on another machine", lines(t, "workdir:ssh://box%s/proj;follow:ssh://box%s/proj/r.log;frame;termwait:far away;tabsdump" % (T, T))[-1], "untitled | Follow: r.log (box)")
