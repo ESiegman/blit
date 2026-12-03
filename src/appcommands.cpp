@@ -227,6 +227,7 @@ void App::commands_create() {
     own("Save a copy on this machine\xE2\x80\xA6", {}, [this] { copy_pick(true); });
     own("Save a copy on another machine\xE2\x80\xA6", {}, [this] { copy_pick(false); });
     own("Submit the file as a Slurm job", {}, [this] { job_submit(); });
+    own("Edit the folder as text", {}, [this] { dired_here(); });
     own("Save all", {key(SDLK_S, kP | kA)}, [this] { save_all(); });
     sent("Close the tab", also({key(SDLK_W, kP)}, {key(SDLK_F4, kP)}));
     sent("Settings", {key(SDLK_COMMA, kP)});

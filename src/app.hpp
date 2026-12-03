@@ -232,6 +232,7 @@ struct Doc {
     std::vector<std::string> code_styles;
     std::vector<u8> line_signs;
     std::shared_ptr<RebaseView> rebase;  // an interactive rebase's tab: the commits, and what is done with each (appgit.cpp)
+    std::shared_ptr<struct DirEdit> dired;  // a folder's tab, its entries as text to edit (appdired.cpp)
     std::shared_ptr<MergeView> merge;  // a merge tab's: a conflicted file's three versions, and what is taken of each (appgit.cpp)
     u64 seen_rev = ~0ull, changed_ns = 0;  // when its text was last seen to have changed
     u64 hist_rev = ~0ull, hist_ns = 0;     // the text last kept in its local history, and when (apphistory.cpp; 0: not yet this session)
@@ -1226,6 +1227,16 @@ private:
     struct SessionUi;
     struct Session;
     void session_create();     // init: the Recent folders' tab counts, read on a thread meanwhile
+    // "Edit the folder as text" (appdired.cpp): a folder's entries a line
+    // each, saving the tab doing what the edit asks (renames, moves, the
+    // Trash, new files and folders), once asked.
+    void dired_here();
+    void dired_open(const std::string& dir);
+    void dired_read(Doc& d);
+    bool dired_apply(Doc& d);
+    bool dired_key(const SDL_KeyboardEvent& k);
+    void dired_forget(const Doc& d);  // (the tab going)
+    std::atomic<int> dired_busy_{0};  // folders being read or changed
     bool project_open(const std::string& dir);  // a folder opened to work in: the last one's session kept, this one's back (true: it came back)
     void worktree_open(const std::string& dir, const std::string& from);  // another working tree, so: with no session, from's tabs at their places in it
     // The project folder's, as things are now: when the folder changes

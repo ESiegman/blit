@@ -2142,6 +2142,34 @@ in the project's `.cache` folder (clangd's index, for minutes while it is
 built) is left alone, unless that folder is open in the tree.
 `blit.opt.panel.watch = false` turns it off.
 
+A folder can also be edited as text. "Edit the folder as text" (the
+command palette) opens a tab on the folder of the file in front (from a
+folder's tab, the one above it; with no file, the working directory),
+named for it with a `/`: its entries a line each, folders first and
+ending in `/`, then files, hidden ones too. Edit it as any text, with
+Vim's keys or not, and save it (Cmd+S) to have what the edit asks done:
+
+- a line whose name is changed: that entry renamed (`docs/a.txt` moves
+  it into `docs`, made if it is not there);
+- a line deleted, or emptied: that entry moved to the Trash (deleted
+  where there is none); a line moved, or deleted and put back, is left as
+  it is;
+- a new line: a new empty file, or a folder when it ends in `/`.
+
+Each line is followed through the edits, undo included, so a rename is
+the line that was that entry's, wherever it went. Before anything is
+done, blit asks, with all of it listed; then it is done in order (what
+goes to the Trash, the renames, what is made), stopping at the first that
+fails, and the bottom line says how it went; the tab is read again from
+the disk, saved. What cannot be done is said and nothing is done: a name
+on two lines, a name that is not one in the folder (`..`, from `/`), two
+lines made one, a file renamed to a folder or the other way round, a
+name already there, or names that change places (rename one to a free
+name first). Enter on a line in Vim's Normal mode (Cmd+Enter, Ctrl+Enter
+off a Mac, either way) opens it: a file in its tab, a folder in this tab,
+or a tab of its own while this one has changes not saved. A folder on
+another machine (`ssh://`) is read and changed there by blit's agent.
+
 **Problems** lists what the language servers report, for every file they
 report on (each open file, and with a server that offers it the whole
 project's): each file with its icon and folder (one that is not open in

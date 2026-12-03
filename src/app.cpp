@@ -911,6 +911,7 @@ void App::open_setting(const std::string& key) {
 }
 
 bool App::save() {
+    if (pane_->doc->dired) return dired_apply(*pane_->doc);  // (a folder's tab: what its edit asks, done)
     if (pane_->doc->read_only) return false;  // a diff is not a file
     if (pane_->doc->ed.path.empty()) {  // a new file: a name for it is asked for (appfind.cpp), and it is saved when there is one
         find_open(kFindSave);

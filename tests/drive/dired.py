@@ -1,0 +1,114 @@
+"""A folder as text (src/dired.cpp, src/appdired.cpp): "Edit the folder as
+text" lists its entries a line each, folders first; the text edited and
+saved does what the edit asks, once asked: a name changed where it stands
+renamed (a "/" in it: moved into that folder), a line gone to the Trash, a
+new line made (a folder, ending in "/"); what cannot be done said, and
+nothing done. Enter on a line opens it; a folder on another machine is
+changed through its agent (tests/fake-ssh.sh).
+"""
+
+import os
+
+import drive
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
+ENTER = "key:cmd+Return" if drive.sys.platform == "darwin" else "key:ctrl+Return"
+
+
+def setup(t, root):
+    t.init(INIT)
+    t.env["BLIT_TRASH_DIR"] = t.path("trash")
+    os.makedirs(t.path("trash"), exist_ok=True)
+    t.write(root + "/sub/inner.txt", "inner\n")
+    t.write(root + "/.hidden", "h\n")
+    t.write(root + "/a.txt", "a\n")
+    t.write(root + "/b.txt", "b\n")
+
+
+def tree(t, root):
+    out = []
+    for d, dirs, files in os.walk(t.path(root)):
+        dirs.sort()
+        rel = os.path.relpath(d, t.path(root))
+        for f in sorted(files):
+            out.append(f if rel == "." else rel + "/" + f)
+        if not files and not dirs and rel != ".":
+            out.append(rel + "/")
+    return sorted(out)
+
+
+def test_a_folder_edited_as_text(t):
+    setup(t, "work")
+    w = t.path("work")
+    out = t.once(
+        "command:Edit the folder as text;remotewait;frame;dump;lsptext;"
+        "vim:3GIdocs/<Esc>;vim:4Gdd;vim:Gonew.txt<Esc>omade/<Esc>;lsptext;key:cmd+s;asked;remotewait;frame;dump;lsptext;statusdump",
+        w + "/a.txt",
+    )
+    got = [l.replace(t.dir, "@") for l in out]
+    t.check("listed: folders first, then files, a line each", got[:2], [">[a.txt work/*]", "sub/ / .hidden / a.txt / b.txt / "])
+    t.check("asked first, all of it said", [l for l in got if l.startswith(("Move", "Rename", "Make", "in @"))],
+            ["Move to the Trash b.txt", "Rename a.txt to docs/a.txt", "Make new.txt", "Make the folder made/", "in @/work?"])
+    t.check("done, said, and the folder read again, as saved", got[-4:],
+            ["blit: All 4 done", ">[a.txt work/*]", "docs/ / made/ / sub/ / .hidden / new.txt / ", "NORMAL work/ | Ln 5, Col 1 Tabs LF Plain text"])
+    t.check("the folder now", tree(t, "work"), [".hidden", "docs/a.txt", "made/", "new.txt", "sub/inner.txt"])
+    t.check("what went: in the Trash", os.listdir(t.path("trash")), ["b.txt"])
+
+
+def test_what_is_not_done(t):
+    setup(t, "work")
+    w = t.path("work")
+    out = t.once(
+        "command:Edit the folder as text;remotewait;"
+        "vim:4Gcca.txt<Esc>;key:cmd+s;"            # a name twice
+        "vim:u;vim:3Gccb.txt<Esc>4Gcca.txt<Esc>;key:cmd+s;"  # names that change places
+        "vim:uu;vim:1Gccsub.txt<Esc>;key:cmd+s;"  # a folder made a file
+        "vim:u;vim:3Gcc../out.txt<Esc>;key:cmd+s;"  # not a name in the folder
+        "vim:u;vim:3GJ;key:cmd+s;"                 # two lines made one
+        "vim:u;vim:Gosub/<Esc>;key:cmd+s;"         # a name twice: one there already
+        "vim:u;vim:4Gdd;vim:2GP;key:cmd+s;remotewait;dump",  # a line moved: nothing to do
+        w + "/a.txt",
+    )
+    t.check("each said, and nothing done", [l for l in out if l.startswith("blit:")],
+            ["blit: \"a.txt\" is named twice",
+             "blit: names that change places are not done here: rename one to a name not in use first",
+             "blit: \"sub\" cannot be made a file by renaming it",
+             "blit: \"../out.txt\" is not a name in the folder",
+             "blit: \"a.txt b.txt\" is a.txt and b.txt on one line: give each a line of its own",
+             "blit: \"sub\" is named twice"])
+    t.check("the folder as it was", tree(t, "work"), [".hidden", "a.txt", "b.txt", "sub/inner.txt"])
+
+
+def test_enter_on_a_line(t):
+    setup(t, "work")
+    w = t.path("work")
+    out = t.once(
+        "command:Edit the folder as text;remotewait;vim:gg;key:Return;remotewait;frame;dump;lsptext;"
+        "vim:gg;key:Return;frame;dump;statusdump",
+        w + "/a.txt",
+    )
+    t.check("a folder: in the same tab; a file: opened", [l for l in out if l.startswith((">[", "NORMAL"))],
+            [">[a.txt sub/*]", ">[a.txt sub/ inner.txt*]", "NORMAL inner.txt | Ln 1, Col 1 Tabs LF Plain text"])
+    t.check("(the folder's text)", [l for l in out if " / " in l], ["inner.txt / "])
+
+
+def test_a_folder_on_another_machine(t):
+    there = t.path("there")
+    setup(t, "there/work")
+    t.write("home/.ssh/config", "Host box\n    HostName example.invalid\n")
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": there, "HOME": t.path("home")})
+    w = "ssh://box" + t.path("there/work")
+    try:
+        out = t.once("remotewait;command:Edit the folder as text;remotewait;frame;lsptext;vim:3Gccc.txt<Esc>;vim:4Gdd;key:cmd+s;remotewait;frame;lsptext",
+                     w + "/a.txt")
+        t.check("read and changed there, through its agent", [l for l in out if " / " in l or l.startswith("blit: All")],
+                ["sub/ / .hidden / a.txt / b.txt / ", "blit: All 2 done", "sub/ / .hidden / c.txt / "])
+        t.check("the folder there now", tree(t, "there/work"), [".hidden", "c.txt", "sub/inner.txt"])
+    finally:
+        import signal
+        import subprocess
+        for p in subprocess.run(["pgrep", "-f", os.path.join(there, ".cache")], stdout=subprocess.PIPE, text=True).stdout.split():
+            try:
+                os.kill(int(p), signal.SIGKILL)
+            except ProcessLookupError:
+                pass

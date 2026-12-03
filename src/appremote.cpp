@@ -71,7 +71,7 @@ void App::remote_compare(const Doc& d) {
     if (remote_) remote_->files.compare(d.id, d.ed.path);
 }
 
-bool App::remote_busy() const { return (remote_ && remote_->files.busy()) || copies_.load() > 0 || !host_runs_.empty(); }
+bool App::remote_busy() const { return (remote_ && remote_->files.busy()) || copies_.load() > 0 || !host_runs_.empty() || dired_busy_.load() > 0; }
 
 // ---------------------------------------------------------------- saving
 
