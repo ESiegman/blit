@@ -1527,6 +1527,8 @@ void App::run_script(const char* script) {
             const size_t n = static_cast<size_t>(std::atoll(arg.c_str()));
             std::string d;
             if (!settle_until([&] { return plots_dump(&d) && std::atoll(d.c_str()) >= static_cast<long long>(n); }, 20'000)) std::fprintf(stderr, "plotswait: %s\n", d.c_str());
+        } else if (verb == "periphdump") {  // the Peripherals tab's lines, joined by |
+            std::fprintf(stderr, "%s\n", debug_periph_dump().c_str());
         } else if (verb == "plotsdump") {  // the Plots tab's figures, the one shown marked
             std::string d;
             plots_dump(&d);

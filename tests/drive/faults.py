@@ -341,3 +341,25 @@ def test_tables(t):
         "Load access fault (mcause 5); mepc 0x42005d6a in motor.c:12 ;; Load access fault (mcause 5) | Trap | mcause      0x00000005  exception 5: Load access fault | mepc        0x42005d6a  motor_step, motor.c:12 [->] | mtval       0x00000000  the address 0, or the core gives none | mtvec       0x40380001  (vectored) | ESP-IDF's panic handler had a breakpoint set at the instruction that faulted and returned to it: the core stopped there.",
     )
     table("riscv-step", "no fault")
+
+
+def test_peripherals(t):
+    # A board's peripherals from its SVD (tests/faults/core.svd: the
+    # Cortex-M3's SCB and SysTick, and one derived from SysTick), read while
+    # it is stopped (QEMU's mps2-an385 at main): the Peripherals tab, Enter
+    # opening one (each register read, its fields named; one that reading
+    # changes not read); and the hover on SCB->CPUID in the source.
+    gdb, fw = arm(t)
+    fw(1, "cortex-m3", "boards/cm.ld")
+    shutil.copy(os.path.join(t.here, "faults/core.svd"), t.path("fw"))
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "fw.elf", "board": { "chip": "mps2-an385", "svd": "core.svd", "debug": { "preset": "qemu", "gdb": "%s" } } } ] }\n' % gdb)
+    t.write("fw/probe.c", "unsigned id(void) { return SCB->CPUID; }\n")
+    got = run(t, "cm.c", "key:F5;debugwait:stopped;command:Show the peripherals;frame;periphdump;key:Down;key:Return;debugwait:answers;frame;periphdump;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;debugwait:answers;frame;periphdump",
+              "open:" + t.path("fw/probe.c") + ";frame;key:Home;key:End;key:Left;key:Left;key:Left;key:Left;key:cmd+I;debugwait:answers;frame;hoverdump:text;key:shift+F5;debugwait:idle")
+    parts = got.split(" ;; ")
+    t.check("the peripherals, each closed", parts[0] if parts else "", "CM3_TEST \u00b7 3 peripherals|\u25b8 SCB  0xe000ed00  System Control Block|\u25b8 SysTick  0xe000e010  System Timer|\u25b8 SysTick2  0xe000e020  System Timer")
+    t.check("SCB opened: its registers read, CPUID's fields named (QEMU's Cortex-M3: r0p1)", parts[1] if len(parts) > 1 else "",
+            "CM3_TEST \u00b7 3 peripherals|\u25be SCB  0xe000ed00  System Control Block|    CPUID  0xe000ed00  = 0x410fc231  CPUID Base Register|        IMPLEMENTER [31:24] = 0x41  ARM|        VARIANT [23:20] = 0x0|        PARTNO [15:4] = 0xc23|        REVISION [3:0] = 0x1|    VTOR  0xe000ed08  = 0x00000000  Vector Table Offset Register|\u25b8 SysTick  0xe000e010  System Timer|\u25b8 SysTick2  0xe000e020  System Timer")
+    t.check("SysTick opened: the register reading changes, not read", "    CTRL  0xe000e010  = (not read: reading it changes it)" in (parts[2] if len(parts) > 2 else ""), True)
+    t.check("the hover on SCB->CPUID: what it is and its value now", parts[3] if len(parts) > 3 else "",
+            "SCB->CPUID  0xe000ed00  32 bits, read-only / CPUID Base Register / = 0x410fc231 /   IMPLEMENTER = 65 (ARM) /   VARIANT = 0 /   PARTNO = 3107 /   REVISION = 1")

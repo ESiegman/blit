@@ -1959,9 +1959,52 @@ void App::accept_completion() {
 
 // Opens the popup for the text at `off`: the problems reported there right
 // away, and the server's description when it arrives.
+// A peripheral's register (PERIPH->REG) at `off` while a board is stopped:
+// what its SVD says, and its value now, first in the hover (as it comes).
+bool App::periph_hover(u64 off, bool ask) {
+    {
+        const Buffer& tb = pane_->doc->ed.buf;
+        const u64 line = tb.line_of(off), start = tb.line_start(line);
+        const std::string text = tb.text(start, std::min<u64>(pane_->doc->ed.line_end(line) - start, 2000));
+        const size_t at = static_cast<size_t>(off - start);
+        auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+        size_t a0 = at, a1 = at;
+        while (a0 > 0 && ident(text[a0 - 1])) --a0;
+        while (a1 < text.size() && ident(text[a1])) ++a1;
+        std::string periph, reg;
+        if (a1 + 2 < text.size() && text.compare(a1, 2, "->") == 0) {  // (on the peripheral)
+            size_t r1 = a1 + 2;
+            while (r1 < text.size() && ident(text[r1])) ++r1;
+            periph = text.substr(a0, a1 - a0), reg = text.substr(a1 + 2, r1 - a1 - 2);
+        } else if (a0 >= 2 && text.compare(a0 - 2, 2, "->") == 0) {  // (on the register)
+            size_t p0 = a0 - 2;
+            while (p0 > 0 && ident(text[p0 - 1])) --p0;
+            periph = text.substr(p0, a0 - 2 - p0), reg = text.substr(a0, a1 - a0);
+        }
+        const u64 asked = off;
+        if (periph.empty() || reg.empty()) return false;
+        if (!ask) return debug_periph_hover(periph, reg, {});
+        return debug_periph_hover(periph, reg, [this, asked](std::vector<std::string> said) {
+                Assist& h = *assist_;
+                if (h.hover_off != asked || said.empty()) return;
+                std::vector<Line> lines;
+                for (size_t i = 0; i < said.size(); ++i) {
+                    Line l;
+                    l.text = said[i];
+                    if (i == 0) l.ink = ink::kHeading.ink, l.style = ink::kHeading.style;
+                    lines.push_back(std::move(l));
+                }
+                if (!h.hover_lines.empty()) lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
+                h.hover_lines.insert(h.hover_lines.begin(), lines.begin(), lines.end());
+                h.hover_open = true;
+                dirty_ = true;
+            });
+    }
+}
+
 void App::show_hover(u64 off, bool at_cursor) {
     Assist& a = *assist_;
-    if (at_cursor && !lsp_.ready() && server_text(*pane_->doc)) {  // (Vim's K, with nobody to ask)
+    if (at_cursor && !lsp_.ready() && server_text(*pane_->doc) && !periph_hover(off, false)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
         notify(why_no_server(cfg_, lsp_, lsp_doc_ == pane_->doc, a.failed, *pane_->doc));
         return;
     }
@@ -2004,6 +2047,7 @@ void App::show_hover(u64 off, bool at_cursor) {
     a.hover_w1 = w1;
     a.hover_at_cursor = at_cursor;
     a.hover_open = !a.hover_lines.empty();
+    if (periph_hover(off)) a.hover_pending = true;
     if (lsp_.can_hover() && w1 > w0) {
         lsp_.hover(off);
         a.hover_pending = true;
@@ -2266,6 +2310,13 @@ bool App::lsp_key(const SDL_KeyboardEvent& k) {
     if (!lsp_.ready()) {
         // The keys that ask a server for something say why nothing comes of them.
         const bool asks = (ctrl && k.key == SDLK_SPACE) || (alt && k.key == SDLK_ESCAPE) || (cmd && k.key == SDLK_I) || (k.key == SDLK_F12 && !cmd && !alt);
+        if (cmd && k.key == SDLK_I && !shift && !alt && !ctrl) {  // (a peripheral's register while a board is stopped needs no server)
+            if (a.hover_open && a.hover_at_cursor) return lsp_close(kPopHover), true;
+            if (periph_hover(pane_->doc->ed.cursor(), false)) {
+                show_hover(pane_->doc->ed.cursor(), true);
+                return true;
+            }
+        }
         if (!asks || !server_text(*pane_->doc)) return false;
         notify(why_no_server(cfg_, lsp_, lsp_doc_ == pane_->doc, a.failed, *pane_->doc));
         return true;
@@ -2526,7 +2577,7 @@ void App::lsp_layout(int w, int h, FrameDesc& fd) {
     if (a.refs_picker && !find_open_) a.refs_picker = false;
     if (find_open_ && !a.refs_picker) a.refs_live = false;  // (another list in the box: F4 is its)
     lsp_extras(fd);
-    if (!lsp_.attached() && !lsp_.diagnostics_of(pane_->doc->id)) return;
+    if (!lsp_.attached() && !lsp_.diagnostics_of(pane_->doc->id) && !a.hover_open) return;  // (a hover with no server: a register while a board is stopped)
     // The wave under a problem: about a tenth of a line high.
     const float amp = std::max(1.0f, std::round(1.1f * scale_)), thick = std::max(1.0f, 0.75f * scale_);
     fd.squiggle[0] = 4 * amp;

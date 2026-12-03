@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A Cortex-M3's own peripherals, as a vendor's SVD describes them (the tests: QEMU's mps2-an385). -->
+<device schemaVersion="1.3" xmlns:xs="http://www.w3.org/2001/XMLSchema-instance">
+  <name>CM3_TEST</name>
+  <width>32</width>
+  <size>32</size>
+  <access>read-write</access>
+  <peripherals>
+    <peripheral>
+      <name>SCB</name>
+      <description>System Control Block</description>
+      <groupName>SCB</groupName>
+      <baseAddress>0xE000ED00</baseAddress>
+      <registers>
+        <register>
+          <name>CPUID</name>
+          <description>CPUID Base Register</description>
+          <addressOffset>0x0</addressOffset>
+          <access>read-only</access>
+          <fields>
+            <field><name>REVISION</name><bitOffset>0</bitOffset><bitWidth>4</bitWidth></field>
+            <field><name>PARTNO</name><bitRange>[15:4]</bitRange></field>
+            <field><name>VARIANT</name><lsb>20</lsb><msb>23</msb></field>
+            <field><name>IMPLEMENTER</name><bitOffset>24</bitOffset><bitWidth>8</bitWidth>
+              <enumeratedValues><enumeratedValue><name>ARM</name><value>0x41</value></enumeratedValue></enumeratedValues>
+            </field>
+          </fields>
+        </register>
+        <register>
+          <name>VTOR</name>
+          <description>Vector Table Offset Register</description>
+          <addressOffset>0x8</addressOffset>
+        </register>
+      </registers>
+    </peripheral>
+    <peripheral>
+      <name>SysTick</name>
+      <description>System Timer</description>
+      <baseAddress>0xE000E010</baseAddress>
+      <registers>
+        <register>
+          <name>CTRL</name>
+          <description>Control and Status Register (COUNTFLAG clears as it is read)</description>
+          <addressOffset>0x0</addressOffset>
+          <readAction>modify</readAction>
+        </register>
+        <register>
+          <name>LOAD</name>
+          <description>Reload Value Register</description>
+          <addressOffset>0x4</addressOffset>
+          <fields><field><name>RELOAD</name><bitOffset>0</bitOffset><bitWidth>24</bitWidth></field></fields>
+        </register>
+      </registers>
+    </peripheral>
+    <peripheral derivedFrom="SysTick">
+      <name>SysTick2</name>
+      <baseAddress>0xE000E020</baseAddress>
+    </peripheral>
+  </peripherals>
+</device>

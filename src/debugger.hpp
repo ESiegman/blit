@@ -171,6 +171,15 @@ public:
     void debug_fault_done(u64 gen);
     void debug_fault_take();
     void debug_fault_open();  // "Show the fault report"
+    // A board's peripherals (its SVD): their tab, a register's hover.
+    const struct Svd* debug_svd();
+    void debug_periph_open();  // "Show the peripherals"
+    void debug_periph_fill(i64 at);
+    void debug_periph_read(const struct SvdPeripheral& p);
+    void debug_periph_stopped();
+    bool debug_periph_key(const SDL_KeyboardEvent& k);
+    bool debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then);
+    std::string debug_periph_dump();  // (the tests: the tab's lines)
     void debug_fault_fill(bool fresh);
     void debug_fault_relayout();  // (the report's tab, for its split's width now)
     bool debug_fault_key(const SDL_KeyboardEvent& k);  // Enter on the report's stacked PC: its source and instructions

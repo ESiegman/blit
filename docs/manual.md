@@ -4074,6 +4074,21 @@ line that faulted says it too:
 UsageFault: UNDEFINSTR, undefined instruction; thread stack (PSP); no FPU frame; stacked PC 0x08001a3c in motor.c:212
 ```
 
+**Peripherals.** A board whose run configuration names its SVD (`"svd":
+"STM32H743.svd"` in its `board`, from the folder) has its peripheral
+registers to look at while it is stopped. **Show the peripherals** opens a
+tab of the chip's peripherals (from the SVD: `derivedFrom`, `dim` arrays
+and clusters as it says), a line each with its base address. Enter on one
+opens it: each register read with the debugger (`readMemory`, the word it
+is in), its value, and under it each field, its bits, its value and the
+name the SVD gives that value (`IMPLEMENTER [31:24] = 0x41  ARM`). A
+register that reading changes (the SVD's `readAction`: a status register
+that clears as it is read) is never read, and says so; a write-only one is
+not either. Those open are read again at each stop. While the board is
+stopped, **Cmd+I** (Vim's `K`) on `PERIPH->REG` in the source (as CMSIS's
+headers name them: `USART2->CR1`) shows that register: its address, size,
+access and description, its value now and its fields.
+
 **Show the fault report** (that section's row, or Command search) opens
 it wide in a tab: every bit set in words, the stacked frame and the
 faulting address where it is valid. Enter on the stacked PC (or LR,

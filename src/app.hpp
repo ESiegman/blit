@@ -799,6 +799,7 @@ private:
     void docs_from_hover(const std::string& word);
     bool docs_k();
     bool hover_to_docs();
+    bool periph_hover(u64 off, bool ask = true);  // (ask false: only whether there is one there)
     void man_open(const std::string& spec);
     void man_done();  // (Wake::kDocs)
     bool man_busy() const;
@@ -1628,6 +1629,10 @@ private:
     void debug_fault_fill(bool fresh);
     void debug_fault_relayout();  // (the report's tab, for its split's width now)
     bool debug_fault_key(const SDL_KeyboardEvent& k);  // Enter on the report's stacked PC: its source and instructions
+    void debug_periph_open();  // "Show the peripherals" (a board's SVD)
+    bool debug_periph_key(const SDL_KeyboardEvent& k);
+    std::string debug_periph_dump();
+    bool debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then);
     void debug_fault_goto(u64 addr);
     std::string debug_fault_dump(bool report);  // (the tests: the Debug tab's line, or the report's lines)
     bool debug_fault_line(const std::string& name);  // (the tests: the report's cursor on a register's line)
