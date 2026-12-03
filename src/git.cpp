@@ -338,8 +338,9 @@ std::vector<GitGraphRow> graph_lanes(std::span<const GitCommit> log, u32 most_la
 bool parse_blame(std::string_view text, GitBlame* out) {
     out->commits.clear();
     out->lines.clear();
+    out->orig.clear();
     std::unordered_map<std::string, u32> seen;
-    u32 current = 0;
+    u32 current = 0, orig = 0;
     bool have = false;
     while (!text.empty()) {
         const size_t nl = text.find('\n');
@@ -348,6 +349,7 @@ bool parse_blame(std::string_view text, GitBlame* out) {
         if (line.starts_with("\t")) {  // the line itself: it belongs to the commit just named
             if (!have) return false;
             out->lines.push_back(current);
+            out->orig.push_back(orig);
             have = false;
         } else if (!have && is_hex40(line)) {
             const std::string hash(line.substr(0, 40));
@@ -358,11 +360,18 @@ bool parse_blame(std::string_view text, GitBlame* out) {
             }
             current = it->second;
             have = true;
+            // ("HASH ORIG FINAL [COUNT]": the line's number in that commit's version)
+            orig = static_cast<u32>(std::strtoul(std::string(line.substr(std::min<size_t>(41, line.size()))).c_str(), nullptr, 10));
         } else if (have) {
             GitBlame::Commit& c = out->commits[current];
             if (line.starts_with("author ")) c.author = line.substr(7);
             else if (line.starts_with("author-time ")) c.time = std::strtoll(std::string(line.substr(12)).c_str(), nullptr, 10);
             else if (line.starts_with("summary ")) c.summary = line.substr(8);
+            else if (line.starts_with("filename ")) c.path = line.substr(9);
+            else if (line.starts_with("previous ") && line.size() > 50) {
+                c.previous = line.substr(9, 40);
+                c.previous_path = line.substr(50);
+            }
         }
     }
     // Lines not committed yet are blamed on a commit of all zeros.
@@ -1780,12 +1789,16 @@ struct Git::Worker {
                 break;
             }
             case kBlame: {
-                const std::string rel = inside(job.path);
-                if (rel.empty()) break;
-                if (!reading(job.doc)) return;
-                std::string text = joined(job.pieces);
-                done_reading();
-                const Ran r = git_for(job.doc, {"blame", "--porcelain", "--contents", "-", "--", rel}, text);
+                const bool at = !job.args.empty();  // (a commit's version: blame_at)
+                const std::string rel = at ? job.path : inside(job.path);
+                if (rel.empty() || (at && root.empty())) break;
+                std::string text;
+                if (!at) {
+                    if (!reading(job.doc)) return;
+                    text = joined(job.pieces);
+                    done_reading();
+                }
+                const Ran r = at ? git_for(job.doc, {"blame", "--porcelain", job.args[0], "--", rel}) : git_for(job.doc, {"blame", "--porcelain", "--contents", "-", "--", rel}, text);
                 if (let_go()) return;
                 auto blame = std::make_shared<GitBlame>();
                 res.ok = r.code == 0 && parse_blame(r.out, blame.get());
@@ -1988,6 +2001,16 @@ void Git::blame(u64 doc, u64 revision, const std::string& path, std::vector<Piec
     job.revision = revision;
     job.path = path;
     job.pieces = std::move(pieces);
+    w_->push(std::move(job));
+}
+
+void Git::blame_at(u64 doc, u64 revision, const std::string& rev, const std::string& rel) {
+    Worker::Job job;
+    job.kind = kBlame;
+    job.doc = doc;
+    job.revision = revision;
+    job.path = rel;
+    job.args = {rev};
     w_->push(std::move(job));
 }
 

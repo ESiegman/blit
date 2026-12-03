@@ -112,6 +112,35 @@ def test_blame(t):
     check(t, "blame is no setting: init.lua cannot turn it on everywhere", run(t, poem, "frame;gitdump", init="blame.lua"), 'main | branches *main origin/main | commits 1 "Start" | lines')
 
 
+def test_blame_to_the_commit_and_back(t):
+    # Blame to the commit: the commit that last changed the cursor's line,
+    # shown (blame worked out first if it is not on); then the file as that
+    # commit's parent had it, blamed, in a tab, and from there back again,
+    # to the commit the line came in with. Enter in such a tab: the line's
+    # commit.
+    setup(t)
+    fresh(t)
+    poem = t.path("ada/poem.txt")
+    t.write("ada/poem.txt", POEM.replace("two", "TWO"))
+    git(t, "ada", "commit", "-q", "-am", "Louder")
+    t.write("ada/poem.txt", POEM.replace("two", "TWO!"))
+    git(t, "ada", "commit", "-q", "-am", "Loudest")
+    start, louder, loudest = (short(t, "ada", r)[:7] for r in ("HEAD~2", "HEAD~1", "HEAD"))
+
+    def tabs(out):
+        return re.sub(r"([0-9a-f]{7})[0-9a-f]{3}", r"\1", out[-1] if out else "")
+
+    check(t, "the commit of the line, with blame off: worked out, then shown", tabs(lines(t, "frame;gitwait;key:Down;command:Git: Show the commit of the line;gitwait;frame;tabsdump", poem)), "poem.txt | " + loudest)
+    got = lines(t, "frame;gitwait;key:Down;command:Git: Blame the line's commit's parent;gitwait;frame;gitwait;tabsdump;gitdump;lsptext", poem)
+    check(t, "the file as that commit's parent had it, blamed, in a tab, the cursor on the line", " ;; ".join(tabs([l]) for l in got[-3:]), "poem.txt | poem.txt at %s (blame) ;; main +2 | branches *main origin/main | commits 3 \"Loudest\" | blame tab %s:poem.txt | blame ada: Louder ;; one / TWO / three / four / five / " % (louder, louder))
+    back2 = "frame;gitwait;key:Down;command:Git: Blame the line's commit's parent;gitwait;frame;gitwait;command:Git: Blame the line's commit's parent;gitwait;frame;gitwait;"
+    got = lines(t, back2 + "tabsdump;gitdump", poem)
+    check(t, "and back again from there", " ;; ".join(tabs([l]) for l in got[-2:]), "poem.txt | poem.txt at %s (blame) | poem.txt at %s (blame) ;; main +2 | branches *main origin/main | commits 3 \"Loudest\" | blame tab %s:poem.txt | blame ada: Start" % (louder, start, start))
+    out = lines(t, back2 + "command:Git: Blame the line's commit's parent;gitwait;frame", poem)
+    check(t, "to the commit it came in with: nothing before it, said", re.sub(r"[0-9a-f]{10}", "HASH", out[-1] if out else ""), "blit: That line came in with HASH, the first commit of the file: nothing before it")
+    check(t, "Enter in a blame tab: the line's commit", tabs(lines(t, back2 + "key:Return;gitwait;frame;tabsdump", poem)), "poem.txt | poem.txt at %s (blame) | poem.txt at %s (blame) | %s" % (louder, start, start))
+
+
 def test_edited_staged_committed_pushed(t):
     setup(t)
     fresh(t)

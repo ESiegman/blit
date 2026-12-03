@@ -197,9 +197,13 @@ struct GitBlame {
     struct Commit {
         std::string hash, author, summary;
         i64 time = 0;  // seconds since 1970; 0 for lines not committed yet
+        std::string path;           // the file's name in that commit
+        std::string previous;       // its parent the line is blamed past to, whole ("": it came in with the first commit)
+        std::string previous_path;  // and the file's name there
     };
     std::vector<Commit> commits;
     std::vector<u32> lines;  // per line of the text, an index into commits
+    std::vector<u32> orig;   // per line, its line (from 1) in that commit's version of the file
 };
 
 // What git prints, read. (Separate from running it, so that tests can.)
@@ -278,6 +282,9 @@ public:
     // full path; the pieces are the text as it is now.
     void hunks(u64 doc, u64 revision, const std::string& path, std::vector<Piece> pieces);
     void blame(u64 doc, u64 revision, const std::string& path, std::vector<Piece> pieces);
+    // The blame of a file as a commit has it (`rev`; `rel`: its name there,
+    // from the top of the repository), not as a document's text is.
+    void blame_at(u64 doc, u64 revision, const std::string& rev, const std::string& rel);
     // The output of `git ARGS`, for a tab.
     void text(u64 doc, std::vector<std::string> args, std::string label);
     // A diff for a tab (kView): the output of `git ARGS` read and laid out

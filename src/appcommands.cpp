@@ -536,6 +536,12 @@ void App::commands_create() {
     own("Git: Revert the change at the cursor", {}, [this] {
         if (Commands::git_ready(*this)) git_revert_here();
     });
+    own("Git: Show the commit of the line", {}, [this] {
+        if (Commands::git_ready(*this)) git_blame_commit();
+    });
+    own("Git: Blame the line's commit's parent", {}, [this] {
+        if (Commands::git_ready(*this)) git_blame_back();
+    });
     own("Git: Diffs in two columns or one", {}, [this] { git_view_toggle(); });
     own("Git: Search the history\xE2\x80\xA6", {}, [this] {
         if (!Commands::git_ready(*this)) return;

@@ -296,9 +296,11 @@ void App::sync_git() {
                 Doc* d = find_doc(r.doc);
                 if (!d) break;
                 d->blame_rev = r.revision;
+                if (!r.ok && !d->blame_at.empty()) notify("git blame: " + gitui::first_line(r.text), 1);
                 d->blame = r.ok ? std::move(r.blame) : nullptr;
                 ++d->blame_gen;
                 shows |= blame_shown(*d);
+                if (d->blame_then != ~0ull && r.revision == d->ed.revision()) git_blame_then(*d);
                 break;
             }
             case Git::kText: {
@@ -350,6 +352,29 @@ void App::sync_git() {
                     } else {
                         d->ed.move_to(0, false);
                         git_rebase_lay(*d);
+                    }
+                    shows = true;
+                    break;
+                }
+                if (!d->blame_at.empty()) {  // a blame tab's text: the file as its commit has it, coloured as the file is
+                    d->measurer = {};
+                    d->ed.open_bytes({}, r.ok ? r.text : "git: " + r.text + "\n");
+                    d->ed.mark_saved();
+                    d->blame_loaded = r.ok;
+                    const u64 line = std::min<u64>(d->goto_line == ~0ull ? 0 : d->goto_line, d->ed.buf.line_count() - 1);
+                    d->goto_line = ~0ull;
+                    d->ed.move_to(d->ed.buf.line_start(line), false);
+                    if (r.ok) {
+                        const std::string first = r.text.substr(0, std::min<size_t>(r.text.find('\n'), 128));
+                        const std::string lang = Syntax::language_for(d->blame_rel, first, cfg_.grammars);
+                        if (!lang.empty()) set_language(*d, lang);
+                    }
+                    where->cache_rev = ~0ull;
+                    if (where->doc == d) {
+                        Pane* const keep = pane_;
+                        pane_ = where;
+                        scroll_to_cursor();
+                        pane_ = keep;
                     }
                     shows = true;
                     break;
@@ -425,6 +450,15 @@ void App::git_want(Doc& d) {
     if (d.gitview) return git_view_want(d);
     if (d.merge) {  // (laid out again for another width)
         if (d.merge->m && text_cols(*pane_, font_->cell_w(), minimap_px(*pane_)) != d.merge->cols && pane_->doc == &d) git_merge_lay(d, -1);
+        return;
+    }
+    if (!d.blame_at.empty()) {  // a blame tab: its commit's version blamed, once it has come
+        const u64 rev = d.ed.revision();
+        if (cfg_.git && g.m().status.repo && d.blame_loaded && d.blame_asked != rev && d.blame_asked == d.blame_rev) {
+            d.git = &git_;
+            d.blame_asked = rev;
+            git_.blame_at(d.id, rev, d.blame_at, d.blame_rel);
+        }
         return;
     }
     if (!cfg_.git || !g.m().status.repo || d.ed.path.empty() || d.read_only || d.ed.buf.size() > kGitMaxBytes) return;
@@ -1149,6 +1183,17 @@ bool App::git_view_key(const SDL_KeyboardEvent& k) {
     if (!find_open_ && !panel_has_keyboard() && pane_->doc->settings) return settings_key(k);
     if (cfg_.git && !find_open_ && !panel_has_keyboard() && pane_->doc->merge) return git_merge_key(k);
     if (cfg_.git && !find_open_ && !panel_has_keyboard() && pane_->doc->rebase) return git_rebase_key(k);
+    if (cfg_.git && !find_open_ && !panel_has_keyboard() && !pane_->doc->blame_at.empty() && (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) &&
+        !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT | SDL_KMOD_SHIFT))) {  // a blame tab: the line's commit
+        if (cfg_.modal) {
+            vim_attach();
+            const Vim::Mode m = vim_.mode();
+            if (m == Vim::kCommand || vim_.awaiting_char() || !vim_.showcmd().empty()) return false;
+        }
+        git_blame_commit();
+        term_drop_text_ = true;
+        return true;
+    }
     if (!cfg_.git || find_open_ || panel_has_keyboard() || !pane_->doc->gitview) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) return false;
     if (cfg_.modal) {  // (not while a command or a search is typed)
@@ -1880,6 +1925,90 @@ std::string App::git_commit_at(const Doc& d) {
     return {};
 }
 
+// ---------------------------------------------------------------- blame, further
+
+// The commit that last changed the cursor's line, shown in a tab (as a
+// commit of History is). With no blame of the text as it is yet, blame is
+// turned on and the commit shown when it comes.
+void App::git_blame_commit() {
+    GitUi& g = *gitui_;
+    Doc& d = *pane_->doc;
+    if (!cfg_.git || !g.m().status.repo) return notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
+    if (d.blame_at.empty() && (d.ed.path.empty() || d.gitview || d.term || d.read_only)) return notify("Not a file in the repository");
+    d.blame_then = d.ed.buf.line_of(d.ed.cursor());
+    d.blame_then_do = 1;
+    if (d.blame && d.blame_rev == d.ed.revision()) return git_blame_then(d);
+    d.blame_on = true;
+    pane_->cache_rev = ~0ull;
+    dirty_ = true;
+}
+
+// The file as the parent of the commit that last changed the cursor's line
+// had it, blamed, in a tab, the cursor on that line's place there: blame
+// before that commit. In such a tab, again from there.
+void App::git_blame_back() {
+    GitUi& g = *gitui_;
+    Doc& d = *pane_->doc;
+    if (!cfg_.git || !g.m().status.repo) return notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
+    if (d.blame_at.empty() && (d.ed.path.empty() || d.gitview || d.term || d.read_only)) return notify("Not a file in the repository");
+    d.blame_then = d.ed.buf.line_of(d.ed.cursor());
+    d.blame_then_do = 2;
+    if (d.blame && d.blame_rev == d.ed.revision()) return git_blame_then(d);
+    d.blame_on = true;
+    pane_->cache_rev = ~0ull;
+    dirty_ = true;
+}
+
+// What was asked of a line's blame, now that it is here.
+void App::git_blame_then(Doc& d) {
+    const u64 line = d.blame_then;
+    const u8 what = d.blame_then_do;
+    d.blame_then = ~0ull;
+    d.blame_then_do = 0;
+    if (!d.blame || line >= d.blame->lines.size()) return notify("No blame for that line");
+    const GitBlame::Commit& c = d.blame->commits[d.blame->lines[line]];
+    if (c.hash.find_first_not_of('0') == std::string::npos) return notify("That line is not committed yet");
+    const std::string shown = c.hash.substr(0, 10);
+    if (what == 1) {
+        git_open_view({"show", "--stat", "--patch", "--no-ext-diff", c.hash}, shown, kViewOther, {});
+        return;
+    }
+    if (c.previous.empty()) return notify("That line came in with " + shown + ", the first commit of the file: nothing before it");
+    const u32 orig = line < d.blame->orig.size() ? d.blame->orig[line] : 0;
+    git_blame_open(c.previous, c.previous_path.empty() ? c.path : c.previous_path, orig ? orig - 1 : 0);
+}
+
+// A blame tab: a file as a commit had it (`rel`, its name there), blamed,
+// the cursor on `line` (from 0). One already open of the same is shown.
+// Enter shows the commit that last changed the line there; "Git: Blame
+// the line's commit's parent" goes back again.
+void App::git_blame_open(const std::string& rev, const std::string& rel, u32 line) {
+    const std::string shown = rev.size() == 40 ? rev.substr(0, 10) : rev;
+    const std::string title = std::string(name_of(rel)) + " at " + shown + " (blame)";
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (size_t i = 0; i < p->docs.size(); ++i) {
+            Doc& d = *p->docs[i];
+            if (d.blame_at != rev || d.blame_rel != rel) continue;
+            focus_pane(p.get());
+            tab_show(i);
+            panel_focus(false);
+            d.ed.move_to(d.ed.buf.line_start(std::min<u64>(line, d.ed.buf.line_count() - 1)), false);
+            scroll_to_cursor();
+            return;
+        }
+    Doc* d = add_doc(pane_->tab + 1);
+    d->title = title;
+    d->read_only = true;
+    d->blame_at = rev;
+    d->blame_rel = rel;
+    d->blame_on = true;
+    d->goto_line = line;
+    tab_show(pane_->tab + 1);
+    panel_focus(false);
+    git_.text(d->id, {"show", rev + ":" + rel}, {});
+    dirty_ = true;
+}
+
 // ---------------------------------------------------------------- doing things
 
 
@@ -1987,6 +2116,13 @@ std::string App::git_dump() {
     if (!g.m().log_find.empty()) out += " found \"" + g.m().log_find + "\"";
     if (!g.m().log.empty()) out += " \"" + g.m().log[0].subject + "\"";
     const Doc& d = *pane_->doc;
+    if (!d.blame_at.empty()) {  // a blame tab: whose version, and the cursor's line's blame
+        out += " | blame tab " + (d.blame_at.size() == 40 ? d.blame_at.substr(0, 10) : d.blame_at) + ":" + d.blame_rel;
+        if (d.blame && d.blame_rev == d.ed.revision() && pane_->cur_line < d.blame->lines.size()) {
+            const GitBlame::Commit& c = d.blame->commits[d.blame->lines[pane_->cur_line]];
+            out += " | blame " + c.author + ": " + c.summary;
+        }
+    }
     if (!d.ed.path.empty()) {
         out += " | lines";
         for (const GitHunk& h : d.hunks)

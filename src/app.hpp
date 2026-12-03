@@ -207,6 +207,14 @@ struct Doc {
     std::shared_ptr<GitBlame> blame;
     u64 blame_rev = ~0ull, blame_asked = ~0ull, blame_gen = 0;
     bool blame_on = false;
+    // A blame tab's: the commit whose version of a file it shows, and the
+    // file's name there (its blame is of that version); whether that text
+    // has come. And a line whose commit is to be shown (blame_then_do 1),
+    // or blamed past (2), once the blame being worked out comes.
+    std::string blame_at, blame_rel;
+    bool blame_loaded = false;
+    u64 blame_then = ~0ull;
+    u8 blame_then_do = 0;
     std::shared_ptr<struct GitView> gitview;  // a diff tab's: what it shows, how it was asked for, its hunks
     std::shared_ptr<RebaseView> rebase;  // an interactive rebase's tab: the commits, and what is done with each (appgit.cpp)
     std::shared_ptr<MergeView> merge;  // a merge tab's: a conflicted file's three versions, and what is taken of each (appgit.cpp)
@@ -1983,6 +1991,12 @@ private:
     // next (n > 0) or one before (n < 0), a change's old text in a box under
     // it, and a change put back as it was committed.
     void git_change_go(i64 n);
+    // Blame (appgit.cpp): the commit that last changed the cursor's line,
+    // shown; the file as that commit's parent had it, blamed, in a tab.
+    void git_blame_commit();
+    void git_blame_back();
+    void git_blame_then(Doc& d);
+    void git_blame_open(const std::string& rev, const std::string& rel, u32 line);
     void git_before_show();
     void git_revert_here();
     void git_before_layout(FrameDesc& fd);

@@ -833,6 +833,15 @@ staged by it. Blame is shown only when asked for: Cmd+Option+B
 off. It is a column beside the line numbers (commit, author and age, once
 for each run of lines from one commit) and, quietly at the end of the
 cursor's line, who last changed it and when, with the commit's summary.
+**Git: Show the commit of the line** opens the commit that last changed
+the cursor's line in a tab (its message, files and diff), working out the
+blame first if it is not on. **Git: Blame the line's commit's parent**
+goes back past that commit: the file as the commit's parent had it (by its
+name there, through renames), blamed, in a read-only tab named "poem.txt at
+1a2b3c4d5e (blame)", in the file's colours, the cursor on the line's place
+there. The same command in that tab goes back again, until the commit the
+line came in with (blit says there is nothing before it); Enter in it
+shows the commit that last changed the line there.
 
 **The Git tab** (Ctrl+Shift+G, or click "Git" at the top of the side panel)
 is for the repository the working directory is in: the folder the Files tab
