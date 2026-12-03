@@ -7538,7 +7538,7 @@ void git_test(int seeds) {
                 std::string h(512, '\0');
                 std::memcpy(h.data(), name.data(), std::min<size_t>(name.size(), 100));
                 std::snprintf(h.data() + 100, 8, "%07o", 0644);
-                std::snprintf(h.data() + 124, 12, "%011llo", static_cast<unsigned long long>(data.size()));
+                std::snprintf(h.data() + 124, 12, "%011llo", static_cast<unsigned long long>(data.size() & 077777777777ull));
                 h[156] = '0';
                 std::memcpy(h.data() + 257, "ustar", 5);
                 std::memset(h.data() + 148, ' ', 8);
@@ -7560,12 +7560,12 @@ void git_test(int seeds) {
             const std::vector<const ArchiveEntry*> in = archive_folder(a, "in");
             check(in.size() == 1 && archive_take(a, *in[0], &got, &why) && got == "deep\n", ("archives: " + name + ", a file in a folder taken out").c_str());
             check(archive_part(a, "in").size() == 2 && std::ranges::any_of(archive_part(a, "in"), [](const auto& p) { return p.second == "in/deep.txt"; }), ("archives: " + name + ", a folder's part: the folder at the top").c_str());
-            std::mt19937 rng(7);
+            std::mt19937 mix(7);
             for (int round = 0; round < 2000; ++round) {  // (what it comes to does not matter: that it does)
                 std::string bad = bytes;
-                if (round % 2) bad.resize(rng() % bad.size());
+                if (round % 2) bad.resize(mix() % bad.size());
                 else
-                    for (int k = 0; k < 4; ++k) bad[rng() % bad.size()] = static_cast<char>(rng());
+                    for (int k = 0; k < 4; ++k) bad[mix() % bad.size()] = static_cast<char>(mix());
                 Archive b;
                 if (archive_read(bad, name, &b, &why))
                     for (const ArchiveEntry& e : b.entries)

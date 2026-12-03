@@ -74,6 +74,12 @@ std::string ago(std::string_view iso) {
     return std::to_string(s / 86400) + " d ago";
 }
 
+CiTab::Row job_row(i64 job, bool failed, const std::string& name) {
+    CiTab::Row r;
+    r.job = job, r.failed = failed, r.name = name;
+    return r;
+}
+
 std::string bytes_said(u64 n) {
     char b[32];
     if (n < 1024) std::snprintf(b, sizeof b, "%llu B", static_cast<unsigned long long>(n));
@@ -175,10 +181,10 @@ void App::ci_run(i64 run, const std::string& title) {
                    const i64 job = j["databaseId"].integer();
                    const bool failed = j["conclusion"].str() == "failure";
                    const std::string name(j["name"].str());
-                   put(mark(j["status"].str(), j["conclusion"].str()) + " " + name, failed ? 3 : 0, {job, failed, name});
+                   put(mark(j["status"].str(), j["conclusion"].str()) + " " + name, failed ? 3 : 0, job_row(job, failed, name));
                    for (const json::Value s : j["steps"]) {
                        const bool sf = s["conclusion"].str() == "failure";
-                       put("    " + mark(s["status"].str(), s["conclusion"].str()) + " " + std::string(s["name"].str()), sf ? 3 : 4, {job, sf, name});
+                       put("    " + mark(s["status"].str(), s["conclusion"].str()) + " " + std::string(s["name"].str()), sf ? 3 : 4, job_row(job, sf, name));
                    }
                }
                // Then its artefacts, under its jobs (none, if gh cannot say).

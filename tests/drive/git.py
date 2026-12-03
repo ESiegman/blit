@@ -382,7 +382,7 @@ def test_code_colours_in_diff_and_merge_tabs(t):
         check(t, "no grammar: no code colours", colours[0] if colours else "", "no code colours")
         return
     got = colours[0] if colours else ""
-    check(t, "the code coloured (a keyword, a comment), and each line of code's bar", ("keyword" in got) and ("comment" in got) and got.endswith("| bars 7- 8+ 9+"), True)
+    t.check("the code coloured (a keyword, a comment), and each line of code's bar", ("keyword" in got) and ("comment" in got) and got.endswith("| bars 7- 8+ 9+"), True)
 
 
 def test_discarded_untracked_diff(t):
@@ -1005,16 +1005,16 @@ def test_pull_request_tab(t):
     got = lines(t, tab + ";" + ";".join(["key:Down"] * 10) + ";key:Return;luawait;frame;tabsdump", poem)
     check(t, "Enter on a check: its CI run", got[-1] if got else "", "poem.txt | PR #12 | CI: run 7001")
     t.write("gh.log", "")
-    t.check("a comment, asked first", "Post this comment on #12 on GitHub?" in lines(t, tab + ";command:Git: Comment on the pull request\u2026;text:Nice;key:Return;asked", poem), True)
+    t.check("a comment, asked first", "Post this comment on #12 on GitHub?" in lines(t, tab + ";command:Git: Comment on the pull request\u2026;text:Nice;key:Return;luawait;asked", poem), True)
     check(t, "(gh told)", "\n".join(gh("pr comment")), "pr comment 12 --body Nice")
-    check(t, "merged (squashed), asked first", run(t, poem, tab + ";command:Git: Merge the pull request\u2026;frame;key:Down;key:Return;asked"), "Merge #12 on GitHub (squashed)?")
+    check(t, "merged (squashed), asked first", run(t, poem, tab + ";command:Git: Merge the pull request\u2026;frame;key:Down;key:Return;luawait;asked"), "Merge #12 on GitHub (squashed)?")
     check(t, "(gh merged it)", "\n".join(gh("pr merge")), "pr merge 12 --squash")
     t.write("gh.log", "")
-    got = run(t, poem, tab + ";open:%s;key:Down;command:Git: Add a line comment to the pending review\u2026;text:Too loud;key:Return;frame;command:Git: Send the pending review\u2026;frame;key:Down;key:Down;key:Return;text:Please;key:Return;asked" % poem)
+    got = run(t, poem, tab + ";open:%s;key:Down;command:Git: Add a line comment to the pending review\u2026;text:Too loud;key:Return;frame;command:Git: Send the pending review\u2026;frame;key:Down;key:Down;key:Return;text:Please;key:Return;luawait;asked" % poem)
     check(t, "a pending review's line comment, sent as one review, asked first", got, "Send a review of #12 with 1 line comment on GitHub?")
     check(t, "(gh told: one review, its line comment in it)", "\n".join(gh("api -X POST")), "api -X POST repos/{owner}/{repo}/pulls/12/reviews -f event=REQUEST_CHANGES -f body=Please -f comments[][path]=poem.txt -F comments[][line]=2 -f comments[][body]=Too loud")
     t.write("gh.log", "")
-    check(t, "a new pull request, its title the last commit's, asked first", run(t, poem, "frame;gitwait;command:Git: Make a pull request of this branch\u2026;luawait;frame;finddump;key:Return;frame;key:Return;asked"), "Make a pull request on GitHub of this branch: \u201cStart\u201d?")
+    check(t, "a new pull request, its title the last commit's, asked first", run(t, poem, "frame;gitwait;command:Git: Make a pull request of this branch\u2026;luawait;frame;finddump;key:Return;frame;key:Return;luawait;asked"), "Make a pull request on GitHub of this branch: \u201cStart\u201d?")
 
 
 def test_ci_runs(t):
@@ -1049,7 +1049,7 @@ def test_ci_runs(t):
     shutil.rmtree(cache, ignore_errors=True)
     env = {"XDG_CACHE_HOME": cache, "BLIT_CACHE_DIR": cache}
     t.write("gh.log", "")
-    art = runs + ";key:Return;luawait;frame;key:ctrl+End;key:Up;key:Return;luawait;frame"
+    art = runs + ";key:Return;luawait;frame;key:" + DOC_END + ";key:Up;key:Return;luawait;frame"
     out = lines(t, art + ";asked;tabsdump;lsptext;problemsdump;coveragedump", poem, env=env)
     got = " ;; ".join(out)
     t.check("an artefact: asked first", "Download the artefact reports (2 KB) of tests #12 from GitHub?" in got, True)
@@ -1063,7 +1063,7 @@ def test_ci_runs(t):
     t.write("gh.log", "")
     got = " ;; ".join(lines(t, art + ";asked;tabsdump", poem, env=env))
     t.check("downloaded once: not asked again", "Download the artefact" in got or bool(read(log).count("run download")), False)
-    got = " ;; ".join(lines(t, runs + ";key:Return;luawait;frame;key:ctrl+End;key:Return;luawait;frame;asked", poem, env=env))
+    got = " ;; ".join(lines(t, runs + ";key:Return;luawait;frame;key:" + DOC_END + ";key:Return;luawait;frame;asked", poem, env=env))
     t.check("an expired one: said, not asked", "has expired on GitHub" in got and "nothing asked" in got, True)
 
 
@@ -1090,13 +1090,13 @@ def test_issues(t):
     check(t, "what it says", got[-1] if got else "",
           "# #7 The poem is too quiet /  / cy \u00b7 open \u00b7 2026-11-30 \u00b7 bug \u00b7 for ada \u00b7 v1 /  / ## Description /  / Line two cannot be heard. /  / ## Conversation /  / ### bo \u00b7 2026-11-30 /  / Agreed.")
     t.write("gh.log", "")
-    t.check("a comment, asked first", "Post this comment on issue #7 on GitHub?" in lines(t, tab + ";command:Git: Comment on the issue\u2026;text:Me too;key:Return;asked", poem), True)
+    t.check("a comment, asked first", "Post this comment on issue #7 on GitHub?" in lines(t, tab + ";command:Git: Comment on the issue\u2026;text:Me too;key:Return;luawait;asked", poem), True)
     check(t, "(gh told)", "\n".join(gh("issue comment")), "issue comment 7 --body Me too")
-    check(t, "closed as not planned, asked first", run(t, poem, tab + ";command:Git: Close the issue\u2026;frame;key:Down;key:Return;asked"), "Close issue #7 on GitHub (not planned)?")
+    check(t, "closed as not planned, asked first", run(t, poem, tab + ";command:Git: Close the issue\u2026;frame;key:Down;key:Return;luawait;asked"), "Close issue #7 on GitHub (not planned)?")
     check(t, "(gh closed it)", "\n".join(gh("issue close")), "issue close 7 --reason not planned")
-    check(t, "opened again, asked first", run(t, poem, tab + ";command:Git: Open the issue again;asked"), "Open issue #7 again on GitHub?")
+    check(t, "opened again, asked first", run(t, poem, tab + ";command:Git: Open the issue again;luawait;asked"), "Open issue #7 again on GitHub?")
     t.write("gh.log", "")
-    got = run(t, poem, "frame;gitwait;command:Git: New issue\u2026;frame;text:Louder;key:Return;frame;text:Much louder;key:Return;asked")
+    got = run(t, poem, "frame;gitwait;command:Git: New issue\u2026;frame;text:Louder;key:Return;frame;text:Much louder;key:Return;luawait;asked")
     check(t, "a new one, asked first", got, "Make an issue on GitHub: \u201cLouder\u201d?")
     check(t, "(gh made it)", "\n".join(gh("issue create")), "issue create --title Louder --body Much louder")
 
