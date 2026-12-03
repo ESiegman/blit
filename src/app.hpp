@@ -52,6 +52,7 @@ struct FileList;
 struct HdlIndex;
 struct SchView;
 struct TclEvent;
+struct TimingPath;
 
 bool is_file_list_path(std::string_view path);  // a Verilog file list (.f, verible.filelist)
 
@@ -537,7 +538,7 @@ private:
     // thread, a module of it is laid out and painted on another, and shown
     // as a picture in a tab of its own; h j k l choose a cell, Enter goes
     // into a submodule and Backspace back out, gd to a cell's source.
-    void schematic_open(bool fsm = false);  // (fsm: its state machines, as state diagrams)
+    void schematic_open(bool fsm = false, std::string cone = {});  // (fsm: its state machines, as state diagrams; cone: the gate view, back from that cell or net, "u_cnt/q_reg[3]")
     void schematic_done();                         // (Wake::kSchematic)
     bool schematic_key(const SDL_KeyboardEvent& k);
     bool schematic_idle() const;                   // (tests) nothing being made
@@ -2532,6 +2533,21 @@ private:
     void tcl_end();
     bool tcl_busy() const;
     std::string tcl_dump() const;
+    // The Timing tab (apptiming.cpp, timingpaths.hpp): the worst paths of
+    // the report in front, else of the last FPGA build.
+    struct TimingUi;
+    std::shared_ptr<TimingUi> timingui_;
+    void timing_show();
+    void timing_set(std::vector<TimingPath> paths, const std::string& source, const std::string& dir, bool from_run);
+    void timing_run_ended();
+    void timing_fill(i64 line);
+    bool timing_doc(const Doc& d) const;
+    void timing_go(i32 path, i32 hop);
+    void timing_waves(i32 path, i32 hop);
+    void timing_schematic(i32 path, i32 hop);
+    bool timing_key(const SDL_KeyboardEvent& k);
+    std::string timing_dump() const;
+    bool fpga_paths(std::vector<TimingPath>* paths, std::string* name, std::string* dir) const;  // (the last FPGA build's, the Run button's task's first)
     void fpga_ended(u64 term, const std::string& key, const std::string& name, const std::string& dir, i64 started, u32 errors, u32 warnings);
     void fpga_sync();
     void fpga_show_results();

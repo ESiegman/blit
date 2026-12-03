@@ -59,6 +59,7 @@ struct SchView {
     std::vector<i64> roots;
     std::vector<bool> cone;
     u32 depth = 2;
+    std::string cone_at;  // (shown first as the gate view's cone back from this cell or net, "u_cnt/q_reg[3]", once the netlist is made)
 };
 
 struct App::SchUi {
@@ -101,11 +102,12 @@ std::string module_of_text(const std::string& text) {
 
 }  // namespace
 
-void App::schematic_open(bool fsm) {
+void App::schematic_open(bool fsm, std::string cone) {
     if (!schui_) schui_ = std::make_shared<SchUi>();
     // The sources: the project's file list, else this file's folder's.
-    if (hdl_wait_far([this, fsm] { schematic_open(fsm); })) return;  // (another machine's design: once it has been read)
+    if (hdl_wait_far([this, fsm, cone] { schematic_open(fsm, cone); })) return;  // (another machine's design: once it has been read)
     auto v = std::make_shared<SchView>();
+    v->cone_at = std::move(cone);
     std::string list;
     const std::shared_ptr<const FileList> fl = hdl_project_list(&list);
     const std::string here = full_path(pane_->doc->ed.path);
@@ -454,6 +456,39 @@ void App::schematic_done() {
                 d->title = "Schematic: " + m->shown;
             }
             if (!r.said.empty()) notify(r.said, 1);
+            if (!v.cone_at.empty()) {  // (asked for as a cone: into the instances its path names, then the gate view back from its last part)
+                std::vector<std::string> parts;
+                for (size_t a = 0; a <= v.cone_at.size();) {
+                    const size_t e = std::min(v.cone_at.find_first_of("/.", a), v.cone_at.size());
+                    if (e > a) parts.push_back(v.cone_at.substr(a, e - a));
+                    a = e + 1;
+                }
+                v.cone_at.clear();
+                auto bare = [](std::string s) {
+                    if (s.starts_with('\\')) s.erase(0, 1);
+                    if (const size_t b = s.find('['); b != std::string::npos && b > 0) s.resize(b);
+                    if (s.ends_with("_reg")) s.resize(s.size() - 4);
+                    return s;
+                };
+                for (size_t i = 0; i + 1 < parts.size(); ++i) {
+                    const NlModule* m = shown_module(v);
+                    if (!m) break;
+                    const std::string want = bare(parts[i]);
+                    const auto c = std::ranges::find_if(m->cells, [&](const NlCell& c) { return c.submodule && bare(c.name) == want; });
+                    if (c == m->cells.end()) break;
+                    v.stack.push_back(c->type);
+                }
+                if (!parts.empty()) {
+                    v.root_names = {bare(parts.back())};
+                    v.depth = 2;
+                    v.lit = -1;
+                    v.making = true;
+                    v.message = "Making the gate netlist with yosys\xE2\x80\xA6";
+                    notify(v.message, 0);
+                    schematic_make(d->id, v, 2);
+                    continue;
+                }
+            }
             v.lit = -1;
             ++schui_->busy;
             schematic_paint(d->id, v, true);

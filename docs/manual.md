@@ -6175,6 +6175,32 @@ cursor's line, the cursor then going to the next) as one command; with no
 session yet, it asks which tool, starts it, and sends them. **End the Tcl
 session** ends it (its input closed, then ended if it lingers).
 
+## The Timing tab
+
+**Show the timing paths** lists a design's worst paths in the Timing tab:
+those of the timing report in front (Vivado's `report_timing` or
+`report_timing_summary`, or nextpnr's `--report` JSON), else those the
+last FPGA build wrote (the Run button's task's, else the last one's). A
+tab that shows a build's paths shows the next build's when it ends.
+
+Setup's paths come first, then hold's, the worst first. Each line is a
+path: its slack (in the error colour when it fails; nextpnr's from the
+clock's constraint), a bar of ten cells for how its delay is split (logic
+solid, routing light), its logic levels, where it starts and where it
+ends, and its clock.
+
+- **Enter** on a path opens its hops under it, and closes them: each its
+  delay, the path's time after it, the cell's pin or the net, and what
+  the tool calls it (nextpnr's also where in the sources it was made).
+- **Enter** on a hop, or `gd` on any line, goes to its place in the
+  sources: where nextpnr says (yosys's source places), else where the HDL
+  path map finds the cell or net (`n_reg[1]/Q` is the register `n`). A
+  path's is where it ends.
+- `g w` adds the path's registers (or the hop's) to the wave tab, as the
+  schematic's `g w` does.
+- `g s` opens the schematic's gate view as a cone back from where the path
+  ends (or from the hop), in the instance its name is in.
+
 ## Schematics and state machines
 
 **Show the schematic** draws a Verilog or SystemVerilog design as yosys

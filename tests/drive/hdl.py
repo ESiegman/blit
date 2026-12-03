@@ -609,6 +609,73 @@ def test_results(t):
     t.check("none yet in this session: said", "No FPGA build's results yet" in got, True)
 
 
+BLINK = """module blink (input wire clk, output wire led);
+    reg [25:0] n = 0;
+    always @(posedge clk) n <= n + 26'd1;
+    assign led = n[25];
+endmodule
+"""
+
+VCD_BLINK = """$timescale 1ns $end
+$scope module blink $end
+$var wire 1 ! clk $end
+$var wire 26 " n [25:0] $end
+$var wire 1 # led $end
+$upscope $end
+$enddefinitions $end
+#0
+0!
+b0 "
+0#
+#5
+1!
+b1 "
+"""
+
+
+def test_timing(t):
+    # The Timing tab: the worst paths of the report in front (Vivado 2026.2's
+    # timing summary of the Basys 3 blink; nextpnr's --report JSON, its
+    # critical path in the shape common/kernel/report.cc writes), else of
+    # the last FPGA build. Enter opens a path's hops and goes to a hop's
+    # place in the sources; gd, g w (its registers to the waves).
+    import os
+    import shutil
+
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    t.write("b/blink.v", BLINK)
+    t.write("b/files.f", "blink.v\n")
+    t.write("b/sim.vcd", VCD_BLINK)
+    p = t.path("b")
+    rep = os.path.join(t.here, "reports")
+    shutil.copy(os.path.join(rep, "timing.rpt"), p + "/timing.rpt")
+    shutil.copy(os.path.join(rep, "nextpnr-report.json"), p + "/report.json")
+    show = "workdir:%s;frame;command:Show the timing paths;frame;" % p
+    got = run(t, show + "timingdump", p + "/timing.rpt", cwd=p).split(" ;; ")[-1]
+    for what, part in (
+        ("its tab, named by the report", "Timing: timing.rpt | "),
+        ("setup's paths, then hold's", "| Setup \u00b7 1 path | "),
+        ("a path: its slack, logic against routing, levels, start and end, clock",
+         "\u25b8   +7.416 ns  \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2591\u2591  7 levels  n_reg[1]/C \u2192 n_reg[25]/D  sys_clk"),
+        ("hold's", "| Hold \u00b7 1 path | \u25b8   +0.280 ns  "),
+    ):
+        t.check("the Timing tab: " + what, part in got, True)
+    got = run(t, show + "vim:2G;key:Return;frame;timingdump", p + "/timing.rpt", cwd=p).split(" ;; ")[-1]
+    t.check("Enter on a path: its hops, each its delay, the time after it, the pin and the cell's type", "| \u25be   +7.416 ns" in got and "|       +0.456  5.616  n_reg[1]/Q  FDRE (Prop_fdre_C_Q) | " in got and "|       +0.550  6.166  n_reg[1]  net (fo=2, routed) | " in got, True)
+    got = run(t, show + "vim:2G;key:Return;frame;vim:3G;key:Return;frame;statusdump", p + "/timing.rpt", cwd=p).split(" ;; ")[-1]
+    t.check("Enter on a hop: the register's declaration in the sources", got.startswith("blink.v") and "Ln 2," in got, True)
+    got = run(t, show + "timingdump;vim:2G;key:g;key:d;frame;statusdump", p + "/report.json", cwd=p).split(" ;; ")
+    t.check("nextpnr's: the slack from the clock's constraint", "Timing: report.json | Setup \u00b7 1 path | \u25b8  +75.670 ns  \u2588\u2588\u2588\u2588\u2591\u2591\u2591\u2591\u2591\u2591  1 level  n_SB_DFFE_Q_7_DFFLC/O \u2192 n_SB_DFFE_Q_DFFLC/I0" in got[-2], True)
+    t.check("gd on its path: where the net into its end is made (yosys's src)", got[-1].startswith("blink.v") and "Ln 3, Col 32" in got[-1], True)
+    got = run(t, "key:cmd+\\;open:%s/sim.vcd;frame;wavewait;key:cmd+alt+Left;%svim:2G;key:g;key:w;frame;wavedump" % (p, show), p + "/timing.rpt", cwd=p)
+    t.check("g w on a path: its registers in the waves", ">blink.n[25:0]" in got.split(" ;; sim.vcd")[-1], True)
+    got = run(t, "workdir:%s;frame;command:Show the timing paths;frame;toastdump" % p, p + "/blink.v", cwd=p)
+    t.check("none in front and no build yet: said", "No timing paths" in got, True)
+    if shutil.which("yosys"):
+        got = run(t, show + "vim:2G;key:g;key:s;schematicwait;frame;schematicwait;frame;schematicwait;schematicdump", p + "/timing.rpt", cwd=p)
+        t.check("g s on a path: the gate view, a cone back from the register it ends at", re.search(r"Gates: \d+ of \d+ cells, back from n\b", got) is not None, True)
+
+
 TCL_HELPERS = r"""proc twice {n} {
     return [expr {2 * $n}]
 }

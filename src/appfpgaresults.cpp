@@ -22,6 +22,7 @@
 #include "remote.hpp"
 #include "simrun.hpp"
 #include "termtabs.hpp"
+#include "timingpaths.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -42,7 +43,8 @@ struct FpgaLook {
 
 struct FpgaRead {
     u64 term = 0;
-    std::string key, name, words, page;
+    std::string key, name, dir, words, page;
+    std::vector<TimingPath> paths;  // (the worst paths of the newest report that had them)
 };
 
 constexpr size_t kMostFiles = 64;  // the newest of those written, read at most
@@ -52,7 +54,7 @@ std::string kept_path(const FpgaLook& l) { return cache_dir() + "/results/" + st
 
 // A worker's call: the run's output and the files it wrote read, set against what was kept, and kept in their place.
 FpgaRead read_results(const FpgaLook& l) {
-    FpgaRead out{l.term, l.key, l.name, {}, {}};
+    FpgaRead out{l.term, l.key, l.name, l.dir, {}, {}, {}};
     FpgaResults r;
     r.errors = l.errors, r.warnings = l.warnings;
     r.when = wall_now();
@@ -71,7 +73,9 @@ FpgaRead read_results(const FpgaLook& l) {
     // (oldest first: of two of the same stage, the newer's taken)
     for (auto it = found.rbegin(); it != found.rend(); ++it) {
         std::string text;
-        if (fs_read(l.dir + "/" + it->path, &text)) fpga_results_take(it->path, text, &r);
+        if (!fs_read(l.dir + "/" + it->path, &text)) continue;
+        fpga_results_take(it->path, text, &r);
+        if (std::vector<TimingPath> p = timing_paths(text); !p.empty()) out.paths = std::move(p);
     }
     if (r.empty()) return out;
     if (said) r.from.insert(r.from.begin(), "the run's output");
@@ -98,6 +102,11 @@ struct App::FpgaUi {
     bool busy = false;       // (mu) a run's being read
     std::vector<FpgaLook> ended;  // runs ended, their output still to be taken from their terminals
     std::map<std::string, std::pair<std::string, std::string>> pages;  // each task's last results: its name, and the page
+    struct Paths {
+        std::string name, dir;
+        std::vector<TimingPath> paths;
+    };
+    std::map<std::string, Paths> paths;  // each task's last worst paths
     std::string last;  // the task whose results came last
     std::jthread worker;  // (last: it stops first)
 
@@ -164,7 +173,20 @@ void App::fpga_sync() {
         build_results(r.term, r.words);
         fpgaui_->pages[r.key] = {r.name, std::move(r.page)};
         fpgaui_->last = r.key;
+        if (!r.paths.empty()) {
+            fpgaui_->paths[r.key] = {r.name, r.dir, std::move(r.paths)};
+            timing_run_ended();
+        }
     }
+}
+
+bool App::fpga_paths(std::vector<TimingPath>* paths, std::string* name, std::string* dir) const {
+    if (!fpgaui_) return false;
+    auto it = fpgaui_->paths.find(build_chosen());
+    if (it == fpgaui_->paths.end()) it = fpgaui_->paths.find(fpgaui_->last);
+    if (it == fpgaui_->paths.end()) return false;
+    *paths = it->second.paths, *name = it->second.name, *dir = it->second.dir;
+    return true;
 }
 
 // "Show the run's results": the Run button's task's last results, else the last FPGA build's, in the Docs tab.

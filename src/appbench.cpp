@@ -1722,6 +1722,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", tcl_dump().c_str());
         } else if (verb == "tclwait") {  // tclwait[:TEXT], every command sent answered (and TEXT among its lines), 20 s at most
             settle_until([&] { return !tcl_busy() && (arg.empty() || tcl_dump().find(arg) != std::string::npos); }, 20'000);
+        } else if (verb == "timingdump") {  // the Timing tab: its title and its lines
+            std::fprintf(stderr, "%s\n", timing_dump().c_str());
         } else if (verb == "resultswait") {  // what the FPGA builds that ended came to read from their reports (20 s at most)
             settle_until([&] { return !fpga_busy(); }, 20'000);
         } else if (verb == "simwait") {  // the dumps of the simulation runs that ended looked for (20 s at most), and opened
