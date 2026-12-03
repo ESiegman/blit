@@ -33,6 +33,7 @@ def setup(t):
     t.env["BLIT_SSH"] = os.path.join(t.here, "fake-ssh.sh")
     t.env["BLIT_FAKE_HOME"] = t.path("there")
     t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' /bin/sh -i"  # (a shell that is the same everywhere, as tests/drive/term.py has)
+    t.env["BLIT_SNAPSHOT_MS"] = "3600000"  # (the unsaved snapshots' timer: not in these runs, but where it is the test)
     # The end of the file: Cmd+Down on a Mac, Ctrl+End elsewhere.
     return "cmd+Down" if t.mac else "ctrl+End"
 
@@ -297,3 +298,44 @@ def test_vims_state(t):
             ["NORMAL |  | 4:1 | notes", "NORMAL |  | 2:1 | second line", "NORMAL |  | 3:1 | third", "NORMAL |  | 3:6 | third!", "NORMAL |  | 50:1 | line 50", "NORMAL |  | 1:1 | notes"])
     t.check("and the jumps", [l for l in kept_state.split("\n") if l.startswith("jump")],
             ["jump\t1\t0\t~/work/notes.txt", "jump\t2\t0\t~/work/notes.txt", "jump\t0\t0\t~/work/long.txt"])
+
+
+def test_unsaved_snapshots(t):
+    # A blit ended without being asked (killed, or the machine went down):
+    # the folder opened again has the changes it had not saved, a new file's
+    # too, written a while after typing (BLIT_SNAPSHOT_MS here); a file
+    # changed on disk since keeps its own text, and the changes go in a new tab.
+    setup(t)
+    W = t.path("work")
+    t.env["BLIT_SNAPSHOT_MS"] = "100"
+
+    def killed(script):
+        b = t.blit(W)
+        a = b._send({"script": script})
+        if "error" in a:
+            raise drive.Failed(a["error"])
+        b.proc.kill()
+        b.proc.wait(timeout=30)
+
+    killed("frame;key:cmd+1;frame;open:{W}/notes.txt;key:End;text: and more;key:cmd+n;text:a new one;frame;wait:600;frame".format(W=W))
+    snaps = sorted(os.listdir(session_of(t, W) + ".unsaved"))
+    t.check("two snapshots kept, named in the session", [len(snaps)] + [l.split("\t")[5].replace(t.dir, "~") for l in open(session_of(t, W)).read().split("\n") if l.startswith("snap\t")],
+            [2, "~/work/notes.txt", ""])
+    got = run(t, "frame;dump;key:cmd+1;frame;statusdump;lsptext;key:cmd+2;frame;statusdump;lsptext;key:cmd+1;key:cmd+z;frame;statusdump;lsptext", W)
+    t.check("brought back: the file's changes in its tab, not saved; the new file's in a new tab; one undo, the text on disk", got,
+            ">[notes.txt untitled*] ;; notes.txt ● | Ln 1, Col 15 Tabs LF Plain text ;; notes and more / second line / third /  ;; "
+            "untitled ● | Ln 1, Col 10 Tabs LF Plain text ;; a new one ;; notes.txt | Ln 1, Col 6 Tabs LF Plain text ;; notes / second line / third / ")
+    t.check("(still kept: that run was ended by its script, not by quitting)", len(os.listdir(session_of(t, W) + ".unsaved")), 2)
+    # Changed on disk since: its own text, and the changes in a new tab.
+    t.write("work/notes.txt", "notes changed elsewhere\n")
+    got = run(t, "frame;dump;key:cmd+1;frame;lsptext;key:cmd+2;frame;lsptext;key:cmd+3;frame;lsptext", W)
+    t.check("changed on disk since: said, the file as it is, the changes in a new tab", got,
+            "blit: notes.txt changed on disk after blit kept its unsaved changes: they are in a new tab ;; >[notes.txt untitled untitled*] ;; "
+            "notes changed elsewhere /  ;; notes and more / second line / third /  ;; a new one")
+    # Saved, and closed without saving: their snapshots go.
+    killed("frame;key:cmd+1;frame;key:End;text:!;key:cmd+s;wait:400;command:Close the tab;command:Close the tab;command:Close the tab;wait:400;frame")
+    t.check("saved, and closed unsaved: none kept, none named", [os.path.exists(session_of(t, W) + ".unsaved"), "snap\t" in open(session_of(t, W)).read()], [False, False])
+    t.check("(what was saved)", open(t.path("work/notes.txt")).read(), "notes changed elsewhere!\n")
+    # Quitting, the changes not saved ("Don't Save"): none kept.
+    run(t, "frame;quit", W)
+    t.check("quit with Don't Save: no snapshot kept, none named", [os.path.exists(session_of(t, W) + ".unsaved"), "snap\t" in open(session_of(t, W)).read()], [False, False])

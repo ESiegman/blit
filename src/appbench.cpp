@@ -2142,7 +2142,7 @@ void App::run_script(const char* script) {
 int App::run_shot() {
     if (opt_.off_w == 0 && !gpu_.set_offscreen(px_w_, px_h_)) return 1;
     if (opt_.script) run_script(opt_.script);
-    if (!running_) session_save();  // (it quit: as loop() ending does)
+    if (!running_) session_save(kSaveQuit);  // (it quit: as loop() ending does)
     settle_syntax();  // the picture should not depend on how fast the worker was
     if (frame() != Renderer::kDrawn) return 1;
     std::vector<u8> rgba;

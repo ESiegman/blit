@@ -186,6 +186,19 @@ the keyboard; the rest close (they are in the last folder's session). A
 file opened on its own (`blit FILE`) leaves the sessions alone.
 `blit.opt.editor.restore = false` turns all of it off.
 
+**Unsaved snapshots.** A few seconds after a change, the session is written
+again (on the same thread, only when something in it has changed), and
+with it the text of each tab with changes not saved, a new file's too:
+one file each in a folder beside the session, written again only when
+its text has changed, and gone once the tab is saved or closed. So when
+blit ends without being asked (killed, a crash, the machine going down),
+opening the folder again brings those changes back: a file's in its tab,
+not saved, as one edit (one undo goes back to the text on disk), and a new
+file's in a new tab. A file changed on disk since keeps the text it has,
+and its changes come in a new tab, which is said. Quitting and choosing
+"Don't Save" keeps none. Files on another machine, and those over 64 MB,
+are not kept.
+
 **Programs it runs.** Much of what blit does is done by another program
 (git, gh, a language server, a debugger, a build's tools, a flash tool,
 curl, docker, ssh), on the machine the work is on. When that program is

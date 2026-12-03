@@ -203,7 +203,7 @@ int App::run(const Options& opt) {
     watch_quit_signals();
     loop();
     instance_stop();  // (those waiting on their tabs are told)
-    session_save();  // (written on its own thread, which is waited for as blit goes)
+    session_save(kSaveQuit);  // (written on its own thread, which is waited for as blit goes)
     script_stop();  // (VimLeavePre for the scripts' handlers)
     return 0;
 }
@@ -1099,6 +1099,7 @@ void App::request_quit() {
     SDL_ShowMessageBox(&box, &hit);
     if (hit == 2) {
         if (remote_hold_quit(false)) return;  // (saves already under way are still waited for)
+        quit_discard_ = true;  // (no snapshot of what was not saved)
         running_ = false;
     } else if (hit == 1) {
         // Files with names are saved here and now (one on another machine
@@ -1657,6 +1658,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     lens_marks(fd);     // how many references each definition on show has
     pr_marks(fd);       // a pull request's comments, after their lines
     history_tick();     // (typed in for a while: a version of it kept)
+    snap_note();        // (and its unsaved text, a while from now)
     spell_marks(fd);    // words not known, underlined
     if (script_) script_layout(w, h, fd);  // marks, boxes and messages of the scripts'
     prof_marks(fd);  // inline performance labels (after a server's and the scripts' notes)
@@ -2659,7 +2661,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), snap_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -2673,6 +2675,7 @@ bool App::loop_once(int block_ms) {
         if (minimap_due_ns_ && now_ns() >= minimap_due_ns_) dirty_ = true;  // (typing has paused: the minimap made again)
         if (spell_wait_ms() == 0) dirty_ = true;  // (and the words on show checked)
         watch_tick();  // (what changed on disk has settled: the open files and git looked at)
+        snap_tick();   // (typed into a while ago: the unsaved text kept)
         nb_tick();     // (a running cell's outputs since the model was last given them)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
     }

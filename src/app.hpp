@@ -1228,12 +1228,25 @@ private:
     void session_create();     // init: the Recent folders' tab counts, read on a thread meanwhile
     bool project_open(const std::string& dir);  // a folder opened to work in: the last one's session kept, this one's back (true: it came back)
     void worktree_open(const std::string& dir, const std::string& from);  // another working tree, so: with no session, from's tabs at their places in it
-    void session_save();       // the project folder's, as things are now (on quit, and when the folder changes)
+    // The project folder's, as things are now: when the folder changes
+    // (kSaveAway), on quit (kSaveQuit: the unsaved snapshots of what is left with
+    // changes, none after "Don't Save"), and on the snapshots' timer (kSaveTimer).
+    enum SaveWhy : u8 { kSaveAway, kSaveQuit, kSaveTimer };
+    void session_save(SaveWhy why = kSaveAway);
+    // Unsaved snapshots: the text of each tab with changes not saved (a new
+    // file's too), written on the session's writer a while after typing,
+    // brought back with the folder after blit was ended without asking.
+    void snap_note();          // a frame drawn: a snapshot due in a while, if none is
+    void snap_tick();          // (the main loop's: one due, taken)
+    int snap_wait_ms() const;
+    void snap_restore(const Session& st);
+    u64 snap_due_ns_ = 0;
+    bool quit_discard_ = false;  // quitting after "Don't Save": what is unsaved goes
     int session_tabs(const std::string& dir, bool wait = false);  // how many tabs its session brings back; -1: none
     bool session_arrived(Pane& p, Doc& d);      // a file from another machine is in its tab (true: one a session opened)
     bool session_dropped(u64 doc, const std::string& why);  // one that could not be read (why: "" not there): a session's goes quietly
     std::string session_dump();
-    std::string session_text();
+    std::string session_text(const std::string& extra = {});  // (extra: lines before the splits')
     void session_apply(Session& st);
     void panel_session(bool* open, std::string* tab, int* cols) const;  // (apppanel.cpp)
     void panel_session_set(bool open, const std::string& tab, int cols);
