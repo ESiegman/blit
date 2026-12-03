@@ -1736,6 +1736,7 @@ private:
     void report_tables();
     bool report_outline();
     bool report_key(const SDL_KeyboardEvent& k);
+    bool report_cell_source(u64 doc, const std::string& cell);
     std::map<u64, std::pair<u64, std::shared_ptr<struct Report>>> reports_;  // (each report's, read at its revision)
     u32 report_tables_ = 0;
     void nb_value_shown(Doc& d, const std::string& json_line);

@@ -1654,9 +1654,15 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
         return done();
     }
     v.message.clear();
-    // The second key of g's: gg, g/, gy.
+    // The second key of g's: gg, g/, gy, gd.
     if (v.g) {
         v.g = false;
+        if (k.key == SDLK_D && !shift) {
+            const std::string c = n ? m.cell(v, v.row, v.col) : std::string();
+            if (c.empty() || !m.host.source_of(v.doc, c)) return m.say(v, "Nothing to go to from this cell", true), done();
+            v.opened = "source of " + c;
+            return done();
+        }
         if (k.key == SDLK_G && !shift) {
             v.row = counted ? std::min(n ? n - 1 : 0, cnt - 1) : 0;
             return done();

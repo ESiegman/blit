@@ -39,6 +39,7 @@ struct App::Tables final : TableTabs::Host {
         });
     }
     void go_to(const std::string& path, u32 line, u32 col) override { app.go_to_place(path, line, col); }
+    bool source_of(u64 doc, const std::string& cell) override { return app.report_cell_source(doc, cell); }
     void compute_compare(u64 doc, const std::string& path, std::shared_ptr<const ComputeModel> m) override { app.compute_compare(doc, path, std::move(m)); }
     void retitle(u64 doc, const std::string& title) override {
         if (Doc* d = app.find_doc(doc)) d->title = title;

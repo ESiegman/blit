@@ -39,6 +39,10 @@ public:
         // the tab is still there): what to find, a filter.
         virtual void ask_text(u64 doc, const std::string& title, std::function<void(TableView&, const std::string&)> answer) = 0;
         virtual void go_to(const std::string& path, u32 line, u32 col) = 0;  // a cell's path:line opened
+        // gd on a cell of tab `doc`: what it names gone to where the tab
+        // knows of a place for it (a report's table: the design's sources);
+        // false when it does not.
+        virtual bool source_of(u64 doc, const std::string& cell) = 0;
         virtual void show_text(const std::string& title, const std::string& text) = 0;  // a long cell, in a tab to read
         virtual void chart_inks(float (*ink)[3]) = 0;  // the Markdown preview's inks (MdInk), for a plot
         virtual void retitle(u64 doc, const std::string& title) = 0;  // the tab's name ("Compute: name")

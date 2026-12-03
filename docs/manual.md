@@ -5934,7 +5934,7 @@ many rows, how they are sorted and filtered, and what is being worked on.
 | A column's figures | `i`: its rows, empty ones, distinct values, and of numbers the least, most, mean and spread with a histogram; `i` again or Esc hides them |
 | Widths, hiding | `<` / `>` narrower and wider; `-` hides the column, `=` shows them all |
 | Copy | `y` the cell, `Y` the row (tab separated), Ctrl+V then a move and `y` a block; `gy` the block (or the row) as a Markdown table |
-| Open | Enter (or two clicks) on a cell naming `path:line` goes there; on one longer than its column, its text opens in a tab of its own |
+| Open | Enter (or two clicks) on a cell naming `path:line` goes there; on one longer than its column, its text opens in a tab of its own; `gd` in a report's table goes to what the cell names in the design (see FPGA reports) |
 | Plot | `p` on a column, or on a Ctrl+V block, plots it under the rows; `p` again or Esc closes it |
 
 The command "Show the CSV or TSV file as a table, or as text" opens the
@@ -6109,6 +6109,10 @@ dashes ("| Timer Settings") and yosys's `=== name ===`.
   goes to what the word under the cursor names in the design's sources (a
   cell, a net, a register; a pin's `/C` left off), as the path map finds
   it (see Waves).
+- **`gd`** on a cell of such a table goes to what the cell names in the
+  design's sources, as Enter on that word in the report does: an
+  instance in a utilization's hierarchy (`u_cnt`), a register or a net
+  (`u_cnt/q_reg[2]/Q`). A cell of words names nothing and is said so.
 - **Show the report's tables** (and Cmd+Shift+V in a report) lists every
   table, its section, rows and line; one chosen opens.
 
