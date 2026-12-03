@@ -2331,6 +2331,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (ci_key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
         if (sql_key(k)) return;    // a query buffer's Cmd+Enter: its statement, into its database's tab (appsql.cpp)
         if (json_key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
+        if (log_key(k)) return;    // the system log's: v, f, F, Space, Enter (applog.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
         if (pr_tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
         if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)

@@ -1615,6 +1615,10 @@ void App::run_script(const char* script) {
                 out += "\n" + std::string(l == at ? "> " : "  ") + text;
             }
             std::fprintf(stderr, "%s\n", out.c_str());
+        } else if (verb == "logwait") {  // logwait:N, until the system log's tab in front has kept N entries, or its program ended (10 s at most)
+            log_wait(std::strtoull(arg.c_str(), nullptr, 10));
+        } else if (verb == "logdump") {  // the system log's tab in front: entries kept, then each line shown (level, process, message)
+            std::fprintf(stderr, "%s\n", log_dump().c_str());
         } else if (verb == "jsondump") {  // a JSON tree's: what yp or yy copied last, and the path of the line in front's cursor (appjson.cpp)
             std::fprintf(stderr, "copied: %s | at: %s\n", json_clip_.c_str(), pane_->doc && pane_->doc->jtree ? json_at(*pane_->doc).c_str() : "(no JSON tree)");
         } else if (verb == "resultsdump") {  // the tab in front's title, then its lines joined by "|" (the cursor's marked >), and "editing" if it is edited in place

@@ -4,7 +4,10 @@
 
 namespace blit {
 
-void App::workbench_done() { json_done(); }
+void App::workbench_done() {
+    json_done();
+    log_done();
+}
 
 bool App::workbench_busy() const { return json_busy(); }
 

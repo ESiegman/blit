@@ -217,3 +217,49 @@ def test_json_filter_and_table(t):
     bad = t.write("bad.json", '{"a": [1, 2\n')
     got = run(t, "command:Show as a tree;settle;messagewait:not JSON", bad)
     t.check("a file that is not JSON: said", "bad.json is not JSON" in got, True)
+
+
+LINUX_LOG = [
+    '{"__REALTIME_TIMESTAMP":"1764800000000000","PRIORITY":"6","SYSLOG_IDENTIFIER":"sshd","_PID":"42","MESSAGE":"Accepted key"}',
+    '{"__REALTIME_TIMESTAMP":"1764800001000000","PRIORITY":"5","SYSLOG_IDENTIFIER":"kernel","MESSAGE":"disk nearly full"}',
+    '{"__REALTIME_TIMESTAMP":"1764800002000000","PRIORITY":"3","_COMM":"app","_PID":"7","MESSAGE":[104,105]}',
+]
+MAC_LOG = [
+    "Filtering the log data using \"type != 1024\"",
+    '{"timestamp":"2026-12-03 12:34:56.789012-0800","messageType":"Info","processImagePath":"/usr/sbin/sshd","processID":42,"eventMessage":"Accepted key"}',
+    '{"timestamp":"2026-12-03 12:34:57.000000-0800","messageType":"Default","processImagePath":"/kernel","processID":0,"eventMessage":"disk nearly full"}',
+    '{"timestamp":"2026-12-03 12:34:58.000000-0800","messageType":"Error","processImagePath":"/Applications/app","processID":7,"eventMessage":"hi"}',
+]
+
+
+def test_system_log(t):
+    t.init(INIT)
+    mac = __import__("sys").platform == "darwin"
+    name, lines = ("log", MAC_LOG) if mac else ("journalctl", LINUX_LOG)
+    args = t.path("args")
+    t.write("bin/" + name, "#!/bin/sh\nprintf '%%s\\n' \"$*\" >%s\ncat <<'EOF'\n%s\nEOF\nexec sleep 60\n" % (args, "\n".join(lines)), mode=0o755)
+    env = dict(t.env)
+    env["PATH"] = t.path("bin") + os.pathsep + os.environ.get("PATH", "")
+    got = run(t, "command:Show the system log;logwait:3;logdump;key:v;key:v;logdump;key:v;key:v;key:f;text:disk;key:Return;logdump;key:shift+F;key:Down;key:Return;docdump:0", t.write("x.txt", "x\n"), env=env)
+    parts = got.split(" ;; ")
+    t.check("the system log followed: each entry's level, process and message; v the levels shown; f only those with some text",
+            parts[:3],
+            ["3 kept | info sshd[42] Accepted key | notice kernel disk nearly full | error app[7] hi",
+             "3 kept | error app[7] hi",
+             "3 kept | notice kernel disk nearly full"])
+    t.check("Enter: an entry whole, in a tab to read", [re.sub(r"[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\.[0-9]{3}", "TIME", l) for l in parts[3:]],
+            ["sshd TIME", "> |TIME  info  sshd[42]"])
+    with open(args) as f:
+        asked = f.read().strip()
+    t.check("what was run", asked, "stream --style ndjson --level info" if mac else "-f -o json -n 200")
+
+
+def test_system_log_none(t):
+    t.init(INIT)
+    if __import__("sys").platform == "darwin":
+        t.skip("macOS always has log")
+    env = dict(t.env)
+    env["PATH"] = t.path("empty")
+    os.makedirs(env["PATH"], exist_ok=True)
+    got = run(t, "command:Show the system log;logwait:1;logdump", t.write("x.txt", "x\n"), env=env)
+    t.check("no journalctl (nor log): said, in the tab", got, "0 kept | ended: neither journalctl nor log is on this machine")

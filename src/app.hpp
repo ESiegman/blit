@@ -260,6 +260,7 @@ struct Doc {
     std::shared_ptr<struct PrTab> prtab;   // a pull request's tab: what each line is (apppr.cpp)
     std::shared_ptr<struct ResultsTab> results;  // a results tab's: its hits, and what each line is (appresults.cpp)
     std::shared_ptr<struct JsonTab> jtree;       // a JSON tree's tab: what is open, and what each line is (appjson.cpp)
+    std::shared_ptr<struct LogTab> log;          // the system log's tab: its entries, as they come (applog.cpp)
     i64 issue = 0;  // an issue's tab: its number (appissues.cpp)
     std::shared_ptr<AsmTab> asmv;    // a file's assembly's tab (appasm.cpp)
     std::shared_ptr<NotebookTab> nb;  // a notebook's: what it was, its outputs (appnotebook.cpp)
@@ -947,6 +948,15 @@ private:
     static std::string json_host(const std::string& path);
     void json_filter(u64 doc, const std::string& expr);
     void json_table(Doc& d, json::Value v, const std::string& path);
+    // The system log, followed (applog.cpp).
+    struct LogUi;
+    std::shared_ptr<LogUi> log_ui_;
+    void log_open();
+    void log_done();
+    void log_fill(Doc& d);
+    bool log_key(const SDL_KeyboardEvent& k);
+    std::string log_dump();
+    void log_wait(u64 n);
     void workbench_done();  // (Wake::kWorkbench)
     bool workbench_busy() const;
     std::map<i64, u64> ci_tabs_;            // (each run's tab, by its id)
