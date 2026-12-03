@@ -392,3 +392,28 @@ def test_on_another_machine(t):
     got = run(t, "1200x900", "remotewait;frame;pdfwait;frame;pdfdump;lua:blit.fs.write('%s/work/live.pdf', blit.fs.read('%s/text.pdf'));reload;pdfwait;frame;pdfwait;pdfdump" % (there, pics), box + "live.pdf")
     got = re.sub(r", zoom.*", "", re.sub(r", zoom.*;;", " ;;", got, count=1))
     t.check("and a PDF there", got, "live.pdf: ready, 3 pages, page 1 ;; live.pdf: ready, 2 pages, page 1")
+
+
+def test_pdf_find_modes_marks_dark_and_keys(t):
+    # The PDF tab (tests/images/text.pdf; table.pdf, a table groff set):
+    # find's modes (Alt+C its case, Alt+W whole words, Alt+R a pattern);
+    # marks (m{a-z}, '{a-z}); dark pages (i); the keyboard's selection (v,
+    # its motions, y), and gy: what is chosen as a table.
+    pics = setup(t)
+    tp, tb = pics + "/text.pdf", pics + "/table.pdf"
+    tidy = lambda g: re.sub(r", drawn [0-9+]*(,[0-9][0-9+]*)*", "", g).replace("text.pdf: ready, 2 pages, ", "")
+    start = "frame;pdfwait;frame;pdfwait;"
+    t.check("as typed, any case; Alt+C: its case", tidy(run(t, "1200x900", start + "key:cmd+f;text:FOX;pdfwait;pdfdump;key:alt+c;pdfwait;frame;pdfdump", tp)),
+            'page 1, zoom 95%, top 0, find "FOX": *p1@31 p1@84 p2@18 ;; page 1, zoom 95%, top 0, find "FOX": none')
+    t.check("Alt+W: whole words", tidy(run(t, "1200x900", start + "key:cmd+f;text:fo;key:alt+w;pdfwait;pdfdump", tp)), 'page 1, zoom 95%, top 0, find "fo": none')
+    t.check("Alt+R: a pattern, Vim's", tidy(run(t, "1200x900", start + "key:cmd+f;text:f.x\\|dog;key:alt+r;pdfwait;pdfdump", tp)),
+            'page 1, zoom 95%, top 0, find "f.x\\|dog": *p1@31 p1@55 p1@84 p2@18')
+    got = tidy(run(t, "1200x900", start + "key:n;frame;key:m;key:a;key:g;key:g;frame;pdfdump;key:';key:a;frame;pdfdump;key:ctrl+o;frame;pdfdump", tp))
+    t.check("a mark: set, gone to (and Ctrl-O back from)", got, "page 1, zoom 95%, top 0 ;; page 2, zoom 95%, top 802 ;; page 1, zoom 95%, top 0")
+    got = run(t, "1200x900", start + "pixel:600,300;key:i;frame;pdfwait;frame;pdfwait;pixel:600,300;key:i;frame;pdfwait;frame;pdfwait;pixel:600,300", tp)
+    px = [l.split(": ")[1] for l in got.split(" ;; ") if l.startswith("pixel")]
+    t.check("i: dark pages (the page's white the theme's background), and back", (px[0], px[1] != px[0] and sum(int(c) for c in px[1].split()) < 200, px[2]), ("255 255 255", True, "255 255 255"))
+    got = run(t, "1200x900", start + "key:v;key:w;key:shift+4;key:y;pdfwait;pdfclip;key:v;key:j;key:0;key:w;key:w;key:w;key:y;pdfwait;pdfclip", tp)
+    t.check("v, motions, y: from the first line on show ($: its line's end)", got, "copied: A page of text ;;  ;; copied: A page of text ;; The quick brown f")
+    got = run(t, "1200x900", "frame;pdfwait;frame;pdfwait;key:v;key:j;key:j;key:j;key:shift+4;key:g;key:y;pdfwait;pdfclip", tb)
+    t.check("gy: a table, a tab between its columns", got, "copied: Register\tOffset\tReset ;; CTRL\t0x00\t0x00000000 ;; LOAD\t0x04\t0x00FFFFFF ;; VAL\t0x08\t0x0 ;; ")

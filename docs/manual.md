@@ -5180,7 +5180,7 @@ middle of the view, of how many, and the zoom.
 
 | | |
 |---|---|
-| Scroll | the wheel or touchpad, `j` `k` and the arrows, Space and `b` (or Page Down and Page Up) a screen, `g` / `G` (or Home / End) the start and the end |
+| Scroll | the wheel or touchpad, `j` `k` and the arrows, Space and `b` (or Page Down and Page Up) a screen, `gg` / `G` (or Home / End) the start and the end |
 | The next / previous page | `n` / `p` |
 | Go to a page | `:` (or "Go to page…"), its number, Enter |
 | Back / forward | Ctrl-O to where the view was before a jump (a page gone to, a link, an outline's entry, `g` / `G`), Ctrl-I forward again |
@@ -5189,7 +5189,10 @@ middle of the view, of how many, and the zoom.
 | Move it | drag it where there is no text; `h` `l` and Left / Right sideways when it is wider than the tab |
 | Choose text | drag over it; two clicks a word, three a line; Cmd+A all of it; Esc lets go |
 | Copy it | Cmd+C |
-| Find | Cmd+F, then Enter / Shift+Enter (or Cmd+G / Cmd+Shift+G) the next / the one before; Esc done |
+| Find | Cmd+F, then Enter / Shift+Enter (or Cmd+G / Cmd+Shift+G) the next / the one before; Esc done; while finding, Alt+C its case as typed, Alt+W whole words only, Alt+R a pattern (Vim's, as `/` takes it), each marked after Find while it is on |
+| Marks | `m` and a letter marks where the view is; `'` (or `` ` ``) and the letter goes back there (a jump, as Ctrl-O knows), while blit runs |
+| Dark pages | `i`: the pages drawn with their colours turned, white the theme's background and black its text, a colour's hue kept (pictures too: `i` again turns them back) |
+| Choose text by keys | `v` from the first line on show; `h` `l` a character, `j` `k` a line (to the next page's too), `w` `b` a word, `0` `$` the line's start and end; `y` copies it, `gy` copies it as a table (its columns by where they start across the page, a tab between them, a row a line: a register map or a pin table for the table view or a C array); Esc lets go |
 | Follow a link | click it |
 | The outline | `o` shows it in a box at the side, or hides it; `j` / `k` (or the arrows) along it from the entry the view is in, Enter (or a click) to go there, Esc puts it away |
 

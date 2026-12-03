@@ -39,6 +39,7 @@
 #include "keymods.hpp"
 #include "look.hpp"
 #include "picture.h"
+#include "regex.hpp"
 #include "remote.hpp"
 #include "render.hpp"
 #include "textbox.hpp"
@@ -202,6 +203,10 @@ struct PdfJob {
     int x = 0, y = 0, w = 0, h = 0;  // the part of the page, in its pixels at that scale
     bool detail = false;
     std::string what;  // what to find
+    bool exact = false, word = false;  // (a find: its case as typed; whole words only)
+    std::shared_ptr<const VimRegex> re;  // (a find: a pattern, compiled)
+    bool dark = false;  // (a draw: its colours turned, white the theme's background and black its text)
+    float dark_bg[3] = {}, dark_fg[3] = {};
     int page2 = 0;
     u32 at = 0, at2 = 0;
     u64 serial = 0;  // (a find: which; a newer one makes it stale)
@@ -210,7 +215,8 @@ struct PdfJob {
     std::vector<PdfMatch> found;  // (a find: what it has found so far)
     Secret password;
     bool operator==(const PdfJob& o) const {
-        return kind == o.kind && doc == o.doc && file == o.file && page == o.page && scale == o.scale && x == o.x && y == o.y && w == o.w && h == o.h && detail == o.detail;
+        return kind == o.kind && doc == o.doc && file == o.file && page == o.page && scale == o.scale && x == o.x && y == o.y && w == o.w && h == o.h && detail == o.detail &&
+               dark == o.dark;
     }
 };
 
@@ -223,10 +229,13 @@ PdfJob read_job(u64 doc, const std::string& path) {
     return j;
 }
 
-PdfJob draw_job(u64 doc, const std::shared_ptr<PdfFile>& file, int page, double scale, int x, int y, int w, int h, bool detail) {
+PdfJob draw_job(u64 doc, const std::shared_ptr<PdfFile>& file, int page, double scale, int x, int y, int w, int h, bool detail, bool dark = false,
+                const float* bg = nullptr, const float* fg = nullptr) {
     PdfJob j;
     j.kind = PdfJob::kDraw;
     j.doc = doc, j.file = file, j.page = page, j.scale = scale, j.x = x, j.y = y, j.w = w, j.h = h, j.detail = detail;
+    j.dark = dark;
+    if (dark && bg && fg) std::copy(bg, bg + 3, j.dark_bg), std::copy(fg, fg + 3, j.dark_fg);
     return j;
 }
 
@@ -244,6 +253,8 @@ struct PdfTabs::Impl {
     Renderer& gpu;
     // (The tests: what Cmd+C copied last, and the web address a link opened.)
     std::string copied, opened;
+    // Marks (m{a-z}), by document's path: where the view was (top, left), kept while blit runs.
+    std::map<std::string, std::map<char, std::pair<double, double>>> marks;
     struct Done {
         PdfJob job;
         std::shared_ptr<PdfFile> file;                 // a document read
@@ -304,17 +315,59 @@ struct PdfTabs::Impl {
         const u64 until = now_ns() + kFindSliceNs;
         const int n = blit_pdf_pages(job.file->pdf);
         std::string what = job.what;
-        for (char& c : what) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (!job.exact)
+            for (char& c : what) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        auto word_byte = [](const std::string& s, size_t at) { return at < s.size() && (std::isalnum(static_cast<unsigned char>(s[at])) || s[at] == '_' || (static_cast<unsigned char>(s[at]) & 0x80)); };
+        auto add = [&](const PdfText& t, size_t b, size_t e) {
+            if (e <= b) return;
+            const u32 from = t.char_at(b), to = t.char_at(e - 1) + 1;
+            job.found.push_back({job.page, from, to - from});
+        };
         while (job.page < n && job.found.size() < kMostFound) {
             const PdfText& t = job.file->text_of(job.page);
-            for (size_t b = t.folded.find(what); b != std::string::npos && job.found.size() < kMostFound; b = t.folded.find(what, b + what.size())) {
-                const u32 from = t.char_at(b), to = t.char_at(b + what.size() - 1) + 1;
-                job.found.push_back({job.page, from, to - from});
+            if (job.re) {  // (a pattern: blit's own regular expressions, Vim's)
+                VimRegex::Searcher s(*job.re);
+                RegexMatch m;
+                for (u64 at = 0; at <= t.text.size() && job.found.size() < kMostFound && s.next(t.text, at, t.text.size() + 1, &m);) {
+                    add(t, static_cast<size_t>(m.start), static_cast<size_t>(m.end));
+                    at = std::max<u64>(m.end, m.start + 1);
+                }
+            } else {
+                const std::string& hay = job.exact ? t.text : t.folded;
+                for (size_t b = hay.find(what); b != std::string::npos && job.found.size() < kMostFound; b = hay.find(what, b + std::max<size_t>(1, what.size()))) {
+                    if (job.word && ((b > 0 && word_byte(hay, b - 1) && word_byte(hay, b)) || (word_byte(hay, b + what.size()) && word_byte(hay, b + what.size() - 1)))) continue;
+                    add(t, b, b + what.size());
+                }
             }
             ++job.page;
             if (now_ns() >= until) break;
         }
         return job.page >= n || job.found.size() >= kMostFound;
+    }
+    // Dark pages: a page's colours turned as it is drawn: its lightness the
+    // other way round, from the theme's background (white) to its text
+    // (black), and a colour's hue kept (a picture is turned too: a toggle).
+    static void darken(BlitPicture& pic, const float bg[3], const float fg[3]) {
+        auto luma = [](float r, float g, float b) { return 0.2126f * r + 0.7152f * g + 0.0722f * b; };
+        const float bl = luma(bg[0], bg[1], bg[2]), fl = luma(fg[0], fg[1], fg[2]);
+        const size_t n = static_cast<size_t>(pic.w) * static_cast<size_t>(pic.h);
+        for (size_t i = 0; i < n; ++i) {
+            u8* px = pic.rgba + i * 4;
+            const float a = px[3] / 255.0f;
+            if (a <= 0) continue;
+            const float r = px[0] / 255.0f / a, g = px[1] / 255.0f / a, b = px[2] / 255.0f / a;
+            const float y = luma(r, g, b), mx = std::max({r, g, b}), mn = std::min({r, g, b});
+            const float t = std::clamp((mx - mn) * 3.0f, 0.0f, 1.0f);  // (how much colour it has: grey takes the theme's own)
+            const float k = 1 - y, ny = bl + (fl - bl) * k;
+            float out[3];
+            const float in[3] = {r, g, b};
+            for (int c = 0; c < 3; ++c) {
+                const float grey = bg[c] + (fg[c] - bg[c]) * k;
+                const float hue = std::clamp(in[c] - y + ny, 0.0f, 1.0f);
+                out[c] = grey * (1 - t) + hue * t;
+            }
+            for (int c = 0; c < 3; ++c) px[c] = static_cast<u8>(std::lround(std::clamp(out[c], 0.0f, 1.0f) * a * 255));
+        }
     }
     void run(std::stop_token st) {
         for (;;) {
@@ -367,6 +420,7 @@ struct PdfTabs::Impl {
                     break;
                 case PdfJob::kDraw:
                     if (!blit_pdf_render(job.file->pdf, job.page, job.scale, job.x, job.y, job.w, job.h, &d.pic)) d.error = "the page could not be drawn";
+                    else if (job.dark && d.pic.rgba) darken(d.pic, job.dark_bg, job.dark_fg);
                     break;
                 case PdfJob::kText: {
                     BlitPdfText raw{};
@@ -438,6 +492,7 @@ struct PdfTabs::Impl {
 
     void find(PdfView& v);
     void copy(PdfView& v);
+    void copy_table(PdfView& v);
     void layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd, std::vector<PdfJob>& want, std::vector<PdfJob>& texts, std::vector<PdfJob>& later);
 };
 
@@ -497,6 +552,8 @@ struct PdfView {
     // whether the view still has to be moved to the current one (when its
     // page's text comes).
     bool finding = false, find_busy = false, reveal = false;
+    bool find_exact = false, find_word = false, find_regex = false;  // (its modes: Alt+C, Alt+W, Alt+R)
+    std::string find_error;  // (a pattern that is not one: why)
     std::string find;
     std::vector<PdfMatch> found;
     size_t current = 0;
@@ -510,6 +567,39 @@ struct PdfView {
     // Where the view was before each jump (a page gone to, a link, an
     // outline's entry): Ctrl-O goes back through them, Ctrl-I forward.
     std::vector<std::pair<double, double>> back, ahead;  // (top, left)
+    // Dark pages (i): its pages drawn with their colours turned, in the theme's.
+    bool dark = false;
+    float dark_bg[3] = {}, dark_fg[3] = {};
+    // A key that waits for the next: m (a mark set), ' or ` (gone to), g (gy).
+    char pending = 0;
+    // Keyboard selection (v): the character the keys move (vhead) and the
+    // one it began on (vanchor); what is chosen is from one to the other,
+    // both in.
+    bool visual = false;
+    Place vanchor, vhead;
+    // A page's text with where its characters are, if it has been read.
+    const PdfText* boxed_text(int page) const {
+        if (page < 0 || page >= static_cast<int>(pages.size())) return nullptr;
+        const auto& t = pages[static_cast<size_t>(page)].text;
+        return t && t->boxed() && t->count() ? t.get() : nullptr;
+    }
+    // What is chosen from the keyboard's places (the later one's character in).
+    void choose_visual() {
+        const bool forward = !(vhead < vanchor);
+        anchor = forward ? vanchor : Place{vanchor.page, vanchor.at + 1};
+        head = forward ? Place{vhead.page, vhead.at + 1} : vhead;
+    }
+    // The view moved so that the head's line shows.
+    void show_head() {
+        const PdfText* t = boxed_text(vhead.page);
+        if (!t || vhead.at >= t->count()) return;
+        const float* lb = &t->lines[static_cast<size_t>(t->line[vhead.at]) * 4];
+        const double y0 = pages[static_cast<size_t>(vhead.page)].top + lb[1], y1 = pages[static_cast<size_t>(vhead.page)].top + lb[3];
+        const double vh = ah / scale;
+        if (y0 < top) top = y0 - kGap;
+        else if (y1 > top + vh) top = y1 - vh + kGap;
+        clamp();
+    }
     int ox = 0, oy = 0, ow = 0, oh = 0, opad_x = 0, opad_y = 0;
     TextBox obox;
     u64 okey = 0;
@@ -724,6 +814,8 @@ void PdfTabs::sync(std::span<PdfView* const> all) {
             }
         } else if (v && d.job.file != v->file) {
             // (from the document as it was before it was read again)
+        } else if (v && d.job.kind == PdfJob::kDraw && d.job.dark != v->dark) {
+            // (drawn before its colours were turned, or turned back)
         } else if (v && d.job.kind == PdfJob::kDraw && d.job.page < static_cast<int>(v->pages.size()) && d.pic.rgba) {  // a page
             PdfView::Page& p = v->pages[static_cast<size_t>(d.job.page)];
             if (const u32 id = m.gpu.image_add(d.pic.rgba, d.pic.w, d.pic.h)) {
@@ -819,6 +911,12 @@ void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd
     const Theme& theme = *tl.theme;
     const int cw = font.cell_w(), ch = font.cell_h();
     const u64 doc_id = v.doc;
+    // (Dark pages in the theme's colours: drawn again when they change.)
+    if (v.dark && (!std::equal(theme.bg, theme.bg + 3, v.dark_bg) || !std::equal(theme.fg, theme.fg + 3, v.dark_fg))) {
+        std::copy(theme.bg, theme.bg + 3, v.dark_bg);
+        std::copy(theme.fg, theme.fg + 3, v.dark_fg);
+        for (PdfView::Page& p : v.pages) v.drop(p);
+    }
     if (w < cw * 4 || h < ch * 3) return;
     v.x = x, v.y = y, v.w = w, v.h = h;
     const u32 cols = static_cast<u32>(w / cw), rows = static_cast<u32>(h / ch);
@@ -839,6 +937,7 @@ void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd
     mix(cols), mix(rows), mix(font.generation()), mix(v.state), mix(v.pages.size()), mix(static_cast<u64>(now)), mix(static_cast<u64>(percent));
     mix(v.locked), mix(v.unlocking), mix(v.password.size()), mix(std::hash<std::string>{}(v.lock_error)), mix(v.outline.size()), mix(v.outline_open);
     mix(v.finding), mix(std::hash<std::string>{}(v.find)), mix(v.found.size()), mix(v.current), mix(v.find_busy);
+    mix(v.find_exact), mix(v.find_word), mix(v.find_regex), mix(std::hash<std::string>{}(v.find_error)), mix(v.dark), mix(v.visual);
     if (key != v.key) {
         v.key = key;
         std::string info;
@@ -880,11 +979,14 @@ void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd
         } else if (v.finding) {
             // The field: what is looked for, the caret, and how many there are.
             c = put(v.box, font, r, c + 3, "Find", ink::kHeading);
+            for (const auto& [on, mark] : {std::pair{v.find_exact, "Aa"}, std::pair{v.find_word, "W"}, std::pair{v.find_regex, ".*"}})
+                if (on) c = put(v.box, font, r, c + 1, mark, ink::kAccent);
             c = put(v.box, font, r, c + 2, fit_text(v.find, cols > c + 30 ? cols - c - 30 : 4), ink::kText);
             if (c < cols) c = put(v.box, font, r, c, font.can_draw(0x258F) ? "\xE2\x96\x8F" : "_", ink::kAccent);
             std::string count;
             Ink count_ink = ink::kMuted;
             if (v.find.empty()) count = "";
+            else if (!v.find_error.empty()) count = v.find_error, count_ink = ink::kError;
             else if (v.find_busy) count = "Finding…";
             else if (v.found.empty()) count = "No matches", count_ink = ink::kError;
             else count = std::to_string(v.current + 1) + " of " + std::to_string(v.found.size()) + (v.found.size() >= kMostFound ? "+" : "");
@@ -982,7 +1084,7 @@ void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd
         draw(p.whole ? p.whole : blank, left, top, left + pw, top + ph);
         // Drawn whole at this zoom (or as near as 4096 pixels a side allow).
         const double whole = std::min(v.scale, kMostSide / std::max(p.w, p.h));
-        if (std::abs(p.whole_scale - whole) > whole * 0.005) want.push_back(draw_job(doc_id, v.file, static_cast<int>(k), whole, 0, 0, static_cast<int>(std::lround(p.w * whole)), static_cast<int>(std::lround(p.h * whole)), false));
+        if (std::abs(p.whole_scale - whole) > whole * 0.005) want.push_back(draw_job(doc_id, v.file, static_cast<int>(k), whole, 0, 0, static_cast<int>(std::lround(p.w * whole)), static_cast<int>(std::lround(p.h * whole)), false, v.dark, v.dark_bg, v.dark_fg));
         if (!p.text) texts.push_back(page_job(PdfJob::kText, doc_id, v.file, static_cast<int>(k)));
         // Zoomed past that: the part on show drawn sharp over it (with a margin, for moving a little).
         if (v.scale > whole * 1.001) {
@@ -993,7 +1095,7 @@ void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd
                 const int mx = v.aw / 4, my = v.ah / 4;
                 const int rx0 = std::max(0, sx0 - mx), ry0 = std::max(0, sy0 - my);
                 const int rx1 = std::min(static_cast<int>(pw), sx1 + mx), ry1 = std::min(static_cast<int>(ph), sy1 + my);
-                want.push_back(draw_job(doc_id, v.file, static_cast<int>(k), v.scale, rx0, ry0, rx1 - rx0, ry1 - ry0, true));
+                want.push_back(draw_job(doc_id, v.file, static_cast<int>(k), v.scale, rx0, ry0, rx1 - rx0, ry1 - ry0, true, v.dark, v.dark_bg, v.dark_fg));
             }
             if (p.part) {
                 const double r = v.scale / p.part_scale;
@@ -1044,7 +1146,7 @@ void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd
             if (k >= first && k <= last) continue;
             const double whole = std::min(v.scale, kMostSide / std::max(p.w, p.h));
             if (std::abs(p.whole_scale - whole) > whole * 0.005 && std::abs(k - (k < first ? first : last)) <= 1)
-                later.push_back(draw_job(doc_id, v.file, k, whole, 0, 0, static_cast<int>(std::lround(p.w * whole)), static_cast<int>(std::lround(p.h * whole)), false));
+                later.push_back(draw_job(doc_id, v.file, k, whole, 0, 0, static_cast<int>(std::lround(p.w * whole)), static_cast<int>(std::lround(p.h * whole)), false, v.dark, v.dark_bg, v.dark_fg));
             if (p.part) gpu.image_drop(p.part), p.part = 0, p.part_scale = 0;
         } else {
             if (p.whole || p.part) v.drop(p);
@@ -1081,10 +1183,111 @@ void PdfTabs::Impl::copy(PdfView& v) {
     post(finds, std::move(j));
 }
 
+// gy: what is chosen as a table, its cells (a line's runs of characters
+// with a gap between them) put in columns by where they start across the
+// page, a tab between them, a line a row (for the table view, or a C
+// array). From the pages whose text has been read.
+void PdfTabs::Impl::copy_table(PdfView& v) {
+    if (!v.chosen()) return;
+    const PdfView::Place a = std::min(v.anchor, v.head), b = std::max(v.anchor, v.head);
+    struct Cell {
+        float x;
+        std::string text;
+    };
+    std::vector<std::vector<Cell>> rows;
+    std::vector<float> starts;
+    // (By where the characters are, not the order the text has them in: a
+    // reader may give a table column by column. The rows: the band of the
+    // page from the first chosen character's line to the last's; a row each
+    // run of characters at one height.)
+    for (int pg = a.page; pg <= b.page; ++pg) {
+        const PdfText* t = v.boxed_text(pg);
+        if (!t) continue;
+        const u32 from = pg == a.page ? std::min(a.at, t->count() - 1) : 0, to = pg == b.page ? std::min(b.at, t->count()) : t->count();
+        if (to <= from) continue;
+        const float y0 = t->lines[static_cast<size_t>(t->line[from]) * 4 + 1], y1 = t->lines[static_cast<size_t>(t->line[to - 1]) * 4 + 3];
+        struct Ch {
+            float x0, x1, ym;
+            std::string s;
+        };
+        std::vector<Ch> chs;
+        for (u32 i = 0; i < t->count(); ++i) {
+            const float* bx = &t->box[i * 4];
+            const float ym = (bx[1] + bx[3]) / 2;
+            if (ym < y0 || ym > y1) continue;
+            std::string ch = t->text.substr(t->at[i], t->at[i + 1] - t->at[i]);
+            if (ch == "\n" || ch == "\r" || ch == "\t" || ch == " " || bx[2] <= bx[0]) continue;
+            chs.push_back({bx[0], bx[2], ym, std::move(ch)});
+        }
+        std::ranges::stable_sort(chs, [](const Ch& p, const Ch& q) { return p.ym < q.ym; });
+        // Rows: characters whose middles are within half a line of the row's first.
+        std::vector<std::vector<Ch>> bands;
+        for (Ch& c : chs) {
+            if (bands.empty() || c.ym - bands.back().front().ym > 3) bands.emplace_back();
+            bands.back().push_back(std::move(c));
+        }
+        for (auto& band : bands) {
+            std::ranges::stable_sort(band, [](const Ch& p, const Ch& q) { return p.x0 < q.x0; });
+            rows.emplace_back();
+            float last_x1 = -1e9f, width = 0;
+            for (const Ch& c : band) {
+                const float w = c.x1 - c.x0;
+                const float gap = c.x0 - last_x1;
+                if (rows.back().empty() || gap > std::max(width, w) * 1.5f) {
+                    rows.back().push_back({c.x0, {}});
+                    starts.push_back(c.x0);
+                } else if (gap > std::max(width, w) * 0.25f) {
+                    rows.back().back().text += ' ';  // (a space between words of a cell)
+                }
+                rows.back().back().text += c.s;
+                last_x1 = c.x1, width = w;
+            }
+        }
+    }
+    // Columns: where cells start, those within a few points of each other one.
+    std::ranges::sort(starts);
+    std::vector<float> cols;
+    for (const float x : starts)
+        if (cols.empty() || x - cols.back() > 6) cols.push_back(x);
+    std::string out;
+    for (const auto& r : rows) {
+        if (r.empty()) continue;
+        std::vector<std::string> line(cols.size());
+        for (const Cell& c : r) {
+            size_t k = 0;
+            for (size_t j = 0; j < cols.size(); ++j)
+                if (cols[j] <= c.x + 6) k = j;
+            std::string cell = c.text;
+            while (!cell.empty() && cell.back() == ' ') cell.pop_back();
+            line[k] += (line[k].empty() ? "" : " ") + cell;
+        }
+        while (!line.empty() && line.back().empty()) line.pop_back();
+        for (size_t j = 0; j < line.size(); ++j) out += (j ? "\t" : "") + line[j];
+        out += "\n";
+    }
+    copied = out;
+    host.copy(out);
+}
+
 // What is typed in the field looked for, from the start (a newer find makes an older one stale).
 void PdfTabs::Impl::find(PdfView& v) {
     PdfJob j = page_job(PdfJob::kFind, v.doc, v.file, 0);
     j.what = v.find;
+    j.exact = v.find_exact, j.word = v.find_word;
+    v.find_error.clear();
+    if (v.find_regex && !v.find.empty()) {  // (a pattern: Vim's, as / takes it; whole words around it as \< \>)
+        VimRegex::Options o;
+        o.ignore_case = !v.find_exact;
+        std::string why;
+        j.re = VimRegex::compile(v.find_word ? "\\<\\%(" + v.find + "\\)\\>" : v.find, o, &why);
+        if (!j.re) {
+            v.find_error = why;
+            v.found.clear();
+            v.find_busy = false;
+            ++v.find_serial;
+            return;
+        }
+    }
     j.serial = ++v.find_serial;
     v.find_busy = !v.find.empty();
     if (v.find.empty()) v.found.clear();
@@ -1115,6 +1318,13 @@ PdfTabs::Key PdfTabs::key(PdfView& v, const SDL_KeyboardEvent& k) {
         std::tie(v.top, v.left) = from.back();
         from.pop_back();
         v.clamp();
+        return Key::kTookKey;
+    }
+    // Finding: Alt+C its case as typed, Alt+W whole words, Alt+R a pattern (Vim's).
+    if (v.finding && (k.mod & SDL_KMOD_ALT) && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) && (k.key == SDLK_C || k.key == SDLK_W || k.key == SDLK_R)) {
+        bool& mode = k.key == SDLK_C ? v.find_exact : k.key == SDLK_W ? v.find_word : v.find_regex;
+        mode = !mode;
+        impl_->find(v);
         return Key::kTookKey;
     }
     // (The editor's key is still the PDF's with some keys: Cmd on a Mac, Ctrl elsewhere.)
@@ -1188,6 +1398,162 @@ PdfTabs::Key PdfTabs::key(PdfView& v, const SDL_KeyboardEvent& k) {
         }
         return Key::kTook;
     }
+    // A key waiting for its letter: m{a-z} a mark, '{a-z} (or `) gone to; g then y.
+    if (v.pending && !cmd) {
+        const char was = std::exchange(v.pending, 0);
+        const bool letter = k.key >= SDLK_A && k.key <= SDLK_Z && !shift;
+        const char c = static_cast<char>('a' + (k.key - SDLK_A));
+        if (was == 'm' && letter) {
+            m.marks[v.path][c] = {v.top, v.left};
+            return Key::kTookKey;
+        }
+        if ((was == '\'' || was == '`') && letter) {
+            const auto& ms = m.marks[v.path];
+            if (const auto it = ms.find(c); it != ms.end()) {
+                v.jump();
+                std::tie(v.top, v.left) = it->second;
+                v.clamp();
+            }
+            return Key::kTookKey;
+        }
+        if (was == 'g' && k.key == SDLK_Y && v.visual) {  // gy: the chosen region as a table
+            m.copy_table(v);
+            v.visual = false;
+            v.anchor = v.head = {};
+            return Key::kTookKey;
+        }
+        if (was == 'g' && k.key == SDLK_G && !shift) {  // gg
+            v.jump(), v.top = 0;
+            v.clamp();
+            return Key::kTookKey;
+        }
+        if (k.key == SDLK_ESCAPE) return Key::kTookKey;
+    }
+    if (!cmd && !v.finding && !v.outline_open && v.state == PdfView::kReady && !v.locked) {
+        if (k.key == SDLK_M && !shift) return v.pending = 'm', Key::kTookKey;
+        if ((k.key == SDLK_APOSTROPHE && !shift) || (k.key == SDLK_GRAVE && !shift)) return v.pending = k.key == SDLK_GRAVE ? '`' : '\'', Key::kTookKey;
+        if (k.key == SDLK_I && !shift) {  // dark pages: drawn again, turned (or not)
+            v.dark = !v.dark;
+            for (PdfView::Page& p : v.pages) v.drop(p);
+            if (v.dark) {
+                const Theme& th = *m.host.looks().theme;
+                std::copy(th.bg, th.bg + 3, v.dark_bg);
+                std::copy(th.fg, th.fg + 3, v.dark_fg);
+            }
+            return Key::kTookKey;
+        }
+        if (k.key == SDLK_V && !shift && !v.visual) {  // keyboard selection: from the first line on show
+            const int pg = now;
+            const PdfText* t = v.boxed_text(pg);
+            if (!t) return Key::kTookKey;
+            u32 at = 0;
+            const double in_page = v.top + kGap - v.pages[static_cast<size_t>(pg)].top;
+            for (size_t l = 0; l < t->line_from.size(); ++l)
+                if (t->line_to[l] > t->line_from[l] && t->lines[l * 4 + 1] >= in_page) {
+                    at = t->line_from[l];
+                    break;
+                }
+            v.visual = true;
+            v.vanchor = v.vhead = {pg, at};
+            v.choose_visual();
+            return Key::kTookKey;
+        }
+        if (v.visual) {
+            const PdfText* t = v.boxed_text(v.vhead.page);
+            PdfView::Place& hd = v.vhead;
+            auto word = [&](u32 i) {
+                if (!t || i >= t->count()) return false;
+                const unsigned char ch = static_cast<unsigned char>(t->text[t->at[i]]);
+                return std::isalnum(ch) || ch == '_' || ch >= 0x80;
+            };
+            // (a line's characters, and the one nearest x on it)
+            auto nearest = [&](const PdfText& pt, size_t l, float xm) {
+                u32 best = pt.line_from[l];
+                float far = 1e30f;
+                for (u32 i = pt.line_from[l]; i < pt.line_to[l]; ++i) {
+                    const float d = std::abs((pt.box[i * 4] + pt.box[i * 4 + 2]) / 2 - xm);
+                    if (d < far) far = d, best = i;
+                }
+                return best;
+            };
+            bool moved = true;
+            switch (k.key) {
+                case SDLK_ESCAPE:
+                    v.visual = false;
+                    v.anchor = v.head = {};
+                    return Key::kTookKey;
+                case SDLK_Y:
+                    if (shift) break;
+                    m.copy(v);
+                    v.visual = false;
+                    v.anchor = v.head = {};
+                    return Key::kTookKey;
+                case SDLK_G:
+                    if (shift) break;
+                    v.pending = 'g';
+                    return Key::kTookKey;
+                case SDLK_L:
+                case SDLK_RIGHT:
+                    if (t && hd.at + 1 < t->count()) ++hd.at;
+                    else if (v.boxed_text(hd.page + 1)) hd = {hd.page + 1, 0};
+                    break;
+                case SDLK_H:
+                case SDLK_LEFT:
+                    if (hd.at > 0) --hd.at;
+                    else if (const PdfText* pt = v.boxed_text(hd.page - 1)) hd = {hd.page - 1, pt->count() - 1};
+                    break;
+                case SDLK_J:
+                case SDLK_DOWN:
+                case SDLK_K:
+                case SDLK_UP: {
+                    if (!t || hd.at >= t->count()) break;
+                    const bool down = k.key == SDLK_J || k.key == SDLK_DOWN;
+                    const float xm = (t->box[hd.at * 4] + t->box[hd.at * 4 + 2]) / 2;
+                    // (the next line with text on it, on this page or the next one's first, the last one's last)
+                    int l = t->line[hd.at] + (down ? 1 : -1);
+                    while (l >= 0 && l < static_cast<int>(t->line_from.size()) && t->line_to[static_cast<size_t>(l)] <= t->line_from[static_cast<size_t>(l)]) l += down ? 1 : -1;
+                    if (l >= 0 && l < static_cast<int>(t->line_from.size())) {
+                        hd.at = nearest(*t, static_cast<size_t>(l), xm);
+                    } else if (const PdfText* pt = v.boxed_text(hd.page + (down ? 1 : -1))) {
+                        size_t pl = down ? 0 : pt->line_from.size() - 1;
+                        while (pl < pt->line_from.size() && pt->line_to[pl] <= pt->line_from[pl]) pl += down ? 1 : static_cast<size_t>(-1);
+                        if (pl < pt->line_from.size()) hd = {hd.page + (down ? 1 : -1), nearest(*pt, pl, xm)};
+                    }
+                    break;
+                }
+                case SDLK_W:
+                    if (!t) break;
+                    while (hd.at + 1 < t->count() && word(hd.at)) ++hd.at;
+                    while (hd.at + 1 < t->count() && !word(hd.at)) ++hd.at;
+                    break;
+                case SDLK_B:
+                    if (!t) break;
+                    if (hd.at > 0) --hd.at;
+                    while (hd.at > 0 && !word(hd.at)) --hd.at;
+                    while (hd.at > 0 && word(hd.at - 1)) --hd.at;
+                    break;
+                case SDLK_0:
+                case SDLK_HOME:
+                    if (t && hd.at < t->count()) hd.at = t->line_from[static_cast<size_t>(t->line[hd.at])];
+                    break;
+                case SDLK_4:
+                case SDLK_END:
+                    if (k.key == SDLK_4 && !shift) {
+                        moved = false;
+                        break;
+                    }
+                    if (t && hd.at < t->count()) hd.at = t->line_to[static_cast<size_t>(t->line[hd.at])] - 1;
+                    break;
+                default: moved = false; break;
+            }
+            if (moved) {
+                v.choose_visual();
+                v.show_head();
+                return Key::kTookKey;
+            }
+        }
+        if (k.key == SDLK_G && !shift) return v.pending = 'g', Key::kTookKey;
+    }
     if (k.key == SDLK_ESCAPE && !cmd && v.chosen()) {
         v.anchor = v.head = {};
         return Key::kTookKey;
@@ -1260,7 +1626,7 @@ move:
                 case SDLK_P: v.go_to(now - 1, 0); break;
                 case SDLK_HOME: v.jump(), v.top = 0; break;
                 case SDLK_END: v.jump(), v.top = v.doc_h; break;
-                case SDLK_G: v.jump(), v.top = shift ? v.doc_h : 0; break;
+                case SDLK_G: v.jump(), v.top = shift ? v.doc_h : 0; break;  // (G; g waits for a second: gg)
                 default: return Key::kNotMine;
             }
     }
