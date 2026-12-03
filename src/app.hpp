@@ -2013,6 +2013,10 @@ private:
     void git_blame_back();
     void git_blame_then(Doc& d);
     void git_blame_open(const std::string& rev, const std::string& rel, u32 line);
+    // What git bisect run runs (appgit.cpp): a task of the folder's or a
+    // command typed, decided by its exit status or by the benchmark results
+    // it writes compared with a run kept (blit --bisect-bench).
+    void git_bisect_pick();
     void git_before_show();
     void git_revert_here();
     void git_before_layout(FrameDesc& fd);

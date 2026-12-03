@@ -964,6 +964,30 @@ Enter on a hunk's line opens the file at that line as it is now (a line
 taken away: the line after where it was). Files git does not know yet are
 not in them.
 
+**Bisect**: which commit broke something, found by halves. On a commit
+in History, `b` starts a bisect with it as the bad one, and `g` with it as
+good and the commit checked out as bad ("Git: Bisect: start" starts one
+with neither). While it runs, History is the bad commit's, each commit
+marked: ✗ bad, ✓ good, `~` skipped, and `?` the one git has checked out
+to try; its heading says which that is and how many commits may still be
+the first bad one. The Git tab's rows mark the commit checked out
+**Good**, **Bad** or **Skip** (one that cannot be tried), and in History
+`g`, `b` and `s` mark the commit picked; git then checks out the next to
+try, and what it said is on the line under them. **Bisect run…** has a
+command decide each commit (`git bisect run`): a task of the folder's
+(run from the folder, as the Build tab runs it) or a command typed (run
+by `sh` at the top of the repository), decided by its exit status (0
+good, 125 skip, any other bad), or by the benchmark results it writes,
+compared with a run kept (above, under Benchmark results, the same way:
+a commit is bad where any benchmark is slower beyond the noise; one whose
+run fails or writes no results is skipped; only for a repository on this
+machine). It asks for the task, what decides, and for benchmarks the run
+kept and the file the task writes. Once the first bad commit is found it
+is said, and opens in its commit's tab. **End bisect** goes back to where
+it started. The command search has "Git: Bisect: start", "…: the commit
+checked out is good", "…is bad", "…: skip the commit checked out", "…:
+run a task or a command…" and "…: end".
+
 **Pull requests** go through GitHub's own command, `gh`, signed in as it
 is (`gh auth login`), in the repository it takes this one to be. "Git: Pull
 requests…" lists the open ones (number, title, author, branch, and a draft

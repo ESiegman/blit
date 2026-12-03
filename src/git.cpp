@@ -1642,6 +1642,9 @@ struct Git::Worker {
             of = log_ref;
             find = log_text;
         }
+        // (A bisect under way: History is the bad commit's, where every
+        // commit it is between is, and the one checked out.)
+        const bool bisecting = exists(gitdir + "/BISECT_START");
         Child refs_child, log_child, stash_child;
         Ran refs, log, stashes;
         std::jthread refs_thread([&] {
@@ -1669,6 +1672,7 @@ struct Git::Worker {
             }
             std::vector<std::string> args = {"log", "-n", kLogMost, kLogFormat};
             if (!of.empty()) args.insert(args.end(), {of, "--"});
+            else if (bisecting) args.insert(args.end(), {"--glob=refs/bisect/ba[d]", "HEAD", "--"});  // ([d]: a pattern, which --glob takes as one name)
             log = run_git(log_child, program, root, args, {});
         });
         std::jthread stash_thread([&] { stashes = run_git(stash_child, program, root, {"stash", "list", "--format=%gd%x1f%cr%x1f%gs"}, {}); });
@@ -1708,6 +1712,7 @@ struct Git::Worker {
         }
         res.status.head_message = head_message;
         res.status.origin = origin;
+        if (bisecting) read_bisect(res.status.bisect);
         res.branches = parse_branches(refs.out, &res.tags);
         if (!of.empty() && log.code != 0) {  // (the branch has gone: the one checked out, then)
             {
@@ -1729,6 +1734,32 @@ struct Git::Worker {
             if (here != res.worktrees.end()) std::rotate(res.worktrees.begin(), here, here + 1);
         }
         if (modules && subs.code == 0) res.submodules = parse_submodules(subs.out);
+    }
+
+    // The marks of a bisect under way (refs/bisect/bad, good-HASH,
+    // skip-HASH), and how many commits are left between them.
+    void read_bisect(GitStatus::Bisect& b) {
+        b.on = true;
+        const Ran refs = git({"for-each-ref", "--format=%(objectname) %(refname)", "refs/bisect"});
+        size_t at = 0;
+        while (at < refs.out.size()) {
+            size_t nl = refs.out.find('\n', at);
+            if (nl == std::string::npos) nl = refs.out.size();
+            const std::string_view line = std::string_view(refs.out).substr(at, nl - at);
+            at = nl + 1;
+            const size_t sp = line.find(' ');
+            if (sp == std::string_view::npos) continue;
+            const std::string hash(line.substr(0, sp));
+            const std::string_view ref = line.substr(sp + 1);
+            if (ref == "refs/bisect/bad") b.bad = hash;
+            else if (ref.starts_with("refs/bisect/good-")) b.good.push_back(hash);
+            else if (ref.starts_with("refs/bisect/skip-")) b.skip.push_back(hash);
+        }
+        if (b.bad.empty() || b.good.empty()) return;
+        std::vector<std::string> args = {"rev-list", "--count", b.bad, "--not"};
+        args.insert(args.end(), b.good.begin(), b.good.end());
+        const Ran n = git(args);
+        if (n.code == 0) b.left = static_cast<u32>(std::strtoul(n.out.c_str(), nullptr, 10));
     }
 
     // The text of a file in the index (":path") or a commit ("HEAD:path"),

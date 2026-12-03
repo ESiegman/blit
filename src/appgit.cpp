@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "build.hpp"
 #include "fsio.hpp"
 #include "texdata.hpp"
 #include "imagetabs.hpp"
@@ -179,6 +180,7 @@ struct App::GitUi final : GitPanel::Host {
     std::string branch_pr(const std::string& root, const std::string& branch) override { return app.pr_branch_state(root, branch); }
     void view_toggle() override { app.git_view_toggle(); }
     void stage_here(bool stage) override { app.git_stage_here(stage); }
+    void bisect_pick() override { app.git_bisect_pick(); }
     void blame_toggle() override {
         app.pane_->doc->blame_on = !app.pane_->doc->blame_on;
         app.pane_->cache_rev = ~0ull;
@@ -2192,6 +2194,71 @@ std::string App::git_field_dump() { return gitui_->panel.git_field_dump(); }
 
 
 // What git has told the editor, on one line (for the tests).
+// "Bisect run…": a task of the folder's (run from its folder, as the Build
+// tab runs it) or a command typed; then what decides: its exit status, as
+// git bisect run takes it (0 good, 125 skipped, else bad), or the benchmark
+// results it writes, compared with a run kept beside the project (a commit
+// bad where any benchmark is slower beyond the noise; a run that fails, or
+// writes none, skipped).
+void App::git_bisect_pick() {
+    const GitStatus& st = gitui_->m().status;
+    if (!st.repo || !st.bisect.on) return;
+    std::vector<std::string> lines, rows;
+    const std::string folder = panel_root() ? *panel_root() : default_workdir();
+    // (From the top of the repository, where git bisect run runs: the folder's place in it.)
+    std::string from = folder.starts_with(st.root + "/") ? folder.substr(st.root.size() + 1) : std::string();
+    const TaskVars vars = build_vars();
+    for (const BuildTask& t : build_tasks()) {
+        if (t.config || t.cmd.empty() || !t.action.empty() || t.keys || !t.choices.empty() || t.foreign) continue;
+        std::string dir = from;
+        if (!t.cwd.empty()) dir += (dir.empty() ? "" : "/") + t.cwd;
+        std::string line = dir.empty() ? std::string() : "cd " + sh_word(dir) + " && ";
+        if (!t.setup.empty()) line += t.setup + " && ";
+        lines.push_back(line + with_vars(t.cmd, vars));
+        rows.push_back(t.name + "  \xC2\xB7 " + t.cmd);
+    }
+    rows.push_back("A command\xE2\x80\xA6");
+    auto decide = [this, from](std::string line) {
+        find_choose_item("Bisect run: what decides", {"Its exit status (0 good, 125 skip, any other bad)", "Its benchmark results, against a run kept\xE2\x80\xA6"},
+                         [this, from, line](int i) {
+            if (i == 0) return gitui_->panel.git_command("bisectrun", line);
+            if (i != 1) return;
+            const std::string root = gitui_->m().status.root;
+            if (is_remote(root)) return notify("Benchmark results decide a bisect only of a repository on this machine", 1);
+            const std::string dir = (panel_root() ? *panel_root() : default_workdir()) + "/.blit/bench";
+            std::vector<std::string> kept;
+            for (const FsEntry& e : fs_list(dir))
+                if (!e.dir && (e.name.ends_with(".json") || e.name.ends_with(".jsonl"))) kept.push_back(dir + "/" + e.name);
+            std::ranges::sort(kept, std::greater<>());
+            std::vector<std::string> names;
+            for (const std::string& k : kept) names.push_back(k.substr(k.rfind('/') + 1));
+            names.push_back("A file\xE2\x80\xA6");
+            auto results = [this, from, line](std::string base) {
+                find_choose(kFindInput, "The benchmark results it writes (a file, from the folder)", {}, [this, from, line, base](const std::string& typed) {
+                    if (typed.empty()) return;
+                    const std::string file = typed[0] == '/' || from.empty() ? typed : from + "/" + typed;
+                    gitui_->panel.git_command("bisectrun", sh_word(program_path()) + " --bisect-bench " + sh_word(base) + " " + sh_word(file) + " sh -c " + sh_word(line));
+                });
+            };
+            find_choose_item("The base: a run kept", std::move(names), [this, kept, results](int k) {
+                if (k < 0) return;
+                if (static_cast<size_t>(k) < kept.size()) return results(kept[static_cast<size_t>(k)]);
+                find_choose(kFindInput, "The base (a file of benchmark results)", {}, [this, results](const std::string& typed) {
+                    if (typed.empty()) return;
+                    results(typed[0] == '/' ? typed : (panel_root() ? *panel_root() : default_workdir()) + "/" + typed);
+                });
+            });
+        });
+    };
+    find_choose_item("Bisect run with", std::move(rows), [this, lines, decide](int i) {
+        if (i < 0) return;
+        if (static_cast<size_t>(i) < lines.size()) return decide(lines[static_cast<size_t>(i)]);
+        find_choose(kFindInput, "The command (run by sh at the top of the repository)", {}, [decide](const std::string& typed) {
+            if (!typed.empty()) decide(typed);
+        });
+    });
+}
+
 std::string App::git_dump() {
     const GitUi& g = *gitui_;
     if (!g.m().status.repo) return g.m().status.missing.empty() ? "no repository" : "no repository: " + g.m().status.missing;
@@ -2227,6 +2294,18 @@ std::string App::git_dump() {
     if (!g.m().submodules.empty()) {
         out += " | submodules";
         for (const GitSubmodule& m : g.m().submodules) out += std::string(" ") + (m.state == ' ' ? "" : std::string(1, m.state)) + m.path;
+    }
+    if (const GitStatus::Bisect& b = g.m().status.bisect; b.on) {  // its marks, by the commits' subjects
+        auto subject = [&](const std::string& hash) {
+            for (const GitCommit& c : g.m().log)
+                if (c.full == hash) return "\"" + c.subject + "\"";
+            return hash.substr(0, 7);
+        };
+        out += " | bisect";
+        if (!b.bad.empty()) out += " bad " + subject(b.bad);
+        for (const std::string& h : b.good) out += " good " + subject(h);
+        for (const std::string& h : b.skip) out += " skip " + subject(h);
+        out += " left " + std::to_string(b.left);
     }
     out += " | commits " + std::to_string(g.m().log.size());
     if (!g.m().log_of.empty()) out += " of " + g.m().log_of;

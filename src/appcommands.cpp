@@ -529,6 +529,14 @@ void App::commands_create() {
         if (Commands::git_ready(*this)) pr_list();
     });
     git("Git: Update the submodules", "submodules");
+    // (A bisect: started, the commit checked out marked, run by a command
+    // or a task, ended; in History, g, b and s mark the commit picked.)
+    git("Git: Bisect: start", "bisect");
+    git("Git: Bisect: the commit checked out is good", "good");
+    git("Git: Bisect: the commit checked out is bad", "bad");
+    git("Git: Bisect: skip the commit checked out", "skip");
+    git("Git: Bisect: run a task or a command\xE2\x80\xA6", "bisectrun");
+    git("Git: Bisect: end", "bisectreset");
     // (In a diff tab, Enter stages the hunk or the lines chosen, or
     // unstages them; in a file, these take the change the cursor is on.)
     own("Git: Stage the change at the cursor", {}, [this] {

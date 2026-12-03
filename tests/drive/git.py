@@ -280,6 +280,62 @@ def test_merge_message_and_amend(t):
     check(t, "one already pushed: asked first", run(t, poem, "frame;gitwait;git:amend:Again;asked"), "The last commit is on origin/main already. Amend it anyway? (Pushing it again then needs --force.)")
 
 
+def six_commits_one_bad(t):
+    """Ada's six commits after Start, one a second apart; from the fourth on, num.txt says "bug"."""
+    fresh(t)
+    for n in range(1, 7):
+        d = "2099-01-01T00:00:0%d" % n
+        t.write("ada/num.txt", "v%d\n%s" % (n, "bug\n" if n >= 4 else ""))
+        git(t, "ada", "add", "num.txt")
+        git(t, "ada", "commit", "-qm", "C%d" % n, env={"GIT_AUTHOR_DATE": d, "GIT_COMMITTER_DATE": d})
+
+
+def hyperfine(t, name, times):
+    t.write(name, '{"results": [{"command": "work", "mean": %f, "stddev": 0.01, "times": [%s]}]}' % (sum(times) / len(times), ", ".join(str(x) for x in times)))
+    return t.path(name)
+
+
+def test_bisect(t):
+    # A bisect in the Git tab: started with the bad commit and a good one,
+    # each commit's mark in History, the commit to try and how many are left
+    # on its heading; marked by hand; run by a command; the first bad commit
+    # found opens in its commit's tab; ended.
+    setup(t)
+    six_commits_one_bad(t)
+    poem = t.path("ada/poem.txt")
+    c1 = short(t, "ada", "HEAD~5")
+    got = joined(lines(t, "frame;gitwait;git:bisect:HEAD %s;gitwait;gitgraph;gitdump" % c1, poem))
+    tried = git(t, "ada", "log", "-1", "--format=%s", "HEAD").strip()
+    want = "".join("%s/" % (("bad " if n == 6 else "good " if n == 1 else "try " if "C%d" % n == tried else "") + "C%d" % n) for n in range(6, 0, -1))
+    check(t, "started: History the bad commit's, each commit's mark, the one checked out to try", re.sub(r"● +| \[[^]]*\]", "", got.split("Start")[0]), want)
+    check(t, "how many may still be the first bad one", re.sub(r".*(\| bisect.*?) \| commits.*", r"\1", got.split("/")[-2]), '| bisect bad "C6" good "C1" left 5')
+    # (Marked by hand: what git checked out, good or bad as it is.)
+    git(t, "ada", "bisect", "reset")
+    m = "bad" if int(tried[1:]) >= 4 else "good"
+    got = run(t, poem, "frame;gitwait;git:bisect:HEAD %s;gitwait;git:%s;gitwait;gitdump" % (c1, m))
+    check(t, "the commit checked out marked by hand", str(('%s "%s"' % (m, tried)) in got), "True")
+    git(t, "ada", "bisect", "reset")
+    c4 = git(t, "ada", "rev-parse", "main~2").strip()
+
+    def named(s):  # (C4's hash, as short as git shortens it, by its name)
+        return re.sub(r"\b([0-9a-f]{7,40})\b", lambda m: "C4" if c4.startswith(m.group(1)) else m.group(1), s)
+
+    got = lines(t, "frame;gitwait;git:bisect:HEAD %s;gitwait;git:bisectrun:! grep -q bug num.txt;gitwait;gitdump;tabsdump" % c1, poem)
+    check(t, "run by a command: the first bad one found, said, its commit's tab opened", named(re.sub(r".*(left [0-9]+).*(note .*)", r"\1 \2", got[-2]) + " " + str("First bad: C4" in named(got[-1]))),
+          "left 1 note First bad commit: C4 True")
+    check(t, "ended: back on main, no bisect", run(t, poem, "frame;gitwait;git:bisectreset;gitwait;gitdump").split(" | ")[0], "main +6")
+    # Benchmark results deciding: a run kept as the base, and a command that
+    # writes results (slower from the fourth commit on): blit --bisect-bench
+    # compares each with it, slower beyond the noise bad, else good.
+    base = hyperfine(t, "base.json", [1.0, 1.01, 0.99, 1.0, 1.02])
+    hyperfine(t, "fast.json", [1.0, 0.99, 1.01, 1.0, 1.0])
+    hyperfine(t, "slow.json", [2.0, 2.02, 1.99, 2.01, 2.0])
+    bench = t.write("bench.sh", 'if grep -q bug num.txt; then cp %s "$1"; else cp %s "$1"; fi\n' % (t.path("slow.json"), t.path("fast.json")))
+    line = "%s --bisect-bench %s %s sh %s %s" % (t.binary, base, t.path("now.json"), bench, t.path("now.json"))
+    got = lines(t, "frame;gitwait;git:bisect:HEAD %s;gitwait;git:bisectrun:%s;gitwait;gitdump" % (c1, line), poem)
+    check(t, "benchmark results deciding: the first slower commit found", named(re.sub(r".*(note .*)", r"\1", got[-1])), "note First bad commit: C4")
+
+
 def test_discarded_untracked_diff(t):
     # Throwing changes away; a file git does not know; a diff in a tab.
     setup(t)

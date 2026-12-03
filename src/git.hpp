@@ -44,6 +44,17 @@ struct GitStatus {
     // comments left out; and the last commit's whole message.
     std::string merge_msg, head_message;
     std::string origin;  // the URL of the remote called origin ("": none)
+    // A bisect under way (git bisect): the commits marked bad (the newest
+    // one, as git keeps it), good and skipped, by their whole hashes, and
+    // how many may still be the first bad one (those of the bad commit's
+    // history that no good commit has: 0, not known while either is
+    // missing; 1, the bad one is the first, found).
+    struct Bisect {
+        bool on = false;
+        std::string bad;
+        std::vector<std::string> good, skip;
+        u32 left = 0;
+    } bisect;
 };
 
 // The GitHub repository a remote's URL is, as gh's -R takes it ("owner/name";
