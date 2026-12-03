@@ -316,13 +316,13 @@ namespace {
 // What finds and writes a man page there, as Markdown when it can: mandoc's
 // (macOS's man is mandoc's), else man's text, else groff's of the page's
 // file. Its first line says which: "md", "text", or "none".
-std::string man_script(const std::string& name, const std::string& section) {
+std::string man_script(const std::string& name, const std::string& section, int cols) {
     auto q = [](const std::string& s) {
         std::string o = "'";
         for (char c : s) o += c == '\'' ? std::string("'\\''") : std::string(1, c);
         return o + "'";
     };
-    const std::string n = q(name), s = section.empty() ? std::string("''") : q(section);
+    const std::string n = q(name), s = section.empty() ? std::string("''") : q(section), w = std::to_string(cols);
     return "n=" + n + "; s=" + s + "; "
            "f=$(man -w $s \"$n\" 2>/dev/null | head -n 1); "
            "if [ -z \"$f\" ]; then for d in $(echo \"${MANPATH:-/usr/local/share/man:/usr/share/man}\" | tr ':' ' '); do "
@@ -331,8 +331,8 @@ std::string man_script(const std::string& name, const std::string& section) {
            "cat_page() { case \"$f\" in *.gz) gzip -dc \"$f\" ;; *.bz2) bzip2 -dc \"$f\" ;; *.xz) xz -dc \"$f\" ;; *.zst) zstd -dc \"$f\" ;; *) cat \"$f\" ;; esac; }; "
            "md=; command -v mandoc >/dev/null 2>&1 && md=$(cat_page | mandoc -T markdown 2>/dev/null); "
            "if [ -n \"$md\" ]; then echo md; printf '%s\\n' \"$md\"; "
-           "elif command -v man >/dev/null 2>&1; then echo text; MANWIDTH=80 MANPAGER=cat MANROFFOPT=-rHY=0 man $s \"$n\" 2>/dev/null; "
-           "elif command -v groff >/dev/null 2>&1; then echo text; cat_page | groff -mandoc -Tutf8 -P-c -P-b -P-u -rLL=80n -rHY=0 2>/dev/null; "
+           "elif command -v man >/dev/null 2>&1; then echo text; MANWIDTH=" + w + " MANPAGER=cat MANROFFOPT='-rHY=0 -dAD=l' man $s \"$n\" 2>/dev/null; "
+           "elif command -v groff >/dev/null 2>&1; then echo text; cat_page | (cd \"${f%/*}/..\" && groff -s -t -mandoc -Tutf8 -P-c -P-b -P-u -rLL=" + w + "n -rHY=0 -dAD=l 2>/dev/null); "
            "else echo none; fi";
 }
 
@@ -368,7 +368,17 @@ void App::man_open(const std::string& spec) {
     job->title = name + (section.empty() ? "" : "(" + section + ")");
     job->host = host;
     man_jobs_.push_back(job);
-    const std::string script = man_script(name, section);
+    // (set as wide as the Docs tab is, or will be: half the split in front, the text's room less its margin)
+    int cols = 80;
+    if (font_ && pane_) {
+        Pane* in = pane_;
+        if (Doc* d = docs_tab(false))
+            for (const std::unique_ptr<Pane>& p : panes_)
+                if (std::ranges::any_of(p->docs, [&](const std::shared_ptr<Doc>& x) { return x.get() == d; })) in = p.get();
+        const int px = in->x1 - in->x0;
+        cols = std::clamp(px / std::max(1, font_->cell_w()) / (in == pane_ && !docs_tab(false) ? 2 : 1) - 8, 40, 120);
+    }
+    const std::string script = man_script(name, section, cols);
     job->th = std::jthread([job, script, host](std::stop_token) {
         EngineSpec spec;
         spec.host = host;
