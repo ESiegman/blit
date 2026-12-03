@@ -1004,12 +1004,18 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
                 if (!err.empty()) c = put(v.box, font, bottom, c + 3, fit_text("Cannot show it: " + err, room), ink::kError);
                 else c = put(v.box, font, bottom, c + 3, v.now.settled ? std::string("Nothing in it yet") : reading(v), ink::kMuted);
             } else {
-                c = put(v.box, font, bottom, c + 3, (wv.samples ? "samples " : "") + wv.time_text(v.now.start) + " to " + wv.time_text(v.now.end), ink::kMuted);
-                if (wv.samples && v.now.done && !wv.windows.empty()) c = put(v.box, font, bottom, c + 3, std::to_string(wv.windows.size() + 1) + " windows", ink::kMuted);
-                c = put(v.box, font, bottom, c + 3, std::to_string(wv.vars.size()) + (wv.vars.size() == 1 ? " signal" : " signals"), ink::kMuted);
-                if (v.load && v.load->size()) c = put(v.box, font, bottom, c + 3, size_text(v.load->size()), ink::kMuted);
-                if (!v.now.done && !v.now.settled) c = put(v.box, font, bottom, c + 3, reading(v), ink::kMuted);
-                else if (v.now.settled && v.load && v.load->grown()) c = put(v.box, font, bottom, c + 3, "Following it as it grows", ink::kMuted);
+                // (each part as long as it fits: none cut off at the tab's edge, the later ones dropped first)
+                bool full = false;
+                auto part = [&](const std::string& t, const Ink& in) {
+                    if (full || c + 3 + width_of(t) + edge > cols) return void(full = true);
+                    c = put(v.box, font, bottom, c + 3, t, in);
+                };
+                part((wv.samples ? "samples " : "") + wv.time_text(v.now.start) + " to " + wv.time_text(v.now.end), ink::kMuted);
+                if (wv.samples && v.now.done && !wv.windows.empty()) part(std::to_string(wv.windows.size() + 1) + " windows", ink::kMuted);
+                part(std::to_string(wv.vars.size()) + (wv.vars.size() == 1 ? " signal" : " signals"), ink::kMuted);
+                if (v.load && v.load->size()) part(size_text(v.load->size()), ink::kMuted);
+                if (!v.now.done && !v.now.settled) part(reading(v), ink::kMuted);
+                else if (v.now.settled && v.load && v.load->grown()) part("Following it as it grows", ink::kMuted);
                 if (!err.empty() && err != "stopped") c = put(v.box, font, bottom, c + 3, fit_text("Stopped: " + err, cols > c + 3 + edge ? cols - c - 3 - edge : 1), ink::kError);
                 if (v.dropped) c = put(v.box, font, bottom, c + 3, std::to_string(v.dropped) + " kept rows not in the dump", ink::kWarning);
                 if (!v.again_note.empty()) c = put(v.box, font, bottom, c + 3, fit_text(v.again_note, cols > c + 3 + edge ? cols - c - 3 - edge : 1), ink::kWarning);
