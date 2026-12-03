@@ -1482,6 +1482,14 @@ private:
     void bench_compare_pick();
     void bench_compare_files(const std::string& base, const std::string& now);
     u32 bench_compares_ = 0;
+    // The Report view (appreport.cpp): an FPGA tool's report's sections and tables.
+    const struct Report* report_here();
+    void report_table(const struct ReportTable& t);
+    void report_tables();
+    bool report_outline();
+    bool report_key(const SDL_KeyboardEvent& k);
+    std::map<u64, std::pair<u64, std::shared_ptr<struct Report>>> reports_;  // (each report's, read at its revision)
+    u32 report_tables_ = 0;
     void nb_value_shown(Doc& d, const std::string& json_line);
     bool nb_key(const SDL_KeyboardEvent& k);
     void nb_marks(FrameDesc& fd);

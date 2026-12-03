@@ -1339,7 +1339,7 @@ void App::lsp_outline() {
     Assist& a = *assist_;
     if (!lsp_.ready() || lsp_doc_ != pane_->doc || !lsp_.can_outline()) {
         // No server that gives one: the definitions the syntax tree has (a Markdown file's headings).
-        if (markdown_outline()) return;
+        if (report_outline() || markdown_outline()) return;
         Doc& d = *pane_->doc;
         SyntaxStructure all;
         if (d.syntax.active() && d.syntax.ask_all(d.ed.buf, &all)) {

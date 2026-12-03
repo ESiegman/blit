@@ -2194,6 +2194,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
         if (docs_key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
         if (plots_key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
+        if (report_key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
         if (ci_key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
         if (pr_tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
         if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)

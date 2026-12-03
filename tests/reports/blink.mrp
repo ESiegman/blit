@@ -1,0 +1,16 @@
+                         Lattice Mapping Report File
+
+Design:  blink
+Family:  LIFCL
+Device:  LIFCL-40
+Package: CABGA256
+Performance Grade:  7_High-Performance_1.0V
+
+Design Summary
+--------------
+
+   Number of slice registers:  28 out of 32256 (0%)
+   Number of I/O registers:      0 out of   285 (0%)
+   Number of LUT4s:             41 out of 32256 (0%)
+   Number of PIOs:               3 out of   194 (2%)
+   Number of EBRs:               0 out of    84 (0%)

@@ -1,0 +1,8 @@
+=== blink ===
+
+   Number of wires:                 12
+   Number of wire bits:             60
+   Number of cells:                 31
+     SB_CARRY                       24
+     SB_DFF                         28
+     SB_LUT4                         2

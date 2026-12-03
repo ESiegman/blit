@@ -398,6 +398,7 @@ void App::commands_create() {
     own("Run the cell (# %%)", {}, [this] { if (!nb_run_cell()) notify("The file has no # %% cells"); });
     own("Show the value at the cursor", {}, [this] { nb_value_at_cursor(); });
     own("Keep the benchmark results\xE2\x80\xA6", {}, [this] { bench_keep(); });
+    own("Show the report's tables", {}, [this] { report_tables(); });
     own("Compare benchmark results\xE2\x80\xA6", {}, [this] { bench_compare_pick(); });
     own("Run all the cells", {}, [this] { nb_run_all(); });
     own("Interrupt the kernel", {}, [this] { nb_interrupt(); });

@@ -509,3 +509,32 @@ def test_drivers_in_a_state_machine(t):
     said = [l for l in said.split(" ;; ") if l.startswith("blit: ")]
     t.check("a type's name (state_t): said to be a type, not listed as a signal", said[0] if said else "", "blit: state_t is a type in uart_rx, not a signal")
     t.check("an enum's value (IDLE): said to be its type's", said[1] if len(said) > 1 else "", "blit: IDLE is a value of state_t, not a signal")
+
+
+def test_reports(t):
+    # The Report view (tests/reports: Vivado 2026.2's utilization and timing
+    # summary of the Basys 3 blink, a Radiant .mrp, nextpnr's utilisation,
+    # yosys's stat): its tables listed (and Cmd+Shift+V), gO its sections,
+    # Enter on a table's line that table in the table view.
+    import os
+    import shutil
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    for f in ("util.rpt", "timing.rpt", "blink.mrp", "nextpnr.summary", "yosys.rpt"):
+        shutil.copy(os.path.join(t.here, "reports", f), t.path(f))
+
+    def tables(f):
+        return run(t, "frame;command:Show the report's tables;frame;finddump", t.path(f)).split(" ;; ")[-1]
+
+    t.check("Vivado's utilization: its heading block, each numbered section's tables", tables("util.rpt").startswith(
+        "pick [] 12 : >Summary  \u00b7 8 rows, line 3 1. Slice Logic  \u00b7 9 rows, line 32 1.1 Summary of Registers by Type  \u00b7 10 rows, line 52"), True)
+    t.check("its timing summary: boxed headings, columns under dashes", "Design Timing Summary  \u00b7 1 row" in tables("timing.rpt") and "Clock Summary  \u00b7 1 row" in tables("timing.rpt"), True)
+    t.check("a .mrp: its Design Summary, used out of available", tables("blink.mrp"), "pick [] 2 : >Summary  \u00b7 5 rows, line 3 Design Summary  \u00b7 5 rows, line 12")
+    t.check("nextpnr's utilisation", tables("nextpnr.summary"), "pick [] 1 : >Device utilisation  \u00b7 4 rows, line 2")
+    t.check("yosys's stat: its counts and its cells", tables("yosys.rpt"), "pick [] 2 : >blink  \u00b7 3 rows, line 3 blink: cells  \u00b7 3 rows, line 6")
+    got = run(t, "frame;vim:gO;frame;finddump", t.path("util.rpt")).split(" ;; ")[-1]
+    t.check("gO: its sections", got.startswith("pick [] 12 : >Table of Contents 1. Slice Logic   1.1 Summary of Registers by Type 2. Slice Logic Distribution"), True)
+    got = run(t, "frame;vim:/Slice LUTs;key:Return;key:Return;tablewait;frame;tabledump;tabsdump", t.path("util.rpt"))
+    t.check("Enter on a table's line: that table, to sort and filter", got.split(" ;; ")[-2], "table-1.csv 9 rows 6 cols ',' | cursor 1,1 | cols Site TypeT Used# Fixed# Prohibited# Available# Util%. | rows 1:Slice LUTs,7,0,0,20800,0.03 2:LUT as Logic,7,0,0,20800,0.03 3:LUT as Memory,0,0,0,9600,0.00 4:Slice Registers,28,0,0,41600,0.07 5:Register as Flip Flop,28,0,0,41600,0.07")
+    t.check("named by the report and its section", got.split(" ;; ")[-1], "util.rpt | Report: util.rpt \u00b7 1. Slice Logic")
+    got = run(t, "frame;vim:3G;key:Return;tablewait;frame;tabledump", t.path("nextpnr.summary")).split(" ;; ")[-1]
+    t.check("nextpnr's, used of available", got.split(" | rows ")[-1], "1:ICESTORM_LC,35,7680,0 2:ICESTORM_RAM,0,32,0 3:SB_IO,2,256,0 4:SB_GB,1,8,12")

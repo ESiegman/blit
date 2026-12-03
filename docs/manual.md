@@ -5260,6 +5260,29 @@ is asked there, by blit's agent: only the answers cross, however large
 the file is. (An agent from before this, from an older blit's build, can't
 do that: the file is fetched whole then, up to 512 MB, and asked here.)
 
+## FPGA reports
+
+A tool's report (`.rpt`, `.twr`, `.mrp`, `.summary`, `.utilization`,
+`.par`, `.tws`) opens as text, and blit reads it as its sections and
+tables: Vivado's and Radiant's boxed tables (`+---+` and `|`) and the
+`| Key : Value` block at their top, Quartus's tables (`;`), columns set out
+under a row of dashes (Vivado's timing summary), blocks of `Key : Value`
+lines (Vivado's settings; Diamond's and Radiant's `.mrp`, "Number of ...: N
+out of M (P%)" as used, available and percent), nextpnr's "Device
+utilisation" (used of total) and yosys's stat (each module's counts and
+its cells). Its sections are the numbered headings ("1. Slice Logic",
+"1.1 ..."), an underlined line ("Design Summary"), a heading in a box of
+dashes ("| Timer Settings") and yosys's `=== name ===`.
+
+- `gO` lists the sections; one chosen is gone to.
+- **Enter** on a table's line opens that table in the table view, to sort
+  and filter, named by the report and its section. Enter on another line
+  goes to what the word under the cursor names in the design's sources (a
+  cell, a net, a register; a pin's `/C` left off), as the path map finds
+  it (see Waves).
+- **Show the report's tables** (and Cmd+Shift+V in a report) lists every
+  table, its section, rows and line; one chosen opens.
+
 ## Schematics and state machines
 
 **Show the schematic** draws a Verilog or SystemVerilog design as yosys

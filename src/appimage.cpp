@@ -77,6 +77,7 @@ void App::preview_open() {
     const Doc& d = *pane_->doc;
     if ((d.image && ImageTabs::source(*d.image)) || (!d.image && !d.md && ImageTabs::is_svg_path(d.ed.path))) svg_preview();
     else if (d.nb || (d.md && md_notebook(d))) nb_view_toggle();
+    else if (report_here()) report_tables();  // (an FPGA tool's report: its tables)
     else if (d.md || (!d.term && !d.prof && !d.image && !d.pdf && !d.table && (file_language() == "markdown" || (d.ed.path.empty() && d.lang.empty())))) md_open();
     else notify("No preview: " + (!d.title.empty() ? d.title : d.ed.path.empty() ? std::string("untitled") : d.ed.path.substr(d.ed.path.find_last_of('/') + 1)) + " is not Markdown, a notebook or an SVG");
 }

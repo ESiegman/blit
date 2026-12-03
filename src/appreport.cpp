@@ -1,0 +1,124 @@
+// The Report view: an FPGA tool's report (Vivado's and Radiant's .rpt,
+// Diamond's and Radiant's .twr and .mrp, nextpnr's and yosys's output kept
+// as a file) read as its sections and tables (report.hpp). In the report's
+// tab, gO lists its sections; Enter on a table's line opens that table in
+// the table view (to sort and filter), Enter elsewhere goes to what the
+// word under the cursor names in the design's sources (the HDL path map: a
+// cell, a net, a register); "Show the report's tables" (and Cmd+Shift+V)
+// lists them all.
+#include <SDL3/SDL.h>
+
+#include <cctype>
+#include <map>
+
+#include "app.hpp"
+#include "fsio.hpp"
+#include "report.hpp"
+
+namespace blit {
+
+namespace {
+
+std::string csv_field(const std::string& s) {
+    if (s.find_first_of(",\"\n") == std::string::npos) return s;
+    std::string o = "\"";
+    for (const char c : s) o += c == '"' ? std::string("\"\"") : std::string(1, c);
+    return o + "\"";
+}
+
+}  // namespace
+
+// The report in front, read (again, when its text has changed); null if the file is no report.
+const Report* App::report_here() {
+    Doc* d = pane_->doc;
+    if (!d || d->term || d->table || d->pdf || d->image || !report_path(d->ed.path)) return nullptr;
+    auto& [rev, rep] = reports_[d->id];
+    if (rev != d->ed.revision() + 1) {
+        rep = std::make_shared<Report>(report_read(d->ed.buf.text(0, d->ed.buf.size())));
+        rev = d->ed.revision() + 1;
+    }
+    return rep.get();
+}
+
+// A table of the report in the table view (a CSV of it in blit's cache), named by the report and its section.
+void App::report_table(const ReportTable& t) {
+    std::string csv;
+    for (size_t k = 0; k < t.header.size(); ++k) csv += (k ? "," : "") + csv_field(t.header[k].empty() ? "column " + std::to_string(k + 1) : t.header[k]);
+    csv += "\n";
+    for (const auto& row : t.rows) {
+        for (size_t k = 0; k < t.header.size(); ++k) csv += (k ? "," : "") + csv_field(k < row.size() ? row[k] : std::string());
+        csv += "\n";
+    }
+    const std::string dir = cache_dir() + "/reports";
+    std::string err;
+    if (!fs_mkdirs(dir, &err)) return notify(err, 1);
+    const std::string file = pane_->doc->ed.path.substr(pane_->doc->ed.path.find_last_of('/') + 1);
+    const std::string out = dir + "/table-" + std::to_string(++report_tables_) + ".csv";
+    if (!fs_write(out, csv, &err)) return notify(err, 1);
+    if (!open_path(out.c_str())) return;
+    pane_->doc->title = "Report: " + file + (t.name.empty() ? std::string() : " \xC2\xB7 " + t.name);
+    dirty_ = true;
+}
+
+// "Show the report's tables": each (its section, how many rows), one chosen opened.
+void App::report_tables() {
+    const Report* r = report_here();
+    if (!r) return notify("Not a report (.rpt, .twr, .mrp, .summary)", 1);
+    if (r->tables.empty()) return notify("No tables in this report", 1);
+    std::vector<std::string> items;
+    for (const ReportTable& t : r->tables)
+        items.push_back((t.name.empty() ? "Table" : t.name) + "  \xC2\xB7 " + std::to_string(t.rows.size()) + (t.rows.size() == 1 ? " row" : " rows") + ", line " + std::to_string(t.first + 1));
+    const std::vector<ReportTable> tables = r->tables;
+    find_choose_item("Tables of the report", std::move(items), [this, tables](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < tables.size()) report_table(tables[static_cast<size_t>(i)]);
+    });
+}
+
+// gO in a report: its sections.
+bool App::report_outline() {
+    const Report* r = report_here();
+    if (!r) return false;
+    if (r->sections.empty()) return notify("No sections in this report"), true;
+    std::vector<LspSymbol> list;
+    for (const ReportSection& s : r->sections) {
+        LspSymbol y;
+        y.name = s.title;
+        y.depth = s.depth;
+        y.line = s.line;
+        y.offset = pane_->doc->ed.buf.line_start(std::min<u64>(s.line, pane_->doc->ed.buf.line_count() - 1));
+        list.push_back(std::move(y));
+    }
+    outline_show(std::move(list), ~0ull);
+    return true;
+}
+
+// Enter in a report: a table's line, its table; else the word's place in the design.
+bool App::report_key(const SDL_KeyboardEvent& k) {
+    if ((k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
+    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    const Report* r = report_here();
+    if (!r) return false;
+    Doc& d = *pane_->doc;
+    const u64 at = d.ed.cursor(), line = d.ed.buf.line_of(at);
+    for (const ReportTable& t : r->tables)
+        if (line >= t.first && line <= t.last) {
+            report_table(t);
+            term_drop_text_ = true;
+            return true;
+        }
+    // (the word: a cell's or a net's name, as the report writes it: u_cnt/q_reg[3], led_OBUF_inst)
+    const u64 start = d.ed.buf.line_start(line);
+    const std::string text = d.ed.buf.text(start, d.ed.line_end(line) - start);
+    auto part = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '/' || c == '.' || c == '[' || c == ']' || c == '$'; };
+    size_t a = static_cast<size_t>(at - start), b = a;
+    while (a > 0 && part(text[a - 1])) --a;
+    while (b < text.size() && part(text[b])) ++b;
+    if (b == a) return false;
+    std::string word = text.substr(a, b - a);
+    if (const size_t pin = word.rfind('/'); pin != std::string::npos && pin + 1 < word.size() && word.size() - pin <= 3) word.resize(pin);  // (a cell's pin: .../C, .../Q)
+    hdl_go_path(word);
+    term_drop_text_ = true;
+    return true;
+}
+
+}  // namespace blit
