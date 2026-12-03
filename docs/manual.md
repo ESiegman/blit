@@ -6061,6 +6061,14 @@ pytest-benchmark's `--benchmark-json` and blit's own bench tool's JSONL
 (`bench/run.sh`: each case's timings' means; its "before" and "after"
 sides are two runs).
 
+A task's run (the Build tab's, or `.blit/tasks.json`'s) that ends well
+and wrote benchmark results has them kept the same way by itself, with
+the power state as it ends: the file its command names for them
+(`--benchmark_out`, `--export-json`, `--benchmark-json`) where this run
+wrote it, else its output, where that is a run's JSON (Google Benchmark's
+`--benchmark_format=json`) or blit's bench tool's lines. blit says what
+it kept. A run on another machine keeps nothing by itself.
+
 **Compare benchmark results…** asks for the base and the new run (the
 kept ones, the newest first, or a file; a file of blit's bench tool with
 two sides is compared with itself, before against after) and shows each

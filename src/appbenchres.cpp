@@ -13,6 +13,8 @@
 #include <ctime>
 #include <mutex>
 
+#include <sys/stat.h>
+
 #include "app.hpp"
 #include "benchres.hpp"
 #include "engine.hpp"
@@ -111,7 +113,7 @@ void App::bench_keep() {
     bench_keep_text(path, text);
 }
 
-void App::bench_keep_text(const std::string& from, const std::string& text) {
+void App::bench_keep_text(const std::string& from, const std::string& text, bool lines) {
     std::vector<BenchRun> runs;
     std::vector<std::string> names;
     std::string why;
@@ -132,11 +134,85 @@ void App::bench_keep_text(const std::string& from, const std::string& text) {
     char when[32];
     std::strftime(when, sizeof when, "%Y-%m-%d-%H%M%S", &local);
     const std::string name = std::string(when) + (commit.empty() ? "" : "-" + commit + (trim_nl(dirty).empty() ? "" : "+dirty"));
-    const std::string ext = from.ends_with(".jsonl") ? ".jsonl" : ".json";
+    const std::string ext = lines || from.ends_with(".jsonl") ? ".jsonl" : ".json";
     if (!fs_write(dir + "/" + name + ext, text, &err)) return notify("Could not write " + dir + "/" + name + ext + ": " + err, 1);
     const std::string power = bench_power();
     fs_write(dir + "/" + name + ".meta", "from " + from + "\ncommit " + (commit.empty() ? "none" : commit) + (trim_nl(dirty).empty() ? "" : " dirty") + "\npower " + power + "\n", &err);
     notify("Kept as " + name + " (" + runs.front().tool + ", " + std::to_string(runs.front().rows.size()) + " benchmarks; " + power + ")");
+}
+
+// A task's run has ended well (Builds' bench_ended): the benchmark results it
+// wrote kept by themselves, as "Keep the benchmark results…" keeps them,
+// with the power state as it ends. From the files its command names for
+// them (Google Benchmark's --benchmark_out, hyperfine's --export-json,
+// pytest-benchmark's --benchmark-json) where it wrote them in this run,
+// else from its output where that is a run's JSON (--benchmark_format=json)
+// or blit's bench tool's lines. Another machine's runs are left alone.
+void App::bench_task_ended(u64 term, const std::string& dir, const std::string& cmd, const std::string& name, i64 started) {
+    if (is_remote(dir)) return;
+    // (the command's words, quotes taken off, as the shell would split it)
+    std::vector<std::string> words;
+    std::string w;
+    bool in_word = false;
+    for (size_t i = 0; i < cmd.size(); ++i) {
+        const char c = cmd[i];
+        if (c == '\'' || c == '"') {
+            const size_t end = cmd.find(c, i + 1);
+            w += cmd.substr(i + 1, (end == std::string::npos ? cmd.size() : end) - i - 1);
+            i = end == std::string::npos ? cmd.size() : end;
+            in_word = true;
+        } else if (c == ' ' || c == '\t' || c == ';' || c == '&' || c == '|') {
+            if (in_word) words.push_back(std::exchange(w, {}));
+            in_word = false;
+        } else {
+            w += c, in_word = true;
+        }
+    }
+    if (in_word) words.push_back(w);
+    bool kept = false;
+    for (size_t i = 0; i < words.size(); ++i)
+        for (const std::string_view flag : {"--benchmark_out", "--export-json", "--benchmark-json"}) {
+            std::string file;
+            if (words[i] == flag && i + 1 < words.size()) file = words[i + 1];
+            else if (words[i].starts_with(std::string(flag) + "=")) file = words[i].substr(flag.size() + 1);
+            if (file.empty() || file == "-") continue;
+            if (file[0] != '/') file = dir + "/" + file;
+            struct stat st{};
+            if (::stat(file.c_str(), &st) != 0 || st.st_mtime + 1 < started) continue;  // (not written by this run)
+            std::string text;
+            std::vector<BenchRun> runs;
+            std::vector<std::string> names;
+            std::string why;
+            if (!fs_read(file, &text, 256u << 20) || !bench_read(text, &runs, &names, &why)) continue;
+            bench_keep_text(file, text);
+            kept = true;
+        }
+    if (kept) return;
+    const Doc* d = find_doc(term);
+    TermLines lines;
+    if (!d || !d->term || !term_lines(*d, &lines)) return;
+    // (its output from the first line that starts a JSON object to the last that ends one)
+    const std::string& out = lines.text;
+    size_t a = std::string::npos, b = std::string::npos;
+    for (size_t at = 0; at < out.size();) {
+        size_t nl = out.find('\n', at);
+        if (nl == std::string::npos) nl = out.size();
+        const size_t s = out.find_first_not_of(" \t", at);
+        if (s < nl && a == std::string::npos && out[s] == '{') a = s;
+        if (a != std::string::npos) {
+            const size_t e = out.find_last_not_of(" \t\r", nl - 1);
+            if (e != std::string::npos && e >= at && e < nl && out[e] == '}') b = e + 1;
+        }
+        at = nl + 1;
+    }
+    if (a == std::string::npos || b == std::string::npos || b <= a) return;
+    const std::string text = out.substr(a, b - a);
+    if (text.find("\"benchmarks\"") == std::string::npos && text.find("\"results\"") == std::string::npos && text.find("\"side\"") == std::string::npos) return;
+    std::vector<BenchRun> runs;
+    std::vector<std::string> names;
+    std::string why;
+    if (!bench_read(text, &runs, &names, &why)) return;
+    bench_keep_text("the output of " + name, text, text.find("}\n{") != std::string::npos);
 }
 
 // "Compare benchmark results…": a base and a new run, each from the runs

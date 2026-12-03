@@ -292,6 +292,42 @@ def test_benchmarks(t):
     t.check("blit's bench tool's file: its sides, before against after (no spread: a 2% band)", got.split(" | rows ")[-1], "1:scroll: frame_cpu,70,50,us,-28.6,faster,band 2.0%")
 
 
+def test_a_bench_tasks_results_kept(t):
+    # A task's run that writes benchmark results keeps them by itself
+    # (.blit/bench/, with the power state): the file its command names
+    # (--benchmark_out), else its output when that is a run's JSON; a task
+    # whose output is other JSON keeps nothing.
+    t.init(INIT)
+    t.env["SHELL"] = "/bin/sh"
+    t.write("p/new.json", gbench({"BM_fast": [80, 81, 79, 80, 82]}))
+    t.write("p/bench.sh", 'for a; do case $a in --benchmark_out=*) echo "Running"; cp new.json "${a#--benchmark_out=}";; esac; done\n')
+    t.write("p/.blit/tasks.json", """{ "tasks": [
+  { "label": "Bench to a file", "command": "sh bench.sh --benchmark_out=out.json" },
+  { "label": "Bench as output", "command": "echo 'CPU scaling is enabled'; cat new.json" },
+  { "label": "Other JSON", "command": "echo '{\\"results\\": 1}'" } ] }
+""")
+    p = t.path("p")
+
+    def kept():
+        d = t.path("p/.blit/bench")
+        return sorted(re.sub(r"^[0-9-]{17}", "WHEN", k) for k in os.listdir(d)) if os.path.isdir(d) else []
+
+    def meta():
+        d = t.path("p/.blit/bench")
+        m = [k for k in sorted(os.listdir(d)) if k.endswith(".meta")] if os.path.isdir(d) else []
+        return open(os.path.join(d, m[-1])).read() if m else ""
+
+    got = t.once("workdir:%s;frame;buildsettle;buildrun:Other JSON;buildwait;frame;buildtextwait:results;frame" % p, size="1000x700")
+    t.check("other JSON in a task's output: nothing kept", kept(), [])
+    got = t.once("workdir:%s;frame;buildsettle;buildrun:Bench to a file;buildwait;messagewait:Kept as" % p, size="1000x700")
+    t.check("the file its command names kept, with the power state", (kept(), meta().split("\n")[0].replace(t.dir, "@"), "power " in meta()), (["WHEN.json", "WHEN.meta"], "from @/p/out.json", True))
+    t.check("said", any("Kept as" in l and "google benchmark, 1 benchmarks" in l for l in got), True)
+    import shutil
+    shutil.rmtree(t.path("p/.blit/bench"))
+    t.once("workdir:%s;frame;buildsettle;buildrun:Bench as output;buildwait;messagewait:Kept as" % p, size="1000x700")
+    t.check("its output kept when that is a run's JSON", (kept(), meta().split("\n")[0]), (["WHEN.json", "WHEN.meta"], "from the output of Bench as output"))
+
+
 def test_read_there(t):
     # A CSV there larger than blit fetches (BLIT_TABLE_FETCH_MOST stands in
     # for 64 MB): read there by the agent (kTable), sorted, filtered, searched

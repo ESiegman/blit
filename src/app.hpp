@@ -1728,7 +1728,8 @@ private:
     // Benchmark results (appbenchres.cpp): kept with the power state, two compared.
     std::string bench_power();
     void bench_keep();
-    void bench_keep_text(const std::string& from, const std::string& text);
+    void bench_keep_text(const std::string& from, const std::string& text, bool lines = false);
+    void bench_task_ended(u64 term, const std::string& dir, const std::string& cmd, const std::string& name, i64 started);
     void bench_compare_pick();
     void bench_compare_files(const std::string& base, const std::string& now);
     u32 bench_compares_ = 0;
