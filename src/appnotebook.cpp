@@ -273,10 +273,13 @@ bool App::nb_run_cell() {
 // the name under the cursor, with its dots) worked out in its kernel, once
 // the cells before it have run, as a table (a DataFrame, an array, a list
 // of rows...), which opens in the table view, to scroll, sort and filter.
-void App::nb_value_at_cursor() {
-    Doc& d = *pane_->doc;
-    if (!d.nb) return notify("Not a notebook", 1);
-    Editor& ed = d.ed;
+// As a picture: an array of rows, columns and up to four channels (channels
+// first, as torch has them, too) written as a .npy and opened in the
+// inspector (inspect.hpp).
+// The expression chosen, else the name under the cursor with its dots
+// (a.b.c), for "Show the value at the cursor" and its picture.
+std::string App::expr_at_cursor() {
+    Editor& ed = pane_->doc->ed;
     std::string expr;
     if (ed.has_selection()) {
         expr = ed.buf.text(ed.sel_min(), ed.sel_max() - ed.sel_min());
@@ -291,10 +294,18 @@ void App::nb_value_at_cursor() {
         while (!expr.empty() && expr.back() == '.') expr.pop_back();
     }
     while (!expr.empty() && (expr.back() == ' ' || expr.back() == '\n')) expr.pop_back();
+    return expr;
+}
+
+void App::nb_value_at_cursor(bool picture) {
+    Doc& d = *pane_->doc;
+    if (!d.nb) return notify("Not a notebook", 1);
+    const std::string expr = expr_at_cursor();
     if (expr.empty()) return notify("No name at the cursor", 1);
     NotebookTab& nb = *d.nb;
     if (!nb.kernel && !nb_start(d)) return;
-    nb.kernel->value(++nb.values, expr);
+    if (picture) nb.kernel->picture(++nb.values, expr);
+    else nb.kernel->value(++nb.values, expr);
     ++nb.values_due;
     notify("Working out " + expr + "\xE2\x80\xA6");
 }
@@ -323,6 +334,13 @@ void App::nb_value_shown(Doc& d, const std::string& json_line) {
     std::string path(v["path"].str());
     if (std::string host, there; split_remote(d.ed.path, &host, &there)) path = remote_prefix(host) + path;
     if (!open_path(path.c_str())) return;
+    if (v["picture"].boolean()) {  // (an array as a picture: its .npy in the inspector)
+        std::string shape;
+        for (const json::Value n : v["shape"]) shape += (shape.empty() ? "" : " × ") + std::to_string(n.integer());
+        pane_->doc->title = "Picture: " + expr + " (" + shape + ")";
+        dirty_ = true;
+        return;
+    }
     const i64 rows = v["rows"].integer();
     pane_->doc->title = "Value: " + expr + " (" + std::to_string(rows) + (v["cut"].boolean() ? "+" : "") + (rows == 1 ? " row)" : " rows)");
     dirty_ = true;

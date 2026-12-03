@@ -340,14 +340,14 @@ static int picture_staging(BlitMetal* m, NSUInteger bytes) {
     return m->picture_staging[small] ? small : -1;
 }
 
-uint32_t blit_gpu_image_add(BlitGpu* g, const uint8_t* rgba, int w, int h) {
+static uint32_t image_add(BlitGpu* g, const uint8_t* rgba, int w, int h, int mips) {
     BlitMetal* m = M(g);
     if (!rgba || w <= 0 || h <= 0) return 0;
     @autoreleasepool {
         // Its copies, each half the size of the one before, down to a pixel.
         NSUInteger levels = 1;
-        for (int side = w > h ? w : h; side > 1; side >>= 1) ++levels;
-        MTLTextureDescriptor* td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:(NSUInteger)w height:(NSUInteger)h mipmapped:YES];
+        for (int side = w > h ? w : h; mips && side > 1; side >>= 1) ++levels;
+        MTLTextureDescriptor* td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:(NSUInteger)w height:(NSUInteger)h mipmapped:levels > 1];
         td.mipmapLevelCount = levels;
         td.usage = MTLTextureUsageShaderRead;
         td.storageMode = MTLStorageModePrivate;
@@ -377,6 +377,40 @@ uint32_t blit_gpu_image_add(BlitGpu* g, const uint8_t* rgba, int w, int h) {
         m->pictures[@(id)] = tex;
         return id;
     }
+}
+
+uint32_t blit_gpu_image_add(BlitGpu* g, const uint8_t* rgba, int w, int h) { return image_add(g, rgba, w, h, 1); }
+uint32_t blit_gpu_image_add_flat(BlitGpu* g, const uint8_t* rgba, int w, int h) { return image_add(g, rgba, w, h, 0); }
+
+int blit_gpu_image_update(BlitGpu* g, uint32_t picture, int x, int y, int w, int h, const uint8_t* rgba) {
+    BlitMetal* m = M(g);
+    id<MTLTexture> tex = m->pictures[@(picture)];
+    if (!tex || !rgba || w <= 0 || h <= 0 || x < 0 || y < 0 || (NSUInteger)(x + w) > tex.width || (NSUInteger)(y + h) > tex.height) return 0;
+    @autoreleasepool {
+        // As image_add: through staging memory, copied by the GPU on the one
+        // queue, so the frames before it draw what was there and those after
+        // it what is now (Metal keeps the two apart for a texture it tracks).
+        const NSUInteger row = (NSUInteger)w * 4, bytes = row * (NSUInteger)h;
+        const int kept = bytes <= kStagingMost ? picture_staging(m, bytes) : -1;
+        id<MTLBuffer> src = nil;
+        if (kept >= 0) {
+            src = m->picture_staging[kept];
+            memcpy(src.contents, rgba, bytes);
+        } else {
+            src = [m->device newBufferWithBytes:rgba length:bytes options:MTLResourceStorageModeShared];
+        }
+        if (!src) return 0;
+        id<MTLCommandBuffer> cb = [m->queue commandBuffer];
+        id<MTLBlitCommandEncoder> b = [cb blitCommandEncoder];
+        [b copyFromBuffer:src sourceOffset:0 sourceBytesPerRow:row sourceBytesPerImage:bytes sourceSize:MTLSizeMake((NSUInteger)w, (NSUInteger)h, 1)
+                toTexture:tex destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake((NSUInteger)x, (NSUInteger)y, 0)];
+        if (tex.mipmapLevelCount > 1) [b generateMipmapsForTexture:tex];
+        [b endEncoding];
+        [cb commit];
+        m->last = cb;
+        if (kept >= 0) m->picture_copy[kept] = cb;
+    }
+    return 1;
 }
 
 void blit_gpu_image_drop(BlitGpu* g, uint32_t id) {

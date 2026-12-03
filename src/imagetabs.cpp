@@ -13,10 +13,13 @@
 
 #include "config.hpp"
 #include "font.hpp"
+#include "fsio.hpp"
+#include "inspect.hpp"
 #include "keymods.hpp"
 #include "look.hpp"
 #include "picturestore.hpp"
 #include "render.hpp"
+#include "remote.hpp"
 #include "textbox.hpp"
 
 namespace blit {
@@ -53,8 +56,31 @@ struct ImageView {
     TextBox box;
     u64 key = 0;
     bool dragging = false;
+    // Read as data (the inspector), and its picture as the code below asks about one.
+    std::shared_ptr<Inspect> data;
+    PictureInfo data_info;
     float drag_x = 0, drag_y = 0;
 };
+
+namespace {
+
+// The picture a view shows, as the code below asks about one: the store's,
+// or the inspector's data as one (its size, what it is, whether it is read).
+const PictureInfo* info_of(PictureStore& store, ImageView& v) {
+    if (!v.data) return store.get(v.path);
+    PictureInfo& p = v.data_info;
+    const Inspect& in = *v.data;
+    p.state = in.state() == Inspect::kReady ? PictureInfo::kReady : in.state() == Inspect::kFailed ? PictureInfo::kFailed : PictureInfo::kReading;
+    if (in.state() == Inspect::kReady) {
+        const TextureData& t = in.data();
+        p.w = p.full_w = t.w, p.h = p.full_h = t.h;
+        p.kind = t.format;
+    }
+    p.error = in.error();
+    return &p;
+}
+
+}  // namespace
 
 bool ImageTabs::is_picture_path(std::string_view path) {
     const size_t dot = path.find_last_of('.');
@@ -75,7 +101,71 @@ bool ImageTabs::is_svg_path(std::string_view path) {
     return ext == "svg";
 }
 
-ImageTabs::ImageTabs(Host& host, PictureStore& store) : host_(host), store_(store) {}
+bool ImageTabs::is_data_path(const std::string& full) {
+    if (texture_path(full)) return true;
+    const size_t dot = full.find_last_of('.');
+    if (dot == std::string::npos || full.size() - dot != 4 || is_remote(full)) return false;
+    std::string ext = full.substr(dot + 1);
+    for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    std::string head;
+    return ext == "png" && fs_read(full, &head, 26) && texture_png_deep(head);
+}
+
+ImageTabs::ImageTabs(Host& host, PictureStore& store, Renderer& gpu) : host_(host), store_(store), gpu_(gpu) {}
+
+ImageTabs::~ImageTabs() {
+    for (const std::shared_ptr<InspectTiles>& t : tiles_) t->drop(gpu_);
+}
+
+std::shared_ptr<ImageView> ImageTabs::open_data(const std::string& full) {
+    auto v = std::make_shared<ImageView>();
+    v->path = full;
+    v->data = std::make_shared<Inspect>(full);
+    inspects_.push_back(v->data);
+    tiles_.push_back(v->data->tiles());
+    return v;
+}
+
+bool ImageTabs::is_data(const ImageView& v) { return v.data != nullptr; }
+
+std::shared_ptr<ImageView> ImageTabs::open_compare(const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b) {
+    auto v = open_data({});
+    v->path = b.empty() ? a : b;
+    if (!a.empty() && !b.empty()) v->data->compare(a, b, name_a, name_b);
+    return v;
+}
+
+void ImageTabs::compare(ImageView& v, const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b) {
+    if (!v.data) return;
+    v.data->compare(a, b, name_a, name_b);
+    v.key = 0;
+}
+
+void ImageTabs::compare_failed(ImageView& v, const std::string& why) {
+    if (!v.data) return;
+    v.data->failed(why);
+    v.key = 0;
+}
+
+bool ImageTabs::sync() {
+    bool any = false;
+    std::erase_if(inspects_, [](const std::weak_ptr<Inspect>& w) { return w.expired(); });
+    for (const std::weak_ptr<Inspect>& w : inspects_)
+        if (const std::shared_ptr<Inspect> i = w.lock()) any = i->sync() || any;
+    return any;
+}
+
+bool ImageTabs::busy() const {
+    return std::ranges::any_of(inspects_, [](const std::weak_ptr<Inspect>& w) {
+        const std::shared_ptr<Inspect> i = w.lock();
+        return i && i->busy();
+    });
+}
+
+void ImageTabs::recheck() {
+    for (const std::weak_ptr<Inspect>& w : inspects_)
+        if (const std::shared_ptr<Inspect> i = w.lock(); i && !is_remote(i->path()) && static_cast<u64>(PictureStore::file_stamp(i->path())) != i->stamp()) i->reread();
+}
 
 std::shared_ptr<ImageView> ImageTabs::open(const std::string& full, u64 source) {
     auto v = std::make_shared<ImageView>();
@@ -139,6 +229,11 @@ void ImageTabs::layout(std::span<const Placed> on_show, FrameDesc& fd, u64 frame
     const double density = tl.density;
     const int cw = font.cell_w(), ch = font.cell_h();
     const ThemeColors& tc = *tl.colours;
+    std::erase_if(tiles_, [&](const std::shared_ptr<InspectTiles>& t) {  // (an inspector gone: its textures let go of)
+        if (t.use_count() > 1) return false;
+        t->drop(gpu_);
+        return true;
+    });
     for (const Placed& at : on_show) {
         if (fd.popup_count >= std::size(fd.popups)) continue;
         ImageView& v = *at.view;
@@ -151,7 +246,7 @@ void ImageTabs::layout(std::span<const Placed> on_show, FrameDesc& fd, u64 frame
         const int margin = std::max(cw, static_cast<int>(8 * density));
         v.ax = x + margin, v.ay = y + margin;
         v.aw = std::max(1, w - 2 * margin), v.ah = std::max(1, h - pad_y - ch - 2 * margin);
-        const PictureInfo* p = store_.get(v.path);
+        const PictureInfo* p = info_of(store_, v);
         if (p->state == PictureInfo::kReady) {
             v.scale = v.zoom > 0 ? v.zoom : fit_scale(*p, v.aw, v.ah, density);
             keep_in(v, *p, v.scale);
@@ -162,6 +257,11 @@ void ImageTabs::layout(std::span<const Placed> on_show, FrameDesc& fd, u64 frame
         u64 key = 1469598103934665603ull;
         auto mix = [&](u64 k) { key = (key ^ k) * 1099511628211ull; };
         mix(cols), mix(rows), mix(font.generation()), mix(p->state), mix(p->gpu), mix(static_cast<u64>(percent)), mix(std::hash<std::string>{}(v.name));
+        std::string under;  // (the inspector's: the value under the mouse, and the view)
+        if (v.data && p->state == PictureInfo::kReady) {
+            under = v.data->under();
+            mix(std::hash<std::string>{}(under + "|" + v.data->status() + "|" + v.data->figures() + "|" + p->error));
+        }
         if (key != v.key) {
             v.key = key;
             std::string info, keys;
@@ -171,6 +271,16 @@ void ImageTabs::layout(std::span<const Placed> on_show, FrameDesc& fd, u64 frame
             } else if (p->state == PictureInfo::kFailed) {
                 info = "Cannot show it: " + p->error;
                 info_ink = kInkDiagnostic;
+            } else if (v.data) {
+                // (the most wanted first: what does not fit is left off the end)
+                const int chans = v.data->data().channels;
+                info = std::to_string(p->full_w) + " × " + std::to_string(p->full_h) + (chans > 1 ? " × " + std::to_string(chans) : std::string());
+                if (!under.empty()) info += "   " + under;  // ("x,y   R … G … B …")
+                info += "   " + v.data->status();
+                if (const std::string f = v.data->figures(); !f.empty()) info += "   " + f;
+                info += "   " + std::to_string(percent) + "%   " + p->kind;
+                if (!p->error.empty()) info = p->error + "   " + info, info_ink = kInkDiagnostic;
+                keys = "c";
             } else {
                 info = p->kind + "   " + std::to_string(p->full_w) + " × " + std::to_string(p->full_h) + "   " + size_text(p->bytes);
                 if (p->frame_gpu.size() > 1) info += "   " + std::to_string(p->frames) + " frames";
@@ -192,8 +302,14 @@ void ImageTabs::layout(std::span<const Placed> on_show, FrameDesc& fd, u64 frame
             }
             c = v.box.put(font, r, c + 3, info, info_ink);
             static constexpr Hint kHints[] = {{"+ -", "zoom"}, {"0", "fit"}, {"1", "actual size"}};
-            const u32 kw = hints_width(kHints, font);
-            if (!keys.empty() && c + 3 + kw + edge < cols) put_hints(v.box, font, r, cols - edge - kw, kHints);
+            static constexpr Hint kDataHints[] = {{"c", "channel"}, {"e E", "exposure"}, {"r", "range"}, {"m", "map"}};
+            if (v.data) {
+                const u32 kw = hints_width(kDataHints, font);
+                if (!keys.empty() && c + 3 + kw + edge < cols) put_hints(v.box, font, r, cols - edge - kw, kDataHints);
+            } else {
+                const u32 kw = hints_width(kHints, font);
+                if (!keys.empty() && c + 3 + kw + edge < cols) put_hints(v.box, font, r, cols - edge - kw, kHints);
+            }
         }
         Popup& q = fd.popups[fd.popup_count++];
         q = Popup{};
@@ -205,6 +321,26 @@ void ImageTabs::layout(std::span<const Placed> on_show, FrameDesc& fd, u64 frame
         q.bg = theme.bg;
         if (p->state != PictureInfo::kReady || fd.picture_count >= std::size(fd.pictures)) continue;
         const double pw = p->full_w * v.scale, ph = p->full_h * v.scale;
+        if (v.data) {  // the inspector's tiles (inspect.cpp), a checkerboard behind what an alpha makes see-through
+            const double left = std::round(v.ax + v.aw / 2.0 - v.cx * pw), top = std::round(v.ay + v.ah / 2.0 - v.cy * ph);
+            const int clip[4] = {v.ax, v.ay, v.ax + v.aw, v.ay + v.ah};
+            const u32 first = fd.picture_count;
+            v.data->draw(gpu_, fd, v.scale, left, top, clip, fd.popup_count, frame);
+            v.rect[0] = static_cast<float>(left), v.rect[1] = static_cast<float>(top);
+            v.rect[2] = static_cast<float>(std::round(left + pw)), v.rect[3] = static_cast<float>(std::round(top + ph));
+            for (u32 i = first; i < fd.picture_count; ++i) {
+                PictureDraw& d = fd.pictures[i];
+                if (!d.clear) continue;
+                d.checker = std::round(8 * density);
+                for (int c = 0; c < 3; ++c) {
+                    const float fg = c == 0 ? tc.foreground.r : c == 1 ? tc.foreground.g : tc.foreground.b;
+                    d.check_a[c] = theme.bg[c] + (fg - theme.bg[c]) * 0.08f;
+                    d.check_b[c] = theme.bg[c] + (fg - theme.bg[c]) * 0.18f;
+                }
+                d.check_a[3] = d.check_b[3] = 1;
+            }
+            continue;
+        }
         const u32 image = store_.gpu(v.path, pw, ph, frame);
         PictureDraw& d = fd.pictures[fd.picture_count++];
         d = PictureDraw{};
@@ -234,9 +370,13 @@ bool ImageTabs::hit(const ImageView& v, int px, int py) { return px >= v.x && py
 bool ImageTabs::key(ImageView& v, const SDL_KeyboardEvent& k) {
     // (The editor's key with these is still the picture's: Cmd on a Mac, Ctrl elsewhere.)
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI) & ~kPrimaryMod) return false;
-    const PictureInfo* p = store_.get(v.path);
+    const PictureInfo* p = info_of(store_, v);
     if (p->state != PictureInfo::kReady) return false;
     const bool cmd = (k.mod & kPrimaryMod) != 0;
+    if (v.data && !cmd && v.data->key(k.key, (k.mod & SDL_KMOD_SHIFT) != 0)) {
+        v.key = 0;  // (its bottom row made again)
+        return true;
+    }
     const double mx = v.ax + v.aw / 2.0, my = v.ay + v.ah / 2.0;
     const double step_x = std::max(1.0, v.aw * 0.1) / (p->full_w * v.scale), step_y = std::max(1.0, v.ah * 0.1) / (p->full_h * v.scale);
     switch (k.key) {
@@ -272,7 +412,7 @@ bool ImageTabs::key(ImageView& v, const SDL_KeyboardEvent& k) {
 
 // The wheel moves a zoomed picture; with Cmd (or Ctrl), it zooms, about the mouse.
 void ImageTabs::wheel(ImageView& v, const SDL_MouseWheelEvent& w, float mx, float my, SDL_Keymod mod) {
-    const PictureInfo* p = store_.get(v.path);
+    const PictureInfo* p = info_of(store_, v);
     if (p->state != PictureInfo::kReady) return;
     if (mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL)) {
         zoom_at(v, *p, std::pow(1.1, w.y), mx, my);
@@ -288,7 +428,7 @@ void ImageTabs::wheel(ImageView& v, const SDL_MouseWheelEvent& w, float mx, floa
 }
 
 void ImageTabs::pinch(ImageView& v, float by, float mx, float my) {
-    const PictureInfo* p = store_.get(v.path);
+    const PictureInfo* p = info_of(store_, v);
     if (p->state == PictureInfo::kReady && by > 0) zoom_at(v, *p, by, mx, my);
 }
 
@@ -296,7 +436,7 @@ void ImageTabs::pinch(ImageView& v, float by, float mx, float my) {
 // moves the picture; two clicks switch between fitted and its own size.
 void ImageTabs::mouse_down(ImageView& v, const SDL_MouseButtonEvent& b, float px, float py) {
     if (b.button != SDL_BUTTON_LEFT) return;
-    const PictureInfo* p = store_.get(v.path);
+    const PictureInfo* p = info_of(store_, v);
     if (p->state != PictureInfo::kReady) return;
     if (b.clicks == 2) {
         if (v.zoom > 0) v.zoom = 0, v.cx = v.cy = 0.5;
@@ -309,8 +449,18 @@ void ImageTabs::mouse_down(ImageView& v, const SDL_MouseButtonEvent& b, float px
 
 bool ImageTabs::held(const ImageView& v) { return v.dragging; }
 
+bool ImageTabs::hover(ImageView& v, float px, float py) {
+    if (!v.data || v.data->state() != Inspect::kReady || v.scale <= 0) return false;
+    const TextureData& t = v.data->data();
+    int x = static_cast<int>(std::floor((px - v.rect[0]) / v.scale)), y = static_cast<int>(std::floor((py - v.rect[1]) / v.scale));
+    if (x < 0 || y < 0 || x >= t.w || y >= t.h || px < v.ax || py < v.ay || px >= v.ax + v.aw || py >= v.ay + v.ah) x = y = -1;
+    if (x == v.data->hover_x && y == v.data->hover_y) return false;
+    v.data->hover_x = x, v.data->hover_y = y;
+    return true;
+}
+
 void ImageTabs::mouse_motion(ImageView& v, float px, float py) {
-    const PictureInfo* p = store_.get(v.path);
+    const PictureInfo* p = info_of(store_, v);
     if (p->state == PictureInfo::kReady) {
         v.cx -= (px - v.drag_x) / (p->full_w * v.scale);
         v.cy -= (py - v.drag_y) / (p->full_h * v.scale);
@@ -324,6 +474,12 @@ void ImageTabs::mouse_up(ImageView& v) { v.dragging = false; }
 // An image tab (the first in front), as the tests see it.
 std::string ImageTabs::dump(const ImageView& v) {
     const double density = host_.looks().density;
+    if (v.data) {
+        char b[160];
+        std::snprintf(b, sizeof b, " zoom %d%% middle %.2f,%.2f at %d,%d,%d,%d", static_cast<int>(std::lround(v.scale / density * 100)), v.cx, v.cy, static_cast<int>(v.rect[0]),
+                      static_cast<int>(v.rect[1]), static_cast<int>(v.rect[2]), static_cast<int>(v.rect[3]));
+        return leaf_of(v.path) + ": inspect " + v.data->dump() + (v.data->state() == Inspect::kReady ? b : "");
+    }
     const PictureInfo* p = store_.get(v.path);
     if (p->state == PictureInfo::kReading) return leaf_of(v.path) + ": reading";
     if (p->state == PictureInfo::kFailed) return leaf_of(v.path) + ": failed (" + p->error + ")";

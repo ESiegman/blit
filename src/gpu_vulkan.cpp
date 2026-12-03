@@ -87,6 +87,8 @@ struct Picture {
     VkDescriptorPool pool = VK_NULL_HANDLE;
     uint64_t last_frame = 0;      // the last frame that draws it
     VkFence upload = VK_NULL_HANDLE;  // its copy and mipmaps, until they are done (owned by the upload)
+    int w = 0, h = 0;
+    uint32_t levels = 1;
 };
 
 // Staging memory a picture's copy is done with: a few kept, each for the
@@ -1261,12 +1263,38 @@ int blit_gpu_set_atlas(BlitGpu* g, int w, int h) {
     return 1;
 }
 
-uint32_t blit_gpu_image_add(BlitGpu* g, const uint8_t* rgba, int w, int h) {
+namespace {
+
+// A picture's level 0 written (every level in TRANSFER_DST): its smaller
+// copies made from it, one from the one before, and every level made ready
+// for the picture shader.
+void picture_levels(VkCommandBuffer cmd, VkImage img, int w, int h, uint32_t levels) {
+    int lw = w, lh = h;
+    for (uint32_t level = 1; level < levels; ++level) {
+        barrier(cmd, img, level - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+        const int nw = std::max(1, lw / 2), nh = std::max(1, lh / 2);
+        VkImageBlit b{};
+        b.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level - 1, 0, 1};
+        b.srcOffsets[1] = {lw, lh, 1};
+        b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1};
+        b.dstOffsets[1] = {nw, nh, 1};
+        vkCmdBlitImage(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);
+        lw = nw, lh = nh;
+    }
+    if (levels > 1)
+        barrier(cmd, img, 0, levels - 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT,
+                VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    barrier(cmd, img, levels - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
+            VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+}
+
+uint32_t image_add(BlitGpu* g, const uint8_t* rgba, int w, int h, bool mips) {
     if (!rgba || w <= 0 || h <= 0) return 0;
     collect(g);
     // Its copies, each half the size of the one before, down to a pixel.
     uint32_t levels = 1;
-    for (int side = w > h ? w : h; side > 1; side >>= 1) ++levels;
+    for (int side = w > h ? w : h; mips && side > 1; side >>= 1) ++levels;
     Picture p;
     if (!image_make(g, p.im, VK_FORMAT_R8G8B8A8_UNORM, w, h, levels, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT))
         return 0;
@@ -1333,24 +1361,7 @@ uint32_t blit_gpu_image_add(BlitGpu* g, const uint8_t* rgba, int w, int h) {
     c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     c.imageExtent = {static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1};
     vkCmdCopyBufferToImage(cmd, u.staging.buf, p.im.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
-    int lw = w, lh = h;
-    for (uint32_t level = 1; level < levels; ++level) {
-        barrier(cmd, p.im.img, level - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
-                VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-        const int nw = std::max(1, lw / 2), nh = std::max(1, lh / 2);
-        VkImageBlit b{};
-        b.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level - 1, 0, 1};
-        b.srcOffsets[1] = {lw, lh, 1};
-        b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1};
-        b.dstOffsets[1] = {nw, nh, 1};
-        vkCmdBlitImage(cmd, p.im.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, p.im.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);
-        lw = nw, lh = nh;
-    }
-    if (levels > 1)
-        barrier(cmd, p.im.img, 0, levels - 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT,
-                VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-    barrier(cmd, p.im.img, levels - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
-            VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    picture_levels(cmd, p.im.img, w, h, levels);
     vkEndCommandBuffer(cmd);
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.commandBufferCount = 1;
@@ -1363,10 +1374,60 @@ uint32_t blit_gpu_image_add(BlitGpu* g, const uint8_t* rgba, int w, int h) {
         return 0;
     }
     p.upload = u.done;
+    p.w = w, p.h = h, p.levels = levels;
     g->uploads.push_back(u);
     const uint32_t id = ++g->next_picture;
     g->pictures.emplace(id, p);
     return id;
+}
+
+}  // namespace
+
+uint32_t blit_gpu_image_add(BlitGpu* g, const uint8_t* rgba, int w, int h) { return image_add(g, rgba, w, h, true); }
+uint32_t blit_gpu_image_add_flat(BlitGpu* g, const uint8_t* rgba, int w, int h) { return image_add(g, rgba, w, h, false); }
+
+int blit_gpu_image_update(BlitGpu* g, uint32_t id, int x, int y, int w, int h, const uint8_t* rgba) {
+    const auto it = g->pictures.find(id);
+    if (it == g->pictures.end() || !rgba || w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > it->second.w || y + h > it->second.h) return 0;
+    collect(g);
+    Picture& p = it->second;
+    Upload u;
+    const VkDeviceSize bytes = static_cast<VkDeviceSize>(w) * static_cast<VkDeviceSize>(h) * 4;
+    if (!take_staging(g, u.staging, bytes)) return 0;
+    std::memcpy(u.staging.map, rgba, static_cast<size_t>(bytes));
+    u.cmd = command_buffer(g);
+    u.done = fence(g);
+    if (!u.cmd || !u.done) {
+        if (u.cmd) vkFreeCommandBuffers(g->dev, g->commands, 1, &u.cmd);
+        if (u.done) vkDestroyFence(g->dev, u.done, nullptr);
+        buffer_free(g, u.staging);
+        return 0;
+    }
+    // On the one queue, after the frames submitted before it: the barrier
+    // waits for their fragment shaders to have read it (a write after reads),
+    // and the frames after it wait for the copy (and its smaller copies).
+    VkCommandBuffer cmd = u.cmd;
+    barrier(cmd, p.im.img, 0, p.levels, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+    VkBufferImageCopy c{};
+    c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    c.imageOffset = {x, y, 0};
+    c.imageExtent = {static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1};
+    vkCmdCopyBufferToImage(cmd, u.staging.buf, p.im.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+    picture_levels(cmd, p.im.img, p.w, p.h, p.levels);
+    vkEndCommandBuffer(cmd);
+    VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &cmd;
+    if (vkQueueSubmit(g->queue, 1, &si, u.done) != VK_SUCCESS) {
+        vkFreeCommandBuffers(g->dev, g->commands, 1, &u.cmd);
+        vkDestroyFence(g->dev, u.done, nullptr);
+        buffer_free(g, u.staging);
+        return 0;
+    }
+    p.upload = u.done;  // (the latest: one queue, so it is done last; kept until then if dropped)
+    g->uploads.push_back(u);
+    return 1;
 }
 
 void blit_gpu_image_drop(BlitGpu* g, uint32_t id) {

@@ -1,11 +1,14 @@
 #include "texdata.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+
+#include <zlib.h>
 
 #include "openexr.h"
 
@@ -41,11 +44,28 @@ T read_as(const char* p, bool swap) {
 // sRGB's curve for a linear value in [0, 1].
 float srgb_of(float v) { return v <= 0.0031308f ? 12.92f * v : 1.055f * std::pow(v, 1 / 2.4f) - 0.055f; }
 
+// The same through a table (4097 stops, between them a line: within 1e-4
+// of it), for the transform: pow for each value is most of its time.
+float srgb_fast(float v) {
+    static const std::array<float, 4097> kTable = [] {
+        std::array<float, 4097> t{};
+        for (size_t i = 0; i < t.size(); ++i) t[i] = srgb_of(static_cast<float>(i) / 4096.0f);
+        return t;
+    }();
+    // (NaN as 0: clamp passes it through, and a NaN made an int is undefined,
+    // INT_MIN on x86, a read far before the table)
+    if (!(v > 0)) return 0;
+    if (v >= 1) return 1;
+    const float f = v * 4096.0f;
+    const int i = std::min(4095, static_cast<int>(f));
+    return kTable[static_cast<size_t>(i)] + (kTable[static_cast<size_t>(i) + 1] - kTable[static_cast<size_t>(i)]) * (f - static_cast<float>(i));
+}
+
 // Viridis, in 9 stops (matplotlib's), for one channel's values.
 void viridis(float t, float rgb[3]) {
     static constexpr float k[9][3] = {{0.267f, 0.005f, 0.329f}, {0.283f, 0.141f, 0.458f}, {0.254f, 0.265f, 0.530f}, {0.207f, 0.372f, 0.553f}, {0.164f, 0.471f, 0.558f},
                                       {0.128f, 0.567f, 0.551f}, {0.135f, 0.659f, 0.518f}, {0.267f, 0.749f, 0.441f}, {0.993f, 0.906f, 0.144f}};
-    t = std::clamp(t, 0.0f, 1.0f) * 8;
+    t = (t > 0 ? std::min(t, 1.0f) : 0.0f) * 8;  // (NaN as 0: see srgb_fast)
     const int i = std::min(7, static_cast<int>(t));
     const float f = t - static_cast<float>(i);
     for (int c = 0; c < 3; ++c) rgb[c] = k[i][c] + (k[i + 1][c] - k[i][c]) * f;
@@ -297,6 +317,137 @@ bool texture_read_exr(std::string_view bytes, TextureData* out, std::string* why
     return true;
 }
 
+// PNG, read here rather than by the picture store (which makes RGBA8 of
+// everything): every bit depth and colour type, 16-bit kept, the values as
+// stored over the largest (65535, 255, or 2^depth - 1; a palette's entries
+// over 255), with no gamma applied, so a depth map or a mask reads as its
+// numbers. Interlaced (Adam7) too. Its colour types: grey, grey and alpha,
+// RGB, RGBA, palette (made RGB or RGBA, with tRNS's alphas); tRNS's one
+// transparent grey or RGB makes an alpha channel too.
+bool texture_read_png(std::string_view b, TextureData* out, std::string* why) {
+    static constexpr char kSig[] = "\x89PNG\r\n\x1a\n";
+    if (b.size() < 8 || std::memcmp(b.data(), kSig, 8) != 0) return *why = "not a PNG", false;
+    auto be32 = [&](size_t at) { return static_cast<u32>(static_cast<u8>(b[at])) << 24 | static_cast<u32>(static_cast<u8>(b[at + 1])) << 16 | static_cast<u32>(static_cast<u8>(b[at + 2])) << 8 | static_cast<u8>(b[at + 3]); };
+    u32 w = 0, h = 0;
+    int depth = 0, type = -1, interlace = 0;
+    std::string idat, plte, trns;
+    for (size_t at = 8; at + 12 <= b.size();) {
+        const u32 len = be32(at);
+        if (len > b.size() - at - 12) return *why = "the PNG is cut short", false;
+        const std::string_view kind = b.substr(at + 4, 4), data = b.substr(at + 8, len);
+        if (kind == "IHDR" && len >= 13) {
+            w = be32(at + 8), h = be32(at + 12);
+            depth = static_cast<u8>(data[8]), type = static_cast<u8>(data[9]), interlace = static_cast<u8>(data[12]);
+        } else if (kind == "PLTE") plte = data;
+        else if (kind == "tRNS") trns = data;
+        else if (kind == "IDAT") idat += data;
+        else if (kind == "IEND") break;
+        at += 12 + len;
+    }
+    static constexpr int kSamples[7] = {1, 0, 3, 1, 2, 0, 4};
+    const bool ok_depth = (type == 0 && (depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16)) || (type == 3 && depth <= 8 && depth > 0 && (depth & (depth - 1)) == 0) ||
+                          ((type == 2 || type == 4 || type == 6) && (depth == 8 || depth == 16));
+    if (w == 0 || h == 0 || !ok_depth) return *why = "the PNG's header is not one blit reads", false;
+    if (w > 65536 || h > 65536 || static_cast<u64>(w) * h > (u64{1} << 28)) return *why = "the PNG is too large to read as data", false;
+    if (type == 3 && (plte.empty() || plte.size() % 3)) return *why = "the PNG's palette is missing", false;
+    const int samples = kSamples[type], bpp = std::max(1, samples * depth / 8);  // bytes a pixel, for the filters
+
+    // The seven passes of Adam7, or one pass of the whole.
+    struct Pass {
+        int x0, y0, dx, dy;
+    };
+    static constexpr Pass kAdam7[7] = {{0, 0, 8, 8}, {4, 0, 8, 8}, {0, 4, 4, 8}, {2, 0, 4, 4}, {0, 2, 2, 4}, {1, 0, 2, 2}, {0, 1, 1, 2}};
+    static constexpr Pass kWhole[1] = {{0, 0, 1, 1}};
+    const Pass* passes = interlace ? kAdam7 : kWhole;
+    const int npasses = interlace ? 7 : 1;
+    size_t need = 0;
+    for (int p = 0; p < npasses; ++p) {
+        const u64 pw = (w + static_cast<u32>(passes[p].dx - passes[p].x0 - 1)) / static_cast<u32>(passes[p].dx), ph = (h + static_cast<u32>(passes[p].dy - passes[p].y0 - 1)) / static_cast<u32>(passes[p].dy);
+        if (pw && ph) need += ph * (1 + (pw * static_cast<u64>(samples * depth) + 7) / 8);
+    }
+    std::string raw(need, '\0');
+    z_stream z{};
+    if (inflateInit(&z) != Z_OK) return *why = "zlib could not start", false;
+    z.next_in = reinterpret_cast<Bytef*>(idat.data()), z.avail_in = static_cast<uInt>(idat.size());
+    z.next_out = reinterpret_cast<Bytef*>(raw.data()), z.avail_out = static_cast<uInt>(raw.size());
+    const int zr = inflate(&z, Z_FINISH);
+    const size_t got = raw.size() - z.avail_out;
+    inflateEnd(&z);
+    if ((zr != Z_STREAM_END && zr != Z_BUF_ERROR && zr != Z_OK) || got < need) return *why = "the PNG's pixels are cut short or damaged", false;
+
+    // Channels: a palette's RGB (and A where tRNS has alphas); grey or RGB gain an alpha where tRNS names a colour.
+    const bool key = !trns.empty() && (type == 0 || type == 2);
+    out->channels = type == 3 ? (trns.empty() ? 3 : 4) : samples + (key ? 1 : 0);
+    out->w = static_cast<int>(w), out->h = static_cast<int>(h);
+    out->px.assign(static_cast<size_t>(w) * h * static_cast<size_t>(out->channels), 0.0f);
+    const float top = depth == 16 ? 65535.0f : static_cast<float>((1 << depth) - 1);
+    u32 keyv[3] = {0, 0, 0};
+    if (key)
+        for (int c = 0; c < (type == 0 ? 1 : 3) && static_cast<size_t>(c * 2 + 1) < trns.size(); ++c) keyv[c] = static_cast<u32>(static_cast<u8>(trns[static_cast<size_t>(c) * 2])) << 8 | static_cast<u8>(trns[static_cast<size_t>(c) * 2 + 1]);
+
+    size_t at = 0;
+    for (int p = 0; p < npasses; ++p) {
+        const Pass& ps = passes[p];
+        const u32 pw = (w + static_cast<u32>(ps.dx - ps.x0 - 1)) / static_cast<u32>(ps.dx), ph = (h + static_cast<u32>(ps.dy - ps.y0 - 1)) / static_cast<u32>(ps.dy);
+        if (!pw || !ph) continue;
+        const size_t stride = (static_cast<size_t>(pw) * static_cast<size_t>(samples * depth) + 7) / 8;
+        std::vector<u8> prev(stride, 0), cur(stride);
+        for (u32 y = 0; y < ph; ++y) {
+            const u8 filter = static_cast<u8>(raw[at]);
+            std::memcpy(cur.data(), raw.data() + at + 1, stride);
+            at += 1 + stride;
+            for (size_t i = 0; i < stride; ++i) {
+                const int a = i >= static_cast<size_t>(bpp) ? cur[i - static_cast<size_t>(bpp)] : 0, up = prev[i], c = i >= static_cast<size_t>(bpp) ? prev[i - static_cast<size_t>(bpp)] : 0;
+                int add = 0;
+                if (filter == 1) add = a;
+                else if (filter == 2) add = up;
+                else if (filter == 3) add = (a + up) / 2;
+                else if (filter == 4) {
+                    const int q = a + up - c, pa = std::abs(q - a), pb = std::abs(q - up), pc = std::abs(q - c);
+                    add = pa <= pb && pa <= pc ? a : pb <= pc ? up : c;
+                } else if (filter != 0) return *why = "the PNG has a row filter that does not exist", false;
+                cur[i] = static_cast<u8>(cur[i] + add);
+            }
+            auto sample = [&](u32 x, int s) -> u32 {
+                if (depth == 16) {
+                    const size_t o = (static_cast<size_t>(x) * static_cast<size_t>(samples) + static_cast<size_t>(s)) * 2;
+                    return static_cast<u32>(cur[o]) << 8 | cur[o + 1];
+                }
+                if (depth == 8) return cur[static_cast<size_t>(x) * static_cast<size_t>(samples) + static_cast<size_t>(s)];
+                const size_t bit = static_cast<size_t>(x) * static_cast<size_t>(depth);
+                return (cur[bit / 8] >> (8 - depth - static_cast<int>(bit % 8))) & ((1u << depth) - 1);
+            };
+            const u32 oy = static_cast<u32>(ps.y0) + y * static_cast<u32>(ps.dy);
+            for (u32 x = 0; x < pw; ++x) {
+                const u32 ox = static_cast<u32>(ps.x0) + x * static_cast<u32>(ps.dx);
+                float* o = &out->px[(static_cast<size_t>(oy) * w + ox) * static_cast<size_t>(out->channels)];
+                if (type == 3) {
+                    const u32 i = sample(x, 0);
+                    if (i * 3 + 2 >= plte.size()) return *why = "the PNG names a colour its palette lacks", false;
+                    for (int c = 0; c < 3; ++c) o[c] = static_cast<float>(static_cast<u8>(plte[i * 3 + static_cast<u32>(c)])) / 255.0f;
+                    if (out->channels == 4) o[3] = i < trns.size() ? static_cast<float>(static_cast<u8>(trns[i])) / 255.0f : 1.0f;
+                    continue;
+                }
+                bool keyed = key;
+                for (int s = 0; s < samples; ++s) {
+                    const u32 v = sample(x, s);
+                    o[s] = static_cast<float>(v) / top;
+                    if (key && v != keyv[s]) keyed = false;
+                }
+                if (key) o[samples] = keyed ? 0.0f : 1.0f;
+            }
+            std::swap(prev, cur);
+        }
+    }
+    static constexpr const char* kTypes[7] = {"grey", "", "RGB", "palette", "grey+alpha", "", "RGBA"};
+    out->format = std::string("PNG ") + kTypes[type] + " " + std::to_string(depth) + "-bit" + (interlace ? " interlaced" : "");
+    out->encoded = true;
+    texture_stats(out);
+    return true;
+}
+
+bool texture_png_deep(std::string_view b) { return b.size() >= 26 && std::memcmp(b.data(), "\x89PNG\r\n\x1a\n", 8) == 0 && b.substr(12, 4) == "IHDR" && static_cast<u8>(b[24]) == 16; }
+
 bool texture_path(std::string_view path) {
     std::string ext(path.substr(std::min(path.size(), path.find_last_of('.') + 1)));
     for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -310,7 +461,8 @@ bool texture_read(const std::string& name, std::string_view bytes, TextureData* 
     if (ext == "hdr") return texture_read_hdr(bytes, out, why);
     if (ext == "npy") return texture_read_npy(bytes, out, why);
     if (ext == "exr") return texture_read_exr(bytes, out, why);
-    return *why = "not a picture read as data (.pfm, .hdr, .npy, .exr)", false;
+    if (ext == "png") return texture_read_png(bytes, out, why);
+    return *why = "not a picture read as data (.pfm, .hdr, .npy, .exr, .png)", false;
 }
 
 void texture_stats(TextureData* t) {
@@ -344,19 +496,21 @@ void texture_transform(const TextureData& t, const TextureView& v, int x0, int y
             float rgb[3];
             bool nan = false, inf = false;
             if (one) {
-                const float raw = t.at(x, y, v.channel >= 0 ? std::min(v.channel, t.channels - 1) : 0);
+                float raw = t.at(x, y, v.channel >= 0 ? std::min(v.channel, t.channels - 1) : 0);
+                if (v.absolute) raw = std::fabs(raw);
                 nan = std::isnan(raw), inf = std::isinf(raw);
                 const float n = ((raw - lo) / span) * gain;
                 if (v.colour_map) viridis(n, rgb);
-                else rgb[0] = rgb[1] = rgb[2] = std::clamp(v.srgb ? srgb_of(std::clamp(n, 0.0f, 1.0f)) : n, 0.0f, 1.0f);
+                else rgb[0] = rgb[1] = rgb[2] = std::clamp(v.srgb ? srgb_fast(n) : n, 0.0f, 1.0f);
             } else {
                 for (int c = 0; c < 3; ++c) {
-                    const float raw = t.at(x, y, std::min(c, t.channels - 1));
+                    float raw = t.at(x, y, std::min(c, t.channels - 1));
+                    if (v.absolute) raw = std::fabs(raw);
                     nan = nan || std::isnan(raw), inf = inf || std::isinf(raw);
                     // (as it is, scaled by the exposure: colour data is in [0, 1], HDR's above; a range chosen: that range)
                     float n = v.auto_range ? raw * gain : ((raw - lo) / span) * gain;
                     n = std::clamp(n, 0.0f, 1.0f);
-                    rgb[c] = v.srgb ? srgb_of(n) : n;
+                    rgb[c] = v.srgb ? srgb_fast(n) : n;
                 }
                 if (t.channels == 4) o[3] = static_cast<u8>(std::lround(std::clamp(t.at(x, y, 3), 0.0f, 1.0f) * 255));
             }

@@ -531,6 +531,101 @@ def test_pictures_as_data(t):
         got = [re.sub(r"  rgba .*", "", l) for l in texdump(t, p, at)]
         t.check("Radiance HDR, " + kind + " lines", got, [re.sub(r"  rgba .*", "", l) for l in tex_want("Radiance RGBE", 3, decoded, at)])
 
+    # PNG, by blit's own reader: 16-bit kept, every colour type and bit depth,
+    # all five row filters, Adam7; the values as stored over the largest,
+    # with no gamma (a depth map reads as its numbers).
+    f32 = lambda v: struct.unpack("<f", struct.pack("<f", v))[0]
+
+    def png(path, ctype, depth, rows, interlace=False, chunks=b""):
+        """rows[y][x] is a tuple of samples (a palette index for type 3)."""
+        samples = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[ctype]
+        bpp = max(1, samples * depth // 8)
+
+        def packed(row):
+            if depth == 16:
+                return b"".join(struct.pack(">%dH" % samples, *px) for px in row)
+            if depth == 8:
+                return bytes(v for px in row for v in px)
+            bits = "".join(format(px[0], "0%db" % depth) for px in row)
+            bits += "0" * (-len(bits) % 8)
+            return bytes(int(bits[i:i + 8], 2) for i in range(0, len(bits), 8))
+
+        def filtered(lines):
+            out, prev = b"", None
+            for k, line in enumerate(lines):
+                f = k % 5
+                prev = prev or bytes(len(line))
+                enc = bytearray()
+                for i, v in enumerate(line):
+                    a = line[i - bpp] if i >= bpp else 0
+                    b, c = prev[i], (prev[i - bpp] if i >= bpp else 0)
+                    if f == 4:
+                        q = a + b - c
+                        pa, pb, pc = abs(q - a), abs(q - b), abs(q - c)
+                        pred = a if pa <= pb and pa <= pc else b if pb <= pc else c
+                    else:
+                        pred = (0, a, b, (a + b) // 2)[f]
+                    enc.append((v - pred) & 255)
+                out += bytes([f]) + bytes(enc)
+                prev = line
+            return out
+        h, w = len(rows), len(rows[0])
+        if interlace:
+            raw = b""
+            for x0, y0, dx, dy in ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)):
+                sub = [[rows[y][x] for x in range(x0, w, dx)] for y in range(y0, h, dy)]
+                if sub and sub[0]:
+                    raw += filtered([packed(r) for r in sub])
+        else:
+            raw = filtered([packed(r) for r in rows])
+
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+        with open(path, "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, depth, ctype, 0, 0, 1 if interlace else 0)) + chunks
+                    + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+        return chunk
+
+    deep = lambda x, y, c: (x * 1771 + y * 313 + c * 9001) % 65536
+    at = [((0, 0), ""), ((36, 22), ""), ((17, 9), "")]
+    for inter in (False, True):
+        for ctype, name, n in ((0, "grey", 1), (4, "grey+alpha", 2), (2, "RGB", 3), (6, "RGBA", 4)):
+            p = os.path.join(d, "%s16%s.png" % (name.replace("+", ""), "-adam7" if inter else ""))
+            png(p, ctype, 16, [[tuple(deep(x, y, c) for c in range(n)) for x in range(TW)] for y in range(TH)], inter)
+            got = [re.sub(r"  rgba .*", "", l) for l in texdump(t, p, at)]
+            want = tex_want("PNG %s 16-bit%s" % (name, " interlaced" if inter else ""), n, lambda x, y, c: f32(deep(x, y, c) / 65535), at)
+            t.check("PNG, %s 16-bit%s" % (name, ", Adam7" if inter else ""), got, [re.sub(r"  rgba .*", "", l) for l in want])
+    # 8-bit RGB; 1, 2 and 4-bit grey; a palette with tRNS's alphas; a grey key colour.
+    p = os.path.join(d, "rgb8.png")
+    png(p, 2, 8, [[tuple((x * 7 + y * 3 + c * 50) % 256 for c in range(3)) for x in range(TW)] for y in range(TH)])
+    got = [re.sub(r"  rgba .*", "", l) for l in texdump(t, p, at)]
+    t.check("PNG, RGB 8-bit", got, [re.sub(r"  rgba .*", "", l) for l in tex_want("PNG RGB 8-bit", 3, lambda x, y, c: f32(((x * 7 + y * 3 + c * 50) % 256) / 255), at)])
+    for depth in (1, 2, 4):
+        p = os.path.join(d, "grey%d.png" % depth)
+        top = (1 << depth) - 1
+        png(p, 0, depth, [[((x + y) % (top + 1),) for x in range(TW)] for y in range(TH)], depth == 2)
+        got = [re.sub(r"  rgba .*", "", l) for l in texdump(t, p, at)]
+        t.check("PNG, grey %d-bit (rows ending mid-byte)" % depth, got,
+                [re.sub(r"  rgba .*", "", l) for l in tex_want("PNG grey %d-bit%s" % (depth, " interlaced" if depth == 2 else ""), 1, lambda x, y, c: f32(((x + y) % (top + 1)) / top), at)])
+    pal = [(10, 20, 30), (200, 100, 0), (255, 255, 255), (0, 128, 255)]
+    alphas = [255, 0, 128]  # (the fourth entry: none given, opaque)
+    chunk = png(os.path.join(d, "probe.png"), 0, 8, [[(0,)]])
+    p = os.path.join(d, "pal.png")
+    png(p, 3, 2, [[((x * 3 + y) % 4,) for x in range(TW)] for y in range(TH)], chunks=chunk(b"PLTE", bytes(v for e in pal for v in e)) + chunk(b"tRNS", bytes(alphas)))
+    pv = lambda x, y, c: f32((pal[(x * 3 + y) % 4] + ((alphas + [255])[(x * 3 + y) % 4],))[c] / 255)
+    got = [re.sub(r"  rgba .*", "", l) for l in texdump(t, p, at)]
+    t.check("PNG, a palette with alphas", got, [re.sub(r"  rgba .*", "", l) for l in tex_want("PNG palette 2-bit", 4, pv, at)])
+    p = os.path.join(d, "key.png")
+    png(p, 0, 16, [[(x * 100,) for x in range(TW)] for y in range(TH)], chunks=chunk(b"tRNS", struct.pack(">H", 500)))
+    got = [re.sub(r"  rgba .*", "", l) for l in texdump(t, p, at)]
+    t.check("PNG, tRNS's key colour: an alpha of 0 there, 1 elsewhere", got,
+            [re.sub(r"  rgba .*", "", l) for l in tex_want("PNG grey 16-bit", 2, lambda x, y, c: f32(x * 100 / 65535) if c == 0 else (0.0 if x == 5 else 1.0), at)])
+    # Shown as stored, without sRGB's curve (a PNG's values are already for display): its own bytes back.
+    t.check("a PNG shown as its bytes", texdump(t, os.path.join(d, "rgb8.png"), [((17, 9), "")])[1].split("  rgba ")[1], "146,196,246,255")
+    with open(os.path.join(d, "cut.png"), "wb") as f:
+        f.write(open(os.path.join(d, "RGBA16.png"), "rb").read()[:200])
+    t.check("a PNG cut short", texdump(t, os.path.join(d, "cut.png"), []), ["tex not read: the PNG is cut short"])
+
     # OpenEXR, by the vendored OpenEXRCore: every lossless compression, lines and tiles, half and float.
     fixture = os.path.join(os.path.dirname(t.binary), "blit_exr_fixture")
     t.check("blit_exr_fixture beside blit", os.access(fixture, os.X_OK), True)
@@ -558,3 +653,149 @@ def test_pictures_as_data(t):
     with open(bad, "wb") as f:
         f.write(b"v/1\x01 not an EXR")
     t.check("not an OpenEXR file", texdump(t, bad, []), ["tex not read: not an OpenEXR file, or one it cannot read"])
+
+
+def test_inspector(t):
+    # A picture read as data opens in the inspector: its tiles (512 texels a
+    # side) made once, then made again in place as the view changes; zoomed
+    # out, coarser tiles; the value under the mouse; c e r m s n.
+    setup(t)
+    d = t.path("insp")
+    os.makedirs(d, exist_ok=True)
+    W, H = 1100, 700
+    pfm = os.path.join(d, "ramp.pfm")
+    with open(pfm, "wb") as f:  # (grey, little-endian; rows from the bottom: the value is x / 1100 + a hundredth of y)
+        f.write(b"Pf\n%d %d\n-1.0\n" % (W, H))
+        for y in reversed(range(H)):
+            f.write(struct.pack("<%df" % W, *(x / W + y / 100000 for x in range(W))))
+    got = run(t, "800x600", "frame;imagewait;frame;imagedump", pfm, where=True)
+    t.check("opened in the inspector, three by two tiles of it at step 1",
+            re.sub(r" zoom .*", "", got), "ramp.pfm: inspect ready PFM grey float32 1100x700x1 step 1 tiles 6 made 6 updated 0 view grey   0 … 1.006   viridis")
+    x0, y0, x1, y1 = at(got)
+    scale = (x1 - x0) / W
+    # (the pixel at picture column px, in the middle row)
+    sx = lambda px: int(x0 + (px + 0.5) * scale)
+    my = (y0 + y1) // 2
+
+    def pix(script):
+        out = run(t, "800x600", "frame;imagewait;frame;" + script, pfm)
+        return [tuple(int(n) for n in p.split(": ")[1].split()) for p in out.split(" ;; ") if p.startswith("pixel")]
+    # Grey and linear (m, s): each pixel its value over the range, as a byte.
+    lo, hi = 0.0, (W - 1) / W + (H - 1) / 100000
+    row = int((my - y0) / scale)  # (the picture's row there: the file's rows are from the bottom, the reader's from the top)
+    want = [round(((px / W + row / 100000) - lo) / (hi - lo) * 255) for px in (100, 550, 1000)]
+    got = pix("key:m;key:s;frame;" + ";".join("pixel:%d,%d" % (sx(px), my) for px in (100, 550, 1000)))
+    t.check("grey and linear: each pixel its value over the range", all(abs(g[0] - w) <= 1 and g[0] == g[1] == g[2] for g, w in zip(got, want)), True)
+    if not all(abs(g[0] - w) <= 1 for g, w in zip(got, want)):
+        print("    got %s, wanted %s" % (got, want))
+    # Exposure: the tiles made again in place, not made anew; the picture brighter.
+    out = run(t, "800x600", "frame;imagewait;frame;key:m;key:s;frame;pixel:%d,%d;key:e;frame;imagedump;pixel:%d,%d" % (sx(300), my, sx(300), my), pfm)
+    parts = out.split(" ;; ")
+    # (m and s together: one frame, the six updated once; then e: again)
+    t.check("m s, then e: the six tiles updated in place (Renderer::image_update), none made", re.search(r"tiles \d+ made \d+ updated \d+", parts[1]).group(0), "tiles 6 made 6 updated 12")
+    t.check("e: half a stop brighter", "exposure +0.5" in parts[1], True)
+    a, b = (int(p.split(": ")[1].split()[0]) for p in (parts[0], parts[2]))
+    t.check("e: the pixel brighter by half a stop (x1.41)", abs(b - min(255, round(a * 2 ** 0.5))) <= 1, True)
+    # Zoomed out: tiles of every other pixel (step 2), made once.
+    got = run(t, "800x600", "frame;imagewait;frame;key:-;key:-;key:-;frame;imagedump", pfm)
+    t.check("zoomed out: tiles at step 2, two more", re.search(r"step \d+ tiles \d+ made \d+", got).group(0), "step 2 tiles 8 made 8")
+    # The value under the mouse.
+    got = run(t, "800x600", "frame;imagewait;frame;mouse:%g,%g;frame;imagedump" % (sx(550) / 2, my / 2), pfm)
+    m = re.search(r"under (\d+),(\d+)\s+(\S+)", got)
+    t.check("the value under the mouse", m and (int(m.group(1)), abs(float(m.group(3)) - (550 / W + int(m.group(2)) / 100000)) < 1e-4), (550, True))
+    # The range on show (r), the NaN marks (n).
+    got = run(t, "800x600", "frame;imagewait;frame;key:r;key:n;frame;imagedump", pfm)
+    t.check("r: the range on show; n: NaN unmarked", re.sub(r".* view ", "", re.sub(r" zoom .*", "", got)), "grey   0 … 1.006 on show   viridis   NaN unmarked")
+
+    # A 16-bit PNG opens here; an 8-bit one in the picture tab.
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+    for depth in (8, 16):
+        p = os.path.join(d, "d%d.png" % depth)
+        raw = b"".join(b"\0" + (struct.pack(">%dH" % 64, *(x * 1000 for x in range(64))) if depth == 16 else bytes(x * 4 for x in range(64))) for y in range(32))
+        with open(p, "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 32, depth, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+    got = run(t, "800x600", "frame;imagewait;frame;imagedump", os.path.join(d, "d16.png"))
+    t.check("a 16-bit PNG: the inspector, shown as stored (no sRGB curve)", re.sub(r" step .* view ", " view ", re.sub(r" zoom .*", "", got)), "d16.png: inspect ready PNG grey 16-bit 64x32x1 view grey   0 … 0.9613   viridis   linear")
+    t.check("an 8-bit PNG: the picture tab", run(t, "800x600", "frame;imagewait;frame;imagedump", os.path.join(d, "d8.png")).split(" zoom")[0], "d8.png: ready PNG 64x32 read 64x32")
+
+    # OpenEXR: c goes through all, R, G, B, A and back.
+    fixture = os.path.join(os.path.dirname(t.binary), "blit_exr_fixture")
+    exr = os.path.join(d, "f.exr")
+    subprocess.run([fixture, exr, "zip", "scan", "half"], check=True)
+    got = run(t, "800x600", "frame;imagewait;frame;imagedump;key:c;frame;imagedump;key:c;key:c;key:c;key:c;frame;imagedump", exr)
+    views = [re.sub(r" zoom .*", "", l).split(" view ")[1] for l in got.split(" ;; ")]
+    t.check("OpenEXR: all, then R over its range, then all again", views, ["RGB", "R   0 … 26.5   viridis", "RGB"])
+    # Not one: said why, in the tab.
+    bad = os.path.join(d, "bad.npy")
+    with open(bad, "wb") as f:
+        f.write(b"not an array")
+    t.check("a file that is not one", run(t, "800x600", "frame;imagewait;frame;imagedump", bad), "bad.npy: inspect failed (not a NumPy array (.npy))")
+
+
+def test_compare(t):
+    # Two pictures compared in the inspector: A and B flipped between (f, the
+    # space bar), their difference (d: |B − A|, again B − A signed), a swipe
+    # (w) at the mouse, and the error figures; two of different sizes, said.
+    # And a picture's diff in git: its version in the index (or at HEAD)
+    # against the file (or the index's), not text.
+    setup(t)
+    d = t.path("cmp")
+    os.makedirs(d, exist_ok=True)
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+
+    def png(path, w, h, px):
+        raw = b"".join(b"\0" + bytes(v for x in range(w) for v in px(x, y)) for y in range(h))
+        with open(path, "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+    base = lambda x, y: ((x * 16) % 256, (y * 32) % 256, 100)
+    png(os.path.join(d, "a.png"), 16, 8, base)
+    # (B: three pixels changed, by 51 in red (0.2), and one by 255 in blue)
+    changed = {(1, 1): 51, (2, 2): 51, (3, 3): 51}
+    png(os.path.join(d, "b.png"), 16, 8, lambda x, y: ((base(x, y)[0] + changed.get((x, y), 0)) % 256, base(x, y)[1], 255 if (x, y) == (15, 7) else 100))
+    png(os.path.join(d, "small.png"), 8, 8, base)
+    a, b = os.path.join(d, "a.png"), os.path.join(d, "b.png")
+    # (the figures: over the three channels of the 128 pixels, 3 of 0.2 and one of 155/255)
+    diffs = [0.2] * 3 + [155 / 255]
+    mse = sum(v * v for v in diffs) / (16 * 8 * 3)
+
+    def views(script, pa=a, pb=b):
+        out = run(t, "800x600", "comparepics:%s|%s;imagewait;frame;" % (pa, pb) + script, a)
+        return [re.sub(r" zoom .*", "", l).split(" view ", 1)[-1] for l in out.split(" ;; ") if " view " in l or "inspect" in l]
+    got = views("imagedump;key:f;frame;imagedump;key:space;frame;imagedump;key:d;frame;imagedump;key:d;frame;imagedump;key:d;frame;imagedump;key:w;frame;imagedump")
+    names = [g.split("   ")[0] for g in got]
+    t.check("f, the space bar, d, d, d, w: A, B, A, |B − A|, B − A, A, a swipe", names, ["a.png", "b.png", "a.png", "|b.png − a.png|", "b.png − a.png", "a.png", "a.png | b.png"])
+    fig = re.search(r"figures (.*?)(?: under|$)", got[0])
+    want = "MSE %.3g   PSNR %.4g dB   largest %.4g   4 of 128 pixels differ" % (mse, 10 * math.log10(1 / mse), 155 / 255)
+    t.check("the error figures", fig.group(1) if fig else "", want)
+    t.check("the difference's range: 0 to the largest, then that each way", [re.search(r"(-?[0-9.]+ … [0-9.]+)", g).group(1) for g in got[3:5]], ["0 … 0.6078", "-0.6078 … 0.6078"])
+    # Where the two are the same: no figures but that.
+    got = views("imagedump", a, a)
+    t.check("the same picture twice", "figures the same: no pixel differs" in got[0], True)
+    got = views("imagedump", a, os.path.join(d, "small.png"))
+    t.check("two of different sizes: said, A shown", "error a.png is 16 × 8 × 3 and small.png 8 × 8 × 3: not compared" in got[0], True)
+
+    # git: a changed PNG's diff, its version in the index against the file.
+    if not shutil.which("git"):
+        return
+    repo = os.path.join(d, "repo")
+    env = dict(t.env, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
+    g = lambda *args: subprocess.run(["git", "-C", repo] + list(args), env=env, capture_output=True, text=True)
+    os.makedirs(repo, exist_ok=True)
+    g("init", "-q", "-b", "main")
+    g("config", "user.name", "t"), g("config", "user.email", "t@example.invalid"), g("config", "commit.gpgsign", "false")
+    shutil.copy(a, os.path.join(repo, "pic.png"))
+    g("add", "-A"), g("commit", "-q", "-m", "one")
+    shutil.copy(b, os.path.join(repo, "pic.png"))
+    pic = os.path.join(repo, "pic.png")
+    t.init(INIT.replace("blit.opt.git.enabled = false\n", ""))  # (git on, for this part)
+    out = run(t, "800x600", "workdir:%s;git:diff:pic.png;gitwait;imagewait;frame;imagedump;tabsdump" % repo, pic)
+    lines = out.split(" ;; ")
+    t.check("a PNG's diff: the index's against the file, compared", [re.sub(r" zoom .*", "", l).split(" view ")[-1].split("   ")[0] for l in lines if "inspect" in l], ["index"])
+    t.check("its figures", any(want in l for l in lines), True)
+    t.check("its tab", any("pic.png (changes)" in l for l in lines), True)
+    g("add", "pic.png")
+    out = run(t, "800x600", "workdir:%s;git:staged:pic.png;gitwait;imagewait;frame;imagedump;key:f;frame;imagedump" % repo, pic)
+    t.check("staged: HEAD's against the index's", [re.sub(r" zoom .*", "", l).split(" view ")[-1].split("   ")[0] for l in out.split(" ;; ") if "inspect" in l], ["HEAD", "staged"])

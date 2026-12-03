@@ -12,7 +12,12 @@
 #include <cstring>
 #include <ctime>
 
+#include <unistd.h>
+
 #include "app.hpp"
+#include "fsio.hpp"
+#include "texdata.hpp"
+#include "imagetabs.hpp"
 #include "gitpanel.hpp"
 #include "look.hpp"
 #include "remote.hpp"
@@ -286,6 +291,22 @@ void App::sync_git() {
             case Git::kText: {
                 Pane* where = nullptr;
                 Doc* d = find_doc(r.doc, &where);
+                if (const auto it = pic_diffs_.find(r.doc); it != pic_diffs_.end()) {  // a picture's version, for its diff tab (git_picture_view)
+                    PicDiff& p = it->second;
+                    std::string err;
+                    const std::string& file = p.got++ == 0 ? p.a : p.b;
+                    if (d && d->image && (!r.ok || !fs_write(file, r.text, &err))) {
+                        ImageTabs::compare_failed(*d->image, r.ok ? err : "git show: " + r.text);
+                        pic_diffs_.erase(it);
+                    } else if (!d || !d->image) {
+                        pic_diffs_.erase(it);
+                    } else if (--p.waiting == 0) {
+                        ImageTabs::compare(*d->image, p.a, p.b, p.name_a, p.name_b);
+                        pic_diffs_.erase(it);
+                    }
+                    dirty_ = true;
+                    break;
+                }
                 if (!d) break;
                 if (d->rebase) {  // the commits to rebase: hash, whole hash, subject, body, each record ending in \x1e
                     RebaseView& rv = *d->rebase;
@@ -510,6 +531,7 @@ void App::git_open_text(std::vector<std::string> args, const std::string& title)
 // cursor goes to the hunk with that line of the file in it.
 void App::git_open_view(std::vector<std::string> args, const std::string& title, u8 kind, const std::string& path, u32 goto_line) {
     GitUi& g = *gitui_;
+    if (git_picture_view(args, title, kind, path)) return;
     for (const std::unique_ptr<Pane>& p : panes_)
         for (size_t i = 0; i < p->docs.size(); ++i) {
             Doc& d = *p->docs[i];
@@ -536,6 +558,57 @@ void App::git_open_view(std::vector<std::string> args, const std::string& title,
     tab_show(pane_->tab + 1);
     panel_focus(false);
     git_view_ask(*d, false);
+}
+
+bool App::git_picture_view(const std::vector<std::string>& args, const std::string& title, u8 kind, const std::string& rel) {
+    if (rel.empty() || args.empty() || args[0] != "diff" || !(ImageTabs::is_picture_path(rel) || texture_path(rel))) return false;
+    // Which two: the index's and the file (changes), HEAD's and the
+    // index's (staged), or a commit's and the file ("against": the
+    // revision before the "--"; not a range).
+    std::string old_rev;
+    if (kind == kViewStaged) {
+        old_rev = "HEAD";
+    } else if (kind == kViewOther) {
+        const auto dd = std::ranges::find(args, std::string("--"));
+        if (dd == args.begin() || dd == args.end() || (dd - 1)->starts_with("-") || (dd - 1)->find("..") != std::string::npos) return false;
+        old_rev = *(dd - 1);
+    }
+    // (Shown again where it is open.)
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (size_t i = 0; i < p->docs.size(); ++i)
+            if (p->docs[i]->image && ImageTabs::is_data(*p->docs[i]->image) && p->docs[i]->title == title && !pic_diffs_.contains(p->docs[i]->id)) {
+                focus_pane(p.get());
+                tab_show(i);
+                panel_focus(false);
+                return true;
+            }
+    GitUi& g = *gitui_;
+    const std::string root = g.m().status.root;
+    Doc* d = add_doc(pane_->tab + 1);
+    d->title = title;
+    d->read_only = true;
+    d->image = picture_compare_view({}, {}, {}, {});
+    std::string dir = cache_dir() + "/git-pictures", err;
+    fs_mkdirs(dir, &err);
+    const std::string ext = rel.substr(rel.find_last_of('.'));
+    PicDiff& p = pic_diffs_[d->id];
+    p.a = dir + "/" + std::to_string(::getpid()) + "-" + std::to_string(d->id) + "-a" + ext;
+    p.name_a = old_rev.empty() ? "index" : old_rev.size() == 40 ? old_rev.substr(0, 10) : old_rev;
+    git_.text(d->id, {"show", old_rev + ":" + rel}, {});
+    ++p.waiting;
+    if (kind == kViewStaged) {
+        p.b = dir + "/" + std::to_string(::getpid()) + "-" + std::to_string(d->id) + "-b" + ext;
+        p.name_b = "staged";
+        git_.text(d->id, {"show", ":" + rel}, {});
+        ++p.waiting;
+    } else {
+        p.b = root + "/" + rel;
+        p.name_b = "now";
+    }
+    tab_show(pane_->tab + 1);
+    panel_focus(false);
+    dirty_ = true;
+    return true;
 }
 
 // Asks for a diff tab's text: from git (again), or with `again` the diff it

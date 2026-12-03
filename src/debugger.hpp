@@ -226,6 +226,11 @@ public:
     void debug_expand(u32 i);
     void debug_sync();
     void debug_evaluate(const std::string& start = {});
+    // Paused under debugpy: the array `expr` is (in the frame chosen) saved
+    // as a .npy, by an evaluate of numpy's save, and done(path) told where
+    // (a path to open: another machine's with its prefix), or done("", why).
+    void debug_picture(const std::string& expr, std::function<void(const std::string& path, const std::string& why)> done);
+    bool debug_python_paused() const;
     void debug_complete(const std::string& typed);
     void debug_panel_draw(struct TextBox& box, bool focused);
     void debug_do(u32 i);

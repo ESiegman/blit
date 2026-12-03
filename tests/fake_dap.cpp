@@ -441,6 +441,33 @@ int main(int argc, char** argv) {
         } else if (command == "evaluate" && a["expression"].str().starts_with("delete ")) {
             event("breakpoint", "{\"reason\":\"removed\",\"breakpoint\":{\"id\":" + std::string(a["expression"].str().substr(7)) + "}}");
             respond(v, true, R"({"result":"","variablesReference":0})");
+        } else if (command == "evaluate" && a["expression"].str().starts_with("(lambda np, x: np.save(\"")) {
+            // ("Show the array at the cursor as a picture" under debugpy: numpy's
+            // save of the name at its end. "nope": not defined; else a 4 x 5
+            // float32 array of 0 to 19, written where it was asked.)
+            const std::string e(a["expression"].str());
+            const size_t p0 = e.find('"') + 1, p1 = e.find('"', p0);
+            const size_t n1 = e.rfind("))"), n0 = e.rfind("(", n1 - 1) + 1;
+            const std::string path = e.substr(p0, p1 - p0), name = e.substr(n0, n1 - n0);
+            if (name == "nope") {
+                send("{\"seq\":" + std::to_string(seq++) + ",\"type\":\"response\",\"request_seq\":" + std::to_string(v["seq"].integer()) +
+                     R"(,"command":"evaluate","success":false,"message":"Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\nNameError: name 'nope' is not defined\n"})");
+                continue;
+            }
+            std::string head = "{'descr': '<f4', 'fortran_order': False, 'shape': (4, 5), }";
+            head += std::string(63 - (10 + head.size()) % 64, ' ') + "\n";
+            std::string npy = std::string("\x93NUMPY\x01\x00", 8);
+            npy += static_cast<char>(head.size() & 255), npy += static_cast<char>(head.size() >> 8);
+            npy += head;
+            for (int i = 0; i < 20; ++i) {
+                const float f = static_cast<float>(i);
+                npy.append(reinterpret_cast<const char*>(&f), 4);
+            }
+            if (FILE* f = std::fopen(path.c_str(), "wb")) {
+                std::fwrite(npy.data(), 1, npy.size(), f);
+                std::fclose(f);
+            }
+            respond(v, true, R"({"result":"None","variablesReference":0})");
         } else if (command == "evaluate") {
             const std::string_view e = a["expression"].str();
             const bool repl = a["context"].str() == "repl";

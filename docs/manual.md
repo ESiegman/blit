@@ -5166,6 +5166,73 @@ side); the drawing it had stands in, stretched, meanwhile. Its own size is
 the one its `width` and `height` (or `viewBox`) give, a pixel of it to a
 point.
 
+### Pictures as data: the inspector
+
+A picture whose values matter more than its colours opens in the
+**inspector** instead: OpenEXR (`.exr`: every lossless compression, lines
+and tiles, half and float; OpenEXR is in `third_party`), Radiance HDR
+(`.hdr`), PFM (`.pfm`), NumPy arrays (`.npy`: float, integer and bool,
+either byte order, C or Fortran order, rows and columns with up to four
+channels) and a 16-bit PNG (blit's own PNG reader, which keeps the 16 bits
+and applies no gamma, so a depth map or a mask reads as its numbers). It
+is the same tab as a picture's, with the same keys to zoom and move it,
+and these:
+
+| | |
+|---|---|
+| The channels shown | `c`: all of them, then R, G, B and A each alone (one channel through viridis), then all again |
+| Exposure | `e` / `E`: half a stop brighter / darker |
+| The range | `r`: the data's own (one channel's alone), or that of the part on show |
+| Colour map / sRGB's curve / NaN marks | `m` viridis or grey, `s` sRGB's curve or the values as they are, `n` NaN magenta and Inf yellow, or not |
+
+The row at the bottom says its size and channels, the value of the pixel
+under the mouse (with its place), the view (the channel, the exposure, the
+range, the colour map) and what the file is. Values are kept as floats;
+the colour ones are shown as they are, scaled by the exposure (HDR values
+above 1 are white until it is brought down), through sRGB's curve unless
+the file's values are already for display (a PNG's or a JPEG's).
+
+The file is read on a thread of its own, here or on another machine. What
+is on show is made into tiles of 512 texels a side, each a texture of its
+own, on as many threads as there are cores (up to eight): zoomed out,
+tiles of every second, fourth... pixel, so that a texel is drawn at least
+a pixel wide; zoomed in, each pixel a square (its value, not a blend of
+its neighbours'). A change of the view makes the tiles on show again in
+place on the GPU (their textures kept, not made anew), and those not on
+show when they come into view. A picture whose file changes is read again
+when blit comes back to the front.
+
+**Arrays as pictures.** "Show the array at the cursor as a picture" works
+out the expression chosen (or the name under the cursor) and shows it in
+the inspector, named by it and its shape: in a notebook (or a file of `#
+%%` cells), in its kernel; with a Python program paused in the debugger,
+in the program itself, in the frame chosen (by an evaluate of numpy's
+`save`, so it needs numpy there). Rows and columns, or rows, columns and
+up to four channels; channels first (3 × H × W, as torch has them) are
+moved last; a torch tensor is taken from wherever it is (the GPU too).
+On another machine the array is saved there and fetched.
+
+**Comparing two pictures.** "Compare the picture with another…" (from a
+picture's tab, or with a picture's file in front) shows it and the one
+chosen in an inspector tab of their own, A and B; the diff of a picture
+in git (a changed PNG in the Git tab, its staged changes, or "Git: Compare
+the file with" a commit) shows its two versions the same way, the
+index's (or HEAD's, or the commit's) against the file now (or the
+index's), instead of text. Any picture can be compared: those the
+inspector reads, and the others as the system reads them.
+
+| | |
+|---|---|
+| A, then B | `f` or the space bar |
+| Their difference | `d`: \|B − A\| over 0 to the largest difference; again, B − A signed, over that each way; again, A |
+| A swipe | `w`: A left of the mouse, B right of it |
+
+The row at the bottom says the error figures: the mean squared
+difference (MSE), the PSNR (over A's range of values, or 1 for a PNG's or
+a JPEG's), the largest difference, and how many pixels differ in any
+channel; "the same" where none does. Two of different sizes are not
+compared (A is shown, and the row says why).
+
 ## PDFs
 
 A PDF opens in a tab of its own too (here or on another machine): its

@@ -394,6 +394,24 @@ void App::debug_watch_eval() { debugui_->dbg.debug_watch_eval(); }
 void App::debug_expand(u32 i) { debugui_->dbg.debug_expand(i); }
 void App::debug_sync() { debugui_->dbg.debug_sync(); }
 void App::debug_evaluate(const std::string& start) { debugui_->dbg.debug_evaluate(start); }
+
+// "Show the array at the cursor as a picture": paused under debugpy, the
+// array saved by the program itself in the frame chosen (Debugger::
+// debug_picture); else a notebook's kernel's (nb_value_at_cursor). It opens
+// in the inspector (inspect.hpp).
+void App::array_picture() {
+    if (!debugui_ || !debugui_->dbg.debug_python_paused()) return pane_->doc->nb ? nb_value_at_cursor(true) : notify("Not a notebook, and no Python program paused in the debugger", 1);
+    const std::string expr = expr_at_cursor();
+    if (expr.empty()) return notify("No name at the cursor", 1);
+    notify("Working out " + expr + "\xE2\x80\xA6");
+    debugui_->dbg.debug_picture(expr, [this, expr](const std::string& path, const std::string& why) {
+        unnotify("Working out " + expr + "\xE2\x80\xA6");
+        if (path.empty()) return notify(expr + ": " + why, 1);
+        if (!open_path(path.c_str())) return;
+        pane_->doc->title = "Picture: " + expr;
+        dirty_ = true;
+    });
+}
 void App::debug_complete(const std::string& typed) { debugui_->dbg.debug_complete(typed); }
 void App::debug_panel_draw(struct TextBox& box, bool focused) { debugui_->dbg.debug_panel_draw(box, focused); }
 void App::debug_do(u32 i) { debugui_->dbg.debug_do(i); }

@@ -22,6 +22,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <set>
@@ -2816,6 +2817,37 @@ void Debugger::debug_evaluate(const std::string& start) {
         });
     });
     host_.find_on_tab([this](const std::string& typed) { debug_complete(typed); });  // (Tab: what the debugger would complete it with)
+}
+
+bool Debugger::debug_python_paused() const { return s_->dap && s_->state == State::kStopped && !s_->python.empty(); }
+
+void Debugger::debug_picture(const std::string& expr, std::function<void(const std::string& path, const std::string& why)> done) {
+    State& u = *s_;
+    if (!u.dap || u.state != State::kStopped || u.python.empty()) return done({}, "the program is not paused under debugpy");
+    // Where: this machine's temporary folder, or /tmp on the program's.
+    static u32 count = 0;
+    const std::string dir = u.remote.empty() ? (std::getenv("TMPDIR") && *std::getenv("TMPDIR") ? std::string(std::getenv("TMPDIR")) : std::string("/tmp")) : std::string("/tmp");
+    std::string path = dir + (dir.ends_with('/') ? "" : "/") + "blit-picture-" + std::to_string(::getpid()) + "-" + std::to_string(++count) + ".npy";
+    // One expression (an evaluate takes no statements): numpy's save of it as
+    // an array (a torch tensor's from wherever it is), channels first moved
+    // last, as the kernel's helper does.
+    const std::string py = "(lambda np, x: np.save(" + quoted(path) +
+                           ", (lambda a: np.moveaxis(a, 0, -1) if a.ndim == 3 and a.shape[0] in (1, 3, 4) and a.shape[2] > 4 else a)"
+                           "(np.asarray(x.detach().cpu() if hasattr(x, 'detach') else x))))(__import__('numpy'), (" +
+                           expr + "))";
+    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    ++u.asking;
+    u.dap->request("evaluate", "{\"expression\":" + quoted(py) + frame + ",\"context\":\"repl\"}", [this, path, done](const Dap::Message& m) {
+        State& w = *s_;
+        if (w.asking) --w.asking;
+        if (!m.success) {
+            std::string why = m.message.empty() ? std::string(m.body()["result"].str()) : m.message;
+            if (const size_t nl = why.find_last_not_of("\n "); nl != std::string::npos) why.resize(nl + 1);
+            if (const size_t last = why.rfind('\n'); last != std::string::npos) why = why.substr(last + 1);  // (a traceback's last line: what went wrong)
+            return done({}, why);
+        }
+        done(w.remote + path, {});
+    });
 }
 
 namespace {

@@ -106,6 +106,14 @@ void blit_gpu_colour_rows(BlitGpu* g, const uint8_t* rgba, int y0, int y1);
  * next frame on (smaller copies of it too, for when it is drawn smaller).
  * Returns its id (above 0), or 0 if it could not be made. */
 uint32_t blit_gpu_image_add(BlitGpu* g, const uint8_t* rgba, int w, int h);
+/* The same without its smaller copies: for a picture that is changed
+ * often (the inspector's tiles) and drawn no smaller than it is. */
+uint32_t blit_gpu_image_add_flat(BlitGpu* g, const uint8_t* rgba, int w, int h);
+/* A rectangle of a picture made again: w * h pixels (rows packed) at x, y,
+ * from the next frame on; frames under way draw what they had. Its smaller
+ * copies are made again too, where it has them. 0 where it could not be
+ * (no such picture, a rectangle past its edge). */
+int blit_gpu_image_update(BlitGpu* g, uint32_t id, int x, int y, int w, int h, const uint8_t* rgba);
 /* Done with: frames under way that draw it still have it. */
 void blit_gpu_image_drop(BlitGpu* g, uint32_t id);
 

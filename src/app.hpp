@@ -495,7 +495,8 @@ private:
     void schematic_paint(u64 doc, SchView& v, bool relayout);  // (its module laid out again or not, painted on a thread)
     void schematic_make(u64 doc, const SchView& v, int mode);  // (yosys on a thread: 0 RTL, 1 state machines, 2 gates)
     void schematic_cone(SchView& v, bool fresh);                // (the gate view's cone of the module shown, made again from its roots when fresh)
-    std::shared_ptr<ImageView> picture_view(const std::string& name);  // a picture tab's view of a picture made in memory
+    std::shared_ptr<ImageView> picture_view(const std::string& name);
+    std::shared_ptr<ImageView> picture_compare_view(const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b);  // (ImageTabs::open_compare)  // a picture tab's view of a picture made in memory
     struct SchUi;
     std::shared_ptr<SchUi> schui_;
     bool toast_mouse_down(const SDL_MouseButtonEvent& b);           // a message's action
@@ -1275,7 +1276,7 @@ private:
     void picture_wait();
     bool pictures_busy() const;
     u64 pictures_gen() const;  // counts up whenever a picture has been read (or could not be)
-    bool image_open(const std::string& full);
+    bool image_open(const std::string& full, bool data = false);  // data: read as data, in the inspector (inspect.hpp)
     void image_layout(FrameDesc& fd);
     bool image_hit(int px, int py, Pane** pane);
     bool image_key(const SDL_KeyboardEvent& k);
@@ -1501,7 +1502,9 @@ private:
     std::string nb_json(Doc& d);
     bool nb_new(Doc& d);
     bool nb_run_cell();
-    void nb_value_at_cursor();
+    void nb_value_at_cursor(bool picture = false);
+    void array_picture();  // "Show the array at the cursor as a picture": the debugger's (debugpy, paused) or the notebook's  // picture: the array as a picture, in the inspector
+    std::string expr_at_cursor();  // the expression chosen, else the dotted name under the cursor
     // Benchmark results (appbenchres.cpp): kept with the power state, two compared.
     std::string bench_power();
     void bench_keep();
@@ -1958,7 +1961,18 @@ private:
     std::string git_upstream() const;  // the branch the one checked out follows, if any
     void git_history(bool lines);
     void git_compare_pick();
-    void git_compare(const std::string& rev, const std::string& rel);  // the file's commits, or the chosen lines', in a diff tab
+    void git_compare(const std::string& rev, const std::string& rel);
+    // A picture's diff (a changed PNG, an EXR): its two versions compared in
+    // the inspector (inspect.hpp) rather than as text: the one at the
+    // commit (or in the index) got with git show into blit's cache, against
+    // the file (or the index's). False where it is not a picture's diff.
+    bool git_picture_view(const std::vector<std::string>& args, const std::string& title, u8 kind, const std::string& rel);
+    struct PicDiff {
+        std::string a, b, name_a, name_b;
+        int waiting = 0, got = 0;
+    };
+    std::map<u64, PicDiff> pic_diffs_;  // (a picture's diff tab, by its document: what git show is still to give it)
+    void picture_compare_pick();  // "Compare the picture with another…"  // the file's commits, or the chosen lines', in a diff tab
     std::string git_commit_at(const Doc& d);
     void git_stage_here(bool stage);  // the hunk or the lines chosen at the cursor, in a diff tab or a file
     void git_view_toggle();           // a diff tab in two columns, or back in one

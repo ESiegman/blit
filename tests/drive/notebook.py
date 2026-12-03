@@ -759,3 +759,34 @@ def test_value_at_the_cursor(t):
     # there (pydoc's, from the kernel), in the Docs tab.
     out = table("vim:4G0;vim:K;nbwait;settle;frame;tabsdump")
     t.check("K: the value's documentation, from the kernel", [l for l in out if l.startswith("Docs:") or "Docs: word" in l][-1:], ["Docs: word"])
+
+
+def test_array_as_picture(t):
+    # "Show the array at the cursor as a picture": the array worked out in
+    # the kernel, written as a .npy (float32; channels first, as torch has
+    # them, moved last) and opened in the inspector, named by the
+    # expression with its shape; one that is no picture's shape, said.
+    # (Where python3 has numpy.)
+    setup(t)
+    if subprocess.run(["python3", "-c", "import numpy"], capture_output=True).returncode:
+        t.skip("no numpy for python3 here")
+    t.write("np/.venv/bin/python", '#!/bin/sh\nexec python3 "$@"\n', 0o755)
+
+    def code(s):
+        return {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": src(s)}
+
+    path = t.path("np", "p.ipynb")
+    write_json(path, {"cells": [code("import numpy as np\nimg = np.arange(12, dtype=np.float64).reshape(3, 4)\nchw = np.zeros((3, 8, 6))\nchw[1] = 0.5\nflat = np.arange(5)")],
+                      "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    show = "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;" % path
+
+    def dump(script):
+        out = rs(once(t, show + script))
+        return [re.sub(r"blit-picture-[0-9]+-", "blit-picture-PID-", re.sub(r" zoom \S+ middle \S+ at \S+", "", l)) for l in out if l.startswith("blit-picture-") or "Picture:" in l or "messagewait" in l]
+    got = dump("vim:3G0;command:Show the array at the cursor as a picture;nbwait;imagewait;frame;imagedump;tabsdump")
+    t.check("float64, rows and columns: float32 in the inspector, named by it with its shape",
+            [re.sub(r" step .*? view ", " view ", l) for l in got], ["blit-picture-PID-1.npy: inspect ready npy <f4 (3, 4) 4x3x1 view grey   0 … 11   viridis", "p.ipynb | Picture: img (3 × 4)"])
+    got = dump("vim:4G0;command:Show the array at the cursor as a picture;nbwait;imagewait;frame;imagedump")
+    t.check("channels first: moved last", re.sub(r" step .*", "", got[0]) if got else "", "blit-picture-PID-1.npy: inspect ready npy <f4 (8, 6, 3) 6x8x3")
+    got = dump("vim:6G0;command:Show the array at the cursor as a picture;messagewait:not a picture's shape")
+    t.check("one row: not a picture, said", got, [])

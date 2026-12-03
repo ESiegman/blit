@@ -290,7 +290,12 @@ void Renderer::set_images(int n) {
     if (blit_gpu_set_images(gpu_, n)) images_ = n;
 }
 
-u32 Renderer::image_add(const u8* rgba, int w, int h) { return gpu_ ? blit_gpu_image_add(gpu_, rgba, w, h) : 0; }
+u32 Renderer::image_add(const u8* rgba, int w, int h, bool mips) {
+    if (!gpu_) return 0;
+    return mips ? blit_gpu_image_add(gpu_, rgba, w, h) : blit_gpu_image_add_flat(gpu_, rgba, w, h);
+}
+
+bool Renderer::image_update(u32 id, int x, int y, int w, int h, const u8* rgba) { return gpu_ && id && blit_gpu_image_update(gpu_, id, x, y, w, h, rgba) != 0; }
 
 void Renderer::image_drop(u32 id) {
     if (gpu_ && id) blit_gpu_image_drop(gpu_, id);

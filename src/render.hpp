@@ -171,7 +171,12 @@ public:
 
     // A picture (RGBA, colours multiplied by alpha) for PictureDraw: its id,
     // or 0 if it could not be made. Dropped when it is not wanted any more.
-    u32 image_add(const u8* rgba, int w, int h);
+    // mips false: no smaller copies of it, for one changed often and drawn
+    // no smaller than it is (the inspector's tiles).
+    u32 image_add(const u8* rgba, int w, int h, bool mips = true);
+    // A rectangle of one made again (w * h pixels, rows packed, at x, y),
+    // from the next frame on: false where it could not be.
+    bool image_update(u32 id, int x, int y, int w, int h, const u8* rgba);
     void image_drop(u32 id);
 
     // Blocks until the GPU has finished everything submitted so far.

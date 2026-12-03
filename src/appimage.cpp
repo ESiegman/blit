@@ -17,7 +17,7 @@ struct App::Pictures final : ImageTabs::Host {
     PictureStore store;
     ImageTabs tabs;
 
-    explicit Pictures(App& a) : app(a), store(a.gpu_), tabs(*this, store) {}
+    explicit Pictures(App& a) : app(a), store(a.gpu_), tabs(*this, store, a.gpu_) {}
 
     TabLooks looks() override { return app.tab_looks(); }
     float scroll_lines() override { return app.cfg_.scroll_lines; }
@@ -86,6 +86,10 @@ const PictureInfo* App::picture(const std::string& path) { return pictures().sto
 
 std::shared_ptr<ImageView> App::picture_view(const std::string& name) { return pictures().tabs.open(name); }
 
+std::shared_ptr<ImageView> App::picture_compare_view(const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b) {
+    return pictures().tabs.open_compare(a, b, name_a, name_b);
+}
+
 const PictureInfo* App::picture_made(const std::string& name, const u8* rgba, int w, int h, bool opaque) { return pictures().store.made(name, rgba, w, h, opaque); }
 
 size_t App::pictures_unmade(const std::function<bool(const std::string&)>& named) { return pictures_ ? pictures_->store.unmade(named) : 0; }
@@ -93,7 +97,9 @@ size_t App::pictures_unmade(const std::function<bool(const std::string&)>& named
 u32 App::picture_gpu(const std::string& path, double w, double h) { return pictures_ ? pictures_->store.gpu(path, w, h, frames_) : 0; }
 
 void App::picture_sync() {
-    if (pictures_ && pictures_->store.sync(frames_)) dirty_ = true;
+    if (!pictures_) return;
+    if (pictures_->store.sync(frames_)) dirty_ = true;
+    if (pictures_->tabs.sync()) dirty_ = true;  // (an inspector's file read)
 }
 
 void App::picture_drawn() {
@@ -101,17 +107,19 @@ void App::picture_drawn() {
 }
 
 void App::picture_recheck() {
-    if (pictures_) pictures_->store.recheck();
+    if (!pictures_) return;
+    pictures_->store.recheck();
+    pictures_->tabs.recheck();
 }
 
-bool App::pictures_busy() const { return pictures_ && pictures_->store.busy(); }
+bool App::pictures_busy() const { return pictures_ && (pictures_->store.busy() || pictures_->tabs.busy()); }
 
 u64 App::pictures_gen() const { return pictures_ ? pictures_->store.gen() : 0; }
 
 // An image file in a tab of its own (open_path() sends it here). It stays
 // a document with the file's path, for the tab and for finding it again,
 // with no text.
-bool App::image_open(const std::string& full) {
+bool App::image_open(const std::string& full, bool data) {
     auto fresh = std::make_shared<Doc>();
     fresh->ed.path = full;
     fresh->read_only = true;
@@ -120,7 +128,7 @@ bool App::image_open(const std::string& full) {
         fresh->disk_stamp = PictureStore::file_stamp(full);
         recent_add(full, false);
     }
-    fresh->image = pictures().tabs.open(full);
+    fresh->image = data ? pictures().tabs.open_data(full) : pictures().tabs.open(full);
     const bool reuse = pane_->doc->ed.path.empty() && !pane_->doc->ed.modified() && pane_->doc->ed.buf.size() == 0 && !pane_->doc->read_only;
     size_t at = pane_->tab + 1;
     if (reuse) {
@@ -209,12 +217,34 @@ bool App::image_mouse_motion(const SDL_MouseMotionEvent& m) {
         dirty_ = true;
         return true;
     }
+    // (Not held: an inspector's value under the mouse, on its bottom row.)
+    for (const std::unique_ptr<Pane>& pane : panes_)
+        if (pane->doc && pane->doc->image && ImageTabs::is_data(*pane->doc->image) && pictures().tabs.hover(*pane->doc->image, m.x * density_, m.y * density_)) dirty_ = true;
     return false;
 }
 
 void App::image_mouse_up() {
     for (const std::unique_ptr<Pane>& pane : panes_)
         if (pane->doc && pane->doc->image) ImageTabs::mouse_up(*pane->doc->image);
+}
+
+// "Compare the picture with another…": the picture in front (or the file)
+// and one chosen, in the inspector, in a tab beside it: A this one, B that.
+void App::picture_compare_pick() {
+    const Doc& d = *pane_->doc;
+    std::string a = d.image ? ImageTabs::path(*d.image) : full_path(d.ed.path);
+    if (a.empty() || (!d.image && !ImageTabs::is_picture_path(a) && !ImageTabs::is_data_path(a))) return notify("Not a picture", 1);
+    find_choose(kFindOpen, "Compare " + a.substr(a.find_last_of('/') + 1) + " with", "", [this, a](const std::string& chosen) {
+        if (chosen.empty()) return;
+        const std::string b = full_path(chosen);
+        auto leaf = [](const std::string& p) { return p.substr(p.find_last_of('/') + 1); };
+        Doc* nd = add_doc(pane_->tab + 1);
+        nd->title = leaf(a) + " \xE2\x87\x84 " + leaf(b);
+        nd->read_only = true;
+        nd->image = pictures().tabs.open_compare(a, b, leaf(a), leaf(b) == leaf(a) ? "B" : leaf(b));
+        tab_show(pane_->tab + 1);
+        dirty_ = true;
+    });
 }
 
 // The image tab in front (the first there is), as the tests see it.

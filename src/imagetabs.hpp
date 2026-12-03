@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "common.hpp"
 #include "look.hpp"
@@ -19,6 +20,9 @@
 namespace blit {
 
 class PictureStore;
+class Renderer;
+class Inspect;
+struct InspectTiles;
 struct FrameDesc;
 struct ImageView;
 
@@ -30,14 +34,35 @@ public:
         virtual float scroll_lines() = 0;  // lines a notch of the mouse wheel
     };
 
-    ImageTabs(Host& host, PictureStore& store);
+    ImageTabs(Host& host, PictureStore& store, Renderer& gpu);
+    ~ImageTabs();
 
     static bool is_picture_path(std::string_view path);  // a picture's file (not an SVG's: it is text)
     static bool is_svg_path(std::string_view path);
+    // A picture read as data, shown in the inspector (inspect.hpp): OpenEXR,
+    // Radiance HDR, PFM, NumPy's .npy, and a 16-bit PNG here (its header read).
+    static bool is_data_path(const std::string& full);
 
     // A view of the picture at `full` (asked of the store now); `source`:
     // the text tab it shows the picture of (an SVG's), or 0.
     std::shared_ptr<ImageView> open(const std::string& full, u64 source = 0);
+    // A view of the picture at `full` read as data (the inspector).
+    std::shared_ptr<ImageView> open_data(const std::string& full);
+    static bool is_data(const ImageView& v);
+    // Two pictures compared in one (A, then B: "HEAD", "now"): both read
+    // from now, or (a or b empty) once compare() is told where they are, or
+    // compare_failed() why one cannot be had (git could not give it).
+    std::shared_ptr<ImageView> open_compare(const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b);
+    static void compare(ImageView& v, const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b);
+    static void compare_failed(ImageView& v, const std::string& why);
+    // The inspectors' reads taken in (true where one finished: drawn again),
+    // whether one is still reading, and their files looked at again (one
+    // changed on disk: read again).
+    bool sync();
+    bool busy() const;
+    void recheck();
+    // The mouse over a view (not held), for the value under it: true where that changed.
+    bool hover(ImageView& v, float px, float py);
     static const std::string& path(const ImageView& v);
     // The view shows another picture from now (a drawing made again: a
     // schematic with another cell lit), its zoom and place kept.
@@ -68,6 +93,9 @@ public:
 private:
     Host& host_;
     PictureStore& store_;
+    Renderer& gpu_;
+    std::vector<std::weak_ptr<Inspect>> inspects_;
+    std::vector<std::shared_ptr<InspectTiles>> tiles_;  // (each inspector's textures: let go of here once it is gone)
 };
 
 }  // namespace blit

@@ -877,7 +877,9 @@ void App::run_script(const char* script) {
                 for (size_t i = 1; i + 1 < parts.size(); i += 2) {
                     const int x = std::atoi(parts[i].c_str()), y = std::atoi(parts[i + 1].c_str());
                     std::vector<u8> rgba;
-                    texture_transform(t, TextureView{}, x, y, 1, 1, 1, &rgba);
+                    TextureView view;
+                    view.srgb = !t.encoded;  // (a PNG's values: shown as they are)
+                    texture_transform(t, view, x, y, 1, 1, 1, &rgba);
                     std::fprintf(stderr, "tex at %s  rgba %d,%d,%d,%d\n", texture_value(t, x, y).c_str(), rgba[0], rgba[1], rgba[2], rgba[3]);
                 }
             }
@@ -1565,6 +1567,15 @@ void App::run_script(const char* script) {
             md_set_today(std::atoll(arg.c_str()));
         } else if (verb == "imagewait") {  // every picture asked for has been read (10 s at most)
             picture_wait();
+        } else if (verb == "comparepics") {  // comparepics:A|B, what "Compare the picture with another…" opens for A and B chosen
+            const size_t bar = arg.find('|');
+            const std::string a = arg.substr(0, bar), b = bar == std::string::npos ? std::string() : arg.substr(bar + 1);
+            Doc* nd = add_doc(pane_->tab + 1);
+            nd->title = "compare";
+            nd->read_only = true;
+            nd->image = picture_compare_view(a, b, a.substr(a.find_last_of('/') + 1), b.substr(b.find_last_of('/') + 1));
+            tab_show(pane_->tab + 1);
+            dirty_ = true;
         } else if (verb == "imagedump") {  // the image tab in front: what it shows, and how
             std::fprintf(stderr, "%s\n", image_dump().c_str());
         } else if (verb == "imageframes") {  // imageframes:MS, MS milliseconds of the main loop: how many frames it drew (an animation's)

@@ -1258,3 +1258,25 @@ def test_debugpy_itself(t):
     got = sub(r" \|  *~*\^\^*", "", got, 0)
     got = sub(r"(is not defined)\. Did you mean: 'None'\?", r"\1", got)
     check(t, "debugpy: uncaught on, an exception stopped at, the console", got, "exception uncaught ;; stopped (exception: KeyError); exception: KeyError: 'k' |   File \"@/dpy/raises.py\", line 2, in f |     return d[\"k\"] |   File \"@/dpy/raises.py\", line 5, in <module> |     f({}) | KeyError: 'k'; stack: f@2 <module>@5; vars: d={} special variables= ;; Debug console ;;   › total + 1 ;;   2 ;;   › nope ;;   NameError: name 'nope' is not defined ;; > › |")
+
+
+def test_fake_array_as_picture(t):
+    # "Show the array at the cursor as a picture", paused under debugpy (the
+    # stand-in as the project's Python starts it): the program saves it, by
+    # an evaluate of numpy's save in the frame chosen, and it opens in the
+    # inspector; a name it does not have: what Python said.
+    F = fake_setup(t)
+    t.write("fake/py/.venv/bin/python", '#!/bin/sh\nexec "%s"\n' % fakedap(t), 0o755)
+    t.write("fake/py/one.py", "img = make()\nprint(img)\nnope\n")
+    t.write("fake/data/blit/debugpy/1.8.22/debugpy/__init__.py", "")
+    os.makedirs(t.path("fake/data/blit/debugpy/1.8.22/debugpy/adapter"), exist_ok=True)
+    env = {"XDG_DATA_HOME": F + "/data"}
+    start = "workdir:%s/py;debug:program=%s/py/one.py;key:F5;debugwait:stopped;" % (F, F)
+    got = fake(t, start + "vim:2G7|;command:Show the array at the cursor as a picture;debugwait:answers;imagewait;frame;imagedump;tabsdump", F + "/py/one.py", env=env)
+    got = re.sub(r"blit-picture-[0-9]+-[0-9]+\.npy", "blit-picture.npy", " ;; ".join(l for l in got.split(" ;; ") if not l.startswith("blit: ")))
+    check(t, "the array saved by the program, in the inspector, named by it", re.sub(r" step .*? view ", " view ", re.sub(r" zoom \S+ middle \S+ at \S+", "", got)),
+          "blit-picture.npy: inspect ready npy <f4 (4, 5) 5x4x1 view grey   0 … 19   viridis ;; one.py | Picture: img")
+    save = [l for l in logged(t, "evaluate") if "np.save" in l]
+    t.check("asked in the frame chosen, as one expression", bool(save) and '"frameId":' in save[-1] and "(img))" in save[-1], True)
+    got = fake(t, start + "vim:3G0;command:Show the array at the cursor as a picture;messagewait:nope: NameError: name 'nope' is not defined", F + "/py/one.py", env=env)
+    t.check("a name it does not have: Python's last line, said", "messagewait:" in got, False)
