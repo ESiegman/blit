@@ -56,11 +56,13 @@ Vulkan driver (Mesa's RADV for AMD, ANV for Intel, NVIDIA's own), and
 fontconfig, which says which font is the system's monospace one and which
 fonts have the characters it lacks; and for pictures libpng,
 libjpeg-turbo, giflib and libwebp, linked in, and, loaded only when an SVG
-or a PDF is first shown (only their headers are needed to build), librsvg
-and poppler's GLib side (poppler-glib), which draw through cairo; on Arch:
+is first shown (only its headers are needed to build), librsvg, which
+draws through cairo; PDFs are read by poppler's programs (`pdfinfo`,
+`pdftoppm`, `pdftotext`, `pdftohtml`: poppler-utils, or `poppler` on
+Arch), run apart from blit; on Arch:
 `pacman -S gcc cmake ninja sdl3 freetype2 fontconfig vulkan-icd-loader
-vulkan-radeon libpng libjpeg-turbo giflib libwebp librsvg poppler-glib` (`vulkan-intel` for Intel; built
-without librsvg's or poppler's headers it has no SVG or no PDFs). Web
+vulkan-radeon libpng libjpeg-turbo giflib libwebp librsvg poppler` (`vulkan-intel` for Intel; built
+without librsvg's headers it has no SVG). Web
 pictures in the Markdown preview are fetched by `curl`.
 `vulkan-validation-layers` lets `--debug-gpu` check every Vulkan call.
 There is no app bundle; `blit` in a terminal and "Put the blit command on
@@ -5271,7 +5273,8 @@ middle of the view, of how many, and the zoom.
 
 A thread of its own reads the document and draws the pages as they come
 into view, at the size they are shown (macOS's own PDF drawing; on Linux
-poppler's, through cairo, loaded the first time a PDF is opened): a page
+poppler's `pdftoppm`, run for each, a file of blit's own holding the
+document for it while it is open): a page
 not drawn yet is white, and one drawn at another zoom stands in, stretched,
 until it is drawn again. A page is drawn whole up to 4096 pixels on a side;
 zoomed in further, the part of it on show is drawn again, sharp, over it.
@@ -5279,7 +5282,10 @@ Pages more than three away from the view are let go. A PDF whose file
 changes is read again (keeping the page) when blit comes back to the front.
 
 The same thread reads each page's text as it comes into view (PDFKit's,
-or poppler's):
+or on Linux `pdftotext`'s word boxes, each character a word's share of
+its box as wide as Helvetica has it, and its links from `pdftohtml`, which on Linux go to the top of
+their page, as its outline's entries do; a locked document's password is
+given to them on their command line):
 where each character and line is, and the links on it. What is chosen is
 washed in the theme's selection colour, a box a line; Cmd+C copies it
 (the thread puts it together, from pages on show or not). **Cmd+F** opens a
@@ -5297,6 +5303,65 @@ A PDF **locked with a password** asks for it in its tab (a dot a letter):
 Enter tries it on the reading thread, and the tab says so if it does not
 open it. The password is not written anywhere, said in any message, kept
 in the session, or kept in memory once tried (its bytes are wiped).
+
+### The document library
+
+Datasheets, reference manuals and errata kept as PDFs can be searched
+from blit, and opened where a name is. `docs.pdfs` in Settings names the
+folders (or files) they are in:
+
+```lua
+blit.opt.docs.pdfs = { "~/Documents/Datasheets", "docs/vendor" }
+```
+
+Each setting of it adds its folders (a project's `.blit/init.lua` to the
+user's own); a relative one is the working folder's. The PDFs in them
+(and in the folders inside, eight deep) are read in the background, page
+by page (PDFKit's text, or `pdftotext`'s, all of a document's pages in one run), into a full-text index in blit's
+cache, which is kept from one run to the next: a file is read again only
+when its size or time changes, and one no longer there is taken out. A
+locked one, or one that cannot be read, is left until it changes (the
+search's footer, which says what the library holds or is reading, names
+the last). Folders on another machine are not read.
+
+- **Search the document library…** lists the pages that have every word
+  typed (the last one as the start of a word, as it is being typed), the
+  best first, each with its document, its page and its words in their
+  place; with nothing typed, the documents. One chosen opens at its page,
+  with its longest word found there.
+- **`K` on a register's name** (capitals, digits and `_`, as datasheets
+  write them: `RCC_AHB1ENR`, `MODER`, `CR1`) opens the page that is its
+  section: of the pages that have it, those where it is in brackets or
+  after a `_` (the heading "… register (RCC_AHB1ENR)") first, then where it
+  is most. On `AHB1ENR` in `RCC->AHB1ENR` (or `RCC.AHB1ENR`), `RCC_AHB1ENR`
+  is tried first. The page opens in a split to the right (where the Docs
+  tab is, if there is one), the name found on it. A name the library does
+  not have goes on to the language server's hover as before.
+- **`DOCID#page=N` links** (or `DOCID#N`), in a comment or a Markdown
+  file, open that page of the document whose file's name is `DOCID`, or
+  starts with it and then `_`, `-`, `.` or a space (`RM0090#page=123` opens
+  page 123 of `RM0090_rev19.pdf`), in any case: `gx` on one, or a click on
+  one in the Markdown preview.
+
+**Find the pack for this chip…** brings a chip's books and SVD file from
+its CMSIS-Pack (the packs Arm's index lists, which chip makers publish
+their datasheets, reference manuals and register descriptions in). The
+chip is the board's of the run configuration the Run button runs (or the
+folder's first; see Debugging), else it is asked for. The index is
+fetched (and kept a day), and its packs are listed with the start of the
+chip's name typed (`STM32F4` for `STM32F407VGT6`). The one chosen: its
+description is fetched and the chip found in it (its device, or the
+variant whose name it fits, an `x` there standing for any character);
+then the pack, of which only that chip's books and SVD file are kept
+(the pack itself is not), and its books that are web addresses. They go
+into blit's cache, whose packs folder the document library reads with
+its own folders, and the SVD file becomes that configuration's
+`board.svd` in `.blit/run.json`. Nothing is fetched but on this command.
+`docs.packs` in Settings is another index's address (a mirror's):
+
+```lua
+blit.opt.docs.packs = "https://mirror.example/pack/index.pidx"
+```
 
 ## Tables
 
@@ -6050,7 +6115,7 @@ src/raster.*       the diagrams' rasterizer: exact-area anti-aliased fills, stro
 src/appmarkdown.cpp the Markdown preview's tab: drawn again as the file changes, following its cursor, links, pictures
 src/appimage.cpp   pictures: read on threads of their own and put on the GPU; an image file's tab (zoom, move)
 src/picture.h      image files and PDF pages read into pixels (C); src/picture_mac.m does it with macOS's ImageIO and CoreGraphics,
-                   src/picture_linux.cpp with libpng, libjpeg-turbo, giflib, libwebp, and librsvg and poppler loaded when first wanted
+                   src/picture_linux.cpp with libpng, libjpeg-turbo, giflib, libwebp, librsvg loaded when first wanted, and poppler's programs run apart
 src/apppdf.cpp     a PDF's tab: pages drawn on a thread of their own as they come into view, zoomed, scrolled
 src/agent/         the agent: what it and blit say to one another, the program, its build for Linux (Docker), the builds
 src/keymap.*    key mappings: Vim's key notation, the table of mappings, what keys typed so far add up to

@@ -289,6 +289,7 @@ struct App::Find {
     std::function<void(const std::string&)> chose;
     std::function<void(int)> chose_item;  // (a list of blit's own, kFindPick: which of the items)
     std::function<void(const std::string&)> typed_changed;  // (one whose rows come as it is typed: find_live_items)
+    bool as_given = false;  // (and its rows shown as they come, in their order: find_live_rows)
     std::function<void(const std::string&)> on_tab;  // (a line to type whose Tab completes it: find_on_tab)
     std::function<void(const std::string&)> chose_typed;  // (a list of blit's own that takes what is typed when no row has it: find_take_typed)
     std::string typed_asked;
@@ -951,6 +952,7 @@ void App::find_open(int mode, const std::string& typed) {
     f.chose = nullptr;  // (see find_choose)
     f.chose_item = nullptr;
     f.typed_changed = nullptr;
+    f.as_given = false;
     f.on_tab = nullptr;
     f.chose_typed = nullptr;
     f.moved = nullptr;
@@ -1233,6 +1235,17 @@ void App::find_choose_item(const std::string& prompt, std::vector<std::string> i
 void App::find_live_items(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) {
     find_choose_item(prompt, {}, std::move(chose));
     Find& f = *find_;
+    f.typed_changed = std::move(typed);
+    f.typed_asked = f.typed;
+    f.typed_changed(f.typed);
+}
+
+// The same, its rows (what typed gives find_set_items) shown as they come,
+// in their order: what is typed is a question, not a filter of them.
+void App::find_live_rows(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose) {
+    find_choose_item(prompt, {}, std::move(chose));
+    Find& f = *find_;
+    f.as_given = true;
     f.typed_changed = std::move(typed);
     f.typed_asked = f.typed;
     f.typed_changed(f.typed);
@@ -1534,6 +1547,11 @@ void App::find_query() {
             std::ranges::stable_partition(f.entries, [&](const Find::Entry& e) { return (f.item_ids[e.index] & 0xC0000000u) == kMappingItem; });
             if (!f.entries.empty() || f.chord_query) return;
         }
+        if (f.as_given) {
+            for (u32 i = 0; i < f.items.size(); ++i) f.entries.push_back({f.items[i], false, Find::Entry::kPlain, 0, i});
+            Find::tried(*this);
+            return;
+        }
         const std::vector<FuzzyTerm> terms = fuzzy_terms(f.typed);
         for (u32 i = 0; i < f.items.size(); ++i) {
             int score = 0;
@@ -1558,6 +1576,7 @@ void App::find_query() {
         if (f.typed_changed && f.typed != f.typed_asked) {  // (rows that come from elsewhere: asked for again)
             f.typed_asked = f.typed;
             f.typed_changed(f.typed);
+            f.entries.clear();  // (rows given at once, find_set_items's, are listed below as any are)
         }
         const std::vector<FuzzyTerm> terms = fuzzy_terms(f.typed);
         for (u32 i = 0; i < f.items.size(); ++i) {

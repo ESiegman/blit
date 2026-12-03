@@ -196,6 +196,8 @@ struct Config {
     // [git]
     bool debug_inline_values = true;  // while stopped, the values of the variables a line names after its end
     std::vector<std::string> docs_hosts;
+    std::string docs_packs;  // the index of CMSIS-Packs (apppacks.cpp): empty, Arm's (www.keil.com/pack/index.pidx)
+    std::vector<std::string> docs_pdfs;  // the document library's folders (doclib.hpp): each setting's added (a relative one the working folder's)
     std::vector<std::string> docs_sphinx;
     std::string docs_devdocs;  // where DevDocs is (its docs.json and its sets' files under it); empty: DevDocs' own  // "package=base address" of Sphinx documentation with an objects.inv (more than the built-in ones)  // more hosts whose pages open in the Docs tab (appdocs.cpp has the built-in ones)
     bool python_plots = true;         // what Python processes blit starts show, in the Plots tab (appplots.cpp)

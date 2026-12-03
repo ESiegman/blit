@@ -23,7 +23,12 @@ import shutil
 import math
 import struct
 import subprocess
+import sys
 import zlib
+
+# Where text.pdf's outline entry "Its last line" goes: 92 points down its page,
+# or on Linux its page's top (pdftohtml, which reads it there, says no more).
+LAST = "894" if sys.platform == "darwin" else "802"
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
@@ -312,7 +317,7 @@ def test_pdf_text(t):
     t.check(
         "its outline, in a box at the side, an entry clicked",
         re.sub(r", drawn [0-9+]*(,[0-9][0-9+]*)*", "", got),
-        "The first page (page 1) ;; Page two (page 2) ;;   Its last line (page 2) ;;  ;; +>The first page (page 1) ;; Page two (page 2) ;;   Its last line (page 2) ;;  ;; text.pdf: ready, 2 pages, page 2, zoom 65%, top 802 ;; text.pdf: ready, 2 pages, page 2, zoom 65%, top 894 ;; text.pdf: ready, 2 pages, page 2, zoom 95%, top 894",
+        "The first page (page 1) ;; Page two (page 2) ;;   Its last line (page 2) ;;  ;; +>The first page (page 1) ;; Page two (page 2) ;;   Its last line (page 2) ;;  ;; text.pdf: ready, 2 pages, page 2, zoom 65%, top 802 ;; text.pdf: ready, 2 pages, page 2, zoom 65%, top LAST ;; text.pdf: ready, 2 pages, page 2, zoom 95%, top LAST".replace("LAST", LAST),
     )
 
 
@@ -328,7 +333,7 @@ def test_pdf_going_about(t):
     t.check("`:` asks for a page; 2: there; Ctrl-O back, Ctrl-I forward", got, "input [] 0 : ;; page 2, zoom 95%, top 802 ;; page 1, zoom 95%, top 0 ;; page 2, zoom 95%, top 802")
     got = tidy(run(t, "1200x900", "frame;pdfwait;frame;pdfwait;key:o;frame;pdfoutline;key:j;key:j;frame;pdfoutline;key:Return;frame;pdfwait;pdfdump;key:ctrl+o;frame;pdfdump;key:Escape;frame;pdfoutline", tp))
     t.check("the outline from the keyboard: j j, Enter there, Ctrl-O back; Esc puts it away", got,
-            "+>The first page (page 1) ;; Page two (page 2) ;;   Its last line (page 2) ;;  ;; +The first page (page 1) ;; Page two (page 2) ;; >  Its last line (page 2) ;;  ;; page 2, zoom 65%, top 894 ;; page 1, zoom 65%, top 0 ;; The first page (page 1) ;; Page two (page 2) ;;   Its last line (page 2) ;; ")
+            "+>The first page (page 1) ;; Page two (page 2) ;;   Its last line (page 2) ;;  ;; +The first page (page 1) ;; Page two (page 2) ;; >  Its last line (page 2) ;;  ;; page 2, zoom 65%, top LAST ;; page 1, zoom 65%, top 0 ;; The first page (page 1) ;; Page two (page 2) ;;   Its last line (page 2) ;; ".replace("LAST", LAST))
 
 
 def test_locked(t):

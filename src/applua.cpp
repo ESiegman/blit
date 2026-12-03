@@ -489,6 +489,7 @@ void App::script_start() {
     s.starting = false;
     if (!script_settings_.empty() || !project_settings_.empty()) cfg_ = make_config(all_settings());  // (all of them as one: see make_config())
     Remote::set_agent_times(cfg_.agent_idle * 60, cfg_.agent_keep * 3600);  // (before the first connection: it says them in its hello)
+    library_sync();
 }
 
 // Once the window is up: the first file was read, and blit has started.
@@ -524,6 +525,7 @@ void App::script_started(bool fresh) {
 
 void App::script_dir(const std::string& dir) {
     project_script(dir);
+    library_sync();  // (its relative folders are the working folder's)
     script_event(kEvDirChanged, pane_->doc->id, {}, dir);
 }
 

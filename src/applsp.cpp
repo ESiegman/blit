@@ -2474,6 +2474,7 @@ void App::link_unlinked(u64 offset, std::string word, bool click) {
                           std::all_of(word.begin(), word.begin() + static_cast<std::ptrdiff_t>(scheme), [](char c) { return std::isalnum(static_cast<u8>(c)) || c == '+' || c == '-' || c == '.'; })) ||
                          word.starts_with("mailto:") || word.starts_with("www.");
     if (!address) {
+        if (library_link(word)) return;  // (RM0090#page=12: the document library's)
         open_named(word);
         return;
     }
