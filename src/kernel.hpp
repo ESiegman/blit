@@ -48,9 +48,10 @@ public:
     // is as that machine names it (with none, it is chosen there), and the
     // helper is started on the reader's thread: cells asked for meanwhile
     // are sent once it has started.
-    // (`exports`: a shell's export lines run before it: the project's environment, projenv.hpp.)
+    // (`exports`: a shell's export lines run before it: the project's environment, projenv.hpp.
+    // `wrap`: words the Python is run under, blit.opt.python.kernel_wrap: srun, apptainer exec IMG.)
     bool start(const std::string& python, const std::string& dir, const std::string& notebook_dir, std::function<void()> notify, std::string* err,
-               const std::string& exports = {});
+               const std::string& exports = {}, const std::vector<std::string>& wrap = {});
     // A cell's code run, once those before it have (blit's name for it: `cell`).
     void run(u64 cell, std::string_view code, u32 columns = 0);
     // An expression's value, once the cells before it have run, written as a

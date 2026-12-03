@@ -312,7 +312,7 @@ target_link_libraries(blit_archive PUBLIC blit_openexr ZLIB::ZLIB)
 # src/agent/build.sh builds (GCC 16 in a container) and which are kept with
 # the sources.
 if(NOT WIN32)
-  add_executable(blit-agent src/agent/blit-agent.cpp src/finder.cpp src/fuzzy.cpp src/pty.cpp src/usb.cpp src/serial.cpp src/pump.cpp)
+  add_executable(blit-agent src/agent/blit-agent.cpp src/finder.cpp src/fuzzy.cpp src/pty.cpp src/usb.cpp src/serial.cpp src/pump.cpp src/sample.cpp src/table.cpp src/regex.cpp src/buffer.cpp)
   target_include_directories(blit-agent PRIVATE src)
   target_link_libraries(blit-agent PRIVATE Threads::Threads blit_sqlite)  # (kQuery: another machine's databases asked there)
   # (USB devices, for the probe picker: src/usb.cpp reads them through IOKit.)
@@ -326,7 +326,7 @@ if(NOT WIN32)
     target_compile_options(blit-agent PRIVATE -mcpu=apple-m1)
   endif()
   blit_static_runtime(blit-agent)
-  target_sources(blit_core PRIVATE src/remote.cpp src/remotewatch.cpp src/profile.cpp)
+  target_sources(blit_core PRIVATE src/remote.cpp src/remotewatch.cpp src/sample.cpp src/profile.cpp)
   target_sources(blit_core PRIVATE src/term.cpp src/pty.cpp src/history.cpp)
   # (A terminal's pictures may come zlib compressed: kitty's graphics protocol.)
   find_package(ZLIB REQUIRED)
@@ -334,7 +334,7 @@ if(NOT WIN32)
   add_dependencies(blit_core blit-agent)
   set_property(SOURCE src/remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_HERE="${CMAKE_BINARY_DIR}/blit-agent")
   set_source_files_properties(src/remote.cpp PROPERTIES OBJECT_DEPENDS
-    "${CMAKE_BINARY_DIR}/blit-agent;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-x86_64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-aarch64")
+    "${CMAKE_BINARY_DIR}/blit-agent;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-x86_64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-aarch64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-armv7;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-riscv64")
   # The allocation sampler a profile of allocations puts into the program
   # (src/alloc): a shared library built here, which blit carries
   # (profile.cpp embeds it, and writes it out when it is wanted).
@@ -403,7 +403,7 @@ target_link_libraries(blit_lsp PUBLIC blit_core)
 
 # The editor. Shaders are compiled offline by shaders/build.sh and the results
 # are checked in under shaders/gen, so this needs no shader tools.
-add_executable(blit src/main.cpp src/app.cpp src/applsp.cpp src/apppanel.cpp src/apptabs.cpp src/appsplit.cpp src/appgit.cpp src/apparchive.cpp src/gitpanel.cpp src/appvim.cpp src/appshape.cpp src/appedit.cpp src/apptest.cpp src/folds.cpp src/snippet.cpp src/appsnippet.cpp src/appfx.cpp src/appfind.cpp src/appstatus.cpp src/appstart.cpp src/appsession.cpp src/appremote.cpp src/remotefiles.cpp src/appprofile.cpp src/appterm.cpp src/termtabs.cpp src/apppython.cpp src/appcommands.cpp src/appdebug.cpp src/debugger.cpp src/svd.cpp src/xmltree.cpp src/appbuild.cpp src/builds.cpp src/appmarkdown.cpp src/appdocs.cpp src/applibrary.cpp src/apppacks.cpp src/packs.cpp src/appplots.cpp src/projenv.cpp src/appcmake.cpp src/cmakeproj.cpp src/editorconfig.cpp src/appeditorconfig.cpp src/vscode.cpp src/trust.cpp src/htmldoc.cpp src/appdevdocs.cpp src/appasm.cpp src/asm.cpp src/appnotebook.cpp src/notebook.cpp src/nbview.cpp src/kernel.cpp src/texdata.cpp src/inspect.cpp src/doclib.cpp src/apppeek.cpp src/apphistory.cpp src/wrap.cpp src/appwrap.cpp src/apppr.cpp src/appissues.cpp src/appci.cpp src/appfocus.cpp src/appsettings.cpp src/appupdate.cpp src/appcontainer.cpp src/watch.cpp src/appminimap.cpp src/appspell.cpp src/spell.cpp src/appimage.cpp src/imagetabs.cpp src/picturestore.cpp src/apppdf.cpp src/pdftabs.cpp src/apptable.cpp src/appbenchres.cpp src/benchres.cpp src/appreport.cpp src/report.cpp src/tabletabs.cpp src/table.cpp src/sql.cpp src/compute.cpp src/memchart.cpp src/profread.cpp src/appinstance.cpp src/instance.cpp src/loginpath.cpp src/look.cpp src/build.cpp src/engine.cpp src/filelist.cpp src/apphdl.cpp src/apphdlwave.cpp src/appschematic.cpp src/hdlindex.cpp src/netlist.cpp src/schematic.cpp src/fsm.cpp src/install.cpp src/appinstall.cpp src/tests.cpp src/fsio.cpp src/project.cpp src/libraries.cpp src/markdown.cpp src/dap.cpp src/applua.cpp src/luaapi.cpp src/git.cpp src/tree.cpp src/render.cpp src/raster.cpp src/diagram.cpp src/chart.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp)
+add_executable(blit src/main.cpp src/app.cpp src/applsp.cpp src/apppanel.cpp src/apptabs.cpp src/appsplit.cpp src/appgit.cpp src/apparchive.cpp src/gitpanel.cpp src/appvim.cpp src/appshape.cpp src/appedit.cpp src/apptest.cpp src/folds.cpp src/snippet.cpp src/appsnippet.cpp src/appfx.cpp src/appfind.cpp src/appstatus.cpp src/appstart.cpp src/appsession.cpp src/appremote.cpp src/remotefiles.cpp src/appprofile.cpp src/appterm.cpp src/termtabs.cpp src/apppython.cpp src/appcommands.cpp src/appdebug.cpp src/debugger.cpp src/svd.cpp src/xmltree.cpp src/appbuild.cpp src/builds.cpp src/appmarkdown.cpp src/appdocs.cpp src/applibrary.cpp src/apppacks.cpp src/packs.cpp src/appplots.cpp src/projenv.cpp src/appcmake.cpp src/cmakeproj.cpp src/editorconfig.cpp src/appeditorconfig.cpp src/vscode.cpp src/trust.cpp src/htmldoc.cpp src/appdevdocs.cpp src/appasm.cpp src/asm.cpp src/appnotebook.cpp src/notebook.cpp src/nbview.cpp src/kernel.cpp src/texdata.cpp src/inspect.cpp src/doclib.cpp src/apppeek.cpp src/apphistory.cpp src/wrap.cpp src/appwrap.cpp src/apppr.cpp src/appissues.cpp src/appci.cpp src/appfocus.cpp src/appsettings.cpp src/appupdate.cpp src/appcontainer.cpp src/watch.cpp src/appminimap.cpp src/appspell.cpp src/spell.cpp src/appimage.cpp src/imagetabs.cpp src/picturestore.cpp src/apppdf.cpp src/pdftabs.cpp src/apptable.cpp src/appbenchres.cpp src/benchres.cpp src/appreport.cpp src/report.cpp src/tabletabs.cpp src/table.cpp src/remotetable.cpp src/slurm.cpp src/appslurm.cpp src/sql.cpp src/compute.cpp src/memchart.cpp src/profread.cpp src/appinstance.cpp src/instance.cpp src/loginpath.cpp src/look.cpp src/build.cpp src/engine.cpp src/filelist.cpp src/apphdl.cpp src/apphdlwave.cpp src/appschematic.cpp src/hdlindex.cpp src/netlist.cpp src/schematic.cpp src/fsm.cpp src/install.cpp src/appinstall.cpp src/tests.cpp src/fsio.cpp src/project.cpp src/libraries.cpp src/markdown.cpp src/dap.cpp src/applua.cpp src/luaapi.cpp src/git.cpp src/tree.cpp src/render.cpp src/raster.cpp src/diagram.cpp src/chart.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp)
 # The Vulkan spec's statements of the validation layers' VUIDs.
 target_sources(blit PRIVATE src/appvalidusage.cpp)
 # The system's notifications (a task that ended behind another window).

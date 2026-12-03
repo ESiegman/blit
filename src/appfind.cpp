@@ -467,7 +467,9 @@ struct App::Find {
     };
     std::string dir, leaf, listed;
     std::vector<Entry> listing, entries;
-    u64 save_doc = 0;  // kFindSave: the document a name is wanted for
+    u64 save_doc = 0;       // kFindSave: the document a name is wanted for
+    std::string copy_from;  // kFindSave: or the file a copy of is to be saved (on another machine, or this one from one)
+    bool copy_here = false;  // (that copy on this machine: what is typed is this machine's path)
 
     // A script's picker (kFindPick) or line to type (kFindInput): what it
     // offers, and the word that says what it is for.
@@ -1309,6 +1311,12 @@ void App::find_toggle(bool regex) {
 void App::find_create() { find_ = std::make_shared<Find>(); }
 
 void App::find_save_for(u64 doc) { find_->save_doc = doc; }
+void App::find_copy_for(const std::string& from, bool here) {
+    find_->copy_from = from;
+    find_->copy_here = here;
+    find_->listed.clear();
+    find_query();  // (listed again: what is typed is this machine's path, or the other's)
+}
 
 bool App::find_is_open() const { return find_open_; }
 
@@ -1336,6 +1344,8 @@ void App::find_open(int mode, const std::string& typed) {
     f.on_side = nullptr;
     f.question.clear();
     f.swatch.clear();
+    f.copy_from.clear();
+    f.copy_here = false;
     if (auto back = std::exchange(f.cancelled, nullptr)) back();  // (what a list tried out is put back)
     if (mode != kFindNames && mode != kFindText) f.into_pane = 0;  // (Tab between those two keeps it)
     if (find_open_ && f.mode == kFindAsk && mode != kFindAsk) {  // (ssh's question waits, and comes back when this box shuts)
@@ -2002,7 +2012,8 @@ void App::find_query() {
         return;
     }
     const std::string* root = panel_root();
-    const std::string full = in_full(f.typed, root ? *root : default_workdir());
+    // (A copy saved on this machine of one on another: its paths are this machine's.)
+    const std::string full = in_full(f.typed, f.copy_here ? home_dir() : root ? *root : default_workdir());
     const size_t slash = full.rfind('/');
     f.dir = full.substr(0, slash + 1);
     f.leaf = full.substr(slash + 1);
@@ -2335,7 +2346,9 @@ void App::find_accept() {
             if (!SDL_ShowMessageBox(&box, &hit) || hit != 1) return;
         }
         const u64 doc = f.save_doc;
+        const std::string from = f.copy_from;
         find_close(true);
+        if (!from.empty()) return copy_file(from, path);
         save_named(path, doc);
     }
 }
@@ -3179,11 +3192,11 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         if (f.pv_rows) {
             const u32 r0 = f.pv_beside ? fields : fields + f.list_rows + 1, c0 = f.pv_beside ? lc + 3 : 0;
             const u32 width = cols > c0 ? cols - c0 : 0;
-            const char* bar = f.pv_beside ? (font.can_draw(0x2502) ? "\xE2\x94\x82" : "|") : (font.can_draw(0x2500) ? "\xE2\x94\x80" : "-");
+            const char* rule = f.pv_beside ? (font.can_draw(0x2502) ? "\xE2\x94\x82" : "|") : (font.can_draw(0x2500) ? "\xE2\x94\x80" : "-");
             if (f.pv_beside)
-                for (u32 r = 0; r < f.pv_rows; ++r) put(box, font, r0 + r, lc + 1, bar, ink::kMuted);
+                for (u32 r = 0; r < f.pv_rows; ++r) put(box, font, r0 + r, lc + 1, rule, ink::kMuted);
             else
-                for (u32 c = 0; c < cols; ++c) put(box, font, r0 - 1, c, bar, ink::kMuted);
+                for (u32 k = 0; k < cols; ++k) put(box, font, r0 - 1, k, rule, ink::kMuted);
             const std::shared_ptr<const FindPreview::Got>& g = f.pv;
             const bool current = g && !f.pv_path.empty() && g->path == f.pv_path && g->line == f.pv_line;
             if (!f.pv_note.empty() || (current && !g->note.empty())) {
@@ -3197,28 +3210,28 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                     const u32 row = r0 + r;
                     const std::string num = std::to_string(no + 1);
                     put(box, font, row, c0 + digits - static_cast<u32>(num.size()), num, ink::kMuted);
-                    const std::string_view text = g->lines[r];
+                    const std::string_view shown = g->lines[r];
                     const std::vector<u8>* styles = g->coloured && r < g->styles.size() ? &g->styles[r] : nullptr;
-                    const u8* p = reinterpret_cast<const u8*>(text.data());
+                    const u8* p = reinterpret_cast<const u8*>(shown.data());
                     const u32 room_left = width - code;
                     u32 col = 0;
-                    for (size_t i = 0; i < text.size() && col < room_left;) {
-                        if (text[i] == '\t') {
+                    for (size_t i = 0; i < shown.size() && col < room_left;) {
+                        if (shown[i] == '\t') {
                             col = std::min((col / kPreviewTab + 1) * kPreviewTab, room_left);
                             ++i;
                             continue;
                         }
-                        const Decoded d = decode_utf8(p + i, text.size() - i);
+                        const Decoded d = decode_utf8(p + i, shown.size() - i);
                         const u32 wide = cp_width(d.cp);
                         if (col + std::max<u32>(wide, 1) > room_left && wide) break;
                         u32 in = 0;
                         if (styles && i < styles->size() && (*styles)[i] < f.pv_ink.size()) in = f.pv_ink[(*styles)[i]];
-                        put(box, font, row, c0 + code + col, text.substr(i, std::max<u32>(d.len, 1)), Ink{in, 0});
+                        put(box, font, row, c0 + code + col, shown.substr(i, std::max<u32>(d.len, 1)), Ink{in, 0});
                         col += wide;
                         i += std::max<u32>(d.len, 1);
                     }
                     if (g->line >= 0 && no == static_cast<u64>(g->line))  // (the line found, lit as a row under the mouse is)
-                        for (u32 c = c0; c < cols; ++c) box.cells[static_cast<size_t>(row) * cols + c] |= kCellHover;
+                        for (u32 k = c0; k < cols; ++k) box.cells[static_cast<size_t>(row) * cols + k] |= kCellHover;
                 }
             }
         }

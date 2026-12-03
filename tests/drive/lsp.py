@@ -165,7 +165,8 @@ def test_the_projects_environment(t):
     fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
     t.write("proj/.blit/env", 'export BLIT_PROJ_VAR=from-env\nexport PATH="$PWD/tools:$PATH"\n')
     t.write("proj/tools/projlsp", '#!/bin/sh\nexec "%s" --name c "$@"\n' % fake, 0o755)
-    t.write("proj/.blit/run.json", '{ "configurations": [ { "name": "show", "program": "/bin/echo", "args": ["$BLIT_PROJ_VAR", "${BLIT_PROJ_VAR}x", "$NOT_SET_HERE"] } ] }\n')
+    t.write("proj/.blit/run.json", '{ "configurations": [ { "name": "show", "program": "/bin/echo", "args": ["$BLIT_PROJ_VAR", "${BLIT_PROJ_VAR}x", "$NOT_SET_HERE"] },'
+            ' { "name": "shell", "program": "/bin/sh", "args": ["-c", "echo got $$BLIT_PROJ_VAR"] } ] }\n')
     t.write("projenv.lua", BASE + 'blit.opt.lsp.servers.projc = { command = { "projlsp" }, languages = { "cpp" }, roots = { ".root" } }\nblit.opt.lsp.servers.clangd = { enabled = false }\n')
     env = {"BLIT_INIT": t.path("projenv.lua"), "SHELL": "/bin/sh", "BLIT_PROGRAM_DIRS": ""}
     out = [l for l in t.once("workdir:%s;projenvdump:%s" % (P, P), P + "/a.cpp", size="1400x800", env=env) if not l.startswith("blit: ")]
@@ -176,6 +177,8 @@ def test_the_projects_environment(t):
     t.check("a server only on the project's PATH: found there, and started", out[-1] if out else "", "projc proj 1 | a.cpp+ | front followed 3")
     out = [l for l in t.once("workdir:%s;buildsettle;projenvdump:%s;buildrun:show;buildwait;builddump:text" % (P, P), P + "/a.cpp", size="1400x800", env=env) if not l.startswith("blit: ")]
     t.check("run.json's $NAME and ${NAME}: the project's; one not set, left as written", (out[-1] if out else "").strip("|").split("|")[0], "from-env from-envx $NOT_SET_HERE")
+    out = [l for l in t.once("workdir:%s;buildsettle;projenvdump:%s;buildrun:shell;buildwait;builddump:text" % (P, P), P + "/a.cpp", size="1400x800", env=env) if not l.startswith("blit: ")]
+    t.check("what a terminal runs has the project's variables (its shell's $NAME, not run.json's)", (out[-1] if out else "").strip("|").split("|")[0], "got from-env")
 
 
 def test_servers_beside(t):

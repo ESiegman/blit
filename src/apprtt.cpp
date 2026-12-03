@@ -403,14 +403,14 @@ void App::rtt_far(const BuildTask& c, const std::string& elf, const std::string&
         else f.why = "Cannot read " + there + " on " + host + " for the board's RTT: " + why;
         // Its streams: its files in the agent's cache there.
         const std::shared_ptr<Remote> r = remote_for(elf, &there, kRemoteWaitMs);
-        const std::string home = r ? r->home() : std::string();
+        const std::string home = r ? r->cache() : std::string();  // (blit's folder there)
         RttElf re;
         if (!f.local.empty())
             if (const auto e = Elf::read_file(f.local, &why)) re = rtt_elf(*e);
         std::string files, file_name;
         for (const char ch : name) file_name += (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ? ch : '-';
         if (!home.empty()) {
-            files = home + "/.cache/blit/rtt";
+            files = home + "/rtt";
             if (!fs_mkdirs(remote_path(host, files), &why)) f.streams.notes.push_back("Cannot make " + files + " on " + host + ": " + why);
             files += "/" + std::to_string(::getpid()) + "-" + file_name;
         }

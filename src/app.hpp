@@ -146,7 +146,14 @@ class Value;
 // A dev container, as its devcontainer.json says it is made (appcontainer.cpp).
 struct ContainerPlan {
     std::string root, name, image, dockerfile, context, workspace, mount;
-    std::vector<std::string> run_args, env, post;
+    std::string host, there;  // the folder's machine ("": this one) and its path there
+    std::vector<std::string> run_args, env, mounts;
+    std::string user, remote_user;                // containerUser (docker run -u), remoteUser (docker exec -u)
+    std::vector<std::string> remote_env, ports;   // remoteEnv, forwardPorts
+    bool override_command = true;                 // (false: the image's own command runs)
+    using Commands = std::vector<std::vector<std::string>>;  // (one of devcontainer.json's commands: a string, a list, or an object of either)
+    Commands initialize, on_create, update_content, post_create, post_start, post_attach;
+    std::vector<std::string> ignored;             // keys blit takes no notice of
 };
 
 // What a new init.lua starts as: every setting, commented out (init.example.lua).
@@ -787,6 +794,7 @@ private:
     std::string find_preview_dump();  // (tests) the preview: where, its file and first lines, whether coloured
     void find_settle(bool listing = false, u64 limit_ms = 10'000);
     void find_save_for(u64 doc);  // the document the name being asked for is for
+    void find_copy_for(const std::string& from, bool here);  // (or the file a copy of it is for)
     // The box as a picker for a script (input: a line to type, no list).
     void find_pick(std::vector<std::string> items, const std::string& prompt, bool input, const std::string& typed);
     void find_drop_script();  // a script's picker that is open shuts
@@ -1221,6 +1229,34 @@ private:
     void remote_opened(Pane& p, Doc& d, bool fresh);
     void remote_reconnect();
     void remote_log();
+    void remote_settings();  // the agent's times and the host table, from the settings, for the connections
+    // A copy of a file saved on another machine, or on this one from another
+    // ("Save a copy on…"): read and written on a thread of its own, and said.
+    // Batch jobs (appslurm.cpp): submitted, watched, and shown in the Build tab.
+    struct JobsUi;
+    std::shared_ptr<JobsUi> jobs_;
+    void jobs_start();
+    void job_submit();
+    void jobs_sync();
+    bool jobs_busy();
+    std::vector<Builds::Host::Job> jobs_rows();
+    std::string jobs_word();
+    std::string jobs_dump();
+    void job_follow(size_t i);
+    void job_cancel(size_t i);
+    void copy_pick(bool here);
+    void copy_file(const std::string& from, const std::string& to);
+    void copy_sync();
+    std::mutex copy_mu_;
+    std::vector<std::pair<std::string, int>> copy_said_;  // (copy_mu_) what each copy that ended has to say, and how loudly
+    std::atomic<int> copies_{0};                          // copies on their way
+    std::vector<std::jthread> copy_threads_;              // (stopped and joined as blit goes)
+    // A program run on a machine (host "": this one), what it said given to
+    // `done` on the main thread: a dev container's docker on another machine.
+    void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done);
+    std::mutex later_mu_;
+    std::vector<std::function<void()>> later_;           // (later_mu_) for the main thread (remote_sync)
+    std::vector<std::shared_ptr<class Engine>> host_runs_;  // (main thread) host_run's, until they end
     std::string remote_log_text() const;
     // Quitting, with programs kept working on other machines: whether they
     // are kept running or ended, asked (false: quitting is called off).
@@ -1533,6 +1569,8 @@ private:
     void forward_open(const std::string& host, const std::string& typed);
     void forward_stop_pick();
     void forward_sync();
+    void forward_rows();          // the picker's rows for what is typed
+    bool forward_settled() const;  // (the tests: each -R port listening there, or failed)
     std::string forward_dump();  // (the tests: each port reached, and its connections now)
     // A board's RTT channels and semihosting output as tabs (apprtt.cpp,
     // rtt.hpp): planned for its preset, served with its debug session (the
@@ -2476,6 +2514,7 @@ private:
     // (appinstance.cpp).
     void instance_start();
     void instance_stop();
+    void instance_remote_edits();
     void instance_take();         // (user event 21) the files handed over are opened
     void instance_check_waits();  // the askers whose tabs have all closed are told
     bool open_place(const OpenAsk& f);  // a file (at a line), or a folder to work in

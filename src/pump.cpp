@@ -16,6 +16,7 @@
 #include <cstring>
 #include <deque>
 #include <initializer_list>
+#include <map>
 #include <vector>
 
 namespace blit {
@@ -568,16 +569,276 @@ int pump_serial(int argc, char** argv) {
     return p.run();
 }
 
-int pump_connect(const char* target) {
-    const std::string t = target;
-    std::string host, port;
+namespace {
+
+bool split_target(const std::string& t, std::string* host, std::string* port) {
+    host->clear(), port->clear();
     if (t.starts_with('[')) {  // ([::1]:3333)
         const size_t close = t.find("]:");
-        if (close != std::string::npos) host = t.substr(1, close - 1), port = t.substr(close + 2);
+        if (close != std::string::npos) *host = t.substr(1, close - 1), *port = t.substr(close + 2);
     } else if (const size_t colon = t.rfind(':'); colon != std::string::npos) {
-        host = t.substr(0, colon), port = t.substr(colon + 1);
+        *host = t.substr(0, colon), *port = t.substr(colon + 1);
     }
-    if (host.empty() || port.empty()) {
+    return !host->empty() && !port->empty();
+}
+
+bool write_whole(int fd, const char* p, size_t n) {
+    while (n > 0) {
+        const ssize_t k = ::write(fd, p, n);
+        if (k < 0 && errno == EINTR) continue;
+        if (k < 0 && errno == EAGAIN) {
+            pollfd w{fd, POLLOUT, 0};
+            ::poll(&w, 1, 1000);
+            continue;
+        }
+        if (k <= 0) return false;
+        p += k, n -= static_cast<size_t>(k);
+    }
+    return true;
+}
+
+void put32(std::string& s, u32 v) {
+    for (int i = 0; i < 4; ++i) s.push_back(static_cast<char>((v >> (8 * i)) & 0xFF));
+}
+u32 get32(const char* p) {
+    u32 v = 0;
+    for (int i = 0; i < 4; ++i) v |= static_cast<u32>(static_cast<unsigned char>(p[i])) << (8 * i);
+    return v;
+}
+
+}  // namespace
+
+int pump_listen(bool v6, u16 port) {
+    const int fd = ::socket(v6 ? AF_INET6 : AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    ::fcntl(fd, F_SETFD, FD_CLOEXEC);
+    const int one = 1;
+    ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    int ok;
+    if (v6) {
+        ::setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &one, sizeof one);
+        sockaddr_in6 a{};
+        a.sin6_family = AF_INET6;
+        a.sin6_addr = in6addr_loopback;
+        a.sin6_port = htons(port);
+        ok = ::bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a);
+    } else {
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        a.sin_port = htons(port);
+        ok = ::bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a);
+    }
+    if (ok != 0 || ::listen(fd, 16) != 0) {
+        const int e = errno;
+        ::close(fd);
+        errno = e;
+        return -1;
+    }
+    ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
+    return fd;
+}
+
+u16 pump_port_of(int fd) {
+    sockaddr_storage a{};
+    socklen_t len = sizeof a;
+    if (::getsockname(fd, reinterpret_cast<sockaddr*>(&a), &len) != 0) return 0;
+    if (a.ss_family == AF_INET6) return ntohs(reinterpret_cast<sockaddr_in6*>(&a)->sin6_port);
+    return ntohs(reinterpret_cast<sockaddr_in*>(&a)->sin_port);
+}
+
+int pump_dial(const std::string& target, std::string* why) {
+    std::string host, port;
+    if (!split_target(target, &host, &port)) {
+        *why = "Not HOST:PORT: " + target;
+        return -1;
+    }
+    const int s = connect_to(host, port, why);
+    if (s < 0) return -1;
+    const int one = 1;
+    ::setsockopt(s, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+    return s;
+}
+
+void pump_mux(int in, int out, const std::vector<int>& listen, const std::function<int(u32)>& open, const std::function<bool()>& stop) {
+    struct Conn {
+        int fd = -1;
+        std::string to;         // for its socket, not yet taken
+        bool ended = false;     // the other side's sending has ended: shut once `to` is written
+        bool shut = false;      // (and it has been)
+        bool read_end = false;  // its socket's end read (said)
+    };
+    constexpr size_t kMost = 64u << 20;  // a connection's bytes waiting for its socket, at most
+    std::map<u32, Conn> conns;
+    u32 next = 1;
+    std::string got;  // from `in`, not yet a whole frame
+    auto send = [&](u8 kind, u32 id, const char* p = nullptr, size_t n = 0) {
+        std::string f;
+        f.push_back(static_cast<char>(kind));
+        put32(f, id);
+        put32(f, static_cast<u32>(n));
+        if (n) f.append(p, n);
+        return write_whole(out, f.data(), f.size());
+    };
+    auto gone = [&](u32 id) {
+        if (auto it = conns.find(id); it != conns.end()) {
+            ::close(it->second.fd);
+            conns.erase(it);
+        }
+    };
+    auto add = [&](u32 id, int fd) {
+        ::fcntl(fd, F_SETFD, FD_CLOEXEC);
+        ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
+#if defined(SO_NOSIGPIPE)
+        const int one = 1;
+        ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#endif
+        conns[id].fd = fd;
+    };
+    std::vector<char> buf(64 * 1024);
+    bool live = true;
+    while (live && !(stop && stop())) {
+        std::vector<pollfd> p;
+        p.push_back({in, POLLIN, 0});
+        for (const int l : listen) p.push_back({l, POLLIN, 0});
+        std::vector<u32> ids;
+        for (auto& [id, c] : conns) {
+            short ev = 0;
+            if (!c.read_end) ev |= POLLIN;
+            if (!c.to.empty()) ev |= POLLOUT;
+            p.push_back({c.fd, ev, 0});
+            ids.push_back(id);
+        }
+        if (::poll(p.data(), static_cast<nfds_t>(p.size()), 200) <= 0) continue;
+        // What the other side sent.
+        if (p[0].revents & (POLLIN | POLLHUP | POLLERR)) {
+            const ssize_t k = ::read(in, buf.data(), buf.size());
+            if (k <= 0 && !(k < 0 && (errno == EINTR || errno == EAGAIN))) {
+                live = false;
+            } else if (k > 0) {
+                got.append(buf.data(), static_cast<size_t>(k));
+                size_t at = 0;
+                while (got.size() - at >= 9) {
+                    const u32 n = get32(got.data() + at + 5);
+                    if (got.size() - at < 9 + static_cast<size_t>(n)) break;
+                    const u8 kind = static_cast<u8>(got[at]);
+                    const u32 id = get32(got.data() + at + 1);
+                    const char* data = got.data() + at + 9;
+                    at += 9 + n;
+                    if (kind == kMuxOpen && open) {
+                        const int fd = open(id);
+                        if (fd < 0) live = send(kMuxGone, id) && live;
+                        else add(id, fd);
+                        continue;
+                    }
+                    auto it = conns.find(id);
+                    if (it == conns.end()) continue;  // (one gone here meanwhile)
+                    Conn& c = it->second;
+                    if (kind == kMuxData) {
+                        c.to.append(data, n);
+                        if (c.to.size() > kMost) {
+                            send(kMuxGone, id);
+                            gone(id);
+                        }
+                    } else if (kind == kMuxEnd) {
+                        c.ended = true;
+                    } else if (kind == kMuxGone) {
+                        gone(id);
+                    }
+                }
+                got.erase(0, at);
+            }
+        }
+        // Connections made to the port.
+        for (size_t i = 0; i < listen.size(); ++i) {
+            if (!(p[1 + i].revents & POLLIN)) continue;
+            const int s = ::accept(listen[i], nullptr, nullptr);
+            if (s < 0) continue;
+            const int one = 1;
+            ::setsockopt(s, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+            const u32 id = next++;
+            add(id, s);
+            live = send(kMuxOpen, id) && live;
+        }
+        // Each connection's socket.
+        for (size_t i = 0; i < ids.size(); ++i) {
+            const short re = p[1 + listen.size() + i].revents;
+            auto it = conns.find(ids[i]);
+            if (it == conns.end() || !re) continue;
+            Conn& c = it->second;
+            if (re & (POLLIN | POLLHUP | POLLERR) && !c.read_end) {
+                const ssize_t k = ::read(c.fd, buf.data(), buf.size());
+                if (k > 0) {
+                    live = send(kMuxData, ids[i], buf.data(), static_cast<size_t>(k)) && live;
+                } else if (k == 0) {
+                    c.read_end = true;
+                    live = send(kMuxEnd, ids[i]) && live;
+                } else if (errno != EINTR && errno != EAGAIN) {
+                    live = send(kMuxGone, ids[i]) && live;
+                    gone(ids[i]);
+                    continue;
+                }
+            }
+            if (re & POLLOUT && !c.to.empty()) {
+#if defined(MSG_NOSIGNAL)
+                const ssize_t k = ::send(c.fd, c.to.data(), c.to.size(), MSG_NOSIGNAL);
+#else
+                const ssize_t k = ::send(c.fd, c.to.data(), c.to.size(), 0);
+#endif
+                if (k > 0) {
+                    c.to.erase(0, static_cast<size_t>(k));
+                } else if (k < 0 && errno != EINTR && errno != EAGAIN) {
+                    live = send(kMuxGone, ids[i]) && live;
+                    gone(ids[i]);
+                    continue;
+                }
+            }
+        }
+        // Shut once all it was sent is written; let go of once both ways have ended.
+        for (auto it = conns.begin(); it != conns.end();) {
+            Conn& c = it->second;
+            if (c.ended && !c.shut && c.to.empty()) {
+                ::shutdown(c.fd, SHUT_WR);
+                c.shut = true;
+            }
+            if (c.shut && c.read_end) {
+                ::close(c.fd);
+                it = conns.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    for (auto& [id, c] : conns) ::close(c.fd);
+}
+
+int pump_accept(const char* port_text) {
+    const int port = std::atoi(port_text);
+    if (port < 0 || port > 65535 || !*port_text || std::strspn(port_text, "0123456789") != std::strlen(port_text)) {
+        std::fprintf(stderr, "Not a port: %s\n", port_text);
+        return 2;
+    }
+    std::vector<int> fds;
+    const int v4 = pump_listen(false, static_cast<u16>(port));
+    const int e4 = errno;
+    if (v4 >= 0) fds.push_back(v4);
+    // (::1 at the same port: the one the system gave for 127.0.0.1, when it was asked for any.)
+    const int v6 = pump_listen(true, v4 >= 0 ? pump_port_of(v4) : static_cast<u16>(port));
+    if (v6 >= 0) fds.push_back(v6);
+    if (fds.empty()) {
+        std::fprintf(stderr, "Cannot listen on port %d: %s\n", port, std::strerror(e4));
+        return 1;
+    }
+    std::fprintf(stderr, "listening %u\n", static_cast<unsigned>(pump_port_of(fds[0])));
+    std::fflush(stderr);
+    pump_mux(0, 1, fds, {});
+    for (const int fd : fds) ::close(fd);
+    return 0;
+}
+
+int pump_connect(const char* target) {
+    std::string host, port;
+    if (!split_target(target, &host, &port)) {
         std::fprintf(stderr, "Not HOST:PORT: %s\n", target);
         return 2;
     }

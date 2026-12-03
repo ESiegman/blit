@@ -9,9 +9,19 @@
 // started again the next time; "Rebuild the dev container" makes it anew.
 //
 // Of devcontainer.json: image; build.dockerfile and build.context (or
-// dockerFile and context); workspaceFolder; workspaceMount; runArgs;
-// containerEnv; postCreateCommand (a string, or a program and its
-// arguments). BLIT_DOCKER names another docker (the tests' stand-in).
+// dockerFile and context); workspaceFolder; workspaceMount; mounts;
+// runArgs, privileged, init, capAdd, securityOpt; containerEnv and
+// containerUser; remoteEnv and remoteUser (blit's agent and what it starts);
+// forwardPorts; overrideCommand; initializeCommand (on the folder's
+// machine), onCreateCommand, updateContentCommand, postCreateCommand (once,
+// when it is made), postStartCommand (each time it is started) and
+// postAttachCommand (each time it is opened), each a string, a program and
+// its arguments, or an object of either. The other keys (features,
+// customizations, a docker-compose file...) are named when it is opened, as
+// what blit takes no notice of. A folder on another machine (ssh://) has its
+// container made there, by docker there, run by blit's agent there; its
+// workspace is docker://NAME@HOST/... BLIT_DOCKER names another docker (the
+// tests' stand-in).
 #include <cctype>
 #include <cstdlib>
 #include <format>
@@ -20,6 +30,7 @@
 #include "applua.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
+#include "remote.hpp"
 
 namespace blit {
 
@@ -124,26 +135,53 @@ std::string first_line(const std::string& err, const std::string& out) {
 
 }  // namespace
 
+// One of devcontainer.json's commands: a string (for a shell), a program
+// and its arguments, or an object of either (each run, one after another).
+static ContainerPlan::Commands commands_of(const json::Value& v) {
+    ContainerPlan::Commands out;
+    auto one = [&](const json::Value& c) {
+        if (c.is_string() && !c.str().empty()) {
+            out.push_back({"/bin/sh", "-c", std::string(c.str())});
+        } else if (c.is_array()) {
+            std::vector<std::string> argv;
+            for (const json::Value a : c)
+                if (a.is_string()) argv.emplace_back(a.str());
+            if (!argv.empty()) out.push_back(std::move(argv));
+        }
+    };
+    if (v.is_object())
+        for (const json::Value c : v) one(c);
+    else
+        one(v);
+    return out;
+}
+
 // What it needs to be made, from devcontainer.json (false: there is none,
-// or it says nothing that can be used; err says why).
+// or it says nothing that can be used; err says why). The folder may be on
+// another machine (ssh://): the paths docker is given are that machine's.
 bool App::container_plan(const std::string& root, ContainerPlan* plan, std::string* err) {
-    std::string file;
-    for (const char* at : {"/.devcontainer/devcontainer.json", "/.devcontainer.json"})
-        if (const char* k = kind_of(root + at); k && std::string_view(k) == "file") {
-            file = root + at;
+    std::string host, there;
+    const bool remote = split_remote(root, &host, &there);
+    std::string file, text, why;
+    for (const char* at : {"/.devcontainer/devcontainer.json", "/.devcontainer.json"}) {
+        if (remote ? fs_read_whole(root + at, &text, &why, 1u << 20, {}) : (kind_of(root + at) && std::string_view(kind_of(root + at)) == "file")) {
+            file = (remote ? there : root) + at;
             break;
         }
+    }
     if (file.empty()) return *err = "No devcontainer.json in " + root, false;
-    std::string text, why;
-    if (!fs_read_whole(file, &text, &why, 1u << 20, {})) return *err = why, false;
+    if (!remote && !fs_read_whole(file, &text, &why, 1u << 20, {})) return *err = why, false;
     json::Doc doc;
-    if (!doc.parse(plain_json(text)) || !doc.root().is_object()) return *err = file + " is not JSON", false;
+    if (!doc.parse(plain_json(text)) || !doc.root().is_object()) return *err = (remote ? root.substr(0, root.size() - there.size()) : std::string()) + file + " is not JSON", false;
     const json::Value c = doc.root();
+    const std::string base = remote ? there : root;  // (the folder as docker, on its machine, names it)
     const std::string here = folder_of(file);
     auto resolve = [&](std::string_view p) { return p.starts_with('/') ? std::string(p) : here + "/" + std::string(p); };
     ContainerPlan& p = *plan;
     p = {};
     p.root = root;
+    p.host = remote ? host : std::string();
+    p.there = base;
     p.name = container_name(root);
     p.image = std::string(c["image"].str());
     const json::Value build = c["build"];
@@ -156,101 +194,195 @@ bool App::container_plan(const std::string& root, ContainerPlan* plan, std::stri
         p.context = context.empty() ? folder_of(p.dockerfile) : resolve(context);
         p.image = p.name + "-image";
     }
-    if (p.image.empty()) return *err = file + " names no image and no Dockerfile", false;
+    if (p.image.empty()) return *err = (remote ? root.substr(0, root.size() - there.size()) : std::string()) + file + " names no image and no Dockerfile", false;
     p.workspace = std::string(c["workspaceFolder"].str());
-    if (p.workspace.empty()) p.workspace = "/workspaces/" + base_name(root);
+    if (p.workspace.empty()) p.workspace = "/workspaces/" + base_name(base);
+    auto fill = [&](std::string f) {
+        for (const auto& [from, to] : {std::pair{"${localWorkspaceFolder}", base}, std::pair{"${containerWorkspaceFolder}", p.workspace},
+                                       std::pair{"${localWorkspaceFolderBasename}", base_name(base)}, std::pair{"${devcontainerId}", p.name}})
+            for (size_t at = 0; (at = f.find(from, at)) != std::string::npos; at += to.size()) f.replace(at, std::string_view(from).size(), to);
+        return f;
+    };
     // (The paths put in field by field, then quoted as they need: a comma in
     // one would end its field.)
     const std::string_view mount = c["workspaceMount"].str();
-    std::vector<std::string> fields = mount.empty() ? std::vector<std::string>{"type=bind", "source=" + root, "target=" + p.workspace} : mount_fields(mount);
-    for (std::string& f : fields)
-        for (const auto& [from, to] : {std::pair{"${localWorkspaceFolder}", root}, std::pair{"${containerWorkspaceFolder}", p.workspace},
-                                       std::pair{"${localWorkspaceFolderBasename}", base_name(root)}})
-            for (size_t at = 0; (at = f.find(from, at)) != std::string::npos; at += to.size()) f.replace(at, std::string_view(from).size(), to);
+    std::vector<std::string> fields = mount.empty() ? std::vector<std::string>{"type=bind", "source=" + base, "target=" + p.workspace} : mount_fields(mount);
+    for (std::string& f : fields) f = fill(f);
     p.mount = mount_of(fields);
+    for (const json::Value m : c["mounts"]) {  // ("source=...,target=...,type=..." or {source, target, type})
+        if (m.is_string()) {
+            std::vector<std::string> f = mount_fields(m.str());
+            for (std::string& x : f) x = fill(x);
+            p.mounts.push_back(mount_of(f));
+        } else if (m.is_object()) {
+            std::vector<std::string> f;
+            for (const json::Value x : m) f.push_back(std::string(x.key()) + "=" + fill(std::string(x.is_string() ? x.str() : x.boolean() ? "true" : "false")));
+            p.mounts.push_back(mount_of(f));
+        }
+    }
     for (const json::Value a : c["runArgs"])
         if (a.is_string()) p.run_args.emplace_back(a.str());
+    if (c["privileged"].boolean()) p.run_args.emplace_back("--privileged");
+    if (c["init"].boolean()) p.run_args.emplace_back("--init");
+    for (const json::Value a : c["capAdd"])
+        if (a.is_string()) p.run_args.push_back("--cap-add=" + std::string(a.str()));
+    for (const json::Value a : c["securityOpt"])
+        if (a.is_string()) p.run_args.push_back("--security-opt=" + std::string(a.str()));
     for (const json::Value e : c["containerEnv"])
         if (e.is_string()) p.env.push_back(std::string(e.key()) + "=" + std::string(e.str()));
-    const json::Value post = c["postCreateCommand"];
-    if (post.is_string() && !post.str().empty()) {
-        p.post = {"/bin/sh", "-c", std::string(post.str())};
-    } else if (post.is_array()) {
-        for (const json::Value a : post)
-            if (a.is_string()) p.post.emplace_back(a.str());
-    }
+    for (const json::Value e : c["remoteEnv"])
+        if (e.is_string()) p.remote_env.push_back(std::string(e.key()) + "=" + std::string(e.str()));
+    p.user = std::string(c["containerUser"].str());
+    p.remote_user = std::string(c["remoteUser"].str());
+    for (const json::Value f : c["forwardPorts"])
+        if (f.is_number()) p.ports.push_back(std::to_string(f.integer()));
+        else if (f.is_string() && !f.str().empty()) p.ports.emplace_back(f.str());
+    if (const json::Value o = c["overrideCommand"]; o.exists() && !o.boolean(true)) p.override_command = false;
+    p.initialize = commands_of(c["initializeCommand"]);
+    p.on_create = commands_of(c["onCreateCommand"]);
+    p.update_content = commands_of(c["updateContentCommand"]);
+    p.post_create = commands_of(c["postCreateCommand"]);
+    p.post_start = commands_of(c["postStartCommand"]);
+    p.post_attach = commands_of(c["postAttachCommand"]);
+    static constexpr std::string_view kUsed[] = {
+        "image", "build", "dockerFile", "context", "workspaceFolder", "workspaceMount", "mounts", "runArgs", "privileged", "init", "capAdd", "securityOpt",
+        "containerEnv", "remoteEnv", "containerUser", "remoteUser", "forwardPorts", "overrideCommand", "initializeCommand", "onCreateCommand",
+        "updateContentCommand", "postCreateCommand", "postStartCommand", "postAttachCommand", "name", "$schema",
+    };
+    for (const json::Value k : c)
+        if (std::ranges::find(kUsed, k.key()) == std::end(kUsed)) p.ignored.emplace_back(k.key());
     return true;
 }
 
 // "Open in the dev container": the container started (made first if it
-// is not there), then its workspace opened.
+// is not there), then its workspace opened. The folder may be on another
+// machine: docker there, run by blit's agent there, and the container
+// reached through it (docker://NAME@HOST).
 void App::container_open(bool anew) {
     const std::string* root = panel_root();
     const std::string folder = root ? *root : default_workdir();
-    if (is_remote(folder)) return notify("A dev container is for a folder on this machine");
+    if (folder.starts_with("docker://")) return notify("The folder is in a container already");
     auto plan = std::make_shared<ContainerPlan>();
     std::string why;
     if (!container_plan(folder, plan.get(), &why)) return notify(why, 2);
-    const std::string docker = docker_program();
-    auto opened = [this, plan] {
-        notify("In the dev container " + plan->name);
-        project_open("docker://" + plan->name + plan->workspace);
+    if (!plan->ignored.empty()) {
+        std::string keys;
+        for (size_t i = 0; i < plan->ignored.size(); ++i) keys += (i == 0 ? "" : i + 1 == plan->ignored.size() ? " and " : ", ") + plan->ignored[i];
+        notify("devcontainer.json: blit takes no notice of " + keys, 0);
+    }
+    // docker with these words: here, or on the folder's machine (by its agent).
+    auto docker = [plan](std::vector<std::string> words) {
+        if (plan->host.empty()) words.insert(words.begin(), docker_program());
+        else words.insert(words.begin(), {"/bin/sh", "-c", "exec \"${BLIT_DOCKER:-docker}\" \"$@\"", "sh"});
+        return words;
     };
-    auto make = [this, plan, docker, opened] {
-        auto run = [this, plan, docker, opened] {
-            std::vector<std::string> argv = {docker, "run", "-d", "--name", plan->name, "--label", "blit.folder=" + plan->root, "--mount", plan->mount, "-w", plan->workspace};
+    auto run = [this, plan](std::vector<std::string> argv, std::function<void(int, const std::string&, const std::string&)> done) {
+        host_run(plan->host, std::move(argv), plan->host.empty() ? plan->root : plan->there, std::move(done));
+    };
+    const std::string where = "docker://" + plan->name + (plan->host.empty() ? "" : "@" + plan->host);
+    // Commands run one after another in the container (in its workspace, as
+    // its remoteUser), then `then`; one that fails is said, and the rest go on.
+    using Steps = std::shared_ptr<std::vector<std::pair<std::string, std::vector<std::string>>>>;
+    auto in_turn = std::make_shared<std::function<void(Steps, size_t, std::function<void()>)>>();
+    *in_turn = [this, run, in_turn](Steps steps, size_t i, std::function<void()> then) {
+        if (i >= steps->size()) return then();
+        const auto& [what, argv] = (*steps)[i];
+        notify("Running its " + what + "\xE2\x80\xA6");
+        run(argv, [this, what, steps, i, then, in_turn](int code, const std::string& out, const std::string& err) {
+            if (code != 0) notify("Its " + what + " failed: " + first_line(err, out), 1);
+            (*in_turn)(steps, i + 1, then);
+        });
+    };
+    auto inside = [plan, docker](const ContainerPlan::Commands& cs, const char* what, Steps steps) {
+        for (const std::vector<std::string>& c : cs) {
+            std::vector<std::string> argv = {"exec", "-w", plan->workspace};
+            if (!plan->remote_user.empty()) argv.insert(argv.end(), {"-u", plan->remote_user});
+            argv.push_back(plan->name);
+            argv.insert(argv.end(), c.begin(), c.end());
+            steps->emplace_back(what, docker(std::move(argv)));
+        }
+    };
+    auto opened = [this, plan, where, in_turn, inside] {
+        auto then = [this, plan, where] {
+            RemoteHost h;
+            h.env = plan->remote_env;
+            h.user = plan->remote_user;
+            Remote::set_own_host("docker:" + where.substr(9), std::move(h));
+            notify("In the dev container " + plan->name);
+            project_open(where + plan->workspace);
+            for (const std::string& port : plan->ports) forward_open("docker:" + where.substr(9), port);
+        };
+        Steps steps = std::make_shared<Steps::element_type>();
+        inside(plan->post_attach, "postAttachCommand", steps);
+        (*in_turn)(steps, 0, then);
+    };
+    auto started = [plan, in_turn, inside, opened] {  // (each time it is started: postStartCommand)
+        Steps steps = std::make_shared<Steps::element_type>();
+        inside(plan->post_start, "postStartCommand", steps);
+        (*in_turn)(steps, 0, opened);
+    };
+    auto make = [this, plan, docker, run, in_turn, inside, started] {
+        auto start = [this, plan, docker, run, in_turn, inside, started] {
+            std::vector<std::string> argv = {"run", "-d", "--name", plan->name, "--label", "blit.folder=" + plan->root, "--mount", plan->mount, "-w", plan->workspace};
             for (const std::string& e : plan->env) argv.insert(argv.end(), {"-e", e});
+            for (const std::string& m : plan->mounts) argv.insert(argv.end(), {"--mount", m});
+            if (!plan->user.empty()) argv.insert(argv.end(), {"-u", plan->user});
             argv.insert(argv.end(), plan->run_args.begin(), plan->run_args.end());
-            argv.insert(argv.end(), {plan->image, "/bin/sh", "-c", "trap 'exit 0' TERM; while sleep 1000; do :; done"});
+            argv.push_back(plan->image);
+            if (plan->override_command) argv.insert(argv.end(), {"/bin/sh", "-c", "trap 'exit 0' TERM; while sleep 1000; do :; done"});
             notify("Starting the dev container\xE2\x80\xA6");
-            script_run(std::move(argv), plan->root, [this, plan, docker, opened](int code, const std::string& out, const std::string& err) {
+            run(docker(std::move(argv)), [this, plan, in_turn, inside, started](int code, const std::string& out, const std::string& err) {
                 if (code != 0) return notify("The dev container did not start: " + first_line(err, out), 2);
-                if (plan->post.empty()) return opened();
-                std::vector<std::string> post = {docker, "exec", "-w", plan->workspace, plan->name};
-                post.insert(post.end(), plan->post.begin(), plan->post.end());
-                notify("Running its postCreateCommand\xE2\x80\xA6");
-                script_run(std::move(post), plan->root, [this, opened](int code2, const std::string& out2, const std::string& err2) {
-                    if (code2 != 0) notify("Its postCreateCommand failed: " + first_line(err2, out2), 1);
-                    opened();
-                });
+                // Made: onCreateCommand, updateContentCommand and postCreateCommand, once.
+                Steps steps = std::make_shared<Steps::element_type>();
+                inside(plan->on_create, "onCreateCommand", steps);
+                inside(plan->update_content, "updateContentCommand", steps);
+                inside(plan->post_create, "postCreateCommand", steps);
+                (*in_turn)(steps, 0, started);
             });
         };
-        if (plan->dockerfile.empty()) return run();
+        if (plan->dockerfile.empty()) return start();
         notify("Building the dev container's image\xE2\x80\xA6");
-        script_run({docker, "build", "-t", plan->image, "-f", plan->dockerfile, plan->context}, plan->root, [this, run](int code, const std::string& out, const std::string& err) {
+        run(docker({"build", "-t", plan->image, "-f", plan->dockerfile, plan->context}), [this, start](int code, const std::string& out, const std::string& err) {
             if (code != 0) return notify("The dev container's image did not build: " + first_line(err, out), 2);
-            run();
+            start();
         });
     };
     // docker asked whether it is running, when what was asked of it failed
     // for another reason than that the container is not there: if it is
     // not, that is said (and not that an image did not build).
-    auto unless_down = [this, plan, docker](std::function<void()> then) {
-        script_run({docker, "info", "--format", "{{.ServerVersion}}"}, plan->root, [this, then](int code, const std::string&, const std::string& err) {
+    auto unless_down = [this, docker, run](std::function<void()> then) {
+        run(docker({"info", "--format", "{{.ServerVersion}}"}), [this, then](int code, const std::string&, const std::string& err) {
             if (code == 0) return then();
             if (code < 0) return notify(err, 2);  // (no docker here at all)
             notify("docker is not running", 2, "docker is not running: " + err);
         });
     };
-    if (anew) {  // (made anew: the one there goes first)
-        script_run({docker, "rm", "-f", plan->name}, plan->root, [make, unless_down](int code, const std::string&, const std::string&) {
-            if (code != 0) return unless_down(make);
-            make();
+    auto go = [this, plan, anew, docker, run, make, started, opened, unless_down] {
+        if (anew) {  // (made anew: the one there goes first)
+            run(docker({"rm", "-f", plan->name}), [make, unless_down](int code, const std::string&, const std::string&) {
+                if (code != 0) return unless_down(make);
+                make();
+            });
+            return;
+        }
+        // Already made: started, if it is not running.
+        run(docker({"inspect", "-f", "{{.State.Running}}", plan->name}), [this, plan, docker, run, make, started, opened, unless_down](int code, const std::string& out, const std::string& err) {
+            if (code < 0) return notify(err, 2);  // (no docker here at all)
+            if (code != 0 && err.find("No such") == std::string::npos) return unless_down(make);  // (docker may not be running)
+            if (code != 0) return make();
+            if (out.starts_with("true")) return opened();
+            run(docker({"start", plan->name}), [this, started](int code2, const std::string& out2, const std::string& err2) {
+                if (code2 != 0) return notify("The dev container did not start: " + first_line(err2, out2), 2);
+                started();
+            });
         });
-        return;
-    }
-    // Already made: started, if it is not running.
-    script_run({docker, "inspect", "-f", "{{.State.Running}}", plan->name}, plan->root,
-               [this, plan, docker, make, opened, unless_down](int code, const std::string& out, const std::string& err) {
-                   if (code < 0) return notify(err, 2);  // (no docker here at all)
-                   if (code != 0 && err.find("No such") == std::string::npos) return unless_down(make);  // (docker may not be running)
-                   if (code != 0) return make();
-                   if (out.starts_with("true")) return opened();
-                   script_run({docker, "start", plan->name}, plan->root, [this, opened](int code2, const std::string& out2, const std::string& err2) {
-                       if (code2 != 0) return notify("The dev container did not start: " + first_line(err2, out2), 2);
-                       opened();
-                   });
-               });
+    };
+    // initializeCommand first, on the folder's machine (not in the container).
+    if (plan->initialize.empty()) return go();
+    Steps steps = std::make_shared<Steps::element_type>();
+    for (const std::vector<std::string>& c : plan->initialize) steps->emplace_back("initializeCommand", c);
+    (*in_turn)(steps, 0, go);
 }
 
 }  // namespace blit
