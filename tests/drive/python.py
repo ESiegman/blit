@@ -329,12 +329,16 @@ def test_plots_tab(t):
     t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
     # A shell whose prompt is known, so the command is typed once it is up
     # (the user's own, with a home of the test's, may not show "$", or may
-    # ask its first-run questions first: zsh's).
-    t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' %s -i" % ("/bin/dash" if t.mac else "/bin/sh")
+    # ask its first-run questions first: zsh's). No job control (+m): on a
+    # Mac under load an interactive shell's job now and then fails to take
+    # the terminal ("Cannot set tty process group"), and is never run.
+    t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' %s -i +m" % ("/bin/dash" if t.mac else "/bin/sh")
     p = t.path("p")
-    out = t.once("workdir:%s;term:%s;termlast:$;text:%s show.py;key:Return;termwait:done;plotswait:3;frame;plotsdump;key:cmd+alt+Right;frame;tabsdump;key:[;frame;plotsdump;tabsdump;key:x;frame;plotsdump" % (p, p, py), p + "/show.py", size="1400x800")
+    out = t.once("workdir:%s;term:%s;termlast:$;text:%s show.py;key:Return;termwait:done;termdump;plotswait:3;frame;plotsdump;key:cmd+alt+Right;frame;tabsdump;key:[;frame;plotsdump;tabsdump;key:x;frame;plotsdump" % (p, p, py), p + "/show.py", size="1400x800")
     got = [l for l in out if "plots" in l or "Plots" in l]
     t.check("PIL's, OpenCV's and its own: in the Plots tab, the newest shown", got[0] if got else "", "3 plots pillow frame >own")
     t.check("its tab", got[1] if len(got) > 1 else "", "Plots 3/3: own")
     t.check("[: the one before", got[2:4], ["3 plots pillow >frame own", "Plots 2/3: frame"] if len(got) > 3 else got)
     t.check("x: dropped", got[4] if len(got) > 4 else "", "2 plots pillow >own")
+    import glob
+    t.check("(the figures Python wrote, for blit to take: two left once x dropped one)", len(glob.glob(t.path("cache/plots/*/*.png"))), 2)
