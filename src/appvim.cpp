@@ -177,6 +177,13 @@ void App::vim_create() {
         *open = w->open, *open_end = w->open_end, *close = w->close, *close_end = w->close_end;
         return true;
     };
+    vim_.scopes = [this](std::vector<Vim::Scope>* out) {
+        if (!pane_ || !pane_->doc || !pane_->doc->syntax.active()) return;
+        for (const SyntaxScope& s : pane_->doc->syntax.structure().scopes) out->push_back({s.start, s.end, s.name_at, s.kind});
+    };
+    vim_.nodes_around = [this](u64 lo, u64 hi, std::vector<std::pair<u64, u64>>* out) {
+        return pane_ && pane_->doc && pane_->doc->syntax.active() && pane_->doc->syntax.ask_around(pane_->doc->ed.buf, lo, hi, out);
+    };
 }
 
 // Vim works on the document in front. When that has become another one,

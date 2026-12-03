@@ -2001,6 +2001,30 @@ bool Vim::motion(Editor& ed, u32 c, bool ctrl, u32 count, bool counted, Motion* 
             m.ok = at != cur;
             break;
         }
+        case kLB | 'm':
+        case kRB | 'm':
+        case kLB | 'M':
+        case kRB | 'M': {
+            // To where a function starts ("]m" on, "[m" back) or ends ("]M",
+            // "[M"), as the syntax tree has them.
+            std::vector<Scope> all;
+            if (scopes) scopes(&all);
+            const bool back = (c & kLB) != 0, ends = (c & 0xFF) == 'M';
+            std::vector<u64> at;
+            for (const Scope& s : all)
+                if ((s.kind == 6 || s.kind == 9 || s.kind == 12) && s.end > s.start) at.push_back(ends ? s.end - 1 : s.start);
+            std::ranges::sort(at);
+            u64 to = cur;
+            for (u32 i = 0; i < count; ++i) {
+                auto it = back ? std::ranges::lower_bound(at, to) : std::ranges::upper_bound(at, to);
+                if (back ? it == at.begin() : it == at.end()) break;
+                to = back ? *std::prev(it) : *it;
+            }
+            m.to = to;
+            m.ok = to != cur;
+            m.inclusive = ends;
+            break;
+        }
         case kLB | '[':
         case kRB | ']':
         case kLB | ']':
@@ -2378,6 +2402,59 @@ bool Vim::text_object(Editor& ed, u32 c, bool around, u32 count, u64* lo, u64* h
             }
             return true;
         }
+        case 'f':
+        case 'c': {
+            // A function (af, if) or a class (ac, ic) as the syntax tree has
+            // it: the count-th around the cursor, or with the cursor in
+            // none, the next one after it.
+            if (!scopes) return false;
+            std::vector<Scope> all;
+            scopes(&all);
+            auto fits = [&](u8 k) { return c == 'f' ? k == 6 || k == 9 || k == 12 : k == 5 || k == 10 || k == 11 || k == 23; };
+            std::vector<const Scope*> in;
+            for (const Scope& s : all)
+                if (fits(s.kind) && s.start <= cur && cur < s.end) in.push_back(&s);
+            std::ranges::stable_sort(in, [](const Scope* x, const Scope* y) { return x->end - x->start < y->end - y->start; });  // (the innermost first)
+            if (in.size() >= count) return scope_object(ed, *in[count - 1], around, lo, hi, linewise);
+            if (!in.empty() || count > 1) return false;
+            for (const Scope& s : all)
+                if (fits(s.kind) && s.start > cur) return scope_object(ed, s, around, lo, hi, linewise);
+            return false;
+        }
+        case 'a': return argument_object(ed, around, count, lo, hi);
+        case 'n': {
+            // The syntax tree's node: an, the smallest around the cursor
+            // (in Visual mode, around what is selected and larger than it);
+            // in, in Visual mode, the largest inside what is selected.
+            if (!nodes_around) return false;
+            u64 a = cur, b = std::min(cur + 1, size);
+            if (visual()) visual_range(ed, &a, &b);
+            std::vector<std::pair<u64, u64>> nodes;
+            const bool grow = around || !visual();
+            if (!nodes_around(a, grow ? b : std::min(a + 1, b), &nodes) || nodes.empty()) return false;
+            const std::pair<u64, u64>* pick = nullptr;
+            if (grow) {
+                u32 left = count;
+                for (const auto& nd : nodes)
+                    if (nd.first <= a && nd.second >= b && (nd.second - nd.first > b - a || !visual()) && --left == 0) {
+                        pick = &nd;
+                        break;
+                    }
+            } else if (!node_history_.empty() && node_history_.back().first >= a && node_history_.back().second <= b && node_history_.back() != std::pair{a, b}) {
+                pick = &node_history_.back();  // (back to what "an" grew from)
+            } else {
+                for (const auto& nd : nodes)
+                    if (nd.first >= a && nd.second <= b && nd.second - nd.first < b - a) pick = &nd;
+            }
+            if (!pick || pick->second <= pick->first) return false;
+            const std::pair<u64, u64> to = *pick;
+            if (visual() && grow) node_history_.push_back({a, b});
+            else if (visual() && !node_history_.empty() && node_history_.back() == to) node_history_.pop_back();
+            if (node_history_.size() > 64) node_history_.erase(node_history_.begin());
+            *lo = to.first;
+            *hi = to.second;
+            return true;
+        }
         case 'p': {
             const u64 n = lines_of(ed);
             auto blank = [&](u64 l) { return first_nonblank(ed, l) == ed.line_end(l); };  // (only blanks, or nothing: Vim's linewhite())
@@ -2414,6 +2491,191 @@ bool Vim::text_object(Editor& ed, u32 c, bool around, u32 count, u64* lo, u64* h
         }
         default: return false;
     }
+}
+
+// A definition as a text object. Around: all of it, its lines whole if
+// it has them to itself. Inside: its body, between its braces (the lines
+// between, where they are on lines of their own), or for a language
+// without them (Python, Lua) the lines under its header, its closing line
+// ("end") left out.
+bool Vim::scope_object(Editor& ed, const Scope& s, bool around, u64* lo, u64* hi, bool* linewise) {
+    const u64 size = ed.buf.size(), a = std::min(s.start, size), b = std::min(s.end, size);
+    if (b <= a) return false;
+    Peek p(ed.buf);
+    const u64 la = ed.buf.line_of(a), lb = ed.buf.line_of(b - 1), lines = ed.buf.line_count();
+    auto next_line = [&](u64 l) { return l + 1 < lines ? ed.buf.line_start(l + 1) : size; };
+    if (around) {
+        u64 after = b;
+        while (after < ed.line_end(lb) && (p.at(after) == ' ' || p.at(after) == '\t')) ++after;
+        if (first_nonblank(ed, la) == a && after == ed.line_end(lb)) {
+            *lo = ed.buf.line_start(la);
+            *hi = next_line(lb);
+            *linewise = true;
+        } else {
+            *lo = a;
+            *hi = b;
+        }
+        return true;
+    }
+    // Where its header ends: at a "{" outside its brackets, a ":" ending a
+    // line (Python), or the end of a line outside them that no "{" follows.
+    int depth = 0;
+    u64 open = kNone, head = kNone;
+    constexpr u64 kFar = 1 << 16;
+    for (u64 i = std::max(s.name_at, a); i < b && i - a < kFar; ++i) {
+        const u8 ch = p.at(i);
+        if (ch == '"' || ch == '\'') {
+            for (++i; i < b && p.at(i) != ch && p.at(i) != '\n'; ++i)
+                if (p.at(i) == '\\') ++i;
+        } else if (ch == '(' || ch == '[') {
+            ++depth;
+        } else if (ch == ')' || ch == ']') {
+            if (depth > 0) --depth;
+        } else if (depth == 0 && ch == '{') {
+            open = i;
+            break;
+        } else if (depth == 0 && ch == ':' && p.at(i + 1) != ':' && (i == 0 || p.at(i - 1) != ':')) {
+            u64 j = i + 1;
+            while (j < b && (p.at(j) == ' ' || p.at(j) == '\t' || p.at(j) == '\r')) ++j;
+            if (j >= b || p.at(j) == '\n' || p.at(j) == '#') {
+                head = i;
+                break;
+            }
+        } else if (depth == 0 && ch == '\n') {
+            u64 j = i + 1;
+            while (j < b && (p.at(j) == ' ' || p.at(j) == '\t' || p.at(j) == '\r' || p.at(j) == '\n')) ++j;
+            if (j >= b || p.at(j) != '{') {
+                head = i - 1;
+                break;
+            }
+        }
+    }
+    if (open != kNone) {
+        u64 close = kNone;
+        depth = 0;
+        for (u64 i = open + 1; i < b + 1 && i < size; ++i) {
+            const u8 ch = p.at(i);
+            if (ch == '{') ++depth;
+            else if (ch == '}' && depth-- == 0) {
+                close = i;
+                break;
+            }
+        }
+        if (close == kNone) return false;
+        const u64 lo_line = ed.buf.line_of(open), hi_line = ed.buf.line_of(close);
+        if (hi_line > lo_line + 1 && first_nonblank(ed, hi_line) == close && first_nonblank(ed, lo_line + 1) <= ed.line_end(lo_line + 1)) {
+            u64 rest = open + 1;
+            while (rest < ed.line_end(lo_line) && (p.at(rest) == ' ' || p.at(rest) == '\t')) ++rest;
+            if (rest == ed.line_end(lo_line)) {
+                *lo = ed.buf.line_start(lo_line + 1);
+                *hi = ed.buf.line_start(hi_line);
+                *linewise = true;
+                return true;
+            }
+        }
+        u64 x = open + 1, y = close;
+        while (x < y && std::isspace(p.at(x))) ++x;
+        while (y > x && std::isspace(p.at(y - 1))) --y;
+        if (y <= x) return false;
+        *lo = x;
+        *hi = y;
+        return true;
+    }
+    if (head == kNone) return false;
+    const u64 hl = ed.buf.line_of(head);
+    u64 last = lb;
+    auto cols = [&](u64 l) { return ed.col_between(ed.buf.line_start(l), first_nonblank(ed, l)); };
+    if (last > hl + 1 && cols(last) <= cols(hl)) --last;  // (its "end", as far in as its header)
+    if (last <= hl) return false;
+    *lo = ed.buf.line_start(hl + 1);
+    *hi = next_line(last);
+    *linewise = true;
+    return true;
+}
+
+// An argument, between the commas of the round or square brackets around
+// the cursor (with a count, the brackets around those): inside, it alone;
+// around, with the comma after it and the blanks up to the next, or for
+// the last, the comma before it.
+bool Vim::argument_object(Editor& ed, bool around, u32 count, u64* lo, u64* hi) {
+    const u64 cur = ed.cursor(), size = ed.buf.size();
+    Peek p(ed.buf);
+    constexpr u64 kFar = 1 << 20;
+    auto opener = [](u8 ch) { return ch == '(' || ch == '[' || ch == '{'; };
+    auto closer = [](u8 ch) { return ch == ')' || ch == ']' || ch == '}'; };
+    u64 a = kNone;
+    u64 from = cur;
+    for (u32 round = 0; round < count; ++round) {
+        int depth = 0;
+        a = kNone;
+        u64 i = from;
+        if (round == 0 && closer(p.at(i))) {
+            if (i == 0) return false;
+            --i;
+        } else if (round > 0) {
+            if (from == 0) return false;
+            i = from - 1;
+        }
+        for (u64 steps = 0; steps < kFar; ++steps) {
+            const u8 ch = p.at(i);
+            if (closer(ch)) {
+                ++depth;
+            } else if (opener(ch) && depth-- == 0) {
+                if (ch != '{') a = i;
+                break;  // (a block's brace: not in an argument list)
+            }
+            if (i == 0) break;
+            --i;
+        }
+        if (a == kNone) return false;
+        from = a;
+    }
+    // Its commas, outside brackets and strings inside it.
+    std::vector<u64> seps{a};
+    int depth = 0;
+    u64 b = kNone;
+    for (u64 i = a + 1; i < size && i - a < kFar; ++i) {
+        const u8 ch = p.at(i);
+        if (ch == '"' || ch == '\'') {
+            for (++i; i < size && p.at(i) != ch && p.at(i) != '\n'; ++i)
+                if (p.at(i) == '\\') ++i;
+        } else if (opener(ch)) {
+            ++depth;
+        } else if (closer(ch)) {
+            if (depth-- == 0) {
+                b = i;
+                break;
+            }
+        } else if (ch == ',' && depth == 0) {
+            seps.push_back(i);
+        }
+    }
+    if (b == kNone) return false;
+    seps.push_back(b);
+    size_t k = 0;
+    while (k + 2 < seps.size() && seps[k + 1] <= cur) ++k;
+    auto trim = [&](u64 x, u64 y, u64* t0, u64* t1) {
+        while (x < y && std::isspace(p.at(x))) ++x;
+        while (y > x && std::isspace(p.at(y - 1))) --y;
+        *t0 = x;
+        *t1 = y;
+    };
+    u64 t0, t1;
+    trim(seps[k] + 1, seps[k + 1], &t0, &t1);
+    if (t1 <= t0) return false;
+    *lo = t0;
+    *hi = t1;
+    if (!around) return true;
+    if (k + 2 < seps.size()) {  // (a comma after it: that, and the blanks up to the next)
+        u64 n0, n1;
+        trim(seps[k + 1] + 1, seps[k + 2], &n0, &n1);
+        *hi = n1 > n0 ? n0 : seps[k + 1] + 1;
+    } else if (k > 0) {  // (the last: the comma before it, from the end of the one before)
+        u64 n0, n1;
+        trim(seps[k - 1] + 1, seps[k], &n0, &n1);
+        *lo = n1 > n0 ? n1 : seps[k];
+    }
+    return true;
 }
 
 // ---------------------------------------------------------------- operators
@@ -3535,7 +3797,9 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
                         go(ed, w.empty() || !w.eol() ? w.at : ed.prev_char(w.at));
                         return done();
                     }
-                    if (grown && (c == 'w' || c == 'W' || c == 'p' || c == 's')) {
+                    if (c == 'n') {  // (the tree's nodes: an grows what is selected, in shrinks it, by themselves)
+                        ok = text_object(ed, c, around, total(), &lo, &hi, &linewise);
+                    } else if (grown && (c == 'w' || c == 'W' || c == 'p' || c == 's')) {
                         // More of the same: the next one joins what is selected.
                         if (shi >= ed.buf.size()) return done();
                         ed.move_to(shi, false);

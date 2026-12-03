@@ -347,3 +347,22 @@ def test_reindent_whitespace_and_ruler(t):
     y = len(ra) // 2  # (a row of the text area, below the lines)
     changed = [x for x in range(w) if ra[y][x] != rb[y][x]]
     t.check(":set cc=20: a line one or two pixels wide down the text", 0 < len(changed) <= 4 and max(changed) - min(changed) < 4, True)
+
+
+def test_syntax_tree_objects(t):
+    """an and in grow and shrink the selection by the syntax tree's nodes;
+    af and if take a function as the tree has it; ]m goes to the next."""
+    setup(t)
+    t.write("x.c", "int f(int a, int b) {\n    return g(a + 1, b);\n}\n\nint h(void) {\n    return 0;\n}\n")
+    tokens = t.once("frame;settle;tokensdump", t.path("x.c"), size="1200x700")
+    if not tokens or not tokens[-1].startswith("c "):
+        t.skip("the C grammar is not installed")
+    def sel(script):
+        return t.once("frame;settle;" + script + ";seldump", t.path("x.c"), size="1200x700")[-1]
+    t.check("van: the node the cursor is on", sel("text:j;text:w;text:w;text:w;text:v;text:an"), "[(a + 1, b)]")
+    t.check("anan: the one around that", sel("text:j;text:w;text:w;text:w;text:v;text:an;text:an"), "[g(a + 1, b)]")
+    t.check("and in back", sel("text:j;text:w;text:w;text:w;text:v;text:an;text:an;text:in"), "[(a + 1, b)]")
+    t.check("vaf: the function", sel("text:j;text:v;text:af"), "[int f(int a, int b) { /     return g(a + 1, b); / } / ]")
+    t.check("vif: its body", sel("text:j;text:v;text:if"), "[    return g(a + 1, b); / ]")
+    t.check("]m: the next function", t.once("frame;settle;text:]m;vimdump", t.path("x.c"), size="1200x700")[-1], "NORMAL |  | 5:1 | int h(void) {")
+    t.check("daa", t.once("frame;settle;text:j;text:f;text:b;text:daa;vimdump", t.path("x.c"), size="1200x700")[-1], "NORMAL |  | 2:19 |     return g(a + 1);")

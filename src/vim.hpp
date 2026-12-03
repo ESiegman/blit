@@ -222,6 +222,18 @@ public:
     // word's start and end: aB and iB take it where it is nearer in than
     // the braces around.
     std::function<bool(u64 at, u32 count, u64* open, u64* open_end, u64* close, u64* close_end)> word_block;
+    // The definitions the syntax tree knows of around the window and the
+    // cursor (functions, classes), in the order they start: af, ic, ]m.
+    // `kind` as a language server's symbols have it (12 a function, 6 a
+    // method, 5 a class...).
+    struct Scope {
+        u64 start = 0, end = 0, name_at = 0;
+        u8 kind = 0;
+    };
+    std::function<void(std::vector<Scope>*)> scopes;
+    // The syntax tree's nodes around the bytes [lo, hi), the smallest
+    // first, each larger than the one before (an and in, Neovim's).
+    std::function<bool(u64 lo, u64 hi, std::vector<std::pair<u64, u64>>*)> nodes_around;
 
     // The search pattern whose matches are to be shown (hlsearch), or empty.
     // A pattern with nothing special in it is looked for as text (the
@@ -320,6 +332,8 @@ private:
     bool text_object(Editor& ed, u32 c, bool around, u32 count, u64* lo, u64* hi, bool* linewise);
     void operate(Editor& ed, char op, u64 lo, u64 hi, bool linewise);
     void reindent(Editor& ed, u64 line0, u64 line1);
+    bool scope_object(Editor& ed, const Scope& s, bool around, u64* lo, u64* hi, bool* linewise);
+    bool argument_object(Editor& ed, bool around, u32 count, u64* lo, u64* hi);
     void operate_lines(Editor& ed, char op, u64 line0, u64 line1, bool keep_column = false);
     void toggle_comment(Editor& ed, u64 line0, u64 line1);
     bool commented(const Editor& ed, u64 line) const;
@@ -499,6 +513,7 @@ private:
     const Editor* lines_buf_ = nullptr;
     std::string typed_;
     std::vector<VimRequest> requests_;
+    std::vector<std::pair<u64, u64>> node_history_;  // what each "an" in Visual mode grew from ("in" goes back)
 };
 
 }  // namespace blit

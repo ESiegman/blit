@@ -5648,6 +5648,21 @@ void vim_test() {
         const char* after;
     };
     static const Case cases[] = {
+        // Arguments: ia the one the cursor is in, aa with its comma.
+        {"f(a, b|b, c)", "dia", "f(a, |, c)"},
+        {"f(a, b|b, c)", "daa", "f(a, |c)"},
+        {"f(a, bb, |c)", "daa", "f(a, bb|)"},
+        {"f(|a, bb, c)", "daa", "f(|bb, c)"},
+        {"f(|only)", "daa", "f(|)"},
+        {"f(a, g(x, |y), c)", "dia", "f(a, g(x, |), c)"},
+        {"f(a, g(x, |y), c)", "d2ia", "f(a, |, c)"},
+        {"f(a, \"x|, y\", c)", "daa", "f(a, |c)"},
+        {"f(a|, b)", "daa", "f(a|)"},  // (on a comma: the one after it)
+        {"f(a, [1, 2], |c)", "daa", "f(a, [1, 2]|)"},
+        {"f(\n  a,\n  |b\n)", "daa", "f(\n  |a\n)"},
+        {"f(a, b|)", "cia<Esc>", "f(a,| )"},
+        {"f(|a, b)", "via<Esc>", "f(|a, b)"},
+        {"{ x|, y }", "dia", "{ x|, y }"},
         // Moving.
         {"|one two three", "w", "one |two three"},
         {"|one two three", "2w", "one two |three"},
@@ -7343,6 +7358,46 @@ void vim_test() {
         check(vim.mode() == Vim::kVisual && lo == 0 && hi == 6 && ed.cursor() == 5 && !ed.has_selection(), "a dragged selection becomes Visual mode");
         vim.keys(ed, "d");
         check(ed.buf.text(0, 3) == "one", "and can be operated on");
+    }
+    // af if ac ic and ]m [m ]M [M: by the definitions the syntax tree has.
+    {
+        auto run = [](const char* text, u64 at, const char* keys, std::vector<Vim::Scope> scopes) {
+            Editor ed;
+            ed.insert(text);
+            ed.move_to(at, false);
+            Vim vim;
+            vim.resume(ed);
+            ed.watch = &vim;
+            vim.scopes = [scopes](std::vector<Vim::Scope>* out) { *out = scopes; };
+            vim.keys(ed, keys);
+            return std::pair{ed.buf.text(0, ed.buf.size()), ed.cursor()};
+        };
+        // class A {\n  void f(int x) {\n    a;\n    b;\n  }\n  int g() { return 1; }\n};\nint h;\n
+        const char* c = "class A {\n  void f(int x) {\n    a;\n    b;\n  }\n  int g() { return 1; }\n};\nint h;\n";
+        const std::string_view cv = c;
+        const u64 f0 = cv.find("void"), f1 = cv.find("  }\n") + 3, g0 = cv.find("int g"), g1 = cv.find("1; }") + 4, a0 = 0, a1 = cv.find("};") + 2;
+        const std::vector<Vim::Scope> sc{{a0, a1, 6, 5}, {f0, f1, f0 + 5, 6}, {g0, g1, g0 + 4, 6}};
+        const u64 in_f = cv.find("b;");
+        check(run(c, in_f, "daf", sc).first == "class A {\n  int g() { return 1; }\n};\nint h;\n", "daf: the function's lines");
+        check(run(c, in_f, "dif", sc).first == "class A {\n  void f(int x) {\n  }\n  int g() { return 1; }\n};\nint h;\n", "dif: its body's lines");
+        check(run(c, cv.find("return"), "dif", sc).first == "class A {\n  void f(int x) {\n    a;\n    b;\n  }\n  int g() {  }\n};\nint h;\n", "dif: a body on its header's line");
+        check(run(c, in_f, "dic", sc).first == "class A {\n};\nint h;\n", "dic: the class's body");
+        check(run(c, in_f, "dac", sc).first == "int h;\n", "dac: all of it");
+        check(run(c, 0, "]m", sc).second == f0, "]m: to where the next function starts");
+        check(run(c, 0, "2]m", sc).second == g0, "2]m");
+        check(run(c, in_f, "[m", sc).second == f0, "[m: back to where this one starts");
+        check(run(c, in_f, "]M", sc).second == f1 - 1, "]M: to where it ends");
+        check(run(c, cv.find("class"), "daf", sc).first == "class A {\n  int g() { return 1; }\n};\nint h;\n", "daf outside any: the next one");
+        check(run(c, cv.find("int h"), "daf", {}).first == c, "daf with no tree: nothing");
+        // Python: no braces, the lines under the header.
+        const char* py = "def f(x):\n    a = 1\n    return a\n\nz = 2\n";
+        const std::string_view pv = py;
+        const std::vector<Vim::Scope> ps{{0, pv.find("return a") + 8, 4, 12}};
+        check(run(py, pv.find("a = 1"), "dif", ps).first == "def f(x):\n\nz = 2\n", "dif: Python's body");
+        check(run(py, pv.find("a = 1"), "daf", ps).first == "\nz = 2\n", "daf: Python's def");
+        const char* lua = "function f(x)\n  a()\nend\n";
+        const std::vector<Vim::Scope> ls{{0, std::string_view(lua).find("end") + 3, 9, 12}};
+        check(run(lua, 16, "dif", ls).first == "function f(x)\nend\n", "dif: Lua's body, its end left");
     }
     // =: lines as far in as the language's rules put them.
     {
