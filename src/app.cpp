@@ -2296,7 +2296,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (cmd && (k.mod & SDL_KMOD_ALT) && k.key == SDLK_B) return git_command("blame", {});
     if (cfg_.modal) {
         // Tab on a ":set" line completes the setting's name, then its value (applua.cpp).
-        if (k.key == SDLK_TAB && vim_.mode() == Vim::kCommand && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && set_complete(shift ? -1 : 1)) return;
+        if (k.key == SDLK_TAB && vim_.mode() == Vim::kCommand && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && (set_complete(shift ? -1 : 1) || vim_complete(shift ? -1 : 1))) return;
         // The application's shortcuts for the clipboard, undo and select
         // all are Vim commands when Vim is not in Insert mode, so that they
         // act on what Visual mode has selected and leave the cursor where

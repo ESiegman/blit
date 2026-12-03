@@ -1097,6 +1097,7 @@ private:
     bool vim_list(const VimRequest& q);  // :ls :reg :marks :jumps; false: not one of them
     void vim_float(std::string title, std::vector<std::string> lines);
     std::string vim_float_dump() const;  // (the tests' floatdump)
+    bool vim_complete(int by);  // Tab (1) or Shift+Tab (-1) on the command line: a command's name, a file's
     std::vector<std::string> jump_lines() const;  // :jumps (app.cpp)
 
     // The start screen (appstart.cpp), and the files and folders opened lately.

@@ -284,3 +284,24 @@ def test_ex_commands_of_the_application(t):
     t.check(":set scs with it", run(t, "frame;text::;text:set ic scs;key:Return;text:/;text:Second;key:Return;vimdump"), "NORMAL | E486: Pattern not found: Second | 1:1 | hello world")
     t.check(":g and :normal through the application", run(t, "frame;text::;text:g/l/normal A!;key:Return;text:g;text:g;vimdump"), "NORMAL |  | 1:12 | hello world!")
 
+
+
+def test_command_line_preview_and_completion(t):
+    """:s shows what each match on show would become while it is typed;
+    Tab completes a command's name and a file's."""
+    setup(t)
+    d = t.dir
+    t.check(":s's preview: each match, and after it what it becomes", run(t, "frame;text::;text:%s/o/0/g;rowsdump:3"), "rows | hello0 wo0rld | seco0nd line |     third")
+    t.check("only on its lines, the first match of each without g", run(t, "frame;text::;text:2,3s/i/I/;rowsdump:3"), "rows | hello world | second liIne |     thiIrd")
+    t.check("a match that would go", run(t, "frame;text::;text:s/l//g;rowsdump:1").replace("#", "~"), "rows | hel~l~o worl~d")
+    t.check("nothing changed by it, and Esc leaves it all", run(t, "frame;text::;text:s/o/0/;key:Escape;rowsdump:1;vimdump"), "NORMAL |  | 1:1 | hello world")
+    t.check("Enter does it", run(t, "frame;text::;text:s/o/0/;key:Return;rowsdump:1"), "rows | hell0 world")
+    t.check(":g's matches lit as it is typed", run(t, "frame;text::;text:g/sec;vimdump"), "COMMAND | :g/sec | 1:1 | hello world")
+    t.check("Tab: a command's name", run(t, "frame;text::;text:sor;key:Tab;vimdump"), "COMMAND | :sort | 1:1 | hello world")
+    t.check("again: the next that fits", run(t, "frame;text::;text:no;key:Tab;key:Tab;vimdump"), "COMMAND | :normal | 1:1 | hello world")
+    t.check("after a range", run(t, "frame;text::;text:%sor;key:Tab;vimdump"), "COMMAND | :%sort | 1:1 | hello world")
+    t.check("a file's name, from the project's folder", run(t, "workdir:%s;frame;text::;text:e b.t;key:Tab;vimdump" % d), "COMMAND | :e b.txt | 1:1 | hello world")
+    os.makedirs(t.path("sub"), exist_ok=True)
+    t.write("sub/inner.txt", "x\n")
+    t.check("a folder with / after it, to go on into", run(t, "workdir:%s;frame;text::;text:e su;key:Tab;key:Tab;vimdump" % d), "COMMAND | :e sub/ | 1:1 | hello world")
+    t.check("and on into it", run(t, "workdir:%s;frame;text::;text:e sub/;key:Tab;vimdump" % d), "COMMAND | :e sub/inner.txt | 1:1 | hello world")

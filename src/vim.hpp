@@ -282,6 +282,18 @@ public:
         highlight_on_ = true;
         search_forward_ = true;
     }
+    // :s being typed on the command line, its pattern and replacement
+    // complete enough to show what it would do (Neovim's 'inccommand'):
+    // the matches on lines line0..line1 (the first of each line unless
+    // `all`), each to become `with` by :s's rules.
+    struct SubPreview {
+        bool on = false;
+        Pattern p;
+        std::string with;
+        u64 line0 = 0, line1 = 0;
+        bool all = false;
+    };
+    const SubPreview& sub_preview() const { return preview_; }
 
 private:
     struct Motion {
@@ -317,6 +329,10 @@ private:
     void indent_closer(Editor& ed, u64 line);
     void leave_visual(Editor& ed);
     void run_command(Editor& ed, std::string line);
+    void preview_command(Editor& ed);
+    SubPreview preview_;
+    bool previewed_ = false;      // the preview has put its pattern in the search's place (Esc puts it back)
+    bool saved_highlight_ = false;
     void run_one(Editor& ed, std::string line);
     // An Ex address at line[*at] (a number, . $ 'x /pat/ ?pat?, then +N -N),
     // as a line number from 1 (0: before the first). False: none there;

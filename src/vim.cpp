@@ -3334,6 +3334,9 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
         cmd_selected_ = false;
         cmd_origin_ = cur;
         saved_pattern_ = pattern_;
+        saved_highlight_ = highlight_on_;
+        previewed_ = false;
+        preview_ = {};
         inc_rev_ = ~0ull;
         history_at_ = history_.size();
         return static_cast<u32>(kHandled);
@@ -4310,6 +4313,9 @@ void Vim::open_command(Editor& ed, char kind, std::string_view text, bool select
     cmd_selected_ = selected && !cmd_.empty();
     cmd_origin_ = ed.cursor();
     saved_pattern_ = pattern_;
+    saved_highlight_ = highlight_on_;
+    previewed_ = false;
+    preview_ = {};
     inc_rev_ = ~0ull;
     history_at_ = history_.size();
     message_.clear();
@@ -4347,6 +4353,7 @@ u32 Vim::command_key(Editor& ed, const VimKey& k) {
     const bool searching = cmd_kind_ != ':';
     const char op = cmd_op_, op_reg = cmd_reg_;
     auto close = [&] {
+        preview_ = {};
         mode_ = cmd_return_;  // (Visual mode, if a search was begun there)
         cmd_return_ = kNormal;
         cmd_op_ = 0;
@@ -4355,6 +4362,7 @@ u32 Vim::command_key(Editor& ed, const VimKey& k) {
     };
     if (k.kind == VimKey::kEsc || (k.ctrl && (k.ch == '[' || k.ch == 'c'))) {
         close();
+        if (std::exchange(previewed_, false)) pattern_ = saved_pattern_, highlight_on_ = saved_highlight_;
         if (searching) {
             pattern_ = saved_pattern_;
             go(ed, cmd_origin_);
@@ -4365,6 +4373,7 @@ u32 Vim::command_key(Editor& ed, const VimKey& k) {
     if (k.kind == VimKey::kEnter || (k.ctrl && (k.ch == 'm' || k.ch == 'j'))) {
         const std::string line = cmd_;
         close();
+        if (std::exchange(previewed_, false)) pattern_ = saved_pattern_, highlight_on_ = saved_highlight_;  // (the command sets its own)
         if (!line.empty() && (history_.empty() || history_.back() != std::string(1, cmd_kind_) + line)) history_.push_back(std::string(1, cmd_kind_) + line);
         if (searching) {
             if (!line.empty()) pattern_ = typed_pattern(line);
@@ -4447,7 +4456,100 @@ u32 Vim::command_key(Editor& ed, const VimKey& k) {
         edited = true;
     }
     if (edited && searching) incsearch(ed);
+    else if (edited) preview_command(ed);
     return kHandled;
+}
+
+// The command line as typed so far: :s's matches and what they would
+// become shown (preview_), :g's and :v's matches lit, as a search's are.
+void Vim::preview_command(Editor& ed) {
+    preview_ = {};
+    if (std::exchange(previewed_, false)) pattern_ = saved_pattern_, highlight_on_ = saved_highlight_;
+    const std::string& line = cmd_;
+    size_t at = 0;
+    while (at < line.size() && (line[at] == ' ' || line[at] == ':')) ++at;
+    const u64 n = lines_of(ed), here = ed.buf.line_of(ed.cursor());
+    u64 line0 = here, line1 = here;
+    const Pattern keep = pattern_;
+    const bool keep_on = highlight_on_;
+    std::string error;
+    i64 a0 = 0, a1 = 0;
+    auto line_of = [&](i64 v) { return static_cast<u64>(std::clamp<i64>(v, 1, static_cast<i64>(n)) - 1); };
+    bool global = false;
+    if (at < line.size() && line[at] == '%') {
+        line0 = 0, line1 = n - 1, ++at;
+    } else if (ex_address(ed, line, &at, here, &a0, &error)) {
+        a1 = a0;
+        while (at < line.size() && (line[at] == ',' || line[at] == ';')) {
+            ++at;
+            a0 = a1;
+            if (!ex_address(ed, line, &at, here, &a1, &error)) break;
+        }
+        line0 = line_of(std::min(a0, a1)), line1 = line_of(std::max(a0, a1));
+    }
+    pattern_ = keep, highlight_on_ = keep_on;  // (an address's /pat/ is no search yet)
+    if (!error.empty() || at >= line.size()) return;
+    size_t end = at;
+    while (end < line.size() && std::isalpha(static_cast<u8>(line[end]))) ++end;
+    const std::string_view name = std::string_view(line).substr(at, end - at);
+    if (name == "g" || name == "global" || name == "v" || name == "vglobal") {
+        global = true;
+        at = end;
+        if (at < line.size() && line[at] == '!') ++at;
+    } else if (name == "s" || name == "substitute") {
+        at = end;
+    } else {
+        return;
+    }
+    if (at >= line.size() || std::isalnum(static_cast<u8>(line[at])) || line[at] == ' ' || line[at] == '"' || line[at] == '|' || line[at] == '\\') return;
+    const char delim = line[at++];
+    std::string parts[3];
+    int part = 0;
+    for (; at < line.size(); ++at) {
+        if (line[at] == '\\' && at + 1 < line.size() && line[at + 1] == delim) {
+            parts[part] += delim;
+            ++at;
+        } else if (line[at] == '\\' && at + 1 < line.size() && part < 2) {
+            parts[part] += line[at];
+            parts[part] += line[++at];
+        } else if (line[at] == delim && part < 2) {
+            ++part;
+            if (global) break;
+        } else {
+            parts[part] += line[at];
+        }
+    }
+    const std::string& fl = parts[2];
+    const int icase = fl.find('i') != std::string::npos ? 1 : fl.find('I') != std::string::npos ? 0 : -1;
+    Pattern p;
+    if (parts[0].empty()) {
+        p = saved_pattern_;
+    } else {
+        VimRegex::Options o;
+        o.ignore_case = icase == 1 || (icase < 0 && ignore_case);
+        o.smart_case = icase < 0 && smart_case;
+        o.last_sub = last_with_;
+        p = compiled(parts[0], o);
+    }
+    if (p.empty() || p.bad()) return;
+    pattern_ = p;
+    highlight_on_ = true;
+    previewed_ = true;
+    if (global || part < 1 || fl.find('n') != std::string::npos) return;  // (the matches lit; nothing replaced to show yet)
+    preview_.on = true;
+    preview_.p = p;
+    for (size_t k = 0; k < parts[1].size(); ++k) {  // ("~": what the last :s put in)
+        if (parts[1][k] == '\\' && k + 1 < parts[1].size()) {
+            preview_.with += parts[1][k];
+            preview_.with += parts[1][++k];
+        } else if (parts[1][k] == '~') {
+            preview_.with += last_with_;
+        } else {
+            preview_.with += parts[1][k];
+        }
+    }
+    preview_.line0 = line0, preview_.line1 = line1;
+    preview_.all = fl.find('g') != std::string::npos;
 }
 
 // :s/this/that/flags on lines line0..line1. The flags: g every match on a
