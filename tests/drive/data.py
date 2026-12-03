@@ -240,7 +240,7 @@ def test_system_log(t):
     t.write("bin/" + name, "#!/bin/sh\nprintf '%%s\\n' \"$*\" >%s\ncat <<'EOF'\n%s\nEOF\nexec sleep 60\n" % (args, "\n".join(lines)), mode=0o755)
     env = dict(t.env)
     env["PATH"] = t.path("bin") + os.pathsep + os.environ.get("PATH", "")
-    got = run(t, "command:Show the system log;logwait:3;logdump;key:v;key:v;logdump;key:v;key:v;key:f;text:disk;key:Return;logdump;key:shift+F;key:Down;key:Return;docdump:0", t.write("x.txt", "x\n"), env=env)
+    got = run(t, "command:Show the system log;logwait:3;logdump;key:v;key:v;logdump;key:v;key:v;key:f;text:disk;key:Return;logdump;key:shift+F;key:Up;key:Up;key:Return;docdump:0", t.write("x.txt", "x\n"), env=env)
     parts = got.split(" ;; ")
     t.check("the system log followed: each entry's level, process and message; v the levels shown; f only those with some text",
             parts[:3],
