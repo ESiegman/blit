@@ -3183,11 +3183,11 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         if (f.pv_rows) {
             const u32 r0 = f.pv_beside ? fields : fields + f.list_rows + 1, c0 = f.pv_beside ? lc + 3 : 0;
             const u32 width = cols > c0 ? cols - c0 : 0;
-            const char* bar = f.pv_beside ? (font.can_draw(0x2502) ? "\xE2\x94\x82" : "|") : (font.can_draw(0x2500) ? "\xE2\x94\x80" : "-");
+            const char* rule = f.pv_beside ? (font.can_draw(0x2502) ? "\xE2\x94\x82" : "|") : (font.can_draw(0x2500) ? "\xE2\x94\x80" : "-");
             if (f.pv_beside)
-                for (u32 r = 0; r < f.pv_rows; ++r) put(box, font, r0 + r, lc + 1, bar, ink::kMuted);
+                for (u32 r = 0; r < f.pv_rows; ++r) put(box, font, r0 + r, lc + 1, rule, ink::kMuted);
             else
-                for (u32 c = 0; c < cols; ++c) put(box, font, r0 - 1, c, bar, ink::kMuted);
+                for (u32 k = 0; k < cols; ++k) put(box, font, r0 - 1, k, rule, ink::kMuted);
             const std::shared_ptr<const FindPreview::Got>& g = f.pv;
             const bool current = g && !f.pv_path.empty() && g->path == f.pv_path && g->line == f.pv_line;
             if (!f.pv_note.empty() || (current && !g->note.empty())) {
@@ -3201,28 +3201,28 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                     const u32 row = r0 + r;
                     const std::string num = std::to_string(no + 1);
                     put(box, font, row, c0 + digits - static_cast<u32>(num.size()), num, ink::kMuted);
-                    const std::string_view text = g->lines[r];
+                    const std::string_view shown = g->lines[r];
                     const std::vector<u8>* styles = g->coloured && r < g->styles.size() ? &g->styles[r] : nullptr;
-                    const u8* p = reinterpret_cast<const u8*>(text.data());
+                    const u8* p = reinterpret_cast<const u8*>(shown.data());
                     const u32 room_left = width - code;
                     u32 col = 0;
-                    for (size_t i = 0; i < text.size() && col < room_left;) {
-                        if (text[i] == '\t') {
+                    for (size_t i = 0; i < shown.size() && col < room_left;) {
+                        if (shown[i] == '\t') {
                             col = std::min((col / kPreviewTab + 1) * kPreviewTab, room_left);
                             ++i;
                             continue;
                         }
-                        const Decoded d = decode_utf8(p + i, text.size() - i);
+                        const Decoded d = decode_utf8(p + i, shown.size() - i);
                         const u32 wide = cp_width(d.cp);
                         if (col + std::max<u32>(wide, 1) > room_left && wide) break;
                         u32 in = 0;
                         if (styles && i < styles->size() && (*styles)[i] < f.pv_ink.size()) in = f.pv_ink[(*styles)[i]];
-                        put(box, font, row, c0 + code + col, text.substr(i, std::max<u32>(d.len, 1)), Ink{in, 0});
+                        put(box, font, row, c0 + code + col, shown.substr(i, std::max<u32>(d.len, 1)), Ink{in, 0});
                         col += wide;
                         i += std::max<u32>(d.len, 1);
                     }
                     if (g->line >= 0 && no == static_cast<u64>(g->line))  // (the line found, lit as a row under the mouse is)
-                        for (u32 c = c0; c < cols; ++c) box.cells[static_cast<size_t>(row) * cols + c] |= kCellHover;
+                        for (u32 k = c0; k < cols; ++k) box.cells[static_cast<size_t>(row) * cols + k] |= kCellHover;
                 }
             }
         }
