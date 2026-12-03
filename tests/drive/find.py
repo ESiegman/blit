@@ -383,7 +383,7 @@ def test_results_edited_in_place(t):
         got + " | " + line(w + "/src/deep/inner.txt", 2),
         "Search: needle editing: src/deep/inner.txt  (1 hit)|  1  deep down|>  2:     indented pin line||src/helper.hpp  (1 hit)|  1  int helper();|  2: // another Needle, with a capital||src/main.cpp  (1 hit)|  1  alpha line|  2: the needle is here|  3  omega |     indented pin line",
     )
-    got = run(t, "open:%s/src/main.cpp;%svim:11G/needle<CR>cwpin<Esc>2Gwcwbeep<Esc>;save;open:%s/src/main.cpp;vim:2G;vimdump" % (w, edit, w))
+    got = run(t, "open:%s/src/main.cpp;%svim:11G/needle<CR>cwpin<Esc>;vim:/deep down<CR>cwbeep<Esc>;save;open:%s/src/main.cpp;vim:2G;vimdump" % (w, edit, w))
     t.check("several files: each written, the open one in its tab, saved", (got.split(" | ")[-1], line(w + "/src/main.cpp", 2), line(w + "/src/deep/inner.txt", 1)), ("the pin is here", "the pin is here", "beep down"))
     got = run(t, "open:%s/src/main.cpp;%svim:11G/needle<CR>cwpin<Esc>;save;open:%s/src/main.cpp;vim:u2G;vimdump" % (w, edit, w))
     t.check("undone in its tab as one step", got.split(" | ")[-1], "the needle is here")
