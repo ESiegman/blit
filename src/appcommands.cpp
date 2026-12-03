@@ -105,6 +105,7 @@ struct App::Commands {
         bool here = false;              // its keys are handled by command_key
         std::function<void()> run;      // none: its first chord is sent through on_key
         bool waves = false;             // the wave tab's: listed only while one is in front
+        bool term = false;              // a terminal's: listed only while one is in front (its keys are the terminal's own: termtabs.cpp)
     };
     std::vector<Command> all;
     // The side panel's tabs a command shows (the panel's own numbers are one
@@ -382,6 +383,16 @@ void App::commands_create() {
     own("Choose the project's Python\xE2\x80\xA6", {}, [this] { py_choose(); });
     own("Find the project's Python again", {}, [this] { py_again(true); });
     own("Open the terminal's lines as text", {}, [this] { term_lines_tab(); });
+    own("Follow the file as it grows", {}, [this] { term_follow(); });
+    // (Their keys are the terminal's own, there: not the editor's anywhere else.)
+    auto in_term = [&](std::string title, std::vector<Chord> keys, std::function<void()> run) {
+        Commands::Command cmd{std::move(title), std::move(keys), false, std::move(run)};
+        cmd.term = true;
+        c.push_back(std::move(cmd));
+    };
+    in_term("Go to the previous prompt", also({key(SDLK_UP, kP)}, {key(SDLK_UP, kP | kS)}), [this] { term_prompt(-1); });
+    in_term("Go to the next prompt", also({key(SDLK_DOWN, kP)}, {key(SDLK_DOWN, kP | kS)}), [this] { term_prompt(1); });
+    in_term("Select the command's output", mac ? std::vector<Chord>{key(SDLK_A, kP | kS)} : std::vector<Chord>{}, [this] { term_select_output(); });
     // Serial monitors: a terminal tab whose program is the device on a port (appserial.cpp).
     own("Open a serial port\xE2\x80\xA6", {}, [this] { serial_pick(); });
     own("Open the board's serial monitor", {}, [this] { serial_board(); });
@@ -680,6 +691,7 @@ std::vector<App::PaletteItem> App::palette_items() {
     for (u32 i = 0; i < commands_->all.size(); ++i) {
         const Commands::Command& c = commands_->all[i];
         if (c.waves && !pane_->doc->wave) continue;
+        if (c.term && !pane_->doc->term) continue;
         PaletteItem it{c.title, {}, i};
         for (const Chord& ch : c.keys) it.keys += (it.keys.empty() ? "" : "  ") + chord_text(ch.key, keymod_of(ch.mods));
         if (cfg_.modal)  // (and its keys in Normal mode, for a daily one)

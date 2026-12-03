@@ -532,3 +532,136 @@ def test_a_notebook(t):
     t.check("Run the cell, in a script: in the console, the cursor to the next cell", got, "> |total * 2 total 10 ")
     out = [l for l in py(t, "workdir:%s;open:%s/line.py;command:Run the cell (# %%%%);frame" % (P, P)) if l.startswith("blit: ")]
     t.check("Run the cell, in a file with no cells: said", out[-1] if out else "", "blit: The file has no # %% cells")
+
+
+def said(out):
+    """What blit said on the bottom line, the lines of a run it printed as "blit: ..."."""
+    return [l[6:] for l in out if l.startswith("blit: ")]
+
+
+def test_prompts_marked(t):
+    # OSC 133 (A the prompt, B its end, C the output, D;CODE the end): each
+    # command's lines, which Go to the previous/next prompt step through and
+    # Select the command's output selects (termmarks: each command's rows
+    # from the screen's top, prompt $ input:column > output = exit code, the
+    # one gone to *; and what is selected). A program printing them is the
+    # shell here.
+    setup(t)
+    t.write("work/m.sh", "printf '\\033]133;A\\007P1 \\033]133;B\\007cmd\\n\\033]133;C\\007one\\ntwo\\n\\033]133;D;3\\007\\033]133;A\\007P2 \\033]133;B\\007\\n'\n")
+    marks = "term;frame;termwait:$;text:sh m.sh;key:Return;termwait:P2;termlast:$"
+    t.check("each command's prompt, input, output and exit code", run(t, marks + ";termmarks"), "prompt 1 $ 1:3 > 2 = 3 | prompt 4 $ 4:3")
+    t.check(
+        "the previous prompt, and the one before it; the output of that one selected",
+        " ;; ".join(lines(t, marks + ";command:Go to the previous prompt;termmarks;command:Go to the previous prompt;termmarks;command:Select the command's output;termmarks")[-3:]),
+        "prompt 1 $ 1:3 > 2 = 3 | prompt 4 $ 4:3 * ;; prompt 1 $ 1:3 > 2 = 3 * | prompt 4 $ 4:3 ;; prompt 1 $ 1:3 > 2 = 3 * | prompt 4 $ 4:3 | selected 2-3",
+    )
+    t.check(
+        "the next prompt, and past the last: back to the screen",
+        " ;; ".join(lines(t, marks + ";command:Go to the previous prompt;command:Go to the previous prompt;command:Go to the next prompt;termmarks;command:Go to the next prompt;termmarks")[-2:]),
+        "prompt 1 $ 1:3 > 2 = 3 | prompt 4 $ 4:3 * ;; prompt 1 $ 1:3 > 2 = 3 | prompt 4 $ 4:3",
+    )
+    t.check("with no output chosen: the last command's", run(t, marks + ";command:Select the command's output;termmarks"), "prompt 1 $ 1:3 > 2 = 3 | prompt 4 $ 4:3 | selected 2-3")
+    if t.mac:
+        t.check("Cmd+Up, Cmd+Shift+A", run(t, marks + ";key:cmd+Up;key:cmd+Up;key:cmd+shift+A;termmarks"), "prompt 1 $ 1:3 > 2 = 3 * | prompt 4 $ 4:3 | selected 2-3")
+    else:
+        t.check("Ctrl+Shift+Up", run(t, marks + ";key:ctrl+shift+Up;key:ctrl+shift+Up;termmarks"), "prompt 1 $ 1:3 > 2 = 3 * | prompt 4 $ 4:3")
+    # Inside tmux: its passthrough, the ESCs doubled, unwrapped.
+    t.write("work/tm.sh", "printf '\\033Ptmux;\\033\\033]133;A\\007\\033\\\\T1 \\033Ptmux;\\033\\033]133;B\\007\\033\\\\\\n'\n")
+    t.check("the marks as tmux passes them through", run(t, "term;frame;termwait:$;text:sh tm.sh;key:Return;termwait:T1;termlast:$;termmarks"), "prompt 1 $ 1:3")
+    # No marks: no prompt guessed at, and said so.
+    out = lines(t, "term;frame;termwait:$;text:echo a;key:Return;termwait:a;termlast:$;termmarks;command:Go to the previous prompt;frame")
+    t.check("a shell that marks nothing: no prompts, said", [out[-1]] + said(out)[-1:], ["none", "The shell marks no prompts (blit's shell integration, or the shell's own)"])
+    # On the full screen of a program, its lines are its own.
+    t.check("the alternate screen: no marks taken", run(t, "term;frame;termwait:$;text:printf '\\033[?1049h\\033]133;A\\007X\\033[?1049l';key:Return;termlast:$;termmarks"), "none")
+
+
+def test_a_real_shell_marked(t):
+    # blit's shell integration, with the user's files left as they are: bash
+    # started with blit's file (which reads theirs), zsh with a ZDOTDIR of
+    # blit's (whose .zshenv reads theirs); each command marked, its exit code
+    # with it. (SHELL the shell, HOME a folder of the test's.)
+    setup(t)
+    t.write("home/.bash_profile", "PS1='$ '\n")
+    t.write("home/.zshrc", "PS1='$ '\nmine=yes\n")
+    t.write("home/.zshenv", "export FROM_ZSHENV=yes\n")
+    want = "prompt 0 $ 0:2 > 1 = 0 | prompt 1 $ 1:2 > 2 = 1 | prompt 3 $ 3:2"
+    for sh in ("bash", "zsh"):
+        path = shutil.which(sh)
+        if not path:
+            print("%s: skipped, not here" % sh)
+            continue
+        env = {"BLIT_TERM_SHELL": None, "SHELL": path, "HOME": t.path("home"), "BASH_SILENCE_DEPRECATION_WARNING": "1", "ZDOTDIR": None}
+        out = lines(t, "term;frame;termwait:$;key:ctrl+l;termlast:$;text:true;key:Return;termlast:$;text:false;key:Return;termlast:$;text:echo hi;key:Return;termwait:hi;termlast:$;termmarks", env=env)
+        got = out[-1] if out else ""
+        t.check("%s: its commands marked, each exit code" % sh, got.split(" | prompt 3")[0], want.split(" | prompt 3")[0])
+        if sh == "zsh":
+            out = lines(t, "term;frame;termwait:$;text:echo $mine-$FROM_ZSHENV-${ZDOTDIR:-none};key:Return;termwait:yes-yes;termlast:$;termdump", env=env)
+            t.check("zsh: the user's .zshenv and .zshrc read, ZDOTDIR as it was", out[-1].split("|")[1] if out and "|" in out[-1] else out, "yes-yes-none")
+    out = lines(t, "lua:blit.opt.terminal.shell_integration = false;term;frame;termwait:$;text:true;key:Return;termlast:$;termmarks", env={"BLIT_TERM_SHELL": None, "SHELL": shutil.which("bash") or "/bin/sh", "HOME": t.path("home"), "BASH_SILENCE_DEPRECATION_WARNING": "1"})
+    t.check("terminal.shell_integration off: nothing marked", out[-1] if out else "", "none")
+
+
+def test_what_programs_ask(t):
+    # OSC 52: the clipboard set (what is pasted next); OSC 8: a link, opened
+    # with Cmd+click (a file: in the editor); OSC 9 and 777: a notification,
+    # on the bottom line while blit is in front.
+    k = setup(t)
+    t.write("work/a.txt", "the file\n")
+    clip = base64.b64encode(b"from-osc").decode()
+    t.check("OSC 52: the clipboard set", run(t, "term;frame;termwait:$;text:printf '\\033]52;c;%s\\007';key:Return;termlast:$;key:%s;termwait:$ from-osc;termdump" % (clip, k["paste"])), "$ printf '\\033]52;c;%s\\007'|$ from-osc @1,10 15x74" % clip)
+    link = "printf '\\033]8;;file://%s\\033\\\\here\\033]8;;\\033\\\\ and not\\n'" % t.path("work/a.txt")
+    t.check("OSC 8: the link, where it is", run(t, "term;frame;termwait:$;text:%s;key:Return;termwait:here;termlast:$;termmarks" % link), "link 1:0 file://@/work/a.txt")
+    out = lines(t, "term;frame;termwait:$;text:%s;key:Return;termwait:here;termlast:$;termclick:here;frame;tabsdump" % link)
+    t.check("and Cmd+click on it: the file opened", "a.txt" in (out[-1] if out else ""), True)
+    out = lines(t, "term;frame;termwait:$;text:printf '\\033]9;all done\\007';key:Return;termlast:$;messagewait:all done;frame")
+    t.check("OSC 9: said", said(out)[-1:], ["Terminal: all done"])
+    out = lines(t, "term;frame;termwait:$;text:printf '\\033]777;notify;Built;no errors\\007';key:Return;termlast:$;messagewait:no errors;frame")
+    t.check("OSC 777: said", said(out)[-1:], ["Built: no errors"])
+    # Behind another window: the system's notification (a stand-in on PATH writes down its words).
+    said_to = t.path("said")
+    os.makedirs(t.path("stub"))
+    with open(t.path("stub/osascript" if t.mac else "stub/gdbus"), "w") as f:
+        f.write('#!/bin/sh\nfor a in "$@"; do printf "%%s|" "$a"; done >>"%s"\nprintf "\\n" >>"%s"\n' % (said_to, said_to))
+    os.chmod(t.path("stub/osascript" if t.mac else "stub/gdbus"), 0o755)
+    lines(t, "term;frame;termwait:$;text:printf '\\033]9;behind\\007';blur;key:Return;termlast:$;notifywait", env={"PATH": t.path("stub") + ":" + os.environ.get("PATH", "")})
+    heard = open(said_to).read() if os.path.exists(said_to) else ""
+    t.check("behind another window: the system told", "behind" in heard, True)
+
+
+def test_the_theme_colours_of_a_terminal(t):
+    # A theme's 16 terminal colours (themes.NAME.ansi): what a program's
+    # colour 1 is drawn with; without them, the colours there were.
+    setup(t)
+    ansi = '{ "#000000", "#00ff00", "#00cd00", "#cdcd00", "#0000ee", "#cd00cd", "#00cdcd", "#e5e5e5", "#7f7f7f", "#ff0000", "#00ff00", "#ffff00", "#5c5cff", "#ff00ff", "#00ffff", "#ffffff" }'
+    t.write("ansi.lua", 'blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.themes.mine = { background = "#101010", ansi = %s }\nblit.opt.theme = "mine"\n' % ansi)
+    red = "term;frame;termwait:$;text:printf '\\033[41m%60s\\033[0m\\n' '';key:Return;termlast:$;frame;pixel:200,90"
+    t.check("a theme's colour 1", t.once("workdir:%s;%s" % (t.path("work"), red), size="1200x600", env={"BLIT_INIT": t.path("ansi.lua")})[-1], "pixel 200,90: 0 255 0")
+    t.check("without: the colours there were", run(t, red).endswith(": 0 255 0"), False)
+    out = t.once("lua:blit.opt.themes.bad = { ansi = { '#000000' } };frame")
+    t.check("not 16 of them: said", any("16 terminal colours" in l for l in out), True)
+
+
+def test_following_a_file(t):
+    # "Follow the file as it grows": tail -F in a tab, read only, its lines
+    # as they come (the file's last 64 KB first, from a line's start); the
+    # problems in them in the Problems tab; typing goes nowhere.
+    setup(t)
+    log = t.write("work/log.txt", "first\nsecond\n")
+    b = t.blit(size="1200x600")
+    b("workdir:%s;follow:%s;frame;termwait:second" % (t.path("work"), log))
+    with open(log, "a") as f:
+        f.write("third\nx.c:2:1: error: it broke\n")
+    t.check("its lines, and those added", b.last("termwait:it broke;termdump"), "first|second|third|x.c:2:1: error: it broke @4,0 15x74")
+    t.check("its tab, read only", b.last("tabsdump"), "untitled Follow: log.txt*")
+    t.check("the problem in its lines", "it broke" in b.last("problemswait:it broke;problemsdump"), True)
+    t.check("typing: nothing for tail", b.last("text:abc;key:Return;frame;termdump"), "first|second|third|x.c:2:1: error: it broke @4,0 15x74")
+    b.close()
+    t.write("work/big.txt", "".join("line-%05d\n" % i for i in range(10000)))
+    find = "key:cmd+F" if t.mac else "command:Find in this file"
+    out = lines(t, "follow:%s;frame;termwait:line-09999;%s;text:line-;finddump" % (t.path("work/big.txt"), find))
+    m = re.search(r" of ([0-9]+) ", out[-1] if out else "")
+    # (110000 bytes: from the 65536th from the end, the line it falls in left off.)
+    t.check("a long file: its last 64 KB, from a line's start", m.group(1) if m else out[-1:], str(65536 // 11))
+    T = t.path("there")
+    t.write("there/proj/r.log", "far away\n")
+    t.check("a file on another machine", lines(t, "workdir:ssh://box%s/proj;follow:ssh://box%s/proj/r.log;frame;termwait:far away;tabsdump" % (T, T))[-1], "untitled Follow: r.log (box)*")

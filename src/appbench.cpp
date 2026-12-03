@@ -1979,6 +1979,14 @@ void App::run_script(const char* script) {
                 std::replace(text.begin(), text.end(), '\n', '|');
                 std::fprintf(stderr, "%s\n", text.c_str());
             }
+        } else if (verb == "termmarks") {  // the terminal in front's commands as its shell marked them, its links, what is selected (TermTabs::marks_dump)
+            term_sync();
+            std::fprintf(stderr, "%s\n", term_marks_dump().c_str());
+        } else if (verb == "termmarkswait") {  // termmarkswait:TEXT, the terminal in front's marks (termmarks) have TEXT in them (10 s at most)
+            if (!settle_until([&] { term_sync(); return term_marks_dump().find(arg) != std::string::npos; }, 10'000))
+                std::fprintf(stderr, "termmarkswait: no \"%s\" in %s\n", arg.c_str(), term_marks_dump().c_str());
+        } else if (verb == "follow") {  // follow:PATH, that file followed in a tab (follow: the file in front)
+            term_follow(arg);
         } else if (verb == "termdimdump") {  // the terminal in front's rows written dim (all of them: one part dim says so)
             term_sync();
             std::fprintf(stderr, "%s\n", term_dim_dump().c_str());

@@ -1615,6 +1615,15 @@ private:
     void term_lines_tab();
     bool term_click_text(const std::string& text);       // (tests) Cmd+click on this text in a terminal on show
     void term_end();
+    // Its shell's commands (OSC 133): the prompt before or after the one
+    // gone to last; what that one printed, selected; for the tests, the marks.
+    void term_prompt(int by);
+    void term_select_output();
+    std::string term_marks_dump();
+    // A follow-file tab: the file in front (or `path`), followed as it grows
+    // (tail -F, there for a file on another machine), beside it.
+    void term_follow(const std::string& path = {});
+    void term_open_uri(const std::string& uri, const std::string& dir);  // Cmd+click on a link in a terminal (OSC 8)
 
     // Every command and its keys (appcommands.cpp): the command search, and
     // the keys for what had none.

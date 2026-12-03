@@ -23,6 +23,10 @@ Term::PictureReader g_picture_reader = nullptr;
 // terminal keeps of pictures: their count, and the bytes of kitty's images.
 constexpr size_t kStringMost = 64u << 20, kPicturesMost = 256, kKittyBytesMost = 128u << 20;
 constexpr u32 kPictureSideMost = 8192;
+// The longest OSC string kept (a title, a link), but for OSC 52's, whose
+// text for the clipboard may be up to a MiB (in base64, a third more); and
+// how many links a terminal names, and notifications it keeps until taken.
+constexpr size_t kOscMost = 4096, kClipboardMost = 1u << 20, kOsc52Most = kClipboardMost / 3 * 4 + 64, kLinksMost = 65535, kNotesMost = 16;
 
 }  // namespace
 
@@ -86,6 +90,7 @@ void Term::reset() {
     pictures_.clear();
     kitty_images_.clear();
     kitty_control_.clear(), kitty_payload_.clear();
+    forget_commands(lines_gone_ + history_.size());
     ++generation_;
 }
 
@@ -93,14 +98,26 @@ void Term::clear_history() {
     lines_gone_ += history_.size();  // (a line's number stays what it was)
     history_.clear();
     forget_pictures(false, 0, lines_gone_);
+    forget_commands(~0ull);
     ++generation_;
 }
 
-// The oldest line of the history goes (and the pictures that were wholly above it).
+// The oldest line of the history goes (and the pictures that were wholly
+// above it, and the commands all of whose lines were).
 void Term::history_pop() {
     history_.pop_front();
     ++lines_gone_;
     if (!pictures_.empty()) forget_pictures(false, 0, lines_gone_);
+    if (!commands_.empty() && commands_.front().last() < lines_gone_) forget_commands(~0ull);
+}
+
+// The commands marked on the main screen's lines from `from` on (a screen
+// cleared), and those all of whose lines have gone off the top.
+void Term::forget_commands(u64 from) {
+    const size_t had = commands_.size();
+    while (!commands_.empty() && commands_.front().last() < lines_gone_) commands_.pop_front();
+    while (!commands_.empty() && commands_.back().prompt >= from) commands_.pop_back();
+    if (commands_.size() != had) ++commands_gen_;
 }
 
 // The pictures wholly on lines [from, to) of the main screen and its
@@ -160,7 +177,7 @@ void Term::resize(u32 cols, u32 rows) {
 
 namespace {
 
-bool plain(const TermCell& c) { return c.cp == ' ' && c.fg == kTermDefault && c.bg == kTermDefault && (c.attr & ~(TermCell::kWrapped | TermCell::kPad)) == 0; }
+bool plain(const TermCell& c) { return c.cp == ' ' && c.fg == kTermDefault && c.bg == kTermDefault && c.link == 0 && (c.attr & ~(TermCell::kWrapped | TermCell::kPad)) == 0; }
 
 }  // namespace
 
@@ -182,7 +199,9 @@ void Term::reflow(u32 cols, u32 rows, u32* cur_row, u32* cur_col, bool* pending)
         }
     for (const TermPicture& p : pictures_)
         if (!p.alt && p.line >= lines_gone_) last = std::max<size_t>(last, std::min<size_t>(p.line - lines_gone_ + std::max(p.rows, 1u) - 1, hist + rows_ - 1));
-    std::vector<u32> lands(pictures_.empty() ? 0 : last + 1);  // (where each row's first cell lands: a picture's row goes there)
+    for (const TermCommand& m : commands_)  // (and a command's marks: their rows are kept)
+        if (m.last() >= lines_gone_) last = std::max<size_t>(last, std::min<size_t>(m.last() - lines_gone_, hist + rows_ - 1));
+    std::vector<u32> lands(pictures_.empty() && commands_.empty() ? 0 : last + 1);  // (where each row's first cell lands: a picture's row, a command's marks, go there)
     std::deque<std::vector<TermCell>> out;
     std::vector<TermCell> row;
     row.reserve(cols);
@@ -245,8 +264,25 @@ void Term::reflow(u32 cols, u32 rows, u32* cur_row, u32* cur_col, bool* pending)
             if (!p.alt && p.line >= lines_gone_ && p.line - lines_gone_ <= last) p.line = lines_gone_ + lands[p.line - lines_gone_];
         ++pictures_gen_;
     }
+    if (!commands_.empty()) {  // (a mark part way along a row: on the row its column now falls in)
+        auto moved = [&](u64& line, u32* col) {
+            if (line == ~0ull || line < lines_gone_) return;
+            const size_t i = std::min<size_t>(line - lines_gone_, last);
+            const u32 c = col ? *col : 0;
+            line = lines_gone_ + lands[i] + c / cols;
+            if (col) *col = c % cols;
+        };
+        for (TermCommand& m : commands_) {
+            moved(m.prompt, nullptr);
+            moved(m.input, &m.input_col);
+            moved(m.output, nullptr);
+            moved(m.end, nullptr);
+        }
+        ++commands_gen_;
+    }
     lines_gone_ += from;
     if (!pictures_.empty()) forget_pictures(false, 0, lines_gone_);
+    if (!commands_.empty()) forget_commands(~0ull);
     history_.clear();
     for (size_t k = from; k < top; ++k) history_.push_back(std::move(out[k]));
     Rows screen;
@@ -311,6 +347,11 @@ void Term::feed(std::string_view bytes) {
                 i = end;  // (the ESC, or the end: the loop goes past it)
                 continue;
             }
+            if (state_ == kDcsEscape && b == 0x1B && dcs_.starts_with("tmux;")) {  // (tmux's passthrough doubles each ESC in it: one of those, not the end)
+                if (dcs_.size() <= kStringMost) dcs_ += "\x1b\x1b";
+                state_ = kDcs;
+                continue;
+            }
             if (state_ == kDcsEscape || state_ == kApcEscape) {
                 const bool device = state_ == kDcsEscape;
                 state_ = kGround;
@@ -330,8 +371,9 @@ void Term::feed(std::string_view bytes) {
                     state_ = kGround;
                 } else if (b == 0x1B) {
                     state_ = state_ == kOsc ? kOscEscape : kStringEscape;
-                } else if (state_ == kOsc && osc_.size() < 4096) {
-                    osc_ += static_cast<char>(b);
+                } else if (state_ == kOsc) {
+                    if (osc_.size() < (osc_.starts_with("52;") ? kOsc52Most : kOscMost)) osc_ += static_cast<char>(b);
+                    else if (osc_.starts_with("52;")) osc_over_ = true;  // (text for the clipboard is taken whole, or not at all)
                 }
                 continue;
             } else {
@@ -377,6 +419,7 @@ void Term::feed(std::string_view bytes) {
                 } else if (b == ']') {
                     state_ = kOsc;
                     osc_.clear();
+                    osc_over_ = false;
                 } else if (b == 'P' || b == '_') {
                     state_ = b == 'P' ? kDcs : kApc;  // DCS, APC: a sixel picture, kitty's (anything else is passed over when it ends)
                     dcs_.clear();
@@ -655,10 +698,12 @@ void Term::csi(u8 final) {
             } else if (how == 2) {
                 for (u32 r = 0; r < rows_; ++r) erase(r, 0, cols_);
                 if (!pictures_.empty()) forget_pictures(alt_, lines_gone_ + history_.size(), ~0ull);
+                if (!alt_ && !commands_.empty()) forget_commands(lines_gone_ + history_.size());
             } else if (how == 3) {
                 lines_gone_ += history_.size();
                 history_.clear();
                 if (!pictures_.empty()) forget_pictures(false, 0, lines_gone_);
+                if (!commands_.empty()) forget_commands(~0ull);
             }
             break;
         }
@@ -857,9 +902,35 @@ void Term::sgr() {
 }
 
 void Term::osc() {
+    if (osc_over_) return;
     const size_t semi = osc_.find(';');
     const std::string what = osc_.substr(0, semi), text = semi == std::string::npos ? std::string() : osc_.substr(semi + 1);
-    if (what == "0" || what == "2") {
+    if (what == "133") {  // a shell's marks: A a prompt, B what is typed, C the output, D the end (D;code)
+        if (!text.empty()) mark(static_cast<u8>(text[0]), text.size() > 1 && text[1] == ';' ? std::string_view(text).substr(2) : std::string_view());
+    } else if (what == "8") {  // a link: 8;params;URI, and 8;; to end it
+        const size_t s2 = text.find(';');
+        if (s2 != std::string::npos) hyperlink(std::string_view(text).substr(0, s2), std::string_view(text).substr(s2 + 1));
+    } else if (what == "52") {  // text for the clipboard: 52;which;base64 (never "?": the clipboard is not read to a program)
+        const size_t s2 = text.find(';');
+        const std::string_view data = s2 == std::string::npos ? std::string_view() : std::string_view(text).substr(s2 + 1);
+        if (!data.empty() && data != "?") {
+            std::string decoded = from_base64(data);
+            if (decoded.size() <= kClipboardMost) {
+                clipboard_ = std::move(decoded);
+                clipboard_set_ = true;
+            }
+        }
+    } else if (what == "9") {  // a notification (iTerm2's); ConEmu's 9;N;... (its progress and the rest) are not
+        size_t d = 0;
+        while (d < text.size() && std::isdigit(static_cast<unsigned char>(text[d]))) ++d;
+        if (!text.empty() && !(d > 0 && d < text.size() && text[d] == ';') && !(d == text.size()) && notes_.size() < kNotesMost) notes_.push_back({{}, text});
+    } else if (what == "777") {  // urxvt's: 777;notify;TITLE;BODY
+        if (text.starts_with("notify;") && notes_.size() < kNotesMost) {
+            const std::string rest = text.substr(7);
+            const size_t s2 = rest.find(';');
+            notes_.push_back({rest.substr(0, s2), s2 == std::string::npos ? std::string() : rest.substr(s2 + 1)});
+        }
+    } else if (what == "0" || what == "2") {
         title_ = text;
     } else if (what == "7") {  // file://host/path, the shell's working directory
         std::string path = text;
@@ -878,6 +949,98 @@ void Term::osc() {
         }
         if (!decoded.empty()) cwd_ = decoded;
     }
+}
+
+// A mark of a shell's (OSC 133) at the cursor: A starts a command at its
+// prompt (the one before it, if its output was marked and no end was, ends
+// where this prompt is: a prompt drawn again after Ctrl+C); B, C and D mark
+// the command started last, until its end. A full-screen program's screen
+// has none.
+void Term::mark(u8 kind, std::string_view rest) {
+    if (alt_) return;
+    marked_ = true;
+    const u64 here = lines_gone_ + history_.size() + row_;
+    TermCommand* last = commands_.empty() ? nullptr : &commands_.back();
+    switch (kind) {
+        case 'A': {
+            if (last && last->prompt == here && last->output == ~0ull) return;  // (the same prompt drawn again)
+            if (last && !last->ended && last->output != ~0ull) last->ended = true, last->end = here;
+            TermCommand c;
+            c.prompt = here;
+            commands_.push_back(c);
+            if (commands_.size() > std::max<size_t>(scrollback_, 1)) commands_.pop_front();
+            break;
+        }
+        case 'B':
+            if (!last || last->ended) return;
+            last->input = wrap_next_ ? here + 1 : here;
+            last->input_col = wrap_next_ ? 0 : std::min(col_, cols_ - 1);
+            break;
+        case 'C':
+            if (!last || last->ended) return;
+            last->output = here;
+            break;
+        case 'D': {
+            if (!last || last->ended) return;
+            last->ended = true;
+            last->end = here;
+            int code = 0;
+            size_t d = 0;
+            while (d < rest.size() && d < 9 && std::isdigit(static_cast<unsigned char>(rest[d]))) code = code * 10 + (rest[d++] - '0');
+            last->exit = d > 0 ? code : -1;
+            break;
+        }
+        default: return;  // (P and the rest: not marks of a command)
+    }
+    ++commands_gen_;
+}
+
+// OSC 8: the text written from here on is part of a link to `uri` (the
+// same address with the same id= is the same link), until one with no
+// address ends it.
+void Term::hyperlink(std::string_view params, std::string_view uri) {
+    if (uri.empty()) {
+        pen_.link = 0;
+        return;
+    }
+    std::string key;
+    for (size_t at = 0; at <= params.size();) {  // (id=, among params split by ':')
+        const size_t end = std::min(params.find(':', at), params.size());
+        if (params.substr(at, end - at).starts_with("id=")) key = std::string(params.substr(at + 3, end - at - 3)) + '\n';
+        at = end + 1;
+    }
+    key += uri;
+    const auto it = link_ids_.find(key);
+    if (it != link_ids_.end()) {
+        pen_.link = it->second;
+        return;
+    }
+    if (links_.size() >= kLinksMost) {  // (as many as are named: what comes is plain text)
+        pen_.link = 0;
+        return;
+    }
+    links_.emplace_back(uri);
+    pen_.link = static_cast<u16>(links_.size());
+    link_ids_.emplace(std::move(key), pen_.link);
+}
+
+const std::string& Term::link(u16 n) const {
+    static const std::string none;
+    return n > 0 && n <= links_.size() ? links_[n - 1] : none;
+}
+
+bool Term::take_clipboard(std::string* text) {
+    if (!clipboard_set_) return false;
+    clipboard_set_ = false;
+    *text = std::move(clipboard_);
+    clipboard_.clear();
+    return true;
+}
+
+std::vector<TermNote> Term::take_notes() {
+    std::vector<TermNote> out;
+    out.swap(notes_);
+    return out;
 }
 
 // ---------------------------------------------------------------- pictures
@@ -929,6 +1092,23 @@ u32 from_hls(int h, int l, int s) {
 // A device control string: a sixel picture ("P1;P2;P3 q" and its data) is
 // read and put at the cursor; the rest is passed over.
 void Term::dcs() {
+    // Inside tmux: what a program in it said with tmux's passthrough (DCS
+    // tmux; ... ST, each ESC in it doubled, tmux's allow-passthrough on). An
+    // OSC string there (a shell's marks, a link, the clipboard, a
+    // notification) is read as if it had come itself; nothing else is (a
+    // picture would not be where tmux's screen has its place).
+    if (dcs_.starts_with("tmux;")) {
+        std::string inner;
+        for (size_t i = 5; i < dcs_.size(); ++i) {
+            if (dcs_[i] == '\x1b' && i + 1 < dcs_.size() && dcs_[i + 1] == '\x1b') ++i;
+            inner += dcs_[i];
+        }
+        if (inner.starts_with("\x1b]") && inner.size() < kOsc52Most + 16) {
+            feed(inner);
+            if (state_ != kGround) state_ = kGround;  // (an OSC that did not end: dropped)
+        }
+        return;
+    }
     size_t q = 0;
     while (q < dcs_.size() && ((dcs_[q] >= '0' && dcs_[q] <= '9') || dcs_[q] == ';')) ++q;
     if (q < dcs_.size() && dcs_[q] == 'q') sixel(std::string_view(dcs_).substr(q + 1));
