@@ -249,6 +249,8 @@ Cmd](#keys-without-cmd). The "elsewhere" column is without modes.
 | Select the word, then add the next match as a caret / add every match | Cmd+D / Cmd+Shift+L | Ctrl+D (with Vim's modes Vim's: "Add the next match to the carets" in the command search) / Ctrl+Shift+L |
 | Add a caret on the line above / below | Ctrl+Shift+Up / Down | "Add a caret on the line above" ("… below") in the command search |
 | Add a caret (or take one away) / a column of carets | Option+click / Option+drag | Alt+click / Alt+drag |
+| Skip this match for the next / take back the caret added last | Cmd+Option+Shift+D / Cmd+U | Ctrl+Alt+Shift+D / Ctrl+U |
+| A caret at the end of each line selected | Option+Shift+I | Alt+Shift+I |
 | Save / open (in a new tab) | Cmd+S / Cmd+O | Ctrl+S / Ctrl+O (or Alt+O) |
 | Save as… / save all | Cmd+Shift+S / Cmd+Option+S | Ctrl+Shift+S / Ctrl+Alt+S |
 | Open a folder | Cmd+Shift+O | Ctrl+Shift+O |
@@ -398,10 +400,11 @@ go by whole characters.
 `H M L` and `:{number}` keep the cursor's column, and so do `dd`, `>>` and
 `<<` (Neovim's `'startofline'` is off; Vim goes to the first character of
 the line). Space and Backspace go on to the next line and back to the one
-before. `Y` is `y$`, `&` does the last `:s` again with its flags, `Q` plays
-the macro recorded last, Ctrl-L puts out the search highlight, `*` and `#`
-in Visual mode look for what is selected, `@` and `Q` in Visual Line mode
-run a macro on each line. Ctrl-A and Ctrl-X count in hexadecimal after `0x`
+before. `Y` is `y$`, `&` does the last `:s` again with its flags, `Q`
+places a cursor (Neovim 0.13's: [Multiple cursors](#multiple-cursors)),
+Ctrl-L puts out the search highlight (and ends the cursors), `*` and `#`
+in Visual mode look for what is selected, `@` in Visual Line mode runs a
+macro on each line. Ctrl-A and Ctrl-X count in hexadecimal after `0x`
 and in binary after `0b`, and keep zeros in front (`007` to `008`).
 
 **Counts and registers** come first, as in Vim: `3dw`, `d3w`, `"ayy`, `"Ayy`
@@ -414,7 +417,9 @@ was there along to `"2` ... `"9`; a delete of less than a line goes to `"-`.
 `gg G` and `{count}G`, `f F t T` with `;` and `,`, `%`, `{ }`, `( )`
 (sentences), `H M L`, `+ -` and Enter, `n N * #` and `g* g#`, `[( [{ ]) ]}`
 (out to the bracket around the cursor), `[[ ]] [] ][` (to a `{` or `}` in
-the first column), and the marks: `` `a `` and `'a` (set with `ma`), and the
+the first column), `]m [m ]M [M` (to where the next or the last function
+starts or ends, as the syntax tree has them), `gs` (jump labels, below),
+`]C [C` (to the next or the last cursor), and the marks: `` `a `` and `'a` (set with `ma`), and the
 ones Vim keeps, ``` `` ``` and `''` (where the last jump started), `` `. ``
 (the last change; `g;` goes there too), `` `^ `` (where Insert mode was
 last left), `` `< `` and `` `> `` (the last selection). Marks move with their
@@ -427,7 +432,7 @@ in Vim. Each file has its own list, kept while another file is in front.
 When there is nowhere to go back to in the file, Ctrl-O asks the language
 server's "go to definition" history, which can lead back to another file.
 
-**Operators**: `d c y`, `> <`, `g~ gu gU g?`, each with a motion or a text
+**Operators**: `d c y`, `> <`, `=`, `!`, `g~ gu gU g?`, each with a motion or a text
 object, doubled for whole lines (`dd`, `3>>`, `guu`, `g??`), or on a Visual
 selection. A search is a motion too (`d/word` Enter), and `gn` is the next
 match of the last search (`cgn`, then `.` for each one after). Text
@@ -436,6 +441,40 @@ objects: `iw aw iW aW`, `is as` (sentences), `ip ap`, `i( a(` (also `)` and
 and the backtick ones. A count takes more of them (`d2aw`, on past the end
 of a line) or goes further out (`d2i(`); with fewer left than it asks for,
 nothing is done, as in Vim.
+
+The syntax tree gives more: `af if` a function (all of it, its lines whole
+when it has them to itself; inside, its body: between its braces, or the
+lines under its header in Python and Lua, `end` left out), `ac ic` a class,
+`aa ia` an argument (between the commas of the brackets around the cursor;
+`aa` takes its comma along, `d2ia` the brackets around those), and `an`
+the syntax tree's node around the cursor: in Visual mode `an` grows the
+selection to the node around it and `in` shrinks it back, as Neovim's do.
+With the cursor in no function, `af` takes the next one.
+
+`=` puts each line as far in as the language's rules say, worked out from
+the code line above as Enter after it would (a closer a level out; in
+Python a line after `return` further out than that stays there); with no
+rules for the language it asks the language server to format the lines,
+as `gq` does. `==` is the line, `=G` the rest of the file, `{Visual}=` the
+lines selected. `!` with a motion opens the command line with those lines
+as its range (`:.,.+2!`): what you type after it is run with them as its
+input, and its output takes their place (`!!` the line, `!ip` a
+paragraph: `!ipsort` Enter).
+
+**Surround and exchange**, as vim-surround and vim-exchange have them:
+`ys{motion}{char}` puts a pair round what the motion goes over (`ysiw)` a
+word in brackets, `ysiw(` with a blank inside each, `ys$"` in quotes,
+`ysiwt` and a tag's name then Enter for a tag (`ysiw<em>` too), `ysiwf`
+and a name for a function call: `print(word)`), `yss` the line's text,
+`yS` and `ySS` the text on lines of its own between the two, a level in;
+whole lines (`ysj{`) get the pair on lines of their own. `ds{char}` takes
+away the pair round the cursor (`ds(` the blanks inside too, `dst` a tag,
+`dsf` a function call, keeping its argument), `cs{old}{new}` changes it
+(`cs'"`, `cs])`, `cst<b>`). `{Visual}S{char}` surrounds what is selected.
+`cx{motion}` marks a piece of text (lit until the second), and a second
+`cx{motion}` swaps the two; `cxx` is a line, `{Visual}X` what is selected,
+`cxc` forgets the first. One inside the other: the larger becomes the
+smaller. A count and `.` work as with any operator.
 
 **Comments**: `gc` with a motion or on a selection, and `gcc` for the line
 (`3gcc` for three), turn lines into comments or back, the way Neovim's own
@@ -451,7 +490,7 @@ so.
 **Other Normal-mode commands**: `i a I A o O` and `gi` (insert where Insert
 mode was last left), `x X s S D C Y` (`Y` is `y$`, as in Neovim), `r` and
 `R`, `J` and `gJ`, `~`, `p P gp gP`, `u` and Ctrl-R, `.`, Ctrl-A and Ctrl-X
-on numbers, `q` and `@` for macros (`@@` again, `Q` the one recorded last),
+on numbers, `q` and `@` for macros (`@@` again),
 `v V` Ctrl-V and `gv`, `&` and `g&` (the last `:s` again), `gt gT` and
 `[b ]b` (the tab before and after; `[B ]B` the first and last), `gf` (the
 file named under the cursor: beside the file it is in first, as a quoted
@@ -461,7 +500,7 @@ language server's document link, else an address written there, opened
 with the system's opener, or a file's name, as `gf` takes it),
 `[<Space>` and `]<Space>` (an empty line
 above or below), `ZZ ZQ`, Ctrl-D Ctrl-U Ctrl-F Ctrl-B Ctrl-E Ctrl-Y,
-`zz zt zb`, `zc zo za zM zR` (folding, below), Ctrl-L (as `:noh`), Ctrl-W with `h j k l w` (to another split),
+`zz zt zb`, `zc zo za zM zR` (folding, below), Ctrl-L (as `:noh`, and the cursors go), Ctrl-^ (the file this split showed before, as `:e #`), Ctrl-W with `h j k l w` (to another split),
 `v s` (split) and `c q` (close), and with a language server `gd` (or
 Ctrl-], and Ctrl-T back), `gD` (the declaration), `gy` (the type
 definition), `gO` (the file's outline), `K`, `gr` (the references, in a list), `gq` with
@@ -510,10 +549,11 @@ In Replace mode Backspace puts back what was typed over.
 **Visual mode**: `v`, `V` and Ctrl-V (each changes to the other kind, or
 ends it), any motion, search or text object to extend (`viwiw`, `vi(i(`
 take the next one, or the one around), `o` for the other end, then an
-operator, or `x s r J gJ p ~ u U`, `X D Y` (whole lines), `S R C` (change
+operator, or `x s r J gJ p ~ u U`, `D Y` (whole lines), `R C` (change
 whole lines), `I` and `A` (insert before the first line, after the last),
-`*` and `#` (search for what is selected), `gc` (comments), or `:` for a
-command on those lines. After `$` the selection takes the end of the line
+`*` and `#` (search for what is selected), `gc` (comments), `S` and `X`
+(surround and exchange, above; in Visual Block mode `S` is Vim's), `Q` (a
+cursor on each line), or `:` for a command on those lines. After `$` the selection takes the end of the line
 with it, as in Vim (`v$d` joins the next line on). `P` puts over the
 selection without losing what the register holds; `p` leaves what was
 replaced in it. A selection dragged out with the mouse is a Visual selection. Cmd+C,
@@ -548,8 +588,10 @@ backslash), or after `\v` very magic (all of those without one: `\v(ab|c)+`),
 run across lines), `\_s`, `\_.`, `\_[...]` take one too; `\zs` and `\ze` set
 where the match is said to start and end; `\%^` `\%$` are the file's start
 and end, `\%d123` `\%x2a` `\%u20AC` a character by number; `\c` and `\C`
-anywhere ignore case or not (there is no 'ignorecase': as Vim's default,
-case counts). `.` and the classes take a character, not a byte (`é` is
+anywhere ignore case or not. Case counts unless
+`blit.opt.editor.ignore_case` is on (Vim's `:set ic`); with
+`blit.opt.editor.smart_case` too (`:set scs`) a search typed with a capital
+in it minds case after all. They go for `/`, `?`, `:s` and `*`. `.` and the classes take a character, not a byte (`é` is
 one). Back-references (`\1` to `\9` in the pattern: `\(\w\+\) \1` finds
 a word said twice), look-ahead and look-behind (`\@=` `\@!` `\@<=` `\@<!`,
 `\@12<=` to look no further back than 12 bytes, `\@>`), `\&`
@@ -568,8 +610,12 @@ long stops with E363 instead of holding the editor.
 **The command line**: `:w`, `:q` (closes the tab), `:q!`, `:wq`, `:x`, `:wa`,
 `:qa`, `:wqa`, `:e FILE` (a new file, made when it is saved, but not in a
 folder that is not there: "No file NAME"), `:e!` (the file read again from
-disk, its changes here dropped), `:bn :bp :bd`, `:tabnew`, `:sp`, `:vs`, `:noh`,
-`:{number}`, `:d`, `:y`, `:>`, `:<`, `:u`, `:red`, and `:s/this/that/` with
+disk, its changes here dropped), `:e #` and `:b#` (the file this split
+showed before; Ctrl-^ too), `:bn :bp :bd`, `:tabnew`, `:sp`, `:vs`, `:noh`,
+`:{number}`, `:d` and `:y` (with a register and a count: `:d a 3`), `:>`,
+`:<` (`:>>` two levels), `:u`, `:red`, `:j` and `:j!`, `:k` (a mark), `:p`
+`:nu` `:#` `:l`, `:m` and `:t` (or `:co`: `:m0`, `:t.`, `:'<,'>m$`), and
+`:s/this/that/` with
 the flags `g` (every match on a line), `c` (asks of each: `y` `n` `a` `q`
 `l`), `i` and `I` (case ignored or not), `n` (only counts them), `e` (says
 nothing when there is none) and `&` (the last one's flags first). In what a
@@ -578,18 +624,48 @@ what the last `:s` put in, `\r` and `\n` a new line, `\u` `\l` the next
 character in upper or lower case, `\U` `\L` all that follows until `\E`
 (`:%s/\(\w\+\)(\(\d\+\))/\2:\u\1/g`; `:%s/\n/,/` joins every line; `:s` or
 `:&` alone does the last one again, `:&&` with its flags). A `:s` changes
-only the lines it matched, all in one undo step. Lines are
-given as numbers, `.`, `$`, `%` or `'<,'>` (which `:` in Visual mode fills
-in). Up and Down recall earlier lines. One command to a line: `|` does not
-start another, and a command with `|` after it is refused with E488
-(`:lua`, the mappings, `:command`, `:grep` and a script's command keep it as
-part of what they are given; in `:s` it is the pattern's or the
-replacement's).
+only the lines it matched, all in one undo step. While a `:s` is typed,
+each match on screen shows what it would become after it (`∅` where it
+would go), and nothing changes until Enter.
+
+Lines are given as numbers, `.`, `$`, `%`, a mark (`'a`, `'<,'>`, which `:`
+in Visual mode fills in), or a pattern (`/foo/` the next line with it,
+`?foo?` the last, `\/` `\?` `\&` the last search or substitute), each with
+offsets after it (`.+3`, `$-1`, `/foo/+1`, `.5` is `.+5`); `;` between two
+makes the second count from the first (`/start/;/end/d`).
+
+`:g/pattern/command` runs a command on every line with a match (`:v` and
+`:g!` on every line without one), all one undo step: `:g/^$/d`,
+`:g/TODO/t$`, `:g/x/s/a/b/g`, `:g/^/m0` (the lines turned round); with no
+command it says how many lines match. `:normal keys` (`:norm`) types keys
+in Normal mode, on each line of a range (`:%norm A;`, `:g/x/normal ddp`).
+`:sort` sorts lines (`!` backwards, `i` case ignored, `u` one of each, `n`
+by the number in each, `x` hexadecimal, `f` floating point, `b` binary,
+`o` octal, `/pattern/` by what follows the match, or with `r` by the match
+itself). `:!command` runs a shell command in the file's folder (on its
+machine): its output on the bottom line, or in a box when it is more than
+a line. With a range (`:'<,'>!sort`, `:%!jq .`) the lines go to it and
+its output takes their place; `:r !command` puts its output under the
+line, `:w !command` gives it the lines and shows what it said. `:ls`
+(`:buffers`, `:files`), `:reg` (`:di`), `:marks` and `:jumps` show their
+lists in a box.
+
+`|` starts another command on the same line (`:w | noh`); `:g`, `:normal`, `:!`, `:r !`, `:w !`, `:lua`, the mappings,
+`:command`, `:grep` and a script's command keep the rest as part of what
+they are given, and in `:s` a `|` is the pattern's or the replacement's. A
+command that fails stops those after it. Up and Down recall earlier lines;
+Tab completes a command's name (again: the next that fits; Shift+Tab back)
+or after `:e`, `:sp`, `:vs`, `:tabe`, `:w`, `:r`, `:so` and `:find` a
+file's name from the project's folder (a folder with `/` after it, to go
+on into).
+
+An operator followed by a key that is not a motion is cancelled, as in Vim
+(`d!` waits for a motion; `dq` does nothing).
 
 What Neovim has and this does not, yet: in patterns, `\z(`, and the `\%`
 items that are about the cursor, the Visual area, marks or display columns
-(`\%#`, `\%V`, `\%'m`, `\%23v`); 'ignorecase' and
-'smartcase'; Ctrl-E and Ctrl-Y while `:s///c` asks; `=`, `!` and `gw`; folds made by hand (`zf`, `zd`) and fold levels; `:g`, `:normal`; the change list beyond its last entry
+(`\%#`, `\%V`, `\%'m`, `\%23v`); Ctrl-E and Ctrl-Y while `:s///c`
+asks; `gw`; folds made by hand (`zf`, `zd`) and fold levels; the change list beyond its last entry
 (`g;` goes to the last change only); `U`; digraphs and Ctrl-X completion in
 Insert mode (completion is the language server's); Select mode and
 `virtualedit`; a motion forced to another kind (`dv}`); Ctrl-A and Ctrl-X
@@ -599,15 +675,46 @@ versions of Neovim set up by default, those that need something blit does
 not have are missing: `grn gra grr gri grt` (references are `gr` and
 type definitions `gy`; renaming, code actions and implementations are F2,
 Option+Enter and Cmd+F12), `[q ]q [l ]l [t ]t [a ]a` (there are no quickfix, location, tag or
-argument lists), Ctrl-W `d`, and the tree-sitter selections `an in`. `gd`
+argument lists), and Ctrl-W `d`. `gd`
 and `gD` ask the language server; Neovim's look for a declaration in the file.
 On the command line the cursor stays at the end (no moving back into what
-was typed, no Tab completion). A block that cuts through a tab or a wide character takes
+was typed). A block that cuts through a tab or a wide character takes
 the whole character. Marks with capital letters belong to their file like
 the others. `>` and `<` shift by the file's own indentation (the same step
 the indent lines use), a tab where the file uses tabs. Where Ctrl is the
 key for the application's own shortcuts (everywhere but on a Mac), Ctrl-V
 stays paste.
+
+### Multiple cursors
+
+Neovim 0.13's keys for them. `Q` places a cursor where the cursor is (or
+takes away the one there; `1Q` only places, `2Q` only takes away), and the
+cursor goes on alone: a motion moves only it, and a command that changes
+the text (`x`, `dw`, `cw` and what is typed, `.`, a Visual change such as
+`viwU`) is done again at each cursor, Vim as it was before the command
+there, all one step for `u`. `{Visual}Q` puts a cursor on each line
+selected, in the cursor's column, and turns 'follow' on: every key at
+every cursor, motions too, as with the carets Cmd+D adds. `q=` turns
+'follow' on or off (`1q=` on, `2q=` off). `zq{motion}` places a cursor at
+each place the motion goes to, again and again from the cursor to the end
+(`zqw` every word, `zqj` every line, `zq*` or `zqn` every match, round past
+the end); `{Visual}zq{motion}` only within what is selected (`vipzqw` each
+word of the paragraph). `g` Ctrl-A puts a number at each cursor, counting
+up from 1 (or the count). `]C` and `[C` go to the next and the last cursor
+(`]CQ` takes them away one at a time); Ctrl-L or Esc ends them, `gQ` brings
+the last ones back, and with none `]C` and `[C` go to where they were.
+Neovim's Ctrl+click is not here (on a Mac it is the right click):
+Option+click adds a caret.
+
+### Jump labels
+
+`gs` and a character or two: each place on screen that text is (in either
+case, unless what you type has a capital) is lit, and the nearest ones get
+a letter over them; type the letter to go there. Typing more of the text
+leaves fewer places (no letter is one that could be the next character at
+any of them), one place left is gone to at once, and Enter goes to the
+nearest. After an operator it is a motion (`dgs` and the letter deletes up
+to there), and in Visual mode it takes the selection there. Esc gives up.
 
 ## Tabs, line numbers, indent lines, the status bar
 
@@ -679,6 +786,8 @@ blit.opt.editor.line_numbers = true
 blit.opt.editor.relative_numbers = true  -- false: every line its own number
 blit.opt.editor.indent_guides = true
 blit.opt.editor.indent_width = 0       -- 0: from the file
+blit.opt.editor.whitespace = false     -- true: a faint dot for each space, an arrow for each tab (Vim's :set list)
+blit.opt.editor.ruler = 0              -- a column: a faint line down the text after it (Vim's :set cc=80)
 blit.opt.themes["rose-pine"].guides = { "#786168", "#7c6449", "#546a75" }   -- one to six colours, first level first
 ```
 
@@ -1726,7 +1835,15 @@ two go round it. `blit.opt.editor.close_pairs = false` turns it off.
 **More carets than one.** Cmd+D selects the word at the cursor; again, it
 adds the next place that text is (past the end, round from the top) as a
 caret of its own, selected, and goes there; Cmd+Shift+L adds every place
-at once. Ctrl+Shift+Up and Down add a caret on the line above or below,
+at once. A word Cmd+D took from the cursor is looked for as a whole word
+(`foo` does not stop in `food`); text you selected yourself, anywhere.
+Cmd+Option+Shift+D skips the match the last caret has for the next one, and
+Cmd+U takes back the caret added last. Option+Shift+I puts a caret at the
+end of each line selected, and "Select the matches of a pattern in the
+selection…" and "Split the selection by a pattern…" in the command search
+select each match of a pattern (Vim's kind, as `:s` takes) in what is
+selected, or what lies between them. "Line the carets up" puts blanks
+before each line's first caret until all are in one column. Ctrl+Shift+Up and Down add a caret on the line above or below,
 Option+click adds one where you click (on one, it goes), and Option+drag
 makes a column of them, a caret on each line between, selecting the
 columns between. Then typing, Backspace, Delete, Enter, Tab and the
@@ -1741,6 +1858,7 @@ caret takes the command: `dw`, `A;`, `ciw`, a count, `.`, typing in Insert
 mode; the matches Cmd+D adds are Visual mode's, so `c` changes them all.
 What is not about a place runs once, at the caret you were at: the `:`
 line, a search, `u` and Ctrl+R (after which one caret is left), macros.
+Neovim's own keys for carets work too (see [Multiple cursors](#multiple-cursors)).
 
 **Snippets.** A language server's completion that is a snippet goes in
 with its tab stops: the first placeholder selected, so that typing takes
