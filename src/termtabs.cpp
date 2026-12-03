@@ -295,6 +295,7 @@ struct TermView {
     }
 
     // What the scan has found, handed over (on the reader's thread).
+    u64 scan_fed = 0;  // (a follow-file tab's: when its scan was last fed what it has not handed over yet)
     void scan_hand_over() {
         const bool crashed = crash && !crash->found().empty();
         if (scan->found().empty() && scan->dirs_gen() == scan_dirs_gen && scan->test_results().empty() && scan->outcome_gen() == scan_outcome_gen &&
@@ -574,6 +575,13 @@ struct TermView {
             const int r = ::poll(p, wi + 1, wait);
             if (r < 0 && errno != EINTR) break;
             send_due();
+            if (r == 0 && follow && scan && scan_fed && now_ns() - scan_fed > 300'000'000ull) {
+                // (a followed file gone quiet: what its scan holds for lines after it handed over, as at a build's end)
+                scan_fed = 0;
+                scan->finish();
+                scan_hand_over();
+                if (!told.exchange(true)) wake();
+            }
             if (r <= 0) continue;
             if (backed_up && (p[wi].revents & (POLLOUT | POLLERR | POLLHUP))) flush_backlog();
             if (!(p[0].revents & ~POLLOUT)) continue;
@@ -617,6 +625,7 @@ struct TermView {
                 if (!reply.empty()) send(reply);
                 if (scan) {  // (before the main thread is told: it takes what was found when it is)
                     scan->feed(follow ? got : std::string_view(buf, static_cast<size_t>(k)));
+                    if (follow) scan_fed = now_ns();
                     if (in_place) scan->screen(shown);
                     scan_hand_over();
                 }

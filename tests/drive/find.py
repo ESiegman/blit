@@ -20,6 +20,7 @@ def fresh(t):
         os.makedirs(os.path.join(w, d))
     t.write("work/src/main.cpp", "alpha line\nthe needle is here\nomega\n")
     t.write("work/src/helper.hpp", "int helper();\n// another Needle, with a capital\n")
+    t.write("work/src/deep/inner.txt", "deep down\n    indented needle line\n")
     t.write("work/docs/notes.md", "notes about things\n")
     t.write("work/build/out.txt", "needle in a built file\n")
     t.write("work/node_modules/x/index.js", "needle in a module\n")

@@ -586,7 +586,8 @@ def test_a_real_shell_marked(t):
     t.write("home/.bash_profile", "PS1='$ '\n")
     t.write("home/.zshrc", "PS1='$ '\nmine=yes\n")
     t.write("home/.zshenv", "export FROM_ZSHENV=yes\n")
-    want = "prompt 0 $ 0:2 > 1 = 0 | prompt 1 $ 1:2 > 2 = 1 | prompt 3 $ 3:2"
+    # (The prompt Ctrl+L draws again on the cleared screen marked from its end, B: its A went with the screen.)
+    want = "prompt 0 $ 0:2 > 1 = 0 | prompt 1 $ 1:2 > 2 = 1 | prompt 2 $ 2:2 > 3 = 0 | prompt 4 $ 4:2"
     for sh in ("bash", "zsh"):
         path = shutil.which(sh)
         if not path:
@@ -595,7 +596,7 @@ def test_a_real_shell_marked(t):
         env = {"BLIT_TERM_SHELL": None, "SHELL": path, "HOME": t.path("home"), "BASH_SILENCE_DEPRECATION_WARNING": "1", "ZDOTDIR": None}
         out = lines(t, "term;frame;termwait:$;key:ctrl+l;termlast:$;text:true;key:Return;termlast:$;text:false;key:Return;termlast:$;text:echo hi;key:Return;termwait:hi;termlast:$;termmarks", env=env)
         got = out[-1] if out else ""
-        t.check("%s: its commands marked, each exit code" % sh, got.split(" | prompt 3")[0], want.split(" | prompt 3")[0])
+        t.check("%s: its commands marked, each exit code" % sh, got, want)
         if sh == "zsh":
             out = lines(t, "term;frame;termwait:$;text:echo $mine-$FROM_ZSHENV-${ZDOTDIR:-none};key:Return;termwait:yes-yes;termlast:$;termdump", env=env)
             t.check("zsh: the user's .zshenv and .zshrc read, ZDOTDIR as it was", out[-1].split("|")[1] if out and "|" in out[-1] else out, "yes-yes-none")

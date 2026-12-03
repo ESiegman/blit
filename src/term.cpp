@@ -972,7 +972,13 @@ void Term::mark(u8 kind, std::string_view rest) {
             break;
         }
         case 'B':
-            if (!last || last->ended) return;
+            if (!last || last->ended) {  // (a prompt drawn again on a cleared screen, Ctrl+L's, its A gone with what was there: from here)
+                TermCommand c;
+                c.prompt = here;
+                commands_.push_back(c);
+                if (commands_.size() > std::max<size_t>(scrollback_, 1)) commands_.pop_front();
+                last = &commands_.back();
+            }
             last->input = wrap_next_ ? here + 1 : here;
             last->input_col = wrap_next_ ? 0 : std::min(col_, cols_ - 1);
             break;
