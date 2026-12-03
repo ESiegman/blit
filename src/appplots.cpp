@@ -89,6 +89,10 @@ def show_figure(fig):
     fig.savefig(buf, format="png", dpi=dpi)
     manager = fig.canvas.manager
     title = manager.get_window_title() if manager is not None else ""
+    if not title or title.startswith("Figure "):  # (matplotlib's own name: the figure's, or its first plot's, title says more)
+        named = fig._suptitle.get_text() if getattr(fig, "_suptitle", None) is not None else ""
+        named = named or next((a.get_title() for a in fig.get_axes() if a.get_title()), "")
+        title = named or title
     send_png(buf.getvalue(), title or "Figure")
 
 
