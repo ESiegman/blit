@@ -61,6 +61,6 @@ std::string mat_glance(const MatValue& v);
 // The table of a file's variables (or of what one opens into), shared with
 // the file it is in. Each row: Name, Class, Size, Value. Rows that open
 // into another table: open_row.
-std::shared_ptr<TableSource> mat_table(std::shared_ptr<const MatFile> file);
+std::unique_ptr<TableSource> mat_table(std::shared_ptr<const MatFile> file);
 
 }  // namespace blit

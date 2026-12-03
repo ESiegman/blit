@@ -659,10 +659,10 @@ std::string mat_glance(const MatValue& v) {
     return mat_size(v) + " " + mat_class_name(v);
 }
 
-std::shared_ptr<TableSource> mat_table(std::shared_ptr<const MatFile> file) {
+std::unique_ptr<TableSource> mat_table(std::shared_ptr<const MatFile> file) {
     std::vector<const MatValue*> items;
     for (const MatValue& v : file->vars) items.push_back(&v);
-    return std::make_shared<MatList>(std::move(file), std::move(items));
+    return std::make_unique<MatList>(std::move(file), std::move(items));
 }
 
 }  // namespace blit
