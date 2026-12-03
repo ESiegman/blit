@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "addrsrc.hpp"
+#include "archive.hpp"
 #include "buffer.hpp"
 #include "crashscan.hpp"
 #include "elf.hpp"
@@ -7506,6 +7507,70 @@ void git_test(int seeds) {
         const std::string added = "a\nb\nnew\nc\nd\n", split = "A\nb\nne\nw\nc\nd\n";
         check(apply(added, changed_line_edits(base, added, split)) == "a\nb\nne\nw\nc\nd\n", "changed lines: a run of another length taken whole where it touches them");
         check(apply("a\nb", changed_line_edits("a\n", "a\nb", "a\nB")) == "a\nB", "changed lines: a last line without its newline");
+    }
+    // Archives read as folders: a zip and a tar made here, listed and taken
+    // out; then cut short and with bytes changed, which they must survive.
+    {
+        auto le = [](std::string& o, u64 v, int n) {
+            for (int i = 0; i < n; ++i) o += static_cast<char>((v >> (8 * i)) & 0xFF);
+        };
+        auto zip = [&](const std::vector<std::pair<std::string, std::string>>& files) {
+            std::string o, cd;
+            for (const auto& [name, data] : files) {
+                const u32 crc = static_cast<u32>(crc32(0, reinterpret_cast<const Bytef*>(data.data()), static_cast<uInt>(data.size())));
+                const u64 at = o.size();
+                le(o, 0x04034b50, 4), le(o, 20, 2), le(o, 0, 2), le(o, 0, 2), le(o, 0, 4), le(o, crc, 4), le(o, data.size(), 4), le(o, data.size(), 4), le(o, name.size(), 2), le(o, 0, 2);
+                o += name + data;
+                le(cd, 0x02014b50, 4), le(cd, 20, 2), le(cd, 20, 2), le(cd, 0, 2), le(cd, 0, 2), le(cd, 0, 4), le(cd, crc, 4), le(cd, data.size(), 4), le(cd, data.size(), 4);
+                le(cd, name.size(), 2), le(cd, 0, 2), le(cd, 0, 2), le(cd, 0, 2), le(cd, 0, 2), le(cd, 0, 4), le(cd, at, 4);
+                cd += name;
+            }
+            const u64 cd_at = o.size();
+            o += cd;
+            le(o, 0x06054b50, 4), le(o, 0, 2), le(o, 0, 2), le(o, files.size(), 2), le(o, files.size(), 2), le(o, cd.size(), 4), le(o, cd_at, 4), le(o, 0, 2);
+            return o;
+        };
+        auto tar = [](const std::vector<std::pair<std::string, std::string>>& files) {
+            std::string o;
+            for (const auto& [name, data] : files) {
+                std::string h(512, '\0');
+                std::memcpy(h.data(), name.data(), std::min<size_t>(name.size(), 100));
+                std::snprintf(h.data() + 100, 8, "%07o", 0644);
+                std::snprintf(h.data() + 124, 12, "%011llo", static_cast<unsigned long long>(data.size()));
+                h[156] = '0';
+                std::memcpy(h.data() + 257, "ustar", 5);
+                std::memset(h.data() + 148, ' ', 8);
+                unsigned sum = 0;
+                for (unsigned char c : h) sum += c;
+                std::snprintf(h.data() + 148, 8, "%06o", sum);
+                o += h + data + std::string((512 - data.size() % 512) % 512, '\0');
+            }
+            return o + std::string(1024, '\0');
+        };
+        const std::vector<std::pair<std::string, std::string>> files = {{"top.txt", "top\n"}, {"in/deep.txt", "deep\n"}};
+        for (const auto& [bytes, name] : {std::pair{zip(files), std::string("a.zip")}, std::pair{tar(files), std::string("a.tar")}}) {
+            Archive a;
+            std::string why, got;
+            check(archive_read(bytes, name, &a, &why), ("archives: " + name + " read (" + why + ")").c_str());
+            std::string listed;
+            for (const ArchiveEntry* e : archive_folder(a, "")) listed += e->path + (e->dir ? "/ " : " ");
+            check(listed == "in/ top.txt ", ("archives: " + name + " at its top, folders first: " + listed).c_str());
+            const std::vector<const ArchiveEntry*> in = archive_folder(a, "in");
+            check(in.size() == 1 && archive_take(a, *in[0], &got, &why) && got == "deep\n", ("archives: " + name + ", a file in a folder taken out").c_str());
+            check(archive_part(a, "in").size() == 2 && std::ranges::any_of(archive_part(a, "in"), [](const auto& p) { return p.second == "in/deep.txt"; }), ("archives: " + name + ", a folder's part: the folder at the top").c_str());
+            std::mt19937 rng(7);
+            for (int round = 0; round < 2000; ++round) {  // (what it comes to does not matter: that it does)
+                std::string bad = bytes;
+                if (round % 2) bad.resize(rng() % bad.size());
+                else
+                    for (int k = 0; k < 4; ++k) bad[rng() % bad.size()] = static_cast<char>(rng());
+                Archive b;
+                if (archive_read(bad, name, &b, &why))
+                    for (const ArchiveEntry& e : b.entries)
+                        if (!e.dir) (void)archive_take(b, e, &got, &why);
+            }
+        }
+        check(is_archive_name("x.TAR.GZ") && is_archive_name("p.pack") && is_archive_name("w.whl") && !is_archive_name("x.gz") && !is_archive_name("tar"), "archives: by name");
     }
     // A diff as git prints it, read; patches of the lines chosen from it, to
     // stage (forwards) and unstage (backwards); and the same in two columns.

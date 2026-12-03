@@ -30,6 +30,7 @@
 #include "crashscan.hpp"
 #include "linktab.hpp"
 #include "serialtab.hpp"
+#include "tree.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -1275,6 +1276,25 @@ void App::run_script(const char* script) {
                     pane_->doc->ed.move_to(a, false);
                     break;
                 }
+            }
+        } else if (verb == "panelopen") {  // panelopen:PATH, Enter on that row of the Files tab (from its folder)
+            if (const std::string* root = panel_root()) panel_activate(*root + "/" + arg);
+            settle_until([&] { return !panel_busy(); }, 10'000);
+            sync_panel();
+        } else if (verb == "archivewait") {  // what was asked of an archive (a file taken out, all of it extracted) is done (20 s at most)
+            if (!settle_until([&] { return archive_errands_ == 0; }, 20'000)) std::fprintf(stderr, "archivewait: still under way\n");
+            settle_until([&] { return !panel_busy(); }, 10'000);
+            sync_panel();
+        } else if (verb == "extract") {  // extract:PATH (from the folder), "Extract to…" on its row: the box it opens
+            if (const std::string* root = panel_root()) archive_extract_to(*root + "/" + arg);
+        } else if (verb == "extractto") {  // extractto:PATH|FOLDER, and that folder chosen (FOLDER as given: a path, or ssh://)
+            const size_t bar = arg.find('|');
+            const std::string* root = panel_root();
+            if (root && bar != std::string::npos) {
+                std::string file, inner;
+                const std::string p = *root + "/" + arg.substr(0, bar);
+                if (!archive_split(p, &file, &inner)) file = p;
+                archive_extract_run(file, inner, arg.substr(bar + 1));
             }
         } else if (verb == "treedump") {
             std::fprintf(stderr, "%s\n", tree_dump().c_str());

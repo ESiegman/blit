@@ -214,6 +214,7 @@ void App::commands_create() {
     sent("New file", {key(SDLK_N, kP), key(SDLK_T, kP)});
     sent("Open a file\xE2\x80\xA6", also({key(SDLK_O, kP)}, {key(SDLK_O, kA)}));
     own("Open a folder\xE2\x80\xA6", {key(SDLK_O, kP | kS)}, [this] { find_open(kFindFolder); });
+    own("Extract the archive chosen in Files to\xE2\x80\xA6", {}, [this] { archive_extract_to(panel_selected()); });
     own("New project\xE2\x80\xA6", {key(SDLK_N, kP | kA)}, [this] { project_anywhere(); });
     own("Connect to a server\xE2\x80\xA6", {}, [this] { find_open(kFindFolder, "ssh://"); });
     own("Reconnect to the servers that dropped", {}, [this] { remote_reconnect(); });

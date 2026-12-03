@@ -1217,6 +1217,7 @@ void App::find_choose(int mode, const std::string& prompt, const std::string& ty
     f.prompt = prompt;
     find_open(mode, typed);
     f.chose = std::move(chose);
+    if (mode == kFindFolder) find_query();  // (a new folder's name is offered once there is someone to hear it)
 }
 
 // The box, with a list of blit's own to choose from: `chose` hears which (its index in items).
@@ -1642,6 +1643,8 @@ void App::find_query() {
         some.insert(some.begin(), {f.leaf, true, Find::Entry::kPlain, 0});
     // A name that is not there yet: one to save under, or a new file to open.
     if (!exact && !folders_only && (f.mode == kFindSave || some.empty())) f.entries.push_back({f.leaf, false, Find::Entry::kNew, 0});
+    // (A folder asked for that may be made, such as where to extract to: the name typed, first.)
+    if (!exact && folders_only && f.chose && f.dir != "ssh://") f.entries.push_back({f.leaf, false, Find::Entry::kNew, 0});
     for (Find::Entry& e : some) f.entries.push_back(std::move(e));
     // (To save under a name already there is to choose it: it comes first.)
     if (f.mode == kFindSave && exact)
@@ -1850,6 +1853,12 @@ void App::find_accept() {
         find_close(true);
         project_open(here);  // (its session, if it has one)
         return;
+    }
+    if (e.kind == Find::Entry::kNew && f.mode == kFindFolder && f.chose) {  // (a folder to be made: it, as typed)
+        auto chose = std::move(f.chose);
+        const std::string path = f.dir + e.name;
+        find_close(true);
+        return chose(path);
     }
     if (e.dir) {  // into it (a machine: its home folder)
         f.typed = f.dir == "ssh://" ? f.dir + e.name + "/~/" : tilde(f.dir + e.name) + "/";
@@ -2410,7 +2419,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         // The rows on show, measured first: the box is as wide as they need.
         const std::vector<FuzzyTerm> terms = fuzzy_terms(path ? f.leaf : names ? f.query : f.typed);
         const std::string here = path ? tilde(f.dir.size() > 1 ? f.dir.substr(0, f.dir.size() - 1) : f.dir) : std::string();
-        const std::string_view note = f.mode == kFindSave ? "save under this name" : "a new file";
+        const std::string_view note = f.mode == kFindSave ? "save under this name" : f.mode == kFindFolder ? "a new folder" : "a new file";
         // Lines found: the file and line number of each, fainter, in a
         // column as wide as the widest of those on show (but no wider than
         // two fifths of the widest box), so that the lines start level.

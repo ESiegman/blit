@@ -1208,6 +1208,14 @@ private:
     std::string remote_unreached() const;  // the machine of what was opened while it could not be reached ("": none)
     void remote_unreached_drop(const std::string& opened);  // something else opened: that one is not opened when it can be
     bool panel_busy() const;  // (apppanel.cpp) the file tree is reading folders, or changing another machine's files
+    // Archives as folders (apparchive.cpp): a file of one opened (taken out
+    // to the cache first), and all of one taken out to a folder asked for,
+    // here or on another machine (written there by its agent).
+    void archive_open_file(const std::string& path);
+    void archive_extract_to(const std::string& path);
+    void archive_errand(RemoteErrand work);
+    void archive_extract_run(const std::string& file, const std::string& inner, std::string dir);  // (the folder chosen)
+    u32 archive_errands_ = 0;  // (taking out under way, for the tests)
 
     // Profiling (appprofile.cpp): the side panel's Profile tab, a tab for
     // each profile (a flame graph and the functions), inline performance labels.
@@ -2089,6 +2097,7 @@ private:
     void panel_toggle();
     void panel_focus(bool on);
     void panel_refresh();
+    std::string panel_selected() const;  // the Files tab's row selected (its path), or ""
     bool panel_has_keyboard() const;
     // The tab the side panel shows, in the order of its tabs: 0 Files,
     // 1 Problems, 2 Git, 3 Profile, 4 Debug, 5 Build.

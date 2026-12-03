@@ -1913,7 +1913,7 @@ of file has its icon, and the file in front is picked out. Click a file to
 open it in a tab (or go to the tab it already has); click a folder to open
 or close it. A right click offers New file, New folder, Rename, Move to
 Trash, Make it the project folder, Go to the parent folder, Choose a
-folder… and Refresh, each with its key.
+folder…, Refresh and Extract to…, each with its key.
 A new name is typed right in the tree: Enter keeps it, Esc gives up.
 
 The working directory starts as the project the open file belongs to: the
@@ -1924,6 +1924,18 @@ file's own folder. The home folder is never picked this way. Click its
 name at the top of the tree, or use the right-click menu, to choose another.
 Deleting moves to the system's Trash (macOS and Linux), so it can be undone
 from there. `.git` and `.DS_Store` are not shown.
+
+An archive opens in the tree like a folder: zip and what is a zip by
+another name (`.whl`, `.jar`, a CMSIS `.pack`), `.tar`, `.tar.gz` (`.tgz`)
+and `.tar.zst`, here or on another machine, up to 512 MB. Enter on a file
+in one takes it out to blit's cache and opens it there, read only (it is a
+copy: what is typed in it would not reach the archive). Extract to… on the
+right-click menu, or "Extract the archive chosen in Files to…", writes all
+of it, or the folder or file of it chosen, to a folder you pick, a new one
+by the archive's name beside it to begin with; a folder on another machine
+is written by blit's agent there. Nothing in it that would land outside
+that folder (`../`) is written. New, Rename, Trash and dragging leave what
+is inside an archive alone.
 
 Cmd+click (Ctrl+click off a Mac) chooses one row more, or one fewer;
 Shift+click chooses the rows from the selected one to it. Esc lets them
