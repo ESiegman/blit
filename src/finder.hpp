@@ -88,8 +88,10 @@ public:
     void set_notify(std::function<void()> fn);
     void set_options(FinderOptions o);
     // Files that come first among those a search for names finds as good as
-    // each other (the ones open, and those opened lately): paths from the folder.
-    void set_preferred(std::vector<std::string> paths);
+    // each other (the ones open, and those opened lately): paths from the
+    // folder. `boosts`, if given (one for each path), are added to their
+    // scores: how much each has been used lately (frecency).
+    void set_preferred(std::vector<std::string> paths, std::vector<int> boosts = {});
     // Reads the folder (again). Searches made meanwhile are answered from
     // the list as it was, and once more when the new one is there.
     void index(const std::string& root);
@@ -109,9 +111,11 @@ public:
     static std::shared_ptr<FileIndex> walk(const std::string& root, const FinderOptions& o, const std::atomic<u64>* epoch = nullptr, u64 mine = 0);
     static bool glob(std::string_view pattern, std::string_view text);
     // `among`, if given: only these files (in the order of the list) are looked at. `matched`, if given, gets every file that matched, in that order.
-    // `preferred` (in order): files that come first among equals.
+    // `preferred` (in order): files that come first among equals; `boost`
+    // (one for each of them, or none), added to each one's score.
     static void rank_names(const FileIndex& ix, std::span<const FuzzyTerm> terms, FindResults* out, const std::atomic<u64>* epoch = nullptr, u64 mine = 0,
-                           const std::vector<u32>* among = nullptr, std::vector<u32>* matched = nullptr, std::span<const u32> preferred = {});
+                           const std::vector<u32>* among = nullptr, std::vector<u32>* matched = nullptr, std::span<const u32> preferred = {},
+                           std::span<const int> boost = {});
     // Lines of `text` that have every term in them, appended to `out` (at most `room` of them). Returns false for a binary file.
     static bool grep(std::string_view text, std::span<const FuzzyTerm> terms, u32 file, size_t room, std::vector<FindHit>* out);
 #if !defined(BLIT_AGENT)
@@ -144,9 +148,11 @@ private:
     // set_preferred's paths (under mu_), and, kept by the worker thread,
     // those files as places in the list they were looked for in.
     std::vector<std::string> pref_;
+    std::vector<int> pref_boosts_;
     u64 pref_gen_ = 0, pref_done_ = ~0ull;
     std::shared_ptr<const FileIndex> pref_ix_;
     std::vector<u32> pref_files_;
+    std::vector<int> pref_file_boosts_;
     std::shared_ptr<const FileIndex> index_;
     std::shared_ptr<const FindResults> results_;
     // Searches of each kind that were made to the end, kept by the worker

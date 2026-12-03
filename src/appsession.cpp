@@ -167,6 +167,8 @@ struct App::Session {
     std::vector<std::string> debug;  // the breakpoints and the expressions watched, a line each
     std::map<std::string, std::string> langs;  // the language chosen for a file (from the status bar), by its path
     std::vector<std::pair<std::string, std::string>> python;  // the Python chosen for a project (or a subproject): its folder, the Python
+    std::vector<std::string> pins;  // the files pinned, in order
+    std::map<std::string, FileUse> uses;  // the files used lately (Go to file's ranking), by path
     std::unique_ptr<Node> root;
 
     // Reads one; false if it is not a session of this folder.
@@ -189,6 +191,9 @@ struct App::Session {
             if (f[0] == "break" || f[0] == "breakoff" || f[0] == "function" || f[0] == "watch" || f[0] == "exception" || f[0] == "console") debug.emplace_back(l);  // (appdebug.cpp reads them)
             if (f[0] == "lang" && f.size() >= 3) langs[std::string(fields(l, 3)[2])] = f[1];  // lang, the language, the path (last: it may have tabs)
             if (f[0] == "python" && f.size() >= 3) python.emplace_back(f[1], fields(l, 3)[2]);  // python, the folder, the Python (a command may have tabs)
+            if (f[0] == "pin" && f.size() >= 2 && pins.size() < 4) pins.emplace_back(fields(l, 2)[1]);  // pin, the path (it may have tabs)
+            if (f[0] == "used" && f.size() == 4 && !f[3].empty())  // used, how many times, when last (seconds since 1970), the path
+                uses[std::string(f[3])] = {static_cast<u32>(std::max(0.0, number(f[1]))), static_cast<i64>(number(f[2]))};
         }
         if (folder != want) return false;
         root = node(lines, i);
@@ -369,6 +374,8 @@ bool App::project_open(const std::string& path) {
     recent_add(dir, true);
     if (same) return false;
     u.folder = dir;
+    pins_.clear();  // (the last folder's: kept in its session)
+    std::erase_if(uses_, [&](const auto& kv) { return !kv.first.starts_with(dir + "/"); });
     if (!cfg_.restore || u.dir.empty()) return false;
     const auto wrote = u.wrote.find(dir);
     const std::string text = wrote != u.wrote.end() ? wrote->second : read_file(session_file(u.dir, dir));
@@ -437,6 +444,12 @@ std::string App::session_text() {
     if (const std::string build = build_chosen(); !build.empty() && build.find('\n') == std::string::npos) out += "build\t" + build + "\n";
     out += debug_session_text();
     out += py_session_text(u.folder);
+    // The files pinned, and those of the folder used lately (Go to file's ranking).
+    for (const std::string& pin : pins_)
+        if (pin.find('\n') == std::string::npos) out += "pin\t" + pin + "\n";
+    for (const auto& [path, use] : uses_)
+        if (path.starts_with(u.folder + "/") && path.find('\n') == std::string::npos)
+            out += "used\t" + std::to_string(use.count) + "\t" + std::to_string(use.when) + "\t" + path + "\n";
     // The languages chosen for files, each once (a file may be in two splits).
     std::set<std::string> said;
     for (const std::unique_ptr<Pane>& p : panes_)
@@ -653,6 +666,8 @@ void App::session_apply(Session& st) {
     if (!st.build.empty()) build_choose(st.build);
     debug_session_take(st.debug);
     py_session_take(st.python);
+    pins_ = std::move(st.pins);
+    for (auto& [path, use] : st.uses) uses_.try_emplace(path, use);  // (what this window has counted since is newer)
     u.tabs[st.folder] = static_cast<int>(files);
     ++session_gen_;
     place_panes(px_w_, px_h_);
@@ -691,6 +706,9 @@ void App::worktree_open(const std::string& path, const std::string& from) {
             if (const std::string rest = in_old(f.path); !rest.empty()) f.path = dir + rest;
     };
     move(move, st.root.get());
+    for (std::string& pin : st.pins)
+        if (const std::string rest = in_old(pin); !rest.empty()) pin = dir + rest;
+    st.uses.clear();  // (the other tree's)
     st.folder = dir;
     st.panel = false;  // (the side panel as it is, and the Build tab's task is the other tree's)
     st.build.clear();

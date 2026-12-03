@@ -10,15 +10,23 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cmath>
+#include <condition_variable>
+#include <cstdio>
 #include <cstring>
+#include <ctime>
+#include <mutex>
+#include <thread>
 
 #include "app.hpp"
 #include "remote.hpp"
 #include "finder.hpp"
 #include "fsio.hpp"
+#include "grammars.hpp"
 #include "look.hpp"
 #include "regex.hpp"
+#include "syntax.hpp"
 #include "term.hpp"
 #include "textbox.hpp"
 #include "tree.hpp"
@@ -77,6 +85,168 @@ constexpr Hint kHintsFolder[] = {{"Enter", "choose"}, {"Tab", "go into"}};
 constexpr Hint kHintsPick[] = {{"Enter", "choose"}, {"Esc", "cancel"}};
 constexpr Hint kHintsInput[] = {{"Enter", "accept"}, {"Esc", "cancel"}};
 constexpr Hint kHintsAsk[] = {{"Enter", "send"}, {"Esc", "cancel connecting"}};
+
+// The preview beside Go to file's and Search in files' rows (or under
+// them, in a narrow window): the chosen file's first lines, or the lines
+// around the line found, read and coloured on a thread of its own, so that
+// a held arrow key never waits on a file. What is asked last is what is
+// read; one asked for while another is being read takes its place. The
+// lines come plain first, and coloured once its grammar has coloured them.
+constexpr u32 kPreviewLines = 120;          // read at most, from the first shown
+constexpr u64 kPreviewReadMost = 8u << 20;  // a line further into a file than this is not looked for
+constexpr u64 kPreviewColourMost = 512u << 10;  // and colours only for this much from its start
+constexpr u32 kPreviewInks = 16;            // the syntax colours the preview has (the palette's swatch inks)
+constexpr u32 kPreviewTab = 4;              // columns a tab takes in it
+constexpr u32 kPreviewBeside = 100;         // a box this wide (columns) has it beside the rows
+constexpr u32 kPreviewUnder = 6;            // and else, under them, so many rows of it
+
+struct FindPreview {
+    struct Ask {
+        u64 serial = 0;
+        std::string path;   // a file on this machine
+        i64 line = -1;      // the line found (from 0); -1: the file's top
+        u32 rows = 14;      // how many lines are shown
+        SyntaxOptions syntax;
+        std::vector<GrammarSource> grammars;
+        bool colour = true;
+    };
+    struct Got {
+        u64 serial = 0;
+        std::string path;
+        i64 line = -1;
+        u64 first = 0;                      // the line (from 0) lines[0] is
+        std::vector<std::string> lines;
+        std::vector<std::vector<u8>> styles;  // (coloured) a style for each byte of each line, by names
+        std::vector<std::string> names;
+        std::string note;                   // in place of lines: why there are none
+        bool coloured = false;
+    };
+    std::mutex mu;
+    std::condition_variable_any cv;
+    bool asked = false, busy = false;
+    Ask want;
+    std::shared_ptr<const Got> got;
+    std::jthread thread;  // (last: stopped before what it uses goes)
+
+    void ask(Ask a) {
+        {
+            std::lock_guard l(mu);
+            want = std::move(a);
+            asked = true;
+        }
+        if (!thread.joinable()) thread = std::jthread([this](std::stop_token st) { run(st); });
+        cv.notify_one();
+    }
+    bool idle() {
+        std::lock_guard l(mu);
+        return !asked && !busy;
+    }
+    std::shared_ptr<const Got> take() {
+        std::lock_guard l(mu);
+        return got;
+    }
+    bool overtaken() {
+        std::lock_guard l(mu);
+        return asked;
+    }
+    void publish(std::shared_ptr<Got> g) {
+        {
+            std::lock_guard l(mu);
+            got = std::move(g);
+        }
+        post_wake(Wake::kFind);
+    }
+    void run(std::stop_token st) {
+        for (;;) {
+            Ask a;
+            {
+                std::unique_lock l(mu);
+                busy = false;
+                if (!cv.wait(l, st, [&] { return asked; })) return;
+                a = std::move(want);
+                asked = false;
+                busy = true;
+            }
+            read(a);
+        }
+    }
+    // The file's lines from the one shown first; a binary file, one too
+    // large to look so far into, or one not read, says so instead.
+    void read(const Ask& a) {
+        auto g = std::make_shared<Got>();
+        g->serial = a.serial;
+        g->path = a.path;
+        g->line = a.line;
+        std::string text;
+        FILE* fp = std::fopen(a.path.c_str(), "rb");
+        if (!fp) {
+            g->note = "Not read: " + std::string(std::strerror(errno));
+            return publish(std::move(g));
+        }
+        // Read on until the lines wanted are in (and, for colours, from the
+        // start of the file: a fragment begun inside a comment colours badly).
+        const u64 want_lines = static_cast<u64>(a.line < 0 ? 0 : a.line) + a.rows + kPreviewLines;
+        u64 lines = 0;
+        char buf[65536];
+        for (size_t n; (n = std::fread(buf, 1, sizeof buf, fp)) > 0;) {
+            lines += static_cast<u64>(std::count(buf, buf + n, '\n'));
+            text.append(buf, n);
+            if (lines > want_lines || text.size() >= kPreviewReadMost) break;
+        }
+        std::fclose(fp);
+        if (std::memchr(text.data(), 0, std::min<size_t>(text.size(), 8192))) {
+            g->note = "A binary file";
+            return publish(std::move(g));
+        }
+        // The first line shown: the file's top, or a third of the way up
+        // from the line found.
+        const u64 above = a.rows / 3;
+        g->first = a.line < 0 ? 0 : static_cast<u64>(a.line) > above ? static_cast<u64>(a.line) - above : 0;
+        size_t from = 0;
+        for (u64 l = 0; l < g->first; ++l) {
+            const size_t nl = text.find('\n', from);
+            if (nl == std::string::npos) {
+                g->note = "No line " + std::to_string(a.line + 1) + " in the first " + std::to_string(kPreviewReadMost >> 20) + " MB";
+                return publish(std::move(g));
+            }
+            from = nl + 1;
+        }
+        std::vector<std::pair<size_t, size_t>> spans;  // (each line's start and end in text)
+        for (size_t at = from; spans.size() < kPreviewLines && at <= text.size();) {
+            size_t nl = text.find('\n', at);
+            if (nl == std::string::npos) nl = text.size();
+            size_t end = nl;
+            if (end > at && text[end - 1] == '\r') --end;
+            if (at == text.size() && !spans.empty()) break;  // (no line after the last newline)
+            spans.emplace_back(at, end);
+            at = nl + 1;
+        }
+        for (const auto& [b, e] : spans) g->lines.emplace_back(text, b, std::min<size_t>(e - b, 1000));
+        publish(std::make_shared<Got>(*g));
+        // Then its colours, by its grammar (the first time a language is
+        // used, waiting for its query: the plain lines are on show meanwhile).
+        if (!a.colour || text.empty() || overtaken()) return;
+        const size_t nl = text.find('\n');
+        const std::string lang = Syntax::language_for(a.path, std::string_view(text).substr(0, std::min(nl, size_t{200})), a.grammars);
+        if (lang.empty()) return;
+        const size_t upto = spans.empty() ? 0 : spans.back().second;
+        size_t start = 0;  // (a line far into a big file: coloured from a little above what is shown)
+        if (upto > kPreviewColourMost) {
+            start = text.rfind('\n', from > 4096 ? from - 4096 : 0);
+            start = start == std::string::npos ? 0 : start + 1;
+        }
+        std::vector<u8> styles;
+        if (!Syntax::highlight_text(lang, std::string_view(text).substr(start, upto - start), a.syntax, &styles, &g->names) || overtaken()) return;
+        for (const auto& [b, e] : spans) {
+            std::vector<u8> one(std::min<size_t>(e - b, 1000), 0);
+            for (size_t k = 0; k < one.size(); ++k)
+                if (b + k >= start && b + k - start < styles.size()) one[k] = styles[b + k - start];
+            g->styles.push_back(std::move(one));
+        }
+        g->coloured = true;
+        publish(std::move(g));
+    }
+};
 
 // How far apart two colours are to the eye: WCAG's contrast ratio, 1 to 21.
 float contrast(const float* a, const float* b) {
@@ -350,6 +520,7 @@ struct App::Find {
         std::string full, name, folder;  // (Search everywhere's other kinds: the name, and in folder what it is)
         u8 kind = kFile;
         u32 index = 0;  // (a symbol's or a command's)
+        u32 pin = 0;    // (a pinned file: its number, from 1)
     };
     std::vector<Near> near;
     // Search everywhere (kFindAll): its rows are near, each kind under its
@@ -414,6 +585,23 @@ struct App::Find {
         last_at = -1;
     }
 
+    // The preview of the chosen row's file (FindPreview): its reader, what
+    // was last asked of it and what it gave, and the palette's inks for
+    // its syntax colours (by style; 0: plain).
+    std::shared_ptr<FindPreview> preview;
+    std::shared_ptr<const FindPreview::Got> pv;
+    u64 pv_serial = 0;
+    std::string pv_path;
+    i64 pv_line = -2;
+    std::string pv_note;  // (no file to read: why, in place of its lines)
+    std::vector<u8> pv_ink;
+    float pv_rgb[kPreviewInks][4] = {};
+    const FindPreview::Got* pv_inked = nullptr;
+    u64 pv_theme = ~0ull;
+    u32 list_cols = 0;  // the rows' columns, with a preview beside them (0: the box's)
+    u32 pv_rows = 0;    // the preview's rows (beside: the list's; under it, its own)
+    bool pv_beside = false;
+
     // The cells, and what they were made from.
     TextBox box;
     SDL_Rect rect{};
@@ -439,6 +627,7 @@ struct App::Find {
     }
 
     // (Find is the App's, and can reach what the App keeps to itself.)
+    static void preview_ask(App& a);
     static void list_near(App& a);
     static void build_all(App& a);
     static void load_commands(App& a);
@@ -462,13 +651,27 @@ struct App::Find {
     static void files_replace(App& a);
 };
 
-// The files Go to file lists with nothing typed: those open, the one in
-// front last, and those opened lately. Among those that match as well as
-// each other, these come first once something is typed.
+// The files Go to file lists with nothing typed: those pinned, each with
+// its key; those open, the one used last first and the one in front last
+// (so that Enter goes back to the file before); and those opened lately.
+// Once something is typed, these and the files used lately in the folder
+// come first among those that match about as well (frecency: each by how
+// often it has come to the front, and how lately).
 void App::Find::list_near(App& a) {
     Find& f = *a.find_;
+    a.use_note();
     f.near.clear();
     std::vector<std::string> preferred;
+    std::vector<int> boosts;
+    const i64 now = static_cast<i64>(std::time(nullptr));
+    auto prefer = [&](const std::string& full) {
+        if (!full.starts_with(f.root + "/")) return;
+        std::string rel = full.substr(f.root.size() + 1);
+        if (std::ranges::find(preferred, rel) != preferred.end()) return;
+        const auto use = a.uses_.find(full);
+        preferred.push_back(std::move(rel));
+        boosts.push_back(use == a.uses_.end() ? 0 : use_boost(use->second, now));
+    };
     auto add = [&](const std::string& full) {
         if (full.empty() || std::ranges::any_of(f.near, [&](const Near& e) { return e.full == full; })) return false;
         Near e;
@@ -477,7 +680,7 @@ void App::Find::list_near(App& a) {
         e.name = slash == std::string::npos ? full : full.substr(slash + 1);
         const std::string dir = slash == std::string::npos ? std::string() : full.substr(0, slash);
         if (full.starts_with(f.root + "/")) {  // (in the folder: from it)
-            preferred.push_back(full.substr(f.root.size() + 1));
+            prefer(full);
             e.folder = dir.size() > f.root.size() ? dir.substr(f.root.size() + 1) : std::string();
         } else {
             e.folder = tilde(dir);
@@ -491,9 +694,23 @@ void App::Find::list_near(App& a) {
     };
     size_t from = f.near.size();
     f.near.emplace_back();
+    for (size_t i = 0; i < a.pins_.size(); ++i)
+        if (add(a.pins_[i])) f.near.back().pin = static_cast<u32>(i + 1);
+    section("Pinned", from);
+    from = f.near.size();
+    f.near.emplace_back();
+    // (The open files by when each was last in front, the latest first; one
+    // never counted, in the order of the tabs, after those.)
+    std::vector<std::pair<std::pair<i64, u64>, std::string>> open;
     for (const std::unique_ptr<Pane>& p : a.panes_)
         for (const std::shared_ptr<Doc>& d : p->docs)
-            if (d.get() != a.pane_->doc && !d->ed.path.empty() && d->title.empty()) add(full_path(d->ed.path));
+            if (d.get() != a.pane_->doc && !d->ed.path.empty() && d->title.empty()) {
+                std::string full = full_path(d->ed.path);
+                const auto use = a.uses_.find(full);
+                open.emplace_back(use == a.uses_.end() ? std::pair<i64, u64>{} : std::pair{use->second.when, use->second.seq}, std::move(full));
+            }
+    std::ranges::stable_sort(open, [](const auto& x, const auto& y) { return x.first > y.first; });
+    for (const auto& [when, full] : open) add(full);
     if (!a.pane_->doc->ed.path.empty() && a.pane_->doc->title.empty()) add(full_path(a.pane_->doc->ed.path));
     section("Open", from);
     from = f.near.size();
@@ -502,7 +719,141 @@ void App::Find::list_near(App& a) {
     for (const std::string& p : a.recent_files(kMostRecent * 2))
         if (recent < kMostRecent && add(p)) ++recent;
     section("Recent", from);
-    f.engine->set_preferred(std::move(preferred));
+    // (Then the rest of the folder's files used lately, the most used first.)
+    std::vector<std::pair<int, const std::string*>> used;
+    for (const auto& [full, use] : a.uses_)
+        if (full.starts_with(f.root + "/")) used.emplace_back(use_boost(use, now), &full);
+    std::ranges::stable_sort(used, [](const auto& x, const auto& y) { return x.first > y.first; });
+    for (const auto& [boost, full] : used) prefer(*full);
+    f.engine->set_preferred(std::move(preferred), std::move(boosts));
+}
+
+// The chosen row's file, for the preview: asked of its reader when it is
+// another file or line than the one last asked for. One on another machine
+// is not read for it (what the preview says instead).
+void App::Find::preview_ask(App& a) {
+    Find& f = *a.find_;
+    std::string path;
+    i64 line = -1;
+    if (f.sections()) {
+        if (f.sel < f.near.size() && f.near[f.sel].heading.empty() && f.near[f.sel].kind == Near::kFile) path = f.near[f.sel].full;
+    } else if ((f.mode == kFindNames || f.mode == kFindText) && f.shown && f.shown->index && f.sel < f.shown->hits.size()) {
+        const FindHit& hit = f.shown->hits[f.sel];
+        path = f.shown->index->root + "/" + std::string(f.shown->index->path(hit.file));
+        if (f.mode == kFindText) line = hit.line;
+        else if (f.go_line) line = static_cast<i64>(f.go_line) - 1;
+    }
+    if (path == f.pv_path && line == f.pv_line) return;
+    f.pv_path = path;
+    f.pv_line = line;
+    f.pv_note.clear();
+    f.touch();
+    if (path.empty()) return;
+    if (is_remote(path)) {
+        f.pv_note = "A file on another machine: not previewed";
+        return;
+    }
+    if (!f.preview) f.preview = std::make_shared<FindPreview>();
+    FindPreview::Ask ask;
+    ask.serial = ++f.pv_serial;
+    ask.path = path;
+    ask.line = line;
+    ask.rows = std::max<u32>(f.pv_rows, 1);
+    ask.colour = a.cfg_.syntax;
+    ask.syntax.parser_dirs = a.cfg_.parser_dirs;
+    ask.syntax.query_dirs = a.cfg_.query_dirs;
+    ask.syntax.parsers = grammar_parsers(grammar_list(a.cfg_.grammars));
+    ask.syntax.max_bytes = kPreviewColourMost * 2;
+    ask.grammars = a.cfg_.grammars;
+    f.preview->ask(std::move(ask));
+}
+
+// ---------------------------------------------------------------- frecency, pins, recent commands
+
+// How far up Go to file a file's use takes it, as fuzzy scores go (a letter
+// matched is 16): by how many times it has come to the front, counted for
+// more the more lately it last did, as zoxide weighs a folder.
+int App::use_boost(const FileUse& u, i64 now) {
+    if (!u.count) return 0;
+    const i64 age = now - u.when;
+    const double weight = age < 3600 ? 4 : age < 86400 ? 2 : age < 7 * 86400 ? 0.5 : 0.25;
+    return std::min(24, static_cast<int>(6 * std::log2(1 + u.count * weight)));
+}
+
+// The file in front, counted once each time it comes there (opened, its
+// tab chosen, gone to), but not as a session brings files back.
+void App::use_note() {
+    if (!pane_ || !pane_->doc || restoring_) return;
+    const Doc& d = *pane_->doc;
+    if (d.id == used_front_) return;
+    used_front_ = d.id;
+    panel_front(d.ed.path.empty() || !d.title.empty() ? std::string() : full_path(d.ed.path));
+    if (d.ed.path.empty() || !d.title.empty() || pane_->floating) return;
+    FileUse& u = uses_[full_path(d.ed.path)];
+    ++u.count;
+    u.when = static_cast<i64>(std::time(nullptr));
+    u.seq = ++use_seq_;
+    // (The 400 used most lately are kept.)
+    if (uses_.size() > 400) {
+        auto oldest = uses_.begin();
+        for (auto it = uses_.begin(); it != uses_.end(); ++it)
+            if (it->second.when < oldest->second.when) oldest = it;
+        uses_.erase(oldest);
+    }
+}
+
+// The file in front pinned (at the end of the pins), or unpinned if it is
+// pinned; at most four. Said on the bottom line.
+void App::pin_toggle() {
+    const Doc& d = *pane_->doc;
+    if (d.ed.path.empty() || !d.title.empty()) {
+        notify("Only a file can be pinned");
+        return;
+    }
+    const std::string full = full_path(d.ed.path), name = full.substr(full.rfind('/') + 1);
+    if (const auto it = std::ranges::find(pins_, full); it != pins_.end()) {
+        pins_.erase(it);
+        notify("Unpinned " + name);
+    } else if (pins_.size() >= 4) {
+        notify("Four files are pinned: unpin one first", 1);
+        return;
+    } else {
+        pins_.push_back(full);
+        notify("Pinned " + name + " (" + chord_text(static_cast<SDL_Keycode>(SDLK_0 + pins_.size()), SDL_KMOD_ALT) + ")");
+    }
+    dirty_ = true;
+}
+
+void App::pin_go(size_t n) {
+    if (n >= pins_.size()) {
+        notify("No file is pinned at " + std::to_string(n + 1) + (pins_.empty() ? std::string(": ") + chord_text(SDLK_0, SDL_KMOD_ALT) + " pins the file in front" : std::string()));
+        return;
+    }
+    remember_place();  // (Ctrl-O comes back from it)
+    open_path(pins_[n].c_str());
+    dirty_ = true;
+}
+
+std::string App::pins_dump() const {
+    std::string out = "pins:";
+    for (size_t i = 0; i < pins_.size(); ++i) out += " " + std::to_string(i + 1) + "=" + pins_[i].substr(pins_[i].rfind('/') + 1);
+    return pins_.empty() ? "pins: none" : out;
+}
+
+// A command run from the command search (or Search everywhere): first of
+// those an empty command search lists. The last twenty are kept.
+void App::command_used(const std::string& title) {
+    if (title.empty()) return;
+    std::erase(recent_commands_, title);
+    recent_commands_.insert(recent_commands_.begin(), title);
+    if (recent_commands_.size() > 20) recent_commands_.resize(20);
+    if (const std::string file = kept_file("commands"); !file.empty()) {
+        std::string out;
+        for (const std::string& t : recent_commands_) out += t + "\n";
+        if (const size_t slash = file.find_last_of('/'); slash != std::string::npos) SDL_CreateDirectory(file.substr(0, slash).c_str());
+        const std::string tmp = file + ".tmp";
+        if (SDL_SaveFile(tmp.c_str(), out.data(), out.size())) std::rename(tmp.c_str(), file.c_str());
+    }
 }
 
 // The file in front, at a line (from 0) and a byte in it, with the line in
@@ -1006,6 +1357,10 @@ void App::find_open(int mode, const std::string& typed) {
     f.replacing = f.in_with = f.with_all = f.asking = false;  // (asked for afterwards, by whoever wants them)
     f.cur_ok = false;
     f.seen_cols = 0;  // (as wide as this purpose needs)
+    f.pv_path.clear();  // (the preview read afresh)
+    f.pv_line = -2;
+    f.pv_note.clear();
+    f.pv = nullptr;
     if (mode == kFindFile) {  // the file in front, from where its cursor (or selection) is
         f.file_doc = pane_->doc->id;
         const Editor& ed = pane_->doc->ed;
@@ -1093,6 +1448,20 @@ void App::find_ask(u64 id, const std::string& host, const std::string& prompt, b
 void App::palette_open() {
     Find& f = *find_;
     if (find_open_ && f.script()) find_close(false);
+    if (!recent_commands_read_) {  // (the commands run lately, as kept: a name a line, the latest first)
+        recent_commands_read_ = true;
+        size_t n = 0;
+        const std::string file = kept_file("commands");
+        if (char* text = file.empty() ? nullptr : static_cast<char*>(SDL_LoadFile(file.c_str(), &n))) {
+            std::string_view all(text, n);
+            while (!all.empty() && recent_commands_.size() < 20) {
+                const size_t nl = all.find('\n');
+                if (const std::string_view line = all.substr(0, nl); !line.empty()) recent_commands_.emplace_back(line);
+                all = nl == std::string_view::npos ? std::string_view{} : all.substr(nl + 1);
+            }
+            SDL_free(text);
+        }
+    }
     Find::load_commands(*this);
     f.capture = f.chord_query = false;
     find_open(kFindCommand);
@@ -1592,7 +1961,16 @@ void App::find_query() {
             }
             if (all) f.entries.push_back({f.items[i], false, Find::Entry::kPlain, score, i});
         }
-        if (!terms.empty()) std::stable_sort(f.entries.begin(), f.entries.end(), [](const Find::Entry& a, const Find::Entry& b) { return a.score > b.score; });
+        // The commands run lately: first of all with nothing typed, the latest
+        // first; first of those that match as well as each other otherwise.
+        auto lately = [&](const Find::Entry& e) {
+            const auto it = std::ranges::find(recent_commands_, e.name);
+            return it == recent_commands_.end() ? recent_commands_.size() : static_cast<size_t>(it - recent_commands_.begin());
+        };
+        std::stable_sort(f.entries.begin(), f.entries.end(), [&](const Find::Entry& a, const Find::Entry& b) {
+            if (!terms.empty() && a.score != b.score) return a.score > b.score;
+            return lately(a) < lately(b);
+        });
         return;
     }
     if (f.script()) {
@@ -1712,9 +2090,15 @@ void App::find_query() {
         std::stable_partition(f.entries.begin(), f.entries.end(), [&](const Find::Entry& e) { return e.name == f.leaf; });
 }
 
-// The worker has something new.
+// The worker has something new (or the preview's reader has).
 void App::find_sync() {
     Find& f = *find_;
+    if (find_open_ && f.preview)
+        if (std::shared_ptr<const FindPreview::Got> g = f.preview->take(); g != f.pv) {
+            f.pv = std::move(g);
+            f.touch();
+            dirty_ = true;
+        }
     if (!find_open_ || !f.engine || (f.mode != kFindNames && f.mode != kFindText && f.mode != kFindAll)) return;
     std::shared_ptr<const FindResults> r = f.engine->results();
     if (!r || r->text != (f.mode == kFindText)) return;
@@ -1792,6 +2176,7 @@ void App::find_accept() {
         const Find::Near e = f.near[f.sel];
         const bool beside = std::exchange(f.beside, false);
         const u32 command = e.kind == Find::Near::kCommand ? f.item_ids[e.index] : 0;
+        if (e.kind == Find::Near::kCommand) command_used(f.items[e.index]);
         find_close(true);
         switch (e.kind) {
             case Find::Near::kFile:
@@ -1810,6 +2195,7 @@ void App::find_accept() {
     if (f.mode == kFindCommand) {
         if (f.sel >= f.entries.size()) return;
         const u32 id = f.item_ids[f.entries[f.sel].index];
+        if (!f.as_given) command_used(f.items[f.entries[f.sel].index]);
         find_close(true);
         palette_run(id);
         return;
@@ -2234,6 +2620,7 @@ int App::find_row_at(int px, int py) const {
     const int ch = font_->cell_h(), pad_y = look().pad_y;
     const int row = (py - f.rect.y - pad_y) / ch - static_cast<int>(f.fields());  // (under the fields)
     if (py < f.rect.y + pad_y || row < 0 || row >= static_cast<int>(f.list_rows)) return -1;
+    if (f.list_cols && (px - f.rect.x - look().edge) / font_->cell_w() >= static_cast<int>(f.list_cols)) return -1;  // (over the preview)
     const size_t at = f.top + static_cast<size_t>(row);
     return at < f.count() ? static_cast<int>(at) : -1;
 }
@@ -2297,23 +2684,34 @@ bool App::find_wheel(const SDL_MouseWheelEvent& w) {
 
 // The box: a field (what the box is for, what is typed, how many there
 // are), the rows, and a footer (where it looks, and its keys), all from one
-// left edge. It is as wide as what is in it needs, up to kLookPickerCols.
+// left edge. It is as wide as what is in it needs, up to kLookPickerCols, or
+// three fifths of a wider window. Go to file, Search in files and Search
+// everywhere show the chosen row's file beside the rows, the box then as
+// wide as it goes and as tall as it goes (so that it does not change shape
+// as rows come and go); or, where that is too narrow, under the rows.
 void App::find_layout(int w, int h, FrameDesc& fd) {
     Find& f = *find_;
     if (!find_open_ || fd.popup_count >= std::size(fd.popups)) return;
     Font& font = *font_;
     const Look l = look();
     const int cw = font.cell_w(), ch = font.cell_h(), pad_x = l.edge, pad_y = l.pad_y;
-    const u32 cap = static_cast<u32>(std::clamp((w - 2 * pad_x) / cw - 4, 20, static_cast<int>(kLookPickerCols)));
+    const u32 cap = static_cast<u32>(std::clamp((w - 2 * pad_x) / cw - 4, 20, std::max(static_cast<int>(kLookPickerCols), w * 3 / 5 / std::max(cw, 1))));
     const u32 room = static_cast<u32>(std::clamp((h * 7 / 10 - 2 * pad_y) / ch - 2, 3, static_cast<int>(kMaxRows)));
     const size_t n = f.count();
-    f.list_rows = f.mode == kFindInput || f.mode == kFindAsk || f.mode == kFindFile ? 0 : static_cast<u32>(std::min<size_t>(room, std::max<size_t>(n, 1)));
+    const bool previews = cfg_.search_preview && ((f.mode == kFindNames && !f.line_only()) || f.mode == kFindText || f.mode == kFindAll);
+    f.pv_beside = previews && cap >= kPreviewBeside;
+    const bool under = previews && !f.pv_beside && room >= 3 + kPreviewUnder + 1;
+    if (f.mode == kFindInput || f.mode == kFindAsk || f.mode == kFindFile) f.list_rows = 0;
+    else if (f.pv_beside) f.list_rows = room;
+    else f.list_rows = static_cast<u32>(std::min<size_t>(under ? room - kPreviewUnder - 1 : room, std::max<size_t>(n, 1)));
+    f.pv_rows = f.pv_beside ? f.list_rows : under ? kPreviewUnder : 0;
     // The chosen row is kept among those on show.
     if (f.sel < f.top) f.top = f.sel;
     if (f.sel >= f.top + f.list_rows) f.top = f.sel + 1 - f.list_rows;
     if (f.top + f.list_rows > n) f.top = n > f.list_rows ? static_cast<u32>(n - f.list_rows) : 0;
     const u32 fields = f.fields();
-    const u32 rows = fields + f.list_rows + 1;  // the fields, the rows, the footer
+    const u32 rows = fields + f.list_rows + (under ? 1 + f.pv_rows : 0) + 1;  // the fields, the rows, the preview under them, the footer
+    if (previews) Find::preview_ask(*this);
     // The field's tone: the box's background a little way toward a chosen
     // row's. (Each frame: it is not in the cells, and the theme may change.)
     for (int k = 0; k < 3; ++k) f.tones[kFieldTone][k] = theme_.popup_bg[k] + (theme_.sel[k] - theme_.popup_bg[k]) * 0.35f;
@@ -2332,6 +2730,31 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         lit[3] = 1;
         for (u32 k = 0; k < kSwatchInks; ++k) std::copy(f.swatch_rgb[k], f.swatch_rgb[k] + 4, f.palette[kInkSwatch + k]);
     }
+    // The preview's syntax colours, in the inks the swatches have elsewhere
+    // (a list with swatches has no preview): each colour its styles use, one
+    // ink, as the text's are given theirs (pick_theme), the rest plain.
+    if (previews && f.pv && (f.pv_inked != f.pv.get() || f.pv_theme != theme_gen_)) {
+        f.pv_inked = f.pv.get();
+        f.pv_theme = theme_gen_;
+        f.pv_ink.assign(f.pv->names.size(), 0);
+        const ThemeColors& tc = cfg_.theme(dark());
+        u32 used = 0;
+        for (size_t s = 1; s < f.pv->names.size(); ++s) {
+            const std::string& name = f.pv->names[s];
+            const Rgb c = tc.syntax_style(name.starts_with("bracket.") ? std::string_view("punctuation.bracket") : std::string_view(name)).color;
+            u32 k = 0;
+            while (k < used && (f.pv_rgb[k][0] != c.r || f.pv_rgb[k][1] != c.g || f.pv_rgb[k][2] != c.b)) ++k;
+            if (k == used) {
+                if (used == std::min(kPreviewInks, kSwatchInks)) continue;  // (out of inks: plain)
+                f.pv_rgb[used][0] = c.r, f.pv_rgb[used][1] = c.g, f.pv_rgb[used][2] = c.b, f.pv_rgb[used][3] = 1;
+                ++used;
+            }
+            f.pv_ink[s] = static_cast<u8>(kInkSwatch + k);
+        }
+        f.touch();
+    }
+    if (previews)
+        for (u32 k = 0; k < std::min(kPreviewInks, kSwatchInks); ++k) std::copy(f.pv_rgb[k], f.pv_rgb[k] + 4, f.palette[kInkSwatch + k]);
 
     if (f.drawn != f.state || f.drawn_font != font.generation() || f.drawn_cap != cap || f.drawn_rows != rows) {
         f.drawn = f.state;
@@ -2478,7 +2901,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         // Lines found: the file and line number of each, fainter, in a
         // column as wide as the widest of those on show (but no wider than
         // two fifths of the widest box), so that the lines start level.
-        const u32 most = std::max<u32>(12, cap * 2 / 5);
+        const u32 most = std::max<u32>(12, (f.pv_beside ? cap / 2 : cap) * 2 / 5);
         // A list's swatches: a block in the item's colour, then a space, before each.
         const u32 swatched = f.mode == kFindPick && !f.swatch.empty() ? 2 : 0;
         const char* swatch_glyph = font.can_draw(0x25A0) ? "\xE2\x96\xA0" : font.can_draw(0x2588) ? "\xE2\x96\x88" : "#";
@@ -2523,8 +2946,13 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         need = std::max(need, (where.empty() ? 0 : width_of(where) + 3) + hints_width(hints, font));
         need = std::max({need, need_rows, width_of(empty)});
         f.seen_cols = std::max(f.seen_cols, need);
-        const u32 cols = std::min(f.seen_cols, cap);
+        const u32 cols = f.pv_beside ? cap : std::min(f.seen_cols, cap);
         box.resize(cols, rows);
+        // With the preview beside them, the rows take the left of the box
+        // (Search in files' half, for its lines; the others' two fifths), a
+        // line down between, and the preview the rest.
+        const u32 lc = f.pv_beside ? (text ? cols / 2 : cols * 2 / 5) : cols;
+        f.list_cols = f.pv_beside ? lc : 0;
 
         auto icon = [&](u32 row, u32 col, const FileIcon& ic) {
             if (col + 2 > cols) return;
@@ -2630,14 +3058,14 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
             const size_t i = f.top + r;
             const u32 row = fields + r;
             if (i >= n) {
-                if (r == 0) put(box, font, row, 0, fit_text(empty, cols), empty_plain ? ink::kText : ink::kMuted);
+                if (r == 0) put(box, font, row, 0, fit_text(empty, lc), empty_plain ? ink::kText : ink::kMuted);
                 continue;
             }
             at.clear();
             if (f.sections()) {
                 const Find::Near& e = f.near[i];
                 if (!e.heading.empty()) {  // (never chosen, nor lit under the mouse)
-                    if (e.kind == Find::Near::kNote) put(box, font, row, 0, fit_text(e.heading, cols), ink::kMuted);
+                    if (e.kind == Find::Near::kNote) put(box, font, row, 0, fit_text(e.heading, lc), ink::kMuted);
                     else put(box, font, row, 0, e.heading, ink::kHeading);
                     continue;
                 }
@@ -2656,12 +3084,14 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 } else {
                     for (const FuzzyTerm& term : terms) fuzzy_score(term, e.name, &at);
                 }
-                const std::string_view keys = e.kind == Find::Near::kCommand ? std::string_view(f.item_syms[e.index]) : std::string_view();
+                // (A pinned file: its key, as a command's.)
+                const std::string pin_keys = e.pin ? key_symbols(chord_text(static_cast<SDL_Keycode>(SDLK_0 + e.pin), SDL_KMOD_ALT), font) : std::string();
+                const std::string_view keys = e.kind == Find::Near::kCommand ? std::string_view(f.item_syms[e.index]) : std::string_view(pin_keys);
                 u32 kw = width_of(keys);
-                if (kw + 2 + 8 + 3 > cols) kw = 0;
-                const u32 col = marked(row, 3, e.name, at, shift, ink::kText, (kw ? cols - kw - 2 : cols) - 3) + 2;
-                if (kw) put(box, font, row, cols - kw, keys, ink::kMuted);
-                else if (!e.folder.empty() && cols > col + 4) put(box, font, row, col, fit_text(e.folder, cols - col, e.kind == Find::Near::kFile), ink::kMuted);
+                if (kw + 2 + 8 + 3 > lc) kw = 0;
+                const u32 col = marked(row, 3, e.name, at, shift, ink::kText, (kw ? lc - kw - 2 : lc) - 3) + 2;
+                if (kw) put(box, font, row, lc - kw, keys, ink::kMuted);
+                else if (!e.folder.empty() && lc > col + 4) put(box, font, row, col, fit_text(e.folder, lc - col, e.kind == Find::Near::kFile), ink::kMuted);
             } else if (names) {
                 const std::string_view full = f.shown->index->path(f.shown->hits[i].file);
                 const size_t slash = full.rfind('/');
@@ -2670,22 +3100,22 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 icon(row, 0, file_icon(full.substr(name), false, false));
                 // The name, the letters that matched lit; then the folder
                 // it is in, fainter and as it is.
-                const u32 col = marked(row, 3, full.substr(name), at, name, ink::kText, cols - 3) + 2;
-                if (name > 0 && cols > col + 4) put(box, font, row, col, fit_text(full.substr(0, name - 1), cols - col, true), ink::kMuted);
+                const u32 col = marked(row, 3, full.substr(name), at, name, ink::kText, lc - 3) + 2;
+                if (name > 0 && lc > col + 4) put(box, font, row, col, fit_text(full.substr(0, name - 1), lc - col, true), ink::kMuted);
             } else if (text) {
                 const FindHit& hit = f.shown->hits[i];
                 put(box, font, row, 0, wheres[r], ink::kMuted);
-                const u32 col = std::min(where_cols + 2, cols);
+                const u32 col = std::min(where_cols + 2, lc);
                 std::string_view line = hit.text;
                 line.remove_prefix(std::min(line.find_first_not_of(" \t"), line.size()));
                 if (f.replacing && lit_by_pattern) {  // the line as it is, and as replacing leaves it
                     std::string after;
                     std::vector<u32> at_after;
                     preview(line, f.pattern, f.with, f.regex, &at, &after, &at_after);
-                    const u32 room_cols = cols > col ? cols - col : 0, half = room_cols > 3 ? (room_cols - 3) / 2 : 0;
+                    const u32 room_cols = lc > col ? lc - col : 0, half = room_cols > 3 ? (room_cols - 3) / 2 : 0;
                     const u32 c2 = marked(row, col, line, at, 0, ink::kMuted, half);
                     const u32 arrow = put(box, font, row, c2 + 1, "\xE2\x86\x92", ink::kMuted) + 1;
-                    if (arrow < cols) marked(row, arrow, after, at_after, 0, ink::kText, cols - arrow);
+                    if (arrow < lc) marked(row, arrow, after, at_after, 0, ink::kText, lc - arrow);
                 } else {
                     if (lit_by_pattern) {
                         lit_matches(line, f.pattern, &at);
@@ -2694,7 +3124,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                             for (size_t start = 0, found; (found = find_term(line, term, start)) != std::string_view::npos; start = found + term.text.size())
                                 for (size_t k = 0; k < term.text.size(); ++k) at.push_back(static_cast<u32>(found + k));
                     }
-                    marked(row, col, line, at, 0, ink::kText, cols - col);
+                    marked(row, col, line, at, 0, ink::kText, lc - col);
                 }
             } else if (listed) {
                 const Find::Entry& e = f.entries[i];
@@ -2702,36 +3132,86 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 // A command's keys at the right, as far from the edge as its name is on the left.
                 const std::string_view keys = f.mode == kFindCommand ? std::string_view(f.item_syms[e.index]) : std::string_view();
                 u32 kw = width_of(keys);
-                if (kw + 2 + 8 > cols) kw = 0;
+                if (kw + 2 + 8 > lc) kw = 0;
                 if (swatched && e.index < f.swatch.size() && f.swatch[e.index]) put(box, font, row, 0, swatch_glyph, Ink{f.swatch[e.index], 0});
-                marked(row, swatched, e.name, at, 0, ink::kText, (kw ? cols - kw - 2 : cols) - std::min(swatched, cols));
-                if (kw) put(box, font, row, cols - kw, keys, ink::kMuted);
+                marked(row, swatched, e.name, at, 0, ink::kText, (kw ? lc - kw - 2 : lc) - std::min(swatched, lc));
+                if (kw) put(box, font, row, lc - kw, keys, ink::kMuted);
             } else {
                 const Find::Entry& e = f.entries[i];
                 icon(row, 0, file_icon(e.kind == Find::Entry::kHere || e.kind == Find::Entry::kParent ? std::string_view() : std::string_view(e.name), e.dir, false));
                 if (e.kind == Find::Entry::kHere) {
                     const u32 col = put(box, font, row, 3, "Use this folder", ink::kStrong) + 2;
-                    if (cols > col + 4) put(box, font, row, col, fit_text(here, cols - col, true), ink::kMuted);
+                    if (lc > col + 4) put(box, font, row, col, fit_text(here, lc - col, true), ink::kMuted);
                 } else if (e.kind == Find::Entry::kParent) {
                     const u32 col = put(box, font, row, 3, "..", ink::kText) + 2;
                     put(box, font, row, col, "the folder above", ink::kMuted);
                 } else if (e.kind == Find::Entry::kNew) {
-                    const u32 col = put(box, font, row, 3, fit_text(e.name, cols - 3), ink::kStrong) + 2;
+                    const u32 col = put(box, font, row, 3, fit_text(e.name, lc - 3), ink::kStrong) + 2;
                     put(box, font, row, col, note, ink::kMuted);
                 } else {
                     if (!terms.empty()) fuzzy_score(terms[0], e.name, &at);
-                    const u32 col = marked(row, 3, e.name, at, 0, ink::kText, cols - 3 - (e.dir ? 1 : 0));
+                    const u32 col = marked(row, 3, e.name, at, 0, ink::kText, lc - 3 - (e.dir ? 1 : 0));
                     if (e.dir) put(box, font, row, col, "/", ink::kMuted);
                 }
             }
             if (i == f.sel) {
-                box.select_row(row);
-                for (u32 k = 0; k < cols; ++k) {  // (its muted text in the ink that reads there)
+                for (u32 k = 0; k < lc; ++k) box.cells[static_cast<size_t>(row) * cols + k] |= kCellSelected;
+                for (u32 k = 0; k < lc; ++k) {  // (its muted text in the ink that reads there)
                     u32& cell = box.cells[static_cast<size_t>(row) * cols + k];
                     if (((cell >> kCellInkShift) & 31) == kInkMuted) cell = (cell & ~(31u << kCellInkShift)) | (kInkChosenMuted << kCellInkShift);
                 }
             } else if (static_cast<int>(i) == f.hover)
-                for (u32 k = 0; k < cols; ++k) box.cells[static_cast<size_t>(row) * cols + k] |= kCellHover;
+                for (u32 k = 0; k < lc; ++k) box.cells[static_cast<size_t>(row) * cols + k] |= kCellHover;
+        }
+
+        // The preview: a line down between it and the rows (or across, over
+        // it); the chosen row's file's lines, numbered, in its colours, the
+        // line found lit; or why there are none.
+        if (f.pv_rows) {
+            const u32 r0 = f.pv_beside ? fields : fields + f.list_rows + 1, c0 = f.pv_beside ? lc + 3 : 0;
+            const u32 width = cols > c0 ? cols - c0 : 0;
+            const char* bar = f.pv_beside ? (font.can_draw(0x2502) ? "\xE2\x94\x82" : "|") : (font.can_draw(0x2500) ? "\xE2\x94\x80" : "-");
+            if (f.pv_beside)
+                for (u32 r = 0; r < f.pv_rows; ++r) put(box, font, r0 + r, lc + 1, bar, ink::kMuted);
+            else
+                for (u32 c = 0; c < cols; ++c) put(box, font, r0 - 1, c, bar, ink::kMuted);
+            const std::shared_ptr<const FindPreview::Got>& g = f.pv;
+            const bool current = g && !f.pv_path.empty() && g->path == f.pv_path && g->line == f.pv_line;
+            if (!f.pv_note.empty() || (current && !g->note.empty())) {
+                put(box, font, r0, c0, fit_text(f.pv_note.empty() ? g->note : f.pv_note, width), ink::kMuted);
+            } else if (current && width > 4) {
+                const u64 last = g->first + std::min<u64>(g->lines.size(), f.pv_rows);
+                const u32 digits = static_cast<u32>(std::to_string(std::max<u64>(last, 1)).size());
+                const u32 code = std::min(width, digits + 1);
+                for (u32 r = 0; r < f.pv_rows && r < g->lines.size(); ++r) {
+                    const u64 no = g->first + r;
+                    const u32 row = r0 + r;
+                    const std::string num = std::to_string(no + 1);
+                    put(box, font, row, c0 + digits - static_cast<u32>(num.size()), num, ink::kMuted);
+                    const std::string_view text = g->lines[r];
+                    const std::vector<u8>* styles = g->coloured && r < g->styles.size() ? &g->styles[r] : nullptr;
+                    const u8* p = reinterpret_cast<const u8*>(text.data());
+                    const u32 room_left = width - code;
+                    u32 col = 0;
+                    for (size_t i = 0; i < text.size() && col < room_left;) {
+                        if (text[i] == '\t') {
+                            col = std::min((col / kPreviewTab + 1) * kPreviewTab, room_left);
+                            ++i;
+                            continue;
+                        }
+                        const Decoded d = decode_utf8(p + i, text.size() - i);
+                        const u32 wide = cp_width(d.cp);
+                        if (col + std::max<u32>(wide, 1) > room_left && wide) break;
+                        u32 in = 0;
+                        if (styles && i < styles->size() && (*styles)[i] < f.pv_ink.size()) in = f.pv_ink[(*styles)[i]];
+                        put(box, font, row, c0 + code + col, text.substr(i, std::max<u32>(d.len, 1)), Ink{in, 0});
+                        col += wide;
+                        i += std::max<u32>(d.len, 1);
+                    }
+                    if (g->line >= 0 && no == static_cast<u64>(g->line))  // (the line found, lit as a row under the mouse is)
+                        for (u32 c = c0; c < cols; ++c) box.cells[static_cast<size_t>(row) * cols + c] |= kCellHover;
+                }
+            }
         }
 
         // The footer: where, on the left; as many of the keys as fit, on the right.
@@ -2773,6 +3253,26 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
 }
 
 std::string App::find_heading() const { return find_open_ ? find_->prompt : "closed"; }
+
+// (Tests.) The preview as last drawn: beside or under the rows (and their
+// columns), the file and the line it is of, its first lines (as many as
+// asked, `most`) with the line found marked, and whether it is coloured.
+std::string App::find_preview_dump() {
+    Find& f = *find_;
+    if (!find_open_) return "closed";
+    if (!f.pv_rows) return "no preview";
+    std::string out = std::string(f.pv_beside ? "beside" : "under") + (f.pv_beside ? " " + std::to_string(f.list_cols) + "/" + std::to_string(f.box.cols) : std::string());
+    if (f.pv_path.empty()) return out + " nothing";
+    const std::string& root = f.root;
+    out += " " + (f.pv_path.starts_with(root + "/") ? f.pv_path.substr(root.size() + 1) : f.pv_path) + (f.pv_line >= 0 ? ":" + std::to_string(f.pv_line + 1) : std::string());
+    if (!f.pv_note.empty()) return out + " (" + f.pv_note + ")";
+    const std::shared_ptr<const FindPreview::Got>& g = f.pv;
+    if (!g || g->path != f.pv_path || g->line != f.pv_line) return out + " (not read yet)";
+    if (!g->note.empty()) return out + " (" + g->note + ")";
+    out += g->coloured ? " coloured" : " plain";
+    for (size_t r = 0; r < g->lines.size() && r < 4; ++r) out += std::string(r ? " | " : ": ") + (g->line >= 0 && g->first + r == static_cast<u64>(g->line) ? ">" : "") + std::to_string(g->first + r + 1) + " " + g->lines[r];
+    return out;
+}
 // (Tests.) The colour of the secondary text of the first row not chosen
 // and of the row chosen, each with its contrast on its row's background.
 std::string App::find_inks_dump() {
@@ -2926,6 +3426,6 @@ std::string App::find_edge_dump() {
     return "edge " + std::to_string(((find_->rect.y + find_->rect.h - g) % ch + ch) % ch);
 }
 
-bool App::find_busy() const { return find_ && find_->engine && !find_->engine->idle(); }
+bool App::find_busy() const { return find_ && ((find_->engine && !find_->engine->idle()) || (find_open_ && find_->preview && !find_->preview->idle())); }
 
 }  // namespace blit

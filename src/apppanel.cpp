@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "app.hpp"
@@ -34,6 +35,7 @@ const u32 kTabIcons[] = {0xE5FF, 0xF071, 0xE725, 0xF080, 0xF188, 0xF0AD, 0xF0C3}
 const char* const kTabIconText[] = {"\xEE\x97\xBF", "\xEF\x81\xB1", "\xEE\x9C\xA5", "\xEF\x82\x80", "\xEF\x86\x88", "\xEF\x82\xAD", "\xEF\x83\x83"};
 const char* const kTabMarks[] = {"F", "!", "G", "P", "D", "B", "T"};
 constexpr u32 kHeadRows = 2;  // the tab bar and the line under it that names the project folder
+constexpr u64 kAheadNs = 1'000'000'000;  // letters typed ahead in the tree within this of each other make one name
 
 const char* const kMenu[] = {"New file", "New folder", "Rename", "Move to Trash", "Make it the project folder",
                              "Go to the parent folder", "Choose a folder\xE2\x80\xA6", "Refresh"};
@@ -269,6 +271,32 @@ struct App::Side {
     // than every frame (asking for the current directory is a system call).
     std::string file_as_given = "\x01", file_full;
     void touch() { ++state; }
+
+    // Type-ahead in the tree: the letters typed lately, when the last one
+    // was, and whether the text a key brings is not to be taken as one (j,
+    // k and g moved instead).
+    std::string ahead;
+    u64 ahead_ns = 0;
+    bool ahead_drop = false;
+    // The file in front shown in the tree: the file its folders are being
+    // opened down to (as each is read).
+    std::string reveal;
+    // What the tree marks, by path (the tree's): a file's git letter and
+    // problems, and a folder's dot, in the ink of what matters most under
+    // it (rank: 1 added, 2 changed or removed, 3 a warning, 4 a conflict, 5
+    // an error); and the paths .gitignore leaves out (a folder, all of it),
+    // dimmed. Made again when git, the problems or the folder change.
+    struct Mark {
+        char git = 0;
+        u32 git_ink = 0;
+        u32 errors = 0, warnings = 0;
+        u32 dot_ink = 0;
+        int rank = 0;
+    };
+    std::unordered_map<std::string, Mark> marks;
+    std::unordered_set<std::string> ignored;
+    u64 marks_git = ~0ull, marks_diag = ~0ull, marks_bprob = ~0ull;
+    std::string marks_root = "\x01";
 };
 
 void App::panel_create() {
@@ -796,6 +824,104 @@ std::string App::tree_dump() {
     return out;
 }
 
+// The rows on show with what the tree marks on them (tests): each row's
+// name from the folder, "~" before it if .gitignore leaves it out, and its
+// marks as drawn after it in brackets ("[M]", "[2 M]", "[•]").
+std::string App::tree_marks_dump() {
+    Side& s = *side_;
+    panel_marks();
+    std::string out = "marks:";
+    const std::string root = s.tree.root();
+    const std::vector<FileTree::Row>& rows = s.tree.rows();
+    for (size_t i = s.top; i < rows.size(); ++i) {
+        const FileTree::Node* n = rows[i].node;
+        const std::string path = s.tree.path_of(n);
+        std::string name = path.starts_with(root + "/") ? path.substr(root.size() + 1) : path;
+        if (n->dir) name += "/";
+        bool dim = false;
+        for (std::string at = path; !dim && at.size() > root.size(); at = parent_of(at)) dim = s.ignored.contains(at);
+        out += std::string(" ") + (dim ? "~" : "") + name;
+        if (const auto it = s.marks.find(path); it != s.marks.end()) {
+            const Side::Mark& m = it->second;
+            std::string text;
+            if (n->dir) {
+                if (m.git) text = std::string(1, m.git);
+                else if (m.rank) text = "\xE2\x80\xA2";
+            } else {
+                if (m.errors || m.warnings) text = std::to_string(m.errors ? m.errors : m.warnings) + (m.errors ? "e" : "w");
+                if (m.git) text += (text.empty() ? "" : " ") + std::string(1, m.git);
+            }
+            if (!text.empty()) out += "[" + text + "]";
+        }
+    }
+    return out;
+}
+
+// What the tree marks: git's letter on each changed file (U untracked, A
+// added, M changed, R renamed, D removed, ! a conflict) and how many
+// problems it has (the language servers' and the last build's), a dot on
+// each folder with any of those under it, and what .gitignore leaves out.
+// Made again only when one of those has changed.
+void App::panel_marks() {
+    Side& s = *side_;
+    const std::string& root = s.tree.root();
+    const u64 diag = lsp_.problems_generation(), bprob = build_counts_.prob_gen;
+    if (s.marks_git == git_gen_ && s.marks_diag == diag && s.marks_bprob == bprob && s.marks_root == root) return;
+    s.marks_git = git_gen_, s.marks_diag = diag, s.marks_bprob = bprob, s.marks_root = root;
+    s.marks.clear();
+    s.ignored.clear();
+    s.touch();
+    if (!s.rooted || root.empty()) return;
+    // A path as the tree has it (git names the top of the tree by its real
+    // path, which may not be the one the folder was opened by: /tmp, a link).
+    std::string real_root = root;
+    if (char buf[PATH_MAX]; !is_remote(root) && ::realpath(root.c_str(), buf)) real_root = buf;
+    auto in_tree = [&](std::string p) -> std::string {
+        while (p.size() > 1 && p.back() == '/') p.pop_back();
+        if (p.starts_with(root + "/")) return p;
+        if (real_root != root && p.starts_with(real_root + "/")) return root + p.substr(real_root.size());
+        return {};
+    };
+    auto up = [&](const std::string& path, u32 ink, int rank) {  // (each folder above it, to the top's)
+        for (std::string at = parent_of(path); at.size() > root.size() && at.starts_with(root + "/"); at = parent_of(at)) {
+            Side::Mark& m = s.marks[at];
+            if (rank > m.rank) m.rank = rank, m.dot_ink = ink;
+        }
+    };
+    if (const GitStatus* st = git_status_known()) {
+        for (const GitEntry& e : st->entries) {
+            const std::string p = in_tree(st->root + "/" + e.path);
+            if (p.empty()) continue;
+            char c = 'M';
+            u32 ink = kInkChanged;
+            int rank = 2;
+            if (e.conflict) c = '!', ink = kInkDiagnostic, rank = 4;
+            else if (e.index == '?') c = 'U', ink = kInkAdded, rank = 1;
+            else if (const char x = e.work != '.' ? e.work : e.index; x == 'A' || x == 'C') c = 'A', ink = kInkAdded, rank = 1;
+            else if (x == 'D') c = 'D', ink = kInkDiagnostic, rank = 2;
+            else if (x == 'R') c = 'R';
+            Side::Mark& m = s.marks[p];
+            m.git = c;
+            m.git_ink = ink;
+            if (e.path.ends_with('/') && rank > m.rank) m.rank = rank, m.dot_ink = ink;  // (a folder git names whole: untracked, all of it)
+            up(p, ink, rank);
+        }
+        for (const std::string& ig : st->ignored)
+            if (std::string p = in_tree(st->root + "/" + ig); !p.empty()) s.ignored.insert(std::move(p));
+    }
+    auto problems = [&](const std::string& path, u8 severity) {
+        if (severity > 2) return;
+        const std::string p = in_tree(path);
+        if (p.empty()) return;
+        Side::Mark& m = s.marks[p];
+        ++(severity == 1 ? m.errors : m.warnings);
+        up(p, severity == 1 ? kInkDiagnostic : kInkDiagnostic + 1, severity == 1 ? 5 : 3);
+    };
+    for (const ProblemFile& f : lsp_.problems())
+        for (const ProblemFile::Item& it : f.items) problems(f.path, it.severity);
+    for (const BuildProblem& b : build_problems()) problems(b.path, b.severity);
+}
+
 int App::watch_wait_ms() const {
     const u64 due = watch_due_ns_ && ran_due_ns_ ? std::min(watch_due_ns_, ran_due_ns_) : watch_due_ns_ | ran_due_ns_;
     if (!due) return -1;
@@ -822,6 +948,49 @@ int row_of(const std::vector<FileTree::Row>& rows, FileTree& tree, const std::st
 }
 
 }  // namespace
+
+// Another file has come to the front (use_note): shown in the tree. Not
+// the same one moved or renamed, so that a file dragged into a folder in
+// the tree leaves that folder as it was.
+void App::panel_front(const std::string& full) {
+    if (side_) side_->reveal = cfg_.panel_reveal ? full : std::string();
+}
+
+// The file in front shown in the tree (unless panel.reveal is off): each
+// folder down to it opened, as each is read (another machine's may take a
+// moment), then the tree scrolled to it. Which row is selected stays as it
+// was; the file's name is lit, as the file in front's always is.
+
+void App::panel_reveal() {
+    Side& s = *side_;
+    if (!s.rooted) return;
+    if (s.reveal.empty() || !s.open) return;
+    const std::string& root = s.tree.root();
+    if (!s.reveal.starts_with(root + "/")) return s.reveal.clear();
+    for (size_t at = root.size();;) {
+        const size_t slash = s.reveal.find('/', at + 1);
+        if (slash == std::string::npos) break;  // (down to the file's own folder)
+        const std::string dir = s.reveal.substr(0, slash);
+        FileTree::Node* node = s.tree.find(dir);
+        if (!node || s.tree.path_of(node) != dir) return;  // (not read yet: when it is)
+        if (!node->dir) return s.reveal.clear();
+        if (!node->open) {
+            s.tree.toggle(node);
+            s.touch();
+            dirty_ = true;
+        }
+        if (!node->loaded) return;
+        at = slash;
+    }
+    const std::vector<FileTree::Row>& rows = s.tree.rows();
+    const int row = row_of(rows, s.tree, s.reveal);
+    if (row < 0) return;  // (not read yet, or not there: it waits for the next file)
+    s.reveal.clear();
+    if (s.body_rows > 0 && (static_cast<u32>(row) < s.top || static_cast<u32>(row) >= s.top + s.body_rows))
+        s.top = static_cast<u32>(row) > s.body_rows / 3 ? static_cast<u32>(row) - s.body_rows / 3 : 0;  // (a third of the way down)
+    s.touch();
+    dirty_ = true;
+}
 
 void App::panel_select(int row) {
     Side& s = *side_;
@@ -1032,21 +1201,32 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
     // Every list here also goes down and up with j and k, and to its top
     // and bottom with gg and G, as with Down, Up, Home and End. (Not while a
     // name or a message is typed: those took the keys above.)
-    if (!(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) {
+    // (In the file tree, once a letter has started a name typed ahead, j, k
+    // and g are letters of it too, for as long as it goes on.)
+    const bool typing_ahead = s.tab == kTabFiles && !s.ahead.empty() && now_ns() - s.ahead_ns < kAheadNs;
+    s.ahead_drop = false;
+    if (!(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) && !typing_ahead) {
         const bool g_before = s.g_pending;
         s.g_pending = false;
         SDL_KeyboardEvent to = k;
         to.mod = 0;
+        // (Moved by j, k or g, the text the key brings is not typed ahead.)
+        const auto moved = [&](SDL_Keycode to_key) {
+            to.key = to_key;
+            const bool r = panel_key(to);
+            s.ahead_drop = true;
+            return r;
+        };
         switch (k.key) {
-            case SDLK_J: to.key = SDLK_DOWN; return panel_key(to);
-            case SDLK_K: to.key = SDLK_UP; return panel_key(to);
+            case SDLK_J: return moved(SDLK_DOWN);
+            case SDLK_K: return moved(SDLK_UP);
             case SDLK_G:
                 if (!shift && !g_before) {
                     s.g_pending = true;
+                    s.ahead_drop = true;
                     return true;
                 }
-                to.key = shift ? SDLK_END : SDLK_HOME;
-                return panel_key(to);
+                return moved(shift ? SDLK_END : SDLK_HOME);
             default: break;
         }
     }
@@ -1199,7 +1379,34 @@ bool App::panel_text(std::string_view text) {
         s.touch();
         dirty_ = true;
     }
+    if (s.input == Side::kNoInput && s.tab == kTabFiles && !s.menu) {
+        if (std::exchange(s.ahead_drop, false)) return true;  // (j, k or g, which moved)
+        panel_type_ahead(text);
+    }
     return true;
+}
+
+// Type-ahead in the file tree: the next row (round the end) whose name
+// starts with the letters typed within a second of each other, either
+// case. The same letter again goes on to the next row it starts.
+void App::panel_type_ahead(std::string_view text) {
+    Side& s = *side_;
+    const u64 now = now_ns();
+    if (s.ahead.empty() || now - s.ahead_ns >= kAheadNs) s.ahead.clear();
+    s.ahead_ns = now;
+    s.ahead += text;
+    if (s.ahead.size() > 64) s.ahead.erase(0, s.ahead.size() - 64);
+    const bool same = std::ranges::all_of(s.ahead, [&](char c) { return c == s.ahead[0]; });
+    const std::string_view want = same ? std::string_view(s.ahead).substr(0, 1) : std::string_view(s.ahead);
+    const std::vector<FileTree::Row>& rows = s.tree.rows();
+    if (rows.empty()) return;
+    const int at = row_of(rows, s.tree, s.selected), n = static_cast<int>(rows.size());
+    const int from = at < 0 ? 0 : same ? at + 1 : at;  // (more letters: this row, if it still fits)
+    for (int k = 0; k < n; ++k) {
+        const int i = (from + k) % n;
+        const std::string& name = rows[static_cast<size_t>(i)].node->name;
+        if (name.size() >= want.size() && SDL_strncasecmp(name.c_str(), want.data(), want.size()) == 0) return panel_select(i);
+    }
 }
 
 bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
@@ -1484,6 +1691,8 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         s.file_full = full_path(pane_->doc->ed.path);
     }
     const std::string& open_file = s.file_full;
+    panel_reveal();
+    if (s.tab == kTabFiles) panel_marks();
     // (The Debug tab shows the run configuration's board too: the build's
     // generation changes with it.)
     const bool stale = s.drawn_state != s.state || s.drawn_tree != s.tree.generation() || s.drawn_font != font_->generation() ||
@@ -1623,8 +1832,37 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                     const bool is_open = open_node && n == open_node;
                     if (n->dir) put(box, font, r, c0, n->open ? "\xE2\x96\xBE" : "\xE2\x96\xB8", ink::kMuted);  // a small triangle, down or right
                     icon(r, c0 + 2, file_icon(n->name, n->dir, n->open));
-                    const u32 fits = cols > c0 + 5 ? cols - c0 - 5 : 0;
-                    const Ink in = is_open ? ink::kAccentStrong : ink::kText;
+                    // Its marks at the right (a file's problems and git's
+                    // letter, a folder's dot), and dimmed if .gitignore
+                    // leaves it out (or a folder above it).
+                    bool dim = false;
+                    u32 marks_w = 0;
+                    if (!s.marks.empty() || !s.ignored.empty()) {
+                        const std::string path = s.tree.path_of(n);
+                        for (std::string at = path; !dim && !s.ignored.empty() && at.size() > root.size(); at = parent_of(at)) dim = s.ignored.contains(at);
+                        if (const auto it = s.marks.find(path); it != s.marks.end()) {
+                            const Side::Mark& m = it->second;
+                            std::string count, letter;
+                            Ink count_ink = ink::kError, letter_ink{m.git_ink, 0};
+                            if (n->dir) {
+                                if (m.git) letter = std::string(1, m.git);
+                                else if (m.rank) letter = font.can_draw(0x2022) ? "\xE2\x80\xA2" : "*", letter_ink = Ink{m.dot_ink, 0};
+                            } else {
+                                if (m.errors || m.warnings) count = std::to_string(m.errors ? m.errors : m.warnings), count_ink = m.errors ? ink::kError : ink::kWarning;
+                                if (m.git) letter = std::string(1, m.git);
+                            }
+                            marks_w = width_of(count) + width_of(letter) + (!count.empty() && !letter.empty() ? 1 : 0);
+                            if (marks_w && cols > c0 + 5 + marks_w + 4) {
+                                u32 c = cols - marks_w;
+                                if (!count.empty()) c = put(box, font, r, c, count, count_ink) + (letter.empty() ? 0 : 1);
+                                if (!letter.empty()) put(box, font, r, c, letter, letter_ink);
+                            } else {
+                                marks_w = 0;
+                            }
+                        }
+                    }
+                    const u32 fits = cols > c0 + 5 + (marks_w ? marks_w + 1 : 0) ? cols - c0 - 5 - (marks_w ? marks_w + 1 : 0) : 0;
+                    const Ink in = is_open ? ink::kAccentStrong : dim ? ink::kMuted : ink::kText;
                     if (width_of(n->name) <= fits) put(box, font, r, c0 + 5, n->name, in);
                     else put(box, font, r, c0 + 5, fit_text(n->name, fits), in);
                     if (static_cast<int>(i) == selected) light_row(box, r, s.focus);
