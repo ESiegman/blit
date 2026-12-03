@@ -51,6 +51,7 @@ enum class Wake : Sint32 {
     kCdb = 90,          // whether a C or C++ file has a compile command has been looked at
     kLspFiles = 91,     // files the language servers watch have been made, changed or taken away
     kDocs = 93,         // a man page has been read (the Docs tab)
+    kPlots = 94,        // a picture has come to the Plots tab's folder
     kHdl = 92,          // another machine's Verilog design (its file list and sources) has been read
     kBench = 99,        // a benchmark's timer
 };

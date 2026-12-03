@@ -304,3 +304,33 @@ def test_not_installed(t):
         got,
         "a.py | python3 is not installed on %s Ln 1, Col 1 Spaces: 4 LF Python ;; nouv/a.py | uv is not installed on %s Ln 1, Col 1 Spaces: 4 LF Python" % (t.machine, t.machine),
     )
+
+
+# A PNG of one red pixel (for the Plots tab's stand-ins).
+PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                    "1f15c4890000000d49444154789c63f8cfc0f01f0005000201e5274ade0000000049454e44ae426082")
+
+
+def test_plots_tab(t):
+    # The Plots tab: what a Python process started in blit's terminal shows
+    # lands there (blit_mpl, inherited with MPLBACKEND and BLIT_PLOTS):
+    # PIL's Image.show and OpenCV's imshow, through stand-ins for them here
+    # (the sitecustomize beside blit_mpl hooks each as it is imported), and
+    # blit_mpl's own send; [ and ] step through them, x drops one.
+    import shutil
+    py = shutil.which("python3")
+    if not py:
+        t.skip("no python3")
+    t.write("p/PIL/__init__.py", "")
+    t.write("p/PIL/ImageShow.py", "viewers = []\nclass Viewer:\n    pass\ndef register(v, order=1):\n    viewers.insert(0, v)\n")
+    t.write("p/PIL/Image.py", "import base64\nclass Image:\n    def save(self, f, format=None):\n        f.write(base64.b64decode(%r))\n    def show(self, title=None):\n        from PIL import ImageShow\n        ImageShow.viewers[0]().show(self, title=title)\n" % __import__("base64").b64encode(PNG).decode())
+    t.write("p/cv2.py", "class _B(bytes):\n    def tobytes(self):\n        return bytes(self)\nimport base64\ndef imencode(ext, image):\n    return True, _B(base64.b64decode(%r))\ndef imshow(name, image):\n    raise SystemExit('a window of its own')\ndef waitKey(ms=0):\n    raise SystemExit('waited')\n" % __import__("base64").b64encode(PNG).decode())
+    t.write("p/show.py", "from PIL import Image\nImage.Image().show(title='pillow')\nimport cv2\ncv2.imshow('frame', None)\ncv2.waitKey(0)\nimport blit_mpl\nblit_mpl.send_png(%r, 'own')\nprint('done')\n" % PNG)
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
+    p = t.path("p")
+    out = t.once("workdir:%s;term:%s;termlast:$;text:%s show.py;key:Return;termwait:done;plotswait:3;frame;plotsdump;key:cmd+alt+Right;frame;tabsdump;key:[;frame;plotsdump;tabsdump;key:x;frame;plotsdump" % (p, p, py), p + "/show.py", size="1400x800")
+    got = [l for l in out if "plots" in l or "Plots" in l]
+    t.check("PIL's, OpenCV's and its own: in the Plots tab, the newest shown", got[0] if got else "", "3 plots pillow frame >own")
+    t.check("its tab", got[1] if len(got) > 1 else "", "Plots 3/3: own")
+    t.check("[: the one before", got[2:4], ["3 plots pillow >frame own", "Plots 2/3: frame"] if len(got) > 3 else got)
+    t.check("x: dropped", got[4] if len(got) > 4 else "", "2 plots pillow >own")

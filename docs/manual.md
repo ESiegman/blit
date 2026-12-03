@@ -2722,6 +2722,28 @@ or drag it into a split of its own.
   closes when the shell exits; if it exits with an error, the tab stays
   and says so.
 
+### The Plots tab
+
+What a Python process blit starts shows (matplotlib's figures, PIL's
+`Image.show()`, OpenCV's `imshow`) comes to the **Plots tab**, to the
+right, instead of a window of its own. Every process blit starts on this
+machine (a terminal and what runs in it: Run, the tasks, the tests, the
+Python console; the debugger's debugpy) inherits `MPLBACKEND=
+module://blit_mpl`, a small backend blit writes to its cache with a
+`sitecustomize` beside it (on `PYTHONPATH`) that hooks PIL and OpenCV as
+each is imported (and then runs the `sitecustomize` the process had, if
+any), and `BLIT_PLOTS`, the folder the pictures go to. A figure is drawn by
+Agg at the Plots tab's size in pixels (else half the split in front's), as
+it is when `plt.show()` runs. OpenCV's `waitKey` does not wait (there is no
+window to wait on). A notebook's kernel keeps its own, inline. Where that
+folder is not there (blit_mpl on another machine's path), a figure is
+written to the terminal as a kitty picture.
+
+The tab keeps every picture: `[` and `]` step to the one before and after,
+`x` drops the one shown, `y` copies its file's path. Its title says which of
+how many it is, and the figure's window title. `blit.opt.python.plots =
+false` leaves all of it out.
+
 ### The project's Python
 
 Each project has one Python, which everything that runs Python takes: the

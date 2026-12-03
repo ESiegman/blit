@@ -804,6 +804,15 @@ private:
     bool man_busy() const;
     bool markdown_outline();
     struct ManJob;
+    // The Plots tab (appplots.cpp): what Python processes blit starts show.
+    void plots_start();
+    void plots_take();  // (Wake::kPlots)
+    void plots_show(bool make);
+    bool plots_key(const SDL_KeyboardEvent& k);
+    void plots_size();
+    bool plots_dump(std::string* out);
+    struct Plots;
+    std::shared_ptr<Plots> plots_;
     std::vector<std::shared_ptr<ManJob>> man_jobs_;
     std::string man_host_;  // (where the Docs tab's last man page came from)
     bool lsp_ask_command(const std::string& name, const std::string& args, std::function<void(const std::string& result, bool failed)> then);

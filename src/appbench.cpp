@@ -1523,6 +1523,14 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", picture_frames(std::atoi(arg.c_str())).c_str());
         } else if (verb == "pdfwait") {  // the PDFs read, and their pages on show drawn (20 s at most)
             pdf_wait();
+        } else if (verb == "plotswait") {  // plotswait:N, the Plots tab has N figures (20 s at most)
+            const size_t n = static_cast<size_t>(std::atoll(arg.c_str()));
+            std::string d;
+            if (!settle_until([&] { return plots_dump(&d) && std::atoll(d.c_str()) >= static_cast<long long>(n); }, 20'000)) std::fprintf(stderr, "plotswait: %s\n", d.c_str());
+        } else if (verb == "plotsdump") {  // the Plots tab's figures, the one shown marked
+            std::string d;
+            plots_dump(&d);
+            std::fprintf(stderr, "%s\n", d.c_str());
         } else if (verb == "pdfdump") {  // the PDF tab in front: what it shows, and how
             std::fprintf(stderr, "%s\n", pdf_dump().c_str());
         } else if (verb == "pdfpage") {  // pdfpage:N, where its page N is drawn

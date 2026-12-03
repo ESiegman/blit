@@ -591,7 +591,8 @@ shell = None
 try:
     import importlib.util
     if importlib.util.find_spec("matplotlib_inline"):  # (plots shown in the notebook, as Jupyter shows them)
-        os.environ.setdefault("MPLBACKEND", "module://matplotlib_inline.backend_inline")
+        if os.environ.get("MPLBACKEND", "module://blit_mpl") == "module://blit_mpl":  # (blit's own, for its other processes: a notebook's are inline)
+            os.environ["MPLBACKEND"] = "module://matplotlib_inline.backend_inline"
     from IPython.core.interactiveshell import InteractiveShell
     from IPython.core.displayhook import DisplayHook
     from IPython.core.displaypub import DisplayPublisher

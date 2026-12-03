@@ -211,6 +211,7 @@ bool App::init(std::string* err) {
     const u64 t_script = now_ns();
     script_start();  // init.lua and the plugins, if there are any: settings, keys, commands (applua.cpp)
     if (script_) t_script_ns_ = now_ns() - t_script;
+    plots_start();  // (blit_mpl for the Python processes started from here on: appplots.cpp)
     session_create();  // (the start screen's Recent: how many tabs each folder brings back, read meanwhile)
     pane_->doc->ed.tab_width = cfg_.tab_width;
     pt_ = opt_.pt > 0 ? opt_.pt : cfg_.font_size;
@@ -1593,6 +1594,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     prof_marks(fd);  // inline performance labels (after a server's and the scripts' notes)
     hdl_wave_marks(fd);  // the values at a wave tab's cursor, after the design's lines that name them
     schematic_wave_follow();
+    plots_size();  // (the size a figure is drawn at: the Plots tab's)
     debug_marks(fd);  // and where the program being debugged has stopped
     panel_menu_layout(w, h, fd);
     if (find_open_) find_layout(w, h, fd);
@@ -1981,6 +1983,10 @@ void App::handle_event(const SDL_Event& e) {
                 lsp_files_done();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kPlots)) {  // a figure shown by a Python process
+                plots_take();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kDocs)) {  // a man page read
                 man_done();
                 break;
@@ -2187,6 +2193,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (!boxed) {
         if (prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
         if (docs_key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
+        if (plots_key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (ci_key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
         if (pr_tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
         if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
