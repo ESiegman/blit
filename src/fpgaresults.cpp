@@ -486,7 +486,10 @@ bool lattice_timing(const std::vector<std::string_view>& lines, FpgaResults* r) 
 
 std::string fmt(const char* f, double v) {
     char buf[64];
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"  // (f is one of this file's own, each with one double)
     std::snprintf(buf, sizeof buf, f, v);
+#pragma GCC diagnostic pop
     return buf;
 }
 

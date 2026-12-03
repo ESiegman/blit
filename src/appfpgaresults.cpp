@@ -32,7 +32,7 @@ i64 wall_now() { return static_cast<i64>(std::chrono::duration_cast<std::chrono:
 
 // A run whose results are to be read: its terminal, its task (key and
 // name), where it ran and when it started, its problems, and its output.
-struct Look {
+struct FpgaLook {
     u64 term = 0;
     std::string key, name, dir;
     i64 started = 0;
@@ -40,7 +40,7 @@ struct Look {
     std::string output;
 };
 
-struct Read {
+struct FpgaRead {
     u64 term = 0;
     std::string key, name, words, page;
 };
@@ -48,11 +48,11 @@ struct Read {
 constexpr size_t kMostFiles = 64;  // the newest of those written, read at most
 
 // Where a task's last results are kept (and the ones before them).
-std::string kept_path(const Look& l) { return cache_dir() + "/results/" + std::to_string(std::hash<std::string>{}(l.dir + "\n" + l.key)) + ".json"; }
+std::string kept_path(const FpgaLook& l) { return cache_dir() + "/results/" + std::to_string(std::hash<std::string>{}(l.dir + "\n" + l.key)) + ".json"; }
 
 // A worker's call: the run's output and the files it wrote read, set against what was kept, and kept in their place.
-Read read_results(const Look& l) {
-    Read out{l.term, l.key, l.name, {}, {}};
+FpgaRead read_results(const FpgaLook& l) {
+    FpgaRead out{l.term, l.key, l.name, {}, {}};
     FpgaResults r;
     r.errors = l.errors, r.warnings = l.warnings;
     r.when = wall_now();
@@ -93,10 +93,10 @@ Read read_results(const Look& l) {
 struct App::FpgaUi {
     std::mutex mu;
     std::condition_variable_any cv;
-    std::deque<Look> looks;  // (mu)
-    std::vector<Read> read;  // (mu)
+    std::deque<FpgaLook> looks;  // (mu)
+    std::vector<FpgaRead> read;  // (mu)
     bool busy = false;       // (mu) a run's being read
-    std::vector<Look> ended;  // runs ended, their output still to be taken from their terminals
+    std::vector<FpgaLook> ended;  // runs ended, their output still to be taken from their terminals
     std::map<std::string, std::pair<std::string, std::string>> pages;  // each task's last results: its name, and the page
     std::string last;  // the task whose results came last
     std::jthread worker;  // (last: it stops first)
@@ -104,7 +104,7 @@ struct App::FpgaUi {
     FpgaUi() {
         worker = std::jthread([this](std::stop_token st) {
             for (;;) {
-                Look l;
+                FpgaLook l;
                 {
                     std::unique_lock lock(mu);
                     cv.wait(lock, st, [&] { return !looks.empty(); });
@@ -113,7 +113,7 @@ struct App::FpgaUi {
                     looks.pop_front();
                     busy = true;
                 }
-                Read r = read_results(l);
+                FpgaRead r = read_results(l);
                 {
                     std::lock_guard lock(mu);
                     read.push_back(std::move(r));
@@ -127,7 +127,7 @@ struct App::FpgaUi {
         worker.request_stop();
         cv.notify_all();
     }
-    void ask(Look l) {
+    void ask(FpgaLook l) {
         {
             std::lock_guard lock(mu);
             looks.push_back(std::move(l));
@@ -140,7 +140,7 @@ struct App::FpgaUi {
 // can be taken (fpga_sync, on the loop's next turn).
 void App::fpga_ended(u64 term, const std::string& key, const std::string& name, const std::string& dir, i64 started, u32 errors, u32 warnings) {
     if (!fpgaui_) fpgaui_ = std::make_shared<FpgaUi>();
-    Look l;
+    FpgaLook l;
     l.term = term, l.key = key, l.name = name, l.dir = dir, l.started = started, l.errors = errors, l.warnings = warnings;
     fpgaui_->ended.push_back(std::move(l));
     post_wake(Wake::kResults);
@@ -149,17 +149,17 @@ void App::fpga_ended(u64 term, const std::string& key, const std::string& name, 
 // The runs that ended handed to the worker with their output; what it read put on their rows.
 void App::fpga_sync() {
     if (!fpgaui_) return;
-    for (Look& l : std::exchange(fpgaui_->ended, {})) {
+    for (FpgaLook& l : std::exchange(fpgaui_->ended, {})) {
         TermLines lines;
         if (const Doc* d = find_doc(l.term); d && d->term && term_lines(*d, &lines)) l.output = std::move(lines.text);
         fpgaui_->ask(std::move(l));
     }
-    std::vector<Read> read;
+    std::vector<FpgaRead> got;
     {
         std::lock_guard lock(fpgaui_->mu);
-        read.swap(fpgaui_->read);
+        got.swap(fpgaui_->read);
     }
-    for (Read& r : read) {
+    for (FpgaRead& r : got) {
         if (r.words.empty()) continue;
         build_results(r.term, r.words);
         fpgaui_->pages[r.key] = {r.name, std::move(r.page)};
