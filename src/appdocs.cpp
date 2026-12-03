@@ -448,6 +448,12 @@ struct App::ManJob {
     std::string what = "man page";  // (what it is, for "No ... for X")
     std::string title, host, kind, text, why;
     std::jthread th;
+    // The thread holds the job too: when its hold is the last (the job let
+    // go of while it was finishing, a quit right after it started), the job
+    // ends on that thread, which cannot wait for itself: it is let run out.
+    ~ManJob() {
+        if (th.joinable() && th.get_id() == std::this_thread::get_id()) th.detach();
+    }
 };
 
 // "Open a man page…" and K on name(3): the page, on the machine the file in
