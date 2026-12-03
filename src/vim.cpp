@@ -21,6 +21,9 @@ constexpr u32 kLB = 0x20000, kRB = 0x40000;  // and after "[" or "]"
 constexpr u32 kEndCol = 0x7FFFFFFF;  // the column wanted after "$": the end of whatever line
 constexpr char kOpComment = 1;       // the operator "gc" (no key of its own)
 constexpr char kOpFormat = 2;        // the operator "gq": the language server formats the lines (asked of the application)
+constexpr char kOpSurround = 3;      // "ys": what it goes over gets a pair of characters around it (typed next)
+constexpr char kOpSurroundLines = 4; // "yS": the same, the text on lines of its own between them, a level in
+constexpr char kOpExchange = 5;      // "cx": the first time marks the text, the second swaps the two
 constexpr u32 kBack = 8;             // the Backspace key, as a motion
 
 std::string_view trimmed(std::string_view s) {
@@ -1462,6 +1465,18 @@ void Vim::edited(u64 start, u64 old_end, u64 new_end) {
         fix(ls);
         if (nl >= old_end) nl = nl - old_end + new_end;
     }
+    // The text cx marked: moved along, grown or shrunk by an edit inside it, forgotten if one cut across its ends.
+    if (exchange_.set) {
+        if (old_end <= exchange_.lo) {
+            exchange_.lo = exchange_.lo - old_end + new_end;
+            exchange_.hi = exchange_.hi - old_end + new_end;
+        } else if (start >= exchange_.hi) {
+        } else if (start >= exchange_.lo && old_end <= exchange_.hi) {
+            exchange_.hi = exchange_.hi - old_end + new_end;
+        } else {
+            exchange_.set = false;
+        }
+    }
 }
 
 // ---------------------------------------------------------------- Visual Block mode
@@ -2678,6 +2693,207 @@ bool Vim::argument_object(Editor& ed, bool around, u32 count, u64* lo, u64* hi) 
     return true;
 }
 
+// ---- surround and exchange
+
+namespace {
+
+// The pair a character stands for around text: an opening bracket with a
+// blank inside each side, a closing one (or b, B, r, a) without, a quote
+// or a sign as itself on both sides. False: no pair (a letter, say).
+bool surround_pair(u32 ch, std::string* open, std::string* close) {
+    switch (ch) {
+        case '(': *open = "( ", *close = " )"; return true;
+        case '[': *open = "[ ", *close = " ]"; return true;
+        case '{': *open = "{ ", *close = " }"; return true;
+        case ')': case 'b': *open = "(", *close = ")"; return true;
+        case ']': case 'r': *open = "[", *close = "]"; return true;
+        case '}': case 'B': *open = "{", *close = "}"; return true;
+        case '>': case 'a': *open = "<", *close = ">"; return true;
+        default: break;
+    }
+    if (ch < 0x80 && std::ispunct(static_cast<int>(ch))) {
+        *open = *close = std::string(1, static_cast<char>(ch));
+        return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+// The pair goes around the text an operator went over (surround_.lo to
+// .hi): on lines of their own for whole lines (and with yS a level in).
+void Vim::surround_add(Editor& ed, u32 ch) {
+    std::string open, close;
+    if (ch == 't' || ch == 'f') {
+        if (surround_.name.empty()) return;
+        if (ch == 't') {
+            const size_t sp = surround_.name.find(' ');
+            open = "<" + surround_.name + ">";
+            close = "</" + surround_.name.substr(0, sp) + ">";
+        } else {
+            open = surround_.name + "(";
+            close = ")";
+        }
+    } else if (!surround_pair(ch, &open, &close)) {
+        return;
+    }
+    if (refuse()) return;
+    const u64 lo = std::min(surround_.lo, ed.buf.size()), hi = std::min(surround_.hi, ed.buf.size());
+    ed.begin_group();
+    if (surround_.own_lines) {
+        // On lines of their own, as far in as the first line; with yS the
+        // text a level in from them.
+        while (!open.empty() && open.back() == ' ') open.pop_back();
+        while (!close.empty() && close.front() == ' ') close.erase(0, 1);
+        const u64 l0 = ed.buf.line_of(lo), l1 = ed.buf.line_of(hi > lo ? hi - 1 : lo);
+        const std::string ind = indent_of(ed, l0), nl = line_break(ed);
+        Peek pk(ed.buf);
+        u64 tail = ed.line_end(l1);
+        while (tail > hi && (pk.at(tail - 1) == ' ' || pk.at(tail - 1) == '\t')) --tail;
+        const bool whole = lo <= first_nonblank(ed, l0) && hi >= tail;
+        if (whole) {
+            ed.replace(ed.line_end(l1), ed.line_end(l1), nl + ind + close);
+            if (surround_.indent)
+                for (u64 l = l1 + 1; l-- > l0;)
+                    if (ed.line_end(l) > ed.buf.line_start(l)) ed.replace(ed.buf.line_start(l), ed.buf.line_start(l), shift);
+            ed.replace(ed.buf.line_start(l0), ed.buf.line_start(l0), ind + open + nl);
+        } else {
+            std::string text = ed.buf.text(lo, hi - lo);
+            if (surround_.indent) {
+                std::string in = ind + shift;
+                for (size_t at = text.find('\n'); at != std::string::npos; at = text.find('\n', at + 1 + in.size())) text.insert(at + 1, in);
+                text = open + nl + in + text + nl + ind + close;
+            } else {
+                text = open + text + close;
+            }
+            ed.replace(lo, hi, text);
+        }
+    } else {
+        ed.replace(hi, hi, close);
+        ed.replace(lo, lo, open);
+    }
+    ed.end_group();
+    changing_ = true;
+    go(ed, surround_.own_lines ? first_nonblank(ed, ed.buf.line_of(lo)) : lo);
+}
+
+// What is around the cursor for ds and cs: the bytes of its opening part
+// and of its closing part. A bracket typed as it opens takes the blanks
+// inside along; a tag (t) is its two tags; f is a function call, its name
+// and brackets.
+bool Vim::surround_find(Editor& ed, u32 ch, u32 count, u64* olo, u64* ohi, u64* clo, u64* chi) {
+    u32 obj = ch;
+    switch (ch) {
+        case 'r': obj = '['; break;
+        case 'a': obj = '<'; break;
+        case 'f': obj = '('; break;
+        default: break;
+    }
+    const bool quote = ch == '"' || ch == '\'' || ch == '`';
+    if (!quote && !std::strchr("()[]{}<>bBtf", static_cast<int>(obj))) return false;
+    u64 lo, hi, ilo, ihi;
+    bool lw = false;
+    Peek p(ed.buf);
+    if (quote || ch == 't') {
+        if (!text_object(ed, obj, false, count, &ilo, &ihi, &lw)) return false;
+        if (ch == 't') {
+            if (!text_object(ed, obj, true, count, &lo, &hi, &lw)) return false;
+            // (Inside a tag on lines of its own is those lines: back to just after the opening tag, up to the closing one.)
+            if (lw) {
+                ilo = lo;
+                while (ilo < hi && p.at(ilo) != '>') ++ilo;
+                ++ilo;
+                ihi = hi;
+                while (ihi > ilo && p.at(ihi - 1) != '<') --ihi;
+                --ihi;
+            }
+        } else {
+            if (ilo == 0 || p.at(ilo - 1) != ch || p.at(ihi) != ch) return false;
+            lo = ilo - 1;
+            hi = ihi + 1;
+        }
+        *olo = lo, *ohi = ilo, *clo = ihi, *chi = hi;
+        return true;
+    }
+    if (!text_object(ed, obj, true, count, &lo, &hi, &lw) || hi < lo + 2) return false;
+    *olo = lo, *ohi = lo + 1, *clo = hi - 1, *chi = hi;
+    if (ch == '(' || ch == '[' || ch == '{') {  // (the blanks inside go too)
+        while (*ohi < *clo && (p.at(*ohi) == ' ' || p.at(*ohi) == '\t')) ++*ohi;
+        while (*clo > *ohi && (p.at(*clo - 1) == ' ' || p.at(*clo - 1) == '\t')) --*clo;
+    }
+    if (ch == 'f') {  // (the function's name before the bracket)
+        u64 a = lo;
+        while (a > 0 && (word_byte(static_cast<char>(p.at(a - 1))) || p.at(a - 1) == '.' || p.at(a - 1) == ':')) --a;
+        if (a == lo) return false;
+        *olo = a;
+    }
+    return true;
+}
+
+// cs: what is around (surround_.from, the count in .lo) changed to `ch`
+// (to_new: with 't' or 'f', the name typed).
+void Vim::surround_change(Editor& ed, u32 ch, bool to_new) {
+    (void)to_new;
+    std::string open, close;
+    if (ch == 't' || ch == 'f') {
+        if (surround_.name.empty()) return;
+        if (ch == 't') {
+            open = "<" + surround_.name + ">";
+            close = "</" + surround_.name.substr(0, surround_.name.find(' ')) + ">";
+        } else {
+            open = surround_.name + "(";
+            close = ")";
+        }
+    } else if (!surround_pair(ch, &open, &close)) {
+        return;
+    }
+    if (refuse()) return;
+    u64 olo, ohi, clo, chi;
+    if (!surround_find(ed, static_cast<u8>(surround_.from), static_cast<u32>(std::max<u64>(1, surround_.lo)), &olo, &ohi, &clo, &chi)) {
+        failed_ = true;
+        return;
+    }
+    ed.begin_group();
+    ed.replace(clo, chi, close);
+    ed.replace(olo, ohi, open);
+    ed.end_group();
+    changing_ = true;
+    go(ed, olo);
+}
+
+// cx the second time: the text marked first and this one change places.
+// One inside the other: the larger becomes the smaller. Crossing: neither.
+void Vim::exchange(Editor& ed, u64 lo, u64 hi) {
+    exchange_.set = false;
+    const u64 size = ed.buf.size();
+    u64 a0 = std::min(exchange_.lo, size), a1 = std::min(exchange_.hi, size);
+    lo = std::min(lo, size), hi = std::min(hi, size);
+    const std::string ta = ed.buf.text(a0, a1 - a0), tb = ed.buf.text(lo, hi - lo);
+    ed.begin_group();
+    if (a0 <= lo && hi <= a1 && (a0 != lo || a1 != hi)) {  // (this one inside the first)
+        ed.replace(a0, a1, tb);
+        go(ed, a0);
+    } else if (lo <= a0 && a1 <= hi && (a0 != lo || a1 != hi)) {
+        ed.replace(lo, hi, ta);
+        go(ed, lo);
+    } else if (a0 < hi && lo < a1) {
+        ed.end_group();
+        message_ = "Exchange aborted: overlapping text";
+        failed_ = true;
+        return;
+    } else if (a0 < lo) {
+        ed.replace(lo, hi, ta);
+        ed.replace(a0, a1, tb);
+        go(ed, lo + tb.size() - ta.size());
+    } else {
+        ed.replace(a0, a1, tb);
+        ed.replace(lo, hi, ta);
+        go(ed, lo);
+    }
+    ed.end_group();
+    changing_ = true;
+}
+
 // ---------------------------------------------------------------- operators
 
 // Does an operator to the bytes [lo, hi). Linewise: they are whole lines.
@@ -2687,6 +2903,38 @@ void Vim::operate(Editor& ed, char op, u64 lo, u64 hi, bool linewise) {
     const u64 size = ed.buf.size();
     hi = std::min(hi, size);
     if (op != 'y' && refuse()) return;
+    if (op == kOpSurround || op == kOpSurroundLines) {
+        surround_.waiting = true;
+        surround_.change = false;
+        surround_.own_lines = op == kOpSurroundLines || (linewise && !surround_.line_content);
+        surround_.indent = op == kOpSurroundLines;
+        surround_.lo = lo;
+        surround_.hi = hi;
+        if (linewise) {  // (whole lines: without the last one's line break, and for yss, without the blanks at either end)
+            const u64 l0 = ed.buf.line_of(lo), l1 = hi > lo ? ed.buf.line_of(hi - 1) : l0;
+            surround_.lo = surround_.line_content || op == kOpSurroundLines ? first_nonblank(ed, l0) : ed.buf.line_start(l0);
+            surround_.hi = ed.line_end(l1);
+            if (surround_.line_content || op == kOpSurroundLines) {
+                Peek pk(ed.buf);
+                while (surround_.hi > surround_.lo && (pk.at(surround_.hi - 1) == ' ' || pk.at(surround_.hi - 1) == '\t')) --surround_.hi;
+            }
+        }
+        surround_.line_content = false;
+        return;
+    }
+    if (op == kOpExchange) {
+        if (linewise) {
+            const u64 l1 = hi > lo ? ed.buf.line_of(hi - 1) : ed.buf.line_of(lo);
+            hi = ed.line_end(l1);
+        }
+        if (!exchange_.set) {
+            exchange_ = {true, lo, hi};
+            go(ed, from != kNone ? std::min(from, ed.buf.size()) : lo);
+            return;
+        }
+        exchange(ed, lo, hi);
+        return;
+    }
     if (op == '!') {
         // The lines it went over, through a command typed next: the command
         // line opened with them as its range (".,.+2!"), as Vim does.
@@ -3540,6 +3788,7 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
     auto settle = [&] {
         if (mode_ == kNormal) clear_pending();
         else shown_.clear(), op_ = 0, count_ = op_count_ = 0, counted_ = false, reg_ = 0;
+        if (std::exchange(surround_.waiting, false)) await_ = kSurroundAdd;  // (ys and its text: the character to put around it, next)
         return static_cast<u32>(kHandled);
     };
     // Carries out a motion: under an operator, on the text it passes over.
@@ -3679,6 +3928,55 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
         const Await a = await_;
         await_ = kNothing;
         switch (a) {
+            case kSurroundAdd:
+            case kSurroundChangeTo:
+                if (ctrl || c == kBack) return done();
+                if (c == 't' || c == '<' || c == 'f') {  // (a tag's name, or a function's, typed next: Enter ends it)
+                    surround_.kind = c == 'f' ? 'f' : 't';
+                    surround_.name.clear();
+                    surround_.change = a == kSurroundChangeTo;
+                    await_ = kSurroundName;
+                    message_ = c == 'f' ? "function: " : "<";
+                    return kHandled;
+                }
+                if (a == kSurroundAdd) surround_add(ed, c);
+                else surround_change(ed, c, true);
+                return done();
+            case kSurroundName:
+                if (c == '\r' || (c == '>' && surround_.kind == 't')) {
+                    const bool change = surround_.change;
+                    if (change) surround_change(ed, surround_.kind, true);
+                    else surround_add(ed, surround_.kind);
+                    return done();
+                }
+                if (c == kBack) {
+                    if (surround_.name.empty()) return done();
+                    surround_.name.pop_back();
+                } else if (!ctrl && c >= 32) {
+                    surround_.name += utf8_of(c);
+                }
+                await_ = kSurroundName;
+                message_ = (surround_.kind == 'f' ? "function: " : "<") + surround_.name;
+                return kHandled;
+            case kSurroundDelete: {
+                if (ctrl) return done();
+                if (refuse()) return done();
+                u64 olo, ohi, clo, chi;
+                if (!surround_find(ed, c, total(), &olo, &ohi, &clo, &chi)) return fail();
+                ed.begin_group();
+                ed.replace(clo, chi, "");
+                ed.replace(olo, ohi, "");
+                ed.end_group();
+                changing_ = true;
+                go(ed, olo);
+                return done();
+            }
+            case kSurroundChange:
+                if (ctrl) return done();
+                surround_.from = static_cast<char>(c);
+                surround_.lo = total();
+                await_ = kSurroundChangeTo;
+                return kHandled;
             case kFindChar:
                 find_key_ = await_key_;
                 find_char_ = c;
@@ -3923,6 +4221,45 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
         return kHandled;
     }
 
+    // Surround and exchange, after "y", "d" and "c": ys, yS, ds, cs, cx.
+    if (op_ && !ctrl && !visual()) {
+        if (op_ == 'y' && (c == 's' || c == 'S')) {
+            op_ = c == 's' ? kOpSurround : kOpSurroundLines;
+            return kHandled;
+        }
+        if ((op_ == 'd' || op_ == 'c') && c == 's') {
+            await_ = op_ == 'd' ? kSurroundDelete : kSurroundChange;
+            op_ = 0;
+            return kHandled;
+        }
+        if (op_ == 'c' && c == 'x') {
+            op_ = kOpExchange;
+            return kHandled;
+        }
+        if (op_ == kOpExchange && c == 'c') {  // cxc: the text marked forgotten
+            exchange_.set = false;
+            return done();
+        }
+        if ((op_ == kOpSurround && c == 's') || (op_ == kOpSurroundLines && (c == 'S' || c == 's')) || (op_ == kOpExchange && c == 'x')) {  // yss, ySS, cxx: the line
+            if (op_ == kOpSurround) surround_.line_content = true;
+            u64 lo, hi;
+            lines_from(line, total(), &lo, &hi);
+            op_from_ = cur;
+            const char doubled = op_;
+            operate(ed, doubled, lo, hi, true);
+            return settle();
+        }
+    }
+    if (visual() && mode_ != kVisualBlock && !ctrl && (c == 'S' || c == 'X')) {  // Visual S and X: surround or exchange what is selected (in Visual Block mode, Vim's own)
+        u64 lo, hi;
+        visual_range(ed, &lo, &hi);
+        const bool lines = mode_ == kVisualLine;
+        leave_visual(ed);
+        ed.move_to(lo, false);
+        op_from_ = lo;
+        operate(ed, c == 'S' ? kOpSurround : kOpExchange, lo, hi, lines);
+        return settle();
+    }
     // Operators. Twice the same is "these lines"; in Visual mode it is "the selection".
     if (!ctrl) {
         char op = 0;

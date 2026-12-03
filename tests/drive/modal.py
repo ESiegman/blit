@@ -366,3 +366,14 @@ def test_syntax_tree_objects(t):
     t.check("vif: its body", sel("text:j;text:v;text:if"), "[    return g(a + 1, b); / ]")
     t.check("]m: the next function", t.once("frame;settle;text:]m;vimdump", t.path("x.c"), size="1200x700")[-1], "NORMAL |  | 5:1 | int h(void) {")
     t.check("daa", t.once("frame;settle;text:j;text:f;text:b;text:daa;vimdump", t.path("x.c"), size="1200x700")[-1], "NORMAL |  | 2:19 |     return g(a + 1);")
+
+
+def test_surround_and_exchange(t):
+    """ys, ds and cs through the keys as typed, a tag's name shown as it is
+    typed; cx marks a word and a second swaps."""
+    setup(t)
+    t.check("ysiw) puts brackets round the word", run(t, "frame;text:ysiw);vimdump"), "NORMAL |  | 1:1 | (hello) world")
+    t.check("a tag's name on the bottom line while it is typed", run(t, "frame;text:ysiwtdiv;vimdump"), "NORMAL | <div | 1:1 | hello world")
+    t.check("and Enter puts it in", run(t, "frame;text:ysiwtdiv;key:Return;vimdump"), "NORMAL |  | 1:1 | <div>hello</div> world")
+    t.check("cs changes them, ds takes them away", run(t, "frame;text:ysiw);text:cs)];text:ds];vimdump"), "NORMAL |  | 1:1 | hello world")
+    t.check("cx and cx: the words change places", run(t, "frame;text:cxiw;text:w;text:cxiw;vimdump"), "NORMAL |  | 1:7 | world hello")

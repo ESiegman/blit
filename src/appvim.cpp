@@ -727,6 +727,14 @@ void App::vim_marks(FrameDesc& fd) {
         for (u64 line = std::max(line0, grid.top_line); line <= line1 && line < grid.bottom(); ++line) u.block.push_back({line, col0, col1, kDecoSelect});
         if (!u.block.empty()) fd.views[focus_view_].sel_radius = look().sel;  // its corners are rounded like any selection's
     }
+    // The text cx marked, lit as a match is until the second cx.
+    if (u64 lo, hi; cfg_.modal && pane_->doc->id == vim_doc_ && vim_.exchange_marked(&lo, &hi) && hi > lo && hi <= ed.buf.size()) {
+        const u64 l0 = std::max(ed.buf.line_of(lo), grid.top_line), l1 = std::min(ed.buf.line_of(hi - 1), grid.bottom());
+        for (u64 line = l0; line <= l1 && line < ed.buf.line_count(); ++line) {
+            const u64 s = ed.buf.line_start(line), a = std::max(lo, s), b = std::min(hi, ed.line_end(line));
+            if (b > a) u.block.push_back({line, ed.col_between(s, a), ed.col_between(s, b), kDecoMatch});
+        }
+    }
     // :s being typed: after each match on show in its lines, what it would become.
     if (const Vim::SubPreview& sp = vim_.sub_preview(); cfg_.modal && sp.on && pane_->doc->id == vim_doc_ && pane_->id == vim_pane_) {
         u.preview_notes.clear();

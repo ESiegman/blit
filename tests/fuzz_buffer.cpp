@@ -5648,6 +5648,46 @@ void vim_test() {
         const char* after;
     };
     static const Case cases[] = {
+        // Surround: ys adds, ds takes away, cs changes; an opening bracket with blanks inside.
+        {"he|llo world", "ysiw)", "|(hello) world"},
+        {"he|llo world", "ysiw(", "|( hello ) world"},
+        {"he|llo world", "ysiw\"", "|\"hello\" world"},
+        {"|hello world", "ys2w]", "|[hello world]"},
+        {"  he|llo world  ", "yss}", "  |{hello world}  "},
+        {"he|llo world", "ysiwtdiv<CR>", "|<div>hello</div> world"},
+        {"he|llo world", "ysiw<em>", "|<em>hello</em> world"},
+        {"he|llo world", "ysiwtp class=\"x\"<CR>", "|<p class=\"x\">hello</p> world"},
+        {"he|llo world", "ysiwfprint<CR>", "|print(hello) world"},
+        {"a\n|b\nc", "ysj{", "a\n|{\nb\nc\n}"},
+        {"  |x = 1", "ySS{", "  |{\n      x = 1\n  }"},
+        {"f(|x)", "ds(", "f|x"},
+        {"f( |x )", "ds(", "f|x"},
+        {"f( |x )", "ds)", "f| x "},
+        {"say \"hi |there\" now", "ds\"", "say |hi there now"},
+        {"say 'hi |there' now", "cs'\"", "say |\"hi there\" now"},
+        {"[a, |b]", "cs])", "|(a, b)"},
+        {"[a, |b]", "cs]{", "|{ a, b }"},
+        {"<b>bo|ld</b>", "dst", "|bold"},
+        {"<b>bo|ld</b>", "cst<em>", "|<em>bold</em>"},
+        {"<b>bo|ld</b>", "csttem<CR>", "|<em>bold</em>"},
+        {"(\"q|\")", "cs\"'", "(|'q')"},
+        {"x = foo(b|ar)", "dsf", "x = |bar"},
+        {"x = (a (|b) c)", "2ds)", "x = |a (b) c"},
+        {"he|llo", "ysiw)u", "he|llo"},
+        {"he|llo there", "ysiw)W.", "(hello) |(there)"},
+        {"ab|c", "ysiwq", "ab|c"},
+        {"he|llo world", "viwS)", "|(hello) world"},
+        {"a\n|b\nc", "VS{", "a\n|{\nb\n}\nc"},
+        {"f(|x)", "ds]", "f(|x)"},
+        // Exchange: cx marks, cx again swaps; cxx a line; Visual X; cxc forgets.
+        {"|one two", "cxiwwcxiw", "two |one"},
+        {"one |two", "cxiwbcxiw", "|two one"},
+        {"|a\nb\nc", "cxxjjcxx", "c\nb\n|a"},
+        {"|one two three", "cxiwwwcxiw", "three two |one"},
+        {"|one two", "cxiwcxcwcxiw", "one |two"},
+        {"|one two", "viwXwviwX", "two |one"},
+        {"|one two", "cxawcxiw", "|onetwo"},  // (one inside the other: the larger becomes the smaller)
+        {"|one two", "cxiwwcxiwu", "one |two"},
         // Arguments: ia the one the cursor is in, aa with its comma.
         {"f(a, b|b, c)", "dia", "f(a, |, c)"},
         {"f(a, b|b, c)", "daa", "f(a, |c)"},
@@ -6043,9 +6083,8 @@ void vim_test() {
         {"|a", "3ox<Esc>u", "|a"},
         // Visual mode: the keys for whole lines, and the rest.
         {"one\nt|wo\nthree", "vD", "one\nt|hree"},
-        {"one\nt|wo\nthree", "vjX", "o|ne"},
+        {"one\nt|wo\nthree", "vjD", "o|ne"},  // (X and S in Visual mode are exchange's and surround's, below)
         {"one\nt|wo\nthree", "vYp", "one\ntwo\n|two\nthree"},
-        {"a\n  b|c\nd", "vSx<Esc>", "a\n  |x\nd"},
         {"a\n  b|c\nd", "vRx<Esc>", "a\n  |x\nd"},
         {"a\nb|c d\ne", "vCx<Esc>", "a\n|x\ne"},
         {"ab|c\ndef", "vjIX<Esc>", "|Xabc\ndef"},

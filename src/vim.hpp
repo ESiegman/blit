@@ -305,6 +305,11 @@ public:
         u64 line0 = 0, line1 = 0;
         bool all = false;
     };
+    // The text cx marked, waiting for the second (shown lit).
+    bool exchange_marked(u64* lo, u64* hi) const {
+        *lo = exchange_.lo, *hi = exchange_.hi;
+        return exchange_.set;
+    }
     const SubPreview& sub_preview() const { return preview_; }
 
 private:
@@ -321,7 +326,7 @@ private:
         bool linewise = false;
         bool blockwise = false;  // a rectangle: its lines go side by side with the text, not between
     };
-    enum Await : u8 { kNothing, kFindChar, kReplaceChar, kRegisterName, kMarkSet, kMarkJump, kMacroStart, kMacroPlay, kObject, kPrefixG, kPrefixZ, kPrefixWindow, kInsertRegister, kPrefixBracket, kInsertLiteral };
+    enum Await : u8 { kNothing, kFindChar, kReplaceChar, kRegisterName, kMarkSet, kMarkJump, kMacroStart, kMacroPlay, kObject, kPrefixG, kPrefixZ, kPrefixWindow, kInsertRegister, kPrefixBracket, kInsertLiteral, kSurroundAdd, kSurroundName, kSurroundDelete, kSurroundChange, kSurroundChangeTo };
 
     u32 normal_key(Editor& ed, const VimKey& k);
     u32 insert_key(Editor& ed, const VimKey& k);
@@ -332,6 +337,10 @@ private:
     bool text_object(Editor& ed, u32 c, bool around, u32 count, u64* lo, u64* hi, bool* linewise);
     void operate(Editor& ed, char op, u64 lo, u64 hi, bool linewise);
     void reindent(Editor& ed, u64 line0, u64 line1);
+    void surround_add(Editor& ed, u32 ch);
+    bool surround_find(Editor& ed, u32 ch, u32 count, u64* olo, u64* ohi, u64* clo, u64* chi);
+    void surround_change(Editor& ed, u32 ch, bool to_new);
+    void exchange(Editor& ed, u64 lo, u64 hi);
     bool scope_object(Editor& ed, const Scope& s, bool around, u64* lo, u64* hi, bool* linewise);
     bool argument_object(Editor& ed, bool around, u32 count, u64* lo, u64* hi);
     void operate_lines(Editor& ed, char op, u64 line0, u64 line1, bool keep_column = false);
@@ -513,6 +522,24 @@ private:
     const Editor* lines_buf_ = nullptr;
     std::string typed_;
     std::vector<VimRequest> requests_;
+    // Surround (ys, yS, ds, cs, Visual S): the text an operator went over,
+    // waiting for the character to put around it; or what is around the
+    // cursor being changed (cs), and a tag's or a function's name typed.
+    struct Surround {
+        bool waiting = false;       // (an operator just went over it: kSurroundAdd next)
+        bool line_content = false;  // yss: the line's text, its blanks at either end left out
+        bool own_lines = false, indent = false;
+        u64 lo = 0, hi = 0;
+        char kind = 0;  // 't' a tag, 'f' a function call, being named
+        char from = 0;  // cs: what is around now
+        bool change = false;
+        std::string name;
+    } surround_;
+    // Exchange (cx): the first text marked, kept in step with edits.
+    struct Exchange {
+        bool set = false;
+        u64 lo = 0, hi = 0;
+    } exchange_;
     std::vector<std::pair<u64, u64>> node_history_;  // what each "an" in Visual mode grew from ("in" goes back)
 };
 
