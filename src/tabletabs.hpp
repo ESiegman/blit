@@ -54,6 +54,7 @@ public:
 
     static bool is_table_path(std::string_view path);  // a CSV or TSV
     static bool is_db_path(std::string_view path);     // a SQLite database: its tables
+    static bool is_mat_path(std::string_view path);    // a MATLAB MAT-file: its variables (matfile.hpp)
 
     // A view of the table at `full` for tab `doc`, read from now (another
     // machine's fetched first, up to 64 MB, unless its bytes are given); a

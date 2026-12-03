@@ -52,6 +52,7 @@ void comment_marks(const std::string& lang, std::string* left, std::string* righ
         {"-- ", "", " lua sql "},
         {"<!-- ", " -->", " html xml markdown vue svelte astro dtd "},
         {"/* ", " */", " css linkerscript asm "},  // (GNU as reads /* */ on every machine, and so does the C preprocessor before it)
+        {"% ", "", " matlab "},
         {"\" ", "", " vim "},
         {"; ", "", " query "},
     };
@@ -96,6 +97,11 @@ const IndentRules* indent_rules(const std::string& lang) {
         .last = "begin fork",
         .closers = "end endmodule endinterface endpackage endprogram endclass endfunction endtask endcase endgenerate endgroup endproperty "
                    "endsequence endclocking endchecker endconfig endspecify endprimitive endtable join join_any join_none"};
+    // (MATLAB's switch as Ruby's case: each case as far in as the switch, its lines a level in.)
+    static const IndentRules kMatlab{.brackets = true,
+                                     .first = "function if for parfor while switch try classdef methods properties events enumeration arguments spmd case otherwise "
+                                              "else elseif catch",
+                                     .closers = "end else elseif case otherwise catch"};
     static const struct {
         const IndentRules* rules;
         const char* langs;  // names between spaces
@@ -108,6 +114,7 @@ const IndentRules* indent_rules(const std::string& lang) {
         {&kRuby, " ruby "},
         {&kCmake, " cmake "},
         {&kVerilog, " systemverilog verilog "},
+        {&kMatlab, " matlab "},
     };
     if (lang.empty()) return nullptr;
     const std::string name = " " + lang + " ";

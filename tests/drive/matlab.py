@@ -1,0 +1,264 @@
+"""MATLAB (milestone 25), with no MATLAB here: .m files told from
+Objective-C's by their first line; gc's comments; the name in the status
+bar; the outline and folds where the grammar is installed (blit
+--install-grammar matlab); the language server's preset, told the MATLAB
+found on PATH (a stand-in MATLAB/R2099a/bin/matlab); the Build tab's
+MATLAB tasks; a run's errors and warnings as problems at the file and line
+they name, and its figures in the Plots tab (tests/fake-matlab.sh stands
+in for `matlab -batch`, as MATLAB would print and leave them); run.json's
+"matlab" statement; a MAT-file's variables as a table (tests/matlab,
+made by its make.py), opened into with Enter and left with Backspace; a
+live script (.mlx) as its code, read only.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+
+import drive
+
+OFF = "blit.opt.git.enabled = false\nblit.opt.editor.restore = false\n"
+INIT = OFF + "blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\n"
+FIX = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "matlab")
+
+# A PNG of one red pixel (a figure MATLAB "exported").
+PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                    "1f15c4890000000d49444154789c63f8cfc0f01f0005000201e5274ade0000000049454e44ae426082")
+
+# What MATLAB prints of a run that warns, then fails in a package's
+# function called from a function called from the script.
+FAILED = """Warning: Integer operands are required for colon operator when used as index.
+> In solve (line 2)
+In main (line 1)
+Error using pkg.helper (line 2)
+Something went wrong in the helper.
+
+Error in solve (line 3)
+    y = pkg.helper(x);
+
+Error in main (line 1)
+x = solve(2);
+"""
+
+
+def setup(t):
+    """init.lua's, a scratch data folder (no grammars) and home, and a
+    MATLAB on PATH: bin/matlab, a link to MATLAB/R2099a/bin/matlab (the
+    stand-in), as a MATLAB installed puts one."""
+    t.real_data = os.environ.get("XDG_DATA_HOME", "")
+    t.init(INIT)
+    for d in ("data", "home", "bin", "MATLAB/R2099a/bin"):
+        os.makedirs(t.path(d), exist_ok=True)
+    shutil.copy(os.path.join(t.here, "fake-matlab.sh"), t.path("MATLAB/R2099a/bin/matlab"))
+    os.chmod(t.path("MATLAB/R2099a/bin/matlab"), 0o755)
+    os.symlink(t.path("MATLAB/R2099a/bin/matlab"), t.path("bin/matlab"))
+    t.env.update({"HOME": t.path("home"), "XDG_DATA_HOME": t.path("data"), "PATH": t.path("bin") + ":/usr/bin:/bin", "FAKE_MATLAB_LOG": t.path("matlab.log")})
+
+
+def project(t):
+    """A MATLAB project: a script calling a function calling a package's,
+    what MATLAB prints of its run (FAILED), a syntax error's script, and a
+    script that draws a figure."""
+    t.write("p/main.m", "% Solves it.\nx = solve(2);\n")
+    t.write("p/solve.m", "function y = solve(x)\n  a = 1:2.5;\n  y = pkg.helper(x);\nend\n")
+    t.write("p/+pkg/helper.m", "function y = helper(x)\n  error(\"Something went wrong in the helper.\");\nend\n")
+    t.write("p/main.out", FAILED)
+    t.write("p/main.status", "1\n")
+    t.write("p/bad.m", "x = (1 2)\n")
+    t.write("p/bad.out", "Error: File: bad.m Line: 1 Column: 8\nInvalid expression. Check for missing multiplication operator, missing or unbalanced delimiters, or other syntax error.\n")
+    t.write("p/bad.status", "1\n")
+    t.write("p/waves.m", "x = linspace(0, 2*pi);\nplot(x, sin(x));\n")
+    with open(t.path("p/waves.png"), "wb") as f:
+        f.write(PNG)
+    return t.path("p")
+
+
+def run(t, script, file=None, init=None, size="1400x800", n=1):
+    """The last line the run printed (the last n, joined by " ;; "), the
+    test's folder written @ and "blit: " left off."""
+    e = {"BLIT_INIT": init} if init else None
+    out = [re.sub(r"^blit: ", "", l.replace(os.path.realpath(t.dir), "@").replace(t.dir, "@")) for l in t.once(script, *([file] if file else []), size=size, env=e)]
+    return " ;; ".join(out[-n:]) if out else ""
+
+
+def language(t, file):
+    return run(t, "frame;lua:print('[' .. (blit.info(0).language or '') .. ']')", file)
+
+
+def logged(t):
+    """What the stand-in was asked to run: its folder, its statement, MATLABPATH's first."""
+    try:
+        with open(t.path("matlab.log")) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return "nothing"
+    out = []
+    for l in lines:
+        where, statement, path = l.split("|", 2)
+        out.append("%s | %s | %s" % (where.replace(os.path.realpath(t.dir), "@"), statement, path.split(":")[0].replace(os.path.realpath(t.dir), "@").replace(t.dir, "@")))
+    return " ;; ".join(out)
+
+
+def test_which_language(t):
+    setup(t)
+    files = {
+        "script.m": "% A script.\nx = 1;\n",
+        "fn.m": "function y = f(x)\n  y = x;\nend\n",
+        "cls.m": "classdef Shape < handle\nend\n",
+        "bare.m": "x = [1 2 3];\n",
+        "objc.m": "#import <Foundation/Foundation.h>\n",
+        "iface.m": "@interface Foo : NSObject\n@end\n",
+        "cmain.m": "int main() {}\n",
+        "line.m": "// a comment\n",
+        "empty.m": "",
+    }
+    got = ""
+    for name, text in files.items():
+        got += " %s%s" % (name, language(t, t.write("w/" + name, text)))
+    t.check(".m: MATLAB's, or Objective-C's (C to blit) by its first line", got,
+            " script.m[matlab] fn.m[matlab] cls.m[matlab] bare.m[matlab] objc.m[c] iface.m[c] cmain.m[c] line.m[c] empty.m[matlab]")
+    line = run(t, "frame;statusdump", t.path("w/script.m"))
+    t.check("its name in the status bar", line[line.rfind(" LF ") + 4:] if " LF " in line else line, "MATLAB (no colours)")
+    modal = t.write("modal.lua", INIT.replace("modal = false", "modal = true"))
+    got = run(t, "text:j;text:g;text:c;text:c;vimdump", t.path("w/script.m"), modal)
+    t.check("gc: %", got[got.rfind(" | ") + 3:], "% x = 1;")
+
+
+def test_server(t):
+    # matlab-language-server, the first on PATH: the preset for .m files,
+    # and told the MATLAB on PATH as MATLAB.installPath, its usage data
+    # off (a stand-in for it, the test server asking for those).
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    if not os.access(fake, os.X_OK):
+        raise AssertionError("no %s" % fake)
+    t.write("bin/matlab-language-server", '#!/bin/sh\nexec "%s" --section MATLAB.installPath --section MATLAB.telemetry --configured "%s" --name m\n' % (fake, t.path("configured")), 0o755)
+    P = project(t)
+    t.write("p/buildfile.m", "function plan = buildfile\nplan = buildplan(localfunctions);\nend\n")
+    on = t.write("on.lua", OFF + "blit.opt.editor.modal = false\n")
+    info = subprocess.run([t.binary, "--info", P + "/main.m"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=dict(t.env, BLIT_INIT=on), text=True).stdout
+    t.check("the preset", "".join(re.sub(r"  \(.*", "", l[len(re.match(r"lsp +", l).group(0)):]) for l in info.split("\n") if re.match(r"lsp +", l)), "matlab-language-server")
+    b = t.blit(P + "/main.m", size="1400x800", env={"BLIT_INIT": on})
+    b("workdir:%s;frame;lspsettle;lspwait" % P)
+    drive.wait_for(lambda: os.path.exists(t.path("configured")) and len(open(t.path("configured")).read().splitlines()) >= 2)
+    said = open(t.path("configured")).read() if os.path.exists(t.path("configured")) else ""
+    t.check("told the MATLAB found, and no usage data", " ;; ".join(said.replace(os.path.realpath(t.dir), "@").splitlines()[:2]),
+            'MATLAB.installPath = "@/MATLAB/R2099a" ;; MATLAB.telemetry = false')
+    b.close()
+
+
+def test_tasks(t):
+    # The Build tab's MATLAB tasks: a folder of scripts runs the file in
+    # front; one with a buildfile builds with buildtool and tests; a
+    # folder of Objective-C's .m files has none.
+    setup(t)
+    P = project(t)
+    t.write("b/buildfile.m", "function plan = buildfile\nplan = buildplan(localfunctions);\nend\n")
+    t.write("b/tests/tAdd.m", "% A test.\nassert(1 + 1 == 2)\n")
+    t.write("o/main.m", "#import <Foundation/Foundation.h>\nint main() { return 0; }\n")
+    tasks = "lua:for _, k in ipairs(blit.build.tasks()) do if k.system == 'MATLAB' then print(k.name .. ' = ' .. k.cmd) end end"
+    t.check("scripts: Run the file", run(t, "workdir:%s;frame;buildsettle;builddump" % P), "MATLAB: >Run the file")
+    t.check("a buildfile: buildtool, the file, the tests", run(t, "workdir:%s;frame;buildsettle;builddump" % t.path("b")), "MATLAB: >Build Run the file Test")
+    t.check("their commands", run(t, "workdir:%s;frame;buildsettle;%s" % (t.path("b"), tasks), n=3),
+            "Build = matlab -batch buildtool ;; Run the file = cd ${fileDirname} && matlab -batch '${fileBasenameNoExtension}; blit_figures' ;; Test = matlab -batch 'assertSuccess(runtests('\\''IncludeSubfolders'\\'', true))'")
+    t.check("Objective-C's .m files: none", run(t, "workdir:%s;frame;buildsettle;builddump" % t.path("o")), "nothing")
+
+
+def test_problems(t):
+    # A run's warnings and errors at the file and line they name: the
+    # warning at its first frame, the error where it was raised (a
+    # package's function, +pkg/helper.m); a syntax error at its column.
+    setup(t)
+    P = project(t)
+    got = run(t, "workdir:%s;frame;buildsettle;buildrun:Run the file;buildwait;problemsdump" % P, P + "/main.m")
+    t.check("a warning, and an error in a package's function", got,
+            "button: ▶ Run the file · 1 error | Run the file 2 · failed (exit 1) | file solve.m | W 2 Integer operands are required for colon operator when used as index. | file +pkg/helper.m | >E 2 Something went wrong in the helper.")
+    t.check("run in the file's folder, the figures sent after it, blit's helper on MATLABPATH", logged(t), "@/p | main; blit_figures | @/cache/matlab")
+    got = run(t, "workdir:%s;frame;buildsettle;buildrun:Run the file;buildwait;problemsdump" % P, P + "/bad.m")
+    t.check("a syntax error: its line and column", got,
+            "button: ▶ Run the file · 1 error | Run the file 1 · failed (exit 1) | file bad.m | >E 1:8 Invalid expression. Check for missing multiplication operator, missing or unbalanced delimiters, or other syntax error.")
+
+
+def test_figures(t):
+    # The figures a run leaves open: in the Plots tab (blit_figures, on
+    # MATLABPATH, exports each into BLIT_PLOTS once the statement is done).
+    setup(t)
+    P = project(t)
+    got = run(t, "workdir:%s;frame;buildsettle;buildrun:Run the file;buildwait;plotswait:1;frame;plotsdump" % P, P + "/waves.m")
+    t.check("the run's figure, in the Plots tab", got, "1 plots >Figure 1: waves")
+    helper = [os.path.join(r, f) for r, _, fs in os.walk(t.path("cache")) for f in fs if f == "blit_figures.m"]
+    t.check("(blit_figures.m, written into blit's cache)", [h.replace(t.dir, "@") for h in helper], ["@/cache/matlab/blit_figures.m"])
+
+
+def test_run_configuration(t):
+    # run.json's "matlab": the statement, run by the MATLAB found, its
+    # figures sent after it.
+    setup(t)
+    P = project(t)
+    t.write("p/.blit/run.json", '{ "configurations": [ { "name": "solve it", "matlab": "main;" }, { "name": "with args", "matlab": "waves", "args": ["-nojvm"] } ] }\n')
+    t.check("before the folder's own tasks", run(t, "workdir:%s;frame;buildsettle;builddump" % P), "Run: >solve it with args | MATLAB: Run the file")
+    run(t, "workdir:%s;frame;buildsettle;buildrun;buildwait;buildrun:with args;buildwait" % P)
+    t.check("each run: the statement, the figures after it", logged(t), "@/p | main; blit_figures | @/cache/matlab ;; @/p | waves; blit_figures | @/cache/matlab")
+    t.check("Debug and Profile: MATLAB, -batch and the statement", run(t, "workdir:%s;frame;buildsettle;buildrun:with args;buildwait;runconfdump" % P).split(" | ")[1],
+            "debug: matlab -batch 'waves; blit_figures' -nojvm in p")
+
+
+def table(t, script, path):
+    return " ;; ".join(l for l in t.once(script, path, size="1400x700") if not l.startswith("["))
+
+
+def test_mat_file(t):
+    # A MAT-file's variables, each a row: its class, size and a glance at
+    # its value; Enter opens one into a table of its own, Backspace goes
+    # back. Compressed (MATLAB 7's save) and not (5's) read the same.
+    t.init(INIT)
+    for f in ("data.mat", "plain.mat"):
+        shutil.copy(os.path.join(FIX, f), t.path(f))
+    d = t.path("data.mat")
+    top = ("data.mat 11 rows 4 cols mat | cursor 1,1 | cols NameT ClassT SizeT ValueT | rows 1:a,double,2x3,2x3 double 2:v,int32,1x5,[1 2 3 4 5] "
+           "3:name,char,1x11,'hello wörld' 4:flag,logical,1x2,[true false] 5:z,double complex,1x2,[1 + 2i 3 - 4i]")
+    t.check("the variables", table(t, "tablewait;frame;tabledump", d), top)
+    t.check("the same uncompressed", table(t, "tablewait;frame;tabledump", t.path("plain.mat")), top.replace("data.mat", "plain.mat"))
+    t.check("Enter on a matrix: its rows and columns", table(t, "tablewait;key:Return;tablewait;frame;tabledump;tabledump:opened", d),
+            "data.mat 2 rows 3 cols mat | cursor 1,1 | cols 1# 2# 3# | rows 1:1.5,2,3 2:4,5,6 ;; opened: into a")
+    t.check("a row vector: down a column", table(t, "tablewait;key:j;key:Return;tablewait;frame;tabledump", d).split(" | rows")[0],
+            "data.mat 5 rows 1 cols mat | cursor 1,1 | cols Value#")
+    t.check("N-D: its pages side by side", table(t, "tablewait;key:7;key:shift+G;key:Return;tablewait;frame;tabledump", d).split(" | cursor")[0] + " |" + table(t, "tablewait;key:7;key:shift+G;key:Return;tablewait;frame;tabledump", d).split(" | cursor 1,1")[1],
+            "data.mat 2 rows 4 cols mat | cols (:,:,1) 1# 2# (:,:,2) 1# 2# | rows 1:0,2,1,3 2:4,6,5,7")
+    got = table(t, "tablewait;key:8;key:shift+G;key:Return;tablewait;frame;tabledump;key:shift+G;key:Return;tablewait;frame;tabledump;tabledump:opened;key:BackSpace;frame;tabledump:opened;key:BackSpace;frame;tabledump:opened;tabledump", d)
+    t.check("a struct: its fields; one in it; Backspace back up each", " ;; ".join(l.split(" | cols")[0] if l.startswith("data.mat") and "cursor" in l else l for l in got.split(" ;; ")),
+            "data.mat 3 rows 4 cols mat | cursor 1,1 ;; data.mat 1 rows 4 cols mat | cursor 1,1 ;; opened: into s.inner ;; opened: back to s ;; opened: back to the top ;; data.mat 11 rows 4 cols mat | cursor 8,1")
+    t.check("a scalar does not open", table(t, "tablewait;key:6;key:shift+G;key:Return;frame;tabledump:opened", d), "opened: nothing")
+    t.write("text.mat", "not a MAT-file at all, just some words\n")
+    t.check("not a MAT-file", table(t, "tablewait;frame;tabledump", t.path("text.mat")), "text.mat: not a MAT-file of MATLAB 5 or later (MATLAB 4's are not read)")
+    with open(t.path("new.mat"), "wb") as f:
+        f.write(b"MATLAB 7.3 MAT-file, Platform: GLNXA64, Created on: Thu Dec  3 12:00:00 2026 HDF5 schema 1.00 .".ljust(116) + b"\0" * 12 + b"\x89HDF\r\n\x1a\n" + b"\0" * 400)
+    t.check("MATLAB 7.3's (HDF5): said", table(t, "tablewait;frame;tabledump", t.path("new.mat")), "new.mat: a MAT-file of MATLAB 7.3 (HDF5): not read yet")
+
+
+def test_live_script(t):
+    # A live script: its code and text as a script (text as comments,
+    # headings as sections), read only.
+    t.init(INIT)
+    shutil.copy(os.path.join(FIX, "waves.mlx"), t.path("waves.mlx"))
+    got = run(t, "frame;lua:print(table.concat(blit.lines(0, 1, 8), ' / '));lua:print(blit.info(0).language);text:zz;lua:print(blit.lines(0, 1, 1)[1])", t.path("waves.mlx"), n=3)
+    t.check("its code, its text as comments; MATLAB; typing changes nothing", got,
+            "%% Waves / % A sine, plotted & saved. / x = linspace(0, 2*pi, 100); / if x(1) < 1 && true /     plot(x, sin(x)); / end / %% Next / disp(\"done\") ;; matlab ;; %% Waves")
+    t.write("broken.mlx", "not a zip\n")
+    t.check("one that cannot be read: said in its place", run(t, "frame;lua:print(blit.lines(0, 1, 1)[1])", t.path("broken.mlx")).split(":")[0], "% This live script could not be read")
+
+
+def test_outline_and_folds(t):
+    # With the grammar installed: functions, a class and its methods in
+    # the outline; blocks fold.
+    installed = subprocess.run([t.binary, "--grammars"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=dict(t.env), text=True).stdout
+    if not re.search(r"^ *matlab +installed", installed, re.M):
+        t.skip("the matlab grammar is not installed (blit --install-grammar matlab)")
+    t.init(INIT)
+    t.write("p/Shape.m", "classdef Shape < handle\n    properties\n        w = 1;\n    end\n    methods\n        function a = area(obj)\n            a = obj.w;\n        end\n    end\nend\n")
+    t.write("p/tools.m", "function tools()\n    helper(1);\nend\n\nfunction y = helper(x)\n    % Twice.\n    y = 2 * x;\nend\n")
+    P = t.path("p")
+    t.check("a class and its method", run(t, "workdir:%s;frame;key:cmd+alt+O;frame;finddump" % P, P + "/Shape.m"), "pick [] 2 : >Shape  · class   area  · method")
+    t.check("functions", run(t, "workdir:%s;frame;key:cmd+alt+O;frame;finddump" % P, P + "/tools.m"), "pick [] 2 : >tools  · function helper  · function")
+    t.check("every block folds", run(t, "workdir:%s;frame;command:Fold every block;frame;folddump" % P, P + "/Shape.m"), "folds 1-9 2-3 5-8 6-7 | rows 1 10")

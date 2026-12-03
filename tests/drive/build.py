@@ -157,7 +157,7 @@ def test_init_luas_own(t):
         '  tasks = function(root, files) return {{name = "Hi", cmd = "echo hi from " .. #files}} end})\n'
         'blit.build.remove("Make")\n',
     )
-    t.check('functions, first, and a built-in taken away', run(t, t.path("mk"), "lua:local t = blit.build.tasks() print(t[1].system .. ' ' .. t[1].cmd .. ' ' .. #t .. ' ' .. table.concat(blit.build.systems(), ','))", init=fn), 'blit: Mine echo hi from 1 1 Mine,ESP-IDF,PlatformIO,CMake,Meson,Autotools,Ninja,Python')
+    t.check('functions, first, and a built-in taken away', run(t, t.path("mk"), "lua:local t = blit.build.tasks() print(t[1].system .. ' ' .. t[1].cmd .. ' ' .. #t .. ' ' .. table.concat(blit.build.systems(), ','))", init=fn), 'blit: Mine echo hi from 1 1 Mine,ESP-IDF,PlatformIO,CMake,Meson,Autotools,Ninja,Python,MATLAB')
 
 
 def test_running(t):
@@ -833,7 +833,7 @@ def test_run_configurations(t):
         print("build: Capture a frame skipped (Metal's gpucapture is a Mac's)")
     t.write("rc/.blit/run.json", '{ "configurations": [ { "name": "x" } ] }\n')
     said = [l for l in t.once("workdir:%s;frame;builddump" % r, size="1000x700") if l.startswith("blit: ")]
-    t.check('a configuration without its program: said', said[-1] if said else "", 'blit: .blit/run.json: a configuration needs a "name" and a "program"')
+    t.check('a configuration without its program: said', said[-1] if said else "", 'blit: .blit/run.json: a configuration needs a "name" and a "program" (or "matlab")')
     t.write("fresh/Makefile", "all:\n\ttrue\n")
     t.check('Edit the run configurations: made, with one to fill in', run(t, t.path("fresh"), "command:Edit the run configurations;frame;lsptext"), '{ /   "configurations": [ /     { /       "name": "fresh", /       "program": "build/fresh", /       "args": [], /       "env": {}, /       "cwd": "." /     } /   ] / } / ')
 

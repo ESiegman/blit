@@ -59,6 +59,7 @@ FileIcon file_icon(std::string_view name, bool folder, bool open) {
         {"cpp cc cxx h hpp hh hxx ipp inl hip", {0xE61D, Font::kIconCode, blue}},
         {"py pyi", {0xE606, Font::kIconCode, gold}},
         {"lua", {0xE620, Font::kIconCode, purple}},
+        {"m mlx", {0xF1C9, Font::kIconCode, gold}},  // (MATLAB's: Font Awesome's file-code; Objective-C's .m too)
         {"sh bash zsh", {0xE691, Font::kIconCode, rose}},
         {"json jsonc", {0xE60B, Font::kIconData, gold}},
         {"toml yaml yml ini conf cfg cmake mk env", {0xE615, Font::kIconData, grey}},

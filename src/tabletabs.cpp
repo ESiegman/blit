@@ -22,6 +22,7 @@
 #include "compute.hpp"
 #include "config.hpp"
 #include "fsio.hpp"
+#include "matfile.hpp"
 #include "raster.hpp"
 #include "remote.hpp"
 #include "remotetable.hpp"
@@ -45,6 +46,7 @@ u64 remote_most() {
 }
 constexpr u64 kRemoteDbMost = 512ull << 20;  // (a database: rocprof-compute's analysis, say)
 constexpr u64 kSqlRowsMost = 5'000'000;   // (a table's or query's rows held, at most)
+constexpr u64 kMatMost = 2ull << 30;       // (a MAT-file's bytes read, at most)
 constexpr u32 kWidthMost = 32, kWidthLeast = 3;
 constexpr u32 kGap = 2;                   // (cells between columns)
 constexpr u32 kInfoCols = 38;             // (the column's figures, at the right)
@@ -286,6 +288,15 @@ struct TableView {
     std::shared_ptr<SqlDb> db;
     std::shared_ptr<TableSource> listing;
     u64 listing_row = 0;
+    // Rows opened into tables of their own (a MAT-file's variables, a
+    // struct's fields: TableSource::open_row): each table left, its row,
+    // and what was opened from it, to go back to with Backspace.
+    struct Up {
+        std::shared_ptr<TableSource> src;
+        u64 row = 0;
+        std::string where;
+    };
+    std::vector<Up> up;
     std::string table;
     std::string error;
     std::vector<TableColumn> cols;
@@ -915,6 +926,13 @@ struct TableTabs::Impl {
         });
     }
 
+    // Where the rows opened into have gone, from the top: "s.data{2}".
+    static std::string trail(const TableView& v) {
+        std::string out;
+        for (const TableView::Up& u : v.up) out += (out.empty() || u.where.starts_with('{') || u.where.starts_with('(') ? "" : ".") + u.where;
+        return out;
+    }
+
     // The rows shown made again: filtered, then sorted (the cursor kept on its row).
     void reorder(TableView& v) {
         if (!v.src) return;
@@ -1095,6 +1113,16 @@ struct TableTabs::Impl {
     // Enter: a database's table opens; a cell naming a place in a file goes
     // there; a long one opens to be read.
     void enter(TableView& v) {
+        if (v.src && v.row < v.shown()) {
+            std::string where;
+            if (std::shared_ptr<TableSource> into = v.src->open_row(v.source_row(v.row), &where)) {
+                v.up.push_back({v.src, v.row, where});
+                v.opened = "into " + trail(v);
+                show(v, std::move(into), 0);
+                host.redraw();
+                return;
+            }
+        }
         if (v.db && v.src == v.listing) {
             const std::string name = cell(v, v.row, 0);
             v.opened = "table " + name;
@@ -1129,6 +1157,7 @@ TableTabs::~TableTabs() = default;
 
 bool TableTabs::is_table_path(std::string_view path) { return blit::is_table_path(path); }
 bool TableTabs::is_db_path(std::string_view path) { return blit::is_db_path(path); }
+bool TableTabs::is_mat_path(std::string_view path) { return blit::is_mat_path(path); }
 
 std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std::string* bytes) {
     auto v = std::make_shared<TableView>();
@@ -1141,8 +1170,8 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
     std::string given;
     const bool have = bytes != nullptr;
     if (have) given = std::move(*bytes);
-    const bool database = is_db_path(full);
-    impl_->read(*v, [full, name = v->name, sh, have, database, given = std::move(given)](std::stop_token stop, TableDone& d) mutable {
+    const bool database = is_db_path(full), mat = is_mat_path(full);
+    impl_->read(*v, [full, name = v->name, sh, have, database, mat, given = std::move(given)](std::stop_token stop, TableDone& d) mutable {
         auto progress = [&](u64 done, u64 total) {
             std::lock_guard lock(sh->mu);
             sh->progress = total ? static_cast<double>(done) / static_cast<double>(total) : 0;
@@ -1169,7 +1198,7 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
                 sh->fetched = done;
             };
             if (!fs_read_range(full, 0, ~0ull, database ? kRemoteDbMost : remote_most(), &given, &d.why, stop, fetched)) {
-                if (d.why.starts_with("the file is too big") && !database) {  // (larger: read there by the agent, kTable, only the rows shown coming here)
+                if (d.why.starts_with("the file is too big") && !database && !mat) {  // (larger: read there by the agent, kTable, only the rows shown coming here)
                     std::string there;
                     std::shared_ptr<Remote> r = remote_for(full, &there, 30000);
                     if (!r) return void(d.why = remote_error(full));
@@ -1185,9 +1214,18 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
                     if (!d.src) d.why = why;
                     return;
                 }
-                if (d.why.starts_with("the file is too big")) d.why = "databases larger than 512 MB on another machine are not shown yet";
+                if (d.why.starts_with("the file is too big")) d.why = mat ? "MAT-files larger than 64 MB on another machine are not shown yet" : "databases larger than 512 MB on another machine are not shown yet";
                 return;
             }
+        }
+        if (mat) {  // a MAT-file: its variables, each opening (matfile.hpp)
+            if (!have && !is_remote(full) && !fs_read(full, &given, kMatMost)) return void(d.why = "the file could not be read");
+            if (given.size() >= kMatMost) return void(d.why = "MAT-files larger than 2 GB are not shown");
+            auto file = std::make_shared<MatFile>();
+            if (!mat_read(given, file.get(), &d.why)) return;
+            given = {};
+            d.src = mat_table(std::move(file));
+            return;
         }
         if (database) {  // its list of tables first
             std::unique_ptr<SqlDb> db = there_db ? std::move(there_db) : have || is_remote(full) ? SqlDb::from_bytes(given, &d.why) : SqlDb::open_file(full, &d.why);
@@ -1535,7 +1573,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                 }
             }
             // The bottom row: where the cursor is, how the rows are ordered, what is under way.
-            std::string where = (v.db ? (v.table.empty() ? std::string("tables") : v.table) + " \xC2\xB7 " : std::string()) + "row " + commas(rows_n ? v.row + 1 : 0) + " of " + commas(rows_n);
+            std::string where = (v.db ? (v.table.empty() ? std::string("tables") : v.table) + " \xC2\xB7 " : !v.up.empty() ? Impl::trail(v) + " \xC2\xB7 " : std::string()) + "row " + commas(rows_n ? v.row + 1 : 0) + " of " + commas(rows_n);
             if (v.src->total() != rows_n) where += " (" + commas(v.src->total()) + " in all)";
             if (!v.cols.empty()) where += " \xC2\xB7 col " + std::to_string(v.col + 1) + " of " + std::to_string(v.cols.size()) + " " + v.cols[v.col].name;
             if (v.sort_col >= 0) where += " \xC2\xB7 sorted by " + v.cols[static_cast<size_t>(v.sort_col)].name + (v.sort_asc ? " \xE2\x86\x91" : " \xE2\x86\x93");
@@ -1588,6 +1626,15 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
     }
     // A database: Backspace goes back to its list of tables (from a table
     // still being read, too), and from the list to the Compute tab; `:` asks it in SQL.
+    // A row opened into a table: Backspace back to the one it was in, on its row.
+    if (!v.up.empty() && k.key == SDLK_BACKSPACE && !ctrl) {
+        TableView::Up u = std::move(v.up.back());
+        v.up.pop_back();
+        m.show(v, std::move(u.src), u.row);
+        v.opened = v.up.empty() ? std::string("back to the top") : "back to " + Impl::trail(v);
+        m.host.redraw();
+        return Key::kTook;
+    }
     if (v.db && v.listing && k.key == SDLK_BACKSPACE && !ctrl) {
         if (v.src == v.listing) {
             if (v.compute && !v.compute_on) {

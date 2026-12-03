@@ -17,6 +17,7 @@
 
 #include "finder.hpp"
 #include "json.hpp"
+#include "matlab.hpp"
 #include "spawn.hpp"
 
 #if !defined(_WIN32)
@@ -84,6 +85,14 @@ const std::vector<LspServer>& builtin_lsp_servers() {
         {"slangd", {"slangd"}, {"slang"}, {"slangdconfig.json", ".git"}, "", "", true, {}, {}, {}},
         // Firmware.
         {"dts-lsp", {"dts-lsp"}, {"devicetree"}, {".git"}, "", "", true, {}, {}, {}},
+        // MATLAB: MathWorks' server (Node; built from its repository, as
+        // Mason builds it: no package manager has it, and npm's package of
+        // that name is not MathWorks'), which runs the MATLAB it is given
+        // for its Code Analyzer, completion and formatting: the one blit
+        // finds (matlab.hpp), unless its settings name one. No usage data
+        // sent to MathWorks unless the settings say so.
+        {"matlab-language-server", {"matlab-language-server", "--stdio"}, {"matlab"}, {"buildfile.m", ".git"}, "",
+         R"({"MATLAB":{"telemetry":false}})", true, {}, {}, {}},
     };
     return list;
 }
@@ -762,6 +771,21 @@ static std::string with_python(const std::string& settings, const std::string& p
     merged(out, a.root(), b.root());
     return out;
 }
+
+// A MATLAB server's settings with the MATLAB found here in them, as
+// MATLAB.installPath (for settings that name none: an empty one is none).
+static std::string with_matlab(const std::string& settings, const std::string& root) {
+    std::string ours = R"({"MATLAB":{"installPath":)";
+    json::quote(ours, root);
+    ours += "}}";
+    json::Doc a, b;
+    if (settings.empty() || !b.parse(settings) || !a.parse(ours)) return ours;
+    std::string out;
+    merged(out, b.root(), a.root());
+    return out;
+}
+
+static bool for_matlab(const LspServer& s) { return std::ranges::find(s.languages, std::string_view("matlab")) != s.languages.end(); }
 
 static bool for_python(const LspServer& s) { return std::ranges::find(s.languages, std::string_view("python")) != s.languages.end(); }
 
@@ -2808,6 +2832,13 @@ Lsp::Server* Lsp::start_server(const LspServer& server, const std::string& progr
         if (const std::string p = python_source_(root); !p.empty()) {
             conn->server.settings = with_python(server.settings, p);
             s->python_path = s->python_sent = p;
+        }
+    // A server for MATLAB files: the MATLAB found here, where it has none named.
+    if (remote.empty() && for_matlab(conn->server))
+        if (const std::string r = matlab_root(); !r.empty()) {
+            json::Doc d;
+            if (conn->server.settings.empty() || !d.parse(conn->server.settings) || d.root()["MATLAB"]["installPath"].str().empty())
+                conn->server.settings = with_matlab(conn->server.settings, r);
         }
     s->conn = conn;
     Server* raw = s.get();

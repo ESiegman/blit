@@ -182,6 +182,8 @@ void BuildScan::finish() {
     tool_end();
     test_end();
     progress_end();
+    matlab_end();
+    mat_warned_ = false;
     py_ = false;
 }
 
@@ -212,6 +214,7 @@ void BuildScan::line(std::string_view text) {
     if (cmake_ && cmake_line(text)) return;
     if (sanitizer_line(text)) return;
     if (python_line(text)) return;
+    if (matlab_line(text)) return;
     if (text.starts_with("CMake ")) {
         // "CMake Error at CMakeLists.txt:3 (add_executable):", "CMake Warning
         // (dev) in CMakeLists.txt:", "CMake Deprecation Warning at x.cmake:9 (cmake_minimum_required):"

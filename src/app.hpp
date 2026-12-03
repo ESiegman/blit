@@ -261,6 +261,7 @@ struct Doc {
     i64 issue = 0;  // an issue's tab: its number (appissues.cpp)
     std::shared_ptr<AsmTab> asmv;    // a file's assembly's tab (appasm.cpp)
     std::shared_ptr<NotebookTab> nb;  // a notebook's: what it was, its outputs (appnotebook.cpp)
+    bool mlx = false;  // a MATLAB live script's: its script, read-only (mlx.hpp)
     std::shared_ptr<SettingsView> settings;  // the settings screen's: its settings, a line each (appsettings.cpp)
     std::shared_ptr<struct Minimap> minimap;  // its minimap's tiles (appminimap.cpp)
     u64 hl_gen = 0;  // counts up as its syntax colours change
@@ -884,6 +885,7 @@ private:
     void docs_run(const std::shared_ptr<ManJob>& job, const std::string& script);  // (a page's script run on its machine, on a thread: man_done takes what it wrote)
     // The Plots tab (appplots.cpp): what Python processes blit starts show.
     void plots_start();
+    void matlab_helpers();
     void plots_take();  // (Wake::kPlots)
     void plots_show(bool make);
     bool plots_key(const SDL_KeyboardEvent& k);
@@ -1715,6 +1717,7 @@ private:
     void py_send_lines();
     // Jupyter notebooks (appnotebook.cpp).
     bool nb_load(Doc& d);
+    void mlx_load(Doc& d);
     bool nb_save(Doc& d, std::string* err);
     std::string nb_json(Doc& d);
     bool nb_new(Doc& d);

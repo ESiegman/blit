@@ -52,6 +52,10 @@ public:
     virtual i64 find_there(u64 /*from*/, std::string_view /*needle*/, i64 /*col*/, bool /*forward*/) const { return -1; }
     virtual TableStats stats_there(u32 col) const;
     virtual bool fetching() const { return false; }  // rows asked for that have not come yet (the tests wait for them)
+    // A row that opens into a table of its own (a MAT-file's variable, a
+    // struct's field: matfile.hpp), and what to call where it went ("s"),
+    // for Enter; null for one that does not. Backspace comes back.
+    virtual std::shared_ptr<TableSource> open_row(u64 /*r*/, std::string* /*where*/) const { return nullptr; }
 };
 
 // Comma or tab separated values (RFC 4180: quoted fields may hold the

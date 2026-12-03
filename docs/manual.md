@@ -1866,7 +1866,7 @@ recognises by itself:
 
 | Language | Grammar | Files |
 |---|---|---|
-| C, C++ (HIP, Objective-C and C++ too) | `c`, `cpp` | `.c`, `.m`; `.cpp`, `.cc`, `.cxx`, `.h`, `.hpp`, `.hh`, `.hxx`, `.ipp`, `.inl`, `.hip`, `.mm` |
+| C, C++ (HIP, Objective-C and C++ too) | `c`, `cpp` | `.c`, an Objective-C `.m` (below); `.cpp`, `.cc`, `.cxx`, `.h`, `.hpp`, `.hh`, `.hxx`, `.ipp`, `.inl`, `.hip`, `.mm` |
 | Python | `python` | `.py`, `.pyi`, notebooks |
 | CMake, Make, JSON, TOML, YAML, Markdown, Shell, Lua | `cmake`, `make`, `json`, `toml`, `yaml`, `markdown`, `bash`, `lua` | their usual endings and names |
 | SystemVerilog | `systemverilog` | `.sv`, `.svh` |
@@ -1882,6 +1882,13 @@ recognises by itself:
 | Linker script | `linkerscript` | `.ld`, `.lds` |
 | Devicetree | `devicetree` | `.dts`, `.dtsi`, `.dtso`, `.overlay` |
 | Kconfig | `kconfig` | `Kconfig`, `Kconfig.*`, and the configurations made with it: `sdkconfig`, `sdkconfig.*`, `defconfig`, `*_defconfig` |
+| MATLAB | `matlab` | `.m` (a MATLAB one), `.mlx` (shown as its script, read only: see "MATLAB" under Building) |
+
+A `.m` file is MATLAB's or Objective-C's, told apart by its first line:
+Objective-C's starts with `//`, `/*`, a `#` directive or an `@` keyword,
+or ends in a brace (`int main() {`); anything else (`% comment`,
+`function y = f(x)`, `x = 1;`, an empty file) is MATLAB's. A file it gets
+wrong takes its language from the status bar, as any file can.
 
 Verilog and Metal use another language's grammar under their own names
 (see `parser` below): installing either installs that grammar, and
@@ -2566,8 +2573,29 @@ installed.
 | HLSL | `shader-language-server` |
 | Slang | `slangd` |
 | Devicetree | `dts-lsp` |
+| MATLAB | `matlab-language-server` (MathWorks'), with the MATLAB blit finds |
 
 Tcl, Metal, assembly, linker scripts and Kconfig have none.
+
+**MATLAB's server** is MathWorks' own, which runs a MATLAB (R2021b or
+later) for what it knows: the Code Analyzer's problems and fixes,
+completion, hover, signatures, go to definition and references, rename,
+formatting, the outline and folds. No package manager has it (npm's
+package of that name is not MathWorks'): build it from [its
+repository](https://github.com/mathworks/MATLAB-language-server) as its
+README says (`npm install`, `npm run package`) and put a
+`matlab-language-server` on the `PATH` that runs `node
+/path/to/out/index.js "$@"`. blit gives it the MATLAB it finds as
+`MATLAB.installPath`: the `matlab` on the `PATH`, else the newest
+`/Applications/MATLAB_R*.app` on a Mac, `/usr/local/MATLAB/R*`,
+`/opt/MATLAB/R*` or `~/MATLAB/R*` elsewhere. Settings of its own win,
+and its usage data stays off unless they say otherwise:
+
+```lua
+blit.opt.lsp.servers["matlab-language-server"] = {
+  settings = { MATLAB = { installPath = "/Applications/MATLAB_R2025b.app", indexWorkspace = true } },
+}
+```
 
 **Servers beside the file's own.** A server can have `roles`: what it is
 for beside the file's own server, of `"diagnostics"`, `"formatting"`,
@@ -3359,6 +3387,15 @@ it is when `plt.show()` runs. OpenCV's `waitKey` does not wait (there is no
 window to wait on). A notebook's kernel keeps its own, inline. Where that
 folder is not there (blit_mpl on another machine's path), a figure is
 written to the terminal as a kitty picture.
+
+MATLAB's figures come too, from the runs blit starts (the MATLAB tasks
+and a run configuration's `matlab`, under Building): each ends with
+`blit_figures`, a function blit writes to its cache and puts on
+`MATLABPATH` for every process it starts, which exports each figure the
+run left open at the Plots tab's size (`exportgraphics`, or `print` before
+R2020a), titled by its `Name` or its number. Outside blit, or with no
+Plots tab, it does nothing; a script of your own can call it to show its
+figures part way through.
 
 The tab keeps every picture: `[` and `]` step to the one before and after,
 `x` drops the one shown, `y` copies its file's path. Its title says which of
@@ -4271,6 +4308,50 @@ button runs, Debug, Profile and the tests. One kind is a capture preset,
 Run button, with Xcode's `gpucapture` (`gpucapture start -p PID -o
 FILE`), into `.blit/captures/NAME-DATE-TIME.gputrace`, and says where.
 The program must be using a Metal device; on a Mac only.
+
+### MATLAB
+
+A folder with a `buildfile.m` (MATLAB's build tool), or a MATLAB `.m` file
+at its top, has MATLAB's tasks in the Build tab, each run with `matlab
+-batch` (as its `PATH` has it) in the output terminal:
+
+| Task | What it runs |
+|---|---|
+| Build | `buildtool` (a `buildfile.m` only; the Run button's then) |
+| Run the file | the file in front, in its own folder: `matlab -batch 'NAME; blit_figures'` |
+| Test | `runtests` over the folder and those in it, failing if any test does (with a `tests` or `test` folder, or a `buildfile.m`) |
+
+A run configuration can run MATLAB too: `matlab` in place of `program`, a
+statement for `-batch`, run with the MATLAB blit finds (as its language
+server's, above) and ending with `blit_figures`, so that the figures it
+leaves come to the [Plots tab](#the-plots-tab):
+
+```json
+{ "configurations": [
+  { "name": "orbits", "matlab": "orbits(100)", "cwd": "src" }
+] }
+```
+
+What MATLAB says when a run ends in an error is read as a problem: at
+`Error using solve (line 4)` where `solve` is the project's, else at the
+first frame of the stack (`Error in main (line 7)`) in a file of the
+project's, with its message; a file MATLAB could not read at its `Error:
+File: ... Line: 3 Column: 9`; and each warning at the first of its stack's
+frames (`> In solve (line 9)`) that is the project's. A frame names a
+function, not a file: `solve>helper` is in `solve.m`, `pkg.solve` in
+`+pkg/solve.m`, `Shape.area` in `Shape.m` or `@Shape/area.m`, looked for in
+the folder the run is in, then as the project's one file of that name. An
+error none of whose frames is the project's is listed under `matlab`, with
+nowhere to go.
+
+A live script (`.mlx`) opens read only, as the script it holds: its code
+as written, a title or a heading as a `%%` section line, its text as `%`
+comment lines (equations, pictures and the outputs saved with it are left
+out). A MAT-file opens as a table ("Tables", below).
+
+There is no MATLAB debugger yet: MathWorks' language server has one (its
+debug adapter's messages go inside the language server's own, and the
+code runs in the MATLAB it started), which blit does not talk to yet.
 
 ### Another editor's tasks and launch configurations
 
@@ -6088,6 +6169,25 @@ the bottom row saying so when there were more. Another machine's database
 is asked there, by blit's agent: only the answers cross, however large
 the file is. (An agent from before this, from an older blit's build, can't
 do that: the file is fetched whole then, up to 512 MB, and asked here.)
+
+### MAT-files
+
+A MATLAB MAT-file (`.mat`, of MATLAB 5 to 7: what `save` writes unless
+told `-v7.3` or `-v4`, compressed or not) opens in a table tab as a list
+of its variables: each one's name, class, size and a glance at its value
+(a number, a short vector, a row of characters, a struct's fields). Enter
+on one opens it: a matrix (numbers, logicals, characters, complex
+numbers) as a table of its rows and columns, a row vector as a column, an
+N-D array's pages side by side (`(:,:,2) 1` the second page's first
+column), a struct's fields and a cell array's cells (`{2,1}`) as a list
+like the variables', a struct array's elements (`(3)`) as one of those
+each, a sparse matrix as its rows, columns and values. Backspace goes back
+up, the cursor where it was, and the bottom row says where the table is
+(`s.data{2}`). All that tables have works in each. A v7.3 file (HDF5) is
+said to be one and not read yet, and so are MATLAB 4's; MATLAB's newer
+objects (`string`, `table`, `datetime`: kept in a part of the file only
+MATLAB reads) are listed, not opened. Another machine's is fetched whole
+first, up to 64 MB.
 
 ## FPGA reports
 

@@ -1,0 +1,190 @@
+#include "mlx.hpp"
+
+#include <cstdint>
+
+#include "archive.hpp"
+
+namespace blit {
+
+namespace {
+
+bool ends_nocase(std::string_view s, std::string_view end) {
+    if (s.size() < end.size()) return false;
+    for (size_t i = 0; i < end.size(); ++i) {
+        char c = s[s.size() - end.size() + i];
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        if (c != end[i]) return false;
+    }
+    return true;
+}
+
+void utf8(std::string& out, uint32_t cp) {
+    if (cp < 0x80) {
+        out += static_cast<char>(cp);
+    } else if (cp < 0x800) {
+        out += static_cast<char>(0xC0 | (cp >> 6));
+        out += static_cast<char>(0x80 | (cp & 0x3F));
+    } else if (cp < 0x10000) {
+        out += static_cast<char>(0xE0 | (cp >> 12));
+        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (cp & 0x3F));
+    } else if (cp < 0x110000) {
+        out += static_cast<char>(0xF0 | (cp >> 18));
+        out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
+        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (cp & 0x3F));
+    }
+}
+
+// Text between tags, its entities read (the five, and &#N; &#xN;).
+void unescape_into(std::string& out, std::string_view s) {
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] != '&') {
+            out += s[i];
+            continue;
+        }
+        const size_t semi = s.find(';', i);
+        if (semi == std::string_view::npos || semi - i > 10) {
+            out += '&';
+            continue;
+        }
+        const std::string_view e = s.substr(i + 1, semi - i - 1);
+        if (e == "lt") out += '<';
+        else if (e == "gt") out += '>';
+        else if (e == "amp") out += '&';
+        else if (e == "quot") out += '"';
+        else if (e == "apos") out += '\'';
+        else if (e.starts_with('#')) {
+            uint32_t cp = 0;
+            const bool hex = e.size() > 1 && (e[1] == 'x' || e[1] == 'X');
+            for (size_t k = hex ? 2 : 1; k < e.size(); ++k) {
+                const char c = e[k];
+                const int d = c >= '0' && c <= '9' ? c - '0' : hex && c >= 'a' && c <= 'f' ? c - 'a' + 10 : hex && c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+                if (d < 0) break;
+                cp = cp * (hex ? 16 : 10) + static_cast<uint32_t>(d);
+            }
+            utf8(out, cp);
+        } else {
+            out.append(s.substr(i, semi - i + 1));
+        }
+        i = semi;
+    }
+}
+
+// A tag's name, its namespace's prefix left off ("w:pStyle": "pStyle").
+std::string_view local_name(std::string_view tag) {
+    size_t e = 0;
+    while (e < tag.size() && tag[e] != ' ' && tag[e] != '\t' && tag[e] != '\n' && tag[e] != '\r' && tag[e] != '/') ++e;
+    std::string_view n = tag.substr(0, e);
+    if (const size_t colon = n.find(':'); colon != std::string_view::npos) n.remove_prefix(colon + 1);
+    return n;
+}
+
+// An attribute's value in a tag, by its name with its prefix ("w:val") or without.
+std::string_view attr(std::string_view tag, std::string_view name) {
+    for (size_t at = 0; (at = tag.find(name, at)) != std::string_view::npos; ++at) {
+        const bool starts = at > 0 && (tag[at - 1] == ' ' || tag[at - 1] == ':');
+        const size_t eq = at + name.size();
+        if (!starts || eq + 1 >= tag.size() || tag[eq] != '=' || (tag[eq + 1] != '"' && tag[eq + 1] != '\'')) continue;
+        const size_t end = tag.find(tag[eq + 1], eq + 2);
+        if (end == std::string_view::npos) return {};
+        return tag.substr(eq + 2, end - eq - 2);
+    }
+    return {};
+}
+
+}  // namespace
+
+bool is_mlx_path(std::string_view path) { return ends_nocase(path, ".mlx"); }
+
+std::string mlx_document_script(std::string_view xml) {
+    std::string out, para, style;
+    bool in_para = false, in_text = false;
+    // A paragraph done: its lines, as the script has them.
+    auto close = [&] {
+        if (!in_para) return;
+        in_para = false;
+        if (style == "code") {
+            out += para;
+            out += '\n';
+            return;
+        }
+        if (style == "heading" || style == "title" || style.starts_with("heading")) {
+            out += "%% " + para + "\n";
+            return;
+        }
+        // Text: each of its lines a comment.
+        size_t at = 0;
+        do {
+            const size_t nl = para.find('\n', at);
+            const std::string_view line = std::string_view(para).substr(at, nl == std::string::npos ? std::string::npos : nl - at);
+            out += line.empty() ? "%\n" : "% " + std::string(line) + "\n";
+            at = nl == std::string::npos ? para.size() + 1 : nl + 1;
+        } while (at <= para.size());
+    };
+    size_t i = 0;
+    while (i < xml.size()) {
+        const size_t lt = xml.find('<', i);
+        if (lt == std::string_view::npos) break;
+        if (in_text && lt > i) unescape_into(para, xml.substr(i, lt - i));
+        if (xml.substr(lt).starts_with("<![CDATA[")) {
+            const size_t end = xml.find("]]>", lt + 9);
+            const size_t stop = end == std::string_view::npos ? xml.size() : end;
+            if (in_text) para.append(xml.substr(lt + 9, stop - lt - 9));
+            i = end == std::string_view::npos ? xml.size() : end + 3;
+            continue;
+        }
+        if (xml.substr(lt).starts_with("<!--")) {
+            const size_t end = xml.find("-->", lt + 4);
+            i = end == std::string_view::npos ? xml.size() : end + 3;
+            continue;
+        }
+        const size_t gt = xml.find('>', lt);
+        if (gt == std::string_view::npos) break;
+        const std::string_view tag = xml.substr(lt + 1, gt - lt - 1);
+        i = gt + 1;
+        if (tag.starts_with('?') || tag.starts_with('!')) continue;
+        const bool closing = tag.starts_with('/');
+        const std::string_view name = local_name(closing ? tag.substr(1) : tag);
+        if (name == "p") {
+            if (closing) {
+                close();
+            } else {
+                close();
+                in_para = true;
+                para.clear();
+                style = "text";
+                if (tag.ends_with('/')) close();
+            }
+        } else if (name == "pStyle" && in_para && !closing) {
+            style = std::string(attr(tag, "val"));
+        } else if (name == "t") {
+            in_text = !closing && !tag.ends_with('/');
+        } else if ((name == "br" || name == "cr") && in_para && !closing) {
+            para += '\n';
+        } else if (name == "tab" && in_para && !closing) {
+            para += '\t';
+        }
+    }
+    close();
+    return out;
+}
+
+bool mlx_script(std::string bytes, std::string* out, std::string* why) {
+    Archive a;
+    if (!archive_read(std::move(bytes), "live.zip", &a, why)) {
+        *why = "not a live script (" + *why + ")";
+        return false;
+    }
+    for (const ArchiveEntry& e : a.entries) {
+        if (e.dir || e.path != "matlab/document.xml") continue;
+        std::string xml;
+        if (!archive_take(a, e, &xml, why)) return false;
+        *out = mlx_document_script(xml);
+        return true;
+    }
+    *why = "not a live script (no matlab/document.xml in it)";
+    return false;
+}
+
+}  // namespace blit
