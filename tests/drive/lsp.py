@@ -215,6 +215,7 @@ def test_completion_without_a_server(t):
         out = t.once("workdir:%s;frame;%s" % (P, script), file, size="1400x800", env={"BLIT_INIT": t.path(init + ".lua")})
         return [l for l in out if not l.startswith("blit: ")][-1] if out else ""
     t.check("three letters typed: the words that match, the nearest first, a snippet", comp("key:%s;text:pla;frame;compdump" % TEXT_END), "plain | planet  a planet | planks")
+    t.check("the list drawn, though no server is open", comp("key:%s;text:pla;frame;popupsdump" % TEXT_END) != "popups 0", True)
     t.check("Return: the word put in", comp("key:%s;text:pla;frame;key:Return;lsptext" % TEXT_END), "plain words and planks / wordy / plain")
     t.check("the snippet: put in with its stops", comp("key:%s;text:plan;frame;key:Return;text:mars;key:Tab;text:!;lsptext" % TEXT_END), "plain words and planks / wordy / planet(mars)!")
     t.check("Ctrl+Space with one letter", comp("key:%s;text:w;key:ctrl+space;frame;compdump" % TEXT_END), "wordy | words")
@@ -596,7 +597,7 @@ def test_docs_tab(t):
     P = fresh(t)
     t.write("proj/k.cpp", "int width;\n")
     t.write("bin/man", '#!/bin/sh\n# (man -w: the page\'s file; else its text)\nif [ "$1" = -w ]; then shift; [ $# -gt 1 ] && shift; case "$1" in printf|ls) echo "%s/pages/$1.1" ;; *) exit 1 ;; esac; exit 0; fi\nprintf \'LS(1)  General  LS(1)\\n\\nNAME\\n       ls - list\\n\\nSEE ALSO\\n       printf(3)\\n\\nGNU coreutils 9.5     2024-03-01     LS(1)\\n\'\n' % t.dir, 0o755)
-    t.write("bin/mandoc", '#!/bin/sh\ncat >/dev/null\nprintf \'PRINTF(3) - Library Functions Manual\\n\\n# NAME\\n\\n**printf** -\\nformatted\\n*output*\\n\\n# SEE ALSO\\n\\n**ls**(1)\\n\'\n', 0o755)
+    t.write("bin/mandoc", '#!/bin/sh\ncat >/dev/null\nprintf \'PRINTF(3) - Library Functions Manual\\n\\n# NAME\\n\\n**printf** -\\nformatted\\n*output*\\n\\n\\\\[**-&#45;color**\\\\[**=**&zwnj;*when*]]&nbsp;&#x2014;\\n\\n# SEE ALSO\\n\\n**ls**(1)\\n\'\n', 0o755)
     t.write("pages/printf.1", "")
     t.write("pages/ls.1", "")
     env = {"PATH": t.path("bin") + ":/usr/bin:/bin"}
@@ -608,7 +609,7 @@ def test_docs_tab(t):
     t.check("a second K: the hover in the Docs tab", got[-2] if len(got) > 1 else "", "Docs: width")
     t.check("its Markdown made easier to read: code as it is, emphasis's marks gone", got[-1] if got else "", "[```cpp / int width / ``` / --- / About width: see [the docs](http://example.com).]")
     got = docs("command:Open a man page\u2026;text:printf(3);key:Return;settle;frame;tabsdump;vim:ggVG;frame;seldump")
-    t.check("a man page: mandoc's Markdown, a paragraph's lines joined", got[-1] if got else "", "[PRINTF(3) - Library Functions Manual /  / # NAME /  / printf - formatted output /  / # SEE ALSO /  / ls(1)]")
+    t.check("a man page: mandoc's Markdown, a paragraph's lines joined, its entities the characters they are", got[-1] if got else "", "[PRINTF(3) - Library Functions Manual /  / # NAME /  / printf - formatted output /  / [--color[=when]] \u2014 /  / # SEE ALSO /  / ls(1)]")
     t.check("its tab", got[-2] if len(got) > 1 else "", "Docs: printf(3)")
     got = docs("command:Open a man page\u2026;text:printf(3);key:Return;settle;frame;vim:G;vim:K;settle;frame;tabsdump;key:ctrl+o;frame;tabsdump;key:ctrl+i;frame;tabsdump;key:ctrl+i;frame;tabsdump")
     t.check("K on ls(1) there: that page; Ctrl-O back, Ctrl-I forward (at the last, stays)", got[-4:], ["Docs: ls(1)", "Docs: printf(3)", "Docs: ls(1)", "Docs: ls(1)"])

@@ -43,6 +43,7 @@ public:
     // schematic with another cell lit), its zoom and place kept.
     static void repoint(ImageView& v, const std::string& full);
     static u64 source(const ImageView& v);
+    static void name(ImageView& v, std::string name);  // what its bottom row calls it (else its file's name)
 
     // The views on show, each where its tab is, drawn in frame `frame`.
     struct Placed {

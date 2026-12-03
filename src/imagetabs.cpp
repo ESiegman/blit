@@ -44,6 +44,7 @@ struct ImageView {
     double zoom = 0;            // pixels of the window to a pixel of the picture; 0: fitted to the tab
     double cx = 0.5, cy = 0.5;  // the point of the picture at the middle of the tab (0 to 1 across it)
     u64 source = 0;             // the text tab this shows the picture of (an SVG's, Cmd+Shift+V), or 0
+    std::string name;           // what its bottom row calls it, where that is not its file's name (a plot's title)
     // As drawn: where the picture may be, its size there, and the bottom row.
     int ax = 0, ay = 0, aw = 0, ah = 0;
     double scale = 1;
@@ -89,6 +90,8 @@ void ImageTabs::repoint(ImageView& v, const std::string& full) {
     v.path = full;
     v.key = 0;  // (its bottom row made again)
 }
+void ImageTabs::name(ImageView& v, std::string name) { v.name = std::move(name); }
+
 u64 ImageTabs::source(const ImageView& v) { return v.source; }
 
 namespace {
@@ -158,7 +161,7 @@ void ImageTabs::layout(std::span<const Placed> on_show, FrameDesc& fd, u64 frame
         const int percent = static_cast<int>(std::lround(v.scale / density * 100));
         u64 key = 1469598103934665603ull;
         auto mix = [&](u64 k) { key = (key ^ k) * 1099511628211ull; };
-        mix(cols), mix(rows), mix(font.generation()), mix(p->state), mix(p->gpu), mix(static_cast<u64>(percent));
+        mix(cols), mix(rows), mix(font.generation()), mix(p->state), mix(p->gpu), mix(static_cast<u64>(percent)), mix(std::hash<std::string>{}(v.name));
         if (key != v.key) {
             v.key = key;
             std::string info, keys;
@@ -179,7 +182,14 @@ void ImageTabs::layout(std::span<const Placed> on_show, FrameDesc& fd, u64 frame
             const u32 r = rows - 1;
             // (From the text edge, as every bar: the name, what it is, and on the right the keys.)
             const u32 edge = static_cast<u32>(std::max(1, (tl.look.edge - pad_x + cw - 1) / cw));
-            u32 c = put(v.box, font, r, edge, leaf_of(v.path), ink::kStrong);
+            u32 c = put(v.box, font, r, edge, v.name.empty() ? leaf_of(v.path) : v.name, ink::kStrong);
+            // (what it is, as much of it as fits, a part at a time: not cut off at the tab's edge)
+            auto cells = [](const std::string& t) { return static_cast<u32>(std::count_if(t.begin(), t.end(), [](char b) { return (b & 0xC0) != 0x80; })); };
+            while (c + 3 + cells(info) + edge > cols) {
+                const size_t gap = info.rfind("   ");
+                if (gap == std::string::npos) break;
+                info.resize(gap);
+            }
             c = v.box.put(font, r, c + 3, info, info_ink);
             static constexpr Hint kHints[] = {{"+ -", "zoom"}, {"0", "fit"}, {"1", "actual size"}};
             const u32 kw = hints_width(kHints, font);

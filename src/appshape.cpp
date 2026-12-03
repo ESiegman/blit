@@ -764,7 +764,7 @@ std::string App::fold_dump() {
 struct Ruler {
     TextBox box;  // one column: a bar in a row's cell, or nothing
     u64 key = 0;
-    u64 col = 0;  // the display column the view's right edge is in
+    u64 col = 0;  // the column of a row the view's right edge is in
     std::vector<GridNote> notes;  // (the view's other notes, and a cell of these on the line each row shows)
     std::vector<std::pair<u32, char>> marks;  // (for the tests: each place's row third and kind)
     std::vector<u8> prio;  // each place's mark but the cursor's: how much it matters (0: none), and its ink
@@ -849,8 +849,9 @@ void App::ruler_layout(const TextView& v) {
     }
     // The text's last column on show, right of which nothing is: the marks
     // are put there, over the text (ruler_notes()).
+    // (A column of the row: a wrapped line's later rows start part way into it.)
     const i64 last = (static_cast<i64>(v.w) + static_cast<i64>(v.origin[0])) / cw - 1 - static_cast<i64>(v.grid.lead);
-    r.col = v.grid.first_col + static_cast<u64>(std::max<i64>(0, last));
+    r.col = static_cast<u64>(std::max<i64>(0, last));
 }
 
 // The marks, as one cell each on the line their row shows, with the
@@ -865,7 +866,7 @@ void App::ruler_notes(FrameDesc& fd) {
         r.notes.assign(g.notes.begin(), g.notes.end());
         for (u32 row = 0; row < r.box.rows && row < g.rows; ++row) {
             const u64 line = g.line_at(row);
-            if (r.box.cells[row] && line < lines) r.notes.push_back({line, static_cast<u32>(r.col), &r.box.cells[row], 1});
+            if (r.box.cells[row] && line < lines) r.notes.push_back({line, static_cast<u32>(r.col), &r.box.cells[row], 1, static_cast<i32>(row)});
         }
         g.notes = r.notes;
     }

@@ -183,6 +183,7 @@ bool App::ci_key(const SDL_KeyboardEvent& k) {
 void App::ci_log(i64 run, i64 job, const std::string& title) {
     notify("Reading the log of " + title + "\xE2\x80\xA6");
     pr_run({"run", "view", std::to_string(run), "--job", std::to_string(job), "--log"}, [this, title](int code, const std::string& out, const std::string& err) {
+        unnotify("Reading the log of " + title + "\xE2\x80\xA6");
         if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
         const std::string root = git_root();
         std::string text, step;

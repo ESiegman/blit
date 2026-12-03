@@ -619,6 +619,13 @@ void decorate_grid(const GridSpec& g, u32* cells) {
         });
     }
     for (const GridNote& n : g.notes) {
+        if (n.row >= 0) {
+            if (static_cast<u32>(n.row) >= g.rows) continue;
+            u32* row = cells + static_cast<size_t>(n.row) * g.cols + lead;
+            for (u32 k = 0; k < n.count; ++k)
+                if (u64(n.col) + k < cols) row[n.col + k] = (row[n.col + k] & kCellSelected) | n.cells[k];
+            continue;
+        }
         u32* last = nullptr;  // (after the line: on its last row)
         u64 at = 0;
         each_row(n.line, [&](u32* row, u64 s, u64) { last = row, at = s; });

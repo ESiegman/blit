@@ -305,6 +305,7 @@ void App::nb_value_shown(Doc& d, const std::string& json_line) {
     if (!doc.parse(json_line)) return;
     const json::Value v = doc.root();
     const std::string expr(v["expr"].str());
+    unnotify("Working out " + expr + "\xE2\x80\xA6");
     if (!v["ok"].boolean()) return notify(expr + ": " + std::string(v["error"].str()), 1);
     std::string path(v["path"].str());
     if (std::string host, there; split_remote(d.ed.path, &host, &there)) path = remote_prefix(host) + path;

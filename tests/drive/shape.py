@@ -205,3 +205,9 @@ def test_the_scroll_bars_marks(t):
     t.check("Find in this file's matches (the cursor on the first)", run(t, "workdir:%s;frame;key:cmd+F;text:return;frame;settle;frame;rulerdump" % P, S), "3:> 7:f")
     t.check("the cursor near the end", run(t, "workdir:%s;frame;key:cmd+P;text::70;key:Return;frame;rulerdump" % P, S), "60:>")
     t.check("a file shorter than the view: none", run(t, "frame;rulerdump", t.path("plain.txt")), "none")
+    # A line wrapped (Markdown's lines are): the marks at the right edge of
+    # each row, not on the line's text where the edge's column would fall
+    # on its last row.
+    t.write("wrap.md", "# printf(3) - Library Functions Manual\n\n" + "".join("line %d\n" % i for i in range(80)))
+    out = [l for l in t.once("frame;rowsdump:2", t.path("wrap.md"), size="700x400") if l.startswith("rows ")]
+    t.check("a wrapped line: its text whole, the cursor's mark at the edge", [r.strip() for r in out[-1].split(" |")[1:]] if out else "", ["# printf(3) - Library Functions      #", "Manual"])

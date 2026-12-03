@@ -56,6 +56,10 @@ struct GridNote {
     u32 col = 0;
     const u32* cells = nullptr;
     u32 count = 0;
+    // A note on one row of the view (the scroll bar's marks), else -1: on
+    // its line's last row, after its text. On a row, col is the row's own
+    // column (a wrapped line's later rows start part way into it).
+    i32 row = -1;
 };
 
 struct GridSpec {

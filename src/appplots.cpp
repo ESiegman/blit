@@ -39,6 +39,7 @@ import itertools
 import os
 import sys
 import time
+import warnings
 
 _count = itertools.count()
 
@@ -83,6 +84,15 @@ def show_figure(fig):
         w, h, scale = size
         dpi = 100.0 * scale
         fig.set_size_inches(w / dpi, h / dpi)
+        # (at a size not its own: its plots laid out again, so that their labels are not cut off nor over each other,
+        # unless it lays itself out already)
+        if getattr(fig, "get_layout_engine", lambda: None)() is None:
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    fig.tight_layout()
+            except Exception:
+                pass
     else:
         dpi = fig.dpi
     buf = io.BytesIO()
@@ -299,6 +309,7 @@ void App::plots_show(bool make) {
     }
     const Plots::Fig& f = p.figs[p.at];
     d->image = picture_view(f.path);
+    if (d->image) ImageTabs::name(*d->image, f.title.empty() ? "Figure" : f.title);
     d->title = "Plots " + std::to_string(p.at + 1) + "/" + std::to_string(p.figs.size()) + (f.title.empty() ? "" : ": " + f.title);
     dirty_ = true;
 }

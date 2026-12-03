@@ -2577,7 +2577,7 @@ void App::lsp_layout(int w, int h, FrameDesc& fd) {
     if (a.refs_picker && !find_open_) a.refs_picker = false;
     if (find_open_ && !a.refs_picker) a.refs_live = false;  // (another list in the box: F4 is its)
     lsp_extras(fd);
-    if (!lsp_.attached() && !lsp_.diagnostics_of(pane_->doc->id) && !a.hover_open) return;  // (a hover with no server: a register while a board is stopped)
+    if (!lsp_.attached() && !lsp_.diagnostics_of(pane_->doc->id) && !a.hover_open && !a.comp_open) return;  // (with no server: a hover of a register while a board is stopped; the file's own words to complete)
     // The wave under a problem: about a tenth of a line high.
     const float amp = std::max(1.0f, std::round(1.1f * scale_)), thick = std::max(1.0f, 0.75f * scale_);
     fd.squiggle[0] = 4 * amp;

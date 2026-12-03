@@ -362,4 +362,4 @@ def test_peripherals(t):
             "CM3_TEST \u00b7 3 peripherals|\u25be SCB  0xe000ed00  System Control Block|    CPUID  0xe000ed00  = 0x410fc231  CPUID Base Register|        IMPLEMENTER [31:24] = 0x41  ARM|        VARIANT [23:20] = 0x0|        PARTNO [15:4] = 0xc23|        REVISION [3:0] = 0x1|    VTOR  0xe000ed08  = 0x00000000  Vector Table Offset Register|\u25b8 SysTick  0xe000e010  System Timer|\u25b8 SysTick2  0xe000e020  System Timer")
     t.check("SysTick opened: the register reading changes, not read", "    CTRL  0xe000e010  = (not read: reading it changes it)" in (parts[2] if len(parts) > 2 else ""), True)
     t.check("the hover on SCB->CPUID: what it is and its value now", parts[3] if len(parts) > 3 else "",
-            "SCB->CPUID  0xe000ed00  32 bits, read-only / CPUID Base Register / = 0x410fc231 /   IMPLEMENTER = 65 (ARM) /   VARIANT = 0 /   PARTNO = 3107 /   REVISION = 1")
+            "SCB->CPUID  0xe000ed00  32 bits, read-only / CPUID Base Register / = 0x410fc231 /   IMPLEMENTER = 0x41 (ARM) /   VARIANT = 0x0 /   PARTNO = 0xc23 /   REVISION = 0x1")

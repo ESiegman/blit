@@ -835,6 +835,8 @@ void App::run_script(const char* script) {
             lens_run(static_cast<size_t>(std::atoll(arg.c_str())));
         } else if (verb == "compdump") {  // the completion list's rows: label and detail
             std::fprintf(stderr, "%s\n", completion_dump().c_str());
+        } else if (verb == "popupsdump") {  // how many boxes (completion, hover, signature, problems) the last frame drew
+            std::fprintf(stderr, "popups %u\n", lsp_popups_open());
         } else if (verb == "cpuquiet") {  // cpuquiet:MS, the CPU time every thread took while the main one slept MS ms: "quiet" under a quarter of it
             const std::clock_t c0 = std::clock();
             const u64 t0 = now_ns();
@@ -1567,6 +1569,7 @@ void App::run_script(const char* script) {
             }
         } else if (verb == "shotnow") {  // shotnow:FILE.bmp, a frame drawn now and written as --shot writes the last (a flash under way, say)
             term_sync();
+            dirty_ = true;  // (drawn now, though nothing has changed)
             std::vector<u8> rgba;
             int w = 0, h = 0;
             SDL_Surface* s = frame() == Renderer::kDrawn && gpu_.read_pixels(rgba, &w, &h) ? SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32, rgba.data(), w * 4) : nullptr;

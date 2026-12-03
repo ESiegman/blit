@@ -2039,6 +2039,7 @@ private:
     void theme_write(bool dark, const std::string& name);
     // 0 information, 1 a warning, 2 an error; `detail` (a traceback) goes to :messages and the standard error, not the box.
     void notify(const std::string& text, int level = 0, const std::string& detail = {});
+    void unnotify(const std::string& text);  // (a note of what was under way taken down once it is done)
     void keep_message(const std::string& text);
     bool message_said(const std::string& text) const;  // (the tests: a line :messages lists has text in it)
     char script_mode_char() const;

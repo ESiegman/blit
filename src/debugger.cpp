@@ -4547,7 +4547,9 @@ bool Debugger::debug_periph_hover(const std::string& periph, const std::string& 
         for (const SvdField& f : one.fields) {
             const u64 fv = svd_field_value(f, static_cast<u64>(val));
             const std::string named = svd_value_name(f, fv);
-            lines.push_back("  " + f.name + " = " + std::to_string(fv) + (named.empty() ? "" : " (" + named + ")") + (f.description.empty() ? "" : "  " + f.description));
+            char fb[32];  // (as the Peripherals tab writes it: in hex, as wide as the field)
+            std::snprintf(fb, sizeof fb, "0x%0*llx", static_cast<int>(std::min<u32>((f.width + 3) / 4, 16)), static_cast<unsigned long long>(fv));
+            lines.push_back("  " + f.name + " = " + fb + (named.empty() ? "" : " (" + named + ")") + (f.description.empty() ? "" : "  " + f.description));
         }
         return lines;
     };

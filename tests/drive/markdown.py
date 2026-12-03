@@ -580,11 +580,16 @@ def test_preview_beside(t):
     setup(t)
     out = [l for l in once(t, "1600x1100", "frame;keyof:Preview beside the file;frame;keyof:Preview beside the file;frame;dump", md(t, "edge.md")) if not l.startswith("[")]
     t.check("Cmd+Shift+V: beside it, once", out[-1] if out else "", "H(>[edge.md*] | [Preview: edge.md*])0.50")
-    # On a file that is not Markdown (a tool's report), it refuses on the
-    # bottom line rather than drawing the report as Markdown.
-    rpt = t.write("synth.rpt", "Copyright 1986-2025 Xilinx, Inc. All Rights Reserved.\n# Utilization\n| Site Type | Used |\n")
+    # On a file that is not Markdown (a tool's log), it refuses on the
+    # bottom line rather than drawing the text as Markdown; on a tool's
+    # report, it is the report's tables (the Report view's), not Markdown.
+    text = "Copyright 1986-2025 Xilinx, Inc. All Rights Reserved.\n# Utilization\n| Site Type | Used |\n"
+    log = t.write("synth.log", text)
+    out = [l for l in once(t, "1600x1100", "frame;keyof:Preview beside the file;frame;dump", log) if not l.startswith("[")]
+    t.check("Cmd+Shift+V on a file that is not Markdown: refused", "".join(l + " " for l in out), "blit: No preview: synth.log is not Markdown, a notebook or an SVG >[synth.log*] ")
+    rpt = t.write("synth.rpt", text)
     out = [l for l in once(t, "1600x1100", "frame;keyof:Preview beside the file;frame;dump", rpt) if not l.startswith("[")]
-    t.check("Cmd+Shift+V on a file that is not Markdown: refused", "".join(l + " " for l in out), "blit: No preview: synth.rpt is not Markdown, a notebook or an SVG >[synth.rpt*] ")
+    t.check("on a report: its tables, not Markdown", "".join(l + " " for l in out), "blit: No tables in this report >[synth.rpt*] ")
 
 
 def test_odd_text(t):

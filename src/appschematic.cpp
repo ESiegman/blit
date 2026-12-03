@@ -354,6 +354,7 @@ void App::schematic_done() {
         SchView& v = *d->sch;
         if (!r.painted) {  // a netlist
             v.making = false;
+            if (v.message.ends_with("\xE2\x80\xA6")) unnotify(v.message);  // (its "Making ...": done)
             if (!r.why.empty()) {
                 v.message = r.why;
                 notify(r.why, 2);

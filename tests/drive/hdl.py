@@ -533,7 +533,9 @@ def test_reports(t):
     t.check("yosys's stat: its counts and its cells", tables("yosys.rpt"), "pick [] 2 : >blink  \u00b7 3 rows, line 3 blink: cells  \u00b7 3 rows, line 6")
     got = run(t, "frame;vim:gO;frame;finddump", t.path("util.rpt")).split(" ;; ")[-1]
     t.check("gO: its sections", got.startswith("pick [] 12 : >Table of Contents 1. Slice Logic   1.1 Summary of Registers by Type 2. Slice Logic Distribution"), True)
-    got = run(t, "frame;vim:/Slice LUTs;key:Return;key:Return;tablewait;frame;tabledump;tabsdump", t.path("util.rpt"))
+    got = run(t, "frame;vim:/Slice LUTs;key:Return;key:Return;tablewait;frame;tabledump;tabsdump;frame;statusdump", t.path("util.rpt"))
+    t.check("the status bar: named as its tab is, not by the file blit wrote it to", got.split(" ;; ")[-1].split(" |")[0], "Report: util.rpt \u00b7 1. Slice Logic")
+    got = " ;; ".join(got.split(" ;; ")[:-1])
     t.check("Enter on a table's line: that table, to sort and filter", got.split(" ;; ")[-2], "table-1.csv 9 rows 6 cols ',' | cursor 1,1 | cols Site TypeT Used# Fixed# Prohibited# Available# Util%. | rows 1:Slice LUTs,7,0,0,20800,0.03 2:LUT as Logic,7,0,0,20800,0.03 3:LUT as Memory,0,0,0,9600,0.00 4:Slice Registers,28,0,0,41600,0.07 5:Register as Flip Flop,28,0,0,41600,0.07")
     t.check("named by the report and its section", got.split(" ;; ")[-1], "util.rpt | Report: util.rpt \u00b7 1. Slice Logic")
     got = run(t, "frame;vim:3G;key:Return;tablewait;frame;tabledump", t.path("nextpnr.summary")).split(" ;; ")[-1]

@@ -632,6 +632,11 @@ void App::notify(const std::string& text, int level, const std::string& detail) 
     dirty_ = true;
 }
 
+void App::unnotify(const std::string& text) {
+    if (!script_) return;
+    if (std::erase_if(script_->toasts, [&](const ScriptUi::Toast& t) { return t.text == text; })) dirty_ = true;
+}
+
 // A line for the list :messages shows (and nowhere else: Vim's errors,
 // which the bottom line has said).
 void App::keep_message(const std::string& text) {

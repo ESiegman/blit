@@ -4087,7 +4087,8 @@ that clears as it is read) is never read, and says so; a write-only one is
 not either. Those open are read again at each stop. While the board is
 stopped, **Cmd+I** (Vim's `K`) on `PERIPH->REG` in the source (as CMSIS's
 headers name them: `USART2->CR1`) shows that register: its address, size,
-access and description, its value now and its fields.
+access and description, its value now and its fields (in hex, as the tab
+writes them).
 
 **Show the fault report** (that section's row, or Command search) opens
 it wide in a tab: every bit set in words, the stacked frame and the

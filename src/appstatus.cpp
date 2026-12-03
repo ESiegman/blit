@@ -181,7 +181,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(d.loading ? 1 : 0);
     mix(remote_gen_);
     mix(path_hash);
-    mix(ed.path.empty() ? std::hash<std::string>{}(d.title) : 0);  // (a tab with no file is named by its title, which may change: a terminal's, a serial port's "(gone)")
+    mix(ed.path.empty() || d.table ? std::hash<std::string>{}(d.title) : 0);  // (a tab with no file is named by its title, which may change: a terminal's, a serial port's "(gone)"; so is a table blit wrote)
     // (Whether the colours are missing: what that depends on, as one number. The disk is looked at only when it changes.)
     const u64 colours = ((((d.id * 1000003 + path_hash) * 1000003 + grammars_gen_) * 4 + (d.syntax.active() ? 2 : 0) + (cfg_.syntax ? 1 : 0)) * 1000003) ^
                         std::hash<std::string>{}(d.lang);
@@ -360,6 +360,11 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             // one would ask that machine).
             {
                 std::string path = ed.path.empty() ? (d.title.empty() ? std::string("untitled") : d.title) : full_path(ed.path);
+                // (a table blit wrote for what it shows, a report's or a comparison's in its cache, a kernel's value: named by its tab, not by that file)
+                const std::string own = cache_dir() + "/";
+                const bool made = !ed.path.empty() && !d.title.empty() && d.table &&
+                                  (path.starts_with(own) || path.substr(path.find_last_of('/') + 1).starts_with("blit-value-"));
+                if (made) path = d.title;
                 const std::string* base = root;
                 if (!base && !ed.path.empty() && !is_remote(path)) {
                     if (u.base_doc != d.id || u.base_path != ed.path) {
@@ -370,7 +375,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                     base = &u.base;
                 }
                 std::string host, there;
-                if (!ed.path.empty() && base && !base->empty() && path.size() > base->size() + 1 && path.starts_with(*base) && path[base->size()] == '/') {
+                if (made) {
+                } else if (!ed.path.empty() && base && !base->empty() && path.size() > base->size() + 1 && path.starts_with(*base) && path[base->size()] == '/') {
                     path.erase(0, base->size() + 1);
                 } else if (split_remote(path, &host, &there)) {  // (on another machine, whose name is shown already: ~ for the home folder there)
                     path = there;
