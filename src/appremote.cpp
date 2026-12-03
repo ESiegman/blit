@@ -278,6 +278,7 @@ void App::remote_opened(Pane& p, Doc& d, bool fresh) {
     }
     if (!session_arrived(p, d) && !fresh) recent_add(d.ed.path, false);  // (one a session opened: its view as it was left, and not opened by hand)
     if (script_) script_opened(d.id, fresh);
+    if (rwatch_ && !rwatch_->root().empty()) rwatch_->file(d.ed.path);  // (heard as it is written there)
 }
 
 // Quitting: programs the agents there keep working (a build, a profiling

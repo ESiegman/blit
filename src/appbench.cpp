@@ -1263,6 +1263,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", tree_dump().c_str());
         } else if (verb == "watchheld") {  // watchheld:COMMAND, a shell command run while what is heard of the disk is held back
             if (watch_) watch_->held([&] { (void)std::system(arg.c_str()); });
+        } else if (verb == "watchhow") {  // how the working folder is watched when it is on another machine
+            std::fprintf(stderr, "watch: %s\n", rwatch_ ? rwatch_->how().c_str() : "");
         } else if (verb == "watchwait") {  // something changed on disk: heard (10 s at most), settled and looked at (the tree read again, the open files looked at)
             const u64 seen = watch_events_;
             if (!settle_until([&] { return watch_events_ != seen; }, 10'000)) std::fprintf(stderr, "watchwait: nothing heard\n");

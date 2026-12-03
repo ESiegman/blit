@@ -112,6 +112,7 @@ std::mutex registry_mu;
 std::map<std::string, std::shared_ptr<Remote>> registry;
 bool all_closed = false;  // (under registry_mu) blit is quitting: Remote::close_all(..., true) has been called, and no connection is made from now on
 std::function<void()> notify_fn;
+std::function<void(const std::string&, u32, u8, std::vector<std::string>)> watch_fn;  // (see Remote::set_watch_notify)
 std::string askpass_program;  // (see Remote::set_askpass)
 
 bool write_all(int fd, const char* p, size_t n);
@@ -451,6 +452,7 @@ struct Remote::Impl {
     int to = -1, from = -1, errs = -1;  // ssh's input (written here), output and errors (read here)
     u32 agent_level = 0;  // what the agent can do (protocol.hpp's kAgentLevel, as it says it)
     bool lasting = false; // the agent outlives the connection (it says so in hello)
+    u32 ups = 0;          // how many times it has been up (Remote::connection)
     u32 next_id = 1;
     // Making it again. The connection's own thread (live) makes it, waits for
     // it to go, and makes it again when it is asked to (get, reconnect,
@@ -922,6 +924,7 @@ struct Remote::Impl {
             system = system_there;
             progress.clear();
             up = true;
+            ++ups;
             ever_up = true;
             dropped = false;
             error.clear();
@@ -962,6 +965,13 @@ struct Remote::Impl {
                     it->second->done = last;
                 }
                 if (last) cv.notify_all();
+            } else if (op == kChanged) {  // (what the agent heard in a folder watched: kWatch)
+                Reader r(rest.data(), rest.size());
+                const u32 watch = r.u32();
+                const u8 flags = r.u8();
+                std::vector<std::string> dirs(std::min<u32>(r.u32(), 65536));
+                for (std::string& d : dirs) d = r.str();
+                if (r.ok && watch_fn) watch_fn(self->host_, watch, flags, std::move(dirs));
             } else if (op == kInFlow || op == kWorking) {  // (kInFlow: a program has more of what it was sent than it has taken: what it is sent waits)
                 Reader r(rest.data(), rest.size());
                 const u32 proc = r.u32();
@@ -1834,6 +1844,19 @@ void Remote::resize(u32 proc, unsigned rows, unsigned cols, unsigned width_px, u
     w.u32(proc).u32(rows).u32(cols);
     if (width_px && height_px) w.u32(width_px).u32(height_px);
     impl_->send(kResize, w.b);
+}
+
+void Remote::watch(u32 watch, u8 what, const std::string& path) {
+    Writer w;
+    w.u32(watch).u8(what).str(path);
+    impl_->send(kWatch, w.b);
+}
+
+void Remote::set_watch_notify(std::function<void(const std::string&, u32, u8, std::vector<std::string>)> fn) { watch_fn = std::move(fn); }
+
+u32 Remote::connection() const {
+    std::lock_guard lock(impl_->mu);
+    return impl_->up ? impl_->ups : 0;
 }
 
 void Remote::busy(u32 proc) {

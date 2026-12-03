@@ -1838,10 +1838,12 @@ go. Move to Trash and dragging act on all of them.
 The tree keeps up with the disk by itself: what another program, a build or
 git makes, removes or renames in the working folder shows at once (FSEvents
 on a Mac, inotify on Linux), and an open file written elsewhere is read
-again, with git's view, a moment later. Not for a folder on another
-machine, where Cmd+R reads it again (and so does the end of a task, a
-debug session or a notebook cell run there: see [Working on another
-machine](#working-on-another-machine)). What tools write to their caches
+again, with git's view, a moment later. A folder on another machine is
+watched there by blit's agent (inotify, on Linux), the folders the tree
+has open and the open files; where it cannot be (an agent on a Mac, or a
+machine out of inotify's watches) they are looked at every few seconds,
+`blit.opt.remote.poll` (5), and only what changed is read again. Cmd+R
+reads the tree again by hand. What tools write to their caches
 in the project's `.cache` folder (clangd's index, for minutes while it is
 built) is left alone, unless that folder is open in the tree.
 `blit.opt.panel.watch = false` turns it off.
@@ -2384,12 +2386,14 @@ over the one ssh connection:
   file's permissions. A file changed there (a `git pull` in a terminal on
   that machine) is read again when blit's window comes back to the front,
   as a local one is; under unsaved changes it is left alone, as a local
-  one is, and saving asks first. Nothing watches the disk there, so the
-  end of something blit ran there (a task or run configuration, the tests,
-  a debug session, a notebook cell) stands in for it: a moment later (once
-  for all that end meanwhile) the tree's open folders there are read
-  again, the open files there are looked at (on a thread) and read again
-  if the program wrote them, and git there is asked again. A save also
+  one is, and saving asks first. The agent there watches the working
+  folder for what changes in it (see [Side panel](#side-panel)),
+  so a file another program writes there is read again a moment later.
+  The end of something blit ran there (a task or run configuration, the
+  tests, a debug session, a notebook cell) is looked for too: a moment
+  later (once for all that end meanwhile) the tree's open folders there
+  are read again, the open files there are looked at (on a thread) and
+  read again if the program wrote them, and git there is asked again. A save also
   looks first whether the file there changed since it was read, and asks
   if it has.
 - **The tree** lists folders there; new, rename and delete work as they do

@@ -38,6 +38,7 @@
 #include "termtabs.hpp"
 #include "syntax.hpp"
 #include "vim.hpp"
+#include "remotewatch.hpp"
 #include "watch.hpp"
 #include "wrap.hpp"
 
@@ -925,6 +926,7 @@ private:
     bool panel_drop(const std::string& path, float x, float y);
     std::string tree_dump();
     std::unique_ptr<DirWatch> watch_;
+    std::unique_ptr<RemoteWatch> rwatch_;  // (the working folder when it is on another machine: remotewatch.hpp)
     std::string watch_real_;
     u64 watch_due_ns_ = 0, watch_events_ = 0;
     // (Another machine has no watcher: a task, a debug session or a kernel's

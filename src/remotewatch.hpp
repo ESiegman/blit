@@ -1,0 +1,47 @@
+#pragma once
+// A folder on another machine watched for what changes in it, as watch.hpp
+// watches one here: by blit's agent there (inotify: kWatch, from an agent of
+// level 8), else, where it cannot (an older agent, one on a Mac, a machine
+// out of inotify's watches), by looking at the folders and files asked for
+// every few seconds (their times, through kStat), on a thread of its own.
+// Either way it tells only of what has changed. Paths as blit has them
+// ("ssh://host/path"). The watch is asked for again each time the
+// connection is made again (the agent forgets it with the connection).
+#include <functional>
+#include <memory>
+#include <string>
+
+#include "common.hpp"
+#include "watch.hpp"
+
+namespace blit {
+
+class RemoteWatch {
+public:
+    RemoteWatch();
+    ~RemoteWatch();
+    RemoteWatch(const RemoteWatch&) = delete;
+    RemoteWatch& operator=(const RemoteWatch&) = delete;
+
+    void set_notify(std::function<void()> fn);
+    // How often what is watched is looked at where the agent cannot watch.
+    void set_poll_ms(u32 ms);
+    // The top folder (another stops the last); empty: none.
+    void watch(const std::string& root);
+    const std::string& root() const;
+    // A folder under it, as the tree reads it; a file, heard as it is written
+    // (an open file's), told as its folder.
+    void add(const std::string& dir);
+    void file(const std::string& path);
+    // What changed since last time (as DirWatch's).
+    DirWatch::Changed take();
+    // How it is watched, for the tests: "by the agent", "looked at every N
+    // ms", or "" (nothing watched, or no connection yet).
+    std::string how() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace blit

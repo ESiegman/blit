@@ -977,6 +977,30 @@ def test_a_task_that_ends_there(t):
         there.end()
 
 
+def test_watched_there(t):
+    # What changes there is heard without asking: by blit's agent there
+    # (inotify) on Linux, else (an agent on a Mac) looked at every second
+    # (remote.poll = 1): a file made there is in the tree, and the open
+    # file written there is read again.
+    there = There(t)
+    init = t.write("poll.lua", INIT + "blit.opt.remote.poll = 1\n")
+    how = "by the agent" if sys.platform.startswith("linux") else "looked at every 1000 ms"
+    r = there.r
+
+    def write(b):
+        time.sleep(1.5)  # (the watch asked for, or first looked at, before)
+        with open(os.path.join(there.work, "new.txt"), "w") as f:
+            f.write("new\n")
+        with open(os.path.join(there.work, "notes.txt"), "a") as f:
+            f.write("there\n")
+
+    try:
+        got = run(there, ["remotewait;panel;frame;open:%s/notes.txt;remotewait;treewait;frame;treedump;watchhow" % r, write, "watchwait;remotewait;treewait;frame;treedump;lsptext"], r, init=init)
+        check(t, "a file made there, and the open file written there: heard", got, "tree: src/@42 notes.txt@57 ;; watch: %s ;; tree: src/@42 new.txt@57 notes.txt@73 ;; hello / world / there / " % how)
+    finally:
+        there.end()
+
+
 def test_a_python_file_there(t):
     # Its project's Python found there (through the agent, on a worker:
     # nothing here waits for it, on a slow host either), named in the status
