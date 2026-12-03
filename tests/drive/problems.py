@@ -343,7 +343,8 @@ def test_read_from_a_file(t):
     # the file moved away from it), and clang's analyzer's (its paths whole,
     # its path's steps as notes).
     gxx = "g++-16" if shutil.which("g++-16") else "g++"
-    subprocess.run([gxx, "-Wall", "-c", "src/c.cpp", "-o", "/dev/null", "-fdiagnostics-format=sarif-file"], cwd=R, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # (In the C locale: in another, its quotes are a language's own, as ‘this’.)
+    subprocess.run([gxx, "-Wall", "-c", "src/c.cpp", "-o", "/dev/null", "-fdiagnostics-format=sarif-file"], cwd=R, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, LC_ALL="C"))
     if os.path.isfile(R + "/c.cpp.sarif"):
         os.rename(R + "/c.cpp.sarif", R + "/out/c.sarif")
         got = run(t, R, "problemsread:%s/out/c.sarif;buildwait;buildproblemsdump" % R)

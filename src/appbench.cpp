@@ -768,8 +768,13 @@ void App::run_script(const char* script) {
             else
                 settle_until(
                     [&] {
-                        if (verb == "ready") return lsp_.ready() || !lsp_.attached();
-                        return lsp_.diagnostics_generation() != gen || !lsp_.attached();
+                        if (lsp_pending_) {  // (a file that waited for its project's environment: on to its server)
+                            lsp_pending_ = false;
+                            start_lsp();
+                        }
+                        const bool none = !lsp_.attached() && !lsp_waiting();
+                        if (verb == "ready") return lsp_.ready() || none;
+                        return lsp_.diagnostics_generation() != gen || none;
                     },
                     10'000);
             sync_lsp();
@@ -780,7 +785,16 @@ void App::run_script(const char* script) {
                 lsp_pending_ = false;
                 start_lsp();
             }
-            if (!settle_until([&] { return lsp_.diagnosed() || !lsp_.attached(); }, 10'000)) std::fprintf(stderr, "diagwait: no diagnostics\n");
+            if (!settle_until(
+                    [&] {
+                        if (lsp_pending_) {
+                            lsp_pending_ = false;
+                            start_lsp();
+                        }
+                        return lsp_.diagnosed() || (!lsp_.attached() && !lsp_waiting());
+                    },
+                    10'000))
+                std::fprintf(stderr, "diagwait: no diagnostics\n");
             sync_lsp();
         } else if (verb == "lspsettle") {
             // (The servers say nothing of being done: until they have started
@@ -794,7 +808,7 @@ void App::run_script(const char* script) {
                     }
                     const std::string d = lsp_.servers_dump();
                     const u64 g = lsp_.diagnostics_generation() + lsp_.problems_generation();
-                    if (g != gen || d.find("starting") != std::string::npos || lsp_pending_) gen = g, quiet_since = now_ns();
+                    if (g != gen || d.find("starting") != std::string::npos || lsp_pending_ || lsp_waiting()) gen = g, quiet_since = now_ns();
                     return now_ns() - quiet_since > 150'000'000ull;
                 },
                 10'000);
@@ -836,6 +850,8 @@ void App::run_script(const char* script) {
             lens_run(static_cast<size_t>(std::atoll(arg.c_str())));
         } else if (verb == "compdump") {  // the completion list's rows: label and detail
             std::fprintf(stderr, "%s\n", completion_dump().c_str());
+        } else if (verb == "ecdump") {  // the file in front's .editorconfig properties, and where each came from
+            std::fprintf(stderr, "%s\n", ec_dump().c_str());
         } else if (verb == "cmakedump") {  // the active CMake configuration: its folder, build type and targets (kind, an executable's program)
             std::fprintf(stderr, "%s\n", cmake_dump(arg).c_str());
         } else if (verb == "projenvdump") {  // projenvdump:DIR, what the project DIR is in sets (waited for): NAME=value, " | " between

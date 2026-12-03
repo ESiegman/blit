@@ -336,6 +336,7 @@ void App::commands_create() {
     own("Show the drivers and loads of the signal at the cursor", {}, [this] { hdl_drivers_here(); });
     own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
     own("Show the CI runs", {}, [this] { ci_runs(); });
+    own("Search the documentation\xE2\x80\xA6", {}, [this] { docs_search(); });
     own("Choose the CMake configuration\xE2\x80\xA6", {}, [this] { cmake_choose(); });
     own("Git: Make a pull request of this branch\xE2\x80\xA6", {}, [this] { pr_create(); });
     own("Git: Comment on the pull request\xE2\x80\xA6", {}, [this] { pr_tell("comment"); });

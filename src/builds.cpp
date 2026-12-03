@@ -23,6 +23,7 @@
 
 #include "buildread.hpp"
 #include "cmakeproj.hpp"
+#include "vscode.hpp"
 #include "crashscan.hpp"
 #include "editor.hpp"
 #include "flash.hpp"
@@ -413,6 +414,12 @@ void Builds::build_follow() {
         std::vector<BuildTask> configs = read_run_configs(root, &run_problem, &f.environments);
         if (f.problem.empty()) f.problem = std::move(run_problem);
         f.tasks.insert(f.tasks.end(), std::make_move_iterator(configs.begin()), std::make_move_iterator(configs.end()));
+        // (Another editor's tasks and launch configurations: .vscode's, run only in a trusted folder.)
+        if (std::string vs_problem; true) {
+            std::vector<BuildTask> vs = read_vscode(root, &vs_problem);
+            if (f.problem.empty()) f.problem = std::move(vs_problem);
+            f.tasks.insert(f.tasks.end(), std::make_move_iterator(vs.begin()), std::make_move_iterator(vs.end()));
+        }
         std::vector<BuildTask> found = detect_builds(root, f.files, hidden);
         f.tasks.insert(f.tasks.end(), std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
         // (The active CMake configuration's executables, each a task that runs
@@ -781,6 +788,8 @@ void Builds::build_run(int index, const std::string& chosen) {
         build_note(u.current, t.missing);
         return host_.notify(t.missing, 1);
     }
+    // (Another tool's: run only in a trusted folder.)
+    if (!host_.trusted_for(u.root, t)) return;
     // (Blit's own: the board flashed, its serial monitor.)
     if (t.action == "flash") {
         ++c_.gen;

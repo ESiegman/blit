@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "trust.hpp"
 #include "builds.hpp"
 #include "flash.hpp"
 #include "remote.hpp"
@@ -75,6 +76,7 @@ struct App::BuildUi final : Builds::Host {
         app.debug_take(t.program, t.args, cwd, t.env, t.debug);
         app.prof_take(t.program, t.args, cwd, t.env);
     }
+    bool trusted_for(const std::string& root, const BuildTask& t) override { return app.trusted_for(root, t); }
     void flash_task(const BuildTask& t) override { app.flash_board(FlashMode::kFlash, false, {}, &t); }
     void flash_ended(u64 doc, bool ok) override { app.flash_ended(doc, ok); }
     void firmware_monitor(const BuildTask& t) override { app.firmware_monitor(t); }
@@ -290,5 +292,18 @@ bool App::build_panel_key(const SDL_KeyboardEvent& k) { return buildui_->builds.
 std::string App::build_dump(const std::string& what) { return buildui_->builds.build_dump(what); }
 std::string App::build_wait_left() const { return buildui_ ? buildui_->builds.build_wait_left() : "nothing"; }
 bool App::build_busy() const { return buildui_ && buildui_->builds.build_busy(); }
+
+// A task or run configuration from another tool's files (.vscode's): run
+// only in a trusted folder; one not trusted yet asks, what it would run
+// shown, and is remembered (trust.hpp).
+bool App::trusted_for(const std::string& root, const BuildTask& t) {
+    if (!t.foreign || folder_trusted(root)) return true;
+    const std::string what = t.config ? (t.program + (t.args.empty() ? "" : " " + t.args)) : t.cmd;
+    const std::string asked = "Trust " + root + "?\n\n" + t.name + " is from .vscode, another editor's files in this folder, not yours. It runs:\n\n" + what +
+                              "\n\nTrusting the folder lets its tasks and launch configurations run, now and from now on.";
+    if (!confirm(asked, "Trust and run")) return false;
+    folder_trust(root);
+    return true;
+}
 
 }  // namespace blit

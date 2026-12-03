@@ -92,6 +92,9 @@ public:
         virtual void script_build_event(bool done, const std::string& name, const std::string& kind, const std::string& command, int status, u32 errors, u32 warnings, bool stopped, double seconds) = 0;
         // The others a run concerns.
         virtual void config_taken(const BuildTask& t, const std::string& cwd) = 0;  // the run configuration Debug and Profile take
+        // A task from another tool's files (BuildTask::foreign) run in `root`:
+        // true where the folder is trusted, or is now (asked, its command shown).
+        virtual bool trusted_for(const std::string& root, const BuildTask& t) = 0;
         virtual void flash_task(const BuildTask& t) = 0;
         virtual void flash_ended(u64 doc, bool ok) = 0;
         virtual void firmware_monitor(const BuildTask& t) = 0;

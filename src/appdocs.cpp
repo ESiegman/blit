@@ -10,11 +10,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <thread>
 
 #include "app.hpp"
+#include "build.hpp"
 #include "engine.hpp"
 #include "keymap.hpp"
 #include "lsp.hpp"
@@ -359,12 +361,17 @@ std::string man_script(const std::string& name, const std::string& section, int 
         for (char c : s) o += c == '\'' ? std::string("'\\''") : std::string(1, c);
         return o + "'";
     };
-    const std::string n = q(name), s = section.empty() ? std::string("''") : q(section), w = std::to_string(cols);
-    return "n=" + n + "; s=" + s + "; "
-           "f=$(man -w $s \"$n\" 2>/dev/null | head -n 1); "
-           "if [ -z \"$f\" ]; then for d in $(echo \"${MANPATH:-/usr/local/share/man:/usr/share/man}\" | tr ':' ' '); do "
-           "for g in \"$d\"/man${s:-*}/\"$n\".${s:-*}*; do [ -f \"$g\" ] && f=$g && break 2; done; done; fi; "
+    // (Sections: one, or several to look in in turn, a space between: "3 2"; none, any.)
+    std::string ss;  // (each a word: letters and digits, as man's sections are)
+    for (const char c : section) ss += std::isalnum(static_cast<unsigned char>(c)) || c == ' ' ? c : ' ';
+    if (ss.find_first_not_of(' ') == std::string::npos) ss = "_";
+    const std::string n = q(name), w = std::to_string(cols);
+    return "n=" + n + "; f=; "
+           "for s in " + ss + "; do [ \"$s\" = _ ] && s=; f=$(man -w $s \"$n\" 2>/dev/null | head -n 1); [ -n \"$f\" ] && break; done; "
+           "if [ -z \"$f\" ]; then for s in " + ss + "; do [ \"$s\" = _ ] && s=; for d in $(echo \"${MANPATH:-/usr/local/share/man:/usr/share/man}\" | tr ':' ' '); do "
+           "for g in \"$d\"/man${s:-*}/\"$n\".${s:-*}*; do [ -f \"$g\" ] && f=$g && break 3; done; done; done; fi; "
            "if [ -z \"$f\" ]; then echo none; exit 0; fi; "
+           "printf 'blit-man-file:%s\\n' \"$f\"; "
            "cat_page() { case \"$f\" in *.gz) gzip -dc \"$f\" ;; *.bz2) bzip2 -dc \"$f\" ;; *.xz) xz -dc \"$f\" ;; *.zst) zstd -dc \"$f\" ;; *) cat \"$f\" ;; esac; }; "
            "md=; command -v mandoc >/dev/null 2>&1 && md=$(cat_page | mandoc -T markdown 2>/dev/null); "
            "if [ -n \"$md\" ]; then echo md; printf '%s\\n' \"$md\"; "
@@ -378,14 +385,16 @@ std::string man_script(const std::string& name, const std::string& section, int 
 struct App::ManJob {
     std::mutex mu;
     bool done = false;
+    std::string name, file;  // (the page's name, and the file found: its section for the title)
+    std::string what = "man page";  // (what it is, for "No ... for X")
     std::string title, host, kind, text, why;
     std::jthread th;
 };
 
 // "Open a man page…" and K on name(3): the page, on the machine the file in
 // front (else the working folder) is on, in the Docs tab once it has come.
-void App::man_open(const std::string& spec) {
-    std::string name = spec, section;
+void App::man_open(const std::string& spec, const std::string& sections) {
+    std::string name = spec, section = sections;
     if (const size_t open = spec.find('('); open != std::string::npos && spec.ends_with(')')) {
         name = spec.substr(0, open);
         section = spec.substr(open + 1, spec.size() - open - 2);
@@ -402,7 +411,8 @@ void App::man_open(const std::string& spec) {
     else if (Doc* d = docs_tab(false); d && !d->docs->pages.empty()) host = man_host_;  // (from the Docs tab: where its last page came from)
     man_host_ = host;
     auto job = std::make_shared<ManJob>();
-    job->title = name + (section.empty() ? "" : "(" + section + ")");
+    job->title = name + (section.empty() || section.find(' ') != std::string::npos ? "" : "(" + section + ")");
+    job->name = name;
     job->host = host;
     man_jobs_.push_back(job);
     // (set as wide as the Docs tab is, or will be: half the split in front, the text's room less its margin)
@@ -415,8 +425,11 @@ void App::man_open(const std::string& spec) {
         const int px = in->x1 - in->x0;
         cols = std::clamp(px / std::max(1, font_->cell_w()) / (in == pane_ && !docs_tab(false) ? 2 : 1) - 8, 40, 120);
     }
-    const std::string script = man_script(name, section, cols);
-    job->th = std::jthread([job, script, host](std::stop_token) {
+    docs_run(job, man_script(name, section, cols));
+}
+
+void App::docs_run(const std::shared_ptr<ManJob>& job, const std::string& script) {
+    job->th = std::jthread([job, script, host = job->host](std::stop_token) {
         EngineSpec es;
         es.host = host;
         es.argv = {"/bin/sh", "-c", script};
@@ -436,6 +449,11 @@ void App::man_open(const std::string& spec) {
             });
         while (!e->wait(100)) {}
         std::lock_guard l(job->mu);
+        if (out.starts_with("blit-man-file:")) {  // (the page's file: its section, for its title)
+            const size_t nl = out.find('\n');
+            job->file = out.substr(14, nl - 14);
+            out.erase(0, nl == std::string::npos ? out.size() : nl + 1);
+        }
         const size_t nl = out.find('\n');
         job->kind = out.substr(0, nl);
         job->text = nl == std::string::npos ? std::string() : out.substr(nl + 1);
@@ -443,6 +461,65 @@ void App::man_open(const std::string& spec) {
         job->done = true;
         post_wake(Wake::kDocs);
     });
+}
+
+// "Search the documentation": every man page on the machine the file in
+// front is on (the files in the folders man looks in), one chosen opened in
+// the Docs tab.
+void App::docs_search() {
+    std::string where = pane_ && pane_->doc && !pane_->doc->docs ? pane_->doc->ed.path : std::string();
+    if (where.empty() && panel_root()) where = *panel_root();
+    auto job = std::make_shared<ManJob>();
+    job->title = job->name = "the documentation";
+    job->what = "documentation";
+    if (std::string h, t; split_remote(where, &h, &t)) job->host = h;
+    man_jobs_.push_back(job);
+    docs_run(job, "p=$(manpath 2>/dev/null); [ -n \"$p\" ] || p=${MANPATH:-/usr/local/share/man:/usr/share/man}; echo index; "
+                  "for d in $(echo \"$p\" | tr ':' ' '); do for s in \"$d\"/man*; do [ -d \"$s\" ] && ls \"$s\"; done; done 2>/dev/null");
+}
+
+// A Python name's documentation, as pydoc writes it (with the project's
+// Python, on the machine the file in front is on), in the Docs tab.
+void App::pydoc_open(const std::string& name) {
+    if (name.empty()) return;
+    std::string where = pane_ && pane_->doc && !pane_->doc->docs ? pane_->doc->ed.path : std::string();
+    if (where.empty() && panel_root()) where = *panel_root();
+    const std::string folder = where.empty() ? default_workdir() : parent_of(where);
+    const std::optional<PyFound> py = py_known(folder);
+    auto job = std::make_shared<ManJob>();
+    job->title = job->name = name;
+    job->what = "Python documentation";
+    if (std::string h, t; split_remote(where, &h, &t)) job->host = h;
+    man_jobs_.push_back(job);
+    const std::string python = py ? py->command : std::string("python3");
+    docs_run(job, "o=$(" + python + " -m pydoc " + sh_word(name) + " 2>/dev/null); "
+                  "case \"$o\" in ''|'No Python documentation found'*) echo none ;; *) echo text; printf '%s\\n' \"$o\" ;; esac");
+}
+
+// K with nothing from a language server: the word under the cursor looked
+// up by the file's language: C's and C++'s in the man pages' sections 3
+// and 2, a shell's and a Makefile's in 1 and 8, Python's (its dotted name)
+// with pydoc. False for a language none of these is for.
+bool App::docs_lookup(u64 off) {
+    Doc& d = *pane_->doc;
+    const std::string lang = doc_language(d);
+    const bool c = lang == "c" || lang == "cpp" || lang == "cuda" || lang == "objc" || lang == "objcpp" || lang == "hip";
+    const bool sh = lang == "bash" || lang == "sh" || lang == "zsh" || lang == "make" || lang == "fish";
+    const bool py = lang == "python";
+    if (!c && !sh && !py) return false;
+    const Buffer& b = d.ed.buf;
+    const u64 line = b.line_of(off), start = b.line_start(line);
+    const std::string text = b.text(start, d.ed.line_end(line) - start);
+    size_t w0 = static_cast<size_t>(off - start), w1 = w0;
+    auto part = [&](char ch) { return word_char(ch) || (py && ch == '.') || (sh && ch == '-'); };
+    while (w0 > 0 && part(text[w0 - 1])) --w0;
+    while (w1 < text.size() && part(text[w1])) ++w1;
+    std::string word = text.substr(w0, w1 - w0);
+    while (!word.empty() && word.back() == '.') word.pop_back();
+    if (word.empty()) return notify("No name under the cursor", 1), true;
+    if (py) pydoc_open(word);
+    else man_open(word, c ? "3 2" : "1 8");
+    return true;
 }
 
 // (Wake::kDocs) a man page has come: into the Docs tab, or said not there.
@@ -458,11 +535,43 @@ void App::man_done() {
         }
         it = man_jobs_.erase(it);
         const std::string where = j->host.empty() ? std::string() : " on " + j->host;
-        if (!j->why.empty()) notify("No man page for " + j->title + where + ": " + j->why, 1);
+        // (Its section from its file, where it was looked for in several: printf.3.gz is printf(3).)
+        if (j->title == j->name && !j->file.empty()) {
+            std::string base = j->file.substr(j->file.rfind('/') + 1);
+            for (const char* ext : {".gz", ".bz2", ".xz", ".zst"})
+                if (base.ends_with(ext)) base.resize(base.size() - std::strlen(ext));
+            if (base.starts_with(j->name + ".") && base.size() > j->name.size() + 1) j->title = j->name + "(" + base.substr(j->name.size() + 1) + ")";
+        }
+        if (j->kind == "index") {  // (Search the documentation: the pages' names, name(section), to choose from)
+            std::vector<std::string> names;
+            for (size_t at = 0; at < j->text.size();) {
+                size_t nl = j->text.find('\n', at);
+                if (nl == std::string::npos) nl = j->text.size();
+                std::string f = j->text.substr(at, nl - at);
+                at = nl + 1;
+                for (const char* ext : {".gz", ".bz2", ".xz", ".zst"})
+                    if (f.ends_with(ext)) f.resize(f.size() - std::strlen(ext));
+                const size_t dot = f.rfind('.');
+                if (dot == std::string::npos || dot == 0 || dot + 1 >= f.size()) continue;
+                names.push_back(f.substr(0, dot) + "(" + f.substr(dot + 1) + ")");
+            }
+            std::ranges::sort(names);
+            names.erase(std::unique(names.begin(), names.end()), names.end());
+            if (names.empty()) {
+                notify("No man pages" + where, 1);
+                continue;
+            }
+            find_choose_item("Documentation", names, [this, names](int i) {
+                if (i >= 0 && static_cast<size_t>(i) < names.size()) man_open(names[static_cast<size_t>(i)]);
+            });
+            continue;
+        }
+        const std::string no = "No " + j->what + " for " + j->title + where;
+        if (!j->why.empty()) notify(no + ": " + j->why, 1);
         else if (j->kind == "md" && j->text.find_first_not_of(" \n") != std::string::npos) docs_open(j->title, j->text);
         else if (j->kind == "text" && j->text.find_first_not_of(" \n") != std::string::npos) docs_open(j->title, docs_man_text(j->text));
-        else if (j->kind == "none" || j->kind.empty()) notify("No man page for " + j->title + where, 1);
-        else notify("No man page for " + j->title + where + " (man and mandoc said nothing)", 1);
+        else if (j->kind == "none" || j->kind.empty()) notify(no, 1);
+        else notify(no + " (it said nothing)", 1);
     }
     dirty_ = true;
 }

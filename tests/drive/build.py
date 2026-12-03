@@ -881,3 +881,59 @@ def test_a_files_assembly(t):
     got = run(t, a + "/plain", "open:%s/plain/bad.c;command:Show the assembly beside the file;asmdump" % a)
     t.check("a file that does not compile: the compiler's errors in the tab", "said" if "error" in got else got, 'said')
     t.check('a file not saved yet: said', run(t, a + "/plain", "command:Show the assembly beside the file"), 'blit: The assembly is made from the file on disk: save it first')
+
+
+VS_TASKS = """{
+  // VS Code's, with comments and trailing commas
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "say", "type": "shell", "command": "echo said ${workspaceFolderBasename}",
+      "osx": { "command": "echo said-on-mac ${workspaceFolderBasename}" }, "linux": { "command": "echo said-on-linux ${workspaceFolderBasename}" }, },
+    { "label": "make it", "type": "process", "command": "make", "args": ["-C", "${workspaceFolder}/sub", { "value": "two words", "quoting": "escape" }],
+      "options": { "env": { "K": "v" } }, "group": { "kind": "build", "isDefault": true } },
+    { "label": "asks", "type": "shell", "command": "echo ${input:what}" }, /* one blit has no answer for */
+    { "label": "an extension's own", "type": "esp-idf" },
+  ],
+}
+"""
+
+VS_LAUNCH = """{
+  "version": "0.2.0",
+  "configurations": [
+    { "name": "On the board", "type": "cppdbg", "request": "launch", "program": "${workspaceFolder}/build/app.elf", "args": ["one"],
+      "environment": [{ "name": "K", "value": "v" }], "MIMode": "gdb", "miDebuggerPath": "/opt/arm/bin/arm-none-eabi-gdb",
+      "miDebuggerServerAddress": "localhost:3333", "preLaunchTask": "make it",
+      "setupCommands": [{ "text": "-enable-pretty-printing" }, { "text": "monitor reset halt" }] },
+    { "name": "Script", "type": "debugpy", "request": "launch", "program": "tool.py" },
+    { "name": "Node", "type": "node", "request": "launch", "program": "x.js" },
+  ]
+}
+"""
+
+
+def test_vscode_tasks_and_launch(t):
+    # Another editor's files (.vscode's tasks.json and launch.json, JSON
+    # with comments): its tasks under "VS Code", its launch configurations
+    # run configurations; none run before the folder is trusted, which is
+    # asked once, the command shown, and remembered.
+    setup(t)
+    P = t.path("vs")
+    t.write("vs/.vscode/tasks.json", VS_TASKS)
+    t.write("vs/.vscode/launch.json", VS_LAUNCH)
+    dump = "buildsettle;lua:for _, x in ipairs(blit.build.tasks()) do if x.system == 'VS Code' then print(x.name .. ' | ' .. x.cmd .. ' | ' .. x.program .. ' | ' .. x.adapter .. ' | ' .. x.request .. ' | ' .. x.before .. ' | ' .. tostring(x.foreign)) end end"
+    out = [l[len("blit: "):] for l in t.once("workdir:%s;frame;%s" % (P, dump)) if l.startswith("blit: ") and " | " in l]
+    here = "mac" if t.mac else "linux"
+    t.check("its tasks: the platform's command, its variables filled in; a process's words quoted", out[:3], [
+        "say | echo said-on-%s vs |  |  |  |  | true" % here,
+        "make it | env 'K=v' make -C %s/sub 'two words' |  |  |  |  | true" % P,
+        "asks | echo ${input:what} |  |  |  |  | true"])
+    t.check("its launch configurations: cppdbg's gdb, its server attached to, its task first; debugpy's", out[3:5], [
+        "On the board | env 'K=v' %s/build/app.elf one | %s/build/app.elf | /opt/arm/bin/arm-none-eabi-gdb -q -i dap | attach | make it | true" % (P, P),
+        "Script | %s/tool.py | %s/tool.py | debugpy | launch |  | true" % (P, P)])
+    t.check("an extension's task with no command, and a debugger blit has not: not listed / said on its row", len(out), 6)
+    got = [l for l in t.once("workdir:%s;frame;buildsettle;buildrun:say;asked;buildwait;builddump:text" % P) if not l.startswith("blit:")]
+    joined = "\n".join(got)
+    t.check("run: the folder's trust asked first, what it runs shown", ("Trust %s?" % P) in joined and ("It runs:\n\necho said-on-%s vs" % here) in joined, True)
+    t.check("then run", "said-on-%s vs" % here in got[-1], True)
+    got = [l for l in t.once("workdir:%s;frame;buildsettle;buildrun:say;asked;buildwait;builddump:text" % P) if not l.startswith("blit:")]
+    t.check("trusted: remembered, not asked again", "nothing asked" in got and "said-on-%s vs" % here in got[-1], True)

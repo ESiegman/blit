@@ -487,7 +487,7 @@ void App::script_start() {
     if (kind_of(s.init_path)) script_file(s.init_path);
     script_plugins();
     s.starting = false;
-    if (!script_settings_.empty()) cfg_ = make_config(script_settings_);  // (all of them as one: see make_config())
+    if (!script_settings_.empty() || !project_settings_.empty()) cfg_ = make_config(all_settings());  // (all of them as one: see make_config())
     Remote::set_agent_times(cfg_.agent_idle * 60, cfg_.agent_keep * 3600);  // (before the first connection: it says them in its hello)
 }
 
@@ -522,7 +522,49 @@ void App::script_started(bool fresh) {
     script_event(kEvVimEnter, 0);
 }
 
-void App::script_dir(const std::string& dir) { script_event(kEvDirChanged, pane_->doc->id, {}, dir); }
+void App::script_dir(const std::string& dir) {
+    project_script(dir);
+    script_event(kEvDirChanged, pane_->doc->id, {}, dir);
+}
+
+// The working folder changed: the project file of the one it was (its
+// settings taken away), then the new one's .blit/init.lua run, if it has
+// one (a file of the user's own, as .blit/run.json is). What else it set
+// up (keys, hooks, servers) stays until init.lua runs again.
+void App::project_script(const std::string& dir) {
+    const std::string file = dir.empty() || is_remote(dir) ? std::string() : dir + "/.blit/init.lua";
+    const char* kind = file.empty() ? nullptr : kind_of(file);
+    const bool has = kind && std::string_view(kind) == "file";
+    if (has && file == project_lua_) return;
+    if (!project_settings_.empty()) {
+        project_settings_.clear();
+        apply_config(make_config(all_settings()));
+    }
+    project_lua_.clear();
+    if (!has || !script_ensure()) return;
+    project_lua_ = file;
+    project_running_ = true;
+    script_file(file);
+    project_running_ = false;
+    settings_relay();
+}
+
+std::vector<ConfigSetting> App::all_settings() const {
+    std::vector<ConfigSetting> all = script_settings_;
+    all.insert(all.end(), project_settings_.begin(), project_settings_.end());
+    return all;
+}
+
+std::string App::setting_from(const std::string& key) const {
+    for (const std::vector<ConfigSetting>* list : {&project_settings_, &script_settings_})
+        for (auto it = list->rbegin(); it != list->rend(); ++it)
+            if (it->key == key) {
+                std::string where = it->from;
+                if (const size_t b = where.rfind("/.blit/"); b != std::string::npos) where = where.substr(b + 1);
+                return where;
+            }
+    return {};
+}
 
 // Everything scripts set up goes (keys, commands, handlers, timers, jobs,
 // boxes), and the Lua state with it. Messages stay.
@@ -585,6 +627,12 @@ void App::script_restart() {
         script_event(kEvBufEnter, pane_->doc->id);
         script_event(kEvVimEnter, 0);
     }
+    // (The project's file again: its settings, and what else it sets up, were in the state that went.)
+    if (!project_lua_.empty()) {
+        const std::string again = std::exchange(project_lua_, std::string());
+        project_settings_.clear();
+        project_script(parent_of(parent_of(again)));
+    }
     // Saved in blit: what came of it. (A line that is wrong has said so, with its number.)
     if (script_ && std::exchange(script_->announce, false) && script_->errors == errors) notify("Settings applied");
     settings_relay();  // (the settings screen shows what they are now)
@@ -605,9 +653,10 @@ std::string App::script_set(const std::string& key, const std::string& value, co
         const std::string wrong = config_set(probe, {key, value, from});
         if (!wrong.empty()) return wrong;
     }
-    std::erase_if(script_settings_, [&](const ConfigSetting& c) { return c.key == key; });
-    script_settings_.push_back({key, value, from});
-    if (!starting) apply_config(make_config(script_settings_));
+    std::vector<ConfigSetting>& list = project_running_ ? project_settings_ : script_settings_;  // (the project file's: its own, over init.lua's)
+    std::erase_if(list, [&](const ConfigSetting& c) { return c.key == key; });
+    list.push_back({key, value, from});
+    if (!starting) apply_config(make_config(all_settings()));
     return {};
 }
 

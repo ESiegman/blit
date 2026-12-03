@@ -338,3 +338,34 @@ def test_format_with_a_program(t):
 
 def lua_str(s):
     return "[[" + s + "]]"
+
+
+def test_editorconfig(t):
+    # .editorconfig: the nearest file's sections that match a file (its name
+    # at any depth, or a path from the file's folder), up to one with
+    # root = true; its indentation and tabs taken when it is shown (over the
+    # setting and the guess), its trimming and last newline as it is saved.
+    setup(t)
+    t.write("ec/.editorconfig", "root = true\n\n[*]\nindent_style = space\nindent_size = 2\ntrim_trailing_whitespace = true\ninsert_final_newline = true\n\n[{Makefile,*.mk}]\nindent_style = tab\n\n[lib/**.c]\nindent_size = 8\n")
+    t.write("ec/sub/.editorconfig", "[*.py]\nindent_size = 4\n")
+    t.write("ec/a.txt", "one   \n\tindented with a tab\ntwo\t")
+    t.write("ec/Makefile", "all:\n\techo\n")
+    t.write("ec/lib/x/d.c", "int d;\n")
+    t.write("ec/sub/p.py", "x = 1\n")
+    t.write("outside/.editorconfig", "[*]\nindent_size = 7\n")
+
+    def dump(path, script="frame"):
+        out = [l for l in t.once(script + ";ecdump;statusdump", t.path(path), size="1200x700") if not l.startswith("blit:")]
+        return " ;; ".join(out[-2:])
+
+    got = dump("ec/a.txt")
+    t.check("every file: spaces, two of them, trimmed and ended; each property where it was said", got.split(" ;; ")[0],
+            "spaces 2 tab 2 eol - trim 1 final 1 | indent_style@.editorconfig:4 indent_size@.editorconfig:5 trim_trailing_whitespace@.editorconfig:6 insert_final_newline@.editorconfig:7")
+    t.check("its indentation in the status bar, over the guess from its tab", "Spaces: 2" in got, True)
+    t.check("a section of names ({a,b}): tabs", dump("ec/Makefile").split(" ;; ")[0].startswith("tabs 2 "), True)
+    t.check("a section with a path (lib/**.c): from the file's folder, any depth", dump("ec/lib/x/d.c").split(" ;; ")[0].startswith("spaces 8 tab 8 "), True)
+    t.check("a nearer file's over the root's", dump("ec/sub/p.py").split(" ;; ")[0].startswith("spaces 4 tab 4 "), True)
+    t.check("above the root: not read", dump("ec/a.txt").find("@.editorconfig:") >= 0 and "7" not in dump("ec/a.txt").split(" | ")[0], True)
+    t.once("frame;key:Home;text:!;key:%s;frame" % ("cmd+S" if t.mac else "ctrl+S"), t.path("ec/a.txt"), size="1200x700")
+    with open(t.path("ec/a.txt")) as f:
+        t.check("saved: trailing white space off its lines, a newline at its end", repr(f.read()), repr("!one\n\tindented with a tab\ntwo\n"))

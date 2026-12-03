@@ -923,6 +923,7 @@ bool App::save() {
         tab_show(at);
     }
     lsp_format_on_save();  // (lsp.format_on_save: its server formats it first)
+    if (!pane_->doc->nb) ec_on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
     if (is_remote(pane_->doc->ed.path)) {  // to another machine: written on a thread, and saved once it has been (appremote.cpp)
         history_before_save(*pane_->doc);  // (its local history, kept here from the text here: the text as read from there, then this)
         history_saved(*pane_->doc);
@@ -1383,6 +1384,7 @@ void App::take_measured() {
 // key: typing along a line seldom changes the answer.)
 u32 App::indent_step() {
     Doc& d = *pane_->doc;
+    if (!d.ec_read) ec_load(d);  // (its .editorconfig's, over the setting and the guess)
     if (d.indent_chosen) return d.indent_step ? d.indent_step : std::max<u32>(1, d.ed.tab_width);  // (this file's, from the status bar, over the setting)
     if (cfg_.indent_width) return cfg_.indent_width;
     const u64 lines = d.ed.buf.line_count();

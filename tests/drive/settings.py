@@ -27,6 +27,7 @@ def case(t, name, init, script, line, after=None):
     t.write("init.lua", init + "\n")
     out = [l for l in t.once(script + ";frame;settingsdump", t.path("a.txt"), size="1200x800") if l.startswith("settings:") or l.startswith("no settings")]
     got = re.sub(r"^settings: [0-9]* items, line: ", "", re.sub(" +", " ", out[-1] if out else ""))
+    got = re.sub(r" init\.lua:[0-9]+ \u00b7 | init\.lua:[0-9]+$", " ", got).rstrip() if "where" not in name else got  # (where it was set: test_where_each_was_set)
     keep = [l for l in init_lines(t) if re.search(r"blit\.opt\.", l) and not re.search(r"lsp.enabled = false|editor.modal = false|git.enabled = false", l)]
     told = "".join(re.sub(" +", " ", l) + "|" for l in keep)
     if t.printing:
@@ -152,3 +153,22 @@ def test_set_where_the_screen_cannot_find_it(t):
     if not t.printing:
         t.check("Delete on a setting set through a table of its own: not said (%s)" % " | ".join(out[-3:]), any("font.size is set in init.lua where the screen cannot change it" in l for l in out), True)
     case(t, "Cmd+, opens it", BASE, "key:cmd+,", FAMILY)
+
+
+def test_where_each_was_set(t):
+    # Where each setting was set, after its value: init.lua's line, or the
+    # project's own .blit/init.lua's (run when the working folder is the
+    # project's, its settings over init.lua's; taken away when the working
+    # folder is another).
+    setup(t)
+    t.write("init.lua", BASE + "\nblit.opt.font.size = 15\nblit.opt.editor.tab_width = 6\n")
+    t.write("proj/.blit/init.lua", "-- the project's\nblit.opt.editor.tab_width = 3\n")
+    t.write("other/x.txt", "x\n")
+    got = t.once("frame;settingsopen:font.size;frame;settingsdump", t.path("a.txt"), size="1200x800")
+    line = re.sub(" +", " ", [l for l in got if l.startswith("settings:")][-1])
+    t.check("init.lua's line, after the value", line.split("line: ")[1], "font.size 15 init.lua:4 \u00b7 points")
+    got = [l for l in t.once("workdir:%s;frame;settle;lua:print(blit.opt.editor.tab_width);settingsopen:editor.tab_width;frame;settingsdump" % t.path("proj"), t.path("a.txt"), size="1200x800")]
+    t.check("the project's .blit/init.lua: run, its setting over init.lua's", got[-2] if len(got) > 1 else "", "blit: 3")
+    t.check("and said to be its", re.sub(" +", " ", got[-1]).split("line: ")[1].startswith("editor.tab_width 3 .blit/init.lua:2"), True)
+    got = [l for l in t.once("workdir:%s;frame;settle;workdir:%s;frame;settle;lua:print(blit.opt.editor.tab_width)" % (t.path("proj"), t.path("other")), t.path("a.txt"), size="1200x800")]
+    t.check("another working folder: the project's settings taken away, init.lua's again", got[-1] if got else "", "blit: 6")

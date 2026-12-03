@@ -69,7 +69,7 @@ def test_the_setting(t):
     # below 16 MB is wrong, and the default stays).
     a = t.write("a.txt", "hello\n")
     for value, want in (
-        ("512", "timeline.max_mb 512 the memory a dump's waves may take: reading one stops there, and says how far it got"),
+        ("512", "timeline.max_mb 512 init.lua:2 \u00b7 the memory a dump's waves may take: reading one stops there, and says how far it got"),
         ("8", "timeline.max_mb 2048 the memory a dump's waves may take: reading one stops there, and says how far it got"),
     ):
         t.init("blit.opt.lsp.enabled = false\nblit.opt.timeline.max_mb = %s\n" % value)

@@ -120,6 +120,9 @@ struct BuildTask {
     // not installed on lab ..."): said on its row and when it is run, in
     // place of running it.
     std::string missing;
+    // From another tool's files (.vscode's tasks.json and launch.json):
+    // run, and debugged, only in a folder trusted (trust.hpp).
+    bool foreign = false;
 };
 
 // The folder's own tasks, from the folder.

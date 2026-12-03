@@ -619,9 +619,9 @@ def test_docs_tab(t):
     setup(t)
     P = fresh(t)
     t.write("proj/k.cpp", "int width;\n")
-    t.write("bin/man", '#!/bin/sh\n# (man -w: the page\'s file; else its text)\nif [ "$1" = -w ]; then shift; [ $# -gt 1 ] && shift; case "$1" in printf|ls) echo "%s/pages/$1.1" ;; *) exit 1 ;; esac; exit 0; fi\nprintf \'LS(1)  General  LS(1)\\n\\nNAME\\n       ls - list\\n\\nSEE ALSO\\n       printf(3)\\n\\nGNU coreutils 9.5     2024-03-01     LS(1)\\n\'\n' % t.dir, 0o755)
+    t.write("bin/man", '#!/bin/sh\n# (man -w: the page\'s file; else its text)\nif [ "$1" = -w ]; then shift; [ $# -gt 1 ] && shift; case "$1" in printf) echo "%s/pages/printf.3" ;; ls) echo "%s/pages/ls.1" ;; *) exit 1 ;; esac; exit 0; fi\nprintf \'LS(1)  General  LS(1)\\n\\nNAME\\n       ls - list\\n\\nSEE ALSO\\n       printf(3)\\n\\nGNU coreutils 9.5     2024-03-01     LS(1)\\n\'\n' % (t.dir, t.dir), 0o755)
     t.write("bin/mandoc", '#!/bin/sh\ncat >/dev/null\nprintf \'PRINTF(3) - Library Functions Manual\\n\\n# NAME\\n\\n**printf** -\\nformatted\\n*output*\\n\\n\\\\[**-&#45;color**\\\\[**=**&zwnj;*when*]]&nbsp;&#x2014;\\n\\n# SEE ALSO\\n\\n**ls**(1)\\n\'\n', 0o755)
-    t.write("pages/printf.1", "")
+    t.write("pages/printf.3", "")
     t.write("pages/ls.1", "")
     env = {"PATH": t.path("bin") + ":/usr/bin:/bin"}
 
@@ -647,6 +647,35 @@ def test_docs_tab(t):
     t.write("bin/mandoc", "#!/bin/sh\ncat >/dev/null\n", 0o755)  # (a mandoc that makes nothing of it: man's text then)
     got = docs("command:Open a man page\u2026;text:ls;key:Return;settle;frame;vim:ggVG;frame;seldump")
     t.check("no mandoc: man's text, its title and foot in their parts, its sections headings, what is under each as it is set out", got[-1] if got else "", "[# LS(1) \u00b7 General /  / ## NAME /  / ``` / ls - list / ``` /  / ## SEE ALSO /  / ``` / printf(3) / ``` /  / GNU coreutils 9.5 \u00b7 2024-03-01]")
+
+
+def test_k_and_the_documentation(t):
+    # K with no server to ask: the word's documentation by the file's
+    # language: C's in the man pages' sections 3 and 2, a shell script's in
+    # 1 and 8 (the page's title from the file found), Python's from pydoc.
+    # "Search the documentation": the man pages there, one chosen opened.
+    setup(t)
+    P = fresh(t)
+    t.write("bin/man", '#!/bin/sh\nif [ "$1" = -w ]; then shift; [ $# -gt 1 ] && shift; case "$1" in printf) echo "%s/mp/man3/printf.3" ;; ls) echo "%s/mp/man1/ls.1.gz" ;; *) exit 1 ;; esac; exit 0; fi\nprintf \'LS(1)  General  LS(1)\\n\\nNAME\\n       ls - list\\n\'\n' % (t.dir, t.dir), 0o755)
+    t.write("bin/mandoc", "#!/bin/sh\ncat >/dev/null\n", 0o755)
+    t.write("bin/manpath", "#!/bin/sh\necho %s/mp\n" % t.dir, 0o755)
+    t.write("mp/man3/printf.3", "")
+    t.write("mp/man1/ls.1.gz", "")
+    t.write("mp/man1/printf.1", "")
+    t.write("proj/a.c", 'int main(void) { printf("x"); }\n')
+    t.write("proj/s.sh", "ls -l\n")
+    t.write("proj/p.py", "import json\njson.dumps({})\n")
+    t.write("nolsp.lua", BASE + "blit.opt.editor.modal = true\nblit.opt.lsp.enabled = false\n")
+    env = {"PATH": t.path("bin") + ":/usr/bin:/bin", "BLIT_INIT": t.path("nolsp.lua")}
+
+    def k(file, script):
+        out = [l for l in t.once("workdir:%s;frame;%s;settle;frame;tabsdump" % (P, script), P + "/" + file, size="1400x800", env=env) if not l.startswith("blit: ")]
+        return out[-1] if out else ""
+    t.check("C: section 3's page", k("a.c", "vim:fp;vim:K"), "Docs: printf(3)")
+    t.check("a shell script: section 1's", k("s.sh", "vim:K"), "Docs: ls(1)")
+    t.check("Python: pydoc's, of the dotted name", k("p.py", "vim:2G;vim:K"), "Docs: json.dumps")
+    out = [l for l in t.once("workdir:%s;frame;command:Search the documentation…;settle;frame;finddump;key:Return;settle;frame;tabsdump" % P, P + "/s.sh", size="1400x800", env=env) if not l.startswith("blit: ")]
+    t.check("Search the documentation: each page there, one chosen opened", out[-2:], ["pick [] 3 : >ls(1) printf(1) printf(3)", "Docs: ls(1)"])
 
 
 def test_a_tall_hover(t):

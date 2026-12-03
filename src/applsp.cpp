@@ -697,6 +697,8 @@ void App::sync_lsp() {
             }
             a.hover_open = true;
             dirty_ = true;
+        } else if (a.hover_at_cursor && !a.hover_open && pane_->doc->ed.cursor() == a.hover_off) {
+            docs_lookup(a.hover_off);  // (K, and the server has nothing to say: the word's man page or pydoc)
         }
     }
     if (news & Lsp::kSignature) {
@@ -2019,6 +2021,7 @@ bool App::periph_hover(u64 off, bool ask) {
 void App::show_hover(u64 off, bool at_cursor) {
     Assist& a = *assist_;
     if (at_cursor && !lsp_.ready() && server_text(*pane_->doc) && !periph_hover(off, false)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
+        if (docs_lookup(off)) return;  // (the word's man page or pydoc, by the file's language)
         notify(why_no_server(cfg_, lsp_, lsp_doc_ == pane_->doc, a.failed, *pane_->doc));
         return;
     }
@@ -3561,6 +3564,8 @@ void App::lens_saved() {
 // or due to be asked once the cursor has rested or typing has paused (the
 // uses of the name at the cursor, the hints and colours on show). The
 // reference counts are lensdump's own to wait for.
+bool App::lsp_waiting() const { return assist_ && assist_->waiting; }
+
 bool App::lsp_asking() const {
     const Assist& a = *assist_;
     return lsp_pending_ || lsp_.asking() || a.uses_due_ns || a.extras_due_ns || a.waiting;

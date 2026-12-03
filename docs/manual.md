@@ -1326,6 +1326,30 @@ With init.lua open and changes in it not saved, the line is put there
 instead, to be saved with them. init.lua stays what counts: the screen
 only reads and writes it.
 
+After a setting's value the screen says where it was set: `init.lua:12`,
+or `.blit/init.lua:3` for the project's own file.
+
+**A project's own settings.** When the working folder becomes a project's
+(at start, or with a folder opened), its `.blit/init.lua`, if it has one,
+runs after init.lua, with the same `blit` (a file of your own, as
+`.blit/run.json` is: it runs without asking). What it sets with
+`blit.opt` is over init.lua's while that folder is the working folder,
+and taken away when another is; what else it sets up (keys, commands,
+handlers, servers) stays until init.lua runs again, which runs the
+project's file again too.
+
+**.editorconfig.** A file's `.editorconfig` properties (from the
+`.editorconfig` files in its folder and those above it, up to one with
+`root = true`; the nearest file's last matching section wins, a section
+with no `/` matching its name at any depth) are taken when it is first
+shown: `indent_style` and `indent_size` (`tab`: as wide as a tab) over
+`editor.indent_width` and the guess from its text, as if chosen from the
+status bar (which still changes them); `tab_width` its tabs' width;
+`end_of_line` a new, empty file's line ends (a file with lines keeps its
+own); and, as it is saved, `trim_trailing_whitespace` takes the spaces and
+tabs off the ends of its lines and `insert_final_newline` puts a newline
+at its end. Globs: `*`, `**`, `?`, `[abc]`, `[!abc]`, `{a,b}`, `{1..9}`.
+
 ```lua
 blit.opt.font.family = "Victor Mono"   -- a family name, or the path of a font file
 blit.opt.font.size = 14
@@ -3676,6 +3700,32 @@ button runs, Debug, Profile and the tests. Two kinds are capture presets:
   Screen in the program) are written there as `NAME_frameN.rdc`. Where
   `renderdoccmd` is not installed, the run says so.
 
+### Another editor's tasks and launch configurations
+
+A folder with VS Code's `.vscode/tasks.json` or `.vscode/launch.json` (as
+STM32Cube's, ESP-IDF's and PlatformIO's extensions write them) has them
+in the Build tab too, under **VS Code**: each task a task (a shell task's
+command as a line, a process's words quoted, `options.cwd` and
+`options.env`, its first `dependsOn` run first), and each launch
+configuration a run configuration F5 debugs: `cppdbg` with gdb (its
+`miDebuggerPath`, `-i dap`; a `miDebuggerServerAddress` is a target
+attached to, `setupCommands` run once it has; `MIMode: lldb` is
+lldb-dap), `lldb` (lldb-dap), `debugpy` and `python`, and `cortex-debug`
+against an `external` server (`gdbTarget`, `gdbPath`, its `svdFile` for
+the Peripherals tab); its `preLaunchTask` runs first. They are read as VS
+Code reads them: comments and trailing commas, the platform's own part
+(`osx`, `linux`) over the rest, `${workspaceFolder}`,
+`${workspaceFolderBasename}`, `${userHome}`, `${env:NAME}` filled in, and
+`${file}` and the rest of the file in front's at run time. A task that
+names `${input:...}` or `${command:...}`, or a configuration of a
+debugger blit has not, says so on its row and is not run.
+
+They are not yours, so none runs before the folder is trusted: the first
+time one is run (or F5 debugs one), blit asks, showing what it runs, and
+remembers the answer for that folder (and those in it) on that machine,
+in its cache (`trusted-folders`). Your own `.blit/` files run without
+asking.
+
 ### ESP-IDF and PlatformIO
 
 A folder that is an ESP-IDF project or a PlatformIO one has its tasks
@@ -5908,6 +5958,10 @@ src/appinstance.cpp the files handed over, and folders dropped on the window, op
 src/loginpath.*    started from the Dock: the PATH a login shell has, kept from the last time
 src/cmakeproj.*    CMake's file API: the query blit leaves in a build folder, and its answer read (targets, commands, compilers)
 src/appcmake.cpp   the active CMake configuration: chosen, kept, and given to clangd, the tests, the assembly view, Run and the Target row
+src/editorconfig.* .editorconfig read: its files up to the root, its sections' globs, a file's properties
+src/appeditorconfig.cpp a file's .editorconfig in its tab: indentation and tabs when shown, trimming and a last newline when saved
+src/vscode.*       VS Code's tasks.json and launch.json read (JSON with comments), as tasks and run configurations of another tool's
+src/trust.*        folders trusted to run another tool's files, remembered
 src/projenv.*      a project's environment: what its folder adds to a login shell there (.blit/env, direnv, mise), for its servers, debugger and kernel
 src/macapp.*       the application around blit on macOS: coming to the front (Objective-C)
 res/               blit.app: Info.plist, the icon and the script that draws it (icon.py)

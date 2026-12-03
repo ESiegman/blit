@@ -319,7 +319,11 @@ void App::debug_breaks_moved(const std::string& path, const std::vector<std::pai
 void App::debug_break_event(const json::Value& body) { debugui_->dbg.debug_break_event(body); }
 std::string App::debug_session_text() const { return debugui_->dbg.debug_session_text(); }
 void App::debug_session_take(const std::vector<std::string>& lines) { debugui_->dbg.debug_session_take(lines); }
-void App::debug_start() { debugui_->dbg.debug_start(); }
+void App::debug_start() {
+    // (Another tool's launch configuration: debugged only in a trusted folder.)
+    if (const BuildTask* c = run_config(); c && c->foreign && !debug_running() && !trusted_for(build_root(), *c)) return;
+    debugui_->dbg.debug_start();
+}
 bool App::debug_open(const std::string& near, const std::string& dir, bool python, const std::string& adapter) { return debugui_->dbg.debug_open(near, dir, python, adapter); }
 void App::debug_pytest(const std::string& root, const std::string& id) { debugui_->dbg.debug_pytest(root, id); }
 void App::debug_begin(const std::string& request, const std::string& arguments) { debugui_->dbg.debug_begin(request, arguments); }

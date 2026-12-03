@@ -1341,7 +1341,7 @@ struct ScriptApi {
     // ------------------------------------------------ blit.build
 
     static void push_task(lua_State* L, const BuildTask& t) {
-        lua_createtable(L, 0, 7);
+        lua_createtable(L, 0, 13);
         lua_pushlstring(L, t.system.data(), t.system.size());
         lua_setfield(L, -2, "system");
         lua_pushlstring(L, t.name.data(), t.name.size());
@@ -1356,6 +1356,19 @@ struct ScriptApi {
         lua_setfield(L, -2, "kind");
         lua_pushboolean(L, t.lasting);
         lua_setfield(L, -2, "long");
+        // (A run configuration's: what it runs, and how it is debugged; from another tool's files: foreign.)
+        lua_pushlstring(L, t.program.data(), t.program.size());
+        lua_setfield(L, -2, "program");
+        lua_pushlstring(L, t.args.data(), t.args.size());
+        lua_setfield(L, -2, "args");
+        lua_pushlstring(L, t.debug.adapter.data(), t.debug.adapter.size());
+        lua_setfield(L, -2, "adapter");
+        lua_pushlstring(L, t.debug.request.data(), t.debug.request.size());
+        lua_setfield(L, -2, "request");
+        lua_pushlstring(L, t.before.data(), t.before.size());
+        lua_setfield(L, -2, "before");
+        lua_pushboolean(L, t.foreign);
+        lua_setfield(L, -2, "foreign");
     }
     // blit.build.add(name, {detect = file(s) | function(root, files), tasks = list | function(root, files), first = bool})
     static int build_add(lua_State* L) {
@@ -1430,7 +1443,7 @@ struct ScriptApi {
             if (!h.first) lua_pushlstring(L, h.name.data(), h.name.size()), lua_rawseti(L, -2, ++i);
         return 1;
     }
-    // blit.build.tasks() -> the Build tab's tasks ({system, name, cmd, cwd, default} each).
+    // blit.build.tasks() -> the Build tab's tasks ({system, name, cmd, cwd, default, kind, long, program, args, adapter, request, before, foreign} each).
     static int build_list_tasks(lua_State* L) {
         const std::vector<BuildTask> tasks = app(L).build_tasks();
         lua_createtable(L, static_cast<int>(tasks.size()), 0);

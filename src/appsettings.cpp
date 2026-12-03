@@ -584,6 +584,8 @@ void App::settings_lay(Doc& d) {
         mark(now == config_lua(config_get(defaults(), it.key)) ? 0 : 1);
         text += now;
         std::string about = it.about;
+        // (Where it was set, when a file sets it: init.lua's line, or the project's .blit/init.lua's.)
+        if (const std::string from = setting_from(it.key); !from.empty()) about = from + (about.empty() ? "" : " \xC2\xB7 " + about);
         u8 about_style = 4;
         if (it.key == "editor.spell_check")  // (on, but nothing to check with here: why, as a warning)
             if (const std::string why = spell_not_checked(); !why.empty()) about = "not checked here: " + why, about_style = 5;

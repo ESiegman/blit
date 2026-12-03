@@ -1,0 +1,75 @@
+// .editorconfig in a file's tab (editorconfig.hpp): its indentation (a tab,
+// or so many spaces) and its tabs' width taken when it is first shown,
+// over the setting and the guess from its text (the status bar's choice
+// is still over them); a new, empty file's line ends; and, as it is saved,
+// trailing white space taken off its lines and a last newline put in.
+#include "app.hpp"
+#include "editorconfig.hpp"
+#include "remote.hpp"
+
+namespace blit {
+
+void App::ec_load(Doc& d) {
+    d.ec_read = true;
+    if (d.ed.path.empty() || is_remote(d.ed.path) || d.term || d.table || d.image || d.pdf || d.prof || d.wave) return;
+    auto ec = std::make_shared<EditorConfig>(editorconfig_for(d.ed.path));
+    if (!ec->any()) return;
+    if (ec->tab_width > 0) d.ed.tab_width = static_cast<u32>(ec->tab_width);
+    if (ec->indent_tabs >= 0 || ec->indent_size > 0) {
+        d.indent_tabs = ec->indent_tabs >= 0 ? ec->indent_tabs == 1 : false;
+        d.indent_step = d.indent_tabs ? 0 : static_cast<u32>(ec->indent_size > 0 ? ec->indent_size : static_cast<int>(d.ed.tab_width));
+        d.indent_chosen = true;  // (as if chosen from the status bar: not guessed over)
+    }
+    if (ec->crlf >= 0 && d.ed.buf.size() == 0) d.ed.set_crlf(ec->crlf == 1);  // (a new file's; one with lines keeps its own)
+    d.ec = std::move(ec);
+}
+
+void App::ec_on_save(Doc& d) {
+    if (!d.ec_read) ec_load(d);
+    if (!d.ec || d.read_only) return;
+    const EditorConfig& ec = *d.ec;
+    if (ec.trim_trailing != 1 && ec.final_newline != 1) return;
+    Editor& ed = d.ed;
+    bool began = false;
+    auto begin = [&] {
+        if (!began) ed.begin_group(), began = true;
+    };
+    if (ec.trim_trailing == 1)
+        for (u64 line = ed.buf.line_count(); line-- > 0;) {  // (from the end: an edit moves nothing before it)
+            const u64 start = ed.buf.line_start(line), end = ed.line_end(line);
+            u64 at = end;
+            while (at > start) {
+                char c = 0;
+                ed.buf.read(at - 1, &c, 1);
+                if (c != ' ' && c != '\t') break;
+                --at;
+            }
+            if (at < end) {
+                begin();
+                ed.replace(at, end, "");
+            }
+        }
+    if (ec.final_newline == 1 && ed.buf.size() > 0) {
+        char c = 0;
+        ed.buf.read(ed.buf.size() - 1, &c, 1);
+        if (c != '\n') {
+            begin();
+            ed.replace(ed.buf.size(), ed.buf.size(), ed.crlf() ? "\r\n" : "\n");
+        }
+    }
+    if (began) ed.end_group();
+}
+
+std::string App::ec_dump() {
+    Doc& d = *pane_->doc;
+    if (!d.ec_read) ec_load(d);
+    if (!d.ec) return "none";
+    const EditorConfig& e = *d.ec;
+    std::string out = std::string(e.indent_tabs == 1 ? "tabs" : e.indent_tabs == 0 ? "spaces" : "-") + " " + std::to_string(e.indent_size) +
+                      " tab " + std::to_string(e.tab_width) + " eol " + (e.crlf == 1 ? "crlf" : e.crlf == 0 ? "lf" : "-") +
+                      " trim " + std::to_string(e.trim_trailing) + " final " + std::to_string(e.final_newline) + " |";
+    for (const auto& [key, where] : e.from) out += " " + key + "@" + where.substr(where.rfind('/') + 1);
+    return out;
+}
+
+}  // namespace blit

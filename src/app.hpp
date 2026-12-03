@@ -178,6 +178,9 @@ struct Doc {
     u32 indent_step = 0;
     bool indent_tabs = true;
     bool indent_chosen = false;  // chosen from the status bar: no longer guessed (indent_step 0: the tab width)
+    // What its .editorconfig files say of it (editorconfig.hpp), read once it is shown; null: none, or not read yet.
+    std::shared_ptr<const struct EditorConfig> ec;
+    bool ec_read = false;
     std::string lang;            // its language as chosen from the status bar ("-": plain text); empty: by its name
     // A big file's widest line is found on a thread of its own, which
     // leaves the answer here. Declared last: the thread is stopped and
@@ -609,6 +612,9 @@ private:
     void take_measured();
     double max_scroll_x() const;
     u32 indent_step();
+    void ec_load(Doc& d);       // its .editorconfig's properties taken (appeditorconfig.cpp)
+    void ec_on_save(Doc& d);    // trim_trailing_whitespace and insert_final_newline, before it is written
+    std::string ec_dump();      // (the tests: the file in front's properties and where each came from)
 
     // The language server's part of the editor (applsp.cpp).
     struct Assist;
@@ -800,11 +806,15 @@ private:
     bool docs_k();
     bool hover_to_docs();
     bool periph_hover(u64 off, bool ask = true);  // (ask false: only whether there is one there)
-    void man_open(const std::string& spec);
+    void man_open(const std::string& spec, const std::string& sections = {});  // (sections: where spec names none, those looked in in turn, "3 2")
+    void pydoc_open(const std::string& name);
+    void docs_search();  // "Search the documentation": the man pages there, one chosen opened  // a Python name's documentation (pydoc's, with the project's Python), in the Docs tab
+    bool docs_lookup(u64 off);  // K with nothing from a server: the word's documentation by the file's language (man pages, pydoc); false if none is looked for
     void man_done();  // (Wake::kDocs)
     bool man_busy() const;
     bool markdown_outline();
     struct ManJob;
+    void docs_run(const std::shared_ptr<ManJob>& job, const std::string& script);  // (a page's script run on its machine, on a thread: man_done takes what it wrote)
     // The Plots tab (appplots.cpp): what Python processes blit starts show.
     void plots_start();
     void plots_take();  // (Wake::kPlots)
@@ -821,6 +831,7 @@ private:
     std::string lens_dump();
     bool lens_waiting() const;
     bool lsp_asking() const;
+    bool lsp_waiting() const;  // a file waits for its server (its project's environment)
     std::vector<GridNote> lens_view_notes_;
     // Spelling (appspell.cpp).
     void spell_marks(FrameDesc& fd);
@@ -1745,6 +1756,7 @@ private:
     void build_follow();   // after each frame: the folder looked at, when it changed
     void build_sync();     // what the worker that looked found
     void build_changed();  // look again (init.lua's systems changed, or Cmd+R)
+    bool trusted_for(const std::string& root, const BuildTask& t);  // (another tool's task or configuration: run only in a trusted folder)
     // The project's active CMake configuration (appcmake.cpp).
     void cmake_choose();
     void cmake_server_args(LspServer* s);
@@ -2086,6 +2098,15 @@ private:
     void apply_config(Config next);
     std::shared_ptr<ScriptUi> script_;  // null until there is a script (or a message)
     std::vector<ConfigSetting> script_settings_;  // made on top of the settings file's
+    // The project's own Lua file (<working folder>/.blit/init.lua), run when
+    // the working folder becomes its project's; its settings, over
+    // init.lua's while it is (taken away when another folder is).
+    std::string project_lua_;
+    std::vector<ConfigSetting> project_settings_;
+    bool project_running_ = false;
+    void project_script(const std::string& dir);
+    std::vector<ConfigSetting> all_settings() const;
+    std::string setting_from(const std::string& key) const;  // where a setting was last set ("init.lua:12", ".blit/init.lua:3"); "" if by none
     bool script_keys_ = false;       // some mapping is set, or keys are held for one: every key is looked at
     bool script_drop_text_ = false;  // a press was taken by a mapping: the text it types goes with it
     bool script_modes_ = false;      // some handler is for a change of mode: each one is noted as Vim makes it
