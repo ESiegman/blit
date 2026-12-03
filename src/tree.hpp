@@ -123,4 +123,10 @@ private:
     std::shared_ptr<Reader> reader_;
 };
 
+// A file or folder here moved to the system's Trash, where there is one
+// (macOS, Linux; BLIT_TRASH_DIR: another folder for it), else deleted (a
+// file, an empty folder). `plain`: no extension kept at the end of its name
+// when the Trash has one of that name (a folder).
+bool trash_here(const std::string& path, bool plain, std::string* err);
+
 }  // namespace blit

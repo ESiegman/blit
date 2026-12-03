@@ -739,17 +739,12 @@ bool FileTree::has_trash() {
 #endif
 }
 
-bool FileTree::trash(Node* node, std::string* err) {
-    if (!node || node == root_.get() || !node->parent) return false;
-    if (node->archive == 2) return *err = "what an archive holds is only to read", false;
-    const std::string from = path_of(node);
-    if (is_remote(from)) {  // (on the reader's thread; the node goes when it is done)
-        Op op;
-        op.change = {Change::kTrashed, from, {}, {}};
-        op.folder = path_of(node->parent);
-        queue(std::move(op));
-        return true;
-    }
+// A thing here moved to the system's Trash (where there is one; else
+// deleted: a file, or an empty folder). `plain`: its name has no extension
+// to keep at its end when another of that name is in the Trash already (a folder's).
+bool trash_here(const std::string& from, bool plain, std::string* err) {
+    const size_t slash = from.find_last_of('/');
+    const std::string leaf = slash == std::string::npos ? from : from.substr(slash + 1);
     const char* home = std::getenv("HOME");
     // (BLIT_TRASH_DIR names another folder to use as the Trash: the tests
     // must not put things in the real one.)
@@ -783,10 +778,10 @@ bool FileTree::trash(Node* node, std::string* err) {
         // A name not taken in the Trash: "notes.txt", "notes 2.txt", ...
         // (On Linux neither in files/ nor in info/, whose NAME.trashinfo is
         // made first, as the desktop's own Trash does, to keep the name.)
-        const size_t dot = node->dir && !node->archive ? std::string::npos : node->name.rfind('.');
-        const std::string stem = dot == std::string::npos || dot == 0 ? node->name : node->name.substr(0, dot);
-        const std::string ext = dot == std::string::npos || dot == 0 ? "" : node->name.substr(dot);
-        std::string name = node->name, info;
+        const size_t dot = plain ? std::string::npos : leaf.rfind('.');
+        const std::string stem = dot == std::string::npos || dot == 0 ? leaf : leaf.substr(0, dot);
+        const std::string ext = dot == std::string::npos || dot == 0 ? "" : leaf.substr(dot);
+        std::string name = leaf, info;
         FILE* f = nullptr;
         for (int n = 2;; ++n) {
             if (!exists(bin + "/" + name)) {
@@ -811,6 +806,21 @@ bool FileTree::trash(Node* node, std::string* err) {
             return false;
         }
     }
+    return true;
+}
+
+bool FileTree::trash(Node* node, std::string* err) {
+    if (!node || node == root_.get() || !node->parent) return false;
+    if (node->archive == 2) return *err = "what an archive holds is only to read", false;
+    const std::string from = path_of(node);
+    if (is_remote(from)) {  // (on the reader's thread; the node goes when it is done)
+        Op op;
+        op.change = {Change::kTrashed, from, {}, {}};
+        op.folder = path_of(node->parent);
+        queue(std::move(op));
+        return true;
+    }
+    if (!trash_here(from, node->dir && !node->archive, err)) return false;
     Node* parent = node->parent;
     std::erase_if(parent->kids, [&](const std::unique_ptr<Node>& k) { return k.get() == node; });
     rows_stale_ = true;
