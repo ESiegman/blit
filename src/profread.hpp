@@ -11,7 +11,11 @@
 // - collapsed stacks, "outer;inner;leaf 12" a line (Brendan Gregg's
 //   folded format: perf's stackcollapse, py-spy, heaptrack_print -F);
 // - rocprofv3's PC samples (CSV), each where a kernel was, by source line;
-// - blit's own kept profiles, and perf script's text.
+// - blit's own kept profiles, and perf script's text;
+// - Python's: cProfile's (pstats, `python -m cProfile -o run.prof`) and
+//   line_profiler's `.lprof`, read by a small helper run with the
+//   project's Python where the file is (pstats and pickle are Python's
+//   own); and Scalene's JSON, read here.
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -27,6 +31,15 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
 bool read_rocpd(SqlDb& db, std::stop_token stop, Profile* out, std::string* why);
 bool parse_speedscope(std::string text, Profile* out, std::string* why);
 bool parse_collapsed(std::string_view text, Profile* out, std::string* why);
+// What the Python helper wrote of a cProfile or line_profiler file
+// (pyprof_helper()): frames and stacks, each line a stack of its own for
+// line_profiler, with how often it ran.
+bool parse_pyprof(std::string_view text, Profile* out, std::string* why);
+// Scalene's JSON (`scalene run`'s scalene-profile.json, `--json`): its
+// stacks with their Python and native time, else each line's share.
+bool parse_scalene(std::string text, Profile* out, std::string* why);
+// The helper's text (for the tests: run by hand on a file).
+const char* pyprof_helper();
 // rocprofv3's PC samples (its pc_sampling_stochastic.csv or _host_trap.csv),
 // each a sample of the kernel it was in, at its source line, on a lane for
 // its GPU; the kernels' names from its kernel_trace.csv where the samples

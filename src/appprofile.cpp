@@ -262,6 +262,7 @@ struct App::ProfUi {
         const Profile* p = nullptr;
         std::vector<std::pair<u64, std::vector<u32>>> lines;  // line (from 0), cells
         std::vector<char> kinds;                               // 'F' a function's line, 'L' a hot line
+        std::vector<u64> hits;                                 // how often each ran, where counted (for the tests)
     };
     std::unordered_map<u64, Notes> notes;
     // Where each document's file is in the profile shown (looked for once, not each frame).
@@ -1735,7 +1736,9 @@ void App::prof_marks(FrameDesc& fd) {
             nt.font = font.generation();
             nt.lines.clear();
             nt.kinds.clear();
+            nt.hits.clear();
             std::map<u64, std::pair<std::string, u32>> by_line;  // line -> text, ink
+            std::map<u64, u64> hits;
             const u64 min_func = p.weight / 500, min_line = p.weight / 200;  // (0.2% and 0.5%)
             for (u32 fi = 1; fi < p.funcs.size(); ++fi) {
                 const ProfileFunc& f = p.funcs[fi];
@@ -1749,7 +1752,11 @@ void App::prof_marks(FrameDesc& fd) {
             for (const auto& [line, w] : *at.lines) {
                 if (w.self <= min_line || line == 0) continue;
                 const u64 l = line - 1;
-                const std::string text = "\xE2\x97\x8F " + percent(w.self, p.weight);
+                std::string text = "\xE2\x97\x8F " + percent(w.self, p.weight);
+                if (w.hits) {  // (line_profiler's: how often it ran)
+                    text += " \xC2\xB7 " + std::to_string(w.hits) + (w.hits == 1 ? " hit" : " hits");
+                    hits[l] = w.hits;
+                }
                 if (by_line.contains(l)) by_line[l].first += "  " + text;
                 else by_line[l] = {text, static_cast<u32>(w.self * 20 > p.weight ? kInkDiagnostic + 1 : kInkMuted)};
             }
@@ -1759,6 +1766,7 @@ void App::prof_marks(FrameDesc& fd) {
                 box.put(font, 0, 0, t.first, t.second);  // (upright: the font's italic may be a script)
                 nt.lines.push_back({l, std::move(box.cells)});
                 nt.kinds.push_back(t.first.starts_with("\xE2\x97\x86") ? 'F' : 'L');
+                nt.hits.push_back(hits.contains(l) ? hits[l] : 0);
             }
         }
         if (nt.lines.empty()) continue;
@@ -1879,7 +1887,10 @@ std::string App::prof_dump() {
         }
     } else if (auto it = u.notes.find(pane_->doc->id); it != u.notes.end()) {
         out += "; times on lines";
-        for (size_t k = 0; k < it->second.lines.size(); ++k) out += " " + std::to_string(it->second.lines[k].first + 1) + it->second.kinds[k];
+        for (size_t k = 0; k < it->second.lines.size(); ++k) {
+            out += " " + std::to_string(it->second.lines[k].first + 1) + it->second.kinds[k];
+            if (k < it->second.hits.size() && it->second.hits[k]) out += "x" + std::to_string(it->second.hits[k]);  // (ran so often)
+        }
     }
     return out;
 }

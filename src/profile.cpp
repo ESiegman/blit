@@ -356,7 +356,11 @@ std::string Profile::to_json() const {
         json::quote(o, file);
         o += ":[";
         bool one = true;
-        for (const auto& [line, w] : by_line) o += std::format("{}[{},{},{}]", one ? "" : ",", line, w.self, w.total), one = false;
+        for (const auto& [line, w] : by_line) {
+            o += std::format("{}[{},{},{}", one ? "" : ",", line, w.self, w.total);
+            o += w.hits ? std::format(",{}]", w.hits) : std::string("]");
+            one = false;
+        }
         o += "]";
     }
     return o + "}}";
@@ -399,7 +403,8 @@ bool Profile::from_json(std::string_view text, Profile* out, std::string* err) {
         p.timeline.push_back({s.at(0).number(), leaf, thread_leaf, static_cast<u64>(s.at(3).integer()), static_cast<u64>(s.at(4).integer())});
     }
     for (json::Value file : r["lines"])
-        for (json::Value l : file) p.lines[std::string(file.key())][static_cast<u32>(l.at(0).integer())] = {static_cast<u64>(l.at(1).integer()), static_cast<u64>(l.at(2).integer())};
+        for (json::Value l : file) p.lines[std::string(file.key())][static_cast<u32>(l.at(0).integer())] = {static_cast<u64>(l.at(1).integer()), static_cast<u64>(l.at(2).integer()),
+                                                                                    l.size() > 3 ? static_cast<u64>(l.at(3).integer()) : 0};
     if (p.nodes.empty() || p.funcs.empty()) {
         if (err) *err = "the profile's file is damaged";
         return false;
