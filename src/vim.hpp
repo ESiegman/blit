@@ -154,7 +154,7 @@ public:
     bool awaiting_char() const {
         return await_ == kFindChar || await_ == kReplaceChar || await_ == kRegisterName || await_ == kMarkSet || await_ == kMarkJump || await_ == kMacroStart ||
                await_ == kMacroPlay || await_ == kInsertRegister || await_ == kInsertLiteral || await_ == kSurroundAdd || await_ == kSurroundName ||
-               await_ == kSurroundDelete || await_ == kSurroundChange || await_ == kSurroundChangeTo;
+               await_ == kSurroundDelete || await_ == kSurroundChange || await_ == kSurroundChangeTo || await_ == kJumpChars;
     }
     // Normal mode with no command begun.
     bool idle() const { return mode_ == kNormal && !op_ && !counted_ && !reg_ && await_ == kNothing; }
@@ -329,6 +329,14 @@ public:
     // A cursor Q placed where the primary still is (it becomes a caret of
     // its own when the primary moves away), or kNone.
     u64 placed() const { return placed_; }
+    // Jump labels (gs and what is typed after it): each place on screen
+    // the typed text is, and the letter that goes there (0: none, too many).
+    struct JumpLabel {
+        u64 at = 0;
+        char label = 0;
+    };
+    const std::vector<JumpLabel>& jump_labels() const { return labels_; }
+    size_t jump_typed() const { return jump_typed_.size(); }
     // The text cx marked, waiting for the second (shown lit).
     bool exchange_marked(u64* lo, u64* hi) const {
         *lo = exchange_.lo, *hi = exchange_.hi;
@@ -350,7 +358,7 @@ private:
         bool linewise = false;
         bool blockwise = false;  // a rectangle: its lines go side by side with the text, not between
     };
-    enum Await : u8 { kNothing, kFindChar, kReplaceChar, kRegisterName, kMarkSet, kMarkJump, kMacroStart, kMacroPlay, kObject, kPrefixG, kPrefixZ, kPrefixWindow, kInsertRegister, kPrefixBracket, kInsertLiteral, kSurroundAdd, kSurroundName, kSurroundDelete, kSurroundChange, kSurroundChangeTo };
+    enum Await : u8 { kNothing, kFindChar, kReplaceChar, kRegisterName, kMarkSet, kMarkJump, kMacroStart, kMacroPlay, kObject, kPrefixG, kPrefixZ, kPrefixWindow, kInsertRegister, kPrefixBracket, kInsertLiteral, kSurroundAdd, kSurroundName, kSurroundDelete, kSurroundChange, kSurroundChangeTo, kJumpChars };
 
     u32 normal_key(Editor& ed, const VimKey& k);
     u32 insert_key(Editor& ed, const VimKey& k);
@@ -565,6 +573,9 @@ private:
         bool set = false;
         u64 lo = 0, hi = 0;
     } exchange_;
+    std::vector<JumpLabel> labels_;
+    std::string jump_typed_;
+    void jump_find(const Editor& ed);
     std::vector<CaretOp> caret_ops_;
     u64 placed_ = ~0ull;
     std::vector<u64> saved_carets_;  // the last carets' places, the primary's first (gQ, ]C)

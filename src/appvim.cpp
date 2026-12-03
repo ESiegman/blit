@@ -164,6 +164,8 @@ struct App::VimUi {
     std::string complete_head, complete_made;
     // :s's preview: what each match on show would become, between the characters after it.
     std::vector<GridNote> preview_notes, preview_all;
+    std::vector<GridNote> label_notes;  // (gs: each label over the place it goes to, and the notes there were)
+    std::vector<u32> label_cells;
     std::vector<u32> preview_cells;
 };
 
@@ -823,6 +825,29 @@ void App::vim_marks(FrameDesc& fd) {
             std::stable_sort(u.preview_all.begin(), u.preview_all.end(), [](const GridNote& a, const GridNote& b) { return a.line != b.line ? a.line < b.line : a.col < b.col; });
             grid.inserts = u.preview_all;
         }
+    }
+    // gs: each place lit, its label's letter over its first character.
+    if (const std::vector<Vim::JumpLabel>& labels = vim_.jump_labels(); cfg_.modal && !labels.empty() && pane_->doc->id == vim_doc_ && pane_->id == vim_pane_) {
+        u.label_cells.clear();
+        u.label_notes.assign(grid.notes.begin(), grid.notes.end());
+        const size_t own = u.label_notes.size();
+        u.label_cells.reserve(labels.size());
+        for (const Vim::JumpLabel& l : labels) {
+            if (l.at > ed.buf.size()) continue;
+            const u64 line = ed.buf.line_of(l.at);
+            const u32 col = ed.col_between(ed.buf.line_start(line), l.at);
+            const u32 len = static_cast<u32>(std::max<size_t>(1, vim_.jump_typed()));
+            u.block.push_back({line, col, col + len, kDecoMatch});
+            if (!l.label) continue;
+            for (u32 r = 0; r < grid.rows; ++r) {
+                if (grid.line_at(r) != line || col < grid.col_at(r) || col >= grid.end_at(r)) continue;
+                u.label_cells.push_back(static_cast<u32>(static_cast<u8>(l.label)) | (kInkAccent << kCellInkShift));
+                u.label_notes.push_back({line, col - grid.col_at(r), nullptr, 1, static_cast<i32>(r)});
+                break;
+            }
+        }
+        for (size_t i = own; i < u.label_notes.size(); ++i) u.label_notes[i].cells = u.label_cells.data() + (i - own);
+        grid.notes = u.label_notes;
     }
     static const Vim::Pattern kNoPattern{};
     const Vim::Pattern* boxed = find_highlight();

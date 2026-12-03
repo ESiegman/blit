@@ -5648,6 +5648,17 @@ void vim_test() {
         const char* after;
     };
     static const Case cases[] = {
+        // Jump labels: gs, the text, the label (the nearest "a", then "s"; none that follows a match).
+        {"|abc abd abe", "gsaba", "abc |abd abe"},
+        {"|abc abd abe", "gsabs", "abc abd |abe"},
+        {"|abc abd abe", "gsab<CR>", "abc |abd abe"},
+        {"|abc xyz", "gsxy", "abc |xyz"},
+        {"|abc Abd", "gsAb", "abc |Abd"},
+        {"|one two three", "dgstw", "|two three"},
+        {"|one two three", "vgsthd", "|hree"},
+        {"|abc", "gsq", "|abc"},
+        {"|abc abd abe", "gsab<Esc>x", "|bc abd abe"},
+        {"|abc abd", "gsab", "abc |abd"},  // (one place: there at once)
         // Surround: ys adds, ds takes away, cs changes; an opening bracket with blanks inside.
         {"he|llo world", "ysiw)", "|(hello) world"},
         {"he|llo world", "ysiw(", "|( hello ) world"},

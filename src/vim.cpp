@@ -1252,6 +1252,8 @@ void Vim::clear_pending() {
     reg_ = 0;
     await_ = kNothing;
     shown_.clear();
+    labels_.clear();
+    jump_typed_.clear();
 }
 
 // Outside Insert mode the cursor is on a character, not after the last one,
@@ -3012,6 +3014,43 @@ void Vim::end_carets(Editor& ed) {
     follow = true;
 }
 
+// ---- jump labels
+
+// Each place in the lines on screen that the text typed after gs is (in
+// either case, unless it has a capital), nearest the cursor first, and a
+// letter for each of them: none that comes after the text at any of them,
+// so that typing on goes on looking.
+void Vim::jump_find(const Editor& ed) {
+    labels_.clear();
+    if (jump_typed_.empty()) return;
+    const u64 lines = ed.buf.line_count(), cur = ed.cursor();
+    const u64 l0 = std::min(view_top, lines - 1), l1 = std::min<u64>(view_top + std::max<u32>(view_rows, 1), lines);
+    const bool exact = std::ranges::any_of(jump_typed_, [](char x) { return x >= 'A' && x <= 'Z'; });
+    auto fold = [&](char x) { return exact ? x : static_cast<char>(std::tolower(static_cast<unsigned char>(x))); };
+    std::string want = jump_typed_;
+    for (char& x : want) x = fold(x);
+    const u64 from = ed.buf.line_start(l0), to = l1 < lines ? ed.buf.line_start(l1) : ed.buf.size();
+    std::string text = ed.buf.text(from, std::min<u64>(to - from, 1 << 20));
+    for (char& x : text) x = fold(x);
+    std::string after;  // (the letters that follow a match: no label)
+    for (size_t at = text.find(want); at != std::string::npos; at = text.find(want, at + 1)) {
+        if (from + at == cur) continue;  // (where the cursor is already)
+        labels_.push_back({from + at, 0});
+        if (at + want.size() < text.size()) after += text[at + want.size()];
+    }
+    std::ranges::stable_sort(labels_, [&](const JumpLabel& x, const JumpLabel& y) {
+        const u64 dx = x.at > cur ? x.at - cur : cur - x.at, dy = y.at > cur ? y.at - cur : cur - y.at;
+        return dx < dy;
+    });
+    static constexpr const char* kLetters = "asdfghjklqwertyuiopzxcvbnm";
+    size_t next = 0;
+    for (JumpLabel& l : labels_) {
+        while (kLetters[next] && after.find(kLetters[next]) != std::string::npos) ++next;
+        if (!kLetters[next]) break;
+        l.label = kLetters[next++];
+    }
+}
+
 // ---------------------------------------------------------------- operators
 
 // Does an operator to the bytes [lo, hi). Linewise: they are whole lines.
@@ -4047,6 +4086,41 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
         const Await a = await_;
         await_ = kNothing;
         switch (a) {
+            case kJumpChars: {
+                // A label's letter: there. Enter: the nearest. Anything else
+                // is more of the text looked for, the labels made again.
+                if (ctrl) return done();
+                const JumpLabel* to = nullptr;
+                if (c == '\r' && !labels_.empty()) to = &labels_.front();
+                for (const JumpLabel& l : labels_)
+                    if (l.label && static_cast<u32>(l.label) == c && !jump_typed_.empty()) to = &l;
+                if (!to) {
+                    if (c == kBack) {
+                        if (jump_typed_.empty()) return done();
+                        jump_typed_.pop_back();
+                    } else if (c >= 32 && c != '\r') {
+                        jump_typed_ += utf8_of(c);
+                    } else {
+                        return done();
+                    }
+                    jump_find(ed);
+                    if (!jump_typed_.empty() && labels_.empty()) {
+                        message_ = "No match on screen";
+                        return fail();
+                    }
+                    if (jump_typed_.size() >= 2 && labels_.size() == 1) to = &labels_.front();
+                }
+                if (!to) {
+                    await_ = kJumpChars;
+                    message_ = "jump: " + jump_typed_;
+                    return kHandled;
+                }
+                Motion m;
+                m.to = to->at;
+                m.jump = true;
+                labels_.clear();
+                return apply(m);
+            }
             case kSurroundAdd:
             case kSurroundChangeTo:
                 if (ctrl || c == kBack) return done();
@@ -4354,6 +4428,13 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
         return kHandled;
     }
 
+    if (c == (kG | 's') && !ctrl) {  // gs: jump labels (an exclusive motion after an operator)
+        jump_typed_.clear();
+        labels_.clear();
+        await_ = kJumpChars;
+        message_ = "jump: ";
+        return kHandled;
+    }
     // Surround and exchange, after "y", "d" and "c": ys, yS, ds, cs, cx.
     if (op_ && !ctrl && !visual()) {
         if (op_ == 'y' && (c == 's' || c == 'S')) {

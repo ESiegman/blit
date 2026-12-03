@@ -406,3 +406,14 @@ def test_multiple_cursors_neovims_way(t):
     t.check("zqj: each line from here", text("text:zqj;text:I;text:-;key:Escape"), "-aaa\n-bbb\n-ccc\n")
     t.check("CTRL-L ends them", text("text:zqj;key:ctrl+L;text:x"), "aa\nbbb\nccc\n")
     t.check("gQ brings them back", text("text:zqj;key:ctrl+L;text:gQ;text:x"), "aa\nbb\ncc\n")
+
+
+def test_jump_labels(t):
+    """gs and a character: a letter over each place it is on screen, the
+    nearest first; the letter goes there."""
+    setup(t)
+    t.check("the labels over the places", run(t, "frame;text:gsl;rowsdump:2"), "rows | heaso worfd | second gine")
+    t.check("a label's letter: there", run(t, "frame;text:gslg;vimdump"), "NORMAL |  | 2:8 | second line")
+    t.check("more of the text: fewer places, the labels again", run(t, "frame;text:gsli;rowsdump:2"), "rows | hello world | second line")
+    t.check("and there when one is left", run(t, "frame;text:gsli;vimdump"), "NORMAL |  | 2:8 | second line")
+    t.check("after an operator: up to it", run(t, "frame;text:dgswo;vimdump"), "NORMAL |  | 1:1 | world")
