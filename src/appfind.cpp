@@ -585,7 +585,14 @@ struct App::Find {
         if (mode != kFindText || !shown || !shown->text || shown->hits.empty() || shown == last) return;
         last = shown;
         last_at = -1;
+        last_pattern = pattern;  // (and what replaces them: a results tab's replace)
+        last_with = with;
+        last_replacing = replacing;
+        last_regex = regex;
     }
+    Vim::Pattern last_pattern;
+    std::string last_with;
+    bool last_replacing = false, last_regex = false;
 
     // The preview of the chosen row's file (FindPreview): its reader, what
     // was last asked of it and what it gave, and the palette's inks for
@@ -1217,6 +1224,35 @@ void App::Find::files_replace(App& a) {
     if (a.cfg_.modal) a.vim_attach();
     say(a, "Replaced " + std::to_string(hits) + (hits == 1 ? " hit in " : " hits in ") + std::to_string(changed) + (changed == 1 ? " file" : " files") +
                (failed.empty() ? std::string() : "; not in " + failed) + unsaved);
+}
+
+// Search in files' hits for a results tab (appresults.cpp): those on show
+// in the box, else the last shown; with what replaces them, where "Replace
+// with" was there.
+bool App::find_results(std::vector<ResultHit>* out, std::string* what, ResultReplace* replace) {
+    Find& f = *find_;
+    const bool open = find_open_ && f.mode == kFindText && f.shown && f.shown->text;
+    if (open) find_current(2000);
+    const std::shared_ptr<const FindResults> r = open ? f.shown : f.last;
+    if (!r || !r->index || r->hits.empty()) return false;
+    const Vim::Pattern& p = open ? f.pattern : f.last_pattern;
+    const bool replacing = open ? f.replacing : f.last_replacing;
+    *what = "Search: " + (open ? f.typed : f.last_text);
+    if (replacing && !p.empty() && !p.bad()) {
+        replace->pattern = p;
+        replace->with = open ? f.with : f.last_with;
+        replace->rules = open ? f.regex : f.last_regex;
+    }
+    for (const FindHit& h : r->hits) {
+        ResultHit x;
+        x.path = r->index->root + "/" + std::string(r->index->path(h.file));
+        if (!is_remote(x.path)) x.path = full_path(x.path);
+        x.line = h.line, x.col = h.col;
+        x.text = h.text;
+        out->push_back(std::move(x));
+    }
+    if (open) find_close(false);
+    return true;
 }
 
 void App::find_file_open(bool replace, const std::string& typed) {

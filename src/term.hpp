@@ -14,7 +14,13 @@
 // 2 and 7), the modes in which a program asks for the mouse (9, 1000,
 // 1002, 1003, and 1006 for how it is told), and pictures: sixel, and the
 // kitty graphics protocol. Its lines are kept as the program wrote them: a
-// change of width wraps them again.
+// change of width wraps them again. And what a shell or a program says of
+// itself: where its prompts, commands and their output are and how each
+// command ended (OSC 133, from blit's shell integration or a shell's own),
+// links on its text (OSC 8), text for the clipboard (OSC 52, written, never
+// read) and notifications (OSC 9 and 777); those inside tmux's passthrough
+// (DCS tmux; ... ST) too.
+#include <algorithm>
 #include <deque>
 #include <map>
 #include <memory>
@@ -48,7 +54,33 @@ struct TermCell {
         kWrapped = 512,   // (a row's last cell) the line went on into the next row: one line, not two
         kPad = 1024,      // (a row's last cell) left blank where a wide character did not fit: not part of the line
     };
+    u16 link = 0;  // the link it is part of (OSC 8): Term::link's number, 0 none (it fits where the cell had padding)
     bool operator==(const TermCell&) const = default;
+};
+
+// A command a shell ran, as its marks (OSC 133) say: where its prompt
+// starts (A), where what was typed starts (B), its output's first line (C),
+// and where it ended (D), with its exit code. Lines are counted as a
+// picture's are, from the first the terminal ever had; ~0: not marked.
+struct TermCommand {
+    u64 prompt = 0;
+    u64 input = ~0ull;
+    u32 input_col = 0;
+    u64 output = ~0ull;
+    u64 end = ~0ull;
+    int exit = -1;  // (D's code; -1 when it gave none)
+    bool ended = false;
+    u64 last() const {  // its last line marked
+        u64 l = prompt;
+        for (const u64 x : {input, output, end})
+            if (x != ~0ull) l = std::max(l, x);
+        return l;
+    }
+};
+
+// A notification a program asked for (OSC 9's text, OSC 777's title and text).
+struct TermNote {
+    std::string title, body;
 };
 
 // A picture a program put on the screen (sixel, or kitty's protocol): its
@@ -121,6 +153,21 @@ public:
     u64 bells() const { return bells_; }
     u64 generation() const { return generation_; }  // counts up with every change
 
+    // The commands its shell marked (OSC 133), the oldest first: those whose
+    // lines have all gone off the top of the history go with them. A count
+    // that changes whenever one comes, goes or is marked again.
+    const std::deque<TermCommand>& commands() const { return commands_; }
+    u64 commands_generation() const { return commands_gen_; }
+    // Whether its shell has marked anything yet: a shell with blit's
+    // integration (or its own) has.
+    bool marked() const { return marked_; }
+    // A link's address (OSC 8), by the number a cell has (0: none, "").
+    const std::string& link(u16 n) const;
+    // What a program put on the clipboard (OSC 52), taken once: whether
+    // there is any. And its notifications, taken once.
+    bool take_clipboard(std::string* text);
+    std::vector<TermNote> take_notes();
+
     // A row as text (trailing blanks dropped): of the screen, and of the history.
     std::string row_text(u32 row) const;
     static std::string line_text(const TermCell* cells, u32 n);
@@ -153,6 +200,9 @@ private:
     void kitty(std::string_view control, std::string payload);
     void place(TermPicture p, bool move_cursor, bool kitty_cursor);
     void forget_pictures(bool alt, u64 from_line, u64 to_line);  // those on the screen given (and on lines [from, to) on the main one)
+    void forget_commands(u64 from_line);  // those on the main screen from that line on, and those all of whose lines are gone off the top
+    void mark(u8 kind, std::string_view rest);  // OSC 133's
+    void hyperlink(std::string_view params, std::string_view uri);  // OSC 8's
     void history_pop();
     void move_to(i64 r, i64 c);
     void reset();
@@ -208,6 +258,17 @@ private:
 
     std::string reply_, title_, cwd_;
     u64 bells_ = 0, generation_ = 0;
+
+    // What a shell says of its commands; links; the clipboard and notifications, until taken.
+    std::deque<TermCommand> commands_;
+    u64 commands_gen_ = 0;
+    bool marked_ = false;
+    std::vector<std::string> links_;       // [n - 1]: link n's address
+    std::map<std::string, u16> link_ids_;  // (an address with its id= parameter, to its number)
+    std::string clipboard_;
+    bool clipboard_set_ = false;
+    std::vector<TermNote> notes_;
+    bool osc_over_ = false;  // (the string under way grew past what is kept: dropped when it ends)
 };
 
 // How many columns a character takes: 2 for East Asian wide ones and most

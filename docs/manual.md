@@ -1383,6 +1383,31 @@ and the bottom line names it. It says how it went: "Replaced 37 hits in
 own)". (When a search has stopped at 3,000 lines, it asks for
 a narrower one first.)
 
+**Results as a tab.** **Open Search in files' hits as a tab** (in the
+command search, with the box open or after it: the hits last shown) opens
+them in a tab for reading, the way a diff tab shows changes: a heading for
+each file with its count, then each line with a hit, numbered with a `:`,
+what matched lit, and a line of the file on each side (`⋯` where lines are
+left out). **Open the references as a tab**, **Open the call hierarchy as
+a tab** (each row under its caller's name) and **Open the problems as a
+tab** (each message under its line) do the same for those. In the tab,
+`]` and `[` go to the next hit and the one before, Enter goes to it in its
+file, and `dd` drops it (on a heading, every hit in that file), so that
+**Replace in the hits left** (for a search made with Replace with there)
+replaces only on the lines still listed, asked first, a file open in a tab
+changed in one undo step and saved, as above; the tab then shows what the
+lines have become.
+
+**Edit the results in place** makes the tab one to type in: change the
+lines (leave their numbers, the headings and the rest as they are), and
+save (Cmd+S, `:w`): each changed line is written to its file, a file open
+in a tab changed there in one undo step and saved (unless it had changes
+of its own), any other read, changed and written where it is. A file whose
+line is no longer what the tab showed is not written, and the bottom line
+says so; a line added or taken out in the tab is refused until it is put
+back. The command again makes the tab one for reading again, its keys
+back.
+
 In the box: Up and Down (or Ctrl-P and Ctrl-N, Ctrl-K and Ctrl-J) choose,
 Page Up and Page Down go by a page, Enter opens, Esc (or a click beside the
 box, or the key that opened it) shuts it. Cmd+Shift+F turns a search for
@@ -3215,6 +3240,56 @@ or drag it into a split of its own.
 - The tab is named after the program's title (or the shell's folder), and
   closes when the shell exits; if it exits with an error, the tab stays
   and says so.
+
+### Prompts, links and notifications
+
+blit loads a small file into zsh, bash and fish as it starts them (not on
+another machine's agent alone: it writes the same files under
+`~/.cache/blit/shell` there), so that the shell marks each prompt, what is
+typed after it, what the command printed and how it ended (OSC 133). Your
+own files are read as they always are, and are never changed: zsh is
+started with a `ZDOTDIR` of blit's whose `.zshenv` puts yours back and reads
+your `.zshenv`, `.zshrc` and the rest; bash with blit's file as its
+`--init-file`, which reads `/etc/profile` and your `.bash_profile` (or
+`.bash_login`, or `.profile`) as a login shell would; fish through a
+`vendor_conf.d` on `XDG_DATA_DIRS` (fish 4 marks its prompts itself).
+`terminal.shell_integration = false` starts the shell as it was. A shell
+that marks its prompts itself (a prompt theme, iTerm2's or WezTerm's
+integration, tmux passing them on) works the same. With no marks, nothing
+is guessed.
+
+- Each command has a mark in the left margin at its prompt, coloured by how
+  it ended (green, red for a failure, grey while it runs), and the scroll
+  bar marks the commands in the history, red for those that failed.
+- **Go to the previous prompt** and **Go to the next prompt** (Cmd+Up and
+  Cmd+Down; Ctrl+Shift+Up and Down on Linux) bring each prompt to the top
+  of the view, the history included; past the last, the view is the screen
+  again.
+- **Select the command's output** (Cmd+Shift+A) selects what the command
+  gone to last printed, else the last command that printed, ready for Cmd+C.
+- A link a program writes (OSC 8: `ls --hyperlink`, `gcc`'s diagnostics,
+  `delta`) opens with Cmd+click: a `file://` link in the editor (on the
+  terminal's machine), anything else in the browser.
+- A program can set the clipboard (OSC 52, as tmux, vim and ssh sessions
+  do): what it sets is pasted next. It cannot read it, and what it sets is
+  at most 1 MB.
+- A program's notification (OSC 9, OSC 777 `notify`) is the system's while
+  blit is behind another window, else said on the bottom line.
+  `terminal.notify = false` keeps them all on the bottom line.
+- A theme's `ansi` (16 colours, black to white and then the bright ones)
+  is what programs' colours are drawn with; without it, blit's own.
+
+### Following a file
+
+**Follow the file as it grows** (in the command search) opens a tab beside
+the one in front that shows the file in front (or a log you name) as
+`tail -F` does: its last 64 KB first, from the start of a line, then each
+line as it is written, through a file being replaced or truncated. It is a
+tab for reading (the history's keys, Cmd+F, Cmd+K to clear it; nothing
+typed goes anywhere), and the problems in its lines are in the Problems tab
+under its name, as a build's are. A file on another machine is followed
+there, through blit's agent; when the connection drops, the tab says so and
+goes on from the byte it had got to once the connection is back.
 
 ### The Plots tab
 

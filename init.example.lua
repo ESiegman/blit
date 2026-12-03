@@ -67,6 +67,10 @@
 --     operator = "#908caa",
 --     punctuation = "#908caa",
 --   },
+--   -- A terminal's 16 colours, black to white and then the bright ones
+--   -- (without them, blit's own):
+--   ansi = { "#26233a", "#eb6f92", "#31748f", "#f6c177", "#9ccfd8", "#c4a7e7", "#ebbcba", "#e0def4",
+--            "#6e6a86", "#eb6f92", "#31748f", "#f6c177", "#9ccfd8", "#c4a7e7", "#ebbcba", "#e0def4" },
 -- }
 -- blit.opt.theme = "mine"
 
@@ -231,6 +235,10 @@
 ---------------------------------------------------------------- other machines
 -- blit.opt.remote.agent_idle = 10   -- minutes blit's agent there waits, with nothing working and no blit attached, before it ends
 -- blit.opt.remote.agent_keep = 24   -- hours it keeps what is working with no blit attached
+
+---------------------------------------------------------------- terminals
+-- blit.opt.terminal.shell_integration = true   -- zsh, bash and fish started with blit's file, which marks their prompts (your files left as they are)
+-- blit.opt.terminal.notify = true              -- a program's notification is the system's while blit is behind another window
 
 ---------------------------------------------------------------- building
 -- blit.opt.build.notify = true   -- a task that ends while blit is behind another window says so in a notification of the system's
