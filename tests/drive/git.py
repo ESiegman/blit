@@ -12,6 +12,7 @@ where it builds on it.)
 import filecmp
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -110,6 +111,35 @@ def test_blame(t):
     check(t, "so does the Git tab's Blame", run(t, poem, "frame;git:blame;gitdump"), 'main | branches *main origin/main | commits 1 "Start" | lines | blame ada: Start')
     t.write("blame.lua", INIT + "blit.opt.git.blame = true\n")
     check(t, "blame is no setting: init.lua cannot turn it on everywhere", run(t, poem, "frame;gitdump", init="blame.lua"), 'main | branches *main origin/main | commits 1 "Start" | lines')
+
+
+def test_blame_to_the_commit_and_back(t):
+    # Blame to the commit: the commit that last changed the cursor's line,
+    # shown (blame worked out first if it is not on); then the file as that
+    # commit's parent had it, blamed, in a tab, and from there back again,
+    # to the commit the line came in with. Enter in such a tab: the line's
+    # commit.
+    setup(t)
+    fresh(t)
+    poem = t.path("ada/poem.txt")
+    t.write("ada/poem.txt", POEM.replace("two", "TWO"))
+    git(t, "ada", "commit", "-q", "-am", "Louder")
+    t.write("ada/poem.txt", POEM.replace("two", "TWO!"))
+    git(t, "ada", "commit", "-q", "-am", "Loudest")
+    start, louder, loudest = (short(t, "ada", r)[:7] for r in ("HEAD~2", "HEAD~1", "HEAD"))
+
+    def tabs(out):
+        return re.sub(r"([0-9a-f]{7})[0-9a-f]{3}", r"\1", out[-1] if out else "")
+
+    check(t, "the commit of the line, with blame off: worked out, then shown", tabs(lines(t, "frame;gitwait;key:Down;command:Git: Show the commit of the line;gitwait;frame;tabsdump", poem)), "poem.txt | " + loudest)
+    got = lines(t, "frame;gitwait;key:Down;command:Git: Blame the line's commit's parent;gitwait;frame;gitwait;tabsdump;gitdump;lsptext", poem)
+    check(t, "the file as that commit's parent had it, blamed, in a tab, the cursor on the line", " ;; ".join(tabs([l]) for l in got[-3:]), "poem.txt | poem.txt at %s (blame) ;; main +2 | branches *main origin/main | commits 3 \"Loudest\" | blame tab %s:poem.txt | blame ada: Louder ;; one / TWO / three / four / five / " % (louder, louder))
+    back2 = "frame;gitwait;key:Down;command:Git: Blame the line's commit's parent;gitwait;frame;gitwait;command:Git: Blame the line's commit's parent;gitwait;frame;gitwait;"
+    got = lines(t, back2 + "tabsdump;gitdump", poem)
+    check(t, "and back again from there", " ;; ".join(tabs([l]) for l in got[-2:]), "poem.txt | poem.txt at %s (blame) | poem.txt at %s (blame) ;; main +2 | branches *main origin/main | commits 3 \"Loudest\" | blame tab %s:poem.txt | blame ada: Start" % (louder, start, start))
+    out = lines(t, back2 + "command:Git: Blame the line's commit's parent;gitwait;frame", poem)
+    check(t, "to the commit it came in with: nothing before it, said", re.sub(r"[0-9a-f]{10}", "HASH", out[-1] if out else ""), "blit: That line came in with HASH, the first commit of the file: nothing before it")
+    check(t, "Enter in a blame tab: the line's commit", tabs(lines(t, back2 + "key:Return;gitwait;frame;tabsdump", poem)), "poem.txt | poem.txt at %s (blame) | poem.txt at %s (blame) | %s" % (louder, start, start))
 
 
 def test_edited_staged_committed_pushed(t):
@@ -221,6 +251,138 @@ def test_a_conflict(t):
     got = re.sub(r" \| note .*", "", run(t, poem, "frame;gitwait;key:cmd+alt+B;git:pull;gitdump"), count=1)
     check(t, "a pull that conflicts: a merge under way, the file in conflict, its markers as added lines", got, "main +1 -1 merging | conflicts U:poem.txt | branches *main origin/main | commits 2 \"Bo's three\" | lines 3+ 5+3 | blame ada: Start")
     check(t, "the merge given up", run(t, poem, "frame;gitwait;key:cmd+alt+B;git:abort;gitdump"), "main +1 -1 | branches *main origin/main | commits 2 \"Bo's three\" | lines | blame ada: Start | note Abort merge: done")
+
+
+def test_merge_message_and_amend(t):
+    # A merge that stopped: its message, as git wrote it (comments left
+    # out), in the field to commit with; gone again when the merge is given
+    # up. Amend: the last commit made again, with the field's words, or its
+    # own message (with what is staged); with neither, its message put in the
+    # field first; one already pushed is asked about.
+    setup(t)
+    both_threes(t)
+    poem = t.path("bo/poem.txt")
+    got = run(t, poem, "frame;gitwait;git:pull;gitwait;gitfield")
+    check(t, "a merge that stopped for a conflict: git's message for it in the field", re.sub(r"^field 1 of [0-9]+: (Merge branch 'main' of ).*", r"\1", got), "Merge branch 'main' of ")
+    check(t, "the merge given up: the field empty again", run(t, poem, "frame;gitwait;git:pull;gitwait;git:abort;gitwait;gitfield"), "field 1 of 1: ^")
+    git(t, "bo", "reset", "-q", "--hard", "origin/main")
+    fresh(t)
+    poem = t.path("ada/poem.txt")
+    t.write("ada/poem.txt", POEM + "six\n")
+    git(t, "ada", "commit", "-q", "-am", "Six")
+    check(t, "nothing staged, no words: the last commit's message in the field", run(t, poem, "frame;gitwait;git:amend;gitfield"), "field 1 of 1: Six^")
+    got = run(t, poem, "frame;gitwait;git:amend:Six lines;gitwait;gitdump")
+    check(t, "with words: the commit made again with them (no more commits than before)", got, 'main +1 | branches *main origin/main | commits 2 "Six lines" | lines | note Amend: done')
+    t.write("ada/new.txt", "new\n")
+    git(t, "ada", "add", "new.txt")
+    got = run(t, poem, "frame;gitwait;git:amend;gitwait;gitdump") + " / " + git(t, "ada", "show", "--stat", "--format=%s", "HEAD").split("\n")[0] + " " + str("new.txt" in git(t, "ada", "show", "--stat", "HEAD"))
+    check(t, "with what is staged and no words: its own message kept", got, 'main +1 | branches *main origin/main | commits 2 "Six lines" | lines | note Amend: done / Six lines True')
+    git(t, "ada", "push", "-q")
+    check(t, "one already pushed: asked first", run(t, poem, "frame;gitwait;git:amend:Again;asked"), "The last commit is on origin/main already. Amend it anyway? (Pushing it again then needs --force.)")
+
+
+def six_commits_one_bad(t):
+    """Ada's six commits after Start, one a second apart; from the fourth on, num.txt says "bug"."""
+    fresh(t)
+    for n in range(1, 7):
+        d = "2099-01-01T00:00:0%d" % n
+        t.write("ada/num.txt", "v%d\n%s" % (n, "bug\n" if n >= 4 else ""))
+        git(t, "ada", "add", "num.txt")
+        git(t, "ada", "commit", "-qm", "C%d" % n, env={"GIT_AUTHOR_DATE": d, "GIT_COMMITTER_DATE": d})
+
+
+def hyperfine(t, name, times):
+    t.write(name, '{"results": [{"command": "work", "mean": %f, "stddev": 0.01, "times": [%s]}]}' % (sum(times) / len(times), ", ".join(str(x) for x in times)))
+    return t.path(name)
+
+
+def test_bisect(t):
+    # A bisect in the Git tab: started with the bad commit and a good one,
+    # each commit's mark in History, the commit to try and how many are left
+    # on its heading; marked by hand; run by a command; the first bad commit
+    # found opens in its commit's tab; ended.
+    setup(t)
+    six_commits_one_bad(t)
+    poem = t.path("ada/poem.txt")
+    c1 = short(t, "ada", "HEAD~5")
+    got = joined(lines(t, "frame;gitwait;git:bisect:HEAD %s;gitwait;gitgraph;gitdump" % c1, poem))
+    tried = git(t, "ada", "log", "-1", "--format=%s", "HEAD").strip()
+    want = "".join("%s/" % (("bad " if n == 6 else "good " if n == 1 else "try " if "C%d" % n == tried else "") + "C%d" % n) for n in range(6, 0, -1))
+    check(t, "started: History the bad commit's, each commit's mark, the one checked out to try", re.sub(r"● +| \[[^]]*\]", "", got.split("Start")[0]), want)
+    check(t, "how many may still be the first bad one", re.sub(r".*(\| bisect.*?) \| commits.*", r"\1", got.split("/")[-2]), '| bisect bad "C6" good "C1" left 5')
+    # (Marked by hand: what git checked out, good or bad as it is.)
+    git(t, "ada", "bisect", "reset")
+    m = "bad" if int(tried[1:]) >= 4 else "good"
+    got = run(t, poem, "frame;gitwait;git:bisect:HEAD %s;gitwait;git:%s;gitwait;gitdump" % (c1, m))
+    check(t, "the commit checked out marked by hand", str(('%s "%s"' % (m, tried)) in got), "True")
+    git(t, "ada", "bisect", "reset")
+    c4 = git(t, "ada", "rev-parse", "main~2").strip()
+
+    def named(s):  # (C4's hash, as short as git shortens it, by its name)
+        return re.sub(r"\b([0-9a-f]{7,40})\b", lambda m: "C4" if c4.startswith(m.group(1)) else m.group(1), s)
+
+    got = lines(t, "frame;gitwait;git:bisect:HEAD %s;gitwait;git:bisectrun:! grep -q bug num.txt;gitwait;gitdump;tabsdump" % c1, poem)
+    check(t, "run by a command: the first bad one found, said, its commit's tab opened", named(re.sub(r".*(left [0-9]+).*(note .*)", r"\1 \2", got[-2]) + " " + str("First bad: C4" in named(got[-1]))),
+          "left 1 note First bad commit: C4 True")
+    check(t, "ended: back on main, no bisect", run(t, poem, "frame;gitwait;git:bisectreset;gitwait;gitdump").split(" | ")[0], "main +6")
+    # Benchmark results deciding: a run kept as the base, and a command that
+    # writes results (slower from the fourth commit on): blit --bisect-bench
+    # compares each with it, slower beyond the noise bad, else good.
+    base = hyperfine(t, "base.json", [1.0, 1.01, 0.99, 1.0, 1.02])
+    hyperfine(t, "fast.json", [1.0, 0.99, 1.01, 1.0, 1.0])
+    hyperfine(t, "slow.json", [2.0, 2.02, 1.99, 2.01, 2.0])
+    bench = t.write("bench.sh", 'if grep -q bug num.txt; then cp %s "$1"; else cp %s "$1"; fi\n' % (t.path("slow.json"), t.path("fast.json")))
+    line = "%s --bisect-bench %s %s sh %s %s" % (t.binary, base, t.path("now.json"), bench, t.path("now.json"))
+    got = lines(t, "frame;gitwait;git:bisect:HEAD %s;gitwait;git:bisectrun:%s;gitwait;gitdump" % (c1, line), poem)
+    check(t, "benchmark results deciding: the first slower commit found", named(re.sub(r".*(note .*)", r"\1", got[-1])), "note First bad commit: C4")
+
+
+def test_format_only_the_changed_lines(t):
+    # Formatting only the lines changed since the last commit: the command,
+    # and format.changed_lines on save; a file with no committed version is
+    # all new, and formatted whole.
+    setup(t)
+    fresh(t)
+    t.write("ada/f.py", "x = 1\ny = 2\nz = 3\n")
+    git(t, "ada", "add", "f.py")
+    git(t, "ada", "commit", "-qm", "Code")
+    prog = 'import sys; sys.stdout.write(sys.stdin.read().upper())'
+    fmt = INIT + 'blit.opt.format.programs.python = { "python3", "-c", [[%s]] }\n' % prog
+    t.write("fmt.lua", fmt)
+    t.write("save.lua", fmt + "blit.opt.format.on_save = true\nblit.opt.format.changed_lines = true\n")
+    f = t.path("ada/f.py")
+    got = run(t, f, "frame;gitwait;key:Down;key:End;text:2;frame;command:Format the lines changed since the last commit;frame;lsptext", init="fmt.lua")
+    check(t, "the command: only the changed line formatted", got.split(" @ ")[0], "x = 1 / Y = 22 / z = 3 / ")
+    run(t, f, "frame;gitwait;key:End;text:0;key:cmd+S;frame", init="save.lua")
+    check(t, "format.changed_lines: on save, only the changed line", read(f), "x = 10\ny = 2\nz = 3\n".replace("x = 10", "X = 10"))
+    t.write("ada/g.py", "a = 1\nb = 2\n")
+    got = run(t, t.path("ada/g.py"), "frame;gitwait;command:Format the lines changed since the last commit;frame;lsptext", init="fmt.lua")
+    check(t, "a file git does not know yet: all new, all formatted", got.split(" @ ")[0], "A = 1 / B = 2 / ")
+
+
+def test_code_colours_in_diff_and_merge_tabs(t):
+    # A diff tab's code coloured as its language is (in one column every
+    # line of code, the gutter's bars saying which were added and taken
+    # away); a merge tab's too. Looked at only where the Python grammar is
+    # installed in the data folder blit uses; elsewhere, no colours and
+    # nothing else changed.
+    setup(t)
+    fresh(t)
+    t.write("ada/f.py", "def f(x):\n    return x + 1\n")
+    git(t, "ada", "add", "f.py")
+    git(t, "ada", "commit", "-qm", "Code")
+    t.write("ada/f.py", "def f(x):\n    # add two\n    return x + 2\n")
+    installed = re.search(r"^ *python +installed", subprocess.run([t.binary, "--grammars"], env=t.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout, re.M)
+    out = lines(t, "frame;gitwait;git:diff:f.py;gitwait;codecolours;gitview", t.path("ada/f.py"))
+    view = [l for l in out if l.startswith("changes f.py")]
+    check(t, "the diff's lines, as they were coloured added and taken away", joined(out[out.index(view[0]):] if view else out, "/").split("/", 1)[1] if view else "", "diff --git a/f.py b/f.py/index/--- a/f.py/+++ b/f.py/@@ -1,2 +1,3 @@/ def f(x):/[--    return x + 1-]/{++    # add two+}/{++    return x + 2+}/".replace("index/", re.sub(r".*(index [^/]*/).*", r"\1", joined(out, "/"), flags=re.S)))
+    colours = [l for l in out if l.startswith("code colours") or l.startswith("no code colours")]
+    if not installed:
+        print("code colours skipped: the python grammar is not installed")
+        check(t, "no grammar: no code colours", colours[0] if colours else "", "no code colours")
+        return
+    got = colours[0] if colours else ""
+    t.check("the code coloured (a keyword, a comment), and each line of code's bar", ("keyword" in got) and ("comment" in got) and got.endswith("| bars 7- 8+ 9+"), True)
 
 
 def test_discarded_untracked_diff(t):
@@ -366,10 +528,10 @@ def test_a_changes_mark(t):
     setup(t)
     long_and_code(t)
     lng = t.path("ada/long.txt")
-    check(t, "a click on a change's mark offers to stage it, or to show the diff there", run(t, lng, "frame;gitwait;gutterclick:12;gitdump"), 'main +2 | changes M:long.txt | branches *main origin/main | commits 3 "Code" | lines 2~ 11+3 | offer stage, diff')
+    check(t, "a click on a change's mark offers to stage it, or to show the diff there", run(t, lng, "frame;gitwait;gutterclick:12;gitdump"), 'main +2 | changes M:long.txt | branches *main origin/main | commits 3 "Code" | lines 2~ 11+3 | offer stage, diff, old text, revert')
     got = run(t, lng, "frame;gitwait;gutterclick:12;key:Return;gitwait;gitdump") + " / " + staged(t)
     check(t, "Enter stages it, and it is marked staged", got, 'main +2 | staged M:long.txt | changes M:long.txt | branches *main origin/main | commits 3 "Code" | lines 2~ 11+3s | note Stage: done / @@ -8,6 +8,9 @@ seven +A +B +C ')
-    check(t, "a staged change's mark offers to unstage it", run(t, lng, "frame;gitwait;gutterclick:11;gitdump"), 'main +2 | staged M:long.txt | changes M:long.txt | branches *main origin/main | commits 3 "Code" | lines 2~ 11+3s | offer unstage, diff')
+    check(t, "a staged change's mark offers to unstage it", run(t, lng, "frame;gitwait;gutterclick:11;gitdump"), 'main +2 | staged M:long.txt | changes M:long.txt | branches *main origin/main | commits 3 "Code" | lines 2~ 11+3s | offer unstage, diff, old text, revert')
     check(t, "and does", run(t, lng, "frame;gitwait;gutterclick:11;key:Return;gitwait;gitdump"), 'main +2 | changes M:long.txt | branches *main origin/main | commits 3 "Code" | lines 2~ 11+3 | note Unstage: done')
     check(t, "or shows the diff, at that change", summary(view(t, lng, "frame;gitwait;gutterclick:12;key:Down;key:Return;gitwait;gitview")), "changes long.txt, one column: 2 hunks, cursor in 2")
     check(t, "a click beside an unchanged line, or Esc, offers nothing", run(t, lng, "frame;gitwait;gutterclick:5;gitdump;gutterclick:2;key:Escape;gitdump"), 'main +2 | changes M:long.txt | branches *main origin/main | commits 3 "Code" | lines 2~ 11+3')
@@ -388,6 +550,44 @@ def test_a_changes_mark(t):
     t.write("ada/long.txt", CHANGED.replace("TWO\n", "TWO" + " and a good many more words" * 8 + "\n", 1))
     got = " ".join(run(t, lng, "frame;gitwait;command:Toggle soft wrap;frame;gutterdump").split(" ")[:9])
     check(t, "soft wrap: a change's bar beside each row of its line", got, "gutter 1 2~ ~ ~ ~ 3 4 5")
+
+
+def test_changes_in_the_file(t):
+    # A file's changes since the last commit, in the file: gone through
+    # (Option+F5 and Shift+Option+F5, Vim's ]c and [c), each one's old text
+    # in a box under it, and put back as it was committed (one undo takes
+    # that back).
+    setup(t)
+    long_and_code(t)
+    lng = t.path("ada/long.txt")
+    t.write("ada/long.txt", CHANGED.replace("thirteen\n", ""))
+
+    def at_line(out):
+        m = re.search(r"Ln ([0-9]+),", " ".join(out))
+        return m.group(1) if m else "?"
+
+    def where(script, **kw):
+        return " ".join(at_line([l]) for l in lines(t, "frame;gitwait;" + script, lng, **kw) if l.startswith("status") or "Ln " in l)
+
+    got = where("key:alt+F5;frame;statusdump;key:alt+F5;frame;statusdump;key:alt+F5;frame;statusdump;key:shift+alt+F5;frame;statusdump")
+    check(t, "Option+F5 to each change, Shift+Option+F5 back (lines taken away: on the line after them)", got, "2 11 16 11")
+    out = lines(t, "frame;gitwait;key:%s;key:alt+F5;frame" % DOC_END, lng)
+    check(t, "none after the last: said", out[-1] if out else "", "blit: No change after the cursor")
+    t.write("vim.lua", "blit.opt.lsp.enabled = false\n")
+    check(t, "with Vim: ]c, 2]c, [c", where("vim:]c;frame;statusdump;vim:gg2]c;frame;statusdump;vim:[c;frame;statusdump", init="vim.lua"), "2 11 2")
+    check(t, "a change's old text, in a box under it", run(t, lng, "frame;gitwait;key:alt+F5;command:Git: Show the old text of the change at the cursor;frame;gitbefore"), "Changed since the last commit / - two / + TWO")
+    check(t, "lines added: only those", run(t, lng, "frame;gitwait;key:alt+F5;key:alt+F5;command:Git: Show the old text of the change at the cursor;frame;gitbefore"), "Added since the last commit / + A / + B / + C")
+    check(t, "n goes on to the next change's", run(t, lng, "frame;gitwait;key:alt+F5;command:Git: Show the old text of the change at the cursor;frame;key:n;frame;key:n;frame;gitbefore"), "Taken away since the last commit / - thirteen")
+    check(t, "Esc puts it away", run(t, lng, "frame;gitwait;key:alt+F5;command:Git: Show the old text of the change at the cursor;frame;key:Escape;frame;gitbefore"), "no old text")
+    got = run(t, lng, "frame;gitwait;key:alt+F5;command:Git: Show the old text of the change at the cursor;frame;key:Return;gitwait;gitdump;lsptext")
+    check(t, "Enter in it reverts the change: the text as the last commit has it there", got, "one / two / three / four / five / six / seven / eight / nine / ten / A / B / C / eleven / twelve / fourteen / ")
+    revert = "key:alt+F5;command:Git: Revert the change at the cursor;gitwait;"
+    got = lines(t, "frame;gitwait;" + revert * 3 + "gitdump;lsptext", lng)
+    check(t, "each reverted in turn (lines added taken away, lines taken away put back): the file as committed", " ;; ".join(got[-2:]), 'main +2 | changes M:long.txt | branches *main origin/main | commits 3 "Code" | lines ;; ' + LONG.replace("\n", " / "))
+    check(t, "one undo takes a revert back", run(t, lng, "frame;gitwait;key:alt+F5;command:Git: Revert the change at the cursor;gitwait;key:cmd+Z;gitwait;lsptext"), CHANGED.replace("thirteen\n", "").replace("\n", " / "))
+    got = run(t, lng, "frame;gitwait;gutterclick:12;key:Down;key:Down;key:Return;frame;gitbefore")
+    check(t, "from a change's mark: its old text", got, "Added since the last commit / + A / + B / + C")
+    check(t, "nothing to revert where nothing changed: said", run(t, lng, "frame;gitwait;command:Git: Revert the change at the cursor;frame"), "blit: No change at the cursor to revert")
 
 
 def test_stashes(t):
@@ -660,6 +860,32 @@ def test_compare_with_a_revision(t):
         check(t, "%s, from a new file not saved: said" % c, run(t, poem, "frame;gitwait;command:New file;command:Git: %s;frame" % c), "blit: Not a file in the repository")
 
 
+def test_project_and_branch_diff(t):
+    # The project's diff: every change not committed, in one tab (the files
+    # changed, then their hunks); the project against another commit; and a
+    # branch's diff since it left another (what it committed). Enter on a
+    # file of the list: its diff below; on a hunk's line: the file there.
+    setup(t)
+    side_branch(t)
+    changed(t)
+    t.write("ada/code.c", CODE.replace("return n;", "return n + 1;"))
+    lng = t.path("ada/long.txt")
+    got = view(t, lng, "frame;gitwait;command:Git: Show all the changes;gitwait;gitview")
+    check(t, "every change not committed, in one tab: the files, then their hunks", re.sub(r"index [0-9a-f]+\.\.[0-9a-f]+", "index X", got),
+          "other All changes, one column: 3 hunks, cursor in 1 /  code.c   | 2 +- /  long.txt | 5 ++++- /  2 files changed, 5 insertions(+), 2 deletions(-) /  / diff --git a/code.c b/code.c / index X 100644 / --- a/code.c / +++ b/code.c / @@ -1,3 +1,3 @@ /  int parse(const char* s, int n) { / [--    return n;-] / {++    return n + 1;+} /  } / diff --git a/long.txt b/long.txt / index X 100644 / --- a/long.txt / +++ b/long.txt / @@ -1,5 +1,5 @@ /  one / [--two-] / {++TWO+} /  three /  four /  five / @@ -8,6 +8,9 @@ seven /  eight /  nine /  ten / {++A+} / {++B+} / {++C+} /  eleven /  twelve /  thirteen")
+    got = summary(view(t, lng, "frame;gitwait;command:Git: Show all the changes;gitwait;key:%s;key:Down;key:Return;gitview" % DOC_START))
+    check(t, "Enter on a file of the list: its diff, below", got, "other All changes, one column: 3 hunks, cursor in 2")
+    got = lines(t, "frame;gitwait;command:Git: Show all the changes;gitwait;key:];key:]%s;key:Return;frame;tabsdump;statusdump" % (";key:Down" * 4), lng)
+    check(t, "Enter on a hunk's line: the file, at that line", got[-2] + " ;; " + re.sub(r".*(Ln [0-9]+), .*", r"\1", got[-1]) if len(got) > 1 else "", "long.txt | All changes ;; Ln 11")
+    git(t, "ada", "checkout", "-q", ".")
+    got = view(t, lng, "frame;gitwait;command:Git: Compare the project with\u2026;frame;text:side;findwait;key:Return;gitwait;gitview")
+    check(t, "the project against a branch: what it has that the files do not", summary(got), "other Project (against side), one column: 1 hunks, cursor in 1")
+    git(t, "ada", "switch", "-q", "side")
+    got = view(t, lng, "frame;gitwait;command:Git: Compare the branch with\u2026;frame;finddump;key:Return;gitwait;gitview")
+    check(t, "a branch's diff since it left another (the one it follows offered first, else the others)", re.sub(r"index [0-9a-f]+\.\.[0-9a-f]+", "index X", got),
+          "other side since main (branch), one column: 1 hunks, cursor in 1 /  side.txt | 1 + /  1 file changed, 1 insertion(+) /  / diff --git a/side.txt b/side.txt / new file mode 100644 / index X / --- /dev/null / +++ b/side.txt / @@ -0,0 +1 @@ / {++side+}")
+
+
 def test_worktrees_and_submodules(t):
     # Worktrees: listed (this one first), made for a branch beside the
     # repository, and opened as the folder worked in (its branch in the tab).
@@ -779,16 +1005,16 @@ def test_pull_request_tab(t):
     got = lines(t, tab + ";" + ";".join(["key:Down"] * 10) + ";key:Return;luawait;frame;tabsdump", poem)
     check(t, "Enter on a check: its CI run", got[-1] if got else "", "poem.txt | PR #12 | CI: run 7001")
     t.write("gh.log", "")
-    t.check("a comment, asked first", "Post this comment on #12 on GitHub?" in lines(t, tab + ";command:Git: Comment on the pull request\u2026;text:Nice;key:Return;asked", poem), True)
+    t.check("a comment, asked first", "Post this comment on #12 on GitHub?" in lines(t, tab + ";command:Git: Comment on the pull request\u2026;text:Nice;key:Return;luawait;asked", poem), True)
     check(t, "(gh told)", "\n".join(gh("pr comment")), "pr comment 12 --body Nice")
-    check(t, "merged (squashed), asked first", run(t, poem, tab + ";command:Git: Merge the pull request\u2026;frame;key:Down;key:Return;asked"), "Merge #12 on GitHub (squashed)?")
+    check(t, "merged (squashed), asked first", run(t, poem, tab + ";command:Git: Merge the pull request\u2026;frame;key:Down;key:Return;luawait;asked"), "Merge #12 on GitHub (squashed)?")
     check(t, "(gh merged it)", "\n".join(gh("pr merge")), "pr merge 12 --squash")
     t.write("gh.log", "")
-    got = run(t, poem, tab + ";open:%s;key:Down;command:Git: Add a line comment to the pending review\u2026;text:Too loud;key:Return;frame;command:Git: Send the pending review\u2026;frame;key:Down;key:Down;key:Return;text:Please;key:Return;asked" % poem)
+    got = run(t, poem, tab + ";open:%s;key:Down;command:Git: Add a line comment to the pending review\u2026;text:Too loud;key:Return;frame;command:Git: Send the pending review\u2026;frame;key:Down;key:Down;key:Return;text:Please;key:Return;luawait;asked" % poem)
     check(t, "a pending review's line comment, sent as one review, asked first", got, "Send a review of #12 with 1 line comment on GitHub?")
     check(t, "(gh told: one review, its line comment in it)", "\n".join(gh("api -X POST")), "api -X POST repos/{owner}/{repo}/pulls/12/reviews -f event=REQUEST_CHANGES -f body=Please -f comments[][path]=poem.txt -F comments[][line]=2 -f comments[][body]=Too loud")
     t.write("gh.log", "")
-    check(t, "a new pull request, its title the last commit's, asked first", run(t, poem, "frame;gitwait;command:Git: Make a pull request of this branch\u2026;luawait;frame;finddump;key:Return;frame;key:Return;asked"), "Make a pull request on GitHub of this branch: \u201cStart\u201d?")
+    check(t, "a new pull request, its title the last commit's, asked first", run(t, poem, "frame;gitwait;command:Git: Make a pull request of this branch\u2026;luawait;frame;finddump;key:Return;frame;key:Return;luawait;asked"), "Make a pull request on GitHub of this branch: \u201cStart\u201d?")
 
 
 def test_ci_runs(t):
@@ -807,7 +1033,7 @@ def test_ci_runs(t):
     got = run(t, poem, runs + ";finddump")
     check(t, "the runs, the newest first", re.sub(r", [0-9]+ [a-z]+ ago", ", AGO", got), "pick [] 2 : >\u2717 tests #12  Louder poem  \u00b7 main, push, AGO \u2713 tests #11  Quieter poem  \u00b7 main, push, AGO")
     got = lines(t, runs + ";key:Return;luawait;frame;statusdump;lsptext", poem)
-    check(t, "one's jobs and steps", got[-1] if got else "", "\u2717 tests #12  Louder poem / main, push, 0123456789 /  / \u2717 build /     \u2713 Set up job /     \u2717 Build / \u2713 lint /     \u2713 Lint")
+    check(t, "one's jobs and steps", got[-1] if got else "", "\u2717 tests #12  Louder poem / main, push, 0123456789 /  / \u2717 build /     \u2713 Set up job /     \u2717 Build / \u2713 lint /     \u2713 Lint /  / Artefacts /     \U0001f4e6 reports  2 KB /     \U0001f4e6 old-logs  4.8 MB  (expired)")
     t.check("the cursor on the failed job", "Ln 4, Col 1" in (got[-2] if len(got) > 1 else ""), True)
     got = " ;; ".join(lines(t, runs + ";key:Return;luawait;frame;key:Return;luawait;frame;tabsdump;problemsdump", poem))
     t.check("Enter: the job's log, its error a problem in the file here", "CI log: tests #12 build" in got and "poem.txt | >E 2:1 the poem is too loud" in got, True)
@@ -815,6 +1041,84 @@ def test_ci_runs(t):
     t.write("gh.log", "")
     check(t, "its failed jobs run again, asked first", run(t, poem, runs + ";key:Return;luawait;frame;command:Run the CI run's failed jobs again;luawait;asked"), "Run the failed jobs of tests #12 again?")
     check(t, "(gh told to)", "\n".join(l for l in read(log).split("\n") if l.startswith("run rerun")), "run rerun 7001 --failed")
+    # Its artefacts: Enter on one, asked first, downloaded into the cache
+    # (gh takes the zip apart), and what blit reads in it read: SARIF into
+    # the Problems tab, JUnit into the Tests tab, lcov as coverage; its
+    # files in a tab, Enter opening one. An expired one: said, not asked.
+    cache = t.path("cache")
+    shutil.rmtree(cache, ignore_errors=True)
+    env = {"XDG_CACHE_HOME": cache, "BLIT_CACHE_DIR": cache}
+    t.write("gh.log", "")
+    art = runs + ";key:Return;luawait;frame;key:" + DOC_END + ";key:Up;key:Return;luawait;frame"
+    out = lines(t, art + ";asked;tabsdump;lsptext;problemsdump;coveragedump", poem, env=env)
+    got = " ;; ".join(out)
+    t.check("an artefact: asked first", "Download the artefact reports (2 KB) of tests #12 from GitHub?" in got, True)
+    check(t, "(gh told to download it into the cache)", re.sub(r"-D .*/ci/7001/reports$", "-D CACHE/ci/7001/reports", "\n".join(l for l in read(log).split("\n") if l.startswith("run download"))), "run download 7001 -n reports -D CACHE/ci/7001/reports")
+    t.check("its tab", "CI artefact: reports" in got, True)
+    text = [l for l in out if l.startswith("\U0001f4e6 reports")]
+    check(t, "what it holds and what was read", re.sub(r" / /[^ ]*/ci/7001/reports / ", " / DIR / ", text[-1] if text else ""),
+          "\U0001f4e6 reports  from tests #12 / DIR / 1 problem in the Problems tab; 2 tests (1 failed); coverage of 1 file of the project /  / \u2717 poem.loud: too loud /  /     lcov.info  \u00b7 coverage of 1 file /     lint.sarif  \u00b7 1 problem /     notes.txt /     sub/junit.xml  \u00b7 2 tests, 1 failed")
+    t.check("the SARIF's problem, in the file here", "poem.txt | >W 3:1 a quiet word" in got, True)
+    t.check("the lcov's coverage, in the file here", "poem.txt=67%" in got, True)
+    t.write("gh.log", "")
+    got = " ;; ".join(lines(t, art + ";asked;tabsdump", poem, env=env))
+    t.check("downloaded once: not asked again", "Download the artefact" in got or bool(read(log).count("run download")), False)
+    got = " ;; ".join(lines(t, runs + ";key:Return;luawait;frame;key:" + DOC_END + ";key:Return;luawait;frame;asked", poem, env=env))
+    t.check("an expired one: said, not asked", "has expired on GitHub" in got and "nothing asked" in got, True)
+
+
+def test_issues(t):
+    # Issues, through the stand-in for gh: listed; one's tab (what it is,
+    # its labels, who it is for, its description and conversation); a
+    # comment, closed, opened again and a new one, each asked first, as gh
+    # was told.
+    setup(t)
+    fresh(t)
+    log = t.path("gh.log")
+    t.env.update({"BLIT_GH": os.path.join(t.here, "fake-gh.sh"), "GH_LOG": log})
+    t.write("gh.log", "")
+    poem = t.path("ada/poem.txt")
+    issues = "frame;gitwait;command:Git: Issues;luawait;frame"
+    tab = issues + ";key:Return;luawait;frame"
+
+    def gh(prefix):
+        return [l for l in read(log).split("\n") if l.startswith(prefix)]
+
+    check(t, "the open issues", run(t, poem, issues + ";finddump"), "pick [] 2 : >#7  The poem is too quiet  \u00b7 cy  \u00b7 bug, poem  \u00b7 1 comment #5  Rhymes  \u00b7 bo")
+    got = lines(t, tab + ";tabsdump;lsptext", poem)
+    check(t, "one's tab", got[-2] if len(got) > 1 else "", "poem.txt | Issue #7")
+    check(t, "what it says", got[-1] if got else "",
+          "# #7 The poem is too quiet /  / cy \u00b7 open \u00b7 2026-11-30 \u00b7 bug \u00b7 for ada \u00b7 v1 /  / ## Description /  / Line two cannot be heard. /  / ## Conversation /  / ### bo \u00b7 2026-11-30 /  / Agreed.")
+    t.write("gh.log", "")
+    t.check("a comment, asked first", "Post this comment on issue #7 on GitHub?" in lines(t, tab + ";command:Git: Comment on the issue\u2026;text:Me too;key:Return;luawait;asked", poem), True)
+    check(t, "(gh told)", "\n".join(gh("issue comment")), "issue comment 7 --body Me too")
+    check(t, "closed as not planned, asked first", run(t, poem, tab + ";command:Git: Close the issue\u2026;frame;key:Down;key:Return;luawait;asked"), "Close issue #7 on GitHub (not planned)?")
+    check(t, "(gh closed it)", "\n".join(gh("issue close")), "issue close 7 --reason not planned")
+    check(t, "opened again, asked first", run(t, poem, tab + ";command:Git: Open the issue again;luawait;asked"), "Open issue #7 again on GitHub?")
+    t.write("gh.log", "")
+    got = run(t, poem, "frame;gitwait;command:Git: New issue\u2026;frame;text:Louder;key:Return;frame;text:Much louder;key:Return;luawait;asked")
+    check(t, "a new one, asked first", got, "Make an issue on GitHub: \u201cLouder\u201d?")
+    check(t, "(gh made it)", "\n".join(gh("issue create")), "issue create --title Louder --body Much louder")
+
+
+def test_gh_for_a_repository_on_another_machine(t):
+    # A repository on another machine (tests/fake-ssh.sh stands in for ssh):
+    # gh runs here, pointed at it by -R (its origin's GitHub name), gh api's
+    # {owner}/{repo} spelt out; one whose origin is not GitHub's: said.
+    setup(t)
+    fresh(t)
+    log = t.path("gh.log")
+    t.write("gh.log", "")
+    plainsh = t.write("plainsh", '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', 0o755)
+    os.makedirs(t.path("there"))
+    env = {"SHELL": plainsh, "BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there"), "BLIT_GH": os.path.join(t.here, "fake-gh.sh"), "GH_LOG": log}
+    there = "ssh://box" + t.path("ada/poem.txt")
+    out = [l for l in t.once("remotewait;frame;gitwait;command:Git: Issues;luawait;frame", there, env=env) if l.startswith("blit: ")]
+    check(t, "an origin that is not GitHub's: said", out[-1] if out else "", "blit: The repository on box has no origin on GitHub, which gh needs")
+    git(t, "ada", "remote", "set-url", "origin", "git@github.com:o/r.git")
+    t.once("remotewait;frame;gitwait;command:Git: Issues;luawait;frame;command:Show the CI runs;luawait;frame", there, env=env)
+    got = [l for l in read(log).split("\n") if l]
+    check(t, "gh pointed at it with -R", " ;; ".join(got[:2]), "issue list -R o/r --limit 50 --json number,title,author,labels,comments,updatedAt ;; run list -R o/r --limit 30 --json databaseId,number,status,conclusion,workflowName,displayTitle,headBranch,event,createdAt")
 
 
 def test_git_not_installed_there(t):

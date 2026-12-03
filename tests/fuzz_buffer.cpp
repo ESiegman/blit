@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "addrsrc.hpp"
+#include "archive.hpp"
 #include "buffer.hpp"
 #include "crashscan.hpp"
 #include "elf.hpp"
@@ -3990,8 +3991,10 @@ void parsers_test(int seeds) {
             for (u8& c : chosen) c = static_cast<u8>(rnd(2));
             seen += diff_patch(s, diff, chosen, rnd(2)).size();
             GitDiffView view;
-            diff_view(s, diff, 1 + static_cast<u32>(rnd(120)), 4, &view);
+            diff_view(s, diff, rnd(2) ? 0 : 1 + static_cast<u32>(rnd(120)), 4, &view);
             seen += view.text.size();
+            for (const GitCodeRun& r : view.runs)
+                if (r.code >= view.codes.size() || r.out + r.len > view.text.size() || r.at + r.len > view.codes[r.code].text.size()) std::abort();
             for (u32 line = 0; line <= diff.lines(); ++line) seen += static_cast<u64>(diff.hunk_at(line) + 1);
         }
         for (const std::string& t : statuses) seen += parse_status(spoil(t)).entries.size();
@@ -7383,6 +7386,10 @@ void git_test(int seeds) {
             GitMergeView v;
             merge_view(m, 60, 4, &v);
             check(v.chunk_of_row.size() == 1 + 1 + 2 + 2 + 2 + 1 && v.chunk_of_row[0] == ~0u && v.text.starts_with("Theirs"), "merge: laid out in three columns");
+            bool held = v.codes.size() == 3 && !v.runs.empty();
+            for (const GitCodeRun& r : v.runs)
+                held = held && r.code < 3 && v.text.compare(r.out, r.len, v.codes[r.code].text, r.at, r.len) == 0;
+            check(held && v.codes[1].text == m.result(), "merge: its code, theirs, the result and yours, each run where its side has it");
         }
         // And with random texts: where one side is the base, the other is the result; where both are alike, they are.
         {
@@ -7490,6 +7497,89 @@ void git_test(int seeds) {
         for (size_t i = 0; i < big.size(); ++i) big[i] = i, other[i] = 100000 + i;
         check(one(diff_lines(big, other), 0, 5000, GitHunk::kModified), "diff: texts with nothing in common are one modified run");
     }
+    // A formatter's text kept only where the lines changed since the last commit are.
+    {
+        auto apply = [](std::string now, const std::vector<LineEdit>& edits) {
+            for (auto e = edits.rbegin(); e != edits.rend(); ++e) now.replace(e->start, e->end - e->start, e->text);
+            return now;
+        };
+        const std::string base = "a\nb\nc\nd\n", now = "a\nbb\nc\nd\n", upper = "A\nBB\nC\nD\n";
+        check(apply(now, changed_line_edits(base, now, upper)) == "a\nBB\nc\nd\n", "changed lines: a line for a line, only the changed one taken");
+        check(changed_line_edits(base, base, upper).empty(), "changed lines: nothing changed, nothing taken");
+        const std::string added = "a\nb\nnew\nc\nd\n", split = "A\nb\nne\nw\nc\nd\n";
+        check(apply(added, changed_line_edits(base, added, split)) == "a\nb\nne\nw\nc\nd\n", "changed lines: a run of another length taken whole where it touches them");
+        check(apply("a\nb", changed_line_edits("a\n", "a\nb", "a\nB")) == "a\nB", "changed lines: a last line without its newline");
+    }
+    // Archives read as folders: a zip and a tar made here, listed and taken
+    // out; then cut short and with bytes changed, which they must survive.
+    {
+        auto le = [](std::string& o, u64 v, int n) {
+            for (int i = 0; i < n; ++i) o += static_cast<char>((v >> (8 * i)) & 0xFF);
+        };
+        auto zip = [&](const std::vector<std::pair<std::string, std::string>>& files) {
+            std::string o, cd;
+            for (const auto& [name, data] : files) {
+                const u32 crc = static_cast<u32>(crc32(0, reinterpret_cast<const Bytef*>(data.data()), static_cast<uInt>(data.size())));
+                const u64 at = o.size();
+                le(o, 0x04034b50, 4), le(o, 20, 2), le(o, 0, 2), le(o, 0, 2), le(o, 0, 4), le(o, crc, 4), le(o, data.size(), 4), le(o, data.size(), 4), le(o, name.size(), 2), le(o, 0, 2);
+                o += name + data;
+                le(cd, 0x02014b50, 4), le(cd, 20, 2), le(cd, 20, 2), le(cd, 0, 2), le(cd, 0, 2), le(cd, 0, 4), le(cd, crc, 4), le(cd, data.size(), 4), le(cd, data.size(), 4);
+                le(cd, name.size(), 2), le(cd, 0, 2), le(cd, 0, 2), le(cd, 0, 2), le(cd, 0, 2), le(cd, 0, 4), le(cd, at, 4);
+                cd += name;
+            }
+            const u64 cd_at = o.size();
+            o += cd;
+            le(o, 0x06054b50, 4), le(o, 0, 2), le(o, 0, 2), le(o, files.size(), 2), le(o, files.size(), 2), le(o, cd.size(), 4), le(o, cd_at, 4), le(o, 0, 2);
+            return o;
+        };
+        auto tar = [](const std::vector<std::pair<std::string, std::string>>& files) {
+            std::string o;
+            for (const auto& [name, data] : files) {
+                std::string h(512, '\0');
+                std::memcpy(h.data(), name.data(), std::min<size_t>(name.size(), 100));
+                std::snprintf(h.data() + 100, 8, "%07o", 0644);
+                std::snprintf(h.data() + 124, 12, "%011llo", static_cast<unsigned long long>(data.size() & 077777777777ull));
+                h[156] = '0';
+                std::memcpy(h.data() + 257, "ustar", 5);
+                std::memset(h.data() + 148, ' ', 8);
+                unsigned sum = 0;
+                for (unsigned char c : h) sum += c;
+                std::snprintf(h.data() + 148, 8, "%06o", sum);
+                o += h + data + std::string((512 - data.size() % 512) % 512, '\0');
+            }
+            return o + std::string(1024, '\0');
+        };
+        const std::vector<std::pair<std::string, std::string>> files = {{"top.txt", "top\n"}, {"in/deep.txt", "deep\n"}};
+        for (const auto& [bytes, name] : {std::pair{zip(files), std::string("a.zip")}, std::pair{tar(files), std::string("a.tar")}}) {
+            Archive a;
+            std::string why, got;
+            check(archive_read(bytes, name, &a, &why), ("archives: " + name + " read (" + why + ")").c_str());
+            std::string listed;
+            for (const ArchiveEntry* e : archive_folder(a, "")) listed += e->path + (e->dir ? "/ " : " ");
+            check(listed == "in/ top.txt ", ("archives: " + name + " at its top, folders first: " + listed).c_str());
+            const std::vector<const ArchiveEntry*> in = archive_folder(a, "in");
+            check(in.size() == 1 && archive_take(a, *in[0], &got, &why) && got == "deep\n", ("archives: " + name + ", a file in a folder taken out").c_str());
+            check(archive_part(a, "in").size() == 2 && std::ranges::any_of(archive_part(a, "in"), [](const auto& p) { return p.second == "in/deep.txt"; }), ("archives: " + name + ", a folder's part: the folder at the top").c_str());
+            std::mt19937 mix(7);
+            for (int round = 0; round < 2000; ++round) {  // (what it comes to does not matter: that it does)
+                std::string bad = bytes;
+                if (round % 2) bad.resize(mix() % bad.size());
+                else
+                    for (int k = 0; k < 4; ++k) bad[mix() % bad.size()] = static_cast<char>(mix());
+                Archive b;
+                if (archive_read(bad, name, &b, &why))
+                    for (const ArchiveEntry& e : b.entries)
+                        if (!e.dir) (void)archive_take(b, e, &got, &why);
+            }
+        }
+        {
+            const auto lc = parse_lcov("TN:\nSF:src/a.c\nDA:1,3\nDA:2,0\nDA:3,0,abc\nend_of_record\nSF:/w/b.c\nDA:5,1\nDA:5,0\n", "/r");
+            check(lc.size() == 2 && lc[0].first == "/r/src/a.c" && lc[0].second.hit == std::vector<u32>{1} && lc[0].second.missed == std::vector<u32>{2, 3} &&
+                      lc[1].first == "/w/b.c" && lc[1].second.hit == std::vector<u32>{5} && lc[1].second.missed.empty(),
+                  "lcov: lines hit and missed, by file, a line twice added");
+        }
+        check(is_archive_name("x.TAR.GZ") && is_archive_name("p.pack") && is_archive_name("w.whl") && !is_archive_name("x.gz") && !is_archive_name("tar"), "archives: by name");
+    }
     // A diff as git prints it, read; patches of the lines chosen from it, to
     // stage (forwards) and unstage (backwards); and the same in two columns.
     {
@@ -7555,6 +7645,19 @@ void git_test(int seeds) {
             level = level && b == bar;
         }
         check(bar != std::string::npos && level, "two columns: lines aligned");
+        // The code each shows, for its colours: each run of the tab's text is that of a file's side.
+        auto runs_hold = [](const std::string& text, const std::vector<GitCode>& codes, const std::vector<GitCodeRun>& runs) {
+            for (const GitCodeRun& r : runs)
+                if (r.code >= codes.size() || r.out + r.len > text.size() || r.at + r.len > codes[r.code].text.size() ||
+                    text.compare(r.out, r.len, codes[r.code].text, r.at, r.len) != 0)
+                    return false;
+            return !runs.empty();
+        };
+        check(runs_hold(v.text, v.codes, v.runs) && v.codes.size() == 2 && v.codes[0].path == "f.txt", "two columns: its code, each run where its side has it");
+        diff_view(diff, d, 0, 4, &v);
+        check(runs_hold(v.text, v.codes, v.runs) && v.codes.size() == 2 && v.codes[1].text.find("TWO\n") != std::string::npos &&
+                  v.codes[0].text.find("TWO") == std::string::npos && v.codes[0].text.find("two\n") != std::string::npos,
+              "one column: its code as it was and as it is, each run where it is");
         // Within a changed line, what stayed the same is muted and what changed is not.
         const std::string small = "diff --git a/c b/c\n--- a/c\n+++ b/c\n@@ -1 +1 @@\n-int x = 1;\n+int x = 2;\n";
         const GitDiff sd = parse_diff(small);

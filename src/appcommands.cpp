@@ -214,6 +214,7 @@ void App::commands_create() {
     sent("New file", {key(SDLK_N, kP), key(SDLK_T, kP)});
     sent("Open a file\xE2\x80\xA6", also({key(SDLK_O, kP)}, {key(SDLK_O, kA)}));
     own("Open a folder\xE2\x80\xA6", {key(SDLK_O, kP | kS)}, [this] { find_open(kFindFolder); });
+    own("Extract the archive chosen in Files to\xE2\x80\xA6", {}, [this] { archive_extract_to(panel_selected()); });
     own("New project\xE2\x80\xA6", {key(SDLK_N, kP | kA)}, [this] { project_anywhere(); });
     own("Connect to a server\xE2\x80\xA6", {}, [this] { find_open(kFindFolder, "ssh://"); });
     own("Reconnect to the servers that dropped", {}, [this] { remote_reconnect(); });
@@ -325,6 +326,7 @@ void App::commands_create() {
     own("Shrink the selection", {mac ? key(SDLK_LEFT, kP | kS | kC) : key(SDLK_MINUS, kA | kS)}, [this] { select_grow(false); });
     sent("Rename the symbol\xE2\x80\xA6", {key(SDLK_F2)});
     sent("Format the file, or the selected lines", {key(SDLK_F, kA | kS)});
+    own("Format the lines changed since the last commit", {}, [this] { format_changed(); });
     sent("Fixes and refactorings here (code actions)", {key(SDLK_RETURN, kA)});  // (Cmd+. stops the build)
     own("Show the calls to this function", {}, [this] { hier_show(Lsp::kCallsIn); });
     own("Show the calls from this function", {}, [this] { hier_show(Lsp::kCallsOut); });
@@ -348,6 +350,15 @@ void App::commands_create() {
     own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { pack_find(); });
     own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { devdocs_choose(); });
     own("Choose the CMake configuration\xE2\x80\xA6", {}, [this] { cmake_choose(); });
+    own("Git: Issues\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) issue_list();
+    });
+    own("Git: Comment on the issue\xE2\x80\xA6", {}, [this] { issue_tell("comment"); });
+    own("Git: Close the issue\xE2\x80\xA6", {}, [this] { issue_tell("close"); });
+    own("Git: Open the issue again", {}, [this] { issue_tell("reopen"); });
+    own("Git: New issue\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) issue_create();
+    });
     own("Git: Make a pull request of this branch\xE2\x80\xA6", {}, [this] { pr_create(); });
     own("Git: Comment on the pull request\xE2\x80\xA6", {}, [this] { pr_tell("comment"); });
     own("Git: Approve the pull request", {}, [this] { pr_tell("approve"); });
@@ -511,6 +522,7 @@ void App::commands_create() {
         c.push_back({w.title, w.key ? std::vector<Chord>{key(w.key, w.shift ? kS : 0)} : std::vector<Chord>{}, false, [this, at = i++] { wave_run(at); }, true});
     // Git.
     git("Git: Commit", "commit");
+    git("Git: Amend the last commit", "amend");
     git("Git: Pull", "pull");
     git("Git: Push", "push");
     git("Git: Fetch", "fetch");
@@ -528,6 +540,14 @@ void App::commands_create() {
         if (Commands::git_ready(*this)) pr_list();
     });
     git("Git: Update the submodules", "submodules");
+    // (A bisect: started, the commit checked out marked, run by a command
+    // or a task, ended; in History, g, b and s mark the commit picked.)
+    git("Git: Bisect: start", "bisect");
+    git("Git: Bisect: the commit checked out is good", "good");
+    git("Git: Bisect: the commit checked out is bad", "bad");
+    git("Git: Bisect: skip the commit checked out", "skip");
+    git("Git: Bisect: run a task or a command\xE2\x80\xA6", "bisectrun");
+    git("Git: Bisect: end", "bisectreset");
     // (In a diff tab, Enter stages the hunk or the lines chosen, or
     // unstages them; in a file, these take the change the cursor is on.)
     own("Git: Stage the change at the cursor", {}, [this] {
@@ -535,6 +555,30 @@ void App::commands_create() {
     });
     own("Git: Unstage the change at the cursor", {}, [this] {
         if (Commands::git_ready(*this)) git_stage_here(false);
+    });
+    // (A file's changes since the last commit: gone through, each's old text shown, put back.)
+    own("Git: Go to the next change", {key(SDLK_F5, kA)}, [this] { git_change_go(1); });
+    own("Git: Go to the change before", {key(SDLK_F5, kA | kS)}, [this] { git_change_go(-1); });
+    own("Git: Show the old text of the change at the cursor", {}, [this] {
+        if (Commands::git_ready(*this)) git_before_show();
+    });
+    own("Git: Revert the change at the cursor", {}, [this] {
+        if (Commands::git_ready(*this)) git_revert_here();
+    });
+    own("Git: Show all the changes", {}, [this] {
+        if (Commands::git_ready(*this)) git_project_diff("HEAD", false);
+    });
+    own("Git: Compare the project with\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_project_pick(false);
+    });
+    own("Git: Compare the branch with\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_project_pick(true);
+    });
+    own("Git: Show the commit of the line", {}, [this] {
+        if (Commands::git_ready(*this)) git_blame_commit();
+    });
+    own("Git: Blame the line's commit's parent", {}, [this] {
+        if (Commands::git_ready(*this)) git_blame_back();
     });
     own("Git: Diffs in two columns or one", {}, [this] { git_view_toggle(); });
     own("Git: Search the history\xE2\x80\xA6", {}, [this] {

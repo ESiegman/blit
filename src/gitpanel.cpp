@@ -224,6 +224,10 @@ struct GitPanel::State : GitModel {
     // message (to start with), 2 a new branch's name, 3 a new tag's.
     u8 input = 1;
     std::string message, branch_name, tag_name;
+    // The message git wrote that the field was given while a merge, a
+    // cherry-pick or a rebase stopped ("": none): taken away again with
+    // the field still as it was given when they end without a commit.
+    std::string given;
     // The message: where the next letter goes, its rows as the field shows
     // them (broken at `wrap` columns), and which of them are on show.
     size_t caret = 0;
@@ -249,6 +253,24 @@ bool GitPanel::take_status(Git::Result& r) {
     g.known = true;
     const bool moved = r.status.head != g.status.head || r.status.root != g.status.root;
     g.status = std::move(r.status);
+    // A merge, a cherry-pick or a rebase that stopped: the message git
+    // wrote for its commit in the field, if the field is empty; when it is
+    // over without a commit (abandoned), out again if it was not changed.
+    const bool stopped = g.status.merging || g.status.picking || g.status.rebasing;
+    if (stopped && g.given.empty() && g.message.empty() && !g.status.merge_msg.empty()) {
+        g.message = g.given = g.status.merge_msg;
+        g.caret = g.message.size();
+        g.field_top = 0;
+        wrap_message(g.message, g.wrap ? g.wrap : 40, &g.segs);
+    } else if (!stopped && !g.given.empty()) {
+        if (g.message == g.given) {
+            g.message.clear();
+            g.caret = 0;
+            g.field_top = 0;
+            wrap_message(g.message, g.wrap ? g.wrap : 40, &g.segs);
+        }
+        g.given.clear();
+    }
     g.branches = std::move(r.branches);
     g.log = std::move(r.log);
     g.log_of = std::move(r.log_of);
@@ -269,7 +291,32 @@ std::string GitPanel::take_action(Git::Result& r) {
     if (r.ok && !r.text.empty() && r.text.size() < 120 && r.text.find('\n') == std::string::npos) g.note = r.label + ": " + r.text;
     g.note_bad = !r.ok;
     if (!r.ok) std::fprintf(stderr, "blit: git %s: %s\n", r.label.c_str(), r.text.c_str());
-    if (r.ok && r.label == "Commit") {
+    if (r.label == "Bisect" || r.label == "Good" || r.label == "Bad" || r.label == "Skip" || r.label == "Bisect run") {
+        // What git said of the bisect: what is left; and once the first bad
+        // commit is found, it, in its commit's tab.
+        // ("HASH is the first bad commit"; newer gits quote the word, "'bad'".)
+        size_t found = r.text.find(" is the first bad commit");
+        if (found == std::string::npos) found = r.text.find(" is the first 'bad' commit");
+        if (found != std::string::npos) {
+            const size_t start = r.text.rfind('\n', found) + 1;  // (npos + 1: from the start)
+            const std::string hash = r.text.substr(start, found - start);
+            const std::string short_hash = hash.substr(0, std::max<size_t>(7, g.status.head.size()));
+            g.note = "First bad commit: " + short_hash;
+            g.note_bad = false;
+            if (!hash.empty()) host_.open_view({"show", "--stat", "--patch", "--no-ext-diff", hash}, "First bad: " + short_hash, kViewOther, {});
+        } else if (r.ok && !r.text.empty()) {
+            std::string line;
+            for (size_t at = 0; at < r.text.size() && line.empty();) {  // (git bisect run: the last thing it said)
+                size_t nl = r.text.find('\n', at);
+                if (nl == std::string::npos) nl = r.text.size();
+                if (r.text.compare(at, 10, "Bisecting:") == 0) line = r.text.substr(at, nl - at);
+                at = nl + 1;
+            }
+            g.note = line.empty() ? r.label + ": " + first_line(r.text) : line;
+        }
+    }
+    if (r.ok && (r.label == "Commit" || r.label == "Amend")) {
+        g.given.clear();
         g.message.clear();
         g.caret = 0;
         g.field_top = 0;
@@ -360,6 +407,82 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
                 text + "\n");
             break;
         }
+        case kActAmend: {
+            // The last commit made again: with what is staged, and the
+            // field's words as its message, or its own if the field is
+            // empty. Nothing staged and no words: the last message put in
+            // the field to change first. A commit already on the branch it
+            // follows is asked about (pushing it again takes --force).
+            if (g.status.head.empty()) {
+                g.note = "No commit yet to amend";
+                g.note_bad = true;
+                break;
+            }
+            std::string text = arg.empty() ? g.message : arg;
+            while (!text.empty() && (text.back() == ' ' || text.back() == '\n' || text.back() == '\t' || text.back() == '\r')) text.pop_back();
+            bool any_staged = false;
+            for (const GitEntry& e : g.status.entries) any_staged |= e.staged();
+            if (text.empty() && !any_staged) {
+                g.message = g.status.head_message;
+                g.caret = g.message.size();
+                g.field_top = 0;
+                wrap_message(g.message, g.wrap ? g.wrap : 40, &g.segs);
+                host_.show_git();
+                g.input = 1;
+                g.pick(g.first(kRowMessage, 0));
+                g.top = 0;
+                g.note = "The last commit's message: change it, then Amend again";
+                g.note_bad = false;
+                break;
+            }
+            if (!g.status.upstream.empty() && g.status.ahead == 0 &&
+                !host_.confirm("The last commit is on " + g.status.upstream + " already. Amend it anyway? (Pushing it again then needs --force.)", "Amend"))
+                break;
+            if (text.empty()) run({"commit", "-q", "--amend", "--no-edit"}, "Amend");
+            else run({"commit", "-q", "--amend", "-F", "-"}, "Amend", text + "\n");
+            break;
+        }
+        // A bisect: started (with the commits named, the bad one first),
+        // the commit picked in History marked (else the one checked out,
+        // which git moves on to the next to try), run by a command, ended.
+        case kActBisectStart: {
+            std::vector<std::string> args = {"bisect", "start"};
+            for (size_t at = 0; at < arg.size();) {
+                size_t sp = arg.find(' ', at);
+                if (sp == std::string::npos) sp = arg.size();
+                if (sp > at) args.push_back(arg.substr(at, sp - at));
+                at = sp + 1;
+            }
+            run(std::move(args), "Bisect");
+            break;
+        }
+        case kActBisectGood:
+        case kActBisectBad:
+        case kActBisectSkip: {
+            const char* verb = action == kActBisectGood ? "good" : action == kActBisectBad ? "bad" : "skip";
+            const char* label = action == kActBisectGood ? "Good" : action == kActBisectBad ? "Bad" : "Skip";
+            if (!g.status.bisect.on) {  // (not started: started with it; good, against what is checked out)
+                const std::string commit = of_kind(kRowCommit);
+                if (action == kActBisectSkip || commit.empty()) break;
+                run(action == kActBisectBad ? std::vector<std::string>{"bisect", "start", commit} : std::vector<std::string>{"bisect", "start", "HEAD", commit}, "Bisect");
+                break;
+            }
+            std::vector<std::string> args = {"bisect", verb};
+            if (const std::string commit = of_kind(kRowCommit); !commit.empty()) args.push_back(commit);
+            run(std::move(args), label);
+            break;
+        }
+        case kActBisectRun:
+            if (!g.status.bisect.on) {
+                g.note = "Start a bisect first: b on the bad commit in History, g on a good one";
+                g.note_bad = false;
+            } else if (arg.empty()) {
+                host_.bisect_pick();
+            } else {
+                run({"bisect", "run", "sh", "-c", arg}, "Bisect run");
+            }
+            break;
+        case kActBisectReset: run({"bisect", "reset"}, "End bisect"); break;
         case kActPull: run({"pull", "--no-edit"}, "Pull"); break;
         case kActPush:
             // A branch that follows nothing yet is published under its own name.
@@ -584,12 +707,14 @@ void GitPanel::git_rows() {
         // each thing to do (reached with Up and Down like the files), then
         // how the last of them went.
         for (u32 k = 0; k < std::max<u32>(1, g.field_rows); ++k) g.rows.push_back({kRowMessage, k});
-        for (const u32 a : {kActCommit, kActPull, kActPush, kActFetch, kActStageAll, kActStash, kActNewBranch, kActNewTag, kActBlame})
+        for (const u32 a : {kActCommit, kActAmend, kActPull, kActPush, kActFetch, kActStageAll, kActStash, kActNewBranch, kActNewTag, kActBlame})
             g.rows.push_back({kRowAction, a});
         if (g.status.merging) g.rows.push_back({kRowAction, kActAbortMerge});
         if (g.status.rebasing || g.status.picking) g.rows.push_back({kRowAction, kActContinue});
         if (g.status.rebasing) g.rows.push_back({kRowAction, kActAbortRebase});
         if (g.status.picking) g.rows.push_back({kRowAction, kActAbortPick});
+        if (g.status.bisect.on)
+            for (const u32 a : {kActBisectGood, kActBisectBad, kActBisectSkip, kActBisectRun, kActBisectReset}) g.rows.push_back({kRowAction, a});
         if (!g.busy.empty() || !g.note.empty()) g.rows.push_back({kRowNote, 0});
         if (!g.busy.empty()) g.rows.push_back({kRowAction, kActCancel});
         auto section = [&](u32 sec, auto&& wanted, bool staged) {
@@ -771,6 +896,7 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
                 else label = "Nothing to commit";
                 in = staged || tracked ? ink::kAccentStrong : ink::kMuted;  // (the tab's one button)
                 break;
+            case kActAmend: label = "Amend the last commit"; break;
             case kActPull: label = "Pull"; break;
             case kActPush: label = g.status.upstream.empty() ? "Push to origin" : "Push"; break;
             case kActFetch: label = "Fetch"; break;
@@ -784,6 +910,11 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
             case kActAbortRebase: label = "Abort rebase"; break;
             case kActAbortPick: label = "Abort cherry-pick"; break;
             case kActCancel: label = "Cancel"; break;
+            case kActBisectGood: label = "Good: " + g.status.head; in = ink::kAdded; break;  // (the commit checked out: ? in History)
+            case kActBisectBad: label = "Bad: " + g.status.head; in = ink::kRemoved; break;
+            case kActBisectSkip: label = "Skip " + g.status.head; break;
+            case kActBisectRun: label = "Bisect run\xE2\x80\xA6"; break;
+            case kActBisectReset: label = "End bisect"; break;
             case kActInit: label = "Make it a repository"; key = "git init"; break;
             default: break;
         }
@@ -832,6 +963,15 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
                     c = put(box, font, r, c + 1, fit_text(g.log_of == "--all" ? "all branches" : g.log_of, cols > c + 6 ? cols - c - 6 : 1), ink::kText);
                 if (row.index == kSecHistory && !g.log_find.empty())
                     c = put(box, font, r, c + 1, fit_text("\xE2\x80\x9C" + g.log_find + "\xE2\x80\x9D", cols > c + 6 ? cols - c - 6 : 1), ink::kAccent);
+                if (row.index == kSecHistory && g.status.bisect.on) {  // the bisect: the commit to try and how many are left, or the first bad one
+                    const GitStatus::Bisect& b = g.status.bisect;
+                    std::string said;
+                    Ink in = ink::kAccent;
+                    if (b.left == 1) said = "first bad " + b.bad.substr(0, std::max<size_t>(7, g.status.head.size())), in = ink::kRemoved;
+                    else if (b.left) said = "trying " + g.status.head + ", " + std::to_string(b.left) + " left";
+                    else said = b.bad.empty() ? "bisecting: mark a bad commit" : "bisecting: mark a good commit", in = ink::kMuted;
+                    c = put(box, font, r, c + 1, fit_text(said, cols > c + 6 ? cols - c - 6 : 1), in);
+                }
                 put(box, font, r, c + 1, std::to_string(n), ink::kMuted);
                 break;
             }
@@ -865,6 +1005,13 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
             case kRowCommit: {  // its lanes, its hash, what points at it, its subject
                 const GitCommit& c = g.log[row.index];
                 u32 at = 2;
+                if (g.status.bisect.on) {  // its bisect mark: good, bad, skipped, or the one to try now
+                    const GitStatus::Bisect& b = g.status.bisect;
+                    if (c.full == b.bad) put(box, font, r, 0, "\xE2\x9C\x97", Ink{ink::kRemoved.ink, Font::kBold});
+                    else if (std::ranges::find(b.good, c.full) != b.good.end()) put(box, font, r, 0, "\xE2\x9C\x93", ink::kAdded);
+                    else if (std::ranges::find(b.skip, c.full) != b.skip.end()) put(box, font, r, 0, "~", ink::kMuted);
+                    else if (!g.status.head.empty() && c.full.starts_with(g.status.head)) put(box, font, r, 0, "?", ink::kAccentStrong);
+                }
                 if (row.index < g.graph.size()) {
                     const GitGraphRow& gr = g.graph[row.index];
                     for (size_t k = 0; k < gr.cells.size() && at + 8 < cols; ++k, ++at) {
@@ -928,7 +1075,7 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
         const char* what;
         u32 action;
     };
-    Key keys[6];
+    Key keys[8];
     u32 n = 0;
     auto add = [&](const char* k, const char* what, u32 a = kActNone) { keys[n++] = {k, what, a}; };
     const State::Row* picked = g.sel >= 0 && static_cast<size_t>(g.sel) < g.rows.size() ? &g.rows[static_cast<size_t>(g.sel)] : nullptr;
@@ -969,6 +1116,9 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
         add("Enter", "show", kActShowCommit);
         if (!g.log_of.empty() && g.log_of != g.status.branch) add("c", "cherry-pick", kActPick);
         if (g.log_of.empty() && g.log_find.empty()) add("i", "rebase from here");
+        add("g", g.status.bisect.on ? "good" : "bisect: good", kActBisectGood);
+        add("b", g.status.bisect.on ? "bad" : "bisect: bad", kActBisectBad);
+        if (g.status.bisect.on) add("s", "skip", kActBisectSkip);
         add("Tab", "message");
     } else if (picked && picked->kind == kRowStash) {
         add("Enter", "show", kActShowStash);
@@ -1231,6 +1381,15 @@ bool GitPanel::git_panel_key(const SDL_KeyboardEvent& k) {
         case SDLK_A:
             if (kind == kRowStash) git_do(kActApply);
             return changed();
+        case SDLK_G:
+            if (kind == kRowCommit) git_do(kActBisectGood);
+            return changed();
+        case SDLK_B:
+            if (kind == kRowCommit) git_do(kActBisectBad);
+            return changed();
+        case SDLK_S:
+            if (kind == kRowCommit && g.status.bisect.on) git_do(kActBisectSkip);
+            return changed();
         default: break;
     }
     return false;
@@ -1354,7 +1513,7 @@ void GitPanel::git_command(std::string_view name, const std::string& arg) {
     static const struct {
         const char* name;
         u32 action;
-    } known[] = {{"commit", kActCommit},       {"pull", kActPull},           {"push", kActPush},           {"fetch", kActFetch},
+    } known[] = {{"commit", kActCommit},       {"amend", kActAmend},       {"pull", kActPull},           {"push", kActPush},           {"fetch", kActFetch},
                  {"stage", kActStage},         {"unstage", kActUnstage},     {"discard", kActDiscard},     {"diff", kActOpenDiff},
                  {"open", kActOpenFile},       {"switch", kActSwitch},       {"merge", kActMerge},         {"delete", kActDeleteBranch},
                  {"branch", kActNewBranch},    {"stageall", kActStageAll},   {"abort", kActAbortMerge},    {"show", kActShowCommit},
@@ -1364,7 +1523,8 @@ void GitPanel::git_command(std::string_view name, const std::string& arg) {
                  {"abortrebase", kActAbortRebase}, {"pick", kActPick},       {"abortpick", kActAbortPick}, {"tag", kActNewTag},
                  {"showtag", kActShowTag},     {"pushtag", kActPushTag},     {"deletetag", kActDeleteTag}, {"history", kActHistory},
                  {"stagehere", kActStageHere}, {"unstagehere", kActUnstageHere}, {"worktree", kActNewTree}, {"removeworktree", kActRemoveTree},
-                 {"submodules", kActSubmodules}, {"opentree", kActOpenTree}};
+                 {"submodules", kActSubmodules}, {"opentree", kActOpenTree}, {"bisect", kActBisectStart}, {"good", kActBisectGood},
+                 {"bad", kActBisectBad},       {"skip", kActBisectSkip},     {"bisectrun", kActBisectRun}, {"bisectreset", kActBisectReset}};
     if (name == "columns") return host_.view_toggle();
     if (name == "find") {  // History searched (nothing: all of it again)
         s_->log_find = arg;
@@ -1394,7 +1554,13 @@ std::string GitPanel::git_graph_dump() {
         std::string lanes;
         if (i < g.graph.size())
             for (const char32_t ch : g.graph[i].cells) lanes += utf8_of(ch);
-        out += (i ? "\n" : "") + lanes + (lanes.empty() ? "" : "  ") + g.log[i].subject;
+        std::string mark;
+        if (const GitStatus::Bisect& b = g.status.bisect; b.on) {
+            const std::string& h = g.log[i].full;
+            mark = h == b.bad ? "bad " : std::ranges::find(b.good, h) != b.good.end() ? "good " : std::ranges::find(b.skip, h) != b.skip.end() ? "skip " :
+                   !g.status.head.empty() && h.starts_with(g.status.head) ? "try " : "";
+        }
+        out += (i ? "\n" : "") + lanes + (lanes.empty() ? "" : "  ") + mark + g.log[i].subject;
         for (const GitRef& ref : refs_of(g.log[i].refs)) out += std::string(" [") + (ref.tag ? "tag " : "") + ref.name + "]";
     }
     return out;

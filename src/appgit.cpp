@@ -11,14 +11,19 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <thread>
 
 #include <unistd.h>
 
 #include "app.hpp"
+#include "build.hpp"
 #include "fsio.hpp"
 #include "texdata.hpp"
 #include "imagetabs.hpp"
 #include "gitpanel.hpp"
+#include "grammars.hpp"
+#include "highlight.hpp"
+#include "syntax.hpp"
 #include "look.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
@@ -107,6 +112,8 @@ struct GitView {
     std::shared_ptr<const std::string> source;  // the diff as git printed it
     std::shared_ptr<const GitDiff> diff;
     std::vector<u32> left, right;   // two columns: the diff's lines each line of the tab shows
+    std::vector<u32> plain_off;     // its colours as laid out, before its code's are put in (for the tests)
+    std::vector<u8> plain_style;
     // The keys for the hunk the cursor is in, after its heading.
     std::vector<u32> note_cells;
     GridNote note;
@@ -137,9 +144,22 @@ struct GitView {
     }
 };
 
+// A diff or a merge tab's code, coloured on a thread of its own: what it
+// was asked for (the tab, its text's revision), and what came of it: the
+// tab's marks with the code's colours in them, the code's styles by name.
+struct CodeColours {
+    u64 doc = 0, rev = 0;
+    std::atomic<bool> done{false};
+    bool any = false;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    std::vector<std::string> names;
+};
+
 struct App::GitUi final : GitPanel::Host {
     App& app;
     GitPanel panel;
+    std::vector<std::pair<std::shared_ptr<CodeColours>, std::jthread>> colouring;  // (joined as blit goes)
     GitModel& m() { return panel.model(); }
     const GitModel& m() const { return panel.model(); }
 
@@ -179,6 +199,7 @@ struct App::GitUi final : GitPanel::Host {
     std::string branch_pr(const std::string& root, const std::string& branch) override { return app.pr_branch_state(root, branch); }
     void view_toggle() override { app.git_view_toggle(); }
     void stage_here(bool stage) override { app.git_stage_here(stage); }
+    void bisect_pick() override { app.git_bisect_pick(); }
     void blame_toggle() override {
         app.pane_->doc->blame_on = !app.pane_->doc->blame_on;
         app.pane_->cache_rev = ~0ull;
@@ -195,19 +216,32 @@ struct App::GitUi final : GitPanel::Host {
         bool open = false;
         u64 doc = 0;
         GitHunk hunk;
-        u32 items[3] = {};
+        u32 items[4] = {};
         u32 count = 0, sel = 0;
         int x = 0, y = 0;  // where it goes, in pixels
         TextBox box;
         u64 drawn = ~0ull;
         SDL_Rect rect{};
     } offer;
+
+    // A change's old text, in a box under its lines: what the last commit
+    // had there (taken away) and what is there now (added), and the keys
+    // that revert it, stage it and go on to the next.
+    struct Before {
+        bool open = false;
+        u64 doc = 0, rev = 0;
+        GitHunk hunk;
+        TextBox box;
+        std::vector<std::string> said;  // (its rows as text, for the tests)
+        u64 drawn = ~0ull;
+    } before;
 };
 
 void App::git_create() { gitui_ = std::make_shared<GitUi>(*this); }
 
 // The top of the repository being worked in (empty: none).
 std::string App::git_root() const { return gitui_ && gitui_->m().status.repo ? gitui_->m().status.root : std::string(); }
+std::string App::git_origin() const { return gitui_ && gitui_->m().status.repo ? gitui_->m().status.origin : std::string(); }
 // The folder git looks at, a repository or not ("": none yet).
 std::string App::git_folder() const { return gitui_ ? gitui_->m().dir : std::string(); }
 
@@ -236,6 +270,7 @@ bool App::confirm(const std::string& what, const char* yes) {
 // Takes in what git has finished.
 void App::sync_git() {
     GitUi& g = *gitui_;
+    git_colours_take();
     // A frame is drawn only for news that shows: an answer that changes
     // nothing on screen (a status while the Git tab is shut, changed lines
     // that are the ones already marked) costs no frame.
@@ -272,6 +307,7 @@ void App::sync_git() {
                 Doc* d = find_doc(r.doc);
                 if (!d) break;
                 d->hunks_rev = r.revision;
+                d->hunks_base = std::move(r.base);
                 if (r.hunks != d->hunks) {
                     d->hunks = std::move(r.hunks);
                     ++d->hunks_gen;
@@ -283,9 +319,11 @@ void App::sync_git() {
                 Doc* d = find_doc(r.doc);
                 if (!d) break;
                 d->blame_rev = r.revision;
+                if (!r.ok && !d->blame_at.empty()) notify("git blame: " + gitui::first_line(r.text), 1);
                 d->blame = r.ok ? std::move(r.blame) : nullptr;
                 ++d->blame_gen;
                 shows |= blame_shown(*d);
+                if (d->blame_then != ~0ull && r.revision == d->ed.revision()) git_blame_then(*d);
                 break;
             }
             case Git::kText: {
@@ -337,6 +375,29 @@ void App::sync_git() {
                     } else {
                         d->ed.move_to(0, false);
                         git_rebase_lay(*d);
+                    }
+                    shows = true;
+                    break;
+                }
+                if (!d->blame_at.empty()) {  // a blame tab's text: the file as its commit has it, coloured as the file is
+                    d->measurer = {};
+                    d->ed.open_bytes({}, r.ok ? r.text : "git: " + r.text + "\n");
+                    d->ed.mark_saved();
+                    d->blame_loaded = r.ok;
+                    const u64 line = std::min<u64>(d->goto_line == ~0ull ? 0 : d->goto_line, d->ed.buf.line_count() - 1);
+                    d->goto_line = ~0ull;
+                    d->ed.move_to(d->ed.buf.line_start(line), false);
+                    if (r.ok) {
+                        const std::string first = r.text.substr(0, std::min<size_t>(r.text.find('\n'), 128));
+                        const std::string lang = Syntax::language_for(d->blame_rel, first, cfg_.grammars);
+                        if (!lang.empty()) set_language(*d, lang);
+                    }
+                    where->cache_rev = ~0ull;
+                    if (where->doc == d) {
+                        Pane* const keep = pane_;
+                        pane_ = where;
+                        scroll_to_cursor();
+                        pane_ = keep;
                     }
                     shows = true;
                     break;
@@ -417,6 +478,15 @@ void App::git_want(Doc& d) {
     if (d.gitview) return git_view_want(d);
     if (d.merge) {  // (laid out again for another width)
         if (d.merge->m && text_cols(*pane_, font_->cell_w(), minimap_px(*pane_)) != d.merge->cols && pane_->doc == &d) git_merge_lay(d, -1);
+        return;
+    }
+    if (!d.blame_at.empty()) {  // a blame tab: its commit's version blamed, once it has come
+        const u64 rev = d.ed.revision();
+        if (cfg_.git && g.m().status.repo && d.blame_loaded && d.blame_asked != rev && d.blame_asked == d.blame_rev) {
+            d.git = &git_;
+            d.blame_asked = rev;
+            git_.blame_at(d.id, rev, d.blame_at, d.blame_rel);
+        }
         return;
     }
     if (!cfg_.git || !g.m().status.repo || d.ed.path.empty() || d.read_only || d.ed.buf.size() > kGitMaxBytes) return;
@@ -628,6 +698,114 @@ void App::git_view_ask(Doc& d, bool again) {
     git_.view(d.id, v.args, again ? v.source : nullptr, cols, d.ed.tab_width);
 }
 
+void App::git_colour_code(Doc& d, std::vector<GitCode> codes, std::vector<GitCodeRun> runs, bool all, const std::string& path) {
+    d.code_styles.clear();
+    d.line_signs.clear();
+    if (!cfg_.syntax || runs.empty() || !d.marks) return;
+    size_t bytes = 0;
+    for (const GitCode& c : codes) bytes += c.text.size();
+    if (bytes > (8u << 20) || d.ed.buf.size() > (16u << 20)) return;  // (too much to colour at once)
+    auto job = std::make_shared<CodeColours>();
+    job->doc = d.id;
+    job->rev = d.ed.revision();
+    // (The marks as laid out, a style a byte, for the code's to go over.)
+    std::vector<u8> base(d.ed.buf.size(), 0);
+    for (size_t i = 0; i < d.marks->size(); ++i) {
+        const u64 from = d.marks->at(i), to = i + 1 < d.marks->size() ? d.marks->at(i + 1) : base.size();
+        std::fill(base.begin() + static_cast<i64>(std::min<u64>(from, base.size())), base.begin() + static_cast<i64>(std::min<u64>(to, base.size())), d.marks->style[i]);
+    }
+    SyntaxOptions so;
+    so.parser_dirs = cfg_.parser_dirs;
+    so.query_dirs = cfg_.query_dirs;
+    so.parsers = grammar_parsers(grammar_list(cfg_.grammars));
+    so.max_bytes = static_cast<u64>(cfg_.syntax_max_mb * 1048576.0f);
+    std::vector<GrammarSource> own = cfg_.grammars;
+    std::jthread t([job, codes = std::move(codes), runs = std::move(runs), base = std::move(base), so, own, all, path]() mutable {
+        // Each code coloured as its file's language is; their styles' names
+        // made one list (a tab's code may be of several languages).
+        std::vector<std::vector<u8>> styles(codes.size());
+        std::vector<std::vector<u8>> ids(codes.size());
+        for (size_t c = 0; c < codes.size(); ++c) {
+            const std::string& p = codes[c].path.empty() ? path : codes[c].path;
+            const std::string_view first = std::string_view(codes[c].text).substr(0, codes[c].text.find('\n'));
+            const std::string lang = Syntax::language_for(p, first, own);
+            std::vector<std::string> names;
+            if (lang.empty() || codes[c].text.empty() || !Syntax::highlight_text(lang, codes[c].text, so, &styles[c], &names)) continue;
+            ids[c].assign(names.size(), 0);
+            for (size_t k = 1; k < names.size(); ++k) {
+                auto at = std::ranges::find(job->names, names[k]);
+                if (at == job->names.end()) {
+                    if (job->names.size() + 5 >= 256) continue;
+                    job->names.push_back(names[k]);
+                    at = job->names.end() - 1;
+                }
+                ids[c][k] = static_cast<u8>(5 + (at - job->names.begin()));
+            }
+        }
+        for (const GitCodeRun& r : runs) {
+            if (r.code >= codes.size() || ids[r.code].empty()) continue;
+            const std::vector<u8>& st = styles[r.code];
+            for (u32 k = 0; k < r.len && r.out + k < base.size() && r.at + k < st.size(); ++k) {
+                u8& b = base[r.out + k];
+                const u8 s = st[r.at + k] < ids[r.code].size() ? ids[r.code][st[r.at + k]] : 0;
+                if (all) b = s, job->any |= s != 0;  // (every line of code: its colours, else plain)
+                else if (b == 0 && s) b = s, job->any = true;  // (what did not change: its colours)
+            }
+        }
+        for (u32 i = 0; i < base.size(); ++i)
+            if (job->style.empty() || job->style.back() != base[i]) job->off.push_back(i), job->style.push_back(base[i]);
+        job->done = true;
+        post_wake(Wake::kGit);
+    });
+    gitui_->colouring.emplace_back(std::move(job), std::move(t));
+}
+
+bool App::gitui_colouring_idle() const {
+    return std::ranges::all_of(gitui_->colouring, [](const auto& c) { return c.first->done.load(); });
+}
+
+// The colours worked out for diff and merge tabs, taken by those whose
+// text is still what they were worked out for.
+void App::git_colours_take() {
+    auto& list = gitui_->colouring;
+    bool took = false;
+    for (size_t i = 0; i < list.size();) {
+        CodeColours& c = *list[i].first;
+        if (!c.done) {
+            ++i;
+            continue;
+        }
+        Doc* d = find_doc(c.doc);
+        if (d && d->marks && d->ed.revision() == c.rev && c.any) {
+            auto h = std::make_unique<Highlights>();
+            h->base = 0;
+            h->end = d->ed.buf.size();
+            h->off = std::move(c.off);
+            h->style = std::move(c.style);
+            h->seal();
+            d->marks = std::move(h);
+            d->code_styles = std::move(c.names);
+            if (d->gitview && !d->gitview->two) {  // (one column: each line of code's bar, by its sign)
+                const Buffer& b = d->ed.buf;
+                d->line_signs.assign(b.line_count(), 0);
+                const GitDiff* diff = d->gitview->diff.get();
+                for (const GitDiff::Hunk& hk : diff ? diff->hunks : std::vector<GitDiff::Hunk>{})
+                    for (u32 l = hk.first + 1; l < hk.last && l < b.line_count(); ++l) {
+                        char ch = 0;
+                        b.read(b.line_start(l), &ch, 1);
+                        d->line_signs[l] = ch == '+' ? 1 : ch == '-' ? 2 : 0;
+                    }
+                ++d->hunks_gen;
+            }
+            took = true;
+        }
+        list.erase(list.begin() + static_cast<i64>(i));
+    }
+    if (!took) return;
+    for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
+    pick_theme();
+}
+
 // A diff tab's text has come: it takes the place of what the tab showed (if
 // it is another), with the cursor on the hunk it was on, or the one asked for.
 void App::git_view_set(Pane& p, Doc& d, Git::Result& r) {
@@ -665,6 +843,8 @@ void App::git_view_set(Pane& p, Doc& d, Git::Result& r) {
         auto h = std::make_unique<Highlights>();
         h->base = 0;
         h->end = view.text.size();
+        v.plain_off = view.off;
+        v.plain_style = view.style;
         h->off = std::move(view.off);
         h->style = std::move(view.style);
         h->seal();
@@ -677,6 +857,7 @@ void App::git_view_set(Pane& p, Doc& d, Git::Result& r) {
         v.cols = view.cols;
         v.two = view.cols > 0;
         v.note_key = 0;
+        git_colour_code(d, std::move(view.codes), std::move(view.runs), !v.two, v.path);
     }
     const std::vector<GitDiff::Hunk>& hunks = v.diff->hunks;
     if (v.goto_line) {  // the hunk with that line of the file, or the first after it
@@ -795,9 +976,310 @@ void App::git_stage_here(bool stage) {
     dirty_ = true;
 }
 
+// ---------------------------------------------------------------- a file's changes
+
+namespace {
+
+// The change a line of the text is in (as the gutter marks them: lines
+// taken away are marked on the line after them, or the last line).
+const GitHunk* hunk_on(const std::vector<GitHunk>& hunks, u64 line, u64 lines) {
+    for (const GitHunk& h : hunks)
+        if (h.kind == GitHunk::kDeleted ? (h.line == line || (h.line >= lines && line + 1 == lines)) : line >= h.line && line < u64(h.line) + h.count) return &h;
+    return nullptr;
+}
+
+// Lines [first, first + count) of a text, each with its end.
+std::string lines_of(std::string_view text, u32 first, u32 count) {
+    size_t at = 0;
+    for (u32 l = 0; l < first && at < text.size(); ++l) {
+        const size_t nl = text.find('\n', at);
+        at = nl == std::string_view::npos ? text.size() : nl + 1;
+    }
+    size_t end = at;
+    for (u32 l = 0; l < count && end < text.size(); ++l) {
+        const size_t nl = text.find('\n', end);
+        end = nl == std::string_view::npos ? text.size() : nl + 1;
+    }
+    return std::string(text.substr(at, end - at));
+}
+
+// A line as a box shows it: tabs as spaces to the next stop, no end.
+std::string shown_line(std::string_view line, u32 tab) {
+    std::string out;
+    u32 col = 0;
+    for (const char c : line) {
+        if (c == '\n' || c == '\r') break;
+        if (c == '\t') {
+            const u32 n = tab - col % std::max(1u, tab);
+            out.append(n, ' ');
+            col += n;
+            continue;
+        }
+        out += c;
+        if ((static_cast<unsigned char>(c) & 0xC0) != 0x80) ++col;
+    }
+    return out;
+}
+
+constexpr u32 kBeforeMostRows = 24;  // lines a change's box shows (then how many more)
+
+}  // namespace
+
+// The cursor to the change n after the cursor's line (n < 0: before it),
+// in a file as the gutter marks them, or in a diff tab its hunks (as ] and
+// [ go). Vim's ]c and [c, Option+F5 and Shift+Option+F5. Not round to the
+// other end: said when there is none.
+void App::git_change_go(i64 n) {
+    Doc& d = *pane_->doc;
+    if (n == 0) return;
+    if (d.gitview) {
+        GitView& v = *d.gitview;
+        if (!v.diff || v.diff->hunks.empty()) return notify("No changes");
+        const u64 row = d.ed.buf.line_of(d.ed.cursor());
+        u64 to = row;
+        i64 left = n > 0 ? n : -n;
+        const std::vector<GitDiff::Hunk>& hs = v.diff->hunks;
+        for (u64 at = row; left > 0; --left) {
+            bool moved = false;
+            if (n > 0) {
+                for (const GitDiff::Hunk& h : hs)
+                    if (v.row_of(h.first) > at) {
+                        at = to = v.row_of(h.first), moved = true;
+                        break;
+                    }
+            } else {
+                for (size_t i = hs.size(); i-- > 0;)
+                    if (v.row_of(hs[i].first) < at) {
+                        at = to = v.row_of(hs[i].first), moved = true;
+                        break;
+                    }
+            }
+            if (!moved) break;
+        }
+        if (to == row) return notify(n > 0 ? "No change after the cursor" : "No change before the cursor");
+        d.ed.move_to(d.ed.buf.line_start(to), false);
+        scroll_to_cursor();
+        dirty_ = true;
+        return;
+    }
+    if (!cfg_.git || !gitui_->m().status.repo) return notify(gitui_->m().status.missing.empty() ? "Not in a git repository" : gitui_->m().status.missing, gitui_->m().status.missing.empty() ? 0 : 1);
+    if (d.hunks.empty()) return notify("No changes since the last commit");
+    const u64 lines = d.ed.buf.line_count();
+    const u64 row = d.ed.buf.line_of(d.ed.cursor());
+    auto start = [&](const GitHunk& h) { return std::min<u64>(h.line, lines ? lines - 1 : 0); };
+    u64 at = row;
+    bool any = false;
+    for (i64 left = n > 0 ? n : -n; left > 0; --left) {
+        const GitHunk* next = nullptr;
+        if (n > 0) {
+            for (const GitHunk& h : d.hunks)
+                if (start(h) > at) {
+                    next = &h;
+                    break;
+                }
+        } else {
+            for (size_t i = d.hunks.size(); i-- > 0;)
+                if (start(d.hunks[i]) < at) {
+                    next = &d.hunks[i];
+                    break;
+                }
+        }
+        if (!next) break;
+        at = start(*next);
+        any = true;
+    }
+    if (!any) return notify(n > 0 ? "No change after the cursor" : "No change before the cursor");
+    if (gitui_->before.open && gitui_->before.doc == d.id) gitui_->before.open = false;
+    d.ed.move_to(d.ed.buf.line_start(at), false);
+    scroll_to_cursor();
+    dirty_ = true;
+}
+
+// The change at the cursor's old text, in a box under its lines.
+void App::git_before_show() {
+    GitUi& g = *gitui_;
+    Doc& d = *pane_->doc;
+    if (!cfg_.git || !g.m().status.repo || d.gitview || d.ed.path.empty()) return notify("Not a file in a git repository");
+    const GitHunk* h = hunk_on(d.hunks, d.ed.buf.line_of(d.ed.cursor()), d.ed.buf.line_count());
+    if (!h) return notify("No change at the cursor");
+    if (!d.hunks_base) return notify("Not in the last commit: no old text");
+    GitUi::Before& b = g.before;
+    b.open = true;
+    b.doc = d.id;
+    b.rev = d.hunks_rev;
+    b.hunk = *h;
+    b.drawn = ~0ull;
+    g.offer.open = false;
+    lsp_close(kPopAll);
+    dirty_ = true;
+}
+
+// The change at the cursor put back as the last commit has it: its lines
+// replaced by the ones they took the place of, as one step that undo takes
+// back.
+void App::git_revert_here() {
+    GitUi& g = *gitui_;
+    Doc& d = *pane_->doc;
+    if (!cfg_.git || !g.m().status.repo || d.gitview || d.ed.path.empty()) return notify("Not a file in a git repository");
+    if (d.read_only) return notify("This tab is only to read");
+    if (d.hunks_rev != d.ed.revision()) return notify("The changes are still being worked out: try again in a moment");
+    const u64 lines = d.ed.buf.line_count();
+    const GitHunk* h = hunk_on(d.hunks, d.ed.buf.line_of(d.ed.cursor()), lines);
+    if (!h) return notify("No change at the cursor to revert");
+    if (!d.hunks_base) return notify("Not in the last commit: nothing to revert to");
+    const GitHunk hunk = *h;
+    std::string old = lines_of(*d.hunks_base, hunk.old_line, hunk.removed);
+    // Where its lines are now: from the start of its first to the start of
+    // the line after its last (the end of the text for the last).
+    const u64 size = d.ed.buf.size();
+    const u64 a = hunk.line < lines ? d.ed.buf.line_start(hunk.line) : size;
+    const u64 last = u64(hunk.line) + hunk.count;
+    u64 b = last < lines ? d.ed.buf.line_start(last) : size;
+    if (hunk.count == 0) b = a;
+    // (at the end of the text with no newline after it: the committed
+    // lines' last newline goes before them, or is left off after them)
+    if (a == size && size > 0 && d.ed.buf.text(size - 1, 1) != "\n" && !old.empty()) {
+        old.insert(old.begin(), '\n');
+        if (old.ends_with('\n')) old.pop_back();
+    } else if (b == size && !old.empty() && old.ends_with('\n') && (size == 0 || d.ed.buf.text(size - 1, 1) != "\n")) {
+        old.pop_back();
+    }
+    if (g.before.open && g.before.doc == d.id) g.before.open = false;
+    d.ed.begin_group();
+    d.ed.replace(a, b, old);
+    d.ed.end_group();
+    d.ed.move_to(d.ed.buf.line_start(std::min<u64>(hunk.line, d.ed.buf.line_count() - 1)), false);
+    if (cfg_.modal) vim_attach();
+    pane_->cache_rev = ~0ull;
+    notify(hunk.kind == GitHunk::kAdded ? "Reverted: the lines added taken away" : "Reverted to the last commit's text");
+    dirty_ = true;
+}
+
+// The box of a change's old text, under its lines: a heading with its keys,
+// the lines the last commit had (taken away), then those there now (added).
+void App::git_before_layout(FrameDesc& fd) {
+    GitUi::Before& b = gitui_->before;
+    if (!b.open) return;
+    Doc& d = *pane_->doc;
+    if (d.id != b.doc || !d.hunks_base || fd.popup_count >= std::size(fd.popups)) {
+        b.open = false;
+        return;
+    }
+    if (d.hunks_rev != b.rev) {  // (the text changed: the change as it is now, if the cursor is still in one)
+        const GitHunk* h = hunk_on(d.hunks, d.ed.buf.line_of(d.ed.cursor()), d.ed.buf.line_count());
+        if (!h) {
+            b.open = false;
+            return;
+        }
+        b.hunk = *h;
+        b.rev = d.hunks_rev;
+        b.drawn = ~0ull;
+    }
+    Font& font = *font_;
+    const Look l = look();
+    const int cw = font.cell_w(), ch = font.cell_h();
+    const GitHunk& h = b.hunk;
+    const u64 key = (static_cast<u64>(font.generation()) << 40) ^ (b.rev * 1000003) ^ (u64(h.line) << 20) ^ h.count ^ (u64(px_w_) << 8);
+    if (key != b.drawn) {
+        b.drawn = key;
+        std::vector<std::pair<std::string, Ink>> rows;
+        const std::string old = lines_of(*d.hunks_base, h.old_line, h.removed);
+        for (size_t at = 0; at < old.size();) {
+            size_t nl = old.find('\n', at);
+            if (nl == std::string::npos) nl = old.size();
+            rows.push_back({"- " + shown_line(std::string_view(old).substr(at, nl - at), d.ed.tab_width), ink::kRemoved});
+            at = nl + 1;
+        }
+        for (u32 k = 0; k < h.count && h.line + k < d.ed.buf.line_count(); ++k) {
+            const u64 ln = h.line + k;
+            rows.push_back({"+ " + shown_line(d.ed.buf.text(d.ed.buf.line_start(ln), d.ed.line_end(ln) - d.ed.buf.line_start(ln)), d.ed.tab_width), ink::kAdded});
+        }
+        size_t more = 0;
+        if (rows.size() > kBeforeMostRows) more = rows.size() - (kBeforeMostRows - 1), rows.resize(kBeforeMostRows - 1);
+        const std::string title = h.kind == GitHunk::kAdded ? "Added since the last commit" : h.kind == GitHunk::kDeleted ? "Taken away since the last commit" : "Changed since the last commit";
+        const Hint hints[] = {{key_symbols("Enter", font), "revert"}, {"s", "stage"}, {"n p", "next, before"}, {key_symbols("Esc", font), "close"}};
+        const u32 room = static_cast<u32>(std::max(20, (pane_->x1 - pane_->text_x) / std::max(1, cw) - 2));
+        u32 widest = std::max(width_of(title), hints_width(hints, font));
+        for (const auto& [text, in] : rows) widest = std::max(widest, width_of(text));
+        if (more) widest = std::max(widest, width_of("\xE2\x80\xA6 " + std::to_string(more) + " more lines"));
+        const u32 cols = std::min(widest, room);
+        b.box.resize(cols, static_cast<u32>(rows.size()) + 2 + (more ? 1 : 0));
+        put(b.box, font, 0, 0, fit_text(title, cols), ink::kHeading);
+        put_hints(b.box, font, 1, 0, hints);
+        b.said = {title};
+        u32 r = 2;
+        for (const auto& [text, in] : rows) {
+            put(b.box, font, r++, 0, fit_text(text, cols), in);
+            b.said.push_back(text);
+        }
+        if (more) {
+            put(b.box, font, r, 0, "\xE2\x80\xA6 " + std::to_string(more) + " more lines", ink::kMuted);
+            b.said.push_back(std::to_string(more) + " more lines");
+        }
+    }
+    // Under the change's last line (a change of lines taken away: under the line before where they were).
+    const u64 lines = d.ed.buf.line_count();
+    const u64 after = h.count ? u64(h.line) + h.count : std::min<u64>(h.line, lines);
+    const u64 row = after < lines ? row_of_line(after) : view_line_count();
+    Popup& p = fd.popups[fd.popup_count++];
+    p.cols = b.box.cols;
+    p.rows = b.box.rows;
+    p.cells = b.box.cells.data();
+    p.pad_x = l.edge;
+    p.pad_y = l.pad_y;
+    p.w = static_cast<int>(p.cols) * cw + 2 * p.pad_x;
+    p.h = static_cast<int>(p.rows) * ch + 2 * p.pad_y;
+    p.x = std::clamp(pane_->text_x, 0, std::max(0, px_w_ - p.w));
+    p.y = std::clamp(pane_->text_y + static_cast<int>(static_cast<i64>(row) * ch - std::llround(pane_->scroll_y)) + l.gap, 0, std::max(0, px_h_ - p.h));
+    p.border_px = static_cast<float>(l.hair);
+    fx_float(p, kFxMenu);
+}
+
+// (Tests.) The box of a change's old text: its rows, "/" between.
+std::string App::git_before_dump() {
+    const GitUi::Before& b = gitui_->before;
+    if (!b.open || b.drawn == ~0ull) return "no old text";
+    std::string out;
+    for (const std::string& row : b.said) out += (out.empty() ? "" : " / ") + row;
+    return out;
+}
+
 // The keys of a diff tab in front, and of the box a change's mark offers.
 bool App::git_view_key(const SDL_KeyboardEvent& k) {
     GitUi& g = *gitui_;
+    if (g.before.open && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) {  // a change's old text: its keys
+        GitUi::Before& b = g.before;
+        dirty_ = true;
+        const bool shift = k.mod & SDL_KMOD_SHIFT;
+        switch (k.key) {
+            case SDLK_RETURN:
+            case SDLK_KP_ENTER:
+                b.open = false;
+                git_revert_here();
+                term_drop_text_ = true;
+                return true;
+            case SDLK_S:
+                if (shift) break;
+                b.open = false;
+                git_stage_here(true);
+                term_drop_text_ = true;
+                return true;
+            case SDLK_N:
+            case SDLK_P:
+                if (shift) break;
+                b.open = false;
+                git_change_go(k.key == SDLK_N ? 1 : -1);
+                if (hunk_on(pane_->doc->hunks, pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor()), pane_->doc->ed.buf.line_count())) git_before_show();
+                term_drop_text_ = true;
+                return true;
+            case SDLK_ESCAPE:
+                b.open = false;
+                term_drop_text_ = true;
+                return true;
+            default: break;
+        }
+        b.open = false;  // (any other key: the box goes, and the key does what it does)
+    }
     if (g.offer.open) {
         GitUi::Offer& o = g.offer;
         dirty_ = true;
@@ -810,7 +1292,11 @@ bool App::git_view_key(const SDL_KeyboardEvent& k) {
                 const u32 a = o.items[o.sel];
                 if (Doc* d = find_doc(o.doc); d && d == pane_->doc) {
                     const GitHunk h = o.hunk;
-                    if (a == kActShowHere) {
+                    if (a == kActBeforeHere || a == kActRevertHere) {
+                        d->ed.move_to(d->ed.buf.line_start(std::min<u64>(h.line, d->ed.buf.line_count() - 1)), false);
+                        if (a == kActBeforeHere) git_before_show();
+                        else git_revert_here();
+                    } else if (a == kActShowHere) {
                         const std::string rel = in_repo(g.m().status.root, full_path(d->ed.path));
                         if (!rel.empty())
                             git_open_view(diff_args(rel, h.staged), std::string(name_of(rel)) + (h.staged ? " (staged)" : " (changes)"), h.staged ? kViewStaged : kViewChanges,
@@ -836,6 +1322,17 @@ bool App::git_view_key(const SDL_KeyboardEvent& k) {
     if (!find_open_ && !panel_has_keyboard() && pane_->doc->settings) return settings_key(k);
     if (cfg_.git && !find_open_ && !panel_has_keyboard() && pane_->doc->merge) return git_merge_key(k);
     if (cfg_.git && !find_open_ && !panel_has_keyboard() && pane_->doc->rebase) return git_rebase_key(k);
+    if (cfg_.git && !find_open_ && !panel_has_keyboard() && !pane_->doc->blame_at.empty() && (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) &&
+        !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT | SDL_KMOD_SHIFT))) {  // a blame tab: the line's commit
+        if (cfg_.modal) {
+            vim_attach();
+            const Vim::Mode m = vim_.mode();
+            if (m == Vim::kCommand || vim_.awaiting_char() || !vim_.showcmd().empty()) return false;
+        }
+        git_blame_commit();
+        term_drop_text_ = true;
+        return true;
+    }
     if (!cfg_.git || find_open_ || panel_has_keyboard() || !pane_->doc->gitview) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) return false;
     if (cfg_.modal) {  // (not while a command or a search is typed)
@@ -850,6 +1347,10 @@ bool App::git_view_key(const SDL_KeyboardEvent& k) {
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
             if (v.kind == kViewOther) {  // a history's: the commit there, all of it
+                if (!v.args.empty() && (v.args[0] == "diff" || v.args[0] == "show")) {  // a diff's: the file there
+                    if (!git_view_goto_file(d)) return false;
+                    break;
+                }
                 if (v.args.empty() || v.args[0] != "log") return false;
                 const std::string commit = git_commit_at(d);
                 if (commit.empty()) return false;
@@ -951,6 +1452,10 @@ bool App::git_gutter_click(const SDL_MouseButtonEvent& b) {
     o.count = 0;
     o.items[o.count++] = hit->staged ? kActUnstageHere : kActStageHere;
     o.items[o.count++] = kActShowHere;
+    if (d.hunks_base) {  // (a file in the last commit: its old text, and back to it)
+        o.items[o.count++] = kActBeforeHere;
+        if (!d.read_only) o.items[o.count++] = kActRevertHere;
+    }
     o.sel = 0;
     o.drawn = ~0ull;
     o.x = pane_->text_x;
@@ -975,7 +1480,7 @@ void App::git_offer_layout(FrameDesc& fd) {
     if (key != o.drawn) {
         o.drawn = key;
         auto label = [](u32 a) {
-            return a == kActStageHere ? "Stage this change" : a == kActUnstageHere ? "Unstage this change" : "Show the diff";
+            return a == kActStageHere ? "Stage this change" : a == kActUnstageHere ? "Unstage this change" : a == kActBeforeHere ? "Show the old text" : a == kActRevertHere ? "Revert this change" : "Show the diff";
         };
         const std::string enter = key_symbols("Enter", font);
         u32 widest = 0;
@@ -1331,6 +1836,7 @@ void App::git_merge_lay(Doc& d, i64 chunk) {
     d.style_bits[3] = kInkAccent << kCellInkShift;
     d.style_bits[4] = kInkMuted << kCellInkShift;
     d.widest_rev = d.indent_rev = ~0ull;
+    git_colour_code(d, std::move(view.codes), std::move(view.runs), false, mv.rel);
     u64 to = std::min<u64>(row, d.ed.buf.line_count() - 1);
     if (chunk >= 0)
         for (size_t r = 0; r < mv.chunk_of_row.size(); ++r)
@@ -1512,6 +2018,118 @@ void App::git_compare(const std::string& rev, const std::string& rel) {
     git_open_view({"diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", rev, "--", rel}, std::string(name_of(rel)) + " (against " + shown + ")", kViewOther, rel);
 }
 
+// ---------------------------------------------------------------- the project's diff
+
+// "Git: Compare the project with…" (every file as it is against a branch,
+// a tag or a commit) or, `branch`, "Git: Compare the branch with…" (what
+// the branch checked out has committed since it left the one picked).
+void App::git_project_pick(bool branch) {
+    GitUi& g = *gitui_;
+    if (!cfg_.git || !g.m().status.repo) return notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
+    std::vector<std::string> revs, rows;
+    // (the branch it follows first, for a branch: what it is most often compared with)
+    const std::string up = g.m().status.upstream;
+    if (branch && !up.empty()) {
+        revs.push_back(up);
+        rows.push_back(up + "  \xC2\xB7 the branch it follows");
+    }
+    for (const GitBranch& b : g.m().branches) {
+        if (b.current || (branch && b.name == up)) continue;
+        revs.push_back(b.name);
+        rows.push_back(b.name + "  \xC2\xB7 " + (b.remote ? "remote branch" : "branch"));
+    }
+    for (const std::string& t : g.m().tags) {
+        revs.push_back(t);
+        rows.push_back(t + "  \xC2\xB7 tag");
+    }
+    if (!branch) {
+        for (const GitCommit& c : g.m().log) {
+            revs.push_back(c.full.empty() ? c.hash : c.full);
+            rows.push_back(c.hash + "  " + c.subject + "  \xC2\xB7 " + c.author + ", " + c.when);
+        }
+        revs.push_back("HEAD");
+        rows.push_back("HEAD  \xC2\xB7 the last commit (every change not committed)");
+    }
+    const std::string here = g.m().status.branch.empty() ? std::string("HEAD") : g.m().status.branch;
+    find_choose_item(branch ? "Compare " + here + " with" : std::string("Compare the project with"), std::move(rows), [this, revs, branch](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < revs.size()) git_project_diff(revs[static_cast<size_t>(i)], branch);
+    });
+    find_take_typed([this, branch](const std::string& typed) {
+        const size_t a = typed.find_first_not_of(" \t"), b = typed.find_last_not_of(" \t");
+        if (a != std::string::npos) git_project_diff(typed.substr(a, b + 1 - a), branch);
+    });
+}
+
+// The diff tab of the whole project: the files changed, then their hunks.
+// Enter on a file's line goes to its diff; on a hunk's line, to the file
+// at that line.
+void App::git_project_diff(const std::string& rev, bool branch) {
+    GitUi& g = *gitui_;
+    if (!cfg_.git || !g.m().status.repo) return notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
+    const std::string shown = rev.size() == 40 ? rev.substr(0, 10) : rev;
+    const std::string here = g.m().status.branch.empty() ? std::string("HEAD") : g.m().status.branch;
+    std::vector<std::string> args = {"diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "--patch-with-stat", branch ? rev + "...HEAD" : rev, "--"};
+    const std::string title = branch ? here + " since " + shown + " (branch)" : rev == "HEAD" ? std::string("All changes") : "Project (against " + shown + ")";
+    git_open_view(std::move(args), title, kViewOther, {});
+}
+
+// Enter in a diff tab of more than one file: on a line of its list of
+// files, that file's diff in it; on a hunk's line, the file at that line
+// (as it is now: its new side's line, or for a line taken away, the line
+// after where it was).
+bool App::git_view_goto_file(Doc& d) {
+    if (!d.gitview || !d.gitview->diff || !d.gitview->source) return false;
+    GitView& v = *d.gitview;
+    const std::string& text = *v.source;
+    const std::vector<u64>& off = v.diff->line_off;
+    auto line_at = [&](u32 l) -> std::string_view {
+        if (l + 1 >= off.size()) return {};
+        std::string_view s(text.data() + off[l], off[l + 1] - off[l]);
+        while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.remove_suffix(1);
+        return s;
+    };
+    const u64 row = d.ed.buf.line_of(d.ed.cursor());
+    const u32 l = v.diff_line(row);
+    if (l == ~0u) return false;
+    const int h = v.diff->hunk_at(l);
+    const std::string root = gitui_->m().status.root;
+    if (h < 0) {  // a line of the list of files (" path | 3 ++-"): that file's diff, below
+        const std::string_view s = line_at(l);
+        const size_t bar = s.find(" | ");
+        if (bar == std::string_view::npos) return false;
+        std::string_view name = s.substr(0, bar);
+        while (!name.empty() && name.front() == ' ') name.remove_prefix(1);
+        while (!name.empty() && name.back() == ' ') name.remove_suffix(1);
+        if (name.empty()) return false;
+        for (const GitDiff::Hunk& hk : v.diff->hunks) {
+            const std::string_view head = line_at(hk.head0);
+            const bool shortened = name.starts_with("...");  // (a long path cut at its start)
+            const std::string_view tail = shortened ? name.substr(3) : name;
+            if (!head.starts_with("diff --git ") || !(head.ends_with(std::string(" b/") + std::string(tail)) || (shortened && head.ends_with(tail)))) continue;
+            d.ed.move_to(d.ed.buf.line_start(std::min<u64>(v.row_of(hk.first), d.ed.buf.line_count() - 1)), false);
+            scroll_to_cursor();
+            dirty_ = true;
+            return true;
+        }
+        return false;
+    }
+    const GitDiff::Hunk& hk = v.diff->hunks[static_cast<size_t>(h)];
+    std::string path;
+    for (u32 k = hk.head0; k < hk.head1; ++k)
+        if (const std::string_view s = line_at(k); s.starts_with("+++ ")) path = std::string(s.substr(4));
+    if (path == "/dev/null") return notify("That file is taken away: nothing to open"), true;
+    if (path.starts_with("b/") && (fs_kind(root + "/" + path) != 1 || fs_kind(root + "/" + path.substr(2)) == 1)) path = path.substr(2);
+    if (path.empty()) return false;
+    u32 n = hk.new_start ? hk.new_start : 1;
+    for (u32 k = hk.first + 1; k < l && k < hk.last; ++k) {
+        const std::string_view s = line_at(k);
+        if (s.empty() || s[0] == ' ' || s[0] == '+') ++n;
+    }
+    remember_place();
+    go_to_place(root + "/" + path, n, 0);
+    return true;
+}
+
 // ---------------------------------------------------------------- a file's history
 
 // The commits that changed the file in front (followed through renames),
@@ -1563,6 +2181,90 @@ std::string App::git_commit_at(const Doc& d) {
     return {};
 }
 
+// ---------------------------------------------------------------- blame, further
+
+// The commit that last changed the cursor's line, shown in a tab (as a
+// commit of History is). With no blame of the text as it is yet, blame is
+// turned on and the commit shown when it comes.
+void App::git_blame_commit() {
+    GitUi& g = *gitui_;
+    Doc& d = *pane_->doc;
+    if (!cfg_.git || !g.m().status.repo) return notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
+    if (d.blame_at.empty() && (d.ed.path.empty() || d.gitview || d.term || d.read_only)) return notify("Not a file in the repository");
+    d.blame_then = d.ed.buf.line_of(d.ed.cursor());
+    d.blame_then_do = 1;
+    if (d.blame && d.blame_rev == d.ed.revision()) return git_blame_then(d);
+    d.blame_on = true;
+    pane_->cache_rev = ~0ull;
+    dirty_ = true;
+}
+
+// The file as the parent of the commit that last changed the cursor's line
+// had it, blamed, in a tab, the cursor on that line's place there: blame
+// before that commit. In such a tab, again from there.
+void App::git_blame_back() {
+    GitUi& g = *gitui_;
+    Doc& d = *pane_->doc;
+    if (!cfg_.git || !g.m().status.repo) return notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
+    if (d.blame_at.empty() && (d.ed.path.empty() || d.gitview || d.term || d.read_only)) return notify("Not a file in the repository");
+    d.blame_then = d.ed.buf.line_of(d.ed.cursor());
+    d.blame_then_do = 2;
+    if (d.blame && d.blame_rev == d.ed.revision()) return git_blame_then(d);
+    d.blame_on = true;
+    pane_->cache_rev = ~0ull;
+    dirty_ = true;
+}
+
+// What was asked of a line's blame, now that it is here.
+void App::git_blame_then(Doc& d) {
+    const u64 line = d.blame_then;
+    const u8 what = d.blame_then_do;
+    d.blame_then = ~0ull;
+    d.blame_then_do = 0;
+    if (!d.blame || line >= d.blame->lines.size()) return notify("No blame for that line");
+    const GitBlame::Commit& c = d.blame->commits[d.blame->lines[line]];
+    if (c.hash.find_first_not_of('0') == std::string::npos) return notify("That line is not committed yet");
+    const std::string shown = c.hash.substr(0, 10);
+    if (what == 1) {
+        git_open_view({"show", "--stat", "--patch", "--no-ext-diff", c.hash}, shown, kViewOther, {});
+        return;
+    }
+    if (c.previous.empty()) return notify("That line came in with " + shown + ", the first commit of the file: nothing before it");
+    const u32 orig = line < d.blame->orig.size() ? d.blame->orig[line] : 0;
+    git_blame_open(c.previous, c.previous_path.empty() ? c.path : c.previous_path, orig ? orig - 1 : 0);
+}
+
+// A blame tab: a file as a commit had it (`rel`, its name there), blamed,
+// the cursor on `line` (from 0). One already open of the same is shown.
+// Enter shows the commit that last changed the line there; "Git: Blame
+// the line's commit's parent" goes back again.
+void App::git_blame_open(const std::string& rev, const std::string& rel, u32 line) {
+    const std::string shown = rev.size() == 40 ? rev.substr(0, 10) : rev;
+    const std::string title = std::string(name_of(rel)) + " at " + shown + " (blame)";
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (size_t i = 0; i < p->docs.size(); ++i) {
+            Doc& d = *p->docs[i];
+            if (d.blame_at != rev || d.blame_rel != rel) continue;
+            focus_pane(p.get());
+            tab_show(i);
+            panel_focus(false);
+            d.ed.move_to(d.ed.buf.line_start(std::min<u64>(line, d.ed.buf.line_count() - 1)), false);
+            scroll_to_cursor();
+            return;
+        }
+    Doc* d = add_doc(pane_->tab + 1);
+    d->title = title;
+    d->read_only = true;
+    d->blame_at = rev;
+    d->blame_rel = rel;
+    d->blame_on = true;
+    d->goto_line = line;
+    tab_show(pane_->tab + 1);
+    panel_focus(false);
+    git_.text(d->id, {"show", rev + ":" + rel}, {});
+    dirty_ = true;
+}
+
 // ---------------------------------------------------------------- doing things
 
 
@@ -1574,6 +2276,7 @@ std::string App::git_commit_at(const Doc& d) {
 void App::git_note(FrameDesc& fd) {
     GitUi& g = *gitui_;
     git_offer_layout(fd);
+    git_before_layout(fd);
     git_view_note(fd);
     const Doc& d = *pane_->doc;
     if (!blame_shown(d) || focus_view_ >= fd.view_count || !d.blame || d.blame_rev != d.ed.revision() || panel_has_keyboard()) return;
@@ -1628,6 +2331,71 @@ std::string App::git_field_dump() { return gitui_->panel.git_field_dump(); }
 
 
 // What git has told the editor, on one line (for the tests).
+// "Bisect run…": a task of the folder's (run from its folder, as the Build
+// tab runs it) or a command typed; then what decides: its exit status, as
+// git bisect run takes it (0 good, 125 skipped, else bad), or the benchmark
+// results it writes, compared with a run kept beside the project (a commit
+// bad where any benchmark is slower beyond the noise; a run that fails, or
+// writes none, skipped).
+void App::git_bisect_pick() {
+    const GitStatus& st = gitui_->m().status;
+    if (!st.repo || !st.bisect.on) return;
+    std::vector<std::string> lines, rows;
+    const std::string folder = panel_root() ? *panel_root() : default_workdir();
+    // (From the top of the repository, where git bisect run runs: the folder's place in it.)
+    std::string from = folder.starts_with(st.root + "/") ? folder.substr(st.root.size() + 1) : std::string();
+    const TaskVars vars = build_vars();
+    for (const BuildTask& t : build_tasks()) {
+        if (t.config || t.cmd.empty() || !t.action.empty() || t.keys || !t.choices.empty() || t.foreign) continue;
+        std::string dir = from;
+        if (!t.cwd.empty()) dir += (dir.empty() ? "" : "/") + t.cwd;
+        std::string line = dir.empty() ? std::string() : "cd " + sh_word(dir) + " && ";
+        if (!t.setup.empty()) line += t.setup + " && ";
+        lines.push_back(line + with_vars(t.cmd, vars));
+        rows.push_back(t.name + "  \xC2\xB7 " + t.cmd);
+    }
+    rows.push_back("A command\xE2\x80\xA6");
+    auto decide = [this, from](std::string line) {
+        find_choose_item("Bisect run: what decides", {"Its exit status (0 good, 125 skip, any other bad)", "Its benchmark results, against a run kept\xE2\x80\xA6"},
+                         [this, from, line](int i) {
+            if (i == 0) return gitui_->panel.git_command("bisectrun", line);
+            if (i != 1) return;
+            const std::string root = gitui_->m().status.root;
+            if (is_remote(root)) return notify("Benchmark results decide a bisect only of a repository on this machine", 1);
+            const std::string dir = (panel_root() ? *panel_root() : default_workdir()) + "/.blit/bench";
+            std::vector<std::string> kept;
+            for (const FsEntry& e : fs_list(dir))
+                if (!e.dir && (e.name.ends_with(".json") || e.name.ends_with(".jsonl"))) kept.push_back(dir + "/" + e.name);
+            std::ranges::sort(kept, std::greater<>());
+            std::vector<std::string> names;
+            for (const std::string& k : kept) names.push_back(k.substr(k.rfind('/') + 1));
+            names.push_back("A file\xE2\x80\xA6");
+            auto results = [this, from, line](std::string base) {
+                find_choose(kFindInput, "The benchmark results it writes (a file, from the folder)", {}, [this, from, line, base](const std::string& typed) {
+                    if (typed.empty()) return;
+                    const std::string file = typed[0] == '/' || from.empty() ? typed : from + "/" + typed;
+                    gitui_->panel.git_command("bisectrun", sh_word(program_path()) + " --bisect-bench " + sh_word(base) + " " + sh_word(file) + " sh -c " + sh_word(line));
+                });
+            };
+            find_choose_item("The base: a run kept", std::move(names), [this, kept, results](int k) {
+                if (k < 0) return;
+                if (static_cast<size_t>(k) < kept.size()) return results(kept[static_cast<size_t>(k)]);
+                find_choose(kFindInput, "The base (a file of benchmark results)", {}, [this, results](const std::string& typed) {
+                    if (typed.empty()) return;
+                    results(typed[0] == '/' ? typed : (panel_root() ? *panel_root() : default_workdir()) + "/" + typed);
+                });
+            });
+        });
+    };
+    find_choose_item("Bisect run with", std::move(rows), [this, lines, decide](int i) {
+        if (i < 0) return;
+        if (static_cast<size_t>(i) < lines.size()) return decide(lines[static_cast<size_t>(i)]);
+        find_choose(kFindInput, "The command (run by sh at the top of the repository)", {}, [decide](const std::string& typed) {
+            if (!typed.empty()) decide(typed);
+        });
+    });
+}
+
 std::string App::git_dump() {
     const GitUi& g = *gitui_;
     if (!g.m().status.repo) return g.m().status.missing.empty() ? "no repository" : "no repository: " + g.m().status.missing;
@@ -1664,11 +2432,30 @@ std::string App::git_dump() {
         out += " | submodules";
         for (const GitSubmodule& m : g.m().submodules) out += std::string(" ") + (m.state == ' ' ? "" : std::string(1, m.state)) + m.path;
     }
+    if (const GitStatus::Bisect& b = g.m().status.bisect; b.on) {  // its marks, by the commits' subjects
+        auto subject = [&](const std::string& hash) {
+            for (const GitCommit& c : g.m().log)
+                if (c.full == hash) return "\"" + c.subject + "\"";
+            return hash.substr(0, 7);
+        };
+        out += " | bisect";
+        if (!b.bad.empty()) out += " bad " + subject(b.bad);
+        for (const std::string& h : b.good) out += " good " + subject(h);
+        for (const std::string& h : b.skip) out += " skip " + subject(h);
+        out += " left " + std::to_string(b.left);
+    }
     out += " | commits " + std::to_string(g.m().log.size());
     if (!g.m().log_of.empty()) out += " of " + g.m().log_of;
     if (!g.m().log_find.empty()) out += " found \"" + g.m().log_find + "\"";
     if (!g.m().log.empty()) out += " \"" + g.m().log[0].subject + "\"";
     const Doc& d = *pane_->doc;
+    if (!d.blame_at.empty()) {  // a blame tab: whose version, and the cursor's line's blame
+        out += " | blame tab " + (d.blame_at.size() == 40 ? d.blame_at.substr(0, 10) : d.blame_at) + ":" + d.blame_rel;
+        if (d.blame && d.blame_rev == d.ed.revision() && pane_->cur_line < d.blame->lines.size()) {
+            const GitBlame::Commit& c = d.blame->commits[d.blame->lines[pane_->cur_line]];
+            out += " | blame " + c.author + ": " + c.summary;
+        }
+    }
     if (!d.ed.path.empty()) {
         out += " | lines";
         for (const GitHunk& h : d.hunks)
@@ -1683,7 +2470,8 @@ std::string App::git_dump() {
     if (g.offer.open) {
         out += " | offer";
         for (u32 i = 0; i < g.offer.count; ++i)
-            out += std::string(i ? ", " : " ") + (g.offer.items[i] == kActStageHere ? "stage" : g.offer.items[i] == kActUnstageHere ? "unstage" : "diff");
+            out += std::string(i ? ", " : " ") +
+                   (g.offer.items[i] == kActStageHere ? "stage" : g.offer.items[i] == kActUnstageHere ? "unstage" : g.offer.items[i] == kActBeforeHere ? "old text" : g.offer.items[i] == kActRevertHere ? "revert" : "diff");
     }
     return out;
 }
@@ -1713,7 +2501,7 @@ std::string App::git_view_dump() {
         open = st;
     };
     for (size_t i = 0; i <= text.size(); ++i) {
-        while (d.marks && m < d.marks->size() && d.marks->at(m) <= i) now = d.marks->style[m++];
+        while (m < v.plain_off.size() && v.plain_off[m] <= i) now = v.plain_style[m++];
         if (i == text.size() || text[i] == '\n') {
             set(0);
             while (line.ends_with(' ')) line.pop_back();

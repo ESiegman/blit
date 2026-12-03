@@ -814,13 +814,37 @@ thinner bar (a staged removal, a quiet dash); one with anything not yet
 staged keeps the full one. The marks follow the text as you type; nothing
 has to be saved first. A click on a mark offers **Stage this change** (or,
 once it is staged, **Unstage this change**) and **Show the diff**, which
-opens the file's diff at that change; Up, Down and Enter pick, Esc or a
-click elsewhere puts the offer away. What is staged is the text as it is in
-the editor, saved or not. Blame is shown only when asked for: Cmd+Option+B
+opens the file's diff at that change, then **Show the old text** and
+**Revert this change**; Up, Down and Enter pick, Esc or a click elsewhere
+puts the offer away. What is staged is the text as it is in the editor,
+saved or not.
+
+Option+F5 goes to the next change in the file and Shift+Option+F5 to the
+one before (Alt on Linux), as do `]c` and `[c` with Vim's keys (with a
+count, that many on); there is no going round from the last to the first,
+and blit says when there is no change further on. In a diff tab they go
+from hunk to hunk. **Git: Show the old text of the change at the cursor**
+opens a box under the change with what the last commit had there, taken
+away (−), and what is there now, added (+): Enter in it reverts the
+change, `s` stages it, `n` and `p` go to the next change and the one
+before and show theirs, and Esc (or any other key) puts it away. **Git:
+Revert the change at the cursor** puts the change's lines back as the last
+commit has them, as one step that undo takes back: lines added go, lines
+taken away come back, changed lines are as they were. Nothing is saved or
+staged by it. Blame is shown only when asked for: Cmd+Option+B
 (or Blame in the Git tab) turns it on for the file in front, and again
 off. It is a column beside the line numbers (commit, author and age, once
 for each run of lines from one commit) and, quietly at the end of the
 cursor's line, who last changed it and when, with the commit's summary.
+**Git: Show the commit of the line** opens the commit that last changed
+the cursor's line in a tab (its message, files and diff), working out the
+blame first if it is not on. **Git: Blame the line's commit's parent**
+goes back past that commit: the file as the commit's parent had it (by its
+name there, through renames), blamed, in a read-only tab named "poem.txt at
+1a2b3c4d5e (blame)", in the file's colours, the cursor on the line's place
+there. The same command in that tab goes back again, until the commit the
+line came in with (blit says there is nothing before it); Enter in it
+shows the commit that last changed the line there.
 
 **The Git tab** (Ctrl+Shift+G, or click "Git" at the top of the side panel)
 is for the repository the working directory is in: the folder the Files tab
@@ -835,11 +859,21 @@ from outside that repository gets no marks and no blame. From the top:
   Cmd+Enter commits. The field grows with the message (to a third of the
   tab, then it scrolls), and the arrows, Home and End move about in it.
   Past the 50th column of the first line, and the 72nd of the others, the
-  text is muted: git's usual widths for a summary and a body.
+  text is muted: git's usual widths for a summary and a body. While a
+  merge, a cherry-pick or a rebase has stopped (for conflicts), an empty
+  field is given the message git wrote for its commit ("Merge branch
+  'main' of …", its comment lines left out), to commit with or change;
+  given up, the field is emptied again if it was not changed.
 - **Commit**, which says what it will commit: "Commit 3 staged" with files
   staged, "Commit all 54 changes" with none (every change to files git
-  already knows). Then **Pull, Push, Fetch, Stage all, Stash, New branch…,
-  New tag…** and **Blame**, each a row that Up and Down reach. **Stash**
+  already knows). **Amend the last commit** makes the last commit again
+  with what is staged: with the field's words as its message, or, with the
+  field empty, its own message; with nothing staged and the field empty it
+  puts the last commit's message in the field to change first (then Amend
+  again). A commit already on the branch it follows is asked about first,
+  as pushing it again needs `--force`. Then **Pull, Push, Fetch, Stage all,
+  Stash, New branch…, New tag…** and **Blame**, each a row that Up and Down
+  reach. **Stash**
   puts the changes to files git knows away (files it does not know stay);
   a new tag is made on the commit checked out. While one runs its name
   shows there, with Cancel. A branch that follows nothing yet is pushed to
@@ -921,6 +955,42 @@ HEAD; the one chosen opens a diff tab of the file as it is now against it.
 A revision typed that no row has (`HEAD~3`, a commit's hash) is compared
 with as it is, on Enter.
 
+**The whole project's diff**: "Git: Show all the changes" opens every
+change not committed (staged or not, against the last commit) in one diff
+tab: the files changed and how much, then each one's hunks. "Git: Compare
+the project with…" does the same against a branch, a tag or a commit (the
+files as they are against it), and "Git: Compare the branch with…" shows
+what the branch checked out has committed since it left another (`git
+diff main...HEAD`; the branch it follows is offered first). In these tabs
+(and a commit's), Enter on a file of the list goes to its diff below, and
+Enter on a hunk's line opens the file at that line as it is now (a line
+taken away: the line after where it was). Files git does not know yet are
+not in them.
+
+**Bisect**: which commit broke something, found by halves. On a commit
+in History, `b` starts a bisect with it as the bad one, and `g` with it as
+good and the commit checked out as bad ("Git: Bisect: start" starts one
+with neither). While it runs, History is the bad commit's, each commit
+marked: ✗ bad, ✓ good, `~` skipped, and `?` the one git has checked out
+to try; its heading says which that is and how many commits may still be
+the first bad one. The Git tab's rows mark the commit checked out
+**Good**, **Bad** or **Skip** (one that cannot be tried), and in History
+`g`, `b` and `s` mark the commit picked; git then checks out the next to
+try, and what it said is on the line under them. **Bisect run…** has a
+command decide each commit (`git bisect run`): a task of the folder's
+(run from the folder, as the Build tab runs it) or a command typed (run
+by `sh` at the top of the repository), decided by its exit status (0
+good, 125 skip, any other bad), or by the benchmark results it writes,
+compared with a run kept (above, under Benchmark results, the same way:
+a commit is bad where any benchmark is slower beyond the noise; one whose
+run fails or writes no results is skipped; only for a repository on this
+machine). It asks for the task, what decides, and for benchmarks the run
+kept and the file the task writes. Once the first bad commit is found it
+is said, and opens in its commit's tab. **End bisect** goes back to where
+it started. The command search has "Git: Bisect: start", "…: the commit
+checked out is good", "…is bad", "…: skip the commit checked out", "…:
+run a task or a command…" and "…: end".
+
 **Pull requests** go through GitHub's own command, `gh`, signed in as it
 is (`gh auth login`), in the repository it takes this one to be. "Git: Pull
 requests…" lists the open ones (number, title, author, branch, and a draft
@@ -962,8 +1032,23 @@ branch line names the branch's pull request and its checks (`#12 ✓3 ✗1
 ●1`), asked of `gh` in the background (again a minute later, or when the
 branch changes), for a repository whose remote is on GitHub.
 
-What posts to GitHub (an answer, a review) is asked about first. Each runs
-in the background; what goes wrong is what `gh` said.
+**Issues** go through `gh` too. "Git: Issues…" lists the open ones (number,
+title, who opened it, its labels and how many comments); the one chosen
+opens its tab, as Markdown made readable: what it is, who opened it, its
+state and date, labels, who it is for and its milestone, then its
+description and its conversation. With an issue's tab in front, **Git:
+Comment on the issue…**, **Git: Close the issue…** (completed, or not
+planned) and **Git: Open the issue again** do that, and **Git: New
+issue…** asks for a title and a description and makes one, its tab opened;
+each is asked about first.
+
+What posts to GitHub (an answer, a review, a comment) is asked about first.
+Each runs in the background; what goes wrong is what `gh` said. A
+repository on another machine (a folder opened over ssh) is GitHub's to
+`gh` through its origin: `gh` runs here, pointed at it by `-R owner/name`,
+and a pull request is checked out there by git (its head fetched as the
+branch `pr-N`, then switched to). One whose origin is not on GitHub is
+said to be.
 
 **CI runs** go through `gh` too. "Show the CI runs" lists the repository's
 latest, the newest first: ✓ passed, ✗ failed, ⊘ cancelled or skipped, ●
@@ -979,6 +1064,18 @@ tab, under "CI:" and the job, that F8 goes to in the file here; the cursor
 starts on the first such line. With a run's tab in front, "Run the CI
 run's failed jobs again" and "Cancel the CI run" do that, each asked first.
 
+A run's **artefacts** are listed under its jobs, with their sizes (an
+expired one says so). Enter on one asks before downloading it, then `gh run
+download` brings it into blit's cache (`ci/RUN/NAME`), already taken out of
+its zip; asked again, it is not downloaded again. What blit reads in it is
+read, the runner's paths in it taken as the repository's here: SARIF
+(`.sarif`, `.sarif.json`) into the Problems tab under "CI:" and its name,
+JUnit reports (`.xml`) into the Tests tab, each test that is one of its
+marked as it went on CI, and lcov tracefiles (`.info`, `.lcov`) as the
+coverage of the project's files, shown as a run's with coverage is. Its tab
+says what was read, names the tests that failed, and lists its files, each
+a line Enter opens (a zip or tar among them opens as a folder in Files).
+
 **Diffs** open in a tab of their own, coloured, to read and copy from, with
 the cursor on the first hunk. A file's diff is staged from there a hunk or
 a line at a time: in the diff of its changes, Enter (or `s`) stages the hunk
@@ -993,6 +1090,17 @@ within a changed line what stayed the same muted; lines too long for a
 column go on in the rows below. `|` again goes back to one column, and
 diffs open the way the last one was turned. Two columns stage the same way:
 a row selected is both its lines.
+
+**Code colours in diffs and merges.** Where its file's language has a
+grammar installed, a diff tab's code is coloured as that language is,
+each file's lines as they were and as they are coloured on their own (a
+diff of several files, each its own way). In one column every line of
+code has its colours: the `+` or `-` before it, and a bar in the gutter,
+green or red, say it was added or taken away. In two columns, and in a
+merge tab's three, the code that did not change has its colours, and what
+changed (and what a merge takes or leaves) keeps the colours that say so.
+The colours are worked out on a thread of their own and come a moment
+after the text; `syntax.enabled = false` leaves the code plain.
 
 **A file's history.** "Git: The file's history" opens a tab of the
 commits that changed the file in front, newest first, followed through
@@ -1839,7 +1947,7 @@ of file has its icon, and the file in front is picked out. Click a file to
 open it in a tab (or go to the tab it already has); click a folder to open
 or close it. A right click offers New file, New folder, Rename, Move to
 Trash, Make it the project folder, Go to the parent folder, Choose a
-folder… and Refresh, each with its key.
+folder…, Refresh and Extract to…, each with its key.
 A new name is typed right in the tree: Enter keeps it, Esc gives up.
 
 The working directory starts as the project the open file belongs to: the
@@ -1850,6 +1958,18 @@ file's own folder. The home folder is never picked this way. Click its
 name at the top of the tree, or use the right-click menu, to choose another.
 Deleting moves to the system's Trash (macOS and Linux), so it can be undone
 from there. `.git` and `.DS_Store` are not shown.
+
+An archive opens in the tree like a folder: zip and what is a zip by
+another name (`.whl`, `.jar`, a CMSIS `.pack`), `.tar`, `.tar.gz` (`.tgz`)
+and `.tar.zst`, here or on another machine, up to 512 MB. Enter on a file
+in one takes it out to blit's cache and opens it there, read only (it is a
+copy: what is typed in it would not reach the archive). Extract to… on the
+right-click menu, or "Extract the archive chosen in Files to…", writes all
+of it, or the folder or file of it chosen, to a folder you pick, a new one
+by the archive's name beside it to begin with; a folder on another machine
+is written by blit's agent there. Nothing in it that would land outside
+that folder (`../`) is written. New, Rename, Trash and dragging leave what
+is inside an archive alone.
 
 The tree marks what changed: Git's letter at the right of each file it
 has news of (`U` untracked, `A` added, `M` changed, `R` renamed, `D`
@@ -2140,6 +2260,20 @@ made); on a Mac, every folder under it.
   ```
 
   Only what changed is replaced, so the cursor stays where it was.
+
+  **Format the lines changed since the last commit** formats the file (by
+  its program, else its server) and takes only what touches the lines that
+  differ from the last commit (as the gutter marks them): a line the
+  formatter changes for a line is taken where that line was changed, a run
+  it makes longer or shorter whole where it touches one. A file with no
+  committed version (new, or outside a repository) is all new, and is
+  formatted whole. With `format.changed_lines`, formatting on save
+  (`format.on_save`, `lsp.format_on_save`) does the same, so that a file
+  never formatted is not reformatted all over by a one-line fix:
+
+  ```lua
+  blit.opt.format.changed_lines = true
+  ```
 - **Fixes and refactorings** (code actions) with Option+Enter: a menu of
   what the server offers at the cursor or for the selection, fixes for the
   problems there first. Choosing one makes its change or runs its command.
