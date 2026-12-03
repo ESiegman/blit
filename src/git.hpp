@@ -55,6 +55,7 @@ struct GitStatus {
         std::vector<std::string> good, skip;
         u32 left = 0;
     } bisect;
+    std::vector<std::string> ignored;  // what .gitignore leaves out (a folder with its slash, all of it), from the top; the file tree dims it
 };
 
 // The GitHub repository a remote's URL is, as gh's -R takes it ("owner/name";

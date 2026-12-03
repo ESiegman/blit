@@ -784,6 +784,7 @@ private:
     std::string find_edge_dump();  // (tests: the box's lower edge against the start screen's rows)
     std::string find_heading() const;  // (the tests: what the box says it lists, "References (4)")
     std::string find_inks_dump();  // (tests) the inks of the rows' secondary text
+    std::string find_preview_dump();  // (tests) the preview: where, its file and first lines, whether coloured
     void find_settle(bool listing = false, u64 limit_ms = 10'000);
     void find_save_for(u64 doc);  // the document the name being asked for is for
     // The box as a picker for a script (input: a line to type, no list).
@@ -952,6 +953,11 @@ private:
     int watch_wait_ms() const;
     bool panel_drop(const std::string& path, float x, float y);
     std::string tree_dump();
+    std::string tree_marks_dump();  // (tests) the rows on show with their marks: git's letter, problems, a folder's dot, "~" before what .gitignore leaves out
+    void panel_marks();   // what the tree marks, made again if git, the problems or the folder have changed
+    void panel_reveal();  // the folders down to the file in front opened, as they are read
+    void panel_front(const std::string& full);  // another file has come to the front: shown in the tree
+    void panel_type_ahead(std::string_view text);  // letters typed in the file tree: the next row whose name starts so
     std::unique_ptr<DirWatch> watch_;
     std::unique_ptr<RemoteWatch> rwatch_;  // (the working folder when it is on another machine: remotewatch.hpp)
     std::string watch_real_;
@@ -1085,6 +1091,31 @@ private:
     // The box's toggles: regular expressions (Option+R) and exact case (Option+C).
     void find_toggle(bool regex);                // appfind.cpp
     std::shared_ptr<Find> find_;
+    // Files used lately in the project folder, for Go to file's ranking
+    // (frecency): how many times each has come to the front, and when it
+    // last did (seconds since 1970), by full path; kept in the folder's
+    // session (appfind.cpp, appsession.cpp).
+    struct FileUse {
+        u32 count = 0;
+        i64 when = 0;
+        u64 seq = 0;  // (in this run: which came to the front later, within a second)
+    };
+    std::map<std::string, FileUse> uses_;
+    u64 used_front_ = 0, use_seq_ = 0;  // the document last counted as come to the front
+    void use_note();      // the file in front counted, if it has just come there
+    static int use_boost(const FileUse& u, i64 now);  // how far up Go to file a use takes a file
+    // Pinned files (appfind.cpp): up to four per project folder, on fixed
+    // keys, kept in its session; full paths.
+    std::vector<std::string> pins_;
+    void pin_toggle();     // the file in front pinned, or unpinned
+    void pin_go(size_t n);  // (from 0)
+    std::string pins_dump() const;
+    // The commands run lately from the command search, the latest first
+    // (their names), kept beside `recent` (appfind.cpp).
+    std::vector<std::string> recent_commands_;
+    bool recent_commands_read_ = false;
+    void command_used(const std::string& title);
+    std::string kept_file(const char* name) const;  // appstart.cpp: a file of blit's own beside `recent` ("": this run keeps none)
 
     // Looks and motion (appfx.cpp).
     struct Fx;
@@ -1974,6 +2005,7 @@ private:
         size_t changed = 0;  // files that differ from the last commit, or are new
     };
     GitSummary git_summary() const;
+    const GitStatus* git_status_known() const;  // (appgit.cpp) what git last said of the repository worked in; null: none, or git is off
     void vim_marks(FrameDesc& fd);
     std::string vim_dump();
     std::string vim_line_dump() const;

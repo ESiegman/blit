@@ -111,6 +111,10 @@ inline constexpr VimCommandKey kVimCommands[] = {
     {'C', "Reconnect to the servers that dropped"},
     {'B', "Flash the board"},
     {'W', "Open the last run's waves"},
+    {'1', "Go to pinned file 1"},
+    {'2', "Go to pinned file 2"},
+    {'3', "Go to pinned file 3"},
+    {'4', "Go to pinned file 4"},
 };
 
 class Vim final : public EditWatch {

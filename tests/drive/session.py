@@ -85,7 +85,9 @@ def kept_lines(t, folder):
     if not f:
         return []
     with open(f) as h:
-        return [l.replace(t.dir, "~") for l in h.read().split("\n")[:-1]]
+        # (Less the files used lately, with when: Go to file's ranking, which
+        # tests/drive/finding.py looks at.)
+        return [l.replace(t.dir, "~") for l in h.read().split("\n")[:-1] if not l.startswith("used\t")]
 
 
 def kept(t, folder):
