@@ -7488,6 +7488,19 @@ void git_test(int seeds) {
         for (size_t i = 0; i < big.size(); ++i) big[i] = i, other[i] = 100000 + i;
         check(one(diff_lines(big, other), 0, 5000, GitHunk::kModified), "diff: texts with nothing in common are one modified run");
     }
+    // A formatter's text kept only where the lines changed since the last commit are.
+    {
+        auto apply = [](std::string now, const std::vector<LineEdit>& edits) {
+            for (auto e = edits.rbegin(); e != edits.rend(); ++e) now.replace(e->start, e->end - e->start, e->text);
+            return now;
+        };
+        const std::string base = "a\nb\nc\nd\n", now = "a\nbb\nc\nd\n", upper = "A\nBB\nC\nD\n";
+        check(apply(now, changed_line_edits(base, now, upper)) == "a\nBB\nc\nd\n", "changed lines: a line for a line, only the changed one taken");
+        check(changed_line_edits(base, base, upper).empty(), "changed lines: nothing changed, nothing taken");
+        const std::string added = "a\nb\nnew\nc\nd\n", split = "A\nb\nne\nw\nc\nd\n";
+        check(apply(added, changed_line_edits(base, added, split)) == "a\nb\nne\nw\nc\nd\n", "changed lines: a run of another length taken whole where it touches them");
+        check(apply("a\nb", changed_line_edits("a\n", "a\nb", "a\nB")) == "a\nB", "changed lines: a last line without its newline");
+    }
     // A diff as git prints it, read; patches of the lines chosen from it, to
     // stage (forwards) and unstage (backwards); and the same in two columns.
     {

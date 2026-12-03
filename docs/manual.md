@@ -2183,6 +2183,20 @@ made); on a Mac, every folder under it.
   ```
 
   Only what changed is replaced, so the cursor stays where it was.
+
+  **Format the lines changed since the last commit** formats the file (by
+  its program, else its server) and takes only what touches the lines that
+  differ from the last commit (as the gutter marks them): a line the
+  formatter changes for a line is taken where that line was changed, a run
+  it makes longer or shorter whole where it touches one. A file with no
+  committed version (new, or outside a repository) is all new, and is
+  formatted whole. With `format.changed_lines`, formatting on save
+  (`format.on_save`, `lsp.format_on_save`) does the same, so that a file
+  never formatted is not reformatted all over by a one-line fix:
+
+  ```lua
+  blit.opt.format.changed_lines = true
+  ```
 - **Fixes and refactorings** (code actions) with Option+Enter: a menu of
   what the server offers at the cursor or for the selection, fixes for the
   problems there first. Choosing one makes its change or runs its command.

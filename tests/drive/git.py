@@ -336,6 +336,29 @@ def test_bisect(t):
     check(t, "benchmark results deciding: the first slower commit found", named(re.sub(r".*(note .*)", r"\1", got[-1])), "note First bad commit: C4")
 
 
+def test_format_only_the_changed_lines(t):
+    # Formatting only the lines changed since the last commit: the command,
+    # and format.changed_lines on save; a file with no committed version is
+    # all new, and formatted whole.
+    setup(t)
+    fresh(t)
+    t.write("ada/f.py", "x = 1\ny = 2\nz = 3\n")
+    git(t, "ada", "add", "f.py")
+    git(t, "ada", "commit", "-qm", "Code")
+    prog = 'import sys; sys.stdout.write(sys.stdin.read().upper())'
+    fmt = INIT + 'blit.opt.format.programs.python = { "python3", "-c", [[%s]] }\n' % prog
+    t.write("fmt.lua", fmt)
+    t.write("save.lua", fmt + "blit.opt.format.on_save = true\nblit.opt.format.changed_lines = true\n")
+    f = t.path("ada/f.py")
+    got = run(t, f, "frame;gitwait;key:Down;key:End;text:2;frame;command:Format the lines changed since the last commit;frame;lsptext", init="fmt.lua")
+    check(t, "the command: only the changed line formatted", got.split(" @ ")[0], "x = 1 / Y = 22 / z = 3 / ")
+    run(t, f, "frame;gitwait;key:End;text:0;key:cmd+S;frame", init="save.lua")
+    check(t, "format.changed_lines: on save, only the changed line", read(f), "x = 10\ny = 2\nz = 3\n".replace("x = 10", "X = 10"))
+    t.write("ada/g.py", "a = 1\nb = 2\n")
+    got = run(t, t.path("ada/g.py"), "frame;gitwait;command:Format the lines changed since the last commit;frame;lsptext", init="fmt.lua")
+    check(t, "a file git does not know yet: all new, all formatted", got.split(" @ ")[0], "A = 1 / B = 2 / ")
+
+
 def test_discarded_untracked_diff(t):
     # Throwing changes away; a file git does not know; a diff in a tab.
     setup(t)

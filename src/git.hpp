@@ -247,6 +247,15 @@ std::vector<u64> line_hashes(std::span<const Piece> pieces);
 // The runs of lines in `now` that differ from `base` (Myers' algorithm).
 // Texts too far apart to be worth comparing come back as one modified run.
 std::vector<GitHunk> diff_lines(std::span<const u64> base, std::span<const u64> now);
+// A formatter's text kept only where it changes lines that differ from
+// the committed text (format.changed_lines): the edits to `now` that make
+// those of its runs of changes that touch a line changed since `base`, each
+// whole lines of `now` (bytes [start, end)) given the formatted lines.
+struct LineEdit {
+    u64 start = 0, end = 0;
+    std::string text;
+};
+std::vector<LineEdit> changed_line_edits(std::string_view base, std::string_view now, std::string_view formatted);
 // "3 days ago", from two times in seconds.
 std::string relative_age(i64 then, i64 now);
 

@@ -468,6 +468,43 @@ std::vector<u64> line_hashes(std::span<const Piece> pieces) {
     return out;
 }
 
+std::vector<LineEdit> changed_line_edits(std::string_view base, std::string_view now, std::string_view formatted) {
+    // Where each line starts (and, last, where the text ends).
+    auto starts = [](std::string_view t) {
+        std::vector<u64> at = {0};
+        for (size_t i = 0; i < t.size(); ++i)
+            if (t[i] == '\n' && i + 1 < t.size()) at.push_back(i + 1);
+        if (t.empty()) at.clear();
+        at.push_back(t.size());
+        return at;
+    };
+    const std::vector<u64> nh = line_hashes(now), fh = line_hashes(formatted);
+    const std::vector<u64> ns = starts(now), fs = starts(formatted);
+    // The lines of `now` changed since `base` (a run taken away: the lines either side of where it was).
+    std::vector<std::pair<u32, u32>> changed;
+    for (const GitHunk& h : diff_lines(line_hashes(base), nh))
+        changed.emplace_back(h.count ? h.line : (h.line ? h.line - 1 : 0), h.line + std::max<u32>(h.count, 1));
+    auto touches = [&](u32 a, u32 b) { return std::ranges::any_of(changed, [&](const std::pair<u32, u32>& c) { return a < c.second && c.first < b; }); };
+    // Lines [o0, o1) of `now` given lines [f0, f1) of the formatted text.
+    std::vector<LineEdit> out;
+    auto edit = [&](u32 o0, u32 o1, u32 f0, u32 f1) {
+        const u32 nl = static_cast<u32>(ns.size() - 1), fl = static_cast<u32>(fs.size() - 1);
+        o0 = std::min(o0, nl), o1 = std::min(o1, nl), f0 = std::min(f0, fl), f1 = std::min(f1, fl);
+        out.push_back({ns[o0], ns[o1], std::string(formatted.substr(fs[f0], fs[f1] - fs[f0]))});
+    };
+    for (const GitHunk& f : diff_lines(nh, fh)) {
+        if (f.removed == f.count) {  // (a line for a line, as reindenting makes: each its own, taken where it was changed)
+            for (u32 k = 0; k < f.count; ++k)
+                if (touches(f.old_line + k, f.old_line + k + 1)) edit(f.old_line + k, f.old_line + k + 1, f.line + k, f.line + k + 1);
+            continue;
+        }
+        // (Else all of it or none: in `now`'s lines, those it replaces; lines put in, the lines either side.)
+        const u32 a = f.removed ? f.old_line : (f.old_line ? f.old_line - 1 : 0), b = f.old_line + std::max<u32>(f.removed, 1);
+        if (touches(a, b)) edit(f.old_line, f.old_line + f.removed, f.line, f.line + f.count);
+    }
+    return out;
+}
+
 std::vector<GitHunk> diff_lines(std::span<const u64> base, std::span<const u64> now) {
     std::vector<GitHunk> out;
     // What the two have in common at either end is no part of the problem.

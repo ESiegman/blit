@@ -2308,6 +2308,13 @@ private:
     void lsp_restart();  // every server stopped and started again for the open files
     void lsp_log();      // the front file's server's log, opened
     bool format_with_program();  // the file in front by its language's format.programs entry (false: none)
+    // Formatting of only the lines changed since the last commit (the
+    // command, and format.changed_lines on save): the formatter's text put
+    // in only where it touches those (false: the file has no committed
+    // version, all of it is new, and the whole of it is taken).
+    void format_changed();
+    bool format_only_changed(Doc& d, const std::string& formatted);
+    bool format_changed_ = false;  // (the format asked for is of those lines)
     void cdb_check(const std::string& path);
     void cdb_done();  // (Wake::kCdb)
     struct CdbUi;

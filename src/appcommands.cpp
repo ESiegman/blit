@@ -318,6 +318,7 @@ void App::commands_create() {
     own("Shrink the selection", {mac ? key(SDLK_LEFT, kP | kS | kC) : key(SDLK_MINUS, kA | kS)}, [this] { select_grow(false); });
     sent("Rename the symbol\xE2\x80\xA6", {key(SDLK_F2)});
     sent("Format the file, or the selected lines", {key(SDLK_F, kA | kS)});
+    own("Format the lines changed since the last commit", {}, [this] { format_changed(); });
     sent("Fixes and refactorings here (code actions)", {key(SDLK_RETURN, kA)});  // (Cmd+. stops the build)
     own("Show the calls to this function", {}, [this] { hier_show(Lsp::kCallsIn); });
     own("Show the calls from this function", {}, [this] { hier_show(Lsp::kCallsOut); });
