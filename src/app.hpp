@@ -2068,6 +2068,7 @@ private:
     // And the tests' results it gave, for the Tests tab, and what it came to
     // (outcome, when that changed), for its task's row and the Run button.
     void build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, const BuildScan::Outcome* outcome);
+    void build_results(u64 doc, const std::string& words);
     void build_progress(u64 doc, const BuildScan::Progress& p);  // (how far an engine the task runs has got: the Run button and its row)
     std::string build_progress_dump();
     const std::vector<BuildProblem>& build_problems() const;
@@ -2502,6 +2503,16 @@ private:
     void sim_sync();
     void sim_last_waves();
     bool sim_busy() const;
+    // What an FPGA build came to (appfpgaresults.cpp, fpgaresults.hpp): its
+    // reports and output read as it ends, on a worker; in words on its
+    // task's row, and "Show the run's results" as a page of the Docs tab,
+    // each set against the task's run before (kept in blit's cache).
+    struct FpgaUi;
+    std::shared_ptr<FpgaUi> fpgaui_;  // (made the first time)
+    void fpga_ended(u64 term, const std::string& key, const std::string& name, const std::string& dir, i64 started, u32 errors, u32 warnings);
+    void fpga_sync();
+    void fpga_show_results();
+    bool fpga_busy() const;
     u64 test_gen_ = 1;  // counts up whenever what the Tests tab shows may have changed
     BuildCounts build_counts_;  // what the Build tab, the Run button and the status bar draw from (builds.hpp)
     u64 debug_gen_ = 1;  // counts up whenever breakpoints, the Debug tab or the stopped line may have changed

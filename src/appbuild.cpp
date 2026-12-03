@@ -86,6 +86,9 @@ struct App::BuildUi final : Builds::Host {
     }
     void firmware_ended(u64 doc) override { app.firmware_ended(doc); }
     void sim_ended(u64 doc, const std::string& dir, const std::string& cmd, i64 started_at) override { app.sim_ended(doc, dir, cmd, started_at); }
+    void fpga_ended(u64 doc, const std::string& key, const std::string& name, const std::string& dir, i64 started_at, u32 errors, u32 warnings) override {
+        app.fpga_ended(doc, key, name, dir, started_at, errors, warnings);
+    }
     void test_ended(u64 doc) override { app.test_ended(doc); }
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) override { app.test_output(task, key, results); }
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }
@@ -282,6 +285,7 @@ void App::build_older(int seconds) { buildui_->builds.build_older(seconds); }
 void App::build_found(u64 doc, std::vector<BuildProblem> found) { buildui_->builds.build_found(doc, std::move(found)); }
 void App::build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found) { buildui_->builds.build_crashes(doc, title, std::move(found)); }
 void App::build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, const BuildScan::Outcome* outcome) { buildui_->builds.build_outcome(doc, std::move(results), outcome); }
+void App::build_results(u64 doc, const std::string& words) { buildui_->builds.build_results(doc, words); }
 void App::build_progress(u64 doc, const BuildScan::Progress& p) { buildui_->builds.build_progress(doc, p); }
 const std::vector<BuildProblem>& App::build_problems() const { return buildui_->builds.build_problems(); }
 const std::vector<BuildGroup>& App::build_groups() { return buildui_->builds.build_groups(); }

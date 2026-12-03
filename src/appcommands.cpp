@@ -446,6 +446,7 @@ void App::commands_create() {
     own("Compare the picture with another\xE2\x80\xA6", {}, [this] { picture_compare_pick(); });
     own("Keep the benchmark results\xE2\x80\xA6", {}, [this] { bench_keep(); });
     own("Show the report's tables", {}, [this] { report_tables(); });
+    own("Show the run's results", {}, [this] { fpga_show_results(); });
     own("Compare benchmark results\xE2\x80\xA6", {}, [this] { bench_compare_pick(); });
     own("Run all the cells", {}, [this] { nb_run_all(); });
     own("Interrupt the kernel", {}, [this] { nb_interrupt(); });

@@ -440,6 +440,9 @@ target_sources(blit PRIVATE src/appwave.cpp src/wavetabs.cpp src/waveview.cpp sr
 # Simulation runs: which simulator a task runs, and the dump a run wrote,
 # opened in the wave tab as it ends.
 target_sources(blit PRIVATE src/simrun.cpp src/appsim.cpp)
+# What an FPGA build came to: its reports' timing and use, on its task's row
+# and as a Results page, set against the run before.
+target_sources(blit PRIVATE src/fpgaresults.cpp src/appfpgaresults.cpp)
 set_source_files_properties(src/wavetile.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto")
 # The diagrams' pictures (raster.cpp, diagram.cpp and the kinds' files) are the
 # same pixels on every system: no multiply and add fused into one, which

@@ -28,6 +28,7 @@
 #include "editor.hpp"
 #include "flash.hpp"
 #include "font.hpp"
+#include "fpgaresults.hpp"
 #include "grid.hpp"
 #include "keymods.hpp"
 #include "look.hpp"
@@ -139,6 +140,7 @@ struct Builds::State {
         std::string missing;  // (as last_missing)
         u64 started_ns = 0;
         i64 started_at = 0;  // (the clock's time, in seconds: for the files it wrote)
+        bool timing = false;  // its output gave an FPGA's timing (nextpnr's, Vivado's): what it came to is read as it ends
     };
     std::vector<Run> runs;
     Run* run_of(u64 id) {
@@ -928,6 +930,9 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
         if (!r->key.empty()) host_.script_build_event(true, r->name, r->kind, r->cmd, status, r->errors, r->warnings, r->stopped, took);
         // (A simulation: the dump it wrote opened in the wave tab, or read again, as its output and command say which: appsim.cpp.)
         if (r->kind == "simulation") host_.sim_ended(doc, r->dir, r->cmd, r->started_at);
+        // (An FPGA build, said or seen: its reports read, appfpgaresults.cpp.)
+        if (!r->key.empty() && !r->stopped && (r->kind == "synthesis" || (r->kind.empty() && (!fpga_tool(r->cmd).empty() || r->timing))))
+            host_.fpga_ended(doc, r->key, r->name, r->dir, r->started_at, r->errors, r->warnings);
         if (!host_.front() && host_.notify_runs() && !r->stopped) {
             char secs[32];
             std::snprintf(secs, sizeof secs, "%.1f s", took);
@@ -1174,6 +1179,7 @@ const std::vector<BuildGroup>& Builds::build_groups() {
 // them (another run's, or one that was no task's, has no row to show it on).
 void Builds::build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, const BuildScan::Outcome* outcome) {
     State& u = *s_;
+    if (State::Run* r = u.run_of(doc); r && outcome && !outcome->timing.empty()) r->timing = true;
     if (doc != u.doc || u.last_key.empty()) return;
     if (outcome) {
         if (!outcome->sizes.empty()) u.sizes[u.last_key] = outcome->sizes;
@@ -1183,6 +1189,15 @@ void Builds::build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, 
         host_.redraw();
     }
     if (!results.empty()) host_.test_output(u.last_name, u.last_key, results);
+}
+
+void Builds::build_results(u64 doc, const std::string& words) {
+    State& u = *s_;
+    if (doc != u.doc || u.last_key.empty() || words.empty()) return;
+    u.said = words;
+    u.summary = u.progress.summary + (u.progress.summary.empty() ? "" : " \xC2\xB7 ") + u.said;
+    ++c_.gen;
+    host_.redraw();
 }
 
 // How far an engine the run drives has got, as its output says (told only

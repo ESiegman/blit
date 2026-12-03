@@ -6112,6 +6112,40 @@ dashes ("| Timer Settings") and yosys's `=== name ===`.
 - **Show the report's tables** (and Cmd+Shift+V in a report) lists every
   table, its section, rows and line; one chosen opens.
 
+## FPGA build results
+
+When an FPGA build ends (a task of kind `synthesis` in `.blit/tasks.json`,
+or one whose command runs `vivado`, `yosys`, `nextpnr-*`, `radiantc`,
+`diamondc` or `pnmainc`, or whose output gave nextpnr's or Vivado's
+timing), blit reads what it came to from its output and the reports it
+wrote during the run (under the folder it ran in, six folders deep:
+`.rpt`, `.twr`, `.mrp`, `.json`, `.txt`, `.summary`, `.log`, `.stat`,
+`.utilization`; on another machine through its `find`):
+
+| Tool | Timing | Resources |
+|---|---|---|
+| Vivado | `report_timing_summary`: the design's WNS, TNS, WHS and THS and failing endpoints, each clock's (the Intra Clock Table) and its frequency (the Clock Summary) | `report_utilization`: each table's top rows (Slice or CLB LUTs and Registers, Block RAM Tile, URAM, DSPs, Bonded IOB, BUFGCTRL), used of available |
+| nextpnr | `--report` JSON's `fmax` (achieved and asked for, by clock), else its log's "Max frequency for clock" | its `utilization` (used and available by bel type), else its log's "Device utilisation" |
+| yosys | | `stat` (text or `-json`): the cells by type, counted |
+| Radiant, Diamond | Diamond's `.twr`: each `FREQUENCY` preference's maximum, its timing errors | the `.mrp`'s "Number of ...: N out of M" |
+
+Of reports from several stages of one run (Vivado's after synthesis,
+placing and routing), the latest stage's is taken, by its Design State.
+
+The task's row (and the Run button, where it has room) then reads, for
+example, `WNS +6.900 ns (-0.516), TNS +0.000 ns, WHS +0.280 ns · LUT 0.04%
+(+2), FF 0.07%`: the design's slacks (nextpnr's: each clock's fastest and
+its slack), then the use of LUTs, registers, block RAM, URAM and DSPs
+(those with none used left out), each with its change since the task's
+run before. What each task's last run came to is kept in blit's cache, so
+the first run after blit starts is set against the last one before.
+
+**Show the run's results** opens them whole in the Docs tab (the Run
+button's task's, else the last FPGA build's): the tool, part and stage;
+timing for the design and per clock; every resource used, with what is
+available, its percent, the run before's figure and the change; the run's
+errors and warnings; and the files read. `gO` lists its headings.
+
 ## Schematics and state machines
 
 **Show the schematic** draws a Verilog or SystemVerilog design as yosys

@@ -2190,6 +2190,10 @@ void App::handle_event(const SDL_Event& e) {
                 wave_sync();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kResults)) {  // what an FPGA build came to has been read
+                fpga_sync();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kStart)) {  // the start screen's facts, or PyPI's list, have been found
                 start_sync();
                 break;
@@ -2760,6 +2764,7 @@ std::vector<std::string> App::busy_now() const {
     add(tables_busy(), "tables");
     add(waves_busy(), "waves");
     add(sim_busy(), "simulations");
+    add(fpga_busy(), "fpga results");
     add(md_busy(), "markdown");
     add(panel_busy(), "tree");
     add(find_busy(), "find");

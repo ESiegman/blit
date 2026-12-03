@@ -1,0 +1,15 @@
+{
+ "utilization": {
+  "ICESTORM_LC": { "available": 1280, "used": 110 },
+  "ICESTORM_PLL": { "available": 1, "used": 0 },
+  "ICESTORM_RAM": { "available": 16, "used": 0 },
+  "SB_GB": { "available": 8, "used": 1 },
+  "SB_IO": { "available": 96, "used": 9 },
+  "SB_WARMBOOT": { "available": 1, "used": 0 }
+ },
+ "fmax": {
+  "clk$SB_IO_IN_$glb_clk": { "achieved": 130.5, "constraint": 12.0 }
+ },
+ "critical_paths": [],
+ "detailed_net_timings": []
+}

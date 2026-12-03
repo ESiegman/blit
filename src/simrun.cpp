@@ -187,7 +187,9 @@ std::string sim_choose(const std::vector<SimDump>& found, const std::vector<std:
     return found.empty() ? std::string() : found.front().path;
 }
 
-std::vector<SimDump> sim_find_here(const std::string& dir, i64 since) {
+std::vector<SimDump> sim_find_here(const std::string& dir, i64 since) { return files_written_here(dir, since, is_dump); }
+
+std::vector<SimDump> files_written_here(const std::string& dir, i64 since, bool (*want)(std::string_view name)) {
     namespace fs = std::filesystem;
     std::vector<SimDump> out;
     std::error_code ec;
@@ -197,7 +199,7 @@ std::vector<SimDump> sim_find_here(const std::string& dir, i64 since) {
             if (name.starts_with('.') || name == "node_modules" || it.depth() >= 5) it.disable_recursion_pending();
             continue;
         }
-        if (!is_dump(name) || name.starts_with('.')) continue;
+        if (!want(name) || name.starts_with('.')) continue;
         struct stat st{};
         if (::stat(it->path().c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_mtime < since) continue;
         out.push_back({it->path().lexically_relative(dir).string(), static_cast<i64>(st.st_mtime)});
@@ -206,11 +208,15 @@ std::vector<SimDump> sim_find_here(const std::string& dir, i64 since) {
     return out;
 }
 
-std::string sim_find_command(i64 ago) {
+std::string sim_find_command(i64 ago) { return files_written_command(ago, {"*.vcd", "*.fst", "*.VCD", "*.FST"}); }
+
+std::string files_written_command(i64 ago, std::initializer_list<std::string_view> names) {
     // (Minutes, as both finds take them, for the run's and a minute more; the seconds are sorted out from the times.)
     const std::string recent = ago >= 0 ? " -mmin -" + std::to_string(ago / 60 + 2) : std::string();
-    return "date +%s; find . -maxdepth 6 \\( -path '*/.*' -o -name node_modules \\) -prune -o -type f \\( -name '*.vcd' -o -name '*.fst' -o -name '*.VCD' -o -name '*.FST' \\)" +
-           recent + " -exec sh -c 'stat -c \"%Y %n\" \"$@\" 2>/dev/null || stat -f \"%m %N\" \"$@\"' sh {} + 2>/dev/null";
+    std::string which;
+    for (const std::string_view n : names) which += std::string(which.empty() ? "" : " -o") + " -name '" + std::string(n) + "'";
+    return "date +%s; find . -maxdepth 6 \\( -path '*/.*' -o -name node_modules \\) -prune -o -type f \\(" + which + " \\)" + recent +
+           " -exec sh -c 'stat -c \"%Y %n\" \"$@\" 2>/dev/null || stat -f \"%m %N\" \"$@\"' sh {} + 2>/dev/null";
 }
 
 std::vector<SimDump> sim_find_read(std::string_view out, i64 ago) {

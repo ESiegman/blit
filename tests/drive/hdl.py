@@ -540,3 +540,59 @@ def test_reports(t):
     t.check("named by the report and its section", got.split(" ;; ")[-1], "util.rpt | Report: util.rpt \u00b7 1. Slice Logic")
     got = run(t, "frame;vim:3G;key:Return;tablewait;frame;tabledump", t.path("nextpnr.summary")).split(" ;; ")[-1]
     t.check("nextpnr's, used of available", got.split(" | rows ")[-1], "1:ICESTORM_LC,35,7680,0 2:ICESTORM_RAM,0,32,0 3:SB_IO,2,256,0 4:SB_GB,1,8,12")
+
+
+def test_results(t):
+    # What an FPGA build came to, read as its task's run ends: on its row,
+    # set against the task's run before (kept in blit's cache, so the first
+    # run after a start has one), and "Show the run's results" in the Docs
+    # tab. Vivado 2026.2's reports of the Basys 3 blink (tests/reports), then
+    # a second run's with two more LUTs and less slack; nextpnr's --report
+    # JSON (in the shape common/kernel/report.cc writes it; its figures not
+    # the log's, so that which was read shows) beside its log; Radiant's
+    # .mrp; yosys's stat in a run's output.
+    import os
+    import shutil
+
+    t.init(INIT)
+    rep = os.path.join(t.here, "reports")
+    P = t.path("fpga")
+    os.makedirs(P + "/runs/impl_1")
+    t.write("second/util.rpt", open(os.path.join(rep, "util.rpt")).read().replace("| Slice LUTs              |    7 |", "| Slice LUTs              |    9 |"))
+    t.write("second/timing.rpt", open(os.path.join(rep, "timing.rpt")).read().replace("7.416", "6.900"))
+    t.write("fpga/nextpnr-ice40", '#!/bin/sh\ncat "%s/output/nextpnr-pass.txt"\ncp "%s/nextpnr-report.json" report.json\n' % (t.here, rep), 0o755)
+    first = 'cp "%s/util.rpt" "%s/timing.rpt" runs/impl_1/' % (rep, rep)
+    tasks = [
+        {"label": "Implement", "command": "if [ -e .ran ]; then cp \"%s\"/*.rpt runs/impl_1/; else %s; touch .ran; fi" % (t.path("second"), first), "kind": "synthesis"},
+        {"label": "Place", "command": "./nextpnr-ice40 --hx1k --package tq144 --json blink.json --pcf blink.pcf --report report.json"},
+        {"label": "Map", "command": 'cp "%s/blink.mrp" .' % rep, "kind": "synthesis"},
+        {"label": "Synth", "command": 'cat "%s/yosys.rpt"' % rep, "kind": "synthesis"},
+    ]
+    import json
+
+    t.write("fpga/.blit/tasks.json", json.dumps({"tasks": tasks}))
+
+    def row(task, more=""):
+        got = run(t, "workdir:%s;buildsettle;buildrun:%s;buildwait;resultswait;builddump%s" % (P, task, more), cwd=P)
+        return re.sub(r"^.*(\(last: )", r"\1", got.split(" ;; ")[-1])
+
+    t.check("Vivado's reports: the design's slacks, its LUTs' and registers' use", row("Implement"), "(last: 0) (WNS +7.416 ns, TNS +0.000 ns, WHS +0.280 ns · LUT 0.03%, FF 0.07%)")
+    t.check("the next run (blit started again): set against that one", row("Implement"), "(last: 0) (WNS +6.900 ns (-0.516), TNS +0.000 ns, WHS +0.280 ns · LUT 0.04% (+2), FF 0.07%)")
+    got = run(t, "workdir:%s;buildsettle;buildrun:Implement;buildwait;resultswait;command:Show the run's results;frame;vim:gg;frame;docdump:80" % P, cwd=P)
+    page = re.sub(r" +", " ", got[got.find("Docs: Results"):]).split(" ;; ")
+    t.check("the Results page: its tab", page[0], "Docs: Results: Implement")
+    page = "\n".join(page)
+    for what, line in (
+        ("the tool, the part and the stage", "Vivado · xc7a35tcpg236-1 · Routed"),
+        ("the design's slacks", "| Design | +6.900 | +0.000 | +0.280 | +0.000 | 0 |"),
+        ("each clock's, and the frequency asked for", "| sys_clk | +6.900 | +0.000 | +0.280 | 100.000 | |"),
+        ("each resource: used, available, %, the run before's, the change", "| Slice LUTs | 9 | 20800 | 0.04% | 9 | |"),
+        ("a main kind none of which is used, still listed", "| Block RAM Tile | 0 | 50 | 0% | 0 | |"),
+        ("where it was read from", "- runs/impl_1/timing.rpt"),
+    ):
+        t.check("the Results page: " + what, line in page, True)
+    t.check("nextpnr's --report JSON over its log", row("Place"), "(last: 0) (clk 130.5 MHz, slack +75.67 ns · LUT 8.6%)")
+    t.check("a Lattice map report", row("Map"), "(last: 0) (LUT 0.13%, FF 0.09%)")
+    t.check("yosys's stat in the run's output: its cells, counted", row("Synth"), "(last: 0) (LUT 2, FF 28)")
+    got = run(t, "workdir:%s;buildsettle;command:Show the run's results;frame;toastdump" % P, cwd=P)
+    t.check("none yet in this session: said", "No FPGA build's results yet" in got, True)

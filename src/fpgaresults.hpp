@@ -1,0 +1,88 @@
+#pragma once
+// What an FPGA build came to (native-fpga.md 6.2): its timing (the design's
+// worst slacks and each clock's, or each clock's fastest against the
+// frequency asked for) and the resources it used, read from what the tools
+// wrote, and in words for the task's row and as a Results tab, each set
+// against the run before it. Knows no window: the text it is given is all
+// it reads. What it reads:
+//   - Vivado's report_utilization (its "Site Type | Used | Available |
+//     Util%" tables' top rows: Slice or CLB LUTs and Registers, Block RAM
+//     Tile, URAM, DSPs, Bonded IOB, BUFGCTRL) and report_timing_summary
+//     (the Design Timing Summary's WNS, TNS, WHS and THS, the Intra Clock
+//     Table's per clock, the Clock Summary's frequencies), as report files
+//     or as they come in a run's output; of several runs' reports (synth,
+//     placed, routed), the latest stage's by its Design State;
+//   - nextpnr's --report JSON ("utilization": used and available by bel
+//     type, "fmax": achieved and constraint by clock), and its log as it
+//     prints them ("Device utilisation:", "Max frequency for clock");
+//   - yosys's stat, text or -json: the cells by type, counted (no device:
+//     nothing available to set them against);
+//   - Lattice's map report (.mrp, Radiant's and Diamond's): "Number of
+//     LUT4s: 41 out of 32256 (0%)" and the like; and Diamond's timing report
+//     (.twr): each FREQUENCY preference's maximum, its errors and score.
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "common.hpp"
+
+namespace blit {
+
+struct FpgaClock {
+    std::string name;
+    bool slack = false;  // wns..ths are given (Vivado's)
+    double wns = 0, tns = 0, whs = 0, ths = 0;
+    double mhz = 0, wanted = 0;  // its fastest (nextpnr's, Lattice's), and the frequency asked for; 0: not said
+};
+
+struct FpgaUse {
+    std::string name;  // as the tool writes it ("Slice LUTs", "ICESTORM_LC", "Number of LUT4s")
+    std::string kind;  // "LUT", "FF", "BRAM", "URAM", "DSP", "IO", "Clock"; "" none of those
+    double used = 0, available = 0;  // (available 0: not said, yosys's)
+};
+
+struct FpgaResults {
+    std::string tool;    // "Vivado", "nextpnr", "yosys", "Lattice"
+    std::string device;  // as the report names it
+    std::string state;   // Vivado's Design State: "Synthesized", "Placed", "Routed"
+    bool timing = false;  // the design's own slacks are given (Vivado's)
+    double wns = 0, tns = 0, whs = 0, ths = 0;
+    u32 failing = 0;  // endpoints that fail setup (TNS Failing Endpoints), or Lattice's timing errors
+    std::vector<FpgaClock> clocks;
+    std::vector<FpgaUse> use;
+    u32 errors = 0, warnings = 0;  // the run's problems (critical warnings among the warnings)
+    std::vector<std::string> from;  // the files read, as given
+    i64 when = 0;  // when the run ended (seconds since 1970)
+    // (how late a stage the timing and the use were read from, so that a
+    // routed report is not replaced by a synthesised one: 0 none)
+    u8 timing_rank = 0, use_rank = 0;
+    bool empty() const { return !timing && clocks.empty() && use.empty(); }
+};
+
+// One file's text (or a run's output, `name` empty) read into `r`, over
+// what is there from an earlier stage's; whether anything was taken.
+bool fpga_results_take(std::string_view name, std::string_view text, FpgaResults* r);
+
+// Whether a file a run wrote may be one of those (by its name: .rpt, .twr,
+// .mrp, .json, .txt, .summary, .log, .stat).
+bool fpga_results_file(std::string_view name);
+
+// The FPGA tool a command line runs, or "" for none: "Vivado" (vivado),
+// "yosys", "nextpnr" (nextpnr-ice40, -ecp5, -nexus, -himbaechel, ...),
+// "Radiant" (radiantc), "Diamond" (diamondc, pnmainc).
+std::string_view fpga_tool(std::string_view cmd);
+
+// In a few words, for the task's row: timing, then the main resources'
+// use, each with its change since `before` (null: none):
+// "WNS +7.416 ns (+0.512), TNS 0.000 ns, WHS +0.280 ns · LUT 0.03% (+2), FF 0.07%".
+std::string fpga_results_words(const FpgaResults& now, const FpgaResults* before);
+
+// The Results tab, as Markdown: timing per clock, the resources used, the
+// run's problems, each set against the run before; and the files read.
+std::string fpga_results_markdown(const FpgaResults& now, const FpgaResults* before, std::string_view title);
+
+// Kept between sessions as JSON (what the next run is set against).
+std::string fpga_results_json(const FpgaResults& r);
+bool fpga_results_parse(std::string_view json, FpgaResults* r);
+
+}  // namespace blit
