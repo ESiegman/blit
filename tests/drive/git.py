@@ -252,6 +252,34 @@ def test_a_conflict(t):
     check(t, "the merge given up", run(t, poem, "frame;gitwait;key:cmd+alt+B;git:abort;gitdump"), "main +1 -1 | branches *main origin/main | commits 2 \"Bo's three\" | lines | blame ada: Start | note Abort merge: done")
 
 
+def test_merge_message_and_amend(t):
+    # A merge that stopped: its message, as git wrote it (comments left
+    # out), in the field to commit with; gone again when the merge is given
+    # up. Amend: the last commit made again, with the field's words, or its
+    # own message (with what is staged); with neither, its message put in the
+    # field first; one already pushed is asked about.
+    setup(t)
+    both_threes(t)
+    poem = t.path("bo/poem.txt")
+    got = run(t, poem, "frame;gitwait;git:pull;gitwait;gitfield")
+    check(t, "a merge that stopped for a conflict: git's message for it in the field", re.sub(r"^field 1 of [0-9]+: (Merge branch 'main' of ).*", r"\1", got), "Merge branch 'main' of ")
+    check(t, "the merge given up: the field empty again", run(t, poem, "frame;gitwait;git:pull;gitwait;git:abort;gitwait;gitfield"), "field 1 of 1: ^")
+    git(t, "bo", "reset", "-q", "--hard", "origin/main")
+    fresh(t)
+    poem = t.path("ada/poem.txt")
+    t.write("ada/poem.txt", POEM + "six\n")
+    git(t, "ada", "commit", "-q", "-am", "Six")
+    check(t, "nothing staged, no words: the last commit's message in the field", run(t, poem, "frame;gitwait;git:amend;gitfield"), "field 1 of 1: Six^")
+    got = run(t, poem, "frame;gitwait;git:amend:Six lines;gitwait;gitdump")
+    check(t, "with words: the commit made again with them (no more commits than before)", got, 'main +1 | branches *main origin/main | commits 2 "Six lines" | lines | note Amend: done')
+    t.write("ada/new.txt", "new\n")
+    git(t, "ada", "add", "new.txt")
+    got = run(t, poem, "frame;gitwait;git:amend;gitwait;gitdump") + " / " + git(t, "ada", "show", "--stat", "--format=%s", "HEAD").split("\n")[0] + " " + str("new.txt" in git(t, "ada", "show", "--stat", "HEAD"))
+    check(t, "with what is staged and no words: its own message kept", got, 'main +1 | branches *main origin/main | commits 2 "Six lines" | lines | note Amend: done / Six lines True')
+    git(t, "ada", "push", "-q")
+    check(t, "one already pushed: asked first", run(t, poem, "frame;gitwait;git:amend:Again;asked"), "The last commit is on origin/main already. Amend it anyway? (Pushing it again then needs --force.)")
+
+
 def test_discarded_untracked_diff(t):
     # Throwing changes away; a file git does not know; a diff in a tab.
     setup(t)

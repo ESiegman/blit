@@ -70,6 +70,7 @@ enum : u32 {
     kActSubmodules,   // the submodules checked out at the commits the repository wants
     kActBeforeHere,   // the change at the cursor's old text, in a box under it
     kActRevertHere,   // the change at the cursor put back as the last commit has it
+    kActAmend,        // the last commit made again: with what is staged, and the message field's words (or its own)
 };
 
 // What a diff tab shows: a file's changes not staged yet, what of it is

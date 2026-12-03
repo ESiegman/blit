@@ -502,6 +502,7 @@ void App::commands_create() {
         c.push_back({w.title, w.key ? std::vector<Chord>{key(w.key, w.shift ? kS : 0)} : std::vector<Chord>{}, false, [this, at = i++] { wave_run(at); }, true});
     // Git.
     git("Git: Commit", "commit");
+    git("Git: Amend the last commit", "amend");
     git("Git: Pull", "pull");
     git("Git: Push", "push");
     git("Git: Fetch", "fetch");

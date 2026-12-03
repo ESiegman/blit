@@ -39,7 +39,15 @@ struct GitStatus {
     bool merging = false;  // a merge is under way (it stopped for conflicts)
     bool rebasing = false, picking = false;  // and a rebase, or a cherry-pick
     std::vector<GitEntry> entries;
+    // The message git wrote for the commit a merge, a cherry-pick or a
+    // stopped rebase will make (MERGE_MSG; a rebase's message), its
+    // comments left out; and the last commit's whole message.
+    std::string merge_msg, head_message;
 };
+
+// A message as git writes it for an editor, without its comment lines
+// ("#" first) and the empty lines at its end.
+std::string message_without_comments(std::string_view text);
 
 struct GitBranch {
     std::string name;

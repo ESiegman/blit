@@ -856,11 +856,21 @@ from outside that repository gets no marks and no blame. From the top:
   Cmd+Enter commits. The field grows with the message (to a third of the
   tab, then it scrolls), and the arrows, Home and End move about in it.
   Past the 50th column of the first line, and the 72nd of the others, the
-  text is muted: git's usual widths for a summary and a body.
+  text is muted: git's usual widths for a summary and a body. While a
+  merge, a cherry-pick or a rebase has stopped (for conflicts), an empty
+  field is given the message git wrote for its commit ("Merge branch
+  'main' of …", its comment lines left out), to commit with or change;
+  given up, the field is emptied again if it was not changed.
 - **Commit**, which says what it will commit: "Commit 3 staged" with files
   staged, "Commit all 54 changes" with none (every change to files git
-  already knows). Then **Pull, Push, Fetch, Stage all, Stash, New branch…,
-  New tag…** and **Blame**, each a row that Up and Down reach. **Stash**
+  already knows). **Amend the last commit** makes the last commit again
+  with what is staged: with the field's words as its message, or, with the
+  field empty, its own message; with nothing staged and the field empty it
+  puts the last commit's message in the field to change first (then Amend
+  again). A commit already on the branch it follows is asked about first,
+  as pushing it again needs `--force`. Then **Pull, Push, Fetch, Stage all,
+  Stash, New branch…, New tag…** and **Blame**, each a row that Up and Down
+  reach. **Stash**
   puts the changes to files git knows away (files it does not know stay);
   a new tag is made on the commit checked out. While one runs its name
   shows there, with Cancel. A branch that follows nothing yet is pushed to

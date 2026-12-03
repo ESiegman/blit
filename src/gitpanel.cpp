@@ -224,6 +224,10 @@ struct GitPanel::State : GitModel {
     // message (to start with), 2 a new branch's name, 3 a new tag's.
     u8 input = 1;
     std::string message, branch_name, tag_name;
+    // The message git wrote that the field was given while a merge, a
+    // cherry-pick or a rebase stopped ("": none): taken away again with
+    // the field still as it was given when they end without a commit.
+    std::string given;
     // The message: where the next letter goes, its rows as the field shows
     // them (broken at `wrap` columns), and which of them are on show.
     size_t caret = 0;
@@ -249,6 +253,24 @@ bool GitPanel::take_status(Git::Result& r) {
     g.known = true;
     const bool moved = r.status.head != g.status.head || r.status.root != g.status.root;
     g.status = std::move(r.status);
+    // A merge, a cherry-pick or a rebase that stopped: the message git
+    // wrote for its commit in the field, if the field is empty; when it is
+    // over without a commit (abandoned), out again if it was not changed.
+    const bool stopped = g.status.merging || g.status.picking || g.status.rebasing;
+    if (stopped && g.given.empty() && g.message.empty() && !g.status.merge_msg.empty()) {
+        g.message = g.given = g.status.merge_msg;
+        g.caret = g.message.size();
+        g.field_top = 0;
+        wrap_message(g.message, g.wrap ? g.wrap : 40, &g.segs);
+    } else if (!stopped && !g.given.empty()) {
+        if (g.message == g.given) {
+            g.message.clear();
+            g.caret = 0;
+            g.field_top = 0;
+            wrap_message(g.message, g.wrap ? g.wrap : 40, &g.segs);
+        }
+        g.given.clear();
+    }
     g.branches = std::move(r.branches);
     g.log = std::move(r.log);
     g.log_of = std::move(r.log_of);
@@ -269,7 +291,8 @@ std::string GitPanel::take_action(Git::Result& r) {
     if (r.ok && !r.text.empty() && r.text.size() < 120 && r.text.find('\n') == std::string::npos) g.note = r.label + ": " + r.text;
     g.note_bad = !r.ok;
     if (!r.ok) std::fprintf(stderr, "blit: git %s: %s\n", r.label.c_str(), r.text.c_str());
-    if (r.ok && r.label == "Commit") {
+    if (r.ok && (r.label == "Commit" || r.label == "Amend")) {
+        g.given.clear();
         g.message.clear();
         g.caret = 0;
         g.field_top = 0;
@@ -358,6 +381,41 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             // (The keyboard stays where it was: in the field, for the next message.)
             run(any_staged ? std::vector<std::string>{"commit", "-q", "-F", "-"} : std::vector<std::string>{"commit", "-q", "-a", "-F", "-"}, "Commit",
                 text + "\n");
+            break;
+        }
+        case kActAmend: {
+            // The last commit made again: with what is staged, and the
+            // field's words as its message, or its own if the field is
+            // empty. Nothing staged and no words: the last message put in
+            // the field to change first. A commit already on the branch it
+            // follows is asked about (pushing it again takes --force).
+            if (g.status.head.empty()) {
+                g.note = "No commit yet to amend";
+                g.note_bad = true;
+                break;
+            }
+            std::string text = arg.empty() ? g.message : arg;
+            while (!text.empty() && (text.back() == ' ' || text.back() == '\n' || text.back() == '\t' || text.back() == '\r')) text.pop_back();
+            bool any_staged = false;
+            for (const GitEntry& e : g.status.entries) any_staged |= e.staged();
+            if (text.empty() && !any_staged) {
+                g.message = g.status.head_message;
+                g.caret = g.message.size();
+                g.field_top = 0;
+                wrap_message(g.message, g.wrap ? g.wrap : 40, &g.segs);
+                host_.show_git();
+                g.input = 1;
+                g.pick(g.first(kRowMessage, 0));
+                g.top = 0;
+                g.note = "The last commit's message: change it, then Amend again";
+                g.note_bad = false;
+                break;
+            }
+            if (!g.status.upstream.empty() && g.status.ahead == 0 &&
+                !host_.confirm("The last commit is on " + g.status.upstream + " already. Amend it anyway? (Pushing it again then needs --force.)", "Amend"))
+                break;
+            if (text.empty()) run({"commit", "-q", "--amend", "--no-edit"}, "Amend");
+            else run({"commit", "-q", "--amend", "-F", "-"}, "Amend", text + "\n");
             break;
         }
         case kActPull: run({"pull", "--no-edit"}, "Pull"); break;
@@ -584,7 +642,7 @@ void GitPanel::git_rows() {
         // each thing to do (reached with Up and Down like the files), then
         // how the last of them went.
         for (u32 k = 0; k < std::max<u32>(1, g.field_rows); ++k) g.rows.push_back({kRowMessage, k});
-        for (const u32 a : {kActCommit, kActPull, kActPush, kActFetch, kActStageAll, kActStash, kActNewBranch, kActNewTag, kActBlame})
+        for (const u32 a : {kActCommit, kActAmend, kActPull, kActPush, kActFetch, kActStageAll, kActStash, kActNewBranch, kActNewTag, kActBlame})
             g.rows.push_back({kRowAction, a});
         if (g.status.merging) g.rows.push_back({kRowAction, kActAbortMerge});
         if (g.status.rebasing || g.status.picking) g.rows.push_back({kRowAction, kActContinue});
@@ -771,6 +829,7 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
                 else label = "Nothing to commit";
                 in = staged || tracked ? ink::kAccentStrong : ink::kMuted;  // (the tab's one button)
                 break;
+            case kActAmend: label = "Amend the last commit"; break;
             case kActPull: label = "Pull"; break;
             case kActPush: label = g.status.upstream.empty() ? "Push to origin" : "Push"; break;
             case kActFetch: label = "Fetch"; break;
@@ -1354,7 +1413,7 @@ void GitPanel::git_command(std::string_view name, const std::string& arg) {
     static const struct {
         const char* name;
         u32 action;
-    } known[] = {{"commit", kActCommit},       {"pull", kActPull},           {"push", kActPush},           {"fetch", kActFetch},
+    } known[] = {{"commit", kActCommit},       {"amend", kActAmend},       {"pull", kActPull},           {"push", kActPush},           {"fetch", kActFetch},
                  {"stage", kActStage},         {"unstage", kActUnstage},     {"discard", kActDiscard},     {"diff", kActOpenDiff},
                  {"open", kActOpenFile},       {"switch", kActSwitch},       {"merge", kActMerge},         {"delete", kActDeleteBranch},
                  {"branch", kActNewBranch},    {"stageall", kActStageAll},   {"abort", kActAbortMerge},    {"show", kActShowCommit},

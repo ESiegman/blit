@@ -384,6 +384,22 @@ bool parse_blame(std::string_view text, GitBlame* out) {
     return !out->lines.empty();
 }
 
+std::string message_without_comments(std::string_view text) {
+    std::string out;
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        std::string_view line = text.substr(at, nl - at);
+        at = nl + 1;
+        if (line.starts_with('#')) continue;
+        if (line.ends_with('\r')) line.remove_suffix(1);
+        out += line;
+        out += '\n';
+    }
+    while (!out.empty() && (out.back() == '\n' || out.back() == ' ' || out.back() == '\t')) out.pop_back();
+    return out;
+}
+
 std::string relative_age(i64 then, i64 now) {
     const i64 s = std::max<i64>(0, now - then);
     static const struct {
@@ -1425,6 +1441,23 @@ Ran run_git(Child& child, const std::string& program, const std::string& root, c
 const char* const kLogMost = "100";
 const char* const kLogFormat = "--format=%h%x1f%an%x1f%ar%x1f%s%x1f%H%x1f%P%x1f%D%x1f%ct";
 
+// A small file's text (here, or on the machine the repository is on).
+bool read_small(const std::string& path, std::string* out) {
+    out->clear();
+    if (is_remote(path)) {
+        std::string there;
+        const std::shared_ptr<Remote> r = remote_for(path, &there, kRemoteWaitMs);
+        return r && r->read(there, 1u << 20, out) == 0;
+    }
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    char buf[8192];
+    size_t n;
+    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0 && out->size() < (1u << 20)) out->append(buf, n);
+    std::fclose(f);
+    return true;
+}
+
 bool exists(const std::string& path) {
     if (is_remote(path)) {
         std::string there;
@@ -1492,7 +1525,7 @@ struct Git::Worker {
     std::atomic<bool> child_is_action{false};
 
     // The worker's own.
-    std::string program, root, gitdir, head;
+    std::string program, root, gitdir, head, head_message;
     std::string missing;  // (git is not installed where the folder is: said)
     // The committed text of files compared so far, as line hashes (and the
     // text itself); a null entry is a file with no committed version. And
@@ -1556,6 +1589,7 @@ struct Git::Worker {
     void find_repository(const std::string& where) {
         root.clear();
         gitdir.clear();
+        head.clear();
         bases.clear();
         staged.clear();
         std::string host, there;
@@ -1647,10 +1681,16 @@ struct Git::Worker {
         res.status.picking = exists(gitdir + "/CHERRY_PICK_HEAD");
         // (A rebase that has stopped has no branch checked out.)
         res.status.rebasing = res.status.branch.empty() && (exists(gitdir + "/rebase-merge") || exists(gitdir + "/rebase-apply"));
+        // (The message the commit they will make has: for the message field.)
+        std::string msg;
+        if ((res.status.merging || res.status.picking) && read_small(gitdir + "/MERGE_MSG", &msg)) res.status.merge_msg = message_without_comments(msg);
+        else if (res.status.rebasing && (read_small(gitdir + "/rebase-merge/message", &msg) || read_small(gitdir + "/MERGE_MSG", &msg))) res.status.merge_msg = message_without_comments(msg);
         if (res.status.head != head) {  // another commit is checked out: what files are compared with has changed
             head = res.status.head;
             bases.clear();
+            head_message = res.status.head.empty() ? std::string() : trimmed(git({"log", "-1", "--format=%B"}).out);
         }
+        res.status.head_message = head_message;
         res.branches = parse_branches(refs.out, &res.tags);
         if (!of.empty() && log.code != 0) {  // (the branch has gone: the one checked out, then)
             {
