@@ -368,6 +368,46 @@ def test_clang_coverage(t):
     t.check("loaded from an lcov file", got, "here: ran 6 7, missed 2 | files: run.cpp=67%")
 
 
+FAKE_GTEST = r"""#!/bin/sh
+# A stand-in for a GoogleTest program: what --gtest_list_tests lists, and a
+# run of those --gtest_filter picks, its report where --gtest_output says.
+case "$*" in *--gtest_list_tests*) printf 'Math.\n  Adds\n  Subs\nText.\n  Joins\n'; exit 0;; esac
+filter=; out=
+for a; do case "$a" in --gtest_filter=*) filter=${a#--gtest_filter=};; --gtest_output=xml:*) out=${a#--gtest_output=xml:};; esac; done
+echo "ran ${filter:-all}" >> "$(dirname "$0")/ran.txt"
+picked() { [ -z "$filter" ] && return 0; case ":$filter:" in *":$1:"*) return 0;; esac; return 1; }
+{
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<testsuites>\n<testsuite name="Math">\n'
+    picked Math.Adds && printf '<testcase name="Adds" status="run" result="completed" time="0.001" classname="Math"/>\n'
+    picked Math.Subs && printf '<testcase name="Subs" status="run" result="completed" time="0.001" classname="Math"><failure message="math.cpp:9&#x0A;Expected equality" type=""/></testcase>\n'
+    printf '</testsuite>\n<testsuite name="Text">\n'
+    picked Text.Joins && printf '<testcase name="Joins" status="run" result="completed" time="0.001" classname="Text"/>\n'
+    printf '</testsuite>\n</testsuites>\n'
+} > "${out:-/dev/null}"
+picked Math.Subs && exit 1
+exit 0
+"""
+
+
+def test_a_programs_own_tests(t):
+    # A GoogleTest program CTest runs as one test: its own tests listed
+    # (--gtest_list_tests), by suite; run all, one (at the cursor, by its
+    # TEST), or the failed again, each by its filter, its report read.
+    setup(t)
+    G = t.path("gt")
+    t.write("gt/unit.sh", FAKE_GTEST, 0o755)
+    t.write("gt/CMakeLists.txt", "cmake_minimum_required(VERSION 3.21)\nproject(gt NONE)\nenable_testing()\nadd_test(NAME unit COMMAND ${CMAKE_SOURCE_DIR}/unit.sh)\nadd_test(NAME plain COMMAND true)\n")
+    m = t.write("gt/math.cpp", "#include <gtest/gtest.h>\n\nTEST(Math, Adds) { EXPECT_EQ(1 + 1, 2); }\n\nTEST(Math, Subs) { EXPECT_EQ(2 - 1, 0); }\n")
+    cmake("-S", G, "-B", G + "/build")
+    ran = lambda: open(G + "/ran.txt").read().strip().replace("\n", ", ") if os.path.exists(G + "/ran.txt") else "nothing"
+    t.check("listed by the program, a group for each suite; CTest's other test as it was", run(t, G, m, "testdump"), "unit: Math: .Adds .Subs | unit: Text: .Joins | build: .plain | here: 3. 5.")
+    t.check("all run: the program once, with none of its own left to CTest", "%s | %s" % (run(t, G, m, "command:Run the tests;testdump"), ran()), "unit: Math: +Adds xSubs | unit: Text: +Joins | build: +plain | here: 3+ 5x | ran all")
+    os.remove(G + "/ran.txt")
+    t.check("the test at the cursor: by its filter", "%s | %s" % (run(t, G, m, "key:Down;key:Down;command:Run the test at the cursor;testdump"), ran()), "unit: Math: +Adds .Subs | unit: Text: .Joins | build: .plain | here: 3+ 5. | ran Math.Adds")
+    os.remove(G + "/ran.txt")
+    t.check("the failed ones again", "%s | %s" % (run(t, G, m, "command:Run the tests;command:Run the failed tests again;testdump"), ran()), "unit: Math: +Adds xSubs | unit: Text: +Joins | build: +plain | here: 3+ 5x | ran all, ran Math.Subs")
+
+
 def test_a_presets_layout(t):
     # A preset's layout: configured into build/debug, one level in.
     setup(t)

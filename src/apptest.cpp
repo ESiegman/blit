@@ -189,12 +189,55 @@ void App::test_find() {
                 no_ctest = no_ctest || out.starts_with("blit-no-ctest");
                 continue;
             }
-            for (TestCase& t : parse_ctest_json(out, d)) {
-                if (remote) {  // (what it runs, and where, are paths there: debugged there)
-                    if (!t.command.empty() && t.command[0].starts_with('/')) t.command[0] = remote_path(host, t.command[0]);
-                    if (t.cwd.starts_with('/')) t.cwd = remote_path(host, t.cwd);
+            std::vector<TestCase> listed = parse_ctest_json(out, d);
+            // A test program of GoogleTest's, Catch2's or doctest's that CTest
+            // runs as one test (its program alone, no filter): its own tests
+            // in its place, as it lists them. Which framework, by the words
+            // its program has in it (nothing else is run to ask).
+            std::string probe;
+            for (const TestCase& t : listed)
+                if (t.command.size() == 1 && t.command[0].starts_with('/') && probe.find(sh_word(t.command[0])) == std::string::npos)
+                    probe += " " + sh_word(t.command[0]);
+            std::vector<std::pair<std::string, std::string>> kinds;  // (program, framework)
+            if (!probe.empty()) {
+                std::string said;
+                fs_run(root,
+                       "for p in" + probe +
+                           "; do if grep -a -q gtest_list_tests \"$p\"; then echo \"GoogleTest $p\"; elif grep -a -q list-test-cases \"$p\"; then echo \"doctest $p\"; "
+                           "elif grep -a -q -e --list-tests \"$p\" && grep -a -q -e --reporter \"$p\"; then echo \"Catch2 $p\"; fi; done; true",
+                       &said, 30000);
+                for (size_t at = 0; at < said.size();) {
+                    size_t nl = said.find('\n', at);
+                    if (nl == std::string::npos) nl = said.size();
+                    const std::string l = said.substr(at, nl - at);
+                    at = nl + 1;
+                    if (const size_t sp = l.find(' '); sp != std::string::npos) kinds.emplace_back(l.substr(sp + 1), l.substr(0, sp));
                 }
-                f.tests.push_back(std::move(t));
+            }
+            for (TestCase& t : listed) {
+                std::vector<TestCase> own;
+                for (const auto& [program, framework] : kinds) {
+                    if (t.command.size() != 1 || t.command[0] != program) continue;
+                    const std::string cwd = t.cwd.empty() ? d : t.cwd;
+                    const std::string run = exports + "cd " + sh_word(on_host(cwd)) + " && " + sh_word(program);
+                    std::string text;
+                    if (framework == "GoogleTest") fs_run(root, run + " --gtest_list_tests 2>/dev/null; true", &text, 30000);
+                    else if (framework == "doctest") fs_run(root, run + " --list-test-cases --no-colors 2>/dev/null; true", &text, 30000);
+                    else {
+                        fs_run(root, run + " --list-tests --reporter json 2>/dev/null; true", &text, 30000);
+                        if (text.find('{') == std::string::npos) fs_run(root, run + " --list-tests --verbosity quiet 2>/dev/null; true", &text, 30000);
+                    }
+                    own = parse_framework_list(framework, text, t.name, d, program, cwd);
+                    for (TestCase& c : own) c.ctest = t.id;
+                }
+                if (own.empty()) own.push_back(std::move(t));
+                for (TestCase& c : own) {
+                    if (remote) {  // (what it runs, and where, are paths there: debugged there)
+                        if (!c.command.empty() && c.command[0].starts_with('/')) c.command[0] = remote_path(host, c.command[0]);
+                        if (c.cwd.starts_with('/')) c.cwd = remote_path(host, c.cwd);
+                    }
+                    f.tests.push_back(std::move(c));
+                }
             }
         }
         std::string said;  // (pytest's last line, or its Python's: why none were found)
@@ -307,7 +350,8 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
     // CTest: each build folder's in one command; pytest's in one.
     std::vector<std::string> dirs;
     for (const size_t i : pick)
-        if (u.tests[i].runner == TestCase::kCTest && std::ranges::find(dirs, u.tests[i].dir) == dirs.end()) dirs.push_back(u.tests[i].dir);
+        if ((u.tests[i].runner == TestCase::kCTest || u.tests[i].runner == TestCase::kFramework) && std::ranges::find(dirs, u.tests[i].dir) == dirs.end())
+            dirs.push_back(u.tests[i].dir);
     // The reports are written where the tests run: on another machine, in
     // blit's cache there (read back once the run has ended, test_ended).
     std::string host, there, tmp;
@@ -351,9 +395,12 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
     };
     auto here = [](const std::string& path) { return sh_word(on_host(path)); };  // (a path as the command there names it)
     for (const std::string& d : dirs) {
-        std::string names;
+        std::string names, theirs;  // (CTest's tests to run; and those whose programs' own tests are run alone, left out of all of them)
         for (const size_t i : pick)
             if (u.tests[i].runner == TestCase::kCTest && u.tests[i].dir == d) names += (names.empty() ? "" : "|") + exactly(u.tests[i].id);
+        for (const TestCase& t : u.tests)
+            if (t.runner == TestCase::kFramework && t.dir == d && !t.ctest.empty() && theirs.find(exactly(t.ctest)) == std::string::npos)
+                theirs += (theirs.empty() ? "" : "|") + exactly(t.ctest);
         std::string gcov;  // (with coverage: the gcov of the compiler the folder builds with, GCC's)
         std::string compiler;  // (and where that one says its gcov is, when it is not on the PATH)
         bool clang = false;    // (or Clang: its source-based coverage, else LLVM's gcov's text)
@@ -379,14 +426,40 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
         // (Clang's source-based coverage: each test's profile written beside the reports, for llvm-profdata.)
         const std::string raw = clang ? tmp + "/blit-cov-" + std::to_string(::getpid()) + "-" + std::to_string(u.runs + 1) : std::string();
         const std::string profile = clang ? "LLVM_PROFILE_FILE=" + here(raw + "-%p.profraw") + " " : std::string();
-        parts.push_back(clear + profile + env + "ctest --test-dir " + here(d) + " --output-on-failure --output-junit " + here(report(d)) + (all ? "" : " -R " + sh_word("^(" + names + ")$")));
+        if (all || !names.empty())
+            parts.push_back(clear + profile + env + "ctest --test-dir " + here(d) + " --output-on-failure --output-junit " + here(report(d)) +
+                            (all ? (theirs.empty() ? "" : " -E " + sh_word("^(" + theirs + ")$")) : " -R " + sh_word("^(" + names + ")$")));
+        else if (!clear.empty())
+            parts.push_back(clear.substr(0, clear.size() - 2));  // (without its "; ")
+        // A program's own tests: each program once, with its own filter, writing its report.
+        std::vector<std::string> programs;
+        for (const size_t i : pick) {
+            const TestCase& t = u.tests[i];
+            if (t.runner != TestCase::kFramework || t.dir != d || t.command.empty() || std::ranges::find(programs, t.command[0]) != programs.end()) continue;
+            programs.push_back(t.command[0]);
+            std::vector<std::string> ids;
+            bool every = all;
+            if (!all) {
+                every = true;
+                for (const TestCase& o : u.tests)
+                    if (o.runner == TestCase::kFramework && o.command[0] == t.command[0]) {
+                        const bool picked = std::ranges::any_of(pick, [&](size_t k) { return &u.tests[k] == &o; });
+                        every = every && picked;
+                        if (picked) ids.push_back(o.id);
+                    }
+                if (every) ids.clear();
+            }
+            std::string line = "(cd " + here(t.cwd.empty() ? d : t.cwd) + " && " + profile + env + here(t.command[0]);
+            for (const std::string& a : framework_args(t.framework, ids, on_host(report("framework:" + t.command[0])))) line += " " + sh_word(a);
+            parts.push_back(line + ")");
+        }
         if (clang) {
             // Its profiles merged and exported as lcov, with every test program's
             // coverage map; else (built with --coverage) LLVM's gcov's text.
             // llvm-profdata and llvm-cov from the PATH, else Xcode's.
             std::string programs;
             for (const size_t i : pick)
-                if (u.tests[i].runner == TestCase::kCTest && u.tests[i].dir == d && !u.tests[i].command.empty()) {
+                if ((u.tests[i].runner == TestCase::kCTest || u.tests[i].runner == TestCase::kFramework) && u.tests[i].dir == d && !u.tests[i].command.empty()) {
                     const std::string w = here(u.tests[i].command[0]);
                     if (programs.find(" " + w) == std::string::npos) programs += (programs.empty() ? " " : " -object ") + w;
                 }
@@ -510,7 +583,10 @@ void App::test_take(std::vector<std::string> texts) {
         for (const TestOutcome& o : parse_junit(xml)) {
             bool known = false;
             for (TestCase& t : u.tests)
-                if ((t.runner == TestCase::kCTest ? t.dir == of : t.runner == TestCase::kPytest && of.empty()) && outcome_is(o, t)) {  // (two build folders have tests of the same name)
+                if ((t.runner == TestCase::kCTest       ? t.dir == of
+                     : t.runner == TestCase::kFramework ? !t.command.empty() && of == "framework:" + t.command[0]
+                                                        : t.runner == TestCase::kPytest && of.empty()) &&
+                    outcome_is(o, t)) {  // (two build folders have tests of the same name)
                     t.result = o.result;
                     t.message = o.message;
                     t.seconds = o.seconds;
@@ -588,7 +664,7 @@ void App::test_output(const std::string& task, const std::string& key, const std
         for (size_t i = 0; i < u.tests.size(); ++i) {
             TestCase& t = u.tests[i];
             if (t.runner == TestCase::kOutput && t.group == group) after = i + 1;
-            if (t.id != r.name || !(t.runner == TestCase::kCTest || (t.runner == TestCase::kOutput && t.group == group))) continue;
+            if (t.id != r.name || !(t.runner == TestCase::kCTest || t.runner == TestCase::kFramework || (t.runner == TestCase::kOutput && t.group == group))) continue;
             t.result = static_cast<TestCase::Result>(r.result);
             t.message = r.message;
             t.seconds = 0;
@@ -717,7 +793,7 @@ void App::test_debug(size_t i) {
     if (i >= u.tests.size()) return;
     const TestCase& t = u.tests[i];
     if (t.runner == TestCase::kPytest) return debug_pytest(u.root, t.id);  // (under debugpy, with the project's Python)
-    if (t.runner != TestCase::kCTest || t.command.empty()) return notify("Only CTest's and pytest's tests can be debugged");
+    if ((t.runner != TestCase::kCTest && t.runner != TestCase::kFramework) || t.command.empty()) return notify("Only CTest's, pytest's and a test program's own tests can be debugged");
     std::string args;
     for (size_t k = 1; k < t.command.size(); ++k) args += (args.empty() ? "" : " ") + sh_word(t.command[k]);
     std::vector<std::string> env;
@@ -822,7 +898,7 @@ void App::test_panel_draw(TextBox& box, bool focused) {
     for (size_t i = 0; i < u.tests.size(); ++i) {
         const TestCase& t = u.tests[i];
         if (u.rows.empty() || u.tests[i - 1].group != t.group || u.tests[i - 1].runner != t.runner)
-            u.rows.push_back({-1, t.group + (t.runner == TestCase::kCTest ? " (CTest)" : t.runner == TestCase::kPytest ? " (pytest)" : ""), 0});
+            u.rows.push_back({-1, t.group + (t.runner == TestCase::kCTest ? " (CTest)" : t.runner == TestCase::kPytest ? " (pytest)" : t.runner == TestCase::kFramework ? " (" + t.framework + ")" : ""), 0});
         for (size_t h = u.rows.size(); h-- > 0;)
             if (u.rows[h].test < 0) {
                 ++u.rows[h].count;

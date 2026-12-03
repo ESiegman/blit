@@ -156,6 +156,12 @@ std::vector<TestOutcome> parse_junit(std::string_view xml) {
 
 bool outcome_is(const TestOutcome& o, const TestCase& t) {
     if (t.runner == TestCase::kCTest) return o.name == t.id;
+    // A program's own: GoogleTest's by its suite and name; Catch2's by its
+    // name (a section's after it: "name/section"); doctest's by its name.
+    if (t.runner == TestCase::kFramework) {
+        if (t.framework == "GoogleTest") return o.classname + "." + o.name == t.id;
+        return o.name == t.id || (o.name.starts_with(t.id) && o.name.size() > t.id.size() && o.name[t.id.size()] == '/');
+    }
     // pytest: "tests/test_a.py::TestK::test_y" is classname "tests.test_a.TestK", name "test_y".
     const size_t sep = t.id.find("::");
     if (sep == std::string::npos || o.name != t.name) return false;
@@ -332,6 +338,129 @@ std::vector<std::pair<std::string, FileCoverage>> parse_coverage_file(std::strin
     if (t.find(":    0:Source:") != std::string_view::npos || t.find(":0:Source:") != std::string_view::npos) return *kind = "gcov's text", parse_gcov_text(text, dir);
     *kind = {};
     return {};
+}
+
+std::vector<TestCase> parse_framework_list(std::string_view framework, std::string_view text, const std::string& group, const std::string& dir, const std::string& program,
+                                           const std::string& cwd) {
+    std::vector<TestCase> out;
+    auto add = [&](std::string id, std::string name, std::string in) {
+        if (id.empty()) return;
+        for (const TestCase& t : out)
+            if (t.id == id) return;
+        TestCase c;
+        c.runner = TestCase::kFramework;
+        c.framework = std::string(framework);
+        c.id = std::move(id);
+        c.name = std::move(name);
+        c.group = std::move(in);
+        c.dir = dir;
+        c.cwd = cwd;
+        c.command = {program};
+        for (std::string& a : framework_args(framework, {c.id}, {})) c.command.push_back(std::move(a));
+        out.push_back(std::move(c));
+    };
+    auto lines = [&](auto each) {
+        for (size_t at = 0; at < text.size();) {
+            size_t end = text.find('\n', at);
+            if (end == std::string_view::npos) end = text.size();
+            std::string_view l = text.substr(at, end - at);
+            at = end + 1;
+            if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
+            each(l);
+        }
+    };
+    if (framework == "GoogleTest") {
+        std::string suite;
+        lines([&](std::string_view l) {
+            const size_t hash = l.find("  #");  // ("  # GetParam() = 1", "  # TypeParam = int")
+            if (hash != std::string_view::npos) l = l.substr(0, hash);
+            while (!l.empty() && l.back() == ' ') l.remove_suffix(1);
+            if (l.empty()) return;
+            if (l[0] != ' ') {
+                suite = std::string(l.ends_with('.') ? l.substr(0, l.size() - 1) : l);
+                return;
+            }
+            const size_t a = l.find_first_not_of(' ');
+            if (suite.empty() || a == std::string_view::npos) return;
+            const std::string name(l.substr(a));
+            add(suite + "." + name, name, group + ": " + suite);
+        });
+        return out;
+    }
+    if (framework == "Catch2") {
+        const size_t first = text.find_first_not_of(" \t\r\n");
+        if (first != std::string_view::npos && text[first] == '{') {
+            json::Doc doc;
+            if (doc.parse(std::string(text.substr(first))))
+                for (const json::Value t : doc.root()["listings"]["tests"]) add(std::string(t["name"].str()), std::string(t["name"].str()), group);
+            return out;
+        }
+        lines([&](std::string_view l) {
+            while (!l.empty() && l.back() == ' ') l.remove_suffix(1);
+            // (--verbosity quiet: the names alone. Otherwise its headings and tags, which are not names.)
+            if (l.empty() || l.starts_with("All available") || l.starts_with("Matching test") || (l.find(" test case") != std::string_view::npos && l.back() != ']') ||
+                l.starts_with("      [") || (l.starts_with("  ") && l.find('[') == 2))
+                return;
+            const std::string name(l.substr(l.find_first_not_of(' ')));
+            add(name, name, group);
+        });
+        return out;
+    }
+    if (framework == "doctest") {
+        int state = 0;  // (1: its heading "listing all test case names" seen; 2: past the rule under it, the names; 3: past the next)
+        lines([&](std::string_view l) {
+            if (l.starts_with("=====")) {
+                if (state == 1 || state == 2) ++state;
+                return;
+            }
+            if (l.find("listing all test case names") != std::string_view::npos) state = 1;
+            if (state != 2 || l.empty() || l.starts_with("[doctest]")) return;
+            add(std::string(l), std::string(l), group);
+        });
+    }
+    return out;
+}
+
+std::vector<std::string> framework_args(std::string_view framework, const std::vector<std::string>& ids, const std::string& report) {
+    std::vector<std::string> out;
+    if (framework == "GoogleTest") {
+        if (!ids.empty()) {
+            std::string f = "--gtest_filter=";
+            for (size_t i = 0; i < ids.size(); ++i) f += (i ? ":" : "") + ids[i];
+            out.push_back(std::move(f));
+        }
+        if (!report.empty()) out.push_back("--gtest_output=xml:" + report);
+        return out;
+    }
+    // A name as a test spec: its commas, brackets and backslashes escaped
+    // (Catch2's: a comma would split it, a bracket make a tag; doctest's
+    // filters split at commas too).
+    auto spec = [&](const std::string& id) {
+        std::string s;
+        for (const char c : id) {
+            if (c == ',' || c == '\\' || ((c == '[' || c == ']') && framework == "Catch2")) s += '\\';
+            s += c;
+        }
+        return s;
+    };
+    if (framework == "Catch2") {
+        if (!ids.empty()) {
+            std::string all;
+            for (size_t i = 0; i < ids.size(); ++i) all += (i ? "," : "") + spec(ids[i]);
+            out.push_back(all);
+        }
+        if (!report.empty()) out.insert(out.end(), {"--reporter", "console", "--reporter", "JUnit::out=" + report});
+        return out;
+    }
+    if (framework == "doctest") {
+        if (!ids.empty()) {
+            std::string all = "--test-case=";
+            for (size_t i = 0; i < ids.size(); ++i) all += (i ? "," : "") + spec(ids[i]);
+            out.push_back(all);
+        }
+        if (!report.empty()) out.insert(out.end(), {"--reporters=junit", "--out=" + report});
+    }
+    return out;
 }
 
 std::vector<std::pair<u32, std::string>> find_test_defs(std::string_view text, bool python) {
