@@ -574,7 +574,7 @@ def test_prompts_marked(t):
     # On the full screen of a program, its lines are its own.
     # (What has a ";" in it, in a script of its own: a drive script's items are split at semicolons.)
     t.write("work/alt.sh", "printf '\\033[?1049h\\033]133;A\\007X\\033[?1049l'\n")
-    t.check("the alternate screen: no marks taken", run(t, "term;frame;termwait:$;text:sh alt.sh;key:Return;termlast:$;termmarks"), "none")
+    t.check("the alternate screen: no marks taken", run(t, "term;frame;termwait:$;text:sh alt.sh;termwait:$ sh alt.sh;key:Return;termlast:$;termmarks"), "none")
 
 
 def test_a_real_shell_marked(t):
@@ -617,7 +617,7 @@ def test_what_programs_ask(t):
     t.write("work/n9.sh", "printf '\\033]9;all done\\007'\n")
     t.write("work/n777.sh", "printf '\\033]777;notify;Built;no errors\\007'\n")
     t.write("work/behind.sh", "sleep 1; printf '\\033]9;behind\\007'\n")
-    t.check("OSC 52: the clipboard set", run(t, "term;frame;termwait:$;text:sh clip.sh;key:Return;termlast:$;key:%s;termwait:$ from-osc;termdump" % k["paste"]), "$ sh clip.sh|$ from-osc @1,10 15x74")
+    t.check("OSC 52: the clipboard set", run(t, "term;frame;termwait:$;text:sh clip.sh;termwait:$ sh clip.sh;key:Return;termlast:$;key:%s;termwait:$ from-osc;termdump" % k["paste"]), "$ sh clip.sh|$ from-osc @1,10 15x74")
     t.check("OSC 8: the link, where it is", run(t, "term;frame;termwait:$;text:sh link.sh;key:Return;termwait:here;termlast:$;termmarks"), "link 1:0 file://@/work/a.txt")
     out = lines(t, "term;frame;termwait:$;text:sh link.sh;key:Return;termwait:here;termlast:$;termclick:here;frame;tabsdump")
     t.check("and Cmd+click on it: the file opened", "a.txt" in (out[-1] if out else ""), True)
@@ -642,7 +642,8 @@ def test_the_theme_colours_of_a_terminal(t):
     setup(t)
     ansi = '{ "#000000", "#00ff00", "#00cd00", "#cdcd00", "#0000ee", "#cd00cd", "#00cdcd", "#e5e5e5", "#7f7f7f", "#ff0000", "#00ff00", "#ffff00", "#5c5cff", "#ff00ff", "#00ffff", "#ffffff" }'
     t.write("ansi.lua", 'blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.themes.mine = { background = "#101010", ansi = %s }\nblit.opt.theme = "mine"\n' % ansi)
-    red = "term;frame;termwait:$;text:printf '\\033[41m%60s\\033[0m\\n' '';key:Return;termlast:$;frame;pixel:200,90"
+    # (What printf printed waited for: its "done" after it, then the prompt.)
+    red = "term;frame;termwait:$;text:printf '\\033[41m%60s\\033[0m\\n' '' && echo do''ne;key:Return;termwait:done;termlast:$;frame;pixel:200,90"
     t.check("a theme's colour 1", t.once("workdir:%s;%s" % (t.path("work"), red), size="1200x600", env={"BLIT_INIT": t.path("ansi.lua")})[-1], "pixel 200,90: 0 255 0")
     t.check("without: the colours there were", run(t, red).endswith(": 0 255 0"), False)
     out = t.once("lua:blit.opt.themes.bad = { ansi = { '#000000' } };frame")
