@@ -97,6 +97,7 @@ struct GitHunk {
     u8 kind = 0;
     u32 removed = 0;  // lines of the committed text it took the place of
     bool staged = false;  // the text there is what is staged (the index has it)
+    u32 old_line = 0;     // where the lines it took the place of start in the committed text
     bool operator==(const GitHunk&) const = default;
 };
 
@@ -248,6 +249,7 @@ public:
         std::vector<GitSubmodule> submodules;  // and the submodules
         std::vector<GitHunk> hunks;
         bool tracked = false;  // kHunks: the file has a committed version to compare with
+        std::shared_ptr<const std::string> base;  // kHunks: that committed text (what a hunk took the place of, and goes back to)
         std::shared_ptr<GitBlame> blame;
         // kView: the diff as git printed it, read, and as the tab shows it.
         std::shared_ptr<const std::string> source;

@@ -527,6 +527,15 @@ void App::commands_create() {
     own("Git: Unstage the change at the cursor", {}, [this] {
         if (Commands::git_ready(*this)) git_stage_here(false);
     });
+    // (A file's changes since the last commit: gone through, each's old text shown, put back.)
+    own("Git: Go to the next change", {key(SDLK_F5, kA)}, [this] { git_change_go(1); });
+    own("Git: Go to the change before", {key(SDLK_F5, kA | kS)}, [this] { git_change_go(-1); });
+    own("Git: Show the old text of the change at the cursor", {}, [this] {
+        if (Commands::git_ready(*this)) git_before_show();
+    });
+    own("Git: Revert the change at the cursor", {}, [this] {
+        if (Commands::git_ready(*this)) git_revert_here();
+    });
     own("Git: Diffs in two columns or one", {}, [this] { git_view_toggle(); });
     own("Git: Search the history\xE2\x80\xA6", {}, [this] {
         if (!Commands::git_ready(*this)) return;

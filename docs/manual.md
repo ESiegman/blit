@@ -811,9 +811,24 @@ thinner bar (a staged removal, a quiet dash); one with anything not yet
 staged keeps the full one. The marks follow the text as you type; nothing
 has to be saved first. A click on a mark offers **Stage this change** (or,
 once it is staged, **Unstage this change**) and **Show the diff**, which
-opens the file's diff at that change; Up, Down and Enter pick, Esc or a
-click elsewhere puts the offer away. What is staged is the text as it is in
-the editor, saved or not. Blame is shown only when asked for: Cmd+Option+B
+opens the file's diff at that change, then **Show the old text** and
+**Revert this change**; Up, Down and Enter pick, Esc or a click elsewhere
+puts the offer away. What is staged is the text as it is in the editor,
+saved or not.
+
+Option+F5 goes to the next change in the file and Shift+Option+F5 to the
+one before (Alt on Linux), as do `]c` and `[c` with Vim's keys (with a
+count, that many on); there is no going round from the last to the first,
+and blit says when there is no change further on. In a diff tab they go
+from hunk to hunk. **Git: Show the old text of the change at the cursor**
+opens a box under the change with what the last commit had there, taken
+away (−), and what is there now, added (+): Enter in it reverts the
+change, `s` stages it, `n` and `p` go to the next change and the one
+before and show theirs, and Esc (or any other key) puts it away. **Git:
+Revert the change at the cursor** puts the change's lines back as the last
+commit has them, as one step that undo takes back: lines added go, lines
+taken away come back, changed lines are as they were. Nothing is saved or
+staged by it. Blame is shown only when asked for: Cmd+Option+B
 (or Blame in the Git tab) turns it on for the file in front, and again
 off. It is a column beside the line numbers (commit, author and age, once
 for each run of lines from one commit) and, quietly at the end of the

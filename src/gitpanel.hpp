@@ -68,6 +68,8 @@ enum : u32 {
     kActNewTree,      // a working tree made for a branch, beside the repository
     kActRemoveTree,   // the picked working tree taken away
     kActSubmodules,   // the submodules checked out at the commits the repository wants
+    kActBeforeHere,   // the change at the cursor's old text, in a box under it
+    kActRevertHere,   // the change at the cursor put back as the last commit has it
 };
 
 // What a diff tab shows: a file's changes not staged yet, what of it is

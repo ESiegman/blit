@@ -366,10 +366,10 @@ def test_a_changes_mark(t):
     setup(t)
     long_and_code(t)
     lng = t.path("ada/long.txt")
-    check(t, "a click on a change's mark offers to stage it, or to show the diff there", run(t, lng, "frame;gitwait;gutterclick:12;gitdump"), 'main +2 | changes M:long.txt | branches *main origin/main | commits 3 "Code" | lines 2~ 11+3 | offer stage, diff')
+    check(t, "a click on a change's mark offers to stage it, or to show the diff there", run(t, lng, "frame;gitwait;gutterclick:12;gitdump"), 'main +2 | changes M:long.txt | branches *main origin/main | commits 3 "Code" | lines 2~ 11+3 | offer stage, diff, old text, revert')
     got = run(t, lng, "frame;gitwait;gutterclick:12;key:Return;gitwait;gitdump") + " / " + staged(t)
     check(t, "Enter stages it, and it is marked staged", got, 'main +2 | staged M:long.txt | changes M:long.txt | branches *main origin/main | commits 3 "Code" | lines 2~ 11+3s | note Stage: done / @@ -8,6 +8,9 @@ seven +A +B +C ')
-    check(t, "a staged change's mark offers to unstage it", run(t, lng, "frame;gitwait;gutterclick:11;gitdump"), 'main +2 | staged M:long.txt | changes M:long.txt | branches *main origin/main | commits 3 "Code" | lines 2~ 11+3s | offer unstage, diff')
+    check(t, "a staged change's mark offers to unstage it", run(t, lng, "frame;gitwait;gutterclick:11;gitdump"), 'main +2 | staged M:long.txt | changes M:long.txt | branches *main origin/main | commits 3 "Code" | lines 2~ 11+3s | offer unstage, diff, old text, revert')
     check(t, "and does", run(t, lng, "frame;gitwait;gutterclick:11;key:Return;gitwait;gitdump"), 'main +2 | changes M:long.txt | branches *main origin/main | commits 3 "Code" | lines 2~ 11+3 | note Unstage: done')
     check(t, "or shows the diff, at that change", summary(view(t, lng, "frame;gitwait;gutterclick:12;key:Down;key:Return;gitwait;gitview")), "changes long.txt, one column: 2 hunks, cursor in 2")
     check(t, "a click beside an unchanged line, or Esc, offers nothing", run(t, lng, "frame;gitwait;gutterclick:5;gitdump;gutterclick:2;key:Escape;gitdump"), 'main +2 | changes M:long.txt | branches *main origin/main | commits 3 "Code" | lines 2~ 11+3')
@@ -388,6 +388,44 @@ def test_a_changes_mark(t):
     t.write("ada/long.txt", CHANGED.replace("TWO\n", "TWO" + " and a good many more words" * 8 + "\n", 1))
     got = " ".join(run(t, lng, "frame;gitwait;command:Toggle soft wrap;frame;gutterdump").split(" ")[:9])
     check(t, "soft wrap: a change's bar beside each row of its line", got, "gutter 1 2~ ~ ~ ~ 3 4 5")
+
+
+def test_changes_in_the_file(t):
+    # A file's changes since the last commit, in the file: gone through
+    # (Option+F5 and Shift+Option+F5, Vim's ]c and [c), each one's old text
+    # in a box under it, and put back as it was committed (one undo takes
+    # that back).
+    setup(t)
+    long_and_code(t)
+    lng = t.path("ada/long.txt")
+    t.write("ada/long.txt", CHANGED.replace("thirteen\n", ""))
+
+    def at_line(out):
+        m = re.search(r"Ln ([0-9]+),", " ".join(out))
+        return m.group(1) if m else "?"
+
+    def where(script, **kw):
+        return " ".join(at_line([l]) for l in lines(t, "frame;gitwait;" + script, lng, **kw) if l.startswith("status") or "Ln " in l)
+
+    got = where("key:alt+F5;frame;statusdump;key:alt+F5;frame;statusdump;key:alt+F5;frame;statusdump;key:shift+alt+F5;frame;statusdump")
+    check(t, "Option+F5 to each change, Shift+Option+F5 back (lines taken away: on the line after them)", got, "2 11 16 11")
+    out = lines(t, "frame;gitwait;key:%s;key:alt+F5;frame" % DOC_END, lng)
+    check(t, "none after the last: said", out[-1] if out else "", "blit: No change after the cursor")
+    t.write("vim.lua", "blit.opt.lsp.enabled = false\n")
+    check(t, "with Vim: ]c, 2]c, [c", where("vim:]c;frame;statusdump;vim:gg2]c;frame;statusdump;vim:[c;frame;statusdump", init="vim.lua"), "2 11 2")
+    check(t, "a change's old text, in a box under it", run(t, lng, "frame;gitwait;key:alt+F5;command:Git: Show the old text of the change at the cursor;frame;gitbefore"), "Changed since the last commit / - two / + TWO")
+    check(t, "lines added: only those", run(t, lng, "frame;gitwait;key:alt+F5;key:alt+F5;command:Git: Show the old text of the change at the cursor;frame;gitbefore"), "Added since the last commit / + A / + B / + C")
+    check(t, "n goes on to the next change's", run(t, lng, "frame;gitwait;key:alt+F5;command:Git: Show the old text of the change at the cursor;frame;key:n;frame;key:n;frame;gitbefore"), "Taken away since the last commit / - thirteen")
+    check(t, "Esc puts it away", run(t, lng, "frame;gitwait;key:alt+F5;command:Git: Show the old text of the change at the cursor;frame;key:Escape;frame;gitbefore"), "no old text")
+    got = run(t, lng, "frame;gitwait;key:alt+F5;command:Git: Show the old text of the change at the cursor;frame;key:Return;gitwait;gitdump;lsptext")
+    check(t, "Enter in it reverts the change: the text as the last commit has it there", got, "one / two / three / four / five / six / seven / eight / nine / ten / A / B / C / eleven / twelve / fourteen / ")
+    revert = "key:alt+F5;command:Git: Revert the change at the cursor;gitwait;"
+    got = lines(t, "frame;gitwait;" + revert * 3 + "gitdump;lsptext", lng)
+    check(t, "each reverted in turn (lines added taken away, lines taken away put back): the file as committed", " ;; ".join(got[-2:]), 'main +2 | changes M:long.txt | branches *main origin/main | commits 3 "Code" | lines ;; ' + LONG.replace("\n", " / "))
+    check(t, "one undo takes a revert back", run(t, lng, "frame;gitwait;key:alt+F5;command:Git: Revert the change at the cursor;gitwait;key:cmd+Z;gitwait;lsptext"), CHANGED.replace("thirteen\n", "").replace("\n", " / "))
+    got = run(t, lng, "frame;gitwait;gutterclick:12;key:Down;key:Down;key:Return;frame;gitbefore")
+    check(t, "from a change's mark: its old text", got, "Added since the last commit / + A / + B / + C")
+    check(t, "nothing to revert where nothing changed: said", run(t, lng, "frame;gitwait;command:Git: Revert the change at the cursor;frame"), "blit: No change at the cursor to revert")
 
 
 def test_stashes(t):

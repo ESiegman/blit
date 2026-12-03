@@ -202,6 +202,7 @@ struct Doc {
     // Cmd+Option+B, or the Git tab's Blame).
     Git* git = nullptr;  // set once something has been asked about this document
     std::vector<GitHunk> hunks;
+    std::shared_ptr<const std::string> hunks_base;  // the committed text they were worked out against (what a revert puts back)
     u64 hunks_rev = ~0ull, hunks_asked = ~0ull, hunks_gen = 0;
     std::shared_ptr<GitBlame> blame;
     u64 blame_rev = ~0ull, blame_asked = ~0ull, blame_gen = 0;
@@ -1978,6 +1979,14 @@ private:
     void picture_compare_pick();  // "Compare the picture with another…"  // the file's commits, or the chosen lines', in a diff tab
     std::string git_commit_at(const Doc& d);
     void git_stage_here(bool stage);  // the hunk or the lines chosen at the cursor, in a diff tab or a file
+    // A file's changes since the last commit (appgit.cpp): the cursor to the
+    // next (n > 0) or one before (n < 0), a change's old text in a box under
+    // it, and a change put back as it was committed.
+    void git_change_go(i64 n);
+    void git_before_show();
+    void git_revert_here();
+    void git_before_layout(FrameDesc& fd);
+    std::string git_before_dump();
     void git_view_toggle();           // a diff tab in two columns, or back in one
     void git_message_changed();
     std::string git_view_dump();

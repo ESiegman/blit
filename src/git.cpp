@@ -444,6 +444,7 @@ std::vector<GitHunk> diff_lines(std::span<const u64> base, std::span<const u64> 
         if (a0 == a1 && b0 == b1) return;
         const u8 kind = a0 == a1 ? GitHunk::kAdded : b0 == b1 ? GitHunk::kDeleted : GitHunk::kModified;
         out.push_back({static_cast<u32>(pre) + static_cast<u32>(b0), static_cast<u32>(b1 - b0), kind, static_cast<u32>(a1 - a0)});
+        out.back().old_line = static_cast<u32>(pre) + static_cast<u32>(a0);
     };
     if (n == 0 || m == 0) {
         emit(0, n, 0, m);
@@ -1484,10 +1485,15 @@ struct Git::Worker {
     // The worker's own.
     std::string program, root, gitdir, head;
     std::string missing;  // (git is not installed where the folder is: said)
-    // The committed text of files compared so far, as line hashes; a null
-    // entry is a file with no committed version. And the same of what is
-    // staged of them (read again whenever the status is).
-    std::unordered_map<std::string, std::shared_ptr<std::vector<u64>>> bases, staged;
+    // The committed text of files compared so far, as line hashes (and the
+    // text itself); a null entry is a file with no committed version. And
+    // the same of what is staged of them (read again whenever the status is).
+    struct Base {
+        std::vector<u64> hashes;
+        std::shared_ptr<const std::string> text;
+    };
+    std::unordered_map<std::string, std::shared_ptr<Base>> bases;
+    std::unordered_map<std::string, std::shared_ptr<std::vector<u64>>> staged;
 
 #if !defined(_WIN32)
     Ran git(const std::vector<std::string>& args, std::string_view input = {}, bool action = false) {
@@ -1738,7 +1744,13 @@ struct Git::Worker {
                 if (it == bases.end()) {
                     const Ran r = git_for(job.doc, {"show", "HEAD:" + rel});
                     if (let_go()) return;  // (the document went, and its git was stopped: what it gave is not kept)
-                    it = bases.emplace(rel, r.code == 0 ? std::make_shared<std::vector<u64>>(line_hashes(std::string_view(r.out))) : nullptr).first;
+                    std::shared_ptr<Base> b;
+                    if (r.code == 0) {
+                        b = std::make_shared<Base>();
+                        b->hashes = line_hashes(std::string_view(r.out));
+                        b->text = std::make_shared<const std::string>(r.out);
+                    }
+                    it = bases.emplace(rel, std::move(b)).first;
                 }
                 res.ok = true;
                 res.tracked = it->second != nullptr;
@@ -1755,7 +1767,8 @@ struct Git::Worker {
                     if (!reading(job.doc)) return;
                     const std::vector<u64> now = line_hashes(std::span<const Piece>(job.pieces));
                     done_reading();
-                    res.hunks = diff_lines(*it->second, now);
+                    res.hunks = diff_lines(it->second->hashes, now);
+                    res.base = it->second->text;
                     if (in->second) {
                         const std::vector<GitHunk> unstaged = diff_lines(*in->second, now);
                         for (GitHunk& h : res.hunks) {

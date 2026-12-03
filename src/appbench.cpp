@@ -718,6 +718,7 @@ int App::run_bench() {
 //   gitwait                wait for git to finish; gitdump[:LABEL] also prints what it has told the editor
 //   gitview[:LABEL]        print the diff tab in front: its hunks, and its lines with what is coloured added or taken away
 //   gitfield               print the rows of the commit message as its field shows them
+//   gitbefore              print the box of a change's old text: its heading, then its lines (- taken away, + added)
 //   gutterclick:N          a click on the change's mark beside line N of the file in front
 //   breakclick:N           a click in the gutter's first cell beside line N (where a breakpoint's dot goes)
 //   gutterdump             print the rows of the line numbers in front: each one's number (none on a wrapped line's
@@ -1054,6 +1055,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), git_view_dump().c_str());
         } else if (verb == "gitfield") {
             std::fprintf(stderr, "%s\n", git_field_dump().c_str());
+        } else if (verb == "gitbefore") {
+            std::fprintf(stderr, "%s\n", git_before_dump().c_str());
         } else if (verb == "gutterclick" || verb == "breakclick") {  // (where the gutter last drew that line's mark: its last cell; or its first; N,alt: with Alt held)
             const double ch = font_->cell_h(), cw = font_->cell_w();
             const double py = pane_->text_y + (std::atof(arg.c_str()) - 1) * ch - pane_->scroll_y + ch / 2,

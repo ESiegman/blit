@@ -87,6 +87,7 @@ struct VimRequest {
         kReload,      // :e!: the file read again, its changes here dropped
         kCommand,     // gS gL gX gC: a command of the editor's, by its name (arg; kVimCommands)
         kLink,        // gx: the link at the cursor (arg: the address or name written there, if any)
+        kChange,      // ]c [c: n git changes on (or back)
     };
     u8 kind = 0;
     std::string arg;
