@@ -271,7 +271,7 @@ bool App::timing_key(const SDL_KeyboardEvent& k) {
     return true;
 }
 
-std::string App::timing_dump() const {
+std::string App::timing_dump() {
     if (!timingui_) return "no paths";
     const Doc* d = find_doc(timingui_->doc);
     if (!d) return "no tab";

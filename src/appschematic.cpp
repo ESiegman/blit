@@ -474,7 +474,7 @@ void App::schematic_done() {
                     const NlModule* m = shown_module(v);
                     if (!m) break;
                     const std::string want = bare(parts[i]);
-                    const auto c = std::ranges::find_if(m->cells, [&](const NlCell& c) { return c.submodule && bare(c.name) == want; });
+                    const auto c = std::ranges::find_if(m->cells, [&](const NlCell& x) { return x.submodule && bare(x.name) == want; });
                     if (c == m->cells.end()) break;
                     v.stack.push_back(c->type);
                 }

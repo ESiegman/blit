@@ -663,10 +663,10 @@ def test_timing(t):
     got = run(t, show + "vim:2G;key:Return;frame;timingdump", p + "/timing.rpt", cwd=p).split(" ;; ")[-1]
     t.check("Enter on a path: its hops, each its delay, the time after it, the pin and the cell's type", "| \u25be   +7.416 ns" in got and "|       +0.456  5.616  n_reg[1]/Q  FDRE (Prop_fdre_C_Q) | " in got and "|       +0.550  6.166  n_reg[1]  net (fo=2, routed) | " in got, True)
     got = run(t, show + "vim:2G;key:Return;frame;vim:3G;key:Return;frame;statusdump", p + "/timing.rpt", cwd=p).split(" ;; ")[-1]
-    t.check("Enter on a hop: the register's declaration in the sources", got.startswith("blink.v") and "Ln 2," in got, True)
+    t.check("Enter on a hop: the register's declaration in the sources", "blink.v | Ln 2," in got, True)
     got = run(t, show + "timingdump;vim:2G;key:g;key:d;frame;statusdump", p + "/report.json", cwd=p).split(" ;; ")
     t.check("nextpnr's: the slack from the clock's constraint", "Timing: report.json | Setup \u00b7 1 path | \u25b8  +75.670 ns  \u2588\u2588\u2588\u2588\u2591\u2591\u2591\u2591\u2591\u2591  1 level  n_SB_DFFE_Q_7_DFFLC/O \u2192 n_SB_DFFE_Q_DFFLC/I0" in got[-2], True)
-    t.check("gd on its path: where the net into its end is made (yosys's src)", got[-1].startswith("blink.v") and "Ln 3, Col 32" in got[-1], True)
+    t.check("gd on its path: where the net into its end is made (yosys's src)", "blink.v | Ln 3, Col 32" in got[-1], True)
     got = run(t, "key:cmd+\\;open:%s/sim.vcd;frame;wavewait;key:cmd+alt+Left;%svim:2G;key:g;key:w;frame;wavedump" % (p, show), p + "/timing.rpt", cwd=p)
     t.check("g w on a path: its registers in the waves", ">blink.n[25:0]" in got.split(" ;; sim.vcd")[-1], True)
     got = run(t, "workdir:%s;frame;command:Show the timing paths;frame;toastdump" % p, p + "/blink.v", cwd=p)
