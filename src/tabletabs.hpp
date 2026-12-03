@@ -45,6 +45,11 @@ public:
         // "Compare with a workload…" (b in the Compute tab): the database at
         // `path` (as opened: another machine's with its prefix), as read.
         virtual void compute_compare(u64 doc, const std::string& path, std::shared_ptr<const ComputeModel> m) = 0;
+        // A data file's engine (datafile.hpp): the Python to ask for the
+        // file at `full` (the project's, else python3). And an array shown
+        // as a picture (P): the .npy at `full`, in the inspector.
+        virtual std::string python_for(const std::string& full) = 0;
+        virtual void open_picture(const std::string& full) = 0;
     };
 
     TableTabs(Host& host, Renderer& gpu);
@@ -54,6 +59,7 @@ public:
 
     static bool is_table_path(std::string_view path);  // a CSV or TSV
     static bool is_db_path(std::string_view path);     // a SQLite database: its tables
+    static bool is_data_path(std::string_view path);   // NumPy's .npz, Parquet, a workbook, HDF5 (datafile.hpp; an .npy may be a picture's)
 
     // A view of the table at `full` for tab `doc`, read from now (another
     // machine's fetched first, up to 64 MB, unless its bytes are given); a

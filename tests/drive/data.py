@@ -1,0 +1,138 @@
+"""Data files in the table view (datafile.cpp): NumPy's .npy read by blit
+itself (one dimension a column, two its rows and columns, more a slice of
+the leading axes at a time, stepped through with ] and [; text and
+complex values; a picture's shape still opening in the inspector), an
+.npz's arrays listed and each opened with Enter; and the files read
+through an engine where they are: Parquet through duckdb (a stand-in here,
+on the PATH) or Python's pyarrow, polars or pandas; a workbook's sheets
+through openpyxl; an HDF5 file's datasets through h5py (each where that
+Python module is installed, else skipped).
+"""
+
+import io
+import os
+import shutil
+import struct
+import subprocess
+import zipfile
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+
+
+def npy(descr, shape, data, fortran=False):
+    """An .npy's bytes, as numpy.save writes them (version 1)."""
+    s = "(" + ", ".join(str(n) for n in shape) + ("," if len(shape) == 1 else "") + ")"
+    h = "{'descr': '%s', 'fortran_order': %s, 'shape': %s, }" % (descr, "True" if fortran else "False", s)
+    h += " " * (63 - (10 + len(h)) % 64) + "\n"
+    return b"\x93NUMPY\x01\x00" + struct.pack("<H", len(h)) + h.encode() + data
+
+
+def run(t, script, path, size="1400x700", **kw):
+    return " ;; ".join(l for l in t.once(script, path, size=size, **kw) if not l.startswith("["))
+
+
+def has_module(name):
+    py = shutil.which("python3")
+    return py and subprocess.run([py, "-c", "import " + name], capture_output=True).returncode == 0
+
+
+def test_npy_one_dimension(t):
+    t.init(INIT)
+    p = t.write("v.npy", npy("<f8", (3,), struct.pack("<3d", 1.5, 2, -3)))
+    t.check("one dimension: a column of values", run(t, "tablewait;frame;tabledump", p), "v.npy 3 rows 1 cols npy <f8 (3,) | cursor 1,1 | cols value. | rows 1:1.5 2:2 3:-3")
+    b = t.write("b.npy", npy(">i2", (2,), struct.pack(">2h", -2, 300)))
+    t.check("big-endian whole numbers", run(t, "tablewait;frame;tabledump", b).split(" | rows ")[1], "1:-2 2:300")
+
+
+def test_npy_slices(t):
+    t.init(INIT)
+    p = t.write("c.npy", npy("<i4", (2, 2, 5), struct.pack("<20i", *range(20))))
+    got = run(t, "tablewait;frame;tabledump;key:bracketright;tablewait;frame;tabledump;key:bracketright;tablewait;frame;tabledump;key:bracketleft;tablewait;frame;tabledump", p)
+    t.check("three dimensions: a slice at a time, ] and [ (the last slice said so)", got,
+            "c.npy 2 rows 5 cols npy <i4 (2, 2, 5) [0, :, :] | cursor 1,1 | cols 0# 1# 2# 3# 4# | rows 1:0,1,2,3,4 2:5,6,7,8,9"
+            " ;; c.npy 2 rows 5 cols npy <i4 (2, 2, 5) [1, :, :] | cursor 1,1 | cols 0# 1# 2# 3# 4# | rows 1:10,11,12,13,14 2:15,16,17,18,19"
+            " ;; c.npy 2 rows 5 cols npy <i4 (2, 2, 5) [1, :, :] | cursor 1,1 | cols 0# 1# 2# 3# 4# | rows 1:10,11,12,13,14 2:15,16,17,18,19 | The last slice"
+            " ;; c.npy 2 rows 5 cols npy <i4 (2, 2, 5) [0, :, :] | cursor 1,1 | cols 0# 1# 2# 3# 4# | rows 1:0,1,2,3,4 2:5,6,7,8,9")
+    f = t.write("f.npy", npy("<i4", (2, 3), struct.pack("<6i", 0, 3, 1, 4, 2, 5), fortran=True))
+    got = run(t, "frame;imagewait;frame;imagedump", f)
+    t.check("two dimensions of numbers: still a picture's, in the inspector", got.split(" ")[0:3], ["f.npy:", "inspect", "ready"])
+
+
+def test_npy_text_and_complex(t):
+    t.init(INIT)
+    u = "".join(s.ljust(3, "\0") for s in ["ab", "c", "ddd", "é"]).encode("utf-32-le")
+    p = t.write("s.npy", npy("<U3", (2, 2), u))
+    t.check("text (UCS-4) in two dimensions: a table", run(t, "tablewait;frame;tabledump", p), "s.npy 2 rows 2 cols npy <U3 (2, 2) | cursor 1,1 | cols 0T 1T | rows 1:ab,c 2:ddd,é")
+    c = t.write("z.npy", npy("<c8", (2,), struct.pack("<4f", 1, 2, 0.5, -1)))
+    t.check("complex values", run(t, "tablewait;frame;tabledump", c).split(" | rows ")[1], "1:1+2j 2:0.5-1j")
+    o = t.write("o.npy", npy("|O", (2,), b""))
+    t.check("Python objects: not read, and why", run(t, "tablewait;frame;tabledump", o), "o.npy: an array of |O (Python objects, dates or another type that is not read)")
+
+
+def test_npz(t):
+    t.init(INIT)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("a.npy", npy("<f8", (3,), struct.pack("<3d", 1, 2, 3)))
+        z.writestr("b.npy", npy("<i4", (2, 2), struct.pack("<4i", 1, 2, 3, 4)))
+    p = t.write("z.npz", buf.getvalue())
+    got = run(t, "tablewait;frame;tabledump;key:j;key:Return;tablewait;frame;tabledump;tabledump:opened;key:BackSpace;frame;tabledump", p)
+    t.check("an .npz: its arrays listed, Enter one, Backspace back to the list", got,
+            "z.npz 2 rows 3 cols npz | cursor 1,1 | cols arrayT typeT shapeT | rows 1:a,<f8,(3,) 2:b,<i4,(2, 2)"
+            " ;; z.npz 2 rows 2 cols npy <i4 (2, 2) | cursor 1,1 | cols 0# 1# | rows 1:1,2 2:3,4 ;; opened: member b"
+            " ;; z.npz 2 rows 3 cols npz | cursor 2,1 | cols arrayT typeT shapeT | rows 1:a,<f8,(3,) 2:b,<i4,(2, 2)")
+
+
+def test_parquet_through_duckdb(t):
+    t.init(INIT)
+    log = t.path("duckdb.log")
+    t.write("bin/duckdb", "#!/bin/sh\nprintf '%%s\\n' \"$*\" >>%s\nprintf 'blit_total\\n7\\nx,name\\n1,ada\\n2,bob\\n'\n" % log, mode=0o755)
+    p = t.write("d.parquet", b"PAR1 not really PAR1")
+    env = dict(t.env)
+    env["PATH"] = t.path("bin") + os.pathsep + os.environ.get("PATH", "")
+    got = run(t, "tablewait;frame;tabledump", p, env=env)
+    t.check("Parquet through duckdb: its rows, and how many in all", got, "d.parquet 2 rows 2 cols ',' | cursor 1,1 | cols x# nameT | rows 1:1,ada 2:2,bob | The first 2 of 7 rows")
+    with open(log) as f:
+        asked = f.read().strip()
+    t.check("what duckdb was asked", asked, "-csv -c SELECT count(*) AS blit_total FROM read_parquet('%s'); SELECT * FROM read_parquet('%s') LIMIT 1000000" % (p, p))
+
+
+def test_parquet_through_python(t):
+    t.init(INIT)
+    if not has_module("pyarrow"):
+        t.skip("pyarrow not installed on " + t.machine)
+    p = t.path("d.parquet")
+    subprocess.run([shutil.which("python3"), "-c", "import pyarrow as pa, pyarrow.parquet as pq, sys; pq.write_table(pa.table({'x': [1, 2], 'n': ['a', 'b']}), sys.argv[1])", p], check=True)
+    env = dict(t.env)
+    env["PATH"] = os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep) if not os.path.exists(os.path.join(d, "duckdb")))
+    t.check("Parquet through pyarrow where there is no duckdb", run(t, "tablewait;frame;tabledump", p, env=env), "d.parquet 2 rows 2 cols ',' | cursor 1,1 | cols x# nT | rows 1:1,a 2:2,b")
+
+
+def test_workbook(t):
+    t.init(INIT)
+    if not has_module("openpyxl"):
+        t.skip("openpyxl not installed on " + t.machine)
+    p = t.path("w.xlsx")
+    subprocess.run([shutil.which("python3"), "-c",
+                    "import openpyxl, sys\nwb = openpyxl.Workbook(); ws = wb.active; ws.title = 'one'\nfor r in [('k', 'v'), (1, 'a'), (2, 'b')]: ws.append(r)\n"
+                    "ws2 = wb.create_sheet('two'); ws2.append(('z',))\nwb.save(sys.argv[1])", p], check=True)
+    got = run(t, "tablewait;frame;tabledump;key:Return;tablewait;frame;tabledump", p)
+    t.check("a workbook: its sheets, Enter one", got,
+            "w.xlsx 2 rows 3 cols ',' | cursor 1,1 | cols sheetT rows# columns# | rows 1:one,3,2 2:two,1,1 ;; w.xlsx 2 rows 2 cols ',' | cursor 1,1 | cols k# vT | rows 1:1,a 2:2,b")
+
+
+def test_hdf5(t):
+    t.init(INIT)
+    if not has_module("h5py"):
+        t.skip("h5py not installed on " + t.machine)
+    p = t.path("f.h5")
+    subprocess.run([shutil.which("python3"), "-c",
+                    "import h5py, numpy as np, sys\nf = h5py.File(sys.argv[1], 'w'); f.attrs['run'] = 7\ng = f.create_group('g')\n"
+                    "d = g.create_dataset('m', data=np.arange(12, dtype='i4').reshape(2, 2, 3)); d.attrs['unit'] = 'mV'\n"
+                    "f.create_dataset('v', data=np.array([0.5, 1.5]))\nf.close()", p], check=True)
+    got = run(t, "tablewait;frame;tabledump;key:j;key:Return;tablewait;frame;tabledump;key:j;key:Return;tablewait;frame;tabledump;key:bracketright;tablewait;frame;tabledump", p)
+    t.check("HDF5: groups and datasets with their attributes; a group says so; a dataset's slices", got,
+            "f.h5 4 rows 5 cols ',' | cursor 1,1 | cols nameT kindT shapeT typeT attributesT | rows 1:/,group,,,run=7 2:/g,group,,, 3:/g/m,dataset,(2, 2, 3),int32,unit=mV 4:/v,dataset,(2,),float64,"
+            " ;; f.h5 4 rows 5 cols ',' | cursor 2,1 | cols nameT kindT shapeT typeT attributesT | rows 1:/,group,,,run=7 2:/g,group,,, 3:/g/m,dataset,(2, 2, 3),int32,unit=mV 4:/v,dataset,(2,),float64, | /g is a group: its datasets are listed under it"
+            " ;; f.h5 2 rows 3 cols ',' | cursor 1,1 | cols 0# 1# 2# | rows 1:0,1,2 2:3,4,5"
+            " ;; f.h5 2 rows 3 cols ',' | cursor 1,1 | cols 0# 1# 2# | rows 1:6,7,8 2:9,10,11")

@@ -6,6 +6,7 @@
 #include "notebook.hpp"
 #include "pdftabs.hpp"
 #include "tabletabs.hpp"
+#include "datafile.hpp"
 #include "wavetabs.hpp"
 
 #include <algorithm>
@@ -231,7 +232,7 @@ bool App::init(std::string* err) {
     commands_create();
     jumps_create();
     // (A file on another machine, a picture, a PDF, a dump's waves or a table is opened once the window is up.)
-    const bool later_file = opt_.file && (is_remote(opt_.file) || ImageTabs::is_picture_path(opt_.file) || ImageTabs::is_data_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file) || TableTabs::is_table_path(opt_.file) || TableTabs::is_db_path(opt_.file));
+    const bool later_file = opt_.file && (is_remote(opt_.file) || ImageTabs::is_picture_path(opt_.file) || ImageTabs::is_data_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file) || TableTabs::is_table_path(opt_.file) || TableTabs::is_db_path(opt_.file) || TableTabs::is_data_path(opt_.file));
     bool folder = false;  // blit DIR: a folder to work in, and its session (see appsession.cpp)
     if (opt_.file && !later_file)
         loader = std::jthread([&] {
@@ -722,6 +723,25 @@ void App::rescale_scroll(int old_cw, int old_ch) {
 
 // ---------------------------------------------------------------- files
 
+namespace {
+
+// An .npy here whose shape is not a picture's (one dimension, more than
+// three, or values that are not numbers): shown as a table, not in the
+// inspector (whose own message says why a file that is no .npy is not read).
+bool npy_as_table(const std::string& full) {
+    if (is_remote(full)) return false;
+    std::string head, why;
+    if (!fs_read_range(full, 0, 4096, 4096, &head, &why, {})) return false;
+    NpyHeader h;
+    if (!npy_header(head, &h, &why, false)) return false;
+    if (h.kind != 'f' && h.kind != 'i' && h.kind != 'u' && h.kind != 'b') return true;
+    if (h.shape.size() == 2) return false;
+    if (h.shape.size() == 3 && h.shape[2] >= 1 && h.shape[2] <= 4) return false;
+    return true;
+}
+
+}  // namespace
+
 // Shows a file in the focused split: in the tab there that has it; else,
 // if another split shows it, as a second view of the same text (a picture,
 // a PDF or the like is gone to where it is instead); else in a new tab next
@@ -747,6 +767,8 @@ bool App::open_path(const char* p, bool must_exist) {
         notify("No file " + full, 1);
         return false;
     }
+    if (!text_open_ && TableTabs::is_data_path(full)) return table_open(full);  // an .npz, Parquet, a workbook, HDF5: the table view (datafile.hpp)
+    if (data_kind(full) == DataKind::kNpy && npy_as_table(full)) return table_open(full);  // an array that is not a picture's shape: its table
     if (ImageTabs::is_data_path(full)) return image_open(full, true);  // a picture read as data: the inspector (inspect.hpp)
     if (ImageTabs::is_picture_path(full)) return image_open(full);   // a picture: in a tab of its own (appimage.cpp)
     if (PdfTabs::is_pdf_path(full)) return pdf_open(full);        // a PDF too (apppdf.cpp)

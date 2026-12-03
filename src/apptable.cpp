@@ -40,6 +40,11 @@ struct App::Tables final : TableTabs::Host {
     }
     void go_to(const std::string& path, u32 line, u32 col) override { app.go_to_place(path, line, col); }
     void compute_compare(u64 doc, const std::string& path, std::shared_ptr<const ComputeModel> m) override { app.compute_compare(doc, path, std::move(m)); }
+    std::string python_for(const std::string& full) override {
+        const std::optional<PyFound> py = app.py_known(parent_of(full));
+        return py && !py->exe.empty() && py->from != "uv" ? py->exe : std::string("python3");
+    }
+    void open_picture(const std::string& full) override { app.image_open(full, true); }
     void retitle(u64 doc, const std::string& title) override {
         if (Doc* d = app.find_doc(doc)) d->title = title;
         app.dirty_ = true;
