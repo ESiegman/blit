@@ -389,7 +389,13 @@ private:
     std::string snippet_dump();
     u32 vim_feed(const VimKey& v);
     void edit_key(const SDL_KeyboardEvent& k, i64 page);
-    void caret_add_match(bool every);
+    void caret_add_match(bool every, bool skip = false);
+    void caret_pop();               // the caret added last taken back (Cmd+U)
+    void carets_per_line();         // a caret at the end of each line selected
+    void carets_by_pattern(bool split);  // the matches of a pattern in what is selected, each selected (split: what is between them)
+    void carets_align();            // blanks before the carets until they are in one column
+    std::vector<Editor::Caret> caret_history_;  // (each primary before Cmd+D added the next: Cmd+U goes back)
+    std::string caret_word_;        // (the word Cmd+D took from the cursor: what it looks for, as a whole word)
     void caret_add_line(int dir);
     void carets_to_visual();
     void carets_from_visual();
