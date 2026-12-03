@@ -48,7 +48,7 @@ def test_npy_one_dimension(t):
 def test_npy_slices(t):
     t.init(INIT)
     p = t.write("c.npy", npy("<i4", (2, 2, 5), struct.pack("<20i", *range(20))))
-    got = run(t, "tablewait;frame;tabledump;key:bracketright;tablewait;frame;tabledump;key:bracketright;tablewait;frame;tabledump;key:bracketleft;tablewait;frame;tabledump", p)
+    got = run(t, "tablewait;frame;tabledump;key:];tablewait;frame;tabledump;key:];tablewait;frame;tabledump;key:[;tablewait;frame;tabledump", p)
     t.check("three dimensions: a slice at a time, ] and [ (the last slice said so)", got,
             "c.npy 2 rows 5 cols npy <i4 (2, 2, 5) [0, :, :] | cursor 1,1 | cols 0# 1# 2# 3# 4# | rows 1:0,1,2,3,4 2:5,6,7,8,9"
             " ;; c.npy 2 rows 5 cols npy <i4 (2, 2, 5) [1, :, :] | cursor 1,1 | cols 0# 1# 2# 3# 4# | rows 1:10,11,12,13,14 2:15,16,17,18,19"
@@ -131,7 +131,7 @@ def test_hdf5(t):
                     "import h5py, numpy as np, sys\nf = h5py.File(sys.argv[1], 'w'); f.attrs['run'] = 7\ng = f.create_group('g')\n"
                     "d = g.create_dataset('m', data=np.arange(12, dtype='i4').reshape(2, 2, 3)); d.attrs['unit'] = 'mV'\n"
                     "f.create_dataset('v', data=np.array([0.5, 1.5]))\nf.close()", p], check=True)
-    got = run(t, "tablewait;frame;tabledump;key:j;key:Return;tablewait;frame;tabledump;key:j;key:Return;tablewait;frame;tabledump;key:bracketright;tablewait;frame;tabledump", p)
+    got = run(t, "tablewait;frame;tabledump;key:j;key:Return;tablewait;frame;tabledump;key:j;key:Return;tablewait;frame;tabledump;key:];tablewait;frame;tabledump", p)
     t.check("HDF5: groups and datasets with their attributes; a group says so; a dataset's slices", got,
             "f.h5 4 rows 5 cols ',' | cursor 1,1 | cols nameT kindT shapeT typeT attributesT | rows 1:/,group,,,run=7 2:/g,group,,, 3:/g/m,dataset,(2, 2, 3),int32,unit=mV 4:/v,dataset,(2,),float64,"
             " ;; f.h5 4 rows 5 cols ',' | cursor 2,1 | cols nameT kindT shapeT typeT attributesT | rows 1:/,group,,,run=7 2:/g,group,,, 3:/g/m,dataset,(2, 2, 3),int32,unit=mV 4:/v,dataset,(2,),float64, | /g is a group: its datasets are listed under it"

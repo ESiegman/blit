@@ -999,10 +999,10 @@ struct TableTabs::Impl {
                 d.src = std::move(t);
                 return;
             }
-            std::string host, there = full;
-            if (is_remote(full)) split_remote(full, &host, &there);
+            std::string machine, there = full;
+            if (is_remote(full)) split_remote(full, &machine, &there);
             EngineRead r;
-            if (!engine_member(kind, host, there, python, member, page, kEngineRowsMost, stop, &r, &d.pages, &d.why)) return;
+            if (!engine_member(kind, machine, there, python, member, page, kEngineRowsMost, stop, &r, &d.pages, &d.why)) return;
             d.page = std::min(page, d.pages - 1);
             d.total = r.total;
             d.src = std::move(r.src);
@@ -1434,13 +1434,13 @@ void TableTabs::sync(std::span<TableView* const> all) {
                     m.say(v, "Not read as rocprof-compute's analysis: " + d.not_compute, true);
                 }
                 if (d.cut) m.say(v, "The first " + commas(kSqlRowsMost) + " rows");
+                if (v.data_total > v.src->rows()) m.say(v, "The first " + commas(v.src->rows()) + " of " + commas(v.data_total) + " rows");
                 if (v.db && !v.pending_sql.empty() && d.table.empty()) {  // (a query buffer's statement, asked while it was being read)
                     const std::string sql = std::move(v.pending_sql);
                     v.pending_sql.clear();
                     v.compute_on = false;
                     m.db_read(v, sql, sql);
                 }
-                if (v.data_total > v.src->rows()) m.say(v, "The first " + commas(v.src->rows()) + " of " + commas(v.data_total) + " rows");
                 continue;
             }
             if (d.kind == TableDone::kMem) {

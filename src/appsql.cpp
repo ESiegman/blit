@@ -132,7 +132,12 @@ void App::sql_buffer_open(const std::string& db_given) {
     Pane* into = nullptr;
     for (const std::unique_ptr<Pane>& p : panes_)
         if (p.get() != from && p.get() != dock_pane() && !p->floating) into = p.get();
-    if (!into) into = split_pane(from, kEdgeRight);
+    if (!into && (into = split_pane(from, kEdgeRight))) {  // (a new split: an empty file in it, which the buffer takes the place of)
+        pane_ = into;
+        add_doc(0);
+        tab_show(0);
+        pane_ = from;
+    }
     if (into) focus_pane(into);
     open_path(path.c_str());
     // (the cursor on its last statement)

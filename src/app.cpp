@@ -733,7 +733,7 @@ bool npy_as_table(const std::string& full) {
     std::string head, why;
     if (!fs_read_range(full, 0, 4096, 4096, &head, &why, {})) return false;
     NpyHeader h;
-    if (!npy_header(head, &h, &why, false)) return false;
+    if (!npy_header(head, &h, &why, false)) return head.starts_with("\x93NUMPY");  // (an .npy that is not read: its table says why)
     if (h.kind != 'f' && h.kind != 'i' && h.kind != 'u' && h.kind != 'b') return true;
     if (h.shape.size() == 2) return false;
     if (h.shape.size() == 3 && h.shape[2] >= 1 && h.shape[2] <= 4) return false;
