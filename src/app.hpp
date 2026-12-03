@@ -51,6 +51,7 @@ struct ComputeModel;
 struct FileList;
 struct HdlIndex;
 struct SchView;
+struct TclEvent;
 
 bool is_file_list_path(std::string_view path);  // a Verilog file list (.f, verible.filelist)
 
@@ -2509,6 +2510,28 @@ private:
     // each set against the task's run before (kept in blit's cache).
     struct FpgaUi;
     std::shared_ptr<FpgaUi> fpgaui_;  // (made the first time)
+    // The Tcl console (apptcl.cpp, tclsession.hpp): a tool's Tcl shell kept
+    // running in the project's folder, and its tab.
+    struct TclUi;
+    std::shared_ptr<TclUi> tclui_;
+    void tcl_open();
+    void tcl_start(size_t which);
+    void tcl_tab();
+    void tcl_fill(bool to_input);
+    void tcl_line();
+    u64 tcl_send(const std::string& cmd, std::function<void(const TclEvent&)> quiet = {});
+    void tcl_enter();
+    void tcl_command(const std::string& cmd);
+    void tcl_sync();
+    void tcl_object_go(const std::string& name, const std::string& kind);
+    void tcl_complete();
+    bool tcl_doc(const Doc& d) const;
+    bool tcl_key(const SDL_KeyboardEvent& k);
+    bool tcl_text(const char* text);
+    void tcl_send_lines();
+    void tcl_end();
+    bool tcl_busy() const;
+    std::string tcl_dump() const;
     void fpga_ended(u64 term, const std::string& key, const std::string& name, const std::string& dir, i64 started, u32 errors, u32 warnings);
     void fpga_sync();
     void fpga_show_results();

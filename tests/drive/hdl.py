@@ -607,3 +607,50 @@ def test_results(t):
     t.check("yosys's stat in the run's output: its cells, counted", row("Synth"), "(last: 0) (LUT 2, FF 28)")
     got = run(t, "workdir:%s;buildsettle;command:Show the run's results;frame;toastdump" % P, cwd=P)
     t.check("none yet in this session: said", "No FPGA build's results yet" in got, True)
+
+
+TCL_HELPERS = r"""proc twice {n} {
+    return [expr {2 * $n}]
+}
+proc get_cells {args} { return [list u_cnt/q_reg {u_cnt/odd name}] }
+proc report_util {} { puts "+------+------+\n| Site | Used |\n+------+------+\n| LUT  | 7    |\n+------+------+" }
+"""
+
+
+def test_tcl_console(t):
+    # The Tcl console, with tclsh as the tool (Vivado's and yosys's shells
+    # are Tcl's too): lines of a .tcl file sent with no session yet start
+    # one, then go; what is typed is sent with Enter, its result under it,
+    # an error in the error ink; a get_ command's list of objects a line
+    # each; a report_ command's tables opened in the Report view; Tab
+    # completes a command's name from the session's own; a tool that is
+    # not installed is said to be not, and where.
+    import shutil
+
+    if not shutil.which("tclsh"):
+        t.skip("tclsh is not installed here")
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    P = t.path("tcl")
+    t.write("tcl/helpers.tcl", TCL_HELPERS)
+    got = run(
+        t,
+        "workdir:%s;vim:ggVG;command:Send the lines to the Tcl console;frame;text:tclsh;key:Return;frame;tclwait;"
+        "text:twice 21;key:Return;tclwait;text:get_cells;key:Return;tclwait;text:report_util;key:Return;tclwait;text:error {it broke};key:Return;tclwait;"
+        "text:twi;key:Tab;tclwait;frame;tcldump" % P,
+        P + "/helpers.tcl",
+        cwd=P,
+    )
+    dump = got.split(" ;; ")[-1]
+    t.check("its tool, running", dump.startswith("tclsh running | tclsh on "), True)
+    parts = dump.split(" | ")
+    for what, line in (
+        ("the file's lines sent as one command (its first line, and an ellipsis)", "% proc twice {n} { …"),
+        ("a command typed, and its result", "% twice 21 | 42"),
+        ("a get_ command's objects, a line each, and how many", "@u_cnt/q_reg | @u_cnt/odd name | 2 cells"),
+        ("a report: printed, and opened in the Report view", "| LUT  | 7    | | +------+------+ | (opened as a report)"),
+        ("an error", "% error {it broke} | !it broke"),
+    ):
+        t.check("the Tcl console: " + what, line in dump, True)
+    t.check("Tab: the command's name completed", parts[-1], "> twice ")
+    got = run(t, "workdir:%s;command:Open the Tcl console…;text:Radiant;key:Return;frame;tclwait:has ended;frame;tcldump" % P, cwd=P)
+    t.check("a tool not installed: said, and where", "!The session has ended: radiantc is not installed on " in got, True)

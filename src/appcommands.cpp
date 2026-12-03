@@ -447,6 +447,10 @@ void App::commands_create() {
     own("Keep the benchmark results\xE2\x80\xA6", {}, [this] { bench_keep(); });
     own("Show the report's tables", {}, [this] { report_tables(); });
     own("Show the run's results", {}, [this] { fpga_show_results(); });
+    // An FPGA tool's Tcl shell, kept running (apptcl.cpp).
+    own("Open the Tcl console\xE2\x80\xA6", {}, [this] { tcl_open(); });
+    own("Send the lines to the Tcl console", {}, [this] { tcl_send_lines(); });
+    own("End the Tcl session", {}, [this] { tcl_end(); });
     own("Compare benchmark results\xE2\x80\xA6", {}, [this] { bench_compare_pick(); });
     own("Run all the cells", {}, [this] { nb_run_all(); });
     own("Interrupt the kernel", {}, [this] { nb_interrupt(); });

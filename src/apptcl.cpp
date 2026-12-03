@@ -1,0 +1,539 @@
+// The Tcl console (native-fpga.md 8.2, 8.3): a session of an FPGA tool's
+// Tcl shell (tclsession.hpp: `vivado -mode tcl`, `yosys -C`, Radiant's
+// `radiantc`, or `tclsh`) kept running in the project's folder, here or on
+// its machine, and a tab of what was sent and what came back, drawn as the
+// debug console is: the lines above, and the line typed on at the bottom
+// (Enter sends it; Up and Down go through what was typed before; Tab
+// completes a command's name from the session's `info commands`). What a
+// command came to is shown as what it is:
+//   - a list of design objects (what get_cells, get_nets, get_ports,
+//     get_pins or get_clocks gave) a line each: Enter on one goes to its
+//     place in the sources (a Vivado cell's FILE_NAME and LINE_NUMBER,
+//     asked of the session; else the HDL path map's place for its name);
+//   - a report (what a report_ command printed, with tables in it) opened
+//     in the Report view as well;
+//   - anything else as text, an error in the error ink.
+// "Send the lines to the Tcl console" sends a .tcl file's lines (those
+// selected, or the cursor's line) as one command.
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <map>
+
+#include "app.hpp"
+#include "fsio.hpp"
+#include "grid.hpp"
+#include "highlight.hpp"
+#include "keymods.hpp"
+#include "missing.hpp"
+#include "remote.hpp"
+#include "tclsession.hpp"
+#include "wake.hpp"
+
+namespace blit {
+
+namespace {
+
+constexpr std::string_view kPrompt = "% ";
+constexpr size_t kMostLines = 20000, kMostHistory = 500;
+
+// The tools a session can be of: its name, the program, and its words.
+struct TclTool {
+    std::string_view name, program, args;
+};
+constexpr TclTool kTclTools[] = {
+    {"Vivado", "vivado", "-mode tcl -nojournal -nolog -notrace"},
+    {"yosys", "yosys", "-C"},
+    {"Radiant", "radiantc", ""},
+    {"tclsh", "tclsh", ""},
+};
+
+// The shell line that runs it: from the PATH, else (Vivado) the newest where
+// AMD installs it; else says it is not there (exit 127).
+std::string tool_line(const TclTool& t) {
+    const std::string prog(t.program), args(t.args);
+    std::string find = "p=$(command -v " + prog + " 2>/dev/null)";
+    if (prog == "vivado")
+        find += "; [ -n \"$p\" ] || p=$(ls -d /tools/Xilinx/*/Vivado/bin/vivado /opt/Xilinx/*/Vivado/bin/vivado /tools/Xilinx/Vivado/*/bin/vivado /opt/Xilinx/Vivado/*/bin/vivado 2>/dev/null | sort | tail -n 1)";
+    return find + "; [ -n \"$p\" ] || { echo 'blit: " + prog + " is not installed' >&2; exit 127; }; exec \"$p\"" + (args.empty() ? "" : " " + args);
+}
+
+// What a command gives that is a list of design objects, and of which kind.
+std::string objects_of(std::string_view cmd) {
+    const size_t a = cmd.find_first_not_of(" \t");
+    if (a == std::string_view::npos) return {};
+    cmd = cmd.substr(a);
+    for (const std::string_view k : {"get_cells", "get_nets", "get_ports", "get_pins", "get_clocks"})
+        if (cmd.starts_with(k) && (cmd.size() == k.size() || cmd[k.size()] == ' ')) return std::string(k.substr(4));
+    return {};
+}
+
+bool is_report(std::string_view cmd, std::string_view output) {
+    const size_t a = cmd.find_first_not_of(" \t");
+    return a != std::string_view::npos && cmd.substr(a).starts_with("report_") && (output.find("\n+-") != std::string_view::npos || output.starts_with("+-"));
+}
+
+}  // namespace
+
+struct App::TclUi {
+    struct Said {
+        std::string text;
+        u8 style = 0;        // 0 plain, 2 an error, 3 the prompt's, 4 quieter (the program's own)
+        std::string object;  // a design object's name (Enter goes to it), and its kind ("cells")
+        std::string kind;
+    };
+    std::unique_ptr<TclSession> session;
+    std::string tool, program, dir;
+    u64 doc = 0;
+    std::vector<Said> lines;
+    std::string input;
+    size_t at = 0;
+    std::vector<std::string> history;
+    size_t hist = 0;
+    std::string draft;
+    bool typing = true;
+    struct Asked {
+        std::string cmd;
+        std::function<void(const TclEvent&)> quiet;  // (blit's own question: its answer to this, not the tab)
+    };
+    std::map<u64, Asked> asked;
+    std::string pending;  // (lines sent with no session yet: sent once one has started)
+    std::vector<std::string> commands;  // (info commands, once asked)
+    bool asked_commands = false;
+    u32 reports = 0;
+};
+
+void App::tcl_open() {
+    std::vector<std::string> names;
+    for (const TclTool& t : kTclTools) names.emplace_back(t.name);
+    find_choose_item("Open a Tcl console", std::move(names), [this](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < std::size(kTclTools)) tcl_start(static_cast<size_t>(i));
+    });
+}
+
+// A session of the tool started in the project's folder (one already
+// running, of the same tool, is kept), and its tab shown with the keyboard.
+void App::tcl_start(size_t which) {
+    const TclTool& t = kTclTools[which];
+    if (!tclui_) tclui_ = std::make_shared<TclUi>();
+    TclUi& u = *tclui_;
+    const std::string root = build_root();
+    if (u.session && (u.tool != t.name || u.dir != root || u.session->ended())) {
+        u.session->stop();
+        u.session.reset();
+    }
+    if (!u.session) {
+        u.session = std::make_unique<TclSession>();
+        std::string err;
+        if (!u.session->start({"/bin/sh", "-c", tool_line(t)}, root, [] { post_wake(Wake::kTcl); }, &err)) {
+            u.session.reset();
+            return notify(err, 1);
+        }
+        u.tool = std::string(t.name), u.program = std::string(t.program), u.dir = root;
+        u.asked.clear();
+        u.commands.clear();
+        u.asked_commands = false;
+        std::string host, there;
+        split_remote(root, &host, &there);
+        u.lines.push_back({t.name + std::string(" on ") + machine_name(host) + ", in " + (there.empty() ? root : there), 4, {}, {}});
+    }
+    tcl_tab();
+    if (!u.pending.empty()) tcl_command(std::exchange(u.pending, {}));
+}
+
+// Its tab: in the terminals' split (made, or brought back), unless moved elsewhere.
+void App::tcl_tab() {
+    TclUi& u = *tclui_;
+    Pane* const from = pane_;
+    Pane* where = nullptr;
+    size_t at = 0;
+    Doc* d = u.doc ? find_doc(u.doc, &where, &at) : nullptr;
+    if (!d) {
+        Pane* const dock = dock_show(from);
+        where = dock ? dock : from;
+        pane_ = where;
+        at = where->docs.size();
+        d = add_doc(at);
+        d->read_only = true;
+        d->no_numbers = true;
+        u.doc = d->id;
+        pane_ = from;
+    }
+    d->title = "Tcl: " + u.tool;
+    pane_ = where;
+    tab_show(at);
+    pane_ = from;
+    place_panes(px_w_, px_h_);
+    focus_pane(where);
+    panel_focus(false);
+    u.typing = true;
+    tcl_fill(true);
+    dirty_ = true;
+}
+
+// The tab's text made again: its lines, then the line typed on.
+void App::tcl_fill(bool to_input) {
+    if (!tclui_) return;
+    TclUi& u = *tclui_;
+    if (u.lines.size() > kMostLines) u.lines.erase(u.lines.begin(), u.lines.end() - kMostLines);
+    Doc* d = u.doc ? find_doc(u.doc) : nullptr;
+    if (!d) return;
+    const bool on_line = d->ed.buf.line_of(d->ed.cursor()) + 1 >= d->ed.buf.line_count();
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    auto add = [&](std::string_view s, u8 st) {
+        off.push_back(static_cast<u32>(text.size()));
+        style.push_back(st);
+        text += s;
+    };
+    for (const TclUi::Said& s : u.lines) {
+        add(s.text, s.style);
+        add("\n", 0);
+    }
+    add(kPrompt, 3);
+    add(u.input, 0);
+    d->style_bits[2] = kInkDiagnostic << kCellInkShift;
+    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), to_input || on_line ? static_cast<i64>(u.lines.size()) : -1, kPrompt.size() + u.at);
+}
+
+// The line typed on, again, alone.
+void App::tcl_line() {
+    TclUi& u = *tclui_;
+    Pane* where = nullptr;
+    Doc* d = u.doc ? find_doc(u.doc, &where) : nullptr;
+    if (!d) return;
+    Editor& ed = d->ed;
+    if (ed.buf.line_count() != u.lines.size() + 1) return tcl_fill(true);
+    const u64 start = ed.buf.line_start(ed.buf.line_count() - 1) + kPrompt.size();
+    if (start > ed.buf.size()) return tcl_fill(true);
+    ed.replace(start, ed.buf.size(), u.input);
+    ed.mark_saved();
+    if (d->marks) d->marks->end = ed.buf.size();
+    ed.move_to(start + u.at, false);
+    if (where && where->doc == d) {
+        Pane* const keep = pane_;
+        pane_ = where;
+        scroll_to_cursor();
+        pane_ = keep;
+    }
+    dirty_ = true;
+}
+
+// A command to the session; its answer goes in the tab (or, quiet, to `quiet` alone).
+u64 App::tcl_send(const std::string& cmd, std::function<void(const TclEvent&)> quiet) {
+    if (!tclui_ || !tclui_->session || tclui_->session->ended()) return 0;
+    TclUi& u = *tclui_;
+    const u64 id = u.session->send(cmd);
+    u.asked[id] = {cmd, std::move(quiet)};
+    return id;
+}
+
+// The lines typed, sent.
+void App::tcl_enter() {
+    TclUi& u = *tclui_;
+    const std::string line = u.input;
+    u.input.clear();
+    u.at = 0;
+    u.draft.clear();
+    if (line.find_first_not_of(" \t") == std::string::npos) return tcl_fill(true);
+    if (u.history.empty() || u.history.back() != line) u.history.push_back(line);
+    if (u.history.size() > kMostHistory) u.history.erase(u.history.begin());
+    u.hist = u.history.size();
+    tcl_command(line);
+}
+
+void App::tcl_command(const std::string& cmd) {
+    TclUi& u = *tclui_;
+    std::string first = cmd.substr(0, cmd.find('\n'));
+    if (first.size() < cmd.size()) first += " \xE2\x80\xA6";  // (a command of several lines: its first, and an ellipsis)
+    u.lines.push_back({std::string(kPrompt) + first, 3, {}, {}});
+    if (!u.session || u.session->ended()) u.lines.push_back({"The session has ended: open the Tcl console again", 2, {}, {}});
+    else tcl_send(cmd);
+    tcl_fill(true);
+}
+
+// What the session said: its answers in the tab, as what they are.
+void App::tcl_sync() {
+    if (!tclui_ || !tclui_->session) return;
+    TclUi& u = *tclui_;
+    bool changed = false;
+    for (TclEvent& e : u.session->poll()) {
+        if (e.kind == TclEvent::kText) {
+            u.lines.push_back({std::move(e.text), 4, {}, {}});
+            changed = true;
+            continue;
+        }
+        if (e.kind == TclEvent::kEnded) {
+            std::string why = e.text;
+            while (!why.empty() && (why.back() == '\n' || why.back() == ' ')) why.pop_back();
+            std::string host, there;
+            split_remote(u.dir, &host, &there);
+            if (why.ends_with(" is not installed")) why = not_installed(u.program, host);
+            u.lines.push_back({"The session has ended" + (why.empty() ? std::string() : ": " + why), 2, {}, {}});
+            changed = true;
+            continue;
+        }
+        const auto it = u.asked.find(e.id);
+        if (it == u.asked.end()) continue;
+        TclUi::Asked a = std::move(it->second);
+        u.asked.erase(it);
+        if (a.quiet) {
+            a.quiet(e);
+            continue;
+        }
+        changed = true;
+        auto put = [&](std::string_view text, u8 style) {
+            for (size_t at = 0; at <= text.size();) {
+                const size_t nl = std::min(text.find('\n', at), text.size());
+                u.lines.push_back({std::string(text.substr(at, nl - at)), style, {}, {}});
+                at = nl + 1;
+            }
+        };
+        if (!e.output.empty()) put(e.output, 0);
+        if (!e.ok) {
+            put(e.result, 2);
+            continue;
+        }
+        if (const std::string kind = objects_of(a.cmd); !kind.empty() && !e.result.empty()) {
+            const std::vector<std::string> objects = tcl_list(e.result);
+            for (const std::string& o : objects) u.lines.push_back({o, 0, o, kind});
+            u.lines.push_back({std::to_string(objects.size()) + " " + kind.substr(0, kind.size() - (objects.size() == 1 ? 1 : 0)), 4, {}, {}});
+        } else if (!e.result.empty()) {
+            put(e.result, 0);
+        }
+        // (a report: in the Report view too)
+        if (is_report(a.cmd, e.output)) {
+            std::string err;
+            const std::string dir = cache_dir() + "/reports";
+            const std::string name = a.cmd.substr(a.cmd.find_first_not_of(" \t"));
+            const std::string file = dir + "/" + name.substr(0, std::min(name.find(' '), name.size())) + "-" + std::to_string(++u.reports) + ".rpt";
+            if (fs_mkdirs(dir, &err) && fs_write(file, e.output, &err)) {
+                // (in a split of the text's, not the console's: the console keeps the keyboard)
+                Pane* const keep = pane_;
+                Pane* where = nullptr;
+                find_doc(u.doc, &where);
+                for (const std::unique_ptr<Pane>& p : panes_)
+                    if (p.get() != where && p.get() != dock_pane() && !p->floating) {
+                        pane_ = p.get();
+                        break;
+                    }
+                open_path(file.c_str());
+                pane_ = keep;
+                u.lines.push_back({"(opened as a report)", 4, {}, {}});
+            }
+        }
+    }
+    if (changed) tcl_fill(false);
+}
+
+// Enter on a design object: its place in the sources.
+void App::tcl_object_go(const std::string& name, const std::string& kind) {
+    TclUi& u = *tclui_;
+    if (u.tool == "Vivado" && kind == "cells") {
+        const std::string cell = "[lindex [get_cells -quiet " + tcl_quote(name) + "] 0]";
+        tcl_send("list [get_property -quiet FILE_NAME " + cell + "] [get_property -quiet LINE_NUMBER " + cell + "]", [this, name](const TclEvent& e) {
+            const std::vector<std::string> w = tcl_list(e.result);
+            if (!e.ok || w.size() < 2 || w[0].empty()) return hdl_go_path(name);
+            std::string host, there;
+            const std::string path = split_remote(tclui_->dir, &host, &there) ? tclui_->dir.substr(0, tclui_->dir.size() - there.size()) + w[0] : w[0];
+            go_to_place(path, static_cast<u32>(std::max(1, std::atoi(w[1].c_str()))), 0);
+        });
+        return;
+    }
+    hdl_go_path(name);
+}
+
+// Tab: the command's name completed from the session's commands (asked once).
+void App::tcl_complete() {
+    TclUi& u = *tclui_;
+    if (!u.asked_commands) {
+        u.asked_commands = true;
+        tcl_send("lsort [info commands]", [this](const TclEvent& e) {
+            if (!tclui_ || !e.ok) return;
+            tclui_->commands = tcl_list(e.result);
+            tcl_complete();
+        });
+        return;
+    }
+    const std::string typed = u.input.substr(0, u.at);
+    const size_t word = typed.find_last_of(" \t[;") == std::string::npos ? 0 : typed.find_last_of(" \t[;") + 1;
+    const std::string part = typed.substr(word);
+    if (part.empty()) return;
+    std::vector<std::string> all;
+    for (const std::string& c : u.commands)
+        if (c.starts_with(part)) all.push_back(c);
+    if (all.empty()) return;
+    auto take = [this, word](const std::string& s) {
+        TclUi& v = *tclui_;
+        v.input = v.input.substr(0, word) + s + v.input.substr(v.at);
+        v.at = word + s.size();
+        tcl_line();
+    };
+    if (all.size() == 1) return take(all[0] + " ");
+    std::string common = all[0];
+    for (const std::string& c : all)
+        while (!c.starts_with(common)) common.pop_back();
+    if (common.size() > part.size()) return take(common);
+    find_choose_item("Complete", all, [all, take](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < all.size()) take(all[static_cast<size_t>(i)]);
+    });
+}
+
+bool App::tcl_doc(const Doc& d) const { return tclui_ && tclui_->doc && d.id == tclui_->doc; }
+
+// Keys in the console: on the line typed on, they edit it; Enter on an
+// object's line goes to it. The editor's shortcuts and Esc stay the
+// editor's; with Vim's keys, Esc leaves the line until i or a comes back.
+bool App::tcl_key(const SDL_KeyboardEvent& k) {
+    if (!pane_->doc || !tcl_doc(*pane_->doc)) return false;
+    TclUi& u = *tclui_;
+    const Editor& ed = pane_->doc->ed;
+    const bool primary = k.mod & kPrimaryMod, ctrl = k.mod & SDL_KMOD_CTRL, alt = k.mod & SDL_KMOD_ALT, shift = k.mod & SDL_KMOD_SHIFT;
+    if ((k.key >= SDLK_F1 && k.key <= SDLK_F12) || (k.key >= SDLK_F13 && k.key <= SDLK_F24)) return false;
+    if (k.key == SDLK_ESCAPE) {
+        if (cfg_.modal) u.typing = false;
+        return false;
+    }
+    const u64 line = ed.buf.line_of(ed.cursor());
+    const bool on_line = line + 1 >= ed.buf.line_count() && !ed.has_selection();
+    if (primary && !alt && !shift && k.key == SDLK_V) {  // pasted on the line, its lines kept (sent as one command)
+        std::string text;
+        if (char* c = SDL_GetClipboardText()) {
+            text = c;
+            SDL_free(c);
+        }
+        u.typing = true;
+        u.input.insert(u.at, text);
+        u.at += text.size();
+        tcl_line();
+        return true;
+    }
+    if (primary || ctrl) return false;
+    const bool enter = k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER;
+    if (enter && !on_line && line < u.lines.size() && !u.lines[line].object.empty()) {
+        tcl_object_go(u.lines[line].object, u.lines[line].kind);
+        return true;
+    }
+    if (cfg_.modal && !u.typing) {
+        if (!enter) return false;
+        u.typing = true;
+        tcl_line();
+        return true;
+    }
+    auto back = [&](size_t at) {
+        while (at > 0 && (static_cast<u8>(u.input[--at]) & 0xC0) == 0x80) {
+        }
+        return at;
+    };
+    auto on = [&](size_t at) {
+        if (at < u.input.size()) ++at;
+        while (at < u.input.size() && (static_cast<u8>(u.input[at]) & 0xC0) == 0x80) ++at;
+        return at;
+    };
+    auto word = [&](size_t at) {
+        while (at > 0 && u.input[at - 1] == ' ') --at;
+        while (at > 0 && u.input[at - 1] != ' ') --at;
+        return at;
+    };
+    switch (k.key) {
+        case SDLK_RETURN:
+        case SDLK_KP_ENTER: tcl_enter(); return true;
+        case SDLK_UP:
+        case SDLK_DOWN:
+            if (shift || !on_line) return false;
+            if (k.key == SDLK_UP && u.hist > 0) {
+                if (u.hist >= u.history.size()) u.draft = u.input;
+                u.input = u.history[--u.hist];
+            } else if (k.key == SDLK_DOWN && u.hist < u.history.size()) {
+                u.input = ++u.hist < u.history.size() ? u.history[u.hist] : u.draft;
+            }
+            u.at = u.input.size();
+            break;
+        case SDLK_LEFT:
+        case SDLK_RIGHT:
+        case SDLK_HOME:
+        case SDLK_END:
+            if (shift || !on_line) return false;
+            u.at = k.key == SDLK_HOME ? 0 : k.key == SDLK_END ? u.input.size() : k.key == SDLK_LEFT ? (alt ? word(u.at) : back(u.at)) : on(u.at);
+            break;
+        case SDLK_BACKSPACE: {
+            const size_t from = alt ? word(u.at) : back(u.at);
+            u.input.erase(from, u.at - from);
+            u.at = from;
+            break;
+        }
+        case SDLK_DELETE: u.input.erase(u.at, on(u.at) - u.at); break;
+        case SDLK_TAB: tcl_complete(); return true;
+        case SDLK_PAGEUP:
+        case SDLK_PAGEDOWN: return false;
+        default: return !alt || kPrimaryMod == SDL_KMOD_GUI;
+    }
+    tcl_line();
+    return true;
+}
+
+bool App::tcl_text(const char* text) {
+    if (!pane_->doc || !tcl_doc(*pane_->doc)) return false;
+    TclUi& u = *tclui_;
+    const std::string_view t = text;
+    if (cfg_.modal && !u.typing) {
+        if (!(t == "i" || t == "a" || t == "A" || t == "I") || vim_.mode() != Vim::kNormal || vim_.pending() || !vim_.showcmd().empty()) return false;
+        u.typing = true;
+        if (t == "I") u.at = 0;
+        if (t == "A") u.at = u.input.size();
+        tcl_line();
+        return true;
+    }
+    std::string s(t);
+    for (char& c : s)
+        if (c == '\n' || c == '\r' || c == '\t') c = ' ';
+    u.input.insert(u.at, s);
+    u.at += s.size();
+    tcl_line();
+    return true;
+}
+
+// "Send the lines to the Tcl console": those selected, or the cursor's line (the cursor then to the next), as one command.
+void App::tcl_send_lines() {
+    Editor& ed = pane_->doc->ed;
+    if (pane_->doc->term || tcl_doc(*pane_->doc)) return;
+    u64 lo = ed.sel_min(), hi = ed.sel_max();
+    const bool chosen = cfg_.modal ? vim_selection(&lo, &hi) : ed.has_selection();
+    if (!chosen) {
+        const u64 line = ed.buf.line_of(ed.cursor());
+        lo = ed.buf.line_start(line), hi = ed.line_end(line);
+        if (line + 1 < ed.buf.line_count()) {
+            ed.move_to(ed.buf.line_start(line + 1), false);
+            scroll_to_cursor();
+        }
+    }
+    std::string code = ed.buf.text(lo, hi - lo);
+    while (!code.empty() && (code.back() == '\n' || code.back() == ' ')) code.pop_back();
+    if (code.empty()) return;
+    if (!tclui_ || !tclui_->session || tclui_->session->ended()) {  // (none yet: which tool asked, and sent once it has started)
+        if (!tclui_) tclui_ = std::make_shared<TclUi>();
+        tclui_->pending = std::move(code);
+        return tcl_open();
+    }
+    tcl_command(code);
+}
+
+void App::tcl_end() {
+    if (!tclui_ || !tclui_->session) return notify("No Tcl session");
+    tclui_->session->stop();
+    tclui_->session.reset();
+    tclui_->lines.push_back({"Ended", 4, {}, {}});
+    tcl_fill(false);
+}
+
+bool App::tcl_busy() const { return tclui_ && !tclui_->asked.empty(); }
+
+std::string App::tcl_dump() const {
+    if (!tclui_) return "no session";
+    std::string out = tclui_->tool + (tclui_->session && !tclui_->session->ended() ? " running" : " ended");
+    for (const TclUi::Said& s : tclui_->lines) out += " | " + std::string(s.style == 2 ? "!" : s.object.empty() ? "" : "@") + s.text;
+    return out + " | > " + tclui_->input;
+}
+
+}  // namespace blit

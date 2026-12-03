@@ -2194,6 +2194,10 @@ void App::handle_event(const SDL_Event& e) {
                 fpga_sync();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kTcl)) {  // a Tcl session has said something
+                tcl_sync();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kStart)) {  // the start screen's facts, or PyPI's list, have been found
                 start_sync();
                 break;
@@ -2258,6 +2262,7 @@ void App::on_text(const char* text) {
     if (term_text(text)) return;  // (to a terminal in front)
     if (pdf_text(text)) return;   // (a PDF's password, or what to find in it: apppdf.cpp)
     if (debug_console_text(text)) return;  // (the debug console's line: appdebug.cpp)
+    if (tcl_text(text)) return;  // (the Tcl console's line: apptcl.cpp)
     const Editor& ed = pane_->doc->ed;
     const u64 cursor = ed.cursor(), size = ed.buf.size(), rev = ed.revision();
     if (cfg_.modal) {  // text, or commands: Vim knows which
@@ -2326,6 +2331,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
             return;
         if (term_key(k)) return;   // a terminal's tab is in front (appterm.cpp)
         if (debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
+        if (tcl_key(k)) return;            // the Tcl console's (apptcl.cpp)
         if (debug_fault_key(k)) return;    // the fault report's (appdebug.cpp)
         if (debug_periph_key(k)) return;   // the peripherals' (appdebug.cpp)
     }
@@ -2765,6 +2771,7 @@ std::vector<std::string> App::busy_now() const {
     add(waves_busy(), "waves");
     add(sim_busy(), "simulations");
     add(fpga_busy(), "fpga results");
+    add(tcl_busy(), "tcl");
     add(md_busy(), "markdown");
     add(panel_busy(), "tree");
     add(find_busy(), "find");

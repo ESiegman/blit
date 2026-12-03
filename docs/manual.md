@@ -6146,6 +6146,35 @@ timing for the design and per clock; every resource used, with what is
 available, its percent, the run before's figure and the change; the run's
 errors and warnings; and the files read. `gO` lists its headings.
 
+## The Tcl console
+
+**Open the Tcl console…** starts an FPGA tool's Tcl shell in the project's
+folder (on the project's machine, if it is on another) and keeps it
+running, so that what it has open (a checkpoint, a design) stays open
+between commands: Vivado (`vivado -mode tcl`, from the PATH or else the
+newest in `/tools/Xilinx` or `/opt/Xilinx`), yosys (`yosys -C`), Radiant
+(`radiantc`) or `tclsh`. A tool that is not installed is said to be not,
+and on which machine. Its tab is in the terminals' split:
+
+- The bottom line is typed on; **Enter** sends it, **Up** and **Down** go
+  through what was typed before, **Tab** completes a command's name from
+  the session's own (`info commands`, asked once). With Vim's keys, Esc
+  leaves the line and `i` or `a` comes back to it.
+- What a command printed comes under it, then what it came to; an error in
+  the error colour. What the tool says between commands is quieter.
+- What `get_cells`, `get_nets`, `get_ports`, `get_pins` or `get_clocks`
+  gives is a list of objects, one a line, and how many. **Enter** on one
+  goes to its place in the sources: a Vivado cell's `FILE_NAME` and
+  `LINE_NUMBER`, asked of the session; else where the HDL path map finds
+  its name.
+- What a `report_` command prints, with tables in it, opens in the Report
+  view too (see FPGA reports).
+
+**Send the lines to the Tcl console** sends a file's selected lines (or the
+cursor's line, the cursor then going to the next) as one command; with no
+session yet, it asks which tool, starts it, and sends them. **End the Tcl
+session** ends it (its input closed, then ended if it lingers).
+
 ## Schematics and state machines
 
 **Show the schematic** draws a Verilog or SystemVerilog design as yosys
