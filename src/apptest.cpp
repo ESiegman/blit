@@ -697,6 +697,44 @@ void App::test_debug_here() {
     test_debug(which[0]);
 }
 
+// Outcomes from elsewhere (a CI run's JUnit reports): each test of the
+// Tests tab's that one is, marked as it went there. How many were known.
+u32 App::test_take_outcomes(const std::vector<TestOutcome>& outcomes) {
+    TestUi& u = *testui_;
+    u32 known = 0;
+    for (const TestOutcome& o : outcomes)
+        for (TestCase& t : u.tests)
+            if (outcome_is(o, t)) {
+                t.result = o.result;
+                t.message = o.message;
+                t.seconds = o.seconds;
+                ++known;
+                break;
+            }
+    if (known) ++test_gen_, dirty_ = true;
+    return known;
+}
+
+// Coverage from elsewhere (a CI run's lcov), shown as a run's with coverage
+// is: the project's own files of it.
+size_t App::test_take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root) {
+    TestUi& u = *testui_;
+    u.coverage.clear();
+    u.cov_files.clear();
+    if (u.root.empty()) u.root = root;
+    for (auto& [path, c] : files) {
+        if (!path.starts_with(root + "/")) continue;
+        u.cov_files.push_back(path);
+        u.coverage[path] = std::move(c);
+    }
+    std::ranges::sort(u.cov_files);
+    u.cov_files.erase(std::ranges::unique(u.cov_files).begin(), u.cov_files.end());
+    u.cov_shown = !u.coverage.empty();
+    ++test_gen_;
+    dirty_ = true;
+    return u.cov_files.size();
+}
+
 const FileCoverage* App::test_coverage(const Doc& d) {
     TestUi& u = *testui_;
     if (!u.cov_shown || d.ed.path.empty() || d.ed.modified()) return nullptr;

@@ -4221,7 +4221,7 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
         case '?': return open_line(static_cast<char>(c), vis && c != ':' ? mode_ : kNormal);
         // Neovim's bracket keys: [b ]b to the tab before and after ([B ]B the
         // first and last), [d ]d to the diagnostic before and after ([D ]D),
-        // [<Space> ]<Space> an empty line above or below.
+        // [<Space> ]<Space> an empty line above or below; and [c ]c.
         case kLB | 'b': requests_.push_back({VimRequest::kTab, {}, -static_cast<i64>(times)}); return done();
         case kRB | 'b': requests_.push_back({VimRequest::kTab, {}, static_cast<i64>(times)}); return done();
         case kLB | 'B': requests_.push_back({VimRequest::kTab, "first"}); return done();
@@ -4230,6 +4230,9 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
         case kRB | 'd': requests_.push_back({VimRequest::kDiagnostic, {}, static_cast<i64>(times)}); return done();
         case kLB | 'D': requests_.push_back({VimRequest::kDiagnostic, "first"}); return done();
         case kRB | 'D': requests_.push_back({VimRequest::kDiagnostic, "last"}); return done();
+        // ([c ]c: to the git change before and after, as in Vim's diff mode.)
+        case kLB | 'c': requests_.push_back({VimRequest::kChange, {}, -static_cast<i64>(times)}); return done();
+        case kRB | 'c': requests_.push_back({VimRequest::kChange, {}, static_cast<i64>(times)}); return done();
         case kLB | ' ':
         case kRB | ' ': {
             if (refuse()) return done();

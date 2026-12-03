@@ -571,6 +571,7 @@ void App::vim_after(u32 result) {
                 else fold_all(q.n == 3);
                 break;
             case VimRequest::kFormat: lsp_format_lines(q.line0, q.line1); break;
+            case VimRequest::kChange: git_change_go(q.n); break;
             case VimRequest::kBack: jump_walk(q.n ? q.n : -1); break;  // (<C-o> and <C-i>: the jumps across files, app.cpp)
             default: break;
         }

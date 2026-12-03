@@ -195,6 +195,7 @@ struct Config {
     // and formatting on save use it before a language server.
     std::map<std::string, std::vector<std::string>> format_programs;
     bool format_on_save = false;     // the program formats a file before it is written
+    bool format_changed_lines = false;  // formatting on save changes only the lines changed since the last commit
     bool lsp_inlay_hints = false;    // parameter names and deduced types between the characters, as the server gives them
     bool lsp_semantic = true;        // the server's colours (semantic tokens) over tree-sitter's, where it says more
     bool lsp_uses = true;            // the other uses of the symbol at the cursor marked, once it has rested
