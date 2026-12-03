@@ -327,6 +327,10 @@ def test_plots_tab(t):
     t.write("p/cv2.py", "class _B(bytes):\n    def tobytes(self):\n        return bytes(self)\nimport base64\ndef imencode(ext, image):\n    return True, _B(base64.b64decode(%r))\ndef imshow(name, image):\n    raise SystemExit('a window of its own')\ndef waitKey(ms=0):\n    raise SystemExit('waited')\n" % __import__("base64").b64encode(PNG).decode())
     t.write("p/show.py", "from PIL import Image\nImage.Image().show(title='pillow')\nimport cv2\ncv2.imshow('frame', None)\ncv2.waitKey(0)\nimport blit_mpl\nblit_mpl.send_png(%r, 'own')\nprint('done')\n" % PNG)
     t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
+    # A shell whose prompt is known, so the command is typed once it is up
+    # (the user's own, with a home of the test's, may not show "$", or may
+    # ask its first-run questions first: zsh's).
+    t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' %s -i" % ("/bin/dash" if t.mac else "/bin/sh")
     p = t.path("p")
     out = t.once("workdir:%s;term:%s;termlast:$;text:%s show.py;key:Return;termwait:done;plotswait:3;frame;plotsdump;key:cmd+alt+Right;frame;tabsdump;key:[;frame;plotsdump;tabsdump;key:x;frame;plotsdump" % (p, p, py), p + "/show.py", size="1400x800")
     got = [l for l in out if "plots" in l or "Plots" in l]
