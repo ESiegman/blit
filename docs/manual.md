@@ -6258,6 +6258,12 @@ down without it.) The picture moves and zooms as a picture's tab does.
 | `+` | (gate view) the cone one level deeper |
 | `>` | (gate view) what drives the chosen cell, added to the cone |
 
+**Show the name at the cursor in the schematic**, from a source, shows the
+schematic of the module the cursor is in (gone into from the top) with
+the signal or instance at the cursor chosen: a port, an instance's box,
+or else the cell that drives the signal's net. A signal yosys optimised
+away is said to be.
+
 The **gate view** (`v`) is the same module after yosys's `synth`, made
 the first time it is asked for (the hierarchy kept, so Enter and
 Backspace work as before): its gates (AND, NAND, OR, XOR, NOT,
