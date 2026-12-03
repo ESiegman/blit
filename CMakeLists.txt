@@ -327,7 +327,7 @@ if(NOT WIN32)
   add_dependencies(blit_core blit-agent)
   set_property(SOURCE src/remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_HERE="${CMAKE_BINARY_DIR}/blit-agent")
   set_source_files_properties(src/remote.cpp PROPERTIES OBJECT_DEPENDS
-    "${CMAKE_BINARY_DIR}/blit-agent;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-x86_64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-aarch64")
+    "${CMAKE_BINARY_DIR}/blit-agent;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-x86_64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-aarch64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-armv7;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-riscv64")
   # The allocation sampler a profile of allocations puts into the program
   # (src/alloc): a shared library built here, which blit carries
   # (profile.cpp embeds it, and writes it out when it is wanted).

@@ -1329,3 +1329,39 @@ def test_quitting_while_connecting(t):
             os.remove(t.path("down"))  # (the fake ssh, waiting while it is there, ends)
         there.end()
 
+
+# What ssh runs, run in a container of another kind of machine instead
+# (Docker's own emulation): $1 the platform, $2 the image, then ssh's words.
+BOARD_SSH = """#!/bin/sh
+platform=$1 image=$2
+shift 2
+for cmd; do :; done
+exec docker run --rm -i --platform "$platform" "$image" /bin/sh -c "$cmd"
+"""
+
+
+def test_the_agents_for_boards(t):
+    # blit's agents for a Raspberry Pi's 32-bit system and a RISC-V board,
+    # each run where it would be (in Docker, emulated): copied there,
+    # started, a file read, a program run. (Only where Docker has the
+    # images build.sh makes them in: src/agent/build.sh.)
+    if not shutil.which("docker"):
+        t.skip("no docker here")
+    boards = [("linux/arm/v7", "gcc:16", "armv7l", "armv7"), ("linux/riscv64", "blit-gcc:riscv64", "riscv64", "riscv64")]
+    t.init(INIT)
+    ran = 0
+    for platform, image, machine, name in boards:
+        if not os.path.exists(os.path.join(t.here, "..", "src", "agent", "bin", "blit-agent-linux-" + name)):
+            continue
+        if subprocess.run(["docker", "image", "inspect", "--platform", platform, image], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+            continue
+        ssh = t.write("ssh-%s.sh" % name, "#!/bin/sh\nexec %s %s %s \"$@\"\n" % (t.write("board-ssh.sh", BOARD_SSH, 0o755), platform, image), 0o755)
+        t.env["BLIT_SSH"] = ssh
+        look = "lua:print(blit.system({'uname', '-m'}, {host = 'box'}).stdout)"
+        out = t.once("remotewait;dump;%s;remotelog" % look, "ssh://box/etc/hostname", size="1200x700", timeout=600)
+        up = [l.strip() for l in out if "up: blit-agent" in l]
+        t.check("%s: its agent started there" % name, [re.sub(r", level.*", "", l) for l in up], ["up: blit-agent 9 (Linux %s)" % machine])
+        t.check("%s: a program run there" % name, [l for l in out if l == "blit: " + machine], ["blit: " + machine])
+        ran += 1
+    if not ran:
+        t.skip("no board agents built here, or Docker has not the images to run them in")

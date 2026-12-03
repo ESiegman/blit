@@ -2370,7 +2370,10 @@ in the one that opens files, `ssh://` typed anywhere starts the path again
 there, and `~` is the home folder on the other machine.
 
 The first time it connects, blit copies its agent (a small static program,
-about 2 MB) to `~/.cache/blit` on that machine and starts it; after that
+about 2 MB) to `~/.cache/blit` on that machine and starts it; blit carries
+one for Linux on x86_64, on 64-bit ARM, on 32-bit ARM (a Raspberry Pi's
+32-bit system: armv7l, and armv8l) and on RISC-V (riscv64), and for the
+machine blit itself runs on. After that
 it is only started. A new build of blit brings a new agent, kept next to
 the old one. Everything blit does with those files goes through the agent,
 over the one ssh connection:
@@ -6412,7 +6415,9 @@ which the rest.
 The tests never connect to a real host: `$BLIT_SSH` names the program used
 in place of `ssh`, and `tests/fake-ssh.sh` runs what blit asks of "the
 host" on this machine, in a scratch home, so the agent is copied and
-started as it would be there.
+started as it would be there. The 32-bit ARM and RISC-V agents are run
+where they would be, in containers of those kinds Docker emulates, when
+Docker has the images `src/agent/build.sh` builds them in.
 
 A run with no window of its own (scripted, offscreen, or a benchmark)
 neither reads nor writes the list of files and folders opened lately;
