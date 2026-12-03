@@ -999,7 +999,7 @@ bool App::md_mouse_down(const SDL_MouseButtonEvent& b) {
         if (h.row != row || col < h.c0 || col >= h.c1) continue;
         const std::string& link = h.link;
         if (link.starts_with("http://") || link.starts_with("https://") || link.starts_with("mailto:")) {
-            SDL_OpenURL(link.c_str());
+            open_link(link, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0);  // (a documentation page in the Docs tab)
         } else if (link.starts_with('#')) {
             // A place in it, its row to the top: the row of that name (a
             // footnote's text), the first row with a mark of a footnote

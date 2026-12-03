@@ -2431,7 +2431,7 @@ void App::lsp_link(u64 offset, std::string word, bool click) {
 // tab (at its line, if it names one).
 void App::link_follow(const LspLink& l) {
     if (!l.url.empty()) {
-        open_url(l.url);
+        open_link(l.url);
         return;
     }
     if (!l.at.valid()) {
@@ -2485,7 +2485,7 @@ void App::link_unlinked(u64 offset, std::string word, bool click) {
             return;
         }
     }
-    open_url(word.starts_with("www.") ? "https://" + word : word);
+    open_link(word.starts_with("www.") ? "https://" + word : word);
 }
 
 void App::open_url(const std::string& url) {

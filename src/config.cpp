@@ -444,6 +444,10 @@ struct Parser {
             return;
         }
         if (key == "python.interpreter") return text(key, v, &c.python_interpreter);
+        if (key == "docs.hosts") {
+            if (!as_string_array(v, &c.docs_hosts)) warn("docs.hosts should be a list like [\"docs.example.com\"]");
+            return;
+        }
         if (key == "python.plots") {
             if (!as_bool(v, &c.python_plots)) warn(std::string(key) + " should be true or false");
             return;
@@ -877,6 +881,7 @@ const Getter kGetters[] = {
     BLIT_GET("debug.inline_values", flag(c.debug_inline_values)),
     BLIT_GET("wave.source_values", flag(c.wave_source_values)),
     BLIT_GET("python.interpreter", str(c.python_interpreter)),
+    BLIT_GET("docs.hosts", list(c.docs_hosts)),
     BLIT_GET("python.plots", flag(c.python_plots)),
     BLIT_GET("hdl.filelist", str(c.hdl_filelist)),
     BLIT_GET("panel.open", flag(c.panel_open)),

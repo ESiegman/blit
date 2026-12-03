@@ -800,7 +800,7 @@ private:
     // (docs_markdown, a free function: Markdown made easy to read as text.)
     Doc* docs_tab(bool make);
     void docs_show(Doc& d);
-    void docs_open(const std::string& title, std::string markdown);
+    void docs_open(const std::string& title, std::string markdown, const std::string& url = {});
     bool docs_key(const SDL_KeyboardEvent& k);
     void docs_from_hover(const std::string& word);
     bool docs_k();
@@ -808,7 +808,9 @@ private:
     bool periph_hover(u64 off, bool ask = true);  // (ask false: only whether there is one there)
     void man_open(const std::string& spec, const std::string& sections = {});  // (sections: where spec names none, those looked in in turn, "3 2")
     void pydoc_open(const std::string& name);
-    void docs_search();  // "Search the documentation": the man pages there, one chosen opened  // a Python name's documentation (pydoc's, with the project's Python), in the Docs tab
+    void docs_search();
+    void docs_url(const std::string& url);
+    void open_link(const std::string& url, bool shift = false);  // a link followed: a documentation page in the Docs tab, else (or with Shift) the browser  // a documentation page by its address, in the Docs tab (a web page of a documentation host's, fetched and read; a file here)  // "Search the documentation": the man pages there, one chosen opened  // a Python name's documentation (pydoc's, with the project's Python), in the Docs tab
     bool docs_lookup(u64 off);  // K with nothing from a server: the word's documentation by the file's language (man pages, pydoc); false if none is looked for
     void man_done();  // (Wake::kDocs)
     bool man_busy() const;

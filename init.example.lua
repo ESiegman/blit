@@ -201,6 +201,7 @@
 
 ---------------------------------------------------------------- finding
 -- blit.opt.search.ignore = {}       -- more to leave out of Cmd+P and Cmd+Shift+F, in .gitignore's syntax: { "*.log", "/dist/" }
+-- blit.opt.docs.hosts = {}         -- more hosts whose pages open in the Docs tab: { "docs.example.com" }
 -- blit.opt.search.gitignore = true  -- leave out what .gitignore files say (build folders and compiled files are left out anyway)
 -- blit.opt.search.hidden = true     -- show files and folders whose names start with a dot
 

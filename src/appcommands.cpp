@@ -350,6 +350,9 @@ void App::commands_create() {
     own("Open a man page\xE2\x80\xA6", {}, [this] {
         find_choose(kFindInput, "Man page", {}, [this](const std::string& name) { man_open(name); });
     });
+    own("Open documentation at an address\xE2\x80\xA6", {}, [this] {
+        find_choose(kFindInput, "Address", {}, [this](const std::string& url) { docs_url(url); });
+    });
     own("Show the hover in the Docs tab", {}, [this] {
         if (!hover_to_docs()) notify("No hover open at the cursor", 1);
     });

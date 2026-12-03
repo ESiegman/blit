@@ -1,0 +1,4 @@
+lexbor 3.0.0 (released 2026-03-31), Apache-2.0
+from https://api.github.com/repos/lexbor/lexbor/tarball/v3.0.0 (lexbor-lexbor-2ae88a1)
+sha256 05f7d212a897e72024e33e3f9519eab9e3b3f367c0772005f24072d6e3a67c12  lexbor-3.0.0.tar.gz
+kept: LICENSE, NOTICE, source/lexbor/{core,dom,html,ns,tag,ports/posix}, as they are; the rest (css, encoding, selectors, style, unicode, url, tests) left out

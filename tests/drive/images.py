@@ -306,7 +306,7 @@ def test_pdf_text(t):
         "copied: quick brown fox jumps over the lazy dog. ;; copied: quick ;; copied: The quick brown fox jumps over the lazy dog. ;;  ;; copied: A page of text ;; The quick brown fox jumps over the lazy dog. ;; A second line, with the fox in it again. ;; Go to the web ;; Go to page two ;; Page two ;; One more fox, at the end.",
     )
     got = run(t, "1200x900", "frame;pdfwait;frame;pdfwait;pdfopened;click:%d,%d;release;pdfopened;click:%d,%d;release;frame;pdfwait;pdfdump" % (wx, wy, px, py), tp)
-    t.check("its links: to the web, and to page two", re.sub(r", drawn [0-9+]*(,[0-9][0-9+]*)*", "", got), "opened: nothing ;; opened: https://example.org/blit ;; text.pdf: ready, 2 pages, page 2, zoom 95%, top 802")
+    t.check("its links: to the web (not a documentation host: the browser), and to page two", re.sub(r", drawn [0-9+]*(,[0-9][0-9+]*)*", "", got), "opened: nothing ;; blit: opens https://example.org/blit ;; opened: https://example.org/blit ;; text.pdf: ready, 2 pages, page 2, zoom 95%, top 802")
     got = run(t, "1200x900", "frame;pdfwait;frame;pdfwait;pdfoutline;key:o;frame;pdfoutline;click:50,65;release;frame;pdfwait;pdfdump;click:50,80;release;frame;pdfdump;key:o;frame;pdfdump", tp)
     t.check(
         "its outline, in a box at the side, an entry clicked",

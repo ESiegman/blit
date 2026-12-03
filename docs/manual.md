@@ -1977,6 +1977,25 @@ made); on a Mac, every folder under it.
   (as it does in any Markdown file with no outline of a server's). Its
   pages are a history: Ctrl-O goes back a page and Ctrl-I forward, each
   page where it was left; `K` on `name(3)` opens that man page in it.
+  With no server to answer (or nothing from it), `K` looks the word up by
+  the file's language: C's and C++'s in the man pages' sections 3 then 2,
+  a shell script's or a Makefile's in 1 then 8, Python's (its dotted name)
+  with `pydoc` and the project's Python. **Search the documentation…**
+  lists every man page there (the files in the folders man looks in) to
+  choose from.
+- **Web pages in the Docs tab**: a documentation page's HTML is read into
+  it (blit's HTML reader, on lexbor): the page's main part (its sidebar,
+  navigation, header, footer and scripts left out), its headings, code
+  blocks (in the page's language), lists, definitions and tables, its
+  links made whole. **Open documentation at an address…** opens one (a
+  `file://` page too), and a link followed elsewhere (in the Markdown
+  preview, a PDF, a server's link, `gx` on an address) to a documentation
+  host's page opens there: cppreference, docs.python.org, NumPy's,
+  PyTorch's, ROCm's, Espressif's, Khronos's registry, man7.org, Read the
+  Docs and others, and those `docs.hosts` names in Settings. Such a page
+  is fetched with curl and kept in blit's cache, so it opens again with no
+  network. Enter on a link in the Docs tab follows it there; Shift+Enter,
+  and a link to any other site, opens the browser.
 - **Signature help** appears after `(` and follows the argument being typed.
 - **Go to definition** with F12 or Cmd+click, and Ctrl+- to come back. A
   definition in another file opens that file.
@@ -5962,6 +5981,7 @@ src/editorconfig.* .editorconfig read: its files up to the root, its sections' g
 src/appeditorconfig.cpp a file's .editorconfig in its tab: indentation and tabs when shown, trimming and a last newline when saved
 src/vscode.*       VS Code's tasks.json and launch.json read (JSON with comments), as tasks and run configurations of another tool's
 src/trust.*        folders trusted to run another tool's files, remembered
+src/htmldoc.*      the HTML reader: a page parsed with lexbor (third_party/lexbor) and written as the Docs tab's Markdown
 src/projenv.*      a project's environment: what its folder adds to a login shell there (.blit/env, direnv, mise), for its servers, debugger and kernel
 src/macapp.*       the application around blit on macOS: coming to the front (Objective-C)
 res/               blit.app: Info.plist, the icon and the script that draws it (icon.py)

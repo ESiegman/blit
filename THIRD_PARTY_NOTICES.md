@@ -26,6 +26,7 @@ HarfBuzz are used only if the system has them, and are not carried either.
 | [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) | 1.4 | Linux (compiled in) |  | Apache License 2.0 or MIT License (used here under MIT) |
 | [libfst](https://github.com/gtkwave/libfst), with LZ4 and FastLZ | commit b2681f9 (12 Nov 2026) | macOS and Linux, and the Linux agents (compiled in) |  | MIT License (LZ4: BSD 2-Clause License; FastLZ: MIT License) |
 | [SQLite](https://sqlite.org) | 3.54.1 (16 Oct 2026) | macOS and Linux (compiled in) |  | Public domain |
+| [lexbor](https://github.com/lexbor/lexbor) | 3.0.0 (31 Mar 2026) | macOS and Linux (compiled in) |  | Apache License 2.0 |
 | [zlib](https://zlib.net) | 1.3.1 | the Linux agents (linked in, from Debian's in Docker's gcc:16) |  | zlib License |
 
 ## SDL3
@@ -734,6 +735,32 @@ a legal notice, here is a blessing:
    May you do good and not evil.
    May you find forgiveness for yourself and forgive others.
    May you share freely, never taking more than you give.
+```
+
+
+## lexbor
+
+https://github.com/lexbor/lexbor, the Apache License 2.0. Its core, dom,
+html, ns and tag modules and its POSIX port (version 3.0.0, unchanged) are
+in `third_party/lexbor`, with its `LICENSE` (the Apache License 2.0's
+text) and its `NOTICE`, which says:
+
+```text
+Lexbor.
+
+   Copyright 2018-2020 Alexander Borisov
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
 ```
 
 ## zlib

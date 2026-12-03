@@ -678,6 +678,49 @@ def test_k_and_the_documentation(t):
     t.check("Search the documentation: each page there, one chosen opened", out[-2:], ["pick [] 3 : >ls(1) printf(1) printf(3)", "Docs: ls(1)"])
 
 
+def test_the_html_reader(t):
+    # A documentation page's HTML in the Docs tab, read with lexbor: its main
+    # part (Sphinx's div.body; its sidebar, navigation, footer, scripts and
+    # ¶ links left out), headings, code blocks with their language,
+    # definitions, lists, a table, links made whole from its address; Enter
+    # on a link: that page; a site that is not a documentation host's: not
+    # fetched.
+    setup(t)
+    P = fresh(t)
+    page = os.path.join(t.here, "docs", "sphinx.html")
+    t.write("nolsp.lua", BASE + "blit.opt.editor.modal = true\nblit.opt.lsp.enabled = false\n")
+    env = {"BLIT_INIT": t.path("nolsp.lua")}
+    out = [l for l in t.once("workdir:%s;frame;command:Open documentation at an address…;text:file://%s;key:Return;settle;frame;tabsdump;vim:ggVG;frame;seldump" % (P, page), P + "/a.cpp", size="1400x900", env=env) if not l.startswith("blit: ")]
+    t.check("its title", out[-2] if len(out) > 1 else "", "Docs: json — JSON encoder and decoder — Python 3.15 documentation")
+    d = os.path.dirname(page)
+    t.check("its main part as Markdown", out[-1] if out else "",
+            "[# `json` — JSON encoder and decoder /  / Source code: [Lib/json/__init__.py](https://github.com/python/cpython/tree/3.15/Lib/json/__init__.py) /  / JSON is a lightweight data interchange format, a subset of JavaScript. /  / ```python3 / import json / json.dumps([1, 2]) / ``` /  / dumps(obj, *, indent=None) /  / Serialize obj to a JSON formatted [str](file://%s/sphinx.html#json-to-py-table). /  / - one item / - another, with `code` /  / | JSON | Python | / | --- | --- | / | object | dict | / | array \\| list | list | /  / See also [the other page](file://%s/other.html#part).]" % (d, d))
+    out = [l for l in t.once("workdir:%s;frame;command:Open documentation at an address…;text:file://%s;key:Return;settle;frame;vim:/other page;key:Return;vim:n;key:Return;settle;frame;tabsdump;vim:ggVG;frame;seldump" % (P, page), P + "/a.cpp", size="1400x900", env=env) if not l.startswith("blit: ")]
+    t.check("Enter on a link: its page (from the first's address)", out[-2:], ["Docs: The other page", "[## A part /  / Reached from the first.]"])
+    out = t.once("workdir:%s;frame;command:Open documentation at an address…;text:https://example.com/x;key:Return;settle;frame" % P, P + "/a.cpp", size="1400x900", env=env)
+    t.check("another site's: not fetched", [l for l in out if "example.com" in l][-1:], ["blit: example.com is not a documentation host (docs.hosts in Settings)"])
+    # A link followed (gx, as from the Markdown preview or a PDF) to a
+    # documentation host (here one served on this machine, docs.hosts naming
+    # it): fetched into the Docs tab, and kept; another, or with Shift, the
+    # browser's.
+    import http.server
+    import threading
+    handler = lambda *a, **k: http.server.SimpleHTTPRequestHandler(*a, directory=os.path.join(t.here, "docs"), **k)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server.RequestHandlerClass.log_message = lambda *a: None
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        port = server.server_address[1]
+        t.write("hosts.lua", BASE + 'blit.opt.editor.modal = true\nblit.opt.lsp.enabled = false\nblit.opt.docs.hosts = { "127.0.0.1" }\n')
+        t.write("proj/links.txt", "see http://127.0.0.1:%d/sphinx.html and https://example.com/x\n" % port)
+        out = [l for l in t.once("workdir:%s;frame;vim:fh;vim:gx;settle;wait:500;settle;frame;tabsdump" % P, P + "/links.txt", size="1400x900", env={"BLIT_INIT": t.path("hosts.lua")}) if not l.startswith("blit: ")]
+        t.check("gx on a documentation host's page: fetched into the Docs tab", out[-1] if out else "", "Docs: json — JSON encoder and decoder — Python 3.15 documentation")
+        out = t.once("workdir:%s;frame;vim:$;vim:gx;settle;frame" % P, P + "/links.txt", size="1400x900", env={"BLIT_INIT": t.path("hosts.lua")})
+        t.check("another site's: the browser's", [l for l in out if l.startswith("blit: opens")][-1:], ["blit: opens https://example.com/x"])
+    finally:
+        server.shutdown()
+
+
 def test_a_tall_hover(t):
     # The hover is no taller than the room on the roomier side of its line: in
     # a short window the test server's thirty rows about "tall" are cut short

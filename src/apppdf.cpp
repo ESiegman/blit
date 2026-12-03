@@ -23,9 +23,7 @@ struct App::Pdfs final : PdfTabs::Host {
     void copy(const std::string& text) override {
         if (app.win_) SDL_SetClipboardText(text.c_str());
     }
-    void open_url(const std::string& url) override {
-        if (app.win_) SDL_OpenURL(url.c_str());
-    }
+    void open_url(const std::string& url) override { app.open_link(url, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0); }
 };
 
 // The views open, in their tabs' order (`front`: only those in front of their splits).

@@ -18,6 +18,8 @@
 #include "app.hpp"
 #include "build.hpp"
 #include "engine.hpp"
+#include "fsio.hpp"
+#include "htmldoc.hpp"
 #include "keymap.hpp"
 #include "lsp.hpp"
 #include "remote.hpp"
@@ -29,6 +31,7 @@ struct DocsTab {
     struct Page {
         std::string title, text;  // (its text: Markdown, as shown)
         u64 cursor = 0;
+        std::string url;  // (a web page's address: its links are from it)
     };
     std::vector<Page> pages;
     size_t at = 0;
@@ -91,6 +94,29 @@ std::string docs_markdown(std::string_view md) {
             }
             if (code) {
                 t += c;
+                continue;
+            }
+            // (a link's address, and one written out, as they are)
+            if (c == ']' && i + 1 < line.size() && line[i + 1] == '(') {
+                const size_t close = line.find(')', i + 2);
+                if (close != std::string::npos) {
+                    t += line.substr(i, close - i + 1);
+                    i = close;
+                    continue;
+                }
+            }
+            if ((c == 'h' || c == 'f') && (std::string_view(line).substr(i).starts_with("https://") || std::string_view(line).substr(i).starts_with("http://") ||
+                                           std::string_view(line).substr(i).starts_with("file://"))) {
+                size_t e = i;
+                while (e < line.size() && !std::isspace(static_cast<unsigned char>(line[e])) && line[e] != ')' && line[e] != '>') ++e;
+                t += line.substr(i, e - i);
+                i = e - 1;
+                continue;
+            }
+            // (a table's \|: its cell's own, kept so)
+            if (c == '\\' && i + 1 < line.size() && line[i + 1] == '|' && line.find_first_not_of(' ') != std::string::npos && line[line.find_first_not_of(' ')] == '|') {
+                t += "\\|";
+                ++i;
                 continue;
             }
             if (c == '&') {
@@ -288,14 +314,14 @@ void App::docs_show(Doc& d) {
 
 // A page opened in the Docs tab, after the one shown (those after it go, as
 // a browser's history does); the keyboard there.
-void App::docs_open(const std::string& title, std::string markdown) {
+void App::docs_open(const std::string& title, std::string markdown, const std::string& url) {
     Doc* d = docs_tab(true);
     DocsTab& t = *d->docs;
     if (!t.pages.empty()) {
         t.pages[t.at].cursor = d->ed.cursor();
         t.pages.resize(t.at + 1);
     }
-    t.pages.push_back({title, docs_markdown(markdown), 0});
+    t.pages.push_back({title, docs_markdown(markdown), 0, url});
     t.at = t.pages.size() - 1;
     docs_show(*d);
     Pane* where = nullptr;
@@ -306,7 +332,37 @@ void App::docs_open(const std::string& title, std::string markdown) {
 // Ctrl-O and Ctrl-I in the Docs tab: the page before, the page after.
 bool App::docs_key(const SDL_KeyboardEvent& k) {
     Doc* d = pane_->doc;
-    if (!d || !d->docs || !(k.mod & SDL_KMOD_CTRL) || (k.mod & (SDL_KMOD_GUI | SDL_KMOD_ALT | SDL_KMOD_SHIFT))) return false;
+    if (!d || !d->docs) return false;
+    // Enter on a link: a documentation page in the Docs tab; Shift+Enter: in the browser.
+    if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) {
+        if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+        const Buffer& b = d->ed.buf;
+        const u64 at = d->ed.cursor(), line = b.line_of(at), start = b.line_start(line);
+        const std::string text = b.text(start, d->ed.line_end(line) - start);
+        const size_t col = static_cast<size_t>(at - start);
+        // ([text](address) the cursor is on, or an address written out)
+        std::string url;
+        for (size_t o = text.find("]("); o != std::string::npos; o = text.find("](", o + 2)) {
+            const size_t open = text.rfind('[', o), close = text.find(')', o + 2);
+            if (open == std::string::npos || close == std::string::npos) continue;
+            if (col >= open && col <= close) url = text.substr(o + 2, close - o - 2);
+        }
+        if (url.empty())
+            for (const std::string_view scheme : {"https://", "http://", "file://"})
+                for (size_t o = text.find(scheme); o != std::string::npos; o = text.find(scheme, o + 1)) {
+                    size_t e = o;
+                    while (e < text.size() && !std::isspace(static_cast<unsigned char>(text[e])) && text[e] != ')' && text[e] != '>') ++e;
+                    if (col >= o && col <= e) url = text.substr(o, e - o);
+                }
+        if (url.empty()) return false;
+        const DocsTab& t = *d->docs;
+        if (t.at < t.pages.size() && !t.pages[t.at].url.empty()) url = url_join(t.pages[t.at].url, url);
+        if (k.mod & SDL_KMOD_SHIFT) open_url(url);
+        else docs_url(url);
+        term_drop_text_ = true;
+        return true;
+    }
+    if (!(k.mod & SDL_KMOD_CTRL) || (k.mod & (SDL_KMOD_GUI | SDL_KMOD_ALT | SDL_KMOD_SHIFT))) return false;
     DocsTab& t = *d->docs;
     if (k.key != SDLK_O && k.key != SDLK_I && k.key != SDLK_TAB) return false;
     const bool back = k.key == SDLK_O;
@@ -463,6 +519,74 @@ void App::docs_run(const std::shared_ptr<ManJob>& job, const std::string& script
     });
 }
 
+namespace {
+
+// A host whose pages are documentation (opened in the Docs tab): these, and docs.hosts's.
+bool docs_host(const std::string& host, const std::vector<std::string>& more) {
+    static constexpr std::string_view kHosts[] = {"cppreference.com", "docs.python.org", "numpy.org", "pytorch.org", "docs.scipy.org", "pandas.pydata.org",
+                                                  "matplotlib.org", "rocm.docs.amd.com", "docs.espressif.com", "registry.khronos.org", "docs.vulkan.org",
+                                                  "man7.org", "devdocs.io", "docs.rs", "doc.rust-lang.org", "cmake.org", "gcc.gnu.org", "clang.llvm.org",
+                                                  "llvm.org", "docs.nvidia.com", "readthedocs.io", "docs.micropython.org", "docs.platformio.org",
+                                                  "www.lua.org", "en.cppreference.com", "docs.zephyrproject.org", "pybind11.readthedocs.io"};
+    auto under = [&](std::string_view h) { return host == h || (host.size() > h.size() && host.ends_with(h) && host[host.size() - h.size() - 1] == '.'); };
+    return std::ranges::any_of(kHosts, under) || std::ranges::any_of(more, [&](const std::string& h) { return under(h); });
+}
+
+std::string web_cache(const std::string& url) {
+    return cache_dir() + "/docs/web/" + std::to_string(std::hash<std::string>{}(url.substr(0, url.find('#')))) + ".html";
+}
+
+}  // namespace
+
+// A link followed from anywhere (the Markdown preview, a PDF, a server's
+// link, gx): a documentation page, or one fetched before, in the Docs tab;
+// anything else, or with Shift, the system's (the browser).
+void App::open_link(const std::string& url, bool shift) {
+    if (!shift && (url.starts_with("http://") || url.starts_with("https://"))) {
+        const size_t host_at = url.find("://") + 3;
+        std::string host = url.substr(host_at, url.find_first_of("/:?#", host_at) - host_at);
+        for (char& c : host) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (docs_host(host, cfg_.docs_hosts) || fs_kind(web_cache(url)) == 1) return docs_url(url);
+    }
+    open_url(url);
+}
+
+// A page in the Docs tab by its address: a file here (file://, or a path),
+// as HTML read (htmldoc.hpp) or as Markdown; a web page of a documentation
+// host's (or one fetched before: blit's cache), fetched with curl and read.
+// Another site's is not fetched: Shift+Enter is the browser's.
+void App::docs_url(const std::string& url_in) {
+    std::string url = url_in;
+    std::string path;
+    if (url.starts_with("file://")) path = url.substr(7);
+    else if (url.starts_with("/")) path = url, url = "file://" + url;
+    path = path.substr(0, path.find('#'));
+    if (!path.empty()) {
+        std::string text;
+        if (!fs_read(path, &text, 64u << 20)) return notify("Cannot read " + path, 1);
+        if (path.ends_with(".md") || path.ends_with(".markdown")) return docs_open(path.substr(path.rfind('/') + 1), text, url);
+        const HtmlDoc h = html_read(text, url);
+        return docs_open(h.title.empty() ? path.substr(path.rfind('/') + 1) : h.title, h.markdown, url);
+    }
+    if (!url.starts_with("http://") && !url.starts_with("https://")) return notify("Not an address: " + url, 1);
+    const size_t host_at = url.find("://") + 3;
+    std::string host = url.substr(host_at, url.find_first_of("/:?#", host_at) - host_at);
+    for (char& c : host) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    std::string cached;
+    if (fs_read(web_cache(url), &cached, 64u << 20)) {
+        const HtmlDoc h = html_read(cached, url);
+        return docs_open(h.title.empty() ? host : h.title, h.markdown, url);
+    }
+    if (!docs_host(host, cfg_.docs_hosts)) return notify(host + " is not a documentation host (docs.hosts in Settings)", 1);
+    auto job = std::make_shared<ManJob>();
+    job->title = job->name = host;
+    job->what = "page";
+    job->file = url;  // (the address, for its links)
+    man_jobs_.push_back(job);
+    notify("Fetching " + url + "\xE2\x80\xA6");
+    docs_run(job, "o=$(curl -fsSL --max-time 30 -A blit " + sh_word(url) + " 2>&1) || { echo none; printf '%s\\n' \"$o\" | tail -n 1 >&2; exit 0; }; echo html; printf '%s\\n' \"$o\"");
+}
+
 // "Search the documentation": every man page on the machine the file in
 // front is on (the files in the folders man looks in), one chosen opened in
 // the Docs tab.
@@ -541,6 +665,19 @@ void App::man_done() {
             for (const char* ext : {".gz", ".bz2", ".xz", ".zst"})
                 if (base.ends_with(ext)) base.resize(base.size() - std::strlen(ext));
             if (base.starts_with(j->name + ".") && base.size() > j->name.size() + 1) j->title = j->name + "(" + base.substr(j->name.size() + 1) + ")";
+        }
+        if (j->what == "page") {  // (a web page fetched: kept in the cache, read)
+            unnotify("Fetching " + j->file + "\xE2\x80\xA6");
+            if (j->kind != "html") {
+                notify("Cannot fetch " + j->file + (j->why.empty() ? std::string() : ": " + j->why), 1);
+                continue;
+            }
+            std::string err;
+            fs_mkdirs(cache_dir() + "/docs/web", &err);
+            fs_write(web_cache(j->file), j->text, &err);
+            const HtmlDoc h = html_read(j->text, j->file);
+            docs_open(h.title.empty() ? j->title : h.title, h.markdown, j->file);
+            continue;
         }
         if (j->kind == "index") {  // (Search the documentation: the pages' names, name(section), to choose from)
             std::vector<std::string> names;

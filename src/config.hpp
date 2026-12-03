@@ -195,6 +195,7 @@ struct Config {
 
     // [git]
     bool debug_inline_values = true;  // while stopped, the values of the variables a line names after its end
+    std::vector<std::string> docs_hosts;  // more hosts whose pages open in the Docs tab (appdocs.cpp has the built-in ones)
     bool python_plots = true;         // what Python processes blit starts show, in the Plots tab (appplots.cpp)
     std::string python_interpreter;   // the Python every project takes, a path or a command ("": each its own, apppython.cpp)
     bool git = true;        // show git's view of the files: changed lines, the Git tab of the side panel
