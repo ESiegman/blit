@@ -12,6 +12,7 @@ where it builds on it.)
 import filecmp
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -1032,7 +1033,7 @@ def test_ci_runs(t):
     got = run(t, poem, runs + ";finddump")
     check(t, "the runs, the newest first", re.sub(r", [0-9]+ [a-z]+ ago", ", AGO", got), "pick [] 2 : >\u2717 tests #12  Louder poem  \u00b7 main, push, AGO \u2713 tests #11  Quieter poem  \u00b7 main, push, AGO")
     got = lines(t, runs + ";key:Return;luawait;frame;statusdump;lsptext", poem)
-    check(t, "one's jobs and steps", got[-1] if got else "", "\u2717 tests #12  Louder poem / main, push, 0123456789 /  / \u2717 build /     \u2713 Set up job /     \u2717 Build / \u2713 lint /     \u2713 Lint")
+    check(t, "one's jobs and steps", got[-1] if got else "", "\u2717 tests #12  Louder poem / main, push, 0123456789 /  / \u2717 build /     \u2713 Set up job /     \u2717 Build / \u2713 lint /     \u2713 Lint /  / Artefacts /     \U0001f4e6 reports  2 KB /     \U0001f4e6 old-logs  4.8 MB  (expired)")
     t.check("the cursor on the failed job", "Ln 4, Col 1" in (got[-2] if len(got) > 1 else ""), True)
     got = " ;; ".join(lines(t, runs + ";key:Return;luawait;frame;key:Return;luawait;frame;tabsdump;problemsdump", poem))
     t.check("Enter: the job's log, its error a problem in the file here", "CI log: tests #12 build" in got and "poem.txt | >E 2:1 the poem is too loud" in got, True)
@@ -1040,6 +1041,30 @@ def test_ci_runs(t):
     t.write("gh.log", "")
     check(t, "its failed jobs run again, asked first", run(t, poem, runs + ";key:Return;luawait;frame;command:Run the CI run's failed jobs again;luawait;asked"), "Run the failed jobs of tests #12 again?")
     check(t, "(gh told to)", "\n".join(l for l in read(log).split("\n") if l.startswith("run rerun")), "run rerun 7001 --failed")
+    # Its artefacts: Enter on one, asked first, downloaded into the cache
+    # (gh takes the zip apart), and what blit reads in it read: SARIF into
+    # the Problems tab, JUnit into the Tests tab, lcov as coverage; its
+    # files in a tab, Enter opening one. An expired one: said, not asked.
+    cache = t.path("cache")
+    shutil.rmtree(cache, ignore_errors=True)
+    env = {"XDG_CACHE_HOME": cache, "BLIT_CACHE_DIR": cache}
+    t.write("gh.log", "")
+    art = runs + ";key:Return;luawait;frame;key:ctrl+End;key:Up;key:Return;luawait;frame"
+    out = lines(t, art + ";asked;tabsdump;lsptext;problemsdump;coveragedump", poem, env=env)
+    got = " ;; ".join(out)
+    t.check("an artefact: asked first", "Download the artefact reports (2 KB) of tests #12 from GitHub?" in got, True)
+    check(t, "(gh told to download it into the cache)", re.sub(r"-D .*/ci/7001/reports$", "-D CACHE/ci/7001/reports", "\n".join(l for l in read(log).split("\n") if l.startswith("run download"))), "run download 7001 -n reports -D CACHE/ci/7001/reports")
+    t.check("its tab", "CI artefact: reports" in got, True)
+    text = [l for l in out if l.startswith("\U0001f4e6 reports")]
+    check(t, "what it holds and what was read", re.sub(r" / /[^ ]*/ci/7001/reports / ", " / DIR / ", text[-1] if text else ""),
+          "\U0001f4e6 reports  from tests #12 / DIR / 1 problem in the Problems tab; 2 tests (1 failed); coverage of 1 file of the project /  / \u2717 poem.loud: too loud /  /     lcov.info  \u00b7 coverage of 1 file /     lint.sarif  \u00b7 1 problem /     notes.txt /     sub/junit.xml  \u00b7 2 tests, 1 failed")
+    t.check("the SARIF's problem, in the file here", "poem.txt | >W 3:1 a quiet word" in got, True)
+    t.check("the lcov's coverage, in the file here", "poem.txt=67%" in got, True)
+    t.write("gh.log", "")
+    got = " ;; ".join(lines(t, art + ";asked;tabsdump", poem, env=env))
+    t.check("downloaded once: not asked again", "Download the artefact" in got or bool(read(log).count("run download")), False)
+    got = " ;; ".join(lines(t, runs + ";key:Return;luawait;frame;key:ctrl+End;key:Return;luawait;frame;asked", poem, env=env))
+    t.check("an expired one: said, not asked", "has expired on GitHub" in got and "nothing asked" in got, True)
 
 
 def test_issues(t):

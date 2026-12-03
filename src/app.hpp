@@ -886,6 +886,8 @@ private:
     bool ci_key(const SDL_KeyboardEvent& k);
     void ci_log(i64 run, i64 job, const std::string& title);
     void ci_rerun(bool cancel);
+    void ci_artefact(i64 run, const std::string& title, const std::string& name, u64 size, bool expired);  // (appci.cpp: Enter on one)
+    void ci_artefact_read(i64 run, const std::string& title, const std::string& name, const std::string& dir);
     std::map<i64, u64> ci_tabs_;            // (each run's tab, by its id)
     std::map<std::string, u64> ci_logs_;    // (each job's log's tab, by its title)
     void pr_list();
@@ -1804,6 +1806,8 @@ private:
     std::string test_dump();
     const struct FileCoverage* test_coverage(const Doc& d);  // (the lines a run with coverage ran in it, while shown and the file is as it was)
     void test_coverage_toggle();
+    u32 test_take_outcomes(const std::vector<struct TestOutcome>& outcomes);  // (a CI run's JUnit reports: how many were the Tests tab's)
+    size_t test_take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root);  // (a CI run's lcov)
     std::string coverage_dump();
     void panel_show_tests();
     std::string build_root() const;

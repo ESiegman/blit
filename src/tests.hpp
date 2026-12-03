@@ -60,6 +60,9 @@ struct FileCoverage {
 // (paths from `dir`). Each file's coverage, by its whole path.
 std::vector<std::pair<std::string, FileCoverage>> parse_gcov_json(std::string_view text, const std::string& dir);
 std::vector<std::pair<std::string, FileCoverage>> parse_coverage_py(std::string_view text, const std::string& dir);
+// An lcov tracefile (lcov's, gcovr's --lcov, llvm-cov export -format=lcov,
+// coverage.py's lcov): SF: a file (from `dir` when not whole), DA: its lines.
+std::vector<std::pair<std::string, FileCoverage>> parse_lcov(std::string_view text, const std::string& dir);
 
 // Where tests are defined in a source file: each line (from 0) and the name
 // its runner gives it. C and C++: TEST(A, B), TEST_F, TEST_P and TYPED_TEST

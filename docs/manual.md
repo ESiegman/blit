@@ -1061,6 +1061,18 @@ tab, under "CI:" and the job, that F8 goes to in the file here; the cursor
 starts on the first such line. With a run's tab in front, "Run the CI
 run's failed jobs again" and "Cancel the CI run" do that, each asked first.
 
+A run's **artefacts** are listed under its jobs, with their sizes (an
+expired one says so). Enter on one asks before downloading it, then `gh run
+download` brings it into blit's cache (`ci/RUN/NAME`), already taken out of
+its zip; asked again, it is not downloaded again. What blit reads in it is
+read, the runner's paths in it taken as the repository's here: SARIF
+(`.sarif`, `.sarif.json`) into the Problems tab under "CI:" and its name,
+JUnit reports (`.xml`) into the Tests tab, each test that is one of its
+marked as it went on CI, and lcov tracefiles (`.info`, `.lcov`) as the
+coverage of the project's files, shown as a run's with coverage is. Its tab
+says what was read, names the tests that failed, and lists its files, each
+a line Enter opens (a zip or tar among them opens as a folder in Files).
+
 **Diffs** open in a tab of their own, coloured, to read and copy from, with
 the cursor on the first hunk. A file's diff is staged from there a hunk or
 a line at a time: in the diff of its changes, Enter (or `s`) stages the hunk

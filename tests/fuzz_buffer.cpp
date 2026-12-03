@@ -7570,6 +7570,12 @@ void git_test(int seeds) {
                         if (!e.dir) (void)archive_take(b, e, &got, &why);
             }
         }
+        {
+            const auto lc = parse_lcov("TN:\nSF:src/a.c\nDA:1,3\nDA:2,0\nDA:3,0,abc\nend_of_record\nSF:/w/b.c\nDA:5,1\nDA:5,0\n", "/r");
+            check(lc.size() == 2 && lc[0].first == "/r/src/a.c" && lc[0].second.hit == std::vector<u32>{1} && lc[0].second.missed == std::vector<u32>{2, 3} &&
+                      lc[1].first == "/w/b.c" && lc[1].second.hit == std::vector<u32>{5} && lc[1].second.missed.empty(),
+                  "lcov: lines hit and missed, by file, a line twice added");
+        }
         check(is_archive_name("x.TAR.GZ") && is_archive_name("p.pack") && is_archive_name("w.whl") && !is_archive_name("x.gz") && !is_archive_name("tar"), "archives: by name");
     }
     // A diff as git prints it, read; patches of the lines chosen from it, to

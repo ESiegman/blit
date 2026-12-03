@@ -5,17 +5,24 @@
 // (BuildScan), its paths on the runner (/home/runner/work/REPO/REPO/...)
 // taken as the repository's here, so that a compiler's error on CI is a
 // row of the Problems tab that F8 goes to in the file here. A run can be
-// run again (its failed jobs) or cancelled, each asked first.
+// run again (its failed jobs) or cancelled, each asked first. Its
+// artefacts are listed under its jobs: Enter on one downloads it (asked
+// first) into the cache, a folder, and what blit reads in it is read: SARIF
+// into the Problems tab, JUnit reports into the Tests tab, lcov as
+// coverage; its tab lists its files, which Enter opens.
 #include <SDL3/SDL.h>
 
 #include <algorithm>
 #include <ctime>
+#include <filesystem>
 #include <memory>
 
 #include "app.hpp"
+#include "buildread.hpp"
 #include "buildscan.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
+#include "tests.hpp"
 
 namespace blit {
 
@@ -26,6 +33,10 @@ struct CiTab {
         i64 job = 0;      // the job a line is of (0: none)
         bool failed = false;
         std::string name;
+        std::string artefact;  // (an artefact's line: its name)
+        u64 size = 0;
+        bool expired = false;
+        std::string file;      // (an artefact's tab: a file's line, its path here)
     };
     std::vector<Row> rows;  // by line
 };
@@ -61,6 +72,23 @@ std::string ago(std::string_view iso) {
     if (s < 3600) return std::to_string(s / 60) + " min ago";
     if (s < 86400) return std::to_string(s / 3600) + " h ago";
     return std::to_string(s / 86400) + " d ago";
+}
+
+std::string bytes_said(u64 n) {
+    char b[32];
+    if (n < 1024) std::snprintf(b, sizeof b, "%llu B", static_cast<unsigned long long>(n));
+    else if (n < (1u << 20)) std::snprintf(b, sizeof b, "%.0f KB", static_cast<double>(n) / 1024);
+    else if (n < (1u << 30)) std::snprintf(b, sizeof b, "%.1f MB", static_cast<double>(n) / (1 << 20));
+    else std::snprintf(b, sizeof b, "%.1f GB", static_cast<double>(n) / (1 << 30));
+    return b;
+}
+
+// Where a run's artefact is downloaded to.
+std::string artefact_dir(i64 run, const std::string& name) {
+    std::string safe = name;
+    for (char& c : safe)
+        if (c == '/' || c == '\\' || c == ':') c = '_';
+    return cache_dir() + "/ci/" + std::to_string(run) + "/" + safe;
 }
 
 }  // namespace
@@ -153,16 +181,38 @@ void App::ci_run(i64 run, const std::string& title) {
                        put("    " + mark(s["status"].str(), s["conclusion"].str()) + " " + std::string(s["name"].str()), sf ? 3 : 4, {job, sf, name});
                    }
                }
-               u64& id = ci_tabs_[run];
-               Doc* d = debug_tab(id, ("CI: " + title).c_str());
-               d->ci = tab;
-               // (the cursor on the first failed job, else the first job)
-               i64 at = -1;
-               for (size_t r = 0; r < tab->rows.size() && at < 0; ++r)
-                   if (tab->rows[r].failed) at = static_cast<i64>(r);
-               for (size_t r = 0; r < tab->rows.size() && at < 0; ++r)
-                   if (tab->rows[r].job) at = static_cast<i64>(r);
-               debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), at < 0 ? 0 : at, 0);
+               // Then its artefacts, under its jobs (none, if gh cannot say).
+               pr_run({"api", "repos/{owner}/{repo}/actions/runs/" + std::to_string(run) + "/artifacts"},
+                      [this, run, title, tab, text = std::move(text), off = std::move(off), style = std::move(style)](int code2, const std::string& out2, const std::string&) mutable {
+                          json::Doc arts;
+                          if (code2 == 0 && arts.parse(out2) && arts.root()["artifacts"].size() > 0) {
+                              auto put2 = [&](const std::string& line, u8 st, CiTab::Row row) {
+                                  off.push_back(static_cast<u32>(text.size()));
+                                  style.push_back(st);
+                                  text += line + "\n";
+                                  tab->rows.push_back(std::move(row));
+                              };
+                              put2("", 0, {});
+                              put2("Artefacts", 3, {});
+                              for (const json::Value a : arts.root()["artifacts"]) {
+                                  CiTab::Row row;
+                                  row.artefact = std::string(a["name"].str());
+                                  row.size = static_cast<u64>(a["size_in_bytes"].integer());
+                                  row.expired = a["expired"].boolean();
+                                  put2("    \xF0\x9F\x93\xA6 " + row.artefact + "  " + bytes_said(row.size) + (row.expired ? "  (expired)" : ""), row.expired ? 4 : 0, row);
+                              }
+                          }
+                          u64& id = ci_tabs_[run];
+                          Doc* d = debug_tab(id, ("CI: " + title).c_str());
+                          d->ci = tab;
+                          // (the cursor on the first failed job, else the first job)
+                          i64 at = -1;
+                          for (size_t r = 0; r < tab->rows.size() && at < 0; ++r)
+                              if (tab->rows[r].failed) at = static_cast<i64>(r);
+                          for (size_t r = 0; r < tab->rows.size() && at < 0; ++r)
+                              if (tab->rows[r].job) at = static_cast<i64>(r);
+                          debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), at < 0 ? 0 : at, 0);
+                      });
            });
 }
 
@@ -172,9 +222,136 @@ bool App::ci_key(const SDL_KeyboardEvent& k) {
     if (!d || !d->ci || (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
     const u64 line = d->ed.buf.line_of(d->ed.cursor());
     const CiTab& t = *d->ci;
-    if (line < t.rows.size() && t.rows[line].job) ci_log(t.run, t.rows[line].job, t.title + " " + t.rows[line].name);
+    if (line < t.rows.size()) {
+        const CiTab::Row& r = t.rows[line];
+        if (r.job) ci_log(t.run, r.job, t.title + " " + r.name);
+        else if (!r.artefact.empty()) ci_artefact(t.run, t.title, r.artefact, r.size, r.expired);
+        else if (!r.file.empty()) open_path(r.file.c_str());
+    }
     term_drop_text_ = true;
     return true;
+}
+
+// Enter on an artefact: downloaded into the cache (asked first; once there,
+// not again), then read.
+void App::ci_artefact(i64 run, const std::string& title, const std::string& name, u64 size, bool expired) {
+    if (expired) return notify("The artefact " + name + " has expired on GitHub", 1);
+    const std::string dir = artefact_dir(run, name);
+    std::error_code ec;
+    if (std::filesystem::is_directory(dir, ec) && !std::filesystem::is_empty(dir, ec)) return ci_artefact_read(run, title, name, dir);
+    if (!confirm("Download the artefact " + name + " (" + bytes_said(size) + ") of " + title + " from GitHub?", "Download")) return;
+    std::filesystem::remove_all(dir, ec);
+    notify("Downloading " + name + "\xE2\x80\xA6");
+    // (gh takes the zip apart: what comes is the folder)
+    pr_run({"run", "download", std::to_string(run), "-n", name, "-D", dir}, [this, run, title, name, dir](int code, const std::string& out, const std::string& err) {
+        unnotify("Downloading " + name + "\xE2\x80\xA6");
+        if (code != 0) {
+            std::error_code e;
+            std::filesystem::remove_all(dir, e);  // (not half of it, taken for all of it next time)
+            return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
+        }
+        ci_artefact_read(run, title, name, dir);
+    });
+}
+
+// An artefact's folder: what blit reads in it, read (SARIF and other
+// problem reports into the Problems tab, JUnit into the Tests tab, lcov as
+// coverage), the runner's paths in them taken as the repository's here; and
+// a tab of what it holds, each file a line Enter opens.
+void App::ci_artefact_read(i64 run, const std::string& title, const std::string& name, const std::string& dir) {
+    const std::string root = git_root();
+    auto tab = std::make_shared<CiTab>();
+    tab->run = run, tab->title = title;
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    auto put = [&](const std::string& line, u8 st, CiTab::Row row) {
+        off.push_back(static_cast<u32>(text.size()));
+        style.push_back(st);
+        text += line + "\n";
+        tab->rows.push_back(std::move(row));
+    };
+    std::vector<std::string> files;
+    std::error_code ec;
+    for (auto it = std::filesystem::recursive_directory_iterator(dir, ec); !ec && it != std::filesystem::recursive_directory_iterator() && files.size() < 5000; it.increment(ec))
+        if (it->is_regular_file(ec)) files.push_back(it->path().string());
+    std::ranges::sort(files);
+    std::vector<BuildProblem> problems;
+    std::vector<TestOutcome> outcomes;
+    std::vector<std::pair<std::string, FileCoverage>> coverage;
+    std::vector<std::string> said;  // (what each file was read as, by line)
+    auto lower_end = [](const std::string& p, std::string_view end) {
+        if (p.size() < end.size()) return false;
+        for (size_t i = 0; i < end.size(); ++i)
+            if (std::tolower(static_cast<unsigned char>(p[p.size() - end.size() + i])) != end[i]) return false;
+        return true;
+    };
+    for (const std::string& f : files) {
+        std::string as;
+        const std::string base = f.substr(f.find_last_of('/') + 1);
+        const bool sarif = lower_end(f, ".sarif") || lower_end(f, ".sarif.json");
+        const bool xml = lower_end(f, ".xml");
+        const bool lcov = lower_end(f, ".info") || lower_end(f, ".lcov") || base.starts_with("lcov");
+        std::string body;
+        if ((sarif || xml || lcov) && fs_read(f, &body, 256u << 20)) {
+            if (sarif) {
+                std::string kind;
+                std::vector<BuildProblem> found;
+                if (read_problems(ci_path_map(body, root), root + "/" + base, [](const std::string& p) { return fs_kind(p) == 1; }, &found, &kind)) {
+                    as = std::to_string(found.size()) + (found.size() == 1 ? " problem" : " problems");
+                    for (BuildProblem& p : found) problems.push_back(std::move(p));
+                }
+            } else if (xml && (body.find("<testsuite") != std::string::npos || body.find("<testcase") != std::string::npos)) {
+                std::vector<TestOutcome> got = parse_junit(body);
+                const size_t bad = static_cast<size_t>(std::ranges::count(got, TestCase::kFailed, &TestOutcome::result));
+                as = std::to_string(got.size()) + (got.size() == 1 ? " test" : " tests") + (bad ? ", " + std::to_string(bad) + " failed" : std::string());
+                for (TestOutcome& o : got) outcomes.push_back(std::move(o));
+            } else if (lcov && body.find("SF:") != std::string::npos) {
+                std::vector<std::pair<std::string, FileCoverage>> got = parse_lcov(ci_path_map(body, root), root);
+                as = "coverage of " + std::to_string(got.size()) + (got.size() == 1 ? " file" : " files");
+                for (auto& c : got) coverage.push_back(std::move(c));
+            }
+        }
+        said.push_back(std::move(as));
+    }
+    put("\xF0\x9F\x93\xA6 " + name + "  from " + title, 3, {});
+    put(dir, 4, {});
+    std::vector<std::string> told;
+    if (!problems.empty()) told.push_back(std::to_string(problems.size()) + (problems.size() == 1 ? " problem in the Problems tab" : " problems in the Problems tab"));
+    const size_t failed = static_cast<size_t>(std::ranges::count(outcomes, TestCase::kFailed, &TestOutcome::result));
+    if (!outcomes.empty()) {
+        const u32 known = test_take_outcomes(outcomes);
+        told.push_back(std::to_string(outcomes.size()) + " tests (" + (failed ? std::to_string(failed) + " failed" : std::string("all passed")) + ")" +
+                       (known ? ", " + std::to_string(known) + " of them marked in the Tests tab" : std::string()));
+    }
+    if (!coverage.empty()) {
+        const size_t n = test_take_coverage(std::move(coverage), root);
+        told.push_back("coverage of " + std::to_string(n) + (n == 1 ? " file of the project" : " files of the project"));
+    }
+    std::string summary;
+    for (const std::string& s : told) summary += (summary.empty() ? "" : "; ") + s;
+    put(summary.empty() ? "Nothing in it that blit reads (SARIF, JUnit, lcov)" : summary, 0, {});
+    if (failed) {
+        put("", 0, {});
+        for (const TestOutcome& o : outcomes)
+            if (o.result == TestCase::kFailed) put("\xE2\x9C\x97 " + (o.classname.empty() ? o.name : o.classname + "." + o.name) + (o.message.empty() ? "" : ": " + first_line(o.message)), 3, {});
+    }
+    put("", 0, {});
+    i64 first = -1;
+    for (size_t i = 0; i < files.size(); ++i) {
+        CiTab::Row row;
+        row.file = files[i];
+        if (first < 0) first = static_cast<i64>(tab->rows.size());
+        put("    " + files[i].substr(dir.size() + 1) + (said[i].empty() ? "" : "  \xC2\xB7 " + said[i]), said[i].empty() ? 0 : 4, row);
+    }
+    if (files.empty()) put("    (empty)", 4, {});
+    u64& id = ci_logs_["artefact " + std::to_string(run) + " " + name];
+    Doc* d = debug_tab(id, ("CI artefact: " + name).c_str());
+    d->ci = tab;
+    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), first < 0 ? 0 : first, 0);
+    build_forget(d->id);
+    if (!problems.empty()) build_crashes(d->id, "CI: " + name, std::move(problems));
+    notify(name + ": " + (summary.empty() ? std::to_string(files.size()) + " files, none that blit reads" : summary));
 }
 
 // A job's log, in a tab of its own: gh's lines ("JOB\tSTEP\tTIME text") as
