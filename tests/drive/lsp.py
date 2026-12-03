@@ -146,7 +146,8 @@ def test_several_servers_at_once(t):
     # Several servers at once: each language's, each tab's file open on it.
     setup(t)
     P = t.path("proj")
-    t.check("a server for the file in front", got(t, "lspdump"), "fakec proj 1 | a.cpp+ | front followed 3")
+    # (diagwait: on a loaded machine its problems may come after lspsettle's 150 ms of none)
+    t.check("a server for the file in front", got(t, "diagwait;lspdump"), "fakec proj 1 | a.cpp+ | front followed 3")
     t.check("C++ and Python together: two servers, every tab's file open", got(t, "open:%s/b.py;open:%s/c.cpp;lspsettle;lspdump" % (P, P)), "fakec proj 2; fakepy proj 1 | a.cpp+ b.py+ c.cpp+ | front followed 2")
     # (wait:400: the server stops 150 ms after its last tab closed, a timer: time is what is tested.)
     t.check("the last Python tab closed: its server stops a while after", got(t, "lspidle:150;open:%s/b.py;open:%s/c.cpp;lspsettle;open:%s/b.py;key:cmd+W;lspdump;wait:400;lspdump" % (P, P, P)), "fakec proj 2 | a.cpp+ c.cpp+ | front followed 2")
@@ -247,7 +248,7 @@ def test_problems_for_the_whole_project(t):
     t.check("F8 goes to the next problem in the file", got(t, opened + "open:%s/a.cpp;key:F8;key:F8;problemsdump" % P), "button: ▶ make | file 7 | file a.cpp | H 1 text:46aa6896d35a2ff7 | E 1 found ERROR | >W 3 found WARN | file b.py | H 1 text:3c0b00648b72acf9 | H 1 found HINT | file c.cpp | H 1 text:23d998acb00f2736 | W 1 found WARN")
     t.check("and on into the next file's", got(t, opened + "open:%s/a.cpp;key:F8;key:F8;key:F8;dump" % P), ">[a.cpp b.py* c.cpp]")
     t.check("Shift+F8 goes back, round the start into the last file", got(t, opened + "open:%s/a.cpp;key:shift+F8;dump" % P), ">[a.cpp b.py c.cpp*]")
-    t.check("a server that reports the whole project's problems: files that are not open too", got(t, "problemsdump", init="pull"), "button: ▶ make | file 5 | file a.cpp | >H 1 text:46aa6896d35a2ff7 | E 1 found ERROR | W 3 found WARN | file c.cpp (not open) | H 1 text:23d998acb00f2736 | W 1 found WARN")
+    t.check("a server that reports the whole project's problems: files that are not open too", got(t, "problemswait:file c.cpp (not open);problemsdump", init="pull"), "button: ▶ make | file 5 | file a.cpp | >H 1 text:46aa6896d35a2ff7 | E 1 found ERROR | W 3 found WARN | file c.cpp (not open) | H 1 text:23d998acb00f2736 | W 1 found WARN")
     t.check("F8 opens a file that is not open, at its problem", got(t, "key:F8;key:F8;key:F8;key:F8;dump", init="pull"), ">[a.cpp c.cpp*]")
     # What a server relates to a problem (clangd's relatedInformation: the
     # candidate a call did not match): under it, as a build problem's notes.
