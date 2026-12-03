@@ -522,7 +522,7 @@ std::string as_shown(std::string_view text) {
 
 // One output read: what it shows, by the richest kind of data in it that
 // blit can draw.
-NbOutput read_output(json::Value o, const NbKeepFn& keep) {
+NbOutput read_output(json::Value o, const NbKeepFn& keep, const std::map<std::string, std::string>* widgets) {
     NbOutput out;
     const std::string_view type = o["output_type"].str();
     if (type == "stream") {
@@ -605,6 +605,21 @@ NbOutput read_output(json::Value o, const NbKeepFn& keep) {
         out.parts.push_back(std::move(p));
         return true;
     };
+    // A widget (ipywidgets'): it cannot be used here, so it is said in a
+    // line, as the notebook last kept its state, else as it showed itself
+    // (its text: tqdm's bar as it was then, a slider's repr).
+    if (const json::Value w = data["application/vnd.jupyter.widget-view+json"]; w.exists()) {
+        const std::string id(w["model_id"].str());
+        std::string line;
+        if (widgets)
+            if (const auto it = widgets->find(id); it != widgets->end()) line = it->second;
+        if (line.empty()) {
+            line = std::string(trim(plain));
+            if (const size_t nl = line.find('\n'); nl != std::string::npos) line = line.substr(0, nl) + " \xE2\x80\xA6";
+        }
+        text_part(line.empty() ? std::string("[widget]") : line, kMdMuted);
+        return out;
+    }
     if (html(true) || picture("image/png", "png") || picture("image/jpeg", "jpeg") || picture("image/svg+xml", "svg")) return out;
     if (const json::Value md = data["text/markdown"]; md.exists()) {
         NbPart p;
@@ -649,14 +664,14 @@ NbOutput read_output(json::Value o, const NbKeepFn& keep) {
 
 // A cell's outputs (Jupyter's JSON list of them) read; text a stream
 // writes in parts, one text.
-std::vector<NbOutput> read_outputs(const std::string& outputs, const NbKeepFn& keep) {
+std::vector<NbOutput> read_outputs(const std::string& outputs, const NbKeepFn& keep, const std::map<std::string, std::string>* widgets) {
     std::vector<NbOutput> out;
     json::Doc doc;
     if (!doc.parse(outputs)) return out;
     std::string_view stream;
     for (const json::Value o : doc.root()) {
         const bool more = o["output_type"].str() == "stream" && !stream.empty() && o["name"].str() == stream && !out.empty();
-        NbOutput r = read_output(o, keep);
+        NbOutput r = read_output(o, keep, widgets);
         if (more && !r.parts.empty()) {
             NbPart& last = out.back().parts.back();
             if (r.parts.back().lines) last.lines = static_cast<u64>(std::count(last.text.begin(), last.text.end(), '\n')) + r.parts.back().lines;
@@ -956,11 +971,11 @@ struct Drawer {
                         NbCache::Read& r = cache->read[ran->outputs.get()];
                         if (!r.outputs) {
                             r.outputs = ran->outputs;
-                            r.read = read_outputs(*ran->outputs, look.keep);
+                            r.read = read_outputs(*ran->outputs, look.keep, look.widgets.get());
                         }
                         read = &r.read;
                     } else {
-                        own = read_outputs(*ran->outputs, look.keep);
+                        own = read_outputs(*ran->outputs, look.keep, look.widgets.get());
                         read = &own;
                     }
                     out = outputs(*read, !same);

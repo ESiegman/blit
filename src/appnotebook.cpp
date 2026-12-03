@@ -74,6 +74,7 @@ struct NotebookTab {
     std::shared_ptr<const std::vector<NotebookCell>> cells = std::make_shared<const std::vector<NotebookCell>>();  // its cells and their outputs
     u64 gen = ++models;    // (counts up as they change)
     std::string lang = "python";  // its code's language
+    std::shared_ptr<const std::map<std::string, std::string>> widgets;  // its widgets, as it keeps their state (notebook_widgets)
     // The notes after the cells on show, as of the text's revision and the
     // model's (and the font's generation: the cells hold its glyphs).
     u64 noted_rev = ~0ull, noted_gen = ~0ull;
@@ -165,6 +166,7 @@ bool App::nb_load(Doc& d) {
     nb->cells = std::make_shared<const std::vector<NotebookCell>>(std::move(cells));
     nb->original = text;
     nb->lang = notebook_language(text);
+    nb->widgets = std::make_shared<const std::map<std::string, std::string>>(notebook_widgets(text));
     if (d.nb) {  // (read again: its kernel goes on, what it is running with it)
         NotebookTab& was = *d.nb;
         nb->kernel = std::move(was.kernel);
@@ -180,11 +182,13 @@ bool App::nb_load(Doc& d) {
 
 // The notebook's model, for its view: how many times it has changed, and
 // (unless null) its cells and its language. False: not a notebook.
-bool App::nb_model(const Doc& d, u64* gen, std::shared_ptr<const std::vector<NotebookCell>>* cells, std::string* lang) const {
+bool App::nb_model(const Doc& d, u64* gen, std::shared_ptr<const std::vector<NotebookCell>>* cells, std::string* lang,
+                   std::shared_ptr<const std::map<std::string, std::string>>* widgets) const {
     if (!d.nb) return false;
     *gen = d.nb->gen;
     if (cells) *cells = d.nb->cells;
     if (lang) *lang = d.nb->lang;
+    if (widgets) *widgets = d.nb->widgets;
     return true;
 }
 

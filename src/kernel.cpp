@@ -689,6 +689,36 @@ try:
 except Exception:
     shell = None
 
+
+
+class TextBars:
+    """tqdm.notebook's bars drawn as text, as tqdm.auto draws them here:
+    blit has no widgets to move, and a widget's bar would stay as it was
+    when shown. (Put in front of Python's finders: only tqdm.notebook.)"""
+
+    def find_spec(self, name, path=None, target=None):
+        if name != "tqdm.notebook":
+            return None
+        import importlib.machinery
+        spec = importlib.machinery.PathFinder.find_spec(name, path)
+        if spec is None or spec.loader is None or not hasattr(spec.loader, "exec_module"):
+            return spec
+        run = spec.loader.exec_module
+
+        def exec_module(module):
+            run(module)
+            from tqdm import std
+            for n in ("tqdm", "tqdm_notebook"):
+                setattr(module, n, std.tqdm)
+            for n in ("trange", "tnrange"):
+                setattr(module, n, std.trange)
+
+        spec.loader.exec_module = exec_module
+        return spec
+
+
+sys.meta_path.insert(0, TextBars())
+
 namespace = {"__name__": "__main__", "__builtins__": builtins}
 count = 0
 

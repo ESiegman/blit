@@ -1742,7 +1742,8 @@ private:
     void nb_marks(FrameDesc& fd);
     std::string nb_dump();
     std::string nb_cells_dump();
-    bool nb_model(const Doc& d, u64* gen, std::shared_ptr<const std::vector<NotebookCell>>* cells = nullptr, std::string* lang = nullptr) const;
+    bool nb_model(const Doc& d, u64* gen, std::shared_ptr<const std::vector<NotebookCell>>* cells = nullptr, std::string* lang = nullptr,
+                  std::shared_ptr<const std::map<std::string, std::string>>* widgets = nullptr) const;
     bool nb_set_outputs(Doc& d, size_t cell, std::string_view outputs, i64 count);
     // Its kernel (kernel.hpp): cells run in it, their outputs put in the model.
     Doc* nb_of(Doc& d);

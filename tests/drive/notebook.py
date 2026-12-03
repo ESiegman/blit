@@ -739,6 +739,43 @@ def test_ipython(t):
     t.check("IPython: its traceback in colour", coloured(al, r".*\[#([0-9a-f]*)\]ZeroDivisionError\[#([0-9a-f]*)\] *Traceback.*"), "coloured")
 
 
+
+def test_widgets_and_bars(t):
+    # Outputs that need Jupyter's widgets: a widget said in a line, as the
+    # notebook kept its state (tqdm's bar as text, a slider's value), else
+    # as it showed itself; and tqdm's bars, tqdm.notebook's too, run here
+    # as text that moves (no widget left at 0%).
+    setup(t)
+
+    def code(s, outputs=()):
+        return {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": list(outputs), "source": src(s)}
+
+    def view(mid, plain):
+        return [{"data": {"application/vnd.jupyter.widget-view+json": {"model_id": mid, "version_major": 2, "version_minor": 0}, "text/plain": plain},
+                 "metadata": {}, "output_type": "display_data"}]
+
+    state = {"s1": {"model_name": "IntSliderModel", "state": {"description": "n", "value": 7, "min": 0, "max": 10}},
+             "b": {"model_name": "HBoxModel", "state": {"children": ["IPY_MODEL_h1", "IPY_MODEL_p", "IPY_MODEL_h2"]}},
+             "h1": {"model_name": "HTMLModel", "state": {"value": " 40%"}},
+             "p": {"model_name": "FloatProgressModel", "state": {"value": 2, "min": 0, "max": 5, "bar_style": ""}},
+             "h2": {"model_name": "HTMLModel", "state": {"value": " 2/5 [00:01&lt;00:01, 1.50it/s]"}}}
+    path = t.path("s.ipynb")
+    write_json(path, {"cells": [code("w.IntSlider(description='n')", view("s1", "IntSlider(value=0, description='n')")),
+                                code("for i in tqdm(range(5)): pass", view("b", "  0%|          | 0/5 [00:00<?, ?it/s]")),
+                                code("w.Button()", view("gone", "Button(style=ButtonStyle())"))],
+                      "metadata": {"language_info": {"name": "python"},
+                                   "widgets": {"application/vnd.jupyter.widget-state+json": {"state": state, "version_major": 2, "version_minor": 0}}},
+                      "nbformat": 4, "nbformat_minor": 5})
+    rows = [re.sub(r"^[0-9]*: *", "", l) for l in rs(once(t, "open:%s;mdwait;nbview" % path)) if re.match(r"^[0-9]*:  {8}", l)]
+    t.check("widgets in a line each: as kept (a slider, tqdm's bar), else as shown", J(rows), "40%|████      | 2/5 [00:01<00:01, 1.50it/s]|".join(["IntSlider n = 7 (0 to 10)|", "Button(style=ButtonStyle())|"]))
+    if subprocess.run(["python3", "-c", "import tqdm"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+        return t.skip("no tqdm for python3 here")
+    path = t.path("bars.ipynb")
+    write_json(path, {"cells": [code("from tqdm.auto import tqdm\nfor i in tqdm(range(30)): pass"), code("from tqdm.notebook import tqdm\nfor i in tqdm(range(5)): pass")],
+                      "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    rows = [re.sub(r"\[00:00.*", "[...]", re.sub(r"^[0-9]*: *", "", l)) for l in rs(once(t, "open:%s;mdwait;command:Run all the cells;nbwait;mdwait;nbview" % path)) if "it/s]" in l]
+    t.check("tqdm.auto and tqdm.notebook as text, run to their end", J(rows), "100%|██████████| 30/30 [...]|100%|██████████| 5/5 [...]|")
+
 def test_value_at_the_cursor(t):
     # "Show the value at the cursor": the name under the cursor (or the
     # expression chosen) worked out in the notebook's kernel, after the cells
