@@ -45,7 +45,7 @@ jobs:
       - name: Libraries
         run: |
           brew update --quiet || true
-          brew install sdl3 freetype tree-sitter lua harfbuzz gcc ninja dylibbundler
+          brew install sdl3 freetype gcc ninja dylibbundler
 
       - name: Build
         run: |
@@ -104,8 +104,8 @@ jobs:
     # glibc old enough for most systems in use); what comes out is for any
     # Linux with glibc 2.35 or later, and RHEL 9: an AppImage, and a tarball
     # of the same files. Both carry the libraries few systems have yet (SDL3,
-    # beside the program, found through its RPATH; Lua 5.5 and tree-sitter
-    # linked in) and take glibc, the Vulkan loader, fontconfig and FreeType
+    # beside the program, found through its RPATH; Lua, tree-sitter,
+    # HarfBuzz and Hunspell compiled in from third_party) and take glibc, the Vulkan loader, fontconfig and FreeType
     # from the system. packaging/linux/build.sh does it all, here and by hand.
     container: almalinux:9
     timeout-minutes: 75
@@ -194,8 +194,6 @@ jobs:
           3. For \`blit\` in a terminal, run "Put the blit command on the PATH"
              from the command search (Cmd+Shift+P).
 
-          Ligatures need HarfBuzz (\`brew install harfbuzz\`).
-
           **Linux** (x86-64, glibc $glibc or later: Ubuntu 22.04, Debian 12,
           Fedora 36 and newer, and RHEL 9 and its rebuilds), with a Vulkan
           driver (Mesa's, or NVIDIA's):
@@ -205,9 +203,9 @@ jobs:
             \`bin/blit\` (keep \`bin/\`, \`lib/\` and \`share/\` together: the
             libraries it carries are found beside it).
 
-          Both carry SDL3, Lua 5.5 and tree-sitter; glibc, the Vulkan loader,
-          fontconfig and FreeType come from the system. Ligatures need the
-          system's HarfBuzz.
+          Both carry SDL3, and have Lua, tree-sitter, HarfBuzz and Hunspell
+          (with an en_US dictionary) compiled in; glibc, the Vulkan loader,
+          fontconfig and FreeType come from the system.
 
           Keys on Linux: Ctrl where a Mac has Cmd, with Vim's own Ctrl keys
           kept while its modes are on (docs/manual.md, "Keys without Cmd").

@@ -162,8 +162,9 @@ round since the first.
   ./build/blit path/to/file
   ```
 
-  On macOS `brew install sdl3 freetype tree-sitter lua harfbuzz gcc`; on Linux
-  the same libraries from the system, Vulkan and fontconfig.
+  On macOS `brew install sdl3 freetype gcc`; on Linux SDL3, FreeType,
+  fontconfig and the Vulkan loader from the system. Lua, tree-sitter,
+  HarfBuzz and the rest are in `third_party` and compiled in.
   [The manual](docs/manual.md#getting-it) has the details.
 
 ## More

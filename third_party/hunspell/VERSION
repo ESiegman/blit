@@ -1,0 +1,11 @@
+Hunspell 1.7.6 (released 2026-10-26), MPL 1.1 / GPL 2.0 or later / LGPL 2.1 or later (used under the GPL)
+from https://github.com/hunspell/hunspell/releases/download/v1.7.6/hunspell-1.7.6.tar.gz
+sha256 9c650ace31d4d8cc1da925a9507c3de1d50f1a54857af2f72429f517d5d53467  hunspell-1.7.6.tar.gz (1,167,432 bytes; GitHub's published sum, matched)
+kept, as they are: COPYING, COPYING.LESSER, COPYING.MPL, license.hunspell, license.myspell, README.md,
+  src/hunspell/*.cxx, *.hxx, *.h (the library)
+left out: the hunspell program and the other tools, the tests, the build files, the translations
+
+dictionaries/: SCOWL's en_US Hunspell dictionary 2026.02.25 (Kevin Atkinson and others; SCOWL's licence, MIT/BSD-like, in README_en_US.txt)
+from https://github.com/en-wl/wordlist/releases/download/rel-2026.02.25/hunspell-en_US-2026.02.25.zip
+sha256 ac8e73310e951d88c52c2cf2ba54ceaca34f8486a81630ac8a75dc5f931179f9  hunspell-en_US-2026.02.25.zip (187,271 bytes; GitHub's published sum, matched)
+kept, as they are: en_US.aff, en_US.dic, README_en_US.txt

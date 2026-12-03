@@ -1,0 +1,7 @@
+HarfBuzz 15.2.0 (released 2026-11-19), Old MIT
+from https://github.com/harfbuzz/harfbuzz/releases/download/15.2.0/harfbuzz-15.2.0.tar.xz
+sha256 e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb  harfbuzz-15.2.0.tar.xz (20,761,992 bytes; GitHub's published sum, matched)
+kept, as they are: COPYING, AUTHORS, README.md, and of src/ the files its one-file build src/harfbuzz.cc includes, with
+  hb.h and hb-ot.h's (329 files: what the compiler says that build reads)
+left out: the rest of src/ (subset, the FreeType, GLib, ICU, CoreText, DirectWrite, Uniscribe, cairo, wasm and Rust
+  sides, the utilities, the tests), docs, perf, test, util, the build files

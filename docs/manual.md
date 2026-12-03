@@ -42,22 +42,24 @@ cmake --build build
 ./build/blit path/to/file
 ```
 
-Needs SDL3, FreeType, tree-sitter and Lua 5.5, and HarfBuzz for ligatures.
-On macOS: `brew install sdl3 freetype tree-sitter lua harfbuzz gcc`, and
+Needs SDL3 and FreeType. On macOS: `brew install sdl3 freetype gcc`, and
 Apple's Command Line Tools (`xcode-select --install`), whose clang builds
-the Metal side. Without HarfBuzz everything else still works.
+the Metal side. Lua 5.5, tree-sitter, HarfBuzz (ligatures), Hunspell
+(spelling on Linux, with an en_US dictionary), Vulkan's headers, SQLite,
+lexbor, libfst and OpenEXR are in `third_party`, at pinned versions (each
+folder's `VERSION` says which, where from and its checksum), and are
+compiled in.
 
 **On Linux** the same commands build it with the system's GCC 16
-(`-DCMAKE_CXX_COMPILER=g++`). It needs the Vulkan loader and headers and a
+(`-DCMAKE_CXX_COMPILER=g++`). It needs the Vulkan loader and a
 Vulkan driver (Mesa's RADV for AMD, ANV for Intel, NVIDIA's own), and
 fontconfig, which says which font is the system's monospace one and which
 fonts have the characters it lacks; and for pictures libpng,
 libjpeg-turbo, giflib and libwebp, linked in, and, loaded only when an SVG
 or a PDF is first shown (only their headers are needed to build), librsvg
 and poppler's GLib side (poppler-glib), which draw through cairo; on Arch:
-`pacman -S gcc cmake ninja sdl3 freetype2 fontconfig harfbuzz tree-sitter
-lua vulkan-icd-loader vulkan-headers vulkan-radeon libpng libjpeg-turbo
-giflib libwebp librsvg poppler-glib` (`vulkan-intel` for Intel; built
+`pacman -S gcc cmake ninja sdl3 freetype2 fontconfig vulkan-icd-loader
+vulkan-radeon libpng libjpeg-turbo giflib libwebp librsvg poppler-glib` (`vulkan-intel` for Intel; built
 without librsvg's or poppler's headers it has no SVG or no PDFs). Web
 pictures in the Markdown preview are fetched by `curl`.
 `vulkan-validation-layers` lets `--debug-gpu` check every Vulkan call.
@@ -88,7 +90,7 @@ GitHub (`.github/workflows/release.yml`) and attaches, with their SHA-256:
   gave the build copied inside it, so it runs on a Mac without them. It is
   signed ad hoc, so macOS stops the first start of a downloaded copy:
   right-click it and choose Open, or `xattr -dr com.apple.quarantine
-  /Applications/blit.app`. Ligatures need Homebrew's HarfBuzz there too.
+  /Applications/blit.app`.
 - `blit-VERSION-x86_64.AppImage` and `blit-VERSION-linux-x86_64.tar.gz`:
   the same files for any Linux as new as the glibc they need (2.38: Ubuntu
   24.04, Fedora 39, Debian 13 and newer). They carry SDL3, Lua 5.5 and
@@ -720,12 +722,14 @@ false` keeps none.
 The words in the comments and strings on show (as the syntax colours find
 them), in a Markdown file's text (not its code, between backticks or in
 blocks), and in all of a plain text file are checked, in English, by the
-system's checker: NSSpellChecker on a Mac, and elsewhere Hunspell's
-`en_US` dictionary (`/usr/share/hunspell`), opened when first wanted, so
-that blit does not need it; without one nothing is checked, and nothing
-is said as files open: Option+Enter on a word says what is missing
-("hunspell has no English dictionary"), and so does the
-`editor.spell_check` row in Settings. A word that
+system's checker: NSSpellChecker on a Mac, and elsewhere Hunspell, which
+is compiled into blit, with the system's English dictionary where it has
+one (`en_US`, `en_GB` or `en` in `/usr/share/hunspell` and the other usual
+folders) and otherwise blit's own `en_US` (SCOWL's, installed beside blit
+in `share/blit/hunspell`), read when first wanted. Without any, nothing
+is checked, and nothing is said as files open: Option+Enter on a word
+says what is missing ("there is no English dictionary for Hunspell"), and
+so does the `editor.spell_check` row in Settings. A word that
 looks like a name in code (a digit, an underscore, a capital after its
 first letter), one in capitals, and part of an address or a path are left
 out. The check runs on a thread of its own once the text and the view
@@ -1383,8 +1387,8 @@ puts back the one there was, and Enter keeps it and writes
 init.lua, in its tab and not saved: over the line that sets it, else over
 the template's commented-out one, else at the end.
 
-**Ligatures** are shaped with HarfBuzz, which is loaded only when a font asks
-for them. `blit.opt.font.features = { "ss01", "zero" }` turns on other OpenType features.
+**Ligatures** are shaped with HarfBuzz, compiled in; a font is read for it
+only when the font asks for them. `blit.opt.font.features = { "ss01", "zero" }` turns on other OpenType features.
 
 **Syntax colours and styles** come from tree-sitter (see below). Each theme
 says, per kind of token, a colour and whether it is italic, bold,
@@ -5910,7 +5914,7 @@ src/editor.*    cursor, selection, movement, edits, undo
 src/scan.hpp    newline and ASCII scanning (portable vector code)
 src/config.*    settings: their defaults, checking what init.lua sets, built-in themes
 src/font.*      finding fonts, FreeType glyph atlas, italic/bold faces, ligature slices
-src/shape.*     HarfBuzz, loaded on demand
+src/shape.*     HarfBuzz shaping, for ligatures
 src/json.*      JSON reader and writer
 src/lsp.*       language server client: processes, messages, every open document's sync
 src/applsp.cpp  squiggles, completion list, popups, references and the other places a name leads, the outline, project symbols, uses, header/source, rename, formatting, code actions, hints, colours

@@ -1,0 +1,5 @@
+Lua 5.5.1 (released 2026-07-24), MIT
+from https://www.lua.org/ftp/lua-5.5.1.tar.gz
+sha256 1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce  lua-5.5.1.tar.gz (398,643 bytes; lua.org's published sum, matched)
+kept, as they are: README, src/*.c, *.h and lua.hpp (the licence is at the end of src/lua.h)
+left out: src/lua.c and src/luac.c (the programs), the Makefiles, doc/

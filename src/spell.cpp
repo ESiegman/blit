@@ -8,7 +8,9 @@
 #include "missing.hpp"
 
 #if !defined(__APPLE__) && !defined(_WIN32)
-#include <dlfcn.h>
+#include <unistd.h>
+
+#include <hunspell/hunspell.h>
 #endif
 
 namespace blit {
@@ -55,21 +57,16 @@ std::vector<std::pair<u32, u32>> spell_words(std::string_view t) {
 
 #if !defined(__APPLE__) && !defined(_WIN32)
 
-// Hunspell, opened by name the first time it is wanted (blit does not
-// link it: without it, or without an English dictionary, nothing is
-// checked).
+// Hunspell, linked in (third_party/hunspell), its dictionary read the
+// first time it is wanted: the system's English one where it has one, else
+// blit's own en_US (SCOWL's, installed beside the program in
+// share/blit/hunspell, and in a build folder beside it in hunspell/).
 namespace {
 
 struct Hun {
     std::mutex mu;
     bool tried = false;
-    void* lib = nullptr;
-    void* h = nullptr;
-    void* (*create)(const char*, const char*) = nullptr;
-    int (*spell)(void*, const char*) = nullptr;
-    int (*suggest)(void*, char***, const char*) = nullptr;
-    void (*free_list)(void*, char***, int) = nullptr;
-    int (*add)(void*, const char*) = nullptr;
+    Hunhandle* h = nullptr;
     std::string words;  // blit's own list
     std::string why;    // what is missing, when nothing can be checked
 };
@@ -89,17 +86,15 @@ std::string words_file() {
 bool open_it(Hun& x) {
     if (x.tried) return x.h != nullptr;
     x.tried = true;
-    for (const char* name : {"libhunspell-1.7.so.0", "libhunspell-1.7.so", "libhunspell.so", "libhunspell-1.6.so.0"})
-        if ((x.lib = dlopen(name, RTLD_NOW | RTLD_LOCAL))) break;
-    if (!x.lib) return x.why = not_installed("hunspell", {}), false;
-    x.create = reinterpret_cast<void* (*)(const char*, const char*)>(dlsym(x.lib, "Hunspell_create"));
-    x.spell = reinterpret_cast<int (*)(void*, const char*)>(dlsym(x.lib, "Hunspell_spell"));
-    x.suggest = reinterpret_cast<int (*)(void*, char***, const char*)>(dlsym(x.lib, "Hunspell_suggest"));
-    x.free_list = reinterpret_cast<void (*)(void*, char***, int)>(dlsym(x.lib, "Hunspell_free_list"));
-    x.add = reinterpret_cast<int (*)(void*, const char*)>(dlsym(x.lib, "Hunspell_add"));
-    if (!x.create || !x.spell || !x.suggest || !x.free_list || !x.add) return x.why = "the hunspell installed on " + machine_name({}) + " lacks what blit uses", false;
-    // (BLIT_HUNSPELL_DIRS, a list split by ':', for the tests.)
+    // (BLIT_HUNSPELL_DIRS, a list split by ':', in place of all of these, for the tests.)
     std::vector<std::string> dirs = {"/usr/share/hunspell", "/usr/share/myspell", "/usr/share/myspell/dicts", "/usr/local/share/hunspell"};
+    char self[4096];
+    if (const ssize_t n = ::readlink("/proc/self/exe", self, sizeof self - 1); n > 0) {  // (blit's own: installed, or in a build folder)
+        std::string dir(self, static_cast<size_t>(n));
+        dir.resize(dir.rfind('/'));
+        dirs.push_back(dir + "/../share/blit/hunspell");
+        dirs.push_back(dir + "/hunspell");
+    }
     if (const char* e = std::getenv("BLIT_HUNSPELL_DIRS"); e && *e) {
         dirs.clear();
         for (std::string_view l = e; !l.empty();) {
@@ -113,17 +108,17 @@ bool open_it(Hun& x) {
             const std::string aff = dir + "/" + name + ".aff", dic = dir + "/" + name + ".dic";
             if (FILE* f = std::fopen(dic.c_str(), "rb")) {
                 std::fclose(f);
-                x.h = x.create(aff.c_str(), dic.c_str());
+                x.h = Hunspell_create(aff.c_str(), dic.c_str());
                 if (x.h) break;
             }
         }
-    if (!x.h) return x.why = "hunspell has no English dictionary (en_US, en_GB or en) on " + machine_name({}), false;
+    if (!x.h) return x.why = "there is no English dictionary (en_US, en_GB or en) for Hunspell on " + machine_name({}), false;
     if (FILE* f = std::fopen(words_file().c_str(), "rb")) {  // (the words added before)
         char line[256];
         while (std::fgets(line, sizeof line, f)) {
             std::string w(line);
             while (!w.empty() && (w.back() == '\n' || w.back() == '\r')) w.pop_back();
-            if (!w.empty()) x.add(x.h, w.c_str());
+            if (!w.empty()) Hunspell_add(x.h, w.c_str());
         }
         std::fclose(f);
     }
@@ -147,7 +142,7 @@ std::string spell_missing() {
 bool spell_ok(std::string_view word) {
     Hun& x = hun();
     std::lock_guard lock(x.mu);
-    return !open_it(x) || x.spell(x.h, std::string(word).c_str()) != 0;
+    return !open_it(x) || Hunspell_spell(x.h, std::string(word).c_str()) != 0;
 }
 
 std::vector<std::string> spell_suggest(std::string_view word) {
@@ -156,9 +151,9 @@ std::vector<std::string> spell_suggest(std::string_view word) {
     std::vector<std::string> out;
     if (!open_it(x)) return out;
     char** list = nullptr;
-    const int n = x.suggest(x.h, &list, std::string(word).c_str());
+    const int n = Hunspell_suggest(x.h, &list, std::string(word).c_str());
     for (int i = 0; i < n && i < 12; ++i) out.emplace_back(list[i]);
-    if (list) x.free_list(x.h, &list, n);
+    if (list) Hunspell_free_list(x.h, &list, n);
     return out;
 }
 
@@ -167,7 +162,7 @@ void spell_learn(std::string_view word) {
     std::lock_guard lock(x.mu);
     if (!open_it(x)) return;
     const std::string w(word);
-    x.add(x.h, w.c_str());
+    Hunspell_add(x.h, w.c_str());
     if (FILE* f = std::fopen(words_file().c_str(), "ab")) {
         std::fprintf(f, "%s\n", w.c_str());
         std::fclose(f);

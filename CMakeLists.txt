@@ -141,9 +141,13 @@ if(APPLE)
   target_link_libraries(blit_gpu PUBLIC "-framework UserNotifications")
   set_target_properties(blit_gpu PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 else()
-  find_package(Vulkan REQUIRED)
+  # Vulkan's C headers are vendored (third_party/vulkan-headers: 1.4.363,
+  # Apache-2.0 or MIT), as new as the backend asks for whatever the system
+  # has; the loader is the system's.
+  find_library(BLIT_VULKAN_LOADER NAMES vulkan libvulkan.so.1 REQUIRED)
   add_library(blit_gpu STATIC src/gpu_vulkan.cpp src/picture_linux.cpp)
-  target_link_libraries(blit_gpu PUBLIC Vulkan::Vulkan SDL3::SDL3)
+  target_include_directories(blit_gpu SYSTEM PUBLIC third_party/vulkan-headers/include)
+  target_link_libraries(blit_gpu PUBLIC ${BLIT_VULKAN_LOADER} SDL3::SDL3)
   # Without link-time optimization here too, as on a Mac: GCC 16.2's got a
   # test in picture_linux.cpp wrong (Nov 2026: `w <= 0` with w = 240 came out
   # true, and an SVG asked for at 240 x 180 was drawn 1 x 1), and nothing in
@@ -190,12 +194,16 @@ function(blit_static_runtime target)
   endif()
 endfunction()
 
-# HarfBuzz shapes ligatures. Only its headers are needed to build: the
-# library itself is loaded at run time, and only when a font asks for it, so
-# it costs nothing at startup. Without the headers blit builds without
-# ligature support.
-find_path(HARFBUZZ_INCLUDE_DIR hb.h PATH_SUFFIXES harfbuzz)
-find_library(HARFBUZZ_LIBRARY harfbuzz)
+# HarfBuzz shapes ligatures (third_party/harfbuzz: 15.2.0, Old MIT; the
+# files its one-file build, harfbuzz.cc, uses, as the release has them),
+# linked in: no FreeType, GLib, ICU or CoreText, which shaping does not
+# need. A font is read when it is first shaped.
+add_library(blit_harfbuzz STATIC third_party/harfbuzz/src/harfbuzz.cc)
+target_include_directories(blit_harfbuzz SYSTEM PUBLIC third_party/harfbuzz/src)
+target_compile_definitions(blit_harfbuzz PRIVATE HAVE_PTHREAD=1 HAVE_MMAP=1 HAVE_SYS_MMAN_H=1 HAVE_UNISTD_H=1)
+target_compile_options(blit_harfbuzz PRIVATE -O2 -w)
+target_link_libraries(blit_harfbuzz PRIVATE Threads::Threads)
+set_target_properties(blit_harfbuzz PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
 
 # Text storage, editing and settings: no SDL, no GPU.
 add_library(blit_core STATIC src/buffer.cpp src/missing.cpp src/editor.cpp src/config.cpp src/vim.cpp src/regex.cpp src/fuzzy.cpp src/finder.cpp src/filewatch.cpp src/keymap.cpp src/job.cpp src/threads.cpp src/buildscan.cpp src/buildvalidation.cpp src/buildmatch.cpp src/buildtools.cpp src/buildtests.cpp src/buildprogress.cpp src/buildread.cpp)
@@ -361,36 +369,30 @@ if(NOT APPLE)
     message(STATUS "fontconfig not found: fonts are looked for in the usual folders")
   endif()
 endif()
-if(HARFBUZZ_INCLUDE_DIR)
-  target_include_directories(blit_view PRIVATE ${HARFBUZZ_INCLUDE_DIR})
-  target_compile_definitions(blit_view PRIVATE BLIT_HAVE_HARFBUZZ=1)
-  if(HARFBUZZ_LIBRARY)
-    target_compile_definitions(blit_view PRIVATE BLIT_HARFBUZZ_LIBRARY="${HARFBUZZ_LIBRARY}")
-  endif()
-else()
-  target_compile_definitions(blit_view PRIVATE BLIT_HAVE_HARFBUZZ=0)
-  message(STATUS "HarfBuzz headers not found: building without ligatures")
-endif()
+target_link_libraries(blit_view PRIVATE blit_harfbuzz)
 
-# Syntax highlighting. tree-sitter itself is linked in (statically when the
-# static library is around, which costs nothing at startup). Grammars are
-# shared libraries loaded at run time; blit fetches and builds them itself
-# (src/grammars.cpp).
-find_path(TREE_SITTER_INCLUDE_DIR tree_sitter/api.h REQUIRED)
-find_library(TREE_SITTER_LIBRARY NAMES libtree-sitter.a tree-sitter REQUIRED)
+# Syntax highlighting. tree-sitter itself is linked in (third_party/tree-sitter:
+# 0.26.9, MIT; its library, built from its lib.c as its Makefile does).
+# Grammars are shared libraries loaded at run time; blit fetches and builds
+# them itself (src/grammars.cpp).
+add_library(blit_treesitter STATIC third_party/tree-sitter/lib/src/lib.c)
+target_include_directories(blit_treesitter SYSTEM PUBLIC third_party/tree-sitter/lib/include PRIVATE third_party/tree-sitter/lib/src)
+target_compile_definitions(blit_treesitter PRIVATE _POSIX_C_SOURCE=200112L _DEFAULT_SOURCE _BSD_SOURCE _DARWIN_C_SOURCE)
+target_compile_options(blit_treesitter PRIVATE -O2 -w -fvisibility=hidden)
+set_target_properties(blit_treesitter PROPERTIES C_STANDARD 11 INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
 add_library(blit_syntax STATIC src/syntax.cpp src/match.cpp src/grammars.cpp)
-target_include_directories(blit_syntax PRIVATE ${TREE_SITTER_INCLUDE_DIR})
-target_link_libraries(blit_syntax PUBLIC blit_core ${TREE_SITTER_LIBRARY} ${CMAKE_DL_LIBS})
+target_link_libraries(blit_syntax PUBLIC blit_core blit_treesitter ${CMAKE_DL_LIBS})
 
-# Scripts: init.lua and plugins run in Lua 5.5, linked in (statically when
-# the static library is around, as with tree-sitter). 5.5 and no other: the
-# API differs from one version to the next.
-find_path(LUA_INCLUDE_DIR lua.hpp PATH_SUFFIXES lua5.5 lua REQUIRED NO_CACHE)
-find_library(LUA_LIBRARY NAMES liblua5.5.a liblua.a lua5.5 lua REQUIRED)
-file(STRINGS "${LUA_INCLUDE_DIR}/lua.h" BLIT_LUA_MINOR REGEX "#define[ \t]+LUA_VERSION_MINOR_N")
-if(NOT BLIT_LUA_MINOR MATCHES "N[ \t]+5$")
-  message(FATAL_ERROR "blit needs Lua 5.5; ${LUA_INCLUDE_DIR}/lua.h is another version (brew install lua, or set LUA_INCLUDE_DIR and LUA_LIBRARY)")
-endif()
+# Scripts: init.lua and plugins run in Lua 5.5, linked in (third_party/lua:
+# 5.5.1, MIT; its library, without the lua and luac programs). 5.5 and no
+# other: the API differs from one version to the next.
+file(GLOB BLIT_LUA_SOURCES CONFIGURE_DEPENDS third_party/lua/src/*.c)
+add_library(blit_lua STATIC ${BLIT_LUA_SOURCES})
+target_compile_definitions(blit_lua PRIVATE $<IF:$<PLATFORM_ID:Darwin>,LUA_USE_MACOSX,LUA_USE_LINUX>)
+target_include_directories(blit_lua SYSTEM PUBLIC third_party/lua/src)
+target_compile_options(blit_lua PRIVATE -O2 -w)
+target_link_libraries(blit_lua PRIVATE ${CMAKE_DL_LIBS} $<$<NOT:$<PLATFORM_ID:Darwin>>:m>)
+set_target_properties(blit_lua PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
 
 # Language server client: JSON and the protocol. No SDL, no GPU.
 add_library(blit_lsp STATIC src/json.cpp src/lsp.cpp)
@@ -444,8 +446,24 @@ set_source_files_properties(src/wavetile.cpp PROPERTIES COMPILE_OPTIONS "-ffp-co
 # diagrams' pixels differed from a Mac's with BLIT_LTO on, none with it
 # off). They are drawn on the preview's thread, never on a frame's path.
 set_source_files_properties(src/raster.cpp src/diagram.cpp src/chart.cpp src/memchart.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto")
-target_include_directories(blit PRIVATE ${LUA_INCLUDE_DIR})
-target_link_libraries(blit PRIVATE blit_view blit_syntax blit_lsp blit_gpu blit_sqlite blit_lexbor blit_openexr SDL3::SDL3 ${LUA_LIBRARY})
+target_link_libraries(blit PRIVATE blit_view blit_syntax blit_lsp blit_gpu blit_sqlite blit_lexbor blit_openexr blit_lua SDL3::SDL3)
+# Spelling on Linux: Hunspell, linked in (third_party/hunspell: 1.7.6,
+# MPL 1.1 / GPL 2 or later / LGPL 2.1 or later, used under the GPL), and
+# SCOWL's en_US dictionary (2026.02.25), installed beside the program and
+# copied into the build folder (hunspell/), for a system without an English
+# one. A Mac's spelling is the system's (src/spell_mac.m).
+if(NOT APPLE)
+  file(GLOB BLIT_HUNSPELL_SOURCES CONFIGURE_DEPENDS third_party/hunspell/src/hunspell/*.cxx)
+  add_library(blit_hunspell STATIC ${BLIT_HUNSPELL_SOURCES})
+  target_compile_definitions(blit_hunspell PUBLIC HUNSPELL_STATIC)
+  target_include_directories(blit_hunspell SYSTEM PUBLIC third_party/hunspell/src)
+  target_compile_options(blit_hunspell PRIVATE -O2 -w)
+  set_target_properties(blit_hunspell PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
+  target_link_libraries(blit PRIVATE blit_hunspell)
+  foreach(f en_US.aff en_US.dic)
+    configure_file(third_party/hunspell/dictionaries/${f} ${CMAKE_BINARY_DIR}/hunspell/${f} COPYONLY)
+  endforeach()
+endif()
 
 blit_static_runtime(blit)
 
@@ -486,6 +504,8 @@ if(NOT APPLE AND NOT BLIT_DEV)
     install(FILES ${CMAKE_SOURCE_DIR}/res/blit-${size}.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps RENAME blit.png)
   endforeach()
   install(FILES ${CMAKE_SOURCE_DIR}/LICENSE ${CMAKE_SOURCE_DIR}/NOTICE ${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
+  install(FILES ${CMAKE_SOURCE_DIR}/third_party/hunspell/dictionaries/en_US.aff ${CMAKE_SOURCE_DIR}/third_party/hunspell/dictionaries/en_US.dic
+          DESTINATION ${CMAKE_INSTALL_DATADIR}/blit/hunspell)
 endif()
 
 if(BLIT_DEV)

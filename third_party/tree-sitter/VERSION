@@ -1,0 +1,5 @@
+tree-sitter 0.26.9 (released 2026-05-19), MIT
+from https://github.com/tree-sitter/tree-sitter/archive/refs/tags/v0.26.9.tar.gz (the tag's archive: the release has no source tarball or sum of its own)
+sha256 8e14780500933f43d86662fcaa1b0ce99ebe9c220f4680bc929dce09a0e0cfc6  tree-sitter-0.26.9.tar.gz (914,808 bytes)
+kept, as they are: LICENSE, lib/LICENSE, lib/include, lib/src (built from its lib.c, as its Makefile does; lib/src/unicode has ICU's licence)
+left out: the CLI, the bindings (Rust, web), the tests, docs, everything outside lib/

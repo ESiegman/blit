@@ -22,7 +22,7 @@ jobs:
       - name: Libraries
         run: |
           brew update --quiet || true
-          brew install sdl3 freetype tree-sitter lua harfbuzz gcc ninja
+          brew install sdl3 freetype gcc ninja
           g++-16 --version | head -1
 
       - name: Configure

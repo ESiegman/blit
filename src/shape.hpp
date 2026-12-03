@@ -1,10 +1,9 @@
 #pragma once
 // Text shaping through HarfBuzz, for ligatures and OpenType font features.
 //
-// HarfBuzz is not linked into the program. It is loaded from its shared
-// library the first time a font asks for shaping, so launches that do not
-// use ligatures pay nothing for it, and those that do load it on a
-// background thread (see App::init).
+// HarfBuzz is linked in (third_party/harfbuzz); a font is read for it the
+// first time the font asks for shaping, on a background thread (see
+// App::init).
 #include <span>
 #include <string>
 #include <vector>

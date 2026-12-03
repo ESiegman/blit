@@ -225,16 +225,13 @@ def test_spelling(t):
         out = t.once("frame;vim:Ax;key:Escape;frame;key:ctrl+`;frame;wait:500;settle:3000;key:ctrl+`;frame;spelldump", sp, size="1400x600", env={"BLIT_INIT": t.path("vim.lua"), "BLIT_TERM_SHELL": "/bin/sh"})
         got = "".join(("busy" if l.startswith("settle: still busy") else l) + "#" for l in out)
         t.check("a terminal in front before a change's words were checked: the loop rests, and they are checked after", got, "functon numbrs mispelled#")
-    # On Linux, Hunspell or an English dictionary missing: nothing said as a
-    # file opens, but asked for (Option+Enter on a word) which is missing,
-    # and the setting's row in Settings says so too. (The dictionaries
-    # hidden; the library as this machine has it.)
+    # On Linux, no English dictionary: nothing said as a file opens, but
+    # asked for (Option+Enter on a word) which is missing, and the setting's
+    # row in Settings says so too. (Hunspell is linked into blit, so only the
+    # dictionaries can be missing: here they are hidden.)
     if not t.mac:
-        import glob
-
         os.makedirs(t.path("no-dicts"), exist_ok=True)
-        lib = any(glob.glob(p) for p in ("/usr/lib/libhunspell*", "/usr/lib/*/libhunspell*", "/usr/lib64/libhunspell*"))
-        why = "hunspell has no English dictionary (en_US, en_GB or en) on this machine" if lib else "hunspell is not installed on this machine"
+        why = "there is no English dictionary (en_US, en_GB or en) for Hunspell on this machine"
         nod = {"BLIT_INIT": t.path("vim.lua"), "BLIT_HUNSPELL_DIRS": t.path("no-dicts")}
         out = t.once("frame;spelldump;vim:j;frame;spelldump", sp, size="1400x600", env=nod)
         t.check("no English checker on Linux: nothing said as a file opens", str(sum("not checked" in l for l in out)), "0")
@@ -242,6 +239,11 @@ def test_spelling(t):
         t.check("asked for on a word: which is missing", "\n".join(l for l in out if "Spelling is not checked" in l), "blit: Spelling is not checked: %s (editor.spell_check in Settings)" % why)
         out = t.once("frame;spelldump;settingsopen:editor.spell_check;frame;settingsdump", sp, size="1400x600", env=nod)
         t.check("and the setting's row says so", "\n".join(m.rstrip(" ") for l in out for m in re.findall(r"not checked here: [^|]*", l)), "not checked here: " + why)
+        # blit's own en_US dictionary (beside the binary in a build folder,
+        # share/blit/hunspell when installed), the only place looked in: it
+        # checks the words, whatever this machine has.
+        own = {"BLIT_INIT": t.path("vim.lua"), "BLIT_HUNSPELL_DIRS": os.path.join(os.path.dirname(t.binary), "hunspell")}
+        t.check("blit's own English dictionary: the words checked by it", last("frame;spelldump", env=own), "functon numbrs mispelled")
 
 
 LONG = "This paragraph goes on for a good while so that it has to wrap onto the rows under it when the view is narrower than it is, which it will be here, more than once."

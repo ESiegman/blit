@@ -8,10 +8,11 @@
 #   docker run --rm --network host -v "$PWD:/src" -w /src almalinux:9 packaging/linux/build.sh 0.2.0
 #
 # GCC 16 is Red Hat's toolset (libstdc++ linked in, as on every Linux
-# build). SDL3, Lua 5.5 and tree-sitter are built from their sources, at the
-# versions blit is tested with: Lua and tree-sitter are linked in; SDL3 and
-# the picture readers (libpng, libjpeg-turbo, giflib, libwebp) are carried
-# beside the program. glibc, the Vulkan loader, fontconfig and FreeType are
+# build). SDL3 is built from its sources, at the version blit is tested
+# with; Lua, tree-sitter, Vulkan's headers, HarfBuzz and Hunspell are in
+# third_party and compiled in (with Hunspell's en_US dictionary in
+# share/blit/hunspell); SDL3 and the picture readers (libpng,
+# libjpeg-turbo, giflib, libwebp) are carried beside the program. glibc, the Vulkan loader, fontconfig and FreeType are
 # the system's, and so are librsvg and poppler, which blit loads only when
 # an SVG or a PDF is opened. Leaves
 # out/blit-VERSION-x86_64.AppImage, out/blit-VERSION-linux-x86_64.tar.gz,
@@ -19,9 +20,6 @@
 set -eu
 version=${1:?usage: packaging/linux/build.sh VERSION}
 SDL=release-3.4.20
-LUA=5.5.1
-TREE_SITTER=v0.26.9
-VULKAN_HEADERS=vulkan-sdk-1.4.363.0
 deps=/opt/blit-deps
 top=$(pwd)
 work=$(mktemp -d)
@@ -46,24 +44,9 @@ cmake -S "$work/SDL" -B "$work/SDL/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -D
 cmake --build "$work/SDL/build"
 cmake --install "$work/SDL/build"
 
-# Lua 5.5, a static library.
-curl -sSfL "https://www.lua.org/ftp/lua-$LUA.tar.gz" | tar -xz -C "$work"
-make -C "$work/lua-$LUA" -s linux CC="$CC" MYCFLAGS=-fPIC
-make -C "$work/lua-$LUA" -s install INSTALL_TOP="$deps"
-
-# tree-sitter, a static library.
-git clone -q --depth 1 -b "$TREE_SITTER" https://github.com/tree-sitter/tree-sitter.git "$work/tree-sitter"
-make -C "$work/tree-sitter" -s CC="$CC" PREFIX="$deps" install
-rm -f "$deps"/lib/libtree-sitter.so*
-
-# Vulkan's headers as new as blit's backend asks for (the loader is the system's).
-git clone -q --depth 1 -b "$VULKAN_HEADERS" https://github.com/KhronosGroup/Vulkan-Headers.git "$work/Vulkan-Headers"
-cmake -S "$work/Vulkan-Headers" -B "$work/Vulkan-Headers/build" -DCMAKE_INSTALL_PREFIX="$deps" >/dev/null
-cmake --install "$work/Vulkan-Headers/build" >/dev/null
-
 # blit.
 cmake -S "$top" -B "$work/blit" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBLIT_NATIVE=OFF \
-    -DCMAKE_PREFIX_PATH="$deps" -DVulkan_INCLUDE_DIR="$deps/include" -DBLIT_VERSION="$version"
+    -DCMAKE_PREFIX_PATH="$deps" -DBLIT_VERSION="$version"
 cmake --build "$work/blit"
 rm -rf "$work/AppDir"
 DESTDIR="$work/AppDir" cmake --install "$work/blit"
@@ -95,6 +78,7 @@ for f in AppDir/usr/lib/*; do
     grep -q "\`$stem\`" "$top/THIRD_PARTY_NOTICES.md" || { echo "carried without its notice in THIRD_PARTY_NOTICES.md: $stem" >&2; exit 1; }
 done
 ls AppDir/usr/share/doc/blit/LICENSE AppDir/usr/share/doc/blit/NOTICE AppDir/usr/share/doc/blit/THIRD_PARTY_NOTICES.md >/dev/null
+ls AppDir/usr/share/blit/hunspell/en_US.aff AppDir/usr/share/blit/hunspell/en_US.dic >/dev/null
 
 mkdir -p "$top/out"
 dir="blit-$version-linux-x86_64"

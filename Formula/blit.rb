@@ -11,11 +11,8 @@ class Blit < Formula
   depends_on "ninja" => :build
   depends_on "freetype"
   depends_on "gcc"
-  depends_on "harfbuzz"
-  depends_on "lua"
   depends_on :macos
   depends_on "sdl3"
-  depends_on "tree-sitter"
 
   fails_with :clang do
     cause "blit is C++26, built with GCC (16 or later)"
