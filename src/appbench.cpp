@@ -2061,6 +2061,7 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "script: unknown event %.*s\n", static_cast<int>(verb.size()), verb.data());
         }
         if (script_) script_tick();  // (what a real loop does after each batch of input)
+        use_note();                     // (and the file in front counted as used)
         clamp_scroll();
         pane_->scroll_x = pane_->target_x;
         pane_->scroll_y = pane_->target_y;

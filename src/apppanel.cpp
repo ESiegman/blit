@@ -281,6 +281,7 @@ struct App::Side {
     // The file in front shown in the tree: the file its folders are being
     // opened down to (as each is read), and the one last shown so.
     std::string reveal, revealed;
+    const void* revealed_doc = nullptr;  // (the Doc that was in front: another one is revealed, the same one moved is not)
     // What the tree marks, by path (the tree's): a file's git letter and
     // problems, and a folder's dot, in the ink of what matters most under
     // it (rank: 1 added, 2 changed or removed, 3 a warning, 4 a conflict, 5
@@ -932,10 +933,15 @@ int row_of(const std::vector<FileTree::Row>& rows, FileTree& tree, const std::st
 void App::panel_reveal() {
     Side& s = *side_;
     if (!s.rooted) return;
+    // (Another file in front, not the same one moved or renamed: a file
+    // dragged into a folder in the tree leaves the folder as it was.)
+    const void* doc = pane_ && pane_->doc ? static_cast<const void*>(&*pane_->doc) : nullptr;
     if (s.file_full != s.revealed) {
         s.revealed = s.file_full;
-        s.reveal = cfg_.panel_reveal && !s.file_full.empty() && s.file_full.starts_with(s.tree.root() + "/") ? s.file_full : std::string();
+        const bool other = doc != s.revealed_doc || s.file_full.empty();
+        if (other) s.reveal = cfg_.panel_reveal && !s.file_full.empty() && s.file_full.starts_with(s.tree.root() + "/") ? s.file_full : std::string();
     }
+    s.revealed_doc = doc;
     if (s.reveal.empty() || !s.open) return;
     const std::string& root = s.tree.root();
     if (!s.reveal.starts_with(root + "/")) return s.reveal.clear();
