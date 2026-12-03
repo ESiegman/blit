@@ -413,8 +413,11 @@ def test_optimisation_remarks(t):
     out = lines(t, "workdir:%s;frame;remarksread:%s/build;buildwait;settle;tablewait;frame;buildproblemsdump;tabledump" % (R, R))
     t.check("a folder: the host's and the GPU's missed ones", out[-2],
             "W ~/rem/src/a.cpp:12:5 [loop-unroll/FullUnrollAsDirectedTooLarge] unable to fully unroll loop as directed by unroll pragma because unrolled size is too large (in kernel(float*)) | W ~/rem/src/a.cpp:5:10 [inline/NoDefinition] bar() will not be inlined into foo() because its definition is unavailable (in foo())")
-    t.check("and every remark in a table, by pass, each with its target", out[-1],
-            "build remarks.tsv 3 rows 7 cols tab | cursor 1,1 | cols KindT PassT NameT FunctionT PlaceT TargetT MessageT | rows 1:Missed,inline,NoDefinition,foo(),~/rem/src/a.cpp:5:10,host,bar() will not be inlined into foo() because its definition is unavailable 2:Missed,loop-unroll,FullUnrollAsDirectedTooLarge,kernel(float*),~/rem/src/a.cpp:12:5,gfx942,unable to fully unroll loop as directed by unroll pragma because unrolled size is too large 3:Passed,loop-vectorize,Vectorized,sums(float*, int),~/rem/src/a.cpp:9:3,host,vectorized loop (vectorization width: 4, interleaved count: 2)")
+    # (The tab shows the columns that fit; the file it read has them all.)
+    with open(t.path("cache/remarks/build remarks.tsv")) as f:
+        tsv = [l.replace(t.dir, "~").replace("\t", ",") for l in f.read().splitlines()[1:]]
+    t.check("and every remark in a table, by pass, each with its target", out[-1].split(" | cols")[0] + " | " + " / ".join(tsv),
+            "build remarks.tsv 3 rows 7 cols tab | cursor 1,1 | Missed,inline,NoDefinition,foo(),~/rem/src/a.cpp:5:10,host,bar() will not be inlined into foo() because its definition is unavailable / Missed,loop-unroll,FullUnrollAsDirectedTooLarge,kernel(float*),~/rem/src/a.cpp:12:5,gfx942,unable to fully unroll loop as directed by unroll pragma because unrolled size is too large / Passed,loop-vectorize,Vectorized,sums(float*, int),~/rem/src/a.cpp:9:3,host,vectorized loop (vectorization width: 4, interleaved count: 2)")
     got = run(t, R, "open:%s/build/a.opt.yaml;command:Read the optimisation remarks…;buildwait;settle;tablewait;frame;tabledump" % R)
     t.check("the command, on a remarks file in front: that file's", got.split(" | cursor")[0], "a.opt.yaml remarks.tsv 2 rows 7 cols tab")
 

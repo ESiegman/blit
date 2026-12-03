@@ -177,6 +177,13 @@ def test_running(t):
     t.check("compile_commands.json for make: compiledb from its dry run", "%s | %s" % (got, read(mk + "/compiledb-ran.txt").strip()),
             "Make: make make all make test make install make clean make fail >compile_commands.json (last: 0) | compiledb -n make")
     os.remove(t.path("fakebin/compiledb"))
+    # (The task runs in the login shell, whose own PATH may put a real
+    # compiledb or Bear ahead of these.)
+    e = dict(t.env, PATH=fake + os.pathsep + t.env["PATH"])
+    shell = t.env.get("SHELL") or "/bin/sh"
+    found = subprocess.run([shell, "-lc", "command -v compiledb || command -v bear"], env=e, capture_output=True, text=True).stdout.strip()
+    if found:
+        t.skip("this machine's login shell finds its own %s" % found)
     t.write("fakebin/bear", '#!/bin/sh\necho "bear $*" > bear-ran.txt\n', mode=0o755)
     got = run(t, mk, "buildrun:compile_commands.json;buildwait;builddump", env={"PATH": fake + os.pathsep + t.env["PATH"]})
     t.check("and Bear watching a build of everything where compiledb is not", "%s | %s" % (got, read(mk + "/bear-ran.txt").strip()),
@@ -890,14 +897,16 @@ def test_a_files_assembly(t):
     # C++'s names demangled, unless asked for as the compiler wrote them;
     # the compiler's options of one's own (-DSTEP given where the database has none).
     t.write("asm/plain/twice.cpp", "namespace ns { int twice(int x) { return 2 * x; } }\n")
-    t.check("C++'s names demangled", run(t, a + "/plain", "open:%s/plain/twice.cpp;command:Show the assembly beside the file;asmdump:grep:twice" % a).strip().rstrip(":"), 'ns::twice(int)')
+    t.check("C++'s names demangled", run(t, a + "/plain", "open:%s/plain/twice.cpp;command:Show the assembly beside the file;asmdump:grep:twice" % a).split(";")[0].strip().rstrip(":"), 'ns::twice(int)')
     got = run(t, a + "/plain", "open:%s/plain/twice.cpp;command:Show the assembly beside the file;asmdump;command:Show the assembly's names mangled or demangled;asmdump:grep:twice" % a)
-    t.check("and as the compiler wrote them, asked", got.strip().lstrip("_").rstrip(":"), 'Z2ns5twiceEi' if got.strip().startswith("_") else got)
+    label = got.split(";")[0].strip()
+    t.check("and as the compiler wrote them, asked", label.lstrip("_").rstrip(":"), 'ZN2ns5twiceEi' if label.startswith("_") else got)
     t.write("asm/nostep/sum.c", SUM_C)
     got = run(t, a + "/nostep", "open:%s/nostep/sum.c;command:Show the assembly beside the file;asmdump;command:Change the compiler's options for the assembly…;text:-DSTEP=2 -O1;key:Return;key:Down;key:Down;key:Down;asmdump" % a, n=2)
     no, yes = got.split("|", 1)
     t.check("no STEP: the compiler's error; -DSTEP=2 given it: made", "%s | %s" % ("error" if "error" in no else no, lines_of(yes, 4)), 'error | lines')
     # The file preprocessed: its line markers taken out, linked to the file line by line.
+    t.write("asm/sum.c", SUM_C)  # (a line was put in it above)
     t.check("preprocessed: the loop's line is the tab's line of it", run(t, a, "open:%s/sum.c;command:Show the file preprocessed beside it;key:Down;key:Down;key:Down;asmdump;asmdump:grep:for (" % a, n=2),
             "4: 4|    for (int i = 0; i < n; ++i) s += a[i];")
 
