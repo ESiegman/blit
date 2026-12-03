@@ -223,6 +223,7 @@ struct Doc {
     std::shared_ptr<TermView> term;  // a terminal's tab: drawn over it too (appterm.cpp)
     std::shared_ptr<MdView> md;      // a Markdown preview's tab: drawn over it too (appmarkdown.cpp)
     std::shared_ptr<struct DocsTab> docs;  // the Docs tab's: its pages (appdocs.cpp)
+    std::shared_ptr<struct CiTab> ci;      // a CI run's tab: its jobs, by line (appci.cpp)
     std::shared_ptr<AsmTab> asmv;    // a file's assembly's tab (appasm.cpp)
     std::shared_ptr<NotebookTab> nb;  // a notebook's: what it was, its outputs (appnotebook.cpp)
     std::shared_ptr<SettingsView> settings;  // the settings screen's: its settings, a line each (appsettings.cpp)
@@ -820,6 +821,14 @@ private:
     std::string git_root() const;
     std::string git_folder() const;
     void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done);
+    // CI runs (appci.cpp): listed, a run's jobs, a job's log read as a build's output.
+    void ci_runs();
+    void ci_run(i64 run, const std::string& title);
+    bool ci_key(const SDL_KeyboardEvent& k);
+    void ci_log(i64 run, i64 job, const std::string& title);
+    void ci_rerun(bool cancel);
+    std::map<i64, u64> ci_tabs_;            // (each run's tab, by its id)
+    std::map<std::string, u64> ci_logs_;    // (each job's log's tab, by its title)
     void pr_list();
     void pr_menu(i64 n);
     void pr_checkout(i64 n);

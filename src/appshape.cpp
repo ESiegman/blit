@@ -74,7 +74,7 @@ void App::shape_marks(FrameDesc& fd) {
     const Editor& ed = pane_->doc->ed;
     GridSpec& grid = fd.views[focus_view_].grid;
     shape_decos_.assign(grid.decos.begin(), grid.decos.end());
-    for (const auto [o, e] : {std::pair{a, a_end}, std::pair{b, b_end}}) {
+    for (const auto& [o, e] : {std::pair{a, a_end}, std::pair{b, b_end}}) {
         const u64 line = ed.buf.line_of(o);
         if (line < grid.top_line || line >= grid.top_line + grid.rows) continue;
         const u32 c0 = ed.col_between(ed.buf.line_start(line), o);

@@ -380,15 +380,15 @@ void App::man_open(const std::string& spec) {
     }
     const std::string script = man_script(name, section, cols);
     job->th = std::jthread([job, script, host](std::stop_token) {
-        EngineSpec spec;
-        spec.host = host;
-        spec.argv = {"/bin/sh", "-c", script};
-        spec.timeout_ms = 30'000;
+        EngineSpec es;
+        es.host = host;
+        es.argv = {"/bin/sh", "-c", script};
+        es.timeout_ms = 30'000;
         std::string out, err;
         std::mutex m;
         EngineExit ex;
         auto e = Engine::run(
-            std::move(spec),
+            std::move(es),
             [&](std::string_view line, Engine::Stream st) {
                 std::lock_guard l(m);
                 (st == Engine::kErr ? err : out).append(line).push_back('\n');

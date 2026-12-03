@@ -54,36 +54,36 @@ const std::vector<LspServer>& builtin_lsp_servers() {
         // beside its name.)
         // (CUDA too, by the name VS Code gives it.)
         {"clangd", {"clangd", "--background-index", "-j=4"}, {"c", "cpp", "cuda"},
-         {"compile_commands.json", "compile_flags.txt", ".clangd", ".git"}, "", "", true, {{"cuda", "cuda-cpp"}}, {}},
+         {"compile_commands.json", "compile_flags.txt", ".clangd", ".git"}, "", "", true, {{"cuda", "cuda-cpp"}}, {}, {}},
         {"pyright", {"pyright-langserver", "--stdio"}, {"python"},
-         {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "pyrightconfig.json", ".git"}, "", "", true, {}, {}},
+         {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "pyrightconfig.json", ".git"}, "", "", true, {}, {}, {}},
         {"basedpyright", {"basedpyright-langserver", "--stdio"}, {"python"},
-         {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "pyrightconfig.json", ".git"}, "", "", true, {}, {}},
-        {"pylsp", {"pylsp"}, {"python"}, {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", ".git"}, "", "", true, {}, {}},
+         {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "pyrightconfig.json", ".git"}, "", "", true, {}, {}, {}},
+        {"pylsp", {"pylsp"}, {"python"}, {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", ".git"}, "", "", true, {}, {}, {}},
         // Ruff beside whichever of those is there: its problems, its
         // formatting and its fixes (alone, everything it does).
-        {"ruff", {"ruff", "server"}, {"python"}, {"pyproject.toml", "ruff.toml", ".ruff.toml", ".git"}, "", "", true, {}, {"diagnostics", "formatting", "actions"}},
+        {"ruff", {"ruff", "server"}, {"python"}, {"pyproject.toml", "ruff.toml", ".ruff.toml", ".git"}, "", "", true, {}, {"diagnostics", "formatting", "actions"}, {}},
         // For those projects' other files (init.lua too).
-        {"neocmakelsp", {"neocmakelsp", "stdio"}, {"cmake"}, {".git"}, "", "", true, {}, {}},
-        {"cmake-language-server", {"cmake-language-server"}, {"cmake"}, {".git"}, "", "", true, {}, {}},
-        {"vscode-json-language-server", {"vscode-json-language-server", "--stdio"}, {"json"}, {".git"}, "", "", true, {}, {}},
-        {"taplo", {"taplo", "lsp", "stdio"}, {"toml"}, {".git"}, "", "", true, {}, {}},
-        {"yaml-language-server", {"yaml-language-server", "--stdio"}, {"yaml"}, {".git"}, "", "", true, {}, {}},
-        {"marksman", {"marksman", "server"}, {"markdown"}, {".marksman.toml", ".git"}, "", "", true, {}, {}},
-        {"bash-language-server", {"bash-language-server", "start"}, {"bash"}, {".git"}, "", "", true, {}, {}},
-        {"lua-language-server", {"lua-language-server"}, {"lua"}, {".luarc.json", ".luarc.jsonc", ".git"}, "", "", true, {}, {}},
+        {"neocmakelsp", {"neocmakelsp", "stdio"}, {"cmake"}, {".git"}, "", "", true, {}, {}, {}},
+        {"cmake-language-server", {"cmake-language-server"}, {"cmake"}, {".git"}, "", "", true, {}, {}, {}},
+        {"vscode-json-language-server", {"vscode-json-language-server", "--stdio"}, {"json"}, {".git"}, "", "", true, {}, {}, {}},
+        {"taplo", {"taplo", "lsp", "stdio"}, {"toml"}, {".git"}, "", "", true, {}, {}, {}},
+        {"yaml-language-server", {"yaml-language-server", "--stdio"}, {"yaml"}, {".git"}, "", "", true, {}, {}, {}},
+        {"marksman", {"marksman", "server"}, {"markdown"}, {".marksman.toml", ".git"}, "", "", true, {}, {}, {}},
+        {"bash-language-server", {"bash-language-server", "start"}, {"bash"}, {".git"}, "", "", true, {}, {}, {}},
+        {"lua-language-server", {"lua-language-server"}, {"lua"}, {".luarc.json", ".luarc.jsonc", ".git"}, "", "", true, {}, {}, {}},
         // Hardware: slang-server, with verible beside it for its lint,
         // formatting and fixes (alone, everything it does).
-        {"slang-server", {"slang-server"}, {"systemverilog", "verilog"}, {".slang", ".git"}, "", "", true, {}, {}},
-        {"verible", {"verible-verilog-ls"}, {"systemverilog", "verilog"}, {"verible.filelist", ".git"}, "", "", true, {}, {"diagnostics", "formatting", "actions"}},
+        {"slang-server", {"slang-server"}, {"systemverilog", "verilog"}, {".slang", ".git"}, "", "", true, {}, {}, {}},
+        {"verible", {"verible-verilog-ls"}, {"systemverilog", "verilog"}, {"verible.filelist", ".git"}, "", "", true, {}, {"diagnostics", "formatting", "actions"}, {}},
         // Shaders: for GLSL and WGSL their own servers first, then the one for three.
-        {"glsl_analyzer", {"glsl_analyzer"}, {"glsl"}, {".git"}, "", "", true, {}, {}},
-        {"wgsl-analyzer", {"wgsl-analyzer"}, {"wgsl"}, {".git"}, "", "", true, {}, {}},
+        {"glsl_analyzer", {"glsl_analyzer"}, {"glsl"}, {".git"}, "", "", true, {}, {}, {}},
+        {"wgsl-analyzer", {"wgsl-analyzer"}, {"wgsl"}, {".git"}, "", "", true, {}, {}, {}},
         {"shader-language-server", {"shader-language-server", "--stdio", "--glsl", "--hlsl", "--wgsl"}, {"glsl", "hlsl", "wgsl"}, {".git"}, "", "",
-         true, {}, {}},
-        {"slangd", {"slangd"}, {"slang"}, {"slangdconfig.json", ".git"}, "", "", true, {}, {}},
+         true, {}, {}, {}},
+        {"slangd", {"slangd"}, {"slang"}, {"slangdconfig.json", ".git"}, "", "", true, {}, {}, {}},
         // Firmware.
-        {"dts-lsp", {"dts-lsp"}, {"devicetree"}, {".git"}, "", "", true, {}, {}},
+        {"dts-lsp", {"dts-lsp"}, {"devicetree"}, {".git"}, "", "", true, {}, {}, {}},
     };
     return list;
 }

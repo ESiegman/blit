@@ -935,6 +935,20 @@ or a review's verdict); the one chosen offers:
 What posts to GitHub (an answer, a review) is asked about first. Each runs
 in the background; what goes wrong is what `gh` said.
 
+**CI runs** go through `gh` too. "Show the CI runs" lists the repository's
+latest, the newest first: ✓ passed, ✗ failed, ⊘ cancelled or skipped, ●
+running, ○ waiting, with the workflow and its number, the commit's title,
+the branch, what started it and when. The one chosen opens a tab of its
+jobs and their steps, each marked, the cursor on the first failed job.
+Enter on a job (or one of its steps) opens its log in a tab of its own,
+each step's name before its lines, and reads it as a build's output is
+read: the runner's checkout (`/home/runner/work/REPO/REPO/`, macOS's
+`/Users/runner/work/…`, Windows's `D:\a\REPO\REPO\`) is taken as the
+repository here, so that a compiler's error on CI is a row of the Problems
+tab, under "CI:" and the job, that F8 goes to in the file here; the cursor
+starts on the first such line. With a run's tab in front, "Run the CI
+run's failed jobs again" and "Cancel the CI run" do that, each asked first.
+
 **Diffs** open in a tab of their own, coloured, to read and copy from, with
 the cursor on the first hunk. A file's diff is staged from there a hunk or
 a line at a time: in the diff of its changes, Enter (or `s`) stages the hunk

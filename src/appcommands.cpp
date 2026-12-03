@@ -335,6 +335,9 @@ void App::commands_create() {
     own("Add the signal at the cursor to the waves", {}, [this] { hdl_wave_add_here(); });
     own("Show the drivers and loads of the signal at the cursor", {}, [this] { hdl_drivers_here(); });
     own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
+    own("Show the CI runs", {}, [this] { ci_runs(); });
+    own("Run the CI run's failed jobs again", {}, [this] { ci_rerun(false); });
+    own("Cancel the CI run", {}, [this] { ci_rerun(true); });
     own("Open a man page\xE2\x80\xA6", {}, [this] {
         find_choose(kFindInput, "Man page", {}, [this](const std::string& name) { man_open(name); });
     });

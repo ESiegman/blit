@@ -14,5 +14,18 @@ case "$1 $2" in
         printf '{}\n' ;;
     "api repos/{owner}/{repo}/pulls/12/comments")
         printf '%s\n' '[{"id":101,"path":"poem.txt","line":2,"body":"Why shout?\nIt is loud.","user":{"login":"ada"}},{"id":102,"in_reply_to_id":101,"path":"poem.txt","line":2,"body":"For effect.","user":{"login":"bo"}},{"id":103,"path":"poem.txt","line":4,"side":"RIGHT","body":"Nice.","user":{"login":"ada"}},{"id":104,"path":"poem.txt","line":3,"side":"LEFT","body":"Keep it.","user":{"login":"cy"}}]' ;;
+    "run list")
+        printf '%s\n' '[{"databaseId":7001,"number":12,"status":"completed","conclusion":"failure","workflowName":"tests","displayTitle":"Louder poem","headBranch":"main","event":"push","createdAt":"2026-11-30T10:00:00Z"},{"databaseId":7000,"number":11,"status":"completed","conclusion":"success","workflowName":"tests","displayTitle":"Quieter poem","headBranch":"main","event":"push","createdAt":"2026-11-29T10:00:00Z"}]' ;;
+    "run view")
+        case "$*" in
+            *--log*)  # (a job's log, as gh writes it: JOB, STEP, time, text; the runner's checkout's paths)
+                printf 'build\tSet up job\t2026-11-30T10:00:01.0000000Z Current runner version\n'
+                printf 'build\tBuild\t2026-11-30T10:00:02.0000000Z [1/2] Building CXX object poem.o\n'
+                printf 'build\tBuild\t2026-11-30T10:00:03.0000000Z /home/runner/work/ada/ada/poem.txt:2:1: error: the poem is too loud\n'
+                printf 'build\tBuild\t2026-11-30T10:00:04.0000000Z ninja: build stopped: subcommand failed.\n' ;;
+            *)
+                printf '%s\n' '{"displayTitle":"Louder poem","status":"completed","conclusion":"failure","headBranch":"main","headSha":"0123456789abcdef","event":"push","jobs":[{"databaseId":8001,"name":"build","status":"completed","conclusion":"failure","steps":[{"name":"Set up job","status":"completed","conclusion":"success","number":1},{"name":"Build","status":"completed","conclusion":"failure","number":2}]},{"databaseId":8002,"name":"lint","status":"completed","conclusion":"success","steps":[{"name":"Lint","status":"completed","conclusion":"success","number":1}]}]}' ;;
+        esac ;;
+    "run rerun"|"run cancel") ;;
     *) echo "fake gh: no answer for: $*" >&2; exit 1 ;;
 esac

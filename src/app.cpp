@@ -2187,6 +2187,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (!boxed) {
         if (prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
         if (docs_key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
+        if (ci_key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
         if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
         if (schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
         if (image_key(k)) return;  // an image file's (appimage.cpp)

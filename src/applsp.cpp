@@ -3425,10 +3425,10 @@ void App::lsp_run_command() {
         find_choose(kFindInput, "Arguments of " + name + " (JSON: a list, or values with commas)", {}, [this, name, server](const std::string& typed) {
             std::string args = typed;
             while (!args.empty() && args.back() == ' ') args.pop_back();
-            json::Doc d, list;
+            json::Doc d, several;
             if (args.empty()) args = "[]";
             else if (d.parse(args) && d.root().is_array()) {}  // (a list: the arguments)
-            else if (list.parse("[" + args + "]")) args = "[" + args + "]";  // (one value, or several with commas)
+            else if (several.parse("[" + args + "]")) args = "[" + args + "]";  // (one value, or several with commas)
             else return notify("Not JSON: " + typed, 1);
             std::string cmd = R"({"command":)";
             json::quote(cmd, name);

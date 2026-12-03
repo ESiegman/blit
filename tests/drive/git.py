@@ -754,6 +754,32 @@ def test_pull_requests(t):
     check(t, "gh not installed: said", out[-1] if out else "", "blit: gh is not installed on %s" % t.machine)
 
 
+def test_ci_runs(t):
+    # CI runs, through the stand-in for gh: listed; one's jobs and steps in
+    # a tab; Enter on the failed job, its log in a tab, read as a build's
+    # output, its paths on the runner (/home/runner/work/ada/ada/) taken as
+    # the repository's here, so its error is a problem in poem.txt here;
+    # run again, asked first.
+    setup(t)
+    fresh(t)
+    log = t.path("gh.log")
+    t.env.update({"BLIT_GH": os.path.join(t.here, "fake-gh.sh"), "GH_LOG": log})
+    t.write("gh.log", "")
+    poem = t.path("ada/poem.txt")
+    runs = "frame;gitwait;command:Show the CI runs;luawait;frame"
+    got = run(t, poem, runs + ";finddump")
+    check(t, "the runs, the newest first", re.sub(r", [0-9]+ [a-z]+ ago", ", AGO", got), "pick [] 2 : >\u2717 tests #12  Louder poem  \u00b7 main, push, AGO \u2713 tests #11  Quieter poem  \u00b7 main, push, AGO")
+    got = lines(t, runs + ";key:Return;luawait;frame;statusdump;lsptext", poem)
+    check(t, "one's jobs and steps", got[-1] if got else "", "\u2717 tests #12  Louder poem / main, push, 0123456789 /  / \u2717 build /     \u2713 Set up job /     \u2717 Build / \u2713 lint /     \u2713 Lint")
+    t.check("the cursor on the failed job", "Ln 4, Col 1" in (got[-2] if len(got) > 1 else ""), True)
+    got = " ;; ".join(lines(t, runs + ";key:Return;luawait;frame;key:Return;luawait;frame;tabsdump;problemsdump", poem))
+    t.check("Enter: the job's log, its error a problem in the file here", "CI log: tests #12 build" in got and "poem.txt | >E 2:1 the poem is too loud" in got, True)
+    check(t, "(gh asked for the job's log)", "\n".join(l for l in read(log).split("\n") if "--log" in l).split("\n")[-1], "run view 7001 --job 8001 --log")
+    t.write("gh.log", "")
+    check(t, "its failed jobs run again, asked first", run(t, poem, runs + ";key:Return;luawait;frame;command:Run the CI run's failed jobs again;luawait;asked"), "Run the failed jobs of tests #12 again?")
+    check(t, "(gh told to)", "\n".join(l for l in read(log).split("\n") if l.startswith("run rerun")), "run rerun 7001 --failed")
+
+
 def test_git_not_installed_there(t):
     # git not installed on the machine the folder is on (tests/fake-ssh.sh
     # stands in for ssh, and the login shell there keeps the PATH it is

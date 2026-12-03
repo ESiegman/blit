@@ -260,7 +260,7 @@ bool App::hdl_far(const std::string& root, std::function<void()> then, bool agai
                 mark(fl.files), mark(fl.incdirs), mark(fl.libdirs), mark(fl.libfiles), mark(fl.lists);
                 for (FileListProblem& pr : fl.problems) {
                     pr.list = prefix + pr.list;
-                    if (const size_t at = pr.message.find(": /"); at != std::string::npos) pr.message.insert(at + 2, prefix);  // ("no such file: ssh://host/...")
+                    if (const size_t colon = pr.message.find(": /"); colon != std::string::npos) pr.message.insert(colon + 2, prefix);  // ("no such file: ssh://host/...")
                 }
                 f.list = prefix + list;
                 f.fl = std::make_shared<const FileList>(std::move(fl));
