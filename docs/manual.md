@@ -257,6 +257,7 @@ Cmd](#keys-without-cmd). The "elsewhere" column is without modes.
 | Command search: every command, by its name or its keys; in it, look up the keys pressed next | Cmd+Shift+P; Option+K | Ctrl+Shift+P; Alt+K |
 | Search everywhere: files, the project's symbols, commands and settings | Cmd+K | Ctrl+K |
 | Go to file / Search in files (from one to the other, keeping what is typed) | Cmd+P / Cmd+Shift+F | Ctrl+P / Ctrl+Shift+F |
+| Pin the file in front (or unpin it) / go to pinned file 1 to 4 | Option+0 / Option+1 ... Option+4 | Alt+0 / Alt+1 ... Alt+4 |
 | Find in this file; the next / previous match | Cmd+F; Cmd+G / Cmd+Shift+G | Ctrl+F (or Alt+F); F3 / Shift+F3 |
 | Replace in this file / in files (in Find or Search in files, the field Replace with) | Cmd+Option+F / Cmd+Shift+H | Ctrl+Alt+F / Ctrl+Shift+H |
 | The next / previous hit of Search in files (or of the references found, after them) | F4 / Shift+F4 | F4 / Shift+F4 |
@@ -294,7 +295,7 @@ The [side panel](#side-panel):
 |---|---|---|
 | Show or hide it | Cmd+B | Ctrl+B (or Alt+B) |
 | Keyboard to the file tree, and back | Cmd+Shift+E (Esc goes back) | Ctrl+Shift+E |
-| In the tree | Up/Down, Page Up/Down, Home/End; Right opens a folder, Left closes it; Enter opens | same |
+| In the tree | Up/Down, Page Up/Down, Home/End; Right opens a folder, Left closes it; Enter opens; a name's first letters pick it | same |
 | New file / new folder | Cmd+N / Cmd+Shift+N | Ctrl+N / Ctrl+Shift+N |
 | Rename | F2 | F2 |
 | Move to Trash (all those chosen) | Delete or Cmd+Backspace | Delete |
@@ -1054,8 +1055,8 @@ blit.opt.git.enabled = false   -- no git at all
 ![Cmd+P narrowing the files as letters are typed](media/find.gif)
 
 **Cmd+P**, Go to file, finds a file by name. With nothing typed it lists
-the files open (Open, the one in front last) and those opened lately
-(Recent). Type some of its letters, in order but not necessarily together (`appcp` finds `app.cpp`, `rcpp` finds `render.cpp`):
+the files pinned (Pinned, below), the files open (Open, the one used last
+first and the one in front last) and those opened lately (Recent). Type some of its letters, in order but not necessarily together (`appcp` finds `app.cpp`, `rcpp` finds `render.cpp`):
 the list narrows as you type and the best match is first. Letters that
 follow one another, and letters at the start of a word (after a slash, a
 dot, an underscore, a capital after a small letter) count for more than
@@ -1063,10 +1064,27 @@ letters scattered about; a match in the file's own name counts for more
 than one that needs its folders. Several words may be typed, separated by
 spaces, and every one has to match (`src grid`). Small letters match
 either case; a capital matches only itself. Among matches as good as each
-other, files open or opened lately come first. `name:120` (or `name:120:5`)
+other, files open or opened lately come first, and a file you have used
+often and lately (frecency, kept with the folder's session) ranks above
+one that matches as well but has not been. `name:120` (or `name:120:5`)
 opens the file at that line (and column); `:120` alone goes to line 120 of
 the file in front. Enter opens the file chosen, Cmd+Enter opens it in the
 split to the right (making one if there is none).
+
+The box is up to 60% of the window wide. Go to file, Search in files and
+Search everywhere show the file chosen in a preview, in its colours where
+its language has a grammar, with the line found lit: beside the list when
+the box is 100 columns wide or more, else under it when there is room. A
+binary file, or one on another machine, is named and not shown.
+`search.preview = false` leaves the preview out. The command search
+lists the commands run lately first, before the rest, with nothing typed;
+with something typed, among matches as good as each other.
+
+**Pinned files.** **Option+0** (Alt+0 elsewhere) pins the file in front,
+or unpins it, and **Option+1** to **Option+4** go to the files pinned, in
+the order they were pinned (with Vim's modes on, `g1` to `g4` too). Up to
+four are pinned in each project folder, kept with its session, and Go to
+file lists them first with nothing typed, each with its key.
 
 **Cmd+K**, Search everywhere, finds four kinds of thing at once, each
 under its heading: files (as Go to file finds them, the best eight), the
@@ -1174,6 +1192,7 @@ take its first row, "Use this folder".
 blit.opt.search.ignore = { "*.log", "/dist/" }  -- more to leave out, as in a .gitignore
 blit.opt.search.gitignore = true                -- false: .gitignore files are not heeded
 blit.opt.search.hidden = true                   -- false: names that start with a dot are left out
+blit.opt.search.preview = true                  -- false: no preview of the file chosen
 ```
 
 ## Scrolling
@@ -1832,6 +1851,19 @@ name at the top of the tree, or use the right-click menu, to choose another.
 Deleting moves to the system's Trash (macOS and Linux), so it can be undone
 from there. `.git` and `.DS_Store` are not shown.
 
+The tree marks what changed: Git's letter at the right of each file it
+has news of (`U` untracked, `A` added, `M` changed, `R` renamed, `D`
+removed, `!` a conflict), how many errors (`2e`) or else warnings (`3w`)
+the language servers and the last build report in it, and a dot on each
+folder with any of those under it, in the colour of the worst. What
+`.gitignore` leaves out is dimmed. The folders down to the file in front
+open as it changes, and the tree scrolls to show it, without moving the
+row picked (`panel.reveal = false` leaves the tree as it is). With the
+tree in front, typing a name's first letters picks the next row that
+starts so (either case); letters typed within a second of each other make
+one name, and the same letter again goes on to the next row it starts.
+While a name is being typed, `j`, `k` and `g` are letters of it.
+
 Cmd+click (Ctrl+click off a Mac) chooses one row more, or one fewer;
 Shift+click chooses the rows from the selected one to it. Esc lets them
 go. Move to Trash and dragging act on all of them.
@@ -1882,6 +1914,7 @@ with any other font blit draws a small set of its own.
 ```lua
 blit.opt.panel.open = true   -- show it when blit starts
 blit.opt.panel.width = 32    -- in characters
+blit.opt.panel.reveal = true -- open the tree's folders down to the file in front
 ```
 
 ## Language servers

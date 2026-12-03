@@ -39,6 +39,7 @@ struct GitStatus {
     bool merging = false;  // a merge is under way (it stopped for conflicts)
     bool rebasing = false, picking = false;  // and a rebase, or a cherry-pick
     std::vector<GitEntry> entries;
+    std::vector<std::string> ignored;  // what .gitignore leaves out (a folder with its slash, all of it), from the top; the file tree dims it
 };
 
 struct GitBranch {

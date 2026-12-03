@@ -2591,6 +2591,7 @@ bool App::loop_once(int block_ms) {
         nb_tick();     // (a running cell's outputs since the model was last given them)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
     }
+    use_note();      // (a file come to the front since: counted for Go to file's ranking)
     install_sync();  // (a program found missing since: offered)
     if (script_) script_tick();  // timers, events, keys of a mapping that waited long enough
     if (animating_ || fx_moving_) {
