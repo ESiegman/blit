@@ -12,6 +12,7 @@ SQL with `:`, nothing written; here and on another machine.
 """
 
 import os
+import re
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
@@ -244,3 +245,45 @@ def test_plot_database(t):
     p = make_db(t.path("people.db"))
     got = run(t, "tablewait;key:shift+semicolon;text:select city, count(*) n from people group by city order by n desc, city;key:Return;tablewait;key:ctrl+v;key:l;key:shift+G;key:p;frame;tablewait;tabledump:plot", p)
     t.check("an answer in SQL, plotted", plot(got), "plot bars | x city -0.5..2.5 names Rome Oslo Paris | y n 0..2.5 | points 3 marks 3 | cursor row 3 · city Paris · n 1")
+
+
+def gbench(times):
+    """Google Benchmark's JSON: BM_fast's and BM_slow's repetitions (ns)."""
+    import json as j
+    bms = []
+    for name, ts in times.items():
+        for t_ in ts:
+            bms.append({"name": name, "run_name": name, "run_type": "iteration", "repetitions": len(ts), "iterations": 1000, "real_time": t_, "cpu_time": t_, "time_unit": "ns"})
+    return j.dumps({"context": {"date": "2026-12-03", "num_cpus": 8}, "benchmarks": bms})
+
+
+def test_benchmarks(t):
+    # Benchmark results: a run kept beside the project with the power state
+    # (.blit/bench/), two compared in the table view: each benchmark's base,
+    # new and change, faster or slower only beyond the noise (a U test with
+    # each run's time); hyperfine's, and blit's bench tool's sides.
+    t.init(INIT)
+    import json as j
+    t.write("p/base.json", gbench({"BM_fast": [100, 101, 99, 100, 102], "BM_same": [50, 52, 48, 51, 49], "BM_gone": [10, 10, 10]}))
+    t.write("p/new.json", gbench({"BM_fast": [80, 81, 79, 80, 82], "BM_same": [51, 49, 50, 52, 48], "BM_new": [5, 5, 5]}))
+    p = t.path("p")
+    out = t.once("workdir:%s;open:%s/new.json;frame;command:Keep the benchmark results\u2026;frame;messagewait:Kept as" % (p, p), p + "/new.json", size="1400x700")
+    kept = sorted(os.listdir(t.path("p/.blit/bench"))) if os.path.isdir(t.path("p/.blit/bench")) else []
+    t.check("kept: the results and what they were made in", [re.sub(r"^[0-9-]{17}", "WHEN", k) for k in kept], ["WHEN.json", "WHEN.meta"])
+    meta = open(t.path("p/.blit/bench", kept[1])).read() if len(kept) > 1 else ""
+    t.check("its power state, said", "power " in meta and "power unknown" not in meta if t.mac else "power " in meta, True)
+    got = run(t, "workdir:%s;command:Compare benchmark results\u2026;frame;key:Down;key:Return;frame;text:%s/base.json;key:Return;frame;key:Up;key:Up;key:Up;key:Return;frame;text:%s/new.json;key:Return;tablewait;frame;tabledump;tabsdump" % (p, p, p), p + "/new.json")
+    t.check("the comparison: faster beyond the noise, the same within it, each side's own", got.split(" ;; ")[0],
+            "compare-1.csv 4 rows 7 cols ',' | cursor 1,1 | cols benchmarkT base. new. unitT change %. verdictT byT | rows 1:BM_fast,100.4,80.4,ns,-19.9,faster,U p=0.012 2:BM_same,50,50,ns,+0.0,same,U p=1.000 3:BM_gone,10,,ns,,,only in the base 4:BM_new,,5,ns,,,only in the new")
+    t.check("its tab: the two, how many changed", got.split(" ;; ")[-1], "new.json | Bench: base.json \u2192 new.json (1 faster, 0 slower)")
+    hf = {"results": [{"command": "sleep 0.1", "mean": 0.1, "stddev": 0.001, "times": [0.1, 0.101, 0.099]}]}
+    t.write("p/h1.json", j.dumps(hf))
+    hf["results"][0].update(mean=0.2, times=[0.2, 0.201, 0.199])
+    t.write("p/h2.json", j.dumps(hf))
+    got = run(t, "workdir:%s;command:Compare benchmark results\u2026;frame;key:Up;key:Return;frame;text:%s/h1.json;key:Return;frame;key:Up;key:Return;frame;text:%s/h2.json;key:Return;tablewait;frame;tabledump" % (p, p, p), p + "/new.json")
+    t.check("hyperfine's (seconds; three runs, too few for the U test: a band from their spread)", got.split(" | rows ")[-1], "1:sleep 0.1,0.1,0.2,s,+100.0,slower,band 1.6%")
+    t.write("p/r.jsonl", "\n".join(j.dumps(x) for x in [
+        {"side": "before", "case": "scroll", "frame_cpu_us": {"mean": 70.0, "p50": 53}},
+        {"side": "after", "case": "scroll", "frame_cpu_us": {"mean": 50.0, "p50": 40}}]) + "\n")
+    got = run(t, "workdir:%s;command:Compare benchmark results\u2026;frame;key:Up;key:Return;frame;text:%s/r.jsonl;key:Return;tablewait;frame;tabledump" % (p, p), p + "/new.json")
+    t.check("blit's bench tool's file: its sides, before against after (no spread: a 2% band)", got.split(" | rows ")[-1], "1:scroll: frame_cpu,70,50,us,-28.6,faster,band 2.0%")

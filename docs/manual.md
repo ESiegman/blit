@@ -5219,6 +5219,30 @@ is drawn on a thread of its own, in the Markdown preview's colours and
 the editor's font. A long line is thinned to the points that change its
 shape at the plot's width.
 
+### Benchmark results
+
+**Keep the benchmark results…** keeps a run's results (the file in front,
+else one asked for) beside the project, in `.blit/bench/`, named by when,
+the commit and whether the tree was dirty, with the machine's power state
+then beside it: on a Mac whether it ran on battery and in Low Power Mode
+(`pmset`), on Linux the CPU's governor, the platform profile and whether
+it was on AC. blit reads Google Benchmark's JSON (`--benchmark_out`, each
+repetition a run of its own), hyperfine's `--export-json`,
+pytest-benchmark's `--benchmark-json` and blit's own bench tool's JSONL
+(`bench/run.sh`: each case's timings' means; its "before" and "after"
+sides are two runs).
+
+**Compare benchmark results…** asks for the base and the new run (the
+kept ones, the newest first, or a file; a file of blit's bench tool with
+two sides is compared with itself, before against after) and shows each
+benchmark in the table view: its base and new means, the unit, the change
+in percent, and a verdict, faster or slower only beyond the noise, else
+the same. With at least five runs a side it is a Mann-Whitney U test (p
+under 0.05, as Google Benchmark's `compare.py`); else a band of twice
+their spread (at least 1%), or 2% where no spread is known; the last
+column says which. The tab's name says how many got faster and slower,
+and when the two runs were made in different power states, which.
+
 ### Databases
 
 A SQLite database (`.db`, `.db3`, `.sqlite`, `.sqlite3`) opens in the same

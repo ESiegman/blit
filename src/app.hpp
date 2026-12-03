@@ -1475,6 +1475,13 @@ private:
     bool nb_new(Doc& d);
     bool nb_run_cell();
     void nb_value_at_cursor();
+    // Benchmark results (appbenchres.cpp): kept with the power state, two compared.
+    std::string bench_power();
+    void bench_keep();
+    void bench_keep_text(const std::string& from, const std::string& text);
+    void bench_compare_pick();
+    void bench_compare_files(const std::string& base, const std::string& now);
+    u32 bench_compares_ = 0;
     void nb_value_shown(Doc& d, const std::string& json_line);
     bool nb_key(const SDL_KeyboardEvent& k);
     void nb_marks(FrameDesc& fd);

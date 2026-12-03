@@ -397,6 +397,8 @@ void App::commands_create() {
     own("Stop the board's RTT server", {}, [this] { rtt_stop(); });
     own("Run the cell (# %%)", {}, [this] { if (!nb_run_cell()) notify("The file has no # %% cells"); });
     own("Show the value at the cursor", {}, [this] { nb_value_at_cursor(); });
+    own("Keep the benchmark results\xE2\x80\xA6", {}, [this] { bench_keep(); });
+    own("Compare benchmark results\xE2\x80\xA6", {}, [this] { bench_compare_pick(); });
     own("Run all the cells", {}, [this] { nb_run_all(); });
     own("Interrupt the kernel", {}, [this] { nb_interrupt(); });
     own("Restart the kernel", {}, [this] { nb_restart(); });
