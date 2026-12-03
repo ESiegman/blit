@@ -6,6 +6,7 @@ JSON diagnostics, a log).
 """
 
 import os
+import re
 import shutil
 import subprocess
 
@@ -358,3 +359,62 @@ def test_read_from_a_file(t):
             got,
             "W ~/read/src/leak.c:6:16 [unix.Malloc] Potential leak of memory pointed to by 'p' < ~/read/src/leak.c:4:14 Memory is allocated < ~/read/src/leak.c:5:9 Assuming 'k' is > 2 < ~/read/src/leak.c:5:5 Taking true branch | W ~/read/src/leak.c:17:14 [core.DivideZero] Division by zero < ~/read/src/leak.c:14:5 'z' initialized to 0 < ~/read/src/leak.c:15:9 Assuming 'k' is 0 < ~/read/src/leak.c:15:5 Taking false branch",
         )
+
+
+REMARKS = """--- !Missed
+Pass:            inline
+Name:            NoDefinition
+DebugLoc:        { File: src/a.cpp, Line: 5, Column: 10 }
+Function:        _Z3foov
+Args:
+  - Callee:          _Z3barv
+  - String:          ' will not be inlined into '
+  - Caller:          _Z3foov
+    DebugLoc:        { File: src/a.cpp, Line: 4, Column: 0 }
+  - String:          ' because its definition is unavailable'
+...
+--- !Passed
+Pass:            loop-vectorize
+Name:            Vectorized
+DebugLoc:        { File: src/a.cpp, Line: 9, Column: 3 }
+Function:        _Z4sumsPfi
+Args:
+  - String:          'vectorized loop (vectorization width: '
+  - VectorizationFactor: '4'
+  - String:          ', interleaved count: '
+  - InterleaveCount: '2'
+  - String:          ')'
+...
+"""
+
+DEVICE_REMARKS = """--- !Missed
+Pass:            loop-unroll
+Name:            FullUnrollAsDirectedTooLarge
+DebugLoc:        { File: src/a.cpp, Line: 12, Column: 5 }
+Function:        _Z6kernelPf
+Args:
+  - String:          'unable to fully unroll loop as directed by unroll pragma because unrolled size is too large'
+...
+"""
+
+
+def test_optimisation_remarks(t):
+    # Clang's -fsave-optimization-record: what it did not do a warning at its
+    # place (mangled names demangled), what it did only in the table; a build
+    # folder's every .opt.yaml (a HIP device's among them) as one table, by pass.
+    setup(t)
+    R = t.path("rem")
+    t.write("rem/src/a.cpp", "\n" * 20)
+    t.write("rem/build/a.opt.yaml", REMARKS)
+    t.write("rem/build/a-hip-amdgcn-amd-amdhsa-gfx942.opt.yaml", DEVICE_REMARKS)
+    got = run(t, R, "problemsread:%s/build/a.opt.yaml;buildwait;buildproblemsdump" % R)
+    t.check("a missed inlining: a warning where it was, its pass as the code", got,
+            "W ~/rem/src/a.cpp:5:10 [inline/NoDefinition] bar() will not be inlined into foo() because its definition is unavailable (in foo())")
+    out = lines(t, "workdir:%s;frame;remarksread:%s/build;buildwait;settle;tablewait;frame;buildproblemsdump;tabledump" % (R, R))
+    t.check("a folder: the host's and the GPU's missed ones", out[-2],
+            "W ~/rem/src/a.cpp:12:5 [loop-unroll/FullUnrollAsDirectedTooLarge] unable to fully unroll loop as directed by unroll pragma because unrolled size is too large (in kernel(float*)) | W ~/rem/src/a.cpp:5:10 [inline/NoDefinition] bar() will not be inlined into foo() because its definition is unavailable (in foo())")
+    t.check("and every remark in a table, by pass, each with its target", out[-1],
+            "build remarks.tsv 3 rows 7 cols tab | cursor 1,1 | cols KindT PassT NameT FunctionT PlaceT TargetT MessageT | rows 1:Missed,inline,NoDefinition,foo(),~/rem/src/a.cpp:5:10,host,bar() will not be inlined into foo() because its definition is unavailable 2:Missed,loop-unroll,FullUnrollAsDirectedTooLarge,kernel(float*),~/rem/src/a.cpp:12:5,gfx942,unable to fully unroll loop as directed by unroll pragma because unrolled size is too large 3:Passed,loop-vectorize,Vectorized,sums(float*, int),~/rem/src/a.cpp:9:3,host,vectorized loop (vectorization width: 4, interleaved count: 2)")
+    got = run(t, R, "open:%s/build/a.opt.yaml;command:Read the optimisation remarks…;buildwait;settle;tablewait;frame;tabledump" % R)
+    t.check("the command, on a remarks file in front: that file's", got.split(" | cursor")[0], "a.opt.yaml remarks.tsv 2 rows 7 cols tab")
+

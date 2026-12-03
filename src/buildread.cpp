@@ -1,6 +1,7 @@
 #include "buildread.hpp"
 
 #include "json.hpp"
+#include "remarks.hpp"
 
 namespace blit {
 
@@ -49,6 +50,21 @@ std::string uri_path(std::string_view uri) {
         }
     }
     return out;
+}
+
+// A remark's file: a whole path as it is; a relative one (from where the
+// compiler ran) found from the folder of the file read, or one above it.
+std::string remark_path(const std::string& f, const Where& w, const std::function<bool(const std::string&)>& exists) {
+    if (!f.empty() && f[0] == '/') return w.prefix + tidy_path(f);
+    std::string dir = w.dir;
+    for (int up = 0; exists && up < 4 && !dir.empty(); ++up) {
+        const std::string there = w.prefix + tidy_path(dir + "/" + f);
+        if (exists(there)) return there;
+        const size_t slash = dir.rfind('/');
+        if (slash == std::string::npos || dir == "/") break;
+        dir = slash == 0 ? "/" : dir.substr(0, slash);
+    }
+    return w.prefix + tidy_path(w.dir + "/" + f);
 }
 
 // ---------------------------------------------------------------- SARIF
@@ -253,6 +269,25 @@ std::vector<std::string_view> json_values(std::string_view text) {
 bool read_problems(std::string_view text, const std::string& path, const std::function<bool(const std::string&)>& exists, std::vector<BuildProblem>* out,
                    std::string* kind) {
     const Where w = where_of(path);
+    // Clang's optimisation remarks: what it did not do (a missed inlining or
+    // vectorisation), a warning at its place; what it did, only in the table
+    // of them (App::remarks_open).
+    if (looks_like_remarks(text)) {
+        for (Remark& r : parse_remarks(text)) {
+            if (out->size() >= BuildScan::kMaxProblems) break;
+            if ((r.kind != "Missed" && r.kind != "Failure") || r.file.empty()) continue;
+            BuildProblem p;
+            p.path = remark_path(r.file, w, exists);
+            p.line = std::max<u32>(1, r.line);
+            p.col = r.col;
+            p.severity = 2;
+            p.message = message_of(r.message + (r.function.empty() ? "" : " (in " + r.function + ")"));
+            p.code = r.pass + (r.name.empty() ? "" : "/" + r.name);
+            out->push_back(std::move(p));
+        }
+        *kind = "optimisation remarks";
+        return true;
+    }
     const size_t first = text.find_first_not_of(" \t\r\n");
     const char c = first == std::string_view::npos ? '\0' : text[first];
     // JSON: SARIF, or GCC's (a build's log of it has an array for each file

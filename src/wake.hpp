@@ -57,6 +57,7 @@ enum class Wake : Sint32 {
     kJobs = 96,         // a batch job has been submitted, or the queue looked at (appslurm.cpp)
     kBench = 99,        // a benchmark's timer
     kShell = 131,       // a command run from Vim's command line (:!, the ! operator) has ended
+    kCpp = 230,         // a C or C++ tool's results read on a worker (appcpp.cpp): remarks, test lists, ...
 };
 
 // The main loop woken for w (from any thread).

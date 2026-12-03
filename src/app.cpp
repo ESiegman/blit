@@ -2067,6 +2067,10 @@ void App::handle_event(const SDL_Event& e) {
                 sync_lsp();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kCpp)) {  // a C or C++ tool's results read on a worker
+                cpp_take();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kCdb)) {  // a C or C++ file's compile command looked for
                 cdb_done();
                 break;
@@ -2779,6 +2783,7 @@ std::vector<std::string> App::busy_now() const {
     add(debug_board_ending(), "board debugger");
     add(vim_shell_busy(), "shell");
     add(minimap_due_ns_ != 0, "minimap");  // (its tiles made again once typing or the colours pause)
+    add(cpp_busy(), "c and c++ tools");
     return out;
 }
 

@@ -2534,6 +2534,16 @@ private:
     void format_changed();
     bool format_only_changed(Doc& d, const std::string& formatted);
     bool format_changed_ = false;  // (the format asked for is of those lines)
+    // C and C++ tools' results read on workers, then put to use here
+    // (appcpp.cpp): optimisation remarks, ... A job gives back what is to
+    // be done with what it read (on the main thread, Wake::kCpp).
+    struct CppWork;
+    std::shared_ptr<CppWork> cpp_;
+    void cpp_job(std::function<std::function<void(App&)>(std::stop_token)> job);
+    void cpp_take();
+    bool cpp_busy() const;
+    void remarks_open(const std::string& path);  // "Read the optimisation remarks…": a file or a folder of them
+    void remarks_pick();
     void cdb_check(const std::string& path);
     void cdb_done();  // (Wake::kCdb)
     struct CdbUi;

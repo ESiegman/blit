@@ -1912,6 +1912,8 @@ void App::run_script(const char* script) {
         } else if (verb == "buildrun") {  // buildrun:name runs that task (buildrun alone: the Run button's)
             build_settle();
             if (!build_run_named(arg)) std::fprintf(stderr, "buildrun: no \"%s\"\n", arg.c_str());
+        } else if (verb == "remarksread") {  // remarksread:PATH, "Read the optimisation remarks…" with that file or folder chosen (buildwait, then settle)
+            remarks_open(arg);
         } else if (verb == "problemsread") {  // problemsread:PATH, "Read the problems from this file" with that file chosen (buildwait waits for it)
             build_read(arg);
         } else if (verb == "settle") {  // settle[:MS], the main loop run until nothing is working off it and nothing more comes (20 s at most), else what still is

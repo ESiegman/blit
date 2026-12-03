@@ -405,6 +405,7 @@ void App::commands_create() {
     own("Show the assembly's names mangled or demangled", {}, [this] { asm_mangled(); });
     own("Run the static analyzer on the file", {}, [this] { analyze(false); });
     own("Run the static analyzer on the project", {}, [this] { analyze(true); });
+    own("Read the optimisation remarks\xE2\x80\xA6", {}, [this] { remarks_pick(); });
     // Terminals: in the split along the bottom.
     own("Show or hide the terminal", {key(SDLK_GRAVE, ctl)}, [this] { term_toggle(); });
     own("New terminal", {key(SDLK_GRAVE, ctl | kS)}, [this] { term_new(); });

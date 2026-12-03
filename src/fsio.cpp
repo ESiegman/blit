@@ -84,6 +84,28 @@ int fs_kind(const std::string& path) {
     return S_ISDIR(st.st_mode) ? 2 : 1;
 }
 
+std::vector<std::string> files_under(const std::string& dir, std::initializer_list<std::string_view> ends, int depth, size_t most) {
+    std::vector<std::string> out;
+    auto walk = [&](auto& self, const std::string& at, int left) -> void {
+        for (const FsEntry& e : fs_list(at)) {
+            if (out.size() >= most) return;
+            if (e.name.starts_with('.') || e.name == "node_modules") continue;
+            const std::string p = at + "/" + e.name;
+            if (e.dir) {
+                if (left > 0) self(self, p, left - 1);
+                continue;
+            }
+            for (const std::string_view end : ends)
+                if (e.name.ends_with(end)) {
+                    out.push_back(p);
+                    break;
+                }
+        }
+    };
+    walk(walk, dir, depth);
+    return out;
+}
+
 bool fs_read(const std::string& path, std::string* text, u64 most) {
     text->clear();
     if (is_remote(path)) {
