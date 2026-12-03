@@ -639,6 +639,25 @@ void App::watch_follow() {
             post_wake(Wake::kWatch);
         });
     }
+    // (On another machine: its agent watches it, else it is looked at now and then.)
+    const std::string there = s.rooted && is_remote(s.tree.root()) && cfg_.watch ? s.tree.root() : std::string();
+    if (!there.empty() || rwatch_) {
+        if (!rwatch_) {
+            rwatch_ = std::make_unique<RemoteWatch>();
+            rwatch_->set_notify([] {
+                post_wake(Wake::kWatch);
+            });
+        }
+        rwatch_->set_poll_ms(cfg_.remote_poll * 1000);
+        rwatch_->watch(there);
+        if (!there.empty()) {
+            for (const FileTree::Row& r : s.tree.rows())
+                if (r.node->dir && r.node->open) rwatch_->add(s.tree.path_of(r.node));
+            for (const std::unique_ptr<Pane>& p : panes_)
+                for (const std::shared_ptr<Doc>& d : p->docs)
+                    if (!d->ed.path.empty()) rwatch_->file(d->ed.path);  // (one on another host is not this one's: let be)
+        }
+    }
     const std::string root = s.rooted && !is_remote(s.tree.root()) && cfg_.watch ? s.tree.root() : std::string();
     if (root != watch_->root()) {
         watch_->watch(root);
@@ -676,6 +695,11 @@ void App::watch_take() {
     Side& s = *side_;
     const std::string root = s.tree.root();
     DirWatch::Changed heard = watch_->take();
+    if (rwatch_) {  // (another machine's: its paths as the tree has them)
+        DirWatch::Changed there = rwatch_->take();
+        heard.dirs.insert(heard.dirs.end(), there.dirs.begin(), there.dirs.end());
+        heard.trees.insert(heard.trees.end(), there.trees.begin(), there.trees.end());
+    }
     if (heard.dirs.empty() && heard.trees.empty()) return;
     const std::string cache = root + "/.cache";
     bool files = false, shown = false;

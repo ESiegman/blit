@@ -56,11 +56,13 @@ Vulkan driver (Mesa's RADV for AMD, ANV for Intel, NVIDIA's own), and
 fontconfig, which says which font is the system's monospace one and which
 fonts have the characters it lacks; and for pictures libpng,
 libjpeg-turbo, giflib and libwebp, linked in, and, loaded only when an SVG
-or a PDF is first shown (only their headers are needed to build), librsvg
-and poppler's GLib side (poppler-glib), which draw through cairo; on Arch:
+is first shown (only its headers are needed to build), librsvg, which
+draws through cairo; PDFs are read by poppler's programs (`pdfinfo`,
+`pdftoppm`, `pdftotext`, `pdftohtml`: poppler-utils, or `poppler` on
+Arch), run apart from blit; on Arch:
 `pacman -S gcc cmake ninja sdl3 freetype2 fontconfig vulkan-icd-loader
-vulkan-radeon libpng libjpeg-turbo giflib libwebp librsvg poppler-glib` (`vulkan-intel` for Intel; built
-without librsvg's or poppler's headers it has no SVG or no PDFs). Web
+vulkan-radeon libpng libjpeg-turbo giflib libwebp librsvg poppler` (`vulkan-intel` for Intel; built
+without librsvg's headers it has no SVG). Web
 pictures in the Markdown preview are fetched by `curl`.
 `vulkan-validation-layers` lets `--debug-gpu` check every Vulkan call.
 There is no app bundle; `blit` in a terminal and "Put the blit command on
@@ -1607,7 +1609,7 @@ front):
 | `blit.build.matcher(name, spec)` | a pattern for a tool's messages, read as problems; see [Patterns of your own](#patterns-of-your-own) |
 | `blit.project.add(name, spec)`, `blit.project.remove(name)` | kinds of project for the New project tab; see [New projects](#new-projects) |
 | `blit.defer(ms, fn)`, `blit.every(ms, fn)`, `blit.schedule(fn)`, `blit.stop(id)` | timers |
-| `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine; opts: `cwd` (a folder here; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes), `timeout`; on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned |
+| `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine, or with `host` (a host as `ssh://HOST/…` names it) on that one, by blit's agent there; opts: `cwd` (a folder here, or there; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes, a line at a time from a host), `timeout`; on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned |
 | `blit.notify(text, level)`, `print(...)`, `blit.messages()` | levels `info`, `warn`, `error`; `:messages` shows the last ones |
 | `blit.ui.float(text_or_lines, opts)` → id, `blit.ui.set(id, text)`, `blit.ui.close(id)` | a box; opts: `title`, `at` (`cursor`, `center`, `editor` with `row`/`col`, `top-right`, `bottom-right`), `width`, `height`, `close` (`esc`, `move`, `never`), `timeout`, `ink` |
 | `blit.ui.select(items, opts, fn)`, `blit.ui.input(opts, fn)` | the finder box as a picker (fuzzy, as Cmd+P) or a line to type; opts: `prompt`, `format`, `default` |
@@ -1956,10 +1958,12 @@ go. Move to Trash and dragging act on all of them.
 The tree keeps up with the disk by itself: what another program, a build or
 git makes, removes or renames in the working folder shows at once (FSEvents
 on a Mac, inotify on Linux), and an open file written elsewhere is read
-again, with git's view, a moment later. Not for a folder on another
-machine, where Cmd+R reads it again (and so does the end of a task, a
-debug session or a notebook cell run there: see [Working on another
-machine](#working-on-another-machine)). What tools write to their caches
+again, with git's view, a moment later. A folder on another machine is
+watched there by blit's agent (inotify, on Linux), the folders the tree
+has open and the open files; where it cannot be (an agent on a Mac, or a
+machine out of inotify's watches) they are looked at every few seconds,
+`blit.opt.remote.poll` (5), and only what changed is read again. Cmd+R
+reads the tree again by hand. What tools write to their caches
 in the project's `.cache` folder (clangd's index, for minutes while it is
 built) is left alone, unless that folder is open in the tree.
 `blit.opt.panel.watch = false` turns it off.
@@ -2480,11 +2484,15 @@ it first:
 ```
 
 The host is anything `ssh` itself takes (a name from `~/.ssh/config`, or
-`user@host`). With no `ssh` on this machine (no `docker`, for a
-container), the status bar says so where it would name the host. From
-the start screen, `r` (Connect to a server…) opens the box that chooses
-a folder at `ssh://`, which lists the hosts `~/.ssh/config` names; one
-it does not name is typed (`ssh://me@devbox`) and offered as it is.
+`user@host`), with a port after a colon if it is not ssh's own
+(`ssh://devbox:2222/home/me`, given to ssh as `-p 2222`). With no `ssh`
+on this machine (no `docker`, for a container), the status bar says so
+where it would name the host. From the start screen, `r` (Connect to a
+server…) opens the box that chooses a folder at `ssh://`, which lists the
+hosts `~/.ssh/config` names (and the files it includes, `Include`): those
+gone to lately first, each followed by the last three folders opened
+there, then the rest by name; one it does not name is typed
+(`ssh://me@devbox`) and offered as it is.
 Going into a host (Enter or Tab) connects and lists
 its home folder, and Enter on its first row ("this folder") works there. In that box, and
 in the one that opens files, `ssh://` typed anywhere starts the path again
@@ -2516,12 +2524,14 @@ over the one ssh connection:
   file's permissions. A file changed there (a `git pull` in a terminal on
   that machine) is read again when blit's window comes back to the front,
   as a local one is; under unsaved changes it is left alone, as a local
-  one is, and saving asks first. Nothing watches the disk there, so the
-  end of something blit ran there (a task or run configuration, the tests,
-  a debug session, a notebook cell) stands in for it: a moment later (once
-  for all that end meanwhile) the tree's open folders there are read
-  again, the open files there are looked at (on a thread) and read again
-  if the program wrote them, and git there is asked again. A save also
+  one is, and saving asks first. The agent there watches the working
+  folder for what changes in it (see [Side panel](#side-panel)),
+  so a file another program writes there is read again a moment later.
+  The end of something blit ran there (a task or run configuration, the
+  tests, a debug session, a notebook cell) is looked for too: a moment
+  later (once for all that end meanwhile) the tree's open folders there
+  are read again, the open files there are looked at (on a thread) and
+  read again if the program wrote them, and git there is asked again. A save also
   looks first whether the file there changed since it was read, and asks
   if it has.
 - **The tree** lists folders there; new, rename and delete work as they do
@@ -2652,6 +2662,13 @@ The agent ends:
 When it ends, or the connection does with the agent of one connection,
 it ends what it started there, each program with all that program
 started in turn, and kills what has not ended two seconds later.
+
+**Show the remote log** (Command search) opens, in a tab of its own, each
+host's connection as it went since blit started: the ssh command (but for
+the script it runs there), connecting, the agent copied, up (the agent's
+version, the machine, whether it outlives the connection, and how long its
+first answer took), gone or failed and why, and every line ssh wrote on its
+error stream. Asked again, it is read again in the same tab.
 
 What it needs:
 
@@ -5405,7 +5422,8 @@ middle of the view, of how many, and the zoom.
 
 A thread of its own reads the document and draws the pages as they come
 into view, at the size they are shown (macOS's own PDF drawing; on Linux
-poppler's, through cairo, loaded the first time a PDF is opened): a page
+poppler's `pdftoppm`, run for each, a file of blit's own holding the
+document for it while it is open): a page
 not drawn yet is white, and one drawn at another zoom stands in, stretched,
 until it is drawn again. A page is drawn whole up to 4096 pixels on a side;
 zoomed in further, the part of it on show is drawn again, sharp, over it.
@@ -5413,7 +5431,10 @@ Pages more than three away from the view are let go. A PDF whose file
 changes is read again (keeping the page) when blit comes back to the front.
 
 The same thread reads each page's text as it comes into view (PDFKit's,
-or poppler's):
+or on Linux `pdftotext`'s word boxes, each character a word's share of
+its box as wide as Helvetica has it, and its links from `pdftohtml`, which on Linux go to the top of
+their page, as its outline's entries do; a locked document's password is
+given to them on their command line):
 where each character and line is, and the links on it. What is chosen is
 washed in the theme's selection colour, a box a line; Cmd+C copies it
 (the thread puts it together, from pages on show or not). **Cmd+F** opens a
@@ -5431,6 +5452,65 @@ A PDF **locked with a password** asks for it in its tab (a dot a letter):
 Enter tries it on the reading thread, and the tab says so if it does not
 open it. The password is not written anywhere, said in any message, kept
 in the session, or kept in memory once tried (its bytes are wiped).
+
+### The document library
+
+Datasheets, reference manuals and errata kept as PDFs can be searched
+from blit, and opened where a name is. `docs.pdfs` in Settings names the
+folders (or files) they are in:
+
+```lua
+blit.opt.docs.pdfs = { "~/Documents/Datasheets", "docs/vendor" }
+```
+
+Each setting of it adds its folders (a project's `.blit/init.lua` to the
+user's own); a relative one is the working folder's. The PDFs in them
+(and in the folders inside, eight deep) are read in the background, page
+by page (PDFKit's text, or `pdftotext`'s, all of a document's pages in one run), into a full-text index in blit's
+cache, which is kept from one run to the next: a file is read again only
+when its size or time changes, and one no longer there is taken out. A
+locked one, or one that cannot be read, is left until it changes (the
+search's footer, which says what the library holds or is reading, names
+the last). Folders on another machine are not read.
+
+- **Search the document library…** lists the pages that have every word
+  typed (the last one as the start of a word, as it is being typed), the
+  best first, each with its document, its page and its words in their
+  place; with nothing typed, the documents. One chosen opens at its page,
+  with its longest word found there.
+- **`K` on a register's name** (capitals, digits and `_`, as datasheets
+  write them: `RCC_AHB1ENR`, `MODER`, `CR1`) opens the page that is its
+  section: of the pages that have it, those where it is in brackets or
+  after a `_` (the heading "… register (RCC_AHB1ENR)") first, then where it
+  is most. On `AHB1ENR` in `RCC->AHB1ENR` (or `RCC.AHB1ENR`), `RCC_AHB1ENR`
+  is tried first. The page opens in a split to the right (where the Docs
+  tab is, if there is one), the name found on it. A name the library does
+  not have goes on to the language server's hover as before.
+- **`DOCID#page=N` links** (or `DOCID#N`), in a comment or a Markdown
+  file, open that page of the document whose file's name is `DOCID`, or
+  starts with it and then `_`, `-`, `.` or a space (`RM0090#page=123` opens
+  page 123 of `RM0090_rev19.pdf`), in any case: `gx` on one, or a click on
+  one in the Markdown preview.
+
+**Find the pack for this chip…** brings a chip's books and SVD file from
+its CMSIS-Pack (the packs Arm's index lists, which chip makers publish
+their datasheets, reference manuals and register descriptions in). The
+chip is the board's of the run configuration the Run button runs (or the
+folder's first; see Debugging), else it is asked for. The index is
+fetched (and kept a day), and its packs are listed with the start of the
+chip's name typed (`STM32F4` for `STM32F407VGT6`). The one chosen: its
+description is fetched and the chip found in it (its device, or the
+variant whose name it fits, an `x` there standing for any character);
+then the pack, of which only that chip's books and SVD file are kept
+(the pack itself is not), and its books that are web addresses. They go
+into blit's cache, whose packs folder the document library reads with
+its own folders, and the SVD file becomes that configuration's
+`board.svd` in `.blit/run.json`. Nothing is fetched but on this command.
+`docs.packs` in Settings is another index's address (a mirror's):
+
+```lua
+blit.opt.docs.packs = "https://mirror.example/pack/index.pidx"
+```
 
 ## Tables
 
@@ -6184,7 +6264,7 @@ src/raster.*       the diagrams' rasterizer: exact-area anti-aliased fills, stro
 src/appmarkdown.cpp the Markdown preview's tab: drawn again as the file changes, following its cursor, links, pictures
 src/appimage.cpp   pictures: read on threads of their own and put on the GPU; an image file's tab (zoom, move)
 src/picture.h      image files and PDF pages read into pixels (C); src/picture_mac.m does it with macOS's ImageIO and CoreGraphics,
-                   src/picture_linux.cpp with libpng, libjpeg-turbo, giflib, libwebp, and librsvg and poppler loaded when first wanted
+                   src/picture_linux.cpp with libpng, libjpeg-turbo, giflib, libwebp, librsvg loaded when first wanted, and poppler's programs run apart
 src/apppdf.cpp     a PDF's tab: pages drawn on a thread of their own as they come into view, zoomed, scrolled
 src/agent/         the agent: what it and blit say to one another, the program, its build for Linux (Docker), the builds
 src/keymap.*    key mappings: Vim's key notation, the table of mappings, what keys typed so far add up to

@@ -931,6 +931,93 @@ struct ScriptApi {
         return 0;
     }
 
+    // blit.system with {host = "NAME"}: run on that machine (a host as
+    // ssh://NAME/… names it), by blit's agent there, cwd a folder there;
+    // what it says comes back as a job's here does.
+    static int system_there(lua_State* L, App& a, App::ScriptUi& s, const std::string& host, JobSpec job, i64 timeout_ms, App::ScriptUi::JobCalls calls) {
+        EngineSpec spec;
+        spec.host = host;
+        spec.argv = std::move(job.argv);
+        spec.cwd = std::move(job.cwd);
+        spec.env = std::move(job.env);
+        spec.input = std::move(job.input);
+        const std::string program = spec.argv.front();
+        if (!lua_isfunction(L, 3)) {  // waited for, here and now
+            s.unref(calls.out);
+            s.unref(calls.err);
+            const u32 limit = static_cast<u32>(timeout_ms > 0 ? timeout_ms : static_cast<i64>(a.cfg_.script_timeout_ms));
+            spec.timeout_ms = limit;
+            auto out = std::make_shared<std::string>(), err = std::make_shared<std::string>();
+            auto code = std::make_shared<int>(-1);
+            auto why = std::make_shared<std::string>();
+            auto late = std::make_shared<bool>(false);
+            std::shared_ptr<Engine> e = Engine::run(
+                std::move(spec), [out, err](std::string_view line, Engine::Stream st) { (st == Engine::kErr ? *err : *out).append(line).push_back('\n'); },
+                [code, why, late](const EngineExit& x) {
+                    *code = x.started ? x.code : -1;
+                    *why = x.error;
+                    *late = x.timed_out;
+                });
+            while (!e->wait(5)) {
+                if (s.deadline && now_ns() > s.deadline) {
+                    e->cancel();
+                    e->wait(-1);
+                    return fail("blit.system: %s did not finish in time (it was stopped)", program.c_str());
+                }
+            }
+            if (*late) return fail("blit.system: %s did not finish in time (it was stopped)", program.c_str());
+            if (*code < 0 && !why->empty()) err->append(*why).push_back('\n');
+            lua_createtable(L, 0, 3);
+            lua_pushinteger(L, *code);
+            lua_setfield(L, -2, "code");
+            lua_pushlstring(L, out->data(), out->size());
+            lua_setfield(L, -2, "stdout");
+            lua_pushlstring(L, err->data(), err->size());
+            lua_setfield(L, -2, "stderr");
+            return 1;
+        }
+        lua_pushvalue(L, 3);
+        calls.exit = luaL_ref(L, LUA_REGISTRYINDEX);
+        const u64 id = s.next_there++;
+        s.job_calls[id] = calls;
+        if (timeout_ms > 0) spec.timeout_ms = static_cast<u32>(timeout_ms);
+        const bool stream_out = calls.out != LUA_NOREF, stream_err = calls.err != LUA_NOREF;
+        auto held = std::make_shared<JobEvent>();  // (what is not streamed, for the end)
+        App::ScriptUi* ui = &s;  // (its runs end before it goes: script_stop lets go of them)
+        const auto put = [ui](JobEvent e) {
+            {
+                std::lock_guard lock(ui->there_mu);
+                ui->there_events.push_back(std::move(e));
+            }
+            ui->there_said = true;
+            post_wake(Wake::kScript);
+        };
+        s.there_runs[id] = Engine::run(
+            std::move(spec),
+            [id, held, stream_out, stream_err, put](std::string_view line, Engine::Stream st) {
+                const bool err = st == Engine::kErr;
+                if (err ? stream_err : stream_out) {
+                    JobEvent e;
+                    e.id = id;
+                    e.kind = err ? JobEvent::kErr : JobEvent::kOut;
+                    e.out = std::string(line) + "\n";
+                    put(std::move(e));
+                } else {
+                    (err ? held->err : held->out).append(line).push_back('\n');
+                }
+            },
+            [id, held, put](const EngineExit& x) {
+                JobEvent e = std::move(*held);
+                e.id = id;
+                e.kind = JobEvent::kExit;
+                e.code = x.started ? x.code : -1;
+                if (!x.started && !x.error.empty()) e.err += x.error + "\n";
+                put(std::move(e));
+            });
+        lua_pushinteger(L, static_cast<lua_Integer>(id));
+        return 1;
+    }
+
     // Programs: blit.system(argv, opts, on_exit). With on_exit: the job's
     // number, and on_exit({code, stdout, stderr}) when it is done. Without:
     // it is waited for, and that table returned.
@@ -966,6 +1053,7 @@ struct ScriptApi {
         else lua_pop(L, 1);
         if (field(L, 2, "stderr") == LUA_TFUNCTION) calls.err = luaL_ref(L, LUA_REGISTRYINDEX), spec.stream_err = true;
         else lua_pop(L, 1);
+        if (const std::string host = field_str(L, 2, "host"); !host.empty()) return system_there(L, a, s, host, std::move(spec), timeout_ms, calls);
         if (!s.jobs) {
             s.jobs = std::make_unique<Jobs>();
             s.jobs->set_notify([] {

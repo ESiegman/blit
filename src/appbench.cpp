@@ -1300,6 +1300,15 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", tree_dump().c_str());
         } else if (verb == "watchheld") {  // watchheld:COMMAND, a shell command run while what is heard of the disk is held back
             if (watch_) watch_->held([&] { (void)std::system(arg.c_str()); });
+        } else if (verb == "remotelog") {  // each host's connection log, its times taken out
+            std::string t = remote_log_text();
+            for (size_t at = 0; (at = t.find("  ", at)) != std::string::npos;) {
+                if (at + 16 <= t.size() && t[at + 4] == ':' && t[at + 7] == ':' && t[at + 10] == '.') t.erase(at + 2, 14);
+                at += 2;
+            }
+            std::fprintf(stderr, "%s", t.c_str());
+        } else if (verb == "watchhow") {  // how the working folder is watched when it is on another machine
+            std::fprintf(stderr, "watch: %s\n", rwatch_ ? rwatch_->how().c_str() : "");
         } else if (verb == "watchwait") {  // something changed on disk: heard (10 s at most), settled and looked at (the tree read again, the open files looked at)
             const u64 seen = watch_events_;
             if (!settle_until([&] { return watch_events_ != seen; }, 10'000)) std::fprintf(stderr, "watchwait: nothing heard\n");
@@ -1663,6 +1672,12 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", picture_frames(std::atoi(arg.c_str())).c_str());
         } else if (verb == "pdfwait") {  // the PDFs read, and their pages on show drawn (20 s at most)
             pdf_wait();
+        } else if (verb == "librarywait") {  // the document library's folders read into its index (60 s at most)
+            if (!settle_until([&] { return !library_busy(); }, 60'000)) std::fprintf(stderr, "librarywait: %s\n", library_dump("status").c_str());
+        } else if (verb == "packwait") {  // a CMSIS-Pack's fetch done, and the library read again (120 s at most)
+            if (!settle_until([&] { return !pack_busy() && !library_busy(); }, 120'000)) std::fprintf(stderr, "packwait: still fetching\n");
+        } else if (verb == "librarydump") {  // librarydump:status|docs|find:WORDS|name:WORD
+            std::fprintf(stderr, "library %s\n", library_dump(arg).c_str());
         } else if (verb == "plotswait") {  // plotswait:N, the Plots tab has N figures (20 s at most)
             const size_t n = static_cast<size_t>(std::atoll(arg.c_str()));
             std::string d;

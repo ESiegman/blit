@@ -38,6 +38,7 @@
 #include "termtabs.hpp"
 #include "syntax.hpp"
 #include "vim.hpp"
+#include "remotewatch.hpp"
 #include "watch.hpp"
 #include "wrap.hpp"
 
@@ -118,6 +119,8 @@ struct RebaseView;   // an interactive rebase's tab (appgit.cpp)
 struct SettingsView;  // the settings screen's tab (appsettings.cpp)
 struct ImageView;    // an image file's tab (imagetabs.cpp)
 struct InspectRemote;  // a remote kernel's array (inspect.hpp)
+class DocLibrary;      // the document library (doclib.hpp)
+struct PackRef;        // a CMSIS-Pack (packs.hpp)
 struct PdfView;      // a PDF's tab (pdftabs.cpp)
 struct TableView;    // a table's tab (tabletabs.cpp)
 struct WaveView;     // a dump's waves' tab (wavetabs.cpp)
@@ -950,6 +953,7 @@ private:
     bool panel_drop(const std::string& path, float x, float y);
     std::string tree_dump();
     std::unique_ptr<DirWatch> watch_;
+    std::unique_ptr<RemoteWatch> rwatch_;  // (the working folder when it is on another machine: remotewatch.hpp)
     std::string watch_real_;
     u64 watch_due_ns_ = 0, watch_events_ = 0;
     // (Another machine has no watcher: a task, a debug session or a kernel's
@@ -1027,6 +1031,7 @@ private:
     // changes (the project's symbols): `typed` is told each new text, and
     // find_set_items() brings the rows for it.
     void find_live_items(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose);
+    void find_live_rows(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose);
     void find_set_items(std::vector<std::string> items);
     void find_on_tab(std::function<void(const std::string&)> fn);
     void find_take_typed(std::function<void(const std::string&)> fn);  // (Enter with no row that matches: what is typed, to fn)
@@ -1058,6 +1063,7 @@ private:
     std::shared_ptr<Jumps> jumps_;
     // (The overhaul's entry points; each is implemented by the part named.)
     void find_step(int by);                      // appfind.cpp: the next (1) or previous (-1) hit of the last search in files
+    std::vector<std::string> recent_remote_folders() const;  // appstart.cpp: folders on other machines opened lately, the latest first
     std::vector<std::string> recent_files(size_t most) const;  // appstart.cpp: files opened lately, the latest first, that are still there
     std::string recent_local_folder() const;                    // appstart.cpp: the latest folder on this machine opened that is still there (none: empty)
     void save_as();                              // app.cpp: the file in front, under a name asked for
@@ -1183,6 +1189,8 @@ private:
     void find_remote_ready();
     void remote_opened(Pane& p, Doc& d, bool fresh);
     void remote_reconnect();
+    void remote_log();
+    std::string remote_log_text() const;
     // Quitting, with programs kept working on other machines: whether they
     // are kept running or ended, asked (false: quitting is called off).
     bool remote_quit_jobs();
@@ -1330,6 +1338,27 @@ private:
     struct Pdfs;  // (pdftabs.hpp: what the tabs show and are asked; Pdfs lends them the app's services)
     std::vector<PdfView*> pdf_views(bool front) const;  // in their tabs' order (front: those in front of their splits)
     bool pdf_open(const std::string& full);
+    void pdf_show(int page, const std::string& find);
+
+    // The document library (applibrary.cpp, doclib.hpp): docs.pdfs's
+    // folders' PDFs in a full-text index; searched, K on a register's name,
+    // DOCID#page=N links.
+    void library_sync(bool again = false);  // its folders as the settings and the working folder have them now (and blit's packs'); again: looked through again
+    void library_search();
+    bool library_k();
+    bool library_link(const std::string& link);
+    void library_open(const std::string& path, int page, const std::string& find);
+    bool library_busy() const;
+    std::string library_dump(const std::string& what);
+    // CMSIS-Packs' books and SVD (apppacks.cpp, packs.hpp).
+    struct PackJob;
+    std::shared_ptr<PackJob> pack_job_;
+    void pack_find();
+    void pack_index(const std::string& chip);
+    void pack_list(const std::string& chip);
+    void pack_take(const PackRef& ref, const std::string& chip, const std::string& root, const std::string& config);
+    void pack_done();
+    bool pack_busy() const;
     void pdf_sync();
     void pdf_recheck();
     void pdf_layout(FrameDesc& fd);
@@ -2202,6 +2231,7 @@ private:
     // the working folder becomes its project's; its settings, over
     // init.lua's while it is (taken away when another folder is).
     std::string project_lua_;
+    std::shared_ptr<DocLibrary> library_;
     std::vector<ConfigSetting> project_settings_;
     bool project_running_ = false;
     void project_script(const std::string& dir);

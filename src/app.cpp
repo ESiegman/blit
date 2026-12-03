@@ -1,4 +1,6 @@
 #include "app.hpp"
+
+#include "doclib.hpp"
 #include "projenv.hpp"
 #include "imagetabs.hpp"
 #include "notebook.hpp"
@@ -678,6 +680,7 @@ void App::apply_config(Config next) {
         else std::fprintf(stderr, "blit: %s\n", err.c_str());
     }
     pick_theme();
+    library_sync();
     dirty_ = true;
 }
 
@@ -2003,6 +2006,7 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kDocs)) {  // a man page read
                 devdocs_done();
+                pack_done();
                 man_done();
                 break;
             }

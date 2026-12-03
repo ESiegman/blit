@@ -545,6 +545,7 @@ std::string web_cache(const std::string& url) {
 // link, gx): a documentation page, or one fetched before, in the Docs tab;
 // anything else, or with Shift, the system's (the browser).
 void App::open_link(const std::string& url, bool shift) {
+    if (!shift && library_link(url)) return;  // (DOCID#page=N: the document library's)
     if (!shift && (url.starts_with("http://") || url.starts_with("https://"))) {
         const size_t host_at = url.find("://") + 3;
         std::string host = url.substr(host_at, url.find_first_of("/:?#", host_at) - host_at);

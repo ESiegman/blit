@@ -552,6 +552,7 @@ struct PdfView {
     // whether the view still has to be moved to the current one (when its
     // page's text comes).
     bool finding = false, find_busy = false, reveal = false;
+    int want_page = -1;  // (a page to show once it has been read: show())
     bool find_exact = false, find_word = false, find_regex = false;  // (its modes: Alt+C, Alt+W, Alt+R)
     std::string find_error;  // (a pattern that is not one: why)
     std::string find;
@@ -802,6 +803,8 @@ void PdfTabs::sync(std::span<PdfView* const> all) {
                 v->anchor = v->head = {};
                 const size_t back = std::min(static_cast<size_t>(was), v->pages.size() - 1);
                 v->top = first ? 0 : v->pages[back].top + into;
+                if (first && v->want_page >= 0) v->go_to(v->want_page, 0);
+                v->want_page = -1;
                 // Its outline, and what was being looked for, in it.
                 m.post(m.finds, page_job(PdfJob::kOutline, d.job.doc, v->file, 0));
                 if (v->finding && !v->find.empty()) {
@@ -1761,6 +1764,21 @@ bool PdfTabs::busy(std::span<PdfView* const> all) const {
 
 // A PDF tab (the first in front), as the tests see it.
 int PdfTabs::pages(const PdfView& v) { return v.state == PdfView::kReady && !v.locked ? static_cast<int>(v.pages.size()) : 0; }
+
+void PdfTabs::show(PdfView& v, int page, const std::string& find) {
+    if (!find.empty()) {
+        v.finding = true;
+        v.find = find;
+        v.find_regex = v.find_word = v.find_exact = false;
+    }
+    if (pages(v) == 0) {  // (once it has been read; what is looked for is then too)
+        v.want_page = page;
+        return;
+    }
+    v.jump();
+    v.go_to(page, 0);
+    if (!find.empty()) impl_->find(v);
+}
 
 void PdfTabs::go_page(PdfView& v, int page) {
     if (pages(v) == 0) return;

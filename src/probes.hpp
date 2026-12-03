@@ -108,6 +108,9 @@ inline constexpr std::string_view kDebugPresets[] = {"probe-rs", "openocd", "jli
 // flash object's other members kept). False (and why) when the text is not
 // such a file or has no such configuration.
 bool board_set_probe(std::string& text, std::string_view config, const ProbeRow& row, std::string* why);
+// A string member of the board of the configuration called `config` in a
+// run.json's text set (the board made if it has none): "svd" to a pack's.
+bool board_set_text(std::string& text, std::string_view config, std::string_view key, const std::string& value, std::string* why);
 
 // What a board's probe is called (the table's name for its ids, else its
 // kind) and its serial number; "" when it has no probe.

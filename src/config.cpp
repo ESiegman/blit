@@ -308,6 +308,7 @@ struct Parser {
         if (key == "editor.indent_width") return number(key, v, 0, 32, &c.indent_width);
         if (key == "editor.scrolloff") return number(key, v, 0, 999, &c.scrolloff);
         if (key == "remote.agent_idle") return number(key, v, 1, 1440, &c.agent_idle);
+        if (key == "remote.poll") return number(key, v, 1, 600, &c.remote_poll);
         if (key == "remote.agent_keep") return number(key, v, 1, 720, &c.agent_keep);
         if (key == "look.presentation_size") {
             double n = 0;
@@ -449,12 +450,20 @@ struct Parser {
         }
         if (key == "python.interpreter") return text(key, v, &c.python_interpreter);
         if (key == "docs.devdocs") return text(key, v, &c.docs_devdocs);
+        if (key == "docs.packs") return text(key, v, &c.docs_packs);
         if (key == "docs.sphinx") {
             if (!as_string_array(v, &c.docs_sphinx)) warn("docs.sphinx should be a list like [\"mypkg=https://mypkg.readthedocs.io/en/latest/\"]");
             return;
         }
         if (key == "docs.hosts") {
             if (!as_string_array(v, &c.docs_hosts)) warn("docs.hosts should be a list like [\"docs.example.com\"]");
+            return;
+        }
+        if (key == "docs.pdfs") {  // (each setting adds its folders: the project file's to the user's)
+            std::vector<std::string> more;
+            if (!as_string_array(v, &more)) return warn("docs.pdfs should be a list like [\"~/Documents/Datasheets\"]");
+            for (std::string& f : more)
+                if (std::ranges::find(c.docs_pdfs, f) == c.docs_pdfs.end()) c.docs_pdfs.push_back(std::move(f));
             return;
         }
         if (key == "python.plots") {
@@ -838,6 +847,7 @@ const Getter kGetters[] = {
     BLIT_GET("editor.indent_width", num(c.indent_width)),
     BLIT_GET("editor.scrolloff", num(c.scrolloff)),
     BLIT_GET("remote.agent_idle", num(c.agent_idle)),
+    BLIT_GET("remote.poll", num(c.remote_poll)),
     BLIT_GET("remote.agent_keep", num(c.agent_keep)),
     BLIT_GET("editor.line_numbers", flag(c.line_numbers)),
     BLIT_GET("editor.relative_numbers", flag(c.relative_numbers)),
@@ -892,8 +902,10 @@ const Getter kGetters[] = {
     BLIT_GET("wave.source_values", flag(c.wave_source_values)),
     BLIT_GET("python.interpreter", str(c.python_interpreter)),
     BLIT_GET("docs.hosts", list(c.docs_hosts)),
+    BLIT_GET("docs.pdfs", list(c.docs_pdfs)),
     BLIT_GET("docs.sphinx", list(c.docs_sphinx)),
     BLIT_GET("docs.devdocs", str(c.docs_devdocs)),
+    BLIT_GET("docs.packs", str(c.docs_packs)),
     BLIT_GET("python.plots", flag(c.python_plots)),
     BLIT_GET("hdl.filelist", str(c.hdl_filelist)),
     BLIT_GET("panel.open", flag(c.panel_open)),

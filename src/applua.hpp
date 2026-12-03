@@ -18,6 +18,7 @@
 #include "remote.hpp"
 #include "app.hpp"
 #include "build.hpp"
+#include "engine.hpp"
 #include "buildmatch.hpp"
 #include "finder.hpp"
 #include "job.hpp"
@@ -418,6 +419,15 @@ struct App::ScriptUi {
         int out = LUA_NOREF, err = LUA_NOREF, exit = LUA_NOREF;
     };
     std::unordered_map<u64, JobCalls> job_calls;
+    // Programs run on another machine (blit.system's host): each's run, and
+    // what they have said, put here by their threads (there_mu) for the
+    // main loop, as Jobs' events are (ids from kThereFirst, apart from Jobs').
+    static constexpr u64 kThereFirst = 1ull << 48;
+    std::unordered_map<u64, std::shared_ptr<Engine>> there_runs;
+    u64 next_there = kThereFirst;
+    std::mutex there_mu;
+    std::vector<JobEvent> there_events;
+    std::atomic<bool> there_said{false};
     // Programs blit itself started (git, for the plugins): what to do when each ends.
     std::unordered_map<u64, std::function<void(int code, const std::string& out, const std::string& err)>> native_jobs;
     // blit.opt's tables, one for each section, by its name ("" for blit.opt itself).

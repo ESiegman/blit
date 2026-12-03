@@ -219,6 +219,7 @@ void App::commands_create() {
     own("Connect to a server\xE2\x80\xA6", {}, [this] { find_open(kFindFolder, "ssh://"); });
     own("Reconnect to the servers that dropped", {}, [this] { remote_reconnect(); });
     own("Stop the agent on the server", {}, [this] { remote_stop_agent(); });
+    own("Show the remote log", {}, [this] { remote_log(); });
     own("Open in the dev container", {}, [this] { container_open(false); });
     own("Rebuild the dev container", {}, [this] { container_open(true); });
     sent("Save", {key(SDLK_S, kP)});
@@ -339,6 +340,8 @@ void App::commands_create() {
     own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
     own("Show the CI runs", {}, [this] { ci_runs(); });
     own("Search the documentation\xE2\x80\xA6", {}, [this] { docs_search(); });
+    own("Search the document library\xE2\x80\xA6", {}, [this] { library_search(); });
+    own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { pack_find(); });
     own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { devdocs_choose(); });
     own("Choose the CMake configuration\xE2\x80\xA6", {}, [this] { cmake_choose(); });
     own("Git: Issues\xE2\x80\xA6", {}, [this] {
