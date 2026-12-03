@@ -214,6 +214,7 @@ struct Config {
     // [panel]
     bool panel_open = false;  // show the side panel when blit starts
     int panel_width = 32;     // its width, in characters
+    bool panel_reveal = true; // the file tree opens its folders down to the file in front
 
     // [scroll]
     float scroll_lines = 3;     // lines per mouse wheel notch
@@ -224,6 +225,7 @@ struct Config {
     std::vector<std::string> search_ignore;  // more to leave out of searches, in .gitignore's syntax
     bool search_gitignore = true;            // leave out what .gitignore files say
     bool search_hidden = true;               // show files and folders whose names start with a dot
+    bool search_preview = true;              // Go to file and Search in files show the chosen row's file
 
     // [markdown]
     bool markdown_web_pictures = false;  // the preview fetches pictures on the web (else their alt text shows, as a link)

@@ -1261,6 +1261,8 @@ void App::run_script(const char* script) {
             }
         } else if (verb == "treedump") {
             std::fprintf(stderr, "%s\n", tree_dump().c_str());
+        } else if (verb == "treemarks") {  // the marks on the tree's rows (Git, problems, ignored), as last drawn
+            std::fprintf(stderr, "%s\n", tree_marks_dump().c_str());
         } else if (verb == "watchheld") {  // watchheld:COMMAND, a shell command run while what is heard of the disk is held back
             if (watch_) watch_->held([&] { (void)std::system(arg.c_str()); });
         } else if (verb == "remotelog") {  // each host's connection log, its times taken out
@@ -2047,6 +2049,15 @@ void App::run_script(const char* script) {
         } else if (verb == "findheading") {  // what the box says it lists ("References (4)"), or closed
             find_settle();
             std::fprintf(stderr, "%s\n", find_heading().c_str());
+        } else if (verb == "findpreview") {  // the box drawn, and its preview read and coloured: where it is, its file and line, its first lines
+            find_settle();
+            frame();
+            settle_until([&] { return !find_busy(); }, 10'000);
+            find_sync();
+            frame();
+            std::fprintf(stderr, "%s\n", find_preview_dump().c_str());
+        } else if (verb == "pinsdump") {  // the pinned files, by number
+            std::fprintf(stderr, "%s\n", pins_dump().c_str());
         } else if (verb == "findinks") {  // the box drawn: the colour of a row's secondary text and of the chosen row's, and their contrast
             find_settle();
             frame();
@@ -2076,6 +2087,7 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "script: unknown event %.*s\n", static_cast<int>(verb.size()), verb.data());
         }
         if (script_) script_tick();  // (what a real loop does after each batch of input)
+        use_note();                     // (and the file in front counted as used)
         clamp_scroll();
         pane_->scroll_x = pane_->target_x;
         pane_->scroll_y = pane_->target_y;

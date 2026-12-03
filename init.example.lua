@@ -176,6 +176,7 @@
 -- blit.opt.panel.open = false     -- true: show it when blit starts
 -- blit.opt.panel.width = 32       -- in characters
 -- blit.opt.panel.watch = true      -- what other programs change in the working folder shown at once
+-- blit.opt.panel.reveal = true     -- the tree's folders opened down to the file in front
 
 ---------------------------------------------------------------- editing
 -- blit.opt.editor.modal = true          -- Vim's modes and keys (Normal, Insert, Visual, the : line); false: typing types
@@ -210,6 +211,7 @@
 -- blit.opt.docs.devdocs = ""        -- where DevDocs is, for a mirror (its docs.json, and each set's files under it); empty: DevDocs' own
 -- blit.opt.search.gitignore = true  -- leave out what .gitignore files say (build folders and compiled files are left out anyway)
 -- blit.opt.search.hidden = true     -- show files and folders whose names start with a dot
+-- blit.opt.search.preview = true    -- Go to file and Search in files show the file chosen beside the list (or under it)
 
 ---------------------------------------------------------------- the Markdown preview
 -- blit.opt.markdown.web_pictures = false  -- fetch its pictures on the web (kept in blit's cache); off, their alt text shows, as a link
