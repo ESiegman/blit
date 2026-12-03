@@ -117,6 +117,7 @@ struct MergeView;    // a merge tab (appgit.cpp)
 struct RebaseView;   // an interactive rebase's tab (appgit.cpp)
 struct SettingsView;  // the settings screen's tab (appsettings.cpp)
 struct ImageView;    // an image file's tab (imagetabs.cpp)
+struct InspectRemote;  // a remote kernel's array (inspect.hpp)
 struct PdfView;      // a PDF's tab (pdftabs.cpp)
 struct TableView;    // a table's tab (tabletabs.cpp)
 struct WaveView;     // a dump's waves' tab (wavetabs.cpp)
@@ -1277,6 +1278,8 @@ private:
     bool pictures_busy() const;
     u64 pictures_gen() const;  // counts up whenever a picture has been read (or could not be)
     bool image_open(const std::string& full, bool data = false);  // data: read as data, in the inspector (inspect.hpp)
+    bool image_open_view(const std::string& full, std::shared_ptr<ImageView> view);
+    bool picture_open_remote(const std::string& overview, InspectRemote remote);  // (a remote kernel's array: its overview, its parts fetched as they come on show)
     void image_layout(FrameDesc& fd);
     bool image_hit(int px, int py, Pane** pane);
     bool image_key(const SDL_KeyboardEvent& k);

@@ -26,6 +26,7 @@
 #include "app.hpp"
 #include "projenv.hpp"
 #include "fsio.hpp"
+#include "inspect.hpp"
 #include "kernel.hpp"
 #include "look.hpp"
 #include "missing.hpp"
@@ -68,6 +69,7 @@ std::vector<NotebookCell> aligned(const std::vector<NotebookCell>& now, const st
 struct NotebookTab {
     u64 values = 0;        // ("Show the value at the cursor": the last asked)
     u32 values_due = 0;    // (and how many have not answered yet)
+    std::map<u64, InspectRemote::Done> parts;  // (a remote kernel's arrays as pictures: their parts asked for, by id)
     std::string original;  // the notebook as last read or written
     std::shared_ptr<const std::vector<NotebookCell>> cells = std::make_shared<const std::vector<NotebookCell>>();  // its cells and their outputs
     u64 gen = ++models;    // (counts up as they change)
@@ -297,6 +299,10 @@ std::string App::expr_at_cursor() {
     return expr;
 }
 
+// (A remote kernel's array as a picture: its overview no larger than this
+// a side, its parts fetched as they come on show.)
+constexpr int kPictureFit = 1024;
+
 void App::nb_value_at_cursor(bool picture) {
     Doc& d = *pane_->doc;
     if (!d.nb) return notify("Not a notebook", 1);
@@ -304,7 +310,7 @@ void App::nb_value_at_cursor(bool picture) {
     if (expr.empty()) return notify("No name at the cursor", 1);
     NotebookTab& nb = *d.nb;
     if (!nb.kernel && !nb_start(d)) return;
-    if (picture) nb.kernel->picture(++nb.values, expr);
+    if (picture) nb.kernel->picture(++nb.values, expr, nb.kernel->remote() ? kPictureFit : 0);
     else nb.kernel->value(++nb.values, expr);
     ++nb.values_due;
     notify("Working out " + expr + "\xE2\x80\xA6");
@@ -328,12 +334,43 @@ void App::nb_value_shown(Doc& d, const std::string& json_line) {
     if (!doc.parse(json_line)) return;
     const json::Value v = doc.root();
     const std::string expr(v["expr"].str());
+    if (v["part"].boolean()) {  // (a part of a remote kernel's array: to the inspector that asked)
+        const auto it = d.nb->parts.find(static_cast<u64>(v["id"].integer()));
+        if (it == d.nb->parts.end()) return;
+        const InspectRemote::Done done = std::move(it->second);
+        d.nb->parts.erase(it);
+        std::string path(v["path"].str());
+        if (std::string host, there; split_remote(d.ed.path, &host, &there)) path = remote_prefix(host) + path;
+        done(v["ok"].boolean() ? path : std::string(), std::string(v["error"].str()));
+        dirty_ = true;
+        return;
+    }
     unnotify("Working out " + expr + "\xE2\x80\xA6");
     if (!v["ok"].boolean()) return notify(expr + ": " + std::string(v["error"].str()), 1);
     if (v["doc"].boolean()) return docs_open(expr, docs_man_text(v["text"].str()));  // (K: its documentation, from the kernel)
     std::string path(v["path"].str());
     if (std::string host, there; split_remote(d.ed.path, &host, &there)) path = remote_prefix(host) + path;
-    if (!open_path(path.c_str())) return;
+    if (v["picture"].boolean() && v["step"].integer() > 1) {  // (a remote kernel's, larger than kPictureFit: its overview, and its parts as they come on show)
+        InspectRemote r;
+        const json::Value shape = v["shape"];
+        r.h = static_cast<int>(shape.at(0).integer()), r.w = static_cast<int>(shape.at(1).integer());
+        r.channels = shape.size() > 2 ? static_cast<int>(shape.at(2).integer()) : 1;
+        r.lo = static_cast<float>(v["lo"].number()), r.hi = static_cast<float>(v["hi"].number());
+        r.step = static_cast<int>(v["step"].integer());
+        const u64 of = static_cast<u64>(v["id"].integer());
+        const u64 doc_id = d.id;
+        r.fetch = [this, of, doc_id](int y0, int y1, int x0, int x1, int step, InspectRemote::Done done) {
+            Doc* nd = find_doc(doc_id);
+            if (!nd || !nd->nb || !nd->nb->kernel || nd->nb->kernel->ended()) return done({}, "the kernel has stopped");
+            NotebookTab& nb = *nd->nb;
+            nb.kernel->picture_part(++nb.values, of, y0, y1, x0, x1, step);
+            nb.parts[nb.values] = std::move(done);
+            ++nb.values_due;
+        };
+        if (!picture_open_remote(path, std::move(r))) return;
+    } else if (!open_path(path.c_str())) {
+        return;
+    }
     if (v["picture"].boolean()) {  // (an array as a picture: its .npy in the inspector)
         std::string shape;
         for (const json::Value n : v["shape"]) shape += (shape.empty() ? "" : " × ") + std::to_string(n.integer());
@@ -491,6 +528,7 @@ void App::nb_sync() {
                     break;
                 case Kernel::Event::kEnded: {
                     nb.values_due = 0;  // (what was asked of it will not come)
+                    for (auto& [id, done] : std::exchange(nb.parts, {})) done({}, "the kernel has stopped");
                     if (nb.lost.empty()) nb.lost = nb_host_down(d);
                     if (std::string host, there; nb.lost.empty() && e.flag && split_remote(d.ed.path, &host, &there)) nb.lost = host;  // (the machine lost it: connected again already)
                     if (!nb.lost.empty()) {  // (its connection went: that is why)

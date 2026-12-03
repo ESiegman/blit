@@ -87,6 +87,12 @@ Inspect::Inspect(std::string path) : path_(std::move(path)) {
     if (!path_.empty()) start();
 }
 
+Inspect::Inspect(std::string overview, InspectRemote remote) : path_(std::move(overview)), remote_(std::make_shared<InspectRemote>(std::move(remote))) {
+    state_ = kReading;
+    a_.path = path_;
+    a_.read = start_read(path_);
+}
+
 void Inspect::start() {
     state_ = kReading;
     stamp_ = static_cast<u64>(PictureStore::file_stamp(path_));
@@ -95,7 +101,7 @@ void Inspect::start() {
 }
 
 void Inspect::reread() {
-    if (state_ != kReading && !comparing()) start();
+    if (state_ != kReading && !comparing() && !remote_) start();
 }
 
 void Inspect::compare(std::string a, std::string b, std::string name_a, std::string name_b) {
@@ -129,6 +135,8 @@ bool Inspect::sync() {
     bool any = false;
     if (a_.read && a_.take()) {
         any = true;
+        if (a_.data && remote_)  // (the range: the whole array's, every channel's)
+            for (int c = 0; c < 4; ++c) a_.lo[c] = remote_->lo, a_.hi[c] = remote_->hi;
         if (a_.data) {
             if (state_ != kReady) view_.srgb = !a_.data->encoded;  // (a PNG's values are already for display)
             if (view_.channel >= a_.data->channels) view_.channel = -1;
@@ -139,6 +147,13 @@ bool Inspect::sync() {
             state_ = a_.data ? kReady : kFailed;
         }
         a_.read.reset();
+    }
+    if (part_.read && part_.take()) {
+        any = true;
+        if (part_.data) part_x_ = asked_x_, part_y_ = asked_y_, part_step_ = asked_step_, part_new_ = true, ++parts_;
+        else error_ = "its part on show: " + part_.read->why, part_failed_ = true;
+        part_.read.reset();
+        asked_ = false;
     }
     if (b_.read && b_.take()) {
         any = true;
@@ -219,6 +234,10 @@ bool Inspect::key(SDL_Keycode k, bool shift) {
             if (!both) return false;
             show_ = show_ == kSwipe ? kA : kSwipe;
             break;
+        case SDLK_B:  // side by side (beside)
+            if (!both) return false;
+            show_ = show_ == kSide ? kA : kSide;
+            break;
         default: return false;
     }
     changed();
@@ -228,7 +247,53 @@ bool Inspect::key(SDL_Keycode k, bool shift) {
 const TextureData* Inspect::shown_data(int which) const {
     if (which == 1) return b_.data.get();
     if (which == 2) return diff_ && compared_ && diff_->why.empty() ? &diff_->d : nullptr;
+    if (which == 4) return part_.data.get();
     return a_.data.get();
+}
+
+void Inspect::set_threshold(float t) {
+    if (!can_threshold() || !std::isfinite(t)) return;
+    threshold_ = t;
+    const TextureData& d = diff_->d;
+    const size_t n = static_cast<size_t>(d.channels);
+    past_ = 0;
+    for (size_t i = 0; i < d.px.size(); i += n) {
+        bool past = false;
+        for (size_t c = 0; c < n && !past; ++c) past = !(std::fabs(d.px[i + c]) <= t);  // (NaN: past)
+        past_ += past;
+    }
+    show_ = kThreshold;
+    changed();
+}
+
+void Inspect::unset_threshold() {
+    if (show_ == kThreshold) show_ = kA, changed();
+}
+
+namespace {
+
+int side_gap(int w) { return std::max(2, w / 40); }
+
+}  // namespace
+
+int Inspect::height() const {
+    return remote_ ? remote_->h : a_.data ? a_.data->h : 0;
+}
+
+int Inspect::width() const {
+    if (remote_) return remote_->w;
+    if (!a_.data) return 0;
+    return show_ == kSide && b_.data ? a_.data->w + side_gap(a_.data->w) + b_.data->w : a_.data->w;
+}
+
+void Inspect::hover_at(int x, int y) {
+    hover_side_ = 0;
+    if (x >= 0 && show_ == kSide && b_.data && a_.data && x >= a_.data->w) {
+        x -= a_.data->w + side_gap(a_.data->w);
+        hover_side_ = 1;
+        if (x < 0 || x >= b_.data->w || y >= b_.data->h) x = y = -1;
+    }
+    hover_x = x, hover_y = y;
 }
 
 namespace {
@@ -248,29 +313,78 @@ Span shown_span(const TextureData& t, double scale, double left, double top, con
 
 }  // namespace
 
+// A remote kernel's array zoomed in past its overview: the part on show
+// (and an eighth of it more each way, for a little moving about) asked for
+// at the step it is drawn at, unless the part fetched has it. One at a time.
+void Inspect::want_part(double scale, double left, double top, const int clip[4]) {
+    if (!remote_ || !remote_->fetch || asked_ || part_failed_) return;
+    const InspectRemote& r = *remote_;
+    int want = 1;
+    while (want * 2 <= r.step && scale * want * 2 <= 1.0 + 1e-9) want *= 2;
+    if (want >= r.step) return;
+    const int x0 = std::clamp(static_cast<int>(std::floor((clip[0] - left) / scale)), 0, r.w), x1 = std::clamp(static_cast<int>(std::ceil((clip[2] - left) / scale)), 0, r.w);
+    const int y0 = std::clamp(static_cast<int>(std::floor((clip[1] - top) / scale)), 0, r.h), y1 = std::clamp(static_cast<int>(std::ceil((clip[3] - top) / scale)), 0, r.h);
+    if (x0 >= x1 || y0 >= y1) return;
+    if (part_.data && part_step_ == want && part_x_ <= x0 && part_y_ <= y0 && std::min(r.w, part_x_ + part_.data->w * want) >= x1 &&
+        std::min(r.h, part_y_ + part_.data->h * want) >= y1)
+        return;
+    const int mx = (x1 - x0) / 8, my = (y1 - y0) / 8;
+    const int ax = std::max(0, x0 - mx) / want * want, ay = std::max(0, y0 - my) / want * want;
+    const int bx = std::min(r.w, x1 + mx), by = std::min(r.h, y1 + my);
+    asked_ = true, asked_x_ = ax, asked_y_ = ay, asked_step_ = want;
+    std::weak_ptr<Inspect> self = weak_from_this();
+    r.fetch(ay, by, ax, bx, want, [self](const std::string& path, const std::string& why) {
+        const std::shared_ptr<Inspect> in = self.lock();
+        if (!in) return;
+        if (path.empty()) {
+            in->error_ = "its part on show: " + why, in->part_failed_ = true, in->asked_ = false;
+            in->changed();
+            return;
+        }
+        in->part_.path = path;
+        in->part_.read = start_read(path);
+    });
+}
+
 void Inspect::draw(Renderer& gpu, FrameDesc& fd, double scale, double left, double top, const int clip[4], u32 after, u64 frame) {
     if (!a_.data || scale <= 0) return;
+    want_part(scale, left, top, clip);
     // What is drawn: one picture, or (a swipe) A left of the mouse and B right of it.
+    // (3: A dimmed, the pixels past the threshold marked; side by side, B
+    // to the right of A beyond a gap, the two moved and zoomed together)
+    // (A remote kernel's array: its overview, each texel step × step
+    // pixels, and the part fetched over it.)
     struct Layer {
         int which;
         int clip[4];
+        double left, top, scale;  // where its first texel is, and how wide each is
     };
-    Layer layers[2];
+    Layer layers[3];
     int nlayers = 1;
-    const int which = show_ == kB && b_.data ? 1 : (show_ == kAbsolute || show_ == kSigned) && shown_data(2) ? 2 : 0;
-    layers[0] = {which, {clip[0], clip[1], clip[2], clip[3]}};
+    const int which = show_ == kB && b_.data ? 1 : (show_ == kAbsolute || show_ == kSigned) && shown_data(2) ? 2 : show_ == kThreshold && can_threshold() ? 3 : 0;
+    layers[0] = {which, {clip[0], clip[1], clip[2], clip[3]}, left, top, remote_ ? scale * remote_->step : scale};
     if (show_ == kSwipe && b_.data) {
         const double at = hover_x >= 0 ? hover_x : a_.data->w / 2.0;
         const int div = std::clamp(static_cast<int>(std::lround(left + at * scale)), clip[0], clip[2]);
         layers[0].clip[2] = div;
-        layers[1] = {1, {div, clip[1], clip[2], clip[3]}};
+        layers[1] = {1, {div, clip[1], clip[2], clip[3]}, left, top, scale};
+        nlayers = 2;
+    } else if (show_ == kSide && b_.data) {
+        const double left_b = left + (a_.data->w + side_gap(a_.data->w)) * scale;
+        layers[1] = {1, {std::clamp(static_cast<int>(std::floor(left_b)), clip[0], clip[2]), clip[1], clip[2], clip[3]}, left_b, top, scale};
         nlayers = 2;
     }
-    const TextureData& first = *shown_data(layers[0].which);
+    if (remote_ && part_.data) layers[nlayers++] = {4, {clip[0], clip[1], clip[2], clip[3]}, left + part_x_ * scale, top + part_y_ * scale, scale * part_step_};
+    // (only the whole picture: an overview's last texels may stand for pixels past its edge)
+    const int right = static_cast<int>(std::ceil(left + width() * scale)), bottom = static_cast<int>(std::ceil(top + height() * scale));
+    const TextureData& first = *shown_data(layers[0].which == 3 ? 0 : layers[0].which);
     // The step: as coarse as keeps a texel at least a pixel wide.
-    int step = 1;
-    while (step < (1 << 14) && scale * step * 2 <= 1.0 + 1e-9) step *= 2;
-    step_ = step;
+    auto step_of = [](double s) {
+        int step = 1;
+        while (step < (1 << 14) && s * step * 2 <= 1.0 + 1e-9) step *= 2;
+        return step;
+    };
+    step_ = step_of(layers[nlayers - 1].scale);
     const bool diffs = layers[0].which == 2;
     const bool one = view_.channel >= 0 || first.channels == 1;
     const int ch0 = one ? std::max(0, view_.channel) : 0, ch1 = one ? ch0 + 1 : std::min(3, first.channels);
@@ -278,8 +392,8 @@ void Inspect::draw(Renderer& gpu, FrameDesc& fd, double scale, double left, doub
     // The range of what is on show (for `r`): every step'th pixel of it, the
     // channel shown (or the colour ones), no more than about a million.
     if (range_ == kShownRange) {
-        const Span sp = shown_span(first, scale, left, top, clip);
-        int s = step;
+        const Span sp = shown_span(first, layers[0].scale, left, top, clip);
+        int s = step_of(layers[0].scale);
         while (static_cast<u64>((sp.x1 - sp.x0) / s + 1) * static_cast<u64>((sp.y1 - sp.y0) / s + 1) > (u64{1} << 20)) s *= 2;
         float lo = std::numeric_limits<float>::max(), hi = std::numeric_limits<float>::lowest();
         for (int y = sp.y0; y < sp.y1; y += s)
@@ -318,13 +432,21 @@ void Inspect::draw(Renderer& gpu, FrameDesc& fd, double scale, double left, doub
     (void)diffs;
 
     InspectTiles& ts = *tiles_;
-    const int span = InspectTiles::kTile * step;
+    if (part_new_) {  // (a part fetched: the last one's tiles let go of)
+        for (InspectTiles::Tile& tl : ts.tiles)
+            if (tl.which == 4 && tl.image) gpu.image_drop(tl.image), tl.image = 0;
+        std::erase_if(ts.tiles, [](const InspectTiles::Tile& tl) { return tl.which == 4; });
+        part_new_ = false;
+    }
+    timing_ = {};
     for (int li = 0; li < nlayers; ++li) {
         const Layer& L = layers[li];
-        const TextureData& t = *shown_data(L.which);
-        const TextureView tv = view_of(L.which);
+        const TextureData& t = *shown_data(L.which == 3 ? 0 : L.which);
+        const TextureView tv = view_of(L.which == 3 || L.which == 4 ? 0 : L.which);
         const bool alpha = !one && t.channels == 4;
-        const Span sp = shown_span(t, scale, left, top, L.clip);
+        const double lx = L.left, ly = L.top, ls = L.scale;
+        const int step = step_of(ls), span = InspectTiles::kTile * step;
+        const Span sp = shown_span(t, ls, lx, ly, L.clip);
         if (sp.x0 >= sp.x1 || sp.y0 >= sp.y1) continue;
         // The tiles on show: found, or made; those made for another view made again.
         std::vector<size_t> on_show, jobs;
@@ -352,12 +474,27 @@ void Inspect::draw(Renderer& gpu, FrameDesc& fd, double scale, double left, doub
                 const InspectTiles::Tile& tl = ts.tiles[jobs[j]];
                 const int x0 = tl.tx * span, y0 = tl.ty * span;
                 texture_transform(t, tv, x0, y0, std::min(span, t.w - x0), std::min(span, t.h - y0), step, &made[j]);
+                if (L.which == 3) {  // (past the threshold: marked red; the rest A, dimmed)
+                    const TextureData& d = diff_->d;
+                    const size_t n = static_cast<size_t>(d.channels);
+                    for (int oy = 0; oy < tl.h; ++oy)
+                        for (int ox = 0; ox < tl.w; ++ox) {
+                            const float* v = &d.px[(static_cast<size_t>(y0 + oy * step) * static_cast<size_t>(d.w) + static_cast<size_t>(x0 + ox * step)) * n];
+                            bool past = false;
+                            for (size_t c = 0; c < n && !past; ++c) past = !(std::fabs(v[c]) <= threshold_);
+                            u8* o = &made[j][(static_cast<size_t>(oy) * static_cast<size_t>(tl.w) + static_cast<size_t>(ox)) * 4];
+                            if (past) o[0] = 255, o[1] = 40, o[2] = 40, o[3] = 255;
+                            else
+                                for (int c = 0; c < 3; ++c) o[c] = static_cast<u8>(o[c] * 35 / 100);
+                        }
+                }
                 if (alpha)  // (the renderer's pictures have their colours multiplied by alpha)
                     for (size_t i = 0; i < made[j].size(); i += 4)
                         for (size_t c = 0; c < 3; ++c) made[j][i + c] = static_cast<u8>((made[j][i + c] * made[j][i + 3] + 127) / 255);
             }
         };
-        const size_t threads = std::min<size_t>(jobs.size(), std::clamp<size_t>(std::thread::hardware_concurrency(), 1, 8));
+        const size_t threads = std::min<size_t>(jobs.size(), std::clamp<size_t>(std::thread::hardware_concurrency(), 1, 16));
+        const u64 t0 = now_ns();
         if (threads > 1) {
             std::vector<std::thread> pool;
             for (size_t i = 1; i < threads; ++i) pool.emplace_back(work, i, threads);
@@ -366,8 +503,10 @@ void Inspect::draw(Renderer& gpu, FrameDesc& fd, double scale, double left, doub
         } else {
             work(0, 1);
         }
+        const u64 t1 = now_ns();
         for (size_t j = 0; j < jobs.size(); ++j) {
             InspectTiles::Tile& tl = ts.tiles[jobs[j]];
+            timing_.texels += static_cast<u64>(tl.w) * static_cast<u64>(tl.h);
             if (tl.image && gpu.image_update(tl.image, 0, 0, tl.w, tl.h, made[j].data())) {
                 ++ts.updated;
             } else {
@@ -377,19 +516,22 @@ void Inspect::draw(Renderer& gpu, FrameDesc& fd, double scale, double left, doub
             }
             tl.gen = gen_;
         }
+        timing_.tiles += static_cast<u32>(jobs.size());
+        timing_.transform_ms += static_cast<double>(t1 - t0) * 1e-6;
+        timing_.upload_ms += static_cast<double>(now_ns() - t1) * 1e-6;
         for (const size_t i : on_show) {
             const InspectTiles::Tile& tl = ts.tiles[i];
             if (!tl.image || fd.picture_count >= std::size(fd.pictures)) continue;
             PictureDraw& d = fd.pictures[fd.picture_count++];
             d = PictureDraw{};
             d.image = tl.image;
-            const double x0 = left + tl.tx * span * scale, y0 = top + tl.ty * span * scale;
+            const double x0 = lx + tl.tx * span * ls, y0 = ly + tl.ty * span * ls;
             d.rect[0] = static_cast<float>(x0), d.rect[1] = static_cast<float>(y0);
-            d.rect[2] = static_cast<float>(x0 + tl.w * step * scale), d.rect[3] = static_cast<float>(y0 + tl.h * step * scale);
+            d.rect[2] = static_cast<float>(x0 + tl.w * step * ls), d.rect[3] = static_cast<float>(y0 + tl.h * step * ls);
             // (only the picture: its last texels may reach past its edge)
             d.clip[0] = L.clip[0], d.clip[1] = L.clip[1];
-            d.clip[2] = std::min(L.clip[2], static_cast<int>(std::ceil(left + t.w * scale)));
-            d.clip[3] = std::min(L.clip[3], static_cast<int>(std::ceil(top + t.h * scale)));
+            d.clip[2] = std::min({L.clip[2], static_cast<int>(std::ceil(lx + t.w * ls)), L.which == 1 ? L.clip[2] : right});
+            d.clip[3] = std::min({L.clip[3], static_cast<int>(std::ceil(ly + t.h * ls)), bottom});
             d.after = after;
             d.sharp = true;  // (each texel a square: the values, not a blend of them)
             d.clear = alpha;
@@ -417,20 +559,30 @@ std::string num(double v) {
 
 std::string Inspect::under() const {
     if (!a_.data || hover_x < 0) return {};
+    if (remote_) {  // (a remote kernel's: the value of the part fetched there, else the overview's, of the pixel it is)
+        const bool in_part = part_.data && hover_x >= part_x_ && hover_y >= part_y_ && (hover_x - part_x_) / part_step_ < part_.data->w && (hover_y - part_y_) / part_step_ < part_.data->h;
+        const TextureData& t = in_part ? *part_.data : *a_.data;
+        const int u = in_part ? part_step_ : remote_->step, ox = in_part ? part_x_ : 0, oy = in_part ? part_y_ : 0;
+        const int i = (hover_x - ox) / u, j = (hover_y - oy) / u;
+        const std::string v = texture_value(t, i, j);
+        if (v.empty()) return {};
+        return std::to_string(ox + i * u) + "," + std::to_string(oy + j * u) + v.substr(std::min(v.size(), v.find("  ")));
+    }
     // Which picture is shown there: compared, named.
-    int w = show_ == kB && b_.data ? 1 : (show_ == kAbsolute || show_ == kSigned) && shown_data(2) ? 2 : 0;
+    int w = show_ == kB && b_.data ? 1 : (show_ == kAbsolute || show_ == kSigned || show_ == kThreshold) && shown_data(2) ? 2 : 0;
+    if (show_ == kSide && b_.data) w = hover_side_;
     if (show_ == kSwipe && b_.data && hover_x >= 0) w = 0;  // (the divider is at the mouse: A's value, B's beside it)
     const TextureData* t = shown_data(w);
     if (!t || hover_x >= t->w || hover_y >= t->h) return {};
     std::string v = texture_value(*t, hover_x, hover_y);
     if (!comparing()) return v;
-    const size_t gap = v.find("   ");
-    const std::string at = v.substr(0, gap), vals = gap == std::string::npos ? std::string() : v.substr(gap + 3);
+    const size_t gap = v.find("  ");  // ("x,y  R 0.5  G 1  B 0")
+    const std::string at = v.substr(0, gap), vals = gap == std::string::npos ? std::string() : v.substr(gap + 2);
     const std::string name = w == 1 ? name_b_ : w == 2 ? name_b_ + " − " + name_a_ : name_a_;
     std::string out = at + "   " + name + ": " + vals;
     if (show_ == kSwipe && b_.data && hover_x < b_.data->w && hover_y < b_.data->h) {
         const std::string bv = texture_value(*b_.data, hover_x, hover_y);
-        out += "   " + name_b_ + ": " + bv.substr(std::min(bv.size(), bv.find("   ") + 3));
+        out += "   " + name_b_ + ": " + bv.substr(std::min(bv.size(), bv.find("  ") + 2));
     }
     return out;
 }
@@ -442,7 +594,7 @@ std::string Inspect::status() const {
     const bool one = view_.channel >= 0 || t.channels == 1;
     std::string s;
     if (comparing()) {
-        s = show_ == kB ? name_b_ : show_ == kAbsolute ? "|" + name_b_ + " − " + name_a_ + "|" : show_ == kSigned ? name_b_ + " − " + name_a_ : show_ == kSwipe ? name_a_ + " | " + name_b_ : name_a_;
+        s = show_ == kB ? name_b_ : show_ == kAbsolute ? "|" + name_b_ + " − " + name_a_ + "|" : show_ == kSigned ? name_b_ + " − " + name_a_ : show_ == kSwipe ? name_a_ + " | " + name_b_ : show_ == kSide ? name_a_ + " ‖ " + name_b_ : show_ == kThreshold ? name_a_ + ", past " + num(threshold_) + " marked" : name_a_;
         s += "   ";
     }
     s += view_.channel >= 0 ? kNames[view_.channel] : t.channels == 1 ? "grey" : "RGB";
@@ -467,10 +619,12 @@ std::string Inspect::figures() const {
     if (!compared_ || !diff_ || !diff_->why.empty() || !diff_->done.load(std::memory_order_acquire)) return {};
     const Diff& d = *diff_;
     if (d.differ == 0) return "the same: no pixel differs";
-    char b[200];
+    char b[240];
     std::snprintf(b, sizeof b, "MSE %.3g   PSNR %s dB   largest %.4g   %llu of %llu pixels differ", d.mse, std::isfinite(d.psnr) ? num(d.psnr).c_str() : "∞", static_cast<double>(d.most),
                   static_cast<unsigned long long>(d.differ), static_cast<unsigned long long>(d.pixels));
-    return b;
+    std::string out = b;
+    if (show_ == kThreshold) out += "   " + std::to_string(past_) + " past " + num(threshold_);
+    return out;
 }
 
 std::string Inspect::dump() const {
@@ -478,9 +632,17 @@ std::string Inspect::dump() const {
     if (state_ == kFailed) return "failed (" + error_ + ")";
     const TextureData& t = *a_.data;
     char b[256];
-    std::snprintf(b, sizeof b, "ready %s %dx%dx%d step %d tiles %zu made %llu updated %llu", t.format.c_str(), t.w, t.h, t.channels, step_, tiles_->tiles.size(),
+    std::snprintf(b, sizeof b, "ready %s %dx%dx%d step %d tiles %zu made %llu updated %llu", t.format.c_str(), width(), height(), t.channels, step_, tiles_->tiles.size(),
                   static_cast<unsigned long long>(tiles_->made), static_cast<unsigned long long>(tiles_->updated));
     std::string out = b;
+    if (remote_) {
+        std::snprintf(b, sizeof b, " remote overview %dx%d at step %d parts %u", t.w, t.h, remote_->step, parts_);
+        out += b;
+        if (part_.data) {
+            std::snprintf(b, sizeof b, " part %d,%d %dx%d at step %d", part_x_, part_y_, part_.data->w, part_.data->h, part_step_);
+            out += b;
+        }
+    }
     out += " view " + status();
     if (const std::string f = figures(); !f.empty()) out += " figures " + f;
     if (!error_.empty()) out += " error " + error_;

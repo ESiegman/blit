@@ -777,6 +777,28 @@ def test_compare(t):
     got = views("imagedump", a, os.path.join(d, "small.png"))
     t.check("two of different sizes: said, A shown", "error a.png is 16 × 8 × 3 and small.png 8 × 8 × 3: not compared" in got[0], True)
 
+    # A threshold (t, typed): the pixels that differ by more than it marked
+    # red over A dimmed, and how many; t again, A.
+    got = views("key:t;frame;text:0.1;key:Return;frame;imagedump;key:t;frame;imagedump;key:t;frame;text:0.3;key:Return;frame;imagedump")
+    t.check("t 0.1, t, t 0.3: those past it marked, how many; A; again", [(g.split("   ")[0], re.search(r"\d+ past \S+$|pixels differ$", g.split(" under ")[0]).group(0)) for g in got],
+            [("a.png, past 0.1 marked", "4 past 0.1"), ("a.png", "pixels differ"), ("a.png, past 0.3 marked", "1 past 0.3")])
+    out = run(t, "800x600", "comparepics:%s|%s;imagewait;frame;imagedump" % (a, b), a, where=True)
+    x0, y0, x1, y1 = at(out)
+    s = (x1 - x0) / 16
+    px = lambda x, y: "pixel:%d,%d" % (x0 + (x + 0.5) * s, y0 + (y + 0.5) * s)
+    out = run(t, "800x600", "comparepics:%s|%s;imagewait;frame;key:t;frame;text:0.1;key:Return;frame;%s;%s" % (a, b, px(1, 1), px(0, 0)), a)
+    t.check("marked red; the rest A at a third", pixels(" ;; ".join(l for l in out.split(" ;; ") if l.startswith("pixel"))), "255 40 40 ;; 0 0 35")
+    # Side by side (b): B beside A beyond a gap, the two moved and zoomed
+    # together; the value under the mouse of the side it is over.
+    out = run(t, "800x600", "comparepics:%s|%s;imagewait;frame;key:b;frame;imagedump" % (a, b), a, where=True)
+    x0, y0, x1, y1 = at(out)
+    t.check("b: A ‖ B, as wide as both and the gap", (re.sub(r" zoom .*", "", out).split(" view ")[-1].split("   ")[0], round((x1 - x0) / (y1 - y0) * 8)), ("a.png ‖ b.png", 34))
+    s = (x1 - x0) / 34
+    bx, by = x0 + (18 + 15.5) * s, y0 + 7.5 * s
+    out = run(t, "800x600", "comparepics:%s|%s;imagewait;frame;key:b;frame;pixel:%d,%d;mouse:%g,%g;frame;imagedump" % (a, b, bx, by, bx / 2, by / 2), a)
+    t.check("B's last pixel at its place: blue", pixels(out.split(" ;; ")[0]).split()[2], "255")
+    t.check("the mouse over B: B's value", re.search(r"under (\d+,\d+)\s+(\S+): R \S+\s+G \S+\s+B (\S+)", out).groups() if " under " in out else None, ("15,7", "b.png", "1"))
+
     # git: a changed PNG's diff, its version in the index against the file.
     if not shutil.which("git"):
         return

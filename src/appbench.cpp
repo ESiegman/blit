@@ -15,6 +15,8 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "imagetabs.hpp"
+#include "inspect.hpp"
 #include "projenv.hpp"
 #include "missing.hpp"
 #include "spell.hpp"
@@ -540,6 +542,47 @@ struct Bench {
         return 0;
     }
 
+    // The inspector (inspect.hpp) on the picture opened (a large one: a 6K
+    // EXR, a .npy): fitted, then at its own size, the exposure changed each
+    // frame, so that every tile on show is made again through the transform
+    // and updated in place: the transform's time (its threads waited for),
+    // the uploads' (image_update for each tile; the GPU's copy not waited
+    // for) and the whole frame's.
+    int inspect() {
+        a.picture_wait();
+        a.frame();
+        const Inspect* in = a.pane_->doc->image ? ImageTabs::inspect(*a.pane_->doc->image) : nullptr;
+        if (!in || in->state() != Inspect::kReady) {
+            std::fprintf(stderr, "inspect: the file in front is not open in the inspector\n");
+            return 1;
+        }
+        const TextureData& t = in->data();
+        for (const char* zoom : {"fit", "actual"}) {
+            a.run_script(zoom[0] == 'f' ? "key:0" : "key:1");
+            a.frame();
+            Series tr, up, whole;
+            Inspect::Timing last;
+            const int n = a.opt_.frames > 0 ? a.opt_.frames : 60;
+            for (int i = 0; i < n; ++i) {
+                a.run_script(i % 2 ? "key:shift+e" : "key:e");
+                const u64 t0 = now_ns();
+                a.frame();
+                whole.add(static_cast<double>(now_ns() - t0) * 1e-6);
+                last = in->timing();
+                tr.add(last.transform_ms), up.add(last.upload_ms);
+            }
+            a.gpu_.wait_idle();
+            std::printf("{\"bench\":\"inspect\",\"case\":\"%s\",\"driver\":\"%s\",\"target\":\"%s %dx%d\",\"picture\":\"%s %dx%dx%d\",\"step\":%d,\"tiles\":%u,\"texels\":%llu,"
+                        "\"threads\":%u,\"frames\":%d,\"transform_ms\":{\"mean\":%.2f,\"p50\":%.2f,\"max\":%.2f},\"upload_ms\":{\"mean\":%.2f,\"p50\":%.2f,\"max\":%.2f},"
+                        "\"frame_ms\":{\"mean\":%.2f,\"p50\":%.2f,\"max\":%.2f},\"mtexels_per_s\":%.0f}\n",
+                        zoom, a.gpu_.driver(), a.win_ ? "window" : "offscreen", a.px_w_, a.px_h_, t.format.c_str(), t.w, t.h, t.channels, in->step(), last.tiles,
+                        static_cast<unsigned long long>(last.texels), std::clamp(std::thread::hardware_concurrency(), 1u, 16u), n, tr.mean(), tr.pct(0.5), tr.pct(1.0), up.mean(), up.pct(0.5),
+                        up.pct(1.0), whole.mean(), whole.pct(0.5), whole.pct(1.0), static_cast<double>(last.texels) / std::max(1e-9, tr.pct(0.5) * 1e-3) * 1e-6);
+            std::fflush(stdout);
+        }
+        return 0;
+    }
+
     // Real window, no input: an idle editor should draw nothing and burn nothing.
     int idle() {
         if (!a.win_) {
@@ -621,6 +664,7 @@ int App::run_bench() {
     // before each frame as the main loop takes it.
     if (!std::strcmp(name, "term")) return b.frames("term", opt_.frames > 0 ? opt_.frames : 300, [&](int) { term_sync(); }), 0;
     if (!std::strcmp(name, "wavezoom") || !std::strcmp(name, "wavepan")) return b.wave(name);
+    if (!std::strcmp(name, "inspect")) return b.inspect();
     std::fprintf(stderr, "unknown benchmark: %s\n", name);
     return 1;
 }

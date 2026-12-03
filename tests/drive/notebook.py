@@ -790,3 +790,27 @@ def test_array_as_picture(t):
     t.check("channels first: moved last", re.sub(r" step .*", "", got[0]) if got else "", "blit-picture-PID-1.npy: inspect ready npy <f4 (8, 6, 3) 6x8x3")
     got = dump("vim:6G0;command:Show the array at the cursor as a picture;messagewait:not a picture's shape")
     t.check("one row: not a picture, said", got, [])
+
+
+def test_remote_array_as_picture(t):
+    # A remote kernel's array as a picture, larger than an overview: the
+    # array kept there and only its overview fetched (every fourth pixel,
+    # here), then the part on show at the step it is drawn at; zoomed to
+    # actual size, that part at step 1, its values the array's. (Where
+    # python3 has numpy.)
+    setup(t)
+    if subprocess.run(["python3", "-c", "import numpy"], capture_output=True).returncode:
+        t.skip("no numpy for python3 here")
+    there = t.path("there")
+    t.write("there/np/.venv/bin/python", '#!/bin/sh\nexec python3 "$@"\n', 0o755)
+    write_json(there + "/np/p.ipynb", {"cells": [{"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [],
+                                                  "source": src("import numpy as np\nbig = np.arange(3000)[None, :] + 10000.0 * np.arange(2000)[:, None]")}],
+                                       "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    show = "open:ssh://box%s/np/p.ipynb;remotewait;mdwait;vim:2G;key:shift+Return;nbwait;vim:3G0;command:Show the array at the cursor as a picture;nbwait;imagewait;frame;nbwait;imagewait;frame;" % there
+    out = rs(once(t, show + "imagedump;key:1;frame;nbwait;imagewait;frame;imagedump;mouse:400,300;frame;imagedump", env=remote_env(t, there)))
+    got = [re.sub(r" zoom .*", "", re.sub(r"blit-picture-[0-9]+-", "blit-picture-PID-", l)) for l in out if l.startswith("blit-picture-")]
+    t.check("the overview fetched, then the part on show (all of it, fitted) at step 2", re.sub(r" step \d+ tiles .* remote | view .*", " ", got[0]) if got else "",
+            "blit-picture-PID-1.npy: inspect ready npy <f4 (500, 750) 3000x2000x1 overview 750x500 at step 4 parts 1 part 0,0 1500x1000 at step 2 ")
+    t.check("actual size: a part at step 1", re.search(r"parts (\d+) part \S+ \S+ at step (\d+)", got[1]).groups() if len(got) > 1 and " part " in got[1] else None, ("2", "1"))
+    m = re.search(r"under (\d+),(\d+)\s+(\S+)", got[2]) if len(got) > 2 else None
+    t.check("the value under the mouse: the array's", bool(m) and float(m.group(3)) == int(m.group(1)) + 10000 * int(m.group(2)), True)

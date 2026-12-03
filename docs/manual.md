@@ -5194,7 +5194,7 @@ the file's values are already for display (a PNG's or a JPEG's).
 
 The file is read on a thread of its own, here or on another machine. What
 is on show is made into tiles of 512 texels a side, each a texture of its
-own, on as many threads as there are cores (up to eight): zoomed out,
+own, on as many threads as there are cores (up to sixteen): zoomed out,
 tiles of every second, fourth... pixel, so that a texel is drawn at least
 a pixel wide; zoomed in, each pixel a square (its value, not a blend of
 its neighbours'). A change of the view makes the tiles on show again in
@@ -5210,7 +5210,14 @@ in the program itself, in the frame chosen (by an evaluate of numpy's
 `save`, so it needs numpy there). Rows and columns, or rows, columns and
 up to four channels; channels first (3 × H × W, as torch has them) are
 moved last; a torch tensor is taken from wherever it is (the GPU too).
-On another machine the array is saved there and fetched.
+On another machine the array is saved there and fetched; one from a
+notebook's kernel there that is larger than 1024 pixels a side is kept
+there, and only what is on show is fetched: first the whole of it at
+every second, fourth... pixel (an overview no larger than 1024 a side),
+then, zoomed in, the part on show at the step it is drawn at (and an
+eighth of it more each way), drawn over the overview. The range keys use
+the whole array's range; the value under the mouse is the finest one
+fetched there.
 
 **Comparing two pictures.** "Compare the picture with another…" (from a
 picture's tab, or with a picture's file in front) shows it and the one
@@ -5226,6 +5233,8 @@ inspector reads, and the others as the system reads them.
 | A, then B | `f` or the space bar |
 | Their difference | `d`: \|B − A\| over 0 to the largest difference; again, B − A signed, over that each way; again, A |
 | A swipe | `w`: A left of the mouse, B right of it |
+| Side by side | `b`: B beside A, moved and zoomed together; the value under the mouse is that of the side it is over |
+| A threshold | `t`, then a number: the pixels that differ by more than it in any channel marked red over A dimmed, and how many; `t` again, A |
 
 The row at the bottom says the error figures: the mean squared
 difference (MSE), the PSNR (over A's range of values, or 1 for a PNG's or

@@ -8,6 +8,7 @@
 // to it, and given back here to be drawn and asked.
 #include <SDL3/SDL.h>
 
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -23,6 +24,7 @@ class PictureStore;
 class Renderer;
 class Inspect;
 struct InspectTiles;
+struct InspectRemote;
 struct FrameDesc;
 struct ImageView;
 
@@ -32,6 +34,8 @@ public:
         virtual ~Host() = default;
         virtual TabLooks looks() = 0;
         virtual float scroll_lines() = 0;  // lines a notch of the mouse wheel
+        // A value typed (the inspector's threshold): answer(text), or nothing if it is let go.
+        virtual void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) = 0;
     };
 
     ImageTabs(Host& host, PictureStore& store, Renderer& gpu);
@@ -48,7 +52,9 @@ public:
     std::shared_ptr<ImageView> open(const std::string& full, u64 source = 0);
     // A view of the picture at `full` read as data (the inspector).
     std::shared_ptr<ImageView> open_data(const std::string& full);
+    std::shared_ptr<ImageView> open_remote(const std::string& overview, InspectRemote remote);  // (a remote kernel's array: inspect.hpp)
     static bool is_data(const ImageView& v);
+    static const Inspect* inspect(const ImageView& v);  // its inspector (null: a picture's tab)
     // Two pictures compared in one (A, then B: "HEAD", "now"): both read
     // from now, or (a or b empty) once compare() is told where they are, or
     // compare_failed() why one cannot be had (git could not give it).

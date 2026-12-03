@@ -14,6 +14,11 @@
 // between them at the mouse, and the error figures (MSE, PSNR, the largest
 // difference, how many pixels differ).
 //
+// From a remote kernel, only what is on show is fetched: the whole array
+// at a coarse step first (its overview, each texel standing for step × step
+// pixels), then, zoomed in, the part on show at the step it is drawn at,
+// drawn over it; each a .npy on the kernel's machine, read as any file there.
+//
 // Tiles are kTile texels a side, of the picture at a step (every step'th
 // pixel each way, a power of two) chosen so that a texel is drawn at least a
 // pixel wide: zoomed out, a coarser step; zoomed in, step 1, each texel a
@@ -22,6 +27,7 @@
 #include <SDL3/SDL.h>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -39,7 +45,7 @@ struct FrameDesc;
 struct InspectTiles {
     static constexpr int kTile = 512;
     struct Tile {
-        int which = 0;                  // of A, B or their difference (0, 1, 2)
+        int which = 0;                  // of A, B or their difference (0, 1, 2; 3 A marked; 4 a remote part)
         int step = 1, tx = 0, ty = 0;  // which: of the picture at `step`, the (tx, ty)th
         int w = 0, h = 0;               // texels (fewer at the picture's right and bottom edges)
         u32 image = 0;
@@ -55,11 +61,24 @@ struct InspectTiles {
 // picture: a JPEG, an 8-bit PNG) as the system reads it, in [0, 1].
 bool inspect_read(const std::string& path, TextureData* out, std::string* why);
 
-class Inspect {
+// An array in a remote kernel: its size and range (every channel's), its
+// overview's step, and how a part of it is asked for (rows y0 to y1 and
+// columns x0 to x1, every step'th): done given the part's .npy (a path blit
+// reads), or why not, on the main thread.
+struct InspectRemote {
+    int w = 0, h = 0, channels = 1;
+    float lo = 0, hi = 0;
+    int step = 1;
+    using Done = std::function<void(const std::string& path, const std::string& why)>;
+    std::function<void(int y0, int y1, int x0, int x1, int step, Done done)> fetch;
+};
+
+class Inspect : public std::enable_shared_from_this<Inspect> {
 public:
     enum State { kReading, kReady, kFailed };
 
     explicit Inspect(std::string path);  // read from now, on a thread of its own ("": until compare())
+    Inspect(std::string overview, InspectRemote remote);  // a remote kernel's array: its overview read, its parts fetched as they come on show
     void reread();                       // (its file changed on disk)
 
     // Compared from now: A and B read (each on a thread of its own), named
@@ -71,7 +90,7 @@ public:
     // On the main thread: true when a read has finished since the last call.
     bool sync();
     State state() const { return state_; }
-    bool busy() const { return state_ == kReading || (comparing() && !compared_); }
+    bool busy() const { return state_ == kReading || (comparing() && !compared_) || asked_; }
     const TextureData& data() const { return *a_.data; }
     const std::string& error() const { return error_; }
     const std::string& path() const { return path_; }
@@ -82,8 +101,18 @@ public:
     bool key(SDL_Keycode k, bool shift);
     const TextureView& view() const { return view_; }
     enum Range { kDataRange, kShownRange };  // the data's (or the channel's), or the part on show's
-    enum Show { kA, kB, kAbsolute, kSigned, kSwipe };
+    enum Show { kA, kB, kAbsolute, kSigned, kSwipe, kThreshold, kSide };
     Show show() const { return show_; }
+    // Compared: the pixels whose difference (in any channel) is larger than
+    // t marked over A dimmed; how many there are.
+    bool can_threshold() const { return compared_ && diff_ && diff_->why.empty(); }
+    float threshold() const { return threshold_; }
+    void set_threshold(float t);
+    void unset_threshold();
+    // Its width as laid out: side by side, A and B with a gap between.
+    int width() const;
+    int height() const;
+    void hover_at(int x, int y);  // the mouse at (x, y) of that width (-1: off it)
 
     // The tiles on show drawn: the picture at `scale` (window pixels to a
     // picture pixel) with its top left corner at (left, top), inside clip
@@ -91,6 +120,15 @@ public:
     void draw(Renderer& gpu, FrameDesc& fd, double scale, double left, double top, const int clip[4], u32 after, u64 frame);
     std::shared_ptr<InspectTiles> tiles() const { return tiles_; }
     int step() const { return step_; }
+    // The last draw's work (for the benchmark): tiles made, the transform's
+    // time (on its threads, waited for) and the uploads' (image_add or
+    // image_update for each, on this thread; the GPU's copy not waited for).
+    struct Timing {
+        u32 tiles = 0;
+        double transform_ms = 0, upload_ms = 0;
+        u64 texels = 0;
+    };
+    const Timing& timing() const { return timing_; }
 
     // The picture's pixel under the mouse (-1: none): its value on the
     // bottom row, and where a swipe divides A from B.
@@ -143,8 +181,21 @@ private:
     Range range_ = kDataRange;
     Show show_ = kA;
     float shown_lo_ = 0, shown_hi_ = 1;  // the part on show's range, as last drawn
+    float threshold_ = 0;
+    u64 past_ = 0;      // pixels past it
+    int hover_side_ = 0;  // side by side: the mouse over B
+    // A remote kernel's array: the part on show fetched (where it starts in
+    // the whole, and its step), the one asked for, and how many fetched.
+    std::shared_ptr<InspectRemote> remote_;
+    Side part_;
+    int part_x_ = 0, part_y_ = 0, part_step_ = 1;
+    int asked_x_ = 0, asked_y_ = 0, asked_step_ = 1;
+    bool asked_ = false, part_new_ = false, part_failed_ = false;
+    u32 parts_ = 0;
+    void want_part(double scale, double left, double top, const int clip[4]);
     u64 gen_ = 1;
     int step_ = 1;
+    Timing timing_;
     std::shared_ptr<InspectTiles> tiles_ = std::make_shared<InspectTiles>();
 };
 

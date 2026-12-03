@@ -8,6 +8,7 @@
 
 #include "app.hpp"
 #include "imagetabs.hpp"
+#include "inspect.hpp"
 #include "remote.hpp"
 
 namespace blit {
@@ -21,6 +22,12 @@ struct App::Pictures final : ImageTabs::Host {
 
     TabLooks looks() override { return app.tab_looks(); }
     float scroll_lines() override { return app.cfg_.scroll_lines; }
+    void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) override {
+        app.find_choose(kFindInput, prompt, typed, [this, answer = std::move(answer)](const std::string& t) {
+            answer(t);
+            app.dirty_ = true;
+        });
+    }
 };
 
 App::Pictures& App::pictures() {
@@ -120,6 +127,14 @@ u64 App::pictures_gen() const { return pictures_ ? pictures_->store.gen() : 0; }
 // a document with the file's path, for the tab and for finding it again,
 // with no text.
 bool App::image_open(const std::string& full, bool data) {
+    return image_open_view(full, data ? pictures().tabs.open_data(full) : pictures().tabs.open(full));
+}
+
+bool App::picture_open_remote(const std::string& overview, InspectRemote remote) {
+    return image_open_view(overview, pictures().tabs.open_remote(overview, std::move(remote)));
+}
+
+bool App::image_open_view(const std::string& full, std::shared_ptr<ImageView> view) {
     auto fresh = std::make_shared<Doc>();
     fresh->ed.path = full;
     fresh->read_only = true;
@@ -128,7 +143,7 @@ bool App::image_open(const std::string& full, bool data) {
         fresh->disk_stamp = PictureStore::file_stamp(full);
         recent_add(full, false);
     }
-    fresh->image = data ? pictures().tabs.open_data(full) : pictures().tabs.open(full);
+    fresh->image = std::move(view);
     const bool reuse = pane_->doc->ed.path.empty() && !pane_->doc->ed.modified() && pane_->doc->ed.buf.size() == 0 && !pane_->doc->read_only;
     size_t at = pane_->tab + 1;
     if (reuse) {

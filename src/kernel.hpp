@@ -58,7 +58,13 @@ public:
     // as a kValue event (its JSON: ok, path, rows, cols, cut; or error).
     void value(u64 id, std::string_view expr);
     void doc(u64 id, std::string_view expr);  // (K in a notebook: the value's documentation, pydoc's, as a kValue event with "doc" and "text")
-    void picture(u64 id, std::string_view expr);  // (an array as a picture: a .npy written, as a kValue event with "picture", "path", "shape", "lo", "hi", "nans"; texdata.hpp reads it)
+    // fit (a remote kernel's): the array kept there by this id, and only its
+    // overview written (every step'th pixel, the step a power of two that
+    // brings its larger side to fit or under), "step" in the answer; its
+    // parts then asked for by picture_part (rows y0 to y1, columns x0 to x1,
+    // every step'th), each answered as a kValue event with "part".
+    void picture(u64 id, std::string_view expr, int fit = 0);
+    void picture_part(u64 id, u64 of, int y0, int y1, int x0, int x1, int step);  // (an array as a picture: a .npy written, as a kValue event with "picture", "path", "shape", "lo", "hi", "nans"; texdata.hpp reads it)
     // The cell running stopped: Ctrl+C in it (SIGINT to the helper).
     void interrupt();
     std::vector<Event> poll();

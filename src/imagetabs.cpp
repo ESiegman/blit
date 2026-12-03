@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 
 #include "config.hpp"
 #include "font.hpp"
@@ -73,7 +74,7 @@ const PictureInfo* info_of(PictureStore& store, ImageView& v) {
     p.state = in.state() == Inspect::kReady ? PictureInfo::kReady : in.state() == Inspect::kFailed ? PictureInfo::kFailed : PictureInfo::kReading;
     if (in.state() == Inspect::kReady) {
         const TextureData& t = in.data();
-        p.w = p.full_w = t.w, p.h = p.full_h = t.h;
+        p.w = p.full_w = in.width(), p.h = p.full_h = in.height();
         p.kind = t.format;
     }
     p.error = in.error();
@@ -126,7 +127,17 @@ std::shared_ptr<ImageView> ImageTabs::open_data(const std::string& full) {
     return v;
 }
 
+std::shared_ptr<ImageView> ImageTabs::open_remote(const std::string& overview, InspectRemote remote) {
+    auto v = std::make_shared<ImageView>();
+    v->path = overview;
+    v->data = std::make_shared<Inspect>(overview, std::move(remote));
+    inspects_.push_back(v->data);
+    tiles_.push_back(v->data->tiles());
+    return v;
+}
+
 bool ImageTabs::is_data(const ImageView& v) { return v.data != nullptr; }
+const Inspect* ImageTabs::inspect(const ImageView& v) { return v.data.get(); }
 
 std::shared_ptr<ImageView> ImageTabs::open_compare(const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b) {
     auto v = open_data({});
@@ -303,7 +314,11 @@ void ImageTabs::layout(std::span<const Placed> on_show, FrameDesc& fd, u64 frame
             c = v.box.put(font, r, c + 3, info, info_ink);
             static constexpr Hint kHints[] = {{"+ -", "zoom"}, {"0", "fit"}, {"1", "actual size"}};
             static constexpr Hint kDataHints[] = {{"c", "channel"}, {"e E", "exposure"}, {"r", "range"}, {"m", "map"}};
-            if (v.data) {
+            static constexpr Hint kCompareHints[] = {{"f", "flip"}, {"d", "difference"}, {"w", "swipe"}, {"b", "beside"}, {"t", "threshold"}};
+            if (v.data && v.data->comparing()) {
+                const u32 kw = hints_width(kCompareHints, font);
+                if (!keys.empty() && c + 3 + kw + edge < cols) put_hints(v.box, font, r, cols - edge - kw, kCompareHints);
+            } else if (v.data) {
                 const u32 kw = hints_width(kDataHints, font);
                 if (!keys.empty() && c + 3 + kw + edge < cols) put_hints(v.box, font, r, cols - edge - kw, kDataHints);
             } else {
@@ -373,6 +388,20 @@ bool ImageTabs::key(ImageView& v, const SDL_KeyboardEvent& k) {
     const PictureInfo* p = info_of(store_, v);
     if (p->state != PictureInfo::kReady) return false;
     const bool cmd = (k.mod & kPrimaryMod) != 0;
+    if (v.data && !cmd && k.key == SDLK_T && v.data->can_threshold()) {  // the threshold: typed (t again: A)
+        if (v.data->show() == Inspect::kThreshold) {
+            v.data->unset_threshold();
+            v.key = 0;
+            return true;
+        }
+        std::weak_ptr<Inspect> w = v.data;
+        host_.ask("Mark the pixels that differ by more than", "", [w](const std::string& typed) {
+            char* end = nullptr;
+            const float t = std::strtof(typed.c_str(), &end);
+            if (const std::shared_ptr<Inspect> in = w.lock(); in && end != typed.c_str()) in->set_threshold(t);
+        });
+        return true;
+    }
     if (v.data && !cmd && v.data->key(k.key, (k.mod & SDL_KMOD_SHIFT) != 0)) {
         v.key = 0;  // (its bottom row made again)
         return true;
@@ -451,12 +480,11 @@ bool ImageTabs::held(const ImageView& v) { return v.dragging; }
 
 bool ImageTabs::hover(ImageView& v, float px, float py) {
     if (!v.data || v.data->state() != Inspect::kReady || v.scale <= 0) return false;
-    const TextureData& t = v.data->data();
     int x = static_cast<int>(std::floor((px - v.rect[0]) / v.scale)), y = static_cast<int>(std::floor((py - v.rect[1]) / v.scale));
-    if (x < 0 || y < 0 || x >= t.w || y >= t.h || px < v.ax || py < v.ay || px >= v.ax + v.aw || py >= v.ay + v.ah) x = y = -1;
-    if (x == v.data->hover_x && y == v.data->hover_y) return false;
-    v.data->hover_x = x, v.data->hover_y = y;
-    return true;
+    if (x < 0 || y < 0 || x >= v.data->width() || y >= v.data->height() || px < v.ax || py < v.ay || px >= v.ax + v.aw || py >= v.ay + v.ah) x = y = -1;
+    const int was_x = v.data->hover_x, was_y = v.data->hover_y;
+    v.data->hover_at(x, y);
+    return v.data->hover_x != was_x || v.data->hover_y != was_y || v.data->show() == Inspect::kSide;
 }
 
 void ImageTabs::mouse_motion(ImageView& v, float px, float py) {
