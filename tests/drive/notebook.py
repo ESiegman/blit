@@ -726,3 +726,32 @@ def test_ipython(t):
         "ipython pid P idle|2 code [1] same stream display_data stream execute_result|3 code [2] same stream error|4 code [ ] same|rich|Wall time|Out[1]: 1|ZeroDivisionError Traceback (most recent call last)|ZeroDivisionError: division by zero|",
     )
     t.check("IPython: its traceback in colour", coloured(al, r".*\[#([0-9a-f]*)\]ZeroDivisionError\[#([0-9a-f]*)\] *Traceback.*"), "coloured")
+
+
+def test_value_at_the_cursor(t):
+    # "Show the value at the cursor": the name under the cursor (or the
+    # expression chosen) worked out in the notebook's kernel, after the cells
+    # before it, as a table in the table view: a list of rows, a list of
+    # lists, a list of values; one that is no table, said.
+    setup(t)
+    plain(t)
+
+    def code(s):
+        return {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": src(s)}
+
+    path = t.path("plain", "v.ipynb")
+    write_json(path, {"cells": [code("rows = [{'name': 'a', 'n': 1}, {'name': 'b', 'n': 2}]\ngrid = [[1, 2, 3], [4, 5, 6]]\nword = 'hi'")],
+                      "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    show = "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;" % path
+
+    def table(script):
+        return rs(once(t, show + script))
+
+    out = table("vim:2G0;command:Show the value at the cursor;nbwait;tablewait;frame;tabledump;tabsdump")
+    dumped = [re.sub(r"blit-value-[0-9]+-", "blit-value-PID-", l) for l in out if l.startswith("blit-value-")]
+    t.check("a list of rows: a column each key, its cells", dumped[-1] if dumped else "", "blit-value-PID-1.csv 2 rows 2 cols ',' | cursor 1,1 | cols nameT n# | rows 1:a,1 2:b,2")
+    t.check("its tab, named by the expression", any("Value: rows (2 rows)" in l for l in out), True)
+    out = table("vim:3G0;command:Show the value at the cursor;nbwait;tablewait;frame;tabsdump")
+    t.check("a list of lists", any("Value: grid (2 rows)" in l for l in out), True)
+    out = table("vim:4G0;command:Show the value at the cursor;messagewait:not a table")
+    t.check("a string: no table, said", any("word: not a table: builtins.str" in l for l in out), True)

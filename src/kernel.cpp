@@ -243,6 +243,9 @@ void Kernel::Link::heard(std::string_view line) {
     } else if (type == "clear") {
         e.kind = Event::kClear;
         e.flag = v["wait"].boolean();
+    } else if (type == "value") {  // (value(): its answer, as it is)
+        e.kind = Event::kValue;
+        e.text = std::string(line);
     } else if (type == "done") {
         e.kind = Event::kDone;
         e.count = v["count"].integer(-1);
@@ -369,6 +372,14 @@ void Kernel::run(u64 cell, std::string_view code, u32 columns) {
     link_->send(line);
 }
 
+void Kernel::value(u64 id, std::string_view expr) {
+    if (!link_) return;
+    std::string line = "{\"op\":\"value\",\"id\":" + std::to_string(id) + ",\"expr\":";
+    json::quote(line, expr);
+    line += "}\n";
+    link_->send(line);
+}
+
 void Kernel::interrupt() {
     if (!link_ || link_->ended) return;
     const i64 helper = link_->helper_pid;
@@ -422,7 +433,7 @@ const char kHelper[] = R"PY(# blit's notebook kernel: runs a notebook's cells fo
 # in IPython's shell when it can be imported, else in plain Python. blit
 # and it talk in JSON lines over its standard input and output (the
 # program's own output and errors are caught on their way there).
-import ast, base64, builtins, json, linecache, os, signal, sys, threading, time, traceback
+import ast, base64, builtins, json, linecache, os, signal, sys, tempfile, threading, time, traceback
 
 out_lock = threading.Lock()
 proto = os.fdopen(os.dup(1), "wb", buffering=0)  # (blit's, kept before the program's output is caught)
@@ -729,7 +740,7 @@ def reader():  # what blit asks; when blit has gone, so does this
             msg = json.loads(line)
         except ValueError:
             continue
-        if msg.get("op") == "run":
+        if msg.get("op") in ("run", "value"):
             todo.put(msg)
         elif msg.get("op") == "interrupt" and running:
             signal.pthread_kill(main_thread, signal.SIGINT)
@@ -739,9 +750,84 @@ def reader():  # what blit asks; when blit has gone, so does this
 threading.Thread(target=reader, daemon=True).start()
 threading.Thread(target=flusher, daemon=True).start()
 send({"type": "ready", "pid": os.getpid(), "ipython": shell is not None, "version": sys.version.split()[0], "python": sys.executable})
+def table_of(value):
+    """A value as a table's rows: a DataFrame (pandas, polars), a pyarrow
+    table, a NumPy array (1 or 2 dimensions), a dict of columns, a list of
+    rows (dicts, or lists), or a list of values. (header, rows) or None."""
+    kind = type(value).__module__.split(".")[0] + "." + type(value).__name__
+    if kind in ("pandas.DataFrame", "pandas.Series"):
+        frame = (value.to_frame() if kind == "pandas.Series" else value).reset_index()
+        return [str(c) for c in frame.columns], frame.itertuples(index=False, name=None)
+    if kind == "polars.DataFrame":
+        return [str(c) for c in value.columns], value.iter_rows()
+    if kind == "pyarrow.Table":
+        return [str(c) for c in value.column_names], zip(*[c.to_pylist() for c in value.columns])
+    if kind == "numpy.ndarray":
+        if value.ndim == 1:
+            return ["index", "value"], ((i, v) for i, v in enumerate(value.tolist()))
+        if value.ndim == 2:
+            return ["index"] + [str(i) for i in range(value.shape[1])], ([i] + r for i, r in enumerate(value.tolist()))
+        return None
+    if isinstance(value, dict) and value and all(isinstance(v, (list, tuple)) for v in value.values()):
+        cols = list(value)
+        return [str(c) for c in cols], zip(*[value[c] for c in cols])
+    if isinstance(value, (list, tuple)) and value:
+        if all(isinstance(r, dict) for r in value):
+            cols = []
+            for r in value:
+                for k in r:
+                    if k not in cols:
+                        cols.append(k)
+            return [str(c) for c in cols], ([r.get(c, "") for c in cols] for r in value)
+        if all(isinstance(r, (list, tuple)) for r in value):
+            width = max(len(r) for r in value)
+            return [str(i) for i in range(width)], value
+        return ["index", "value"], enumerate(value)
+    return None
+
+
+def value_table(msg):
+    """'Show the value at the cursor': the value written as CSV (up to a
+    million rows) where blit reads it; what it is, said."""
+    import csv
+    expr = msg.get("expr", "")
+    ns = shell.user_ns if shell is not None else namespace
+    out = {"type": "value", "id": msg.get("id", 0), "expr": expr}
+    try:
+        value = eval(compile(expr, "<value>", "eval"), ns)
+    except BaseException as e:
+        out.update(ok=False, error="%s: %s" % (type(e).__name__, e))
+        return out
+    shape = table_of(value)
+    out["kind"] = type(value).__module__.split(".")[0] + "." + type(value).__name__
+    if shape is None:
+        out.update(ok=False, error="not a table: " + out["kind"], text=repr(value)[:2000])
+        return out
+    header, rows = shape
+    path = os.path.join(tempfile.gettempdir(), "blit-value-%d-%d.csv" % (os.getpid(), msg.get("id", 0)))
+    n, most, cut = 0, 1000000, False
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(header)
+        for r in rows:
+            if n >= most:
+                cut = True
+                break
+            w.writerow(list(r))
+            n += 1
+    out.update(ok=True, path=path, rows=n, cols=len(header), cut=cut)
+    return out
+
+
 while True:
     msg = todo.get()
     cell = msg.get("id", 0)
+    if msg.get("op") == "value":
+        try:
+            send(value_table(msg))
+        except BaseException as e:
+            send({"type": "value", "id": cell, "ok": False, "error": "%s: %s" % (type(e).__name__, e)})
+        continue
     if msg.get("columns"):  # (as wide as the view draws its outputs: a traceback's rules, a progress bar, pandas)
         os.environ["COLUMNS"] = str(msg["columns"])
     ok = False

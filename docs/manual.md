@@ -4911,6 +4911,18 @@ the cell, and are what saving writes.
 
 ### Running cells
 
+**Show the value at the cursor** (Command search) in a notebook works out
+the expression chosen, else the name under the cursor (with its dots:
+`df.head`), in the notebook's kernel, after the cells before it have run,
+and shows it as a table in the table view, to scroll, sort and filter: a
+pandas or polars DataFrame (pandas's index as columns of its own), a
+Series, a pyarrow table, a NumPy array of one or two dimensions (an index
+column first), a dict of columns, a list of rows (dicts, a column each
+key; or lists) or of values. Its tab is named by the expression and its
+rows; up to a million rows are written (to a CSV in the temporary folder
+of the kernel's machine), more said with a "+". A value that is no table
+is said, with its kind.
+
 **Shift+Return** in a notebook (or "Run the cell (# %%)") runs the cell
 the cursor is in, in the notebook's kernel, and the cursor goes to the
 next cell's first line; in a Markdown cell only the cursor goes. "Run all

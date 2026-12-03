@@ -29,6 +29,7 @@
 #include "look.hpp"
 #include "missing.hpp"
 #include "notebook.hpp"
+#include "json.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "wake.hpp"
@@ -64,6 +65,8 @@ std::vector<NotebookCell> aligned(const std::vector<NotebookCell>& now, const st
 }  // namespace
 
 struct NotebookTab {
+    u64 values = 0;        // ("Show the value at the cursor": the last asked)
+    u32 values_due = 0;    // (and how many have not answered yet)
     std::string original;  // the notebook as last read or written
     std::shared_ptr<const std::vector<NotebookCell>> cells = std::make_shared<const std::vector<NotebookCell>>();  // its cells and their outputs
     u64 gen = ++models;    // (counts up as they change)
@@ -265,6 +268,52 @@ bool App::nb_run_cell() {
     return true;
 }
 
+// "Show the value at the cursor" in a notebook: the expression chosen (else
+// the name under the cursor, with its dots) worked out in its kernel, once
+// the cells before it have run, as a table (a DataFrame, an array, a list
+// of rows...), which opens in the table view, to scroll, sort and filter.
+void App::nb_value_at_cursor() {
+    Doc& d = *pane_->doc;
+    if (!d.nb) return notify("Not a notebook", 1);
+    Editor& ed = d.ed;
+    std::string expr;
+    if (ed.has_selection()) {
+        expr = ed.buf.text(ed.sel_min(), ed.sel_max() - ed.sel_min());
+    } else {
+        const u64 at = ed.cursor(), line = ed.buf.line_of(at), start = ed.buf.line_start(line);
+        const std::string text = ed.buf.text(start, ed.line_end(line) - start);
+        auto part = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.'; };
+        size_t a = static_cast<size_t>(at - start), b = a;
+        while (a > 0 && part(text[a - 1])) --a;
+        while (b < text.size() && part(text[b])) ++b;
+        expr = text.substr(a, b - a);
+        while (!expr.empty() && expr.back() == '.') expr.pop_back();
+    }
+    while (!expr.empty() && (expr.back() == ' ' || expr.back() == '\n')) expr.pop_back();
+    if (expr.empty()) return notify("No name at the cursor", 1);
+    NotebookTab& nb = *d.nb;
+    if (!nb.kernel && !nb_start(d)) return;
+    nb.kernel->value(++nb.values, expr);
+    ++nb.values_due;
+    notify("Working out " + expr + "\xE2\x80\xA6");
+}
+
+// Its answer: the table's file opened in the table view (on the kernel's
+// machine), named by the expression; else what went wrong, said.
+void App::nb_value_shown(Doc& d, const std::string& json_line) {
+    json::Doc doc;
+    if (!doc.parse(json_line)) return;
+    const json::Value v = doc.root();
+    const std::string expr(v["expr"].str());
+    if (!v["ok"].boolean()) return notify(expr + ": " + std::string(v["error"].str()), 1);
+    std::string path(v["path"].str());
+    if (std::string host, there; split_remote(d.ed.path, &host, &there)) path = remote_prefix(host) + path;
+    if (!open_path(path.c_str())) return;
+    const i64 rows = v["rows"].integer();
+    pane_->doc->title = "Value: " + expr + " (" + std::to_string(rows) + (v["cut"].boolean() ? "+" : "") + (rows == 1 ? " row)" : " rows)");
+    dirty_ = true;
+}
+
 // Shift+Return in a notebook: its cell run.
 bool App::nb_key(const SDL_KeyboardEvent& k) {
     if (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) return false;
@@ -395,6 +444,10 @@ void App::nb_sync() {
                     if (e.flag) nb.clear_next = true;
                     else nb.outs.clear(), touched = true;
                     break;
+                case Kernel::Event::kValue:  // ("Show the value at the cursor": its table, in a tab)
+                    if (nb.values_due) --nb.values_due;
+                    nb_value_shown(d, e.text);
+                    break;
                 case Kernel::Event::kDone:
                     if (!its) break;
                     nb.count = e.count;
@@ -405,6 +458,7 @@ void App::nb_sync() {
                     if (!e.flag) drop_waiting(d);  // (as Jupyter: after an error, nothing more)
                     break;
                 case Kernel::Event::kEnded: {
+                    nb.values_due = 0;  // (what was asked of it will not come)
                     if (nb.lost.empty()) nb.lost = nb_host_down(d);
                     if (std::string host, there; nb.lost.empty() && e.flag && split_remote(d.ed.path, &host, &there)) nb.lost = host;  // (the machine lost it: connected again already)
                     if (!nb.lost.empty()) {  // (its connection went: that is why)
@@ -535,7 +589,7 @@ bool App::nb_kernel_wait(bool started) {
             if (!d->nb) continue;
             const NotebookTab& nb = *d->nb;
             if (started && nb.running.key && nb.started && !nb.outs.empty()) ok = true;
-            if (!started && (nb.running.key || !nb.waiting.empty() || (nb.kernel && nb.kernel->pid() < 0))) ok = false;
+            if (!started && (nb.running.key || !nb.waiting.empty() || nb.values_due || (nb.kernel && nb.kernel->pid() < 0))) ok = false;
         }
         return ok;
     };

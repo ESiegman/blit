@@ -29,7 +29,7 @@ namespace blit {
 class Kernel {
 public:
     struct Event {
-        enum Kind : u8 { kReady, kStart, kOutput, kClear, kDone, kEnded } kind = kEnded;
+        enum Kind : u8 { kReady, kStart, kOutput, kClear, kDone, kEnded, kValue } kind = kEnded;  // (kValue: value()'s answer, its JSON in text)
         u64 cell = 0;   // what blit called the cell it is of
         i64 count = -1;  // kStart, kDone: its execution count
         bool flag = false;  // kReady: in IPython; kClear: only when the next output comes; kDone: it ran without an error;
@@ -51,6 +51,10 @@ public:
     bool start(const std::string& python, const std::string& dir, const std::string& notebook_dir, std::function<void()> notify, std::string* err);
     // A cell's code run, once those before it have (blit's name for it: `cell`).
     void run(u64 cell, std::string_view code, u32 columns = 0);
+    // An expression's value, once the cells before it have run, written as a
+    // table's CSV where the helper is (a temporary file); the answer comes
+    // as a kValue event (its JSON: ok, path, rows, cols, cut; or error).
+    void value(u64 id, std::string_view expr);
     // The cell running stopped: Ctrl+C in it (SIGINT to the helper).
     void interrupt();
     std::vector<Event> poll();

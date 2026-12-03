@@ -1474,6 +1474,8 @@ private:
     std::string nb_json(Doc& d);
     bool nb_new(Doc& d);
     bool nb_run_cell();
+    void nb_value_at_cursor();
+    void nb_value_shown(Doc& d, const std::string& json_line);
     bool nb_key(const SDL_KeyboardEvent& k);
     void nb_marks(FrameDesc& fd);
     std::string nb_dump();

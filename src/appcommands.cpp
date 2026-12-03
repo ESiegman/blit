@@ -396,6 +396,7 @@ void App::commands_create() {
     own("Open the board's RTT", {}, [this] { rtt_open(); });
     own("Stop the board's RTT server", {}, [this] { rtt_stop(); });
     own("Run the cell (# %%)", {}, [this] { if (!nb_run_cell()) notify("The file has no # %% cells"); });
+    own("Show the value at the cursor", {}, [this] { nb_value_at_cursor(); });
     own("Run all the cells", {}, [this] { nb_run_all(); });
     own("Interrupt the kernel", {}, [this] { nb_interrupt(); });
     own("Restart the kernel", {}, [this] { nb_restart(); });
