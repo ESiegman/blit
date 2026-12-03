@@ -572,7 +572,18 @@ def test_results(t):
 
     t.write("fpga/.blit/tasks.json", json.dumps({"tasks": tasks}))
 
+    def aged():
+        # (what the runs before wrote made a minute old, as a real build's
+        # would be: a run's reports are those written since a moment before
+        # it started, and these runs come a second apart)
+        import time
+
+        for d, _, names in os.walk(P):
+            for n in names:
+                os.utime(os.path.join(d, n), (time.time() - 60, time.time() - 60))
+
     def row(task, more=""):
+        aged()
         got = run(t, "workdir:%s;buildsettle;buildrun:%s;buildwait;resultswait;builddump%s" % (P, task, more), cwd=P)
         return re.sub(r"^.*(\(last: )", r"\1", got.split(" ;; ")[-1])
 
