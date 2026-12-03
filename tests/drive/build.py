@@ -112,7 +112,7 @@ def test_what_each_folder_builds_with(t):
     t.write("pre-user/CMakePresets.json", '{"version": 6, "configurePresets": [{"name": "base", "binaryDir": "${sourceDir}/build/${presetName}"}], "buildPresets": [{"name": "base", "hidden": true, "configurePreset": "base"}]}\n')
     t.write("pre-user/CMakeUserPresets.json", '{"version": 6, "buildPresets": [{"name": "dev", "inherits": "base"}]}\n')
     t.check("a user build preset inheriting the project's: its configure preset found there", run(t, d + "/pre-user", BUILD_DEV), 'blit: cmake --preset base && cmake --build --preset dev')
-    t.check('a Makefile: make, and its targets (not files, patterns or variables)', run(t, d + "/mk", "builddump"), 'Make: >make make all make test make install make clean make fail')
+    t.check('a Makefile: make, and its targets (not files, patterns or variables)', run(t, d + "/mk", "builddump"), 'Make: >make make all make test make install make clean make fail compile_commands.json')
     t.check('meson.build, not set up yet', run(t, d + "/ms", "builddump"), 'Meson: >Build Set up')
     t.check('uv: run, test, sync', run(t, d + "/uv", "builddump"), 'Python: >Run Test Sync')
     t.check("pip: its .venv's python", run(t, d + "/pip", "builddump"), 'Python: >Install (editable)')
@@ -165,9 +165,22 @@ def test_running(t):
     setup(t)
     folders(t)
     mk = t.path("mk")
-    t.check("the Run button's task, to its end", run(t, mk, "buildrun;buildwait;builddump"), 'Make: >make make all make test make install make clean make fail (last: 0)')
-    t.check("a task that fails: its status, and it is the Run button's now", run(t, mk, "buildrun:make fail;buildwait;builddump"), 'Make: make make all make test make install make clean >make fail (last: 2)')
-    t.check('blit.build.run', run(t, mk, "lua:print(blit.build.run('make clean'), blit.build.run('no such'));buildwait;builddump"), 'Make: make make all make test make install >make clean make fail (last: 0)')
+    t.check("the Run button's task, to its end", run(t, mk, "buildrun;buildwait;builddump"), 'Make: >make make all make test make install make clean make fail compile_commands.json (last: 0)')
+    t.check("a task that fails: its status, and it is the Run button's now", run(t, mk, "buildrun:make fail;buildwait;builddump"), 'Make: make make all make test make install make clean >make fail compile_commands.json (last: 2)')
+    t.check('blit.build.run', run(t, mk, "lua:print(blit.build.run('make clean'), blit.build.run('no such'));buildwait;builddump"), 'Make: make make all make test make install >make clean make fail compile_commands.json (last: 0)')
+    # A compilation database for a Makefile's project: compiledb from make's
+    # dry run where it is installed, else Bear; neither, said so.
+    fake = t.path("fakebin")
+    os.makedirs(fake)
+    t.write("fakebin/compiledb", '#!/bin/sh\necho "compiledb $*" > compiledb-ran.txt\necho \'[]\' > compile_commands.json\n', mode=0o755)
+    got = run(t, mk, "buildrun:compile_commands.json;buildwait;builddump", env={"PATH": fake + os.pathsep + t.env["PATH"]})
+    t.check("compile_commands.json for make: compiledb from its dry run", "%s | %s" % (got, read(mk + "/compiledb-ran.txt").strip()),
+            "Make: make make all make test make install make clean make fail >compile_commands.json (last: 0) | compiledb -n make")
+    os.remove(t.path("fakebin/compiledb"))
+    t.write("fakebin/bear", '#!/bin/sh\necho "bear $*" > bear-ran.txt\n', mode=0o755)
+    got = run(t, mk, "buildrun:compile_commands.json;buildwait;builddump", env={"PATH": fake + os.pathsep + t.env["PATH"]})
+    t.check("and Bear watching a build of everything where compiledb is not", "%s | %s" % (got, read(mk + "/bear-ran.txt").strip()),
+            "Make: make make all make test make install make clean make fail >compile_commands.json (last: 0) | bear -- make -B")
 
 
 ERRS = r"""e=$(printf '\033')
@@ -735,9 +748,9 @@ def test_new_projects(t):
     t.check('the files: headers in include/, sources in src/', files_in(p + "/app"), './.clangd ./CMakeLists.txt ./CMakePresets.json ./README.md ./include/app/app.hpp ./src/app.cpp ./src/main.cpp ./tests/test_app.cpp ./vcpkg.json ')
     t.check('vcpkg: the toolchain, fmt by its usage notes (the first way), zlib by none', "".join(l + "|" for l in read(p + "/app/CMakeLists.txt").splitlines() if re.search(r'fmt|zlib|TOOLCHAIN_FILE "', l)), '  set(CMAKE_TOOLCHAIN_FILE "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake" CACHE FILEPATH "vcpkg\'s toolchain")|find_package(fmt CONFIG REQUIRED)|target_link_libraries(app_core PUBLIC fmt::fmt)|# zlib: vcpkg says what to find_package and link (target_link_libraries(app_core PUBLIC ...)) when it installs it.|')
     t.check('vcpkg.json', re.sub(r"[ \n]", "", read(p + "/app/vcpkg.json")), '{"name":"app","version-string":"0.1.0","dependencies":["fmt","zlib"]}')
-    t.check('C with make: made, git init run, and the Build tab has it', run(t, none, "newproject;project:where=%s;project:kind=C;project:build=Make;project:name=cm;projectcreate;projectwait;buildwait;builddump" % p), 'Make: >make make all make run make test make release make clean (last: 0)')
+    t.check('C with make: made, git init run, and the Build tab has it', run(t, none, "newproject;project:where=%s;project:kind=C;project:build=Make;project:name=cm;projectcreate;projectwait;buildwait;builddump" % p), 'Make: >make make all make run make test make release make clean compile_commands.json (last: 0)')
     t.check('git init', "git" if os.path.isdir(p + "/cm/.git") else "no .git", 'git')
-    t.check('and it builds, and its test passes', run(t, p + "/cm", "buildrun:make test;buildwait;builddump"), 'Make: make make all make run >make test make release make clean (last: 0)')
+    t.check('and it builds, and its test passes', run(t, p + "/cm", "buildrun:make test;buildwait;builddump"), 'Make: make make all make run >make test make release make clean compile_commands.json (last: 0)')
     t.check('Python: a script with pip', run(t, none, "newproject;project:where=%s;project:kind=Python;project:manager=pip;project:type=Script;project:install=false;project:name=tool;projectcreate;projectwait;projectdump" % p), 'kind=Python name=tool where=~/projects git=on | manager=pip type=Script python=3.13 backend_pip=hatchling deps= ruff=true types=mypy readme=true install=false | at 0 | made ~/projects/tool')
     run(t, none, "newproject;project:where=%s;project:kind=HIP;project:configure=false;project:git=false;project:name=stencil;projectcreate;projectwait" % p)
     got = run(t, p + "/stencil", "builddump")
@@ -786,9 +799,9 @@ def test_run_configurations(t):
   { "name": "plain", "program": "build/hello", "args": "x y" } ] }
 """,
     )
-    t.check("run configurations, before what the folder builds with; the first is the Run button's", run(t, r, "builddump"), 'Run: >hello plain | Make: make make all')
+    t.check("run configurations, before what the folder builds with; the first is the Run button's", run(t, r, "builddump"), 'Run: >hello plain | Make: make make all compile_commands.json')
     t.check('Debug and Profile take its program, arguments, folder and environment', run(t, r, "runconfdump"), "hello | debug: hello one 'two words' in build GREETING=hi there | profile: hello one 'two words' in build GREETING=hi there")
-    t.check('Run: its build, then it', run(t, r, "buildrun;buildwait;builddump"), 'Run: >hello plain | Make: make make all (last: 0)')
+    t.check('Run: its build, then it', run(t, r, "buildrun;buildwait;builddump"), 'Run: >hello plain | Make: make make all compile_commands.json (last: 0)')
     t.check('(the build ran first)', "built" if os.access(r + "/build/hello", os.X_OK) else "missing", 'built')
     t.check('another chosen: theirs too', run(t, r, "buildrun:plain;buildwait;runconfdump"), 'plain | debug: hello x y in rc | profile: hello x y in rc')
     t.check('and chosen with Space, not run: theirs too', run(t, r, "builddump;buildpanel;frame;key:Home;key:Down;key:space;frame;runconfdump"), 'plain | debug: hello x y in rc | profile: hello x y in rc')

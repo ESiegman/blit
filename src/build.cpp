@@ -246,6 +246,11 @@ void cmake(Look& c) {
 
 // ---------------------------------------------------------------- make and friends
 
+const char* const kMakeDatabase =
+    "if command -v compiledb >/dev/null 2>&1; then compiledb -n make; "
+    "elif command -v bear >/dev/null 2>&1; then bear -- make -B; "
+    "else echo 'blit: neither compiledb nor bear is installed: either writes compile_commands.json from make' >&2; exit 127; fi";
+
 void make(Look& c) {
     const char* file = c.file("GNUmakefile") ? "GNUmakefile" : c.file("Makefile") ? "Makefile" : c.file("makefile") ? "makefile" : nullptr;
     if (!file) return;
@@ -271,6 +276,10 @@ void make(Look& c) {
         }
     });
     for (const std::string& t : targets) c.add("make " + t, "make " + t);
+    // A compilation database for clangd, which a Makefile does not write:
+    // compiledb from make's dry run (nothing is built), else Bear watching a
+    // build of everything (-B); neither installed, said so.
+    c.add("compile_commands.json", kMakeDatabase);
 }
 
 void autotools(Look& c) {

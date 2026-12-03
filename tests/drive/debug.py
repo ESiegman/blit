@@ -625,11 +625,11 @@ def test_builds_first(t):
     t.write("built/Makefile", "count: FORCE\n\techo built >>log\n\tcc -g -O0 -o count count.c\nFORCE:\n")
     got = run(t, "workdir:%s;builddump;debug:program=%s/count;break:8;key:F5;debugwait:stopped;debugdump;builddump" % (B, B), B + "/count.c")
     got += " ;; " + read(B + "/log").rstrip("\n")
-    check(t, "F5 builds first (make, here), then debugs what it built", got, "Make: >make make count make FORCE ;; stopped (breakpoint); stack: square@8 main@15; vars: x=1 y=1 ;; Make: >make make count make FORCE (last: 0) ;; built")
+    check(t, "F5 builds first (make, here), then debugs what it built", got, "Make: >make make count make FORCE compile_commands.json ;; stopped (breakpoint); stack: square@8 main@15; vars: x=1 y=1 ;; Make: >make make count make FORCE compile_commands.json (last: 0) ;; built")
     t.write("built/Makefile", "count: FORCE\n\techo broken >>log\n\texit 2\nFORCE:\n")
     got = run(t, "workdir:%s;builddump;debug:program=%s/count;break:8;key:F5;debugwait:stopped;debugdump" % (B, B), B + "/count.c")
     got += " ;; " + read(B + "/log").rstrip("\n").split("\n")[-1]
-    check(t, "a build that fails: it says so, and nothing is debugged", got, "Make: >make make count make FORCE ;; blit: make failed: Debug did not start ;; idle ;; broken")
+    check(t, "a build that fails: it says so, and nothing is debugged", got, "Make: >make make count make FORCE compile_commands.json ;; blit: make failed: Debug did not start ;; idle ;; broken")
     # (A run configuration's build is the one, and Restart builds again first: twice, then.)
     os.remove(B + "/log")
     t.write("built/Makefile", "count: FORCE\n\techo built >>log\n\tcc -g -O0 -o count count.c\nother:\n\techo other >>log\nFORCE:\n")

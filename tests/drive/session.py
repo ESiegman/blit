@@ -130,7 +130,7 @@ def test_brought_back(t):
     doc_end = setup(t)
     W = t.path("work")
     left(t, doc_end)
-    check(t, "blit DIR: as it was left", run(t, "frame;dump;statusdump;builddump", W), "H([notes.txt long.txt*]@282 | >[main.cpp*])0.50 ;; src/main.cpp | Ln 1, Col 3 Tabs LF C++ ;; Make: make make all >make test")
+    check(t, "blit DIR: as it was left", run(t, "frame;dump;statusdump;builddump", W), "H([notes.txt long.txt*]@282 | >[main.cpp*])0.50 ;; src/main.cpp | Ln 1, Col 3 Tabs LF C++ ;; Make: make make all >make test compile_commands.json")
     check(t, "each file's cursor", run(t, "frame;key:cmd+alt+Left;key:cmd+1;frame;statusdump", W), "notes.txt | Ln 2, Col 12 Tabs LF Plain text")
     check(t, "Recent says what will come back", run(t, "frame;startdump"), START + "1:~/work/(3) 2:~/work/src/main.cpp 3:~/work/long.txt 4:~/work/notes.txt")
     check(t, "and the start screen's Recent brings it back", run(t, "frame;text:1;frame;dump;startdump"), "H([notes.txt long.txt*]@282 | >[main.cpp*])0.50 ;; no start screen")
