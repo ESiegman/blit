@@ -156,6 +156,23 @@ std::string docs_man_text(std::string_view text) {
         if (body.find_first_not_of('\n') != std::string::npos) out += "```\n" + body.substr(body.find_first_not_of('\n')) + (body.ends_with('\n') ? "" : "\n") + "```\n\n";
         body.clear();
     };
+    // (a line set across the page, its parts apart: those parts, the page's name again at its end left out)
+    std::string name;  // (NAME(1), from its first line)
+    auto set_across = [&name](const std::string& l) {
+        std::vector<std::string> parts;
+        for (size_t i = l.find_first_not_of(' '); i != std::string::npos;) {
+            size_t e = l.find("  ", i);
+            parts.push_back(l.substr(i, e == std::string::npos ? std::string::npos : e - i));
+            i = e == std::string::npos ? e : l.find_first_not_of(' ', e);
+        }
+        if (name.empty() && !parts.empty()) name = parts.front();
+        if (parts.size() > 1 && parts.back() == name) parts.pop_back();
+        std::string o;
+        for (const std::string& part : parts) o += (o.empty() ? "" : " \xC2\xB7 ") + part;
+        return o;
+    };
+    size_t last = text.find_last_not_of(" \n");  // (the end of its last line with something on it)
+    last = last == std::string_view::npos ? 0 : std::min(text.find('\n', last), text.size());
     size_t at = 0;
     bool first = true;
     while (at <= text.size()) {
@@ -173,12 +190,13 @@ std::string docs_man_text(std::string_view text) {
         }
         if (first && clean.find_first_not_of(' ') != std::string::npos) {  // (its first line: NAME(1) ... NAME(1), the page's title)
             first = false;
-            std::string title;  // (its runs of blanks, which set it across the page, one each)
-            for (const char c : clean.substr(clean.find_first_not_of(' ')))
-                if (c != ' ' || (!title.empty() && title.back() != ' ')) title += c;
-            while (title.ends_with(' ')) title.pop_back();
-            out += "# " + title + "\n\n";
+            out += "# " + set_across(clean) + "\n\n";
             continue;
+        }
+        if (nl >= last && !clean.empty() && clean[0] != ' ' && clean.find("  ") != std::string::npos) {  // (its last line: where it is from, its date, NAME(1) again)
+            flush();
+            out += "*" + set_across(clean) + "*\n\n";
+            break;
         }
         if (!clean.empty() && clean[0] != ' ' && clean[0] != '\t') {
             flush();
@@ -331,8 +349,8 @@ std::string man_script(const std::string& name, const std::string& section, int 
            "cat_page() { case \"$f\" in *.gz) gzip -dc \"$f\" ;; *.bz2) bzip2 -dc \"$f\" ;; *.xz) xz -dc \"$f\" ;; *.zst) zstd -dc \"$f\" ;; *) cat \"$f\" ;; esac; }; "
            "md=; command -v mandoc >/dev/null 2>&1 && md=$(cat_page | mandoc -T markdown 2>/dev/null); "
            "if [ -n \"$md\" ]; then echo md; printf '%s\\n' \"$md\"; "
-           "elif command -v man >/dev/null 2>&1; then echo text; MANWIDTH=" + w + " MANPAGER=cat MANROFFOPT='-rHY=0 -dAD=l' man $s \"$n\" 2>/dev/null; "
-           "elif command -v groff >/dev/null 2>&1; then echo text; cat_page | (cd \"${f%/*}/..\" && groff -s -t -mandoc -Tutf8 -P-c -P-b -P-u -rLL=" + w + "n -rHY=0 -dAD=l 2>/dev/null); "
+           "elif command -v man >/dev/null 2>&1; then echo text; MANWIDTH=" + w + " MANPAGER=cat MANROFFOPT='-rHY=0 -dAD=l -rLT=200n' man $s \"$n\" 2>/dev/null; "
+           "elif command -v groff >/dev/null 2>&1; then echo text; cat_page | (cd \"${f%/*}/..\" && groff -s -t -mandoc -Tutf8 -P-c -P-b -P-u -rLL=" + w + "n -rLT=200n -rHY=0 -dAD=l 2>/dev/null); "
            "else echo none; fi";
 }
 
