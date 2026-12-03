@@ -652,7 +652,7 @@ void App::watch_follow() {
         rwatch_->watch(there);
         if (!there.empty()) {
             for (const FileTree::Row& r : s.tree.rows())
-                if (r.node->dir && r.node->open) rwatch_->add(s.tree.path_of(r.node));
+                if (r.node->dir && r.node->open && !r.node->archive) rwatch_->add(s.tree.path_of(r.node));
             for (const std::unique_ptr<Pane>& p : panes_)
                 for (const std::shared_ptr<Doc>& d : p->docs)
                     if (!d->ed.path.empty()) rwatch_->file(d->ed.path);  // (one on another host is not this one's: let be)
@@ -667,7 +667,7 @@ void App::watch_follow() {
     }
     if (root.empty()) return;
     for (const FileTree::Row& r : s.tree.rows())
-        if (r.node->dir && r.node->open) watch_->add(s.tree.path_of(r.node));
+        if (r.node->dir && r.node->open && !r.node->archive) watch_->add(s.tree.path_of(r.node));
     watch_->add(root);
 }
 
