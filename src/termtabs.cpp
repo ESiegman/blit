@@ -31,6 +31,7 @@
 #include <thread>
 
 #include "buildscan.hpp"
+#include "config.hpp"
 #include "crashscan.hpp"
 #include "finder.hpp"
 #include "font.hpp"
@@ -47,6 +48,7 @@
 #include "remote.hpp"
 #include "render.hpp"
 #include "serialtab.hpp"
+#include "shellint.hpp"
 #include "term.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
@@ -116,6 +118,27 @@ struct TermView {
     std::string command;  // (that command)
     std::string title;    // the tab's name, whatever the program calls itself
     std::string dir;      // the folder it was started in
+    // A follow-file tab's: `tail -F` on the file, started by sh, which says
+    // first (in an OSC of its own) the byte tail starts at; its output is
+    // the file's bytes as they are (the terminal's \n not made \r\n there:
+    // here), so that where it has got to is known, and tail is started
+    // again from there when the connection to the machine it runs on came
+    // back without it.
+    bool follow = false;
+    std::string follow_path;  // (its path there)
+    std::atomic<u64> follow_from{0}, follow_read{0};  // (the reader's) the byte tail started at, from 1 (0: not said yet); bytes of the file read since
+    std::string follow_said;  // (the reader's: what came before tail's start was said)
+    bool follow_skip = false;  // (the reader's: the first line, which tail started part way into, left off)
+    bool follow_cr = false;    // (the reader's: the last byte fed was a \r)
+    bool started_again = false;  // (the reader's: tail started again there, the reader to go on reading it)
+    // The marks of its shell's commands, drawn: each prompt in the view down
+    // the left margin, each command's end in the whole of what is kept down
+    // the right edge (when there is more than the view); and the command
+    // gone to last.
+    TextBox prompts_box, ends_box;
+    u64 marks_drawn = ~0ull;
+    i64 chosen = -1;     // (its index in the terminal's commands, while it is the same one)
+    u64 chosen_line = 0;  // (its prompt's line, which says it is)
     // A serial monitor's (serialtab.hpp): the program is the device on a
     // port, whose descriptor `in` and `out` are while it is open. On another
     // machine (pump: its id's host) they are the pipes of blit's agent there,
@@ -253,7 +276,7 @@ struct TermView {
         std::string err;
         RemoteProc p;
         p.keep = true;  // (it outlives a dropped connection, and is taken back with what it wrote meanwhile)
-        p.work = keep;  // (a task's counts as working while it runs: a shell's only while a program is in front of it)
+        p.work = keep && !follow;  // (a task's counts as working while it runs: a shell's only while a program is in front of it)
         if (!c->spawn(remote_argv, there, remote_env, &p, &err, h, w)) {
             say("\x1b[K\x1b[31mCannot start a shell on " + host + ": " + err + "\x1b[0m\r\n");
             return false;
@@ -273,6 +296,7 @@ struct TermView {
     }
 
     // What the scan has found, handed over (on the reader's thread).
+    u64 scan_fed = 0;  // (a follow-file tab's: when its scan was last fed what it has not handed over yet)
     void scan_hand_over() {
         const bool crashed = crash && !crash->found().empty();
         if (scan->found().empty() && scan->dirs_gen() == scan_dirs_gen && scan->test_results().empty() && scan->outcome_gen() == scan_outcome_gen &&
@@ -529,7 +553,7 @@ struct TermView {
     void read_loop(std::stop_token stop) {
         if (serial && pump) return serial_far_loop(stop);
         if (serial) return serial_loop(stop);
-        if (!remote_dir.empty() && !start_remote(stop)) {
+        if (!remote_dir.empty() && !std::exchange(started_again, false) && !start_remote(stop)) {
             status = 1;
             unstarted = true;
             ended = true;
@@ -552,6 +576,13 @@ struct TermView {
             const int r = ::poll(p, wi + 1, wait);
             if (r < 0 && errno != EINTR) break;
             send_due();
+            if (r == 0 && follow && scan && scan_fed && now_ns() - scan_fed > 300'000'000ull) {
+                // (a followed file gone quiet: what its scan holds for lines after it handed over, as at a build's end)
+                scan_fed = 0;
+                scan->finish();
+                scan_hand_over();
+                if (!told.exchange(true)) wake();
+            }
             if (r <= 0) continue;
             if (backed_up && (p[wi].revents & (POLLOUT | POLLERR | POLLHUP))) flush_backlog();
             if (!(p[0].revents & ~POLLOUT)) continue;
@@ -565,7 +596,13 @@ struct TermView {
             }
             if (k > 0) {
                 heard += static_cast<u64>(k);
-                const std::string_view got(buf, static_cast<size_t>(k));
+                std::string_view got(buf, static_cast<size_t>(k));
+                std::string followed;
+                if (follow) {
+                    followed = follow_take(got);
+                    got = followed;
+                    if (got.empty()) continue;
+                }
                 // (A crash dump's decoded lines go on the screen under the
                 // line each decodes, between the bytes before and after it.)
                 crash_lines.clear();
@@ -588,7 +625,8 @@ struct TermView {
                 }
                 if (!reply.empty()) send(reply);
                 if (scan) {  // (before the main thread is told: it takes what was found when it is)
-                    scan->feed(std::string_view(buf, static_cast<size_t>(k)));
+                    scan->feed(follow ? got : std::string_view(buf, static_cast<size_t>(k)));
+                    if (follow) scan_fed = now_ns();
                     if (in_place) scan->screen(shown);
                     scan_hand_over();
                 }
@@ -608,6 +646,7 @@ struct TermView {
             while ((st = conn->wait(proc.id, 100)) == -2) {  // (as below: the tab closing is not held up)
                 if (stop.stop_requested()) return;
             }
+            if (follow && st == -1 && follow_again(stop)) return read_loop(stop);  // (its connection went with tail: tail again from where it had got to, once it is back)
         } else if (pty.pid > 0) {
             // (Looked at now and then: a program that outlives its terminal must not hold up closing the tab.)
             for (;;) {
@@ -625,6 +664,81 @@ struct TermView {
         status = st;
         ended = true;
         wake();
+    }
+
+    // What tail wrote, as the terminal is to be fed it: up to sh's word of
+    // where tail starts, nothing (what came before it, its errors, after
+    // it); then the file's bytes, counted, each line's end as a terminal's.
+    std::string follow_take(std::string_view got) {
+        std::string head;
+        if (follow_from == 0) {
+            follow_said.append(got);
+            static constexpr std::string_view kSays = "\x1b]1337;BlitFollow=";
+            const size_t at = follow_said.find(kSays);
+            const size_t bel = at == std::string::npos ? std::string::npos : follow_said.find('\a', at);
+            if (bel == std::string::npos) {
+                if (follow_said.size() < 4096) return {};
+                follow_from = 1;  // (it never said: from the start, as far as is known)
+                head.swap(follow_said);
+            } else {
+                const u64 from = std::strtoull(follow_said.c_str() + at + kSays.size(), nullptr, 10);
+                follow_from = std::max<u64>(from, 1);
+                follow_skip = follow_said.compare(bel - 2, 2, ";g") == 0;  // (sh's guess, part way into a line: that line left off; not a byte it was given, where it had got to)
+                head = follow_said.substr(0, at);
+                follow_said.erase(0, bel + 1);
+                std::string rest;
+                rest.swap(follow_said);
+                return head + follow_bytes(rest);
+            }
+            return head;
+        }
+        return follow_bytes(got);
+    }
+    std::string follow_bytes(std::string_view b) {
+        follow_read += b.size();
+        if (follow_skip) {
+            const size_t nl = b.find('\n');
+            if (nl == std::string_view::npos) return {};
+            b.remove_prefix(nl + 1);
+            follow_skip = false;
+        }
+        std::string fed;
+        fed.reserve(b.size() + b.size() / 16);
+        for (const char c : b) {
+            if (c == '\n' && !follow_cr) fed += '\r';
+            fed += c;
+            follow_cr = c == '\r';
+        }
+        return fed;
+    }
+    // Its connection went, and tail with it: said, and tail started there
+    // again from the byte after the last read, once the connection is back.
+    // False when the tab is closing.
+    bool follow_again(std::stop_token& stop) {
+        {
+            std::lock_guard lock(mu);
+            term.feed("\r\n\x1b[2m[connection to " + host + " lost: following again once it is back]\x1b[0m\r\n");
+        }
+        if (!told.exchange(true)) wake();
+        {
+            std::lock_guard lock(out_mu);
+            if (in >= 0 && in != out) ::close(in);
+            in = -1;
+        }
+        if (out >= 0) ::close(out);
+        out = -1;
+        conn.reset();
+        proc = {};
+        const u64 next = follow_from.load() + follow_read.load();
+        follow_from = 0;
+        follow_read = 0;
+        follow_said.clear();
+        if (remote_argv.size() >= 5) remote_argv[remote_argv.size() - 2] = std::to_string(std::max<u64>(next, 1));
+        while (!stop.stop_requested()) {
+            if (start_remote(stop)) return started_again = true;
+            for (int i = 0; i < 20 && !stop.stop_requested(); ++i) ::usleep(100'000);  // (tried again every two seconds)
+        }
+        return false;
     }
 
     // Bytes to the program (a key, a paste): what it takes now is written
@@ -791,6 +905,9 @@ std::shared_ptr<TermView> TermTabs::open(const Start& s, std::string* why) {
     const std::string lang = remote ? "[ -z \"$LANG$LC_ALL$LC_CTYPE\" ] && LANG=C.UTF-8 && export LANG; "
                                     : "[ -z \"$LANG$LC_ALL$LC_CTYPE\" ] && LANG=en_US.UTF-8 && export LANG; ";
     std::vector<std::string> argv = {"/bin/sh", "-c", lang + "exec \"${SHELL:-/bin/sh}\" -l"};
+    // (With blit's shell integration, where asked for: zsh, bash and fish
+    // mark their prompts and commands.)
+    if (s.integrate && command.empty() && !console) argv = shell_integration_argv(lang + "\n", remote ? std::string() : s.shell_dir);
 #if BLIT_DEV
     if (const char* sh = SDL_getenv("BLIT_TERM_SHELL"); sh && *sh) argv = {"/bin/sh", "-c", lang + sh};  // (tests: a shell that is the same everywhere)
 #endif
@@ -799,7 +916,19 @@ std::shared_ptr<TermView> TermTabs::open(const Start& s, std::string* why) {
     // (The project's variables exported on its line, after the login
     // shell's files: a PATH they set is under the project's.)
     if (!command.empty()) argv = {"/bin/sh", "-c", lang + "exec \"${SHELL:-/bin/sh}\" -lc \"$1\"", "sh", project_env_exports(s.env) + command};
-    v->keep = !command.empty();
+    // A follow-file tab's: tail, from the byte given, else from a line's start
+    // in the file's last 64 KB (sh says which, first); the terminal's \n
+    // left alone (stty -opost), so that its bytes are the file's.
+    if (!s.follow.empty()) {
+        static constexpr const char* kFollow =
+            "stty -opost 2>/dev/null; o=$1; g=; "
+            "if [ \"$o\" -le 0 ] 2>/dev/null; then n=$(wc -c <\"$2\" 2>/dev/null | tr -d ' '); n=${n:-0}; if [ \"$n\" -gt 65536 ]; then o=$((n - 65535)); g=';g'; else o=1; fi; fi; "
+            "printf '\\033]1337;BlitFollow=%s%s\\007' \"$o\" \"$g\"; exec tail -c +\"$o\" -F -- \"$2\"";
+        argv = {"/bin/sh", "-c", kFollow, "sh", std::to_string(s.follow_from), s.follow};
+        v->follow = true;
+        v->follow_path = s.follow;
+    }
+    v->keep = !command.empty() || v->follow;
     v->python = console;
     v->command = command;
     v->title = s.title;
@@ -957,6 +1086,9 @@ bool TermTabs::keep(const TermView& v) { return v.keep; }
 bool TermTabs::python(const TermView& v) { return v.python; }
 bool TermTabs::ended(const TermView& v) { return v.ended; }
 bool TermTabs::lasting(const TermView& v) { return v.conn && v.conn->lasting(); }
+bool TermTabs::follow(const TermView& v) { return v.follow; }
+const std::string& TermTabs::follow_path(const TermView& v) { return v.follow_path; }
+u64 TermTabs::follow_next(const TermView& v) { return v.follow_from ? v.follow_from + v.follow_read : 0; }
 
 // Bytes to a terminal's program (a serial tab's device: a file sent to it),
 // as typing goes: what it takes now, the rest as it can.
@@ -1004,6 +1136,30 @@ TermTabs::News TermTabs::sync(TermView& v) {
         return n;
     }
     if (!v.waiting.empty()) flush_python(v);  // (the console may take what was sent to it now)
+    // What its programs asked for: the clipboard written (a scripted run's
+    // own, with no system's), notifications said.
+    {
+        std::string clip;
+        std::vector<TermNote> notes;
+        {
+            std::lock_guard lock(v.mu);
+            n.clipboard = v.term.take_clipboard(&clip);
+            notes = v.term.take_notes();
+        }
+        if (n.clipboard && !host_.clipboard_set(clip)) clip_ = std::move(clip);
+        for (TermNote& t : notes) n.notes.emplace_back(std::move(t.title), std::move(t.body));
+    }
+    if (v.follow) {  // (a follow-file tab's: the problems tail's lines showed, and its end; its name stays)
+        n.follow = true;
+        if (v.scan_news.exchange(false)) {
+            std::lock_guard lock(v.scan_mu);
+            n.found.swap(v.scanned);
+            n.found_new = !n.found.empty();
+        }
+        n.ended = v.ended;
+        n.status = v.status;
+        return n;
+    }
     if (v.scan && v.scan_news.exchange(false)) {  // problems the build reported (before it is seen to end: the last ones count)
         std::lock_guard lock(v.scan_mu);
         n.found.swap(v.scanned);
@@ -1055,6 +1211,10 @@ void TermTabs::say_ended(TermView& v, int status, const std::string& missing) {
     if (v.unstarted) return;  // (why is on the screen already)
     const bool lost = v.status == -1 && v.conn;
     std::lock_guard lock(v.mu);
+    if (v.follow) {
+        v.term.feed("\r\n\x1b[2m[no longer followed: tail ended with code " + std::to_string(v.status.load()) + "]\x1b[0m");
+        return;
+    }
     if (!v.keep) {
         v.term.feed(lost               ? "\r\n\x1b[31m[connection to " + v.host + " lost]\x1b[0m"
                     : !missing.empty() ? "\r\n\x1b[31m[" + missing + "]\x1b[0m"
@@ -1194,7 +1354,7 @@ std::string named(std::vector<std::string> argv) {
 // another machine runs cannot be seen from here. `what` stays empty when
 // the program's name cannot be read.
 bool busy_with_(const TermView& v, std::string* what) {
-    if (v.ended) return false;
+    if (v.ended || v.follow) return false;  // (a follow-file tab's tail is no work of the user's: closing it asks nothing)
     if (v.keep) return *what = fit_text(v.command, 48), true;
     if (v.pty.fd < 0 || v.pty.pid <= 0) return false;
     const pid_t fg = ::tcgetpgrp(v.pty.fd);
@@ -1223,9 +1383,10 @@ u32 pack(const float c[4]) {
     return b(c[0]) << 16 | b(c[1]) << 8 | b(c[2]);
 }
 
-// A colour of the 256 programs name, as red-green-blue.
-u32 indexed(u32 i, bool dark) {
-    if (i < 16) return (dark ? kDark16 : kLight16)[i];
+// A colour of the 256 programs name, as red-green-blue: the first 16 the
+// theme's (ansi16), else blit's own for a dark or a light background.
+u32 indexed(u32 i, bool dark, const u32* ansi16) {
+    if (i < 16) return ansi16 ? ansi16[i] : (dark ? kDark16 : kLight16)[i];
     if (i < 232) {
         i -= 16;
         auto level = [](u32 v) { return v ? 55 + v * 40 : 0; };
@@ -1316,6 +1477,59 @@ void pictures(FrameDesc& fd, TermView& v, int x, int y, int w, int h, int cw, in
     }
 }
 
+// Its shell's marks (v.mu held). Down the left margin, by each prompt in
+// the view, a bar: the command's ink by how it ended (the theme's for
+// added lines when it exited 0, for errors when not, muted while it runs or
+// gave no code), the accent for the one gone to last. Down the right edge,
+// when what is kept is more than the view, each command that ended, at its
+// place in the whole (an error's over a success's). Each in a box of its
+// own in the margin, whose one cell reaches past it: only the bar's side
+// of the cell is drawn.
+void marks(FrameDesc& fd, TermView& v, int x, int y, int w, int h, int cw, int /*ch*/, Font& font, const Theme& theme) {
+    const Term& t = v.term;
+    const std::deque<TermCommand>& cmds = t.commands();
+    const u64 hist = t.history(), first = t.lines_gone() + hist - v.scroll;  // (the line at the view's top)
+    const bool ends = hist > 0 && !t.alt_screen();
+    const u64 key = t.commands_generation() * 31 ^ first * 7 ^ static_cast<u64>(v.rows) << 40 ^ font.generation() * 131 ^ static_cast<u64>(v.chosen + 1) * 977 ^ hist * 3;
+    if (key != v.marks_drawn || v.prompts_box.rows != v.rows) {
+        v.marks_drawn = key;
+        auto ink_of = [&](const TermCommand& m, bool chosen) -> u32 { return chosen ? kInkAccent : !m.ended || m.exit < 0 ? kInkMuted : m.exit == 0 ? kInkAdded : kInkDiagnostic; };
+        v.prompts_box.resize(1, v.rows);
+        v.ends_box.resize(1, v.rows);
+        std::ranges::fill(v.prompts_box.cells, 0u);
+        std::ranges::fill(v.ends_box.cells, 0u);
+        const u32 bar = font.glyph(0x258E) & (Font::kWide - 1), edge = font.glyph(0x2595) & (Font::kWide - 1);
+        std::vector<u8> prio(v.rows, 0);
+        const u64 total = hist + t.rows();
+        for (size_t i = 0; i < cmds.size(); ++i) {
+            const TermCommand& m = cmds[i];
+            if (!t.alt_screen() && m.prompt >= first && m.prompt < first + v.rows)
+                v.prompts_box.cells[m.prompt - first] = bar | ink_of(m, static_cast<i64>(i) == v.chosen) << kCellInkShift;
+            if (ends && m.ended && m.exit >= 0 && m.prompt >= t.lines_gone()) {
+                const u32 r = static_cast<u32>(std::min<u64>(v.rows - 1, (m.prompt - t.lines_gone()) * v.rows / std::max<u64>(total, 1)));
+                const u8 pr = m.exit == 0 ? 1 : 2;
+                if (pr > prio[r]) prio[r] = pr, v.ends_box.cells[r] = edge | ink_of(m, false) << kCellInkShift;
+            }
+        }
+    }
+    auto put = [&](TextBox& box, int left, int width, int pad) {
+        if (fd.popup_count >= std::size(fd.popups) || width <= 0) return;
+        Popup& q = fd.popups[fd.popup_count++];
+        q = Popup{};
+        q.x = left, q.y = y, q.w = width, q.h = h;
+        q.pad_x = pad, q.pad_y = v.pad_y;
+        q.cols = 1, q.rows = box.rows;
+        q.cells = box.cells.data();
+        q.border_px = 0;
+        q.bg = theme.bg;
+    };
+    if (v.pad_x > 0) put(v.prompts_box, x, std::max(1, v.pad_x - 1), 0);  // (the cell's left part: the bar is its left quarter)
+    if (ends) {
+        const int right = x + v.pad_x + static_cast<int>(v.cols) * cw;  // (where the grid ends: the margin is what is right of it)
+        put(v.ends_box, right, x + w - right, x + w - right - cw);       // (the cell's right part: the bar is its right eighth)
+    }
+}
+
 }  // namespace
 
 // Draws each terminal tab on show in its pane, over the text area: one box
@@ -1347,13 +1561,23 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         const u64 lit = host_.find_key(v.doc);  // (a search's matches)
         u64 key = lit * 0x9E3779B97F4A7C15ull ^ t.generation() * 1000003ull ^ v.scroll * 7919 ^ font.generation() * 31 ^ (focused ? 1 : 0) ^ static_cast<u64>(cols) << 40 ^
                   (v.selected ? v.sel_line0 * 131 + v.sel_line1 * 137 + v.sel_col0 * 139 + v.sel_col1 * 149 + 1 : 0) ^ static_cast<u64>(pack(theme.fg)) << 8 ^
-                  static_cast<u64>(pack(theme.bg)) << 20;
+                  static_cast<u64>(pack(theme.bg)) << 20 ^ tl.theme_gen * 0x100000001B3ull;
         if (key != v.drawn || v.cols != cols || v.rows != rows) {
             v.drawn = key;
             v.cols = cols, v.rows = rows;
             v.box.resize(cols, rows);
             const bool dark = 0.299f * theme.bg[0] + 0.587f * theme.bg[1] + 0.114f * theme.bg[2] < 0.5f;
             const u32 fg0 = pack(theme.fg), bg0 = pack(theme.bg);
+            u32 ansi16[16];
+            const u32* ansi = nullptr;  // (the theme's 16, if it has them)
+            if (tl.colours && tl.colours->ansi.size() == 16) {
+                for (u32 i = 0; i < 16; ++i) {
+                    const Rgb& c = tl.colours->ansi[i];
+                    const float f[4] = {c.r, c.g, c.b, 1};
+                    ansi16[i] = pack(f);
+                }
+                ansi = ansi16;
+            }
             Colours pal;
             pal.inks.push_back(fg0);  // ([0] the default text colour)
             if (lit) pal.most = kMatchTone - 1;
@@ -1366,8 +1590,8 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                 for (u32 c = 0; c < n; ++c) {
                     const TermCell& tc = cells[c];
                     if (tc.attr & TermCell::kWideTail) continue;  // (drawn with its left half)
-                    u32 fg = tc.fg == kTermDefault ? fg0 : (tc.fg >> 24) == 1 ? indexed(tc.fg & 0xFF, dark) : tc.fg & 0xFFFFFF;
-                    u32 bg = tc.bg == kTermDefault ? bg0 : (tc.bg >> 24) == 1 ? indexed(tc.bg & 0xFF, dark) : tc.bg & 0xFFFFFF;
+                    u32 fg = tc.fg == kTermDefault ? fg0 : (tc.fg >> 24) == 1 ? indexed(tc.fg & 0xFF, dark, ansi) : tc.fg & 0xFFFFFF;
+                    u32 bg = tc.bg == kTermDefault ? bg0 : (tc.bg >> 24) == 1 ? indexed(tc.bg & 0xFF, dark, ansi) : tc.bg & 0xFFFFFF;
                     if (tc.attr & TermCell::kInverse) std::swap(fg, bg);
                     if (tc.attr & TermCell::kDim) {  // (halfway to the background)
                         fg = ((fg >> 16 & 0xFF) + (bg >> 16 & 0xFF)) / 2 << 16 | ((fg >> 8 & 0xFF) + (bg >> 8 & 0xFF)) / 2 << 8 | ((fg & 0xFF) + (bg & 0xFF)) / 2;
@@ -1429,6 +1653,7 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         q.tones = &v.tones[0][0];
         q.palette = &v.palette[0][0];
         if (!t.pictures().empty() || !v.pics.empty()) pictures(fd, v, x, y, w, h, cw, ch, gpu_);
+        if (!t.commands().empty()) marks(fd, v, x, y, w, h, cw, ch, font, theme);
     }
 }
 
@@ -1494,6 +1719,11 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
     if (command ? cmd : kCtrlShared ? ctrl && shift : cmd) {
         if (k.key == SDLK_C) return copy(v), Key::kTook;
         if (k.key == SDLK_V) return paste(v), Key::kTook;
+        if (k.key == SDLK_A && shift && !kCtrlShared) {
+            std::string why;
+            select_output(v, &why);
+            return Key::kChanged;
+        }
         if (k.key == SDLK_A) {  // everything, the history too (then Cmd+C)
             std::lock_guard lock(v.mu);
             v.selected = true;
@@ -1503,6 +1733,24 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
         }
         if (k.key == SDLK_K && v.stream()) {  // a serial tab's (an RTT channel's): what came goes (the device is not sent Ctrl+L)
             v.stream()->clear();
+            v.scroll = 0;
+            v.selected = false;
+            return Key::kChanged;
+        }
+        // Its shell's commands (OSC 133): the prompt before or after the
+        // one at the view's top, and (Cmd+Shift+A, a Mac's) what the one
+        // gone to printed, selected.
+        if ((k.key == SDLK_UP || k.key == SDLK_DOWN) && !alt) {
+            std::string why;
+            prompt_step(v, k.key == SDLK_UP ? -1 : 1, &why);
+            return Key::kChanged;
+        }
+        if (k.key == SDLK_K && v.follow) {  // a follow-file tab's: what came goes (tail is not sent Ctrl+L)
+            {
+                std::lock_guard lock(v.mu);
+                v.term.clear_history();
+                v.term.feed("\x1b[2J\x1b[H");
+            }
             v.scroll = 0;
             v.selected = false;
             return Key::kChanged;
@@ -1519,6 +1767,21 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
         if (!kCtrlShared || command || (k.key != SDLK_PAGEUP && k.key != SDLK_PAGEDOWN)) return Key::kNotMine;  // (Shift+Page Up there is still the history)
     }
     if (command) return Key::kNotMine;
+    if (v.follow) {  // a follow-file tab is for reading: the history's keys, and nothing for tail
+        const bool page = k.key == SDLK_PAGEUP || k.key == SDLK_PAGEDOWN;
+        if (page || k.key == SDLK_HOME || k.key == SDLK_END) {
+            std::lock_guard lock(v.mu);
+            const u64 rows = std::max<u32>(1, v.term.rows() - 1), hist = v.term.history();
+            v.scroll = k.key == SDLK_HOME ? hist : k.key == SDLK_END ? 0 : k.key == SDLK_PAGEUP ? std::min<u64>(v.scroll + rows, hist) : v.scroll > rows ? v.scroll - rows : 0;
+            return Key::kChanged;
+        }
+        if (k.key == SDLK_UP || k.key == SDLK_DOWN) {
+            std::lock_guard lock(v.mu);
+            v.scroll = k.key == SDLK_UP ? std::min<u64>(v.scroll + 1, v.term.history()) : v.scroll > 0 ? v.scroll - 1 : 0;
+            return Key::kChanged;
+        }
+        return ctrl && k.key == SDLK_TAB ? Key::kNotMine : Key::kTookKey;
+    }
     if (shift && (k.key == SDLK_PAGEUP || k.key == SDLK_PAGEDOWN)) {  // the history
         std::lock_guard lock(v.mu);
         const u64 page = std::max<u32>(1, v.term.rows() - 1);
@@ -1597,6 +1860,7 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
 }
 
 bool TermTabs::text(TermView& v, const char* text) {
+    if (v.follow) return false;  // (nothing typed reaches tail)
     if (v.link && v.link->defmt()) {  // (a defmt channel's: 1 to 5 the lowest level shown; nothing goes to the board)
         if (text[0] >= '1' && text[0] <= '5' && !text[1]) {
             v.link->set_level(text[0] - '0');
@@ -1709,7 +1973,7 @@ void TermTabs::mouse_down(TermView& v, const SDL_MouseButtonEvent& b, int px, in
 // tab is open, a time as a simulator prints it ("@ 306500000") sets its
 // cursor.
 bool TermTabs::go_place(TermView& v, u64 line, u32 col) {
-    std::string text, cwd;
+    std::string text, cwd, uri;
     size_t at = std::string::npos;
     std::vector<std::string> dirs;
     {
@@ -1717,6 +1981,10 @@ bool TermTabs::go_place(TermView& v, u64 line, u32 col) {
         const Term& t = v.term;
         const u64 hist = t.history(), end = hist + t.rows();
         if (line >= end) return false;
+        // A link a program put on the text (OSC 8): its address, whatever the text says.
+        if (const TermCell* cells = line < hist ? t.history_line(line).data() : &t.at(static_cast<u32>(line - hist), 0);
+            col < (line < hist ? t.history_line(line).size() : t.cols()) && cells[col].link)
+            uri = t.link(cells[col].link);
         auto row = [&](u64 l, u32* n) {
             *n = l < hist ? static_cast<u32>(t.history_line(l).size()) : t.cols();
             return l < hist ? t.history_line(l).data() : &t.at(static_cast<u32>(l - hist), 0);
@@ -1743,6 +2011,10 @@ bool TermTabs::go_place(TermView& v, u64 line, u32 col) {
             }
         }
         cwd = t.cwd();
+    }
+    if (!uri.empty()) {
+        host_.open_link(uri, v.dir);
+        return true;
     }
     TextPlace place;
     if (at == std::string::npos || !place_in_text(text, at, &place, host_.waves_open())) return false;
@@ -1888,7 +2160,104 @@ bool TermTabs::wheel(TermView& v, float wy, int px, int py, SDL_Keymod mod) {
     return true;
 }
 
+// ---------------------------------------------------------------- its shell's commands
+
+// The prompt before (by -1) or after (by 1) the one gone to last (at
+// first, the cursor's), gone to: at the view's top, as far as the view goes
+// (one on the screen: the view is the screen), its mark the accent. Going
+// on past the last, the view is back at the screen.
+bool TermTabs::prompt_step(TermView& v, int by, std::string* why) {
+    std::lock_guard lock(v.mu);
+    const Term& t = v.term;
+    const std::deque<TermCommand>& cmds = t.commands();
+    if (t.alt_screen()) return *why = "A full-screen program is in front", false;
+    if (cmds.empty()) return *why = t.marked() ? "No prompt is kept" : "The shell marks no prompts (blit's shell integration, or the shell's own)", false;
+    const u64 gone = t.lines_gone(), hist = t.history();
+    // (From the prompt gone to last, while it is kept; else from the cursor's line.)
+    const bool from_chosen = v.chosen >= 0 && static_cast<size_t>(v.chosen) < cmds.size() && cmds[static_cast<size_t>(v.chosen)].prompt == v.chosen_line;
+    const u64 top = from_chosen ? v.chosen_line : gone + hist + t.cursor_row();
+    i64 to = -1;
+    if (by < 0) {
+        for (size_t i = cmds.size(); i-- > 0;)
+            if (cmds[i].prompt < top && cmds[i].prompt >= gone) {
+                to = static_cast<i64>(i);
+                break;
+            }
+    } else {
+        for (size_t i = 0; i < cmds.size(); ++i)
+            if (cmds[i].prompt > top && from_chosen) {
+                to = static_cast<i64>(i);
+                break;
+            }
+    }
+    if (to < 0) {
+        if (by > 0) v.scroll = 0, v.chosen = -1;
+        return *why = by < 0 ? "No prompt before this one" : "No prompt after this one", false;
+    }
+    const u64 at = cmds[static_cast<size_t>(to)].prompt - gone;  // (its row among the history's and the screen's)
+    v.scroll = at >= hist ? 0 : hist - at;
+    v.chosen = to;
+    v.chosen_line = cmds[static_cast<size_t>(to)].prompt;
+    v.selected = false;
+    return true;
+}
+
+// What a command printed, from its output's first line to the line before
+// its end (or the next prompt, or the cursor), selected, its start brought
+// into view: the command gone to last, else the last one that printed.
+bool TermTabs::select_output(TermView& v, std::string* why) {
+    std::lock_guard lock(v.mu);
+    const Term& t = v.term;
+    const std::deque<TermCommand>& cmds = t.commands();
+    if (cmds.empty()) return *why = t.marked() ? "No command is kept" : "The shell marks no commands (blit's shell integration, or the shell's own)", false;
+    i64 which = -1;
+    if (v.chosen >= 0 && static_cast<size_t>(v.chosen) < cmds.size() && cmds[static_cast<size_t>(v.chosen)].prompt == v.chosen_line) which = v.chosen;
+    for (size_t i = cmds.size(); which < 0 && i-- > 0;)
+        if (cmds[i].output != ~0ull && cmds[i].ended) which = static_cast<i64>(i);
+    for (size_t i = cmds.size(); which < 0 && i-- > 0;)
+        if (cmds[i].output != ~0ull) which = static_cast<i64>(i);
+    if (which < 0) return *why = "No command has printed anything", false;
+    const TermCommand& m = cmds[static_cast<size_t>(which)];
+    if (m.output == ~0ull) return *why = "That command printed nothing", false;
+    const u64 gone = t.lines_gone(), hist = t.history();
+    u64 end = m.end;  // (the line after its output)
+    if (end == ~0ull) end = static_cast<size_t>(which) + 1 < cmds.size() ? cmds[static_cast<size_t>(which) + 1].prompt : gone + hist + t.cursor_row() + 1;
+    if (m.output < gone || end <= m.output) return *why = end <= m.output ? "That command printed nothing" : "Its output has gone from the history", false;
+    v.selected = true;
+    v.selecting = false;
+    v.sel_line0 = m.output - gone, v.sel_col0 = 0;
+    v.sel_line1 = end - 1 - gone, v.sel_col1 = t.cols();
+    const u64 top = hist - std::min(v.scroll, hist);
+    if (v.sel_line0 < top || v.sel_line0 >= top + t.rows()) v.scroll = v.sel_line0 >= hist ? 0 : hist - v.sel_line0;
+    return true;
+}
+
 // ---------------------------------------------------------------- for the tests
+
+// Its commands as its shell marked them: "prompt ROW > ROW = CODE", rows
+// from the screen's top (less than 0: in the history); the one gone to
+// last with a * after it; and the links on the screen: "link ROW:COL URI".
+std::string TermTabs::marks_dump(TermView& v) {
+    std::lock_guard lock(v.mu);
+    const Term& t = v.term;
+    const i64 screen = static_cast<i64>(t.lines_gone() + t.history());
+    std::string out;
+    auto row = [&](u64 l) { return std::to_string(static_cast<i64>(l) - screen); };
+    for (size_t i = 0; i < t.commands().size(); ++i) {
+        const TermCommand& m = t.commands()[i];
+        out += (out.empty() ? "" : " | ") + std::string("prompt ") + row(m.prompt);
+        if (m.input != ~0ull) out += " $ " + row(m.input) + ":" + std::to_string(m.input_col);
+        if (m.output != ~0ull) out += " > " + row(m.output);
+        if (m.ended) out += " = " + (m.exit < 0 ? std::string("?") : std::to_string(m.exit));
+        if (static_cast<i64>(i) == v.chosen) out += " *";
+    }
+    for (u32 r = 0; r < t.rows(); ++r)
+        for (u32 c = 0; c < t.cols(); ++c)
+            if (t.at(r, c).link && (c == 0 || t.at(r, c - 1).link != t.at(r, c).link)) out += (out.empty() ? "" : " | ") + std::string("link ") + std::to_string(r) + ":" + std::to_string(c) + " " + t.link(t.at(r, c).link);
+    if (v.selected) out += (out.empty() ? "" : " | ") + std::string("selected ") + std::to_string(static_cast<i64>(v.sel_line0) - static_cast<i64>(t.history())) + "-" + std::to_string(static_cast<i64>(v.sel_line1) - static_cast<i64>(t.history()));
+    return out.empty() ? "none" : out;
+}
+
 
 // The screen, its non-empty rows joined by "|", and the cursor.
 std::string TermTabs::dump(TermView& v) {

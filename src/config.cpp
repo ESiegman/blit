@@ -399,6 +399,14 @@ struct Parser {
             if (!as_bool(v, &c.build_notify)) warn("build.notify should be true or false");
             return;
         }
+        if (key == "terminal.shell_integration") {
+            if (!as_bool(v, &c.term_integration)) warn("terminal.shell_integration should be true or false");
+            return;
+        }
+        if (key == "terminal.notify") {
+            if (!as_bool(v, &c.term_notify)) warn("terminal.notify should be true or false");
+            return;
+        }
         if (key == "serial.baud") return number(key, v, 50, 20'000'000, &c.serial_baud);
         if (key == "serial.line_end") {
             std::string s;
@@ -689,6 +697,19 @@ struct Parser {
                 t.guides = std::move(colours);
                 return;
             }
+            if (field == "ansi") {
+                std::vector<std::string> names;
+                std::vector<Rgb> colours;
+                bool ok = as_string_array(v, &names) && names.size() == 16;
+                for (const std::string& n : names) {
+                    Rgb rgb{};
+                    ok = ok && parse_color(n, &rgb);
+                    colours.push_back(rgb);
+                }
+                if (!ok) return warn(std::string(key) + " should be a list of the 16 terminal colours, black to white then the bright ones, like [\"#000000\", \"#cd3131\", ...]");
+                t.ansi = std::move(colours);
+                return;
+            }
             if (field == "brackets") {
                 std::vector<std::string> names;
                 std::vector<Rgb> colours;
@@ -965,6 +986,8 @@ const Getter kGetters[] = {
     BLIT_GET("lsp.code_lenses", flag(c.lsp_code_lenses)),
     BLIT_GET("git.enabled", flag(c.git)),
     BLIT_GET("build.notify", flag(c.build_notify)),
+    BLIT_GET("terminal.shell_integration", flag(c.term_integration)),
+    BLIT_GET("terminal.notify", flag(c.term_notify)),
     BLIT_GET("serial.baud", num(c.serial_baud)),
     BLIT_GET("serial.line_end", str(c.serial_line_end)),
     BLIT_GET("rtt.line_end", str(c.rtt_line_end)),

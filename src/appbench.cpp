@@ -1615,6 +1615,15 @@ void App::run_script(const char* script) {
                 out += "\n" + std::string(l == at ? "> " : "  ") + text;
             }
             std::fprintf(stderr, "%s\n", out.c_str());
+        } else if (verb == "resultsdump") {  // the tab in front's title, then its lines joined by "|" (the cursor's marked >), and "editing" if it is edited in place
+            const Editor& ed = pane_->doc->ed;
+            const u64 at = ed.buf.line_of(ed.cursor());
+            std::string out = pane_->doc->title + (pane_->doc->read_only ? "" : " editing") + ":";
+            for (u64 l = 0; l < ed.buf.line_count(); ++l) {
+                const u64 b = ed.buf.line_start(l);
+                out += (l ? "|" : " ") + std::string(l == at ? ">" : "") + ed.buf.text(b, ed.line_end(l) - b);
+            }
+            std::fprintf(stderr, "%s\n", out.c_str());
         } else if (verb == "newproject") {  // the start screen's New project tab
             project_page(true);
         } else if (verb == "project") {  // project:key=value (kind, name, where, git, or a field of the kind's)
@@ -2049,6 +2058,14 @@ void App::run_script(const char* script) {
                 std::replace(text.begin(), text.end(), '\n', '|');
                 std::fprintf(stderr, "%s\n", text.c_str());
             }
+        } else if (verb == "termmarks") {  // the terminal in front's commands as its shell marked them, its links, what is selected (TermTabs::marks_dump)
+            term_sync();
+            std::fprintf(stderr, "%s\n", term_marks_dump().c_str());
+        } else if (verb == "termmarkswait") {  // termmarkswait:TEXT, the terminal in front's marks (termmarks) have TEXT in them (10 s at most)
+            if (!settle_until([&] { term_sync(); return term_marks_dump().find(arg) != std::string::npos; }, 10'000))
+                std::fprintf(stderr, "termmarkswait: no \"%s\" in %s\n", arg.c_str(), term_marks_dump().c_str());
+        } else if (verb == "follow") {  // follow:PATH, that file followed in a tab (follow: the file in front)
+            term_follow(arg);
         } else if (verb == "termdimdump") {  // the terminal in front's rows written dim (all of them: one part dim says so)
             term_sync();
             std::fprintf(stderr, "%s\n", term_dim_dump().c_str());

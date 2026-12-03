@@ -11,9 +11,12 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cctype>
 
 #include "app.hpp"
+#include "fsio.hpp"
 #include "linktab.hpp"
+#include "notify.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
 #include "serialtab.hpp"
@@ -46,6 +49,7 @@ struct App::Terms final : TermTabs::Host {
     void go_to(const std::string& path, u32 line, u32 col) override { app.go_to_place(path, line, col); }
     bool waves_open() override { return app.wave_any(); }
     bool go_to_time(const TextPlace& time) override { return app.wave_go_time(time); }
+    void open_link(const std::string& uri, const std::string& dir) override { app.term_open_uri(uri, dir); }
 };
 
 App::Terms& App::terms() {
@@ -82,6 +86,8 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
     s.console = console;
     s.matchers = std::move(matchers);
     s.crash = crash;
+    s.integrate = cfg_.term_integration;
+    s.shell_dir = cache_dir() + "/shell";
     s.env = project_env(s.dir, 0).vars;  // (as it has come: asked now if it has not been, for the next)
     // The tab's own size from the start, the pane it goes into placed: a
     // program that writes at once (a flash's progress bars, drawn in place
@@ -225,6 +231,21 @@ void App::term_sync() {
             if (!d.term) continue;
             TermView& v = *d.term;
             TermTabs::News n = terms().tabs.sync(v);
+            // A program's notifications: the system's, while blit is behind
+            // another window (terminal.notify), else the bottom line.
+            for (auto& [title, body] : n.notes) {
+                const std::string head = title.empty() ? d.title : title;
+                if (!front_ && cfg_.term_notify && notify_missing().empty()) system_notify(head, body);
+                else notify(body.empty() ? head : head + ": " + body);
+            }
+            if (n.follow) {  // (a follow-file tab's: the problems in its lines under its name in the Problems tab; its end said, its tab kept)
+                if (n.found_new) build_crashes(d.id, d.title, std::move(n.found));
+                if (n.ended && !d.term_closed) {
+                    d.term_closed = true;
+                    terms().tabs.say_ended(v, n.status, {});
+                }
+                continue;
+            }
             if (n.monitor) {  // (a serial monitor's, a board's stream's: named for its port and speed, what its reader has to say, and the crashes it found)
                 for (auto& [text, level] : n.notices) notify(text, level);
                 if (d.title != n.title) {
@@ -743,5 +764,83 @@ void App::term_lines_tab() {
 // For the tests' driver: a terminal tab's screen, as JSON members (its
 // size, its rows as text), after a comma.
 std::string App::term_state_json(const Doc& d) { return d.term ? TermTabs::state_json(*d.term) : std::string(); }
+
+// ---------------------------------------------------------------- its shell's commands
+
+void App::term_prompt(int by) {
+    if (!pane_->doc->term) return notify("The prompts are a terminal's: none is in front");
+    std::string why;
+    if (!TermTabs::prompt_step(*pane_->doc->term, by, &why) && !why.empty()) notify(why);
+    dirty_ = true;
+}
+
+void App::term_select_output() {
+    if (!pane_->doc->term) return notify("A command's output is a terminal's: none is in front");
+    std::string why;
+    if (!TermTabs::select_output(*pane_->doc->term, &why)) notify(why);
+    dirty_ = true;
+}
+
+std::string App::term_marks_dump() { return pane_->doc->term ? TermTabs::marks_dump(*pane_->doc->term) : "no terminal"; }
+
+// Cmd+click on a link a program put on its text: a file's (file://, on the
+// machine the terminal is on) opened in a split with text; another kind,
+// by the system's opener.
+void App::term_open_uri(const std::string& uri, const std::string& dir) {
+    if (uri.starts_with("file://")) {
+        const size_t slash = uri.find('/', 7);
+        std::string path;
+        const std::string raw = slash == std::string::npos ? std::string() : uri.substr(slash);
+        for (size_t i = 0; i < raw.size(); ++i) {  // (%-escapes)
+            if (raw[i] == '%' && i + 2 < raw.size() && std::isxdigit(static_cast<unsigned char>(raw[i + 1])) && std::isxdigit(static_cast<unsigned char>(raw[i + 2]))) {
+                path += static_cast<char>(std::stoi(raw.substr(i + 1, 2), nullptr, 16));
+                i += 2;
+            } else {
+                path += raw[i];
+            }
+        }
+        if (path.empty()) return;
+        std::string host, there;
+        if (split_remote(dir, &host, &there)) path = dir.substr(0, dir.size() - there.size()) + path;
+        go_to_place(path, 0, 0);
+        return;
+    }
+    open_url(uri);
+}
+
+// ---------------------------------------------------------------- following a file
+
+// A file followed as it grows: a terminal tab beside the one in front, kept
+// for reading, fed by tail -F (on the machine the file is on, through the
+// agent there); its lines' problems in the Problems tab, under its name.
+void App::term_follow(const std::string& given) {
+    std::string path = given.empty() && !pane_->doc->term ? pane_->doc->ed.path : given;
+    if (path.empty()) return notify("No file to follow: a file's tab in front, or one named");
+    if (!is_remote(path)) path = full_path(path);
+    std::string host, there;
+    const bool remote = split_remote(path, &host, &there);
+    TermTabs::Start s;
+    s.follow = remote ? there : path;
+    s.dir = parent_of(path);
+    s.title = "Follow: " + path.substr(path.rfind('/') + 1);
+    place_panes(px_w_, px_h_);
+    {
+        const int cw = font_->cell_w(), ch = font_->cell_h();
+        const int top = std::min(pane_->y0 + tabs_px(), pane_->y1);
+        TermTabs::grid(pane_->x1 - pane_->x0, pane_->y1 - top, cw, ch, &s.cols, &s.rows);
+    }
+    std::string err;
+    std::shared_ptr<TermView> v = terms().tabs.open(s, &err);
+    if (!v) return notify("Cannot follow " + path + ": " + err, 1);
+    const size_t at = std::min(pane_->tab + 1, pane_->docs.size());
+    Doc* d = add_doc(at);
+    d->title = remote ? s.title + " (" + host + ")" : s.title;
+    d->read_only = true;
+    TermTabs::set_doc(*v, d->id);
+    d->term = std::move(v);
+    tab_show(at);
+    panel_focus(false);
+    dirty_ = true;
+}
 
 }  // namespace blit

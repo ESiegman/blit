@@ -35,6 +35,10 @@ struct ThemeColors {
     // Brackets by how deep they are: the first pair's colour, the second's,
     // round and round (none: they are punctuation like any other).
     std::vector<Rgb> brackets;
+    // The terminals' 16 colours (black, red, green, yellow, blue, magenta,
+    // cyan, white, then their bright ones); none: blit's own, for a light
+    // or a dark background.
+    std::vector<Rgb> ansi;
 
     // What the theme says about one tree-sitter capture name ("keyword",
     // "string.escape"). An entry sets only some of colour, italic and bold;
@@ -207,6 +211,8 @@ struct Config {
     bool update_check = true;        // the latest release looked for at the start, once a day (appupdate.cpp)
     bool watch = true;               // the working folder watched for what changes on disk (apppanel.cpp)
     bool build_notify = true;        // a task that ends while blit is behind another window says so in a system notification (appbuild.cpp)
+    bool term_integration = true;    // a terminal's shell started with blit's shell integration: its prompts and commands marked (shellint.hpp)
+    bool term_notify = true;         // a program's notification (OSC 9, 777) said by the system while blit is behind another window, else on the bottom line
     u32 serial_baud = 115200;        // a serial port's speed when its board says none (appserial.cpp)
     std::string serial_line_end = "cr";  // what Return sends to a serial port: "cr", "lf" or "crlf"
     std::string rtt_line_end = "lf";     // and to an RTT channel's down-channel (apprtt.cpp)

@@ -3158,6 +3158,34 @@ std::string hier_row_text(const HierRow& r, bool leaf_known, const std::string* 
 
 }  // namespace
 
+// For a results tab (appresults.cpp): the references found last (kind 1),
+// or the rows of the hierarchy on show, each where it is, named (kind 2).
+bool App::lsp_results(int kind, std::vector<ResultHit>* out, std::string* what) {
+    Assist& a = *assist_;
+    if (kind == 1) {
+        if (a.refs.empty()) return false;
+        *what = (a.refs_word == "Type definition" ? std::string("Type definitions") : a.refs_word + "s");
+        for (const LspPlace& p : a.refs) {
+            ResultHit h;
+            h.path = p.path, h.line = p.line, h.col = p.utf16 ? 0 : p.col;
+            h.len = !p.utf16 && p.end_col > p.col ? p.end_col - p.col : 0;
+            h.text = p.text;
+            out->push_back(std::move(h));
+        }
+        return true;
+    }
+    if (a.hier_rows.empty()) return false;
+    *what = a.hier_title;
+    for (const HierRow& r : a.hier_rows) {
+        if (!r.item.at.valid()) continue;
+        ResultHit h;
+        h.path = r.item.at.path, h.line = r.item.at.line;
+        h.label = std::string(2 * std::min<u32>(r.depth, 12), ' ') + r.item.name;
+        out->push_back(std::move(h));
+    }
+    return !out->empty();
+}
+
 std::vector<std::string> App::hier_texts() {
     Assist& a = *assist_;
     const std::string* root = panel_root();
