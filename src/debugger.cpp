@@ -728,6 +728,8 @@ struct Debugger::State : DebugSession {
     u64 mem_last_addr = 0;
     u32 mem_width = 8;  // (the hex digits of its addresses)
     static constexpr u32 kMemPage = 4096;
+    u64 mem_len = kMemPage;  // (how much is shown: "Show memory at…" takes EXPR, LENGTH)
+    u32 mem_unit = 1;        // (shown as bytes, or words of 2, 4 or 8 bytes, little-endian)
     // The expressions watched: each evaluated where it stopped, in the frame shown.
     struct Watch {
         std::string expr, value;
@@ -3167,9 +3169,21 @@ void Debugger::debug_memory_pick() {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped) return host_.notify("The program is not stopped");
     if (!u.can.read_memory) return host_.notify("This debugger cannot read memory");
-    host_.ask(Host::kText, "Memory at", u.mem_name, [this](const std::string& typed) {
+    host_.ask(Host::kText, "Memory at (an address or expression; a length after a comma: buf, 64)", u.mem_name, [this](const std::string& typed) {
         State& v = *s_;
-        const std::string e = trimmed(typed);
+        std::string e = trimmed(typed);
+        // (A length after the last comma, where it is a number: "buf, 64", "0x20000000, 0x400".)
+        if (const size_t comma = e.rfind(','); comma != std::string::npos) {
+            const std::string n = trimmed(e.substr(comma + 1));
+            char* end = nullptr;
+            const u64 len = n.empty() ? 0 : std::strtoull(n.c_str(), &end, 0);
+            if (len > 0 && end && *end == 0) {
+                v.mem_len = std::min<u64>((len + 15) & ~u64{15}, u64{1} << 20);
+                e = trimmed(e.substr(0, comma));
+            }
+        } else {
+            v.mem_len = State::kMemPage;
+        }
         if (e.empty() || !v.dap || v.state != State::kStopped) return;
         debug_memory_at(e, e);
     });
@@ -3206,7 +3220,7 @@ void Debugger::debug_memory_open(u64 addr, const std::string& name) {
 void Debugger::debug_memory_page(int by) {
     State& u = *s_;
     if (!u.mem_doc || !host_.editor_of(u.mem_doc)) return;
-    const u64 step = State::kMemPage;
+    const u64 step = u.mem_len;
     if (by < 0 && u.mem_addr < step) return;
     u.mem_addr = by < 0 ? u.mem_addr - step : u.mem_addr + step;
     u.mem_last.clear();
@@ -3221,19 +3235,22 @@ void Debugger::debug_memory_ask(i64 line, i32 byte) {
     if (!u.mem_doc || !u.dap || u.state != State::kStopped) return;
     const u64 addr = u.mem_addr, gen = ++u.mem_gen;
     ++u.asking;
-    u.dap->request("readMemory", "{\"memoryReference\":" + quoted(hex(addr)) + ",\"count\":" + std::to_string(State::kMemPage) + "}",
-                   [this, gen, addr, line, byte](const Dap::Message& m) {
+    const u64 len = u.mem_len;
+    u.dap->request("readMemory", "{\"memoryReference\":" + quoted(hex(addr)) + ",\"count\":" + std::to_string(len) + "}",
+                   [this, gen, addr, line, byte, len](const Dap::Message& m) {
                        State& v = *s_;
                        if (v.asking) --v.asking;
                        if (gen != v.mem_gen || !v.dap) return;
                        if (!m.success) {
                            // (gdb reads all of it or nothing: what it can, in pieces.)
                            struct Pieces {
-                               std::vector<i32> now = std::vector<i32>(State::kMemPage, -1);
-                               u32 left = State::kMemPage / kMemPiece;
+                               std::vector<i32> now;
+                               u64 left = 0;
                            };
                            auto pieces = std::make_shared<Pieces>();
-                           for (u64 at = 0; at < State::kMemPage; at += kMemPiece) {
+                           pieces->now.assign(len, -1);
+                           pieces->left = (len + kMemPiece - 1) / kMemPiece;
+                           for (u64 at = 0; at < len; at += kMemPiece) {
                                ++v.asking;
                                v.dap->request("readMemory", "{\"memoryReference\":" + quoted(hex(addr + at)) + ",\"count\":" + std::to_string(kMemPiece) + "}",
                                               [this, gen, addr, at, line, byte, pieces](const Dap::Message& r) {
@@ -3245,8 +3262,8 @@ void Debugger::debug_memory_ask(i64 line, i32 byte) {
                            }
                            return;
                        }
-                       std::vector<i32> now(State::kMemPage, -1);
-                       memory_take(now, addr, m, 0, State::kMemPage);
+                       std::vector<i32> now(len, -1);
+                       memory_take(now, addr, m, 0, len);
                        debug_memory_show(addr, std::move(now), line, byte);
                    });
 }
@@ -3260,31 +3277,41 @@ void Debugger::debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 b
     if (!d) return;
     const bool compare = v.mem_last.size() == now.size() && v.mem_last_addr == addr;
     int width = 8;
-    for (u64 a = (addr + State::kMemPage - 1) >> 32; a; a >>= 4) ++width;
+    for (u64 a = (addr + now.size() - 1) >> 32; a; a >>= 4) ++width;
     v.mem_width = static_cast<u32>(width);
+    const u32 unit = v.mem_unit;
     Runs out;
     static const char kDigits[] = "0123456789abcdef";
-    for (u64 row = 0; row < State::kMemPage / 16; ++row) {
+    for (u64 row = 0; row < now.size() / 16; ++row) {
         out.add(hex(addr + row * 16, width) + " ", 4);
         std::string chars;
+        // (Bytes, or words of `unit` bytes, little-endian, the most significant digit first; a gap after the eighth byte.)
+        for (u64 j = 0; j < 16; j += unit) {
+            out.add(j == 8 ? "  " : " ", 0);
+            bool unread = false, changed = false;
+            std::string digits;
+            for (u64 k = unit; k-- > 0;) {
+                const i32 b = now[row * 16 + j + k];
+                if (b < 0) {
+                    unread = true;
+                    break;
+                }
+                digits += kDigits[b >> 4], digits += kDigits[b & 15];
+                changed |= compare && v.mem_last[row * 16 + j + k] != b;
+            }
+            if (unread) out.add(std::string(2 * unit, '?'), 4);
+            else out.add(digits, changed ? 3 : 0);
+        }
         for (u64 j = 0; j < 16; ++j) {
             const i32 b = now[row * 16 + j];
-            out.add(j == 8 ? "  " : " ", 0);
-            if (b < 0) {
-                out.add("??", 4);
-                chars += ' ';
-                continue;
-            }
-            const char two[2] = {kDigits[b >> 4], kDigits[b & 15]};
-            out.add(std::string_view(two, 2), compare && v.mem_last[row * 16 + j] != b ? 3 : 0);
-            chars += b >= 0x20 && b < 0x7F ? static_cast<char>(b) : '.';
+            chars += b >= 0x20 && b < 0x7F ? static_cast<char>(b) : b < 0 ? ' ' : '.';
         }
         out.add("  " + chars + "\n", 4);
     }
     v.mem_last = std::move(now);
     v.mem_last_addr = addr;
     // (The cursor on the byte asked for: after the address and its space, each byte is three wide, one more after the eighth.)
-    const u64 col = byte < 0 ? 0 : 2 + static_cast<u64>(width) + 2 + 3 * static_cast<u64>(byte) + (byte >= 8 ? 1 : 0);
+    const u64 col = byte < 0 ? 0 : 2 + static_cast<u64>(width) + 2 + (2 * unit + 1) * (static_cast<u64>(byte) / unit) + (byte >= 8 ? 1 : 0);
     host_.tab_fill(v.mem_doc, std::move(out.text), std::move(out.off), std::move(out.style), line, col, false);
 }
 
@@ -3296,15 +3323,24 @@ void Debugger::debug_memory_write() {
     const Front d = host_.front();
     const u64 line = d.ed->buf.line_of(d.ed->cursor()), col = d.ed->cursor() - d.ed->buf.line_start(line);
     // (The bytes start after the address, "0x" and its digits, and a space; each is three wide, with one more after the eighth; then the characters.)
-    const u64 bytes = 2 + u.mem_width + 1, chars = bytes + 16 * 3 + 1 + 2;
-    u64 j = col >= chars ? col - chars : col <= bytes ? 0 : (col - bytes - (col - bytes >= 25 ? 1 : 0)) / 3;
-    j = std::min<u64>(j, 15);
+    const u32 unit = u.mem_unit, cell = 2 * unit + 1;  // (each byte or word and the space before it)
+    const u64 bytes = 2 + u.mem_width + 1, half_at = bytes + (8 / unit) * cell, chars = bytes + (16 / unit) * cell + 1 + 2;
+    u64 j = col >= chars ? col - chars : col <= bytes ? 0 : ((col - bytes - (col > half_at ? 1 : 0)) / cell) * unit;
+    j = std::min<u64>(j, 16 - unit) & ~u64{unit - 1};
     const u64 at = u.mem_addr + line * 16 + j;
-    host_.ask(Host::kText, "Bytes at " + hex(at), "", [this, at](const std::string& typed) {
+    host_.ask(Host::kText, unit == 1 ? "Bytes at " + hex(at) : "A word of " + std::to_string(unit) + " bytes at " + hex(at) + " (a number: written little-endian)", "", [this, at, unit](const std::string& typed) {
         State& v = *s_;
         std::string raw;
         int half = -1;
-        for (const char c : typed) {
+        if (unit > 1) {  // (a word: a number, 0x.. or decimal)
+            char* end = nullptr;
+            const std::string t = trimmed(typed);
+            const u64 n = std::strtoull(t.c_str(), &end, 0);
+            if (t.empty() || !end || *end) return host_.notify("Not a number: " + typed);
+            if (unit < 8 && n >> (8 * unit)) return host_.notify(typed + " does not fit in " + std::to_string(unit) + " bytes");
+            for (u32 i = 0; i < unit; ++i) raw += static_cast<char>((n >> (8 * i)) & 0xff);
+        }
+        for (const char c : unit > 1 ? std::string() : typed) {
             const int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
             if (c == ' ' || c == ',') continue;
             if (digit < 0) return host_.notify("Not bytes: " + typed);
@@ -3318,6 +3354,66 @@ void Debugger::debug_memory_write() {
             if (w.asking) --w.asking;
             if (!m.success) return host_.notify("Cannot write at " + hex(at) + ": " + why_not(m.message));
             debug_frame(w.frame, false);  // (the variables, the watches and the memory, as they are now)
+        });
+    });
+}
+
+// The memory tab's words: bytes, or 2, 4 or 8 bytes a word.
+void Debugger::debug_memory_units() {
+    host_.choose_item("Show memory as", {"Bytes", "Words of 2 bytes (half-words)", "Words of 4 bytes", "Words of 8 bytes"}, [this](int i) {
+        if (i < 0 || i > 3) return;
+        State& v = *s_;
+        v.mem_unit = 1u << i;
+        if (!v.mem_doc || !host_.editor_of(v.mem_doc) || v.mem_last.empty()) return;
+        const Editor* ed = host_.editor_of(v.mem_doc);
+        debug_memory_show(v.mem_last_addr, v.mem_last, static_cast<i64>(ed->buf.line_of(ed->cursor())), -1);
+    });
+}
+
+// The memory shown, saved to a file as it is (bytes that could not be read as 0, and said).
+void Debugger::debug_memory_save() {
+    State& u = *s_;
+    if (!u.mem_doc || u.mem_last.empty()) return host_.notify("No memory is shown (Show memory at\xE2\x80\xA6)");
+    const std::string suggest = host_.default_workdir() + "/memory-" + hex(u.mem_last_addr).substr(2) + ".bin";
+    host_.ask(Host::kFile, "Save the memory shown (" + std::to_string(u.mem_last.size()) + " bytes from " + hex(u.mem_last_addr) + ") to", suggest, [this](const std::string& path) {
+        State& v = *s_;
+        if (path.empty()) return;
+        std::string raw;
+        u64 unread = 0;
+        for (const i32 b : v.mem_last) {
+            raw += static_cast<char>(b < 0 ? 0 : b);
+            unread += b < 0;
+        }
+        std::string why;
+        if (!fs_write(path, raw, &why)) return host_.notify("Cannot write " + path + ": " + why, 1);
+        host_.notify("Saved " + std::to_string(raw.size()) + " bytes from " + hex(v.mem_last_addr) + " to " + base_name(path) + (unread ? " (" + std::to_string(unread) + " that could not be read as 0)" : ""));
+    });
+}
+
+// The disassembly at an address, or where an expression points (a function's name, a pointer).
+void Debugger::debug_disasm_at() {
+    State& u = *s_;
+    if (!u.dap || u.state != State::kStopped) return host_.notify("The program is not stopped");
+    if (!u.can.disassemble) return host_.notify("This debugger cannot disassemble");
+    host_.ask(Host::kText, "Disassembly at (an address, a function or an expression)", "", [this](const std::string& typed) {
+        State& v = *s_;
+        const std::string e = trimmed(typed);
+        if (e.empty() || !v.dap || v.state != State::kStopped) return;
+        const std::string frame = v.frame < v.frames.size() ? ",\"frameId\":" + std::to_string(v.frames[v.frame].id) : std::string();
+        // (A function's name evaluates to its address; "&f" to the same.)
+        ++v.asking;
+        v.dap->request("evaluate", "{\"expression\":" + quoted(e) + frame + ",\"context\":\"watch\"}", [this, e](const Dap::Message& m) {
+            State& w = *s_;
+            if (w.asking) --w.asking;
+            if (!m.success) return host_.notify(e + ": " + why_not(m.message));
+            const std::string_view result = m.body()["result"].str();
+            u64 a = address_of(m.body()["memoryReference"].str());
+            if (!a) a = address_of(result);
+            if (const size_t x = result.find("0x"); !a && x != std::string_view::npos) a = address_of(result.substr(x));
+            if (!a) return host_.notify(e + " is no address");
+            w.disasm_at = a & ~u64{1};  // (a Thumb function's address has its low bit set)
+            host_.tab(w.disasm_doc, "Disassembly", false);
+            debug_disasm_ask();
         });
     });
 }

@@ -512,6 +512,9 @@ void App::commands_create() {
     own("Next page of memory", {}, [this] { debug_memory_page(1); });
     own("Previous page of memory", {}, [this] { debug_memory_page(-1); });
     own("Write to memory at the cursor\xE2\x80\xA6", {}, [this] { debug_memory_write(); });
+    own("Show memory as bytes or words\xE2\x80\xA6", {}, [this] { debug_memory_units(); });
+    own("Save the memory shown\xE2\x80\xA6", {}, [this] { debug_memory_save(); });
+    own("Show the disassembly at\xE2\x80\xA6", {}, [this] { debug_disasm_at(); });
     own("Run the tests", {}, [this] { test_run({}); });
     own("Run the failed tests again", {}, [this] { test_run_failed(); });
     own("Run the tests with coverage", {}, [this] { test_run({}, true); });

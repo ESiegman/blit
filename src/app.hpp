@@ -1919,6 +1919,9 @@ private:
     void debug_memory_page(int by);
     void debug_memory_ask(i64 line, i32 byte);
     void debug_memory_write();
+    void debug_memory_units();
+    void debug_memory_save();
+    void debug_disasm_at();
     void debug_end();
     void debug_park();
     void debug_switch(size_t i);
