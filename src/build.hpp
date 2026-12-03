@@ -168,9 +168,7 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
 // validation, a HUD or a trace is a choice rather than a copy of each
 // configuration. A capture preset among them: "capture": "metal" (the
 // program run with MTL_CAPTURE_ENABLED=1, and "Capture a frame" takes one
-// with gpucapture) or "renderdoc" (the program run by `renderdoccmd
-// capture`, whose captures, as the program takes them, go to
-// .blit/captures).
+// with gpucapture, into .blit/captures).
 struct RunEnvironment {
     std::string name, capture;
     std::vector<std::string> env;  // "NAME=value"

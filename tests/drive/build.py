@@ -795,15 +795,12 @@ def test_run_configurations(t):
     # Environments: run.json's sets of variables, one chosen in the Build tab
     # (Enter on its row: none, then each in turn), laid over each
     # configuration's own for Run, Debug and Profile. A capture preset among
-    # them: Metal's adds MTL_CAPTURE_ENABLED=1; RenderDoc's runs the program by
-    # renderdoccmd, its captures in .blit/captures (a stand-in that says what
-    # it was given, then runs it).
+    # them: Metal's adds MTL_CAPTURE_ENABLED=1.
     t.write(
         "rc/.blit/run.json",
         """{ "environments": {
     "validation": { "VK_INSTANCE_LAYERS": "VK_LAYER_KHRONOS_validation", "VK_LAYER_ENABLES": "VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT" },
-    "frames": { "capture": "metal" },
-    "renderdoc": { "capture": "renderdoc", "ENABLE_VULKAN_RENDERDOC_CAPTURE": "1" } },
+    "frames": { "capture": "metal" } },
   "configurations": [
     { "name": "hello", "program": "build/hello", "args": ["one"], "env": { "GREETING": "hi" }, "cwd": "build" } ] }
 """,
@@ -812,11 +809,7 @@ def test_run_configurations(t):
     t.check('environments: none chosen to begin with', run(t, r, e + ";builddump;runconfdump"), 'hello | debug: hello one in build GREETING=hi | profile: hello one in build GREETING=hi')
     t.check("the first chosen: its variables after the configuration's own", run(t, r, e + ";key:Return;frame;runconfdump"), 'hello | debug: hello one in build GREETING=hi VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT | profile: hello one in build GREETING=hi VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT')
     t.check("Metal's capture preset: MTL_CAPTURE_ENABLED", run(t, r, e + ";key:Return;key:Return;frame;runconfdump"), 'hello | debug: hello one in build GREETING=hi MTL_CAPTURE_ENABLED=1 | profile: hello one in build GREETING=hi MTL_CAPTURE_ENABLED=1')
-    t.check('and round to none again', run(t, r, e + ";key:Return;key:Return;key:Return;key:Return;frame;runconfdump"), 'hello | debug: hello one in build GREETING=hi | profile: hello one in build GREETING=hi')
-    t.write("rdbin/renderdoccmd", '#!/bin/sh\necho "renderdoccmd $1 $2 $3 $4"\nshift 4\nexec "$@"\n', 0o755)
-    got = run(t, r, e + ";key:Return;key:Return;key:Return;frame;buildrun;buildwait;builddump:text", env={"PATH": t.path("rdbin") + os.pathsep + t.env["PATH"]})
-    got = "%s %s" % (re.sub(r"\[done in [0-9.]* s\]", "", got), "made" if os.path.isdir(r + "/.blit/captures") else "")
-    t.check("RenderDoc's: the program run by renderdoccmd capture, its captures in .blit/captures", got, '|renderdoccmd capture -w -c ~/rc/.blit/captures/hello|args: one greeting: hi in: ~/rc/build| made')
+    t.check('and round to none again', run(t, r, e + ";key:Return;key:Return;key:Return;frame;runconfdump"), 'hello | debug: hello one in build GREETING=hi | profile: hello one in build GREETING=hi')
     # "Capture a frame" under Metal's preset: gpucapture takes one of the
     # program the Run button runs, into .blit/captures; not running, said.
     # (On a Mac with Xcode's gpucapture and a Metal device.)

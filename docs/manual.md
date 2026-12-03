@@ -3711,26 +3711,19 @@ configuration:
     "validation": { "VK_INSTANCE_LAYERS": "VK_LAYER_KHRONOS_validation",
                     "VK_LAYER_ENABLES": "VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT" },
     "hud": { "MTL_HUD_ENABLED": "1" },
-    "frames": { "capture": "metal" },
-    "renderdoc": { "capture": "renderdoc" } },
+    "frames": { "capture": "metal" } },
   "configurations": [ ... ] }
 ```
 
 The Build tab's **Environment** row, under Run, chooses one (Enter: none,
 then each in turn). Its variables go after the configuration's own `env`
 (one of the same name takes its place, as `env` would) for what the Run
-button runs, Debug, Profile and the tests. Two kinds are capture presets:
-
-- `"capture": "metal"`: the program runs with `MTL_CAPTURE_ENABLED=1`, and
-  *Capture a frame* (Command search) takes one of it, as it runs from the
-  Run button, with Xcode's `gpucapture` (`gpucapture start -p PID -o
-  FILE`), into `.blit/captures/NAME-DATE-TIME.gputrace`, and says where.
-  The program must be using a Metal device; on a Mac only.
-- `"capture": "renderdoc"`: the Run button runs the program through
-  RenderDoc (`renderdoccmd capture -w -c .blit/captures/NAME program
-  args`), and the frames you capture in it (RenderDoc's F12 or Print
-  Screen in the program) are written there as `NAME_frameN.rdc`. Where
-  `renderdoccmd` is not installed, the run says so.
+button runs, Debug, Profile and the tests. One kind is a capture preset,
+`"capture": "metal"`: the program runs with `MTL_CAPTURE_ENABLED=1`, and
+*Capture a frame* (Command search) takes one of it, as it runs from the
+Run button, with Xcode's `gpucapture` (`gpucapture start -p PID -o
+FILE`), into `.blit/captures/NAME-DATE-TIME.gputrace`, and says where.
+The program must be using a Metal device; on a Mac only.
 
 ### Another editor's tasks and launch configurations
 
