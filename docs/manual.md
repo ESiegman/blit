@@ -1501,7 +1501,7 @@ front):
 | `blit.build.matcher(name, spec)` | a pattern for a tool's messages, read as problems; see [Patterns of your own](#patterns-of-your-own) |
 | `blit.project.add(name, spec)`, `blit.project.remove(name)` | kinds of project for the New project tab; see [New projects](#new-projects) |
 | `blit.defer(ms, fn)`, `blit.every(ms, fn)`, `blit.schedule(fn)`, `blit.stop(id)` | timers |
-| `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine; opts: `cwd` (a folder here; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes), `timeout`; on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned |
+| `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine, or with `host` (a host as `ssh://HOST/…` names it) on that one, by blit's agent there; opts: `cwd` (a folder here, or there; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes, a line at a time from a host), `timeout`; on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned |
 | `blit.notify(text, level)`, `print(...)`, `blit.messages()` | levels `info`, `warn`, `error`; `:messages` shows the last ones |
 | `blit.ui.float(text_or_lines, opts)` → id, `blit.ui.set(id, text)`, `blit.ui.close(id)` | a box; opts: `title`, `at` (`cursor`, `center`, `editor` with `row`/`col`, `top-right`, `bottom-right`), `width`, `height`, `close` (`esc`, `move`, `never`), `timeout`, `ink` |
 | `blit.ui.select(items, opts, fn)`, `blit.ui.input(opts, fn)` | the finder box as a picker (fuzzy, as Cmd+P) or a line to type; opts: `prompt`, `format`, `default` |
@@ -2350,11 +2350,15 @@ it first:
 ```
 
 The host is anything `ssh` itself takes (a name from `~/.ssh/config`, or
-`user@host`). With no `ssh` on this machine (no `docker`, for a
-container), the status bar says so where it would name the host. From
-the start screen, `r` (Connect to a server…) opens the box that chooses
-a folder at `ssh://`, which lists the hosts `~/.ssh/config` names; one
-it does not name is typed (`ssh://me@devbox`) and offered as it is.
+`user@host`), with a port after a colon if it is not ssh's own
+(`ssh://devbox:2222/home/me`, given to ssh as `-p 2222`). With no `ssh`
+on this machine (no `docker`, for a container), the status bar says so
+where it would name the host. From the start screen, `r` (Connect to a
+server…) opens the box that chooses a folder at `ssh://`, which lists the
+hosts `~/.ssh/config` names (and the files it includes, `Include`): those
+gone to lately first, each followed by the last three folders opened
+there, then the rest by name; one it does not name is typed
+(`ssh://me@devbox`) and offered as it is.
 Going into a host (Enter or Tab) connects and lists
 its home folder, and Enter on its first row ("this folder") works there. In that box, and
 in the one that opens files, `ssh://` typed anywhere starts the path again
@@ -2524,6 +2528,13 @@ The agent ends:
 When it ends, or the connection does with the agent of one connection,
 it ends what it started there, each program with all that program
 started in turn, and kills what has not ended two seconds later.
+
+**Show the remote log** (Command search) opens, in a tab of its own, each
+host's connection as it went since blit started: the ssh command (but for
+the script it runs there), connecting, the agent copied, up (the agent's
+version, the machine, whether it outlives the connection, and how long its
+first answer took), gone or failed and why, and every line ssh wrote on its
+error stream. Asked again, it is read again in the same tab.
 
 What it needs:
 

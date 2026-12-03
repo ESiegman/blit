@@ -115,6 +115,25 @@ std::function<void()> notify_fn;
 std::function<void(const std::string&, u32, u8, std::vector<std::string>)> watch_fn;  // (see Remote::set_watch_notify)
 std::string askpass_program;  // (see Remote::set_askpass)
 
+// Each host's log: what its connection did (ssh started, the agent copied
+// and started, up, gone, and why) and what ssh said on its error stream,
+// each line with when, the last kLogMost lines (Remote::log).
+constexpr size_t kLogMost = 1000;
+std::mutex log_mu;
+std::map<std::string, std::deque<std::string>> logs;
+
+void log_line(const std::string& host, std::string_view text) {
+    timespec ts{};
+    ::clock_gettime(CLOCK_REALTIME, &ts);
+    tm t{};
+    ::localtime_r(&ts.tv_sec, &t);
+    std::string l = std::format("{:02}:{:02}:{:02}.{:03}  {}", t.tm_hour, t.tm_min, t.tm_sec, ts.tv_nsec / 1'000'000, text);
+    std::lock_guard lock(log_mu);
+    std::deque<std::string>& d = logs[host];
+    d.push_back(std::move(l));
+    while (d.size() > kLogMost) d.pop_front();
+}
+
 bool write_all(int fd, const char* p, size_t n);
 
 // ssh's questions, waiting for their answers (see AskServer).
@@ -340,6 +359,23 @@ bool split_remote(std::string_view path, std::string* host, std::string* there) 
 }
 #endif
 
+// A host as written in a path ("bench:2222", "me@bench:2222",
+// "[fe80::1]:2222"): the host ssh is given, and its port ("" for ssh's own).
+void host_port(const std::string& written, std::string* host, std::string* port) {
+    *host = written, port->clear();
+    const size_t colon = written.rfind(':');
+    if (colon == std::string::npos || colon + 1 == written.size() || written.find_first_not_of("0123456789", colon + 1) != std::string::npos) return;
+    std::string h = written.substr(0, colon);
+    if (h.find(':') != std::string::npos) {  // (an IPv6 address: its port only after brackets)
+        if (h.size() < 2 || h.back() != ']') return;
+        const size_t open = h.find('[');
+        if (open == std::string::npos) return;
+        h = h.substr(0, open) + h.substr(open + 1, h.size() - open - 2);
+    }
+    *host = h;
+    *port = written.substr(colon + 1);
+}
+
 std::string remote_prefix(std::string_view host) {
     return host.starts_with("docker:") ? std::format("docker://{}", host.substr(7)) : std::format("ssh://{}", host);
 }
@@ -533,6 +569,7 @@ struct Remote::Impl {
         {
             std::lock_guard lock(mu);
             if (gone) return;
+            log_line(self->host_, std::format("{}: {}", up ? "gone" : "failed", why));
             state = kFailed;
             // (While it is being made again after it went, why it went is
             // what is said, until it is refused.)
@@ -621,6 +658,7 @@ struct Remote::Impl {
     }
 
     void set_progress(std::string what) {
+        if (!what.empty()) log_line(self->host_, what);
         {
             std::lock_guard lock(mu);
             progress = std::move(what);
@@ -762,13 +800,21 @@ struct Remote::Impl {
             asking = std::make_unique<AskServer>(host, notify_fn);
             if (!asking->ok()) asking.reset();
         }
+        std::string ssh_host, port;  // (ssh://host:2222/…: its port)
+        host_port(host, &ssh_host, &port);
         std::vector<std::string> words = {ssh_env && *ssh_env ? ssh_env : "ssh", "-T", "-o", asking ? "BatchMode=no" : "BatchMode=yes", "-o", "ServerAliveInterval=15",
-                                          "-o", "ServerAliveCountMax=4", "-o", "ConnectTimeout=20", "--", host,
-                                          std::format("exec /bin/sh -c '{}'", kBootstrap)};
+                                          "-o", "ServerAliveCountMax=4", "-o", "ConnectTimeout=20"};
+        if (!port.empty()) words.insert(words.end(), {"-p", port});
+        words.insert(words.end(), {"--", ssh_host, std::format("exec /bin/sh -c '{}'", kBootstrap)});
         if (host.starts_with("docker:")) {  // a container: the same, through docker exec (nothing to ask)
             const char* docker_env = std::getenv("BLIT_DOCKER");  // (the tests' stand-in for docker)
             words = {docker_env && *docker_env ? docker_env : "docker", "exec", "-i", host.substr(7), "/bin/sh", "-c", std::string(kBootstrap)};
             asking.reset();
+        }
+        {
+            std::string said;  // (the command, but for the bootstrap's script)
+            for (size_t i = 0; i + 1 < words.size(); ++i) said += (i ? " " : "") + words[i];
+            log_line(host, said + " <bootstrap>");
         }
         std::vector<char*> argv;
         for (std::string& w : words) argv.push_back(w.data());
@@ -814,7 +860,15 @@ struct Remote::Impl {
         // What ssh says goes nowhere until it is needed to say why something failed.
         err_reader = std::jthread([this] {
             char buf[4096];
+            std::string part;  // (a line not yet ended, for the log)
             for (ssize_t k; (k = ::read(errs, buf, sizeof buf)) > 0;) {
+                part.append(buf, static_cast<size_t>(k));
+                for (size_t nl; (nl = part.find('\n')) != std::string::npos; part.erase(0, nl + 1)) {
+                    std::string_view l(part.data(), nl);
+                    if (l.ends_with('\r')) l.remove_suffix(1);
+                    if (!l.empty()) log_line(self->host_, std::format("ssh: {}", l));
+                }
+                if (part.size() > 4096) part.clear();
                 std::lock_guard lock(mu);
                 ssh_errors.append(buf, static_cast<size_t>(k));
                 if (ssh_errors.size() > 4096) ssh_errors.erase(0, ssh_errors.size() - 4096);
@@ -874,7 +928,9 @@ struct Remote::Impl {
             if (gone) return;  // (closed meanwhile)
             state = kReady;  // (for the call: set back below if it fails)
         }
+        const u64 asked_ns = now_ns();
         if (!call(kHello, w.b, &body, 30'000)) return fail(why(std::format("blit's agent on {} did not answer", host)));
+        const u64 hello_ms = (now_ns() - asked_ns) / 1'000'000;
         Reader r(body.data(), body.size());
         const std::string version = r.str();  // "blit-agent 2"
         u32 level = static_cast<u32>(std::atoi(version.c_str() + std::min(version.size(), version.find_last_of(' ') + 1)));
@@ -925,6 +981,7 @@ struct Remote::Impl {
             progress.clear();
             up = true;
             ++ups;
+            log_line(self->host_, std::format("up: {} ({}), level {}, {}; hello answered in {} ms", version, system_there, level, lasts ? "lasting" : "for this connection", hello_ms));
             ever_up = true;
             dropped = false;
             error.clear();
@@ -1850,6 +1907,19 @@ void Remote::watch(u32 watch, u8 what, const std::string& path) {
     Writer w;
     w.u32(watch).u8(what).str(path);
     impl_->send(kWatch, w.b);
+}
+
+std::vector<std::string> Remote::log_hosts() {
+    std::lock_guard lock(log_mu);
+    std::vector<std::string> out;
+    for (const auto& [h, d] : logs) out.push_back(h);
+    return out;
+}
+
+std::vector<std::string> Remote::log(const std::string& host) {
+    std::lock_guard lock(log_mu);
+    const auto it = logs.find(host);
+    return it == logs.end() ? std::vector<std::string>{} : std::vector<std::string>(it->second.begin(), it->second.end());
 }
 
 void Remote::set_watch_notify(std::function<void(const std::string&, u32, u8, std::vector<std::string>)> fn) { watch_fn = std::move(fn); }

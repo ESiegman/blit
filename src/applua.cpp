@@ -579,6 +579,11 @@ void App::script_shutdown() {
     s.jobs.reset();
     s.job_calls.clear();
     s.native_jobs.clear();
+    s.there_runs.clear();  // (each run called off, and waited for)
+    {
+        std::lock_guard lock(s.there_mu);
+        s.there_events.clear();
+    }
     s.backlog.clear();
     s.maps.clear();
     s.pending.clear();
@@ -1721,7 +1726,7 @@ void App::script_tick() {
     // What programs have said, also when the wake for it was not heard
     // (the scripts not ready for it then): told once for a run of events,
     // one missed would have kept every later one waiting, for good.
-    if (!s.backlog.empty() || (s.jobs && s.jobs->waiting())) script_jobs();
+    if (!s.backlog.empty() || (s.jobs && s.jobs->waiting()) || s.there_said) script_jobs();
     // Timers: each due one once, in the order they are due.
     if (!s.timers.empty()) {
         const u64 now = now_ns();
@@ -1868,6 +1873,13 @@ void App::script_jobs() {
     s.backlog.clear();
     if (s.jobs)
         for (JobEvent& e : s.jobs->take()) events.push_back(std::move(e));
+    if (s.there_said.exchange(false)) {  // (another machine's: blit.system's host)
+        std::lock_guard lock(s.there_mu);
+        for (JobEvent& e : s.there_events) events.push_back(std::move(e));
+        s.there_events.clear();
+    }
+    for (const JobEvent& e : events)
+        if (e.kind == JobEvent::kExit && e.id >= ScriptUi::kThereFirst) s.there_runs.erase(e.id);
     for (JobEvent& e : events) {
         if (!script_ || !script_->L) return;
         if (auto mine = s.native_jobs.find(e.id); mine != s.native_jobs.end()) {  // (blit's own: only how it ended)
@@ -2135,7 +2147,7 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
 bool App::script_busy() const {
     if (!script_ || !script_->L) return false;
     const ScriptUi& s = *script_;
-    if (!s.pending.empty() || !s.queue.empty() || !s.backlog.empty() || (s.jobs && (s.jobs->running() > 0 || s.jobs->waiting())) || !s.job_calls.empty() || !s.native_jobs.empty()) return true;
+    if (!s.pending.empty() || !s.queue.empty() || !s.backlog.empty() || (s.jobs && (s.jobs->running() > 0 || s.jobs->waiting())) || !s.job_calls.empty() || !s.native_jobs.empty() || !s.there_runs.empty() || s.there_said) return true;
     for (const ScriptUi::Timer& t : s.timers)
         if (!t.every) return true;
     return false;

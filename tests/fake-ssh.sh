@@ -3,9 +3,11 @@
 # host are passed over, and the command is run here, in a home of its own
 # ($BLIT_FAKE_HOME), so that blit's agent is copied there and run as it
 # would be on another machine.
+# BLIT_FAKE_ARGS=FILE: what it was given, a line a connection.
+[ -n "${BLIT_FAKE_ARGS:-}" ] && printf '%s\n' "$*" | sed 's/ exec .*//' >>"$BLIT_FAKE_ARGS"
 while [ $# -gt 1 ]; do
     case "$1" in
-        -o) shift 2 ;;
+        -o|-p) shift 2 ;;
         -*) shift ;;
         *) shift; break ;;  # the host
     esac

@@ -514,4 +514,40 @@ void App::remote_sync() {
     pick_theme();
 }
 
+// "Show the remote log": each host's connection as it went (ssh started,
+// the agent copied and started, up with what it is and how long hello
+// took, gone and why) and what ssh said, in a tab of its own, as it is now
+// (asked again: read again, in the same tab).
+std::string App::remote_log_text() const {
+    std::string out;
+    for (const std::string& h : Remote::log_hosts()) {
+        if (!out.empty()) out += '\n';
+        out += h + "\n";
+        for (const std::string& l : Remote::log(h)) out += "  " + l + "\n";
+    }
+    return out;
+}
+
+void App::remote_log() {
+    const std::string text = remote_log_text();
+    if (text.empty()) return notify("No connection to another machine yet", 1);
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (size_t i = 0; i < p->docs.size(); ++i)
+            if (p->docs[i]->read_only && p->docs[i]->title == "Remote log" && p->docs[i]->ed.path.empty()) {
+                Doc& d = *p->docs[i];
+                d.ed.open_bytes({}, text);
+                d.ed.mark_saved();
+                focus_pane(p.get());
+                tab_show(i);
+                dirty_ = true;
+                return;
+            }
+    Doc* d = add_doc(pane_->tab + 1);
+    d->title = "Remote log";
+    d->read_only = true;
+    d->ed.open_bytes({}, text);
+    d->ed.mark_saved();
+    tab_show(pane_->tab + 1);
+}
+
 }  // namespace blit

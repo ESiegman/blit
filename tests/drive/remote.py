@@ -335,6 +335,37 @@ def test_folders_and_unreachable_hosts(t):
         there.end()
 
 
+def test_hosts_ports_the_log_and_programs_there(t):
+    # The hosts ssh's config names, the files it includes too (Include), those
+    # gone to lately first, each with the folders Recent holds there; a
+    # host:port (ssh -p); the remote log; and blit.system on a host.
+    there = There(t)
+    r, d = there.r, t.dir
+    t.write("home/.ssh/config", "Include config.d/*\nHost box\n    HostName example.invalid\nHost *.wild\n    User x\nHost other second\n")
+    t.write("home/.ssh/config.d/lab", "Host=lab\n")
+    home = {"HOME": d + "/home"}
+    try:
+        got = run(there, "find:folder;text:ssh://;finddump", env=home)
+        check(t, "the hosts, those included too", re.sub(r"\[.*ssh://", "[ssh://", got), "folder [ssh://] 6 : >./ ../ box/ lab/ other/ second/")
+        run(there, "remotewait;frame", r, env=home)  # (in Recent, from here on)
+        got = run(there, "find:folder;text:ssh://;finddump", env=home)
+        check(t, "the host gone to last first, with its folder (those that fit)", re.sub(r"\[.*ssh://", "[ssh://", got), "folder [ssh://] 7 : >./ ../ box/ box~/work/ lab/ other/")
+        args = t.path("args")
+        port = "ssh://box:2222" + there.work
+        got = run(there, "remotewait;frame;lua:print(blit.workdir());remotelog", port, env={"BLIT_FAKE_ARGS": args})
+        said = [l for l in got.split(" ;; ") if "fake-ssh.sh" not in l]
+        check(t, "a host:port: ssh -p, and the log", re.sub(r"Darwin \w+|Linux \w+", "SYSTEM", re.sub(r"answered in \d+ ms", "answered in N ms", " ;; ".join(said))),
+              "blit: ssh://box:2222~/work ;; box:2222 ;;   connecting to box:2222 ;;   up: blit-agent 8 (SYSTEM), level 8, lasting; hello answered in N ms")
+        with open(args) as f:
+            check(t, "(ssh given the port, and the host without it)", re.sub(r".* (-p \S+ -- \S+)$", r"\1", f.read().strip().splitlines()[-1]), "-p 2222 -- box")
+        script = ("lua:local r = blit.system({'sh', '-c', 'pwd && echo $0 >&2 && exit 3'}, {host = 'box', cwd = '%s'}) print(r.code, r.stdout, r.stderr);"
+                  "lua:blit.system({'sh', '-c', 'echo later'}, {host = 'box'}, function(r) print('done', r.code, r.stdout) end);luawait" % there.work)
+        got = run(there, "remotewait;" + script, r)
+        check(t, "blit.system on a host: waited for (its folder there, what it wrote, its errors, its code), and not", got, "blit: 3\t~/work ;; \tsh ;;  ;; blit: done\t0\tlater ;; ")
+    finally:
+        there.end()
+
+
 def test_no_key_for_the_host(t):
     # ssh's questions come to blit's box, hidden as they are typed. (The
     # password is the test's own, made up here.)
@@ -387,7 +418,7 @@ def test_folders_the_finder_and_the_box_that_opens_files(t):
         check(t, 'the box that opens files, in a folder there', run(there, "remotewait;find:open;remotewait;finddump;text:src/;remotewait;finddump", r), 'open [ssh://box~/work/] 4 : >../ src/ fresh.txt notes.txt ;; open [ssh://box~/work/src/] 2 : >../ main.cpp')
         check(t, 'a folder listed on a slow host: typing goes on, and its files come when they do', slow(there, "remotewait;find:open;remotewait;clock;text:src/;within:300;finddump;text:m;remotewait;finddump", r), 'within 300 ms ;; open [ssh://box~/work/src/] 1 : >../ ;; open [ssh://box~/work/src/m] 1 : >main.cpp')
         got = run(there, "find:folder;text:ssh://;finddump", env={"HOME": d + "/home"})
-        check(t, 'ssh:// typed: the hosts ~/.ssh/config names (not its patterns)', re.sub(r"\[.*ssh://", "[ssh://", got), 'folder [ssh://] 5 : >./ ../ box/ other/ second/')
+        check(t, 'ssh:// typed: the hosts ~/.ssh/config names (not its patterns), the one gone to with its folder first', re.sub(r"\[.*ssh://", "[ssh://", got), 'folder [ssh://] 6 : >./ ../ box/ box~/work/ other/ second/')
         got = run(there, "find:folder;text:ssh://tester@box;finddump;key:Return;remotewait;settle;finddump;key:Return;lua:print(blit.workdir())", env={"HOME": d + "/home"})
         check(t, 'a host it does not name, typed: offered as it is, and Enter goes to its home folder', re.sub(r"\[[^]]*ssh://", "[ssh://", got), 'folder [ssh://tester@box] 1 : >tester@box/ ;; folder [ssh://tester@box/~/] 3 : >./ ../ work/ ;; blit: ssh://tester@box~')
     finally:
