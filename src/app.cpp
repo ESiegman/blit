@@ -1280,6 +1280,29 @@ void App::jump_walk(i64 by) {
     }
 }
 
+// :jumps: the places, the one walked back to marked ">", each with its line's text where its file is open.
+std::vector<std::string> App::jump_lines() const {
+    std::vector<std::string> out{" jump line  col file/text"};
+    if (!jumps_) return out;
+    const Jumps& j = *jumps_;
+    for (size_t i = 0; i < j.list.size(); ++i) {
+        const Jumps::Place& p = j.list[i];
+        const size_t away = j.at >= j.list.size() ? j.list.size() - i : (i > j.at ? i - j.at : j.at - i);
+        std::string what = p.path.empty() ? std::string("untitled") : p.path;
+        for (const std::unique_ptr<Pane>& pane : panes_)
+            for (const std::shared_ptr<Doc>& d : pane->docs)
+                if (d->id == p.doc && p.line < d->ed.buf.line_count()) {
+                    const u64 s0 = d->ed.buf.line_start(p.line);
+                    if (d.get() == pane_->doc) what = d->ed.buf.text(s0, std::min<u64>(d->ed.line_end(p.line) - s0, 200));
+                }
+        char head[48];
+        std::snprintf(head, sizeof head, "%s%4zu %5llu %4llu ", i == j.at ? ">" : " ", away, static_cast<unsigned long long>(p.line + 1), static_cast<unsigned long long>(p.col));
+        out.push_back(head + what);
+    }
+    if (j.at >= j.list.size()) out.push_back(">");
+    return out;
+}
+
 // (Two numbers at every key: the lines are looked up only when the cursor has moved.)
 App::JumpFrom App::jump_from() const { return {pane_->doc->id, pane_->doc->ed.cursor()}; }
 
@@ -1690,6 +1713,7 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
         g.guide_step = indent_step();
         g.guide_inks = guide_inks_;
     }
+    g.whitespace = cfg_.whitespace;
     // How round things are. (A radius for what is selected only while
     // something is: the shader that rounds it costs a little more.)
     const Look lk = look();
@@ -1744,6 +1768,25 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
     if (!p.has_thumb) {  // (nothing to fade: no frames are spent on it; it starts again when there is something to scroll)
         p.thumb_alpha = 0;
         p.thumb_x = p.thumb_y = -1;
+    }
+    // A line down the text after column editor.ruler (Vim's colorcolumn),
+    // under what is laid over the text later (a sticky header, a box).
+    if (cfg_.ruler > 0 && !p.doc->marks && fd.popup_count < std::size(fd.popups)) {
+        static constexpr u32 kNoCell = 0;
+        const i64 x = p.text_x + pad_x_ - sx + static_cast<i64>(cfg_.ruler) * cw;
+        if (x > p.text_x && x < p.x1) {
+            Popup& r = fd.popups[fd.popup_count++];
+            r.x = static_cast<int>(x);
+            r.y = p.text_y;
+            r.w = std::max(1, look().hair);
+            r.h = th;
+            r.cols = r.rows = 1;
+            r.pad_x = r.w;  // (no cell shows: the box is all margin, in the outline's colour)
+            r.cells = &kNoCell;
+            r.border_px = 0;
+            r.bg = theme_.popup_border;
+            r.opacity = 0.6f;
+        }
     }
     gutter_layout(px_w_, px_h_, fd);
     tabs_layout(px_w_, px_h_, fd, focused);
@@ -2003,6 +2046,10 @@ void App::handle_event(const SDL_Event& e) {
             if (e.user.code == static_cast<Sint32>(Wake::kProjectEnv)) {  // a project's environment: the files waiting for it go on to their servers
                 lsp_pending_ = true;
                 dirty_ = true;
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kShell)) {  // a command from Vim's command line ended
+                vim_shell_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kDocs)) {  // a man page read
@@ -2266,8 +2313,9 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (tabs_key(k)) return;   // a new tab, another tab, this tab closed
     if (k.key == SDLK_ESCAPE && snippet_) snippet_end();  // (Esc ends a snippet, and does what it does)
     // Esc with more carets than one leaves the primary alone (with Vim, in Normal mode).
-    if (k.key == SDLK_ESCAPE && pane_->doc->ed.multi() && (!cfg_.modal || (vim_.mode() == Vim::kNormal && !vim_.pending() && vim_.showcmd().empty()))) {
-        pane_->doc->ed.clear_carets();
+    if (k.key == SDLK_ESCAPE && (pane_->doc->ed.multi() || (cfg_.modal && vim_.placed() != ~0ull)) && (!cfg_.modal || (vim_.mode() == Vim::kNormal && !vim_.pending() && vim_.showcmd().empty()))) {
+        if (cfg_.modal) vim_.end_carets(pane_->doc->ed);  // (kept for gQ and ]C)
+        else pane_->doc->ed.clear_carets();
         dirty_ = true;
         return;
     }
@@ -2283,7 +2331,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (cmd && (k.mod & SDL_KMOD_ALT) && k.key == SDLK_B) return git_command("blame", {});
     if (cfg_.modal) {
         // Tab on a ":set" line completes the setting's name, then its value (applua.cpp).
-        if (k.key == SDLK_TAB && vim_.mode() == Vim::kCommand && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && set_complete(shift ? -1 : 1)) return;
+        if (k.key == SDLK_TAB && vim_.mode() == Vim::kCommand && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && (set_complete(shift ? -1 : 1) || vim_complete(shift ? -1 : 1))) return;
         // The application's shortcuts for the clipboard, undo and select
         // all are Vim commands when Vim is not in Insert mode, so that they
         // act on what Visual mode has selected and leave the cursor where
@@ -2691,6 +2739,7 @@ std::vector<std::string> App::busy_now() const {
     add(serial_lines_busy(), "serial lines");
     add(capture_busy(), "capture");
     add(debug_board_ending(), "board debugger");
+    add(vim_shell_busy(), "shell");
     add(minimap_due_ns_ != 0, "minimap");  // (its tiles made again once typing or the colours pause)
     return out;
 }
