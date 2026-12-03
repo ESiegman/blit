@@ -11,6 +11,8 @@
 #include <cstring>
 
 #include "finder.hpp"
+#include "remote.hpp"
+#include "sample.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
@@ -87,7 +89,7 @@ struct ScriptApi {
             const std::string_view name(k);
             if (name.size() > key.size() && name.starts_with(key) && name[key.size()] == '.') return true;
         }
-        for (const std::string_view open : {"themes", "lsp.servers", "syntax.grammars", "syntax.styles", "format.programs"})
+        for (const std::string_view open : {"themes", "lsp.servers", "syntax.grammars", "syntax.styles", "format.programs", "remote.hosts", "remote.ports"})
             if (key == open || (key.size() > open.size() && key.starts_with(open) && key[open.size()] == '.')) return true;
         return false;
     }
@@ -1021,6 +1023,74 @@ struct ScriptApi {
     // Programs: blit.system(argv, opts, on_exit). With on_exit: the job's
     // number, and on_exit({code, stdout, stderr}) when it is done. Without:
     // it is waited for, and that table returned.
+    // blit.machine([{host = "box", most = 5}]): one look at this machine,
+    // or another (its agent's kSample): CPU since the look before, memory,
+    // swap, load, and the processes using most CPU and memory.
+    static void push_procs(lua_State* L, const std::vector<MachineProc>& v) {
+        lua_createtable(L, static_cast<int>(v.size()), 0);
+        for (size_t i = 0; i < v.size(); ++i) {
+            const MachineProc& m = v[i];
+            lua_createtable(L, 0, 5);
+            lua_pushinteger(L, m.pid);
+            lua_setfield(L, -2, "pid");
+            lua_pushlstring(L, m.user.data(), m.user.size());
+            lua_setfield(L, -2, "user");
+            lua_pushlstring(L, m.command.data(), m.command.size());
+            lua_setfield(L, -2, "command");
+            lua_pushnumber(L, m.cpu);
+            lua_setfield(L, -2, "cpu");
+            lua_pushinteger(L, static_cast<lua_Integer>(m.rss));
+            lua_setfield(L, -2, "rss");
+            lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
+    }
+    static int machine(lua_State* L) {
+        if (!lua_isnoneornil(L, 1) && !lua_istable(L, 1)) return fail("blit.machine: the options are a table");
+        const std::string host = field_str(L, 1, "host");
+        const i64 most = std::clamp<i64>(field_int(L, 1, "most", 5), 0, 1000);
+        MachineSample m;
+        std::string why;
+        if (host.empty()) {
+            if (!machine_sample(static_cast<u32>(most), &m, &why)) return fail("blit.machine: %s", why.c_str());
+        } else {
+            std::string there;
+            const std::shared_ptr<Remote> r = remote_for(remote_prefix(host) + "/", &there, kRemoteWaitMs);
+            if (!r) return fail("blit.machine: %s", remote_error(remote_prefix(host) + "/").c_str());
+            if (!r->sample(static_cast<u32>(most), &m, &why)) return fail("blit.machine: %s", why.c_str());
+        }
+        lua_createtable(L, 0, 8);
+        lua_pushnumber(L, m.cpu);
+        lua_setfield(L, -2, "cpu");
+        lua_createtable(L, static_cast<int>(m.cores.size()), 0);
+        for (size_t i = 0; i < m.cores.size(); ++i) {
+            lua_pushnumber(L, m.cores[i]);
+            lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
+        lua_setfield(L, -2, "cores");
+        auto put = [&](const char* name, std::initializer_list<std::pair<const char*, u64>> kv) {
+            lua_createtable(L, 0, static_cast<int>(kv.size()));
+            for (const auto& [k, v] : kv) {
+                lua_pushinteger(L, static_cast<lua_Integer>(v));
+                lua_setfield(L, -2, k);
+            }
+            lua_setfield(L, -2, name);
+        };
+        put("memory", {{"total", m.mem_total}, {"used", m.mem_used}, {"cached", m.mem_cached}});
+        put("swap", {{"total", m.swap_total}, {"used", m.swap_used}});
+        lua_createtable(L, 3, 0);
+        for (int i = 0; i < 3; ++i) {
+            lua_pushnumber(L, m.load[i]);
+            lua_rawseti(L, -2, i + 1);
+        }
+        lua_setfield(L, -2, "load");
+        lua_pushinteger(L, m.procs);
+        lua_setfield(L, -2, "procs");
+        push_procs(L, m.by_cpu);
+        lua_setfield(L, -2, "by_cpu");
+        push_procs(L, m.by_mem);
+        lua_setfield(L, -2, "by_mem");
+        return 1;
+    }
     static int system(lua_State* L) {
         if (!lua_istable(L, 1) || lua_rawlen(L, 1) == 0) return fail("blit.system: a list of the program and its arguments is wanted");
         if (!lua_isnoneornil(L, 2) && !lua_istable(L, 2)) return fail("blit.system: the options are a table");
@@ -1882,6 +1952,7 @@ const luaL_Reg kTop[] = {
     {"off", api<ScriptApi::off>},             {"group", api<ScriptApi::group>},          {"emit", api<ScriptApi::emit>},
     {"defer", api<ScriptApi::defer>},         {"every", api<ScriptApi::every>},          {"schedule", api<ScriptApi::schedule>},
     {"stop", api<ScriptApi::stop>},           {"system", api<ScriptApi::system>},        {"kill", api<ScriptApi::kill>},
+    {"machine", api<ScriptApi::machine>},
     {"buf", api<ScriptApi::buf>},             {"bufs", api<ScriptApi::bufs>},            {"info", api<ScriptApi::info>},
     {"lines", api<ScriptApi::lines>},         {"set_lines", api<ScriptApi::set_lines>},  {"text", api<ScriptApi::text>},
     {"insert", api<ScriptApi::insert>},       {"cursor", api<ScriptApi::cursor>},        {"set_cursor", api<ScriptApi::set_cursor>},

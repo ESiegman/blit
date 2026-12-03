@@ -93,6 +93,7 @@ public:
         std::string title;         // its name, whatever its program calls itself
         std::string hint;          // shown dimmed on its first line
         bool console = false;      // the Python console's
+        std::vector<std::string> env;  // the project's ("NAME=value", projenv.hpp): a shell has them, a command's line exports them first
         std::shared_ptr<const BuildMatchers> matchers;  // (a command's output read for problems with these,)
         const CrashOptions* crash = nullptr;            // (and for crash dumps, decoded so)
         u32 cols = 80, rows = 24;

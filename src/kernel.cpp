@@ -17,6 +17,7 @@
 #include <stop_token>
 #include <thread>
 
+#include "build.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
 #include "remote.hpp"
@@ -90,6 +91,7 @@ struct Kernel::Link {
     std::string remote_dir, notebook_dir;  // (on another machine: where it runs, and the notebook's folder there)
     std::string python;                    // (and the Python it runs with there: "", chosen there)
     std::string exports;                   // (the project's environment, as export lines)
+    std::string wrap;                      // (the words the Python is run under, for a shell, each followed by a space)
     // Writing. Until it has started (there), what is sent waits in `pending`.
     std::mutex write_mu;
     int in = -1;
@@ -113,10 +115,11 @@ struct Kernel::Link {
 Kernel::~Kernel() { stop(); }
 
 bool Kernel::start(const std::string& python, const std::string& dir, const std::string& notebook_dir, std::function<void()> notify, std::string* err,
-                   const std::string& exports) {
+                   const std::string& exports, const std::vector<std::string>& wrap) {
     auto l = std::make_shared<Link>();
     l->notify = std::move(notify);
     l->exports = exports;
+    for (const std::string& w : wrap) l->wrap += sh_word(w) + " ";
     std::string host, there;
     if (split_remote(dir, &host, &there)) {
         l->remote_dir = dir;  // (connected to, and started there, on the reader's thread)
@@ -145,7 +148,7 @@ bool Kernel::start(const std::string& python, const std::string& dir, const std:
         posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: the same, as the last of the file actions)
 #endif
         spawn_attr_flags(&attr, flags);
-        std::vector<std::string> words = {"/bin/sh", "-c", exports + "exec " + python + " \"$@\"", "sh", helper, notebook_dir};
+        std::vector<std::string> words = {"/bin/sh", "-c", exports + "exec " + l->wrap + python + " \"$@\"", "sh", helper, notebook_dir};
         std::vector<char*> args;
         for (std::string& w : words) args.push_back(w.data());
         args.push_back(nullptr);
@@ -184,7 +187,7 @@ bool Kernel::Link::start_remote(std::stop_token stop) {
     };
     if (stop.stop_requested()) return false;
     if (!ready) return failed(remote_error(remote_dir));
-    const std::string cache = c->home() + "/.cache/blit", helper = cache + "/" + helper_name();
+    const std::string cache = c->cache(), helper = cache + "/" + helper_name();
     std::string why;
     RemoteStat st;
     if (!c->stat(helper, &st) || st.kind != 1) {
@@ -200,7 +203,9 @@ bool Kernel::Link::start_remote(std::stop_token stop) {
     RemoteProc p;
     p.keep = true;
     p.done = kDone;
-    if (!c->spawn({"/bin/sh", "-c", exports + (python.empty() ? std::string(kChoose) : "exec " + python + " \"$@\""), "sh", helper, notebook_dir}, there, {}, &p, &why))
+    std::string choose = kChoose;  // (none given: chosen there, run under the wrap's words all the same)
+    for (size_t at = 0; (at = choose.find("exec ", at)) != std::string::npos; at += 5 + wrap.size()) choose.insert(at + 5, wrap);
+    if (!c->spawn({"/bin/sh", "-c", exports + (python.empty() ? choose : "exec " + wrap + python + " \"$@\""), "sh", helper, notebook_dir}, there, {}, &p, &why))
         return failed("cannot start the kernel there: " + why);
     {
         std::lock_guard lock(mu);

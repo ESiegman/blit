@@ -27,12 +27,20 @@
 //     output. Once connected it says "connected" on its errors; why it could
 //     not connect is said there instead, and it ends with 1.
 //
+//   blit-agent --accept PORT
+//     A port listened on there (its loopback, 127.0.0.1 and ::1), as ssh -R
+//     listens: "listening PORT" on its errors once it is (or why not, and it
+//     ends with 1); then every connection made to it is carried on its
+//     input and output as pump_mux's frames, for blit to join each to a
+//     port on its own machine. It ends when its input ends.
+//
 //   blit-agent --usb
 //     The machine's USB devices (usb.hpp's usb_text), for blit's probe and
 //     port pickers; then it ends.
 #include <functional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "common.hpp"
 #include "serial.hpp"
@@ -98,11 +106,34 @@ struct PumpJoin {
 };
 void pump_join(PumpJoin& j, const std::function<bool()>& stop = {});
 
+// ---------------------------------------------------------------- many connections on two streams
+
+// --accept's frames, the same each way: a kind, the connection's number
+// (u32, little-endian), a length (u32) and that many bytes.
+//   'o'  a connection made to the port there (the agent's: blit joins it to one here)
+//   'd'  bytes for the connection
+//   'e'  the end of what this side sends on it (its sending side shut)
+//   'x'  it is gone at once (it could not be joined, or failed)
+enum : u8 { kMuxOpen = 'o', kMuxData = 'd', kMuxEnd = 'e', kMuxGone = 'x' };
+// The frames read from `in` and written to `out` until `in` ends (or
+// `stop` says so), the connections' sockets read and written as each takes
+// them: connections accepted on `listen` (the agent's side), or those
+// `open` makes for a connection the other side says was made (blit's: its
+// socket, or -1 when it cannot be made, which the other side is told).
+void pump_mux(int in, int out, const std::vector<int>& listen, const std::function<int(u32 conn)>& open, const std::function<bool()>& stop = {});
+// A socket listening on the loopback at `port` (0: one the system gives),
+// v4 or v6; -1 with errno. Non-blocking, closed on exec.
+int pump_listen(bool v6, u16 port);
+u16 pump_port_of(int fd);
+// A TCP connection to "HOST:PORT" ("[::1]:PORT"), blocking; -1 and why.
+int pump_dial(const std::string& target, std::string* why);
+
 // ---------------------------------------------------------------- the pumps (the agent's)
 
 // blit-agent --serial's arguments after the mode, and --connect's target;
 // each returns the agent's exit code.
 int pump_serial(int argc, char** argv);
 int pump_connect(const char* target);
+int pump_accept(const char* port);
 
 }  // namespace blit

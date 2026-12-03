@@ -54,6 +54,7 @@ enum class Wake : Sint32 {
     kPlots = 94,        // a picture has come to the Plots tab's folder
     kProjectEnv = 95,   // a project's environment has been asked (projenv.hpp), or waited for long enough
     kHdl = 92,          // another machine's Verilog design (its file list and sources) has been read
+    kJobs = 96,         // a batch job has been submitted, or the queue looked at (appslurm.cpp)
     kBench = 99,        // a benchmark's timer
     kShell = 131,       // a command run from Vim's command line (:!, the ! operator) has ended
 };

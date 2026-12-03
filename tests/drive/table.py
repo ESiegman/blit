@@ -287,3 +287,37 @@ def test_benchmarks(t):
         {"side": "after", "case": "scroll", "frame_cpu_us": {"mean": 50.0, "p50": 40}}]) + "\n")
     got = run(t, "workdir:%s;command:Compare benchmark results\u2026;frame;key:Up;key:Return;frame;text:%s/r.jsonl;key:Return;tablewait;frame;tabledump" % (p, p), p + "/new.json")
     t.check("blit's bench tool's file: its sides, before against after (no spread: a 2% band)", got.split(" | rows ")[-1], "1:scroll: frame_cpu,70,50,us,-28.6,faster,band 2.0%")
+
+
+def test_read_there(t):
+    # A CSV there larger than blit fetches (BLIT_TABLE_FETCH_MOST stands in
+    # for 64 MB): read there by the agent (kTable), sorted, filtered, searched
+    # and counted there, only the rows shown coming here.
+    t.init(INIT)
+    T = t.path("fake")
+    os.makedirs(T + "/work", exist_ok=True)
+    with open(T + "/work/people.csv", "w") as f:
+        f.write(PEOPLE)
+    with open(T + "/work/big.csv", "w") as f:
+        f.write("a,b\n" + "".join("%d,%d\n" % (i, i * 2) for i in range(1, 100_001)))
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": T, "BLIT_TABLE_FETCH_MOST": "100"})
+    there = "ssh://box" + T + "/work/"
+    w = "remotewait;frame;tablewait;frame;tablewait;"
+    t.check("read there: its columns and first rows", run(t, w + "tabledump", there + "people.csv"),
+            "people.csv 4 rows 4 cols ',' | cursor 1,1 | cols nameT score. cityT noteT | rows 1:ada,3.5,Paris, FR,first 2:bob,12,Rome,two\\nlines 3:cy,,Oslo,say \"hi\" 4:dee,7,Rome,src/main.cpp:3")
+    got = run(t, w + "key:l;key:s;tablewait;frame;tablewait;tabledump;key:s;tablewait;frame;tablewait;tabledump", there + "people.csv")
+    t.check("sorted there, up and down, the cursor kept on its row", " ;; ".join(l.split(" | rows ")[1] for l in got.split(" ;; ")),
+            '1:ada,3.5,Paris, FR,first 4:dee,7,Rome,src/main.cpp:3 2:bob,12,Rome,two\\nlines 3:cy,,Oslo,say "hi" ;; 2:bob,12,Rome,two\\nlines 4:dee,7,Rome,src/main.cpp:3 1:ada,3.5,Paris, FR,first 3:cy,,Oslo,say "hi"')
+    got = run(t, w + "key:l;key:f;text:> 5;key:Return;tablewait;frame;tablewait;tabledump;key:f;text:> 100;key:Return;tablewait;frame;tablewait;tabledump", there + "people.csv")
+    t.check("filtered there; one nothing passes", [l.split(" | cols")[0] + " | " + l.split(" | ")[-1] for l in got.split(" ;; ")],
+            ["people.csv 4 rows 4 cols (2 shown) ',' | cursor 1,2 | filter score > 5 | rows 2:bob,12,Rome,two\\nlines 4:dee,7,Rome,src/main.cpp:3",
+             "people.csv 4 rows 4 cols (0 shown) ',' | cursor 1,2 | filter score > 5 | filter score > 100 | No row passes the filter"])
+    got = run(t, w + "key:/;text:rome;key:Return;tablewait;tabledump;key:n;tablewait;tabledump;key:l;key:i;tablewait;tabledump:info", there + "people.csv")
+    t.check("found there; a column counted there", [l.split(" | ")[1] if "cursor" in l else l for l in got.split(" ;; ")],
+            ["cursor 2,1", "cursor 4,1", "score: rows 4 empty 1 distinct 3 least 3.5 most 12 mean 7.5 spread 4.272 bins 1 0 0 0 0 0 1 0 0 0 0 0 0 0 0 1"])
+    got = run(t, w + "key:shift+G;tablewait;frame;tablewait;frame;tabledump;key:y;tabledump:clip", there + "big.csv")
+    first = got.split(" ;; ")[0]
+    shown = first.split(" | rows ")[1].split(" ")
+    t.check("a row far down: its block fetched as it is shown (each row's cells there); a cell copied",
+            [first.split(" | ")[0], first.split(" | ")[1], all(re.fullmatch(r"(\d+):\1,\d+", x) and int(x.split(",")[1]) == 2 * int(x.split(":")[0]) for x in shown), got.split(" ;; ")[-1]],
+            ["big.csv 100000 rows 2 cols ','", "cursor 100000,1", True, "copied: 100000"])

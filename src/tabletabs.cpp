@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <optional>
@@ -23,6 +24,7 @@
 #include "fsio.hpp"
 #include "raster.hpp"
 #include "remote.hpp"
+#include "remotetable.hpp"
 #include "render.hpp"
 #include "sql.hpp"
 #include "table.hpp"
@@ -33,7 +35,14 @@ namespace blit {
 
 namespace {
 
-constexpr u64 kRemoteMost = 64ull << 20;     // (a CSV on another machine is fetched whole up to this)
+constexpr u64 kRemoteMost = 64ull << 20;     // (a CSV on another machine is fetched whole up to this; larger, read there: remotetable.hpp)
+
+u64 remote_most() {
+#if BLIT_DEV
+    if (const char* e = std::getenv("BLIT_TABLE_FETCH_MOST"); e && *e) return std::strtoull(e, nullptr, 10);  // (the tests': a small file read there)
+#endif
+    return kRemoteMost;
+}
 constexpr u64 kRemoteDbMost = 512ull << 20;  // (a database: rocprof-compute's analysis, say)
 constexpr u64 kSqlRowsMost = 5'000'000;   // (a table's or query's rows held, at most)
 constexpr u32 kWidthMost = 32, kWidthLeast = 3;
@@ -909,6 +918,19 @@ struct TableTabs::Impl {
     // The rows shown made again: filtered, then sorted (the cursor kept on its row).
     void reorder(TableView& v) {
         if (!v.src) return;
+        if (v.src->orders_itself()) {  // (another machine's, filtered and sorted there: its rows are those shown)
+            std::shared_ptr<TableSource> src = v.src;
+            const std::vector<TableFilter> filters = v.filters;
+            const i64 col = v.sort_col;
+            const bool asc = v.sort_asc;
+            const i64 keep = v.shown() ? static_cast<i64>(src->number(std::min(v.row, v.shown() - 1))) : -1;
+            job(v, filters.empty() ? "sorting" : "filtering", [src, filters, col, asc, keep](std::stop_token, TableDone& d) {
+                d.kind = TableDone::kOrder;
+                d.all = true;
+                if (!src->reorder(filters, col, asc, keep, &d.keep, &d.why)) d.keep = -1;
+            });
+            return;
+        }
         if (v.filters.empty() && v.sort_col < 0) {
             if (!v.all && v.row < v.order.size()) v.row = v.order[v.row];
             v.all = true;
@@ -952,7 +974,7 @@ struct TableTabs::Impl {
         const i64 col = v.search_col;
         job(v, "finding", [=](std::stop_token stop, TableDone& d) {
             d.kind = TableDone::kFound;
-            d.found = table_find(*src, order, count, from, needle, col, forward, stop);
+            d.found = src->orders_itself() ? src->find_there(from, needle, col, forward) : table_find(*src, order, count, from, needle, col, forward, stop);
         });
     }
 
@@ -964,7 +986,7 @@ struct TableTabs::Impl {
         const u32 col = v.col;
         job(v, "counting", [=](std::stop_token stop, TableDone& d) {
             d.kind = TableDone::kStats;
-            d.stats = table_stats(*src, order, all, col, stop);
+            d.stats = src->orders_itself() ? src->stats_there(col) : table_stats(*src, order, all, col, stop);
         });
     }
 
@@ -1146,8 +1168,24 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
                 std::lock_guard lock(sh->mu);
                 sh->fetched = done;
             };
-            if (!fs_read_range(full, 0, ~0ull, database ? kRemoteDbMost : kRemoteMost, &given, &d.why, stop, fetched)) {
-                if (d.why.starts_with("the file is too big")) d.why = database ? "databases larger than 512 MB on another machine are not shown yet" : "tables larger than 64 MB on another machine are not shown yet";
+            if (!fs_read_range(full, 0, ~0ull, database ? kRemoteDbMost : remote_most(), &given, &d.why, stop, fetched)) {
+                if (d.why.starts_with("the file is too big") && !database) {  // (larger: read there by the agent, kTable, only the rows shown coming here)
+                    std::string there;
+                    std::shared_ptr<Remote> r = remote_for(full, &there, 30000);
+                    if (!r) return void(d.why = remote_error(full));
+                    if (r->agent_level() < 9) return void(d.why = "tables larger than 64 MB on another machine are not shown with an older agent there");
+                    std::string why;
+                    d.src = RemoteTable::open(std::move(r), there, [sh] {
+                        {
+                            std::lock_guard lock(sh->mu);
+                            sh->done.emplace_back();  // (a block of rows has come: drawn again)
+                        }
+                        post_wake(Wake::kTable);
+                    }, &why);
+                    if (!d.src) d.why = why;
+                    return;
+                }
+                if (d.why.starts_with("the file is too big")) d.why = "databases larger than 512 MB on another machine are not shown yet";
                 return;
             }
         }
@@ -1185,6 +1223,7 @@ void TableTabs::sync(std::span<TableView* const> all) {
         for (TableDone& d : done) {
             changed = true;
             ++v.gen;
+            if (d.kind == TableDone::kNone) continue;  // (rows of another machine's table have come: drawn again)
             if (d.kind == TableDone::kRead) {
                 v.reading = false;
                 if (d.db) v.db = std::move(d.db);
@@ -1294,7 +1333,8 @@ void TableTabs::sync(std::span<TableView* const> all) {
                 v.order = std::move(d.order);
                 v.all = d.all;
                 v.row = d.keep >= 0 ? static_cast<u64>(d.keep) : 0;
-                if (v.order.empty() && !v.all) m.say(v, "No row passes the filter");
+                if (!d.why.empty()) m.say(v, d.why, true);
+                else if ((v.order.empty() && !v.all) || (v.src && v.src->orders_itself() && !v.src->rows() && !v.filters.empty())) m.say(v, "No row passes the filter");
                 m.show_row(v);
             } else if (d.kind == TableDone::kFound) {
                 if (d.found < 0) m.say(v, "Not found: " + v.search, true);
@@ -1335,7 +1375,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             progress = v.sh->progress, fetched = v.sh->fetched, working = v.sh->working;
         }
         const u64 rows_n = v.shown();
-        v.gutter = static_cast<u32>(commas(v.src ? std::max<u64>(1, v.src->rows()) : 1).size()) + 2;  // (a cell either side of the numbers)
+        v.gutter = static_cast<u32>(commas(v.src ? std::max<u64>(1, v.src->total()) : 1).size()) + 2;  // (a cell either side of the numbers)
         if (resized) m.show_row(v), m.show_col(v);
         // The plot's place: under the rows (after a rule), left of the column's figures.
         const u32 plot_row = v.data_rows() + 2;
@@ -1417,7 +1457,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                 const u64 r = v.top + i;
                 const u32 gr = 1 + i;
                 const u64 sr = v.source_row(r);
-                const std::string num = commas(sr + 1);
+                const std::string num = commas(v.src->number(sr) + 1);
                 put(gr, v.gutter - 1 - std::min<u32>(v.gutter - 1, static_cast<u32>(num.size())), num, r == v.row ? kInkAccent : kInkMuted);
                 v.src->row(sr, cells);
                 for (size_t k = 0; k < v.col_of.size(); ++k) {
@@ -1496,7 +1536,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             }
             // The bottom row: where the cursor is, how the rows are ordered, what is under way.
             std::string where = (v.db ? (v.table.empty() ? std::string("tables") : v.table) + " \xC2\xB7 " : std::string()) + "row " + commas(rows_n ? v.row + 1 : 0) + " of " + commas(rows_n);
-            if (v.src->rows() != rows_n) where += " (" + commas(v.src->rows()) + " in all)";
+            if (v.src->total() != rows_n) where += " (" + commas(v.src->total()) + " in all)";
             if (!v.cols.empty()) where += " \xC2\xB7 col " + std::to_string(v.col + 1) + " of " + std::to_string(v.cols.size()) + " " + v.cols[v.col].name;
             if (v.sort_col >= 0) where += " \xC2\xB7 sorted by " + v.cols[static_cast<size_t>(v.sort_col)].name + (v.sort_asc ? " \xE2\x86\x91" : " \xE2\x86\x93");
             for (const TableFilter& f : v.filters) where += " \xC2\xB7 " + v.cols[f.col].name + " " + f.text;
@@ -1879,6 +1919,7 @@ bool TableTabs::busy(std::span<TableView* const> all) const {
     for (TableView* const v : all) {
         std::lock_guard lock(v->sh->mu);
         if (v->sh->working || v->sh->plotting || v->sh->computing || !v->sh->done.empty()) return true;
+        if (v->src && v->src->fetching()) return true;  // (rows of another machine's table on their way)
     }
     return false;
 }
@@ -1889,8 +1930,8 @@ bool TableTabs::busy(std::span<TableView* const> all) const {
 std::string TableTabs::dump(const TableView& v) const {
     if (!v.src) return v.name + (v.error.empty() ? " reading" : ": " + v.error);
     if (v.compute && v.compute_on) return compute_dump(*v.compute, {});
-    std::string out = v.name + " " + std::to_string(v.src->rows()) + " rows " + std::to_string(v.cols.size()) + " cols";
-    if (v.shown() != v.src->rows()) out += " (" + std::to_string(v.shown()) + " shown)";
+    std::string out = v.name + " " + std::to_string(v.src->total()) + " rows " + std::to_string(v.cols.size()) + " cols";
+    if (v.shown() != v.src->total()) out += " (" + std::to_string(v.shown()) + " shown)";
     if (const std::string k = v.src->kind(); !k.empty()) out += " " + k;
     out += " | cursor " + std::to_string(v.row + 1) + "," + std::to_string(v.col + 1);
     if (v.sort_col >= 0) out += " | sorted " + v.cols[static_cast<size_t>(v.sort_col)].name + (v.sort_asc ? " up" : " down");
@@ -1902,7 +1943,7 @@ std::string TableTabs::dump(const TableView& v) const {
     for (u32 i = 0; i < v.data_rows() && v.top + i < v.shown() && i < 5; ++i) {
         const u64 sr = v.source_row(v.top + i);
         v.src->row(sr, cells);
-        out += " " + std::to_string(sr + 1) + ":";
+        out += " " + std::to_string(v.src->number(sr) + 1) + ":";
         for (size_t k = 0; k < v.col_of.size(); ++k) out += (k ? "," : "") + one_line(v.col_of[k] < cells.size() ? cells[v.col_of[k]] : std::string());
     }
     if (!v.message.empty()) out += " | " + v.message;

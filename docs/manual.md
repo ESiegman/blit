@@ -1630,6 +1630,7 @@ front):
 | `blit.project.add(name, spec)`, `blit.project.remove(name)` | kinds of project for the New project tab; see [New projects](#new-projects) |
 | `blit.defer(ms, fn)`, `blit.every(ms, fn)`, `blit.schedule(fn)`, `blit.stop(id)` | timers |
 | `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine, or with `host` (a host as `ssh://HOST/…` names it) on that one, by blit's agent there; opts: `cwd` (a folder here, or there; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes, a line at a time from a host), `timeout`; on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned |
+| `blit.machine(opts)` | one look at this machine, or with `host` at another (by blit's agent there): `cpu` (percent of all its cores since the look before; the first look measures a tenth of a second), `cores` (each one's), `memory` and `swap` (`total`, `used`, and memory's `cached`, in bytes), `load` (1, 5 and 15 minutes), `procs` (how many), and `by_cpu` and `by_mem` (the `most` processes using most of each, 5 unless said: `pid`, `user`, `command`, `cpu`, `rss`) |
 | `blit.notify(text, level)`, `print(...)`, `blit.messages()` | levels `info`, `warn`, `error`; `:messages` shows the last ones |
 | `blit.ui.float(text_or_lines, opts)` → id, `blit.ui.set(id, text)`, `blit.ui.close(id)` | a box; opts: `title`, `at` (`cursor`, `center`, `editor` with `row`/`col`, `top-right`, `bottom-right`), `width`, `height`, `close` (`esc`, `move`, `never`), `timeout`, `ink` |
 | `blit.ui.select(items, opts, fn)`, `blit.ui.input(opts, fn)` | the finder box as a picker (fuzzy, as Cmd+P) or a line to type; opts: `prompt`, `format`, `default` |
@@ -2045,9 +2046,10 @@ machine, opening the file says so, once for the language: "No language
 server for C++: clangd is not installed on this Mac (lsp.servers in
 Settings)"; turning those servers off there says nothing more.
 
-**The project's environment.** A project's servers, its debugger and its
-notebook kernel are started with what the project's folder adds to a
-login shell there, asked once a folder (by your shell, `$SHELL -lc`, on
+**The project's environment.** A project's servers, its debugger, its
+notebook kernel, its terminals (and the tasks, runs and tests run in
+them), the finding of its tests and the profiler's runs are started with
+what the project's folder adds to a login shell there, asked once a folder (by your shell, `$SHELL -lc`, on
 the machine the folder is on) and kept; a PATH it puts folders before or
 after is those around blit's own. What it adds comes from
 `.blit/env`, a shell snippet blit
@@ -2058,6 +2060,9 @@ nearest one up with `.blit`, `.envrc`, `mise.toml`, `.tool-versions` or
 `.git`. A server is looked for on that PATH first, so a clangd or a ruff
 that direnv or mise puts there is the one used. A file waits for its
 project's environment before its server starts, three seconds at most.
+A terminal's shell has its variables; a command a terminal runs (a task,
+a run configuration, the tests) exports them on its line, after the login
+shell's files, so a PATH they set is the one it runs with.
 In `.blit/run.json`, `$NAME` and `${NAME}` in a configuration's program,
 arguments (a list of them), folder and variables are the project's, then
 blit's own (on another machine, the project's there; any other is left
@@ -2515,7 +2520,10 @@ in the one that opens files, `ssh://` typed anywhere starts the path again
 there, and `~` is the home folder on the other machine.
 
 The first time it connects, blit copies its agent (a small static program,
-about 2 MB) to `~/.cache/blit` on that machine and starts it; after that
+about 2 MB) to `~/.cache/blit` on that machine and starts it; blit carries
+one for Linux on x86_64, on 64-bit ARM, on 32-bit ARM (a Raspberry Pi's
+32-bit system: armv7l, and armv8l) and on RISC-V (riscv64), and for the
+machine blit itself runs on. After that
 it is only started. A new build of blit brings a new agent, kept next to
 the old one. Everything blit does with those files goes through the agent,
 over the one ssh connection:
@@ -2543,6 +2551,12 @@ over the one ssh connection:
   one is, and saving asks first. The agent there watches the working
   folder for what changes in it (see [Side panel](#side-panel)),
   so a file another program writes there is read again a moment later.
+  "Save a copy on this machine…" saves the file in front, as it is on
+  disk there, under a name here (`~/Downloads` to start with), and "Save
+  a copy on another machine…" saves one from here (or from a third
+  machine) there; the tab keeps its own file. The copy is made on a
+  thread, the bottom line says when it is done, and a picture, a PDF or
+  any other file goes as it is, up to 4 GB.
   The end of something blit ran there (a task or run configuration, the
   tests, a debug session, a notebook cell) is looked for too: a moment
   later (once for all that end meanwhile) the tree's open folders there
@@ -2582,6 +2596,13 @@ over the one ssh connection:
   round too: a program there that does not take what it is sent (a paste
   into a terminal whose program is busy) has a few MB of it held there, and
   the rest waits here.
+- **An editor there opens here.** A terminal there has `EDITOR` and
+  `VISUAL` set to blit's agent, so `git commit`, `crontab -e` or a
+  pager's `v` opens the file as a tab in this window, and goes on once
+  the tab is closed, as `blit -w` does here. One that your shell's own
+  files set (`export EDITOR=vim` in `~/.bashrc`) is kept. With no blit
+  connected to the terminal (a shell that outlived its agent), the file
+  opens in `vi` there.
 - **Language servers** are found and run there: the first server for the
   file's language that is on the `PATH` a login shell there would have, and
   the project folder is found there too. The status bar names it with its
@@ -2644,7 +2665,30 @@ reaching a port on another machine…" (which lists them) or quitting, and
 a connection that cannot be made there is said (`box: Cannot connect to
 localhost:8000: Connection refused`). A pump is not kept while the
 connection is down, so the port there is let go of meanwhile, and is not
-work: quitting does not ask about it. The machine's USB devices are listed
+work: quitting does not ask about it.
+
+The other way, as `ssh -R`: `-R 9000` listens at `localhost:9000` there
+and joins each connection made to it to `localhost:9000` here; `-R
+9000:3000` to `localhost:3000` here, `-R 9000:host:3000` to a host as
+this machine names it (`-R 0:3000`: a port that machine gives). The agent
+there listens (`blit-agent --accept PORT`), and every connection to it
+comes over blit's own connection; it says *localhost:9000 on box reaches
+localhost:3000 here* once it listens, listens again when the connection
+is made again, and says why when the port there cannot be listened on
+(*box: Cannot listen on port 9000: Address already in use*) or nothing
+answers here.
+
+The box lists, as you type, what you have typed (when it is a port), the
+named ports that have it, and the ports listening on that machine, with
+the program listening where it can be seen (`ss -ltnp` on Linux, `lsof`
+on a Mac): Enter on one reaches it. Named ports are init.lua's:
+
+```lua
+blit.opt.remote.ports.jupyter = { host = "gpu", forward = "8888" }
+blit.opt.remote.ports.web = { forward = "-R 9000:3000" }  -- no host: the project's machine
+```
+
+The machine's USB devices are listed
 by `blit-agent --usb` (the probe picker's rows, and the port picker's); a
 USB device there is not passed through to tools here, as usbip would:
 the tools (flashing, a gdb server) run on the machine the board is on.
@@ -2686,6 +2730,59 @@ version, the machine, whether it outlives the connection, and how long its
 first answer took), gone or failed and why, and every line ssh wrote on its
 error stream. Asked again, it is read again in the same tab.
 
+**A host's own settings.** In init.lua, `blit.opt.remote.hosts.NAME`
+(NAME as `ssh://NAME/` writes it: `me@box:2222`, `box`, or
+`login.cluster.org`) gives that machine:
+
+```lua
+blit.opt.remote.hosts.gpu = {
+    env = { HSA_OVERRIDE_GFX_VERSION = "11.0.0" },  -- every program blit starts there has these
+    wrap = { "apptainer", "exec", "--rocm", "/scratch/me/rocm.sif" },  -- and is started under this
+    agent_dir = "/scratch/$USER/blit",  -- the agent and blit's cache there, in place of ~/.cache/blit
+}
+```
+
+`env` and `wrap` are every program's there: language servers, the
+debugger, the kernel, tasks, terminals, tests, git, `blit.system`, and the
+project's environment as it is asked (a run configuration's own `env` is
+over the host's). The agent's own pumps are not wrapped. `agent_dir` is a
+whole path, or one from home; `$USER` and the like are the shell's there.
+It takes effect at the next connection; `env` and `wrap`, for each
+program started from then on. The remote log says what a connection was
+given (*the agent kept in /scratch/$USER/blit*, *programs started under
+apptainer exec … with 1 variable*).
+
+**On a cluster's compute node.** `via` starts blit's agent itself under
+other words there, so that everything blit does on that host happens on a
+node of a job you hold (an `salloc`, or a job that sleeps):
+
+```lua
+blit.opt.remote.hosts["gpu-node"] = { via = { "srun", "--jobid=48211", "--overlap" } }
+```
+
+`ssh://gpu-node/...` then connects to the login node as `gpu-node` is
+reached (a `Host gpu-node` in `~/.ssh/config` naming the login node), and
+the agent runs where srun puts it, with the job's GPUs and its
+`$SLURM_*` variables; the remote log says *the agent started under srun
+--jobid=48211 --overlap*. A notebook's kernel can go there alone with
+`blit.opt.python.kernel_wrap` (see [Notebooks](#notebooks)).
+
+**Batch jobs.** "Submit the file as a Slurm job" runs `sbatch --parsable`
+on the file in front (saved), in its folder, on its machine: the bottom
+line says *Submitted batch job 48211*, and the job is a row of a Jobs
+section in the Build tab (its id, its state as squeue writes it short,
+`PD`, `R`, `CD`, and its name), with one word on the status bar while it
+is in the queue (`48211 R`). blit asks `squeue --me --json` every few
+seconds while one of its jobs is in the queue, and not at all after: once
+the queue lets a job go, `scontrol show job` says how it ended (*Job
+48211 (train): done*, or its state). Enter on a job's row opens its log
+(scontrol's `StdOut=`), which is read again as it grows; Delete cancels
+it with `scancel`, after asking. An array's tasks are one row,
+`48211_%a`, counted by state (`2 R 8 PD`). An `#SBATCH` line after the
+script's first command, which sbatch takes no notice of, is said when the
+file is submitted. Slurm 21 and later are read (their JSON changed in 23;
+both forms are).
+
 What it needs:
 
 - ssh. Without a key, what ssh asks (a password, a key's passphrase,
@@ -2703,7 +2800,11 @@ What it needs:
 A running container is another machine too: `docker://NAME/path` is a
 file or a folder in it, reached through `docker exec` instead of ssh, with
 blit's agent copied in the same way (into the container's `$HOME`, so the
-first open in a new container takes a moment).
+first open in a new container takes a moment). A container on another
+machine is `docker://NAME@HOST/path` (`docker://dev@me@box:2222/work`):
+that machine's agent, over the connection blit has to it, runs `docker
+exec` there, so nothing is asked twice (a second ssh login, a second
+code); the remote log says *docker exec on box, by its agent*.
 
 "Open in the dev container" opens the working folder in the container its
 `.devcontainer/devcontainer.json` (or `.devcontainer.json`) describes. The
@@ -2711,14 +2812,28 @@ first time, the container is made: its `image`, or one built from its
 `build.dockerfile` (`dockerFile`) with `build.context` (`context`; by
 default the Dockerfile's folder). The folder is mounted at
 `workspaceFolder` (by default `/workspaces/NAME`, or as `workspaceMount`
-says), with `containerEnv` and `runArgs`, and `postCreateCommand` is run
-in it once. After that the same container is started again if it has
-stopped, and opened as it is if it runs. "Rebuild the dev container"
-removes it and makes it anew. When docker's daemon is not running, both
-say *docker is not running* (and docker's own words), not that the image
-did not build. Comments and trailing commas in
-devcontainer.json are fine. Nothing else in it (features, forwarded ports,
-remoteUser, the lifecycle commands but postCreateCommand) is acted on.
+says), with `mounts`, `containerEnv`, `containerUser`, `privileged`,
+`init`, `capAdd`, `securityOpt` and `runArgs`; with `overrideCommand`
+false the image's own command runs, else one that waits. After that the
+same container is started again if it has stopped, and opened as it is if
+it runs. "Rebuild the dev container" removes it and makes it anew. A
+folder on another machine has its container made there, by docker there,
+and is opened as `docker://NAME@HOST/workspace`.
+
+The lifecycle commands run in turn, each a string (for a shell), a
+program and its arguments, or an object of either: `initializeCommand` on
+the folder's machine before anything else; in the container, as
+`remoteUser`, in the workspace, `onCreateCommand`, `updateContentCommand`
+and `postCreateCommand` once, when it is made, `postStartCommand` each
+time it is started, and `postAttachCommand` each time it is opened. One
+that fails is said, and the rest go on. `remoteEnv` and `remoteUser` are
+blit's agent's there, and so every program blit starts in it;
+`forwardPorts` are reached from here as "Reach a port…" reaches one
+(`3000`, or `db:5432`). The keys blit takes no notice of (`features`,
+`customizations`, a `dockerComposeFile`, `hostRequirements`) are named
+when it is opened. When docker's daemon is not running, opening says
+*docker is not running* (and docker's own words), not that the image did
+not build. Comments and trailing commas in devcontainer.json are fine.
 
 ## Profiling
 
@@ -5256,6 +5371,15 @@ Python](#the-projects-python) (the notebook's folder's: its project's or
 subproject's), in the folder being worked in if the notebook is in it,
 else in the notebook's own; it works in the notebook's folder (the
 notebook's imports are found there).
+`blit.opt.python.kernel_wrap` gives words that Python is run under, for a
+kernel on a cluster's compute node or in a container. A project's
+`.blit/init.lua` can set it for that project alone:
+
+```lua
+blit.opt.python.kernel_wrap = { "srun", "--partition=gpu", "--gres=gpu:1" }
+-- or { "apptainer", "exec", "--nv", "/scratch/me/torch.sif" }
+```
+
 blit and it talk in lines of JSON over its input and output: no Jupyter
 server, no ZMQ. If it can import IPython, cells run in IPython's shell:
 its rich results (a DataFrame's table, Markdown, pictures), `display()`,
@@ -5560,7 +5684,13 @@ once (about a second for 1 GB), and a row's cells are read when it comes
 into view. Sorting, filtering, finding and counting run on another thread,
 a newer one stopping the one before, with what is under way on the bottom
 row; the rows sorted or filtered keep the cursor on the row it was on.
-Another machine's file is fetched whole, in parts, as its text would be.
+Another machine's file up to 64 MB is fetched whole, in parts, as its
+text would be. A larger one is read there, by blit's agent: it indexes
+the file, and sorts, filters, finds and counts there, and only the rows
+on show come here, a few hundred at a time as they come into view (a row
+on its way is drawn empty for that moment). A plot or a copied cell
+fetches the rows it needs. An agent from an older blit's build can't do
+that, and the table says so.
 
 ### The Compute tab
 
@@ -6254,6 +6384,10 @@ src/appstatus.cpp  the status bar: the repository, the file, the cursor, problem
 src/appstart.cpp   the start screen, and the files and folders opened lately
 src/appsession.cpp sessions: each project folder's tabs, splits, cursors and side panel, kept and brought back
 src/remote.*       another machine's files over ssh: the connection, starting blit's agent there, its calls
+src/remotetable.*  a CSV too large to fetch, read as a table by the agent there (kTable), its rows fetched as they are shown
+src/sample.*       one look at a machine: CPUs, memory, swap, load, the busiest processes (built into the agent too: kSample)
+src/slurm.*        a batch scheduler's four calls (submit, list, cancel, show), Slurm's: sbatch, squeue --json, scancel, scontrol
+src/appslurm.cpp   batch jobs submitted from blit, watched while they are in the queue, the Build tab's Jobs section and the status bar's word
 src/appremote.cpp  files from another machine in the editor: read on a thread, the tab there at once
 src/profile.*      profiles: recording with perf or xctrace (here or on another machine), reading what they record
 src/appprofile.cpp the Profile tab, a profile's tab (flame graph, functions), inline performance labels
@@ -6400,6 +6534,7 @@ python3 tests/drive/run.py lua build-debug/blit  # scripts: settings, mappings, 
 python3 tests/drive/run.py start build-debug/blit  # the start screen and the list of what was opened lately (a scratch one)
 python3 tests/drive/run.py session build-debug/blit  # sessions: kept on quit and when the folder changes, brought back by each way of opening a folder, with each file's chosen language
 python3 tests/drive/run.py remote build-debug/blit  # another machine's files, git and language server, through tests/fake-ssh.sh (BLIT_FAKE_SLOW=SECONDS makes it a slow host; BLIT_AGENT_LEVEL=1 acts as an old agent)
+python3 tests/drive/run.py slurm build-debug/blit  # batch jobs against stand-ins for sbatch, squeue, scontrol and scancel: submitted, watched while queued, done, followed, cancelled, an array, #SBATCH too late, a refusal
 python3 tests/drive/run.py agent build-debug/blit  # the agent outlives the connection: what it keeps running taken back, connecting again by itself (and its limits), when the agent ends
 python3 tests/drive/run.py profile build-debug/blit  # profiling tests/profile/spin.c here and through tests/fake-ssh.sh (skipped with no profiler)
 python3 tests/drive/run.py term build-debug/blit  # terminals: a shell's output, size, keys, copy and paste, here and through tests/fake-ssh.sh;
@@ -6430,7 +6565,9 @@ which the rest.
 The tests never connect to a real host: `$BLIT_SSH` names the program used
 in place of `ssh`, and `tests/fake-ssh.sh` runs what blit asks of "the
 host" on this machine, in a scratch home, so the agent is copied and
-started as it would be there.
+started as it would be there. The 32-bit ARM and RISC-V agents are run
+where they would be, in containers of those kinds Docker emulates, when
+Docker has the images `src/agent/build.sh` builds them in.
 
 A run with no window of its own (scripted, offscreen, or a benchmark)
 neither reads nor writes the list of files and folders opened lately;
