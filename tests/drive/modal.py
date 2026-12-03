@@ -211,9 +211,11 @@ def test_what_vim_asks_of_the_application(t):
     t.check(":w saves", "%s / %s" % (out[-1] if out else "", head(t, "a.txt")[0]), "NORMAL |  | 1:1 | ello world / ello world")
     out = lines(t, "frame;text:x;text::;text:w|noh;key:Return;vimdump;tabsdump")
     got = "".join(l + " " for l in out[-2:]) + "/ %s %d" % (head(t, "a.txt")[0], sum("noh" in n for n in os.listdir(d)))
-    t.check(":w|noh writes nothing: | is refused, not taken into the name", got, "NORMAL | E488: Trailing characters: |noh | 1:1 | ello world a.txt / hello world 0")
-    t.check("nor is what follows it left out without a word", run(t, "frame;text:x;text::;text:noh|w;key:Return;vimdump"), "NORMAL | E488: Trailing characters: |w | 1:1 | ello world")
-    t.check(":s with | after its flags runs neither", run(t, "frame;text::;text:s/l/L/g|s/o/0/g;key:Return;vimdump"), "NORMAL | E488: Trailing characters: |s/o/0/g | 1:1 | hello world")
+    t.check(":w|noh: two commands, the file written (no file named noh)", got, "NORMAL |  | 1:1 | ello world a.txt / ello world 0")
+    out = lines(t, "frame;text:x;text::;text:noh|w;key:Return;vimdump")
+    t.check("and the other way round", "%s / %s" % (out[-1], head(t, "a.txt")[0]), "NORMAL |  | 1:1 | ello world / ello world")
+    t.check(":s with | after its flags: both run", run(t, "frame;text::;text:s/l/L/g|s/o/0/g;key:Return;vimdump"), "NORMAL | 3 substitutions on 1 line | 1:1 | heLL0 w0rLd")
+    t.check("the first failing stops the rest", run(t, "frame;text::;text:s/zzz/y/|s/o/0/g;key:Return;vimdump"), "NORMAL | E486: Pattern not found: zzz | 1:1 | hello world")
     t.check("while | inside the pattern is the pattern's", run(t, r"frame;text::;text:s/x\|w/0/;key:Return;vimdump"), "NORMAL |  | 1:1 | hello 0orld")
     out = lines(t, "frame;text:x;text:j;text::;text:e!;key:Return;text:k;vimdump;tabsdump;statusdump")
     t.check(":e! reads the file again, its changes dropped (no new tab)", " ".join(l[:40] for l in out[-3:]).rstrip(" "), "NORMAL |  | 1:1 | hello world a.txt NORMAL a.txt | Ln 1, Col 1 Spaces: 4 LF")
@@ -243,3 +245,42 @@ def test_with_modal_off(t):
     t.check("modal = false: typing types", (out[-1] if out else "") + head(t, "a.txt")[0], "xhello world!")
     out = lines(t, "frame;key:Tab;text:x;key:Down;key:Down;key:Home;key:Tab;save")
     t.check("modal = false: Tab puts in the file's indentation too", (out[-1] if out else "") + "".join(l + "|" for l in head(t, "a.txt", 3)), "    xhello world|second line|        third|")
+
+
+def test_ex_commands_of_the_application(t):
+    """Milestone 13's Ex side through the application: <C-^>, :! and its
+    kin run by the shell, the lists, 'ignorecase' from the settings."""
+    setup(t)
+    d = t.dir
+    t.check("<C-^>: the file shown before", run(t, "frame;text::;text:e b.txt;key:Return;key:ctrl+6;dump"), ">[a.txt* b.txt]")
+    t.check("and back again", run(t, "frame;text::;text:e b.txt;key:Return;key:ctrl+6;key:ctrl+6;dump"), ">[a.txt b.txt*]")
+    t.check(":e # is the same", run(t, "frame;text::;text:e b.txt;key:Return;text::;text:e #;key:Return;dump"), ">[a.txt* b.txt]")
+    t.check("with none yet it says so", run(t, "frame;key:ctrl+6;vimdump"), "NORMAL | E23: No alternate file | 1:1 | hello world")
+    t.check("a count: that tab", run(t, "frame;text::;text:e b.txt;key:Return;text:1;key:ctrl+6;dump"), ">[a.txt* b.txt]")
+    out = lines(t, "frame;text::;text:%!sort -r;key:Return;settle;vimdump;text:j;vimdump;text:j;vimdump")
+    t.check(":%!CMD: the lines through it, in their place", " / ".join(out[-3:]), "NORMAL | 3 lines filtered | 1:1 | second line / NORMAL |  | 2:1 | hello world / NORMAL |  | 3:1 |     third")
+    t.check("one step to undo", run(t, "frame;text::;text:%!sort -r;key:Return;settle;text:u;vimdump"), "NORMAL |  | 1:1 | hello world")
+    t.check("the ! operator: !jCMD", run(t, "frame;text:!;text:j;vimdump"), "COMMAND | :.,.+1! | 1:1 | hello world")
+    t.check("and what it does", run(t, "frame;text:!;text:j;text:tr a-z A-Z;key:Return;settle;vimdump"), "NORMAL | 2 lines filtered | 1:1 | HELLO WORLD")
+    t.check("!! on a line", run(t, "frame;text:j;text:!!;text:rev;key:Return;settle;vimdump"), "NORMAL | 1 line filtered | 2:1 | enil dnoces")
+    t.check(":!CMD that prints a line: on the bottom line", run(t, "frame;text::;text:!echo hi there;key:Return;settle;vimdump"), "NORMAL | hi there | 1:1 | hello world")
+    t.check("more: in a box", run(t, "frame;text::;text:!printf 'a\\nb\\n';key:Return;settle;floatdump"), ":!printf 'a\\nb\\n' / a / b")
+    t.check("in the file's folder", run(t, "frame;text::;text:!ls b.txt;key:Return;settle;vimdump"), "NORMAL | b.txt | 1:1 | hello world")
+    t.check("a failure says how it ended", run(t, "frame;text::;text:!exit 3;key:Return;settle;vimdump"), "NORMAL | shell returned 3 | 1:1 | hello world")
+    t.check(":r !CMD: under the line", run(t, "frame;text::;text:r !echo new;key:Return;settle;vimdump;text:k;vimdump"), "NORMAL |  | 1:1 | hello world")
+    out = lines(t, "frame;text::;text:r !echo new;key:Return;settle;vimdump")
+    t.check(":r ! leaves the cursor on what came", out[-1], "NORMAL | 1 line read | 2:1 | new")
+    t.check(":w !CMD: the file's lines given to it, nothing written", run(t, "frame;text:x;text::;text:w !wc -l;key:Return;settle;vimdump").replace("       ", " "), "NORMAL | 3 | 1:1 | ello world")
+    t.check(":ls", run(t, "workdir:%s;frame;text::;text:e b.txt;key:Return;text:x;text::;text:ls;key:Return;floatdump" % d),
+            "Buffers / " + ('  1 #   "a.txt"'.ljust(40) + "line 1") + " / " + ('  2 %a+ "b.txt"'.ljust(40) + "line 1"))
+    t.check(":reg", run(t, "frame;text:y;text:w;text:j;text:d;text:d;text::;text:reg;key:Return;floatdump"),
+            'Registers / Type Name Content /   l  ""   second line^J /   c  "0   hello  /   l  "1   second line^J /   c  ":   reg')
+    t.check(":reg with names: only those", run(t, "frame;text:y;text:w;text::;text:reg 0;key:Return;floatdump"), 'Registers / Type Name Content /   c  "0   hello ')
+    t.check(":marks", run(t, "frame;text:j;text:m;text:a;text::;text:marks a;key:Return;floatdump"), "Marks / mark line  col file/text /  a      2    0 second line")
+    t.check(":jumps", run(t, "frame;text:G;text:g;text:g;text::;text:jumps;key:Return;floatdump"),
+            "Jumps /  jump line  col file/text /     2     1    0 hello world /     1     3    0     third / >")
+    t.check(":set ic: a search in either case", run(t, "frame;text::;text:set ic;key:Return;text:/;text:SECOND;key:Return;vimdump"), "NORMAL |  | 2:1 | second line")
+    t.check("off, as Vim has it", run(t, "frame;text:/;text:SECOND;key:Return;vimdump"), "NORMAL | E486: Pattern not found: SECOND | 1:1 | hello world")
+    t.check(":set scs with it", run(t, "frame;text::;text:set ic scs;key:Return;text:/;text:Second;key:Return;vimdump"), "NORMAL | E486: Pattern not found: Second | 1:1 | hello world")
+    t.check(":g and :normal through the application", run(t, "frame;text::;text:g/l/normal A!;key:Return;text:g;text:g;vimdump"), "NORMAL |  | 1:12 | hello world!")
+

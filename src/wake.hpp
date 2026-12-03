@@ -55,6 +55,7 @@ enum class Wake : Sint32 {
     kProjectEnv = 95,   // a project's environment has been asked (projenv.hpp), or waited for long enough
     kHdl = 92,          // another machine's Verilog design (its file list and sources) has been read
     kBench = 99,        // a benchmark's timer
+    kShell = 131,       // a command run from Vim's command line (:!, the ! operator) has ended
 };
 
 // The main loop woken for w (from any thread).

@@ -1271,6 +1271,29 @@ void App::jump_walk(i64 by) {
     }
 }
 
+// :jumps: the places, the one walked back to marked ">", each with its line's text where its file is open.
+std::vector<std::string> App::jump_lines() const {
+    std::vector<std::string> out{" jump line  col file/text"};
+    if (!jumps_) return out;
+    const Jumps& j = *jumps_;
+    for (size_t i = 0; i < j.list.size(); ++i) {
+        const Jumps::Place& p = j.list[i];
+        const size_t away = j.at >= j.list.size() ? j.list.size() - i : (i > j.at ? i - j.at : j.at - i);
+        std::string what = p.path.empty() ? std::string("untitled") : p.path;
+        for (const std::unique_ptr<Pane>& pane : panes_)
+            for (const std::shared_ptr<Doc>& d : pane->docs)
+                if (d->id == p.doc && p.line < d->ed.buf.line_count()) {
+                    const u64 s0 = d->ed.buf.line_start(p.line);
+                    if (d.get() == pane_->doc) what = d->ed.buf.text(s0, std::min<u64>(d->ed.line_end(p.line) - s0, 200));
+                }
+        char head[48];
+        std::snprintf(head, sizeof head, "%s%4zu %5llu %4llu ", i == j.at ? ">" : " ", away, static_cast<unsigned long long>(p.line + 1), static_cast<unsigned long long>(p.col));
+        out.push_back(head + what);
+    }
+    if (j.at >= j.list.size()) out.push_back(">");
+    return out;
+}
+
 // (Two numbers at every key: the lines are looked up only when the cursor has moved.)
 App::JumpFrom App::jump_from() const { return {pane_->doc->id, pane_->doc->ed.cursor()}; }
 
@@ -1996,6 +2019,10 @@ void App::handle_event(const SDL_Event& e) {
                 dirty_ = true;
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kShell)) {  // a command from Vim's command line ended
+                vim_shell_done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kDocs)) {  // a man page read
                 devdocs_done();
                 man_done();
@@ -2676,6 +2703,7 @@ std::vector<std::string> App::busy_now() const {
     add(serial_lines_busy(), "serial lines");
     add(capture_busy(), "capture");
     add(debug_board_ending(), "board debugger");
+    add(vim_shell_busy(), "shell");
     add(minimap_due_ns_ != 0, "minimap");  // (its tiles made again once typing or the colours pause)
     return out;
 }

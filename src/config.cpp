@@ -307,6 +307,12 @@ struct Parser {
         if (key == "editor.tab_width") return number(key, v, 1, 32, &c.tab_width);
         if (key == "editor.indent_width") return number(key, v, 0, 32, &c.indent_width);
         if (key == "editor.scrolloff") return number(key, v, 0, 999, &c.scrolloff);
+        if (key == "editor.ruler") return number(key, v, 0, 999, &c.ruler);
+        if (key == "editor.ignore_case" || key == "editor.smart_case" || key == "editor.whitespace") {
+            bool* out = key == "editor.ignore_case" ? &c.ignore_case : key == "editor.smart_case" ? &c.smart_case : &c.whitespace;
+            if (!as_bool(v, out)) warn(std::string(key) + " should be true or false");
+            return;
+        }
         if (key == "remote.agent_idle") return number(key, v, 1, 1440, &c.agent_idle);
         if (key == "remote.agent_keep") return number(key, v, 1, 720, &c.agent_keep);
         if (key == "look.presentation_size") {
@@ -833,6 +839,10 @@ const Getter kGetters[] = {
     BLIT_GET("editor.tab_width", num(c.tab_width)),
     BLIT_GET("editor.indent_width", num(c.indent_width)),
     BLIT_GET("editor.scrolloff", num(c.scrolloff)),
+    BLIT_GET("editor.ignore_case", flag(c.ignore_case)),
+    BLIT_GET("editor.smart_case", flag(c.smart_case)),
+    BLIT_GET("editor.whitespace", flag(c.whitespace)),
+    BLIT_GET("editor.ruler", num(c.ruler)),
     BLIT_GET("remote.agent_idle", num(c.agent_idle)),
     BLIT_GET("remote.agent_keep", num(c.agent_keep)),
     BLIT_GET("editor.line_numbers", flag(c.line_numbers)),

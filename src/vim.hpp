@@ -87,6 +87,8 @@ struct VimRequest {
         kReload,      // :e!: the file read again, its changes here dropped
         kCommand,     // gS gL gX gC: a command of the editor's, by its name (arg; kVimCommands)
         kLink,        // gx: the link at the cursor (arg: the address or name written there, if any)
+        kAlternate,   // <C-^>, :e #, :b#: the file shown here before this one (n: the count, 0 none)
+        kShell,       // :!CMD (arg; ranged: the lines line0 to line1 filtered through it, their text in `name`), the ! operator
     };
     u8 kind = 0;
     std::string arg;
@@ -156,6 +158,9 @@ public:
     // Runs a command line, as typed after ":" (for scripts).
     void ex(Editor& ed, std::string_view line) { run_command(ed, std::string(line)); }
     std::vector<VimRequest> take() { return std::exchange(requests_, {}); }
+    // What :reg and :marks list (only those named in `which`, if any), a line each, a heading first.
+    std::vector<std::string> registers_list(std::string_view which) const;
+    std::vector<std::string> marks_list(const Editor& ed, std::string_view which) const;
 
     // Another document comes to the front. suspend() is for the one that
     // was there (Insert mode ends in it); forget() instead, if it has gone;
@@ -197,6 +202,9 @@ public:
     u64 buffer_id = 0;   // marks belong to a document
     bool read_only = false;
     std::string shift = "    ";  // what > puts before a line and < takes away
+    // Vim's 'ignorecase' and 'smartcase': a search typed finds either case,
+    // unless (with smart_case) it has a capital in it. \c and \C still decide.
+    bool ignore_case = false, smart_case = false;
     // What goes before and after a line to make a comment of it (gc): "// "
     // and "", or "<!-- " and " -->". Both empty: the language has none.
     std::string comment_left, comment_right;
@@ -309,6 +317,23 @@ private:
     void indent_closer(Editor& ed, u64 line);
     void leave_visual(Editor& ed);
     void run_command(Editor& ed, std::string line);
+    void run_one(Editor& ed, std::string line);
+    // An Ex address at line[*at] (a number, . $ 'x /pat/ ?pat?, then +N -N),
+    // as a line number from 1 (0: before the first). False: none there;
+    // *error then says if it was one that could not be found.
+    bool ex_address(Editor& ed, const std::string& line, size_t* at, u64 here, i64* out, std::string* error);
+    // What is typed as a search, by 'ignorecase' and 'smartcase'.
+    Pattern typed_pattern(std::string_view typed, bool smart = true) const;
+    void ex_global(Editor& ed, u64 line0, u64 line1, std::string_view rest, bool invert);
+    void ex_normal(Editor& ed, bool ranged, u64 line0, u64 line1, std::string_view keys);
+    void ex_sort(Editor& ed, u64 line0, u64 line1, std::string_view arg, bool reverse);
+    void ex_move(Editor& ed, u64 line0, u64 line1, std::string_view arg, bool copy);
+    // Lines that :g and :normal are to visit, by their start and line break,
+    // moved by edits (edited()); a line taken away is ~0.
+    // (One list for each :g and :normal under way, the innermost last.)
+    std::vector<std::vector<std::pair<u64, u64>>> line_marks_;
+    int ex_depth_ = 0;
+    bool in_global_ = false;
     void substitute(Editor& ed, u64 line0, u64 line1, std::string_view rest, bool flags = true);
     u32 confirm_key(Editor& ed, const VimKey& k);
     void confirm_next(Editor& ed);

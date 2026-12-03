@@ -8,6 +8,9 @@
 #include <cstring>
 
 #include "app.hpp"
+#include "applua.hpp"
+#include "engine.hpp"
+#include "wake.hpp"
 #include "filelist.hpp"
 #include "buildscan.hpp"
 #include "look.hpp"
@@ -27,7 +30,7 @@ namespace {
 // names: those stay a new file and Go to file.
 bool vim_takes_ctrl(SDL_Keycode key, bool insert) {
     if (key == SDLK_LEFTBRACKET) return true;
-    if (key == SDLK_RIGHTBRACKET) return !insert;
+    if (key == SDLK_RIGHTBRACKET || key == SDLK_6 || key == SDLK_CARET) return !insert;  // (<C-^>: Ctrl+6, the alternate file)
     if (key < SDLK_A || key > SDLK_Z) return false;
     const char c = static_cast<char>('a' + (key - SDLK_A));
     if (kCtrlShared && !insert && (c == 'n' || c == 'p')) return false;
@@ -131,6 +134,22 @@ struct App::VimUi {
     // A pattern that took the backtracker past its budget while lighting
     // its matches: not looked for again on every frame.
     std::shared_ptr<const VimRegex> marks_gave_up;
+    // The document each split showed before the one in front (<C-^>), by the split's id.
+    std::unordered_map<u64, u64> alt;
+    // Commands run from the command line (:!CMD, :{range}!CMD, :w !, :r !), until each has ended.
+    struct Shell {
+        std::mutex mu;
+        bool done = false;
+        std::string out, err;
+        EngineExit exit;
+    };
+    struct ShellRun {
+        std::shared_ptr<Shell> state;
+        std::shared_ptr<Engine> engine;
+        VimRequest q;
+        u64 doc = 0, rev = 0;
+    };
+    std::vector<ShellRun> shells;
 };
 
 void App::vim_create() {
@@ -167,6 +186,7 @@ void App::vim_attach() {
         } else {
             vim_.forget();
         }
+        if (vim_pane_ == pane_->id && vim_doc_ != d.id && find_doc(vim_doc_)) vimui_->alt[pane_->id] = vim_doc_;  // (for <C-^>)
         vim_doc_ = d.id;
         vim_pane_ = pane_->id;
         vim_.buffer_id = d.id;  // (before resume(): the places kept for this document come back)
@@ -180,6 +200,8 @@ void App::vim_attach() {
     vim_.view_top = static_cast<u64>(std::max(0.0, pane_->target_y)) / ch;
     vim_.view_rows = static_cast<u32>(std::max(1, visible_rows()));
     vim_.shift = indent_unit();
+    vim_.ignore_case = cfg_.ignore_case;
+    vim_.smart_case = cfg_.smart_case;
     vim_language();
 }
 
@@ -267,7 +289,7 @@ bool App::vim_key(const SDL_KeyboardEvent& k) {
         case SDLK_DELETE: v.kind = VimKey::kDelete, moving = true; break;
         default:
             if (ctrl && !alt && vim_takes_ctrl(k.key, insert)) {
-                v.ch = k.key == SDLK_LEFTBRACKET ? '[' : k.key == SDLK_RIGHTBRACKET ? ']' : static_cast<u32>('a' + (k.key - SDLK_A));
+                v.ch = k.key == SDLK_LEFTBRACKET ? '[' : k.key == SDLK_RIGHTBRACKET ? ']' : k.key == SDLK_6 || k.key == SDLK_CARET ? '^' : static_cast<u32>('a' + (k.key - SDLK_A));
                 v.ctrl = true;
                 break;
             }
@@ -545,7 +567,11 @@ void App::vim_after(u32 result) {
                 break;
             }
             case VimRequest::kFind: find_open(q.n == 0 ? kFindNames : kFindText, q.arg); break;
-            case VimRequest::kEx: script_ex(q); break;  // :lua, :set, :map, a script's command (applua.cpp)
+            case VimRequest::kEx:
+                if (!vim_list(q)) script_ex(q);  // :lua, :set, :map, a script's command (applua.cpp)
+                break;
+            case VimRequest::kAlternate: vim_alternate(q.n); break;
+            case VimRequest::kShell: vim_shell(q); break;
             case VimRequest::kDefinition:  // (asked for, as F12 asks: the jump comes with the answer)
                 if (lsp_.ready()) lsp_.definition(pane_->doc->ed.cursor());
                 else goto_definition();  // (which says why there is nobody to ask)
@@ -784,6 +810,211 @@ std::string App::vim_dump() {
     if (vim_.command_selected()) status = status.substr(0, 1) + "[" + status.substr(1) + "]";  // (what Cmd+F put there, selected)
     return std::string(modes[vim_.mode()]) + " | " + status + " | " + std::to_string(line + 1) + ":" + std::to_string(ed.cursor() - start + 1) + " | " +
            ed.buf.text(start, std::min<u64>(ed.line_end(line) - start, 200));
+}
+
+// <C-^>: the document this split showed before the one in front (with a
+// count, its tab of that number), if it is still one of the split's.
+void App::vim_alternate(i64 n) {
+    if (n > 0) {
+        if (static_cast<size_t>(n) > pane_->docs.size()) return vim_.say("E86: Buffer " + std::to_string(n) + " does not exist");
+        return tab_show(static_cast<size_t>(n - 1));
+    }
+    const auto it = vimui_->alt.find(pane_->id);
+    if (it != vimui_->alt.end())
+        for (size_t i = 0; i < pane_->docs.size(); ++i)
+            if (pane_->docs[i]->id == it->second) return tab_show(i);
+    vim_.say("E23: No alternate file");
+}
+
+// A box of lines over the text (:ls and the like, what :!CMD printed), Esc closes it.
+void App::vim_float(std::string title, std::vector<std::string> lines) {
+    if (!script_ensure()) return;
+    ScriptUi& s = *script_;
+    ScriptUi::Float f;
+    f.id = s.next_float++;
+    f.lines = std::move(lines);
+    if (f.lines.size() > 400) f.lines.erase(f.lines.begin(), f.lines.end() - 400);  // (the end of a long output)
+    f.title = std::move(title);
+    f.at = kAtCenter;
+    f.doc = pane_->doc->id;
+    f.cursor = pane_->doc->ed.cursor();
+    s.floats.push_back(std::move(f));
+    dirty_ = true;
+}
+
+std::string App::vim_float_dump() const {
+    if (!script_ || script_->floats.empty()) return "no box";
+    const ScriptUi::Float& f = script_->floats.back();
+    std::string out = f.title;
+    for (const std::string& l : f.lines) out += " / " + l;
+    return out;
+}
+
+// :ls (:buffers, :files), :reg (:display), :marks, :jumps.
+bool App::vim_list(const VimRequest& q) {
+    const std::string& name = q.name;
+    auto is = [&](std::initializer_list<const char*> names) {
+        for (const char* x : names)
+            if (name == x) return true;
+        return false;
+    };
+    if (is({"ls", "buffers", "files"})) {
+        // The split's tabs: % the one in front, # the alternate, + changed, - not to be changed.
+        std::vector<std::string> lines;
+        const auto alt = vimui_->alt.find(pane_->id);
+        for (size_t i = 0; i < pane_->docs.size(); ++i) {
+            const Doc& d = *pane_->docs[i];
+            char head[32];
+            const bool front = &d == pane_->doc, other = alt != vimui_->alt.end() && alt->second == d.id;
+            std::snprintf(head, sizeof head, "%3zu %c%c%c ", i + 1, front ? '%' : other ? '#' : ' ', front ? 'a' : ' ', d.read_only ? '-' : d.ed.modified() ? '+' : ' ');
+            std::string line = head;
+            std::string shown = d.ed.path.empty() ? std::string("untitled") : d.ed.path;
+            if (const std::string* root = panel_root(); root && shown.size() > root->size() + 1 && shown.starts_with(*root) && shown[root->size()] == '/') shown.erase(0, root->size() + 1);
+            line += "\"" + shown + "\"";
+            const u64 l = d.ed.buf.line_of(&d == pane_->doc ? d.ed.cursor() : (pane_->places.count(d.id) ? pane_->places.at(d.id).caret.cursor : d.ed.cursor()));
+            line.resize(std::max<size_t>(line.size() + 2, 40), ' ');
+            line += "line " + std::to_string(l + 1);
+            lines.push_back(std::move(line));
+        }
+        vim_float("Buffers", std::move(lines));
+        return true;
+    }
+    if (is({"reg", "registers", "di", "display"})) {
+        vim_float("Registers", vim_.registers_list(q.arg));
+        return true;
+    }
+    if (is({"marks"})) {
+        vim_float("Marks", vim_.marks_list(pane_->doc->ed, q.arg));
+        return true;
+    }
+    if (is({"ju", "jumps"})) {
+        vim_float("Jumps", jump_lines());
+        return true;
+    }
+    return false;
+}
+
+// :!CMD and the rest, run by the shell in the file's folder (on its
+// machine), off the main thread: what it prints is shown, or takes the
+// place of the lines given to it, or goes under the line, when it ends.
+void App::vim_shell(const VimRequest& q) {
+    Doc& d = *pane_->doc;
+    std::string host, there;
+    const std::string full = d.ed.path.empty() ? std::string() : full_path(d.ed.path);
+    const bool remote = !full.empty() && split_remote(full, &host, &there);
+    const std::string file = remote ? there : full;
+    EngineSpec spec;
+    spec.host = host;
+    spec.argv = {"/bin/sh", "-c", q.arg};
+    if (!file.empty()) spec.cwd = parent_of(file);
+    else if (const std::string* root = panel_root(); root && !is_remote(*root)) spec.cwd = *root;
+    spec.input = q.name;
+    spec.timeout_ms = 10 * 60'000;
+    VimUi::ShellRun run;
+    run.state = std::make_shared<VimUi::Shell>();
+    run.q = q;
+    run.doc = d.id;
+    run.rev = d.ed.revision();
+    std::shared_ptr<VimUi::Shell> st = run.state;
+    run.engine = Engine::run(
+        std::move(spec),
+        [st](std::string_view line, Engine::Stream s) {
+            std::lock_guard l(st->mu);
+            (s == Engine::kErr ? st->err : st->out).append(line).push_back('\n');
+        },
+        [st](const EngineExit& x) {
+            {
+                std::lock_guard l(st->mu);
+                st->exit = x;
+                st->done = true;
+            }
+            post_wake(Wake::kShell);
+        });
+    vimui_->shells.push_back(std::move(run));
+    vim_.say(":!" + q.arg);
+}
+
+bool App::vim_shell_busy() const { return vimui_ && !vimui_->shells.empty(); }
+
+void App::vim_shell_done() {
+    std::vector<VimUi::ShellRun>& runs = vimui_->shells;
+    for (size_t i = 0; i < runs.size();) {
+        VimUi::ShellRun& r = runs[i];
+        std::string out, err;
+        EngineExit ex;
+        {
+            std::lock_guard l(r.state->mu);
+            if (!r.state->done) {
+                ++i;
+                continue;
+            }
+            out = std::move(r.state->out);
+            err = std::move(r.state->err);
+            ex = r.state->exit;
+        }
+        const VimRequest q = std::move(r.q);
+        const u64 doc_id = r.doc, rev = r.rev;
+        runs.erase(runs.begin() + static_cast<std::ptrdiff_t>(i));
+        const std::string title = ":!" + q.arg;
+        if (!ex.started) {
+            vim_.say("E282: " + (ex.error.empty() ? std::string("the shell could not be started") : ex.error));
+            keep_message(vim_.message());
+            continue;
+        }
+        Doc* d = find_doc(doc_id);
+        if ((q.ranged || q.n == 2) && d) {
+            // The lines given to it replaced by what it printed (:r !: put under the line).
+            if (ex.code != 0 && out.empty()) {
+                std::string why = err;
+                while (!why.empty() && why.back() == '\n') why.pop_back();
+                vim_.say("shell returned " + std::to_string(ex.code) + (why.empty() ? std::string() : ": " + why.substr(why.rfind('\n') + 1)));
+                keep_message(vim_.message());
+                continue;
+            }
+            if (d->ed.revision() != rev) {
+                vim_.say(title + ": the file changed while it ran, and was left as it is");
+                continue;
+            }
+            Editor& ed = d->ed;
+            const char* nl = ed.crlf() ? "\r\n" : "\n";
+            std::string text;
+            for (size_t at = 0; at < out.size();) {
+                const size_t e = std::min(out.find('\n', at), out.size());
+                text.append(out, at, e - at).append(nl);
+                at = e + 1;
+            }
+            const u64 l0 = std::min<u64>(q.line0, ed.buf.line_count() - 1), l1 = std::min<u64>(q.line1, ed.buf.line_count() - 1);
+            ed.begin_group();
+            u64 lo, hi;
+            if (q.n == 2) {  // under line l1
+                lo = hi = l1 + 1 < ed.buf.line_count() ? ed.buf.line_start(l1 + 1) : ed.buf.size();
+                if (hi == ed.buf.size() && (ed.buf.size() == 0 || ed.buf.text(ed.buf.size() - 1, 1) != "\n")) text = nl + text.substr(0, text.size() - std::strlen(nl));
+            } else {
+                lo = ed.buf.line_start(l0);
+                hi = l1 + 1 < ed.buf.line_count() ? ed.buf.line_start(l1 + 1) : ed.buf.size();
+                if (hi == ed.buf.size() && !q.name.ends_with('\n') && text.ends_with(nl)) text.resize(text.size() - std::strlen(nl));  // (a last line with no line break: still none)
+            }
+            ed.replace(lo, hi, text);
+            ed.end_group();
+            const u64 lines = static_cast<u64>(std::count(out.begin(), out.end(), '\n'));
+            if (d == pane_->doc) {
+                const u64 to = q.n == 2 ? std::min<u64>(l1 + 1, ed.buf.line_count() - 1) : l0;
+                vim_.jump(ed, ed.buf.line_start(to));
+                vim_.say(q.n == 2 ? std::to_string(lines) + (lines == 1 ? " line" : " lines") + " read" : std::to_string(l1 - l0 + 1) + (l1 == l0 ? " line" : " lines") + " filtered");
+            }
+            dirty_ = true;
+            continue;
+        }
+        // What it printed, in a box (nothing: a word on the bottom line).
+        std::vector<std::string> lines = split_lines(out);
+        for (std::string& l : split_lines(err)) lines.push_back(std::move(l));
+        while (!lines.empty() && lines.back().empty()) lines.pop_back();
+        if (ex.code != 0) lines.push_back("shell returned " + std::to_string(ex.code));
+        if (lines.empty()) vim_.say(title);
+        else if (lines.size() == 1) vim_.say(lines[0]), keep_message(lines[0]);
+        else vim_float(title, std::move(lines));
+        dirty_ = true;
+    }
 }
 
 }  // namespace blit

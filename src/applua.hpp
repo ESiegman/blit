@@ -318,7 +318,9 @@ const struct {
                  {"shiftwidth", "editor.indent_width"}, {"so", "editor.scrolloff"}, {"scrolloff", "editor.scrolloff"}, {"nu", "editor.line_numbers"}, {"number", "editor.line_numbers"},
                  {"rnu", "editor.relative_numbers"}, {"relativenumber", "editor.relative_numbers"},
                  {"tm", "keys.timeout_ms"},       {"timeoutlen", "keys.timeout_ms"},   {"guifont", "font.family"},
-                 {"mapleader", "keys.leader"},    {"modal", "editor.modal"}};
+                 {"mapleader", "keys.leader"},    {"modal", "editor.modal"},
+                 {"ic", "editor.ignore_case"}, {"ignorecase", "editor.ignore_case"}, {"scs", "editor.smart_case"}, {"smartcase", "editor.smart_case"},
+                 {"list", "editor.whitespace"}, {"cc", "editor.ruler"}, {"colorcolumn", "editor.ruler"}};
 
 
 }  // namespace script

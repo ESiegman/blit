@@ -1089,6 +1089,15 @@ private:
     void vim_mouse();
     int vim_px() const;
     void vim_layout(int w, int h, FrameDesc& fd);
+    // Milestone 13's Ex side (appvim.cpp): <C-^>, :!, the lists.
+    void vim_alternate(i64 n);
+    void vim_shell(const VimRequest& q);
+    void vim_shell_done();  // (Wake::kShell)
+    bool vim_shell_busy() const;
+    bool vim_list(const VimRequest& q);  // :ls :reg :marks :jumps; false: not one of them
+    void vim_float(std::string title, std::vector<std::string> lines);
+    std::string vim_float_dump() const;  // (the tests' floatdump)
+    std::vector<std::string> jump_lines() const;  // :jumps (app.cpp)
 
     // The start screen (appstart.cpp), and the files and folders opened lately.
     struct StartUi;
