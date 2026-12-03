@@ -108,6 +108,12 @@ bool App::pdf_text(const char* text) {
 
 bool App::pdf_key(const SDL_KeyboardEvent& k) {
     if (!pane_->doc->pdf) return false;
+    // `:` (and "Go to page…"): a page asked for by its number.
+    if (k.key == SDLK_SEMICOLON && (k.mod & SDL_KMOD_SHIFT) && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && PdfTabs::pages(*pane_->doc->pdf) > 0) {
+        pdf_page_ask();
+        term_drop_text_ = true;
+        return true;
+    }
     switch (pdfs_->tabs.key(*pane_->doc->pdf, k)) {
         case PdfTabs::Key::kNotMine: return false;
         case PdfTabs::Key::kText: return true;  // (its text comes to pdf_text)
@@ -115,6 +121,20 @@ bool App::pdf_key(const SDL_KeyboardEvent& k) {
         case PdfTabs::Key::kTook: dirty_ = true; return true;
     }
     return false;
+}
+
+// A page of the PDF in front gone to, its number asked for (from 1; past the last, the last).
+void App::pdf_page_ask() {
+    if (!pane_->doc->pdf || PdfTabs::pages(*pane_->doc->pdf) == 0) return notify("No PDF in front", 1);
+    const u64 id = pane_->doc->id;
+    find_choose(kFindInput, "Page", {}, [this, id](const std::string& typed) {
+        Doc* d = find_doc(id);
+        if (!d || !d->pdf) return;
+        const int page = std::atoi(typed.c_str());
+        if (page < 1) return notify("Not a page number: " + typed, 1);
+        PdfTabs::go_page(*d->pdf, page - 1);
+        dirty_ = true;
+    });
 }
 
 bool App::pdf_wheel(const SDL_MouseWheelEvent& w) {

@@ -311,8 +311,23 @@ def test_pdf_text(t):
     t.check(
         "its outline, in a box at the side, an entry clicked",
         re.sub(r", drawn [0-9+]*(,[0-9][0-9+]*)*", "", got),
-        "The first page (page 1) ;; Page two (page 2) ;;   Its last line (page 2) ;;  ;; +The first page (page 1) ;; Page two (page 2) ;;   Its last line (page 2) ;;  ;; text.pdf: ready, 2 pages, page 2, zoom 65%, top 802 ;; text.pdf: ready, 2 pages, page 2, zoom 65%, top 894 ;; text.pdf: ready, 2 pages, page 2, zoom 95%, top 894",
+        "The first page (page 1) ;; Page two (page 2) ;;   Its last line (page 2) ;;  ;; +>The first page (page 1) ;; Page two (page 2) ;;   Its last line (page 2) ;;  ;; text.pdf: ready, 2 pages, page 2, zoom 65%, top 802 ;; text.pdf: ready, 2 pages, page 2, zoom 65%, top 894 ;; text.pdf: ready, 2 pages, page 2, zoom 95%, top 894",
     )
+
+
+def test_pdf_going_about(t):
+    # Going about a PDF from the keyboard (tests/images/text.pdf): `:` asks
+    # for a page; the outline (o) is gone along with j and k, Enter going to
+    # the entry; Ctrl-O goes back to where the view was before each jump, and
+    # Ctrl-I forward again.
+    pics = setup(t)
+    tp = pics + "/text.pdf"
+    tidy = lambda g: re.sub(r", drawn [0-9+]*(,[0-9][0-9+]*)*", "", g).replace("text.pdf: ready, 2 pages, ", "")
+    got = tidy(run(t, "1200x900", "frame;pdfwait;frame;pdfwait;key:shift+semicolon;frame;finddump;text:2;key:Return;frame;pdfwait;pdfdump;key:ctrl+o;frame;pdfdump;key:ctrl+i;frame;pdfdump", tp))
+    t.check("`:` asks for a page; 2: there; Ctrl-O back, Ctrl-I forward", got, "input [] 0 : ;; page 2, zoom 95%, top 802 ;; page 1, zoom 95%, top 0 ;; page 2, zoom 95%, top 802")
+    got = tidy(run(t, "1200x900", "frame;pdfwait;frame;pdfwait;key:o;frame;pdfoutline;key:j;key:j;frame;pdfoutline;key:Return;frame;pdfwait;pdfdump;key:ctrl+o;frame;pdfdump;key:Escape;frame;pdfoutline", tp))
+    t.check("the outline from the keyboard: j j, Enter there, Ctrl-O back; Esc puts it away", got,
+            "+>The first page (page 1) ;; Page two (page 2) ;;   Its last line (page 2) ;;  ;; +The first page (page 1) ;; Page two (page 2) ;; >  Its last line (page 2) ;;  ;; page 2, zoom 65%, top 894 ;; page 1, zoom 65%, top 0 ;; The first page (page 1) ;; Page two (page 2) ;;   Its last line (page 2) ;; ")
 
 
 def test_locked(t):

@@ -30,6 +30,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <tuple>
 #include <mutex>
 #include <thread>
 
@@ -505,6 +506,10 @@ struct PdfView {
     std::vector<PdfHeading> outline;
     bool outline_open = false;
     u32 outline_top = 0;
+    int outline_pick = -1;  // (the entry the keyboard is on while it shows: j and k, Enter there)
+    // Where the view was before each jump (a page gone to, a link, an
+    // outline's entry): Ctrl-O goes back through them, Ctrl-I forward.
+    std::vector<std::pair<double, double>> back, ahead;  // (top, left)
     int ox = 0, oy = 0, ow = 0, oh = 0, opad_x = 0, opad_y = 0;
     TextBox obox;
     u64 okey = 0;
@@ -548,6 +553,12 @@ struct PdfView {
     // Where a page's top left is in the window.
     double page_x(const Page& p) const { return ax + ((doc_w - p.w) / 2 - left) * scale; }
     double page_y(const Page& p) const { return ay + (p.top - top) * scale; }
+    // A jump: where the view is now kept for Ctrl-O, what was ahead dropped.
+    void jump() {
+        if (back.empty() || back.back() != std::pair{top, left}) back.push_back({top, left});
+        if (back.size() > 100) back.erase(back.begin());
+        ahead.clear();
+    }
     // A place on a page shown at the top of the view, a third of the way down it.
     void go_to(int page, double down) {
         if (pages.empty()) return;
@@ -912,7 +923,13 @@ void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd
         v.outline_top = std::min<u32>(v.outline_top, v.outline.size() + 1 > orows ? static_cast<u32>(v.outline.size()) + 1 - orows : 0);
         u64 ok = 1469598103934665603ull;
         auto omix = [&](u64 k) { ok = (ok ^ k) * 1099511628211ull; };
-        omix(ocols), omix(orows), omix(font.generation()), omix(v.outline.size()), omix(v.outline_top), omix(static_cast<u64>(here + 1));
+        // (the keyboard's entry kept on show)
+        if (v.outline_pick >= 0) {
+            const u32 pick = static_cast<u32>(v.outline_pick);
+            if (pick < v.outline_top) v.outline_top = pick;
+            else if (orows > 1 && pick >= v.outline_top + orows - 1) v.outline_top = pick - (orows - 2);
+        }
+        omix(ocols), omix(orows), omix(font.generation()), omix(v.outline.size()), omix(v.outline_top), omix(static_cast<u64>(here + 1)), omix(static_cast<u64>(v.outline_pick + 1));
         if (ok != v.okey) {
             v.okey = ok;
             v.obox.resize(ocols, orows);
@@ -921,7 +938,7 @@ void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd
                 const size_t k = v.outline_top + r - 1;
                 const u32 indent = std::min<u32>(static_cast<u32>(v.outline[k].depth) * 2, ocols / 2);
                 put(v.obox, font, r, indent, fit_text(v.outline[k].title, ocols - indent), static_cast<int>(k) == here ? ink::kAccent : ink::kText);
-                if (static_cast<int>(k) == here) v.obox.select_row(r);
+                if (static_cast<int>(k) == (v.outline_pick >= 0 ? v.outline_pick : here)) v.obox.select_row(r);
             }
         }
         Popup& o = fd.popups[fd.popup_count++];
@@ -1089,6 +1106,17 @@ bool PdfTabs::text(PdfView& v, const char* text) {
 }
 
 PdfTabs::Key PdfTabs::key(PdfView& v, const SDL_KeyboardEvent& k) {
+    // Ctrl-O and Ctrl-I (Tab): back to where the view was before a jump, and forward again.
+    if ((k.mod & SDL_KMOD_CTRL) && !(k.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) && (k.key == SDLK_O || k.key == SDLK_I) && v.state == PdfView::kReady && !v.locked) {
+        auto& from = k.key == SDLK_O ? v.back : v.ahead;
+        auto& to = k.key == SDLK_O ? v.ahead : v.back;
+        if (from.empty()) return Key::kTookKey;
+        to.push_back({v.top, v.left});
+        std::tie(v.top, v.left) = from.back();
+        from.pop_back();
+        v.clamp();
+        return Key::kTookKey;
+    }
     // (The editor's key is still the PDF's with some keys: Cmd on a Mac, Ctrl elsewhere.)
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI) & ~kPrimaryMod) return Key::kNotMine;
     Impl& m = *impl_;
@@ -1164,6 +1192,26 @@ PdfTabs::Key PdfTabs::key(PdfView& v, const SDL_KeyboardEvent& k) {
         v.anchor = v.head = {};
         return Key::kTookKey;
     }
+    // The outline showing: j and k (and the arrows) move along it, Enter goes
+    // to the entry, Esc (or o) puts it away.
+    if (v.outline_open && !v.outline.empty() && !cmd) {
+        const int n = static_cast<int>(v.outline.size());
+        switch (k.key) {
+            case SDLK_J:
+            case SDLK_DOWN: v.outline_pick = std::min(n - 1, v.outline_pick + 1); return Key::kTookKey;
+            case SDLK_K:
+            case SDLK_UP: v.outline_pick = std::max(0, v.outline_pick - 1); return Key::kTookKey;
+            case SDLK_RETURN:
+            case SDLK_KP_ENTER:
+                if (v.outline_pick >= 0 && v.outline[static_cast<size_t>(v.outline_pick)].page >= 0) {
+                    v.jump();
+                    v.go_to(v.outline[static_cast<size_t>(v.outline_pick)].page, v.outline[static_cast<size_t>(v.outline_pick)].y);
+                }
+                return Key::kTookKey;
+            case SDLK_ESCAPE: v.outline_open = false; return Key::kTookKey;
+            default: break;
+        }
+    }
 move:
     switch (k.key) {
         case SDLK_EQUALS:
@@ -1187,6 +1235,14 @@ move:
                 case SDLK_O:
                     if (v.outline.empty()) return Key::kNotMine;
                     v.outline_open = !v.outline_open;
+                    if (v.outline_open) {  // (the keyboard on the entry the view is in)
+                        v.outline_pick = 0;
+                        const double at_top = v.top + kGap;
+                        for (size_t e = 0; e < v.outline.size(); ++e) {
+                            const PdfHeading& o = v.outline[e];
+                            if (o.page >= 0 && o.page < static_cast<int>(v.pages.size()) && v.pages[static_cast<size_t>(o.page)].top + o.y <= at_top + 1) v.outline_pick = static_cast<int>(e);
+                        }
+                    }
                     break;
                 case SDLK_DOWN:
                 case SDLK_J: v.top += line; break;
@@ -1202,9 +1258,9 @@ move:
                 case SDLK_PAGEUP: v.top -= screen; break;
                 case SDLK_N: v.go_to(now + 1, 0); break;
                 case SDLK_P: v.go_to(now - 1, 0); break;
-                case SDLK_HOME: v.top = 0; break;
-                case SDLK_END: v.top = v.doc_h; break;
-                case SDLK_G: v.top = shift ? v.doc_h : 0; break;
+                case SDLK_HOME: v.jump(), v.top = 0; break;
+                case SDLK_END: v.jump(), v.top = v.doc_h; break;
+                case SDLK_G: v.jump(), v.top = shift ? v.doc_h : 0; break;
                 default: return Key::kNotMine;
             }
     }
@@ -1245,7 +1301,7 @@ void PdfTabs::mouse_down(PdfView& v, const SDL_MouseButtonEvent& b, float px, fl
     if (v.ow > 0 && px < v.ox + v.ow) {
         const int r = (static_cast<int>(py) - v.oy - v.opad_y) / impl_->host.looks().font->cell_h();
         const size_t k = v.outline_top + static_cast<size_t>(std::max(0, r)) - 1;
-        if (r >= 1 && k < v.outline.size() && v.outline[k].page >= 0) v.go_to(v.outline[k].page, v.outline[k].y);
+        if (r >= 1 && k < v.outline.size() && v.outline[k].page >= 0) v.jump(), v.go_to(v.outline[k].page, v.outline[k].y), v.outline_pick = static_cast<int>(k);
         return;
     }
     if (py >= v.ay + v.ah) return;  // (the row at the bottom)
@@ -1319,6 +1375,7 @@ void PdfTabs::mouse_up(PdfView& v) {
                 impl_->opened = l.url;
                 impl_->host.open_url(l.url);
             } else {
+                v.jump();
                 v.go_to(l.page, l.y);
             }
             v.anchor = v.head = {};
@@ -1337,6 +1394,14 @@ bool PdfTabs::busy(std::span<PdfView* const> all) const {
 }
 
 // A PDF tab (the first in front), as the tests see it.
+int PdfTabs::pages(const PdfView& v) { return v.state == PdfView::kReady && !v.locked ? static_cast<int>(v.pages.size()) : 0; }
+
+void PdfTabs::go_page(PdfView& v, int page) {
+    if (pages(v) == 0) return;
+    v.jump();
+    v.go_to(page, 0);
+}
+
 std::string PdfTabs::dump(const PdfView& v) const {
     const float density = impl_->host.looks().density;
     if (v.state == PdfView::kReading) return leaf_of(v.path) + ": reading";
@@ -1375,7 +1440,10 @@ std::string PdfTabs::dump_more(const PdfView* vp, std::string_view what) const {
     if (what == "outline") {
         if (v.outline.empty()) return "no outline";
         std::string out = v.outline_open ? "+" : "";
-        for (const PdfHeading& o : v.outline) out += std::string(static_cast<size_t>(o.depth) * 2, ' ') + o.title + " (page " + std::to_string(o.page + 1) + ") ;; ";
+        for (size_t e = 0; e < v.outline.size(); ++e) {
+            const PdfHeading& o = v.outline[e];
+            out += std::string(v.outline_open && static_cast<int>(e) == v.outline_pick ? ">" : "") + std::string(static_cast<size_t>(o.depth) * 2, ' ') + o.title + " (page " + std::to_string(o.page + 1) + ") ;; ";
+        }
         return out;
     }
     // "N:TEXT": where TEXT is on page N, in window pixels x0,y0,x1,y1 (its first line's box).

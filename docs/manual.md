@@ -4979,6 +4979,8 @@ middle of the view, of how many, and the zoom.
 |---|---|
 | Scroll | the wheel or touchpad, `j` `k` and the arrows, Space and `b` (or Page Down and Page Up) a screen, `g` / `G` (or Home / End) the start and the end |
 | The next / previous page | `n` / `p` |
+| Go to a page | `:` (or "Go to page…"), its number, Enter |
+| Back / forward | Ctrl-O to where the view was before a jump (a page gone to, a link, an outline's entry, `g` / `G`), Ctrl-I forward again |
 | Zoom in / out | `+` / `-` (or Cmd+= / Cmd+-), a pinch, Cmd+wheel (about the mouse) |
 | Fit the width / the whole page / its own size | `0` (or Cmd+0) / `9` / `1` |
 | Move it | drag it where there is no text; `h` `l` and Left / Right sideways when it is wider than the tab |
@@ -4986,7 +4988,7 @@ middle of the view, of how many, and the zoom.
 | Copy it | Cmd+C |
 | Find | Cmd+F, then Enter / Shift+Enter (or Cmd+G / Cmd+Shift+G) the next / the one before; Esc done |
 | Follow a link | click it |
-| The outline | `o` shows it in a box at the side, or hides it; click an entry to go there |
+| The outline | `o` shows it in a box at the side, or hides it; `j` / `k` (or the arrows) along it from the entry the view is in, Enter (or a click) to go there, Esc puts it away |
 
 A thread of its own reads the document and draws the pages as they come
 into view, at the size they are shown (macOS's own PDF drawing; on Linux

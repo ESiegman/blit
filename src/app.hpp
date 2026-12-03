@@ -1232,6 +1232,7 @@ private:
     void pdf_layout(FrameDesc& fd);
     bool pdf_hit(int px, int py, Pane** pane);
     bool pdf_key(const SDL_KeyboardEvent& k);
+    void pdf_page_ask();  // (`:` and "Go to page…": a page asked for)
     bool pdf_wheel(const SDL_MouseWheelEvent& w);
     bool pdf_pinch(float by);
     bool pdf_mouse_down(const SDL_MouseButtonEvent& b);
