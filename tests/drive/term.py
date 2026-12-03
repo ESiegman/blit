@@ -568,6 +568,9 @@ def test_prompts_marked(t):
     # Inside tmux: its passthrough, the ESCs doubled, unwrapped.
     t.write("work/tm.sh", "printf '\\033Ptmux;\\033\\033]133;A\\007\\033\\\\T1 \\033Ptmux;\\033\\033]133;B\\007\\033\\\\\\n'\n")
     t.check("the marks as tmux passes them through", run(t, "term;frame;termwait:$;text:sh tm.sh;key:Return;termwait:T1;termlast:$;termmarks"), "prompt 1 $ 1:3")
+    # A screen cleared under the prompt (Ctrl+L's): the prompt drawn again marked from its end, B, its A gone with the screen.
+    t.write("work/cl.sh", "printf '\\033]133;A\\007P0 \\033]133;B\\007\\n\\033[H\\033[2JQ1 \\033]133;B\\007\\n'\n")
+    t.check("a prompt drawn again on a cleared screen", run(t, "term;frame;termwait:$;text:sh cl.sh;key:Return;termwait:Q1;termlast:$;termmarks"), "prompt 0 $ 0:3")
     # No marks: no prompt guessed at, and said so.
     out = lines(t, "term;frame;termwait:$;text:echo a;key:Return;termwait:a;termlast:$;termmarks;command:Go to the previous prompt;frame")
     t.check("a shell that marks nothing: no prompts, said", out[-2:], ["none", "blit: The shell marks no prompts (blit's shell integration, or the shell's own)"])
@@ -575,6 +578,15 @@ def test_prompts_marked(t):
     # (What has a ";" in it, in a script of its own: a drive script's items are split at semicolons.)
     t.write("work/alt.sh", "printf '\\033[?1049h\\033]133;A\\007X\\033[?1049l'\n")
     t.check("the alternate screen: no marks taken", run(t, "term;frame;termwait:$;text:sh alt.sh;termwait:$ sh alt.sh;key:Return;termlast:$;termmarks"), "none")
+
+
+def from_first(marks):
+    """termmarks' rows counted from its first prompt's."""
+    m = re.match(r"prompt ([0-9]+)", marks)
+    if not m:
+        return marks
+    first = int(m.group(1))
+    return re.sub(r"(prompt |\$ |> )([0-9]+)", lambda x: x.group(1) + str(int(x.group(2)) - first), marks)
 
 
 def test_a_real_shell_marked(t):
@@ -586,7 +598,6 @@ def test_a_real_shell_marked(t):
     t.write("home/.bash_profile", "PS1='$ '\n")
     t.write("home/.zshrc", "PS1='$ '\nmine=yes\n")
     t.write("home/.zshenv", "export FROM_ZSHENV=yes\n")
-    # (The prompt Ctrl+L draws again on the cleared screen marked from its end, B: its A went with the screen.)
     want = "prompt 0 $ 0:2 > 1 = 0 | prompt 1 $ 1:2 > 2 = 1 | prompt 2 $ 2:2 > 3 = 0 | prompt 4 $ 4:2"
     for sh in ("bash", "zsh"):
         path = shutil.which(sh)
@@ -594,8 +605,10 @@ def test_a_real_shell_marked(t):
             print("%s: skipped, not here" % sh)
             continue
         env = {"BLIT_TERM_SHELL": None, "SHELL": path, "HOME": t.path("home"), "BASH_SILENCE_DEPRECATION_WARNING": "1", "ZDOTDIR": None}
-        out = lines(t, "term;frame;termwait:$;key:ctrl+l;termlast:$;text:true;key:Return;termlast:$;text:false;key:Return;termlast:$;text:echo hi;key:Return;termwait:hi;termlast:$;termmarks", env=env)
-        got = out[-1] if out else ""
+        # (Each typed command seen before Return, so that the prompt waited for is the next one; the rows
+        # counted from the first prompt's, whatever the system's files printed above it.)
+        out = lines(t, "term;frame;termwait:$;text:true;termwait:$ true;key:Return;termlast:$;text:false;termwait:$ false;key:Return;termlast:$;text:echo hi;termwait:$ echo hi;key:Return;termwait:hi;termlast:$;termmarks", env=env)
+        got = from_first(out[-1] if out else "")
         t.check("%s: its commands marked, each exit code" % sh, got, want)
         if sh == "zsh":
             out = lines(t, "term;frame;termwait:$;text:echo $mine-$FROM_ZSHENV-${ZDOTDIR:-none};key:Return;termwait:yes-yes;termlast:$;termdump", env=env)
