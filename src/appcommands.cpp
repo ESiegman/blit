@@ -219,6 +219,7 @@ void App::commands_create() {
     own("Connect to a server\xE2\x80\xA6", {}, [this] { find_open(kFindFolder, "ssh://"); });
     own("Reconnect to the servers that dropped", {}, [this] { remote_reconnect(); });
     own("Stop the agent on the server", {}, [this] { remote_stop_agent(); });
+    own("Show the remote log", {}, [this] { remote_log(); });
     own("Open in the dev container", {}, [this] { container_open(false); });
     own("Rebuild the dev container", {}, [this] { container_open(true); });
     sent("Save", {key(SDLK_S, kP)});

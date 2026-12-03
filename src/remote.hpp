@@ -44,6 +44,9 @@ std::string remote_path(std::string_view host, std::string_view there);
 // What a host's paths start with: "ssh://host", or "docker://NAME" for a
 // container (whose host is "docker:NAME").
 std::string remote_prefix(std::string_view host);
+// A host as a path writes it ("bench:2222", "me@bench:2222", "[fe80::1]:22"):
+// the host ssh is given, and the port ("" for ssh's own), ssh -p's.
+void host_port(const std::string& written, std::string* host, std::string* port);
 
 class Remote;
 // How long a worker thread waits for a machine's connection.
@@ -213,6 +216,19 @@ public:
     bool spawn(const std::vector<std::string>& argv, const std::string& cwd, const std::vector<std::string>& env, RemoteProc* out, std::string* err,
                unsigned rows = 0, unsigned cols = 0);
     void resize(u32 proc, unsigned rows, unsigned cols, unsigned width_px = 0, unsigned height_px = 0);  // its pseudo-terminal's size
+    // A folder there watched (kWatch, from an agent of level 8): what and
+    // path as protocol.hpp has them. Waits for nothing (the main thread's
+    // to call). What the agent hears comes to set_watch_notify's function,
+    // on the connection's reading thread.
+    void watch(u32 watch, u8 what, const std::string& path);
+    // Each host's log (the hosts connected to since blit started, and a
+    // host's lines, oldest first): what its connection did and what ssh said.
+    static std::vector<std::string> log_hosts();
+    static std::vector<std::string> log(const std::string& host);
+    static void set_watch_notify(std::function<void(const std::string& host, u32 watch, u8 flags, std::vector<std::string> dirs)> fn);
+    // How many times it has been up: a watch is asked for again when this
+    // changes (the agent there forgets them with the connection).
+    u32 connection() const;
     int wait(u32 proc, int ms = -1);  // its exit status, once it has ended (-1 if the connection went; -2 still running after ms)
     void kill(u32 proc, int sig);
     void busy(u32 proc);  // a piece of work given to one started with `done`: it counts as working until it writes that

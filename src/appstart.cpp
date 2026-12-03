@@ -429,6 +429,14 @@ std::vector<std::string> App::recent_files(size_t most) const {
     return out;
 }
 
+std::vector<std::string> App::recent_remote_folders() const {
+    std::vector<std::string> out;
+    if (!start_) return out;
+    for (const Recent& r : start_->recent)
+        if (r.dir && is_remote(r.path)) out.push_back(r.path);
+    return out;
+}
+
 // The folder on this machine opened last that is still there: where a
 // terminal on this machine starts from a folder on another.
 std::string App::recent_local_folder() const {

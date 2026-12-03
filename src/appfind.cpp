@@ -5,6 +5,7 @@
 // the text are looked for by the worker in finder.cpp; this is the box, its
 // keys and what choosing something does.
 #include <dirent.h>
+#include <glob.h>
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -171,32 +172,57 @@ std::string in_full(std::string_view typed, const std::string& base) {
     return base + "/" + std::string(typed);
 }
 
-// The machines ~/.ssh/config names (each "Host" that is not a pattern), for
-// "ssh://" typed into the box that opens a file or a folder.
-std::vector<std::string> ssh_hosts() {
-    std::vector<std::string> out;
-    const std::string file = home_dir() + "/.ssh/config";
+// The machines ~/.ssh/config names (each "Host" that is not a pattern), and
+// the files it includes (Include, a pattern of names, those not from / from
+// ~/.ssh; as deep as ssh allows, 16), for "ssh://" typed into the box that
+// opens a file or a folder. (Match names no machine: it is ssh's to apply.)
+void ssh_hosts_in(const std::string& file, int depth, std::vector<std::string>& out) {
     size_t n = 0;
     char* text = static_cast<char*>(SDL_LoadFile(file.c_str(), &n));
-    if (!text) return out;
+    if (!text) return;
     std::string_view all(text, n);
+    const auto word = [](std::string_view& line) {
+        while (!line.empty() && (line.front() == ' ' || line.front() == '\t' || line.front() == '=')) line.remove_prefix(1);
+        size_t k = 0;
+        if (!line.empty() && line.front() == '"') {
+            k = line.find('"', 1);
+            const std::string_view w = line.substr(1, k == std::string_view::npos ? std::string_view::npos : k - 1);
+            line.remove_prefix(k == std::string_view::npos ? line.size() : k + 1);
+            return w;
+        }
+        while (k < line.size() && line[k] != ' ' && line[k] != '\t' && line[k] != '\r' && line[k] != '=') ++k;
+        const std::string_view w = line.substr(0, k);
+        line.remove_prefix(k);
+        return w;
+    };
     while (!all.empty()) {
         const size_t nl = all.find('\n');
         std::string_view line = all.substr(0, nl);
         all = nl == std::string_view::npos ? std::string_view{} : all.substr(nl + 1);
-        while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) line.remove_prefix(1);
-        if (line.size() < 5 || SDL_strncasecmp(line.data(), "host", 4) != 0 || (line[4] != ' ' && line[4] != '\t' && line[4] != '=')) continue;
-        line.remove_prefix(5);
-        while (!line.empty()) {
-            while (!line.empty() && (line.front() == ' ' || line.front() == '\t' || line.front() == '=')) line.remove_prefix(1);
-            size_t k = 0;
-            while (k < line.size() && line[k] != ' ' && line[k] != '\t' && line[k] != '\r') ++k;
-            const std::string_view name = line.substr(0, k);
-            line.remove_prefix(k);
-            if (!name.empty() && name.find_first_of("*?!") == std::string_view::npos && std::ranges::find(out, name) == out.end()) out.emplace_back(name);
+        const std::string_view key = word(line);
+        if (SDL_strncasecmp(std::string(key).c_str(), "include", 8) == 0 && key.size() == 7) {
+            if (depth >= 16) continue;
+            for (std::string_view pat = word(line); !pat.empty(); pat = word(line)) {
+                std::string full(pat);
+                if (full.starts_with("~/")) full = home_dir() + full.substr(1);
+                else if (full[0] != '/') full = home_dir() + "/.ssh/" + full;
+                glob_t g{};
+                if (::glob(full.c_str(), 0, nullptr, &g) == 0)
+                    for (size_t i = 0; i < g.gl_pathc; ++i) ssh_hosts_in(g.gl_pathv[i], depth + 1, out);
+                globfree(&g);
+            }
+            continue;
         }
+        if (key.size() != 4 || SDL_strncasecmp(key.data(), "host", 4) != 0) continue;
+        for (std::string_view name = word(line); !name.empty(); name = word(line))
+            if (name.find_first_of("*?!") == std::string_view::npos && std::ranges::find(out, name) == out.end()) out.emplace_back(name);
     }
     SDL_free(text);
+}
+
+std::vector<std::string> ssh_hosts() {
+    std::vector<std::string> out;
+    ssh_hosts_in(home_dir() + "/.ssh/config", 0, out);
     return out;
 }
 
@@ -1641,8 +1667,27 @@ void App::find_query() {
         f.listed = f.dir;
         f.listing.clear();
         std::vector<RemoteEntry> list;
-        if (f.dir == "ssh://") {  // the machines there are to go to
-            for (std::string& h : ssh_hosts()) f.listing.push_back({std::move(h), true, Find::Entry::kPlain, 0});
+        if (f.dir == "ssh://") {  // the machines there are to go to: those gone to lately first, each with the folders Recent holds there
+            std::vector<std::string> hosts, rest = ssh_hosts();
+            std::vector<std::pair<std::string, std::string>> folders;  // (host, path there), the latest first
+            for (const std::string& r : recent_remote_folders()) {
+                std::string host, there;
+                if (!split_remote(r, &host, &there) || host.starts_with("docker:")) continue;
+                if (std::ranges::find(hosts, host) == hosts.end()) hosts.push_back(host);
+                folders.emplace_back(host, there);
+            }
+            std::erase_if(rest, [&](const std::string& h) { return std::ranges::find(hosts, h) != hosts.end(); });
+            std::sort(rest.begin(), rest.end(), [](const std::string& a, const std::string& b) {
+                const int c = SDL_strcasecmp(a.c_str(), b.c_str());
+                return c != 0 ? c < 0 : a < b;
+            });
+            for (const std::string& h : hosts) {
+                f.listing.push_back({h, true, Find::Entry::kPlain, 0});
+                int n = 0;
+                for (const auto& [fh, there] : folders)
+                    if (fh == h && n++ < 3) f.listing.push_back({h + there, true, Find::Entry::kPlain, 0});
+            }
+            for (std::string& h : rest) f.listing.push_back({std::move(h), true, Find::Entry::kPlain, 0});
         } else if (is_remote(f.dir)) {  // a folder on another machine: listed on a thread, and here when it has been (see find_remote_ready)
             if (remote_listing(f.dir, &list))
                 for (RemoteEntry& e : list) f.listing.push_back({std::move(e.name), e.dir, Find::Entry::kPlain, 0});
@@ -1661,8 +1706,8 @@ void App::find_query() {
             }
             ::closedir(d);
         }
-        // Folders first, then by name, capitals among the small letters.
-        std::sort(f.listing.begin(), f.listing.end(), [](const Find::Entry& a, const Find::Entry& b) {
+        // Folders first, then by name, capitals among the small letters (the machines in their own order).
+        if (f.dir != "ssh://") std::sort(f.listing.begin(), f.listing.end(), [](const Find::Entry& a, const Find::Entry& b) {
             if (a.dir != b.dir) return a.dir;
             const int c = SDL_strcasecmp(a.name.c_str(), b.name.c_str());
             return c != 0 ? c < 0 : a.name < b.name;
