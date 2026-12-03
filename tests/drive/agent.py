@@ -185,6 +185,11 @@ def check(t, what, got, want):
 
 def test_the_agent_outlives_the_connection(t):
     there = There(t)
+    # (Each case's program ends while the connection is down, and nothing then
+    # holds the agent but its idle time: the suite's 4 s would end it before
+    # blit is back when connecting again is slow, the machine busy. Here it
+    # waits as it does for anyone; each case's agent is ended by its pid.)
+    t.env["BLIT_AGENT_IDLE"] = "600"
     try:
         # Cut, and connected again by itself, it is the same agent, and a
         # terminal there is the same shell, with what it wrote meanwhile.
