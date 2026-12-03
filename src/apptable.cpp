@@ -105,6 +105,15 @@ bool App::table_open(const std::string& full, Pane* in, size_t in_at, std::strin
     return true;
 }
 
+void App::table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks) {
+    Doc* d = find_doc(doc);
+    if (!d || !d->table || !tables_) return;
+    std::vector<TableTabs::CellInk> list;
+    list.reserve(inks.size());
+    for (const auto& [row, col, ink] : inks) list.push_back({row, static_cast<u32>(col), static_cast<u32>(ink)});
+    tables_->tabs.cell_inks(*d->table, list);
+}
+
 // The table in front as its text, or the CSV or TSV file in front as a table.
 void App::table_toggle() {
     Doc& d = *pane_->doc;

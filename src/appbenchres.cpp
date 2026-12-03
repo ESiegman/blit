@@ -8,6 +8,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <ctime>
 #include <mutex>
@@ -209,12 +210,20 @@ void App::bench_compare_files(const std::string& base_path, const std::string& n
     const std::vector<BenchChange> changes = bench_compare(base, now);
     std::string csv = "benchmark,base,new,unit,change %,verdict,by\n";
     int faster = 0, slower = 0;
-    for (const BenchChange& c : changes) {
+    // (the change's and the verdict's cells: faster in the added lines' colour, slower in the errors', the same muted)
+    std::vector<std::array<u64, 3>> inks;
+    for (u64 row = 0; row < changes.size(); ++row) {
+        const BenchChange& c = changes[row];
         const bool both = !std::isnan(c.base) && !std::isnan(c.now);
         char change[32] = "";
         if (both) std::snprintf(change, sizeof change, "%+.1f", c.change * 100.0);
         const char* verdict = !both ? "" : c.verdict < 0 ? "faster" : c.verdict > 0 ? "slower" : "same";
         faster += c.verdict < 0, slower += c.verdict > 0;
+        if (both) {
+            const u64 ink = c.verdict < 0 ? kInkAdded : c.verdict > 0 ? kInkDiagnostic : kInkMuted;
+            inks.push_back({row, 4, ink});
+            inks.push_back({row, 5, ink});
+        }
         csv += csv_field(c.name) + "," + num(c.base) + "," + num(c.now) + "," + c.unit + "," + change + "," + verdict + "," + csv_field(c.how) + "\n";
     }
     const std::string dir = cache_dir() + "/bench";
@@ -226,6 +235,7 @@ void App::bench_compare_files(const std::string& base_path, const std::string& n
     std::string title = "Bench: " + base_name + " \xE2\x86\x92 " + now_name + " (" + std::to_string(faster) + " faster, " + std::to_string(slower) + " slower)";
     if (!bpower.empty() && !npower.empty() && bpower != npower) title += " \xC2\xB7 power differs: " + bpower + " \xE2\x86\x92 " + npower;
     pane_->doc->title = title;
+    table_cell_inks(pane_->doc->id, inks);
     dirty_ = true;
 }
 

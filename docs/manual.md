@@ -6066,7 +6066,9 @@ kept ones, the newest first, or a file; a file of blit's bench tool with
 two sides is compared with itself, before against after) and shows each
 benchmark in the table view: its base and new means, the unit, the change
 in percent, and a verdict, faster or slower only beyond the noise, else
-the same. With at least five runs a side it is a Mann-Whitney U test (p
+the same. The change and the verdict are drawn in the theme's colours:
+faster in its colour for added lines, slower in its colour for errors,
+the same muted. With at least five runs a side it is a Mann-Whitney U test (p
 under 0.05, as Google Benchmark's `compare.py`); else a band of twice
 their spread (at least 1%), or 2% where no spread is known; the last
 column says which. The tab's name says how many got faster and slower,

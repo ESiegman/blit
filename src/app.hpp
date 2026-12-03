@@ -1529,6 +1529,8 @@ private:
     struct Tables;  // (tabletabs.hpp: what the tabs show and are asked; Tables lends them the app's services)
     std::vector<TableView*> table_views(bool front) const;  // in their tabs' order (front: those in front of their splits)
     bool table_open(const std::string& full, Pane* in = nullptr, size_t in_at = 0, std::string* bytes = nullptr);  // (in: in that tab's place; bytes: fetched already)
+    // The table tab `doc`'s cells in inks of their own: {source row, column, ink of the palette} each.
+    void table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks);
     bool doc_in_place(Pane* in, size_t in_at, std::shared_ptr<Doc> fresh);  // (apptabs.cpp: a tab that was to show a file's text given to another kind)
     void table_toggle();  // the table in front as its text, or the CSV or TSV file in front as a table
     void table_sync();

@@ -83,6 +83,17 @@ public:
     void mouse_down(TableView& v, const SDL_MouseButtonEvent& b, float px, float py);
     bool mouse_motion(TableView& v, float px, float py);  // (over a plot: whether what it reads out changed)
 
+    // Cells drawn in an ink of their own, one of the theme's palette
+    // (grid.hpp's kInk*: kInkAdded, kInkDiagnostic, kInkMuted), each by its
+    // row in the source and its column, so kept through sorting and
+    // filtering: a comparison's verdicts. (Given again, in place of those before.)
+    struct CellInk {
+        u64 row = 0;
+        u32 col = 0;
+        u32 ink = 0;
+    };
+    void cell_inks(TableView& v, std::span<const CellInk> inks);
+
     bool busy(std::span<TableView* const> all) const;  // a file being read, a worker at work
     // A Compute tab's workloads read again: `shown` compared with `base`
     // (their rows in the database; shown -1: the last; base -1: none).
