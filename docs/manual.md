@@ -1883,6 +1883,21 @@ made); on a Mac, every folder under it.
 - **Hover**: rest the mouse on a name (or press Cmd+I) for its type and
   documentation, above the line or below it; one taller than the room
   on either side is cut short to the room there is, with "…" at its end.
+  In Vim, `K` shows it, and a second `K` on the same place opens what it
+  says in the Docs tab (as does "Show the hover in the Docs tab").
+- **The Docs tab**: documentation in a tab of its own to the right, one
+  for the window: a hover, and **man pages** ("Open a man page…": `printf`,
+  `printf(3)` or `3 printf`), read on the machine the file in front is on
+  (else the working folder's): mandoc's Markdown where mandoc is there
+  (macOS's `man` is mandoc), else `man`'s text, else groff's of the page's
+  file, as on a Linux box with no `man`. Its pages are Markdown made easy
+  to read as text (a paragraph's lines joined, emphasis's marks left out,
+  code as it is); a man page's text has its sections as headings, what is
+  under each as it is set out. It is a read-only tab like any other, so
+  `/`, Visual mode and its yank work there, and `gO` lists its headings
+  (as it does in any Markdown file with no outline of a server's). Its
+  pages are a history: Ctrl-O goes back a page and Ctrl-I forward, each
+  page where it was left; `K` on `name(3)` opens that man page in it.
 - **Signature help** appears after `(` and follows the argument being typed.
 - **Go to definition** with F12 or Cmd+click, and Ctrl+- to come back. A
   definition in another file opens that file.

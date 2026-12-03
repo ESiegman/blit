@@ -1338,7 +1338,8 @@ void App::outline_show(std::vector<LspSymbol> symbols, u64 pick) {
 void App::lsp_outline() {
     Assist& a = *assist_;
     if (!lsp_.ready() || lsp_doc_ != pane_->doc || !lsp_.can_outline()) {
-        // No server that gives one: the definitions the syntax tree has.
+        // No server that gives one: the definitions the syntax tree has (a Markdown file's headings).
+        if (markdown_outline()) return;
         Doc& d = *pane_->doc;
         SyntaxStructure all;
         if (d.syntax.active() && d.syntax.ask_all(d.ed.buf, &all)) {
@@ -2008,6 +2009,17 @@ void App::show_hover(u64 off, bool at_cursor) {
         a.hover_pending = true;
     }
     if (a.hover_open) dirty_ = true;
+}
+
+// A second K on the place the hover is open for: what it says, in the Docs
+// tab. False if it is not open there (K then shows it).
+bool App::hover_to_docs() {
+    Assist& a = *assist_;
+    if (!a.hover_open || !a.hover_at_cursor || a.hover_off != pane_->doc->ed.cursor() || lsp_.hover_markdown().empty()) return false;
+    const std::string word = a.hover_w1 > a.hover_w0 ? pane_->doc->ed.buf.text(a.hover_w0, a.hover_w1 - a.hover_w0) : std::string();
+    lsp_close(kPopHover);
+    docs_from_hover(word);
+    return true;
 }
 
 // Milliseconds until the mouse has rested long enough for a hover, or a

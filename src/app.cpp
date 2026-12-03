@@ -1981,6 +1981,10 @@ void App::handle_event(const SDL_Event& e) {
                 lsp_files_done();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kDocs)) {  // a man page read
+                man_done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kHdl)) {  // another machine's design read
                 hdl_far_done();
                 break;
@@ -2182,6 +2186,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     const bool boxed = find_open_ || panel_has_keyboard();  // the finder box or the side panel has the keyboard: a tab in front does not
     if (!boxed) {
         if (prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
+        if (docs_key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
         if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
         if (schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
         if (image_key(k)) return;  // an image file's (appimage.cpp)
@@ -2642,6 +2647,7 @@ std::vector<std::string> App::busy_now() const {
     add(project_busy(), "project");
     add(prof_busy(), "profile");
     add(hdl_far_busy(), "design there");
+    add(man_busy(), "man page");
     add(probes_busy(), "probes");
     add(flash_busy(), "flash");
     add(firmware_busy(), "firmware");

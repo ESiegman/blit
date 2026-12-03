@@ -585,6 +585,45 @@ def test_colours(t):
     t.check("the servers' colours in a dark appearance: the dark theme's", got(t, "frame;lspwait;frame;lspextras:colours", h), "hints: | colours: call=function#61afef p_size=variable.parameter#dbdedb Widget=type#e5c07b MAX_SIZE=function.macro#61afef")
 
 
+def test_docs_tab(t):
+    # The Docs tab: a second K on the place the hover is open for shows what
+    # it says there, as Markdown made easier to read (emphasis's marks gone,
+    # code as it is); gO its headings; man pages (the stand-ins' mandoc
+    # Markdown, man's text) in it too, Ctrl-O and Ctrl-I between its pages,
+    # K on name(3) the page named.
+    setup(t)
+    P = fresh(t)
+    t.write("proj/k.cpp", "int width;\n")
+    t.write("bin/man", '#!/bin/sh\n# (man -w: the page\'s file; else its text)\nif [ "$1" = -w ]; then shift; [ $# -gt 1 ] && shift; case "$1" in printf|ls) echo "%s/pages/$1.1" ;; *) exit 1 ;; esac; exit 0; fi\nprintf \'LS(1)  General  LS(1)\\n\\nNAME\\n       ls - list\\n\\nSEE ALSO\\n       printf(3)\\n\'\n' % t.dir, 0o755)
+    t.write("bin/mandoc", '#!/bin/sh\ncat >/dev/null\nprintf \'PRINTF(3) - Library Functions Manual\\n\\n# NAME\\n\\n**printf** -\\nformatted\\n*output*\\n\\n# SEE ALSO\\n\\n**ls**(1)\\n\'\n', 0o755)
+    t.write("pages/printf.1", "")
+    t.write("pages/ls.1", "")
+    env = {"PATH": t.path("bin") + ":/usr/bin:/bin"}
+
+    def docs(script, init="vim", **kw):
+        return [l for l in t.once("workdir:%s;buildsettle;frame;lspsettle;%s" % (P, script), P + "/k.cpp", size="1400x800", env=dict(env, BLIT_INIT=t.path(init + ".lua")), **kw) if not l.startswith("blit: ")]
+
+    got = docs("vim:w;vim:K;lspwait;frame;vim:K;frame;tabsdump;vim:ggVG;frame;seldump")
+    t.check("a second K: the hover in the Docs tab", got[-2] if len(got) > 1 else "", "Docs: width")
+    t.check("its Markdown made easier to read: code as it is, emphasis's marks gone", got[-1] if got else "", "[```cpp / int width / ``` / --- / About width: see [the docs](http://example.com).]")
+    got = docs("command:Open a man page\u2026;text:printf(3);key:Return;settle;frame;tabsdump;vim:ggVG;frame;seldump")
+    t.check("a man page: mandoc's Markdown, a paragraph's lines joined", got[-1] if got else "", "[PRINTF(3) - Library Functions Manual /  / # NAME /  / printf - formatted output /  / # SEE ALSO /  / ls(1)]")
+    t.check("its tab", got[-2] if len(got) > 1 else "", "Docs: printf(3)")
+    got = docs("command:Open a man page\u2026;text:printf(3);key:Return;settle;frame;vim:G;vim:K;settle;frame;tabsdump;key:ctrl+o;frame;tabsdump;key:ctrl+i;frame;tabsdump;key:ctrl+i;frame;tabsdump")
+    t.check("K on ls(1) there: that page; Ctrl-O back, Ctrl-I forward (at the last, stays)", got[-4:], ["Docs: ls(1)", "Docs: printf(3)", "Docs: ls(1)", "Docs: ls(1)"])
+    got = docs("command:Open a man page\u2026;text:printf(3);key:Return;settle;frame;vim:gO;frame;finddump")
+    t.check("gO: its headings", got[-1] if got else "", "pick [] 2 : >NAME SEE ALSO")
+    env["PATH"] = t.path("bin") + ":/usr/bin:/bin"
+    # (from the machine the file in front is on: the stand-ins there too, through tests/fake-ssh.sh)
+    t.write("home/.keep", "")
+    got = [l for l in t.once("frame;remotewait;frame;command:Open a man page\u2026;text:printf(3);key:Return;settle;frame;tabsdump", "ssh://box" + P + "/k.cpp", size="1400x800",
+                             env=dict(env, BLIT_INIT=t.path("vim.lua"), BLIT_SSH=os.path.join(t.here, "fake-ssh.sh"), BLIT_FAKE_HOME=t.path("home")))]
+    t.check("a file on another machine: the page there", got[-1] if got else "", "Docs: printf(3)")
+    t.write("bin/mandoc", "#!/bin/sh\ncat >/dev/null\n", 0o755)  # (a mandoc that makes nothing of it: man's text then)
+    got = docs("command:Open a man page\u2026;text:ls;key:Return;settle;frame;vim:ggVG;frame;seldump")
+    t.check("no mandoc: man's text, its sections headings, what is under each as it is set out", got[-1] if got else "", "[# LS(1) General LS(1) /  / ## NAME /  / ``` / ls - list / ``` /  / ## SEE ALSO /  / ``` / printf(3) / ```]")
+
+
 def test_a_tall_hover(t):
     # The hover is no taller than the room on the roomier side of its line: in
     # a short window the test server's thirty rows about "tall" are cut short

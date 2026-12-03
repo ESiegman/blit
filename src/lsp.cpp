@@ -1483,17 +1483,23 @@ struct Lsp::Conn::Worker {
         m.kind = kInHover;
         m.id = id;
         const Value contents = result["contents"];
+        // (and as Markdown, whole, for the Docs tab: m.text)
         auto one = [&](Value v) {
+            if (!m.text.empty()) m.text += "\n\n---\n\n";
             if (v.is_string()) {
                 markdown_lines(v.str(), true, &m.lines);
+                m.text += v.str();
             } else if (v.is_object()) {
                 if (v["kind"].exists()) {
                     markdown_lines(v["value"].str(), v["kind"].str() == "markdown", &m.lines);
+                    if (v["kind"].str() == "markdown") m.text += v["value"].str();
+                    else m.text += "```\n" + std::string(v["value"].str()) + "\n```";
                 } else {  // {language, value}: code
                     std::vector<InfoLine> code;
                     markdown_lines(v["value"].str(), false, &code);
                     for (InfoLine& l : code) l.kind = InfoLine::kCode;
                     m.lines.insert(m.lines.end(), code.begin(), code.end());
+                    m.text += "```" + std::string(v["language"].str()) + "\n" + std::string(v["value"].str()) + "\n```";
                 }
             }
         };
@@ -2634,6 +2640,7 @@ void Lsp::drop_document(Document* d, bool tell) {
         items_.clear();
         ++items_serial_;
         hover_lines_.clear();
+        hover_markdown_.clear();
         sig_ = SignatureInfo{};
         def_ = LspLocation{};
     }
@@ -2874,6 +2881,7 @@ void Lsp::follow(u64 key) {
     items_.clear();
     ++items_serial_;
     hover_lines_.clear();
+    hover_markdown_.clear();
     sig_ = SignatureInfo{};
     def_ = LspLocation{};
     front_ = d;
@@ -4139,6 +4147,7 @@ u32 Lsp::poll() {
                 if (m.id != hover_id_ || !front_asked) break;
                 hover_id_ = 0;
                 hover_lines_ = std::move(m.lines);
+                hover_markdown_ = std::move(m.text);
                 news |= kHover;
                 break;
             case kInSignature:

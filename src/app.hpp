@@ -222,6 +222,7 @@ struct Doc {
     std::shared_ptr<ProfView> prof;  // a profile's tab: drawn over the text area (appprofile.cpp)
     std::shared_ptr<TermView> term;  // a terminal's tab: drawn over it too (appterm.cpp)
     std::shared_ptr<MdView> md;      // a Markdown preview's tab: drawn over it too (appmarkdown.cpp)
+    std::shared_ptr<struct DocsTab> docs;  // the Docs tab's: its pages (appdocs.cpp)
     std::shared_ptr<AsmTab> asmv;    // a file's assembly's tab (appasm.cpp)
     std::shared_ptr<NotebookTab> nb;  // a notebook's: what it was, its outputs (appnotebook.cpp)
     std::shared_ptr<SettingsView> settings;  // the settings screen's: its settings, a line each (appsettings.cpp)
@@ -785,6 +786,21 @@ private:
     void lens_run(size_t i);  // the notes' i-th piece, as clicked (tests: lensclick:I)
     bool client_command(const std::string& command, u32 server);  // slang.quickPick and the like, carried out here
     void lsp_run_command();
+    // The Docs tab (appdocs.cpp): hover and man pages, a history of pages.
+    Doc* docs_tab(bool make);
+    void docs_show(Doc& d);
+    void docs_open(const std::string& title, std::string markdown);
+    bool docs_key(const SDL_KeyboardEvent& k);
+    void docs_from_hover(const std::string& word);
+    bool docs_k();
+    bool hover_to_docs();
+    void man_open(const std::string& spec);
+    void man_done();  // (Wake::kDocs)
+    bool man_busy() const;
+    bool markdown_outline();
+    struct ManJob;
+    std::vector<std::shared_ptr<ManJob>> man_jobs_;
+    std::string man_host_;  // (where the Docs tab's last man page came from)
     bool lsp_ask_command(const std::string& name, const std::string& args, std::function<void(const std::string& result, bool failed)> then);
     void command_answer(const std::string& name, const std::string& result, bool failed, bool utf16);  // (utf16: the columns of the places it names)
     std::string lens_dump();

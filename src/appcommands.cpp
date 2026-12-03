@@ -334,6 +334,12 @@ void App::commands_create() {
     own("Show the design hierarchy", {}, [this] { hdl_hierarchy(); });
     own("Add the signal at the cursor to the waves", {}, [this] { hdl_wave_add_here(); });
     own("Show the drivers and loads of the signal at the cursor", {}, [this] { hdl_drivers_here(); });
+    own("Open a man page\xE2\x80\xA6", {}, [this] {
+        find_choose(kFindInput, "Man page", {}, [this](const std::string& name) { man_open(name); });
+    });
+    own("Show the hover in the Docs tab", {}, [this] {
+        if (!hover_to_docs()) notify("No hover open at the cursor", 1);
+    });
     own("Run a language server command\xE2\x80\xA6", {}, [this] { lsp_run_command(); });
     own("Go to the next problem", {key(SDLK_F8)}, [this] { problem_step(1); });
     own("Go to the previous problem", {key(SDLK_F8, kS)}, [this] { problem_step(-1); });

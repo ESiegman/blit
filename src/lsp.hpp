@@ -485,6 +485,7 @@ public:
     bool completions_incomplete() const { return items_incomplete_; }
     u64 completion_offset() const { return complete_at_; }  // where the question was asked
     const std::vector<InfoLine>& hover_lines() const { return hover_lines_; }
+    const std::string& hover_markdown() const { return hover_markdown_; }  // (the same, as the server wrote it: Markdown)
     u64 hover_offset() const { return hover_at_; }
     const SignatureInfo& signature_info() const { return sig_; }
     const LspLocation& definition_target() const { return def_; }
@@ -631,6 +632,7 @@ private:
     u64 complete_at_ = 0, hover_at_ = 0;
     u64 complete_first_edit_ = ~0ull;  // the earliest place the text changed since completion was asked for
     std::vector<InfoLine> hover_lines_;
+    std::string hover_markdown_;
     SignatureInfo sig_;
     LspLocation def_;
     LspLink link_;
