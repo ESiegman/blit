@@ -143,6 +143,18 @@ void App::table_query(const std::string& db, const std::string& sql) {
     dirty_ = true;
 }
 
+// Rows made here (a JSON array's: appjson.cpp) in a table tab of their own, beside the one in front.
+void App::table_show_source(const std::string& title, std::unique_ptr<TableSource> src) {
+    if (!tables_) tables_ = std::make_shared<Tables>(*this);
+    Doc* d = add_doc(pane_->tab + 1);
+    d->title = title;
+    d->read_only = true;
+    d->table = tables_->tabs.open_source(title, std::move(src), d->id);
+    tab_show(pane_->tab + 1);
+    pick_theme();
+    dirty_ = true;
+}
+
 // The table in front as its text, or the CSV or TSV file in front as a table.
 void App::table_toggle() {
     Doc& d = *pane_->doc;

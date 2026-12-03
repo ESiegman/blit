@@ -1,0 +1,519 @@
+// JSON as a tree (docs/research/blit/native-general.md 6.6): "Show as a tree"
+// (or the preview key, Cmd+Shift+V) on a JSON file opens a tab of its
+// values, a line each, read from the file's text on a worker (values are
+// read only as they are shown: a node's line is made when its parent is
+// open). Keys in that tab:
+//
+//   Enter, za     open or close the object or array on the line
+//   zo zc         open, close
+//   zR zM         open all (to a limit), close all
+//   yp            copy the line's path ($.modules.top.cells[3])
+//   f             a filter: a jq expression where jq is installed (on the
+//                 file's machine), else blit's own paths (.a.b[3], .a[].name,
+//                 .[]); F, the whole file again
+//   t             an array of objects as a table (the table view)
+//
+// The status bar's place for the line and column says the line's path.
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <mutex>
+#include <set>
+#include <thread>
+
+#include "app.hpp"
+#include "datafile.hpp"
+#include "engine.hpp"
+#include "fsio.hpp"
+#include "json.hpp"
+#include "remote.hpp"
+#include "sql.hpp"
+#include "wake.hpp"
+
+namespace blit {
+
+namespace {
+
+constexpr size_t kChildrenShown = 5000;  // (an open array's or object's lines, at most)
+constexpr size_t kOpenAllMost = 20000;   // (zR: lines made, at most)
+
+bool ident(std::string_view k) {
+    if (k.empty() || std::isdigit(static_cast<unsigned char>(k[0]))) return false;
+    return std::ranges::all_of(k, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; });
+}
+
+std::string member_path(const std::string& parent, std::string_view key) {
+    if (ident(key)) return parent + "." + std::string(key);
+    std::string q;
+    json::quote(q, key);
+    return parent + "[" + q + "]";
+}
+
+std::string short_value(json::Value v) {
+    switch (v.type()) {
+        case json::Type::Null: return "null";
+        case json::Type::Bool: return v.boolean() ? "true" : "false";
+        case json::Type::Number: {
+            std::string s;
+            json::dump(s, v);
+            return s;
+        }
+        case json::Type::String: {
+            std::string q;
+            std::string_view s = v.str();
+            const bool cut = s.size() > 300;
+            json::quote(q, cut ? s.substr(0, 300) : s);
+            if (cut) q.insert(q.size() - 1, "\xE2\x80\xA6");
+            return q;
+        }
+        case json::Type::Object: return "{\xE2\x80\xA6} " + std::to_string(v.size()) + (v.size() == 1 ? " key" : " keys");
+        case json::Type::Array: return "[\xE2\x80\xA6] " + std::to_string(v.size()) + (v.size() == 1 ? " item" : " items");
+        default: return "?";
+    }
+}
+
+bool container(json::Value v) { return v.is_object() || v.is_array(); }
+
+// blit's own filter: `.`, `.a.b`, `.a[3]`, `.a[]`, `.a[].name`, `.["a b"]`,
+// `.[]` (a leading $ allowed): the values it reaches.
+bool path_filter(json::Value root, std::string_view e, std::vector<json::Value>* out, std::string* why) {
+    std::vector<json::Value> now{root};
+    size_t i = 0;
+    while (i < e.size() && e[i] == ' ') ++i;
+    if (i < e.size() && e[i] == '$') ++i;
+    while (i < e.size()) {
+        const char c = e[i];
+        if (c == ' ') {
+            ++i;
+            continue;
+        }
+        std::vector<json::Value> next;
+        if (c == '.' && i + 1 < e.size() && e[i + 1] != '[' && e[i + 1] != '.') {
+            size_t j = i + 1;
+            while (j < e.size() && (std::isalnum(static_cast<unsigned char>(e[j])) || e[j] == '_' || e[j] == '-')) ++j;
+            if (j == i + 1) return *why = "a name was expected after . at " + std::to_string(i + 1), false;
+            const std::string_view key = e.substr(i + 1, j - i - 1);
+            for (const json::Value v : now)
+                if (json::Value m = v[key]; m.exists()) next.push_back(m);
+            i = j;
+        } else if (c == '.') {
+            ++i;  // (. before [ or alone)
+            continue;
+        } else if (c == '[') {
+            const size_t close = e.find(']', i);
+            if (close == std::string_view::npos) return *why = "a [ that is not closed", false;
+            std::string_view in = e.substr(i + 1, close - i - 1);
+            if (in.empty()) {  // (every item, or every member's value)
+                for (const json::Value v : now)
+                    if (container(v))
+                        for (const json::Value m : v) next.push_back(m);
+            } else if (in.front() == '"') {
+                json::Doc k;
+                if (!k.parse(std::string(in)) || !k.root().is_string()) return *why = "a quoted name was expected in []", false;
+                for (const json::Value v : now)
+                    if (json::Value m = v[k.root().str()]; m.exists()) next.push_back(m);
+            } else {
+                char* end = nullptr;
+                const std::string n(in);
+                const long k = std::strtol(n.c_str(), &end, 10);
+                if (!end || *end) return *why = "a number or a quoted name was expected in [" + n + "]", false;
+                for (const json::Value v : now)
+                    if (v.is_array()) {
+                        const long at = k < 0 ? static_cast<long>(v.size()) + k : k;
+                        if (at >= 0 && static_cast<size_t>(at) < v.size()) next.push_back(v.at(static_cast<size_t>(at)));
+                    }
+            }
+            i = close + 1;
+        } else {
+            return *why = "not one of blit's paths (.a.b[3], .a[].name; jq is not installed)", false;
+        }
+        now = std::move(next);
+    }
+    *out = std::move(now);
+    return true;
+}
+
+}  // namespace
+
+struct JsonTab {
+    std::string path, name;
+    std::string filter, engine;  // (a filter's expression, and what ran it: "jq", "blit"; "": the whole file)
+    u64 results = 0;
+    std::shared_ptr<json::Doc> whole, doc;  // (the file's, and what is shown: the filter's answer, or the file's)
+    std::set<std::string> open;
+    struct Row {
+        std::string path;
+        json::Value v;
+        bool more = false;  // ("… N more": an open container's lines past the limit)
+    };
+    std::vector<Row> rows;
+    bool z = false, y = false;
+};
+
+struct App::JsonUi {
+    struct Done {
+        u64 doc = 0;  // (the tab's: 0 for a file's first read)
+        std::string path, name, filter, engine, why;
+        std::shared_ptr<json::Doc> doc_read;
+        u64 results = 0;
+    };
+    std::mutex mu;
+    std::vector<Done> done;
+    std::vector<std::jthread> workers;
+    u32 working = 0;
+    std::unordered_map<std::string, u64> tabs;  // (each file's tab)
+};
+
+namespace {
+
+void render(JsonTab& t, std::string* text, std::vector<u32>* off, std::vector<u8>* style) {
+    t.rows.clear();
+    auto put = [&](u32 depth, std::string_view key, json::Value v, const std::string& path, bool more, u64 more_n) {
+        std::string line(depth * 2, ' ');
+        off->push_back(static_cast<u32>(text->size()));
+        style->push_back(4);
+        if (more) {
+            line += "  \xE2\x80\xA6 " + std::to_string(more_n) + " more (f, a filter, to reach them)";
+            *text += line + "\n";
+            t.rows.push_back({path, v, true});
+            return;
+        }
+        const bool c = container(v);
+        line += c ? (t.open.contains(path) ? "\xE2\x96\xBE " : "\xE2\x96\xB8 ") : "  ";
+        *text += line;
+        off->push_back(static_cast<u32>(text->size()));
+        style->push_back(3);
+        *text += std::string(key) + ": ";
+        off->push_back(static_cast<u32>(text->size()));
+        style->push_back(c ? 4 : 0);
+        *text += short_value(v) + "\n";
+        t.rows.push_back({path, v, false});
+    };
+    size_t made = 0;
+    auto walk = [&](auto&& self, json::Value v, const std::string& path, u32 depth) -> void {
+        if (!container(v) || !t.open.contains(path)) return;
+        size_t i = 0;
+        for (const json::Value m : v) {
+            if (i == kChildrenShown || made > kOpenAllMost * 4) {
+                put(depth, {}, v, path, true, v.size() - i);
+                return;
+            }
+            const std::string p = v.is_array() ? path + "[" + std::to_string(i) + "]" : member_path(path, m.key());
+            put(depth, v.is_array() ? "[" + std::to_string(i) + "]" : std::string(m.key()), m, p, false, 0);
+            ++made;
+            self(self, m, p, depth + 1);
+            ++i;
+        }
+    };
+    const json::Value root = t.doc->root();
+    const std::string head = t.filter.empty() ? t.name : t.filter + "  \xC2\xB7 " + std::to_string(t.results) + (t.results == 1 ? " result" : " results") + " (" + t.engine + ")";
+    put(0, head, root, "$", false, 0);
+    walk(walk, root, "$", 1);
+}
+
+}  // namespace
+
+std::shared_ptr<App::JsonUi>& App::json_ui() {
+    if (!json_ui_) json_ui_ = std::make_shared<JsonUi>();
+    return json_ui_;
+}
+
+bool App::json_busy() const { return json_ui_ && json_ui_->working; }
+
+// "Show as a tree": the JSON file in front (its text as it is now).
+void App::json_tree_open() {
+    Doc* d = pane_->doc;
+    if (!d || d->term || d->table || d->image || d->pdf || d->jtree) return notify(d && d->jtree ? "Already a JSON tree" : "No JSON file in front", d && d->jtree ? 0 : 1);
+    const std::string path = d->ed.path;
+    if (!path.ends_with(".json") && !path.ends_with(".geojson") && !path.ends_with(".ipynb") && file_language() != "json") return notify("Not a JSON file", 1);
+    std::string text = d->ed.buf.text(0, d->ed.buf.size());
+    const std::string name = path.empty() ? std::string("untitled") : path.substr(path.find_last_of('/') + 1);
+    std::shared_ptr<JsonUi> ui = json_ui();
+    ++ui->working;
+    notify("Reading " + name + "\xE2\x80\xA6");
+    ui->workers.emplace_back([ui, path, name, text = std::move(text)](std::stop_token) mutable {
+        JsonUi::Done done;
+        done.path = path, done.name = name;
+        auto doc = std::make_shared<json::Doc>();
+        if (doc->parse(std::move(text))) done.doc_read = std::move(doc);
+        else done.why = name + " is not JSON (or not all of it)";
+        std::lock_guard lock(ui->mu);
+        ui->done.push_back(std::move(done));
+        post_wake(Wake::kWorkbench);
+    });
+}
+
+void App::json_done() {
+    if (!json_ui_) return;
+    JsonUi& ui = *json_ui_;
+    std::vector<JsonUi::Done> done;
+    {
+        std::lock_guard lock(ui.mu);
+        done.swap(ui.done);
+    }
+    for (JsonUi::Done& x : done) {
+        ui.working = ui.working ? ui.working - 1 : 0;
+        if (x.doc == 0) unnotify("Reading " + x.name + "\xE2\x80\xA6");
+        if (!x.why.empty()) {
+            notify(x.why, 1);
+            continue;
+        }
+        if (x.doc) {  // (a filter's answer for a tab that is open)
+            Doc* d = find_doc(x.doc);
+            if (!d || !d->jtree) continue;
+            JsonTab& t = *d->jtree;
+            t.doc = std::move(x.doc_read), t.filter = x.filter, t.engine = x.engine, t.results = x.results;
+            t.open = {"$"};
+            json_fill(*d, "$");
+            continue;
+        }
+        auto t = std::make_shared<JsonTab>();
+        t->path = x.path, t->name = x.name;
+        t->whole = t->doc = std::move(x.doc_read);
+        t->open = {"$"};
+        u64& id = ui.tabs[x.path.empty() ? x.name : x.path];
+        Doc* d = debug_tab(id, ("JSON: " + x.name).c_str());
+        d->jtree = t;
+        json_fill(*d, "$");
+    }
+    std::erase_if(ui.workers, [](std::jthread& th) { return !th.joinable(); });
+}
+
+// The tab's lines made again from what is open, the cursor on `keep`'s line
+// (a path; else as near it as there is: its nearest parent shown).
+void App::json_fill(Doc& d, const std::string& keep) {
+    JsonTab& t = *d.jtree;
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    render(t, &text, &off, &style);
+    i64 at = 0;
+    for (std::string p = keep; !p.empty();) {
+        const auto it = std::ranges::find_if(t.rows, [&](const JsonTab::Row& r) { return !r.more && r.path == p; });
+        if (it != t.rows.end()) {
+            at = it - t.rows.begin();
+            break;
+        }
+        const size_t cut = std::max(p.rfind('.'), p.rfind('['));
+        if (cut == std::string::npos || cut == 0) break;
+        p.resize(cut);
+    }
+    debug_tab_fill(d, std::move(text), std::move(off), std::move(style), at, 0);
+}
+
+// The path of the line the cursor is on (the status bar's).
+std::string App::json_at(const Doc& d) const {
+    const JsonTab& t = *d.jtree;
+    const u64 line = d.ed.buf.line_of(d.ed.cursor());
+    if (line >= t.rows.size()) return {};
+    return t.rows[line].path;
+}
+
+bool App::json_key(const SDL_KeyboardEvent& k) {
+    Doc* d = pane_->doc;
+    if (!d || !d->jtree || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
+    JsonTab& t = *d->jtree;
+    const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0;
+    const u64 line = d->ed.buf.line_of(d->ed.cursor());
+    const JsonTab::Row* row = line < t.rows.size() ? &t.rows[line] : nullptr;
+    auto took = [&] {
+        term_drop_text_ = true;
+        dirty_ = true;
+        return true;
+    };
+    auto toggle = [&](int how) {  // (1 open, 0 close, -1 the other way)
+        if (!row || row->more) return;
+        std::string p = row->path;
+        if (!container(row->v) || (how != 1 && !t.open.contains(p))) {
+            // (a value, or a closed container closed: its parent closed)
+            if (how == 1) return;
+            const size_t cut = std::max(p.rfind('.'), p.rfind('['));
+            if (cut == std::string::npos || cut == 0) return;
+            p.resize(cut);
+            if (p == "$") return;
+        }
+        const bool now = t.open.contains(p);
+        const bool want = how < 0 ? !now : how == 1;
+        if (want) t.open.insert(p);
+        else
+            for (auto it = t.open.begin(); it != t.open.end();) {  // (what is under it closes too)
+                const bool under = *it == p || (it->size() > p.size() && it->starts_with(p) && ((*it)[p.size()] == '.' || (*it)[p.size()] == '['));
+                it = under ? t.open.erase(it) : std::next(it);
+            }
+        json_fill(*d, p);
+    };
+    if (t.z) {
+        t.z = false;
+        if (shift && k.key == SDLK_R) {  // zR: open all (to a limit)
+            size_t n = 0;
+            auto all = [&](auto&& self, json::Value v, const std::string& p) -> void {
+                if (!container(v) || n > kOpenAllMost) return;
+                t.open.insert(p);
+                size_t i = 0;
+                for (const json::Value m : v) {
+                    if (i++ >= kChildrenShown) break;
+                    ++n;
+                    self(self, m, v.is_array() ? p + "[" + std::to_string(i - 1) + "]" : member_path(p, m.key()));
+                }
+            };
+            all(all, t.doc->root(), "$");
+            json_fill(*d, row ? row->path : "$");
+            if (n > kOpenAllMost) notify("Opened as far as " + std::to_string(kOpenAllMost) + " values");
+        } else if (shift && k.key == SDLK_M) {  // zM: all closed
+            t.open = {"$"};
+            json_fill(*d, row ? row->path : "$");
+        } else if (!shift && k.key == SDLK_A) {
+            toggle(-1);
+        } else if (!shift && k.key == SDLK_O) {
+            toggle(1);
+        } else if (!shift && k.key == SDLK_C) {
+            toggle(0);
+        }
+        return took();
+    }
+    if (t.y) {  // yp: the line's path; yy: its value, as JSON
+        t.y = false;
+        if (!shift && (k.key == SDLK_P || k.key == SDLK_Y) && row && !row->more) {
+            std::string s = row->path;
+            if (k.key == SDLK_Y) s.clear(), json::dump(s, row->v);
+            if (win_) SDL_SetClipboardText(s.c_str());
+            json_clip_ = s;
+            notify(k.key == SDLK_P ? "Copied " + s : std::string("Copied the value"));
+        }
+        return took();
+    }
+    if (!shift && k.key == SDLK_Z) return t.z = true, took();
+    if (!shift && k.key == SDLK_Y) return t.y = true, took();
+    if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift) return toggle(-1), took();
+    if (!shift && k.key == SDLK_F) {
+        const u64 id = d->id;
+        std::string jq;
+        const bool known = Engine::which_known(json_host(t.path), "jq", &jq);
+        find_choose(kFindInput, "Filter (" + std::string(known && !jq.empty() ? "a jq expression" : "jq, or .a.b[3], .a[].name") + ")", t.filter,
+                    [this, id](const std::string& e) { json_filter(id, e); });
+        return took();
+    }
+    if (shift && k.key == SDLK_F) {
+        if (t.filter.empty()) return notify("No filter"), took();
+        t.doc = t.whole, t.filter.clear(), t.engine.clear(), t.results = 0;
+        t.open = {"$"};
+        json_fill(*d, "$");
+        return took();
+    }
+    if (!shift && k.key == SDLK_T && row) {
+        json_table(*d, row->v, row->path);
+        return took();
+    }
+    return false;
+}
+
+std::string App::json_host(const std::string& path) {
+    std::string host, there;
+    if (is_remote(path) && split_remote(path, &host, &there)) return host;
+    return {};
+}
+
+// A filter on a tab's file: jq where it is installed (on the file's
+// machine: the file's text given it), else blit's own paths.
+void App::json_filter(u64 doc, const std::string& expr) {
+    Doc* d = find_doc(doc);
+    if (!d || !d->jtree) return;
+    JsonTab& t = *d->jtree;
+    if (expr.find_first_not_of(' ') == std::string::npos) return;
+    std::shared_ptr<JsonUi> ui = json_ui();
+    const std::string host = json_host(t.path);
+    std::shared_ptr<json::Doc> whole = t.whole;
+    // (the whole file's text, as jq's input: written back from what was read)
+    ++ui->working;
+    ui->workers.emplace_back([ui, doc, host, whole, expr](std::stop_token stop) {
+        JsonUi::Done done;
+        done.doc = doc, done.filter = expr;
+        std::vector<std::string> results;
+        if (!Engine::which(host, "jq").empty()) {
+            std::string input, out, err, why;
+            json::dump(input, whole->root());
+            int code = 0;
+            done.engine = "jq";
+            if (!engine_capture(host, {"jq", "-c", expr}, input, 60'000, stop, &out, &err, &code, &why)) done.why = "jq: " + why;
+            else if (code != 0) done.why = "jq: " + err.substr(0, err.find('\n'));
+            else
+                for (size_t at = 0; at < out.size();) {
+                    size_t nl = out.find('\n', at);
+                    if (nl == std::string::npos) nl = out.size();
+                    if (nl > at) results.push_back(out.substr(at, nl - at));
+                    at = nl + 1;
+                }
+        } else {
+            std::vector<json::Value> got;
+            done.engine = "blit";
+            if (!path_filter(whole->root(), expr, &got, &done.why)) done.why = "Filter: " + done.why;
+            for (const json::Value v : got) {
+                std::string s;
+                json::dump(s, v);
+                results.push_back(std::move(s));
+            }
+        }
+        if (done.why.empty()) {
+            std::string text;
+            if (results.size() == 1) text = results.front();
+            else {
+                text = "[";
+                for (size_t i = 0; i < results.size(); ++i) text += (i ? "," : "") + results[i];
+                text += "]";
+            }
+            done.results = results.size();
+            auto r = std::make_shared<json::Doc>();
+            if (r->parse(std::move(text))) done.doc_read = std::move(r);
+            else done.why = "The filter's answer is not JSON";
+        }
+        std::lock_guard lock(ui->mu);
+        ui->done.push_back(std::move(done));
+        post_wake(Wake::kWorkbench);
+    });
+}
+
+// t: an array (of objects: their keys the columns; of values: one column)
+// as a table, in a tab of its own.
+void App::json_table(Doc& d, json::Value v, const std::string& path) {
+    if (!v.is_array() && !v.is_object()) return notify("Not an array: no table");
+    std::vector<std::string> names;
+    std::unordered_map<std::string, size_t> col;
+    bool objects = false;
+    size_t looked = 0;
+    for (const json::Value m : v) {
+        if (looked++ > 1000) break;
+        if (!m.is_object()) continue;
+        objects = true;
+        for (const json::Value f : m)
+            if (col.emplace(std::string(f.key()), names.size()).second) names.emplace_back(f.key());
+    }
+    const bool members = v.is_object() && !objects;
+    if (!objects) names = members ? std::vector<std::string>{"key", "value"} : std::vector<std::string>{"value"};
+    auto t = std::make_unique<SqlTable>(names, "json");
+    auto text = [](json::Value x) {
+        if (!x.exists() || x.type() == json::Type::Null) return std::string();
+        if (x.is_string()) return std::string(x.str());
+        std::string s;
+        json::dump(s, x);
+        return s;
+    };
+    std::vector<std::string> cells(names.size());
+    for (const json::Value m : v) {
+        std::ranges::fill(cells, std::string());
+        if (objects && m.is_object()) {
+            for (const json::Value f : m)
+                if (const auto it = col.find(std::string(f.key())); it != col.end()) cells[it->second] = text(f);
+        } else if (members) {
+            cells[0] = std::string(m.key()), cells[1] = text(m);
+        } else if (!objects) {
+            cells[0] = text(m);
+        } else {
+            continue;
+        }
+        t->add(cells);
+    }
+    t->done();
+    table_show_source(d.jtree->name + " " + path, std::move(t));
+}
+
+}  // namespace blit

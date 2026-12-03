@@ -179,3 +179,41 @@ def test_query_buffer_statements(t):
     w = t.write("w.sql", "-- blit: query %s\ndelete from people;\n" % p)
     got = run(t, "key:Down;%s;tablewait;frame;tabledump" % ENTER, w)
     t.check("nothing written", got.split(" | ")[-1], "only what reads")
+
+
+JSON = '{"name": "blit", "modules": {"top": {"cells": [1, 2, {"a": true}]}, "x y": null}, "list": [{"id": 1, "n": "a"}, {"id": 2, "n": "b", "extra": 3.5}]}\n'
+
+
+def tree(got):
+    return [re.sub(r" \((jq|blit)\)", " (ENGINE)", l) for l in got.split(" ;; ")]
+
+
+def test_json_tree(t):
+    t.init(INIT)
+    p = t.write("j.json", JSON)
+    got = run(t, "command:Show as a tree;settle;resultsdump;key:Down;key:Down;key:Return;resultsdump;key:Down;key:z;key:o;key:Down;key:y;key:p;jsondump;resultsdump", p)
+    t.check("a JSON file as a tree: its first level, Enter opens, zo, the line's path (yp)", tree(got),
+            ['JSON: j.json: >▾ j.json: {…} 3 keys|    name: "blit"|  ▸ modules: {…} 2 keys|  ▸ list: […] 2 items',
+             'JSON: j.json:  ▾ j.json: {…} 3 keys|    name: "blit"|>  ▾ modules: {…} 2 keys|    ▸ top: {…} 1 key|      x y: null|  ▸ list: […] 2 items',
+             'copied: $.modules.top.cells | at: $.modules.top.cells',
+             'JSON: j.json:  ▾ j.json: {…} 3 keys|    name: "blit"|  ▾ modules: {…} 2 keys|    ▾ top: {…} 1 key|>      ▸ cells: […] 3 items|      x y: null|  ▸ list: […] 2 items'])
+    got = run(t, "command:Show as a tree;settle;key:z;key:shift+R;resultsdump;key:z;key:shift+M;resultsdump", p)
+    t.check("zR opens all, zM closes all", tree(got),
+            ['JSON: j.json: >▾ j.json: {…} 3 keys|    name: "blit"|  ▾ modules: {…} 2 keys|    ▾ top: {…} 1 key|      ▾ cells: […] 3 items|          [0]: 1|          [1]: 2|'
+             '        ▾ [2]: {…} 1 key|            a: true|      x y: null|  ▾ list: […] 2 items|    ▾ [0]: {…} 2 keys|        id: 1|        n: "a"|    ▾ [1]: {…} 3 keys|        id: 2|        n: "b"|        extra: 3.5',
+             'JSON: j.json: >▾ j.json: {…} 3 keys|    name: "blit"|  ▸ modules: {…} 2 keys|  ▸ list: […] 2 items'])
+
+
+def test_json_filter_and_table(t):
+    t.init(INIT)
+    p = t.write("j.json", JSON)
+    got = run(t, "command:Show as a tree;settle;key:f;text:.list[].n;key:Return;settle;resultsdump;key:shift+F;resultsdump;key:f;text:.modules[\"x y\"];key:Return;settle;resultsdump", p)
+    t.check("f: a filter (jq where it is installed, else blit's paths); F the whole file again", tree(got),
+            ['JSON: j.json: >▾ .list[].n  · 2 results (ENGINE): […] 2 items|    [0]: "a"|    [1]: "b"',
+             'JSON: j.json: >▾ j.json: {…} 3 keys|    name: "blit"|  ▸ modules: {…} 2 keys|  ▸ list: […] 2 items',
+             'JSON: j.json: >  .modules["x y"]  · 1 result (ENGINE): null'])
+    got = run(t, "command:Show as a tree;settle;key:Down;key:Down;key:Down;key:t;tablewait;frame;tabledump", p)
+    t.check("t: an array of objects as a table, their keys its columns", got, "j.json $.list 2 rows 3 cols json | cursor 1,1 | cols id# nT extra. | rows 1:1,a, 2:2,b,3.5")
+    bad = t.write("bad.json", '{"a": [1, 2\n')
+    got = run(t, "command:Show as a tree;settle;messagewait:not JSON", bad)
+    t.check("a file that is not JSON: said", "bad.json is not JSON" in got, True)

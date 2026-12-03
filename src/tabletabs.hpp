@@ -23,6 +23,7 @@
 namespace blit {
 
 class Renderer;
+class TableSource;
 struct ComputeModel;
 struct FrameDesc;
 struct TableView;
@@ -68,6 +69,8 @@ public:
     // the column, or a block's columns, under the rows (chart.hpp), drawn on
     // a thread of its own.
     std::shared_ptr<TableView> open(const std::string& full, u64 doc, std::string* bytes = nullptr);
+    // A view of rows made elsewhere (a JSON array's, a listing's), named `name`.
+    std::shared_ptr<TableView> open_source(const std::string& name, std::unique_ptr<TableSource> src, u64 doc);
     // What the workers have done: a file read, rows sorted, filtered, found, counted.
     void sync(std::span<TableView* const> all);
     struct Placed {

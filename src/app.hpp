@@ -139,6 +139,7 @@ struct LinkSpec;     // (linktab.hpp)
 enum class FlashMode : u8;  // what a flash writes (flash.hpp)
 
 class App;
+class TableSource;  // a table's rows (table.hpp)
 namespace json {
 class Value;
 }
@@ -258,6 +259,7 @@ struct Doc {
     std::shared_ptr<struct CiTab> ci;      // a CI run's tab: its jobs, by line (appci.cpp)
     std::shared_ptr<struct PrTab> prtab;   // a pull request's tab: what each line is (apppr.cpp)
     std::shared_ptr<struct ResultsTab> results;  // a results tab's: its hits, and what each line is (appresults.cpp)
+    std::shared_ptr<struct JsonTab> jtree;       // a JSON tree's tab: what is open, and what each line is (appjson.cpp)
     i64 issue = 0;  // an issue's tab: its number (appissues.cpp)
     std::shared_ptr<AsmTab> asmv;    // a file's assembly's tab (appasm.cpp)
     std::shared_ptr<NotebookTab> nb;  // a notebook's: what it was, its outputs (appnotebook.cpp)
@@ -930,6 +932,23 @@ private:
     void sql_buffer_open(const std::string& db = {});
     bool sql_key(const SDL_KeyboardEvent& k);
     void table_query(const std::string& db, const std::string& sql);
+    void table_show_source(const std::string& title, std::unique_ptr<TableSource> src);  // rows made here (a JSON array's), in a table tab of their own
+    // JSON as a tree (appjson.cpp).
+    struct JsonUi;
+    std::shared_ptr<JsonUi> json_ui_;
+    std::string json_clip_;  // (what yp, yy copied last: the tests')
+    std::shared_ptr<JsonUi>& json_ui();
+    bool json_busy() const;
+    void json_tree_open();
+    void json_done();
+    void json_fill(Doc& d, const std::string& keep);
+    std::string json_at(const Doc& d) const;
+    bool json_key(const SDL_KeyboardEvent& k);
+    static std::string json_host(const std::string& path);
+    void json_filter(u64 doc, const std::string& expr);
+    void json_table(Doc& d, json::Value v, const std::string& path);
+    void workbench_done();  // (Wake::kWorkbench)
+    bool workbench_busy() const;
     std::map<i64, u64> ci_tabs_;            // (each run's tab, by its id)
     std::map<std::string, u64> ci_logs_;    // (each job's log's tab, by its title)
     // Results tabs (appresults.cpp): Search in files' hits, references, a
