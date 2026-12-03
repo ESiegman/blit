@@ -522,7 +522,7 @@ private:
     void hdl_wave_add(const std::string& module, const std::string& name);
     void wave_add_var(struct WaveView& v, u32 var);  // (appwave.cpp)
     void hdl_wave_add_here();
-    bool hdl_name_here(std::string* module, std::string* name);
+    bool hdl_name_here(std::string* module, std::string* name, bool instances = false);  // (instances: an instance's name too)
     void hdl_drivers(const std::string& module, const std::string& name);
     void hdl_drivers_here();
     void hdl_drivers_path(const std::string& path);
@@ -538,7 +538,8 @@ private:
     // thread, a module of it is laid out and painted on another, and shown
     // as a picture in a tab of its own; h j k l choose a cell, Enter goes
     // into a submodule and Backspace back out, gd to a cell's source.
-    void schematic_open(bool fsm = false, std::string cone = {});  // (fsm: its state machines, as state diagrams; cone: the gate view, back from that cell or net, "u_cnt/q_reg[3]")
+    void schematic_open(bool fsm = false, std::string cone = {}, std::string module = {}, std::string name = {});  // (fsm: its state machines, as state diagrams; cone: the gate view, back from that cell or net, "u_cnt/q_reg[3]"; module and name: that module shown, its signal's or instance's node chosen)
+    void schematic_here();  // the module the cursor is in, the signal or instance at the cursor chosen
     void schematic_done();                         // (Wake::kSchematic)
     bool schematic_key(const SDL_KeyboardEvent& k);
     bool schematic_idle() const;                   // (tests) nothing being made

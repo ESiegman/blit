@@ -123,6 +123,25 @@ def test_schematic(t):
     t.check("into the submodule with Enter, and back out with Backspace", (re.search(r"schematic counter( #\(W=4\))?:", got) is not None) and got.rstrip().endswith("| stack 1"), True)
 
 
+def test_source_to_schematic(t):
+    # "Show the name at the cursor in the schematic": the module the cursor
+    # is in (gone into from the top), its signal's or instance's node chosen.
+    import shutil
+    if not shutil.which("yosys"):
+        t.skip("yosys is not installed here")
+    t.write("s/top.sv", TOP)
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    p = t.path("s")
+
+    def at(line, col):
+        got = run(t, "workdir:%s;vim:%dG;vim:%d|;command:Show the name at the cursor in the schematic;schematicwait;frame;schematicwait;frame;schematicwait;schematicdump" % (p, line, col), p + "/top.sv", cwd=p)
+        return got.split(" ;; ")[-1].split("\n")[-1]
+
+    t.check("a port of the top: chosen", at(7, 12), "lit odd | stack 1")
+    t.check("an instance: its box chosen", at(6, 22), "lit u_cnt | stack 1")
+    t.check("a submodule's signal: into it, its port chosen", at(2, 39), "lit q | stack 2")
+
+
 UART = """module uart_rx (input logic clk, input logic rst, input logic rx, output logic [7:0] data, output logic valid);
     typedef enum logic [1:0] {IDLE, START, BITS, STOP} state_t;
     state_t state, next;

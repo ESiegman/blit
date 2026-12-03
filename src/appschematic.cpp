@@ -11,6 +11,7 @@
 // one's source, r makes the netlist again.
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <mutex>
@@ -60,6 +61,7 @@ struct SchView {
     std::vector<bool> cone;
     u32 depth = 2;
     std::string cone_at;  // (shown first as the gate view's cone back from this cell or net, "u_cnt/q_reg[3]", once the netlist is made)
+    std::string choose_module, choose_name;  // (shown first: the source's module, and its signal's or instance's node chosen once laid out)
 };
 
 struct App::SchUi {
@@ -102,12 +104,13 @@ std::string module_of_text(const std::string& text) {
 
 }  // namespace
 
-void App::schematic_open(bool fsm, std::string cone) {
+void App::schematic_open(bool fsm, std::string cone, std::string module, std::string name) {
     if (!schui_) schui_ = std::make_shared<SchUi>();
     // The sources: the project's file list, else this file's folder's.
-    if (hdl_wait_far([this, fsm, cone] { schematic_open(fsm, cone); })) return;  // (another machine's design: once it has been read)
+    if (hdl_wait_far([this, fsm, cone, module, name] { schematic_open(fsm, cone, module, name); })) return;  // (another machine's design: once it has been read)
     auto v = std::make_shared<SchView>();
     v->cone_at = std::move(cone);
+    v->choose_module = std::move(module), v->choose_name = std::move(name);
     std::string list;
     const std::shared_ptr<const FileList> fl = hdl_project_list(&list);
     const std::string here = full_path(pane_->doc->ed.path);
@@ -456,6 +459,20 @@ void App::schematic_done() {
                 d->title = "Schematic: " + m->shown;
             }
             if (!r.said.empty()) notify(r.said, 1);
+            if (!v.choose_module.empty()) {  // (from the source: its module, gone into from the top)
+                const NlModule* top = shown_module(v);
+                if (top && source_module(top->name) != v.choose_module) {
+                    const auto it = std::ranges::find_if(v.nl->modules, [&](const NlModule& m) { return source_module(m.name) == v.choose_module; });
+                    if (it != v.nl->modules.end()) {
+                        v.stack.push_back(it->name);
+                        d->title = "Schematic: " + it->shown;
+                    } else {
+                        notify(v.choose_module + " is not in the netlist of " + top->shown, 1);
+                        v.choose_name.clear();
+                    }
+                }
+                v.choose_module.clear();
+            }
             if (!v.cone_at.empty()) {  // (asked for as a cone: into the instances its path names, then the gate view back from its last part)
                 std::vector<std::string> parts;
                 for (size_t a = 0; a <= v.cone_at.size();) {
@@ -514,6 +531,21 @@ void App::schematic_done() {
                             (v.message.empty() ? "" : " \xC2\xB7 " + v.message);
             }
         pictures_unmade([&](const std::string& n) { return !n.starts_with("schematic:" + std::to_string(d->id) + ":") || n == v.picture; });
+        if (!v.choose_name.empty() && v.sch && !v.gate && !v.fsm_mode) {  // (from the source: the node of its signal or instance, chosen; else the cell that drives its net)
+            const std::string want = std::exchange(v.choose_name, {});
+            int found = -1;
+            for (size_t i = 0; i < v.sch->nodes.size() && found < 0; ++i)
+                if (v.sch->nodes[i].name == want) found = static_cast<int>(i);
+            for (size_t i = 0; i < v.sch->wires.size() && found < 0; ++i)
+                if (v.sch->wires[i].net == want || v.sch->wires[i].net == "\\" + want) found = v.sch->wires[i].from;
+            if (found < 0) {
+                notify(want + " is not drawn in the schematic: yosys optimised it away", 1);
+            } else if (found != v.lit) {
+                v.lit = found;
+                ++schui_->busy;
+                schematic_paint(d->id, v, false);
+            }
+        }
     }
     dirty_ = true;
 }
@@ -837,6 +869,11 @@ bool App::schematic_key(const SDL_KeyboardEvent& k) {
         default: break;
     }
     return false;
+}
+
+void App::schematic_here() {
+    std::string module, name;
+    if (hdl_name_here(&module, &name, true)) schematic_open(false, {}, module, name);
 }
 
 void App::schematic_cone(SchView& v, bool fresh) {

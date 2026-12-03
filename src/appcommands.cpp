@@ -349,6 +349,7 @@ void App::commands_create() {
     own("Show the language server's log", {}, [this] { lsp_log(); });
     own("Show the schematic", {}, [this] { schematic_open(); });
     own("Show the state machines", {}, [this] { schematic_open(true); });
+    own("Show the name at the cursor in the schematic", {}, [this] { schematic_here(); });
     own("Show the design hierarchy", {}, [this] { hdl_hierarchy(); });
     own("Add the signal at the cursor to the waves", {}, [this] { hdl_wave_add_here(); });
     own("Show the drivers and loads of the signal at the cursor", {}, [this] { hdl_drivers_here(); });
