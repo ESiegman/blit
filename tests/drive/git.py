@@ -727,6 +727,32 @@ def test_compare_with_a_revision(t):
         check(t, "%s, from a new file not saved: said" % c, run(t, poem, "frame;gitwait;command:New file;command:Git: %s;frame" % c), "blit: Not a file in the repository")
 
 
+def test_project_and_branch_diff(t):
+    # The project's diff: every change not committed, in one tab (the files
+    # changed, then their hunks); the project against another commit; and a
+    # branch's diff since it left another (what it committed). Enter on a
+    # file of the list: its diff below; on a hunk's line: the file there.
+    setup(t)
+    side_branch(t)
+    changed(t)
+    t.write("ada/code.c", CODE.replace("return n;", "return n + 1;"))
+    lng = t.path("ada/long.txt")
+    got = view(t, lng, "frame;gitwait;command:Git: Show all the changes;gitwait;gitview")
+    check(t, "every change not committed, in one tab: the files, then their hunks", re.sub(r"index [0-9a-f]+\.\.[0-9a-f]+", "index X", got),
+          "other All changes, one column: 3 hunks, cursor in 1 /  code.c   | 2 +- /  long.txt | 5 ++++- /  2 files changed, 5 insertions(+), 2 deletions(-) /  / diff --git a/code.c b/code.c / index X 100644 / --- a/code.c / +++ b/code.c / @@ -1,3 +1,3 @@ /  int parse(const char* s, int n) { / [--    return n;-] / {++    return n + 1;+} /  } / diff --git a/long.txt b/long.txt / index X 100644 / --- a/long.txt / +++ b/long.txt / @@ -1,5 +1,5 @@ /  one / [--two-] / {++TWO+} /  three /  four /  five / @@ -8,6 +8,9 @@ seven /  eight /  nine /  ten / {++A+} / {++B+} / {++C+} /  eleven /  twelve /  thirteen")
+    got = summary(view(t, lng, "frame;gitwait;command:Git: Show all the changes;gitwait;key:%s;key:Down;key:Return;gitview" % DOC_START))
+    check(t, "Enter on a file of the list: its diff, below", got, "other All changes, one column: 3 hunks, cursor in 2")
+    got = lines(t, "frame;gitwait;command:Git: Show all the changes;gitwait;key:];key:]%s;key:Return;frame;tabsdump;statusdump" % (";key:Down" * 4), lng)
+    check(t, "Enter on a hunk's line: the file, at that line", got[-2] + " ;; " + re.sub(r".*(Ln [0-9]+), .*", r"\1", got[-1]) if len(got) > 1 else "", "long.txt | All changes ;; Ln 11")
+    git(t, "ada", "checkout", "-q", ".")
+    got = view(t, lng, "frame;gitwait;command:Git: Compare the project with\u2026;frame;text:side;findwait;key:Return;gitwait;gitview")
+    check(t, "the project against a branch: what it has that the files do not", summary(got), "other Project (against side), one column: 1 hunks, cursor in 1")
+    git(t, "ada", "switch", "-q", "side")
+    got = view(t, lng, "frame;gitwait;command:Git: Compare the branch with\u2026;frame;finddump;key:Return;gitwait;gitview")
+    check(t, "a branch's diff since it left another (the one it follows offered first, else the others)", re.sub(r"index [0-9a-f]+\.\.[0-9a-f]+", "index X", got),
+          "other side since main (branch), one column: 1 hunks, cursor in 1 /  side.txt | 1 + /  1 file changed, 1 insertion(+) /  / diff --git a/side.txt b/side.txt / new file mode 100644 / index X / --- /dev/null / +++ b/side.txt / @@ -0,0 +1 @@ / {++side+}")
+
+
 def test_worktrees_and_submodules(t):
     # Worktrees: listed (this one first), made for a branch beside the
     # repository, and opened as the folder worked in (its branch in the tab).

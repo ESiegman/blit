@@ -1208,6 +1208,10 @@ bool App::git_view_key(const SDL_KeyboardEvent& k) {
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
             if (v.kind == kViewOther) {  // a history's: the commit there, all of it
+                if (!v.args.empty() && (v.args[0] == "diff" || v.args[0] == "show")) {  // a diff's: the file there
+                    if (!git_view_goto_file(d)) return false;
+                    break;
+                }
                 if (v.args.empty() || v.args[0] != "log") return false;
                 const std::string commit = git_commit_at(d);
                 if (commit.empty()) return false;
@@ -1872,6 +1876,118 @@ void App::git_compare_pick() {
 void App::git_compare(const std::string& rev, const std::string& rel) {
     const std::string shown = rev.size() == 40 ? rev.substr(0, 10) : rev;
     git_open_view({"diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", rev, "--", rel}, std::string(name_of(rel)) + " (against " + shown + ")", kViewOther, rel);
+}
+
+// ---------------------------------------------------------------- the project's diff
+
+// "Git: Compare the project with…" (every file as it is against a branch,
+// a tag or a commit) or, `branch`, "Git: Compare the branch with…" (what
+// the branch checked out has committed since it left the one picked).
+void App::git_project_pick(bool branch) {
+    GitUi& g = *gitui_;
+    if (!cfg_.git || !g.m().status.repo) return notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
+    std::vector<std::string> revs, rows;
+    // (the branch it follows first, for a branch: what it is most often compared with)
+    const std::string up = g.m().status.upstream;
+    if (branch && !up.empty()) {
+        revs.push_back(up);
+        rows.push_back(up + "  \xC2\xB7 the branch it follows");
+    }
+    for (const GitBranch& b : g.m().branches) {
+        if (b.current || (branch && b.name == up)) continue;
+        revs.push_back(b.name);
+        rows.push_back(b.name + "  \xC2\xB7 " + (b.remote ? "remote branch" : "branch"));
+    }
+    for (const std::string& t : g.m().tags) {
+        revs.push_back(t);
+        rows.push_back(t + "  \xC2\xB7 tag");
+    }
+    if (!branch) {
+        for (const GitCommit& c : g.m().log) {
+            revs.push_back(c.full.empty() ? c.hash : c.full);
+            rows.push_back(c.hash + "  " + c.subject + "  \xC2\xB7 " + c.author + ", " + c.when);
+        }
+        revs.push_back("HEAD");
+        rows.push_back("HEAD  \xC2\xB7 the last commit (every change not committed)");
+    }
+    const std::string here = g.m().status.branch.empty() ? std::string("HEAD") : g.m().status.branch;
+    find_choose_item(branch ? "Compare " + here + " with" : std::string("Compare the project with"), std::move(rows), [this, revs, branch](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < revs.size()) git_project_diff(revs[static_cast<size_t>(i)], branch);
+    });
+    find_take_typed([this, branch](const std::string& typed) {
+        const size_t a = typed.find_first_not_of(" \t"), b = typed.find_last_not_of(" \t");
+        if (a != std::string::npos) git_project_diff(typed.substr(a, b + 1 - a), branch);
+    });
+}
+
+// The diff tab of the whole project: the files changed, then their hunks.
+// Enter on a file's line goes to its diff; on a hunk's line, to the file
+// at that line.
+void App::git_project_diff(const std::string& rev, bool branch) {
+    GitUi& g = *gitui_;
+    if (!cfg_.git || !g.m().status.repo) return notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
+    const std::string shown = rev.size() == 40 ? rev.substr(0, 10) : rev;
+    const std::string here = g.m().status.branch.empty() ? std::string("HEAD") : g.m().status.branch;
+    std::vector<std::string> args = {"diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "--patch-with-stat", branch ? rev + "...HEAD" : rev, "--"};
+    const std::string title = branch ? here + " since " + shown + " (branch)" : rev == "HEAD" ? std::string("All changes") : "Project (against " + shown + ")";
+    git_open_view(std::move(args), title, kViewOther, {});
+}
+
+// Enter in a diff tab of more than one file: on a line of its list of
+// files, that file's diff in it; on a hunk's line, the file at that line
+// (as it is now: its new side's line, or for a line taken away, the line
+// after where it was).
+bool App::git_view_goto_file(Doc& d) {
+    if (!d.gitview || !d.gitview->diff || !d.gitview->source) return false;
+    GitView& v = *d.gitview;
+    const std::string& text = *v.source;
+    const std::vector<u64>& off = v.diff->line_off;
+    auto line_at = [&](u32 l) -> std::string_view {
+        if (l + 1 >= off.size()) return {};
+        std::string_view s(text.data() + off[l], off[l + 1] - off[l]);
+        while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.remove_suffix(1);
+        return s;
+    };
+    const u64 row = d.ed.buf.line_of(d.ed.cursor());
+    const u32 l = v.diff_line(row);
+    if (l == ~0u) return false;
+    const int h = v.diff->hunk_at(l);
+    const std::string root = gitui_->m().status.root;
+    if (h < 0) {  // a line of the list of files (" path | 3 ++-"): that file's diff, below
+        const std::string_view s = line_at(l);
+        const size_t bar = s.find(" | ");
+        if (bar == std::string_view::npos) return false;
+        std::string_view name = s.substr(0, bar);
+        while (!name.empty() && name.front() == ' ') name.remove_prefix(1);
+        while (!name.empty() && name.back() == ' ') name.remove_suffix(1);
+        if (name.empty()) return false;
+        for (const GitDiff::Hunk& hk : v.diff->hunks) {
+            const std::string_view head = line_at(hk.head0);
+            const bool shortened = name.starts_with("...");  // (a long path cut at its start)
+            const std::string_view tail = shortened ? name.substr(3) : name;
+            if (!head.starts_with("diff --git ") || !(head.ends_with(std::string(" b/") + std::string(tail)) || (shortened && head.ends_with(tail)))) continue;
+            d.ed.move_to(d.ed.buf.line_start(std::min<u64>(v.row_of(hk.first), d.ed.buf.line_count() - 1)), false);
+            scroll_to_cursor();
+            dirty_ = true;
+            return true;
+        }
+        return false;
+    }
+    const GitDiff::Hunk& hk = v.diff->hunks[static_cast<size_t>(h)];
+    std::string path;
+    for (u32 k = hk.head0; k < hk.head1; ++k)
+        if (const std::string_view s = line_at(k); s.starts_with("+++ ")) path = std::string(s.substr(4));
+    if (path == "/dev/null") return notify("That file is taken away: nothing to open"), true;
+    if (path.starts_with("b/") && (fs_kind(root + "/" + path) != 1 || fs_kind(root + "/" + path.substr(2)) == 1)) path = path.substr(2);
+    if (path.empty()) return false;
+    u32 n = hk.new_start ? hk.new_start : 1;
+    for (u32 k = hk.first + 1; k < l && k < hk.last; ++k) {
+        const std::string_view s = line_at(k);
+        if (s.empty() || s[0] == ' ' || s[0] == '+') ++n;
+    }
+    remember_place();
+    go_to_place(root + "/" + path, n, 0);
+    return true;
 }
 
 // ---------------------------------------------------------------- a file's history

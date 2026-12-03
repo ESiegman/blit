@@ -942,6 +942,18 @@ HEAD; the one chosen opens a diff tab of the file as it is now against it.
 A revision typed that no row has (`HEAD~3`, a commit's hash) is compared
 with as it is, on Enter.
 
+**The whole project's diff**: "Git: Show all the changes" opens every
+change not committed (staged or not, against the last commit) in one diff
+tab: the files changed and how much, then each one's hunks. "Git: Compare
+the project with…" does the same against a branch, a tag or a commit (the
+files as they are against it), and "Git: Compare the branch with…" shows
+what the branch checked out has committed since it left another (`git
+diff main...HEAD`; the branch it follows is offered first). In these tabs
+(and a commit's), Enter on a file of the list goes to its diff below, and
+Enter on a hunk's line opens the file at that line as it is now (a line
+taken away: the line after where it was). Files git does not know yet are
+not in them.
+
 **Pull requests** go through GitHub's own command, `gh`, signed in as it
 is (`gh auth login`), in the repository it takes this one to be. "Git: Pull
 requests…" lists the open ones (number, title, author, branch, and a draft

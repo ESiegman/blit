@@ -536,6 +536,15 @@ void App::commands_create() {
     own("Git: Revert the change at the cursor", {}, [this] {
         if (Commands::git_ready(*this)) git_revert_here();
     });
+    own("Git: Show all the changes", {}, [this] {
+        if (Commands::git_ready(*this)) git_project_diff("HEAD", false);
+    });
+    own("Git: Compare the project with\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_project_pick(false);
+    });
+    own("Git: Compare the branch with\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_project_pick(true);
+    });
     own("Git: Show the commit of the line", {}, [this] {
         if (Commands::git_ready(*this)) git_blame_commit();
     });

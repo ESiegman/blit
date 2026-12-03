@@ -1974,6 +1974,11 @@ private:
     void git_history(bool lines);
     void git_compare_pick();
     void git_compare(const std::string& rev, const std::string& rel);
+    // The whole project's diff (appgit.cpp): against a commit (the files as
+    // they are), or a branch's since it left another (`base`...HEAD).
+    void git_project_pick(bool branch);
+    void git_project_diff(const std::string& rev, bool branch);
+    bool git_view_goto_file(Doc& d);  // Enter in such a tab: the file at the line the cursor is on
     // A picture's diff (a changed PNG, an EXR): its two versions compared in
     // the inspector (inspect.hpp) rather than as text: the one at the
     // commit (or in the index) got with git show into blit's cache, against
