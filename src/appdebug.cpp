@@ -348,7 +348,11 @@ void App::debug_fault_fill(bool fresh) { debugui_->dbg.debug_fault_fill(fresh); 
 void App::debug_fault_relayout() { debugui_->dbg.debug_fault_relayout(); }
 bool App::debug_fault_key(const SDL_KeyboardEvent& k) { return debugui_->dbg.debug_fault_key(k); }
 void App::debug_periph_open() { debugui_->dbg.debug_periph_open(); }
-bool App::debug_periph_key(const SDL_KeyboardEvent& k) { return debugui_->dbg.debug_periph_key(k); }
+bool App::debug_periph_key(const SDL_KeyboardEvent& k) {
+    if (!debugui_->dbg.debug_periph_key(k)) return false;
+    term_drop_text_ = true;  // (a key's text, h, r, p or /, is not typed after it)
+    return true;
+}
 std::string App::debug_periph_dump() { return debugui_->dbg.debug_periph_dump(); }
 bool App::debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then) { return debugui_->dbg.debug_periph_hover(periph, reg, std::move(then)); }
 void App::debug_fault_goto(u64 addr) { debugui_->dbg.debug_fault_goto(addr); }

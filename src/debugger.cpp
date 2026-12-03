@@ -51,6 +51,8 @@
 #include "missing.hpp"
 #include "probes.hpp"
 #include "svd.hpp"
+#include "corereg.hpp"
+#include "packs.hpp"
 #include "remote.hpp"
 #include "render.hpp"
 #include "rtt.hpp"
@@ -698,12 +700,22 @@ struct Debugger::State : DebugSession {
     // board's svd when first wanted), the peripherals opened in the tab, the
     // registers' values as read since the last stop (by address), and what
     // each line of the tab is (a peripheral's name; else none).
-    std::string svd_path, svd_why;
+    std::string svd_path, svd_why, board_chip;
     std::shared_ptr<const Svd> svd;
+    u8 board_arch = 0;  // (FaultFacts::Arch, as a stop's registers said: kept from stop to stop)
+    // (Also those pinned to the top, kept in the folder's session; the
+    // filter by name; the values' base (16, 2 or 10); and those read at the
+    // stop before, the changed ones shown in the accent colour.)
+    struct PeriphLine {
+        std::string periph;  // ("": the heading's)
+        i32 reg = -1, field = -1;  // (which of its registers, and of its fields: -1 none)
+    };
     u64 periph_doc = 0, periph_gen = 0;
-    std::set<std::string> periph_open;
-    std::map<u64, i64> periph_values;
-    std::vector<std::string> periph_lines;
+    std::set<std::string> periph_open, periph_pinned;
+    std::map<u64, i64> periph_values, periph_before;
+    std::vector<PeriphLine> periph_lines;
+    std::string periph_filter;
+    int periph_radix = 16;
     std::shared_ptr<const FaultReport> fault_shown;
     u32 fault_width = 0;
     std::vector<u32> fault_rows;
@@ -1233,6 +1245,7 @@ std::string Debugger::debug_session_text() const {
     for (const State::Watch& w : u.watches) out += "watch\t" + session_field(w.expr) + "\n";
     for (const auto& [id, c] : u.exceptions) out += "exception\t" + session_field(id) + "\t" + (c.on ? "1" : "0") + "\t" + session_field(c.cond) + "\n";
     for (const std::string& line : u.con_history) out += "console\t" + session_field(line) + "\n";
+    for (const std::string& name : u.periph_pinned) out += "periphpin\t" + session_field(name) + "\n";
     return out;
 }
 
@@ -1247,6 +1260,7 @@ void Debugger::debug_session_take(const std::vector<std::string>& lines) {
     u.watches.clear();
     u.exceptions.clear();
     u.con_history.clear();
+    u.periph_pinned.clear();
     for (const std::string& line : lines) {
         std::vector<std::string_view> f;
         std::string_view rest = line;
@@ -1272,6 +1286,8 @@ void Debugger::debug_session_take(const std::vector<std::string>& lines) {
             u.exceptions[session_unfield(f[1])] = {session_unfield(rest), f[2] == "1"};
         } else if (f[0] == "console" && f.size() == 1 && !rest.empty()) {
             u.con_history.push_back(session_unfield(rest));
+        } else if (f[0] == "periphpin" && f.size() == 1 && !rest.empty()) {
+            u.periph_pinned.insert(session_unfield(rest));
         }
     }
     if (u.con_history.size() > State::kConHistory) u.con_history.erase(u.con_history.begin(), u.con_history.end() - State::kConHistory);
@@ -1645,7 +1661,8 @@ void Debugger::debug_board_begin(const BuildTask& c, const BoardDebug& planned, 
     u.name = c.name;
     u.board = true;
     u.svd_path = c.board.svd.empty() || c.board.svd[0] == '/' ? c.board.svd : root + "/" + c.board.svd;  // (its peripherals' description)
-    u.svd.reset(), u.svd_why.clear(), u.periph_values.clear();
+    u.board_chip = c.board.chip;
+    u.svd.reset(), u.svd_why.clear(), u.periph_values.clear(), u.periph_before.clear();
     u.simulator = plan.simulator;
     u.run_to = plan.run_to;
     u.elf = elf;  // (the fault report's names)
@@ -1863,6 +1880,7 @@ void Debugger::debug_fault_look() {
         FaultFacts& g = v.fault_facts;
         g.regs = std::move(regs);
         g.arch = fault_arch(g);
+        if (g.arch != FaultFacts::kUnknown) v.board_arch = g.arch;  // (the core, for the Peripherals tab's Core group)
         if (g.arch == FaultFacts::kCortexM) {
             if (!fault_cm_maybe(g)) return debug_fault_done(gen);
             const int k = fault_cm_exc_frame(g);
@@ -2433,7 +2451,11 @@ void Debugger::debug_frame(u32 i, bool show) {
         if (gen != v.vars_gen || !m.success) return;
         bool first = true;
         for (json::Value s : m.body()["scopes"]) {
-            if (s["expensive"].boolean()) continue;
+            // (An expensive one, the debugger says, is listed shut, and read only when opened.)
+            if (s["expensive"].boolean()) {
+                v.vars.push_back({std::string(s["name"].str()), "(read when opened)", s["variablesReference"].integer(), 0, false, 0, 0, s["namedVariables"].integer()});
+                continue;
+            }
             v.vars.push_back({std::string(s["name"].str()), {}, s["variablesReference"].integer(), 0, false, 0, 0, s["namedVariables"].integer()});
             // (The first open, the locals or the arguments; gdb has those two apart, and both are.)
             const std::string_view hint = s["presentationHint"].str();
@@ -2572,6 +2594,7 @@ void Debugger::debug_expand(u32 i) {
         return;
     }
     var.open = true;
+    if (var.value == "(read when opened)") var.value.clear();  // (an expensive scope's, read now)
     const u64 gen = u.vars_gen;
     const i64 ref = var.ref;
     const u32 depth = var.depth + 1;
@@ -2583,8 +2606,22 @@ void Debugger::debug_expand(u32 i) {
         while (at < v.vars.size() && !(v.vars[at].ref == ref && v.vars[at].depth + 1 == depth && v.vars[at].open)) ++at;
         if (at == v.vars.size()) return;
         std::vector<State::Var> kids;
+        // (A core's registers, in a Registers scope or one of its groups:
+        // whole numbers in hex, and the status registers put into words:
+        // xPSR's flags and exception, CONTROL, PRIMASK, mstatus, mcause.)
+        const bool registers = v.vars[at].depth <= 1 && v.vars[at].name.find("egister") != std::string::npos;
         for (DebugVar& x : got) {
             std::string value = std::move(x.value);
+            if (registers && !value.empty() && std::ranges::all_of(value, [](char c) { return std::isdigit(static_cast<unsigned char>(c)) || c == '-'; })) {
+                u64 n = 0;
+                if (register_value(value, &n)) {
+                    char b[24];
+                    std::snprintf(b, sizeof b, "0x%0*llx", n >> 32 ? 16 : 8, static_cast<unsigned long long>(n));
+                    value = b;
+                }
+            }
+            if (u64 n = 0; registers && register_value(value, &n))
+                if (const std::string words = core_reg_words(x.name, n); !words.empty()) value += "  " + words;
             if (!x.type.empty() && value.size() < 40) value += "  (" + x.type + ")";
             kids.push_back({std::move(x.name), std::move(value), x.ref, depth, false, ref, x.addr, x.named, x.unreadable});
         }
@@ -4428,18 +4465,53 @@ bool Debugger::debug_answered() const { return !s_->dap || s_->dap->answered(); 
 
 // ---------------------------------------------------------------- peripherals (SVD)
 
-// The board's SVD, read the first time it is wanted (null, with why said, if it cannot be).
+// The board's SVD, read the first time it is wanted (null, with why said,
+// if it cannot be): board.svd; else the SVD of the chip's pack, fetched
+// before by "Find the pack for this chip…" into the cache; with the
+// Cortex-M core's own peripherals added (corereg.hpp), so that a
+// Cortex-M board with none still has its Core group.
 const Svd* Debugger::debug_svd() {
     State& u = *s_;
     if (u.svd) return u.svd.get();
     if (!u.board) return u.svd_why = "No board is being debugged", nullptr;
-    if (u.svd_path.empty()) return u.svd_why = "The board names no SVD file (board.svd in its run configuration)", nullptr;
-    std::string text, why;
-    if (!fs_read_whole(u.svd_path, &text, &why, 128u << 20, std::stop_token())) return u.svd_why = u.svd_path + ": " + why, nullptr;
+    std::string path = u.svd_path;
+    if (path.empty() && !u.board_chip.empty()) path = debug_pack_svd(u.board_chip);
     auto svd = std::make_shared<Svd>();
-    if (!svd_read(text, svd.get(), &why)) return u.svd_why = u.svd_path + ": " + why, nullptr;
+    if (!path.empty()) {
+        std::string text, why;
+        if (!fs_read_whole(path, &text, &why, 128u << 20, std::stop_token())) return u.svd_why = path + ": " + why, nullptr;
+        if (!svd_read(text, svd.get(), &why)) return u.svd_why = path + ": " + why, nullptr;
+    }
+    // (The core's peripherals where it is a Cortex-M: as the SVD's <cpu> says, else as its registers did at a stop.)
+    const bool cm = !svd->cpu.empty() ? svd->cpu.starts_with("CM") || svd->cpu.starts_with("cm") || svd->cpu.starts_with("ARMV8M") || svd->cpu.starts_with("SC")
+                                      : u.board_arch == FaultFacts::kCortexM;
+    if (cm) core_peripherals(svd.get());
+    if (path.empty()) {
+        if (!cm)
+            return u.svd_why = std::string("The board names no SVD file (board.svd in its run configuration") + (u.board_chip.empty() ? "" : "; \"Find the pack for this chip\xE2\x80\xA6\" fetches " + u.board_chip + "'s") + ")", nullptr;
+        svd->device = "Cortex-M core (no SVD: board.svd names the chip's)";
+    }
     u.svd = std::move(svd);
     return u.svd.get();
+}
+
+// The SVD of a chip's pack in the cache (packs fetched before, each folder's
+// .pdsc read for the chip's device), "" for none.
+std::string Debugger::debug_pack_svd(const std::string& chip) {
+    const std::string dir = cache_dir() + "/docs/packs";
+    for (const FsEntry& e : fs_list(dir)) {
+        if (!e.dir) continue;
+        const std::string pdsc = dir + "/" + e.name + "/" + e.name + ".pdsc";
+        std::string xml;
+        std::vector<PackDevice> devices;
+        std::string why;
+        if (!fs_read(pdsc, &xml, 256u << 20) || !pack_pdsc_read(xml, &devices, &why)) continue;
+        const PackDevice* d = pack_device(devices, chip);
+        if (!d || d->svd.empty()) continue;
+        const std::string svd = dir + "/" + e.name + "/" + d->svd;
+        if (fs_kind(svd) == 1) return svd;
+    }
+    return {};
 }
 
 // "Show the peripherals": the chip's, a line each; Enter on one opens it.
@@ -4447,6 +4519,52 @@ void Debugger::debug_periph_open() {
     if (!debug_svd()) return host_.notify(s_->svd_why, 1);
     host_.tab(s_->periph_doc, "Peripherals", true);
     debug_periph_fill(0);
+}
+
+namespace {
+
+// A value as the Peripherals tab writes it: in hex (as wide as its bits), binary or decimal.
+std::string periph_number(u64 v, u32 bits, int radix) {
+    if (radix == 10) return std::to_string(v);
+    if (radix == 2) {
+        std::string o = "0b";
+        for (u32 i = std::min<u32>(bits, 64); i-- > 0;) {
+            o += (v >> i) & 1 ? '1' : '0';
+            if (i && i % 4 == 0 && bits > 8) o += '_';
+        }
+        return o;
+    }
+    char b[24];
+    std::snprintf(b, sizeof b, "0x%0*llx", static_cast<int>(std::min<u32>((bits + 3) / 4, 16)), static_cast<unsigned long long>(v));
+    return b;
+}
+
+bool contains_nocase(std::string_view hay, std::string_view needle) {
+    if (needle.empty()) return true;
+    return std::ranges::search(hay, needle, [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); }).begin() != hay.end();
+}
+
+// A number typed for a field or a register (0x.., 0b.., decimal, or a named value of the field's); false if it is none.
+bool periph_parse(const std::string& typed, const SvdField* f, u64* out) {
+    std::string t;
+    for (const char c : typed)
+        if (c != ' ' && c != '_') t += c;
+    if (t.empty()) return false;
+    if (f)
+        for (const SvdValue& v : f->values)
+            if (contains_nocase(v.name, t) && v.name.size() == t.size()) return *out = v.value, true;
+    char* end = nullptr;
+    if (t.starts_with("0b") || t.starts_with("0B")) *out = std::strtoull(t.c_str() + 2, &end, 2);
+    else *out = std::strtoull(t.c_str(), &end, 0);
+    return end && *end == 0;
+}
+
+}  // namespace
+
+// Whether a peripheral is on show under the filter, and a register of it.
+static bool periph_shown(const SvdPeripheral& p, const std::string& filter) {
+    if (filter.empty() || contains_nocase(p.name, filter) || contains_nocase(p.group, filter)) return true;
+    return std::ranges::any_of(p.registers, [&](const SvdRegister& r) { return contains_nocase(r.name, filter); });
 }
 
 void Debugger::debug_periph_fill(i64 at) {
@@ -4458,34 +4576,53 @@ void Debugger::debug_periph_fill(i64 at) {
     const Svd* svd = u.svd.get();
     Runs out;
     u.periph_lines.clear();
-    auto hex = [](u64 v, u32 bits) {
-        char b[24];
-        std::snprintf(b, sizeof b, "0x%0*llx", static_cast<int>(std::min<u32>((bits + 3) / 4, 16)), static_cast<unsigned long long>(v));
-        return std::string(b);
-    };
+    const int radix = u.periph_radix;
     if (!svd) {
         out.add(u.svd_why + "\n", 4);
         u.periph_lines.push_back({});
     } else {
-        out.add(svd->device + " \xC2\xB7 " + std::to_string(svd->peripherals.size()) + " peripherals" + (u.state == State::kStopped ? "" : " (running: the values as last read)") + "\n", 4);
+        // (The pinned first, then the rest, each in the SVD's order; those the filter leaves out not at all.)
+        std::vector<const SvdPeripheral*> order;
+        for (int pass = 0; pass < 2; ++pass)
+            for (const SvdPeripheral& p : svd->peripherals)
+                if (u.periph_pinned.contains(p.name) == (pass == 0) && periph_shown(p, u.periph_filter)) order.push_back(&p);
+        std::string head = svd->device + " \xC2\xB7 " + std::to_string(svd->peripherals.size()) + " peripherals";
+        if (!u.periph_filter.empty()) head += " \xC2\xB7 \"" + u.periph_filter + "\": " + std::to_string(order.size());
+        if (radix != 16) head += radix == 2 ? " \xC2\xB7 binary" : " \xC2\xB7 decimal";
+        out.add(head + (u.state == State::kStopped ? "" : " (running: the values as last read)") + "\n", 4);
         u.periph_lines.push_back({});
-        for (const SvdPeripheral& p : svd->peripherals) {
-            const bool open = u.periph_open.contains(p.name);
-            out.add(std::string(open ? "\xE2\x96\xBE " : "\xE2\x96\xB8 ") + p.name + "  " + hex(p.base, 32) + (p.description.empty() ? "" : "  " + p.description) + "\n", open ? 3 : 0);
-            u.periph_lines.push_back(p.name);
+        for (const SvdPeripheral* pp : order) {
+            const SvdPeripheral& p = *pp;
+            const bool open = u.periph_open.contains(p.name), pinned = u.periph_pinned.contains(p.name);
+            const bool all = u.periph_filter.empty() || contains_nocase(p.name, u.periph_filter) || contains_nocase(p.group, u.periph_filter);
+            out.add(std::string(open ? "\xE2\x96\xBE " : "\xE2\x96\xB8 ") + (pinned ? "\xE2\x80\xA2 " : "") + p.name + "  " + periph_number(p.base, 32, 16) + (p.description.empty() ? "" : "  " + p.description) + "\n", open ? 3 : 0);
+            u.periph_lines.push_back({p.name, -1, -1});
             if (!open) continue;
-            for (const SvdRegister& r : p.registers) {
+            for (size_t ri = 0; ri < p.registers.size(); ++ri) {
+                const SvdRegister& r = p.registers[ri];
+                if (!all && !contains_nocase(r.name, u.periph_filter)) continue;
                 const auto it = u.periph_values.find(r.address);
-                std::string val = r.read_clears ? "(not read: reading it changes it)" : r.access == "write-only" ? "(write only)" : it == u.periph_values.end() ? "\xE2\x80\xA6" : it->second < 0 ? "(could not be read)" : hex(static_cast<u64>(it->second), r.size);
-                out.add("    " + r.name + "  " + hex(r.address, 32) + "  = " + val + (r.description.empty() ? "" : "  " + r.description) + "\n", 0);
-                u.periph_lines.push_back(p.name);
-                if (it == u.periph_values.end() || it->second < 0) continue;
-                for (const SvdField& f : r.fields) {
+                const bool have = it != u.periph_values.end() && it->second >= 0;
+                const auto was = u.periph_before.find(r.address);
+                const bool was_read = was != u.periph_before.end() && was->second >= 0;
+                std::string val = it != u.periph_values.end() ? (it->second < 0 ? "(could not be read)" : periph_number(static_cast<u64>(it->second), r.size, radix))
+                                  : r.read_clears ? "(not read: reading it changes it; r reads it)"
+                                  : r.access == "write-only" ? "(write only)" : "\xE2\x80\xA6";
+                out.add("    " + r.name + "  " + periph_number(r.address, 32, 16) + "  = ", 0);
+                out.add(val, have && was_read && was->second != it->second ? 3 : 0);  // (changed since the stop before: the accent)
+                out.add((r.description.empty() ? "" : "  " + r.description) + "\n", 0);
+                u.periph_lines.push_back({p.name, static_cast<i32>(ri), -1});
+                if (!have) continue;
+                for (size_t fi = 0; fi < r.fields.size(); ++fi) {
+                    const SvdField& f = r.fields[fi];
                     const u64 v = svd_field_value(f, static_cast<u64>(it->second));
+                    const bool changed = was_read && svd_field_value(f, static_cast<u64>(was->second)) != v;
                     const std::string bits = f.width == 1 ? "[" + std::to_string(f.lsb) + "]" : "[" + std::to_string(f.lsb + f.width - 1) + ":" + std::to_string(f.lsb) + "]";
                     const std::string named = svd_value_name(f, v);
-                    out.add("        " + f.name + " " + bits + " = " + (f.width == 1 ? std::to_string(v) : hex(v, f.width)) + (named.empty() ? "" : "  " + named) + "\n", 4);
-                    u.periph_lines.push_back(p.name);
+                    out.add("        " + f.name + " " + bits + " = ", 4);
+                    out.add((f.width == 1 ? std::to_string(v) : periph_number(v, f.width, radix)) + (named.empty() ? "" : "  " + named), changed ? 3 : 4);
+                    out.add("\n", 4);
+                    u.periph_lines.push_back({p.name, static_cast<i32>(ri), static_cast<i32>(fi)});
                 }
             }
         }
@@ -4493,60 +4630,197 @@ void Debugger::debug_periph_fill(i64 at) {
     host_.tab_fill(u.periph_doc, std::move(out.text), std::move(out.off), std::move(out.style), at, 0, true);
 }
 
-// A peripheral's registers read (each of its own size, but those reading changes), then the tab filled again.
-void Debugger::debug_periph_read(const SvdPeripheral& p) {
+// The tab filled again, its cursor where it was.
+void Debugger::debug_periph_refill() {
     State& u = *s_;
-    if (u.state != State::kStopped || !u.dap) return;
-    const u64 gen = u.periph_gen;
-    for (const SvdRegister& r : p.registers) {
-        if (r.read_clears || r.access == "write-only") continue;
-        const u64 addr = r.address;
-        const u32 size = r.size;
-        debug_read_words(addr & ~u64{3}, 1, [this, addr, size, gen](std::vector<i64> w) {
-            State& v = *s_;
-            if (v.periph_gen != gen) return;
-            i64 val = w.empty() ? -1 : w[0];
-            if (val >= 0 && size < 32) val = (val >> ((addr & 3) * 8)) & ((i64{1} << size) - 1);  // (a byte's or a half's of its word)
-            v.periph_values[addr] = val;
-            if (v.periph_doc) {
-                const Editor* ed = host_.editor_of(v.periph_doc);
-                debug_periph_fill(ed ? static_cast<i64>(ed->buf.line_of(ed->cursor())) : 0);
-            }
-            host_.redraw();
-        });
-    }
-}
-
-// A stop: what was read goes; the peripherals open in the tab read again.
-void Debugger::debug_periph_stopped() {
-    State& u = *s_;
-    ++u.periph_gen;
-    u.periph_values.clear();
-    if (!u.periph_doc || !u.svd) return;
-    for (const SvdPeripheral& p : u.svd->peripherals)
-        if (u.periph_open.contains(p.name)) debug_periph_read(p);
+    if (!u.periph_doc) return;
     const Editor* ed = host_.editor_of(u.periph_doc);
     debug_periph_fill(ed ? static_cast<i64>(ed->buf.line_of(ed->cursor())) : 0);
 }
 
-// Enter on a peripheral's line: opened (and read) or closed.
+// A register read (asked for: one that reading changes too) into the tab's values.
+void Debugger::debug_periph_read_one(const SvdRegister& r, std::function<void()> then) {
+    State& u = *s_;
+    if (u.state != State::kStopped || !u.dap) return;
+    const u64 gen = u.periph_gen, addr = r.address;
+    const u32 size = r.size;
+    const u32 words = size > 32 ? 2 : 1;
+    debug_read_words(addr & ~u64{3}, words, [this, addr, size, gen, then](std::vector<i64> w) {
+        State& v = *s_;
+        if (v.periph_gen != gen) return;
+        i64 val = w.empty() ? -1 : w[0];
+        if (size > 32) val = w.size() < 2 || w[0] < 0 || w[1] < 0 ? -1 : static_cast<i64>(static_cast<u64>(w[0]) | static_cast<u64>(w[1]) << 32);
+        else if (val >= 0 && size < 32) val = (val >> ((addr & 3) * 8)) & ((i64{1} << size) - 1);  // (a byte's or a half's of its word)
+        v.periph_values[addr] = val;
+        if (then) then();
+        debug_periph_refill();
+        host_.redraw();
+    });
+}
+
+// A peripheral's registers read (each of its own size, but those reading changes), then the tab filled again.
+void Debugger::debug_periph_read(const SvdPeripheral& p) {
+    for (const SvdRegister& r : p.registers)
+        if (!r.read_clears && r.access != "write-only") debug_periph_read_one(r, {});
+}
+
+// A stop: what was read goes (kept as the stop before's, to show what
+// changed); the peripherals open in the tab read again.
+void Debugger::debug_periph_stopped() {
+    State& u = *s_;
+    ++u.periph_gen;
+    if (!u.periph_values.empty()) u.periph_before = std::move(u.periph_values);
+    u.periph_values.clear();
+    if (!u.periph_doc || !u.svd) return;
+    for (const SvdPeripheral& p : u.svd->peripherals)
+        if (u.periph_open.contains(p.name)) debug_periph_read(p);
+    debug_periph_refill();
+}
+
+// The tab's keys: Enter (a peripheral opened or shut; on a register, it
+// read again), Right and Left (opened, shut), F2 (a field or register
+// written), h (hex, binary, decimal), r (the open ones read again, and
+// the one under the cursor though reading it changes it), p (pinned to
+// the top), / (a filter by name).
 bool Debugger::debug_periph_key(const SDL_KeyboardEvent& k) {
     const Front f = host_.front();
     State& u = *s_;
     if (!u.periph_doc || f.doc != u.periph_doc) return false;
-    if ((k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
+    if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
+    const bool shift = k.mod & SDL_KMOD_SHIFT;
+    const bool letters = !host_.modal() || host_.vim_normal_idle();
+    const bool enter = (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift;
+    const bool mine = enter || ((k.key == SDLK_RIGHT || k.key == SDLK_LEFT || k.key == SDLK_F2) && !shift) ||
+                      (letters && ((!shift && (k.key == SDLK_H || k.key == SDLK_R || k.key == SDLK_P)) || k.key == SDLK_SLASH));
+    if (!mine) return false;
+    if (!u.svd) return true;
     const u64 line = f.ed->buf.line_of(f.ed->cursor());
-    if (line >= u.periph_lines.size() || u.periph_lines[line].empty() || !u.svd) return true;
-    const std::string name = u.periph_lines[line];
-    // (the peripheral's own line: from a register's, its peripheral's)
-    u64 head = line;
-    while (head > 0 && u.periph_lines[head - 1] == name) --head;
-    if (u.periph_open.erase(name) == 0) {
-        u.periph_open.insert(name);
-        if (const SvdPeripheral* p = u.svd->peripheral(name)) debug_periph_read(*p);
+    const State::PeriphLine here = line < u.periph_lines.size() ? u.periph_lines[line] : State::PeriphLine{};
+    const SvdPeripheral* p = here.periph.empty() ? nullptr : u.svd->peripheral(here.periph);
+    const SvdRegister* r = p && here.reg >= 0 && static_cast<size_t>(here.reg) < p->registers.size() ? &p->registers[static_cast<size_t>(here.reg)] : nullptr;
+    auto head_line = [&]() {  // (the peripheral's own line, from a register's or a field's)
+        u64 h = line;
+        while (h > 0 && u.periph_lines[h - 1].periph == here.periph) --h;
+        return static_cast<i64>(h);
+    };
+    switch (k.key) {
+        case SDLK_H:
+            u.periph_radix = u.periph_radix == 16 ? 2 : u.periph_radix == 2 ? 10 : 16;
+            debug_periph_refill();
+            return true;
+        case SDLK_SLASH:
+            host_.ask(Host::kText, "Filter the peripherals (a name of a peripheral, its group or a register; nothing: all)", u.periph_filter, [this](const std::string& typed) {
+                s_->periph_filter = typed;
+                debug_periph_fill(0);
+            });
+            return true;
+        case SDLK_P:
+            if (!p) return true;
+            if (!u.periph_pinned.erase(p->name)) u.periph_pinned.insert(p->name);
+            debug_periph_fill(0);
+            for (size_t i = 0; i < u.periph_lines.size(); ++i)  // (the cursor stays on it, where it is now)
+                if (u.periph_lines[i].periph == here.periph && u.periph_lines[i].reg < 0) {
+                    debug_periph_fill(static_cast<i64>(i));
+                    break;
+                }
+            return true;
+        case SDLK_R:
+            if (u.state != State::kStopped) return host_.notify("The board is running: its registers are read when it stops"), true;
+            for (const SvdPeripheral& o : u.svd->peripherals)
+                if (u.periph_open.contains(o.name)) debug_periph_read(o);
+            if (r && r->read_clears) debug_periph_read_one(*r, {});
+            return true;
+        case SDLK_F2:
+            if (r) debug_periph_write(*p, *r, here.field >= 0 && static_cast<size_t>(here.field) < r->fields.size() ? &r->fields[static_cast<size_t>(here.field)] : nullptr);
+            return true;
+        default:
+            break;
     }
-    debug_periph_fill(static_cast<i64>(head));
+    if (!p) return true;
+    if (enter && r) {  // (a register: read again, as asked, though reading it changes it)
+        if (u.state == State::kStopped) debug_periph_read_one(*r, {});
+        return true;
+    }
+    const bool open = u.periph_open.contains(p->name);
+    if (k.key == SDLK_LEFT || (enter && open)) {
+        u.periph_open.erase(p->name);
+    } else if (!open) {
+        u.periph_open.insert(p->name);
+        debug_periph_read(*p);
+    }
+    debug_periph_fill(head_line());
     return true;
+}
+
+// F2: a field (its named values to choose from, or a number) or a whole
+// register written, while stopped: a field's by read-modify-write of its
+// register as it is now (svd_field_write), then the register read again.
+void Debugger::debug_periph_write(const SvdPeripheral& p, const SvdRegister& r, const SvdField* f) {
+    State& u = *s_;
+    std::string why;
+    if (!u.dap || u.state != State::kStopped) return host_.notify("The board is running: stop it to write " + r.name, 1);
+    if (!u.can.write_memory) return host_.notify("This debugger cannot write memory", 1);
+    if (!svd_writable(r, f, &why)) return host_.notify(why, 1);
+    const std::string periph = p.name;
+    const u64 addr = r.address;
+    const std::string rname = r.name;
+    const i32 field = f ? static_cast<i32>(f - r.fields.data()) : -1;
+    // (The register found again when the answer comes: the SVD stays as long as the session.)
+    auto reg_of = [this, periph, rname]() -> const SvdRegister* { return s_->svd ? s_->svd->reg(periph, rname) : nullptr; };
+    auto write = [this, addr, reg_of, periph](u64 value) {
+        State& v = *s_;
+        const SvdRegister* reg = reg_of();
+        if (!reg || !v.dap || v.state != State::kStopped) return;
+        std::string raw;
+        for (u32 i = 0; i < std::max<u32>(reg->size, 8) / 8; ++i) raw += static_cast<char>((value >> (8 * i)) & 0xff);
+        ++v.asking;
+        const std::string name = periph + "->" + reg->name;
+        v.dap->request("writeMemory", "{\"memoryReference\":" + quoted(hex(addr)) + ",\"data\":" + quoted(to_base64(raw)) + "}", [this, name, reg_of](const Dap::Message& m) {
+            State& w = *s_;
+            if (w.asking) --w.asking;
+        if (!m.success) return host_.notify("Cannot write " + name + ": " + why_not(m.message), 1);
+            if (const SvdRegister* again = reg_of(); again && !again->read_clears && again->access != "write-only") debug_periph_read_one(*again, {});
+            debug_frame(w.frame, false);  // (the variables, the watches and the memory, as they are now)
+        });
+    };
+    auto typed_value = [this, field, reg_of, write](const std::string& typed) {
+        const SvdRegister* reg = reg_of();
+        if (!reg || typed.empty()) return;
+        const SvdField* fl = field >= 0 && static_cast<size_t>(field) < reg->fields.size() ? &reg->fields[static_cast<size_t>(field)] : nullptr;
+        u64 value = 0;
+        const u32 bits = fl ? fl->width : reg->size;
+        if (!periph_parse(typed, fl, &value)) return host_.notify("Not a number" + std::string(fl && !fl->values.empty() ? " or a name of " + fl->name + "'s values" : "") + ": " + typed, 1);
+        if (bits < 64 && value >> bits) return host_.notify(typed + " does not fit in " + std::to_string(bits) + (bits == 1 ? " bit" : " bits"), 1);
+        if (!fl) return write((value & ~reg->key_mask) | reg->key);
+        // (A field: the register as it is now, read again first, and only that field changed.)
+        const SvdRegister one = *reg;
+        const size_t fi = static_cast<size_t>(field);
+        debug_read_words(one.address & ~u64{3}, one.size > 32 ? 2 : 1, [this, one, fi, value, write](std::vector<i64> w) {
+            i64 now = w.empty() ? -1 : w[0];
+            if (one.size > 32) now = w.size() < 2 || w[0] < 0 || w[1] < 0 ? -1 : static_cast<i64>(static_cast<u64>(w[0]) | static_cast<u64>(w[1]) << 32);
+            else if (now >= 0 && one.size < 32) now = (now >> ((one.address & 3) * 8)) & ((i64{1} << one.size) - 1);
+            if (now < 0) return host_.notify(one.name + " could not be read, so its field is not written alone (F2 on the register writes it whole)", 1);
+            write(svd_field_write(one, one.fields[fi], static_cast<u64>(now), value));
+        });
+    };
+    const auto it = u.periph_values.find(addr);
+    const bool have = it != u.periph_values.end() && it->second >= 0;
+    if (f && !f->values.empty()) {
+        std::vector<std::string> rows;
+        for (const SvdValue& v : f->values) rows.push_back(v.name + "  " + periph_number(v.value, f->width, 16) + (v.description.empty() ? "" : "  " + v.description));
+        rows.push_back("Another value\xE2\x80\xA6");
+        std::vector<std::string> names;
+        for (const SvdValue& v : f->values) names.push_back(v.name);
+        const std::string fname = f->name;
+        host_.choose_item(rname + "." + fname, std::move(rows), [this, names, typed_value, fname, rname](int i) {
+            if (i < 0) return;
+            if (static_cast<size_t>(i) < names.size()) return typed_value(names[static_cast<size_t>(i)]);
+            host_.ask(Host::kText, rname + "." + fname + " =", "", typed_value);
+        });
+        return;
+    }
+    const std::string now = !have ? std::string() : f ? periph_number(svd_field_value(*f, static_cast<u64>(it->second)), f->width, 16) : periph_number(static_cast<u64>(it->second), r.size, 16);
+    host_.ask(Host::kText, (f ? rname + "." + f->name + " (" + std::to_string(f->width) + (f->width == 1 ? " bit" : " bits") + ")" : periph + "->" + rname) + " =", now, typed_value);
 }
 
 // A register named in the source (PERIPH->REG, as CMSIS's headers name them)

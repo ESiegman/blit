@@ -173,9 +173,13 @@ public:
     void debug_fault_open();  // "Show the fault report"
     // A board's peripherals (its SVD): their tab, a register's hover.
     const struct Svd* debug_svd();
+    std::string debug_pack_svd(const std::string& chip);
     void debug_periph_open();  // "Show the peripherals"
     void debug_periph_fill(i64 at);
     void debug_periph_read(const struct SvdPeripheral& p);
+    void debug_periph_read_one(const struct SvdRegister& r, std::function<void()> then);
+    void debug_periph_refill();
+    void debug_periph_write(const struct SvdPeripheral& p, const struct SvdRegister& r, const struct SvdField* f);
     void debug_periph_stopped();
     bool debug_periph_key(const SDL_KeyboardEvent& k);
     bool debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then);
