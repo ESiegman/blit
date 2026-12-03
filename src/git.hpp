@@ -150,6 +150,20 @@ GitDiff parse_diff(std::string_view text);
 // about. Empty when no change is chosen.
 std::string diff_patch(std::string_view text, const GitDiff& diff, std::span<const u8> chosen, bool reverse);
 
+// The code a diff or a merge tab shows, for its syntax colours: each file's
+// lines of one side (as they were, as they are; theirs, the result, yours)
+// in a text of their own, as the tab shows them (tabs as spaces, in two
+// columns or a merge), each ended by a newline; and which bytes of the
+// tab's text are which of them. ("path": the file, from the top of the
+// repository; "" where the tab knows it, a merge's.)
+struct GitCode {
+    std::string path, text;
+};
+struct GitCodeRun {
+    u32 out = 0, len = 0;  // bytes [out, out + len) of the tab's text
+    u32 code = 0, at = 0;  // are bytes [at, at + len) of codes[code].text
+};
+
 // What a diff tab shows, made on git's thread: the diff, or its hunks in two
 // columns side by side (each line beside the one it became, and within a
 // changed line what stayed the same muted), with the colours of its text.
@@ -165,6 +179,8 @@ struct GitDiffView {
     // lines are the diff's own.
     std::vector<u32> left, right;
     u32 cols = 0;  // two columns: the room they were made for; 0 for one column
+    std::vector<GitCode> codes;
+    std::vector<GitCodeRun> runs;
 };
 // The view of a diff: in one column (cols 0) or two, laid out for a text
 // area `cols` wide, with tabs `tab_width` apart.
@@ -214,6 +230,8 @@ struct GitMergeView {
     std::vector<u32> off;
     std::vector<u8> style;
     std::vector<u32> chunk_of_row;
+    std::vector<GitCode> codes;  // theirs, the result, yours
+    std::vector<GitCodeRun> runs;
 };
 void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out);
 

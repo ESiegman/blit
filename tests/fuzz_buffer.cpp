@@ -3990,8 +3990,10 @@ void parsers_test(int seeds) {
             for (u8& c : chosen) c = static_cast<u8>(rnd(2));
             seen += diff_patch(s, diff, chosen, rnd(2)).size();
             GitDiffView view;
-            diff_view(s, diff, 1 + static_cast<u32>(rnd(120)), 4, &view);
+            diff_view(s, diff, rnd(2) ? 0 : 1 + static_cast<u32>(rnd(120)), 4, &view);
             seen += view.text.size();
+            for (const GitCodeRun& r : view.runs)
+                if (r.code >= view.codes.size() || r.out + r.len > view.text.size() || r.at + r.len > view.codes[r.code].text.size()) std::abort();
             for (u32 line = 0; line <= diff.lines(); ++line) seen += static_cast<u64>(diff.hunk_at(line) + 1);
         }
         for (const std::string& t : statuses) seen += parse_status(spoil(t)).entries.size();
@@ -7381,6 +7383,10 @@ void git_test(int seeds) {
             GitMergeView v;
             merge_view(m, 60, 4, &v);
             check(v.chunk_of_row.size() == 1 + 1 + 2 + 2 + 2 + 1 && v.chunk_of_row[0] == ~0u && v.text.starts_with("Theirs"), "merge: laid out in three columns");
+            bool held = v.codes.size() == 3 && !v.runs.empty();
+            for (const GitCodeRun& r : v.runs)
+                held = held && r.code < 3 && v.text.compare(r.out, r.len, v.codes[r.code].text, r.at, r.len) == 0;
+            check(held && v.codes[1].text == m.result(), "merge: its code, theirs, the result and yours, each run where its side has it");
         }
         // And with random texts: where one side is the base, the other is the result; where both are alike, they are.
         {
@@ -7566,6 +7572,19 @@ void git_test(int seeds) {
             level = level && b == bar;
         }
         check(bar != std::string::npos && level, "two columns: lines aligned");
+        // The code each shows, for its colours: each run of the tab's text is that of a file's side.
+        auto runs_hold = [](const std::string& text, const std::vector<GitCode>& codes, const std::vector<GitCodeRun>& runs) {
+            for (const GitCodeRun& r : runs)
+                if (r.code >= codes.size() || r.out + r.len > text.size() || r.at + r.len > codes[r.code].text.size() ||
+                    text.compare(r.out, r.len, codes[r.code].text, r.at, r.len) != 0)
+                    return false;
+            return !runs.empty();
+        };
+        check(runs_hold(v.text, v.codes, v.runs) && v.codes.size() == 2 && v.codes[0].path == "f.txt", "two columns: its code, each run where its side has it");
+        diff_view(diff, d, 0, 4, &v);
+        check(runs_hold(v.text, v.codes, v.runs) && v.codes.size() == 2 && v.codes[1].text.find("TWO\n") != std::string::npos &&
+                  v.codes[0].text.find("TWO") == std::string::npos && v.codes[0].text.find("two\n") != std::string::npos,
+              "one column: its code as it was and as it is, each run where it is");
         // Within a changed line, what stayed the same is muted and what changed is not.
         const std::string small = "diff --git a/c b/c\n--- a/c\n+++ b/c\n@@ -1 +1 @@\n-int x = 1;\n+int x = 2;\n";
         const GitDiff sd = parse_diff(small);

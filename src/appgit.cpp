@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <thread>
 
 #include <unistd.h>
 
@@ -20,6 +21,9 @@
 #include "texdata.hpp"
 #include "imagetabs.hpp"
 #include "gitpanel.hpp"
+#include "grammars.hpp"
+#include "highlight.hpp"
+#include "syntax.hpp"
 #include "look.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
@@ -108,6 +112,8 @@ struct GitView {
     std::shared_ptr<const std::string> source;  // the diff as git printed it
     std::shared_ptr<const GitDiff> diff;
     std::vector<u32> left, right;   // two columns: the diff's lines each line of the tab shows
+    std::vector<u32> plain_off;     // its colours as laid out, before its code's are put in (for the tests)
+    std::vector<u8> plain_style;
     // The keys for the hunk the cursor is in, after its heading.
     std::vector<u32> note_cells;
     GridNote note;
@@ -138,9 +144,22 @@ struct GitView {
     }
 };
 
+// A diff or a merge tab's code, coloured on a thread of its own: what it
+// was asked for (the tab, its text's revision), and what came of it: the
+// tab's marks with the code's colours in them, the code's styles by name.
+struct CodeColours {
+    u64 doc = 0, rev = 0;
+    std::atomic<bool> done{false};
+    bool any = false;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    std::vector<std::string> names;
+};
+
 struct App::GitUi final : GitPanel::Host {
     App& app;
     GitPanel panel;
+    std::vector<std::pair<std::shared_ptr<CodeColours>, std::jthread>> colouring;  // (joined as blit goes)
     GitModel& m() { return panel.model(); }
     const GitModel& m() const { return panel.model(); }
 
@@ -251,6 +270,7 @@ bool App::confirm(const std::string& what, const char* yes) {
 // Takes in what git has finished.
 void App::sync_git() {
     GitUi& g = *gitui_;
+    git_colours_take();
     // A frame is drawn only for news that shows: an answer that changes
     // nothing on screen (a status while the Git tab is shut, changed lines
     // that are the ones already marked) costs no frame.
@@ -673,6 +693,114 @@ void App::git_view_ask(Doc& d, bool again) {
     git_.view(d.id, v.args, again ? v.source : nullptr, cols, d.ed.tab_width);
 }
 
+void App::git_colour_code(Doc& d, std::vector<GitCode> codes, std::vector<GitCodeRun> runs, bool all, const std::string& path) {
+    d.code_styles.clear();
+    d.line_signs.clear();
+    if (!cfg_.syntax || runs.empty() || !d.marks) return;
+    size_t bytes = 0;
+    for (const GitCode& c : codes) bytes += c.text.size();
+    if (bytes > (8u << 20) || d.ed.buf.size() > (16u << 20)) return;  // (too much to colour at once)
+    auto job = std::make_shared<CodeColours>();
+    job->doc = d.id;
+    job->rev = d.ed.revision();
+    // (The marks as laid out, a style a byte, for the code's to go over.)
+    std::vector<u8> base(d.ed.buf.size(), 0);
+    for (size_t i = 0; i < d.marks->size(); ++i) {
+        const u64 from = d.marks->at(i), to = i + 1 < d.marks->size() ? d.marks->at(i + 1) : base.size();
+        std::fill(base.begin() + static_cast<i64>(std::min<u64>(from, base.size())), base.begin() + static_cast<i64>(std::min<u64>(to, base.size())), d.marks->style[i]);
+    }
+    SyntaxOptions so;
+    so.parser_dirs = cfg_.parser_dirs;
+    so.query_dirs = cfg_.query_dirs;
+    so.parsers = grammar_parsers(grammar_list(cfg_.grammars));
+    so.max_bytes = static_cast<u64>(cfg_.syntax_max_mb * 1048576.0f);
+    std::vector<GrammarSource> own = cfg_.grammars;
+    std::jthread t([job, codes = std::move(codes), runs = std::move(runs), base = std::move(base), so, own, all, path]() mutable {
+        // Each code coloured as its file's language is; their styles' names
+        // made one list (a tab's code may be of several languages).
+        std::vector<std::vector<u8>> styles(codes.size());
+        std::vector<std::vector<u8>> ids(codes.size());
+        for (size_t c = 0; c < codes.size(); ++c) {
+            const std::string& p = codes[c].path.empty() ? path : codes[c].path;
+            const std::string_view first = std::string_view(codes[c].text).substr(0, codes[c].text.find('\n'));
+            const std::string lang = Syntax::language_for(p, first, own);
+            std::vector<std::string> names;
+            if (lang.empty() || codes[c].text.empty() || !Syntax::highlight_text(lang, codes[c].text, so, &styles[c], &names)) continue;
+            ids[c].assign(names.size(), 0);
+            for (size_t k = 1; k < names.size(); ++k) {
+                auto at = std::ranges::find(job->names, names[k]);
+                if (at == job->names.end()) {
+                    if (job->names.size() + 5 >= 256) continue;
+                    job->names.push_back(names[k]);
+                    at = job->names.end() - 1;
+                }
+                ids[c][k] = static_cast<u8>(5 + (at - job->names.begin()));
+            }
+        }
+        for (const GitCodeRun& r : runs) {
+            if (r.code >= codes.size() || ids[r.code].empty()) continue;
+            const std::vector<u8>& st = styles[r.code];
+            for (u32 k = 0; k < r.len && r.out + k < base.size() && r.at + k < st.size(); ++k) {
+                u8& b = base[r.out + k];
+                const u8 s = st[r.at + k] < ids[r.code].size() ? ids[r.code][st[r.at + k]] : 0;
+                if (all) b = s, job->any |= s != 0;  // (every line of code: its colours, else plain)
+                else if (b == 0 && s) b = s, job->any = true;  // (what did not change: its colours)
+            }
+        }
+        for (u32 i = 0; i < base.size(); ++i)
+            if (job->style.empty() || job->style.back() != base[i]) job->off.push_back(i), job->style.push_back(base[i]);
+        job->done = true;
+        post_wake(Wake::kGit);
+    });
+    gitui_->colouring.emplace_back(std::move(job), std::move(t));
+}
+
+bool App::gitui_colouring_idle() const {
+    return std::ranges::all_of(gitui_->colouring, [](const auto& c) { return c.first->done.load(); });
+}
+
+// The colours worked out for diff and merge tabs, taken by those whose
+// text is still what they were worked out for.
+void App::git_colours_take() {
+    auto& list = gitui_->colouring;
+    bool took = false;
+    for (size_t i = 0; i < list.size();) {
+        CodeColours& c = *list[i].first;
+        if (!c.done) {
+            ++i;
+            continue;
+        }
+        Doc* d = find_doc(c.doc);
+        if (d && d->marks && d->ed.revision() == c.rev && c.any) {
+            auto h = std::make_unique<Highlights>();
+            h->base = 0;
+            h->end = d->ed.buf.size();
+            h->off = std::move(c.off);
+            h->style = std::move(c.style);
+            h->seal();
+            d->marks = std::move(h);
+            d->code_styles = std::move(c.names);
+            if (d->gitview && !d->gitview->two) {  // (one column: each line of code's bar, by its sign)
+                const Buffer& b = d->ed.buf;
+                d->line_signs.assign(b.line_count(), 0);
+                const GitDiff* diff = d->gitview->diff.get();
+                for (const GitDiff::Hunk& hk : diff ? diff->hunks : std::vector<GitDiff::Hunk>{})
+                    for (u32 l = hk.first + 1; l < hk.last && l < b.line_count(); ++l) {
+                        char ch = 0;
+                        b.read(b.line_start(l), &ch, 1);
+                        d->line_signs[l] = ch == '+' ? 1 : ch == '-' ? 2 : 0;
+                    }
+                ++d->hunks_gen;
+            }
+            took = true;
+        }
+        list.erase(list.begin() + static_cast<i64>(i));
+    }
+    if (!took) return;
+    for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
+    pick_theme();
+}
+
 // A diff tab's text has come: it takes the place of what the tab showed (if
 // it is another), with the cursor on the hunk it was on, or the one asked for.
 void App::git_view_set(Pane& p, Doc& d, Git::Result& r) {
@@ -710,6 +838,8 @@ void App::git_view_set(Pane& p, Doc& d, Git::Result& r) {
         auto h = std::make_unique<Highlights>();
         h->base = 0;
         h->end = view.text.size();
+        v.plain_off = view.off;
+        v.plain_style = view.style;
         h->off = std::move(view.off);
         h->style = std::move(view.style);
         h->seal();
@@ -722,6 +852,7 @@ void App::git_view_set(Pane& p, Doc& d, Git::Result& r) {
         v.cols = view.cols;
         v.two = view.cols > 0;
         v.note_key = 0;
+        git_colour_code(d, std::move(view.codes), std::move(view.runs), !v.two, v.path);
     }
     const std::vector<GitDiff::Hunk>& hunks = v.diff->hunks;
     if (v.goto_line) {  // the hunk with that line of the file, or the first after it
@@ -1700,6 +1831,7 @@ void App::git_merge_lay(Doc& d, i64 chunk) {
     d.style_bits[3] = kInkAccent << kCellInkShift;
     d.style_bits[4] = kInkMuted << kCellInkShift;
     d.widest_rev = d.indent_rev = ~0ull;
+    git_colour_code(d, std::move(view.codes), std::move(view.runs), false, mv.rel);
     u64 to = std::min<u64>(row, d.ed.buf.line_count() - 1);
     if (chunk >= 0)
         for (size_t r = 0; r < mv.chunk_of_row.size(); ++r)
@@ -2364,7 +2496,7 @@ std::string App::git_view_dump() {
         open = st;
     };
     for (size_t i = 0; i <= text.size(); ++i) {
-        while (d.marks && m < d.marks->size() && d.marks->at(m) <= i) now = d.marks->style[m++];
+        while (m < v.plain_off.size() && v.plain_off[m] <= i) now = v.plain_style[m++];
         if (i == text.size() || text[i] == '\n') {
             set(0);
             while (line.ends_with(' ')) line.pop_back();

@@ -431,22 +431,13 @@ void App::pick_theme() {
     for (const std::unique_ptr<Pane>& p : panes_) {
         if (!p->doc) continue;
         Doc& d = *p->doc;
-        if (d.marks) {  // a diff: added, removed, a hunk's heading, the rest of the headings
-            d.style_bits[1] = kInkAdded << kCellInkShift;
-            d.style_bits[2] = kInkDiagnostic << kCellInkShift;
-            d.style_bits[3] = kInkAccent << kCellInkShift;
-            d.style_bits[4] = kInkMuted << kCellInkShift;
-            continue;
-        }
-        const std::vector<std::string>& names = d.syntax.style_names();
-        d.styles_known = names.size();
-        std::fill(std::begin(d.style_bits), std::end(d.style_bits), 0u);
-        for (size_t s = 1; s < names.size() && s < 256; ++s) {
+        // Each syntax style's ink (a colour the palette has, or one more) and face.
+        auto bits_of = [&](const std::string& name) {
             // A bracket by its depth (the worker's "bracket.N"): the theme's
             // colour for that depth, else what punctuation is.
             TokenStyle style;
-            if (names[s].starts_with("bracket.") && cfg_.syntax_brackets && !tc.brackets.empty()) style.color = tc.brackets[static_cast<size_t>(std::atoi(names[s].c_str() + 8)) % tc.brackets.size()];
-            else style = tc.syntax_style(names[s].starts_with("bracket.") ? std::string_view("punctuation.bracket") : std::string_view(names[s]));
+            if (name.starts_with("bracket.") && cfg_.syntax_brackets && !tc.brackets.empty()) style.color = tc.brackets[static_cast<size_t>(std::atoi(name.c_str() + 8)) % tc.brackets.size()];
+            else style = tc.syntax_style(name.starts_with("bracket.") ? std::string_view("punctuation.bracket") : std::string_view(name));
             const Rgb c = style.color;
             u32 face = cfg_.font_style_of(style);
             if (!font_->ensure_style(face)) face = 0;
@@ -456,7 +447,21 @@ void App::pick_theme() {
                 if (inks == kInkSyntaxEnd) ink = 0;  // out of inks: plain text
                 else std::ranges::copy(std::array<float, 4>{c.r, c.g, c.b, 1}, theme_.palette[inks++]);
             }
-            d.style_bits[s] = (ink << kCellInkShift) | (face << Font::kStyleShift);
+            return (ink << kCellInkShift) | (face << Font::kStyleShift);
+        };
+        if (d.marks) {  // a diff: added, removed, a hunk's heading, the rest of the headings (and its code's colours, from 5 on)
+            d.style_bits[1] = kInkAdded << kCellInkShift;
+            d.style_bits[2] = kInkDiagnostic << kCellInkShift;
+            d.style_bits[3] = kInkAccent << kCellInkShift;
+            d.style_bits[4] = kInkMuted << kCellInkShift;
+            for (size_t s = 0; s < d.code_styles.size() && s + 5 < 256; ++s) d.style_bits[s + 5] = bits_of(d.code_styles[s]);
+            continue;
+        }
+        const std::vector<std::string>& names = d.syntax.style_names();
+        d.styles_known = names.size();
+        std::fill(std::begin(d.style_bits), std::end(d.style_bits), 0u);
+        for (size_t s = 1; s < names.size() && s < 256; ++s) {
+            d.style_bits[s] = bits_of(names[s]);
         }
     }
     dirty_ = true;

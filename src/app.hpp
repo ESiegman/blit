@@ -216,6 +216,11 @@ struct Doc {
     u64 blame_then = ~0ull;
     u8 blame_then_do = 0;
     std::shared_ptr<struct GitView> gitview;  // a diff tab's: what it shows, how it was asked for, its hunks
+    // A diff or a merge tab's code coloured as its language is (appgit.cpp):
+    // the syntax styles its marks have from 5 on, by name; and in one column,
+    // each line's bar in the gutter (1 added, 2 taken away).
+    std::vector<std::string> code_styles;
+    std::vector<u8> line_signs;
     std::shared_ptr<RebaseView> rebase;  // an interactive rebase's tab: the commits, and what is done with each (appgit.cpp)
     std::shared_ptr<MergeView> merge;  // a merge tab's: a conflicted file's three versions, and what is taken of each (appgit.cpp)
     u64 seen_rev = ~0ull, changed_ns = 0;  // when its text was last seen to have changed
@@ -2017,6 +2022,13 @@ private:
     // command typed, decided by its exit status or by the benchmark results
     // it writes compared with a run kept (blit --bisect-bench).
     void git_bisect_pick();
+    // A diff or a merge tab's code given its syntax colours, worked out on
+    // a thread of their own and taken once its text is still the same
+    // (in one column every line of code: the sign and the gutter say what
+    // changed; elsewhere the code that did not change).
+    void git_colour_code(Doc& d, std::vector<GitCode> codes, std::vector<GitCodeRun> runs, bool all, const std::string& path);
+    void git_colours_take();
+    bool gitui_colouring_idle() const;  // (no tab's code is being coloured)
     void git_before_show();
     void git_revert_here();
     void git_before_layout(FrameDesc& fd);

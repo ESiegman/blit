@@ -359,6 +359,31 @@ def test_format_only_the_changed_lines(t):
     check(t, "a file git does not know yet: all new, all formatted", got.split(" @ ")[0], "A = 1 / B = 2 / ")
 
 
+def test_code_colours_in_diff_and_merge_tabs(t):
+    # A diff tab's code coloured as its language is (in one column every
+    # line of code, the gutter's bars saying which were added and taken
+    # away); a merge tab's too. Looked at only where the Python grammar is
+    # installed in the data folder blit uses; elsewhere, no colours and
+    # nothing else changed.
+    setup(t)
+    fresh(t)
+    t.write("ada/f.py", "def f(x):\n    return x + 1\n")
+    git(t, "ada", "add", "f.py")
+    git(t, "ada", "commit", "-qm", "Code")
+    t.write("ada/f.py", "def f(x):\n    # add two\n    return x + 2\n")
+    installed = re.search(r"^ *python +installed", subprocess.run([t.binary, "--grammars"], env=t.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout, re.M)
+    out = lines(t, "frame;gitwait;git:diff:f.py;gitwait;codecolours;gitview", t.path("ada/f.py"))
+    view = [l for l in out if l.startswith("changes f.py")]
+    check(t, "the diff's lines, as they were coloured added and taken away", joined(out[out.index(view[0]):] if view else out, "/").split("/", 1)[1] if view else "", "diff --git a/f.py b/f.py/index/--- a/f.py/+++ b/f.py/@@ -1,2 +1,3 @@/ def f(x):/[--    return x + 1-]/{++    # add two+}/{++    return x + 2+}/".replace("index/", re.sub(r".*(index [^/]*/).*", r"\1", joined(out, "/"), flags=re.S)))
+    colours = [l for l in out if l.startswith("code colours") or l.startswith("no code colours")]
+    if not installed:
+        print("code colours skipped: the python grammar is not installed")
+        check(t, "no grammar: no code colours", colours[0] if colours else "", "no code colours")
+        return
+    got = colours[0] if colours else ""
+    check(t, "the code coloured (a keyword, a comment), and each line of code's bar", ("keyword" in got) and ("comment" in got) and got.endswith("| bars 7- 8+ 9+"), True)
+
+
 def test_discarded_untracked_diff(t):
     # Throwing changes away; a file git does not know; a diff in a tab.
     setup(t)

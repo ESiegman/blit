@@ -1041,17 +1041,33 @@ void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out) {
         out->style.push_back(st);
     };
     const u32 w = std::max<u32>(12, cols > 6 ? (cols - 6) / 3 : 0);
-    // A line as the rows of a column w wide (each padded to it but the last column's).
+    // A line as the rows of a column w wide (each padded to it but the last
+    // column's), and where each starts in its side's code.
+    out->codes.assign(3, {});
+    out->runs.clear();
+    struct Row {
+        std::string text;
+        u32 code = 0, at = 0;
+    };
     Cells cells;
-    auto rows_of = [&](const std::string& line, std::vector<std::string>* rows) {
+    auto rows_of = [&](const std::string& line, u32 code, std::vector<Row>* rows) {
         std::string_view l = line;
         if (l.ends_with('\n')) l.remove_suffix(1);
         cells.set(l, tab_width);
-        std::string row;
+        std::string& side = out->codes[code].text;
+        const u32 base = static_cast<u32>(side.size());
+        side += cells.text;
+        side += '\n';
+        Row row{{}, code, base};
         u32 used = 0;
         for (const Cells::Ch& ch : cells.ch) {
-            if (used + ch.w > w) rows->push_back(std::move(row)), row.clear(), used = 0;
-            row.append(cells.text, ch.b0, ch.b1 - ch.b0);
+            if (used + ch.w > w) {
+                const u32 next = row.at + static_cast<u32>(row.text.size());
+                rows->push_back(std::move(row));
+                row = Row{{}, code, next};
+                used = 0;
+            }
+            row.text.append(cells.text, ch.b0, ch.b1 - ch.b0);
             used += ch.w;
         }
         rows->push_back(std::move(row));
@@ -1066,8 +1082,9 @@ void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out) {
         }
         return n;
     };
-    auto cell = [&](const std::string& r, u8 st, bool pad) {
+    auto cell = [&](const std::string& r, u8 st, bool pad, const Row* from = nullptr) {
         mark(st);
+        if (from && !r.empty()) out->runs.push_back({static_cast<u32>(s.size()), static_cast<u32>(r.size()), from->code, from->at});
         s += r;
         if (pad) {
             mark(0);
@@ -1082,10 +1099,10 @@ void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out) {
     using C = GitMerge::Chunk;
     for (u32 k = 0; k < m.chunks.size(); ++k) {
         const C& c = m.chunks[k];
-        std::vector<std::string> left, mid, right;
-        for (u32 i = c.t0; i < c.t1; ++i) rows_of(m.theirs[i], &left);
-        for (const std::string& l : m.lines_of(c)) rows_of(l, &mid);
-        for (u32 i = c.y0; i < c.y1; ++i) rows_of(m.yours[i], &right);
+        std::vector<Row> left, mid, right;
+        for (u32 i = c.t0; i < c.t1; ++i) rows_of(m.theirs[i], 0, &left);
+        for (const std::string& l : m.lines_of(c)) rows_of(l, 1, &mid);
+        for (u32 i = c.y0; i < c.y1; ++i) rows_of(m.yours[i], 2, &right);
         u8 sl = 0, sm = 0, sr = 0;
         switch (c.kind) {
             case C::kSame: break;
@@ -1104,11 +1121,11 @@ void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out) {
         const size_t n = std::max({left.size(), mid.size(), right.size(), size_t{1}});
         static const std::string none;
         for (size_t r = 0; r < n; ++r) {
-            cell(r < left.size() ? left[r] : none, sl, true);
+            cell(r < left.size() ? left[r].text : none, sl, true, r < left.size() ? &left[r] : nullptr);
             mark(4), s += " │ ";
-            cell(r < mid.size() ? mid[r] : none, sm, true);
+            cell(r < mid.size() ? mid[r].text : none, sm, true, r < mid.size() ? &mid[r] : nullptr);
             mark(4), s += " │ ";
-            cell(r < right.size() ? right[r] : none, sr, false);
+            cell(r < right.size() ? right[r].text : none, sr, false, r < right.size() ? &right[r] : nullptr);
             s += '\n';
             out->chunk_of_row.push_back(k);
         }
@@ -1122,7 +1139,35 @@ void diff_view(std::string_view text, const GitDiff& diff, u32 cols, u32 tab_wid
     out->left.clear();
     out->right.clear();
     out->cols = cols;
+    out->codes.clear();
+    out->runs.clear();
     std::string& s = out->text;
+    // Each file's code, as it was and as it is: the file a hunk is of (its
+    // header's "+++ b/..." line, or "--- a/..." for one taken away), and
+    // the two codes of it.
+    u32 file_head = ~0u, old_code = 0, new_code = 0;
+    auto file_of = [&](const GitDiff::Hunk& hk) {
+        if (hk.head0 == file_head) return;
+        file_head = hk.head0;
+        std::string path;
+        for (u32 i = hk.head0; i < hk.head1; ++i) {
+            std::string_view l = line_of(text, diff, i);
+            if (l.ends_with('\r')) l.remove_suffix(1);
+            if (l.starts_with("+++ ") && l != "+++ /dev/null") path = l.substr(l.starts_with("+++ b/") ? 6 : 4);
+            else if (l.starts_with("--- ") && path.empty() && l != "--- /dev/null") path = l.substr(l.starts_with("--- a/") ? 6 : 4);
+        }
+        old_code = static_cast<u32>(out->codes.size());
+        new_code = old_code + 1;
+        out->codes.push_back({path, {}});
+        out->codes.push_back({path, {}});
+    };
+    // Bytes of the tab's text from `out_at` on, which are `piece`, as the next of a code's.
+    auto code_run = [&](u32 code, u32 out_at, std::string_view piece, bool line_end) {
+        std::string& t = out->codes[code].text;
+        if (!piece.empty()) out->runs.push_back({out_at, static_cast<u32>(piece.size()), code, static_cast<u32>(t.size())});
+        t += piece;
+        if (line_end) t += '\n';
+    };
     auto mark = [&](u8 st) {
         const u32 at = static_cast<u32>(s.size());
         if (!out->style.empty() && out->style.back() == st) return;
@@ -1142,8 +1187,16 @@ void diff_view(std::string_view text, const GitDiff& diff, u32 cols, u32 tab_wid
             while (h < diff.hunks.size() && diff.hunks[h].last <= i) ++h;
             const bool in = h < diff.hunks.size() && diff.hunks[h].first < i;
             const u32 at = static_cast<u32>(diff.line_off[i]);
-            const u8 st = diff_style(line_of(text, diff, i), in);
+            const std::string_view l = line_of(text, diff, i);
+            const u8 st = diff_style(l, in);
             if (out->style.empty() || out->style.back() != st) out->off.push_back(at), out->style.push_back(st);
+            if (in && !l.empty() && (l[0] == ' ' || l[0] == '+' || l[0] == '-')) {  // (a line of code: as it was, as it is, or both)
+                file_of(diff.hunks[h]);
+                std::string_view body = l.substr(1);
+                if (body.ends_with('\r')) body.remove_suffix(1);
+                if (l[0] != '+') code_run(old_code, at + 1, body, true);
+                if (l[0] != '-') code_run(new_code, at + 1, body, true);
+            }
         }
         return;
     }
@@ -1176,27 +1229,38 @@ void diff_view(std::string_view text, const GitDiff& diff, u32 cols, u32 tab_wid
         const bool has_a = ai != ~0u, has_b = bi != ~0u;
         size_t ka = 0, kb = 0;  // the next character of each
         bool first = true;
+        // (Each side's line, the next in its code; where it starts there.)
+        const u32 a_at = has_a ? static_cast<u32>(out->codes[old_code].text.size()) : 0, b_at = has_b ? static_cast<u32>(out->codes[new_code].text.size()) : 0;
+        if (has_a) out->codes[old_code].text.append(a.text).push_back('\n');
+        if (has_b) out->codes[new_code].text.append(b.text).push_back('\n');
+        auto run = [&](u32 code, u32 base, u32 from, u32 out_at) {
+            if (s.size() > out_at) out->runs.push_back({out_at, static_cast<u32>(s.size() - out_at), code, base + from});
+        };
         while (first || ka < a.ch.size() || kb < b.ch.size()) {
             number(ak, has_a && first);
             u32 used = 0;
+            u32 out_at = static_cast<u32>(s.size()), from = ka < a.ch.size() ? a.ch[ka].b0 : 0;
             if (has_a)
                 for (; ka < a.ch.size() && used + a.ch[ka].w <= w; ++ka) {
                     mark(a.ch[ka].changed ? sa : same_a);
                     s.append(std::string_view(a.text).substr(a.ch[ka].b0, a.ch[ka].b1 - a.ch[ka].b0));
                     used += a.ch[ka].w;
                 }
+            if (has_a) run(old_code, a_at, from, out_at);
             mark(0);
             s.append(w - used + 1, ' ');
             mark(4);
             s.append("\xE2\x94\x82 ");  // a line down between the two
             number(bk, has_b && first);
             used = 0;
+            out_at = static_cast<u32>(s.size()), from = kb < b.ch.size() ? b.ch[kb].b0 : 0;
             if (has_b)
                 for (; kb < b.ch.size() && used + b.ch[kb].w <= w; ++kb) {
                     mark(b.ch[kb].changed ? sb : same_b);
                     s.append(std::string_view(b.text).substr(b.ch[kb].b0, b.ch[kb].b1 - b.ch[kb].b0));
                     used += b.ch[kb].w;
                 }
+            if (has_b) run(new_code, b_at, from, out_at);
             mark(0);
             s.push_back('\n');
             out->left.push_back(ai);
@@ -1215,6 +1279,7 @@ void diff_view(std::string_view text, const GitDiff& diff, u32 cols, u32 tab_wid
             continue;
         }
         const GitDiff::Hunk& hk = diff.hunks[h++];
+        file_of(hk);
         full(i, 3);
         u32 ok = hk.old_start, nk = hk.new_start;
         std::vector<u32> minus, plus;

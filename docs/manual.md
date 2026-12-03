@@ -1076,6 +1076,17 @@ column go on in the rows below. `|` again goes back to one column, and
 diffs open the way the last one was turned. Two columns stage the same way:
 a row selected is both its lines.
 
+**Code colours in diffs and merges.** Where its file's language has a
+grammar installed, a diff tab's code is coloured as that language is,
+each file's lines as they were and as they are coloured on their own (a
+diff of several files, each its own way). In one column every line of
+code has its colours: the `+` or `-` before it, and a bar in the gutter,
+green or red, say it was added or taken away. In two columns, and in a
+merge tab's three, the code that did not change has its colours, and what
+changed (and what a merge takes or leaves) keeps the colours that say so.
+The colours are worked out on a thread of their own and come a moment
+after the text; `syntax.enabled = false` leaves the code plain.
+
 **A file's history.** "Git: The file's history" opens a tab of the
 commits that changed the file in front, newest first, followed through
 renames, each with its change; "Git: The history of the lines chosen" does

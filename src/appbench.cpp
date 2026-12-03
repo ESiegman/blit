@@ -718,6 +718,7 @@ int App::run_bench() {
 //   gitwait                wait for git to finish; gitdump[:LABEL] also prints what it has told the editor
 //   gitview[:LABEL]        print the diff tab in front: its hunks, and its lines with what is coloured added or taken away
 //   gitfield               print the rows of the commit message as its field shows them
+//   codecolours            print the code colours of the diff or merge tab in front (its styles), and its gutter's bars
 //   gitbefore              print the box of a change's old text: its heading, then its lines (- taken away, + added)
 //   gutterclick:N          a click on the change's mark beside line N of the file in front
 //   breakclick:N           a click in the gutter's first cell beside line N (where a breakpoint's dot goes)
@@ -1053,6 +1054,19 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", git_merge_dump().c_str());
         } else if (verb == "gitview") {
             std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), git_view_dump().c_str());
+        } else if (verb == "codecolours") {  // a diff or a merge tab's code colours: its styles' names, and the lines its gutter marks added (+) and taken away (-)
+            settle_until([&] { return gitui_colouring_idle(); }, 10'000);
+            frame();
+            sync_git();
+            const Doc& d = *pane_->doc;
+            std::string out = d.code_styles.empty() ? std::string("no code colours") : "code colours:";
+            for (const std::string& n : d.code_styles) out += " " + n;
+            if (!d.line_signs.empty()) {
+                out += " | bars";
+                for (size_t l = 0; l < d.line_signs.size(); ++l)
+                    if (d.line_signs[l]) out += " " + std::to_string(l + 1) + (d.line_signs[l] == 1 ? "+" : "-");
+            }
+            std::fprintf(stderr, "%s\n", out.c_str());
         } else if (verb == "gitfield") {
             std::fprintf(stderr, "%s\n", git_field_dump().c_str());
         } else if (verb == "gitbefore") {
