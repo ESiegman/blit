@@ -576,6 +576,8 @@ if(BLIT_DEV)
     # Which language a file is, what init.lua says of languages, and the ones built in.
     blit_drive_test(langs)
     blit_drive_test(find)
+    # Go to file's preview and ranking, pinned files, the tree's marks, reveal and type-ahead.
+    blit_drive_test(finding)
     blit_drive_test(shape)
     blit_drive_test(edit)
     blit_drive_test(testing)
