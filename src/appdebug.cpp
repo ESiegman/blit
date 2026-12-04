@@ -360,6 +360,7 @@ std::string App::debug_in_terminal(const std::string& arguments) { return debugu
 void App::debug_attach_pick() { debugui_->dbg.debug_attach_pick(); }
 void App::debug_attach(i64 pid) { debugui_->dbg.debug_attach(pid); }
 void App::debug_core_pick() { debugui_->dbg.debug_core_pick(); }
+void App::debug_pyspy_pick() { debugui_->dbg.debug_pyspy_pick(); }
 void App::debug_core(const std::string& program, const std::string& core) { debugui_->dbg.debug_core(program, core); }
 void App::debug_send_functions() { debugui_->dbg.debug_send_functions(); }
 void App::debug_break_function() { debugui_->dbg.debug_break_function(); }

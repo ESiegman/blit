@@ -192,6 +192,8 @@ public:
     void debug_attach_pick();
     void debug_attach(i64 pid);
     void debug_core_pick();
+    void debug_pyspy_pick();  // "Show what this process is doing": a Python process's stacks, as py-spy dumps them
+    void debug_pyspy(i64 pid);
     void debug_core(const std::string& program, const std::string& core);
     void debug_send_functions();
     void debug_break_function();

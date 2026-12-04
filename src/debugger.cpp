@@ -458,6 +458,11 @@ struct DebugSession {
     };
     std::vector<Frame> frames;
     u32 frame = 0;
+    // py-spy's dump of a process (how: "pyspy"): each thread's stack, and
+    // each frame's locals as name and value, kept as it said them.
+    std::vector<std::vector<Frame>> snap_frames;
+    std::vector<std::vector<std::vector<std::pair<std::string, std::string>>>> snap_locals;
+    bool snapshot() const { return how == "pyspy"; }
     struct Var {
         std::string name, value;
         i64 ref = 0;
@@ -1455,6 +1460,97 @@ void Debugger::debug_core(const std::string& program, const std::string& core) {
     debug_begin("attach", "{\"program\":" + quoted(u.there(u.program)) + ",\"coreFile\":" + quoted(u.there(full_path(core))) + ",\"core\":" + quoted(u.there(full_path(core))) + "}");
 }
 
+// "Show what this process is doing": a Python process (on the folder's
+// machine) chosen, and py-spy's dump of it (`py-spy dump --json --locals`)
+// shown as a stop is: its threads, each one's stack, each frame's locals.
+// Nothing is attached; the process goes on. Dump again for another look.
+void Debugger::debug_pyspy_pick() {
+    std::string out;
+    if (!fs_run(host_.default_workdir(), "ps -x -o pid= -o args=", &out, 5000)) return host_.notify("Cannot list the processes");
+    std::vector<std::pair<std::string, i64>> procs;
+    const i64 self = static_cast<i64>(::getpid());
+    for (size_t at = 0; at < out.size();) {
+        size_t end = out.find('\n', at);
+        if (end == std::string::npos) end = out.size();
+        const std::string line = out.substr(at, end - at);
+        at = end + 1;
+        const size_t a = line.find_first_not_of(' ');
+        if (a == std::string::npos) continue;
+        const size_t sp = line.find(' ', a);
+        if (sp == std::string::npos) continue;
+        const i64 pid = std::atoll(line.c_str() + a);
+        const std::string args = line.substr(line.find_first_not_of(' ', sp));
+        if (pid <= 0 || pid == self || args.find("python") == std::string::npos || args.find("py-spy") != std::string::npos) continue;  // (Python's: its program's name is python's, or its script's after it)
+        procs.emplace_back(std::to_string(pid) + "  " + args, pid);
+    }
+    if (procs.empty()) return host_.notify("No Python process is running here", 1);
+    std::vector<std::string> items;
+    for (const auto& [text, pid] : procs) items.push_back(text);
+    host_.choose_item("Show what this process is doing", std::move(items), [this, procs](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < procs.size()) debug_pyspy(procs[static_cast<size_t>(i)].second);
+    });
+}
+
+void Debugger::debug_pyspy(i64 pid) {
+    State& u = *s_;
+    const std::string dir = host_.default_workdir();
+    std::string out;
+    const std::string cmd = "PATH=\"$PATH:$HOME/.local/bin\"; py-spy dump --json --locals --pid " + std::to_string(pid) + " 2>&1";
+    const bool ran = fs_run(dir, cmd, &out, 30000);
+    json::Doc doc;
+    const size_t open = out.find('[');
+    if (!ran || open == std::string::npos || !doc.parse(out.substr(open)) || doc.root().type() != json::Type::Array) {
+        // (What py-spy said, its last line: not installed, not allowed to read the process, no Python in it.)
+        std::string why = out;
+        while (!why.empty() && (why.back() == '\n' || why.back() == ' ')) why.pop_back();
+        why = why.substr(why.rfind('\n') == std::string::npos ? 0 : why.rfind('\n') + 1);
+        if (why.find("not found") != std::string::npos && why.find("py-spy") != std::string::npos) why = "py-spy is not installed (pip install py-spy)";
+        return host_.notify("py-spy dump of " + std::to_string(pid) + ": " + (why.empty() ? std::string("it said nothing") : why), 2);
+    }
+    if (u.state != State::kIdle && !(u.snapshot() && u.pid == pid)) debug_park();  // (beside the session under way; a dump of the same process, in its place)
+    std::string host, there;
+    u.remote = split_remote(dir, &host, &there) ? remote_prefix(host) : std::string();
+    u.dap.reset();
+    u.how = "pyspy";
+    u.pid = pid;
+    u.name = "py-spy: process " + std::to_string(pid);
+    u.again = [this, pid] { debug_pyspy(pid); };
+    u.state = State::kStopped;
+    u.threads.clear(), u.frames.clear(), u.vars.clear(), u.snap_frames.clear(), u.snap_locals.clear();
+    u.error.clear(), u.exception.clear(), u.exception_lines.clear();
+    u.exit_code = -1;
+    u.reason = "py-spy dump";
+    u.stopped_thread = 0;
+    i64 n = 0;
+    for (const json::Value t : doc.root()) {
+        State::Thread th;
+        th.id = ++n;
+        const std::string name(t["thread_name"].str());
+        th.name = (name.empty() ? "Thread " + std::to_string(t["os_thread_id"].integer() ? t["os_thread_id"].integer() : n) : name) +
+                  (t["owns_gil"].boolean() ? " (has the GIL)" : t["active"].boolean() ? " (running)" : " (idle)");
+        std::vector<State::Frame> frames;
+        std::vector<std::vector<std::pair<std::string, std::string>>> locals;
+        for (const json::Value f : t["frames"]) {
+            const std::string_view file = f["filename"].str();
+            const bool real = !file.empty() && file.front() == '/';  // ("<string>", "<frozen ...>": no file)
+            frames.push_back({0, std::string(f["name"].str()), real ? u.here(file) : std::string(), static_cast<u32>(std::max<i64>(0, f["line"].integer())), 0});
+            auto& mine = locals.emplace_back();
+            for (const json::Value l : f["locals"]) mine.emplace_back(std::string(l["name"].str()), l["repr"].exists() && l["repr"].type() != json::Type::Null ? std::string(l["repr"].str()) : std::string("?"));
+        }
+        if (!u.stopped_thread && (t["owns_gil"].boolean() || t["active"].boolean())) u.stopped_thread = th.id;
+        u.threads.push_back(std::move(th));
+        u.snap_frames.push_back(std::move(frames));
+        u.snap_locals.push_back(std::move(locals));
+    }
+    if (u.threads.empty()) return host_.notify("py-spy dump of " + std::to_string(pid) + ": no threads", 1);
+    if (!u.stopped_thread) u.stopped_thread = u.threads.front().id;
+    if (!host_.panel_px()) host_.panel_toggle();
+    host_.panel_show_debug();
+    host_.panel_focus(false);
+    // (The main thread's stack first, as py-spy lists it; else the one that is running.)
+    debug_thread(0);
+}
+
 void Debugger::debug_start() {
     State& u = *s_;
     if (u.state == State::kStopped) return debug_command("continue");
@@ -2298,6 +2394,8 @@ void Debugger::debug_end() {
     u.frames.clear();
     u.threads.clear();
     u.vars.clear();
+    u.snap_frames.clear(), u.snap_locals.clear();
+    if (u.snapshot()) u.how.clear();
     for (State::Watch& w : u.watches) w.value.clear(), w.failed = false;
     u.asking = 0;
     // Another session waiting takes its place (not while one is in it for a moment).
@@ -2319,6 +2417,11 @@ void Debugger::debug_end() {
 // breakpoints kept), else the session ended and another begun in its place.
 void Debugger::debug_restart() {
     State& u = *s_;
+    if (u.snapshot() && u.state != State::kIdle) {  // (a dump: taken again)
+        std::function<void()> again = u.again;
+        if (again) again();
+        return;
+    }
     if (u.state == State::kIdle || !u.dap) return host_.notify("Not debugging");
     auto restart = [this] {
         State& v = *s_;
@@ -2389,6 +2492,7 @@ std::string Debugger::debug_in_terminal(const std::string& text) {
 
 void Debugger::debug_command(const std::string& what) {
     State& u = *s_;
+    if (what == "stop" && u.snapshot() && u.state != State::kIdle) return debug_end();  // (a dump: closed)
     if (!u.dap) return;
     if (what == "stop") return debug_end();
     if (what == "pause") {
@@ -2414,7 +2518,23 @@ void Debugger::debug_command(const std::string& what) {
 // A frame of the call stack: its source shown, its variables asked for.
 void Debugger::debug_frame(u32 i, bool show) {
     State& u = *s_;
-    if (i >= u.frames.size() || !u.dap) return;
+    if (i >= u.frames.size() || (!u.dap && !u.snapshot())) return;
+    if (u.snapshot()) {  // (a dump's: its source, and its locals as py-spy said them)
+        u.frame = i;
+        const State::Frame& f = u.frames[i];
+        if (show && !f.path.empty()) host_.open_at(f.path, f.line ? f.line - 1 : 0, true, true);
+        u.vars.clear();
+        ++u.vars_gen;
+        u32 t = 0;
+        while (t < u.threads.size() && u.threads[t].id != u.thread) ++t;
+        if (t < u.snap_locals.size() && i < u.snap_locals[t].size()) {
+            u.vars.push_back({"Locals", {}, 0, 0, true, 0, 0, 0});
+            for (const auto& [name, value] : u.snap_locals[t][i]) u.vars.push_back({name, value, 0, 1, false, 0, 0, 0});
+        }
+        ++gen_;
+        host_.redraw();
+        return;
+    }
     u.frame = i;
     u.disasm_at = 0;  // (the disassembly follows the frame again)
     const State::Frame& f = u.frames[i];
@@ -2554,6 +2674,15 @@ void Debugger::debug_thread(u32 i) {
     State& u = *s_;
     if (i >= u.threads.size() || u.state != State::kStopped) return;
     u.thread = u.threads[i].id;
+    if (u.snapshot()) {  // (a dump's: as it was)
+        u.frames = i < u.snap_frames.size() ? u.snap_frames[i] : std::vector<State::Frame>{};
+        u32 first = 0;
+        while (first < u.frames.size() && u.frames[first].path.empty()) ++first;
+        debug_frame(first < u.frames.size() ? first : 0, true);
+        ++gen_;
+        host_.redraw();
+        return;
+    }
     debug_stack();
 }
 
@@ -2624,7 +2753,7 @@ void Debugger::debug_sync() {
         stopped = false;
         debug_sync_session(&stopped);
         u.background = false;
-        if (!u.dap) {  // (ended)
+        if (!u.dap && !(u.snapshot() && u.state != State::kIdle)) {  // (ended; a dump stays until it is closed)
             std::swap(u.session(), u.others[i]);
             u.others.erase(u.others.begin() + static_cast<std::ptrdiff_t>(i));
             continue;
@@ -3361,6 +3490,9 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         if (const BuildTask* rc = host_.run_config(); rc && rc->board.set && !board_preset(rc->board).empty() && !flashing) control(State::kAttachBoard, "\xE2\x86\xB3", "Attach to the board", "");
     } else if (u.state == State::kStarting) {  // (F5 again, or Shift+F5, calls it off)
         control(State::kStop, "\xE2\x96\xA0", "Cancel", "F5");
+    } else if (u.state == State::kStopped && u.snapshot()) {  // (py-spy's dump: taken again, or closed)
+        control(State::kRestart, "\xE2\x86\xBB", "Dump again", host_.chord_text(SDLK_F5, static_cast<SDL_Keymod>(kPrimaryMod | SDL_KMOD_SHIFT)).c_str());
+        control(State::kStop, "\xE2\x96\xA0", "Close", "Shift+F5");
     } else if (u.state == State::kStopped) {
         control(State::kContinue, "\xE2\x96\xB6", "Continue", "F5", ink::kAccentStrong);
         control(State::kOver, "\xE2\x86\xB7", "Step over", "F10");

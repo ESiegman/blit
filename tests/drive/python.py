@@ -342,3 +342,52 @@ def test_plots_tab(t):
     t.check("x: dropped", got[4] if len(got) > 4 else "", "2 plots pillow >own")
     import glob
     t.check("(the figures Python wrote, for blit to take: two left once x dropped one)", len(glob.glob(t.path("cache/plots/*/*.png"))), 2)
+
+
+PYSPY_DUMP = r'''[
+ {"pid": PID, "thread_id": 1, "thread_name": "MainThread", "os_thread_id": 11, "active": true, "owns_gil": true,
+  "frames": [{"name": "crunch", "filename": "@/p/work.py", "module": null, "short_filename": "work.py", "line": 3,
+              "locals": [{"name": "n", "addr": 1, "arg": true, "repr": "5"}, {"name": "total", "addr": 2, "arg": false, "repr": "10"}], "is_entry": false},
+             {"name": "<module>", "filename": "@/p/work.py", "module": null, "short_filename": "work.py", "line": 7,
+              "locals": [], "is_entry": true}]},
+ {"pid": PID, "thread_id": 2, "thread_name": "worker", "os_thread_id": 12, "active": false, "owns_gil": false,
+  "frames": [{"name": "wait", "filename": "<frozen threading>", "module": null, "short_filename": "threading", "line": 359,
+              "locals": [{"name": "self", "addr": 3, "arg": true, "repr": "<Condition>"}], "is_entry": false},
+             {"name": "loop", "filename": "@/p/work.py", "module": null, "short_filename": "work.py", "line": 5,
+              "locals": [{"name": "q", "addr": 4, "arg": true, "repr": null}], "is_entry": false}]}
+]
+'''
+
+
+def test_what_this_process_is_doing(t):
+    # "Show what this process is doing…": a Python process chosen, py-spy's
+    # dump of it (--json --locals) shown in the Debug tab as a stop is: its
+    # threads (the one with the GIL said), each one's stack and each frame's
+    # locals; "Dump again" takes another, "Close" ends it. Nothing is
+    # attached. (py-spy here is a stand-in that prints a dump; one that
+    # cannot read the process says why.)
+    setup(t)
+    t.write("p/work.py", "def crunch(n):\n    total = n * 2\n    return total\n\ndef loop(q):\n    return q\ncrunch(5)\n")
+    target = subprocess.Popen(["python3", "-c", "import time; time.sleep(120)", "blit-pyspy-target"])
+    try:
+        t.write("dump.json", PYSPY_DUMP.replace("PID", str(target.pid)).replace("@", t.dir))
+        t.write("bin/py-spy", "#!/bin/sh\necho \"$@\" >> %s\ncat %s\n" % (t.path("asked"), t.path("dump.json")), mode=0o755)
+        env = {"PATH": t.path("bin") + ":" + os.environ["PATH"]}
+        pick = "command:Show what this process is doing…;text:%d  python3;key:Return;settle;" % target.pid
+        got = run(t, pick + "debugdump;debugrows:Threads:3;debugrows:Variables:4;debugpick:threads:2;debugdump;debugrows:Call stack:3;key:shift+F5;debugdump", env=env)
+        t.check("its threads, the main one's stack and the frame's locals",
+                got.split(" ;; ")[:3],
+                ["stopped (py-spy dump); threads: 2, #1 shown; stack: crunch@3 <module>@7; vars: n=5 total=10",
+                 "Threads 2 | \u25b8 MainThread (has the GIL) py-spy dump | worker (idle)",
+                 "Variables | Locals | n = 5 | total = 10"])
+        t.check("another thread: its stack, a frame of no file's passed over", got.split(" ;; ")[3:5],
+                ["stopped (py-spy dump); threads: 2, #2 shown; stack: wait loop@5; vars: q=?", "Call stack 2 | wait | \u25b8 loop work.py:5"])
+        t.check("closed", got.split(" ;; ")[5:], ["idle"])
+        with open(t.path("asked")) as f:
+            t.check("what py-spy was asked", f.read().strip(), "dump --json --locals --pid %d" % target.pid)
+        t.write("bin/py-spy", "#!/bin/sh\necho 'Error: Permission Denied: Try running again with elevated permissions' >&2\nexit 1\n", mode=0o755)
+        got = run(t, pick + "messagewait:py-spy dump;debugdump", env=env)
+        t.check("one it cannot read: why, said", got, "blit: py-spy dump of %d: Error: Permission Denied: Try running again with elevated permissions ;; idle" % target.pid)
+    finally:
+        target.kill()
+        target.wait()
