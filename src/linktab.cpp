@@ -218,9 +218,41 @@ void LinkTab::got(const char* p, size_t n) {
         defmt_feed(p, n);
         return;
     }
+    if (swo()) {
+        // (The ITM's packets: the stimulus ports' writes the tab's text, what the DWT says counted.)
+        std::string text;
+        {
+            std::lock_guard lock(swo_mu_);
+            swo_events_.clear();
+            itm_.feed(reinterpret_cast<const u8*>(p), n, &swo_events_);
+            for (const ItmEvent& e : swo_events_) {
+                if (e.kind == ItmEvent::kStim) swo_text(e, &swo_pending_, &text);
+                else swo_stats_.take(e);
+            }
+        }
+        if (!text.empty()) (void)take(text.data(), text.size(), wall_ns());
+        if (told) told();
+        return;
+    }
     const std::string reply = take(p, n, wall_ns());
     if (!reply.empty() && link_ && spec_.plan.input) link_->send(reply);  // (the Term's answers: where the cursor is)
     if (told) told();
+}
+
+std::string LinkTab::swo_report(const std::function<std::string(u32)>& function_of) {
+    SwoStats copy;
+    {
+        std::lock_guard lock(swo_mu_);
+        copy = swo_stats_;
+    }
+    return blit::swo_report(copy, function_of);
+}
+
+void LinkTab::swo_clear() {
+    std::lock_guard lock(swo_mu_);
+    swo_stats_ = {};
+    swo_pending_.clear();
+    itm_ = {};
 }
 
 void LinkTab::link_open() {

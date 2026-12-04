@@ -1616,7 +1616,7 @@ bool Debugger::debug_board_plan(bool attach, BuildTask* c, std::string* elf, Boa
     const bool load = flash_tool_for(b).empty();  // (no tool flashes it: gdb's load)
     const bool remote = split_remote(*elf, &host, &there);
     BoardStreams streams;  // (its RTT and semihosting, here: apprtt.cpp)
-    if ((b.rtt || b.semihosting) && !remote) streams = host_.rtt_streams(*c, *elf, board_preset(b), false);
+    if ((b.rtt || b.semihosting || b.swo) && !remote) streams = host_.rtt_streams(*c, *elf, board_preset(b), false);
     // (Live watch's second connection, where it has expressions: livewatch.hpp.)
     s_->live_why.clear();
     if (!s_->live.empty()) {

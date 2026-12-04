@@ -52,6 +52,13 @@ struct Board {
     std::vector<int> rtt_channels;
     std::string rtt_address, rtt_defmt;  // (defmt: "", "on", "off")
     std::string semihosting_defmt;       // semihosting's output is defmt's frames (defmt-semihosting): "on"
+    // Its SWO trace (itm.hpp): "swo": { "cpu_hz" (the core's clock, which
+    // the TPIU divides: needed), "baud" (the pin's, 2000000), "port" (where
+    // OpenOCD serves it, else a free port), "pc_sampling", "exceptions"
+    // (true unless false) }.
+    bool swo = false, swo_pc = true, swo_exceptions = true;
+    u64 swo_cpu_hz = 0;
+    int swo_baud = 0, swo_port = 0;
     // What a project's own SDK says of it (buildsdk.cpp; never written in
     // run.json): the folders its tools are in, looked in after the PATH
     // (ESP-IDF's Python environment, where its esptool is), and that the

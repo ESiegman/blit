@@ -209,7 +209,7 @@ target_link_libraries(blit_core PUBLIC Threads::Threads)
 target_sources(blit_core PRIVATE src/timeline.cpp src/wave.cpp src/waveila.cpp)
 # ELF files and address to source from their DWARF, and the fault report's
 # tables (also knowing no window).
-target_sources(blit_core PRIVATE src/elf.cpp src/addrsrc.cpp src/crashscan.cpp src/fault.cpp src/sizemap.cpp src/fwimage.cpp src/streamplot.cpp)
+target_sources(blit_core PRIVATE src/elf.cpp src/addrsrc.cpp src/crashscan.cpp src/fault.cpp src/sizemap.cpp src/fwimage.cpp src/streamplot.cpp src/itm.cpp)
 # FST dumps are read through libfst (third_party/libfst, at the commit its
 # config.h names), compiled as C, as src/agent/build.sh compiles it for the
 # Linux agents, with zlib. Optimized in every build, and kept out of
@@ -557,6 +557,9 @@ if(BLIT_DEV)
   add_executable(blit_streamplot_test tests/streamplot_test.cpp)
   target_link_libraries(blit_streamplot_test PRIVATE blit_core)
   add_test(NAME streamplot COMMAND blit_streamplot_test)
+  add_executable(blit_itm_test tests/itm_test.cpp)
+  target_link_libraries(blit_itm_test PRIVATE blit_core)
+  add_test(NAME itm COMMAND blit_itm_test)
 
   enable_testing()
   add_test(NAME fuzz COMMAND blit_fuzz 100 600)

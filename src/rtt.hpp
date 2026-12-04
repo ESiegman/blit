@@ -62,7 +62,7 @@ RttElf rtt_elf(const Elf& elf);
 
 // A tab a board's tool serves: what it is, where blit reaches it.
 struct StreamPlan {
-    std::string kind;   // "rtt", "semihosting"
+    std::string kind;   // "rtt", "semihosting", "swo"
     std::string name;   // "RTT 0", "RTT 1: defmt", "Board output"
     int channel = -1;   // an RTT channel's number
     bool listen = false;  // blit listens and the tool connects (QEMU's chardev)
@@ -110,6 +110,11 @@ BoardStreams board_streams(const Board& b, const std::string& preset, const RttE
 // QEMU's QMP on a port of its own; false (why) for a preset that has
 // none blit reaches while gdb has the board.
 bool board_live(BoardStreams* s, const std::string& preset, const std::function<u16()>& free_port, std::string* why);
+
+// OpenOCD's commands that serve a board's SWO trace on a TCP port (after
+// init): the TPIU set to the pin's speed from the core's clock, the ITM's
+// ports on, the DWT's exception trace and PC sampling as the board asks.
+std::vector<std::string> swo_commands(const Board& b, u16 port);
 
 // What J-Link's RTT telnet port is sent first for channel n ("" for 0).
 std::string jlink_channel(int n);

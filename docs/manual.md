@@ -5260,6 +5260,40 @@ ports, and on QEMU's mps2-an385 (semihosting, and defmt over it through
 `defmt-print`); a board on another machine against the stand-ins through
 the stand-in ssh.
 
+### SWO: ITM text, exception trace, PC sampling
+
+A Cortex-M's SWO pin, read through OpenOCD (the `openocd` preset; an
+ST-LINK board with `swo` on gets it by default):
+
+```json
+"board": { ..., "swo": { "cpu_hz": 168000000 } }
+```
+
+`cpu_hz` is the core's clock, which the TPIU divides down to the pin's
+speed (`baud`, 2,000,000 unless given); `port` is where OpenOCD serves
+the trace (else a free one), and `"pc_sampling": false` or
+`"exceptions": false` leaves either out. Once the session's gdb has
+attached (or with "Open the board's RTT", once OpenOCD has started), blit
+has OpenOCD serve what comes out of the pin on that port (its TPIU
+`configure -protocol uart -formatter off -output :PORT`, then `enable`),
+turns the ITM's ports on, and sets the DWT to send an exception's entries
+and exits and a PC sample every 16,384 cycles, with local timestamps.
+
+The **SWO** tab shows what the program writes to the ITM's stimulus
+ports: port 0's characters as they are (`ITM_SendChar`, a `_write` that
+calls it), another port's lines after `[N] `; it has the serial tab's
+times, hex, log and crash decoding. **Show the SWO trace's exceptions and
+PC samples** opens a tab of what the DWT has said since the session
+began: each exception by its entries (`SysTick`, `HardFault`, `IRQ 37`)
+and, where timestamps came, the ticks spent inside it; and where the PC
+samples fell, by the ELF's functions, the most first (`(asleep)`: the
+core in WFI or WFE). Ask again to see it brought up to date.
+
+**Limits:** checked against a stand-in OpenOCD that serves ITM packets as
+the ARMv7-M manual lays them out; not yet on a board. J-Link's,
+pyOCD's and probe-rs's SWO are not read yet (said, when `swo` is on with
+their preset).
+
 ## Tests
 
 The side panel's **Tests** tab lists the project's tests, found on a

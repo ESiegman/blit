@@ -1707,6 +1707,9 @@ private:
     u64 rtt_tab(const BuildTask& c, const std::string& elf, const StreamPlan& p);
     void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan);
     void rtt_open();
+    void swo_show();
+    std::string swo_dump();
+    u64 swo_doc_ = 0;
     void rtt_start(const BuildTask& c, const std::string& elf, const std::string& preset, const BoardStreams& s);
     // A board on another machine (its ELF there): made ready on a worker
     // (its ELF fetched here, its streams' files there), then `then`.
