@@ -321,3 +321,60 @@ def test_read_there(t):
     t.check("a row far down: its block fetched as it is shown (each row's cells there); a cell copied",
             [first.split(" | ")[0], first.split(" | ")[1], all(re.fullmatch(r"(\d+):\1,\d+", x) and int(x.split(",")[1]) == 2 * int(x.split(":")[0]) for x in shown), got.split(" ;; ")[-1]],
             ["big.csv 100000 rows 2 cols ','", "cursor 100000,1", True, "copied: 100000"])
+
+
+def tfrecord(data):
+    import struct
+    return struct.pack("<Q", len(data)) + b"\0\0\0\0" + data + b"\0\0\0\0"
+
+
+def pb_varint(n):
+    out = b""
+    while True:
+        b = n & 0x7f
+        n >>= 7
+        out += bytes([b | (0x80 if n else 0)])
+        if not n:
+            return out
+
+
+def pb_bytes(field, data):
+    return pb_varint(field << 3 | 2) + pb_varint(len(data)) + data
+
+
+def tf_event(step, tag=None, simple=None, tensor=None):
+    import struct
+    e = pb_varint(1 << 3 | 1) + struct.pack("<d", 1700000000.0 + step) + pb_varint(2 << 3) + pb_varint(step)
+    if tag is None:
+        return e + pb_bytes(3, b"brain.Event:2")
+    v = pb_bytes(1, tag.encode())
+    if simple is not None:
+        v += pb_varint(2 << 3 | 5) + struct.pack("<f", simple)
+    else:  # (TF2's: a scalar tensor, its dtype float, its content's bytes)
+        v += pb_bytes(8, pb_varint(1 << 3) + pb_varint(1) + pb_bytes(2, b"") + pb_bytes(4, struct.pack("<f", tensor)))
+    return e + pb_bytes(5, pb_bytes(1, v))
+
+
+def test_tensorboard_logs(t):
+    # TensorBoard's logs read without TensorFlow: each run's events file
+    # (PyTorch's simple values; TF2's scalar tensors), a record cut short at
+    # the end as a run still writing leaves it, its scalars by step in a
+    # table, a column for each run's tag.
+    t.init(INIT)
+    os.makedirs(t.path("w/runs/a"))
+    os.makedirs(t.path("w/runs/b"))
+    with open(t.path("w/runs/a/events.out.tfevents.1.host"), "wb") as f:
+        f.write(tfrecord(tf_event(0)))
+        for step, loss in [(0, 2.5), (1, 1.5), (2, 0.75)]:
+            f.write(tfrecord(tf_event(step, "loss", simple=loss)))
+        f.write(tfrecord(tf_event(2, "lr", simple=0.125)))
+        f.write(tfrecord(tf_event(3, "loss", simple=0.5))[:20])
+    with open(t.path("w/runs/b/events.out.tfevents.2.host"), "wb") as f:
+        for step, loss in [(0, 3.0), (2, 1.0)]:
+            f.write(tfrecord(tf_event(step, "loss", tensor=loss)))
+    w = t.path("w")
+    got = run(t, "workdir:%s;command:Open TensorBoard's logs\u2026;key:Return;remotewait;tablewait;frame;tabledump" % w, w + "/x.txt")
+    t.check("the runs' scalars by step, a column each run's tag", got.split(" ;; ")[-1],
+            "runs.csv 3 rows 4 cols ',' | cursor 1,1 | cols step# a/loss. a/lr. b/loss# | rows 1:0,2.5,,3 2:1,1.5,, 3:2,0.75,0.125,1")
+    got = run(t, "remotewait;tablewait;frame;tabledump", w + "/runs/b/events.out.tfevents.2.host")
+    t.check("an events file opened: its run's", got.split(" ;; ")[-1], "b.csv 2 rows 2 cols ',' | cursor 1,1 | cols step# loss# | rows 1:0,3 2:2,1")

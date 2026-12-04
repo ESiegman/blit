@@ -6197,6 +6197,22 @@ is drawn on a thread of its own, in the Markdown preview's colours and
 the editor's font. A long line is thinned to the points that change its
 shape at the plot's width.
 
+### TensorBoard's logs
+
+"Open TensorBoard's logs…" asks for a folder (the project's `runs/`,
+`logs/`, `lightning_logs/` or `tb_logs/` offered, where it has one) and
+reads the TensorBoard events files under it (`events.out.tfevents.*`)
+without TensorFlow: the scalars PyTorch's `SummaryWriter` and TF1 log,
+and TF2's `tf.summary.scalar` tensors. Each folder they are in is a run.
+They open in the table view, a row for each step and a column for each
+run's tag (`run/tag`; the tag alone for one run), empty where a run
+logged nothing at that step: `p` plots a column, and a Ctrl+V block from
+`step` across the columns plots them together with a legend (see Plots,
+above). A run still writing is read as far as it has got; open the logs
+again for its newer steps (the same tab is read again). Opening an events
+file itself (from the side panel, the finder or the command line) reads
+its folder's. Images, histograms and graphs are left out.
+
 ### Benchmark results
 
 **Keep the benchmark results…** keeps a run's results (the file in front,

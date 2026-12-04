@@ -7,6 +7,7 @@
 // their Host).
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <mutex>
 
 #include "app.hpp"
@@ -16,6 +17,8 @@
 #include "missing.hpp"
 #include "remote.hpp"
 #include "tabletabs.hpp"
+#include "tfevents.hpp"
+#include "fsio.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -102,6 +105,87 @@ bool App::table_open(const std::string& full, Pane* in, size_t in_at, std::strin
     pick_theme();
     dirty_ = true;
     return true;
+}
+
+// "Open TensorBoard's logs…": a folder asked for (the project's runs/ or
+// logs/ offered, where it has one).
+void App::tensorboard_pick() {
+    std::string root = build_root();
+    while (root.size() > 1 && root.back() == '/') root.pop_back();
+    std::string typed = root + "/";
+    for (const char* d : {"runs", "logs", "lightning_logs", "tb_logs"})
+        if (fs_kind(root + "/" + d) == 2) {
+            typed = root + "/" + d + "/";
+            break;
+        }
+    find_choose(kFindFolder, "TensorBoard's logs in", typed, [this](const std::string& chose) {
+        if (!chose.empty()) tensorboard_open(chose);
+    });
+}
+
+// The events files under the folder (its runs: the folders they are in),
+// read on a thread, their scalars written as a CSV in blit's cache and
+// opened as a table. Opened again, read again (a run still going: its
+// steps so far).
+void App::tensorboard_open(const std::string& chosen) {
+    std::string dir = chosen;
+    while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
+    notify("Reading TensorBoard's logs in " + dir + "\xE2\x80\xA6");
+    ++copies_;  // (busy until it is opened: remote_busy())
+    copy_threads_.emplace_back([this, dir] {
+        std::vector<TfRun> runs;
+        std::string why;
+        size_t files = 0;
+        std::vector<std::pair<std::string, int>> todo = {{dir, 0}};
+        while (!todo.empty() && files < 2000) {
+            const auto [d, depth] = todo.back();
+            todo.pop_back();
+            for (const FsEntry& e : fs_list(d)) {
+                const std::string path = d + "/" + e.name;
+                if (e.dir) {
+                    if (depth < 6 && !e.name.starts_with(".")) todo.push_back({path, depth + 1});
+                    continue;
+                }
+                if (!e.name.starts_with("events.out.tfevents.")) continue;
+                ++files;
+                std::string bytes;
+                if (!fs_read(path, &bytes, 1ull << 30)) continue;
+                const std::string run = d.size() > dir.size() ? d.substr(dir.size() + 1) : dir.substr(dir.find_last_of('/') + 1);
+                auto it = std::ranges::find(runs, run, &TfRun::name);
+                if (it == runs.end()) {
+                    runs.push_back({run, {}});
+                    it = runs.end() - 1;
+                }
+                if (!tf_scalars(bytes, &it->scalars, &why)) why = e.name + ": " + why;
+            }
+        }
+        std::erase_if(runs, [](const TfRun& r) { return r.scalars.empty(); });
+        std::ranges::sort(runs, {}, &TfRun::name);
+        for (TfRun& r : runs) std::ranges::stable_sort(r.scalars, {}, &TfScalar::step);
+        std::string csv, err;
+        std::string name = dir.substr(dir.find_last_of('/') + 1);
+        for (char& c : name)
+            if (c == '/' || c == ' ') c = '_';
+        const std::string out = cache_dir() + "/tensorboard/" + (name.empty() ? std::string("logs") : name) + ".csv";
+        bool wrote = false;
+        if (!runs.empty()) {
+            csv = tf_table_csv(runs);
+            wrote = fs_mkdirs(parent_of(out), &err) && fs_write(out, csv, &err);
+        }
+        std::lock_guard lock(later_mu_);
+        later_.push_back([this, dir, out, files, runs = runs.size(), wrote, why, err] {
+            --copies_;
+            if (!files) return notify("No TensorBoard events files in " + dir, 1);
+            if (!runs) return notify("No scalars in TensorBoard's logs in " + dir + (why.empty() ? std::string() : " (" + why + ")"), 1);
+            if (!wrote) return notify("Cannot write the table: " + err, 2);
+            for (const std::unique_ptr<Pane>& p : panes_)  // (opened before: read again, in its place)
+                for (size_t i = 0; i < p->docs.size(); ++i)
+                    if (p->docs[i]->table && p->docs[i]->ed.path == out) return (void)table_open(out, p.get(), i);
+            table_open(out);
+            notify(std::to_string(runs) + (runs == 1 ? " run" : " runs") + " read: p plots a column, a Ctrl+V block several");
+        });
+        post_wake(Wake::kRemote);
+    });
 }
 
 // Rows from elsewhere (a notebook kernel's DataFrame: kerneltable.hpp) as a
