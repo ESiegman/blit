@@ -1,0 +1,13 @@
+[
+ {"children": [
+   {"children": [], "depends_on": null, "help": "Baud rate of the console.", "id": "ESP_CONSOLE_UART_BAUDRATE", "name": "ESP_CONSOLE_UART_BAUDRATE", "range": [1200, 4000000], "title": "UART console baud rate", "type": "int"},
+   {"children": [
+     {"children": [], "depends_on": null, "help": null, "id": "ESP_CONSOLE_UART_DEFAULT", "name": "ESP_CONSOLE_UART_DEFAULT", "range": null, "title": "Default: UART0", "type": "bool"},
+     {"children": [], "depends_on": null, "help": null, "id": "ESP_CONSOLE_USB_CDC", "name": "ESP_CONSOLE_USB_CDC", "range": null, "title": "USB CDC", "type": "bool"}
+    ], "depends_on": null, "help": "Where the console is.", "id": "component-config-esp-system-settings-channel-for-console-output", "name": "ESP_CONSOLE_UART", "title": "Channel for console output", "type": "choice"}
+  ], "depends_on": null, "id": "component-config-esp-system-settings", "title": "ESP System Settings", "type": "menu"},
+ {"children": [
+   {"children": [], "depends_on": "LOG_COLORS", "help": null, "id": "LOG_TAG", "name": "LOG_TAG", "range": null, "title": "Log tag", "type": "string"},
+   {"children": [], "depends_on": null, "help": null, "id": "LOG_ADDR", "name": "LOG_ADDR", "range": null, "title": "Log address", "type": "hex"}
+  ], "depends_on": null, "help": "Colours in the log.", "id": "LOG_COLORS", "name": "LOG_COLORS", "range": null, "title": "Use ANSI terminal colors in log output", "type": "bool"}
+]

@@ -1,0 +1,9 @@
+"Sample_Timestamp","Exec_Mask","Dispatch_Id","Instruction","Instruction_Comment","Correlation_Id","Wave_Issued_Instruction","Instruction_Type","Stall_Reason","Wave_Count"
+1000,0xffffffff,1,"s_waitcnt vmcnt(0)","@DIR@/kernels.hip:12",1,0,"WAITCNT","ROCPROFILER_PC_SAMPLING_INSTRUCTION_NOT_ISSUED_REASON_WAITCNT",4
+2000,0xffffffff,1,"s_waitcnt vmcnt(0)","@DIR@/kernels.hip:12",1,0,"WAITCNT","ROCPROFILER_PC_SAMPLING_INSTRUCTION_NOT_ISSUED_REASON_WAITCNT",4
+3000,0xffffffff,1,"s_waitcnt vmcnt(0)","@DIR@/kernels.hip:12",1,0,"WAITCNT","ROCPROFILER_PC_SAMPLING_INSTRUCTION_NOT_ISSUED_REASON_WAITCNT",4
+4000,0xffffffff,1,"s_waitcnt vmcnt(0)","@DIR@/kernels.hip:12",1,0,"WAITCNT","ROCPROFILER_PC_SAMPLING_INSTRUCTION_NOT_ISSUED_REASON_ALU_DEPENDENCY",4
+5000,0xffffffff,1,"global_load_b32 v2, v[2:3], off","@DIR@/kernels.hip:12",1,1,"VMEM","NONE",4
+6000,0xffffffff,1,"global_load_b32 v2, v[2:3], off","/opt/rocm/include/hip/amd_detail/amd_hip_runtime.h:251 -> @DIR@/kernels.hip:12",1,0,"VMEM","ROCPROFILER_PC_SAMPLING_INSTRUCTION_NOT_ISSUED_REASON_ARBITER_NOT_WIN",4
+7000,0xffffffff,1,"v_fmac_f32_e32 v3, s3, v2","@DIR@/kernels.hip:12",1,1,"VALU","NONE",4
+8000,0xffffffff,1,"s_load_b64 s[2:3], s[0:1], 0x0","@DIR@/kernels.hip:10",1,0,"SMEM","ROCPROFILER_PC_SAMPLING_INSTRUCTION_NOT_ISSUED_REASON_WAITCNT",4

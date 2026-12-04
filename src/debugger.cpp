@@ -19,6 +19,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -28,6 +29,7 @@
 #include <map>
 #include <random>
 #include <set>
+#include <mutex>
 #include <thread>
 
 #include <fcntl.h>
@@ -46,6 +48,7 @@
 #include "flash.hpp"
 #include "font.hpp"
 #include "fsio.hpp"
+#include "gpuwaves.hpp"
 #include "grid.hpp"
 #include "highlight.hpp"
 #include "json.hpp"
@@ -55,8 +58,11 @@
 #include "missing.hpp"
 #include "probes.hpp"
 #include "svd.hpp"
+#include "corereg.hpp"
+#include "packs.hpp"
 #include "remote.hpp"
 #include "render.hpp"
+#include "livewatch.hpp"
 #include "rtt.hpp"
 #include "syntax.hpp"
 #include "textbox.hpp"
@@ -113,6 +119,10 @@ std::string native(std::string_view want) {
         "exec xcrun lldb-dap; fi; ";
     const std::string rocm =
         "if [ -n \"$BLIT_DEBUG_PROGRAM\" ] && grep -q -a -m1 hip_fatbin \"$BLIT_DEBUG_PROGRAM\" 2>/dev/null; then "
+        // (The HIP runtime's code objects loaded at once, so that breakpoints in
+        // kernels are placed before they run; the debug agent's support on. A
+        // run configuration's env, exported before, wins.)
+        ": \"${HIP_ENABLE_DEFERRED_LOADING:=0}\" \"${HSA_ENABLE_DEBUG:=1}\"; export HIP_ENABLE_DEFERRED_LOADING HSA_ENABLE_DEBUG; "
         "for d in rocgdb ${ROCM_PATH:+\"$ROCM_PATH/bin/rocgdb\"} /opt/rocm/bin/rocgdb $(ls -d /opt/rocm-*/bin/rocgdb 2>/dev/null | sort -t- -k2 -V | tail -n 1); do if command -v $d >/dev/null 2>&1; then echo 'blit-debugger: gdb (rocgdb)' >&2; command -v stdbuf >/dev/null 2>&1 && exec stdbuf -oL $d -q -i dap; exec $d -q -i dap; fi; done; fi; ";
     // (By its path: lldb-dap asks for itself to be run in a terminal, runInTerminal, by
     // the name it was started with, made a path from the folder it was started in.)
@@ -411,6 +421,18 @@ bool reads_input(const std::string& path) {
 // and instruction breakpoints, run to the cursor). The one shown is the
 // Debug tab's (Debugger::State is one); the others wait in State::others,
 // each swapped into its place to be shown or to hear from its debugger.
+// How long a pause may take before it is asked about (rocgdb's, stopping
+// thousands of waves, takes a second or two when it works).
+constexpr u64 kPauseWaitNs = 10'000'000'000ull;
+// (The tests' shorter wait: BLIT_DEBUG_PAUSE_WAIT_MS.)
+u64 pause_wait_ns() {
+    static const u64 ns = [] {
+        const char* ms = std::getenv("BLIT_DEBUG_PAUSE_WAIT_MS");
+        return ms && *ms ? static_cast<u64>(std::atoll(ms)) * 1'000'000ull : kPauseWaitNs;
+    }();
+    return ns;
+}
+
 struct DebugSession {
     std::string name;  // what it debugs: the program, a process, a core
     // The session, and what its debugger says it can do (initialize's answer).
@@ -442,6 +464,8 @@ struct DebugSession {
     bool gdb = false;    // the debugger is gdb (its hit counts are from 0)
     bool rr = false;     // and what it debugs is rr's replay (it steps back)
     bool rocm = false;   // and ROCm's rocgdb: the GPU's waves are threads, named by `info threads`
+    u64 pause_ns = 0;    // when a pause was asked for, until it stops (0: none waited for): one that does not come is asked about
+    bool can_cancel = false;  // (initialize's supportsCancelRequest)
     std::string python;  // a .py program's: the Python debugpy runs in (as words for a shell; there, the shell that chooses it)
     bool going = false;  // the program has started (the "process" event): what gdb says before is its own
     i64 thread = 0;      // the thread whose stack is shown (and which the steps step)
@@ -699,16 +723,72 @@ struct Debugger::State : DebugSession {
     // out for the width of its split (`fault_width` columns), each row's
     // line of the report and the address Enter goes to there (0 none).
     u64 fault_doc = 0;
+    // The debugger's log tab ("Show the debugger's log"): what went to and
+    // from the adapter, as last filled (its count of messages).
+    u64 log_doc = 0, log_seen = ~0ull;
+    // The Waves view ("Show the GPU's waves"): rocgdb's `info threads` read
+    // at each stop, each of the tab's lines' thread, and its filter.
+    u64 waves_doc = 0;
+    std::vector<GpuWave> wave_list;
+    std::vector<i64> waves_threads;
+    std::string waves_filter;
+    // The current wave's lanes (rocgdb's $exec, $_lane_count, $_lane), for
+    // the thread lane_for; the lane row's line in the tab and each of its
+    // cells' lanes (by column from lanes_col).
+    i64 lane_for = 0, lane_count = -1, lane_cur = -1;
+    u64 lane_exec = 0;
+    bool lane_exec_known = false;  // ($exec is all ones for a whole wave64: no room for a "none" in it)
+    bool lane_asking = false;
+    u64 lanes_line = ~0ull, lanes_col = 0;
+    std::vector<int> lane_at;
+    // "Show the GPU's vector registers" and "Show the GPU's dispatches".
+    u64 vregs_doc = 0, disp_doc = 0;
+    bool vregs_float = false;
+    std::string vregs_text;  // (rocgdb's last answer)
+    i64 vregs_for = 0;
+    std::vector<std::string> disp_lines;
     // The Peripherals tab (SVD): the chip's description (read from the
     // board's svd when first wanted), the peripherals opened in the tab, the
     // registers' values as read since the last stop (by address), and what
     // each line of the tab is (a peripheral's name; else none).
-    std::string svd_path, svd_why;
+    std::string svd_path, svd_why, board_chip;
     std::shared_ptr<const Svd> svd;
+    u8 board_arch = 0;  // (FaultFacts::Arch, as a stop's registers said: kept from stop to stop)
+    // (Also those pinned to the top, kept in the folder's session; the
+    // filter by name; the values' base (16, 2 or 10); and those read at the
+    // stop before, the changed ones shown in the accent colour.)
+    struct PeriphLine {
+        std::string periph;  // ("": the heading's)
+        i32 reg = -1, field = -1;  // (which of its registers, and of its fields: -1 none)
+    };
     u64 periph_doc = 0, periph_gen = 0;
-    std::set<std::string> periph_open;
-    std::map<u64, i64> periph_values;
-    std::vector<std::string> periph_lines;
+    std::set<std::string> periph_open, periph_pinned;
+    std::map<u64, i64> periph_values, periph_before;
+    std::vector<PeriphLine> periph_lines;
+    std::string periph_filter;
+    int periph_radix = 16;
+    // Live watch: the expressions (kept in the folder's session), what each
+    // is (as the debugger said at a stop) and its bytes as last read; the
+    // tab's lines; the reader on its thread, through the board server's
+    // second connection (livewatch.hpp), and why there is none.
+    struct LiveVar {
+        std::string expr;
+        bool resolved = false, asked = false;
+        std::string why;
+        u64 addr = 0;
+        u32 size = 0;
+        LiveType type;
+        std::string bytes;
+        bool changed = false;
+    };
+    std::vector<LiveVar> live;
+    std::vector<i32> live_lines;
+    u64 live_doc = 0, live_gen = 0;
+    bool live_hex = false;
+    int live_hz = 10, live_state = -1;
+    std::string live_kind, live_why;
+    u16 live_port = 0;
+    std::shared_ptr<struct LivePoller> live_poller;
     std::shared_ptr<const FaultReport> fault_shown;
     u32 fault_width = 0;
     std::vector<u32> fault_rows;
@@ -720,10 +800,13 @@ struct Debugger::State : DebugSession {
     std::string mem_name;
     std::vector<i32> mem_last;  // (each byte as last read, -1 where it could not be)
     u64 mem_last_addr = 0;
+    std::string mem_space;  // (rocgdb's address space the page is in: "local", "private_lane"...; "" global)
     u32 mem_width = 8;  // (the hex digits of its addresses)
     MemShape mem_type;  // how its lines show it: size 0, as bytes and characters; else as values of that type
     bool mem_typed = false;
     static constexpr u32 kMemPage = 4096;
+    u64 mem_len = kMemPage;  // (how much is shown: "Show memory at…" takes EXPR, LENGTH)
+    u32 mem_unit = 1;        // (shown as bytes, or words of 2, 4 or 8 bytes, little-endian)
     // The expressions watched: each evaluated where it stopped, in the frame shown.
     struct Watch {
         std::string expr, value;
@@ -754,6 +837,11 @@ struct Debugger::State : DebugSession {
     // The other sessions, and whether one of them is in this one's place for
     // a moment (to hear from its debugger, or be sent breakpoints).
     std::vector<DebugSession> others;
+    // A run configuration's debug.chain under way: those still to start, each
+    // after the front session first stops; the configuration it is, chosen
+    // again at its end ("": none under way).
+    std::vector<std::string> chain;
+    std::string chain_back;
     bool background = false;
     DebugSession& session() { return *this; }
     // The notes after the lines of each view (where it stopped, the values),
@@ -836,9 +924,43 @@ bool Debugger::debug_running() const {
     return s_->state != State::kIdle || std::ranges::any_of(s_->others, [](const DebugSession& s) { return s.state != State::kIdle; });
 }
 
+// The status bar's GPU focus while stopped in one of rocgdb's waves: its
+// work-group and number in it, and its lane once known.
+std::string Debugger::debug_gpu_focus() const {
+    if (!s_) return {};
+    const State& u = *s_;
+    if (!u.dap || !u.rocm || u.state != State::kStopped) return {};
+    const auto w = std::ranges::find_if(u.wave_list, [&](const GpuWave& g) { return g.thread == u.thread; });
+    if (w == u.wave_list.end()) return {};
+    std::string out = "wave " + w->group + "/" + std::to_string(w->index);
+    if (u.lane_for == u.thread && u.lane_cur >= 0) out += " lane " + std::to_string(u.lane_cur);
+    return out;
+}
+
 // ---------------------------------------------------------------- several sessions
 
 // The session in front kept aside, among the others, and a fresh one in its place.
+// The front session has first stopped: it is parked among the others, and
+// the chain's next configuration chosen and started as F5 starts one; at the
+// chain's end, its own configuration chosen again.
+void Debugger::debug_chain_next() {
+    State& u = *s_;
+    if (u.chain_back.empty()) return;
+    if (u.chain.empty()) {
+        host_.run_config_choose(std::exchange(u.chain_back, {}));
+        return;
+    }
+    const std::string next = u.chain.front();
+    u.chain.erase(u.chain.begin());
+    if (!host_.run_config_choose(next)) {
+        u.chain.clear();
+        host_.run_config_choose(std::exchange(u.chain_back, {}));
+        return host_.notify("debug.chain: no run configuration is named " + next, 1);
+    }
+    debug_park();
+    debug_start();
+}
+
 void Debugger::debug_park() {
     State& u = *s_;
     if (!u.dap && u.state == State::kIdle) return;
@@ -1246,6 +1368,8 @@ std::string Debugger::debug_session_text() const {
     for (const State::Watch& w : u.watches) out += "watch\t" + session_field(w.expr) + "\n";
     for (const auto& [id, c] : u.exceptions) out += "exception\t" + session_field(id) + "\t" + (c.on ? "1" : "0") + "\t" + session_field(c.cond) + "\n";
     for (const std::string& line : u.con_history) out += "console\t" + session_field(line) + "\n";
+    for (const std::string& name : u.periph_pinned) out += "periphpin\t" + session_field(name) + "\n";
+    for (const State::LiveVar& l : u.live) out += "live\t" + session_field(l.expr) + "\n";
     return out;
 }
 
@@ -1260,6 +1384,8 @@ void Debugger::debug_session_take(const std::vector<std::string>& lines) {
     u.watches.clear();
     u.exceptions.clear();
     u.con_history.clear();
+    u.periph_pinned.clear();
+    u.live.clear();
     for (const std::string& line : lines) {
         std::vector<std::string_view> f;
         std::string_view rest = line;
@@ -1285,6 +1411,11 @@ void Debugger::debug_session_take(const std::vector<std::string>& lines) {
             u.exceptions[session_unfield(f[1])] = {session_unfield(rest), f[2] == "1"};
         } else if (f[0] == "console" && f.size() == 1 && !rest.empty()) {
             u.con_history.push_back(session_unfield(rest));
+        } else if (f[0] == "periphpin" && f.size() == 1 && !rest.empty()) {
+            u.periph_pinned.insert(session_unfield(rest));
+        } else if (f[0] == "live" && f.size() == 1 && !rest.empty()) {
+            u.live.push_back({});
+            u.live.back().expr = session_unfield(rest);
         }
     }
     if (u.con_history.size() > State::kConHistory) u.con_history.erase(u.con_history.begin(), u.con_history.end() - State::kConHistory);
@@ -1421,13 +1552,70 @@ void Debugger::debug_attach_pick() {
     });
 }
 
-void Debugger::debug_attach(i64 pid) {
+void Debugger::debug_attach(i64 pid, const std::string& program, const std::string& name) {
     State& u = *s_;
     if (u.state != State::kIdle) debug_park();  // (beside the session under way)
-    if (!debug_open({}, host_.default_workdir(), false)) return;
-    u.again = [this, pid] { debug_attach(pid); };
-    u.name = "process " + std::to_string(pid);
-    debug_begin("attach", "{\"pid\":" + std::to_string(pid) + "}");
+    // (Its program, where known: HIP's is debugged with rocgdb, its GPU's waves too.)
+    if (!debug_open(program, program.empty() ? host_.default_workdir() : parent_of(program), false)) return;
+    u.again = [this, pid, program, name] { debug_attach(pid, program, name); };
+    u.name = !name.empty() ? name : "process " + std::to_string(pid);
+    debug_begin("attach", "{\"pid\":" + std::to_string(pid) + (program.empty() ? std::string() : ",\"program\":" + quoted(u.there(program))) + "}");
+}
+
+// "Debug each MPI rank": the processes on the run's machine that an MPI
+// launcher started (their environment names their rank: Open MPI's,
+// PMIx's, MPICH's PMI, Slurm's srun), the launchers and shells among them
+// left out, of the program most of them run (the Run button's, if it is
+// among them); a session attached to each, named for its rank, beside any
+// under way. (Linux's /proc; on another machine, there.)
+void Debugger::debug_ranks() {
+    const std::string root = !host_.build_root().empty() ? host_.build_root() : host_.default_workdir();
+    static constexpr const char* kList =
+        "for d in /proc/[0-9]*; do [ -O \"$d\" ] || continue; "
+        "r=$(tr '\\0' '\\n' < \"$d/environ\" 2>/dev/null | sed -n 's/^\\(OMPI_COMM_WORLD_RANK\\|PMIX_RANK\\|PMI_RANK\\|SLURM_PROCID\\)=//p' | head -n 1); "
+        "[ -n \"$r\" ] || continue; e=$(readlink \"$d/exe\" 2>/dev/null) || continue; echo \"${d#/proc/} $r $e\"; done";
+    std::string out;
+    if (!fs_run(root, kList, &out, 10000)) return host_.notify("Cannot list the processes (MPI ranks are looked for in Linux's /proc)");
+    struct Rank {
+        i64 pid = 0, rank = 0;
+        std::string exe;
+    };
+    static constexpr std::string_view kLaunchers[] = {"sh", "bash", "zsh", "dash", "fish", "mpirun", "mpiexec", "mpiexec.hydra", "orterun", "orted", "prterun", "prted", "srun", "hydra_pmi_proxy", "slurmstepd", "env", "timeout"};
+    std::vector<Rank> ranks;
+    for (size_t at = 0; at < out.size();) {
+        size_t nl = out.find('\n', at);
+        if (nl == std::string::npos) nl = out.size();
+        const std::string line = out.substr(at, nl - at);
+        at = nl + 1;
+        const size_t a = line.find(' '), b = a == std::string::npos ? a : line.find(' ', a + 1);
+        if (b == std::string::npos) continue;
+        Rank r{std::atoll(line.c_str()), std::atoll(line.c_str() + a + 1), line.substr(b + 1)};
+        const std::string leaf = r.exe.substr(r.exe.find_last_of('/') + 1);
+        if (r.pid <= 0 || std::ranges::find(kLaunchers, std::string_view(leaf)) != std::end(kLaunchers)) continue;
+        ranks.push_back(std::move(r));
+    }
+    // (The program most run, the Run button's first.)
+    std::string want;
+    if (const BuildTask* c = host_.run_config(); c && !c->program.empty()) {
+        std::string h, there;
+        const std::string p = split_remote(c->program, &h, &there) ? there : c->program;
+        const std::string leaf = p.substr(p.find_last_of('/') + 1);
+        for (const Rank& r : ranks)
+            if (r.exe.substr(r.exe.find_last_of('/') + 1) == leaf) want = r.exe;
+    }
+    if (want.empty()) {
+        std::map<std::string, size_t> count;
+        size_t most = 0;
+        for (const Rank& r : ranks)
+            if (++count[r.exe] > most) most = count[r.exe], want = r.exe;
+    }
+    std::erase_if(ranks, [&](const Rank& r) { return r.exe != want; });
+    if (ranks.empty()) return host_.notify("No MPI ranks running (no process with OMPI_COMM_WORLD_RANK, PMIX_RANK, PMI_RANK or SLURM_PROCID)");
+    std::ranges::sort(ranks, {}, &Rank::rank);
+    std::string host, there;
+    const std::string prefix = split_remote(root, &host, &there) ? remote_prefix(host) : std::string();
+    for (const Rank& r : ranks) debug_attach(r.pid, prefix + r.exe, "rank " + std::to_string(r.rank));
+    host_.notify("Attached to " + std::to_string(ranks.size()) + (ranks.size() == 1 ? " rank of " : " ranks of ") + want.substr(want.find_last_of('/') + 1));
 }
 
 // A core file: the program it is of, then the core, each chosen.
@@ -1565,6 +1753,10 @@ void Debugger::debug_start() {
     // here at once; on another machine, waited for only when nothing says
     // what to debug yet, else F5 goes on as it was.)
     if (const std::string root = host_.build_root(); !root.empty() && !host_.build_ready_for(root) && u.program.empty()) return host_.build_when_ready([this] { debug_start(); });
+    if (const BuildTask* rc = host_.run_config(); rc && !rc->debug.chain.empty() && u.chain_back.empty()) {
+        u.chain = rc->debug.chain;
+        u.chain_back = rc->name;
+    }
     if (debug_board_config()) return debug_board(false);
     if (u.program.empty()) {  // first, what to debug
         if (!host_.panel_px()) host_.panel_toggle();
@@ -1668,7 +1860,13 @@ bool Debugger::debug_board_plan(bool attach, BuildTask* c, std::string* elf, Boa
     const bool load = flash_tool_for(b).empty();  // (no tool flashes it: gdb's load)
     const bool remote = split_remote(*elf, &host, &there);
     BoardStreams streams;  // (its RTT and semihosting, here: apprtt.cpp)
-    if ((b.rtt || b.semihosting) && !remote) streams = host_.rtt_streams(*c, *elf, board_preset(b), false);
+    if ((b.rtt || b.semihosting || b.swo) && !remote) streams = host_.rtt_streams(*c, *elf, board_preset(b), false);
+    // (Live watch's second connection, where it has expressions: livewatch.hpp.)
+    s_->live_why.clear();
+    if (!s_->live.empty()) {
+        if (remote) s_->live_why = "Live watch on another machine's board is not had yet";
+        else board_live(&streams, board_preset(b), loopback_free_port, &s_->live_why);
+    }
     *plan = board_debug(b, remote ? there : *elf, attach, load, &streams);  // (as its machine has it)
     return true;
 }
@@ -1699,6 +1897,7 @@ void Debugger::debug_board(bool attach) {
     if (!debug_board_plan(attach, &c, &elf, &plan)) return host_.notify("No run configuration has a board");
     if (!plan.why.empty()) {
         if (u.state == State::kIdle) u.error = plan.why;
+        if (!u.chain_back.empty()) u.chain.clear(), host_.run_config_choose(std::exchange(u.chain_back, {}));  // (a chain stops here)
         if (!host_.panel_px()) host_.panel_toggle();
         host_.panel_show_debug();
         ++gen_;
@@ -1734,6 +1933,7 @@ void Debugger::debug_board_begin(const BuildTask& c, const BoardDebug& planned, 
     // (Its RTT and semihosting tabs, before the debugger starts: apprtt.cpp.)
     BoardDebug plan = planned;
     host_.rtt_session(c, elf, attach, &plan);
+    debug_live_start(plan.streams);
     if (u.state != State::kIdle) debug_park();  // (beside the session under way)
     // The last board session's gdb server gone first (it may hold the probe,
     // or the port): its debugger is let go of within a second (debug_end's
@@ -1745,7 +1945,8 @@ void Debugger::debug_board_begin(const BuildTask& c, const BoardDebug& planned, 
     u.name = c.name;
     u.board = true;
     u.svd_path = c.board.svd.empty() || c.board.svd[0] == '/' ? c.board.svd : root + "/" + c.board.svd;  // (its peripherals' description)
-    u.svd.reset(), u.svd_why.clear(), u.periph_values.clear();
+    u.board_chip = c.board.chip;
+    u.svd.reset(), u.svd_why.clear(), u.periph_values.clear(), u.periph_before.clear();
     u.simulator = plan.simulator;
     u.run_to = plan.run_to;
     u.elf = elf;  // (the fault report's names)
@@ -1938,6 +2139,48 @@ void Debugger::debug_read_words(u64 addr, u32 count, std::function<void(std::vec
     });
 }
 
+bool Debugger::debug_board_stopped() const { return s_->dap && s_->board && s_->state == State::kStopped; }
+
+// Bytes read in pieces of 4 KB, one after the other, until all are or one
+// cannot be.
+void Debugger::debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then) {
+    // (Each piece's answer holds the step on; the step holds itself weakly: nothing left once it is done.)
+    auto got = std::make_shared<std::string>();
+    auto step = std::make_shared<std::function<void()>>();
+    *step = [this, addr, len, got, self = std::weak_ptr<std::function<void()>>(step), then] {
+        State& u = *s_;
+        const u64 at = got->size();
+        if (at >= len || !u.dap || u.state != State::kStopped) return then(*got, got->size());
+        const u64 n = std::min<u64>(4096, len - at);
+        ++u.asking;
+        u.dap->request("readMemory", "{\"memoryReference\":" + quoted(hex(addr + at)) + ",\"count\":" + std::to_string(n) + "}",
+                       [this, addr, at, n, got, next = self.lock(), then](const Dap::Message& m) {
+                           State& v = *s_;
+                           if (v.asking) --v.asking;
+                           std::vector<i32> bytes(n, -1);
+                           if (m.success) memory_take(bytes, addr + at, m, 0, n);
+                           for (const i32 b : bytes) {
+                               if (b < 0) return then(*got, got->size());
+                               got->push_back(static_cast<char>(b));
+                           }
+                           if (next) (*next)();
+                       });
+    };
+    (*step)();
+}
+
+void Debugger::debug_repl(const std::string& line, std::function<void(bool, std::string)> then) {
+    State& u = *s_;
+    if (!u.dap || u.state != State::kStopped) return then(false, "No session is stopped");
+    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    ++u.asking;
+    u.dap->request("evaluate", "{\"expression\":" + quoted(line) + frame + ",\"context\":\"repl\"}", [this, then](const Dap::Message& m) {
+        State& v = *s_;
+        if (v.asking) --v.asking;
+        then(m.success, m.success ? std::string(m.body()["result"].str()) : why_not(m.message));
+    });
+}
+
 // A board's stop: whether it is at a fault, and what the fault says
 // (fault.hpp), read step by step: the innermost frame's registers say
 // which core it is and whether to read on; for Cortex-M the exception's
@@ -1963,6 +2206,7 @@ void Debugger::debug_fault_look() {
         FaultFacts& g = v.fault_facts;
         g.regs = std::move(regs);
         g.arch = fault_arch(g);
+        if (g.arch != FaultFacts::kUnknown) v.board_arch = g.arch;  // (the core, for the Peripherals tab's Core group)
         if (g.arch == FaultFacts::kCortexM) {
             if (!fault_cm_maybe(g)) return debug_fault_done(gen);
             const int k = fault_cm_exc_frame(g);
@@ -2103,6 +2347,358 @@ void Debugger::debug_fault_open() {
     if (!u.fault) return host_.notify("Not stopped at a fault");
     host_.tab(u.fault_doc, "Fault report", true);
     debug_fault_fill(true);
+}
+
+// A pause asked for that has not stopped the program after a while (rocgdb
+// stopping a GPU's waves, or stuck in the driver): what it was still asked
+// is given up where the adapter can (DAP's cancel), and whether to end the
+// debugger asked; its log says what it was doing.
+void Debugger::debug_pause_overdue() {
+    State& u = *s_;
+    if (!u.pause_ns || !u.dap || u.state != State::kRunning || now_ns() - u.pause_ns < pause_wait_ns()) return;
+    u.pause_ns = 0;
+    const size_t cancelled = u.can_cancel ? u.dap->cancel_open() : 0;
+    const std::string who = u.rocm ? "rocgdb" : u.gdb ? "gdb" : "The debugger";
+    const std::string why = who + " has not paused after " + std::to_string((pause_wait_ns() + 500'000'000) / 1'000'000'000) + " s" +
+                            (cancelled ? " (" + std::to_string(cancelled) + (cancelled == 1 ? " request" : " requests") + " it had not answered given up)" : "");
+    host_.notify(why, 1);
+    host_.choose_item(why, {"End the debugger", "Keep waiting", "Show the debugger's log"}, [this](int i) {
+        if (i == 0) debug_end();
+        else if (i == 2) debug_log_open();
+        else if (i == 1 && s_->dap && s_->state == State::kRunning) s_->pause_ns = now_ns() - pause_wait_ns() / 2;  // (asked again in a while)
+        if (i == 1)
+            SDL_AddTimer(static_cast<Uint32>(pause_wait_ns() / 2'000'000 + 50), [](void*, SDL_TimerID, Uint32) -> Uint32 {
+                post_wake(Wake::kDebug);
+                return 0;
+            }, nullptr);
+    });
+}
+
+// "Stop when a HIP call fails" (rocgdb's `catch hiperr`), on by default:
+// turned on during a session it is set at once; off, from the next one.
+void Debugger::debug_toggle_hip_errors() {
+    catch_hip_ = !catch_hip_;
+    State& u = *s_;
+    if (catch_hip_ && u.dap && u.rocm) u.dap->request("evaluate", "{\"expression\":\"catch hiperr\",\"context\":\"repl\"}");
+    host_.notify(catch_hip_ ? "A HIP call that fails stops the program (rocgdb's catch hiperr)"
+                            : std::string("A HIP call that fails no longer stops the program") + (u.dap && u.rocm ? ", from the next session" : ""));
+}
+
+// "Show the GPU's waves": rocgdb's waves grouped by dispatch, kernel and
+// place, with their counts, the one that stopped first; kept up to date at
+// each stop while the tab is open. Enter on a wave (or a group: its first)
+// makes it the current thread; / keeps only the waves whose work-group has
+// what is typed in it.
+void Debugger::debug_waves_open() {
+    State& u = *s_;
+    if (!u.dap || !u.rocm) return host_.notify("Not debugging a GPU program with rocgdb");
+    host_.tab(u.waves_doc, "GPU waves", true);
+    if (u.wave_list.empty() && u.state == State::kStopped) debug_name_waves();
+    debug_waves_fill();
+}
+
+void Debugger::debug_waves_fill() {
+    State& u = *s_;
+    if (!u.waves_doc || !host_.editor_of(u.waves_doc)) {
+        u.waves_doc = 0;  // (closed)
+        return;
+    }
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    i64 at = 0;
+    if (u.wave_list.empty()) {
+        text = u.state == State::kStopped ? "No GPU waves (none is running, or rocgdb has not said yet)" : "The program is running: its waves are listed when it stops";
+        off = {0}, style = {4};
+        u.waves_threads.assign(1, 0);
+    } else {
+        text = gpu_waves_text(u.wave_list, u.waves_filter, &u.waves_threads);
+        // The current wave's lanes, under the heading: lit where exec has them, the current one's in the accent.
+        u.lanes_line = ~0ull;
+        const auto cur = std::ranges::find_if(u.wave_list, [&](const GpuWave& g) { return g.thread == u.thread; });
+        if (cur != u.wave_list.end() && u.state == State::kStopped) {
+            if (u.lane_for != u.thread) debug_lanes_ask();
+            std::string row = "Lanes of " + cur->group + "/" + std::to_string(cur->index) + ": ";
+            if (u.lane_for == u.thread && u.lane_count > 0) {
+                u.lanes_col = static_cast<u64>(row.size());
+                row += gpu_lane_cells(static_cast<u64>(u.lane_exec), static_cast<int>(u.lane_count), &u.lane_at);
+                row += "  lane " + std::to_string(u.lane_cur) + " of " + std::to_string(u.lane_count) + " \xC2\xB7 Enter on a lane: that lane";
+            } else {
+                row += "\xE2\x80\xA6";
+            }
+            const size_t nl = text.find('\n');
+            text.insert(nl == std::string::npos ? text.size() : nl, "\n" + row);
+            u.waves_threads.insert(u.waves_threads.begin() + 1, 0);
+            u.lanes_line = 1;
+        }
+        // (The heading and each group's line in the accent, each place's quieter, the waves plain.)
+        for (size_t p = 0, line = 0; p <= text.size(); ++line) {
+            size_t nl = text.find('\n', p);
+            if (nl == std::string::npos) nl = text.size();
+            const std::string_view l = std::string_view(text).substr(p, nl - p);
+            off.push_back(static_cast<u32>(p));
+            style.push_back(line == 0 || l.starts_with("Dispatch ") ? 3 : l.starts_with("  ") && !l.starts_with("    ") && !l.starts_with("  \xE2\x96\xB6") ? 4 : 0);
+            if (l.starts_with("  \xE2\x96\xB6")) at = static_cast<i64>(line);
+            if (line == u.lanes_line && u.lane_for == u.thread && u.lane_cur >= 0) {
+                // (The current lane's cell in the accent, the inactive ones muted.)
+                style.back() = 0;
+                size_t b = p + u.lanes_col;
+                for (size_t c = 0; c < u.lane_at.size() && b < nl; ++c) {
+                    const size_t len = static_cast<unsigned char>(text[b]) >= 0xE0 ? 3 : static_cast<unsigned char>(text[b]) >= 0xC0 ? 2 : 1;
+                    off.push_back(static_cast<u32>(b));
+                    style.push_back(u.lane_at[c] == u.lane_cur ? 3 : u.lane_at[c] >= 0 && !((static_cast<u64>(u.lane_exec) >> u.lane_at[c]) & 1) ? 4 : 0);
+                    b += len;
+                }
+                off.push_back(static_cast<u32>(b));
+                style.push_back(4);
+            }
+            p = nl + 1;
+        }
+    }
+    host_.tab_fill(u.waves_doc, std::move(text), std::move(off), std::move(style), at, 0, false);
+}
+
+// The current wave's lanes: $exec, $_lane_count and $_lane, asked in turn.
+void Debugger::debug_lanes_ask() {
+    State& u = *s_;
+    if (u.lane_asking || !u.dap || !u.rocm) return;
+    u.lane_asking = true;
+    const i64 thread = u.thread;
+    debug_repl("p/x $exec", [this, thread](bool ok, const std::string& exec) {
+        debug_repl("p $_lane_count", [this, thread, ok, exec](bool ok2, const std::string& count) {
+            debug_repl("p $_lane", [this, thread, ok, ok2, exec, count](bool ok3, const std::string& lane) {
+                State& v = *s_;
+                v.lane_asking = false;
+                if (v.thread != thread) return;  // (another chosen meanwhile)
+                v.lane_for = thread;
+                v.lane_exec_known = ok && gdb_number(exec, &v.lane_exec);
+                v.lane_count = ok2 ? gdb_number(count) : -1;
+                v.lane_cur = ok3 ? gdb_number(lane) : -1;
+                // (A wave32 gives exec as 32 bits; wave64 as 64; no count: from exec's width.)
+                if (v.lane_count <= 0 && v.lane_exec_known) v.lane_count = exec.find("0x") != std::string::npos && exec.size() - exec.find("0x") > 12 ? 64 : 32;
+                if (v.waves_doc) debug_waves_fill();
+                if (v.vregs_doc) debug_vregs_fill();
+                host_.redraw();  // (the status bar's lane)
+            });
+        });
+    });
+}
+
+// "Show the GPU's vector registers": the current wave's v registers as
+// rows, its lanes as columns (hex; f: as floats, x: hex again), exec over
+// them; asked only while the tab is open (they are large), again at each
+// stop and each wave chosen.
+void Debugger::debug_vregs_open() {
+    State& u = *s_;
+    if (!u.dap || !u.rocm) return host_.notify("Not debugging a GPU program with rocgdb");
+    host_.tab(u.vregs_doc, "GPU vector registers", true);
+    u.vregs_for = 0;
+    debug_vregs_fill();
+}
+
+void Debugger::debug_vregs_fill() {
+    State& u = *s_;
+    if (!u.vregs_doc || !host_.editor_of(u.vregs_doc)) {
+        u.vregs_doc = 0;
+        return;
+    }
+    const bool wave = std::ranges::any_of(u.wave_list, [&](const GpuWave& g) { return g.thread == u.thread; });
+    if (u.state != State::kStopped || !wave) {
+        host_.tab_fill(u.vregs_doc, u.state != State::kStopped ? "The program is running: a wave's registers are shown when it stops" : "The current thread is not a GPU wave: choose one (Show the GPU's waves)", {0}, {4}, 0, 0, false);
+        return;
+    }
+    if (u.vregs_for != u.thread) {
+        u.vregs_for = u.thread;
+        const i64 thread = u.thread;
+        debug_repl("info registers vector", [this, thread](bool ok, const std::string& said) {
+            State& v = *s_;
+            if (v.thread != thread) return;
+            v.vregs_text = ok ? said : "rocgdb: " + said;
+            debug_vregs_fill();
+        });
+        if (u.lane_for != u.thread) debug_lanes_ask();
+        return;
+    }
+    const GpuVectorRegs r = read_vector_registers(u.vregs_text);
+    if (r.names.empty()) {
+        host_.tab_fill(u.vregs_doc, u.vregs_text.empty() ? std::string("(none)") : u.vregs_text, {0}, {4}, 0, 0, false);
+        return;
+    }
+    size_t lanes = 0;
+    for (const auto& v : r.values) lanes = std::max(lanes, v.size());
+    const size_t w = u.vregs_float ? 11 : 9;
+    std::string text, cell;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    auto run = [&](u8 st) { off.push_back(static_cast<u32>(text.size())), style.push_back(st); };
+    const auto cur = std::ranges::find_if(u.wave_list, [&](const GpuWave& g) { return g.thread == u.thread; });
+    run(3);
+    text += "Vector registers of wave " + cur->group + "/" + std::to_string(cur->index) + " \xC2\xB7 " + std::to_string(lanes) + " lanes \xC2\xB7 " + (u.vregs_float ? "as floats (x: hex)" : "hex (f: as floats)") + "\n";
+    run(4);
+    text += "lane  ";
+    for (size_t l = 0; l < lanes; ++l) {
+        cell = std::to_string(l);
+        cell.resize(w, ' ');
+        text += cell;
+    }
+    text += "\n";
+    if (u.lane_for == u.thread && u.lane_exec_known) {
+        run(4);
+        text += "exec  ";
+        for (size_t l = 0; l < lanes; ++l) {
+            const bool on = (static_cast<u64>(u.lane_exec) >> l) & 1;
+            run(on ? 0 : 4);
+            cell = on ? "\xE2\x96\x88" : "\xC2\xB7";
+            text += cell + std::string(w - 1, ' ');
+        }
+        text += "\n";
+    }
+    char b[32];
+    for (size_t i = 0; i < r.names.size(); ++i) {
+        run(3);
+        cell = r.names[i];
+        cell.resize(6, ' ');
+        text += cell;
+        for (size_t l = 0; l < r.values[i].size(); ++l) {
+            const u32 v = r.values[i][l];
+            const bool on = !u.lane_exec_known || ((u.lane_exec >> l) & 1);
+            run(on ? (static_cast<i64>(l) == u.lane_cur ? 3 : 0) : 4);
+            if (u.vregs_float) {
+                float f;
+                std::memcpy(&f, &v, 4);
+                std::snprintf(b, sizeof b, "%-10.4g ", static_cast<double>(f));
+            } else {
+                std::snprintf(b, sizeof b, "%08x ", v);
+            }
+            text += b;
+        }
+        text += "\n";
+    }
+    host_.tab_fill(u.vregs_doc, std::move(text), std::move(off), std::move(style), -1, 0, false);
+}
+
+// "Show the GPU's dispatches": rocgdb's dispatches, agents and queues as it
+// lists them; Enter on a dispatch shows its waves alone.
+void Debugger::debug_disp_open() {
+    State& u = *s_;
+    if (!u.dap || !u.rocm) return host_.notify("Not debugging a GPU program with rocgdb");
+    if (u.state != State::kStopped) return host_.notify("The program is not stopped");
+    host_.tab(u.disp_doc, "GPU dispatches", true);
+    debug_repl("info dispatches", [this](bool, const std::string& d) {
+        debug_repl("info agents", [this, d](bool, const std::string& a) {
+            debug_repl("info queues", [this, d, a](bool, const std::string& q) {
+                State& v = *s_;
+                if (!v.disp_doc || !host_.editor_of(v.disp_doc)) return;
+                std::string text;
+                std::vector<u32> off;
+                std::vector<u8> style;
+                auto section = [&](const char* title, const std::string& body) {
+                    off.push_back(static_cast<u32>(text.size())), style.push_back(3);
+                    text += std::string(title) + "\n";
+                    off.push_back(static_cast<u32>(text.size())), style.push_back(0);
+                    text += body.empty() ? std::string("  (none)\n") : body;
+                    if (!text.ends_with('\n')) text += '\n';
+                    text += '\n';
+                };
+                section("Dispatches (Enter on one: its waves)", d);
+                section("Agents", a);
+                section("Queues", q);
+                host_.tab_fill(v.disp_doc, std::move(text), std::move(off), std::move(style), 1, 0, false);
+            });
+        });
+    });
+}
+
+bool Debugger::debug_waves_key(const SDL_KeyboardEvent& k) {
+    const Front f = host_.front();
+    State& u = *s_;
+    if (u.vregs_doc && f.doc == u.vregs_doc && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && (k.key == SDLK_F || k.key == SDLK_X)) {
+        u.vregs_float = k.key == SDLK_F;
+        debug_vregs_fill();
+        return true;
+    }
+    if (u.disp_doc && f.doc == u.disp_doc && (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) {
+        const u64 line = f.ed->buf.line_of(f.ed->cursor());
+        const u64 start = f.ed->buf.line_start(line);
+        const std::string l = f.ed->buf.text(start, f.ed->line_end(line) - start);
+        const size_t at = l.find("AMDGPU Dispatch ");
+        if (at == std::string::npos) return true;
+        const size_t from = at + 16, sp = l.find(' ', from);
+        u.waves_filter = l.substr(from, sp == std::string::npos ? std::string::npos : sp - from) + ":";
+        debug_waves_open();
+        return true;
+    }
+    if (!u.waves_doc || f.doc != u.waves_doc) return false;
+    if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
+    if (k.key == SDLK_SLASH && !(k.mod & SDL_KMOD_SHIFT)) {
+        host_.ask(Host::kText, "Only the waves whose work-group has (empty: all)", u.waves_filter, [this](const std::string& typed) {
+            s_->waves_filter = typed;
+            debug_waves_fill();
+        });
+        return true;
+    }
+    if ((k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) || (k.mod & SDL_KMOD_SHIFT)) return false;
+    const u64 line = f.ed->buf.line_of(f.ed->cursor());
+    if (line == u.lanes_line && u.lane_for == u.thread && u.state == State::kStopped) {
+        // (The cell under the cursor, counted in characters from the row's cells.)
+        const u64 start = f.ed->buf.line_start(line);
+        const std::string before = f.ed->buf.text(start, f.ed->cursor() - start);
+        if (before.size() < u.lanes_col) return true;
+        size_t chars = 0;
+        for (size_t i = u.lanes_col; i < before.size(); ++i) chars += (static_cast<unsigned char>(before[i]) & 0xC0) != 0x80;
+        const int lane = chars < u.lane_at.size() ? u.lane_at[chars] : -1;
+        if (lane < 0) return true;
+        debug_repl("lane " + std::to_string(lane), [this](bool ok, const std::string& said) {
+            if (!ok) return host_.notify(said, 1);
+            s_->lane_for = 0;
+            debug_stack();  // (its variables: that work-item's)
+            debug_waves_fill();
+        });
+        return true;
+    }
+    const i64 id = line < u.waves_threads.size() ? u.waves_threads[line] : 0;
+    if (!id) return true;
+    if (u.state != State::kStopped) return host_.notify("The program is not stopped"), true;
+    for (u32 i = 0; i < u.threads.size(); ++i)
+        if (u.threads[i].id == id) {
+            debug_thread(i);
+            return true;
+        }
+    host_.notify("Thread " + std::to_string(id) + " is gone");
+    return true;
+}
+
+// "Show the debugger's log": what went to the adapter and came back, the
+// last 2,000 messages, kept up to date while the tab is open.
+void Debugger::debug_log_open() {
+    State& u = *s_;
+    if (!u.dap) return host_.notify("Not debugging");
+    host_.tab(u.log_doc, "Debugger log", true);
+    u.log_seen = ~0ull;
+    debug_log_fill();
+}
+
+void Debugger::debug_log_fill() {
+    State& u = *s_;
+    if (!u.log_doc || !host_.editor_of(u.log_doc)) {
+        u.log_doc = 0;  // (closed)
+        return;
+    }
+    if (!u.dap) return;
+    u.log_seen = u.dap->log_count();
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    for (const std::string& l : u.dap->log()) {
+        // (What went to it plain; what came back muted, but for an event.)
+        const bool sent = l.starts_with("\xE2\x86\x92");
+        off.push_back(static_cast<u32>(text.size()));
+        style.push_back(sent ? 0 : l.starts_with("\xE2\x86\x90 event") ? 3 : 4);
+        text += l;
+        text += '\n';
+    }
+    if (text.empty()) text = "(nothing yet)", off = {0}, style = {4};
+    host_.tab_fill(u.log_doc, std::move(text), std::move(off), std::move(style), static_cast<i64>(u.dap->log().size()), 0, false);
 }
 
 // A line of the report as rows of at most `width` columns, broken between
@@ -2267,6 +2863,16 @@ bool Debugger::debug_fault_line(const std::string& name) {
 // program printed.
 void Debugger::debug_send_after() {
     State& u = *s_;
+    // (rocgdb: a HIP call that fails stops the program there, if asked: the
+    // switch "Stop when a HIP call fails". Its catchpoint said nothing of,
+    // unless this rocgdb has none.)
+    if (u.rocm && catch_hip_)
+        u.dap->request("evaluate", "{\"expression\":\"catch hiperr\",\"context\":\"repl\"}", [this](const Dap::Message& r) {
+            if (r.success) return;
+            s_->print("catch hiperr: " + why_not(r.message) + "\n");
+            ++gen_;
+            host_.redraw();
+        });
     for (const std::string& a : u.after)
         u.dap->request("evaluate", "{\"expression\":" + quoted(a) + ",\"context\":\"repl\"}", [this, a](const Dap::Message& r) {
             State& v = *s_;
@@ -2316,6 +2922,7 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                                 c["supportsSteppingGranularity"].boolean()};
                        v.can.exception_options = c["supportsExceptionFilterOptions"].boolean();
                        v.can.exception_info = c["supportsExceptionInfoRequest"].boolean();
+                       v.can_cancel = c["supportsCancelRequest"].boolean();
                        v.filters.clear();
                        for (const json::Value f : c["exceptionBreakpointFilters"])
                            if (!f["filter"].str().empty())
@@ -2414,6 +3021,18 @@ void Debugger::debug_end() {
     }
     u.dap.reset();
     u.state = State::kIdle;
+    if (u.board) host_.board_stopped(false);  // (the Kernel tab: a read under way given up)
+    if (!u.chain_back.empty()) {  // (a chain under way: ended with the session it waited on)
+        host_.notify("The chained sessions stopped: " + u.name + "'s session ended before it stopped", 1);
+        u.chain.clear();
+        host_.run_config_choose(std::exchange(u.chain_back, {}));
+    }
+    if (u.board && u.live_poller) {  // (the live watch's reader goes with the board's server)
+        u.live_poller.reset();
+        u.live_kind.clear(), u.live_port = 0;
+        for (State::LiveVar& l : u.live) l.resolved = l.asked = false, l.changed = false;
+        debug_live_refill();
+    }
     if (const i64 pid = u.term_doc ? host_.term_pid(std::exchange(u.term_doc, 0)) : 0; pid > 0) ::kill(static_cast<pid_t>(pid), SIGTERM);  // (the terminal's shell ends: its tab says it is done)
     u.data.clear();  // (the debugger's ids for them were this session's, as the program's addresses were)
     u.ibreaks.clear();
@@ -2517,7 +3136,15 @@ void Debugger::debug_command(const std::string& what) {
     if (!u.dap) return;
     if (what == "stop") return debug_end();
     if (what == "pause") {
-        if (u.state == State::kRunning) u.dap->request("pause", "{\"threadId\":" + std::to_string(u.thread ? u.thread : 1) + "}");
+        if (u.state == State::kRunning) {
+            u.dap->request("pause", "{\"threadId\":" + std::to_string(u.thread ? u.thread : 1) + "}");
+            // (rocgdb, with a GPU's waves to stop, can take long, or never stop: asked about after a while.)
+            u.pause_ns = now_ns();
+            SDL_AddTimer(static_cast<Uint32>(pause_wait_ns() / 1'000'000 + 50), [](void*, SDL_TimerID, Uint32) -> Uint32 {
+                post_wake(Wake::kDebug);
+                return 0;
+            }, nullptr);
+        }
         return;
     }
     if (u.state != State::kStopped) return;
@@ -2558,7 +3185,11 @@ void Debugger::debug_frame(u32 i, bool show) {
         if (gen != v.vars_gen || !m.success) return;
         bool first = true;
         for (json::Value s : m.body()["scopes"]) {
-            if (s["expensive"].boolean()) continue;
+            // (An expensive one, the debugger says, is listed shut, and read only when opened.)
+            if (s["expensive"].boolean()) {
+                v.vars.push_back({std::string(s["name"].str()), "(read when opened)", s["variablesReference"].integer(), 0, false, 0, 0, s["namedVariables"].integer()});
+                continue;
+            }
             v.vars.push_back({std::string(s["name"].str()), {}, s["variablesReference"].integer(), 0, false, 0, 0, s["namedVariables"].integer()});
             // (The first open, the locals or the arguments; gdb has those two apart, and both are.)
             const std::string_view hint = s["presentationHint"].str();
@@ -2637,6 +3268,9 @@ void Debugger::debug_stack() {
         debug_frame(first < v.frames.size() ? first : 0, !instructions);
         if (v.board && !v.fault_looked && thread == v.stopped_thread) debug_fault_look();  // (a board's stop: at a fault?)
         if (v.board && thread == v.stopped_thread) debug_periph_stopped();  // (its peripherals read again, those shown)
+        if (v.board && thread == v.stopped_thread) debug_live_resolve();    // (the live watch's expressions not known yet, asked for)
+        if (v.board && thread == v.stopped_thread) host_.board_stopped(true);  // (the Kernel tab, read again)
+        if (!v.chain_back.empty() && thread == v.stopped_thread) debug_chain_next();  // (debug.chain: the next session started)
         ++gen_;
         host_.redraw();
     });
@@ -2657,6 +3291,12 @@ void Debugger::debug_name_waves() {
         if (v.asking) --v.asking;
         if (!m.success || v.state != State::kStopped) return;
         const std::string text(m.body()["result"].str());
+        v.wave_list = read_gpu_waves(text);
+        v.lane_for = 0, v.vregs_for = 0;  // (a stop: asked again)
+        // (Stopped in a wave: its lane, for the status bar's focus.)
+        if (std::ranges::any_of(v.wave_list, [&](const GpuWave& g) { return g.thread == v.thread; })) debug_lanes_ask();
+        if (v.waves_doc) debug_waves_fill();
+        if (v.vregs_doc) debug_vregs_fill();
         std::map<i64, std::string> waves;
         for (size_t at = 0; at < text.size();) {
             size_t nl = text.find('\n', at);
@@ -2689,6 +3329,8 @@ void Debugger::debug_thread(u32 i) {
     if (i >= u.threads.size() || u.state != State::kStopped) return;
     u.thread = u.threads[i].id;
     debug_stack();
+    if (u.waves_doc) debug_waves_fill();  // (its lanes)
+    if (u.vregs_doc) debug_vregs_fill();
 }
 
 // A variable (or a scope) opened: its members, a level below it.
@@ -2706,6 +3348,7 @@ void Debugger::debug_expand(u32 i) {
         return;
     }
     var.open = true;
+    if (var.value == "(read when opened)") var.value.clear();  // (an expensive scope's, read now)
     const u64 gen = u.vars_gen;
     const i64 ref = var.ref;
     const u32 depth = var.depth + 1;
@@ -2717,8 +3360,22 @@ void Debugger::debug_expand(u32 i) {
         while (at < v.vars.size() && !(v.vars[at].ref == ref && v.vars[at].depth + 1 == depth && v.vars[at].open)) ++at;
         if (at == v.vars.size()) return;
         std::vector<State::Var> kids;
+        // (A core's registers, in a Registers scope or one of its groups:
+        // whole numbers in hex, and the status registers put into words:
+        // xPSR's flags and exception, CONTROL, PRIMASK, mstatus, mcause.)
+        const bool registers = v.vars[at].depth <= 1 && v.vars[at].name.find("egister") != std::string::npos;
         for (DebugVar& x : got) {
             std::string value = std::move(x.value);
+            if (registers && !value.empty() && std::ranges::all_of(value, [](char c) { return std::isdigit(static_cast<unsigned char>(c)) || c == '-'; })) {
+                u64 n = 0;
+                if (register_value(value, &n)) {
+                    char b[24];
+                    std::snprintf(b, sizeof b, "0x%0*llx", n >> 32 ? 16 : 8, static_cast<unsigned long long>(n));
+                    value = b;
+                }
+            }
+            if (u64 n = 0; registers && register_value(value, &n))
+                if (const std::string words = core_reg_words(x.name, n); !words.empty()) value += "  " + words;
             if (!x.type.empty() && value.size() < 40) value += "  (" + x.type + ")";
             kids.push_back({std::move(x.name), std::move(value), x.ref, depth, false, ref, x.addr, x.named, x.unreadable});
         }
@@ -2805,8 +3462,11 @@ void Debugger::debug_watch_open(u32 w, i32 k) {
 // (the one there is kept aside in its place); one that has ended goes.
 void Debugger::debug_sync() {
     State& u = *s_;
+    debug_live_take();
     bool stopped = false;
     debug_sync_session(&stopped);
+    debug_pause_overdue();
+    if (u.log_doc && u.dap && u.dap->log_count() != u.log_seen) debug_log_fill();
     for (size_t i = 0; i < u.others.size();) {
         std::swap(u.session(), u.others[i]);
         u.background = true;
@@ -2822,6 +3482,7 @@ void Debugger::debug_sync() {
         ++i;
     }
     if (u.con_changed) debug_console_fill(false);
+    if (u.live_doc && u.live_state != static_cast<int>(u.state)) debug_live_refill();  // (the live watch's heading says running or stopped)
     ++gen_;
     host_.redraw();
 }
@@ -2855,6 +3516,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             // first such question with those it had at the start, whenever it is asked.)
             u.dap->request("threads");
         } else if (m.name == "stopped") {
+            u.pause_ns = 0;
             if (u.board && debug_board_stopped(b)) continue;
             u.state = State::kStopped;
             *stopped = true;
@@ -3318,52 +3980,87 @@ void Debugger::debug_send_instructions() {
 void Debugger::debug_memory_pick() {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped) return host_.notify("The program is not stopped");
-    if (!u.can.read_memory) return host_.notify("This debugger cannot read memory");
-    host_.ask(Host::kText, "Memory at", u.mem_name, [this](const std::string& typed) {
+    if (!u.can.read_memory && !u.rocm) return host_.notify("This debugger cannot read memory");
+    // (rocgdb: an address space before it, as rocgdb writes one: local#0x10.)
+    host_.ask(Host::kText, u.rocm ? "Memory at (an address or expression, a GPU address space as local#, private_lane#; a length after a comma)" : "Memory at (an address or expression; a length after a comma: buf, 64)", u.mem_name, [this](const std::string& typed) {
         State& v = *s_;
-        const std::string e = trimmed(typed);
+        std::string e = trimmed(typed);
+        // (A length after the last comma, where it is a number: "buf, 64", "0x20000000, 0x400".)
+        if (const size_t comma = e.rfind(','); comma != std::string::npos) {
+            const std::string n = trimmed(e.substr(comma + 1));
+            char* end = nullptr;
+            const u64 len = n.empty() ? 0 : std::strtoull(n.c_str(), &end, 0);
+            if (len > 0 && end && *end == 0) {
+                v.mem_len = std::min<u64>((len + 15) & ~u64{15}, u64{1} << 20);
+                e = trimmed(e.substr(0, comma));
+            }
+        } else {
+            v.mem_len = State::kMemPage;
+        }
         if (e.empty() || !v.dap || v.state != State::kStopped) return;
+        std::string space, rest;
+        if (v.rocm && gpu_address_space(e, &space, &rest)) {
+            rest = trimmed(rest);
+            const bool number = !rest.empty() && std::isdigit(static_cast<unsigned char>(rest.front())) &&
+                                rest.find_first_not_of("0123456789abcdefABCDEFxX") == std::string::npos;
+            if (number) return debug_memory_open(address_of(rest), e, space);
+            return debug_memory_at(rest, e, space);
+        }
+        if (!v.can.read_memory) return host_.notify("This debugger cannot read memory");
         debug_memory_at(e, e);
     });
 }
 
+// The memory tab's title: its address space's, if not the default.
+static std::string memory_title(const std::string& space) { return space.empty() ? std::string("Memory") : "Memory (" + space + ")"; }
+
 // Memory where an expression points: the debugger's memory reference for
 // it, or its value (a pointer's: "(int *) 0x7ffe..." too).
-void Debugger::debug_memory_at(const std::string& expr, const std::string& name) {
+void Debugger::debug_memory_at(const std::string& expr, const std::string& name, const std::string& space) {
     State& v = *s_;
     const std::string frame = v.frame < v.frames.size() ? ",\"frameId\":" + std::to_string(v.frames[v.frame].id) : std::string();
     ++v.asking;
-    v.dap->request("evaluate", "{\"expression\":" + quoted(expr) + frame + ",\"context\":\"watch\"}", [this, expr, name](const Dap::Message& m) {
+    v.dap->request("evaluate", "{\"expression\":" + quoted(expr) + frame + ",\"context\":\"watch\"}", [this, expr, name, space](const Dap::Message& m) {
         State& w = *s_;
         if (w.asking) --w.asking;
         if (!m.success) return host_.notify(expr + ": " + why_not(m.message));
         const std::string_view result = m.body()["result"].str();
-        u64 a = address_of(m.body()["memoryReference"].str());
+        // (A pointer rocgdb prints in an address space, "local#0x10": that one.)
+        std::string in = space;
+        if (const size_t hash = result.find("#0x"); w.rocm && in.empty() && hash != std::string_view::npos) {
+            size_t from = hash;
+            while (from > 0 && (std::isalnum(static_cast<unsigned char>(result[from - 1])) || result[from - 1] == '_')) --from;
+            std::string rest;
+            if (gpu_address_space(result.substr(from), &in, &rest)) return debug_memory_open(address_of(rest), name, in);
+        }
+        u64 a = in.empty() ? address_of(m.body()["memoryReference"].str()) : 0;
         if (!a) a = address_of(result);
-        if (const size_t x = result.find("0x"); !a && x != std::string_view::npos) a = address_of(result.substr(x));
-        if (!a) return host_.notify(expr + " is no address");
-        debug_memory_open(a, name);
+        const size_t x = result.find("0x");
+        if (!a && x != std::string_view::npos) a = address_of(result.substr(x));
+        if (!a && (in.empty() || x == std::string_view::npos)) return host_.notify(expr + " is no address");
+        debug_memory_open(a, name, in);
     });
 }
 
-void Debugger::debug_memory_open(u64 addr, const std::string& name) {
+void Debugger::debug_memory_open(u64 addr, const std::string& name, const std::string& space) {
     State& u = *s_;
     u.mem_asked = addr;
     u.mem_addr = u.mem_typed ? addr : addr & ~u64{15};
     if (!name.empty()) u.mem_name = name;
+    u.mem_space = space;
     u.mem_last.clear();
-    host_.tab(u.mem_doc, "Memory", false);
+    host_.tab(u.mem_doc, memory_title(u.mem_space).c_str(), false);
     debug_memory_ask(0, static_cast<i32>(addr & 15));
 }
 
 void Debugger::debug_memory_page(int by) {
     State& u = *s_;
     if (!u.mem_doc || !host_.editor_of(u.mem_doc)) return;
-    const u64 step = State::kMemPage;
+    const u64 step = u.mem_len;
     if (by < 0 && u.mem_addr < step) return;
     u.mem_addr = by < 0 ? u.mem_addr - step : u.mem_addr + step;
     u.mem_last.clear();
-    host_.tab(u.mem_doc, "Memory", false);
+    host_.tab(u.mem_doc, memory_title(u.mem_space).c_str(), false);
     debug_memory_ask(0, -1);
 }
 
@@ -3466,20 +4163,36 @@ void Debugger::debug_memory_ask(i64 line, i32 byte) {
     if (u.mem_doc && !host_.editor_of(u.mem_doc)) u.mem_doc = 0;  // (closed)
     if (!u.mem_doc || !u.dap || u.state != State::kStopped) return;
     const u64 addr = u.mem_addr, gen = ++u.mem_gen;
+    // (In a GPU address space: through rocgdb's command line, as x/Nxb
+    // would print it at the current wave and lane; DAP's readMemory takes
+    // only a number.)
+    if (!u.mem_space.empty()) {
+        const u64 n = u.mem_len;
+        debug_repl("x/" + std::to_string(n) + "xb " + u.mem_space + "#" + hex(addr), [this, gen, addr, line, byte, n](bool, const std::string& out) {
+            State& v = *s_;
+            if (gen != v.mem_gen || !v.dap) return;
+            const std::vector<int> bytes = read_gdb_x_bytes(out, n);
+            debug_memory_show(addr, std::vector<i32>(bytes.begin(), bytes.end()), line, byte);
+        });
+        return;
+    }
     ++u.asking;
-    u.dap->request("readMemory", "{\"memoryReference\":" + quoted(hex(addr)) + ",\"count\":" + std::to_string(State::kMemPage) + "}",
-                   [this, gen, addr, line, byte](const Dap::Message& m) {
+    const u64 len = u.mem_len;
+    u.dap->request("readMemory", "{\"memoryReference\":" + quoted(hex(addr)) + ",\"count\":" + std::to_string(len) + "}",
+                   [this, gen, addr, line, byte, len](const Dap::Message& m) {
                        State& v = *s_;
                        if (v.asking) --v.asking;
                        if (gen != v.mem_gen || !v.dap) return;
                        if (!m.success) {
                            // (gdb reads all of it or nothing: what it can, in pieces.)
                            struct Pieces {
-                               std::vector<i32> now = std::vector<i32>(State::kMemPage, -1);
-                               u32 left = State::kMemPage / kMemPiece;
+                               std::vector<i32> now;
+                               u64 left = 0;
                            };
                            auto pieces = std::make_shared<Pieces>();
-                           for (u64 at = 0; at < State::kMemPage; at += kMemPiece) {
+                           pieces->now.assign(len, -1);
+                           pieces->left = (len + kMemPiece - 1) / kMemPiece;
+                           for (u64 at = 0; at < len; at += kMemPiece) {
                                ++v.asking;
                                v.dap->request("readMemory", "{\"memoryReference\":" + quoted(hex(addr + at)) + ",\"count\":" + std::to_string(kMemPiece) + "}",
                                               [this, gen, addr, at, line, byte, pieces](const Dap::Message& r) {
@@ -3491,8 +4204,8 @@ void Debugger::debug_memory_ask(i64 line, i32 byte) {
                            }
                            return;
                        }
-                       std::vector<i32> now(State::kMemPage, -1);
-                       memory_take(now, addr, m, 0, State::kMemPage);
+                       std::vector<i32> now(len, -1);
+                       memory_take(now, addr, m, 0, len);
                        debug_memory_show(addr, std::move(now), line, byte);
                    });
 }
@@ -3506,15 +4219,16 @@ void Debugger::debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 b
     if (!d) return;
     const bool compare = v.mem_last.size() == now.size() && v.mem_last_addr == addr;
     int width = 8;
-    for (u64 a = (addr + State::kMemPage - 1) >> 32; a; a >>= 4) ++width;
+    for (u64 a = (addr + now.size() - 1) >> 32; a; a >>= 4) ++width;
     v.mem_width = static_cast<u32>(width);
+    const u32 unit = v.mem_unit;
     Runs out;
     static const char kDigits[] = "0123456789abcdef";
     if (v.mem_typed) {  // (as values of a type: as many on a line as 16 bytes hold, right-aligned)
         const MemShape& t = v.mem_type;
         const u32 per = 16 / t.size, cell = t.kind == 'f' ? 13 : t.size == 1 ? 4 : t.size == 2 ? 6 : t.size == 4 ? 11 : 20;
         u8 one[8];
-        for (u64 row = 0; row < State::kMemPage / 16; ++row) {
+        for (u64 row = 0; row < now.size() / 16; ++row) {
             out.add(hex(addr + row * 16, width) + " ", 4);
             for (u32 k = 0; k < per; ++k) {
                 bool known = true, changed = false;
@@ -3535,27 +4249,36 @@ void Debugger::debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 b
         host_.tab_fill(v.mem_doc, std::move(out.text), std::move(out.off), std::move(out.style), line, 0, false);
         return;
     }
-    for (u64 row = 0; row < State::kMemPage / 16; ++row) {
+    for (u64 row = 0; row < now.size() / 16; ++row) {
         out.add(hex(addr + row * 16, width) + " ", 4);
         std::string chars;
+        // (Bytes, or words of `unit` bytes, little-endian, the most significant digit first; a gap after the eighth byte.)
+        for (u64 j = 0; j < 16; j += unit) {
+            out.add(j == 8 ? "  " : " ", 0);
+            bool unread = false, changed = false;
+            std::string digits;
+            for (u64 k = unit; k-- > 0;) {
+                const i32 b = now[row * 16 + j + k];
+                if (b < 0) {
+                    unread = true;
+                    break;
+                }
+                digits += kDigits[b >> 4], digits += kDigits[b & 15];
+                changed |= compare && v.mem_last[row * 16 + j + k] != b;
+            }
+            if (unread) out.add(std::string(2 * unit, '?'), 4);
+            else out.add(digits, changed ? 3 : 0);
+        }
         for (u64 j = 0; j < 16; ++j) {
             const i32 b = now[row * 16 + j];
-            out.add(j == 8 ? "  " : " ", 0);
-            if (b < 0) {
-                out.add("??", 4);
-                chars += ' ';
-                continue;
-            }
-            const char two[2] = {kDigits[b >> 4], kDigits[b & 15]};
-            out.add(std::string_view(two, 2), compare && v.mem_last[row * 16 + j] != b ? 3 : 0);
-            chars += b >= 0x20 && b < 0x7F ? static_cast<char>(b) : '.';
+            chars += b >= 0x20 && b < 0x7F ? static_cast<char>(b) : b < 0 ? ' ' : '.';
         }
         out.add("  " + chars + "\n", 4);
     }
     v.mem_last = std::move(now);
     v.mem_last_addr = addr;
     // (The cursor on the byte asked for: after the address and its space, each byte is three wide, one more after the eighth.)
-    const u64 col = byte < 0 ? 0 : 2 + static_cast<u64>(width) + 2 + 3 * static_cast<u64>(byte) + (byte >= 8 ? 1 : 0);
+    const u64 col = byte < 0 ? 0 : 2 + static_cast<u64>(width) + 2 + (2 * unit + 1) * (static_cast<u64>(byte) / unit) + (byte >= 8 ? 1 : 0);
     host_.tab_fill(v.mem_doc, std::move(out.text), std::move(out.off), std::move(out.style), line, col, false);
 }
 
@@ -3564,19 +4287,29 @@ void Debugger::debug_memory_write() {
     State& u = *s_;
     if (!u.mem_doc || host_.front().doc != u.mem_doc || !u.dap || u.state != State::kStopped) return;
     if (u.mem_typed) return host_.notify("Show the memory as bytes to write to it");
+    if (!u.mem_space.empty()) return host_.notify("Writing in " + u.mem_space + " memory is through the debug console (set var)");
     if (!u.can.write_memory) return host_.notify("This debugger cannot write memory");
     const Front d = host_.front();
     const u64 line = d.ed->buf.line_of(d.ed->cursor()), col = d.ed->cursor() - d.ed->buf.line_start(line);
     // (The bytes start after the address, "0x" and its digits, and a space; each is three wide, with one more after the eighth; then the characters.)
-    const u64 bytes = 2 + u.mem_width + 1, chars = bytes + 16 * 3 + 1 + 2;
-    u64 j = col >= chars ? col - chars : col <= bytes ? 0 : (col - bytes - (col - bytes >= 25 ? 1 : 0)) / 3;
-    j = std::min<u64>(j, 15);
+    const u32 unit = u.mem_unit, cell = 2 * unit + 1;  // (each byte or word and the space before it)
+    const u64 bytes = 2 + u.mem_width + 1, half_at = bytes + (8 / unit) * cell, chars = bytes + (16 / unit) * cell + 1 + 2;
+    u64 j = col >= chars ? col - chars : col <= bytes ? 0 : ((col - bytes - (col > half_at ? 1 : 0)) / cell) * unit;
+    j = std::min<u64>(j, 16 - unit) & ~u64{unit - 1};
     const u64 at = u.mem_addr + line * 16 + j;
-    host_.ask(Host::kText, "Bytes at " + hex(at), "", [this, at](const std::string& typed) {
+    host_.ask(Host::kText, unit == 1 ? "Bytes at " + hex(at) : "A word of " + std::to_string(unit) + " bytes at " + hex(at) + " (a number: written little-endian)", "", [this, at, unit](const std::string& typed) {
         State& v = *s_;
         std::string raw;
         int half = -1;
-        for (const char c : typed) {
+        if (unit > 1) {  // (a word: a number, 0x.. or decimal)
+            char* end = nullptr;
+            const std::string t = trimmed(typed);
+            const u64 n = std::strtoull(t.c_str(), &end, 0);
+            if (t.empty() || !end || *end) return host_.notify("Not a number: " + typed);
+            if (unit < 8 && n >> (8 * unit)) return host_.notify(typed + " does not fit in " + std::to_string(unit) + " bytes");
+            for (u32 i = 0; i < unit; ++i) raw += static_cast<char>((n >> (8 * i)) & 0xff);
+        }
+        for (const char c : unit > 1 ? std::string() : typed) {
             const int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
             if (c == ' ' || c == ',') continue;
             if (digit < 0) return host_.notify("Not bytes: " + typed);
@@ -3590,6 +4323,66 @@ void Debugger::debug_memory_write() {
             if (w.asking) --w.asking;
             if (!m.success) return host_.notify("Cannot write at " + hex(at) + ": " + why_not(m.message));
             debug_frame(w.frame, false);  // (the variables, the watches and the memory, as they are now)
+        });
+    });
+}
+
+// The memory tab's words: bytes, or 2, 4 or 8 bytes a word.
+void Debugger::debug_memory_units() {
+    host_.choose_item("Show memory as", {"Bytes", "Words of 2 bytes (half-words)", "Words of 4 bytes", "Words of 8 bytes"}, [this](int i) {
+        if (i < 0 || i > 3) return;
+        State& v = *s_;
+        v.mem_unit = 1u << i;
+        if (!v.mem_doc || !host_.editor_of(v.mem_doc) || v.mem_last.empty()) return;
+        const Editor* ed = host_.editor_of(v.mem_doc);
+        debug_memory_show(v.mem_last_addr, v.mem_last, static_cast<i64>(ed->buf.line_of(ed->cursor())), -1);
+    });
+}
+
+// The memory shown, saved to a file as it is (bytes that could not be read as 0, and said).
+void Debugger::debug_memory_save() {
+    State& u = *s_;
+    if (!u.mem_doc || u.mem_last.empty()) return host_.notify("No memory is shown (Show memory at\xE2\x80\xA6)");
+    const std::string suggest = host_.default_workdir() + "/memory-" + hex(u.mem_last_addr).substr(2) + ".bin";
+    host_.ask(Host::kFile, "Save the memory shown (" + std::to_string(u.mem_last.size()) + " bytes from " + hex(u.mem_last_addr) + ") to", suggest, [this](const std::string& path) {
+        State& v = *s_;
+        if (path.empty()) return;
+        std::string raw;
+        u64 unread = 0;
+        for (const i32 b : v.mem_last) {
+            raw += static_cast<char>(b < 0 ? 0 : b);
+            unread += b < 0;
+        }
+        std::string why;
+        if (!fs_write(path, raw, &why)) return host_.notify("Cannot write " + path + ": " + why, 1);
+        host_.notify("Saved " + std::to_string(raw.size()) + " bytes from " + hex(v.mem_last_addr) + " to " + base_name(path) + (unread ? " (" + std::to_string(unread) + " that could not be read as 0)" : ""));
+    });
+}
+
+// The disassembly at an address, or where an expression points (a function's name, a pointer).
+void Debugger::debug_disasm_at() {
+    State& u = *s_;
+    if (!u.dap || u.state != State::kStopped) return host_.notify("The program is not stopped");
+    if (!u.can.disassemble) return host_.notify("This debugger cannot disassemble");
+    host_.ask(Host::kText, "Disassembly at (an address, a function or an expression)", "", [this](const std::string& typed) {
+        State& v = *s_;
+        const std::string e = trimmed(typed);
+        if (e.empty() || !v.dap || v.state != State::kStopped) return;
+        const std::string frame = v.frame < v.frames.size() ? ",\"frameId\":" + std::to_string(v.frames[v.frame].id) : std::string();
+        // (A function's name evaluates to its address; "&f" to the same.)
+        ++v.asking;
+        v.dap->request("evaluate", "{\"expression\":" + quoted(e) + frame + ",\"context\":\"watch\"}", [this, e](const Dap::Message& m) {
+            State& w = *s_;
+            if (w.asking) --w.asking;
+            if (!m.success) return host_.notify(e + ": " + why_not(m.message));
+            const std::string_view result = m.body()["result"].str();
+            u64 a = address_of(m.body()["memoryReference"].str());
+            if (!a) a = address_of(result);
+            if (const size_t x = result.find("0x"); !a && x != std::string_view::npos) a = address_of(result.substr(x));
+            if (!a) return host_.notify(e + " is no address");
+            w.disasm_at = a & ~u64{1};  // (a Thumb function's address has its low bit set)
+            host_.tab(w.disasm_doc, "Disassembly", false);
+            debug_disasm_ask();
         });
     });
 }
@@ -4755,25 +5548,60 @@ bool Debugger::debug_board_waiting() const { return s_->board_waiting; }
 bool Debugger::debug_settled(const std::string& state) const {
     const State& u = *s_;
     const bool frames = !u.frames.empty() && !u.vars.empty() && u.asking == 0 && !u.fault_busy;  // (the stack, the first scope's variables, a board's fault looked for)
-    return state == "answers" ? !u.dap || u.dap->answered() : state == "stopped" ? u.state == State::kStopped && frames : u.state == State::kIdle && !debug_board_ending();
+    return state == "answers" ? !u.dap || u.dap->answered() : state == "stopped" ? u.state == State::kStopped && frames && u.chain_back.empty() : u.state == State::kIdle && !debug_board_ending();
 }
 
 bool Debugger::debug_answered() const { return !s_->dap || s_->dap->answered(); }
 
 // ---------------------------------------------------------------- peripherals (SVD)
 
-// The board's SVD, read the first time it is wanted (null, with why said, if it cannot be).
+// The board's SVD, read the first time it is wanted (null, with why said,
+// if it cannot be): board.svd; else the SVD of the chip's pack, fetched
+// before by "Find the pack for this chip…" into the cache; with the
+// Cortex-M core's own peripherals added (corereg.hpp), so that a
+// Cortex-M board with none still has its Core group.
 const Svd* Debugger::debug_svd() {
     State& u = *s_;
     if (u.svd) return u.svd.get();
     if (!u.board) return u.svd_why = "No board is being debugged", nullptr;
-    if (u.svd_path.empty()) return u.svd_why = "The board names no SVD file (board.svd in its run configuration)", nullptr;
-    std::string text, why;
-    if (!fs_read_whole(u.svd_path, &text, &why, 128u << 20, std::stop_token())) return u.svd_why = u.svd_path + ": " + why, nullptr;
+    std::string path = u.svd_path;
+    if (path.empty() && !u.board_chip.empty()) path = debug_pack_svd(u.board_chip);
     auto svd = std::make_shared<Svd>();
-    if (!svd_read(text, svd.get(), &why)) return u.svd_why = u.svd_path + ": " + why, nullptr;
+    if (!path.empty()) {
+        std::string text, why;
+        if (!fs_read_whole(path, &text, &why, 128u << 20, std::stop_token())) return u.svd_why = path + ": " + why, nullptr;
+        if (!svd_read(text, svd.get(), &why)) return u.svd_why = path + ": " + why, nullptr;
+    }
+    // (The core's peripherals where it is a Cortex-M: as the SVD's <cpu> says, else as its registers did at a stop.)
+    const bool cm = !svd->cpu.empty() ? svd->cpu.starts_with("CM") || svd->cpu.starts_with("cm") || svd->cpu.starts_with("ARMV8M") || svd->cpu.starts_with("SC")
+                                      : u.board_arch == FaultFacts::kCortexM;
+    if (cm) core_peripherals(svd.get());
+    if (path.empty()) {
+        if (!cm)
+            return u.svd_why = std::string("The board names no SVD file (board.svd in its run configuration") + (u.board_chip.empty() ? "" : "; \"Find the pack for this chip\xE2\x80\xA6\" fetches " + u.board_chip + "'s") + ")", nullptr;
+        svd->device = "Cortex-M core (no SVD: board.svd names the chip's)";
+    }
     u.svd = std::move(svd);
     return u.svd.get();
+}
+
+// The SVD of a chip's pack in the cache (packs fetched before, each folder's
+// .pdsc read for the chip's device), "" for none.
+std::string Debugger::debug_pack_svd(const std::string& chip) {
+    const std::string dir = cache_dir() + "/docs/packs";
+    for (const FsEntry& e : fs_list(dir)) {
+        if (!e.dir) continue;
+        const std::string pdsc = dir + "/" + e.name + "/" + e.name + ".pdsc";
+        std::string xml;
+        std::vector<PackDevice> devices;
+        std::string why;
+        if (!fs_read(pdsc, &xml, 256u << 20) || !pack_pdsc_read(xml, &devices, &why)) continue;
+        const PackDevice* d = pack_device(devices, chip);
+        if (!d || d->svd.empty()) continue;
+        const std::string svd = dir + "/" + e.name + "/" + d->svd;
+        if (fs_kind(svd) == 1) return svd;
+    }
+    return {};
 }
 
 // "Show the peripherals": the chip's, a line each; Enter on one opens it.
@@ -4781,6 +5609,52 @@ void Debugger::debug_periph_open() {
     if (!debug_svd()) return host_.notify(s_->svd_why, 1);
     host_.tab(s_->periph_doc, "Peripherals", true);
     debug_periph_fill(0);
+}
+
+namespace {
+
+// A value as the Peripherals tab writes it: in hex (as wide as its bits), binary or decimal.
+std::string periph_number(u64 v, u32 bits, int radix) {
+    if (radix == 10) return std::to_string(v);
+    if (radix == 2) {
+        std::string o = "0b";
+        for (u32 i = std::min<u32>(bits, 64); i-- > 0;) {
+            o += (v >> i) & 1 ? '1' : '0';
+            if (i && i % 4 == 0 && bits > 8) o += '_';
+        }
+        return o;
+    }
+    char b[24];
+    std::snprintf(b, sizeof b, "0x%0*llx", static_cast<int>(std::min<u32>((bits + 3) / 4, 16)), static_cast<unsigned long long>(v));
+    return b;
+}
+
+bool contains_nocase(std::string_view hay, std::string_view needle) {
+    if (needle.empty()) return true;
+    return std::ranges::search(hay, needle, [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); }).begin() != hay.end();
+}
+
+// A number typed for a field or a register (0x.., 0b.., decimal, or a named value of the field's); false if it is none.
+bool periph_parse(const std::string& typed, const SvdField* f, u64* out) {
+    std::string t;
+    for (const char c : typed)
+        if (c != ' ' && c != '_') t += c;
+    if (t.empty()) return false;
+    if (f)
+        for (const SvdValue& v : f->values)
+            if (contains_nocase(v.name, t) && v.name.size() == t.size()) return *out = v.value, true;
+    char* end = nullptr;
+    if (t.starts_with("0b") || t.starts_with("0B")) *out = std::strtoull(t.c_str() + 2, &end, 2);
+    else *out = std::strtoull(t.c_str(), &end, 0);
+    return end && *end == 0;
+}
+
+}  // namespace
+
+// Whether a peripheral is on show under the filter, and a register of it.
+static bool periph_shown(const SvdPeripheral& p, const std::string& filter) {
+    if (filter.empty() || contains_nocase(p.name, filter) || contains_nocase(p.group, filter)) return true;
+    return std::ranges::any_of(p.registers, [&](const SvdRegister& r) { return contains_nocase(r.name, filter); });
 }
 
 void Debugger::debug_periph_fill(i64 at) {
@@ -4792,34 +5666,53 @@ void Debugger::debug_periph_fill(i64 at) {
     const Svd* svd = u.svd.get();
     Runs out;
     u.periph_lines.clear();
-    auto hex = [](u64 v, u32 bits) {
-        char b[24];
-        std::snprintf(b, sizeof b, "0x%0*llx", static_cast<int>(std::min<u32>((bits + 3) / 4, 16)), static_cast<unsigned long long>(v));
-        return std::string(b);
-    };
+    const int radix = u.periph_radix;
     if (!svd) {
         out.add(u.svd_why + "\n", 4);
         u.periph_lines.push_back({});
     } else {
-        out.add(svd->device + " \xC2\xB7 " + std::to_string(svd->peripherals.size()) + " peripherals" + (u.state == State::kStopped ? "" : " (running: the values as last read)") + "\n", 4);
+        // (The pinned first, then the rest, each in the SVD's order; those the filter leaves out not at all.)
+        std::vector<const SvdPeripheral*> order;
+        for (int pass = 0; pass < 2; ++pass)
+            for (const SvdPeripheral& p : svd->peripherals)
+                if (u.periph_pinned.contains(p.name) == (pass == 0) && periph_shown(p, u.periph_filter)) order.push_back(&p);
+        std::string head = svd->device + " \xC2\xB7 " + std::to_string(svd->peripherals.size()) + " peripherals";
+        if (!u.periph_filter.empty()) head += " \xC2\xB7 \"" + u.periph_filter + "\": " + std::to_string(order.size());
+        if (radix != 16) head += radix == 2 ? " \xC2\xB7 binary" : " \xC2\xB7 decimal";
+        out.add(head + (u.state == State::kStopped ? "" : " (running: the values as last read)") + "\n", 4);
         u.periph_lines.push_back({});
-        for (const SvdPeripheral& p : svd->peripherals) {
-            const bool open = u.periph_open.contains(p.name);
-            out.add(std::string(open ? "\xE2\x96\xBE " : "\xE2\x96\xB8 ") + p.name + "  " + hex(p.base, 32) + (p.description.empty() ? "" : "  " + p.description) + "\n", open ? 3 : 0);
-            u.periph_lines.push_back(p.name);
+        for (const SvdPeripheral* pp : order) {
+            const SvdPeripheral& p = *pp;
+            const bool open = u.periph_open.contains(p.name), pinned = u.periph_pinned.contains(p.name);
+            const bool all = u.periph_filter.empty() || contains_nocase(p.name, u.periph_filter) || contains_nocase(p.group, u.periph_filter);
+            out.add(std::string(open ? "\xE2\x96\xBE " : "\xE2\x96\xB8 ") + (pinned ? "\xE2\x80\xA2 " : "") + p.name + "  " + periph_number(p.base, 32, 16) + (p.description.empty() ? "" : "  " + p.description) + "\n", open ? 3 : 0);
+            u.periph_lines.push_back({p.name, -1, -1});
             if (!open) continue;
-            for (const SvdRegister& r : p.registers) {
+            for (size_t ri = 0; ri < p.registers.size(); ++ri) {
+                const SvdRegister& r = p.registers[ri];
+                if (!all && !contains_nocase(r.name, u.periph_filter)) continue;
                 const auto it = u.periph_values.find(r.address);
-                std::string val = r.read_clears ? "(not read: reading it changes it)" : r.access == "write-only" ? "(write only)" : it == u.periph_values.end() ? "\xE2\x80\xA6" : it->second < 0 ? "(could not be read)" : hex(static_cast<u64>(it->second), r.size);
-                out.add("    " + r.name + "  " + hex(r.address, 32) + "  = " + val + (r.description.empty() ? "" : "  " + r.description) + "\n", 0);
-                u.periph_lines.push_back(p.name);
-                if (it == u.periph_values.end() || it->second < 0) continue;
-                for (const SvdField& f : r.fields) {
+                const bool have = it != u.periph_values.end() && it->second >= 0;
+                const auto was = u.periph_before.find(r.address);
+                const bool was_read = was != u.periph_before.end() && was->second >= 0;
+                std::string val = it != u.periph_values.end() ? (it->second < 0 ? "(could not be read)" : periph_number(static_cast<u64>(it->second), r.size, radix))
+                                  : r.read_clears ? "(not read: reading it changes it; r reads it)"
+                                  : r.access == "write-only" ? "(write only)" : "\xE2\x80\xA6";
+                out.add("    " + r.name + "  " + periph_number(r.address, 32, 16) + "  = ", 0);
+                out.add(val, have && was_read && was->second != it->second ? 3 : 0);  // (changed since the stop before: the accent)
+                out.add((r.description.empty() ? "" : "  " + r.description) + "\n", 0);
+                u.periph_lines.push_back({p.name, static_cast<i32>(ri), -1});
+                if (!have) continue;
+                for (size_t fi = 0; fi < r.fields.size(); ++fi) {
+                    const SvdField& f = r.fields[fi];
                     const u64 v = svd_field_value(f, static_cast<u64>(it->second));
+                    const bool changed = was_read && svd_field_value(f, static_cast<u64>(was->second)) != v;
                     const std::string bits = f.width == 1 ? "[" + std::to_string(f.lsb) + "]" : "[" + std::to_string(f.lsb + f.width - 1) + ":" + std::to_string(f.lsb) + "]";
                     const std::string named = svd_value_name(f, v);
-                    out.add("        " + f.name + " " + bits + " = " + (f.width == 1 ? std::to_string(v) : hex(v, f.width)) + (named.empty() ? "" : "  " + named) + "\n", 4);
-                    u.periph_lines.push_back(p.name);
+                    out.add("        " + f.name + " " + bits + " = ", 4);
+                    out.add((f.width == 1 ? std::to_string(v) : periph_number(v, f.width, radix)) + (named.empty() ? "" : "  " + named), changed ? 3 : 4);
+                    out.add("\n", 4);
+                    u.periph_lines.push_back({p.name, static_cast<i32>(ri), static_cast<i32>(fi)});
                 }
             }
         }
@@ -4827,60 +5720,197 @@ void Debugger::debug_periph_fill(i64 at) {
     host_.tab_fill(u.periph_doc, std::move(out.text), std::move(out.off), std::move(out.style), at, 0, true);
 }
 
-// A peripheral's registers read (each of its own size, but those reading changes), then the tab filled again.
-void Debugger::debug_periph_read(const SvdPeripheral& p) {
+// The tab filled again, its cursor where it was.
+void Debugger::debug_periph_refill() {
     State& u = *s_;
-    if (u.state != State::kStopped || !u.dap) return;
-    const u64 gen = u.periph_gen;
-    for (const SvdRegister& r : p.registers) {
-        if (r.read_clears || r.access == "write-only") continue;
-        const u64 addr = r.address;
-        const u32 size = r.size;
-        debug_read_words(addr & ~u64{3}, 1, [this, addr, size, gen](std::vector<i64> w) {
-            State& v = *s_;
-            if (v.periph_gen != gen) return;
-            i64 val = w.empty() ? -1 : w[0];
-            if (val >= 0 && size < 32) val = (val >> ((addr & 3) * 8)) & ((i64{1} << size) - 1);  // (a byte's or a half's of its word)
-            v.periph_values[addr] = val;
-            if (v.periph_doc) {
-                const Editor* ed = host_.editor_of(v.periph_doc);
-                debug_periph_fill(ed ? static_cast<i64>(ed->buf.line_of(ed->cursor())) : 0);
-            }
-            host_.redraw();
-        });
-    }
-}
-
-// A stop: what was read goes; the peripherals open in the tab read again.
-void Debugger::debug_periph_stopped() {
-    State& u = *s_;
-    ++u.periph_gen;
-    u.periph_values.clear();
-    if (!u.periph_doc || !u.svd) return;
-    for (const SvdPeripheral& p : u.svd->peripherals)
-        if (u.periph_open.contains(p.name)) debug_periph_read(p);
+    if (!u.periph_doc) return;
     const Editor* ed = host_.editor_of(u.periph_doc);
     debug_periph_fill(ed ? static_cast<i64>(ed->buf.line_of(ed->cursor())) : 0);
 }
 
-// Enter on a peripheral's line: opened (and read) or closed.
+// A register read (asked for: one that reading changes too) into the tab's values.
+void Debugger::debug_periph_read_one(const SvdRegister& r, std::function<void()> then) {
+    State& u = *s_;
+    if (u.state != State::kStopped || !u.dap) return;
+    const u64 gen = u.periph_gen, addr = r.address;
+    const u32 size = r.size;
+    const u32 words = size > 32 ? 2 : 1;
+    debug_read_words(addr & ~u64{3}, words, [this, addr, size, gen, then](std::vector<i64> w) {
+        State& v = *s_;
+        if (v.periph_gen != gen) return;
+        i64 val = w.empty() ? -1 : w[0];
+        if (size > 32) val = w.size() < 2 || w[0] < 0 || w[1] < 0 ? -1 : static_cast<i64>(static_cast<u64>(w[0]) | static_cast<u64>(w[1]) << 32);
+        else if (val >= 0 && size < 32) val = (val >> ((addr & 3) * 8)) & ((i64{1} << size) - 1);  // (a byte's or a half's of its word)
+        v.periph_values[addr] = val;
+        if (then) then();
+        debug_periph_refill();
+        host_.redraw();
+    });
+}
+
+// A peripheral's registers read (each of its own size, but those reading changes), then the tab filled again.
+void Debugger::debug_periph_read(const SvdPeripheral& p) {
+    for (const SvdRegister& r : p.registers)
+        if (!r.read_clears && r.access != "write-only") debug_periph_read_one(r, {});
+}
+
+// A stop: what was read goes (kept as the stop before's, to show what
+// changed); the peripherals open in the tab read again.
+void Debugger::debug_periph_stopped() {
+    State& u = *s_;
+    ++u.periph_gen;
+    if (!u.periph_values.empty()) u.periph_before = std::move(u.periph_values);
+    u.periph_values.clear();
+    if (!u.periph_doc || !u.svd) return;
+    for (const SvdPeripheral& p : u.svd->peripherals)
+        if (u.periph_open.contains(p.name)) debug_periph_read(p);
+    debug_periph_refill();
+}
+
+// The tab's keys: Enter (a peripheral opened or shut; on a register, it
+// read again), Right and Left (opened, shut), F2 (a field or register
+// written), h (hex, binary, decimal), r (the open ones read again, and
+// the one under the cursor though reading it changes it), p (pinned to
+// the top), / (a filter by name).
 bool Debugger::debug_periph_key(const SDL_KeyboardEvent& k) {
     const Front f = host_.front();
     State& u = *s_;
     if (!u.periph_doc || f.doc != u.periph_doc) return false;
-    if ((k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
+    if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
+    const bool shift = k.mod & SDL_KMOD_SHIFT;
+    const bool letters = !host_.modal() || host_.vim_normal_idle();
+    const bool enter = (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift;
+    const bool mine = enter || ((k.key == SDLK_RIGHT || k.key == SDLK_LEFT || k.key == SDLK_F2) && !shift) ||
+                      (letters && ((!shift && (k.key == SDLK_H || k.key == SDLK_R || k.key == SDLK_P)) || k.key == SDLK_SLASH));
+    if (!mine) return false;
+    if (!u.svd) return true;
     const u64 line = f.ed->buf.line_of(f.ed->cursor());
-    if (line >= u.periph_lines.size() || u.periph_lines[line].empty() || !u.svd) return true;
-    const std::string name = u.periph_lines[line];
-    // (the peripheral's own line: from a register's, its peripheral's)
-    u64 head = line;
-    while (head > 0 && u.periph_lines[head - 1] == name) --head;
-    if (u.periph_open.erase(name) == 0) {
-        u.periph_open.insert(name);
-        if (const SvdPeripheral* p = u.svd->peripheral(name)) debug_periph_read(*p);
+    const State::PeriphLine here = line < u.periph_lines.size() ? u.periph_lines[line] : State::PeriphLine{};
+    const SvdPeripheral* p = here.periph.empty() ? nullptr : u.svd->peripheral(here.periph);
+    const SvdRegister* r = p && here.reg >= 0 && static_cast<size_t>(here.reg) < p->registers.size() ? &p->registers[static_cast<size_t>(here.reg)] : nullptr;
+    auto head_line = [&]() {  // (the peripheral's own line, from a register's or a field's)
+        u64 h = line;
+        while (h > 0 && u.periph_lines[h - 1].periph == here.periph) --h;
+        return static_cast<i64>(h);
+    };
+    switch (k.key) {
+        case SDLK_H:
+            u.periph_radix = u.periph_radix == 16 ? 2 : u.periph_radix == 2 ? 10 : 16;
+            debug_periph_refill();
+            return true;
+        case SDLK_SLASH:
+            host_.ask(Host::kText, "Filter the peripherals (a name of a peripheral, its group or a register; nothing: all)", u.periph_filter, [this](const std::string& typed) {
+                s_->periph_filter = typed;
+                debug_periph_fill(0);
+            });
+            return true;
+        case SDLK_P:
+            if (!p) return true;
+            if (!u.periph_pinned.erase(p->name)) u.periph_pinned.insert(p->name);
+            debug_periph_fill(0);
+            for (size_t i = 0; i < u.periph_lines.size(); ++i)  // (the cursor stays on it, where it is now)
+                if (u.periph_lines[i].periph == here.periph && u.periph_lines[i].reg < 0) {
+                    debug_periph_fill(static_cast<i64>(i));
+                    break;
+                }
+            return true;
+        case SDLK_R:
+            if (u.state != State::kStopped) return host_.notify("The board is running: its registers are read when it stops"), true;
+            for (const SvdPeripheral& o : u.svd->peripherals)
+                if (u.periph_open.contains(o.name)) debug_periph_read(o);
+            if (r && r->read_clears) debug_periph_read_one(*r, {});
+            return true;
+        case SDLK_F2:
+            if (r) debug_periph_write(*p, *r, here.field >= 0 && static_cast<size_t>(here.field) < r->fields.size() ? &r->fields[static_cast<size_t>(here.field)] : nullptr);
+            return true;
+        default:
+            break;
     }
-    debug_periph_fill(static_cast<i64>(head));
+    if (!p) return true;
+    if (enter && r) {  // (a register: read again, as asked, though reading it changes it)
+        if (u.state == State::kStopped) debug_periph_read_one(*r, {});
+        return true;
+    }
+    const bool open = u.periph_open.contains(p->name);
+    if (k.key == SDLK_LEFT || (enter && open)) {
+        u.periph_open.erase(p->name);
+    } else if (!open) {
+        u.periph_open.insert(p->name);
+        debug_periph_read(*p);
+    }
+    debug_periph_fill(head_line());
     return true;
+}
+
+// F2: a field (its named values to choose from, or a number) or a whole
+// register written, while stopped: a field's by read-modify-write of its
+// register as it is now (svd_field_write), then the register read again.
+void Debugger::debug_periph_write(const SvdPeripheral& p, const SvdRegister& r, const SvdField* f) {
+    State& u = *s_;
+    std::string why;
+    if (!u.dap || u.state != State::kStopped) return host_.notify("The board is running: stop it to write " + r.name, 1);
+    if (!u.can.write_memory) return host_.notify("This debugger cannot write memory", 1);
+    if (!svd_writable(r, f, &why)) return host_.notify(why, 1);
+    const std::string periph = p.name;
+    const u64 addr = r.address;
+    const std::string rname = r.name;
+    const i32 field = f ? static_cast<i32>(f - r.fields.data()) : -1;
+    // (The register found again when the answer comes: the SVD stays as long as the session.)
+    auto reg_of = [this, periph, rname]() -> const SvdRegister* { return s_->svd ? s_->svd->reg(periph, rname) : nullptr; };
+    auto write = [this, addr, reg_of, periph](u64 value) {
+        State& v = *s_;
+        const SvdRegister* reg = reg_of();
+        if (!reg || !v.dap || v.state != State::kStopped) return;
+        std::string raw;
+        for (u32 i = 0; i < std::max<u32>(reg->size, 8) / 8; ++i) raw += static_cast<char>((value >> (8 * i)) & 0xff);
+        ++v.asking;
+        const std::string name = periph + "->" + reg->name;
+        v.dap->request("writeMemory", "{\"memoryReference\":" + quoted(hex(addr)) + ",\"data\":" + quoted(to_base64(raw)) + "}", [this, name, reg_of](const Dap::Message& m) {
+            State& w = *s_;
+            if (w.asking) --w.asking;
+        if (!m.success) return host_.notify("Cannot write " + name + ": " + why_not(m.message), 1);
+            if (const SvdRegister* again = reg_of(); again && !again->read_clears && again->access != "write-only") debug_periph_read_one(*again, {});
+            debug_frame(w.frame, false);  // (the variables, the watches and the memory, as they are now)
+        });
+    };
+    auto typed_value = [this, field, reg_of, write](const std::string& typed) {
+        const SvdRegister* reg = reg_of();
+        if (!reg || typed.empty()) return;
+        const SvdField* fl = field >= 0 && static_cast<size_t>(field) < reg->fields.size() ? &reg->fields[static_cast<size_t>(field)] : nullptr;
+        u64 value = 0;
+        const u32 bits = fl ? fl->width : reg->size;
+        if (!periph_parse(typed, fl, &value)) return host_.notify("Not a number" + std::string(fl && !fl->values.empty() ? " or a name of " + fl->name + "'s values" : "") + ": " + typed, 1);
+        if (bits < 64 && value >> bits) return host_.notify(typed + " does not fit in " + std::to_string(bits) + (bits == 1 ? " bit" : " bits"), 1);
+        if (!fl) return write((value & ~reg->key_mask) | reg->key);
+        // (A field: the register as it is now, read again first, and only that field changed.)
+        const SvdRegister one = *reg;
+        const size_t fi = static_cast<size_t>(field);
+        debug_read_words(one.address & ~u64{3}, one.size > 32 ? 2 : 1, [this, one, fi, value, write](std::vector<i64> w) {
+            i64 now = w.empty() ? -1 : w[0];
+            if (one.size > 32) now = w.size() < 2 || w[0] < 0 || w[1] < 0 ? -1 : static_cast<i64>(static_cast<u64>(w[0]) | static_cast<u64>(w[1]) << 32);
+            else if (now >= 0 && one.size < 32) now = (now >> ((one.address & 3) * 8)) & ((i64{1} << one.size) - 1);
+            if (now < 0) return host_.notify(one.name + " could not be read, so its field is not written alone (F2 on the register writes it whole)", 1);
+            write(svd_field_write(one, one.fields[fi], static_cast<u64>(now), value));
+        });
+    };
+    const auto it = u.periph_values.find(addr);
+    const bool have = it != u.periph_values.end() && it->second >= 0;
+    if (f && !f->values.empty()) {
+        std::vector<std::string> rows;
+        for (const SvdValue& v : f->values) rows.push_back(v.name + "  " + periph_number(v.value, f->width, 16) + (v.description.empty() ? "" : "  " + v.description));
+        rows.push_back("Another value\xE2\x80\xA6");
+        std::vector<std::string> names;
+        for (const SvdValue& v : f->values) names.push_back(v.name);
+        const std::string fname = f->name;
+        host_.choose_item(rname + "." + fname, std::move(rows), [this, names, typed_value, fname, rname](int i) {
+            if (i < 0) return;
+            if (static_cast<size_t>(i) < names.size()) return typed_value(names[static_cast<size_t>(i)]);
+            host_.ask(Host::kText, rname + "." + fname + " =", "", typed_value);
+        });
+        return;
+    }
+    const std::string now = !have ? std::string() : f ? periph_number(svd_field_value(*f, static_cast<u64>(it->second)), f->width, 16) : periph_number(static_cast<u64>(it->second), r.size, 16);
+    host_.ask(Host::kText, (f ? rname + "." + f->name + " (" + std::to_string(f->width) + (f->width == 1 ? " bit" : " bits") + ")" : periph + "->" + rname) + " =", now, typed_value);
 }
 
 // A register named in the source (PERIPH->REG, as CMSIS's headers name them)
@@ -4941,6 +5971,326 @@ std::string Debugger::debug_periph_dump() {
     State& u = *s_;
     const Editor* ed = u.periph_doc ? host_.editor_of(u.periph_doc) : nullptr;
     if (!ed) return "no peripherals tab";
+    std::string out = ed->buf.text(0, ed->buf.size());
+    for (char& c : out)
+        if (c == '\n') c = '|';
+    return out;
+}
+
+// ---------------------------------------------------------------- live watch
+
+// The live watch's reader: on a thread of its own, the spans read through
+// the board server's second connection at the rate asked, each read's
+// bytes kept for the main thread (debug_live_take), which is woken only
+// when they changed; reading only while the tab is in front (`want`, the
+// live views' rule), and woken twice a second while it is not, to look.
+struct LivePoller {
+    std::mutex mu;
+    std::vector<LiveSpan> spans;
+    std::map<u64, std::string> got;  // (by a span's address)
+    std::string why;
+    bool news = false;
+    std::atomic<bool> want{true};
+    std::atomic<int> hz{10};
+    std::atomic<u64> reads{0};
+    std::jthread thread;
+};
+
+namespace {
+
+void live_run(LivePoller* p, std::string kind, u16 port, std::stop_token stop) {
+    LiveLink link(kind, LoopbackEnd{"127.0.0.1", port});
+    auto nap = [&](u64 ms) {
+        for (const u64 until = now_ns() + ms * 1'000'000ull; !stop.stop_requested() && now_ns() < until;) SDL_Delay(5);
+    };
+    while (!stop.stop_requested()) {
+        if (!p->want) {
+            nap(500);
+            wake();
+            continue;
+        }
+        const u64 began = now_ns();
+        std::vector<LiveSpan> spans;
+        {
+            std::lock_guard l(p->mu);
+            spans = p->spans;
+        }
+        std::map<u64, std::string> got;
+        std::string why;
+        for (const LiveSpan& s : spans) {
+            std::string bytes, w;
+            if (link.read(s.addr, s.len, &bytes, &w, 1000)) got[s.addr] = std::move(bytes);
+            else if (why.empty()) why = std::move(w);
+            if (stop.stop_requested()) return;
+        }
+        bool news;
+        {
+            std::lock_guard l(p->mu);
+            news = got != p->got || why != p->why;
+            if (news) p->got = std::move(got), p->why = std::move(why), p->news = true;
+        }
+        ++p->reads;
+        if (news) wake();
+        const u64 period = 1000 / static_cast<u64>(std::clamp(p->hz.load(), 1, 50)), took = (now_ns() - began) / 1'000'000ull;
+        nap(took < period ? period - took : 1);
+    }
+}
+
+}  // namespace
+
+// The board's session has begun: its streams say where its server takes
+// a second connection (none: why, in the tab), and the reader starts.
+void Debugger::debug_live_start(const BoardStreams& s) {
+    State& u = *s_;
+    u.live_poller.reset();
+    u.live_kind = s.live_kind, u.live_port = s.live_port;
+    for (State::LiveVar& l : u.live) l.resolved = l.asked = false, l.changed = false, l.bytes.clear();
+    if (!u.live_kind.empty() && u.live_port) {
+        auto p = std::make_shared<LivePoller>();
+        p->hz = u.live_hz;
+        LivePoller* raw = p.get();
+        p->thread = std::jthread([raw, kind = u.live_kind, port = u.live_port](std::stop_token stop) { live_run(raw, kind, port, stop); });
+        u.live_poller = std::move(p);
+    }
+    debug_live_refill();
+}
+
+// "Show the live watch": its tab.
+void Debugger::debug_live_open() {
+    host_.tab(s_->live_doc, "Live watch", true);
+    debug_live_fill(0);
+}
+
+// "Watch live...": an expression added (a global's or a static's: its
+// address does not change), the tab shown.
+void Debugger::debug_live_add(const std::string& typed) {
+    host_.ask(Host::kText, "Watch live (a global or a static)", typed, [this](const std::string& t) {
+        const std::string e = trimmed(t);
+        if (e.empty()) return;
+        State& u = *s_;
+        if (std::ranges::none_of(u.live, [&](const State::LiveVar& l) { return l.expr == e; })) {
+            u.live.push_back({});
+            u.live.back().expr = e;
+        }
+        debug_live_open();
+        debug_live_resolve();
+    });
+}
+
+// At a stop: each expression not known yet asked of the debugger, its
+// address, its size and its type (gdb's ptype, typedefs resolved).
+void Debugger::debug_live_resolve() {
+    State& u = *s_;
+    if (!u.dap || u.state != State::kStopped || !u.gdb) return;
+    const u64 gen = u.live_gen;
+    for (size_t i = 0; i < u.live.size(); ++i) {
+        State::LiveVar& l = u.live[i];
+        if (l.resolved || l.asked) continue;
+        l.asked = true;
+        l.why.clear();
+        auto parts = std::make_shared<std::array<std::string, 3>>();
+        auto left = std::make_shared<int>(3);
+        auto failed = std::make_shared<std::string>();
+        const std::string expr = l.expr;
+        auto done = [this, i, expr, gen, parts, left, failed](int k, const Dap::Message& m) {
+            State& v = *s_;
+            if (m.success) (*parts)[static_cast<size_t>(k)] = std::string(m.body()["result"].str());
+            else if (failed->empty()) *failed = why_not(m.message);
+            if (--*left > 0 || gen != v.live_gen || i >= v.live.size() || v.live[i].expr != expr) return;
+            State::LiveVar& w = v.live[i];
+            w.asked = false;
+            const u64 addr = std::strtoull((*parts)[0].c_str(), nullptr, 0);
+            const u32 size = static_cast<u32>(std::strtoul((*parts)[1].c_str(), nullptr, 0));
+            if (!failed->empty() || !size) {
+                w.why = !failed->empty() ? *failed : "its size is not known";
+            } else if (size > 256) {
+                w.why = "too big to watch live (" + std::to_string(size) + " bytes): a member of it, or an element";
+            } else {
+                w.addr = addr, w.size = size, w.resolved = true;
+                w.type = live_type((*parts)[2], size);
+            }
+            debug_live_spans();
+            debug_live_refill();
+            host_.redraw();
+        };
+        ++u.asking;
+        u.dap->request("evaluate", "{\"expression\":" + quoted("(unsigned long long)&(" + expr + ")") + ",\"context\":\"watch\"}", [this, done](const Dap::Message& m) {
+            if (s_->asking) --s_->asking;
+            done(0, m);
+        });
+        ++u.asking;
+        u.dap->request("evaluate", "{\"expression\":" + quoted("sizeof(" + expr + ")") + ",\"context\":\"watch\"}", [this, done](const Dap::Message& m) {
+            if (s_->asking) --s_->asking;
+            done(1, m);
+        });
+        ++u.asking;
+        u.dap->request("evaluate", "{\"expression\":" + quoted("ptype " + expr) + ",\"context\":\"repl\"}", [this, done](const Dap::Message& m) {
+            if (s_->asking) --s_->asking;
+            done(2, m);
+        });
+    }
+}
+
+// The reader told what to read: the known expressions' spans.
+void Debugger::debug_live_spans() {
+    State& u = *s_;
+    if (!u.live_poller) return;
+    std::vector<LiveSpan> vars;
+    for (const State::LiveVar& l : u.live)
+        if (l.resolved) vars.push_back({l.addr, l.size});
+    std::lock_guard lock(u.live_poller->mu);
+    u.live_poller->spans = live_spans(std::move(vars));
+}
+
+// What the reader has read since, taken in; the tab filled again when a
+// value changed (and read only while it is in front).
+void Debugger::debug_live_take() {
+    State& u = *s_;
+    if (!u.live_poller) return;
+    LivePoller& p = *u.live_poller;
+    const bool front = u.live_doc && host_.tab_width(u.live_doc) > 0;
+    p.want = front;
+    std::map<u64, std::string> got;
+    std::string why;
+    {
+        std::lock_guard l(p.mu);
+        if (!p.news) return;
+        p.news = false;
+        got = p.got;
+        why = p.why;
+    }
+    bool changed = false;
+    for (State::LiveVar& l : u.live) {
+        if (!l.resolved) continue;
+        std::string bytes;
+        for (const auto& [a, b] : got)
+            if (l.addr >= a && l.addr + l.size <= a + b.size()) bytes = b.substr(static_cast<size_t>(l.addr - a), l.size);
+        l.changed = !l.bytes.empty() && !bytes.empty() && bytes != l.bytes;
+        if (bytes != l.bytes) changed = true;
+        if (!bytes.empty()) l.bytes = std::move(bytes);
+    }
+    if (why != u.live_why && (u.live_why.empty() || !u.live_poller->got.empty() || !why.empty())) u.live_why = why, changed = true;
+    if (changed && front) debug_live_refill(), host_.redraw();
+}
+
+void Debugger::debug_live_fill(i64 at) {
+    State& u = *s_;
+    if (!u.live_doc || !host_.editor_of(u.live_doc)) {
+        u.live_doc = 0;
+        return;
+    }
+    Runs out;
+    u.live_lines.clear();
+    u.live_state = static_cast<int>(u.state);
+    std::string head = "Live watch";
+    if (u.live_poller) head += " \xC2\xB7 " + std::to_string(u.live_hz) + " Hz \xC2\xB7 " + (u.live_kind == "openocd" ? "OpenOCD's Tcl port" : "QEMU's QMP");
+    head += u.state == State::kIdle ? " \xC2\xB7 no session (F5 starts one)" : u.state == State::kStopped ? " \xC2\xB7 stopped" : u.state == State::kRunning ? " \xC2\xB7 running" : "";
+    if (u.live_hex) head += " \xC2\xB7 hex";
+    out.add(head + "\n", 4);
+    u.live_lines.push_back(-1);
+    if (!u.live_why.empty() || (u.state != State::kIdle && u.board && !u.live_poller && !u.live.empty())) {
+        out.add((!u.live_why.empty() ? u.live_why : std::string("Read live from the next session on (this one was started with nothing to watch live)")) + "\n", 4);
+        u.live_lines.push_back(-1);
+    }
+    size_t width = 0;
+    for (const State::LiveVar& l : u.live) width = std::max(width, l.expr.size());
+    for (size_t i = 0; i < u.live.size(); ++i) {
+        const State::LiveVar& l = u.live[i];
+        out.add(l.expr + std::string(width - l.expr.size(), ' ') + "  = ", 0);
+        if (l.resolved && !l.bytes.empty()) {
+            out.add(live_format(l.type, l.bytes, u.live_hex), l.changed ? 3 : 0);
+            char a[32];
+            std::snprintf(a, sizeof a, "  0x%08llx", static_cast<unsigned long long>(l.addr));
+            out.add("  " + l.type.shown + a + "\n", 4);
+        } else if (l.resolved) {
+            out.add(u.live_poller ? "\xE2\x80\xA6" : "(read while a session runs)", 4);
+            out.add("  " + l.type.shown + "\n", 4);
+        } else {
+            out.add(!l.why.empty() ? l.why : u.state == State::kStopped ? std::string("\xE2\x80\xA6") : std::string("(its address at the next stop)"), 4);
+            out.add("\n", 4);
+        }
+        u.live_lines.push_back(static_cast<i32>(i));
+    }
+    if (u.live.empty()) {
+        out.add("a adds an expression (a global's or a static's)\n", 4);
+        u.live_lines.push_back(-1);
+    }
+    host_.tab_fill(u.live_doc, std::move(out.text), std::move(out.off), std::move(out.style), at, 0, false);
+}
+
+void Debugger::debug_live_refill() {
+    State& u = *s_;
+    if (!u.live_doc) return;
+    const Editor* ed = host_.editor_of(u.live_doc);
+    debug_live_fill(ed ? static_cast<i64>(ed->buf.line_of(ed->cursor())) : 0);
+}
+
+// The tab's keys: a (an expression added), Enter (one changed), d and
+// Delete (one taken away), h (hex or not), + and - (the rate: 1 to 50 Hz).
+bool Debugger::debug_live_key(const SDL_KeyboardEvent& k) {
+    const Front f = host_.front();
+    State& u = *s_;
+    if (!u.live_doc || f.doc != u.live_doc) return false;
+    if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
+    const bool shift = k.mod & SDL_KMOD_SHIFT;
+    const bool letters = !host_.modal() || host_.vim_normal_idle();
+    const u64 line = f.ed->buf.line_of(f.ed->cursor());
+    const i32 at = line < u.live_lines.size() ? u.live_lines[line] : -1;
+    static constexpr int kRates[] = {1, 2, 5, 10, 20, 50};
+    if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift) {
+        if (at < 0) {
+            debug_live_add();
+            return true;
+        }
+        const std::string was = u.live[static_cast<size_t>(at)].expr;
+        host_.ask(Host::kText, "Watch live (a global or a static)", was, [this, was](const std::string& t) {
+            State& v = *s_;
+            const std::string e = trimmed(t);
+            for (size_t i = 0; i < v.live.size(); ++i)
+                if (v.live[i].expr == was) {
+                    if (e.empty()) v.live.erase(v.live.begin() + static_cast<std::ptrdiff_t>(i));
+                    else v.live[i] = {}, v.live[i].expr = e;
+                    break;
+                }
+            debug_live_spans();
+            debug_live_refill();
+            debug_live_resolve();
+        });
+        return true;
+    }
+    if ((k.key == SDLK_DELETE && !shift) || (letters && k.key == SDLK_D && !shift)) {
+        if (at >= 0) {
+            u.live.erase(u.live.begin() + at);
+            debug_live_spans();
+            debug_live_refill();
+        }
+        return true;
+    }
+    if (!letters) return false;
+    if (k.key == SDLK_A && !shift) return debug_live_add(), true;
+    if (k.key == SDLK_H && !shift) {
+        u.live_hex = !u.live_hex;
+        debug_live_refill();
+        return true;
+    }
+    const bool up = (k.key == SDLK_EQUALS && shift) || k.key == SDLK_PLUS || k.key == SDLK_KP_PLUS, down = (k.key == SDLK_MINUS && !shift) || k.key == SDLK_KP_MINUS;
+    if (up || down) {
+        size_t r = 0;
+        while (r + 1 < std::size(kRates) && kRates[r] < u.live_hz) ++r;
+        if (up && r + 1 < std::size(kRates)) ++r;
+        if (down && r > 0) --r;
+        u.live_hz = kRates[r];
+        if (u.live_poller) u.live_poller->hz = u.live_hz;
+        debug_live_refill();
+        return true;
+    }
+    return false;
+}
+
+std::string Debugger::debug_live_dump() {
+    State& u = *s_;
+    const Editor* ed = u.live_doc ? host_.editor_of(u.live_doc) : nullptr;
+    if (!ed) return "no live watch tab";
     std::string out = ed->buf.text(0, ed->buf.size());
     for (char& c : out)
         if (c == '\n') c = '|';

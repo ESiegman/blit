@@ -867,6 +867,12 @@ void Builds::build_choose(const std::string& key) {
     host_.redraw();
 }
 
+bool Builds::run_config_choose(const std::string& name) {
+    for (const BuildTask& t : s_->tasks)
+        if (t.config && t.name == name) return build_choose(task_key(t)), true;
+    return false;
+}
+
 bool Builds::build_run_named(const std::string& name) {
     State& u = *s_;
     build_settle();
@@ -929,6 +935,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
         // (A simulation: the dump it wrote opened in the wave tab, or read again, as its output and command say which: appsim.cpp.)
         if (r->kind == "simulation") host_.sim_ended(doc, r->dir, r->cmd, r->started_at);
         else if (status == 0 && !r->stopped) host_.bench_ended(doc, r->dir, r->cmd, r->name, r->started_at);
+        host_.gpu_run_ended(doc, r->dir, r->cmd, status, r->stopped, r->started_at);
         if (!host_.front() && host_.notify_runs() && !r->stopped) {
             char secs[32];
             std::snprintf(secs, sizeof secs, "%.1f s", took);
@@ -953,6 +960,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
     }
     u.running = false;
     u.last_status = status;
+    if (const State::Run* r = u.run_of(doc); status != 0 && !(r && r->stopped) && !u.problems.empty()) host_.run_failed(doc);
     // A flash stopped (or ended badly with no word of the tool's): what its
     // output came to is not what it did ("Flashed 23.2 KB" of three files,
     // the third cut short), but where it stopped.
@@ -2005,6 +2013,10 @@ std::string Builds::build_wait_left() const {
 bool Builds::build_idle() const {
     const State& u = *s_;
     return !u.running && !u.listing && !u.reading && !(u.first && u.first->ended);
+}
+
+bool Builds::build_live() const {
+    return std::ranges::any_of(s_->runs, [](const State::Run& r) { return r.running; });
 }
 
 bool Builds::build_busy() const {

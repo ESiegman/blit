@@ -51,6 +51,8 @@ struct ComputeModel;
 struct FileList;
 struct HdlIndex;
 struct SchView;
+struct KcValue;
+struct BoardAction;
 
 bool is_file_list_path(std::string_view path);  // a Verilog file list (.f, verible.filelist)
 
@@ -112,6 +114,9 @@ struct TermView;     // a terminal's tab (termtabs.cpp)
 struct CrashOptions; // what a run's crash dumps are decoded with (crashscan.hpp)
 struct MdView;       // a Markdown preview's tab (appmarkdown.cpp)
 struct AsmTab;       // a file's assembly's tab (appasm.cpp)
+// Two texts as a unified diff: its hunks, three lines around each; style 1
+// what is now and was not, 2 what was and is not, 3 a hunk's heading (apphistory.cpp).
+void diff_text(std::string_view was, std::string_view now, std::string* text, std::vector<u32>* off, std::vector<u8>* style, i64* first);
 struct NotebookTab;  // a Jupyter notebook's tab (appnotebook.cpp)
 struct NotebookCell;  // (notebook.hpp)
 struct MergeView;    // a merge tab (appgit.cpp)
@@ -277,6 +282,7 @@ struct Doc {
     std::shared_ptr<TableView> table;  // a CSV or TSV file's table: drawn over it too (tabletabs.hpp)
     bool as_text = false;              // (a CSV or TSV file on another machine asked for as its text: not made a table when it comes)
     std::shared_ptr<WaveView> wave;    // a dump's waves' tab: drawn over it too (wavetabs.hpp)
+    std::shared_ptr<struct TraceTab> trace;  // a trace's timeline: drawn over it too (apptrace.cpp)
     bool term_closed = false;        // (its program has ended, and that has been seen to)
     std::unique_ptr<Highlights> marks;
 
@@ -399,6 +405,7 @@ private:
     bool settle(u64 limit_ms);  // turns of it until nothing is busy and nothing more comes
     std::vector<std::string> busy_now() const;  // what is working off the main thread, a word each
     bool build_busy() const;
+    bool build_live() const;
     bool probes_busy() const;
     bool firmware_busy() const;
     bool serial_ports_busy() const;
@@ -558,6 +565,91 @@ private:
     std::shared_ptr<ImageView> picture_compare_view(const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b);  // (ImageTabs::open_compare)  // a picture tab's view of a picture made in memory
     struct SchUi;
     std::shared_ptr<SchUi> schui_;
+    // "Show where the bytes are" (appsize.cpp): a firmware's sizes as a tree and a treemap.
+    // Firmware images (appfwimage.cpp): an ELF, HEX, S-records, UF2, an ESP image as its ranges; compared; the flash read back.
+    struct FwUi;
+    std::shared_ptr<FwUi> fwui_;
+    bool fwimage_path(const std::string& path);
+    bool fwimage_open(const std::string& path);
+    void fwimage_fill(u64 id, i64 at);
+    void fwimage_done();
+    bool fwimage_busy() const;
+    bool fwimage_key(const SDL_KeyboardEvent& k);
+    std::string fwimage_board_image();
+    void fwimage_compare_ask();
+    void fwimage_readback();
+    std::string fwimage_dump();
+    bool debug_board_stopped();
+    void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then);
+    void debug_repl(const std::string& line, std::function<void(bool, std::string)> then);
+    // Device actions without a debug session (appactions.cpp).
+    struct ActionUi;
+    std::shared_ptr<ActionUi> actionui_;
+    void board_actions();
+    void board_action(const BuildTask& config, const BoardAction& a);
+    void board_table(const BuildTask& config, const std::string& kind);
+    void board_table_read(const std::string& write);
+    void board_table_done();
+    void board_table_fill(i64 at);
+    bool board_table_key(const SDL_KeyboardEvent& k);
+    bool board_table_busy() const;
+    std::string board_table_dump();
+    // Static stack depth from GCC's call graphs and stack usage files (appstack.cpp).
+    struct StackUi;
+    std::shared_ptr<StackUi> stackui_;
+    void stack_show();
+    void stack_done();
+    bool stack_busy() const;
+    void stack_fill(i64 at);
+    bool stack_key(const SDL_KeyboardEvent& k);
+    std::string stack_dump();
+    // An RTOS's kernel objects at a board's stop (apprtos.cpp, rtos.hpp): the Kernel tab.
+    struct RtosUi;
+    std::shared_ptr<RtosUi> rtosui_;
+    void rtos_show();
+    void rtos_stopped(bool stopped);  // (a board's session stopped, or ended)
+    void rtos_read();
+    void rtos_round();
+    void rtos_fill(i64 at);
+    bool rtos_key(const SDL_KeyboardEvent& k);
+    bool rtos_busy() const;
+    std::string rtos_dump(bool cursor = false);
+    // An STM32CubeMX project's pins and clocks (appioc.cpp).
+    struct IocUi;
+    std::shared_ptr<IocUi> iocui_;
+    void ioc_show();
+    bool ioc_open(const std::string& path);
+    void ioc_find_mcu();
+    void ioc_fill(i64 at);
+    void ioc_paint();
+    void ioc_done();
+    bool ioc_busy() const;
+    void ioc_save();
+    void ioc_fetch();
+    void ioc_generate();
+    bool ioc_key(const SDL_KeyboardEvent& k);
+    std::string ioc_dump(const std::string& what);
+    // An ESP-IDF project's Kconfig through idf.py confserver (appkconfig.cpp).
+    struct KcUi;
+    std::shared_ptr<KcUi> kcui_;
+    void kconfig_open();
+    void kconfig_done();
+    void kconfig_fill(i64 at);
+    void kconfig_set(u32 item, const KcValue& v);
+    bool kconfig_key(const SDL_KeyboardEvent& k);
+    std::string kconfig_dump();
+    struct SizeUi;
+    std::shared_ptr<SizeUi> sizeui_;
+    void size_open(const std::string& before = {});
+    void size_read(const std::string& elf, const std::string& map, const std::string& before, const std::string& keep_in);
+    void size_compare_pick();
+    void size_done();
+    bool size_busy() const;
+    void size_fill(i64 at);
+    void size_paint();
+    bool size_key(const SDL_KeyboardEvent& k);
+    std::string size_dump();
+    std::string size_treemap_dump();
     bool toast_mouse_down(const SDL_MouseButtonEvent& b);           // a message's action
     bool grammar_missing();  // that language has none installed: its colours are missing
     void open_config();
@@ -1405,6 +1497,8 @@ private:
     void panel_session_set(bool open, const std::string& tab, int cols);
     std::string build_chosen() const;  // (appbuild.cpp) the Run button's task
     void build_choose(const std::string& key);
+    bool run_config_choose(const std::string& name);
+    void build_show_first_problem(u64 doc);  // (a failed run's output scrolled to where its first problem is said)
     std::shared_ptr<SessionUi> session_;
     bool restoring_ = false;  // files opened by a session do not go into `recent`
     u64 session_gen_ = 0;     // counts up whenever a Recent folder's tab count may have changed
@@ -1432,6 +1526,13 @@ private:
     bool jobs_busy();
     std::vector<Builds::Host::Job> jobs_rows();
     std::string jobs_word();
+    std::string gpu_word();  // (appgpu.cpp: the status bar's "GPU 80% 1/20 GB", with gpu.status)
+    bool gpu_live();
+    void gpu_tick();
+    std::shared_ptr<struct GpuUi> gpustat_;
+    void gpu_dump_pick();  // "Open a GPU dump…"
+    void gpu_dump_open(const std::string& path, bool quiet = false);
+    bool gpu_dump_key(const SDL_KeyboardEvent& k);
     std::string jobs_dump();
     void job_follow(size_t i);
     void job_cancel(size_t i);
@@ -1557,7 +1658,43 @@ private:
     void asm_marks(FrameDesc& fd);
     std::string asm_dump(const std::string& arg = {});
     void asm_take();
+    void asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir);
+    // The ISA tab's own (appisa.cpp): a HIP file's or a program's GPU code,
+    // its kernels' resources after their definitions, PC samples beside it.
+    void isa_fill(Doc& d);
+    void isa_resources_seen(const std::vector<struct KernelResources>& res);
+    void isa_marks(FrameDesc& fd);
+    bool isa_key(const SDL_KeyboardEvent& k);
+    void isa_binary_pick();
+    void isa_binary_open(const std::string& program, const std::string& arch);
+    void isa_binary_ask(Doc& d);
+    void isa_build_output(u64 term, const std::string& dir);
+    std::string isa_dump();
+    std::string isa_labels_dump();
+    std::shared_ptr<struct IsaUi> isa_;
+    int isa_bracket_ = 0;  // (] or [ typed in an ISA tab: s next)
+    const struct Profile* prof_shown() const;  // (appprofile.cpp: the profile whose times are in the code, if any)
+    void gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at);
+    void gpu_dump_after(const std::string& dir, const std::string& file, bool quiet = true);
+    void gpu_dump_waves();
+    void job_dump_waves();
+    void hipify_output(u64 term);
+    void gpu_report();
+    void gpu_kernel_log(u64 term, const std::string& dir, i64 started_at);
     std::shared_ptr<struct AsmWork> asm_work_;
+    // The Trace tab (apptrace.cpp): "Open a trace…", its readers, its cells, its keys.
+    std::shared_ptr<struct TraceUi> traceui_;
+    void trace_pick();
+    void trace_open(const std::string& path);
+    bool trace_loading() const;
+    void trace_layout(FrameDesc& fd);
+    void trace_go_source(struct TraceTab& t);
+    void trace_range_profile(struct TraceTab& t);
+    bool trace_key(const SDL_KeyboardEvent& k);
+    bool trace_hit(int px, int py, Pane** pane, u32* row, u32* col);
+    bool trace_mouse_down(const SDL_MouseButtonEvent& b);
+    bool trace_wheel(const SDL_MouseWheelEvent& w);
+    std::string trace_dump(const std::string& what);
     std::vector<GridDeco> asm_decos_[kMaxViews];
     std::array<u64, 4> asm_seen_{};
     void md_layout(FrameDesc& fd);
@@ -1698,6 +1835,15 @@ private:
     // for a run that ended (appsim.cpp).
     void wave_recheck();
     void wave_show(const std::string& full, bool front, bool again);
+    void wave_changed(const std::string& full);
+    // A PPK2's power trace (appppk2.cpp).
+    struct Ppk2Ui;
+    std::shared_ptr<Ppk2Ui> ppk2_;
+    void ppk2_record();
+    void ppk2_start(bool source, int mv);
+    void ppk2_stop();
+    void ppk2_done();
+    bool ppk2_busy() const;  // (a dump written to: its tab reads on, once it is on show)
     std::string wave_frames(int ms);  // (the tests: frames drawn while the main loop runs)
     bool wave_until(const std::string& path);  // (the tests: the main loop run until a writer is done, and settled)
 
@@ -1762,6 +1908,10 @@ private:
     void serial_hex();
     void serial_log_pick();
     void serial_log_stop();
+    void stream_plot();       // the numbers in a serial or RTT tab's lines plotted, in a wave tab beside it
+    void stream_plot_stop();
+    void stream_plot_save();  // as CSV
+    void stream_plot_news(const Doc& d);
     void serial_send_pick();
     void serial_line(bool dtr);
     void serial_reset(bool esp);
@@ -1793,6 +1943,9 @@ private:
     u64 rtt_tab(const BuildTask& c, const std::string& elf, const StreamPlan& p);
     void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan);
     void rtt_open();
+    void swo_show();
+    std::string swo_dump();
+    u64 swo_doc_ = 0;
     void rtt_start(const BuildTask& c, const std::string& elf, const std::string& preset, const BoardStreams& s);
     // A board on another machine (its ELF there): made ready on a worker
     // (its ELF fetched here, its streams' files there), then `then`.
@@ -1973,6 +2126,7 @@ private:
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
     void debug_create();
     bool debug_running() const;
+    std::string debug_gpu_focus() const;
     void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
     void debug_edit_break();
     void debug_send_breaks(const std::string& path);
@@ -2017,6 +2171,10 @@ private:
     void debug_periph_open();  // "Show the peripherals" (a board's SVD)
     bool debug_periph_key(const SDL_KeyboardEvent& k);
     std::string debug_periph_dump();
+    void debug_live_open();  // "Show the live watch" (livewatch.hpp)
+    void debug_live_add();   // "Watch live..."
+    bool debug_live_key(const SDL_KeyboardEvent& k);
+    std::string debug_live_dump();
     bool debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then);
     void debug_fault_goto(u64 addr);
     std::string debug_fault_dump(bool report);  // (the tests: the Debug tab's line, or the report's lines)
@@ -2027,6 +2185,7 @@ private:
     u64 debug_terminal(const std::string& dir, const std::string& command, const std::string& title);  // (a terminal tab for the program's input and output)
     void debug_attach_pick();
     void debug_attach(i64 pid);
+    void debug_ranks();
     void debug_core_pick();
     void debug_core(const std::string& program, const std::string& core);
     void debug_rr_record();  // "Record the program with rr" (Linux)
@@ -2044,6 +2203,12 @@ private:
     Doc* debug_tab(u64& id, const char* title);
     void debug_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col);
     void debug_disasm_open();
+    void debug_log_open();  // "Show the debugger's log"
+    void debug_waves_open();  // "Show the GPU's waves"
+    void debug_vregs_open();  // "Show the GPU's vector registers"
+    void debug_disp_open();   // "Show the GPU's dispatches"
+    bool debug_waves_key(const SDL_KeyboardEvent& k);
+    void debug_toggle_hip_errors();  // "Stop when a HIP call fails" (rocgdb)
     void debug_disasm_ask(bool from_ip = false);
     void debug_send_instructions();
     void debug_memory_pick();
@@ -2055,6 +2220,9 @@ private:
     void debug_memory_write();
     void debug_memory_type();
     void debug_memory_as(bool picture);
+    void debug_memory_units();
+    void debug_memory_save();
+    void debug_disasm_at();
     void debug_end();
     void debug_park();
     void debug_switch(size_t i);
@@ -2130,6 +2298,9 @@ private:
     std::string test_dump();
     const struct FileCoverage* test_coverage(const Doc& d);  // (the lines a run with coverage ran in it, while shown and the file is as it was)
     void test_coverage_toggle();
+    bool test_junit_read(const std::string& path, bool say);  // a JUnit report's results, under its name (apptest.cpp)
+    void test_junit_pick();
+    void test_junit_again();  // (after a task's run: the reports read before, and twister's, read again if they changed)
     u32 test_take_outcomes(const std::vector<struct TestOutcome>& outcomes);  // (a CI run's JUnit reports: how many were the Tests tab's)
     size_t test_take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root);  // (a CI run's lcov)
     std::string coverage_dump();

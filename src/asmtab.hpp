@@ -1,0 +1,39 @@
+#pragma once
+// A file's assembly's tab, or a GPU kernel's ISA tab (appasm.cpp, appisa.cpp).
+#include <string>
+#include <vector>
+
+#include "asm.hpp"
+#include "common.hpp"
+#include "isa.hpp"
+
+namespace blit {
+
+struct AsmTab {
+    u64 source = 0;          // the file's document (0: a program's ISA, of no one file)
+    std::string path;        // its full path (another machine's: ssh://host/path)
+    std::vector<u32> line;   // each of the tab's lines: the file's line it is of (from 1; 0: none)
+    bool asking = false;     // being made
+    bool again = false;      // (saved while it was: made again once it is)
+    AsmKind kind = AsmKind::kAssembly;  // (or the file preprocessed)
+    std::vector<std::string> extra;  // the compiler's options asked for besides its own
+    bool mangled = false;    // (names as the compiler wrote them)
+    // The GPU's code (an ISA tab): the architecture it is for, those the
+    // file's command names, and each kernel's registers and memory.
+    bool gpu = false;
+    std::string arch;
+    std::vector<std::string> archs;
+    std::vector<KernelResources> res;
+    // A program's (from its code objects): the program, and for each line
+    // the file it is of (an index into files; -1: none) and its address.
+    std::string program;
+    std::vector<std::string> files;
+    std::vector<i32> file_of;
+    std::vector<u64> addr;
+    AsmView made;               // the text as made, before the samples' columns and the tones
+    bool tones = false;         // ('t') each kind of instruction in a colour of its own
+    const void* samples = nullptr;  // (the samples it was filled with)
+    std::vector<u64> weight;    // each line's samples (for ]s and [s)
+};
+
+}  // namespace blit

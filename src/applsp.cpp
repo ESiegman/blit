@@ -2373,7 +2373,7 @@ bool App::lsp_key(const SDL_KeyboardEvent& k) {
     if (!lsp_.ready()) {
         // The keys that ask a server for something say why nothing comes of them.
         const bool asks = (ctrl && k.key == SDLK_SPACE) || (alt && k.key == SDLK_ESCAPE) || (cmd && k.key == SDLK_I) || (k.key == SDLK_F12 && !cmd && !alt);
-        if (cmd && k.key == SDLK_I && !shift && !alt && !ctrl) {  // (a peripheral's register while a board is stopped needs no server)
+        if (cmd && k.key == SDLK_I && !shift && !alt && (kPrimaryMod == SDL_KMOD_CTRL || !ctrl)) {  // (a peripheral's register while a board is stopped needs no server; Ctrl is Cmd off a Mac)
             if (a.hover_open && a.hover_at_cursor) return lsp_close(kPopHover), true;
             if (periph_hover(pane_->doc->ed.cursor(), false)) {
                 show_hover(pane_->doc->ed.cursor(), true);

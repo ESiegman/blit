@@ -1,0 +1,105 @@
+#pragma once
+// An RTOS's kernel objects at a board's stop (milestone 18): FreeRTOS's
+// tasks (from its ready, delayed, suspended and deleted lists, the running
+// one from pxCurrentTCB), what each waits on, its stack (free now, and the
+// least it has had free, from the 0xA5 its stack was filled with), and the
+// queues, semaphores and mutexes named in its queue registry, with their
+// counts, waiters and holders.
+//
+// The structures' layouts come from the firmware's debug information, asked
+// of gdb in one command (rtos_layout_command: Python that prints each
+// field's offset and size, and the kernel's variables' addresses); their
+// contents are read through a memory cache (RtosMemory) that says what it
+// does not hold yet: the walk is run again once that has been read, until
+// nothing more is wanted. Zephyr and ThreadX are not read.
+#include <map>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "common.hpp"
+
+namespace blit {
+
+struct RtosField {
+    u64 off = 0, size = 0;  // (for a variable: its address and size)
+};
+
+struct RtosLayout {
+    // "tcb", "list", "queue", "reg" → field ("xStateListItem.pvOwner") → offset and size.
+    std::map<std::string, std::map<std::string, RtosField, std::less<>>, std::less<>> types;
+    std::map<std::string, u64, std::less<>> type_size;
+    std::map<std::string, RtosField, std::less<>> symbols;
+    u32 ptr = 4;
+    // gdb's answer to rtos_layout_command; false if it holds no layout lines.
+    bool read(std::string_view text);
+    const RtosField* field(std::string_view type, std::string_view name) const;
+    const RtosField* symbol(std::string_view name) const;
+};
+
+// The gdb command (one line: Python) whose output RtosLayout::read takes.
+std::string rtos_layout_command();
+
+// Target memory in blocks of 64 bytes: what has been read, what could not
+// be, and what a walk wanted and did not find.
+class RtosMemory {
+public:
+    static constexpr u64 kBlock = 64;
+    // The bytes, if all are held (else false: those not asked for yet are wanted).
+    bool read(u64 addr, u64 len, std::string* out);
+    // What is wanted, as ranges (address, length) of at most 4 KB.
+    std::vector<std::pair<u64, u64>> wanted() const;
+    // `bytes` read from `addr` of `asked`: blocks past them could not be read.
+    void take(u64 addr, std::string_view bytes, u64 asked);
+    void clear_wanted() { want_.clear(); }
+    void clear() { blocks_.clear(), want_.clear(); }
+
+private:
+    std::map<u64, std::string> blocks_;  // (block's address → its bytes; "" could not be read)
+    std::set<u64> want_;
+};
+
+struct RtosTask {
+    u64 tcb = 0;
+    std::string name;
+    std::string state;  // "running", "ready", "blocked", "suspended", "deleted"
+    i64 prio = -1, base_prio = -1;
+    i32 core = -1;      // (running: on which core, where there are more than one)
+    u64 stack = 0, top = 0, end = 0;  // pxStack, pxTopOfStack, pxEndOfStack (0: not in this build)
+    i64 free_now = -1, least_free = -1, size = -1;  // bytes (-1: not known)
+    u64 event_list = 0;  // the list its event item is in (what it waits on)
+    std::string waiting; // "receiving from rx", "taking lock", "a notification", "delayed"
+    i64 run_time = -1;
+};
+
+struct RtosQueue {
+    u64 addr = 0;
+    std::string name, kind;  // kind: "queue", "mutex", "recursive mutex", "binary semaphore", "counting semaphore"
+    i64 count = -1, length = -1, item = -1;
+    u64 holder = 0;          // (a mutex: the task that holds it)
+    std::string holder_name;
+    u64 send_list = 0, receive_list = 0;
+    std::vector<std::string> senders, receivers;  // (the tasks waiting, by name)
+};
+
+struct RtosView {
+    std::string kernel;  // "FreeRTOS"
+    std::string why;     // (no kernel found: why)
+    std::vector<RtosTask> tasks;
+    std::vector<RtosQueue> queues;
+    bool registry = false;  // (the queue registry is in this build)
+    i64 tick = -1, scheduler = -1;
+    bool complete = true;   // (nothing was wanted that was not read)
+};
+
+// One pass over FreeRTOS's lists. What memory does not hold yet is left
+// out and wanted (memory.wanted()); run it again once that has been read.
+void freertos_walk(const RtosLayout& layout, RtosMemory& memory, RtosView* view);
+
+// A task's or queue's line, as the Kernel tab shows it (the tests read these too).
+std::string rtos_task_words(const RtosTask& t);
+std::string rtos_queue_words(const RtosQueue& q);
+
+}  // namespace blit

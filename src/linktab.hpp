@@ -26,6 +26,7 @@
 #include <string_view>
 #include <thread>
 
+#include "itm.hpp"
 #include "loopback.hpp"
 #include "rtt.hpp"
 #include "streamtab.hpp"
@@ -70,6 +71,11 @@ public:
     void push(std::string_view bytes);
     void push_gone(const std::string& why);
     void push_back();
+    // SWO's (plan.kind "swo"): what its DWT packets have said so far, as
+    // swo_report writes it (itm.hpp); and dropped (a session begun again).
+    bool swo() const { return spec_.plan.kind == "swo"; }
+    std::string swo_report(const std::function<std::string(u32)>& function_of);
+    void swo_clear();
     // defmt's: the lowest level shown (1 trace .. 5 error), drawn again.
     bool defmt() const { return spec_.plan.defmt; }
     void set_level(int lowest);
@@ -102,6 +108,13 @@ private:
     int lowest_ = 1;                   // (mu_)
     int schema_ = 0;
     std::string defmt_err_;  // its last error lines
+
+    // SWO: its packets decoded on the link's thread; the stimulus ports' text to the tab.
+    std::mutex swo_mu_;
+    ItmDecoder itm_;
+    SwoStats swo_stats_;
+    std::map<u8, std::string> swo_pending_;
+    std::vector<ItmEvent> swo_events_;
 };
 
 }  // namespace blit

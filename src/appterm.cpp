@@ -253,6 +253,7 @@ void App::term_sync() {
                     build_crashes(d.id, d.title, {});
                 }
                 if (n.found_new) build_crashes(d.id, d.title, std::move(n.found));
+                stream_plot_news(d);
                 continue;
             }
             if (!n.found.empty()) build_found(d.id, std::move(n.found));
@@ -332,9 +333,12 @@ Pane* App::dock_show(Pane* above) {
         k.below = below->id;
         return p;
     }
+    // (Its height: terminal.split_height, a share of the space, or a number of rows and its tabs' strip.)
+    const double want = cfg_.term_split_height, space = below->y1 - below->y0;
+    const float room = want < 1 ? static_cast<float>(want) : space > 0 ? static_cast<float>((want + 2) * font_->cell_h() / space) : 0.3f;
     Pane* const p = split_pane(below, kEdgeBottom);  // (with no tabs yet: the caller gives it one)
     if (!p) return nullptr;
-    split_room(p, 0.3f);
+    split_room(p, room);
     k.id = p->id;
     k.below = below->id;
     return p;
@@ -731,6 +735,35 @@ bool App::term_wait_last(const std::string& text) {
 // ---------------------------------------------------------------- its lines as text
 
 bool App::term_lines(const Doc& d, TermLines* out) { return d.term && TermTabs::lines(*d.term, out); }
+
+// A run that failed: its output, where the first problem has scrolled off
+// the top, scrolled back to show the row its first problem is said on (the
+// earliest of those said; found by its file and line, else its words).
+void App::build_show_first_problem(u64 doc) {
+    Doc* d = find_doc(doc);
+    if (!d || !d->term) return;
+    TermLines tl;
+    TermTabs::lines(*d->term, &tl);
+    u64 best = ~0ull;
+    const std::vector<BuildProblem>& found = build_problems();
+    for (size_t i = 0; i < found.size() && i < 64; ++i) {
+        const BuildProblem& p = found[i];
+        std::vector<std::string> said;
+        if (!p.path.empty()) said.push_back(p.path.substr(p.path.find_last_of('/') + 1) + ":" + std::to_string(p.line) + (p.col ? ":" + std::to_string(p.col) : std::string()));
+        std::string m = p.message.substr(0, std::min<size_t>(p.message.find('\n'), 60));
+        while (!m.empty() && (m.back() == ' ' || m.back() == '\t')) m.pop_back();
+        if (m.size() >= 8) said.push_back(m);
+        for (const std::string& s : said)
+            if (const size_t at = tl.text.find(s); at != std::string::npos) {
+                const u64 row = static_cast<u64>(std::upper_bound(tl.rows.begin(), tl.rows.end(), at) - tl.rows.begin()) - 1;
+                best = std::min(best, row);
+                break;
+            }
+    }
+    if (best == ~0ull) return;
+    TermTabs::view_line(*d->term, tl.first + best, true);
+    dirty_ = true;
+}
 
 void App::term_view_line(const Doc& d, u64 line) {
     if (!d.term) return;

@@ -9,6 +9,13 @@
 // and most memory. Here through the system's own calls (sample.hpp), on a
 // host through its agent (kSample).
 //
+// Its GPU section (milestone 20): each AMD GPU's busy, memory busy, VRAM,
+// power, temperature and clock, busy over the last ten minutes as a strip,
+// and the processes using each (VRAM, CU occupancy), from `amd-smi metric
+// --json` and `amd-smi process --json` every other look, or, where amd-smi
+// is not, the driver's own files (busy and VRAM). None where neither has a
+// GPU (a Mac).
+//
 // K on a process's line ends it (SIGTERM), 9K kills it (SIGKILL), each
 // asked first with the process named.
 #include <SDL3/SDL.h>
@@ -28,6 +35,7 @@
 
 #include "app.hpp"
 #include "datafile.hpp"
+#include "gpusample.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
 #include "sample.hpp"
@@ -78,6 +86,29 @@ std::string strip(const std::deque<float>& v, u32 cells) {
     return out;
 }
 
+// The GPUs' figures, on the machine: amd-smi's metric and process JSON
+// ("blit-process" between), else the driver's files after "blit-sysfs".
+std::string gpu_look_script() {
+    std::string sysfs = gpu_sysfs_script();
+    if (const char* drm = SDL_getenv("BLIT_GPU_SYSFS"); drm && *drm)  // (the tests': a folder in /sys/class/drm's place)
+        for (size_t at; (at = sysfs.find("/sys/class/drm")) != std::string::npos;) sysfs.replace(at, 14, drm);
+    return "if command -v amd-smi >/dev/null 2>&1; then amd-smi metric --json 2>/dev/null; echo; echo blit-process; amd-smi process --json 2>/dev/null; "
+           "else echo blit-sysfs; " + sysfs + "fi; true";
+}
+
+// What that printed: the GPUs, their processes, and where they came from.
+// (A line between the two: a form feed would not come through.)
+void gpu_look_read(const std::string& out, std::vector<GpuStat>* gpus, std::vector<GpuProc>* procs, std::string* from) {
+    if (out.starts_with("blit-sysfs")) {
+        *gpus = read_gpu_sysfs(out);
+        if (!gpus->empty()) *from = "sysfs";
+        return;
+    }
+    const size_t mark = out.find("\nblit-process\n");
+    if (read_amd_smi_metric(std::string_view(out).substr(0, mark), gpus) && !gpus->empty()) *from = "amd-smi";
+    if (mark != std::string::npos) read_amd_smi_process(std::string_view(out).substr(mark + 14), procs);
+}
+
 std::string pct_text(double p) {
     char b[16];
     std::snprintf(b, sizeof b, "%3.0f%%", p);
@@ -93,6 +124,11 @@ struct MachineTab {
     std::string why;
     std::deque<float> cpu_hist, mem_hist;
     u64 looks = 0;
+    // (The GPUs: as last looked at, and each one's busy over time.)
+    std::vector<GpuStat> gpus;
+    std::vector<GpuProc> gpu_procs;
+    std::string gpu_from;  // "amd-smi", "sysfs"; "" none seen
+    std::vector<std::deque<float>> gpu_hist;
     struct Row {
         i32 pid = 0;
         std::string command;
@@ -120,6 +156,10 @@ struct App::MachineUi {
         MachineSample s;
         std::string why;
         bool killed = false;  // (a K's answer)
+        bool gpu = false;     // (the GPUs were looked at too)
+        std::vector<GpuStat> gpus;
+        std::vector<GpuProc> gpu_procs;
+        std::string gpu_from;
     };
     std::mutex mu;
     std::vector<Came> came;
@@ -174,6 +214,7 @@ void App::machine_open(const std::string& host) {
     t->on_show = true;  // (it is in front now: its first look at once)
     t->th = std::thread([ui, doc, host, raw] {
         bool first = true;
+        u64 gpu_turn = 0;
         for (;;) {
             if (!first) {
                 std::unique_lock lock(raw->mu);
@@ -194,6 +235,16 @@ void App::machine_open(const std::string& host) {
                 const std::shared_ptr<Remote> r = remote_for(remote_prefix(host) + "/", &there, kRemoteWaitMs);
                 if (!r) c.why = remote_error(remote_prefix(host) + "/");
                 else if (!r->sample(kMost, &c.s, &c.why) && c.why.empty()) c.why = "it could not be looked at";
+            }
+            // (The GPUs every other look: amd-smi takes a moment.)
+            if (gpu_turn++ % 2 == 0) {
+                std::string out, err, why;
+                int code = 0;
+                std::stop_source never;
+                if (engine_capture(host, {"sh", "-c", gpu_look_script()}, {}, 15'000, never.get_token(), &out, &err, &code, &why)) {
+                    c.gpu = true;
+                    gpu_look_read(out, &c.gpus, &c.gpu_procs, &c.gpu_from);
+                }
             }
             ui->post(std::move(c));
         }
@@ -232,6 +283,16 @@ void App::machine_done() {
             t.cpu_hist.push_back(static_cast<float>(t.last.cpu));
             t.mem_hist.push_back(static_cast<float>(mem));
             if (t.cpu_hist.size() > kHistory) t.cpu_hist.pop_front(), t.mem_hist.pop_front();
+        }
+        if (c.gpu) {
+            t.gpus = std::move(c.gpus);
+            t.gpu_procs = std::move(c.gpu_procs);
+            t.gpu_from = std::move(c.gpu_from);
+            t.gpu_hist.resize(t.gpus.size());
+            for (size_t i = 0; i < t.gpus.size(); ++i) {
+                t.gpu_hist[i].push_back(static_cast<float>(std::max(0.0, t.gpus[i].busy)));
+                if (t.gpu_hist[i].size() > kHistory / 2) t.gpu_hist[i].pop_front();  // (a look every other second)
+            }
         }
         machine_fill(*d);
     }
@@ -279,6 +340,40 @@ void App::machine_fill(Doc& d) {
             const u64 total = static_cast<u64>(v.f_blocks) * v.f_frsize, free = static_cast<u64>(v.f_bavail) * v.f_frsize;
             const double used = 100.0 * static_cast<double>(total - free) / static_cast<double>(total);
             put("Disk     " + bar(used, 24) + " " + pct_text(used) + "   " + bytes_text(free) + " free of " + bytes_text(total) + " where the project is", 0);
+        }
+    }
+    // The GPUs, each a line of figures and its busy over time, then the processes on them.
+    if (!t.gpus.empty()) {
+        put("", 0);
+        put(std::string("GPUs") + (t.gpu_from == "sysfs" ? "  \xC2\xB7 the driver's files (amd-smi is not there): busy and VRAM only" : "  \xC2\xB7 amd-smi"), 3);
+        for (size_t i = 0; i < t.gpus.size(); ++i) {
+            const GpuStat& g = t.gpus[i];
+            char b[64];
+            std::snprintf(b, sizeof b, "GPU %-4d ", g.gpu);
+            const double busy = std::max(0.0, g.busy);
+            put(b + bar(busy, 24) + " " + (g.busy >= 0 ? pct_text(g.busy) : std::string(" N/A")) + "   " + (i < t.gpu_hist.size() ? strip(t.gpu_hist[i], 60) : std::string()), 0);
+            std::string more = "         ";
+            if (g.vram_total > 0) more += bytes_text(static_cast<u64>(g.vram_used * 1048576.0)) + " of " + bytes_text(static_cast<u64>(g.vram_total * 1048576.0)) + " VRAM";
+            auto add = [&](double v, const std::string& before, const std::string& after) {
+                if (v < 0) return;
+                more += "  \xC2\xB7 " + before + std::to_string(static_cast<long long>(std::lround(v))) + after;
+            };
+            add(g.mem_busy, "memory ", "% busy");
+            add(g.power, "", " W");
+            add(g.temp_hotspot >= 0 ? g.temp_hotspot : g.temp_edge, "", " \xC2\xB0" "C");
+            add(g.gfx_clock, "", " MHz");
+            put(more, 4);
+        }
+        if (!t.gpu_procs.empty()) {
+            put("", 0);
+            put("On the GPUs", 3);
+            put("     PID  GPU        VRAM   CU  COMMAND", 4);
+            for (const GpuProc& p : t.gpu_procs) {
+                char b[96];
+                std::snprintf(b, sizeof b, "%8lld  %3d  %10s  %3s  ", static_cast<long long>(p.pid), p.gpu, bytes_text(static_cast<u64>(p.vram)).c_str(),
+                              p.cu_occupancy >= 0 ? std::to_string(p.cu_occupancy).c_str() : "");
+                put(b + p.name, 0, {static_cast<i32>(p.pid), p.name});
+            }
         }
     }
     auto procs = [&](const char* head, const std::vector<MachineProc>& ps) {
@@ -385,6 +480,20 @@ std::string App::machine_dump(const std::string& arg) {
     std::string out = t.title + " | " + std::to_string(t.looks) + (t.looks == 1 ? " look" : " looks") + " | cores " + (s.cores.empty() ? "none" : "some") +
                       " | memory " + (s.mem_total > s.mem_used && s.mem_used ? "some of it used" : "?") + " | by cpu " + (s.by_cpu.empty() ? "none" : "some") + " | by memory " +
                       (s.by_mem.empty() ? "none" : "some");
+    if (arg == "gpu") {  // (the GPU section's lines, as shown)
+        out.clear();
+        const Editor& ed = d->ed;
+        bool in = false;
+        for (u64 l = 0; l < ed.buf.line_count(); ++l) {
+            const u64 a = ed.buf.line_start(l), e = ed.buf.line_start(l + 1);
+            std::string line = ed.buf.text(a, e - a);
+            while (!line.empty() && line.back() == '\n') line.pop_back();
+            if (line.starts_with("GPUs")) in = true;
+            else if (line.starts_with("By CPU")) break;
+            if (in && !line.empty()) out += (out.empty() ? "" : " | ") + line;
+        }
+        return out.empty() ? "no GPUs" : out;
+    }
     return out;
 }
 

@@ -1549,6 +1549,22 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", debug_disasm_dump().c_str());
         } else if (verb == "snippetdump") {  // the snippet being filled in: each stop's places (line:column, from 1), the one the cursor is at in brackets
             std::fprintf(stderr, "%s\n", snippet_dump().c_str());
+        } else if (verb == "isadump") {  // once an ISA tab is made: its title, then its first 400 lines
+            for (const u64 until = now_ns() + 60'000'000'000ull; isa_dump() == "asking" && now_ns() < until;) loop_once(5);
+            frame();
+            std::fprintf(stderr, "%s", isa_dump().c_str());
+        } else if (verb == "isacursor") {  // the front tab's line at its cursor, after an ISA tab's columns
+            if (Doc* d = pane_->doc) {
+                const u64 l = d->ed.buf.line_of(d->ed.cursor()), at = d->ed.buf.line_start(l);
+                std::string text = d->ed.buf.text(at, d->ed.line_end(l) - at);
+                if (const size_t bar = text.find("\xE2\x94\x82 "); bar != std::string::npos) text = text.substr(bar + 4);
+                std::fprintf(stderr, "%s\n", text.c_str());
+            }
+        } else if (verb == "isalabels") {  // the front file's kernels' resource labels, "line: label" each
+            std::fprintf(stderr, "%s\n", isa_labels_dump().c_str());
+        } else if (verb == "isaprogram") {  // isaprogram:PATH[@ARCH], "Show a program's GPU code" on it
+            const size_t at = arg.rfind('@');
+            isa_binary_open(full_path(at == std::string::npos ? arg : arg.substr(0, at)), at == std::string::npos ? std::string() : arg.substr(at + 1));
         } else if (verb == "asmdump") {  // once a file's assembly is made: its lines (from 1) of the file's cursor line, as "line: lines"; asmdump:grep:TEXT, the tab's first line with TEXT in it
             for (const u64 until = now_ns() + 60'000'000'000ull; asm_dump() == "asking" && now_ns() < until;) {
                 loop_once(5);
@@ -1752,6 +1768,38 @@ void App::run_script(const char* script) {
             const size_t n = static_cast<size_t>(std::atoll(arg.c_str()));
             std::string d;
             if (!settle_until([&] { return plots_dump(&d) && std::atoll(d.c_str()) >= static_cast<long long>(n); }, 20'000)) std::fprintf(stderr, "plotswait: %s\n", d.c_str());
+        } else if (verb == "livedump") {  // the Live watch tab's lines, joined by |
+            std::fprintf(stderr, "%s\n", debug_live_dump().c_str());
+        } else if (verb == "livewait") {  // livewait:TEXT, the Live watch tab has TEXT in it; livewait:changed, it is other than it was (10 s at most)
+            const std::string was = debug_live_dump();
+            if (!settle_until([&] { const std::string now = debug_live_dump(); return arg == "changed" ? now != was : now.find(arg) != std::string::npos; }, 10'000))
+                std::fprintf(stderr, "livewait: %s\n", debug_live_dump().c_str());
+        } else if (verb == "fwdump") {  // the tab in front's lines, joined by | (a firmware image's: appfwimage.cpp)
+            std::fprintf(stderr, "%s\n", fwimage_dump().c_str());
+        } else if (verb == "boardtabledump") {  // the Option bytes or eFuses tab's lines, joined by | (appactions.cpp)
+            std::fprintf(stderr, "%s\n", board_table_dump().c_str());
+        } else if (verb == "boardtablewait") {  // the board's table read (or written and read), 30 s at most
+            if (!settle_until([&] { return !board_table_busy(); }, 30'000)) std::fprintf(stderr, "boardtablewait: still reading\n");
+        } else if (verb == "stackdump") {  // the Stack depth tab's lines, joined by | (appstack.cpp)
+            std::fprintf(stderr, "%s\n", stack_dump().c_str());
+        } else if (verb == "stackwait") {  // the stack usage files read (30 s at most)
+            if (!settle_until([&] { return !stack_busy(); }, 30'000)) std::fprintf(stderr, "stackwait: still reading\n");
+        } else if (verb == "rtosdump") {  // the Kernel tab's lines, joined by |; rtosdump:cursor, its cursor's line (apprtos.cpp)
+            std::fprintf(stderr, "%s\n", rtos_dump(arg == "cursor").c_str());
+        } else if (verb == "rtoswait") {  // rtoswait:TEXT, the Kernel tab read, with TEXT in it (30 s at most)
+            if (!settle_until([&] { return !rtos_busy() && rtos_dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "rtoswait: %s\n", rtos_dump().c_str());
+        } else if (verb == "iocdump") {  // iocdump: the Pins tab's lines, joined by |; iocdump:layout, its package's layout (appioc.cpp)
+            std::fprintf(stderr, "%s\n", ioc_dump(arg).c_str());
+        } else if (verb == "iocwait") {  // iocwait:TEXT, the Pins tab has TEXT in it, and the package is painted (30 s at most)
+            if (!settle_until([&] { return !ioc_busy() && ioc_dump({}).find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "iocwait: %s\n", ioc_dump({}).c_str());
+        } else if (verb == "kconfigdump") {  // the Kconfig tab's lines, joined by | (appkconfig.cpp)
+            std::fprintf(stderr, "%s\n", kconfig_dump().c_str());
+        } else if (verb == "kconfigwait") {  // kconfigwait:TEXT, the Kconfig tab has TEXT in it (30 s at most)
+            if (!settle_until([&] { return kconfig_dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "kconfigwait: %s\n", kconfig_dump().c_str());
+        } else if (verb == "sizedump") {  // the Sizes tab's lines, joined by | (appsize.cpp)
+            std::fprintf(stderr, "%s\n", size_dump().c_str());
+        } else if (verb == "treemapdump") {  // what the treemap shows: its node, and its boxes' names and sizes
+            std::fprintf(stderr, "%s\n", size_treemap_dump().c_str());
         } else if (verb == "periphdump") {  // the Peripherals tab's lines, joined by |
             std::fprintf(stderr, "%s\n", debug_periph_dump().c_str());
         } else if (verb == "plotsdump") {  // the Plots tab's figures, the one shown marked
@@ -1764,12 +1812,18 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "page %s at %s\n", arg.c_str(), pdf_page_rect(std::atoi(arg.c_str())).c_str());
         } else if (verb == "pdfclip" || verb == "pdfopened" || verb == "pdfoutline") {  // what Cmd+C copied, the web address a link opened, the outline
             std::fprintf(stderr, "%s\n", pdf_dump_more(verb.substr(3)).c_str());
+        } else if (verb == "tracewait") {  // the traces being read, read (20 s at most)
+            settle_until([&] { return !trace_loading(); }, 20'000);
+        } else if (verb == "tracedump") {  // tracedump[:status|:tones], the trace tab in front: its title, then its rows as drawn (with :tones, each cell's colour under them)
+            std::fprintf(stderr, "%s\n", trace_dump(arg).c_str());
         } else if (verb == "tablewait") {  // the tables read, and their sorts, filters, finds and counts done (20 s at most)
             table_wait();
         } else if (verb == "tabledump") {  // tabledump[:clip|:info|:opened], the table tab in front (tabletabs.cpp says what each prints)
             std::fprintf(stderr, "%s\n", table_dump(arg).c_str());
         } else if (verb == "wavewait") {  // the dumps read, their views read and their tiles on show painted (20 s at most); wavewait:rows, the tab's rows made
             wave_wait(arg == "rows");
+        } else if (verb == "swodump") {  // what the SWO tab's DWT packets have said (itm.hpp's report, addresses unnamed)
+            std::fprintf(stderr, "%s\n", swo_dump().c_str());
         } else if (verb == "wavedump") {  // wavedump[:tiles|:at:ROW,TIME|:clip|:load], the wave tab in front (wavetabs.cpp says what each prints)
             std::fprintf(stderr, "%s\n", wave_dump(arg).c_str());
         } else if (verb == "waveframes") {  // waveframes:MS, MS milliseconds of the main loop: frames drawn, and bytes of the wave tab's dump read

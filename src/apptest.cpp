@@ -9,15 +9,19 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <unordered_map>
 
 #include "app.hpp"
+#include "buildscan.hpp"
+#include "fsio.hpp"
 #include "cmakeproj.hpp"
 #include "look.hpp"
 #include "missing.hpp"
@@ -128,10 +132,29 @@ struct App::TestUi {
     std::unordered_map<std::string, FileCoverage> coverage;
     std::vector<std::string> cov_files;  // (their paths, in order, for the tab)
     bool cov_shown = false;
+    // JUnit reports read in ("Read test results from a JUnit report…", and
+    // twister's): each with the change time it had, read again when it changes.
+    std::vector<std::pair<std::string, i64>> junit;
+    i64 twister_seen = 0;  // (when blit started: twister's report from before then not taken for a run of this one's)
     std::jthread worker;  // (last: joined first)
 };
 
-void App::test_create() { testui_ = std::make_shared<TestUi>(); }
+namespace {
+i64 change_time(const std::string& path) {
+    struct stat st{};
+    if (::stat(path.c_str(), &st) != 0) return 0;
+#if defined(__APPLE__)
+    return static_cast<i64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
+#else
+    return static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
+#endif
+}
+}  // namespace
+
+void App::test_create() {
+    testui_ = std::make_shared<TestUi>();
+    testui_->twister_seen = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
 
 // The tests are not the folder's worked in: never looked for, or looked
 // for in another (the working folder chosen since: a file opened first,
@@ -320,7 +343,11 @@ void App::test_sync() {
 void App::test_run(const std::vector<size_t>& which, bool coverage) {
     TestUi& u = *testui_;
     // A task's output's tests: the task run again (with others, it is left out).
-    auto run_task = [this](const std::string& key) {
+    auto run_task = [this, &u, &which](const std::string& key) {
+        if (key.empty()) {  // (a report's: run by what wrote it)
+            const std::string& g = which.empty() ? std::string() : u.tests[which[0]].group;
+            return notify("Those came from " + g.substr(0, g.rfind(" (")) + ": run what writes it (twister, pio test, a task), and the Tests tab reads it again once it changes");
+        }
         build_choose(key);
         if (build_chosen() != key) return notify("The task those tests came from is not there");
         build_run(-1);
@@ -682,6 +709,59 @@ void App::test_output(const std::string& task, const std::string& key, const std
     }
     ++test_gen_;
     dirty_ = true;
+}
+
+// A JUnit report's results (twister's, pio test's --junit-output-path, a
+// board's test runner's), each test under the report's name; the report
+// remembered, and read again whenever a task's run ends and it has changed.
+bool App::test_junit_read(const std::string& path, bool say) {
+    TestUi& u = *testui_;
+    std::string xml;
+    if (!fs_read(path, &xml, 64u << 20)) return say ? (notify("Cannot read " + path, 1), false) : false;
+    const std::vector<TestOutcome> got = parse_junit(xml);
+    if (got.empty()) return say ? (notify(path.substr(path.rfind('/') + 1) + " has no test cases (a JUnit report has <testcase>s)", 1), false) : false;
+    std::vector<BuildScan::TestResult> results;
+    u32 passed = 0, failed = 0, skipped = 0;
+    for (const TestOutcome& o : got) {
+        BuildScan::TestResult r;
+        // (Its name, with its class where that is not in it already: "kernel.common.timing", "suite.test".)
+        r.name = o.classname.empty() || o.name.starts_with(o.classname) ? o.name : o.classname + "." + o.name;
+        r.framework = "JUnit";
+        r.result = o.result == TestCase::kFailed ? 2 : o.result == TestCase::kSkipped ? 3 : 1;
+        r.message = o.message;
+        (r.result == 2 ? failed : r.result == 3 ? skipped : passed)++;
+        results.push_back(std::move(r));
+    }
+    test_output(path.substr(path.rfind('/') + 1), {}, results);
+    const i64 when = change_time(path);
+    if (auto it = std::ranges::find_if(u.junit, [&](const auto& p) { return p.first == path; }); it != u.junit.end()) it->second = when;
+    else u.junit.emplace_back(path, when);
+    if (say || failed)
+        notify(path.substr(path.rfind('/') + 1) + ": " + (failed ? std::to_string(failed) + " failed, " : std::string()) + std::to_string(passed) + " passed" + (skipped ? ", " + std::to_string(skipped) + " skipped" : std::string()), failed ? 1 : 0);
+    return true;
+}
+
+void App::test_junit_pick() {
+    find_choose(kFindOpen, "Read test results from a JUnit report", {}, [this](const std::string& typed) {
+        if (typed.empty()) return;
+        const std::string root = build_root();
+        test_junit_read(typed[0] == '/' || root.empty() ? typed : root + "/" + typed, true);
+    });
+}
+
+// After a task's run: the reports read before, and twister's own
+// (twister-out/twister_report.xml in the folder), read if they changed.
+void App::test_junit_again() {
+    if (!testui_) return;
+    TestUi& u = *testui_;
+    const std::vector<std::pair<std::string, i64>> was = u.junit;
+    for (const auto& [path, when] : was)
+        if (const i64 now = change_time(path); now && now != when) test_junit_read(path, false);
+    if (const std::string root = build_root(); !root.empty() && !is_remote(root)) {
+        const std::string twister = root + "/twister-out/twister_report.xml";
+        const bool known = std::ranges::any_of(u.junit, [&](const auto& p) { return p.first == twister; });
+        if (!known && change_time(twister) > u.twister_seen) test_junit_read(twister, false);
+    }
 }
 
 // ---------------------------------------------------------------- in the text

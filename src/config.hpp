@@ -212,11 +212,14 @@ struct Config {
     bool watch = true;               // the working folder watched for what changes on disk (apppanel.cpp)
     bool build_notify = true;        // a task that ends while blit is behind another window says so in a system notification (appbuild.cpp)
     bool term_integration = true;    // a terminal's shell started with blit's shell integration: its prompts and commands marked (shellint.hpp)
+    double term_split_height = 0.3;  // the terminals' split's height when it opens: a share of the space under it (below 1), or rows (appterm.cpp)
     bool term_notify = true;         // a program's notification (OSC 9, 777) said by the system while blit is behind another window, else on the bottom line
     u32 serial_baud = 115200;        // a serial port's speed when its board says none (appserial.cpp)
     std::string serial_line_end = "cr";  // what Return sends to a serial port: "cr", "lf" or "crlf"
     std::string rtt_line_end = "lf";     // and to an RTT channel's down-channel (apprtt.cpp)
     std::string hdl_filelist;        // the design's file list, by name or path in the working folder ("": files.f, rtl.f, ... found there)
+    std::string gpu_arch;            // the GPU architecture the ISA tab compiles for ("gfx942"; "": the compile command's first, else the machine's own)
+    bool gpu_status = false;         // the GPU's use in the status bar, while something of this session runs on it
     bool wave_source_values = true;  // the values at a wave tab's cursor after the lines of its design's source that name them
     float wave_remote_fetch_mb = 512;  // a dump on another machine up to this is fetched here and read (in parts, its progress on the bottom row); past it, not shown
     float timeline_max_mb = 2048;    // the memory a timeline's lanes (a dump's waves) may take: reading one stops there, and says so (wave.hpp)

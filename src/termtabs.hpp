@@ -200,7 +200,7 @@ public:
     // Its lines as text, taken again if they have changed since `out` was;
     // its view scrolled to show one of them (~0: back to the screen).
     static bool lines(TermView& v, TermLines* out);
-    static void view_line(TermView& v, u64 line);
+    static void view_line(TermView& v, u64 line, bool near_top = false);  // (near_top: a few rows under the view's top, not in its middle)
 
     // The commands its shell marked (OSC 133): the view to the prompt before
     // the one at its top (by -1) or the one after (by 1, back to the screen

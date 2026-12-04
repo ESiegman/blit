@@ -236,6 +236,28 @@ def test_problems_a_build_reports(t):
     t.check('the next run starts with none', run(t, f, "buildrun:make errors;buildwait;buildrun:make ok;buildwait;problemsdump"), 'button: ▶ make ok | file 0')
 
 
+def test_a_failed_runs_first_problem(t):
+    # A run that fails with its first problem scrolled off the top of its
+    # output: the output scrolled back to show it, two rows under the top;
+    # one that does well stays at its end. And the split's height as it
+    # opens: terminal.split_height, a share or a number of rows.
+    setup(t)
+    f = fb(t)
+    t.write("fb/long.sh", "echo compiling\necho 'src/a.c:3:9: error: boom'\nfor i in $(seq 1 80); do echo \"line $i\"; done\nexit 2\n")
+    t.write("fb/fine.sh", "for i in $(seq 1 80); do echo \"line $i\"; done\n")
+    t.write("fb/Makefile", "long:\n\t@sh long.sh\nfine:\n\t@sh fine.sh\n")
+    got = run(t, f, "buildrun:make long;buildwait;frame;key:cmd+alt+Down;frame;termdump")
+    t.check("failed: scrolled back to its problem", re.sub(r"^.*? @", "@", got), "@3,27 4x61 back 81 ended 2")
+    got = run(t, f, "buildrun:make fine;buildwait;frame;key:cmd+alt+Down;frame;termdump")
+    t.check("done: at its end", re.sub(r"^.*? @", "@", got), "@3,15 4x61 ended 0")
+    rows12 = t.write("rows.lua", "blit.opt.terminal.split_height = 12\n")
+    got = run(t, f, "buildrun:make fine;buildwait;frame;key:cmd+alt+Down;frame;termdump", init=rows12)
+    t.check("12 rows", re.sub(r"^.*? @", "@", got), "@11,15 12x61 ended 0")
+    half = t.write("half.lua", "blit.opt.terminal.split_height = 0.5\n")
+    got = run(t, f, "buildrun:make fine;buildwait;frame;key:cmd+alt+Down;frame;termdump", init=half)
+    t.check("half", re.sub(r"^.*? @", "@", got), "@7,15 8x61 ended 0")
+
+
 def test_in_the_text(t):
     # Each problem underlined in its file, from its column over the word
     # there (the line's text where it gives none), the cursor's line's error

@@ -30,6 +30,8 @@ public:
     // The user's jobs the scheduler still has.
     virtual bool list(const std::string& dir, std::vector<SchedJob>* out, std::string* why) = 0;
     virtual bool cancel(const std::string& dir, const std::string& id, std::string* why) = 0;
+    // A signal ("QUIT") sent to a running job's steps (not its batch script).
+    virtual bool signal(const std::string& dir, const std::string& id, const std::string& sig, std::string* why) = 0;
     // What it knows of one job, the queue having let it go or not: its state
     // and where its output goes. False when it knows it no longer.
     virtual bool show(const std::string& dir, const std::string& id, SchedJob* out) = 0;

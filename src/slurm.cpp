@@ -64,6 +64,12 @@ public:
         *why = out.empty() ? "scancel could not be run" : out.substr(0, out.find('\n'));
         return false;
     }
+    bool signal(const std::string& dir, const std::string& id, const std::string& sig, std::string* why) override {
+        std::string out;
+        if (slurm_run(dir, "scancel --signal=" + sh_word(sig) + " " + sh_word(id), &out)) return true;
+        *why = out.empty() ? "scancel could not be run" : out.substr(0, out.find('\n'));
+        return false;
+    }
     bool show(const std::string& dir, const std::string& id, SchedJob* job) override {
         std::string out;
         return slurm_run(dir, "scontrol show job " + sh_word(id), &out) && slurm_parse_scontrol(out, job);

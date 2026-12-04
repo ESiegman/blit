@@ -1,0 +1,3 @@
+  Id State Target Id                  Architecture Device Name           Cores Threads Location 
+* 1  A     AMDGPU Agent (GPUID 21292) gfx1100      AMD Radeon RX 7900 XT 168   2688    0000:03:00.0 
+  2  U     AMDGPU Agent (GPUID 34726) unknown      Device 1002:13c0.c9   4     64      0000:0e:00.0 

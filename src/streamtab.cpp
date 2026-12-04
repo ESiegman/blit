@@ -8,6 +8,7 @@
 #include <ctime>
 #include <utility>
 
+#include "streamplot.hpp"
 #include "term.hpp"
 
 namespace blit {
@@ -186,6 +187,17 @@ std::vector<std::pair<std::string, int>> StreamTab::take_news() {
     return std::exchange(news_, {});
 }
 
+void StreamTab::set_plot(std::shared_ptr<StreamPlot> plot) {
+    std::lock_guard lock(scan_mu_);
+    plot_ = std::move(plot);
+    if (!scan_) scan_line_.clear();
+}
+
+std::shared_ptr<StreamPlot> StreamTab::plot() {
+    std::lock_guard lock(scan_mu_);
+    return plot_;
+}
+
 void StreamTab::set_scan(std::unique_ptr<StreamScan> scan) {
     std::lock_guard lock(scan_mu_);
     scan_ = std::move(scan);
@@ -201,7 +213,7 @@ std::string StreamTab::take(const char* p, size_t n, u64 ns) {
     notes_.clear();
     {
         std::lock_guard lock(scan_mu_);
-        if (scan_) scan_lines(p, n, ns);
+        if (scan_ || plot_) scan_lines(p, n, ns);
     }
     std::lock_guard lock(mu_);
     keep(p, n, ns);
@@ -569,7 +581,8 @@ void StreamTab::scan_lines(const char* p, size_t n, u64 ns) {
         i = end;
         while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.remove_suffix(1);
         scan_add_.clear();
-        scan_->line(line, ns, &scan_add_);
+        if (plot_) plot_->line(line, ns);
+        if (scan_) scan_->line(line, ns, &scan_add_);
         scan_line_.clear();
         for (std::string& a : scan_add_) notes_.emplace_back(end, std::move(a));
     }

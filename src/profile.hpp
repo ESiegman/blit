@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "isa.hpp"
 
 namespace blit {
 
@@ -94,6 +95,8 @@ struct Profile {
     };
     std::vector<HeapPoint> heap;
     std::string heap_unit;
+    // GPU PC samples by instruction (rocprofv3's), for the ISA tab's columns; null: none.
+    std::shared_ptr<const IsaSamples> isa;
     std::string output;  // what the program printed (its last 64 KB)
     std::string note;    // what the reader should know (no source lines found, ...)
     // What each instruction cost: the samples' innermost places in their
