@@ -774,6 +774,8 @@ bool App::open_path(const char* p, bool must_exist) {
     if (PdfTabs::is_pdf_path(full)) return pdf_open(full);        // a PDF too (apppdf.cpp)
     if (WaveTabs::is_wave_path(full)) return wave_open(full);      // and a dump's waves (appwave.cpp)
     if (TableTabs::is_db_path(full)) return table_open(full);  // a SQLite database: its tables (here or there)
+    if (!text_open_ && !is_remote(full) && fwimage_path(full)) return fwimage_open(full);  // a firmware image: its ranges (appfwimage.cpp)
+    if (!text_open_ && !is_remote(full) && full.ends_with(".ioc") && ioc_open(full)) return true;  // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
     if (!text_open_ && !is_remote(full) && TableTabs::is_table_path(full)) return table_open(full);  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
     auto fresh = std::make_shared<Doc>();
     fresh->ed.tab_width = cfg_.tab_width;
@@ -2125,6 +2127,34 @@ void App::handle_event(const SDL_Event& e) {
                 hdl_far_done();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kImage)) {  // a firmware image read, two compared, the flash read back
+                fwimage_done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kBoardAction)) {  // a board's option bytes or eFuses read, or one written
+                board_table_done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kStack)) {  // the stack usage files read
+                stack_done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kIoc)) {  // a CubeMX project's package painted, or its pin data fetched
+                ioc_done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kKconfig)) {  // idf.py confserver replied, or ended
+                kconfig_done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kPower)) {  // the PPK2's helper wrote more, said something, or ended
+                ppk2_done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kSizes)) {  // a firmware's sizes read, or their treemap painted
+                size_done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kSchematic)) {  // a netlist made, or a schematic painted
                 schematic_done();
                 break;
@@ -2357,6 +2387,14 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
         if (debug_fault_key(k)) return;    // the fault report's (appdebug.cpp)
         if (debug_periph_key(k)) return;   // the peripherals' (appdebug.cpp)
+        if (debug_live_key(k)) return;     // the live watch's (debugger.cpp)
+        if (size_key(k)) return;           // the sizes' tree (appsize.cpp)
+        if (kconfig_key(k)) return;        // the Kconfig view (appkconfig.cpp)
+        if (ioc_key(k)) return;            // a CubeMX project's pins (appioc.cpp)
+        if (stack_key(k)) return;          // the stack depth (appstack.cpp)
+        if (rtos_key(k)) return;           // the RTOS's kernel objects (apprtos.cpp)
+        if (board_table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
+        if (fwimage_key(k)) return;        // a firmware image's (appfwimage.cpp)
     }
     if (script_keys_ && script_key(k)) return;  // a mapping of a script's has it (applua.cpp)
     if (!find_open_ && !panel_has_keyboard() && pair_key(k)) return;  // Backspace or Enter between a pair
@@ -2809,6 +2847,9 @@ std::vector<std::string> App::busy_now() const {
     add(serial_ports_busy(), "serial ports");
     add(serial_lines_busy(), "serial lines");
     add(capture_busy(), "capture");
+    add(size_busy(), "sizes");
+    add(fwimage_busy(), "images");
+    add(ppk2_busy(), "ppk2");
     add(debug_board_ending(), "board debugger");
     add(vim_shell_busy(), "shell");
     add(workbench_busy(), "workbench");

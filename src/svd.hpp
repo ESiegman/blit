@@ -20,7 +20,10 @@ struct SvdValue {
 struct SvdField {
     std::string name, description;
     u32 lsb = 0, width = 1;
+    std::string access;  // its own, where it says ("" its register's)
+    std::string modified;  // modifiedWriteValues: "oneToClear", "zeroToSet", ... ("" a plain write; its register's when it says none)
     std::vector<SvdValue> values;  // its named values (enumeratedValues), if any
+    u64 mask() const { return (width >= 64 ? ~u64{0} : (u64{1} << width) - 1) << lsb; }
 };
 
 struct SvdRegister {
@@ -29,6 +32,9 @@ struct SvdRegister {
     u32 size = 32;    // bits
     std::string access;   // "read-only", "read-write", ...
     bool read_clears = false;  // (its readAction: reading it changes it, so it is not read unasked)
+    std::string modified;  // modifiedWriteValues, for its fields that say none
+    u64 reset = 0;  // resetValue
+    u64 key = 0, key_mask = 0;  // (a key its writes carry in those bits, as AIRCR's VECTKEY: none in an SVD's)
     std::vector<SvdField> fields;
 };
 
@@ -38,11 +44,19 @@ struct SvdPeripheral {
     std::vector<SvdRegister> registers;
 };
 
+struct SvdInterrupt {
+    std::string name, description;
+    u32 value = 0;  // (its number: NVIC's line, 0 the first after the core's own)
+};
+
 struct Svd {
-    std::string device;
+    std::string device, cpu;  // (cpu: its <cpu><name>, "CM4", "CM33", ...)
+    u32 nvic_bits = 0;  // (<cpu><nvicPrioBits>: 0 where it says none)
     std::vector<SvdPeripheral> peripherals;
+    std::vector<SvdInterrupt> interrupts;  // (by number, each once)
     const SvdPeripheral* peripheral(std::string_view name) const;
     const SvdRegister* reg(std::string_view peripheral, std::string_view reg) const;
+    const SvdInterrupt* interrupt(u32 n) const;
 };
 
 // The SVD's text read; false, with why, if it is no SVD.
@@ -51,5 +65,13 @@ bool svd_read(std::string_view xml, Svd* out, std::string* why);
 // A field's value in a register's, and its name where it has one ("Output").
 u64 svd_field_value(const SvdField& f, u64 reg);
 std::string svd_value_name(const SvdField& f, u64 value);
+
+// Writing: whether a register (or one of its fields: null for the whole)
+// can be written, or why not; and the value a field's write puts in the
+// register, from what it holds now: read-modify-write, but with the bits
+// of the other fields whose write is not plain (a 1 that clears, a 0 that
+// sets...) given the value that leaves them as they are.
+bool svd_writable(const SvdRegister& r, const SvdField* f, std::string* why);
+u64 svd_field_write(const SvdRegister& r, const SvdField& f, u64 now, u64 value);
 
 }  // namespace blit

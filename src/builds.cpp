@@ -867,6 +867,12 @@ void Builds::build_choose(const std::string& key) {
     host_.redraw();
 }
 
+bool Builds::run_config_choose(const std::string& name) {
+    for (const BuildTask& t : s_->tasks)
+        if (t.config && t.name == name) return build_choose(task_key(t)), true;
+    return false;
+}
+
 bool Builds::build_run_named(const std::string& name) {
     State& u = *s_;
     build_settle();
@@ -953,6 +959,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
     }
     u.running = false;
     u.last_status = status;
+    if (const State::Run* r = u.run_of(doc); status != 0 && !(r && r->stopped) && !u.problems.empty()) host_.run_failed(doc);
     // A flash stopped (or ended badly with no word of the tool's): what its
     // output came to is not what it did ("Flashed 23.2 KB" of three files,
     // the third cut short), but where it stopped.

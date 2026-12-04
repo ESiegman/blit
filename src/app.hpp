@@ -51,6 +51,8 @@ struct ComputeModel;
 struct FileList;
 struct HdlIndex;
 struct SchView;
+struct KcValue;
+struct BoardAction;
 
 bool is_file_list_path(std::string_view path);  // a Verilog file list (.f, verible.filelist)
 
@@ -558,6 +560,91 @@ private:
     std::shared_ptr<ImageView> picture_compare_view(const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b);  // (ImageTabs::open_compare)  // a picture tab's view of a picture made in memory
     struct SchUi;
     std::shared_ptr<SchUi> schui_;
+    // "Show where the bytes are" (appsize.cpp): a firmware's sizes as a tree and a treemap.
+    // Firmware images (appfwimage.cpp): an ELF, HEX, S-records, UF2, an ESP image as its ranges; compared; the flash read back.
+    struct FwUi;
+    std::shared_ptr<FwUi> fwui_;
+    bool fwimage_path(const std::string& path);
+    bool fwimage_open(const std::string& path);
+    void fwimage_fill(u64 id, i64 at);
+    void fwimage_done();
+    bool fwimage_busy() const;
+    bool fwimage_key(const SDL_KeyboardEvent& k);
+    std::string fwimage_board_image();
+    void fwimage_compare_ask();
+    void fwimage_readback();
+    std::string fwimage_dump();
+    bool debug_board_stopped();
+    void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then);
+    void debug_repl(const std::string& line, std::function<void(bool, std::string)> then);
+    // Device actions without a debug session (appactions.cpp).
+    struct ActionUi;
+    std::shared_ptr<ActionUi> actionui_;
+    void board_actions();
+    void board_action(const BuildTask& config, const BoardAction& a);
+    void board_table(const BuildTask& config, const std::string& kind);
+    void board_table_read(const std::string& write);
+    void board_table_done();
+    void board_table_fill(i64 at);
+    bool board_table_key(const SDL_KeyboardEvent& k);
+    bool board_table_busy() const;
+    std::string board_table_dump();
+    // Static stack depth from GCC's call graphs and stack usage files (appstack.cpp).
+    struct StackUi;
+    std::shared_ptr<StackUi> stackui_;
+    void stack_show();
+    void stack_done();
+    bool stack_busy() const;
+    void stack_fill(i64 at);
+    bool stack_key(const SDL_KeyboardEvent& k);
+    std::string stack_dump();
+    // An RTOS's kernel objects at a board's stop (apprtos.cpp, rtos.hpp): the Kernel tab.
+    struct RtosUi;
+    std::shared_ptr<RtosUi> rtosui_;
+    void rtos_show();
+    void rtos_stopped(bool stopped);  // (a board's session stopped, or ended)
+    void rtos_read();
+    void rtos_round();
+    void rtos_fill(i64 at);
+    bool rtos_key(const SDL_KeyboardEvent& k);
+    bool rtos_busy() const;
+    std::string rtos_dump(bool cursor = false);
+    // An STM32CubeMX project's pins and clocks (appioc.cpp).
+    struct IocUi;
+    std::shared_ptr<IocUi> iocui_;
+    void ioc_show();
+    bool ioc_open(const std::string& path);
+    void ioc_find_mcu();
+    void ioc_fill(i64 at);
+    void ioc_paint();
+    void ioc_done();
+    bool ioc_busy() const;
+    void ioc_save();
+    void ioc_fetch();
+    void ioc_generate();
+    bool ioc_key(const SDL_KeyboardEvent& k);
+    std::string ioc_dump(const std::string& what);
+    // An ESP-IDF project's Kconfig through idf.py confserver (appkconfig.cpp).
+    struct KcUi;
+    std::shared_ptr<KcUi> kcui_;
+    void kconfig_open();
+    void kconfig_done();
+    void kconfig_fill(i64 at);
+    void kconfig_set(u32 item, const KcValue& v);
+    bool kconfig_key(const SDL_KeyboardEvent& k);
+    std::string kconfig_dump();
+    struct SizeUi;
+    std::shared_ptr<SizeUi> sizeui_;
+    void size_open(const std::string& before = {});
+    void size_read(const std::string& elf, const std::string& map, const std::string& before, const std::string& keep_in);
+    void size_compare_pick();
+    void size_done();
+    bool size_busy() const;
+    void size_fill(i64 at);
+    void size_paint();
+    bool size_key(const SDL_KeyboardEvent& k);
+    std::string size_dump();
+    std::string size_treemap_dump();
     bool toast_mouse_down(const SDL_MouseButtonEvent& b);           // a message's action
     bool grammar_missing();  // that language has none installed: its colours are missing
     void open_config();
@@ -1405,6 +1492,8 @@ private:
     void panel_session_set(bool open, const std::string& tab, int cols);
     std::string build_chosen() const;  // (appbuild.cpp) the Run button's task
     void build_choose(const std::string& key);
+    bool run_config_choose(const std::string& name);
+    void build_show_first_problem(u64 doc);  // (a failed run's output scrolled to where its first problem is said)
     std::shared_ptr<SessionUi> session_;
     bool restoring_ = false;  // files opened by a session do not go into `recent`
     u64 session_gen_ = 0;     // counts up whenever a Recent folder's tab count may have changed
@@ -1682,6 +1771,15 @@ private:
     // for a run that ended (appsim.cpp).
     void wave_recheck();
     void wave_show(const std::string& full, bool front, bool again);
+    void wave_changed(const std::string& full);
+    // A PPK2's power trace (appppk2.cpp).
+    struct Ppk2Ui;
+    std::shared_ptr<Ppk2Ui> ppk2_;
+    void ppk2_record();
+    void ppk2_start(bool source, int mv);
+    void ppk2_stop();
+    void ppk2_done();
+    bool ppk2_busy() const;  // (a dump written to: its tab reads on, once it is on show)
     std::string wave_frames(int ms);  // (the tests: frames drawn while the main loop runs)
     bool wave_until(const std::string& path);  // (the tests: the main loop run until a writer is done, and settled)
 
@@ -1746,6 +1844,10 @@ private:
     void serial_hex();
     void serial_log_pick();
     void serial_log_stop();
+    void stream_plot();       // the numbers in a serial or RTT tab's lines plotted, in a wave tab beside it
+    void stream_plot_stop();
+    void stream_plot_save();  // as CSV
+    void stream_plot_news(const Doc& d);
     void serial_send_pick();
     void serial_line(bool dtr);
     void serial_reset(bool esp);
@@ -1777,6 +1879,9 @@ private:
     u64 rtt_tab(const BuildTask& c, const std::string& elf, const StreamPlan& p);
     void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan);
     void rtt_open();
+    void swo_show();
+    std::string swo_dump();
+    u64 swo_doc_ = 0;
     void rtt_start(const BuildTask& c, const std::string& elf, const std::string& preset, const BoardStreams& s);
     // A board on another machine (its ELF there): made ready on a worker
     // (its ELF fetched here, its streams' files there), then `then`.
@@ -2001,6 +2106,10 @@ private:
     void debug_periph_open();  // "Show the peripherals" (a board's SVD)
     bool debug_periph_key(const SDL_KeyboardEvent& k);
     std::string debug_periph_dump();
+    void debug_live_open();  // "Show the live watch" (livewatch.hpp)
+    void debug_live_add();   // "Watch live..."
+    bool debug_live_key(const SDL_KeyboardEvent& k);
+    std::string debug_live_dump();
     bool debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then);
     void debug_fault_goto(u64 addr);
     std::string debug_fault_dump(bool report);  // (the tests: the Debug tab's line, or the report's lines)
@@ -2033,6 +2142,9 @@ private:
     void debug_memory_page(int by);
     void debug_memory_ask(i64 line, i32 byte);
     void debug_memory_write();
+    void debug_memory_units();
+    void debug_memory_save();
+    void debug_disasm_at();
     void debug_end();
     void debug_park();
     void debug_switch(size_t i);
@@ -2108,6 +2220,9 @@ private:
     std::string test_dump();
     const struct FileCoverage* test_coverage(const Doc& d);  // (the lines a run with coverage ran in it, while shown and the file is as it was)
     void test_coverage_toggle();
+    bool test_junit_read(const std::string& path, bool say);  // a JUnit report's results, under its name (apptest.cpp)
+    void test_junit_pick();
+    void test_junit_again();  // (after a task's run: the reports read before, and twister's, read again if they changed)
     u32 test_take_outcomes(const std::vector<struct TestOutcome>& outcomes);  // (a CI run's JUnit reports: how many were the Tests tab's)
     size_t test_take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root);  // (a CI run's lcov)
     std::string coverage_dump();

@@ -357,9 +357,71 @@ def test_peripherals(t):
     got = run(t, "cm.c", "key:F5;debugwait:stopped;command:Show the peripherals;frame;periphdump;key:Down;key:Return;debugwait:answers;frame;periphdump;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;debugwait:answers;frame;periphdump",
               "open:" + t.path("fw/probe.c") + ";frame;key:Home;key:End;key:Left;key:Left;key:Left;key:Left;key:cmd+I;debugwait:answers;frame;hoverdump:text;key:shift+F5;debugwait:idle")
     parts = got.split(" ;; ")
-    t.check("the peripherals, each closed", parts[0] if parts else "", "CM3_TEST \u00b7 3 peripherals|\u25b8 SCB  0xe000ed00  System Control Block|\u25b8 SysTick  0xe000e010  System Timer|\u25b8 SysTick2  0xe000e020  System Timer")
+    t.check("the peripherals, each closed (the core's NVIC and MPU added after the SVD's own)", parts[0] if parts else "", "CM3_TEST \u00b7 5 peripherals|\u25b8 SCB  0xe000ed00  System Control Block|\u25b8 SysTick  0xe000e010  System Timer|\u25b8 SysTick2  0xe000e020  System Timer|\u25b8 NVIC  0xe000e100  Nested Vectored Interrupt Controller: each line's enable, pending, active and priority|\u25b8 MPU  0xe000ed90  Memory Protection Unit (the core's; RNR chooses the region RBAR and the rest show)")
     t.check("SCB opened: its registers read, CPUID's fields named (QEMU's Cortex-M3: r0p1)", parts[1] if len(parts) > 1 else "",
-            "CM3_TEST \u00b7 3 peripherals|\u25be SCB  0xe000ed00  System Control Block|    CPUID  0xe000ed00  = 0x410fc231  CPUID Base Register|        IMPLEMENTER [31:24] = 0x41  ARM|        VARIANT [23:20] = 0x0|        PARTNO [15:4] = 0xc23|        REVISION [3:0] = 0x1|    VTOR  0xe000ed08  = 0x00000000  Vector Table Offset Register|\u25b8 SysTick  0xe000e010  System Timer|\u25b8 SysTick2  0xe000e020  System Timer")
-    t.check("SysTick opened: the register reading changes, not read", "    CTRL  0xe000e010  = (not read: reading it changes it)" in (parts[2] if len(parts) > 2 else ""), True)
+            "CM3_TEST \u00b7 5 peripherals|\u25be SCB  0xe000ed00  System Control Block|    CPUID  0xe000ed00  = 0x410fc231  CPUID Base Register|        IMPLEMENTER [31:24] = 0x41  ARM|        VARIANT [23:20] = 0x0|        PARTNO [15:4] = 0xc23|        REVISION [3:0] = 0x1|    VTOR  0xe000ed08  = 0x00000000  Vector Table Offset Register|\u25b8 SysTick  0xe000e010  System Timer|\u25b8 SysTick2  0xe000e020  System Timer|\u25b8 NVIC  0xe000e100  Nested Vectored Interrupt Controller: each line's enable, pending, active and priority|\u25b8 MPU  0xe000ed90  Memory Protection Unit (the core's; RNR chooses the region RBAR and the rest show)")
+    t.check("SysTick opened: the register reading changes, not read", "    CTRL  0xe000e010  = (not read: reading it changes it; r reads it)" in (parts[2] if len(parts) > 2 else ""), True)
     t.check("the hover on SCB->CPUID: what it is and its value now", parts[3] if len(parts) > 3 else "",
             "SCB->CPUID  0xe000ed00  32 bits, read-only / CPUID Base Register / = 0x410fc231 /   IMPLEMENTER = 0x41 (ARM) /   VARIANT = 0x0 /   PARTNO = 0xc23 /   REVISION = 0x1")
+
+
+def test_peripherals_written(t):
+    # Milestone 18: the Peripherals tab while stopped. QEMU's gdb stub
+    # writes no device's registers (only memory), so the peripheral written
+    # is one in RAM (tests/faults/ram.svd: GPIOA, GPIOB derived from it).
+    # / filters by name; F2 on a register writes it whole, on a field with
+    # named values chooses one, on any field writes that field alone (read,
+    # modified, written: the bits that a 1 clears written 0, so the field
+    # beside them is left as it is on a chip), each read again after; h
+    # shows values in binary, then decimal; F2 on a read-only field says why
+    # not; p pins a peripheral to the top; the SVD's <cpu> brings the core's
+    # peripherals, NVIC's lines named from its interrupts.
+    gdb, fw = arm(t)
+    fw(1, "cortex-m3", "boards/cm.ld")
+    shutil.copy(os.path.join(t.here, "faults/ram.svd"), t.path("fw"))
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "fw.elf", "board": { "chip": "mps2-an385", "svd": "ram.svd", "debug": { "preset": "qemu", "gdb": "%s" } } } ] }\n' % gdb)
+    F2 = "key:F2;key:ctrl+U;text:%s;key:Return;debugwait:answers;frame;periphdump;"
+    got = run(t, "cm.c", "key:F5;debugwait:stopped;command:Show the peripherals;frame;periphdump;key:/;text:GPIOA;key:Return;key:Down;key:Return;debugwait:answers;frame;periphdump;"
+              "key:Down;" + F2 % "0" + "key:Down;key:Down;key:Down;" + F2 % "0x13" +
+              "key:Up;key:Up;key:Up;key:Down;key:F2;text:Output;key:Return;debugwait:answers;frame;periphdump;"
+              "key:Down;key:Down;key:Down;" + F2 % "2" + "key:Down;key:F2;frame;"
+              "key:h;frame;periphdump;key:h;frame;periphdump;key:h;"
+              "key:/;key:ctrl+U;key:Return;key:ctrl+End;key:p;frame;periphdump;"
+              "key:/;key:ctrl+U;text:IPR0;key:Return;key:Down;key:Return;debugwait:answers;frame;periphdump;key:shift+F5;debugwait:idle")
+    parts = got.split(" ;; ")
+    part = lambda i: parts[i] if len(parts) > i else ""
+    t.check("the chip's peripherals and the core's (its <cpu> a Cortex-M3)", part(0),
+            "RAM_TEST \u00b7 6 peripherals|\u25b8 GPIOA  0x20200000  General-purpose I/O|\u25b8 GPIOB  0x20200400  General-purpose I/O|\u25b8 NVIC  0xe000e100  Nested Vectored Interrupt Controller: each line's enable, pending, active and priority|"
+            "\u25b8 SCB  0xe000ed00  System Control Block (the core's)|\u25b8 SysTick  0xe000e010  System Timer (the core's)|\u25b8 MPU  0xe000ed90  Memory Protection Unit (the core's; RNR chooses the region RBAR and the rest show)")
+    head = "RAM_TEST \u00b7 6 peripherals \u00b7 \"GPIOA\": 1|\u25be GPIOA  0x20200000  General-purpose I/O|"
+    t.check("filtered, GPIOA opened", part(1).startswith(head + "    MODER  0x20200000  = 0x"), True)
+    t.check("F2 on MODER: written whole", part(2), head + "    MODER  0x20200000  = 0x00000000  Mode register|        MODER1 [3:2] = 0x0  Input|        MODER0 [1:0] = 0x0  Input|" + part(2).split("|", 5)[5])
+    t.check("F2 on SR: written whole (EOC and OVR set, MODE 1)", "    SR  0x20200004  = 0x00000013  Status register|        MODE [5:4] = 0x1|        BUSY [2] = 0|        OVR [1] = 1|        EOC [0] = 1" in part(3), True)
+    t.check("F2 on MODER1: its named values, Output chosen", "    MODER  0x20200000  = 0x00000004  Mode register|        MODER1 [3:2] = 0x1  Output|        MODER0 [1:0] = 0x0  Input" in part(4), True)
+    t.check("F2 on SR.MODE: that field alone; the bits a 1 clears written 0", "    SR  0x20200004  = 0x00000020  Status register|        MODE [5:4] = 0x2|        BUSY [2] = 0|        OVR [1] = 0|        EOC [0] = 0" in part(5), True)
+    t.check("F2 on a read-only field: why not", part(6), "blit: BUSY is read only")
+    t.check("h: binary", "    SR  0x20200004  = 0b0000_0000_0000_0000_0000_0000_0010_0000  Status register|        MODE [5:4] = 0b10|" in part(7) and "binary" in part(7), True)
+    t.check("h again: decimal", "    SR  0x20200004  = 32  Status register|        MODE [5:4] = 2|" in part(8) and "decimal" in part(8), True)
+    t.check("p: MPU pinned to the top", part(9).startswith("RAM_TEST \u00b7 6 peripherals|\u25b8 \u2022 MPU  0xe000ed90  Memory Protection Unit (the core's; RNR chooses the region RBAR and the rest show)|\u25be GPIOA"), True)
+    t.check("NVIC's priorities named from the SVD's interrupts, 3 bits each (its address hidden as run() hides R0's)", "    IPR0  #  = 0x00000000  Interrupt Priority Register: each line's priority (0 the most urgent)|        GPIOA_IRQ [31:29] = 0x0" in part(10), True)
+
+
+def test_the_core_without_an_svd(t):
+    # Milestone 18: a Cortex-M board that names no SVD still has its core's
+    # peripherals (NVIC, SCB, SysTick, MPU at the architecture's addresses),
+    # and the Registers scope has xPSR, CONTROL and PRIMASK put into words.
+    gdb, fw = arm(t)
+    board(t, "mps2-an385", gdb)
+    fw(1, "cortex-m3", "boards/cm.ld")
+    got = run(t, "cm.c", "key:F5;debugwait:stopped;command:Show the peripherals;frame;periphdump;key:Down;key:Down;key:Return;debugwait:answers;frame;periphdump;"
+              "debugpanel;debugpick:vars:1;debugwait:answers;debugrows:Variables:60;key:shift+F5;debugwait:idle")
+    parts = got.split(" ;; ")
+    part = lambda i: parts[i] if len(parts) > i else ""
+    t.check("the core's peripherals, with no SVD", part(0),
+            "Cortex-M core (no SVD: board.svd names the chip's) \u00b7 4 peripherals|\u25b8 NVIC  0xe000e100  Nested Vectored Interrupt Controller: each line's enable, pending, active and priority|\u25b8 SCB  0xe000ed00  System Control Block (the core's)|\u25b8 SysTick  0xe000e010  System Timer (the core's)|\u25b8 MPU  0xe000ed90  Memory Protection Unit (the core's; RNR chooses the region RBAR and the rest show)")
+    t.check("SCB opened: CPUID read and named", "    CPUID  0xe000ed00  = 0x410fc231  CPUID Base Register|        IMPLEMENTER [31:24] = 0x41|" in part(1), True)
+    t.check("SCB's CFSR read (no fault: 0)", "    CFSR  0xe000ed28  = 0x00000000" in part(1), True)
+    rows = part(2)
+    t.check("xPSR in words: thread mode", re.search(r"xpsr *= *0x[0-9a-f]{8}  [nN][zZ][cC][vV][qQ] T \u00b7 Thread mode", rows) is not None, True)
+    t.check("CONTROL in words", re.search(r"control *= *0x0+  privileged, MSP", rows) is not None, True)
+    t.check("PRIMASK in words", re.search(r"primask *= *0x0+  interrupts on", rows) is not None, True)

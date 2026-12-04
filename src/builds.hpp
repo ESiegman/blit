@@ -100,6 +100,7 @@ public:
         virtual void firmware_monitor(const BuildTask& t) = 0;
         virtual void hold_board(const BuildTask& t, u64 doc) = 0;  // (the serial tabs on its board's port let go of while it runs)
         virtual void firmware_ended(u64 doc) = 0;
+        virtual void run_failed(u64) {}  // (the Run button's run failed, not stopped: its output to its first problem)
         virtual void sim_ended(u64 doc, const std::string& dir, const std::string& cmd, i64 started_at) = 0;
         // A task's run that went well: benchmark results it wrote (to a file
         // its command names, else as its output) kept beside the project.
@@ -140,6 +141,7 @@ public:
     const BuildTask* board_config_on(const SerialPortId& port);
     std::string build_chosen() const;
     void build_choose(const std::string& key);
+    bool run_config_choose(const std::string& name);  // (the run configuration of that name chosen: false, none)
     void build_environment_apply();
     const RunEnvironment* run_environment() const;
     i64 run_config_pid();

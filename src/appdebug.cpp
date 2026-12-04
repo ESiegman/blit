@@ -139,6 +139,8 @@ struct App::DebugUi final : Debugger::Host {
     }
     std::string python_named(const std::string& python, const std::string& root) override { return App::python_named(python, root); }
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }
+    void board_stopped(bool stopped) override { app.rtos_stopped(stopped); }
+    bool run_config_choose(const std::string& name) override { return app.run_config_choose(name); }
 };
 
 void App::debug_create() { debugui_ = std::make_shared<DebugUi>(*this); }
@@ -348,8 +350,23 @@ void App::debug_fault_fill(bool fresh) { debugui_->dbg.debug_fault_fill(fresh); 
 void App::debug_fault_relayout() { debugui_->dbg.debug_fault_relayout(); }
 bool App::debug_fault_key(const SDL_KeyboardEvent& k) { return debugui_->dbg.debug_fault_key(k); }
 void App::debug_periph_open() { debugui_->dbg.debug_periph_open(); }
-bool App::debug_periph_key(const SDL_KeyboardEvent& k) { return debugui_->dbg.debug_periph_key(k); }
+bool App::debug_periph_key(const SDL_KeyboardEvent& k) {
+    if (!debugui_->dbg.debug_periph_key(k)) return false;
+    term_drop_text_ = true;  // (a key's text, h, r, p or /, is not typed after it)
+    return true;
+}
 std::string App::debug_periph_dump() { return debugui_->dbg.debug_periph_dump(); }
+bool App::debug_board_stopped() { return debugui_ && debugui_->dbg.debug_board_stopped(); }
+void App::debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then) { debugui_->dbg.debug_read_bytes(addr, len, std::move(then)); }
+void App::debug_repl(const std::string& line, std::function<void(bool, std::string)> then) { debugui_->dbg.debug_repl(line, std::move(then)); }
+void App::debug_live_open() { debugui_->dbg.debug_live_open(); }
+void App::debug_live_add() { debugui_->dbg.debug_live_add(); }
+bool App::debug_live_key(const SDL_KeyboardEvent& k) {
+    if (!debugui_->dbg.debug_live_key(k)) return false;
+    term_drop_text_ = true;
+    return true;
+}
+std::string App::debug_live_dump() { return debugui_->dbg.debug_live_dump(); }
 bool App::debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then) { return debugui_->dbg.debug_periph_hover(periph, reg, std::move(then)); }
 void App::debug_fault_goto(u64 addr) { debugui_->dbg.debug_fault_goto(addr); }
 std::string App::debug_fault_dump(bool report) { return debugui_->dbg.debug_fault_dump(report); }
@@ -379,6 +396,9 @@ void App::debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 byte) 
 void App::debug_memory_page(int by) { debugui_->dbg.debug_memory_page(by); }
 void App::debug_memory_ask(i64 line, i32 byte) { debugui_->dbg.debug_memory_ask(line, byte); }
 void App::debug_memory_write() { debugui_->dbg.debug_memory_write(); }
+void App::debug_memory_units() { debugui_->dbg.debug_memory_units(); }
+void App::debug_memory_save() { debugui_->dbg.debug_memory_save(); }
+void App::debug_disasm_at() { debugui_->dbg.debug_disasm_at(); }
 void App::debug_end() { debugui_->dbg.debug_end(); }
 void App::debug_park() { debugui_->dbg.debug_park(); }
 void App::debug_switch(size_t i) { debugui_->dbg.debug_switch(i); }

@@ -31,6 +31,7 @@
 namespace blit {
 
 class Term;
+class StreamPlot;  // (streamplot.hpp)
 
 // What Return sends: CR (a terminal's own), LF, or both.
 enum class SerialReturn : u8 { kCR, kLF, kCRLF };
@@ -81,6 +82,9 @@ public:
     // done), each with its level for notify; taken once.
     std::vector<std::pair<std::string, int>> take_news();
     void set_scan(std::unique_ptr<StreamScan> scan);
+    // The numbers in its lines plotted, from now (null: no longer); and the plot.
+    void set_plot(std::shared_ptr<StreamPlot> plot);
+    std::shared_ptr<StreamPlot> plot();
     void clear();  // what is kept and shown goes (Cmd+K), but a gap still open
 
     // ---- the reader's thread
@@ -198,6 +202,7 @@ private:
     // after which byte of it (the reader's).
     std::mutex scan_mu_;
     std::unique_ptr<StreamScan> scan_;
+    std::shared_ptr<StreamPlot> plot_;
     std::string scan_line_;
     std::vector<std::string> scan_add_;
     std::vector<std::pair<size_t, std::string>> notes_;
