@@ -39,6 +39,7 @@ struct App::Tables final : TableTabs::Host {
         });
     }
     void go_to(const std::string& path, u32 line, u32 col) override { app.go_to_place(path, line, col); }
+    bool source_of(u64 doc, const std::string& cell) override { return app.report_cell_source(doc, cell); }
     void compute_compare(u64 doc, const std::string& path, std::shared_ptr<const ComputeModel> m) override { app.compute_compare(doc, path, std::move(m)); }
     void retitle(u64 doc, const std::string& title) override {
         if (Doc* d = app.find_doc(doc)) d->title = title;
@@ -102,6 +103,15 @@ bool App::table_open(const std::string& full, Pane* in, size_t in_at, std::strin
     pick_theme();
     dirty_ = true;
     return true;
+}
+
+void App::table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks) {
+    Doc* d = find_doc(doc);
+    if (!d || !d->table || !tables_) return;
+    std::vector<TableTabs::CellInk> list;
+    list.reserve(inks.size());
+    for (const auto& [row, col, ink] : inks) list.push_back({row, static_cast<u32>(col), static_cast<u32>(ink)});
+    tables_->tabs.cell_inks(*d->table, list);
 }
 
 // The table in front as its text, or the CSV or TSV file in front as a table.
