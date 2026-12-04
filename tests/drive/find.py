@@ -307,7 +307,8 @@ def test_search_everywhere(t):
         run(t, "key:cmd+K;text:wid;findwait;frame;finddump"),
         "everywhere [wid] 6 : Commands: >Make the split wider Compare with disk Settings: editor.tab_width=4 editor.indent_width=0 panel.width=32 window.width=1100",
     )
-    t.check("a setting, with its value", run(t, "key:cmd+K;text:line num;finddump"), "everywhere [line num] 1 : Settings: >editor.line_numbers=true")
+    # ("line_num": "line num" also finds "Plot the numbers in the tab's lines" by its words' starts.)
+    t.check("a setting, with its value", run(t, "key:cmd+K;text:line_num;finddump"), "everywhere [line_num] 1 : Settings: >editor.line_numbers=true")
     t.check(
         "commands and settings by the starts of their words, not any letters in order",
         run(t, "key:cmd+K;text:tot;finddump"),
@@ -321,7 +322,7 @@ def test_search_everywhere(t):
     )
     t.check("Enter opens a file (the files waited for)", run(t, "key:cmd+K;text:help;key:Return;dump"), ">[README.md helper.hpp*]")
     t.check("runs a command (Go to file)", run(t, "key:cmd+K;text:gofile;key:Return;finddump"), "names [] 1 of 6 : Open: >README.md")
-    t.check("and a setting is added to init.lua, its value selected", run(t, "key:cmd+K;text:line num;key:Return;text:false;vimdump"), "NORMAL |  | 4:37 | blit.opt.editor.line_numbers = false")
+    t.check("and a setting is added to init.lua, its value selected", run(t, "key:cmd+K;text:line_num;key:Return;text:false;vimdump"), "NORMAL |  | 4:37 | blit.opt.editor.line_numbers = false")
     tmpl = t.write("tmpl.lua", INIT + '-- blit.opt.editor.tab_width = 4   -- columns\nblit.opt.editor.modal = false -- "x"\n')
     t.check("the template's line of it, a comment, made a setting", run(t, "key:cmd+K;text:tab width;key:Return;text:8;vimdump", init=tmpl), "NORMAL |  | 3:30 | blit.opt.editor.tab_width = 8   -- columns")
     # (Not "modal": elsewhere than macOS, Move the lines down's Alt+Down has its letters.)
