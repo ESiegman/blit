@@ -12,6 +12,11 @@ import os
 import re
 import subprocess
 
+# The make task that writes compile_commands.json (compiledb, else Bear), on a make folder's row.
+MAKE_DB = ("compile_commands.json: if command -v compiledb >/dev/null 2>&1; then compiledb -n make; "
+           "elif command -v bear >/dev/null 2>&1; then bear -- make -B; "
+           "else echo 'blit: neither compiledb nor bear is installed: either writes compile_commands.json from make' >&2; exit 127; fi")
+
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
 
@@ -76,12 +81,12 @@ def test_the_folders_tasks(t):
     t.check(
         "a task's row: its kind, then its command",
         run(t, P, "buildpanel;builddump:rows"),
-        "Flash: flash · printf 'flashing %s\\n' 'the board' | Sim: simulation · printf 'simulating\\n' | Here: env 'WHO=a b' pwd | hello: ~/proj/build/hello | make: make | make all: make all",
+        "Flash: flash · printf 'flashing %s\\n' 'the board' | Sim: simulation · printf 'simulating\\n' | Here: env 'WHO=a b' pwd | hello: ~/proj/build/hello | make: make | make all: make all | " + MAKE_DB,
     )
     t.check(
         "and how its last run went, after its kind",
         run(t, P, "buildpanel;buildrun:Flash;buildwait;builddump:rows"),
-        "Flash: flash · done | Sim: simulation · printf 'simulating\\n' | Here: env 'WHO=a b' pwd | hello: ~/proj/build/hello | make: make | make all: make all",
+        "Flash: flash · done | Sim: simulation · printf 'simulating\\n' | Here: env 'WHO=a b' pwd | hello: ~/proj/build/hello | make: make | make all: make all | " + MAKE_DB,
     )
     t.check("its arguments, each one word", run(t, P, "buildrun:Flash;buildwait;builddump:text"), "|flashing the board|[done in T]")
     t.check("in its folder", run(t, P, "buildrun:Here;buildwait;builddump:text"), "|~/proj/build|[done in T]")
@@ -178,12 +183,12 @@ def test_long_tasks(t):
     t.check(
         "and on its row (over an hour: hours too)",
         run(t, L, "buildpanel;buildrun:Sim;buildolder:3725;builddump:rows"),
-        "Sim: simulation · running… 1:02:05 | Talk: printf 'src/a.c:1:5: error: boom\\n'; sleep 30 | Quick: printf 'quick\\n' | make: make | make all: make all",
+        "Sim: simulation · running… 1:02:05 | Talk: printf 'src/a.c:1:5: error: boom\\n'; sleep 30 | Quick: printf 'quick\\n' | make: make | make all: make all | " + MAKE_DB,
     )
     t.check(
         "its row with its time while another run is the last",
         run(t, L, "buildpanel;buildrun:Sim;buildolder:65;buildrun:make;buildwait;builddump:rows"),
-        "Sim: simulation · running… 1:05 | Talk: printf 'src/a.c:1:5: error: boom\\n'; sleep 30 | Quick: printf 'quick\\n' | make: done | make all: make all",
+        "Sim: simulation · running… 1:05 | Talk: printf 'src/a.c:1:5: error: boom\\n'; sleep 30 | Quick: printf 'quick\\n' | make: done | make all: make all | " + MAKE_DB,
     )
     got = run(t, L, "buildrun:Sim;frame;tickdump")
     if re.fullmatch(r"[0-9]+", got) and int(got) <= 1001:
@@ -213,7 +218,7 @@ def test_stop(t):
     t.check(
         "its row says so",
         run(t, L, "buildpanel;" + talked + ";builddump:rows"),
-        "Sim: simulation · printf 'simulating\\n'; sleep 30 | Talk: stopped | Quick: printf 'quick\\n' | make: make | make all: make all",
+        "Sim: simulation · printf 'simulating\\n'; sleep 30 | Talk: stopped | Quick: printf 'quick\\n' | make: make | make all: make all | " + MAKE_DB,
     )
     t.check(
         "a long task stopped within 10 s: not asked, its tab kept",

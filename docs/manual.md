@@ -3228,8 +3228,8 @@ table.
 
 **What each instruction cost.** perf records where in its function each
 sample was (`symoff`), and xctrace where in its image; **I** in a
-profile's tab (or "Show the profiled function's instructions with their
-costs") disassembles the function chosen in its list from its program
+profile's tab (or "Show the profiled function's instructions by cost")
+disassembles the function chosen in its list from its program
 (`nm` finds it, `objdump -d -l` disassembles it, with its source lines)
 and opens it with each instruction's share of the function's own time
 before it. A program built since the recording disassembles as it is now,
