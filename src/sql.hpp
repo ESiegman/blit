@@ -35,6 +35,10 @@ public:
     std::string kind() const override { return what_; }
 
     void add(const std::vector<std::string>& cells);  // (a row)
+    // (a cell's kind, for done's types, where the rows come from elsewhere: 1 a whole number, 2 another number, 4 text)
+    void saw(size_t col, u8 kind) {
+        if (col < seen_.size()) seen_[col] |= kind;
+    }
     void done();                                      // (the columns' types, from the values' kinds seen)
 
 private:

@@ -246,6 +246,11 @@ void cmake(Look& c) {
 
 // ---------------------------------------------------------------- make and friends
 
+const char* const kMakeDatabase =
+    "if command -v compiledb >/dev/null 2>&1; then compiledb -n make; "
+    "elif command -v bear >/dev/null 2>&1; then bear -- make -B; "
+    "else echo 'blit: neither compiledb nor bear is installed: either writes compile_commands.json from make' >&2; exit 127; fi";
+
 void make(Look& c) {
     const char* file = c.file("GNUmakefile") ? "GNUmakefile" : c.file("Makefile") ? "Makefile" : c.file("makefile") ? "makefile" : nullptr;
     if (!file) return;
@@ -271,6 +276,10 @@ void make(Look& c) {
         }
     });
     for (const std::string& t : targets) c.add("make " + t, "make " + t);
+    // A compilation database for clangd, which a Makefile does not write:
+    // compiledb from make's dry run (nothing is built), else Bear watching a
+    // build of everything (-B); neither installed, said so.
+    c.add("compile_commands.json", kMakeDatabase);
 }
 
 void autotools(Look& c) {
@@ -416,6 +425,37 @@ std::vector<std::string> cmake_preset_names(const std::string& root) {
 std::string cmake_preset_dir(const std::string& root, std::string_view preset) {
     const PresetFiles f(root);
     return preset_dir(f.configures, preset);
+}
+
+namespace {
+// A configure preset's toolchain file (toolchainFile, or the cache's
+// CMAKE_TOOLCHAIN_FILE), through what it inherits, as written.
+std::string preset_toolchain(const PresetLists& lists, std::string_view name, int depth = 0) {
+    if (depth > 8) return {};
+    for (const json::Value& presets : lists)
+        for (json::Value p : presets) {
+            if (p["name"].str() != name) continue;
+            if (!p["toolchainFile"].str().empty()) return std::string(p["toolchainFile"].str());
+            const json::Value cache = p["cacheVariables"]["CMAKE_TOOLCHAIN_FILE"];
+            if (!cache.str().empty()) return std::string(cache.str());
+            if (!cache["value"].str().empty()) return std::string(cache["value"].str());
+            const json::Value up = p["inherits"];
+            if (up.is_string()) return preset_toolchain(lists, up.str(), depth + 1);
+            for (json::Value u : up)
+                if (std::string t = preset_toolchain(lists, u.str(), depth + 1); !t.empty()) return t;
+            return {};
+        }
+    return {};
+}
+}  // namespace
+
+std::string cmake_preset_toolchain(const std::string& root, std::string_view preset) {
+    const PresetFiles f(root);
+    std::string t = preset_toolchain(f.configures, preset);
+    for (const std::string_view macro : {"${sourceDir}"})
+        for (size_t at; (at = t.find(macro)) != std::string::npos;) t.replace(at, macro.size(), root);
+    if (!t.empty() && !t.starts_with('/') && !t.starts_with('$') && t.find("://") == std::string::npos) t = root + "/" + t;  // (relative: to the source folder)
+    return t;
 }
 
 std::vector<BuildTask> read_tasks(const std::string& root, std::string* problem) {
@@ -589,6 +629,8 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
             if (d["after"].is_string()) t.debug.after.emplace_back(d["after"].str());
             for (const json::Value a : d["after"]) t.debug.after.emplace_back(a.str());
             t.debug.console = std::string(d["console"].str());
+            if (d["chain"].is_string()) t.debug.chain.emplace_back(d["chain"].str());
+            for (const json::Value a : d["chain"]) t.debug.chain.emplace_back(a.str());
             if (!t.debug.request.empty() && t.debug.request != "launch" && t.debug.request != "attach")
                 *problem = std::string(kRunConfigs) + ": " + t.name + "'s debug.request is \"launch\" or \"attach\"";
             if (!t.debug.console.empty() && t.debug.console != "terminal" && t.debug.console != "debug")
@@ -608,6 +650,10 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
         out.push_back(std::move(t));
     }
     if (!out.empty()) out.front().def = true;
+    for (const BuildTask& t : out)
+        for (const std::string& n : t.debug.chain)
+            if (n == t.name || std::ranges::none_of(out, [&](const BuildTask& o) { return o.name == n; }))
+                *problem = std::string(kRunConfigs) + ": " + t.name + "'s debug.chain names " + (n == t.name ? "itself" : "\"" + n + "\", which is no configuration");
     if (environments) {
         environments->list.clear();
         const json::Value envs = doc.root()["environments"];
@@ -623,7 +669,7 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
                 if (v.key() == "capture") r.capture = std::string(v.str());
                 else r.env.push_back(std::string(v.key()) + "=" + (v.is_string() ? std::string(v.str()) : v.exists() ? std::to_string(v.integer()) : std::string()));
             }
-            if (!r.capture.empty() && r.capture != "metal") *problem = std::string(kRunConfigs) + ": the environment " + r.name + "'s capture is \"metal\"";
+            if (!r.capture.empty() && r.capture != "metal" && r.capture != "rocm") *problem = std::string(kRunConfigs) + ": the environment " + r.name + "'s capture is \"metal\" or \"rocm\"";
             if (r.capture == "metal") r.env.emplace_back("MTL_CAPTURE_ENABLED=1");  // (Metal lets gpucapture take a frame of a program run with it)
             environments->list.push_back(std::move(r));
         }
@@ -646,6 +692,45 @@ void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string
     const std::string program = t.program.starts_with("-m ") ? "python3 -m " + sh_quote(t.program.substr(3))  // (a Python module's)
                                                               : sh_quote(split_remote(t.program, &h, &program_there) ? program_there : t.program);
     t.cmd = cmd + program + (t.args.empty() ? "" : " " + t.args);
+    // ROCm's preset: the run with rocr-debug-agent (ROCr loads the tools
+    // HSA_TOOLS_LIB names), which writes the waves of a GPU fault to its
+    // --output, a file of the configuration's in .blit/gpu-dumps (taken away
+    // first; the program's pid beside it, .pid, for "Dump the GPU's waves").
+    // The library is looked for where the run is, under ROCm's folders, and
+    // added to any already named. Only for Run: not under a
+    // debugger, which rocr-debug-agent would be in the way of.
+    if (e && e->capture == "rocm") {
+        std::string there = root;
+        split_remote(root, &h, &there);
+        std::string name;
+        for (const char c : t.name) name += std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.' ? c : '-';
+        const std::string file = (there.empty() ? std::string(".") : there) + "/" + kGpuDumps + "/" + (name.empty() ? std::string("run") : name) + ".txt";
+        static constexpr const char* kScript =
+            "f=$1; shift; found=; "
+            "for d in \"${ROCM_PATH:-/opt/rocm}/lib\" /opt/rocm*/lib /opt/rocm/core-*/lib; do "
+            "if [ -e \"$d/librocm-debug-agent.so.2\" ]; then found=$d/librocm-debug-agent.so.2; break; fi; done; "
+            "if [ -n \"$found\" ]; then HSA_TOOLS_LIB=\"${HSA_TOOLS_LIB:+$HSA_TOOLS_LIB }$found\"; export HSA_TOOLS_LIB; "
+            "else echo \"blit: no librocm-debug-agent.so.2 under ${ROCM_PATH:-/opt/rocm}: run without rocr-debug-agent\" >&2; fi; "
+            "ROCM_DEBUG_AGENT_OPTIONS=\"--output=$f\"; export ROCM_DEBUG_AGENT_OPTIONS; "
+            "mkdir -p \"${f%/*}\" && rm -f \"$f\"; echo $$ > \"${f%.*}.pid\"; exec \"$@\"";
+        // (The configuration's variables and the environment's before it, so
+        // that their ROCM_PATH, or an HSA_TOOLS_LIB of their own, are its.)
+        t.cmd = cmd + "sh -c " + sh_quote(kScript) + " " + kGpuDumpWord + " " + sh_quote(file) + " " + program + (t.args.empty() ? "" : " " + t.args);
+    }
+}
+
+std::string gpu_dump_of(std::string_view cmd) {
+    const std::vector<std::string> words = sh_words(cmd);
+    for (size_t i = 0; i < words.size(); ++i) {
+        if (words[i] == kGpuDumpWord && i + 1 < words.size()) return words[i + 1];
+        // (Or one's own: ROCM_DEBUG_AGENT_OPTIONS's --output=FILE, from where it runs.)
+        if (words[i].starts_with("ROCM_DEBUG_AGENT_OPTIONS=")) {
+            const std::vector<std::string> opts = sh_words(std::string_view(words[i]).substr(25));
+            for (const std::string& o : opts)
+                if (o.starts_with("--output=")) return o.substr(9);
+        }
+    }
+    return {};
 }
 
 std::vector<BuildTask> detect_builds(const std::string& root, const std::vector<FsEntry>& files, const std::vector<std::string>& hidden) {

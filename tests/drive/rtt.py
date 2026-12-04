@@ -414,6 +414,36 @@ def test_openocd_without_rtt(t):
         s.end()
 
 
+def test_swo(t):
+    # SWO through OpenOCD: its TPIU set to serve the trace on a port, the
+    # ITM's ports and the DWT's exception trace and PC sampling on; the
+    # stimulus ports' text in the SWO tab, and what the DWT said counted.
+    s = Suite(t)
+    try:
+        firmware(s)
+        board(s, STLINK + ', "debug": "openocd", "rtt": { "port": %d }, "swo": { "cpu_hz": 16000000, "port": %d }' % (BASE + 10, BASE + 20))
+        got = s.run("command:Open the board's RTT;rttwait:SWO: open;rttwait:SWO: open swo port %d of fw kept 23;swodump" % (BASE + 20), path=s.path, lines=9)
+        t.check(
+            "the stimulus ports' text kept; the exceptions and the PC samples counted",
+            got,
+            "SWO trace: 5 PC samples (1 asleep), 1 exceptions seen, 0 overflows ~  ~ Exceptions ~   SysTick                 3 entries, 150 ticks inside (50 each) ~  ~ Where the time goes (PC samples) ~    60.0%         3  0x08000100 ~    20.0%         1  (asleep) ~    20.0%         1  0x08000200",
+        )
+        words = [w for w in s.logged("^openocd").split(" -c ") if "tpiu" in w or "itm" in w or w.startswith("mmw ") or w.startswith("mww ") or w.startswith("init")]
+        t.check(
+            "what OpenOCD was told, after init: the TPIU at the pin's speed from the core's clock, the ITM's ports, the DWT's traces",
+            words,
+            ["init", "[lindex [tpiu names] 0] configure -protocol uart -output :%d -traceclk 16000000 -pin-freq 2000000 -formatter off" % (BASE + 20), "[lindex [tpiu names] 0] enable",
+             "itm ports on", "mmw 0xE000EDFC 0x01000000 0", "mww 0xE0000FB0 0xC5ACCE55", "mww 0xE0000E80 0x0001000F", "mww 0xE0001000 0x0001161F"],
+        )
+        # (The PC samples by the ELF's functions: three in main.)
+        syms = subprocess.run([s.nm, s.p + "/fw.elf"], capture_output=True, text=True).stdout
+        main = [l.split()[0] for l in syms.splitlines() if l.split()[-1:] == ["main"]][0]
+        got = s.run("command:Open the board's RTT;rttwait:SWO: open;rttwait:of fw kept 23;command:Show the SWO trace's exceptions and PC samples;frame;fwdump", path=s.path, env={"FAKE_SWO_PC": "0x" + main})
+        t.check("Show the SWO trace: its tab, the PC samples by function", [l for l in got.split("|") if "main" in l], ["   60.0%         3  main"])
+    finally:
+        s.end()
+
+
 def test_crash_on_a_channel(t):
     # A crash in what a channel sends: decoded with the board's ELF, a problem
     # (once all it sends is kept: its three lines and the dump).

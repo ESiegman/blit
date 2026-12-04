@@ -511,6 +511,19 @@ def test_plans(t):
         t.check("plans.md at %s: a picture for each, the mistake's code under it" % size, "%d,%d" % (count(lines, r"^picture: diagram:"), count(lines, r"mermaid: line 4: no task nowhere")), "6,1")
 
 
+def test_dot(t):
+    # Graphviz's DOT (.dot, .gv): its preview the flowchart it says, its
+    # nodes, edges (a label on one) and a cluster as a subgraph; not a
+    # graph, said so.
+    setup(t)
+    g = t.write("deps.dot", 'digraph "app" {\n  rankdir=LR;\n  node [shape=box];\n  // CMake --graphviz\n  "app" -> "core" [label="links"];\n  "app" -> "SDL3";\n  subgraph cluster_t { label="third"; "SDL3"; }\n}\n')
+    layout = dump(t, "1600x1100", g)
+    got = "%d laid, nodes %s, %d edges, %d label, %d cluster" % (laid(layout), " ".join(sorted(l.split()[1] for l in layout if l.startswith("node "))), count(layout, r"^edge "), count(layout, r"^label "), count(layout, r"^cluster "))
+    t.check("a DOT graph drawn as a flowchart", got, "1 laid, nodes n0 n1 n2, 2 edges, 1 label, 1 cluster")
+    bad = t.write("bad.gv", "hello\n")
+    t.check("not a graph: why", "said" if any("not a DOT graph" in l for l in run(t, "1600x1100", bad)) else run(t, "1600x1100", bad), "said")
+
+
 def test_today(t):
     # A Gantt chart that marks today is laid out again when the day changes
     # (and not before: its marker is at the day's midnight), at that day; one
@@ -586,7 +599,7 @@ def test_preview_beside(t):
     text = "Copyright 1986-2025 Xilinx, Inc. All Rights Reserved.\n# Utilization\n| Site Type | Used |\n"
     log = t.write("synth.log", text)
     out = [l for l in once(t, "1600x1100", "frame;keyof:Preview beside the file;frame;dump", log) if not l.startswith("[")]
-    t.check("Cmd+Shift+V on a file that is not Markdown: refused", "".join(l + " " for l in out), "blit: No preview: synth.log is not Markdown, a notebook or an SVG >[synth.log*] ")
+    t.check("Cmd+Shift+V on a file that is not Markdown: refused", "".join(l + " " for l in out), "blit: No preview: synth.log is not Markdown, another markup, a notebook or an SVG >[synth.log*] ")
     rpt = t.write("synth.rpt", text)
     out = [l for l in once(t, "1600x1100", "frame;keyof:Preview beside the file;frame;dump", rpt) if not l.startswith("[")]
     t.check("on a report: its tables, not Markdown", "".join(l + " " for l in out), "blit: No tables in this report >[synth.rpt*] ")

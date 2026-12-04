@@ -6,6 +6,7 @@
 #include <cctype>
 #include <map>
 #include <memory>
+#include <ranges>
 
 namespace blit {
 
@@ -94,6 +95,8 @@ std::vector<SvdField> fields_of(const X* fields) {
         SvdField out_f;
         out_f.name = get("name");
         out_f.description = squash(get("description"));
+        out_f.access = squash(get("access"));
+        out_f.modified = squash(get("modifiedWriteValues"));
         if (const std::string r = get("bitRange"); !r.empty()) {  // ([msb:lsb])
             const size_t colon = r.find(':');
             const u32 msb = static_cast<u32>(num(r.substr(1, colon - 1))), lsb = static_cast<u32>(num(r.substr(colon + 1, r.size() - colon - 2)));
@@ -150,6 +153,8 @@ void registers_of(const X& regs, u64 base, const std::string& prefix, Defaults d
         one.size = rd.size;
         one.access = rd.access;
         one.read_clears = !get("readAction").empty();
+        one.modified = squash(get("modifiedWriteValues"));
+        one.reset = num(get("resetValue"));
         const X* fields = r.kid("fields");
         if (!fields && like) fields = like->kid("fields");
         one.fields = fields_of(fields);
@@ -196,6 +201,11 @@ bool svd_read(std::string_view xml, Svd* out, std::string* why) {
     const X* ps = dev->kid("peripherals");
     if (!ps) return *why = "it names no peripherals", false;
     const Defaults dd = defaults_of(*dev, {});
+    if (const X* cpu = dev->kid("cpu")) {
+        out->cpu = squash(cpu->get("name"));
+        out->nvic_bits = static_cast<u32>(num(cpu->get("nvicPrioBits")));
+    }
+    std::map<u32, SvdInterrupt> irqs;
     std::map<std::string, const X*> by_name;
     for (const auto& p : ps->kids)
         if (p->name == "peripheral") by_name[p->get("name")] = p.get();
@@ -212,8 +222,14 @@ bool svd_read(std::string_view xml, Svd* out, std::string* why) {
         const X* regs = p.kid("registers");
         if (!regs && like) regs = like->kid("registers");
         if (regs) registers_of(*regs, one.base, "", pd, &one.registers);
+        for (const auto& k : p.kids)  // (its interrupts: a derived one names its own)
+            if (k->name == "interrupt" && !k->get("value").empty()) {
+                const u32 n = static_cast<u32>(num(k->get("value")));
+                if (!irqs.contains(n)) irqs[n] = {squash(k->get("name")), squash(k->get("description")), n};
+            }
         out->peripherals.push_back(std::move(one));
     }
+    for (auto& [n, i] : irqs) out->interrupts.push_back(std::move(i));
     return true;
 }
 
@@ -223,6 +239,31 @@ std::string svd_value_name(const SvdField& f, u64 value) {
     for (const SvdValue& v : f.values)
         if (v.value == value) return v.name;
     return {};
+}
+
+const SvdInterrupt* Svd::interrupt(u32 n) const {
+    const auto it = std::ranges::lower_bound(interrupts, n, {}, &SvdInterrupt::value);
+    return it != interrupts.end() && it->value == n ? &*it : nullptr;
+}
+
+bool svd_writable(const SvdRegister& r, const SvdField* f, std::string* why) {
+    const std::string& access = f && !f->access.empty() ? f->access : r.access;
+    if (access == "read-only") return *why = (f ? f->name : r.name) + " is read only", false;
+    if (f && (r.access == "write-only" || r.access == "writeOnce")) return *why = r.name + " cannot be read, so not a field of it alone: F2 on the register writes it whole", false;
+    return true;
+}
+
+u64 svd_field_write(const SvdRegister& r, const SvdField& f, u64 now, u64 value) {
+    u64 out = (now & ~f.mask()) | ((value << f.lsb) & f.mask());
+    for (const SvdField& o : r.fields) {
+        if (&o == &f) continue;
+        const std::string& m = o.modified.empty() ? r.modified : o.modified;
+        if (m.starts_with("oneTo")) out &= ~o.mask();  // (a 1 written would clear, set or toggle it: 0 leaves it)
+        else if (m.starts_with("zeroTo")) out |= o.mask();  // (and the other way round)
+        const std::string& acc = o.access.empty() ? r.access : o.access;
+        if (acc == "read-only") out &= ~o.mask();  // (ignored by the chip: written as 0, as CMSIS's headers do)
+    }
+    return (out & ~r.key_mask) | r.key;
 }
 
 }  // namespace blit

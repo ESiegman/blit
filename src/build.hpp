@@ -52,6 +52,13 @@ struct Board {
     std::vector<int> rtt_channels;
     std::string rtt_address, rtt_defmt;  // (defmt: "", "on", "off")
     std::string semihosting_defmt;       // semihosting's output is defmt's frames (defmt-semihosting): "on"
+    // Its SWO trace (itm.hpp): "swo": { "cpu_hz" (the core's clock, which
+    // the TPIU divides: needed), "baud" (the pin's, 2000000), "port" (where
+    // OpenOCD serves it, else a free port), "pc_sampling", "exceptions"
+    // (true unless false) }.
+    bool swo = false, swo_pc = true, swo_exceptions = true;
+    u64 swo_cpu_hz = 0;
+    int swo_baud = 0, swo_port = 0;
     // What a project's own SDK says of it (buildsdk.cpp; never written in
     // run.json): the folders its tools are in, looked in after the PATH
     // (ESP-IDF's Python environment, where its esptool is), and that the
@@ -60,6 +67,10 @@ struct Board {
     // reset), done before picotool runs.
     std::vector<std::string> tool_dirs;
     bool touch = false;
+    // Its device actions (boardactions.hpp): "actions": { "irreversible":
+    // true } lets those that cannot be undone (read-out protection level 2,
+    // an eFuse burnt) be asked for; without it they are refused.
+    bool irreversible = false;
 };
 
 struct BuildTask {
@@ -87,6 +98,10 @@ struct BuildTask {
     struct Debug {
         std::string adapter, request, arguments, console;
         std::vector<std::string> after;
+        // debug.chain: the run configurations whose sessions start after this
+        // one's, in order, each once the one before has first stopped (another
+        // core, another image): all in the Debug tab's Sessions.
+        std::vector<std::string> chain;
     } debug;
     // A task of .blit/tasks.json's: one that runs long (a simulation, a
     // synthesis: its own output tab, which other runs leave alone, asked
@@ -168,7 +183,9 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
 // validation, a HUD or a trace is a choice rather than a copy of each
 // configuration. A capture preset among them: "capture": "metal" (the
 // program run with MTL_CAPTURE_ENABLED=1, and "Capture a frame" takes one
-// with gpucapture, into .blit/captures).
+// with gpucapture, into .blit/captures), or "capture": "rocm" (Run runs
+// the program with ROCm's rocr-debug-agent, whose dump of a GPU fault is
+// opened after the run fails).
 struct RunEnvironment {
     std::string name, capture;
     std::vector<std::string> env;  // "NAME=value"
@@ -177,6 +194,12 @@ struct RunEnvironments {
     std::vector<RunEnvironment> list;  // (in the file's order)
 };
 inline constexpr const char* kCaptures = ".blit/captures";  // where captures go, from the folder
+inline constexpr const char* kGpuDumps = ".blit/gpu-dumps";  // where rocr-debug-agent's dumps go ("capture": "rocm")
+inline constexpr const char* kGpuDumpWord = "blit-gpu-dump";  // (the run's word before its dump's file)
+// The file a run's rocr-debug-agent writes its dump to, as its command
+// says ("capture": "rocm"'s, or ROCM_DEBUG_AGENT_OPTIONS's --output=FILE;
+// a whole path, or from where it ran); "" when none.
+std::string gpu_dump_of(std::string_view cmd);
 // A run configuration in an environment (null: none): its env, its own and
 // then the environment's, and what the Run button runs, as
 // read_run_configs makes it (`root`: the folder, for the captures' place).
@@ -189,6 +212,9 @@ std::string sh_word(std::string_view word);
 // "" if it cannot be).
 std::vector<std::string> cmake_preset_names(const std::string& root);
 std::string cmake_preset_dir(const std::string& root, std::string_view preset);
+// A configure preset's toolchain file, through what it inherits (its
+// ${sourceDir} filled in, a relative one made whole); "" if it has none.
+std::string cmake_preset_toolchain(const std::string& root, std::string_view preset);
 
 // The built-in systems' names, in the order they are looked for.
 const std::vector<std::string>& build_systems();

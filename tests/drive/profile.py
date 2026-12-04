@@ -106,6 +106,43 @@ def test_on_another_machine(t):
     )
 
 
+def test_attached(t):
+    # A program already running, attached to: recorded from then until Stop
+    # (perf record -p, xctrace record --attach), and left running.
+    setup(t, "spin")
+    p = subprocess.Popen([t.path("here/spin"), "100000"], stdout=subprocess.DEVNULL)
+    try:
+        got = run(t, "profpanel;profattach:%d;wait:3000;profstop;profwait;frame;profdump" % p.pid)
+        alive = p.poll() is None
+    finally:
+        p.kill()
+        p.wait()
+    t.check("attached: its time from then on, and it runs on", "%s | %s" % (got, "running" if alive else "ended"),
+            "1 profiles; spin by %s, 1 thread, over 10%%: inner@spin.c outer@spin.c; tab: zoom all | running" % t.prof)
+
+
+def test_a_recording_opened(t):
+    # perf's perf.data, Instruments' .trace, made outside blit: opened as a
+    # profile, read by the profiler that made it.
+    setup(t, "spin")
+    here = t.path("here")
+    if t.prof == "perf":
+        f = here + "/perf.data"
+        subprocess.run(["perf", "record", "-F", "999", "-g", "-o", f, here + "/spin", "20"], cwd=here, capture_output=True)
+    else:
+        f = here + "/spin.trace"
+        env = dict(os.environ)
+        if subprocess.run(["xcrun", "--find", "xctrace"], capture_output=True).returncode != 0:
+            env["DEVELOPER_DIR"] = "/Applications/Xcode.app/Contents/Developer"
+        subprocess.run(["xcrun", "xctrace", "record", "--template", "Time Profiler", "--no-prompt", "--output", f, "--launch", "--", here + "/spin", "20"],
+                       cwd=here, capture_output=True, env=env)
+    if not os.path.exists(f):
+        t.skip("%s recorded nothing here" % t.prof)
+    got = run(t, "profopen:%s;frame;profdump" % f)
+    t.check("a profiler's own recording opened", got,
+            "1 profiles; %s by %s, 1 thread, over 10%%: inner@spin.c outer@spin.c; tab: zoom all" % (os.path.basename(f), t.prof))
+
+
 def test_memory(t):
     # Memory: the pages a program touches first (Instruments' Virtual Memory
     # Trace; perf's page faults), each function by the bytes it first touched.

@@ -1,0 +1,2 @@
+  Id   Target Id                      Grid      Workgroup Fence   Kernel Function 
+* 1    AMDGPU Dispatch 1:1:1 (PKID 3) [256,1,1] [64,1,1]  B|As|Rs vadd(float*, float const*, int) 

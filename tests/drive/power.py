@@ -1,0 +1,94 @@
+"""A PPK2's power trace (src/appppk2.cpp): "Record the board's current
+with a PPK2..." runs blit's helper with a Python that has ppk2-api, and
+follows the VCD it writes in a wave tab, the current a plot. Here the
+helper's Python is this one, and ppk2-api a stand-in (tests/fake-ppk2/: no PPK2
+is needed, and ppk2-api is not installed); with neither, the helper's
+packages are offered for installing.
+"""
+
+import os
+import re
+import sys
+import time
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
+
+
+def setup(t, fake=True):
+    t.init(INIT)
+    t.env["HOME"] = t.path("home")
+    os.makedirs(t.path("home"), exist_ok=True)
+    os.makedirs(t.path("proj"), exist_ok=True)
+    t.env["FAKE_PPK2_LOG"] = t.path("ppk2.log")
+    if fake:
+        # (A Python that finds the stand-in first: blit's own PYTHONPATH, for its plots, is its children's.)
+        py = t.path("bin/python-ppk2")
+        t.write("bin/python-ppk2", '#!/bin/sh\nPYTHONPATH="%s${PYTHONPATH:+:$PYTHONPATH}" exec "%s" "$@"\n' % (os.path.join(t.here, "fake-ppk2"), sys.executable), mode=0o755)
+        t.env["BLIT_PPK2_PYTHON"] = py
+    else:
+        t.env.pop("BLIT_PPK2_PYTHON", None)
+
+
+def asked(t):
+    try:
+        with open(t.path("ppk2.log")) as f:
+            return f.read().split("\n")[:-1]
+    except OSError:
+        return []
+
+
+def test_recording(t):
+    setup(t)
+    b = t.blit(size="1600x1000")
+    try:
+        b("workdir:" + t.path("proj") + ";frame;command:Record the board's current with a PPK2…;findwait;key:Return")
+        time.sleep(1.5)
+        b("frame;wavewait;frame;wavewait")
+        dump = b("wavedump")
+        rows = [re.sub(r" = [^,]*", "", l).strip(">").strip() for l in dump[1:]]
+        t.check(
+            "the current a plot, its lowest and highest in each sample too; D0 to D7 as bits",
+            rows,
+            ["ppk2.current_uA, a plot 4 rows tall from 1000 to 5000", "ppk2.lowest_uA, a plot 4 rows tall from 1000 to 5000", "ppk2.highest_uA, a plot 4 rows tall from 1000 to 5000"]
+            + ["ppk2.D%d" % k for k in range(8)],
+        )
+        t.check("the tab follows it", re.sub(r"[0-9.]+ m?s$", "T", dump[0].split(", view ")[-1] if dump else ""), "0 us to T")
+        b("command:Stop recording the PPK2;settle")
+        for _ in range(50):
+            if "stop" in asked(t):
+                break
+            time.sleep(0.1)
+        time.sleep(0.3)
+        t.check("the PPK2 asked: an ampere meter at 3.3 V, measured, then stopped", asked(t), ["open /dev/fakeppk2", "modifiers", "ampere meter", "voltage 3300", "start", "stop"])
+    finally:
+        b.close()
+
+
+def test_source_meter(t):
+    setup(t)
+    b = t.blit(size="1600x1000")
+    try:
+        b("workdir:" + t.path("proj") + ";frame;command:Record the board's current with a PPK2…;findwait;key:ctrl+u;text:source 1800;key:Return")
+        time.sleep(0.5)
+        b("command:Stop recording the PPK2;settle")
+        for _ in range(50):
+            if "DUT power OFF" in asked(t):
+                break
+            time.sleep(0.1)
+        t.check("source 1800 typed: the PPK2 powers the board at 1.8 V, and stops powering it", asked(t), ["open /dev/fakeppk2", "modifiers", "source meter", "voltage 1800", "DUT power ON", "start", "stop", "DUT power OFF"])
+    finally:
+        b.close()
+
+
+def test_no_ppk2(t):
+    setup(t)
+    t.env["FAKE_PPK2_NONE"] = "1"
+    got = t.once("workdir:%s;frame;command:Record the board's current with a PPK2…;findwait;key:Return;frame;settle;frame;settle" % t.path("proj"))
+    t.check("none plugged in: said", [l for l in got if "PPK2 stopped" in l][-1:], ["blit: The PPK2 stopped: No PPK2 is plugged in"])
+
+
+def test_not_installed(t):
+    setup(t, fake=False)
+    got = t.once("workdir:%s;frame;command:Record the board's current with a PPK2…;findwait;key:Return;frame" % t.path("proj"))
+    t.check("its packages not installed: said, and offered", [l for l in got if "PPK2 helper" in l][-1:], ["blit: The PPK2 helper's Python packages are not installed (ppk2-api, pyserial: blit offers to install them)"])
+    t.check("the helper and its pins written", open(t.path("home/.local/share/blit/ppk2/requirements.txt")).read(), "ppk2-api==0.9.2\npyserial==3.5\n")

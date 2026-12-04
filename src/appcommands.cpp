@@ -76,7 +76,7 @@ std::string word_at(const Buffer& buf, u64 off) {
 
 // A tab with text of its own to search (not a terminal, a profile, a
 // preview, a picture, a PDF or waves).
-bool has_text(const Doc& d) { return !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table && !d.wave; }
+bool has_text(const Doc& d) { return !d.term && !d.prof && !d.trace && !d.md && !d.image && !d.pdf && !d.table && !d.wave; }
 
 }  // namespace
 
@@ -354,10 +354,18 @@ void App::commands_create() {
     own("Show the drivers and loads of the signal at the cursor", {}, [this] { hdl_drivers_here(); });
     own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
     own("Show the CI runs", {}, [this] { ci_runs(); });
+    own("Query this database in a buffer", {}, [this] { sql_buffer_open(); });
+    own("Show as a tree", {}, [this] { json_tree_open(); });
+    own("Show the system log", {}, [this] { log_open(); });
+    own("Show the containers", {}, [this] { containers_open(); });
+    own("Show the machine", {}, [this] { machine_choose(); });
+    own("Compare the bytes with another file\xE2\x80\xA6", {}, [this] { hexdiff_pick(true); });
+    own("Compare with another file\xE2\x80\xA6", {}, [this] { hexdiff_pick(false); });
     own("Search the documentation\xE2\x80\xA6", {}, [this] { docs_search(); });
     own("Search the document library\xE2\x80\xA6", {}, [this] { library_search(); });
     own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { pack_find(); });
     own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { devdocs_choose(); });
+    own("Search the docsets\xE2\x80\xA6", {}, [this] { docset_search(); });
     own("Choose the CMake configuration\xE2\x80\xA6", {}, [this] { cmake_choose(); });
     own("Git: Issues\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) issue_list();
@@ -400,6 +408,13 @@ void App::commands_create() {
     own("Show the CSV or TSV file as a table, or as text", {}, [this] { table_toggle(); });
     own("Compare with disk", {}, [this] { disk_compare(); });
     own("Show the assembly beside the file", {}, [this] { asm_open(); });
+    own("Show the file preprocessed beside it", {}, [this] { asm_open(true); });
+    own("Change the compiler's options for the assembly\xE2\x80\xA6", {}, [this] { asm_options(); });
+    own("Show the assembly's names mangled or demangled", {}, [this] { asm_mangled(); });
+    own("Run the static analyzer on the file", {}, [this] { analyze(false); });
+    own("Run the static analyzer on the project", {}, [this] { analyze(true); });
+    own("Read the optimisation remarks\xE2\x80\xA6", {}, [this] { remarks_pick(); });
+    own("Show a program's GPU code (ISA)\xE2\x80\xA6", {}, [this] { isa_binary_pick(); });
     // Terminals: in the split along the bottom.
     own("Show or hide the terminal", {key(SDLK_GRAVE, ctl)}, [this] { term_toggle(); });
     own("New terminal", {key(SDLK_GRAVE, ctl | kS)}, [this] { term_new(); });
@@ -428,6 +443,17 @@ void App::commands_create() {
     own("Show the serial port's bytes as hex, or as text", {}, [this] { serial_hex(); });
     own("Log the serial port to a file\xE2\x80\xA6", {}, [this] { serial_log_pick(); });
     own("Stop logging the serial port", {}, [this] { serial_log_stop(); });
+    own("Plot the numbers in the tab's lines", {}, [this] { stream_plot(); });
+    own("Record the board's current with a PPK2\xE2\x80\xA6", {}, [this] { ppk2_record(); });
+    own("Stop recording the PPK2", {}, [this] { ppk2_stop(); });
+    own("Configure the project (Kconfig)", {}, [this] { kconfig_open(); });
+    own("Show the CubeMX project's pins and clocks", {}, [this] { ioc_show(); });
+    own("Show the stack depth", {}, [this] { stack_show(); });
+    own("Show the RTOS's tasks and queues", {}, [this] { rtos_show(); });
+    own("Board actions\xE2\x80\xA6", {}, [this] { board_actions(); });
+    own("Read test results from a JUnit report\xE2\x80\xA6", {}, [this] { test_junit_pick(); });
+    own("Stop plotting the tab's numbers", {}, [this] { stream_plot_stop(); });
+    own("Save the plot's numbers as CSV\xE2\x80\xA6", {}, [this] { stream_plot_save(); });
     own("Send a file to the serial port\xE2\x80\xA6", {}, [this] { serial_send_pick(); });
     own("Turn the port's DTR on or off", {}, [this] { serial_line(true); });
     own("Turn the port's RTS on or off", {}, [this] { serial_line(false); });
@@ -439,6 +465,7 @@ void App::commands_create() {
     own("Stop reaching a port on another machine\xE2\x80\xA6", {}, [this] { forward_stop_pick(); });
     // A board's RTT channels and semihosting output, as tabs of the same kind (apprtt.cpp).
     own("Open the board's RTT", {}, [this] { rtt_open(); });
+    own("Show the SWO trace's exceptions and PC samples", {}, [this] { swo_show(); });
     own("Stop the board's RTT server", {}, [this] { rtt_stop(); });
     own("Run the cell (# %%)", {}, [this] { if (!nb_run_cell()) notify("The file has no # %% cells"); });
     own("Run the cell in a kernel (# %%)", {}, [this] { nb_script_kernel(); });
@@ -506,9 +533,16 @@ void App::commands_create() {
     own("Attach debugpy to a Python process\xE2\x80\xA6", {}, [this] { debug_py_attach_pick(); });
     own("Attach the native debugger to the Python program", {}, [this] { debug_native_too(); });
     own("Show what this process is doing\xE2\x80\xA6", {}, [this] { debug_pyspy_pick(); });
+    own("Debug each MPI rank", {}, [this] { debug_ranks(); });
     own("Attach to the running board", {}, [this] { debug_board(true); });
     own("Capture a frame", {}, [this] { capture_frame(); });
     own("Debug a core file\xE2\x80\xA6", {}, [this] { debug_core_pick(); });
+    own("Record the program with rr", {}, [this] { debug_rr_record(); });
+    own("Replay an rr recording\xE2\x80\xA6", {}, [this] { debug_rr_pick(); });
+    own("Step back (rr)", {}, [this] { debug_reverse("next"); });
+    own("Step back into (rr)", {}, [this] { debug_reverse("step"); });
+    own("Step back out of the function (rr)", {}, [this] { debug_reverse("finish"); });
+    own("Continue backwards (rr)", {}, [this] { debug_reverse("continue"); });
     own("Break at a function\xE2\x80\xA6", {}, [this] { debug_break_function(); });
     own("Add the next match to the carets", {key(SDLK_D, kP)}, [this] { caret_add_match(false); });
     own("Add carets to every match", {key(SDLK_L, kP | kS)}, [this] { caret_add_match(true); });
@@ -532,16 +566,39 @@ void App::commands_create() {
     own("Run to the cursor", {key(SDLK_F10, kC)}, [this] { debug_run_to_cursor(); });
     own("Jump to the cursor's line", {}, [this] { debug_jump_to_cursor(); });
     own("Show the disassembly", {}, [this] { debug_disasm_open(); });
+    own("Show the debugger's log", {}, [this] { debug_log_open(); });
+    own("Show the GPU's waves", {}, [this] { debug_waves_open(); });
+    own("Show the GPU's vector registers", {}, [this] { debug_vregs_open(); });
+    own("Show the GPU's dispatches", {}, [this] { debug_disp_open(); });
+    own("Open a GPU dump\xE2\x80\xA6", {}, [this] { gpu_dump_pick(); });
+    own("Dump the GPU's waves", {}, [this] { gpu_dump_waves(); });
+    own("Dump a batch job's GPU waves", {}, [this] { job_dump_waves(); });
+    own("Show the GPU machine's report", {}, [this] { gpu_report(); });
+    own("Open a trace\xE2\x80\xA6", {}, [this] { trace_pick(); });
+    own("Stop when a HIP call fails (on or off)", {}, [this] { debug_toggle_hip_errors(); });
     own("Show the fault report", {}, [this] { debug_fault_open(); });
     own("Show the peripherals", {}, [this] { debug_periph_open(); });
+    own("Watch live\xE2\x80\xA6", {}, [this] { debug_live_add(); });
+    own("Show the live watch", {}, [this] { debug_live_open(); });
     own("Show memory at\xE2\x80\xA6", {}, [this] { debug_memory_pick(); });
     own("Next page of memory", {}, [this] { debug_memory_page(1); });
     own("Previous page of memory", {}, [this] { debug_memory_page(-1); });
     own("Write to memory at the cursor\xE2\x80\xA6", {}, [this] { debug_memory_write(); });
+    own("Show the memory as\xE2\x80\xA6", {}, [this] { debug_memory_type(); });
+    own("Show memory as a picture\xE2\x80\xA6", {}, [this] { debug_memory_as(true); });
+    own("Show memory as a table\xE2\x80\xA6", {}, [this] { debug_memory_as(false); });
+    own("Show memory as bytes or words\xE2\x80\xA6", {}, [this] { debug_memory_units(); });
+    own("Save the memory shown\xE2\x80\xA6", {}, [this] { debug_memory_save(); });
+    own("Show the disassembly at\xE2\x80\xA6", {}, [this] { debug_disasm_at(); });
+    own("Show where the bytes are", {}, [this] { size_open(); });
+    own("Compare with another image\xE2\x80\xA6", {}, [this] { fwimage_compare_ask(); });
+    own("Read the flash back and compare", {}, [this] { fwimage_readback(); });
+    own("Compare the sizes with an earlier build\xE2\x80\xA6", {}, [this] { size_compare_pick(); });
     own("Run the tests", {}, [this] { test_run({}); });
     own("Run the failed tests again", {}, [this] { test_run_failed(); });
     own("Run the tests with coverage", {}, [this] { test_run({}, true); });
     own("Show or hide coverage", {}, [this] { test_coverage_toggle(); });
+    own("Load coverage from a file\xE2\x80\xA6", {}, [this] { coverage_pick(); });
     own("Run the test at the cursor", {}, [this] { test_run_here(); });
     own("Debug the test at the cursor", {}, [this] { test_debug_here(); });
     own("Look for the tests again", {}, [this] { test_find(); });
@@ -565,6 +622,14 @@ void App::commands_create() {
         prof_set("kind", "waiting");
         prof_record();
     });
+    own("Attach the profiler to a running program\xE2\x80\xA6", {}, [this] { prof_attach_pick(); });
+    own("Count the Profile tab's program's events (perf stat)", {}, [this] { prof_stat(); });
+    own("Show the profiled function's instructions by cost", {}, [this] { prof_insns(); });
+    own("Read the build's times\xE2\x80\xA6", {}, [this] { build_times_pick(); });
+    own("Capture with Tracy\xE2\x80\xA6", {}, [this] { tracy_capture_ask(); });
+    own("Open a crash\xE2\x80\xA6", {}, [this] { crash_pick(); });
+    own("Show vcpkg's state", {}, [this] { vcpkg_state_open(build_root()); });
+    own("Chain-load a preset's toolchain through vcpkg\xE2\x80\xA6", {}, [this] { vcpkg_chain_pick(); });
     own("Stop recording", {}, [this] { prof_stop(); });
     own("Show or hide inline performance labels", {}, [this] { prof_toggle_labels(); });
     sent("Zoom the flame graph into the chosen function", {key(SDLK_SPACE)});

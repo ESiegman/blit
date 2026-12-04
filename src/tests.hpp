@@ -16,7 +16,10 @@ struct TestCase {
     // kOutput: one a task's output gave (GoogleTest's, Catch2's, doctest's,
     // Unity's) that no runner here has: under the task's name and its
     // framework, run by running the task (its key, task_key's, as dir).
-    enum Runner : u8 { kCTest, kPytest, kOutput };
+    // kFramework: one of a test program's own (GoogleTest's, Catch2's,
+    // doctest's), as it lists them when asked (its CTest test runs them all
+    // at once): run alone by its own filter, its program's report read.
+    enum Runner : u8 { kCTest, kPytest, kOutput, kFramework };
     enum Result : u8 { kNotRun, kPassed, kFailed, kSkipped };
     Runner runner = kCTest;
     std::string id;     // what its runner calls it: CTest's name, pytest's node id (path::Class::name)
@@ -25,6 +28,8 @@ struct TestCase {
     std::string dir;    // CTest: the build folder it is run in
     std::vector<std::string> command;  // CTest: the program and its arguments (what is debugged)
     std::string cwd;                   // and where it runs (CTest's WORKING_DIRECTORY)
+    std::string framework;             // kFramework: "GoogleTest", "Catch2", "doctest"
+    std::string ctest;                 // (and the CTest test that runs all of its program's)
     Result result = kNotRun;
     std::string message;  // a failure's, as its report gave it
     double seconds = 0;
@@ -34,6 +39,18 @@ struct TestCase {
 
 // What `ctest --show-only=json-v1` printed: its tests, in `dir`.
 std::vector<TestCase> parse_ctest_json(std::string_view text, const std::string& dir);
+// A test program's own tests, as it lists them: GoogleTest's
+// --gtest_list_tests ("Suite." then "  Name", each perhaps with a comment:
+// id "Suite.Name", under "group: Suite"), Catch2's --list-tests (its JSON
+// reporter's, or a name a line with --verbosity quiet), doctest's
+// --list-test-cases (the names between its two rules). Each is the
+// program's (`program`, run in `cwd`, in build folder `dir`), with the
+// arguments that run it alone.
+std::vector<TestCase> parse_framework_list(std::string_view framework, std::string_view text, const std::string& group, const std::string& dir, const std::string& program,
+                                           const std::string& cwd);
+// The arguments that run some of a program's tests (all of them: none
+// given), writing a JUnit report to `report` (empty: none).
+std::vector<std::string> framework_args(std::string_view framework, const std::vector<std::string>& ids, const std::string& report);
 // What `pytest --collect-only -q` printed: a node id a line.
 std::vector<TestCase> parse_pytest_collect(std::string_view text);
 
@@ -65,6 +82,12 @@ std::vector<std::pair<std::string, FileCoverage>> parse_coverage_py(std::string_
 // An lcov tracefile (lcov's, gcovr's --lcov, llvm-cov export -format=lcov,
 // coverage.py's lcov): SF: a file (from `dir` when not whole), DA: its lines.
 std::vector<std::pair<std::string, FileCoverage>> parse_lcov(std::string_view text, const std::string& dir);
+// gcov's text (its .gcov files, or -t, to the standard output: LLVM's gcov,
+// Apple's, writes no JSON): each file's "-:0:Source:" heading, then a line
+// each ("count:line:source"; "#####" none ran it, "-" no code).
+std::vector<std::pair<std::string, FileCoverage>> parse_gcov_text(std::string_view text, const std::string& dir);
+// A coverage file of whichever of those kinds it is (kind: which, or empty: none).
+std::vector<std::pair<std::string, FileCoverage>> parse_coverage_file(std::string_view text, const std::string& dir, std::string* kind);
 
 // Where tests are defined in a source file: each line (from 0) and the name
 // its runner gives it. C and C++: TEST(A, B), TEST_F, TEST_P and TYPED_TEST

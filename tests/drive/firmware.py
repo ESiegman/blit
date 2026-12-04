@@ -25,6 +25,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import drive  # noqa: E402
@@ -240,6 +241,52 @@ def test_cmake_only(t):
     setup(t)
     c = os.path.dirname(t.write("plain/CMakeLists.txt", "# include($ENV{IDF_PATH}/tools/cmake/project.cmake)\ncmake_minimum_required(VERSION 3.22)\nproject(plain)\n"))
     t.check("not ESP-IDF's: CMake's", run(t, c, "builddump"), "CMake: >Build Configure Test")
+
+
+def test_kconfig(t):
+    # "Configure the project (Kconfig)": idf.py confserver (a stand-in,
+    # tests/fake-idf/confserver.py) run with ESP-IDF's environment; its
+    # menus from build/config/kconfig_menus.json, its values from the
+    # server; a change sent and what it changed shown; saved when asked.
+    p = esp_idf(t)
+    t.write(
+        "home/esp/esp-idf/tools/idf.py",
+        '#!/bin/sh\nif [ "$1" = confserver ]; then echo "confserver with $IDF_PATH" >>"$LOG"; exec python3 "%s/fake-idf/confserver.py"; fi\necho "idf.py $*"\n' % t.here,
+        0o755,
+    )
+    open_it = "command:Configure the project (Kconfig);kconfigwait:Settings"
+    t.check(
+        "its menus shut, from the server's first reply; run with ESP-IDF's environment",
+        run(t, p, open_it + ";kconfigdump"),
+        "Kconfig of hello · as sdkconfig has it|Enter sets or opens · Tab opens · / filters · ? its help · d its default · s saves|▸ ESP System Settings|▸ [ ] Use ANSI terminal colors in log output  LOG_COLORS ~ confserver with ~/home/esp/esp-idf",
+    )
+    t.check(
+        "a menu opened; a choice's options under it",
+        run(t, p, open_it + ";key:Down;key:Down;key:Return;key:Down;key:Down;key:Tab;kconfigdump"),
+        "Kconfig of hello · as sdkconfig has it|Enter sets or opens · Tab opens · / filters · ? its help · d its default · s saves|▾ ESP System Settings|    UART console baud rate: 115200  ESP_CONSOLE_UART_BAUDRATE|  ▾ Channel for console output: Default: UART0  ESP_CONSOLE_UART|      (•) Default: UART0  ESP_CONSOLE_UART_DEFAULT|      ( ) USB CDC  ESP_CONSOLE_USB_CDC|▸ [ ] Use ANSI terminal colors in log output  LOG_COLORS ~ confserver with ~/home/esp/esp-idf",
+    )
+    t.check(
+        "a bool set: what it shows shown (LOG_TAG), its value not the default",
+        run(t, p, open_it + ";key:Down;key:Down;key:Down;key:Return;kconfigwait:[x];key:Tab;kconfigdump"),
+        "Kconfig of hello · changed, not saved (s saves to sdkconfig)|Enter sets or opens · Tab opens · / filters · ? its help · d its default · s saves|▸ ESP System Settings|▾ [x] Use ANSI terminal colors in log output •  LOG_COLORS|    Log tag: \"app\"  LOG_TAG|    Log address: 0x1000  LOG_ADDR ~ confserver with ~/home/esp/esp-idf",
+    )
+    t.check(
+        "an option chosen, a number typed, saved to sdkconfig",
+        run(t, p, open_it + ";key:Down;key:Down;key:Return;key:Down;key:Down;key:Tab;key:Down;key:Down;key:Return;kconfigwait:(•) USB;key:Up;key:Up;key:Up;key:Return;findwait;key:ctrl+u;text:921600;key:Return;kconfigwait:921600;key:s;kconfigwait:as sdkconfig;kconfigdump"),
+        "Kconfig of hello · as sdkconfig has it|Enter sets or opens · Tab opens · / filters · ? its help · d its default · s saves|▾ ESP System Settings|    UART console baud rate: 921600 •  ESP_CONSOLE_UART_BAUDRATE|  ▾ Channel for console output: USB CDC  ESP_CONSOLE_UART|      ( ) Default: UART0 •  ESP_CONSOLE_UART_DEFAULT|      (•) USB CDC •  ESP_CONSOLE_USB_CDC|▸ [ ] Use ANSI terminal colors in log output  LOG_COLORS ~ confserver with ~/home/esp/esp-idf",
+    )
+    time.sleep(0.2)
+    with open(t.path("hello/sdkconfig")) as f:
+        saved = f.read()
+    t.check("sdkconfig as saved: its target kept", " ".join(sorted(l for l in saved.split("\n") if l)), 'CONFIG_ESPTOOLPY_MONITOR_BAUD=74880 CONFIG_ESP_CONSOLE_UART_BAUDRATE=921600 CONFIG_ESP_CONSOLE_UART_DEFAULT=n CONFIG_ESP_CONSOLE_USB_CDC=y CONFIG_IDF_TARGET="esp32s3" CONFIG_LOG_ADDR=0x1000 CONFIG_LOG_COLORS=n CONFIG_LOG_TAG="app"')
+    t.check(
+        "filtered: the menus above what matches open",
+        run(t, p, open_it + ";key:/;findwait;text:usb;key:Return;kconfigdump"),
+        "Kconfig of hello · as sdkconfig has it|Enter sets or opens · Tab opens · / filters · ? its help · d its default · s saves · \"usb\"|▾ ESP System Settings|  ▾ Channel for console output: USB CDC  ESP_CONSOLE_UART|      (•) USB CDC •  ESP_CONSOLE_USB_CDC ~ confserver with ~/home/esp/esp-idf",
+    )
+    t.check("a number out of range: said, nothing sent", run(t, p, open_it + ";key:Down;key:Down;key:Return;key:Down;key:Return;findwait;key:ctrl+u;text:12;key:Return"), "blit: UART console baud rate is 1200 to 4000000 ~ confserver with ~/home/esp/esp-idf")
+    # (A folder that is no ESP-IDF project: said.)
+    t.check("not ESP-IDF's", run(t, t.path("home"), "command:Configure the project (Kconfig)"), "blit: The Kconfig view is ESP-IDF's (idf.py confserver): this folder is no ESP-IDF project")
 
 
 # ---------------------------------------------------------------- PlatformIO

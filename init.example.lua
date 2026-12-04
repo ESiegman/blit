@@ -241,6 +241,7 @@
 ---------------------------------------------------------------- terminals
 -- blit.opt.terminal.shell_integration = true   -- zsh, bash and fish started with blit's file, which marks their prompts (your files left as they are)
 -- blit.opt.terminal.notify = true              -- a program's notification is the system's while blit is behind another window
+-- blit.opt.terminal.split_height = 0.3         -- the terminals' split (a build's output) as it opens: a share of the window below 1, else rows (20)
 
 ---------------------------------------------------------------- building
 -- blit.opt.build.notify = true   -- a task that ends while blit is behind another window says so in a notification of the system's

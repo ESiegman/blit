@@ -151,8 +151,6 @@ void App::history_tick() {
     if (now - d.hist_ns >= kTypedEvery) history_keep_doc(d, false, d.ed.buf.text(0, d.ed.buf.size()));
 }
 
-namespace {
-
 // A version against the text now, as a unified diff: its hunks, three
 // lines around each; style 1 what is now and was not, 2 what was and is
 // not, 3 a hunk's heading.
@@ -195,6 +193,8 @@ void diff_text(std::string_view was, std::string_view now, std::string* text, st
         *text = "(the same as now)";
     }
 }
+
+namespace {
 
 std::string when_text(const HistoryEntry& e) {
     const std::time_t t = static_cast<std::time_t>(e.when_ms / 1000);

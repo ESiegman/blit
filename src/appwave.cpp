@@ -116,6 +116,15 @@ bool App::wave_open(const std::string& full, Pane* in, size_t in_at) {
 // of its split with the keyboard (`front`). Else it is opened in a split
 // that is not showing a terminal (a run's terminal stays on show beside
 // it), and the keyboard stays where it was unless `front`.
+void App::wave_changed(const std::string& full) {
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const std::shared_ptr<Doc>& d : p->docs)
+            if (WaveView* v = d->wave.get(); v && WaveTabs::path(*v) == full) {
+                waves_->tabs.changed(*v);
+                dirty_ = true;
+            }
+}
+
 void App::wave_show(const std::string& full, bool front, bool again) {
     for (const std::unique_ptr<Pane>& p : panes_)
         for (size_t i = 0; i < p->docs.size(); ++i) {

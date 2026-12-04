@@ -6,6 +6,7 @@
 #include "notebook.hpp"
 #include "pdftabs.hpp"
 #include "tabletabs.hpp"
+#include "datafile.hpp"
 #include "wavetabs.hpp"
 
 #include <algorithm>
@@ -231,7 +232,7 @@ bool App::init(std::string* err) {
     commands_create();
     jumps_create();
     // (A file on another machine, a picture, a PDF, a dump's waves or a table is opened once the window is up.)
-    const bool later_file = opt_.file && (is_remote(opt_.file) || ImageTabs::is_picture_path(opt_.file) || ImageTabs::is_data_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file) || TableTabs::is_table_path(opt_.file) || TableTabs::is_db_path(opt_.file) ||
+    const bool later_file = opt_.file && (is_remote(opt_.file) || ImageTabs::is_picture_path(opt_.file) || ImageTabs::is_data_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file) || TableTabs::is_table_path(opt_.file) || TableTabs::is_db_path(opt_.file) || TableTabs::is_data_path(opt_.file) ||
                                          std::string_view(opt_.file).substr(std::string_view(opt_.file).find_last_of('/') + 1).starts_with("events.out.tfevents."));
     bool folder = false;  // blit DIR: a folder to work in, and its session (see appsession.cpp)
     if (opt_.file && !later_file)
@@ -561,7 +562,7 @@ void App::sync_grammars() {
 // is made again, not at every frame.
 bool App::grammar_missing() {
     const Doc& d = *pane_->doc;
-    if (!cfg_.syntax || d.syntax.active() || d.term || d.prof || d.md || d.image || d.pdf || d.table || d.wave) return false;
+    if (!cfg_.syntax || d.syntax.active() || d.term || d.prof || d.trace || d.md || d.image || d.pdf || d.table || d.wave) return false;
     const std::string lang = file_language();
     if (lang.empty()) return false;
     SyntaxOptions so;
@@ -723,6 +724,25 @@ void App::rescale_scroll(int old_cw, int old_ch) {
 
 // ---------------------------------------------------------------- files
 
+namespace {
+
+// An .npy here whose shape is not a picture's (one dimension, more than
+// three, or values that are not numbers): shown as a table, not in the
+// inspector (whose own message says why a file that is no .npy is not read).
+bool npy_as_table(const std::string& full) {
+    if (is_remote(full)) return false;
+    std::string head, why;
+    if (!fs_read_range(full, 0, 4096, 4096, &head, &why, {})) return false;
+    NpyHeader h;
+    if (!npy_header(head, &h, &why, false)) return head.starts_with("\x93NUMPY");  // (an .npy that is not read: its table says why)
+    if (h.kind != 'f' && h.kind != 'i' && h.kind != 'u' && h.kind != 'b') return true;
+    if (h.shape.size() == 2) return false;
+    if (h.shape.size() == 3 && h.shape[2] >= 1 && h.shape[2] <= 4) return false;
+    return true;
+}
+
+}  // namespace
+
 // Shows a file in the focused split: in the tab there that has it; else,
 // if another split shows it, as a second view of the same text (a picture,
 // a PDF or the like is gone to where it is instead); else in a new tab next
@@ -748,12 +768,16 @@ bool App::open_path(const char* p, bool must_exist) {
         notify("No file " + full, 1);
         return false;
     }
+    if (!text_open_ && TableTabs::is_data_path(full)) return table_open(full);  // an .npz, Parquet, a workbook, HDF5: the table view (datafile.hpp)
+    if (data_kind(full) == DataKind::kNpy && npy_as_table(full)) return table_open(full);  // an array that is not a picture's shape: its table
     if (ImageTabs::is_data_path(full)) return image_open(full, true);  // a picture read as data: the inspector (inspect.hpp)
     if (ImageTabs::is_picture_path(full)) return image_open(full);   // a picture: in a tab of its own (appimage.cpp)
     if (PdfTabs::is_pdf_path(full)) return pdf_open(full);        // a PDF too (apppdf.cpp)
     if (WaveTabs::is_wave_path(full)) return wave_open(full);      // and a dump's waves (appwave.cpp)
     if (!text_open_ && !is_remote(full) && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return tensorboard_open(parent_of(full)), true;  // TensorBoard's: its run's scalars, as a table
     if (TableTabs::is_db_path(full)) return table_open(full);  // a SQLite database: its tables (here or there)
+    if (!text_open_ && !is_remote(full) && fwimage_path(full)) return fwimage_open(full);  // a firmware image: its ranges (appfwimage.cpp)
+    if (!text_open_ && !is_remote(full) && full.ends_with(".ioc") && ioc_open(full)) return true;  // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
     if (!text_open_ && !is_remote(full) && TableTabs::is_table_path(full)) return table_open(full);  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
     auto fresh = std::make_shared<Doc>();
     fresh->ed.tab_width = cfg_.tab_width;
@@ -1205,7 +1229,7 @@ void App::jump_record() { jump_note(*pane_->doc, pane_->doc->ed.cursor()); }
 
 bool App::jump_note(const Doc& d, u64 off) {
     if (!jumps_ || jumps_->going) return false;
-    if (d.term || d.prof || d.md || d.image || d.pdf || d.table || d.wave || (d.ed.path.empty() && d.ed.buf.size() == 0)) return false;  // (no text to come back to)
+    if (d.term || d.prof || d.trace || d.md || d.image || d.pdf || d.table || d.wave || (d.ed.path.empty() && d.ed.buf.size() == 0)) return false;  // (no text to come back to)
     Jumps& j = *jumps_;
     const Buffer& b = d.ed.buf;
     Jumps::Place p;
@@ -1638,11 +1662,13 @@ void App::layout(int w, int h, FrameDesc& fd) {
     splits_layout(w, h, fd);
     start_layout(fd);
     prof_layout(fd);  // (a profile's tab, over its pane's text area)
+    trace_layout(fd);  // (a trace's, likewise: apptrace.cpp)
     term_layout(fd);  // (and a terminal's)
     md_layout(fd);    // (and a Markdown preview's)
     image_layout(fd);  // (and an image file's)
     pdf_layout(fd);    // (and a PDF's)
     table_layout(fd);  // (and a table's)
+    workbench_layout();  // (the live tabs on show: containers, machines)
     wave_layout(fd);   // (and a dump's waves')
     minimap_layout(fd);  // (and each split's minimap, down its right)
     build_layout(w, fd);  // the Run button, over the top right tab bar's end
@@ -1667,6 +1693,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     spell_marks(fd);    // words not known, underlined
     if (script_) script_layout(w, h, fd);  // marks, boxes and messages of the scripts'
     prof_marks(fd);  // inline performance labels (after a server's and the scripts' notes)
+    isa_marks(fd);   // GPU kernels' registers and memory after their definitions
     hdl_wave_marks(fd);  // the values at a wave tab's cursor, after the design's lines that name them
     schematic_wave_follow();
     plots_size();  // (the size a figure is drawn at: the Plots tab's)
@@ -2004,6 +2031,7 @@ void App::handle_event(const SDL_Event& e) {
             if (start_mouse_down(e.button)) break;
             if (build_mouse_down(e.button)) break;  // the Run button
             if (prof_mouse_down(e.button)) break;  // a profile's tab
+            if (trace_mouse_down(e.button)) break;  // a trace's
             if (md_mouse_down(e.button)) break;    // a Markdown preview
             if (image_mouse_down(e.button)) break;  // an image file's tab
             if (pdf_mouse_down(e.button)) break;    // a PDF's
@@ -2070,6 +2098,10 @@ void App::handle_event(const SDL_Event& e) {
                 sync_lsp();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kCpp)) {  // a C or C++ tool's results read on a worker
+                cpp_take();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kCdb)) {  // a C or C++ file's compile command looked for
                 cdb_done();
                 break;
@@ -2087,6 +2119,10 @@ void App::handle_event(const SDL_Event& e) {
                 dirty_ = true;
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kWorkbench)) {  // the workbench's tabs (milestone 24)
+                workbench_done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kShell)) {  // a command from Vim's command line ended
                 vim_shell_done();
                 break;
@@ -2099,6 +2135,34 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kHdl)) {  // another machine's design read
                 hdl_far_done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kImage)) {  // a firmware image read, two compared, the flash read back
+                fwimage_done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kBoardAction)) {  // a board's option bytes or eFuses read, or one written
+                board_table_done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kStack)) {  // the stack usage files read
+                stack_done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kIoc)) {  // a CubeMX project's package painted, or its pin data fetched
+                ioc_done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kKconfig)) {  // idf.py confserver replied, or ended
+                kconfig_done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kPower)) {  // the PPK2's helper wrote more, said something, or ended
+                ppk2_done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kSizes)) {  // a firmware's sizes read, or their treemap painted
+                size_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kSchematic)) {  // a netlist made, or a schematic painted
@@ -2302,11 +2366,19 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     const bool boxed = find_open_ || panel_has_keyboard();  // the finder box or the side panel has the keyboard: a tab in front does not
     if (!boxed) {
         if (prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
+        if (trace_key(k)) return;  // a trace's (apptrace.cpp)
         if (docs_key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
         if (plots_key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (report_key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
         if (ci_key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
+        if (sql_key(k)) return;    // a query buffer's Cmd+Enter: its statement, into its database's tab (appsql.cpp)
+        if (json_key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
+        if (log_key(k)) return;    // the system log's: v, f, F, Space, Enter (applog.cpp)
+        if (containers_key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
+        if (machine_key(k)) return;     // the Machine tab's: K, 9K (appmachine.cpp)
+        if (hexdiff_key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
+        if (isa_key(k)) return;  // an ISA tab's: ]s [s K t a d (appisa.cpp)
         if (pr_tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
         if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
         if (schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
@@ -2326,7 +2398,17 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (term_key(k)) return;   // a terminal's tab is in front (appterm.cpp)
         if (debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
         if (debug_fault_key(k)) return;    // the fault report's (appdebug.cpp)
+        if (debug_waves_key(k)) return;    // the GPU's waves' (appdebug.cpp)
+        if (gpu_dump_key(k)) return;       // a GPU dump's (appgpu.cpp)
         if (debug_periph_key(k)) return;   // the peripherals' (appdebug.cpp)
+        if (debug_live_key(k)) return;     // the live watch's (debugger.cpp)
+        if (size_key(k)) return;           // the sizes' tree (appsize.cpp)
+        if (kconfig_key(k)) return;        // the Kconfig view (appkconfig.cpp)
+        if (ioc_key(k)) return;            // a CubeMX project's pins (appioc.cpp)
+        if (stack_key(k)) return;          // the stack depth (appstack.cpp)
+        if (rtos_key(k)) return;           // the RTOS's kernel objects (apprtos.cpp)
+        if (board_table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
+        if (fwimage_key(k)) return;        // a firmware image's (appfwimage.cpp)
     }
     if (script_keys_ && script_key(k)) return;  // a mapping of a script's has it (applua.cpp)
     if (!find_open_ && !panel_has_keyboard() && pair_key(k)) return;  // Backspace or Enter between a pair
@@ -2538,6 +2620,7 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (find_open_ && find_wheel(w)) return;   // the box that finds things is open: its list turns
     if (panel_wheel(w)) return;  // the mouse is over the side panel
     if (prof_wheel(w)) return;   // or over a profile's tab
+    if (trace_wheel(w)) return;  // or a trace's
     if (md_wheel(w)) return;     // or a Markdown preview
     if (image_wheel(w)) return;  // or an image file's tab
     if (pdf_wheel(w)) return;    // or a PDF's
@@ -2779,9 +2862,14 @@ std::vector<std::string> App::busy_now() const {
     add(serial_ports_busy(), "serial ports");
     add(serial_lines_busy(), "serial lines");
     add(capture_busy(), "capture");
+    add(size_busy(), "sizes");
+    add(fwimage_busy(), "images");
+    add(ppk2_busy(), "ppk2");
     add(debug_board_ending(), "board debugger");
     add(vim_shell_busy(), "shell");
+    add(workbench_busy(), "workbench");
     add(minimap_due_ns_ != 0, "minimap");  // (its tiles made again once typing or the colours pause)
+    add(cpp_busy(), "c and c++ tools");
     return out;
 }
 

@@ -295,3 +295,170 @@ def test_rocpd_on_another_machine(t):
     got = whole(t, "remotewait;profopen:ssh://box%s/work/app_results.db;frame;profdump" % T)
     t.check("another machine's rocpd trace, asked there", got,
             "1 profiles; app (gpu) by rocpd 3.0.4 · AMD Instinct MI300X VF (gfx942) on gpubox, 2 thread, over 10%: Host to device matmul; tab: zoom all")
+
+
+MASSIF = """desc: --time-unit=ms
+cmd: ./memwait
+time_unit: ms
+#-----------
+snapshot=0
+#-----------
+time=0
+mem_heap_B=0
+mem_heap_extra_B=0
+mem_stacks_B=0
+heap_tree=empty
+#-----------
+snapshot=1
+#-----------
+time=500
+mem_heap_B=8000
+mem_heap_extra_B=24
+mem_stacks_B=0
+heap_tree=peak
+n3: 8000 (heap allocation functions) malloc/new/new[], --alloc-fns, etc.
+ n1: 6000 0x10916B: big (memwait.c:5)
+  n0: 6000 0x1091A2: main (memwait.c:20)
+ n1: 1900 0x109150: small (memwait.c:3)
+  n0: 1900 0x1091B0: main (memwait.c:21)
+ n0: 100 in 2 places, all below massif's threshold (1.00%)
+#-----------
+snapshot=2
+#-----------
+time=1000
+mem_heap_B=2000
+mem_heap_extra_B=8
+mem_stacks_B=0
+heap_tree=empty
+"""
+
+CALLGRIND = """# callgrind format
+version: 1
+creator: callgrind-3.22.0
+cmd: ./spin
+positions: line
+events: Ir
+summary: 1000
+ob=(1) /t/spin
+fl=(1) /t/spin.c
+fn=(1) main
+20 10
+cfn=(2) outer
+calls=1 15
+21 990
+fn=(2)
+16 30
+cfn=(3) inner
+calls=1 8
+17 660
++1 300
+fn=(3)
+9 660
+"""
+
+
+def test_valgrinds(t):
+    # Valgrind's files: massif's heap (what was allocated at its peak, by
+    # where; the heap over time as the memory lane) and callgrind's call
+    # graph (its instructions shared out down the calls).
+    setup(t)
+    t.write("massif.out.1", MASSIF)
+    m = t.path("massif.out.1")
+    got = [l for l in t.once("profopen:%s;frame;profdump" % m, size="1600x900") if "profiles" in l][-1]
+    t.check("massif: the peak's allocations by where, and the memory lane", got,
+            "1 profiles; massif.out.1 (heap) by massif, 1 thread, over 10%: big@memwait.c small@memwait.c; tab: zoom all, memory lane 3 points to 8024 bytes")
+    t.write("callgrind.out.1", CALLGRIND)
+    c = t.path("callgrind.out.1")
+    got = [l for l in t.once("profopen:%s;frame;profdump;key:b;frame;profdump" % c, size="1600x900") if "profiles" in l]
+    t.check("callgrind: the functions by their own instructions", got[0], "1 profiles; callgrind.out.1 by callgrind, 1 thread, over 10%: inner@spin.c outer@spin.c; tab: zoom all")
+    t.check("and bottom-up", re.sub(r".*; tab: ", "", got[-1]), "zoom all, bottom-up: inner=66% outer=33% main=1.0%")
+
+
+FAKE_PERF = r"""#!/bin/sh
+# perf stat -j -o FILE -- PROGRAM...: three events' lines in FILE, as perf writes them.
+while [ "$1" != "--" ]; do if [ "$1" = "-o" ]; then shift; o=$1; fi; shift; done
+printf '%s\n' '{"counter-value" : "12.500000", "unit" : "msec", "event" : "task-clock", "event-runtime" : 12500000, "pcnt-running" : 100.00, "metric-value" : "0.950", "metric-unit" : "CPUs utilized"}' \
+  '{"counter-value" : "<not supported>", "unit" : "", "event" : "cycles", "event-runtime" : 0, "pcnt-running" : 0.00, "metric-value" : "0.000", "metric-unit" : ""}' \
+  '{"counter-value" : "40000.000000", "unit" : "", "event" : "instructions", "event-runtime" : 12000000, "pcnt-running" : 100.00, "metric-value" : "1.20", "metric-unit" : "insn per cycle"}' > "$o"
+"""
+
+
+def test_perf_stat(t):
+    # perf stat on the Profile tab's program: each event's count, unit,
+    # share of the run counted and perf's metric, as a table (Linux's; on
+    # a Mac, said so).
+    setup(t)
+    cmd = "command:Count the Profile tab's program's events (perf stat)"
+    if t.mac:
+        got = t.once("prof:program=/usr/bin/true;%s" % cmd)
+        t.check("a Mac: no perf, said so", got[-1], "blit: perf stat is Linux's: a Mac has no perf (Instruments' counters are its own)")
+        return
+    t.write("fakebin/perf", FAKE_PERF, mode=0o755)
+    env = {"PATH": t.path("fakebin") + os.pathsep + os.environ["PATH"]}
+    got = t.once("prof:program=/usr/bin/true;%s;settle;tablewait;frame;tabledump" % cmd, size="1600x900", env=env)
+    with open(t.path("cache/perf-stat/true perf stat.tsv")) as f:
+        tsv = " / ".join(l.replace("\t", ",") for l in f.read().splitlines())
+    t.check("its counts as a table", "%s | %s" % (got[-1].split(" | cursor")[0], tsv),
+            "true perf stat.tsv 3 rows 5 cols tab | Event,Count,Unit,Running %,Metric / task-clock,12.500,msec,100,0.950 CPUs utilized / cycles,<not supported>,,0, / instructions,40000,,100,1.20 insn per cycle")
+
+
+def trace(*spans):
+    """Clang's -ftime-trace of one file: (name, detail, start µs, length µs) each."""
+    events = ",".join('{"pid":1,"tid":1,"ph":"X","ts":%d,"dur":%d,"name":"%s","args":{"detail":"%s"}}' % (ts, dur, name, detail) for name, detail, ts, dur in spans)
+    return '{"traceEvents":[%s,{"pid":1,"tid":2,"ph":"X","ts":0,"dur":9000,"name":"Total Source","args":{}}],"beginningOfTime":1000000000}' % events
+
+
+def test_build_times(t):
+    # A build's times: every file Clang traced (-ftime-trace), each on a
+    # lane, its headers and instantiations as the flame graph; and ninja's
+    # steps, on lanes as they ran at once.
+    setup(t)
+    t.write("b/CMakeFiles/a.dir/a.cpp.json", trace(("Frontend", "", 0, 9000), ("Source", "/usr/include/vector", 100, 6000), ("ParseClass", "std::vector", 200, 2000), ("Backend", "", 9000, 1000)))
+    t.write("b/CMakeFiles/a.dir/b.cpp.json", trace(("Frontend", "", 500, 3000)))
+    t.write("b/compile_commands.json", "[]\n")
+    t.write("b/.ninja_log", "# ninja log v5\n0\t120\t0\tCMakeFiles/a.dir/a.cpp.o\tabc\n5\t300\t0\tCMakeFiles/a.dir/b.cpp.o\tdef\n300\t420\t0\tapp\t123\n")
+    got = [l for l in t.once("buildtimes:%s;settle;frame;profdump;profpanel;frame;profpick:profiles:2;frame;profdump" % t.path("b"), size="1600x900") if "profiles" in l]
+    t.check("ninja's steps: each, its kind, on lanes as they ran", re.sub(r"; tab: .*", "", got[0]), "2 profiles; b (ninja's steps) (build) by ninja, 2 thread, over 10%: CMakeFiles/a.dir/a.cpp.o CMakeFiles/a.dir/b.cpp.o app")
+    t.check("the files Clang traced: what each spent its time on", re.sub(r"; tab: .*", "", got[-1]),
+            "2 profiles; b (2 files compiled) (build) by time trace, 2 thread, over 10%: Frontend ParseClass: std::vector Source: /usr/include/vector")
+
+
+TRACY = """name,src_file,src_line,ns_since_start,exec_time_ns,thread,value
+frame,/t/game.cpp,10,1000,9000000,1,
+update,/t/game.cpp,20,2000,6000000,1,
+physics,/t/physics.cpp,5,3000,4000000,1,
+render,/t/game.cpp,30,6100000,2900000,1,
+load,"/t/io, async.cpp",7,500,3000000,2,
+"""
+
+
+def test_tracy(t):
+    # Tracy's zones (tracy-csvexport -u: each zone run): nested as stacks,
+    # each thread a lane, each zone at its place in the source.
+    setup(t)
+    t.write("game.csv", TRACY)
+    got = [l for l in t.once("profopen:%s;frame;profdump" % t.path("game.csv"), size="1600x900") if "profiles" in l][-1]
+    t.check("Tracy's zones: each its own time, under what holds it", got,
+            "1 profiles; game.csv by Tracy, 2 thread, over 10%: load@io, async.cpp physics@physics.cpp render@game.cpp update@game.cpp; tab: zoom all")
+
+
+def test_instructions_costs(t):
+    # What each instruction cost: perf's symoff says where in its function
+    # each sample was; the function chosen (the heaviest) disassembled from
+    # its program, each instruction with its share of the function's own.
+    t.init(INIT)
+    cc = shutil.which("cc")
+    if not cc:
+        return t.skip("no C compiler")
+    t.write("count.c", "int square(int x) { int s = 0; for (int i = 0; i < x; i++) s += x; return s; }\nint main(int c, char **v) { return square(c * 1000); }\n")
+    prog = t.path("count")
+    subprocess.run([cc, "-g", "-O1", "-o", prog, t.path("count.c")], check=True)
+    t.write("c.perf",
+            "count 100 1.000: 3\n\t1129 square+0x0 (%s)\n\t1160 main+0x10 (%s)\n\n" % (prog, prog) +
+            "count 100 1.100: 1\n\t1129 square+0x7fff (%s)\n\t1160 main+0x10 (%s)\n\n" % (prog, prog))
+    t.once("profopen:%s;frame;profinsns;settle;frame" % t.path("c.perf"), size="1600x900")
+    with open(t.path("cache/instructions/square.txt")) as f:
+        text = f.read().replace(t.dir, "~")
+    costs = [l.split()[0] for l in text.splitlines() if "%" in l.split(":")[0]]
+    t.check("the function's instructions: its first with what was on it, the rest not found", "%s | %s" % (text.splitlines()[0], " ".join(costs)),
+            "square in ~/count: what each of its instructions cost (75% of its samples were on these) | 75.0%")
