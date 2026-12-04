@@ -1902,6 +1902,94 @@ bool WaveTabs::bits_at_cursor(const WaveView& v, u32 var, std::string* out) {
     return true;
 }
 
+std::string WaveTabs::wavedrom(const WaveView& v, size_t* signals) {
+    *signals = 0;
+    std::shared_lock lock(v.wave->mu, std::try_to_lock);
+    if (!lock.owns_lock()) return {};
+    const Wave& w = *v.wave;
+    double t0 = v.left, t1 = v.left + v.tpp * std::max(1, v.tx1 - v.tx0);
+    if (v.vrow < 0 && v.ranging && v.range_from != v.cursor)  // (a stretch chosen: it)
+        t0 = static_cast<double>(std::min(v.range_from, v.cursor)), t1 = static_cast<double>(std::max(v.range_from, v.cursor));
+    t0 = std::max(t0, static_cast<double>(w.start)), t1 = std::min(t1, static_cast<double>(w.end));
+    if (t1 <= t0) return {};
+    struct Sig {
+        std::string name;
+        const Lane* lane;
+        WaveFormat f;
+        bool bit;
+    };
+    std::vector<Sig> sigs;
+    for (const WaveRow& r : v.rows) {
+        const WaveSignal* s = wave_row_signal(v.items, r);
+        if (!s || r.kind == WaveRow::kGroup || s->var >= w.vars.size()) continue;
+        const WaveVar& var = w.vars[s->var];
+        const Lane& lane = w.lanes[var.lane];
+        if (lane.kind() == LaneKind::kEvent) continue;
+        std::string name = var.name;
+        if (r.kind == WaveRow::kBit) name += "[" + std::to_string((var.ranged ? std::min(var.msb, var.lsb) : 0) + static_cast<i32>(r.bit)) + "]";
+        const WaveFormat f = wave_row_format(v.items, r);
+        sigs.push_back({std::move(name), &lane, f, lane.kind() == LaneKind::kBits && (lane.width() == 1 || r.kind == WaveRow::kBit)});
+    }
+    if (sigs.empty()) return {};
+    auto text_at = [](const Sig& s, u64 t) {
+        std::string out;
+        const u64 i = s.lane->at(t);
+        if (i == ~0ull) return std::string("x");
+        wave_value(*s.lane, i, s.f, &out);
+        return out;
+    };
+    // (the clock: the first one-bit signal that rises twice in it)
+    size_t clock = sigs.size();
+    u64 start = static_cast<u64>(t0), step = 0;
+    for (size_t k = 0; k < sigs.size() && clock == sigs.size(); ++k) {
+        if (!sigs[k].bit) continue;
+        std::vector<u64> rises;
+        for (u64 t = static_cast<u64>(t0), n = 0; rises.size() < 2 && sigs[k].lane->next_change(t, &n) && static_cast<double>(n) < t1; t = n)
+            if (text_at(sigs[k], n) == "1") rises.push_back(n);
+        if (rises.size() == 2) clock = k, start = rises[0], step = rises[1] - rises[0];
+    }
+    size_t n = 32;
+    if (clock < sigs.size()) n = std::clamp<size_t>(static_cast<size_t>((t1 - static_cast<double>(start)) / static_cast<double>(step)), 1, 128);
+    else step = std::max<u64>(1, static_cast<u64>((t1 - t0) / 32));
+    auto quote = [](std::string_view s) {
+        std::string q = "\"";
+        for (const char c : s) q += c == '"' || c == '\\' ? std::string("\\") + c : std::string(1, c);
+        return q + "\"";
+    };
+    std::string out = "{\"signal\": [\n";
+    for (size_t k = 0; k < sigs.size(); ++k) {
+        const Sig& s = sigs[k];
+        std::string wave, prev;
+        std::vector<std::string> data;
+        for (size_t c = 0; c < n; ++c) {
+            if (k == clock) {
+                wave += c == 0 ? 'p' : '.';
+                continue;
+            }
+            const std::string now = text_at(s, start + c * step + step / 2);
+            if (c > 0 && now == prev) {
+                wave += '.';
+                continue;
+            }
+            prev = now;
+            const bool x = now.find_first_of("xX") != std::string::npos, z = !now.empty() && now.find_first_not_of("zZ") == std::string::npos;
+            if (s.bit && now.size() == 1 && std::string_view("01").find(now[0]) != std::string_view::npos) wave += now[0];
+            else if (x) wave += 'x';
+            else if (z) wave += 'z';
+            else wave += '=', data.push_back(now);
+        }
+        out += "  {\"name\": " + quote(s.name) + ", \"wave\": " + quote(wave);
+        if (!data.empty()) {
+            out += ", \"data\": [";
+            for (size_t d = 0; d < data.size(); ++d) out += (d ? ", " : "") + quote(data[d]);
+            out += "]";
+        }
+        out += k + 1 < sigs.size() ? "},\n" : "}\n";
+    }
+    *signals = sigs.size();
+    return out + "]}\n";
+}
+
 bool WaveTabs::shown(const WaveView& v) {
     return v.started || !v.open_error.empty() || !v.fetch_error->empty() || (v.now.done && !v.now.error.empty() && v.wave->vars.empty());
 }

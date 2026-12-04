@@ -1560,6 +1560,7 @@ private:
     bool wave_mouse_down(const SDL_MouseButtonEvent& b);
     bool wave_mouse_motion(const SDL_MouseMotionEvent& m);
     void wave_mouse_up();
+    void wave_copy_wavedrom();
     void wave_run(int index);  // WaveTabs::commands()[index], on the tab in front
     bool waves_busy() const;
     void wave_wait(bool rows = false);

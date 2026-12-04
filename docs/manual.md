@@ -5467,6 +5467,20 @@ never lays one out again. A click on one does nothing.
   wraps), and a timeline wider than the preview goes on in rows under it,
   a section kept whole on a row where it can be.
 
+A `wavedrom` block is a WaveDrom timing diagram, its WaveJSON written as
+WaveDrom's own examples write it (keys bare, strings in single quotes,
+comments, a comma after the last element all read). Each signal is a row,
+its name at the left and its wave a cell a character: `0` `1` (`l` `h`,
+and `L` `H` with an arrow at the edge) its levels, `p` `n` (`P` `N`) a
+clock's period, `x` not known (hatched), `z` floating (the middle line),
+`=` and `2` to `9` a value in a box with its text from `data` in turn
+(smaller in a narrow box, left out where it does not fit), `.` the one
+before held, `|` a gap. `period` stretches a character over several cells,
+`phase` moves it left, `config`'s `hscale` widens the cells. `{}` is an
+empty row, a list in `signal` a group (its name first, over its rows,
+which are set in), and `head`'s and `foot`'s text go above and under.
+A diagram source that is WaveJSON in a `mermaid` block is drawn the same.
+
 A diagram with a mistake in it shows its code, under a line that says
 what and where (`mermaid: line 3: ...`). Other kinds show as code, with a
 line that says so.
@@ -6535,6 +6549,14 @@ one) has it shown in the sources' gutters, as a test run's with coverage
 is (see the Tests tab), and says how many files it covers and where it
 was read from.
 
+**Copy as WaveDrom** (Command search, in a wave tab) copies the rows on
+show as WaveDrom's WaveJSON, over the view (or the stretch chosen with
+`v`): a cell is a period of the first clock among them (from its first
+two rises; with none, the view in 32 cells), and each value is as it is
+in the middle of its cell. One-bit signals are their levels; a bus's
+values are boxes with their text as the row shows it; x and z are said
+as such; a value held is a dot.
+
 **Open the last run's waves** (`gW` in Normal mode, and in a wave tab;
 Command search) opens the dump the last simulation run wrote again, or,
 with no run yet, the newest dump in the project; with none, it says so.
@@ -6773,6 +6795,7 @@ src/sequence.cpp   sequence diagrams laid out: participants, lifelines, messages
 src/pie.cpp        pie charts laid out: wedges, their shares, a legend, as drawings
 src/gantt.cpp      Gantt charts (dates read and written, after/until, days left out, the axis's ticks) and timelines, as drawings
 src/mindmap.cpp    mindmaps laid out as a balanced tree from the root, as drawings
+src/wavedrom.cpp   WaveDrom timing diagrams: WaveJSON read (as its examples write it), its signals' waves as drawings
 src/raster.*       the diagrams' rasterizer: exact-area anti-aliased fills, strokes with joins, caps and dashes
 src/appmarkdown.cpp the Markdown preview's tab: drawn again as the file changes, following its cursor, links, pictures
 src/appimage.cpp   pictures: read on threads of their own and put on the GPU; an image file's tab (zoom, move)

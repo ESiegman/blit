@@ -511,6 +511,44 @@ def test_plans(t):
         t.check("plans.md at %s: a picture for each, the mistake's code under it" % size, "%d,%d" % (count(lines, r"^picture: diagram:"), count(lines, r"mermaid: line 4: no task nowhere")), "6,1")
 
 
+WAVEDROM = """# Transfer
+
+```wavedrom
+{ signal: [
+  { name: "clk",  wave: "p.....|..." },
+  { name: "dat",  wave: "x.345x|=.x", data: ["head", "body", "tail", "data"] },
+  { name: "req",  wave: "0.1..0|1.0" },
+  {},
+  ['bus',
+    { name: 'ack',  wave: "1.....|01.", },  // a comma after the last
+  ],
+], head: {text: 'A transfer'} }
+```
+
+```wavedrom
+{ signal: [ { name: "a", wave: "01" ] }
+```
+"""
+
+
+def test_wavedrom(t):
+    # WaveDrom's timing diagrams, in a ```wavedrom fence: its JSON as
+    # WaveDrom's examples write it (keys bare, strings in single quotes,
+    # comments, a comma after the last), a row a signal, a gap ({}), a
+    # group's name over its rows, each value's box; one that does not read
+    # said under its code.
+    f = t.write("wd.md", WAVEDROM)
+    layout = dump(t, "1600x1100", f)
+    for what, pat in (
+        ("a row a signal", r"^node clk "), ("a value's box, its text from data", r"^label data "), ("the gap", r"^node \(gap\) "),
+        ("the group, over its rows", r"^cluster bus "), ("set in under it", r"^node ack "),
+    ):
+        t.check("WaveDrom: " + what, count(layout, pat), 1)
+    t.check("WaveDrom: the one whose JSON does not read", count(layout, r"^diagram 2 error: not WaveJSON"), 1)
+    lines = run(t, "1600x1100", f)
+    t.check("WaveDrom: a picture, and the mistake under its code", "%d,%d" % (count(lines, r"^picture: diagram:"), count(lines, r"wavedrom: not WaveJSON")), "1,1")
+
+
 def test_today(t):
     # A Gantt chart that marks today is laid out again when the day changes
     # (and not before: its marker is at the day's midnight), at that day; one

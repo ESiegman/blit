@@ -167,6 +167,16 @@ bool App::wave_hit(int px, int py, Pane** pane) {
     return false;
 }
 
+// "Copy as WaveDrom": the rows on show over the view, as WaveJSON.
+void App::wave_copy_wavedrom() {
+    if (!pane_->doc->wave) return notify("The tab in front shows no waves");
+    size_t n = 0;
+    const std::string json = WaveTabs::wavedrom(*pane_->doc->wave, &n);
+    if (json.empty()) return notify("No signals on show to copy", 1);
+    SDL_SetClipboardText(json.c_str());
+    notify("Copied " + std::to_string(n) + (n == 1 ? " signal" : " signals") + " as WaveDrom");
+}
+
 void App::wave_run(int index) {
     if (!pane_->doc->wave) return notify("The tab in front shows no waves");
     waves_->tabs.run(*pane_->doc->wave, index);

@@ -125,6 +125,63 @@ def test_opened(t):
     )
 
 
+CLOCKED = """$timescale 1ns $end
+$scope module top $end
+$var wire 1 ! clk $end
+$var wire 4 " cnt [3:0] $end
+$var wire 1 # go $end
+$upscope $end
+$enddefinitions $end
+#0
+0!
+bxxxx "
+0#
+#5
+1!
+b0 "
+#10
+0!
+#15
+1!
+b1 "
+1#
+#20
+0!
+#25
+1!
+b10 "
+#30
+0!
+#35
+1!
+b11 "
+0#
+#40
+0!
+#45
+1!
+b100 "
+#50
+0!
+"""
+
+
+def test_copy_as_wavedrom(t):
+    # "Copy as WaveDrom": the rows on show over the view as WaveJSON, a cell
+    # a period of the clock among them (its first two rises), each value as
+    # it is in the middle of its cell; a bus's values as data.
+    W = setup(t)
+    t.write("work/clocked.vcd", CLOCKED)
+    got = run(t, "1600x900", "frame;wavewait;wavedromdump;command:Copy as WaveDrom;frame;toastdump", W + "/clocked.vcd")
+    for what, part in (
+        ("the clock", '{"name": "clk", "wave": "p..."}'),
+        ("a bus: its values in boxes, their text", '{"name": "cnt", "wave": "====", "data": ["0", "1", "2", "3"]}'),
+        ("a bit: its levels, held with dots", '{"name": "go", "wave": "01.0"}'),
+    ):
+        t.check("WaveDrom: " + what, any(part in l for l in got), True)
+    t.check("WaveDrom: copied, and said", any("Copied 3 signals as WaveDrom" in l for l in got), True)
+
+
 def test_next_change(t):
     # The cursor to the next change of the row chosen (n, N back), and the values there.
     W = setup(t)

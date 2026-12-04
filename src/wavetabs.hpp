@@ -124,7 +124,11 @@ public:
     static i64 chosen_var(const WaveView& v);
     static u64 change_key(const WaveView& v);
     static bool value_at_cursor(const WaveView& v, u32 var, std::string* out);
-    static bool bits_at_cursor(const WaveView& v, u32 var, std::string* out);  // (its bits, most significant first: "01", "0x")
+    static bool bits_at_cursor(const WaveView& v, u32 var, std::string* out);
+    // The rows on show over the view (or the stretch chosen with v) as
+    // WaveDrom's WaveJSON: a cell a period of the first clock among them
+    // (else 32 across), each value as it is in the middle of its cell.
+    static std::string wavedrom(const WaveView& v, size_t* signals);  // (its bits, most significant first: "01", "0x")
 
     // (The tests and the benchmarks.)
     std::string dump(WaveView& v, std::string_view what);
