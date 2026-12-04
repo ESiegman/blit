@@ -10,6 +10,7 @@ made from kernels.hip) by blit_isa_test; the tab with a stand-in hipcc
 AMDGPU target is installed (none on a Mac's own clang).
 """
 
+import glob
 import json
 import os
 import re
@@ -169,6 +170,14 @@ def test_thread_trace_beside_the_instructions(t):
             "1 profiles; stats_ui_output_agent_38380_dispatch_1.csv (gpucycles) by rocprofv3 \u00b7 thread trace, 1 thread, over 10%: vadd@k.hip")
 
 
+def amdgpu_clang():
+    """A clang++ that can compile for AMD's GPUs: the PATH's, else Homebrew's LLVM, else None."""
+    for c in [shutil.which("clang++")] + sorted(glob.glob("/opt/homebrew/opt/llvm*/bin/clang++") + glob.glob("/usr/local/opt/llvm*/bin/clang++"), reverse=True):
+        if c and "amdgcn" in subprocess.run([c, "--print-targets"], capture_output=True, text=True).stdout:
+            return c
+    return None
+
+
 def test_a_program_with_a_real_clang(t):
     clang = t.tool("clang++")
     targets = subprocess.run([clang, "--print-targets"], capture_output=True, text=True).stdout
@@ -239,9 +248,12 @@ def test_hip_without_rocm(t):
     )
     t.check("not a database: nothing", run_tool(b, "hipdb", t.path("db.json") + ".none", "/s"), "")
     # The stand-in itself, read by a real clang as clangd would: a kernel and its launches without errors.
-    clang = shutil.which("clang++")
+    # (Only a clang with the AMDGPU target reads HIP: Apple's has none, and
+    # stops at the -amdgpu-internalize-symbols its own driver passes. A
+    # Mac's Homebrew LLVM has it, as clangd there would.)
+    clang = amdgpu_clang()
     if not clang:
-        t.skip("no clang++")
+        t.skip("no clang++ with the AMDGPU target")
     stub = os.path.join(t.here, "..", "src", "hipstub")
     t.write("k.hip", HIP_PROGRAM)
     for arch in ("gfx1100", "gfx90a"):
