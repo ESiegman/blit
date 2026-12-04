@@ -32,5 +32,9 @@ bool parse_collapsed(std::string_view text, Profile* out, std::string* why);
 // its GPU; the kernels' names from its kernel_trace.csv where the samples
 // have none.
 bool parse_pc_samples(std::string samples, std::string kernels, Profile* out, std::string* why);
+// rocprofv3's thread trace's stats (--att: stats_ui_output_agent_N_dispatch_M.csv):
+// each instruction's cycles (its Latency) at its source line, for the ISA
+// tab as PC samples are, with the cycles it stalled and sat idle.
+bool parse_thread_trace_stats(std::string csv, Profile* out, std::string* why);
 
 }  // namespace blit

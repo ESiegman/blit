@@ -136,6 +136,53 @@ bool parse_pc_samples(std::string samples, std::string kernels, Profile* out, st
     return true;
 }
 
+bool parse_thread_trace_stats(std::string csv, Profile* out, std::string* why) {
+    Profile& p = *out;
+    auto s = CsvSource::from_bytes(std::move(csv), "stats.csv", {}, {}, why);
+    if (!s) return false;
+    const i64 c_insn = column_of(*s, "Instruction"), c_hits = column_of(*s, "Hitcount"), c_lat = column_of(*s, "Latency"), c_stall = column_of(*s, "Stall"),
+              c_idle = column_of(*s, "Idle"), c_src = column_of(*s, "Source");
+    if (c_insn < 0 || c_hits < 0 || c_lat < 0 || c_src < 0) return *why = "not rocprofv3's thread-trace stats (no Instruction, Hitcount, Latency and Source columns)", false;
+    auto cell = [&](u64 r, i64 c) { return c < 0 ? std::string() : s->cell(r, static_cast<u32>(c)); };
+    auto whole = [&](u64 r, i64 c) { return static_cast<u64>(std::max(0.0, number(cell(r, c)))); };
+    auto isa = std::make_shared<IsaSamples>();
+    std::vector<Profile::Frame> frames(1);
+    std::string kernel = "kernel";
+    for (u64 r = 0; r < s->rows(); ++r) {
+        const std::string insn = cell(r, c_insn);
+        if (insn.starts_with(';')) {  // ("; _Z4vaddPKfS0_Pfi": a kernel's start, its name in Source)
+            kernel = cell(r, c_src).empty() ? insn.substr(insn.find_first_not_of("; ")) : cell(r, c_src);
+            continue;
+        }
+        const u64 cycles = whole(r, c_lat);
+        if (!cycles) continue;
+        // Its source line, the last of where it was inlined from ("amd_hip_runtime.h:255 -> ... -> /root/m20/k.hip:8").
+        std::string where = cell(r, c_src), file;
+        if (const size_t arrow = where.rfind(" -> "); arrow != std::string::npos) where = where.substr(arrow + 4);
+        u32 line = 0;
+        if (const size_t colon = where.rfind(':'); colon != std::string::npos && colon > 0 && colon + 1 < where.size() &&
+                                                   std::all_of(where.begin() + static_cast<std::ptrdiff_t>(colon) + 1, where.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+            file = where.substr(0, colon);
+            line = static_cast<u32>(std::strtoul(where.c_str() + colon + 1, nullptr, 10));
+        }
+        frames[0] = {kernel, p.program, file, line};
+        p.add(frames, cycles, 1, "GPU", -1);
+        if (!file.empty() && line) {
+            // For the ISA tab: each instruction's cycles, as a PC sample's count is; how many of them stalled, and how many it sat idle.
+            InsnSamples& is = (*isa)[file][line][insn_key(insn)];
+            is.samples += cycles;
+            if (const u64 st = whole(r, c_stall)) is.stalls["STALLED"] += st;
+            if (const u64 id = whole(r, c_idle)) is.stalls["IDLE_BEFORE"] += id;
+        }
+    }
+    if (!p.samples) return *why = "no instruction with cycles in it", false;
+    p.isa = std::move(isa);
+    p.kind = "gpucycles";
+    p.unit = "cycles";
+    p.backend = "rocprofv3 \xC2\xB7 thread trace";
+    return true;
+}
+
 bool parse_collapsed(std::string_view text, Profile* out, std::string* why) {
     Profile& p = *out;
     std::vector<std::string_view> parts;
@@ -402,11 +449,17 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
     }
     std::string text;
     if (!fs_read_whole(path, &text, why, kFileMost, stop)) return false;
-    // rocprofv3's PC samples ("run_pc_sampling_stochastic.csv"), with the kernels traced beside them ("run_kernel_trace.csv").
-    if (const size_t at = path.rfind("_pc_sampling_"); at != std::string::npos && path.ends_with(".csv")) {
-        std::string kernels, ignore;
-        fs_read_whole(path.substr(0, at) + "_kernel_trace.csv", &kernels, &ignore, kFileMost, stop);
-        if (!parse_pc_samples(std::move(text), std::move(kernels), out, why)) return false;
+    // rocprofv3's PC samples ("run_pc_sampling_stochastic.csv"), with the kernels traced beside them ("run_kernel_trace.csv");
+    // or its thread trace's stats ("stats_ui_output_agent_38380_dispatch_1.csv": each instruction's cycles).
+    const bool att = path.ends_with(".csv") && text.starts_with("\"CodeObj\",\"Vaddr\",\"Instruction\",\"Hitcount\"");
+    if (const size_t at = path.rfind("_pc_sampling_"); att || (at != std::string::npos && path.ends_with(".csv"))) {
+        if (att) {
+            if (!parse_thread_trace_stats(std::move(text), out, why)) return false;
+        } else {
+            std::string kernels, ignore;
+            fs_read_whole(path.substr(0, at) + "_kernel_trace.csv", &kernels, &ignore, kFileMost, stop);
+            if (!parse_pc_samples(std::move(text), std::move(kernels), out, why)) return false;
+        }
         if (out->program.empty()) out->program = std::string(base_of(path));
         // (another machine's samples: their source files are that machine's)
         if (std::string host, there; split_remote(path, &host, &there)) {

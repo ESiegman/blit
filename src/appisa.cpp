@@ -385,7 +385,8 @@ bool App::isa_key(const SDL_KeyboardEvent& k) {
         std::string detail;
         for (const auto& [c, why] : by) detail += why + "  " + std::to_string(c) + " (" + std::to_string(c * 100 / std::max<u64>(1, sum.samples)) + "%)\n";
         if (sum.issued_known) detail += "issued  " + std::to_string(sum.issued) + " of " + std::to_string(sum.samples) + "\n";
-        const std::string head = what + ": " + std::to_string(sum.samples) + (sum.samples == 1 ? " sample" : " samples") + (by.empty() ? "" : ", most stalled on " + top_stall(sum));
+        const bool cycles = p->unit == "cycles";  // (a thread trace's: each instruction's cycles)
+        const std::string head = what + ": " + std::to_string(sum.samples) + (cycles ? " cycles" : sum.samples == 1 ? " sample" : " samples") + (by.empty() ? "" : cycles ? ", most of them " + top_stall(sum) : ", most stalled on " + top_stall(sum));
         if (!detail.empty() && detail.back() == '\n') detail.pop_back();
         notify(head, 0, detail.empty() ? std::string() : head + "\n" + detail);
         return term_drop_text_ = true;

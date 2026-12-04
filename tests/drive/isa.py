@@ -145,6 +145,30 @@ def test_samples_beside_the_instructions(t):
     t.check("K: the instruction's stalls, each reason's count and how many issued under it", got[k:], ["blit: s_waitcnt vmcnt(0): 4 samples, most stalled on waitcnt", "WAITCNT  3 (75%)", "ALU_DEPENDENCY  1 (25%)", "issued  0 of 4"])
 
 
+
+def test_thread_trace_beside_the_instructions(t):
+    # rocprofv3 --att's stats (each instruction's cycles, stalled and idle),
+    # opened as a profile: the same columns as PC samples, of cycles.
+    fake_project(t)
+    t.write("stats_ui_output_agent_1_dispatch_1.csv", fixture(t, "att-stats.csv", t.dir))
+    opened = "workdir:%s;profopen:%s;open:%s;command:Show the assembly beside the file;isadump" % (t.dir, t.path("stats_ui_output_agent_1_dispatch_1.csv"), t.path("kernels.hip"))
+    got = t.once(opened)
+    rows = [l for l in got if "\u2502" in l]
+    t.check("each instruction's share of the cycles, and what most of them were", [l for l in rows if "%" in l.split("\u2502")[0]], [
+        " 10.0% \u2588\u258b         stalled         \u2502     s_load_b64 s[2:3], s[0:1], 0x0",
+        " 20.0% \u2588\u2588\u2588\u258e       idle before     \u2502     global_load_b32 v2, v[2:3], off",
+        " 60.0% \u2588\u2588\u2588\u2588       stalled         \u2502     s_waitcnt vmcnt(0)",
+        " 10.0% \u2588\u258b                         \u2502     v_fmac_f32_e32 v3, s3, v2",
+    ])
+    got = t.once(opened + ";key:cmd+alt+Right;vim:gg;key:];key:s;key:shift+K")
+    t.check("K: in cycles", next(l for l in got if l.startswith("blit: s_waitcnt")), "blit: s_waitcnt vmcnt(0): 600 cycles, most of them stalled")
+    # And an MI300X's (gfx942, rocprofv3 1.4.1: vadd, its source k.hip on the droplet).
+    shutil.copy(os.path.join(t.here, "gpu", "isa", "mi300x-att-stats.csv"), t.path("stats_ui_output_agent_38380_dispatch_1.csv"))
+    got = t.once("profopen:%s;profdump" % t.path("stats_ui_output_agent_38380_dispatch_1.csv"))
+    t.check("an MI300X's thread trace, read as a profile of cycles", got[-1].split("; tab:")[0],
+            "1 profiles; stats_ui_output_agent_38380_dispatch_1.csv (gpucycles) by rocprofv3 \u00b7 thread trace, 1 thread, over 10%: vadd@k.hip")
+
+
 def test_a_program_with_a_real_clang(t):
     clang = t.tool("clang++")
     targets = subprocess.run([clang, "--print-targets"], capture_output=True, text=True).stdout

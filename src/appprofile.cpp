@@ -1161,6 +1161,8 @@ void App::prof_layout(FrameDesc& fd) {
                 std::snprintf(sum, sizeof sum, "%.1f MB %s \xC2\xB7 %s sampled", static_cast<double>(p.weight) / 1048576.0, p.kind == "held" ? "held at the end" : "allocated", with_commas(p.samples).c_str());
             else if (p.kind == "gpu")  // (a rocpd trace: each kernel dispatch and memory copy a sample, weighing its time)
                 std::snprintf(sum, sizeof sum, "%s dispatch%s and copies \xC2\xB7 %.2f ms on the GPU \xC2\xB7 %u lane%s", with_commas(p.samples).c_str(), p.samples == 1 ? "" : "es", static_cast<double>(p.weight) * 1e-6, p.threads, p.threads == 1 ? "" : "s");
+            else if (p.kind == "gpucycles")  // (a thread trace's stats: each instruction's cycles)
+                std::snprintf(sum, sizeof sum, "%s cycles over %s instructions \xC2\xB7 thread trace", with_commas(p.weight).c_str(), with_commas(p.samples).c_str());
             else if (p.kind == "gpusamples")  // (rocprofv3's PC samples: each where a kernel was)
                 std::snprintf(sum, sizeof sum, "%s PC samples \xC2\xB7 %.2f s \xC2\xB7 %u GPU%s", with_commas(p.samples).c_str(), p.seconds, p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "waiting")
