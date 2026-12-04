@@ -17,7 +17,7 @@ HEAD = "app on gpubox · AMD Instinct MI300X VF (gfx942)  rocpd 3.0.4 · 9.00 ms
 T0 = 5_000_000_000  # (a trace's times are the machine's clock: what the tab shows is from its start)
 
 
-def make_rocpd(t, path):
+def make_rocpd(t, path, samples=False):
     """(As an MI300X's rocprofv3 1.4.1 wrote one: a call and what it made
     joined by stack_id, corr_id the ROCTx range's.) One process (pid 100) and its main thread: a copy to the GPU, two
     launches (vadd's with its place in the source), a wait; a ROCTx range
@@ -44,6 +44,15 @@ def make_rocpd(t, path):
     for k in (("void vadd<float>(float const*, float*, int)", 3_000_000, 6_000_000, 2, 1), ("scale(float*, float, int)", 6_100_000, 8_000_000, 3, 2)):
         db.execute("INSERT INTO kernels VALUES (?, 1, 'Queue 0', 1, ?, ?, ?, 10, 4096, 1, 1, 256, 1, 1, 0, 0, ?)", (k[0], T0 + k[1], T0 + k[2], k[3], k[4]))
     db.execute("INSERT INTO memory_copies VALUES ('MEMORY_COPY_HOST_TO_DEVICE', ?, ?, 1, 0, 4194304, 'Xeon', 'gfx942')", (T0 + 500_000, T0 + 1_900_000))
+    if samples:  # (rocprof-sys's: each frame a row, outermost first; its own library's and its handler's among them)
+        db.execute("CREATE TABLE samples (category TEXT, pid INTEGER, tid INTEGER, timestamp INTEGER, event_id INTEGER, extdata TEXT, line_info TEXT)")
+        app, tool = "/work/app", "/opt/rocm/lib/librocprof-sys.so.1.9.0"
+        event = 0
+        for n, leaf in enumerate(["setup", "setup", "inner", "inner"]):
+            for name, module, line in (("main", app, None), (leaf, app, 12 if leaf == "inner" else None), ("__sigaction", "/lib/libc.so.6", None), ("tool_frame", tool, None)):
+                event += 1
+                db.execute("INSERT INTO samples VALUES ('timer_sampling', 100, 100, ?, ?, ?, ?)",
+                           (T0 + 100_000 + n * 500_000, event, '{"file":"%s","name":"%s"}' % (module, name), '{"file":"%s","line":%d}' % (src, line) if line else "{}"))
     db.commit()
     db.close()
 
@@ -98,6 +107,16 @@ def test_moving_about(t):
     t.check("Enter on a dispatch: its call's place in the source", got[-1], "> |line 12")
     got = opened(t, t.path("proj/run_results.db"), "key:j;key:j;key:j;key:j;key:j;key:j;key:w;frame;tracedump:status")
     t.check("j to the copies, w to the copy", got[-1].split(" · ")[0:4], ["Host to device 4 MB", "1.40 ms", "at 500 µs", "Xeon → gfx942"])
+
+
+def test_cpu_samples(t):
+    setup(t)
+    make_rocpd(t, t.path("proj/sampled.db"), samples=True)
+    got = opened(t, t.path("proj/sampled.db"), "tracedump")
+    t.check("a track of them under the process, after the thread's", [label(l) for l in got[5:9]], ["\u25be app 100", "Main thread 100", "Markers 100", "CPU samples 100"])
+    got = opened(t, t.path("proj/sampled.db"), "key:j;key:j;key:w;key:w;key:w;frame;tracedump:status;key:Return;frame;docdump:0")
+    t.check("each sample the function it was in, until the next", got[-3].split(" \u00b7 ")[:3], ["inner", "500 \u00b5s", "at 1.10 ms"])
+    t.check("Enter: its line", got[-1], "> |line 12")
 
 
 def test_a_range_as_a_profile(t):
@@ -163,4 +182,5 @@ def test_an_mi300x_trace(t):
     t.check("its tracks: the process, the stream, the copies' counters, the thread", [label(l) for l in got[5:7]], ["▾ ./k 481273", "STREAM [\" 0 \"]"])
     t.check("/vadd: the first dispatch, its name as the Profile tab's", got[-2].split(" · ")[:2], ["vadd", "6.58 µs"])
     t.check("f: the launch, by its flow", got[-1].split(" · ")[:3], ["hipLaunchKernel", "578 µs", "at 105 ms"])
+
 

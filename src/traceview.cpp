@@ -419,6 +419,7 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
     if (about.api) counts += " " + std::string(kDot) + " " + count_of(about.api, "API call", "API calls");
     if (about.dispatches) counts += " " + std::string(kDot) + " " + count_of(about.dispatches, "dispatch", "dispatches");
     if (about.copies) counts += " " + std::string(kDot) + " " + count_of(about.copies, "copy", "copies");
+    if (about.samples) counts += " " + std::string(kDot) + " " + count_of(about.samples, "CPU sample", "CPU samples");
     if (about.markers) counts += " " + std::string(kDot) + " " + count_of(about.markers, "marker", "markers");
     g.put(0, c + 2, counts, 1);
     std::string win = trace_time(std::max(0.0, t0)) + " \xE2\x80\x93 " + trace_time(std::min(len, t1)) + " (" + trace_time(t1 - t0) + " shown)";

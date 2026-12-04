@@ -17,7 +17,8 @@ class SqlDb;
 struct TraceAbout {
     std::string program, host, gpu, kind;  // kind: "Chrome JSON", "rocpd 3.0.4", ...
     u64 api = 0, dispatches = 0, copies = 0, markers = 0;
-    u64 spans = 0;  // (a trace of no API: its spans, all told)
+    u64 spans = 0;    // (a trace of no API: its spans, all told)
+    u64 samples = 0;  // (the CPU's, rocprof-sys's)
 };
 
 bool read_chrome_trace(std::string_view text, TraceIndex* out, TraceAbout* about, std::string* why);

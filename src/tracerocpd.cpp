@@ -174,6 +174,52 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
         }
     }
 
+    // The CPU's samples (rocprof-sys's: each frame of a sample a row of its
+    // own, outermost first), as spans on a track of each thread's: the
+    // function it was in (its innermost frame, rocprof-sys's own and its
+    // signal handler's left out), lasting until the next sample (a
+    // millisecond at most).
+    if (auto ss = ask(db,
+                      "SELECT pid, tid, timestamp, json_extract(extdata, '$.name'), json_extract(extdata, '$.file'), json_extract(line_info, '$.file'), json_extract(line_info, '$.line') "
+                      "FROM samples WHERE category IN ('timer_sampling', 'overflow_sampling') ORDER BY tid, timestamp, event_id",
+                      stop, &ignore);
+        ss && ss->rows()) {
+        struct Sample {
+            std::string pid, tid, name, place;
+            u64 t = 0;
+            bool cut = false;
+        };
+        std::vector<Sample> got;
+        for (u64 r = 0; r < ss->rows(); ++r) {
+            if ((r & 0xfff) == 0 && stop.stop_requested()) return false;
+            const u64 t = whole(ss->cell(r, 2));
+            const std::string tid = ss->cell(r, 1);
+            if (got.empty() || got.back().t != t || got.back().tid != tid) got.push_back({ss->cell(r, 0), tid, {}, {}, t, false});
+            Sample& s = got.back();
+            if (s.cut) continue;
+            const std::string name = ss->cell(r, 3), module = ss->cell(r, 4);
+            if (name == "__sigaction" || name == "__restore_rt" || name == "__kernel_rt_sigreturn") {
+                s.cut = true;  // (from here in, the sampler's handler)
+                continue;
+            }
+            if (module.find("librocprof-sys") != std::string::npos) continue;
+            s.name = name;
+            s.place = ss->cell(r, 5).empty() ? std::string() : ss->cell(r, 5) + ":" + ss->cell(r, 6);
+        }
+        std::map<std::pair<std::string, std::string>, u32> sampled;
+        for (size_t i = 0; i < got.size(); ++i) {
+            const Sample& s = got[i];
+            if (s.name.empty()) continue;
+            const bool next = i + 1 < got.size() && got[i + 1].tid == s.tid;
+            const u64 t1 = s.t + std::min<u64>(1'000'000, next && got[i + 1].t > s.t ? got[i + 1].t - s.t : 1'000'000);
+            auto it = sampled.find({s.pid, s.tid});
+            if (it == sampled.end())
+                it = sampled.emplace(std::pair{s.pid, s.tid}, out->track("CPU samples " + s.tid, static_cast<i32>(proc(s.pid)), TraceKind::kThread, static_cast<u32>(whole(s.tid) * 2 + 1) + 500000)).first;
+            out->span(it->second, s.t, t1, s.name, 0, "CPU sample", s.place);
+            ++about->samples;
+        }
+    }
+
     // Counters sampled over time (rocprof-sys's telemetry: busy, temperature, power, memory), each on its process.
     if (auto ps = ask(db,
                       "SELECT I.name, P.pid, S.timestamp, E.value FROM rocpd_pmc_event E "
@@ -191,7 +237,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
     }
     if (stop.stop_requested()) return false;
     out->finish();
-    if (!about->api && !about->dispatches && !about->copies && !about->markers) return *why = "no API calls, dispatches or copies in it (traced without --hip-trace or --kernel-trace?)", false;
+    if (!about->api && !about->dispatches && !about->copies && !about->markers && !about->samples) return *why = "no API calls, dispatches or copies in it (traced without --hip-trace or --kernel-trace?)", false;
     return true;
 }
 

@@ -1320,6 +1320,16 @@ def test_fake_gpu_waves_view(t):
           "Dispatch 1:1:2 · scale · 4 waves|  scale.hip:3 · 4 waves|    (2,0,0)/0         thread 12|    (2,0,0)/1         thread 13|    (2,0,0)/2         thread 14|    (2,0,0)/3         thread 15")
 
 
+def test_fake_gpu_core(t):
+    # A GPU core file (rocgdb's gcore of a faulting kernel, as on an
+    # MI300X): opened as any core is, its waves are there to look at.
+    F = fake_setup(t)
+    prog = F + "/prog"
+    t.write("fake/prog.core", "core")
+    got = fake(t, "debugcore:%s:%s;debugwait:stopped;debugwait:answers;command:Show the GPU's waves;debugwait:answers;resultsdump" % (prog, t.path("fake/prog.core")), prog, env={"BLIT_FAKE_DAP_WAVES": "12"})
+    check(t, "the core's waves, the stopped one first", got.split(" ;; ")[-1].split("|")[0], "GPU waves: 12 GPU waves in 2 dispatches \u00b7 stopped: wave (1,0,0)/2 at vadd.hip:12 (thread 10)")
+
+
 def test_fake_gpu_lanes_registers_dispatches(t):
     # The current wave's lanes under the waves' heading (exec lit, the
     # current lane in the accent), Enter on one makes it the current lane;
