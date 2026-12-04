@@ -233,3 +233,32 @@ def test_hipify_statistics(t):
     t.check("named HIPIFY statistics", "HIPIFY statistics" in got, True)
     got = t.once("workdir:%s;frame;buildrun:make port;buildwait;frame;problemsdump" % p)
     t.check("its warning a problem", "W 42:5 CUDA identifier is unsupported in HIP." in got[-1], True)
+
+
+def test_the_machine_tabs_gpus(t):
+    # The Machine tab's GPU section: amd-smi's figures and the processes on
+    # the GPUs (the RX 7900 XT's JSON); where there is no amd-smi, the
+    # driver's files: busy and VRAM.
+    t.write("bin/amd-smi", '#!/bin/sh\ncase "$1" in metric) cat "%s";; process) cat "%s";; esac\n' % (fixture(t, "metric.json"), fixture(t, "process.json")), mode=0o755)
+    t.init(INIT)
+    got = t.once("command:Show the machine;machinewait:2;frame;machinedump:gpu", env={"PATH": t.path("bin") + os.pathsep + t.env["PATH"]})
+    t.check("amd-smi's: each GPU's figures, then the processes", got[-1].split(" | "), [
+        "GPUs  \u00b7 amd-smi",
+        "GPU 0    \u258f\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7   1%   \u2581",
+        "         868 MB of 20.0 GB VRAM  \u00b7 memory 0% busy  \u00b7 26 W  \u00b7 38 \u00b0C",
+        "GPU 1    " + "\u00b7" * 24 + "  N/A   \u2581",
+        "         25 MB of 512 MB VRAM  \u00b7 42 \u00b0C",
+        "On the GPUs",
+        "     PID  GPU        VRAM   CU  COMMAND",
+        "    1783    0      145 MB    0  /home/u/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/bin/python3.12",
+    ])
+    got = t.once("command:Show the machine;machinewait:2;frame;machinedump:go:1783", env={"PATH": t.path("bin") + os.pathsep + t.env["PATH"]})
+    t.check("a GPU process's line is its, for K", got[-1], "on 1783")
+    sysfs(t, 81, 65 << 30, 192 << 30)
+    path = os.pathsep.join(p for p in t.env["PATH"].split(os.pathsep) if not os.path.exists(os.path.join(p, "amd-smi")))
+    got = t.once("command:Show the machine;machinewait:2;frame;machinedump:gpu", env={"BLIT_GPU_SYSFS": t.path("drm"), "PATH": path})
+    t.check("the driver's files: busy and VRAM", got[-1].split(" | "), [
+        "GPUs  \u00b7 the driver's files (amd-smi is not there): busy and VRAM only",
+        "GPU 0    " + "\u2588" * 19 + "\u258d" + "\u00b7" * 4 + "  81%   \u2587",
+        "         65.0 GB of 192.0 GB VRAM",
+    ])

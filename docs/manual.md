@@ -6254,6 +6254,15 @@ window is, and not at all otherwise. `K` on a process's line ends it
 (SIGTERM), `9K` kills it (SIGKILL), each asked first with the process
 named; on a host, through `kill` there.
 
+Where the machine has AMD GPUs, a **GPUs** section comes after the disk:
+each GPU's busy (and the last ten minutes of it as a strip), memory busy,
+VRAM used of all, power, temperature and clock, from `amd-smi metric
+--json`, then the processes on the GPUs (pid, GPU, VRAM, CU occupancy,
+command) from `amd-smi process --json`, looked at every other second;
+`K` ends one of those as it does any process, for the forgotten kernel
+holding the GPU. Where amd-smi is not there, the driver's own files say
+the busy and VRAM. A machine with neither (a Mac) has no such section.
+
 ### Comparing files
 
 "Compare with another file…" compares the file in front with one chosen
