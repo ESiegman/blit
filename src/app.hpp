@@ -2556,7 +2556,7 @@ private:
     void pins_from_vivado();
     void pins_fetch(const std::string& part);  // a 7-series part's pins from prjxray-db
     bool pins_busy() const;
-    std::string pins_dump();
+    std::string pintab_dump();
     bool tcl_vivado();  // (apptcl.cpp) Vivado's Tcl session, started if it is not running: false if it could not be
     // The ILA tab (appila.cpp, ila.hpp): an ILA in the FPGA on the board,
     // through Vivado's Tcl session: its probes' trigger, arm and capture.

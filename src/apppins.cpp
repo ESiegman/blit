@@ -520,7 +520,7 @@ void App::pins_from_vivado() {
 
 bool App::pins_busy() const { return pinsui_ && (pinsui_->asking || !pinsui_->fetching.empty()); }
 
-std::string App::pins_dump() {
+std::string App::pintab_dump() {
     if (!pinsui_) return "no pins";
     const Doc* d = find_doc(pinsui_->doc);
     if (!d) return "no tab";
