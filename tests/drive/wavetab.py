@@ -695,6 +695,18 @@ def test_compare_runs(t):
     t.check("another tab's run: the rows that differ said", any(l.endswith(" differs") for l in lines), True)
 
 
+def test_in_parts(t):
+    # A large dump read in parts at once (made to cut Icarus's, small, by
+    # BLIT_WAVE_PARTS: from 1 byte, every 512): the same waves as read in one.
+    W = setup(t)
+    script = "frame;wavewait;key:j;key:j;key:j;key:j;key:r" + ";key:n" * 8 + ";wavedump;wavedump:load"
+    whole = run(t, "1600x900", script, W + "/icarus.vcd")
+    parts = run(t, "1600x900", script, W + "/icarus.vcd", env={"BLIT_WAVE_PARTS": "1,512"})
+    load = [l for l in parts if l.startswith("load:")]
+    t.check("read in parts", bool(load) and re.search(r", in \d+ parts$", load[0]) is not None, True)
+    t.check("the same waves", J(l for l in parts if not l.startswith("load:")), J(l for l in whole if not l.startswith("load:")))
+
+
 def halves(t, W):
     """The first half of Icarus's dump (cut in a line) and the rest: their paths, and its size."""
     with open(W + "/icarus.vcd", "rb") as f:

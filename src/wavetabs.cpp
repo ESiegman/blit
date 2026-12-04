@@ -740,7 +740,7 @@ std::string delta_text(const Wave& w, u64 from, u64 to) { return (to >= from ? "
 // How far it is read, for the bottom row.
 std::string reading(const WaveView& v) {
     if (!v.load || !v.load->size()) return "Reading\xE2\x80\xA6";
-    return "Reading " + std::to_string(v.load->read() * 100 / v.load->size()) + "%";
+    return "Reading " + std::to_string(v.load->read() * 100 / v.load->size()) + "%" + (v.load->in_parts() ? ", in " + std::to_string(v.load->parts()) + " parts" : "");
 }
 
 // Whether two readings of a dump have the same signals (a rerun of the same design).
@@ -2157,7 +2157,7 @@ std::string WaveTabs::dump_load(const WaveView& v, bool on_show) {
     const WaveLoad* l = v.load.get();
     return "load: " + leaf_of(v.path) + (on_show ? " on show" : " behind another tab") + ", " + std::to_string(l ? l->read() : 0) + " bytes read, grown " +
            std::to_string(l ? l->grown() : 0) + " times, read again " + std::to_string(v.agains) + " times" + (v.changed ? ", changed" : "") +
-           (!l ? "" : l->waiting() ? ", waiting for more" : l->finished() ? ", finished" : ", reading");
+           (!l ? "" : l->waiting() ? ", waiting for more" : l->finished() ? ", finished" : ", reading") + (l && l->parts() ? ", in " + std::to_string(l->parts()) + " parts" : "");
 }
 
 // A wave tab (the first in front), as the tests see it:

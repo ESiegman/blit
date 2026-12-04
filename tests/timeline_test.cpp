@@ -1833,6 +1833,113 @@ int run_analog(u64 seeds) {
 
 }  // namespace
 
+// --- Read in parts at once (WaveLoad::read_parts, made to cut small
+// dumps by BLIT_WAVE_PARTS): the same Wave as read in one, notes on the
+// same lines, $dumpoff stretches across parts, values the same either side
+// of a cut, strings, events, reals, wide buses with x and z; parts of
+// several sizes; a budget met in a part; a file that is not all there.
+std::string made_up_mixed(u64 cycles) {
+    std::string out = "$timescale 1ns $end\n$scope module t $end\n"
+                      "$var wire 1 ! clk $end\n$var wire 1 \" a $end\n$var wire 8 # bus [7:0] $end\n"
+                      "$var wire 100 $ wide [99:0] $end\n$var real 64 % r $end\n$var string 1 & s $end\n"
+                      "$var event 1 ' e $end\n$var wire 1 ( same $end\n$upscope $end\n$enddefinitions $end\n"
+                      "$dumpvars\n0!\nx\"\nb0 #\nbz $\nr0 %\nsidle &\n1(\n$end\n";
+    u64 x = 0x9E3779B97F4A7C15ull;
+    auto rnd = [&] {
+        x ^= x << 13, x ^= x >> 7, x ^= x << 17;
+        return x;
+    };
+    bool off = false;
+    for (u64 c = 1; c <= cycles; ++c) {
+        out += "#" + std::to_string(c * 10) + "\n";
+        if (c % 3 == 0) out += "#" + std::to_string(c * 10) + "\n";  // (a time again: the same time)
+        out += (c & 1) ? "1!\n" : "0!\n";
+        if (c % 97 == 0 && !off) {
+            out += "$dumpoff\nx!\nx\"\nbx #\nbx $\n$end\n";
+            off = true;
+            continue;
+        }
+        if (off && c % 97 == 41) out += "$dumpon\n1!\n0\"\nb1 #\nb0 $\n$end\n", off = false;
+        if (off) continue;
+        if (rnd() % 3 == 0) out += std::string(rnd() % 2 ? "1" : "0") + "\"\n";
+        if (rnd() % 2 == 0) {
+            out += "b";
+            for (int k = 7; k >= 0; --k) out += (rnd() & 7) == 0 ? 'x' : (rnd() & 1) ? '1' : '0';
+            out += " #\n";
+        }
+        if (c % 7 == 0) {
+            out += "b";
+            for (int k = 0; k < 100; ++k) out += "01xz"[rnd() & 3];
+            out += " $\n";
+        }
+        if (c % 5 == 0) out += "r" + std::to_string(static_cast<double>(rnd() % 1000) / 8.0) + " %\n";
+        if (c % 11 == 0) out += std::string("s") + (c % 22 ? "busy" : "idle") + " &\n";
+        if (c % 13 == 0) out += "1'\n";
+        if (c % 9 == 0) out += "1(\n";  // (the value it has: no change, either side of a cut)
+        if (c % 101 == 0) out += "$comment a word $end\n";
+        if (c % 211 == 0) out += "1?\n";  // (a code not declared: a note, on its line)
+    }
+    return out;
+}
+
+std::shared_ptr<Wave> load_whole(const std::string& path, u64 max_bytes, u32* parts) {
+    WaveLoad::ReadAt read_at;
+    u64 size = 0;
+    std::string err;
+    if (!WaveLoad::local_file(path, &read_at, &size, &err)) return check(false, "parts: open " + path + ": " + err), std::make_shared<Wave>();
+    WaveLoad load(std::make_shared<Wave>(), read_at, size, max_bytes);
+    load.wait();
+    *parts = load.parts();
+    return load.wave();
+}
+
+int run_parts(const std::string& dir, std::string scratch) {
+    if (scratch.empty()) {
+        const char* tmp = std::getenv("TMPDIR");
+        std::string t = std::string(tmp && *tmp ? tmp : "/tmp") + "/blit-parts-XXXXXX";
+        if (!::mkdtemp(t.data())) return std::fprintf(stderr, "FAIL: no scratch folder\n"), 1;
+        scratch = t;
+    }
+    const std::string mixed = scratch + "/mixed.vcd";
+    write_file(mixed, made_up_mixed(20000));
+    std::vector<std::string> paths{mixed};
+    for (const char* n : {"icarus.vcd", "verilator.vcd", "yosys.vcd", "pyvcd.vcd", "icarus-rerun.vcd"}) paths.push_back(dir + "/" + n);
+    for (const std::string& path : paths) {
+        const std::string text = slurp(path);
+        const auto whole = read_vcd(text);
+        for (const u64 part : {u64{97}, u64{512}, u64{4096}, u64{65536}}) {
+            if (part * 2 > text.size() || text.size() < 8192) continue;  // (one smaller is read whole by the first read)
+            ::setenv("BLIT_WAVE_PARTS", ("1," + std::to_string(part)).c_str(), 1);
+            u32 parts = 0;
+            const auto got = load_whole(path, 0, &parts);
+            const std::string what = path.substr(path.rfind('/') + 1) + " in parts of " + std::to_string(part);
+            check(parts >= 2, what + ": cut into parts (" + std::to_string(parts) + ")");
+            check(same_wave(*got, *whole), what + ": the same as read in one");
+            if (!same_wave(*got, *whole)) {
+                for (size_t k = 0; k < std::min(got->notes.size(), whole->notes.size()); ++k)
+                    if (got->notes[k] != whole->notes[k]) std::fprintf(stderr, "  note %zu: %s | %s\n", k, got->notes[k].c_str(), whole->notes[k].c_str());
+                std::fprintf(stderr, "  start %llu %llu end %llu %llu off %zu %zu notes %zu %zu error '%s' '%s'\n", (unsigned long long)got->start, (unsigned long long)whole->start,
+                             (unsigned long long)got->end, (unsigned long long)whole->end, got->off.size(), whole->off.size(), got->notes.size(), whole->notes.size(), got->error.c_str(), whole->error.c_str());
+                for (size_t k = 0; k < std::min(got->lanes.size(), whole->lanes.size()); ++k)
+                    if (got->lanes[k].size() != whole->lanes[k].size()) std::fprintf(stderr, "  lane %zu: %llu changes, %llu read in one\n", k, (unsigned long long)got->lanes[k].size(), (unsigned long long)whole->lanes[k].size());
+            }
+        }
+    }
+    // Read in one below the size given.
+    ::setenv("BLIT_WAVE_PARTS", "1000000000,512", 1);
+    u32 parts = 0;
+    load_whole(mixed, 0, &parts);
+    check(parts == 0, "parts: a dump smaller than the size: read in one");
+    // A budget met in a part: stopped, and said, with what came before it.
+    ::setenv("BLIT_WAVE_PARTS", "1,4096", 1);
+    const auto small = load_whole(mixed, 200'000, &parts);
+    check(small->done && small->error.find("timeline.max_mb") != std::string::npos && small->end > 0 && small->end < read_vcd(slurp(mixed))->end, "parts: a budget met: stopped and said (" + small->error + ")");
+    ::unsetenv("BLIT_WAVE_PARTS");
+    if (failures) return 1;
+    std::printf("parts ok\n");
+    return 0;
+}
+
 int main(int argc, char** argv) {
     const std::string cmd = argc > 1 ? argv[1] : "";
     if (cmd == "check" && argc > 2) return run_check(argv[2], argc > 3 ? std::atoi(argv[3]) : 200, argc > 4 ? argv[4] : "");
@@ -1841,6 +1948,7 @@ int main(int argc, char** argv) {
     if (cmd == "load" && argc > 2) return run_load(argv[2], argc > 3 ? std::strtoull(argv[3], nullptr, 10) : 0);
     if (cmd == "bench" && argc > 2) return run_bench(argv[2]);
     if (cmd == "analog") return run_analog(argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 60);
-    std::fprintf(stderr, "usage: blit_timeline_test check DIR [SEEDS [SCRATCH]] | load FILE [MAX_MB] | gen FILE MB | genfst FILE M | bench FILE | analog [SEEDS]\n");
+    if (cmd == "parts" && argc > 2) return run_parts(argv[2], argc > 3 ? argv[3] : "");
+    std::fprintf(stderr, "usage: blit_timeline_test check DIR [SEEDS [SCRATCH]] | load FILE [MAX_MB] | gen FILE MB | genfst FILE M | bench FILE | analog [SEEDS] | parts DIR [SCRATCH]\n");
     return 2;
 }

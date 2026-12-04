@@ -85,6 +85,11 @@ public:
     size_t add_event(u64 t);
     // Gives back what the lists took on beyond their size (the end of a load).
     void shrink();
+    // Another lane's changes after this one's (the same kind and width; its
+    // first change at or after this one's last), as if each were added
+    // here: a first value this lane already has is no change. Taken whole
+    // where this lane has none. Returns the bytes taken on, as the adds do.
+    size_t append(Lane&& more);
 
     // --- Queries.
     // How many changes come before t, and at or before t: O(log n + 256).

@@ -49,6 +49,16 @@ def test_the_analog_pyramid(t):
     t.check("analog", out if code else "ok", "ok")
 
 
+def test_read_in_parts(t):
+    # A large VCD read in parts at once (src/wave.cpp read_parts, made to cut
+    # small dumps by BLIT_WAVE_PARTS): the same Wave as read in one, for the
+    # real dumps and a made-up one with $dumpoff stretches, strings, events,
+    # reals, x and z, times twice and notes; a budget met in a part.
+    os.makedirs(t.path("parts"), exist_ok=True)
+    code, out = tl(t, "parts", os.path.join(t.here, "wave"), t.path("parts"))
+    t.check("parts", out if code == 0 else "failed (%d)" % code, "parts ok")
+
+
 def test_a_memory_budget(t):
     # Read as blit reads a file, on a thread: past timeline.max_mb it stops,
     # says so, and keeps what it read.

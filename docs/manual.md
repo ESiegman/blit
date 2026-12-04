@@ -6491,6 +6491,15 @@ and how much time the view spans.
 
 The dump is read on a thread of its own (as fast as the disk gives it,
 about 600 MB a second), and what has arrived shows while the rest comes.
+A VCD of 1 GB or more on this machine is read in parts at once: once its
+signals are read, the rest is cut at lines that start a time (`#`), every
+64 MB or so, the parts read on as many threads as there are cores (less
+one), and each put in place after the one before it, so the waves still
+grow from the start of the run as it reads (the bottom row says
+"Reading 40%, in 18 parts"). It is the same dump as read in one: values
+either side of a cut, `$dumpoff` stretches across one, and notes on the
+lines they were on. It takes more memory while it reads (about a part a
+thread more).
 Opened for the first time, the list is each scope's signals (up to 64)
 under the scope's name, a signal seen under another name (an alias, as
 `tb.clk` and `tb.u_cnt.clk`) once; a dump of one scope has no headings.
@@ -7222,7 +7231,9 @@ does not finish and takes all the memory the machine has.
   choosing text does not scroll the view past its edge; the outline box
   is for the mouse and the wheel.
 - Waves: a VCD dump is read whole, in one pass (about 600 MB a second on
-  an M5 Pro), and an FST file whole through libfst (about 40 million
+  an M5 Pro; one of 1 GB or more in parts at once, 2.3 times as fast on 4
+  cores; a `#` line inside a `$comment` can be taken for a cut, and a time
+  that goes back at a cut is taken as it is, not said), and an FST file whole through libfst (about 40 million
   changes a second: Verilator's 180 MB of a million cycles in 3.3
   seconds), every variable's changes kept in memory (one or two
   bytes a change of a one-bit signal, five or six of a 32-bit bus), up to

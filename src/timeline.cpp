@@ -204,6 +204,41 @@ size_t Lane::add_event(u64 t) {
     return grew;
 }
 
+size_t Lane::append(Lane&& more) {
+    if (more.count_ == 0 || more.kind_ != kind_ || more.stride_ != stride_) return 0;
+    if (count_ == 0) {
+        const size_t before = bytes();
+        *this = std::move(more);
+        return bytes() > before ? bytes() - before : 0;
+    }
+    size_t grew = 0;
+    std::vector<u64> val((stride_ + 63) / 64), xz(val.size());
+    for (u64 b = 0; b < more.blocks_.size(); ++b) {
+        u64 t = more.blocks_[b].t0;
+        const u8* p = more.times_.data() + more.blocks_[b].at;
+        const u64 end = std::min(more.count_, (b + 1) * kBlock);
+        for (u64 i = b * kBlock; i < end; ++i) {
+            if (i % kBlock) t += read_varint(p);
+            switch (kind_) {
+                case LaneKind::kEvent: grew += add_event(t); break;
+                case LaneKind::kText: grew += add_text(t, more.text(i)); break;
+                default: {
+                    bool any = false;
+                    for (u32 k = 0; k < stride_; k += 64) {
+                        const u32 m = std::min<u32>(64, stride_ - k);
+                        val[k / 64] = get(more.bits_, i * stride_ + k, m);
+                        xz[k / 64] = more.xz_.empty() ? 0 : get(more.xz_, i * stride_ + k, m);
+                        any |= xz[k / 64] != 0;
+                    }
+                    grew += add_value(t, val.data(), any ? xz.data() : nullptr);
+                }
+            }
+        }
+    }
+    more = Lane(kind_, width_);
+    return grew;
+}
+
 void Lane::shrink() {
     times_.shrink_to_fit();
     blocks_.shrink_to_fit();
