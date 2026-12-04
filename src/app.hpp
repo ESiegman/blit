@@ -1331,6 +1331,9 @@ private:
     bool gpu_live();
     void gpu_tick();
     std::shared_ptr<struct GpuUi> gpustat_;
+    void gpu_dump_pick();  // "Open a GPU dump…"
+    void gpu_dump_open(const std::string& path);
+    bool gpu_dump_key(const SDL_KeyboardEvent& k);
     std::string jobs_dump();
     void job_follow(size_t i);
     void job_cancel(size_t i);

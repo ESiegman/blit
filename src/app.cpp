@@ -2326,6 +2326,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
         if (debug_fault_key(k)) return;    // the fault report's (appdebug.cpp)
         if (debug_waves_key(k)) return;    // the GPU's waves' (appdebug.cpp)
+        if (gpu_dump_key(k)) return;       // a GPU dump's (appgpu.cpp)
         if (debug_periph_key(k)) return;   // the peripherals' (appdebug.cpp)
     }
     if (script_keys_ && script_key(k)) return;  // a mapping of a script's has it (applua.cpp)

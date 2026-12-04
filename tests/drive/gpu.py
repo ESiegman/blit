@@ -1,7 +1,9 @@
 """The GPU's figures (src/gpusample.hpp, src/appgpu.cpp): amd-smi 27.x's
 JSON read (tests/gpu/smi: an RX 7900 XT beside an APU that says "N/A" of its
 usage), the driver's own sysfs files, and the status bar's GPU word with
-blit.opt.gpu.status, asked for only while a run is live.
+blit.opt.gpu.status, asked for only while a run is live. And a rocr-debug-agent
+dump opened (tests/gpu/rocgdb/debug-agent-dump.txt): its waves grouped, each
+group a problem, Enter going to the place or the wave's block.
 """
 
 import os
@@ -100,3 +102,29 @@ def test_rocgdb_read(t):
             run_tool(b, "dump", rocgdb(t, "debug-agent-dump.txt")),
             "wave_7 pc 0x7f044899df10 kernel bad(float*, int) reason MEMORY_VIOLATION at /tmp/blit-m20/k_fault.hip:11 exec ffffffff lines 52\n"
             "wave_6 pc 0x7f044899df10 kernel bad(float*, int) reason MEMORY_VIOLATION at /tmp/blit-m20/k_fault.hip:11 exec ffffffff lines 52\n")
+
+
+def test_a_dump_opened(t):
+    os.makedirs(t.path("proj"), exist_ok=True)
+    t.write("proj/k_fault.hip", "".join("line %d\n" % i for i in range(1, 30)))
+    dump = open(os.path.join(t.here, "gpu", "rocgdb", "debug-agent-dump.txt")).read().replace("/tmp/blit-m20/", t.path("proj") + "/")
+    t.write("proj/dump.txt", dump)
+    t.init(INIT)
+    pick = "workdir:%s;frame;command:Open a GPU dump…;key:ctrl+U;text:%s;key:Return;frame" % (t.path("proj"), t.path("proj/dump.txt"))
+    got = t.once(pick + ";docdump:6")
+    t.check("the tab named for its file", got[0], "GPU dump: dump.txt")
+    t.check("a heading, then the waves grouped by kernel, why and where, then each wave's block", got[1:8], [
+        "> |2 waves in dump.txt (rocr-debug-agent) \u00b7 Enter: a group's place, a wave's registers",
+        "  ",
+        "  bad(float*, int) \u00b7 MEMORY_VIOLATION \u00b7 k_fault.hip:11 \u00b7 2 waves",
+        "    wave_7  pc 0x7f044899df10  exec ffffffff",
+        "    wave_6  pc 0x7f044899df10  exec ffffffff",
+        "  ",
+        "  wave_7: pc=0x7f044899df10 (kernel_code_entry=0x7f044899dc00 <bad(float*, int)>, kernargs=0x7f0438a00080) (stopped, reason: MEMORY_VIOLATION)",
+    ])
+    got = t.once(pick + ";problemsdump")
+    t.check("each group a problem at its place, under the dump", got[-1].split(" | ")[1:], ["GPU dump: dump.txt 1", "file k_fault.hip", ">E 11 MEMORY_VIOLATION in bad(float*, int): 2 waves"])
+    got = t.once(pick + ";key:Down;key:Down;key:Return;frame;docdump:0")
+    t.check("Enter on a group: its place", got[-1], "> |line 11")
+    got = t.once(pick + ";key:Down;key:Down;key:Down;key:Return;frame;docdump:0")
+    t.check("Enter on a wave: its block", got[-1], "> |wave_7: pc=0x7f044899df10 (kernel_code_entry=0x7f044899dc00 <bad(float*, int)>, kernargs=0x7f0438a00080) (stopped, reason: MEMORY_VIOLATION)")
