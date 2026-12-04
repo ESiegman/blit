@@ -1717,6 +1717,10 @@ void App::run_script(const char* script) {
                 std::fprintf(stderr, "livewait: %s\n", debug_live_dump().c_str());
         } else if (verb == "fwdump") {  // the tab in front's lines, joined by | (a firmware image's: appfwimage.cpp)
             std::fprintf(stderr, "%s\n", fwimage_dump().c_str());
+        } else if (verb == "stackdump") {  // the Stack depth tab's lines, joined by | (appstack.cpp)
+            std::fprintf(stderr, "%s\n", stack_dump().c_str());
+        } else if (verb == "stackwait") {  // the stack usage files read (30 s at most)
+            if (!settle_until([&] { return !stack_busy(); }, 30'000)) std::fprintf(stderr, "stackwait: still reading\n");
         } else if (verb == "iocdump") {  // iocdump: the Pins tab's lines, joined by |; iocdump:layout, its package's layout (appioc.cpp)
             std::fprintf(stderr, "%s\n", ioc_dump(arg).c_str());
         } else if (verb == "iocwait") {  // iocwait:TEXT, the Pins tab has TEXT in it, and the package is painted (30 s at most)

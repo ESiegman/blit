@@ -1,0 +1,89 @@
+// Static stack depth (stackdepth.hpp): GCC's call graphs (-fcallgraph-info=su,
+// as GCC 13 writes them for tests/stackdepth's two files at -O0) and its
+// stack usage files read into one graph; each entry point's worst depth,
+// the path to it, and what cannot be bounded.
+#include <cstdio>
+#include <string>
+
+#include "stackdepth.hpp"
+
+using namespace blit;
+
+static int failed = 0;
+
+static void check(const char* what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what, want.c_str(), got.c_str());
+    ++failed;
+}
+
+static const char* kA = R"ci(graph: { title: "a.c"
+node: { title: "a.c:helper" label: "helper\na.c:3:12\n96 bytes (static)" }
+node: { title: "snprintf" label: "snprintf\n/usr/include/stdio.h:385:12" shape : ellipse }
+edge: { sourcename: "a.c:helper" targetname: "snprintf" label: "a.c:3:42" }
+node: { title: "rec" label: "rec\na.c:4:5\n48 bytes (static)" }
+edge: { sourcename: "rec" targetname: "rec" label: "a.c:4:60" }
+node: { title: "dyn" label: "dyn\na.c:5:5\n64 bytes (dynamic)" }
+node: { title: "main" label: "main\na.c:7:5\n32 bytes (static)" }
+node: { title: "__indirect_call" label: "Indirect Call Placeholder" shape : ellipse }
+edge: { sourcename: "main" targetname: "__indirect_call" label: "a.c:7:18" }
+edge: { sourcename: "main" targetname: "a.c:helper" label: "a.c:7:31" }
+edge: { sourcename: "main" targetname: "rec" label: "a.c:7:43" }
+edge: { sourcename: "main" targetname: "dyn" label: "a.c:7:52" }
+}
+)ci";
+
+static const char* kB = R"ci(graph: { title: "b.c"
+node: { title: "b.c:helper" label: "helper\nb.c:1:12\n16 bytes (static)" }
+node: { title: "other" label: "other\nb.c:2:5\n32 bytes (static)" }
+edge: { sourcename: "other" targetname: "b.c:helper" label: "b.c:2:27" }
+node: { title: "ISR_Handler" label: "ISR_Handler\nb.c:3:6\n16 bytes (static)" }
+edge: { sourcename: "ISR_Handler" targetname: "other" label: "b.c:3:26" }
+node: { title: "snprintf" label: "snprintf\n/usr/include/stdio.h:385:12" shape : ellipse }
+}
+)ci";
+
+static std::string show(const StackGraph& g, u32 i) {
+    const StackFn& f = g.fns()[i];
+    std::string s = f.name + " " + std::to_string(f.depth) + "/" + std::to_string(f.frame);
+    if (const std::string w = g.flag_words(f.flags); !w.empty()) s += " (" + w + ")";
+    return s;
+}
+
+int main() {
+    StackGraph g;
+    check("a.ci", g.add_ci(kA, "/b") ? "ok" : "no", "ok");
+    g.add_ci(kB, "/b");
+    check("not a call graph", g.add_ci("hello", "/b") ? "ok" : "no", "no");
+    g.solve();
+    std::string got;
+    for (const u32 e : g.entries()) got += show(g, e) + " | ";
+    check("entries, worst first", got, "main 128/32 (recursive, a frame of unbounded size, calls through a pointer, calls code with no stack data) | ISR_Handler 64/16 | ");
+    const u32 main_fn = g.entries()[0];
+    got.clear();
+    for (u32 f = main_fn; f != ~0u; f = g.fns()[f].worst) got += g.fns()[f].title + " ";
+    check("main's worst path", got, "main a.c:helper snprintf ");
+    got.clear();
+    for (const u32 c : g.callees(main_fn)) got += show(g, c) + " | ";
+    check("main's callees, deepest first", got, "helper 96/96 (calls code with no stack data) | dyn 64/64 (a frame of unbounded size) | rec 48/48 (recursive) | __indirect_call 0/0 | ");
+    const StackFn& h = g.fns()[g.fns()[main_fn].worst];
+    check("where helper is", h.dir + "/" + h.file + ":" + std::to_string(h.line) + ":" + std::to_string(h.col), "/b/a.c:3:12");
+    const StackFn& isr = g.fns()[g.entries()[1]];
+    check("a static of the same name in another file: its own", g.fns()[g.fns()[isr.worst].worst].file, "b.c");
+
+    // Stack usage files alone: frames, no calls.
+    StackGraph s;
+    s.add_su("a.c:3:12:helper\t96\tstatic\na.c:5:5:dyn\t64\tdynamic,bounded\nsrc/x.cpp:9:6:void ns::f(int)\t24\tstatic\nb.c:1:12:helper\t16\tstatic\n", "/b");
+    s.solve();
+    got.clear();
+    for (const u32 e : s.entries()) got += show(s, e) + " " + s.fns()[e].dir + "/" + s.fns()[e].file + " | ";
+    check("su alone", got, "helper 96/96 /b/a.c | dyn 64/64 /b/a.c | void ns::f(int) 24/24 /b/src/x.cpp | helper 16/16 /b/b.c | ");
+    check("no calls", s.has_calls() ? "calls" : "none", "none");
+    // The .su for a function the call graph has: its frame known already, kept.
+    g.add_su("a.c:7:5:main\t999\tstatic\n", "/b");
+    check("the call graph's frame kept", std::to_string(g.fns()[main_fn].frame), "32");
+
+    if (failed) std::printf("%d failed\n", failed);
+    else std::printf("stackdepth: all passed\n");
+    return failed ? 1 : 0;
+}

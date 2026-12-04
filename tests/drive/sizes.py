@@ -147,3 +147,78 @@ def test_compared_with_an_earlier_build(t):
         t.check("main.o's table: new", any(re.fullmatch(r"        \.rodata\.table  .*  \+1000 B \(new\)", l) for l in lines), True)
     finally:
         b.close()
+
+
+# ---------------------------------------------------------------- the stack depth
+
+CI_A = r'''graph: { title: "../src/a.c"
+node: { title: "../src/a.c:helper" label: "helper\n../src/a.c:3:12\n96 bytes (static)" }
+node: { title: "snprintf" label: "snprintf\n/usr/include/stdio.h:385:12" shape : ellipse }
+edge: { sourcename: "../src/a.c:helper" targetname: "snprintf" label: "../src/a.c:3:42" }
+node: { title: "rec" label: "rec\n../src/a.c:4:5\n48 bytes (static)" }
+edge: { sourcename: "rec" targetname: "rec" label: "../src/a.c:4:60" }
+node: { title: "dyn" label: "dyn\n../src/a.c:5:5\n64 bytes (dynamic)" }
+node: { title: "main" label: "main\n../src/a.c:7:5\n32 bytes (static)" }
+node: { title: "__indirect_call" label: "Indirect Call Placeholder" shape : ellipse }
+edge: { sourcename: "main" targetname: "__indirect_call" label: "../src/a.c:7:18" }
+edge: { sourcename: "main" targetname: "../src/a.c:helper" label: "../src/a.c:7:31" }
+edge: { sourcename: "main" targetname: "rec" label: "../src/a.c:7:43" }
+edge: { sourcename: "main" targetname: "dyn" label: "../src/a.c:7:52" }
+}
+'''
+
+CI_B = r'''graph: { title: "../src/b.c"
+node: { title: "../src/b.c:helper" label: "helper\n../src/b.c:1:12\n16 bytes (static)" }
+node: { title: "other" label: "other\n../src/b.c:2:5\n32 bytes (static)" }
+edge: { sourcename: "other" targetname: "../src/b.c:helper" label: "../src/b.c:2:27" }
+node: { title: "ISR_Handler" label: "ISR_Handler\n../src/b.c:3:6\n16 bytes (static)" }
+edge: { sourcename: "ISR_Handler" targetname: "other" label: "../src/b.c:3:26" }
+}
+'''
+
+
+def stack_setup(t, ci=True):
+    """GCC's call graphs (as GCC 13 writes them at -O0, run from build/ on
+    ../src/) and its stack usage files, in a folder's build/."""
+    t.init(INIT)
+    t.env["HOME"] = t.path("home")
+    os.makedirs(t.path("home"), exist_ok=True)
+    t.write("p/src/a.c", "#include <stdio.h>\n\nstatic int helper(int n) { return n; }\n" + "\n" * 10)
+    t.write("p/src/b.c", "static int helper(int n) { return n; }\nint other(int n) { return helper(n); }\nvoid ISR_Handler(void) { other(1); }\n")
+    if ci:
+        t.write("p/build/CMakeFiles/fw.dir/a.c.ci", CI_A)
+        t.write("p/build/CMakeFiles/fw.dir/b.c.ci", CI_B)
+    t.write("p/build/CMakeFiles/fw.dir/a.c.su", "../src/a.c:3:12:helper\t96\tstatic\n../src/a.c:4:5:rec\t48\tstatic\n../src/a.c:5:5:dyn\t64\tdynamic\n../src/a.c:7:5:main\t32\tstatic\n")
+    t.write("p/build/CMakeFiles/fw.dir/b.c.su", "../src/b.c:1:12:helper\t16\tstatic\n../src/b.c:2:5:other\t32\tstatic\n../src/b.c:3:6:ISR_Handler\t16\tstatic\n")
+    return t.path("p")
+
+
+def test_stack_depth(t):
+    p = stack_setup(t)
+    out = t.once("workdir:%s;frame;command:Show the stack depth;stackwait;stackdump" % p, size="1400x900")
+    t.check(
+        "each entry's worst depth, the worst opened along its path, what is unbounded said",
+        out[-1],
+        "Worst stack depth: main 128 B · 7 functions from 2 call graphs|Enter goes to the function · Tab opens or shuts · / filters"
+        "|▾ main  128 B  (frame 32 B)  recursive, a frame of unbounded size, calls through a pointer, calls code with no stack data"
+        "|  ▾ helper  96 B  (frame 96 B)  calls code with no stack data|      snprintf  (no stack data)"
+        "|    dyn  64 B  (frame 64 B, dynamic)  a frame of unbounded size|  ▸ rec  48 B  (frame 48 B)  recursive|    (a call through a pointer: not followed)"
+        "|▸ ISR_Handler  64 B  (frame 16 B)",
+    )
+    out = t.once("workdir:%s;frame;command:Show the stack depth;stackwait;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Tab;stackdump" % p, size="1400x900")
+    t.check("recursion opened: the call back marked, not followed", out[-1].split("|")[6:8], ["  ▾ rec  48 B  (frame 48 B)  recursive", "    ↻ rec  (recursion: unbounded)"])
+    out = t.once("workdir:%s;frame;command:Show the stack depth;stackwait;key:Down;key:Down;key:Down;key:Return;frame;frame;tabsdump;statusdump" % p, size="1400x900")
+    t.check("Enter: the function in its file, from the build folder's ../src", (out[-2], out[-1].split(" Tabs")[0]), ("untitled | Stack depth | a.c", "src/a.c | Ln 3, Col 12"))
+    p = stack_setup(t, ci=False)
+    shutil.rmtree(t.path("p/build/CMakeFiles/fw.dir"), ignore_errors=True)
+    stack_setup(t, ci=False)
+    out = t.once("workdir:%s;frame;command:Show the stack depth;stackwait;stackdump" % p, size="1400x900")
+    t.check(
+        "stack usage files alone: frames, largest first",
+        out[-1],
+        "Stack frames · 7 functions from 2 stack usage files|No call graphs: frames alone (compile with -fcallgraph-info=su for depths) · Enter goes to the function · / filters"
+        "|  helper  96 B|  dyn  64 B  dynamic|  rec  48 B|  main  32 B|  other  32 B|  helper  16 B|  ISR_Handler  16 B",
+    )
+    shutil.rmtree(t.path("p/build"))
+    out = t.once("workdir:%s;frame;command:Show the stack depth;stackwait" % p, size="1400x900")
+    t.check("none: how to have them said", out[-1].replace(t.dir, "~"), "blit: No stack usage files (.su, .ci) under ~/p: compile with GCC's -fstack-usage -fcallgraph-info=su (GCC 10 on)")

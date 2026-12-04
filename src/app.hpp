@@ -565,6 +565,15 @@ private:
     std::string fwimage_dump();
     bool debug_board_stopped();
     void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then);
+    // Static stack depth from GCC's call graphs and stack usage files (appstack.cpp).
+    struct StackUi;
+    std::shared_ptr<StackUi> stackui_;
+    void stack_show();
+    void stack_done();
+    bool stack_busy() const;
+    void stack_fill(i64 at);
+    bool stack_key(const SDL_KeyboardEvent& k);
+    std::string stack_dump();
     // An STM32CubeMX project's pins and clocks (appioc.cpp).
     struct IocUi;
     std::shared_ptr<IocUi> iocui_;

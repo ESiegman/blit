@@ -2104,6 +2104,10 @@ void App::handle_event(const SDL_Event& e) {
                 fwimage_done();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kStack)) {  // the stack usage files read
+                stack_done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kIoc)) {  // a CubeMX project's package painted, or its pin data fetched
                 ioc_done();
                 break;
@@ -2350,6 +2354,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (size_key(k)) return;           // the sizes' tree (appsize.cpp)
         if (kconfig_key(k)) return;        // the Kconfig view (appkconfig.cpp)
         if (ioc_key(k)) return;            // a CubeMX project's pins (appioc.cpp)
+        if (stack_key(k)) return;          // the stack depth (appstack.cpp)
         if (fwimage_key(k)) return;        // a firmware image's (appfwimage.cpp)
     }
     if (script_keys_ && script_key(k)) return;  // a mapping of a script's has it (applua.cpp)

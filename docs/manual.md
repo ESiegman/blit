@@ -4911,6 +4911,34 @@ lists them by when they were made; the one chosen is compared with this
 build, and each node says how much it grew or shrank (new or gone), the
 biggest movers first.
 
+### Stack depth
+
+**Show the stack depth** reads the stack usage files that GCC writes
+when the firmware is compiled with `-fstack-usage` (a `.su` file for
+each object, with each function's frame) and `-fcallgraph-info=su` (a
+`.ci` file for each object, with its calls; GCC 10 and later). blit looks
+for them under the build folder of the board's ELF (else the folder's
+`build/`, else the folder itself). For CMake, add
+`add_compile_options(-fstack-usage -fcallgraph-info=su)`.
+
+The **Stack depth** tab lists each entry point, meaning each function that
+nothing calls (`main`, the interrupt handlers), with its worst-case
+depth: its own frame plus the deepest path through what it calls. The
+deepest entry point is opened along the path that reaches that depth.
+Each function also shows its own frame. Next to a depth, blit says when it
+cannot be bounded:
+
+- recursive (a call back into a function on the path, marked `↻`);
+- a frame of unbounded size (`alloca`, a variable-length array);
+- calls through a pointer (not followed);
+- calls code with no stack data (a library built without `-fstack-usage`,
+  counted as zero).
+
+Enter goes to the function in its source, and Tab opens or shuts its
+calls. `/` filters by name and also lists matching functions that are
+called from elsewhere. With only `.su` files, the tab lists each
+function's frame, largest first.
+
 ### Firmware images
 
 An ELF (`.elf`, `.axf`), Intel HEX (`.hex`), S-records (`.srec`, `.s19`,
