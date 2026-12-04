@@ -1482,13 +1482,70 @@ void Debugger::debug_attach_pick() {
     });
 }
 
-void Debugger::debug_attach(i64 pid) {
+void Debugger::debug_attach(i64 pid, const std::string& program, const std::string& name) {
     State& u = *s_;
     if (u.state != State::kIdle) debug_park();  // (beside the session under way)
-    if (!debug_open({}, host_.default_workdir(), false)) return;
-    u.again = [this, pid] { debug_attach(pid); };
-    u.name = "process " + std::to_string(pid);
-    debug_begin("attach", "{\"pid\":" + std::to_string(pid) + "}");
+    // (Its program, where known: HIP's is debugged with rocgdb, its GPU's waves too.)
+    if (!debug_open(program, program.empty() ? host_.default_workdir() : parent_of(program), false)) return;
+    u.again = [this, pid, program, name] { debug_attach(pid, program, name); };
+    u.name = !name.empty() ? name : "process " + std::to_string(pid);
+    debug_begin("attach", "{\"pid\":" + std::to_string(pid) + (program.empty() ? std::string() : ",\"program\":" + quoted(u.there(program))) + "}");
+}
+
+// "Debug each MPI rank": the processes on the run's machine that an MPI
+// launcher started (their environment names their rank: Open MPI's,
+// PMIx's, MPICH's PMI, Slurm's srun), the launchers and shells among them
+// left out, of the program most of them run (the Run button's, if it is
+// among them); a session attached to each, named for its rank, beside any
+// under way. (Linux's /proc; on another machine, there.)
+void Debugger::debug_ranks() {
+    const std::string root = !host_.build_root().empty() ? host_.build_root() : host_.default_workdir();
+    static constexpr const char* kList =
+        "for d in /proc/[0-9]*; do [ -O \"$d\" ] || continue; "
+        "r=$(tr '\\0' '\\n' < \"$d/environ\" 2>/dev/null | sed -n 's/^\\(OMPI_COMM_WORLD_RANK\\|PMIX_RANK\\|PMI_RANK\\|SLURM_PROCID\\)=//p' | head -n 1); "
+        "[ -n \"$r\" ] || continue; e=$(readlink \"$d/exe\" 2>/dev/null) || continue; echo \"${d#/proc/} $r $e\"; done";
+    std::string out;
+    if (!fs_run(root, kList, &out, 10000)) return host_.notify("Cannot list the processes (MPI ranks are looked for in Linux's /proc)");
+    struct Rank {
+        i64 pid = 0, rank = 0;
+        std::string exe;
+    };
+    static constexpr std::string_view kLaunchers[] = {"sh", "bash", "zsh", "dash", "fish", "mpirun", "mpiexec", "mpiexec.hydra", "orterun", "orted", "prterun", "prted", "srun", "hydra_pmi_proxy", "slurmstepd", "env", "timeout"};
+    std::vector<Rank> ranks;
+    for (size_t at = 0; at < out.size();) {
+        size_t nl = out.find('\n', at);
+        if (nl == std::string::npos) nl = out.size();
+        const std::string line = out.substr(at, nl - at);
+        at = nl + 1;
+        const size_t a = line.find(' '), b = a == std::string::npos ? a : line.find(' ', a + 1);
+        if (b == std::string::npos) continue;
+        Rank r{std::atoll(line.c_str()), std::atoll(line.c_str() + a + 1), line.substr(b + 1)};
+        const std::string leaf = r.exe.substr(r.exe.find_last_of('/') + 1);
+        if (r.pid <= 0 || std::ranges::find(kLaunchers, std::string_view(leaf)) != std::end(kLaunchers)) continue;
+        ranks.push_back(std::move(r));
+    }
+    // (The program most run, the Run button's first.)
+    std::string want;
+    if (const BuildTask* c = host_.run_config(); c && !c->program.empty()) {
+        std::string h, there;
+        const std::string p = split_remote(c->program, &h, &there) ? there : c->program;
+        const std::string leaf = p.substr(p.find_last_of('/') + 1);
+        for (const Rank& r : ranks)
+            if (r.exe.substr(r.exe.find_last_of('/') + 1) == leaf) want = r.exe;
+    }
+    if (want.empty()) {
+        std::map<std::string, size_t> count;
+        size_t most = 0;
+        for (const Rank& r : ranks)
+            if (++count[r.exe] > most) most = count[r.exe], want = r.exe;
+    }
+    std::erase_if(ranks, [&](const Rank& r) { return r.exe != want; });
+    if (ranks.empty()) return host_.notify("No MPI ranks running (no process with OMPI_COMM_WORLD_RANK, PMIX_RANK, PMI_RANK or SLURM_PROCID)");
+    std::ranges::sort(ranks, {}, &Rank::rank);
+    std::string host, there;
+    const std::string prefix = split_remote(root, &host, &there) ? remote_prefix(host) : std::string();
+    for (const Rank& r : ranks) debug_attach(r.pid, prefix + r.exe, "rank " + std::to_string(r.rank));
+    host_.notify("Attached to " + std::to_string(ranks.size()) + (ranks.size() == 1 ? " rank of " : " ranks of ") + want.substr(want.find_last_of('/') + 1));
 }
 
 // A core file: the program it is of, then the core, each chosen.

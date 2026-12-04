@@ -6,6 +6,7 @@ or lldb-dap elsewhere).
 """
 
 import glob
+import json
 import os
 import re
 import shutil
@@ -1372,3 +1373,29 @@ def test_fake_gpu_lanes_registers_dispatches(t):
             "|  2    AMDGPU Dispatch 1:1:2 (PKID 4)" in shown, "||Agents|" in shown, "AMD Radeon RX 7900 XT" in shown, "||Queues|" in shown], [True] * 6)
     check(t, "Enter on a dispatch: its waves alone", got.split(" ;; ")[-1].split("||")[0],
           "GPU waves: >12 GPU waves in 2 dispatches · stopped: wave (1,0,0)/2 at vadd.hip:12 (thread 10)|Lanes of (1,0,0)/2: ████████ ████████ ████████ ████████  lane 0 of 32 · Enter on a lane: that lane|only dispatch 1:1:2's waves (/ and nothing: all)")
+
+
+def test_fake_each_mpi_rank(t):
+    # "Debug each MPI rank": the processes an MPI launcher started (their
+    # environment names their rank), of the program most of them run, a
+    # session attached to each, named for its rank. (Linux's /proc.)
+    if t.mac:
+        return t.skip("MPI ranks are looked for in Linux's /proc")
+    F = fake_setup(t)
+    ranker = F + "/ranker"
+    shutil.copy(shutil.which("sleep"), ranker)
+    procs = []
+    try:
+        for r, var in ((1, "OMPI_COMM_WORLD_RANK"), (0, "OMPI_COMM_WORLD_RANK"), (2, "PMIX_RANK")):
+            procs.append(subprocess.Popen([ranker, "60"], env=dict(os.environ, **{var: str(r)})))
+        procs.append(subprocess.Popen(["sleep", "60"], env=dict(os.environ, OMPI_COMM_WORLD_RANK="3")))  # (another program: left out)
+        got = fake(t, "command:Debug each MPI rank;debugwait:stopped;debugdump")
+        sessions = got.split(" ;; ")[-1].split(";")[0].removeprefix("sessions: ").replace("*", "").split(", ")
+        t.check("a session for each rank (the one shown the last to stop)", sorted(sessions), ["rank 0 stopped", "rank 1 stopped", "rank 2 stopped"])
+        pids = sorted(int(json.loads(l.split(" ", 1)[1])["pid"]) for l in logged(t, "attach "))
+        t.check("attached to the three ranks' processes, the program's", pids, sorted(p.pid for p in procs[:3]))
+        prog = {json.loads(l.split(" ", 1)[1]).get("program", "").rsplit("/", 1)[-1] for l in logged(t, "attach ")}
+        t.check("with their program", prog, {"ranker"})
+    finally:
+        for p in procs:
+            p.kill()

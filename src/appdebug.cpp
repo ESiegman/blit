@@ -359,6 +359,7 @@ std::string App::debug_disasm_dump() { return debugui_->dbg.debug_disasm_dump();
 void App::debug_restart() { debugui_->dbg.debug_restart(); }
 std::string App::debug_in_terminal(const std::string& arguments) { return debugui_->dbg.debug_in_terminal(arguments); }
 void App::debug_attach_pick() { debugui_->dbg.debug_attach_pick(); }
+void App::debug_ranks() { debugui_->dbg.debug_ranks(); }
 void App::debug_attach(i64 pid) { debugui_->dbg.debug_attach(pid); }
 void App::debug_core_pick() { debugui_->dbg.debug_core_pick(); }
 void App::debug_core(const std::string& program, const std::string& core) { debugui_->dbg.debug_core(program, core); }

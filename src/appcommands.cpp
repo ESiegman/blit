@@ -481,6 +481,7 @@ void App::commands_create() {
     own("Open the last run's waves", {}, [this] { sim_last_waves(); });  // (gW in Normal mode, kVimCommands)
     own("Read the problems from this file\xE2\x80\xA6", {}, [this] { build_read_choose(); });
     own("Attach the debugger to a process\xE2\x80\xA6", {}, [this] { debug_attach_pick(); });
+    own("Debug each MPI rank", {}, [this] { debug_ranks(); });
     own("Attach to the running board", {}, [this] { debug_board(true); });
     own("Capture a frame", {}, [this] { capture_frame(); });
     own("Debug a core file\xE2\x80\xA6", {}, [this] { debug_core_pick(); });

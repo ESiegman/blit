@@ -1944,6 +1944,7 @@ private:
     u64 debug_terminal(const std::string& dir, const std::string& command, const std::string& title);  // (a terminal tab for the program's input and output)
     void debug_attach_pick();
     void debug_attach(i64 pid);
+    void debug_ranks();
     void debug_core_pick();
     void debug_core(const std::string& program, const std::string& core);
     void debug_send_functions();

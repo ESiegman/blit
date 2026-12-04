@@ -191,7 +191,8 @@ public:
     void debug_restart();  // the session ended and started again as it was (built again first, as F5 builds)
     std::string debug_in_terminal(const std::string& arguments);  // (the debugger's runInTerminal: a terminal tab running it; what blit answers)
     void debug_attach_pick();
-    void debug_attach(i64 pid);
+    void debug_attach(i64 pid, const std::string& program = {}, const std::string& name = {});
+    void debug_ranks();  // "Debug each MPI rank": a session attached to each rank of the run
     void debug_core_pick();
     void debug_core(const std::string& program, const std::string& core);
     void debug_send_functions();

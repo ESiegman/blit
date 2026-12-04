@@ -3564,6 +3564,12 @@ it, Delete takes it away), and what the program printed.
   while another is shown comes to the front, and one that ends gives its
   place to another. Each has its own threads, stack, variables, output,
   writes watched and breakpoints at instructions.
+  *Debug each MPI rank* attaches a session to each rank of a running MPI
+  job, named for its rank (`rank 0`, `rank 1`…): the processes whose
+  environment names their rank (Open MPI's `OMPI_COMM_WORLD_RANK`, PMIx's,
+  MPICH's `PMI_RANK`, Slurm's `SLURM_PROCID`), launchers and shells left
+  out, of the Run button's program (else the one most of them run), on
+  the project's machine; a HIP program's with rocgdb. On Linux.
 - **Completing what is evaluated.** Tab in the Evaluate box completes
   what is typed as the debugger would: one answer goes in, several that
   share more than is typed that much, else a list of them to choose from.
