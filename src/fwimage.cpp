@@ -42,12 +42,6 @@ u32 le32(std::string_view b, size_t at) {
            static_cast<u32>(static_cast<u8>(b[at + 3])) << 24;
 }
 
-std::string hex32(u64 v) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%08llx", static_cast<unsigned long long>(v));
-    return b;
-}
-
 // Bytes put at an address: kept by address, later ones over earlier ones,
 // then those that touch made one range.
 struct Filler {

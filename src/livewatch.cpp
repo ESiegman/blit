@@ -279,7 +279,7 @@ bool LiveLink::ask(const std::string& request, std::string* answer, std::string*
             sent += static_cast<size_t>(w);
             continue;
         }
-        if (w < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+        if (w < 0 && !would_block(errno) && errno != EINTR) {
             *why = std::strerror(errno);
             drop();
             return false;
@@ -328,7 +328,7 @@ bool LiveLink::ask(const std::string& request, std::string* answer, std::string*
         const ssize_t r = ::read(conn_.in, chunk, sizeof chunk);
         if (r > 0) {
             buf_.append(chunk, static_cast<size_t>(r));
-        } else if (r == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+        } else if (r == 0 || (!would_block(errno) && errno != EINTR)) {
             *why = r == 0 ? "closed by the other end" : std::strerror(errno);
             drop();
             return false;
