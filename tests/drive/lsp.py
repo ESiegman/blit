@@ -150,8 +150,8 @@ def test_several_servers_at_once(t):
     # (diagwait: on a loaded machine its problems may come after lspsettle's 150 ms of none)
     t.check("a server for the file in front", got(t, "diagwait;lspdump"), "fakec proj 1 | a.cpp+ | front followed 3")
     t.check("C++ and Python together: two servers, every tab's file open", got(t, "open:%s/b.py;open:%s/c.cpp;lspsettle;lspdump" % (P, P)), "fakec proj 2; fakepy proj 1 | a.cpp+ b.py+ c.cpp+ | front followed 2")
-    # (wait:400: the server stops 150 ms after its last tab closed, a timer: time is what is tested.)
-    t.check("the last Python tab closed: its server stops a while after", got(t, "lspidle:150;open:%s/b.py;open:%s/c.cpp;lspsettle;open:%s/b.py;key:cmd+W;lspdump;wait:400;lspdump" % (P, P, P)), "fakec proj 2 | a.cpp+ c.cpp+ | front followed 2")
+    # (The server stops 150 ms after its last tab closed, a timer: waited for, however slow the machine is.)
+    t.check("the last Python tab closed: its server stops a while after", got(t, "lspidle:150;open:%s/b.py;open:%s/c.cpp;lspsettle;open:%s/b.py;key:cmd+W;lspgone:fakepy;lspdump" % (P, P, P)), "fakec proj 2 | a.cpp+ c.cpp+ | front followed 2")
     t.check("a tab closed: its file is closed on its server, which stays for the others", got(t, "open:%s/b.py;open:%s/c.cpp;lspsettle;open:%s/a.cpp;key:cmd+W;lspwait;lspdump" % (P, P, P)), "fakec proj 1; fakepy proj 1 | b.py+ c.cpp+ | front followed 2")
 
 
