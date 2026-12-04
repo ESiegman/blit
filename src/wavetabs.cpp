@@ -497,67 +497,45 @@ bool WaveTabs::is_wave_path(std::string_view path) {
 
 namespace {
 
-// Another machine's dump (a VCD, or an ILA capture's CSV): fetched whole on the load's first read, in
-// parts of about 1 MB (fs_read_range: other traffic between them, its
-// progress on the bottom row, where a click stops it), up to most bytes.
-WaveLoad::ReadAt remote_read_at(const std::string& path, std::stop_token stop, std::shared_ptr<std::string> why, u64 most) {
-    auto bytes = std::make_shared<std::string>();
-    auto fetched = std::make_shared<bool>(false);
-    return [path, stop, why, bytes, fetched, most](u64 offset, char* buf, size_t len) -> i64 {
-        if (!*fetched) {
-            *fetched = true;
-            std::string err;
-            if (!fs_read_range(path, 0, ~0ull, most, bytes.get(), &err, stop)) {
-                *why = err.starts_with("the file is too big") ? "waves larger than " + std::to_string(most >> 20) + " MB on another machine are not shown (wave.remote_fetch_mb)" : err;
-                errno = EIO;
-                return -1;
-            }
-        }
-        if (offset >= bytes->size()) return 0;
-        const size_t n = std::min<size_t>(len, bytes->size() - offset);
-        std::memcpy(buf, bytes->data() + offset, n);
-        return static_cast<i64>(n);
+// Another machine's dump: read there by blit's agent, and its lanes
+// fetched here (in parts of about 1 MB, other traffic between them, its
+// progress on the bottom row, where a click stops it); from an agent too
+// old to read it, the dump itself. Up to fetch_most bytes of either cross,
+// and the dump takes no more than `most` bytes of memory, as one here does.
+WaveLoad::Fetch remote_dump(const std::string& path, u64 most, u64 fetch_most, std::stop_token clicked, std::shared_ptr<std::string> said) {
+    return [path, most, fetch_most, clicked, said](std::stop_token stop, std::string* bytes, std::string* why) {
+        std::stop_source either;  // (the load's end, or a click on the bottom row)
+        const std::stop_callback a(stop, [&] { either.request_stop(); }), b(clicked, [&] { either.request_stop(); });
+        const std::string too_big = "waves larger than " + std::to_string(fetch_most >> 20) + " MB on another machine are not shown (wave.remote_fetch_mb)";
+        const int there = fs_remote_wave(path, most, fetch_most, bytes, why, either.get_token());
+        if (there == 0) return true;
+        if (there == 3) return *why = *said = too_big, false;
+        if (there == 2) return *said = *why, false;
+        std::string err;
+        if (fs_read_range(path, 0, ~0ull, fetch_most, bytes, &err, either.get_token())) return true;
+        *why = err.starts_with("the file is too big") ? too_big : err;
+        *said = *why;
+        return false;
     };
 }
 
-}  // namespace
-
-namespace {
-
-// Another machine's FST, which libfst reads only by its path: fetched in
-// parts (as remote_read_at's VCD is, its progress on the bottom row) into
-// a file in blit's cache folder here, which the load removes once read.
-WaveLoad::Fetch remote_fst(const std::string& path, u64 most) {
-    return [path, most](std::stop_token stop, std::string* out, std::string* why) {
-        std::string bytes, err;
-        if (!fs_read_range(path, 0, ~0ull, most, &bytes, &err, stop)) {
-            *why = err.starts_with("the file is too big") ? "waves larger than " + std::to_string(most >> 20) + " MB on another machine are not shown (wave.remote_fetch_mb)" : err;
-            return false;
-        }
-        static std::atomic<u32> seq{0};
-        const std::string base = cache_dir();
-        const std::string dir = (base.empty() ? std::string("/tmp") : base) + "/waves";
-        std::string made;
-        if (!fs_mkdirs(dir, &made)) return *why = "cannot make " + dir + ": " + made, false;
-        *out = dir + "/" + std::to_string(::getpid()) + "-" + std::to_string(seq++) + ".fst";
-        FILE* f = std::fopen(out->c_str(), "wb");
-        const bool wrote = f && std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
-        if (f) std::fclose(f);
-        if (!wrote) return std::remove(out->c_str()), *why = "cannot write " + *out, false;
-        return true;
-    };
+std::string scratch_dir() {
+    const std::string base = cache_dir();
+    const std::string dir = (base.empty() ? std::string("/tmp") : base) + "/waves";
+    std::string made;
+    fs_mkdirs(dir, &made);
+    return dir;
 }
 
 bool is_fst(const std::string& path) { return path.size() >= 4 && (path.ends_with(".fst") || path.ends_with(".FST")); }
 
-// The reading of a dump into `into`: another machine's fetched (an FST
-// whole, into a file here; a VCD in parts), an FST here by its path (libfst
+// The reading of a dump into `into`: another machine's read there and its
+// lanes fetched (or, from an older agent, the dump itself), an FST here by its path (libfst
 // reads it so), a VCD here from the file, followed as it is written while
 // the tab is open (`follow`). Null, and why, if it cannot be opened.
 std::unique_ptr<WaveLoad> load_of(const std::string& full, const std::shared_ptr<Wave>& into, u64 most, u64 fetch_most, std::stop_token fetch_stop,
                                   std::shared_ptr<std::string> fetch_error, WaveLoad::Follow follow, std::string* why) {
-    if (is_remote(full) && is_fst(full)) return std::make_unique<WaveLoad>(into, remote_fst(full, fetch_most), most, wake);
-    if (is_remote(full)) return std::make_unique<WaveLoad>(into, remote_read_at(full, fetch_stop, std::move(fetch_error), fetch_most), 0, most, wake);
+    if (is_remote(full)) return std::make_unique<WaveLoad>(into, remote_dump(full, most, fetch_most, fetch_stop, std::move(fetch_error)), scratch_dir(), most, wake);
     if (is_fst(full)) {
         if (fs_kind(full) == 1) return std::make_unique<WaveLoad>(into, full, most, wake);
         *why = fs_kind(full) == 0 ? "No such file or directory" : "not a file";

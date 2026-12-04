@@ -30,6 +30,7 @@
 #include "timeline.hpp"
 #include "waveanalog.hpp"
 #include "wave.hpp"
+#include "wavewire.hpp"
 
 extern "C" {
 #include "fstapi.h"
@@ -1940,6 +1941,72 @@ int run_parts(const std::string& dir, std::string scratch) {
     return 0;
 }
 
+// --- A Wave as bytes and back (wavewire.hpp, what blit's agent sends of a
+// dump read where it is): the same answers as the Wave encoded, for every
+// dump here (VCD, FST, an ILA capture's CSV, one with notes and an error);
+// cut short at every point, or with bytes changed, it is said, never a
+// crash or a read past an end (run under ASan too).
+int run_wire(const std::string& dir, std::string scratch) {
+    if (scratch.empty()) {
+        const char* tmp = std::getenv("TMPDIR");
+        std::string t = std::string(tmp && *tmp ? tmp : "/tmp") + "/blit-wire-XXXXXX";
+        if (!::mkdtemp(t.data())) return std::fprintf(stderr, "FAIL: no scratch folder\n"), 1;
+        scratch = t;
+    }
+    std::vector<std::pair<std::string, std::shared_ptr<Wave>>> waves;
+    for (const char* n : {"icarus.vcd", "verilator.vcd", "yosys.vcd", "pyvcd.vcd", "ila_one.vcd", "ila_windows.vcd", "icarus-rerun.vcd"})
+        waves.emplace_back(n, read_vcd(slurp(dir + "/" + n)));
+    for (const char* n : {"icarus.fst", "verilator.fst"}) waves.emplace_back(n, read_fst_file(dir + "/" + n));
+    {
+        const std::string mixed = scratch + "/mixed.vcd";
+        write_file(mixed, made_up_mixed(3000));
+        waves.emplace_back("mixed.vcd", read_vcd(slurp(mixed)));
+        waves.emplace_back("mixed.vcd cut by a budget", read_vcd(slurp(mixed), {}, 60'000));
+    }
+    {
+        WaveLoad::ReadAt read_at;
+        u64 size = 0;
+        std::string err;
+        WaveLoad::local_file(dir + "/ila_windows.csv", &read_at, &size, &err);
+        WaveLoad load(std::make_shared<Wave>(), read_at, size, 0);
+        load.wait();
+        waves.emplace_back("ila_windows.csv", load.wave());
+    }
+    std::mt19937_64 rng(7);
+    for (const auto& [name, w] : waves) {
+        std::string bytes;
+        check(wave_encode(*w, [&](std::string_view piece) { return bytes.append(piece), true; }), name + ": encoded");
+        Wave back;
+        std::string why;
+        const bool ok = wave_decode(bytes, &back, &why);
+        check(ok, name + ": decoded (" + why + ")");
+        check(ok && same_wave(back, *w) && back.samples == w->samples && back.triggers == w->triggers && back.windows == w->windows && back.changes == w->changes && back.done,
+              name + ": the same Wave");
+        for (u32 v = 0; ok && v < w->vars.size(); ++v) check(back.path(v) == w->path(v) && back.vars[v].radix == w->vars[v].radix && back.vars[v].code == w->vars[v].code, name + ": variable " + w->path(v));
+        // Cut short anywhere, or changed: said, and the Wave left empty.
+        const size_t step = std::max<size_t>(1, bytes.size() / 3000);
+        int cut_ok = 0;
+        for (size_t at = 0; at < bytes.size(); at += step) {
+            Wave part;
+            if (!wave_decode(std::string_view(bytes).substr(0, at), &part, &why) && part.vars.empty() && part.lanes.empty()) ++cut_ok;
+        }
+        check(cut_ok == static_cast<int>((bytes.size() + step - 1) / step), name + ": cut short anywhere: said");
+        for (int k = 0; k < 2000; ++k) {
+            std::string bad = bytes;
+            for (int n = 1 + static_cast<int>(rng() % 4); n > 0; --n) bad[kWaveWireMagic.size() + rng() % (bad.size() - kWaveWireMagic.size())] = static_cast<char>(rng());
+            Wave b2;
+            if (wave_decode(bad, &b2, &why))  // (what decodes is asked as anything is: nothing read past an end)
+                for (const Lane& l : b2.lanes) {
+                    std::string f;
+                    for (u64 i = 0; i < l.size(); i += 1 + l.size() / 50) l.format(i, &f), (void)l.time(i), (void)l.count_through(l.time(i));
+                }
+        }
+    }
+    if (failures) return 1;
+    std::printf("wire ok\n");
+    return 0;
+}
+
 int main(int argc, char** argv) {
     const std::string cmd = argc > 1 ? argv[1] : "";
     if (cmd == "check" && argc > 2) return run_check(argv[2], argc > 3 ? std::atoi(argv[3]) : 200, argc > 4 ? argv[4] : "");
@@ -1948,7 +2015,8 @@ int main(int argc, char** argv) {
     if (cmd == "load" && argc > 2) return run_load(argv[2], argc > 3 ? std::strtoull(argv[3], nullptr, 10) : 0);
     if (cmd == "bench" && argc > 2) return run_bench(argv[2]);
     if (cmd == "analog") return run_analog(argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 60);
+    if (cmd == "wire" && argc > 2) return run_wire(argv[2], argc > 3 ? argv[3] : "");
     if (cmd == "parts" && argc > 2) return run_parts(argv[2], argc > 3 ? argv[3] : "");
-    std::fprintf(stderr, "usage: blit_timeline_test check DIR [SEEDS [SCRATCH]] | load FILE [MAX_MB] | gen FILE MB | genfst FILE M | bench FILE | analog [SEEDS] | parts DIR [SCRATCH]\n");
+    std::fprintf(stderr, "usage: blit_timeline_test check DIR [SEEDS [SCRATCH]] | load FILE [MAX_MB] | gen FILE MB | genfst FILE M | bench FILE | analog [SEEDS] | parts DIR [SCRATCH] | wire DIR [SCRATCH]\n");
     return 2;
 }

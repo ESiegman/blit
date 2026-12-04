@@ -44,6 +44,13 @@ bool fs_read_whole(const std::string& path, std::string* bytes, std::string* why
 // asked for. False, and why, if it cannot be read, is too big, or was stopped.
 bool fs_read_range(const std::string& path, u64 offset, u64 length, u64 most, std::string* bytes, std::string* why, std::stop_token stop,
                    const std::function<void(u64 done, u64 total)>& progress = {}, i64* modified = nullptr);
+// Another machine's dump read there by blit's agent (Remote::wave_read:
+// VCD, FST or an ILA capture's CSV, under `most` bytes of memory there),
+// and its lanes fetched here as a file is (in parts, on the bottom row), up
+// to fetch_most bytes of them: wavewire.hpp's bytes. 0 read; 1 the agent
+// there is too old to (fetch the dump itself); 2, and why, it could not
+// be; 3 its lanes are more than fetch_most.
+int fs_remote_wave(const std::string& path, u64 most, u64 fetch_most, std::string* bytes, std::string* why, std::stop_token stop);
 // A file's change time on another machine (a worker's call: it waits for
 // the answer, though not for a connection); 0 if it is not there, or there
 // is no connection now.

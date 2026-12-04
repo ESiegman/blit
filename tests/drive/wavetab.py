@@ -836,9 +836,10 @@ def test_an_fst_being_written(t):
 
 
 def test_on_another_machine(t):
-    # On another machine: fetched whole, in parts (a 5 MB one too, as the
-    # reply may be no larger than 1 MB), and one larger than
-    # wave.remote_fetch_mb, which is not shown.
+    # On another machine: read there by blit's agent, and only its lanes
+    # fetched, in parts (a 5 MB one too, as the reply may be no larger than
+    # 1 MB: its lanes a tenth of that); one whose lanes are larger than
+    # wave.remote_fetch_mb is not shown.
     setup(t)
     T = t.path("fake")
     os.makedirs(T + "/work", exist_ok=True)
@@ -858,16 +859,26 @@ def test_on_another_machine(t):
     subprocess.run(["touch", "-t", "202601010000", T + "/work/run.vcd"], check=True)
     lines = run(t, "1600x900", "remotewait;frame;wavewait;key:m;key:a;reload;wavewait;wavedump;lua:os.execute('cp %s/wave/icarus-rerun.vcd %s/work/run.vcd');reload;wavewait;wavedump" % (t.here, T), there + "run.vcd")
     t.check("another machine's dump written again: read again", J(l for l in lines if l.startswith("run.vcd")), "run.vcd: read, cursor 0 ps, view 0 ps to 2.772 us, markers a=0 ps(+0 ps) ;; run.vcd: read, cursor 0 ps, view 0 ps to 2.737 us, markers a=0 ps(+0 ps)")
-    t.check("another machine's dump over 4 MB, fetched in parts", head1(run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "large.vcd")), "large.vcd: read, cursor 0 ns, view 0 ns to 4.99999 ms")
+    lines = run(t, "1600x900", "remotewait;frame;wavewait;wavedump;wavedump:load", there + "large.vcd")
+    t.check("another machine's dump over 4 MB, read there", head1(lines), "large.vcd: read, cursor 0 ns, view 0 ns to 4.99999 ms")
+    load = next((l for l in lines if l.startswith("load:")), "")
+    got = re.search(r"(\d+) bytes read", load)
+    t.check("(only its lanes fetched: a fifth of it or less)", bool(got) and 0 < int(got.group(1)) * 5 < os.path.getsize(T + "/work/large.vcd"), True)
     fetch1 = t.write("fetch1.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.wave.remote_fetch_mb = 1\n")
     lines = run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "large.vcd", env={"BLIT_INIT": fetch1})
-    t.check("one over wave.remote_fetch_mb: not shown, and why", "\n".join(l for l in lines if l.startswith("large.vcd")), "large.vcd: cannot show it: waves larger than 1 MB on another machine are not shown (wave.remote_fetch_mb)")
-    # Another machine's FST, which libfst reads by its path: fetched in parts
-    # into a file in the cache folder here, read, and that file removed.
+    t.check("one of 5 MB, its lanes under wave.remote_fetch_mb: shown", head1([l for l in lines if l.startswith("large.vcd")]), "large.vcd: read, cursor 0 ns, view 0 ns to 4.99999 ms")
+    wide = ["$timescale 1ns $end", "$scope module t $end", "$var wire 32 ! n [31:0] $end", "$upscope $end", "$enddefinitions $end"]
+    for i in range(300000):
+        wide.append("#%d\nb%s !" % (i * 10, format(i * 2654435761 % (1 << 32), "b")))
+    t.write("fake/work/wide.vcd", "\n".join(wide) + "\n")
+    lines = run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "wide.vcd", env={"BLIT_INIT": fetch1})
+    t.check("one whose lanes are over wave.remote_fetch_mb: not shown, and why", "\n".join(l for l in lines if l.startswith("wide.vcd")), "wide.vcd: cannot show it: waves larger than 1 MB on another machine are not shown (wave.remote_fetch_mb)")
+    # Another machine's FST: read there by libfst, its lanes fetched (none
+    # of it written into the cache folder here).
     shutil.copy(os.path.join(t.here, "wave", "verilator.fst"), T + "/work/")
     t.check("another machine's FST, fetched and read", head1(run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "verilator.fst")), "verilator.fst: read, cursor 0 ps, view 0 ps to 2.772 us")
     cache = t.path("cache", "waves")
-    t.check("(its copy here removed once read)", str(len(os.listdir(cache)) if os.path.isdir(cache) else 0), "0")
+    t.check("(nothing of it left here)", str(len(os.listdir(cache)) if os.path.isdir(cache) else 0), "0")
     # Another machine's .csv: an ILA capture's (told by its first bytes,
     # asked for alone as its tab opens) is fetched as any dump there is, and
     # opens as its waves, in its radixes, with its triggers and windows; any
@@ -898,7 +909,7 @@ def test_on_another_machine(t):
     t.check("another machine's CSV that is not a capture: a table", J(run(t, "1600x900", "remotewait;frame;tablewait;wavedump;tabledump", there + "table.csv")), "no wave tab ;; table.csv 1 rows 2 cols ',' | cursor 1,1 | cols a# b# | rows 1:1,2")
     t.check("another machine's capture over 1 MB, fetched in parts", head1(run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "big.csv")), "big.csv: read, cursor 0, view 0 to 59999")
     lines = run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "big.csv", env={"BLIT_INIT": fetch1})
-    t.check("a capture over wave.remote_fetch_mb: not shown, and why", "\n".join(l for l in lines if l.startswith("big.csv")), "big.csv: cannot show it: waves larger than 1 MB on another machine are not shown (wave.remote_fetch_mb)")
+    t.check("a capture over wave.remote_fetch_mb, its lanes under it: shown", head1([l for l in lines if l.startswith("big.csv")]), "big.csv: read, cursor 0, view 0 to 59999")
 
 
 def test_ila_captures(t):

@@ -59,6 +59,15 @@ def test_read_in_parts(t):
     t.check("parts", out if code == 0 else "failed (%d)" % code, "parts ok")
 
 
+def test_the_lanes_sent(t):
+    # A Wave as bytes and back (src/wavewire.hpp: what blit's agent sends of
+    # a dump it read where the dump is): the same Wave for every dump here,
+    # and one cut short or damaged said, never a crash.
+    os.makedirs(t.path("wire"), exist_ok=True)
+    code, out = tl(t, "wire", os.path.join(t.here, "wave"), t.path("wire"))
+    t.check("wire", out if code == 0 else "failed (%d)" % code, "wire ok")
+
+
 def test_a_memory_budget(t):
     # Read as blit reads a file, on a thread: past timeline.max_mb it stops,
     # says so, and keeps what it read.

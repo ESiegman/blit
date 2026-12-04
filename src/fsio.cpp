@@ -145,6 +145,28 @@ bool fs_read_range(const std::string& path, u64 offset, u64 length, u64 most, st
     return true;
 }
 
+int fs_remote_wave(const std::string& path, u64 most, u64 fetch_most, std::string* bytes, std::string* why, std::stop_token stop) {
+    bytes->clear();
+    std::string there;
+    std::shared_ptr<Remote> r;
+    for (int waited = 0; !r && waited < 30000 && !stop.stop_requested(); waited += 200) r = remote_for(path, &there, 200);
+    if (!r) return *why = remote_error(path), 2;
+    std::string lanes;
+    u64 size = 0;
+    const int read = r->wave_read(there, most, &lanes, &size, why);
+    if (read != 0) return read;
+    if (size > fetch_most) {
+        r->wave_done(lanes);
+        return 3;
+    }
+    const int got = r->fetch(lanes, 0, ~0ull, fetch_most, bytes, stop, {}, nullptr);
+    r->wave_done(lanes);
+    if (got == 0) return 0;
+    if (got == 3) return 3;
+    *why = got == kFetchStopped ? "stopped" : remote_error(path);
+    return 2;
+}
+
 i64 fs_remote_stamp(const std::string& path) {
     std::string there;
     const std::shared_ptr<Remote> r = remote_for(path, &there);

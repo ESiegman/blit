@@ -2130,6 +2130,27 @@ void Remote::busy(u32 proc) {
     impl_->send(kBusy, w.b);
 }
 
+int Remote::wave_read(const std::string& path, u64 most, std::string* lanes, u64* size, std::string* why) {
+    if (agent_level() < 10) return 1;
+    Writer w;
+    w.u8(kWaveRead).str(path).u64(most);
+    std::string a;
+    if (!impl_->call(kWave, w.b, &a, 3'600'000)) return *why = "the connection to " + host_ + " was lost", 2;
+    Reader r(a.data(), a.size());
+    const bool ok = r.u8() != 0;
+    *why = r.str();
+    *lanes = r.str();
+    *size = r.u64();
+    if (!r.ok) return *why = "blit's agent on " + host_ + " answered what blit cannot read", 2;
+    return ok ? 0 : 2;
+}
+
+void Remote::wave_done(const std::string& lanes) {
+    Writer w;
+    w.u8(kWaveDone).str(lanes);
+    impl_->send(kWave, w.b);
+}
+
 void Remote::kill(u32 proc, int sig) {
     Writer w;
     w.u32(proc).u32(static_cast<u32>(sig));

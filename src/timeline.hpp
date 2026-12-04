@@ -90,6 +90,11 @@ public:
     // here: a first value this lane already has is no change. Taken whole
     // where this lane has none. Returns the bytes taken on, as the adds do.
     size_t append(Lane&& more);
+    // As bytes, the same on every machine (the waves read by blit's agent
+    // where they are, sent here), and back: decode checks what it is given
+    // (false if it is not a lane, or is damaged) and takes it off `in`.
+    void encode(std::string* out) const;
+    bool decode(std::string_view* in);
 
     // --- Queries.
     // How many changes come before t, and at or before t: O(log n + 256).

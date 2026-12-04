@@ -6678,10 +6678,14 @@ with a unit is not a target. A time outside the dump is said, and the
 cursor stays. A `path:line` is a path first, and with no wave tab open
 a time is not a target.
 
-A dump on **another machine** is fetched here whole, in parts with its
-progress on the bottom row (where a click stops it), up to
-`blit.opt.wave.remote_fetch_mb` (512 MB); a larger one is not shown,
-and the tab says so. A `.csv` there is asked for its first bytes alone
+A dump on **another machine** is read there, by blit's agent, as blit
+reads one here (a large VCD in parts at once, an FST with libfst, under
+`blit.opt.timeline.max_mb`), and only what it read crosses: its lanes, a
+third to a fifth of a VCD's size, fetched in parts with their progress on
+the bottom row (where a click stops it), up to
+`blit.opt.wave.remote_fetch_mb` (512 MB); larger ones are not shown, and
+the tab says so. (From an agent too old to read dumps, the dump itself is
+fetched, under the same limit.) A `.csv` there is asked for its first bytes alone
 as its tab opens: an ILA capture's then opens as its waves, fetched as
 any dump there is, and any other as text.
 
@@ -7254,14 +7258,12 @@ does not finish and takes all the memory the machine has.
   values is them as written, with no radix: the CSV keeps no more); a
   dump written again is read again
   (and one still being written followed) only while it is in the project
-  folder, on a Mac, or a task's run ends; one on another machine is
-  fetched here whole, in parts with its progress on the bottom row (where
-  a click stops it), up to `blit.opt.wave.remote_fetch_mb` (512 MB), and
-  read again whole when its time stamp changes, not followed as it grows;
-  a larger one is not shown (an FST is fetched into blit's cache folder,
-  which libfst reads it from, and that copy removed once read); a
-  bus wider than 64 bits has no fixed point, float or names of values
-  (hex); analog rows are not there yet. `*` and `#` take no count.
+  folder, on a Mac, or a task's run ends; one on another machine is read
+  there and its lanes fetched whole, up to
+  `blit.opt.wave.remote_fetch_mb` (512 MB) of them, and read again whole
+  when its time stamp changes, not followed as it grows; one whose lanes
+  are larger is not shown; a bus wider than 64 bits has no fixed point,
+  float or names of values (hex). `*` and `#` take no count.
 - Terminal: no ligatures. A screen with more than 32 text colours or 6
   background colours at once draws the rest in the nearest of those (5
   while a search's matches are lit). Its search (Cmd+F) looks at the lines

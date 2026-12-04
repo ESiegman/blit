@@ -1340,6 +1340,12 @@ exec docker run --rm -i --platform "$platform" "$image" /bin/sh -c "$cmd"
 """
 
 
+def agent_level(t):
+    """The agent's level as protocol.hpp has it (kAgentLevel): what blit's agents built from these sources say."""
+    with open(os.path.join(t.here, "..", "src", "agent", "protocol.hpp")) as f:
+        return re.search(r"kAgentLevel = (\d+);", f.read()).group(1)
+
+
 def test_the_agents_for_boards(t):
     # blit's agents for a Raspberry Pi's 32-bit system and a RISC-V board,
     # each run where it would be (in Docker, emulated): copied there,
@@ -1360,7 +1366,7 @@ def test_the_agents_for_boards(t):
         look = "lua:print(blit.system({'uname', '-m'}, {host = 'box'}).stdout)"
         out = t.once("remotewait;dump;%s;remotelog" % look, "ssh://box/etc/hostname", size="1200x700", timeout=600)
         up = [l.strip() for l in out if "up: blit-agent" in l]
-        t.check("%s: its agent started there" % name, [re.sub(r", level.*", "", l) for l in up], ["up: blit-agent 9 (Linux %s)" % machine])
+        t.check("%s: its agent started there" % name, [re.sub(r", level.*", "", l) for l in up], ["up: blit-agent %s (Linux %s)" % (agent_level(t), machine)])
         t.check("%s: a program run there" % name, [l for l in out if l == "blit: " + machine], ["blit: " + machine])
         ran += 1
     if not ran:

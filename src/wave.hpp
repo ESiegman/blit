@@ -337,11 +337,14 @@ public:
     // An FST file, by its path (read_fst), told about in the same way;
     // read() is an estimate, from where libfst has got to.
     WaveLoad(std::shared_ptr<Wave> into, std::string fst_path, u64 max_bytes, std::function<void()> notify = {});
-    // An FST file had first by `fetch`, on the load's thread (another
-    // machine's, fetched into a file here: its path, or false and why, which
-    // becomes the wave's error), then read as above, and that file removed.
-    using Fetch = std::function<bool(std::stop_token stop, std::string* path, std::string* why)>;
-    WaveLoad(std::shared_ptr<Wave> into, Fetch fetch, u64 max_bytes, std::function<void()> notify = {});
+    // A dump had first by `fetch`, on the load's thread (another machine's:
+    // its bytes, or false and why, which becomes the wave's error), then read
+    // as its first bytes say: the lanes blit's agent sent of one it read
+    // there (wavewire.hpp), taken as they are; an FST, written into a file
+    // in `scratch` (libfst reads only a file), read as above and removed; a
+    // VCD or an ILA capture's CSV, read from the bytes (not followed).
+    using Fetch = std::function<bool(std::stop_token stop, std::string* bytes, std::string* why)>;
+    WaveLoad(std::shared_ptr<Wave> into, Fetch fetch, std::string scratch, u64 max_bytes, std::function<void()> notify = {});
     ~WaveLoad();  // stops it, and waits for it
     WaveLoad(const WaveLoad&) = delete;
     WaveLoad& operator=(const WaveLoad&) = delete;

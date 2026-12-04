@@ -79,6 +79,8 @@
 #include "sample.hpp"
 #include "table.hpp"
 #include "usb.hpp"
+#include "wave.hpp"
+#include "wavewire.hpp"
 
 extern char** environ;
 
@@ -219,6 +221,80 @@ void on_its_own(F&& f) {
         f();
         --working_threads;
     }).detach();
+}
+
+// ---------------------------------------------------------------- waves
+
+// kWave: a dump here read as blit reads one (wave.hpp: a VCD from its file,
+// in parts at once if it is large; an FST through libfst; an ILA capture's
+// CSV), under blit's memory budget, and its lanes written to a file of
+// their own for blit to fetch (wavewire.hpp), removed once fetched (or when
+// the agent ends). The lanes are written a piece at a time: never a second
+// copy of them in memory.
+std::mutex wave_files_mu;
+std::set<std::string> wave_files;  // (wave_files_mu) those made and not yet fetched
+
+void wave_files_gone() {
+    std::lock_guard lock(wave_files_mu);
+    for (const std::string& f : wave_files) ::unlink(f.c_str());
+    wave_files.clear();
+}
+
+void wave_read(const std::string& path, uint64_t most, Writer& out) {
+    auto fail = [&](const std::string& why) { out.u8(0).str(why).str(std::string()).u64(0); };
+    int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return fail(std::strerror(errno));
+    char head[blit::kDumpHead] = {};
+    const ssize_t got = ::pread(fd, head, sizeof head, 0);
+    ::close(fd);
+    auto w = std::make_shared<blit::Wave>();
+    std::unique_ptr<blit::WaveLoad> load;
+    if (got > 0 && blit::dump_kind(std::string_view(head, static_cast<size_t>(got))) == blit::DumpKind::kFst) {
+        load = std::make_unique<blit::WaveLoad>(w, path, most);
+    } else {
+        blit::WaveLoad::ReadAt read_at;
+        uint64_t size = 0;
+        std::string why;
+        if (!blit::WaveLoad::local_file(path, &read_at, &size, &why)) return fail(why);
+        load = std::make_unique<blit::WaveLoad>(w, std::move(read_at), size, most);
+    }
+    load->wait();
+    load.reset();
+    if (w->vars.empty() && !w->error.empty()) return fail(w->error);
+    static std::atomic<uint32_t> seq{0};
+    const char* tmp = std::getenv("TMPDIR");
+    const std::string file = std::string(tmp && *tmp ? tmp : "/tmp") + "/blit-agent-" + std::to_string(::getpid()) + "-" + std::to_string(seq++) + ".lanes";
+    fd = ::open(file.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (fd < 0) return fail("cannot write " + file + ": " + std::strerror(errno));
+    {
+        std::lock_guard lock(wave_files_mu);
+        wave_files.insert(file);
+    }
+    uint64_t size = 0;
+    std::string err;
+    const bool wrote = blit::wave_encode(*w, [&](std::string_view piece) {
+        for (size_t at = 0; at < piece.size();) {
+            const ssize_t n = ::write(fd, piece.data() + at, piece.size() - at);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) return err = std::strerror(errno), false;
+            at += static_cast<size_t>(n);
+        }
+        size += piece.size();
+        return true;
+    });
+    ::close(fd);
+    if (!wrote) {
+        ::unlink(file.c_str());
+        std::lock_guard lock(wave_files_mu);
+        wave_files.erase(file);
+        return fail("cannot write " + file + ": " + err);
+    }
+    out.u8(1).str(std::string()).str(file).u64(size);
+}
+
+void wave_done(const std::string& file) {
+    std::lock_guard lock(wave_files_mu);
+    if (wave_files.erase(file)) ::unlink(file.c_str());
 }
 
 // ---------------------------------------------------------------- tables
@@ -1392,6 +1468,17 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             }
             return;
         }
+        case kWave: {
+            const uint8_t what = r.u8();
+            std::string path = r.str();
+            if (what == kWaveDone) return wave_done(path);
+            const uint64_t most = r.u64();
+            return on_its_own([cl, id, path = std::move(path), most] {
+                Writer out;
+                wave_read(path, most, out);
+                reply(*cl, id, out, true);
+            });
+        }
         case kTable: {
             const uint8_t what = r.u8();
             std::string rest(r.p, r.n);  // (what goes with it, for the thread of its own)
@@ -2124,6 +2211,7 @@ int attach(const char* self) {
 
 int main(int argc, char** argv) {
     std::signal(SIGPIPE, SIG_IGN);
+    std::atexit(wave_files_gone);  // (lanes written for blit and not fetched)
     const std::string_view mode = argc > 1 ? argv[1] : "";
     if (mode == "--edit") return edit_files(argc, argv, 2);  // (EDITOR in a terminal of the agent's)
     if (std::string_view(argv[0]).ends_with("-edit")) return edit_files(argc, argv, 1);  // (the same, by its link)

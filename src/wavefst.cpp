@@ -13,10 +13,12 @@
 #include <cerrno>
 #include <charconv>
 #include <csetjmp>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 
 #include "qos.hpp"
+#include "wavewire.hpp"
 
 extern "C" {
 #include "fstapi.h"
@@ -546,24 +548,58 @@ WaveLoad::WaveLoad(std::shared_ptr<Wave> into, std::string fst_path, u64 max_byt
     thread_ = std::jthread([this, path = std::move(fst_path), max_bytes](std::stop_token stop) { run_fst(stop, path, max_bytes); });
 }
 
-WaveLoad::WaveLoad(std::shared_ptr<Wave> into, Fetch fetch, u64 max_bytes, std::function<void()> notify)
+WaveLoad::WaveLoad(std::shared_ptr<Wave> into, Fetch fetch, std::string scratch, u64 max_bytes, std::function<void()> notify)
     : wave_(std::move(into)), notify_(std::move(notify)) {
-    thread_ = std::jthread([this, fetch = std::move(fetch), max_bytes](std::stop_token stop) {
-        std::string path, why;
-        if (!fetch(stop, &path, &why)) {
+    thread_ = std::jthread([this, fetch = std::move(fetch), scratch = std::move(scratch), max_bytes](std::stop_token stop) {
+        std::string bytes, why;
+        auto failed = [&] {
             {
                 std::unique_lock lock(wave_->mu);
-                wave_->error = why;
-                wave_->done = true;
+                if (wave_->error.empty()) wave_->error = why;
+                wave_->header = wave_->done = true;
             }
+            finished_.store(true, std::memory_order_release);
+            if (notify_) notify_();
+        };
+        if (!fetch(stop, &bytes, &why)) return failed();
+        size_ = bytes.size();
+        if (is_wave_wire(bytes)) {  // (read there: its lanes, as they are)
+            {
+                std::unique_lock lock(wave_->mu);
+                if (!wave_decode(bytes, wave_.get(), &why)) {
+                    lock.unlock();
+                    return failed();
+                }
+            }
+            read_.store(size_.load(), std::memory_order_relaxed);
             finished_.store(true, std::memory_order_release);
             if (notify_) notify_();
             return;
         }
-        struct stat st{};
-        if (::stat(path.c_str(), &st) == 0) size_ = static_cast<u64>(st.st_size);
-        run_fst(stop, path, max_bytes);
-        ::unlink(path.c_str());  // (a copy, read: the lanes are what is kept)
+        if (dump_kind(bytes) == DumpKind::kFst) {  // (libfst reads only a file)
+            static std::atomic<u32> seq{0};
+            const std::string path = scratch + "/" + std::to_string(::getpid()) + "-" + std::to_string(seq++) + ".fst";
+            FILE* f = std::fopen(path.c_str(), "wb");
+            const bool wrote = f && std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
+            if (f) std::fclose(f);
+            if (!wrote) {
+                std::remove(path.c_str());
+                why = "cannot write " + path;
+                return failed();
+            }
+            std::string().swap(bytes);
+            run_fst(stop, path, max_bytes);
+            ::unlink(path.c_str());  // (a copy, read: the lanes are what is kept)
+            return;
+        }
+        auto all = std::make_shared<std::string>(std::move(bytes));
+        const ReadAt read_at = [all](u64 offset, char* buf, size_t len) -> i64 {
+            if (offset >= all->size()) return 0;
+            const size_t n = std::min<size_t>(len, all->size() - offset);
+            std::memcpy(buf, all->data() + offset, n);
+            return static_cast<i64>(n);
+        };
+        run(stop, read_at, max_bytes, Follow::kNo);
     });
 }
 

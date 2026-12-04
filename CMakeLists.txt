@@ -206,7 +206,7 @@ target_include_directories(blit_core PUBLIC src)
 target_link_libraries(blit_core PUBLIC Threads::Threads)
 # Timelines and waveforms: lanes of changes, and dumps read into them
 # (knowing no window, so that the agent can carry them later).
-target_sources(blit_core PRIVATE src/timeline.cpp src/wave.cpp src/waveila.cpp src/waveanalog.cpp)
+target_sources(blit_core PRIVATE src/timeline.cpp src/wave.cpp src/waveila.cpp src/waveanalog.cpp src/wavewire.cpp)
 # ELF files and address to source from their DWARF, and the fault report's
 # tables (also knowing no window).
 target_sources(blit_core PRIVATE src/elf.cpp src/addrsrc.cpp src/crashscan.cpp src/fault.cpp)
@@ -315,6 +315,9 @@ if(NOT WIN32)
   add_executable(blit-agent src/agent/blit-agent.cpp src/finder.cpp src/fuzzy.cpp src/pty.cpp src/usb.cpp src/serial.cpp src/pump.cpp src/sample.cpp src/table.cpp src/regex.cpp src/buffer.cpp)
   target_include_directories(blit-agent PRIVATE src)
   target_link_libraries(blit-agent PRIVATE Threads::Threads blit_sqlite)  # (kQuery: another machine's databases asked there)
+  # (kWave: another machine's dumps read there, as blit reads them, and only their lanes sent.)
+  target_sources(blit-agent PRIVATE src/timeline.cpp src/wave.cpp src/waveila.cpp src/wavefst.cpp src/wavewire.cpp)
+  target_link_libraries(blit-agent PRIVATE blit_fst ZLIB::ZLIB)
   # (USB devices, for the probe picker: src/usb.cpp reads them through IOKit.)
   target_sources(blit_core PRIVATE src/usb.cpp)
   if(APPLE)
