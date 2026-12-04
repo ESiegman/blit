@@ -107,7 +107,7 @@ void App::ila_show() {
     for (const FsEntry& e : kept)
         if (!e.dir && e.name.ends_with(".csv")) u.captures.emplace_back(u.root + "/.blit/ila/" + e.name, std::string());
     Doc* d = debug_tab(u.doc, "ILA");
-    (void)d;
+    d->no_numbers = true;
     ila_fill(-1);
     if (!tcl_vivado()) return;
     Pane* p = nullptr;
