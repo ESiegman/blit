@@ -3077,7 +3077,7 @@ where its threads waited:
   memray run`, then `memray transform speedscope`: the allocations that
   make up its high-water mark), installed in that Python or on the PATH.
   Where none is installed, Record says what to install. Time waiting and
-  Every allocation are not offered for Python.
+  Every allocation are not recorded for Python (Record says so).
 - **Program**: chosen in the box that opens files. An `ssh://host/path`
   program is recorded on that machine, with that machine's profiler (see
   [Working on another machine](#working-on-another-machine)).
