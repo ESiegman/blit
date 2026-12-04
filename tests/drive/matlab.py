@@ -173,7 +173,7 @@ def test_problems(t):
     P = project(t)
     got = run(t, "workdir:%s;frame;buildsettle;buildrun:Run the file;buildwait;problemsdump" % P, P + "/main.m")
     t.check("a warning, and an error in a package's function", got,
-            "button: ▶ Run the file · 1 error | Run the file 2 · failed (exit 1) | file solve.m | W 2 Integer operands are required for colon operator when used as index. | file +pkg/helper.m | >E 2 Something went wrong in the helper.")
+            "button: ▶ Run the file · 1 error | Run the file 2 · failed (exit 1) | file solve.m | >W 2 Integer operands are required for colon operator when used as index. | file +pkg/helper.m | E 2 Something went wrong in the helper.")
     t.check("run in the file's folder, the figures sent after it, blit's helper on MATLABPATH", logged(t), "@/p | main; blit_figures | @/cache/matlab")
     got = run(t, "workdir:%s;frame;buildsettle;buildrun:Run the file;buildwait;problemsdump" % P, P + "/bad.m")
     t.check("a syntax error: its line and column", got,
@@ -221,11 +221,11 @@ def test_mat_file(t):
     t.check("the variables", table(t, "tablewait;frame;tabledump", d), top)
     t.check("the same uncompressed", table(t, "tablewait;frame;tabledump", t.path("plain.mat")), top.replace("data.mat", "plain.mat"))
     t.check("Enter on a matrix: its rows and columns", table(t, "tablewait;key:Return;tablewait;frame;tabledump;tabledump:opened", d),
-            "data.mat 2 rows 3 cols mat | cursor 1,1 | cols 1# 2# 3# | rows 1:1.5,2,3 2:4,5,6 ;; opened: into a")
+            "data.mat 2 rows 3 cols mat | cursor 1,1 | cols 1. 2. 3. | rows 1:1.5,2,3 2:4,5,6 ;; opened: into a")
     t.check("a row vector: down a column", table(t, "tablewait;key:j;key:Return;tablewait;frame;tabledump", d).split(" | rows")[0],
             "data.mat 5 rows 1 cols mat | cursor 1,1 | cols Value#")
-    t.check("N-D: its pages side by side", table(t, "tablewait;key:7;key:shift+G;key:Return;tablewait;frame;tabledump", d).split(" | cursor")[0] + " |" + table(t, "tablewait;key:7;key:shift+G;key:Return;tablewait;frame;tabledump", d).split(" | cursor 1,1")[1],
-            "data.mat 2 rows 4 cols mat | cols (:,:,1) 1# 2# (:,:,2) 1# 2# | rows 1:0,2,1,3 2:4,6,5,7")
+    t.check("N-D: its pages side by side (a double's columns, whole numbers or not)", table(t, "tablewait;key:7;key:shift+G;key:Return;tablewait;frame;tabledump", d),
+            "data.mat 2 rows 4 cols mat | cursor 1,1 | cols (:,:,1) 1. 2. (:,:,2) 1. 2. | rows 1:0,2,1,3 2:4,6,5,7")
     got = table(t, "tablewait;key:8;key:shift+G;key:Return;tablewait;frame;tabledump;key:shift+G;key:Return;tablewait;frame;tabledump;tabledump:opened;key:BackSpace;frame;tabledump:opened;key:BackSpace;frame;tabledump:opened;tabledump", d)
     t.check("a struct: its fields; one in it; Backspace back up each", " ;; ".join(l.split(" | cols")[0] if l.startswith("data.mat") and "cursor" in l else l for l in got.split(" ;; ")),
             "data.mat 3 rows 4 cols mat | cursor 1,1 ;; data.mat 1 rows 4 cols mat | cursor 1,1 ;; opened: into s.inner ;; opened: back to s ;; opened: back to the top ;; data.mat 11 rows 4 cols mat | cursor 8,1")
@@ -261,4 +261,4 @@ def test_outline_and_folds(t):
     P = t.path("p")
     t.check("a class and its method", run(t, "workdir:%s;frame;key:cmd+alt+O;frame;finddump" % P, P + "/Shape.m"), "pick [] 2 : >Shape  · class   area  · method")
     t.check("functions", run(t, "workdir:%s;frame;key:cmd+alt+O;frame;finddump" % P, P + "/tools.m"), "pick [] 2 : >tools  · function helper  · function")
-    t.check("every block folds", run(t, "workdir:%s;frame;command:Fold every block;frame;folddump" % P, P + "/Shape.m"), "folds 1-9 2-3 5-8 6-7 | rows 1 10")
+    t.check("every block folds", run(t, "workdir:%s;frame;command:Fold every block;frame;folddump" % P, P + "/Shape.m"), "folds 1-9 2-3 5-8 6-7 | rows 1 10 11")
