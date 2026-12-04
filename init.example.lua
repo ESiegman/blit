@@ -169,6 +169,8 @@
 -- the project. This pins one for every project instead: a path ("~/" for
 -- the home folder; "env/bin/python", in the project's folder) or a command.
 -- blit.opt.python.interpreter = "~/.pyenv/versions/3.12.4/bin/python"
+-- blit.opt.python.autoreload = true  -- a notebook's kernel imports again, before each cell, its folder's modules changed since
+-- blit.opt.python.activate = true    -- a terminal in a project with a venv has it activated
 
 ---------------------------------------------------------------- the side panel
 -- The side panel (Cmd+B): tabs along its top, the first of them a tree of

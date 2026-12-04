@@ -2195,6 +2195,17 @@ off a Mac, either way) opens it: a file in its tab, a folder in this tab,
 or a tab of its own while this one has changes not saved. A folder on
 another machine (`ssh://`) is read and changed there by blit's agent.
 
+Renaming a Python module there (a `.py` file, or a package's folder)
+offers, once it is done, to update its imports in the project's other
+`.py` files (the project: the nearest folder up with `pyproject.toml`,
+`setup.py`, `setup.cfg` or `.git`; virtual environments, caches and
+`build` passed over): the list says how many edits in which files, and
+Enter makes them, saving the files (an open file with changes of its own
+is changed but not saved). What follows: `import pkg.old` and its uses
+(`pkg.old.f()`), `from pkg.old import f`, `from pkg import old` and the
+uses of `old`, and `from .old import f` in the same package; comments and
+strings are left as they are, and `import pkg.old as o` keeps `o`.
+
 **Problems** lists what the language servers report, for every file they
 report on (each open file, and with a server that offers it the whole
 project's): each file with its icon and folder (one that is not open in
@@ -3204,6 +3215,14 @@ Each recording opens in a tab of its own:
     stackcollapse, py-spy and `heaptrack_print -F` write them; a frame
     written `name (file.py:12)` keeps its file and line.
   - perf script's text, and blit's own kept profiles.
+  - Python's own: cProfile's pstats file (`.prof`, `.pstats`), as a call
+    tree shared out among each function's callers by what each call of it
+    took; line_profiler's `.lprof`, each line's time and how often it ran
+    beside its label (`● 48% · 5000 hits`); and Scalene's JSON, its stacks
+    with their Python and native time (an older Scalene's, its lines),
+    its memory's peak in the note. The first two are read by a small
+    helper run with the Python where the file is (its folder's venv, else
+    `python3`): line_profiler need not be installed to read its file.
 
 Each profile is **kept** beside the project, in `.blit/profiles` in the
 folder being worked in (or the program's folder when none is), as
@@ -3408,6 +3427,14 @@ pyenv's and those on the PATH. The one chosen is the project's (or the
 subproject's) from then on, kept in its session; Automatic, the first
 row, gives the choice back.
 
+A terminal opened in a project whose Python is its folder's venv
+(`.venv` or `venv`, a uv project's `.venv` too) has it activated, as `source .venv/bin/activate`
+would: bash, zsh and fish (with blit's shell integration) set
+`VIRTUAL_ENV` and put its `bin` first on the PATH at the first prompt,
+after the shell's own files have run, so a PATH they set does not hide
+it. `blit.opt.python.activate = false` leaves terminals as the shell
+makes them.
+
 ### The Python console
 
 "Open the Python console" starts the [project's
@@ -3417,8 +3444,10 @@ subproject's, for a Python file in front that is in one). Once started it
 is used again, until it ends.
 
 "Send the lines to the Python console" sends the lines selected (in Vim,
-Visual mode's), or the cursor's line, after which the cursor goes to the
-next line; the console is started if it is not. The lines go as a
+Visual mode's), or, with none chosen, the whole top-level statement the
+cursor is in (a decorated `def` with its decorators, a call over several
+lines, an `if` with its `elif`s and `else`), after which the cursor goes
+to the line after it; the console is started if it is not. The lines go as a
 bracketed paste, which Python's own prompt (from 3.13) and IPython take
 whole, so a block keeps its indentation and the blank lines in it. Each
 Return after the paste is sent a moment later, in a read of its own (one
@@ -3536,6 +3565,29 @@ it, Delete takes it away), and what the program printed.
   breakpoints as one started with F5 would, and Shift+F5 lets the process
   go on. *Debug a core file…* asks for the program, then the core: it shows
   where it stopped, the stack and the variables, as a stop would.
+- **Python, attached to.** *Attach to debugpy listening…* asks for
+  `host:port` (nothing: `localhost:5678`) and connects to a program
+  started with `python -m debugpy --listen 5678` (here, or on the
+  folder's machine), stopping at its breakpoints; its paths are taken to
+  be the folder's, unless the run configuration's `debug` maps them
+  (`"pathMappings": [{"localRoot": ".", "remoteRoot": "/app"}]`).
+  *Attach debugpy to a Python process…* lists your Python processes there
+  and puts debugpy into the one chosen (debugpy does that through gdb or
+  lldb, which must be installed and allowed to attach: on Linux,
+  `kernel.yama.ptrace_scope` 0). A child process the program starts
+  (`subprocess`, `multiprocessing`) is a session of its own in the Debug
+  tab, beside its parent's, stopping at the same breakpoints. *Attach the
+  native debugger to the Python program* attaches lldb-dap or gdb to the
+  process the Python session in front runs, as another session beside it,
+  for the C and C++ code under the Python.
+- **What a Python process is doing.** *Show what this process is doing…*
+  lists your Python processes on the folder's machine and shows py-spy's
+  dump of the one chosen (`py-spy dump --json --locals`) as a stop is
+  shown: its threads, each one's stack, each frame's locals. Nothing is
+  attached and the process goes on; ask again for another look. py-spy
+  must be installed (`pip install py-spy`, or `uv tool install py-spy`;
+  `~/.local/bin` is looked in), and one that may not read the process
+  says why.
 - **The disassembly.** *Show the disassembly* opens a tab of the
   instructions around where it stopped, under headings of the source lines
   they are of (the function, the file and line, and its text), the
@@ -3664,7 +3716,8 @@ folder it was configured in: `build*`, `cmake-build-*`, `out`), Meson,
 make (with its targets), autotools and Ninja for C, C++ and HIP,
 [ESP-IDF and PlatformIO](#esp-idf-and-platformio) for firmware, and uv
 or pip for Python (its `.venv`, `pytest` when there are tests, `python -m`
-for a package with a `__main__`). Other languages' build systems are
+for a package with a `__main__`, and `uv run --script` for a script with
+PEP 723's `# /// script` block, which names its own dependencies). Other languages' build systems are
 init.lua's to add, with `blit.build.add` (below). A build preset whose
 folder has not been configured yet (a fresh clone) configures it first
 (`cmake --preset debug && cmake --build --preset debug`). Its folder may
@@ -4176,6 +4229,10 @@ reads it again):
     "build": "Build" }
 ] }
 ```
+
+A Python module is run as `python -m` runs it: `"module": "pkg.tool"` in
+place of `program` (with the [project's Python](#the-projects-python);
+under F5, debugpy's `-m`).
 
 `program` and `cwd` are from the project's folder (in a project on
 another machine, a whole path for `program` is one there, and it runs
@@ -5108,6 +5165,18 @@ with tests in it looks for them. In a project on another machine they
 are found and run there, and the reports are written in blit's cache
 there and read back (on a thread) when the run ends.
 
+pytest's results come as each test ends, not only when the run does: blit
+gives pytest a small plugin of its own (`-p`, written to blit's cache, and
+on another machine there) that says each test's outcome to the terminal
+as it ends, so the tab's marks and the marks beside the line numbers move
+while the run goes on, and a failure is put at the line it failed at
+(its assertion's, in the test's file) in the file and in the Problems
+tab, with its message. In the tab a test class's tests, and a
+parametrised test's cases, are a level in under it, each case with its
+own mark. "Run the tests on each save" (again: no longer) runs them again
+whenever a file in the project is saved: those that failed in the last
+run, else all that it ran.
+
 **Coverage**: "Run the tests with coverage" runs them, then reads what
 they ran. For C and C++ that is GCC's gcov, over a build folder built
 with `--coverage` (`-DCMAKE_CXX_FLAGS=--coverage`; its old `.gcda` files
@@ -5595,6 +5664,28 @@ rows; up to a million rows are written (to a CSV in the temporary folder
 of the kernel's machine), more said with a "+". A value that is no table
 is said, with its kind.
 
+A DataFrame (pandas's, or what pandas makes one of: a Series, polars's
+and pyarrow's tables, a NumPy array) is not written out: it is kept in
+the kernel, and the table view asks the kernel for its rows a block at a
+time as they come on show, its columns typed as pandas has them. Sorting,
+filtering, finding (`/`) and a column's figures (`i`) are done in the
+kernel too, so a frame of millions of rows opens at once and only what
+is drawn crosses (from a kernel on another machine as well). The tab
+lasts while the kernel does.
+
+"Show the notebook's variables" lists, in a table tab named
+`Variables: NAME (N)`, each name the cells have made (not a module, a
+function or a class, nor one starting with `_`): what it is, its shape
+or length, and the start of its value (a frame's columns, an array's
+dtype). It is asked again after each cell runs, in the same tab. Enter on
+a row shows that value as "Show the value at the cursor" would.
+
+In a notebook whose kernel is running and idle, completion asks the
+kernel too (IPython's completer, else `rlcompleter` over its names): a
+value's attributes after a dot, a DataFrame's columns, a module's names
+join the list, marked `kernel`, after the language server's own (or
+before the file's words where no server completes).
+
 **Shift+Return** in a notebook (or "Run the cell (# %%)") runs the cell
 the cursor is in, in the notebook's kernel, and the cursor goes to the
 next cell's first line; in a Markdown cell only the cursor goes. "Run all
@@ -5618,6 +5709,34 @@ the cells" runs each code cell in turn. As in Jupyter:
   the notebook has changed.
 - An error (an interrupt is one) ends the run: the cells still waiting do
   not run.
+
+The cells of a script with `# %%` (a notebook's, or any Python file's)
+have Jupyter's commands too, in Command search: "Run the cell and stay"
+(Ctrl+Return in a notebook, Cmd+Return on a Mac), "Run the cell and
+insert one below", "Run the cells above", "Run the cell and those below",
+"Insert a cell above" and "below", "Delete the cell" (its text to the
+clipboard, as a cut), "Move the cell up" and "down", "Split the cell at
+the cursor", "Merge the cell with the next", "Make the cell code" and
+"Make the cell Markdown" (a Markdown cell's lines are its comments),
+"Go to the next cell" and "the previous cell", "Clear the cell's
+outputs" and "Clear all the outputs". Each edit is one step to undo.
+
+In the view, a traceback's places are links: Python's `File "path", line
+N`, IPython's `File path:N` and `Cell In[N], line L`, blit's kernel's
+`<cell N>`, and a warning's `path:N`. A click goes to the file's line, or
+to that line of the cell that ran as `[N]`.
+
+A widget's output (ipywidgets') is shown in a line, from the state the
+notebook kept of it (Jupyter's "Save widget state"): a slider as
+`IntSlider n = 7 (0 to 10)`, tqdm.notebook's bar as tqdm's own text bar;
+with none kept, as it shows itself. In blit's kernel `tqdm.notebook` and
+`tqdm.auto` draw text bars that move, not a widget that stays at 0%.
+
+Before each cell, the kernel imports again the modules from the
+notebook's folder that have changed since they were imported (as
+IPython's `%autoreload 2`), so a change to a helper module is in the next
+cell run without restarting. `blit.opt.python.autoreload = false` leaves
+modules as they were first imported.
 
 "Interrupt the kernel" stops the cell running (Ctrl+C in it:
 `KeyboardInterrupt`). "Restart the kernel" ends it, with what it was
@@ -5670,7 +5789,12 @@ bar reads `kernel lost with HOST` in red until a cell is run again.
 
 "Run the cell (# %%)" in any other script with `# %%` cells sends the
 cell to the [Python console](#the-python-console) instead (started if it
-is not), and what it prints is shown there.
+is not), and what it prints is shown there. "Run the cell in a kernel
+(# %%)" runs it in a kernel of the script's own, as a notebook's cell,
+with the notebook's view opened beside the script: its outputs are shown
+there, and the script is saved as its text, the outputs left out. From
+then on Shift+Return and the cell commands run the script's cells in
+that kernel, until its tab is closed.
 
 ## Pictures
 
