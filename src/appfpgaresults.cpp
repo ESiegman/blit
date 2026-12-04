@@ -45,7 +45,10 @@ struct FpgaRead {
     u64 term = 0;
     std::string key, name, dir, words, page;
     std::vector<TimingPath> paths;  // (the worst paths of the newest report that had them)
+    std::string placed, routed;     // (nextpnr's pictures of the design placed and routed, as kept in blit's cache)
 };
+
+bool is_svg(std::string_view name) { return name.ends_with(".svg"); }
 
 constexpr size_t kMostFiles = 64;  // the newest of those written, read at most
 
@@ -77,6 +80,27 @@ FpgaRead read_results(const FpgaLook& l) {
         fpga_results_take(it->path, text, &r);
         if (std::vector<TimingPath> p = timing_paths(text); !p.empty()) out.paths = std::move(p);
     }
+    // (nextpnr's --placed-svg and --routed-svg, the newest of each: copied into blit's cache, to be shown as pictures)
+    {
+        std::vector<SimDump> svgs;
+        if (split_remote(l.dir, &host, &there)) {
+            std::string listed;
+            if (fs_run(l.dir, files_written_command(ago, {"*.svg"}), &listed, 20'000)) svgs = sim_find_read(listed, ago);
+        } else {
+            svgs = files_written_here(l.dir, l.started - 2, is_svg);
+        }
+        const std::string base = cache_dir() + "/fpga/" + std::to_string(std::hash<std::string>{}(l.dir + "\n" + l.key));
+        for (const SimDump& s : svgs) {
+            const std::string leaf = s.path.substr(s.path.rfind('/') + 1);
+            const bool routed = leaf.find("rout") != std::string::npos;
+            std::string& into = routed ? out.routed : out.placed;
+            std::string text, err;
+            if (!into.empty() || !fs_read(l.dir + "/" + s.path, &text, 256u << 20) || text.find("<svg") == std::string::npos) continue;
+            const std::string kept = base + (routed ? "-routed.svg" : "-placed.svg");
+            if (fs_mkdirs(cache_dir() + "/fpga", &err) && fs_write(kept, text, &err)) into = kept;
+        }
+    }
+    if (r.empty() && out.placed.empty() && out.routed.empty()) return out;
     if (r.empty()) return out;
     if (said) r.from.insert(r.from.begin(), "the run's output");
     const std::string kept = kept_path(l);
@@ -107,6 +131,10 @@ struct App::FpgaUi {
         std::vector<TimingPath> paths;
     };
     std::map<std::string, Paths> paths;  // each task's last worst paths
+    struct Pictures {
+        std::string name, placed, routed;
+    };
+    std::map<std::string, Pictures> pictures;  // each task's last placed and routed pictures (kept copies)
     std::string last;  // the task whose results came last
     std::jthread worker;  // (last: it stops first)
 
@@ -169,6 +197,13 @@ void App::fpga_sync() {
         got.swap(fpgaui_->read);
     }
     for (FpgaRead& r : got) {
+        if (!r.placed.empty() || !r.routed.empty()) {
+            FpgaUi::Pictures& p = fpgaui_->pictures[r.key];
+            p.name = r.name;
+            if (!r.placed.empty()) p.placed = r.placed;
+            if (!r.routed.empty()) p.routed = r.routed;
+            fpgaui_->last = r.key;
+        }
         if (r.words.empty()) continue;
         build_results(r.term, r.words);
         fpgaui_->pages[r.key] = {r.name, std::move(r.page)};
@@ -197,6 +232,34 @@ void App::fpga_show_results() {
         if (it != fpgaui_->pages.end()) return docs_open("Results: " + it->second.first, it->second.second);
     }
     notify("No FPGA build's results yet: run its synthesis or place and route", 1);
+}
+
+// "Show the placed design", "Show the routed design": nextpnr's picture of
+// it from the Run button's task's last run (else the last FPGA build's), in
+// a tab of its own (drawn again as the next run writes it).
+void App::fpga_picture(bool routed) {
+    const FpgaUi::Pictures* p = nullptr;
+    if (fpgaui_) {
+        auto it = fpgaui_->pictures.find(build_chosen());
+        if (it == fpgaui_->pictures.end() || (routed ? it->second.routed : it->second.placed).empty()) it = fpgaui_->pictures.find(fpgaui_->last);
+        if (it != fpgaui_->pictures.end() && !(routed ? it->second.routed : it->second.placed).empty()) p = &it->second;
+    }
+    if (!p) return notify(routed ? "No routed design yet: run nextpnr with --routed-svg FILE" : "No placed design yet: run nextpnr with --placed-svg FILE", 1);
+    const std::string& path = routed ? p->routed : p->placed;
+    const std::string title = (routed ? "Routed: " : "Placed: ") + p->name;
+    for (const std::unique_ptr<Pane>& pane : panes_)
+        for (size_t i = 0; i < pane->docs.size(); ++i)
+            if (pane->docs[i]->image && pane->docs[i]->title == title) {
+                focus_pane(pane.get());
+                tab_show(i);
+                return;
+            }
+    Doc* d = add_doc(pane_->tab + 1);
+    d->title = title;
+    d->read_only = true;
+    d->image = picture_view(path);
+    tab_show(pane_->tab + 1);
+    dirty_ = true;
 }
 
 bool App::fpga_busy() const {
