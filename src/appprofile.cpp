@@ -312,6 +312,13 @@ void App::prof_record(bool built) {
     r.frequency = u.frequency;
     r.dwarf = u.dwarf;
     r.kind = u.kind;
+    // (A Python program: its Python's profilers, with the project's Python.)
+    if (u.program.ends_with(".py") || u.program.starts_with("-m ")) {
+        const std::string dir = !u.cwd.empty() ? u.cwd : u.program.starts_with("-m ") ? build_root() : parent_of(u.program);
+        const std::optional<PyFound> py = py_known(dir);
+        r.python = py && !py->command.empty() ? py->command : "python3";
+        r.reader = read_profile_file;
+    }
     if (r.gpu()) {
         // The GPU's tools as init.lua has them for that machine, and the
         // results kept beside the project where it is on that machine.

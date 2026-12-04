@@ -3067,6 +3067,17 @@ where its threads waited:
 
 - **perf** on Linux, **xctrace** (Instruments' Time Profiler) on macOS.
   Nothing else is needed; on a Mac, xctrace comes with Xcode.
+- A **Python program** (a `.py` file, or a run configuration's
+  `"module"`) is recorded by Python's own profilers instead, run with the
+  [project's Python](#the-projects-python): its time on the CPU by
+  **Tachyon** (`python -m profiling.sampling run`, in Python 3.15 and
+  later) where that Python has it, else by **py-spy** (`py-spy record
+  --subprocesses`, so a `uv run` is followed into its Python; looked for
+  on the PATH and in `~/.local/bin`); its memory by **memray** (`python -m
+  memray run`, then `memray transform speedscope`: the allocations that
+  make up its high-water mark), installed in that Python or on the PATH.
+  Where none is installed, Record says what to install. Time waiting and
+  Every allocation are not offered for Python.
 - **Program**: chosen in the box that opens files. An `ssh://host/path`
   program is recorded on that machine, with that machine's profiler (see
   [Working on another machine](#working-on-another-machine)).

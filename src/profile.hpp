@@ -215,6 +215,12 @@ struct ProfileRequest {
     // profread.hpp's read_profile_file, which this library does not have.
     bool (*reader)(const std::string& path, std::stop_token stop, Profile* out, std::string* why) = nullptr;
     std::string keep;  // where the GPU's results are kept, on the program's machine (no ssh://); empty: the working directory's .blit/profiles/gpu
+    // A Python program (a .py file, or "-m module"): the words, for a shell,
+    // that run its Python (the project's). Its time is recorded by Tachyon
+    // (Python 3.15's profiling.sampling) where that Python has it, else by
+    // py-spy; its memory by memray (its high-water mark's allocations). What
+    // they write is read by `reader`. Empty: not a Python program.
+    std::string python;
 };
 
 // The program has HIP's code for the GPU in it (a .hip_fatbin), here or on
