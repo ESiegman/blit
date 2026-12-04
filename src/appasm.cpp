@@ -2,9 +2,15 @@
 // compiler (with the file's command from compile_commands.json, or plainly
 // with cc or c++), made again each time the file is saved, and linked to it
 // line by line: the lines of one that the other's cursor line is of are
-// marked, and brought into view. A HIP file's is its GPU kernels' ISA, made
-// by a device-only compile for one architecture (isa.hpp; the ISA tab's
-// own parts are in appisa.cpp), on this machine or the file's own.
+// marked, and brought into view. Its names demangled (or not, asked), more
+// of the compiler's options given it (-O3, -march=native: "Change the
+// compiler's options…"); or the file preprocessed in the same way, linked
+// to it by its line markers. And the static analyzer run on the file, or
+// on every file of the database, in the output terminal: its warnings are
+// problems, each step of a path it found a note under one.
+// A HIP file's is its GPU kernels' ISA, made by a device-only compile for
+// one architecture (isa.hpp; the ISA tab's own parts are in appisa.cpp), on
+// this machine or the file's own.
 #include <algorithm>
 #include <mutex>
 #include <thread>
@@ -12,6 +18,7 @@
 #include "app.hpp"
 #include "cmakeproj.hpp"
 #include "asm.hpp"
+#include "build.hpp"
 #include "asmtab.hpp"
 #include "isa.hpp"
 #include "missing.hpp"
@@ -42,7 +49,8 @@ namespace {
 // of one, or one level into that: a preset's build/debug; the one its
 // .clangd names first), else the plain compiler for its kind. False: not a
 // file that has one.
-bool command_for(const std::string& file, const std::string& root, std::vector<std::string>* argv, std::string* dir, std::string* db_seen = nullptr) {
+bool command_for(const std::string& file, const std::string& root, std::vector<std::string>* argv, std::string* dir, std::string* db_seen = nullptr,
+                 AsmKind kind = AsmKind::kAssembly, const std::vector<std::string>& extra = {}) {
     // (Another machine's: its databases read there, and named by its own paths.)
     std::string host, there;
     const bool far = split_remote(file, &host, &there);
@@ -54,7 +62,7 @@ bool command_for(const std::string& file, const std::string& root, std::vector<s
             std::string text;
             if (build.empty() || !fs_read(db, &text, 256u << 20)) continue;
             if (db_seen && db_seen->empty()) *db_seen = db;
-            if (asm_command(text, named, argv, dir)) return true;
+            if (asm_command(text, named, argv, dir, kind, extra)) return true;
         }
     }
     for (std::string at = parent_of(file); !at.empty();) {
@@ -75,7 +83,7 @@ bool command_for(const std::string& file, const std::string& root, std::vector<s
             std::string text;
             if (!fs_read(db, &text, 256u << 20)) continue;
             if (db_seen && db_seen->empty()) *db_seen = db;
-            if (asm_command(text, named, argv, dir)) return true;
+            if (asm_command(text, named, argv, dir, kind, extra)) return true;
         }
         if (at == root || at == "/") break;
         const std::string up = parent_of(at);
@@ -87,13 +95,27 @@ bool command_for(const std::string& file, const std::string& root, std::vector<s
     const bool c = ext == "c", cpp = ext == "cpp" || ext == "cc" || ext == "cxx" || ext == "c++" || ext == "mm";
     *dir = parent_of(named);
     if (ext == "hip") {  // (ROCm's compiler driver: its own include paths and libraries)
-        *argv = {"hipcc", "-x", "hip", "-S", "-g", "-O2", "-fno-asynchronous-unwind-tables", "-o", "-", named};
+        if (kind == AsmKind::kPreprocessed) *argv = {"hipcc", "-x", "hip", "-E", "-o", "-", named};
+        else *argv = {"hipcc", "-x", "hip", "-S", "-g", "-O2", "-fno-asynchronous-unwind-tables", "-o", "-", named};
+        argv->insert(argv->end() - 1, extra.begin(), extra.end());
         return true;
     }
     if (!c && !cpp && ext != "m") return false;
-    *argv = {c || ext == "m" ? "cc" : "c++", "-S", "-g", "-O2", "-fno-asynchronous-unwind-tables", "-o", "-", named};
+    if (kind == AsmKind::kPreprocessed) *argv = {c || ext == "m" ? "cc" : "c++", "-E", "-o", "-", named};
+    else *argv = {c || ext == "m" ? "cc" : "c++", "-S", "-g", "-O2", "-fno-asynchronous-unwind-tables", "-o", "-", named};
     if (cpp) argv->insert(argv->begin() + 1, "-std=c++20");
+    argv->insert(argv->end() - 1, extra.begin(), extra.end());
     return true;
+}
+
+// The compile_commands.json clangd would find for a file (as command_for
+// looks), and its text; empty: none has it.
+std::string database_for(const std::string& file, const std::string& root, std::string* text) {
+    std::string seen;
+    std::vector<std::string> argv;
+    std::string dir;
+    if (!command_for(file, root, &argv, &dir, &seen) || seen.empty() || !fs_read(seen, text, 256u << 20)) return {};
+    return seen;
 }
 
 }  // namespace
@@ -110,7 +132,8 @@ int compile_command_known(const std::string& file, const std::string& root, std:
 
 // The front file's assembly, in a tab in a split to its right (or that tab
 // brought to the front, if there is one); from the assembly, back to its file.
-void App::asm_open() {
+void App::asm_open(bool preprocessed) {
+    const AsmKind kind = preprocessed ? AsmKind::kPreprocessed : AsmKind::kAssembly;
     Doc& src = *pane_->doc;
     if (src.asmv) {
         Pane* p = nullptr;
@@ -126,7 +149,7 @@ void App::asm_open() {
     const std::string path = full_path(src.ed.path);
     for (const std::unique_ptr<Pane>& p : panes_)
         for (size_t i = 0; i < p->docs.size(); ++i)
-            if (p->docs[i]->asmv && p->docs[i]->asmv->source == src.id) {
+            if (p->docs[i]->asmv && p->docs[i]->asmv->source == src.id && p->docs[i]->asmv->kind == kind) {
                 Pane* const editing = pane_;
                 pane_ = p.get();
                 tab_show(i);
@@ -140,11 +163,13 @@ void App::asm_open() {
     if (!into) into = editing;
     pane_ = into;
     Doc* d = add_doc(pane_->tab + 1);
-    d->title = (path.ends_with(".hip") ? "ISA: " : "Assembly: ") + path.substr(path.find_last_of('/') + 1);
+    d->title = (preprocessed ? "Preprocessed: " : path.ends_with(".hip") ? "ISA: " : "Assembly: ") + path.substr(path.find_last_of('/') + 1);
     d->read_only = true;
     d->asmv = std::make_shared<AsmTab>();
     d->asmv->source = id;
     d->asmv->path = path;
+    d->asmv->kind = kind;
+    if (preprocessed) d->lang = src.lang.empty() ? doc_language(src) : src.lang;  // (coloured as its file is)
     for (size_t i = 0; i < pane_->docs.size(); ++i)
         if (pane_->docs[i].get() == d) tab_show(i);
     focus_pane(editing);
@@ -166,10 +191,10 @@ void App::asm_ask(Doc& d) {
         // Another machine's: its compile_commands.json read there, on a worker (the main thread waits on no machine).
         if (!asm_work_) asm_work_ = std::make_shared<AsmWork>();
         ++asm_work_->reading;
-        asm_work_->threads.emplace_back([this, id, path = t.path, root = build_root()] {
+        asm_work_->threads.emplace_back([this, id, path = t.path, root = build_root(), kind = t.kind, extra = t.extra] {
             std::vector<std::string> argv;
             std::string dir;
-            const bool ok = command_for(path, root, &argv, &dir);
+            const bool ok = command_for(path, root, &argv, &dir, nullptr, kind, extra);
             {
                 std::lock_guard lock(later_mu_);
                 later_.push_back([this, id, ok, argv = std::move(argv), dir = std::move(dir)]() mutable {
@@ -184,7 +209,7 @@ void App::asm_ask(Doc& d) {
     }
     std::vector<std::string> argv;
     std::string dir;
-    const bool ok = command_for(t.path, build_root(), &argv, &dir);
+    const bool ok = command_for(t.path, build_root(), &argv, &dir, nullptr, t.kind, t.extra);
     asm_run(d, ok, std::move(argv), std::move(dir));
 }
 
@@ -200,7 +225,7 @@ void App::asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string
     }
     std::string host, there;
     const bool far = split_remote(t.path, &host, &there);
-    t.gpu = hip_command(argv, far ? there : t.path);
+    t.gpu = t.kind == AsmKind::kAssembly && hip_command(argv, far ? there : t.path);  // (a HIP file preprocessed: as C++ is)
     if (t.gpu) {
         const std::string want = t.arch.empty() ? cfg_.gpu_arch : t.arch;
         hip_device_command(&argv, want, &t.archs, &t.arch);
@@ -233,10 +258,10 @@ void App::asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string
         ++asm_work_->reading;
         std::string host2, there2;
         const bool far2 = split_remote(a.path, &host2, &there2);
-        asm_work_->threads.emplace_back([w = asm_work_.get(), id, out, err, gpu = a.gpu, path = far2 ? there2 : a.path, prefix = far2 ? remote_prefix(host2) : std::string(), dir] {
+        asm_work_->threads.emplace_back([w = asm_work_.get(), id, out, err, gpu = a.gpu, kind = a.kind, demangle = !a.mangled, path = far2 ? there2 : a.path, prefix = far2 ? remote_prefix(host2) : std::string(), dir] {
             AsmMade m;
             m.id = id;
-            m.v = read_asm(out, path);
+            m.v = kind == AsmKind::kPreprocessed ? read_preprocessed(out, path) : read_asm(out, path, demangle && !gpu);  // (an ISA tab's kernels by their own names, as its resources and samples name them)
             if (gpu) {
                 // Each kernel's resources: the remarks (with their places), then the metadata's counts.
                 m.res = read_resource_remarks(err);
@@ -270,6 +295,7 @@ void App::asm_take() {
         if (!tab || !tab->asmv) continue;
         AsmTab& a = *tab->asmv;
         a.asking = false;
+        const bool plain = a.kind == AsmKind::kPreprocessed && !v.text.empty();
         if (v.text.empty()) v.text = "(no code)", v.line = {0}, v.off = {0}, v.style = {4};
         if (a.gpu) {
             a.res = std::move(m.res);
@@ -280,6 +306,10 @@ void App::asm_take() {
         } else {
             a.line = std::move(v.line);
             debug_tab_fill(*tab, std::move(v.text), std::move(v.off), std::move(v.style), -1, 0);
+            if (plain) {  // (coloured as its language, not by marks of its own)
+                tab->marks.reset();
+                set_language(*tab, tab->lang);
+            }
         }
         asm_seen_ = {};  // (the marks, and what is brought into view, worked out again)
         if (a.again) {
@@ -364,13 +394,21 @@ void App::asm_marks(FrameDesc& fd) {
 }
 
 // For the tests: the assembly tab's lines that go with the cursor's line,
-// as "file line: assembly lines (from 1)", or (none made) what the tab says.
-std::string App::asm_dump() {
+// as "file line: assembly lines (from 1)", or (none made) what the tab says;
+// grep:TEXT, the tab's first line with TEXT in it.
+std::string App::asm_dump(const std::string& arg) {
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs) {
             if (!d->asmv) continue;
             const AsmTab& t = *d->asmv;
             if (t.asking) return "asking";
+            if (arg.starts_with("grep:")) {
+                const std::string text = d->ed.buf.text(0, d->ed.buf.size());
+                const size_t at = text.find(arg.substr(5));
+                if (at == std::string::npos) return "no line with " + arg.substr(5);
+                const size_t a = text.rfind('\n', at), b = text.find('\n', at);
+                return text.substr(a == std::string::npos ? 0 : a + 1, b == std::string::npos ? std::string::npos : b - (a == std::string::npos ? 0 : a + 1));
+            }
             Doc* src = find_doc(t.source);
             if (!src) return "no file";
             if (t.line.empty()) return d->ed.buf.text(0, d->ed.line_end(0));  // (what was said instead)
@@ -381,6 +419,103 @@ std::string App::asm_dump() {
             return out;
         }
     return "no assembly";
+}
+
+// "Change the compiler's options…": more of them given to the front file's
+// assembly (or preprocessed) tab, or the one beside the front file, and it
+// made again with them.
+void App::asm_options() {
+    Doc* tab = asm_tab_of(pane_->doc);
+    if (!tab) return notify("No assembly beside this file: Show the assembly beside the file first");
+    std::string now;
+    for (const std::string& w : tab->asmv->extra) now += (now.empty() ? "" : " ") + w;
+    find_choose(kFindInput, "The compiler's options (besides its own)", now, [this, id = tab->id](const std::string& words) {
+        Doc* t = find_doc(id);
+        if (!t || !t->asmv) return;
+        t->asmv->extra.clear();
+        std::string w;
+        for (const char c : words + " ")
+            if (c == ' ' || c == '\t') {
+                if (!w.empty()) t->asmv->extra.push_back(std::move(w));
+                w.clear();
+            } else {
+                w += c;
+            }
+        asm_ask(*t);
+    });
+}
+
+// The assembly's names as the compiler wrote them, or demangled (as they are at first).
+void App::asm_mangled() {
+    Doc* tab = asm_tab_of(pane_->doc);
+    if (!tab || tab->asmv->kind != AsmKind::kAssembly) return notify("No assembly beside this file: Show the assembly beside the file first");
+    tab->asmv->mangled = !tab->asmv->mangled;
+    notify(tab->asmv->mangled ? "The assembly's names as the compiler wrote them" : "The assembly's names demangled");
+    asm_ask(*tab);
+}
+
+// The assembly (or preprocessed) tab of a document: itself, or the one beside it.
+Doc* App::asm_tab_of(Doc* d) {
+    if (!d) return nullptr;
+    if (d->asmv) return d;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const std::shared_ptr<Doc>& x : p->docs)
+            if (x->asmv && x->asmv->source == d->id) return x.get();
+    return nullptr;
+}
+
+// Clang's static analyzer (or GCC's, the database's compiler being GCC)
+// run on the front file, or on every file of its compile_commands.json, in
+// the output terminal: its warnings become problems, each step of the path
+// to one a note under it (F8, and Right in the Problems tab).
+void App::analyze(bool whole) {
+    Doc& src = *pane_->doc;
+    if (src.ed.path.empty() || is_remote(src.ed.path) || src.asmv) return notify("The static analyzer is run on a C or C++ file on this machine");
+    const std::string path = full_path(src.ed.path);
+    std::string db;
+    const std::string where = database_for(path, build_root(), &db);
+#if defined(__APPLE__)
+    constexpr bool apple = true;
+#else
+    constexpr bool apple = false;
+#endif
+    std::vector<std::string> files = whole && !where.empty() ? compile_files(db) : std::vector<std::string>{path};
+    std::string script;
+    u32 n = 0;
+    for (const std::string& f : files) {
+        std::vector<std::string> words, argv;
+        std::string dir;
+        if (!where.empty() && compile_entry(db, f, &words, &dir)) {
+            argv = analyzer_command(std::move(words), apple);
+        } else {
+            if (!command_for(f, build_root(), &argv, &dir)) continue;  // (no database: the plain compiler's, made the analyzer's)
+            std::erase_if(argv, [](const std::string& w) { return w == "-S" || w == "-g" || w == "-fno-asynchronous-unwind-tables"; });
+            if (const auto o = std::ranges::find(argv, std::string("-o")); o != argv.end()) argv.erase(o, std::min(o + 2, argv.end()));
+            argv = analyzer_command(std::move(argv), apple);
+        }
+        if (argv.empty()) continue;
+        std::string line = "cd " + sh_word(dir) + " &&";
+        for (const std::string& w : argv) line += " " + sh_word(w);
+        script += line + "\n";
+        ++n;
+    }
+    if (!n) return notify("No compile command for " + path.substr(path.find_last_of('/') + 1) + " to run the analyzer with");
+    const std::string title = whole ? "Static analyzer (" + std::to_string(n) + (n == 1 ? " file)" : " files)") : "Static analyzer: " + path.substr(path.find_last_of('/') + 1);
+    if (n == 1 && !whole) {
+        script.pop_back();
+        build_command(parent_of(path), script, title);
+        return;
+    }
+    // (Many files: a script of them in blit's cache, run by sh, each line's file said first.)
+    const std::string file = cache_dir() + "/analyzer-" + std::to_string(std::hash<std::string>{}(where.empty() ? path : where)) + ".sh";
+    std::string text = "#!/bin/sh\n";
+    for (size_t at = 0; at < script.size();) {
+        const size_t nl = script.find('\n', at);
+        text += "(" + script.substr(at, nl - at) + ")\n";
+        at = nl + 1;
+    }
+    if (std::string err; !fs_write(file, text, &err)) return notify("Cannot write " + file + ": " + err);
+    build_command(parent_of(path), "sh " + sh_word(file), title);
 }
 
 }  // namespace blit

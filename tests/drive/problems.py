@@ -5,7 +5,9 @@ a run that failed with none; and problems read from a file (SARIF, GCC's
 JSON diagnostics, a log).
 """
 
+import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -358,3 +360,92 @@ def test_read_from_a_file(t):
             got,
             "W ~/read/src/leak.c:6:16 [unix.Malloc] Potential leak of memory pointed to by 'p' < ~/read/src/leak.c:4:14 Memory is allocated < ~/read/src/leak.c:5:9 Assuming 'k' is > 2 < ~/read/src/leak.c:5:5 Taking true branch | W ~/read/src/leak.c:17:14 [core.DivideZero] Division by zero < ~/read/src/leak.c:14:5 'z' initialized to 0 < ~/read/src/leak.c:15:9 Assuming 'k' is 0 < ~/read/src/leak.c:15:5 Taking false branch",
         )
+
+
+REMARKS = """--- !Missed
+Pass:            inline
+Name:            NoDefinition
+DebugLoc:        { File: src/a.cpp, Line: 5, Column: 10 }
+Function:        _Z3foov
+Args:
+  - Callee:          _Z3barv
+  - String:          ' will not be inlined into '
+  - Caller:          _Z3foov
+    DebugLoc:        { File: src/a.cpp, Line: 4, Column: 0 }
+  - String:          ' because its definition is unavailable'
+...
+--- !Passed
+Pass:            loop-vectorize
+Name:            Vectorized
+DebugLoc:        { File: src/a.cpp, Line: 9, Column: 3 }
+Function:        _Z4sumsPfi
+Args:
+  - String:          'vectorized loop (vectorization width: '
+  - VectorizationFactor: '4'
+  - String:          ', interleaved count: '
+  - InterleaveCount: '2'
+  - String:          ')'
+...
+"""
+
+DEVICE_REMARKS = """--- !Missed
+Pass:            loop-unroll
+Name:            FullUnrollAsDirectedTooLarge
+DebugLoc:        { File: src/a.cpp, Line: 12, Column: 5 }
+Function:        _Z6kernelPf
+Args:
+  - String:          'unable to fully unroll loop as directed by unroll pragma because unrolled size is too large'
+...
+"""
+
+
+IPS_HEAD = '{"app_name":"count","timestamp":"2026-12-03 10:11:12.00 +0000","bug_type":"309","os_version":"macOS 26.1","name":"count"}\n'
+
+
+def ips(src):
+    return IPS_HEAD + json.dumps({
+        "exception": {"type": "EXC_BAD_ACCESS", "signal": "SIGSEGV", "subtype": "KERN_INVALID_ADDRESS at 0x0000000000000000"},
+        "usedImages": [{"path": "/w/count", "name": "count"}, {"path": "/usr/lib/system/libsystem_c.dylib", "name": "libsystem_c.dylib"}],
+        "threads": [
+            {"frames": [{"imageOffset": 4096, "symbol": "__semwait_signal", "imageIndex": 1}]},
+            {"triggered": True, "frames": [
+                {"imageOffset": 100, "symbol": "strlen", "imageIndex": 1},
+                {"imageOffset": 16200, "symbol": "square", "imageIndex": 0, "sourceFile": src, "sourceLine": 7},
+                {"imageOffset": 16300, "symbol": "main", "imageIndex": 0, "sourceFile": src, "sourceLine": 15}]},
+        ]})
+
+
+def test_a_crash_report(t):
+    # macOS's crash report (.ips): the crash where the program's own code
+    # was, why (the exception and signal), the crashed thread's frames under it.
+    setup(t)
+    t.write("crash/count.c", "\n" * 20)
+    t.write("crash/count-2026-12-03-101112.ips", ips(t.path("crash/count.c")))
+    got = run(t, t.path("crash"), "problemsread:%s;buildwait;buildproblemsdump" % t.path("crash/count-2026-12-03-101112.ips"))
+    t.check("a crash report: the crash at its frame, why", got,
+            "E ~/crash/count.c:7 [crash] Crash: EXC_BAD_ACCESS (SIGSEGV): KERN_INVALID_ADDRESS at 0x0000000000000000 in square < strlen (libsystem_c.dylib) < ~/crash/count.c:7 square (count) < ~/crash/count.c:15 main (count)")
+
+
+def test_optimisation_remarks(t):
+    # Clang's -fsave-optimization-record: what it did not do a warning at its
+    # place (mangled names demangled), what it did only in the table; a build
+    # folder's every .opt.yaml (a HIP device's among them) as one table, by pass.
+    setup(t)
+    R = t.path("rem")
+    t.write("rem/src/a.cpp", "\n" * 20)
+    t.write("rem/build/a.opt.yaml", REMARKS)
+    t.write("rem/build/a-hip-amdgcn-amd-amdhsa-gfx942.opt.yaml", DEVICE_REMARKS)
+    got = run(t, R, "problemsread:%s/build/a.opt.yaml;buildwait;buildproblemsdump" % R)
+    t.check("a missed inlining: a warning where it was, its pass as the code", got,
+            "W ~/rem/src/a.cpp:5:10 [inline/NoDefinition] bar() will not be inlined into foo() because its definition is unavailable (in foo())")
+    out = lines(t, "workdir:%s;frame;remarksread:%s/build;buildwait;settle;tablewait;frame;buildproblemsdump;tabledump" % (R, R))
+    t.check("a folder: the host's and the GPU's missed ones", out[-2],
+            "W ~/rem/src/a.cpp:12:5 [loop-unroll/FullUnrollAsDirectedTooLarge] unable to fully unroll loop as directed by unroll pragma because unrolled size is too large (in kernel(float*)) | W ~/rem/src/a.cpp:5:10 [inline/NoDefinition] bar() will not be inlined into foo() because its definition is unavailable (in foo())")
+    # (The tab shows the columns that fit; the file it read has them all.)
+    with open(t.path("cache/remarks/build remarks.tsv")) as f:
+        tsv = [l.replace(t.dir, "~").replace("\t", ",") for l in f.read().splitlines()[1:]]
+    t.check("and every remark in a table, by pass, each with its target", out[-1].split(" | cols")[0] + " | " + " / ".join(tsv),
+            "build remarks.tsv 3 rows 7 cols tab | cursor 1,1 | Missed,inline,NoDefinition,foo(),~/rem/src/a.cpp:5:10,host,bar() will not be inlined into foo() because its definition is unavailable / Missed,loop-unroll,FullUnrollAsDirectedTooLarge,kernel(float*),~/rem/src/a.cpp:12:5,gfx942,unable to fully unroll loop as directed by unroll pragma because unrolled size is too large / Passed,loop-vectorize,Vectorized,sums(float*, int),~/rem/src/a.cpp:9:3,host,vectorized loop (vectorization width: 4, interleaved count: 2)")
+    got = run(t, R, "open:%s/build/a.opt.yaml;command:Read the optimisation remarks…;buildwait;settle;tablewait;frame;tabledump" % R)
+    t.check("the command, on a remarks file in front: that file's", got.split(" | cursor")[0], "a.opt.yaml remarks.tsv 2 rows 7 cols tab")
+

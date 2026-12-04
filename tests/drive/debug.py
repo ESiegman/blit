@@ -112,6 +112,46 @@ def box(t, rel=""):
     return "ssh://box" + t.path("there") + rel
 
 
+def test_a_watch_opened(t):
+    # A watch with members (a struct) opened as a variable is: its members
+    # under it, kept open at the next stop.
+    setup(t)
+    here(t, "pair.c", "cc", "-g", "-O0", "-o", "pair", "pair.c")
+    P = "debug:program=" + t.path("here/pair")
+    got = run(t, P + ";break:12;debugpanel;debugpick:add;text:p;key:Return;key:F5;debugwait:stopped;debugpanel;debugpick:watchopen:1;debugwait:answers;debugdump", t.path("here/pair.c"))
+    got = sub(r"; output: .*", "", sub(r"p = [^[]*\[", "p = {...} [", sub(r".*; watch: ", "watch: ", got)))
+    check(t, "a struct watched, opened: its members", got, "watch: p = {...} [a=3 b=4]")
+
+
+def test_an_rr_replay_stepped_back(t):
+    # rr (Linux): a run recorded, replayed in gdb (rr's gdb server, gdb
+    # attached to it): forwards to a breakpoint, then a line back, and back
+    # out of nothing further than main's start.
+    if mac():
+        return t.skip("rr is Linux's")
+    if not shutil.which("rr"):
+        return t.skip("no rr")
+    setup(t)
+    trace = t.path("trace")
+    r = subprocess.run(["rr", "record", "-o", trace, t.path("here/count")], capture_output=True, text=True)
+    if r.returncode != 0:
+        return t.skip("rr cannot record here: " + ((r.stderr.strip().splitlines() or ["?"])[-1]))
+    got = run(t, "break:16;rrreplay:%s;debugwait:stopped;key:F5;debugwait:stopped;debugdump;reverse:next;debugwait:stopped;debugdump" % trace)
+    stops = re.findall(r"stopped \(([a-z ]+)\); stack: ([^ ;]+)", got)
+    check(t, "replayed: forwards to the breakpoint, then a line back", " / ".join("%s %s" % s for s in stops[-2:]), "breakpoint main@16 / step main@15")
+
+
+def test_the_projects_own_debugger_commands(t):
+    # The project's .lldbinit (lldb-dap's initCommands) or .gdbinit (gdb's,
+    # before the program runs): a breakpoint of its own, stopped at.
+    setup(t)
+    t.write("here/.lldbinit", "# the project's\nbreakpoint set --file count.c --line 8\n")
+    t.write("here/.gdbinit", "# the project's\nbreak count.c:8\n")
+    got = run(t, "workdir:%s;%s;key:F5;debugwait:stopped;debugdump" % (t.path("here"), program(t)))
+    got = sub(r"; vars: .*", "", sub(r".* ;; stopped", "stopped", got))
+    check(t, "a breakpoint the project's file set", got, "stopped (breakpoint); stack: square@8 main@15")
+
+
 def test_breakpoints_stepping_stopping(t):
     setup(t)
     P = program(t)
@@ -398,6 +438,28 @@ def test_memory(t):
     check(t, "a variable's memory, read again at the next stop (and a page back and on, to where it was)", got, "00 00 00 00;01 00 00 00; ;; 1")
 
 
+def test_memory_typed_as_a_table_and_a_picture(t):
+    # Memory as values of a type in the memory tab (i32: total's 1 first);
+    # what an expression points at as a table of a type and shape, and as a
+    # picture (a NumPy array for the inspector), each a file in blit's cache.
+    setup(t)
+    P = program(t)
+    got = run(t, P + ";break:16;key:F5;debugwait:stopped;command:Show memory at…;text:&total;key:Return;debugwait:answers;command:Show the memory as…;text:i32;key:Return;debugwait:answers;docdump:0")
+    first = ""
+    for r in records(got):
+        if r.startswith(">"):
+            m = re.match(r"^> \|*0x[0-9a-f]* +(-?[0-9]+)", r)
+            first = m.group(1) if m else r
+    check(t, "the memory tab as i32: total's value first", first, "1")
+    run(t, P + ";break:16;key:F5;debugwait:stopped;command:Show memory as a table…;text:&total;key:Return;text:i32 1;key:Return;debugwait:answers;settle")
+    run(t, P + ";break:16;key:F5;debugwait:stopped;command:Show memory as a picture…;text:&total;key:Return;text:u8 4x1;key:Return;debugwait:answers;settle")
+    table = t.path("cache/memory/_total i32 1x1.tsv")
+    picture = t.path("cache/memory/_total u8 4x1.npy")
+    got = "%s | %s" % (open(table).read().splitlines()[1].split("\t")[1] if os.path.exists(table) else "no table",
+                       open(picture, "rb").read()[-4:].hex() if os.path.exists(picture) else "no picture")
+    check(t, "as a table (i32) and as a picture (u8, 4 by 1)", got, "1 | 01000000")
+
+
 def test_values_in_the_code(t):
     # The values of the variables each line names, after it, from the start of the
     # function it stopped in to where it stopped (not those in the string); and
@@ -650,11 +712,11 @@ def test_builds_first(t):
     t.write("built/Makefile", "count: FORCE\n\techo built >>log\n\tcc -g -O0 -o count count.c\nFORCE:\n")
     got = run(t, "workdir:%s;builddump;debug:program=%s/count;break:8;key:F5;debugwait:stopped;debugdump;builddump" % (B, B), B + "/count.c")
     got += " ;; " + read(B + "/log").rstrip("\n")
-    check(t, "F5 builds first (make, here), then debugs what it built", got, "Make: >make make count make FORCE ;; stopped (breakpoint); stack: square@8 main@15; vars: x=1 y=1 ;; Make: >make make count make FORCE (last: 0) ;; built")
+    check(t, "F5 builds first (make, here), then debugs what it built", got, "Make: >make make count make FORCE compile_commands.json ;; stopped (breakpoint); stack: square@8 main@15; vars: x=1 y=1 ;; Make: >make make count make FORCE compile_commands.json (last: 0) ;; built")
     t.write("built/Makefile", "count: FORCE\n\techo broken >>log\n\texit 2\nFORCE:\n")
     got = run(t, "workdir:%s;builddump;debug:program=%s/count;break:8;key:F5;debugwait:stopped;debugdump" % (B, B), B + "/count.c")
     got += " ;; " + read(B + "/log").rstrip("\n").split("\n")[-1]
-    check(t, "a build that fails: it says so, and nothing is debugged", got, "Make: >make make count make FORCE ;; blit: make failed: Debug did not start ;; idle ;; broken")
+    check(t, "a build that fails: it says so, and nothing is debugged", got, "Make: >make make count make FORCE compile_commands.json ;; blit: make failed: Debug did not start ;; idle ;; broken")
     # (A run configuration's build is the one, and Restart builds again first: twice, then.)
     os.remove(B + "/log")
     t.write("built/Makefile", "count: FORCE\n\techo built >>log\n\tcc -g -O0 -o count count.c\nother:\n\techo other >>log\nFORCE:\n")

@@ -1787,7 +1787,29 @@ void Builds::build_read(const std::string& path) {
         State::Read r;
         r.path = path;
         std::string text;
-        if (!fs_read_whole(path, &text, &r.why, 256ull << 20, std::stop_token())) {
+        if (!is_remote(path) && fs_kind(path) == 2) {
+            // A folder: every SARIF file and optimisation remarks file in it
+            // (scan-build's reports, a build's .opt.yaml), however deep.
+            const std::vector<std::string> files = files_under(path, {".sarif", ".opt.yaml"}, 8, 5000);
+            auto exists = [](const std::string& p) {
+                struct stat st;
+                return ::stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+            };
+            std::vector<std::string> kinds;
+            for (const std::string& f : files) {
+                std::string one, kind, ignore;
+                std::vector<BuildProblem> found;
+                if (r.found.size() >= BuildScan::kMaxProblems || !fs_read_whole(f, &one, &ignore, 256ull << 20, std::stop_token())) continue;
+                if (!read_problems(one, f, exists, &found, &kind)) continue;
+                if (std::ranges::find(kinds, kind) == kinds.end()) kinds.push_back(kind);
+                for (BuildProblem& p : found)
+                    if (r.found.size() < BuildScan::kMaxProblems) r.found.push_back(std::move(p));
+            }
+            r.ok = !files.empty();
+            r.kind = std::to_string(files.size()) + (files.size() == 1 ? " file" : " files");
+            for (size_t i = 0; i < kinds.size(); ++i) r.kind += (i ? ", " : ": ") + kinds[i];
+            if (files.empty()) r.why = "it has no SARIF or optimisation remarks files";
+        } else if (!fs_read_whole(path, &text, &r.why, 256ull << 20, std::stop_token())) {
             if (r.why.empty()) r.why = "it is not there";
         } else {
             std::function<bool(const std::string&)> exists;

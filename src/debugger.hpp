@@ -218,6 +218,10 @@ public:
     void debug_ranks();  // "Debug each MPI rank": a session attached to each rank of the run
     void debug_core_pick();
     void debug_core(const std::string& program, const std::string& core);
+    void debug_rr_record();  // "Record the program with rr" (Linux): in a terminal tab, into blit's cache
+    void debug_rr_pick();    // "Replay an rr recording…": the cache's, the newest first
+    void debug_rr_replay(const std::string& trace);
+    void debug_reverse(const std::string& how);  // a replay's step back: "next", "step", "finish", "continue"
     void debug_send_functions();
     void debug_break_function();
     void debug_set_value(u32 var);
@@ -247,6 +251,10 @@ public:
     void debug_memory_page(int by);
     void debug_memory_ask(i64 line, i32 byte);
     void debug_memory_write();
+    void debug_memory_type();
+    void debug_watch_open(u32 w, i32 k);
+    void debug_memory_as(bool picture);
+    void debug_memory_read_whole(u64 addr, struct MemShape shape, const std::string& name, bool picture);
     void debug_memory_units();  // bytes, or words of 2, 4 or 8 bytes
     void debug_memory_save();   // the memory shown, to a file
     void debug_disasm_at();     // "Show the disassembly at…"

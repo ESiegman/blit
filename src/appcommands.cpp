@@ -408,6 +408,12 @@ void App::commands_create() {
     own("Show the CSV or TSV file as a table, or as text", {}, [this] { table_toggle(); });
     own("Compare with disk", {}, [this] { disk_compare(); });
     own("Show the assembly beside the file", {}, [this] { asm_open(); });
+    own("Show the file preprocessed beside it", {}, [this] { asm_open(true); });
+    own("Change the compiler's options for the assembly\xE2\x80\xA6", {}, [this] { asm_options(); });
+    own("Show the assembly's names mangled or demangled", {}, [this] { asm_mangled(); });
+    own("Run the static analyzer on the file", {}, [this] { analyze(false); });
+    own("Run the static analyzer on the project", {}, [this] { analyze(true); });
+    own("Read the optimisation remarks\xE2\x80\xA6", {}, [this] { remarks_pick(); });
     own("Show a program's GPU code (ISA)\xE2\x80\xA6", {}, [this] { isa_binary_pick(); });
     // Terminals: in the split along the bottom.
     own("Show or hide the terminal", {key(SDLK_GRAVE, ctl)}, [this] { term_toggle(); });
@@ -505,6 +511,12 @@ void App::commands_create() {
     own("Attach to the running board", {}, [this] { debug_board(true); });
     own("Capture a frame", {}, [this] { capture_frame(); });
     own("Debug a core file\xE2\x80\xA6", {}, [this] { debug_core_pick(); });
+    own("Record the program with rr", {}, [this] { debug_rr_record(); });
+    own("Replay an rr recording\xE2\x80\xA6", {}, [this] { debug_rr_pick(); });
+    own("Step back (rr)", {}, [this] { debug_reverse("next"); });
+    own("Step back into (rr)", {}, [this] { debug_reverse("step"); });
+    own("Step back out of the function (rr)", {}, [this] { debug_reverse("finish"); });
+    own("Continue backwards (rr)", {}, [this] { debug_reverse("continue"); });
     own("Break at a function\xE2\x80\xA6", {}, [this] { debug_break_function(); });
     own("Add the next match to the carets", {key(SDLK_D, kP)}, [this] { caret_add_match(false); });
     own("Add carets to every match", {key(SDLK_L, kP | kS)}, [this] { caret_add_match(true); });
@@ -546,6 +558,9 @@ void App::commands_create() {
     own("Next page of memory", {}, [this] { debug_memory_page(1); });
     own("Previous page of memory", {}, [this] { debug_memory_page(-1); });
     own("Write to memory at the cursor\xE2\x80\xA6", {}, [this] { debug_memory_write(); });
+    own("Show the memory as\xE2\x80\xA6", {}, [this] { debug_memory_type(); });
+    own("Show memory as a picture\xE2\x80\xA6", {}, [this] { debug_memory_as(true); });
+    own("Show memory as a table\xE2\x80\xA6", {}, [this] { debug_memory_as(false); });
     own("Show memory as bytes or words\xE2\x80\xA6", {}, [this] { debug_memory_units(); });
     own("Save the memory shown\xE2\x80\xA6", {}, [this] { debug_memory_save(); });
     own("Show the disassembly at\xE2\x80\xA6", {}, [this] { debug_disasm_at(); });
@@ -557,6 +572,7 @@ void App::commands_create() {
     own("Run the failed tests again", {}, [this] { test_run_failed(); });
     own("Run the tests with coverage", {}, [this] { test_run({}, true); });
     own("Show or hide coverage", {}, [this] { test_coverage_toggle(); });
+    own("Load coverage from a file\xE2\x80\xA6", {}, [this] { coverage_pick(); });
     own("Run the test at the cursor", {}, [this] { test_run_here(); });
     own("Debug the test at the cursor", {}, [this] { test_debug_here(); });
     own("Look for the tests again", {}, [this] { test_find(); });
@@ -580,6 +596,14 @@ void App::commands_create() {
         prof_set("kind", "waiting");
         prof_record();
     });
+    own("Attach the profiler to a running program\xE2\x80\xA6", {}, [this] { prof_attach_pick(); });
+    own("Count the Profile tab's program's events (perf stat)", {}, [this] { prof_stat(); });
+    own("Show the profiled function's instructions by cost", {}, [this] { prof_insns(); });
+    own("Read the build's times\xE2\x80\xA6", {}, [this] { build_times_pick(); });
+    own("Capture with Tracy\xE2\x80\xA6", {}, [this] { tracy_capture_ask(); });
+    own("Open a crash\xE2\x80\xA6", {}, [this] { crash_pick(); });
+    own("Show vcpkg's state", {}, [this] { vcpkg_state_open(build_root()); });
+    own("Chain-load a preset's toolchain through vcpkg\xE2\x80\xA6", {}, [this] { vcpkg_chain_pick(); });
     own("Stop recording", {}, [this] { prof_stop(); });
     own("Show or hide inline performance labels", {}, [this] { prof_toggle_labels(); });
     sent("Zoom the flame graph into the chosen function", {key(SDLK_SPACE)});

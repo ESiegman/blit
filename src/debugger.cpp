@@ -25,7 +25,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <map>
+#include <random>
 #include <set>
 #include <mutex>
 #include <thread>
@@ -38,6 +40,7 @@
 
 #include "base64.hpp"
 #include "boarddebug.hpp"
+#include "build.hpp"
 #include "crashscan.hpp"
 #include "dap.hpp"
 #include "editor.hpp"
@@ -51,6 +54,7 @@
 #include "json.hpp"
 #include "keymods.hpp"
 #include "look.hpp"
+#include "memview.hpp"
 #include "missing.hpp"
 #include "probes.hpp"
 #include "svd.hpp"
@@ -458,6 +462,7 @@ struct DebugSession {
     enum State : u8 { kIdle, kStarting, kRunning, kStopped } state = kIdle;
     std::string remote;  // "ssh://host" when the program is on another machine
     bool gdb = false;    // the debugger is gdb (its hit counts are from 0)
+    bool rr = false;     // and what it debugs is rr's replay (it steps back)
     bool rocm = false;   // and ROCm's rocgdb: the GPU's waves are threads, named by `info threads`
     u64 pause_ns = 0;    // when a pause was asked for, until it stops (0: none waited for): one that does not come is asked about
     bool can_cancel = false;  // (initialize's supportsCancelRequest)
@@ -791,11 +796,14 @@ struct Debugger::State : DebugSession {
     // The memory tab: a page of memory from mem_addr, 16 bytes a line, read
     // again at each stop; what it was asked for as.
     u64 mem_doc = 0, mem_addr = 0, mem_gen = 0;
+    u64 mem_asked = 0;  // (the address asked for: a typed view's lines start at it, the bytes' at the 16 it is in)
     std::string mem_name;
     std::vector<i32> mem_last;  // (each byte as last read, -1 where it could not be)
     u64 mem_last_addr = 0;
     std::string mem_space;  // (rocgdb's address space the page is in: "local", "private_lane"...; "" global)
     u32 mem_width = 8;  // (the hex digits of its addresses)
+    MemShape mem_type;  // how its lines show it: size 0, as bytes and characters; else as values of that type
+    bool mem_typed = false;
     static constexpr u32 kMemPage = 4096;
     u64 mem_len = kMemPage;  // (how much is shown: "Show memory at…" takes EXPR, LENGTH)
     u32 mem_unit = 1;        // (shown as bytes, or words of 2, 4 or 8 bytes, little-endian)
@@ -803,10 +811,15 @@ struct Debugger::State : DebugSession {
     struct Watch {
         std::string expr, value;
         bool failed = false;
+        // Its members (a struct's, an array's), opened as a variable's are:
+        // the debugger's reference for them, kept from its last evaluation.
+        i64 ref = 0, named = 0;
+        bool open = false;
+        std::vector<Var> kids;
     };
     std::vector<Watch> watches;
     // The panel: a row for each thing shown, and the one chosen.
-    enum Act : u8 { kNone, kProgram, kArgs, kCwd, kStart, kContinue, kPause, kOver, kInto, kOut, kStop, kThread, kFrame, kVar, kWatch, kWatchAdd, kBreak, kFunction, kData, kInstr, kSession, kWaves, kException, kRestart, kBoard, kAttachBoard, kFault };
+    enum Act : u8 { kNone, kProgram, kArgs, kCwd, kStart, kContinue, kPause, kOver, kInto, kOut, kStop, kThread, kFrame, kVar, kWatch, kWatchKid, kWatchAdd, kBreak, kFunction, kData, kInstr, kSession, kWaves, kException, kRestart, kBoard, kAttachBoard, kFault };
     // A row: a mark (a triangle, an arrow) before its text, in an ink of its
     // own; the text; something quieter after it; and on the right its key.
     struct Row {
@@ -1393,7 +1406,7 @@ void Debugger::debug_session_take(const std::vector<std::string>& lines) {
         } else if (f[0] == "function" && f.size() == 1 && !rest.empty()) {
             u.functions.push_back(session_unfield(rest));
         } else if (f[0] == "watch" && f.size() == 1 && !rest.empty()) {
-            u.watches.push_back({session_unfield(rest), {}, false});
+            u.watches.push_back({session_unfield(rest), {}, false, 0, 0, false, {}});
         } else if (f[0] == "exception" && f.size() == 3 && !f[1].empty()) {
             u.exceptions[session_unfield(f[1])] = {session_unfield(rest), f[2] == "1"};
         } else if (f[0] == "console" && f.size() == 1 && !rest.empty()) {
@@ -1453,7 +1466,7 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     const bool remote = split_remote(near.empty() ? dir : near, &host, &there);
     u.remote = remote ? remote_prefix(host) : std::string();
     u.dap = std::make_unique<Dap>();
-    u.gdb = u.rocm = false;
+    u.gdb = u.rocm = u.rr = false;
     u.catches.clear();
     u.going = false;
     u.frames.clear();
@@ -1530,25 +1543,8 @@ void Debugger::debug_pytest(const std::string& root, const std::string& id) {
 
 // Attaching to a process of the user's: the list of them, narrowed by name.
 void Debugger::debug_attach_pick() {
-    std::string out;
-    if (!fs_run(host_.default_workdir(), "ps -x -o pid= -o comm=", &out, 5000)) return host_.notify("Cannot list the processes");
     std::vector<std::pair<std::string, i64>> procs;
-    const i64 self = static_cast<i64>(::getpid());
-    for (size_t at = 0; at < out.size();) {
-        size_t end = out.find('\n', at);
-        if (end == std::string::npos) end = out.size();
-        const std::string line = out.substr(at, end - at);
-        at = end + 1;
-        const size_t a = line.find_first_not_of(' ');
-        if (a == std::string::npos) continue;
-        const size_t sp = line.find(' ', a);
-        if (sp == std::string::npos) continue;
-        const i64 pid = std::atoll(line.c_str() + a);
-        std::string name = line.substr(line.find_first_not_of(' ', sp));
-        if (pid <= 0 || pid == self) continue;
-        procs.emplace_back(name.substr(name.find_last_of('/') + 1) + "  " + std::to_string(pid) + "  " + name, pid);
-    }
-    std::ranges::sort(procs);
+    if (!user_processes(host_.default_workdir(), &procs)) return host_.notify("Cannot list the processes");
     std::vector<std::string> items;
     for (const auto& [text, pid] : procs) items.push_back(text);
     host_.choose_item("Attach to", std::move(items), [this, procs](int i) {
@@ -1641,6 +1637,110 @@ void Debugger::debug_core(const std::string& program, const std::string& core) {
     u.name = "core of " + base_name(u.program);
     // (lldb-dap reads coreFile; gdb, core.)
     debug_begin("attach", "{\"program\":" + quoted(u.there(u.program)) + ",\"coreFile\":" + quoted(u.there(full_path(core))) + ",\"core\":" + quoted(u.there(full_path(core))) + "}");
+}
+
+// ---------------------------------------------------------------- rr
+
+// rr (Linux): a run recorded, then replayed in gdb as often as is wanted,
+// the same each time, forwards and backwards. Recorded in a terminal tab
+// (the program's input and output are its), into blit's cache.
+void Debugger::debug_rr_record() {
+    State& u = *s_;
+#if defined(__APPLE__)
+    return host_.notify("rr records on Linux alone");
+#endif
+    if (u.program.empty()) return host_.notify("Choose the program to debug first (F5 asks)");
+    if (is_remote(u.program)) return host_.notify("rr records here: the program is on another machine");
+    const std::string program = full_path(u.program), dir = !u.cwd.empty() ? u.cwd : parent_of(program);
+    char when[32];
+    const std::time_t now = std::time(nullptr);
+    std::strftime(when, sizeof when, "%Y%m%d-%H%M%S", std::localtime(&now));
+    const std::string trace = cache_dir() + "/rr/" + base_name(program) + "-" + when;
+    std::string err;
+    if (!fs_mkdirs(parent_of(trace), &err)) return host_.notify("Cannot make " + parent_of(trace) + ": " + err, 1);
+    // (rr's own message where it cannot: perf_event_paranoid, a VM without
+    // the counters; then where the recording is, and how to replay it.)
+    const std::string args = u.args;
+    host_.build_first("Record", [this, program, dir, trace, args] {
+        host_.terminal(dir,
+                       "rr record -o " + sh_word(trace) + " " + sh_word(program) + (args.empty() ? "" : " " + args) +
+                           " && printf '\\nRecorded in %s: \"Replay an rr recording\" replays it.\\n' " + sh_word(trace),
+                       "rr: " + base_name(program));
+    });
+}
+
+void Debugger::debug_rr_pick() {
+    std::vector<std::string> traces;
+    for (const FsEntry& e : fs_list(cache_dir() + "/rr"))
+        if (e.dir) traces.push_back(e.name);
+    auto when = [](const std::string& n) { return n.size() >= 15 ? n.substr(n.size() - 15) : n; };  // (its name ends in its time: 20261204-101112)
+    std::ranges::sort(traces, [&](const std::string& a, const std::string& b) { return when(a) > when(b); });
+    if (traces.empty()) return host_.ask(Host::kFile, "rr's recording (a folder)", host_.default_workdir() + "/", [this](const std::string& t) { debug_rr_replay(t); });
+    host_.choose_item("rr recording", traces, [this, traces](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < traces.size()) debug_rr_replay(cache_dir() + "/rr/" + traces[static_cast<size_t>(i)]);
+    });
+}
+
+// A recording replayed: rr's gdb server (rr replay -s) started beside gdb
+// by the shell that starts gdb, waited for (it says how to connect when it
+// listens), gdb attached to it (DAP's attach: `target remote`); gdb's
+// reverse commands step back (gdb's DAP has none of its own: they go as
+// its commands, as next and continue go, in the background).
+void Debugger::debug_rr_replay(const std::string& given) {
+#if defined(__APPLE__)
+    (void)given;
+    return host_.notify("rr replays on Linux alone");
+#else
+    State& u = *s_;
+    std::string trace = full_path(given);
+    while (trace.size() > 1 && trace.back() == '/') trace.pop_back();
+    // The program it ran: rr ps's first process's command line.
+    std::string ps;
+    if (!fs_run(parent_of(trace), "rr ps " + sh_word(trace), &ps, 20000)) return host_.notify("rr cannot read " + trace + (ps.empty() ? std::string(" (is rr installed?)") : ": " + trimmed(ps)), 1);
+    std::string program;
+    if (const size_t nl = ps.find('\n'); nl != std::string::npos) {
+        const std::string row = ps.substr(nl + 1, ps.find('\n', nl + 1) - nl - 1);
+        // ("PID\tPPID\tEXIT\tCMD", then its row: the command's first word.)
+        size_t at = 0;
+        for (int tab = 0; tab < 3 && at != std::string::npos; ++tab) at = row.find('\t', tab ? at + 1 : 0);
+        if (at != std::string::npos) program = row.substr(at + 1, row.find(' ', at + 1) - at - 1);
+    }
+    if (program.empty()) return host_.notify("rr ps says no program for " + trace, 1);
+    if (u.state != State::kIdle) debug_park();
+    std::random_device rd;
+    const int port = 30000 + static_cast<int>(rd() % 20000);
+    const std::string launch =
+        "echo 'blit-debugger: gdb' >&2; f=$(mktemp); rr replay -s " + std::to_string(port) + " " + sh_word(trace) + " >\"$f\" 2>&1 </dev/null & r=$!; "
+        "trap 'kill $r 2>/dev/null; rm -f \"$f\"' EXIT; i=0; "
+        "until grep -q 'remote' \"$f\" 2>/dev/null; do "
+        "if ! kill -0 $r 2>/dev/null || [ $i -gt 600 ]; then echo 'rr could not replay it:' >&2; cat \"$f\" >&2; exit 1; fi; i=$((i+1)); sleep 0.05; done; "
+        "gdb -q -iex 'set sysroot /' -i dap";
+    if (!debug_open(program, parent_of(program), false, launch)) return;
+    u.rr = true;
+    u.name = base_name(program) + " (rr)";
+    u.again = [this, trace] { debug_rr_replay(trace); };
+    debug_begin("attach", "{\"program\":" + quoted(program) + ",\"target\":" + quoted("127.0.0.1:" + std::to_string(port)) + "}");
+#endif
+}
+
+void Debugger::debug_reverse(const std::string& how) {
+    State& u = *s_;
+    if (!u.dap || !u.rr) return host_.notify("Stepping back is a replay's: \"Replay an rr recording\"");
+    if (u.state != State::kStopped) return;
+    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    u.dap->request("evaluate", "{\"expression\":" + quoted("reverse-" + how + " &") + frame + ",\"context\":\"repl\"}", [this, how](const Dap::Message& m) {
+        if (!m.success) host_.notify("reverse-" + how + ": " + why_not(m.message));
+    });
+    u.state = State::kRunning;
+    u.frames.clear();
+    u.threads.clear();
+    u.vars.clear();
+    u.exception.clear(), u.exception_lines.clear();
+    u.fault_clear();
+    ++u.vars_gen;
+    ++u.watch_gen;
+    ++gen_;
+    host_.redraw();
 }
 
 void Debugger::debug_start() {
@@ -2847,6 +2947,31 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                            }
                            args.insert(args.size() - 1, more);
                        }
+                       // The project's own commands for its debugger (its folder's
+                       // .lldbinit, .gdbinit): lldb-dap's before it makes the target,
+                       // gdb's before the program runs. (Here; not a board's session.)
+                       if (v.python.empty() && !v.board && args.ends_with('}')) {
+                           const std::string root = host_.folder();
+                           std::string text;
+                           if (!root.empty() && !is_remote(root) && fs_read(root + (v.gdb ? "/.gdbinit" : "/.lldbinit"), &text, 1u << 20)) {
+                               std::vector<std::string> lines;
+                               for (size_t at = 0; at < text.size();) {
+                                   size_t nl = text.find('\n', at);
+                                   if (nl == std::string::npos) nl = text.size();
+                                   const std::string l = trimmed(text.substr(at, nl - at));
+                                   at = nl + 1;
+                                   if (!l.empty() && l[0] != '#') lines.push_back(l);
+                               }
+                               if (v.gdb) {
+                                   std::erase_if(lines, [&](const std::string& l) { return std::ranges::find(v.after, l) != v.after.end(); });  // (a restart's: there already)
+                                   v.after.insert(v.after.begin(), lines.begin(), lines.end());
+                               } else if (!lines.empty()) {
+                                   std::string init = ",\"initCommands\":[";
+                                   for (size_t k = 0; k < lines.size(); ++k) init += (k ? "," : "") + quoted(lines[k]);
+                                   args.insert(args.size() - 1, init + "]");
+                               }
+                           }
+                       }
                        args = laid_over(args, v.over);
                        v.began = request;
                        v.began_args = args;
@@ -3099,6 +3224,15 @@ void Debugger::debug_watch_eval() {
             w.value = m.success ? std::string(m.body()["result"].str()) : why_not(m.message);
             for (char& c : w.value)
                 if (c == '\n' || c == '\r' || c == '\t') c = ' ';  // (one row)
+            w.ref = m.success ? m.body()["variablesReference"].integer() : 0;
+            w.named = m.success ? m.body()["namedVariables"].integer() : 0;
+            w.kids.clear();
+            if (w.open && w.ref > 0) {  // (open still: its members as they are now)
+                w.open = false;
+                debug_watch_open(static_cast<u32>(i), -1);
+            } else {
+                w.open = false;
+            }
             ++gen_;
             host_.redraw();
         });
@@ -3260,6 +3394,61 @@ void Debugger::debug_expand(u32 i) {
             kids = std::move(pairs);
         }
         v.vars.insert(v.vars.begin() + static_cast<std::ptrdiff_t>(at + 1), kids.begin(), kids.end());
+        ++gen_;
+        host_.redraw();
+    });
+    ++gen_;
+    host_.redraw();
+}
+
+// A watch's members opened (k < 0), or one of them (its kid k), as a
+// variable's are; or shut, what is under it gone.
+void Debugger::debug_watch_open(u32 w, i32 k) {
+    State& u = *s_;
+    if (w >= u.watches.size() || !u.dap || u.state != State::kStopped) return;
+    State::Watch& watch = u.watches[w];
+    const bool whole = k < 0;
+    if (!whole && static_cast<size_t>(k) >= watch.kids.size()) return;
+    State::Var* var = whole ? nullptr : &watch.kids[static_cast<size_t>(k)];
+    const i64 ref = whole ? watch.ref : var->ref, named = whole ? watch.named : var->named;
+    if (ref <= 0) return;
+    const bool open = whole ? watch.open : var->open;
+    const u32 depth = whole ? 1 : var->depth + 1;
+    if (open) {  // shut
+        if (whole) {
+            watch.open = false;
+            watch.kids.clear();
+        } else {
+            var->open = false;
+            size_t end = static_cast<size_t>(k) + 1;
+            while (end < watch.kids.size() && watch.kids[end].depth >= depth) ++end;
+            watch.kids.erase(watch.kids.begin() + k + 1, watch.kids.begin() + static_cast<std::ptrdiff_t>(end));
+        }
+        ++gen_;
+        host_.redraw();
+        return;
+    }
+    (whole ? watch.open : var->open) = true;
+    const u64 gen = u.watch_gen;
+    const std::string expr = watch.expr;
+    debug_variables(ref, named, [this, gen, w, expr, ref, depth, whole](std::vector<DebugVar> got) {
+        State& v = *s_;
+        if (gen != v.watch_gen || w >= v.watches.size() || v.watches[w].expr != expr) return;
+        State::Watch& x = v.watches[w];
+        // (Where what was opened is now.)
+        size_t at = 0;
+        if (!whole) {
+            while (at < x.kids.size() && !(x.kids[at].ref == ref && x.kids[at].depth + 1 == depth && x.kids[at].open)) ++at;
+            if (at == x.kids.size()) return;
+            ++at;
+        }
+        std::vector<State::Var> kids;
+        for (DebugVar& d : got) {
+            std::string value = std::move(d.value);
+            if (!d.type.empty() && value.size() < 40) value += "  (" + d.type + ")";
+            kids.push_back({std::move(d.name), std::move(value), d.ref, depth, false, ref, d.addr, d.named, d.unreadable});
+        }
+        x.kids.insert(x.kids.begin() + static_cast<std::ptrdiff_t>(at), kids.begin(), kids.end());
         ++gen_;
         host_.redraw();
     });
@@ -3855,7 +4044,8 @@ void Debugger::debug_memory_at(const std::string& expr, const std::string& name,
 
 void Debugger::debug_memory_open(u64 addr, const std::string& name, const std::string& space) {
     State& u = *s_;
-    u.mem_addr = addr & ~u64{15};
+    u.mem_asked = addr;
+    u.mem_addr = u.mem_typed ? addr : addr & ~u64{15};
     if (!name.empty()) u.mem_name = name;
     u.mem_space = space;
     u.mem_last.clear();
@@ -3872,6 +4062,99 @@ void Debugger::debug_memory_page(int by) {
     u.mem_last.clear();
     host_.tab(u.mem_doc, memory_title(u.mem_space).c_str(), false);
     debug_memory_ask(0, -1);
+}
+
+// "Show the memory as…": the memory tab's lines as bytes and characters,
+// or as values of a type (i8 to u64, f32, f64), little-endian.
+void Debugger::debug_memory_type() {
+    static const char* const kTypes[] = {"bytes", "i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "f32", "f64"};
+    std::vector<std::string> items(std::begin(kTypes), std::end(kTypes));
+    host_.choose_item("Show the memory as", std::move(items), [this](int i) {
+        State& u = *s_;
+        if (i < 0 || i >= static_cast<int>(std::size(kTypes))) return;
+        std::string why;
+        u.mem_typed = i > 0 && mem_shape(kTypes[i], &u.mem_type, &why);
+        // (A type's values from the address asked for: its first value first.)
+        if (u.mem_asked) u.mem_addr = u.mem_typed ? u.mem_asked : u.mem_asked & ~u64{15};
+        u.mem_last.clear();
+        debug_memory_ask(0, -1);
+    });
+}
+
+// "Show memory as a picture…", "…as a table…": what an expression points
+// at, read whole (in pieces), as a shape of a type: a picture (height by
+// width by channels) for the inspector, a NumPy array in blit's cache; or
+// a table of its values, rows by columns, a TSV there.
+void Debugger::debug_memory_as(bool picture) {
+    State& u = *s_;
+    if (!u.dap || u.state != State::kStopped) return host_.notify("The program is not stopped");
+    if (!u.can.read_memory) return host_.notify("This debugger cannot read memory");
+    host_.ask(Host::kText, picture ? "Picture of the memory at" : "Table of the memory at", u.mem_name, [this, picture](const std::string& typed) {
+        const std::string expr = trimmed(typed);
+        if (expr.empty()) return;
+        s_->mem_name = expr;
+        host_.ask(Host::kText, picture ? "As a type and width x height x channels (u8 640x480x3)" : "As a type and columns x rows (f32 8x8)", {}, [this, picture, expr](const std::string& spec) {
+            MemShape shape;
+            std::string why;
+            if (!mem_shape(spec, &shape, &why)) return host_.notify(why);
+            State& v = *s_;
+            if (!v.dap || v.state != State::kStopped) return;
+            const std::string frame = v.frame < v.frames.size() ? ",\"frameId\":" + std::to_string(v.frames[v.frame].id) : std::string();
+            ++v.asking;
+            v.dap->request("evaluate", "{\"expression\":" + quoted(expr) + frame + ",\"context\":\"watch\"}", [this, picture, expr, shape](const Dap::Message& m) {
+                State& w = *s_;
+                if (w.asking) --w.asking;
+                if (!m.success) return host_.notify(expr + ": " + why_not(m.message));
+                const std::string_view result = m.body()["result"].str();
+                u64 a = address_of(m.body()["memoryReference"].str());
+                if (!a) a = address_of(result);
+                if (const size_t x = result.find("0x"); !a && x != std::string_view::npos) a = address_of(result.substr(x));
+                if (!a) return host_.notify(expr + " is no address");
+                debug_memory_read_whole(a, shape, expr, picture);
+            });
+        });
+    });
+}
+
+// The bytes from addr read in pieces of 64 KB (those that cannot be read
+// as zeros, and said), then written out and opened.
+void Debugger::debug_memory_read_whole(u64 addr, MemShape shape, const std::string& name, bool picture) {
+    State& u = *s_;
+    if (!u.dap) return;
+    constexpr u64 kPiece = 64 * 1024;
+    struct Whole {
+        std::string bytes;
+        u64 left = 0, missed = 0;
+    };
+    auto whole = std::make_shared<Whole>();
+    whole->bytes.assign(shape.bytes(), '\0');
+    whole->left = (shape.bytes() + kPiece - 1) / kPiece;
+    host_.notify("Reading " + std::to_string(shape.bytes()) + " bytes of " + name + "\xE2\x80\xA6");
+    for (u64 at = 0; at < shape.bytes(); at += kPiece) {
+        const u64 count = std::min(kPiece, shape.bytes() - at);
+        ++u.asking;
+        u.dap->request("readMemory", "{\"memoryReference\":" + quoted(hex(addr + at)) + ",\"count\":" + std::to_string(count) + "}",
+                       [this, whole, at, count, addr, shape, name, picture](const Dap::Message& m) {
+                           State& v = *s_;
+                           if (v.asking) --v.asking;
+                           const std::string data = m.success ? from_base64(m.body()["data"].str()) : std::string();
+                           const u64 got = std::min<u64>(count, data.size());
+                           std::memcpy(whole->bytes.data() + at, data.data(), got);
+                           whole->missed += count - got;
+                           if (--whole->left) return;
+                           // All of it: written out, and opened.
+                           std::string safe;
+                           for (const char c : name) safe += std::isalnum(static_cast<unsigned char>(c)) || c == '_' ? c : '_';
+                           const std::string folder = cache_dir() + "/memory";
+                           std::string err;
+                           fs_mkdirs(folder, &err);
+                           const std::string file = folder + "/" + safe + " " + shape.type() + " " + std::to_string(shape.w) + "x" + std::to_string(shape.h) +
+                                                    (shape.c > 1 ? "x" + std::to_string(shape.c) : std::string()) + (picture ? ".npy" : ".tsv");
+                           if (!fs_write(file, picture ? mem_npy(shape, whole->bytes) : mem_tsv(shape, whole->bytes, addr), &err)) return host_.notify(err);
+                           if (whole->missed) host_.notify(std::to_string(whole->missed) + " of its bytes could not be read (shown as 0)");
+                           host_.open_path(file);
+                       });
+    }
 }
 
 // A page of memory from mem_addr, read (again).
@@ -3941,6 +4224,31 @@ void Debugger::debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 b
     const u32 unit = v.mem_unit;
     Runs out;
     static const char kDigits[] = "0123456789abcdef";
+    if (v.mem_typed) {  // (as values of a type: as many on a line as 16 bytes hold, right-aligned)
+        const MemShape& t = v.mem_type;
+        const u32 per = 16 / t.size, cell = t.kind == 'f' ? 13 : t.size == 1 ? 4 : t.size == 2 ? 6 : t.size == 4 ? 11 : 20;
+        u8 one[8];
+        for (u64 row = 0; row < now.size() / 16; ++row) {
+            out.add(hex(addr + row * 16, width) + " ", 4);
+            for (u32 k = 0; k < per; ++k) {
+                bool known = true, changed = false;
+                for (u32 b = 0; b < t.size; ++b) {
+                    const i32 x = now[row * 16 + k * t.size + b];
+                    known = known && x >= 0;
+                    one[b] = static_cast<u8>(x < 0 ? 0 : x);
+                    changed = changed || (compare && v.mem_last[row * 16 + k * t.size + b] != x);
+                }
+                std::string text = known ? mem_value(t, one) : "??";
+                if (text.size() < cell) text.insert(0, cell - text.size(), ' ');
+                out.add(" " + text, !known ? 4 : changed ? 3 : 0);
+            }
+            out.add("\n", 0);
+        }
+        v.mem_last = std::move(now);
+        v.mem_last_addr = addr;
+        host_.tab_fill(v.mem_doc, std::move(out.text), std::move(out.off), std::move(out.style), line, 0, false);
+        return;
+    }
     for (u64 row = 0; row < now.size() / 16; ++row) {
         out.add(hex(addr + row * 16, width) + " ", 4);
         std::string chars;
@@ -3978,6 +4286,7 @@ void Debugger::debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 b
 void Debugger::debug_memory_write() {
     State& u = *s_;
     if (!u.mem_doc || host_.front().doc != u.mem_doc || !u.dap || u.state != State::kStopped) return;
+    if (u.mem_typed) return host_.notify("Show the memory as bytes to write to it");
     if (!u.mem_space.empty()) return host_.notify("Writing in " + u.mem_space + " memory is through the debug console (set var)");
     if (!u.can.write_memory) return host_.notify("This debugger cannot write memory");
     const Front d = host_.front();
@@ -4244,8 +4553,15 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         const State::Watch& w = u.watches[i];
         const bool known = u.state == State::kStopped && !w.value.empty();
         Row& r = add(State::kWatch, i, known && !w.failed ? w.expr + " = " + w.value : w.expr, known ? ink::kText : ink::kMuted);
-        r.mark = " ";  // (under the add row's +)
+        r.mark = known && w.ref > 0 ? (w.open ? "\xE2\x96\xBE" : "\xE2\x96\xB8") : " ";  // (one with members: a triangle, as a variable's; else under the add row's +)
         if (known && w.failed) r.after = w.value;
+        if (!known) continue;
+        for (u32 k = 0; k < w.kids.size() && k < 0xFFFF; ++k) {
+            const State::Var& v = w.kids[k];
+            Row& kr = add(State::kWatchKid, (i << 16) | k, v.name + (v.value.empty() || v.unreadable ? "" : " = " + v.value), v.unreadable ? ink::kMuted : ink::kText, 2 * v.depth);
+            if (v.unreadable) kr.after = v.value;
+            kr.mark = v.ref > 0 ? (v.open ? "\xE2\x96\xBE" : "\xE2\x96\xB8") : " ";
+        }
     }
     {
         Row& r = add(State::kWatchAdd, 0, "Add expression\xE2\x80\xA6", ink::kMuted);
@@ -4390,6 +4706,7 @@ void Debugger::debug_do(u32 i) {
         case State::kWaves: u.waves_open = !u.waves_open; break;
         case State::kFrame: debug_frame(row.index, true); break;
         case State::kVar: debug_expand(row.index); break;
+        case State::kWatchKid: debug_watch_open(row.index >> 16, static_cast<i32>(row.index & 0xFFFF)); break;
         case State::kWatch:
         case State::kWatchAdd: {  // an expression to watch, or one watched changed (nothing typed: it goes)
             const bool fresh = row.act == State::kWatchAdd;
@@ -4397,9 +4714,9 @@ void Debugger::debug_do(u32 i) {
             host_.ask(Host::kText, "Watch", fresh || at >= u.watches.size() ? std::string() : u.watches[at].expr, [this, fresh, at](const std::string& typed) {
                 State& v = *s_;
                 const std::string e = trimmed(typed);
-                if (fresh && !e.empty()) v.watches.push_back({e, {}, false});
+                if (fresh && !e.empty()) v.watches.push_back({e, {}, false, 0, 0, false, {}});
                 else if (!fresh && at < v.watches.size() && e.empty()) v.watches.erase(v.watches.begin() + at);
-                else if (!fresh && at < v.watches.size()) v.watches[at] = {e, {}, false};
+                else if (!fresh && at < v.watches.size()) v.watches[at] = {e, {}, false, 0, 0, false, {}};
                 debug_watch_eval();
                 ++gen_;
                 host_.redraw();
@@ -4513,6 +4830,14 @@ bool Debugger::debug_panel_key(const SDL_KeyboardEvent& k) {
             if (u.sel < n && u.rows[u.sel].act == State::kVar) {
                 const State::Var& v = u.vars[u.rows[u.sel].index];
                 if (v.open == (k.key == SDLK_LEFT)) debug_expand(u.rows[u.sel].index);
+            }
+            if (u.sel < n && (u.rows[u.sel].act == State::kWatch || u.rows[u.sel].act == State::kWatchKid)) {  // a watch's members opened, or shut
+                const bool kid = u.rows[u.sel].act == State::kWatchKid;
+                const u32 w = kid ? u.rows[u.sel].index >> 16 : u.rows[u.sel].index, at = u.rows[u.sel].index & 0xFFFF;
+                if (w < u.watches.size() && (!kid || at < u.watches[w].kids.size())) {
+                    const bool open = kid ? u.watches[w].kids[at].open : u.watches[w].open;
+                    if (open == (k.key == SDLK_LEFT)) debug_watch_open(w, kid ? static_cast<i32>(at) : -1);
+                }
             }
             break;
         case SDLK_DELETE:
@@ -5123,7 +5448,14 @@ std::string Debugger::debug_dump() {
     if (!u.watches.empty()) {
         out += "; watch:";
         for (size_t i = 0; i < u.watches.size(); ++i)
+        {
             out += (i ? " | " : " ") + u.watches[i].expr + (u.watches[i].value.empty() ? "" : u.watches[i].failed ? " (" + u.watches[i].value + ")" : " = " + u.watches[i].value);
+            if (!u.watches[i].kids.empty()) {  // (its members, opened: "[a=1 b=2]")
+                out += " [";
+                for (size_t k = 0; k < u.watches[i].kids.size(); ++k) out += (k ? " " : "") + u.watches[i].kids[k].name + "=" + u.watches[i].kids[k].value.substr(0, u.watches[i].kids[k].value.find("  ("));
+                out += "]";
+            }
+        }
     }
     if (!u.output.empty()) {  // (its last four lines)
         out += "; output:";
@@ -5180,17 +5512,19 @@ std::string Debugger::debug_rows_dump(const std::string& from, u32 n) {
 
 // What Enter does on the Nth row (from 1; or, named, the variable's) of a section of the Debug tab as
 // it was last drawn: threads, stack, watch, add (the row that adds an
-// expression), or breaks. The row is chosen first, as the keys would.
+// expression), or breaks; watchopen, a watch's members opened (as Right
+// does). The row is chosen first, as the keys would.
 bool Debugger::debug_pick(const std::string& section, u32 n, const std::string& name) {
     State& u = *s_;
-    const State::Act act = section == "threads" ? State::kThread : section == "stack" ? State::kFrame : section == "watch" ? State::kWatch
+    const State::Act act = section == "threads" ? State::kThread : section == "stack" ? State::kFrame : section == "watch" || section == "watchopen" ? State::kWatch
                              : section == "add"   ? State::kWatchAdd : section == "breaks" ? State::kBreak : section == "vars" ? State::kVar : section == "sessions" ? State::kSession : section == "waves" ? State::kWaves
                              : section == "exceptions" ? State::kException : section == "board" ? State::kBoard : section == "fault" ? State::kFault : State::kNone;
     u32 seen = 0;
     for (u32 i = 0; i < u.rows.size(); ++i)
         if (act != State::kNone && u.rows[i].act == act && (name.empty() ? ++seen == std::max(1u, n) : u.rows[i].text.starts_with(name + " "))) {
             u.sel = i;
-            debug_do(i);
+            if (section == "watchopen") debug_watch_open(u.rows[i].index, -1);  // (as Right does)
+            else debug_do(i);
             return true;
         }
     return false;

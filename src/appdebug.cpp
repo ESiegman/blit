@@ -379,6 +379,10 @@ void App::debug_attach_pick() { debugui_->dbg.debug_attach_pick(); }
 void App::debug_ranks() { debugui_->dbg.debug_ranks(); }
 void App::debug_attach(i64 pid) { debugui_->dbg.debug_attach(pid); }
 void App::debug_core_pick() { debugui_->dbg.debug_core_pick(); }
+void App::debug_rr_record() { debugui_->dbg.debug_rr_record(); }
+void App::debug_rr_pick() { debugui_->dbg.debug_rr_pick(); }
+void App::debug_rr_replay(const std::string& trace) { debugui_->dbg.debug_rr_replay(trace); }
+void App::debug_reverse(const std::string& how) { debugui_->dbg.debug_reverse(how); }
 void App::debug_core(const std::string& program, const std::string& core) { debugui_->dbg.debug_core(program, core); }
 void App::debug_send_functions() { debugui_->dbg.debug_send_functions(); }
 void App::debug_break_function() { debugui_->dbg.debug_break_function(); }
@@ -404,6 +408,8 @@ void App::debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 byte) 
 void App::debug_memory_page(int by) { debugui_->dbg.debug_memory_page(by); }
 void App::debug_memory_ask(i64 line, i32 byte) { debugui_->dbg.debug_memory_ask(line, byte); }
 void App::debug_memory_write() { debugui_->dbg.debug_memory_write(); }
+void App::debug_memory_type() { debugui_->dbg.debug_memory_type(); }
+void App::debug_memory_as(bool picture) { debugui_->dbg.debug_memory_as(picture); }
 void App::debug_memory_units() { debugui_->dbg.debug_memory_units(); }
 void App::debug_memory_save() { debugui_->dbg.debug_memory_save(); }
 void App::debug_disasm_at() { debugui_->dbg.debug_disasm_at(); }

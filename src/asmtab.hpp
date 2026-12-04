@@ -15,6 +15,9 @@ struct AsmTab {
     std::vector<u32> line;   // each of the tab's lines: the file's line it is of (from 1; 0: none)
     bool asking = false;     // being made
     bool again = false;      // (saved while it was: made again once it is)
+    AsmKind kind = AsmKind::kAssembly;  // (or the file preprocessed)
+    std::vector<std::string> extra;  // the compiler's options asked for besides its own
+    bool mangled = false;    // (names as the compiler wrote them)
     // The GPU's code (an ISA tab): the architecture it is for, those the
     // file's command names, and each kernel's registers and memory.
     bool gpu = false;

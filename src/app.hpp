@@ -1605,6 +1605,18 @@ private:
     void prof_take_profile(std::shared_ptr<struct Profile> p);
     void prof_compare(std::shared_ptr<struct Profile> before, std::shared_ptr<struct Profile> after);
     void prof_open_pick();  // "Open a profile…"
+    void prof_attach_pick();  // "Attach the profiler to a running program…"
+    void prof_attach(i64 pid, const std::string& name);
+    void prof_stat();  // "Count the Profile tab's program's events (perf stat)"
+    void prof_insns();  // "Show the profiled function's instructions by cost" (I)
+    void build_times_pick();  // "Read the build's times…" (appcpp.cpp)
+    void build_times_open(const std::string& dir);
+    void tracy_capture_ask();  // "Capture with Tracy…" (appcpp.cpp)
+    void tracy_capture(int seconds);
+    void crash_pick();  // "Open a crash…" (appcpp.cpp)
+    void vcpkg_state_open(const std::string& root);  // "Show vcpkg's state" (appcpp.cpp)
+    void vcpkg_chain_pick();  // "Chain-load a preset's toolchain through vcpkg…" (appcpp.cpp)
+    void vcpkg_chain(const std::string& root, const std::string& preset);
     void prof_compare_pick();
     void prof_narrow(struct ProfView& v);
     void prof_mouse_up();
@@ -1636,11 +1648,15 @@ private:
     // beside a Markdown file that shows it drawn, Mermaid diagrams and all.
     void md_open();
     // A file's assembly beside it (appasm.cpp).
-    void asm_open();
+    void asm_open(bool preprocessed = false);
+    void asm_options();
+    void asm_mangled();
+    Doc* asm_tab_of(Doc* d);
+    void analyze(bool whole);
     void asm_ask(Doc& d);
     void asm_saved(const std::string& path);
     void asm_marks(FrameDesc& fd);
-    std::string asm_dump();
+    std::string asm_dump(const std::string& arg = {});
     void asm_take();
     void asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir);
     // The ISA tab's own (appisa.cpp): a HIP file's or a program's GPU code,
@@ -2172,6 +2188,10 @@ private:
     void debug_ranks();
     void debug_core_pick();
     void debug_core(const std::string& program, const std::string& core);
+    void debug_rr_record();  // "Record the program with rr" (Linux)
+    void debug_rr_pick();    // "Replay an rr recording…"
+    void debug_rr_replay(const std::string& trace);
+    void debug_reverse(const std::string& how);  // a replay stepped back: next, step, finish, continue
     void debug_send_functions();
     void debug_break_function();
     void debug_set_value(u32 var);
@@ -2198,6 +2218,8 @@ private:
     void debug_memory_page(int by);
     void debug_memory_ask(i64 line, i32 byte);
     void debug_memory_write();
+    void debug_memory_type();
+    void debug_memory_as(bool picture);
     void debug_memory_units();
     void debug_memory_save();
     void debug_disasm_at();
@@ -2815,6 +2837,18 @@ private:
     void format_changed();
     bool format_only_changed(Doc& d, const std::string& formatted);
     bool format_changed_ = false;  // (the format asked for is of those lines)
+    // C and C++ tools' results read on workers, then put to use here
+    // (appcpp.cpp): optimisation remarks, ... A job gives back what is to
+    // be done with what it read (on the main thread, Wake::kCpp).
+    struct CppWork;
+    std::shared_ptr<CppWork> cpp_;
+    void cpp_job(std::function<std::function<void(App&)>(std::stop_token)> job);
+    void cpp_take();
+    bool cpp_busy() const;
+    void remarks_open(const std::string& path);  // "Read the optimisation remarks…": a file or a folder of them
+    void remarks_pick();
+    void coverage_pick();  // "Load coverage from a file…"
+    void coverage_open(const std::string& path);
     void cdb_check(const std::string& path);
     void cdb_done();  // (Wake::kCdb)
     struct CdbUi;

@@ -1447,6 +1447,23 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "profkind: %s\n", prof_kind_word().c_str());
         } else if (verb == "profrecord") {
             prof_record();
+        } else if (verb == "profattach") {  // profattach:PID, that process of the user's recorded (as "Attach the profiler to a running program…" chose it)
+            std::vector<std::pair<std::string, i64>> procs;
+            std::string name;
+            user_processes(default_workdir(), &procs);
+            for (const auto& [text, pid] : procs)
+                if (pid == std::atoll(arg.c_str())) name = text.substr(text.rfind("  ") + 2);
+            if (name.empty()) std::fprintf(stderr, "profattach: no process %s\n", arg.c_str());
+            else prof_attach(std::atoll(arg.c_str()), name);
+        } else if (verb == "vcpkgstate") {  // vcpkgstate:ROOT, "Show vcpkg's state" for that folder (tablewait waits for it)
+            vcpkg_state_open(arg);
+        } else if (verb == "vcpkgchain") {  // vcpkgchain:ROOT:PRESET, "Chain-load a preset's toolchain through vcpkg…" with that preset chosen
+            const size_t c = arg.rfind(':');
+            vcpkg_chain(arg.substr(0, c), c == std::string::npos ? std::string() : arg.substr(c + 1));
+        } else if (verb == "buildtimes") {  // buildtimes:DIR, as "Read the build's times…" chose that folder
+            build_times_open(arg);
+        } else if (verb == "profinsns") {  // the Profile tab's chosen function's instructions with their costs (settle waits for them)
+            prof_insns();
         } else if (verb == "profstop") {
             prof_stop();
         } else if (verb == "profwait") {  // the recording has finished (five minutes at most: a fresh machine's first xctrace takes its time)
@@ -1502,6 +1519,10 @@ void App::run_script(const char* script) {
         } else if (verb == "debugpanel") {  // the side panel's Debug tab
             if (!panel_px()) panel_toggle();
             panel_show_debug();
+        } else if (verb == "rrreplay") {  // rrreplay:TRACE, "Replay an rr recording…" with that one chosen
+            debug_rr_replay(arg);
+        } else if (verb == "reverse") {  // reverse:next|step|finish|continue, a replay stepped back
+            debug_reverse(arg);
         } else if (verb == "debugpick") {  // debugpick:SECTION:N, Enter on the Nth row of a section of the Debug tab (threads, stack, watch, add, breaks)
             const size_t sep = arg.find(':');
             frame();  // (its rows as they are now)
@@ -1544,12 +1565,12 @@ void App::run_script(const char* script) {
         } else if (verb == "isaprogram") {  // isaprogram:PATH[@ARCH], "Show a program's GPU code" on it
             const size_t at = arg.rfind('@');
             isa_binary_open(full_path(at == std::string::npos ? arg : arg.substr(0, at)), at == std::string::npos ? std::string() : arg.substr(at + 1));
-        } else if (verb == "asmdump") {  // once a file's assembly is made: its lines (from 1) of the file's cursor line, as "line: lines"
+        } else if (verb == "asmdump") {  // once a file's assembly is made: its lines (from 1) of the file's cursor line, as "line: lines"; asmdump:grep:TEXT, the tab's first line with TEXT in it
             for (const u64 until = now_ns() + 60'000'000'000ull; asm_dump() == "asking" && now_ns() < until;) {
                 loop_once(5);
             }
             frame();
-            std::fprintf(stderr, "%s\n", asm_dump().c_str());
+            std::fprintf(stderr, "%s\n", asm_dump(arg).c_str());
         } else if (verb == "nbdump") {  // the notebook in front's saved outputs on show, as "line: output"
             frame();
             std::fprintf(stderr, "%s\n", nb_dump().c_str());
@@ -2003,6 +2024,10 @@ void App::run_script(const char* script) {
         } else if (verb == "buildrun") {  // buildrun:name runs that task (buildrun alone: the Run button's)
             build_settle();
             if (!build_run_named(arg)) std::fprintf(stderr, "buildrun: no \"%s\"\n", arg.c_str());
+        } else if (verb == "coverageread") {  // coverageread:PATH, "Load coverage from a file…" with that file chosen (then settle)
+            coverage_open(arg);
+        } else if (verb == "remarksread") {  // remarksread:PATH, "Read the optimisation remarks…" with that file or folder chosen (buildwait, then settle)
+            remarks_open(arg);
         } else if (verb == "problemsread") {  // problemsread:PATH, "Read the problems from this file" with that file chosen (buildwait waits for it)
             build_read(arg);
         } else if (verb == "settle") {  // settle[:MS], the main loop run until nothing is working off it and nothing more comes (20 s at most), else what still is

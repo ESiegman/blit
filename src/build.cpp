@@ -246,6 +246,11 @@ void cmake(Look& c) {
 
 // ---------------------------------------------------------------- make and friends
 
+const char* const kMakeDatabase =
+    "if command -v compiledb >/dev/null 2>&1; then compiledb -n make; "
+    "elif command -v bear >/dev/null 2>&1; then bear -- make -B; "
+    "else echo 'blit: neither compiledb nor bear is installed: either writes compile_commands.json from make' >&2; exit 127; fi";
+
 void make(Look& c) {
     const char* file = c.file("GNUmakefile") ? "GNUmakefile" : c.file("Makefile") ? "Makefile" : c.file("makefile") ? "makefile" : nullptr;
     if (!file) return;
@@ -271,6 +276,10 @@ void make(Look& c) {
         }
     });
     for (const std::string& t : targets) c.add("make " + t, "make " + t);
+    // A compilation database for clangd, which a Makefile does not write:
+    // compiledb from make's dry run (nothing is built), else Bear watching a
+    // build of everything (-B); neither installed, said so.
+    c.add("compile_commands.json", kMakeDatabase);
 }
 
 void autotools(Look& c) {
@@ -397,6 +406,37 @@ std::vector<std::string> cmake_preset_names(const std::string& root) {
 std::string cmake_preset_dir(const std::string& root, std::string_view preset) {
     const PresetFiles f(root);
     return preset_dir(f.configures, preset);
+}
+
+namespace {
+// A configure preset's toolchain file (toolchainFile, or the cache's
+// CMAKE_TOOLCHAIN_FILE), through what it inherits, as written.
+std::string preset_toolchain(const PresetLists& lists, std::string_view name, int depth = 0) {
+    if (depth > 8) return {};
+    for (const json::Value& presets : lists)
+        for (json::Value p : presets) {
+            if (p["name"].str() != name) continue;
+            if (!p["toolchainFile"].str().empty()) return std::string(p["toolchainFile"].str());
+            const json::Value cache = p["cacheVariables"]["CMAKE_TOOLCHAIN_FILE"];
+            if (!cache.str().empty()) return std::string(cache.str());
+            if (!cache["value"].str().empty()) return std::string(cache["value"].str());
+            const json::Value up = p["inherits"];
+            if (up.is_string()) return preset_toolchain(lists, up.str(), depth + 1);
+            for (json::Value u : up)
+                if (std::string t = preset_toolchain(lists, u.str(), depth + 1); !t.empty()) return t;
+            return {};
+        }
+    return {};
+}
+}  // namespace
+
+std::string cmake_preset_toolchain(const std::string& root, std::string_view preset) {
+    const PresetFiles f(root);
+    std::string t = preset_toolchain(f.configures, preset);
+    for (const std::string_view macro : {"${sourceDir}"})
+        for (size_t at; (at = t.find(macro)) != std::string::npos;) t.replace(at, macro.size(), root);
+    if (!t.empty() && !t.starts_with('/') && !t.starts_with('$') && t.find("://") == std::string::npos) t = root + "/" + t;  // (relative: to the source folder)
+    return t;
 }
 
 std::vector<BuildTask> read_tasks(const std::string& root, std::string* problem) {

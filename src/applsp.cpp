@@ -3689,6 +3689,13 @@ void App::cdb_check(const std::string& path) {
         const std::string name = path.substr(path.rfind('/') + 1);
         std::string said = known == 0 ? "No compile command for " + name + " in " + db + ": clangd guesses its flags"
                                       : "No compile_commands.json for " + name + " (nor in a build folder): clangd guesses its flags";
+        // (A Makefile's project: the Build tab's task that writes one.)
+        if (known < 0)
+            for (const char* mk : {"/Makefile", "/makefile", "/GNUmakefile"})
+                if (fs_kind(root + mk) == 1) {
+                    said += " (the Build tab's compile_commands.json task writes one)";
+                    break;
+                }
         {
             std::lock_guard l(keep->mu);
             if (known < 0 && !keep->projects.insert(root).second) return;  // (once for a project)

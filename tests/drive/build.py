@@ -5,6 +5,7 @@ form (and init.lua's own kinds, blit.project.add). vcpkg is a stand-in
 folder here: its catalog and a port's usage notes, nothing installed.
 """
 
+import json
 import os
 import re
 import shutil
@@ -112,7 +113,7 @@ def test_what_each_folder_builds_with(t):
     t.write("pre-user/CMakePresets.json", '{"version": 6, "configurePresets": [{"name": "base", "binaryDir": "${sourceDir}/build/${presetName}"}], "buildPresets": [{"name": "base", "hidden": true, "configurePreset": "base"}]}\n')
     t.write("pre-user/CMakeUserPresets.json", '{"version": 6, "buildPresets": [{"name": "dev", "inherits": "base"}]}\n')
     t.check("a user build preset inheriting the project's: its configure preset found there", run(t, d + "/pre-user", BUILD_DEV), 'blit: cmake --preset base && cmake --build --preset dev')
-    t.check('a Makefile: make, and its targets (not files, patterns or variables)', run(t, d + "/mk", "builddump"), 'Make: >make make all make test make install make clean make fail')
+    t.check('a Makefile: make, and its targets (not files, patterns or variables)', run(t, d + "/mk", "builddump"), 'Make: >make make all make test make install make clean make fail compile_commands.json')
     t.check('meson.build, not set up yet', run(t, d + "/ms", "builddump"), 'Meson: >Build Set up')
     t.check('uv: run, test, sync', run(t, d + "/uv", "builddump"), 'Python: >Run Test Sync')
     t.check("pip: its .venv's python", run(t, d + "/pip", "builddump"), 'Python: >Install (editable)')
@@ -165,9 +166,29 @@ def test_running(t):
     setup(t)
     folders(t)
     mk = t.path("mk")
-    t.check("the Run button's task, to its end", run(t, mk, "buildrun;buildwait;builddump"), 'Make: >make make all make test make install make clean make fail (last: 0)')
-    t.check("a task that fails: its status, and it is the Run button's now", run(t, mk, "buildrun:make fail;buildwait;builddump"), 'Make: make make all make test make install make clean >make fail (last: 2)')
-    t.check('blit.build.run', run(t, mk, "lua:print(blit.build.run('make clean'), blit.build.run('no such'));buildwait;builddump"), 'Make: make make all make test make install >make clean make fail (last: 0)')
+    t.check("the Run button's task, to its end", run(t, mk, "buildrun;buildwait;builddump"), 'Make: >make make all make test make install make clean make fail compile_commands.json (last: 0)')
+    t.check("a task that fails: its status, and it is the Run button's now", run(t, mk, "buildrun:make fail;buildwait;builddump"), 'Make: make make all make test make install make clean >make fail compile_commands.json (last: 2)')
+    t.check('blit.build.run', run(t, mk, "lua:print(blit.build.run('make clean'), blit.build.run('no such'));buildwait;builddump"), 'Make: make make all make test make install >make clean make fail compile_commands.json (last: 0)')
+    # A compilation database for a Makefile's project: compiledb from make's
+    # dry run where it is installed, else Bear; neither, said so.
+    fake = t.path("fakebin")
+    os.makedirs(fake)
+    t.write("fakebin/compiledb", '#!/bin/sh\necho "compiledb $*" > compiledb-ran.txt\necho \'[]\' > compile_commands.json\n', mode=0o755)
+    got = run(t, mk, "buildrun:compile_commands.json;buildwait;builddump", env={"PATH": fake + os.pathsep + t.env["PATH"]})
+    t.check("compile_commands.json for make: compiledb from its dry run", "%s | %s" % (got, read(mk + "/compiledb-ran.txt").strip()),
+            "Make: make make all make test make install make clean make fail >compile_commands.json (last: 0) | compiledb -n make")
+    os.remove(t.path("fakebin/compiledb"))
+    # (The task runs in the login shell, whose own PATH may put a real
+    # compiledb or Bear ahead of these.)
+    e = dict(t.env, PATH=fake + os.pathsep + t.env["PATH"])
+    shell = t.env.get("SHELL") or "/bin/sh"
+    found = subprocess.run([shell, "-lc", "command -v compiledb || command -v bear"], env=e, capture_output=True, text=True).stdout.strip()
+    if found:
+        t.skip("this machine's login shell finds its own %s" % found)
+    t.write("fakebin/bear", '#!/bin/sh\necho "bear $*" > bear-ran.txt\n', mode=0o755)
+    got = run(t, mk, "buildrun:compile_commands.json;buildwait;builddump", env={"PATH": fake + os.pathsep + t.env["PATH"]})
+    t.check("and Bear watching a build of everything where compiledb is not", "%s | %s" % (got, read(mk + "/bear-ran.txt").strip()),
+            "Make: make make all make test make install make clean make fail >compile_commands.json (last: 0) | bear -- make -B")
 
 
 ERRS = r"""e=$(printf '\033')
@@ -757,9 +778,9 @@ def test_new_projects(t):
     t.check('the files: headers in include/, sources in src/', files_in(p + "/app"), './.clangd ./CMakeLists.txt ./CMakePresets.json ./README.md ./include/app/app.hpp ./src/app.cpp ./src/main.cpp ./tests/test_app.cpp ./vcpkg.json ')
     t.check('vcpkg: the toolchain, fmt by its usage notes (the first way), zlib by none', "".join(l + "|" for l in read(p + "/app/CMakeLists.txt").splitlines() if re.search(r'fmt|zlib|TOOLCHAIN_FILE "', l)), '  set(CMAKE_TOOLCHAIN_FILE "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake" CACHE FILEPATH "vcpkg\'s toolchain")|find_package(fmt CONFIG REQUIRED)|target_link_libraries(app_core PUBLIC fmt::fmt)|# zlib: vcpkg says what to find_package and link (target_link_libraries(app_core PUBLIC ...)) when it installs it.|')
     t.check('vcpkg.json', re.sub(r"[ \n]", "", read(p + "/app/vcpkg.json")), '{"name":"app","version-string":"0.1.0","dependencies":["fmt","zlib"]}')
-    t.check('C with make: made, git init run, and the Build tab has it', run(t, none, "newproject;project:where=%s;project:kind=C;project:build=Make;project:name=cm;projectcreate;projectwait;buildwait;builddump" % p), 'Make: >make make all make run make test make release make clean (last: 0)')
+    t.check('C with make: made, git init run, and the Build tab has it', run(t, none, "newproject;project:where=%s;project:kind=C;project:build=Make;project:name=cm;projectcreate;projectwait;buildwait;builddump" % p), 'Make: >make make all make run make test make release make clean compile_commands.json (last: 0)')
     t.check('git init', "git" if os.path.isdir(p + "/cm/.git") else "no .git", 'git')
-    t.check('and it builds, and its test passes', run(t, p + "/cm", "buildrun:make test;buildwait;builddump"), 'Make: make make all make run >make test make release make clean (last: 0)')
+    t.check('and it builds, and its test passes', run(t, p + "/cm", "buildrun:make test;buildwait;builddump"), 'Make: make make all make run >make test make release make clean compile_commands.json (last: 0)')
     t.check('Python: a script with pip', run(t, none, "newproject;project:where=%s;project:kind=Python;project:manager=pip;project:type=Script;project:install=false;project:name=tool;projectcreate;projectwait;projectdump" % p), 'kind=Python name=tool where=~/projects git=on | manager=pip type=Script python=3.13 backend_pip=hatchling deps= ruff=true types=mypy readme=true install=false | at 0 | made ~/projects/tool')
     run(t, none, "newproject;project:where=%s;project:kind=HIP;project:configure=false;project:git=false;project:name=stencil;projectcreate;projectwait" % p)
     got = run(t, p + "/stencil", "builddump")
@@ -808,9 +829,9 @@ def test_run_configurations(t):
   { "name": "plain", "program": "build/hello", "args": "x y" } ] }
 """,
     )
-    t.check("run configurations, before what the folder builds with; the first is the Run button's", run(t, r, "builddump"), 'Run: >hello plain | Make: make make all')
+    t.check("run configurations, before what the folder builds with; the first is the Run button's", run(t, r, "builddump"), 'Run: >hello plain | Make: make make all compile_commands.json')
     t.check('Debug and Profile take its program, arguments, folder and environment', run(t, r, "runconfdump"), "hello | debug: hello one 'two words' in build GREETING=hi there | profile: hello one 'two words' in build GREETING=hi there")
-    t.check('Run: its build, then it', run(t, r, "buildrun;buildwait;builddump"), 'Run: >hello plain | Make: make make all (last: 0)')
+    t.check('Run: its build, then it', run(t, r, "buildrun;buildwait;builddump"), 'Run: >hello plain | Make: make make all compile_commands.json (last: 0)')
     t.check('(the build ran first)', "built" if os.access(r + "/build/hello", os.X_OK) else "missing", 'built')
     t.check('another chosen: theirs too', run(t, r, "buildrun:plain;buildwait;runconfdump"), 'plain | debug: hello x y in rc | profile: hello x y in rc')
     t.check('and chosen with Space, not run: theirs too', run(t, r, "builddump;buildpanel;frame;key:Home;key:Down;key:space;frame;runconfdump"), 'plain | debug: hello x y in rc | profile: hello x y in rc')
@@ -896,6 +917,44 @@ def test_a_files_assembly(t):
     got = run(t, a + "/plain", "open:%s/plain/bad.c;command:Show the assembly beside the file;asmdump" % a)
     t.check("a file that does not compile: the compiler's errors in the tab", "said" if "error" in got else got, 'said')
     t.check('a file not saved yet: said', run(t, a + "/plain", "command:Show the assembly beside the file"), 'blit: The assembly is made from the file on disk: save it first')
+    # C++'s names demangled, unless asked for as the compiler wrote them;
+    # the compiler's options of one's own (-DSTEP given where the database has none).
+    t.write("asm/plain/twice.cpp", "namespace ns { int twice(int x) { return 2 * x; } }\n")
+    t.check("C++'s names demangled", run(t, a + "/plain", "open:%s/plain/twice.cpp;command:Show the assembly beside the file;asmdump:grep:twice" % a).split(";")[0].strip().rstrip(":"), 'ns::twice(int)')
+    got = run(t, a + "/plain", "open:%s/plain/twice.cpp;command:Show the assembly beside the file;asmdump;command:Show the assembly's names mangled or demangled;asmdump:grep:twice" % a)
+    label = got.split(";")[0].strip()
+    t.check("and as the compiler wrote them, asked", label.lstrip("_").rstrip(":"), 'ZN2ns5twiceEi' if label.startswith("_") else got)
+    t.write("asm/nostep/sum.c", SUM_C)
+    got = run(t, a + "/nostep", "open:%s/nostep/sum.c;command:Show the assembly beside the file;asmdump;command:Change the compiler's options for the assembly…;text:-DSTEP=2 -O1;key:Return;key:Down;key:Down;key:Down;asmdump" % a, n=2)
+    no, yes = got.split("|", 1)
+    t.check("no STEP: the compiler's error; -DSTEP=2 given it: made", "%s | %s" % ("error" if "error" in no else no, lines_of(yes, 4)), 'error | lines')
+    # The file preprocessed: its line markers taken out, linked to the file line by line.
+    t.write("asm/sum.c", SUM_C)  # (a line was put in it above)
+    t.check("preprocessed: the loop's line is the tab's line of it", run(t, a, "open:%s/sum.c;command:Show the file preprocessed beside it;key:Down;key:Down;key:Down;asmdump;asmdump:grep:for (" % a, n=2),
+            "4: 4|    for (int i = 0; i < n; ++i) s += a[i];")
+
+
+NULL_C = "int deref(int c) {\n    int* p = 0;\n    if (c) p = &c;\n    return *p;\n}\n"
+
+
+def test_the_static_analyzer(t):
+    # Clang's static analyzer (GCC's, where the database's compiler is GCC)
+    # run on the file with its database's command, in the output terminal:
+    # its warning a problem, the steps of its path notes under it.
+    setup(t)
+    cc = shutil.which("clang") or (shutil.which("cc") if t.mac else None) or shutil.which("gcc")
+    if not cc:
+        t.skip("no clang or gcc")
+    a = t.path("an")
+    t.write("an/null.c", NULL_C)
+    t.write("an/build/compile_commands.json", '[{"directory": "%s", "command": "%s -O0 -c null.c -o build/null.o", "file": "null.c"}]\n' % (a, cc))
+    got = run(t, a, "open:%s/null.c;command:Run the static analyzer on the file;buildwait;problemsdump" % a)
+    m = re.search(r"\| >?(▸)?W 4:1[0-9] ([^|]*)", got)
+    t.check("the null dereference a warning on its line, with the path's steps under it", "%s %s" % (m.group(1), "null" if re.search("null", m.group(2), re.I) else m.group(2)) if m else got, "▸ null")
+    t.write("an/two.c", "int ok(int x) { return x; }\n")
+    t.write("an/build/compile_commands.json", '[{"directory": "%s", "command": "%s -O0 -c null.c -o build/null.o", "file": "null.c"}, {"directory": "%s", "command": "%s -c two.c", "file": "two.c"}]\n' % (a, cc, a, cc))
+    got = run(t, a, "open:%s/two.c;command:Run the static analyzer on the project;buildwait;problemsdump" % a)
+    t.check("the project: every file of its database", "%s %s" % ("2 files" if "Static analyzer (2 files)" in got else got, "null.c W 4" if re.search(r"file null.c \| >?▸?W 4:", got) else got), "2 files null.c W 4")
 
 
 VS_TASKS = """{
@@ -952,3 +1011,34 @@ def test_vscode_tasks_and_launch(t):
     t.check("then run", "said-on-%s vs" % here in got[-1], True)
     got = [l for l in t.once("workdir:%s;frame;buildsettle;buildrun:say;asked;buildwait;builddump:text" % P) if not l.startswith("blit:")]
     t.check("trusted: remembered, not asked again", "nothing asked" in got and "said-on-%s vs" % here in got[-1], True)
+
+
+def test_vcpkg_state_and_chain_loading(t):
+    # vcpkg's state: what vcpkg.json asks for beside what each build folder
+    # has installed, by triplet; a cross preset's toolchain chain-loaded by
+    # vcpkg's, as a preset of the user's, with the triplet the toolchain says.
+    setup(t)
+    R = t.path("vk")
+    t.write("vk/CMakeLists.txt", "project(x)\n")
+    t.write("vk/vcpkg.json", '{"name": "vk", "dependencies": ["fmt", {"name": "sdl3", "features": ["vulkan"], "platform": "!windows"}], "overrides": [{"name": "fmt", "version": "11.0.2"}]}\n')
+    t.write("vk/build/vcpkg_installed/vcpkg/status",
+            "Package: fmt\nVersion: 11.0.2\nArchitecture: x64-linux\nStatus: install ok installed\n\n"
+            "Package: vcpkg-cmake\nVersion: 2024-04-23\nArchitecture: x64-linux\nStatus: install ok installed\n")
+    t.write("vk/build/arm/vcpkg_installed/vcpkg/status",
+            "Package: fmt\nVersion: 11.0.2\nPort-Version: 1\nArchitecture: arm64-linux\nStatus: install ok installed\n\n"
+            "Package: sdl3\nVersion: 3.2.0\nArchitecture: arm64-linux\nStatus: install ok installed\n\n"
+            "Package: sdl3\nFeature: vulkan\nArchitecture: arm64-linux\nStatus: install ok installed\n")
+    run(t, R, "vcpkgstate:%s;settle;tablewait;frame" % R)
+    with open(t.path("cache/vcpkg/vk vcpkg.tsv")) as f:
+        tsv = [l.replace("\t", ",") for l in f.read().splitlines()]
+    t.check("the state: each port, wanted and installed for each triplet", " / ".join(tsv),
+            "Port,In vcpkg.json,Wanted,Features,Platform,arm64-linux,x64-linux / fmt,yes,= 11.0.2,,,11.0.2#1,11.0.2 / sdl3,yes,,vulkan,!windows,3.2.0 [vulkan],not installed / vcpkg-cmake,pulled in,,,,,2024-04-23")
+    t.write("vk/cmake/arm.cmake", "set(CMAKE_SYSTEM_NAME Linux)\nset(CMAKE_SYSTEM_PROCESSOR aarch64)\nset(CMAKE_C_COMPILER aarch64-linux-gnu-gcc)\n")
+    t.write("vk/CMakePresets.json", '{"version": 6, "configurePresets": [{"name": "arm", "binaryDir": "${sourceDir}/build/arm", "toolchainFile": "${sourceDir}/cmake/arm.cmake"}]}\n')
+    got = run(t, R, "vcpkgchain:%s:arm;frame;builddump" % R)
+    with open(t.path("vk/CMakeUserPresets.json")) as f:
+        p = json.load(f)["configurePresets"][0]
+    t.check("chain-loaded: vcpkg's toolchain, the preset's loaded by it, the triplet it says",
+            ("%s %s %s %s" % (p["name"], p["inherits"], p["toolchainFile"], " ".join("%s=%s" % kv for kv in sorted(p["cacheVariables"].items())))).replace(t.dir, "~"),
+            "arm-vcpkg arm $env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake VCPKG_CHAINLOAD_TOOLCHAIN_FILE=~/vk/cmake/arm.cmake VCPKG_TARGET_TRIPLET=arm64-linux")
+    t.check("and the Build tab has it", got, "CMake: >Configure (arm) Configure (arm-vcpkg)")
