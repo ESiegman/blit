@@ -76,6 +76,8 @@ public:
     static const std::string& path(const WaveView& v);
     void changed(WaveView& v);  // to be read again once on show (a run that wrote it has ended)
     static void cursor_to_end(WaveView& v);  // the cursor at the end, once it is read (a counterexample's failing step)
+    // Compared with another tab's run (its marker a lined up with this one's).
+    static void compare(WaveView& v, const WaveView& other);
 
     // The views open (`all`, in their tabs' order) looked at again: a file
     // changed on disk, or a run on another machine ended (read again, or

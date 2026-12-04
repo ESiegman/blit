@@ -33,6 +33,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -53,6 +54,7 @@
 #include "render.hpp"
 #include "textbox.hpp"
 #include "wake.hpp"
+#include "wavecompare.hpp"
 #include "wavetile.hpp"
 #include "waveview.hpp"
 
@@ -110,6 +112,7 @@ enum WaveAct : u8 {
     kWaveDown, kWaveUp, kWaveMoveDown, kWaveMoveUp, kWaveNext, kWavePrev, kWaveSameNext, kWaveSamePrev, kWaveAdd, kWaveMark, kWaveGoMark,
     kWaveRange, kWaveZoomRange, kWaveRadix, kWaveOpen, kWaveRows, kWaveGroup, kWaveRemove, kWaveUndo,
     kWaveCopyPath, kWaveCopyValue, kWaveSource, kWaveNames, kWaveFixed, kWaveRename, kWaveColour, kWaveDrivers, kWaveAnalog,
+    kWaveKeep, kWaveUnkeep, kWaveDiffNext, kWaveDiffPrev,
 };
 
 namespace {
@@ -159,6 +162,10 @@ constexpr WaveKey kWaveKeys[] = {
     {{"Waves: the row in fixed point\xE2\x80\xA6", 0, false}, kWaveFixed},
     {{"Waves: rename the group\xE2\x80\xA6", 0, false}, kWaveRename},
     {{"Waves: colour the rows\xE2\x80\xA6", SDLK_C, false}, kWaveColour},
+    {{"Waves: keep this run to compare", 0, false}, kWaveKeep},
+    {{"Waves: stop comparing", 0, false}, kWaveUnkeep},
+    {{"Waves: next difference from the run kept", 0, false}, kWaveDiffNext},      // ]c
+    {{"Waves: previous difference from the run kept", 0, false}, kWaveDiffPrev},  // [c
 };
 
 // One-pixel pictures of a colour, stretched for the cursor, markers, ticks and what is chosen.
@@ -238,6 +245,20 @@ struct WaveView {
         double lo = 0, hi = 0;
     };
     std::map<u64, Analog> analog;
+    // A run kept to compare this one with (this dump's before it was read
+    // again, or another tab's), its marker a (lined up with this one's),
+    // and each signal's counterpart in it and whether the two differ (as of
+    // the two's sizes: worked out again as either grows).
+    std::shared_ptr<Wave> kept;
+    std::string kept_name;
+    u64 kept_a = 0;
+    bool kept_has_a = false;
+    struct Counterpart {
+        i64 var = -1;
+        u64 key = 0;
+        bool differ = false;
+    };
+    std::map<std::pair<u32, i32>, Counterpart> counterparts;  // (by variable and bit)
     std::deque<std::vector<WaveItem>> undo;
     u32 sel = 0, top = 0;
     i64 vrow = -1;  // V: rows chosen, from this one to sel
@@ -438,6 +459,7 @@ struct WaveTabs::Impl {
     void act(WaveView& v, int act);
     void add(WaveView& v, u32 var);
     void mark(WaveView& v, char letter, bool go);
+    void difference(WaveView& v, bool back);
     void format(WaveView& v, bool names, const std::string& text);
     void colour(WaveView& v, u8 colour);
 };
@@ -737,6 +759,36 @@ bool same_signals(const Wave& a, const Wave& b) {
 // or the whole run): rows whose signals the dump has not got now are left
 // out, and said. Undoing goes on as before for a dump with the same
 // signals. Its tiles stay on show until they are painted again.
+// The kept run's offset: this run's marker a less the kept one's, where both have one.
+i64 kept_offset(const WaveView& v) {
+    return v.kept && v.kept_has_a && (v.marked & 1u) ? static_cast<i64>(v.marks[0]) - static_cast<i64>(v.kept_a) : 0;
+}
+
+// A row's signal in the kept run (both runs' locks held, shared), and whether
+// the two differ anywhere: null where the kept run has no signal of its path.
+const WaveView::Counterpart* counterpart(WaveView& v, const WaveRow& row, const Lane** a, const Lane** b) {
+    const WaveSignal* s = wave_row_signal(v.items, row);
+    if (!v.kept || !s || s->var >= v.wave->vars.size() || !v.kept->header) return nullptr;
+    const Wave& w = *v.wave;
+    const Wave& k = *v.kept;
+    const WaveFormat f = wave_row_format(v.items, row);
+    WaveView::Counterpart& c = v.counterparts[{s->var, f.bit}];
+    if (c.var < 0 && c.key == 0) {
+        c.var = k.find(w.path(s->var));
+        c.key = 1;
+    }
+    if (c.var < 0 || static_cast<size_t>(c.var) >= k.vars.size()) return nullptr;
+    *a = &w.lanes[w.vars[s->var].lane];
+    *b = &k.lanes[k.vars[static_cast<size_t>(c.var)].lane];
+    const i64 off = kept_offset(v);
+    const u64 key = ((*a)->size() * 1099511628211ull ^ (*b)->size()) * 31 + static_cast<u64>(off) + static_cast<u64>(f.radix) * 7 + 2;
+    if (c.key != key) {
+        c.differ = wave_lanes_differ(**a, **b, off, f);
+        c.key = key;
+    }
+    return &c;
+}
+
 void put_in_place(WaveView& v) {
     std::unique_ptr<WaveView::Again> a = std::move(v.again);
     bool same = false;
@@ -757,6 +809,8 @@ void put_in_place(WaveView& v) {
     v.items.clear();
     v.rows.clear();
     v.dropped = 0;
+    v.analog.clear();        // (the new reading's lanes)
+    v.counterparts.clear();
     for (auto& [k, t] : v.tiles) t.upto = 0;  // (painted again, from the new reading)
     v.again_note.clear();
     ++v.agains;
@@ -1107,6 +1161,16 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
                         ink = ink::kMuted;
                     }
                     if (const u8 colour = wave_row_colour(v.items, row); colour && colour <= kWaveColours) ink.ink = kColourInk + colour;  // (its colour, as bold as it was)
+                    // (Compared with a run kept: a mark before a signal that differs from it.)
+                    if (v.kept && v.kept != v.wave && row.kind != WaveRow::kGroup && lock.owns_lock()) {
+                        std::shared_lock klock(v.kept->mu, std::try_to_lock);
+                        const Lane *la = nullptr, *lb = nullptr;
+                        if (klock.owns_lock())
+                            if (const WaveView::Counterpart* c = counterpart(v, row, &la, &lb); c && c->differ) {
+                                name = (font.can_draw(0x2260) ? "\xE2\x89\xA0 " : "~ ") + name;
+                                ink = ink::kWarning;
+                            }
+                    }
                     put(v.box, font, at, edge + indent, fit_text(name, v.name_cols - indent, row.kind == WaveRow::kSignal), ink);
                     if (const WaveSignal* s = wave_row_signal(v.items, row); s && s->var < wv.vars.size() && lock.owns_lock()) {
                         const Lane& lane = wv.lanes[wv.vars[s->var].lane];
@@ -1487,6 +1551,18 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             edited();
             break;
         }
+        case kWaveKeep:
+            v.kept = v.wave;
+            v.kept_name = leaf_of(v.path);
+            v.kept_has_a = (v.marked & 1u) != 0, v.kept_a = v.marks[0];
+            v.counterparts.clear();
+            host.notify("Kept this run to compare");
+            break;
+        case kWaveUnkeep:
+            v.kept.reset();
+            v.counterparts.clear();
+            break;
+        case kWaveDiffNext: case kWaveDiffPrev: difference(v, act == kWaveDiffPrev); break;
         case kWaveAnalog: {
             if (!sig || row->kind == WaveRow::kBit) break;
             const Lane& lane = w.lanes[w.vars[sig->var].lane];
@@ -1671,6 +1747,34 @@ void WaveTabs::Impl::mark(WaveView& v, char letter, bool go) {
     host.redraw();
 }
 
+// ]c [c: the cursor to where the rows on the list next start to differ
+// from the run kept (the nearest of them), and that row chosen.
+void WaveTabs::Impl::difference(WaveView& v, bool back) {
+    if (!v.kept) return host.notify("No run kept to compare with");
+    if (v.kept == v.wave) return host.notify("The run kept is this one");
+    std::shared_lock lock(v.wave->mu), klock(v.kept->mu);
+    const i64 off = kept_offset(v);
+    bool found = false;
+    u64 best = 0;
+    u32 best_row = v.sel;
+    for (u32 r = 0; r < v.rows.size(); ++r) {
+        if (v.rows[r].kind == WaveRow::kGroup) continue;
+        const Lane *la = nullptr, *lb = nullptr;
+        const WaveView::Counterpart* c = counterpart(v, v.rows[r], &la, &lb);
+        if (!c || !c->differ) continue;
+        u64 t = 0;
+        if (!wave_next_difference(*la, *lb, off, wave_row_format(v.items, v.rows[r]), v.cursor, back, &t)) continue;
+        if (!found || (back ? t > best : t < best)) found = true, best = t, best_row = r;
+    }
+    if (!found) return host.notify(back ? "No difference from the run kept before the cursor" : "No difference from the run kept after the cursor");
+    v.cursor = best;
+    v.sel = best_row;
+    v.show_time(best);
+    v.touched = true;
+    ++v.gen;
+    host.redraw();
+}
+
 // Names for the row's values, or its fixed point, as typed.
 void WaveTabs::Impl::format(WaveView& v, bool names, const std::string& text) {
     const WaveRow* row = v.sel < v.rows.size() ? &v.rows[v.sel] : nullptr;
@@ -1749,6 +1853,7 @@ WaveTabs::Key WaveTabs::key(WaveView& v, const SDL_KeyboardEvent& k, bool modal)
         else if (first == 'g' && c == 'w' && shift && modal) return took(Key::kLastRun);  // (gW, as in a file)
         else if (first == 'y' && c == 'y' && !shift) m.act(v, kWaveCopyPath);
         else if (first == 'y' && c == 'v' && !shift) m.act(v, kWaveCopyValue);
+        else if ((first == ']' || first == '[') && c == 'c' && !shift) m.act(v, first == ']' ? kWaveDiffNext : kWaveDiffPrev);
         return took();
     }
     switch (k.key) {
@@ -1759,6 +1864,10 @@ WaveTabs::Key WaveTabs::key(WaveView& v, const SDL_KeyboardEvent& k, bool modal)
         case SDLK_APOSTROPHE:
             if (shift) break;
             v.pending = '\'';
+            return took();
+        case SDLK_RIGHTBRACKET: case SDLK_LEFTBRACKET:
+            if (shift) break;
+            v.pending = k.key == SDLK_RIGHTBRACKET ? ']' : '[';
             return took();
         case SDLK_PLUS: case SDLK_KP_PLUS: m.act(v, kWaveZoomIn); return took();
         case SDLK_KP_MINUS: m.act(v, kWaveZoomOut); return took();
@@ -2121,6 +2230,7 @@ std::string WaveTabs::dump(WaveView& v, std::string_view what) {
         for (const u64 t : ts) l += (l.empty() ? "" : " ") + exact_text(w, t);
         return l;
     };
+    if (v.kept) out += ", compared with " + v.kept_name + (v.kept == v.wave ? " as kept" : "") + (kept_offset(v) ? ", lined up at marker a (" + std::string(kept_offset(v) > 0 ? "+" : "-") + exact_text(w, static_cast<u64>(std::llabs(kept_offset(v)))) + ")" : "");
     if (!w.triggers.empty()) out += ", triggers at " + list(w.triggers);
     if (!w.windows.empty()) out += ", windows from " + list(w.windows);
     std::string value;
@@ -2150,6 +2260,22 @@ std::string WaveTabs::dump(WaveView& v, std::string_view what) {
                 }
         }
         if (colour) out += " in " + std::string(wave_colour_name(colour));
+        if (v.kept && v.kept != v.wave) {  // (and the kept run's value, where it differs)
+            std::shared_lock klock(v.kept->mu);
+            const Lane *la = nullptr, *lb = nullptr;
+            if (const WaveView::Counterpart* c = counterpart(v, row, &la, &lb)) {
+                if (wave_differ_at(*la, *lb, kept_offset(v), f, v.cursor)) {
+                    const i64 kt = static_cast<i64>(v.cursor) - kept_offset(v);
+                    const u64 ki = kt < 0 ? ~0ull : lb->at(static_cast<u64>(kt));
+                    std::string kv;
+                    if (ki != ~0ull) wave_value(*lb, ki, f, &kv);
+                    out += " (kept " + (kv.empty() ? std::string("none") : kv) + ")";
+                }
+                if (c->differ) out += " differs";
+            } else {
+                out += " (not in the run kept)";
+            }
+        }
     }
     return out;
 }
@@ -2167,6 +2293,14 @@ void WaveTabs::bench_step(WaveView& v, bool zoom, int i, bool page) {
         v.clamp();
         ++v.gen;
     }
+}
+
+void WaveTabs::compare(WaveView& v, const WaveView& other) {
+    v.kept = other.wave;
+    v.kept_name = leaf_of(other.path);
+    v.kept_has_a = (other.marked & 1u) != 0, v.kept_a = other.marks[0];
+    v.counterparts.clear();
+    ++v.gen;
 }
 
 void WaveTabs::cursor_to_end(WaveView& v) {

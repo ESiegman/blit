@@ -1548,6 +1548,7 @@ private:
     // it shows and is asked); Waves lends it the app's services.
     struct Waves;
     std::vector<WaveView*> wave_views(bool front) const;  // in their tabs' order (front: those in front of their splits)
+    void wave_compare_pick();  // "Waves: compare with another wave tab…"
     // A dump in a tab of its own: after the one in front, or (`in`) in place
     // of tab `at` there (another machine's .csv found to be an ILA capture).
     bool wave_open(const std::string& full, Pane* in = nullptr, size_t at = 0);

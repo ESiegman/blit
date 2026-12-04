@@ -656,6 +656,45 @@ def test_run_again(t):
     t.check("written again without two of its signals: they are left out, and said", got, "run.vcd: read, cursor 0 ps, view 0 ps to 1.386 us, 2 kept rows dropped ;;  tb.u_cnt (open)")
 
 
+def test_compare_runs(t):
+    # Two runs compared: this run kept ("Waves: keep this run to compare"),
+    # then read again (run again): each row's value at the cursor beside the
+    # kept run's where they differ, and the rows that differ anywhere said;
+    # ]c [c to where the next (the last) stretch of difference starts, its row
+    # chosen; "Waves: stop comparing". And another tab's run ("Waves: compare
+    # with another wave tab…"): a row whose signal it has not got said.
+    W = setup(t)
+    marked = "key:j;key:j;key:j;key:j;key:r" + ";key:n" * 8 + ";key:m;key:a;key:n;key:n"
+    fresh(t)
+    shutil.copy(W + "/icarus.vcd", W + "/run.vcd")
+    keep = "command:Waves: keep this run to compare;frame"
+    lines = run(t, "1600x900", "%s;%s;%s;wavedump;lua:os.execute('cp %s/icarus-rerun.vcd %s/run.vcd');watchwait;wavewait;wavedump" % (watched(W), marked, keep, W, W), W + "/run.vcd")
+    got = J(l for l in lines if re.match(r"^(run.vcd|>  tb.count|   tb.en =|   tb.clk =)", l))
+    t.check(
+        "kept, then read again: the kept run's values where they differ",
+        got,
+        "run.vcd: read, cursor 105 ns, view 0 ps to 2.772 us, markers a=72 ns(-33 ns), compared with run.vcd as kept ;; >  tb.count[7:0] = 10 unsigned ;;    tb.en = 1 ;;    tb.clk = 1"
+        " ;; run.vcd: read, cursor 105 ns, view 0 ps to 2.737 us, markers a=72 ns(-33 ns), compared with run.vcd ;; >  tb.count[7:0] = 9 unsigned (kept 10) differs ;;    tb.en = 0 (kept 1) differs ;;    tb.clk = 1",
+    )
+    fresh(t)
+    shutil.copy(W + "/icarus.vcd", W + "/run.vcd")
+    again = "%s;%s;%s;lua:os.execute('cp %s/icarus-rerun.vcd %s/run.vcd');watchwait;wavewait" % (watched(W), marked, keep, W, W)
+    lines = run(t, "1600x900", again + ";key:];key:c;wavedump;key:[;key:c;wavedump;command:Waves: stop comparing;frame;wavedump", W + "/run.vcd")
+    heads = [l for l in lines if l.startswith("run.vcd")]
+    at = [re.search(r"cursor ([0-9.]+ [pnu]s)", l).group(1) for l in heads]
+    chosen = [l for l in lines if l.startswith(">")]
+    t.check("]c: later, its row differing there", len(heads) == 3 and at[0] != "105 ns" and "(kept " in chosen[0], True)
+    t.check("[c: back before it", at[1] != at[0], True)
+    last = lines[lines.index(heads[2]) :] if len(heads) == 3 else []
+    t.check("stop comparing: said no more", any("compared with" in l or "(kept " in l or l.endswith(" differs") for l in last), False)
+    lines = run(t, "1600x900", "frame;wavewait;key:];key:c;frame;toastdump", W + "/icarus.vcd")
+    t.check("]c with no run kept: said", any("No run kept to compare with" in l for l in lines), True)
+    # Another tab's run: the rerun's dump in a tab of its own.
+    lines = run(t, "1600x900", "frame;wavewait;open:%s/icarus-rerun.vcd;frame;wavewait;command:Waves: compare with another wave tab…;findwait;key:Return;frame;wavedump" % W, W + "/icarus.vcd")
+    t.check("another tab's run: compared with it", head1([l for l in lines if l.startswith("icarus-rerun.vcd")]), "icarus-rerun.vcd: read, cursor 0 ps, view 0 ps to 2.737 us, compared with icarus.vcd")
+    t.check("another tab's run: the rows that differ said", any(l.endswith(" differs") for l in lines), True)
+
+
 def halves(t, W):
     """The first half of Icarus's dump (cut in a line) and the rest: their paths, and its size."""
     with open(W + "/icarus.vcd", "rb") as f:

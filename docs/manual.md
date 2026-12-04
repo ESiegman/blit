@@ -6545,6 +6545,21 @@ in a pyramid of blocks of 16 changes, 16 of those and so on, built once
 for the signal and carried on as a followed dump grows. `a` again shows
 values. A row drawn as a line is kept so in the view.
 
+**Two runs compared.** "Waves: keep this run to compare" keeps the run
+on show; once the dump is read again (the design run again), each row
+whose signal differs anywhere from the kept run's is marked `≠` before
+its name, in warning ink. `]c` moves the cursor to where the next
+stretch of difference starts, on any row on the list (the nearest of
+them), and chooses that row; `[c` to where the last one before the
+cursor starts. "Waves: compare with another wave tab…" compares the
+run on show with another tab's instead (a run of another design, or one
+read on another machine). Signals are matched by their paths; a row
+whose signal the kept run has not got is not marked. Values are compared
+as the row writes them, so a row in hex differs where its hex digits do,
+x and z included. Where both runs have marker `a`, the kept run is
+lined up with this one at it (two traces that start at different times,
+lined up at the same event). "Waves: stop comparing" lets the kept run go.
+
 **A value again.** `*` moves the cursor to the next time the row has
 the value it has at the cursor, as Vim's `*` finds the word under the
 cursor: to the start of the next run of it, after the run the cursor is
