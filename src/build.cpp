@@ -317,7 +317,26 @@ void meson(Look& c) {
 
 
 
+// A script that says what it needs in itself (PEP 723: a "# /// script"
+// block of TOML comments, its dependencies and Python), run by uv with
+// them: `uv run --script`, a task each, of the folder's own scripts (the
+// first 64 looked at, their first 8 KB).
+void python_scripts(Look& c) {
+    int looked = 0;
+    for (const FsEntry& e : c.files) {
+        if (e.dir || !e.name.ends_with(".py") || ++looked > 64) continue;
+        std::string head;
+        fs_read(c.root + "/" + e.name, &head, 8192);
+        bool block = false;
+        each_line(head, [&](std::string_view line) {
+            if (trim(line) == "# /// script" && line.starts_with('#')) block = true;
+        });
+        if (block) c.add("Run " + e.name + " (uv)", "uv run --script " + sh_quote(e.name));
+    }
+}
+
 void python(Look& c) {
+    python_scripts(c);
     const bool project = c.file("pyproject.toml") || c.file("setup.py") || c.file("setup.cfg");
     if (!project && !c.file("requirements.txt") && !c.file("main.py")) return;
     const std::string pyproject = c.file("pyproject.toml") ? c.read("pyproject.toml") : std::string();

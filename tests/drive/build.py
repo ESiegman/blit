@@ -117,6 +117,10 @@ def test_what_each_folder_builds_with(t):
     t.check('uv: run, test, sync', run(t, d + "/uv", "builddump"), 'Python: >Run Test Sync')
     t.check("pip: its .venv's python", run(t, d + "/pip", "builddump"), 'Python: >Install (editable)')
     t.check("other languages are init.lua's to add", run(t, d + "/rs", "builddump"), 'nothing')
+    # A script that says what it needs (PEP 723): run by uv with it.
+    t.write("pep/tool.py", '# /// script\n# requires-python = ">=3.11"\n# dependencies = ["rich"]\n# ///\nimport rich\n')
+    t.write("pep/plain.py", "print(1)\n")
+    t.check("a PEP 723 script: uv run --script", run(t, d + "/pep", "builddump"), "Python: >Run tool.py (uv)")
 
 
 def test_the_active_cmake_configuration(t):
