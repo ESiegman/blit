@@ -1499,11 +1499,11 @@ void Debugger::debug_rr_pick() {
 // reverse commands step back (gdb's DAP has none of its own: they go as
 // its commands, as next and continue go, in the background).
 void Debugger::debug_rr_replay(const std::string& given) {
-    State& u = *s_;
 #if defined(__APPLE__)
     (void)given;
     return host_.notify("rr replays on Linux alone");
 #else
+    State& u = *s_;
     std::string trace = full_path(given);
     while (trace.size() > 1 && trace.back() == '/') trace.pop_back();
     // The program it ran: rr ps's first process's command line.
