@@ -551,6 +551,7 @@ void App::commands_create() {
     });
     own("Attach the profiler to a running program\xE2\x80\xA6", {}, [this] { prof_attach_pick(); });
     own("Count the Profile tab's program's events (perf stat)", {}, [this] { prof_stat(); });
+    own("Show the profiled function's instructions with their costs", {}, [this] { prof_insns(); });
     own("Read the build's times\xE2\x80\xA6", {}, [this] { build_times_pick(); });
     own("Capture with Tracy\xE2\x80\xA6", {}, [this] { tracy_capture_ask(); });
     own("Open a crash\xE2\x80\xA6", {}, [this] { crash_pick(); });

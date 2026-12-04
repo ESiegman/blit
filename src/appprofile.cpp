@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <format>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -390,6 +391,54 @@ void App::prof_attach(i64 pid, const std::string& name) {
 // "Count the Profile tab's program's events (perf stat)": the program run
 // once under `perf stat -j` where it is (Linux's; a Mac has no perf), its
 // counts and perf's metrics of them a table.
+// "Show the function's instructions with their costs" (I in the Profile
+// tab): the function chosen in its list disassembled from its program (nm
+// says where it is, objdump disassembles it with its source lines), each
+// instruction with its share of what the function's own samples were on.
+void App::prof_insns() {
+    if (!pane_->doc->prof) return notify("Open a profile first: the function chosen in its list is the one shown");
+    const ProfView& v = *pane_->doc->prof;
+    const Profile& whole = v.full ? *v.full : *v.orig;
+    const u32 func = v.sel < v.order.size() ? v.order[v.sel] : ~0u;
+    if (func == ~0u || func >= whole.funcs.size()) return notify("Choose a function in the list first");
+    const ProfileFunc& f = whole.funcs[func];
+    const auto costs = whole.insns.find(func);
+    if (costs == whole.insns.end() || costs->second.empty())
+        return notify(whole.insn_base.empty() ? "This profile has no instructions' places (perf's symoff, or xctrace's addresses, give them)" : "No samples were in " + f.name + "'s own code", 1);
+    if (!whole.host.empty()) return notify("A profile from another machine: its program is there", 1);
+    if (f.module.empty() || fs_kind(f.module) != 1) return notify("Cannot find " + f.name + "'s program, " + f.module, 1);
+    const std::string module = f.module, name = f.name, unit = whole.unit, dir = default_workdir();
+    const bool image = whole.insn_base == "image";
+    std::map<u64, u64> by = costs->second;
+    notify("Disassembling " + name + "\xE2\x80\xA6");
+    cpp_job([=](std::stop_token) -> std::function<void(App&)> {
+        std::string nm, why;
+        if (!fs_run(dir, "nm -n -C " + sh_word(module), &nm, 60000)) return [module](App& a) { a.notify("nm could not read " + module, 1); };
+        u64 start = 0, end = 0;
+        if (!nm_symbol(nm, name, &start, &end)) return [name](App& a) { a.notify("nm does not know " + name + " (a stripped program?)", 1); };
+        u64 text = 0;
+        if (image) {
+            std::string otool;
+            if (fs_run(dir, "otool -l " + sh_word(module), &otool, 30000)) text = otool_text_vmaddr(otool);
+        }
+        std::string dis;
+        const std::string cmd = std::format("objdump -d -l -C --no-show-raw-insn --start-address=0x{:x} --stop-address=0x{:x} ", start, end) + sh_word(module);
+        if (!fs_run(dir, cmd, &dis, 60000) || dis.empty()) return [](App& a) { a.notify("objdump could not disassemble it", 1); };
+        u64 matched = 0, own = 0;
+        for (const auto& [at, w] : by) own += w;
+        const std::string body = annotate_insns(dis, by, image, text, unit, &matched);
+        std::string head = name + " in " + module + ": what each of its instructions cost";
+        if (matched < own) head += std::format(" ({:.0f}% of its samples were on these)", 100.0 * static_cast<double>(matched) / static_cast<double>(own ? own : 1));
+        std::string safe = name.substr(0, name.find('('));
+        for (char& c : safe)
+            if (c == '/' || c == ':' || c == ' ' || c == '<' || c == '>') c = '_';
+        const std::string file = cache_dir() + "/instructions/" + safe + ".txt";
+        std::string err;
+        if (!fs_mkdirs(parent_of(file), &err) || !fs_write(file, head + "\n\n" + body, &err)) return [err](App& a) { a.notify("Cannot write the instructions: " + err, 1); };
+        return [file](App& a) { a.open_path(file.c_str()); };
+    });
+}
+
 void App::prof_stat() {
     ProfUi& u = *profui_;
     if (u.program.empty()) return notify("Choose what the Profile tab runs first");
@@ -1701,6 +1750,10 @@ bool App::prof_key(const SDL_KeyboardEvent& k) {
     if (k.key == SDLK_B && !(k.mod & SDL_KMOD_SHIFT)) {  // the graph bottom-up, or top-down again
         prof_flip(v);
         dirty_ = true;
+        return true;
+    }
+    if (k.key == SDLK_I && !(k.mod & SDL_KMOD_SHIFT) && !v.diff) {  // the chosen function's instructions, with their costs
+        prof_insns();
         return true;
     }
     if (k.key == SDLK_C && !(k.mod & SDL_KMOD_SHIFT)) {  // the chosen function's callers and callees, or the functions again

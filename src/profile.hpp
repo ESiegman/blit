@@ -96,11 +96,19 @@ struct Profile {
     std::string heap_unit;
     std::string output;  // what the program printed (its last 64 KB)
     std::string note;    // what the reader should know (no source lines found, ...)
+    // What each instruction cost: the samples' innermost places in their
+    // code, by function (funcs' index), then by address, each with its
+    // weight. insn_base says what an address counts from: "symbol", the
+    // function's start (perf's symoff); "image", the start of its image as
+    // it was loaded (xctrace's address less its binary's load address).
+    std::map<u32, std::map<u64, u64>> insns;
+    std::string insn_base;
 
     // Building it: a sample's frames, the innermost first, and the thread it was on.
     struct Frame {
         std::string_view name, module, file;
         u32 line = 0;
+        u64 addr = ~0ull;  // where in its code the sample was (as insn_base says; ~0: not known): the innermost frame's
     };
     // (time: when it was taken, in seconds on any clock; negative: not known.)
     void add(std::span<const Frame> frames, u64 weight, u64 thread = 0, std::string_view thread_name = {}, double time = -1);
@@ -294,5 +302,21 @@ std::string perf_stat_tsv(std::string_view text);
 // Which profiler a machine has, in a word ("perf", "xctrace"), by what
 // `uname -s` says there.
 const char* profiler_for(std::string_view system);
+
+// A function's disassembly (objdump -d -l's, from its first instruction to
+// its last; GNU's or LLVM's) with what each instruction cost, a column of
+// each one's share of what the function's own samples were on, then its
+// weight in `unit`, before it. costs: Profile::insns' for the function;
+// image_base: its addresses count from the image's start, which is at
+// `image_start` in the disassembly's addresses (else from the function's
+// first instruction). matched: the weight the instructions had of it.
+std::string annotate_insns(std::string_view disasm, const std::map<u64, u64>& costs, bool image_base, u64 image_start, std::string_view unit, u64* matched);
+// A symbol's place in `nm -n -C`'s list (its address, and the next one's:
+// where it ends); `name` as a profile has it (Mach-O's _ before a C name
+// is let be, a C++ name matched without its parameters if it has to be).
+bool nm_symbol(std::string_view nm, std::string_view name, u64* start, u64* end);
+// `otool -l`'s __TEXT segment's vmaddr (0x100000000 for a program): where a
+// Mach-O image's addresses start.
+u64 otool_text_vmaddr(std::string_view otool);
 
 }  // namespace blit

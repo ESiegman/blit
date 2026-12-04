@@ -5172,6 +5172,38 @@ void profile_test() {
         check(find(p, "twice(int)") && find(p, "<deduplicated_symbol>") && find(p, "main"), "xctrace: a frame atos named takes its name, one it did not keep xctrace's");
         check(blit::is_recording("/a/x.trace/", "") && blit::is_recording("/a/perf.data", "PERFILE2") && !blit::is_recording("/a/x.json", "{"), "a recording: a .trace, a perf.data");
     }
+    // What each instruction cost: perf's symoff (where in the function the
+    // sample was) kept by function and kept in a profile's file; objdump's
+    // disassembly with each instruction's share; nm's place of a symbol;
+    // otool's __TEXT.
+    {
+        blit::Profile p;
+        std::string err;
+        const std::string text = "prog 1 1.0: 3\n\t1129 square+0x4 (/t/prog)\n\t1160 main+0x10 (/t/prog)\n\nprog 1 1.1: 1\n\t1129 square+0x0 (/t/prog)\n\t1160 main+0x10 (/t/prog)\n\n";
+        check(blit::parse_perf_script(text, "", &p, &err, 1), "perf with symoff: parsed (" + err + ")");
+        p.finish();
+        blit::u32 sq = ~0u;
+        for (blit::u32 i = 0; i < p.funcs.size(); ++i)
+            if (p.funcs[i].name == "square") sq = i;
+        check(sq != ~0u && p.insn_base == "symbol" && p.insns[sq].size() == 2 && p.insns[sq][4] == 3 && p.insns[sq][0] == 1 && p.insns.size() == 1,
+              "perf with symoff: the innermost frame's place in its function, by function (not main's: a caller's is not where time went)");
+        blit::Profile q;
+        check(blit::Profile::from_json(p.to_json(), &q, &err) && q.insns == p.insns && q.insn_base == "symbol", "the instructions' places kept in a profile's file");
+        const std::string dis = "\nprog:     file format elf64-x86-64\n\n\nDisassembly of section .text:\n\n0000000000001129 <square>:\nsquare():\n/t/a.c:1\n    1129:\tendbr64\n    112d:\ttest   %edi,%edi\n    112f:\tret\n";
+        blit::u64 matched = 0;
+        const std::string a = blit::annotate_insns(dis, p.insns[sq], false, 0, "", &matched);
+        check(matched == 4 && a.find("  25.0%           1  ") != std::string::npos && a.find("  75.0%           3      112d:") != std::string::npos && a.find("Disassembly") == std::string::npos,
+              "objdump's disassembly: each instruction with its share (" + a + ")");
+        const std::string llvm = "0000000100003f40 <_square>:\n; square():\n100003f40:      \tsub\tsp, sp, #0x10\n100003f44:      \tstr\tw0, [sp, #0xc]\n";
+        const std::map<blit::u64, blit::u64> image{{0x3f44, 2}};
+        check(blit::annotate_insns(llvm, image, true, 0x100000000, "", &matched).find("100.0%           2  100003f44:") != std::string::npos && matched == 2,
+              "LLVM's, by the place in the image (xctrace's)");
+        blit::u64 start = 0, end = 0;
+        check(blit::nm_symbol("0000000000001000 T _init\n0000000000001129 T square\n0000000000001147 T main\n", "square", &start, &end) && start == 0x1129 && end == 0x1147, "nm: a symbol's start and end");
+        check(blit::nm_symbol("0000000100003f40 T _square\n0000000100003f60 T _main\n", "square", &start, &end) && start == 0x100003f40 && end == 0x100003f60, "nm: Mach-O's _ before a C name");
+        check(blit::nm_symbol("0000000000001200 W ns::twice(int)\n", "ns::twice", &start, &end) && start == 0x1200, "nm: a C++ name without its parameters");
+        check(blit::otool_text_vmaddr("Load command 1\n      cmd LC_SEGMENT_64\n  cmdsize 472\n  segname __TEXT\n   vmaddr 0x0000000100000000\n") == 0x100000000, "otool: __TEXT's vmaddr");
+    }
     // Memory: the Virtual Memory Trace's faults of new memory (one that was
     // in the page cache already is left out), and perf's page faults, a
     // page's bytes each.

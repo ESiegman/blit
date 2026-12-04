@@ -1447,6 +1447,8 @@ void App::run_script(const char* script) {
             vcpkg_chain(arg.substr(0, c), c == std::string::npos ? std::string() : arg.substr(c + 1));
         } else if (verb == "buildtimes") {  // buildtimes:DIR, as "Read the build's times…" chose that folder
             build_times_open(arg);
+        } else if (verb == "profinsns") {  // the Profile tab's chosen function's instructions with their costs (settle waits for them)
+            prof_insns();
         } else if (verb == "profstop") {
             prof_stop();
         } else if (verb == "profwait") {  // the recording has finished (five minutes at most: a fresh machine's first xctrace takes its time)

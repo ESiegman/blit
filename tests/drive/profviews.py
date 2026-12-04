@@ -362,3 +362,25 @@ def test_tracy(t):
     got = [l for l in t.once("profopen:%s;frame;profdump" % t.path("game.csv"), size="1600x900") if "profiles" in l][-1]
     t.check("Tracy's zones: each its own time, under what holds it", got,
             "1 profiles; game.csv by Tracy, 2 thread, over 10%: load@io, async.cpp physics@physics.cpp render@game.cpp update@game.cpp; tab: zoom all")
+
+
+def test_instructions_costs(t):
+    # What each instruction cost: perf's symoff says where in its function
+    # each sample was; the function chosen (the heaviest) disassembled from
+    # its program, each instruction with its share of the function's own.
+    t.init(INIT)
+    cc = shutil.which("cc")
+    if not cc:
+        return t.skip("no C compiler")
+    t.write("count.c", "int square(int x) { int s = 0; for (int i = 0; i < x; i++) s += x; return s; }\nint main(int c, char **v) { return square(c * 1000); }\n")
+    prog = t.path("count")
+    subprocess.run([cc, "-g", "-O1", "-o", prog, t.path("count.c")], check=True)
+    t.write("c.perf",
+            "count 100 1.000: 3\n\t1129 square+0x0 (%s)\n\t1160 main+0x10 (%s)\n\n" % (prog, prog) +
+            "count 100 1.100: 1\n\t1129 square+0x7fff (%s)\n\t1160 main+0x10 (%s)\n\n" % (prog, prog))
+    t.once("profopen:%s;frame;profinsns;settle;frame" % t.path("c.perf"), size="1600x900")
+    with open(t.path("cache/instructions/square.txt")) as f:
+        text = f.read().replace(t.dir, "~")
+    costs = [l.split()[0] for l in text.splitlines() if "%" in l.split(":")[0]]
+    t.check("the function's instructions: its first with what was on it, the rest not found", "%s | %s" % (text.splitlines()[0], " ".join(costs)),
+            "square in ~/count: what each of its instructions cost (75% of its samples were on these) | 75.0%")

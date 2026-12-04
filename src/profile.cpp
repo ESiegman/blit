@@ -88,6 +88,7 @@ u32 Profile::add_path(u32 root, std::span<const Frame> frames, u64 w, bool count
         auto [fi, fresh_func] = func_ids_.try_emplace(std::move(key), static_cast<u32>(funcs.size()));
         const u32 fid = fi->second;
         if (fresh_func) funcs.push_back({std::string(f.name), std::string(f.module), {}, 0, 0, 0, false});
+        if (counts && f.addr != ~0ull) insns[fid][f.addr] += w;
         if (counts) {
             ProfileFunc& func = funcs[fid];
             if (seen_.size() <= fid) seen_.resize(fid + 1, 0);
@@ -166,6 +167,7 @@ Profile invert_profile(const Profile& p) {
     q.program = p.program, q.args = p.args, q.backend = p.backend, q.host = p.host, q.when = p.when;
     q.weight = p.weight, q.samples = p.samples, q.seconds = p.seconds, q.threads = p.threads;
     q.unit = p.unit, q.kind = p.kind, q.funcs = p.funcs, q.lines = p.lines, q.output = p.output, q.note = p.note;
+    q.insns = p.insns, q.insn_base = p.insn_base;
     if (p.nodes.empty()) return q;
     q.nodes.push_back({p.nodes[0].func, 0, p.nodes[0].total, 0, {}});
     std::vector<bool> is_root(p.nodes.size(), false);
@@ -354,6 +356,15 @@ std::string Profile::to_json() const {
     for (size_t i = 0; i < heap.size(); ++i) o += std::format("{}[{},{}]", i ? "," : "", heap[i].t, heap[i].bytes);
     o += "]";
     field("heap_unit", heap_unit);
+    field("insn_base", insn_base);
+    o += ",\"insns\":{";
+    for (bool one = true; const auto& [f, by] : insns) {
+        o += std::format("{}\"{}\":[", one ? "" : ",", f);
+        one = false;
+        for (bool o1 = true; const auto& [a, w] : by) o += std::format("{}[{},{}]", o1 ? "" : ",", a, w), o1 = false;
+        o += "]";
+    }
+    o += "}";
     o += ",\"lines\":{";
     bool first = true;
     for (const auto& [file, by_line] : lines) {
@@ -406,6 +417,11 @@ bool Profile::from_json(std::string_view text, Profile* out, std::string* err) {
     }
     for (json::Value h : r["heap"]) p.heap.push_back({h.at(0).number(), static_cast<u64>(h.at(1).integer())});
     p.heap_unit = r["heap_unit"].str();
+    p.insn_base = r["insn_base"].str();
+    for (json::Value f : r["insns"]) {
+        const u32 fid = static_cast<u32>(std::strtoul(std::string(f.key()).c_str(), nullptr, 10));
+        for (json::Value a : f) p.insns[fid][static_cast<u64>(a.at(0).number())] = static_cast<u64>(a.at(1).integer());
+    }
     for (json::Value file : r["lines"])
         for (json::Value l : file) p.lines[std::string(file.key())][static_cast<u32>(l.at(0).integer())] = {static_cast<u64>(l.at(1).integer()), static_cast<u64>(l.at(2).integer())};
     if (p.nodes.empty() || p.funcs.empty()) {
@@ -452,15 +468,16 @@ bool split_srcline(std::string_view s, std::string_view* file, u32* line) {
 
 }  // namespace
 
-// `perf script -F comm,tid,time,period,ip,sym,dso,srcline`: a line for each
+// `perf script -F comm,tid,time,period,ip,sym,symoff,dso,srcline`: a line for each
 // sample ("comm tid time: period"), then a line for each frame, the
-// innermost first ("ip symbol (dso)", no dso for an inlined one), each
+// innermost first ("ip symbol+0xoff (dso)", no dso for an inlined one), each
 // followed by its source line ("  file:line") when perf knows it, and a
 // blank line.
 bool parse_perf_script(std::string_view text, const std::string& prefix, Profile* out, std::string* err, u64 scale) {
     struct F {
         std::string_view name, module, file;
         u32 line = 0;
+        u64 addr = ~0ull;
     };
     std::vector<F> frames;
     std::deque<std::string> files;  // (prefixed paths, which the sample's frames point into: a deque does not move them)
@@ -484,7 +501,7 @@ bool parse_perf_script(std::string_view text, const std::string& prefix, Profile
                 f.name = files.back();
             }
         pf.clear();
-        for (const F& f : frames) pf.push_back({f.name, f.module, f.file, f.line});
+        for (const F& f : frames) pf.push_back({f.name, f.module, f.file, f.line, f.addr});
         out->add(pf, period * scale, tid, comm, when);
         frames.clear();
         files.clear();
@@ -551,6 +568,15 @@ bool parse_perf_script(std::string_view text, const std::string& prefix, Profile
                 if (open != std::string_view::npos && open + 1 < s.size() && (s[open + 1] == '/' || s[open + 1] == '[')) {
                     f.module = s.substr(open + 1, s.size() - open - 2);
                     s = trim(s.substr(0, open));
+                }
+            }
+            // (symoff's: "name+0x1a", where in the function it was.)
+            if (const size_t plus = s.rfind("+0x"); plus != std::string_view::npos && plus > 0) {
+                u64 off = 0;
+                const auto [end, ec] = std::from_chars(s.data() + plus + 3, s.data() + s.size(), off, 16);
+                if (ec == std::errc() && end == s.data() + s.size()) {
+                    s = s.substr(0, plus);
+                    if (!f.module.empty() && std::ranges::none_of(frames, [](const F& g) { return g.addr != ~0ull; })) f.addr = off, out->insn_base = "symbol";
                 }
             }
             f.name = s;
@@ -739,8 +765,10 @@ bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out
     struct XFrame {
         std::string name, module, file;
         u32 line = 0;
+        u64 addr = 0, load = 0;  // (where it is, and where its binary was loaded)
     };
     std::unordered_map<std::string, u64> weights;
+    std::unordered_map<std::string, u64> loads;  // a binary's load address, by its id
     std::unordered_map<std::string, std::vector<u32>> backtraces;
     std::unordered_map<std::string, u32> frame_ids;
     std::unordered_map<std::string, std::string> binaries, paths, thread_names;  // (by the thread's id: "Main Thread", "worker")
@@ -825,6 +853,10 @@ bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out
                     const XFrame& x = frames[f];
                     pf.push_back({x.name, x.module, x.file, x.line});
                 }
+                if (mode == kSamples && !row_bt.empty()) {  // (the innermost: where in its image the sample was)
+                    const XFrame& x = frames[row_bt[0]];
+                    if (x.load && x.addr >= x.load) pf[0].addr = x.addr - x.load, out->insn_base = "image";
+                }
                 out->add(pf, row_weight, row_thread, row_thread < tids.size() ? thread_names[tids[row_thread]] : std::string_view(), row_time);
             }
             continue;
@@ -875,7 +907,7 @@ bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out
             if (!ref.empty()) {
                 if (auto it = frame_ids.find(ref); it != frame_ids.end()) bt->push_back(it->second);
             } else {
-                frames.push_back({t.attr("name"), {}, {}, 0});
+                frames.push_back({t.attr("name"), {}, {}, 0, std::strtoull(t.attr("addr").c_str(), nullptr, 16), 0});
                 if (frames.back().name.empty()) frames.back().name = t.attr("addr");
                 else if (names && frames.back().name == kUnnamedFrame) {  // (what atos said of it)
                     const std::string a = t.attr("addr");
@@ -890,12 +922,14 @@ bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out
                 if (t.empty) frame = -1;
             }
         } else if (t.name == "binary" && frame >= 0) {
-            if (!ref.empty()) frames[static_cast<size_t>(frame)].module = binaries[ref];
+            if (!ref.empty()) frames[static_cast<size_t>(frame)].module = binaries[ref], frames[static_cast<size_t>(frame)].load = loads[ref];
             else {
                 std::string path = t.attr("path");
                 if (path.empty()) path = t.attr("name");
                 binaries[id] = path;
+                loads[id] = std::strtoull(t.attr("load-addr").c_str(), nullptr, 16);
                 frames[static_cast<size_t>(frame)].module = path;
+                frames[static_cast<size_t>(frame)].load = loads[id];
             }
         } else if (t.name == "source" && frame >= 0) {
             frames[static_cast<size_t>(frame)].line = static_cast<u32>(std::strtoul(t.attr("line").c_str(), nullptr, 10));
@@ -1972,7 +2006,7 @@ struct ProfileJob::Impl {
         u64 page = 4096;  // (perf's page faults: a page's bytes each, as the machine has them)
         bool huge = false;  // (another machine's program had transparent huge pages: a fault of one counted as a page)
         if (tool == "perf") {
-            read = {"perf", "script", "-i", dir + "/perf.data", "-F", "comm,tid,time,period,ip,sym,dso,srcline", "--full-source-path"};
+            read = {"perf", "script", "-i", dir + "/perf.data", "-F", "comm,tid,time,period,ip,sym,symoff,dso,srcline", "--full-source-path"};
             if (req.kind == ProfileRequest::kWaiting) read.push_back("--show-switch-events");
             if (req.kind == ProfileRequest::kMemory) {
                 Run pg;
@@ -2192,7 +2226,7 @@ bool read_recording(const std::string& path, std::stop_token stop, Profile* out,
             reads.push_back(std::move(read));
         }
     } else {
-        reads.push_back({"perf", "script", "-i", there, "-F", "comm,tid,time,period,ip,sym,dso,srcline", "--full-source-path"});
+        reads.push_back({"perf", "script", "-i", there, "-F", "comm,tid,time,period,ip,sym,symoff,dso,srcline", "--full-source-path"});
     }
     std::string last_why;
     for (const std::vector<std::string>& read : reads) {
@@ -2230,6 +2264,122 @@ bool read_recording(const std::string& path, std::stop_token stop, Profile* out,
     }
     *why = last_why.empty() ? "nothing in it to read" : last_why;
     return false;
+}
+
+// ---------------------------------------------------------------- instructions' costs
+
+namespace {
+// An instruction's line of objdump's: "  1139:\tpush %rbp" (GNU), "100003f40:  \tsub sp..." (LLVM's).
+bool insn_line(std::string_view l, u64* addr) {
+    size_t i = 0;
+    while (i < l.size() && (l[i] == ' ' || l[i] == '\t')) ++i;
+    const size_t colon = l.find(':', i);
+    if (colon == std::string_view::npos || colon == i || colon + 1 >= l.size()) return false;
+    const auto [end, ec] = std::from_chars(l.data() + i, l.data() + colon, *addr, 16);
+    return ec == std::errc() && end == l.data() + colon && (l[colon + 1] == ' ' || l[colon + 1] == '\t');
+}
+}  // namespace
+
+std::string annotate_insns(std::string_view disasm, const std::map<u64, u64>& costs, bool image_base, u64 image_start, std::string_view unit, u64* matched) {
+    // The function's first instruction (where "symbol" offsets count from).
+    u64 first = ~0ull;
+    for (size_t at = 0; at < disasm.size();) {
+        size_t nl = disasm.find('\n', at);
+        if (nl == std::string_view::npos) nl = disasm.size();
+        u64 a = 0;
+        if (insn_line(disasm.substr(at, nl - at), &a)) {
+            first = a;
+            break;
+        }
+        at = nl + 1;
+    }
+    u64 own = 0;
+    for (const auto& [a, w] : costs) own += w;
+    *matched = 0;
+    auto cost_of = [&](u64 a) -> u64 {
+        const u64 key = image_base ? a - image_start : a - first;
+        const auto it = costs.find(key);
+        return it == costs.end() ? 0 : it->second;
+    };
+    auto amount = [&](u64 w) {
+        if (unit == "ns") return w >= 1'000'000 ? std::format("{:.1f} ms", static_cast<double>(w) * 1e-6) : std::format("{:.1f} us", static_cast<double>(w) * 1e-3);
+        return std::to_string(w) + (unit.empty() ? std::string() : " " + std::string(unit));
+    };
+    std::string out;
+    for (size_t at = 0; at < disasm.size();) {
+        size_t nl = disasm.find('\n', at);
+        if (nl == std::string_view::npos) nl = disasm.size();
+        std::string_view l = disasm.substr(at, nl - at);
+        at = nl + 1;
+        if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
+        u64 a = 0;
+        std::string head(21, ' ');
+        if (insn_line(l, &a) && first != ~0ull) {
+            if (const u64 w = cost_of(a)) {
+                *matched += w;
+                head = std::format("{:>6.1f}% {:>11}  ", own ? 100.0 * static_cast<double>(w) / static_cast<double>(own) : 0.0, amount(w));
+            }
+        } else if (l.empty() || l.starts_with("Disassembly of") || l.find("file format") != std::string_view::npos) {
+            if (!out.empty() && l.empty() && !out.ends_with("\n\n")) out += '\n';
+            continue;
+        }
+        out += head;
+        out.append(l);
+        out += '\n';
+    }
+    return out;
+}
+
+bool nm_symbol(std::string_view nm, std::string_view name, u64* start, u64* end) {
+    // "0000000000001139 T square" (and Mach-O's "_square"), sorted by address.
+    struct Sym {
+        u64 at;
+        std::string_view name;
+    };
+    std::vector<Sym> syms;
+    for (size_t at = 0; at < nm.size();) {
+        size_t nl = nm.find('\n', at);
+        if (nl == std::string_view::npos) nl = nm.size();
+        const std::string_view l = nm.substr(at, nl - at);
+        at = nl + 1;
+        const size_t sp = l.find(' ');
+        if (sp == std::string_view::npos || sp + 3 > l.size() || l[sp + 2] != ' ') continue;
+        u64 a = 0;
+        if (std::from_chars(l.data(), l.data() + sp, a, 16).ec != std::errc()) continue;
+        std::string_view n = l.substr(sp + 3);
+        while (!n.empty() && (n.back() == '\r' || n.back() == ' ')) n.remove_suffix(1);
+        syms.push_back({a, n});
+    }
+    auto bare = [](std::string_view n) { return n.substr(0, n.find('(')); };
+    for (int pass = 0; pass < 3; ++pass)
+        for (size_t i = 0; i < syms.size(); ++i) {
+            const std::string_view n = syms[i].name;
+            const bool hit = pass == 0 ? n == name : pass == 1 ? (n.starts_with('_') && n.substr(1) == name) : (!bare(name).empty() && bare(n) == bare(name));
+            if (!hit) continue;
+            *start = syms[i].at;
+            *end = 0;
+            for (size_t j = i + 1; j < syms.size(); ++j)
+                if (syms[j].at > syms[i].at) {
+                    *end = syms[j].at;
+                    break;
+                }
+            if (!*end) *end = *start + 4096;  // (the last: as far as it may go)
+            return true;
+        }
+    return false;
+}
+
+u64 otool_text_vmaddr(std::string_view otool) {
+    const size_t seg = otool.find("segname __TEXT\n");
+    if (seg == std::string_view::npos) return 0;
+    const size_t at = otool.find("vmaddr", seg);
+    if (at == std::string_view::npos) return 0;
+    std::string_view v = otool.substr(at + 6);
+    while (!v.empty() && v.front() == ' ') v.remove_prefix(1);
+    if (v.starts_with("0x")) v.remove_prefix(2);
+    u64 a = 0;
+    std::from_chars(v.data(), v.data() + v.size(), a, 16);
+    return a;
 }
 
 }  // namespace blit
