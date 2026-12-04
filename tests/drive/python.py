@@ -16,6 +16,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import drive  # noqa: E402
@@ -344,6 +345,55 @@ def test_plots_tab(t):
     t.check("(the figures Python wrote, for blit to take: two left once x dropped one)", len(glob.glob(t.path("cache/plots/*/*.png"))), 2)
 
 
+
+def test_a_live_figure(t):
+    # A matplotlib figure stays live while its script waits at its end, as
+    # a window would: dragged in its axes it pans, the wheel zooms about
+    # the mouse, two clicks go back home, each drawn again by matplotlib
+    # in the process (blit_mpl's thread); the mouse over it says where it
+    # is in the data; q lets it go, and the script ends.
+    import shutil
+    import subprocess
+    py = shutil.which("python3")
+    if not py or subprocess.run([py, "-c", "import matplotlib"], capture_output=True).returncode != 0:
+        t.skip("no matplotlib")
+    t.write("p/fig.py", "import matplotlib.pyplot as plt\nfig, ax = plt.subplots()\nax.plot([0, 10], [0, 100])\n"
+            "ax.set_xlim(0, 10)\nax.set_ylim(0, 100)\nax.set_title('line')\nplt.show()\nopen('done', 'w').close()\n")
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
+    t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' %s -i +m" % ("/bin/dash" if t.mac else "/bin/sh")
+    p = t.path("p")
+    b = t.blit(p + "/fig.py", size="1400x800")
+    try:
+        b("workdir:%s;term:%s;termlast:$;text:%s fig.py;key:Return;plotswait:1;termwait:live;frame;frame" % (p, p, py))
+        t.check("shown, and live", b.last("plotsdump"), "1 plots >line*")
+        axes = b.last("plotsaxes")
+        m = re.match(r"axes 0 at (\d+),(\d+),(\d+),(\d+) x 0\.\.10 y 0\.\.100$", axes)
+        t.check("its axes, where drawn, and their limits", bool(m), True)
+        if not m:
+            print(axes)
+            return
+        x0, y0, x1, y1 = (int(g) for g in m.groups())
+        cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+        t.check("the mouse over it: where, in the data", re.sub(r"=([0-9.]+)", lambda g: "=%d" % round(float(g.group(1))), b.last("mouse:%d,%d;frame;plotsaxes" % (cx, cy)).split(" ; at ")[-1]), "x=5 y=50")
+        got = b.last("click:%d,%d;drag:%d,%d;release;plotsdrawn:1;frame;plotsaxes" % (cx, cy, cx - (x1 - x0) // 10, cy))
+        lims = lambda got: [float(v) for v in re.search(r" x ([-0-9.e]+)\.\.([-0-9.e]+) y ([-0-9.e]+)\.\.([-0-9.e]+)", got).groups()]
+        panned = lims(got)
+        t.check("dragged a tenth of the way left: panned a tenth to the right", [round(v) for v in panned], [1, 11, 0, 100])
+        got = b.last("mouse:%d,%d;wheel:1;plotsdrawn:2;frame;plotsaxes" % (cx, cy))
+        zoomed = lims(got)
+        t.check("the wheel: closer by a tenth, about the mouse", (round(zoomed[1] - zoomed[0], 2), panned[0] < zoomed[0] < zoomed[1] < panned[1]),
+                (round((panned[1] - panned[0]) / 1.1, 2), True))
+        got = b.last("click:%d,%d,2;plotsdrawn:3;frame;plotsaxes" % (cx, cy))
+        t.check("two clicks: home", got.split(" ; ")[0].split(" at ")[1].split(" x ")[1], "0..10 y 0..100")
+        out = b("key:q;wait:300;plotsdump")
+        t.check("q: let go", out, ["blit: The figure is let go", "1 plots >line@3"])
+        for _ in range(100):
+            if os.path.exists(t.path("p/done")):
+                break
+            time.sleep(0.1)
+        t.check("and the script ends", os.path.exists(t.path("p/done")), True)
+    finally:
+        b.close()
 PYSPY_DUMP = r'''[
  {"pid": PID, "thread_id": 1, "thread_name": "MainThread", "os_thread_id": 11, "active": true, "owns_gil": true,
   "frames": [{"name": "crunch", "filename": "@/p/work.py", "module": null, "short_filename": "work.py", "line": 3,

@@ -3384,6 +3384,20 @@ The tab keeps every picture: `[` and `]` step to the one before and after,
 how many it is, and the figure's window title. `blit.opt.python.plots =
 false` leaves all of it out.
 
+A matplotlib figure stays **live** while its process goes on, as a
+window's would: dragging in one of its axes pans it, the wheel zooms
+about the mouse, two clicks (or `h`) go back to its first limits, and
+the bottom row says where the mouse is in the data (`x=4.93 y=50.4`).
+Each change is drawn again by matplotlib in the process (a thread
+blit_mpl starts there), so ticks, labels and lines are as matplotlib
+draws them; a logarithmic axis pans and zooms as one. A script that
+showed figures waits at its end for them, as `plt.show()` with a window
+does, saying so in its terminal, until `q` in the Plots tab lets the
+figure go (or `x` drops it, or Ctrl+C); `plt.show(block=False)`, an
+interactive session (IPython, `python -i`, `plt.ion()`) and pytest do not
+wait. A figure whose process has ended is a picture. `BLIT_PLOTS_LIVE=0`
+in a process's environment leaves its figures pictures from the start.
+
 ### The project's Python
 
 Each project has one Python, which everything that runs Python takes: the

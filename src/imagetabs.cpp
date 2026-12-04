@@ -478,6 +478,18 @@ void ImageTabs::mouse_down(ImageView& v, const SDL_MouseButtonEvent& b, float px
 
 bool ImageTabs::held(const ImageView& v) { return v.dragging; }
 
+bool ImageTabs::picture_at(const ImageView& v, float px, float py, double* ix, double* iy) {
+    if (v.scale <= 0 || v.rect[2] <= v.rect[0]) return false;
+    *ix = (px - v.rect[0]) / v.scale, *iy = (py - v.rect[1]) / v.scale;
+    return true;
+}
+
+bool ImageTabs::window_at(const ImageView& v, double ix, double iy, float* px, float* py) {
+    if (v.scale <= 0 || v.rect[2] <= v.rect[0]) return false;
+    *px = static_cast<float>(v.rect[0] + ix * v.scale), *py = static_cast<float>(v.rect[1] + iy * v.scale);
+    return true;
+}
+
 bool ImageTabs::hover(ImageView& v, float px, float py) {
     if (!v.data || v.data->state() != Inspect::kReady || v.scale <= 0) return false;
     int x = static_cast<int>(std::floor((px - v.rect[0]) / v.scale)), y = static_cast<int>(std::floor((py - v.rect[1]) / v.scale));

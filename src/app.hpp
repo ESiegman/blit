@@ -894,6 +894,14 @@ private:
     bool plots_key(const SDL_KeyboardEvent& k);
     void plots_size();
     bool plots_dump(std::string* out);
+    // A live matplotlib figure (its process going on): dragged in an axes it
+    // pans, the wheel zooms about the mouse, two clicks go back home; the
+    // mouse over it says where it is in the data. True: the Plots tab took it.
+    bool plots_mouse_down(Pane& pane, const SDL_MouseButtonEvent& b, float px, float py);
+    bool plots_mouse_motion(float px, float py, bool held);
+    bool plots_mouse_up();
+    bool plots_wheel(Pane& pane, float y, float mx, float my);
+    std::string plots_axes_dump();
     struct Plots;
     std::shared_ptr<Plots> plots_;
     std::vector<std::shared_ptr<ManJob>> man_jobs_;

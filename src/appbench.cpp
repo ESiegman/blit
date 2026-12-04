@@ -1713,6 +1713,12 @@ void App::run_script(const char* script) {
             if (!settle_until([&] { return plots_dump(&d) && std::atoll(d.c_str()) >= static_cast<long long>(n); }, 20'000)) std::fprintf(stderr, "plotswait: %s\n", d.c_str());
         } else if (verb == "periphdump") {  // the Peripherals tab's lines, joined by |
             std::fprintf(stderr, "%s\n", debug_periph_dump().c_str());
+        } else if (verb == "plotsaxes") {  // the figure shown's axes: where each is drawn (in points) and its limits
+            std::fprintf(stderr, "%s\n", plots_axes_dump().c_str());
+        } else if (verb == "plotsdrawn") {  // plotsdrawn:N, the figure shown has been drawn again N times (20 s at most)
+            const std::string want = "@" + arg;
+            std::string d;
+            if (!settle_until([&] { return plots_dump(&d) && d.find(want) != std::string::npos; }, 20'000)) std::fprintf(stderr, "plotsdrawn: %s\n", d.c_str());
         } else if (verb == "plotsdump") {  // the Plots tab's figures, the one shown marked
             std::string d;
             plots_dump(&d);
