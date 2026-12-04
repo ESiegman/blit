@@ -550,9 +550,9 @@ def test_formal_runs(t):
     t.check("the failed property: a problem at its line, in the file [files] names", "file rtl/counter.sv" in got and "E 9:13 Assertion failed: counter.no_wrap in step 3 (formal/counter.sby bmc)" in got, True)
     t.check("said: how they went", last(lines, lambda l: l.startswith("blit: 1 failed")), "blit: 1 failed, 1 passed")
     # Its waves: w on its row in the Tests tab, and the command.
-    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show Tests;frame;key:w;frame;wavewait;wavedump" % F, f, env=env), unsaid)
+    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show Tests;frame;key:w;frame;wavewait;wavedump" % F, f, env=env), lambda l: l.startswith("trace.vcd: "))
     t.check("w on bmc's row: the counterexample, the cursor at its end", got.split(" ;; ")[0].startswith("trace.vcd: read, cursor 30 ns"), True)
-    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show the test's waves;frame;wavewait;wavedump" % F, f, env=env), unsaid)
+    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show the test's waves;frame;wavewait;wavedump" % F, f, env=env), lambda l: l.startswith("trace.vcd: "))
     t.check("Show the test's waves: the first that failed", got.split(" ;; ")[0].startswith("trace.vcd: read, cursor 30 ns"), True)
     got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show Tests;frame;key:Down;key:w" % F, f, env=env), said)
     t.check("prove's: none, said", got, "blit: Passed: no counterexample")
@@ -574,7 +574,7 @@ def test_real_sby(t):
     t.check("sby's bmc: failed", last([l for l in lines if l.startswith("formal/")]), "formal/counter.sby: xbmc")
     got = last(lines, unsaid)
     t.check("its property a problem at line 9", "file rtl/counter.sv" in got and "E 9:" in got and "Assertion failed" in got, True)
-    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show the test's waves;frame;wavewait;wavedump" % F, f), unsaid)
+    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show the test's waves;frame;wavewait;wavedump" % F, f), lambda l: l.startswith("trace.vcd: "))
     t.check("its counterexample in a wave tab", got.startswith("trace.vcd: read, cursor "), True)
 
 
@@ -655,9 +655,9 @@ def test_hdl_runners(t):
     t.check("the failed ones again: those alone", open(H + "/sv/ran.txt").read(), "counter_ut.wraps\n")
     t.check("and how they went", got, "VUnit in avu: +lib.tb_counter.counts xlib.tb_counter.wraps | Mine in mine: +one xtwo | SVUnit in sv: +counter_ut.counts_up xcounter_ut.wraps")
     # A test's waves: the dump its own folder has (wraps's runs to 40 ns, counts's to 30).
-    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show the test's waves;frame;wavewait;wavedump" % H, f, env=env), unsaid)
+    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show the test's waves;frame;wavewait;wavedump" % H, f, env=env), lambda l: l.startswith("wave.vcd: "))
     t.check("Show the test's waves: the first that failed, VUnit's wraps, the dump in its own folder", got.split(" ;; ")[0].startswith("wave.vcd: read") and "40 ns" in got.split(" ;; ")[0], True)
-    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show Tests;frame;key:w;frame;wavewait;wavedump" % H, f, env=env), unsaid)
+    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show Tests;frame;key:w;frame;wavewait;wavedump" % H, f, env=env), lambda l: l.startswith("wave.vcd: "))
     t.check("w on VUnit's counts: its own", got.split(" ;; ")[0].startswith("wave.vcd: read") and "30 ns" in got.split(" ;; ")[0], True)
     got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show Tests;frame;key:Down;key:Down;key:w" % H, H + "/mine/tests.cfg", env=env), said)
     # (Down twice: past Mine's heading, to its first.)

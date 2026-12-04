@@ -74,7 +74,7 @@ std::string python_module(const std::string& python, const char* module) {
 }
 i64 now_seconds() { return static_cast<i64>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()); }
 
-bool wave_dump(std::string_view name) { return name.ends_with(".vcd") || name.ends_with(".fst"); }
+bool is_wave_file(std::string_view name) { return name.ends_with(".vcd") || name.ends_with(".fst"); }
 
 // A runner's report: "hdl", the folder it ran in and its name (what test_take matches its tests by).
 std::string hdl_of(const std::string& dir, const std::string& runner) { return "hdl\n" + dir + "\n" + runner; }
@@ -504,12 +504,12 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
             notify(name + " is no longer a test runner here");
             continue;
         }
-        std::vector<std::string> ids;
+        std::vector<std::string> chosen;
         size_t of_it = 0;
         for (const TestCase& t : u.tests) of_it += t.runner == TestCase::kHdl && t.dir == d && t.cwd == name;
         for (const size_t i : pick)
-            if (const TestCase& t = u.tests[i]; t.runner == TestCase::kHdl && t.dir == d && t.cwd == name) ids.push_back(t.id);
-        if (ids.size() == of_it) ids.clear();
+            if (const TestCase& t = u.tests[i]; t.runner == TestCase::kHdl && t.dir == d && t.cwd == name) chosen.push_back(t.id);
+        if (chosen.size() == of_it) chosen.clear();
         std::string out;
         if (r->junit.empty()) {
             out = report(hdl_of(d, name));
@@ -518,7 +518,7 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
             out = u.reports.back().first;
             u.keep.push_back(out);
         }
-        parts.push_back("(cd " + here(d) + " && " + (r->junit.empty() ? std::string() : "rm -f " + here(out) + "; ") + env + test_runner_command(*r, ids, on_host(out), u.python) + ")");
+        parts.push_back("(cd " + here(d) + " && " + (r->junit.empty() ? std::string() : "rm -f " + here(out) + "; ") + env + test_runner_command(*r, chosen, on_host(out), u.python) + ")");
     }
     // Formal runs: each .sby file's tasks chosen, in one sby run in its folder.
     std::vector<std::pair<std::string, std::string>> sby;  // (folder, file)
@@ -1119,6 +1119,7 @@ bool App::test_panel_key(const SDL_KeyboardEvent& k) {
 }
 
 void App::tests_changed() {
+    if (!testui_) return;  // (init.lua's blit.tests.add runs before the Tests tab is made)
     TestUi& u = *testui_;
     if (u.looked && !u.looking) test_find();
 }
@@ -1146,7 +1147,7 @@ void App::test_waves(size_t i) {
         std::string out;
         if (fs_run(dir, files_written_command(ago, {"*.vcd", "*.fst"}), &out, 20'000)) found = sim_find_read(out, ago);
     } else {
-        found = files_written_here(dir, u.started - 2, wave_dump);
+        found = files_written_here(dir, u.started - 2, is_wave_file);
     }
     if (found.empty()) return notify("No waves were written by the last run (a .vcd or .fst under " + dir.substr(dir.rfind('/') + 1) + ")");
     auto named = std::ranges::find_if(found, [&](const SimDump& d) { return d.path.find(t.id) != std::string::npos || d.path.find(t.name) != std::string::npos; });
