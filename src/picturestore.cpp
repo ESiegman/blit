@@ -88,8 +88,11 @@ constexpr u64 kMostBytes = 256ull << 20;    // a file larger than this is not re
 constexpr int kMostSide = 4096;             // a picture larger than this is read smaller
 constexpr u64 kMostFrameBytes = 128ull << 20;  // an animation's frames, all together: one larger is read smaller
 constexpr u64 kForgetNs = 60'000'000'000ull;  // a picture not drawn for this long is let go
-// An animation's frame drawn this long after it was due was not on show
-// meanwhile: it goes on from where it was, rather than catching up.
+// An animation's frame drawn this long after it was due (not on show
+// meanwhile, or a machine too busy to wake blit on time): the next frame,
+// and its time from now, rather than catching up. (Not the same frame
+// again: a timer always that late, as on GitHub's busy runner, 2026-12-04,
+// held it on its first frame for good.)
 constexpr u64 kLateNs = 250'000'000ull;
 constexpr int kWebMs = 20000;           // a picture on the web: how long it may take to come
 constexpr i64 kWebKeepNs = 86'400'000'000'000ll;  // and how long it is kept before it is fetched again
@@ -436,21 +439,22 @@ u32 PictureStore::gpu(const std::string& path, double w, double h, u64 frame) {
         if (!p.frame_due_ns) {
             p.frame_due_ns = now + p.frame_ms[p.frame] * 1'000'000ull;  // (it starts, or goes on, from the frame it is at)
         } else if (now + 2'000'000 >= p.frame_due_ns) {  // (a timer a hair early is on time)
-            if (now > p.frame_due_ns + kLateNs) {
-                p.frame_due_ns = now + p.frame_ms[p.frame] * 1'000'000ull;
-            } else {
-                while (p.frame_due_ns && now + 2'000'000 >= p.frame_due_ns) {
-                    if (p.frame + 1 < n) {
-                        ++p.frame;
-                    } else if (++p.played, p.loops && p.played >= p.loops) {
-                        p.finished = true;  // (it stays on its last frame)
-                        p.frame_due_ns = 0;
-                        break;
-                    } else {
-                        p.frame = 0;
-                    }
-                    p.frame_due_ns += p.frame_ms[p.frame] * 1'000'000ull;
+            auto next = [&] {  // (false: it has played its loops, and stays on its last frame)
+                if (p.frame + 1 < n) {
+                    ++p.frame;
+                } else if (++p.played, p.loops && p.played >= p.loops) {
+                    p.finished = true;
+                    p.frame_due_ns = 0;
+                    return false;
+                } else {
+                    p.frame = 0;
                 }
+                return true;
+            };
+            if (now > p.frame_due_ns + kLateNs) {
+                if (next()) p.frame_due_ns = now + p.frame_ms[p.frame] * 1'000'000ull;
+            } else {
+                while (p.frame_due_ns && now + 2'000'000 >= p.frame_due_ns && next()) p.frame_due_ns += p.frame_ms[p.frame] * 1'000'000ull;
             }
         }
         if (p.frame_due_ns) m.due(p.frame_due_ns);

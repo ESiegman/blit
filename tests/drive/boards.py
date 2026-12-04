@@ -400,8 +400,11 @@ def test_what_each_preset_starts(t):
     t.write("usb-v2/6-3/serial", b"\140\150\303\277\050\140\150\303\277\050\140\150\303\277\050\n")
     t.env["BLIT_USB_ROOT"] = t.path("usb-v2")
     got = plan(t, '{ "probe": {"kind": "stlink", "serial": "6068C3BF286068C3BF286068C3BF28", "usb": "0483:3748"}, "chip": "STM32H743XIHx", "debug": "openocd" }')
-    del t.env["BLIT_USB_ROOT"]
     t.check("openocd, an ST-LINK V2: by where it is plugged in", "".join(a + "|" for a in sorted(set(re.findall(r"adapter [a-z ]*[^']*", got)))), "adapter usb location 6-3|")
+    # ("probe": "stlink", the kind alone: its interface; OpenOCD takes the ST-LINK it finds.)
+    got = first(plan(t, '{ "probe": "stlink", "chip": "STM32H743XIHx", "debug": "openocd" }'))
+    t.check("\"probe\": \"stlink\": the kind", " ".join(sorted(set(re.findall(r"-f interface/[a-z0-9_-]*\.cfg|adapter [a-z ]*[^']*", got)))), "-f interface/stlink.cfg")
+    del t.env["BLIT_USB_ROOT"]
     t.check(
         "jlink: SEGGER's GDB server",
         first(plan(t, '{ "probe": {"kind": "jlink", "serial": "000801234567", "usb": "1366:0105"}, "chip": "STM32H743ZI" }')),

@@ -4723,7 +4723,8 @@ it:
   `esp-usb-jtag`, `blackmagic`, `ftdi`, `rp-boot`, ...), its `serial`
   number as the tools take it (an ST-LINK V2's binary one in hex, as
   probe-rs writes it), its `usb` vendor and product ids, and for Black
-  Magic its `gdb` port. `"probe": "SERIAL"` is read too.
+  Magic its `gdb` port. `"probe": "stlink"` (a kind's name) is read
+  as its kind, and `"probe": "SERIAL"` as its serial number.
 - `serial`: its console's `port`, and the `baud` you give it
   (`"serial": "PORT"` is read too). Choosing a serial port alone (a
   CP210x on an ESP32 board) sets the port and takes the probe out;

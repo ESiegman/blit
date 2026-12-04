@@ -279,6 +279,9 @@ std::string App::image_dump() {
 // taken in, a frame drawn whenever one is asked for), and how many frames
 // were drawn in them, and how many times something woke it. An animation
 // on show draws one for each of its frames, and nothing else draws any.
+// (The display's own events, as the desktop settles about the window, are
+// handled and not counted: the system's, not anything of blit's waking it.
+// GitHub's runner, 2026-12-04: its usable bounds changed mid-measure.)
 std::string App::picture_frames(int ms) {
     const u64 until = now_ns() + static_cast<u64>(std::max(0, ms)) * 1'000'000ull;
     const u64 before = frames_;
@@ -290,14 +293,15 @@ std::string App::picture_frames(int ms) {
         else std::snprintf(buf, sizeof buf, "0x%x", static_cast<unsigned>(e.type));
         what += (what.empty() ? "" : ", ") + std::string(buf);
     };
+    auto display = [](const SDL_Event& e) { return e.type >= SDL_EVENT_DISPLAY_FIRST && e.type < SDL_EVENT_WINDOW_FIRST; };
     while (now_ns() < until) {
         SDL_Event e;
-        if (SDL_PollEvent(&e)) {
-            ++woken;
-            note(e);
+        bool woke = false;
+        while (SDL_PollEvent(&e)) {
+            if (!display(e)) woke = true, note(e);
             handle(e);
-            while (SDL_PollEvent(&e)) note(e), handle(e);
         }
+        woken += woke;
         if (dirty_) frame();
         SDL_Delay(1);
     }
