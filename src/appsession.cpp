@@ -326,7 +326,13 @@ struct App::SessionUi {
         std::function<void()> run;
     };
     std::deque<Job> jobs;
+    bool working = false;  // (mu) one taken off and being done
     std::jthread writer;  // (last: stopped and joined first)
+
+    bool idle() {
+        std::lock_guard lock(mu);
+        return jobs.empty() && !working;
+    }
 
     // wake: the start screen is drawn again when they are in (user event
     // 19). Not at startup: SDL is starting meanwhile; start_init() waits.
@@ -379,9 +385,12 @@ struct App::SessionUi {
                         if (jobs.empty()) return;  // (asked to stop, and nothing is left)
                         job = std::move(jobs.front());
                         jobs.pop_front();
+                        working = true;
                     }
                     if (job.run) job.run();
                     else write_file(job.file, job.text);
+                    std::lock_guard lock(mu);
+                    working = false;
                 }
             });
         cv.notify_one();
@@ -598,6 +607,8 @@ u64 snap_every_ns() {
 void App::snap_note() {
     if (!snap_due_ns_ && !session_->folder.empty() && !session_->dir.empty() && cfg_.restore) snap_due_ns_ = now_ns() + snap_every_ns();
 }
+
+bool App::snap_settled() const { return !snap_due_ns_ && session_->idle(); }
 
 int App::snap_wait_ms() const {
     if (!snap_due_ns_) return -1;
