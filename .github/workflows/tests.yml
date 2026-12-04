@@ -107,6 +107,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Spotlight off before anything is poured or unpacked, so it has
+      # nothing to index (gcc alone is thousands of files).
+      - name: Spotlight off
+        run: sudo mdutil -a -i off >/dev/null || true
+
       - name: Libraries
         run: |
           brew update --quiet || true
@@ -127,12 +132,15 @@ jobs:
       - name: GPU
         run: build-debug/blit --info || true
 
-      # A machine just started is still busy with itself for a few minutes
-      # (Spotlight indexing what was unpacked, the desktop settling), and
-      # the suites that go by time fail on it: twenty_megabytes over its
-      # 400 ms, a GIF's preview woken by the display's bounds changing.
-      # Before the split the build gave it those minutes. Spotlight is
-      # stopped, and the tests wait (3 minutes at most) for the load to fall.
+      # A machine just started is still busy with itself for a moment (the
+      # boot, Homebrew pouring gcc), and the suites that go by time fail on
+      # it: twenty_megabytes over its 400 ms, a GIF's preview woken by the
+      # display's bounds changing. Before the split the build gave it that
+      # time. The tests wait (3 minutes at most) until the CPUs have been
+      # at least 80% idle for three samples of 2 seconds in a row: what the
+      # machine is doing now, not the 1-minute load average, which only
+      # falls about 8% every 5 seconds and so took 3 minutes to come down
+      # from the boot's 50 to 2 on a machine that was already idle.
       #
       # And App Nap off: four blits at once cover one another's windows, and
       # macOS then holds back the timers of one whose window is covered (an
@@ -141,19 +149,25 @@ jobs:
       - name: Settle
         run: |
           defaults write NSGlobalDomain NSAppSleepDisabled -bool YES
-          sudo mdutil -a -i off >/dev/null || true
-          for i in $(seq 36); do
-            load=$(sysctl -n vm.loadavg | awk '{print $2}')
-            echo "$(date +%T) load $load"
-            awk -v l="$load" 'BEGIN { exit !(l < 2.0) }' && break
-            sleep 5
+          sysctl -n machdep.cpu.brand_string hw.ncpu
+          calm=0
+          for i in $(seq 60); do
+            idle=$(top -l 2 -s 2 -n 0 | awk '/^CPU usage/ { i = $7 } END { sub("%", "", i); print i + 0 }')
+            echo "$(date +%T) ${idle}% idle (load average $(sysctl -n vm.loadavg | awk '{print $2}'))"
+            if awk -v i="$idle" 'BEGIN { exit !(i >= 80) }'; then calm=$((calm + 1)); else calm=0; fi
+            [ "$calm" -ge 3 ] && break
           done
           uptime
 
       - name: Test
         run: |
           tests=$(python3 .github/ci/part.py build-debug ${{ matrix.part }} 3)
-          ctest --test-dir build-debug -R "$tests" -j 4 --timeout 900 --output-on-failure
+          iostat -n 0 -w 10 > cpu.log & cpu=$!
+          rc=0
+          ctest --test-dir build-debug -R "$tests" -j 4 --timeout 900 --output-on-failure || rc=$?
+          kill "$cpu" || true
+          awk '$1 ~ /^[0-9]+$/ { n++; us += $1; sy += $2; id += $3 } END { printf "CPU over the tests: %.0f%% user, %.0f%% system, %.0f%% idle (%d samples)\n", us/n, sy/n, id/n, n }' cpu.log
+          exit $rc
 
       - name: Keep what the tests left
         if: failure()
