@@ -284,13 +284,15 @@ std::string src_path(const SchView& v, const std::string& file) {
 }
 
 // The source's name of a module yosys names: its $paramod\counter\W=... is
-// counter, \uart_rx is uart_rx.
+// counter, \uart_rx is uart_rx, yosys-slang's counter$top.u_cnt is counter
+// (as netlist.cpp's shown_of has it).
 std::string source_module(std::string module) {
     if (module.starts_with("$paramod")) {
         const size_t a = module.find('\\'), b = a == std::string::npos ? a : module.find('\\', a + 1);
         if (a != std::string::npos) module = module.substr(a + 1, b == std::string::npos ? std::string::npos : b - a - 1);
     }
     if (module.starts_with('\\')) module.erase(0, 1);
+    if (const size_t d = module.find('$'); d != std::string::npos && d > 0) module.resize(d);
     return module;
 }
 
