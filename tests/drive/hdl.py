@@ -745,7 +745,7 @@ def test_pins(t):
     t.write("cache/parts/xc7a35tcpg236-1.csv", PINS_CSV)
     p = t.path("pins")
     show = "workdir:%s;frame;command:Show the pins;frame;" % p
-    got = run(t, show + "pinsdump", p + "/top.sv", cwd=p).split(" ;; ")[-1]
+    got = run(t, show + "pintabdump", p + "/top.sv", cwd=p).split(" ;; ")[-1]
     t.check("its tab: the top and the part", got.startswith("Pins: top · xc7a35tcpg236-1 | "), True)
     for what, pat in (
         ("a port: its pin, I/O standard, bank and line", r"\| clk +in +W5 +LVCMOS33 +34 +top\.xdc:2 \|"),
@@ -765,7 +765,7 @@ def test_pins(t):
     t.check("Pins: the package's grid, a port's initial on its ball", "|   W        b c" in got, True)
     got = run(t, show + "vim:2G;key:Return;frame;statusdump", p + "/top.sv", cwd=p).split(" ;; ")[-1]
     t.check("Enter on a port: the line that set its pin", re.search(r"top\.xdc \|.* Ln 2,", got) is not None, True)
-    got = run(t, show + "vim:6G;key:a;frame;key:l;frame;key:Return;frame;pinsdump;toastdump", p + "/top.sv", cwd=p).split(" ;; ")
+    got = run(t, show + "vim:6G;key:a;frame;key:l;frame;key:Return;frame;pintabdump;toastdump", p + "/top.sv", cwd=p).split(" ;; ")
     dump = next((l for l in got if l.startswith("Pins: ")), "")
     t.check("a, then Enter on a ball: the port put there", re.search(r"\| led\[3\] +out +A2 +15 +top\.xdc:12 \|", dump) is not None and "led[3] has no pin" not in dump, True)
     t.check("a, then Enter on a ball: said", any("led[3] on A2 in top.xdc" in l for l in got), True)
@@ -784,13 +784,13 @@ def test_pins_from_prjxray(t):
     t.write("pins/build.tcl", "synth_design -top top -part xc7a35tcpg236-2\n")
     t.write("prjxray/artix7/xc7a35tcpg236-1/package_pins.csv", PINS_CSV)
     p = t.path("pins")
-    got = run(t, "workdir:%s;frame;command:Show the pins;frame;pinswait;frame;pinsdump;toastdump" % p, p + "/top.sv", cwd=p)
+    got = run(t, "workdir:%s;frame;command:Show the pins;frame;pinswait;frame;pintabdump;toastdump" % p, p + "/top.sv", cwd=p)
     dump = next((l for l in got.split(" ;; ") if l.startswith("Pins: ")), "")
     t.check("fetched: the package's grid", "|   W        b c" in dump, True)
     t.check("fetched: said", "xc7a35tcpg236-2: %d pins, from prjxray-db" % (len(PINS_CSV.strip().splitlines()) - 1) in got, True)
     t.check("kept in the cache", os.path.exists(t.path("cache/parts/xc7a35tcpg236-2.csv")), True)
     t.write("pins/build.tcl", "synth_design -top top -part xc7s25csga324-1\n")
-    got = run(t, "workdir:%s;frame;command:Show the pins;frame;pinswait;frame;pinsdump;toastdump" % p, p + "/top.sv", cwd=p)
+    got = run(t, "workdir:%s;frame;command:Show the pins;frame;pinswait;frame;pintabdump;toastdump" % p, p + "/top.sv", cwd=p)
     t.check("one prjxray-db has not got: said", "Could not fetch xc7s25csga324-1's pins from prjxray-db" in got, True)
     t.check("one prjxray-db has not got: no package", "No package for xc7s25csga324-1" in got, True)
 
@@ -811,7 +811,7 @@ def test_pins_from_vivado(t):
     t.write("pins/top.xdc", PINS_XDC.replace("PACKAGE_PIN W4", "PACKAGE_PIN V6"))
     t.write("pins/build.tcl", "synth_design -top top -part xc7a35tcpg236-1\n")
     p = t.path("pins")
-    got = run(t, "workdir:%s;frame;command:Show the pins;frame;command:Read the part's pins from Vivado;pinswait;frame;pinsdump;command:End the Tcl session;frame" % p, p + "/top.sv", cwd=p)
+    got = run(t, "workdir:%s;frame;command:Show the pins;frame;command:Read the part's pins from Vivado;pinswait;frame;pintabdump;command:End the Tcl session;frame" % p, p + "/top.sv", cwd=p)
     dump = next((l for l in got.split(" ;; ") if l.startswith("Pins: ")), "")
     t.check("the part's pins from Vivado: the banks of the pins set", re.search(r"\| clk +in +W5 +LVCMOS33 +34 ", dump) is not None, True)
     t.check("the part's pins from Vivado: V6 is power, not a user I/O", "V6 is VCCO_34, not a user I/O" in dump, True)

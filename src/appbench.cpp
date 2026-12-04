@@ -1741,7 +1741,7 @@ void App::run_script(const char* script) {
         } else if (verb == "wavedromdump") {  // the wave tab in front's rows on show, as "Copy as WaveDrom" copies them
             size_t n = 0;
             std::fprintf(stderr, "%s\n", pane_->doc->wave ? WaveTabs::wavedrom(*pane_->doc->wave, &n).c_str() : "no waves");
-        } else if (verb == "pinsdump") {  // the Pins tab: its title and its lines
+        } else if (verb == "pintabdump") {  // the Pins tab: its title and its lines
             std::fprintf(stderr, "%s\n", pins_dump().c_str());
         } else if (verb == "pinswait") {  // the part's pins asked of Vivado, answered (3 minutes at most)
             settle_until([&] { return !pins_busy(); }, 180'000);
