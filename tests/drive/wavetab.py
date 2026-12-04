@@ -673,9 +673,9 @@ def test_compare_runs(t):
     t.check(
         "kept, then read again: the kept run's values where they differ",
         got,
-        "run.vcd: read, cursor 105 ns, view 0 ps to 2.772 us, markers a=72 ns(-33 ns), compared with run.vcd as kept ;; >  tb.count[7:0] = 10 unsigned ;;    tb.en = 1 ;;    tb.clk = 1"
-        " ;; run.vcd: read, cursor 105 ns, view 0 ps to 2.737 us, markers a=72 ns(-33 ns), compared with run.vcd ;; >  tb.count[7:0] = 9 unsigned (kept 10) differs ;;    tb.en = 0 (kept 1) differs ;;    tb.clk = 1",
-    )
+        "run.vcd: read, cursor 105 ns, view 0 ps to 2.772 us, markers a=72 ns(-33 ns), compared with run.vcd as kept ;; >  tb.count[7:0] = 10 unsigned ;;    tb.clk = 1 ;;    tb.en = 1"
+        " ;; run.vcd: read, cursor 105 ns, view 0 ps to 2.737 us, markers a=72 ns(-33 ns), compared with run.vcd ;; >  tb.count[7:0] = 9 unsigned (kept 10) differs ;;    tb.clk = 1 differs ;;    tb.en = 0 (kept 1) differs",
+    )  # (tb.clk the same at the cursor but not everywhere: the kept run's dump is off from 72 to 97 ns, all x, and the rerun's is not)
     fresh(t)
     shutil.copy(W + "/icarus.vcd", W + "/run.vcd")
     again = "%s;%s;%s;lua:os.execute('cp %s/icarus-rerun.vcd %s/run.vcd');watchwait;wavewait" % (watched(W), marked, keep, W, W)
