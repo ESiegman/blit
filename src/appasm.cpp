@@ -2,7 +2,9 @@
 // compiler (with the file's command from compile_commands.json, or plainly
 // with cc or c++), made again each time the file is saved, and linked to it
 // line by line: the lines of one that the other's cursor line is of are
-// marked, and brought into view.
+// marked, and brought into view. A HIP file's is its GPU kernels' ISA, made
+// by a device-only compile for one architecture (isa.hpp; the ISA tab's
+// own parts are in appisa.cpp), on this machine or the file's own.
 #include <algorithm>
 #include <mutex>
 #include <thread>
@@ -10,25 +12,25 @@
 #include "app.hpp"
 #include "cmakeproj.hpp"
 #include "asm.hpp"
+#include "asmtab.hpp"
+#include "isa.hpp"
+#include "missing.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "wake.hpp"
 
 namespace blit {
 
-struct AsmTab {
-    u64 source = 0;          // the file's document
-    std::string path;        // its full path
-    std::vector<u32> line;   // each of the tab's lines: the file's line it is of (from 1; 0: none)
-    bool asking = false;     // being made
-    bool again = false;      // (saved while it was: made again once it is)
-};
-
 // The assemblies being read, on threads of their own (a large file's is
 // many megabytes): each tab's when it is read, for the main thread.
+struct AsmMade {
+    u64 id = 0;
+    AsmView v;
+    std::vector<KernelResources> res;
+};
 struct AsmWork {
     std::mutex mu;
-    std::vector<std::pair<u64, AsmView>> done;
+    std::vector<AsmMade> done;
     std::vector<std::jthread> threads;  // (last: they end before what they write to goes)
     size_t reading = 0;  // (on the main thread)
 };
@@ -41,6 +43,10 @@ namespace {
 // .clangd names first), else the plain compiler for its kind. False: not a
 // file that has one.
 bool command_for(const std::string& file, const std::string& root, std::vector<std::string>* argv, std::string* dir, std::string* db_seen = nullptr) {
+    // (Another machine's: its databases read there, and named by its own paths.)
+    std::string host, there;
+    const bool far = split_remote(file, &host, &there);
+    const std::string& named = far ? there : file;
     // (The active CMake configuration's first: its own database, else the one written from CMake's answer.)
     if (!root.empty() && !is_remote(root)) {
         const std::string build = cmake_active_build(root);
@@ -48,7 +54,7 @@ bool command_for(const std::string& file, const std::string& root, std::vector<s
             std::string text;
             if (build.empty() || !fs_read(db, &text, 256u << 20)) continue;
             if (db_seen && db_seen->empty()) *db_seen = db;
-            if (asm_command(text, file, argv, dir)) return true;
+            if (asm_command(text, named, argv, dir)) return true;
         }
     }
     for (std::string at = parent_of(file); !at.empty();) {
@@ -69,7 +75,7 @@ bool command_for(const std::string& file, const std::string& root, std::vector<s
             std::string text;
             if (!fs_read(db, &text, 256u << 20)) continue;
             if (db_seen && db_seen->empty()) *db_seen = db;
-            if (asm_command(text, file, argv, dir)) return true;
+            if (asm_command(text, named, argv, dir)) return true;
         }
         if (at == root || at == "/") break;
         const std::string up = parent_of(at);
@@ -79,10 +85,14 @@ bool command_for(const std::string& file, const std::string& root, std::vector<s
     if (db_seen) return false;  // (asked only whether a database has it)
     const std::string ext = file.substr(std::min(file.size(), file.find_last_of('.') + 1));
     const bool c = ext == "c", cpp = ext == "cpp" || ext == "cc" || ext == "cxx" || ext == "c++" || ext == "mm";
+    *dir = parent_of(named);
+    if (ext == "hip") {  // (ROCm's compiler driver: its own include paths and libraries)
+        *argv = {"hipcc", "-x", "hip", "-S", "-g", "-O2", "-fno-asynchronous-unwind-tables", "-o", "-", named};
+        return true;
+    }
     if (!c && !cpp && ext != "m") return false;
-    *argv = {c || ext == "m" ? "cc" : "c++", "-S", "-g", "-O2", "-fno-asynchronous-unwind-tables", "-o", "-", file};
+    *argv = {c || ext == "m" ? "cc" : "c++", "-S", "-g", "-O2", "-fno-asynchronous-unwind-tables", "-o", "-", named};
     if (cpp) argv->insert(argv->begin() + 1, "-std=c++20");
-    *dir = parent_of(file);
     return true;
 }
 
@@ -112,7 +122,6 @@ void App::asm_open() {
         return;
     }
     if (src.ed.path.empty() && !src.read_only) return notify("The assembly is made from the file on disk: save it first");
-    if (is_remote(src.ed.path)) return notify("The assembly is made only of a file on this machine");
     if (src.ed.path.empty() || src.read_only) return notify("Not a file the compiler can be run on");
     const std::string path = full_path(src.ed.path);
     for (const std::unique_ptr<Pane>& p : panes_)
@@ -131,7 +140,7 @@ void App::asm_open() {
     if (!into) into = editing;
     pane_ = into;
     Doc* d = add_doc(pane_->tab + 1);
-    d->title = "Assembly: " + path.substr(path.find_last_of('/') + 1);
+    d->title = (path.ends_with(".hip") ? "ISA: " : "Assembly: ") + path.substr(path.find_last_of('/') + 1);
     d->read_only = true;
     d->asmv = std::make_shared<AsmTab>();
     d->asmv->source = id;
@@ -149,21 +158,67 @@ void App::asm_ask(Doc& d) {
         t.again = true;
         return;
     }
+    if (!t.program.empty()) return isa_binary_ask(d);  // (a program's code objects)
+    t.asking = true;
+    const u64 id = d.id;
+    std::string host, there;
+    if (split_remote(t.path, &host, &there)) {
+        // Another machine's: its compile_commands.json read there, on a worker (the main thread waits on no machine).
+        if (!asm_work_) asm_work_ = std::make_shared<AsmWork>();
+        ++asm_work_->reading;
+        asm_work_->threads.emplace_back([this, id, path = t.path, root = build_root()] {
+            std::vector<std::string> argv;
+            std::string dir;
+            const bool ok = command_for(path, root, &argv, &dir);
+            {
+                std::lock_guard lock(later_mu_);
+                later_.push_back([this, id, ok, argv = std::move(argv), dir = std::move(dir)]() mutable {
+                    if (asm_work_ && asm_work_->reading) --asm_work_->reading;
+                    Doc* const tab = find_doc(id);
+                    if (tab && tab->asmv) asm_run(*tab, ok, std::move(argv), std::move(dir));
+                });
+            }
+            post_wake(Wake::kRemote);
+        });
+        return;
+    }
     std::vector<std::string> argv;
     std::string dir;
-    if (!command_for(t.path, build_root(), &argv, &dir)) {
+    const bool ok = command_for(t.path, build_root(), &argv, &dir);
+    asm_run(d, ok, std::move(argv), std::move(dir));
+}
+
+// The tab's command found (or not): run on the file's machine. A HIP file's
+// made into the GPU's alone, for one architecture, with its kernels'
+// resources said (isa.hpp).
+void App::asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir) {
+    AsmTab& t = *d.asmv;
+    if (!found) {
+        t.asking = false;
         debug_tab_fill(d, "No compiler command for this file.", {0}, {4}, 0, 0);
         return;
     }
-    t.asking = true;
+    std::string host, there;
+    const bool far = split_remote(t.path, &host, &there);
+    t.gpu = hip_command(argv, far ? there : t.path);
+    if (t.gpu) {
+        const std::string want = t.arch.empty() ? cfg_.gpu_arch : t.arch;
+        hip_device_command(&argv, want, &t.archs, &t.arch);
+        argv = with_rocm_path(std::move(argv));
+        d.title = "ISA: " + t.path.substr(t.path.find_last_of('/') + 1) + " (" + t.arch + ")";
+        dirty_ = true;
+    }
     const u64 id = d.id;
-    script_run(std::move(argv), dir, [this, id](int code, const std::string& out, const std::string& err) {
+    host_run(host, std::move(argv), dir, [this, id, host, dir](int code, const std::string& out, const std::string& err) {
         Doc* const tab = find_doc(id);
         if (!tab || !tab->asmv) return;
         AsmTab& a = *tab->asmv;
         if (code != 0) {
             std::string why = err.empty() ? out : err;
             if (why.empty()) why = code < 0 ? "The compiler could not be run." : "The compiler failed.";
+            if (code == 127 && a.gpu) why = not_installed("hipcc", host) + " (nor in /opt/rocm/bin)\n" + why;
+            if (a.gpu && a.arch == "native" && (why.find("native") != std::string::npos || why.find("cannot determine") != std::string::npos))
+                why = "No GPU found on " + machine_name(host) + " to compile for: blit.opt.gpu.arch names one (gfx942, gfx1100, ...)\n" + why;
             a.asking = false;
             a.line.clear();
             debug_tab_fill(*tab, why, {0}, {4}, 0, 0);
@@ -176,11 +231,22 @@ void App::asm_ask(Doc& d) {
         }
         if (!asm_work_) asm_work_ = std::make_shared<AsmWork>();
         ++asm_work_->reading;
-        asm_work_->threads.emplace_back([w = asm_work_.get(), id, out, path = a.path] {
-            AsmView v = read_asm(out, path);
+        std::string host2, there2;
+        const bool far2 = split_remote(a.path, &host2, &there2);
+        asm_work_->threads.emplace_back([w = asm_work_.get(), id, out, err, gpu = a.gpu, path = far2 ? there2 : a.path, prefix = far2 ? remote_prefix(host2) : std::string(), dir] {
+            AsmMade m;
+            m.id = id;
+            m.v = read_asm(out, path);
+            if (gpu) {
+                // Each kernel's resources: the remarks (with their places), then the metadata's counts.
+                m.res = read_resource_remarks(err);
+                merge_resources(&m.res, read_amdgpu_metadata(out));
+                for (KernelResources& r : m.res)
+                    if (!r.file.empty()) r.file = prefix + (r.file.starts_with('/') ? r.file : dir + "/" + r.file);
+            }
             {
                 std::lock_guard lock(w->mu);
-                w->done.emplace_back(id, std::move(v));
+                w->done.push_back(std::move(m));
             }
             post_wake(Wake::kAsm);
         });
@@ -191,21 +257,30 @@ void App::asm_ask(Doc& d) {
 void App::asm_take() {
     if (!asm_work_) return;
     AsmWork& w = *asm_work_;
-    std::vector<std::pair<u64, AsmView>> done;
+    std::vector<AsmMade> done;
     {
         std::lock_guard lock(w.mu);
         done.swap(w.done);
     }
     w.reading -= std::min(w.reading, done.size());
     if (!w.reading) w.threads.clear();  // (each has ended, or is about to)
-    for (auto& [id, v] : done) {
-        Doc* const tab = find_doc(id);
+    for (AsmMade& m : done) {
+        AsmView& v = m.v;
+        Doc* const tab = find_doc(m.id);
         if (!tab || !tab->asmv) continue;
         AsmTab& a = *tab->asmv;
         a.asking = false;
         if (v.text.empty()) v.text = "(no code)", v.line = {0}, v.off = {0}, v.style = {4};
-        a.line = std::move(v.line);
-        debug_tab_fill(*tab, std::move(v.text), std::move(v.off), std::move(v.style), -1, 0);
+        if (a.gpu) {
+            a.res = std::move(m.res);
+            isa_resources_seen(a.res);
+            a.made = std::move(v);
+            a.samples = nullptr;
+            isa_fill(*tab);
+        } else {
+            a.line = std::move(v.line);
+            debug_tab_fill(*tab, std::move(v.text), std::move(v.off), std::move(v.style), -1, 0);
+        }
         asm_seen_ = {};  // (the marks, and what is brought into view, worked out again)
         if (a.again) {
             a.again = false;

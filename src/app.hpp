@@ -114,6 +114,9 @@ struct TermView;     // a terminal's tab (termtabs.cpp)
 struct CrashOptions; // what a run's crash dumps are decoded with (crashscan.hpp)
 struct MdView;       // a Markdown preview's tab (appmarkdown.cpp)
 struct AsmTab;       // a file's assembly's tab (appasm.cpp)
+// Two texts as a unified diff: its hunks, three lines around each; style 1
+// what is now and was not, 2 what was and is not, 3 a hunk's heading (apphistory.cpp).
+void diff_text(std::string_view was, std::string_view now, std::string* text, std::vector<u32>* off, std::vector<u8>* style, i64* first);
 struct NotebookTab;  // a Jupyter notebook's tab (appnotebook.cpp)
 struct NotebookCell;  // (notebook.hpp)
 struct MergeView;    // a merge tab (appgit.cpp)
@@ -279,6 +282,7 @@ struct Doc {
     std::shared_ptr<TableView> table;  // a CSV or TSV file's table: drawn over it too (tabletabs.hpp)
     bool as_text = false;              // (a CSV or TSV file on another machine asked for as its text: not made a table when it comes)
     std::shared_ptr<WaveView> wave;    // a dump's waves' tab: drawn over it too (wavetabs.hpp)
+    std::shared_ptr<struct TraceTab> trace;  // a trace's timeline: drawn over it too (apptrace.cpp)
     bool term_closed = false;        // (its program has ended, and that has been seen to)
     std::unique_ptr<Highlights> marks;
 
@@ -401,6 +405,7 @@ private:
     bool settle(u64 limit_ms);  // turns of it until nothing is busy and nothing more comes
     std::vector<std::string> busy_now() const;  // what is working off the main thread, a word each
     bool build_busy() const;
+    bool build_live() const;
     bool probes_busy() const;
     bool firmware_busy() const;
     bool serial_ports_busy() const;
@@ -1521,6 +1526,13 @@ private:
     bool jobs_busy();
     std::vector<Builds::Host::Job> jobs_rows();
     std::string jobs_word();
+    std::string gpu_word();  // (appgpu.cpp: the status bar's "GPU 80% 1/20 GB", with gpu.status)
+    bool gpu_live();
+    void gpu_tick();
+    std::shared_ptr<struct GpuUi> gpustat_;
+    void gpu_dump_pick();  // "Open a GPU dump…"
+    void gpu_dump_open(const std::string& path, bool quiet = false);
+    bool gpu_dump_key(const SDL_KeyboardEvent& k);
     std::string jobs_dump();
     void job_follow(size_t i);
     void job_cancel(size_t i);
@@ -1630,7 +1642,43 @@ private:
     void asm_marks(FrameDesc& fd);
     std::string asm_dump();
     void asm_take();
+    void asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir);
+    // The ISA tab's own (appisa.cpp): a HIP file's or a program's GPU code,
+    // its kernels' resources after their definitions, PC samples beside it.
+    void isa_fill(Doc& d);
+    void isa_resources_seen(const std::vector<struct KernelResources>& res);
+    void isa_marks(FrameDesc& fd);
+    bool isa_key(const SDL_KeyboardEvent& k);
+    void isa_binary_pick();
+    void isa_binary_open(const std::string& program, const std::string& arch);
+    void isa_binary_ask(Doc& d);
+    void isa_build_output(u64 term, const std::string& dir);
+    std::string isa_dump();
+    std::string isa_labels_dump();
+    std::shared_ptr<struct IsaUi> isa_;
+    int isa_bracket_ = 0;  // (] or [ typed in an ISA tab: s next)
+    const struct Profile* prof_shown() const;  // (appprofile.cpp: the profile whose times are in the code, if any)
+    void gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at);
+    void gpu_dump_after(const std::string& dir, const std::string& file, bool quiet = true);
+    void gpu_dump_waves();
+    void job_dump_waves();
+    void hipify_output(u64 term);
+    void gpu_report();
+    void gpu_kernel_log(u64 term, const std::string& dir, i64 started_at);
     std::shared_ptr<struct AsmWork> asm_work_;
+    // The Trace tab (apptrace.cpp): "Open a trace…", its readers, its cells, its keys.
+    std::shared_ptr<struct TraceUi> traceui_;
+    void trace_pick();
+    void trace_open(const std::string& path);
+    bool trace_loading() const;
+    void trace_layout(FrameDesc& fd);
+    void trace_go_source(struct TraceTab& t);
+    void trace_range_profile(struct TraceTab& t);
+    bool trace_key(const SDL_KeyboardEvent& k);
+    bool trace_hit(int px, int py, Pane** pane, u32* row, u32* col);
+    bool trace_mouse_down(const SDL_MouseButtonEvent& b);
+    bool trace_wheel(const SDL_MouseWheelEvent& w);
+    std::string trace_dump(const std::string& what);
     std::vector<GridDeco> asm_decos_[kMaxViews];
     std::array<u64, 4> asm_seen_{};
     void md_layout(FrameDesc& fd);
@@ -2062,6 +2110,7 @@ private:
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
     void debug_create();
     bool debug_running() const;
+    std::string debug_gpu_focus() const;
     void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
     void debug_edit_break();
     void debug_send_breaks(const std::string& path);
@@ -2120,6 +2169,7 @@ private:
     u64 debug_terminal(const std::string& dir, const std::string& command, const std::string& title);  // (a terminal tab for the program's input and output)
     void debug_attach_pick();
     void debug_attach(i64 pid);
+    void debug_ranks();
     void debug_core_pick();
     void debug_core(const std::string& program, const std::string& core);
     void debug_send_functions();
@@ -2133,6 +2183,12 @@ private:
     Doc* debug_tab(u64& id, const char* title);
     void debug_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col);
     void debug_disasm_open();
+    void debug_log_open();  // "Show the debugger's log"
+    void debug_waves_open();  // "Show the GPU's waves"
+    void debug_vregs_open();  // "Show the GPU's vector registers"
+    void debug_disp_open();   // "Show the GPU's dispatches"
+    bool debug_waves_key(const SDL_KeyboardEvent& k);
+    void debug_toggle_hip_errors();  // "Stop when a HIP call fails" (rocgdb)
     void debug_disasm_ask(bool from_ip = false);
     void debug_send_instructions();
     void debug_memory_pick();

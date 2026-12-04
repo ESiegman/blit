@@ -6,6 +6,7 @@ or lldb-dap elsewhere).
 """
 
 import glob
+import json
 import os
 import re
 import shutil
@@ -712,6 +713,21 @@ def breakpoints_asked(t):
     return " ;; ".join(sub(r'.*"breakpoints":', "", l) for l in logged(t, "setBreakpoints"))
 
 
+def test_fake_a_pause_that_never_comes(t):
+    # A GPU that will not stop (rocgdb's pause never answered by a stop):
+    # after a while, said, and the debugger ended if asked; its log tab
+    # shows what went each way. (wait: the pause's own time is what is tested.)
+    F = fake_setup(t)
+    got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;key:F5;key:F6;wait:900;command:Show the debugger's log;docdump:0;key:Return;debugwait:idle;debugdump" % F,
+               env={"BLIT_FAKE_DAP_HANG": "1", "BLIT_DEBUG_PAUSE_WAIT_MS": "500"})
+    check(t, "said when the pause has not come", "said" if "has not paused after 1 s" in got else got, "said")
+    check(t, "the log tab, its cursor on the last message: the pause's answer", got.split(" ;; ")[2], "> |\u2190 pause {}")
+    check(t, "chosen: the debugger ended", got.split(" ;; ")[-1].split(";")[0], "idle")
+    # Not asked about when the pause comes.
+    got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;key:F6;wait:900;debugdump" % F, env={"BLIT_DEBUG_PAUSE_WAIT_MS": "500"})
+    check(t, "a pause that comes: nothing said", "said" if "has not paused" in got else "quiet", "quiet")
+
+
 def test_fake_stopping_and_starting(t):
     F = fake_setup(t)
     # Stopping lets go of a process attached to (it goes on), and ends one launched.
@@ -1304,3 +1320,106 @@ def test_fake_array_as_picture(t):
     t.check("asked in the frame chosen, as one expression", bool(save) and '"frameId":' in save[-1] and "(img))" in save[-1], True)
     got = fake(t, start + "vim:3G0;command:Show the array at the cursor as a picture;messagewait:nope: NameError: name 'nope' is not defined", F + "/py/one.py", env=env)
     t.check("a name it does not have: Python's last line, said", "messagewait:" in got, False)
+
+
+def test_fake_gpu_waves_view(t):
+    # "Show the GPU's waves": rocgdb's waves (twelve: three work-groups of
+    # four; stopped in one of four that went on to line 12; four of another
+    # dispatch's kernel) grouped by dispatch and kernel, then place, with
+    # counts, the stopped wave and its groups first; Enter on a wave makes it
+    # the current thread; / keeps the waves of the work-groups typed.
+    F = fake_setup(t)
+    prog = F + "/prog"
+    waves = {"BLIT_FAKE_DAP_WAVES": "12"}
+    got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;debugwait:answers;command:Show the GPU's waves;debugwait:answers;resultsdump" % prog, prog, env=waves)
+    check(t, "grouped, counted, the stopped one first and the cursor on it", got.split(" ;; ")[-1],
+          "GPU waves: 12 GPU waves in 2 dispatches · stopped: wave (1,0,0)/2 at vadd.hip:12 (thread 10)|Lanes of (1,0,0)/2: ████████ ████████ ████████ ████████  lane 0 of 32 · Enter on a lane: that lane||Dispatch 1:1:1 · vadd · 8 waves|  vadd.hip:12 · 4 waves|"
+          ">  ▶ (1,0,0)/2         thread 10|    (1,0,0)/0         thread 8|    (1,0,0)/1         thread 9|    (1,0,0)/3         thread 11|"
+          "  vadd.hip:9 · 4 waves|    (0,0,0)/0         thread 4|    (0,0,0)/1         thread 5|    (0,0,0)/2         thread 6|    (0,0,0)/3         thread 7||"
+          "Dispatch 1:1:2 · scale · 4 waves|  scale.hip:3 · 4 waves|    (2,0,0)/0         thread 12|    (2,0,0)/1         thread 13|    (2,0,0)/2         thread 14|    (2,0,0)/3         thread 15")
+    got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;debugwait:answers;command:Show the GPU's waves;debugwait:answers;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;debugwait:stopped;debugwait:answers;debugdump" % prog, prog, env=waves)
+    check(t, "Enter on a wave: the current thread", got.split(" ;; ")[-1].split("; stack")[0], "stopped (breakpoint); threads: 15, #4 shown (12 GPU waves; shown: GPU wave (0,0,0)/0)")  # (five down from the stopped wave: the first at line 9)
+    got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;debugwait:answers;command:Show the GPU's waves;debugwait:answers;key:/;text:(2,;key:Return;resultsdump" % prog, prog, env=waves)
+    check(t, "/: only the work-groups with what is typed", got.split(" ;; ")[-1],
+          'GPU waves: >12 GPU waves in 2 dispatches · stopped: wave (1,0,0)/2 at vadd.hip:12 (thread 10)|Lanes of (1,0,0)/2: ████████ ████████ ████████ ████████  lane 0 of 32 · Enter on a lane: that lane|only the waves with "(2," in their work-group||'
+          "Dispatch 1:1:2 · scale · 4 waves|  scale.hip:3 · 4 waves|    (2,0,0)/0         thread 12|    (2,0,0)/1         thread 13|    (2,0,0)/2         thread 14|    (2,0,0)/3         thread 15")
+
+
+def test_fake_gpu_core(t):
+    # A GPU core file (rocgdb's gcore of a faulting kernel, as on an
+    # MI300X): opened as any core is, its waves are there to look at.
+    F = fake_setup(t)
+    prog = F + "/prog"
+    t.write("fake/prog.core", "core")
+    got = fake(t, "debugcore:%s:%s;debugwait:stopped;debugwait:answers;command:Show the GPU's waves;debugwait:answers;resultsdump" % (prog, t.path("fake/prog.core")), prog, env={"BLIT_FAKE_DAP_WAVES": "12"})
+    check(t, "the core's waves, the stopped one first", got.split(" ;; ")[-1].split("|")[0], "GPU waves: 12 GPU waves in 2 dispatches \u00b7 stopped: wave (1,0,0)/2 at vadd.hip:12 (thread 10)")
+
+
+def test_fake_gpu_lanes_registers_dispatches(t):
+    # The current wave's lanes under the waves' heading (exec lit, the
+    # current lane in the accent), Enter on one makes it the current lane;
+    # a wave of the last work-group, its lanes 8 on inactive. Its vector
+    # registers, lanes as columns, in hex and as floats. The dispatches,
+    # agents and queues; Enter on a dispatch: its waves alone.
+    F = fake_setup(t)
+    prog = F + "/prog"
+    waves = {"BLIT_FAKE_DAP_WAVES": "12"}
+    start = "debug:program=%s;key:F5;debugwait:stopped;debugwait:answers;" % prog
+    full = "Lanes of (1,0,0)/2: ████████ ████████ ████████ ████████  lane %d of 32 · Enter on a lane: that lane"
+    got = fake(t, start + "command:Show the GPU's waves;debugwait:answers;resultsdump", prog, env=waves)
+    check(t, "the stopped wave's lanes, all active", got.split(" ;; ")[-1].split("|")[1], full % 0)
+    got = fake(t, start + "command:Show the GPU's waves;debugwait:answers;key:Up;key:Up;key:Up;key:Up;key:Home;" + ";".join(["key:Right"] * 25) + ";key:Return;debugwait:answers;command:Show the GPU's waves;debugwait:answers;resultsdump", prog, env=waves)
+    check(t, "Enter on lane 5: the current lane (its source in front, as a wave's)", got.split(" ;; ")[-1].split("|")[1], full % 5)
+    got = fake(t, start + "command:Show the GPU's waves;debugwait:answers;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;debugwait:answers;command:Show the GPU's waves;debugwait:answers;resultsdump", prog, env=waves)
+    check(t, "a wave of the last work-group: lanes 8 on inactive", got.split(" ;; ")[-1].split("|")[1],
+          "Lanes of (2,0,0)/3: ████████ ········ ········ ········  lane 0 of 32 · Enter on a lane: that lane")
+    # Memory in a GPU address space (rocgdb's local#, private_lane#): read
+    # through its command line, what it cannot read ??; written, refused.
+    got = fake(t, start + "command:Show memory at\u2026;text:local#0xff80;key:Return;debugwait:answers;frame;tabsdump;docdump:0;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;docdump:0;command:Write to memory at the cursor\u2026", prog, env=waves)
+    check(t, "local memory: its tab, its bytes, then ?? past its end; no writing", " ;; ".join(got.split(" ;; ")[-5:]),
+          "Memory (local) ;; > 0x0000ff80  |80 81 82 83 84 85 86 87  88 89 8a 8b 8c 8d 8e 8f  ................ ;; Memory (local) ;; "
+          "> 0x00010000  |?? ?? ?? ?? ?? ?? ?? ??  ?? ?? ?? ?? ?? ?? ?? ??                   ;; blit: Writing in local memory is through the debug console (set var)")
+    got = fake(t, start + "frame;statusdump", prog, env=waves)
+    check(t, "the status bar's GPU focus: the wave stopped in, its lane", (re.search(r"wave \S+ lane \d+", got) or re.search("$", got)).group(0), "wave (1,0,0)/2 lane 0")
+    got = fake(t, start + "command:Show the GPU's waves;debugwait:answers;key:Up;key:Up;key:Up;key:Up;key:Home;" + ";".join(["key:Right"] * 25) + ";key:Return;debugwait:answers;frame;statusdump", prog, env=waves)
+    check(t, "and the lane chosen", (re.search(r"wave \S+ lane \d+", got) or re.search("$", got)).group(0), "wave (1,0,0)/2 lane 5")
+    got = fake(t, start + "command:Show the GPU's waves;debugwait:answers;resultsdump", prog, env=dict(waves, BLIT_FAKE_DAP_WAVE64="1"))
+    check(t, "a wave64's (an MI300X's): $exec all ones is every lane on, not none", got.split(" ;; ")[-1].split("|")[1],
+          "Lanes of (1,0,0)/2: " + " ".join(["\u2588" * 8] * 8) + "  lane 0 of 64 \u00b7 Enter on a lane: that lane")
+    got = fake(t, start + "command:Show the GPU's vector registers;debugwait:answers;debugwait:answers;resultsdump;key:f;resultsdump", prog, env=waves)
+    rows = [r.rstrip() for r in got.split(" ;; ")[-2].split("|")]
+    t.check("vector registers: lanes as columns, exec over them", [r[:31] for r in rows],
+            ["GPU vector registers: >Vector r", "lane  0        1        2      ", "exec  █        █        █      ", "v0    00000000 00000001 0000000", "v1    000000c8 000000c8 000000c", "v2    3f800000 3f800000 3f80000"])
+    t.check("and as floats", got.split(" ;; ")[-1].split("|")[5][:40], "v2    1          1          1          1")
+    got = fake(t, start + "command:Show the GPU's dispatches;debugwait:answers;resultsdump;key:Down;key:Down;key:Return;debugwait:answers;resultsdump", prog, env=waves)
+    shown = got.split(" ;; ")[-2]
+    t.check("the dispatches, agents and queues as rocgdb lists them", [shown.startswith("GPU dispatches: Dispatches (Enter on one: its waves)|"), "* 1    AMDGPU Dispatch 1:1:1 (PKID 3) [256,1,1]" in shown,
+            "|  2    AMDGPU Dispatch 1:1:2 (PKID 4)" in shown, "||Agents|" in shown, "AMD Radeon RX 7900 XT" in shown, "||Queues|" in shown], [True] * 6)
+    check(t, "Enter on a dispatch: its waves alone", got.split(" ;; ")[-1].split("||")[0],
+          "GPU waves: >12 GPU waves in 2 dispatches · stopped: wave (1,0,0)/2 at vadd.hip:12 (thread 10)|Lanes of (1,0,0)/2: ████████ ████████ ████████ ████████  lane 0 of 32 · Enter on a lane: that lane|only dispatch 1:1:2's waves (/ and nothing: all)")
+
+
+def test_fake_each_mpi_rank(t):
+    # "Debug each MPI rank": the processes an MPI launcher started (their
+    # environment names their rank), of the program most of them run, a
+    # session attached to each, named for its rank. (Linux's /proc.)
+    if t.mac:
+        return t.skip("MPI ranks are looked for in Linux's /proc")
+    F = fake_setup(t)
+    ranker = F + "/ranker"
+    shutil.copy(shutil.which("sleep"), ranker)
+    procs = []
+    try:
+        for r, var in ((1, "OMPI_COMM_WORLD_RANK"), (0, "OMPI_COMM_WORLD_RANK"), (2, "PMIX_RANK")):
+            procs.append(subprocess.Popen([ranker, "60"], env=dict(os.environ, **{var: str(r)})))
+        procs.append(subprocess.Popen(["sleep", "60"], env=dict(os.environ, OMPI_COMM_WORLD_RANK="3")))  # (another program: left out)
+        got = fake(t, "command:Debug each MPI rank;debugwait:stopped;wait:2000;debugdump")  # (the others may stop after the one shown)
+        sessions = got.split(" ;; ")[-1].split(";")[0].removeprefix("sessions: ").replace("*", "").split(", ")
+        t.check("a session for each rank (the one shown the last to stop)", sorted(sessions), ["rank 0 stopped", "rank 1 stopped", "rank 2 stopped"])
+        pids = sorted(int(json.loads(l.split(" ", 1)[1])["pid"]) for l in logged(t, "attach "))
+        t.check("attached to the three ranks' processes, the program's", pids, sorted(p.pid for p in procs[:3]))
+        prog = {json.loads(l.split(" ", 1)[1]).get("program", "").rsplit("/", 1)[-1] for l in logged(t, "attach ")}
+        t.check("with their program", prog, {"ranker"})
+    finally:
+        for p in procs:
+            p.kill()

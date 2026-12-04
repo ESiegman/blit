@@ -1,0 +1,2 @@
+  Id State Target Id                  Architecture Device Name            Cores Threads Location 
+* 1  A     AMDGPU Agent (GPUID 21947) gfx942       AMD Instinct MI300X VF 1216  9728    0000:83:00.0 

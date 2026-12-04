@@ -102,6 +102,7 @@ public:
         virtual void firmware_ended(u64 doc) = 0;
         virtual void run_failed(u64) {}  // (the Run button's run failed, not stopped: its output to its first problem)
         virtual void sim_ended(u64 doc, const std::string& dir, const std::string& cmd, i64 started_at) = 0;
+        virtual void gpu_run_ended(u64 doc, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at) = 0;  // (a GPU program's: its kernel log, its resource remarks, its rocr-debug-agent dump)
         // A task's run that went well: benchmark results it wrote (to a file
         // its command names, else as its output) kept beside the project.
         virtual void bench_ended(u64 doc, const std::string& dir, const std::string& cmd, const std::string& name, i64 started_at) = 0;
@@ -199,6 +200,7 @@ public:
     std::string build_progress_dump(int window_w);
     std::string build_wait_left() const;
     bool build_busy() const;
+    bool build_live() const;  // (a run of any task still going)
 
 private:
     struct State;

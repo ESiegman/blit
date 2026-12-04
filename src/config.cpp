@@ -540,6 +540,11 @@ struct Parser {
             return;
         }
         if (key == "hdl.filelist") return text(key, v, &c.hdl_filelist);
+        if (key == "gpu.arch") return text(key, v, &c.gpu_arch);
+        if (key == "gpu.status") {
+            if (!as_bool(v, &c.gpu_status)) warn("gpu.status should be true or false");
+            return;
+        }
         if (key == "wave.source_values") {
             if (!as_bool(v, &c.wave_source_values)) warn(std::string(key) + " should be true or false");
             return;
@@ -1006,6 +1011,8 @@ const Getter kGetters[] = {
     BLIT_GET("docs.packs", str(c.docs_packs)),
     BLIT_GET("python.plots", flag(c.python_plots)),
     BLIT_GET("hdl.filelist", str(c.hdl_filelist)),
+    BLIT_GET("gpu.arch", str(c.gpu_arch)),
+    BLIT_GET("gpu.status", flag(c.gpu_status)),
     BLIT_GET("panel.open", flag(c.panel_open)),
     BLIT_GET("panel.width", num(c.panel_width)),
     BLIT_GET("panel.reveal", flag(c.panel_reveal)),

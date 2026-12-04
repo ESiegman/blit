@@ -1,0 +1,58 @@
+[
+    {
+        "gpu": 0,
+        "process_list": [
+            {
+                "process_info": {
+                    "name": "/home/u/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/bin/python3.12",
+                    "pid": 1783,
+                    "memory_usage": {
+                        "gtt_mem": {
+                            "value": 8232000,
+                            "unit": "B"
+                        },
+                        "cpu_mem": {
+                            "value": 0,
+                            "unit": "B"
+                        },
+                        "vram_mem": {
+                            "value": 152076000,
+                            "unit": "B"
+                        }
+                    },
+                    "mem_usage": {
+                        "value": 236343296,
+                        "unit": "B"
+                    },
+                    "usage": {
+                        "gfx": {
+                            "value": 0,
+                            "unit": "ns"
+                        },
+                        "enc": {
+                            "value": 0,
+                            "unit": "ns"
+                        }
+                    },
+                    "sdma_usage": {
+                        "value": 0,
+                        "unit": "us"
+                    },
+                    "cu_occupancy": 0,
+                    "evicted_time": {
+                        "value": 16,
+                        "unit": "ms"
+                    }
+                }
+            }
+        ]
+    },
+    {
+        "gpu": 1,
+        "process_list": [
+            {
+                "process_info": "No running processes detected"
+            }
+        ]
+    }
+]

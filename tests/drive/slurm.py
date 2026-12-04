@@ -34,6 +34,8 @@ SCONTROL = """#!/bin/sh
 cat "$BLIT_FAKE_SLURM/show-$3.txt" 2>/dev/null || { echo "slurm_load_jobs error: Invalid job id specified" >&2; exit 1; }
 """
 SCANCEL = """#!/bin/sh
+# (--signal=QUIT: rocr-debug-agent's waves to the job's log, from dump.txt and dump-to.)
+case "$1" in --signal=*) echo "$1 $2" >> "$BLIT_FAKE_SLURM/signalled"; [ -f "$BLIT_FAKE_SLURM/dump-to" ] && cat "$BLIT_FAKE_SLURM/dump.txt" >> "$(cat "$BLIT_FAKE_SLURM/dump-to")"; exit 0;; esac
 echo "$1" >> "$BLIT_FAKE_SLURM/cancelled"
 echo '{"jobs": []}' > "$BLIT_FAKE_SLURM/queue.json"
 f="$BLIT_FAKE_SLURM/show-$1.txt"
@@ -164,3 +166,22 @@ def test_late_directives_and_failures(t):
             ["blit: Not submitted: sbatch: error: Batch job submission failed: Invalid account or account/partition combination specified", "no jobs ;; no word"])
     got = steps(t, t.path("proj/job.sh"), ["vim:Gox<Esc>;command:Submit the file as a Slurm job"])
     t.check("changes not saved: said", got[-1:], ["blit: job.sh has changes not saved: sbatch reads the file"])
+
+
+def test_a_hung_jobs_gpu_waves(t):
+    # "Dump a batch job's GPU waves": the running job's steps sent SIGQUIT
+    # (asked first), and the waves rocr-debug-agent wrote to its log opened.
+    setup(t)
+    log = t.path("proj/slurm-48211.out")
+    t.write("proj/slurm-48211.out", "epoch 1\n")
+    t.write("proj/k_fault.hip", "".join("line %d\n" % i for i in range(1, 30)))
+    t.write("slurm/dump.txt", open(os.path.join(t.here, "gpu", "rocgdb", "debug-agent-dump.txt")).read().replace("/tmp/blit-m20/", t.path("proj") + "/"))
+    t.write("slurm/dump-to", log)
+    t.write("slurm/show-48211.txt", show("48211", "RUNNING", log))
+    queue(t, [{"job_id": 48211, "name": "train", "job_state": ["RUNNING"], "array_job_id": {"set": False, "number": 0}, "array_task_id": {"set": False, "number": 0}}])
+    got = steps(t, t.path("proj/job.sh"), [
+        "command:Submit the file as a Slurm job;jobswait: R;command:Dump a batch job's GPU waves;asked;problemswait:MEMORY_VIOLATION;frame;tabsdump;problemsdump",
+    ])
+    t.check("asked first", [l for l in got if l.startswith("Send job")], ["Send job 48211's steps SIGQUIT?"])
+    t.check("scancel --signal=QUIT, the job's steps", open(t.path("slurm/signalled")).read().strip(), "--signal=QUIT 48211")
+    t.check("its log opened as a GPU dump, its places problems", got[-1].split(" | ")[-3:], ["GPU dump: slurm-48211.out 1", "file @/proj/k_fault.hip", ">E 11 MEMORY_VIOLATION in bad(float*, int): 2 waves"])

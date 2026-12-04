@@ -311,6 +311,7 @@ std::string App::debug_target() const { return debugui_->dbg.debug_target(); }
 // ---------------------------------------------------------------- the debugger's own (debugger.hpp)
 
 bool App::debug_running() const { return debugui_->dbg.debug_running(); }
+std::string App::debug_gpu_focus() const { return debugui_->dbg.debug_gpu_focus(); }
 void App::debug_toggle_break(i64 line) { debugui_->dbg.debug_toggle_break(line); }
 void App::debug_edit_break() { debugui_->dbg.debug_edit_break(); }
 void App::debug_send_breaks(const std::string& path) { debugui_->dbg.debug_send_breaks(path); }
@@ -375,6 +376,7 @@ std::string App::debug_disasm_dump() { return debugui_->dbg.debug_disasm_dump();
 void App::debug_restart() { debugui_->dbg.debug_restart(); }
 std::string App::debug_in_terminal(const std::string& arguments) { return debugui_->dbg.debug_in_terminal(arguments); }
 void App::debug_attach_pick() { debugui_->dbg.debug_attach_pick(); }
+void App::debug_ranks() { debugui_->dbg.debug_ranks(); }
 void App::debug_attach(i64 pid) { debugui_->dbg.debug_attach(pid); }
 void App::debug_core_pick() { debugui_->dbg.debug_core_pick(); }
 void App::debug_core(const std::string& program, const std::string& core) { debugui_->dbg.debug_core(program, core); }
@@ -387,6 +389,12 @@ void App::debug_run_to_cursor() { debugui_->dbg.debug_run_to_cursor(); }
 void App::debug_jump_to_cursor() { debugui_->dbg.debug_jump_to_cursor(); }
 bool App::debug_disasm_front() const { return debugui_->dbg.debug_disasm_front(); }
 void App::debug_disasm_open() { debugui_->dbg.debug_disasm_open(); }
+void App::debug_log_open() { debugui_->dbg.debug_log_open(); }
+void App::debug_waves_open() { debugui_->dbg.debug_waves_open(); }
+void App::debug_vregs_open() { debugui_->dbg.debug_vregs_open(); }
+void App::debug_disp_open() { debugui_->dbg.debug_disp_open(); }
+bool App::debug_waves_key(const SDL_KeyboardEvent& k) { return debugui_->dbg.debug_waves_key(k); }
+void App::debug_toggle_hip_errors() { debugui_->dbg.debug_toggle_hip_errors(); }
 void App::debug_disasm_ask(bool from_ip) { debugui_->dbg.debug_disasm_ask(from_ip); }
 void App::debug_send_instructions() { debugui_->dbg.debug_send_instructions(); }
 void App::debug_memory_pick() { debugui_->dbg.debug_memory_pick(); }

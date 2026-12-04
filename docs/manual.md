@@ -2992,7 +2992,11 @@ it with `scancel`, after asking. An array's tasks are one row,
 `48211_%a`, counted by state (`2 R 8 PD`). An `#SBATCH` line after the
 script's first command, which sbatch takes no notice of, is said when the
 file is submitted. Slurm 21 and later are read (their JSON changed in 23;
-both forms are).
+both forms are). For a GPU job whose kernel hangs, *Dump a batch job's GPU
+waves* sends its steps SIGQUIT (`scancel --signal=QUIT`, after asking):
+a program run with ROCm's rocr-debug-agent (`HSA_TOOLS_LIB` in the
+script) writes every wave to its log, which then opens as a *GPU dump*,
+its places problems; one without the agent ends.
 
 What it needs:
 
@@ -3597,6 +3601,12 @@ it, Delete takes it away), and what the program printed.
   while another is shown comes to the front, and one that ends gives its
   place to another. Each has its own threads, stack, variables, output,
   writes watched and breakpoints at instructions.
+  *Debug each MPI rank* attaches a session to each rank of a running MPI
+  job, named for its rank (`rank 0`, `rank 1`…): the processes whose
+  environment names their rank (Open MPI's `OMPI_COMM_WORLD_RANK`, PMIx's,
+  MPICH's `PMI_RANK`, Slurm's `SLURM_PROCID`), launchers and shells left
+  out, of the Run button's program (else the one most of them run), on
+  the project's machine; a HIP program's with rocgdb. On Linux.
 - **Completing what is evaluated.** Tab in the Evaluate box completes
   what is typed as the debugger would: one answer goes in, several that
   share more than is typed that much, else a list of them to choose from.
@@ -3677,7 +3687,12 @@ and number ("GPU wave (0,0,0)/0"), are one row under the program's own
 threads, *GPU waves* and how many (there may be thousands): Right or Enter
 lists them below the variables (Left shuts the list), and the wave that
 stopped, and the one whose stack is shown, are under that row all the
-same. A program on another machine (`ssh://host/...`) is
+same. While it is stopped in a wave, the status bar says which, and its
+lane: `wave (3,0,0)/1 lane 5`. *Show memory at…* reads a GPU address
+space too, written as rocgdb writes one (`local#0x10` for the work-group's
+LDS, `private_lane#0x0` for the lane's scratch, `private_wave#`), at the
+current wave and lane; a pointer rocgdb prints in one opens there. A
+program on another machine (`ssh://host/...`) is
 debugged there, with that machine's debugger, its source opened from
 there; F5 waits for nothing there: the Debug tab says *Starting on host…*,
 and F5 again (or Shift+F5) calls it off. Stopping never waits for the
@@ -4099,6 +4114,13 @@ blit.build.matcher("uvm", {
 })
 ```
 
+**Porting CUDA.** A task that runs `hipify-clang --print-stats` has its
+statistics in a *HIPIFY statistics* tab when it ends (the one tab, filled
+again by the next such run): references converted and not, for each file
+and all of them, then by API, by kind and by name, those not converted
+first. What hipify-clang could not convert it says as clang's warnings,
+which are problems at their places as any compiler's are.
+
 ### Problems from a file
 
 **Read the problems from this file…** (in the command search) reads a
@@ -4312,6 +4334,23 @@ button runs, Debug, Profile and the tests. One kind is a capture preset,
 Run button, with Xcode's `gpucapture` (`gpucapture start -p PID -o
 FILE`), into `.blit/captures/NAME-DATE-TIME.gputrace`, and says where.
 The program must be using a Metal device; on a Mac only.
+
+The other, `"capture": "rocm"`, is for a HIP program on an AMD GPU: the
+Run button runs it with ROCm's rocr-debug-agent (`HSA_TOOLS_LIB` names
+`librocm-debug-agent.so.2`, looked for under `$ROCM_PATH/lib` (the
+environment's own `ROCM_PATH`, if it sets one),
+`/opt/rocm*/lib` and `/opt/rocm/core-*/lib` on the machine it runs on,
+after any tools already named), which writes every wave of a GPU fault to
+`.blit/gpu-dumps/NAME.txt`. When the run fails, that dump opens as a *GPU
+dump* tab, as *Open a GPU dump…* would: the waves grouped by kernel,
+reason and place, each group a problem at its line (F8). For a kernel
+that hangs instead, *Dump the GPU's waves* (Command search) sends the
+running program SIGQUIT, on which the agent writes every wave there, and
+opens that dump the same way (on Linux, where the agent is). Debug runs
+without it, since rocgdb does the agent's work there. A configuration
+whose own `env` runs the agent (`HSA_TOOLS_LIB`, and
+`ROCM_DEBUG_AGENT_OPTIONS` with `--output=FILE`) has its dump opened the
+same way.
 
 ### Another editor's tasks and launch configurations
 
@@ -6637,6 +6676,22 @@ window is, and not at all otherwise. `K` on a process's line ends it
 (SIGTERM), `9K` kills it (SIGKILL), each asked first with the process
 named; on a host, through `kill` there.
 
+Where the machine has AMD GPUs, a **GPUs** section comes after the disk:
+each GPU's busy (and the last ten minutes of it as a strip), memory busy,
+VRAM used of all, power, temperature and clock, from `amd-smi metric
+--json`, then the processes on the GPUs (pid, GPU, VRAM, CU occupancy,
+command) from `amd-smi process --json`, looked at every other second;
+`K` ends one of those as it does any process, for the forgotten kernel
+holding the GPU. Where amd-smi is not there, the driver's own files say
+the busy and VRAM. A machine with neither (a Mac) has no such section.
+
+"Show the GPU machine's report" looks at the project's machine once, for
+telling a changed machine from a regression: ROCm's version (`$ROCM_PATH/.info/version`),
+the GPU agents rocminfo names (`gfx942 × 8`), amd-smi's version, then
+`amd-smi static` (devices, partitions, driver and firmware), its bad
+pages, its ECC counts, and the driver's last lines in the kernel's log,
+in a tab of its own.
+
 ### Comparing files
 
 "Compare with another file…" compares the file in front with one chosen
@@ -7251,7 +7306,7 @@ src/appsession.cpp sessions: each project folder's tabs, splits, cursors and sid
 src/remote.*       another machine's files over ssh: the connection, starting blit's agent there, its calls
 src/remotetable.*  a CSV too large to fetch, read as a table by the agent there (kTable), its rows fetched as they are shown
 src/sample.*       one look at a machine: CPUs, memory, swap, load, the busiest processes (built into the agent too: kSample)
-src/slurm.*        a batch scheduler's four calls (submit, list, cancel, show), Slurm's: sbatch, squeue --json, scancel, scontrol
+src/slurm.*        a batch scheduler's calls (submit, list, cancel, signal, show), Slurm's: sbatch, squeue --json, scancel, scontrol
 src/appslurm.cpp   batch jobs submitted from blit, watched while they are in the queue, the Build tab's Jobs section and the status bar's word
 src/appremote.cpp  files from another machine in the editor: read on a thread, the tab there at once
 src/profile.*      profiles: recording with perf or xctrace (here or on another machine), reading what they record

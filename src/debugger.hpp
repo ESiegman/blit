@@ -131,6 +131,7 @@ public:
     Debugger& operator=(const Debugger&) = delete;
 
     bool debug_running() const;
+    std::string debug_gpu_focus() const;  // ("wave (3,0,0)/1 lane 5" while stopped in a GPU wave; "" otherwise)
     void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
     void debug_edit_break();
     void debug_send_breaks(const std::string& path);
@@ -213,7 +214,8 @@ public:
     void debug_restart();  // the session ended and started again as it was (built again first, as F5 builds)
     std::string debug_in_terminal(const std::string& arguments);  // (the debugger's runInTerminal: a terminal tab running it; what blit answers)
     void debug_attach_pick();
-    void debug_attach(i64 pid);
+    void debug_attach(i64 pid, const std::string& program = {}, const std::string& name = {});
+    void debug_ranks();  // "Debug each MPI rank": a session attached to each rank of the run
     void debug_core_pick();
     void debug_core(const std::string& program, const std::string& core);
     void debug_send_functions();
@@ -225,11 +227,22 @@ public:
     void debug_jump_to_cursor();
     bool debug_disasm_front() const;
     void debug_disasm_open();
+    void debug_log_open();
+    void debug_log_fill();
+    void debug_waves_open();   // "Show the GPU's waves"
+    void debug_waves_fill();
+    bool debug_waves_key(const SDL_KeyboardEvent& k);  // Enter on a wave: it is the current thread; / filters
+    void debug_lanes_ask();
+    void debug_vregs_open();  // "Show the GPU's vector registers"
+    void debug_vregs_fill();
+    void debug_disp_open();   // "Show the GPU's dispatches"
+    void debug_pause_overdue();
+    void debug_toggle_hip_errors();
     void debug_disasm_ask(bool from_ip = false);
     void debug_send_instructions();
     void debug_memory_pick();
-    void debug_memory_at(const std::string& expr, const std::string& name);
-    void debug_memory_open(u64 addr, const std::string& name);
+    void debug_memory_at(const std::string& expr, const std::string& name, const std::string& space = {});
+    void debug_memory_open(u64 addr, const std::string& name, const std::string& space = {});
     void debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 byte);
     void debug_memory_page(int by);
     void debug_memory_ask(i64 line, i32 byte);
@@ -307,6 +320,7 @@ private:
     Host& host_;
     u64& gen_;
     std::shared_ptr<State> s_;
+    bool catch_hip_ = true;  // rocgdb's `catch hiperr` set in each session ("Stop when a HIP call fails")
 };
 
 }  // namespace blit

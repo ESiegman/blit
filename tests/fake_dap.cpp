@@ -196,13 +196,70 @@ std::string completions(std::string_view text, i64 column) {
 }
 
 // The threads, and what rocgdb's `info threads` says of them: wave n is
-// the (n % 4)th of work-group (n / 4, 0, 0).
+// the (n % 4)th of work-group (n / 4, 0, 0), all at vadd.hip:9 but the
+// last eight (vadd.hip:12, and another dispatch's scale.hip:3).
 std::string threads() {
     if (!waves) return R"({"threads":[{"id":1,"name":"main"}]})";
     std::string out = "{\"threads\":[";
     for (long id = 1; id <= kOwnThreads; ++id) out += std::string(id > 1 ? "," : "") + "{\"id\":" + std::to_string(id) + ",\"name\":\"vadd\"}";
     for (long n = 0; n < waves; ++n) out += ",{\"id\":" + std::to_string(kOwnThreads + 1 + n) + "}";
     return out + "]}";
+}
+
+long shown_thread = 0, lane = 0;
+bool wave64 = false;  // (BLIT_FAKE_DAP_WAVE64: an MI300X's, whose $exec all on is all 64 bits)
+
+// What rocgdb prints for a command about the GPU ("-": not one of those).
+std::string gpu_command(const std::string& e) {
+    const long n = shown_thread - kOwnThreads - 1;
+    const bool partial = n >= 0 && n / 4 == (waves - 1) / 4;
+    const unsigned long long exec = partial ? 0xff : wave64 ? ~0ull : 0xffffffffull;
+    char b[256];
+    if (e == "p/x $exec") return std::snprintf(b, sizeof b, "$1 = 0x%llx", exec), b;
+    if (e == "p $_lane_count") return wave64 ? "$2 = 64" : "$2 = 32";
+    if (e == "p $_lane") return "$3 = " + std::to_string(lane);
+    if (e.starts_with("lane ")) {
+        lane = std::atol(e.c_str() + 5);
+        return std::snprintf(b, sizeof b, "[Switching to thread %ld, lane %ld]", shown_thread, lane), b;
+    }
+    // (x/Nxb in an address space: 64 KiB of local memory, each byte its
+    // address's low byte; private_lane's the lane's number. Past the end,
+    // gdb's "Cannot access memory".)
+    if (e.starts_with("x/") && e.find('#') != std::string::npos) {
+        const long count = std::atol(e.c_str() + 2);
+        const size_t sp = e.find(' '), hash = e.find('#');
+        const std::string space = e.substr(sp + 1, hash - sp - 1);
+        const unsigned long long addr = std::strtoull(e.c_str() + hash + 1, nullptr, 16);
+        std::string out;
+        for (long i = 0; i < count; i += 8) {
+            if (addr + i >= 0x10000) {
+                std::snprintf(b, sizeof b, "Cannot access memory at address %s#0x%llx\n", space.c_str(), addr + i);
+                return out + b;
+            }
+            std::snprintf(b, sizeof b, "%s#0x%llx:", space.c_str(), addr + i);
+            out += b;
+            for (long j = 0; j < 8; ++j) {
+                std::snprintf(b, sizeof b, "\t0x%02llx", space == "private_lane" ? static_cast<unsigned long long>(lane) : (addr + i + j) & 0xff);
+                out += b;
+            }
+            out += "\n";
+        }
+        return out;
+    }
+    if (e == "info registers vector") {
+        std::string out = "v0             {";
+        for (int l = 0; l < 32; ++l) {
+            std::snprintf(b, sizeof b, "%s0x%x", l ? ", " : "", l);
+            out += b;
+        }
+        return out + "}\nv1             {0xc8 <repeats 32 times>}\nv2             {0x3f800000 <repeats 16 times>, 0x40000000 <repeats 16 times>}\n";
+    }
+    if (e == "info dispatches")
+        return "  Id   Target Id                      Grid      Workgroup Fence   Kernel Function \n* 1    AMDGPU Dispatch 1:1:1 (PKID 3) [256,1,1] [64,1,1]  B|As|Rs vadd(float*, float const*, int) \n"
+               "  2    AMDGPU Dispatch 1:1:2 (PKID 4) [64,1,1] [64,1,1]  B|As|Rs scale(float*, int) \n";
+    if (e == "info agents") return "  Id State Target Id                  Architecture Device Name           Cores Threads Location \n* 1  A     AMDGPU Agent (GPUID 21292) gfx1100      AMD Radeon RX 7900 XT 168   2688    0000:03:00.0 \n";
+    if (e == "info queues") return "  Id   Target Id                Type         Read   Write  Size     Address            \n* 1    AMDGPU Queue 1:1 (QID 1) HSA          3      6      1048576  0x00007fffe4400000 \n";
+    return "-";
 }
 
 std::string info_threads() {
@@ -214,7 +271,10 @@ std::string info_threads() {
     }
     for (long n = 0; n < waves; ++n) {
         const long id = kOwnThreads + 1 + n;
-        std::snprintf(line, sizeof line, "%c %-4ld AMDGPU Wave 1:1:1:%ld (%ld,0,0)/%ld \"vadd\" vadd (a=0x7ffff5000000, n=1024) at vadd.hip:9\n", id == stop_thread ? '*' : ' ', id, n + 1, n / 4, n % 4);
+        // (The last eight elsewhere: four diverged to line 12, four of another dispatch's kernel.)
+        const bool other = n >= waves - 4, diverged = !other && n >= waves - 8;
+        std::snprintf(line, sizeof line, "%c %-4ld AMDGPU Wave 1:1:%d:%ld (%ld,0,0)/%ld \"%s\" %s (a=0x7ffff5000000, n=1024) at %s\n", id == stop_thread ? '*' : ' ', id, other ? 2 : 1, n + 1, n / 4, n % 4,
+                      other ? "scale" : "vadd", other ? "scale" : "vadd", other ? "scale.hip:3" : diverged ? "vadd.hip:12" : "vadd.hip:9");
         out += line;
     }
     return out;
@@ -290,6 +350,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "blit-debugger: gdb (rocgdb)\n");
         std::fflush(stderr);
     }
+    if (const char* w = std::getenv("BLIT_FAKE_DAP_WAVE64"); w && *w) wave64 = true;
     if (const char* g = std::getenv("BLIT_FAKE_DAP_GDB"); g && *g) gdb = true, std::fprintf(stderr, "blit-debugger: gdb\n");
     const bool defaults = !std::getenv("BLIT_FAKE_DAP_NODEFAULTS");
     std::string body;
@@ -407,6 +468,7 @@ int main(int argc, char** argv) {
         } else if (command == "threads") {
             respond(v, true, threads());
         } else if (command == "stackTrace") {
+            if (a["threadId"].integer() != shown_thread) shown_thread = a["threadId"].integer(), lane = 0;  // (gdb's selected thread, as its DAP selects it)
             std::string f = a["threadId"].integer() > kOwnThreads ? R"({"stackFrames":[{"id":1,"name":"vadd","line":1,"column":1)" : R"({"stackFrames":[{"id":1,"name":"main","line":1,"column":1)";
             if (!program.empty()) {
                 f += ",\"source\":{\"path\":";
@@ -426,6 +488,12 @@ int main(int argc, char** argv) {
                 respond(v, true, R"({"variables":[{"name":"df","value":"DataFrame","variablesReference":0},{"name":"total","value":"1","variablesReference":0}]})");
         } else if (command == "evaluate" && a["expression"].str().starts_with("fail")) {
             respond(v, false, R"({"error":{"id":2,"format":"can't evaluate expressions when the process is running."}})");
+        } else if (command == "evaluate" && waves && gpu_command(std::string(a["expression"].str())) != "-") {
+            // rocgdb's lanes and registers for the thread shown: wave32, its last work-group's waves
+            // with lanes 0..7 alone active (as a grid that does not fill its last work-group).
+            std::string r = "{\"result\":";
+            json::quote(r, gpu_command(std::string(a["expression"].str())));
+            respond(v, true, r + ",\"variablesReference\":0}");
         } else if (command == "evaluate" && waves && a["expression"].str() == "info threads") {
             std::string r = "{\"result\":";
             json::quote(r, info_threads());
@@ -483,6 +551,8 @@ int main(int argc, char** argv) {
             respond(v, true, exception_info());
         } else if (command == "completions") {
             respond(v, true, completions(a["text"].str(), a["column"].integer()));
+        } else if ((command == "continue" || command == "pause") && std::getenv("BLIT_FAKE_DAP_HANG")) {  // (a GPU that will not stop: running on, a pause never coming)
+            respond(v, true, command == "continue" ? R"({"allThreadsContinued":true})" : "{}");
         } else if (command == "continue" || command == "next" || command == "stepIn" || command == "stepOut") {
             respond(v, true, command == "continue" ? R"({"allThreadsContinued":true})" : "{}");
             for (const auto& [path, those] : loads_later)  // (its library loaded as it goes on)

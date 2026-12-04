@@ -935,6 +935,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
         // (A simulation: the dump it wrote opened in the wave tab, or read again, as its output and command say which: appsim.cpp.)
         if (r->kind == "simulation") host_.sim_ended(doc, r->dir, r->cmd, r->started_at);
         else if (status == 0 && !r->stopped) host_.bench_ended(doc, r->dir, r->cmd, r->name, r->started_at);
+        host_.gpu_run_ended(doc, r->dir, r->cmd, status, r->stopped, r->started_at);
         if (!host_.front() && host_.notify_runs() && !r->stopped) {
             char secs[32];
             std::snprintf(secs, sizeof secs, "%.1f s", took);
@@ -1990,6 +1991,10 @@ std::string Builds::build_wait_left() const {
 bool Builds::build_idle() const {
     const State& u = *s_;
     return !u.running && !u.listing && !u.reading && !(u.first && u.first->ended);
+}
+
+bool Builds::build_live() const {
+    return std::ranges::any_of(s_->runs, [](const State::Run& r) { return r.running; });
 }
 
 bool Builds::build_busy() const {

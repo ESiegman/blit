@@ -183,7 +183,9 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
 // validation, a HUD or a trace is a choice rather than a copy of each
 // configuration. A capture preset among them: "capture": "metal" (the
 // program run with MTL_CAPTURE_ENABLED=1, and "Capture a frame" takes one
-// with gpucapture, into .blit/captures).
+// with gpucapture, into .blit/captures), or "capture": "rocm" (Run runs
+// the program with ROCm's rocr-debug-agent, whose dump of a GPU fault is
+// opened after the run fails).
 struct RunEnvironment {
     std::string name, capture;
     std::vector<std::string> env;  // "NAME=value"
@@ -192,6 +194,12 @@ struct RunEnvironments {
     std::vector<RunEnvironment> list;  // (in the file's order)
 };
 inline constexpr const char* kCaptures = ".blit/captures";  // where captures go, from the folder
+inline constexpr const char* kGpuDumps = ".blit/gpu-dumps";  // where rocr-debug-agent's dumps go ("capture": "rocm")
+inline constexpr const char* kGpuDumpWord = "blit-gpu-dump";  // (the run's word before its dump's file)
+// The file a run's rocr-debug-agent writes its dump to, as its command
+// says ("capture": "rocm"'s, or ROCM_DEBUG_AGENT_OPTIONS's --output=FILE;
+// a whole path, or from where it ran); "" when none.
+std::string gpu_dump_of(std::string_view cmd);
 // A run configuration in an environment (null: none): its env, its own and
 // then the environment's, and what the Run button runs, as
 // read_run_configs makes it (`root`: the folder, for the captures' place).

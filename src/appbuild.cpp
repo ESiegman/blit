@@ -87,6 +87,7 @@ struct App::BuildUi final : Builds::Host {
     void firmware_ended(u64 doc) override { app.firmware_ended(doc); }
     void run_failed(u64 doc) override { app.build_show_first_problem(doc); }
     void sim_ended(u64 doc, const std::string& dir, const std::string& cmd, i64 started_at) override { app.sim_ended(doc, dir, cmd, started_at); }
+    void gpu_run_ended(u64 doc, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at) override { app.gpu_run_ended(doc, dir, cmd, status, stopped, started_at); }
     void bench_ended(u64 doc, const std::string& dir, const std::string& cmd, const std::string& name, i64 started_at) override { app.bench_task_ended(doc, dir, cmd, name, started_at); }
     void test_ended(u64 doc) override { app.test_ended(doc); }
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) override { app.test_output(task, key, results); }
@@ -300,6 +301,7 @@ void App::build_panel_click(int row, int col, const SDL_MouseButtonEvent& b) { b
 bool App::build_panel_key(const SDL_KeyboardEvent& k) { return buildui_->builds.build_panel_key(k); }
 std::string App::build_dump(const std::string& what) { return buildui_->builds.build_dump(what); }
 std::string App::build_wait_left() const { return buildui_ ? buildui_->builds.build_wait_left() : "nothing"; }
+bool App::build_live() const { return buildui_ && buildui_->builds.build_live(); }
 bool App::build_busy() const { return buildui_ && buildui_->builds.build_busy(); }
 
 // A task or run configuration from another tool's files (.vscode's): run
