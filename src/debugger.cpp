@@ -712,6 +712,7 @@ struct Debugger::State : DebugSession {
     // The memory tab: a page of memory from mem_addr, 16 bytes a line, read
     // again at each stop; what it was asked for as.
     u64 mem_doc = 0, mem_addr = 0, mem_gen = 0;
+    u64 mem_asked = 0;  // (the address asked for: a typed view's lines start at it, the bytes' at the 16 it is in)
     std::string mem_name;
     std::vector<i32> mem_last;  // (each byte as last read, -1 where it could not be)
     u64 mem_last_addr = 0;
@@ -3239,7 +3240,8 @@ void Debugger::debug_memory_at(const std::string& expr, const std::string& name)
 
 void Debugger::debug_memory_open(u64 addr, const std::string& name) {
     State& u = *s_;
-    u.mem_addr = addr & ~u64{15};
+    u.mem_asked = addr;
+    u.mem_addr = u.mem_typed ? addr : addr & ~u64{15};
     if (!name.empty()) u.mem_name = name;
     u.mem_last.clear();
     host_.tab(u.mem_doc, "Memory", false);
@@ -3267,6 +3269,8 @@ void Debugger::debug_memory_type() {
         if (i < 0 || i >= static_cast<int>(std::size(kTypes))) return;
         std::string why;
         u.mem_typed = i > 0 && mem_shape(kTypes[i], &u.mem_type, &why);
+        // (A type's values from the address asked for: its first value first.)
+        if (u.mem_asked) u.mem_addr = u.mem_typed ? u.mem_asked : u.mem_asked & ~u64{15};
         u.mem_last.clear();
         debug_memory_ask(0, -1);
     });

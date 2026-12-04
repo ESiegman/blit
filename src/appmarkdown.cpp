@@ -1181,7 +1181,12 @@ std::string App::md_diagram_dump() {
         for (u32 i = 0; i < kMdInkCount; ++i) std::copy(v.palette[i], v.palette[i] + 3, st.palette.ink[i]);
         std::copy(theme_.bg, theme_.bg + 3, st.palette.bg);
         st.today = md_worker_ ? md_worker_->today() : diagram_today();
-        const std::string text = src->ed.buf.text(0, src->ed.buf.size());
+        std::string text = src->ed.buf.text(0, src->ed.buf.size());
+        if (src->ed.path.ends_with(".dot") || src->ed.path.ends_with(".gv")) {  // (as the preview has it: the flowchart it says)
+            std::string why;
+            const std::string chart = dot_to_mermaid(text, &why);
+            text = chart.empty() ? std::string() : "```mermaid\n" + chart + "```\n";
+        }
         std::string out = "laid out " + std::to_string(md_worker_ ? md_worker_->laid.load() : 0) + "\n", block;
         // The pictures on show: their sizes and a hash of their pixels (the
         // same on every system, for the same font file).

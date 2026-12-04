@@ -117,7 +117,7 @@ def test_a_watch_opened(t):
     setup(t)
     here(t, "pair.c", "cc", "-g", "-O0", "-o", "pair", "pair.c")
     P = "debug:program=" + t.path("here/pair")
-    got = run(t, P + ";break:12;debugpanel;debugpick:add;text:p;key:Return;key:F5;debugwait:stopped;debugpanel;debugpick:watchopen:1;debugwait:answers;debugdump")
+    got = run(t, P + ";break:12;debugpanel;debugpick:add;text:p;key:Return;key:F5;debugwait:stopped;debugpanel;debugpick:watchopen:1;debugwait:answers;debugdump", t.path("here/pair.c"))
     got = sub(r"; output: .*", "", sub(r"p = [^[]*\[", "p = {...} [", sub(r".*; watch: ", "watch: ", got)))
     check(t, "a struct watched, opened: its members", got, "watch: p = {...} [a=3 b=4]")
 
