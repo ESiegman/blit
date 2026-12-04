@@ -3383,10 +3383,29 @@ module://blit_mpl`, a small backend blit writes to its cache with a
 each is imported (and then runs the `sitecustomize` the process had, if
 any), and `BLIT_PLOTS`, the folder the pictures go to. A figure is drawn by
 Agg at the Plots tab's size in pixels (else half the split in front's), as
-it is when `plt.show()` runs. OpenCV's `waitKey` does not wait (there is no
-window to wait on). A notebook's kernel keeps its own, inline. Where that
-folder is not there (blit_mpl on another machine's path), a figure is
-written to the terminal as a kitty picture.
+it is when `plt.show()` runs. When the tab's size changes (the window, a
+split made wider), a figure is drawn again at the new size by the process
+that showed it, while that process is still running (a Python console, a
+script waiting at `input()`, a debugger stopped in it): a thread of
+blit_mpl's waits until the size holds, then draws its last eight figures
+again, and the tab shows them as drawn now. A figure whose process has
+ended, and a picture from PIL or OpenCV, is scaled instead. OpenCV's
+`waitKey` does not wait (there is no window to wait on). A notebook's
+kernel keeps its own, inline.
+
+The processes blit starts on another machine (its terminals, Run, the
+tasks, the kernel and debugpy there) get the same. The first time one
+starts on a connection, blit writes blit_mpl and the `sitecustomize` to
+its folder there (`~/.cache/blit/python`), makes a folder for this blit's
+figures beside them (`~/.cache/blit/plots/`), writes the tab's size in it,
+and gives every program it starts there the three variables (under the
+host's own from `remote.hosts` and the program's own). blit watches that
+folder through its agent, fetches each figure into the Plots tab here as
+it comes, and writes the tab's new size there as it changes, so that a
+figure there is drawn again too; dropping one with `x` puts its file there
+aside, and its process draws it no more. Where the folder is not there (a
+Python blit did not start, with blit_mpl on its path), a figure is written
+to the terminal as a kitty picture.
 
 MATLAB's figures come too, from the runs blit starts (the MATLAB tasks
 and a run configuration's `matlab`, under Building): each ends with
@@ -4318,7 +4337,7 @@ at its top, has MATLAB's tasks in the Build tab, each run with `matlab
 | Task | What it runs |
 |---|---|
 | Build | `buildtool` (a `buildfile.m` only; the Run button's then) |
-| Run the file | the file in front, in its own folder: `matlab -batch 'NAME; blit_figures'` |
+| Run the file | the file in front, in its own folder: `matlab -batch 'NAME; blit_figures'` (`blit_figures` only where it is: not on another machine) |
 | Test | `runtests` over the folder and those in it, failing if any test does (with a `tests` or `test` folder, or a `buildfile.m`) |
 
 A run configuration can run MATLAB too: `matlab` in place of `program`, a
@@ -6015,7 +6034,7 @@ many rows, how they are sorted and filtered, and what is being worked on.
 | A column's figures | `i`: its rows, empty ones, distinct values, and of numbers the least, most, mean and spread with a histogram; `i` again or Esc hides them |
 | Widths, hiding | `<` / `>` narrower and wider; `-` hides the column, `=` shows them all |
 | Copy | `y` the cell, `Y` the row (tab separated), Ctrl+V then a move and `y` a block; `gy` the block (or the row) as a Markdown table |
-| Open | Enter (or two clicks) on a cell naming `path:line` goes there; on one longer than its column, its text opens in a tab of its own |
+| Open | Enter (or two clicks) on a cell naming `path:line` goes there; on one longer than its column, its text opens in a tab of its own; `gd` in a report's table goes to what the cell names in the design (see FPGA reports) |
 | Plot | `p` on a column, or on a Ctrl+V block, plots it under the rows; `p` again or Esc closes it |
 
 The command "Show the CSV or TSV file as a table, or as text" opens the
@@ -6142,12 +6161,22 @@ pytest-benchmark's `--benchmark-json` and blit's own bench tool's JSONL
 (`bench/run.sh`: each case's timings' means; its "before" and "after"
 sides are two runs).
 
+A task's run (the Build tab's, or `.blit/tasks.json`'s) that ends well
+and wrote benchmark results has them kept the same way by itself, with
+the power state as it ends: the file its command names for them
+(`--benchmark_out`, `--export-json`, `--benchmark-json`) where this run
+wrote it, else its output, where that is a run's JSON (Google Benchmark's
+`--benchmark_format=json`) or blit's bench tool's lines. blit says what
+it kept. A run on another machine keeps nothing by itself.
+
 **Compare benchmark results…** asks for the base and the new run (the
 kept ones, the newest first, or a file; a file of blit's bench tool with
 two sides is compared with itself, before against after) and shows each
 benchmark in the table view: its base and new means, the unit, the change
 in percent, and a verdict, faster or slower only beyond the noise, else
-the same. With at least five runs a side it is a Mann-Whitney U test (p
+the same. The change and the verdict are drawn in the theme's colours:
+faster in its colour for added lines, slower in its colour for errors,
+the same muted. With at least five runs a side it is a Mann-Whitney U test (p
 under 0.05, as Google Benchmark's `compare.py`); else a band of twice
 their spread (at least 1%), or 2% where no spread is known; the last
 column says which. The tab's name says how many got faster and slower,
@@ -6170,6 +6199,43 @@ is asked there, by blit's agent: only the answers cross, however large
 the file is. (An agent from before this, from an older blit's build, can't
 do that: the file is fetched whole then, up to 512 MB, and asked here.)
 
+`Q` in a database's tab opens its query buffer: a `.sql` file in blit's
+cache whose first line, `-- blit: query PATH`, names the database (any
+`.sql` file whose first line says so is one). Cmd+Enter (Ctrl+Enter off
+a Mac) runs the statement the cursor is in, its answer in the database's
+tab in a split under it, the keyboard left in the buffer. Statements end
+at a `;` outside quotes and comments; on a blank line between two, the
+one before it runs, and so does the one a `;` ends when the cursor is
+after it on its line. "Query this database in a buffer" does the same from
+the command list. The database is still opened read only: a statement
+that would write is answered "only what reads".
+
+### Arrays and data files
+
+NumPy's `.npy` opens as a table: one dimension a column named `value`,
+two its rows and columns, more a slice at a time (the last two axes),
+`]` and `[` stepping through the slices (a count before them: that many),
+the bottom row naming the slice. Its numbers, booleans, complex numbers
+and fixed-length text are read; an array of Python objects (or dates, or
+named fields) is said not to be. A picture-shaped array (two dimensions,
+or three with 1 to 4 channels last) opens in the inspector instead, as a
+picture of data (see Pictures); in a table, `P` shows the array, or the
+slice, there. An `.npz` opens as a list of its arrays (name, type, shape):
+Enter reads one, Backspace goes back.
+
+Parquet, Feather and Arrow files are read through DuckDB's command line
+where `duckdb` is installed, else Python's pyarrow, polars or pandas;
+spreadsheets (`.xlsx`, `.xlsm`) through Python's openpyxl (DuckDB's
+excel extension where it is already installed; blit installs nothing), a
+workbook's sheets listed first; HDF5 through a short h5py script (libhdf5
+is not linked): its groups and datasets listed with their types, shapes
+and attributes, Enter reading a dataset's rows (a slice at a time, as an
+array's, past two dimensions), `P` its picture. Each runs where the file
+is, here or on its machine through blit's agent, and hands over the first
+1,000,000 rows (the bottom row says how many there were). The Python is
+the project's (see The project's Python), else `python3`. A module that is
+not there is said, with what to install, and not installed.
+
 ### MAT-files
 
 A MATLAB MAT-file (`.mat`, of MATLAB 5 to 7: what `save` writes unless
@@ -6188,6 +6254,107 @@ said to be one and not read yet, and so are MATLAB 4's; MATLAB's newer
 objects (`string`, `table`, `datetime`: kept in a part of the file only
 MATLAB reads) are listed, not opened. Another machine's is fetched whole
 first, up to 64 MB.
+
+## The workbench
+
+### JSON as a tree
+
+"Show as a tree", or the preview key (Cmd+Shift+V) on a `.json` file,
+opens its values as a tree in a tab, a line each: an object's or array's
+line says how many keys or items it has, and its children are made only
+when it is opened (up to 5,000 of them shown). The status bar's place
+says the path of the line, `$.modules.top.cells[3]`.
+
+| | |
+|---|---|
+| Open, close | Enter or `za` the line's object or array; `zo` / `zc`; `zR` all (to a limit), `zM` none |
+| Copy | `yp` the line's path, `yy` its value as JSON |
+| Filter | `f`: a jq expression, where jq is installed on the file's machine (the file's text given it), else blit's own paths (`.a.b[3]`, `.a[].name`, `.["a key"]`, `.[]`); `F` the whole file again |
+| Table | `t` on an array of objects: a table, their keys its columns |
+
+### The system log
+
+"Show the system log" follows this machine's log, or the machine of the
+file in front through blit's agent: `journalctl -f -o json` where there
+is journalctl, else macOS's `log stream --style ndjson`, the last 200
+entries first. Each entry is a line: its time, level, process and
+message, the last 20,000 kept. `v` steps through the least level shown,
+`f` shows only entries with some text in their process's name or message
+(`F` all again), Space pauses and goes on, and Enter opens an entry whole
+in a tab to read. The lines
+are made again only while the tab is on show.
+
+### Containers
+
+"Show the containers" opens docker's containers, compose projects and
+images on the machine of the file in front, through docker's command line
+(`$BLIT_DOCKER` names another program), never its socket. While the tab is
+open docker's events are followed and the list looked at again when one
+comes; while it is on show (and the window is), each running container's
+CPU and memory are asked every 2 seconds, and not otherwise.
+
+| | |
+|---|---|
+| Enter | a container's logs (`docker logs -f`) in a terminal tab; a compose project's; an image's history |
+| `x` | a shell in the container, in a terminal tab |
+| `o` | the container opened as a folder (`docker://NAME/`) |
+| `s`, `r` | start or stop it, restart it (a compose project too) |
+| `D` | remove the container or image, asked first |
+| `i` | `docker inspect` as a JSON tree |
+| `R` | look again |
+
+### The machine
+
+"Show the machine" opens a tab of this machine, or of a host blit is
+connected to (asked which, when there is one): its CPU in all and each
+core's, the load, memory used and cached, swap, the free space where the
+project is, the last ten minutes of CPU and memory as a strip, and the
+twelve processes using most CPU and most memory (pid, user, CPU, memory,
+command). It is looked at once a second while the tab is on show and the
+window is, and not at all otherwise. `K` on a process's line ends it
+(SIGTERM), `9K` kills it (SIGKILL), each asked first with the process
+named; on a host, through `kill` there.
+
+### Comparing files
+
+"Compare with another file…" compares the file in front with one chosen
+(from its own folder), as suits it: two notebooks as their cells (in the
+percent format, each code cell's output in a `#>` line under it, so that
+the JSON's lines and execution counts do not show), counted as changed,
+added and taken out (a cell whose output alone changed is not counted
+changed); two PDFs as their text page by page (PDFKit's on a Mac,
+poppler's `pdftotext` elsewhere), the pages counted likewise; two binary
+files as their bytes; and other files as their lines. "Compare the bytes
+with another file…" compares any two as bytes. Git's diff of a notebook,
+a PDF or a binary file (one with a NUL in its first 8,000 bytes, or an
+object, library or program by its name) is shown the same way, rather
+than as git's own.
+
+A bytes diff finds where they part and meet again (bytes put in or taken
+out do not make all that follows differ), each change's rows of both in
+hex and as text, its bytes in the accent where they differ, and what is
+the same between changes folded to a line. Two ELF files also get the
+sections whose sizes changed, the symbols whose sizes changed (most
+first, new and gone ones too) and their build ids, and each change says
+the section it is in and the function at it (`.text · in main+0x10`).
+`]c` and `[c` go to the next change and the one before.
+
+### Docsets
+
+The docsets Dash or Zeal has downloaded (Dash's `DocSets` folder on a
+Mac, Zeal's `docsets` folder) are read where they are: their entries are
+among "Search the documentation"'s, "Search the docsets…" lists them
+alone, and K looks a name up in them after DevDocs' sets. A page is read
+as the Docs tab reads HTML, its links to the docset's other pages
+followed in it. blit downloads none: Dash or Zeal does.
+
+### Other markups
+
+The preview key on reStructuredText (`.rst`) reads it through docutils'
+`rst2html` (else pandoc), on Org, Textile and MediaWiki files through
+pandoc, and on AsciiDoc through asciidoctor, each run where the file is,
+its HTML shown in the Docs tab. One that is not installed is said to be,
+and not installed.
 
 ## FPGA reports
 
@@ -6209,6 +6376,10 @@ dashes ("| Timer Settings") and yosys's `=== name ===`.
   goes to what the word under the cursor names in the design's sources (a
   cell, a net, a register; a pin's `/C` left off), as the path map finds
   it (see Waves).
+- **`gd`** on a cell of such a table goes to what the cell names in the
+  design's sources, as Enter on that word in the report does: an
+  instance in a utilization's hierarchy (`u_cnt`), a register or a net
+  (`u_cnt/q_reg[2]/Q`). A cell of words names nothing and is said so.
 - **Show the report's tables** (and Cmd+Shift+V in a report) lists every
   table, its section, rows and line; one chosen opens.
 

@@ -37,11 +37,12 @@ std::string matlab_program();
 // What a run of blit's gives `matlab -batch`: the statement, and with
 // `figures` blit_figures after it (a function blit writes and puts on
 // MATLABPATH for what it starts: the figures the run left open into the
-// Plots tab, appplots.cpp; nothing where there is no Plots tab).
+// Plots tab, appplots.cpp; nothing where there is no Plots tab), where
+// there is one: not on another machine, where blit writes none.
 inline std::string matlab_statement(std::string_view statement, bool figures) {
     std::string s(statement);
     while (!s.empty() && (s.back() == ' ' || s.back() == ';' || s.back() == ',')) s.pop_back();
-    if (figures) s += "; blit_figures";
+    if (figures) s += "; if exist(\"blit_figures\", \"file\"), blit_figures, end";
     return s;
 }
 

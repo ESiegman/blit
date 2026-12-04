@@ -178,7 +178,7 @@ def test_tasks(t):
     t.check("scripts: Run the file", run(t, "workdir:%s;frame;buildsettle;builddump" % P), "MATLAB: >Run the file")
     t.check("a buildfile: buildtool, the file, the tests", run(t, "workdir:%s;frame;buildsettle;builddump" % t.path("b")), "MATLAB: >Build Run the file Test")
     t.check("their commands", run(t, "workdir:%s;frame;buildsettle;%s" % (t.path("b"), tasks), n=3),
-            "Build = matlab -batch buildtool ;; Run the file = cd ${fileDirname} && matlab -batch '${fileBasenameNoExtension}; blit_figures' ;; Test = matlab -batch 'assertSuccess(runtests('\\''IncludeSubfolders'\\'', true))'")
+            "Build = matlab -batch buildtool ;; Run the file = cd ${fileDirname} && matlab -batch '${fileBasenameNoExtension}; if exist(\"blit_figures\", \"file\"), blit_figures, end' ;; Test = matlab -batch 'assertSuccess(runtests('\\''IncludeSubfolders'\\'', true))'")
     t.check("Objective-C's .m files: none", run(t, "workdir:%s;frame;buildsettle;builddump" % t.path("o")), "nothing")
 
 
@@ -191,7 +191,7 @@ def test_problems(t):
     got = run(t, "workdir:%s;frame;buildsettle;buildrun:Run the file;buildwait;problemsdump" % P, P + "/main.m")
     t.check("a warning, and an error in a package's function", got,
             "button: ▶ Run the file · 1 error | Run the file 2 · failed (exit 1) | file solve.m | >W 2 Solving slowly. | file +pkg/helper.m | E 2 Something went wrong in the helper.")
-    t.check("run in the file's folder, the figures sent after it, blit's helper on MATLABPATH", logged(t), "@/p | main; blit_figures | @/cache/matlab")
+    t.check("run in the file's folder, the figures sent after it, blit's helper on MATLABPATH", logged(t), "@/p | main; if exist(\"blit_figures\", \"file\"), blit_figures, end | @/cache/matlab")
     got = run(t, "workdir:%s;frame;buildsettle;buildrun:Run the file;buildwait;problemsdump" % P, P + "/bad.m")
     t.check("a syntax error (its place wrapped over lines): its line and column", got,
             "button: ▶ Run the file · 1 error | Run the file 1 · failed (exit 1) | file bad.m | >E 1:8 Unexpected '2' in parentheses. When creating a matrix, use square brackets [].")
@@ -216,9 +216,9 @@ def test_run_configuration(t):
     t.write("p/.blit/run.json", '{ "configurations": [ { "name": "solve it", "matlab": "main;" }, { "name": "with args", "matlab": "waves", "args": ["-nojvm"] } ] }\n')
     t.check("before the folder's own tasks", run(t, "workdir:%s;frame;buildsettle;builddump" % P), "Run: >solve it with args | MATLAB: Run the file")
     run(t, "workdir:%s;frame;buildsettle;buildrun;buildwait;buildrun:with args;buildwait" % P)
-    t.check("each run: the statement, the figures after it", logged(t), "@/p | main; blit_figures | @/cache/matlab ;; @/p | waves; blit_figures | @/cache/matlab")
+    t.check("each run: the statement, the figures after it", logged(t), "@/p | main; if exist(\"blit_figures\", \"file\"), blit_figures, end | @/cache/matlab ;; @/p | waves; if exist(\"blit_figures\", \"file\"), blit_figures, end | @/cache/matlab")
     t.check("Debug and Profile: MATLAB, -batch and the statement", run(t, "workdir:%s;frame;buildsettle;buildrun:with args;buildwait;runconfdump" % P).split(" | ")[1],
-            "debug: matlab -batch 'waves; blit_figures' -nojvm in p")
+            "debug: matlab -batch 'waves; if exist(\"blit_figures\", \"file\"), blit_figures, end' -nojvm in p")
 
 
 def table(t, script, path):

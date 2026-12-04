@@ -139,6 +139,7 @@ struct LinkSpec;     // (linktab.hpp)
 enum class FlashMode : u8;  // what a flash writes (flash.hpp)
 
 class App;
+class TableSource;  // a table's rows (table.hpp)
 namespace json {
 class Value;
 }
@@ -258,6 +259,11 @@ struct Doc {
     std::shared_ptr<struct CiTab> ci;      // a CI run's tab: its jobs, by line (appci.cpp)
     std::shared_ptr<struct PrTab> prtab;   // a pull request's tab: what each line is (apppr.cpp)
     std::shared_ptr<struct ResultsTab> results;  // a results tab's: its hits, and what each line is (appresults.cpp)
+    std::shared_ptr<struct JsonTab> jtree;       // a JSON tree's tab: what is open, and what each line is (appjson.cpp)
+    std::shared_ptr<struct LogTab> log;          // the system log's tab: its entries, as they come (applog.cpp)
+    std::shared_ptr<struct ContainersTab> containers;
+    std::shared_ptr<struct MachineTab> machine;
+    std::shared_ptr<struct HexDiffTab> hexdiff;  // a hex diff's: its changes' lines, ]c and [c (apphexdiff.cpp)  // the Machine tab's: CPU, memory and processes, here or on a host, looked at while on show (appmachine.cpp)  // the containers tab's: docker's containers, images and compose projects (appcontainers.cpp)
     i64 issue = 0;  // an issue's tab: its number (appissues.cpp)
     std::shared_ptr<AsmTab> asmv;    // a file's assembly's tab (appasm.cpp)
     std::shared_ptr<NotebookTab> nb;  // a notebook's: what it was, its outputs (appnotebook.cpp)
@@ -370,6 +376,10 @@ struct ResultHit {
     std::string label;               // said under it (a problem's message, a caller's name)
     u8 severity = 0;                 // a problem's: 1 an error, 2 a warning
 };
+// A text against another as a unified diff (apphistory.cpp): its hunks,
+// three lines around each; style 1 what is now and was not, 2 what was and
+// is not, 3 a hunk's heading; *first the first hunk's line (-1: none).
+void diff_text(std::string_view was, std::string_view now, std::string* text, std::vector<u32>* off, std::vector<u8>* style, i64* first);
 struct ResultReplace {
     Vim::Pattern pattern;
     std::string with;
@@ -874,6 +884,22 @@ private:
     bool devdocs_open(const std::string& slug, const std::string& path, const std::string& title = {});
     bool devdocs_lookup(const std::vector<std::string>& slugs, const std::string& name);
     void devdocs_entries(std::vector<std::string>* items, std::vector<std::pair<std::string, std::string>>* where);
+    // Dash's and Zeal's docsets (appdocsets.cpp): read where they keep them.
+    std::shared_ptr<struct Docsets> docsets_;
+    struct Docsets& docsets();
+    bool docset_open(size_t set, const std::string& path, const std::string& title = {});
+    bool docset_lookup(const std::string& name);
+    void docset_entries(std::vector<std::string>* items, std::vector<std::pair<size_t, std::string>>* where);
+    void docset_search();
+    // Other markups (appdocsets.cpp): reStructuredText, Org, Textile,
+    // MediaWiki, AsciiDoc, through their programs into the Docs tab.
+    struct MarkupUi;
+    std::shared_ptr<MarkupUi> markup_ui_;
+    std::string markup_engine_;  // (the tests: the program the last one was read through)
+    static bool is_markup_path(const std::string& path);
+    void markup_open();
+    bool markup_busy() const;
+    void markup_done();
     bool nb_doc(Doc& d, const std::string& expr);  // (appnotebook.cpp: K with a notebook's kernel)
     std::map<std::string, std::map<std::string, std::string>> sphinx_;  // each inventory's entries, by its base address (read when first asked)  // a Python name in its package's Sphinx inventory (objects.inv): its page in the Docs tab; false if none is known for it
     void open_link(const std::string& url, bool shift = false);  // a link followed: a documentation page in the Docs tab, else (or with Shift) the browser  // a documentation page by its address, in the Docs tab (a web page of a documentation host's, fetched and read; a file here)  // "Search the documentation": the man pages there, one chosen opened  // a Python name's documentation (pydoc's, with the project's Python), in the Docs tab
@@ -925,6 +951,89 @@ private:
     void ci_rerun(bool cancel);
     void ci_artefact(i64 run, const std::string& title, const std::string& name, u64 size, bool expired);  // (appci.cpp: Enter on one)
     void ci_artefact_read(i64 run, const std::string& title, const std::string& name, const std::string& dir);
+    // The workbench (milestone 24). A database's query buffer (appsql.cpp):
+    // a .sql file in the cache whose first line names the database, Cmd+Enter
+    // running the statement at the cursor into its table tab (apptable.cpp).
+    static std::string sql_buffer_db(const Doc& d);
+    void sql_buffer_open(const std::string& db = {});
+    bool sql_key(const SDL_KeyboardEvent& k);
+    void table_query(const std::string& db, const std::string& sql);
+    void table_show_source(const std::string& title, std::unique_ptr<TableSource> src);  // rows made here (a JSON array's), in a table tab of their own
+    // JSON as a tree (appjson.cpp).
+    struct JsonUi;
+    std::shared_ptr<JsonUi> json_ui_;
+    std::string json_clip_;  // (what yp, yy copied last: the tests')
+    std::shared_ptr<JsonUi>& json_ui();
+    bool json_busy() const;
+    void json_tree_open();
+    void json_done();
+    void json_fill(Doc& d, const std::string& keep);
+    std::string json_at(const Doc& d) const;
+    bool json_key(const SDL_KeyboardEvent& k);
+    static std::string json_host(const std::string& path);
+    void json_filter(u64 doc, const std::string& expr);
+    void json_table(Doc& d, json::Value v, const std::string& path);
+    void json_open_from(const std::string& key, const std::string& name, std::function<bool(std::stop_token, std::string*, std::string*)> read);
+    // The system log, followed (applog.cpp).
+    struct LogUi;
+    std::shared_ptr<LogUi> log_ui_;
+    void log_open();
+    void log_done();
+    void log_fill(Doc& d);
+    bool log_key(const SDL_KeyboardEvent& k);
+    std::string log_dump();
+    void log_wait(u64 n);
+    // The containers tab (appcontainers.cpp).
+    struct ContainersUi;
+    std::shared_ptr<ContainersUi> containers_ui_;
+    bool containers_busy() const;
+    void containers_open();
+    void containers_list(Doc& d);
+    void containers_done();
+    void containers_fill(Doc& d);
+    void containers_act(Doc& d, std::vector<std::string> args, const std::string& said);
+    bool containers_key(const SDL_KeyboardEvent& k);
+    void containers_inspect(Doc& d, const std::string& what, const std::string& name);
+    void containers_shown();
+    std::string containers_dump();
+    // The Machine tab (appmachine.cpp).
+    struct MachineUi;
+    std::shared_ptr<MachineUi> machine_ui_;
+    std::string machine_killed_;  // (the tests: the last K's pid and signal)
+    void machine_choose();
+    void machine_open(const std::string& host);
+    bool machine_busy() const;
+    void machine_done();
+    void machine_fill(Doc& d);
+    bool machine_key(const SDL_KeyboardEvent& k);
+    void machine_shown();
+    std::string machine_dump(const std::string& arg);
+    void machine_wait(u64 n);
+    // The hex diff (apphexdiff.cpp).
+    struct HexUi;
+    std::shared_ptr<HexUi> hex_ui_;
+    struct HexSide {
+        std::string path, name, bytes;
+        bool have = false;  // (bytes given: not read from path)
+    };
+    struct HexWait {
+        HexSide a, b;
+        int waiting = 0, got = 0;
+        u8 kind = 0;  // (how they are compared: hexdiff.hpp's kDiff…)
+    };
+    std::map<u64, HexWait> hex_waits_;  // (a binary file's diff tab, by its document: what git show is still to give it)
+    void hexdiff_pick(bool bytes);
+    Doc& hexdiff_tab(const std::string& title);
+    void hexdiff_run(Doc& d, HexSide a, HexSide b, u8 kind);
+    bool hexdiff_busy() const;
+    void hexdiff_done();
+    bool hexdiff_key(const SDL_KeyboardEvent& k);
+    bool git_binary_view(const std::vector<std::string>& args, const std::string& title, u8 kind, const std::string& rel, const std::string& root);
+    bool git_binary_text(u64 doc, bool ok, std::string text);
+    std::string hexdiff_dump();
+    void workbench_done();  // (Wake::kWorkbench)
+    void workbench_layout();  // (each frame: which live tabs are on show)
+    bool workbench_busy() const;
     std::map<i64, u64> ci_tabs_;            // (each run's tab, by its id)
     std::map<std::string, u64> ci_logs_;    // (each job's log's tab, by its title)
     // Results tabs (appresults.cpp): Search in files' hits, references, a
@@ -1284,6 +1393,7 @@ private:
     void snap_note();          // a frame drawn: a snapshot due in a while, if none is
     void snap_tick();          // (the main loop's: one due, taken)
     int snap_wait_ms() const;
+    bool snap_settled() const;  // (tests: no snapshot due, and the session writer idle)
     void snap_restore(const Session& st);
     u64 snap_due_ns_ = 0;
     bool quit_discard_ = false;  // quitting after "Don't Save": what is unsaved goes
@@ -1530,6 +1640,8 @@ private:
     struct Tables;  // (tabletabs.hpp: what the tabs show and are asked; Tables lends them the app's services)
     std::vector<TableView*> table_views(bool front) const;  // in their tabs' order (front: those in front of their splits)
     bool table_open(const std::string& full, Pane* in = nullptr, size_t in_at = 0, std::string* bytes = nullptr);  // (in: in that tab's place; bytes: fetched already)
+    // The table tab `doc`'s cells in inks of their own: {source row, column, ink of the palette} each.
+    void table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks);
     bool doc_in_place(Pane* in, size_t in_at, std::shared_ptr<Doc> fresh);  // (apptabs.cpp: a tab that was to show a file's text given to another kind)
     void table_toggle();  // the table in front as its text, or the CSV or TSV file in front as a table
     void table_sync();
@@ -1728,7 +1840,8 @@ private:
     // Benchmark results (appbenchres.cpp): kept with the power state, two compared.
     std::string bench_power();
     void bench_keep();
-    void bench_keep_text(const std::string& from, const std::string& text);
+    void bench_keep_text(const std::string& from, const std::string& text, bool lines = false);
+    void bench_task_ended(u64 term, const std::string& dir, const std::string& cmd, const std::string& name, i64 started);
     void bench_compare_pick();
     void bench_compare_files(const std::string& base, const std::string& now);
     u32 bench_compares_ = 0;
@@ -1738,6 +1851,7 @@ private:
     void report_tables();
     bool report_outline();
     bool report_key(const SDL_KeyboardEvent& k);
+    bool report_cell_source(u64 doc, const std::string& cell);
     std::map<u64, std::pair<u64, std::shared_ptr<struct Report>>> reports_;  // (each report's, read at its revision)
     u32 report_tables_ = 0;
     void nb_value_shown(Doc& d, const std::string& json_line);

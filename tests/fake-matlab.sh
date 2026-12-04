@@ -1,7 +1,7 @@
 #!/bin/sh
 # A stand-in for `matlab -batch STATEMENT` (tests/drive/matlab.py): no
 # MATLAB runs. The statement's first word (a script's or a function's name,
-# "main" of "main; blit_figures") is looked up in the folder it runs in:
+# "main" of "main; if exist(...), blit_figures, end") is looked up in the folder it runs in:
 # NAME.out is printed (as MATLAB's own output), NAME.status is how it ends
 # (0 if none). When the statement goes on to blit_figures, as blit's runs
 # do, and the run did not fail, what blit_figures would do is done with

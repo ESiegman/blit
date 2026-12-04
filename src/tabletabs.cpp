@@ -21,6 +21,7 @@
 #include "chart.hpp"
 #include "compute.hpp"
 #include "config.hpp"
+#include "datafile.hpp"
 #include "fsio.hpp"
 #include "matfile.hpp"
 #include "raster.hpp"
@@ -47,6 +48,8 @@ u64 remote_most() {
 constexpr u64 kRemoteDbMost = 512ull << 20;  // (a database: rocprof-compute's analysis, say)
 constexpr u64 kSqlRowsMost = 5'000'000;   // (a table's or query's rows held, at most)
 constexpr u64 kMatMost = 2ull << 30;       // (a MAT-file's bytes read, at most)
+constexpr u64 kDataMost = 2ull << 30;      // (an .npy or .npz read whole, at most)
+constexpr u64 kEngineRowsMost = 1'000'000;  // (rows an engine hands over, at most: Parquet, a sheet, a dataset)
 constexpr u32 kWidthMost = 32, kWidthLeast = 3;
 constexpr u32 kGap = 2;                   // (cells between columns)
 constexpr u32 kInfoCols = 38;             // (the column's figures, at the right)
@@ -259,6 +262,13 @@ struct TableDone {
     std::string not_compute;  // (why a database with compute_ tables was not read as an analysis)
     std::vector<MemBox> hits;  // (kMem: each item's box, points)
     std::string table;          // (its table or query read; empty: its list of tables)
+    // A data file (datafile.hpp): a listing of its parts (an .npz's arrays,
+    // an HDF5 file's datasets, a workbook's sheets), the bytes kept to read
+    // them from (an .npy's, an .npz's), the slices of an array, and how many
+    // rows there were in all where fewer were read.
+    bool members = false;
+    std::shared_ptr<const std::string> bytes;
+    u64 page = 0, pages = 1, total = 0;
     bool cut = false;           // (more rows than kSqlRowsMost)
 };
 
@@ -297,6 +307,19 @@ struct TableView {
         std::string where;
     };
     std::vector<Up> up;
+    // A data file of another kind (datafile.hpp): what it is, its parts
+    // listed (members: `listing` is that list), the bytes it is read from
+    // (an .npy's or .npz's), the Python its engine asks, the part shown, the
+    // slice of an array's leading axes on show ([ and ]), and how many rows
+    // it has in all where fewer were read.
+    DataKind data = DataKind::kNone;
+    bool members = false;
+    std::shared_ptr<const std::string> data_bytes;
+    std::string python;
+    std::string member;
+    u64 page = 0, pages = 1, data_total = 0;
+    std::jthread pictured;  // (a dataset being written out to be shown as a picture)
+    std::string pending_sql;  // (a query buffer's statement, asked before the database was read)
     std::string table;
     std::string error;
     std::vector<TableColumn> cols;
@@ -325,6 +348,7 @@ struct TableView {
     bool message_bad = false;
     std::string clip, opened;
     u64 rows_gen = 0;  // (counts up as the rows shown change)
+    std::unordered_map<u64, u32> inks;  // cells' own inks, by (source row << 20 | column): cell_inks()
 
     // A rocprof-compute analysis database: shown as the Compute tab
     // (compute.hpp) in place of its list of tables (Backspace: that list).
@@ -397,6 +421,41 @@ struct TableView {
         if (gpu && roof_image) gpu->image_drop(roof_image);
     }
 };
+
+// A data file's first read (datafile.hpp): an .npy's array, an .npz's
+// list of arrays, or what its engine reads (a Parquet file's rows, a
+// workbook's sheets, an HDF5 file's datasets), on the reader's thread.
+void data_open(const std::string& full, const std::string& name, DataKind kind, bool have, std::string given, const std::string& python, const std::shared_ptr<TableShared>& sh,
+               std::stop_token stop, TableDone& d) {
+    if (kind == DataKind::kNpy || kind == DataKind::kNpz) {
+        if (!have) {
+            auto fetched = [&](u64 done, u64) {
+                std::lock_guard lock(sh->mu);
+                sh->fetched = done;
+            };
+            if (!fs_read_range(full, 0, ~0ull, kDataMost, &given, &d.why, stop, fetched)) return;
+        }
+        auto bytes = std::make_shared<const std::string>(std::move(given));
+        d.bytes = bytes;
+        if (kind == DataKind::kNpy) {
+            std::unique_ptr<NpyTable> t = NpyTable::open(bytes, name, 0, &d.why);
+            if (!t) return;
+            d.pages = t->pages();
+            d.src = std::move(t);
+            return;
+        }
+        d.src = npz_listing(*bytes, &d.why);
+        d.members = d.src != nullptr;
+        return;
+    }
+    std::string host, there = full;
+    if (is_remote(full)) split_remote(full, &host, &there);
+    EngineRead r;
+    if (!engine_read(kind, host, there, python, kEngineRowsMost, stop, &r, &d.why)) return;
+    d.members = r.listing;
+    d.total = r.total;
+    d.src = std::move(r.src);
+}
 
 struct TableTabs::Impl {
     Host& host;
@@ -933,6 +992,89 @@ struct TableTabs::Impl {
         return out;
     }
 
+    // A data file's part (an .npz's array, a sheet, a dataset), or slice
+    // `page` of the array on show, read (datafile.hpp).
+    void member_read(TableView& v, const std::string& member, u64 page) {
+        if (v.src && v.src == v.listing) v.listing_row = v.row;
+        say(v, {});  // (what was said of the slice before)
+        const DataKind kind = v.data;
+        std::shared_ptr<const std::string> bytes = v.data_bytes;
+        const std::string full = v.path, python = v.python, name = v.name;
+        const bool whole = v.listing == nullptr;  // (the file is the array: an .npy)
+        v.src.reset();
+        v.table = member;
+        read(v, [kind, bytes, full, python, name, member, page, whole](std::stop_token stop, TableDone& d) {
+            d.table = whole ? std::string() : member;
+            d.page = page;
+            if (kind == DataKind::kNpy || kind == DataKind::kNpz) {
+                std::shared_ptr<const std::string> b = bytes;
+                if (!whole) {
+                    std::string one;
+                    if (!npz_member(*bytes, member, &one, &d.why)) return;
+                    b = std::make_shared<const std::string>(std::move(one));
+                }
+                std::unique_ptr<NpyTable> t = NpyTable::open(b, whole ? name : member, page, &d.why);
+                if (!t) return;
+                d.pages = t->pages(), d.page = t->page();
+                d.src = std::move(t);
+                return;
+            }
+            std::string machine, there = full;
+            if (is_remote(full)) split_remote(full, &machine, &there);
+            EngineRead r;
+            if (!engine_member(kind, machine, there, python, member, page, kEngineRowsMost, stop, &r, &d.pages, &d.why)) return;
+            d.page = std::min(page, d.pages - 1);
+            d.total = r.total;
+            d.src = std::move(r.src);
+        });
+    }
+
+    // P: the array on show as a picture, in the inspector (an .npy, an
+    // .npz's array written out to the cache; an HDF5 dataset written as an
+    // .npy where the file is, by its engine).
+    void picture(TableView& v) {
+        if (v.members && v.src == v.listing) return say(v, "Open an array first (Enter)");
+        if (v.data == DataKind::kNpy) return host.open_picture(v.path);
+        if (v.data == DataKind::kNpz && v.data_bytes) {
+            std::string one, why;
+            if (!npz_member(*v.data_bytes, v.member, &one, &why)) return say(v, why, true);
+            std::string safe = v.name + "-" + v.member;
+            for (char& c : safe)
+                if (c == '/' || c == ':') c = '_';
+            const std::string out = cache_dir() + "/arrays/" + safe + ".npy";
+            std::string err;
+            if (!fs_mkdirs(cache_dir() + "/arrays", &err) || !fs_write(out, one, &err)) return say(v, "Could not write " + out + ": " + err, true);
+            return host.open_picture(out);
+        }
+        if (v.data == DataKind::kHdf5) {
+            std::string host_name, there = v.path;
+            if (is_remote(v.path)) split_remote(v.path, &host_name, &there);
+            std::string safe = v.member;
+            for (char& c : safe)
+                if (c == '/') c = '_';
+            const std::string out_there = (host_name.empty() ? cache_dir() + "/arrays/" : std::string("/tmp/blit-")) + v.name + safe + ".npy";
+            if (std::string err; host_name.empty() && !fs_mkdirs(cache_dir() + "/arrays", &err)) return say(v, err, true);
+            const std::string full = host_name.empty() ? out_there : remote_prefix(host_name) + out_there;
+            say(v, "Writing " + v.member + " as an array\xE2\x80\xA6");
+            std::shared_ptr<TableShared> sh = v.sh;
+            const std::string python = v.python, member = v.member;
+            v.pictured = std::jthread([sh, host_name, there, python, member, out_there, full](std::stop_token stop) {
+                std::string why;
+                TableDone d;
+                d.kind = TableDone::kNone;
+                if (engine_member_npy(host_name, there, python, member, out_there, stop, &why)) d.why = "picture:" + full;
+                else d.why = "picture-failed:" + why;
+                {
+                    std::lock_guard lock(sh->mu);
+                    sh->done.push_back(std::move(d));
+                }
+                post_wake(Wake::kTable);
+            });
+            return;
+        }
+        say(v, "Not an array: nothing to show as a picture");
+    }
+
     // The rows shown made again: filtered, then sorted (the cursor kept on its row).
     void reorder(TableView& v) {
         if (!v.src) return;
@@ -1113,6 +1255,12 @@ struct TableTabs::Impl {
     // Enter: a database's table opens; a cell naming a place in a file goes
     // there; a long one opens to be read.
     void enter(TableView& v) {
+        if (v.members && v.src == v.listing) {
+            const std::string name = cell(v, v.row, 0);
+            if (v.data == DataKind::kHdf5 && cell(v, v.row, 1) == "group") return say(v, name + " is a group: its datasets are listed under it");
+            v.opened = "member " + name;
+            return member_read(v, name, 0);
+        }
         if (v.src && v.row < v.shown()) {
             std::string where;
             if (std::shared_ptr<TableSource> into = v.src->open_row(v.source_row(v.row), &where)) {
@@ -1159,6 +1307,17 @@ bool TableTabs::is_table_path(std::string_view path) { return blit::is_table_pat
 bool TableTabs::is_db_path(std::string_view path) { return blit::is_db_path(path); }
 bool TableTabs::is_mat_path(std::string_view path) { return blit::is_mat_path(path); }
 
+void TableTabs::query(TableView& v, const std::string& sql) {
+    if (!v.db) {
+        v.pending_sql = sql;
+        return;
+    }
+    v.compute_on = false;
+    impl_->db_read(v, sql, sql);
+    impl_->host.redraw();
+}
+bool TableTabs::is_data_path(std::string_view path) { return is_data_table_path(path); }
+
 std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std::string* bytes) {
     auto v = std::make_shared<TableView>();
     v->doc = doc;
@@ -1170,6 +1329,14 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
     std::string given;
     const bool have = bytes != nullptr;
     if (have) given = std::move(*bytes);
+    if (const DataKind data = data_kind(full); data != DataKind::kNone) {  // (NumPy, Parquet, a workbook, HDF5: datafile.hpp)
+        v->data = data;
+        if (data != DataKind::kNpy && data != DataKind::kNpz) v->python = impl_->host.python_for(full);
+        impl_->read(*v, [full, name = v->name, sh, have, data, given = std::move(given), python = v->python](std::stop_token stop, TableDone& d) mutable {
+            data_open(full, name, data, have, std::move(given), python, sh, stop, d);
+        });
+        return v;
+    }
     const bool database = is_db_path(full), mat = is_mat_path(full);
     impl_->read(*v, [full, name = v->name, sh, have, database, mat, given = std::move(given)](std::stop_token stop, TableDone& d) mutable {
         auto progress = [&](u64 done, u64 total) {
@@ -1248,6 +1415,16 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
     return v;
 }
 
+std::shared_ptr<TableView> TableTabs::open_source(const std::string& name, std::unique_ptr<TableSource> src, u64 doc) {
+    auto v = std::make_shared<TableView>();
+    v->doc = doc;
+    v->gpu = &impl_->gpu;
+    v->name = name;
+    auto held = std::make_shared<std::unique_ptr<TableSource>>(std::move(src));
+    impl_->read(*v, [held](std::stop_token, TableDone& d) { d.src = std::move(*held); });
+    return v;
+}
+
 void TableTabs::sync(std::span<TableView* const> all) {
     Impl& m = *impl_;
     bool changed = false;
@@ -1261,12 +1438,18 @@ void TableTabs::sync(std::span<TableView* const> all) {
         for (TableDone& d : done) {
             changed = true;
             ++v.gen;
-            if (d.kind == TableDone::kNone) continue;  // (rows of another machine's table have come: drawn again)
+            if (d.kind == TableDone::kNone) {  // (rows of another machine's table have come: drawn again; or a dataset written to be shown as a picture)
+                if (d.why.starts_with("picture:")) m.say(v, ""), m.host.open_picture(d.why.substr(8));
+                else if (d.why.starts_with("picture-failed:")) m.say(v, d.why.substr(15), true);
+                continue;
+            }
             if (d.kind == TableDone::kRead) {
                 v.reading = false;
                 if (d.db) v.db = std::move(d.db);
+                if (d.bytes) v.data_bytes = std::move(d.bytes);
+                if (d.members && d.table.empty()) v.members = true;
                 if (!d.src) {
-                    if (v.db && v.listing) {  // (a table or query that failed: back to the list, saying why)
+                    if ((v.db || v.members) && v.listing) {  // (a table or query that failed: back to the list, saying why)
                         m.show(v, v.listing, v.listing_row);
                         v.table.clear();
                         m.say(v, d.why, true);
@@ -1276,7 +1459,11 @@ void TableTabs::sync(std::span<TableView* const> all) {
                     continue;
                 }
                 std::shared_ptr<TableSource> src = std::move(d.src);
-                if (v.db && d.table.empty()) v.listing = src;
+                if ((v.db || v.members) && d.table.empty()) v.listing = src;
+                if (v.data != DataKind::kNone) {
+                    v.member = d.table, v.page = d.page, v.pages = d.pages, v.data_total = d.total;
+                    if (!d.table.empty() || !v.members) v.table = d.table;
+                }
                 m.show(v, std::move(src), 0);
                 if (d.compute) {
                     v.compute = std::make_unique<ComputeView>();
@@ -1287,6 +1474,13 @@ void TableTabs::sync(std::span<TableView* const> all) {
                     m.say(v, "Not read as rocprof-compute's analysis: " + d.not_compute, true);
                 }
                 if (d.cut) m.say(v, "The first " + commas(kSqlRowsMost) + " rows");
+                if (v.data_total > v.src->rows()) m.say(v, "The first " + commas(v.src->rows()) + " of " + commas(v.data_total) + " rows");
+                if (v.db && !v.pending_sql.empty() && d.table.empty()) {  // (a query buffer's statement, asked while it was being read)
+                    const std::string sql = std::move(v.pending_sql);
+                    v.pending_sql.clear();
+                    v.compute_on = false;
+                    m.db_read(v, sql, sql);
+                }
                 continue;
             }
             if (d.kind == TableDone::kMem) {
@@ -1506,7 +1700,10 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                     const bool number = v.cols[c].type != ColType::kText && !null;
                     const std::string shown = fit(trimmed(s), wd);
                     const u32 sw = width_of(shown);
-                    put(gr, number && sw < wd ? cx + wd - sw : cx, shown, null ? kInkMuted : number ? kInkNumber : 0);
+                    u32 ink = null ? kInkMuted : number ? kInkNumber : 0;
+                    if (!v.inks.empty())
+                        if (const auto it = v.inks.find(sr << 20 | c); it != v.inks.end()) ink = it->second;
+                    put(gr, number && sw < wd ? cx + wd - sw : cx, shown, ink);
                     const bool lit = v.visual ? (r >= r0 && r <= r1 && c >= c0 && c <= c1) : (r == v.row && c == v.col);
                     if (lit)
                         for (u32 x = cx; x < cx + wd && x < cols; ++x) box.cells[static_cast<size_t>(gr) * cols + x] |= kCellSelected;
@@ -1573,7 +1770,10 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                 }
             }
             // The bottom row: where the cursor is, how the rows are ordered, what is under way.
-            std::string where = (v.db ? (v.table.empty() ? std::string("tables") : v.table) + " \xC2\xB7 " : !v.up.empty() ? Impl::trail(v) + " \xC2\xB7 " : std::string()) + "row " + commas(rows_n ? v.row + 1 : 0) + " of " + commas(rows_n);
+            std::string where = (v.db ? (v.table.empty() ? std::string("tables") : v.table) + " \xC2\xB7 " : std::string()) +
+                                (!v.up.empty() ? Impl::trail(v) + " \xC2\xB7 " : std::string()) +
+                                (v.members ? (v.src == v.listing ? std::string(v.data == DataKind::kNpz ? "arrays" : v.data == DataKind::kSheet ? "sheets" : "datasets") : v.member) + " \xC2\xB7 " : std::string()) +
+                                (v.pages > 1 ? "slice " + std::to_string(v.page + 1) + " of " + commas(v.pages) + " \xC2\xB7 " : std::string()) + "row " + commas(rows_n ? v.row + 1 : 0) + " of " + commas(rows_n);
             if (v.src->total() != rows_n) where += " (" + commas(v.src->total()) + " in all)";
             if (!v.cols.empty()) where += " \xC2\xB7 col " + std::to_string(v.col + 1) + " of " + std::to_string(v.cols.size()) + " " + v.cols[v.col].name;
             if (v.sort_col >= 0) where += " \xC2\xB7 sorted by " + v.cols[static_cast<size_t>(v.sort_col)].name + (v.sort_asc ? " \xE2\x86\x91" : " \xE2\x86\x93");
@@ -1593,6 +1793,14 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         m.plot_pictures(v, lk, fd);
         if (v.compute && v.compute_on) m.roof_pictures(v, lk, fd), m.desc_popup(v, lk, fd);
     }
+}
+
+void TableTabs::cell_inks(TableView& v, std::span<const CellInk> inks) {
+    v.inks.clear();
+    for (const CellInk& c : inks)
+        if (c.col < (1u << 20)) v.inks[c.row << 20 | c.col] = c.ink;
+    ++v.gen;
+    impl_->host.redraw();
 }
 
 bool TableTabs::hit(const TableView& v, int px, int py) { return px >= v.x && px < v.x + v.w && py >= v.y && py < v.y + v.h; }
@@ -1635,7 +1843,7 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
         m.host.redraw();
         return Key::kTook;
     }
-    if (v.db && v.listing && k.key == SDLK_BACKSPACE && !ctrl) {
+    if ((v.db || v.members) && v.listing && k.key == SDLK_BACKSPACE && !ctrl) {
         if (v.src == v.listing) {
             if (v.compute && !v.compute_on) {
                 v.compute_on = true;
@@ -1648,6 +1856,8 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
         v.reader = {};
         v.reading = false;
         v.table.clear();
+        v.member.clear();
+        v.page = 0, v.pages = 1, v.data_total = 0;
         m.show(v, v.listing, v.listing_row);
         m.host.redraw();
         return Key::kTook;
@@ -1660,6 +1870,28 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
             m.db_read(t, sql, sql);
             m.host.redraw();
         });
+        return Key::kTook;
+    }
+    // An array of more than two dimensions: ] and [ step through the slices
+    // of its leading axes (a count before them: that many); P shows it as a
+    // picture (the inspector), where it is one.
+    if (v.data != DataKind::kNone && (k.key == SDLK_RIGHTBRACKET || k.key == SDLK_LEFTBRACKET) && !shift && !ctrl && (v.src != v.listing || !v.members)) {
+        const u64 by = v.count.empty() ? 1 : std::stoull(v.count);
+        v.count.clear();
+        if (v.pages <= 1) return m.say(v, "One slice: nothing to step through"), m.host.redraw(), Key::kTook;
+        const u64 to = k.key == SDLK_RIGHTBRACKET ? std::min(v.pages - 1, v.page + by) : v.page >= by ? v.page - by : 0;
+        if (to != v.page) m.member_read(v, v.member, to);
+        else m.say(v, k.key == SDLK_RIGHTBRACKET ? "The last slice" : "The first slice");
+        m.host.redraw();
+        return Key::kTook;
+    }
+    if (v.db && k.key == SDLK_Q && shift && !ctrl) {  // Q: the database's query buffer (appsql.cpp)
+        m.host.query_buffer(v.path);
+        return Key::kTook;
+    }
+    if (v.data != DataKind::kNone && k.key == SDLK_P && shift && !ctrl) {
+        m.picture(v);
+        m.host.redraw();
         return Key::kTook;
     }
     const u64 n = v.shown();
@@ -1701,9 +1933,15 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
         return done();
     }
     v.message.clear();
-    // The second key of g's: gg, g/, gy.
+    // The second key of g's: gg, g/, gy, gd.
     if (v.g) {
         v.g = false;
+        if (k.key == SDLK_D && !shift) {
+            const std::string c = n ? m.cell(v, v.row, v.col) : std::string();
+            if (c.empty() || !m.host.source_of(v.doc, c)) return m.say(v, "Nothing to go to from this cell", true), done();
+            v.opened = "source of " + c;
+            return done();
+        }
         if (k.key == SDLK_G && !shift) {
             v.row = counted ? std::min(n ? n - 1 : 0, cnt - 1) : 0;
             return done();
@@ -2021,6 +2259,17 @@ std::string TableTabs::dump_more(const TableView* v, std::string_view what) cons
     if (v->compute && v->compute_on && (what == "desc" || what == "blocks" || what == "block" || what == "kernels" || what == "chart" || what == "chart items")) return compute_dump(*v->compute, what);
     if (what == "clip") return "copied: " + one_line(v->clip);
     if (what == "opened") return "opened: " + (v->opened.empty() ? std::string("nothing") : v->opened);
+    if (what == "inks") {  // each cell with an ink of its own: row,column (the source's, from 1) and the ink's role
+        std::vector<std::pair<u64, u32>> keys;
+        for (const auto& [k, ink] : v->inks) keys.emplace_back(k, ink);
+        std::ranges::sort(keys);
+        std::string out = "inks";
+        for (const auto& [k, ink] : keys) {
+            const char* role = ink == kInkAdded ? "added" : ink == kInkDiagnostic ? "error" : ink == kInkMuted ? "muted" : ink == kInkAccent ? "accent" : "other";
+            out += " " + std::to_string((k >> 20) + 1) + "," + std::to_string((k & ((1u << 20) - 1)) + 1) + ":" + role;
+        }
+        return out;
+    }
     if (what == "db") return !v->db ? std::string("no database") : v->db->remote() ? std::string("database: asked there") : std::string("database: here");
     if (what == "plot") {
         if (!v->plot) return "no plot";

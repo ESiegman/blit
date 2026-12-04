@@ -145,6 +145,7 @@ class Test:
                 "BLIT_CACHE_DIR": self.path("cache"),
                 "BLIT_APPEARANCE": "dark",
                 "BLIT_CELL": "16x31",
+                "BLIT_DOCSETS": "",  # (no docsets but a test's own: not Dash's or Zeal's here)
             }
         )
 
