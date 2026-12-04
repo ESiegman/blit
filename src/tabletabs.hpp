@@ -67,6 +67,7 @@ public:
 
     static bool is_table_path(std::string_view path);  // a CSV or TSV
     static bool is_db_path(std::string_view path);     // a SQLite database: its tables
+    static bool is_mat_path(std::string_view path);    // a MATLAB MAT-file: its variables (matfile.hpp)
     static bool is_data_path(std::string_view path);   // NumPy's .npz, Parquet, a workbook, HDF5 (datafile.hpp; an .npy may be a picture's)
 
     // A view of the table at `full` for tab `doc`, read from now (another

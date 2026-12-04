@@ -167,7 +167,8 @@ std::string with_vars(std::string_view cmd, const TaskVars& vars);
 // Where a folder's run configurations are, from the folder.
 inline constexpr const char* kRunConfigs = ".blit/run.json";
 // The run configurations in root's .blit/run.json: { "configurations": [ {
-// "name", "program", "args" (a list, or one line), "env" (an object),
+// "name", "program", "matlab" (in place of "program": a statement for
+// `matlab -batch`, matlab.hpp), "args" (a list, or one line), "env" (an object),
 // "cwd" (from the folder), "build" (a task to run first), "problems" (as
 // BuildTask's: a list, or "none"), "debug" (as BuildTask::Debug: "adapter"
 // a name or a command line, or a list of its words; "request"; "arguments",

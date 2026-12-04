@@ -15,6 +15,7 @@
 #include "config.hpp"
 #include "grammars.hpp"
 #include "match.hpp"
+#include "matlab.hpp"
 #include "qos.hpp"
 
 #if defined(_WIN32)
@@ -393,6 +394,7 @@ bool compile_set(const TSLanguage* language, std::string_view src, const std::ve
 struct Bundle {
     const TSLanguage* language = nullptr;
     bool verilog = false;  // (SystemVerilog's grammar: its structure from a table, structure_sv)
+    bool matlab = false;   // (MATLAB's: its definitions have no body field, its sections no brackets)
     std::vector<std::string> names{""};  // style names; index = style id
     std::mutex mu;
     std::condition_variable cv;
@@ -415,6 +417,7 @@ std::shared_ptr<Bundle> get_bundle(const std::string& lang, const SyntaxOptions&
     auto b = std::make_shared<Bundle>();
     b->language = load_language(lang, opt, err);
     b->verilog = lang == "systemverilog" || lang == "verilog" || parser_of(lang, opt) == "systemverilog";
+    b->matlab = lang == "matlab" || parser_of(lang, opt) == "matlab";
     if (!b->language) return nullptr;
 
     // Every folder's version of the query, best first. Later ones are only
@@ -915,6 +918,14 @@ const Syntax::Engine::Kind& Syntax::Engine::kind_of(TSNode n) {
         if (type.find("comment") != std::string_view::npos) k.fold = 1;
         return k;
     }
+    if (bundle && bundle->matlab) {  // (MATLAB: functions and classes named by their name field; a class's sections fold to their end)
+        if (type == "function_definition") k.definition = 12, k.named = 1;
+        else if (type == "class_definition") k.definition = 5, k.named = 1, k.fold = 3;
+        else if (type == "methods" || type == "properties" || type == "events" || type == "enumeration" || type == "arguments_statement") k.fold = 3;
+        else if (type == "comment") k.fold = 1;
+        else if (type == "block") k.fold = 2;
+        return k;
+    }
     k.definition = definition_kind(type);
     k.fold = type.find("comment") != std::string_view::npos ? 1 : (type == "block" || type.ends_with("_block")) ? 2 : type.starts_with("preproc_if") ? 3 : 0;
     return k;
@@ -1146,9 +1157,11 @@ void Syntax::Engine::shape(u32 lo, u32 hi, SyntaxStructure* out, bool paint_brac
                 }
             }
             if (!called.empty() && k.definition) {
-                out->scopes.push_back({std::move(called), k.definition, scope_depth, ts_node_start_byte(n), ts_node_end_byte(n), name_at});
+                u8 kind = k.definition;
+                if (kind == 12 && scope_kind == 5 && bundle && bundle->matlab) kind = 6;  // (a function in a classdef's methods is its method)
+                out->scopes.push_back({std::move(called), kind, scope_depth, ts_node_start_byte(n), ts_node_end_byte(n), name_at});
                 inner_depth = scope_depth + 1;
-                inner_kind = k.definition;
+                inner_kind = kind;
             }
         } else if (k.definition && !ts_node_is_null(ts_node_child_by_field_name(n, "body", 4))) {
             TSNode name = ts_node_child_by_field_name(n, "name", 4);
@@ -1279,14 +1292,14 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
 
     // Built in: C, C++ and HIP, Python, and the files around them (build
     // files, settings, notes, scripts); hardware (SystemVerilog, Verilog,
-    // Tcl), shaders, CUDA and firmware's other files. Any other language
+    // Tcl), shaders, CUDA and firmware's other files; MATLAB. Any other language
     // comes from the settings, as above.
     static const struct {
         const char* ext;
         const char* lang;
     } by_ext[] = {
         {"c", "c"}, {"h", "cpp"}, {"cc", "cpp"}, {"cpp", "cpp"}, {"cxx", "cpp"}, {"hpp", "cpp"}, {"hh", "cpp"},
-        {"hxx", "cpp"}, {"ipp", "cpp"}, {"inl", "cpp"}, {"hip", "cpp"}, {"m", "c"}, {"mm", "cpp"},  // (Objective-C and C++ to clangd)
+        {"hxx", "cpp"}, {"ipp", "cpp"}, {"inl", "cpp"}, {"hip", "cpp"}, {"mm", "cpp"},  // (Objective-C++ to clangd; .m below)
         {"py", "python"}, {"pyi", "python"}, {"ipynb", "python"},
         {"cmake", "cmake"}, {"mk", "make"}, {"json", "json"}, {"jsonc", "json"}, {"toml", "toml"},
         {"yaml", "yaml"}, {"yml", "yaml"}, {"md", "markdown"}, {"markdown", "markdown"},
@@ -1300,7 +1313,10 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
         {"cu", "cuda"}, {"cuh", "cuda"},
         {"s", "asm"}, {"asm", "asm"}, {"ld", "linkerscript"}, {"lds", "linkerscript"},
         {"dts", "devicetree"}, {"dtsi", "devicetree"}, {"dtso", "devicetree"}, {"overlay", "devicetree"},
+        {"mlx", "matlab"},  // (a live script: shown as its code, read-only)
     };
+    // .m is MATLAB's and Objective-C's: told apart by the first line.
+    if (ext == "m") return m_file_is_matlab(first_line) ? "matlab" : "c";
     for (const auto& e : by_ext)
         if (ext == e.ext) return e.lang;
 
@@ -1360,7 +1376,7 @@ std::string Syntax::language_named(std::string_view name, std::span<const Gramma
         const char* name;
         const char* lang;
     } aliases[] = {
-        {"c++", "cpp"}, {"python3", "python"}, {"shell", "bash"},
+        {"c++", "cpp"}, {"python3", "python"}, {"shell", "bash"}, {"objc", "c"}, {"objective-c", "c"}, {"octave", "matlab"},
     };
     std::string lang;
     for (const auto& a : aliases)

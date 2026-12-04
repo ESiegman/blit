@@ -1,0 +1,41 @@
+#!/bin/sh
+# A stand-in for `matlab -batch STATEMENT` (tests/drive/matlab.py): no
+# MATLAB runs. The statement's first word (a script's or a function's name,
+# "main" of "main; if exist(...), blit_figures, end") is looked up in the folder it runs in:
+# NAME.out is printed (as MATLAB's own output), NAME.status is how it ends
+# (0 if none). When the statement goes on to blit_figures, as blit's runs
+# do, and the run did not fail, what blit_figures would do is done with
+# NAME.png, if there is one: put into the Plots tab's folder (BLIT_PLOTS)
+# as MATLAB would leave it, its title NAME's, but only where blit put
+# blit_figures.m on MATLABPATH. Every run is written down in
+# $FAKE_MATLAB_LOG, if set: its folder, its arguments, MATLABPATH.
+statement=
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -batch) statement="$2"; shift 2 ;;
+        *) shift ;;
+    esac
+done
+[ -n "$FAKE_MATLAB_LOG" ] && printf '%s|%s|%s\n' "$(pwd -P)" "$statement" "$MATLABPATH" >>"$FAKE_MATLAB_LOG"
+name=$(printf '%s' "$statement" | sed 's/[^A-Za-z0-9_.>].*//')
+status=0
+[ -f "$name.status" ] && status=$(cat "$name.status")
+[ -f "$name.out" ] && cat "$name.out"
+case "$statement" in
+    *blit_figures*)
+        found=
+        old_ifs=$IFS
+        IFS=:
+        for d in $MATLABPATH; do
+            [ -f "$d/blit_figures.m" ] && found=1
+        done
+        IFS=$old_ifs
+        if [ "$status" = 0 ] && [ -n "$found" ] && [ -f "$name.png" ] && [ -d "$BLIT_PLOTS" ]; then
+            stamp=$(date +%s)000-$$-0
+            printf 'Figure 1: %s' "$name" >"$BLIT_PLOTS/$stamp.title"
+            cp "$name.png" "$BLIT_PLOTS/$stamp.part"
+            mv "$BLIT_PLOTS/$stamp.part" "$BLIT_PLOTS/$stamp.png"
+        fi
+        ;;
+esac
+exit "$status"

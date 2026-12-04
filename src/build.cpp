@@ -9,6 +9,7 @@
 
 #include "json.hpp"
 #include "match.hpp"
+#include "matlab.hpp"
 #include "probes.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
@@ -388,6 +389,31 @@ void python(Look& c) {
 }
 
 
+// ---------------------------------------------------------------- MATLAB
+
+// A folder of MATLAB's: a buildfile.m (MATLAB's build tool), or a .m at
+// the top that is MATLAB's (not Objective-C's: its first line says, the
+// first few looked at). Each run ends with blit_figures (written by blit,
+// on MATLABPATH: appplots.cpp), the figures it left open into the Plots tab.
+void matlab(Look& c) {
+    const bool buildfile = c.file("buildfile.m");
+    bool any = buildfile;
+    int looked = 0;
+    for (const FsEntry& e : c.files) {
+        if (any || looked >= 4) break;
+        if (e.dir || !e.name.ends_with(".m")) continue;
+        ++looked;
+        std::string text;
+        fs_read(c.root + "/" + e.name, &text, 512);
+        any = m_file_is_matlab(std::string_view(text).substr(0, text.find('\n')));
+    }
+    if (!any) return;
+    if (buildfile) c.add("Build", "matlab -batch buildtool", true);
+    c.add("Run the file", "cd ${fileDirname} && matlab -batch " + sh_quote(matlab_statement("${fileBasenameNoExtension}", true)), !buildfile);
+    if (c.dir("tests") || c.dir("test") || buildfile)
+        c.add("Test", "matlab -batch " + sh_quote(matlab_statement("assertSuccess(runtests('IncludeSubfolders', true))", false)));
+}
+
 // Firmware's (buildsdk.cpp). An ESP-IDF project's CMakeLists.txt is
 // ESP-IDF's to build: not CMake's too.
 void esp_idf(Look& c) { find_esp_idf(c.root, c.files, c.out); }
@@ -397,8 +423,8 @@ struct System {
     const char* name;
     void (*find)(Look&);
 };
-// (C, C++ and HIP's, firmware's and Python's: others are init.lua's to add, with blit.build.add.)
-const System kSystems[] = {{"ESP-IDF", esp_idf}, {"PlatformIO", platformio}, {"CMake", cmake}, {"Meson", meson}, {"Make", make}, {"Autotools", autotools}, {"Ninja", ninja}, {"Python", python}};
+// (C, C++ and HIP's, firmware's, Python's and MATLAB's: others are init.lua's to add, with blit.build.add.)
+const System kSystems[] = {{"ESP-IDF", esp_idf}, {"PlatformIO", platformio}, {"CMake", cmake}, {"Meson", meson}, {"Make", make}, {"Autotools", autotools}, {"Ninja", ninja}, {"Python", python}, {"MATLAB", matlab}};
 
 }  // namespace
 
@@ -598,19 +624,29 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
         }
         auto expand = [&](std::string_view v) { return project_env_expand(v, penv.all.empty() ? penv.vars : penv.all, !remote); };
         std::string program = expand(c["program"].str());
+        // MATLAB's: "matlab": a statement for `matlab -batch` (the MATLAB
+        // found here, else the PATH's), the figures it leaves into the Plots
+        // tab, its "args" after it.
+        const std::string statement = expand(c["matlab"].str());
+        if (!statement.empty() && program.empty()) {
+            const std::string found = remote ? std::string() : matlab_program();
+            program = found.empty() ? std::string("matlab") : found;
+        }
         if (program.empty() && !c["module"].str().empty()) program = "-m " + expand(c["module"].str());  // (a Python module: python -m's, from the folder)
         if (t.name.empty() || program.empty()) {
-            *problem = std::string(kRunConfigs) + ": a configuration needs a \"name\" and a \"program\" (or a Python \"module\")";
+            *problem = std::string(kRunConfigs) + ": a configuration needs a \"name\" and a \"program\" (or \"matlab\", or a Python \"module\")";
             continue;
         }
         t.program = program.starts_with("ssh://") || program.starts_with("docker://") || program.starts_with("-m ") ? program
+                    : !statement.empty() && program == "matlab"                                                   ? program  // (the PATH's, here or there)
                     : program[0] != '/'                                                ? root + "/" + program
                     : remote                                                           ? prefix + program  // (a whole path in a project there is a path there)
                                                                                        : program;
+        if (!statement.empty()) t.args = "-batch " + sh_quote(matlab_statement(statement, true));
         if (c["args"].is_array()) {
             for (const json::Value a : c["args"]) t.args += (t.args.empty() ? "" : " ") + sh_quote(expand(a.str()));
-        } else {
-            t.args = std::string(c["args"].str());  // (a line for the shell, which expands it)
+        } else if (c["args"].is_string()) {
+            t.args += (t.args.empty() ? "" : " ") + std::string(c["args"].str());  // (a line for the shell, which expands it)
         }
         for (const json::Value e : c["env"]) t.env.push_back(std::string(e.key()) + "=" + expand(e.str()));
         const std::string cwd = expand(c["cwd"].str());

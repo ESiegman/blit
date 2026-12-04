@@ -79,6 +79,11 @@ const std::vector<GrammarSource>& builtin_grammars() {
          .display = "Devicetree"},                                                                                                     // v0.15.0
         {.name = "kconfig", .repo = "tree-sitter-grammars/tree-sitter-kconfig", .rev = "9934ff456d867d0d0f98ef365a0de410ff4e6705",
          .display = "Kconfig"},                                                                                                        // v1.3.0
+        // MATLAB (.m, told from Objective-C's by its first line). Its own
+        // queries are in folders for each editor, with Neovim's old capture
+        // names: nvim-treesitter's, which pins this same commit.
+        {.name = "matlab", .repo = "acristoffers/tree-sitter-matlab", .rev = "1bdb8cf5e73620892a199f659ceb9c06d02e4b2f", .comment = "%",
+         .display = "MATLAB", .queries = "nvim-treesitter/nvim-treesitter@52773f0d13a0c11d0c3ef33c14ab6ecc1c17148b:runtime/queries/matlab"},  // v1.3.4
     };
     return list;
 }

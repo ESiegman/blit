@@ -4,7 +4,8 @@
 // CMake's "CMake Error at path:line (command):" with the lines under it,
 // make's "path:line: *** message", Python's tracebacks (the innermost
 // frame of the program's own, and the exception), its warnings and
-// pytest's "path.py:line: AssertionError"; and the sanitizers' reports
+// pytest's "path.py:line: AssertionError"; MATLAB's errors and warnings
+// (buildmatlab.cpp); and the sanitizers' reports
 // (AddressSanitizer, LeakSanitizer, ThreadSanitizer, MemorySanitizer: at
 // the first frame of a stack in the program's own files, what was wrong;
 // UndefinedBehaviorSanitizer's "path:line:col: runtime error: ..."). A
@@ -109,6 +110,11 @@ private:
     void test_end();
     bool cmake_line(std::string_view text);
     bool python_line(std::string_view text);
+    bool matlab_line(std::string_view text);      // buildmatlab.cpp: MATLAB's errors and warnings
+    void matlab_end();
+    void matlab_using();
+    bool matlab_file();
+    std::string matlab_place(std::string_view name);  // (a name in its stack: the project's file, "" if none)
     bool compiler_line(std::string_view text);
     bool report_line(std::string_view text);
     bool sanitizer_line(std::string_view text);
@@ -176,6 +182,18 @@ private:
     bool py_ = false;
     std::string py_path_;
     u32 py_line_ = 0;
+
+    // buildmatlab.cpp: an error being read (1 its message after "Error
+    // using", 2 its stack, 3 a file's "Error: File:" message, 4 the rest of a
+    // wrapped "Error: File:", gathered in mat_message_), whether it
+    // has been placed, the line after a frame (its code), what it says,
+    // the function "Error using" named, the line before (the message of
+    // an error with no "Error using"); a warning whose stack may follow.
+    u8 mat_ = 0;
+    bool mat_placed_ = false, mat_source_ = false, mat_warned_ = false;
+    std::string mat_message_, mat_using_, mat_prev_, mat_warning_;
+    u32 mat_using_line_ = 0;
+    BuildProblem mat_file_;
 
     // (Each kind's own state, below its name.)
     // buildvalidation.cpp:

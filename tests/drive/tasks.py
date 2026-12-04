@@ -170,7 +170,8 @@ def test_long_tasks(t):
     # about before anything ends them once they have run more than 10 s; their
     # time on the Run button and their rows.
     L = long_tasks(t)
-    t.check("a long task left running while another task runs (and ends)", run(t, L, "buildrun:Sim;buildrun:make;buildwait;builddump"), "Tasks: Sim Talk Quick | Make: >make make all compile_commands.json (last: 0) [Sim: running 0:00]")
+    # (Its time as long as make took to start and end: a second or two on a busy machine.)
+    t.check("a long task left running while another task runs (and ends)", re.sub(r"running 0:0[0-9]\]", "running 0:0S]", run(t, L, "buildrun:Sim;buildrun:make;buildwait;builddump")), "Tasks: Sim Talk Quick | Make: >make make all compile_commands.json (last: 0) [Sim: running 0:0S]")
     got = run(t, L, "buildrun:Sim;buildrun:make;buildwait;buildrun:make all;buildwait;dump")
     if re.search(r"Sim.*make all", got):
         got = "both tabs"

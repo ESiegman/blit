@@ -3,6 +3,7 @@
 #include "doclib.hpp"
 #include "projenv.hpp"
 #include "imagetabs.hpp"
+#include "mlx.hpp"
 #include "notebook.hpp"
 #include "pdftabs.hpp"
 #include "tabletabs.hpp"
@@ -216,6 +217,7 @@ bool App::init(std::string* err) {
     script_start();  // init.lua and the plugins, if there are any: settings, keys, commands (applua.cpp)
     if (script_) t_script_ns_ = now_ns() - t_script;
     plots_start();  // (blit_mpl for the Python processes started from here on: appplots.cpp)
+    matlab_helpers();  // (blit_figures for MATLAB's: appplots.cpp)
     session_create();  // (the start screen's Recent: how many tabs each folder brings back, read meanwhile)
     pane_->doc->ed.tab_width = cfg_.tab_width;
     pt_ = opt_.pt > 0 ? opt_.pt : cfg_.font_size;
@@ -232,7 +234,7 @@ bool App::init(std::string* err) {
     commands_create();
     jumps_create();
     // (A file on another machine, a picture, a PDF, a dump's waves or a table is opened once the window is up.)
-    const bool later_file = opt_.file && (is_remote(opt_.file) || ImageTabs::is_picture_path(opt_.file) || ImageTabs::is_data_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file) || TableTabs::is_table_path(opt_.file) || TableTabs::is_db_path(opt_.file) || TableTabs::is_data_path(opt_.file) ||
+    const bool later_file = opt_.file && (is_remote(opt_.file) || ImageTabs::is_picture_path(opt_.file) || ImageTabs::is_data_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file) || TableTabs::is_table_path(opt_.file) || TableTabs::is_db_path(opt_.file) || TableTabs::is_data_path(opt_.file) || TableTabs::is_mat_path(opt_.file) ||
                                          std::string_view(opt_.file).substr(std::string_view(opt_.file).find_last_of('/') + 1).starts_with("events.out.tfevents."));
     bool folder = false;  // blit DIR: a folder to work in, and its session (see appsession.cpp)
     if (opt_.file && !later_file)
@@ -243,6 +245,7 @@ bool App::init(std::string* err) {
             }
             file_ok = pane_->doc->ed.open(opt_.file, &file_err);
             if (file_ok && is_notebook_path(opt_.file)) nb_load(*pane_->doc);  // (a notebook: the script of its cells)
+            if (file_ok && is_mlx_path(opt_.file)) mlx_load(*pane_->doc);       // (a live script: its script)
             // Parsing starts right away, so colours are usually ready before
             // the window is.
             if (file_ok) start_syntax(opt_.goto_line > 0 ? opt_.goto_line - 1 : 0, true);
@@ -262,6 +265,11 @@ bool App::init(std::string* err) {
         return false;
     }
     t_sdl_ = now_ns();
+    // What the Plots folder's watch heard before now (FSEvents tells of the
+    // folder made and emptied, just after it starts) woke nothing: there was
+    // no SDL to wake. Taken, so the next figure wakes blit, as each one does
+    // (a watch wakes only for the first change since the last taken).
+    plots_take();
 
     // The font is found, loaded and rasterized on another thread while the
     // window is being created. That needs the display scale before there is
@@ -776,6 +784,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (WaveTabs::is_wave_path(full)) return wave_open(full);      // and a dump's waves (appwave.cpp)
     if (!text_open_ && !is_remote(full) && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return tensorboard_open(parent_of(full)), true;  // TensorBoard's: its run's scalars, as a table
     if (TableTabs::is_db_path(full)) return table_open(full);  // a SQLite database: its tables (here or there)
+    if (TableTabs::is_mat_path(full)) return table_open(full);  // a MAT-file: its variables (here or there)
     if (!text_open_ && !is_remote(full) && fwimage_path(full)) return fwimage_open(full);  // a firmware image: its ranges (appfwimage.cpp)
     if (!text_open_ && !is_remote(full) && full.ends_with(".ioc") && ioc_open(full)) return true;  // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
     if (!text_open_ && !is_remote(full) && TableTabs::is_table_path(full)) return table_open(full);  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
@@ -790,6 +799,7 @@ bool App::open_path(const char* p, bool must_exist) {
         fresh->as_text = text_open_;  // (a CSV or TSV: its text, not its table, when it comes)
     } else if (fresh->ed.open(p, &err)) {
         if (is_notebook_path(full)) nb_load(*fresh);  // (a notebook: the script of its cells)
+        if (is_mlx_path(full)) mlx_load(*fresh);      // (a live script: its script, read-only)
     } else {
         SDL_PathInfo info;
         if (SDL_GetPathInfo(p, &info)) {  // it is there, and cannot be read
