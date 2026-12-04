@@ -292,11 +292,15 @@ void App::pins_fill(i64 line) {
     } else {
         add(u.part + (u.chosen.empty() ? std::string() : " \xC2\xB7 choosing a ball for " + u.chosen), u.chosen.empty() ? 4 : 3);
         nl();
-        std::string head = "    ";
-        for (u32 c = 0; c < u.grid_cols; ++c) {
-            const std::string n = std::to_string(c + 1);
-            head += n.size() == 1 ? " " + n : n.substr(n.size() - 2);
+        // (columns two cells wide: from 10 on, the tens on a line above the units, so that numbers do not run together)
+        if (u.grid_cols >= 10) {
+            std::string tens = "    ";
+            for (u32 c = 0; c < u.grid_cols; ++c) tens += c + 1 >= 10 ? " " + std::to_string((c + 1) / 10 % 10) : std::string("  ");
+            add(tens, 4);
+            nl();
         }
+        std::string head = "    ";
+        for (u32 c = 0; c < u.grid_cols; ++c) head += " " + std::to_string((c + 1) % 10);
         add(head, 4);
         nl();
         u.grid_line = lines;
