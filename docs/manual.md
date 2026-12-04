@@ -6263,6 +6263,13 @@ command) from `amd-smi process --json`, looked at every other second;
 holding the GPU. Where amd-smi is not there, the driver's own files say
 the busy and VRAM. A machine with neither (a Mac) has no such section.
 
+"Show the GPU machine's report" looks at the project's machine once, for
+telling a changed machine from a regression: ROCm's version (`$ROCM_PATH/.info/version`),
+the GPU agents rocminfo names (`gfx942 × 8`), amd-smi's version, then
+`amd-smi static` (devices, partitions, driver and firmware), its bad
+pages, its ECC counts, and the driver's last lines in the kernel's log,
+in a tab of its own.
+
 ### Comparing files
 
 "Compare with another file…" compares the file in front with one chosen

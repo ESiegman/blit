@@ -1574,6 +1574,7 @@ private:
     void gpu_dump_waves();
     void job_dump_waves();
     void hipify_output(u64 term);
+    void gpu_report();
     void gpu_kernel_log(u64 term, const std::string& dir, i64 started_at);
     std::shared_ptr<struct AsmWork> asm_work_;
     // The Trace tab (apptrace.cpp): "Open a trace…", its readers, its cells, its keys.

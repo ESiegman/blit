@@ -262,3 +262,33 @@ def test_the_machine_tabs_gpus(t):
         "GPU 0    " + "\u2588" * 19 + "\u258d" + "\u00b7" * 4 + "  81%   \u2587",
         "         65.0 GB of 192.0 GB VRAM",
     ])
+
+
+def test_the_gpu_machines_report(t):
+    # "Show the GPU machine's report": ROCm's version, the GPU agents
+    # (rocminfo's gfx names, counted), amd-smi's version, then its static
+    # report, bad pages and ECC counts, and the driver's lines in the
+    # kernel's log, in a tab.
+    t.write("rocm/.info/version", "7.14.0-25\n")
+    t.write("bin/rocminfo", "#!/bin/sh\necho '  Name:                    AMD EPYC 9474F'\necho '  Name:                    gfx942'\necho '  Name:                    gfx942'\n", mode=0o755)
+    t.write("bin/amd-smi", '#!/bin/sh\ncase "$1" in version) echo "AMDSMI Tool: 27.1.0+abc | AMDSMI Library version: 26.1.0 | ROCm version: 7.14.0";; '
+            'static) printf "GPU: 0\\n    ASIC:\\n        MARKET_NAME: AMD Instinct MI300X VF\\n";; bad-pages) echo "GPU: 0";; metric) printf "GPU: 0\\n    ECC:\\n        TOTAL_CORRECTABLE_COUNT: 0\\n";; esac\n', mode=0o755)
+    t.init(INIT)
+    got = t.once("command:Show the GPU machine's report;wait:2000;frame;docdump:14", env={"PATH": t.path("bin") + os.pathsep + t.env["PATH"], "ROCM_PATH": t.path("rocm")})
+    i = next(k for k, l in enumerate(got) if l.startswith("GPU report: "))
+    t.check("ROCm, the agents counted, amd-smi's version, then its reports", got[i + 1:i + 15], [
+        "> |GPU machine: " + got[i + 1].split("GPU machine: ", 1)[-1],
+        "  ROCm      7.14.0-25",
+        "  Agents    gfx942 × 2",
+        "  amd-smi   AMDSMI Tool: 27.1.0+abc | AMDSMI Library version: 26.1.0 | ROCm version: 7.14.0",
+        "  ",
+        "  Devices (amd-smi static)",
+        "    GPU: 0",
+        "        ASIC:",
+        "            MARKET_NAME: AMD Instinct MI300X VF",
+        "  ",
+        "  Bad pages (amd-smi bad-pages)",
+        "    GPU: 0",
+        "  ",
+        "  Errors corrected and not (amd-smi metric --ecc)",
+    ])

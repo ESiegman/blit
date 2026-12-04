@@ -523,6 +523,7 @@ void App::commands_create() {
     own("Open a GPU dump\xE2\x80\xA6", {}, [this] { gpu_dump_pick(); });
     own("Dump the GPU's waves", {}, [this] { gpu_dump_waves(); });
     own("Dump a batch job's GPU waves", {}, [this] { job_dump_waves(); });
+    own("Show the GPU machine's report", {}, [this] { gpu_report(); });
     own("Open a trace\xE2\x80\xA6", {}, [this] { trace_pick(); });
     own("Stop when a HIP call fails (on or off)", {}, [this] { debug_toggle_hip_errors(); });
     own("Show the fault report", {}, [this] { debug_fault_open(); });

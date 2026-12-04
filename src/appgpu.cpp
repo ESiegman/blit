@@ -19,6 +19,7 @@
 #include "gpusample.hpp"
 #include "gpuwaves.hpp"
 #include "hipify.hpp"
+#include "missing.hpp"
 #include "remote.hpp"
 #include "wake.hpp"
 
@@ -255,6 +256,98 @@ void App::hipify_output(u64 term) {
         at = nl == std::string::npos ? text.size() : nl + 1;
     }
     debug_tab_fill(*t, std::move(text), std::move(off), std::move(style), 0, 0);
+}
+
+// "Show the GPU machine's report": the project's machine (this one or a
+// host) looked at once, for telling a changed machine from a regression:
+// ROCm's version, the GPU agents rocminfo names, amd-smi's version, its
+// static report (devices, partitions, driver and firmware), bad pages and
+// RAS errors, and the driver's last lines in the kernel's log, in a tab.
+void App::gpu_report() {
+    std::string host, there;
+    if (const std::string* root = panel_root()) split_remote(*root, &host, &there);
+    static constexpr const char* kScript =
+        "r=${ROCM_PATH:-/opt/rocm}; echo '== rocm'; if [ -r \"$r/.info/version\" ]; then cat \"$r/.info/version\"; else ls -d /opt/rocm-* 2>/dev/null | tail -n 1; fi; "
+        "echo '== agents'; if command -v rocminfo >/dev/null 2>&1; then rocminfo 2>/dev/null | sed -n 's/^ *Name: *\\(gfx[0-9a-z]*\\).*/\\1/p'; fi; "
+        "for c in version static bad-pages; do echo \"== $c\"; if command -v amd-smi >/dev/null 2>&1; then amd-smi $c 2>&1 | head -n 400; else echo '(amd-smi is not there)'; fi; done; "
+        "echo '== ras'; if command -v amd-smi >/dev/null 2>&1; then amd-smi metric --ecc 2>&1 | head -n 200; fi; "
+        "echo '== kernel'; { dmesg 2>/dev/null || journalctl -k -n 400 --no-pager 2>/dev/null; } | grep -i -E 'amdgpu|drm|kfd' | tail -n 20; true";
+    notify("Looking at the GPU machine\xE2\x80\xA6");
+    host_run(host, {"sh", "-c", kScript}, "/", [this, host](int, const std::string& out, const std::string&) {
+        // Its parts, by their "== name" lines.
+        std::vector<std::pair<std::string, std::string>> parts;
+        for (size_t at = 0; at < out.size();) {
+            size_t nl = out.find('\n', at);
+            if (nl == std::string::npos) nl = out.size();
+            const std::string line = out.substr(at, nl - at);
+            at = nl + 1;
+            if (line.starts_with("== ")) parts.emplace_back(line.substr(3), std::string());
+            else if (!parts.empty()) parts.back().second += line + "\n";
+        }
+        auto part = [&](std::string_view name) -> std::string {
+            for (const auto& [n, text] : parts)
+                if (n == name) return text;
+            return {};
+        };
+        auto first_line = [](std::string s) {
+            s = s.substr(0, s.find('\n'));
+            while (!s.empty() && (s.back() == ' ' || s.back() == '\r')) s.pop_back();
+            return s;
+        };
+        // The agents, counted by name ("gfx942 \xC3\x97 8").
+        std::vector<std::pair<std::string, int>> agents;
+        {
+            const std::string a = part("agents");
+            for (size_t at = 0; at < a.size();) {
+                size_t nl = a.find('\n', at);
+                if (nl == std::string::npos) nl = a.size();
+                const std::string name = a.substr(at, nl - at);
+                at = nl + 1;
+                if (name.empty()) continue;
+                auto it = std::ranges::find_if(agents, [&](const auto& x) { return x.first == name; });
+                if (it == agents.end()) agents.emplace_back(name, 1);
+                else ++it->second;
+            }
+        }
+        std::string text, rocm = first_line(part("rocm"));
+        std::vector<u32> off;
+        std::vector<u8> style;
+        auto put = [&](const std::string& l, u8 st) {
+            off.push_back(static_cast<u32>(text.size()));
+            style.push_back(st);
+            text += l + "\n";
+        };
+        put("GPU machine: " + machine_name(host), 3);
+        put("ROCm      " + (rocm.empty() ? std::string("not found (no $ROCM_PATH/.info/version, no /opt/rocm-*)") : rocm), 0);
+        std::string ag;
+        for (const auto& [n, k] : agents) ag += (ag.empty() ? "" : ", ") + n + (k > 1 ? " \xC3\x97 " + std::to_string(k) : std::string());
+        put("Agents    " + (ag.empty() ? std::string("none (rocminfo is not there, or names no GPU)") : ag), 0);
+        put("amd-smi   " + first_line(part("version")), 0);
+        static constexpr std::pair<const char*, const char*> kParts[] = {
+            {"static", "Devices (amd-smi static)"}, {"bad-pages", "Bad pages (amd-smi bad-pages)"}, {"ras", "Errors corrected and not (amd-smi metric --ecc)"}, {"kernel", "The driver in the kernel's log (last 20 lines)"}};
+        for (const auto& [key, title] : kParts) {
+            std::string body = part(key);
+            while (!body.empty() && body.back() == '\n') body.pop_back();
+            put("", 0);
+            put(title, 3);
+            if (body.empty()) {
+                put("  (nothing)", 4);
+                continue;
+            }
+            for (size_t at = 0; at <= body.size();) {
+                size_t nl = body.find('\n', at);
+                if (nl == std::string::npos) nl = body.size();
+                put("  " + body.substr(at, nl - at), 0);
+                at = nl + 1;
+            }
+        }
+        Doc* d = add_doc(pane_->tab + 1);
+        d->title = "GPU report: " + machine_name(host);
+        d->read_only = true;
+        for (size_t i = 0; i < pane_->docs.size(); ++i)
+            if (pane_->docs[i].get() == d) tab_show(i);
+        debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), 0, 0);
+    });
 }
 
 bool App::gpu_dump_key(const SDL_KeyboardEvent& k) {
