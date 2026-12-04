@@ -1,6 +1,6 @@
 #!/bin/sh
 # A stand-in for GitHub's gh, for tests/drive/git.py: canned answers for the pull
-# request commands blit runs, each call written to $GH_LOG.
+# request, CI run and issue commands blit runs, each call written to $GH_LOG.
 printf '%s\n' "$*" >>"${GH_LOG:-/dev/null}"
 case "$1 $2" in
     "pr list")
@@ -36,5 +36,21 @@ case "$1 $2" in
                 printf '%s\n' '{"displayTitle":"Louder poem","status":"completed","conclusion":"failure","headBranch":"main","headSha":"0123456789abcdef","event":"push","jobs":[{"databaseId":8001,"name":"build","status":"completed","conclusion":"failure","steps":[{"name":"Set up job","status":"completed","conclusion":"success","number":1},{"name":"Build","status":"completed","conclusion":"failure","number":2}]},{"databaseId":8002,"name":"lint","status":"completed","conclusion":"success","steps":[{"name":"Lint","status":"completed","conclusion":"success","number":1}]}]}' ;;
         esac ;;
     "run rerun"|"run cancel") ;;
+    "api repos/{owner}/{repo}/actions/runs/7001/artifacts")
+        printf '%s\n' '{"total_count":2,"artifacts":[{"id":9001,"name":"reports","size_in_bytes":2048,"expired":false},{"id":9000,"name":"old-logs","size_in_bytes":5000000,"expired":true}]}' ;;
+    "run download")  # (run download 7001 -n reports -D DIR: what gh takes out of the zip)
+        dir=$7
+        mkdir -p "$dir/sub"
+        printf '%s\n' '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"lint"}},"results":[{"ruleId":"L1","level":"warning","message":{"text":"a quiet word"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"file:///home/runner/work/ada/ada/poem.txt"},"region":{"startLine":3,"startColumn":1}}}]}]}]}' >"$dir/lint.sarif"
+        printf '%s\n' '<testsuites><testsuite name="t" tests="2"><testcase classname="poem" name="loud"><failure message="too loud"/></testcase><testcase classname="poem" name="soft"/></testsuite></testsuites>' >"$dir/sub/junit.xml"
+        printf '%s\n' 'TN:' 'SF:/home/runner/work/ada/ada/poem.txt' 'DA:1,1' 'DA:2,0' 'DA:3,4' 'end_of_record' >"$dir/lcov.info"
+        printf 'just notes\n' >"$dir/notes.txt" ;;
+    "issue list")
+        printf '%s\n' '[{"number":7,"title":"The poem is too quiet","author":{"login":"cy"},"labels":[{"name":"bug"},{"name":"poem"}],"comments":[{}],"updatedAt":"2026-11-30T10:00:00Z"},{"number":5,"title":"Rhymes","author":{"login":"bo"},"labels":[],"comments":[],"updatedAt":"2026-11-29T10:00:00Z"}]' ;;
+    "issue view")
+        printf '%s\n' '{"number":7,"title":"The poem is too quiet","body":"Line **two** cannot be heard.","author":{"login":"cy"},"state":"OPEN","stateReason":"","labels":[{"name":"bug"}],"assignees":[{"login":"ada"}],"milestone":{"title":"v1"},"comments":[{"author":{"login":"bo"},"body":"Agreed.","createdAt":"2026-11-30T11:00:00Z"}],"createdAt":"2026-11-30T09:00:00Z","url":"https://github.com/o/r/issues/7"}' ;;
+    "issue comment"|"issue close"|"issue reopen") ;;
+    "issue create")
+        printf '%s\n' 'https://github.com/o/r/issues/7' ;;
     *) echo "fake gh: no answer for: $*" >&2; exit 1 ;;
 esac

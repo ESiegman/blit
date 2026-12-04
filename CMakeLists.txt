@@ -155,23 +155,18 @@ else()
   # Debug build compiled like a release has on, wins over the plain one.)
   set_target_properties(blit_gpu PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
   # Pictures (src/picture_linux.cpp): PNG, JPEG, GIF and WebP by their own
-  # libraries, linked in (small, and nothing at startup); SVG by librsvg
-  # and PDF by poppler, both drawing through cairo, which are loaded when
-  # first wanted (they bring GLib and much more): only their headers are
-  # needed to build, and without them blit builds without SVG or PDF.
+  # libraries, linked in (small, and nothing at startup); SVG by librsvg,
+  # drawing through cairo, loaded when first wanted (they bring GLib and
+  # much more): only its headers are needed to build, and without them
+  # blit builds without SVG. PDFs are read by poppler's programs (pdfinfo,
+  # pdftoppm, pdftotext, pdftohtml), run apart: poppler is GPL, and is not
+  # loaded into blit (the owner's answer 40).
   find_package(PNG REQUIRED)
   find_package(GIF REQUIRED)
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(BLIT_PICTURES REQUIRED IMPORTED_TARGET libturbojpeg libwebp libwebpdemux)
   target_link_libraries(blit_gpu PUBLIC PNG::PNG GIF::GIF PkgConfig::BLIT_PICTURES ${CMAKE_DL_LIBS})
-  pkg_check_modules(BLIT_POPPLER poppler-glib cairo)
   pkg_check_modules(BLIT_RSVG librsvg-2.0 cairo)
-  if(BLIT_POPPLER_FOUND)
-    target_include_directories(blit_gpu SYSTEM PRIVATE ${BLIT_POPPLER_INCLUDE_DIRS})
-    target_compile_definitions(blit_gpu PRIVATE BLIT_HAVE_POPPLER=1)
-  else()
-    message(STATUS "poppler-glib's headers not found: building without PDFs")
-  endif()
   if(BLIT_RSVG_FOUND)
     target_include_directories(blit_gpu SYSTEM PRIVATE ${BLIT_RSVG_INCLUDE_DIRS})
     target_compile_definitions(blit_gpu PRIVATE BLIT_HAVE_RSVG=1)
@@ -238,9 +233,10 @@ target_sources(blit_core PRIVATE src/wavefst.cpp)
 # SQLite (third_party/sqlite: the 3.54.1 amalgamation, as sqlite.org gives
 # it), compiled as C, optimized in every build and out of link-time
 # optimization as libfst is. Read only and from worker threads: no loadable
-# extensions, no memory counting, a connection one thread's at a time.
+# extensions, no memory counting, a connection one thread's at a time;
+# FTS5 for the document library's full-text index (doclib.cpp).
 add_library(blit_sqlite STATIC third_party/sqlite/sqlite3.c)
-target_compile_definitions(blit_sqlite PRIVATE SQLITE_OMIT_LOAD_EXTENSION SQLITE_DEFAULT_MEMSTATUS=0 SQLITE_THREADSAFE=2 SQLITE_OMIT_DEPRECATED SQLITE_OMIT_SHARED_CACHE SQLITE_LIKE_DOESNT_MATCH_BLOBS)
+target_compile_definitions(blit_sqlite PRIVATE SQLITE_ENABLE_FTS5 SQLITE_OMIT_LOAD_EXTENSION SQLITE_DEFAULT_MEMSTATUS=0 SQLITE_THREADSAFE=2 SQLITE_OMIT_DEPRECATED SQLITE_OMIT_SHARED_CACHE SQLITE_LIKE_DOESNT_MATCH_BLOBS)
 target_include_directories(blit_sqlite SYSTEM INTERFACE third_party/sqlite)
 target_compile_options(blit_sqlite PRIVATE -O2 -w)
 set_target_properties(blit_sqlite PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
@@ -302,6 +298,13 @@ target_include_directories(blit_openexr SYSTEM PRIVATE third_party/openexr/exter
 target_compile_options(blit_openexr PRIVATE -O2 -w $<$<COMPILE_LANGUAGE:CXX>:-fexceptions -frtti>)
 target_link_libraries(blit_openexr PRIVATE Threads::Threads)  # (OpenJPH's std::call_once)
 set_target_properties(blit_openexr PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
+# Archives read as folders (src/archive.cpp): zip's deflate through zlib,
+# a .tar.zst through the zstd blit_openexr already carries.
+find_package(ZLIB REQUIRED)
+add_library(blit_archive STATIC src/archive.cpp)
+target_include_directories(blit_archive PUBLIC src)
+target_include_directories(blit_archive SYSTEM PRIVATE third_party/openexr/external/zstd/lib)
+target_link_libraries(blit_archive PUBLIC blit_openexr ZLIB::ZLIB)
 
 # Working on another machine's files (src/remote.*): blit's agent runs there.
 # This machine's kind of agent is built here (for any Mac of its kind, not
@@ -309,7 +312,7 @@ set_target_properties(blit_openexr PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF I
 # src/agent/build.sh builds (GCC 16 in a container) and which are kept with
 # the sources.
 if(NOT WIN32)
-  add_executable(blit-agent src/agent/blit-agent.cpp src/finder.cpp src/fuzzy.cpp src/pty.cpp src/usb.cpp src/serial.cpp src/pump.cpp)
+  add_executable(blit-agent src/agent/blit-agent.cpp src/finder.cpp src/fuzzy.cpp src/pty.cpp src/usb.cpp src/serial.cpp src/pump.cpp src/sample.cpp src/table.cpp src/regex.cpp src/buffer.cpp)
   target_include_directories(blit-agent PRIVATE src)
   target_link_libraries(blit-agent PRIVATE Threads::Threads blit_sqlite)  # (kQuery: another machine's databases asked there)
   # (USB devices, for the probe picker: src/usb.cpp reads them through IOKit.)
@@ -323,7 +326,7 @@ if(NOT WIN32)
     target_compile_options(blit-agent PRIVATE -mcpu=apple-m1)
   endif()
   blit_static_runtime(blit-agent)
-  target_sources(blit_core PRIVATE src/remote.cpp src/profile.cpp)
+  target_sources(blit_core PRIVATE src/remote.cpp src/remotewatch.cpp src/sample.cpp src/profile.cpp)
   target_sources(blit_core PRIVATE src/term.cpp src/pty.cpp src/history.cpp)
   # (A terminal's pictures may come zlib compressed: kitty's graphics protocol.)
   find_package(ZLIB REQUIRED)
@@ -331,7 +334,7 @@ if(NOT WIN32)
   add_dependencies(blit_core blit-agent)
   set_property(SOURCE src/remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_HERE="${CMAKE_BINARY_DIR}/blit-agent")
   set_source_files_properties(src/remote.cpp PROPERTIES OBJECT_DEPENDS
-    "${CMAKE_BINARY_DIR}/blit-agent;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-x86_64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-aarch64")
+    "${CMAKE_BINARY_DIR}/blit-agent;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-x86_64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-aarch64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-armv7;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-riscv64")
   # The allocation sampler a profile of allocations puts into the program
   # (src/alloc): a shared library built here, which blit carries
   # (profile.cpp embeds it, and writes it out when it is wanted).
@@ -400,7 +403,7 @@ target_link_libraries(blit_lsp PUBLIC blit_core)
 
 # The editor. Shaders are compiled offline by shaders/build.sh and the results
 # are checked in under shaders/gen, so this needs no shader tools.
-add_executable(blit src/main.cpp src/app.cpp src/applsp.cpp src/apppanel.cpp src/apptabs.cpp src/appsplit.cpp src/appgit.cpp src/gitpanel.cpp src/appvim.cpp src/appshape.cpp src/appedit.cpp src/apptest.cpp src/folds.cpp src/snippet.cpp src/appsnippet.cpp src/appfx.cpp src/appfind.cpp src/appstatus.cpp src/appstart.cpp src/appsession.cpp src/appremote.cpp src/remotefiles.cpp src/appprofile.cpp src/appterm.cpp src/termtabs.cpp src/apppython.cpp src/appcommands.cpp src/appdebug.cpp src/debugger.cpp src/svd.cpp src/appbuild.cpp src/builds.cpp src/appmarkdown.cpp src/appdocs.cpp src/appplots.cpp src/projenv.cpp src/appcmake.cpp src/cmakeproj.cpp src/editorconfig.cpp src/appeditorconfig.cpp src/vscode.cpp src/trust.cpp src/htmldoc.cpp src/appdevdocs.cpp src/appasm.cpp src/asm.cpp src/appnotebook.cpp src/notebook.cpp src/nbview.cpp src/kernel.cpp src/texdata.cpp src/inspect.cpp src/apppeek.cpp src/apphistory.cpp src/wrap.cpp src/appwrap.cpp src/apppr.cpp src/appci.cpp src/appfocus.cpp src/appsettings.cpp src/appupdate.cpp src/appcontainer.cpp src/watch.cpp src/appminimap.cpp src/appspell.cpp src/spell.cpp src/appimage.cpp src/imagetabs.cpp src/picturestore.cpp src/apppdf.cpp src/pdftabs.cpp src/apptable.cpp src/appbenchres.cpp src/benchres.cpp src/appreport.cpp src/report.cpp src/tabletabs.cpp src/table.cpp src/sql.cpp src/compute.cpp src/memchart.cpp src/profread.cpp src/appinstance.cpp src/instance.cpp src/loginpath.cpp src/look.cpp src/build.cpp src/engine.cpp src/filelist.cpp src/apphdl.cpp src/apphdlwave.cpp src/appschematic.cpp src/hdlindex.cpp src/netlist.cpp src/schematic.cpp src/fsm.cpp src/install.cpp src/appinstall.cpp src/tests.cpp src/fsio.cpp src/project.cpp src/libraries.cpp src/markdown.cpp src/dap.cpp src/applua.cpp src/luaapi.cpp src/git.cpp src/tree.cpp src/render.cpp src/raster.cpp src/diagram.cpp src/chart.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp)
+add_executable(blit src/main.cpp src/app.cpp src/applsp.cpp src/apppanel.cpp src/apptabs.cpp src/appsplit.cpp src/appgit.cpp src/apparchive.cpp src/gitpanel.cpp src/appvim.cpp src/appshape.cpp src/appedit.cpp src/apptest.cpp src/folds.cpp src/snippet.cpp src/appsnippet.cpp src/appfx.cpp src/appfind.cpp src/appstatus.cpp src/appstart.cpp src/appsession.cpp src/appremote.cpp src/remotefiles.cpp src/appprofile.cpp src/appterm.cpp src/termtabs.cpp src/shellint.cpp src/apppython.cpp src/appcommands.cpp src/appdebug.cpp src/debugger.cpp src/svd.cpp src/xmltree.cpp src/appbuild.cpp src/builds.cpp src/appmarkdown.cpp src/appdocs.cpp src/applibrary.cpp src/apppacks.cpp src/packs.cpp src/appplots.cpp src/projenv.cpp src/appcmake.cpp src/cmakeproj.cpp src/editorconfig.cpp src/appeditorconfig.cpp src/vscode.cpp src/trust.cpp src/htmldoc.cpp src/appdevdocs.cpp src/appasm.cpp src/asm.cpp src/appnotebook.cpp src/notebook.cpp src/nbview.cpp src/kernel.cpp src/texdata.cpp src/inspect.cpp src/doclib.cpp src/apppeek.cpp src/apphistory.cpp src/wrap.cpp src/appwrap.cpp src/apppr.cpp src/appissues.cpp src/appci.cpp src/appresults.cpp src/appfocus.cpp src/appsettings.cpp src/appupdate.cpp src/appcontainer.cpp src/watch.cpp src/appminimap.cpp src/appspell.cpp src/spell.cpp src/appimage.cpp src/imagetabs.cpp src/picturestore.cpp src/apppdf.cpp src/pdftabs.cpp src/apptable.cpp src/appbenchres.cpp src/benchres.cpp src/appreport.cpp src/report.cpp src/tabletabs.cpp src/table.cpp src/remotetable.cpp src/slurm.cpp src/appslurm.cpp src/dired.cpp src/appdired.cpp src/sql.cpp src/compute.cpp src/memchart.cpp src/profread.cpp src/appinstance.cpp src/instance.cpp src/loginpath.cpp src/look.cpp src/build.cpp src/engine.cpp src/filelist.cpp src/apphdl.cpp src/apphdlwave.cpp src/appschematic.cpp src/hdlindex.cpp src/netlist.cpp src/schematic.cpp src/fsm.cpp src/install.cpp src/appinstall.cpp src/tests.cpp src/fsio.cpp src/project.cpp src/libraries.cpp src/markdown.cpp src/dap.cpp src/applua.cpp src/luaapi.cpp src/git.cpp src/tree.cpp src/render.cpp src/raster.cpp src/diagram.cpp src/chart.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp)
 # The Vulkan spec's statements of the validation layers' VUIDs.
 target_sources(blit PRIVATE src/appvalidusage.cpp)
 # The system's notifications (a task that ended behind another window).
@@ -446,7 +449,7 @@ set_source_files_properties(src/wavetile.cpp PROPERTIES COMPILE_OPTIONS "-ffp-co
 # diagrams' pixels differed from a Mac's with BLIT_LTO on, none with it
 # off). They are drawn on the preview's thread, never on a frame's path.
 set_source_files_properties(src/raster.cpp src/diagram.cpp src/chart.cpp src/memchart.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto")
-target_link_libraries(blit PRIVATE blit_view blit_syntax blit_lsp blit_gpu blit_sqlite blit_lexbor blit_openexr blit_lua SDL3::SDL3)
+target_link_libraries(blit PRIVATE blit_view blit_syntax blit_lsp blit_gpu blit_sqlite blit_lexbor blit_openexr blit_archive blit_lua SDL3::SDL3)
 # Spelling on Linux: Hunspell, linked in (third_party/hunspell: 1.7.6,
 # MPL 1.1 / GPL 2 or later / LGPL 2.1 or later, used under the GPL), and
 # SCOWL's en_US dictionary (2026.02.25), installed beside the program and
@@ -514,7 +517,7 @@ if(BLIT_DEV)
 
   # Random edits checked against a plain std::string model, and unit tests.
   add_executable(blit_fuzz tests/fuzz_buffer.cpp src/tree.cpp src/git.cpp src/instance.cpp src/folds.cpp src/tests.cpp src/snippet.cpp src/asm.cpp src/notebook.cpp src/nbview.cpp src/markdown.cpp src/history.cpp src/fsio.cpp src/wrap.cpp src/dap.cpp src/look.cpp src/raster.cpp src/diagram.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp)
-  target_link_libraries(blit_fuzz PRIVATE blit_view blit_syntax blit_lsp SDL3::SDL3 ZLIB::ZLIB)
+  target_link_libraries(blit_fuzz PRIVATE blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
   if(NOT WIN32)
     target_compile_definitions(blit_fuzz PRIVATE BLIT_FAKE_SSH="${CMAKE_SOURCE_DIR}/tests/fake-ssh.sh" BLIT_PROFILE_DATA="${CMAKE_SOURCE_DIR}/tests/profile")
   endif()
@@ -569,6 +572,8 @@ if(BLIT_DEV)
     blit_drive_test(look)
     # The file tree and the disk: watched, rows chosen, trashed, dragged into folders.
     blit_drive_test(tree)
+    # A folder as text: edited, and saving it does what the edit asks (here and through an agent).
+    blit_drive_test(dired)
     # The settings screen, written into init.lua.
     blit_drive_test(settings)
     # Updates, against a release made in a scratch folder (file:// URLs).
@@ -580,6 +585,8 @@ if(BLIT_DEV)
     # Which language a file is, what init.lua says of languages, and the ones built in.
     blit_drive_test(langs)
     blit_drive_test(find)
+    # Go to file's preview and ranking, pinned files, the tree's marks, reveal and type-ahead.
+    blit_drive_test(finding)
     blit_drive_test(shape)
     blit_drive_test(edit)
     blit_drive_test(testing)

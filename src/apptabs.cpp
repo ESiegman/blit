@@ -849,6 +849,8 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
                     }
                 }
                 if (mark) box.cells[static_cast<size_t>(r + 1) * cols - 1] = mark;
+            } else if (at < doc.line_signs.size() && doc.line_signs[at]) {  // (a diff tab's line of code added, or taken away)
+                box.cells[static_cast<size_t>(r + 1) * cols - 1] = (font.glyph(0x258E) & (Font::kWide - 1)) | ((doc.line_signs[at] == 1 ? kInkAdded : kInkDiagnostic) << kCellInkShift);
             }
             if (!head) continue;  // (a wrapped line's later row: no number)
             // Digits are their own glyph slots; the cursor's line stands out.

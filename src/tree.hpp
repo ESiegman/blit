@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "archive.hpp"
 #include "common.hpp"
 
 namespace blit {
@@ -23,6 +24,14 @@ struct FileIcon {
 };
 FileIcon file_icon(std::string_view name, bool folder, bool open);
 
+// Archives shown as folders: whether a path is an archive file or inside
+// one (an archive's name, then a file there, or one known as an archive:
+// another machine's), and which (`file`) and where in it (`inner`: "" its
+// top); and the archive at a path, read (here, or from another machine)
+// and kept, a few of them, while each file is as it was.
+bool archive_split(const std::string& path, std::string* file, std::string* inner);
+std::shared_ptr<const Archive> archive_open(const std::string& file, std::string* why);
+
 class FileTree {
 public:
     struct Node {
@@ -30,6 +39,7 @@ public:
         bool dir = false;
         bool open = false;     // a folder showing its contents
         bool loaded = false;   // its contents have been read at least once
+        u8 archive = 0;        // 1: an archive, shown as a folder of what it holds; 2: in one (only to read, and take out)
         Node* parent = nullptr;
         std::vector<std::unique_ptr<Node>> kids;
     };
@@ -112,5 +122,11 @@ private:
     std::vector<Change> changes_;
     std::shared_ptr<Reader> reader_;
 };
+
+// A file or folder here moved to the system's Trash, where there is one
+// (macOS, Linux; BLIT_TRASH_DIR: another folder for it), else deleted (a
+// file, an empty folder). `plain`: no extension kept at the end of its name
+// when the Trash has one of that name (a folder).
+bool trash_here(const std::string& path, bool plain, std::string* err);
 
 }  // namespace blit

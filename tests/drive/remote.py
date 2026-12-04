@@ -335,6 +335,84 @@ def test_folders_and_unreachable_hosts(t):
         there.end()
 
 
+def test_hosts_ports_the_log_and_programs_there(t):
+    # The hosts ssh's config names, the files it includes too (Include), those
+    # gone to lately first, each with the folders Recent holds there; a
+    # host:port (ssh -p); the remote log; and blit.system on a host.
+    there = There(t)
+    r, d = there.r, t.dir
+    t.write("home/.ssh/config", "Include config.d/*\nHost box\n    HostName example.invalid\nHost *.wild\n    User x\nHost other second\n")
+    t.write("home/.ssh/config.d/lab", "Host=lab\n")
+    home = {"HOME": d + "/home"}
+    try:
+        got = run(there, "find:folder;text:ssh://;finddump", env=home)
+        check(t, "the hosts, those included too", re.sub(r"\[.*ssh://", "[ssh://", got), "folder [ssh://] 6 : >./ ../ box/ lab/ other/ second/")
+        run(there, "remotewait;frame", r, env=home)  # (in Recent, from here on)
+        got = run(there, "find:folder;text:ssh://;finddump", env=home)
+        check(t, "the host gone to last first, with its folder (those that fit)", re.sub(r"\[.*ssh://", "[ssh://", got), "folder [ssh://] 7 : >./ ../ box/ box~/work/ lab/ other/")
+        args = t.path("args")
+        port = "ssh://box:2222" + there.work
+        got = run(there, "remotewait;frame;lua:print(blit.workdir());remotelog", port, env={"BLIT_FAKE_ARGS": args})
+        said = [l for l in got.split(" ;; ") if "fake-ssh.sh" not in l]
+        check(t, "a host:port: ssh -p, and the log", re.sub(r"Darwin \w+|Linux \w+", "SYSTEM", re.sub(r"answered in \d+ ms", "answered in N ms", " ;; ".join(said))),
+              "blit: ssh://box:2222~/work ;; box:2222 ;;   connecting to box:2222 ;;   up: blit-agent 9 (SYSTEM), level 9, lasting; hello answered in N ms")
+        with open(args) as f:
+            check(t, "(ssh given the port, and the host without it)", re.sub(r".* (-p \S+ -- \S+)$", r"\1", f.read().strip().splitlines()[-1]), "-p 2222 -- box")
+        script = ("lua:local r = blit.system({'sh', '-c', 'pwd && echo $0 >&2 && exit 3'}, {host = 'box', cwd = '%s'}) print(r.code, r.stdout, r.stderr);"
+                  "lua:blit.system({'sh', '-c', 'echo later'}, {host = 'box'}, function(r) print('done', r.code, r.stdout) end);luawait" % there.work)
+        got = run(there, "remotewait;" + script, r)
+        check(t, "blit.system on a host: waited for (its folder there, what it wrote, its errors, its code), and not", got, "blit: 3\t~/work ;; \tsh ;;  ;; blit: done\t0\tlater ;; ")
+    finally:
+        there.end()
+
+
+def test_the_host_table_and_the_projects_environment(t):
+    # init.lua's remote.hosts.NAME: every program there started under its
+    # wrap with its env, the agent kept in its agent_dir; and the project's
+    # environment there (its .blit/env) in what a terminal there runs.
+    there = There(t)
+    r, w, T = there.r, there.work, there.home
+    init = t.write("hosts.lua", INIT + 'blit.opt.remote.hosts.box = { env = { BLIT_HOSTVAR = "from-the-table" }, wrap = { "env", "BLIT_WRAPPED=yes" }, agent_dir = "scratch/agent" }\n')
+    t.write(w + "/envrun/.blit/env", "export BLIT_PROJ_THERE=proj\n")
+    t.write(w + "/envrun/show", '#!/bin/sh\necho "$BLIT_PROJ_THERE $BLIT_HOSTVAR $BLIT_WRAPPED" >"$HOME/env.txt"\n', 0o755)
+    t.write(w + "/envrun/.blit/run.json", '{ "configurations": [ { "name": "show", "program": "show" } ] }\n')
+    agents = os.path.join(T, "scratch", "agent")
+    try:
+        got = run(there, "remotewait;lua:local x = blit.system({'sh', '-c', 'echo $BLIT_HOSTVAR $BLIT_WRAPPED'}, {host = 'box'}) print(x.stdout);remotelog", r, init=init)
+        said = [l for l in got.split(" ;; ") if "fake-ssh.sh" not in l and "up:" not in l]
+        check(t, "a program there: under the host's wrap, with its env; the log says so", " ;; ".join(said),
+              "blit: from-the-table yes ;;  ;; box ;;   the agent kept in scratch/agent ;;   programs started under env BLIT_WRAPPED=yes with 1 variable ;;   connecting to box ;;   copying blit's agent to box")
+        t.check("(the agent kept in the host's agent_dir)", [n.startswith("blit-agent-") for n in os.listdir(agents)], [True])
+        got = run(there, "remotewait;frame;buildrun;buildwait;builddump", r + "/envrun", init=init)
+        check(t, "what a terminal there runs: the project's variables there too", "%s | %s" % (got, read(T + "/env.txt").rstrip("\n")), "Run: >show (last: 0) | proj from-the-table yes")
+    finally:
+        there.end()
+        found = subprocess.run(["pgrep", "-f", agents], stdout=subprocess.PIPE, text=True).stdout.split()
+        for p in found:  # (the agent kept there: by its pid, as end() does)
+            try:
+                os.kill(int(p), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
+def test_the_agent_started_under_srun(t):
+    # remote.hosts.NAME.via: the agent itself started under those words
+    # there (srun --jobid=N --overlap, onto a job's node; env here), and so
+    # every program it starts.
+    there = There(t)
+    r = there.r
+    init = t.write("via.lua", INIT + 'blit.opt.remote.hosts.box = { via = { "env", "BLIT_VIA=through" } }\n')
+    try:
+        got = run(there, "remotewait;lua:local x = blit.system({'sh', '-c', 'echo $BLIT_VIA'}, {host = 'box'}) print(x.stdout);remotelog", r, init=init)
+        said = [l for l in got.split(" ;; ") if "fake-ssh.sh" not in l and "up:" not in l and "copying" not in l]
+        check(t, "a program there: the agent's environment, as via gave it; the log says so", " ;; ".join(said),
+              "blit: through ;;  ;; box ;;   the agent started under env BLIT_VIA=through ;;   connecting to box")
+        said = run(there, "frame", init=t.write("via2.lua", INIT + 'blit.opt.remote.hosts.box = { via = "srun" }\n')).split(" ;; ")[0]
+        check(t, "not a list: said", said, 'blit: via2.lua:4: remote.hosts.box.via should be a list like ["srun", "--jobid=48211", "--overlap"], with no \' in it')
+    finally:
+        there.end()
+
+
 def test_no_key_for_the_host(t):
     # ssh's questions come to blit's box, hidden as they are typed. (The
     # password is the test's own, made up here.)
@@ -387,7 +465,7 @@ def test_folders_the_finder_and_the_box_that_opens_files(t):
         check(t, 'the box that opens files, in a folder there', run(there, "remotewait;find:open;remotewait;finddump;text:src/;remotewait;finddump", r), 'open [ssh://box~/work/] 4 : >../ src/ fresh.txt notes.txt ;; open [ssh://box~/work/src/] 2 : >../ main.cpp')
         check(t, 'a folder listed on a slow host: typing goes on, and its files come when they do', slow(there, "remotewait;find:open;remotewait;clock;text:src/;within:300;finddump;text:m;remotewait;finddump", r), 'within 300 ms ;; open [ssh://box~/work/src/] 1 : >../ ;; open [ssh://box~/work/src/m] 1 : >main.cpp')
         got = run(there, "find:folder;text:ssh://;finddump", env={"HOME": d + "/home"})
-        check(t, 'ssh:// typed: the hosts ~/.ssh/config names (not its patterns)', re.sub(r"\[.*ssh://", "[ssh://", got), 'folder [ssh://] 5 : >./ ../ box/ other/ second/')
+        check(t, 'ssh:// typed: the hosts ~/.ssh/config names (not its patterns), the one gone to with its folder first', re.sub(r"\[.*ssh://", "[ssh://", got), 'folder [ssh://] 6 : >./ ../ box/ box~/work/ other/ second/')
         got = run(there, "find:folder;text:ssh://tester@box;finddump;key:Return;remotewait;settle;finddump;key:Return;lua:print(blit.workdir())", env={"HOME": d + "/home"})
         check(t, 'a host it does not name, typed: offered as it is, and Enter goes to its home folder', re.sub(r"\[[^]]*ssh://", "[ssh://", got), 'folder [ssh://tester@box] 1 : >tester@box/ ;; folder [ssh://tester@box/~/] 3 : >./ ../ work/ ;; blit: ssh://tester@box~')
     finally:
@@ -977,6 +1055,30 @@ def test_a_task_that_ends_there(t):
         there.end()
 
 
+def test_watched_there(t):
+    # What changes there is heard without asking: by blit's agent there
+    # (inotify) on Linux, else (an agent on a Mac) looked at every second
+    # (remote.poll = 1): a file made there is in the tree, and the open
+    # file written there is read again.
+    there = There(t)
+    init = t.write("poll.lua", INIT + "blit.opt.remote.poll = 1\n")
+    how = "by the agent" if sys.platform.startswith("linux") else "looked at every 1000 ms"
+    r = there.r
+
+    def write(b):
+        time.sleep(1.5)  # (the watch asked for, or first looked at, before)
+        with open(os.path.join(there.work, "new.txt"), "w") as f:
+            f.write("new\n")
+        with open(os.path.join(there.work, "notes.txt"), "a") as f:
+            f.write("there\n")
+
+    try:
+        got = run(there, ["remotewait;panel;frame;open:%s/notes.txt;remotewait;treewait;frame;treedump;watchhow" % r, write, "watchwait;remotewait;treewait;frame;treedump;lsptext"], r, init=init)
+        check(t, "a file made there, and the open file written there: heard", got, "tree: src/@42 notes.txt@57 ;; watch: %s ;; tree: src/@42 new.txt@57 notes.txt@73 ;; hello / world / there / " % how)
+    finally:
+        there.end()
+
+
 def test_a_python_file_there(t):
     # Its project's Python found there (through the agent, on a worker:
     # nothing here waits for it, on a slow host either), named in the status
@@ -1074,13 +1176,111 @@ def test_a_tcp_port_there(t):
         got = run(there, "remotewait;forward:%s:localhost:%s;command:Stop reaching a port on another machine…;finddump;key:Return;forwarddump;lua:os.execute('python3 %s client %s hello > %s 2>&1')" % (here_port, there_port, tcp, here_port, d + "/tcp3"), r)
         last = (read(d + "/tcp3").splitlines() or [""])[-1].split(":")[0]
         check(t, 'stopped: no longer reached', "%s | %s" % (ports(got), last), 'blit: localhost:HERE here reaches localhost:THERE on box ;; pick [] 1 : >localhost:HERE  localhost:THERE on box ;; blit: localhost:HERE no longer reaches localhost:THERE on box ;; no ports reached | ConnectionRefusedError')
-        check(t, 'not a port: said', run(there, "remotewait;forward:a:b;forward:70000", r), 'blit: Not a port: a:b (a port, HOST:PORT, or LOCAL:HOST:PORT) ;; blit: Not a port: 70000 (a port, HOST:PORT, or LOCAL:HOST:PORT)')
+        check(t, 'not a port: said', run(there, "remotewait;forward:a:b;forward:70000", r), 'blit: Not a port: a:b (a port, HOST:PORT, or LOCAL:HOST:PORT; -R for one there reaching one here) ;; blit: Not a port: 70000 (a port, HOST:PORT, or LOCAL:HOST:PORT; -R for one there reaching one here)')
         check(t, 'a project here: nothing to reach', run(there, "command:Reach a port on the project's machine…", d + "/m.txt"), 'blit: The project is on this machine: its ports are reached here as they are')
         got = " ;; ".join(ports(l) for l in lines_of(there, "remotewait;forward:%s:localhost:%s;lua:os.execute('python3 %s client %s hello > /dev/null 2>&1');forwarddump" % (here_port, there_port, tcp, here_port), r, env={"BLIT_AGENT_LEVEL": "5"}))
         check(t, 'an agent from before the pumps: said', got, "blit: localhost:HERE here reaches localhost:THERE on box ;; blit: blit's agent on box is too old to reach a port there ;; localhost:HERE localhost:THERE on box 0")
     finally:
         server.kill()
         server.wait()
+        there.end()
+
+
+def test_a_port_here_reached_from_there(t):
+    # -R: a port there (the agent listening, blit-agent --accept) whose
+    # connections reach a server here; the ports listening there offered;
+    # named ports; and ss's and lsof's lines read.
+    there = There(t)
+    r, d = there.r, t.dir
+    tcp = t.write("tcp.py", TCP)
+    free = lambda: subprocess.run([sys.executable, tcp, "free"], stdout=subprocess.PIPE, text=True).stdout.strip()
+    here_port, there_port = free(), free()
+    server = subprocess.Popen([sys.executable, tcp, "server", here_port])
+
+    def ports(s):
+        return s.replace(there_port, "THERE").replace(here_port, "HERE")
+
+    try:
+        drive.wait_for(lambda: subprocess.run([sys.executable, tcp, "client", here_port, "x"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0)
+        client = "lua:os.execute('python3 %s client %s hello > %s')" % (tcp, there_port, d + "/rtcp1")
+        got = run(there, "remotewait;forward:-R %s:localhost:%s;forwardwait;%s;forwarddump" % (there_port, here_port, client), r)
+        check(t, 'a port there reaching one here: what is sent to it there comes back from here', "%s | %s" % (ports(got), read(d + "/rtcp1").rstrip("\n")),
+              'blit: localhost:THERE on box reaches localhost:HERE here ;; localhost:THERE on box -> localhost:HERE listening | HELLO')
+        got = run(there, "remotewait;forward:-R %s:%s;forwardwait;forward:-R %s:%s;forwardwait;forwarddump" % (there_port, here_port, there_port, free()), r)
+        t.check('one there already listening on it: why it cannot, said', re.sub(r"localhost:\d+ here", "localhost:ANY here", ports(got)).split(" ;; ")[0:2],
+              ['blit: localhost:THERE on box reaches localhost:HERE here', 'blit: box: Cannot listen on port THERE: Address already in use'])
+        got = run(there, "remotewait;forward:-R 0:%s;forwardwait;command:Stop reaching a port on another machine…;finddump;key:Return;forwarddump" % here_port, r)
+        check(t, '-R 0: a port that machine gives; and stopped', re.sub(r"localhost:\d+ on box", "localhost:GIVEN on box", ports(got)),
+              'blit: localhost:GIVEN on box reaches localhost:HERE here ;; pick [] 1 : >localhost:GIVEN on box  reaches localhost:HERE here ;; blit: localhost:GIVEN on box no longer reaches localhost:HERE here ;; no ports reached')
+        check(t, 'not a port: said', run(there, "remotewait;forward:-R x", r), 'blit: Not a port: -R x (-R PORT, -R PORT:PORT HERE, or -R PORT:HOST:PORT)')
+        ss = t.write("ss.txt", 'LISTEN 0      4096       127.0.0.1:8888       0.0.0.0:*    users:(("jupyter-lab",pid=1234,fd=5))\n'
+                     'LISTEN 0      4096           [::1]:8888          [::]:*    users:(("jupyter-lab",pid=1234,fd=6))\n'
+                     'LISTEN 0      128          0.0.0.0:22         0.0.0.0:*\n')
+        lsof = t.write("lsof.txt", "COMMAND   PID USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME\n"
+                       "Python   4321 me      3u  IPv4 0x1234567890      0t0  TCP 127.0.0.1:6006 (LISTEN)\n"
+                       "Google\\x20 999 me     30u  IPv6 0x1234567891      0t0  TCP *:7000 (LISTEN)\n")
+        check(t, "ss's and lsof's lines: each port once, where, and its program", run(there, "listening:%s;listening:%s" % (ss, lsof)),
+              '22 all | 8888 loopback jupyter-lab ;; 6006 loopback Python | 7000 all Google ')
+        named = t.write("named.lua", INIT + 'blit.opt.remote.ports.web = { forward = "-R %s:%s" }\nblit.opt.remote.ports.lab = { host = "other", forward = "8888" }\n' % (there_port, here_port))
+        got = run(there, "remotewait;command:Reach a port on the project's machine…;findwait;finddump;text:web;finddump;key:Return;forwardwait;forwarddump", r, init=named)
+        said = ports(got).split(" ;; ")
+        said[0] = re.sub(r"pick \[\] \d+ : (.*? on box).*", r"pick [] N : \1", said[0])  # (those listening on this machine after them)
+        t.check("the box: named ports first, then those listening there; one chosen reached", said,
+              ['pick [] N : >lab   8888 on other web   -R THERE:HERE on box', 'pick [web] 1 : >web   -R THERE:HERE on box', 'blit: localhost:THERE on box reaches localhost:HERE here', 'localhost:THERE on box -> localhost:HERE listening'])
+    finally:
+        server.kill()
+        server.wait()
+        there.end()
+
+
+def test_the_machine_there(t):
+    # blit.machine: one look at this machine, and at another (its agent's kSample).
+    there = There(t)
+    r = there.r
+    try:
+        look = ("lua:local m = blit.machine(%s) print(m.cpu >= 0 and m.cpu <= 100, #m.cores > 0, m.memory.total > 0, m.memory.used <= m.memory.total, "
+                "#m.load, m.procs > 0, #m.by_cpu, #m.by_mem, m.by_mem[1].rss >= m.by_mem[2].rss, type(m.by_cpu[1].pid), type(m.by_cpu[1].command))")
+        check(t, "this machine", run(there, look % "{most = 3}"), "blit: true\ttrue\ttrue\ttrue\t3\ttrue\t3\t3\ttrue\tnumber\tstring")
+        check(t, "another, its agent's look", run(there, "remotewait;" + look % "{host = 'box', most = 2}", r), "blit: true\ttrue\ttrue\ttrue\t3\ttrue\t2\t2\ttrue\tnumber\tstring")
+        check(t, "an agent from before it: said", run(there, "remotewait;lua:local ok, e = pcall(blit.machine, {host = 'box'}) print(ok, e)", r, env={"BLIT_AGENT_LEVEL": "8"}),
+              "blit: false\tscript:1: blit.machine: blit's agent on box is too old to look at the machine")
+    finally:
+        there.end()
+
+
+def test_the_editor_in_a_terminal_there(t):
+    # EDITOR in a terminal there is its agent (blit-agent --edit): the file
+    # opens here, and the program that ran it goes on once its tab is closed.
+    there = There(t)
+    r, w = there.r, there.work
+    sh = {"BLIT_TERM_SHELL": SHELL}
+    t.write(w + "/msg.txt", "the message\n")
+    try:
+        got = run(there, "remotewait;key:ctrl+`;frame;termwait:$;text:x;key:BackSpace;text:\"$EDITOR\" %s/msg.txt && echo e''dited-$?;key:Return;editwait;remotewait;frame;tabsdump;command:Close the tab;frame;termwait:edited-;frame;tabsdump;termdump" % w, r + "/notes.txt", env=sh)
+        said = got.split(" ;; ")
+        t.check("the file opened here; its tab closed: the editor done", said[:2] + ["edited-0" in said[2]], ["Terminal: box | msg.txt", "Terminal: box", True])
+    finally:
+        there.end()
+
+
+def test_a_copy_on_another_machine(t):
+    # "Save a copy on this machine…" of a file there, and "…on another
+    # machine…" of one here: the file as it is on disk, the tab keeping its own.
+    there = There(t)
+    r, w, d = there.r, there.work, t.dir
+    os.makedirs(d + "/home/Downloads", exist_ok=True)
+    t.write(w + "/copy.txt", "from there\n")
+    t.write(d + "/here.txt", "from here\n")
+    home = {"HOME": d + "/home"}
+    try:
+        got = run(there, "remotewait;open:%s/copy.txt;remotewait;command:Save a copy on this machine…;findwait;finddump;key:Return;remotewait;tabsdump" % r, r, env=home)
+        check(t, "one there saved here: in Downloads, under its name", "%s | %s" % (got, read(d + "/home/Downloads/copy.txt").rstrip("\n")),
+              "save [~/Downloads/copy.txt] 1 : >+copy.txt ;; blit: Saved a copy of copy.txt as ~/Downloads/copy.txt ;; copy.txt | from there")
+        got = run(there, "remotewait;command:Save a copy on another machine…;text:box%s/here-copy.txt;findwait;finddump;key:Return;remotewait;tabsdump" % w, d + "/here.txt", env=home)
+        check(t, "one here saved there", "%s | %s" % (got, read(w + "/here-copy.txt").rstrip("\n") if os.path.exists(w + "/here-copy.txt") else "none"),
+              "save [ssh://box~/work/here-copy.txt] 1 : >+here-copy.txt ;; blit: Saved a copy of here.txt as ssh://box~/work/here-copy.txt ;; here.txt | from here")
+        check(t, "one here: on this machine already", run(there, "command:Save a copy on this machine…", d + "/here.txt", env=home), "blit: here.txt is on this machine already")
+    finally:
         there.end()
 
 
@@ -1128,3 +1328,40 @@ def test_quitting_while_connecting(t):
         if os.path.exists(t.path("down")):
             os.remove(t.path("down"))  # (the fake ssh, waiting while it is there, ends)
         there.end()
+
+
+# What ssh runs, run in a container of another kind of machine instead
+# (Docker's own emulation): $1 the platform, $2 the image, then ssh's words.
+BOARD_SSH = """#!/bin/sh
+platform=$1 image=$2
+shift 2
+for cmd; do :; done
+exec docker run --rm -i --platform "$platform" "$image" /bin/sh -c "$cmd"
+"""
+
+
+def test_the_agents_for_boards(t):
+    # blit's agents for a Raspberry Pi's 32-bit system and a RISC-V board,
+    # each run where it would be (in Docker, emulated): copied there,
+    # started, a file read, a program run. (Only where Docker has the
+    # images build.sh makes them in: src/agent/build.sh.)
+    if not shutil.which("docker"):
+        t.skip("no docker here")
+    boards = [("linux/arm/v7", "gcc:16", "armv7l", "armv7"), ("linux/riscv64", "blit-gcc:riscv64", "riscv64", "riscv64")]
+    t.init(INIT)
+    ran = 0
+    for platform, image, machine, name in boards:
+        if not os.path.exists(os.path.join(t.here, "..", "src", "agent", "bin", "blit-agent-linux-" + name)):
+            continue
+        if subprocess.run(["docker", "image", "inspect", "--platform", platform, image], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+            continue
+        ssh = t.write("ssh-%s.sh" % name, "#!/bin/sh\nexec %s %s %s \"$@\"\n" % (t.write("board-ssh.sh", BOARD_SSH, 0o755), platform, image), 0o755)
+        t.env["BLIT_SSH"] = ssh
+        look = "lua:print(blit.system({'uname', '-m'}, {host = 'box'}).stdout)"
+        out = t.once("remotewait;dump;%s;remotelog" % look, "ssh://box/etc/hostname", size="1200x700", timeout=600)
+        up = [l.strip() for l in out if "up: blit-agent" in l]
+        t.check("%s: its agent started there" % name, [re.sub(r", level.*", "", l) for l in up], ["up: blit-agent 9 (Linux %s)" % machine])
+        t.check("%s: a program run there" % name, [l for l in out if l == "blit: " + machine], ["blit: " + machine])
+        ran += 1
+    if not ran:
+        t.skip("no board agents built here, or Docker has not the images to run them in")

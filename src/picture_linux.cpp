@@ -3,10 +3,11 @@
 //
 // PNG (animated PNG too), JPEG, GIF (and its animations) and WebP (and its
 // animations) are read by their own libraries, linked in: they are small,
-// and cost nothing at startup. SVG is drawn by librsvg and PDF pages by
-// poppler, both through cairo, loaded the first time one is wanted (as
-// HarfBuzz is, shape.cpp): they bring GLib and much more with them, which
-// a run that shows neither should not pay for. What comes out is 8-bit RGBA
+// and cost nothing at startup. SVG is drawn by librsvg through cairo,
+// loaded the first time one is wanted (as HarfBuzz is, shape.cpp): they
+// bring GLib and much more with them, which a run that shows none should
+// not pay for. PDFs are read by poppler's programs, run apart (below).
+// What comes out is 8-bit RGBA
 // with its colours multiplied by alpha, as the GPU blends them, made
 // smaller as it is read when it is larger than wanted. A web address is
 // fetched by curl.
@@ -34,16 +35,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <functional>
 #include <iterator>
 #include <mutex>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#if BLIT_HAVE_POPPLER
-#include <cairo.h>
-#include <poppler.h>
-#endif
 #if BLIT_HAVE_RSVG
 #include <cairo.h>
 #include <librsvg/rsvg.h>
@@ -469,9 +467,9 @@ Kind kind_of(const void* data, size_t size) {
     return kNone;
 }
 
-// ---------------------------------------------------------------- GLib, cairo, librsvg, poppler: loaded when first wanted
+// ---------------------------------------------------------------- GLib, cairo, librsvg: loaded when first wanted
 
-#if BLIT_HAVE_POPPLER || BLIT_HAVE_RSVG
+#if BLIT_HAVE_RSVG
 void* open_first(std::initializer_list<const char*> names) {
     for (const char* n : names)
         if (void* lib = dlopen(n, RTLD_NOW | RTLD_LOCAL)) return lib;
@@ -658,6 +656,76 @@ int draw_svg(const void* data, size_t size, int w, int h, int max_side, BlitPict
 #endif
 }
 
+// ---------------------------------------------------------------- programs run apart
+
+// A program (by its name, on the PATH) run with nothing for its input, its
+// output given to `out` as it comes (which says false to have it stopped)
+// and the first 4 KB of its errors kept in `said`: its exit status, or -1
+// if it could not be run, -2 if it took longer than timeout_ms, -3 if out
+// stopped it (killed, both).
+int run_tool(std::vector<std::string> words, int timeout_ms, const std::function<bool(std::string_view)>& out, std::string* said) {
+    int o[2], e[2];
+    if (pipe(o) != 0) return -1;
+    if (pipe(e) != 0) {
+        close(o[0]), close(o[1]);
+        return -1;
+    }
+    for (const int fd : {o[0], e[0]}) fcntl(fd, F_SETFD, FD_CLOEXEC);
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_adddup2(&fa, o[1], 1);
+    posix_spawn_file_actions_adddup2(&fa, e[1], 2);
+#if defined(__GLIBC__)
+    posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (nothing else this process has open goes with it)
+#endif
+    std::vector<char*> argv;
+    for (std::string& w : words) argv.push_back(w.data());
+    argv.push_back(nullptr);
+    posix_spawnattr_t attr;
+    spawn_attr_init(&attr);
+    pid_t pid = 0;
+    const int rc = posix_spawnp(&pid, argv[0], &fa, &attr, argv.data(), environ);
+    posix_spawnattr_destroy(&attr);
+    posix_spawn_file_actions_destroy(&fa);
+    close(o[1]), close(e[1]);
+    if (rc != 0) {
+        close(o[0]), close(e[0]);
+        return -1;
+    }
+    int ended = 0;  // (-2 late, -3 stopped)
+    timespec t0;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    std::vector<char> buf(1 << 16);
+    for (bool o_open = true, e_open = true; (o_open || e_open) && !ended;) {
+        pollfd fds[2] = {{o_open ? o[0] : -1, POLLIN, 0}, {e_open ? e[0] : -1, POLLIN, 0}};
+        const int n = poll(fds, 2, 200);
+        if (n < 0 && errno != EINTR) break;
+        timespec t;
+        clock_gettime(CLOCK_MONOTONIC, &t);
+        if ((t.tv_sec - t0.tv_sec) * 1000 + (t.tv_nsec - t0.tv_nsec) / 1000000 > timeout_ms) ended = -2;
+        if (o_open && (fds[0].revents & (POLLIN | POLLHUP))) {
+            const ssize_t k = read(o[0], buf.data(), buf.size());
+            if (k > 0) {
+                if (!out(std::string_view(buf.data(), static_cast<size_t>(k)))) ended = -3;
+            } else if (k == 0 || errno != EINTR) {
+                o_open = false;
+            }
+        }
+        if (e_open && (fds[1].revents & (POLLIN | POLLHUP))) {
+            const ssize_t k = read(e[0], buf.data(), buf.size());
+            if (k > 0 && said && said->size() < 4096) said->append(buf.data(), static_cast<size_t>(k));
+            else if (k == 0 || (k < 0 && errno != EINTR)) e_open = false;
+        }
+    }
+    close(o[0]), close(e[0]);
+    if (ended) kill(pid, SIGKILL);
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    if (ended) return ended;
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+}
+
 }  // namespace
 
 extern "C" {
@@ -756,7 +824,7 @@ void blit_picture_free(BlitPicture* p) {
 }
 
 const char* blit_picture_readers(void) {
-    return "libpng, libjpeg-turbo, giflib and libwebp; librsvg (SVG) and poppler (PDF), loaded when first wanted";
+    return "libpng, libjpeg-turbo, giflib and libwebp; librsvg (SVG), loaded when first wanted; poppler's programs (PDF), run apart";
 }
 
 // ---------------------------------------------------------------- animations
@@ -858,75 +926,19 @@ int blit_fetch(const char* url, int timeout_ms, size_t max_bytes, char** data, s
         say(err, err_size, "not a web address");
         return 0;
     }
-    int out[2], er[2];
-    if (pipe(out) != 0) return say(err, err_size, "cannot make a pipe"), 0;
-    if (pipe(er) != 0) {
-        close(out[0]), close(out[1]);
-        return say(err, err_size, "cannot make a pipe"), 0;
-    }
-    for (const int fd : {out[0], er[0]}) fcntl(fd, F_SETFD, FD_CLOEXEC);
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
-    posix_spawn_file_actions_adddup2(&fa, out[1], 1);
-    posix_spawn_file_actions_adddup2(&fa, er[1], 2);
-#if defined(__GLIBC__)
-    posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (nothing else this process has open goes with it)
-#endif
     const std::string secs = std::to_string(std::max(1, (timeout_ms + 999) / 1000)), most = std::to_string(max_bytes);
-    std::string words[] = {"curl", "-fsSL", "--proto", "=http,https", "--max-time", secs, "--max-filesize", most, "--", std::string(u)};
-    char* argv[std::size(words) + 1];
-    for (size_t i = 0; i < std::size(words); ++i) argv[i] = words[i].data();
-    argv[std::size(words)] = nullptr;
-    posix_spawnattr_t attr;
-    spawn_attr_init(&attr);
-    pid_t pid = 0;
-    const int rc = posix_spawnp(&pid, "curl", &fa, &attr, argv, environ);
-    posix_spawnattr_destroy(&attr);
-    posix_spawn_file_actions_destroy(&fa);
-    close(out[1]), close(er[1]);
-    if (rc != 0) {
-        close(out[0]), close(er[0]);
-        say(err, err_size, "cannot run curl to fetch it");
-        return 0;
-    }
     std::string got, said;
-    bool too_large = false, late = false;
-    timespec t0;
-    clock_gettime(CLOCK_MONOTONIC, &t0);
-    for (bool out_open = true, er_open = true; out_open || er_open;) {
-        pollfd fds[2] = {{out_open ? out[0] : -1, POLLIN, 0}, {er_open ? er[0] : -1, POLLIN, 0}};
-        const int n = poll(fds, 2, 200);
-        if (n < 0 && errno != EINTR) break;
-        timespec t;
-        clock_gettime(CLOCK_MONOTONIC, &t);
-        if ((t.tv_sec - t0.tv_sec) * 1000 + (t.tv_nsec - t0.tv_nsec) / 1000000 > timeout_ms + 2000) {
-            late = true;
-            break;
-        }
-        char buf[65536];
-        if (out_open && (fds[0].revents & (POLLIN | POLLHUP))) {
-            const ssize_t k = read(out[0], buf, sizeof buf);
-            if (k > 0) got.append(buf, static_cast<size_t>(k));
-            else if (k == 0 || errno != EINTR) out_open = false;
-            if (got.size() > max_bytes) {
-                too_large = true;
-                break;
-            }
-        }
-        if (er_open && (fds[1].revents & (POLLIN | POLLHUP))) {
-            const ssize_t k = read(er[0], buf, sizeof buf);
-            if (k > 0 && said.size() < 4096) said.append(buf, static_cast<size_t>(k));
-            else if (k == 0 || (k < 0 && errno != EINTR)) er_open = false;
-        }
-    }
-    close(out[0]), close(er[0]);
-    if (late || too_large) kill(pid, SIGKILL);
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-    if (late) return say(err, err_size, "the server took too long"), 0;
-    if (too_large || (WIFEXITED(status) && WEXITSTATUS(status) == 63)) return say(err, err_size, "it is too large"), 0;
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+    const int rc = run_tool(
+        {"curl", "-fsSL", "--proto", "=http,https", "--max-time", secs, "--max-filesize", most, "--", std::string(u)}, timeout_ms + 2000,
+        [&](std::string_view part) {
+            got.append(part);
+            return got.size() <= max_bytes;
+        },
+        &said);
+    if (rc == -1) return say(err, err_size, "cannot run curl to fetch it"), 0;
+    if (rc == -2) return say(err, err_size, "the server took too long"), 0;
+    if (rc == -3 || rc == 63) return say(err, err_size, "it is too large"), 0;
+    if (rc != 0) {
         // "curl: (22) The requested URL returned error: 404": the part after the number.
         while (!said.empty() && (said.back() == '\n' || said.back() == '\r')) said.pop_back();
         const size_t close_paren = said.find(") ");
@@ -944,102 +956,265 @@ int blit_fetch(const char* url, int timeout_ms, size_t max_bytes, char** data, s
 }  // extern "C"
 
 // ---------------------------------------------------------------- PDF
-
-#if BLIT_HAVE_POPPLER
-namespace {
-
-#define BLIT_POPPLER_FUNCS(X)          \
-    X(poppler_document_new_from_bytes) \
-    X(poppler_document_get_n_pages)    \
-    X(poppler_document_get_page)       \
-    X(poppler_document_find_dest)      \
-    X(poppler_page_get_size)           \
-    X(poppler_page_render)             \
-    X(poppler_page_get_text)           \
-    X(poppler_page_get_text_layout)    \
-    X(poppler_page_get_link_mapping)   \
-    X(poppler_page_free_link_mapping)  \
-    X(poppler_dest_free)               \
-    X(poppler_action_free)             \
-    X(poppler_index_iter_new)          \
-    X(poppler_index_iter_get_action)   \
-    X(poppler_index_iter_get_child)    \
-    X(poppler_index_iter_next)         \
-    X(poppler_index_iter_free)
-
-struct Poppler {
-#define X(name) decltype(&::name) name = nullptr;
-    BLIT_POPPLER_FUNCS(X)
-#undef X
-    bool ok = false;
-};
-
-const Poppler& poppler() {
-    static Poppler p;
-    static std::once_flag once;
-    std::call_once(once, [] {
-        void* lib = base().ok ? open_first({"libpoppler-glib.so.8"}) : nullptr;
-        if (!lib) return;
-        bool ok = true;
-#define X(name) ok = ok && (p.name = reinterpret_cast<decltype(&::name)>(dlsym(lib, #name)));
-        BLIT_POPPLER_FUNCS(X)
-#undef X
-        p.ok = ok;
-    });
-    return p;
-}
-
-}  // namespace
+//
+// PDFs are read by poppler's own programs, run apart from blit (poppler is
+// GPL, and is not loaded into it: the owner's answer 40): pdfinfo for the
+// pages and their sizes, pdftoppm to draw (part of) a page, pdftotext's
+// word boxes for the text and where it is, and pdftohtml's XML for the
+// links and the outline. The document's bytes are written to a file of
+// blit's own for them (0600, in $XDG_RUNTIME_DIR, else $TMPDIR or /tmp),
+// taken away when it is closed. The text of all its pages is read in one
+// run the first time a page's text is wanted without where it is (to find
+// in it, or for the document library), and kept while it is open. What
+// they do not say: where on its page a link or an outline entry goes (its
+// page's top), and where each character of a word is (its share of the
+// word's box, as wide as Helvetica has it). A locked document's password is given them on their command line.
 
 struct BlitPdf {
-    std::string bytes;  // (kept for the password: poppler holds its own copy)
-    PopplerDocument* doc = nullptr;
+    std::string file;      // its bytes, for poppler's programs
+    std::string password;  // (the one that opened it)
     int locked = 0, pages = 0;
+    std::vector<std::pair<double, double>> sizes;  // (as shown: turned, if the page says so)
+    std::vector<std::string> text;                 // every page's, once read
+    bool text_read = false;
 };
 
 namespace {
 
-// A document from these bytes (null if it cannot be, and whether a password
-// is what it wants).
-PopplerDocument* open_doc(const std::string& bytes, const char* password, bool* locked) {
-    const Base& b = base();
-    const Poppler& p = poppler();
-    GBytes* g = b.g_bytes_new(bytes.data(), bytes.size());
-    GError* e = nullptr;
-    PopplerDocument* doc = p.poppler_document_new_from_bytes(g, password, &e);
-    b.g_bytes_unref(g);
-    if (locked) *locked = !doc && e && e->code == POPPLER_ERROR_ENCRYPTED;
-    if (e) b.g_error_free(e);
-    return doc;
+constexpr int kQuick = 60'000, kLong = 1'800'000;  // (ms: a page; the whole document)
+
+std::string temp_dir() {
+    for (const char* v : {"XDG_RUNTIME_DIR", "TMPDIR"})
+        if (const char* d = std::getenv(v); d && *d) return d;
+    return "/tmp";
 }
 
-PopplerPage* page_of(const BlitPdf* pdf, int page) {
-    if (!pdf || pdf->locked || page < 0 || page >= pdf->pages) return nullptr;
-    return poppler().poppler_document_get_page(pdf->doc, page);
+// The bytes in a file of their own, readable by this user only.
+bool write_temp(const void* data, size_t size, std::string* path) {
+    std::string name = temp_dir() + "/blit-pdf-XXXXXX";
+    const int fd = mkstemp(name.data());
+    if (fd < 0) return false;
+    const char* p = static_cast<const char*>(data);
+    for (size_t left = size; left > 0;) {
+        const ssize_t k = write(fd, p, left);
+        if (k < 0 && errno == EINTR) continue;
+        if (k <= 0) {
+            close(fd);
+            unlink(name.c_str());
+            return false;
+        }
+        p += k, left -= static_cast<size_t>(k);
+    }
+    close(fd);
+    *path = std::move(name);
+    return true;
 }
 
-// Where a destination goes: its page (from 0), and how far down it as it is
-// shown (its top, if it does not say). PDF's own y counts up from the bottom.
-bool place_of(BlitPdf* pdf, PopplerDest* d, int* page, float* y) {
-    if (!d) return false;
-    const Poppler& p = poppler();
-    PopplerDest* named = d->type == POPPLER_DEST_NAMED ? p.poppler_document_find_dest(pdf->doc, d->named_dest) : nullptr;
-    const PopplerDest* dest = named ? named : d;
-    bool ok = dest->type != POPPLER_DEST_NAMED && dest->type != POPPLER_DEST_UNKNOWN && dest->page_num >= 1 && dest->page_num <= pdf->pages;
-    if (ok) {
-        *page = dest->page_num - 1;
-        *y = 0;
-        if (dest->change_top || dest->type == POPPLER_DEST_FITH || dest->type == POPPLER_DEST_FITBH) {
-            double w = 0, h = 0;
-            if (PopplerPage* pg = page_of(pdf, *page)) {
-                p.poppler_page_get_size(pg, &w, &h);
-                base().g_object_unref(pg);
+// One of poppler's programs on the document: its name, then the password
+// (if one opened it), then `words`, "FILE" in them standing for the file.
+int pdf_tool(const BlitPdf* pdf, const std::string& password, std::initializer_list<std::string> words, int timeout_ms, const std::function<bool(std::string_view)>& out, std::string* said = nullptr) {
+    std::vector<std::string> argv;
+    for (const std::string& w : words) {
+        argv.push_back(w == "FILE" ? pdf->file : w);
+        if (argv.size() == 1 && !password.empty()) argv.insert(argv.end(), {"-upw", password});
+    }
+    return run_tool(std::move(argv), timeout_ms, out, said);
+}
+
+// How wide a character is, as a guess at where in its word it is:
+// Helvetica's widths (in thousandths of its size) for ASCII, and the
+// width of a digit for the rest.
+float width_of(uint32_t c) {
+    static constexpr short kWidths[95] = {
+        278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,  //   ! " # $ % & ' ( ) * + , - . /
+        556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,  // 0-9 : ; < = > ?
+        1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, // @ A-O
+        667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,  // P-Z [ \ ] ^ _
+        333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556,  // ` a-o
+        556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,       // p-z { | } ~
+    };
+    return c >= 32 && c < 127 ? kWidths[c - 32] : 556;
+}
+
+// How many characters (code points) UTF-8 text has.
+size_t chars_of(std::string_view s) {
+    size_t n = 0;
+    for (const char c : s) n += (static_cast<uint8_t>(c) & 0xC0) != 0x80;
+    return n;
+}
+
+// Its output whole (at most `most` bytes), or false.
+bool pdf_output(const BlitPdf* pdf, std::initializer_list<std::string> words, std::string* got, size_t most = size_t{1} << 30) {
+    const int rc = pdf_tool(pdf, pdf->password, words, kQuick, [&](std::string_view part) {
+        got->append(part);
+        return got->size() <= most;
+    });
+    return rc == 0;
+}
+
+// pdfinfo's word on it with this password: 0 read (its pages and their
+// sizes), 1 locked (the password is not the one), 2 not a PDF it can
+// read, 3 pdfinfo is not there.
+int pdf_info(BlitPdf* pdf, const std::string& password) {
+    std::string out, said;
+    const int rc = pdf_tool(pdf, password, {"pdfinfo", "-f", "1", "-l", "1000000", "FILE"}, kQuick, [&](std::string_view part) {
+        out.append(part);
+        return out.size() < (size_t{256} << 20);
+    }, &said);
+    if (rc == -1 || rc == 127) return 3;
+    if (rc != 0) return said.find("Incorrect password") != std::string::npos ? 1 : 2;
+    int pages = 0;
+    std::vector<std::pair<double, double>> sizes;
+    std::vector<int> turns;
+    for (size_t at = 0; at < out.size();) {
+        size_t end = out.find('\n', at);
+        if (end == std::string::npos) end = out.size();
+        const std::string line = out.substr(at, end - at);
+        at = end + 1;
+        if (line.starts_with("Pages:")) {
+            pages = std::atoi(line.c_str() + 6);
+            sizes.assign(static_cast<size_t>(std::max(pages, 0)), {612, 792});
+            turns.assign(sizes.size(), 0);
+        } else if (line.starts_with("Page ")) {
+            char* p = nullptr;
+            const long k = std::strtol(line.c_str() + 5, &p, 10) - 1;
+            if (k < 0 || static_cast<size_t>(k) >= sizes.size()) continue;
+            while (*p == ' ') ++p;
+            if (std::strncmp(p, "size:", 5) == 0) {
+                char* q = nullptr;
+                const double w = std::strtod(p + 5, &q);
+                while (*q == ' ' || *q == 'x') ++q;
+                const double h = std::strtod(q, nullptr);
+                if (w > 0 && h > 0) sizes[static_cast<size_t>(k)] = {w, h};
+            } else if (std::strncmp(p, "rot:", 4) == 0) {
+                turns[static_cast<size_t>(k)] = std::atoi(p + 4);
             }
-            *y = static_cast<float>(std::max(0.0, h - dest->top));
         }
     }
-    if (named) p.poppler_dest_free(named);
-    return ok;
+    if (pages <= 0) return 2;
+    for (size_t k = 0; k < sizes.size(); ++k)
+        if (((turns[k] % 360) + 360) % 180 == 90) std::swap(sizes[k].first, sizes[k].second);
+    pdf->pages = pages;
+    pdf->sizes = std::move(sizes);
+    return 0;
+}
+
+// &amp; and the like, and &#N; and &#xN;, as their characters.
+std::string unescape(std::string_view s) {
+    std::string o;
+    o.reserve(s.size());
+    for (size_t i = 0; i < s.size(); ++i) {
+        const size_t semi = s[i] == '&' ? s.find(';', i) : std::string_view::npos;
+        if (semi == std::string_view::npos || semi - i > 10) {
+            o += s[i];
+            continue;
+        }
+        const std::string_view e = s.substr(i + 1, semi - i - 1);
+        uint32_t c = 0;
+        if (e == "amp") c = '&';
+        else if (e == "lt") c = '<';
+        else if (e == "gt") c = '>';
+        else if (e == "quot") c = '"';
+        else if (e == "apos") c = '\'';
+        else if (e.starts_with("#x") || e.starts_with("#X")) c = static_cast<uint32_t>(std::strtoul(std::string(e.substr(2)).c_str(), nullptr, 16));
+        else if (e.starts_with("#")) c = static_cast<uint32_t>(std::strtoul(std::string(e.substr(1)).c_str(), nullptr, 10));
+        if (c == 0 || c > 0x10FFFF) {
+            o += s[i];
+            continue;
+        }
+        if (c < 0x80) {
+            o += static_cast<char>(c);
+        } else if (c < 0x800) {
+            o += static_cast<char>(0xC0 | c >> 6), o += static_cast<char>(0x80 | (c & 63));
+        } else if (c < 0x10000) {
+            o += static_cast<char>(0xE0 | c >> 12), o += static_cast<char>(0x80 | (c >> 6 & 63)), o += static_cast<char>(0x80 | (c & 63));
+        } else {
+            o += static_cast<char>(0xF0 | c >> 18), o += static_cast<char>(0x80 | (c >> 12 & 63)), o += static_cast<char>(0x80 | (c >> 6 & 63)), o += static_cast<char>(0x80 | (c & 63));
+        }
+        i = semi;
+    }
+    return o;
+}
+
+// An attribute of a tag (its text from "<" to ">"), as written.
+std::string_view attr(std::string_view tag, std::string_view name) {
+    for (size_t at = 0; (at = tag.find(name, at)) != std::string_view::npos; at += name.size()) {
+        const size_t q = at + name.size();
+        if (at > 0 && tag[at - 1] == ' ' && tag.substr(q, 2) == "=\"") {
+            const size_t end = tag.find('"', q + 2);
+            return end == std::string_view::npos ? std::string_view{} : tag.substr(q + 2, end - q - 2);
+        }
+    }
+    return {};
+}
+
+float num(std::string_view tag, std::string_view name) { return std::strtof(std::string(attr(tag, name)).c_str(), nullptr); }
+
+// A page's words as pdftotext's -bbox-layout has them, line by line.
+struct Laid {
+    struct Word {
+        std::string text;
+        float box[4];
+    };
+    struct Line {
+        float box[4];
+        std::vector<Word> words;
+    };
+    std::vector<Line> lines;
+};
+
+Laid lay(std::string_view page) {
+    Laid l;
+    for (size_t at = 0; (at = page.find('<', at)) != std::string_view::npos;) {
+        const size_t end = page.find('>', at);
+        if (end == std::string_view::npos) break;
+        const std::string_view tag = page.substr(at, end + 1 - at);
+        at = end + 1;
+        const auto box = [&](float* b) {
+            b[0] = num(tag, "xMin"), b[1] = num(tag, "yMin"), b[2] = num(tag, "xMax"), b[3] = num(tag, "yMax");
+        };
+        if (tag.starts_with("<line ")) {
+            box(l.lines.emplace_back().box);
+        } else if (tag.starts_with("<word ") && !l.lines.empty()) {
+            const size_t close = page.find("</word>", at);
+            if (close == std::string_view::npos) break;
+            Laid::Word& w = l.lines.back().words.emplace_back();
+            box(w.box);
+            w.text = unescape(page.substr(at, close - at));
+            at = close + 7;
+        }
+    }
+    std::erase_if(l.lines, [](const Laid::Line& x) { return x.words.empty(); });
+    return l;
+}
+
+// Its text: its lines' words, a space between them, a line break between lines.
+std::string text_of(const Laid& l) {
+    std::string t;
+    for (size_t i = 0; i < l.lines.size(); ++i) {
+        if (i) t += '\n';
+        for (size_t k = 0; k < l.lines[i].words.size(); ++k) t += (k ? " " : "") + l.lines[i].words[k].text;
+    }
+    return t;
+}
+
+// Every page's text, in one run of pdftotext (once).
+void read_all(BlitPdf* pdf) {
+    if (pdf->text_read) return;
+    pdf->text_read = true;
+    pdf->text.assign(static_cast<size_t>(pdf->pages), {});
+    std::string buf;
+    size_t page = 0;
+    pdf_tool(pdf, pdf->password, {"pdftotext", "-bbox-layout", "-enc", "UTF-8", "FILE", "-"}, kLong, [&](std::string_view part) {
+        buf.append(part);
+        for (size_t end; (end = buf.find("</page>")) != std::string::npos;) {
+            const size_t start = buf.find("<page ");
+            if (page < pdf->text.size() && start < end) pdf->text[page] = text_of(lay(std::string_view(buf).substr(start, end - start)));
+            ++page;
+            buf.erase(0, end + 7);
+        }
+        return true;
+    });
 }
 
 }  // namespace
@@ -1052,32 +1227,26 @@ BlitPdf* blit_pdf_open(const void* data, size_t size, char* err, size_t err_size
         say(err, err_size, "not a PDF this system can read");
         return nullptr;
     }
-    if (!poppler().ok) {
-        say(err, err_size, "PDFs are read by poppler (poppler-glib), which is not installed");
-        return nullptr;
-    }
     BlitPdf* pdf = new BlitPdf;
-    pdf->bytes.assign(static_cast<const char*>(data), size);
-    bool locked = false;
-    pdf->doc = open_doc(pdf->bytes, nullptr, &locked);
-    if (!pdf->doc && !locked) {
+    if (!write_temp(data, size, &pdf->file)) {
         delete pdf;
-        say(err, err_size, "not a PDF this system can read");
+        say(err, err_size, "cannot write it where poppler's programs can read it");
         return nullptr;
     }
-    pdf->locked = locked;
-    pdf->pages = pdf->doc ? poppler().poppler_document_get_n_pages(pdf->doc) : 0;
-    if (!locked && pdf->pages <= 0) {
+    const int r = pdf_info(pdf, {});
+    if (r >= 2) {
         blit_pdf_close(pdf);
-        say(err, err_size, "it has no pages");
+        say(err, err_size, r == 3 ? "PDFs are read by poppler's programs (pdfinfo, pdftoppm, pdftotext and pdftohtml), which are not installed" : "not a PDF this system can read");
         return nullptr;
     }
+    pdf->locked = r == 1;
     return pdf;
 }
 
 void blit_pdf_close(BlitPdf* pdf) {
     if (!pdf) return;
-    if (pdf->doc) base().g_object_unref(pdf->doc);
+    if (!pdf->file.empty()) unlink(pdf->file.c_str());
+    std::fill(pdf->password.begin(), pdf->password.end(), '\0');
     delete pdf;
 }
 
@@ -1085,61 +1254,58 @@ int blit_pdf_locked(const BlitPdf* pdf) { return pdf && pdf->locked; }
 
 int blit_pdf_unlock(BlitPdf* pdf, const char* password) {
     if (!pdf || !pdf->locked) return pdf != nullptr;
-    PopplerDocument* doc = open_doc(pdf->bytes, password ? password : "", nullptr);
-    if (!doc) return 0;
-    const int pages = poppler().poppler_document_get_n_pages(doc);
-    if (pages <= 0) {
-        base().g_object_unref(doc);
-        return 0;
-    }
-    pdf->doc = doc;
-    pdf->pages = pages;
+    const std::string pw = password ? password : "";
+    if (pw.empty() || pdf_info(pdf, pw) != 0) return 0;
+    pdf->password = pw;
     pdf->locked = 0;
     return 1;
 }
 
 int blit_pdf_pages(const BlitPdf* pdf) { return pdf && !pdf->locked ? pdf->pages : 0; }
 
-// (poppler's page size is as the page is shown: turned, if it says so.)
 void blit_pdf_page_size(const BlitPdf* pdf, int page, double* w, double* h) {
     *w = 612, *h = 792;
-    if (PopplerPage* p = page_of(pdf, page)) {
-        poppler().poppler_page_get_size(p, w, h);
-        base().g_object_unref(p);
-    }
+    if (pdf && !pdf->locked && page >= 0 && static_cast<size_t>(page) < pdf->sizes.size()) *w = pdf->sizes[static_cast<size_t>(page)].first, *h = pdf->sizes[static_cast<size_t>(page)].second;
 }
 
+// (pdftoppm's PPM: "P6", its width, height and 255, then RGB.)
 int blit_pdf_render(const BlitPdf* pdf, int page, double scale, int x, int y, int w, int h, BlitPicture* out) {
     *out = BlitPicture{};
-    PopplerPage* p = w > 0 && h > 0 && scale > 0 ? page_of(pdf, page) : nullptr;
-    if (!p) return 0;
-    const Base& b = base();
-    double pw = 0, ph = 0;
-    poppler().poppler_page_get_size(p, &pw, &ph);
+    if (!pdf || pdf->locked || page < 0 || page >= pdf->pages || w <= 0 || h <= 0 || scale <= 0) return 0;
+    char dpi[32];
+    std::snprintf(dpi, sizeof dpi, "%.6f", scale * 72);
+    const std::string p = std::to_string(page + 1);
+    std::string ppm;
+    if (!pdf_output(pdf, {"pdftoppm", "-f", p, "-l", p, "-r", dpi, "-x", std::to_string(x), "-y", std::to_string(y), "-W", std::to_string(w), "-H", std::to_string(h), "FILE"}, &ppm, static_cast<size_t>(w) * static_cast<size_t>(h) * 3 + 64)) return 0;
+    // Its header's four words.
+    long words[3] = {};
+    size_t at = 2;
+    if (!ppm.starts_with("P6")) return 0;
+    for (long& v : words) {
+        while (at < ppm.size() && std::isspace(static_cast<unsigned char>(ppm[at]))) ++at;
+        char* e = nullptr;
+        v = std::strtol(ppm.c_str() + at, &e, 10);
+        at = static_cast<size_t>(e - ppm.c_str());
+    }
+    ++at;  // (the one space after 255)
+    const long pw = words[0], ph = words[1];
+    if (pw <= 0 || ph <= 0 || words[2] != 255 || at + static_cast<size_t>(pw) * static_cast<size_t>(ph) * 3 > ppm.size()) return 0;
     out->rgba = static_cast<uint8_t*>(std::malloc(static_cast<size_t>(w) * static_cast<size_t>(h) * 4));
-    cairo_surface_t* s = out->rgba ? b.cairo_image_surface_create_for_data(out->rgba, CAIRO_FORMAT_ARGB32, w, h, w * 4) : nullptr;
-    cairo_t* cr = s ? b.cairo_create(s) : nullptr;
-    if (cr) {
-        // On white; the part wanted, from the page's top left, scale pixels to a point.
-        b.cairo_set_source_rgb(cr, 1, 1, 1);
-        b.cairo_paint(cr);
-        b.cairo_translate(cr, -x, -y);
-        b.cairo_scale(cr, scale, scale);
-        poppler().poppler_page_render(p, cr);
-        b.cairo_destroy(cr);
-        b.cairo_surface_flush(s);
-    }
-    if (s) b.cairo_surface_destroy(s);
-    b.g_object_unref(p);
-    if (!cr) {
-        blit_picture_free(out);
-        return 0;
-    }
-    cairo_to_rgba(out->rgba, static_cast<size_t>(w) * static_cast<size_t>(h));
+    if (!out->rgba) return 0;
+    std::memset(out->rgba, 255, static_cast<size_t>(w) * static_cast<size_t>(h) * 4);  // (on white: past the page's edge too)
+    const auto* src = reinterpret_cast<const uint8_t*>(ppm.data() + at);
+    for (long r = 0; r < std::min<long>(ph, h); ++r)
+        for (long c = 0; c < std::min<long>(pw, w); ++c) {
+            const uint8_t* s = src + (r * pw + c) * 3;
+            uint8_t* d = out->rgba + (r * w + c) * 4;
+            d[0] = s[0], d[1] = s[1], d[2] = s[2];
+        }
+    double fw = 0, fh = 0;
+    blit_pdf_page_size(pdf, page, &fw, &fh);
     out->w = w;
     out->h = h;
-    out->full_w = static_cast<int>(std::lround(pw * scale));
-    out->full_h = static_cast<int>(std::lround(ph * scale));
+    out->full_w = static_cast<int>(std::lround(fw * scale));
+    out->full_h = static_cast<int>(std::lround(fh * scale));
     out->frames = 1;
     std::snprintf(out->kind, sizeof out->kind, "PDF");
     return 1;
@@ -1147,38 +1313,77 @@ int blit_pdf_render(const BlitPdf* pdf, int page, double scale, int x, int y, in
 
 int blit_pdf_text(BlitPdf* pdf, int page, int boxes, BlitPdfText* out) {
     *out = BlitPdfText{};
-    PopplerPage* p = page_of(pdf, page);
-    if (!p) return 0;
-    const Base& b = base();
-    const Poppler& pp = poppler();
-    char* raw = pp.poppler_page_get_text(p);
-    std::string text = raw ? raw : "";
-    if (raw) b.gfree(raw);
-    // poppler ends each line with a line break, the last one too: as PDFKit
-    // has it, there is none after the last.
-    while (!text.empty() && text.back() == '\n') text.pop_back();
-    // Its characters as UTF-16 units (PDFKit's count), each where it starts in the text.
+    if (!pdf || pdf->locked || page < 0 || page >= pdf->pages) return 0;
+    Laid laid;
+    std::string text;
+    if (!boxes) {
+        read_all(pdf);
+        text = pdf->text[static_cast<size_t>(page)];
+    } else {
+        const std::string p = std::to_string(page + 1);
+        std::string xml;
+        if (!pdf_output(pdf, {"pdftotext", "-bbox-layout", "-enc", "UTF-8", "-f", p, "-l", p, "FILE", "-"}, &xml)) return 0;
+        const size_t start = xml.find("<page "), end = xml.find("</page>");
+        if (start != std::string::npos && end != std::string::npos && start < end) laid = lay(std::string_view(xml).substr(start, end - start));
+        text = text_of(laid);
+    }
+    // Its characters as UTF-16 units (PDFKit's count), each where it starts
+    // in the text, and with boxes where each is: a word's share of its box
+    // for each of its characters (the two units of a pair the same), a
+    // space from the word before to the one after, a line break at the end
+    // of its line, no wider than nothing (as on a Mac).
     std::vector<uint32_t> at;
-    std::vector<uint32_t> char_of_unit;  // (which of poppler's characters each unit is)
+    std::vector<float> box;
+    std::vector<int> line;
     at.reserve(text.size() + 1);
-    uint32_t ci = 0;
-    for (size_t i = 0; i < text.size(); ++ci) {
+    size_t li = 0, wi = 0, in_word = 0, word_chars = 0;  // (where the text is in laid)
+    std::vector<float> widths;
+    float whole = 0, done = 0;
+    for (size_t i = 0; i < text.size();) {
         const uint8_t c = static_cast<uint8_t>(text[i]);
-        const size_t len = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
-        at.push_back(static_cast<uint32_t>(i));
-        char_of_unit.push_back(ci);
-        if (len == 4) {  // (a pair: the second unit starts after the character)
-            at.push_back(static_cast<uint32_t>(std::min(i + len, text.size())));
-            char_of_unit.push_back(ci);
+        const size_t len = std::min(c < 0x80 ? size_t{1} : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4, text.size() - i);
+        float b[4] = {0, 0, 0, 0};
+        int ln = static_cast<int>(li);
+        if (boxes && li < laid.lines.size()) {
+            const Laid::Line& L = laid.lines[li];
+            if (c == '\n') {
+                const Laid::Word& last = L.words.back();
+                b[0] = b[2] = last.box[2], b[1] = L.box[1], b[3] = L.box[3];
+                ++li, wi = 0, in_word = 0;
+            } else if (in_word == 0 && wi > 0 && c == ' ') {
+                b[0] = L.words[wi - 1].box[2], b[2] = wi < L.words.size() ? L.words[wi].box[0] : b[0], b[1] = L.box[1], b[3] = L.box[3];
+            } else if (wi < L.words.size()) {
+                const Laid::Word& W = L.words[wi];
+                if (in_word == 0) {  // (the word's characters' widths, and all of them)
+                    widths.clear();
+                    for (size_t k = 0; k < W.text.size();) {
+                        const uint8_t h = static_cast<uint8_t>(W.text[k]);
+                        const size_t n = std::min(h < 0x80 ? size_t{1} : h < 0xE0 ? 2 : h < 0xF0 ? 3 : 4, W.text.size() - k);
+                        widths.push_back(width_of(n == 1 ? h : 0x100));
+                        k += n;
+                    }
+                    word_chars = std::max<size_t>(widths.size(), 1);
+                    whole = 0, done = 0;
+                    for (const float x : widths) whole += x;
+                }
+                const float share = (W.box[2] - W.box[0]) / std::max(whole, 1.0f), mine = in_word < widths.size() ? widths[in_word] : 0;
+                b[0] = W.box[0] + share * done, b[2] = b[0] + share * mine, b[1] = W.box[1], b[3] = W.box[3];
+                done += mine;
+                if (++in_word >= word_chars) in_word = 0, ++wi;
+            }
         }
-        i = std::min(i + len, text.size());
+        for (size_t u = 0; u < (len == 4 ? 2u : 1u); ++u) {
+            at.push_back(static_cast<uint32_t>(u ? std::min(i + len, text.size()) : i));
+            box.insert(box.end(), b, b + 4);
+            line.push_back(ln);
+        }
+        i += len;
     }
     const size_t n = at.size();
     at.push_back(static_cast<uint32_t>(text.size()));
     out->text = static_cast<char*>(std::malloc(text.size() + 1));
     out->at = static_cast<uint32_t*>(std::malloc((n + 1) * sizeof(uint32_t)));
     if (!out->text || !out->at) {
-        b.g_object_unref(p);
         blit_pdf_text_free(out);
         return 0;
     }
@@ -1186,66 +1391,20 @@ int blit_pdf_text(BlitPdf* pdf, int page, int boxes, BlitPdfText* out) {
     out->text[text.size()] = 0;
     std::memcpy(out->at, at.data(), (n + 1) * sizeof(uint32_t));
     out->count = static_cast<int>(n);
-    if (!boxes || n == 0) {
-        b.g_object_unref(p);
-        return 1;
-    }
-    // Where each character is (a box for each of poppler's characters, the
-    // line breaks too), and a line for each run between breaks, as tall as
-    // its letters: from the top left of the page as it is shown.
-    PopplerRectangle* rects = nullptr;
-    guint rn = 0;
-    pp.poppler_page_get_text_layout(p, &rects, &rn);
-    b.g_object_unref(p);
+    if (!boxes || n == 0) return 1;
+    const size_t lines = std::max<size_t>(laid.lines.size(), 1);
     out->box = static_cast<float*>(std::malloc(n * 4 * sizeof(float)));
     out->line = static_cast<int*>(std::malloc(n * sizeof(int)));
-    out->line_box = static_cast<float*>(std::malloc((n + 1) * 4 * sizeof(float)));
+    out->line_box = static_cast<float*>(std::malloc(lines * 4 * sizeof(float)));
     if (!out->box || !out->line || !out->line_box) {
-        if (rects) b.gfree(rects);
         blit_pdf_text_free(out);
         return 0;
     }
-    int lines = 0;
-    bool open_line = false;
-    for (size_t i = 0; i < n; ++i) {
-        float* bx = out->box + i * 4;
-        const bool brk = text[at[i]] == '\n';
-        const uint32_t c = char_of_unit[i];
-        if (!brk && c < rn) {
-            const PopplerRectangle& r = rects[c];
-            bx[0] = static_cast<float>(r.x1), bx[1] = static_cast<float>(r.y1), bx[2] = static_cast<float>(r.x2), bx[3] = static_cast<float>(r.y2);
-            if (!open_line) {
-                float* lb = out->line_box + lines * 4;
-                lb[0] = lb[1] = 1e9f, lb[2] = lb[3] = -1e9f;
-                ++lines;
-                open_line = true;
-            }
-            float* lb = out->line_box + (lines - 1) * 4;
-            lb[0] = std::min(lb[0], bx[0]), lb[1] = std::min(lb[1], bx[1]), lb[2] = std::max(lb[2], bx[2]), lb[3] = std::max(lb[3], bx[3]);
-            out->line[i] = lines - 1;
-        } else {
-            out->line[i] = -1;  // (a break, or a character with no box: placed below)
-            if (brk) open_line = false;
-        }
-    }
-    if (rects) b.gfree(rects);
-    // What is on no line goes with the character before it: no wider than
-    // nothing, at its end (as on a Mac).
-    for (size_t i = 0; i < n; ++i) {
-        if (out->line[i] >= 0) continue;
-        const int l = i > 0 ? out->line[i - 1] : (lines ? 0 : -1);
-        out->line[i] = l < 0 ? 0 : l;
-        float* bx = out->box + i * 4;
-        const float x = i > 0 ? out->box[(i - 1) * 4 + 2] : (lines ? out->line_box[0] : 0);
-        bx[0] = bx[2] = x;
-        bx[1] = lines ? out->line_box[out->line[i] * 4 + 1] : 0;
-        bx[3] = lines ? out->line_box[out->line[i] * 4 + 3] : 0;
-    }
-    if (lines == 0) {  // (no box at all: one line, nowhere)
-        lines = 1;
-        std::fill(out->line_box, out->line_box + 4, 0.0f);
-    }
-    out->lines = lines;
+    std::memcpy(out->box, box.data(), n * 4 * sizeof(float));
+    for (size_t i = 0; i < n; ++i) out->line[i] = std::min(line[i], static_cast<int>(lines) - 1);
+    std::fill(out->line_box, out->line_box + lines * 4, 0.0f);
+    for (size_t k = 0; k < laid.lines.size(); ++k) std::copy(laid.lines[k].box, laid.lines[k].box + 4, out->line_box + k * 4);
+    out->lines = static_cast<int>(lines);
     return 1;
 }
 
@@ -1259,41 +1418,71 @@ void blit_pdf_text_free(BlitPdfText* t) {
     *t = BlitPdfText{};
 }
 
+// (pdftohtml's XML, in points: each run of text with its box, a link in it
+// as <a href="…">; one to a page of the document as "NAME.html#N". A link's
+// box is its share of its run's.)
 int blit_pdf_links(BlitPdf* pdf, int page, BlitPdfLink** out) {
     *out = nullptr;
-    PopplerPage* p = page_of(pdf, page);
-    if (!p) return 0;
-    const Poppler& pp = poppler();
-    double pw = 0, ph = 0;
-    pp.poppler_page_get_size(p, &pw, &ph);
-    GList* all = pp.poppler_page_get_link_mapping(p);
-    int count = 0;
-    for (GList* l = all; l; l = l->next) ++count;
-    BlitPdfLink* links = count ? static_cast<BlitPdfLink*>(std::calloc(static_cast<size_t>(count), sizeof *links)) : nullptr;
-    int n = 0;
-    for (GList* l = all; l && links; l = l->next) {
-        const PopplerLinkMapping* m = static_cast<const PopplerLinkMapping*>(l->data);
-        const PopplerAction* a = m->action;
-        if (!a) continue;
-        BlitPdfLink* k = links + n;
-        k->page = -1;
-        if (a->type == POPPLER_ACTION_URI && a->uri.uri && *a->uri.uri) k->url = strdup(a->uri.uri);
-        else if (a->type != POPPLER_ACTION_GOTO_DEST || !place_of(pdf, a->goto_dest.dest, &k->page, &k->y)) continue;
-        // (A link's area counts up from the bottom of the page, as PDF does.)
-        k->box[0] = static_cast<float>(m->area.x1);
-        k->box[1] = static_cast<float>(ph - m->area.y2);
-        k->box[2] = static_cast<float>(m->area.x2);
-        k->box[3] = static_cast<float>(ph - m->area.y1);
-        ++n;
+    if (!pdf || pdf->locked || page < 0 || page >= pdf->pages) return 0;
+    const std::string p = std::to_string(page + 1);
+    std::string xml;
+    if (!pdf_output(pdf, {"pdftohtml", "-xml", "-i", "-q", "-stdout", "-zoom", "1", "-f", p, "-l", p, "FILE"}, &xml)) return 0;
+    std::vector<BlitPdfLink> links;
+    for (size_t at = 0; (at = xml.find("<text ", at)) != std::string::npos;) {
+        const size_t tag_end = xml.find('>', at), end = xml.find("</text>", at);
+        if (tag_end == std::string::npos || end == std::string::npos || end < tag_end) break;
+        const std::string_view tag = std::string_view(xml).substr(at, tag_end + 1 - at), body = std::string_view(xml).substr(tag_end + 1, end - tag_end - 1);
+        at = end;
+        if (body.find("<a ") == std::string_view::npos) continue;
+        const float left = num(tag, "left"), top = num(tag, "top"), width = num(tag, "width"), height = num(tag, "height");
+        // Its text, the tags taken out, and where each link's is in it.
+        struct Span {
+            std::string href;
+            size_t from, to;
+        };
+        std::vector<Span> spans;
+        size_t chars = 0;
+        for (size_t i = 0; i < body.size();) {
+            if (body[i] == '<') {
+                const size_t e = body.find('>', i);
+                if (e == std::string_view::npos) break;
+                const std::string_view t = body.substr(i, e + 1 - i);
+                if (t.starts_with("<a ")) spans.push_back({unescape(attr(t, "href")), chars, chars});
+                else if (t == "</a>" && !spans.empty()) spans.back().to = chars;
+                i = e + 1;
+            } else {
+                const size_t e = std::min(body.find('<', i), body.size());
+                chars += chars_of(unescape(body.substr(i, e - i)));
+                i = e;
+            }
+        }
+        for (const Span& s : spans) {
+            if (s.href.empty() || s.to <= s.from || chars == 0) continue;
+            BlitPdfLink k{};
+            k.page = -1;
+            const size_t hash = s.href.rfind(".html#");
+            if (hash != std::string::npos && s.href.find("://") == std::string::npos) {
+                k.page = std::atoi(s.href.c_str() + hash + 6) - 1;
+                if (k.page < 0 || k.page >= pdf->pages) continue;
+            } else if (s.href.find(':') != std::string::npos) {
+                k.url = strdup(s.href.c_str());
+            } else {
+                continue;
+            }
+            k.box[0] = left + width * static_cast<float>(s.from) / static_cast<float>(chars);
+            k.box[2] = left + width * static_cast<float>(s.to) / static_cast<float>(chars);
+            k.box[1] = top, k.box[3] = top + height;
+            links.push_back(k);
+        }
     }
-    pp.poppler_page_free_link_mapping(all);
-    base().g_object_unref(p);
-    if (!n) {
-        std::free(links);
+    if (links.empty()) return 0;
+    *out = static_cast<BlitPdfLink*>(std::malloc(links.size() * sizeof(BlitPdfLink)));
+    if (!*out) {
+        for (BlitPdfLink& k : links) std::free(k.url);
         return 0;
     }
-    *out = links;
-    return n;
+    std::memcpy(*out, links.data(), links.size() * sizeof(BlitPdfLink));
+    return static_cast<int>(links.size());
 }
 
 void blit_pdf_links_free(BlitPdfLink* links, int count) {
@@ -1302,46 +1491,47 @@ void blit_pdf_links_free(BlitPdfLink* links, int count) {
     std::free(links);
 }
 
+// (pdftohtml's XML ends with the outline: <outline>, an <item page="N"> for
+// each entry, an <outline> inside for those under the one before.)
 int blit_pdf_outline(BlitPdf* pdf, BlitPdfHeading** out) {
     *out = nullptr;
     if (!pdf || pdf->locked) return 0;
-    const Poppler& pp = poppler();
-    PopplerIndexIter* root = pp.poppler_index_iter_new(pdf->doc);
-    if (!root) return 0;
-    // Depth first, in order, at most a few thousand (a stack of where each level is).
-    enum { kMost = 4096, kDeepest = 32 };
-    BlitPdfHeading* all = static_cast<BlitPdfHeading*>(std::calloc(kMost, sizeof *all));
-    PopplerIndexIter* at[kDeepest] = {root};
-    bool more[kDeepest] = {true};
-    int depth = 0, n = 0;
-    while (all && depth >= 0 && n < kMost) {
-        if (!more[depth]) {
-            pp.poppler_index_iter_free(at[depth]);
-            if (--depth >= 0) more[depth] = pp.poppler_index_iter_next(at[depth]);
-            continue;
-        }
-        PopplerAction* a = pp.poppler_index_iter_get_action(at[depth]);
-        BlitPdfHeading* h = all + n++;
-        h->page = -1;
-        h->depth = depth;
-        h->title = strdup(a && a->any.title ? a->any.title : "");
-        if (a && a->type == POPPLER_ACTION_GOTO_DEST) place_of(pdf, a->goto_dest.dest, &h->page, &h->y);
-        if (a) pp.poppler_action_free(a);
-        PopplerIndexIter* kid = depth + 1 < kDeepest ? pp.poppler_index_iter_get_child(at[depth]) : nullptr;
-        if (kid) {
-            at[++depth] = kid;
-            more[depth] = true;
-        } else {
-            more[depth] = pp.poppler_index_iter_next(at[depth]);
+    std::string xml;
+    if (!pdf_output(pdf, {"pdftohtml", "-xml", "-i", "-q", "-stdout", "-zoom", "1", "-f", "1", "-l", "1", "FILE"}, &xml)) return 0;
+    const size_t start = xml.find("<outline>");
+    if (start == std::string::npos) return 0;
+    std::vector<BlitPdfHeading> all;
+    int depth = -1;
+    for (size_t at = start; (at = xml.find('<', at)) != std::string::npos && all.size() < 4096;) {
+        const size_t e = xml.find('>', at);
+        if (e == std::string::npos) break;
+        const std::string_view t = std::string_view(xml).substr(at, e + 1 - at);
+        at = e + 1;
+        if (t == "<outline>") {
+            ++depth;
+        } else if (t == "</outline>") {
+            if (--depth < 0) break;
+        } else if (t.starts_with("<item")) {
+            const size_t close = xml.find("</item>", at);
+            if (close == std::string::npos) break;
+            BlitPdfHeading h{};
+            h.title = strdup(unescape(std::string_view(xml).substr(at, close - at)).c_str());
+            h.depth = std::max(depth, 0);
+            const std::string_view pg = attr(t, "page");
+            h.page = pg.empty() ? -1 : std::atoi(std::string(pg).c_str()) - 1;
+            if (h.page >= pdf->pages) h.page = -1;
+            all.push_back(h);
+            at = close + 7;
         }
     }
-    for (; depth >= 0; --depth) pp.poppler_index_iter_free(at[depth]);  // (stopped at kMost)
-    if (!n) {
-        std::free(all);
+    if (all.empty()) return 0;
+    *out = static_cast<BlitPdfHeading*>(std::malloc(all.size() * sizeof(BlitPdfHeading)));
+    if (!*out) {
+        for (BlitPdfHeading& h : all) std::free(h.title);
         return 0;
     }
-    *out = all;
-    return n;
+    std::memcpy(*out, all.data(), all.size() * sizeof(BlitPdfHeading));
+    return static_cast<int>(all.size());
 }
 
 void blit_pdf_outline_free(BlitPdfHeading* headings, int count) {
@@ -1351,40 +1541,3 @@ void blit_pdf_outline_free(BlitPdfHeading* headings, int count) {
 }
 
 }  // extern "C"
-
-#else  // no poppler at build time
-
-struct BlitPdf {};
-
-extern "C" {
-BlitPdf* blit_pdf_open(const void*, size_t, char* err, size_t err_size) {
-    say(err, err_size, "this blit was built without poppler: no PDFs");
-    return nullptr;
-}
-void blit_pdf_close(BlitPdf*) {}
-int blit_pdf_locked(const BlitPdf*) { return 0; }
-int blit_pdf_unlock(BlitPdf*, const char*) { return 0; }
-int blit_pdf_pages(const BlitPdf*) { return 0; }
-void blit_pdf_page_size(const BlitPdf*, int, double* w, double* h) { *w = 612, *h = 792; }
-int blit_pdf_render(const BlitPdf*, int, double, int, int, int, int, BlitPicture* out) {
-    *out = BlitPicture{};
-    return 0;
-}
-int blit_pdf_text(BlitPdf*, int, int, BlitPdfText* out) {
-    *out = BlitPdfText{};
-    return 0;
-}
-void blit_pdf_text_free(BlitPdfText*) {}
-int blit_pdf_links(BlitPdf*, int, BlitPdfLink** out) {
-    *out = nullptr;
-    return 0;
-}
-void blit_pdf_links_free(BlitPdfLink*, int) {}
-int blit_pdf_outline(BlitPdf*, BlitPdfHeading** out) {
-    *out = nullptr;
-    return 0;
-}
-void blit_pdf_outline_free(BlitPdfHeading*, int) {}
-}  // extern "C"
-
-#endif

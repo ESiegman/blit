@@ -21,9 +21,10 @@
 #include "cmakeproj.hpp"
 #include "look.hpp"
 #include "missing.hpp"
+#include "projenv.hpp"
 #include "remote.hpp"
-#include "textbox.hpp"
 #include "tests.hpp"
+#include "textbox.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -172,10 +173,18 @@ void App::test_find() {
         if (const std::string active = is_remote(root) ? std::string() : cmake_active_build(root); !active.empty() && configured(active)) dirs = {active};
         std::string host, there;
         const bool remote = split_remote(root, &host, &there);
+        // (The project's environment, waited for as a run configuration's is:
+        // the ctest and pytest a terminal there would find.)
+        ProjectEnv penv = project_env(root);
+        for (int waited = 0; !penv.ready && waited < 4000; waited += 50) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            penv = project_env(root);
+        }
+        const std::string exports = project_env_exports(penv.vars);
         bool no_ctest = false;  // (the shell that would run it found none: said, where no test is found or above those that are)
         for (const std::string& d : dirs) {
             std::string out;
-            if (!fs_run(root, "command -v ctest >/dev/null 2>&1 || { echo blit-no-ctest; exit 1; }; ctest --show-only=json-v1 --test-dir " + sh_word(on_host(d)), &out, 30000)) {
+            if (!fs_run(root, exports + "command -v ctest >/dev/null 2>&1 || { echo blit-no-ctest; exit 1; }; ctest --show-only=json-v1 --test-dir " + sh_word(on_host(d)), &out, 30000)) {
                 no_ctest = no_ctest || out.starts_with("blit-no-ctest");
                 continue;
             }
@@ -191,7 +200,7 @@ void App::test_find() {
         if (python) {
             f.python = App::py_wait(py, root, root);  // (the project's, waited for on this worker thread: another machine's, as it names it)
             std::string out;
-            fs_run(root, python_module(f.python, "pytest") + " --collect-only -q 2>&1", &out, 60000);
+            fs_run(root, exports + python_module(f.python, "pytest") + " --collect-only -q 2>&1", &out, 60000);
             for (TestCase& t : parse_pytest_collect(out)) f.tests.push_back(std::move(t));
             while (!out.empty() && std::isspace(static_cast<unsigned char>(out.back()))) out.pop_back();
             said = out.substr(out.find_last_of('\n') + 1);  // (npos + 1: all of it)
@@ -320,7 +329,7 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
         }
         std::string in;
         const std::shared_ptr<Remote> r = remote_for(u.root, &in);
-        tmp = remote_path(host, r && !r->home().empty() ? r->home() + "/.cache/blit" : std::string("/tmp"));
+        tmp = remote_path(host, r && !r->cache().empty() ? r->cache() : std::string("/tmp"));
     } else {
         std::error_code ec;
         tmp = std::filesystem::temp_directory_path(ec).string();
@@ -686,6 +695,44 @@ void App::test_debug_here() {
     if (const std::string& id = u.tests[which[0]].id; which.size() > 1 && u.tests[which[0]].runner == TestCase::kPytest && id.ends_with(']'))
         return debug_pytest(u.root, id.substr(0, id.find('[', id.find("::"))));
     test_debug(which[0]);
+}
+
+// Outcomes from elsewhere (a CI run's JUnit reports): each test of the
+// Tests tab's that one is, marked as it went there. How many were known.
+u32 App::test_take_outcomes(const std::vector<TestOutcome>& outcomes) {
+    TestUi& u = *testui_;
+    u32 known = 0;
+    for (const TestOutcome& o : outcomes)
+        for (TestCase& t : u.tests)
+            if (outcome_is(o, t)) {
+                t.result = o.result;
+                t.message = o.message;
+                t.seconds = o.seconds;
+                ++known;
+                break;
+            }
+    if (known) ++test_gen_, dirty_ = true;
+    return known;
+}
+
+// Coverage from elsewhere (a CI run's lcov), shown as a run's with coverage
+// is: the project's own files of it.
+size_t App::test_take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root) {
+    TestUi& u = *testui_;
+    u.coverage.clear();
+    u.cov_files.clear();
+    if (u.root.empty()) u.root = root;
+    for (auto& [path, c] : files) {
+        if (!path.starts_with(root + "/")) continue;
+        u.cov_files.push_back(path);
+        u.coverage[path] = std::move(c);
+    }
+    std::ranges::sort(u.cov_files);
+    u.cov_files.erase(std::ranges::unique(u.cov_files).begin(), u.cov_files.end());
+    u.cov_shown = !u.coverage.empty();
+    ++test_gen_;
+    dirty_ = true;
+    return u.cov_files.size();
 }
 
 const FileCoverage* App::test_coverage(const Doc& d) {

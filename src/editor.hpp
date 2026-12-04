@@ -142,6 +142,21 @@ public:
         merge_carets();
     }
     void clear_carets() { carets_.clear(); }
+    // Many at once (merged once), and the one at `at` taken away (false: none there).
+    void add_carets(std::span<const Caret> cs) {
+        carets_.insert(carets_.end(), cs.begin(), cs.end());
+        merge_carets();
+    }
+    bool remove_caret_at(u64 at) {
+        for (size_t i = 0; i < carets_.size(); ++i)
+            if (carets_[i].cursor == at) {
+                carets_.erase(carets_.begin() + static_cast<std::ptrdiff_t>(i));
+                return true;
+            }
+        return false;
+    }
+    // In each_caret(): whether the caret at work now is the primary (outside it, true).
+    bool on_primary() const { return active_ < 0 || active_ == primary_at_; }
 
     // Ranges kept in step with the text (a snippet's tab stops): an insert
     // before one moves it, one at its end or inside it makes it longer, one
@@ -161,6 +176,7 @@ public:
         begin_group();
         carets_.push_back(caret());
         const size_t primary = carets_.size() - 1;
+        primary_at_ = static_cast<i64>(primary);
         std::vector<size_t> order(carets_.size());
         for (size_t i = 0; i < order.size(); ++i) order[i] = i;
         std::ranges::sort(order, [&](size_t x, size_t y) { return carets_[x].cursor < carets_[y].cursor; });
@@ -174,6 +190,34 @@ public:
         const Caret p = carets_[primary];
         carets_.erase(carets_.begin() + static_cast<std::ptrdiff_t>(primary));
         set_caret(p);
+        merge_carets();
+        end_group();
+    }
+    // The same at every caret but the primary (and any where it is), the
+    // primary left as it is: a change made at the primary, made again at
+    // the others.
+    template <class F>
+    void each_other_caret(F&& f) {
+        if (carets_.empty()) return;
+        begin_group();
+        const Caret p = caret();
+        std::erase_if(carets_, [&](const Caret& c) { return c.cursor == p.cursor; });
+        carets_.push_back(p);
+        const size_t primary = carets_.size() - 1;
+        primary_at_ = static_cast<i64>(primary);
+        std::vector<size_t> order;
+        for (size_t i = 0; i < primary; ++i) order.push_back(i);
+        std::ranges::sort(order, [&](size_t x, size_t y) { return carets_[x].cursor < carets_[y].cursor; });
+        for (const size_t i : order) {
+            active_ = static_cast<i64>(i);
+            set_caret(carets_[i]);
+            f();
+            carets_[i] = caret();
+        }
+        active_ = -1;
+        const Caret back = carets_[primary];
+        carets_.erase(carets_.begin() + static_cast<std::ptrdiff_t>(primary));
+        set_caret(back);
         merge_carets();
         end_group();
     }
@@ -301,6 +345,7 @@ private:
     u64 cursor_ = 0;
     u64 anchor_ = 0;
     std::vector<Caret> carets_;
+    i64 primary_at_ = -1;  // (each_caret: which of carets_ the primary is, for the while)
     i64 active_ = -1;  // (each_caret: the one of carets_ in cursor_ now, which edits do not move)
     u32 want_col_ = ~0u;  // column kept across vertical moves
     u64 revision_ = 0;

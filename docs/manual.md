@@ -56,11 +56,13 @@ Vulkan driver (Mesa's RADV for AMD, ANV for Intel, NVIDIA's own), and
 fontconfig, which says which font is the system's monospace one and which
 fonts have the characters it lacks; and for pictures libpng,
 libjpeg-turbo, giflib and libwebp, linked in, and, loaded only when an SVG
-or a PDF is first shown (only their headers are needed to build), librsvg
-and poppler's GLib side (poppler-glib), which draw through cairo; on Arch:
+is first shown (only its headers are needed to build), librsvg, which
+draws through cairo; PDFs are read by poppler's programs (`pdfinfo`,
+`pdftoppm`, `pdftotext`, `pdftohtml`: poppler-utils, or `poppler` on
+Arch), run apart from blit; on Arch:
 `pacman -S gcc cmake ninja sdl3 freetype2 fontconfig vulkan-icd-loader
-vulkan-radeon libpng libjpeg-turbo giflib libwebp librsvg poppler-glib` (`vulkan-intel` for Intel; built
-without librsvg's or poppler's headers it has no SVG or no PDFs). Web
+vulkan-radeon libpng libjpeg-turbo giflib libwebp librsvg poppler` (`vulkan-intel` for Intel; built
+without librsvg's headers it has no SVG). Web
 pictures in the Markdown preview are fetched by `curl`.
 `vulkan-validation-layers` lets `--debug-gpu` check every Vulkan call.
 There is no app bundle; `blit` in a terminal and "Put the blit command on
@@ -170,7 +172,8 @@ side panel (shown or not, its tab, its width), the Build tab's task, the
 Python chosen for the project, and
 the breakpoints (with their conditions, hit counts and messages, and
 those disabled), the
-functions' and the expressions watched. A folder's row
+functions' and the expressions watched, and Vim's registers, marks,
+history and jumps (see "Kept with the project" under Modal editing). A folder's row
 in Recent says what will come back (`blit  ~/Dev · 7 tabs`). The session
 is written when blit quits and when another folder is opened, one small
 file per folder in `sessions` beside `recent`. A file that is gone is left out
@@ -182,6 +185,19 @@ not saved, a terminal still running or a profile stays, in the split with
 the keyboard; the rest close (they are in the last folder's session). A
 file opened on its own (`blit FILE`) leaves the sessions alone.
 `blit.opt.editor.restore = false` turns all of it off.
+
+**Unsaved snapshots.** A few seconds after a change, the session is written
+again (on the same thread, only when something in it has changed), and
+with it the text of each tab with changes not saved, a new file's too:
+one file each in a folder beside the session, written again only when
+its text has changed, and gone once the tab is saved or closed. So when
+blit ends without being asked (killed, a crash, the machine going down),
+opening the folder again brings those changes back: a file's in its tab,
+not saved, as one edit (one undo goes back to the text on disk), and a new
+file's in a new tab. A file changed on disk since keeps the text it has,
+and its changes come in a new tab, which is said. Quitting and choosing
+"Don't Save" keeps none. Files on another machine, and those over 64 MB,
+are not kept.
 
 **Programs it runs.** Much of what blit does is done by another program
 (git, gh, a language server, a debugger, a build's tools, a flash tool,
@@ -249,12 +265,15 @@ Cmd](#keys-without-cmd). The "elsewhere" column is without modes.
 | Select the word, then add the next match as a caret / add every match | Cmd+D / Cmd+Shift+L | Ctrl+D (with Vim's modes Vim's: "Add the next match to the carets" in the command search) / Ctrl+Shift+L |
 | Add a caret on the line above / below | Ctrl+Shift+Up / Down | "Add a caret on the line above" ("… below") in the command search |
 | Add a caret (or take one away) / a column of carets | Option+click / Option+drag | Alt+click / Alt+drag |
+| Skip this match for the next / take back the caret added last | Cmd+Option+Shift+D / Cmd+U | Ctrl+Alt+Shift+D / Ctrl+U |
+| A caret at the end of each line selected | Option+Shift+I | Alt+Shift+I |
 | Save / open (in a new tab) | Cmd+S / Cmd+O | Ctrl+S / Ctrl+O (or Alt+O) |
 | Save as… / save all | Cmd+Shift+S / Cmd+Option+S | Ctrl+Shift+S / Ctrl+Alt+S |
 | Open a folder | Cmd+Shift+O | Ctrl+Shift+O |
 | Command search: every command, by its name or its keys; in it, look up the keys pressed next | Cmd+Shift+P; Option+K | Ctrl+Shift+P; Alt+K |
 | Search everywhere: files, the project's symbols, commands and settings | Cmd+K | Ctrl+K |
 | Go to file / Search in files (from one to the other, keeping what is typed) | Cmd+P / Cmd+Shift+F | Ctrl+P / Ctrl+Shift+F |
+| Pin the file in front (or unpin it) / go to pinned file 1 to 4 | Option+0 / Option+1 ... Option+4 | Alt+0 / Alt+1 ... Alt+4 |
 | Find in this file; the next / previous match | Cmd+F; Cmd+G / Cmd+Shift+G | Ctrl+F (or Alt+F); F3 / Shift+F3 |
 | Replace in this file / in files (in Find or Search in files, the field Replace with) | Cmd+Option+F / Cmd+Shift+H | Ctrl+Alt+F / Ctrl+Shift+H |
 | The next / previous hit of Search in files (or of the references found, after them) | F4 / Shift+F4 | F4 / Shift+F4 |
@@ -292,7 +311,7 @@ The [side panel](#side-panel):
 |---|---|---|
 | Show or hide it | Cmd+B | Ctrl+B (or Alt+B) |
 | Keyboard to the file tree, and back | Cmd+Shift+E (Esc goes back) | Ctrl+Shift+E |
-| In the tree | Up/Down, Page Up/Down, Home/End; Right opens a folder, Left closes it; Enter opens | same |
+| In the tree | Up/Down, Page Up/Down, Home/End; Right opens a folder, Left closes it; Enter opens; a name's first letters pick it | same |
 | New file / new folder | Cmd+N / Cmd+Shift+N | Ctrl+N / Ctrl+Shift+N |
 | Rename | F2 | F2 |
 | Move to Trash (all those chosen) | Delete or Cmd+Backspace | Delete |
@@ -398,10 +417,11 @@ go by whole characters.
 `H M L` and `:{number}` keep the cursor's column, and so do `dd`, `>>` and
 `<<` (Neovim's `'startofline'` is off; Vim goes to the first character of
 the line). Space and Backspace go on to the next line and back to the one
-before. `Y` is `y$`, `&` does the last `:s` again with its flags, `Q` plays
-the macro recorded last, Ctrl-L puts out the search highlight, `*` and `#`
-in Visual mode look for what is selected, `@` and `Q` in Visual Line mode
-run a macro on each line. Ctrl-A and Ctrl-X count in hexadecimal after `0x`
+before. `Y` is `y$`, `&` does the last `:s` again with its flags, `Q`
+places a cursor (Neovim 0.13's: [Multiple cursors](#multiple-cursors)),
+Ctrl-L puts out the search highlight (and ends the cursors), `*` and `#`
+in Visual mode look for what is selected, `@` in Visual Line mode runs a
+macro on each line. Ctrl-A and Ctrl-X count in hexadecimal after `0x`
 and in binary after `0b`, and keep zeros in front (`007` to `008`).
 
 **Counts and registers** come first, as in Vim: `3dw`, `d3w`, `"ayy`, `"Ayy`
@@ -414,7 +434,9 @@ was there along to `"2` ... `"9`; a delete of less than a line goes to `"-`.
 `gg G` and `{count}G`, `f F t T` with `;` and `,`, `%`, `{ }`, `( )`
 (sentences), `H M L`, `+ -` and Enter, `n N * #` and `g* g#`, `[( [{ ]) ]}`
 (out to the bracket around the cursor), `[[ ]] [] ][` (to a `{` or `}` in
-the first column), and the marks: `` `a `` and `'a` (set with `ma`), and the
+the first column), `]m [m ]M [M` (to where the next or the last function
+starts or ends, as the syntax tree has them), `gs` (jump labels, below),
+`]C [C` (to the next or the last cursor), and the marks: `` `a `` and `'a` (set with `ma`), and the
 ones Vim keeps, ``` `` ``` and `''` (where the last jump started), `` `. ``
 (the last change; `g;` goes there too), `` `^ `` (where Insert mode was
 last left), `` `< `` and `` `> `` (the last selection). Marks move with their
@@ -427,7 +449,7 @@ in Vim. Each file has its own list, kept while another file is in front.
 When there is nowhere to go back to in the file, Ctrl-O asks the language
 server's "go to definition" history, which can lead back to another file.
 
-**Operators**: `d c y`, `> <`, `g~ gu gU g?`, each with a motion or a text
+**Operators**: `d c y`, `> <`, `=`, `!`, `g~ gu gU g?`, each with a motion or a text
 object, doubled for whole lines (`dd`, `3>>`, `guu`, `g??`), or on a Visual
 selection. A search is a motion too (`d/word` Enter), and `gn` is the next
 match of the last search (`cgn`, then `.` for each one after). Text
@@ -436,6 +458,40 @@ objects: `iw aw iW aW`, `is as` (sentences), `ip ap`, `i( a(` (also `)` and
 and the backtick ones. A count takes more of them (`d2aw`, on past the end
 of a line) or goes further out (`d2i(`); with fewer left than it asks for,
 nothing is done, as in Vim.
+
+The syntax tree gives more: `af if` a function (all of it, its lines whole
+when it has them to itself; inside, its body: between its braces, or the
+lines under its header in Python and Lua, `end` left out), `ac ic` a class,
+`aa ia` an argument (between the commas of the brackets around the cursor;
+`aa` takes its comma along, `d2ia` the brackets around those), and `an`
+the syntax tree's node around the cursor: in Visual mode `an` grows the
+selection to the node around it and `in` shrinks it back, as Neovim's do.
+With the cursor in no function, `af` takes the next one.
+
+`=` puts each line as far in as the language's rules say, worked out from
+the code line above as Enter after it would (a closer a level out; in
+Python a line after `return` further out than that stays there); with no
+rules for the language it asks the language server to format the lines,
+as `gq` does. `==` is the line, `=G` the rest of the file, `{Visual}=` the
+lines selected. `!` with a motion opens the command line with those lines
+as its range (`:.,.+2!`): what you type after it is run with them as its
+input, and its output takes their place (`!!` the line, `!ip` a
+paragraph: `!ipsort` Enter).
+
+**Surround and exchange**, as vim-surround and vim-exchange have them:
+`ys{motion}{char}` puts a pair round what the motion goes over (`ysiw)` a
+word in brackets, `ysiw(` with a blank inside each, `ys$"` in quotes,
+`ysiwt` and a tag's name then Enter for a tag (`ysiw<em>` too), `ysiwf`
+and a name for a function call: `print(word)`), `yss` the line's text,
+`yS` and `ySS` the text on lines of its own between the two, a level in;
+whole lines (`ysj{`) get the pair on lines of their own. `ds{char}` takes
+away the pair round the cursor (`ds(` the blanks inside too, `dst` a tag,
+`dsf` a function call, keeping its argument), `cs{old}{new}` changes it
+(`cs'"`, `cs])`, `cst<b>`). `{Visual}S{char}` surrounds what is selected.
+`cx{motion}` marks a piece of text (lit until the second), and a second
+`cx{motion}` swaps the two; `cxx` is a line, `{Visual}X` what is selected,
+`cxc` forgets the first. One inside the other: the larger becomes the
+smaller. A count and `.` work as with any operator.
 
 **Comments**: `gc` with a motion or on a selection, and `gcc` for the line
 (`3gcc` for three), turn lines into comments or back, the way Neovim's own
@@ -451,7 +507,7 @@ so.
 **Other Normal-mode commands**: `i a I A o O` and `gi` (insert where Insert
 mode was last left), `x X s S D C Y` (`Y` is `y$`, as in Neovim), `r` and
 `R`, `J` and `gJ`, `~`, `p P gp gP`, `u` and Ctrl-R, `.`, Ctrl-A and Ctrl-X
-on numbers, `q` and `@` for macros (`@@` again, `Q` the one recorded last),
+on numbers, `q` and `@` for macros (`@@` again),
 `v V` Ctrl-V and `gv`, `&` and `g&` (the last `:s` again), `gt gT` and
 `[b ]b` (the tab before and after; `[B ]B` the first and last), `gf` (the
 file named under the cursor: beside the file it is in first, as a quoted
@@ -461,7 +517,7 @@ language server's document link, else an address written there, opened
 with the system's opener, or a file's name, as `gf` takes it),
 `[<Space>` and `]<Space>` (an empty line
 above or below), `ZZ ZQ`, Ctrl-D Ctrl-U Ctrl-F Ctrl-B Ctrl-E Ctrl-Y,
-`zz zt zb`, `zc zo za zM zR` (folding, below), Ctrl-L (as `:noh`), Ctrl-W with `h j k l w` (to another split),
+`zz zt zb`, `zc zo za zM zR` (folding, below), Ctrl-L (as `:noh`, and the cursors go), Ctrl-^ (the file this split showed before, as `:e #`), Ctrl-W with `h j k l w` (to another split),
 `v s` (split) and `c q` (close), and with a language server `gd` (or
 Ctrl-], and Ctrl-T back), `gD` (the declaration), `gy` (the type
 definition), `gO` (the file's outline), `K`, `gr` (the references, in a list), `gq` with
@@ -510,10 +566,11 @@ In Replace mode Backspace puts back what was typed over.
 **Visual mode**: `v`, `V` and Ctrl-V (each changes to the other kind, or
 ends it), any motion, search or text object to extend (`viwiw`, `vi(i(`
 take the next one, or the one around), `o` for the other end, then an
-operator, or `x s r J gJ p ~ u U`, `X D Y` (whole lines), `S R C` (change
+operator, or `x s r J gJ p ~ u U`, `D Y` (whole lines), `R C` (change
 whole lines), `I` and `A` (insert before the first line, after the last),
-`*` and `#` (search for what is selected), `gc` (comments), or `:` for a
-command on those lines. After `$` the selection takes the end of the line
+`*` and `#` (search for what is selected), `gc` (comments), `S` and `X`
+(surround and exchange, above; in Visual Block mode `S` is Vim's), `Q` (a
+cursor on each line), or `:` for a command on those lines. After `$` the selection takes the end of the line
 with it, as in Vim (`v$d` joins the next line on). `P` puts over the
 selection without losing what the register holds; `p` leaves what was
 replaced in it. A selection dragged out with the mouse is a Visual selection. Cmd+C,
@@ -548,8 +605,10 @@ backslash), or after `\v` very magic (all of those without one: `\v(ab|c)+`),
 run across lines), `\_s`, `\_.`, `\_[...]` take one too; `\zs` and `\ze` set
 where the match is said to start and end; `\%^` `\%$` are the file's start
 and end, `\%d123` `\%x2a` `\%u20AC` a character by number; `\c` and `\C`
-anywhere ignore case or not (there is no 'ignorecase': as Vim's default,
-case counts). `.` and the classes take a character, not a byte (`é` is
+anywhere ignore case or not. Case counts unless
+`blit.opt.editor.ignore_case` is on (Vim's `:set ic`); with
+`blit.opt.editor.smart_case` too (`:set scs`) a search typed with a capital
+in it minds case after all. They go for `/`, `?`, `:s` and `*`. `.` and the classes take a character, not a byte (`é` is
 one). Back-references (`\1` to `\9` in the pattern: `\(\w\+\) \1` finds
 a word said twice), look-ahead and look-behind (`\@=` `\@!` `\@<=` `\@<!`,
 `\@12<=` to look no further back than 12 bytes, `\@>`), `\&`
@@ -568,8 +627,12 @@ long stops with E363 instead of holding the editor.
 **The command line**: `:w`, `:q` (closes the tab), `:q!`, `:wq`, `:x`, `:wa`,
 `:qa`, `:wqa`, `:e FILE` (a new file, made when it is saved, but not in a
 folder that is not there: "No file NAME"), `:e!` (the file read again from
-disk, its changes here dropped), `:bn :bp :bd`, `:tabnew`, `:sp`, `:vs`, `:noh`,
-`:{number}`, `:d`, `:y`, `:>`, `:<`, `:u`, `:red`, and `:s/this/that/` with
+disk, its changes here dropped), `:e #` and `:b#` (the file this split
+showed before; Ctrl-^ too), `:bn :bp :bd`, `:tabnew`, `:sp`, `:vs`, `:noh`,
+`:{number}`, `:d` and `:y` (with a register and a count: `:d a 3`), `:>`,
+`:<` (`:>>` two levels), `:u`, `:red`, `:j` and `:j!`, `:k` (a mark), `:p`
+`:nu` `:#` `:l`, `:m` and `:t` (or `:co`: `:m0`, `:t.`, `:'<,'>m$`), and
+`:s/this/that/` with
 the flags `g` (every match on a line), `c` (asks of each: `y` `n` `a` `q`
 `l`), `i` and `I` (case ignored or not), `n` (only counts them), `e` (says
 nothing when there is none) and `&` (the last one's flags first). In what a
@@ -578,18 +641,58 @@ what the last `:s` put in, `\r` and `\n` a new line, `\u` `\l` the next
 character in upper or lower case, `\U` `\L` all that follows until `\E`
 (`:%s/\(\w\+\)(\(\d\+\))/\2:\u\1/g`; `:%s/\n/,/` joins every line; `:s` or
 `:&` alone does the last one again, `:&&` with its flags). A `:s` changes
-only the lines it matched, all in one undo step. Lines are
-given as numbers, `.`, `$`, `%` or `'<,'>` (which `:` in Visual mode fills
-in). Up and Down recall earlier lines. One command to a line: `|` does not
-start another, and a command with `|` after it is refused with E488
-(`:lua`, the mappings, `:command`, `:grep` and a script's command keep it as
-part of what they are given; in `:s` it is the pattern's or the
-replacement's).
+only the lines it matched, all in one undo step. While a `:s` is typed,
+each match on screen shows what it would become after it (`∅` where it
+would go), and nothing changes until Enter.
+
+Lines are given as numbers, `.`, `$`, `%`, a mark (`'a`, `'<,'>`, which `:`
+in Visual mode fills in), or a pattern (`/foo/` the next line with it,
+`?foo?` the last, `\/` `\?` `\&` the last search or substitute), each with
+offsets after it (`.+3`, `$-1`, `/foo/+1`, `.5` is `.+5`); `;` between two
+makes the second count from the first (`/start/;/end/d`).
+
+`:g/pattern/command` runs a command on every line with a match (`:v` and
+`:g!` on every line without one), all one undo step: `:g/^$/d`,
+`:g/TODO/t$`, `:g/x/s/a/b/g`, `:g/^/m0` (the lines turned round); with no
+command it says how many lines match. `:normal keys` (`:norm`) types keys
+in Normal mode, on each line of a range (`:%norm A;`, `:g/x/normal ddp`).
+`:sort` sorts lines (`!` backwards, `i` case ignored, `u` one of each, `n`
+by the number in each, `x` hexadecimal, `f` floating point, `b` binary,
+`o` octal, `/pattern/` by what follows the match, or with `r` by the match
+itself). `:!command` runs a shell command in the file's folder (on its
+machine): its output on the bottom line, or in a box when it is more than
+a line. With a range (`:'<,'>!sort`, `:%!jq .`) the lines go to it and
+its output takes their place; `:r !command` puts its output under the
+line, `:w !command` gives it the lines and shows what it said. `:ls`
+(`:buffers`, `:files`), `:reg` (`:di`), `:marks` and `:jumps` show their
+lists in a box.
+
+**Kept with the project.** A folder worked in keeps its Vim state with
+its session, in a file beside it: the registers (`"a` to `"z`, `"0` to
+`"9`, `"-` and `""`; one over a megabyte is not kept), the macros, the
+last 200 command lines and searches (`n` finds the last search again),
+each file's marks (`ma` in a file comes back in it, given to its tab as it
+comes in front, a closed tab's too) and the jump list across files
+(`<C-o>` goes back to where the last run left off). Opening the folder
+again brings it back; opening another folder takes that one's, where it
+has one. `blit.opt.editor.restore = false` keeps none.
+
+`|` starts another command on the same line (`:w | noh`); `:g`, `:normal`, `:!`, `:r !`, `:w !`, `:lua`, the mappings,
+`:command`, `:grep` and a script's command keep the rest as part of what
+they are given, and in `:s` a `|` is the pattern's or the replacement's. A
+command that fails stops those after it. Up and Down recall earlier lines;
+Tab completes a command's name (again: the next that fits; Shift+Tab back)
+or after `:e`, `:sp`, `:vs`, `:tabe`, `:w`, `:r`, `:so` and `:find` a
+file's name from the project's folder (a folder with `/` after it, to go
+on into).
+
+An operator followed by a key that is not a motion is cancelled, as in Vim
+(`d!` waits for a motion; `dq` does nothing).
 
 What Neovim has and this does not, yet: in patterns, `\z(`, and the `\%`
 items that are about the cursor, the Visual area, marks or display columns
-(`\%#`, `\%V`, `\%'m`, `\%23v`); 'ignorecase' and
-'smartcase'; Ctrl-E and Ctrl-Y while `:s///c` asks; `=`, `!` and `gw`; folds made by hand (`zf`, `zd`) and fold levels; `:g`, `:normal`; the change list beyond its last entry
+(`\%#`, `\%V`, `\%'m`, `\%23v`); Ctrl-E and Ctrl-Y while `:s///c`
+asks; `gw`; folds made by hand (`zf`, `zd`) and fold levels; the change list beyond its last entry
 (`g;` goes to the last change only); `U`; digraphs and Ctrl-X completion in
 Insert mode (completion is the language server's); Select mode and
 `virtualedit`; a motion forced to another kind (`dv}`); Ctrl-A and Ctrl-X
@@ -599,15 +702,46 @@ versions of Neovim set up by default, those that need something blit does
 not have are missing: `grn gra grr gri grt` (references are `gr` and
 type definitions `gy`; renaming, code actions and implementations are F2,
 Option+Enter and Cmd+F12), `[q ]q [l ]l [t ]t [a ]a` (there are no quickfix, location, tag or
-argument lists), Ctrl-W `d`, and the tree-sitter selections `an in`. `gd`
+argument lists), and Ctrl-W `d`. `gd`
 and `gD` ask the language server; Neovim's look for a declaration in the file.
 On the command line the cursor stays at the end (no moving back into what
-was typed, no Tab completion). A block that cuts through a tab or a wide character takes
+was typed). A block that cuts through a tab or a wide character takes
 the whole character. Marks with capital letters belong to their file like
 the others. `>` and `<` shift by the file's own indentation (the same step
 the indent lines use), a tab where the file uses tabs. Where Ctrl is the
 key for the application's own shortcuts (everywhere but on a Mac), Ctrl-V
 stays paste.
+
+### Multiple cursors
+
+Neovim 0.13's keys for them. `Q` places a cursor where the cursor is (or
+takes away the one there; `1Q` only places, `2Q` only takes away), and the
+cursor goes on alone: a motion moves only it, and a command that changes
+the text (`x`, `dw`, `cw` and what is typed, `.`, a Visual change such as
+`viwU`) is done again at each cursor, Vim as it was before the command
+there, all one step for `u`. `{Visual}Q` puts a cursor on each line
+selected, in the cursor's column, and turns 'follow' on: every key at
+every cursor, motions too, as with the carets Cmd+D adds. `q=` turns
+'follow' on or off (`1q=` on, `2q=` off). `zq{motion}` places a cursor at
+each place the motion goes to, again and again from the cursor to the end
+(`zqw` every word, `zqj` every line, `zq*` or `zqn` every match, round past
+the end); `{Visual}zq{motion}` only within what is selected (`vipzqw` each
+word of the paragraph). `g` Ctrl-A puts a number at each cursor, counting
+up from 1 (or the count). `]C` and `[C` go to the next and the last cursor
+(`]CQ` takes them away one at a time); Ctrl-L or Esc ends them, `gQ` brings
+the last ones back, and with none `]C` and `[C` go to where they were.
+Neovim's Ctrl+click is not here (on a Mac it is the right click):
+Option+click adds a caret.
+
+### Jump labels
+
+`gs` and a character or two: each place on screen that text is (in either
+case, unless what you type has a capital) is lit, and the nearest ones get
+a letter over them; type the letter to go there. Typing more of the text
+leaves fewer places (no letter is one that could be the next character at
+any of them), one place left is gone to at once, and Enter goes to the
+nearest. After an operator it is a motion (`dgs` and the letter deletes up
+to there), and in Visual mode it takes the selection there. Esc gives up.
 
 ## Tabs, line numbers, indent lines, the status bar
 
@@ -679,6 +813,8 @@ blit.opt.editor.line_numbers = true
 blit.opt.editor.relative_numbers = true  -- false: every line its own number
 blit.opt.editor.indent_guides = true
 blit.opt.editor.indent_width = 0       -- 0: from the file
+blit.opt.editor.whitespace = false     -- true: a faint dot for each space, an arrow for each tab (Vim's :set list)
+blit.opt.editor.ruler = 0              -- a column: a faint line down the text after it (Vim's :set cc=80)
 blit.opt.themes["rose-pine"].guides = { "#786168", "#7c6449", "#546a75" }   -- one to six colours, first level first
 ```
 
@@ -811,13 +947,37 @@ thinner bar (a staged removal, a quiet dash); one with anything not yet
 staged keeps the full one. The marks follow the text as you type; nothing
 has to be saved first. A click on a mark offers **Stage this change** (or,
 once it is staged, **Unstage this change**) and **Show the diff**, which
-opens the file's diff at that change; Up, Down and Enter pick, Esc or a
-click elsewhere puts the offer away. What is staged is the text as it is in
-the editor, saved or not. Blame is shown only when asked for: Cmd+Option+B
+opens the file's diff at that change, then **Show the old text** and
+**Revert this change**; Up, Down and Enter pick, Esc or a click elsewhere
+puts the offer away. What is staged is the text as it is in the editor,
+saved or not.
+
+Option+F5 goes to the next change in the file and Shift+Option+F5 to the
+one before (Alt on Linux), as do `]c` and `[c` with Vim's keys (with a
+count, that many on); there is no going round from the last to the first,
+and blit says when there is no change further on. In a diff tab they go
+from hunk to hunk. **Git: Show the old text of the change at the cursor**
+opens a box under the change with what the last commit had there, taken
+away (−), and what is there now, added (+): Enter in it reverts the
+change, `s` stages it, `n` and `p` go to the next change and the one
+before and show theirs, and Esc (or any other key) puts it away. **Git:
+Revert the change at the cursor** puts the change's lines back as the last
+commit has them, as one step that undo takes back: lines added go, lines
+taken away come back, changed lines are as they were. Nothing is saved or
+staged by it. Blame is shown only when asked for: Cmd+Option+B
 (or Blame in the Git tab) turns it on for the file in front, and again
 off. It is a column beside the line numbers (commit, author and age, once
 for each run of lines from one commit) and, quietly at the end of the
 cursor's line, who last changed it and when, with the commit's summary.
+**Git: Show the commit of the line** opens the commit that last changed
+the cursor's line in a tab (its message, files and diff), working out the
+blame first if it is not on. **Git: Blame the line's commit's parent**
+goes back past that commit: the file as the commit's parent had it (by its
+name there, through renames), blamed, in a read-only tab named "poem.txt at
+1a2b3c4d5e (blame)", in the file's colours, the cursor on the line's place
+there. The same command in that tab goes back again, until the commit the
+line came in with (blit says there is nothing before it); Enter in it
+shows the commit that last changed the line there.
 
 **The Git tab** (Ctrl+Shift+G, or click "Git" at the top of the side panel)
 is for the repository the working directory is in: the folder the Files tab
@@ -832,11 +992,21 @@ from outside that repository gets no marks and no blame. From the top:
   Cmd+Enter commits. The field grows with the message (to a third of the
   tab, then it scrolls), and the arrows, Home and End move about in it.
   Past the 50th column of the first line, and the 72nd of the others, the
-  text is muted: git's usual widths for a summary and a body.
+  text is muted: git's usual widths for a summary and a body. While a
+  merge, a cherry-pick or a rebase has stopped (for conflicts), an empty
+  field is given the message git wrote for its commit ("Merge branch
+  'main' of …", its comment lines left out), to commit with or change;
+  given up, the field is emptied again if it was not changed.
 - **Commit**, which says what it will commit: "Commit 3 staged" with files
   staged, "Commit all 54 changes" with none (every change to files git
-  already knows). Then **Pull, Push, Fetch, Stage all, Stash, New branch…,
-  New tag…** and **Blame**, each a row that Up and Down reach. **Stash**
+  already knows). **Amend the last commit** makes the last commit again
+  with what is staged: with the field's words as its message, or, with the
+  field empty, its own message; with nothing staged and the field empty it
+  puts the last commit's message in the field to change first (then Amend
+  again). A commit already on the branch it follows is asked about first,
+  as pushing it again needs `--force`. Then **Pull, Push, Fetch, Stage all,
+  Stash, New branch…, New tag…** and **Blame**, each a row that Up and Down
+  reach. **Stash**
   puts the changes to files git knows away (files it does not know stay);
   a new tag is made on the commit checked out. While one runs its name
   shows there, with Cancel. A branch that follows nothing yet is pushed to
@@ -918,6 +1088,42 @@ HEAD; the one chosen opens a diff tab of the file as it is now against it.
 A revision typed that no row has (`HEAD~3`, a commit's hash) is compared
 with as it is, on Enter.
 
+**The whole project's diff**: "Git: Show all the changes" opens every
+change not committed (staged or not, against the last commit) in one diff
+tab: the files changed and how much, then each one's hunks. "Git: Compare
+the project with…" does the same against a branch, a tag or a commit (the
+files as they are against it), and "Git: Compare the branch with…" shows
+what the branch checked out has committed since it left another (`git
+diff main...HEAD`; the branch it follows is offered first). In these tabs
+(and a commit's), Enter on a file of the list goes to its diff below, and
+Enter on a hunk's line opens the file at that line as it is now (a line
+taken away: the line after where it was). Files git does not know yet are
+not in them.
+
+**Bisect**: which commit broke something, found by halves. On a commit
+in History, `b` starts a bisect with it as the bad one, and `g` with it as
+good and the commit checked out as bad ("Git: Bisect: start" starts one
+with neither). While it runs, History is the bad commit's, each commit
+marked: ✗ bad, ✓ good, `~` skipped, and `?` the one git has checked out
+to try; its heading says which that is and how many commits may still be
+the first bad one. The Git tab's rows mark the commit checked out
+**Good**, **Bad** or **Skip** (one that cannot be tried), and in History
+`g`, `b` and `s` mark the commit picked; git then checks out the next to
+try, and what it said is on the line under them. **Bisect run…** has a
+command decide each commit (`git bisect run`): a task of the folder's
+(run from the folder, as the Build tab runs it) or a command typed (run
+by `sh` at the top of the repository), decided by its exit status (0
+good, 125 skip, any other bad), or by the benchmark results it writes,
+compared with a run kept (above, under Benchmark results, the same way:
+a commit is bad where any benchmark is slower beyond the noise; one whose
+run fails or writes no results is skipped; only for a repository on this
+machine). It asks for the task, what decides, and for benchmarks the run
+kept and the file the task writes. Once the first bad commit is found it
+is said, and opens in its commit's tab. **End bisect** goes back to where
+it started. The command search has "Git: Bisect: start", "…: the commit
+checked out is good", "…is bad", "…: skip the commit checked out", "…:
+run a task or a command…" and "…: end".
+
 **Pull requests** go through GitHub's own command, `gh`, signed in as it
 is (`gh auth login`), in the repository it takes this one to be. "Git: Pull
 requests…" lists the open ones (number, title, author, branch, and a draft
@@ -959,8 +1165,23 @@ branch line names the branch's pull request and its checks (`#12 ✓3 ✗1
 ●1`), asked of `gh` in the background (again a minute later, or when the
 branch changes), for a repository whose remote is on GitHub.
 
-What posts to GitHub (an answer, a review) is asked about first. Each runs
-in the background; what goes wrong is what `gh` said.
+**Issues** go through `gh` too. "Git: Issues…" lists the open ones (number,
+title, who opened it, its labels and how many comments); the one chosen
+opens its tab, as Markdown made readable: what it is, who opened it, its
+state and date, labels, who it is for and its milestone, then its
+description and its conversation. With an issue's tab in front, **Git:
+Comment on the issue…**, **Git: Close the issue…** (completed, or not
+planned) and **Git: Open the issue again** do that, and **Git: New
+issue…** asks for a title and a description and makes one, its tab opened;
+each is asked about first.
+
+What posts to GitHub (an answer, a review, a comment) is asked about first.
+Each runs in the background; what goes wrong is what `gh` said. A
+repository on another machine (a folder opened over ssh) is GitHub's to
+`gh` through its origin: `gh` runs here, pointed at it by `-R owner/name`,
+and a pull request is checked out there by git (its head fetched as the
+branch `pr-N`, then switched to). One whose origin is not on GitHub is
+said to be.
 
 **CI runs** go through `gh` too. "Show the CI runs" lists the repository's
 latest, the newest first: ✓ passed, ✗ failed, ⊘ cancelled or skipped, ●
@@ -976,6 +1197,18 @@ tab, under "CI:" and the job, that F8 goes to in the file here; the cursor
 starts on the first such line. With a run's tab in front, "Run the CI
 run's failed jobs again" and "Cancel the CI run" do that, each asked first.
 
+A run's **artefacts** are listed under its jobs, with their sizes (an
+expired one says so). Enter on one asks before downloading it, then `gh run
+download` brings it into blit's cache (`ci/RUN/NAME`), already taken out of
+its zip; asked again, it is not downloaded again. What blit reads in it is
+read, the runner's paths in it taken as the repository's here: SARIF
+(`.sarif`, `.sarif.json`) into the Problems tab under "CI:" and its name,
+JUnit reports (`.xml`) into the Tests tab, each test that is one of its
+marked as it went on CI, and lcov tracefiles (`.info`, `.lcov`) as the
+coverage of the project's files, shown as a run's with coverage is. Its tab
+says what was read, names the tests that failed, and lists its files, each
+a line Enter opens (a zip or tar among them opens as a folder in Files).
+
 **Diffs** open in a tab of their own, coloured, to read and copy from, with
 the cursor on the first hunk. A file's diff is staged from there a hunk or
 a line at a time: in the diff of its changes, Enter (or `s`) stages the hunk
@@ -990,6 +1223,17 @@ within a changed line what stayed the same muted; lines too long for a
 column go on in the rows below. `|` again goes back to one column, and
 diffs open the way the last one was turned. Two columns stage the same way:
 a row selected is both its lines.
+
+**Code colours in diffs and merges.** Where its file's language has a
+grammar installed, a diff tab's code is coloured as that language is,
+each file's lines as they were and as they are coloured on their own (a
+diff of several files, each its own way). In one column every line of
+code has its colours: the `+` or `-` before it, and a bar in the gutter,
+green or red, say it was added or taken away. In two columns, and in a
+merge tab's three, the code that did not change has its colours, and what
+changed (and what a merge takes or leaves) keeps the colours that say so.
+The colours are worked out on a thread of their own and come a moment
+after the text; `syntax.enabled = false` leaves the code plain.
 
 **A file's history.** "Git: The file's history" opens a tab of the
 commits that changed the file in front, newest first, followed through
@@ -1052,8 +1296,8 @@ blit.opt.git.enabled = false   -- no git at all
 ![Cmd+P narrowing the files as letters are typed](media/find.gif)
 
 **Cmd+P**, Go to file, finds a file by name. With nothing typed it lists
-the files open (Open, the one in front last) and those opened lately
-(Recent). Type some of its letters, in order but not necessarily together (`appcp` finds `app.cpp`, `rcpp` finds `render.cpp`):
+the files pinned (Pinned, below), the files open (Open, the one used last
+first and the one in front last) and those opened lately (Recent). Type some of its letters, in order but not necessarily together (`appcp` finds `app.cpp`, `rcpp` finds `render.cpp`):
 the list narrows as you type and the best match is first. Letters that
 follow one another, and letters at the start of a word (after a slash, a
 dot, an underscore, a capital after a small letter) count for more than
@@ -1061,10 +1305,27 @@ letters scattered about; a match in the file's own name counts for more
 than one that needs its folders. Several words may be typed, separated by
 spaces, and every one has to match (`src grid`). Small letters match
 either case; a capital matches only itself. Among matches as good as each
-other, files open or opened lately come first. `name:120` (or `name:120:5`)
+other, files open or opened lately come first, and a file you have used
+often and lately (frecency, kept with the folder's session) ranks above
+one that matches as well but has not been. `name:120` (or `name:120:5`)
 opens the file at that line (and column); `:120` alone goes to line 120 of
 the file in front. Enter opens the file chosen, Cmd+Enter opens it in the
 split to the right (making one if there is none).
+
+The box is up to 60% of the window wide. Go to file, Search in files and
+Search everywhere show the file chosen in a preview, in its colours where
+its language has a grammar, with the line found lit: beside the list when
+the box is 100 columns wide or more, else under it when there is room. A
+binary file, or one on another machine, is named and not shown.
+`search.preview = false` leaves the preview out. The command search
+lists the commands run lately first, before the rest, with nothing typed;
+with something typed, among matches as good as each other.
+
+**Pinned files.** **Option+0** (Alt+0 elsewhere) pins the file in front,
+or unpins it, and **Option+1** to **Option+4** go to the files pinned, in
+the order they were pinned (with Vim's modes on, `g1` to `g4` too). Up to
+four are pinned in each project folder, kept with its session, and Go to
+file lists them first with nothing typed, each with its key.
 
 **Cmd+K**, Search everywhere, finds four kinds of thing at once, each
 under its heading: files (as Go to file finds them, the best eight), the
@@ -1146,6 +1407,31 @@ and the bottom line names it. It says how it went: "Replaced 37 hits in
 own)". (When a search has stopped at 3,000 lines, it asks for
 a narrower one first.)
 
+**Results as a tab.** **Open Search in files' hits as a tab** (in the
+command search, with the box open or after it: the hits last shown) opens
+them in a tab for reading, the way a diff tab shows changes: a heading for
+each file with its count, then each line with a hit, numbered with a `:`,
+what matched lit, and a line of the file on each side (`⋯` where lines are
+left out). **Open the references as a tab**, **Open the call hierarchy as
+a tab** (each row under its caller's name) and **Open the problems as a
+tab** (each message under its line) do the same for those. In the tab,
+`]` and `[` go to the next hit and the one before, Enter goes to it in its
+file, and `dd` drops it (on a heading, every hit in that file), so that
+**Replace in the hits left** (for a search made with Replace with there)
+replaces only on the lines still listed, asked first, a file open in a tab
+changed in one undo step and saved, as above; the tab then shows what the
+lines have become.
+
+**Edit the results in place** makes the tab one to type in: change the
+lines (leave their numbers, the headings and the rest as they are), and
+save (Cmd+S, `:w`): each changed line is written to its file, a file open
+in a tab changed there in one undo step and saved (unless it had changes
+of its own), any other read, changed and written where it is. A file whose
+line is no longer what the tab showed is not written, and the bottom line
+says so; a line added or taken out in the tab is refused until it is put
+back. The command again makes the tab one for reading again, its keys
+back.
+
 In the box: Up and Down (or Ctrl-P and Ctrl-N, Ctrl-K and Ctrl-J) choose,
 Page Up and Page Down go by a page, Enter opens, Esc (or a click beside the
 box, or the key that opened it) shuts it. Cmd+Shift+F turns a search for
@@ -1172,6 +1458,7 @@ take its first row, "Use this folder".
 blit.opt.search.ignore = { "*.log", "/dist/" }  -- more to leave out, as in a .gitignore
 blit.opt.search.gitignore = true                -- false: .gitignore files are not heeded
 blit.opt.search.hidden = true                   -- false: names that start with a dot are left out
+blit.opt.search.preview = true                  -- false: no preview of the file chosen
 ```
 
 ## Scrolling
@@ -1499,7 +1786,8 @@ front):
 | `blit.build.matcher(name, spec)` | a pattern for a tool's messages, read as problems; see [Patterns of your own](#patterns-of-your-own) |
 | `blit.project.add(name, spec)`, `blit.project.remove(name)` | kinds of project for the New project tab; see [New projects](#new-projects) |
 | `blit.defer(ms, fn)`, `blit.every(ms, fn)`, `blit.schedule(fn)`, `blit.stop(id)` | timers |
-| `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine; opts: `cwd` (a folder here; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes), `timeout`; on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned |
+| `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine, or with `host` (a host as `ssh://HOST/…` names it) on that one, by blit's agent there; opts: `cwd` (a folder here, or there; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes, a line at a time from a host), `timeout`; on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned |
+| `blit.machine(opts)` | one look at this machine, or with `host` at another (by blit's agent there): `cpu` (percent of all its cores since the look before; the first look measures a tenth of a second), `cores` (each one's), `memory` and `swap` (`total`, `used`, and memory's `cached`, in bytes), `load` (1, 5 and 15 minutes), `procs` (how many), and `by_cpu` and `by_mem` (the `most` processes using most of each, 5 unless said: `pid`, `user`, `command`, `cpu`, `rss`) |
 | `blit.notify(text, level)`, `print(...)`, `blit.messages()` | levels `info`, `warn`, `error`; `:messages` shows the last ones |
 | `blit.ui.float(text_or_lines, opts)` → id, `blit.ui.set(id, text)`, `blit.ui.close(id)` | a box; opts: `title`, `at` (`cursor`, `center`, `editor` with `row`/`col`, `top-right`, `bottom-right`), `width`, `height`, `close` (`esc`, `move`, `never`), `timeout`, `ink` |
 | `blit.ui.select(items, opts, fn)`, `blit.ui.input(opts, fn)` | the finder box as a picker (fuzzy, as Cmd+P) or a line to type; opts: `prompt`, `format`, `default` |
@@ -1726,7 +2014,14 @@ two go round it. `blit.opt.editor.close_pairs = false` turns it off.
 **More carets than one.** Cmd+D selects the word at the cursor; again, it
 adds the next place that text is (past the end, round from the top) as a
 caret of its own, selected, and goes there; Cmd+Shift+L adds every place
-at once. Ctrl+Shift+Up and Down add a caret on the line above or below,
+at once. A word Cmd+D took from the cursor is looked for as a whole word
+(`foo` does not stop in `food`); text you selected yourself, anywhere.
+Cmd+Option+Shift+D skips the match the last caret has for the next one, and
+Cmd+U takes back the caret added last. Option+Shift+I puts a caret at the
+end of each line selected, and "Select each match of a pattern…" and
+"Split the selection by a pattern…" in the command search select each match of a pattern (Vim's kind, as `:s` takes) in what is
+selected, or what lies between them. "Line the carets up" puts blanks
+before each line's first caret until all are in one column. Ctrl+Shift+Up and Down add a caret on the line above or below,
 Option+click adds one where you click (on one, it goes), and Option+drag
 makes a column of them, a caret on each line between, selecting the
 columns between. Then typing, Backspace, Delete, Enter, Tab and the
@@ -1741,6 +2036,7 @@ caret takes the command: `dw`, `A;`, `ciw`, a count, `.`, typing in Insert
 mode; the matches Cmd+D adds are Visual mode's, so `c` changes them all.
 What is not about a place runs once, at the caret you were at: the `:`
 line, a search, `u` and Ctrl+R (after which one caret is left), macros.
+Neovim's own keys for carets work too (see [Multiple cursors](#multiple-cursors)).
 
 **Snippets.** A language server's completion that is a snippet goes in
 with its tab stops: the first placeholder selected, so that typing takes
@@ -1817,7 +2113,7 @@ of file has its icon, and the file in front is picked out. Click a file to
 open it in a tab (or go to the tab it already has); click a folder to open
 or close it. A right click offers New file, New folder, Rename, Move to
 Trash, Make it the project folder, Go to the parent folder, Choose a
-folder… and Refresh, each with its key.
+folder…, Refresh and Extract to…, each with its key.
 A new name is typed right in the tree: Enter keeps it, Esc gives up.
 
 The working directory starts as the project the open file belongs to: the
@@ -1829,6 +2125,31 @@ name at the top of the tree, or use the right-click menu, to choose another.
 Deleting moves to the system's Trash (macOS and Linux), so it can be undone
 from there. `.git` and `.DS_Store` are not shown.
 
+An archive opens in the tree like a folder: zip and what is a zip by
+another name (`.whl`, `.jar`, a CMSIS `.pack`), `.tar`, `.tar.gz` (`.tgz`)
+and `.tar.zst`, here or on another machine, up to 512 MB. Enter on a file
+in one takes it out to blit's cache and opens it there, read only (it is a
+copy: what is typed in it would not reach the archive). Extract to… on the
+right-click menu, or "Extract the archive chosen in Files to…", writes all
+of it, or the folder or file of it chosen, to a folder you pick, a new one
+by the archive's name beside it to begin with; a folder on another machine
+is written by blit's agent there. Nothing in it that would land outside
+that folder (`../`) is written. New, Rename, Trash and dragging leave what
+is inside an archive alone.
+
+The tree marks what changed: Git's letter at the right of each file it
+has news of (`U` untracked, `A` added, `M` changed, `R` renamed, `D`
+removed, `!` a conflict), how many errors (`2e`) or else warnings (`3w`)
+the language servers and the last build report in it, and a dot on each
+folder with any of those under it, in the colour of the worst. What
+`.gitignore` leaves out is dimmed. The folders down to the file in front
+open as it changes, and the tree scrolls to show it, without moving the
+row picked (`panel.reveal = false` leaves the tree as it is). With the
+tree in front, typing a name's first letters picks the next row that
+starts so (either case); letters typed within a second of each other make
+one name, and the same letter again goes on to the next row it starts.
+While a name is being typed, `j`, `k` and `g` are letters of it.
+
 Cmd+click (Ctrl+click off a Mac) chooses one row more, or one fewer;
 Shift+click chooses the rows from the selected one to it. Esc lets them
 go. Move to Trash and dragging act on all of them.
@@ -1836,13 +2157,43 @@ go. Move to Trash and dragging act on all of them.
 The tree keeps up with the disk by itself: what another program, a build or
 git makes, removes or renames in the working folder shows at once (FSEvents
 on a Mac, inotify on Linux), and an open file written elsewhere is read
-again, with git's view, a moment later. Not for a folder on another
-machine, where Cmd+R reads it again (and so does the end of a task, a
-debug session or a notebook cell run there: see [Working on another
-machine](#working-on-another-machine)). What tools write to their caches
+again, with git's view, a moment later. A folder on another machine is
+watched there by blit's agent (inotify, on Linux), the folders the tree
+has open and the open files; where it cannot be (an agent on a Mac, or a
+machine out of inotify's watches) they are looked at every few seconds,
+`blit.opt.remote.poll` (5), and only what changed is read again. Cmd+R
+reads the tree again by hand. What tools write to their caches
 in the project's `.cache` folder (clangd's index, for minutes while it is
 built) is left alone, unless that folder is open in the tree.
 `blit.opt.panel.watch = false` turns it off.
+
+A folder can also be edited as text. "Edit the folder as text" (the
+command palette) opens a tab on the folder of the file in front (from a
+folder's tab, the one above it; with no file, the working directory),
+named for it with a `/`: its entries a line each, folders first and
+ending in `/`, then files, hidden ones too. Edit it as any text, with
+Vim's keys or not, and save it (Cmd+S) to have what the edit asks done:
+
+- a line whose name is changed: that entry renamed (`docs/a.txt` moves
+  it into `docs`, made if it is not there);
+- a line deleted, or emptied: that entry moved to the Trash (deleted
+  where there is none); a line moved, or deleted and put back, is left as
+  it is;
+- a new line: a new empty file, or a folder when it ends in `/`.
+
+Each line is followed through the edits, undo included, so a rename is
+the line that was that entry's, wherever it went. Before anything is
+done, blit asks, with all of it listed; then it is done in order (what
+goes to the Trash, the renames, what is made), stopping at the first that
+fails, and the bottom line says how it went; the tab is read again from
+the disk, saved. What cannot be done is said and nothing is done: a name
+on two lines, a name that is not one in the folder (`..`, from `/`), two
+lines made one, a file renamed to a folder or the other way round, a
+name already there, or names that change places (rename one to a free
+name first). Enter on a line in Vim's Normal mode (Cmd+Enter, Ctrl+Enter
+off a Mac, either way) opens it: a file in its tab, a folder in this tab,
+or a tab of its own while this one has changes not saved. A folder on
+another machine (`ssh://`) is read and changed there by blit's agent.
 
 **Problems** lists what the language servers report, for every file they
 report on (each open file, and with a server that offers it the whole
@@ -1877,6 +2228,7 @@ with any other font blit draws a small set of its own.
 ```lua
 blit.opt.panel.open = true   -- show it when blit starts
 blit.opt.panel.width = 32    -- in characters
+blit.opt.panel.reveal = true -- open the tree's folders down to the file in front
 ```
 
 ## Language servers
@@ -1891,9 +2243,10 @@ machine, opening the file says so, once for the language: "No language
 server for C++: clangd is not installed on this Mac (lsp.servers in
 Settings)"; turning those servers off there says nothing more.
 
-**The project's environment.** A project's servers, its debugger and its
-notebook kernel are started with what the project's folder adds to a
-login shell there, asked once a folder (by your shell, `$SHELL -lc`, on
+**The project's environment.** A project's servers, its debugger, its
+notebook kernel, its terminals (and the tasks, runs and tests run in
+them), the finding of its tests and the profiler's runs are started with
+what the project's folder adds to a login shell there, asked once a folder (by your shell, `$SHELL -lc`, on
 the machine the folder is on) and kept; a PATH it puts folders before or
 after is those around blit's own. What it adds comes from
 `.blit/env`, a shell snippet blit
@@ -1904,6 +2257,9 @@ nearest one up with `.blit`, `.envrc`, `mise.toml`, `.tool-versions` or
 `.git`. A server is looked for on that PATH first, so a clangd or a ruff
 that direnv or mise puts there is the one used. A file waits for its
 project's environment before its server starts, three seconds at most.
+A terminal's shell has its variables; a command a terminal runs (a task,
+a run configuration, the tests) exports them on its line, after the login
+shell's files, so a PATH they set is the one it runs with.
 In `.blit/run.json`, `$NAME` and `${NAME}` in a configuration's program,
 arguments (a list of them), folder and variables are the project's, then
 blit's own (on another machine, the project's there; any other is left
@@ -2098,6 +2454,20 @@ made); on a Mac, every folder under it.
   ```
 
   Only what changed is replaced, so the cursor stays where it was.
+
+  **Format the lines changed since the last commit** formats the file (by
+  its program, else its server) and takes only what touches the lines that
+  differ from the last commit (as the gutter marks them): a line the
+  formatter changes for a line is taken where that line was changed, a run
+  it makes longer or shorter whole where it touches one. A file with no
+  committed version (new, or outside a repository) is all new, and is
+  formatted whole. With `format.changed_lines`, formatting on save
+  (`format.on_save`, `lsp.format_on_save`) does the same, so that a file
+  never formatted is not reformatted all over by a one-line fix:
+
+  ```lua
+  blit.opt.format.changed_lines = true
+  ```
 - **Fixes and refactorings** (code actions) with Option+Enter: a menu of
   what the server offers at the cursor or for the selection, fixes for the
   problems there first. Choosing one makes its change or runs its command.
@@ -2346,18 +2716,25 @@ it first:
 ```
 
 The host is anything `ssh` itself takes (a name from `~/.ssh/config`, or
-`user@host`). With no `ssh` on this machine (no `docker`, for a
-container), the status bar says so where it would name the host. From
-the start screen, `r` (Connect to a server…) opens the box that chooses
-a folder at `ssh://`, which lists the hosts `~/.ssh/config` names; one
-it does not name is typed (`ssh://me@devbox`) and offered as it is.
+`user@host`), with a port after a colon if it is not ssh's own
+(`ssh://devbox:2222/home/me`, given to ssh as `-p 2222`). With no `ssh`
+on this machine (no `docker`, for a container), the status bar says so
+where it would name the host. From the start screen, `r` (Connect to a
+server…) opens the box that chooses a folder at `ssh://`, which lists the
+hosts `~/.ssh/config` names (and the files it includes, `Include`): those
+gone to lately first, each followed by the last three folders opened
+there, then the rest by name; one it does not name is typed
+(`ssh://me@devbox`) and offered as it is.
 Going into a host (Enter or Tab) connects and lists
 its home folder, and Enter on its first row ("this folder") works there. In that box, and
 in the one that opens files, `ssh://` typed anywhere starts the path again
 there, and `~` is the home folder on the other machine.
 
 The first time it connects, blit copies its agent (a small static program,
-about 2 MB) to `~/.cache/blit` on that machine and starts it; after that
+about 2 MB) to `~/.cache/blit` on that machine and starts it; blit carries
+one for Linux on x86_64, on 64-bit ARM, on 32-bit ARM (a Raspberry Pi's
+32-bit system: armv7l, and armv8l) and on RISC-V (riscv64), and for the
+machine blit itself runs on. After that
 it is only started. A new build of blit brings a new agent, kept next to
 the old one. Everything blit does with those files goes through the agent,
 over the one ssh connection:
@@ -2382,12 +2759,20 @@ over the one ssh connection:
   file's permissions. A file changed there (a `git pull` in a terminal on
   that machine) is read again when blit's window comes back to the front,
   as a local one is; under unsaved changes it is left alone, as a local
-  one is, and saving asks first. Nothing watches the disk there, so the
-  end of something blit ran there (a task or run configuration, the tests,
-  a debug session, a notebook cell) stands in for it: a moment later (once
-  for all that end meanwhile) the tree's open folders there are read
-  again, the open files there are looked at (on a thread) and read again
-  if the program wrote them, and git there is asked again. A save also
+  one is, and saving asks first. The agent there watches the working
+  folder for what changes in it (see [Side panel](#side-panel)),
+  so a file another program writes there is read again a moment later.
+  "Save a copy on this machine…" saves the file in front, as it is on
+  disk there, under a name here (`~/Downloads` to start with), and "Save
+  a copy on another machine…" saves one from here (or from a third
+  machine) there; the tab keeps its own file. The copy is made on a
+  thread, the bottom line says when it is done, and a picture, a PDF or
+  any other file goes as it is, up to 4 GB.
+  The end of something blit ran there (a task or run configuration, the
+  tests, a debug session, a notebook cell) is looked for too: a moment
+  later (once for all that end meanwhile) the tree's open folders there
+  are read again, the open files there are looked at (on a thread) and
+  read again if the program wrote them, and git there is asked again. A save also
   looks first whether the file there changed since it was read, and asks
   if it has.
 - **The tree** lists folders there; new, rename and delete work as they do
@@ -2422,6 +2807,13 @@ over the one ssh connection:
   round too: a program there that does not take what it is sent (a paste
   into a terminal whose program is busy) has a few MB of it held there, and
   the rest waits here.
+- **An editor there opens here.** A terminal there has `EDITOR` and
+  `VISUAL` set to blit's agent, so `git commit`, `crontab -e` or a
+  pager's `v` opens the file as a tab in this window, and goes on once
+  the tab is closed, as `blit -w` does here. One that your shell's own
+  files set (`export EDITOR=vim` in `~/.bashrc`) is kept. With no blit
+  connected to the terminal (a shell that outlived its agent), the file
+  opens in `vi` there.
 - **Language servers** are found and run there: the first server for the
   file's language that is on the `PATH` a login shell there would have, and
   the project folder is found there too. The status bar names it with its
@@ -2484,7 +2876,30 @@ reaching a port on another machine…" (which lists them) or quitting, and
 a connection that cannot be made there is said (`box: Cannot connect to
 localhost:8000: Connection refused`). A pump is not kept while the
 connection is down, so the port there is let go of meanwhile, and is not
-work: quitting does not ask about it. The machine's USB devices are listed
+work: quitting does not ask about it.
+
+The other way, as `ssh -R`: `-R 9000` listens at `localhost:9000` there
+and joins each connection made to it to `localhost:9000` here; `-R
+9000:3000` to `localhost:3000` here, `-R 9000:host:3000` to a host as
+this machine names it (`-R 0:3000`: a port that machine gives). The agent
+there listens (`blit-agent --accept PORT`), and every connection to it
+comes over blit's own connection; it says *localhost:9000 on box reaches
+localhost:3000 here* once it listens, listens again when the connection
+is made again, and says why when the port there cannot be listened on
+(*box: Cannot listen on port 9000: Address already in use*) or nothing
+answers here.
+
+The box lists, as you type, what you have typed (when it is a port), the
+named ports that have it, and the ports listening on that machine, with
+the program listening where it can be seen (`ss -ltnp` on Linux, `lsof`
+on a Mac): Enter on one reaches it. Named ports are init.lua's:
+
+```lua
+blit.opt.remote.ports.jupyter = { host = "gpu", forward = "8888" }
+blit.opt.remote.ports.web = { forward = "-R 9000:3000" }  -- no host: the project's machine
+```
+
+The machine's USB devices are listed
 by `blit-agent --usb` (the probe picker's rows, and the port picker's); a
 USB device there is not passed through to tools here, as usbip would:
 the tools (flashing, a gdb server) run on the machine the board is on.
@@ -2519,6 +2934,66 @@ When it ends, or the connection does with the agent of one connection,
 it ends what it started there, each program with all that program
 started in turn, and kills what has not ended two seconds later.
 
+**Show the remote log** (Command search) opens, in a tab of its own, each
+host's connection as it went since blit started: the ssh command (but for
+the script it runs there), connecting, the agent copied, up (the agent's
+version, the machine, whether it outlives the connection, and how long its
+first answer took), gone or failed and why, and every line ssh wrote on its
+error stream. Asked again, it is read again in the same tab.
+
+**A host's own settings.** In init.lua, `blit.opt.remote.hosts.NAME`
+(NAME as `ssh://NAME/` writes it: `me@box:2222`, `box`, or
+`login.cluster.org`) gives that machine:
+
+```lua
+blit.opt.remote.hosts.gpu = {
+    env = { HSA_OVERRIDE_GFX_VERSION = "11.0.0" },  -- every program blit starts there has these
+    wrap = { "apptainer", "exec", "--rocm", "/scratch/me/rocm.sif" },  -- and is started under this
+    agent_dir = "/scratch/$USER/blit",  -- the agent and blit's cache there, in place of ~/.cache/blit
+}
+```
+
+`env` and `wrap` are every program's there: language servers, the
+debugger, the kernel, tasks, terminals, tests, git, `blit.system`, and the
+project's environment as it is asked (a run configuration's own `env` is
+over the host's). The agent's own pumps are not wrapped. `agent_dir` is a
+whole path, or one from home; `$USER` and the like are the shell's there.
+It takes effect at the next connection; `env` and `wrap`, for each
+program started from then on. The remote log says what a connection was
+given (*the agent kept in /scratch/$USER/blit*, *programs started under
+apptainer exec … with 1 variable*).
+
+**On a cluster's compute node.** `via` starts blit's agent itself under
+other words there, so that everything blit does on that host happens on a
+node of a job you hold (an `salloc`, or a job that sleeps):
+
+```lua
+blit.opt.remote.hosts["gpu-node"] = { via = { "srun", "--jobid=48211", "--overlap" } }
+```
+
+`ssh://gpu-node/...` then connects to the login node as `gpu-node` is
+reached (a `Host gpu-node` in `~/.ssh/config` naming the login node), and
+the agent runs where srun puts it, with the job's GPUs and its
+`$SLURM_*` variables; the remote log says *the agent started under srun
+--jobid=48211 --overlap*. A notebook's kernel can go there alone with
+`blit.opt.python.kernel_wrap` (see [Notebooks](#notebooks)).
+
+**Batch jobs.** "Submit the file as a Slurm job" runs `sbatch --parsable`
+on the file in front (saved), in its folder, on its machine: the bottom
+line says *Submitted batch job 48211*, and the job is a row of a Jobs
+section in the Build tab (its id, its state as squeue writes it short,
+`PD`, `R`, `CD`, and its name), with one word on the status bar while it
+is in the queue (`48211 R`). blit asks `squeue --me --json` every few
+seconds while one of its jobs is in the queue, and not at all after: once
+the queue lets a job go, `scontrol show job` says how it ended (*Job
+48211 (train): done*, or its state). Enter on a job's row opens its log
+(scontrol's `StdOut=`), which is read again as it grows; Delete cancels
+it with `scancel`, after asking. An array's tasks are one row,
+`48211_%a`, counted by state (`2 R 8 PD`). An `#SBATCH` line after the
+script's first command, which sbatch takes no notice of, is said when the
+file is submitted. Slurm 21 and later are read (their JSON changed in 23;
+both forms are).
+
 What it needs:
 
 - ssh. Without a key, what ssh asks (a password, a key's passphrase,
@@ -2536,7 +3011,11 @@ What it needs:
 A running container is another machine too: `docker://NAME/path` is a
 file or a folder in it, reached through `docker exec` instead of ssh, with
 blit's agent copied in the same way (into the container's `$HOME`, so the
-first open in a new container takes a moment).
+first open in a new container takes a moment). A container on another
+machine is `docker://NAME@HOST/path` (`docker://dev@me@box:2222/work`):
+that machine's agent, over the connection blit has to it, runs `docker
+exec` there, so nothing is asked twice (a second ssh login, a second
+code); the remote log says *docker exec on box, by its agent*.
 
 "Open in the dev container" opens the working folder in the container its
 `.devcontainer/devcontainer.json` (or `.devcontainer.json`) describes. The
@@ -2544,14 +3023,28 @@ first time, the container is made: its `image`, or one built from its
 `build.dockerfile` (`dockerFile`) with `build.context` (`context`; by
 default the Dockerfile's folder). The folder is mounted at
 `workspaceFolder` (by default `/workspaces/NAME`, or as `workspaceMount`
-says), with `containerEnv` and `runArgs`, and `postCreateCommand` is run
-in it once. After that the same container is started again if it has
-stopped, and opened as it is if it runs. "Rebuild the dev container"
-removes it and makes it anew. When docker's daemon is not running, both
-say *docker is not running* (and docker's own words), not that the image
-did not build. Comments and trailing commas in
-devcontainer.json are fine. Nothing else in it (features, forwarded ports,
-remoteUser, the lifecycle commands but postCreateCommand) is acted on.
+says), with `mounts`, `containerEnv`, `containerUser`, `privileged`,
+`init`, `capAdd`, `securityOpt` and `runArgs`; with `overrideCommand`
+false the image's own command runs, else one that waits. After that the
+same container is started again if it has stopped, and opened as it is if
+it runs. "Rebuild the dev container" removes it and makes it anew. A
+folder on another machine has its container made there, by docker there,
+and is opened as `docker://NAME@HOST/workspace`.
+
+The lifecycle commands run in turn, each a string (for a shell), a
+program and its arguments, or an object of either: `initializeCommand` on
+the folder's machine before anything else; in the container, as
+`remoteUser`, in the workspace, `onCreateCommand`, `updateContentCommand`
+and `postCreateCommand` once, when it is made, `postStartCommand` each
+time it is started, and `postAttachCommand` each time it is opened. One
+that fails is said, and the rest go on. `remoteEnv` and `remoteUser` are
+blit's agent's there, and so every program blit starts in it;
+`forwardPorts` are reached from here as "Reach a port…" reaches one
+(`3000`, or `db:5432`). The keys blit takes no notice of (`features`,
+`customizations`, a `dockerComposeFile`, `hostRequirements`) are named
+when it is opened. When docker's daemon is not running, opening says
+*docker is not running* (and docker's own words), not that the image did
+not build. Comments and trailing commas in devcontainer.json are fine.
 
 ## Profiling
 
@@ -2799,6 +3292,56 @@ or drag it into a split of its own.
 - The tab is named after the program's title (or the shell's folder), and
   closes when the shell exits; if it exits with an error, the tab stays
   and says so.
+
+### Prompts, links and notifications
+
+blit loads a small file into zsh, bash and fish as it starts them (not on
+another machine's agent alone: it writes the same files under
+`~/.cache/blit/shell` there), so that the shell marks each prompt, what is
+typed after it, what the command printed and how it ended (OSC 133). Your
+own files are read as they always are, and are never changed: zsh is
+started with a `ZDOTDIR` of blit's whose `.zshenv` puts yours back and reads
+your `.zshenv`, `.zshrc` and the rest; bash with blit's file as its
+`--init-file`, which reads `/etc/profile` and your `.bash_profile` (or
+`.bash_login`, or `.profile`) as a login shell would; fish through a
+`vendor_conf.d` on `XDG_DATA_DIRS` (fish 4 marks its prompts itself).
+`terminal.shell_integration = false` starts the shell as it was. A shell
+that marks its prompts itself (a prompt theme, iTerm2's or WezTerm's
+integration, tmux passing them on) works the same. With no marks, nothing
+is guessed.
+
+- Each command has a mark in the left margin at its prompt, coloured by how
+  it ended (green, red for a failure, grey while it runs), and the scroll
+  bar marks the commands in the history, red for those that failed.
+- **Go to the previous prompt** and **Go to the next prompt** (Cmd+Up and
+  Cmd+Down; Ctrl+Shift+Up and Down on Linux) bring each prompt to the top
+  of the view, the history included; past the last, the view is the screen
+  again.
+- **Select the command's output** (Cmd+Shift+A) selects what the command
+  gone to last printed, else the last command that printed, ready for Cmd+C.
+- A link a program writes (OSC 8: `ls --hyperlink`, `gcc`'s diagnostics,
+  `delta`) opens with Cmd+click: a `file://` link in the editor (on the
+  terminal's machine), anything else in the browser.
+- A program can set the clipboard (OSC 52, as tmux, vim and ssh sessions
+  do): what it sets is pasted next. It cannot read it, and what it sets is
+  at most 1 MB.
+- A program's notification (OSC 9, OSC 777 `notify`) is the system's while
+  blit is behind another window, else said on the bottom line.
+  `terminal.notify = false` keeps them all on the bottom line.
+- A theme's `ansi` (16 colours, black to white and then the bright ones)
+  is what programs' colours are drawn with; without it, blit's own.
+
+### Following a file
+
+**Follow the file as it grows** (in the command search) opens a tab beside
+the one in front that shows the file in front (or a log you name) as
+`tail -F` does: its last 64 KB first, from the start of a line, then each
+line as it is written, through a file being replaced or truncated. It is a
+tab for reading (the history's keys, Cmd+F, Cmd+K to clear it; nothing
+typed goes anywhere), and the problems in its lines are in the Problems tab
+under its name, as a build's are. A file on another machine is followed
+there, through blit's agent; when the connection drops, the tab says so and
+goes on from the byte it had got to once the connection is back.
 
 ### The Plots tab
 
@@ -5089,6 +5632,15 @@ Python](#the-projects-python) (the notebook's folder's: its project's or
 subproject's), in the folder being worked in if the notebook is in it,
 else in the notebook's own; it works in the notebook's folder (the
 notebook's imports are found there).
+`blit.opt.python.kernel_wrap` gives words that Python is run under, for a
+kernel on a cluster's compute node or in a container. A project's
+`.blit/init.lua` can set it for that project alone:
+
+```lua
+blit.opt.python.kernel_wrap = { "srun", "--partition=gpu", "--gres=gpu:1" }
+-- or { "apptainer", "exec", "--nv", "/scratch/me/torch.sif" }
+```
+
 blit and it talk in lines of JSON over its input and output: no Jupyter
 server, no ZMQ. If it can import IPython, cells run in IPython's shell:
 its rich results (a DataFrame's table, Markdown, pictures), `display()`,
@@ -5271,7 +5823,8 @@ middle of the view, of how many, and the zoom.
 
 A thread of its own reads the document and draws the pages as they come
 into view, at the size they are shown (macOS's own PDF drawing; on Linux
-poppler's, through cairo, loaded the first time a PDF is opened): a page
+poppler's `pdftoppm`, run for each, a file of blit's own holding the
+document for it while it is open): a page
 not drawn yet is white, and one drawn at another zoom stands in, stretched,
 until it is drawn again. A page is drawn whole up to 4096 pixels on a side;
 zoomed in further, the part of it on show is drawn again, sharp, over it.
@@ -5279,7 +5832,10 @@ Pages more than three away from the view are let go. A PDF whose file
 changes is read again (keeping the page) when blit comes back to the front.
 
 The same thread reads each page's text as it comes into view (PDFKit's,
-or poppler's):
+or on Linux `pdftotext`'s word boxes, each character a word's share of
+its box as wide as Helvetica has it, and its links from `pdftohtml`, which on Linux go to the top of
+their page, as its outline's entries do; a locked document's password is
+given to them on their command line):
 where each character and line is, and the links on it. What is chosen is
 washed in the theme's selection colour, a box a line; Cmd+C copies it
 (the thread puts it together, from pages on show or not). **Cmd+F** opens a
@@ -5297,6 +5853,65 @@ A PDF **locked with a password** asks for it in its tab (a dot a letter):
 Enter tries it on the reading thread, and the tab says so if it does not
 open it. The password is not written anywhere, said in any message, kept
 in the session, or kept in memory once tried (its bytes are wiped).
+
+### The document library
+
+Datasheets, reference manuals and errata kept as PDFs can be searched
+from blit, and opened where a name is. `docs.pdfs` in Settings names the
+folders (or files) they are in:
+
+```lua
+blit.opt.docs.pdfs = { "~/Documents/Datasheets", "docs/vendor" }
+```
+
+Each setting of it adds its folders (a project's `.blit/init.lua` to the
+user's own); a relative one is the working folder's. The PDFs in them
+(and in the folders inside, eight deep) are read in the background, page
+by page (PDFKit's text, or `pdftotext`'s, all of a document's pages in one run), into a full-text index in blit's
+cache, which is kept from one run to the next: a file is read again only
+when its size or time changes, and one no longer there is taken out. A
+locked one, or one that cannot be read, is left until it changes (the
+search's footer, which says what the library holds or is reading, names
+the last). Folders on another machine are not read.
+
+- **Search the document library…** lists the pages that have every word
+  typed (the last one as the start of a word, as it is being typed), the
+  best first, each with its document, its page and its words in their
+  place; with nothing typed, the documents. One chosen opens at its page,
+  with its longest word found there.
+- **`K` on a register's name** (capitals, digits and `_`, as datasheets
+  write them: `RCC_AHB1ENR`, `MODER`, `CR1`) opens the page that is its
+  section: of the pages that have it, those where it is in brackets or
+  after a `_` (the heading "… register (RCC_AHB1ENR)") first, then where it
+  is most. On `AHB1ENR` in `RCC->AHB1ENR` (or `RCC.AHB1ENR`), `RCC_AHB1ENR`
+  is tried first. The page opens in a split to the right (where the Docs
+  tab is, if there is one), the name found on it. A name the library does
+  not have goes on to the language server's hover as before.
+- **`DOCID#page=N` links** (or `DOCID#N`), in a comment or a Markdown
+  file, open that page of the document whose file's name is `DOCID`, or
+  starts with it and then `_`, `-`, `.` or a space (`RM0090#page=123` opens
+  page 123 of `RM0090_rev19.pdf`), in any case: `gx` on one, or a click on
+  one in the Markdown preview.
+
+**Find the pack for this chip…** brings a chip's books and SVD file from
+its CMSIS-Pack (the packs Arm's index lists, which chip makers publish
+their datasheets, reference manuals and register descriptions in). The
+chip is the board's of the run configuration the Run button runs (or the
+folder's first; see Debugging), else it is asked for. The index is
+fetched (and kept a day), and its packs are listed with the start of the
+chip's name typed (`STM32F4` for `STM32F407VGT6`). The one chosen: its
+description is fetched and the chip found in it (its device, or the
+variant whose name it fits, an `x` there standing for any character);
+then the pack, of which only that chip's books and SVD file are kept
+(the pack itself is not), and its books that are web addresses. They go
+into blit's cache, whose packs folder the document library reads with
+its own folders, and the SVD file becomes that configuration's
+`board.svd` in `.blit/run.json`. Nothing is fetched but on this command.
+`docs.packs` in Settings is another index's address (a mirror's):
+
+```lua
+blit.opt.docs.packs = "https://mirror.example/pack/index.pidx"
+```
 
 ## Tables
 
@@ -5330,7 +5945,13 @@ once (about a second for 1 GB), and a row's cells are read when it comes
 into view. Sorting, filtering, finding and counting run on another thread,
 a newer one stopping the one before, with what is under way on the bottom
 row; the rows sorted or filtered keep the cursor on the row it was on.
-Another machine's file is fetched whole, in parts, as its text would be.
+Another machine's file up to 64 MB is fetched whole, in parts, as its
+text would be. A larger one is read there, by blit's agent: it indexes
+the file, and sorts, filters, finds and counts there, and only the rows
+on show come here, a few hundred at a time as they come into view (a row
+on its way is drawn empty for that moment). A plot or a copied cell
+fetches the rows it needs. An agent from an older blit's build can't do
+that, and the table says so.
 
 ### The Compute tab
 
@@ -6024,6 +6645,10 @@ src/appstatus.cpp  the status bar: the repository, the file, the cursor, problem
 src/appstart.cpp   the start screen, and the files and folders opened lately
 src/appsession.cpp sessions: each project folder's tabs, splits, cursors and side panel, kept and brought back
 src/remote.*       another machine's files over ssh: the connection, starting blit's agent there, its calls
+src/remotetable.*  a CSV too large to fetch, read as a table by the agent there (kTable), its rows fetched as they are shown
+src/sample.*       one look at a machine: CPUs, memory, swap, load, the busiest processes (built into the agent too: kSample)
+src/slurm.*        a batch scheduler's four calls (submit, list, cancel, show), Slurm's: sbatch, squeue --json, scancel, scontrol
+src/appslurm.cpp   batch jobs submitted from blit, watched while they are in the queue, the Build tab's Jobs section and the status bar's word
 src/appremote.cpp  files from another machine in the editor: read on a thread, the tab there at once
 src/profile.*      profiles: recording with perf or xctrace (here or on another machine), reading what they record
 src/appprofile.cpp the Profile tab, a profile's tab (flame graph, functions), inline performance labels
@@ -6050,7 +6675,7 @@ src/raster.*       the diagrams' rasterizer: exact-area anti-aliased fills, stro
 src/appmarkdown.cpp the Markdown preview's tab: drawn again as the file changes, following its cursor, links, pictures
 src/appimage.cpp   pictures: read on threads of their own and put on the GPU; an image file's tab (zoom, move)
 src/picture.h      image files and PDF pages read into pixels (C); src/picture_mac.m does it with macOS's ImageIO and CoreGraphics,
-                   src/picture_linux.cpp with libpng, libjpeg-turbo, giflib, libwebp, and librsvg and poppler loaded when first wanted
+                   src/picture_linux.cpp with libpng, libjpeg-turbo, giflib, libwebp, librsvg loaded when first wanted, and poppler's programs run apart
 src/apppdf.cpp     a PDF's tab: pages drawn on a thread of their own as they come into view, zoomed, scrolled
 src/agent/         the agent: what it and blit say to one another, the program, its build for Linux (Docker), the builds
 src/keymap.*    key mappings: Vim's key notation, the table of mappings, what keys typed so far add up to
@@ -6170,6 +6795,7 @@ python3 tests/drive/run.py lua build-debug/blit  # scripts: settings, mappings, 
 python3 tests/drive/run.py start build-debug/blit  # the start screen and the list of what was opened lately (a scratch one)
 python3 tests/drive/run.py session build-debug/blit  # sessions: kept on quit and when the folder changes, brought back by each way of opening a folder, with each file's chosen language
 python3 tests/drive/run.py remote build-debug/blit  # another machine's files, git and language server, through tests/fake-ssh.sh (BLIT_FAKE_SLOW=SECONDS makes it a slow host; BLIT_AGENT_LEVEL=1 acts as an old agent)
+python3 tests/drive/run.py slurm build-debug/blit  # batch jobs against stand-ins for sbatch, squeue, scontrol and scancel: submitted, watched while queued, done, followed, cancelled, an array, #SBATCH too late, a refusal
 python3 tests/drive/run.py agent build-debug/blit  # the agent outlives the connection: what it keeps running taken back, connecting again by itself (and its limits), when the agent ends
 python3 tests/drive/run.py profile build-debug/blit  # profiling tests/profile/spin.c here and through tests/fake-ssh.sh (skipped with no profiler)
 python3 tests/drive/run.py term build-debug/blit  # terminals: a shell's output, size, keys, copy and paste, here and through tests/fake-ssh.sh;
@@ -6200,7 +6826,9 @@ which the rest.
 The tests never connect to a real host: `$BLIT_SSH` names the program used
 in place of `ssh`, and `tests/fake-ssh.sh` runs what blit asks of "the
 host" on this machine, in a scratch home, so the agent is copied and
-started as it would be there.
+started as it would be there. The 32-bit ARM and RISC-V agents are run
+where they would be, in containers of those kinds Docker emulates, when
+Docker has the images `src/agent/build.sh` builds them in.
 
 A run with no window of its own (scripted, offscreen, or a benchmark)
 neither reads nor writes the list of files and folders opened lately;

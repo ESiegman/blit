@@ -851,6 +851,7 @@ void App::sync_lsp() {
     // Formatting: made as one step that undo takes back.
     if ((news & Lsp::kFormat) && a.format_pending) {
         a.format_pending = false;
+        const bool only = std::exchange(format_changed_, false);  // (the changed lines only)
         Doc* d = find_doc(lsp_.format_key());
         const std::vector<Lsp::ByteEdit>& edits = lsp_.format_edits();
         if (!d) {
@@ -858,6 +859,16 @@ void App::sync_lsp() {
             notify("Not formatted: the file changed meanwhile, or the server would not");
         } else if (edits.empty()) {
             if (!a.format_quiet) notify("Nothing to format");
+        } else if (only && [&] {  // (the changed lines only: the formatted text, and those of it)
+                       std::vector<Change> c;
+                       for (const Lsp::ByteEdit& e : edits) c.push_back({e.start, e.end, e.text});
+                       sort_changes(c);
+                       std::string text = d->ed.buf.text(0, d->ed.buf.size());
+                       for (auto x = c.rbegin(); x != c.rend(); ++x)
+                           if (x->end <= text.size() && x->start <= x->end) text.replace(x->start, x->end - x->start, x->text);
+                       return format_only_changed(*d, text);
+                   }()) {
+            if (!a.format_quiet) notify("Formatted the changed lines");
         } else {
             std::vector<Change> c;
             for (const Lsp::ByteEdit& e : edits) c.push_back({e.start, e.end, e.text});
@@ -1609,6 +1620,7 @@ bool App::format_with_program() {
     const std::string was = d.ed.buf.text(0, d.ed.buf.size());
     if (!was.ends_with('\n') && out.ends_with('\n')) out.pop_back();
     if (out == was) return true;
+    if (format_changed_ && format_only_changed(d, out)) return true;
     size_t pre = 0;
     while (pre < out.size() && pre < was.size() && out[pre] == was[pre]) ++pre;
     size_t post = 0;
@@ -1660,7 +1672,8 @@ void App::lsp_format_lines(u64 l0, u64 l1) {
 // in as usual).
 void App::lsp_format_on_save() {
     Assist& a = *assist_;
-    if ((cfg_.format_on_save || cfg_.lsp_format_on_save) && format_with_program()) return;  // (its language's program first)
+    format_changed_ = cfg_.format_changed_lines;
+    if ((cfg_.format_on_save || cfg_.lsp_format_on_save) && format_with_program()) return void(format_changed_ = false);  // (its language's program first)
     if (!cfg_.lsp || !cfg_.lsp_format_on_save) return;
     Doc& d = *pane_->doc;
     if (!lsp_.is_open(d.id)) return;
@@ -1676,6 +1689,39 @@ void App::lsp_format_on_save() {
         sync_lsp();
     }
     a.format_pending = false;
+    format_changed_ = false;
+}
+
+// "Format the changed lines": the whole file formatted (by its language's
+// program, else its server), and only what touches the lines changed since
+// the last commit taken. A file with no committed version is all new.
+void App::format_changed() {
+    format_changed_ = true;
+    if (format_with_program()) return void(format_changed_ = false);
+    lsp_format_lines(~0ull, ~0ull);
+    if (!assist_->format_pending) format_changed_ = false;
+}
+
+bool App::format_only_changed(Doc& d, const std::string& formatted) {
+    format_changed_ = false;
+    if (!d.hunks_base) return false;
+    const std::string was = d.ed.buf.text(0, d.ed.buf.size());
+    const std::vector<LineEdit> edits = changed_line_edits(*d.hunks_base, was, formatted);
+    if (edits.empty()) return true;
+    Editor& ed = d.ed;
+    u64 cur = ed.cursor();
+    ed.begin_group();
+    for (auto x = edits.rbegin(); x != edits.rend(); ++x) {  // (from the end: each edit's place stays as it was)
+        ed.replace(x->start, x->end, x->text);
+        if (x->end <= cur) cur = cur + x->text.size() - (x->end - x->start);
+        else if (x->start < cur) cur = x->start + std::min<u64>(x->text.size(), cur - x->start);
+    }
+    ed.end_group();
+    ed.move_to(std::min(cur, ed.buf.size()), false);
+    for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
+    if (cfg_.modal) vim_attach();
+    dirty_ = true;
+    return true;
 }
 
 void App::lsp_actions() {
@@ -2474,6 +2520,7 @@ void App::link_unlinked(u64 offset, std::string word, bool click) {
                           std::all_of(word.begin(), word.begin() + static_cast<std::ptrdiff_t>(scheme), [](char c) { return std::isalnum(static_cast<u8>(c)) || c == '+' || c == '-' || c == '.'; })) ||
                          word.starts_with("mailto:") || word.starts_with("www.");
     if (!address) {
+        if (library_link(word)) return;  // (RM0090#page=12: the document library's)
         open_named(word);
         return;
     }
@@ -3110,6 +3157,34 @@ std::string hier_row_text(const HierRow& r, bool leaf_known, const std::string* 
 }
 
 }  // namespace
+
+// For a results tab (appresults.cpp): the references found last (kind 1),
+// or the rows of the hierarchy on show, each where it is, named (kind 2).
+bool App::lsp_results(int kind, std::vector<ResultHit>* out, std::string* what) {
+    Assist& a = *assist_;
+    if (kind == 1) {
+        if (a.refs.empty()) return false;
+        *what = (a.refs_word == "Type definition" ? std::string("Type definitions") : a.refs_word + "s");
+        for (const LspPlace& p : a.refs) {
+            ResultHit h;
+            h.path = p.path, h.line = p.line, h.col = p.utf16 ? 0 : p.col;
+            h.len = !p.utf16 && p.end_col > p.col ? p.end_col - p.col : 0;
+            h.text = p.text;
+            out->push_back(std::move(h));
+        }
+        return true;
+    }
+    if (a.hier_rows.empty()) return false;
+    *what = a.hier_title;
+    for (const HierRow& r : a.hier_rows) {
+        if (!r.item.at.valid()) continue;
+        ResultHit h;
+        h.path = r.item.at.path, h.line = r.item.at.line;
+        h.label = std::string(2 * std::min<u32>(r.depth, 12), ' ') + r.item.name;
+        out->push_back(std::move(h));
+    }
+    return !out->empty();
+}
 
 std::vector<std::string> App::hier_texts() {
     Assist& a = *assist_;

@@ -1,4 +1,6 @@
 #include "app.hpp"
+
+#include "doclib.hpp"
 #include "projenv.hpp"
 #include "imagetabs.hpp"
 #include "notebook.hpp"
@@ -201,7 +203,7 @@ int App::run(const Options& opt) {
     watch_quit_signals();
     loop();
     instance_stop();  // (those waiting on their tabs are told)
-    session_save();  // (written on its own thread, which is waited for as blit goes)
+    session_save(kSaveQuit);  // (written on its own thread, which is waited for as blit goes)
     script_stop();  // (VimLeavePre for the scripts' handlers)
     return 0;
 }
@@ -358,6 +360,7 @@ bool App::init(std::string* err) {
     if (later_file) open_path(opt_.file);
     if (folder && !project_open(opt_.file) && !panel_px()) panel_toggle();  // (the folder, shown)
     for (const OpenAsk& f : opt_.more) open_place(f);
+    instance_remote_edits();  // (and those of EDITOR in a terminal on another machine)
     instance_start();  // (files from a later `blit` come here)
     update_check(false);  // (a newer release, once a day: appupdate.cpp)
     return true;
@@ -431,22 +434,13 @@ void App::pick_theme() {
     for (const std::unique_ptr<Pane>& p : panes_) {
         if (!p->doc) continue;
         Doc& d = *p->doc;
-        if (d.marks) {  // a diff: added, removed, a hunk's heading, the rest of the headings
-            d.style_bits[1] = kInkAdded << kCellInkShift;
-            d.style_bits[2] = kInkDiagnostic << kCellInkShift;
-            d.style_bits[3] = kInkAccent << kCellInkShift;
-            d.style_bits[4] = kInkMuted << kCellInkShift;
-            continue;
-        }
-        const std::vector<std::string>& names = d.syntax.style_names();
-        d.styles_known = names.size();
-        std::fill(std::begin(d.style_bits), std::end(d.style_bits), 0u);
-        for (size_t s = 1; s < names.size() && s < 256; ++s) {
+        // Each syntax style's ink (a colour the palette has, or one more) and face.
+        auto bits_of = [&](const std::string& name) {
             // A bracket by its depth (the worker's "bracket.N"): the theme's
             // colour for that depth, else what punctuation is.
             TokenStyle style;
-            if (names[s].starts_with("bracket.") && cfg_.syntax_brackets && !tc.brackets.empty()) style.color = tc.brackets[static_cast<size_t>(std::atoi(names[s].c_str() + 8)) % tc.brackets.size()];
-            else style = tc.syntax_style(names[s].starts_with("bracket.") ? std::string_view("punctuation.bracket") : std::string_view(names[s]));
+            if (name.starts_with("bracket.") && cfg_.syntax_brackets && !tc.brackets.empty()) style.color = tc.brackets[static_cast<size_t>(std::atoi(name.c_str() + 8)) % tc.brackets.size()];
+            else style = tc.syntax_style(name.starts_with("bracket.") ? std::string_view("punctuation.bracket") : std::string_view(name));
             const Rgb c = style.color;
             u32 face = cfg_.font_style_of(style);
             if (!font_->ensure_style(face)) face = 0;
@@ -456,7 +450,21 @@ void App::pick_theme() {
                 if (inks == kInkSyntaxEnd) ink = 0;  // out of inks: plain text
                 else std::ranges::copy(std::array<float, 4>{c.r, c.g, c.b, 1}, theme_.palette[inks++]);
             }
-            d.style_bits[s] = (ink << kCellInkShift) | (face << Font::kStyleShift);
+            return (ink << kCellInkShift) | (face << Font::kStyleShift);
+        };
+        if (d.marks) {  // a diff: added, removed, a hunk's heading, the rest of the headings (and its code's colours, from 5 on)
+            d.style_bits[1] = kInkAdded << kCellInkShift;
+            d.style_bits[2] = kInkDiagnostic << kCellInkShift;
+            d.style_bits[3] = kInkAccent << kCellInkShift;
+            d.style_bits[4] = kInkMuted << kCellInkShift;
+            for (size_t s = 0; s < d.code_styles.size() && s + 5 < 256; ++s) d.style_bits[s + 5] = bits_of(d.code_styles[s]);
+            continue;
+        }
+        const std::vector<std::string>& names = d.syntax.style_names();
+        d.styles_known = names.size();
+        std::fill(std::begin(d.style_bits), std::end(d.style_bits), 0u);
+        for (size_t s = 1; s < names.size() && s < 256; ++s) {
+            d.style_bits[s] = bits_of(names[s]);
         }
     }
     dirty_ = true;
@@ -645,7 +653,7 @@ void App::apply_config(Config next) {
     const bool python_changed = next.python_interpreter != cfg_.python_interpreter;
     cfg_ = std::move(next);
     if (python_changed) py_pin();  // (every folder's Python looked for again)
-    Remote::set_agent_times(cfg_.agent_idle * 60, cfg_.agent_keep * 3600);  // (the next connection's hello says them)
+    remote_settings();  // (the next connection's hello says the times)
     for (const std::unique_ptr<Pane>& p : panes_) {
         for (const std::shared_ptr<Doc>& d : p->docs) d->ed.tab_width = cfg_.tab_width;
         p->cache_rev = ~0ull;  // columns depend on the tab width
@@ -673,6 +681,7 @@ void App::apply_config(Config next) {
         else std::fprintf(stderr, "blit: %s\n", err.c_str());
     }
     pick_theme();
+    library_sync();
     dirty_ = true;
 }
 
@@ -902,6 +911,8 @@ void App::open_setting(const std::string& key) {
 }
 
 bool App::save() {
+    if (pane_->doc->dired) return dired_apply(*pane_->doc);  // (a folder's tab: what its edit asks, done)
+    if (pane_->doc->results && !pane_->doc->read_only) return results_save(*pane_->doc);  // a results tab edited in place: its lines to their files (appresults.cpp)
     if (pane_->doc->read_only) return false;  // a diff is not a file
     if (pane_->doc->ed.path.empty()) {  // a new file: a name for it is asked for (appfind.cpp), and it is saved when there is one
         find_open(kFindSave);
@@ -1090,6 +1101,7 @@ void App::request_quit() {
     SDL_ShowMessageBox(&box, &hit);
     if (hit == 2) {
         if (remote_hold_quit(false)) return;  // (saves already under way are still waited for)
+        quit_discard_ = true;  // (no snapshot of what was not saved)
         running_ = false;
     } else if (hit == 1) {
         // Files with names are saved here and now (one on another machine
@@ -1269,6 +1281,61 @@ void App::jump_walk(i64 by) {
         if (to < static_cast<i64>(j.at)) --j.at;
         if (by < 0) --to;
     }
+}
+
+// The places, oldest first, as "jump", the line, the byte in it, the file
+// (a new file's, known only by its document, are left out).
+std::string App::jumps_text() const {
+    std::string out;
+    if (!jumps_) return out;
+    for (const Jumps::Place& p : jumps_->list)
+        if (!p.path.empty() && p.path.find('\n') == std::string::npos) out += "jump\t" + std::to_string(p.line) + "\t" + std::to_string(p.col) + "\t" + p.path + "\n";
+    return out;
+}
+
+void App::jumps_take(std::string_view text) {
+    if (!jumps_) return;
+    Jumps& j = *jumps_;
+    j.list.clear();
+    while (!text.empty()) {
+        const size_t nl = text.find('\n');
+        std::string_view line = text.substr(0, nl);
+        text = nl == std::string_view::npos ? std::string_view{} : text.substr(nl + 1);
+        if (!line.starts_with("jump\t")) continue;
+        line.remove_prefix(5);
+        Jumps::Place p;
+        const size_t a = line.find('\t'), b = a == std::string_view::npos ? a : line.find('\t', a + 1);
+        if (b == std::string_view::npos || b + 1 >= line.size()) continue;
+        p.line = std::strtoull(std::string(line.substr(0, a)).c_str(), nullptr, 10);
+        p.col = std::strtoull(std::string(line.substr(a + 1, b - a - 1)).c_str(), nullptr, 10);
+        p.path = line.substr(b + 1);
+        j.list.push_back(std::move(p));
+        if (j.list.size() > 100) j.list.erase(j.list.begin());
+    }
+    j.at = j.list.size();
+}
+
+// :jumps: the places, the one walked back to marked ">", each with its line's text where its file is open.
+std::vector<std::string> App::jump_lines() const {
+    std::vector<std::string> out{" jump line  col file/text"};
+    if (!jumps_) return out;
+    const Jumps& j = *jumps_;
+    for (size_t i = 0; i < j.list.size(); ++i) {
+        const Jumps::Place& p = j.list[i];
+        const size_t away = j.at >= j.list.size() ? j.list.size() - i : (i > j.at ? i - j.at : j.at - i);
+        std::string what = p.path.empty() ? std::string("untitled") : p.path;
+        for (const std::unique_ptr<Pane>& pane : panes_)
+            for (const std::shared_ptr<Doc>& d : pane->docs)
+                if (d->id == p.doc && p.line < d->ed.buf.line_count()) {
+                    const u64 s0 = d->ed.buf.line_start(p.line);
+                    if (d.get() == pane_->doc) what = d->ed.buf.text(s0, std::min<u64>(d->ed.line_end(p.line) - s0, 200));
+                }
+        char head[48];
+        std::snprintf(head, sizeof head, "%s%4zu %5llu %4llu ", i == j.at ? ">" : " ", away, static_cast<unsigned long long>(p.line + 1), static_cast<unsigned long long>(p.col));
+        out.push_back(head + what);
+    }
+    if (j.at >= j.list.size()) out.push_back(">");
+    return out;
 }
 
 // (Two numbers at every key: the lines are looked up only when the cursor has moved.)
@@ -1593,6 +1660,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     lens_marks(fd);     // how many references each definition on show has
     pr_marks(fd);       // a pull request's comments, after their lines
     history_tick();     // (typed in for a while: a version of it kept)
+    snap_note();        // (and its unsaved text, a while from now)
     spell_marks(fd);    // words not known, underlined
     if (script_) script_layout(w, h, fd);  // marks, boxes and messages of the scripts'
     prof_marks(fd);  // inline performance labels (after a server's and the scripts' notes)
@@ -1681,6 +1749,7 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
         g.guide_step = indent_step();
         g.guide_inks = guide_inks_;
     }
+    g.whitespace = cfg_.whitespace;
     // How round things are. (A radius for what is selected only while
     // something is: the shader that rounds it costs a little more.)
     const Look lk = look();
@@ -1735,6 +1804,25 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
     if (!p.has_thumb) {  // (nothing to fade: no frames are spent on it; it starts again when there is something to scroll)
         p.thumb_alpha = 0;
         p.thumb_x = p.thumb_y = -1;
+    }
+    // A line down the text after column editor.ruler (Vim's colorcolumn),
+    // under what is laid over the text later (a sticky header, a box).
+    if (cfg_.ruler > 0 && !p.doc->marks && fd.popup_count < std::size(fd.popups)) {
+        static constexpr u32 kNoCell = 0;
+        const i64 x = p.text_x + pad_x_ - sx + static_cast<i64>(cfg_.ruler) * cw;
+        if (x > p.text_x && x < p.x1) {
+            Popup& r = fd.popups[fd.popup_count++];
+            r.x = static_cast<int>(x);
+            r.y = p.text_y;
+            r.w = std::max(1, look().hair);
+            r.h = th;
+            r.cols = r.rows = 1;
+            r.pad_x = r.w;  // (no cell shows: the box is all margin, in the outline's colour)
+            r.cells = &kNoCell;
+            r.border_px = 0;
+            r.bg = theme_.popup_border;
+            r.opacity = 0.6f;
+        }
     }
     gutter_layout(px_w_, px_h_, fd);
     tabs_layout(px_w_, px_h_, fd, focused);
@@ -1996,8 +2084,13 @@ void App::handle_event(const SDL_Event& e) {
                 dirty_ = true;
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kShell)) {  // a command from Vim's command line ended
+                vim_shell_done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kDocs)) {  // a man page read
                 devdocs_done();
+                pack_done();
                 man_done();
                 break;
             }
@@ -2099,6 +2192,10 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kStart)) {  // the start screen's facts, or PyPI's list, have been found
                 start_sync();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kJobs)) {  // a batch job submitted, or the queue looked at
+                jobs_sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kInstance)) {  // a later `blit` has handed files over
@@ -2206,6 +2303,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (plots_key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (report_key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
         if (ci_key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
+        if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
         if (pr_tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
         if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
         if (schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
@@ -2252,8 +2350,9 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (tabs_key(k)) return;   // a new tab, another tab, this tab closed
     if (k.key == SDLK_ESCAPE && snippet_) snippet_end();  // (Esc ends a snippet, and does what it does)
     // Esc with more carets than one leaves the primary alone (with Vim, in Normal mode).
-    if (k.key == SDLK_ESCAPE && pane_->doc->ed.multi() && (!cfg_.modal || (vim_.mode() == Vim::kNormal && !vim_.pending() && vim_.showcmd().empty()))) {
-        pane_->doc->ed.clear_carets();
+    if (k.key == SDLK_ESCAPE && (pane_->doc->ed.multi() || (cfg_.modal && vim_.placed() != ~0ull)) && (!cfg_.modal || (vim_.mode() == Vim::kNormal && !vim_.pending() && vim_.showcmd().empty()))) {
+        if (cfg_.modal) vim_.end_carets(pane_->doc->ed);  // (kept for gQ and ]C)
+        else pane_->doc->ed.clear_carets();
         dirty_ = true;
         return;
     }
@@ -2269,7 +2368,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (cmd && (k.mod & SDL_KMOD_ALT) && k.key == SDLK_B) return git_command("blame", {});
     if (cfg_.modal) {
         // Tab on a ":set" line completes the setting's name, then its value (applua.cpp).
-        if (k.key == SDLK_TAB && vim_.mode() == Vim::kCommand && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && set_complete(shift ? -1 : 1)) return;
+        if (k.key == SDLK_TAB && vim_.mode() == Vim::kCommand && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && (set_complete(shift ? -1 : 1) || vim_complete(shift ? -1 : 1))) return;
         // The application's shortcuts for the clipboard, undo and select
         // all are Vim commands when Vim is not in Insert mode, so that they
         // act on what Visual mode has selected and leave the cursor where
@@ -2565,7 +2664,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), snap_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -2579,9 +2678,11 @@ bool App::loop_once(int block_ms) {
         if (minimap_due_ns_ && now_ns() >= minimap_due_ns_) dirty_ = true;  // (typing has paused: the minimap made again)
         if (spell_wait_ms() == 0) dirty_ = true;  // (and the words on show checked)
         watch_tick();  // (what changed on disk has settled: the open files and git looked at)
+        snap_tick();   // (typed into a while ago: the unsaved text kept)
         nb_tick();     // (a running cell's outputs since the model was last given them)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
     }
+    use_note();      // (a file come to the front since: counted for Go to file's ranking)
     install_sync();  // (a program found missing since: offered)
     if (script_) script_tick();  // timers, events, keys of a mapping that waited long enough
     if (animating_ || fx_moving_) {
@@ -2676,6 +2777,7 @@ std::vector<std::string> App::busy_now() const {
     add(serial_lines_busy(), "serial lines");
     add(capture_busy(), "capture");
     add(debug_board_ending(), "board debugger");
+    add(vim_shell_busy(), "shell");
     add(minimap_due_ns_ != 0, "minimap");  // (its tiles made again once typing or the colours pause)
     return out;
 }

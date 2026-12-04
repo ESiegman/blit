@@ -15,6 +15,7 @@
 #endif
 
 #include "app.hpp"
+#include "benchres.hpp"
 #include "instance.hpp"
 #include "loginpath.hpp"
 #include "remote.hpp"
@@ -136,6 +137,8 @@ int main(int argc, char** argv) {
         return 127;
     }
 #endif
+    // Run by git bisect run, for benchmark results to decide (appgit.cpp).
+    if (argc >= 2 && !std::strcmp(argv[1], "--bisect-bench")) return blit::bench_bisect(argc, argv);
 #if !defined(_WIN32)
     // A write to a pipe whose reader has gone (a language server, git, ssh
     // that ended) fails with EPIPE, and never ends blit; from the start, not

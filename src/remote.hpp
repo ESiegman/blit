@@ -16,6 +16,7 @@
 // worker), and only what does not wait for an answer (kill, resize) goes
 // from the main thread.
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stop_token>
@@ -44,6 +45,9 @@ std::string remote_path(std::string_view host, std::string_view there);
 // What a host's paths start with: "ssh://host", or "docker://NAME" for a
 // container (whose host is "docker:NAME").
 std::string remote_prefix(std::string_view host);
+// A host as a path writes it ("bench:2222", "me@bench:2222", "[fe80::1]:22"):
+// the host ssh is given, and the port ("" for ssh's own), ssh -p's.
+void host_port(const std::string& written, std::string* host, std::string* port);
 
 class Remote;
 // How long a worker thread waits for a machine's connection.
@@ -97,6 +101,19 @@ struct RemoteEntry {
 // is held here for whoever reads `out` (and `err`) only up to a few MB:
 // past that, the agent stops reading it there until it has been taken, and
 // the program waits, as one writing into a full pipe does.
+// A host's own settings (init.lua's remote.hosts.NAME, config.hpp's
+// HostSettings): what every program started there has, what it is started
+// under, and where blit's agent is kept there.
+struct MachineSample;
+
+struct RemoteHost {
+    std::vector<std::string> env;   // "NAME=value", under a program's own
+    std::vector<std::string> wrap;  // a command's words, put before every program's (apptainer exec --rocm img.sif)
+    std::string agent_dir;          // in place of ~/.cache/blit
+    std::vector<std::string> via;   // the agent started under these words there (srun --jobid=48211 --overlap)
+    std::string user;               // a container's: whom docker exec runs the agent as (devcontainer.json's remoteUser)
+};
+
 struct RemoteProc {
     u32 id = 0;
     int in = -1, out = -1, err = -1;
@@ -137,6 +154,14 @@ public:
     // The program ssh is to run to ask its questions (blit itself, see
     // remote_askpass). Without one ssh never asks: it fails instead (BatchMode).
     static void set_askpass(std::string program);
+    // The host table, by host as written (me@box:2222), as ssh is given it,
+    // or bare (box): the next connection's agent folder, and each program's
+    // wrapper and variables from now on.
+    static void set_hosts(std::map<std::string, RemoteHost> hosts);
+    // A host's settings blit gives it itself (a dev container's remoteEnv and
+    // remoteUser), under the host table's.
+    static void set_own_host(const std::string& host, RemoteHost h);
+    static RemoteHost host_settings(const std::string& host);
     // Questions waiting for an answer, oldest first; and an answer to one
     // (null: the person would not answer, and connecting fails).
     static std::vector<RemoteAsk> asks();
@@ -161,6 +186,7 @@ public:
     const std::string& host() const { return host_; }
     std::string home() const;
     std::string system() const;   // "Linux x86_64"
+    std::string cache() const;       // blit's folder there (~/.cache/blit, or the host table's agent_dir): "" until connected
     std::string agent_path() const;  // blit's agent there (blit-agent --usb lists its USB devices; its pumps: pump.hpp); "" until connected
     u32 agent_level() const;         // what it can do (protocol.hpp's kAgentLevel, as it said it: 6 has the pumps); 0 until connected
     bool wait_ready(int ms);       // for threads that may wait
@@ -200,6 +226,10 @@ public:
     bool trash(const std::string& path, std::string* err);
     std::string realpath(const std::string& path);
     std::string which(const std::string& program);
+    // A table there (kTable, agent 9: remotetable.hpp): what, as protocol.hpp has it, and what goes with it.
+    bool table(u8 what, const std::string& body, std::string* answer);
+    // One look at the machine (kSample, agent 9: sample.hpp), the `most` processes of each kind.
+    bool sample(u32 most, MachineSample* out, std::string* why);
     // A SQLite database there asked (kQuery, agent 7): the answer as the agent sends it (sql.cpp reads it).
     bool query(const std::string& path, const std::string& sql, u64 most, std::string* answer);
     // The finder's work, done there: a folder's files, and text searched for in them.
@@ -213,6 +243,25 @@ public:
     bool spawn(const std::vector<std::string>& argv, const std::string& cwd, const std::vector<std::string>& env, RemoteProc* out, std::string* err,
                unsigned rows = 0, unsigned cols = 0);
     void resize(u32 proc, unsigned rows, unsigned cols, unsigned width_px = 0, unsigned height_px = 0);  // its pseudo-terminal's size
+    // A folder there watched (kWatch, from an agent of level 8): what and
+    // path as protocol.hpp has them. Waits for nothing (the main thread's
+    // to call). What the agent hears comes to set_watch_notify's function,
+    // on the connection's reading thread.
+    void watch(u32 watch, u8 what, const std::string& path);
+    // Each host's log (the hosts connected to since blit started, and a
+    // host's lines, oldest first): what its connection did and what ssh said.
+    static std::vector<std::string> log_hosts();
+    static std::vector<std::string> log(const std::string& host);
+    static void set_watch_notify(std::function<void(const std::string& host, u32 watch, u8 flags, std::vector<std::string> dirs)> fn);
+    // EDITOR in a terminal the agent started (`blit-agent --edit`, agent 9):
+    // the files it was given, whole paths there, come to `fn` (called on the
+    // connection's reading thread), and edited() is said once their tabs are
+    // closed, for the program to end.
+    static void set_edit_notify(std::function<void(const std::string& host, u32 edit, std::vector<std::string> files)> fn);
+    void edited(u32 edit);
+    // How many times it has been up: a watch is asked for again when this
+    // changes (the agent there forgets them with the connection).
+    u32 connection() const;
     int wait(u32 proc, int ms = -1);  // its exit status, once it has ended (-1 if the connection went; -2 still running after ms)
     void kill(u32 proc, int sig);
     void busy(u32 proc);  // a piece of work given to one started with `done`: it counts as working until it writes that

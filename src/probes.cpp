@@ -479,6 +479,34 @@ bool board_set_probe(std::string& text, std::string_view config, const ProbeRow&
     return true;
 }
 
+bool board_set_text(std::string& text, std::string_view config, std::string_view key, const std::string& value, std::string* why) {
+    std::string t = text;
+    const size_t root = skip_space(t, 0);
+    if (root >= t.size() || t[root] != '{') return *why = "it is not a JSON object", false;
+    const size_t list = member_at(t, root, "configurations");
+    if (list == std::string::npos || t[list] != '[') return *why = "it has no \"configurations\" list", false;
+    std::vector<Item> configs;
+    size_t close = 0;
+    if (!items_of(t, list, &configs, &close)) return *why = "it is not JSON", false;
+    size_t at = std::string::npos;
+    for (const Item& c : configs) {
+        if (t[c.value] != '{') continue;
+        const size_t name = member_at(t, c.value, "name");
+        if (name == std::string::npos) continue;
+        json::Doc d;
+        if (d.parse(t.substr(name, skip_value(t, name) - name)) && d.root().str() == config) at = c.value;
+    }
+    if (at == std::string::npos) return *why = "it has no configuration called " + std::string(config), false;
+    const size_t board = member_at(t, at, "board");
+    const std::string member = std::string(key);
+    const bool ok = board == std::string::npos || t[board] != '{' ? set_member(t, at, "board", "{" + quoted(member) + ": " + quoted(value) + "}")
+                                                                  : set_member(t, board, member, quoted(value));
+    json::Doc check;
+    if (!ok || !check.parse(t)) return *why = "it is not JSON", false;
+    text = std::move(t);
+    return true;
+}
+
 std::string board_probe_text(const Board& b) {
     if (b.probe.empty() && b.probe_kind.empty()) return {};
     std::string name = b.probe_kind;

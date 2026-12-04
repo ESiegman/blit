@@ -39,7 +39,33 @@ struct GitStatus {
     bool merging = false;  // a merge is under way (it stopped for conflicts)
     bool rebasing = false, picking = false;  // and a rebase, or a cherry-pick
     std::vector<GitEntry> entries;
+    // The message git wrote for the commit a merge, a cherry-pick or a
+    // stopped rebase will make (MERGE_MSG; a rebase's message), its
+    // comments left out; and the last commit's whole message.
+    std::string merge_msg, head_message;
+    std::string origin;  // the URL of the remote called origin ("": none)
+    // A bisect under way (git bisect): the commits marked bad (the newest
+    // one, as git keeps it), good and skipped, by their whole hashes, and
+    // how many may still be the first bad one (those of the bad commit's
+    // history that no good commit has: 0, not known while either is
+    // missing; 1, the bad one is the first, found).
+    struct Bisect {
+        bool on = false;
+        std::string bad;
+        std::vector<std::string> good, skip;
+        u32 left = 0;
+    } bisect;
+    std::vector<std::string> ignored;  // what .gitignore leaves out (a folder with its slash, all of it), from the top; the file tree dims it
 };
+
+// The GitHub repository a remote's URL is, as gh's -R takes it ("owner/name";
+// "" if it is not GitHub's): https://github.com/o/r(.git),
+// git@github.com:o/r(.git), ssh://git@github.com/o/r(.git).
+std::string github_repo(std::string_view url);
+
+// A message as git writes it for an editor, without its comment lines
+// ("#" first) and the empty lines at its end.
+std::string message_without_comments(std::string_view text);
 
 struct GitBranch {
     std::string name;
@@ -97,6 +123,7 @@ struct GitHunk {
     u8 kind = 0;
     u32 removed = 0;  // lines of the committed text it took the place of
     bool staged = false;  // the text there is what is staged (the index has it)
+    u32 old_line = 0;     // where the lines it took the place of start in the committed text
     bool operator==(const GitHunk&) const = default;
 };
 
@@ -124,6 +151,20 @@ GitDiff parse_diff(std::string_view text);
 // about. Empty when no change is chosen.
 std::string diff_patch(std::string_view text, const GitDiff& diff, std::span<const u8> chosen, bool reverse);
 
+// The code a diff or a merge tab shows, for its syntax colours: each file's
+// lines of one side (as they were, as they are; theirs, the result, yours)
+// in a text of their own, as the tab shows them (tabs as spaces, in two
+// columns or a merge), each ended by a newline; and which bytes of the
+// tab's text are which of them. ("path": the file, from the top of the
+// repository; "" where the tab knows it, a merge's.)
+struct GitCode {
+    std::string path, text;
+};
+struct GitCodeRun {
+    u32 out = 0, len = 0;  // bytes [out, out + len) of the tab's text
+    u32 code = 0, at = 0;  // are bytes [at, at + len) of codes[code].text
+};
+
 // What a diff tab shows, made on git's thread: the diff, or its hunks in two
 // columns side by side (each line beside the one it became, and within a
 // changed line what stayed the same muted), with the colours of its text.
@@ -139,6 +180,8 @@ struct GitDiffView {
     // lines are the diff's own.
     std::vector<u32> left, right;
     u32 cols = 0;  // two columns: the room they were made for; 0 for one column
+    std::vector<GitCode> codes;
+    std::vector<GitCodeRun> runs;
 };
 // The view of a diff: in one column (cols 0) or two, laid out for a text
 // area `cols` wide, with tabs `tab_width` apart.
@@ -188,6 +231,8 @@ struct GitMergeView {
     std::vector<u32> off;
     std::vector<u8> style;
     std::vector<u32> chunk_of_row;
+    std::vector<GitCode> codes;  // theirs, the result, yours
+    std::vector<GitCodeRun> runs;
 };
 void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out);
 
@@ -196,9 +241,13 @@ struct GitBlame {
     struct Commit {
         std::string hash, author, summary;
         i64 time = 0;  // seconds since 1970; 0 for lines not committed yet
+        std::string path;           // the file's name in that commit
+        std::string previous;       // its parent the line is blamed past to, whole ("": it came in with the first commit)
+        std::string previous_path;  // and the file's name there
     };
     std::vector<Commit> commits;
     std::vector<u32> lines;  // per line of the text, an index into commits
+    std::vector<u32> orig;   // per line, its line (from 1) in that commit's version of the file
 };
 
 // What git prints, read. (Separate from running it, so that tests can.)
@@ -217,6 +266,15 @@ std::vector<u64> line_hashes(std::span<const Piece> pieces);
 // The runs of lines in `now` that differ from `base` (Myers' algorithm).
 // Texts too far apart to be worth comparing come back as one modified run.
 std::vector<GitHunk> diff_lines(std::span<const u64> base, std::span<const u64> now);
+// A formatter's text kept only where it changes lines that differ from
+// the committed text (format.changed_lines): the edits to `now` that make
+// those of its runs of changes that touch a line changed since `base`, each
+// whole lines of `now` (bytes [start, end)) given the formatted lines.
+struct LineEdit {
+    u64 start = 0, end = 0;
+    std::string text;
+};
+std::vector<LineEdit> changed_line_edits(std::string_view base, std::string_view now, std::string_view formatted);
 // "3 days ago", from two times in seconds.
 std::string relative_age(i64 then, i64 now);
 
@@ -248,6 +306,7 @@ public:
         std::vector<GitSubmodule> submodules;  // and the submodules
         std::vector<GitHunk> hunks;
         bool tracked = false;  // kHunks: the file has a committed version to compare with
+        std::shared_ptr<const std::string> base;  // kHunks: that committed text (what a hunk took the place of, and goes back to)
         std::shared_ptr<GitBlame> blame;
         // kView: the diff as git printed it, read, and as the tab shows it.
         std::shared_ptr<const std::string> source;
@@ -276,6 +335,9 @@ public:
     // full path; the pieces are the text as it is now.
     void hunks(u64 doc, u64 revision, const std::string& path, std::vector<Piece> pieces);
     void blame(u64 doc, u64 revision, const std::string& path, std::vector<Piece> pieces);
+    // The blame of a file as a commit has it (`rev`; `rel`: its name there,
+    // from the top of the repository), not as a document's text is.
+    void blame_at(u64 doc, u64 revision, const std::string& rev, const std::string& rel);
     // The output of `git ARGS`, for a tab.
     void text(u64 doc, std::vector<std::string> args, std::string label);
     // A diff for a tab (kView): the output of `git ARGS` read and laid out

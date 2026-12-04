@@ -72,6 +72,12 @@ bool App::pdf_open(const std::string& full) {
     return true;
 }
 
+// The PDF tab in front: a page shown (from 0), with words found in it.
+void App::pdf_show(int page, const std::string& find) {
+    if (pdfs_ && pane_->doc->pdf) pdfs_->tabs.show(*pane_->doc->pdf, page, find);
+    dirty_ = true;
+}
+
 void App::pdf_sync() {
     if (pdfs_) pdfs_->tabs.sync(pdf_views(false));
 }

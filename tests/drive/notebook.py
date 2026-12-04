@@ -508,6 +508,17 @@ def test_nan(t):
     t.check("a result with NaN in its JSON: shown, as null", J(rows), '1 code [1] same execute_result|"a": null,|"b": "NaN here",|"c": [|null,|1.5|')
 
 
+def test_the_kernels_start_words(t):
+    # blit.opt.python.kernel_wrap: the words the kernel's Python is run under
+    # (srun, apptainer exec IMG; env here, which sets a variable for it).
+    setup(t)
+    p = plain(t)
+    t.init(INIT + 'blit.opt.python.kernel_wrap = {"env", "BLIT_UNDER=the wrap"}\n')
+    write_json(p + "/wrap.ipynb", {"cells": [{"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": "import os\nprint(os.environ.get('BLIT_UNDER'))"}], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}, pretty=False)
+    out = once(t, "open:%s/wrap.ipynb;mdwait;vim:2G;key:shift+Return;nbwait;mdwait;nbview" % p)
+    t.check("run under the words given", [re.sub(r"^[0-9]*: *", "", l).strip() for l in grep(out, r"the wrap")], ["the wrap"])
+
+
 def test_a_cells_terminal_width(t):
     # A cell's terminal (COLUMNS) is as wide as the view draws its outputs: a
     # rule as wide as it fills a row, whatever the window's width.

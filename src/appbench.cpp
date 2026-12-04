@@ -22,6 +22,7 @@
 #include "spell.hpp"
 #include "texdata.hpp"
 #include "engine.hpp"
+#include "forward.hpp"
 #include "fsio.hpp"
 #include "notify.hpp"
 #include "profile.hpp"
@@ -30,6 +31,7 @@
 #include "crashscan.hpp"
 #include "linktab.hpp"
 #include "serialtab.hpp"
+#include "tree.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -718,6 +720,8 @@ int App::run_bench() {
 //   gitwait                wait for git to finish; gitdump[:LABEL] also prints what it has told the editor
 //   gitview[:LABEL]        print the diff tab in front: its hunks, and its lines with what is coloured added or taken away
 //   gitfield               print the rows of the commit message as its field shows them
+//   codecolours            print the code colours of the diff or merge tab in front (its styles), and its gutter's bars
+//   gitbefore              print the box of a change's old text: its heading, then its lines (- taken away, + added)
 //   gutterclick:N          a click on the change's mark beside line N of the file in front
 //   breakclick:N           a click in the gutter's first cell beside line N (where a breakpoint's dot goes)
 //   gutterdump             print the rows of the line numbers in front: each one's number (none on a wrapped line's
@@ -1052,8 +1056,23 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", git_merge_dump().c_str());
         } else if (verb == "gitview") {
             std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), git_view_dump().c_str());
+        } else if (verb == "codecolours") {  // a diff or a merge tab's code colours: its styles' names, and the lines its gutter marks added (+) and taken away (-)
+            settle_until([&] { return gitui_colouring_idle(); }, 10'000);
+            frame();
+            sync_git();
+            const Doc& d = *pane_->doc;
+            std::string out = d.code_styles.empty() ? std::string("no code colours") : "code colours:";
+            for (const std::string& n : d.code_styles) out += " " + n;
+            if (!d.line_signs.empty()) {
+                out += " | bars";
+                for (size_t l = 0; l < d.line_signs.size(); ++l)
+                    if (d.line_signs[l]) out += " " + std::to_string(l + 1) + (d.line_signs[l] == 1 ? "+" : "-");
+            }
+            std::fprintf(stderr, "%s\n", out.c_str());
         } else if (verb == "gitfield") {
             std::fprintf(stderr, "%s\n", git_field_dump().c_str());
+        } else if (verb == "gitbefore") {
+            std::fprintf(stderr, "%s\n", git_before_dump().c_str());
         } else if (verb == "gutterclick" || verb == "breakclick") {  // (where the gutter last drew that line's mark: its last cell; or its first; N,alt: with Alt held)
             const double ch = font_->cell_h(), cw = font_->cell_w();
             const double py = pane_->text_y + (std::atof(arg.c_str()) - 1) * ch - pane_->scroll_y + ch / 2,
@@ -1259,10 +1278,40 @@ void App::run_script(const char* script) {
                     break;
                 }
             }
+        } else if (verb == "panelopen") {  // panelopen:PATH, Enter on that row of the Files tab (from its folder)
+            if (const std::string* root = panel_root()) panel_activate(*root + "/" + arg);
+            settle_until([&] { return !panel_busy(); }, 10'000);
+            sync_panel();
+        } else if (verb == "archivewait") {  // what was asked of an archive (a file taken out, all of it extracted) is done (20 s at most)
+            if (!settle_until([&] { return archive_errands_ == 0; }, 20'000)) std::fprintf(stderr, "archivewait: still under way\n");
+            settle_until([&] { return !panel_busy(); }, 10'000);
+            sync_panel();
+        } else if (verb == "extract") {  // extract:PATH (from the folder), "Extract to…" on its row: the box it opens
+            if (const std::string* root = panel_root()) archive_extract_to(*root + "/" + arg);
+        } else if (verb == "extractto") {  // extractto:PATH|FOLDER, and that folder chosen (FOLDER as given: a path, or ssh://)
+            const size_t bar = arg.find('|');
+            const std::string* root = panel_root();
+            if (root && bar != std::string::npos) {
+                std::string file, inner;
+                const std::string p = *root + "/" + arg.substr(0, bar);
+                if (!archive_split(p, &file, &inner)) file = p;
+                archive_extract_run(file, inner, arg.substr(bar + 1));
+            }
         } else if (verb == "treedump") {
             std::fprintf(stderr, "%s\n", tree_dump().c_str());
+        } else if (verb == "treemarks") {  // the marks on the tree's rows (Git, problems, ignored), as last drawn
+            std::fprintf(stderr, "%s\n", tree_marks_dump().c_str());
         } else if (verb == "watchheld") {  // watchheld:COMMAND, a shell command run while what is heard of the disk is held back
             if (watch_) watch_->held([&] { (void)std::system(arg.c_str()); });
+        } else if (verb == "remotelog") {  // each host's connection log, its times taken out
+            std::string t = remote_log_text();
+            for (size_t at = 0; (at = t.find("  ", at)) != std::string::npos;) {
+                if (at + 16 <= t.size() && t[at + 4] == ':' && t[at + 7] == ':' && t[at + 10] == '.') t.erase(at + 2, 14);
+                at += 2;
+            }
+            std::fprintf(stderr, "%s", t.c_str());
+        } else if (verb == "watchhow") {  // how the working folder is watched when it is on another machine
+            std::fprintf(stderr, "watch: %s\n", rwatch_ ? rwatch_->how().c_str() : "");
         } else if (verb == "watchwait") {  // something changed on disk: heard (10 s at most), settled and looked at (the tree read again, the open files looked at)
             const u64 seen = watch_events_;
             if (!settle_until([&] { return watch_events_ != seen; }, 10'000)) std::fprintf(stderr, "watchwait: nothing heard\n");
@@ -1566,6 +1615,15 @@ void App::run_script(const char* script) {
                 out += "\n" + std::string(l == at ? "> " : "  ") + text;
             }
             std::fprintf(stderr, "%s\n", out.c_str());
+        } else if (verb == "resultsdump") {  // the tab in front's title, then its lines joined by "|" (the cursor's marked >), and "editing" if it is edited in place
+            const Editor& ed = pane_->doc->ed;
+            const u64 at = ed.buf.line_of(ed.cursor());
+            std::string out = pane_->doc->title + (pane_->doc->read_only ? "" : " editing") + ":";
+            for (u64 l = 0; l < ed.buf.line_count(); ++l) {
+                const u64 b = ed.buf.line_start(l);
+                out += (l ? "|" : " ") + std::string(l == at ? ">" : "") + ed.buf.text(b, ed.line_end(l) - b);
+            }
+            std::fprintf(stderr, "%s\n", out.c_str());
         } else if (verb == "newproject") {  // the start screen's New project tab
             project_page(true);
         } else if (verb == "project") {  // project:key=value (kind, name, where, git, or a field of the kind's)
@@ -1626,6 +1684,12 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", picture_frames(std::atoi(arg.c_str())).c_str());
         } else if (verb == "pdfwait") {  // the PDFs read, and their pages on show drawn (20 s at most)
             pdf_wait();
+        } else if (verb == "librarywait") {  // the document library's folders read into its index (60 s at most)
+            if (!settle_until([&] { return !library_busy(); }, 60'000)) std::fprintf(stderr, "librarywait: %s\n", library_dump("status").c_str());
+        } else if (verb == "packwait") {  // a CMSIS-Pack's fetch done, and the library read again (120 s at most)
+            if (!settle_until([&] { return !pack_busy() && !library_busy(); }, 120'000)) std::fprintf(stderr, "packwait: still fetching\n");
+        } else if (verb == "librarydump") {  // librarydump:status|docs|find:WORDS|name:WORD
+            std::fprintf(stderr, "library %s\n", library_dump(arg).c_str());
         } else if (verb == "plotswait") {  // plotswait:N, the Plots tab has N figures (20 s at most)
             const size_t n = static_cast<size_t>(std::atoll(arg.c_str()));
             std::string d;
@@ -1781,6 +1845,27 @@ void App::run_script(const char* script) {
             std::string host, there;
             if (split_remote(build_root(), &host, &there)) forward_open(host, arg);
             else std::fprintf(stderr, "forward: the project is on this machine\n");
+        } else if (verb == "jobswait") {  // jobswait[:TEXT], the batch jobs' asks answered (and their rows with TEXT in them)
+            settle_until([&] { return !jobs_busy() && (arg.empty() || jobs_dump().find(arg) != std::string::npos); }, 30'000);
+            jobs_sync();
+        } else if (verb == "jobsdump") {  // the Jobs section's rows, and the status bar's word
+            std::fprintf(stderr, "%s\n", jobs_dump().c_str());
+        } else if (verb == "editwait") {  // files asked for by an EDITOR (blit -w, or blit-agent --edit there) opened, and waited on
+            settle_until(
+                [&] {
+                    std::lock_guard lock(instance_mu_);
+                    return instance_in_.empty() && !instance_waits_.empty();
+                },
+                30'000);
+        } else if (verb == "forwardwait") {  // each -R port listening there, or failed (and said)
+            settle_until([&] { return forward_settled(); }, 30'000);
+            forward_sync();
+        } else if (verb == "listening") {  // listening:FILE, the ports `ss -ltnpH` or `lsof` printed in FILE, as the port picker reads them
+            std::string text;
+            fs_read(arg, &text);
+            std::string out;
+            for (const ListeningPort& p : listening_ports(text)) out += (out.empty() ? "" : " | ") + std::to_string(p.port) + " " + p.where + (p.program.empty() ? "" : " " + p.program);
+            std::fprintf(stderr, "%s\n", out.empty() ? "none" : out.c_str());
         } else if (verb == "forwarddump") {  // each port reached here: its address, what it reaches, and its connections now (what went wrong with one said first)
             forward_sync();
             std::fprintf(stderr, "%s\n", forward_dump().c_str());
@@ -1973,6 +2058,14 @@ void App::run_script(const char* script) {
                 std::replace(text.begin(), text.end(), '\n', '|');
                 std::fprintf(stderr, "%s\n", text.c_str());
             }
+        } else if (verb == "termmarks") {  // the terminal in front's commands as its shell marked them, its links, what is selected (TermTabs::marks_dump)
+            term_sync();
+            std::fprintf(stderr, "%s\n", term_marks_dump().c_str());
+        } else if (verb == "termmarkswait") {  // termmarkswait:TEXT, the terminal in front's marks (termmarks) have TEXT in them (10 s at most)
+            if (!settle_until([&] { term_sync(); return term_marks_dump().find(arg) != std::string::npos; }, 10'000))
+                std::fprintf(stderr, "termmarkswait: no \"%s\" in %s\n", arg.c_str(), term_marks_dump().c_str());
+        } else if (verb == "follow") {  // follow:PATH, that file followed in a tab (follow: the file in front)
+            term_follow(arg);
         } else if (verb == "termdimdump") {  // the terminal in front's rows written dim (all of them: one part dim says so)
             term_sync();
             std::fprintf(stderr, "%s\n", term_dim_dump().c_str());
@@ -2015,6 +2108,15 @@ void App::run_script(const char* script) {
         } else if (verb == "findheading") {  // what the box says it lists ("References (4)"), or closed
             find_settle();
             std::fprintf(stderr, "%s\n", find_heading().c_str());
+        } else if (verb == "findpreview") {  // the box drawn, and its preview read and coloured: where it is, its file and line, its first lines
+            find_settle();
+            frame();
+            settle_until([&] { return !find_busy(); }, 10'000);
+            find_sync();
+            frame();
+            std::fprintf(stderr, "%s\n", find_preview_dump().c_str());
+        } else if (verb == "pinsdump") {  // the pinned files, by number
+            std::fprintf(stderr, "%s\n", pins_dump().c_str());
         } else if (verb == "findinks") {  // the box drawn: the colour of a row's secondary text and of the chosen row's, and their contrast
             find_settle();
             frame();
@@ -2038,12 +2140,15 @@ void App::run_script(const char* script) {
             const bool timed = !arg.empty();
             const u64 ms = timed ? static_cast<u64>(std::atof(arg.c_str())) : 10'000;
             settle_until([&] { return !script_ || (!timed && !script_busy()); }, ms);
+        } else if (verb == "floatdump") {  // the box on top (:ls, :reg, what :! printed): its title, then its lines, " / " between
+            std::fprintf(stderr, "%s\n", vim_float_dump().c_str());
         } else if (verb == "luadump") {
             std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), script_dump().c_str());
         } else if (!verb.empty()) {
             std::fprintf(stderr, "script: unknown event %.*s\n", static_cast<int>(verb.size()), verb.data());
         }
         if (script_) script_tick();  // (what a real loop does after each batch of input)
+        use_note();                     // (and the file in front counted as used)
         clamp_scroll();
         pane_->scroll_x = pane_->target_x;
         pane_->scroll_y = pane_->target_y;
@@ -2054,7 +2159,7 @@ void App::run_script(const char* script) {
 int App::run_shot() {
     if (opt_.off_w == 0 && !gpu_.set_offscreen(px_w_, px_h_)) return 1;
     if (opt_.script) run_script(opt_.script);
-    if (!running_) session_save();  // (it quit: as loop() ending does)
+    if (!running_) session_save(kSaveQuit);  // (it quit: as loop() ending does)
     settle_syntax();  // the picture should not depend on how fast the worker was
     if (frame() != Renderer::kDrawn) return 1;
     std::vector<u8> rgba;

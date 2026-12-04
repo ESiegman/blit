@@ -105,6 +105,14 @@ public:
         virtual void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) = 0;
         virtual bool ran_there(const std::string& dir) = 0;  // (on another machine: what it wrote looked for there, and git with it)
         virtual void git_look() = 0;
+        // The batch jobs submitted from this blit (appslurm.cpp), a row each
+        // in a Jobs section under the tasks: its id, its state, its name.
+        struct Job {
+            std::string id, state, name;
+        };
+        virtual std::vector<Job> jobs() = 0;
+        virtual void job_follow(size_t i) = 0;  // its log opened
+        virtual void job_cancel(size_t i) = 0;
     };
 
     Builds(Host& host, BuildCounts& counts);

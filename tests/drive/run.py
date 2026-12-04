@@ -17,6 +17,12 @@ import traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import drive  # noqa: E402
 
+# What the tests start fetches nothing: a debugger told of a debuginfod
+# server (Arch's login profile sets DEBUGINFOD_URLS) downloads the C
+# library's debug information, which puts its own frames in the stacks the
+# debug suite checks, and waits on the network.
+os.environ.pop("DEBUGINFOD_URLS", None)
+
 
 def main(argv):
     if len(argv) < 3:

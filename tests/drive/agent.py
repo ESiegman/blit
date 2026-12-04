@@ -50,8 +50,10 @@ class There:
                 "BLIT_FAKE_LOG": t.path("tries"),
                 "BLIT_AGENT_RUN": t.path("run"),
                 "BLIT_AGENT_IDLE": "4",
-                # (BLIT_TEST_SH: another shell for its terminals, dash say, whose jobs a hangup does not reach as bash's do)
-                "BLIT_TERM_SHELL": "exec env PS1='$ ' %s -i" % os.environ.get("BLIT_TEST_SH", "/bin/sh"),
+                # (BLIT_TEST_SH: another shell for its terminals, dash say, whose jobs a hangup does not reach as bash's do.
+                # On a Mac, dash: its /bin/sh is bash 3.2, which may print "sh: child setpgid (...): Operation not
+                # permitted" over the line a case reads.)
+                "BLIT_TERM_SHELL": "exec env PS1='$ ' %s -i" % os.environ.get("BLIT_TEST_SH", "/bin/dash" if t.mac and os.path.exists("/bin/dash") else "/bin/sh"),
             }
         )
 
@@ -185,6 +187,11 @@ def check(t, what, got, want):
 
 def test_the_agent_outlives_the_connection(t):
     there = There(t)
+    # (Each case's program ends while the connection is down, and nothing then
+    # holds the agent but its idle time: the suite's 4 s would end it before
+    # blit is back when connecting again is slow, the machine busy. Here it
+    # waits as it does for anyone; each case's agent is ended by its pid.)
+    t.env["BLIT_AGENT_IDLE"] = "600"
     try:
         # Cut, and connected again by itself, it is the same agent, and a
         # terminal there is the same shell, with what it wrote meanwhile.
@@ -210,7 +217,8 @@ def test_the_agent_outlives_the_connection(t):
 
         # A program that ended while the connection was down: how it ended.
         got = run(there, [TERM + ";text:sleep 1 && exit 3;key:Return;termwait:sleep 1 && exit 3", there.cut(), "remoteback;termend;termdump"], there.r + "/notes.txt")
-        check(t, "a terminal whose shell ended while away: its exit code, once back", got, "$ sleep 1 && exit 3|exit|[exited with code 3] ended 3")
+        # (bash says "exit" as it ends; dash does not.)
+        check(t, "a terminal whose shell ended while away: its exit code, once back", got.replace("|exit|", "|"), "$ sleep 1 && exit 3|[exited with code 3] ended 3")
         there.settle()
 
         # A task (a build) runs on while away: its output, read for problems

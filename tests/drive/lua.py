@@ -153,7 +153,7 @@ def test_keys(t):
     fresh(t)
     init(t, 'blit.opt.keys.leader = " "\nblit.map("n", "<leader>w", function() print("w with count " .. blit.count()) end)\nblit.map("i", "jk", "<Esc>")\n')
     t.check("a leader mapping with a count, and jk for Esc", run(t, "text: w;text:3 w;text:ihijk;vimdump"), "w with count 0 ; w with count 3 ; NORMAL |  | 1:2 | hione")
-    t.check("the leader waiting for the rest shows on the bottom line, as Vim's own keys do", run(t, "text:3 ;frame;vimline;text:w;frame;vimline"), " | 3<Space> ; w with count 3 ;  | ")
+    t.check("the leader waiting for the rest shows on the bottom line, as Vim's own keys do", run(t, "lua:blit.opt.keys.timeout_ms = 60000;text:3 ;frame;vimline;text:w;frame;vimline"), " | 3<Space> ; w with count 3 ;  | ")  # (a long wait: a slow machine's frames are not the time running out)
     t.check("in Insert mode too", run(t, "text:ij;frame;vimline"), " | j")
     # (luawait:1100 here and below: the time a mapping's first key waits for
     # the rest, a second, is what is tested.)

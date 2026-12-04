@@ -35,6 +35,10 @@ struct ThemeColors {
     // Brackets by how deep they are: the first pair's colour, the second's,
     // round and round (none: they are punctuation like any other).
     std::vector<Rgb> brackets;
+    // The terminals' 16 colours (black, red, green, yellow, blue, magenta,
+    // cyan, white, then their bright ones); none: blit's own, for a light
+    // or a dark background.
+    std::vector<Rgb> ansi;
 
     // What the theme says about one tree-sitter capture name ("keyword",
     // "string.escape"). An entry sets only some of colour, italic and bold;
@@ -85,6 +89,28 @@ struct GrammarSource {
 
 // How to run one language server. In the settings file, a server with the
 // name of a built-in one starts from that and changes what it lists.
+// A host's own (remote.hosts.NAME, NAME as ssh://NAME/ writes it): what
+// every program blit starts there has (env), the command they are started
+// under there (wrap: apptainer exec --rocm img.sif), the folder blit's
+// agent and cache are kept in there in place of ~/.cache/blit, and what the
+// agent is started under (via: srun into a job's node).
+struct HostSettings {
+    std::vector<std::string> env;   // "NAME=value"
+    std::vector<std::string> wrap;  // a command's words, the program's after them
+    std::string agent_dir;          // ("" for ~/.cache/blit; $HOME, $USER and the like are the shell's there)
+    std::vector<std::string> via;   // what the agent itself is started under there (srun --jobid=48211 --overlap)
+    bool operator==(const HostSettings&) const = default;
+};
+
+// A port reached, named (remote.ports.NAME), for "Reach a port…" to offer:
+// the machine (none: the project's) and what is typed for it there ("8888",
+// "9000:localhost:8888", "-R 9000:3000").
+struct PortPreset {
+    std::string host;
+    std::string forward;
+    bool operator==(const PortPreset&) const = default;
+};
+
 struct LspServer {
     std::string name;
     std::vector<std::string> command;    // program and arguments
@@ -136,6 +162,9 @@ struct Config {
     // and no blit attached before it ends, and hours it keeps what is working
     // with no blit attached.
     u32 agent_idle = 10, agent_keep = 24;
+    std::map<std::string, HostSettings> remote_hosts;  // remote.hosts.NAME
+    std::map<std::string, PortPreset> remote_ports;    // remote.ports.NAME
+    u32 remote_poll = 5;  // seconds between looks at another machine's folder where its agent cannot watch it (remotewatch.hpp)
     bool tab_bar = true;        // the row of open files along the top
     bool status_bar = true;     // the row across the bottom: the repository, the file, the cursor, problems
     bool breadcrumbs = true;
@@ -144,6 +173,10 @@ struct Config {
     bool start_screen = true;   // started with no file: the start screen (what to do first, what was opened lately)
     bool restore = true;        // a project folder opened again: its tabs, splits, cursors and side panel as they were left
     bool modal = true;          // Vim's modes and keys; false: an editor where typing types
+    // Vim's 'ignorecase' and 'smartcase' for / ? :s :g (\c and \C in a pattern still decide).
+    bool ignore_case = false, smart_case = false;
+    bool whitespace = false;    // spaces and tabs drawn as faint marks (Vim's 'list')
+    u32 ruler = 0;              // a faint line down after this column (Vim's 'colorcolumn'); 0: none
 
     // [syntax]
     bool syntax = true;         // highlight with tree-sitter when a grammar is installed
@@ -170,6 +203,7 @@ struct Config {
     // and formatting on save use it before a language server.
     std::map<std::string, std::vector<std::string>> format_programs;
     bool format_on_save = false;     // the program formats a file before it is written
+    bool format_changed_lines = false;  // formatting on save changes only the lines changed since the last commit
     bool lsp_inlay_hints = false;    // parameter names and deduced types between the characters, as the server gives them
     bool lsp_semantic = true;        // the server's colours (semantic tokens) over tree-sitter's, where it says more
     bool lsp_uses = true;            // the other uses of the symbol at the cursor marked, once it has rested
@@ -177,6 +211,8 @@ struct Config {
     bool update_check = true;        // the latest release looked for at the start, once a day (appupdate.cpp)
     bool watch = true;               // the working folder watched for what changes on disk (apppanel.cpp)
     bool build_notify = true;        // a task that ends while blit is behind another window says so in a system notification (appbuild.cpp)
+    bool term_integration = true;    // a terminal's shell started with blit's shell integration: its prompts and commands marked (shellint.hpp)
+    bool term_notify = true;         // a program's notification (OSC 9, 777) said by the system while blit is behind another window, else on the bottom line
     u32 serial_baud = 115200;        // a serial port's speed when its board says none (appserial.cpp)
     std::string serial_line_end = "cr";  // what Return sends to a serial port: "cr", "lf" or "crlf"
     std::string rtt_line_end = "lf";     // and to an RTT channel's down-channel (apprtt.cpp)
@@ -196,15 +232,19 @@ struct Config {
     // [git]
     bool debug_inline_values = true;  // while stopped, the values of the variables a line names after its end
     std::vector<std::string> docs_hosts;
+    std::string docs_packs;  // the index of CMSIS-Packs (apppacks.cpp): empty, Arm's (www.keil.com/pack/index.pidx)
+    std::vector<std::string> docs_pdfs;  // the document library's folders (doclib.hpp): each setting's added (a relative one the working folder's)
     std::vector<std::string> docs_sphinx;
     std::string docs_devdocs;  // where DevDocs is (its docs.json and its sets' files under it); empty: DevDocs' own  // "package=base address" of Sphinx documentation with an objects.inv (more than the built-in ones)  // more hosts whose pages open in the Docs tab (appdocs.cpp has the built-in ones)
     bool python_plots = true;         // what Python processes blit starts show, in the Plots tab (appplots.cpp)
     std::string python_interpreter;   // the Python every project takes, a path or a command ("": each its own, apppython.cpp)
+    std::vector<std::string> python_kernel_wrap;  // the words a notebook's kernel's Python is run under (srun, apptainer exec IMG)
     bool git = true;        // show git's view of the files: changed lines, the Git tab of the side panel
 
     // [panel]
     bool panel_open = false;  // show the side panel when blit starts
     int panel_width = 32;     // its width, in characters
+    bool panel_reveal = true; // the file tree opens its folders down to the file in front
 
     // [scroll]
     float scroll_lines = 3;     // lines per mouse wheel notch
@@ -215,6 +255,7 @@ struct Config {
     std::vector<std::string> search_ignore;  // more to leave out of searches, in .gitignore's syntax
     bool search_gitignore = true;            // leave out what .gitignore files say
     bool search_hidden = true;               // show files and folders whose names start with a dot
+    bool search_preview = true;              // Go to file and Search in files show the chosen row's file
 
     // [markdown]
     bool markdown_web_pictures = false;  // the preview fetches pictures on the web (else their alt text shows, as a link)

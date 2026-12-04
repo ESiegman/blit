@@ -1,5 +1,6 @@
 #include "config.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -307,8 +308,64 @@ struct Parser {
         if (key == "editor.tab_width") return number(key, v, 1, 32, &c.tab_width);
         if (key == "editor.indent_width") return number(key, v, 0, 32, &c.indent_width);
         if (key == "editor.scrolloff") return number(key, v, 0, 999, &c.scrolloff);
+        if (key == "editor.ruler") return number(key, v, 0, 999, &c.ruler);
+        if (key == "editor.ignore_case" || key == "editor.smart_case" || key == "editor.whitespace") {
+            bool* out = key == "editor.ignore_case" ? &c.ignore_case : key == "editor.smart_case" ? &c.smart_case : &c.whitespace;
+            if (!as_bool(v, out)) warn(std::string(key) + " should be true or false");
+            return;
+        }
         if (key == "remote.agent_idle") return number(key, v, 1, 1440, &c.agent_idle);
+        if (key == "remote.poll") return number(key, v, 1, 600, &c.remote_poll);
         if (key == "remote.agent_keep") return number(key, v, 1, 720, &c.agent_keep);
+        if (key.starts_with("remote.ports.")) {  // remote.ports.NAME.host, .forward
+            const std::string_view rest = key.substr(13);
+            const size_t dot = rest.rfind('.');
+            const std::string_view name = dot == std::string_view::npos ? std::string_view{} : rest.substr(0, dot), field = dot == std::string_view::npos ? rest : rest.substr(dot + 1);
+            if (name.empty() || (field != "host" && field != "forward")) return warn(std::string(key) + ": a port's settings are host and forward");
+            PortPreset& pp = c.remote_ports[std::string(name)];
+            return text(key, v, field == "host" ? &pp.host : &pp.forward);
+        }
+        if (key.starts_with("remote.hosts.")) {
+            // remote.hosts.NAME.env.VAR, .wrap, .agent_dir, .via (NAME may have
+            // dots in it: login.cluster.org; so it is what is between).
+            const std::string_view rest = key.substr(13);
+            const size_t env = rest.rfind(".env.");
+            std::string_view name, field;
+            if (rest.ends_with(".wrap")) name = rest.substr(0, rest.size() - 5), field = "wrap";
+            else if (rest.ends_with(".agent_dir")) name = rest.substr(0, rest.size() - 10), field = "agent_dir";
+            else if (rest.ends_with(".via")) name = rest.substr(0, rest.size() - 4), field = "via";
+            else if (env != std::string_view::npos && env > 0) name = rest.substr(0, env), field = rest.substr(env + 1);
+            if (name.empty()) return warn(std::string(key) + ": a host's settings are env, wrap, agent_dir and via");
+            HostSettings& h = c.remote_hosts[std::string(name)];
+            if (field == "wrap") {
+                if (!as_string_array(v, &h.wrap)) warn(std::string(key) + " should be a list like [\"apptainer\", \"exec\", \"img.sif\"]");
+                return;
+            }
+            if (field == "via") {
+                if (!as_string_array(v, &h.via) || std::ranges::any_of(h.via, [](const std::string& w) { return w.find_first_of("'\n") != std::string::npos; })) {
+                    h.via.clear();
+                    warn(std::string(key) + " should be a list like [\"srun\", \"--jobid=48211\", \"--overlap\"], with no ' in it");
+                }
+                return;
+            }
+            std::string s;
+            if (field == "agent_dir") {
+                if (!as_string(v, &s) || s.find_first_of("'\"`\\\n") != std::string::npos) return warn(std::string(key) + " should be a folder like \"/scratch/$USER/blit\", with no quotes in it");
+                while (s.size() > 1 && s.back() == '/') s.pop_back();
+                h.agent_dir = std::move(s);
+                return;
+            }
+            const std::string var(field.substr(4));
+            if (var.empty() || var.find('=') != std::string::npos) return warn(std::string(key) + ": env's names are variables' names");
+            double d;
+            bool b;
+            if (as_number(v, &d)) s = std::string(trim(v));
+            else if (as_bool(v, &b)) s = b ? "1" : "0";
+            else if (!as_string(v, &s)) return warn(std::string(key) + " should be a quoted string");
+            std::erase_if(h.env, [&](const std::string& e) { return e.starts_with(var + "="); });
+            h.env.push_back(var + "=" + s);
+            return;
+        }
         if (key == "look.presentation_size") {
             double n = 0;
             if (!as_number(v, &n) || n < 0 || n > 96) return warn("look.presentation_size should be a size from 6 to 96, or 0");
@@ -340,6 +397,14 @@ struct Parser {
         }
         if (key == "build.notify") {
             if (!as_bool(v, &c.build_notify)) warn("build.notify should be true or false");
+            return;
+        }
+        if (key == "terminal.shell_integration") {
+            if (!as_bool(v, &c.term_integration)) warn("terminal.shell_integration should be true or false");
+            return;
+        }
+        if (key == "terminal.notify") {
+            if (!as_bool(v, &c.term_notify)) warn("terminal.notify should be true or false");
             return;
         }
         if (key == "serial.baud") return number(key, v, 50, 20'000'000, &c.serial_baud);
@@ -399,6 +464,10 @@ struct Parser {
             if (!as_bool(v, &c.format_on_save)) warn("format.on_save should be true or false");
             return;
         }
+        if (key == "format.changed_lines") {
+            if (!as_bool(v, &c.format_changed_lines)) warn("format.changed_lines should be true or false");
+            return;
+        }
         if (key == "lsp.max_file_mb") return number(key, v, 0, 2047, &c.lsp_max_mb);
         if (key == "lsp.hover_ms") return number(key, v, 0, 10000, &c.lsp_hover_ms);
         if (key.starts_with("lsp.servers.")) {
@@ -444,13 +513,25 @@ struct Parser {
             return;
         }
         if (key == "python.interpreter") return text(key, v, &c.python_interpreter);
+        if (key == "python.kernel_wrap") {
+            if (!as_string_array(v, &c.python_kernel_wrap)) warn("python.kernel_wrap should be a list like [\"srun\", \"--pty\"]");
+            return;
+        }
         if (key == "docs.devdocs") return text(key, v, &c.docs_devdocs);
+        if (key == "docs.packs") return text(key, v, &c.docs_packs);
         if (key == "docs.sphinx") {
             if (!as_string_array(v, &c.docs_sphinx)) warn("docs.sphinx should be a list like [\"mypkg=https://mypkg.readthedocs.io/en/latest/\"]");
             return;
         }
         if (key == "docs.hosts") {
             if (!as_string_array(v, &c.docs_hosts)) warn("docs.hosts should be a list like [\"docs.example.com\"]");
+            return;
+        }
+        if (key == "docs.pdfs") {  // (each setting adds its folders: the project file's to the user's)
+            std::vector<std::string> more;
+            if (!as_string_array(v, &more)) return warn("docs.pdfs should be a list like [\"~/Documents/Datasheets\"]");
+            for (std::string& f : more)
+                if (std::ranges::find(c.docs_pdfs, f) == c.docs_pdfs.end()) c.docs_pdfs.push_back(std::move(f));
             return;
         }
         if (key == "python.plots") {
@@ -472,6 +553,10 @@ struct Parser {
             return;
         }
         if (key == "panel.width") return number(key, v, 12, 200, &c.panel_width);
+        if (key == "panel.reveal") {
+            if (!as_bool(v, &c.panel_reveal)) warn("panel.reveal should be true or false");
+            return;
+        }
         if (key == "scroll.lines") return number(key, v, 0.1, 100, &c.scroll_lines);
         if (key == "scroll.ease_ms") return number(key, v, 0, 2000, &c.scroll_ease_ms);
         if (key == "search.ignore") {
@@ -480,6 +565,10 @@ struct Parser {
         }
         if (key == "search.gitignore" || key == "search.hidden") {
             if (!as_bool(v, key == "search.gitignore" ? &c.search_gitignore : &c.search_hidden)) warn(std::string(key) + " should be true or false");
+            return;
+        }
+        if (key == "search.preview") {
+            if (!as_bool(v, &c.search_preview)) warn(std::string(key) + " should be true or false");
             return;
         }
         if (key == "markdown.web_pictures") {
@@ -606,6 +695,19 @@ struct Parser {
                 }
                 if (!ok) return warn(std::string(key) + " should be a list of one to six colours like [\"#eb6f92\", \"#f6c177\"]");
                 t.guides = std::move(colours);
+                return;
+            }
+            if (field == "ansi") {
+                std::vector<std::string> names;
+                std::vector<Rgb> colours;
+                bool ok = as_string_array(v, &names) && names.size() == 16;
+                for (const std::string& n : names) {
+                    Rgb rgb{};
+                    ok = ok && parse_color(n, &rgb);
+                    colours.push_back(rgb);
+                }
+                if (!ok) return warn(std::string(key) + " should be a list of the 16 terminal colours, black to white then the bright ones, like [\"#000000\", \"#cd3131\", ...]");
+                t.ansi = std::move(colours);
                 return;
             }
             if (field == "brackets") {
@@ -833,7 +935,12 @@ const Getter kGetters[] = {
     BLIT_GET("editor.tab_width", num(c.tab_width)),
     BLIT_GET("editor.indent_width", num(c.indent_width)),
     BLIT_GET("editor.scrolloff", num(c.scrolloff)),
+    BLIT_GET("editor.ignore_case", flag(c.ignore_case)),
+    BLIT_GET("editor.smart_case", flag(c.smart_case)),
+    BLIT_GET("editor.whitespace", flag(c.whitespace)),
+    BLIT_GET("editor.ruler", num(c.ruler)),
     BLIT_GET("remote.agent_idle", num(c.agent_idle)),
+    BLIT_GET("remote.poll", num(c.remote_poll)),
     BLIT_GET("remote.agent_keep", num(c.agent_keep)),
     BLIT_GET("editor.line_numbers", flag(c.line_numbers)),
     BLIT_GET("editor.relative_numbers", flag(c.relative_numbers)),
@@ -871,6 +978,7 @@ const Getter kGetters[] = {
     BLIT_GET("lsp.hover_ms", num(c.lsp_hover_ms)),
     BLIT_GET("lsp.format_on_save", flag(c.lsp_format_on_save)),
     BLIT_GET("format.on_save", flag(c.format_on_save)),
+    BLIT_GET("format.changed_lines", flag(c.format_changed_lines)),
     BLIT_GET("lsp.inlay_hints", flag(c.lsp_inlay_hints)),
     BLIT_GET("lsp.semantic_colors", flag(c.lsp_semantic)),
     BLIT_GET("lsp.highlight_uses", flag(c.lsp_uses)),
@@ -878,6 +986,8 @@ const Getter kGetters[] = {
     BLIT_GET("lsp.code_lenses", flag(c.lsp_code_lenses)),
     BLIT_GET("git.enabled", flag(c.git)),
     BLIT_GET("build.notify", flag(c.build_notify)),
+    BLIT_GET("terminal.shell_integration", flag(c.term_integration)),
+    BLIT_GET("terminal.notify", flag(c.term_notify)),
     BLIT_GET("serial.baud", num(c.serial_baud)),
     BLIT_GET("serial.line_end", str(c.serial_line_end)),
     BLIT_GET("rtt.line_end", str(c.rtt_line_end)),
@@ -886,19 +996,24 @@ const Getter kGetters[] = {
     BLIT_GET("debug.inline_values", flag(c.debug_inline_values)),
     BLIT_GET("wave.source_values", flag(c.wave_source_values)),
     BLIT_GET("python.interpreter", str(c.python_interpreter)),
+    BLIT_GET("python.kernel_wrap", list(c.python_kernel_wrap)),
     BLIT_GET("docs.hosts", list(c.docs_hosts)),
+    BLIT_GET("docs.pdfs", list(c.docs_pdfs)),
     BLIT_GET("docs.sphinx", list(c.docs_sphinx)),
     BLIT_GET("docs.devdocs", str(c.docs_devdocs)),
+    BLIT_GET("docs.packs", str(c.docs_packs)),
     BLIT_GET("python.plots", flag(c.python_plots)),
     BLIT_GET("hdl.filelist", str(c.hdl_filelist)),
     BLIT_GET("panel.open", flag(c.panel_open)),
     BLIT_GET("panel.width", num(c.panel_width)),
+    BLIT_GET("panel.reveal", flag(c.panel_reveal)),
     BLIT_GET("scroll.lines", num(c.scroll_lines)),
     BLIT_GET("scroll.ease_ms", num(c.scroll_ease_ms)),
     BLIT_GET("scroll.momentum", flag(c.scroll_momentum)),
     BLIT_GET("search.ignore", list(c.search_ignore)),
     BLIT_GET("search.gitignore", flag(c.search_gitignore)),
     BLIT_GET("search.hidden", flag(c.search_hidden)),
+    BLIT_GET("search.preview", flag(c.search_preview)),
     BLIT_GET("markdown.web_pictures", flag(c.markdown_web_pictures)),
     BLIT_GET("look.rounding", num(c.look_rounding)),
     BLIT_GET("look.shadows", flag(c.look_shadows)),

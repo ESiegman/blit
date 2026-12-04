@@ -1,6 +1,7 @@
 #include "tree.hpp"
 
 #include "remote.hpp"
+#include "fsio.hpp"
 
 #include <dirent.h>
 #include <sys/stat.h>
@@ -65,7 +66,7 @@ FileIcon file_icon(std::string_view name, bool folder, bool open) {
         {"md markdown", {0xEB1D, Font::kIconText, blue}},
         {"txt log rst", {0xF15C, Font::kIconText, plain}},
         {"png jpg jpeg gif bmp webp ico tiff svg", {0xF1C5, Font::kIconImage, purple}},
-        {"zip tar gz tgz bz2 xz 7z rar", {0xF1C6, Font::kIconArchive, gold}},
+        {"zip tar gz tgz bz2 xz 7z rar zst tzst whl jar pack", {0xF1C6, Font::kIconArchive, gold}},
         {"o a so dylib dll exe bin obj pyc wasm", {0xEAE8, Font::kIconBinary, grey}},
     };
     if (!ext.empty()) {
@@ -89,7 +90,42 @@ struct Entry {
     std::string name;
     std::string key;  // the name in small letters, to sort by
     bool dir = false;
+    u8 archive = 0;  // (as Node's)
 };
+
+std::string base_name(const std::string& path) { return path.substr(path.find_last_of('/') + 1); }
+
+// Archives read, by path, with the time their file had then (a few of them: the last used kept).
+struct ArchiveKept {
+    std::string path;
+    i64 modified = 0;
+    std::shared_ptr<const Archive> archive;
+};
+std::mutex archives_mu;
+std::vector<ArchiveKept> archives_kept;
+constexpr size_t kArchivesKept = 4;
+constexpr u64 kArchiveMost = 512ull << 20;  // (an archive larger than this is not read as a folder)
+
+// An archive's file, and its time: a regular file (here: stat; there: its agent's).
+bool archive_file(const std::string& path, i64* modified) {
+    if (is_remote(path)) {
+        std::string there;
+        const std::shared_ptr<Remote> r = remote_for(path, &there, kRemoteWaitMs);
+        RemoteStat st;
+        if (!r || !r->stat(there, &st) || st.kind != 1) return false;
+        *modified = st.modified_ns;
+        return true;
+    }
+    struct stat st;
+    if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return false;
+#if defined(__APPLE__)
+    *modified = static_cast<i64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
+#else
+    *modified = static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
+#endif
+    *modified ^= static_cast<i64>(st.st_size) << 1;  // (and its size: a file rewritten within the clock's grain)
+    return true;
+}
 
 // Names the tree leaves out: version control's own folder and the Finder's
 // droppings.
@@ -109,6 +145,27 @@ bool before(const Entry& a, const Entry& b) {
 // connection: why, as the tree says it in place of its names.)
 std::vector<Entry> read_folder(const std::string& path, std::string* why) {
     std::vector<Entry> out;
+    // An archive, or a folder in one: what it holds there.
+    if (std::string file, inner; archive_split(path, &file, &inner)) {
+        std::string not_read;
+        const std::shared_ptr<const Archive> a = archive_open(file, &not_read);
+        if (!a) {
+            *why = std::string(base_name(file)) + ": " + not_read;
+            return out;
+        }
+        for (const ArchiveEntry* e : archive_folder(*a, inner)) {
+            Entry x;
+            x.name = e->path.substr(e->path.rfind('/') + 1);
+            x.dir = e->dir;
+            x.archive = 2;
+            x.key = x.name;
+            for (char& c : x.key)
+                if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
+            out.push_back(std::move(x));
+        }
+        std::sort(out.begin(), out.end(), before);
+        return out;
+    }
     if (is_remote(path)) {  // another machine's, asked of it (on the reader's thread: it may wait for the connection)
         std::string host, there;
         std::vector<RemoteEntry> list;
@@ -130,6 +187,7 @@ std::vector<Entry> read_folder(const std::string& path, std::string* why) {
             Entry e;
             e.name = std::move(x.name);
             e.dir = x.dir;
+            if (!e.dir && is_archive_name(e.name)) e.dir = true, e.archive = 1;  // (shown as a folder of what it holds)
             e.key = e.name;
             for (char& c : e.key)
                 if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
@@ -155,6 +213,7 @@ std::vector<Entry> read_folder(const std::string& path, std::string* why) {
             struct stat st;
             e.dir = ::stat(full.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
         }
+        if (!e.dir && is_archive_name(e.name)) e.dir = true, e.archive = 1;  // (shown as a folder of what it holds)
         e.key = e.name;
         for (char& c : e.key)
             if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
@@ -173,7 +232,6 @@ bool exists(const std::string& path) {
     return ::lstat(path.c_str(), &st) == 0;
 }
 
-std::string base_name(const std::string& path) { return path.substr(path.find_last_of('/') + 1); }
 
 // A path as a URL's is written (a .trashinfo's Path=): every byte but
 // letters, digits, "-._~" and "/" as %XX.
@@ -241,6 +299,55 @@ void carry_out(FileTree::Change& c, bool as_folder, bool same_but_for_case) {
 }
 
 }  // namespace
+
+bool archive_split(const std::string& path, std::string* file, std::string* inner) {
+    // (The longest start of it with an archive's name that is one.)
+    for (size_t slash = path.size(); slash != std::string::npos && slash > 0; slash = path.rfind('/', slash - 1)) {
+        const std::string head = path.substr(0, slash);
+        if (!is_archive_name(base_name(head))) continue;
+        bool known = false;
+        {
+            std::lock_guard lock(archives_mu);
+            known = std::ranges::any_of(archives_kept, [&](const ArchiveKept& k) { return k.path == head; });
+        }
+        i64 modified = 0;
+        if (!known && !archive_file(head, &modified)) continue;
+        *file = head;
+        *inner = slash < path.size() ? path.substr(slash + 1) : std::string();
+        return true;
+    }
+    return false;
+}
+
+std::shared_ptr<const Archive> archive_open(const std::string& file, std::string* why) {
+    i64 modified = 0;
+    if (!archive_file(file, &modified)) return *why = "not a file", nullptr;
+    {
+        std::lock_guard lock(archives_mu);
+        for (size_t i = 0; i < archives_kept.size(); ++i)
+            if (archives_kept[i].path == file && archives_kept[i].modified == modified) {
+                std::rotate(archives_kept.begin(), archives_kept.begin() + static_cast<i64>(i), archives_kept.begin() + static_cast<i64>(i) + 1);  // (the last used first)
+                return archives_kept.front().archive;
+            }
+    }
+    std::string bytes;
+    if (is_remote(file)) {
+        std::string there;
+        const std::shared_ptr<Remote> r = remote_for(file, &there, kRemoteWaitMs);
+        if (!r) return *why = remote_error(file), nullptr;
+        const int got = r->read(there, kArchiveMost, &bytes);
+        if (got != 0) return *why = got == 3 ? "larger than blit reads as a folder" : "could not be read", nullptr;
+    } else if (!fs_read_whole(file, &bytes, why, kArchiveMost, {})) {
+        return nullptr;
+    }
+    auto a = std::make_shared<Archive>();
+    if (!archive_read(std::move(bytes), base_name(file), a.get(), why, 2 * kArchiveMost)) return nullptr;
+    std::lock_guard lock(archives_mu);
+    std::erase_if(archives_kept, [&](const ArchiveKept& k) { return k.path == file; });
+    archives_kept.insert(archives_kept.begin(), {file, modified, a});
+    if (archives_kept.size() > kArchivesKept) archives_kept.pop_back();
+    return a;
+}
 
 struct FileTree::Reader {
     std::mutex mu;
@@ -497,6 +604,7 @@ bool FileTree::poll() {
                 kid->dir = e.dir;
                 kid->parent = folder;
             }
+            kid->archive = e.archive;
             kids.push_back(std::move(kid));
         }
         have.clear();  // its keys point into nodes about to go
@@ -515,6 +623,7 @@ bool FileTree::poll() {
 
 bool FileTree::create(Node* folder, const std::string& name, bool as_folder, std::string* err) {
     if (!folder || !folder->dir) folder = root_.get();
+    if (folder && folder->archive) return *err = "an archive is only to read (Extract to… takes what it holds out)", false;
     if (!folder || !usable_name(name, err)) return false;
     const std::string path = path_of(folder) + "/" + name;
     if (is_remote(path)) {  // (another machine's: its agent makes it, on the reader's thread)
@@ -556,6 +665,7 @@ bool FileTree::create(Node* folder, const std::string& name, bool as_folder, std
 
 bool FileTree::rename(Node* node, const std::string& new_name, std::string* err) {
     if (!node || node == root_.get() || !node->parent) return false;
+    if (node->archive == 2) return *err = "what an archive holds is only to read", false;
     if (!usable_name(new_name, err)) return false;
     if (new_name == node->name) return true;
     const std::string from = path_of(node), to = path_of(node->parent) + "/" + new_name;
@@ -594,6 +704,7 @@ bool FileTree::rename(Node* node, const std::string& new_name, std::string* err)
 
 bool FileTree::move(Node* node, Node* folder, std::string* err) {
     if (!node || !folder || node == root_.get() || !node->parent || !folder->dir) return false;
+    if (node->archive == 2 || folder->archive) return *err = "an archive is only to read (Extract to… takes what it holds out)", false;
     if (node->parent == folder) return true;
     const std::string from = path_of(node), into = path_of(folder), to = into + "/" + node->name;
     if (is_remote(from) || is_remote(into)) {
@@ -628,16 +739,12 @@ bool FileTree::has_trash() {
 #endif
 }
 
-bool FileTree::trash(Node* node, std::string* err) {
-    if (!node || node == root_.get() || !node->parent) return false;
-    const std::string from = path_of(node);
-    if (is_remote(from)) {  // (on the reader's thread; the node goes when it is done)
-        Op op;
-        op.change = {Change::kTrashed, from, {}, {}};
-        op.folder = path_of(node->parent);
-        queue(std::move(op));
-        return true;
-    }
+// A thing here moved to the system's Trash (where there is one; else
+// deleted: a file, or an empty folder). `plain`: its name has no extension
+// to keep at its end when another of that name is in the Trash already (a folder's).
+bool trash_here(const std::string& from, bool plain, std::string* err) {
+    const size_t slash = from.find_last_of('/');
+    const std::string leaf = slash == std::string::npos ? from : from.substr(slash + 1);
     const char* home = std::getenv("HOME");
     // (BLIT_TRASH_DIR names another folder to use as the Trash: the tests
     // must not put things in the real one.)
@@ -671,10 +778,10 @@ bool FileTree::trash(Node* node, std::string* err) {
         // A name not taken in the Trash: "notes.txt", "notes 2.txt", ...
         // (On Linux neither in files/ nor in info/, whose NAME.trashinfo is
         // made first, as the desktop's own Trash does, to keep the name.)
-        const size_t dot = node->dir ? std::string::npos : node->name.rfind('.');
-        const std::string stem = dot == std::string::npos || dot == 0 ? node->name : node->name.substr(0, dot);
-        const std::string ext = dot == std::string::npos || dot == 0 ? "" : node->name.substr(dot);
-        std::string name = node->name, info;
+        const size_t dot = plain ? std::string::npos : leaf.rfind('.');
+        const std::string stem = dot == std::string::npos || dot == 0 ? leaf : leaf.substr(0, dot);
+        const std::string ext = dot == std::string::npos || dot == 0 ? "" : leaf.substr(dot);
+        std::string name = leaf, info;
         FILE* f = nullptr;
         for (int n = 2;; ++n) {
             if (!exists(bin + "/" + name)) {
@@ -699,6 +806,21 @@ bool FileTree::trash(Node* node, std::string* err) {
             return false;
         }
     }
+    return true;
+}
+
+bool FileTree::trash(Node* node, std::string* err) {
+    if (!node || node == root_.get() || !node->parent) return false;
+    if (node->archive == 2) return *err = "what an archive holds is only to read", false;
+    const std::string from = path_of(node);
+    if (is_remote(from)) {  // (on the reader's thread; the node goes when it is done)
+        Op op;
+        op.change = {Change::kTrashed, from, {}, {}};
+        op.folder = path_of(node->parent);
+        queue(std::move(op));
+        return true;
+    }
+    if (!trash_here(from, node->dir && !node->archive, err)) return false;
     Node* parent = node->parent;
     std::erase_if(parent->kids, [&](const std::unique_ptr<Node>& k) { return k.get() == node; });
     rows_stale_ = true;

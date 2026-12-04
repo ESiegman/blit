@@ -75,6 +75,9 @@ public:
         virtual void go_to(const std::string& path, u32 line, u32 col) = 0;
         virtual bool waves_open() = 0;
         virtual bool go_to_time(const TextPlace& time) = 0;
+        // Cmd+click on a link a program put on its text (OSC 8): its
+        // address, and the folder the terminal is in (ssh://host/... there).
+        virtual void open_link(const std::string& uri, const std::string& dir) = 0;
     };
 
     TermTabs(Host& host, Renderer& gpu);
@@ -93,6 +96,15 @@ public:
         std::string title;         // its name, whatever its program calls itself
         std::string hint;          // shown dimmed on its first line
         bool console = false;      // the Python console's
+        bool integrate = false;    // (a login shell's) started with blit's shell integration (shellint.hpp)
+        std::string shell_dir;     // (and its files written here, for a shell on this machine)
+        // A follow-file tab's: the file (its path there, for one on another
+        // machine), read as it grows by `tail -F` from byte `follow_from`
+        // (0: its last 64 KB, from a line's start), into a terminal kept
+        // for reading.
+        std::string follow;
+        u64 follow_from = 0;
+        std::vector<std::string> env;  // the project's ("NAME=value", projenv.hpp): a shell has them, a command's line exports them first
         std::shared_ptr<const BuildMatchers> matchers;  // (a command's output read for problems with these,)
         const CrashOptions* crash = nullptr;            // (and for crash dumps, decoded so)
         u32 cols = 80, rows = 24;
@@ -117,6 +129,10 @@ public:
     static bool python(const TermView& v);   // the Python console's
     static bool ended(const TermView& v);
     static bool lasting(const TermView& v);  // run by an agent that keeps it running when blit goes
+    static bool follow(const TermView& v);   // a follow-file tab's
+    // (A follow-file tab's) the file, and the byte of it after the last read (from 1; 0 while tail has not said where it started).
+    static const std::string& follow_path(const TermView& v);
+    static u64 follow_next(const TermView& v);
     // Whether it runs something besides its shell, and what, in words (a
     // build's command; the program in the foreground of a shell here).
     static bool busy_with(const TermView& v, std::string* what);
@@ -144,6 +160,9 @@ public:
         int status = 0;      // (how: its exit code; -1 its connection went)
         bool lost = false, unstarted = false;
         std::string missing;  // (a command whose program the shell could not find: which, on which machine)
+        bool follow = false;  // (a follow-file tab's: problems and crashes found, and its end)
+        std::vector<std::pair<std::string, std::string>> notes;  // notifications its programs asked for (OSC 9, 777): title, text
+        bool clipboard = false;  // its program put text on the clipboard (OSC 52): done
     };
     News sync(TermView& v);
     // Its end written on its screen: a command's (status: as the build takes it), or a shell's that did not exit well.
@@ -183,9 +202,19 @@ public:
     static bool lines(TermView& v, TermLines* out);
     static void view_line(TermView& v, u64 line);
 
+    // The commands its shell marked (OSC 133): the view to the prompt before
+    // the one at its top (by -1) or the one after (by 1, back to the screen
+    // after the last); what the command gone to last (else the last that
+    // ended) printed, selected. False (and the reason) when there is
+    // nothing to go to.
+    static bool prompt_step(TermView& v, int by, std::string* why);
+    static bool select_output(TermView& v, std::string* why);
+
     // (The tests.)
     std::string dump(TermView& v);
     static std::string dim_dump(TermView& v);
+    // Its commands as marked: each "prompt ROW", then "> ROW" (its output), "= CODE" (its end), rows from the screen's top (less than 0: in the history); and the links on the screen's text.
+    static std::string marks_dump(TermView& v);
     static bool shows(TermView& v, const std::string& text);      // the screen has this text
     static bool last_row_is(TermView& v, const std::string& text);  // the last row with anything on it is this, trimmed
     // Where this text first shows, its first letter's middle in the window

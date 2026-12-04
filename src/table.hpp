@@ -28,6 +28,9 @@ struct TableColumn {
     u32 width = 0;  // in cells, from its name and its first rows (capped)
 };
 
+struct TableFilter;
+struct TableStats;
+
 // Where a table's rows come from.
 class TableSource {
 public:
@@ -38,6 +41,17 @@ public:
     virtual void row(u64 r, std::vector<std::string>& out) const = 0;
     virtual std::string cell(u64 r, u32 c) const;
     virtual std::string kind() const { return {}; }  // (the tests': a CSV's separator)
+    // A source whose rows are elsewhere (another machine's, its agent's:
+    // remotetable.hpp) orders, filters, finds and counts them there. Its
+    // rows are then those shown, in their order (rows() how many), and
+    // number(r) the file's row r of them is; total() the file's rows.
+    virtual bool orders_itself() const { return false; }
+    virtual bool reorder(const std::vector<TableFilter>&, i64 /*col*/, bool /*asc*/, i64 /*keep*/, i64* /*kept*/, std::string* why) { return *why = "not here", false; }
+    virtual u64 number(u64 r) const { return r; }
+    virtual u64 total() const { return rows(); }
+    virtual i64 find_there(u64 /*from*/, std::string_view /*needle*/, i64 /*col*/, bool /*forward*/) const { return -1; }
+    virtual TableStats stats_there(u32 col) const;
+    virtual bool fetching() const { return false; }  // rows asked for that have not come yet (the tests wait for them)
 };
 
 // Comma or tab separated values (RFC 4180: quoted fields may hold the
@@ -115,6 +129,10 @@ void table_sort(const TableSource& src, std::vector<u32>& rows, u32 col, bool as
 i64 table_find(const TableSource& src, const std::vector<u32>& rows, u64 count, u64 from, std::string_view needle, i64 col, bool forward, std::stop_token stop);
 // Column col's figures over `rows` (every row, with `all`).
 TableStats table_stats(const TableSource& src, const std::vector<u32>& rows, bool all, u32 col, std::stop_token stop);
+
+// As kTable sends a column's figures (protocol.hpp), and back.
+std::string table_stats_encode(const TableStats& s);
+bool table_stats_decode(std::string_view bytes, TableStats* out);
 
 bool is_table_path(std::string_view path);  // .csv, .tsv
 bool cell_number(std::string_view s, double* out);  // the whole of it a number (spaces round it allowed)

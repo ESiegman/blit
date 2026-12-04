@@ -17,6 +17,7 @@
 // thread while the window starts. Only a blit
 // with a window of its own keeps sessions, as with `recent`, unless
 // BLIT_RECENT_FILE names a file for scripted runs (the sessions go beside it).
+#include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -28,6 +29,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <set>
@@ -83,6 +85,18 @@ std::string session_file(const std::string& dir, const std::string& folder) {
     std::snprintf(name, sizeof name, "/%016llx", static_cast<unsigned long long>(h));
     return dir + name;
 }
+
+// Its unsaved snapshots' folder (a file each, named in the session's "snap" lines).
+std::string snap_dir(const std::string& dir, const std::string& folder) { return session_file(dir, folder) + ".unsaved"; }
+
+// A file here: its change time (0: not there).
+i64 path_stamp(const std::string& path) {
+    SDL_PathInfo info;
+    return SDL_GetPathInfo(path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
+}
+
+// Its Vim state's (registers, marks, history, jumps: Vim::state_text), beside it.
+std::string vim_state_file(const std::string& dir, const std::string& folder) { return session_file(dir, folder) + ".vim"; }
 
 // A folder as sessions know it: whole, with no slash at its end.
 std::string folder_key(const std::string& path) {
@@ -167,6 +181,16 @@ struct App::Session {
     std::vector<std::string> debug;  // the breakpoints and the expressions watched, a line each
     std::map<std::string, std::string> langs;  // the language chosen for a file (from the status bar), by its path
     std::vector<std::pair<std::string, std::string>> python;  // the Python chosen for a project (or a subproject): its folder, the Python
+    std::vector<std::string> pins;  // the files pinned, in order
+    std::map<std::string, FileUse> uses;  // the files used lately (Go to file's ranking), by path
+    // Unsaved snapshots: the snapshot's file, where the cursor was, the
+    // file's change time then, its path ("": a new file).
+    struct Snap {
+        std::string name, path;
+        u64 line = 0, col = 0;
+        i64 stamp = 0;
+    };
+    std::vector<Snap> snaps;
     std::unique_ptr<Node> root;
 
     // Reads one; false if it is not a session of this folder.
@@ -189,6 +213,15 @@ struct App::Session {
             if (f[0] == "break" || f[0] == "breakoff" || f[0] == "function" || f[0] == "watch" || f[0] == "exception" || f[0] == "console") debug.emplace_back(l);  // (appdebug.cpp reads them)
             if (f[0] == "lang" && f.size() >= 3) langs[std::string(fields(l, 3)[2])] = f[1];  // lang, the language, the path (last: it may have tabs)
             if (f[0] == "python" && f.size() >= 3) python.emplace_back(f[1], fields(l, 3)[2]);  // python, the folder, the Python (a command may have tabs)
+            if (f[0] == "pin" && f.size() >= 2 && pins.size() < 4) pins.emplace_back(fields(l, 2)[1]);  // pin, the path (it may have tabs)
+            if (f[0] == "snap" && f.size() >= 4) {  // snap, its file, the line, the byte in it, the change time, the path (last: it may have tabs; "" for a new file)
+                const std::vector<std::string_view> x = fields(l, 6);
+                if (x.size() == 6 && !x[1].empty() && x[1].find('/') == std::string_view::npos)
+                    snaps.push_back({std::string(x[1]), std::string(x[5]), static_cast<u64>(std::max(0.0, number(x[2]))), static_cast<u64>(std::max(0.0, number(x[3]))),
+                                     std::strtoll(std::string(x[4]).c_str(), nullptr, 10)});  // (nanoseconds: more than a double holds)
+            }
+            if (f[0] == "used" && f.size() == 4 && !f[3].empty())  // used, how many times, when last (seconds since 1970), the path
+                uses[std::string(f[3])] = {static_cast<u32>(std::max(0.0, number(f[1]))), static_cast<i64>(number(f[2]))};
         }
         if (folder != want) return false;
         root = node(lines, i);
@@ -263,6 +296,16 @@ struct App::SessionUi {
     std::string folder;  // the project folder whose session this window holds ("": none)
     std::map<std::string, int> tabs;           // each folder's tab count, as Recent shows it
     std::map<std::string, std::string> wrote;  // what this run last wrote for a folder (newer than its file while that is on its way)
+    std::map<std::string, std::string> vim_wrote;  // and of its Vim state
+    // The unsaved snapshots of this window's folder: each tab's file and the
+    // revision of its text it was written at; the files kept, as last written.
+    struct Kept {
+        std::string name;
+        u64 rev = 0;
+    };
+    std::map<u64, Kept> snaps;
+    std::set<std::string> snap_files;
+    u64 snap_seq = 0;
     // Files from another machine still on their way: the view to give each when it is here.
     std::map<u64, std::pair<double, double>> views;
     std::string dropped_why;  // what was last said of one that could not be read (said once)
@@ -277,7 +320,12 @@ struct App::SessionUi {
     // written before it ends (blit quitting waits for that).
     std::mutex mu;
     std::condition_variable_any cv;
-    std::deque<std::pair<std::string, std::string>> jobs;  // (mu) file, text
+    // (mu) a file and its text, or something else to do in turn (`run`).
+    struct Job {
+        std::string file, text;
+        std::function<void()> run;
+    };
+    std::deque<Job> jobs;
     std::jthread writer;  // (last: stopped and joined first)
 
     // wake: the start screen is drawn again when they are in (user event
@@ -308,13 +356,23 @@ struct App::SessionUi {
     void write(std::string file, std::string text) {
         {
             std::lock_guard lock(mu);
-            std::erase_if(jobs, [&](const auto& j) { return j.first == file; });  // (only the newest of a folder's matters)
-            jobs.emplace_back(std::move(file), std::move(text));
+            std::erase_if(jobs, [&](const Job& j) { return !j.run && j.file == file; });  // (only the newest of a folder's matters)
+            jobs.push_back({std::move(file), std::move(text), nullptr});
         }
+        start();
+    }
+    void run(std::function<void()> f) {
+        {
+            std::lock_guard lock(mu);
+            jobs.push_back({{}, {}, std::move(f)});
+        }
+        start();
+    }
+    void start() {
         if (!writer.joinable())
             writer = std::jthread([this](std::stop_token stop) {
                 for (;;) {
-                    std::pair<std::string, std::string> job;
+                    Job job;
                     {
                         std::unique_lock lock(mu);
                         cv.wait(lock, stop, [&] { return !jobs.empty(); });
@@ -322,7 +380,8 @@ struct App::SessionUi {
                         job = std::move(jobs.front());
                         jobs.pop_front();
                     }
-                    write_file(job.first, job.second);
+                    if (job.run) job.run();
+                    else write_file(job.file, job.text);
                 }
             });
         cv.notify_one();
@@ -369,12 +428,22 @@ bool App::project_open(const std::string& path) {
     recent_add(dir, true);
     if (same) return false;
     u.folder = dir;
+    pins_.clear();  // (the last folder's: kept in its session)
+    std::erase_if(uses_, [&](const auto& kv) { return !kv.first.starts_with(dir + "/"); });
     if (!cfg_.restore || u.dir.empty()) return false;
+    // Its Vim state (registers, marks, history, jumps), if it has one: before
+    // its files come back, so that their marks are there when they do.
+    if (cfg_.modal) {
+        const auto vim_wrote = u.vim_wrote.find(dir);
+        const std::string vim = vim_wrote != u.vim_wrote.end() ? vim_wrote->second : read_file(vim_state_file(u.dir, dir));
+        if (!vim.empty()) vim_state_take(vim);
+    }
     const auto wrote = u.wrote.find(dir);
     const std::string text = wrote != u.wrote.end() ? wrote->second : read_file(session_file(u.dir, dir));
     Session st;
     if (text.empty() || !st.parse(text, dir)) return false;
     session_apply(st);
+    snap_restore(st);
     return true;
 }
 
@@ -382,7 +451,7 @@ bool App::project_open(const std::string& path) {
 
 // The window as a session: a line for each split and each of its files,
 // in the order of the tree (a split of two, then its halves).
-std::string App::session_text() {
+std::string App::session_text(const std::string& extra) {
     SessionUi& u = *session_;
     const double ch = font_ ? font_->cell_h() : 1, cw = font_ ? font_->cell_w() : 1;
     size_t count = 0;
@@ -437,25 +506,160 @@ std::string App::session_text() {
     if (const std::string build = build_chosen(); !build.empty() && build.find('\n') == std::string::npos) out += "build\t" + build + "\n";
     out += debug_session_text();
     out += py_session_text(u.folder);
+    // The files pinned, and those of the folder used lately (Go to file's ranking).
+    for (const std::string& pin : pins_)
+        if (pin.find('\n') == std::string::npos) out += "pin\t" + pin + "\n";
+    for (const auto& [path, use] : uses_)
+        if (path.starts_with(u.folder + "/") && path.find('\n') == std::string::npos)
+            out += "used\t" + std::to_string(use.count) + "\t" + std::to_string(use.when) + "\t" + path + "\n";
     // The languages chosen for files, each once (a file may be in two splits).
     std::set<std::string> said;
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs)
             if (kept(*d) && !d->lang.empty() && d->lang.find_first_of("\t\n") == std::string::npos && said.insert(full_path(d->ed.path)).second)
                 out += "lang\t" + d->lang + "\t" + full_path(d->ed.path) + "\n";
-    return out + splits;
+    return out + extra + splits;
 }
 
 // The project folder's session, as things are now; written on the
 // writer's thread (on quit, blit waits for it before it goes).
-void App::session_save() {
+void App::session_save(SaveWhy why) {
     SessionUi& u = *session_;
     if (u.folder.empty() || u.dir.empty() || !cfg_.restore) return;
-    std::string text = session_text();
+    // The unsaved snapshots: each tab with changes not saved (a new file's
+    // too, one here or nowhere yet, not too big to keep), its text written
+    // again only when it has changed since. When the folder changes, its
+    // tabs go with the window to the next one, and none is kept here.
+    std::map<std::string, std::string> texts;  // (the snapshots to write: their files' texts)
+    std::set<std::string> keep;
+    std::string lines;
+    std::map<u64, SessionUi::Kept> snaps;
+    if (why != kSaveAway && !(why == kSaveQuit && quit_discard_))
+        for (Doc* d : open_docs()) {
+            if (!d->ed.modified() || d->term || d->prof || d->image || d->pdf || d->table || d->wave || d->nb || d->md || d->loading || !d->title.empty()) continue;
+            if (is_remote(d->ed.path) || d->ed.buf.size() > (64u << 20) || d->ed.path.find('\n') != std::string::npos) continue;
+            SessionUi::Kept k;
+            if (const auto was = u.snaps.find(d->id); was != u.snaps.end()) k = was->second;
+            else k.name = std::to_string(::getpid()) + "-" + std::to_string(++u.snap_seq), k.rev = ~0ull;
+            if (k.rev != d->ed.revision()) texts[k.name] = d->ed.buf.text(0, d->ed.buf.size()), k.rev = d->ed.revision();
+            keep.insert(k.name);
+            const u64 cur = std::min(d->ed.cursor(), d->ed.buf.size()), line = d->ed.buf.line_of(cur);
+            const std::string path = d->ed.path.empty() ? std::string() : full_path(d->ed.path);
+            lines += "snap\t" + k.name + "\t" + std::to_string(line) + "\t" + std::to_string(cur - d->ed.buf.line_start(line)) + "\t" +
+                     std::to_string(path.empty() ? 0 : path_stamp(path)) + "\t" + path + "\n";
+            snaps[d->id] = std::move(k);
+        }
+    std::string text = session_text(lines);
+    std::string vim = cfg_.modal ? vim_state_text() : std::string();  // (with Vim off, the state a run with it kept is left as it is)
+    const bool same = u.wrote.contains(u.folder) && u.wrote[u.folder] == text && texts.empty() && keep == u.snap_files &&
+                      (!cfg_.modal || (u.vim_wrote.contains(u.folder) && u.vim_wrote[u.folder] == vim));
+    u.snaps = why == kSaveAway ? std::map<u64, SessionUi::Kept>{} : std::move(snaps);
+    if (why == kSaveTimer && same) return;  // (nothing new since)
+    // The snapshots first, the session that names them after (on the writer, in turn).
+    if (!texts.empty() || keep != u.snap_files)
+        u.run([folder = snap_dir(u.dir, u.folder), texts = std::move(texts), keep] {
+            for (const auto& [name, t] : texts) write_file(folder + "/" + name, t);
+            if (DIR* dir = ::opendir(folder.c_str())) {  // (those no tab has now, and any a write left half done)
+                std::vector<std::string> gone;
+                while (const dirent* e = ::readdir(dir))
+                    if (e->d_name[0] != '.' && !keep.contains(e->d_name)) gone.push_back(e->d_name);
+                ::closedir(dir);
+                for (const std::string& name : gone) std::remove((folder + "/" + name).c_str());
+                if (keep.empty()) ::rmdir(folder.c_str());
+            }
+        });
+    u.snap_files = std::move(keep);
+    if (why == kSaveAway) u.snap_files.clear();
     u.tabs[u.folder] = header_tabs(text, u.folder);
     u.wrote[u.folder] = text;
     ++session_gen_;
     u.write(session_file(u.dir, u.folder), std::move(text));
+    if (cfg_.modal) {
+        u.vim_wrote[u.folder] = vim;
+        u.write(vim_state_file(u.dir, u.folder), std::move(vim));
+    }
+}
+
+// ---------------------------------------------------------------- unsaved snapshots
+
+namespace {
+
+// How long after a change the snapshots are written: 5 s, or BLIT_SNAPSHOT_MS (the tests').
+u64 snap_every_ns() {
+    static const u64 every = [] {
+        const char* e = std::getenv("BLIT_SNAPSHOT_MS");
+        return (e && *e ? static_cast<u64>(std::max(10, std::atoi(e))) : 5000ull) * 1'000'000ull;
+    }();
+    return every;
+}
+
+}  // namespace
+
+void App::snap_note() {
+    if (!snap_due_ns_ && !session_->folder.empty() && !session_->dir.empty() && cfg_.restore) snap_due_ns_ = now_ns() + snap_every_ns();
+}
+
+int App::snap_wait_ms() const {
+    if (!snap_due_ns_) return -1;
+    const u64 now = now_ns();
+    return snap_due_ns_ <= now ? 0 : static_cast<int>((snap_due_ns_ - now) / 1'000'000 + 1);
+}
+
+void App::snap_tick() {
+    if (!snap_due_ns_ || now_ns() < snap_due_ns_) return;
+    snap_due_ns_ = 0;
+    session_save(kSaveTimer);
+}
+
+// The folder's snapshots, after its tabs have come back: a file's text put
+// back in its tab (one edit: undo goes back to what is on disk), unless the
+// file has changed since, when the text goes in a new tab and that is said;
+// a new file's in a new tab.
+void App::snap_restore(const Session& st) {
+    SessionUi& u = *session_;
+    if (st.snaps.empty()) return;
+    const std::string folder = snap_dir(u.dir, u.folder);
+    for (const Session::Snap& s : st.snaps) {
+        const std::string file = folder + "/" + s.name;
+        if (path_stamp(file) == 0) continue;
+        const std::string text = read_file(file);
+        Doc* d = nullptr;
+        bool kept = false;
+        if (!s.path.empty() && path_stamp(s.path) == s.stamp && s.stamp != 0) {
+            Pane* where = nullptr;
+            size_t index = 0;
+            if (find_open(s.path, &where, &index)) {
+                focus_pane(where);
+                tab_show(index);
+            } else {
+                open_path(s.path.c_str());
+            }
+            if (pane_->doc && pane_->doc->ed.path == s.path && !pane_->doc->loading) d = pane_->doc;
+        }
+        if (d) {
+            Editor& ed = d->ed;
+            ed.begin_group();
+            ed.replace(0, ed.buf.size(), text);
+            ed.end_group();
+            kept = true;
+        } else {
+            tab_new();
+            d = pane_->doc;
+            d->ed.insert(text);
+            if (!s.path.empty()) {
+                const size_t slash = s.path.find_last_of('/');
+                notify(s.path.substr(slash == std::string::npos ? 0 : slash + 1) + " changed on disk after blit kept its unsaved changes: they are in a new tab", 1);
+            }
+        }
+        Editor& ed = d->ed;
+        const u64 last = ed.buf.line_count() ? ed.buf.line_count() - 1 : 0, line = std::min(s.line, last), start = ed.buf.line_start(line);
+        ed.move_to(std::min(start + s.col, ed.line_end(line)), false);
+        if (kept || s.path.empty()) u.snaps[d->id] = {s.name, ed.revision()};  // (the same file kept, until it changes)
+    }
+    u.snap_files.clear();  // (those on disk now: the next snapshot keeps those it still wants, and the rest go)
+    for (const Session::Snap& s : st.snaps) u.snap_files.insert(s.name);
+    scroll_to_cursor(true);
+    dirty_ = true;
 }
 
 std::string App::session_dump() {
@@ -653,6 +857,8 @@ void App::session_apply(Session& st) {
     if (!st.build.empty()) build_choose(st.build);
     debug_session_take(st.debug);
     py_session_take(st.python);
+    pins_ = std::move(st.pins);
+    for (auto& [path, use] : st.uses) uses_.try_emplace(path, use);  // (what this window has counted since is newer)
     u.tabs[st.folder] = static_cast<int>(files);
     ++session_gen_;
     place_panes(px_w_, px_h_);
@@ -691,6 +897,9 @@ void App::worktree_open(const std::string& path, const std::string& from) {
             if (const std::string rest = in_old(f.path); !rest.empty()) f.path = dir + rest;
     };
     move(move, st.root.get());
+    for (std::string& pin : st.pins)
+        if (const std::string rest = in_old(pin); !rest.empty()) pin = dir + rest;
+    st.uses.clear();  // (the other tree's)
     st.folder = dir;
     st.panel = false;  // (the side panel as it is, and the Build tab's task is the other tree's)
     st.build.clear();

@@ -311,7 +311,7 @@ int App::run_drive() {
     // A script that quit writes the session, as loop() ending does; ended
     // by the driver, nothing is written, as a --script --shot run ended
     // (App::run_shot): the next blit of the test does not take this one's tabs.
-    if (!running_ && !told_quit) session_save();
+    if (!running_ && !told_quit) session_save(kSaveQuit);
     ::close(answers);
     return 0;
 }

@@ -95,6 +95,8 @@ GitStatus parse_status(std::string_view z) {
             e.index = e.work = '?';
             e.path = rec.substr(2);
             st.entries.push_back(std::move(e));
+        } else if (rec[0] == '!' && st.ignored.size() < 5000) {  // (--ignored: what is left out; a folder all of it is, once)
+            st.ignored.emplace_back(rec.substr(2));
         }
     }
     return st;
@@ -338,8 +340,9 @@ std::vector<GitGraphRow> graph_lanes(std::span<const GitCommit> log, u32 most_la
 bool parse_blame(std::string_view text, GitBlame* out) {
     out->commits.clear();
     out->lines.clear();
+    out->orig.clear();
     std::unordered_map<std::string, u32> seen;
-    u32 current = 0;
+    u32 current = 0, orig = 0;
     bool have = false;
     while (!text.empty()) {
         const size_t nl = text.find('\n');
@@ -348,6 +351,7 @@ bool parse_blame(std::string_view text, GitBlame* out) {
         if (line.starts_with("\t")) {  // the line itself: it belongs to the commit just named
             if (!have) return false;
             out->lines.push_back(current);
+            out->orig.push_back(orig);
             have = false;
         } else if (!have && is_hex40(line)) {
             const std::string hash(line.substr(0, 40));
@@ -358,11 +362,18 @@ bool parse_blame(std::string_view text, GitBlame* out) {
             }
             current = it->second;
             have = true;
+            // ("HASH ORIG FINAL [COUNT]": the line's number in that commit's version)
+            orig = static_cast<u32>(std::strtoul(std::string(line.substr(std::min<size_t>(41, line.size()))).c_str(), nullptr, 10));
         } else if (have) {
             GitBlame::Commit& c = out->commits[current];
             if (line.starts_with("author ")) c.author = line.substr(7);
             else if (line.starts_with("author-time ")) c.time = std::strtoll(std::string(line.substr(12)).c_str(), nullptr, 10);
             else if (line.starts_with("summary ")) c.summary = line.substr(8);
+            else if (line.starts_with("filename ")) c.path = line.substr(9);
+            else if (line.starts_with("previous ") && line.size() > 50) {
+                c.previous = line.substr(9, 40);
+                c.previous_path = line.substr(50);
+            }
         }
     }
     // Lines not committed yet are blamed on a commit of all zeros.
@@ -373,6 +384,35 @@ bool parse_blame(std::string_view text, GitBlame* out) {
             c.summary.clear();
         }
     return !out->lines.empty();
+}
+
+std::string github_repo(std::string_view url) {
+    size_t at = url.find("github.com");
+    if (at == std::string_view::npos) return {};
+    std::string_view rest = url.substr(at + 10);
+    if (rest.empty() || (rest[0] != '/' && rest[0] != ':')) return {};
+    rest.remove_prefix(1);
+    while (rest.ends_with('/')) rest.remove_suffix(1);
+    if (rest.ends_with(".git")) rest.remove_suffix(4);
+    const size_t slash = rest.find('/');
+    if (slash == std::string_view::npos || slash == 0 || slash + 1 >= rest.size() || rest.find('/', slash + 1) != std::string_view::npos) return {};
+    return std::string(rest);
+}
+
+std::string message_without_comments(std::string_view text) {
+    std::string out;
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        std::string_view line = text.substr(at, nl - at);
+        at = nl + 1;
+        if (line.starts_with('#')) continue;
+        if (line.ends_with('\r')) line.remove_suffix(1);
+        out += line;
+        out += '\n';
+    }
+    while (!out.empty() && (out.back() == '\n' || out.back() == ' ' || out.back() == '\t')) out.pop_back();
+    return out;
 }
 
 std::string relative_age(i64 then, i64 now) {
@@ -430,6 +470,43 @@ std::vector<u64> line_hashes(std::span<const Piece> pieces) {
     return out;
 }
 
+std::vector<LineEdit> changed_line_edits(std::string_view base, std::string_view now, std::string_view formatted) {
+    // Where each line starts (and, last, where the text ends).
+    auto starts = [](std::string_view t) {
+        std::vector<u64> at = {0};
+        for (size_t i = 0; i < t.size(); ++i)
+            if (t[i] == '\n' && i + 1 < t.size()) at.push_back(i + 1);
+        if (t.empty()) at.clear();
+        at.push_back(t.size());
+        return at;
+    };
+    const std::vector<u64> nh = line_hashes(now), fh = line_hashes(formatted);
+    const std::vector<u64> ns = starts(now), fs = starts(formatted);
+    // The lines of `now` changed since `base` (a run taken away: the lines either side of where it was).
+    std::vector<std::pair<u32, u32>> changed;
+    for (const GitHunk& h : diff_lines(line_hashes(base), nh))
+        changed.emplace_back(h.count ? h.line : (h.line ? h.line - 1 : 0), h.line + std::max<u32>(h.count, 1));
+    auto touches = [&](u32 a, u32 b) { return std::ranges::any_of(changed, [&](const std::pair<u32, u32>& c) { return a < c.second && c.first < b; }); };
+    // Lines [o0, o1) of `now` given lines [f0, f1) of the formatted text.
+    std::vector<LineEdit> out;
+    auto edit = [&](u32 o0, u32 o1, u32 f0, u32 f1) {
+        const u32 nl = static_cast<u32>(ns.size() - 1), fl = static_cast<u32>(fs.size() - 1);
+        o0 = std::min(o0, nl), o1 = std::min(o1, nl), f0 = std::min(f0, fl), f1 = std::min(f1, fl);
+        out.push_back({ns[o0], ns[o1], std::string(formatted.substr(fs[f0], fs[f1] - fs[f0]))});
+    };
+    for (const GitHunk& f : diff_lines(nh, fh)) {
+        if (f.removed == f.count) {  // (a line for a line, as reindenting makes: each its own, taken where it was changed)
+            for (u32 k = 0; k < f.count; ++k)
+                if (touches(f.old_line + k, f.old_line + k + 1)) edit(f.old_line + k, f.old_line + k + 1, f.line + k, f.line + k + 1);
+            continue;
+        }
+        // (Else all of it or none: in `now`'s lines, those it replaces; lines put in, the lines either side.)
+        const u32 a = f.removed ? f.old_line : (f.old_line ? f.old_line - 1 : 0), b = f.old_line + std::max<u32>(f.removed, 1);
+        if (touches(a, b)) edit(f.old_line, f.old_line + f.removed, f.line, f.line + f.count);
+    }
+    return out;
+}
+
 std::vector<GitHunk> diff_lines(std::span<const u64> base, std::span<const u64> now) {
     std::vector<GitHunk> out;
     // What the two have in common at either end is no part of the problem.
@@ -444,6 +521,7 @@ std::vector<GitHunk> diff_lines(std::span<const u64> base, std::span<const u64> 
         if (a0 == a1 && b0 == b1) return;
         const u8 kind = a0 == a1 ? GitHunk::kAdded : b0 == b1 ? GitHunk::kDeleted : GitHunk::kModified;
         out.push_back({static_cast<u32>(pre) + static_cast<u32>(b0), static_cast<u32>(b1 - b0), kind, static_cast<u32>(a1 - a0)});
+        out.back().old_line = static_cast<u32>(pre) + static_cast<u32>(a0);
     };
     if (n == 0 || m == 0) {
         emit(0, n, 0, m);
@@ -965,17 +1043,33 @@ void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out) {
         out->style.push_back(st);
     };
     const u32 w = std::max<u32>(12, cols > 6 ? (cols - 6) / 3 : 0);
-    // A line as the rows of a column w wide (each padded to it but the last column's).
+    // A line as the rows of a column w wide (each padded to it but the last
+    // column's), and where each starts in its side's code.
+    out->codes.assign(3, {});
+    out->runs.clear();
+    struct Row {
+        std::string text;
+        u32 code = 0, at = 0;
+    };
     Cells cells;
-    auto rows_of = [&](const std::string& line, std::vector<std::string>* rows) {
+    auto rows_of = [&](const std::string& line, u32 code, std::vector<Row>* rows) {
         std::string_view l = line;
         if (l.ends_with('\n')) l.remove_suffix(1);
         cells.set(l, tab_width);
-        std::string row;
+        std::string& side = out->codes[code].text;
+        const u32 base = static_cast<u32>(side.size());
+        side += cells.text;
+        side += '\n';
+        Row row{{}, code, base};
         u32 used = 0;
         for (const Cells::Ch& ch : cells.ch) {
-            if (used + ch.w > w) rows->push_back(std::move(row)), row.clear(), used = 0;
-            row.append(cells.text, ch.b0, ch.b1 - ch.b0);
+            if (used + ch.w > w) {
+                const u32 next = row.at + static_cast<u32>(row.text.size());
+                rows->push_back(std::move(row));
+                row = Row{{}, code, next};
+                used = 0;
+            }
+            row.text.append(cells.text, ch.b0, ch.b1 - ch.b0);
             used += ch.w;
         }
         rows->push_back(std::move(row));
@@ -990,8 +1084,9 @@ void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out) {
         }
         return n;
     };
-    auto cell = [&](const std::string& r, u8 st, bool pad) {
+    auto cell = [&](const std::string& r, u8 st, bool pad, const Row* from = nullptr) {
         mark(st);
+        if (from && !r.empty()) out->runs.push_back({static_cast<u32>(s.size()), static_cast<u32>(r.size()), from->code, from->at});
         s += r;
         if (pad) {
             mark(0);
@@ -1006,10 +1101,10 @@ void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out) {
     using C = GitMerge::Chunk;
     for (u32 k = 0; k < m.chunks.size(); ++k) {
         const C& c = m.chunks[k];
-        std::vector<std::string> left, mid, right;
-        for (u32 i = c.t0; i < c.t1; ++i) rows_of(m.theirs[i], &left);
-        for (const std::string& l : m.lines_of(c)) rows_of(l, &mid);
-        for (u32 i = c.y0; i < c.y1; ++i) rows_of(m.yours[i], &right);
+        std::vector<Row> left, mid, right;
+        for (u32 i = c.t0; i < c.t1; ++i) rows_of(m.theirs[i], 0, &left);
+        for (const std::string& l : m.lines_of(c)) rows_of(l, 1, &mid);
+        for (u32 i = c.y0; i < c.y1; ++i) rows_of(m.yours[i], 2, &right);
         u8 sl = 0, sm = 0, sr = 0;
         switch (c.kind) {
             case C::kSame: break;
@@ -1028,11 +1123,11 @@ void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out) {
         const size_t n = std::max({left.size(), mid.size(), right.size(), size_t{1}});
         static const std::string none;
         for (size_t r = 0; r < n; ++r) {
-            cell(r < left.size() ? left[r] : none, sl, true);
+            cell(r < left.size() ? left[r].text : none, sl, true, r < left.size() ? &left[r] : nullptr);
             mark(4), s += " │ ";
-            cell(r < mid.size() ? mid[r] : none, sm, true);
+            cell(r < mid.size() ? mid[r].text : none, sm, true, r < mid.size() ? &mid[r] : nullptr);
             mark(4), s += " │ ";
-            cell(r < right.size() ? right[r] : none, sr, false);
+            cell(r < right.size() ? right[r].text : none, sr, false, r < right.size() ? &right[r] : nullptr);
             s += '\n';
             out->chunk_of_row.push_back(k);
         }
@@ -1046,7 +1141,35 @@ void diff_view(std::string_view text, const GitDiff& diff, u32 cols, u32 tab_wid
     out->left.clear();
     out->right.clear();
     out->cols = cols;
+    out->codes.clear();
+    out->runs.clear();
     std::string& s = out->text;
+    // Each file's code, as it was and as it is: the file a hunk is of (its
+    // header's "+++ b/..." line, or "--- a/..." for one taken away), and
+    // the two codes of it.
+    u32 file_head = ~0u, old_code = 0, new_code = 0;
+    auto file_of = [&](const GitDiff::Hunk& hk) {
+        if (hk.head0 == file_head) return;
+        file_head = hk.head0;
+        std::string path;
+        for (u32 i = hk.head0; i < hk.head1; ++i) {
+            std::string_view l = line_of(text, diff, i);
+            if (l.ends_with('\r')) l.remove_suffix(1);
+            if (l.starts_with("+++ ") && l != "+++ /dev/null") path = l.substr(l.starts_with("+++ b/") ? 6 : 4);
+            else if (l.starts_with("--- ") && path.empty() && l != "--- /dev/null") path = l.substr(l.starts_with("--- a/") ? 6 : 4);
+        }
+        old_code = static_cast<u32>(out->codes.size());
+        new_code = old_code + 1;
+        out->codes.push_back({path, {}});
+        out->codes.push_back({path, {}});
+    };
+    // Bytes of the tab's text from `out_at` on, which are `piece`, as the next of a code's.
+    auto code_run = [&](u32 code, u32 out_at, std::string_view piece, bool line_end) {
+        std::string& t = out->codes[code].text;
+        if (!piece.empty()) out->runs.push_back({out_at, static_cast<u32>(piece.size()), code, static_cast<u32>(t.size())});
+        t += piece;
+        if (line_end) t += '\n';
+    };
     auto mark = [&](u8 st) {
         const u32 at = static_cast<u32>(s.size());
         if (!out->style.empty() && out->style.back() == st) return;
@@ -1066,8 +1189,16 @@ void diff_view(std::string_view text, const GitDiff& diff, u32 cols, u32 tab_wid
             while (h < diff.hunks.size() && diff.hunks[h].last <= i) ++h;
             const bool in = h < diff.hunks.size() && diff.hunks[h].first < i;
             const u32 at = static_cast<u32>(diff.line_off[i]);
-            const u8 st = diff_style(line_of(text, diff, i), in);
+            const std::string_view l = line_of(text, diff, i);
+            const u8 st = diff_style(l, in);
             if (out->style.empty() || out->style.back() != st) out->off.push_back(at), out->style.push_back(st);
+            if (in && !l.empty() && (l[0] == ' ' || l[0] == '+' || l[0] == '-')) {  // (a line of code: as it was, as it is, or both)
+                file_of(diff.hunks[h]);
+                std::string_view body = l.substr(1);
+                if (body.ends_with('\r')) body.remove_suffix(1);
+                if (l[0] != '+') code_run(old_code, at + 1, body, true);
+                if (l[0] != '-') code_run(new_code, at + 1, body, true);
+            }
         }
         return;
     }
@@ -1100,27 +1231,38 @@ void diff_view(std::string_view text, const GitDiff& diff, u32 cols, u32 tab_wid
         const bool has_a = ai != ~0u, has_b = bi != ~0u;
         size_t ka = 0, kb = 0;  // the next character of each
         bool first = true;
+        // (Each side's line, the next in its code; where it starts there.)
+        const u32 a_at = has_a ? static_cast<u32>(out->codes[old_code].text.size()) : 0, b_at = has_b ? static_cast<u32>(out->codes[new_code].text.size()) : 0;
+        if (has_a) out->codes[old_code].text.append(a.text).push_back('\n');
+        if (has_b) out->codes[new_code].text.append(b.text).push_back('\n');
+        auto run = [&](u32 code, u32 base, u32 from, u32 out_at) {
+            if (s.size() > out_at) out->runs.push_back({out_at, static_cast<u32>(s.size() - out_at), code, base + from});
+        };
         while (first || ka < a.ch.size() || kb < b.ch.size()) {
             number(ak, has_a && first);
             u32 used = 0;
+            u32 out_at = static_cast<u32>(s.size()), from = ka < a.ch.size() ? a.ch[ka].b0 : 0;
             if (has_a)
                 for (; ka < a.ch.size() && used + a.ch[ka].w <= w; ++ka) {
                     mark(a.ch[ka].changed ? sa : same_a);
                     s.append(std::string_view(a.text).substr(a.ch[ka].b0, a.ch[ka].b1 - a.ch[ka].b0));
                     used += a.ch[ka].w;
                 }
+            if (has_a) run(old_code, a_at, from, out_at);
             mark(0);
             s.append(w - used + 1, ' ');
             mark(4);
             s.append("\xE2\x94\x82 ");  // a line down between the two
             number(bk, has_b && first);
             used = 0;
+            out_at = static_cast<u32>(s.size()), from = kb < b.ch.size() ? b.ch[kb].b0 : 0;
             if (has_b)
                 for (; kb < b.ch.size() && used + b.ch[kb].w <= w; ++kb) {
                     mark(b.ch[kb].changed ? sb : same_b);
                     s.append(std::string_view(b.text).substr(b.ch[kb].b0, b.ch[kb].b1 - b.ch[kb].b0));
                     used += b.ch[kb].w;
                 }
+            if (has_b) run(new_code, b_at, from, out_at);
             mark(0);
             s.push_back('\n');
             out->left.push_back(ai);
@@ -1139,6 +1281,7 @@ void diff_view(std::string_view text, const GitDiff& diff, u32 cols, u32 tab_wid
             continue;
         }
         const GitDiff::Hunk& hk = diff.hunks[h++];
+        file_of(hk);
         full(i, 3);
         u32 ok = hk.old_start, nk = hk.new_start;
         std::vector<u32> minus, plus;
@@ -1415,6 +1558,23 @@ Ran run_git(Child& child, const std::string& program, const std::string& root, c
 const char* const kLogMost = "100";
 const char* const kLogFormat = "--format=%h%x1f%an%x1f%ar%x1f%s%x1f%H%x1f%P%x1f%D%x1f%ct";
 
+// A small file's text (here, or on the machine the repository is on).
+bool read_small(const std::string& path, std::string* out) {
+    out->clear();
+    if (is_remote(path)) {
+        std::string there;
+        const std::shared_ptr<Remote> r = remote_for(path, &there, kRemoteWaitMs);
+        return r && r->read(there, 1u << 20, out) == 0;
+    }
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    char buf[8192];
+    size_t n;
+    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0 && out->size() < (1u << 20)) out->append(buf, n);
+    std::fclose(f);
+    return true;
+}
+
 bool exists(const std::string& path) {
     if (is_remote(path)) {
         std::string there;
@@ -1482,12 +1642,18 @@ struct Git::Worker {
     std::atomic<bool> child_is_action{false};
 
     // The worker's own.
-    std::string program, root, gitdir, head;
+    std::string program, root, gitdir, head, head_message;
+    std::string origin;  // where origin is (its URL), read as the repository is found
     std::string missing;  // (git is not installed where the folder is: said)
-    // The committed text of files compared so far, as line hashes; a null
-    // entry is a file with no committed version. And the same of what is
-    // staged of them (read again whenever the status is).
-    std::unordered_map<std::string, std::shared_ptr<std::vector<u64>>> bases, staged;
+    // The committed text of files compared so far, as line hashes (and the
+    // text itself); a null entry is a file with no committed version. And
+    // the same of what is staged of them (read again whenever the status is).
+    struct Base {
+        std::vector<u64> hashes;
+        std::shared_ptr<const std::string> text;
+    };
+    std::unordered_map<std::string, std::shared_ptr<Base>> bases;
+    std::unordered_map<std::string, std::shared_ptr<std::vector<u64>>> staged;
 
 #if !defined(_WIN32)
     Ran git(const std::vector<std::string>& args, std::string_view input = {}, bool action = false) {
@@ -1541,6 +1707,8 @@ struct Git::Worker {
     void find_repository(const std::string& where) {
         root.clear();
         gitdir.clear();
+        head.clear();
+        origin.clear();
         bases.clear();
         staged.clear();
         std::string host, there;
@@ -1559,6 +1727,7 @@ struct Git::Worker {
         root = r.out.substr(0, nl);
         gitdir = trimmed(r.out.substr(nl + 1));
         if (remote) root = remote_path(host, root), gitdir = remote_path(host, gitdir);
+        origin = trimmed(git({"config", "--get", "remote.origin.url"}).out);
     }
 
     void read_status(Result& res) {
@@ -1577,6 +1746,9 @@ struct Git::Worker {
             of = log_ref;
             find = log_text;
         }
+        // (A bisect under way: History is the bad commit's, where every
+        // commit it is between is, and the one checked out.)
+        const bool bisecting = exists(gitdir + "/BISECT_START");
         Child refs_child, log_child, stash_child;
         Ran refs, log, stashes;
         std::jthread refs_thread([&] {
@@ -1604,6 +1776,7 @@ struct Git::Worker {
             }
             std::vector<std::string> args = {"log", "-n", kLogMost, kLogFormat};
             if (!of.empty()) args.insert(args.end(), {of, "--"});
+            else if (bisecting) args.insert(args.end(), {"--glob=refs/bisect/ba[d]", "HEAD", "--"});  // ([d]: a pattern, which --glob takes as one name)
             log = run_git(log_child, program, root, args, {});
         });
         std::jthread stash_thread([&] { stashes = run_git(stash_child, program, root, {"stash", "list", "--format=%gd%x1f%cr%x1f%gs"}, {}); });
@@ -1615,7 +1788,7 @@ struct Git::Worker {
             trees = run_git(tree_child, program, root, {"worktree", "list", "--porcelain"}, {});
             if (modules) subs = run_git(sub_child, program, root, {"submodule", "status"}, {});
         });
-        const Ran st = git({"status", "--porcelain=v2", "--branch", "-z"});
+        const Ran st = git({"status", "--porcelain=v2", "--branch", "--ignored", "-z"});
         refs_thread.join();
         log_thread.join();
         stash_thread.join();
@@ -1632,10 +1805,18 @@ struct Git::Worker {
         res.status.picking = exists(gitdir + "/CHERRY_PICK_HEAD");
         // (A rebase that has stopped has no branch checked out.)
         res.status.rebasing = res.status.branch.empty() && (exists(gitdir + "/rebase-merge") || exists(gitdir + "/rebase-apply"));
+        // (The message the commit they will make has: for the message field.)
+        std::string msg;
+        if ((res.status.merging || res.status.picking) && read_small(gitdir + "/MERGE_MSG", &msg)) res.status.merge_msg = message_without_comments(msg);
+        else if (res.status.rebasing && (read_small(gitdir + "/rebase-merge/message", &msg) || read_small(gitdir + "/MERGE_MSG", &msg))) res.status.merge_msg = message_without_comments(msg);
         if (res.status.head != head) {  // another commit is checked out: what files are compared with has changed
             head = res.status.head;
             bases.clear();
+            head_message = res.status.head.empty() ? std::string() : trimmed(git({"log", "-1", "--format=%B"}).out);
         }
+        res.status.head_message = head_message;
+        res.status.origin = origin;
+        if (bisecting) read_bisect(res.status.bisect);
         res.branches = parse_branches(refs.out, &res.tags);
         if (!of.empty() && log.code != 0) {  // (the branch has gone: the one checked out, then)
             {
@@ -1657,6 +1838,32 @@ struct Git::Worker {
             if (here != res.worktrees.end()) std::rotate(res.worktrees.begin(), here, here + 1);
         }
         if (modules && subs.code == 0) res.submodules = parse_submodules(subs.out);
+    }
+
+    // The marks of a bisect under way (refs/bisect/bad, good-HASH,
+    // skip-HASH), and how many commits are left between them.
+    void read_bisect(GitStatus::Bisect& b) {
+        b.on = true;
+        const Ran refs = git({"for-each-ref", "--format=%(objectname) %(refname)", "refs/bisect"});
+        size_t at = 0;
+        while (at < refs.out.size()) {
+            size_t nl = refs.out.find('\n', at);
+            if (nl == std::string::npos) nl = refs.out.size();
+            const std::string_view line = std::string_view(refs.out).substr(at, nl - at);
+            at = nl + 1;
+            const size_t sp = line.find(' ');
+            if (sp == std::string_view::npos) continue;
+            const std::string hash(line.substr(0, sp));
+            const std::string_view ref = line.substr(sp + 1);
+            if (ref == "refs/bisect/bad") b.bad = hash;
+            else if (ref.starts_with("refs/bisect/good-")) b.good.push_back(hash);
+            else if (ref.starts_with("refs/bisect/skip-")) b.skip.push_back(hash);
+        }
+        if (b.bad.empty() || b.good.empty()) return;
+        std::vector<std::string> args = {"rev-list", "--count", b.bad, "--not"};
+        args.insert(args.end(), b.good.begin(), b.good.end());
+        const Ran n = git(args);
+        if (n.code == 0) b.left = static_cast<u32>(std::strtoul(n.out.c_str(), nullptr, 10));
     }
 
     // The text of a file in the index (":path") or a commit ("HEAD:path"),
@@ -1738,7 +1945,13 @@ struct Git::Worker {
                 if (it == bases.end()) {
                     const Ran r = git_for(job.doc, {"show", "HEAD:" + rel});
                     if (let_go()) return;  // (the document went, and its git was stopped: what it gave is not kept)
-                    it = bases.emplace(rel, r.code == 0 ? std::make_shared<std::vector<u64>>(line_hashes(std::string_view(r.out))) : nullptr).first;
+                    std::shared_ptr<Base> b;
+                    if (r.code == 0) {
+                        b = std::make_shared<Base>();
+                        b->hashes = line_hashes(std::string_view(r.out));
+                        b->text = std::make_shared<const std::string>(r.out);
+                    }
+                    it = bases.emplace(rel, std::move(b)).first;
                 }
                 res.ok = true;
                 res.tracked = it->second != nullptr;
@@ -1755,7 +1968,8 @@ struct Git::Worker {
                     if (!reading(job.doc)) return;
                     const std::vector<u64> now = line_hashes(std::span<const Piece>(job.pieces));
                     done_reading();
-                    res.hunks = diff_lines(*it->second, now);
+                    res.hunks = diff_lines(it->second->hashes, now);
+                    res.base = it->second->text;
                     if (in->second) {
                         const std::vector<GitHunk> unstaged = diff_lines(*in->second, now);
                         for (GitHunk& h : res.hunks) {
@@ -1767,12 +1981,16 @@ struct Git::Worker {
                 break;
             }
             case kBlame: {
-                const std::string rel = inside(job.path);
-                if (rel.empty()) break;
-                if (!reading(job.doc)) return;
-                std::string text = joined(job.pieces);
-                done_reading();
-                const Ran r = git_for(job.doc, {"blame", "--porcelain", "--contents", "-", "--", rel}, text);
+                const bool at = !job.args.empty();  // (a commit's version: blame_at)
+                const std::string rel = at ? job.path : inside(job.path);
+                if (rel.empty() || (at && root.empty())) break;
+                std::string text;
+                if (!at) {
+                    if (!reading(job.doc)) return;
+                    text = joined(job.pieces);
+                    done_reading();
+                }
+                const Ran r = at ? git_for(job.doc, {"blame", "--porcelain", job.args[0], "--", rel}) : git_for(job.doc, {"blame", "--porcelain", "--contents", "-", "--", rel}, text);
                 if (let_go()) return;
                 auto blame = std::make_shared<GitBlame>();
                 res.ok = r.code == 0 && parse_blame(r.out, blame.get());
@@ -1975,6 +2193,16 @@ void Git::blame(u64 doc, u64 revision, const std::string& path, std::vector<Piec
     job.revision = revision;
     job.path = path;
     job.pieces = std::move(pieces);
+    w_->push(std::move(job));
+}
+
+void Git::blame_at(u64 doc, u64 revision, const std::string& rev, const std::string& rel) {
+    Worker::Job job;
+    job.kind = kBlame;
+    job.doc = doc;
+    job.revision = revision;
+    job.path = rel;
+    job.args = {rev};
     w_->push(std::move(job));
 }
 

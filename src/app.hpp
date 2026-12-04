@@ -38,6 +38,7 @@
 #include "termtabs.hpp"
 #include "syntax.hpp"
 #include "vim.hpp"
+#include "remotewatch.hpp"
 #include "watch.hpp"
 #include "wrap.hpp"
 
@@ -118,6 +119,8 @@ struct RebaseView;   // an interactive rebase's tab (appgit.cpp)
 struct SettingsView;  // the settings screen's tab (appsettings.cpp)
 struct ImageView;    // an image file's tab (imagetabs.cpp)
 struct InspectRemote;  // a remote kernel's array (inspect.hpp)
+class DocLibrary;      // the document library (doclib.hpp)
+struct PackRef;        // a CMSIS-Pack (packs.hpp)
 struct PdfView;      // a PDF's tab (pdftabs.cpp)
 struct TableView;    // a table's tab (tabletabs.cpp)
 struct WaveView;     // a dump's waves' tab (wavetabs.cpp)
@@ -143,7 +146,14 @@ class Value;
 // A dev container, as its devcontainer.json says it is made (appcontainer.cpp).
 struct ContainerPlan {
     std::string root, name, image, dockerfile, context, workspace, mount;
-    std::vector<std::string> run_args, env, post;
+    std::string host, there;  // the folder's machine ("": this one) and its path there
+    std::vector<std::string> run_args, env, mounts;
+    std::string user, remote_user;                // containerUser (docker run -u), remoteUser (docker exec -u)
+    std::vector<std::string> remote_env, ports;   // remoteEnv, forwardPorts
+    bool override_command = true;                 // (false: the image's own command runs)
+    using Commands = std::vector<std::vector<std::string>>;  // (one of devcontainer.json's commands: a string, a list, or an object of either)
+    Commands initialize, on_create, update_content, post_create, post_start, post_attach;
+    std::vector<std::string> ignored;             // keys blit takes no notice of
 };
 
 // What a new init.lua starts as: every setting, commented out (init.example.lua).
@@ -202,12 +212,27 @@ struct Doc {
     // Cmd+Option+B, or the Git tab's Blame).
     Git* git = nullptr;  // set once something has been asked about this document
     std::vector<GitHunk> hunks;
+    std::shared_ptr<const std::string> hunks_base;  // the committed text they were worked out against (what a revert puts back)
     u64 hunks_rev = ~0ull, hunks_asked = ~0ull, hunks_gen = 0;
     std::shared_ptr<GitBlame> blame;
     u64 blame_rev = ~0ull, blame_asked = ~0ull, blame_gen = 0;
     bool blame_on = false;
+    // A blame tab's: the commit whose version of a file it shows, and the
+    // file's name there (its blame is of that version); whether that text
+    // has come. And a line whose commit is to be shown (blame_then_do 1),
+    // or blamed past (2), once the blame being worked out comes.
+    std::string blame_at, blame_rel;
+    bool blame_loaded = false;
+    u64 blame_then = ~0ull;
+    u8 blame_then_do = 0;
     std::shared_ptr<struct GitView> gitview;  // a diff tab's: what it shows, how it was asked for, its hunks
+    // A diff or a merge tab's code coloured as its language is (appgit.cpp):
+    // the syntax styles its marks have from 5 on, by name; and in one column,
+    // each line's bar in the gutter (1 added, 2 taken away).
+    std::vector<std::string> code_styles;
+    std::vector<u8> line_signs;
     std::shared_ptr<RebaseView> rebase;  // an interactive rebase's tab: the commits, and what is done with each (appgit.cpp)
+    std::shared_ptr<struct DirEdit> dired;  // a folder's tab, its entries as text to edit (appdired.cpp)
     std::shared_ptr<MergeView> merge;  // a merge tab's: a conflicted file's three versions, and what is taken of each (appgit.cpp)
     u64 seen_rev = ~0ull, changed_ns = 0;  // when its text was last seen to have changed
     u64 hist_rev = ~0ull, hist_ns = 0;     // the text last kept in its local history, and when (apphistory.cpp; 0: not yet this session)
@@ -232,6 +257,8 @@ struct Doc {
     std::shared_ptr<struct DocsTab> docs;  // the Docs tab's: its pages (appdocs.cpp)
     std::shared_ptr<struct CiTab> ci;      // a CI run's tab: its jobs, by line (appci.cpp)
     std::shared_ptr<struct PrTab> prtab;   // a pull request's tab: what each line is (apppr.cpp)
+    std::shared_ptr<struct ResultsTab> results;  // a results tab's: its hits, and what each line is (appresults.cpp)
+    i64 issue = 0;  // an issue's tab: its number (appissues.cpp)
     std::shared_ptr<AsmTab> asmv;    // a file's assembly's tab (appasm.cpp)
     std::shared_ptr<NotebookTab> nb;  // a notebook's: what it was, its outputs (appnotebook.cpp)
     std::shared_ptr<SettingsView> settings;  // the settings screen's: its settings, a line each (appsettings.cpp)
@@ -333,6 +360,21 @@ struct SplitNode {
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // where it was last placed
 };
 
+// A hit a results tab shows (appresults.cpp), and what a search's hits are
+// replaced with.
+struct ResultHit {
+    std::string path;                // in full (here or on another machine)
+    u32 line = 0, col = 0, len = 0;  // from 0; len: the match's bytes (0: not known)
+    std::string text;                // the line as it was found ("": read from the file)
+    std::string label;               // said under it (a problem's message, a caller's name)
+    u8 severity = 0;                 // a problem's: 1 an error, 2 a warning
+};
+struct ResultReplace {
+    Vim::Pattern pattern;
+    std::string with;
+    bool rules = false;
+};
+
 class App {
 public:
     App();
@@ -389,7 +431,13 @@ private:
     std::string snippet_dump();
     u32 vim_feed(const VimKey& v);
     void edit_key(const SDL_KeyboardEvent& k, i64 page);
-    void caret_add_match(bool every);
+    void caret_add_match(bool every, bool skip = false);
+    void caret_pop();               // the caret added last taken back (Cmd+U)
+    void carets_per_line();         // a caret at the end of each line selected
+    void carets_by_pattern(bool split);  // the matches of a pattern in what is selected, each selected (split: what is between them)
+    void carets_align();            // blanks before the carets until they are in one column
+    std::vector<Editor::Caret> caret_history_;  // (each primary before Cmd+D added the next: Cmd+U goes back)
+    std::string caret_word_;        // (the word Cmd+D took from the cursor: what it looks for, as a whole word)
     void caret_add_line(int dir);
     void carets_to_visual();
     void carets_from_visual();
@@ -766,8 +814,10 @@ private:
     std::string find_edge_dump();  // (tests: the box's lower edge against the start screen's rows)
     std::string find_heading() const;  // (the tests: what the box says it lists, "References (4)")
     std::string find_inks_dump();  // (tests) the inks of the rows' secondary text
+    std::string find_preview_dump();  // (tests) the preview: where, its file and first lines, whether coloured
     void find_settle(bool listing = false, u64 limit_ms = 10'000);
     void find_save_for(u64 doc);  // the document the name being asked for is for
+    void find_copy_for(const std::string& from, bool here);  // (or the file a copy of it is for)
     // The box as a picker for a script (input: a line to type, no list).
     void find_pick(std::vector<std::string> items, const std::string& prompt, bool input, const std::string& typed);
     void find_drop_script();  // a script's picker that is open shuts
@@ -863,14 +913,34 @@ private:
     std::string git_root() const;
     std::string git_folder() const;
     void pr_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done);
+    bool gh_there(std::vector<std::string>& args, std::string* cwd);  // (a repository on another machine: gh -R, run here)
+    std::string git_origin() const;  // the URL of the repository's origin ("": none)
     // CI runs (appci.cpp): listed, a run's jobs, a job's log read as a build's output.
     void ci_runs();
     void ci_run(i64 run, const std::string& title);
     bool ci_key(const SDL_KeyboardEvent& k);
     void ci_log(i64 run, i64 job, const std::string& title);
     void ci_rerun(bool cancel);
+    void ci_artefact(i64 run, const std::string& title, const std::string& name, u64 size, bool expired);  // (appci.cpp: Enter on one)
+    void ci_artefact_read(i64 run, const std::string& title, const std::string& name, const std::string& dir);
     std::map<i64, u64> ci_tabs_;            // (each run's tab, by its id)
     std::map<std::string, u64> ci_logs_;    // (each job's log's tab, by its title)
+    // Results tabs (appresults.cpp): Search in files' hits, references, a
+    // call hierarchy or the problems, as a tab of the lines they are on, a
+    // line of the file on each side; ] and [ go through them, Enter goes to
+    // one, dd drops one; a search's replace takes those left; and edited in
+    // place, the lines are written back when it is saved.
+    void results_open(int kind);  // 0 Search in files' hits, 1 the references, 2 the call hierarchy, 3 the problems
+    void results_show(const std::string& title, std::vector<ResultHit> hits, const ResultReplace* replace);
+    bool results_key(const SDL_KeyboardEvent& k);
+    void results_replace();       // a search's replace, in the hits left
+    void results_edit();          // edited in place, or read only again
+    bool results_save(Doc& d);    // its changed lines written to their files
+    bool find_results(std::vector<ResultHit>* out, std::string* what, ResultReplace* replace);  // (appfind.cpp) Search in files' hits on show, else the last
+    bool lsp_results(int kind, std::vector<ResultHit>* out, std::string* what);  // (applsp.cpp) the references, or the hierarchy on show
+    std::map<std::string, u64> results_tabs_;  // (each results tab, by its title)
+    void results_fill(Doc& d, i64 near_row);  // its text made again from the hits left, the cursor on the hit nearest that row
+    bool results_lines(const std::string& path, std::vector<std::string>* lines);  // a file's lines: its tab's, else as on disk
     void pr_list();
     void pr_menu(i64 n);
     void pr_checkout(i64 n);
@@ -888,6 +958,14 @@ private:
     void pr_pending_submit();
     void pr_create();
     std::map<i64, u64> pr_tabs_;  // (each pull request's tab, by its number)
+    // Issues, through gh (appissues.cpp): listed, an issue's tab, commented
+    // on, closed, opened again, a new one.
+    void issue_list();
+    void issue_tab(i64 n);
+    i64 issue_here();
+    void issue_tell(const std::string& what);
+    void issue_create();
+    std::map<i64, u64> issue_tabs_;  // (each issue's tab, by its number)
     std::string pr_branch_state(const std::string& root, const std::string& branch);  // (the Git tab's: its pull request's checks)
     struct PrBranch {
         std::string key, state;  // (root and branch, as last asked; what gh said)
@@ -922,7 +1000,13 @@ private:
     int watch_wait_ms() const;
     bool panel_drop(const std::string& path, float x, float y);
     std::string tree_dump();
+    std::string tree_marks_dump();  // (tests) the rows on show with their marks: git's letter, problems, a folder's dot, "~" before what .gitignore leaves out
+    void panel_marks();   // what the tree marks, made again if git, the problems or the folder have changed
+    void panel_reveal();  // the folders down to the file in front opened, as they are read
+    void panel_front(const std::string& full);  // another file has come to the front: shown in the tree
+    void panel_type_ahead(std::string_view text);  // letters typed in the file tree: the next row whose name starts so
     std::unique_ptr<DirWatch> watch_;
+    std::unique_ptr<RemoteWatch> rwatch_;  // (the working folder when it is on another machine: remotewatch.hpp)
     std::string watch_real_;
     u64 watch_due_ns_ = 0, watch_events_ = 0;
     // (Another machine has no watcher: a task, a debug session or a kernel's
@@ -1000,6 +1084,7 @@ private:
     // changes (the project's symbols): `typed` is told each new text, and
     // find_set_items() brings the rows for it.
     void find_live_items(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose);
+    void find_live_rows(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose);
     void find_set_items(std::vector<std::string> items);
     void find_on_tab(std::function<void(const std::string&)> fn);
     void find_take_typed(std::function<void(const std::string&)> fn);  // (Enter with no row that matches: what is typed, to fn)
@@ -1028,9 +1113,13 @@ private:
     JumpFrom jump_from() const;
     void jump_if_moved(const JumpFrom& from);
     std::string jump_dump() const;
+    // The places as a project's Vim state file keeps them ("jump" lines), and back.
+    std::string jumps_text() const;
+    void jumps_take(std::string_view text);
     std::shared_ptr<Jumps> jumps_;
     // (The overhaul's entry points; each is implemented by the part named.)
     void find_step(int by);                      // appfind.cpp: the next (1) or previous (-1) hit of the last search in files
+    std::vector<std::string> recent_remote_folders() const;  // appstart.cpp: folders on other machines opened lately, the latest first
     std::vector<std::string> recent_files(size_t most) const;  // appstart.cpp: files opened lately, the latest first, that are still there
     std::string recent_local_folder() const;                    // appstart.cpp: the latest folder on this machine opened that is still there (none: empty)
     void save_as();                              // app.cpp: the file in front, under a name asked for
@@ -1052,6 +1141,31 @@ private:
     // The box's toggles: regular expressions (Option+R) and exact case (Option+C).
     void find_toggle(bool regex);                // appfind.cpp
     std::shared_ptr<Find> find_;
+    // Files used lately in the project folder, for Go to file's ranking
+    // (frecency): how many times each has come to the front, and when it
+    // last did (seconds since 1970), by full path; kept in the folder's
+    // session (appfind.cpp, appsession.cpp).
+    struct FileUse {
+        u32 count = 0;
+        i64 when = 0;
+        u64 seq = 0;  // (in this run: which came to the front later, within a second)
+    };
+    std::map<std::string, FileUse> uses_;
+    u64 used_front_ = 0, use_seq_ = 0;  // the document last counted as come to the front
+    void use_note();      // the file in front counted, if it has just come there
+    static int use_boost(const FileUse& u, i64 now);  // how far up Go to file a use takes a file
+    // Pinned files (appfind.cpp): up to four per project folder, on fixed
+    // keys, kept in its session; full paths.
+    std::vector<std::string> pins_;
+    void pin_toggle();     // the file in front pinned, or unpinned
+    void pin_go(size_t n);  // (from 0)
+    std::string pins_dump() const;
+    // The commands run lately from the command search, the latest first
+    // (their names), kept beside `recent` (appfind.cpp).
+    std::vector<std::string> recent_commands_;
+    bool recent_commands_read_ = false;
+    void command_used(const std::string& title);
+    std::string kept_file(const char* name) const;  // appstart.cpp: a file of blit's own beside `recent` ("": this run keeps none)
 
     // Looks and motion (appfx.cpp).
     struct Fx;
@@ -1079,6 +1193,12 @@ private:
     struct VimUi;
     void vim_create();
     void vim_attach();
+    // A project's Vim state (registers, macros, history, marks, the jumps),
+    // as its state file has it (appvim.cpp; written and read by appsession.cpp).
+    std::string vim_state_text();
+    void vim_state_take(std::string_view text);
+    void vim_doc_closed(const Doc& d);
+    void vim_marks_in(Doc& d);  // the marks kept for its file, given to it
     void vim_language();
     std::string indent_unit();
     bool vim_selection(u64* lo, u64* hi) const;
@@ -1089,6 +1209,16 @@ private:
     void vim_mouse();
     int vim_px() const;
     void vim_layout(int w, int h, FrameDesc& fd);
+    // Milestone 13's Ex side (appvim.cpp): <C-^>, :!, the lists.
+    void vim_alternate(i64 n);
+    void vim_shell(const VimRequest& q);
+    void vim_shell_done();  // (Wake::kShell)
+    bool vim_shell_busy() const;
+    bool vim_list(const VimRequest& q);  // :ls :reg :marks :jumps; false: not one of them
+    void vim_float(std::string title, std::vector<std::string> lines);
+    std::string vim_float_dump() const;  // (the tests' floatdump)
+    bool vim_complete(int by);  // Tab (1) or Shift+Tab (-1) on the command line: a command's name, a file's
+    std::vector<std::string> jump_lines() const;  // :jumps (app.cpp)
 
     // The start screen (appstart.cpp), and the files and folders opened lately.
     struct StartUi;
@@ -1129,14 +1259,37 @@ private:
     struct SessionUi;
     struct Session;
     void session_create();     // init: the Recent folders' tab counts, read on a thread meanwhile
+    // "Edit the folder as text" (appdired.cpp): a folder's entries a line
+    // each, saving the tab doing what the edit asks (renames, moves, the
+    // Trash, new files and folders), once asked.
+    void dired_here();
+    void dired_open(const std::string& dir);
+    void dired_read(Doc& d);
+    bool dired_apply(Doc& d);
+    bool dired_key(const SDL_KeyboardEvent& k);
+    void dired_forget(const Doc& d);  // (the tab going)
+    std::atomic<int> dired_busy_{0};  // folders being read or changed
     bool project_open(const std::string& dir);  // a folder opened to work in: the last one's session kept, this one's back (true: it came back)
     void worktree_open(const std::string& dir, const std::string& from);  // another working tree, so: with no session, from's tabs at their places in it
-    void session_save();       // the project folder's, as things are now (on quit, and when the folder changes)
+    // The project folder's, as things are now: when the folder changes
+    // (kSaveAway), on quit (kSaveQuit: the unsaved snapshots of what is left with
+    // changes, none after "Don't Save"), and on the snapshots' timer (kSaveTimer).
+    enum SaveWhy : u8 { kSaveAway, kSaveQuit, kSaveTimer };
+    void session_save(SaveWhy why = kSaveAway);
+    // Unsaved snapshots: the text of each tab with changes not saved (a new
+    // file's too), written on the session's writer a while after typing,
+    // brought back with the folder after blit was ended without asking.
+    void snap_note();          // a frame drawn: a snapshot due in a while, if none is
+    void snap_tick();          // (the main loop's: one due, taken)
+    int snap_wait_ms() const;
+    void snap_restore(const Session& st);
+    u64 snap_due_ns_ = 0;
+    bool quit_discard_ = false;  // quitting after "Don't Save": what is unsaved goes
     int session_tabs(const std::string& dir, bool wait = false);  // how many tabs its session brings back; -1: none
     bool session_arrived(Pane& p, Doc& d);      // a file from another machine is in its tab (true: one a session opened)
     bool session_dropped(u64 doc, const std::string& why);  // one that could not be read (why: "" not there): a session's goes quietly
     std::string session_dump();
-    std::string session_text();
+    std::string session_text(const std::string& extra = {});  // (extra: lines before the splits')
     void session_apply(Session& st);
     void panel_session(bool* open, std::string* tab, int* cols) const;  // (apppanel.cpp)
     void panel_session_set(bool open, const std::string& tab, int cols);
@@ -1156,6 +1309,36 @@ private:
     void find_remote_ready();
     void remote_opened(Pane& p, Doc& d, bool fresh);
     void remote_reconnect();
+    void remote_log();
+    void remote_settings();  // the agent's times and the host table, from the settings, for the connections
+    // A copy of a file saved on another machine, or on this one from another
+    // ("Save a copy on…"): read and written on a thread of its own, and said.
+    // Batch jobs (appslurm.cpp): submitted, watched, and shown in the Build tab.
+    struct JobsUi;
+    std::shared_ptr<JobsUi> jobs_;
+    void jobs_start();
+    void job_submit();
+    void jobs_sync();
+    bool jobs_busy();
+    std::vector<Builds::Host::Job> jobs_rows();
+    std::string jobs_word();
+    std::string jobs_dump();
+    void job_follow(size_t i);
+    void job_cancel(size_t i);
+    void copy_pick(bool here);
+    void copy_file(const std::string& from, const std::string& to);
+    void copy_sync();
+    std::mutex copy_mu_;
+    std::vector<std::pair<std::string, int>> copy_said_;  // (copy_mu_) what each copy that ended has to say, and how loudly
+    std::atomic<int> copies_{0};                          // copies on their way
+    std::vector<std::jthread> copy_threads_;              // (stopped and joined as blit goes)
+    // A program run on a machine (host "": this one), what it said given to
+    // `done` on the main thread: a dev container's docker on another machine.
+    void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done);
+    std::mutex later_mu_;
+    std::vector<std::function<void()>> later_;           // (later_mu_) for the main thread (remote_sync)
+    std::vector<std::shared_ptr<class Engine>> host_runs_;  // (main thread) host_run's, until they end
+    std::string remote_log_text() const;
     // Quitting, with programs kept working on other machines: whether they
     // are kept running or ended, asked (false: quitting is called off).
     bool remote_quit_jobs();
@@ -1183,6 +1366,14 @@ private:
     std::string remote_unreached() const;  // the machine of what was opened while it could not be reached ("": none)
     void remote_unreached_drop(const std::string& opened);  // something else opened: that one is not opened when it can be
     bool panel_busy() const;  // (apppanel.cpp) the file tree is reading folders, or changing another machine's files
+    // Archives as folders (apparchive.cpp): a file of one opened (taken out
+    // to the cache first), and all of one taken out to a folder asked for,
+    // here or on another machine (written there by its agent).
+    void archive_open_file(const std::string& path);
+    void archive_extract_to(const std::string& path);
+    void archive_errand(RemoteErrand work);
+    void archive_extract_run(const std::string& file, const std::string& inner, std::string dir);  // (the folder chosen)
+    u32 archive_errands_ = 0;  // (taking out under way, for the tests)
 
     // Profiling (appprofile.cpp): the side panel's Profile tab, a tab for
     // each profile (a flame graph and the functions), inline performance labels.
@@ -1295,6 +1486,27 @@ private:
     struct Pdfs;  // (pdftabs.hpp: what the tabs show and are asked; Pdfs lends them the app's services)
     std::vector<PdfView*> pdf_views(bool front) const;  // in their tabs' order (front: those in front of their splits)
     bool pdf_open(const std::string& full);
+    void pdf_show(int page, const std::string& find);
+
+    // The document library (applibrary.cpp, doclib.hpp): docs.pdfs's
+    // folders' PDFs in a full-text index; searched, K on a register's name,
+    // DOCID#page=N links.
+    void library_sync(bool again = false);  // its folders as the settings and the working folder have them now (and blit's packs'); again: looked through again
+    void library_search();
+    bool library_k();
+    bool library_link(const std::string& link);
+    void library_open(const std::string& path, int page, const std::string& find);
+    bool library_busy() const;
+    std::string library_dump(const std::string& what);
+    // CMSIS-Packs' books and SVD (apppacks.cpp, packs.hpp).
+    struct PackJob;
+    std::shared_ptr<PackJob> pack_job_;
+    void pack_find();
+    void pack_index(const std::string& chip);
+    void pack_list(const std::string& chip);
+    void pack_take(const PackRef& ref, const std::string& chip, const std::string& root, const std::string& config);
+    void pack_done();
+    bool pack_busy() const;
     void pdf_sync();
     void pdf_recheck();
     void pdf_layout(FrameDesc& fd);
@@ -1438,6 +1650,8 @@ private:
     void forward_open(const std::string& host, const std::string& typed);
     void forward_stop_pick();
     void forward_sync();
+    void forward_rows();          // the picker's rows for what is typed
+    bool forward_settled() const;  // (the tests: each -R port listening there, or failed)
     std::string forward_dump();  // (the tests: each port reached, and its connections now)
     // A board's RTT channels and semihosting output as tabs (apprtt.cpp,
     // rtt.hpp): planned for its preset, served with its debug session (the
@@ -1591,6 +1805,15 @@ private:
     void term_lines_tab();
     bool term_click_text(const std::string& text);       // (tests) Cmd+click on this text in a terminal on show
     void term_end();
+    // Its shell's commands (OSC 133): the prompt before or after the one
+    // gone to last; what that one printed, selected; for the tests, the marks.
+    void term_prompt(int by);
+    void term_select_output();
+    std::string term_marks_dump();
+    // A follow-file tab: the file in front (or `path`), followed as it grows
+    // (tail -F, there for a file on another machine), beside it.
+    void term_follow(const std::string& path = {});
+    void term_open_uri(const std::string& uri, const std::string& dir);  // Cmd+click on a link in a terminal (OSC 8)
 
     // Every command and its keys (appcommands.cpp): the command search, and
     // the keys for what had none.
@@ -1771,6 +1994,8 @@ private:
     std::string test_dump();
     const struct FileCoverage* test_coverage(const Doc& d);  // (the lines a run with coverage ran in it, while shown and the file is as it was)
     void test_coverage_toggle();
+    u32 test_take_outcomes(const std::vector<struct TestOutcome>& outcomes);  // (a CI run's JUnit reports: how many were the Tests tab's)
+    size_t test_take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root);  // (a CI run's lcov)
     std::string coverage_dump();
     void panel_show_tests();
     std::string build_root() const;
@@ -1908,6 +2133,7 @@ private:
         size_t changed = 0;  // files that differ from the last commit, or are new
     };
     GitSummary git_summary() const;
+    const GitStatus* git_status_known() const;  // (appgit.cpp) what git last said of the repository worked in; null: none, or git is off
     void vim_marks(FrameDesc& fd);
     std::string vim_dump();
     std::string vim_line_dump() const;
@@ -1965,6 +2191,11 @@ private:
     void git_history(bool lines);
     void git_compare_pick();
     void git_compare(const std::string& rev, const std::string& rel);
+    // The whole project's diff (appgit.cpp): against a commit (the files as
+    // they are), or a branch's since it left another (`base`...HEAD).
+    void git_project_pick(bool branch);
+    void git_project_diff(const std::string& rev, bool branch);
+    bool git_view_goto_file(Doc& d);  // Enter in such a tab: the file at the line the cursor is on
     // A picture's diff (a changed PNG, an EXR): its two versions compared in
     // the inspector (inspect.hpp) rather than as text: the one at the
     // commit (or in the index) got with git show into blit's cache, against
@@ -1978,6 +2209,31 @@ private:
     void picture_compare_pick();  // "Compare the picture with another…"  // the file's commits, or the chosen lines', in a diff tab
     std::string git_commit_at(const Doc& d);
     void git_stage_here(bool stage);  // the hunk or the lines chosen at the cursor, in a diff tab or a file
+    // A file's changes since the last commit (appgit.cpp): the cursor to the
+    // next (n > 0) or one before (n < 0), a change's old text in a box under
+    // it, and a change put back as it was committed.
+    void git_change_go(i64 n);
+    // Blame (appgit.cpp): the commit that last changed the cursor's line,
+    // shown; the file as that commit's parent had it, blamed, in a tab.
+    void git_blame_commit();
+    void git_blame_back();
+    void git_blame_then(Doc& d);
+    void git_blame_open(const std::string& rev, const std::string& rel, u32 line);
+    // What git bisect run runs (appgit.cpp): a task of the folder's or a
+    // command typed, decided by its exit status or by the benchmark results
+    // it writes compared with a run kept (blit --bisect-bench).
+    void git_bisect_pick();
+    // A diff or a merge tab's code given its syntax colours, worked out on
+    // a thread of their own and taken once its text is still the same
+    // (in one column every line of code: the sign and the gutter say what
+    // changed; elsewhere the code that did not change).
+    void git_colour_code(Doc& d, std::vector<GitCode> codes, std::vector<GitCodeRun> runs, bool all, const std::string& path);
+    void git_colours_take();
+    bool gitui_colouring_idle() const;  // (no tab's code is being coloured)
+    void git_before_show();
+    void git_revert_here();
+    void git_before_layout(FrameDesc& fd);
+    std::string git_before_dump();
     void git_view_toggle();           // a diff tab in two columns, or back in one
     void git_message_changed();
     std::string git_view_dump();
@@ -2034,6 +2290,7 @@ private:
     void panel_toggle();
     void panel_focus(bool on);
     void panel_refresh();
+    std::string panel_selected() const;  // the Files tab's row selected (its path), or ""
     bool panel_has_keyboard() const;
     // The tab the side panel shows, in the order of its tabs: 0 Files,
     // 1 Problems, 2 Git, 3 Profile, 4 Debug, 5 Build.
@@ -2134,6 +2391,7 @@ private:
     // the working folder becomes its project's; its settings, over
     // init.lua's while it is (taken away when another folder is).
     std::string project_lua_;
+    std::shared_ptr<DocLibrary> library_;
     std::vector<ConfigSetting> project_settings_;
     bool project_running_ = false;
     void project_script(const std::string& dir);
@@ -2265,6 +2523,13 @@ private:
     void lsp_restart();  // every server stopped and started again for the open files
     void lsp_log();      // the front file's server's log, opened
     bool format_with_program();  // the file in front by its language's format.programs entry (false: none)
+    // Formatting of only the lines changed since the last commit (the
+    // command, and format.changed_lines on save): the formatter's text put
+    // in only where it touches those (false: the file has no committed
+    // version, all of it is new, and the whole of it is taken).
+    void format_changed();
+    bool format_only_changed(Doc& d, const std::string& formatted);
+    bool format_changed_ = false;  // (the format asked for is of those lines)
     void cdb_check(const std::string& path);
     void cdb_done();  // (Wake::kCdb)
     struct CdbUi;
@@ -2339,6 +2604,7 @@ private:
     // (appinstance.cpp).
     void instance_start();
     void instance_stop();
+    void instance_remote_edits();
     void instance_take();         // (user event 21) the files handed over are opened
     void instance_check_waits();  // the askers whose tabs have all closed are told
     bool open_place(const OpenAsk& f);  // a file (at a line), or a folder to work in

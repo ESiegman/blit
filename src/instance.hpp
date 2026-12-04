@@ -26,6 +26,7 @@ struct InstanceAsk {
     std::vector<OpenAsk> files;  // none: just come to the front
     bool wait = false;           // tell the asker when all of them have been closed
     int fd = -1;                 // the asker's connection, while it waits (the server's side)
+    std::function<void()> done;  // in place of an answer on fd: EDITOR in a terminal on another machine (kEdit)
 };
 
 // Where a running blit of this program listens.

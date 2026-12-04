@@ -105,6 +105,7 @@ struct App::Commands {
         bool here = false;              // its keys are handled by command_key
         std::function<void()> run;      // none: its first chord is sent through on_key
         bool waves = false;             // the wave tab's: listed only while one is in front
+        bool term = false;              // a terminal's: listed only while one is in front (its keys are the terminal's own: termtabs.cpp)
     };
     std::vector<Command> all;
     // The side panel's tabs a command shows (the panel's own numbers are one
@@ -214,14 +215,20 @@ void App::commands_create() {
     sent("New file", {key(SDLK_N, kP), key(SDLK_T, kP)});
     sent("Open a file\xE2\x80\xA6", also({key(SDLK_O, kP)}, {key(SDLK_O, kA)}));
     own("Open a folder\xE2\x80\xA6", {key(SDLK_O, kP | kS)}, [this] { find_open(kFindFolder); });
+    own("Extract the archive chosen in Files to\xE2\x80\xA6", {}, [this] { archive_extract_to(panel_selected()); });
     own("New project\xE2\x80\xA6", {key(SDLK_N, kP | kA)}, [this] { project_anywhere(); });
     own("Connect to a server\xE2\x80\xA6", {}, [this] { find_open(kFindFolder, "ssh://"); });
     own("Reconnect to the servers that dropped", {}, [this] { remote_reconnect(); });
     own("Stop the agent on the server", {}, [this] { remote_stop_agent(); });
+    own("Show the remote log", {}, [this] { remote_log(); });
     own("Open in the dev container", {}, [this] { container_open(false); });
     own("Rebuild the dev container", {}, [this] { container_open(true); });
     sent("Save", {key(SDLK_S, kP)});
     own("Save as\xE2\x80\xA6", {key(SDLK_S, kP | kS)}, [this] { save_as(); });
+    own("Save a copy on this machine\xE2\x80\xA6", {}, [this] { copy_pick(true); });
+    own("Save a copy on another machine\xE2\x80\xA6", {}, [this] { copy_pick(false); });
+    own("Submit the file as a Slurm job", {}, [this] { job_submit(); });
+    own("Edit the folder as text", {}, [this] { dired_here(); });
     own("Save all", {key(SDLK_S, kP | kA)}, [this] { save_all(); });
     sent("Close the tab", also({key(SDLK_W, kP)}, {key(SDLK_F4, kP)}));
     sent("Settings", {key(SDLK_COMMA, kP)});
@@ -237,6 +244,9 @@ void App::commands_create() {
     own("Find in this file", also({key(SDLK_F, kP)}, {key(SDLK_F, kA)}), [this] { find_in_file(); });
     own("Replace in this file", {key(SDLK_F, kP | kA)}, [this] { find_in_file(true); });
     own("Replace in files", {key(SDLK_H, kP | kS)}, [this] { find_replace_in_files(); });
+    // Pinned files: up to four per project folder, each on a key of its own (g1 to g4 in Normal mode too, kVimCommands).
+    own("Pin this file (or unpin it)", {key(SDLK_0, kA)}, [this] { pin_toggle(); });
+    for (u32 n = 1; n <= 4; ++n) own("Go to pinned file " + std::to_string(n), {key(static_cast<SDL_Keycode>(SDLK_0 + n), kA)}, [this, n] { pin_go(n - 1); });
     // (Their keys work while a find box is open, and are its own then: Option
     // and a letter types a character everywhere else.)
     c.push_back({"Find: regular expressions on or off", {key(SDLK_R, kA)}, false, [this] { find_toggle(true); }});
@@ -246,6 +256,13 @@ void App::commands_create() {
     // (Or of the references found, while their list is the last one made.)
     own("Go to the next hit of Search in files", {key(SDLK_F4)}, [this] { if (!lsp_step(1)) find_step(1); });
     own("Go to the previous hit of Search in files", {key(SDLK_F4, kS)}, [this] { if (!lsp_step(-1)) find_step(-1); });
+    // Results as a tab (appresults.cpp): ] [ Enter and dd there; a search's replace in the hits left; the lines edited in place.
+    own("Open Search in files' hits as a tab", {}, [this] { results_open(0); });
+    own("Open the references as a tab", {}, [this] { results_open(1); });
+    own("Open the call hierarchy as a tab", {}, [this] { results_open(2); });
+    own("Open the problems as a tab", {}, [this] { results_open(3); });
+    own("Replace in the hits left", {}, [this] { results_replace(); });
+    own("Edit the results in place", {}, [this] { results_edit(); });
     // Editing.
     sent("Undo", {key(SDLK_Z, kP)});
     sent("Redo", {key(SDLK_Z, kP | kS), key(SDLK_Y, kP)});
@@ -318,6 +335,7 @@ void App::commands_create() {
     own("Shrink the selection", {mac ? key(SDLK_LEFT, kP | kS | kC) : key(SDLK_MINUS, kA | kS)}, [this] { select_grow(false); });
     sent("Rename the symbol\xE2\x80\xA6", {key(SDLK_F2)});
     sent("Format the file, or the selected lines", {key(SDLK_F, kA | kS)});
+    own("Format the lines changed since the last commit", {}, [this] { format_changed(); });
     sent("Fixes and refactorings here (code actions)", {key(SDLK_RETURN, kA)});  // (Cmd+. stops the build)
     own("Show the calls to this function", {}, [this] { hier_show(Lsp::kCallsIn); });
     own("Show the calls from this function", {}, [this] { hier_show(Lsp::kCallsOut); });
@@ -337,8 +355,19 @@ void App::commands_create() {
     own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
     own("Show the CI runs", {}, [this] { ci_runs(); });
     own("Search the documentation\xE2\x80\xA6", {}, [this] { docs_search(); });
+    own("Search the document library\xE2\x80\xA6", {}, [this] { library_search(); });
+    own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { pack_find(); });
     own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { devdocs_choose(); });
     own("Choose the CMake configuration\xE2\x80\xA6", {}, [this] { cmake_choose(); });
+    own("Git: Issues\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) issue_list();
+    });
+    own("Git: Comment on the issue\xE2\x80\xA6", {}, [this] { issue_tell("comment"); });
+    own("Git: Close the issue\xE2\x80\xA6", {}, [this] { issue_tell("close"); });
+    own("Git: Open the issue again", {}, [this] { issue_tell("reopen"); });
+    own("Git: New issue\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) issue_create();
+    });
     own("Git: Make a pull request of this branch\xE2\x80\xA6", {}, [this] { pr_create(); });
     own("Git: Comment on the pull request\xE2\x80\xA6", {}, [this] { pr_tell("comment"); });
     own("Git: Approve the pull request", {}, [this] { pr_tell("approve"); });
@@ -380,6 +409,16 @@ void App::commands_create() {
     own("Choose the project's Python\xE2\x80\xA6", {}, [this] { py_choose(); });
     own("Find the project's Python again", {}, [this] { py_again(true); });
     own("Open the terminal's lines as text", {}, [this] { term_lines_tab(); });
+    own("Follow the file as it grows", {}, [this] { term_follow(); });
+    // (Their keys are the terminal's own, there: not the editor's anywhere else.)
+    auto in_term = [&](std::string title, std::vector<Chord> keys, std::function<void()> run) {
+        Commands::Command cmd{std::move(title), std::move(keys), false, std::move(run)};
+        cmd.term = true;
+        c.push_back(std::move(cmd));
+    };
+    in_term("Go to the previous prompt", also({key(SDLK_UP, kP)}, {key(SDLK_UP, kP | kS)}), [this] { term_prompt(-1); });
+    in_term("Go to the next prompt", also({key(SDLK_DOWN, kP)}, {key(SDLK_DOWN, kP | kS)}), [this] { term_prompt(1); });
+    in_term("Select the command's output", mac ? std::vector<Chord>{key(SDLK_A, kP | kS)} : std::vector<Chord>{}, [this] { term_select_output(); });
     // Serial monitors: a terminal tab whose program is the device on a port (appserial.cpp).
     own("Open a serial port\xE2\x80\xA6", {}, [this] { serial_pick(); });
     own("Open the board's serial monitor", {}, [this] { serial_board(); });
@@ -447,12 +486,19 @@ void App::commands_create() {
     own("Break at a function\xE2\x80\xA6", {}, [this] { debug_break_function(); });
     own("Add the next match to the carets", {key(SDLK_D, kP)}, [this] { caret_add_match(false); });
     own("Add carets to every match", {key(SDLK_L, kP | kS)}, [this] { caret_add_match(true); });
+    own("Skip this match for the next", {key(SDLK_D, kP | kA | kS)}, [this] { caret_add_match(false, true); });
+    own("Take back the last caret added", {key(SDLK_U, kP)}, [this] { caret_pop(); });
+    own("Add a caret at the end of each line selected", {key(SDLK_I, kA | kS)}, [this] { carets_per_line(); });
+    own("Select each match of a pattern\xE2\x80\xA6", {}, [this] { carets_by_pattern(false); });
+    own("Split the selection by a pattern\xE2\x80\xA6", {}, [this] { carets_by_pattern(true); });
+    own("Line the carets up", {}, [this] { carets_align(); });
     own("Add a caret on the line above", mac ? std::vector<Chord>{key(SDLK_UP, kC | kS)} : std::vector<Chord>{}, [this] { caret_add_line(-1); });
     own("Add a caret on the line below", mac ? std::vector<Chord>{key(SDLK_DOWN, kC | kS)} : std::vector<Chord>{}, [this] { caret_add_line(1); });
     own("Insert a snippet\xE2\x80\xA6", {}, [this] { snippet_pick(); });
     own("Compare with a profile\xE2\x80\xA6", {}, [this] { prof_compare_pick(); });
     own("Open a profile\xE2\x80\xA6", {}, [this] { prof_open_pick(); });
     own("Leave one caret", {}, [this] {
+        if (cfg_.modal) vim_.end_carets(pane_->doc->ed);
         pane_->doc->ed.clear_carets();
         dirty_ = true;
     });
@@ -502,6 +548,7 @@ void App::commands_create() {
         c.push_back({w.title, w.key ? std::vector<Chord>{key(w.key, w.shift ? kS : 0)} : std::vector<Chord>{}, false, [this, at = i++] { wave_run(at); }, true});
     // Git.
     git("Git: Commit", "commit");
+    git("Git: Amend the last commit", "amend");
     git("Git: Pull", "pull");
     git("Git: Push", "push");
     git("Git: Fetch", "fetch");
@@ -519,6 +566,14 @@ void App::commands_create() {
         if (Commands::git_ready(*this)) pr_list();
     });
     git("Git: Update the submodules", "submodules");
+    // (A bisect: started, the commit checked out marked, run by a command
+    // or a task, ended; in History, g, b and s mark the commit picked.)
+    git("Git: Bisect: start", "bisect");
+    git("Git: Bisect: the commit checked out is good", "good");
+    git("Git: Bisect: the commit checked out is bad", "bad");
+    git("Git: Bisect: skip the commit checked out", "skip");
+    git("Git: Bisect: run a task or a command\xE2\x80\xA6", "bisectrun");
+    git("Git: Bisect: end", "bisectreset");
     // (In a diff tab, Enter stages the hunk or the lines chosen, or
     // unstages them; in a file, these take the change the cursor is on.)
     own("Git: Stage the change at the cursor", {}, [this] {
@@ -526,6 +581,30 @@ void App::commands_create() {
     });
     own("Git: Unstage the change at the cursor", {}, [this] {
         if (Commands::git_ready(*this)) git_stage_here(false);
+    });
+    // (A file's changes since the last commit: gone through, each's old text shown, put back.)
+    own("Git: Go to the next change", {key(SDLK_F5, kA)}, [this] { git_change_go(1); });
+    own("Git: Go to the change before", {key(SDLK_F5, kA | kS)}, [this] { git_change_go(-1); });
+    own("Git: Show the old text of the change at the cursor", {}, [this] {
+        if (Commands::git_ready(*this)) git_before_show();
+    });
+    own("Git: Revert the change at the cursor", {}, [this] {
+        if (Commands::git_ready(*this)) git_revert_here();
+    });
+    own("Git: Show all the changes", {}, [this] {
+        if (Commands::git_ready(*this)) git_project_diff("HEAD", false);
+    });
+    own("Git: Compare the project with\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_project_pick(false);
+    });
+    own("Git: Compare the branch with\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_project_pick(true);
+    });
+    own("Git: Show the commit of the line", {}, [this] {
+        if (Commands::git_ready(*this)) git_blame_commit();
+    });
+    own("Git: Blame the line's commit's parent", {}, [this] {
+        if (Commands::git_ready(*this)) git_blame_back();
     });
     own("Git: Diffs in two columns or one", {}, [this] { git_view_toggle(); });
     own("Git: Search the history\xE2\x80\xA6", {}, [this] {
@@ -678,6 +757,7 @@ std::vector<App::PaletteItem> App::palette_items() {
     for (u32 i = 0; i < commands_->all.size(); ++i) {
         const Commands::Command& c = commands_->all[i];
         if (c.waves && !pane_->doc->wave) continue;
+        if (c.term && !pane_->doc->term) continue;
         PaletteItem it{c.title, {}, i};
         for (const Chord& ch : c.keys) it.keys += (it.keys.empty() ? "" : "  ") + chord_text(ch.key, keymod_of(ch.mods));
         if (cfg_.modal)  // (and its keys in Normal mode, for a daily one)

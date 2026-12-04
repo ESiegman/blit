@@ -11,6 +11,8 @@
 #include <map>
 
 #include "app.hpp"
+#include "applua.hpp"
+#include "engine.hpp"
 #include "tabletabs.hpp"
 #include "notebook.hpp"
 #include "remote.hpp"
@@ -69,7 +71,7 @@ void App::remote_compare(const Doc& d) {
     if (remote_) remote_->files.compare(d.id, d.ed.path);
 }
 
-bool App::remote_busy() const { return remote_ && remote_->files.busy(); }
+bool App::remote_busy() const { return (remote_ && remote_->files.busy()) || copies_.load() > 0 || !host_runs_.empty() || dired_busy_.load() > 0; }
 
 // ---------------------------------------------------------------- saving
 
@@ -278,6 +280,7 @@ void App::remote_opened(Pane& p, Doc& d, bool fresh) {
     }
     if (!session_arrived(p, d) && !fresh) recent_add(d.ed.path, false);  // (one a session opened: its view as it was left, and not opened by hand)
     if (script_) script_opened(d.id, fresh);
+    if (rwatch_ && !rwatch_->root().empty()) rwatch_->file(d.ed.path);  // (heard as it is written there)
 }
 
 // Quitting: programs the agents there keep working (a build, a profiling
@@ -375,6 +378,7 @@ void App::remote_asks() {
 void App::remote_sync() {
     ++remote_gen_;  // (the status bar says how the connections are)
     dirty_ = true;
+    copy_sync();
     remote_asks();
     if (!remote_) return find_remote_ready();
     // The hosts something is open on (a file, a terminal, the folder): a
@@ -511,6 +515,138 @@ void App::remote_sync() {
         }
     }
     pick_theme();
+}
+
+// "Show the remote log": each host's connection as it went (ssh started,
+// the agent copied and started, up with what it is and how long hello
+// took, gone and why) and what ssh said, in a tab of its own, as it is now
+// (asked again: read again, in the same tab).
+void App::remote_settings() {
+    Remote::set_agent_times(cfg_.agent_idle * 60, cfg_.agent_keep * 3600);
+    std::map<std::string, RemoteHost> hosts;
+    for (const auto& [name, h] : cfg_.remote_hosts) hosts[name] = RemoteHost{h.env, h.wrap, h.agent_dir, h.via, {}};
+    Remote::set_hosts(std::move(hosts));
+}
+
+std::string App::remote_log_text() const {
+    std::string out;
+    for (const std::string& h : Remote::log_hosts()) {
+        if (!out.empty()) out += '\n';
+        out += h + "\n";
+        for (const std::string& l : Remote::log(h)) out += "  " + l + "\n";
+    }
+    return out;
+}
+
+void App::remote_log() {
+    const std::string text = remote_log_text();
+    if (text.empty()) return notify("No connection to another machine yet", 1);
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (size_t i = 0; i < p->docs.size(); ++i)
+            if (p->docs[i]->read_only && p->docs[i]->title == "Remote log" && p->docs[i]->ed.path.empty()) {
+                Doc& d = *p->docs[i];
+                d.ed.open_bytes({}, text);
+                d.ed.mark_saved();
+                focus_pane(p.get());
+                tab_show(i);
+                dirty_ = true;
+                return;
+            }
+    Doc* d = add_doc(pane_->tab + 1);
+    d->title = "Remote log";
+    d->read_only = true;
+    d->ed.open_bytes({}, text);
+    d->ed.mark_saved();
+    tab_show(pane_->tab + 1);
+}
+
+// ---------------------------------------------------------------- a copy on another machine
+
+// A path as the box shows it: ~ for the home folder here.
+static std::string shown(const std::string& path) {
+    const char* home = SDL_getenv("HOME");
+    if (is_remote(path) || !home || !*home) return path;
+    const std::string h = home;
+    return path == h || path.starts_with(h + "/") ? "~" + path.substr(h.size()) : path;
+}
+
+// "Save a copy on this machine…" (here: the tab's file is another machine's)
+// and "Save a copy on another machine…": the file of the tab in front, as
+// it is on disk, saved under the name chosen, the tab keeping its own.
+void App::copy_pick(bool here) {
+    const Doc& d = *pane_->doc;
+    const std::string from = d.ed.path;
+    if (from.empty() || d.term) return notify("The tab has no file to copy");
+    if (here && !is_remote(from)) return notify(base_name(from) + " is on this machine already");
+    std::string typed;
+    if (here) {
+        const char* home = SDL_getenv("HOME");
+        const std::string h = home && *home ? home : "/tmp";
+        typed = (fs_kind(h + "/Downloads") == 2 ? "~/Downloads/" : "~/") + base_name(from);
+    } else {
+        std::string host, there;
+        typed = split_remote(from, &host, &there) ? "ssh://" + host + "/~/" + base_name(from) : "ssh://";
+    }
+    find_open(kFindSave, typed);
+    find_copy_for(from, here);
+}
+
+void App::copy_file(const std::string& from, const std::string& to) {
+    if (from == to) return notify("A copy cannot be saved over its own file", kWarn);
+    const bool changed = pane_->doc->ed.path == from && pane_->doc->ed.modified();
+    ++copies_;
+    copy_threads_.emplace_back([this, from, to, changed](std::stop_token stop) {
+        std::string bytes, why;
+        const bool ok = fs_read_whole(from, &bytes, &why, 4ull << 30, stop) && fs_write(to, bytes, &why);
+        {
+            std::lock_guard lock(copy_mu_);
+            if (ok) copy_said_.emplace_back("Saved a copy of " + base_name(from) + " as " + shown(to) + (changed ? " (as it was last saved)" : ""), kInfo);
+            else if (!stop.stop_requested()) copy_said_.emplace_back("No copy of " + base_name(from) + " saved as " + shown(to) + ": " + why, kError);
+        }
+        --copies_;
+        post_wake(Wake::kRemote);
+    });
+}
+
+void App::host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) {
+    if (host.empty()) return script_run(std::move(argv), std::move(cwd), std::move(done));
+    EngineSpec spec;
+    spec.host = host;
+    spec.argv = std::move(argv);
+    spec.cwd = std::move(cwd);
+    auto out = std::make_shared<std::string>(), err = std::make_shared<std::string>();
+    auto self = std::make_shared<std::shared_ptr<Engine>>();
+    *self = Engine::run(
+        std::move(spec), [out, err](std::string_view line, Engine::Stream st) { (st == Engine::kErr ? *err : *out).append(line).push_back('\n'); },
+        [this, out, err, done = std::move(done), self](const EngineExit& x) {
+            const int code = x.started ? x.code : -1;
+            if (code < 0 && !x.error.empty()) err->append(x.error);
+            {
+                std::lock_guard lock(later_mu_);
+                later_.push_back([this, code, out, err, done, self] {
+                    std::erase(host_runs_, *self);
+                    self->reset();  // (it held itself, through this)
+                    done(code, *out, *err);
+                });
+            }
+            post_wake(Wake::kRemote);
+        });
+    host_runs_.push_back(*self);
+}
+
+void App::copy_sync() {
+    std::vector<std::function<void()>> later;
+    {
+        std::lock_guard lock(later_mu_);
+        later.swap(later_);
+    }
+    for (std::function<void()>& f : later) f();
+    std::vector<std::pair<std::string, int>> said;
+    {
+        std::lock_guard lock(copy_mu_);
+        said.swap(copy_said_);
+    }
+    for (const auto& [text, level] : said) notify(text, level);
 }
 
 }  // namespace blit

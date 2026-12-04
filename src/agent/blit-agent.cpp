@@ -21,9 +21,10 @@
 // be made, it is the agent of one connection, on ssh's input and output, as
 // it always was (and is, run with no argument). `blit-agent --usb` prints
 // the machine's USB devices and ends (usb.hpp: blit's probe and port
-// pickers on an ssh project); `--serial PATH CONFIG` and `--connect
-// HOST:PORT` are pumps (pump.hpp), started by blit as programs here, for a
-// serial port or a TCP port on this machine to behave as one on blit's.
+// pickers on an ssh project); `--serial PATH CONFIG`, `--connect
+// HOST:PORT` and `--accept PORT` are pumps (pump.hpp), started by blit as
+// programs here, for a serial port or a TCP port on this machine to behave
+// as one on blit's, and a port here to reach one on blit's.
 //
 // Built here, with the compiler blit is built with: for this machine by
 // CMake (the tests' stand-in for a server, and Macs), and for Linux by
@@ -34,6 +35,9 @@
 #include <poll.h>
 #include <spawn.h>
 #include <sys/file.h>
+#if defined(__linux__)
+#include <sys/inotify.h>
+#endif
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -57,6 +61,7 @@
 #include <deque>
 #include <format>
 #include <map>
+#include <set>
 #include <memory>
 #include <span>
 #include <mutex>
@@ -71,6 +76,8 @@
 #include "protocol.hpp"
 #include "pty.hpp"
 #include "pump.hpp"
+#include "sample.hpp"
+#include "table.hpp"
 #include "usb.hpp"
 
 extern char** environ;
@@ -104,6 +111,28 @@ struct Client {
     std::shared_ptr<Session> session;  // (main loop) once it has said hello (or asked for anything)
     std::vector<std::string> env;      // (main loop) from blit-agent --attach: the environment of the connection there
     std::atomic<uint32_t> level{0};  // what it says of itself in kHello (5: it puts kPart frames together)
+    // Folders watched for it (kWatch), by their numbers (main loop): each
+    // with inotify's descriptor, what each of its watches is (a folder, or
+    // a file told as its folder), and what has been heard and not yet told.
+    struct Watching {
+        int fd = -1;
+        std::map<int, std::pair<std::string, bool>> wds;  // (path, a file's)
+        std::set<std::string> heard;
+        bool all = false, lost = false;
+        Clock::time_point since{};
+    };
+    std::map<uint32_t, Watching> watches;
+    // Tables read for it (kTable), by their numbers: each worked on by one
+    // thread at a time (its own mutex), on threads of their own.
+    struct Table {
+        std::mutex mu;
+        std::unique_ptr<blit::CsvSource> src;
+        std::vector<uint32_t> order;  // (its rows shown, by number; all of them in order while `all`)
+        bool all = true;
+    };
+    std::mutex tables_mu;
+    std::map<uint32_t, std::shared_ptr<Table>> tables;
+    uint32_t next_table = 1;
     // What is to go to it, from any thread: a frame goes out whole. What
     // cannot go now waits here, for the main loop to send as it can.
     std::mutex mu;
@@ -190,6 +219,111 @@ void on_its_own(F&& f) {
         f();
         --working_threads;
     }).detach();
+}
+
+// ---------------------------------------------------------------- tables
+
+// kTable: a CSV or TSV file here read as blit's table tab reads one
+// (table.hpp), only the rows asked for, and the answers, going back.
+void table_op(const std::shared_ptr<Client>& cl, uint8_t what, Reader& r, Writer& out) {
+    using Table = Client::Table;
+    if (what == kTableOpen) {
+        const std::string path = r.str();
+        std::string why;
+        auto t = std::make_shared<Table>();
+        t->src = blit::CsvSource::open_file(path, {}, {}, &why);
+        if (!t->src) return void(out.u8(0).str(why.empty() ? "it could not be read" : why));
+        uint32_t number;
+        {
+            std::lock_guard lock(cl->tables_mu);
+            number = cl->next_table++;
+            cl->tables[number] = t;
+        }
+        // (Each column's width from its name and first rows, as the tab works it out.)
+        std::vector<blit::TableColumn> cols = t->src->columns();
+        out.u8(1).str("").u32(number).u64(t->src->rows()).str(t->src->kind()).u32(static_cast<uint32_t>(cols.size()));
+        for (const blit::TableColumn& c : cols) out.str(c.name).u8(static_cast<uint8_t>(c.type)).u32(c.width);
+        return;
+    }
+    const uint32_t number = r.u32();
+    std::shared_ptr<Table> t;
+    {
+        std::lock_guard lock(cl->tables_mu);
+        if (const auto it = cl->tables.find(number); it != cl->tables.end()) t = it->second;
+        if (what == kTableClose) cl->tables.erase(number);
+    }
+    if (what == kTableClose) return;
+    if (!t) {  // (closed meanwhile: an empty answer of each kind)
+        if (what == kTableRows) out.u32(0);
+        else if (what == kTableOrder) out.u8(0).str("the table is closed").u64(0).i64(-1);
+        else if (what == kTableFind) out.i64(-1);
+        else out.str("");
+        return;
+    }
+    std::lock_guard lock(t->mu);
+    const blit::CsvSource& src = *t->src;
+    if (what == kTableRows) {
+        const uint64_t from = r.u64();
+        const uint32_t count = std::min<uint32_t>(r.u32(), 100'000);
+        const uint64_t n = t->all ? src.rows() : t->order.size();
+        const uint64_t to = std::min<uint64_t>(n, from + count);
+        out.u32(static_cast<uint32_t>(to > from ? to - from : 0));
+        std::vector<std::string> cells;
+        for (uint64_t i = from; i < to; ++i) {
+            const uint64_t row = t->all ? i : t->order[i];
+            src.row(row, cells);
+            out.u64(row).u32(static_cast<uint32_t>(cells.size()));
+            for (const std::string& c : cells) out.str(c);
+        }
+    } else if (what == kTableOrder) {
+        std::vector<blit::TableFilter> filters;
+        std::string why;
+        for (uint32_t n = r.u32(); n > 0 && r.ok; --n) {
+            const uint32_t col = r.u32();
+            const std::string typed = r.str();
+            blit::TableFilter f;
+            if (!blit::TableFilter::parse(col, typed, &f, &why)) return void(out.u8(0).str(why).u64(0).i64(-1));
+            filters.push_back(std::move(f));
+        }
+        const int64_t col = r.i64();
+        const bool asc = r.u8() != 0;
+        const int64_t keep = r.i64();
+        if (filters.empty() && col < 0) {
+            t->all = true;
+            t->order.clear();
+        } else {
+            if (filters.empty()) {
+                t->order.resize(src.rows());
+                for (uint32_t i = 0; i < t->order.size(); ++i) t->order[i] = i;
+            } else {
+                t->order = blit::table_filter(src, filters, {});
+            }
+            if (col >= 0) blit::table_sort(src, t->order, static_cast<uint32_t>(col), asc, {});
+            t->all = false;
+        }
+        int64_t kept = -1;
+        if (keep >= 0) {
+            if (t->all) kept = keep < static_cast<int64_t>(src.rows()) ? keep : -1;
+            else
+                for (size_t i = 0; i < t->order.size(); ++i)
+                    if (t->order[i] == static_cast<uint64_t>(keep)) {
+                        kept = static_cast<int64_t>(i);
+                        break;
+                    }
+        }
+        out.u8(1).str("").u64(t->all ? src.rows() : t->order.size()).i64(kept);
+    } else if (what == kTableFind) {
+        const uint64_t from = r.u64();
+        const std::string needle = r.str();
+        const int64_t col = r.i64();
+        const bool forward = r.u8() != 0;
+        static const std::vector<uint32_t> none;
+        const std::vector<uint32_t>& order = t->all ? none : t->order;
+        out.i64(blit::table_find(src, order, t->all ? src.rows() : order.size(), from, needle, col, forward, {}));
+    } else if (what == kTableStats) {
+        const uint32_t col = r.u32();
+        out.str(blit::table_stats_encode(blit::table_stats(src, t->order, t->all, col, {})));
+    }
 }
 
 // ---------------------------------------------------------------- databases
@@ -555,7 +689,7 @@ struct Child {
 struct Session {
     std::string name;
     std::shared_ptr<Client> client;
-    uint32_t level = 0;  // (what blit says of itself in kHello: 3 understands kInFlow, 4 kWorking)
+    uint32_t level = 0;  // (what blit says of itself in kHello: 3 understands kInFlow, 4 kWorking, 6 kEdit)
     std::map<uint32_t, Child> children;
     std::map<uint32_t, Writing> writings;
     std::vector<std::string> env;  // the connection's environment (PATH, SSH_AUTH_SOCK), for what is started on it
@@ -853,6 +987,328 @@ void stop_listening() {
     lock_fd = -1;
 }
 
+// ---------------------------------------------------------------- EDITOR in its terminals
+
+// The terminals the agent starts have EDITOR (and VISUAL) set to the agent
+// itself, `blit-agent --edit`, which asks the blit of the terminal's
+// session to open the files given and waits until their tabs are closed:
+// git commit's message, crontab -e, a pager's v. It asks on a socket of
+// the agent's in its 0700 folder (one for each agent process); a thread
+// takes what it asks and hands it to the main loop, which sends it to the
+// session's blit (kEdit) and answers when blit says the tabs are closed
+// (kEdited), or at once, why not, when there is no blit to ask.
+std::string socket_dir();
+std::string self_path;  // (this program, as a whole path: what EDITOR runs)
+std::string edit_path;  // (its socket: "" until a terminal has needed it)
+std::string edit_program;  // (what EDITOR is: a link to this program, NAME-edit, which edits as --edit does)
+int edit_fd = -1;
+struct EditAsk {
+    int fd = -1;
+    std::string session;
+    std::vector<std::string> files;
+};
+std::mutex edit_mu;
+std::vector<EditAsk> edit_asks;  // (edit_mu) come, not yet handed on
+struct Editing {
+    int fd = -1;
+    std::weak_ptr<Session> session;
+};
+std::map<uint32_t, Editing> editing;  // (main loop) asked of a blit, waiting for its kEdited
+uint32_t next_edit = 1;
+
+void edit_answer(int fd, const std::string& line) {
+    [[maybe_unused]] const ssize_t n = ::write(fd, line.data(), line.size());
+    ::close(fd);
+}
+
+bool edit_server() {
+    if (edit_fd >= 0) return true;
+    if (self_path.empty()) return false;
+    const std::string dir = socket_dir();
+    if (dir.empty()) return false;
+    const std::string path = std::format("{}/edit-{}", dir, ::getpid());
+    if (path.size() >= sizeof(sockaddr_un{}.sun_path)) return false;
+    ::unlink(path.c_str());
+    sockaddr_un a{};
+    a.sun_family = AF_UNIX;
+    std::memcpy(a.sun_path, path.c_str(), path.size() + 1);
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) return false;
+    ::fcntl(fd, F_SETFD, FD_CLOEXEC);
+    const mode_t was = ::umask(077);
+    const bool bound = ::bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 && ::listen(fd, 16) == 0;
+    ::umask(was);
+    if (!bound) {
+        ::close(fd);
+        return false;
+    }
+    // EDITOR a program's whole path with nothing after it, as `"$EDITOR" file`
+    // needs: a link beside this program whose name says what it is for.
+    // (Where it cannot be made, the program and --edit, which most run with a shell.)
+    edit_program = self_path + "-edit";
+    const std::string target = self_path.substr(self_path.rfind('/') + 1);
+    char linked[PATH_MAX];
+    const ssize_t length = ::readlink(edit_program.c_str(), linked, sizeof linked - 1);
+    if (length <= 0 || std::string_view(linked, static_cast<size_t>(length)) != target) {
+        const std::string part = std::format("{}.{}", edit_program, ::getpid());
+        ::unlink(part.c_str());
+        if (::symlink(target.c_str(), part.c_str()) != 0 || ::rename(part.c_str(), edit_program.c_str()) != 0) {
+            ::unlink(part.c_str());
+            edit_program = self_path + " --edit";
+        }
+    }
+    edit_fd = fd, edit_path = path;
+    std::thread([fd] {
+        for (;;) {
+            const int c = ::accept(fd, nullptr, nullptr);
+            if (c < 0) {
+                if (errno == EINTR) continue;
+                return;
+            }
+            ::fcntl(c, F_SETFD, FD_CLOEXEC);
+#if defined(__linux__)
+            ucred cred{};
+            socklen_t len = sizeof cred;
+            const bool mine = ::getsockopt(c, SOL_SOCKET, SO_PEERCRED, &cred, &len) == 0 && cred.uid == ::getuid();
+#else
+            uid_t uid = 0;
+            gid_t gid = 0;
+            const bool mine = ::getpeereid(c, &uid, &gid) == 0 && uid == ::getuid();
+#endif
+            if (!mine) {
+                ::close(c);
+                continue;
+            }
+            // What it asks: its session's name, then a whole path a line, then its end (5 s at most).
+            timeval tv{5, 0};
+            ::setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+            std::string got;
+            char buf[4096];
+            for (ssize_t k; got.size() < (1u << 20) && (k = ::read(c, buf, sizeof buf)) > 0;) got.append(buf, static_cast<size_t>(k));
+            EditAsk ask;
+            ask.fd = c;
+            size_t at = 0;
+            for (bool first = true; at < got.size(); first = false) {
+                size_t nl = got.find('\n', at);
+                if (nl == std::string::npos) nl = got.size();
+                std::string line = got.substr(at, nl - at);
+                at = nl + 1;
+                if (first) ask.session = std::move(line);
+                else if (!line.empty() && line[0] == '/') ask.files.push_back(std::move(line));
+            }
+            if (ask.files.empty()) {
+                edit_answer(c, "error no file to open\n");
+                continue;
+            }
+            {
+                std::lock_guard lock(edit_mu);
+                edit_asks.push_back(std::move(ask));
+            }
+            wake_loop();
+        }
+    }).detach();
+    return true;
+}
+
+// (Main loop) what the helper asked, handed to its session's blit.
+void edit_hand_on() {
+    std::vector<EditAsk> asks;
+    {
+        std::lock_guard lock(edit_mu);
+        asks.swap(edit_asks);
+    }
+    for (EditAsk& a : asks) {
+        std::shared_ptr<Session> s;
+        for (const std::shared_ptr<Session>& x : sessions)
+            if (x->name == a.session && !a.session.empty()) s = x;
+        if (!s || !s->client || s->level < 6) {
+            edit_answer(a.fd, "error no blit is attached to open it\n");
+            continue;
+        }
+        const uint32_t id = next_edit++;
+        Writer w;
+        w.u32(id).u32(static_cast<uint32_t>(a.files.size()));
+        for (const std::string& f : a.files) w.str(f);
+        editing[id] = {a.fd, s};
+        send_frame(*s->client, kEdit, 0, w.b);
+    }
+}
+
+// (Main loop) a session's blit gone: what it was asked to open is not waited for.
+void edit_lost(const Session* s) {
+    for (auto it = editing.begin(); it != editing.end();) {
+        const std::shared_ptr<Session> of = it->second.session.lock();
+        if (of && of.get() != s) {
+            ++it;
+            continue;
+        }
+        edit_answer(it->second.fd, "error blit went before the files were closed\n");
+        it = editing.erase(it);
+    }
+}
+
+void edit_end() {
+    if (!edit_path.empty()) ::unlink(edit_path.c_str());
+}
+
+// `blit-agent --edit FILE...` (or its link, blit-agent-...-edit FILE...):
+// EDITOR in a terminal the agent started. With no agent to ask (a shell
+// that outlived it), vi.
+int edit_files(int argc, char** argv, int first) {
+    const char* sock = std::getenv("BLIT_EDIT_SOCKET");
+    const char* session = std::getenv("BLIT_EDIT_SESSION");
+    auto fallback = [&] {
+        std::vector<char*> args = {const_cast<char*>("vi")};
+        for (int i = first; i < argc; ++i) args.push_back(argv[i]);
+        args.push_back(nullptr);
+        ::execvp("vi", args.data());
+        std::fprintf(stderr, "blit-agent --edit: no blit to ask, and no vi\n");
+        return 1;
+    };
+    if (!sock || !*sock || !session) return fallback();
+    sockaddr_un a{};
+    a.sun_family = AF_UNIX;
+    if (std::strlen(sock) >= sizeof a.sun_path) return fallback();
+    std::memcpy(a.sun_path, sock, std::strlen(sock) + 1);
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0 || ::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) return fallback();
+    std::string ask = std::string(session) + "\n";
+    char cwd[PATH_MAX];
+    const std::string here = ::getcwd(cwd, sizeof cwd) ? std::string(cwd) : std::string();
+    for (int i = first; i < argc; ++i) {
+        const std::string f = argv[i];
+        if (f.empty() || f[0] == '+' || f[0] == '-') continue;  // (vi's +LINE, and options: not files)
+        char real[PATH_MAX];
+        std::string whole = f[0] == '/' ? f : here + "/" + f;
+        if (::realpath(whole.c_str(), real)) whole = real;
+        if (whole.find('\n') != std::string::npos) continue;
+        ask += whole + "\n";
+    }
+    for (size_t done = 0; done < ask.size();) {
+        const ssize_t k = ::write(fd, ask.data() + done, ask.size() - done);
+        if (k <= 0) return 1;
+        done += static_cast<size_t>(k);
+    }
+    ::shutdown(fd, SHUT_WR);
+    std::string said;
+    char buf[512];
+    for (ssize_t k; (k = ::read(fd, buf, sizeof buf)) > 0;) said.append(buf, static_cast<size_t>(k));
+    if (said.starts_with("done")) return 0;
+    while (!said.empty() && said.back() == '\n') said.pop_back();
+    std::fprintf(stderr, "blit: %s\n", said.starts_with("error ") ? said.c_str() + 6 : said.empty() ? "no answer" : said.c_str());
+    return 1;
+}
+
+
+// ---------------------------------------------------------------- folders watched (kWatch)
+
+// What changes in a folder is told this long after the first of it, with
+// what else changed meanwhile (a build writes many files at once).
+constexpr auto kWatchGather = std::chrono::milliseconds(100);
+
+void watch_end(Client::Watching& w) {
+    if (w.fd >= 0) ::close(w.fd);
+    w.fd = -1;
+    w.wds.clear();
+}
+
+// It cannot watch (no inotify here, or too many folders): told so, and
+// what was heard let go of: blit looks itself from now on.
+void watch_lost(Client::Watching& w) {
+    watch_end(w);
+    w.heard.clear();
+    w.all = false;
+    w.lost = true;
+    w.since = Clock::now() - kWatchGather;
+}
+
+[[maybe_unused]] void watch_heard(Client::Watching& w, const std::string& dir) {
+    if (w.heard.empty() && !w.all) w.since = Clock::now();
+    if (w.heard.size() < 4096) w.heard.insert(dir);
+    else w.all = true;
+}
+
+void watch_op(Client& cl, uint32_t watch, uint8_t what, const std::string& path) {
+    Client::Watching& w = cl.watches[watch];
+    if (what == kWatchStop) {
+        watch_end(w);
+        cl.watches.erase(watch);
+        return;
+    }
+    if (w.lost) return;
+#if defined(__linux__)
+    if (what == kWatchRoot) {
+        watch_end(w);
+        w.heard.clear();
+        w.all = false;
+        w.fd = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        if (w.fd < 0) return watch_lost(w);
+    }
+    if (w.fd < 0) return;
+    for (const auto& [wd, it] : w.wds)
+        if (it.first == path) return;  // (watched already)
+    const bool file = what == kWatchFile;
+    const uint32_t mask = file ? IN_MODIFY | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF
+                               : IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR;
+    const int wd = ::inotify_add_watch(w.fd, path.c_str(), mask);
+    if (wd >= 0) w.wds[wd] = {path, file};
+    else if (errno == ENOSPC) watch_lost(w);  // (the system's most watches for this user: fs.inotify.max_user_watches)
+#else
+    (void)path;
+    watch_lost(w);
+#endif
+}
+
+// What inotify has heard for a watch.
+void watch_read([[maybe_unused]] Client::Watching& w) {
+#if defined(__linux__)
+    alignas(inotify_event) char buf[16384];
+    for (;;) {
+        const ssize_t got = ::read(w.fd, buf, sizeof buf);
+        if (got <= 0) break;
+        for (char* p = buf; p < buf + got;) {
+            const auto* e = reinterpret_cast<const inotify_event*>(p);
+            p += sizeof(inotify_event) + e->len;
+            if (e->mask & IN_Q_OVERFLOW) {
+                if (!w.all && w.heard.empty()) w.since = Clock::now();
+                w.all = true;
+                continue;
+            }
+            const auto it = w.wds.find(e->wd);
+            if (it == w.wds.end()) continue;
+            const auto [path, file] = it->second;
+            if (file) {
+                const size_t slash = path.rfind('/');
+                watch_heard(w, slash == 0 ? "/" : path.substr(0, slash));
+            } else {
+                watch_heard(w, path);
+                if (e->mask & (IN_DELETE_SELF | IN_MOVE_SELF)) {  // (the folder itself gone: the one it was in too)
+                    const size_t slash = path.rfind('/');
+                    if (slash != std::string::npos) watch_heard(w, slash == 0 ? "/" : path.substr(0, slash));
+                }
+            }
+            if (e->mask & IN_IGNORED) w.wds.erase(e->wd);
+        }
+    }
+#endif
+}
+
+// What has been heard, told once it has gathered.
+void watch_tell(Client& cl) {
+    const Clock::time_point now = Clock::now();
+    for (auto& [id, w] : cl.watches) {
+        if (w.heard.empty() && !w.all && !(w.lost && w.since != Clock::time_point{})) continue;
+        if (now - w.since < kWatchGather) continue;
+        Writer m;
+        m.u32(id).u8(static_cast<uint8_t>((w.lost ? kChangedLost : 0) | (w.all ? kChangedAll : 0))).u32(static_cast<uint32_t>(w.heard.size()));
+        for (const std::string& d : w.heard) m.str(d);
+        send_frame(cl, kChanged, 0, m.b);
+        w.heard.clear();
+        w.all = false;
+        w.since = {};
+    }
+}
+
 void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::string_view body) {
     Reader r(body.data(), body.size());
     Writer w;
@@ -926,6 +1382,35 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
                 Writer out;
                 out.u8(status).u64(size).i64(m).str(data);
                 reply(*cl, id, out, true);
+            });
+        }
+        case kEdited: {
+            const uint32_t number = r.u32();
+            if (const auto it = editing.find(number); it != editing.end()) {
+                edit_answer(it->second.fd, "done\n");
+                editing.erase(it);
+            }
+            return;
+        }
+        case kTable: {
+            const uint8_t what = r.u8();
+            std::string rest(r.p, r.n);  // (what goes with it, for the thread of its own)
+            return on_its_own([cl, id, what, rest = std::move(rest)] {
+                Reader rr(rest.data(), rest.size());
+                Writer out;
+                table_op(cl, what, rr, out);
+                reply(*cl, id, out, true);
+            });
+        }
+        case kSample: {
+            const uint32_t most = std::min<uint32_t>(r.u32(), 1000);
+            return on_its_own([cl, id, most] {
+                blit::MachineSample m;
+                std::string why;
+                const bool ok = blit::machine_sample(most, &m, &why);
+                Writer out;
+                out.u8(ok).str(why).str(ok ? blit::machine_sample_encode(m) : std::string());
+                reply(*cl, id, out);
             });
         }
         case kQuery: {
@@ -1018,6 +1503,13 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             const bool ok = ::realpath(path.c_str(), real) != nullptr;
             w.u8(ok).str(ok ? std::string(real) : path);
             return reply(*cl, id, w);
+        }
+        case kWatch: {
+            const uint32_t watch = r.u32();
+            const uint8_t what = r.u8();
+            const std::string path = r.str();
+            if (r.ok) watch_op(*cl, watch, what, path);
+            return;
         }
         case kWhich: {
             w.str(which(r.str(), s.var("PATH")));
@@ -1133,6 +1625,10 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             std::vector<std::string> env(r.u32());
             for (std::string& e : env) e = r.str();
             const uint8_t flags = r.n > 0 ? r.u8() : 0;
+            // (EDITOR: this agent, asking the session's blit to open the files; where blit has not set one.)
+            const bool has_editor = std::ranges::any_of(env, [](const std::string& e) { return e.starts_with("EDITOR=") || e.starts_with("VISUAL="); });
+            if (!has_editor && !s.name.empty() && edit_server())
+                env.insert(env.end(), {"EDITOR=" + edit_program, "VISUAL=" + edit_program, "BLIT_EDIT_SOCKET=" + edit_path, "BLIT_EDIT_SESSION=" + s.name});
             blit::Pty p;
             std::string err;
             const bool ok = blit::pty_spawn(argv, cwd, env, rows, cols, &p, &err, s.env.empty() ? nullptr : &s.env);  // (in the connection's environment)
@@ -1254,8 +1750,13 @@ void run(std::shared_ptr<Client> first) {
                 ++it;
                 continue;
             }
-            if (c.session && c.session->client == *it) detach(*c.session);
+            if (c.session && c.session->client == *it) {
+                edit_lost(c.session.get());
+                detach(*c.session);
+            }
             c.session.reset();
+            for (auto& [wid, w] : c.watches) watch_end(w);
+            c.watches.clear();
             if (c.in >= 0) ::close(c.in);
             if (c.out >= 0 && c.out != c.in) ::close(c.out);
             c.in = c.out = -1;
@@ -1320,9 +1821,15 @@ void run(std::shared_ptr<Client> first) {
                 else if (c.in >= 0 && c.close_in && !c.pty) ::close(c.in), c.in = -1;  // (a terminal's input is its output: it stays)
             }
         }
+        const size_t watches_at = fds.size();
+        std::vector<Client::Watching*> watched;
+        for (const std::shared_ptr<Client>& c : clients)
+            for (auto& [wid, w] : c->watches)
+                if (w.fd >= 0) fds.push_back({w.fd, POLLIN, 0}), watched.push_back(&w);
         if (::poll(fds.data(), fds.size(), 50) < 0 && errno != EINTR) return;
         if (fds[0].revents & POLLIN)
             while (::read(wake_r, buf, sizeof buf) > 0) {}
+        edit_hand_on();
         if (listening && listen_fd >= 0 && fds.size() > first_client && fds[first_client].fd == listen_fd && (fds[first_client].revents & POLLIN)) {
             for (;;) {
                 const int c = ::accept(listen_fd, nullptr, nullptr);
@@ -1378,7 +1885,10 @@ void run(std::shared_ptr<Client> first) {
             cl->got.erase(0, at);
         }
         // What the programs wrote, and what they are to be given.
-        for (size_t i = 0; children_at + i < fds.size(); ++i) {
+        for (size_t i = 0; i < watched.size(); ++i)
+            if (fds[watches_at + i].revents & POLLIN) watch_read(*watched[i]);
+        for (const std::shared_ptr<Client>& c : clients) watch_tell(*c);
+        for (size_t i = 0; children_at + i < watches_at; ++i) {
             if (!fds[children_at + i].revents) continue;
             Child& c = *who[i].first;
             Session& s = *whose[i];
@@ -1529,6 +2039,7 @@ int serve_here() {
         ::fcntl(1, F_SETFL, ::fcntl(1, F_GETFL) & ~O_NONBLOCK);
         cl->flush();
     }
+    edit_end();
     std::_Exit(0);  // (no waiting for the finder's threads)
 }
 
@@ -1555,6 +2066,7 @@ int serve(const std::string& path) {
     sock_path = path, listen_fd = fd, lock_fd = lock;
     run(nullptr);
     stop_listening();  // (before the lock goes: a new one makes its own)
+    edit_end();
     std::_Exit(0);
 }
 
@@ -1613,6 +2125,12 @@ int attach(const char* self) {
 int main(int argc, char** argv) {
     std::signal(SIGPIPE, SIG_IGN);
     const std::string_view mode = argc > 1 ? argv[1] : "";
+    if (mode == "--edit") return edit_files(argc, argv, 2);  // (EDITOR in a terminal of the agent's)
+    if (std::string_view(argv[0]).ends_with("-edit")) return edit_files(argc, argv, 1);  // (the same, by its link)
+    {
+        char real[PATH_MAX];
+        self_path = ::realpath(argv[0], real) ? std::string(real) : std::string();
+    }
     if (mode == "--attach") return attach(argv[0]);
     if (mode == "--usb") {  // (this machine's USB devices, for blit's probe picker: usb.hpp)
         const std::string list = blit::usb_text(blit::usb_list());
@@ -1620,6 +2138,7 @@ int main(int argc, char** argv) {
     }
     if (mode == "--serial") return blit::pump_serial(argc - 2, argv + 2);  // (a serial port here, for blit there: pump.hpp)
     if (mode == "--connect" && argc > 2) return blit::pump_connect(argv[2]);  // (a TCP port reached from here)
+    if (mode == "--accept" && argc > 2) return blit::pump_accept(argv[2]);    // (a port here listened on, for one on blit's machine: ssh -R)
     if (mode == "--serve" && argc > 2) return serve(argv[2]);
     return serve_here();
 }

@@ -52,8 +52,8 @@ void blit_frames_free(BlitFrames* f);
 int blit_fetch(const char* url, int timeout_ms, size_t max_bytes, char** data, size_t* size, char* err, size_t err_size);
 
 /* PDF documents (the system's CoreGraphics on Apple's systems, and PDFKit
- * for their text, links and outline). Not to be used from two threads at
- * once. */
+ * for their text, links and outline; on Linux poppler's programs, run
+ * apart: picture_linux.cpp). Not to be used from two threads at once. */
 typedef struct BlitPdf BlitPdf;
 /* The document in these bytes (copied). Null, and why in err, if it
  * cannot be read. One locked with a password opens locked
@@ -62,7 +62,8 @@ BlitPdf* blit_pdf_open(const void* data, size_t size, char* err, size_t err_size
 void blit_pdf_close(BlitPdf* pdf);
 int blit_pdf_locked(const BlitPdf* pdf);
 /* The password tried on a locked document: 1 if it opened it. Nothing
- * keeps the password. */
+ * keeps the password (on Linux, the document does while it is open, for
+ * the programs that read it). */
 int blit_pdf_unlock(BlitPdf* pdf, const char* password);
 int blit_pdf_pages(const BlitPdf* pdf);
 /* A page's size in points, as it is shown (turned, if the page says so). */

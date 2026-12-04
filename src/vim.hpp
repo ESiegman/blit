@@ -9,6 +9,7 @@
 // VimKey, and what is not the text's business (save, close, another split)
 // goes out as a VimRequest for the application to carry out.
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -87,6 +88,9 @@ struct VimRequest {
         kReload,      // :e!: the file read again, its changes here dropped
         kCommand,     // gS gL gX gC: a command of the editor's, by its name (arg; kVimCommands)
         kLink,        // gx: the link at the cursor (arg: the address or name written there, if any)
+        kAlternate,   // <C-^>, :e #, :b#: the file shown here before this one (n: the count, 0 none)
+        kShell,       // :!CMD (arg; ranged: the lines line0 to line1 filtered through it, their text in `name`), the ! operator
+        kChange,      // ]c [c: n git changes on (or back)
     };
     u8 kind = 0;
     std::string arg;
@@ -110,6 +114,10 @@ inline constexpr VimCommandKey kVimCommands[] = {
     {'C', "Reconnect to the servers that dropped"},
     {'B', "Flash the board"},
     {'W', "Open the last run's waves"},
+    {'1', "Go to pinned file 1"},
+    {'2', "Go to pinned file 2"},
+    {'3', "Go to pinned file 3"},
+    {'4', "Go to pinned file 4"},
 };
 
 class Vim final : public EditWatch {
@@ -151,11 +159,33 @@ public:
     // q, @, and Ctrl-R or Ctrl-V in Insert mode): no mapping applies to it.
     bool awaiting_char() const {
         return await_ == kFindChar || await_ == kReplaceChar || await_ == kRegisterName || await_ == kMarkSet || await_ == kMarkJump || await_ == kMacroStart ||
-               await_ == kMacroPlay || await_ == kInsertRegister || await_ == kInsertLiteral;
+               await_ == kMacroPlay || await_ == kInsertRegister || await_ == kInsertLiteral || await_ == kSurroundAdd || await_ == kSurroundName ||
+               await_ == kSurroundDelete || await_ == kSurroundChange || await_ == kSurroundChangeTo || await_ == kJumpChars;
     }
+    // Normal mode with no command begun.
+    bool idle() const { return mode_ == kNormal && !op_ && !counted_ && !reg_ && await_ == kNothing; }
     // Runs a command line, as typed after ":" (for scripts).
     void ex(Editor& ed, std::string_view line) { run_command(ed, std::string(line)); }
     std::vector<VimRequest> take() { return std::exchange(requests_, {}); }
+    // What :reg and :marks list (only those named in `which`, if any), a line each, a heading first.
+    std::vector<std::string> registers_list(std::string_view which) const;
+    std::vector<std::string> marks_list(const Editor& ed, std::string_view which) const;
+
+    // What a project keeps of Vim from one run to the next (its state file,
+    // appsession.cpp): the registers, the macros, the command line's and
+    // search's history, and the marks as places in files. `where` gives a
+    // document's file and the line and byte in it of an offset (false: it has
+    // no file, and its marks are not kept).
+    using MarkWhere = std::function<bool(u64 buffer, u64 off, std::string* path, u64* line, u64* col)>;
+    std::string state_text(const MarkWhere& where) const;
+    // A state file read: what it has takes the place of what there is. Its
+    // marks are given to each file's document as it comes in front (marks_for).
+    void state_take(std::string_view text);
+    // The marks kept for the file `path`, given to its document (`off`: a
+    // line and a byte in it as an offset there).
+    void marks_for(u64 buffer, const std::string& path, const std::function<u64(u64 line, u64 col)>& off);
+    // A document closed: its marks kept by its file, for when it is opened again.
+    void marks_away(u64 buffer, const MarkWhere& where);
 
     // Another document comes to the front. suspend() is for the one that
     // was there (Insert mode ends in it); forget() instead, if it has gone;
@@ -197,6 +227,9 @@ public:
     u64 buffer_id = 0;   // marks belong to a document
     bool read_only = false;
     std::string shift = "    ";  // what > puts before a line and < takes away
+    // Vim's 'ignorecase' and 'smartcase': a search typed finds either case,
+    // unless (with smart_case) it has a capital in it. \c and \C still decide.
+    bool ignore_case = false, smart_case = false;
     // What goes before and after a line to make a comment of it (gc): "// "
     // and "", or "<!-- " and " -->". Both empty: the language has none.
     std::string comment_left, comment_right;
@@ -214,6 +247,18 @@ public:
     // word's start and end: aB and iB take it where it is nearer in than
     // the braces around.
     std::function<bool(u64 at, u32 count, u64* open, u64* open_end, u64* close, u64* close_end)> word_block;
+    // The definitions the syntax tree knows of around the window and the
+    // cursor (functions, classes), in the order they start: af, ic, ]m.
+    // `kind` as a language server's symbols have it (12 a function, 6 a
+    // method, 5 a class...).
+    struct Scope {
+        u64 start = 0, end = 0, name_at = 0;
+        u8 kind = 0;
+    };
+    std::function<void(std::vector<Scope>*)> scopes;
+    // The syntax tree's nodes around the bytes [lo, hi), the smallest
+    // first, each larger than the one before (an and in, Neovim's).
+    std::function<bool(u64 lo, u64 hi, std::vector<std::pair<u64, u64>>*)> nodes_around;
 
     // The search pattern whose matches are to be shown (hlsearch), or empty.
     // A pattern with nothing special in it is looked for as text (the
@@ -274,6 +319,52 @@ public:
         highlight_on_ = true;
         search_forward_ = true;
     }
+    // :s being typed on the command line, its pattern and replacement
+    // complete enough to show what it would do (Neovim's 'inccommand'):
+    // the matches on lines line0..line1 (the first of each line unless
+    // `all`), each to become `with` by :s's rules.
+    struct SubPreview {
+        bool on = false;
+        Pattern p;
+        std::string with;
+        u64 line0 = 0, line1 = 0;
+        bool all = false;
+    };
+    // Multiple cursors, Neovim's way (Q, zq, {Visual}Q, q=, CTRL-L, gQ,
+    // g CTRL-A, ]C [C). What a command asks of the carets is kept until
+    // the application has run the command at each caret it runs it at,
+    // and then done once (apply_carets()).
+    struct CaretOp {
+        enum Kind : u8 { kToggle, kAdd, kClear, kRestore, kCounter, kFollow } kind = kToggle;
+        u64 at = 0;
+        i64 n = 0;
+        std::vector<u64> list;
+    };
+    std::vector<CaretOp> take_caret_ops() { return std::exchange(caret_ops_, {}); }
+    void apply_carets(Editor& ed, const std::vector<CaretOp>& ops);
+    // The carets ended (Esc, CTRL-L): where they were kept for gQ and ]C.
+    void end_carets(Editor& ed);
+    // 'follow' (q=): every key at every caret, motions too. Off (after Q),
+    // keys move the primary alone and what a command changes is changed
+    // again at each of the others.
+    bool follow = true;
+    // A cursor Q placed where the primary still is (it becomes a caret of
+    // its own when the primary moves away), or kNone.
+    u64 placed() const { return placed_; }
+    // Jump labels (gs and what is typed after it): each place on screen
+    // the typed text is, and the letter that goes there (0: none, too many).
+    struct JumpLabel {
+        u64 at = 0;
+        char label = 0;
+    };
+    const std::vector<JumpLabel>& jump_labels() const { return labels_; }
+    size_t jump_typed() const { return jump_typed_.size(); }
+    // The text cx marked, waiting for the second (shown lit).
+    bool exchange_marked(u64* lo, u64* hi) const {
+        *lo = exchange_.lo, *hi = exchange_.hi;
+        return exchange_.set;
+    }
+    const SubPreview& sub_preview() const { return preview_; }
 
 private:
     struct Motion {
@@ -289,7 +380,7 @@ private:
         bool linewise = false;
         bool blockwise = false;  // a rectangle: its lines go side by side with the text, not between
     };
-    enum Await : u8 { kNothing, kFindChar, kReplaceChar, kRegisterName, kMarkSet, kMarkJump, kMacroStart, kMacroPlay, kObject, kPrefixG, kPrefixZ, kPrefixWindow, kInsertRegister, kPrefixBracket, kInsertLiteral };
+    enum Await : u8 { kNothing, kFindChar, kReplaceChar, kRegisterName, kMarkSet, kMarkJump, kMacroStart, kMacroPlay, kObject, kPrefixG, kPrefixZ, kPrefixWindow, kInsertRegister, kPrefixBracket, kInsertLiteral, kSurroundAdd, kSurroundName, kSurroundDelete, kSurroundChange, kSurroundChangeTo, kJumpChars };
 
     u32 normal_key(Editor& ed, const VimKey& k);
     u32 insert_key(Editor& ed, const VimKey& k);
@@ -299,6 +390,14 @@ private:
     bool motion(Editor& ed, u32 c, bool ctrl, u32 count, bool counted, Motion* out);
     bool text_object(Editor& ed, u32 c, bool around, u32 count, u64* lo, u64* hi, bool* linewise);
     void operate(Editor& ed, char op, u64 lo, u64 hi, bool linewise);
+    void reindent(Editor& ed, u64 line0, u64 line1);
+    void surround_add(Editor& ed, u32 ch);
+    bool surround_find(Editor& ed, u32 ch, u32 count, u64* olo, u64* ohi, u64* clo, u64* chi);
+    void surround_change(Editor& ed, u32 ch, bool to_new);
+    void exchange(Editor& ed, u64 lo, u64 hi);
+    void place_by_motion(Editor& ed, u32 c, bool ctrl, u32 count, bool counted);
+    bool scope_object(Editor& ed, const Scope& s, bool around, u64* lo, u64* hi, bool* linewise);
+    bool argument_object(Editor& ed, bool around, u32 count, u64* lo, u64* hi);
     void operate_lines(Editor& ed, char op, u64 line0, u64 line1, bool keep_column = false);
     void toggle_comment(Editor& ed, u64 line0, u64 line1);
     bool commented(const Editor& ed, u64 line) const;
@@ -309,6 +408,27 @@ private:
     void indent_closer(Editor& ed, u64 line);
     void leave_visual(Editor& ed);
     void run_command(Editor& ed, std::string line);
+    void preview_command(Editor& ed);
+    SubPreview preview_;
+    bool previewed_ = false;      // the preview has put its pattern in the search's place (Esc puts it back)
+    bool saved_highlight_ = false;
+    void run_one(Editor& ed, std::string line);
+    // An Ex address at line[*at] (a number, . $ 'x /pat/ ?pat?, then +N -N),
+    // as a line number from 1 (0: before the first). False: none there;
+    // *error then says if it was one that could not be found.
+    bool ex_address(Editor& ed, const std::string& line, size_t* at, u64 here, i64* out, std::string* error);
+    // What is typed as a search, by 'ignorecase' and 'smartcase'.
+    Pattern typed_pattern(std::string_view typed, bool smart = true) const;
+    void ex_global(Editor& ed, u64 line0, u64 line1, std::string_view rest, bool invert);
+    void ex_normal(Editor& ed, bool ranged, u64 line0, u64 line1, std::string_view keys);
+    void ex_sort(Editor& ed, u64 line0, u64 line1, std::string_view arg, bool reverse);
+    void ex_move(Editor& ed, u64 line0, u64 line1, std::string_view arg, bool copy);
+    // Lines that :g and :normal are to visit, by their start and line break,
+    // moved by edits (edited()); a line taken away is ~0.
+    // (One list for each :g and :normal under way, the innermost last.)
+    std::vector<std::vector<std::pair<u64, u64>>> line_marks_;
+    int ex_depth_ = 0;
+    bool in_global_ = false;
     void substitute(Editor& ed, u64 line0, u64 line1, std::string_view rest, bool flags = true);
     u32 confirm_key(Editor& ed, const VimKey& k);
     void confirm_next(Editor& ed);
@@ -349,6 +469,12 @@ private:
 
     std::unordered_map<char, std::shared_ptr<const Register>> regs_;
     std::unordered_map<u64, u64> marks_;  // buffer id * 256 + the mark's letter -> offset
+    // Marks of files with no document open (a state file's, a closed one's): letter, line, byte in it.
+    struct FileMark {
+        char name = 0;
+        u64 line = 0, col = 0;
+    };
+    std::map<std::string, std::vector<FileMark>> file_marks_;
 
     // Insert mode.
     u32 insert_count_ = 1;
@@ -457,6 +583,35 @@ private:
     const Editor* lines_buf_ = nullptr;
     std::string typed_;
     std::vector<VimRequest> requests_;
+    // Surround (ys, yS, ds, cs, Visual S): the text an operator went over,
+    // waiting for the character to put around it; or what is around the
+    // cursor being changed (cs), and a tag's or a function's name typed.
+    struct Surround {
+        bool waiting = false;       // (an operator just went over it: kSurroundAdd next)
+        bool line_content = false;  // yss: the line's text, its blanks at either end left out
+        bool own_lines = false, indent = false;
+        u64 lo = 0, hi = 0;
+        char kind = 0;  // 't' a tag, 'f' a function call, being named
+        char from = 0;  // cs: what is around now
+        bool change = false;
+        std::string name;
+    } surround_;
+    // Exchange (cx): the first text marked, kept in step with edits.
+    struct Exchange {
+        bool set = false;
+        u64 lo = 0, hi = 0;
+    } exchange_;
+    std::vector<JumpLabel> labels_;
+    std::string jump_typed_;
+    void jump_find(const Editor& ed);
+    std::vector<CaretOp> caret_ops_;
+    u64 placed_ = ~0ull;
+    std::vector<u64> saved_carets_;  // the last carets' places, the primary's first (gQ, ]C)
+    u64 place_lo_ = ~0ull, place_hi_ = ~0ull;  // zq in Visual mode: the range it places in
+    void caret_op(const Editor& ed, CaretOp op) {
+        if (ed.on_primary()) caret_ops_.push_back(std::move(op));
+    }
+    std::vector<std::pair<u64, u64>> node_history_;  // what each "an" in Visual mode grew from ("in" goes back)
 };
 
 }  // namespace blit

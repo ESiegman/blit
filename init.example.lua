@@ -67,6 +67,10 @@
 --     operator = "#908caa",
 --     punctuation = "#908caa",
 --   },
+--   -- A terminal's 16 colours, black to white and then the bright ones
+--   -- (without them, blit's own):
+--   ansi = { "#26233a", "#eb6f92", "#31748f", "#f6c177", "#9ccfd8", "#c4a7e7", "#ebbcba", "#e0def4",
+--            "#6e6a86", "#eb6f92", "#31748f", "#f6c177", "#9ccfd8", "#c4a7e7", "#ebbcba", "#e0def4" },
 -- }
 -- blit.opt.theme = "mine"
 
@@ -172,6 +176,7 @@
 -- blit.opt.panel.open = false     -- true: show it when blit starts
 -- blit.opt.panel.width = 32       -- in characters
 -- blit.opt.panel.watch = true      -- what other programs change in the working folder shown at once
+-- blit.opt.panel.reveal = true     -- the tree's folders opened down to the file in front
 
 ---------------------------------------------------------------- editing
 -- blit.opt.editor.modal = true          -- Vim's modes and keys (Normal, Insert, Visual, the : line); false: typing types
@@ -193,6 +198,10 @@
 -- blit.opt.editor.indent_guides = true  -- a coloured line down each level of indentation
 -- blit.opt.editor.indent_width = 0      -- columns per level for those lines; 0 = worked out from each file
 -- blit.opt.editor.scrolloff = 0         -- lines kept in view above and below the cursor (a jump's place is a third of the way down)
+-- blit.opt.editor.ignore_case = false  -- Vim's / ? :s :g find either case (Vim's ignorecase; \c and \C in a pattern still decide)
+-- blit.opt.editor.smart_case = false   -- and with it, a pattern with a capital in it finds only that case (Vim's smartcase)
+-- blit.opt.editor.whitespace = false   -- spaces and tabs drawn as faint dots and arrows (Vim's list)
+-- blit.opt.editor.ruler = 0            -- a faint line down after this column, 80 or 100 (Vim's colorcolumn); 0 = none
 
 ---------------------------------------------------------------- scrolling
 -- blit.opt.scroll.lines = 3         -- lines per mouse wheel notch
@@ -206,6 +215,7 @@
 -- blit.opt.docs.devdocs = ""        -- where DevDocs is, for a mirror (its docs.json, and each set's files under it); empty: DevDocs' own
 -- blit.opt.search.gitignore = true  -- leave out what .gitignore files say (build folders and compiled files are left out anyway)
 -- blit.opt.search.hidden = true     -- show files and folders whose names start with a dot
+-- blit.opt.search.preview = true    -- Go to file and Search in files show the file chosen beside the list (or under it)
 
 ---------------------------------------------------------------- the Markdown preview
 -- blit.opt.markdown.web_pictures = false  -- fetch its pictures on the web (kept in blit's cache); off, their alt text shows, as a link
@@ -225,6 +235,10 @@
 ---------------------------------------------------------------- other machines
 -- blit.opt.remote.agent_idle = 10   -- minutes blit's agent there waits, with nothing working and no blit attached, before it ends
 -- blit.opt.remote.agent_keep = 24   -- hours it keeps what is working with no blit attached
+
+---------------------------------------------------------------- terminals
+-- blit.opt.terminal.shell_integration = true   -- zsh, bash and fish started with blit's file, which marks their prompts (your files left as they are)
+-- blit.opt.terminal.notify = true              -- a program's notification is the system's while blit is behind another window
 
 ---------------------------------------------------------------- building
 -- blit.opt.build.notify = true   -- a task that ends while blit is behind another window says so in a notification of the system's

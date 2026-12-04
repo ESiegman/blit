@@ -11,6 +11,8 @@
 #include <cstring>
 
 #include "finder.hpp"
+#include "remote.hpp"
+#include "sample.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
@@ -87,7 +89,7 @@ struct ScriptApi {
             const std::string_view name(k);
             if (name.size() > key.size() && name.starts_with(key) && name[key.size()] == '.') return true;
         }
-        for (const std::string_view open : {"themes", "lsp.servers", "syntax.grammars", "syntax.styles", "format.programs"})
+        for (const std::string_view open : {"themes", "lsp.servers", "syntax.grammars", "syntax.styles", "format.programs", "remote.hosts", "remote.ports"})
             if (key == open || (key.size() > open.size() && key.starts_with(open) && key[open.size()] == '.')) return true;
         return false;
     }
@@ -931,9 +933,164 @@ struct ScriptApi {
         return 0;
     }
 
+    // blit.system with {host = "NAME"}: run on that machine (a host as
+    // ssh://NAME/… names it), by blit's agent there, cwd a folder there;
+    // what it says comes back as a job's here does.
+    static int system_there(lua_State* L, App& a, App::ScriptUi& s, const std::string& host, JobSpec job, i64 timeout_ms, App::ScriptUi::JobCalls calls) {
+        EngineSpec spec;
+        spec.host = host;
+        spec.argv = std::move(job.argv);
+        spec.cwd = std::move(job.cwd);
+        spec.env = std::move(job.env);
+        spec.input = std::move(job.input);
+        const std::string program = spec.argv.front();
+        if (!lua_isfunction(L, 3)) {  // waited for, here and now
+            s.unref(calls.out);
+            s.unref(calls.err);
+            const u32 limit = static_cast<u32>(timeout_ms > 0 ? timeout_ms : static_cast<i64>(a.cfg_.script_timeout_ms));
+            spec.timeout_ms = limit;
+            auto out = std::make_shared<std::string>(), err = std::make_shared<std::string>();
+            auto code = std::make_shared<int>(-1);
+            auto why = std::make_shared<std::string>();
+            auto late = std::make_shared<bool>(false);
+            std::shared_ptr<Engine> e = Engine::run(
+                std::move(spec), [out, err](std::string_view line, Engine::Stream st) { (st == Engine::kErr ? *err : *out).append(line).push_back('\n'); },
+                [code, why, late](const EngineExit& x) {
+                    *code = x.started ? x.code : -1;
+                    *why = x.error;
+                    *late = x.timed_out;
+                });
+            while (!e->wait(5)) {
+                if (s.deadline && now_ns() > s.deadline) {
+                    e->cancel();
+                    e->wait(-1);
+                    return fail("blit.system: %s did not finish in time (it was stopped)", program.c_str());
+                }
+            }
+            if (*late) return fail("blit.system: %s did not finish in time (it was stopped)", program.c_str());
+            if (*code < 0 && !why->empty()) err->append(*why).push_back('\n');
+            lua_createtable(L, 0, 3);
+            lua_pushinteger(L, *code);
+            lua_setfield(L, -2, "code");
+            lua_pushlstring(L, out->data(), out->size());
+            lua_setfield(L, -2, "stdout");
+            lua_pushlstring(L, err->data(), err->size());
+            lua_setfield(L, -2, "stderr");
+            return 1;
+        }
+        lua_pushvalue(L, 3);
+        calls.exit = luaL_ref(L, LUA_REGISTRYINDEX);
+        const u64 id = s.next_there++;
+        s.job_calls[id] = calls;
+        if (timeout_ms > 0) spec.timeout_ms = static_cast<u32>(timeout_ms);
+        const bool stream_out = calls.out != LUA_NOREF, stream_err = calls.err != LUA_NOREF;
+        auto held = std::make_shared<JobEvent>();  // (what is not streamed, for the end)
+        App::ScriptUi* ui = &s;  // (its runs end before it goes: script_stop lets go of them)
+        const auto put = [ui](JobEvent e) {
+            {
+                std::lock_guard lock(ui->there_mu);
+                ui->there_events.push_back(std::move(e));
+            }
+            ui->there_said = true;
+            post_wake(Wake::kScript);
+        };
+        s.there_runs[id] = Engine::run(
+            std::move(spec),
+            [id, held, stream_out, stream_err, put](std::string_view line, Engine::Stream st) {
+                const bool err = st == Engine::kErr;
+                if (err ? stream_err : stream_out) {
+                    JobEvent e;
+                    e.id = id;
+                    e.kind = err ? JobEvent::kErr : JobEvent::kOut;
+                    e.out = std::string(line) + "\n";
+                    put(std::move(e));
+                } else {
+                    (err ? held->err : held->out).append(line).push_back('\n');
+                }
+            },
+            [id, held, put](const EngineExit& x) {
+                JobEvent e = std::move(*held);
+                e.id = id;
+                e.kind = JobEvent::kExit;
+                e.code = x.started ? x.code : -1;
+                if (!x.started && !x.error.empty()) e.err += x.error + "\n";
+                put(std::move(e));
+            });
+        lua_pushinteger(L, static_cast<lua_Integer>(id));
+        return 1;
+    }
+
     // Programs: blit.system(argv, opts, on_exit). With on_exit: the job's
     // number, and on_exit({code, stdout, stderr}) when it is done. Without:
     // it is waited for, and that table returned.
+    // blit.machine([{host = "box", most = 5}]): one look at this machine,
+    // or another (its agent's kSample): CPU since the look before, memory,
+    // swap, load, and the processes using most CPU and memory.
+    static void push_procs(lua_State* L, const std::vector<MachineProc>& v) {
+        lua_createtable(L, static_cast<int>(v.size()), 0);
+        for (size_t i = 0; i < v.size(); ++i) {
+            const MachineProc& m = v[i];
+            lua_createtable(L, 0, 5);
+            lua_pushinteger(L, m.pid);
+            lua_setfield(L, -2, "pid");
+            lua_pushlstring(L, m.user.data(), m.user.size());
+            lua_setfield(L, -2, "user");
+            lua_pushlstring(L, m.command.data(), m.command.size());
+            lua_setfield(L, -2, "command");
+            lua_pushnumber(L, m.cpu);
+            lua_setfield(L, -2, "cpu");
+            lua_pushinteger(L, static_cast<lua_Integer>(m.rss));
+            lua_setfield(L, -2, "rss");
+            lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
+    }
+    static int machine(lua_State* L) {
+        if (!lua_isnoneornil(L, 1) && !lua_istable(L, 1)) return fail("blit.machine: the options are a table");
+        const std::string host = field_str(L, 1, "host");
+        const i64 most = std::clamp<i64>(field_int(L, 1, "most", 5), 0, 1000);
+        MachineSample m;
+        std::string why;
+        if (host.empty()) {
+            if (!machine_sample(static_cast<u32>(most), &m, &why)) return fail("blit.machine: %s", why.c_str());
+        } else {
+            std::string there;
+            const std::shared_ptr<Remote> r = remote_for(remote_prefix(host) + "/", &there, kRemoteWaitMs);
+            if (!r) return fail("blit.machine: %s", remote_error(remote_prefix(host) + "/").c_str());
+            if (!r->sample(static_cast<u32>(most), &m, &why)) return fail("blit.machine: %s", why.c_str());
+        }
+        lua_createtable(L, 0, 8);
+        lua_pushnumber(L, m.cpu);
+        lua_setfield(L, -2, "cpu");
+        lua_createtable(L, static_cast<int>(m.cores.size()), 0);
+        for (size_t i = 0; i < m.cores.size(); ++i) {
+            lua_pushnumber(L, m.cores[i]);
+            lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
+        lua_setfield(L, -2, "cores");
+        auto put = [&](const char* name, std::initializer_list<std::pair<const char*, u64>> kv) {
+            lua_createtable(L, 0, static_cast<int>(kv.size()));
+            for (const auto& [k, v] : kv) {
+                lua_pushinteger(L, static_cast<lua_Integer>(v));
+                lua_setfield(L, -2, k);
+            }
+            lua_setfield(L, -2, name);
+        };
+        put("memory", {{"total", m.mem_total}, {"used", m.mem_used}, {"cached", m.mem_cached}});
+        put("swap", {{"total", m.swap_total}, {"used", m.swap_used}});
+        lua_createtable(L, 3, 0);
+        for (int i = 0; i < 3; ++i) {
+            lua_pushnumber(L, m.load[i]);
+            lua_rawseti(L, -2, i + 1);
+        }
+        lua_setfield(L, -2, "load");
+        lua_pushinteger(L, m.procs);
+        lua_setfield(L, -2, "procs");
+        push_procs(L, m.by_cpu);
+        lua_setfield(L, -2, "by_cpu");
+        push_procs(L, m.by_mem);
+        lua_setfield(L, -2, "by_mem");
+        return 1;
+    }
     static int system(lua_State* L) {
         if (!lua_istable(L, 1) || lua_rawlen(L, 1) == 0) return fail("blit.system: a list of the program and its arguments is wanted");
         if (!lua_isnoneornil(L, 2) && !lua_istable(L, 2)) return fail("blit.system: the options are a table");
@@ -966,6 +1123,7 @@ struct ScriptApi {
         else lua_pop(L, 1);
         if (field(L, 2, "stderr") == LUA_TFUNCTION) calls.err = luaL_ref(L, LUA_REGISTRYINDEX), spec.stream_err = true;
         else lua_pop(L, 1);
+        if (const std::string host = field_str(L, 2, "host"); !host.empty()) return system_there(L, a, s, host, std::move(spec), timeout_ms, calls);
         if (!s.jobs) {
             s.jobs = std::make_unique<Jobs>();
             s.jobs->set_notify([] {
@@ -1794,6 +1952,7 @@ const luaL_Reg kTop[] = {
     {"off", api<ScriptApi::off>},             {"group", api<ScriptApi::group>},          {"emit", api<ScriptApi::emit>},
     {"defer", api<ScriptApi::defer>},         {"every", api<ScriptApi::every>},          {"schedule", api<ScriptApi::schedule>},
     {"stop", api<ScriptApi::stop>},           {"system", api<ScriptApi::system>},        {"kill", api<ScriptApi::kill>},
+    {"machine", api<ScriptApi::machine>},
     {"buf", api<ScriptApi::buf>},             {"bufs", api<ScriptApi::bufs>},            {"info", api<ScriptApi::info>},
     {"lines", api<ScriptApi::lines>},         {"set_lines", api<ScriptApi::set_lines>},  {"text", api<ScriptApi::text>},
     {"insert", api<ScriptApi::insert>},       {"cursor", api<ScriptApi::cursor>},        {"set_cursor", api<ScriptApi::set_cursor>},

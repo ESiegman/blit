@@ -76,6 +76,26 @@ enum Op : uint8_t {
                  //   answer crosses, its cells as text (a null empty, a blob as hex), and each column's kinds of
                  //   value seen (1 whole number, 2 other number, 4 text); cut: there were more rows than `most`,
                  //   or more than kQueryMost of answer. A large answer comes in kPart frames)
+    kWatch,      // u32 watch, u8 what (kWatchStop, kWatchRoot, kWatchDir, kWatchFile), str path -> nothing
+                 //   (from agent 8: a folder there watched for what changes in it, as watch.hpp watches one here:
+                 //   kWatchRoot begins it again from that folder, kWatchDir adds a folder under it as the tree reads
+                 //   it, kWatchFile a file, heard as it is written; what changes is told with kChanged, a moment
+                 //   after it has begun. An agent that cannot watch (no inotify there) says so in a kChanged)
+    kSample,     // u32 most -> u8 ok, str error, bytes (sample.hpp's machine_sample_encode)
+                 //   (from agent 9: one look at the machine: its CPUs since the look before, memory, swap, load,
+                 //   and the `most` processes using most CPU and most memory)
+    kTable,      // u8 what, then by what (from agent 9: a CSV or TSV file there read as a table by the agent, table.hpp's
+                 //   indexer compiled in, so that only the rows shown cross; blit asks it for files larger than it fetches):
+                 //   kTableOpen: str path -> u8 ok, str error, u32 table, u64 rows, str kind, u32 n, n * (str name, u8 type, u32 width)
+                 //   kTableRows: u32 table, u64 from, u32 count -> u32 n, n * (u64 row's number, u32 cells, cells * str)
+                 //     (rows of its order: the file's, until kTableOrder gives it another)
+                 //   kTableOrder: u32 table, u32 n, n * (u32 column, str filter as typed), i64 sort column (-1: none), u8 ascending,
+                 //     i64 keep (a row's number) -> u8 ok, str error, u64 rows, i64 where keep is in them (-1: not)
+                 //   kTableFind: u32 table, u64 from, str needle, i64 column (-1: any), u8 forward -> i64 found (-1: none)
+                 //   kTableStats: u32 table, u32 column -> bytes (table_stats_encode)
+                 //   kTableClose: u32 table -> nothing
+    kEdited,     // u32 edit -> nothing (from agent 9: the files kEdit asked blit to open have had their tabs closed;
+                 //   the program waiting for them, `blit-agent --edit` as EDITOR in a terminal, ends)
     kProxyEnv = 90,  // u32 n, n * str "NAME=value" (from blit-agent --attach, before blit's first: the environment of
                      //   this connection there, the PATH a login has now and SSH_AUTH_SOCK, for the programs started on it)
     // Sent by the agent.
@@ -89,6 +109,13 @@ enum Op : uint8_t {
     kPart,         // u8 last, bytes (to a blit of level 5: a reply larger than kPartMost, a piece at a time, with the
                    //   number of its request; put together, the pieces are what kReply would have carried. The
                    //   reverse of kWritePart: what else the agent sends goes between the pieces)
+    kChanged,      // u32 watch, u8 flags (kChangedLost, kChangedAll), u32 n, n * str folder (to a blit that asked kWatch:
+                   //   the folders something changed in, a file watched told as its folder; kChangedAll: it lost track
+                   //   (inotify's queue overflowed), every folder under the root to be looked at again; kChangedLost:
+                   //   it cannot watch, or can no longer (no inotify, or too many folders): blit looks itself)
+    kEdit,         // u32 edit, u32 n, n * str path (to a blit of level 6 whose terminal ran `blit-agent --edit`, the
+                   //   EDITOR the agent gives its terminals: those files, whole paths there, to open, and kEdited
+                   //   sent once their tabs are closed)
 };
 
 // kSpawn's flags. kKeep: it outlives the connection (a terminal, a task, a
@@ -97,6 +124,12 @@ enum Op : uint8_t {
 // counts only while a program is in front of it, and one given kBusy only
 // until its done).
 enum : uint8_t { kQuiet = 1, kKeep = 2, kWork = 4 };
+// kTable's what.
+enum : uint8_t { kTableOpen = 1, kTableRows, kTableOrder, kTableFind, kTableStats, kTableClose };
+
+// kWatch's what, and kChanged's flags.
+enum : uint8_t { kWatchStop = 0, kWatchRoot = 1, kWatchDir = 2, kWatchFile = 3 };
+enum : uint8_t { kChangedLost = 1, kChangedAll = 2 };
 // kWritePart's parts.
 enum : uint8_t { kFirst = 1, kLast = 2 };
 // The most of a reply one frame carries (to a blit of level 5): a larger
@@ -114,13 +147,14 @@ constexpr size_t kQueryMost = 256u << 20;
 // connection, kResume, kKeep, kBusy, kGoodbye, kStop, kWorking; 5: kReadAt,
 // and large replies in kPart frames; 6: the pumps, `blit-agent --serial` and
 // `--connect`, which blit starts as programs with kSpawn: pump.hpp; 7:
-// kQuery, SQLite linked in), so that
+// kQuery, SQLite linked in; 8: kWatch and kChanged; 9: `--accept`, a port
+// there listened on for one on blit's machine, kSample and kTable), so that
 // blit asks an older one only for what it knows. (A blit always brings its own agent; an older one is
 // met only when the agents kept in agent/bin were built from older
 // sources.) blit says its own level the same way, in kHello (5: it puts
-// kPart frames together).
-constexpr uint32_t kAgentLevel = 7;
-constexpr uint32_t kBlitLevel = 5;
+// kPart frames together; 6: it opens what kEdit asks, and says kEdited).
+constexpr uint32_t kAgentLevel = 9;
+constexpr uint32_t kBlitLevel = 6;
 
 // A message being put together.
 struct Writer {

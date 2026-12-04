@@ -33,6 +33,7 @@ def setup(t):
     t.env["BLIT_SSH"] = os.path.join(t.here, "fake-ssh.sh")
     t.env["BLIT_FAKE_HOME"] = t.path("there")
     t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' /bin/sh -i"  # (a shell that is the same everywhere, as tests/drive/term.py has)
+    t.env["BLIT_SNAPSHOT_MS"] = "3600000"  # (the unsaved snapshots' timer: not in these runs, but where it is the test)
     # The end of the file: Cmd+Down on a Mac, Ctrl+End elsewhere.
     return "cmd+Down" if t.mac else "ctrl+End"
 
@@ -85,7 +86,9 @@ def kept_lines(t, folder):
     if not f:
         return []
     with open(f) as h:
-        return [l.replace(t.dir, "~") for l in h.read().split("\n")[:-1]]
+        # (Less the files used lately, with when: Go to file's ranking, which
+        # tests/drive/finding.py looks at.)
+        return [l.replace(t.dir, "~") for l in h.read().split("\n")[:-1] if not l.startswith("used\t")]
 
 
 def kept(t, folder):
@@ -273,3 +276,66 @@ def test_the_language_chosen(t):
     check(t, "back: the file is that language again", got, "Python ;; python")
     run(t, "folder:{W};open:{W}/link.txt;frame;statusclick:Python;text:plain;key:Return;quit".format(W=W))
     check(t, "plain text chosen is kept too", " ;; ".join(l for l in kept_lines(t, W) if l.startswith("lang\t")), "lang\t-\t~/work/link.txt")
+
+
+def test_vims_state(t):
+    # Vim's registers, macros, marks, history and jumps, kept with the
+    # folder's session (a state file beside it), come back with it.
+    setup(t)
+    W = t.path("work")
+    t.write("vim.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n")
+    run(t, "folder:{W};open:{W}/notes.txt;vim:gg\"ayy;vim:jma;vim:/third<CR>;vim::1<CR>;vim:qbA!<Esc>q;vim:u;open:{W}/long.txt;vim:50Gmb;quit".format(W=W), init="vim")
+    kept_state = open(session_of(t, W) + ".vim").read().replace(t.dir, "~")
+    t.check("the state file: its registers, macro, history, marks and jumps",
+            [l for l in kept_state.split("\n") if l.split("\t")[0] in ("reg", "macro", "hist", "mark") and (l[:6] in ("reg\ta\t", "macro\t") or l.startswith(("hist", "mark")))],
+            ["reg\ta\tl\tnotes\\n", "macro\tb\t0:65 0:33 1:0", "hist\t/third", "hist\t:1", "mark\tb\t49\t0\t~/work/long.txt", "mark\ta\t1\t0\t~/work/notes.txt"])
+    t.write("vim.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n")
+    back = lines(t, "frame;key:cmd+1;frame;vim:<C-o>;frame;vimdump;statusdump", W, init="vim")
+    t.check("<C-o> first thing: the last jump kept, in the other file", [l for l in back if l.startswith("NORMAL") or l.startswith("long")], ["NORMAL |  | 1:1 | line 1", "NORMAL long.txt | Ln 1, Col 1 Tabs LF Plain text"])
+    got = lines(t, "frame;key:cmd+1;frame;vim:G\"ap;vimdump;vim:'a;vimdump;vim:ggn;vimdump;vim:@b;vimdump;key:cmd+2;frame;vim:'b;vimdump;vim:<C-o>;vimdump", W, init="vim")
+    t.check("brought back: \"a put, 'a, n, @b; 'b in the other file (its mark given as it comes in front), <C-o>",
+            [l for l in got if l.startswith("NORMAL")],
+            ["NORMAL |  | 4:1 | notes", "NORMAL |  | 2:1 | second line", "NORMAL |  | 3:1 | third", "NORMAL |  | 3:6 | third!", "NORMAL |  | 50:1 | line 50", "NORMAL |  | 1:1 | notes"])
+    t.check("and the jumps", [l for l in kept_state.split("\n") if l.startswith("jump")],
+            ["jump\t1\t0\t~/work/notes.txt", "jump\t2\t0\t~/work/notes.txt", "jump\t0\t0\t~/work/long.txt"])
+
+
+def test_unsaved_snapshots(t):
+    # A blit ended without being asked (killed, or the machine went down):
+    # the folder opened again has the changes it had not saved, a new file's
+    # too, written a while after typing (BLIT_SNAPSHOT_MS here); a file
+    # changed on disk since keeps its own text, and the changes go in a new tab.
+    setup(t)
+    W = t.path("work")
+    t.env["BLIT_SNAPSHOT_MS"] = "100"
+
+    def killed(script):
+        b = t.blit(W)
+        a = b._send({"script": script})
+        if "error" in a:
+            raise drive.Failed(a["error"])
+        b.proc.kill()
+        b.proc.wait(timeout=30)
+
+    killed("frame;key:cmd+1;frame;open:{W}/notes.txt;key:End;text: and more;key:cmd+n;text:a new one;frame;wait:600;frame".format(W=W))
+    snaps = sorted(os.listdir(session_of(t, W) + ".unsaved"))
+    t.check("two snapshots kept, named in the session", [len(snaps)] + [l.split("\t")[5].replace(t.dir, "~") for l in open(session_of(t, W)).read().split("\n") if l.startswith("snap\t")],
+            [2, "~/work/notes.txt", ""])
+    got = run(t, "frame;dump;key:cmd+1;frame;statusdump;lsptext;key:cmd+2;frame;statusdump;lsptext;key:cmd+1;key:cmd+z;frame;statusdump;lsptext", W)
+    t.check("brought back: the file's changes in its tab, not saved; the new file's in a new tab; one undo, the text on disk", got,
+            ">[notes.txt untitled*] ;; notes.txt ● | Ln 1, Col 15 Tabs LF Plain text ;; notes and more / second line / third /  ;; "
+            "untitled ● | Ln 1, Col 10 Tabs LF Plain text ;; a new one ;; notes.txt | Ln 1, Col 6 Tabs LF Plain text ;; notes / second line / third / ")
+    t.check("(still kept: that run was ended by its script, not by quitting)", len(os.listdir(session_of(t, W) + ".unsaved")), 2)
+    # Changed on disk since: its own text, and the changes in a new tab.
+    t.write("work/notes.txt", "notes changed elsewhere\n")
+    got = run(t, "frame;dump;key:cmd+1;frame;lsptext;key:cmd+2;frame;lsptext;key:cmd+3;frame;lsptext", W)
+    t.check("changed on disk since: said, the file as it is, the changes in a new tab", got,
+            "blit: notes.txt changed on disk after blit kept its unsaved changes: they are in a new tab ;; >[notes.txt untitled untitled*] ;; "
+            "notes changed elsewhere /  ;; notes and more / second line / third /  ;; a new one")
+    # Saved, and closed without saving: their snapshots go.
+    killed("frame;key:cmd+1;frame;key:End;text:!;key:cmd+s;wait:400;command:Close the tab;command:Close the tab;command:Close the tab;wait:400;frame")
+    t.check("saved, and closed unsaved: none kept, none named", [os.path.exists(session_of(t, W) + ".unsaved"), "snap\t" in open(session_of(t, W)).read()], [False, False])
+    t.check("(what was saved)", open(t.path("work/notes.txt")).read(), "notes changed elsewhere!\n")
+    # Quitting, the changes not saved ("Don't Save"): none kept.
+    run(t, "frame;quit", W)
+    t.check("quit with Don't Save: no snapshot kept, none named", [os.path.exists(session_of(t, W) + ".unsaved"), "snap\t" in open(session_of(t, W)).read()], [False, False])

@@ -448,6 +448,12 @@ struct App::ManJob {
     std::string what = "man page";  // (what it is, for "No ... for X")
     std::string title, host, kind, text, why;
     std::jthread th;
+    // The thread holds the job too: when its hold is the last (the job let
+    // go of while it was finishing, a quit right after it started), the job
+    // ends on that thread, which cannot wait for itself: it is let run out.
+    ~ManJob() {
+        if (th.joinable() && th.get_id() == std::this_thread::get_id()) th.detach();
+    }
 };
 
 // "Open a man page…" and K on name(3): the page, on the machine the file in
@@ -545,6 +551,7 @@ std::string web_cache(const std::string& url) {
 // link, gx): a documentation page, or one fetched before, in the Docs tab;
 // anything else, or with Shift, the system's (the browser).
 void App::open_link(const std::string& url, bool shift) {
+    if (!shift && library_link(url)) return;  // (DOCID#page=N: the document library's)
     if (!shift && (url.starts_with("http://") || url.starts_with("https://"))) {
         const size_t host_at = url.find("://") + 3;
         std::string host = url.substr(host_at, url.find_first_of("/:?#", host_at) - host_at);
