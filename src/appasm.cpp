@@ -261,7 +261,7 @@ void App::asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string
         asm_work_->threads.emplace_back([w = asm_work_.get(), id, out, err, gpu = a.gpu, kind = a.kind, demangle = !a.mangled, path = far2 ? there2 : a.path, prefix = far2 ? remote_prefix(host2) : std::string(), dir] {
             AsmMade m;
             m.id = id;
-            m.v = kind == AsmKind::kPreprocessed ? read_preprocessed(out, path) : read_asm(out, path, demangle);
+            m.v = kind == AsmKind::kPreprocessed ? read_preprocessed(out, path) : read_asm(out, path, demangle && !gpu);  // (an ISA tab's kernels by their own names, as its resources and samples name them)
             if (gpu) {
                 // Each kernel's resources: the remarks (with their places), then the metadata's counts.
                 m.res = read_resource_remarks(err);
