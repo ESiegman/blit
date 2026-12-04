@@ -443,50 +443,23 @@ bool parse_callgrind(std::string_view text, Profile* out, std::string* why) {
     return true;
 }
 
-bool parse_time_trace(std::string_view text, std::string_view name, u64 thread, Profile* out, std::string* why, double* from, double* to) {
-    json::Doc doc;
-    if (!doc.parse(std::string(text))) return *why = "not JSON", false;
-    const json::Value root = doc.root();
-    const json::Value events = root.is_array() ? root : root["traceEvents"];
-    if (!events.is_array()) return *why = "not a trace (no traceEvents)", false;
-    // (Clang's: times in microseconds from beginningOfTime, which is since the epoch.)
-    const double base = root["beginningOfTime"].is_number() ? root["beginningOfTime"].number() : 0;
-    struct Span {
-        double ts = 0, dur = 0;
-        std::string label;
-        i64 tid = 0;
-    };
-    std::vector<Span> spans;
-    std::map<std::pair<i64, std::string>, std::vector<double>> open;  // B events waiting for their E
-    for (const json::Value e : events) {
-        const std::string_view ph = e["ph"].str();
-        if (ph != "X" && ph != "B" && ph != "E") continue;
-        std::string label(e["name"].str());
-        if (label.starts_with("Total ")) continue;  // (Clang's sums of each kind, beside the spans)
-        const std::string_view detail = e["args"]["detail"].str();
-        const i64 tid = e["tid"].integer();
-        const double ts = e["ts"].number();
-        if (ph == "B") {
-            open[{tid, label}].push_back(ts);
-            continue;
-        }
-        double dur = e["dur"].number();
-        if (ph == "E") {
-            auto it = open.find({tid, label});
-            if (it == open.end() || it->second.empty()) continue;
-            dur = ts - it->second.back();
-            it->second.pop_back();
-            spans.push_back({ts - dur, dur, label, tid});
-            continue;
-        }
-        if (!detail.empty()) label += ": " + (detail.starts_with('/') ? std::filesystem::path(detail).lexically_normal().string() : std::string(detail));  // ("/usr/bin/../lib/...": as short as it goes)
-        spans.push_back({ts, dur, std::move(label), tid});
-    }
-    if (spans.empty()) return *why = "no spans in it", false;
-    // Each thread's spans nested by what holds what: each span a sample of
-    // its own time (its children's taken away), with those holding it above.
+namespace {
+
+// A span of time on a thread: when it began and how long it took (in ns), what it was.
+struct Span {
+    double ts = 0, dur = 0;
+    std::string label;
+    i64 tid = 0;
+    std::string file;  // (where it is in the source, if known)
+    u32 line = 0;
+};
+
+// Spans nested by what holds what on each thread: each a sample of its own
+// time (its children's taken away), with those holding it above it, and
+// outer (if any) outside them all. thread: each span's (0: its tid's, named
+// "thread N"); base: when 0 was, in ns on the samples' clock.
+void add_spans(std::vector<Span>& spans, std::string_view outer, u64 thread, double base, Profile& p) {
     std::ranges::sort(spans, [](const Span& a, const Span& b) { return a.tid != b.tid ? a.tid < b.tid : a.ts != b.ts ? a.ts < b.ts : a.dur > b.dur; });
-    Profile& p = *out;
     std::vector<size_t> stack;
     std::vector<double> kids(spans.size(), 0);
     std::vector<std::vector<size_t>> above(spans.size());
@@ -496,33 +469,142 @@ bool parse_time_trace(std::string_view text, std::string_view name, u64 thread, 
         above[i] = stack;
         stack.push_back(i);
     }
-    double first = spans[0].ts, last = 0;
-    for (const Span& sp : spans) first = std::min(first, sp.ts), last = std::max(last, sp.ts + sp.dur);
-    if (from && to) *from = std::min(*from, (base + first) * 1e-6), *to = std::max(*to, (base + last) * 1e-6);
-    else p.seconds = (last - first) * 1e-6;
     std::vector<Profile::Frame> frames;
+    std::string thread_name;
     for (size_t i = 0; i < spans.size(); ++i) {
         const double own = std::max(0.0, spans[i].dur - kids[i]);
         if (own <= 0) continue;
         frames.clear();
         Profile::Frame f;
-        f.name = spans[i].label;
+        f.name = spans[i].label, f.file = spans[i].file, f.line = spans[i].line;
         frames.push_back(f);
         for (size_t k = above[i].size(); k-- > 0;) {
+            const Span& h = spans[above[i][k]];
             Profile::Frame g;
-            g.name = spans[above[i][k]].label;
+            g.name = h.label, g.file = h.file, g.line = h.line;
             frames.push_back(g);
         }
-        if (!name.empty()) {
+        if (!outer.empty()) {
             Profile::Frame g;
-            g.name = name;
+            g.name = outer;
             frames.push_back(g);
         }
-        p.add(frames, static_cast<u64>(std::llround(own * 1000)), thread, name, (base + spans[i].ts) * 1e-6);
+        if (!thread) thread_name = "thread " + std::to_string(spans[i].tid);
+        p.add(frames, static_cast<u64>(std::llround(own)), thread ? thread : static_cast<u64>(spans[i].tid), thread ? outer : std::string_view(thread_name), (base + spans[i].ts) * 1e-9);
     }
-    p.unit = "ns";
-    p.kind = "build";
-    p.backend = "time trace";
+}
+
+}  // namespace
+
+bool parse_time_trace(std::string_view text, std::string_view name, u64 thread, Profile* out, std::string* why, double* from, double* to) {
+    json::Doc doc;
+    if (!doc.parse(std::string(text))) return *why = "not JSON", false;
+    const json::Value root = doc.root();
+    const json::Value events = root.is_array() ? root : root["traceEvents"];
+    if (!events.is_array()) return *why = "not a trace (no traceEvents)", false;
+    // (Clang's: times in microseconds from beginningOfTime, which is since the epoch.)
+    const double base = root["beginningOfTime"].is_number() ? root["beginningOfTime"].number() : 0;
+    std::vector<Span> spans;
+    std::map<std::pair<i64, std::string>, std::vector<double>> open;  // B events waiting for their E
+    for (const json::Value e : events) {
+        const std::string_view ph = e["ph"].str();
+        if (ph != "X" && ph != "B" && ph != "E") continue;
+        std::string label(e["name"].str());
+        if (label.starts_with("Total ")) continue;  // (Clang's sums of each kind, beside the spans)
+        const std::string_view detail = e["args"]["detail"].str();
+        const i64 tid = e["tid"].integer();
+        const double ts = e["ts"].number() * 1000;
+        if (ph == "B") {
+            open[{tid, label}].push_back(ts);
+            continue;
+        }
+        double dur = e["dur"].number() * 1000;
+        if (ph == "E") {
+            auto it = open.find({tid, label});
+            if (it == open.end() || it->second.empty()) continue;
+            dur = ts - it->second.back();
+            it->second.pop_back();
+            spans.push_back({ts - dur, dur, label, tid, {}, 0});
+            continue;
+        }
+        if (!detail.empty()) label += ": " + (detail.starts_with('/') ? std::filesystem::path(detail).lexically_normal().string() : std::string(detail));  // ("/usr/bin/../lib/...": as short as it goes)
+        spans.push_back({ts, dur, std::move(label), tid, {}, 0});
+    }
+    if (spans.empty()) return *why = "no spans in it", false;
+    double first = spans[0].ts, last = 0;
+    for (const Span& sp : spans) first = std::min(first, sp.ts), last = std::max(last, sp.ts + sp.dur);
+    if (from && to) *from = std::min(*from, (base * 1000 + first) * 1e-9), *to = std::max(*to, (base * 1000 + last) * 1e-9);
+    else out->seconds = (last - first) * 1e-9;
+    add_spans(spans, name, thread ? thread : 1, base * 1000, *out);
+    out->unit = "ns";
+    out->kind = "build";
+    out->backend = "time trace";
+    return true;
+}
+
+bool parse_tracy_csv(std::string_view text, Profile* out, std::string* why) {
+    // tracy-csvexport -u: a line for each zone run, "name,src_file,src_line,
+    // ns_since_start,exec_time_ns,thread[,value]" (a name with commas in
+    // quotes); by the header's names.
+    std::vector<Span> spans;
+    std::vector<std::string> head;
+    int c_name = -1, c_file = -1, c_line = -1, c_start = -1, c_time = -1, c_thread = -1;
+    auto split = [](std::string_view l) {
+        std::vector<std::string> f;
+        std::string cur;
+        bool q = false;
+        for (size_t i = 0; i < l.size(); ++i) {
+            const char c = l[i];
+            if (q) {
+                if (c == '"' && i + 1 < l.size() && l[i + 1] == '"') cur += '"', ++i;
+                else if (c == '"') q = false;
+                else cur += c;
+            } else if (c == '"') q = true;
+            else if (c == ',') f.push_back(std::move(cur)), cur.clear();
+            else cur += c;
+        }
+        f.push_back(std::move(cur));
+        return f;
+    };
+    double last = 0;
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        const std::string_view l = trim(text.substr(at, nl - at));
+        at = nl + 1;
+        if (l.empty()) continue;
+        std::vector<std::string> f = split(l);
+        if (head.empty()) {
+            head = f;
+            for (int i = 0; i < static_cast<int>(f.size()); ++i) {
+                const std::string& h = f[static_cast<size_t>(i)];
+                if (h == "name") c_name = i;
+                else if (h == "src_file") c_file = i;
+                else if (h == "src_line") c_line = i;
+                else if (h == "ns_since_start") c_start = i;
+                else if (h == "exec_time_ns") c_time = i;
+                else if (h == "thread") c_thread = i;
+            }
+            if (c_name < 0 || c_start < 0 || c_time < 0) return *why = "not tracy-csvexport -u's zones (it needs -u: each zone run, not their sums)", false;
+            continue;
+        }
+        const int most = std::max({c_name, c_start, c_time, c_thread, c_file, c_line});
+        if (static_cast<int>(f.size()) <= most) continue;
+        Span s;
+        s.label = f[static_cast<size_t>(c_name)];
+        if (c_file >= 0) s.file = f[static_cast<size_t>(c_file)];
+        if (c_line >= 0) s.line = static_cast<u32>(std::strtoul(f[static_cast<size_t>(c_line)].c_str(), nullptr, 10));
+        s.ts = std::strtod(f[static_cast<size_t>(c_start)].c_str(), nullptr);
+        s.dur = std::strtod(f[static_cast<size_t>(c_time)].c_str(), nullptr);
+        s.tid = c_thread >= 0 ? std::strtoll(f[static_cast<size_t>(c_thread)].c_str(), nullptr, 10) : 0;
+        last = std::max(last, s.ts + s.dur);
+        spans.push_back(std::move(s));
+    }
+    if (spans.empty()) return *why = "no zones in it", false;
+    add_spans(spans, {}, 0, 0, *out);
+    out->seconds = last * 1e-9;
+    out->unit = "ns";
+    out->backend = "Tracy";
     return true;
 }
 
@@ -828,6 +910,21 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
         if (!path.ends_with(".trace") && !path.ends_with(".trace/")) fs_read_range(path, 0, 8, 8, &head, &ignore, stop);
         if (is_recording(path, head)) return read_recording(path, stop, out, why);
     }
+    // Tracy's capture (.tracy): its zones, each run, by tracy-csvexport there.
+    if (path.ends_with(".tracy")) {
+        std::string host, there = path;
+        split_remote(path, &host, &there);
+        std::string quoted = "'";
+        for (const char c : there) quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
+        quoted += "'";
+        std::string said;
+        const std::string dir = path.substr(0, path.find_last_of('/'));
+        if (!fs_run(dir.empty() ? "/" : dir, "tracy-csvexport -u " + quoted, &said, 300'000) || said.empty())
+            return *why = "tracy-csvexport could not read it (is Tracy's csvexport installed" + (host.empty() ? std::string() : " on " + host) + "?)", false;
+        if (!parse_tracy_csv(said, out, why)) return false;
+        out->program = std::string(base_of(path));
+        return true;
+    }
     // heaptrack's recording (heaptrack.prog.PID.gz or .zst): heaptrack_print
     // there makes of it what was allocated at the peak as collapsed stacks,
     // and the heap over time as massif's.
@@ -885,6 +982,11 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
     }
     if (t.starts_with("# callgrind format") || ((t.starts_with("version:") || t.starts_with("creator:")) && t.find("\nevents:") != std::string_view::npos)) {
         const bool ok = parse_callgrind(t, out, why);
+        if (ok && out->program.empty()) out->program = std::string(base_of(path));
+        return ok;
+    }
+    if (t.starts_with("name,src_file,src_line,ns_since_start")) {  // (tracy-csvexport -u's)
+        const bool ok = parse_tracy_csv(t, out, why);
         if (ok && out->program.empty()) out->program = std::string(base_of(path));
         return ok;
     }

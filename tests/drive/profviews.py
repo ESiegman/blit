@@ -343,3 +343,22 @@ def test_build_times(t):
     t.check("ninja's steps: each, its kind, on lanes as they ran", re.sub(r"; tab: .*", "", got[0]), "2 profiles; b (ninja's steps) (build) by ninja, 2 thread, over 10%: CMakeFiles/a.dir/a.cpp.o CMakeFiles/a.dir/b.cpp.o app")
     t.check("the files Clang traced: what each spent its time on", re.sub(r"; tab: .*", "", got[-1]),
             "2 profiles; b (2 files compiled) (build) by time trace, 2 thread, over 10%: Frontend ParseClass: std::vector Source: /usr/include/vector")
+
+
+TRACY = """name,src_file,src_line,ns_since_start,exec_time_ns,thread,value
+frame,/t/game.cpp,10,1000,9000000,1,
+update,/t/game.cpp,20,2000,6000000,1,
+physics,/t/physics.cpp,5,3000,4000000,1,
+render,/t/game.cpp,30,6100000,2900000,1,
+load,"/t/io, async.cpp",7,500,3000000,2,
+"""
+
+
+def test_tracy(t):
+    # Tracy's zones (tracy-csvexport -u: each zone run): nested as stacks,
+    # each thread a lane, each zone at its place in the source.
+    setup(t)
+    t.write("game.csv", TRACY)
+    got = [l for l in t.once("profopen:%s;frame;profdump" % t.path("game.csv"), size="1600x900") if "profiles" in l][-1]
+    t.check("Tracy's zones: each its own time, under what holds it", got,
+            "1 profiles; game.csv by Tracy, 2 thread, over 10%: load@io, async.cpp physics@physics.cpp render@game.cpp update@game.cpp; tab: zoom all")

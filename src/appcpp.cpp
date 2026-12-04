@@ -3,10 +3,12 @@
 // (what it did not do) and as a table of every remark by pass; coverage
 // from a file (lcov, gcov's JSON or text, coverage.py's JSON).
 #include <algorithm>
+#include <ctime>
 #include <mutex>
 #include <thread>
 
 #include "app.hpp"
+#include "build.hpp"
 #include "fsio.hpp"
 #include "profile.hpp"
 #include "profread.hpp"
@@ -198,6 +200,43 @@ void App::build_times_open(const std::string& given) {
         return [made](App& a) {
             for (const std::shared_ptr<Profile>& p : made) a.prof_take_profile(p);
         };
+    });
+}
+
+// ---------------------------------------------------------------- Tracy
+
+// "Capture with Tracy…": a program instrumented with Tracy and running here
+// (listening, as its client does) captured for the seconds asked, kept in
+// blit's cache (for Tracy's own window too), and its zones as a profile.
+void App::tracy_capture_ask() {
+    find_choose(kFindInput, "Seconds to capture with Tracy (the program running here)", "10", [this](const std::string& said) {
+        const int seconds = std::atoi(said.c_str());
+        if (seconds > 0) tracy_capture(seconds);
+    });
+}
+
+void App::tracy_capture(int seconds) {
+    const std::string folder = cache_dir() + "/tracy";
+    std::string err;
+    fs_mkdirs(folder, &err);
+    const std::time_t now = std::time(nullptr);
+    char when[32];
+    std::tm local{};
+    ::localtime_r(&now, &local);
+    std::strftime(when, sizeof when, "%Y-%m-%d-%H%M%S", &local);
+    const std::string file = folder + "/capture-" + when + ".tracy";
+    notify("Capturing with Tracy for " + std::to_string(seconds) + " s\xE2\x80\xA6");
+    cpp_job([file, folder, seconds](std::stop_token) -> std::function<void(App&)> {
+        std::string out;
+        const std::string cmd = "tracy-capture -o " + sh_word(file) + " -f -a 127.0.0.1 -s " + std::to_string(seconds) + " >/dev/null 2>&1; [ -s " + sh_word(file) +
+                                " ] && tracy-csvexport -u " + sh_word(file);
+        if (!fs_run(folder, cmd, &out, (seconds + 60) * 1000) || out.empty())
+            return [](App& a) { a.notify("Tracy captured nothing: is tracy-capture installed, and the program (built with TRACY_ENABLE) running here?"); };
+        auto p = std::make_shared<Profile>();
+        std::string why;
+        if (!parse_tracy_csv(out, p.get(), &why)) return [why](App& a) { a.notify("Tracy's capture: " + why); };
+        p->program = file.substr(file.find_last_of('/') + 1);
+        return [p](App& a) { a.prof_take_profile(p); };
     });
 }
 
