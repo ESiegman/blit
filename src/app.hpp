@@ -1725,6 +1725,8 @@ private:
     bool nb_save(Doc& d, std::string* err);
     std::string nb_json(Doc& d);
     bool nb_new(Doc& d);
+    std::shared_ptr<struct LspWorkspaceEdit> py_renamed_imports(const std::string& root, const std::string& dir, const std::vector<struct DirOp>& ops);  // (appdired.cpp: a module renamed, its imports elsewhere)
+    void py_offer_imports(std::shared_ptr<struct LspWorkspaceEdit> edit);
     void nb_script_kernel();  // a Python script's # %% cells in a kernel of its own, the notebook's view beside it
     static bool nb_script(const Doc& d);  // (its # %% cells run so: saved as its text)
     bool nb_run_cell();

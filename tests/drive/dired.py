@@ -112,3 +112,27 @@ def test_a_folder_on_another_machine(t):
                 os.kill(int(p), signal.SIGKILL)
             except ProcessLookupError:
                 pass
+
+
+def test_a_python_module_renamed(t):
+    t.init(INIT)
+    t.write("work/pyproject.toml", "[project]\nname = \"work\"\n")
+    t.write("work/pkg/__init__.py", "")
+    t.write("work/pkg/old.py", "thing = 1\n")
+    t.write("work/pkg/sib.py", "from .old import thing\n")
+    t.write("work/app.py", "import pkg.old\nfrom pkg import old, sib\nfrom pkg.old import thing  # pkg.old\n"
+            "print(pkg.old.thing, \"pkg.old\", old.thing, f(old=1))\n")
+    t.write("work/other.py", "import json\n")
+    w = t.path("work")
+    out = t.once(
+        "command:Edit the folder as text;remotewait;vim:2Gccnew.py<Esc>;key:cmd+s;asked;remotewait;wait:500;frame;dump;"
+        "key:Return;remotewait;statusdump",
+        w + "/pkg/old.py",
+    )
+    t.check("said", [l for l in out if l.startswith("blit:")], ["blit: Done", "blit: Imports updated: 6 edits in 2 files"])
+    t.check("the folder now", tree(t, "work/pkg"), ["__init__.py", "new.py", "sib.py"])
+    t.check("the importers follow", open(t.path("work/app.py")).read(),
+            "import pkg.new\nfrom pkg import new, sib\nfrom pkg.new import thing  # pkg.old\n"
+            "print(pkg.new.thing, \"pkg.old\", new.thing, f(old=1))\n")
+    t.check("in the package too", open(t.path("work/pkg/sib.py")).read(), "from .new import thing\n")
+    t.check("the rest left alone", open(t.path("work/other.py")).read(), "import json\n")

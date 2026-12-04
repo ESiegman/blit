@@ -219,6 +219,7 @@ std::string no_server_installed(const std::string& language, const std::vector<s
            (names.size() == 1 ? not_installed(names[0], host) : "none of " + list + " is installed on " + machine_name(host)) + " (lsp.servers in Settings)";
 }
 
+}  // namespace
 // A file's name as a list shows it: from the project folder, or from ~.
 std::string shown_name(const std::string& path, const std::string* root) {
     if (root && path.size() > root->size() + 1 && path.starts_with(*root) && path[root->size()] == '/') return path.substr(root->size() + 1);
@@ -227,6 +228,7 @@ std::string shown_name(const std::string& path, const std::string* root) {
     if (h > 1 && path.size() > h && path.starts_with(home) && path[h] == '/') return "~" + path.substr(h);
     return path;
 }
+namespace {
 
 // C and C++'s headers and sources, by their extensions.
 constexpr std::string_view kHeaders[] = {".h", ".hpp", ".hh", ".hxx", ".inl", ".cuh"};
