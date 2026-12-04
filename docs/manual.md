@@ -4936,6 +4936,34 @@ is stopped (F5, then F6), else through OpenOCD's `dump_image` (the board
 running on), with the probe and target its flash settings name. It
 answers "is what is on the chip what I built".
 
+### Power traces (PPK2)
+
+**Record the board's current with a PPK2…** records a Nordic Power
+Profiler Kit II: the board's current, and the PPK2's eight logic inputs,
+in a wave tab beside what you were in that follows them as they come.
+Choose the way the PPK2 is wired: as an ampere meter (the board powered
+on its own, at the voltage you choose, which the PPK2's calibration
+takes) or as a source meter (the PPK2 powers the board at that voltage,
+and stops powering it when the recording stops); `source 1800` or
+`ampere 3000` typed sets any voltage from 0.8 V to 5 V. **Stop recording
+the PPK2** ends it; the tab keeps what it has.
+
+The current is the PPK2's 100,000 samples a second averaged to 10,000,
+in microamps (`current_uA`), with the lowest and highest sample of each
+(`lowest_uA`, `highest_uA`) so that a spike shorter than 0.1 ms still
+shows; each is a plot (see "Plots" under Waves), and the logic inputs
+are `D0` to `D7`. The markers, `v` and the cursor measure between
+edges as in any dump; the recording is a VCD in blit's cache
+(`numbers/`, dropped after a day).
+
+The PPK2 is talked to through [ppk2-api](https://github.com/IRNAS/ppk2-api-python)
+(IRNAS, GPL-2.0), run by a helper of blit's (`blit_ppk2.py`, written to
+`~/.local/share/blit/ppk2/`) in a process of its own: blit neither links
+nor ships it. The first time, blit offers to install it and pyserial
+(ppk2-api 0.9.2, 16 KB, and pyserial 3.5, 91 KB, from PyPI) into a venv
+of its own (`~/.local/share/blit/venvs/blit-ppk2`), saying so before
+anything is fetched. The first PPK2 plugged in is used.
+
 ### Crash dumps decoded
 
 When a firmware crashes and its dump comes out in a task's or a run's

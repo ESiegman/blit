@@ -118,3 +118,19 @@ def test_python_packages(t):
     t.check("uv's venv, then its packages", log(t),
             'uv venv --allow-existing --python 3.12 %s/.local/share/blit/venvs/rocprof-compute ;; uv pip install --python %s/.local/share/blit/venvs/rocprof-compute/bin/python -r @/rocm/bin/../libexec/rocprofiler-compute/requirements.txt'
             % (os.environ.get("HOME", ""), os.environ.get("HOME", "")))
+
+
+def test_ppk2_helper(t):
+    # The PPK2 helper's ppk2-api and pyserial (appppk2.cpp): what and from
+    # where said before anything is fetched; a venv of blit's by uv, of the
+    # requirements.txt blit wrote beside the helper.
+    setup(t, tools=("uv",))
+    t.env["HOME"] = t.path("home")
+    t.write("home/.local/share/blit/ppk2/requirements.txt", "ppk2-api==0.9.2\npyserial==3.5\n")
+    t.check("what, and from where", run(t, "installplan:blit-ppk2:python"),
+            "from ppk2-api 0.9.2 (GPL-2.0, 16 KB) and pyserial 3.5 (91 KB) from PyPI, into a venv with uv's Python 3.12 (~/.local/share/blit/venvs/blit-ppk2) | a venv of blit-ppk2's requirements.txt")
+    got = run(t, "missing:blit-ppk2:python;frame;toastdump;toastclick;installwait;key:Return;installwait;installdump")
+    t.check("offered, and installed", ["the PPK2 helper's Python packages are not installed on %s [Install]" % t.machine in got,
+                                       "the PPK2 helper's Python packages on %s (installed)" % t.machine in got], [True, True])
+    t.check("uv's venv, then its pins", log(t),
+            "uv venv --allow-existing --python 3.12 @/home/.local/share/blit/venvs/blit-ppk2 ;; uv pip install --python @/home/.local/share/blit/venvs/blit-ppk2/bin/python -r @/home/.local/share/blit/ppk2/requirements.txt")

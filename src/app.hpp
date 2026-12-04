@@ -1599,7 +1599,15 @@ private:
     // for a run that ended (appsim.cpp).
     void wave_recheck();
     void wave_show(const std::string& full, bool front, bool again);
-    void wave_changed(const std::string& full);  // (a dump written to: its tab reads on, once it is on show)
+    void wave_changed(const std::string& full);
+    // A PPK2's power trace (appppk2.cpp).
+    struct Ppk2Ui;
+    std::shared_ptr<Ppk2Ui> ppk2_;
+    void ppk2_record();
+    void ppk2_start(bool source, int mv);
+    void ppk2_stop();
+    void ppk2_done();
+    bool ppk2_busy() const;  // (a dump written to: its tab reads on, once it is on show)
     std::string wave_frames(int ms);  // (the tests: frames drawn while the main loop runs)
     bool wave_until(const std::string& path);  // (the tests: the main loop run until a writer is done, and settled)
 

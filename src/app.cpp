@@ -2103,6 +2103,10 @@ void App::handle_event(const SDL_Event& e) {
                 fwimage_done();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kPower)) {  // the PPK2's helper wrote more, said something, or ended
+                ppk2_done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kSizes)) {  // a firmware's sizes read, or their treemap painted
                 size_done();
                 break;
@@ -2790,6 +2794,7 @@ std::vector<std::string> App::busy_now() const {
     add(capture_busy(), "capture");
     add(size_busy(), "sizes");
     add(fwimage_busy(), "images");
+    add(ppk2_busy(), "ppk2");
     add(debug_board_ending(), "board debugger");
     add(vim_shell_busy(), "shell");
     add(minimap_due_ns_ != 0, "minimap");  // (its tiles made again once typing or the colours pause)
