@@ -2547,7 +2547,7 @@ private:
     void timing_waves(i32 path, i32 hop);
     void timing_schematic(i32 path, i32 hop);
     bool timing_key(const SDL_KeyboardEvent& k);
-    std::string timing_dump() const;
+    std::string timing_dump();
     bool fpga_paths(std::vector<TimingPath>* paths, std::string* name, std::string* dir) const;  // (the last FPGA build's, the Run button's task's first)
     void fpga_ended(u64 term, const std::string& key, const std::string& name, const std::string& dir, i64 started, u32 errors, u32 warnings);
     void fpga_sync();
