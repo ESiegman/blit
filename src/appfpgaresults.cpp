@@ -57,7 +57,7 @@ std::string kept_path(const FpgaLook& l) { return cache_dir() + "/results/" + st
 
 // A worker's call: the run's output and the files it wrote read, set against what was kept, and kept in their place.
 FpgaRead read_results(const FpgaLook& l) {
-    FpgaRead out{l.term, l.key, l.name, l.dir, {}, {}, {}};
+    FpgaRead out{l.term, l.key, l.name, l.dir, {}, {}, {}, {}, {}};
     FpgaResults r;
     r.errors = l.errors, r.warnings = l.warnings;
     r.when = wall_now();
