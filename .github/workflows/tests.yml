@@ -17,11 +17,13 @@ env:
   HOMEBREW_NO_INSTALL_CLEANUP: '1'
   HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
 
-# Built once, then the suites run on three machines at once, each a part
+# Built once, then the suites run on four machines at once, each a part
 # of them about as long as the others (.github/ci/part.py: every test ctest
 # knows is in one part, a suite added too, without anyone listing it), and
 # `macos` is red if any part is. What one machine did in about 35 minutes
-# (10 to build, 18 to test), in about 12.
+# (10 to build, 18 to test), in about 10. The longest suites are each two
+# tests (blit_drive_test's PARTS), so that none is a part by itself; the
+# times part.py goes by are the last runs' (.github/ci/times.py writes them).
 #
 # The build goes through ccache, kept between runs (a pull request starts
 # from main's), so a run compiles only what changed. The grammars are kept
@@ -159,6 +161,8 @@ jobs:
           done
           uptime
 
+      # (With how busy the CPUs were while the tests ran: what to go by
+      # before changing -j or the number of parts.)
       - name: Test
         run: |
           tests=$(python3 .github/ci/part.py build-debug ${{ matrix.part }} 4)
