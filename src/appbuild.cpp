@@ -295,6 +295,7 @@ void App::build_panel_click(int row, int col, const SDL_MouseButtonEvent& b) { b
 bool App::build_panel_key(const SDL_KeyboardEvent& k) { return buildui_->builds.build_panel_key(k); }
 std::string App::build_dump(const std::string& what) { return buildui_->builds.build_dump(what); }
 std::string App::build_wait_left() const { return buildui_ ? buildui_->builds.build_wait_left() : "nothing"; }
+bool App::build_live() const { return buildui_ && buildui_->builds.build_live(); }
 bool App::build_busy() const { return buildui_ && buildui_->builds.build_busy(); }
 
 // A task or run configuration from another tool's files (.vscode's): run

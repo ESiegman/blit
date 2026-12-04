@@ -392,6 +392,7 @@ private:
     bool settle(u64 limit_ms);  // turns of it until nothing is busy and nothing more comes
     std::vector<std::string> busy_now() const;  // what is working off the main thread, a word each
     bool build_busy() const;
+    bool build_live() const;
     bool probes_busy() const;
     bool firmware_busy() const;
     bool serial_ports_busy() const;
@@ -1326,6 +1327,10 @@ private:
     bool jobs_busy();
     std::vector<Builds::Host::Job> jobs_rows();
     std::string jobs_word();
+    std::string gpu_word();  // (appgpu.cpp: the status bar's "GPU 80% 1/20 GB", with gpu.status)
+    bool gpu_live();
+    void gpu_tick();
+    std::shared_ptr<struct GpuUi> gpustat_;
     std::string jobs_dump();
     void job_follow(size_t i);
     void job_cancel(size_t i);
@@ -1933,6 +1938,8 @@ private:
     void debug_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col);
     void debug_disasm_open();
     void debug_log_open();  // "Show the debugger's log"
+    void debug_waves_open();  // "Show the GPU's waves"
+    bool debug_waves_key(const SDL_KeyboardEvent& k);
     void debug_toggle_hip_errors();  // "Stop when a HIP call fails" (rocgdb)
     void debug_disasm_ask(bool from_ip = false);
     void debug_send_instructions();

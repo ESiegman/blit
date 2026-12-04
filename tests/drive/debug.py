@@ -1295,3 +1295,26 @@ def test_fake_array_as_picture(t):
     t.check("asked in the frame chosen, as one expression", bool(save) and '"frameId":' in save[-1] and "(img))" in save[-1], True)
     got = fake(t, start + "vim:3G0;command:Show the array at the cursor as a picture;messagewait:nope: NameError: name 'nope' is not defined", F + "/py/one.py", env=env)
     t.check("a name it does not have: Python's last line, said", "messagewait:" in got, False)
+
+
+def test_fake_gpu_waves_view(t):
+    # "Show the GPU's waves": rocgdb's waves (twelve: three work-groups of
+    # four; stopped in one of four that went on to line 12; four of another
+    # dispatch's kernel) grouped by dispatch and kernel, then place, with
+    # counts, the stopped wave and its groups first; Enter on a wave makes it
+    # the current thread; / keeps the waves of the work-groups typed.
+    F = fake_setup(t)
+    prog = F + "/prog"
+    waves = {"BLIT_FAKE_DAP_WAVES": "12"}
+    got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;debugwait:answers;command:Show the GPU's waves;debugwait:answers;resultsdump" % prog, prog, env=waves)
+    check(t, "grouped, counted, the stopped one first and the cursor on it", got.split(" ;; ")[-1],
+          "GPU waves: 12 GPU waves in 2 dispatches · stopped: wave (1,0,0)/2 at vadd.hip:12 (thread 10)||Dispatch 1:1:1 · vadd · 8 waves|  vadd.hip:12 · 4 waves|"
+          ">  ▶ (1,0,0)/2         thread 10|    (1,0,0)/0         thread 8|    (1,0,0)/1         thread 9|    (1,0,0)/3         thread 11|"
+          "  vadd.hip:9 · 4 waves|    (0,0,0)/0         thread 4|    (0,0,0)/1         thread 5|    (0,0,0)/2         thread 6|    (0,0,0)/3         thread 7||"
+          "Dispatch 1:1:2 · scale · 4 waves|  scale.hip:3 · 4 waves|    (2,0,0)/0         thread 12|    (2,0,0)/1         thread 13|    (2,0,0)/2         thread 14|    (2,0,0)/3         thread 15")
+    got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;debugwait:answers;command:Show the GPU's waves;debugwait:answers;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;debugwait:stopped;debugwait:answers;debugdump" % prog, prog, env=waves)
+    check(t, "Enter on a wave: the current thread", got.split(" ;; ")[-1].split("; stack")[0], "stopped (breakpoint); threads: 15, #4 shown (12 GPU waves; shown: GPU wave (0,0,0)/0)")  # (five down from the stopped wave: the first at line 9)
+    got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;debugwait:answers;command:Show the GPU's waves;debugwait:answers;key:/;text:(2,;key:Return;resultsdump" % prog, prog, env=waves)
+    check(t, "/: only the work-groups with what is typed", got.split(" ;; ")[-1],
+          'GPU waves: >12 GPU waves in 2 dispatches · stopped: wave (1,0,0)/2 at vadd.hip:12 (thread 10)|only the waves with "(2," in their work-group||'
+          "Dispatch 1:1:2 · scale · 4 waves|  scale.hip:3 · 4 waves|    (2,0,0)/0         thread 12|    (2,0,0)/1         thread 13|    (2,0,0)/2         thread 14|    (2,0,0)/3         thread 15")

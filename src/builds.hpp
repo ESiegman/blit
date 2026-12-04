@@ -195,6 +195,7 @@ public:
     std::string build_progress_dump(int window_w);
     std::string build_wait_left() const;
     bool build_busy() const;
+    bool build_live() const;  // (a run of any task still going)
 
 private:
     struct State;

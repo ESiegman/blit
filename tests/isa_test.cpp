@@ -12,6 +12,8 @@
 #include <string>
 #include <vector>
 
+#include "gpusample.hpp"
+#include "gpuwaves.hpp"
 #include "isa.hpp"
 
 using namespace blit;
@@ -93,6 +95,29 @@ int main(int argc, char** argv) {
         for (const std::string& l : k.lines) std::printf("%s\n", l.c_str());
     } else if (what == "gpufail") {
         std::printf("%s\n", gpu_failure_seen(slurp(argv[2])) ? "yes" : "no");
+    } else if (what == "waves") {  // (waves INFO_THREADS [FILTER])
+        std::vector<i64> threads;
+        const std::string text = gpu_waves_text(read_gpu_waves(slurp(argv[2])), argc > 3 ? argv[3] : "", &threads);
+        size_t at = 0, k = 0;
+        for (; at <= text.size(); ++k) {
+            size_t nl = text.find('\n', at);
+            if (nl == std::string::npos) nl = text.size();
+            std::printf("%lld|%s\n", static_cast<long long>(k < threads.size() ? threads[k] : -1), text.substr(at, nl - at).c_str());
+            at = nl + 1;
+        }
+        if (k != threads.size()) std::printf("lines %zu, threads %zu\n", k, threads.size());
+    } else if (what == "smi" || what == "sysfs") {  // (smi METRIC_JSON, sysfs SCRIPT_OUTPUT: each GPU, then the status word)
+        std::vector<GpuStat> g;
+        if (what == "smi" && !read_amd_smi_metric(slurp(argv[2]), &g)) return std::printf("none\n"), 1;
+        if (what == "sysfs") g = read_gpu_sysfs(slurp(argv[2]));
+        for (const GpuStat& s : g)
+            std::printf("gpu %d @%lld: busy %g mem %g vram %g/%g MB power %g W edge %g hotspot %g mem %g C clock %g\n", s.gpu, static_cast<long long>(s.timestamp), s.busy, s.mem_busy, s.vram_used, s.vram_total, s.power,
+                        s.temp_edge, s.temp_hotspot, s.temp_mem, s.gfx_clock);
+        std::printf("word: %s\n", gpu_status_word(g).c_str());
+    } else if (what == "smiproc") {
+        std::vector<GpuProc> p;
+        if (!read_amd_smi_process(slurp(argv[2]), &p)) return std::printf("none\n"), 1;
+        for (const GpuProc& r : p) std::printf("gpu %d pid %lld %s vram %.0f cu %d\n", r.gpu, static_cast<long long>(r.pid), r.name.c_str(), r.vram, r.cu_occupancy);
     } else if (what == "kinds") {
         for (int i = 2; i < argc; ++i) std::printf("%s %s\n", argv[i], insn_kind_name(insn_kind(argv[i])));
     } else {

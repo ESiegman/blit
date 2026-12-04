@@ -1,0 +1,78 @@
+"""The GPU's figures (src/gpusample.hpp, src/appgpu.cpp): amd-smi 27.x's
+JSON read (tests/gpu/smi: an RX 7900 XT beside an APU that says "N/A" of its
+usage), the driver's own sysfs files, and the status bar's GPU word with
+blit.opt.gpu.status, asked for only while a run is live.
+"""
+
+import os
+import subprocess
+
+import drive
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+
+
+def tool(t):
+    b = os.path.join(os.path.dirname(t.binary), "blit_isa_test")
+    t.check("blit_isa_test beside blit", os.access(b, os.X_OK), True)
+    return b
+
+
+def run_tool(b, *args):
+    return subprocess.run([b] + list(args), capture_output=True, text=True).stdout
+
+
+def fixture(t, name):
+    return os.path.join(t.here, "gpu", "smi", name)
+
+
+def test_amd_smi_read(t):
+    b = tool(t)
+    t.check(
+        "metric --json: each GPU's figures, an APU's N/A as none; the word the busiest card's busy and the cards' VRAM",
+        run_tool(b, "smi", fixture(t, "metric.json")),
+        "gpu 0 @0: busy 1 mem 0 vram 868/20464 MB power 26 W edge 28 hotspot 38 mem 48 C clock -1\n"
+        "gpu 1 @0: busy -1 mem -1 vram 25/512 MB power -1 W edge 42 hotspot -1 mem -1 C clock -1\n"
+        "word: GPU 0% 1/20 GB\n",
+    )
+    t.check(
+        "-w: past its banner, the last look (an array of its own, with its time), not the repeat after it",
+        run_tool(b, "smi", fixture(t, "watch.txt")),
+        "gpu 0 @1796343952: busy 37 mem 0 vram 4100/20464 MB power 212 W edge 28 hotspot 38 mem 48 C clock -1\n"
+        "gpu 1 @1796343952: busy -1 mem -1 vram 25/512 MB power -1 W edge 42 hotspot -1 mem -1 C clock -1\n"
+        "word: GPU 35% 4/20 GB\n",
+    )
+    t.check("process --json: each process on a GPU, none for one without",
+            run_tool(b, "smiproc", fixture(t, "process.json")),
+            "gpu 0 pid 1783 /home/u/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/bin/python3.12 vram 152076000 cu 0\n")
+    t.write("cut.txt", open(fixture(t, "watch.txt")).read()[:3000])
+    t.check("a look cut short: none", run_tool(b, "smi", t.path("cut.txt")), "none\n")
+
+
+def sysfs(t, busy, used, total):
+    for name, v in (("gpu_busy_percent", busy), ("mem_info_vram_used", used), ("mem_info_vram_total", total)):
+        t.write("drm/card1/device/" + name, "%d\n" % v)
+
+
+def test_sysfs_read(t):
+    b = tool(t)
+    t.write("out.txt", "/sys/class/drm/card1 43 4294967296 21458059264\n/sys/class/drm/card2 0 26214400 536870912\nnot a card\n")
+    t.check("the driver's files: busy and VRAM, a card a line", run_tool(b, "sysfs", t.path("out.txt")),
+            "gpu 0 @0: busy 43 mem -1 vram 4096/20464 MB power -1 W edge -1 hotspot -1 mem -1 C clock -1\n"
+            "gpu 1 @0: busy 0 mem -1 vram 25/512 MB power -1 W edge -1 hotspot -1 mem -1 C clock -1\n"
+            "word: GPU 45% 4/20 GB\n")
+
+
+def test_the_status_word(t):
+    # A run that lasts a few seconds, the driver's files a folder of the test's.
+    sysfs(t, 81, 65 << 30, 192 << 30)
+    t.write("proj/Makefile", "long:\n\t@sleep 6\nshort:\n\t@true\n")
+    env = {"BLIT_GPU_SYSFS": t.path("drm")}
+    t.init(INIT + "blit.opt.gpu.status = true\n")
+    got = t.once("workdir:%s;frame;buildrun:make long;wait:2500;frame;statusdump" % t.path("proj"), env=env)
+    t.check("a run live: the GPU's busy and VRAM in the status bar", "GPU 80% 65/192 GB" in got[-1], True)
+    got = t.once("workdir:%s;frame;buildrun:make short;buildwait;wait:2500;frame;statusdump" % t.path("proj"), env=env)
+    t.check("none live: no word", "GPU" in got[-1], False)
+    t.init(INIT)
+    got = t.once("workdir:%s;frame;buildrun:make long;wait:2500;frame;statusdump" % t.path("proj"), env=env)
+    t.check("gpu.status off (the default): no word", "GPU" in got[-1], False)

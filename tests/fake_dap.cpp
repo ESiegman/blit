@@ -196,7 +196,8 @@ std::string completions(std::string_view text, i64 column) {
 }
 
 // The threads, and what rocgdb's `info threads` says of them: wave n is
-// the (n % 4)th of work-group (n / 4, 0, 0).
+// the (n % 4)th of work-group (n / 4, 0, 0), all at vadd.hip:9 but the
+// last eight (vadd.hip:12, and another dispatch's scale.hip:3).
 std::string threads() {
     if (!waves) return R"({"threads":[{"id":1,"name":"main"}]})";
     std::string out = "{\"threads\":[";
@@ -214,7 +215,10 @@ std::string info_threads() {
     }
     for (long n = 0; n < waves; ++n) {
         const long id = kOwnThreads + 1 + n;
-        std::snprintf(line, sizeof line, "%c %-4ld AMDGPU Wave 1:1:1:%ld (%ld,0,0)/%ld \"vadd\" vadd (a=0x7ffff5000000, n=1024) at vadd.hip:9\n", id == stop_thread ? '*' : ' ', id, n + 1, n / 4, n % 4);
+        // (The last eight elsewhere: four diverged to line 12, four of another dispatch's kernel.)
+        const bool other = n >= waves - 4, diverged = !other && n >= waves - 8;
+        std::snprintf(line, sizeof line, "%c %-4ld AMDGPU Wave 1:1:%d:%ld (%ld,0,0)/%ld \"%s\" %s (a=0x7ffff5000000, n=1024) at %s\n", id == stop_thread ? '*' : ' ', id, other ? 2 : 1, n + 1, n / 4, n % 4,
+                      other ? "scale" : "vadd", other ? "scale" : "vadd", other ? "scale.hip:3" : diverged ? "vadd.hip:12" : "vadd.hip:9");
         out += line;
     }
     return out;

@@ -43,6 +43,7 @@
 #include "flash.hpp"
 #include "font.hpp"
 #include "fsio.hpp"
+#include "gpuwaves.hpp"
 #include "grid.hpp"
 #include "highlight.hpp"
 #include "json.hpp"
@@ -715,6 +716,12 @@ struct Debugger::State : DebugSession {
     // The debugger's log tab ("Show the debugger's log"): what went to and
     // from the adapter, as last filled (its count of messages).
     u64 log_doc = 0, log_seen = ~0ull;
+    // The Waves view ("Show the GPU's waves"): rocgdb's `info threads` read
+    // at each stop, each of the tab's lines' thread, and its filter.
+    u64 waves_doc = 0;
+    std::vector<GpuWave> wave_list;
+    std::vector<i64> waves_threads;
+    std::string waves_filter;
     // The Peripherals tab (SVD): the chip's description (read from the
     // board's svd when first wanted), the peripherals opened in the tab, the
     // registers' values as read since the last stop (by address), and what
@@ -2061,6 +2068,75 @@ void Debugger::debug_toggle_hip_errors() {
                             : std::string("A HIP call that fails no longer stops the program") + (u.dap && u.rocm ? ", from the next session" : ""));
 }
 
+// "Show the GPU's waves": rocgdb's waves grouped by dispatch, kernel and
+// place, with their counts, the one that stopped first; kept up to date at
+// each stop while the tab is open. Enter on a wave (or a group: its first)
+// makes it the current thread; / keeps only the waves whose work-group has
+// what is typed in it.
+void Debugger::debug_waves_open() {
+    State& u = *s_;
+    if (!u.dap || !u.rocm) return host_.notify("Not debugging a GPU program with rocgdb");
+    host_.tab(u.waves_doc, "GPU waves", true);
+    if (u.wave_list.empty() && u.state == State::kStopped) debug_name_waves();
+    debug_waves_fill();
+}
+
+void Debugger::debug_waves_fill() {
+    State& u = *s_;
+    if (!u.waves_doc || !host_.editor_of(u.waves_doc)) {
+        u.waves_doc = 0;  // (closed)
+        return;
+    }
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    i64 at = 0;
+    if (u.wave_list.empty()) {
+        text = u.state == State::kStopped ? "No GPU waves (none is running, or rocgdb has not said yet)" : "The program is running: its waves are listed when it stops";
+        off = {0}, style = {4};
+        u.waves_threads.assign(1, 0);
+    } else {
+        text = gpu_waves_text(u.wave_list, u.waves_filter, &u.waves_threads);
+        // (The heading and each group's line in the accent, each place's quieter, the waves plain.)
+        for (size_t p = 0, line = 0; p <= text.size(); ++line) {
+            size_t nl = text.find('\n', p);
+            if (nl == std::string::npos) nl = text.size();
+            const std::string_view l = std::string_view(text).substr(p, nl - p);
+            off.push_back(static_cast<u32>(p));
+            style.push_back(line == 0 || l.starts_with("Dispatch ") ? 3 : l.starts_with("  ") && !l.starts_with("    ") && !l.starts_with("  \xE2\x96\xB6") ? 4 : 0);
+            if (l.starts_with("  \xE2\x96\xB6")) at = static_cast<i64>(line);
+            p = nl + 1;
+        }
+    }
+    host_.tab_fill(u.waves_doc, std::move(text), std::move(off), std::move(style), at, 0, false);
+}
+
+bool Debugger::debug_waves_key(const SDL_KeyboardEvent& k) {
+    const Front f = host_.front();
+    State& u = *s_;
+    if (!u.waves_doc || f.doc != u.waves_doc) return false;
+    if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
+    if (k.key == SDLK_SLASH && !(k.mod & SDL_KMOD_SHIFT)) {
+        host_.ask(Host::kText, "Only the waves whose work-group has (empty: all)", u.waves_filter, [this](const std::string& typed) {
+            s_->waves_filter = typed;
+            debug_waves_fill();
+        });
+        return true;
+    }
+    if ((k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) || (k.mod & SDL_KMOD_SHIFT)) return false;
+    const u64 line = f.ed->buf.line_of(f.ed->cursor());
+    const i64 id = line < u.waves_threads.size() ? u.waves_threads[line] : 0;
+    if (!id) return true;
+    if (u.state != State::kStopped) return host_.notify("The program is not stopped"), true;
+    for (u32 i = 0; i < u.threads.size(); ++i)
+        if (u.threads[i].id == id) {
+            debug_thread(i);
+            return true;
+        }
+    host_.notify("Thread " + std::to_string(id) + " is gone");
+    return true;
+}
+
 // "Show the debugger's log": what went to the adapter and came back, the
 // last 2,000 messages, kept up to date while the tab is open.
 void Debugger::debug_log_open() {
@@ -2631,6 +2707,8 @@ void Debugger::debug_name_waves() {
         if (v.asking) --v.asking;
         if (!m.success || v.state != State::kStopped) return;
         const std::string text(m.body()["result"].str());
+        v.wave_list = read_gpu_waves(text);
+        if (v.waves_doc) debug_waves_fill();
         std::map<i64, std::string> waves;
         for (size_t at = 0; at < text.size();) {
             size_t nl = text.find('\n', at);

@@ -1985,6 +1985,10 @@ bool Builds::build_idle() const {
     return !u.running && !u.listing && !u.reading && !(u.first && u.first->ended);
 }
 
+bool Builds::build_live() const {
+    return std::ranges::any_of(s_->runs, [](const State::Run& r) { return r.running; });
+}
+
 bool Builds::build_busy() const {
     const State& u = *s_;
     return u.looking || u.listing || u.reading || !u.when_ready.empty();

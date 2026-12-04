@@ -204,6 +204,9 @@ public:
     void debug_disasm_open();
     void debug_log_open();
     void debug_log_fill();
+    void debug_waves_open();   // "Show the GPU's waves"
+    void debug_waves_fill();
+    bool debug_waves_key(const SDL_KeyboardEvent& k);  // Enter on a wave: it is the current thread; / filters
     void debug_pause_overdue();
     void debug_toggle_hip_errors();
     void debug_disasm_ask(bool from_ip = false);
