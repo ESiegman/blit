@@ -914,6 +914,28 @@ def test_script_in_a_kernel(t):
         t.check("saved as its text", f.read(), "# %%\nx = 21\nprint('half of', x * 2)\n\n# %%\nx * 2\n")
 
 
+def test_autoreload(t):
+    # python.autoreload: a module of the notebook's folder changed since a
+    # cell imported it is imported again before the next cell runs.
+    setup(t)
+    plain(t)
+
+    def code(s):
+        return {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": src(s)}
+
+    mod = t.write("plain/helper.py", "def f():\n    return 'first'\n")
+    path = t.path("plain", "a.ipynb")
+    write_json(path, {"cells": [code("import helper\nhelper.f()"), code("helper.f()")],
+                      "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    change = "lua:io.open('%s', 'w'):write(\"def f():\\n    return 'second'\\n\"):close()" % mod
+    out = once(t, "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;%s;vim:5G;key:shift+Return;nbwait;mdwait;nbview" % (path, change))
+    t.check("imported again, changed", [l for l in out if "Out[" in l], ["2: Out[1]: 'first'", "6: Out[2]: 'second'"])
+    init = t.write("noreload.lua", "blit.opt.python.autoreload = false\nblit.opt.lsp.enabled = false\n")
+    t.write("plain/helper.py", "def f():\n    return 'first'\n")
+    out = once(t, "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;%s;vim:5G;key:shift+Return;nbwait;mdwait;nbview" % (path, change), env={"BLIT_INIT": init})
+    t.check("off: as it was", [l for l in out if "Out[" in l], ["2: Out[1]: 'first'", "6: Out[2]: 'first'"])
+
+
 def test_variables_list(t):
     # "Show the notebook's variables": the kernel's names (not modules,
     # functions or classes; not _ ones), each with its type, shape and the

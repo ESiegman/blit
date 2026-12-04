@@ -538,6 +538,10 @@ struct Parser {
             if (!as_bool(v, &c.python_plots)) warn(std::string(key) + " should be true or false");
             return;
         }
+        if (key == "python.autoreload") {
+            if (!as_bool(v, &c.python_autoreload)) warn(std::string(key) + " should be true or false");
+            return;
+        }
         if (key == "hdl.filelist") return text(key, v, &c.hdl_filelist);
         if (key == "wave.source_values") {
             if (!as_bool(v, &c.wave_source_values)) warn(std::string(key) + " should be true or false");
@@ -1003,6 +1007,7 @@ const Getter kGetters[] = {
     BLIT_GET("docs.devdocs", str(c.docs_devdocs)),
     BLIT_GET("docs.packs", str(c.docs_packs)),
     BLIT_GET("python.plots", flag(c.python_plots)),
+    BLIT_GET("python.autoreload", flag(c.python_autoreload)),
     BLIT_GET("hdl.filelist", str(c.hdl_filelist)),
     BLIT_GET("panel.open", flag(c.panel_open)),
     BLIT_GET("panel.width", num(c.panel_width)),

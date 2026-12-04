@@ -53,7 +53,7 @@ public:
     bool start(const std::string& python, const std::string& dir, const std::string& notebook_dir, std::function<void()> notify, std::string* err,
                const std::string& exports = {}, const std::vector<std::string>& wrap = {});
     // A cell's code run, once those before it have (blit's name for it: `cell`).
-    void run(u64 cell, std::string_view code, u32 columns = 0);
+    void run(u64 cell, std::string_view code, u32 columns = 0, bool reload = false);  // (reload: its folder's modules changed since, imported again first)
     // An expression's value, once the cells before it have run, written as a
     // table's CSV where the helper is (a temporary file); the answer comes
     // as a kValue event (its JSON: ok, path, rows, cols, cut; or error).

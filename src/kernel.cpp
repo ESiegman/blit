@@ -393,9 +393,9 @@ void Kernel::Link::end() {
     if (c && id && c->wait(id, 3000) == -2) c->wait(id, 3000);
 }
 
-void Kernel::run(u64 cell, std::string_view code, u32 columns) {
+void Kernel::run(u64 cell, std::string_view code, u32 columns, bool reload) {
     if (!link_) return;
-    std::string line = std::string(kRunOp) + ",\"id\":" + std::to_string(cell) + ",\"columns\":" + std::to_string(columns) + ",\"code\":";
+    std::string line = std::string(kRunOp) + ",\"id\":" + std::to_string(cell) + ",\"columns\":" + std::to_string(columns) + (reload ? ",\"reload\":true" : "") + ",\"code\":";
     json::quote(line, code);
     line += "}\n";
     link_->send(line);
@@ -1118,6 +1118,37 @@ def value_table(msg):
     return out
 
 
+_mtimes = {}
+
+
+def reload_changed(reload=True):
+    """Autoreload (python.autoreload): the modules the cells imported from
+    the notebook's folder (not from a venv's or the system's packages),
+    changed on disk since they were last seen, imported again in place
+    (importlib.reload, as IPython's %autoreload 2 does). Said in the cell's
+    errors where one cannot be."""
+    import importlib
+    base = os.getcwd() + os.sep
+    for name, m in list(sys.modules.items()):
+        f = getattr(m, "__file__", None)
+        if not f or not f.endswith(".py"):
+            continue
+        f = os.path.abspath(f)
+        if not f.startswith(base) or "site-packages" in f or os.sep + ".venv" + os.sep in f:
+            continue
+        try:
+            t = os.stat(f).st_mtime_ns
+        except OSError:
+            continue
+        was = _mtimes.get(f)
+        _mtimes[f] = t
+        if reload and was is not None and was != t:
+            try:
+                importlib.reload(m)
+            except Exception as e:
+                sys.stderr.write("autoreload of %s: %s: %s\n" % (name, type(e).__name__, e))
+
+
 def vars_of(msg):
     """'Show the notebook's variables': each name the cells made (not a
     module, a function or a class; not one starting with _), what it is,
@@ -1292,7 +1323,11 @@ while True:
     busy.set()
     try:
         running = True
+        if msg.get("reload"):
+            reload_changed()
         ok = run_ipython(msg.get("code", "")) if shell else run_plain(msg.get("code", ""))
+        if msg.get("reload"):
+            reload_changed(False)  # (what it imported: from now on, as it is now)
     except KeyboardInterrupt:  # (between the cell's end and here)
         pass
     finally:
