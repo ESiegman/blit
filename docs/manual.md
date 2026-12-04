@@ -3076,6 +3076,9 @@ where its threads waited:
   on the PATH and in `~/.local/bin`); its memory by **memray** (`python -m
   memray run`, then `memray transform speedscope`: the allocations that
   make up its high-water mark), installed in that Python or on the PATH.
+  Tachyon is passed over on a Mac unless blit runs as root (it must read
+  the program's memory); `BLIT_PY_PROFILER=py-spy` (or `tachyon`) in
+  blit's environment chooses one.
   Where none is installed, Record says what to install. Time waiting and
   Every allocation are not recorded for Python (Record says so).
 - **Program**: chosen in the box that opens files. An `ssh://host/path`

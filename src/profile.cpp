@@ -1476,10 +1476,14 @@ struct ProfileJob::Impl {
                   "[ -f \"$out.bin\" ] && $m transform speedscope -f -o \"$out.json\" \"$out.bin\" >\"$out.said\" 2>&1\n"
                   "exit $code\n";
         else
-            sh += "if " + py + " -c 'import sys, profiling.sampling; sys.exit(sys.version_info < (3, 15))' 2>/dev/null; then\n"
+            // (Tachyon reads the program's memory, which on a Mac only root may:
+            // there py-spy, unless root. BLIT_PY_PROFILER=py-spy or tachyon chooses.)
+            sh += "tachyon=1; [ \"$(uname)\" = Darwin ] && [ \"$(id -u)\" != 0 ] && tachyon=\n"
+                  "case \"${BLIT_PY_PROFILER:-}\" in py-spy) tachyon= ;; tachyon) tachyon=1 ;; esac\n"
+                  "if [ -n \"$tachyon\" ] && " + py + " -c 'import sys, profiling.sampling; sys.exit(sys.version_info < (3, 15))' 2>/dev/null; then\n"
                   "  echo Tachyon > \"$out.tool\"\n"
                   "  exec " + py + " -m profiling.sampling run -r " + freq + " --pstats -o \"$out.pstats\" \"$@\"\n"
-                  "elif command -v py-spy >/dev/null 2>&1; then\n"
+                  "elif [ \"${BLIT_PY_PROFILER:-}\" != tachyon ] && command -v py-spy >/dev/null 2>&1; then\n"
                   "  echo py-spy > \"$out.tool\"\n"
                   "  exec py-spy record --subprocesses -r " + freq + " --format speedscope -o \"$out.json\" -- " + py + " \"$@\"\n"
                   "else exit 127; fi\n";

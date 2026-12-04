@@ -207,6 +207,7 @@ def test_a_python_program(t):
             "else:\n    open(a[a.index('-o') + 1], 'w').write(%r)\n" % (w + "/asked", SPEEDSCOPE % {"f": work, "unit": "bytes", "w": 4096}))
     t.env["PATH"] = t.path("bin") + ":" + os.environ["PATH"]
     t.env["PYTHONPATH"] = t.path("mem")
+    t.env["BLIT_PY_PROFILER"] = "py-spy"  # (not Python 3.15's Tachyon, where the machine has it)
     got = run(t, "workdir:%s;prof:program=%s;prof:args=out1;profrecord;profwait;frame;profdump" % (w, work))
     t.check("its time: py-spy's, read", got, "1 profiles; work.py by py-spy, 1 thread, over 10%: <module>@work.py crunch@work.py; tab: zoom all")
     t.check("py-spy asked: the program run by the project's Python, children followed", open(t.path("work/asked")).read().split(" -o ")[0], "record --subprocesses -r 999 --format speedscope")
