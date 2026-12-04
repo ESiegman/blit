@@ -357,10 +357,18 @@ void App::commands_create() {
     own("Show the drivers and loads of the signal at the cursor", {}, [this] { hdl_drivers_here(); });
     own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
     own("Show the CI runs", {}, [this] { ci_runs(); });
+    own("Query this database in a buffer", {}, [this] { sql_buffer_open(); });
+    own("Show as a tree", {}, [this] { json_tree_open(); });
+    own("Show the system log", {}, [this] { log_open(); });
+    own("Show the containers", {}, [this] { containers_open(); });
+    own("Show the machine", {}, [this] { machine_choose(); });
+    own("Compare the bytes with another file\xE2\x80\xA6", {}, [this] { hexdiff_pick(true); });
+    own("Compare with another file\xE2\x80\xA6", {}, [this] { hexdiff_pick(false); });
     own("Search the documentation\xE2\x80\xA6", {}, [this] { docs_search(); });
     own("Search the document library\xE2\x80\xA6", {}, [this] { library_search(); });
     own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { pack_find(); });
     own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { devdocs_choose(); });
+    own("Search the docsets\xE2\x80\xA6", {}, [this] { docset_search(); });
     own("Choose the CMake configuration\xE2\x80\xA6", {}, [this] { cmake_choose(); });
     own("Git: Issues\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) issue_list();

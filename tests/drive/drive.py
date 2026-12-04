@@ -146,6 +146,7 @@ class Test:
                 "BLIT_PRJXRAY_URL": "file://" + self.path("prjxray"),  # (never GitHub's: tests/drive/hdl.py writes one there)
                 "BLIT_APPEARANCE": "dark",
                 "BLIT_CELL": "16x31",
+                "BLIT_DOCSETS": "",  # (no docsets but a test's own: not Dash's or Zeal's here)
             }
         )
 

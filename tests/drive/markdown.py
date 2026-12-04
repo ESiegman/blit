@@ -624,7 +624,7 @@ def test_preview_beside(t):
     text = "Copyright 1986-2025 Xilinx, Inc. All Rights Reserved.\n# Utilization\n| Site Type | Used |\n"
     log = t.write("synth.log", text)
     out = [l for l in once(t, "1600x1100", "frame;keyof:Preview beside the file;frame;dump", log) if not l.startswith("[")]
-    t.check("Cmd+Shift+V on a file that is not Markdown: refused", "".join(l + " " for l in out), "blit: No preview: synth.log is not Markdown, a notebook or an SVG >[synth.log*] ")
+    t.check("Cmd+Shift+V on a file that is not Markdown: refused", "".join(l + " " for l in out), "blit: No preview: synth.log is not Markdown, another markup, a notebook or an SVG >[synth.log*] ")
     rpt = t.write("synth.rpt", text)
     out = [l for l in once(t, "1600x1100", "frame;keyof:Preview beside the file;frame;dump", rpt) if not l.startswith("[")]
     t.check("on a report: its tables, not Markdown", "".join(l + " " for l in out), "blit: No tables in this report >[synth.rpt*] ")

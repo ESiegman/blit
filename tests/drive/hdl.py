@@ -968,3 +968,54 @@ def test_ila(t):
     said = open(log).read()
     t.check("t: captured at once", "run_hw_ila -trigger_now hw_ila_1" in said and os.path.exists(P + "/.blit/ila/capture-002.csv"), True)
     t.check("p: programmed with the .bit beside the probes file", "program %s/build/ila_top.bit" % P in said, True)
+
+
+HIER = """Copyright 1986-2026 Xilinx, Inc. All Rights Reserved.
+---------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2026.2 (lin64)
+| Design       : top
+| Command      : report_utilization -hierarchical -file top_utilization_hierarchical_placed.rpt
+---------------------------------------------------------------------------------------------------------
+
+Utilization Design Information
+
+Table of Contents
+-----------------
+1. Utilization by Hierarchy
+
+1. Utilization by Hierarchy
+---------------------------
+
++------------+---------+------------+------------+---------+------+-----+
+|  Instance  |  Module | Total LUTs | Logic LUTs | LUTRAMs | SRLs | FFs |
++------------+---------+------------+------------+---------+------+-----+
+| top        |   (top) |          5 |          5 |       0 |    0 |   4 |
+|   u_cnt    | counter |          4 |          4 |       0 |    0 |   4 |
++------------+---------+------------+------------+---------+------+-----+
+
++------------------+---------------+--------+
+|     Net Name     |  Driver Type  | Fanout |
++------------------+---------------+--------+
+| u_cnt/q_reg[2]/Q | FDRE          |      3 |
++------------------+---------------+--------+
+"""
+
+
+def test_report_cell_to_the_design(t):
+    # gd on a cell of a report's table: what it names in the design's
+    # sources (the HDL path map, as Enter on a word in the report).
+    t.write("r/top.sv", TOP)
+    t.write("r/files.f", "top.sv\n")
+    t.write("r/hier.rpt", HIER)
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    p = t.path("r")
+    got = run(t, "workdir:%s;frame;vim:/u_cnt;key:Return;key:Return;tablewait;frame;tabledump;key:j;key:g;key:d;frame;tabsdump;statusdump" % p, p + "/hier.rpt", cwd=p)
+    t.check("the hierarchy's table opened", got.split(" ;; ")[-3].split(" | ")[2], "cols InstanceT ModuleT Total LUTs# Logic LUTs# LUTRAMs# SRLs# FFs#")
+    t.check("gd on u_cnt: its instance in top", got.split(" ;; ")[-1].split(" Spaces")[0], "NORMAL top.sv | Ln 6, Col 22")
+    got = run(t, "workdir:%s;frame;vim:/Net Name;key:Return;key:Return;tablewait;frame;key:g;key:d;frame;statusdump" % p, p + "/hier.rpt", cwd=p)
+    t.check("gd on a register's pin (u_cnt/q_reg[2]/Q): q in counter", got.split(" ;; ")[-1].split(" Spaces")[0], "NORMAL top.sv | Ln 1, Col 107")
+    got = run(t, "workdir:%s;frame;vim:/Net Name;key:Return;key:Return;tablewait;frame;key:l;key:g;key:d;frame;tabledump:opened" % p, p + "/hier.rpt", cwd=p)
+    t.check("gd on a name no source declares: said, the table kept", got.split(" ;; ")[-2:], ["blit: No source declares FDRE", "opened: source of FDRE"])
+    t.write("r/names.csv", "instance\nu_cnt\n")
+    got = run(t, "workdir:%s;tablewait;frame;key:g;key:d;frame;tabledump" % p, p + "/names.csv", cwd=p)
+    t.check("gd in a table not a report's: nothing to go to", "Nothing to go to from this cell" in got, True)

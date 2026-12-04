@@ -59,6 +59,7 @@ enum class Wake : Sint32 {
     kShell = 131,       // a command run from Vim's command line (:!, the ! operator) has ended
     kResults = 132,     // what an FPGA build came to has been read from its reports
     kTcl = 133,         // a Tcl session has said something, or ended
+    kWorkbench = 140,   // the workbench's tabs (milestone 24): a JSON file read or filtered, a log's lines, containers or a machine looked at
 };
 
 // The main loop woken for w (from any thread).

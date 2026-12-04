@@ -9,6 +9,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <cerrno>
@@ -148,6 +149,7 @@ std::function<void(const std::string&, u32, std::vector<std::string>)> edit_fn; 
 std::string askpass_program;  // (see Remote::set_askpass)
 std::map<std::string, RemoteHost> host_table;  // (see Remote::set_hosts)
 std::map<std::string, RemoteHost> own_hosts;   // (see Remote::set_own_host)
+std::function<std::vector<std::string>(Remote&)> spawn_env;  // (see Remote::set_spawn_env)
 
 // A host's settings (registry_mu held): as written (me@box:2222), else as
 // ssh is given it (me@box), else without whose it is (box).
@@ -1524,6 +1526,10 @@ void Remote::set_own_host(const std::string& host, RemoteHost h) {
     std::lock_guard lock(registry_mu);
     own_hosts[host] = std::move(h);
 }
+void Remote::set_spawn_env(std::function<std::vector<std::string>(Remote&)> fn) {
+    std::lock_guard lock(registry_mu);
+    spawn_env = std::move(fn);
+}
 RemoteHost Remote::host_settings(const std::string& host) {
     std::lock_guard lock(registry_mu);
     return host_settings_locked(host);
@@ -1934,6 +1940,15 @@ bool Remote::grep(u32 walk_id, const std::vector<u32>* only, const std::string& 
 bool Remote::spawn(const std::vector<std::string>& argv, const std::string& cwd, const std::vector<std::string>& env, RemoteProc* out, std::string* err,
                    unsigned rows, unsigned cols) {
     Impl& m = *impl_;
+    std::vector<std::string> given;  // (blit's own for every program there: asked first, as it may make what they name there)
+    {
+        std::function<std::vector<std::string>(Remote&)> fn;
+        {
+            std::lock_guard lock(registry_mu);
+            fn = spawn_env;
+        }
+        if (fn) given = fn(*this);
+    }
     int in[2], o[2], e[2];
     if (::pipe(in) || ::pipe(o) || ::pipe(e)) {
         if (err) *err = "cannot make a pipe";
@@ -1958,8 +1973,15 @@ bool Remote::spawn(const std::vector<std::string>& argv, const std::string& cwd,
     }
     // The host table's: its variables under the program's own, and its
     // wrapper before the program (but blit's agent itself, run for a pump).
+    // And blit's own for every program there (given), where neither names it.
     const RemoteHost hs = host_settings(host_);
-    std::vector<std::string> words = argv, vars = hs.env;
+    std::vector<std::string> words = argv, vars;
+    for (const std::string& v : given) {
+        const std::string_view name = std::string_view(v).substr(0, v.find('=') + 1);
+        auto names = [&](const std::string& var) { return var.starts_with(name); };
+        if (std::ranges::none_of(hs.env, names) && std::ranges::none_of(env, names)) vars.push_back(v);
+    }
+    vars.insert(vars.end(), hs.env.begin(), hs.env.end());
     if (!hs.wrap.empty() && !argv.empty() && argv[0] != agent_path()) words.insert(words.begin(), hs.wrap.begin(), hs.wrap.end());
     vars.insert(vars.end(), env.begin(), env.end());
     Writer w;

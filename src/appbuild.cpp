@@ -89,6 +89,7 @@ struct App::BuildUi final : Builds::Host {
     void fpga_ended(u64 doc, const std::string& key, const std::string& name, const std::string& dir, i64 started_at, u32 errors, u32 warnings) override {
         app.fpga_ended(doc, key, name, dir, started_at, errors, warnings);
     }
+    void bench_ended(u64 doc, const std::string& dir, const std::string& cmd, const std::string& name, i64 started_at) override { app.bench_task_ended(doc, dir, cmd, name, started_at); }
     void test_ended(u64 doc) override { app.test_ended(doc); }
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) override { app.test_output(task, key, results); }
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }

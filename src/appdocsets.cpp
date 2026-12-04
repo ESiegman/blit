@@ -1,0 +1,311 @@
+// Dash and Zeal docsets in the Docs tab (milestone 24): the docsets Dash or
+// Zeal has downloaded (Dash's DocSets folder on a Mac, Zeal's docsets
+// folder; with $BLIT_DOCSETS set, even empty, its folders alone, apart by
+// ":"), each a .docset folder whose index is SQLite (docSet.dsidx: Dash's
+// searchIndex table, or the Core Data tables of Apple's older ones) and
+// whose pages are HTML files in it. Their entries are among "Search the
+// documentation"'s, and "Search the docsets…" lists them alone; K looks a
+// name up in them after DevDocs' sets; a page is read as the Docs tab reads
+// HTML (htmldoc.hpp), its links to the docset's other pages followed in
+// it. Nothing is downloaded: Dash or Zeal does that.
+//
+// Other markups (also milestone 24): reStructuredText through docutils
+// (rst2html, else pandoc), Org, Textile and MediaWiki through pandoc,
+// AsciiDoc through asciidoctor: each run as an engine (here, or on the
+// file's machine) on the file's text, its HTML read into the Docs tab as
+// Markdown is. One that is not installed is said to be, and not installed.
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <map>
+#include <mutex>
+#include <thread>
+
+#include "app.hpp"
+#include "datafile.hpp"
+#include "fsio.hpp"
+#include "htmldoc.hpp"
+#include "missing.hpp"
+#include "remote.hpp"
+#include "sql.hpp"
+#include "wake.hpp"
+
+namespace blit {
+
+struct Docsets {
+    struct Entry {
+        std::string name, type, path;  // (path: in its Documents folder, with its #anchor)
+    };
+    struct Set {
+        std::string dir, name;  // (dir: the .docset folder)
+        std::vector<Entry> entries;
+        bool read = false;
+        std::string why;
+    };
+    std::vector<Set> sets;
+    bool found = false;
+};
+
+namespace {
+
+std::string home() {
+    const char* h = SDL_getenv("HOME");
+    return h ? h : "";
+}
+
+// (the folders docsets are in: $BLIT_DOCSETS's, Dash's and Zeal's)
+std::vector<std::string> docset_folders() {
+    std::vector<std::string> out;
+    if (const char* e = SDL_getenv("BLIT_DOCSETS")) {  // (set, even empty: those alone; the tests' own)
+        std::string_view s = e;
+        while (!s.empty()) {
+            const size_t c = s.find(':');
+            if (c) out.emplace_back(s.substr(0, c));
+            s = c == std::string_view::npos ? std::string_view{} : s.substr(c + 1);
+        }
+        return out;
+    }
+    const std::string h = home();
+    if (h.empty()) return out;
+    out.push_back(h + "/Library/Application Support/Dash/DocSets");
+    out.push_back(h + "/Library/Application Support/Zeal/Zeal/docsets");
+    out.push_back(h + "/.local/share/Zeal/Zeal/docsets");
+    if (const char* x = SDL_getenv("XDG_DATA_HOME"); x && *x) out.push_back(std::string(x) + "/Zeal/Zeal/docsets");
+    return out;
+}
+
+// A docset's name, as its Info.plist says (CFBundleName), else its folder's.
+std::string docset_name(const std::string& dir) {
+    std::string plist;
+    if (fs_read(dir + "/Contents/Info.plist", &plist, 1u << 20)) {
+        const size_t k = plist.find("<key>CFBundleName</key>");
+        if (k != std::string::npos) {
+            const size_t a = plist.find("<string>", k), b = plist.find("</string>", k);
+            if (a != std::string::npos && b != std::string::npos && b > a + 8) return plist.substr(a + 8, b - a - 8);
+        }
+    }
+    std::string leaf = dir.substr(dir.find_last_of('/') + 1);
+    if (leaf.ends_with(".docset")) leaf.resize(leaf.size() - 7);
+    return leaf;
+}
+
+// (a Dash path's <dash_entry_…> parts taken out)
+std::string clean_path(std::string p) {
+    for (size_t a; (a = p.find("<dash_entry_")) != std::string::npos;) {
+        const size_t b = p.find('>', a);
+        if (b == std::string::npos) break;
+        p.erase(a, b + 1 - a);
+    }
+    return p;
+}
+
+// A docset's index, read: Dash's table, else the Core Data one.
+void docset_read(Docsets::Set& s) {
+    s.read = true;
+    std::string why;
+    const std::unique_ptr<SqlDb> db = SqlDb::open_file(s.dir + "/Contents/Resources/docSet.dsidx", &why);
+    if (!db) return void(s.why = why.empty() ? "its index cannot be read" : why);
+    std::stop_source never;
+    bool cut = false;
+    std::unique_ptr<SqlTable> t = db->query("SELECT name, type, path FROM searchIndex", 2'000'000, never.get_token(), "docset", &cut, &why);
+    if (!t) {
+        t = db->query("SELECT ZTOKENNAME, ZTYPENAME, ZPATH || CASE WHEN ZANCHOR IS NULL OR ZANCHOR = '' THEN '' ELSE '#' || ZANCHOR END FROM ZTOKEN "
+                      "JOIN ZTOKENMETAINFORMATION ON ZTOKEN.ZMETAINFORMATION = ZTOKENMETAINFORMATION.Z_PK "
+                      "JOIN ZFILEPATH ON ZTOKENMETAINFORMATION.ZFILE = ZFILEPATH.Z_PK "
+                      "JOIN ZTOKENTYPE ON ZTOKEN.ZTOKENTYPE = ZTOKENTYPE.Z_PK",
+                      2'000'000, never.get_token(), "docset", &cut, &why);
+    }
+    if (!t) return void(s.why = why.empty() ? "its index has no entries this reads" : why);
+    s.entries.reserve(t->rows());
+    for (u64 r = 0; r < t->rows(); ++r) s.entries.push_back({t->cell(r, 0), t->cell(r, 1), clean_path(t->cell(r, 2))});
+}
+
+}  // namespace
+
+Docsets& App::docsets() {
+    if (!docsets_) docsets_ = std::make_shared<Docsets>();
+    Docsets& ds = *docsets_;
+    if (!ds.found) {
+        ds.found = true;
+        for (const std::string& folder : docset_folders())
+            for (const FsEntry& e : fs_list(folder)) {
+                if (!e.dir) continue;
+                std::vector<std::string> dirs;
+                if (e.name.ends_with(".docset")) dirs.push_back(folder + "/" + e.name);
+                else  // (Dash's: a folder of its own for each)
+                    for (const FsEntry& in : fs_list(folder + "/" + e.name))
+                        if (in.dir && in.name.ends_with(".docset")) dirs.push_back(folder + "/" + e.name + "/" + in.name);
+                for (std::string& dir : dirs) {
+                    if (std::ranges::any_of(ds.sets, [&](const Docsets::Set& s) { return s.dir == dir; })) continue;
+                    Docsets::Set s;
+                    s.name = docset_name(dir);
+                    s.dir = std::move(dir);
+                    ds.sets.push_back(std::move(s));
+                }
+            }
+        std::ranges::sort(ds.sets, {}, &Docsets::Set::name);
+    }
+    for (Docsets::Set& s : ds.sets)
+        if (!s.read) docset_read(s);
+    return ds;
+}
+
+// A docset's page (its path in the Documents folder, with its #anchor),
+// read into the Docs tab; one that is a web address, as the Docs tab has
+// such addresses.
+bool App::docset_open(size_t set, const std::string& path, const std::string& title) {
+    Docsets& ds = docsets();
+    if (set >= ds.sets.size()) return false;
+    if (path.starts_with("http://") || path.starts_with("https://")) {
+        docs_url(path);
+        return true;
+    }
+    const std::string file = ds.sets[set].dir + "/Contents/Resources/Documents/" + path.substr(0, path.find('#'));
+    std::string text;
+    if (!fs_read(file, &text, 64u << 20)) return notify("Cannot read " + file, 1), true;
+    const size_t hash = path.find('#');
+    const std::string url = "file://" + file + (hash == std::string::npos ? std::string() : path.substr(hash));
+    const HtmlDoc h = html_read(text, url);
+    docs_open(!title.empty() ? title : h.title.empty() ? path.substr(0, path.find('#')) : h.title, h.markdown, url);
+    return true;
+}
+
+// K's lookup: the name as an entry of a docset (of several, the first's, by docset's name); false if none has it.
+bool App::docset_lookup(const std::string& name) {
+    Docsets& ds = docsets();
+    for (size_t i = 0; i < ds.sets.size(); ++i)
+        for (const Docsets::Entry& e : ds.sets[i].entries)
+            if (e.name == name || e.name == name + "()") return docset_open(i, e.path, e.name);
+    return false;
+}
+
+// Every docset's entries, for "Search the documentation": "entry  · type · Docset", and where each is.
+void App::docset_entries(std::vector<std::string>* items, std::vector<std::pair<size_t, std::string>>* where) {
+    Docsets& ds = docsets();
+    for (size_t i = 0; i < ds.sets.size(); ++i)
+        for (const Docsets::Entry& e : ds.sets[i].entries) {
+            items->push_back(e.name + "  \xC2\xB7 " + (e.type.empty() ? std::string() : e.type + "  \xC2\xB7 ") + ds.sets[i].name);
+            where->emplace_back(i, e.path);
+        }
+}
+
+// "Search the docsets…": their entries alone.
+void App::docset_search() {
+    Docsets& ds = docsets();
+    if (ds.sets.empty()) return notify("No docsets: Dash's or Zeal's are read where they keep them", 1);
+    std::vector<std::string> items;
+    std::vector<std::pair<size_t, std::string>> where;
+    docset_entries(&items, &where);
+    for (const Docsets::Set& s : ds.sets)
+        if (!s.why.empty()) notify("Docset " + s.name + ": " + s.why, 1);
+    if (items.empty()) return notify("The docsets have no entries", 1);
+    find_choose_item("Docsets", std::move(items), [this, where](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < where.size()) docset_open(where[static_cast<size_t>(i)].first, where[static_cast<size_t>(i)].second);
+    });
+}
+
+// ---------------------------------------------------------------- other markups
+
+namespace {
+
+struct Markup {
+    const char* ext;
+    const char* none;    // (said when nothing can read it: the machine's name after it)
+    const char* script;  // (sh: the first program there is, its name said on stderr first)
+};
+
+constexpr Markup kMarkups[] = {
+    {".rst", "neither rst2html (docutils) nor pandoc is installed on ",
+     "for p in rst2html5 rst2html rst2html5.py rst2html.py; do if command -v $p >/dev/null 2>&1; then echo \"blit-engine $p\" >&2; exec $p; fi; done; "
+     "if command -v pandoc >/dev/null 2>&1; then echo 'blit-engine pandoc' >&2; exec pandoc -f rst -t html5 -s; fi; exit 127"},
+    {".rest", "neither rst2html (docutils) nor pandoc is installed on ",
+     "for p in rst2html5 rst2html rst2html5.py rst2html.py; do if command -v $p >/dev/null 2>&1; then echo \"blit-engine $p\" >&2; exec $p; fi; done; "
+     "if command -v pandoc >/dev/null 2>&1; then echo 'blit-engine pandoc' >&2; exec pandoc -f rst -t html5 -s; fi; exit 127"},
+    {".org", "pandoc is not installed on ", "command -v pandoc >/dev/null 2>&1 || exit 127; echo 'blit-engine pandoc' >&2; exec pandoc -f org -t html5 -s"},
+    {".textile", "pandoc is not installed on ", "command -v pandoc >/dev/null 2>&1 || exit 127; echo 'blit-engine pandoc' >&2; exec pandoc -f textile -t html5 -s"},
+    {".mediawiki", "pandoc is not installed on ", "command -v pandoc >/dev/null 2>&1 || exit 127; echo 'blit-engine pandoc' >&2; exec pandoc -f mediawiki -t html5 -s"},
+    {".wiki", "pandoc is not installed on ", "command -v pandoc >/dev/null 2>&1 || exit 127; echo 'blit-engine pandoc' >&2; exec pandoc -f mediawiki -t html5 -s"},
+    {".adoc", "asciidoctor is not installed on ", "command -v asciidoctor >/dev/null 2>&1 || exit 127; echo 'blit-engine asciidoctor' >&2; exec asciidoctor -o - -"},
+    {".asciidoc", "asciidoctor is not installed on ", "command -v asciidoctor >/dev/null 2>&1 || exit 127; echo 'blit-engine asciidoctor' >&2; exec asciidoctor -o - -"},
+};
+
+const Markup* markup_of(const std::string& path) {
+    for (const Markup& m : kMarkups)
+        if (path.ends_with(m.ext)) return &m;
+    return nullptr;
+}
+
+}  // namespace
+
+struct App::MarkupUi {
+    struct Done {
+        std::string title, url, html, why, engine;
+    };
+    std::mutex mu;
+    std::vector<Done> done;
+    std::vector<std::jthread> workers;
+    u32 working = 0;
+};
+
+bool App::is_markup_path(const std::string& path) { return markup_of(path) != nullptr; }
+
+// A markup file (the one in front) read through its program into the Docs tab.
+void App::markup_open() {
+    const Doc& d = *pane_->doc;
+    const Markup* m = markup_of(d.ed.path);
+    if (!m) return notify("Not a markup blit reads through another program", 1);
+    if (!markup_ui_) markup_ui_ = std::make_shared<MarkupUi>();
+    std::shared_ptr<MarkupUi> ui = markup_ui_;
+    std::string host, there;
+    if (is_remote(d.ed.path)) split_remote(d.ed.path, &host, &there);
+    const std::string leaf = d.ed.path.substr(d.ed.path.find_last_of('/') + 1);
+    const std::string url = is_remote(d.ed.path) ? std::string() : "file://" + full_path(d.ed.path);
+    std::string text = d.ed.buf.text(0, d.ed.buf.size());
+    ++ui->working;
+    notify("Reading " + leaf + "\xE2\x80\xA6");
+    std::erase_if(ui->workers, [](std::jthread& th) { return !th.joinable(); });
+    ui->workers.emplace_back([ui, host, leaf, url, text = std::move(text), m](std::stop_token stop) {
+        MarkupUi::Done done;
+        done.title = leaf, done.url = url;
+        std::string err, why;
+        int code = 0;
+        if (!engine_capture(host, {"/bin/sh", "-c", m->script}, text, 60'000, stop, &done.html, &err, &code, &why)) done.why = why;
+        else if (code == 127) done.why = m->none + machine_name(host);
+        else if (code != 0) {
+            std::string e = err;
+            if (e.starts_with("blit-engine ")) e = e.substr(e.find('\n') == std::string::npos ? e.size() : e.find('\n') + 1);
+            done.why = e.substr(0, e.find('\n'));
+            if (done.why.empty()) done.why = "it ended (" + std::to_string(code) + ")";
+        }
+        if (err.starts_with("blit-engine ")) done.engine = err.substr(12, err.find('\n') - 12);
+        std::lock_guard lock(ui->mu);
+        ui->done.push_back(std::move(done));
+        post_wake(Wake::kWorkbench);
+    });
+}
+
+bool App::markup_busy() const { return markup_ui_ && markup_ui_->working; }
+
+void App::markup_done() {
+    if (!markup_ui_) return;
+    MarkupUi& ui = *markup_ui_;
+    std::vector<MarkupUi::Done> done;
+    {
+        std::lock_guard lock(ui.mu);
+        done.swap(ui.done);
+    }
+    for (MarkupUi::Done& x : done) {
+        ui.working = ui.working ? ui.working - 1 : 0;
+        unnotify("Reading " + x.title + "\xE2\x80\xA6");
+        if (!x.why.empty()) {
+            notify(x.title + ": " + x.why, 1);
+            continue;
+        }
+        markup_engine_ = x.engine;
+        const HtmlDoc h = html_read(x.html, x.url);
+        docs_open(h.title.empty() ? x.title : h.title, h.markdown, x.url);
+    }
+    std::erase_if(ui.workers, [](std::jthread& th) { return !th.joinable(); });
+}
+
+}  // namespace blit
