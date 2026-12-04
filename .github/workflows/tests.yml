@@ -133,8 +133,14 @@ jobs:
       # 400 ms, a GIF's preview woken by the display's bounds changing.
       # Before the split the build gave it those minutes. Spotlight is
       # stopped, and the tests wait (3 minutes at most) for the load to fall.
+      #
+      # And App Nap off: four blits at once cover one another's windows, and
+      # macOS then holds back the timers of one whose window is covered (an
+      # animated GIF's frames, due every 130 ms, came about every 400:
+      # "3 frames drawn" of about 9, 2026-12-04).
       - name: Settle
         run: |
+          defaults write NSGlobalDomain NSAppSleepDisabled -bool YES
           sudo mdutil -a -i off >/dev/null || true
           for i in $(seq 36); do
             load=$(sysctl -n vm.loadavg | awk '{print $2}')
