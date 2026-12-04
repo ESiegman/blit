@@ -518,6 +518,9 @@ void App::commands_create() {
     own("Next page of memory", {}, [this] { debug_memory_page(1); });
     own("Previous page of memory", {}, [this] { debug_memory_page(-1); });
     own("Write to memory at the cursor\xE2\x80\xA6", {}, [this] { debug_memory_write(); });
+    own("Show the memory as\xE2\x80\xA6", {}, [this] { debug_memory_type(); });
+    own("Show memory as a picture\xE2\x80\xA6", {}, [this] { debug_memory_as(true); });
+    own("Show memory as a table\xE2\x80\xA6", {}, [this] { debug_memory_as(false); });
     own("Run the tests", {}, [this] { test_run({}); });
     own("Run the failed tests again", {}, [this] { test_run_failed(); });
     own("Run the tests with coverage", {}, [this] { test_run({}, true); });

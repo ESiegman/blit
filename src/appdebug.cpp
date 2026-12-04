@@ -379,6 +379,8 @@ void App::debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 byte) 
 void App::debug_memory_page(int by) { debugui_->dbg.debug_memory_page(by); }
 void App::debug_memory_ask(i64 line, i32 byte) { debugui_->dbg.debug_memory_ask(line, byte); }
 void App::debug_memory_write() { debugui_->dbg.debug_memory_write(); }
+void App::debug_memory_type() { debugui_->dbg.debug_memory_type(); }
+void App::debug_memory_as(bool picture) { debugui_->dbg.debug_memory_as(picture); }
 void App::debug_end() { debugui_->dbg.debug_end(); }
 void App::debug_park() { debugui_->dbg.debug_park(); }
 void App::debug_switch(size_t i) { debugui_->dbg.debug_switch(i); }

@@ -211,6 +211,10 @@ public:
     void debug_memory_page(int by);
     void debug_memory_ask(i64 line, i32 byte);
     void debug_memory_write();
+    void debug_memory_type();
+    void debug_watch_open(u32 w, i32 k);
+    void debug_memory_as(bool picture);
+    void debug_memory_read_whole(u64 addr, struct MemShape shape, const std::string& name, bool picture);
     void debug_end();
     void debug_park();
     void debug_switch(size_t i);

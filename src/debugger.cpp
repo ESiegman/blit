@@ -48,6 +48,7 @@
 #include "json.hpp"
 #include "keymods.hpp"
 #include "look.hpp"
+#include "memview.hpp"
 #include "missing.hpp"
 #include "probes.hpp"
 #include "svd.hpp"
@@ -715,15 +716,22 @@ struct Debugger::State : DebugSession {
     std::vector<i32> mem_last;  // (each byte as last read, -1 where it could not be)
     u64 mem_last_addr = 0;
     u32 mem_width = 8;  // (the hex digits of its addresses)
+    MemShape mem_type;  // how its lines show it: size 0, as bytes and characters; else as values of that type
+    bool mem_typed = false;
     static constexpr u32 kMemPage = 4096;
     // The expressions watched: each evaluated where it stopped, in the frame shown.
     struct Watch {
         std::string expr, value;
         bool failed = false;
+        // Its members (a struct's, an array's), opened as a variable's are:
+        // the debugger's reference for them, kept from its last evaluation.
+        i64 ref = 0, named = 0;
+        bool open = false;
+        std::vector<Var> kids;
     };
     std::vector<Watch> watches;
     // The panel: a row for each thing shown, and the one chosen.
-    enum Act : u8 { kNone, kProgram, kArgs, kCwd, kStart, kContinue, kPause, kOver, kInto, kOut, kStop, kThread, kFrame, kVar, kWatch, kWatchAdd, kBreak, kFunction, kData, kInstr, kSession, kWaves, kException, kRestart, kBoard, kAttachBoard, kFault };
+    enum Act : u8 { kNone, kProgram, kArgs, kCwd, kStart, kContinue, kPause, kOver, kInto, kOut, kStop, kThread, kFrame, kVar, kWatch, kWatchKid, kWatchAdd, kBreak, kFunction, kData, kInstr, kSession, kWaves, kException, kRestart, kBoard, kAttachBoard, kFault };
     // A row: a mark (a triangle, an arrow) before its text, in an ink of its
     // own; the text; something quieter after it; and on the right its key.
     struct Row {
@@ -1267,7 +1275,7 @@ void Debugger::debug_session_take(const std::vector<std::string>& lines) {
         } else if (f[0] == "function" && f.size() == 1 && !rest.empty()) {
             u.functions.push_back(session_unfield(rest));
         } else if (f[0] == "watch" && f.size() == 1 && !rest.empty()) {
-            u.watches.push_back({session_unfield(rest), {}, false});
+            u.watches.push_back({session_unfield(rest), {}, false, 0, 0, false, {}});
         } else if (f[0] == "exception" && f.size() == 3 && !f[1].empty()) {
             u.exceptions[session_unfield(f[1])] = {session_unfield(rest), f[2] == "1"};
         } else if (f[0] == "console" && f.size() == 1 && !rest.empty()) {
@@ -2223,6 +2231,31 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                            }
                            args.insert(args.size() - 1, more);
                        }
+                       // The project's own commands for its debugger (its folder's
+                       // .lldbinit, .gdbinit): lldb-dap's before it makes the target,
+                       // gdb's before the program runs. (Here; not a board's session.)
+                       if (v.python.empty() && !v.board && args.ends_with('}')) {
+                           const std::string root = host_.folder();
+                           std::string text;
+                           if (!root.empty() && !is_remote(root) && fs_read(root + (v.gdb ? "/.gdbinit" : "/.lldbinit"), &text, 1u << 20)) {
+                               std::vector<std::string> lines;
+                               for (size_t at = 0; at < text.size();) {
+                                   size_t nl = text.find('\n', at);
+                                   if (nl == std::string::npos) nl = text.size();
+                                   const std::string l = trimmed(text.substr(at, nl - at));
+                                   at = nl + 1;
+                                   if (!l.empty() && l[0] != '#') lines.push_back(l);
+                               }
+                               if (v.gdb) {
+                                   std::erase_if(lines, [&](const std::string& l) { return std::ranges::find(v.after, l) != v.after.end(); });  // (a restart's: there already)
+                                   v.after.insert(v.after.begin(), lines.begin(), lines.end());
+                               } else if (!lines.empty()) {
+                                   std::string init = ",\"initCommands\":[";
+                                   for (size_t k = 0; k < lines.size(); ++k) init += (k ? "," : "") + quoted(lines[k]);
+                                   args.insert(args.size() - 1, init + "]");
+                               }
+                           }
+                       }
                        args = laid_over(args, v.over);
                        v.began = request;
                        v.began_args = args;
@@ -2451,6 +2484,15 @@ void Debugger::debug_watch_eval() {
             w.value = m.success ? std::string(m.body()["result"].str()) : why_not(m.message);
             for (char& c : w.value)
                 if (c == '\n' || c == '\r' || c == '\t') c = ' ';  // (one row)
+            w.ref = m.success ? m.body()["variablesReference"].integer() : 0;
+            w.named = m.success ? m.body()["namedVariables"].integer() : 0;
+            w.kids.clear();
+            if (w.open && w.ref > 0) {  // (open still: its members as they are now)
+                w.open = false;
+                debug_watch_open(static_cast<u32>(i), -1);
+            } else {
+                w.open = false;
+            }
             ++gen_;
             host_.redraw();
         });
@@ -2586,6 +2628,61 @@ void Debugger::debug_expand(u32 i) {
             kids = std::move(pairs);
         }
         v.vars.insert(v.vars.begin() + static_cast<std::ptrdiff_t>(at + 1), kids.begin(), kids.end());
+        ++gen_;
+        host_.redraw();
+    });
+    ++gen_;
+    host_.redraw();
+}
+
+// A watch's members opened (k < 0), or one of them (its kid k), as a
+// variable's are; or shut, what is under it gone.
+void Debugger::debug_watch_open(u32 w, i32 k) {
+    State& u = *s_;
+    if (w >= u.watches.size() || !u.dap || u.state != State::kStopped) return;
+    State::Watch& watch = u.watches[w];
+    const bool whole = k < 0;
+    if (!whole && static_cast<size_t>(k) >= watch.kids.size()) return;
+    State::Var* var = whole ? nullptr : &watch.kids[static_cast<size_t>(k)];
+    const i64 ref = whole ? watch.ref : var->ref, named = whole ? watch.named : var->named;
+    if (ref <= 0) return;
+    const bool open = whole ? watch.open : var->open;
+    const u32 depth = whole ? 1 : var->depth + 1;
+    if (open) {  // shut
+        if (whole) {
+            watch.open = false;
+            watch.kids.clear();
+        } else {
+            var->open = false;
+            size_t end = static_cast<size_t>(k) + 1;
+            while (end < watch.kids.size() && watch.kids[end].depth >= depth) ++end;
+            watch.kids.erase(watch.kids.begin() + k + 1, watch.kids.begin() + static_cast<std::ptrdiff_t>(end));
+        }
+        ++gen_;
+        host_.redraw();
+        return;
+    }
+    (whole ? watch.open : var->open) = true;
+    const u64 gen = u.watch_gen;
+    const std::string expr = watch.expr;
+    debug_variables(ref, named, [this, gen, w, expr, ref, depth, whole](std::vector<DebugVar> got) {
+        State& v = *s_;
+        if (gen != v.watch_gen || w >= v.watches.size() || v.watches[w].expr != expr) return;
+        State::Watch& x = v.watches[w];
+        // (Where what was opened is now.)
+        size_t at = 0;
+        if (!whole) {
+            while (at < x.kids.size() && !(x.kids[at].ref == ref && x.kids[at].depth + 1 == depth && x.kids[at].open)) ++at;
+            if (at == x.kids.size()) return;
+            ++at;
+        }
+        std::vector<State::Var> kids;
+        for (DebugVar& d : got) {
+            std::string value = std::move(d.value);
+            if (!d.type.empty() && value.size() < 40) value += "  (" + d.type + ")";
+            kids.push_back({std::move(d.name), std::move(value), d.ref, depth, false, ref, d.addr, d.named, d.unreadable});
+        }
+        x.kids.insert(x.kids.begin() + static_cast<std::ptrdiff_t>(at), kids.begin(), kids.end());
         ++gen_;
         host_.redraw();
     });
@@ -3160,6 +3257,97 @@ void Debugger::debug_memory_page(int by) {
     debug_memory_ask(0, -1);
 }
 
+// "Show the memory as…": the memory tab's lines as bytes and characters,
+// or as values of a type (i8 to u64, f32, f64), little-endian.
+void Debugger::debug_memory_type() {
+    static const char* const kTypes[] = {"bytes", "i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "f32", "f64"};
+    std::vector<std::string> items(std::begin(kTypes), std::end(kTypes));
+    host_.choose_item("Show the memory as", std::move(items), [this](int i) {
+        State& u = *s_;
+        if (i < 0 || i >= static_cast<int>(std::size(kTypes))) return;
+        std::string why;
+        u.mem_typed = i > 0 && mem_shape(kTypes[i], &u.mem_type, &why);
+        u.mem_last.clear();
+        debug_memory_ask(0, -1);
+    });
+}
+
+// "Show memory as a picture…", "…as a table…": what an expression points
+// at, read whole (in pieces), as a shape of a type: a picture (height by
+// width by channels) for the inspector, a NumPy array in blit's cache; or
+// a table of its values, rows by columns, a TSV there.
+void Debugger::debug_memory_as(bool picture) {
+    State& u = *s_;
+    if (!u.dap || u.state != State::kStopped) return host_.notify("The program is not stopped");
+    if (!u.can.read_memory) return host_.notify("This debugger cannot read memory");
+    host_.ask(Host::kText, picture ? "Picture of the memory at" : "Table of the memory at", u.mem_name, [this, picture](const std::string& typed) {
+        const std::string expr = trimmed(typed);
+        if (expr.empty()) return;
+        s_->mem_name = expr;
+        host_.ask(Host::kText, picture ? "As a type and width x height x channels (u8 640x480x3)" : "As a type and columns x rows (f32 8x8)", {}, [this, picture, expr](const std::string& spec) {
+            MemShape shape;
+            std::string why;
+            if (!mem_shape(spec, &shape, &why)) return host_.notify(why);
+            State& v = *s_;
+            if (!v.dap || v.state != State::kStopped) return;
+            const std::string frame = v.frame < v.frames.size() ? ",\"frameId\":" + std::to_string(v.frames[v.frame].id) : std::string();
+            ++v.asking;
+            v.dap->request("evaluate", "{\"expression\":" + quoted(expr) + frame + ",\"context\":\"watch\"}", [this, picture, expr, shape](const Dap::Message& m) {
+                State& w = *s_;
+                if (w.asking) --w.asking;
+                if (!m.success) return host_.notify(expr + ": " + why_not(m.message));
+                const std::string_view result = m.body()["result"].str();
+                u64 a = address_of(m.body()["memoryReference"].str());
+                if (!a) a = address_of(result);
+                if (const size_t x = result.find("0x"); !a && x != std::string_view::npos) a = address_of(result.substr(x));
+                if (!a) return host_.notify(expr + " is no address");
+                debug_memory_read_whole(a, shape, expr, picture);
+            });
+        });
+    });
+}
+
+// The bytes from addr read in pieces of 64 KB (those that cannot be read
+// as zeros, and said), then written out and opened.
+void Debugger::debug_memory_read_whole(u64 addr, MemShape shape, const std::string& name, bool picture) {
+    State& u = *s_;
+    if (!u.dap) return;
+    constexpr u64 kPiece = 64 * 1024;
+    struct Whole {
+        std::string bytes;
+        u64 left = 0, missed = 0;
+    };
+    auto whole = std::make_shared<Whole>();
+    whole->bytes.assign(shape.bytes(), '\0');
+    whole->left = (shape.bytes() + kPiece - 1) / kPiece;
+    host_.notify("Reading " + std::to_string(shape.bytes()) + " bytes of " + name + "\xE2\x80\xA6");
+    for (u64 at = 0; at < shape.bytes(); at += kPiece) {
+        const u64 count = std::min(kPiece, shape.bytes() - at);
+        ++u.asking;
+        u.dap->request("readMemory", "{\"memoryReference\":" + quoted(hex(addr + at)) + ",\"count\":" + std::to_string(count) + "}",
+                       [this, whole, at, count, addr, shape, name, picture](const Dap::Message& m) {
+                           State& v = *s_;
+                           if (v.asking) --v.asking;
+                           const std::string data = m.success ? from_base64(m.body()["data"].str()) : std::string();
+                           const u64 got = std::min<u64>(count, data.size());
+                           std::memcpy(whole->bytes.data() + at, data.data(), got);
+                           whole->missed += count - got;
+                           if (--whole->left) return;
+                           // All of it: written out, and opened.
+                           std::string safe;
+                           for (const char c : name) safe += std::isalnum(static_cast<unsigned char>(c)) || c == '_' ? c : '_';
+                           const std::string folder = cache_dir() + "/memory";
+                           std::string err;
+                           fs_mkdirs(folder, &err);
+                           const std::string file = folder + "/" + safe + " " + shape.type() + " " + std::to_string(shape.w) + "x" + std::to_string(shape.h) +
+                                                    (shape.c > 1 ? "x" + std::to_string(shape.c) : std::string()) + (picture ? ".npy" : ".tsv");
+                           if (!fs_write(file, picture ? mem_npy(shape, whole->bytes) : mem_tsv(shape, whole->bytes, addr), &err)) return host_.notify(err);
+                           if (whole->missed) host_.notify(std::to_string(whole->missed) + " of its bytes could not be read (shown as 0)");
+                           host_.open_path(file);
+                       });
+    }
+}
+
 // A page of memory from mem_addr, read (again).
 void Debugger::debug_memory_ask(i64 line, i32 byte) {
     State& u = *s_;
@@ -3210,6 +3398,31 @@ void Debugger::debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 b
     v.mem_width = static_cast<u32>(width);
     Runs out;
     static const char kDigits[] = "0123456789abcdef";
+    if (v.mem_typed) {  // (as values of a type: as many on a line as 16 bytes hold, right-aligned)
+        const MemShape& t = v.mem_type;
+        const u32 per = 16 / t.size, cell = t.kind == 'f' ? 13 : t.size == 1 ? 4 : t.size == 2 ? 6 : t.size == 4 ? 11 : 20;
+        u8 one[8];
+        for (u64 row = 0; row < State::kMemPage / 16; ++row) {
+            out.add(hex(addr + row * 16, width) + " ", 4);
+            for (u32 k = 0; k < per; ++k) {
+                bool known = true, changed = false;
+                for (u32 b = 0; b < t.size; ++b) {
+                    const i32 x = now[row * 16 + k * t.size + b];
+                    known = known && x >= 0;
+                    one[b] = static_cast<u8>(x < 0 ? 0 : x);
+                    changed = changed || (compare && v.mem_last[row * 16 + k * t.size + b] != x);
+                }
+                std::string text = known ? mem_value(t, one) : "??";
+                if (text.size() < cell) text.insert(0, cell - text.size(), ' ');
+                out.add(" " + text, !known ? 4 : changed ? 3 : 0);
+            }
+            out.add("\n", 0);
+        }
+        v.mem_last = std::move(now);
+        v.mem_last_addr = addr;
+        host_.tab_fill(v.mem_doc, std::move(out.text), std::move(out.off), std::move(out.style), line, 0, false);
+        return;
+    }
     for (u64 row = 0; row < State::kMemPage / 16; ++row) {
         out.add(hex(addr + row * 16, width) + " ", 4);
         std::string chars;
@@ -3238,6 +3451,7 @@ void Debugger::debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 b
 void Debugger::debug_memory_write() {
     State& u = *s_;
     if (!u.mem_doc || host_.front().doc != u.mem_doc || !u.dap || u.state != State::kStopped) return;
+    if (u.mem_typed) return host_.notify("Show the memory as bytes to write to it");
     if (!u.can.write_memory) return host_.notify("This debugger cannot write memory");
     const Front d = host_.front();
     const u64 line = d.ed->buf.line_of(d.ed->cursor()), col = d.ed->cursor() - d.ed->buf.line_start(line);
@@ -3434,8 +3648,15 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         const State::Watch& w = u.watches[i];
         const bool known = u.state == State::kStopped && !w.value.empty();
         Row& r = add(State::kWatch, i, known && !w.failed ? w.expr + " = " + w.value : w.expr, known ? ink::kText : ink::kMuted);
-        r.mark = " ";  // (under the add row's +)
+        r.mark = known && w.ref > 0 ? (w.open ? "\xE2\x96\xBE" : "\xE2\x96\xB8") : " ";  // (one with members: a triangle, as a variable's; else under the add row's +)
         if (known && w.failed) r.after = w.value;
+        if (!known) continue;
+        for (u32 k = 0; k < w.kids.size() && k < 0xFFFF; ++k) {
+            const State::Var& v = w.kids[k];
+            Row& kr = add(State::kWatchKid, (i << 16) | k, v.name + (v.value.empty() || v.unreadable ? "" : " = " + v.value), v.unreadable ? ink::kMuted : ink::kText, 2 * v.depth);
+            if (v.unreadable) kr.after = v.value;
+            kr.mark = v.ref > 0 ? (v.open ? "\xE2\x96\xBE" : "\xE2\x96\xB8") : " ";
+        }
     }
     {
         Row& r = add(State::kWatchAdd, 0, "Add expression\xE2\x80\xA6", ink::kMuted);
@@ -3580,6 +3801,7 @@ void Debugger::debug_do(u32 i) {
         case State::kWaves: u.waves_open = !u.waves_open; break;
         case State::kFrame: debug_frame(row.index, true); break;
         case State::kVar: debug_expand(row.index); break;
+        case State::kWatchKid: debug_watch_open(row.index >> 16, static_cast<i32>(row.index & 0xFFFF)); break;
         case State::kWatch:
         case State::kWatchAdd: {  // an expression to watch, or one watched changed (nothing typed: it goes)
             const bool fresh = row.act == State::kWatchAdd;
@@ -3587,9 +3809,9 @@ void Debugger::debug_do(u32 i) {
             host_.ask(Host::kText, "Watch", fresh || at >= u.watches.size() ? std::string() : u.watches[at].expr, [this, fresh, at](const std::string& typed) {
                 State& v = *s_;
                 const std::string e = trimmed(typed);
-                if (fresh && !e.empty()) v.watches.push_back({e, {}, false});
+                if (fresh && !e.empty()) v.watches.push_back({e, {}, false, 0, 0, false, {}});
                 else if (!fresh && at < v.watches.size() && e.empty()) v.watches.erase(v.watches.begin() + at);
-                else if (!fresh && at < v.watches.size()) v.watches[at] = {e, {}, false};
+                else if (!fresh && at < v.watches.size()) v.watches[at] = {e, {}, false, 0, 0, false, {}};
                 debug_watch_eval();
                 ++gen_;
                 host_.redraw();
@@ -3703,6 +3925,14 @@ bool Debugger::debug_panel_key(const SDL_KeyboardEvent& k) {
             if (u.sel < n && u.rows[u.sel].act == State::kVar) {
                 const State::Var& v = u.vars[u.rows[u.sel].index];
                 if (v.open == (k.key == SDLK_LEFT)) debug_expand(u.rows[u.sel].index);
+            }
+            if (u.sel < n && (u.rows[u.sel].act == State::kWatch || u.rows[u.sel].act == State::kWatchKid)) {  // a watch's members opened, or shut
+                const bool kid = u.rows[u.sel].act == State::kWatchKid;
+                const u32 w = kid ? u.rows[u.sel].index >> 16 : u.rows[u.sel].index, at = u.rows[u.sel].index & 0xFFFF;
+                if (w < u.watches.size() && (!kid || at < u.watches[w].kids.size())) {
+                    const bool open = kid ? u.watches[w].kids[at].open : u.watches[w].open;
+                    if (open == (k.key == SDLK_LEFT)) debug_watch_open(w, kid ? static_cast<i32>(at) : -1);
+                }
             }
             break;
         case SDLK_DELETE:
@@ -4313,7 +4543,14 @@ std::string Debugger::debug_dump() {
     if (!u.watches.empty()) {
         out += "; watch:";
         for (size_t i = 0; i < u.watches.size(); ++i)
+        {
             out += (i ? " | " : " ") + u.watches[i].expr + (u.watches[i].value.empty() ? "" : u.watches[i].failed ? " (" + u.watches[i].value + ")" : " = " + u.watches[i].value);
+            if (!u.watches[i].kids.empty()) {  // (its members, opened: "[a=1 b=2]")
+                out += " [";
+                for (size_t k = 0; k < u.watches[i].kids.size(); ++k) out += (k ? " " : "") + u.watches[i].kids[k].name + "=" + u.watches[i].kids[k].value.substr(0, u.watches[i].kids[k].value.find("  ("));
+                out += "]";
+            }
+        }
     }
     if (!u.output.empty()) {  // (its last four lines)
         out += "; output:";
@@ -4370,17 +4607,19 @@ std::string Debugger::debug_rows_dump(const std::string& from, u32 n) {
 
 // What Enter does on the Nth row (from 1; or, named, the variable's) of a section of the Debug tab as
 // it was last drawn: threads, stack, watch, add (the row that adds an
-// expression), or breaks. The row is chosen first, as the keys would.
+// expression), or breaks; watchopen, a watch's members opened (as Right
+// does). The row is chosen first, as the keys would.
 bool Debugger::debug_pick(const std::string& section, u32 n, const std::string& name) {
     State& u = *s_;
-    const State::Act act = section == "threads" ? State::kThread : section == "stack" ? State::kFrame : section == "watch" ? State::kWatch
+    const State::Act act = section == "threads" ? State::kThread : section == "stack" ? State::kFrame : section == "watch" || section == "watchopen" ? State::kWatch
                              : section == "add"   ? State::kWatchAdd : section == "breaks" ? State::kBreak : section == "vars" ? State::kVar : section == "sessions" ? State::kSession : section == "waves" ? State::kWaves
                              : section == "exceptions" ? State::kException : section == "board" ? State::kBoard : section == "fault" ? State::kFault : State::kNone;
     u32 seen = 0;
     for (u32 i = 0; i < u.rows.size(); ++i)
         if (act != State::kNone && u.rows[i].act == act && (name.empty() ? ++seen == std::max(1u, n) : u.rows[i].text.starts_with(name + " "))) {
             u.sel = i;
-            debug_do(i);
+            if (section == "watchopen") debug_watch_open(u.rows[i].index, -1);  // (as Right does)
+            else debug_do(i);
             return true;
         }
     return false;
