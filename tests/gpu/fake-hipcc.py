@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""A stand-in for ROCm's hipcc (or amdclang++) for tests/drive/isa.py: its
+words are written to $BLIT_FAKE_HIPCC_LOG; a device-only compile to
+assembly (--cuda-device-only -S) prints isa/kernels.s, made for the source
+it is given, and the resource remarks clang 18 printed for it; an
+--offload-arch=native compile fails as clang does on a machine with no GPU."""
+import os
+import sys
+
+here = os.path.dirname(os.path.abspath(__file__))
+args = sys.argv[1:]
+log = os.environ.get("BLIT_FAKE_HIPCC_LOG")
+if log:
+    with open(log, "a") as f:
+        f.write(" ".join(args) + "\n")
+if "--offload-arch=native" in args:
+    sys.stderr.write("clang++: error: cannot determine amdgcn architecture: amdgpu-arch: no GPU found; consider passing it via '--offload-arch'\n")
+    sys.exit(1)
+if "--cuda-device-only" not in args or "-S" not in args:
+    sys.stderr.write("fake-hipcc: only a device-only compile to assembly\n")
+    sys.exit(2)
+source = next(a for a in reversed(args) if a.endswith(".hip"))
+source = os.path.abspath(source)
+folder = os.path.dirname(source)
+with open(os.path.join(here, "isa", "kernels.s")) as f:
+    sys.stdout.write(f.read().replace("@DIR@", folder).replace('"kernels.hip"', '"%s"' % os.path.basename(source)))
+with open(os.path.join(here, "isa", "remarks.txt")) as f:
+    sys.stderr.write(f.read().replace("kernels.hip", source))

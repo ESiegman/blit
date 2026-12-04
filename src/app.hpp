@@ -112,6 +112,9 @@ struct TermView;     // a terminal's tab (termtabs.cpp)
 struct CrashOptions; // what a run's crash dumps are decoded with (crashscan.hpp)
 struct MdView;       // a Markdown preview's tab (appmarkdown.cpp)
 struct AsmTab;       // a file's assembly's tab (appasm.cpp)
+// Two texts as a unified diff: its hunks, three lines around each; style 1
+// what is now and was not, 2 what was and is not, 3 a hunk's heading (apphistory.cpp).
+void diff_text(std::string_view was, std::string_view now, std::string* text, std::vector<u32>* off, std::vector<u8>* style, i64* first);
 struct NotebookTab;  // a Jupyter notebook's tab (appnotebook.cpp)
 struct NotebookCell;  // (notebook.hpp)
 struct MergeView;    // a merge tab (appgit.cpp)
@@ -1431,6 +1434,23 @@ private:
     void asm_marks(FrameDesc& fd);
     std::string asm_dump();
     void asm_take();
+    void asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string dir);
+    // The ISA tab's own (appisa.cpp): a HIP file's or a program's GPU code,
+    // its kernels' resources after their definitions, PC samples beside it.
+    void isa_fill(Doc& d);
+    void isa_resources_seen(const std::vector<struct KernelResources>& res);
+    void isa_marks(FrameDesc& fd);
+    bool isa_key(const SDL_KeyboardEvent& k);
+    void isa_binary_pick();
+    void isa_binary_open(const std::string& program, const std::string& arch);
+    void isa_binary_ask(Doc& d);
+    void isa_build_output(u64 term, const std::string& dir);
+    std::string isa_dump();
+    std::string isa_labels_dump();
+    std::shared_ptr<struct IsaUi> isa_;
+    int isa_bracket_ = 0;  // (] or [ typed in an ISA tab: s next)
+    const struct Profile* prof_shown() const;  // (appprofile.cpp: the profile whose times are in the code, if any)
+    void gpu_run_ended(u64 term, const std::string& dir, int status);
     std::shared_ptr<struct AsmWork> asm_work_;
     std::vector<GridDeco> asm_decos_[kMaxViews];
     std::array<u64, 4> asm_seen_{};

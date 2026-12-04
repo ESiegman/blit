@@ -1664,6 +1664,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     spell_marks(fd);    // words not known, underlined
     if (script_) script_layout(w, h, fd);  // marks, boxes and messages of the scripts'
     prof_marks(fd);  // inline performance labels (after a server's and the scripts' notes)
+    isa_marks(fd);   // GPU kernels' registers and memory after their definitions
     hdl_wave_marks(fd);  // the values at a wave tab's cursor, after the design's lines that name them
     schematic_wave_follow();
     plots_size();  // (the size a figure is drawn at: the Plots tab's)
@@ -2304,6 +2305,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (report_key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
         if (ci_key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
+        if (isa_key(k)) return;  // an ISA tab's: ]s [s K t a d (appisa.cpp)
         if (pr_tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
         if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
         if (schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys

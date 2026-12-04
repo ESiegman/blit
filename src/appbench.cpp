@@ -1513,6 +1513,22 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", debug_disasm_dump().c_str());
         } else if (verb == "snippetdump") {  // the snippet being filled in: each stop's places (line:column, from 1), the one the cursor is at in brackets
             std::fprintf(stderr, "%s\n", snippet_dump().c_str());
+        } else if (verb == "isadump") {  // once an ISA tab is made: its title, then its first 400 lines
+            for (const u64 until = now_ns() + 60'000'000'000ull; isa_dump() == "asking" && now_ns() < until;) loop_once(5);
+            frame();
+            std::fprintf(stderr, "%s", isa_dump().c_str());
+        } else if (verb == "isacursor") {  // the front tab's line at its cursor, after an ISA tab's columns
+            if (Doc* d = pane_->doc) {
+                const u64 l = d->ed.buf.line_of(d->ed.cursor()), at = d->ed.buf.line_start(l);
+                std::string text = d->ed.buf.text(at, d->ed.line_end(l) - at);
+                if (const size_t bar = text.find("\xE2\x94\x82 "); bar != std::string::npos) text = text.substr(bar + 4);
+                std::fprintf(stderr, "%s\n", text.c_str());
+            }
+        } else if (verb == "isalabels") {  // the front file's kernels' resource labels, "line: label" each
+            std::fprintf(stderr, "%s\n", isa_labels_dump().c_str());
+        } else if (verb == "isaprogram") {  // isaprogram:PATH[@ARCH], "Show a program's GPU code" on it
+            const size_t at = arg.rfind('@');
+            isa_binary_open(full_path(at == std::string::npos ? arg : arg.substr(0, at)), at == std::string::npos ? std::string() : arg.substr(at + 1));
         } else if (verb == "asmdump") {  // once a file's assembly is made: its lines (from 1) of the file's cursor line, as "line: lines"
             for (const u64 until = now_ns() + 60'000'000'000ull; asm_dump() == "asking" && now_ns() < until;) {
                 loop_once(5);

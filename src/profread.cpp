@@ -73,6 +73,12 @@ i64 column_of(const TableSource& t, std::string_view name) {
 
 bool parse_pc_samples(std::string samples, std::string kernels, Profile* out, std::string* why) {
     Profile& p = *out;
+    {
+        // (By instruction too, for the ISA tab: not needed for the rest, so its failing fails nothing.)
+        auto isa = std::make_shared<IsaSamples>();
+        std::string ignore;
+        if (read_isa_samples(samples, {}, isa.get(), &ignore)) p.isa = std::move(isa);
+    }
     auto s = CsvSource::from_bytes(std::move(samples), "samples.csv", {}, {}, why);
     if (!s) return false;
     const i64 c_time = column_of(*s, "Sample_Timestamp"), c_dispatch = column_of(*s, "Dispatch_Id"), c_where = column_of(*s, "Instruction_Comment"),
@@ -410,6 +416,11 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
             std::map<std::string, std::map<u32, ProfileLine>> lines;
             for (auto& [file, by_line] : out->lines) lines[file.starts_with('/') ? prefix + file : file] = std::move(by_line);
             out->lines = std::move(lines);
+            if (out->isa) {
+                auto isa = std::make_shared<IsaSamples>();
+                for (const auto& [file, by_line] : *out->isa) (*isa)[file.starts_with('/') ? prefix + file : file] = by_line;
+                out->isa = std::move(isa);
+            }
         }
         return true;
     }

@@ -78,6 +78,7 @@ AsmView read_asm(std::string_view text, std::string_view source) {
     int file = -1;
     u32 line = 0;
     bool code = true;  // (until a section says otherwise: the start is .text)
+    bool metadata = false;
     auto mark = [&](u8 st) {
         const u32 at = static_cast<u32>(v.text.size());
         if (!v.style.empty() && v.style.back() == st) return;
@@ -108,6 +109,15 @@ AsmView read_asm(std::string_view text, std::string_view source) {
             }
         }
         if (t.empty()) continue;
+        // (AMDGPU's kernels' metadata, YAML between two directives: none of it code.)
+        if (t == ".amdgpu_metadata") {
+            metadata = true;
+            continue;
+        }
+        if (metadata) {
+            metadata = t != ".end_amdgpu_metadata";
+            continue;
+        }
         if (t[0] == '.' && t.back() != ':') {  // a directive
             if (t.starts_with(".file")) {
                 const std::string_view rest = trim(t.substr(5));

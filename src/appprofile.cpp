@@ -1778,6 +1778,8 @@ void App::prof_marks(FrameDesc& fd) {
     }
 }
 
+const Profile* App::prof_shown() const { return profui_ && profui_->annotate ? profui_->shown.get() : nullptr; }
+
 // ---------------------------------------------------------------- for the tests
 
 void App::prof_set(const std::string& what, const std::string& value) {
