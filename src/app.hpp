@@ -1939,6 +1939,8 @@ private:
     void debug_disasm_open();
     void debug_log_open();  // "Show the debugger's log"
     void debug_waves_open();  // "Show the GPU's waves"
+    void debug_vregs_open();  // "Show the GPU's vector registers"
+    void debug_disp_open();   // "Show the GPU's dispatches"
     bool debug_waves_key(const SDL_KeyboardEvent& k);
     void debug_toggle_hip_errors();  // "Stop when a HIP call fails" (rocgdb)
     void debug_disasm_ask(bool from_ip = false);

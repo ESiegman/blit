@@ -1,0 +1,28 @@
+#pragma once
+// Readers into a TraceIndex (traceindex.hpp): Chrome's trace JSON (its
+// traceEvents: B/E, X, i, C, s/f flows, M names; as clang's -ftime-trace,
+// PyTorch's profiler and Perfetto's export write it), and rocprofv3's rocpd
+// database (its regions, kernels, memory copies and markers; read where it
+// is, through blit's agent for one on another machine).
+#include <stop_token>
+#include <string>
+#include <string_view>
+
+#include "traceindex.hpp"
+
+namespace blit {
+
+class SqlDb;
+
+struct TraceAbout {
+    std::string program, host, gpu, kind;  // kind: "Chrome JSON", "rocpd 3.0.4", ...
+    u64 api = 0, dispatches = 0, copies = 0, markers = 0;
+};
+
+bool read_chrome_trace(std::string_view text, TraceIndex* out, TraceAbout* about, std::string* why);
+bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why);
+// Whether a file's first bytes are a Chrome trace's ("traceEvents", or an
+// array of objects with "ph").
+bool looks_like_chrome_trace(std::string_view head);
+
+}  // namespace blit

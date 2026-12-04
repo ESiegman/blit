@@ -76,3 +76,27 @@ def test_the_status_word(t):
     t.init(INIT)
     got = t.once("workdir:%s;frame;buildrun:make long;wait:2500;frame;statusdump" % t.path("proj"), env=env)
     t.check("gpu.status off (the default): no word", "GPU" in got[-1], False)
+
+
+def rocgdb(t, name):
+    return os.path.join(t.here, "gpu", "rocgdb", name)
+
+
+def test_rocgdb_read(t):
+    # rocgdb 10.1's own words (tests/gpu/rocgdb: an RX 7900 XT, wave32).
+    b = tool(t)
+    got = run_tool(b, "waves", rocgdb(t, "info-threads.txt")).splitlines()
+    t.check("info threads: its waves grouped, the program's threads not among them", got[:5],
+            ["6|7 GPU waves in 1 dispatch · stopped: wave (0,0,0)/0 at k.hip:8 (thread 6)", "0|", "6|Dispatch 1:1:1 · vadd · 7 waves", "6|  k.hip:8 · 7 waves", "6|  ▶ (0,0,0)/0         thread 6"])
+    t.check("each wave a line, with its thread", got[-1], "12|    (3,0,0)/0         thread 12")
+    lanes = run_tool(b, "lanes", rocgdb(t, "info-lanes-partial.txt")).splitlines()
+    t.check("info lanes: active and not, the current one", [lanes[0], lanes[7], lanes[8], len(lanes)], ["*0 A [0,0,0]", "7 A [7,0,0]", "8 I [8,0,0]", 32])
+    t.check("exec as the lane row: eight to a group", run_tool(b, "lanecells", "0xff", "32").splitlines()[0], "████████ ········ ········ ········")
+    t.check("gdb's numbers: hex, decimal, and a string none", [run_tool(b, "number", "$1 = 0xffffffff").strip(), run_tool(b, "number", "$3 = 32").strip(), run_tool(b, "number", '$4 = "(0,0,0)/0"').strip()],
+            ["4294967295", "32", "-1"])
+    t.check("info registers vector: each lane's value, <repeats N times> spelled out", run_tool(b, "vregs", rocgdb(t, "info-registers-vector.txt")),
+            "v0 32: 0 1 2 3 4 5 .. 1f\nv1 32: c8 c8 c8 c8 c8 c8 .. c8\nv2 32: 20000 20000 20000 20000 20000 20000 .. 20000\nv3 32: 0 1 2 3 3 3 .. 3\nv4 32: 3f800000 3f800000 3f800000 3f800000 3f800000 3f800000 .. 40000000\n")
+    t.check("rocr-debug-agent's dump: each wave once (the later block of one written twice), why it stopped and where",
+            run_tool(b, "dump", rocgdb(t, "debug-agent-dump.txt")),
+            "wave_7 pc 0x7f044899df10 kernel bad(float*, int) reason MEMORY_VIOLATION at /tmp/blit-m20/k_fault.hip:11 exec ffffffff lines 52\n"
+            "wave_6 pc 0x7f044899df10 kernel bad(float*, int) reason MEMORY_VIOLATION at /tmp/blit-m20/k_fault.hip:11 exec ffffffff lines 52\n")

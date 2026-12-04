@@ -1308,7 +1308,7 @@ def test_fake_gpu_waves_view(t):
     waves = {"BLIT_FAKE_DAP_WAVES": "12"}
     got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;debugwait:answers;command:Show the GPU's waves;debugwait:answers;resultsdump" % prog, prog, env=waves)
     check(t, "grouped, counted, the stopped one first and the cursor on it", got.split(" ;; ")[-1],
-          "GPU waves: 12 GPU waves in 2 dispatches · stopped: wave (1,0,0)/2 at vadd.hip:12 (thread 10)||Dispatch 1:1:1 · vadd · 8 waves|  vadd.hip:12 · 4 waves|"
+          "GPU waves: 12 GPU waves in 2 dispatches · stopped: wave (1,0,0)/2 at vadd.hip:12 (thread 10)|Lanes of (1,0,0)/2: ████████ ████████ ████████ ████████  lane 0 of 32 · Enter on a lane: that lane||Dispatch 1:1:1 · vadd · 8 waves|  vadd.hip:12 · 4 waves|"
           ">  ▶ (1,0,0)/2         thread 10|    (1,0,0)/0         thread 8|    (1,0,0)/1         thread 9|    (1,0,0)/3         thread 11|"
           "  vadd.hip:9 · 4 waves|    (0,0,0)/0         thread 4|    (0,0,0)/1         thread 5|    (0,0,0)/2         thread 6|    (0,0,0)/3         thread 7||"
           "Dispatch 1:1:2 · scale · 4 waves|  scale.hip:3 · 4 waves|    (2,0,0)/0         thread 12|    (2,0,0)/1         thread 13|    (2,0,0)/2         thread 14|    (2,0,0)/3         thread 15")
@@ -1316,5 +1316,36 @@ def test_fake_gpu_waves_view(t):
     check(t, "Enter on a wave: the current thread", got.split(" ;; ")[-1].split("; stack")[0], "stopped (breakpoint); threads: 15, #4 shown (12 GPU waves; shown: GPU wave (0,0,0)/0)")  # (five down from the stopped wave: the first at line 9)
     got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;debugwait:answers;command:Show the GPU's waves;debugwait:answers;key:/;text:(2,;key:Return;resultsdump" % prog, prog, env=waves)
     check(t, "/: only the work-groups with what is typed", got.split(" ;; ")[-1],
-          'GPU waves: >12 GPU waves in 2 dispatches · stopped: wave (1,0,0)/2 at vadd.hip:12 (thread 10)|only the waves with "(2," in their work-group||'
+          'GPU waves: >12 GPU waves in 2 dispatches · stopped: wave (1,0,0)/2 at vadd.hip:12 (thread 10)|Lanes of (1,0,0)/2: ████████ ████████ ████████ ████████  lane 0 of 32 · Enter on a lane: that lane|only the waves with "(2," in their work-group||'
           "Dispatch 1:1:2 · scale · 4 waves|  scale.hip:3 · 4 waves|    (2,0,0)/0         thread 12|    (2,0,0)/1         thread 13|    (2,0,0)/2         thread 14|    (2,0,0)/3         thread 15")
+
+
+def test_fake_gpu_lanes_registers_dispatches(t):
+    # The current wave's lanes under the waves' heading (exec lit, the
+    # current lane in the accent), Enter on one makes it the current lane;
+    # a wave of the last work-group, its lanes 8 on inactive. Its vector
+    # registers, lanes as columns, in hex and as floats. The dispatches,
+    # agents and queues; Enter on a dispatch: its waves alone.
+    F = fake_setup(t)
+    prog = F + "/prog"
+    waves = {"BLIT_FAKE_DAP_WAVES": "12"}
+    start = "debug:program=%s;key:F5;debugwait:stopped;debugwait:answers;" % prog
+    full = "Lanes of (1,0,0)/2: ████████ ████████ ████████ ████████  lane %d of 32 · Enter on a lane: that lane"
+    got = fake(t, start + "command:Show the GPU's waves;debugwait:answers;resultsdump", prog, env=waves)
+    check(t, "the stopped wave's lanes, all active", got.split(" ;; ")[-1].split("|")[1], full % 0)
+    got = fake(t, start + "command:Show the GPU's waves;debugwait:answers;key:Up;key:Up;key:Up;key:Up;key:Home;" + ";".join(["key:Right"] * 25) + ";key:Return;debugwait:answers;command:Show the GPU's waves;debugwait:answers;resultsdump", prog, env=waves)
+    check(t, "Enter on lane 5: the current lane (its source in front, as a wave's)", got.split(" ;; ")[-1].split("|")[1], full % 5)
+    got = fake(t, start + "command:Show the GPU's waves;debugwait:answers;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;debugwait:answers;command:Show the GPU's waves;debugwait:answers;resultsdump", prog, env=waves)
+    check(t, "a wave of the last work-group: lanes 8 on inactive", got.split(" ;; ")[-1].split("|")[1],
+          "Lanes of (2,0,0)/3: ████████ ········ ········ ········  lane 0 of 32 · Enter on a lane: that lane")
+    got = fake(t, start + "command:Show the GPU's vector registers;debugwait:answers;debugwait:answers;resultsdump;key:f;resultsdump", prog, env=waves)
+    rows = [r.rstrip() for r in got.split(" ;; ")[-2].split("|")]
+    t.check("vector registers: lanes as columns, exec over them", [r[:31] for r in rows],
+            ["GPU vector registers: >Vector r", "lane  0        1        2      ", "exec  █        █        █      ", "v0    00000000 00000001 0000000", "v1    000000c8 000000c8 000000c", "v2    3f800000 3f800000 3f80000"])
+    t.check("and as floats", got.split(" ;; ")[-1].split("|")[5][:40], "v2    1          1          1          1")
+    got = fake(t, start + "command:Show the GPU's dispatches;debugwait:answers;resultsdump;key:Down;key:Down;key:Return;debugwait:answers;resultsdump", prog, env=waves)
+    shown = got.split(" ;; ")[-2]
+    t.check("the dispatches, agents and queues as rocgdb lists them", [shown.startswith("GPU dispatches: Dispatches (Enter on one: its waves)|"), "* 1    AMDGPU Dispatch 1:1:1 (PKID 3) [256,1,1]" in shown,
+            "|  2    AMDGPU Dispatch 1:1:2 (PKID 4)" in shown, "||Agents|" in shown, "AMD Radeon RX 7900 XT" in shown, "||Queues|" in shown], [True] * 6)
+    check(t, "Enter on a dispatch: its waves alone", got.split(" ;; ")[-1].split("||")[0],
+          "GPU waves: >12 GPU waves in 2 dispatches · stopped: wave (1,0,0)/2 at vadd.hip:12 (thread 10)|Lanes of (1,0,0)/2: ████████ ████████ ████████ ████████  lane 0 of 32 · Enter on a lane: that lane|only dispatch 1:1:2's waves (/ and nothing: all)")

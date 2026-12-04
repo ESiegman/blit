@@ -7,6 +7,7 @@
 //   blit_isa_test device WORDS...     a compile command made device-only (gpu.arch from $ARCH)
 //   blit_isa_test samples FILE        rocprofv3's PC samples by instruction
 //   blit_isa_test kinds MNEMONIC...   each instruction's kind
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -118,6 +119,27 @@ int main(int argc, char** argv) {
         std::vector<GpuProc> p;
         if (!read_amd_smi_process(slurp(argv[2]), &p)) return std::printf("none\n"), 1;
         for (const GpuProc& r : p) std::printf("gpu %d pid %lld %s vram %.0f cu %d\n", r.gpu, static_cast<long long>(r.pid), r.name.c_str(), r.vram, r.cu_occupancy);
+    } else if (what == "lanes") {
+        for (const GpuLane& l : read_gpu_lanes(slurp(argv[2]))) std::printf("%s%d %s %s\n", l.current ? "*" : "", l.lane, l.active ? "A" : "I", l.pos.c_str());
+    } else if (what == "lanecells") {  // (lanecells EXEC COUNT)
+        std::vector<int> at;
+        std::printf("%s\n", gpu_lane_cells(std::strtoull(argv[2], nullptr, 0), std::atoi(argv[3]), &at).c_str());
+        std::string m;
+        for (const int l : at) m += (m.empty() ? "" : ",") + std::to_string(l);
+        std::printf("%s\n", m.c_str());
+    } else if (what == "number") {
+        std::printf("%lld\n", static_cast<long long>(gdb_number(argv[2])));
+    } else if (what == "vregs") {
+        const GpuVectorRegs r = read_vector_registers(slurp(argv[2]));
+        for (size_t i = 0; i < r.names.size(); ++i) {
+            std::printf("%s %zu:", r.names[i].c_str(), r.values[i].size());
+            for (size_t k = 0; k < r.values[i].size() && k < 6; ++k) std::printf(" %x", r.values[i][k]);
+            std::printf(" .. %x\n", r.values[i].empty() ? 0u : r.values[i].back());
+        }
+    } else if (what == "dump") {
+        for (const GpuDumpWave& w : read_debug_agent_dump(slurp(argv[2])))
+            std::printf("%s pc %s kernel %s reason %s at %s:%u exec %s lines %zu\n", w.name.c_str(), w.pc.c_str(), w.kernel.c_str(), w.reason.c_str(), w.file.c_str(), w.line, w.exec.c_str(),
+                        static_cast<size_t>(std::count(w.text.begin(), w.text.end(), '\n')));
     } else if (what == "kinds") {
         for (int i = 2; i < argc; ++i) std::printf("%s %s\n", argv[i], insn_kind_name(insn_kind(argv[i])));
     } else {

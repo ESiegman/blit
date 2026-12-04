@@ -206,6 +206,37 @@ std::string threads() {
     return out + "]}";
 }
 
+long shown_thread = 0, lane = 0;
+
+// What rocgdb prints for a command about the GPU ("-": not one of those).
+std::string gpu_command(const std::string& e) {
+    const long n = shown_thread - kOwnThreads - 1;
+    const bool partial = n >= 0 && n / 4 == (waves - 1) / 4;
+    const unsigned long exec = partial ? 0xff : 0xffffffff;
+    char b[256];
+    if (e == "p/x $exec") return std::snprintf(b, sizeof b, "$1 = 0x%lx", exec), b;
+    if (e == "p $_lane_count") return "$2 = 32";
+    if (e == "p $_lane") return "$3 = " + std::to_string(lane);
+    if (e.starts_with("lane ")) {
+        lane = std::atol(e.c_str() + 5);
+        return std::snprintf(b, sizeof b, "[Switching to thread %ld, lane %ld]", shown_thread, lane), b;
+    }
+    if (e == "info registers vector") {
+        std::string out = "v0             {";
+        for (int l = 0; l < 32; ++l) {
+            std::snprintf(b, sizeof b, "%s0x%x", l ? ", " : "", l);
+            out += b;
+        }
+        return out + "}\nv1             {0xc8 <repeats 32 times>}\nv2             {0x3f800000 <repeats 16 times>, 0x40000000 <repeats 16 times>}\n";
+    }
+    if (e == "info dispatches")
+        return "  Id   Target Id                      Grid      Workgroup Fence   Kernel Function \n* 1    AMDGPU Dispatch 1:1:1 (PKID 3) [256,1,1] [64,1,1]  B|As|Rs vadd(float*, float const*, int) \n"
+               "  2    AMDGPU Dispatch 1:1:2 (PKID 4) [64,1,1] [64,1,1]  B|As|Rs scale(float*, int) \n";
+    if (e == "info agents") return "  Id State Target Id                  Architecture Device Name           Cores Threads Location \n* 1  A     AMDGPU Agent (GPUID 21292) gfx1100      AMD Radeon RX 7900 XT 168   2688    0000:03:00.0 \n";
+    if (e == "info queues") return "  Id   Target Id                Type         Read   Write  Size     Address            \n* 1    AMDGPU Queue 1:1 (QID 1) HSA          3      6      1048576  0x00007fffe4400000 \n";
+    return "-";
+}
+
 std::string info_threads() {
     std::string out = "  Id   Target Id                                    Frame \n";
     char line[256];
@@ -411,6 +442,7 @@ int main(int argc, char** argv) {
         } else if (command == "threads") {
             respond(v, true, threads());
         } else if (command == "stackTrace") {
+            if (a["threadId"].integer() != shown_thread) shown_thread = a["threadId"].integer(), lane = 0;  // (gdb's selected thread, as its DAP selects it)
             std::string f = a["threadId"].integer() > kOwnThreads ? R"({"stackFrames":[{"id":1,"name":"vadd","line":1,"column":1)" : R"({"stackFrames":[{"id":1,"name":"main","line":1,"column":1)";
             if (!program.empty()) {
                 f += ",\"source\":{\"path\":";
@@ -430,6 +462,12 @@ int main(int argc, char** argv) {
                 respond(v, true, R"({"variables":[{"name":"df","value":"DataFrame","variablesReference":0},{"name":"total","value":"1","variablesReference":0}]})");
         } else if (command == "evaluate" && a["expression"].str().starts_with("fail")) {
             respond(v, false, R"({"error":{"id":2,"format":"can't evaluate expressions when the process is running."}})");
+        } else if (command == "evaluate" && waves && gpu_command(std::string(a["expression"].str())) != "-") {
+            // rocgdb's lanes and registers for the thread shown: wave32, its last work-group's waves
+            // with lanes 0..7 alone active (as a grid that does not fill its last work-group).
+            std::string r = "{\"result\":";
+            json::quote(r, gpu_command(std::string(a["expression"].str())));
+            respond(v, true, r + ",\"variablesReference\":0}");
         } else if (command == "evaluate" && waves && a["expression"].str() == "info threads") {
             std::string r = "{\"result\":";
             json::quote(r, info_threads());

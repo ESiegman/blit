@@ -509,6 +509,8 @@ void App::commands_create() {
     own("Show the disassembly", {}, [this] { debug_disasm_open(); });
     own("Show the debugger's log", {}, [this] { debug_log_open(); });
     own("Show the GPU's waves", {}, [this] { debug_waves_open(); });
+    own("Show the GPU's vector registers", {}, [this] { debug_vregs_open(); });
+    own("Show the GPU's dispatches", {}, [this] { debug_disp_open(); });
     own("Stop when a HIP call fails (on or off)", {}, [this] { debug_toggle_hip_errors(); });
     own("Show the fault report", {}, [this] { debug_fault_open(); });
     own("Show the peripherals", {}, [this] { debug_periph_open(); });
