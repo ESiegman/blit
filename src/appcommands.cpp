@@ -441,6 +441,7 @@ void App::commands_create() {
     own("Open the board's RTT", {}, [this] { rtt_open(); });
     own("Stop the board's RTT server", {}, [this] { rtt_stop(); });
     own("Run the cell (# %%)", {}, [this] { if (!nb_run_cell()) notify("The file has no # %% cells"); });
+    own("Run the cell in a kernel (# %%)", {}, [this] { nb_script_kernel(); });
     own("Show the value at the cursor", {}, [this] { nb_value_at_cursor(); });
     own("Show the notebook's variables", {}, [this] { nb_variables(); });
     own("Show the array at the cursor as a picture", {}, [this] { array_picture(); });

@@ -75,6 +75,10 @@ static std::string nb_folder(const Doc& d, const std::string& otherwise) {
 }
 
 struct NotebookTab {
+    // A Python script's "# %%" cells run in a kernel (nb_script_kernel): its
+    // outputs drawn in the view and kept while it is open, the file saved
+    // as its text.
+    bool script = false;
     u64 values = 0;        // ("Show the value at the cursor": the last asked)
     u32 values_due = 0;    // (and how many have not answered yet)
     u64 vars_doc = 0;      // ("Show the notebook's variables": its tab, asked again after each run)
@@ -152,7 +156,7 @@ void put_running(Doc& d, bool busy, bool cut = false) {
         notebook_set_outputs(&c, list, nb.count);
         c.busy = busy;
     });
-    d.ed.mark_saved_at(~0ull);  // (never the saved state again, until it is saved)
+    if (!nb.script) d.ed.mark_saved_at(~0ull);  // (never the saved state again, until it is saved; a script's outputs are not saved)
 }
 
 // The cells waiting their turn let go of (an error, an interrupt, the kernel gone).
@@ -219,7 +223,7 @@ bool App::nb_set_outputs(Doc& d, size_t cell, std::string_view outputs, i64 coun
     if (!notebook_set_outputs(&model[cell], outputs, count)) return false;
     nb.cells = std::make_shared<const std::vector<NotebookCell>>(std::move(model));
     nb.gen = ++models;
-    d.ed.mark_saved_at(~0ull);  // (changed: closing it, or quitting, asks first)
+    if (!nb.script) d.ed.mark_saved_at(~0ull);  // (changed: closing it, or quitting, asks first)
     dirty_ = true;
     return true;
 }
@@ -258,6 +262,32 @@ std::string App::nb_json(Doc& d) {
     remodel(d, [](NotebookCell&) {});
     return nb.original;
 }
+
+// "Run the cell in a kernel (# %%)": a Python script's "# %%" cells run as
+// a notebook's are, in a kernel of its own (its project's Python), their
+// outputs in the notebook's view beside it; from then on Shift+Return and
+// the cell commands run them there too. The file is saved as its text.
+void App::nb_script_kernel() {
+    Doc& d = *pane_->doc;
+    if (d.nb) {
+        if (!nb_run_cell()) notify("The file has no # %% cells");
+        return;
+    }
+    if (d.term || d.read_only || d.md || d.table || d.prof) return notify("Not a script", 1);
+    const bool python = d.lang == "python" || d.ed.path.ends_with(".py") || d.ed.path.ends_with(".pyw");
+    if (!python) return notify("Only a Python script's cells run in a kernel", 1);
+    const std::string text = d.ed.buf.text(0, d.ed.buf.size());
+    const std::vector<CellLines> lines = notebook_cell_lines(text);
+    if (lines.empty() || (lines.size() == 1 && lines[0].head == lines[0].first)) return notify("The file has no # %% cells");
+    auto nb = std::make_shared<NotebookTab>();
+    nb->script = true;
+    nb->cells = std::make_shared<const std::vector<NotebookCell>>(notebook_cells(text));
+    d.nb = std::move(nb);
+    md_open();  // (its view beside it, the keyboard staying here)
+    nb_run_cell();
+}
+
+bool App::nb_script(const Doc& d) { return d.nb && d.nb->script; }
 
 // The cell the cursor is in to the Python console (a Markdown cell's
 // text is not code: only the cursor moves), and the cursor to the next

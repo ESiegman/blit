@@ -897,6 +897,23 @@ def test_value_at_the_cursor(t):
     t.check("K: the value's documentation, from the kernel", [l for l in out if l.startswith("Docs:") or "Docs: word" in l][-1:], ["Docs: word"])
 
 
+def test_script_in_a_kernel(t):
+    # "Run the cell in a kernel (# %%)": a Python script's cells run as a
+    # notebook's, in a kernel of its own; the notebook's view beside it with
+    # their outputs; Shift+Return then runs the next there. Saved, the file
+    # is its text, as it was, and not changed by the outputs.
+    setup(t)
+    p = plain(t)
+    s = t.write("plain/cells.py", "# %%\nx = 21\nprint('half of', x * 2)\n\n# %%\nx * 2\n")
+    out = once(t, "open:%s;vim:2G;command:Run the cell in a kernel (# %%%%);nbwait;key:shift+Return;nbwait;mdwait;dump;nbview;lua:print(blit.info().modified);save" % s)
+    out = [l for l in grepv(out, "\u2501") if l]
+    t.check("the view beside it", "H(>[cells.py*] | [Notebook: cells.py*])0.50" in out, True)
+    t.check("the outputs, in the view", [l for l in out if "Out[" in l or "half of 42" in l], ["2:         half of 42", "6: Out[2]: 42"])
+    t.check("the outputs do not change the file", "blit: false" in out, True)
+    with open(s) as f:
+        t.check("saved as its text", f.read(), "# %%\nx = 21\nprint('half of', x * 2)\n\n# %%\nx * 2\n")
+
+
 def test_variables_list(t):
     # "Show the notebook's variables": the kernel's names (not modules,
     # functions or classes; not _ ones), each with its type, shape and the

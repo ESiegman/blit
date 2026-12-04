@@ -85,7 +85,7 @@ void App::remote_save(Doc& d, bool over) {
     s.point = d.ed.save_point();
     s.was = std::exchange(d.renamed_from, std::nullopt);
     s.known = over || s.was ? 0 : d.disk_stamp;  // (a Save as writes over what is there: it has been asked about)
-    if (d.nb) s.text = nb_json(d);  // (a notebook: written as one)
+    if (d.nb && !nb_script(d)) s.text = nb_json(d);  // (a notebook: written as one)
     else d.ed.buf.snapshot(&s.pieces);
     s.revision = d.ed.revision();
     remote_->files.save(std::move(s));

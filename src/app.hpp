@@ -1725,6 +1725,8 @@ private:
     bool nb_save(Doc& d, std::string* err);
     std::string nb_json(Doc& d);
     bool nb_new(Doc& d);
+    void nb_script_kernel();  // a Python script's # %% cells in a kernel of its own, the notebook's view beside it
+    static bool nb_script(const Doc& d);  // (its # %% cells run so: saved as its text)
     bool nb_run_cell();
     // The cells of a script with "# %%" (a notebook's, or any): run and
     // stay, run those above or from here down, insert, delete, move, split,
