@@ -349,6 +349,41 @@ void App::prof_record(bool built) {
     dirty_ = true;
 }
 
+// "Attach the profiler to a running program…": one of the user's processes
+// here, recorded from now until Stop Recording (or until it ends), its time,
+// memory or waiting as the Profile tab says (its time where that says
+// allocations or the GPU, which are recorded only from a program's start).
+void App::prof_attach_pick() {
+    if (profui_->job) return notify("A recording is under way: stop it first");
+    std::vector<std::pair<std::string, i64>> procs;
+    if (!user_processes(default_workdir(), &procs)) return notify("Cannot list the processes");
+    std::vector<std::string> items;
+    for (const auto& [text, pid] : procs) items.push_back(text);
+    find_choose_item("Profile", std::move(items), [this, procs](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= procs.size()) return;
+        const std::string& text = procs[static_cast<size_t>(i)].first;
+        prof_attach(procs[static_cast<size_t>(i)].second, text.substr(text.rfind("  ") + 2));
+    });
+}
+
+void App::prof_attach(i64 pid, const std::string& name) {
+    ProfUi& u = *profui_;
+    if (u.job || pid <= 0) return;
+    if (!panel_px()) panel_toggle();
+    panel_show_profile();
+    ProfileRequest r;
+    r.program = name;
+    r.pid = pid;
+    r.frequency = u.frequency;
+    r.dwarf = u.dwarf;
+    r.kind = u.kind == ProfileRequest::kMemory || u.kind == ProfileRequest::kWaiting ? u.kind : ProfileRequest::kTime;
+    u.error.clear();
+    u.job = std::make_unique<ProfileJob>(std::move(r), wake);
+    if (!u.timer) u.timer = SDL_AddTimer(250, tick, nullptr);
+    ++prof_gen_;
+    dirty_ = true;
+}
+
 void App::prof_stop() {
     if (profui_->job) profui_->job->stop();
 }

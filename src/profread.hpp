@@ -11,7 +11,9 @@
 // - collapsed stacks, "outer;inner;leaf 12" a line (Brendan Gregg's
 //   folded format: perf's stackcollapse, py-spy, heaptrack_print -F);
 // - rocprofv3's PC samples (CSV), each where a kernel was, by source line;
-// - blit's own kept profiles, and perf script's text.
+// - blit's own kept profiles, and perf script's text;
+// - perf's perf.data and Instruments' .trace, read by the profiler that
+//   made them (profile.hpp's read_recording).
 #include <stop_token>
 #include <string>
 #include <string_view>

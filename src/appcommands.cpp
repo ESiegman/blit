@@ -546,6 +546,7 @@ void App::commands_create() {
         prof_set("kind", "waiting");
         prof_record();
     });
+    own("Attach the profiler to a running program\xE2\x80\xA6", {}, [this] { prof_attach_pick(); });
     own("Stop recording", {}, [this] { prof_stop(); });
     own("Show or hide inline performance labels", {}, [this] { prof_toggle_labels(); });
     sent("Zoom the flame graph into the chosen function", {key(SDLK_SPACE)});

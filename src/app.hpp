@@ -1394,6 +1394,8 @@ private:
     void prof_take_profile(std::shared_ptr<struct Profile> p);
     void prof_compare(std::shared_ptr<struct Profile> before, std::shared_ptr<struct Profile> after);
     void prof_open_pick();  // "Open a profile…"
+    void prof_attach_pick();  // "Attach the profiler to a running program…"
+    void prof_attach(i64 pid, const std::string& name);
     void prof_compare_pick();
     void prof_narrow(struct ProfView& v);
     void prof_mouse_up();

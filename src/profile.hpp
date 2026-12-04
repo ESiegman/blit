@@ -172,7 +172,27 @@ std::unordered_map<u64, AllocPlace> alloc_places(std::string_view text);
 // Profiler's samples, the Virtual Memory Trace's faults of new memory, or
 // the System Call Trace's calls, each weighing how long it took.)
 bool parse_perf_script(std::string_view text, const std::string& prefix, Profile* out, std::string* err, u64 scale = 1);
-bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out, std::string* err);
+// (names: what atos said of the frames xctrace could not name, by address.)
+struct XctraceName {
+    std::string name;
+    std::string file;  // (only where atos gave a whole path)
+    u32 line = 0;
+};
+bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out, std::string* err,
+                   const std::unordered_map<u64, XctraceName>* names = nullptr);
+// The frames xctrace's export could not name ("<deduplicated_symbol>": the
+// linker folded identical functions into one, and the trace kept no name
+// for it), by binary: its path, where it was loaded, their addresses; for
+// atos (`atos -o binary -l load addr...`) to name.
+struct XctraceUnnamed {
+    std::string binary;
+    u64 load = 0;
+    std::vector<u64> addrs;
+};
+std::vector<XctraceUnnamed> xctrace_unnamed(std::string_view xml);
+// atos's lines ("name (in image) (file:line)", or "name (in image) + 12";
+// an address alone where it knew nothing), one for each of addrs, read into names.
+void read_atos(std::string_view text, const std::vector<u64>& addrs, std::unordered_map<u64, XctraceName>* names);
 // perf's context switches (each a sample where a thread stopped running)
 // and the switches themselves (--show-switch-events), as samples of the
 // stacks the threads waited on, each weighing the nanoseconds until its
@@ -185,6 +205,10 @@ struct ProfileRequest {
     std::vector<std::string> args;
     std::vector<std::string> env;   // "NAME=value", given it on top of what it would have
     std::string cwd;                // where it runs (another machine's: ssh://host/path); empty: the program's folder
+    // A process already running, recorded from now until stopped (or it
+    // ends): perf record -p, xctrace record --attach; program its name.
+    // (Time, memory and waiting only; args, env and cwd not used.)
+    i64 pid = 0;
     u32 frequency = 999;            // samples a second
     bool dwarf = false;             // perf: walk stacks with DWARF (for code built without frame pointers)
     // What is recorded: time on the CPU; memory, as the pages it touches
@@ -244,6 +268,14 @@ private:
     ProfileRequest req_;
     std::unique_ptr<Impl> impl_;
 };
+
+// A recording the profilers keep, made elsewhere: perf's perf.data (its
+// first bytes "PERFILE2"), Instruments' .trace (a folder); here or another
+// machine's (ssh://host/path), read there by perf script, by xctrace's
+// export (its Time Profiler's table, else its Virtual Memory Trace's, else
+// its System Call Trace's).
+bool is_recording(std::string_view path, std::string_view head);
+bool read_recording(const std::string& path, std::stop_token stop, Profile* out, std::string* why);
 
 // Which profiler a machine has, in a word ("perf", "xctrace"), by what
 // `uname -s` says there.

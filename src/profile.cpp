@@ -19,9 +19,11 @@
 #include <filesystem>
 #include <format>
 #include <map>
+#include <set>
 #include <unordered_map>
 
 #include "json.hpp"
+#include "fsio.hpp"
 #include "install.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
@@ -654,6 +656,8 @@ std::string perf_waits_as_samples(std::string_view text) {
 
 namespace {
 
+constexpr std::string_view kUnnamedFrame = "<deduplicated_symbol>";
+
 // Just enough XML for xctrace's export: elements, their attributes, their
 // text; entities decoded.
 std::string decode(std::string_view s) {
@@ -721,7 +725,7 @@ struct Tag {
 // "virtual-memory" table is the same with a fault in each row (its kind,
 // its bytes: only new memory, "Zero Fill", is kept), and "syscall" with a
 // system call in each (how long it took).
-bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out, std::string* err) {
+bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out, std::string* err, const std::unordered_map<u64, XctraceName>* names) {
     enum Mode { kSamples, kFaults, kCalls } mode = kSamples;
     std::string_view weight_tag = "weight";
     std::unordered_map<std::string, std::string> ops;  // a fault's kind, by id
@@ -867,6 +871,13 @@ bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out
             } else {
                 frames.push_back({t.attr("name"), {}, {}, 0});
                 if (frames.back().name.empty()) frames.back().name = t.attr("addr");
+                else if (names && frames.back().name == kUnnamedFrame) {  // (what atos said of it)
+                    const std::string a = t.attr("addr");
+                    if (auto it = names->find(std::strtoull(a.c_str(), nullptr, 16)); it != names->end()) {
+                        frames.back().name = it->second.name;
+                        if (!it->second.file.empty()) frames.back().file = prefix + it->second.file, frames.back().line = it->second.line, any_line = true;
+                    }
+                }
                 frame = static_cast<int>(frames.size() - 1);
                 frame_ids[id] = static_cast<u32>(frame);
                 bt->push_back(static_cast<u32>(frame));
@@ -897,6 +908,77 @@ bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out
     out->unit = mode == kFaults ? "bytes" : "ns";
     if (!any_line) out->note = "No source lines: build the program with -g to see them.";
     return true;
+}
+
+std::vector<XctraceUnnamed> xctrace_unnamed(std::string_view xml) {
+    std::vector<XctraceUnnamed> out;
+    std::unordered_map<std::string, std::pair<std::string, u64>> binaries;  // by id: path, load address
+    std::unordered_map<std::string, std::set<u64>> addrs;                   // by binary's path
+    u64 pending = 0;                                                        // an unnamed frame's address, its binary not yet seen
+    bool any = false;
+    for (size_t at = 0; (at = xml.find('<', at)) != std::string_view::npos;) {
+        const size_t gt = xml.find('>', at);
+        if (gt == std::string_view::npos) break;
+        std::string_view body = xml.substr(at + 1, gt - at - 1);
+        at = gt + 1;
+        if (body.empty() || body[0] == '?' || body[0] == '!') continue;
+        Tag t;
+        if (body[0] == '/') {
+            if (body.substr(1).starts_with("frame")) pending = 0;
+            continue;
+        }
+        if (body.back() == '/') body.remove_suffix(1);
+        const size_t sp = body.find_first_of(" \t\n");
+        t.name = body.substr(0, sp);
+        t.attrs = sp == std::string_view::npos ? std::string_view{} : body.substr(sp + 1);
+        if (t.name == "frame") {
+            pending = t.attr("name") == kUnnamedFrame ? std::strtoull(t.attr("addr").c_str(), nullptr, 16) : 0;
+        } else if (t.name == "binary") {
+            std::string id = t.attr("id");
+            if (!id.empty()) {
+                std::string path = t.attr("path");
+                if (path.empty()) path = t.attr("name");
+                binaries[id] = {path, std::strtoull(t.attr("load-addr").c_str(), nullptr, 16)};
+            } else {
+                id = t.attr("ref");
+            }
+            if (pending) {
+                if (auto it = binaries.find(id); it != binaries.end() && !it->second.first.empty()) {
+                    addrs[it->second.first].insert(pending);
+                    if (std::ranges::find(out, it->second.first, &XctraceUnnamed::binary) == out.end()) out.push_back({it->second.first, it->second.second, {}});
+                    any = true;
+                }
+                pending = 0;
+            }
+        }
+    }
+    if (!any) return {};
+    for (XctraceUnnamed& u : out) u.addrs.assign(addrs[u.binary].begin(), addrs[u.binary].end());
+    return out;
+}
+
+void read_atos(std::string_view text, const std::vector<u64>& addrs, std::unordered_map<u64, XctraceName>* names) {
+    size_t k = 0;
+    for (size_t at = 0; at < text.size() && k < addrs.size(); ++k) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        const std::string_view l = trim(text.substr(at, nl - at));
+        at = nl + 1;
+        const size_t in = l.find(" (in ");
+        if (in == std::string_view::npos || in == 0) continue;  // (an address alone: atos knew nothing of it)
+        XctraceName n;
+        n.name = std::string(l.substr(0, in));
+        // "(file:line)" at the end, where it has debug information.
+        if (l.ends_with(')')) {
+            const size_t open = l.rfind('(');
+            const std::string_view place = l.substr(open + 1, l.size() - open - 2);
+            if (const size_t colon = place.rfind(':'); open > in + 4 && colon != std::string_view::npos && place.starts_with('/')) {
+                n.file = std::string(place.substr(0, colon));
+                n.line = static_cast<u32>(std::strtoul(std::string(place.substr(colon + 1)).c_str(), nullptr, 10));
+            }
+        }
+        (*names)[addrs[k]] = std::move(n);
+    }
 }
 
 const char* profiler_for(std::string_view system) { return system.starts_with("Darwin") ? "xctrace" : "perf"; }
@@ -1322,6 +1404,25 @@ std::unordered_map<u64, AllocName> alloc_names(std::string_view text, std::strin
     return out;
 }
 
+// xctrace's export read, the frames it could not name (functions the
+// linker folded into one) named by atos from their binaries, 500 at a time,
+// there.
+bool parse_xctrace_named(const std::shared_ptr<Remote>& remote, std::string_view text, const std::string& prefix, Profile* p, std::string* err,
+                         const std::atomic<bool>* quit) {
+    std::unordered_map<u64, XctraceName> names;
+    for (const XctraceUnnamed& b : xctrace_unnamed(text))
+        for (size_t from = 0; from < b.addrs.size() && !(quit && *quit); from += 500) {
+            const auto first = b.addrs.begin() + static_cast<std::ptrdiff_t>(from);
+            const std::vector<u64> some(first, first + static_cast<std::ptrdiff_t>(std::min<size_t>(500, b.addrs.size() - from)));
+            std::vector<std::string> atos = {"atos", "-o", b.binary, "-l", std::format("{:#x}", b.load)};
+            for (const u64 a : some) atos.push_back(std::format("{:#x}", a));
+            Run ar;
+            std::string said, ignore;
+            if (start(remote, atos, "", &ar, &ignore) && finish(ar, &said, &ignore) == 0) read_atos(said, some, &names);
+        }
+    return parse_xctrace(text, prefix, p, err, names.empty() ? nullptr : &names);
+}
+
 }  // namespace
 
 struct ProfileJob::Impl {
@@ -1712,6 +1813,8 @@ struct ProfileJob::Impl {
             std::strftime(when, sizeof when, "%H:%M:%S", &local);
             p->when = when;
         }
+        if (req.pid && (req.gpu() || req.kind == ProfileRequest::kAllocations))
+            return fail("A running program's time, memory or waiting can be recorded; its allocations and GPU only from its start");
         if (req.gpu()) return gpu(req, p, host, there, cwd, remote);
 
         // What perf may record there for a user who is not root, as
@@ -1790,22 +1893,29 @@ struct ProfileJob::Impl {
             const char* what = req.kind == ProfileRequest::kMemory ? "Virtual Memory Trace" : req.kind == ProfileRequest::kWaiting ? "System Call Trace" : nullptr;
             if (what) argv.insert(argv.end(), {"record", "--instrument", what});
             else argv.insert(argv.end(), {"record", "--template", "Time Profiler"});
-            argv.insert(argv.end(), {"--no-prompt", "--output", dir + "/profile.trace", "--target-stdout", "-"});
-            for (const std::string& e : req.env) argv.insert(argv.end(), {"--env", e});
-            argv.push_back("--launch");
+            argv.insert(argv.end(), {"--no-prompt", "--output", dir + "/profile.trace"});
+            if (!req.pid) {
+                argv.insert(argv.end(), {"--target-stdout", "-"});
+                for (const std::string& e : req.env) argv.insert(argv.end(), {"--env", e});
+                argv.push_back("--launch");
+            }
         }
-        argv.push_back("--");
+        if (req.pid) {  // (a process already running: from now until stopped, or it ends)
+            argv.insert(argv.end(), {tool == "perf" ? "-p" : "--attach", std::to_string(req.pid)});
+        } else {
+            argv.push_back("--");
 #if defined(__linux__)
-        // Memory here: the program without transparent huge pages (a fault
-        // of one would count as a single page), through this blit.
-        if (tool == "perf" && req.kind == ProfileRequest::kMemory && !remote) argv.insert(argv.end(), {program_path(), "--exec-without-huge-pages"});
+            // Memory here: the program without transparent huge pages (a fault
+            // of one would count as a single page), through this blit.
+            if (tool == "perf" && req.kind == ProfileRequest::kMemory && !remote) argv.insert(argv.end(), {program_path(), "--exec-without-huge-pages"});
 #endif
-        if (tool == "perf" && !req.env.empty()) {  // (through env, which perf follows into the program)
-            argv.push_back("env");
-            argv.insert(argv.end(), req.env.begin(), req.env.end());
+            if (tool == "perf" && !req.env.empty()) {  // (through env, which perf follows into the program)
+                argv.push_back("env");
+                argv.insert(argv.end(), req.env.begin(), req.env.end());
+            }
+            argv.push_back(there);
+            argv.insert(argv.end(), req.args.begin(), req.args.end());
         }
-        argv.push_back(there);
-        argv.insert(argv.end(), req.args.begin(), req.args.end());
         std::string output, rec_err;
         for (int attempt = 0; attempt < 3; ++attempt) {
             Run r;
@@ -1904,7 +2014,7 @@ struct ProfileJob::Impl {
         std::string perr;
         bool ok;
         if (tool != "perf") {
-            ok = parse_xctrace(text, prefix, p.get(), &perr);
+            ok = parse_xctrace_named(remote, text, prefix, p.get(), &perr, &quit);
         } else if (req.kind == ProfileRequest::kWaiting) {
             ok = parse_perf_script(perf_waits_as_samples(text), prefix, p.get(), &perr);
             if (!ok) perr = "perf saw no waits: off-CPU stacks need kernel.perf_event_paranoid at 1 or lower";
@@ -2010,6 +2120,73 @@ bool program_has_gpu_code(const std::string& program) {
     std::string ignore;
     if (!start(remote, {"grep", "-q", "-a", "-m1", "hip_fatbin", "--", there}, "", &r, &ignore)) return false;
     return finish(r, nullptr, nullptr) == 0;
+}
+
+bool is_recording(std::string_view path, std::string_view head) {
+    std::string_view p = path;
+    while (p.size() > 1 && p.back() == '/') p.remove_suffix(1);
+    return p.ends_with(".trace") || head.starts_with("PERFILE2");
+}
+
+bool read_recording(const std::string& path, std::stop_token stop, Profile* out, std::string* why) {
+    std::string host, there = path;
+    std::shared_ptr<Remote> remote;
+    if (split_remote(path, &host, &there)) {
+        remote = remote_for(path, &there, kRemoteWaitMs);
+        if (!remote) return *why = remote_error(path), false;
+    }
+    while (there.size() > 1 && there.back() == '/') there.pop_back();
+    const std::string prefix = host.empty() ? std::string() : remote_prefix(host);
+    const bool trace = there.ends_with(".trace");
+    const std::string tool = trace ? "xctrace" : "perf";
+    // Its tables, each tried (a Time Profiler's, else a Virtual Memory
+    // Trace's, else a System Call Trace's); perf's samples, as recorded.
+    std::vector<std::vector<std::string>> reads;
+    if (trace) {
+        for (const char* table : {"time-profile", "virtual-memory", "syscall"}) {
+            std::vector<std::string> read = kXctrace;
+            read.insert(read.end(), {"export", "--input", there, "--xpath", "/trace-toc/run[@number=\"1\"]/data/table[@schema=\"" + std::string(table) + "\"]"});
+            reads.push_back(std::move(read));
+        }
+    } else {
+        reads.push_back({"perf", "script", "-i", there, "-F", "comm,tid,time,period,ip,sym,dso,srcline", "--full-source-path"});
+    }
+    std::string last_why;
+    for (const std::vector<std::string>& read : reads) {
+        if (stop.stop_requested()) return *why = "Stopped", false;
+        Run r;
+        std::string text, err;
+        if (!start(remote, read, parent_of(there), &r, &err)) return *why = err, false;
+        std::stop_callback ends(stop, [&r] { r.signal(SIGTERM); });
+        const int code = finish(r, &text, &err);
+        if (code == 127) return *why = tool + " is not installed" + (host.empty() ? std::string() : " on " + host), false;
+        if (code != 0 && text.empty()) {
+            last_why = tool + " could not read it: " + last_line(err);
+            continue;
+        }
+        Profile p;
+        std::string perr;
+        bool ok;
+        if (trace) {
+            ok = parse_xctrace_named(remote, text, prefix, &p, &perr, nullptr);
+            p.kind = text.find("schema name=\"virtual-memory\"") != std::string::npos ? "memory" : text.find("schema name=\"syscall\"") != std::string::npos ? "waiting" : "time";
+        } else {
+            ok = parse_perf_script(perf_lines_found(std::move(text), remote), prefix, &p, &perr);
+            p.kind = "time";
+        }
+        if (!ok) {
+            last_why = perr;
+            continue;
+        }
+        p.backend = tool;
+        p.host = host;
+        p.program = std::string(there.substr(there.find_last_of('/') + 1));
+        p.finish();
+        *out = std::move(p);
+        return true;
+    }
+    *why = last_why.empty() ? "nothing in it to read" : last_why;
+    return false;
 }
 
 }  // namespace blit

@@ -2357,7 +2357,7 @@ void App::find_accept() {
         find_close(true);
         return chose(path);
     }
-    if (e.dir) {  // into it (a machine: its home folder)
+    if (e.dir && !(f.mode == kFindOpen && f.chose && e.name.ends_with(".trace"))) {  // into it (a machine: its home folder; Instruments' .trace, a folder, is chosen whole)
         f.typed = f.dir == "ssh://" ? f.dir + e.name + "/~/" : tilde(f.dir + e.name) + "/";
         return find_query();
     }

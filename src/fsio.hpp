@@ -7,6 +7,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common.hpp"
@@ -63,5 +64,8 @@ std::string cache_dir();
 // blit's agent), its output collected; false if it could not run, failed,
 // or took longer than `ms`. (For small questions: what is installed where.)
 bool fs_run(const std::string& dir, const std::string& command, std::string* out, int ms = 10000);
+// The user's processes here (but this one), for a list to choose from:
+// "name  pid  command" each with its pid, by name. False: ps could not be run.
+bool user_processes(const std::string& dir, std::vector<std::pair<std::string, i64>>* out);
 
 }  // namespace blit

@@ -394,6 +394,12 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
         if (out->program.empty()) out->program = std::string(base_of(path));
         return true;
     }
+    // perf's perf.data, Instruments' .trace: read by the profiler that made it.
+    {
+        std::string head, ignore;
+        if (!path.ends_with(".trace") && !path.ends_with(".trace/")) fs_read_range(path, 0, 8, 8, &head, &ignore, stop);
+        if (is_recording(path, head)) return read_recording(path, stop, out, why);
+    }
     std::string text;
     if (!fs_read_whole(path, &text, why, kFileMost, stop)) return false;
     // rocprofv3's PC samples ("run_pc_sampling_stochastic.csv"), with the kernels traced beside them ("run_kernel_trace.csv").

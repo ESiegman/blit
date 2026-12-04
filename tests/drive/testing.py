@@ -405,7 +405,7 @@ def test_a_programs_own_tests(t):
     os.remove(G + "/ran.txt")
     t.check("the test at the cursor: by its filter", "%s | %s" % (run(t, G, m, "key:Down;key:Down;command:Run the test at the cursor;testdump"), ran()), "unit: Math: +Adds .Subs | unit: Text: .Joins | build: .plain | here: 3+ 5. | ran Math.Adds")
     os.remove(G + "/ran.txt")
-    t.check("the failed ones again", "%s | %s" % (run(t, G, m, "command:Run the tests;command:Run the failed tests again;testdump"), ran()), "unit: Math: +Adds xSubs | unit: Text: +Joins | build: +plain | here: 3+ 5x | ran all, ran Math.Subs")
+    t.check("the failed ones again", "%s | %s" % (run(t, G, m, "command:Run the tests;testdump;command:Run the failed tests again;testdump"), ran()), "unit: Math: +Adds xSubs | unit: Text: +Joins | build: +plain | here: 3+ 5x | ran all, ran Math.Subs")
 
 
 def test_a_presets_layout(t):

@@ -304,4 +304,26 @@ bool fs_run(const std::string& dir, const std::string& command, std::string* out
     return WIFEXITED(st) && WEXITSTATUS(st) == 0;
 }
 
+bool user_processes(const std::string& dir, std::vector<std::pair<std::string, i64>>* procs) {
+    std::string out;
+    if (!fs_run(dir, "ps -x -o pid= -o comm=", &out, 5000)) return false;
+    const i64 self = static_cast<i64>(::getpid());
+    for (size_t at = 0; at < out.size();) {
+        size_t end = out.find('\n', at);
+        if (end == std::string::npos) end = out.size();
+        const std::string line = out.substr(at, end - at);
+        at = end + 1;
+        const size_t a = line.find_first_not_of(' ');
+        if (a == std::string::npos) continue;
+        const size_t sp = line.find(' ', a);
+        if (sp == std::string::npos) continue;
+        const i64 pid = std::atoll(line.c_str() + a);
+        const std::string name = line.substr(line.find_first_not_of(' ', sp));
+        if (pid <= 0 || pid == self) continue;
+        procs->emplace_back(name.substr(name.find_last_of('/') + 1) + "  " + std::to_string(pid) + "  " + name, pid);
+    }
+    std::ranges::sort(*procs);
+    return true;
+}
+
 }  // namespace blit

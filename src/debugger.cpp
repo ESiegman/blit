@@ -1399,25 +1399,8 @@ void Debugger::debug_pytest(const std::string& root, const std::string& id) {
 
 // Attaching to a process of the user's: the list of them, narrowed by name.
 void Debugger::debug_attach_pick() {
-    std::string out;
-    if (!fs_run(host_.default_workdir(), "ps -x -o pid= -o comm=", &out, 5000)) return host_.notify("Cannot list the processes");
     std::vector<std::pair<std::string, i64>> procs;
-    const i64 self = static_cast<i64>(::getpid());
-    for (size_t at = 0; at < out.size();) {
-        size_t end = out.find('\n', at);
-        if (end == std::string::npos) end = out.size();
-        const std::string line = out.substr(at, end - at);
-        at = end + 1;
-        const size_t a = line.find_first_not_of(' ');
-        if (a == std::string::npos) continue;
-        const size_t sp = line.find(' ', a);
-        if (sp == std::string::npos) continue;
-        const i64 pid = std::atoll(line.c_str() + a);
-        std::string name = line.substr(line.find_first_not_of(' ', sp));
-        if (pid <= 0 || pid == self) continue;
-        procs.emplace_back(name.substr(name.find_last_of('/') + 1) + "  " + std::to_string(pid) + "  " + name, pid);
-    }
-    std::ranges::sort(procs);
+    if (!user_processes(host_.default_workdir(), &procs)) return host_.notify("Cannot list the processes");
     std::vector<std::string> items;
     for (const auto& [text, pid] : procs) items.push_back(text);
     host_.choose_item("Attach to", std::move(items), [this, procs](int i) {

@@ -457,11 +457,11 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
             // Its profiles merged and exported as lcov, with every test program's
             // coverage map; else (built with --coverage) LLVM's gcov's text.
             // llvm-profdata and llvm-cov from the PATH, else Xcode's.
-            std::string programs;
+            std::string objects;
             for (const size_t i : pick)
                 if ((u.tests[i].runner == TestCase::kCTest || u.tests[i].runner == TestCase::kFramework) && u.tests[i].dir == d && !u.tests[i].command.empty()) {
                     const std::string w = here(u.tests[i].command[0]);
-                    if (programs.find(" " + w) == std::string::npos) programs += (programs.empty() ? " " : " -object ") + w;
+                    if (objects.find(" " + w) == std::string::npos) objects += (objects.empty() ? " " : " -object ") + w;
                 }
             const std::string lcov = report(), text = report();
             u.reports.pop_back(), u.reports.pop_back();
@@ -474,7 +474,7 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
                 return x;
             };
             parts.push_back("(cd " + here(d) + " && if ls " + here(raw) + "-*.profraw >/dev/null 2>&1; then " + named("profdata") + " merge -sparse " + here(raw) + "-*.profraw -o " +
-                            here(raw + ".profdata") + " && " + named("cov") + " export -format=lcov -instr-profile " + here(raw + ".profdata") + programs + " > " + here(lcov) +
+                            here(raw + ".profdata") + " && " + named("cov") + " export -format=lcov -instr-profile " + here(raw + ".profdata") + objects + " > " + here(lcov) +
                             " 2>/dev/null; rm -f " + here(raw) + "-*.profraw " + here(raw + ".profdata") + "; else " + named("cov") + " gcov -t $(find . -name '*.gcda') > " +
                             here(text) + " 2>/dev/null; fi)");
         }
