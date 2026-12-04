@@ -171,7 +171,7 @@ def test_verilator_coverage(t):
     t.write("cov/coverage.info", "TN:verilator_coverage\nSF:counter.sv\nDA:12,40\nDA:13,4\nDA:14,0\nDA:15,40\nend_of_record\n")
     sim(t, "verilator", "verilator", t.path("bin", "Vtb") + " obj_dir/Vtb")
     sim(t, "Vtb", "Vtb", W(t, "verilator.vcd") + " verilator.vcd", t.path("cov", "coverage.info") + " logs/coverage.info")
-    got = run(t, "buildrun:Verilator;%s;toastdump;coveragedump" % ENDED)
+    got = run(t, "buildrun:Verilator;%s;toastdump;open:%s;frame;coveragedump" % (ENDED, t.path("proj", "counter.sv")))
     t.check("said where it was read from", any("Coverage of 1 file from logs/coverage.info" in l for l in got), True)
     t.check("the source's lines: those that ran and those missed", got[-1], "here: ran 12 13 15, missed 14 | files: counter.sv=75%")
 
