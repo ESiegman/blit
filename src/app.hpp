@@ -2080,6 +2080,9 @@ private:
     std::string test_dump();
     const struct FileCoverage* test_coverage(const Doc& d);  // (the lines a run with coverage ran in it, while shown and the file is as it was)
     void test_coverage_toggle();
+    bool test_junit_read(const std::string& path, bool say);  // a JUnit report's results, under its name (apptest.cpp)
+    void test_junit_pick();
+    void test_junit_again();  // (after a task's run: the reports read before, and twister's, read again if they changed)
     u32 test_take_outcomes(const std::vector<struct TestOutcome>& outcomes);  // (a CI run's JUnit reports: how many were the Tests tab's)
     size_t test_take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root);  // (a CI run's lcov)
     std::string coverage_dump();

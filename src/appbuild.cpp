@@ -270,7 +270,10 @@ void App::build_run(int index, const std::string& chosen) { buildui_->builds.bui
 bool App::build_run_named(const std::string& name) { return buildui_->builds.build_run_named(name); }
 void App::build_stop() { buildui_->builds.build_stop(); }
 bool App::build_left(u64 doc) const { return buildui_ && buildui_->builds.build_left(doc); }
-void App::build_ended(u64 doc, int status, const std::string& missing) { buildui_->builds.build_ended(doc, status, missing); }
+void App::build_ended(u64 doc, int status, const std::string& missing) {
+    buildui_->builds.build_ended(doc, status, missing);
+    test_junit_again();  // (a run that wrote a JUnit report: its results)
+}
 void App::build_forget(u64 doc) {
     if (buildui_) buildui_->builds.build_forget(doc);
 }

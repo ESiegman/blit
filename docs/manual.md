@@ -5434,6 +5434,17 @@ with tests in it looks for them. In a project on another machine they
 are found and run there, and the reports are written in blit's cache
 there and read back (on a thread) when the run ends.
 
+**On-target tests and other reports**: "Read test results from a JUnit
+report…" reads a JUnit XML file into the tab, listing its tests under the
+file's name. Examples are the report from `pio test
+--junit-output-path`, Zephyr's twister, or a board's test runner. blit
+remembers the report and reads it again after any task's run that
+changes it, so a task that runs the tests on the board updates the
+marks. Twister's own report (`twister-out/twister_report.xml` in the
+folder) is read whenever a run writes it, without being asked.
+Running such a test from the tab says what wrote the report, since blit
+cannot run those tests itself.
+
 **Coverage**: "Run the tests with coverage" runs them, then reads what
 they ran. For C and C++ that is GCC's gcov, over a build folder built
 with `--coverage` (`-DCMAKE_CXX_FLAGS=--coverage`; its old `.gcda` files
