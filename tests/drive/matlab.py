@@ -26,20 +26,37 @@ FIX = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
 PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
                     "1f15c4890000000d49444154789c63f8cfc0f01f0005000201e5274ade0000000049454e44ae426082")
 
-# What MATLAB prints of a run that warns, then fails in a package's
-# function called from a function called from the script.
-FAILED = """Warning: Integer operands are required for colon operator when used as index.
-> In solve (line 2)
-In main (line 1)
-Error using pkg.helper (line 2)
-Something went wrong in the helper.
+# What MATLAB (R2026b) prints of a run that warns, then fails in a
+# package's function called from a function called from the script: each
+# error between "{" and "}", each warning's line between "[" and "]", each
+# of those followed by a backspace (for MATLAB's own window, to colour
+# them); a caret under the code of each frame.
+FAILED = (
+    "[\bWarning: Solving slowly.]\b \n"
+    "[\b> In solve (line 2)]\b \n"
+    "[\bIn main (line 2)]\b \n"
+    "{\bError using pkg.helper (line 2)\n"
+    "Something went wrong in the helper.\n"
+    "\n"
+    "Error in solve (line 3)\n"
+    "  y = pkg.helper(x);\n"
+    "      ^^^^^^^^^^^^^\n"
+    "Error in main (line 2)\n"
+    "x = solve(2);\n"
+    "    ^^^^^^^^\n"
+    "}\b \n"
+)
 
-Error in solve (line 3)
-    y = pkg.helper(x);
-
-Error in main (line 1)
-x = solve(2);
-"""
+# A syntax error, as MATLAB prints it where the file's path is long: the
+# "Error: File:" line wrapped, the path and its line and column each on
+# their own (as it is from a test's folder).
+BAD = (
+    "{\bError: File:\n"
+    "%s\n"
+    "Line: 1 Column: 8\n"
+    "Unexpected '2' in parentheses. When creating a matrix, use square brackets [].\n"
+    "}\b \n"
+)
 
 
 def setup(t):
@@ -61,12 +78,12 @@ def project(t):
     what MATLAB prints of its run (FAILED), a syntax error's script, and a
     script that draws a figure."""
     t.write("p/main.m", "% Solves it.\nx = solve(2);\n")
-    t.write("p/solve.m", "function y = solve(x)\n  a = 1:2.5;\n  y = pkg.helper(x);\nend\n")
+    t.write("p/solve.m", "function y = solve(x)\n  warning(\"solve:slow\", \"Solving slowly.\");\n  y = pkg.helper(x);\nend\n")
     t.write("p/+pkg/helper.m", "function y = helper(x)\n  error(\"Something went wrong in the helper.\");\nend\n")
     t.write("p/main.out", FAILED)
     t.write("p/main.status", "1\n")
     t.write("p/bad.m", "x = (1 2)\n")
-    t.write("p/bad.out", "Error: File: bad.m Line: 1 Column: 8\nInvalid expression. Check for missing multiplication operator, missing or unbalanced delimiters, or other syntax error.\n")
+    t.write("p/bad.out", BAD % t.path("p/bad.m"))
     t.write("p/bad.status", "1\n")
     t.write("p/waves.m", "x = linspace(0, 2*pi);\nplot(x, sin(x));\n")
     with open(t.path("p/waves.png"), "wb") as f:
@@ -173,11 +190,11 @@ def test_problems(t):
     P = project(t)
     got = run(t, "workdir:%s;frame;buildsettle;buildrun:Run the file;buildwait;problemsdump" % P, P + "/main.m")
     t.check("a warning, and an error in a package's function", got,
-            "button: ▶ Run the file · 1 error | Run the file 2 · failed (exit 1) | file solve.m | >W 2 Integer operands are required for colon operator when used as index. | file +pkg/helper.m | E 2 Something went wrong in the helper.")
+            "button: ▶ Run the file · 1 error | Run the file 2 · failed (exit 1) | file solve.m | >W 2 Solving slowly. | file +pkg/helper.m | E 2 Something went wrong in the helper.")
     t.check("run in the file's folder, the figures sent after it, blit's helper on MATLABPATH", logged(t), "@/p | main; blit_figures | @/cache/matlab")
     got = run(t, "workdir:%s;frame;buildsettle;buildrun:Run the file;buildwait;problemsdump" % P, P + "/bad.m")
-    t.check("a syntax error: its line and column", got,
-            "button: ▶ Run the file · 1 error | Run the file 1 · failed (exit 1) | file bad.m | >E 1:8 Invalid expression. Check for missing multiplication operator, missing or unbalanced delimiters, or other syntax error.")
+    t.check("a syntax error (its place wrapped over lines): its line and column", got,
+            "button: ▶ Run the file · 1 error | Run the file 1 · failed (exit 1) | file bad.m | >E 1:8 Unexpected '2' in parentheses. When creating a matrix, use square brackets [].")
 
 
 def test_figures(t):

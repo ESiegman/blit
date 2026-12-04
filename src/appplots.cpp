@@ -219,9 +219,11 @@ for _d in sys.path:
 // matlab_statement): the figures it left open, each exported at the Plots
 // tab's size into BLIT_PLOTS (through a folder beside the pictures, then
 // renamed into place, so that a picture is never seen half written), its
-// title the figure's. Nothing where there is no Plots tab (BLIT_PLOTS not
-// set, or not a folder). exportgraphics where MATLAB has it (R2020a on),
-// else print.
+// title the figure's name, else its first axes' title. Nothing where there
+// is no Plots tab (BLIT_PLOTS not set, or not a folder). print, not
+// exportgraphics, which crops to what is drawn: the whole figure, the tab's
+// size. Named by the time in UTC, as blit_mpl names Python's (datetime's
+// 'now' is the local time, and posixtime takes a time with no zone as UTC).
 constexpr const char* kBlitFigures = R"M(function blit_figures()
 %BLIT_FIGURES The open figures into blit's Plots tab (written by blit).
 folder = getenv('BLIT_PLOTS');
@@ -246,27 +248,38 @@ part = fullfile(folder, 'matlab-part');
 if ~isempty(figs) && exist(part, 'dir') ~= 7
     mkdir(part);
 end
-stamp = sprintf('%d-%d', round(posixtime(datetime('now')) * 1000), feature('getpid'));
+stamp = sprintf('%d-%d', round(posixtime(datetime('now', 'TimeZone', 'UTC')) * 1000), feature('getpid'));
+ppi = get(groot, 'ScreenPixelsPerInch');
 for k = 1:numel(order)
     f = figs(order(k));
     f.Units = 'pixels';
     f.Position(3:4) = [w h] / scale;
+    f.PaperPositionMode = 'auto';
+    drawnow;
     called = f.Name;
+    if isempty(called)
+        ax = findobj(f, 'Type', 'axes');
+        if ~isempty(ax)
+            said = ax(end).Title.String;  % (the first made: findobj lists the newest first)
+            if iscell(said)
+                said = strjoin(said, ' ');
+            end
+            called = strtrim(char(said));
+        end
+    end
     if isempty(called)
         called = sprintf('Figure %d', numbers(order(k)));
     end
     name = sprintf('%s-%d', stamp, k);
     fid = fopen(fullfile(folder, [name '.title']), 'w', 'n', 'UTF-8');
-    fwrite(fid, called);
+    fprintf(fid, '%s', called);
     fclose(fid);
     png = fullfile(part, [name '.png']);
-    dpi = round(96 * scale);  % (a figure's pixels are 1/96 inch: w by h pixels of the tab's)
-    if exist('exportgraphics', 'file')
-        exportgraphics(f, png, 'Resolution', dpi);
-    else
-        print(f, png, '-dpng', sprintf('-r%d', dpi));
-    end
+    print(f, png, '-dpng', sprintf('-r%d', round(ppi * scale)));  % (w by h of the tab's pixels)
     movefile(png, fullfile(folder, [name '.png']));
+end
+if exist(part, 'dir') == 7
+    [~] = rmdir(part);  % (only if empty: another run's may be in it)
 end
 end
 )M";

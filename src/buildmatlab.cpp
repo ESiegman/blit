@@ -133,24 +133,24 @@ bool BuildScan::matlab_line(std::string_view raw) {
         else if (const size_t n = matlab_name_length(rest); n == rest.size()) mat_using_ = std::string(rest);
         return true;
     }
-    if (t.starts_with("Error: File: ")) {
-        // "Error: File: PATH Line: N Column: C", the message on the lines after.
+    if (t == "Error: File:" || t.starts_with("Error: File: ")) {
+        // "Error: File: PATH Line: N Column: C", the message on the lines
+        // after; MATLAB wraps a long one ("Error: File:", the path, then
+        // "Line: N Column: C", each on a line of its own).
         matlab_end();
-        const size_t l = t.find(" Line: ");
-        if (l == std::string_view::npos) return false;
-        mat_ = 3;
-        mat_file_.path = std::string(t.substr(13, l - 13));
-        std::string_view rest = t.substr(l + 7);
-        u32 v = 0;
-        size_t d = 0;
-        while (d < rest.size() && digit(rest[d]) && d < 9) v = v * 10 + static_cast<u32>(rest[d++] - '0');
-        mat_file_.line = std::max(v, 1u);
-        mat_file_.col = 0;
-        if (const size_t c = rest.find(" Column: "); c != std::string_view::npos) {
-            v = 0;
-            for (size_t k = c + 9; k < rest.size() && digit(rest[k]) && k < c + 18; ++k) v = v * 10 + static_cast<u32>(rest[k] - '0');
-            mat_file_.col = v;
+        mat_ = 4;
+        mat_message_.assign(t.substr(12));
+        if (matlab_file()) mat_ = 3;
+        return true;
+    }
+    if (mat_ == 4) {  // the rest of a wrapped "Error: File:"
+        if (t.empty() || mat_message_.size() > kMaxJoined) {
+            mat_ = 0;
+            mat_message_.clear();
+            return true;
         }
+        mat_message_ += " " + std::string(t);
+        if (matlab_file()) mat_ = 3;
         return true;
     }
     if (t.starts_with("Error in ") && frame(t.substr(9), &name, &at)) {
@@ -193,6 +193,29 @@ bool BuildScan::matlab_line(std::string_view raw) {
     }
     if (!t.empty()) mat_prev_.assign(t.substr(0, kMaxJoined));
     return false;
+}
+
+// " PATH Line: N Column: C", gathered after "Error: File:": the place,
+// into mat_file_, once its line is there.
+bool BuildScan::matlab_file() {
+    const std::string_view all = mat_message_;
+    const size_t l = all.find(" Line: ");
+    if (l == std::string_view::npos) return false;
+    std::string_view path = all.substr(0, l);
+    while (!path.empty() && path.front() == ' ') path.remove_prefix(1);
+    mat_file_.path = std::string(path);
+    const std::string_view rest = all.substr(l + 7);
+    u32 v = 0;
+    for (size_t d = 0; d < rest.size() && digit(rest[d]) && d < 9; ++d) v = v * 10 + static_cast<u32>(rest[d] - '0');
+    mat_file_.line = std::max(v, 1u);
+    mat_file_.col = 0;
+    if (const size_t c = rest.find(" Column: "); c != std::string_view::npos) {
+        v = 0;
+        for (size_t k = c + 9; k < rest.size() && digit(rest[k]) && k < c + 18; ++k) v = v * 10 + static_cast<u32>(rest[k] - '0');
+        mat_file_.col = v;
+    }
+    mat_message_.clear();
+    return true;
 }
 
 // "Error using solve (line 4)": the innermost place, when solve is the project's.

@@ -3392,8 +3392,8 @@ MATLAB's figures come too, from the runs blit starts (the MATLAB tasks
 and a run configuration's `matlab`, under Building): each ends with
 `blit_figures`, a function blit writes to its cache and puts on
 `MATLABPATH` for every process it starts, which exports each figure the
-run left open at the Plots tab's size (`exportgraphics`, or `print` before
-R2020a), titled by its `Name` or its number. Outside blit, or with no
+run left open, whole, at the Plots tab's size (`print`), titled by its
+`Name`, else its first axes' title, else its number. Outside blit, or with no
 Plots tab, it does nothing; a script of your own can call it to show its
 figures part way through.
 

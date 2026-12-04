@@ -113,6 +113,7 @@ private:
     bool matlab_line(std::string_view text);      // buildmatlab.cpp: MATLAB's errors and warnings
     void matlab_end();
     void matlab_using();
+    bool matlab_file();
     std::string matlab_place(std::string_view name);  // (a name in its stack: the project's file, "" if none)
     bool compiler_line(std::string_view text);
     bool report_line(std::string_view text);
@@ -176,7 +177,8 @@ private:
     u32 py_line_ = 0;
 
     // buildmatlab.cpp: an error being read (1 its message after "Error
-    // using", 2 its stack, 3 a file's "Error: File:" message), whether it
+    // using", 2 its stack, 3 a file's "Error: File:" message, 4 the rest of a
+    // wrapped "Error: File:", gathered in mat_message_), whether it
     // has been placed, the line after a frame (its code), what it says,
     // the function "Error using" named, the line before (the message of
     // an error with no "Error using"); a warning whose stack may follow.
