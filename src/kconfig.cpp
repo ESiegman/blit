@@ -51,6 +51,7 @@ bool Kconfig::read_menus(std::string_view text, std::string* why) {
             it.title = std::string(v["title"].str());
             it.type = std::string(v["type"].str());
             it.help = std::string(v["help"].str());
+            it.depends = std::string(v["depends_on"].str());
             it.parent = parent;
             if (const json::Value r = v["range"]; r.is_array() && r.size() == 2) it.has_range = true, it.lo = r.at(0).integer(), it.hi = r.at(1).integer();
             if (it.title.empty()) it.title = it.name.empty() ? it.id : it.name;

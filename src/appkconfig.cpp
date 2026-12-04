@@ -322,7 +322,11 @@ bool App::kconfig_key(const SDL_KeyboardEvent& k) {
         term_drop_text_ = true;
         if (n == kNone) return true;
         const KcItem& it = kc.items()[n];
-        notify(it.title + (it.name.empty() ? std::string() : " (CONFIG_" + it.name + ")"), 0, it.help.empty() ? std::string("No help.") : it.help);
+        // (Why it has its value: its default or not, and what it depends on.)
+        std::string detail = it.help.empty() ? std::string("No help.") : it.help;
+        if (it.type != "menu") detail += kc.is_default(n) ? "\n\nIts default value." : "\n\nNot its default value (d puts it back).";
+        if (!it.depends.empty()) detail += "\nDepends on " + it.depends + ".";
+        notify(it.title + (it.name.empty() ? std::string() : " (CONFIG_" + it.name + ")"), 0, detail);
         return true;
     }
     if (k.key == SDLK_D && !shift) {

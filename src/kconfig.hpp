@@ -27,7 +27,7 @@ struct KcValue {
 };
 
 struct KcItem {
-    std::string id, name, title, type, help;
+    std::string id, name, title, type, help, depends;  // (depends: its "depends on" expression)
     std::vector<u32> kids;
     u32 parent = ~0u;
     bool has_range = false;

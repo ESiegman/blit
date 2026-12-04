@@ -4957,7 +4957,7 @@ appears when the switch is turned on.
 | Enter | turns a switch on or off, chooses an option, opens or shuts a menu or choice, or asks for a number or text (checked against its range) |
 | Tab | opens or shuts the line's children (a switch that has some, too) |
 | `/` | filters by title or symbol name; the menus above each match are opened |
-| `?` | shows the line's help |
+| `?` | shows the line's help, whether it has its default value, and what it depends on |
 | `d` | puts its default back (ESP-IDF's confserver protocol 3) |
 | `s` | saves to `sdkconfig` |
 

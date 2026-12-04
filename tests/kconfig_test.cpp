@@ -67,6 +67,7 @@ int main() {
     check("after it", rows(kc, {5}), "ESP System Settings | [x] Use ANSI terminal colors in log output * |   Log tag: \"app\" |   Log address: 0x1000 *");
     check("an error", kc.take(R"({"version": 3, "values": {}, "error": ["The following config symbol(s) were not found: NOPE"]})", &errors) ? errors.at(0) : "x",
           "The following config symbol(s) were not found: NOPE");
+    check("depends on", kc.items()[6].depends, "LOG_COLORS");
     check("chosen", std::to_string(kc.chosen(2)), "3");
 
     // Values from text.
