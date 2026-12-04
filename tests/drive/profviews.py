@@ -217,3 +217,108 @@ def test_rocpd_on_another_machine(t):
     got = whole(t, "remotewait;profopen:ssh://box%s/work/app_results.db;frame;profdump" % T)
     t.check("another machine's rocpd trace, asked there", got,
             "1 profiles; app (gpu) by rocpd 3.0.4 · AMD Instinct MI300X VF (gfx942) on gpubox, 2 thread, over 10%: Host to device matmul; tab: zoom all")
+
+
+MASSIF = """desc: --time-unit=ms
+cmd: ./memwait
+time_unit: ms
+#-----------
+snapshot=0
+#-----------
+time=0
+mem_heap_B=0
+mem_heap_extra_B=0
+mem_stacks_B=0
+heap_tree=empty
+#-----------
+snapshot=1
+#-----------
+time=500
+mem_heap_B=8000
+mem_heap_extra_B=24
+mem_stacks_B=0
+heap_tree=peak
+n3: 8000 (heap allocation functions) malloc/new/new[], --alloc-fns, etc.
+ n1: 6000 0x10916B: big (memwait.c:5)
+  n0: 6000 0x1091A2: main (memwait.c:20)
+ n1: 1900 0x109150: small (memwait.c:3)
+  n0: 1900 0x1091B0: main (memwait.c:21)
+ n0: 100 in 2 places, all below massif's threshold (1.00%)
+#-----------
+snapshot=2
+#-----------
+time=1000
+mem_heap_B=2000
+mem_heap_extra_B=8
+mem_stacks_B=0
+heap_tree=empty
+"""
+
+CALLGRIND = """# callgrind format
+version: 1
+creator: callgrind-3.22.0
+cmd: ./spin
+positions: line
+events: Ir
+summary: 1000
+ob=(1) /t/spin
+fl=(1) /t/spin.c
+fn=(1) main
+20 10
+cfn=(2) outer
+calls=1 15
+21 990
+fn=(2)
+16 30
+cfn=(3) inner
+calls=1 8
+17 660
++1 300
+fn=(3)
+9 660
+"""
+
+
+def test_valgrinds(t):
+    # Valgrind's files: massif's heap (what was allocated at its peak, by
+    # where; the heap over time as the memory lane) and callgrind's call
+    # graph (its instructions shared out down the calls).
+    setup(t)
+    t.write("massif.out.1", MASSIF)
+    m = t.path("massif.out.1")
+    got = [l for l in t.once("profopen:%s;frame;profdump" % m, size="1600x900") if "profiles" in l][-1]
+    t.check("massif: the peak's allocations by where, and the memory lane", got,
+            "1 profiles; massif.out.1 (heap) by massif, 1 thread, over 10%: big@memwait.c small@memwait.c; tab: zoom all, memory lane 3 points to 8024 bytes")
+    t.write("callgrind.out.1", CALLGRIND)
+    c = t.path("callgrind.out.1")
+    got = [l for l in t.once("profopen:%s;frame;profdump;key:b;frame;profdump" % c, size="1600x900") if "profiles" in l]
+    t.check("callgrind: the functions by their own instructions", got[0], "1 profiles; callgrind.out.1 by callgrind, 1 thread, over 10%: inner@spin.c outer@spin.c; tab: zoom all")
+    t.check("and bottom-up", re.sub(r".*; tab: ", "", got[-1]), "zoom all, bottom-up: inner=66% outer=33% main=1.0%")
+
+
+FAKE_PERF = r"""#!/bin/sh
+# perf stat -j -o FILE -- PROGRAM...: three events' lines in FILE, as perf writes them.
+while [ "$1" != "--" ]; do if [ "$1" = "-o" ]; then shift; o=$1; fi; shift; done
+printf '%s\n' '{"counter-value" : "12.500000", "unit" : "msec", "event" : "task-clock", "event-runtime" : 12500000, "pcnt-running" : 100.00, "metric-value" : "0.950", "metric-unit" : "CPUs utilized"}' \
+  '{"counter-value" : "<not supported>", "unit" : "", "event" : "cycles", "event-runtime" : 0, "pcnt-running" : 0.00, "metric-value" : "0.000", "metric-unit" : ""}' \
+  '{"counter-value" : "40000.000000", "unit" : "", "event" : "instructions", "event-runtime" : 12000000, "pcnt-running" : 100.00, "metric-value" : "1.20", "metric-unit" : "insn per cycle"}' > "$o"
+"""
+
+
+def test_perf_stat(t):
+    # perf stat on the Profile tab's program: each event's count, unit,
+    # share of the run counted and perf's metric, as a table (Linux's; on
+    # a Mac, said so).
+    setup(t)
+    cmd = "command:Count the Profile tab's program's events (perf stat)"
+    if t.mac:
+        got = t.once("prof:program=/usr/bin/true;%s" % cmd)
+        t.check("a Mac: no perf, said so", got[-1], "blit: perf stat is Linux's: a Mac has no perf (Instruments' counters are its own)")
+        return
+    t.write("fakebin/perf", FAKE_PERF, mode=0o755)
+    env = {"PATH": t.path("fakebin") + os.pathsep + os.environ["PATH"]}
+    got = t.once("prof:program=/usr/bin/true;%s;settle;tablewait;frame;tabledump" % cmd, size="1600x900", env=env)
+    with open(t.path("cache/perf-stat/true perf stat.tsv")) as f:
+        tsv = " / ".join(l.replace("\t", ",") for l in f.read().splitlines())
+    t.check("its counts as a table", "%s | %s" % (got[-1].split(" | cursor")[0], tsv),
+            "true perf stat.tsv 3 rows 5 cols tab | Event,Count,Unit,Running %,Metric / task-clock,12.500,msec,100,0.950 CPUs utilized / cycles,<not supported>,,0, / instructions,40000,,100,1.20 insn per cycle")

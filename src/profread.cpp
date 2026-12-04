@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <functional>
 #include <map>
 #include <memory>
 #include <unordered_map>
@@ -161,6 +162,283 @@ bool parse_collapsed(std::string_view text, Profile* out, std::string* why) {
     if (!lines) return *why = "no stacks in it", false;
     p.unit = "samples";
     p.backend = "collapsed stacks";
+    return true;
+}
+
+bool parse_massif(std::string_view text, Profile* out, std::string* why) {
+    // Each snapshot: its time and heap, and (some) the tree of where it was
+    // allocated. The peak's tree, else the detailed one with the most heap.
+    struct Node {
+        int depth = 0;
+        u64 bytes = 0;
+        std::string_view desc;
+    };
+    struct Snap {
+        double t = 0;
+        u64 heap = 0, extra = 0;
+        bool peak = false;
+        std::vector<Node> tree;
+    };
+    std::vector<Snap> snaps;
+    std::string_view unit;
+    bool in_tree = false;
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        const std::string_view raw = text.substr(at, nl - at), line = trim(raw);
+        at = nl + 1;
+        if (line.empty() || line.front() == '#') continue;
+        auto value = [&](std::string_view key) { return line.substr(key.size()); };
+        if (line.starts_with("time_unit:")) unit = trim(value("time_unit:"));
+        else if (line.starts_with("snapshot=")) snaps.emplace_back(), in_tree = false;
+        else if (snaps.empty()) continue;
+        else if (line.starts_with("time=")) snaps.back().t = std::strtod(std::string(value("time=")).c_str(), nullptr);
+        else if (line.starts_with("mem_heap_B=")) snaps.back().heap = std::strtoull(std::string(value("mem_heap_B=")).c_str(), nullptr, 10);
+        else if (line.starts_with("mem_heap_extra_B=")) snaps.back().extra = std::strtoull(std::string(value("mem_heap_extra_B=")).c_str(), nullptr, 10);
+        else if (line.starts_with("heap_tree=")) {
+            snaps.back().peak = value("heap_tree=") == "peak";
+            in_tree = value("heap_tree=") != "empty";
+        } else if (in_tree && line.starts_with('n')) {
+            // " n2: 6000 0x10916B: big (a.c:5)": its depth by its spaces, its bytes, where.
+            const size_t colon = line.find(": ");
+            if (colon == std::string_view::npos) continue;
+            const std::string_view rest = line.substr(colon + 2);
+            const size_t sp = rest.find(' ');
+            Node n;
+            n.depth = static_cast<int>(raw.find_first_not_of(' '));
+            n.bytes = std::strtoull(std::string(rest.substr(0, sp)).c_str(), nullptr, 10);
+            n.desc = sp == std::string_view::npos ? std::string_view{} : rest.substr(sp + 1);
+            snaps.back().tree.push_back(n);
+        }
+    }
+    if (snaps.empty()) return *why = "not massif's (no snapshots)", false;
+    const Snap* best = nullptr;
+    for (const Snap& sn : snaps)
+        if (!sn.tree.empty() && (!best || (sn.peak && !best->peak) || (sn.peak == best->peak && sn.heap > best->heap))) best = &sn;
+    Profile& p = *out;
+    for (const Snap& sn : snaps) p.heap.push_back({sn.t, sn.heap + sn.extra});
+    p.heap_unit = unit == "ms" ? "s" : std::string(unit);
+    if (unit == "ms")
+        for (Profile::HeapPoint& h : p.heap) h.t /= 1000;
+    if (!best) return *why = "massif kept no tree of where the heap was allocated", false;
+    // The tree's first level: where the allocator was called; below each,
+    // what called that, out to main. A node's own bytes (its children's
+    // taken away) are a sample with it and those above it as its stack,
+    // innermost first.
+    std::vector<std::string> names;  // (the frames' text, kept while they are added)
+    std::vector<size_t> path;
+    std::vector<Profile::Frame> frames;
+    auto frame_for = [](std::string_view d) {
+        Profile::Frame f;
+        if (d.starts_with("in ") && d.find("places") != std::string_view::npos) {
+            f.name = "(below massif's threshold)";
+            return f;
+        }
+        if (d.starts_with("0x")) {
+            const size_t c = d.find(": ");
+            if (c != std::string_view::npos) d = d.substr(c + 2);
+        }
+        f.name = d;
+        if (d.ends_with(')')) {
+            const size_t open = d.rfind(" (");
+            if (open != std::string_view::npos) {
+                const std::string_view in = d.substr(open + 2, d.size() - open - 3);
+                f.name = d.substr(0, open);
+                if (in.starts_with("in ")) f.module = in.substr(3);
+                else if (const size_t colon = in.rfind(':'); colon != std::string_view::npos) {
+                    f.file = in.substr(0, colon);
+                    f.line = static_cast<u32>(std::strtoul(std::string(in.substr(colon + 1)).c_str(), nullptr, 10));
+                }
+            }
+        }
+        return f;
+    };
+    const std::vector<Node>& tree = best->tree;
+    for (size_t i = 1; i < tree.size(); ++i) {  // ([0]: all the heap, "(heap allocation functions)")
+        while (!path.empty() && tree[path.back()].depth >= tree[i].depth) path.pop_back();
+        path.push_back(i);
+        u64 kids = 0;
+        for (size_t k = i + 1; k < tree.size() && tree[k].depth > tree[i].depth; ++k)
+            if (tree[k].depth == tree[i].depth + 1) kids += tree[k].bytes;
+        if (tree[i].bytes <= kids) continue;
+        frames.clear();
+        for (const size_t k : path) frames.push_back(frame_for(tree[k].desc));
+        // (Innermost first, as the path is: the allocator's caller, then what called it.)
+        p.add(frames, tree[i].bytes - kids);
+    }
+    if (!p.samples) return *why = "massif's tree has nothing in it", false;
+    p.unit = "bytes";
+    p.kind = "heap";
+    p.backend = "massif";
+    return true;
+}
+
+bool parse_callgrind(std::string_view text, Profile* out, std::string* why) {
+    // Names given once, then by number: "fn=(3) main", later "fn=(3)".
+    std::unordered_map<std::string, std::string> fl_names, fn_names, ob_names;
+    auto named = [](std::unordered_map<std::string, std::string>& names, std::string_view v) {
+        v = trim(v);
+        if (v.starts_with('(')) {
+            const size_t close = v.find(')');
+            if (close != std::string_view::npos) {
+                const std::string id(v.substr(1, close - 1));
+                const std::string_view rest = trim(v.substr(close + 1));
+                if (!rest.empty()) names[id] = std::string(rest);
+                return names[id];
+            }
+        }
+        return std::string(v);
+    };
+    struct Fn {
+        std::string file, module;
+        u64 self = 0;
+        std::map<std::pair<std::string, u32>, u64> lines;  // own cost by file and line
+        std::map<std::string, std::pair<u64, u32>> calls;    // what it called: inclusive cost, the line it called from
+        bool called = false;
+    };
+    std::map<std::string, Fn> fns;
+    std::string events, file, sub_file, module, fn, cfn;
+    int positions = 1;  // ("positions: instr line": two numbers before the costs; the line the last)
+    std::vector<i64> last(2, 0);
+    i64 pending_calls = -1;  // a call's cost line comes next
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        const std::string_view line = trim(text.substr(at, nl - at));
+        at = nl + 1;
+        if (line.empty() || line.front() == '#') continue;
+        const char c = line.front();
+        if ((c >= '0' && c <= '9') || c == '+' || c == '-' || c == '*') {
+            // A cost line: its positions (each may be relative, or "*" the same), then its costs (the first event's kept).
+            size_t k = 0;
+            u32 at_line = 0;
+            u64 cost = 0;
+            int field = 0;
+            while (k < line.size()) {
+                while (k < line.size() && line[k] == ' ') ++k;
+                const size_t e = line.find(' ', k);
+                const std::string_view w = line.substr(k, e == std::string_view::npos ? std::string_view::npos : e - k);
+                k = e == std::string_view::npos ? line.size() : e;
+                if (w.empty()) break;
+                if (field < positions) {
+                    i64& v = last[static_cast<size_t>(field)];
+                    if (w == "*") {
+                    } else if (w[0] == '+' || w[0] == '-') {
+                        v += std::strtoll(std::string(w).c_str(), nullptr, w.starts_with("+0x") || w.starts_with("-0x") ? 16 : 10);
+                    } else {
+                        v = std::strtoll(std::string(w).c_str(), nullptr, w.starts_with("0x") ? 16 : 10);
+                    }
+                    if (field == positions - 1) at_line = static_cast<u32>(std::max<i64>(0, v));
+                } else if (field == positions) {
+                    cost = std::strtoull(std::string(w).c_str(), nullptr, 10);
+                }
+                ++field;
+            }
+            if (fn.empty()) continue;
+            Fn& f = fns[fn];
+            if (pending_calls >= 0) {
+                auto& call = f.calls[cfn];
+                if (!call.first) call.second = at_line;
+                call.first += cost;
+                fns[cfn].called = true;
+                pending_calls = -1;
+            } else {
+                f.self += cost;
+                f.lines[{sub_file.empty() ? file : sub_file, at_line}] += cost;
+            }
+            continue;
+        }
+        const size_t eq = line.find('=');
+        const size_t colon = line.find(':');
+        if (colon != std::string_view::npos && (eq == std::string_view::npos || colon < eq)) {
+            const std::string_view key = line.substr(0, colon), v = trim(line.substr(colon + 1));
+            if (key == "events") events = std::string(v);
+            else if (key == "positions") positions = std::max(1, static_cast<int>(std::ranges::count(v, ' ')) + 1), last.assign(static_cast<size_t>(positions), 0);
+            continue;
+        }
+        if (eq == std::string_view::npos) continue;
+        const std::string_view key = line.substr(0, eq), v = line.substr(eq + 1);
+        if (key == "fl") file = named(fl_names, v), sub_file.clear();
+        else if (key == "fi" || key == "fe") sub_file = named(fl_names, v);
+        else if (key == "ob") module = named(ob_names, v);
+        else if (key == "fn") {
+            fn = named(fn_names, v), sub_file.clear();
+            Fn& f = fns[fn];
+            if (f.file.empty()) f.file = file, f.module = module;
+        } else if (key == "cfn") cfn = named(fn_names, v);
+        else if (key == "cfl" || key == "cfi") named(fl_names, v);
+        else if (key == "cob") named(ob_names, v);
+        else if (key == "calls") pending_calls = 1;
+    }
+    if (fns.empty() || events.empty()) return *why = "not callgrind's (no functions, no events)", false;
+    // The call graph as stacks: from each function nothing called, its
+    // inclusive cost shared out down the calls it made, each function's own
+    // part a sample at its lines (a call back into one already on the stack
+    // counted as the caller's own).
+    auto incl = [&](const Fn& f) {
+        u64 t = f.self;
+        for (const auto& [g, c] : f.calls) t += c.first;
+        return t;
+    };
+    u64 total = 0;
+    std::vector<std::string_view> roots;
+    for (const auto& [name, f] : fns)
+        if (!f.called) roots.push_back(name), total += incl(f);
+    if (roots.empty()) {
+        const auto most = std::ranges::max_element(fns, {}, [&](const auto& kv) { return incl(kv.second); });
+        roots.push_back(most->first);
+        total = incl(most->second);
+    }
+    Profile& p = *out;
+    std::vector<std::string_view> stack;
+    std::vector<u32> call_lines;
+    std::vector<Profile::Frame> frames;
+    const double least = static_cast<double>(total) * 1e-5;
+    auto emit = [&](std::string_view leaf_file, u32 leaf_line, double w) {
+        if (w < 0.5) return;
+        frames.clear();
+        for (size_t k = stack.size(); k-- > 0;) {
+            const Fn& f = fns.find(std::string(stack[k]))->second;
+            Profile::Frame fr;
+            fr.name = stack[k];
+            fr.module = f.module;
+            fr.file = k + 1 == stack.size() ? leaf_file : std::string_view(f.file);
+            fr.line = k + 1 == stack.size() ? leaf_line : call_lines[k];
+            frames.push_back(fr);
+        }
+        p.add(frames, static_cast<u64>(std::llround(w)));
+    };
+    std::function<void(std::string_view, double)> visit = [&](std::string_view name, double w) {
+        const Fn& f = fns.find(std::string(name))->second;
+        const double all = static_cast<double>(incl(f));
+        if (all <= 0) return;
+        stack.push_back(name);
+        call_lines.push_back(0);
+        double own = w * static_cast<double>(f.self) / all;
+        for (const auto& [g, c] : f.calls) {
+            const double wg = w * static_cast<double>(c.first) / all;
+            if (std::ranges::find(stack, std::string_view(g)) != stack.end() || stack.size() >= 128 || wg < least) {
+                own += wg;
+                continue;
+            }
+            call_lines.back() = c.second;
+            visit(g, wg);
+        }
+        if (own >= 0.5) {
+            if (f.self) {
+                for (const auto& [where, cost] : f.lines) emit(where.first, where.second, own * static_cast<double>(cost) / static_cast<double>(f.self));
+            } else {
+                emit(f.file, 0, own);
+            }
+        }
+        stack.pop_back();
+        call_lines.pop_back();
+    };
+    for (const std::string_view r : roots) visit(r, static_cast<double>(incl(fns.find(std::string(r))->second)));
+    if (!p.samples) return *why = "callgrind counted nothing", false;
+    const std::string_view first_event = std::string_view(events).substr(0, events.find(' '));
+    p.unit = first_event == "Ir" ? "instructions" : std::string(first_event);
+    p.backend = "callgrind";
     return true;
 }
 
@@ -400,6 +678,35 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
         if (!path.ends_with(".trace") && !path.ends_with(".trace/")) fs_read_range(path, 0, 8, 8, &head, &ignore, stop);
         if (is_recording(path, head)) return read_recording(path, stop, out, why);
     }
+    // heaptrack's recording (heaptrack.prog.PID.gz or .zst): heaptrack_print
+    // there makes of it what was allocated at the peak as collapsed stacks,
+    // and the heap over time as massif's.
+    if (const std::string_view name = base_of(path); name.starts_with("heaptrack.") && (name.ends_with(".gz") || name.ends_with(".zst"))) {
+        std::string host, there = path;
+        split_remote(path, &host, &there);
+        std::string quoted = "'";
+        for (const char c : there) quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
+        quoted += "'";
+        const std::string cmd = "d=$(mktemp -d) && heaptrack_print -f " + quoted +
+                                " -F \"$d/f\" --flamegraph-cost-type peak -M \"$d/m\" >/dev/null 2>&1; [ -s \"$d/f\" ] && cat \"$d/f\" && echo '#blit-massif' && cat \"$d/m\" 2>/dev/null; e=$?; rm -rf \"$d\"; exit $e";
+        std::string said;
+        const std::string dir = path.substr(0, path.find_last_of('/'));
+        if (!fs_run(dir.empty() ? "/" : dir, cmd, &said, 300'000) || said.empty())
+            return *why = "heaptrack_print could not read it (is heaptrack installed" + (host.empty() ? std::string() : " on " + host) + "?)", false;
+        const size_t cut = said.find("#blit-massif\n");
+        const std::string_view folded = std::string_view(said).substr(0, cut), massif = cut == std::string::npos ? std::string_view{} : std::string_view(said).substr(cut + 13);
+        Profile over_time;
+        std::string ignore;
+        if (!massif.empty()) parse_massif(massif, &over_time, &ignore);  // (its heap over time only)
+        if (!parse_collapsed(folded, out, why)) return false;
+        out->heap = std::move(over_time.heap);
+        out->heap_unit = over_time.heap_unit;
+        out->unit = "bytes";
+        out->kind = "heap";
+        out->backend = "heaptrack";
+        out->program = std::string(name);
+        return true;
+    }
     std::string text;
     if (!fs_read_whole(path, &text, why, kFileMost, stop)) return false;
     // rocprofv3's PC samples ("run_pc_sampling_stochastic.csv"), with the kernels traced beside them ("run_kernel_trace.csv").
@@ -420,6 +727,17 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
         return true;
     }
     const std::string_view t = trim(text);
+    // Valgrind's: massif's heap snapshots, callgrind's call graph.
+    if (t.starts_with("desc:") && t.find("\nsnapshot=") != std::string_view::npos) {
+        const bool ok = parse_massif(t, out, why);
+        if (ok && out->program.empty()) out->program = std::string(base_of(path));
+        return ok;
+    }
+    if (t.starts_with("# callgrind format") || ((t.starts_with("version:") || t.starts_with("creator:")) && t.find("\nevents:") != std::string_view::npos)) {
+        const bool ok = parse_callgrind(t, out, why);
+        if (ok && out->program.empty()) out->program = std::string(base_of(path));
+        return ok;
+    }
     if (t.starts_with('{')) {
         if (t.find("\"blit_profile\"") != std::string_view::npos) return Profile::from_json(text, out, why);
         const bool ok = parse_speedscope(std::move(text), out, why);

@@ -1396,6 +1396,7 @@ private:
     void prof_open_pick();  // "Open a profile…"
     void prof_attach_pick();  // "Attach the profiler to a running program…"
     void prof_attach(i64 pid, const std::string& name);
+    void prof_stat();  // "Count the Profile tab's program's events (perf stat)"
     void prof_compare_pick();
     void prof_narrow(struct ProfView& v);
     void prof_mouse_up();

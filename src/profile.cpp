@@ -350,7 +350,11 @@ std::string Profile::to_json() const {
         const Sample& s = timeline[i];
         o += std::format("{}[{},{},{},{},{}]", i ? "," : "", s.t, s.leaf, s.thread_leaf, s.thread, s.w);
     }
-    o += "],\"lines\":{";
+    o += "],\"heap\":[";
+    for (size_t i = 0; i < heap.size(); ++i) o += std::format("{}[{},{}]", i ? "," : "", heap[i].t, heap[i].bytes);
+    o += "]";
+    field("heap_unit", heap_unit);
+    o += ",\"lines\":{";
     bool first = true;
     for (const auto& [file, by_line] : lines) {
         if (!first) o += ",";
@@ -400,6 +404,8 @@ bool Profile::from_json(std::string_view text, Profile* out, std::string* err) {
         if (leaf >= p.nodes.size() || thread_leaf >= p.nodes.size()) continue;
         p.timeline.push_back({s.at(0).number(), leaf, thread_leaf, static_cast<u64>(s.at(3).integer()), static_cast<u64>(s.at(4).integer())});
     }
+    for (json::Value h : r["heap"]) p.heap.push_back({h.at(0).number(), static_cast<u64>(h.at(1).integer())});
+    p.heap_unit = r["heap_unit"].str();
     for (json::Value file : r["lines"])
         for (json::Value l : file) p.lines[std::string(file.key())][static_cast<u32>(l.at(0).integer())] = {static_cast<u64>(l.at(1).integer()), static_cast<u64>(l.at(2).integer())};
     if (p.nodes.empty() || p.funcs.empty()) {
@@ -2120,6 +2126,43 @@ bool program_has_gpu_code(const std::string& program) {
     std::string ignore;
     if (!start(remote, {"grep", "-q", "-a", "-m1", "hip_fatbin", "--", there}, "", &r, &ignore)) return false;
     return finish(r, nullptr, nullptr) == 0;
+}
+
+std::string perf_stat_tsv(std::string_view text) {
+    std::string out = "Event\tCount\tUnit\tRunning %\tMetric\n";
+    bool any = false;
+    auto cell = [](std::string_view v) {
+        std::string c(v);
+        for (char& ch : c)
+            if (ch == '\t' || ch == '\n') ch = ' ';
+        return c;
+    };
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        const std::string_view l = trim(text.substr(at, nl - at));
+        at = nl + 1;
+        if (!l.starts_with('{')) continue;
+        json::Doc doc;
+        if (!doc.parse(std::string(l))) continue;
+        const json::Value r = doc.root();
+        const std::string_view event = r["event"].str();
+        if (event.empty()) continue;
+        // (Counts are strings, "<not counted>" or "<not supported>" where none came.)
+        std::string count = r["counter-value"].is_number() ? std::format("{}", r["counter-value"].number()) : std::string(r["counter-value"].str());
+        if (!count.empty() && count.front() != '<') {
+            const double v = std::strtod(count.c_str(), nullptr);
+            count = v == std::floor(v) && v < 1e15 ? std::format("{}", static_cast<u64>(v)) : std::format("{:.3f}", v);
+        }
+        std::string running;
+        if (r["pcnt-running"].is_number()) running = std::format("{:.0f}", r["pcnt-running"].number());
+        std::string metric = r["metric-value"].is_number() ? std::format("{:.3f}", r["metric-value"].number()) : std::string(r["metric-value"].str());
+        if (!metric.empty() && !r["metric-unit"].str().empty()) metric += " " + std::string(r["metric-unit"].str());
+        else if (r["metric-unit"].str().empty()) metric.clear();  // (a value of nothing)
+        out += cell(event) + "\t" + cell(count) + "\t" + cell(r["unit"].str()) + "\t" + running + "\t" + cell(metric) + "\n";
+        any = true;
+    }
+    return any ? out : std::string();
 }
 
 bool is_recording(std::string_view path, std::string_view head) {

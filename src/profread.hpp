@@ -14,6 +14,9 @@
 // - blit's own kept profiles, and perf script's text;
 // - perf's perf.data and Instruments' .trace, read by the profiler that
 //   made them (profile.hpp's read_recording).
+// - Valgrind's: massif's heap (where the most of it was allocated, as a
+//   tree; the heap over time, for the memory lane) and callgrind's call
+//   graph (its first event, Ir mostly, shared out down the calls as stacks).
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -29,6 +32,8 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
 bool read_rocpd(SqlDb& db, std::stop_token stop, Profile* out, std::string* why);
 bool parse_speedscope(std::string text, Profile* out, std::string* why);
 bool parse_collapsed(std::string_view text, Profile* out, std::string* why);
+bool parse_massif(std::string_view text, Profile* out, std::string* why);
+bool parse_callgrind(std::string_view text, Profile* out, std::string* why);
 // rocprofv3's PC samples (its pc_sampling_stochastic.csv or _host_trap.csv),
 // each a sample of the kernel it was in, at its source line, on a lane for
 // its GPU; the kernels' names from its kernel_trace.csv where the samples

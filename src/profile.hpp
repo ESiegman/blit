@@ -85,6 +85,15 @@ struct Profile {
         u64 thread = 0, w = 0;
     };
     std::vector<Sample> timeline;
+    // The heap over time (a heap profile's: massif's snapshots, heaptrack's):
+    // when (in heap_unit: "s", or massif's "i" instructions or "B" bytes
+    // allocated) and the bytes in use then. The memory lane is drawn from it.
+    struct HeapPoint {
+        double t = 0;
+        u64 bytes = 0;
+    };
+    std::vector<HeapPoint> heap;
+    std::string heap_unit;
     std::string output;  // what the program printed (its last 64 KB)
     std::string note;    // what the reader should know (no source lines found, ...)
 
@@ -276,6 +285,11 @@ private:
 // its System Call Trace's).
 bool is_recording(std::string_view path, std::string_view head);
 bool read_recording(const std::string& path, std::stop_token stop, Profile* out, std::string* why);
+
+// `perf stat -j`'s lines (a JSON object each: an event's count, its unit,
+// the share of the run it was counted for, and perf's metric of it) as a
+// table's TSV: Event, Count, Unit, Running %, Metric. Empty: none in it.
+std::string perf_stat_tsv(std::string_view text);
 
 // Which profiler a machine has, in a word ("perf", "xctrace"), by what
 // `uname -s` says there.
