@@ -4838,6 +4838,49 @@ come from the board's ELF, read off the main thread. On QEMU every bus
 fault is precise, a store's too (a real Cortex-M3's write buffer makes a
 store's imprecise).
 
+### Where the bytes are
+
+**Show where the bytes are** reads the board's firmware (the run
+configuration's `board.elf`, else its program) and the map the linker
+wrote beside it (`fw.map` or `fw.elf.map`, else the newest `.map` in its
+folder; GNU ld's and LLD's are both read), and shows them in a **Sizes**
+tab as a tree, with a **Treemap** tab beside it:
+
+```
+FLASH 4.0 KB of 512.0 KB (0.8%) · RAM 352 B of 128.0 KB (0.3%)
+from fw.map (GNU ld map)
+▾ FLASH  4.0 KB
+  ▾ .text  3.9 KB  97.7%
+    ▾ libg_nano.a(libc_a-nano-svfprintf.o)  1.1 KB  27.1%
+        pulled in by libg_nano.a(libc_a-snprintf.o) (_svfprintf_r)
+      ▸ .text  1.0 KB  94.7%
+    ▸ main.o  74 B  1.9%
+    .data (its load copy)  84 B  2.1%
+▾ RAM  352 B
+  ▸ .bss  268 B  76.1%
+  ▸ .data  84 B  23.9%
+▸ Discarded input sections  390 B
+```
+
+Each memory region holds its output sections, each section the objects
+and archive members in it (a member says which file and symbol pulled it
+in), each of those its input sections, and those their symbols. A
+section copied from flash to RAM at startup is in both: where it runs,
+and as its load copy where it is stored. With no map, the ELF's sections
+and symbols are shown.
+
+In the Sizes tab, **Enter** opens or shuts a node, and the treemap shows
+the children of the one opened, two levels deep; on a symbol or input
+section it opens the source the ELF says it is from. **Backspace** shows
+the treemap's parent, **s** sorts by name or by size, and **/** shows only
+the nodes whose names have what is typed, with those above them.
+
+Each showing keeps the map in the project's `.blit/sizes/<configuration>/`
+(the last ten that differ). **Compare the sizes with an earlier build…**
+lists them by when they were made; the one chosen is compared with this
+build, and each node says how much it grew or shrank (new or gone), the
+biggest movers first.
+
 ### Crash dumps decoded
 
 When a firmware crashes and its dump comes out in a task's or a run's

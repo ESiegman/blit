@@ -515,6 +515,8 @@ void App::commands_create() {
     own("Show memory as bytes or words\xE2\x80\xA6", {}, [this] { debug_memory_units(); });
     own("Save the memory shown\xE2\x80\xA6", {}, [this] { debug_memory_save(); });
     own("Show the disassembly at\xE2\x80\xA6", {}, [this] { debug_disasm_at(); });
+    own("Show where the bytes are", {}, [this] { size_open(); });
+    own("Compare the sizes with an earlier build\xE2\x80\xA6", {}, [this] { size_compare_pick(); });
     own("Run the tests", {}, [this] { test_run({}); });
     own("Run the failed tests again", {}, [this] { test_run_failed(); });
     own("Run the tests with coverage", {}, [this] { test_run({}, true); });

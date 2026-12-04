@@ -2098,6 +2098,10 @@ void App::handle_event(const SDL_Event& e) {
                 hdl_far_done();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kSizes)) {  // a firmware's sizes read, or their treemap painted
+                size_done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kSchematic)) {  // a netlist made, or a schematic painted
                 schematic_done();
                 break;
@@ -2324,6 +2328,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
         if (debug_fault_key(k)) return;    // the fault report's (appdebug.cpp)
         if (debug_periph_key(k)) return;   // the peripherals' (appdebug.cpp)
+        if (size_key(k)) return;           // the sizes' tree (appsize.cpp)
     }
     if (script_keys_ && script_key(k)) return;  // a mapping of a script's has it (applua.cpp)
     if (!find_open_ && !panel_has_keyboard() && pair_key(k)) return;  // Backspace or Enter between a pair
@@ -2776,6 +2781,7 @@ std::vector<std::string> App::busy_now() const {
     add(serial_ports_busy(), "serial ports");
     add(serial_lines_busy(), "serial lines");
     add(capture_busy(), "capture");
+    add(size_busy(), "sizes");
     add(debug_board_ending(), "board debugger");
     add(vim_shell_busy(), "shell");
     add(minimap_due_ns_ != 0, "minimap");  // (its tiles made again once typing or the colours pause)

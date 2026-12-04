@@ -548,6 +548,19 @@ private:
     std::shared_ptr<ImageView> picture_compare_view(const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b);  // (ImageTabs::open_compare)  // a picture tab's view of a picture made in memory
     struct SchUi;
     std::shared_ptr<SchUi> schui_;
+    // "Show where the bytes are" (appsize.cpp): a firmware's sizes as a tree and a treemap.
+    struct SizeUi;
+    std::shared_ptr<SizeUi> sizeui_;
+    void size_open(const std::string& before = {});
+    void size_read(const std::string& elf, const std::string& map, const std::string& before, const std::string& keep_in);
+    void size_compare_pick();
+    void size_done();
+    bool size_busy() const;
+    void size_fill(i64 at);
+    void size_paint();
+    bool size_key(const SDL_KeyboardEvent& k);
+    std::string size_dump();
+    std::string size_treemap_dump();
     bool toast_mouse_down(const SDL_MouseButtonEvent& b);           // a message's action
     bool grammar_missing();  // that language has none installed: its colours are missing
     void open_config();

@@ -56,7 +56,8 @@ enum class Wake : Sint32 {
     kHdl = 92,          // another machine's Verilog design (its file list and sources) has been read
     kJobs = 96,         // a batch job has been submitted, or the queue looked at (appslurm.cpp)
     kBench = 99,        // a benchmark's timer
-    kShell = 131,       // a command run from Vim's command line (:!, the ! operator) has ended
+    kShell = 131,
+    kSizes = 132,       // a firmware's sizes have been read, or their treemap painted (appsize.cpp)       // a command run from Vim's command line (:!, the ! operator) has ended
 };
 
 // The main loop woken for w (from any thread).

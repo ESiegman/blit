@@ -1694,6 +1694,10 @@ void App::run_script(const char* script) {
             const size_t n = static_cast<size_t>(std::atoll(arg.c_str()));
             std::string d;
             if (!settle_until([&] { return plots_dump(&d) && std::atoll(d.c_str()) >= static_cast<long long>(n); }, 20'000)) std::fprintf(stderr, "plotswait: %s\n", d.c_str());
+        } else if (verb == "sizedump") {  // the Sizes tab's lines, joined by | (appsize.cpp)
+            std::fprintf(stderr, "%s\n", size_dump().c_str());
+        } else if (verb == "treemapdump") {  // what the treemap shows: its node, and its boxes' names and sizes
+            std::fprintf(stderr, "%s\n", size_treemap_dump().c_str());
         } else if (verb == "periphdump") {  // the Peripherals tab's lines, joined by |
             std::fprintf(stderr, "%s\n", debug_periph_dump().c_str());
         } else if (verb == "plotsdump") {  // the Plots tab's figures, the one shown marked
