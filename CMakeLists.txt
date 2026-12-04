@@ -440,6 +440,9 @@ target_sources(blit PRIVATE src/appwave.cpp src/wavetabs.cpp src/waveview.cpp sr
 # Simulation runs: which simulator a task runs, and the dump a run wrote,
 # opened in the wave tab as it ends.
 target_sources(blit PRIVATE src/simrun.cpp src/appsim.cpp)
+# The workbench (milestone 24): data files read natively or through engines
+# (NumPy, Parquet, spreadsheets, HDF5) into the table view.
+target_sources(blit PRIVATE src/datafile.cpp src/appsql.cpp src/appjson.cpp src/applog.cpp src/appcontainers.cpp src/appworkbench.cpp src/appmachine.cpp src/apphexdiff.cpp src/hexdiff.cpp src/appdocsets.cpp)
 set_source_files_properties(src/wavetile.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto")
 # The diagrams' pictures (raster.cpp, diagram.cpp and the kinds' files) are the
 # same pixels on every system: no multiply and add fused into one, which
@@ -619,6 +622,8 @@ if(BLIT_DEV)
     set_tests_properties(profile term notebook PROPERTIES RUN_SERIAL TRUE)
     blit_drive_test(keys)
     blit_drive_test(table)
+    blit_drive_test(data)
+    blit_drive_test(workbench)
     blit_drive_test(compute)
   blit_drive_test(gpurecord)
   blit_drive_test(install)

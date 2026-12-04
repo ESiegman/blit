@@ -1,0 +1,266 @@
+"""Data files in the table view (datafile.cpp): NumPy's .npy read by blit
+itself (one dimension a column, two its rows and columns, more a slice of
+the leading axes at a time, stepped through with ] and [; text and
+complex values; a picture's shape still opening in the inspector), an
+.npz's arrays listed and each opened with Enter; and the files read
+through an engine where they are: Parquet through duckdb (a stand-in here,
+on the PATH) or Python's pyarrow, polars or pandas; a workbook's sheets
+through openpyxl; an HDF5 file's datasets through h5py (each where that
+Python module is installed, else skipped).
+"""
+
+import io
+import re
+import os
+import shutil
+import struct
+import subprocess
+import zipfile
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+
+
+def npy(descr, shape, data, fortran=False):
+    """An .npy's bytes, as numpy.save writes them (version 1)."""
+    s = "(" + ", ".join(str(n) for n in shape) + ("," if len(shape) == 1 else "") + ")"
+    h = "{'descr': '%s', 'fortran_order': %s, 'shape': %s, }" % (descr, "True" if fortran else "False", s)
+    h += " " * (63 - (10 + len(h)) % 64) + "\n"
+    return b"\x93NUMPY\x01\x00" + struct.pack("<H", len(h)) + h.encode() + data
+
+
+def run(t, script, path, size="1400x700", said=False, **kw):
+    """What the script printed, joined by " ;; " (blit's own messages too where `said`)."""
+    return " ;; ".join(l for l in t.once(script, path, size=size, **kw) if not l.startswith("[") and (said or not l.startswith("blit: ")))
+
+
+def has_module(name):
+    py = shutil.which("python3")
+    return py and subprocess.run([py, "-c", "import " + name], capture_output=True).returncode == 0
+
+
+def test_npy_one_dimension(t):
+    t.init(INIT)
+    p = t.write("v.npy", npy("<f8", (3,), struct.pack("<3d", 1.5, 2, -3)))
+    t.check("one dimension: a column of values", run(t, "tablewait;frame;tabledump", p), "v.npy 3 rows 1 cols npy <f8 (3,) | cursor 1,1 | cols value. | rows 1:1.5 2:2 3:-3")
+    b = t.write("b.npy", npy(">i2", (2,), struct.pack(">2h", -2, 300)))
+    t.check("big-endian whole numbers", run(t, "tablewait;frame;tabledump", b).split(" | rows ")[1], "1:-2 2:300")
+
+
+def test_npy_slices(t):
+    t.init(INIT)
+    p = t.write("c.npy", npy("<i4", (2, 2, 5), struct.pack("<20i", *range(20))))
+    got = run(t, "tablewait;frame;tabledump;key:];tablewait;frame;tabledump;key:];tablewait;frame;tabledump;key:[;tablewait;frame;tabledump", p)
+    t.check("three dimensions: a slice at a time, ] and [ (the last slice said so)", got,
+            "c.npy 2 rows 5 cols npy <i4 (2, 2, 5) [0, :, :] | cursor 1,1 | cols 0# 1# 2# 3# 4# | rows 1:0,1,2,3,4 2:5,6,7,8,9"
+            " ;; c.npy 2 rows 5 cols npy <i4 (2, 2, 5) [1, :, :] | cursor 1,1 | cols 0# 1# 2# 3# 4# | rows 1:10,11,12,13,14 2:15,16,17,18,19"
+            " ;; c.npy 2 rows 5 cols npy <i4 (2, 2, 5) [1, :, :] | cursor 1,1 | cols 0# 1# 2# 3# 4# | rows 1:10,11,12,13,14 2:15,16,17,18,19 | The last slice"
+            " ;; c.npy 2 rows 5 cols npy <i4 (2, 2, 5) [0, :, :] | cursor 1,1 | cols 0# 1# 2# 3# 4# | rows 1:0,1,2,3,4 2:5,6,7,8,9")
+    f = t.write("f.npy", npy("<i4", (2, 3), struct.pack("<6i", 0, 3, 1, 4, 2, 5), fortran=True))
+    got = run(t, "frame;imagewait;frame;imagedump", f)
+    t.check("two dimensions of numbers: still a picture's, in the inspector", got.split(" ")[0:3], ["f.npy:", "inspect", "ready"])
+
+
+def test_npy_text_and_complex(t):
+    t.init(INIT)
+    u = "".join(s.ljust(3, "\0") for s in ["ab", "c", "ddd", "é"]).encode("utf-32-le")
+    p = t.write("s.npy", npy("<U3", (2, 2), u))
+    t.check("text (UCS-4) in two dimensions: a table", run(t, "tablewait;frame;tabledump", p), "s.npy 2 rows 2 cols npy <U3 (2, 2) | cursor 1,1 | cols 0T 1T | rows 1:ab,c 2:ddd,é")
+    c = t.write("z.npy", npy("<c8", (2,), struct.pack("<4f", 1, 2, 0.5, -1)))
+    t.check("complex values", run(t, "tablewait;frame;tabledump", c).split(" | rows ")[1], "1:1+2j 2:0.5-1j")
+    o = t.write("o.npy", npy("|O", (2,), b""))
+    t.check("Python objects: not read, and why", run(t, "tablewait;frame;tabledump", o), "o.npy: an array of |O (Python objects, dates or another type that is not read)")
+
+
+def test_npz(t):
+    t.init(INIT)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("a.npy", npy("<f8", (3,), struct.pack("<3d", 1, 2, 3)))
+        z.writestr("b.npy", npy("<i4", (2, 2), struct.pack("<4i", 1, 2, 3, 4)))
+    p = t.write("z.npz", buf.getvalue())
+    got = run(t, "tablewait;frame;tabledump;key:j;key:Return;tablewait;frame;tabledump;tabledump:opened;key:BackSpace;frame;tabledump", p)
+    t.check("an .npz: its arrays listed, Enter one, Backspace back to the list", got,
+            "z.npz 2 rows 3 cols npz | cursor 1,1 | cols arrayT typeT shapeT | rows 1:a,<f8,(3,) 2:b,<i4,(2, 2)"
+            " ;; z.npz 2 rows 2 cols npy <i4 (2, 2) | cursor 1,1 | cols 0# 1# | rows 1:1,2 2:3,4 ;; opened: member b"
+            " ;; z.npz 2 rows 3 cols npz | cursor 2,1 | cols arrayT typeT shapeT | rows 1:a,<f8,(3,) 2:b,<i4,(2, 2)")
+
+
+def test_parquet_through_duckdb(t):
+    t.init(INIT)
+    log = t.path("duckdb.log")
+    t.write("bin/duckdb", "#!/bin/sh\nprintf '%%s\\n' \"$*\" >>%s\nprintf 'blit_total\\n7\\nx,name\\n1,ada\\n2,bob\\n'\n" % log, mode=0o755)
+    p = t.write("d.parquet", b"PAR1 not really PAR1")
+    env = dict(t.env)
+    env["PATH"] = t.path("bin") + os.pathsep + os.environ.get("PATH", "")
+    got = run(t, "tablewait;frame;tabledump", p, env=env)
+    t.check("Parquet through duckdb: its rows, and how many in all", got, "d.parquet 2 rows 2 cols ',' | cursor 1,1 | cols x# nameT | rows 1:1,ada 2:2,bob | The first 2 of 7 rows")
+    with open(log) as f:
+        asked = f.read().strip()
+    t.check("what duckdb was asked", asked, "-csv -c SELECT count(*) AS blit_total FROM read_parquet('%s'); SELECT * FROM read_parquet('%s') LIMIT 1000000" % (p, p))
+
+
+def test_parquet_through_python(t):
+    t.init(INIT)
+    if not has_module("pyarrow"):
+        t.skip("pyarrow not installed on " + t.machine)
+    p = t.path("d.parquet")
+    subprocess.run([shutil.which("python3"), "-c", "import pyarrow as pa, pyarrow.parquet as pq, sys; pq.write_table(pa.table({'x': [1, 2], 'n': ['a', 'b']}), sys.argv[1])", p], check=True)
+    env = dict(t.env)
+    env["PATH"] = os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep) if not os.path.exists(os.path.join(d, "duckdb")))
+    t.check("Parquet through pyarrow where there is no duckdb", run(t, "tablewait;frame;tabledump", p, env=env), "d.parquet 2 rows 2 cols ',' | cursor 1,1 | cols x# nT | rows 1:1,a 2:2,b")
+
+
+def test_workbook(t):
+    t.init(INIT)
+    if not has_module("openpyxl"):
+        t.skip("openpyxl not installed on " + t.machine)
+    p = t.path("w.xlsx")
+    subprocess.run([shutil.which("python3"), "-c",
+                    "import openpyxl, sys\nwb = openpyxl.Workbook(); ws = wb.active; ws.title = 'one'\nfor r in [('k', 'v'), (1, 'a'), (2, 'b')]: ws.append(r)\n"
+                    "ws2 = wb.create_sheet('two'); ws2.append(('z',))\nwb.save(sys.argv[1])", p], check=True)
+    got = run(t, "tablewait;frame;tabledump;key:Return;tablewait;frame;tabledump", p)
+    t.check("a workbook: its sheets, Enter one", got,
+            "w.xlsx 2 rows 3 cols ',' | cursor 1,1 | cols sheetT rows# columns# | rows 1:one,3,2 2:two,1,1 ;; w.xlsx 2 rows 2 cols ',' | cursor 1,1 | cols k# vT | rows 1:1,a 2:2,b")
+
+
+def test_hdf5(t):
+    t.init(INIT)
+    if not has_module("h5py"):
+        t.skip("h5py not installed on " + t.machine)
+    p = t.path("f.h5")
+    subprocess.run([shutil.which("python3"), "-c",
+                    "import h5py, numpy as np, sys\nf = h5py.File(sys.argv[1], 'w'); f.attrs['run'] = 7\ng = f.create_group('g')\n"
+                    "d = g.create_dataset('m', data=np.arange(12, dtype='i4').reshape(2, 2, 3)); d.attrs['unit'] = 'mV'\n"
+                    "f.create_dataset('v', data=np.array([0.5, 1.5]))\nf.close()", p], check=True)
+    got = run(t, "tablewait;frame;tabledump;key:j;key:Return;tablewait;frame;tabledump;key:j;key:Return;tablewait;frame;tabledump;key:];tablewait;frame;tabledump", p)
+    t.check("HDF5: groups and datasets with their attributes; a group says so; a dataset's slices", got,
+            "f.h5 4 rows 5 cols ',' | cursor 1,1 | cols nameT kindT shapeT typeT attributesT | rows 1:/,group,,,run=7 2:/g,group,,, 3:/g/m,dataset,(2, 2, 3),int32,unit=mV 4:/v,dataset,(2,),float64,"
+            " ;; f.h5 4 rows 5 cols ',' | cursor 2,1 | cols nameT kindT shapeT typeT attributesT | rows 1:/,group,,,run=7 2:/g,group,,, 3:/g/m,dataset,(2, 2, 3),int32,unit=mV 4:/v,dataset,(2,),float64, | /g is a group: its datasets are listed under it"
+            " ;; f.h5 2 rows 3 cols ',' | cursor 1,1 | cols 0# 1# 2# | rows 1:0,1,2 2:3,4,5"
+            " ;; f.h5 2 rows 3 cols ',' | cursor 1,1 | cols 0# 1# 2# | rows 1:6,7,8 2:9,10,11")
+
+
+def make_db(path):
+    import sqlite3
+    db = sqlite3.connect(path)
+    for q in ("CREATE TABLE people (name TEXT, score REAL, city TEXT)",
+              "INSERT INTO people VALUES ('ada', 3.5, 'Paris'), ('bob', 12, 'Rome'), ('cy', NULL, 'Oslo'), ('dee', 7, 'Rome')",
+              "CREATE VIEW romans AS SELECT name, score FROM people WHERE city = 'Rome'"):
+        db.execute(q)
+    db.commit()
+    db.close()
+    return path
+
+
+ENTER = "key:cmd+Return" if __import__("sys").platform == "darwin" else "key:ctrl+Return"
+
+
+def test_query_buffer(t):
+    t.init(INIT)
+    p = make_db(t.path("people.db"))
+    got = run(t, "tablewait;key:shift+Q;frame;dump;docdump:0;%s;tablewait;frame;tabledump;dump" % ENTER, p)
+    t.check("Q: the database's query buffer beside it, its first statement run into the table tab (the keyboard staying in the buffer)",
+            [re.sub(r"people\.db-[0-9]+\.sql", "people.db-N.sql", l) for l in got.split(" ;; ") if l],
+            ["H([people.db*] | >[people.db-N.sql*])0.50", "> |SELECT name, type FROM sqlite_schema ORDER BY name;",
+             "people.db 2 rows 2 cols SELECT name, type FROM sqlite_schema ORDER BY name | cursor 1,1 | cols nameT typeT | rows 1:people,table 2:romans,view",
+             "H([people.db*] | >[people.db-N.sql*])0.50"])
+
+
+def test_query_buffer_statements(t):
+    t.init(INIT)
+    p = make_db(t.path("people.db"))
+    q = t.write("q.sql", "-- blit: query %s\nselect 1 as a; -- one; two\nselect 'x;y' as b, /* ; */ 2 as c;\n\nselect city, count(*) n from people group by city order by n desc, city;\n" % p)
+    got = run(t, "key:Down;key:End;%s;tablewait;frame;tabledump;dump;key:Down;key:Down;key:Home;%s;tablewait;frame;tabledump;key:Down;%s;tablewait;frame;tabledump" % (ENTER, ENTER, ENTER), q)
+    t.check("a file whose first line names a database: the statement at the cursor (; in quotes and comments not ending one, the comments taken out; a blank line: the one before), its tab made under it",
+            got.split(" ;; "),
+            ["people.db 1 rows 1 cols select 1 as a | cursor 1,1 | cols a# | rows 1:1",
+             "V(>[q.sql*] / [people.db*])0.50",
+             "people.db 1 rows 2 cols select 'x;y' as b,   2 as c | cursor 1,1 | cols bT c# | rows 1:x;y,2",
+             "people.db 3 rows 2 cols select city, count(*) n from people group by city order by n desc, city | cursor 1,1 | cols cityT n# | rows 1:Rome,2 2:Oslo,1 3:Paris,1"])
+    w = t.write("w.sql", "-- blit: query %s\ndelete from people;\n" % p)
+    got = run(t, "key:Down;%s;tablewait;frame;tabledump" % ENTER, w)
+    t.check("nothing written", got.split(" | ")[-1], "only what reads")
+
+
+JSON = '{"name": "blit", "modules": {"top": {"cells": [1, 2, {"a": true}]}, "x y": null}, "list": [{"id": 1, "n": "a"}, {"id": 2, "n": "b", "extra": 3.5}]}\n'
+
+
+def tree(got):
+    return [re.sub(r" \((jq|blit)\)", " (ENGINE)", l) for l in got.split(" ;; ")]
+
+
+def test_json_tree(t):
+    t.init(INIT)
+    p = t.write("j.json", JSON)
+    got = run(t, "command:Show as a tree;settle;resultsdump;key:Down;key:Down;key:Return;resultsdump;key:Down;key:z;key:o;key:Down;key:y;key:p;jsondump;resultsdump", p)
+    t.check("a JSON file as a tree: its first level, Enter opens, zo, the line's path (yp)", tree(got),
+            ['JSON: j.json: >▾ j.json: {…} 3 keys|    name: "blit"|  ▸ modules: {…} 2 keys|  ▸ list: […] 2 items',
+             'JSON: j.json: ▾ j.json: {…} 3 keys|    name: "blit"|>  ▾ modules: {…} 2 keys|    ▸ top: {…} 1 key|      x y: null|  ▸ list: […] 2 items',
+             'copied: $.modules.top.cells | at: $.modules.top.cells',
+             'JSON: j.json: ▾ j.json: {…} 3 keys|    name: "blit"|  ▾ modules: {…} 2 keys|    ▾ top: {…} 1 key|>      ▸ cells: […] 3 items|      x y: null|  ▸ list: […] 2 items'])
+    got = run(t, "command:Show as a tree;settle;key:z;key:shift+R;resultsdump;key:z;key:shift+M;resultsdump", p)
+    t.check("zR opens all, zM closes all", tree(got),
+            ['JSON: j.json: >▾ j.json: {…} 3 keys|    name: "blit"|  ▾ modules: {…} 2 keys|    ▾ top: {…} 1 key|      ▾ cells: […] 3 items|          [0]: 1|          [1]: 2|'
+             '        ▾ [2]: {…} 1 key|            a: true|      x y: null|  ▾ list: […] 2 items|    ▾ [0]: {…} 2 keys|        id: 1|        n: "a"|    ▾ [1]: {…} 3 keys|        id: 2|        n: "b"|        extra: 3.5',
+             'JSON: j.json: >▾ j.json: {…} 3 keys|    name: "blit"|  ▸ modules: {…} 2 keys|  ▸ list: […] 2 items'])
+
+
+def test_json_filter_and_table(t):
+    t.init(INIT)
+    p = t.write("j.json", JSON)
+    got = run(t, "command:Show as a tree;settle;key:f;text:.list[].n;key:Return;settle;resultsdump;key:shift+F;resultsdump;key:f;text:.modules[\"x y\"];key:Return;settle;resultsdump", p)
+    t.check("f: a filter (jq where it is installed, else blit's paths); F the whole file again", tree(got),
+            ['JSON: j.json: >▾ .list[].n  · 2 results (ENGINE): […] 2 items|    [0]: "a"|    [1]: "b"',
+             'JSON: j.json: >▾ j.json: {…} 3 keys|    name: "blit"|  ▸ modules: {…} 2 keys|  ▸ list: […] 2 items',
+             'JSON: j.json: >  .modules["x y"]  · 1 result (ENGINE): null'])
+    got = run(t, "command:Show as a tree;settle;key:Down;key:Down;key:Down;key:t;tablewait;frame;tabledump", p)
+    t.check("t: an array of objects as a table, their keys its columns", got, "j.json $.list 2 rows 3 cols json | cursor 1,1 | cols id# nT extra. | rows 1:1,a, 2:2,b,3.5")
+    bad = t.write("bad.json", '{"a": [1, 2\n')
+    got = run(t, "command:Show as a tree;settle;messagewait:not JSON", bad, said=True)
+    t.check("a file that is not JSON: said", "bad.json is not JSON" in got, True)
+
+
+LINUX_LOG = [
+    '{"__REALTIME_TIMESTAMP":"1764800000000000","PRIORITY":"6","SYSLOG_IDENTIFIER":"sshd","_PID":"42","MESSAGE":"Accepted key"}',
+    '{"__REALTIME_TIMESTAMP":"1764800001000000","PRIORITY":"5","SYSLOG_IDENTIFIER":"kernel","MESSAGE":"disk nearly full"}',
+    '{"__REALTIME_TIMESTAMP":"1764800002000000","PRIORITY":"3","_COMM":"app","_PID":"7","MESSAGE":[104,105]}',
+]
+MAC_LOG = [
+    "Filtering the log data using \"type != 1024\"",
+    '{"timestamp":"2026-12-03 12:34:56.789012-0800","messageType":"Info","processImagePath":"/usr/sbin/sshd","processID":42,"eventMessage":"Accepted key"}',
+    '{"timestamp":"2026-12-03 12:34:57.000000-0800","messageType":"Default","processImagePath":"/kernel","processID":0,"eventMessage":"disk nearly full"}',
+    '{"timestamp":"2026-12-03 12:34:58.000000-0800","messageType":"Error","processImagePath":"/Applications/app","processID":7,"eventMessage":"hi"}',
+]
+
+
+def test_system_log(t):
+    t.init(INIT)
+    mac = __import__("sys").platform == "darwin"
+    name, lines = ("log", MAC_LOG) if mac else ("journalctl", LINUX_LOG)
+    args = t.path("args")
+    t.write("bin/" + name, "#!/bin/sh\nprintf '%%s\\n' \"$*\" >%s\ncat <<'EOF'\n%s\nEOF\nexec sleep 60\n" % (args, "\n".join(lines)), mode=0o755)
+    env = dict(t.env)
+    env["PATH"] = t.path("bin") + os.pathsep + os.environ.get("PATH", "")
+    got = run(t, "command:Show the system log;logwait:3;logdump;key:v;key:v;logdump;key:v;key:v;key:f;text:disk;key:Return;logdump;key:shift+F;key:Up;key:Up;key:Return;docdump:0", t.write("x.txt", "x\n"), env=env)
+    parts = got.split(" ;; ")
+    t.check("the system log followed: each entry's level, process and message; v the levels shown; f only those with some text",
+            parts[:3],
+            ["3 kept | info sshd[42] Accepted key | notice kernel disk nearly full | error app[7] hi",
+             "3 kept | error app[7] hi",
+             "3 kept | notice kernel disk nearly full"])
+    t.check("Enter: an entry whole, in a tab to read", [re.sub(r"[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\.[0-9]{3}", "TIME", l) for l in parts[3:]],
+            ["sshd TIME", "> |TIME  info  sshd[42]"])
+    with open(args) as f:
+        asked = f.read().strip()
+    t.check("what was run", asked, "stream --style ndjson --level info" if mac else "-f -o json -n 200")
+
+
+def test_system_log_none(t):
+    t.init(INIT)
+    if __import__("sys").platform == "darwin":
+        t.skip("macOS always has log")
+    env = dict(t.env)
+    env["PATH"] = t.path("empty")
+    os.makedirs(env["PATH"], exist_ok=True)
+    got = run(t, "command:Show the system log;logwait:1;logdump", t.write("x.txt", "x\n"), env=env)
+    t.check("no journalctl (nor log): said, in the tab", got, "0 kept | ended: neither journalctl nor log is on this machine")

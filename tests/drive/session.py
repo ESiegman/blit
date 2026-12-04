@@ -317,15 +317,15 @@ def test_unsaved_snapshots(t):
         b.proc.kill()
         b.proc.wait(timeout=30)
 
-    killed("frame;key:cmd+1;frame;open:{W}/notes.txt;key:End;text: and more;key:cmd+n;text:a new one;frame;wait:600;frame".format(W=W))
+    killed("frame;key:cmd+1;frame;open:{W}/notes.txt;key:End;text: and more;key:cmd+n;text:a new one;frame;snapwait;frame".format(W=W))
     snaps = sorted(os.listdir(session_of(t, W) + ".unsaved"))
     t.check("two snapshots kept, named in the session", [len(snaps)] + [l.split("\t")[5].replace(t.dir, "~") for l in open(session_of(t, W)).read().split("\n") if l.startswith("snap\t")],
             [2, "~/work/notes.txt", ""])
-    got = run(t, "frame;dump;key:cmd+1;frame;statusdump;lsptext;key:cmd+2;frame;statusdump;lsptext;key:cmd+1;key:cmd+z;frame;statusdump;lsptext", W)
+    got = run(t, "frame;dump;key:cmd+1;frame;statusdump;lsptext;key:cmd+2;frame;statusdump;lsptext;key:cmd+1;key:cmd+z;frame;statusdump;lsptext;key:cmd+shift+z;snapwait", W)
     t.check("brought back: the file's changes in its tab, not saved; the new file's in a new tab; one undo, the text on disk", got,
             ">[notes.txt untitled*] ;; notes.txt ● | Ln 1, Col 15 Tabs LF Plain text ;; notes and more / second line / third /  ;; "
             "untitled ● | Ln 1, Col 10 Tabs LF Plain text ;; a new one ;; notes.txt | Ln 1, Col 6 Tabs LF Plain text ;; notes / second line / third / ")
-    t.check("(still kept: that run was ended by its script, not by quitting)", len(os.listdir(session_of(t, W) + ".unsaved")), 2)
+    t.check("(still kept, the undo put back: that run was ended by its script, not by quitting)", len(os.listdir(session_of(t, W) + ".unsaved")), 2)
     # Changed on disk since: its own text, and the changes in a new tab.
     t.write("work/notes.txt", "notes changed elsewhere\n")
     got = run(t, "frame;dump;key:cmd+1;frame;lsptext;key:cmd+2;frame;lsptext;key:cmd+3;frame;lsptext", W)
@@ -333,7 +333,7 @@ def test_unsaved_snapshots(t):
             "blit: notes.txt changed on disk after blit kept its unsaved changes: they are in a new tab ;; >[notes.txt untitled untitled*] ;; "
             "notes changed elsewhere /  ;; notes and more / second line / third /  ;; a new one")
     # Saved, and closed without saving: their snapshots go.
-    killed("frame;key:cmd+1;frame;key:End;text:!;key:cmd+s;wait:400;command:Close the tab;command:Close the tab;command:Close the tab;wait:400;frame")
+    killed("frame;key:cmd+1;frame;key:{top};key:End;text:!;key:cmd+s;snapwait;command:Close the tab;command:Close the tab;command:Close the tab;snapwait;frame".format(top="cmd+Up" if t.mac else "ctrl+Home"))
     t.check("saved, and closed unsaved: none kept, none named", [os.path.exists(session_of(t, W) + ".unsaved"), "snap\t" in open(session_of(t, W)).read()], [False, False])
     t.check("(what was saved)", open(t.path("work/notes.txt")).read(), "notes changed elsewhere!\n")
     # Quitting, the changes not saved ("Don't Save"): none kept.

@@ -345,6 +345,11 @@ void App::sync_git() {
                     dirty_ = true;
                     break;
                 }
+                if (hex_waits_.contains(r.doc)) {  // a binary file's version, for its hex diff (git_binary_view)
+                    git_binary_text(r.doc, r.ok, std::move(r.text));
+                    dirty_ = true;
+                    break;
+                }
                 if (!d) break;
                 if (d->rebase) {  // the commits to rebase: hash, whole hash, subject, body, each record ending in \x1e
                     RebaseView& rv = *d->rebase;
@@ -607,6 +612,7 @@ void App::git_open_text(std::vector<std::string> args, const std::string& title)
 void App::git_open_view(std::vector<std::string> args, const std::string& title, u8 kind, const std::string& path, u32 goto_line) {
     GitUi& g = *gitui_;
     if (git_picture_view(args, title, kind, path)) return;
+    if (git_binary_view(args, title, kind, path, g.m().status.root)) return;  // (a binary file's: a hex diff, apphexdiff.cpp)
     for (const std::unique_ptr<Pane>& p : panes_)
         for (size_t i = 0; i < p->docs.size(); ++i) {
             Doc& d = *p->docs[i];

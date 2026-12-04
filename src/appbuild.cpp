@@ -86,6 +86,7 @@ struct App::BuildUi final : Builds::Host {
     }
     void firmware_ended(u64 doc) override { app.firmware_ended(doc); }
     void sim_ended(u64 doc, const std::string& dir, const std::string& cmd, i64 started_at) override { app.sim_ended(doc, dir, cmd, started_at); }
+    void bench_ended(u64 doc, const std::string& dir, const std::string& cmd, const std::string& name, i64 started_at) override { app.bench_task_ended(doc, dir, cmd, name, started_at); }
     void test_ended(u64 doc) override { app.test_ended(doc); }
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) override { app.test_output(task, key, results); }
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }

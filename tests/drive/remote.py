@@ -382,7 +382,7 @@ def test_the_host_table_and_the_projects_environment(t):
         said = [l for l in got.split(" ;; ") if "fake-ssh.sh" not in l and "up:" not in l]
         check(t, "a program there: under the host's wrap, with its env; the log says so", " ;; ".join(said),
               "blit: from-the-table yes ;;  ;; box ;;   the agent kept in scratch/agent ;;   programs started under env BLIT_WRAPPED=yes with 1 variable ;;   connecting to box ;;   copying blit's agent to box")
-        t.check("(the agent kept in the host's agent_dir)", [n.startswith("blit-agent-") for n in os.listdir(agents)], [True])
+        t.check("(the agent kept in the host's agent_dir, beside blit's other files there: the Plots tab's)", len([n for n in os.listdir(agents) if n.startswith("blit-agent-")]), 1)
         got = run(there, "remotewait;frame;buildrun;buildwait;builddump", r + "/envrun", init=init)
         check(t, "what a terminal there runs: the project's variables there too", "%s | %s" % (got, read(T + "/env.txt").rstrip("\n")), "Run: >show (last: 0) | proj from-the-table yes")
     finally:
