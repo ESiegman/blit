@@ -3204,6 +3204,47 @@ Each recording opens in a tab of its own:
     stackcollapse, py-spy and `heaptrack_print -F` write them; a frame
     written `name (file.py:12)` keeps its file and line.
   - perf script's text, and blit's own kept profiles.
+  - a recording as the profiler left it: `perf.data` (read with `perf
+    script`) or an Instruments `.trace` folder (chosen whole; its Time
+    Profiler, Virtual Memory or System Call table exported with `xctrace
+    export`, and the frames xctrace left unnamed named with `atos`).
+  - Valgrind's: massif's `massif.out.*` (where the heap's peak came from,
+    with the heap over time as a memory lane under the timeline) and
+    callgrind's `callgrind.out.*` (its call graph as stacks, weighed in
+    instructions).
+  - heaptrack's `heaptrack.*.gz` or `.zst`, through `heaptrack_print`: the
+    peak heap by where it was allocated.
+  - Tracy's: a `.tracy` capture (exported with `tracy-csvexport`) or that
+    CSV, each zone on its thread's lane.
+
+**Attaching.** "Attach the profiler to a running program…" lists your
+processes and records the one chosen (`perf record -p`, `xctrace record
+--attach`) until **Stop**; the profile opens as a recording does.
+
+**Counting events.** "Count the Profile tab's program's events (perf
+stat)" (Linux) runs the program under `perf stat` and opens its counters
+(cycles, instructions, branch and cache misses, each with its rate) as a
+table.
+
+**What each instruction cost.** perf records where in its function each
+sample was (`symoff`), and xctrace where in its image; **I** in a
+profile's tab (or "Show the profiled function's instructions with their
+costs") disassembles the function chosen in its list from its program
+(`nm` finds it, `objdump -d -l` disassembles it, with its source lines)
+and opens it with each instruction's share of the function's own time
+before it. A program built since the recording disassembles as it is now,
+so record again after building.
+
+**A build's times.** "Read the build's times…" reads a build folder: every
+Clang `-ftime-trace` JSON in it as one profile, each file compiled on a
+lane of its own and what its compile spent its time on (parsing which
+header, instantiating which template, which optimisation pass) as the
+flame graph; and ninja's `.ninja_log` as another, its steps (compiles,
+archives, links) on lanes as they ran at once.
+
+**Tracy.** "Capture with Tracy…" asks how many seconds, runs
+`tracy-capture` against a program built with Tracy on this machine, and
+opens the capture.
 
 Each profile is **kept** beside the project, in `.blit/profiles` in the
 folder being worked in (or the program's folder when none is), as
@@ -3651,6 +3692,40 @@ and F5 again (or Shift+F5) calls it off. Stopping never waits for the
 debugger to end. Build what is debugged with `-g` (and `-O0` to step
 through it as written).
 
+**The project's own debugger commands.** A `.lldbinit` in the project's
+folder is read by lldb-dap as it starts (its `initCommands`), and a
+`.gdbinit` there by gdb before the program runs: breakpoints, settings and
+pretty printers of the project's own.
+
+**Watches opened.** A watch with members (a struct, a class, an array)
+opens as a variable does: Right or Enter shows its members under it, Left
+shuts it, and it stays open at the next stop.
+
+**Memory as values.** "Show the memory as…" shows the memory tab as values
+of a type (`i8` to `u64`, `f32`, `f64`, little-endian), from the address
+asked for, or as bytes again. "Show memory as a table…" and "Show memory
+as a picture…" read what an expression points at, whole, as a shape:
+`f32 8x8` (columns by rows) opens as a table, `u8 640x480x3` (width by
+height by channels) as a NumPy array in the picture inspector. Both are
+files in blit's cache (`memory/`).
+
+**rr** (Linux). "Record the program with rr" records a run of the program
+F5 debugs in a terminal tab (its input and output are the terminal's),
+into blit's cache; "Replay an rr recording…" replays one in gdb, the same
+run every time, as often as you like. Breakpoints, stepping and continuing
+work as they do in a live program, and so does going backwards: **Step
+back**, **Step back into**, **Step back out of the function** and
+**Continue backwards** (gdb's `reverse-next`, `reverse-step`,
+`reverse-finish` and `reverse-continue`). rr needs gdb 14 or later, and
+`perf_event_paranoid` at 1 or less to record.
+
+**Crashes.** "Open a crash…" lists macOS's crash reports
+(`~/Library/Logs/DiagnosticReports/*.ips`) and opens the one chosen in the
+Problems tab: the crash at the program's own frame, why it crashed (the
+exception and signal), and the crashed thread's frames under it. On Linux
+it lists systemd's cores (`coredumpctl`), and debugs the one chosen as a
+core file.
+
 A run configuration with a [board](#the-board-probe-and-port) is
 debugged on the board, through its preset: F5 builds it, flashes it,
 resets it and runs to `main`, and *Attach to the running board* looks at
@@ -3671,6 +3746,10 @@ folder has not been configured yet (a fresh clone) configures it first
 be outside the project (an absolute `binaryDir`), and its configure
 preset may be the other presets file's; one whose `binaryDir` has a macro
 blit cannot know (`$env{}`, `$penv{}`) is built alone.
+A make project also has a `compile_commands.json` task, for clangd:
+`compiledb -n make` (make's dry run: nothing is built) where compiledb is
+installed, else Bear watching a build of everything (`bear -- make -B`);
+with neither, it says so.
 
 Each task is a command run by the shell. Enter runs the one chosen; Space
 makes it the one the **Run button** at the window's top right runs
@@ -3985,6 +4064,27 @@ brought into view. (Instructions of an inlined function from a header are
 of the header's lines, so none of the file's.) The command again, from
 the assembly, goes back to the file.
 
+C++'s names are demangled as the source writes them ("Show the
+assembly's names mangled or demangled" switches). "Change the compiler's
+options for the assembly…" adds options of your own after the file's
+(`-O3 -march=native`), kept for the file until changed. "Show the file
+preprocessed beside it" opens what the preprocessor makes of it (`-E`, the
+same command), linked to the file line by line as the assembly is, by its
+line markers, which are taken out.
+
+"Run the static analyzer on the file" and "…on the project" (every file
+the `compile_commands.json` has) run Clang's (`--analyze`) where the
+compiler is Clang, else GCC's (`-fanalyzer`), in the output terminal: its
+warnings are problems, each step of the path it found a note under its
+warning.
+
+"Read the optimisation remarks…" reads a Clang `-fsave-optimization-record`
+file (`.opt.yaml`), or every one in a build folder (a HIP program's
+device's among them, by its GPU): what the optimiser did not do (an
+inlining it missed, a loop it did not vectorise) as warnings at their
+places, its pass as their code; and every remark, done or not, as a table
+by pass.
+
 ```lua
 -- In init.lua: a system of your own (files that say it is there, its tasks).
 blit.build.add("Cargo", {
@@ -4080,6 +4180,10 @@ thread of its own, here or on another machine). It may be:
   code, its children (and a `note` after it) as its notes; paths from
   the file's folder. A build's log of them (an array for each file
   compiled, make's lines between) is read too.
+- **a macOS crash report** (`.ips`): the crash at the program's own
+  frame, as an error, why it crashed (the exception, the signal, the
+  address) as its message, and the crashed thread's frames as its notes.
+- **a folder**: every SARIF file and optimisation record in it, at once.
 - **anything else**, a log (a run in tmux, a CI step's, a Vivado log),
   read as a build's output is, from the log's folder.
 
@@ -5112,14 +5216,28 @@ there and read back (on a thread) when the run ends.
 they ran. For C and C++ that is GCC's gcov, over a build folder built
 with `--coverage` (`-DCMAKE_CXX_FLAGS=--coverage`; its old `.gcda` files
 are cleared first, and the gcov is the one beside the compiler CMake
-chose; LLVM's gcov, the one Apple's compilers bring, cannot be read, and
-is said to be); for Python, coverage.py, with the same Python as pytest
+chose; with Clang, Apple's included, a build with
+`-fprofile-instr-generate -fcoverage-mapping` has each test's profile
+merged with `llvm-profdata` and exported as lcov with `llvm-cov`, from the
+PATH or else Xcode's, and one built with `--coverage` is read through
+LLVM's gcov's text); for Python, coverage.py, with the same Python as pytest
 (and the run configuration's environment). Lines that ran have green
 numbers and lines that did not red, while the file is as it was then; the
 Tests tab lists each file's share, Enter opening it, and "Show or hide
 coverage" switches it. On another machine the build folder's compiler is
 read there first, and a run asked for while that is on its way is not
 started again.
+
+"Load coverage from a file…" shows coverage made elsewhere (in CI, by
+another tool) as a run's is: an lcov tracefile, gcov's JSON or its text
+(`.gcov`), or coverage.py's JSON, here or on another machine, the
+project's own files of it.
+
+A CTest test that is a GoogleTest, Catch2 or doctest program (registered
+whole, with `add_test`) is listed as its own tests, as the program lists
+them (`--gtest_list_tests`, `--list-tests`, `--list-test-cases`); each
+runs alone by the program's own filter, and the program's JUnit report
+says how each went.
 
 A task of the [Build tab](#building)'s that runs a GoogleTest, Catch2,
 doctest or Unity program (or CTest) marks its tests here as its output
@@ -5194,6 +5312,19 @@ A Python project's manager is uv where uv is installed, else pip, and the
 Manager row then says so (`uv is not installed on this Mac, so pip is
 used`). On another machine all of this is that machine's: its vcpkg,
 ROCm, GPUs, uv and pkg-config.
+
+**vcpkg in a project.** "Show vcpkg's state" opens a table of what
+`vcpkg.json` asks for (each port's version constraint or override, its
+features and platform) beside what each build folder's `vcpkg_installed`
+has, a column for each triplet, ports pulled in by others under them.
+"Chain-load a preset's toolchain through vcpkg…" lists the configure
+presets with a toolchain file of their own (a cross compiler's) and adds,
+for the one chosen, a preset `NAME-vcpkg` to `CMakeUserPresets.json`: it
+inherits the preset, uses vcpkg's toolchain, loads the preset's own after
+it (`VCPKG_CHAINLOAD_TOOLCHAIN_FILE`), and builds the libraries for the
+triplet the toolchain says (`CMAKE_SYSTEM_NAME` and
+`CMAKE_SYSTEM_PROCESSOR`: `arm64-linux`). The Build tab then has its
+Configure.
 
 ```lua
 -- In init.lua: a kind of your own, and a built-in one taken away.
@@ -5331,6 +5462,12 @@ as a link. With it, the system fetches them (on a thread of their own,
 20 seconds at most, no cookies kept) and blit keeps them in its cache
 folder (`~/Library/Caches/blit/pictures`), fetching one again after a day;
 one that cannot be fetched then is shown from the copy kept.
+
+**Graphviz's DOT** files (`.dot`, `.gv`: CMake's `--graphviz`, a
+compiler's call graph) preview as the flowchart they say, drawn as Mermaid's
+are (below): their nodes with their shapes and labels, their edges with
+theirs, `rankdir`, and each `cluster` subgraph as a subgraph. A file that
+is not a graph says why.
 
 **Mermaid diagrams** (` ```mermaid ` blocks) are laid out and drawn by
 blit itself, with no browser, no JavaScript and no SVG library.
