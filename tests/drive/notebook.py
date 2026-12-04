@@ -839,6 +839,31 @@ def test_traceback_links(t):
     t.check("clicked: the cell's line in the script, then the module's line", J(rows), "Ln 6|Ln 2|")
     t.check("the module opened", names[-1:], ["mod.py"])
 
+
+def test_kernel_completion(t):
+    # Completion in a notebook from its kernel once it runs: what a value
+    # has (an object's attributes, after a dot), with the file's words; in
+    # plain Python (rlcompleter) and with IPython's completer.
+    setup(t)
+
+    def code(s):
+        return {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": src(s)}
+
+    for kind in ("plain", "ipython"):
+        if kind == "ipython" and subprocess.run(["python3", "-c", "import IPython"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+            continue
+        p = plain(t) if kind == "plain" else t.path("ipy")
+        os.makedirs(p, exist_ok=True)
+        nb = os.path.join(p, "c.ipynb")
+        write_json(nb, {"cells": [code("import types\nearth = types.SimpleNamespace(**{'mo' + 'ons_known': 2, 'ma' + 'ss_kg': 6e24})"), code("x = 1")],
+                        "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+        out = once(t, "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;vim:5GA<CR>;text:earth.;text:m;nbwait;frame;compdump" % nb)
+        rows = out[-1].split(" | ")
+        t.check("%s: after a dot, the value's attributes from the kernel, before the file's words" % kind, [r.split("  ")[0] for r in rows[:2]], ["mass_kg", "moons_known"])
+        t.check("%s: said to be the kernel's" % kind, all("kernel" in r for r in rows[:2]), True)
+        out = once(t, "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;vim:5GA<CR>;text:earth.;text:mo;nbwait;frame;key:Return;frame;lsptext" % nb)
+        t.check("%s: accepted" % kind, "# %% / earth.moons_known / x = 1" in out[-1], True)
+
 def test_value_at_the_cursor(t):
     # "Show the value at the cursor": the name under the cursor (or the
     # expression chosen) worked out in the notebook's kernel, after the cells

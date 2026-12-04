@@ -75,6 +75,9 @@ static std::string nb_folder(const Doc& d, const std::string& otherwise) {
 struct NotebookTab {
     u64 values = 0;        // ("Show the value at the cursor": the last asked)
     u32 values_due = 0;    // (and how many have not answered yet)
+    struct Completing {
+        u64 id = 0, from = 0, anchor = 0, cursor = 0;  // the last asked; its cell's start, the word's, the cursor's
+    } complete;
     std::map<u64, InspectRemote::Done> parts;  // (a remote kernel's arrays as pictures: their parts asked for, by id)
     std::string original;  // the notebook as last read or written
     std::shared_ptr<const std::vector<NotebookCell>> cells = std::make_shared<const std::vector<NotebookCell>>();  // its cells and their outputs
@@ -531,6 +534,70 @@ void App::nb_trace_go(u64 source, const std::string& link) {
     notify("No cell ran as [" + std::to_string(count) + "] here");
 }
 
+// ---------------------------------------------------------------- kernel completion
+
+bool App::nb_kernel_up() {
+    Doc& d = *pane_->doc;
+    return d.nb && d.nb->kernel && !d.nb->kernel->ended() && !d.nb->running.key && d.nb->waiting.empty();
+}
+
+// Completion in a notebook whose kernel is running and idle: it is asked
+// too, with the cell's text and where the cursor is in it (the answer
+// comes as a kValue event: nb_complete_answer).
+void App::nb_complete_ask(u64 anchor) {
+    if (!nb_kernel_up()) return;
+    Doc& d = *pane_->doc;
+    Editor& ed = d.ed;
+    const u64 cur = ed.cursor(), line = ed.buf.line_of(cur);
+    const std::vector<CellLines> cells = notebook_cell_lines(ed.buf.text(0, ed.buf.size()));
+    for (const CellLines& c : cells) {
+        if (line < c.first || line >= std::max(c.end, c.first + 1) || !c.code) continue;
+        const u64 from = ed.buf.line_start(c.first), to = c.end > c.first ? ed.line_end(c.end - 1) : ed.line_end(c.first);
+        NotebookTab& nb = *d.nb;
+        nb.complete = {++nb.keys, from, anchor, cur};
+        ++nb.values_due;  // (an answer to come: nbwait waits for it)
+        nb.kernel->complete(nb.complete.id, ed.buf.text(from, std::max(to, cur) - from), static_cast<u32>(cur - from));
+        return;
+    }
+}
+
+void App::nb_complete_answer(Doc& d, const std::string& text) {
+    NotebookTab& nb = *d.nb;
+    json::Doc doc;
+    if (!doc.parse(text)) return;
+    const json::Value v = doc.root();
+    if (static_cast<u64>(v["id"].integer()) != nb.complete.id || pane_->doc != &d) return;
+    Editor& ed = d.ed;
+    const u64 cur = ed.cursor();
+    if (cur < nb.complete.anchor || ed.buf.line_of(cur) != ed.buf.line_of(nb.complete.cursor)) return;
+    const std::string typed = ed.buf.text(nb.complete.anchor, std::min(cur, nb.complete.cursor) - nb.complete.anchor);
+    std::vector<CompletionItem> items;
+    for (const json::Value it : v["items"]) {
+        CompletionItem c;
+        const u64 start = nb.complete.from + static_cast<u64>(std::max<i64>(0, it.at(0).integer()));
+        c.label = c.insert = std::string(it.at(1).str());
+        if (c.label.empty()) continue;
+        const std::string_view type = it.at(2).str();
+        c.detail = type.empty() ? std::string("kernel") : "kernel \xC2\xB7 " + std::string(type);
+        c.kind = type == "function" ? 3 : type == "class" ? 7 : type == "module" ? 9 : type == "keyword" ? 14 : type == "path" ? 17 : type == "property" ? 10 : type == "param" ? 5 : 6;
+        // (What is typed is matched against the part of it after where the word begins:
+        // a completion of "df.co" is "df.columns", the word "co".)
+        c.filter = c.label;
+        if (start < nb.complete.anchor && start <= cur) {
+            const std::string before = ed.buf.text(start, nb.complete.anchor - start);
+            if (!c.label.starts_with(before)) continue;
+            c.filter = c.label.substr(before.size());
+            c.label = c.filter;
+            c.replace_from = start;
+        } else if (start > nb.complete.anchor) {
+            continue;
+        }
+        if (!typed.empty() && c.filter.empty()) continue;
+        items.push_back(std::move(c));
+    }
+    comp_kernel(nb.complete.anchor, std::move(items));
+}
+
 // For the tests: each cell's kind and first line ("code:x = 1"), the one
 // with the cursor starred.
 std::string App::nb_cell_dump() {
@@ -790,6 +857,11 @@ void App::nb_sync() {
                     else nb.outs.clear(), touched = true;
                     break;
                 case Kernel::Event::kValue:  // ("Show the value at the cursor": its table, in a tab)
+                    if (e.text.find("\"complete\": true") != std::string::npos) {  // (completion, asked as one typed)
+                        if (nb.values_due) --nb.values_due;
+                        nb_complete_answer(d, e.text);
+                        break;
+                    }
                     if (nb.values_due) --nb.values_due;
                     nb_value_shown(d, e.text);
                     break;

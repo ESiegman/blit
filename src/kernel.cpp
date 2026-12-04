@@ -388,6 +388,14 @@ void Kernel::value(u64 id, std::string_view expr) {
     link_->send(line);
 }
 
+void Kernel::complete(u64 id, std::string_view code, u32 pos) {
+    if (!link_) return;
+    std::string line = "{\"op\":\"complete\",\"id\":" + std::to_string(id) + ",\"pos\":" + std::to_string(pos) + ",\"code\":";
+    json::quote(line, code);
+    line += "}\n";
+    link_->send(line);
+}
+
 void Kernel::doc(u64 id, std::string_view expr) {
     if (!link_) return;
     std::string line = "{\"op\":\"doc\",\"id\":" + std::to_string(id) + ",\"expr\":";
@@ -802,7 +810,7 @@ def reader():  # what blit asks; when blit has gone, so does this
             msg = json.loads(line)
         except ValueError:
             continue
-        if msg.get("op") in ("run", "value", "doc", "picture"):
+        if msg.get("op") in ("run", "value", "doc", "picture", "complete"):
             todo.put(msg)
         elif msg.get("op") == "interrupt" and running:
             signal.pthread_kill(main_thread, signal.SIGINT)
@@ -899,6 +907,41 @@ def doc_of(msg):
     return out
 
 
+def complete_of(msg):
+    """Completion from the kernel: what its names and their values offer
+    where the cursor is in the cell (a DataFrame's columns, a module's
+    names, a dict's keys), as IPython's completer has them, else
+    rlcompleter's. [start in the code, text, type] each, 500 at most."""
+    import re
+    code, pos = msg.get("code", ""), int(msg.get("pos", 0))
+    out = {"type": "value", "id": msg.get("id", 0), "complete": True}
+    items = []
+    if shell is not None:
+        try:
+            from IPython.core.completer import provisionalcompleter
+            with provisionalcompleter():
+                for c in shell.Completer.completions(code, pos):
+                    items.append([c.start, c.text, "" if c.type in (None, "<unknown>") else c.type])
+                    if len(items) >= 500:
+                        break
+        except Exception:
+            items = []
+    if not items:
+        import rlcompleter
+        word = re.search(r"[A-Za-z_][A-Za-z0-9_.]*$|$", code[:pos]).group(0)
+        c = rlcompleter.Completer(shell.user_ns if shell is not None else namespace)
+        for i in range(500):
+            try:
+                got = c.complete(word, i)
+            except Exception:
+                break
+            if got is None:
+                break
+            items.append([pos - len(word), got[:-1] if got.endswith("(") else got, "function" if got.endswith("(") else ""])
+    out["items"] = items
+    return out
+
+
 held = {}  # (arrays shown as pictures from a remote kernel, by their ids: their parts asked for as they come on show)
 
 
@@ -961,9 +1004,10 @@ def picture_of(msg):
 while True:
     msg = todo.get()
     cell = msg.get("id", 0)
-    if msg.get("op") in ("value", "doc", "picture"):
+    if msg.get("op") in ("value", "doc", "picture", "complete"):
         try:
-            send(doc_of(msg) if msg.get("op") == "doc" else picture_of(msg) if msg.get("op") == "picture" else value_table(msg))
+            op = msg.get("op")
+            send(doc_of(msg) if op == "doc" else picture_of(msg) if op == "picture" else complete_of(msg) if op == "complete" else value_table(msg))
         except BaseException as e:
             send({"type": "value", "id": cell, "ok": False, "error": "%s: %s" % (type(e).__name__, e)})
         continue

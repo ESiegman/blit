@@ -58,7 +58,12 @@ public:
     // table's CSV where the helper is (a temporary file); the answer comes
     // as a kValue event (its JSON: ok, path, rows, cols, cut; or error).
     void value(u64 id, std::string_view expr);
-    void doc(u64 id, std::string_view expr);  // (K in a notebook: the value's documentation, pydoc's, as a kValue event with "doc" and "text")
+    void doc(u64 id, std::string_view expr);
+    // Completions where `pos` is in `code` (a cell's text up to and past
+    // the cursor), from what the kernel holds: IPython's completer, else
+    // rlcompleter's over its names. A kValue event with "complete" and
+    // "items" ([start in code, text, type] each).
+    void complete(u64 id, std::string_view code, u32 pos);  // (K in a notebook: the value's documentation, pydoc's, as a kValue event with "doc" and "text")
     // fit (a remote kernel's): the array kept there by this id, and only its
     // overview written (every step'th pixel, the step a power of two that
     // brings its larger side to fit or under), "step" in the answer; its

@@ -691,6 +691,10 @@ private:
     void own_completions(u64 start, u64 cur);
     void snippet_items(const std::string& lang, std::vector<CompletionItem>* out);  // (appsnippet.cpp)
     const std::vector<CompletionItem>& comp_items() const;
+    void comp_kernel(u64 anchor, std::vector<CompletionItem> items);  // a notebook's kernel's completions, shown with the rest
+    void nb_complete_ask(u64 anchor);  // the kernel asked what it would complete at the cursor (appnotebook.cpp)
+    void nb_complete_answer(Doc& d, const std::string& json);
+    bool nb_kernel_up();  // the document in front is a notebook whose kernel is running, and idle
     u64 comp_items_serial() const;
     bool lsp_key(const SDL_KeyboardEvent& k);
     bool lsp_completing() const;  // a completion list is open
