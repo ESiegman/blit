@@ -89,6 +89,15 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
     s.integrate = cfg_.term_integration;
     s.shell_dir = cache_dir() + "/shell";
     s.env = project_env(s.dir, 0).vars;  // (as it has come: asked now if it has not been, for the next)
+    // A shell in a project with a venv: activated once its own files have
+    // been read (blit's shell integration, at its first prompt), as
+    // `source .venv/bin/activate` would (python.activate).
+    if (command.empty() && !console && cfg_.python_activate)
+        if (const std::optional<PyFound> py = py_known(s.dir); py && (py->from == ".venv" || py->from == "venv" || py->from == "uv")) {
+            const std::string venv = py->root + "/" + (py->from == "venv" ? "venv" : ".venv");
+            std::string host, there;
+            if (fs_kind(venv + "/bin") == 2 || is_remote(venv)) s.env.push_back("BLIT_VENV=" + (split_remote(venv, &host, &there) ? there : venv));
+        }
     // The tab's own size from the start, the pane it goes into placed: a
     // program that writes at once (a flash's progress bars, drawn in place
     // to the width it is told) is not drawn at one size and wrapped again

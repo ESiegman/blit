@@ -621,6 +621,18 @@ def test_a_real_shell_marked(t):
             t.check("zsh: the user's .zshenv and .zshrc read, ZDOTDIR as it was", out[-1].split("|")[1] if out and "|" in out[-1] else out, "yes-yes-none")
     out = lines(t, "lua:blit.opt.terminal.shell_integration = false;term;frame;termwait:$;text:true;key:Return;termlast:$;termmarks", env={"BLIT_TERM_SHELL": None, "SHELL": shutil.which("bash") or "/bin/sh", "HOME": t.path("home"), "BASH_SILENCE_DEPRECATION_WARNING": "1"})
     t.check("terminal.shell_integration off: nothing marked", out[-1] if out else "", "none")
+    # A project with a venv: the terminal's shell has it activated, after its own files.
+    t.write("venvp/.venv/bin/python", '#!/bin/sh\nexec python3 "$@"\n', 0o755)
+    t.write("venvp/a.py", "x = 1\n")
+    t.write("home/.bash_profile", "PS1='$ '\nPATH=/usr/bin:/bin\n")
+    for sh in ("bash", "zsh"):
+        path = shutil.which(sh)
+        if not path:
+            continue
+        env = {"BLIT_TERM_SHELL": None, "SHELL": path, "HOME": t.path("home"), "BASH_SILENCE_DEPRECATION_WARNING": "1", "ZDOTDIR": None}
+        out = lines(t, "workdir:%s;open:%s;pywait;term;frame;termwait:$;text:echo ${VIRTUAL_ENV##*/}-$(command -v python);key:Return;termwait:.venv-;termlast:$;termdump" % (t.path("venvp"), t.path("venvp/a.py")), work=False, env=env)
+        got = [w for l in out for w in l.split("|") if w.startswith(".venv-")]
+        t.check("%s: the project's venv activated" % sh, got[-1:], [".venv-@/venvp/.venv/bin/python"])
 
 
 def test_what_programs_ask(t):

@@ -32,6 +32,11 @@ if [ -z "${_blit_done-}" ]; then
     }
     _blit_precmd() {
         local ret=$?
+        if [ -n "${BLIT_VENV-}" ]; then  # (the project's venv, activated: after the startup files, which may set the PATH)
+            VIRTUAL_ENV=$BLIT_VENV PATH="$BLIT_VENV/bin:$PATH"
+            export VIRTUAL_ENV PATH
+            unset BLIT_VENV
+        fi
         _blit_ready=
         if [ -n "$_blit_ran" ]; then
             printf '\033]133;D;%s\007' "$ret"

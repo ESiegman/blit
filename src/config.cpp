@@ -538,6 +538,10 @@ struct Parser {
             if (!as_bool(v, &c.python_plots)) warn(std::string(key) + " should be true or false");
             return;
         }
+        if (key == "python.activate") {
+            if (!as_bool(v, &c.python_activate)) warn(std::string(key) + " should be true or false");
+            return;
+        }
         if (key == "python.autoreload") {
             if (!as_bool(v, &c.python_autoreload)) warn(std::string(key) + " should be true or false");
             return;
@@ -1008,6 +1012,7 @@ const Getter kGetters[] = {
     BLIT_GET("docs.packs", str(c.docs_packs)),
     BLIT_GET("python.plots", flag(c.python_plots)),
     BLIT_GET("python.autoreload", flag(c.python_autoreload)),
+    BLIT_GET("python.activate", flag(c.python_activate)),
     BLIT_GET("hdl.filelist", str(c.hdl_filelist)),
     BLIT_GET("panel.open", flag(c.panel_open)),
     BLIT_GET("panel.width", num(c.panel_width)),
