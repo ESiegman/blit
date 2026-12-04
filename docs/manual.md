@@ -6160,6 +6160,13 @@ timing for the design and per clock; every resource used, with what is
 available, its percent, the run before's figure and the change; the run's
 errors and warnings; and the files read. `gO` lists its headings.
 
+**Show the placed design** and **Show the routed design** show nextpnr's
+pictures of the device (what `--placed-svg FILE` and `--routed-svg FILE`
+wrote during the run; a name with "rout" in it is the routed one) in a
+tab of their own, as pictures that zoom and move as an image's do. blit
+keeps a copy of each in its cache, so another machine's are shown too,
+and an open tab is drawn again when the next run writes them.
+
 ## The Tcl console
 
 **Open the Tcl console…** starts an FPGA tool's Tcl shell in the project's

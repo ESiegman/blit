@@ -579,7 +579,8 @@ def test_results(t):
     os.makedirs(P + "/runs/impl_1")
     t.write("second/util.rpt", open(os.path.join(rep, "util.rpt")).read().replace("| Slice LUTs              |    7 |", "| Slice LUTs              |    9 |"))
     t.write("second/timing.rpt", open(os.path.join(rep, "timing.rpt")).read().replace("7.416", "6.900"))
-    t.write("fpga/nextpnr-ice40", '#!/bin/sh\ncat "%s/output/nextpnr-pass.txt"\ncp "%s/nextpnr-report.json" report.json\n' % (t.here, rep), 0o755)
+    svg = os.path.join(t.here, "images", "shapes.svg")
+    t.write("fpga/nextpnr-ice40", '#!/bin/sh\ncat "%s/output/nextpnr-pass.txt"\ncp "%s/nextpnr-report.json" report.json\ncp "%s" placed.svg\ncp "%s" routed.svg\n' % (t.here, rep, svg, svg), 0o755)
     first = 'cp "%s/util.rpt" "%s/timing.rpt" runs/impl_1/' % (rep, rep)
     tasks = [
         {"label": "Implement", "command": "if [ -e .ran ]; then cp \"%s\"/*.rpt runs/impl_1/; else %s; touch .ran; fi" % (t.path("second"), first), "kind": "synthesis"},
@@ -622,6 +623,9 @@ def test_results(t):
     ):
         t.check("the Results page: " + what, line in page, True)
     t.check("nextpnr's --report JSON over its log", row("Place"), "(last: 0) (clk 130.5 MHz, slack +75.67 ns · LUT 8.6%)")
+    aged()
+    got = run(t, "workdir:%s;buildsettle;buildrun:Place;buildwait;resultswait;command:Show the routed design;frame;imagewait;frame;imagedump;tabsdump" % P, cwd=P).split(" ;; ")
+    t.check("nextpnr's --routed-svg: shown as a picture, in a tab of its own", "ready SVG 40x30" in got[-2] and "Routed: Place" in got[-1], True)
     t.check("a Lattice map report", row("Map"), "(last: 0) (LUT 0.13%, FF 0.09%)")
     t.check("yosys's stat in the run's output: its cells, counted", row("Synth"), "(last: 0) (LUT 2, FF 28)")
     got = run(t, "workdir:%s;buildsettle;command:Show the run's results;frame;toastdump" % P, cwd=P)

@@ -2553,6 +2553,7 @@ private:
     void fpga_ended(u64 term, const std::string& key, const std::string& name, const std::string& dir, i64 started, u32 errors, u32 warnings);
     void fpga_sync();
     void fpga_show_results();
+    void fpga_picture(bool routed);
     bool fpga_busy() const;
     u64 test_gen_ = 1;  // counts up whenever what the Tests tab shows may have changed
     BuildCounts build_counts_;  // what the Build tab, the Run button and the status bar draw from (builds.hpp)

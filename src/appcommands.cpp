@@ -450,6 +450,8 @@ void App::commands_create() {
     own("Show the report's tables", {}, [this] { report_tables(); });
     own("Show the run's results", {}, [this] { fpga_show_results(); });
     own("Show the timing paths", {}, [this] { timing_show(); });
+    own("Show the placed design", {}, [this] { fpga_picture(false); });
+    own("Show the routed design", {}, [this] { fpga_picture(true); });
     // An FPGA tool's Tcl shell, kept running (apptcl.cpp).
     own("Open the Tcl console\xE2\x80\xA6", {}, [this] { tcl_open(); });
     own("Send the lines to the Tcl console", {}, [this] { tcl_send_lines(); });
