@@ -165,7 +165,13 @@ def test_a_file_there(t):
     there = There(t)
     r, w = there.r, there.work
     try:
-        got = run(there, "frame;statusdump", r + "/notes.txt")
+        # (The host held from answering, BLIT_FAKE_DOWN's "hang", until the
+        # frame has been seen: on a busy machine the connection was made and
+        # the file read before the script's first frame, GitHub's runner
+        # 2026-12-04.)
+        t.write("down", "hang\n")
+        got = run(there, "frame;statusdump", r + "/notes.txt", keep_down=True)
+        os.remove(t.path("down"))
         got = re.sub(r"^(connecting to box… ).*/(notes\.txt loading…).*", r"\1\2", got)
         check(t, 'opened: its tab at once, the text on its way', got, 'connecting to box… notes.txt loading…')
         check(t, 'and then here', run(there, "remotewait;frame;statusdump;dump", r + "/notes.txt"), 'box ~/work/notes.txt | Ln 1, Col 1 Tabs LF Plain text ;; >[notes.txt*]')

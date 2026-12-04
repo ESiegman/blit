@@ -83,7 +83,10 @@ def test_source_meter(t):
 def test_no_ppk2(t):
     setup(t)
     t.env["FAKE_PPK2_NONE"] = "1"
-    got = t.once("workdir:%s;frame;command:Record the board's current with a PPK2…;findwait;key:Return;frame;settle;frame;settle" % t.path("proj"))
+    # (Waited for by what it says: settle does not wait on a helper that is
+    # running, and on a busy runner its Python had not yet started and
+    # failed when settle ended, GitHub's runner 2026-12-04.)
+    got = t.once("workdir:%s;frame;command:Record the board's current with a PPK2…;findwait;key:Return;frame;messagewait:PPK2 stopped;frame;settle" % t.path("proj"))
     t.check("none plugged in: said", [l for l in got if "PPK2 stopped" in l][-1:], ["blit: The PPK2 stopped: No PPK2 is plugged in"])
 
 
