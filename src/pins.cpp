@@ -327,7 +327,7 @@ std::vector<PackagePin> pins_package_csv(std::string_view text) {
                 if (f[k] == "bank") col_bank = k;
                 if (f[k] == "pin_function") col_fn = k;
             }
-            if (std::ranges::find(f, "pin") != f.end()) continue;
+            if (std::ranges::find(f, std::string_view("pin")) != f.end()) continue;
         }
         if (f.size() <= std::max({col_pin, col_bank, col_fn})) continue;
         out.push_back({f[col_pin], f[col_bank], f[col_fn]});

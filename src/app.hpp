@@ -2545,7 +2545,7 @@ private:
     bool pins_ball_here(u32* row, u32* col);
     void pins_info();
     bool pins_doc(const Doc& d) const;
-    void pins_assign_here(const std::string& pin);
+    void pins_assign_here(std::string pin);  // (by value: the package it names is read again inside)
     bool pins_key(const SDL_KeyboardEvent& k);
     void pins_from_vivado();
     bool pins_busy() const;

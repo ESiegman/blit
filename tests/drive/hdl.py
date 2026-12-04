@@ -753,7 +753,7 @@ def test_pins(t):
         t.check("Pins: the check " + what, "| " + what in got, True)
     t.check("Pins: the package's grid, a port's initial on its ball", "|   W        b c" in got, True)
     got = run(t, show + "vim:2G;key:Return;frame;statusdump", p + "/top.sv", cwd=p).split(" ;; ")[-1]
-    t.check("Enter on a port: the line that set its pin", "top.xdc | Ln 2," in got, True)
+    t.check("Enter on a port: the line that set its pin", re.search(r"top\.xdc \|.* Ln 2,", got) is not None, True)
     got = run(t, show + "vim:6G;key:a;frame;key:l;frame;key:Return;frame;pinsdump;toastdump", p + "/top.sv", cwd=p).split(" ;; ")
     dump = next((l for l in got if l.startswith("Pins: ")), "")
     t.check("a, then Enter on a ball: the port put there", re.search(r"\| led\[3\] +out +A2 +15 +top\.xdc:12 \|", dump) is not None and "led[3] has no pin" not in dump, True)

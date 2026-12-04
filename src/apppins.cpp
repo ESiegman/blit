@@ -40,7 +40,9 @@ std::string part_in(std::string_view text) {
         size_t e = at;
         while (e < text.size() && (std::isalnum(static_cast<unsigned char>(text[e])) || text[e] == '-')) ++e;
         const std::string_view w = text.substr(at, e - at);
-        if (w.size() >= 10 && w.find('-') != std::string_view::npos && std::isdigit(static_cast<unsigned char>(w[3]))) return std::string(w);
+        // (a digit just after the "xc": xc7a35t, xcvu9p, xczu3eg)
+        const bool digit = std::ranges::any_of(w.substr(2, 3), [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; });
+        if (w.size() >= 10 && w.find('-') != std::string_view::npos && digit) return std::string(w);
     }
     return {};
 }
@@ -317,7 +319,7 @@ void App::pins_info() {
 bool App::pins_doc(const Doc& d) const { return pinsui_ && pinsui_->doc && d.id == pinsui_->doc; }
 
 // The chosen port put on the ball at the cursor: its pin's line changed (or one added) in its constraint file's tab.
-void App::pins_assign_here(const std::string& pin) {
+void App::pins_assign_here(std::string pin) {
     PinsUi& u = *pinsui_;
     const std::string port = std::exchange(u.chosen, {});
     const auto r = std::ranges::find_if(u.rows, [&](const PinRow& x) { return x.port.name == port; });
