@@ -315,6 +315,12 @@ def test_the_python_console(t):
     out = py(t, "workdir:%s;open:%s/line.py;command:Send the lines to the Python console;docdump:0;command:Open the Python console;termwait:>>>;termwait:six 42;termdump" % (P, P))
     got = "".join(("six 42" if "six 42" in l else l) + " " for l in out if l.startswith(">") or "six 42" in l)
     t.check("the cursor's line, and the cursor to the next", got, '> |print("next") six 42 ')
+    # Nothing chosen, in a def, a call over lines, or an if's else: the
+    # top-level statement it is in, whole, and the cursor to the next.
+    t.write("py/stmt.py", 'import math\n\n@staticmethod\ndef f(x):\n    y = x * 2\n\n    return y + math.floor(1.5)\n\nprint("got",\n      f(20))\nif f(1) > 100:\n    print("big")\nelse:\n    print("sm" + "all")\nprint("after")\n')
+    out = py(t, "workdir:%s;open:%s/stmt.py;command:Send the lines to the Python console;vim:5G;command:Send the lines to the Python console;docdump:0;vim:10G;command:Send the lines to the Python console;docdump:0;vim:14G;command:Send the lines to the Python console;docdump:0;command:Open the Python console;termwait:>>>;termwait:small;termdump" % (P, P))
+    got = [l for l in out if l.startswith(">")] + [w for w in ("got 41", "small", "big") if any("|%s|" % w in l or "|%s @" % w in l for l in out)]
+    t.check("statements whole: a decorated def, a call over two lines, an if with its else", got, ['> |print("got",', '> |if f(1) > 100:', '> |print("after")', "got 41", "small"])
     # Which Python: a project's venv/ (not only .venv), and never uv's in a
     # project that is not uv's (uv run would make a .venv and a uv.lock there).
     V = t.path("pipproj")
