@@ -58,7 +58,7 @@ int main(int argc, char** argv) {
         }
     } else if (what == "asm") {
         if (argc < 4) return 2;
-        const AsmView v = read_asm(slurp(argv[2]), argv[3]);
+        const AsmView v = read_asm(slurp(argv[2]), argv[3], false);  // (as an ISA tab reads it: the kernels by their own names)
         size_t k = 0;
         for (size_t at = 0; at <= v.text.size(); ++k) {
             size_t nl = v.text.find('\n', at);
