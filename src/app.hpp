@@ -51,6 +51,7 @@ struct ComputeModel;
 struct FileList;
 struct HdlIndex;
 struct SchView;
+struct KcValue;
 
 bool is_file_list_path(std::string_view path);  // a Verilog file list (.f, verible.filelist)
 
@@ -564,6 +565,15 @@ private:
     std::string fwimage_dump();
     bool debug_board_stopped();
     void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then);
+    // An ESP-IDF project's Kconfig through idf.py confserver (appkconfig.cpp).
+    struct KcUi;
+    std::shared_ptr<KcUi> kcui_;
+    void kconfig_open();
+    void kconfig_done();
+    void kconfig_fill(i64 at);
+    void kconfig_set(u32 item, const KcValue& v);
+    bool kconfig_key(const SDL_KeyboardEvent& k);
+    std::string kconfig_dump();
     struct SizeUi;
     std::shared_ptr<SizeUi> sizeui_;
     void size_open(const std::string& before = {});

@@ -4936,6 +4936,36 @@ is stopped (F5, then F6), else through OpenOCD's `dump_image` (the board
 running on), with the probe and target its flash settings name. It
 answers "is what is on the chip what I built".
 
+### Kconfig (ESP-IDF)
+
+**Configure the project (Kconfig)** shows an ESP-IDF project's
+configuration in a tab, the way menuconfig does, without a terminal:
+blit runs `idf.py confserver` (ESP-IDF's JSON server for IDEs) with the
+same environment as the Build tab's ESP-IDF tasks, reads the menus from
+`build/config/kconfig_menus.json` (which CMake writes as it configures,
+the first thing confserver does), and asks the server for every value.
+
+Each line is a menu (`▸` shut, `▾` open), a choice (its option chosen
+after it, the options under it as `( )` and `(•)`), a switch (`[ ]`,
+`[x]`), or a number or text (`Title: value`), with its symbol's name
+after it; `•` marks a value that is not its default. Only what the
+server says is visible is shown, so a setting that depends on a switch
+appears when the switch is turned on.
+
+| Key | What it does |
+|---|---|
+| Enter | turns a switch on or off, chooses an option, opens or shuts a menu or choice, or asks for a number or text (checked against its range) |
+| Tab | opens or shuts the line's children (a switch that has some, too) |
+| `/` | filters by title or symbol name; the menus above each match are opened |
+| `?` | shows the line's help |
+| `d` | puts its default back (ESP-IDF's confserver protocol 3) |
+| `s` | saves to `sdkconfig` |
+
+Each change is sent to the server as it is made and the tab shows what
+it changed; nothing is written until `s`. The first line says whether
+there are changes not saved. Closing the tab ends the server. A project
+on another machine is configured with its Menuconfig task instead.
+
 ### Power traces (PPK2)
 
 **Record the board's current with a PPK2…** records a Nordic Power

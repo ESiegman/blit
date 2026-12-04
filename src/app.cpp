@@ -2103,6 +2103,10 @@ void App::handle_event(const SDL_Event& e) {
                 fwimage_done();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kKconfig)) {  // idf.py confserver replied, or ended
+                kconfig_done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kPower)) {  // the PPK2's helper wrote more, said something, or ended
                 ppk2_done();
                 break;
@@ -2339,6 +2343,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (debug_periph_key(k)) return;   // the peripherals' (appdebug.cpp)
         if (debug_live_key(k)) return;     // the live watch's (debugger.cpp)
         if (size_key(k)) return;           // the sizes' tree (appsize.cpp)
+        if (kconfig_key(k)) return;        // the Kconfig view (appkconfig.cpp)
         if (fwimage_key(k)) return;        // a firmware image's (appfwimage.cpp)
     }
     if (script_keys_ && script_key(k)) return;  // a mapping of a script's has it (applua.cpp)

@@ -1717,6 +1717,10 @@ void App::run_script(const char* script) {
                 std::fprintf(stderr, "livewait: %s\n", debug_live_dump().c_str());
         } else if (verb == "fwdump") {  // the tab in front's lines, joined by | (a firmware image's: appfwimage.cpp)
             std::fprintf(stderr, "%s\n", fwimage_dump().c_str());
+        } else if (verb == "kconfigdump") {  // the Kconfig tab's lines, joined by | (appkconfig.cpp)
+            std::fprintf(stderr, "%s\n", kconfig_dump().c_str());
+        } else if (verb == "kconfigwait") {  // kconfigwait:TEXT, the Kconfig tab has TEXT in it (30 s at most)
+            if (!settle_until([&] { return kconfig_dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "kconfigwait: %s\n", kconfig_dump().c_str());
         } else if (verb == "sizedump") {  // the Sizes tab's lines, joined by | (appsize.cpp)
             std::fprintf(stderr, "%s\n", size_dump().c_str());
         } else if (verb == "treemapdump") {  // what the treemap shows: its node, and its boxes' names and sizes
