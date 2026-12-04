@@ -4510,7 +4510,7 @@ void Debugger::debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 b
             out.add(hex(addr + row * 16, width) + " ", 4);
             for (u32 k = 0; k < per; ++k) {
                 bool known = true, changed = false;
-                for (u32 b = 0; b < t.size; ++b) {
+                for (u32 b = 0; b < t.size && b < sizeof one; ++b) {  // (a type is 8 bytes at most: said so, for GCC)
                     const i32 x = now[row * 16 + k * t.size + b];
                     known = known && x >= 0;
                     one[b] = static_cast<u8>(x < 0 ? 0 : x);

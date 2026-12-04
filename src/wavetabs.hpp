@@ -75,6 +75,9 @@ public:
     std::shared_ptr<WaveView> open(const std::string& full, u64 doc, const std::string& root);
     static const std::string& path(const WaveView& v);
     void changed(WaveView& v);  // to be read again once on show (a run that wrote it has ended)
+    static void cursor_to_end(WaveView& v);  // the cursor at the end, once it is read (a counterexample's failing step)
+    // Compared with another tab's run (its marker a lined up with this one's).
+    static void compare(WaveView& v, const WaveView& other);
 
     // The views open (`all`, in their tabs' order) looked at again: a file
     // changed on disk, or a run on another machine ended (read again, or
@@ -124,7 +127,11 @@ public:
     static i64 chosen_var(const WaveView& v);
     static u64 change_key(const WaveView& v);
     static bool value_at_cursor(const WaveView& v, u32 var, std::string* out);
-    static bool bits_at_cursor(const WaveView& v, u32 var, std::string* out);  // (its bits, most significant first: "01", "0x")
+    static bool bits_at_cursor(const WaveView& v, u32 var, std::string* out);
+    // The rows on show over the view (or the stretch chosen with v) as
+    // WaveDrom's WaveJSON: a cell a period of the first clock among them
+    // (else 32 across), each value as it is in the middle of its cell.
+    static std::string wavedrom(const WaveView& v, size_t* signals);  // (its bits, most significant first: "01", "0x")
 
     // (The tests and the benchmarks.)
     std::string dump(WaveView& v, std::string_view what);

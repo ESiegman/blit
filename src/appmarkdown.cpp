@@ -1212,7 +1212,7 @@ std::string App::md_diagram_dump() {
             const std::string_view raw = std::string_view(text).substr(at, nl - at), line = diagram_trim(raw);
             at = nl + 1;
             if (!in) {
-                in = line.starts_with("```mermaid") || line.starts_with("~~~mermaid");
+                in = line.starts_with("```mermaid") || line.starts_with("~~~mermaid") || line.starts_with("```wavedrom") || line.starts_with("~~~wavedrom");
                 block.clear();
                 continue;
             }

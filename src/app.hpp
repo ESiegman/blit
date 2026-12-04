@@ -51,6 +51,8 @@ struct ComputeModel;
 struct FileList;
 struct HdlIndex;
 struct SchView;
+struct TclEvent;
+struct TimingPath;
 struct KcValue;
 struct BoardAction;
 
@@ -538,7 +540,7 @@ private:
     void hdl_wave_add(const std::string& module, const std::string& name);
     void wave_add_var(struct WaveView& v, u32 var);  // (appwave.cpp)
     void hdl_wave_add_here();
-    bool hdl_name_here(std::string* module, std::string* name);
+    bool hdl_name_here(std::string* module, std::string* name, bool instances = false);  // (instances: an instance's name too)
     void hdl_drivers(const std::string& module, const std::string& name);
     void hdl_drivers_here();
     void hdl_drivers_path(const std::string& path);
@@ -554,7 +556,8 @@ private:
     // thread, a module of it is laid out and painted on another, and shown
     // as a picture in a tab of its own; h j k l choose a cell, Enter goes
     // into a submodule and Backspace back out, gd to a cell's source.
-    void schematic_open(bool fsm = false);  // (fsm: its state machines, as state diagrams)
+    void schematic_open(bool fsm = false, std::string cone = {}, std::string module = {}, std::string name = {});  // (fsm: its state machines, as state diagrams; cone: the gate view, back from that cell or net, "u_cnt/q_reg[3]"; module and name: that module shown, its signal's or instance's node chosen)
+    void schematic_here();  // the module the cursor is in, the signal or instance at the cursor chosen
     void schematic_done();                         // (Wake::kSchematic)
     bool schematic_key(const SDL_KeyboardEvent& k);
     bool schematic_idle() const;                   // (tests) nothing being made
@@ -1828,6 +1831,7 @@ private:
     // it shows and is asked); Waves lends it the app's services.
     struct Waves;
     std::vector<WaveView*> wave_views(bool front) const;  // in their tabs' order (front: those in front of their splits)
+    void wave_compare_pick();  // "Waves: compare with another wave tab…"
     // A dump in a tab of its own: after the one in front, or (`in`) in place
     // of tab `at` there (another machine's .csv found to be an ILA capture).
     bool wave_open(const std::string& full, Pane* in = nullptr, size_t at = 0);
@@ -1840,6 +1844,7 @@ private:
     bool wave_mouse_down(const SDL_MouseButtonEvent& b);
     bool wave_mouse_motion(const SDL_MouseMotionEvent& m);
     void wave_mouse_up();
+    void wave_copy_wavedrom();
     void wave_run(int index);  // WaveTabs::commands()[index], on the tab in front
     bool waves_busy() const;
     void wave_wait(bool rows = false);
@@ -1861,7 +1866,7 @@ private:
     void ppk2_start(bool source, int mv);
     void ppk2_stop();
     void ppk2_done();
-    bool ppk2_busy() const;  // (a dump written to: its tab reads on, once it is on show)
+    bool ppk2_busy() const;  // (its helper starting, or a dump written to: its tab reads on, once it is on show)
     std::string wave_frames(int ms);  // (the tests: frames drawn while the main loop runs)
     bool wave_until(const std::string& path);  // (the tests: the main loop run until a writer is done, and settled)
 
@@ -2323,6 +2328,10 @@ private:
     void test_debug_here();
     void test_ended(u64 doc);
     void test_take(std::vector<std::string> texts);  // (the run's reports, as read)
+    void tests_changed();  // looked for again (init.lua's runners changed)
+    std::vector<struct TestRunner> test_runners();  // the runners looked for: the built-in ones init.lua left, then its own
+    void test_waves(size_t i);  // a test's waves: its counterexample's trace, else the dump its last run wrote
+    void test_waves_chosen();   // (the Tests tab's chosen test's; none chosen, the first that failed)
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results);  // (a task's output's, as it gives them)
     void test_live(u64 doc, const std::vector<BuildScan::TestResult>& results);  // (a run's, pytest's, as blit's plugin says each as it ends)
     void test_saved(const std::string& path);  // (a file saved: the tests run again, when that is on)
@@ -2415,6 +2424,7 @@ private:
     // And the tests' results it gave, for the Tests tab, and what it came to
     // (outcome, when that changed), for its task's row and the Run button.
     void build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, const BuildScan::Outcome* outcome);
+    void build_results(u64 doc, const std::string& words);
     void build_progress(u64 doc, const BuildScan::Progress& p);  // (how far an engine the task runs has got: the Run button and its row)
     std::string build_progress_dump();
     const std::vector<BuildProblem>& build_problems() const;
@@ -2849,6 +2859,87 @@ private:
     void sim_sync();
     void sim_last_waves();
     bool sim_busy() const;
+    // What an FPGA build came to (appfpgaresults.cpp, fpgaresults.hpp): its
+    // reports and output read as it ends, on a worker; in words on its
+    // task's row, and "Show the run's results" as a page of the Docs tab,
+    // each set against the task's run before (kept in blit's cache).
+    struct FpgaUi;
+    std::shared_ptr<FpgaUi> fpgaui_;  // (made the first time)
+    // The Tcl console (apptcl.cpp, tclsession.hpp): a tool's Tcl shell kept
+    // running in the project's folder, and its tab.
+    struct TclUi;
+    std::shared_ptr<TclUi> tclui_;
+    void tcl_open();
+    void tcl_start(size_t which);
+    void tcl_tab();
+    void tcl_fill(bool to_input);
+    void tcl_line();
+    u64 tcl_send(const std::string& cmd, std::function<void(const TclEvent&)> quiet = {});
+    void tcl_enter();
+    void tcl_command(const std::string& cmd);
+    void tcl_sync();
+    void tcl_object_go(const std::string& name, const std::string& kind);
+    void tcl_complete();
+    bool tcl_doc(const Doc& d) const;
+    bool tcl_key(const SDL_KeyboardEvent& k);
+    bool tcl_text(const char* text);
+    void tcl_send_lines();
+    void tcl_end();
+    bool tcl_busy() const;
+    std::string tcl_dump() const;
+    // The Pins tab (apppins.cpp, pins.hpp): the top's ports and what the
+    // constraint files set for them, the checks, the package's balls.
+    struct PinsUi;
+    std::shared_ptr<PinsUi> pinsui_;
+    void pins_show();
+    void pins_read_all();
+    void pins_fill(i64 line);
+    bool pins_ball_here(u32* row, u32* col);
+    void pins_info();
+    bool pins_doc(const Doc& d) const;
+    void pins_assign_here(std::string pin);  // (by value: the package it names is read again inside)
+    bool pins_key(const SDL_KeyboardEvent& k);
+    void pins_from_vivado();
+    void pins_fetch(const std::string& part);  // a 7-series part's pins from prjxray-db
+    bool pins_busy() const;
+    std::string pintab_dump();
+    bool tcl_vivado();  // (apptcl.cpp) Vivado's Tcl session, started if it is not running: false if it could not be
+    // The ILA tab (appila.cpp, ila.hpp): an ILA in the FPGA on the board,
+    // through Vivado's Tcl session: its probes' trigger, arm and capture.
+    struct IlaUi;
+    std::shared_ptr<IlaUi> ilaui_;
+    void ila_show();
+    void ila_read(bool connect);
+    void ila_set(const std::string& tcl);
+    void ila_capture(bool now);
+    void ila_program();
+    void ila_fill(i64 line);
+    bool ila_doc(const Doc& d) const;
+    int ila_wait_ms() const;
+    void ila_tick();
+    bool ila_key(const SDL_KeyboardEvent& k);
+    bool ila_busy() const;
+    std::string ila_dump();
+    // The Timing tab (apptiming.cpp, timingpaths.hpp): the worst paths of
+    // the report in front, else of the last FPGA build.
+    struct TimingUi;
+    std::shared_ptr<TimingUi> timingui_;
+    void timing_show();
+    void timing_set(std::vector<TimingPath> paths, const std::string& source, const std::string& dir, bool from_run);
+    void timing_run_ended();
+    void timing_fill(i64 line);
+    bool timing_doc(const Doc& d) const;
+    void timing_go(i32 path, i32 hop);
+    void timing_waves(i32 path, i32 hop);
+    void timing_schematic(i32 path, i32 hop);
+    bool timing_key(const SDL_KeyboardEvent& k);
+    std::string timing_dump();
+    bool fpga_paths(std::vector<TimingPath>* paths, std::string* name, std::string* dir) const;  // (the last FPGA build's, the Run button's task's first)
+    void fpga_ended(u64 term, const std::string& key, const std::string& name, const std::string& dir, i64 started, u32 errors, u32 warnings);
+    void fpga_sync();
+    void fpga_show_results();
+    void fpga_picture(bool routed);
+    bool fpga_busy() const;
     u64 test_gen_ = 1;  // counts up whenever what the Tests tab shows may have changed
     BuildCounts build_counts_;  // what the Build tab, the Run button and the status bar draw from (builds.hpp)
     u64 debug_gen_ = 1;  // counts up whenever breakpoints, the Debug tab or the stopped line may have changed

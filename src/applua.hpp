@@ -24,6 +24,7 @@
 #include "job.hpp"
 #include "keymap.hpp"
 #include "project.hpp"
+#include "tests.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
 
@@ -515,6 +516,9 @@ struct App::ScriptUi {
     };
     std::vector<BuildHook> build_hooks;
     std::vector<std::string> build_hidden;
+    // The Tests tab's runners it adds (blit.tests.add) and the built-in ones it took away.
+    std::vector<TestRunner> test_runners;
+    std::vector<std::string> test_hidden;
     std::vector<BuildMatcher> build_matchers;  // its patterns for a build's output (blit.build.matcher), in the order given
     struct ProjectHook {
         std::string name, description;
@@ -557,7 +561,7 @@ inline int traceback(lua_State* L) {
 // blit.fs, blit.build, blit.project in it) left on the stack, print and
 // os.exit made blit's; and the hook that stops a script that runs too long
 // (src/luaapi.cpp).
-extern const luaL_Reg kTop[], kUi[], kFs[], kBuild[], kProject[];
+extern const luaL_Reg kTop[], kUi[], kFs[], kBuild[], kProject[], kTests[];
 void open_api(lua_State* L);
 void count_hook(lua_State* L, lua_Debug* ar);
 

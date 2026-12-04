@@ -43,11 +43,12 @@ for pair in amd64:x86_64 arm64:aarch64 arm/v7:armv7 riscv64:riscv64; do
     docker run --rm --platform "linux/$platform" -v "$sql:/sql:ro" -v "$obj:/obj" "$image" \
         gcc -O2 -w -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_THREADSAFE=2 -DSQLITE_OMIT_DEPRECATED \
             -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_LIKE_DOESNT_MATCH_BLOBS -c /sql/sqlite3.c -o /obj/sqlite3.o
-    docker run --rm --platform "linux/$platform" -v "$src:/src:ro" -v "$sql:/sql:ro" -v "$obj:/obj:ro" -v "$here/bin:/out" "$image" \
-        g++ -std=c++26 -O2 -static -s -pthread -DBLIT_AGENT=1 -I/src -I/sql -o "/out/blit-agent-linux-$name" \
+    docker run --rm --platform "linux/$platform" -v "$src:/src:ro" -v "$sql:/sql:ro" -v "$fst:/fst:ro" -v "$obj:/obj:ro" -v "$here/bin:/out" "$image" \
+        g++ -std=c++26 -O2 -static -s -pthread -DBLIT_AGENT=1 -I/src -I/sql -isystem /fst -o "/out/blit-agent-linux-$name" \
             /src/agent/blit-agent.cpp /src/finder.cpp /src/fuzzy.cpp /src/pty.cpp /src/usb.cpp \
             /src/serial.cpp /src/serial_linux.cpp /src/pump.cpp /src/sample.cpp \
             /src/table.cpp /src/regex.cpp /src/buffer.cpp \
+            /src/timeline.cpp /src/wave.cpp /src/waveila.cpp /src/wavefst.cpp /src/wavewire.cpp \
             /obj/fstapi.o /obj/lz4.o /obj/fastlz.o /obj/sqlite3.o -lz
 done
 ls -l "$here/bin"

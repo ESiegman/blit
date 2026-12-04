@@ -1,0 +1,272 @@
+// What an FPGA build came to (native-fpga.md 6.2). A task whose run is an
+// FPGA build (its kind "synthesis", a command that runs Vivado, yosys,
+// nextpnr, Radiant or Diamond, or output that gave a design's timing) has,
+// as it ends, its output and the reports it wrote (here, or on the
+// project's machine by its find: .rpt, .twr, .mrp, nextpnr's --report
+// JSON, yosys's stat) read on a worker (fpgaresults.hpp): its timing and
+// the resources it used, set against the task's run before, go on its
+// row ("WNS +0.412 ns (+0.100), ... · LUT 41% (+120), FF 18%"), and "Show
+// the run's results" shows them whole in the Docs tab. What each task's
+// last run came to is kept in blit's cache, so the first run after a start
+// is set against the last one before it.
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <map>
+#include <mutex>
+#include <thread>
+
+#include "app.hpp"
+#include "fpgaresults.hpp"
+#include "fsio.hpp"
+#include "remote.hpp"
+#include "simrun.hpp"
+#include "termtabs.hpp"
+#include "timingpaths.hpp"
+#include "wake.hpp"
+
+namespace blit {
+
+namespace {
+
+i64 wall_now() { return static_cast<i64>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()); }
+
+// A run whose results are to be read: its terminal, its task (key and
+// name), where it ran and when it started, its problems, and its output.
+struct FpgaLook {
+    u64 term = 0;
+    std::string key, name, dir;
+    i64 started = 0;
+    u32 errors = 0, warnings = 0;
+    std::string output;
+};
+
+struct FpgaRead {
+    u64 term = 0;
+    std::string key, name, dir, words, page;
+    std::vector<TimingPath> paths;  // (the worst paths of the newest report that had them)
+    std::string placed, routed;     // (nextpnr's pictures of the design placed and routed, as kept in blit's cache)
+};
+
+bool is_svg(std::string_view name) { return name.ends_with(".svg"); }
+
+constexpr size_t kMostFiles = 64;  // the newest of those written, read at most
+
+// Where a task's last results are kept (and the ones before them).
+std::string kept_path(const FpgaLook& l) { return cache_dir() + "/results/" + std::to_string(std::hash<std::string>{}(l.dir + "\n" + l.key)) + ".json"; }
+
+// A worker's call: the run's output and the files it wrote read, set against what was kept, and kept in their place.
+FpgaRead read_results(const FpgaLook& l) {
+    FpgaRead out{l.term, l.key, l.name, l.dir, {}, {}, {}, {}, {}};
+    FpgaResults r;
+    r.errors = l.errors, r.warnings = l.warnings;
+    r.when = wall_now();
+    const bool said = !l.output.empty() && fpga_results_take({}, l.output, &r);
+    const i64 ago = std::max<i64>(0, wall_now() - l.started);
+    std::string host, there;
+    std::vector<SimDump> found;
+    if (split_remote(l.dir, &host, &there)) {
+        std::string listed;
+        if (fs_run(l.dir, files_written_command(ago, {"*.rpt", "*.twr", "*.mrp", "*.json", "*.txt", "*.summary", "*.log", "*.stat", "*.utilization"}), &listed, 20'000))
+            found = sim_find_read(listed, ago);
+    } else {
+        found = files_written_here(l.dir, l.started - 2, fpga_results_file);
+    }
+    if (found.size() > kMostFiles) found.resize(kMostFiles);
+    // (oldest first: of two of the same stage, the newer's taken)
+    for (auto it = found.rbegin(); it != found.rend(); ++it) {
+        std::string text;
+        if (!fs_read(l.dir + "/" + it->path, &text)) continue;
+        fpga_results_take(it->path, text, &r);
+        if (std::vector<TimingPath> p = timing_paths(text); !p.empty()) out.paths = std::move(p);
+    }
+    // (nextpnr's --placed-svg and --routed-svg, the newest of each: copied into blit's cache, to be shown as pictures)
+    {
+        std::vector<SimDump> svgs;
+        if (split_remote(l.dir, &host, &there)) {
+            std::string listed;
+            if (fs_run(l.dir, files_written_command(ago, {"*.svg"}), &listed, 20'000)) svgs = sim_find_read(listed, ago);
+        } else {
+            svgs = files_written_here(l.dir, l.started - 2, is_svg);
+        }
+        const std::string base = cache_dir() + "/fpga/" + std::to_string(std::hash<std::string>{}(l.dir + "\n" + l.key));
+        for (const SimDump& s : svgs) {
+            const std::string leaf = s.path.substr(s.path.rfind('/') + 1);
+            const bool routed = leaf.find("rout") != std::string::npos;
+            std::string& into = routed ? out.routed : out.placed;
+            std::string text, err;
+            if (!into.empty() || !fs_read(l.dir + "/" + s.path, &text, 256u << 20) || text.find("<svg") == std::string::npos) continue;
+            const std::string kept = base + (routed ? "-routed.svg" : "-placed.svg");
+            if (fs_mkdirs(cache_dir() + "/fpga", &err) && fs_write(kept, text, &err)) into = kept;
+        }
+    }
+    if (r.empty() && out.placed.empty() && out.routed.empty()) return out;
+    if (r.empty()) return out;
+    if (said) r.from.insert(r.from.begin(), "the run's output");
+    const std::string kept = kept_path(l);
+    std::string was_text, err;
+    FpgaResults was;
+    const bool before = fs_read(kept, &was_text) && fpga_results_parse(was_text, &was) && !was.empty();
+    if (fs_mkdirs(cache_dir() + "/results", &err)) {
+        if (before) fs_write(kept.substr(0, kept.size() - 5) + ".before.json", was_text, &err);
+        fs_write(kept, fpga_results_json(r), &err);
+    }
+    out.words = fpga_results_words(r, before ? &was : nullptr);
+    out.page = fpga_results_markdown(r, before ? &was : nullptr, "Results: " + l.name);
+    return out;
+}
+
+}  // namespace
+
+struct App::FpgaUi {
+    std::mutex mu;
+    std::condition_variable_any cv;
+    std::deque<FpgaLook> looks;  // (mu)
+    std::vector<FpgaRead> read;  // (mu)
+    bool busy = false;       // (mu) a run's being read
+    std::vector<FpgaLook> ended;  // runs ended, their output still to be taken from their terminals
+    std::map<std::string, std::pair<std::string, std::string>> pages;  // each task's last results: its name, and the page
+    struct Paths {
+        std::string name, dir;
+        std::vector<TimingPath> paths;
+    };
+    std::map<std::string, Paths> paths;  // each task's last worst paths
+    struct Pictures {
+        std::string name, placed, routed;
+    };
+    std::map<std::string, Pictures> pictures;  // each task's last placed and routed pictures (kept copies)
+    std::string last;  // the task whose results came last
+    std::jthread worker;  // (last: it stops first)
+
+    FpgaUi() {
+        worker = std::jthread([this](std::stop_token st) {
+            for (;;) {
+                FpgaLook l;
+                {
+                    std::unique_lock lock(mu);
+                    cv.wait(lock, st, [&] { return !looks.empty(); });
+                    if (st.stop_requested()) return;
+                    l = std::move(looks.front());
+                    looks.pop_front();
+                    busy = true;
+                }
+                FpgaRead r = read_results(l);
+                {
+                    std::lock_guard lock(mu);
+                    read.push_back(std::move(r));
+                    busy = false;
+                }
+                post_wake(Wake::kResults);
+            }
+        });
+    }
+    ~FpgaUi() {
+        worker.request_stop();
+        cv.notify_all();
+    }
+    void ask(FpgaLook l) {
+        {
+            std::lock_guard lock(mu);
+            looks.push_back(std::move(l));
+        }
+        cv.notify_all();
+    }
+};
+
+// An FPGA build has ended (build_ended): read once what its terminal says
+// can be taken (fpga_sync, on the loop's next turn).
+void App::fpga_ended(u64 term, const std::string& key, const std::string& name, const std::string& dir, i64 started, u32 errors, u32 warnings) {
+    if (!fpgaui_) fpgaui_ = std::make_shared<FpgaUi>();
+    FpgaLook l;
+    l.term = term, l.key = key, l.name = name, l.dir = dir, l.started = started, l.errors = errors, l.warnings = warnings;
+    fpgaui_->ended.push_back(std::move(l));
+    post_wake(Wake::kResults);
+}
+
+// The runs that ended handed to the worker with their output; what it read put on their rows.
+void App::fpga_sync() {
+    if (!fpgaui_) return;
+    for (FpgaLook& l : std::exchange(fpgaui_->ended, {})) {
+        TermLines lines;
+        if (const Doc* d = find_doc(l.term); d && d->term && term_lines(*d, &lines)) l.output = std::move(lines.text);
+        fpgaui_->ask(std::move(l));
+    }
+    std::vector<FpgaRead> got;
+    {
+        std::lock_guard lock(fpgaui_->mu);
+        got.swap(fpgaui_->read);
+    }
+    for (FpgaRead& r : got) {
+        if (!r.placed.empty() || !r.routed.empty()) {
+            FpgaUi::Pictures& p = fpgaui_->pictures[r.key];
+            p.name = r.name;
+            if (!r.placed.empty()) p.placed = r.placed;
+            if (!r.routed.empty()) p.routed = r.routed;
+            fpgaui_->last = r.key;
+        }
+        if (r.words.empty()) continue;
+        build_results(r.term, r.words);
+        fpgaui_->pages[r.key] = {r.name, std::move(r.page)};
+        fpgaui_->last = r.key;
+        if (!r.paths.empty()) {
+            fpgaui_->paths[r.key] = {r.name, r.dir, std::move(r.paths)};
+            timing_run_ended();
+        }
+    }
+}
+
+bool App::fpga_paths(std::vector<TimingPath>* paths, std::string* name, std::string* dir) const {
+    if (!fpgaui_) return false;
+    auto it = fpgaui_->paths.find(build_chosen());
+    if (it == fpgaui_->paths.end()) it = fpgaui_->paths.find(fpgaui_->last);
+    if (it == fpgaui_->paths.end()) return false;
+    *paths = it->second.paths, *name = it->second.name, *dir = it->second.dir;
+    return true;
+}
+
+// "Show the run's results": the Run button's task's last results, else the last FPGA build's, in the Docs tab.
+void App::fpga_show_results() {
+    if (fpgaui_) {
+        auto it = fpgaui_->pages.find(build_chosen());
+        if (it == fpgaui_->pages.end()) it = fpgaui_->pages.find(fpgaui_->last);
+        if (it != fpgaui_->pages.end()) return docs_open("Results: " + it->second.first, it->second.second);
+    }
+    notify("No FPGA build's results yet: run its synthesis or place and route", 1);
+}
+
+// "Show the placed design", "Show the routed design": nextpnr's picture of
+// it from the Run button's task's last run (else the last FPGA build's), in
+// a tab of its own (drawn again as the next run writes it).
+void App::fpga_picture(bool routed) {
+    const FpgaUi::Pictures* p = nullptr;
+    if (fpgaui_) {
+        auto it = fpgaui_->pictures.find(build_chosen());
+        if (it == fpgaui_->pictures.end() || (routed ? it->second.routed : it->second.placed).empty()) it = fpgaui_->pictures.find(fpgaui_->last);
+        if (it != fpgaui_->pictures.end() && !(routed ? it->second.routed : it->second.placed).empty()) p = &it->second;
+    }
+    if (!p) return notify(routed ? "No routed design yet: run nextpnr with --routed-svg FILE" : "No placed design yet: run nextpnr with --placed-svg FILE", 1);
+    const std::string& path = routed ? p->routed : p->placed;
+    const std::string title = (routed ? "Routed: " : "Placed: ") + p->name;
+    for (const std::unique_ptr<Pane>& pane : panes_)
+        for (size_t i = 0; i < pane->docs.size(); ++i)
+            if (pane->docs[i]->image && pane->docs[i]->title == title) {
+                focus_pane(pane.get());
+                tab_show(i);
+                return;
+            }
+    Doc* d = add_doc(pane_->tab + 1);
+    d->title = title;
+    d->read_only = true;
+    d->image = picture_view(path);
+    tab_show(pane_->tab + 1);
+    dirty_ = true;
+}
+
+bool App::fpga_busy() const {
+    if (!fpgaui_) return false;
+    if (!fpgaui_->ended.empty()) return true;
+    std::lock_guard lock(fpgaui_->mu);
+    return fpgaui_->busy || !fpgaui_->looks.empty() || !fpgaui_->read.empty();
+}
+
+}  // namespace blit

@@ -33,6 +33,7 @@
 #include "serialtab.hpp"
 #include "tree.hpp"
 #include "wake.hpp"
+#include "wavetabs.hpp"
 
 namespace blit {
 
@@ -1838,6 +1839,25 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", wave_frames(std::atoi(arg.c_str())).c_str());
         } else if (verb == "waveuntil") {  // waveuntil:FILE, the main loop run until FILE is there (a writer done) and nothing more is drawn (20 s at most)
             if (!wave_until(arg)) std::fprintf(stderr, "waveuntil: %s never came\n", arg.c_str());
+        } else if (verb == "tcldump") {  // the Tcl session's tool, whether it runs, and its tab's lines (an error's marked !, an object's @)
+            std::fprintf(stderr, "%s\n", tcl_dump().c_str());
+        } else if (verb == "tclwait") {  // tclwait[:TEXT], every command sent answered (and TEXT among its lines), 20 s at most
+            settle_until([&] { return !tcl_busy() && (arg.empty() || tcl_dump().find(arg) != std::string::npos); }, 20'000);
+        } else if (verb == "wavedromdump") {  // the wave tab in front's rows on show, as "Copy as WaveDrom" copies them
+            size_t n = 0;
+            std::fprintf(stderr, "%s\n", pane_->doc->wave ? WaveTabs::wavedrom(*pane_->doc->wave, &n).c_str() : "no waves");
+        } else if (verb == "pintabdump") {  // the Pins tab: its title and its lines
+            std::fprintf(stderr, "%s\n", pintab_dump().c_str());
+        } else if (verb == "pinswait") {  // the part's pins asked of Vivado, answered (3 minutes at most)
+            settle_until([&] { return !pins_busy(); }, 180'000);
+        } else if (verb == "iladump") {  // the ILA tab: its title and its lines
+            std::fprintf(stderr, "%s\n", ila_dump().c_str());
+        } else if (verb == "ilawait") {  // what was asked of Vivado for the ILA tab, answered (3 minutes at most)
+            settle_until([&] { return !ila_busy(); }, 180'000);
+        } else if (verb == "timingdump") {  // the Timing tab: its title and its lines
+            std::fprintf(stderr, "%s\n", timing_dump().c_str());
+        } else if (verb == "resultswait") {  // what the FPGA builds that ended came to read from their reports (20 s at most)
+            settle_until([&] { return !fpga_busy(); }, 20'000);
         } else if (verb == "simwait") {  // the dumps of the simulation runs that ended looked for (20 s at most), and opened
             settle_until([&] { return !sim_busy(); }, 20'000);
         } else if (verb == "pdftextat") {  // pdftextat:N:TEXT, where TEXT is on page N (its text read): x0,y0,x1,y1 in pixels

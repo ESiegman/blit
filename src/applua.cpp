@@ -323,6 +323,16 @@ bool App::script_api(const char* name) {
 
 std::vector<std::string> App::script_hidden_builds() const { return script_ ? script_->build_hidden : std::vector<std::string>(); }
 
+// The runners looked for: the built-in ones init.lua has not taken away, then its own.
+std::vector<TestRunner> App::test_runners() {
+    std::vector<TestRunner> out;
+    for (const TestRunner& r : builtin_test_runners())
+        if (!script_ || (std::ranges::find(script_->test_hidden, r.name) == script_->test_hidden.end() && std::ranges::find(script_->test_runners, r.name, &TestRunner::name) == script_->test_runners.end()))
+            out.push_back(r);
+    if (script_) out.insert(out.end(), script_->test_runners.begin(), script_->test_runners.end());
+    return out;
+}
+
 // The systems init.lua added (blit.build.add) that the folder has, and their tasks.
 void App::script_build(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>* tasks) {
     if (!script_ || !script_->L || script_->build_hooks.empty()) return;

@@ -26,6 +26,7 @@
 
 #include "font.hpp"
 #include "raster.hpp"
+#include "waveanalog.hpp"
 #include "waveview.hpp"
 
 namespace blit {
@@ -62,6 +63,8 @@ struct WaveTileRow {
     WaveFormat fmt;
     u8 colour = 0;
     u8 part = 0;
+    // (A plot's pyramid, for a column's lowest and highest: none for a float's bits.)
+    std::shared_ptr<const WaveRange> range;
     double lo = 0, hi = 0;
 };
 

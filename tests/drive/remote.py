@@ -361,7 +361,7 @@ def test_hosts_ports_the_log_and_programs_there(t):
         got = run(there, "remotewait;frame;lua:print(blit.workdir());remotelog", port, env={"BLIT_FAKE_ARGS": args})
         said = [l for l in got.split(" ;; ") if "fake-ssh.sh" not in l]
         check(t, "a host:port: ssh -p, and the log", re.sub(r"Darwin \w+|Linux \w+", "SYSTEM", re.sub(r"answered in \d+ ms", "answered in N ms", " ;; ".join(said))),
-              "blit: ssh://box:2222~/work ;; box:2222 ;;   connecting to box:2222 ;;   up: blit-agent 9 (SYSTEM), level 9, lasting; hello answered in N ms")
+              "blit: ssh://box:2222~/work ;; box:2222 ;;   connecting to box:2222 ;;   up: blit-agent %s (SYSTEM), level %s, lasting; hello answered in N ms" % (agent_level(t), agent_level(t)))  # (the level protocol.hpp has)
         with open(args) as f:
             check(t, "(ssh given the port, and the host without it)", re.sub(r".* (-p \S+ -- \S+)$", r"\1", f.read().strip().splitlines()[-1]), "-p 2222 -- box")
         script = ("lua:local r = blit.system({'sh', '-c', 'pwd && echo $0 >&2 && exit 3'}, {host = 'box', cwd = '%s'}) print(r.code, r.stdout, r.stderr);"
@@ -1346,6 +1346,12 @@ exec docker run --rm -i --platform "$platform" "$image" /bin/sh -c "$cmd"
 """
 
 
+def agent_level(t):
+    """The agent's level as protocol.hpp has it (kAgentLevel): what blit's agents built from these sources say."""
+    with open(os.path.join(t.here, "..", "src", "agent", "protocol.hpp")) as f:
+        return re.search(r"kAgentLevel = (\d+);", f.read()).group(1)
+
+
 def test_the_agents_for_boards(t):
     # blit's agents for a Raspberry Pi's 32-bit system and a RISC-V board,
     # each run where it would be (in Docker, emulated): copied there,
@@ -1366,7 +1372,7 @@ def test_the_agents_for_boards(t):
         look = "lua:print(blit.system({'uname', '-m'}, {host = 'box'}).stdout)"
         out = t.once("remotewait;dump;%s;remotelog" % look, "ssh://box/etc/hostname", size="1200x700", timeout=600)
         up = [l.strip() for l in out if "up: blit-agent" in l]
-        t.check("%s: its agent started there" % name, [re.sub(r", level.*", "", l) for l in up], ["up: blit-agent 9 (Linux %s)" % machine])
+        t.check("%s: its agent started there" % name, [re.sub(r", level.*", "", l) for l in up], ["up: blit-agent %s (Linux %s)" % (agent_level(t), machine)])
         t.check("%s: a program run there" % name, [l for l in out if l == "blit: " + machine], ["blit: " + machine])
         ran += 1
     if not ran:

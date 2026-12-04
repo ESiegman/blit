@@ -15,6 +15,7 @@
 // each only if it was written during the run (a name in the output or the
 // command is looked for there too, under that folder, for a command that
 // went into another one first).
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -67,5 +68,10 @@ std::vector<SimDump> sim_find_here(const std::string& dir, i64 since);
 // in seconds, measured here, so that the two clocks need not agree).
 std::string sim_find_command(i64 ago);
 std::vector<SimDump> sim_find_read(std::string_view out, i64 ago);
+
+// The same for any files: those whose names `want` takes (here), or that
+// match one of find's -name patterns (there; read by sim_find_read).
+std::vector<SimDump> files_written_here(const std::string& dir, i64 since, bool (*want)(std::string_view name));
+std::string files_written_command(i64 ago, std::initializer_list<std::string_view> names);
 
 }  // namespace blit

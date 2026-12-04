@@ -138,6 +138,12 @@ public:
     // max_bytes: the memory the Wave may take (0: no limit). Past it the
     // reader stops, and error says how far it got.
     explicit VcdReader(Wave* into, u64 max_bytes = 0);
+    // A reader of a part of the same dump's body (WaveLoad's parts read at
+    // once), into a Wave of its own with `of`'s lanes, empty: fed bytes from
+    // the start of a line that starts with a #time, to the start of another.
+    // A $dumpon whose $dumpoff came before the part is kept as a stretch
+    // from ~0, for the parts to be put together.
+    VcdReader(Wave* part, const VcdReader& of, u64 max_bytes);
     ~VcdReader();
     VcdReader(const VcdReader&) = delete;
     VcdReader& operator=(const VcdReader&) = delete;
@@ -155,6 +161,20 @@ public:
     // Wave is done.
     void finish();
     u64 memory() const { return mem_; }
+    // In the body, between tokens, in nothing begun: where a part may start.
+    bool between() const { return body_ && !skip_ && !want_ && carry_.empty() && !stopped_; }
+    u64 line() const { return line_; }
+    u64 now() const { return now_; }
+    bool timed() const { return timed_; }
+    // Parts read at once were put in place of what comes next in the
+    // dump: read on after them, at `now` (their last time; `start`, their
+    // first, where none came before), `lines` and `mem` bytes further on,
+    // with notes_dropped more notes than were kept.
+    // Past the budget it stops, as it would have.
+    void went_on(u64 start, u64 now, u64 lines, u64 mem, u32 notes_dropped);
+    u32 notes_dropped() const { return notes_dropped_; }
+    // It stops, and says why (where a part could not be read).
+    void fail(std::string why);
 
 private:
     struct Ids;
@@ -177,7 +197,8 @@ private:
 
     Wave* w_;
     u64 max_ = 0, mem_ = 0;
-    std::unique_ptr<Ids> ids_;
+    std::shared_ptr<Ids> ids_;  // (a part's: its dump's, as they were once the header was read)
+    bool part_ = false;
     std::string carry_;     // a token cut by the end of the last piece
     u64 line_ = 1;          // (for notes: the line the token being read is on)
     // In the definitions: the keyword being read and its words so far.
@@ -316,11 +337,14 @@ public:
     // An FST file, by its path (read_fst), told about in the same way;
     // read() is an estimate, from where libfst has got to.
     WaveLoad(std::shared_ptr<Wave> into, std::string fst_path, u64 max_bytes, std::function<void()> notify = {});
-    // An FST file had first by `fetch`, on the load's thread (another
-    // machine's, fetched into a file here: its path, or false and why, which
-    // becomes the wave's error), then read as above, and that file removed.
-    using Fetch = std::function<bool(std::stop_token stop, std::string* path, std::string* why)>;
-    WaveLoad(std::shared_ptr<Wave> into, Fetch fetch, u64 max_bytes, std::function<void()> notify = {});
+    // A dump had first by `fetch`, on the load's thread (another machine's:
+    // its bytes, or false and why, which becomes the wave's error), then read
+    // as its first bytes say: the lanes blit's agent sent of one it read
+    // there (wavewire.hpp), taken as they are; an FST, written into a file
+    // in `scratch` (libfst reads only a file), read as above and removed; a
+    // VCD or an ILA capture's CSV, read from the bytes (not followed).
+    using Fetch = std::function<bool(std::stop_token stop, std::string* bytes, std::string* why)>;
+    WaveLoad(std::shared_ptr<Wave> into, Fetch fetch, std::string scratch, u64 max_bytes, std::function<void()> notify = {});
     ~WaveLoad();  // stops it, and waits for it
     WaveLoad(const WaveLoad&) = delete;
     WaveLoad& operator=(const WaveLoad&) = delete;
@@ -332,6 +356,14 @@ public:
     u64 read() const { return read_.load(std::memory_order_relaxed); }  // bytes so far
     u64 size() const { return size_.load(std::memory_order_relaxed); }  // (a followed file's: as large as it has been read)
     bool finished() const { return finished_.load(std::memory_order_acquire); }
+    // A VCD of 1 GB or more, on this machine, is read in
+    // parts at once once its header is read: its body cut at lines with a
+    // #time, every 64 MB or so, the parts read on threads of their own and
+    // put in place in turn (the waves on show grow a part at a time). How
+    // many parts it was cut into (0: read in one), and whether they are
+    // being read now.
+    u32 parts() const { return parts_.load(std::memory_order_relaxed); }
+    bool in_parts() const { return in_parts_.load(std::memory_order_relaxed); }
     void stop();
     void wait();  // (for tests and tools)
 
@@ -348,6 +380,7 @@ private:
     void run(std::stop_token stop, ReadAt read_at, u64 max_bytes, Follow follow);
     void run_fst(std::stop_token stop, const std::string& path, u64 max_bytes);
     bool wait_more(std::stop_token stop);
+    u64 read_parts(std::stop_token stop, const ReadAt& read_at, u64 from, u64 size, VcdReader& vcd, u64 max_bytes);
 
     std::shared_ptr<Wave> wave_;
     std::atomic<u64> size_{0};  // (a fetched FST's is known only once it is here)
@@ -356,6 +389,8 @@ private:
     std::atomic<bool> finished_{false};
     std::atomic<bool> waiting_{false}, rewritten_{false};
     std::atomic<u64> grown_{0};
+    std::atomic<u32> parts_{0};
+    std::atomic<bool> in_parts_{false};
     mutable std::mutex more_mu_;
     std::condition_variable_any more_cv_;
     u64 asked_ = 0;  // (more_mu_) more() calls
