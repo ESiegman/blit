@@ -1389,7 +1389,7 @@ def test_fake_each_mpi_rank(t):
         for r, var in ((1, "OMPI_COMM_WORLD_RANK"), (0, "OMPI_COMM_WORLD_RANK"), (2, "PMIX_RANK")):
             procs.append(subprocess.Popen([ranker, "60"], env=dict(os.environ, **{var: str(r)})))
         procs.append(subprocess.Popen(["sleep", "60"], env=dict(os.environ, OMPI_COMM_WORLD_RANK="3")))  # (another program: left out)
-        got = fake(t, "command:Debug each MPI rank;debugwait:stopped;debugdump")
+        got = fake(t, "command:Debug each MPI rank;debugwait:stopped;wait:2000;debugdump")  # (the others may stop after the one shown)
         sessions = got.split(" ;; ")[-1].split(";")[0].removeprefix("sessions: ").replace("*", "").split(", ")
         t.check("a session for each rank (the one shown the last to stop)", sorted(sessions), ["rank 0 stopped", "rank 1 stopped", "rank 2 stopped"])
         pids = sorted(int(json.loads(l.split(" ", 1)[1])["pid"]) for l in logged(t, "attach "))

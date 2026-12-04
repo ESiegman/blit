@@ -4296,7 +4296,8 @@ The program must be using a Metal device; on a Mac only.
 
 The other, `"capture": "rocm"`, is for a HIP program on an AMD GPU: the
 Run button runs it with ROCm's rocr-debug-agent (`HSA_TOOLS_LIB` names
-`librocm-debug-agent.so.2`, looked for under `$ROCM_PATH/lib`,
+`librocm-debug-agent.so.2`, looked for under `$ROCM_PATH/lib` (the
+environment's own `ROCM_PATH`, if it sets one),
 `/opt/rocm*/lib` and `/opt/rocm/core-*/lib` on the machine it runs on,
 after any tools already named), which writes every wave of a GPU fault to
 `.blit/gpu-dumps/NAME.txt`. When the run fails, that dump opens as a *GPU

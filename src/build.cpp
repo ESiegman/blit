@@ -646,7 +646,9 @@ void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string
             "else echo \"blit: no librocm-debug-agent.so.2 under ${ROCM_PATH:-/opt/rocm}: run without rocr-debug-agent\" >&2; fi; "
             "ROCM_DEBUG_AGENT_OPTIONS=\"--output=$f\"; export ROCM_DEBUG_AGENT_OPTIONS; "
             "mkdir -p \"${f%/*}\" && rm -f \"$f\"; echo $$ > \"${f%.*}.pid\"; exec \"$@\"";
-        t.cmd = "sh -c " + sh_quote(kScript) + " " + kGpuDumpWord + " " + sh_quote(file) + " " + (cmd.empty() ? "" : cmd) + program + (t.args.empty() ? "" : " " + t.args);
+        // (The configuration's variables and the environment's before it, so
+        // that their ROCM_PATH, or an HSA_TOOLS_LIB of their own, are its.)
+        t.cmd = cmd + "sh -c " + sh_quote(kScript) + " " + kGpuDumpWord + " " + sh_quote(file) + " " + program + (t.args.empty() ? "" : " " + t.args);
     }
 }
 

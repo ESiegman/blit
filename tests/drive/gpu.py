@@ -176,9 +176,9 @@ def test_a_run_with_the_debug_agent(t):
     t.write("proj/fault", '#!/bin/sh\necho "lib: $HSA_TOOLS_LIB" > seen.txt\necho "opts: $ROCM_DEBUG_AGENT_OPTIONS" >> seen.txt\n'
             '[ "$1" = ok ] && exit 0\ncp dump.txt "${ROCM_DEBUG_AGENT_OPTIONS#--output=}"\nexit 134\n', mode=0o755)
     t.write("proj/hang", HANG, mode=0o755)
-    t.write("proj/.blit/run.json", '{ "environments": { "dumps": { "capture": "rocm" } },\n'
+    t.write("proj/.blit/run.json", '{ "environments": { "dumps": { "capture": "rocm", "ROCM_PATH": "%s/rocm" } },\n' % p +
             '  "configurations": [ { "name": "fault", "program": "fault" }, { "name": "fine", "program": "fault", "args": ["ok"] }, { "name": "hang", "program": "hang" } ] }\n')
-    env = {"ROCM_PATH": p + "/rocm", "HSA_TOOLS_LIB": None}
+    env = {"HSA_TOOLS_LIB": None}  # (ROCM_PATH the environment's: a login shell's profile may set its own, as Arch's ROCm does)
     choose = "workdir:%s;frame;runconfdump;command:Show Build;frame;key:Home;frame;key:Return;frame" % p
     got = t.once(choose + ";buildrun;buildwait;problemswait:MEMORY_VIOLATION;frame;docdump:3", env=env)
     t.check("the program ran with the agent and its file", open(p + "/seen.txt").read(),
@@ -193,7 +193,7 @@ def test_a_run_with_the_debug_agent(t):
     t.check("without the preset: no agent", open(p + "/seen.txt").read(), "lib: \nopts: \n")
     # "Dump the GPU's waves": a hung run sent SIGQUIT, its dump opened. (Its
     # process's maps say the agent is loaded: Linux's /proc.)
-    got = t.once(choose + ";command:Dump the GPU's waves;frame", env=env)
+    got = t.once(choose + ";command:Dump the GPU's waves;wait:1500;frame", env=env)
     t.check("not running: said", [l for l in got if l.startswith("blit: ")][-1:], ["blit: The program is not running: Run it first, in ROCm's environment"])
     if t.mac:
         return t.skip("Dump the GPU's waves: /proc is Linux's")

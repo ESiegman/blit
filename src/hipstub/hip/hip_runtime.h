@@ -16,7 +16,12 @@
 #define __managed__ __attribute__((managed))
 #define __launch_bounds__(...) __attribute__((amdgpu_flat_work_group_size(1, __VA_ARGS__)))
 #define __forceinline__ inline __attribute__((always_inline))
+// (A keyword of clang's for CUDA and HIP since clang 15, as HIP's own
+// headers know: defined over it, libc++'s __attribute__((__noinline__))
+// breaks, as macOS's <string> has it.)
+#if !defined(__has_feature) || !__has_feature(cuda_noinline_keyword)
 #define __noinline__ __attribute__((noinline))
+#endif
 #define __restrict__ __restrict
 #ifndef __HIP_PLATFORM_AMD__
 #define __HIP_PLATFORM_AMD__ 1
