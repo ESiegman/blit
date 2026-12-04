@@ -418,7 +418,7 @@ target_sources(blit PRIVATE src/serial.cpp src/streamtab.cpp src/serialtab.cpp s
 # The loopback socket module (a tool's TCP port here, connected to again as
 # it comes and goes, or listened on), and a board's RTT channels,
 # semihosting output and defmt logs as tabs of the serial tab's kind.
-target_sources(blit PRIVATE src/loopback.cpp src/linktab.cpp src/rtt.cpp src/apprtt.cpp)
+target_sources(blit PRIVATE src/loopback.cpp src/linktab.cpp src/rtt.cpp src/apprtt.cpp src/livewatch.cpp)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(blit PRIVATE src/serial_linux.cpp)
   if(TARGET blit-agent)
@@ -551,6 +551,9 @@ if(BLIT_DEV)
   # The size view's map reader and treemap (tests/drive/sizes.py).
   add_executable(blit_sizemap_test tests/sizemap_test.cpp)
   target_link_libraries(blit_sizemap_test PRIVATE blit_core)
+  add_executable(blit_livewatch_test tests/livewatch_test.cpp src/livewatch.cpp src/loopback.cpp)
+  target_link_libraries(blit_livewatch_test PRIVATE blit_core blit_lsp)
+  add_test(NAME livewatch COMMAND blit_livewatch_test)
 
   enable_testing()
   add_test(NAME fuzz COMMAND blit_fuzz 100 600)

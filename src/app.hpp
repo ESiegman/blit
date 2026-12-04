@@ -1901,6 +1901,10 @@ private:
     void debug_periph_open();  // "Show the peripherals" (a board's SVD)
     bool debug_periph_key(const SDL_KeyboardEvent& k);
     std::string debug_periph_dump();
+    void debug_live_open();  // "Show the live watch" (livewatch.hpp)
+    void debug_live_add();   // "Watch live..."
+    bool debug_live_key(const SDL_KeyboardEvent& k);
+    std::string debug_live_dump();
     bool debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then);
     void debug_fault_goto(u64 addr);
     std::string debug_fault_dump(bool report);  // (the tests: the Debug tab's line, or the report's lines)

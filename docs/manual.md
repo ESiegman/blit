@@ -4793,6 +4793,36 @@ The tab's keys, while the board is stopped:
 
 Values that changed since the stop before are in the accent colour.
 
+**Live watch.** **Watch live…** adds an expression, a global's or a
+static's (`motor.speed`, `samples[3]`, `state`), to the **Live watch**
+tab, whose values update by themselves while the board runs:
+
+```
+Live watch · 10 Hz · OpenOCD's Tcl port · running
+total  = 2726724423  unsigned int  0x20000000
+mode   = RUN (1)  enum mode  0x20000004
+gains  = {1, 0.5, 0.25}  float [3]  0x20000008
+```
+
+At a stop, the debugger says what each expression is: its address, its
+size and its type (gdb's `ptype`, typedefs resolved); then its bytes are
+read through a second connection to the board's server, which gdb cannot
+give while the board runs: OpenOCD's Tcl port (`read_memory`; OpenOCD
+serves gdb and this at once, and a Cortex-M reads its memory while it
+runs), or QEMU's QMP (`xp`). A session started while the tab has
+expressions opens that connection; one started with none reads from the
+next session on. probe-rs's gdb server holds the probe alone, so for an
+ST-LINK or CMSIS-DAP board live watch needs `"debug": "openocd"` in its
+`board`; J-Link and pyOCD are not had yet. Values are read only while the
+tab is in front, and the tab is drawn again only when one changes; those
+that changed in the last read are in the accent colour. Expressions are
+kept in the folder's session.
+
+The tab's keys: **a** adds an expression, **Enter** changes the one under
+the cursor (nothing typed takes it away), **d** or **Delete** takes it
+away, **h** shows values in hex or not, **+** and **-** change the rate
+(1, 2, 5, 10, 20 or 50 reads a second; 10 at first).
+
 **Show the fault report** (that section's row, or Command search) opens
 it wide in a tab: every bit set in words, the stacked frame and the
 faulting address where it is valid. Enter on the stacked PC (or LR,

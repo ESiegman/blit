@@ -219,6 +219,28 @@ std::string jlink_channel(int n) { return n ? "$$SEGGER_TELNET_ConfigStr=RTTCh;"
 
 // ---------------------------------------------------------------- OpenOCD's Tcl port
 
+bool board_live(BoardStreams* s, const std::string& p, const std::function<u16()>& free_port, std::string* why) {
+    if (p == "openocd" || p == "esp") {
+        if (!s->tcl_port) {
+            s->tcl_port = free_port();
+            if (!s->tcl_port) return *why = "Live watch needs a free port for OpenOCD's Tcl server, and none could be had", false;
+            s->openocd_words += " -c " + sh_word("tcl_port " + std::to_string(s->tcl_port));
+        }
+        s->live_kind = "openocd", s->live_port = s->tcl_port;
+        return true;
+    }
+    if (p == "qemu") {
+        const u16 port = free_port();
+        if (!port) return *why = "Live watch needs a free port for QEMU's QMP, and none could be had", false;
+        s->qemu_words += " -qmp " + sh_word("tcp:127.0.0.1:" + std::to_string(port) + ",server=on,wait=off");
+        s->live_kind = "qemu", s->live_port = port;
+        return true;
+    }
+    *why = p == "probe-rs" ? "Live watch goes through OpenOCD's Tcl port or QEMU: probe-rs's gdb server holds the probe alone (board.debug = \"openocd\" for an ST-LINK or CMSIS-DAP board)"
+                           : "Live watch is not had through " + p + " yet: OpenOCD's Tcl port and QEMU are its ways";
+    return false;
+}
+
 std::string tcl_command(std::string_view line) { return std::string(line) + '\x1a'; }
 
 std::vector<std::string> tcl_answers(std::string& buf) {

@@ -446,16 +446,24 @@ void App::rtt_far(const BuildTask& c, const std::string& elf, const std::string&
 void App::rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) {
     const Board& b = c.board;
     if (!b.rtt && !b.semihosting) return;
+    // (Live watch's connection, as the plan had it: kept in the streams made again here.)
+    const u16 live_port = plan->streams.live_port;
+    auto keep_live = [&](BoardStreams* s) {
+        std::string why;
+        if (live_port) board_live(s, plan->preset, [live_port] { return live_port; }, &why);
+    };
     std::string host, there;
     if (split_remote(elf, &host, &there)) {  // (made ready before the session began: rtt_session_ready)
         if (!rttui_ || !rttui_->far.contains(c.name)) return;
-        const BoardStreams s = rttui_->far[c.name].streams;
+        BoardStreams s = rttui_->far[c.name].streams;
+        keep_live(&s);
         rttui_->far.erase(c.name);  // (the next session fetches the ELF again: it may have been built anew)
         *plan = board_debug(b, there, attach, flash_tool_for(b).empty(), &s);  // (as its machine has it)
         rtt_serve(c, elf, s);
         return;
     }
-    const BoardStreams s = rtt_streams(c, elf, plan->preset, false);
+    BoardStreams s = rtt_streams(c, elf, plan->preset, false);
+    keep_live(&s);
     *plan = board_debug(b, elf, attach, flash_tool_for(b).empty(), &s);
     rtt_serve(c, elf, s);
 }

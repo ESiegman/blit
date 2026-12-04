@@ -508,6 +508,8 @@ void App::commands_create() {
     own("Show the disassembly", {}, [this] { debug_disasm_open(); });
     own("Show the fault report", {}, [this] { debug_fault_open(); });
     own("Show the peripherals", {}, [this] { debug_periph_open(); });
+    own("Watch live\xE2\x80\xA6", {}, [this] { debug_live_add(); });
+    own("Show the live watch", {}, [this] { debug_live_open(); });
     own("Show memory at\xE2\x80\xA6", {}, [this] { debug_memory_pick(); });
     own("Next page of memory", {}, [this] { debug_memory_page(1); });
     own("Previous page of memory", {}, [this] { debug_memory_page(-1); });

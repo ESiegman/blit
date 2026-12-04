@@ -19,6 +19,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -26,6 +27,7 @@
 #include <cstring>
 #include <map>
 #include <set>
+#include <mutex>
 #include <thread>
 
 #include <fcntl.h>
@@ -55,6 +57,7 @@
 #include "packs.hpp"
 #include "remote.hpp"
 #include "render.hpp"
+#include "livewatch.hpp"
 #include "rtt.hpp"
 #include "syntax.hpp"
 #include "textbox.hpp"
@@ -716,6 +719,28 @@ struct Debugger::State : DebugSession {
     std::vector<PeriphLine> periph_lines;
     std::string periph_filter;
     int periph_radix = 16;
+    // Live watch: the expressions (kept in the folder's session), what each
+    // is (as the debugger said at a stop) and its bytes as last read; the
+    // tab's lines; the reader on its thread, through the board server's
+    // second connection (livewatch.hpp), and why there is none.
+    struct LiveVar {
+        std::string expr;
+        bool resolved = false, asked = false;
+        std::string why;
+        u64 addr = 0;
+        u32 size = 0;
+        LiveType type;
+        std::string bytes;
+        bool changed = false;
+    };
+    std::vector<LiveVar> live;
+    std::vector<i32> live_lines;
+    u64 live_doc = 0, live_gen = 0;
+    bool live_hex = false;
+    int live_hz = 10, live_state = -1;
+    std::string live_kind, live_why;
+    u16 live_port = 0;
+    std::shared_ptr<struct LivePoller> live_poller;
     std::shared_ptr<const FaultReport> fault_shown;
     u32 fault_width = 0;
     std::vector<u32> fault_rows;
@@ -1248,6 +1273,7 @@ std::string Debugger::debug_session_text() const {
     for (const auto& [id, c] : u.exceptions) out += "exception\t" + session_field(id) + "\t" + (c.on ? "1" : "0") + "\t" + session_field(c.cond) + "\n";
     for (const std::string& line : u.con_history) out += "console\t" + session_field(line) + "\n";
     for (const std::string& name : u.periph_pinned) out += "periphpin\t" + session_field(name) + "\n";
+    for (const State::LiveVar& l : u.live) out += "live\t" + session_field(l.expr) + "\n";
     return out;
 }
 
@@ -1263,6 +1289,7 @@ void Debugger::debug_session_take(const std::vector<std::string>& lines) {
     u.exceptions.clear();
     u.con_history.clear();
     u.periph_pinned.clear();
+    u.live.clear();
     for (const std::string& line : lines) {
         std::vector<std::string_view> f;
         std::string_view rest = line;
@@ -1290,6 +1317,9 @@ void Debugger::debug_session_take(const std::vector<std::string>& lines) {
             u.con_history.push_back(session_unfield(rest));
         } else if (f[0] == "periphpin" && f.size() == 1 && !rest.empty()) {
             u.periph_pinned.insert(session_unfield(rest));
+        } else if (f[0] == "live" && f.size() == 1 && !rest.empty()) {
+            u.live.push_back({});
+            u.live.back().expr = session_unfield(rest);
         }
     }
     if (u.con_history.size() > State::kConHistory) u.con_history.erase(u.con_history.begin(), u.con_history.end() - State::kConHistory);
@@ -1587,6 +1617,12 @@ bool Debugger::debug_board_plan(bool attach, BuildTask* c, std::string* elf, Boa
     const bool remote = split_remote(*elf, &host, &there);
     BoardStreams streams;  // (its RTT and semihosting, here: apprtt.cpp)
     if ((b.rtt || b.semihosting) && !remote) streams = host_.rtt_streams(*c, *elf, board_preset(b), false);
+    // (Live watch's second connection, where it has expressions: livewatch.hpp.)
+    s_->live_why.clear();
+    if (!s_->live.empty()) {
+        if (remote) s_->live_why = "Live watch on another machine's board is not had yet";
+        else board_live(&streams, board_preset(b), loopback_free_port, &s_->live_why);
+    }
     *plan = board_debug(b, remote ? there : *elf, attach, load, &streams);  // (as its machine has it)
     return true;
 }
@@ -1652,6 +1688,7 @@ void Debugger::debug_board_begin(const BuildTask& c, const BoardDebug& planned, 
     // (Its RTT and semihosting tabs, before the debugger starts: apprtt.cpp.)
     BoardDebug plan = planned;
     host_.rtt_session(c, elf, attach, &plan);
+    debug_live_start(plan.streams);
     if (u.state != State::kIdle) debug_park();  // (beside the session under way)
     // The last board session's gdb server gone first (it may hold the probe,
     // or the port): its debugger is let go of within a second (debug_end's
@@ -2309,6 +2346,12 @@ void Debugger::debug_end() {
     }
     u.dap.reset();
     u.state = State::kIdle;
+    if (u.board && u.live_poller) {  // (the live watch's reader goes with the board's server)
+        u.live_poller.reset();
+        u.live_kind.clear(), u.live_port = 0;
+        for (State::LiveVar& l : u.live) l.resolved = l.asked = false, l.changed = false;
+        debug_live_refill();
+    }
     if (const i64 pid = u.term_doc ? host_.term_pid(std::exchange(u.term_doc, 0)) : 0; pid > 0) ::kill(static_cast<pid_t>(pid), SIGTERM);  // (the terminal's shell ends: its tab says it is done)
     u.data.clear();  // (the debugger's ids for them were this session's, as the program's addresses were)
     u.ibreaks.clear();
@@ -2527,6 +2570,7 @@ void Debugger::debug_stack() {
         debug_frame(first < v.frames.size() ? first : 0, !instructions);
         if (v.board && !v.fault_looked && thread == v.stopped_thread) debug_fault_look();  // (a board's stop: at a fault?)
         if (v.board && thread == v.stopped_thread) debug_periph_stopped();  // (its peripherals read again, those shown)
+        if (v.board && thread == v.stopped_thread) debug_live_resolve();    // (the live watch's expressions not known yet, asked for)
         ++gen_;
         host_.redraw();
     });
@@ -2655,6 +2699,7 @@ void Debugger::debug_expand(u32 i) {
 // (the one there is kept aside in its place); one that has ended goes.
 void Debugger::debug_sync() {
     State& u = *s_;
+    debug_live_take();
     bool stopped = false;
     debug_sync_session(&stopped);
     for (size_t i = 0; i < u.others.size();) {
@@ -2672,6 +2717,7 @@ void Debugger::debug_sync() {
         ++i;
     }
     if (u.con_changed) debug_console_fill(false);
+    if (u.live_doc && u.live_state != static_cast<int>(u.state)) debug_live_refill();  // (the live watch's heading says running or stopped)
     ++gen_;
     host_.redraw();
 }
@@ -4977,6 +5023,326 @@ std::string Debugger::debug_periph_dump() {
     State& u = *s_;
     const Editor* ed = u.periph_doc ? host_.editor_of(u.periph_doc) : nullptr;
     if (!ed) return "no peripherals tab";
+    std::string out = ed->buf.text(0, ed->buf.size());
+    for (char& c : out)
+        if (c == '\n') c = '|';
+    return out;
+}
+
+// ---------------------------------------------------------------- live watch
+
+// The live watch's reader: on a thread of its own, the spans read through
+// the board server's second connection at the rate asked, each read's
+// bytes kept for the main thread (debug_live_take), which is woken only
+// when they changed; reading only while the tab is in front (`want`, the
+// live views' rule), and woken twice a second while it is not, to look.
+struct LivePoller {
+    std::mutex mu;
+    std::vector<LiveSpan> spans;
+    std::map<u64, std::string> got;  // (by a span's address)
+    std::string why;
+    bool news = false;
+    std::atomic<bool> want{true};
+    std::atomic<int> hz{10};
+    std::atomic<u64> reads{0};
+    std::jthread thread;
+};
+
+namespace {
+
+void live_run(LivePoller* p, std::string kind, u16 port, std::stop_token stop) {
+    LiveLink link(kind, LoopbackEnd{"127.0.0.1", port});
+    auto nap = [&](u64 ms) {
+        for (const u64 until = now_ns() + ms * 1'000'000ull; !stop.stop_requested() && now_ns() < until;) SDL_Delay(5);
+    };
+    while (!stop.stop_requested()) {
+        if (!p->want) {
+            nap(500);
+            wake();
+            continue;
+        }
+        const u64 began = now_ns();
+        std::vector<LiveSpan> spans;
+        {
+            std::lock_guard l(p->mu);
+            spans = p->spans;
+        }
+        std::map<u64, std::string> got;
+        std::string why;
+        for (const LiveSpan& s : spans) {
+            std::string bytes, w;
+            if (link.read(s.addr, s.len, &bytes, &w, 1000)) got[s.addr] = std::move(bytes);
+            else if (why.empty()) why = std::move(w);
+            if (stop.stop_requested()) return;
+        }
+        bool news;
+        {
+            std::lock_guard l(p->mu);
+            news = got != p->got || why != p->why;
+            if (news) p->got = std::move(got), p->why = std::move(why), p->news = true;
+        }
+        ++p->reads;
+        if (news) wake();
+        const u64 period = 1000 / static_cast<u64>(std::clamp(p->hz.load(), 1, 50)), took = (now_ns() - began) / 1'000'000ull;
+        nap(took < period ? period - took : 1);
+    }
+}
+
+}  // namespace
+
+// The board's session has begun: its streams say where its server takes
+// a second connection (none: why, in the tab), and the reader starts.
+void Debugger::debug_live_start(const BoardStreams& s) {
+    State& u = *s_;
+    u.live_poller.reset();
+    u.live_kind = s.live_kind, u.live_port = s.live_port;
+    for (State::LiveVar& l : u.live) l.resolved = l.asked = false, l.changed = false, l.bytes.clear();
+    if (!u.live_kind.empty() && u.live_port) {
+        auto p = std::make_shared<LivePoller>();
+        p->hz = u.live_hz;
+        LivePoller* raw = p.get();
+        p->thread = std::jthread([raw, kind = u.live_kind, port = u.live_port](std::stop_token stop) { live_run(raw, kind, port, stop); });
+        u.live_poller = std::move(p);
+    }
+    debug_live_refill();
+}
+
+// "Show the live watch": its tab.
+void Debugger::debug_live_open() {
+    host_.tab(s_->live_doc, "Live watch", true);
+    debug_live_fill(0);
+}
+
+// "Watch live...": an expression added (a global's or a static's: its
+// address does not change), the tab shown.
+void Debugger::debug_live_add(const std::string& typed) {
+    host_.ask(Host::kText, "Watch live (a global or a static)", typed, [this](const std::string& t) {
+        const std::string e = trimmed(t);
+        if (e.empty()) return;
+        State& u = *s_;
+        if (std::ranges::none_of(u.live, [&](const State::LiveVar& l) { return l.expr == e; })) {
+            u.live.push_back({});
+            u.live.back().expr = e;
+        }
+        debug_live_open();
+        debug_live_resolve();
+    });
+}
+
+// At a stop: each expression not known yet asked of the debugger, its
+// address, its size and its type (gdb's ptype, typedefs resolved).
+void Debugger::debug_live_resolve() {
+    State& u = *s_;
+    if (!u.dap || u.state != State::kStopped || !u.gdb) return;
+    const u64 gen = u.live_gen;
+    for (size_t i = 0; i < u.live.size(); ++i) {
+        State::LiveVar& l = u.live[i];
+        if (l.resolved || l.asked) continue;
+        l.asked = true;
+        l.why.clear();
+        auto parts = std::make_shared<std::array<std::string, 3>>();
+        auto left = std::make_shared<int>(3);
+        auto failed = std::make_shared<std::string>();
+        const std::string expr = l.expr;
+        auto done = [this, i, expr, gen, parts, left, failed](int k, const Dap::Message& m) {
+            State& v = *s_;
+            if (m.success) (*parts)[static_cast<size_t>(k)] = std::string(m.body()["result"].str());
+            else if (failed->empty()) *failed = why_not(m.message);
+            if (--*left > 0 || gen != v.live_gen || i >= v.live.size() || v.live[i].expr != expr) return;
+            State::LiveVar& w = v.live[i];
+            w.asked = false;
+            const u64 addr = std::strtoull((*parts)[0].c_str(), nullptr, 0);
+            const u32 size = static_cast<u32>(std::strtoul((*parts)[1].c_str(), nullptr, 0));
+            if (!failed->empty() || !size) {
+                w.why = !failed->empty() ? *failed : "its size is not known";
+            } else if (size > 256) {
+                w.why = "too big to watch live (" + std::to_string(size) + " bytes): a member of it, or an element";
+            } else {
+                w.addr = addr, w.size = size, w.resolved = true;
+                w.type = live_type((*parts)[2], size);
+            }
+            debug_live_spans();
+            debug_live_refill();
+            host_.redraw();
+        };
+        ++u.asking;
+        u.dap->request("evaluate", "{\"expression\":" + quoted("(unsigned long long)&(" + expr + ")") + ",\"context\":\"watch\"}", [this, done](const Dap::Message& m) {
+            if (s_->asking) --s_->asking;
+            done(0, m);
+        });
+        ++u.asking;
+        u.dap->request("evaluate", "{\"expression\":" + quoted("sizeof(" + expr + ")") + ",\"context\":\"watch\"}", [this, done](const Dap::Message& m) {
+            if (s_->asking) --s_->asking;
+            done(1, m);
+        });
+        ++u.asking;
+        u.dap->request("evaluate", "{\"expression\":" + quoted("ptype " + expr) + ",\"context\":\"repl\"}", [this, done](const Dap::Message& m) {
+            if (s_->asking) --s_->asking;
+            done(2, m);
+        });
+    }
+}
+
+// The reader told what to read: the known expressions' spans.
+void Debugger::debug_live_spans() {
+    State& u = *s_;
+    if (!u.live_poller) return;
+    std::vector<LiveSpan> vars;
+    for (const State::LiveVar& l : u.live)
+        if (l.resolved) vars.push_back({l.addr, l.size});
+    std::lock_guard lock(u.live_poller->mu);
+    u.live_poller->spans = live_spans(std::move(vars));
+}
+
+// What the reader has read since, taken in; the tab filled again when a
+// value changed (and read only while it is in front).
+void Debugger::debug_live_take() {
+    State& u = *s_;
+    if (!u.live_poller) return;
+    LivePoller& p = *u.live_poller;
+    const bool front = u.live_doc && host_.tab_width(u.live_doc) > 0;
+    p.want = front;
+    std::map<u64, std::string> got;
+    std::string why;
+    {
+        std::lock_guard l(p.mu);
+        if (!p.news) return;
+        p.news = false;
+        got = p.got;
+        why = p.why;
+    }
+    bool changed = false;
+    for (State::LiveVar& l : u.live) {
+        if (!l.resolved) continue;
+        std::string bytes;
+        for (const auto& [a, b] : got)
+            if (l.addr >= a && l.addr + l.size <= a + b.size()) bytes = b.substr(static_cast<size_t>(l.addr - a), l.size);
+        l.changed = !l.bytes.empty() && !bytes.empty() && bytes != l.bytes;
+        if (bytes != l.bytes) changed = true;
+        if (!bytes.empty()) l.bytes = std::move(bytes);
+    }
+    if (why != u.live_why && (u.live_why.empty() || !u.live_poller->got.empty() || !why.empty())) u.live_why = why, changed = true;
+    if (changed && front) debug_live_refill(), host_.redraw();
+}
+
+void Debugger::debug_live_fill(i64 at) {
+    State& u = *s_;
+    if (!u.live_doc || !host_.editor_of(u.live_doc)) {
+        u.live_doc = 0;
+        return;
+    }
+    Runs out;
+    u.live_lines.clear();
+    u.live_state = static_cast<int>(u.state);
+    std::string head = "Live watch";
+    if (u.live_poller) head += " \xC2\xB7 " + std::to_string(u.live_hz) + " Hz \xC2\xB7 " + (u.live_kind == "openocd" ? "OpenOCD's Tcl port" : "QEMU's QMP");
+    head += u.state == State::kIdle ? " \xC2\xB7 no session (F5 starts one)" : u.state == State::kStopped ? " \xC2\xB7 stopped" : u.state == State::kRunning ? " \xC2\xB7 running" : "";
+    if (u.live_hex) head += " \xC2\xB7 hex";
+    out.add(head + "\n", 4);
+    u.live_lines.push_back(-1);
+    if (!u.live_why.empty() || (u.state != State::kIdle && u.board && !u.live_poller && !u.live.empty())) {
+        out.add((!u.live_why.empty() ? u.live_why : std::string("Read live from the next session on (this one was started with nothing to watch live)")) + "\n", 4);
+        u.live_lines.push_back(-1);
+    }
+    size_t width = 0;
+    for (const State::LiveVar& l : u.live) width = std::max(width, l.expr.size());
+    for (size_t i = 0; i < u.live.size(); ++i) {
+        const State::LiveVar& l = u.live[i];
+        out.add(l.expr + std::string(width - l.expr.size(), ' ') + "  = ", 0);
+        if (l.resolved && !l.bytes.empty()) {
+            out.add(live_format(l.type, l.bytes, u.live_hex), l.changed ? 3 : 0);
+            char a[32];
+            std::snprintf(a, sizeof a, "  0x%08llx", static_cast<unsigned long long>(l.addr));
+            out.add("  " + l.type.shown + a + "\n", 4);
+        } else if (l.resolved) {
+            out.add(u.live_poller ? "\xE2\x80\xA6" : "(read while a session runs)", 4);
+            out.add("  " + l.type.shown + "\n", 4);
+        } else {
+            out.add(!l.why.empty() ? l.why : u.state == State::kStopped ? std::string("\xE2\x80\xA6") : std::string("(its address at the next stop)"), 4);
+            out.add("\n", 4);
+        }
+        u.live_lines.push_back(static_cast<i32>(i));
+    }
+    if (u.live.empty()) {
+        out.add("a adds an expression (a global's or a static's)\n", 4);
+        u.live_lines.push_back(-1);
+    }
+    host_.tab_fill(u.live_doc, std::move(out.text), std::move(out.off), std::move(out.style), at, 0, false);
+}
+
+void Debugger::debug_live_refill() {
+    State& u = *s_;
+    if (!u.live_doc) return;
+    const Editor* ed = host_.editor_of(u.live_doc);
+    debug_live_fill(ed ? static_cast<i64>(ed->buf.line_of(ed->cursor())) : 0);
+}
+
+// The tab's keys: a (an expression added), Enter (one changed), d and
+// Delete (one taken away), h (hex or not), + and - (the rate: 1 to 50 Hz).
+bool Debugger::debug_live_key(const SDL_KeyboardEvent& k) {
+    const Front f = host_.front();
+    State& u = *s_;
+    if (!u.live_doc || f.doc != u.live_doc) return false;
+    if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
+    const bool shift = k.mod & SDL_KMOD_SHIFT;
+    const bool letters = !host_.modal() || host_.vim_normal_idle();
+    const u64 line = f.ed->buf.line_of(f.ed->cursor());
+    const i32 at = line < u.live_lines.size() ? u.live_lines[line] : -1;
+    static constexpr int kRates[] = {1, 2, 5, 10, 20, 50};
+    if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift) {
+        if (at < 0) {
+            debug_live_add();
+            return true;
+        }
+        const std::string was = u.live[static_cast<size_t>(at)].expr;
+        host_.ask(Host::kText, "Watch live (a global or a static)", was, [this, was](const std::string& t) {
+            State& v = *s_;
+            const std::string e = trimmed(t);
+            for (size_t i = 0; i < v.live.size(); ++i)
+                if (v.live[i].expr == was) {
+                    if (e.empty()) v.live.erase(v.live.begin() + static_cast<std::ptrdiff_t>(i));
+                    else v.live[i] = {}, v.live[i].expr = e;
+                    break;
+                }
+            debug_live_spans();
+            debug_live_refill();
+            debug_live_resolve();
+        });
+        return true;
+    }
+    if ((k.key == SDLK_DELETE && !shift) || (letters && k.key == SDLK_D && !shift)) {
+        if (at >= 0) {
+            u.live.erase(u.live.begin() + at);
+            debug_live_spans();
+            debug_live_refill();
+        }
+        return true;
+    }
+    if (!letters) return false;
+    if (k.key == SDLK_A && !shift) return debug_live_add(), true;
+    if (k.key == SDLK_H && !shift) {
+        u.live_hex = !u.live_hex;
+        debug_live_refill();
+        return true;
+    }
+    const bool up = (k.key == SDLK_EQUALS && shift) || k.key == SDLK_PLUS || k.key == SDLK_KP_PLUS, down = (k.key == SDLK_MINUS && !shift) || k.key == SDLK_KP_MINUS;
+    if (up || down) {
+        size_t r = 0;
+        while (r + 1 < std::size(kRates) && kRates[r] < u.live_hz) ++r;
+        if (up && r + 1 < std::size(kRates)) ++r;
+        if (down && r > 0) --r;
+        u.live_hz = kRates[r];
+        if (u.live_poller) u.live_poller->hz = u.live_hz;
+        debug_live_refill();
+        return true;
+    }
+    return false;
+}
+
+std::string Debugger::debug_live_dump() {
+    State& u = *s_;
+    const Editor* ed = u.live_doc ? host_.editor_of(u.live_doc) : nullptr;
+    if (!ed) return "no live watch tab";
     std::string out = ed->buf.text(0, ed->buf.size());
     for (char& c : out)
         if (c == '\n') c = '|';

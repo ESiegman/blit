@@ -134,11 +134,34 @@ def test_qemu(t):
         t.check(
             "QEMU: a breakpoint, a step, the registers; Shift+F5 ends it",
             got + " ;; " + left(t),
-            "stopped (breakpoint); stack: square@12 main@19; vars: x=1 y=0 ;; stopped (step); stack: square@13 main@19; vars: x=1 y=1 ;; Variables | ▾ Arguments | x = 1  (u32) | ▾ Locals | y = 1  (u32) | ▾ Registers | r0 = 1  (long) | r1 = 0  (long) | r2 = 0  (long) ;; idle ;; nothing left",
+            "stopped (breakpoint); stack: square@12 main@19; vars: x=1 y=0 ;; stopped (step); stack: square@13 main@19; vars: x=1 y=1 ;; Variables | ▾ Arguments | x = 1  (u32) | ▾ Locals | y = 1  (u32) | ▾ Registers | r0 = 0x00000001  (long) | r1 = 0x00000000  (long) | r2 = 0x00000000  (long) ;; idle ;; nothing left",
         )
         # (Restart: QEMU ended, and another started, to main again.)
         got = run(t, "key:F5;debugwait:stopped;key:F10;debugwait:stopped;key:cmd+shift+F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle")
         t.check("QEMU: restart, to main again", got + " ;; " + left(t), "stopped (breakpoint); stack: main@17; vars: ;; nothing left")
+    finally:
+        end_qemus(t)
+
+
+def test_live_watch(t):
+    # Live watch: an expression added before the session; F5 starts QEMU with
+    # its QMP on a port of its own; at main its address, size and type are
+    # asked of gdb; run on, the value is read through QMP while the board
+    # runs and changes in the tab; paused, it stays; Shift+F5 ends the reader.
+    setup(t)
+    try:
+        board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", %s } }' % gdb(t))
+        got = run(t, "command:Watch live\u2026;text:total;key:Return;livedump;key:F5;debugwait:stopped;debugwait:answers;command:Show the live watch;livewait:= 0;livedump;"
+                     "key:F5;livewait:running;livewait:changed;livedump;livewait:changed;livedump;key:F6;debugwait:stopped;key:shift+F5;debugwait:idle;livedump")
+        parts = [re.sub(r"0x2000[0-9a-f]{4}", "0x2000####", re.sub(r"= [1-9][0-9]*", "= N", p)) for p in got.split(" ;; ")]
+        t.check("the live watch: before, at main, running (twice), ended", parts,
+                ["Live watch \u00b7 no session (F5 starts one)|total  = (its address at the next stop)",
+                 "Live watch \u00b7 10 Hz \u00b7 QEMU's QMP \u00b7 stopped|total  = 0  unsigned int  0x2000####",
+                 "Live watch \u00b7 10 Hz \u00b7 QEMU's QMP \u00b7 running|total  = N  unsigned int  0x2000####",
+                 "Live watch \u00b7 10 Hz \u00b7 QEMU's QMP \u00b7 running|total  = N  unsigned int  0x2000####",
+                 "Live watch \u00b7 no session (F5 starts one)|total  = (its address at the next stop)"])
+        t.check("the values read while running differ", parts and got.split(" ;; ")[2] != got.split(" ;; ")[3], True)
+        t.check("QEMU ended with it", left(t), "nothing left")
     finally:
         end_qemus(t)
 

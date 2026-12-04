@@ -184,6 +184,17 @@ public:
     bool debug_periph_key(const SDL_KeyboardEvent& k);
     bool debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then);
     std::string debug_periph_dump();  // (the tests: the tab's lines)
+    // Live watch (livewatch.hpp): expressions read while the board runs, in a tab of their own.
+    void debug_live_open();                   // "Show the live watch"
+    void debug_live_add(const std::string& typed = {});  // "Watch live..."
+    void debug_live_fill(i64 at);
+    void debug_live_refill();
+    void debug_live_resolve();               // (at a stop: the expressions' addresses, sizes and types)
+    void debug_live_take();                  // (the poller's reads taken in)
+    void debug_live_start(const BoardStreams& s);
+    void debug_live_spans();
+    bool debug_live_key(const SDL_KeyboardEvent& k);
+    std::string debug_live_dump();  // (the tests: the tab's lines)
     void debug_fault_fill(bool fresh);
     void debug_fault_relayout();  // (the report's tab, for its split's width now)
     bool debug_fault_key(const SDL_KeyboardEvent& k);  // Enter on the report's stacked PC: its source and instructions

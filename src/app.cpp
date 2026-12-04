@@ -2328,6 +2328,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
         if (debug_fault_key(k)) return;    // the fault report's (appdebug.cpp)
         if (debug_periph_key(k)) return;   // the peripherals' (appdebug.cpp)
+        if (debug_live_key(k)) return;     // the live watch's (debugger.cpp)
         if (size_key(k)) return;           // the sizes' tree (appsize.cpp)
     }
     if (script_keys_ && script_key(k)) return;  // a mapping of a script's has it (applua.cpp)
