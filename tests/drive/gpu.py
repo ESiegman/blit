@@ -146,3 +146,34 @@ def test_a_dump_opened(t):
     t.check("Enter on a group: its place", got[-1], "> |line 11")
     got = t.once(pick + ";key:Down;key:Down;key:Down;key:Return;frame;docdump:0")
     t.check("Enter on a wave: its block", got[-1], "> |wave_7: pc=0x7f044899df10 (kernel_code_entry=0x7f044899dc00 <bad(float*, int)>, kernargs=0x7f0438a00080) (stopped, reason: MEMORY_VIOLATION)")
+
+
+def test_a_run_with_the_debug_agent(t):
+    # run.json's "capture": "rocm": Run runs the program with rocr-debug-agent
+    # (HSA_TOOLS_LIB, found under ROCM_PATH; ROCM_DEBUG_AGENT_OPTIONS's
+    # --output a file of the configuration's in .blit/gpu-dumps), and when the
+    # run fails, the dump it wrote is opened, its places problems. (The
+    # program here writes the MI300X dump itself, as the agent would.)
+    p = t.path("proj")
+    os.makedirs(p + "/rocm/lib", exist_ok=True)
+    t.write("proj/rocm/lib/librocm-debug-agent.so.2", "")
+    t.write("proj/k_fault.hip", "".join("line %d\n" % i for i in range(1, 30)))
+    dump = open(os.path.join(t.here, "gpu", "rocgdb", "debug-agent-dump.txt")).read().replace("/tmp/blit-m20/", p + "/")
+    t.write("proj/dump.txt", dump)
+    t.write("proj/fault", '#!/bin/sh\necho "lib: $HSA_TOOLS_LIB" > seen.txt\necho "opts: $ROCM_DEBUG_AGENT_OPTIONS" >> seen.txt\n'
+            '[ "$1" = ok ] && exit 0\ncp dump.txt "${ROCM_DEBUG_AGENT_OPTIONS#--output=}"\nexit 134\n', mode=0o755)
+    t.write("proj/.blit/run.json", '{ "environments": { "dumps": { "capture": "rocm" } },\n'
+            '  "configurations": [ { "name": "fault", "program": "fault" }, { "name": "fine", "program": "fault", "args": ["ok"] } ] }\n')
+    env = {"ROCM_PATH": p + "/rocm", "HSA_TOOLS_LIB": None}
+    choose = "workdir:%s;frame;runconfdump;command:Show Build;frame;key:Home;frame;key:Return;frame" % p
+    got = t.once(choose + ";buildrun;buildwait;problemswait:MEMORY_VIOLATION;frame;docdump:3", env=env)
+    t.check("the program ran with the agent and its file", open(p + "/seen.txt").read(),
+            "lib: %s/rocm/lib/librocm-debug-agent.so.2\nopts: --output=%s/.blit/gpu-dumps/fault.txt\n" % (p, p))
+    t.check("the run failed: its dump opened", got[-5:-3], ["GPU dump: fault.txt", "> |2 waves in fault.txt (rocr-debug-agent) · Enter: a group's place, a wave's registers"])
+    got = t.once(choose + ";buildrun;buildwait;problemswait:MEMORY_VIOLATION;problemsdump", env=env)
+    t.check("its places problems", got[-1].split(" | ")[-3:], ["GPU dump: fault.txt 1", "file k_fault.hip", ">E 11 MEMORY_VIOLATION in bad(float*, int): 2 waves"])
+    os.remove(p + "/.blit/gpu-dumps/fault.txt")
+    got = t.once(choose + ";buildrun:fine;buildwait;frame;frame;docdump:0", env=env)
+    t.check("a run that did not fail: none opened", got[-2] != "GPU dump: fine.txt" and not os.path.exists(p + "/.blit/gpu-dumps/fine.txt"), True)
+    got = t.once(choose + ";key:Return;frame;buildrun;buildwait;frame;frame;docdump:0", env=env)
+    t.check("without the preset: no agent", open(p + "/seen.txt").read(), "lib: \nopts: \n")

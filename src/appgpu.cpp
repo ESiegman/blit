@@ -95,11 +95,17 @@ void App::gpu_dump_pick() {
     });
 }
 
-void App::gpu_dump_open(const std::string& path) {
+void App::gpu_dump_open(const std::string& path, bool quiet) {
     std::string text;
-    if (!fs_read(path, &text, 64u << 20)) return notify("Could not read " + path, 1);
+    if (!fs_read(path, &text, 64u << 20)) {
+        if (!quiet) notify("Could not read " + path, 1);
+        return;
+    }
     const std::vector<GpuDumpWave> waves = read_debug_agent_dump(text);
-    if (waves.empty()) return notify(dump_leaf(path) + " has no waves in it (not a rocr-debug-agent dump?)", 1);
+    if (waves.empty()) {
+        if (!quiet) notify(dump_leaf(path) + " has no waves in it (not a rocr-debug-agent dump?)", 1);
+        return;
+    }
     if (!gpustat_) gpustat_ = std::make_shared<GpuUi>();
     GpuUi& g = *gpustat_;
     std::erase_if(g.dumps, [&](const GpuUi::Dump& d) { return !find_doc(d.doc); });
@@ -177,6 +183,17 @@ void App::gpu_dump_open(const std::string& path) {
         problems.push_back(std::move(p));
     }
     build_crashes(d->id, d->title, std::move(problems));
+}
+
+// A run with rocr-debug-agent has failed: its dump, if it wrote one (a GPU
+// fault's), opened, its places problems. `file` as the run's command
+// names it: a whole path on the run's machine, or from its folder `dir`.
+void App::gpu_dump_after(const std::string& dir, const std::string& file) {
+    std::string host, there;
+    const bool far = split_remote(dir, &host, &there);
+    std::string path = file.starts_with('/') ? file : (far ? there : dir) + "/" + file;
+    if (far) path = remote_prefix(host) + path;
+    gpu_dump_open(path, true);
 }
 
 bool App::gpu_dump_key(const SDL_KeyboardEvent& k) {

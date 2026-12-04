@@ -548,14 +548,17 @@ void App::isa_build_output(u64 term, const std::string& dir) {
 // A task's run has ended: what it printed looked at once its terminal can be
 // read (on the loop's next turn).
 // One that failed, with a GPU's failure in what it printed: the kernel's
-// log too (gpu_kernel_log).
-void App::gpu_run_ended(u64 term, const std::string& dir, int status, bool stopped, i64 started_at) {
+// log too (gpu_kernel_log), and rocr-debug-agent's dump, where it ran
+// with it ("capture": "rocm"), opened (gpu_dump_after).
+void App::gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at) {
     const bool failed = status != 0 && !stopped;
+    std::string dump = failed ? gpu_dump_of(cmd) : std::string();
     {
         std::lock_guard lock(later_mu_);
-        later_.push_back([this, term, dir, failed, started_at] {
+        later_.push_back([this, term, dir, failed, started_at, dump = std::move(dump)] {
             isa_build_output(term, dir);
             if (failed) gpu_kernel_log(term, dir, started_at);
+            if (!dump.empty()) gpu_dump_after(dir, dump);
         });
     }
     post_wake(Wake::kRemote);

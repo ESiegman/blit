@@ -4272,6 +4272,19 @@ Run button, with Xcode's `gpucapture` (`gpucapture start -p PID -o
 FILE`), into `.blit/captures/NAME-DATE-TIME.gputrace`, and says where.
 The program must be using a Metal device; on a Mac only.
 
+The other, `"capture": "rocm"`, is for a HIP program on an AMD GPU: the
+Run button runs it with ROCm's rocr-debug-agent (`HSA_TOOLS_LIB` names
+`librocm-debug-agent.so.2`, looked for under `$ROCM_PATH/lib`,
+`/opt/rocm*/lib` and `/opt/rocm/core-*/lib` on the machine it runs on,
+after any tools already named), which writes every wave of a GPU fault to
+`.blit/gpu-dumps/NAME.txt`. When the run fails, that dump opens as a *GPU
+dump* tab, as *Open a GPU dump…* would: the waves grouped by kernel,
+reason and place, each group a problem at its line (F8). Debug runs
+without it, since rocgdb does the agent's work there. A configuration
+whose own `env` runs the agent (`HSA_TOOLS_LIB`, and
+`ROCM_DEBUG_AGENT_OPTIONS` with `--output=FILE`) has its dump opened the
+same way.
+
 ### Another editor's tasks and launch configurations
 
 A folder with VS Code's `.vscode/tasks.json` or `.vscode/launch.json` (as
