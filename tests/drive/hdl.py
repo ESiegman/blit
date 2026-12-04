@@ -773,13 +773,14 @@ def test_pins_from_vivado(t):
     t.init(INIT + "blit.opt.editor.modal = true\n")
     t.write("pins/top.sv", PINS_TOP)
     t.write("pins/files.f", "top.sv\n")
-    t.write("pins/top.xdc", PINS_XDC)
+    # (on the real part W4 is a user I/O, IO_L12N_T1_MRCC_34: btn on V6, one of bank 34's VCCO pins)
+    t.write("pins/top.xdc", PINS_XDC.replace("PACKAGE_PIN W4", "PACKAGE_PIN V6"))
     t.write("pins/build.tcl", "synth_design -top top -part xc7a35tcpg236-1\n")
     p = t.path("pins")
     got = run(t, "workdir:%s;frame;command:Show the pins;frame;command:Read the part's pins from Vivado;pinswait;frame;pinsdump;command:End the Tcl session;frame" % p, p + "/top.sv", cwd=p)
     dump = next((l for l in got.split(" ;; ") if l.startswith("Pins: ")), "")
     t.check("the part's pins from Vivado: the banks of the pins set", re.search(r"\| clk +in +W5 +LVCMOS33 +34 ", dump) is not None, True)
-    t.check("the part's pins from Vivado: W4 is power, not a user I/O", "W4 is VCCO_34, not a user I/O" in dump, True)
+    t.check("the part's pins from Vivado: V6 is power, not a user I/O", "V6 is VCCO_34, not a user I/O" in dump, True)
 
 
 TCL_HELPERS = r"""proc twice {n} {

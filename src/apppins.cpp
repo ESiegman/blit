@@ -444,10 +444,13 @@ void App::pins_from_vivado() {
     if (!tcl_vivado()) return;
     const std::string part = pinsui_->part;
     pinsui_->asking = true;
+    // (get_package_pins needs an open design, and takes no part for -of_objects: a design of the part linked
+    // with no sources when none is open, about 6 s; Vivado 2026.2 on the box, Dec 2026)
     const std::string cmd = "set ::blit_p [get_parts -quiet " + tcl_quote(part) + "]; if {$::blit_p eq \"\"} {error {no such part}}; "
-                            "if {[llength [get_projects -quiet]] == 0} {create_project -in_memory -part $::blit_p}; "
+                            "if {[catch {current_design} ::blit_d]} {link_design -quiet -part $::blit_p} "
+                            "elseif {[get_property PART $::blit_d] ne $::blit_p} {error \"the design open is for [get_property PART $::blit_d]\"}; "
                             "set ::blit_o \"pin,bank,site,tile,pin_function\\n\"; "
-                            "foreach p [get_package_pins -of_objects $::blit_p] {append ::blit_o \"[get_property NAME $p],[get_property BANK $p],,,[get_property PIN_FUNC $p]\\n\"}; "
+                            "foreach p [get_package_pins] {append ::blit_o \"[get_property NAME $p],[get_property BANK $p],,,[get_property PIN_FUNC $p]\\n\"}; "
                             "set ::blit_o";
     tcl_send(cmd, [this, part](const TclEvent& e) {
         if (!pinsui_) return;
