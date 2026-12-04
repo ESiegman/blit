@@ -4,13 +4,15 @@ as docker's command line does: no real docker is asked anything), their
 CPU and memory while the tab is on show, and what each key asks docker;
 the Machine tab (this machine's CPU, memory and processes, looked at only
 while it is on show; nothing is ended or killed); the hex diff (two files'
-bytes, two ELF files' sections and symbols, a binary file's diff in git).
+bytes, two ELF files' sections and symbols, a binary file's diff in git);
+two notebooks' cells and two PDFs' pages compared as text.
 """
 
 import os
 import random
 import re
 import shutil
+import json
 import struct
 import subprocess
 
@@ -129,14 +131,16 @@ def two_blobs():
 def test_hex_diff(t):
     t.init(INIT)
     a, b = two_blobs()
-    pa, pb = t.write("a.bin", a), t.write("b.bin", b)
-    got = t.once("command:Compare the bytes with another file\u2026;frame;text:%s;key:Return;hexdiffwait;hexdiffdump;key:];key:c;hexdiffdump;key:];key:c;hexdiffdump;key:[;key:c;hexdiffdump" % pb, pa)
+    pa = t.write("a.bin", a)
+    t.write("b.bin", b)
+    got = t.once("command:Compare the bytes with another file\u2026;frame;text:b.bin;frame;key:Return;hexdiffwait;hexdiffdump;key:];key:c;hexdiffdump;key:];key:c;hexdiffdump;key:[;key:c;hexdiffdump", pa)
     dumps = [l for l in got if " | at: " in l]
     first = "2 changes, 1 and 6 bytes | at: @@ a.bin 0x000001f4 (1 byte)  b.bin 0x000001f4 (1 byte)"
     second = "2 changes, 1 and 6 bytes | at: @@ a.bin 0x000007d0 (0 bytes)  b.bin 0x000007d0 (5 bytes)"
     t.check("a byte changed and five put in: two changes, the cursor on the first; ]c and [c", dumps, [first, second, second, first])
     t.check("past the last: said", [l for l in got if l.startswith("blit: The last change")], ["blit: The last change"])
-    got = t.once("command:Compare the bytes with another file\u2026;frame;text:%s;key:Return;hexdiffwait;hexdiffdump" % t.write("c.bin", a), pa)
+    t.write("c.bin", a)
+    got = t.once("command:Compare the bytes with another file\u2026;frame;text:c.bin;frame;key:Return;hexdiffwait;hexdiffdump", pa)
     t.check("the same bytes", [l for l in got if " | at: " in l], ["0 changes, 0 and 0 bytes | at: a.bin \u21c4 c.bin  \u00b7 the same 4096 bytes"])
 
 
@@ -158,15 +162,16 @@ def test_hex_diff_elf(t):
     b = bytearray(d)
     b[off + 0x10] ^= 0xFF
     b[off + 0x11] ^= 0xFF
-    pa, pb = t.write("old/motor.elf", d), t.write("new/motor.elf", bytes(b))
-    got = t.once("command:Compare the bytes with another file\u2026;frame;text:%s;key:Return;hexdiffwait;hexdiffdump" % pb, pa)
+    pa = t.write("motor.elf", d)
+    t.write("motor2.elf", bytes(b))
+    got = t.once("command:Compare the bytes with another file\u2026;frame;text:motor2.elf;frame;key:Return;hexdiffwait;hexdiffdump", pa)
     t.check("two ELF files: their sections' and symbols' sizes, and the section and function of each change", [l for l in got if " | at: " in l],
-            ["1 change, 2 and 2 bytes | sections changed 0 | symbols changed 0 | at: @@ motor.elf 0x%08x (2 bytes)  B 0x%08x (2 bytes)  \u00b7 .text  \u00b7 in main+0x10" % (off + 0x10, off + 0x10)])
+            ["1 change, 2 and 2 bytes | sections changed 0 | symbols changed 0 | at: @@ motor.elf 0x%08x (2 bytes)  motor2.elf 0x%08x (2 bytes)  \u00b7 .text  \u00b7 in main+0x10" % (off + 0x10, off + 0x10)])
 
 
 def test_hex_diff_in_git(t):
     t.tool("git")
-    t.init(INIT)
+    t.init(INIT.replace("git.enabled = false", "git.enabled = true"))
     env = dict(t.env)
     env.update({"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"})
     repo = t.path("repo")
@@ -178,3 +183,70 @@ def test_hex_diff_in_git(t):
     p = t.write("repo/fw.bin", b)
     got = t.once("frame;gitwait;command:Git: Compare the file with;frame;text:HEAD;key:Return;hexdiffwait;hexdiffdump", p, env=env)
     t.check("a binary file's diff in git: as bytes", [l for l in got if " | at: " in l], ["2 changes, 1 and 6 bytes | at: @@ HEAD 0x000001f4 (1 byte)  now 0x000001f4 (1 byte)"])
+
+
+def notebook(cells):
+    """A notebook's JSON: cells of (kind, source, output text or None)."""
+    out = []
+    for kind, source, said in cells:
+        c = {"cell_type": kind, "metadata": {}, "source": source}
+        if kind == "code":
+            c.update({"execution_count": 1, "outputs": [] if said is None else [{"name": "stdout", "output_type": "stream", "text": said}]})
+        out.append(c)
+    return json.dumps({"cells": out, "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5}, indent=1) + "\n"
+
+
+def diff_lines(got):
+    """The lines of the tab in front (resultsdump), each as it is."""
+    tab = [l for l in got if l.startswith(("a.ipynb", "a.pdf"))]
+    return tab[-1].split(": ", 1)[1].split("|") if tab else []
+
+
+def test_notebook_diff(t):
+    t.init(INIT)
+    a = t.write("a.ipynb", notebook([("code", "x = 1\nprint(x)", "1\n"), ("markdown", "# Title", None), ("code", "print(2)", "2\n")]))
+    t.write("b.ipynb", notebook([("code", "x = 1\nprint(x)", "1\n"), ("markdown", "# Title, again", None), ("code", "print(2)", "two\n"), ("code", "y = 3", None)]))
+    got = t.once("command:Compare with another file\u2026;frame;text:b.ipynb;frame;key:Return;hexdiffwait;hexdiffdump;resultsdump", a)
+    t.check("two notebooks: their cells counted (a cell's output changed is not a cell changed)", [re.sub(r" \| at: .*", "", l) for l in got if " | at: " in l],
+            ["3 cells \u2192 4  \u00b7 1 changed, 1 added, 0 taken out"])
+    t.check("the cursor on the first change", [l.split(" | at: ")[1][:4] for l in got if " | at: " in l], ["@@ -"])
+    lines = diff_lines(got)
+    t.check("their cells' text, and the outputs, as lines", [l for l in lines if l[:1] in "+-" and not l.startswith("@")],
+            ["-# Title", "+# Title, again", "-#> 2", "+#> two", "+# %%", "+y = 3"])
+
+
+def pdf(pages):
+    """A PDF of pages each with a line of text (Helvetica), its offsets right."""
+    objs = ["<< /Type /Catalog /Pages 2 0 R >>", None, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    kids = []
+    for text in pages:
+        stream = "BT /F1 24 Tf 72 700 Td (%s) Tj ET" % text
+        objs.append("<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream))
+        objs.append("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents %d 0 R >>" % len(objs))
+        kids.append("%d 0 R" % len(objs))
+    objs[1] = "<< /Type /Pages /Kids [%s] /Count %d >>" % (" ".join(kids), len(pages))
+    out = b"%PDF-1.4\n"
+    offsets = []
+    for i, o in enumerate(objs):
+        offsets.append(len(out))
+        out += ("%d 0 obj\n%s\nendobj\n" % (i + 1, o)).encode()
+    xref = len(out)
+    out += ("xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)).encode()
+    for o in offsets:
+        out += ("%010d 00000 n \n" % o).encode()
+    out += ("trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)).encode()
+    return out
+
+
+def test_pdf_diff(t):
+    t.init(INIT)
+    if not t.mac and not shutil.which("pdftotext", path=t.env.get("PATH")):
+        t.skip("pdftotext (poppler) not installed on " + t.machine)
+    a = t.write("a.pdf", pdf(["Hello one", "Hello two"]))
+    t.write("b.pdf", pdf(["Hello one", "Hello 2", "Hello three"]))
+    got = t.once("command:Compare with another file\u2026;frame;text:b.pdf;frame;key:Return;hexdiffwait;hexdiffdump;resultsdump", a)
+    t.check("two PDFs: their pages' text, the pages counted", [re.sub(r" \| at: .*", "", l) for l in got if " | at: " in l],
+            ["2 pages \u2192 3  \u00b7 1 changed, 1 added, 0 taken out"])
+    lines = diff_lines(got)
+    t.check("the text that changed", [l for l in lines if l[:1] in "+-" and not l.startswith("@")],
+            ["-Hello two", "+Hello 2", "+\u2500\u2500 page 3 \u2500\u2500", "+Hello three"])

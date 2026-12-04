@@ -359,7 +359,8 @@ void App::commands_create() {
     own("Show the system log", {}, [this] { log_open(); });
     own("Show the containers", {}, [this] { containers_open(); });
     own("Show the machine", {}, [this] { machine_choose(); });
-    own("Compare the bytes with another file\xE2\x80\xA6", {}, [this] { hexdiff_pick(); });
+    own("Compare the bytes with another file\xE2\x80\xA6", {}, [this] { hexdiff_pick(true); });
+    own("Compare with another file\xE2\x80\xA6", {}, [this] { hexdiff_pick(false); });
     own("Search the documentation\xE2\x80\xA6", {}, [this] { docs_search(); });
     own("Search the document library\xE2\x80\xA6", {}, [this] { library_search(); });
     own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { pack_find(); });

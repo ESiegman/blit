@@ -18,6 +18,10 @@
 
 namespace blit {
 
+// How two files are compared (apphexdiff.cpp): as bytes, as notebooks, as
+// PDFs (their text), or as lines.
+enum : u8 { kDiffBytes, kDiffNotebook, kDiffPdf, kDiffText };
+
 struct HexHunk {
     u64 a = 0, an = 0;  // (the first file's bytes from a, an of them)
     u64 b = 0, bn = 0;  // (the second's)

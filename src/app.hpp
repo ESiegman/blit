@@ -375,6 +375,10 @@ struct ResultHit {
     std::string label;               // said under it (a problem's message, a caller's name)
     u8 severity = 0;                 // a problem's: 1 an error, 2 a warning
 };
+// A text against another as a unified diff (apphistory.cpp): its hunks,
+// three lines around each; style 1 what is now and was not, 2 what was and
+// is not, 3 a hunk's heading; *first the first hunk's line (-1: none).
+void diff_text(std::string_view was, std::string_view now, std::string* text, std::vector<u32>* off, std::vector<u8>* style, i64* first);
 struct ResultReplace {
     Vim::Pattern pattern;
     std::string with;
@@ -997,11 +1001,12 @@ private:
     struct HexWait {
         HexSide a, b;
         int waiting = 0, got = 0;
+        u8 kind = 0;  // (how they are compared: hexdiff.hpp's kDiff…)
     };
     std::map<u64, HexWait> hex_waits_;  // (a binary file's diff tab, by its document: what git show is still to give it)
-    void hexdiff_pick();
+    void hexdiff_pick(bool bytes);
     Doc& hexdiff_tab(const std::string& title);
-    void hexdiff_run(Doc& d, HexSide a, HexSide b);
+    void hexdiff_run(Doc& d, HexSide a, HexSide b, u8 kind);
     bool hexdiff_busy() const;
     void hexdiff_done();
     bool hexdiff_key(const SDL_KeyboardEvent& k);

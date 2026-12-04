@@ -8,6 +8,15 @@
 // first bytes, or an object, library or program by its name) is shown this
 // way rather than as git's "Binary files differ". ]c and [c go to the next
 // change and the one before.
+//
+// Two notebooks, and two PDFs, are compared the same way, as text: a
+// notebook's cells as the percent format writes them, each code cell's
+// outputs in a line under it (not the JSON's lines, nor its counts), and
+// how many cells changed, were added or taken out; a PDF's text page by
+// page (PDFKit's on a Mac, poppler's pdftotext elsewhere), and how many
+// pages differ. "Compare with another file…" picks which by the file in
+// front (a notebook, a PDF, a binary file, else their lines), and git's
+// diff of a notebook or a PDF is shown so too.
 #include <SDL3/SDL.h>
 
 #include <cstring>
@@ -16,8 +25,11 @@
 
 #include "app.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
 #include "gitpanel.hpp"
 #include "hexdiff.hpp"
+#include "notebook.hpp"
+#include "picture.h"
 #include "remote.hpp"
 #include "wake.hpp"
 
@@ -41,6 +53,115 @@ bool binary_name(const std::string& rel) {
     return leaf.find(".so.") != std::string::npos;
 }
 
+
+// Of a path: which comparison suits it.
+u8 diff_kind_of(const std::string& path, std::string_view head) {
+    if (path.ends_with(".ipynb")) return kDiffNotebook;
+    if (path.ends_with(".pdf") || path.ends_with(".PDF")) return kDiffPdf;
+    if (binary_name(path) || head.find('\0') != std::string_view::npos) return kDiffBytes;
+    return kDiffText;
+}
+
+u64 hash_text(std::string_view s) {
+    u64 h = 0xcbf29ce484222325ull;
+    for (const char c : s) h = (h ^ static_cast<u8>(c)) * 0x100000001b3ull;
+    return h;
+}
+
+// (each of a list's items a line, as diff_lines compares them)
+std::string key_lines(const std::vector<std::string>& items) {
+    std::string out;
+    char b[24];
+    for (const std::string& i : items) {
+        std::snprintf(b, sizeof b, "%016llx\n", static_cast<unsigned long long>(hash_text(i)));
+        out += b;
+    }
+    return out;
+}
+
+// Of two lists: how many items changed, were added, were taken out.
+void item_counts(const std::vector<std::string>& a, const std::vector<std::string>& b, u64* changed, u64* added, u64* removed) {
+    *changed = *added = *removed = 0;
+    for (const GitHunk& h : diff_lines(line_hashes(key_lines(a)), line_hashes(key_lines(b)))) {
+        const u64 c = std::min<u64>(h.count, h.removed);
+        *changed += c, *added += h.count - c, *removed += h.removed - c;
+    }
+}
+
+// A notebook as text: its cells as the percent format writes them, a code
+// cell's outputs in a line under it; and each cell (for counting). Empty
+// bytes: none (a notebook added or taken out).
+bool notebook_text(std::string_view json, std::string* text, std::vector<std::string>* cells, std::string* why) {
+    if (json.empty()) return true;
+    std::vector<NotebookCell> read;
+    std::string script;
+    if (!notebook_read(json, &read, &script)) return *why = "not a notebook", false;
+    for (const NotebookCell& c : read) {
+        std::string one = c.kind == "code" ? "# %%\n" : "# %% [" + c.kind + "]\n";
+        one += c.source;
+        if (!c.source.empty()) one += '\n';
+        if (!c.output.empty()) one += "#> " + c.output.substr(0, c.output.find('\n')) + "\n";
+        *text += one;
+        cells->push_back(std::move(one));
+    }
+    return true;
+}
+
+// A PDF's text, a page at a time.
+bool pdf_pages(const std::string& bytes, std::vector<std::string>* pages, std::string* why) {
+    if (bytes.empty()) return true;
+    char err[256] = {};
+    BlitPdf* pdf = blit_pdf_open(bytes.data(), bytes.size(), err, sizeof err);
+    if (!pdf) return *why = err[0] ? err : "not a PDF", false;
+    if (blit_pdf_locked(pdf)) {
+        blit_pdf_close(pdf);
+        return *why = "it is locked with a password", false;
+    }
+    const int n = blit_pdf_pages(pdf);
+    for (int i = 0; i < n; ++i) {
+        BlitPdfText t{};
+        std::string page;
+        if (blit_pdf_text(pdf, i, 0, &t)) {
+            page = t.text ? t.text : "";
+            blit_pdf_text_free(&t);
+        }
+        while (!page.empty() && (page.back() == '\n' || page.back() == ' ' || page.back() == '\f' || page.back() == '\r')) page.pop_back();
+        pages->push_back(std::move(page));
+    }
+    blit_pdf_close(pdf);
+    return true;
+}
+
+std::string plural(u64 n, const char* one, const char* many) { return std::to_string(n) + " " + (n == 1 ? one : many); }
+
+// Two texts' unified diff, under a line that says what was compared.
+HexDiffText text_diff(const std::string& head, std::string_view a, std::string_view b) {
+    HexDiffText t;
+    std::string body;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    i64 first = 0;
+    if (a != b) diff_text(a, b, &body, &off, &style, &first);
+    t.text = head + "\n";
+    t.off.push_back(0), t.style.push_back(4);
+    if (body.empty()) {
+        t.text += "(the same)";
+        return t;
+    }
+    const u32 shift = static_cast<u32>(t.text.size());
+    for (size_t i = 0; i < off.size(); ++i) t.off.push_back(off[i] + shift), t.style.push_back(style[i]);
+    u64 line = 1;
+    for (size_t at = 0; at < body.size();) {
+        if (body.compare(at, 4, "@@ -") == 0) t.hunk_lines.push_back(line);
+        const size_t nl = body.find('\n', at);
+        if (nl == std::string::npos) break;
+        at = nl + 1, ++line;
+    }
+    t.text += body;
+    if (!t.text.empty() && t.text.back() == '\n') t.text.pop_back();
+    return t;
+}
+
 }  // namespace
 
 struct HexDiffTab {
@@ -62,18 +183,28 @@ struct App::HexUi {
     u32 working = 0;
 };
 
-// "Compare the bytes with another file…": the file in front with one chosen.
-void App::hexdiff_pick() {
+// "Compare the bytes with another file…" (bytes) and "Compare with another
+// file…" (as suits the file in front): it with one chosen.
+void App::hexdiff_pick(bool bytes) {
     const Doc* d = pane_->doc;
     const std::string a = d && !d->ed.path.empty() ? (is_remote(d->ed.path) ? d->ed.path : full_path(d->ed.path)) : std::string();
     if (a.empty()) return notify("Not a file", 1);
-    find_choose(kFindOpen, "Compare the bytes of " + leaf_of(a) + " with", "", [this, a](const std::string& chosen) {
+    u8 kind = kDiffBytes;
+    if (!bytes) {
+        std::string head;
+        if (!is_remote(a)) fs_read(a, &head, 8000);
+        kind = diff_kind_of(a, head);
+    }
+    // (from the file's own folder)
+    const size_t slash = a.find_last_of('/');
+    const std::string from = is_remote(a) || slash == std::string::npos ? std::string() : a.substr(0, slash + 1);
+    find_choose(kFindOpen, std::string(bytes ? "Compare the bytes of " : "Compare ") + leaf_of(a) + " with", from, [this, a, kind](const std::string& chosen) {
         if (chosen.empty()) return;
         const std::string b = is_remote(chosen) ? chosen : full_path(chosen);
         HexSide sa, sb;
         sa.path = a, sa.name = leaf_of(a);
         sb.path = b, sb.name = leaf_of(b) == sa.name ? "B" : leaf_of(b);
-        hexdiff_run(hexdiff_tab(sa.name + " \xE2\x87\x84 " + sb.name + " (bytes)"), std::move(sa), std::move(sb));
+        hexdiff_run(hexdiff_tab(sa.name + " \xE2\x87\x84 " + sb.name + (kind == kDiffBytes ? " (bytes)" : "")), std::move(sa), std::move(sb), kind);
     });
 }
 
@@ -92,8 +223,9 @@ Doc& App::hexdiff_tab(const std::string& title) {
     return *d;
 }
 
-// The two read (where they were not given) and compared, on a worker.
-void App::hexdiff_run(Doc& d, HexSide a, HexSide b) {
+// The two read (where they were not given) and compared, on a worker: as
+// bytes, notebooks, PDFs or lines (kind).
+void App::hexdiff_run(Doc& d, HexSide a, HexSide b, u8 kind) {
     if (!hex_ui_) hex_ui_ = std::make_shared<HexUi>();
     std::shared_ptr<HexUi> ui = hex_ui_;
     d.hexdiff = std::make_shared<HexDiffTab>();
@@ -101,7 +233,7 @@ void App::hexdiff_run(Doc& d, HexSide a, HexSide b) {
     ++ui->working;
     const u64 doc = d.id;
     std::erase_if(ui->workers, [](std::jthread& th) { return !th.joinable(); });
-    ui->workers.emplace_back([ui, doc, sa = std::move(a), sb = std::move(b)](std::stop_token stop) mutable {
+    ui->workers.emplace_back([ui, doc, kind, sa = std::move(a), sb = std::move(b)](std::stop_token stop) mutable {
         HexUi::Done done;
         done.doc = doc;
         for (HexSide* s : {&sa, &sb})
@@ -109,7 +241,43 @@ void App::hexdiff_run(Doc& d, HexSide a, HexSide b) {
                 std::string why;
                 if (!fs_read_whole(s->path, &s->bytes, &why, kHexMost, stop)) done.why = s->name + ": " + (why.empty() ? std::string("it could not be read") : why);
             }
-        if (done.why.empty()) {
+        const std::string names = sa.name + " \xE2\x87\x84 " + sb.name + "  \xC2\xB7 ";
+        if (!done.why.empty()) {
+        } else if (kind == kDiffNotebook) {
+            std::string ta, tb, why;
+            std::vector<std::string> ca, cb;
+            if (!notebook_text(sa.bytes, &ta, &ca, &why)) done.why = sa.name + ": " + why;
+            else if (!notebook_text(sb.bytes, &tb, &cb, &why)) done.why = sb.name + ": " + why;
+            else {
+                u64 changed = 0, added = 0, removed = 0;
+                item_counts(ca, cb, &changed, &added, &removed);
+                const std::string said = std::to_string(ca.size()) + " cells \xE2\x86\x92 " + std::to_string(cb.size()) + "  \xC2\xB7 " + std::to_string(changed) + " changed, " +
+                                         std::to_string(added) + " added, " + std::to_string(removed) + " taken out";
+                done.t = text_diff(names + said, ta, tb);
+                done.t.summary = said;
+            }
+        } else if (kind == kDiffPdf) {
+            std::vector<std::string> pa, pb;
+            std::string why;
+            if (!pdf_pages(sa.bytes, &pa, &why)) done.why = sa.name + ": " + why;
+            else if (!pdf_pages(sb.bytes, &pb, &why)) done.why = sb.name + ": " + why;
+            else {
+                auto whole = [](const std::vector<std::string>& pages) {
+                    std::string t;
+                    for (size_t i = 0; i < pages.size(); ++i) t += "\xE2\x94\x80\xE2\x94\x80 page " + std::to_string(i + 1) + " \xE2\x94\x80\xE2\x94\x80\n" + pages[i] + "\n";
+                    return t;
+                };
+                u64 changed = 0, added = 0, removed = 0;
+                item_counts(pa, pb, &changed, &added, &removed);
+                const std::string said = plural(pa.size(), "page", "pages") + " \xE2\x86\x92 " + std::to_string(pb.size()) + "  \xC2\xB7 " + std::to_string(changed) + " changed, " +
+                                         std::to_string(added) + " added, " + std::to_string(removed) + " taken out";
+                done.t = text_diff(names + said, whole(pa), whole(pb));
+                done.t.summary = said;
+            }
+        } else if (kind == kDiffText) {
+            done.t = text_diff(names + "their lines", sa.bytes, sb.bytes);
+            done.t.summary = plural(done.t.hunk_lines.size(), "change", "changes");
+        } else {
             const std::vector<HexHunk> hunks = hex_diff(sa.bytes, sb.bytes, stop);
             if (stop.stop_requested()) return;
             done.t = hex_diff_lay(sa.bytes, sb.bytes, hunks, sa.name, sb.name);
@@ -187,18 +355,17 @@ bool App::hexdiff_key(const SDL_KeyboardEvent& k) {
     return true;
 }
 
-// A binary file's diff in git, as a hex diff: the version at the commit (or
-// the index's) got with git show, against the file (or the index's). False
-// where the file is not binary, or it is not a file's diff.
+// A binary file's diff in git, as a hex diff (a notebook's or a PDF's, as
+// theirs): the version at the commit (or the index's) got with git show,
+// against the file (or the index's). False where the file is text, or it
+// is not a file's diff.
 bool App::git_binary_view(const std::vector<std::string>& args, const std::string& title, u8 kind, const std::string& rel, const std::string& root) {
     if (rel.empty() || root.empty() || args.empty() || args[0] != "diff") return false;
     const std::string file = root + "/" + rel;
-    bool binary = binary_name(rel);
-    if (!binary && !is_remote(root)) {
-        std::string head;
-        if (fs_read(file, &head, 8000)) binary = head.find('\0') != std::string::npos;
-    }
-    if (!binary) return false;
+    std::string head;
+    if (!is_remote(root)) fs_read(file, &head, 8000);
+    const u8 kind_of = diff_kind_of(rel, head);
+    if (kind_of == kDiffText) return false;
     std::string old_rev;
     if (kind == gitui::kViewStaged) {
         old_rev = "HEAD";
@@ -212,6 +379,7 @@ bool App::git_binary_view(const std::vector<std::string>& args, const std::strin
     debug_tab_fill(d, title + "  \xC2\xB7 reading\xE2\x80\xA6", {0}, {4}, 0, 0);
     HexWait& w = hex_waits_[d.id];
     w = {};
+    w.kind = kind_of;
     w.a.name = old_rev.empty() ? "index" : old_rev.size() == 40 ? old_rev.substr(0, 10) : old_rev;
     w.a.have = true;
     git_.text(d.id, {"show", old_rev + ":" + rel}, {});
@@ -238,7 +406,7 @@ bool App::git_binary_text(u64 doc, bool ok, std::string text) {
     else s.name += " (none)";
     if (--w.waiting == 0) {
         Doc* d = find_doc(doc);
-        if (d && d->hexdiff) hexdiff_run(*d, std::move(w.a), std::move(w.b));
+        if (d && d->hexdiff) hexdiff_run(*d, std::move(w.a), std::move(w.b), w.kind);
         hex_waits_.erase(it);
     }
     return true;
