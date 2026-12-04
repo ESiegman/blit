@@ -442,7 +442,7 @@ target_sources(blit PRIVATE src/appwave.cpp src/wavetabs.cpp src/waveview.cpp sr
 target_sources(blit PRIVATE src/simrun.cpp src/appsim.cpp)
 # The workbench (milestone 24): data files read natively or through engines
 # (NumPy, Parquet, spreadsheets, HDF5) into the table view.
-target_sources(blit PRIVATE src/datafile.cpp src/appsql.cpp src/appjson.cpp src/applog.cpp src/appcontainers.cpp src/appworkbench.cpp)
+target_sources(blit PRIVATE src/datafile.cpp src/appsql.cpp src/appjson.cpp src/applog.cpp src/appcontainers.cpp src/appworkbench.cpp src/appmachine.cpp)
 set_source_files_properties(src/wavetile.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto")
 # The diagrams' pictures (raster.cpp, diagram.cpp and the kinds' files) are the
 # same pixels on every system: no multiply and add fused into one, which

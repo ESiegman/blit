@@ -26,7 +26,7 @@ constexpr std::string_view kHead = "-- blit: query ";
 
 }  // namespace
 
-// The statement the cursor (a byte offset) is in, its comments left in:
+// The statement the cursor (a byte offset) is in, its comments taken out:
 // statements end at a ; outside quotes ('', "", ``, []) and comments (--, /* */).
 // On a blank line between two, the one before it. Empty if there is none.
 std::string sql_statement_at(std::string_view text, size_t at) {

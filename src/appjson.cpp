@@ -345,7 +345,7 @@ bool App::json_key(const SDL_KeyboardEvent& k) {
     auto toggle = [&](int how) {  // (1 open, 0 close, -1 the other way)
         if (!row || row->more) return;
         std::string p = row->path;
-        if (!container(row->v) || (how != 1 && !t.open.contains(p))) {
+        if (!container(row->v) || (how == 0 && !t.open.contains(p))) {
             // (a value, or a closed container closed: its parent closed)
             if (how == 1) return;
             const size_t cut = std::max(p.rfind('.'), p.rfind('['));
@@ -518,16 +518,29 @@ void App::json_table(Doc& d, json::Value v, const std::string& path) {
         json::dump(s, x);
         return s;
     };
+    // (each value's kind, for the columns' types: numbers are numbers, the rest text)
+    SqlTable* raw = t.get();
+    auto kind = [raw](size_t c, json::Value x) {
+        if (!x.exists() || x.type() == json::Type::Null) return;
+        if (x.is_number()) {
+            std::string s;
+            json::dump(s, x);
+            raw->saw(c, s.find_first_of(".eE") == std::string::npos ? 1 : 2);
+        } else {
+            raw->saw(c, 4);
+        }
+    };
     std::vector<std::string> cells(names.size());
     for (const json::Value m : v) {
         std::ranges::fill(cells, std::string());
         if (objects && m.is_object()) {
             for (const json::Value f : m)
-                if (const auto it = col.find(std::string(f.key())); it != col.end()) cells[it->second] = text(f);
+                if (const auto it = col.find(std::string(f.key())); it != col.end()) cells[it->second] = text(f), kind(it->second, f);
         } else if (members) {
             cells[0] = std::string(m.key()), cells[1] = text(m);
+            raw->saw(0, 4), kind(1, m);
         } else if (!objects) {
-            cells[0] = text(m);
+            cells[0] = text(m), kind(0, m);
         } else {
             continue;
         }

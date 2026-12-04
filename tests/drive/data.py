@@ -29,7 +29,7 @@ def npy(descr, shape, data, fortran=False):
 
 
 def run(t, script, path, size="1400x700", **kw):
-    return " ;; ".join(l for l in t.once(script, path, size=size, **kw) if not l.startswith("["))
+    return " ;; ".join(l for l in t.once(script, path, size=size, **kw) if not l.startswith("[") and not l.startswith("blit: "))
 
 
 def has_module(name):
@@ -170,11 +170,11 @@ def test_query_buffer_statements(t):
     p = make_db(t.path("people.db"))
     q = t.write("q.sql", "-- blit: query %s\nselect 1 as a; -- one; two\nselect 'x;y' as b, /* ; */ 2 as c;\n\nselect city, count(*) n from people group by city order by n desc, city;\n" % p)
     got = run(t, "key:Down;key:End;%s;tablewait;frame;tabledump;dump;key:Down;key:Down;key:Home;%s;tablewait;frame;tabledump;key:Down;%s;tablewait;frame;tabledump" % (ENTER, ENTER, ENTER), q)
-    t.check("a file whose first line names a database: the statement at the cursor (; in quotes and comments not ending one; a blank line: the one before), its tab made under it",
+    t.check("a file whose first line names a database: the statement at the cursor (; in quotes and comments not ending one, the comments taken out; a blank line: the one before), its tab made under it",
             got.split(" ;; "),
             ["people.db 1 rows 1 cols select 1 as a | cursor 1,1 | cols a# | rows 1:1",
              "V(>[q.sql*] / [people.db*])0.50",
-             "people.db 1 rows 2 cols select 'x;y' as b, /* ; */ 2 as c | cursor 1,1 | cols bT c# | rows 1:x;y,2",
+             "people.db 1 rows 2 cols select 'x;y' as b,   2 as c | cursor 1,1 | cols bT c# | rows 1:x;y,2",
              "people.db 3 rows 2 cols select city, count(*) n from people group by city order by n desc, city | cursor 1,1 | cols cityT n# | rows 1:Rome,2 2:Oslo,1 3:Paris,1"])
     w = t.write("w.sql", "-- blit: query %s\ndelete from people;\n" % p)
     got = run(t, "key:Down;%s;tablewait;frame;tabledump" % ENTER, w)
@@ -194,9 +194,9 @@ def test_json_tree(t):
     got = run(t, "command:Show as a tree;settle;resultsdump;key:Down;key:Down;key:Return;resultsdump;key:Down;key:z;key:o;key:Down;key:y;key:p;jsondump;resultsdump", p)
     t.check("a JSON file as a tree: its first level, Enter opens, zo, the line's path (yp)", tree(got),
             ['JSON: j.json: >▾ j.json: {…} 3 keys|    name: "blit"|  ▸ modules: {…} 2 keys|  ▸ list: […] 2 items',
-             'JSON: j.json:  ▾ j.json: {…} 3 keys|    name: "blit"|>  ▾ modules: {…} 2 keys|    ▸ top: {…} 1 key|      x y: null|  ▸ list: […] 2 items',
+             'JSON: j.json: ▾ j.json: {…} 3 keys|    name: "blit"|>  ▾ modules: {…} 2 keys|    ▸ top: {…} 1 key|      x y: null|  ▸ list: […] 2 items',
              'copied: $.modules.top.cells | at: $.modules.top.cells',
-             'JSON: j.json:  ▾ j.json: {…} 3 keys|    name: "blit"|  ▾ modules: {…} 2 keys|    ▾ top: {…} 1 key|>      ▸ cells: […] 3 items|      x y: null|  ▸ list: […] 2 items'])
+             'JSON: j.json: ▾ j.json: {…} 3 keys|    name: "blit"|  ▾ modules: {…} 2 keys|    ▾ top: {…} 1 key|>      ▸ cells: […] 3 items|      x y: null|  ▸ list: […] 2 items'])
     got = run(t, "command:Show as a tree;settle;key:z;key:shift+R;resultsdump;key:z;key:shift+M;resultsdump", p)
     t.check("zR opens all, zM closes all", tree(got),
             ['JSON: j.json: >▾ j.json: {…} 3 keys|    name: "blit"|  ▾ modules: {…} 2 keys|    ▾ top: {…} 1 key|      ▾ cells: […] 3 items|          [0]: 1|          [1]: 2|'

@@ -50,7 +50,9 @@ std::vector<std::string> docker_argv(std::vector<std::string> args) {
 std::string first_line(std::string_view s) { return std::string(s.substr(0, s.find('\n'))); }
 
 std::string docker_failed(int code, const std::string& err, const std::string& host) {
-    if (code == 127 || err.find("not found") != std::string::npos) return not_installed("docker", host);
+    // (127, or macOS's sh's exec, which says so with another code)
+    if (code == 127 || err.find("not found") != std::string::npos || (err.starts_with("sh: ") && err.find("No such file or directory") != std::string::npos))
+        return not_installed("docker", host);
     return "docker: " + first_line(err);
 }
 
@@ -75,6 +77,7 @@ struct ContainersTab {
     std::vector<Row> lines;  // (each line's, as drawn)
     std::string why;         // (why it could not be listed)
     bool listed = false;
+    bool placed = false;  // (the cursor put on the first container, once they are listed)
     bool listing = false;
     std::shared_ptr<Engine> events;
     // The stats' thread: asks while `on_show`, every 2 s.
@@ -144,7 +147,11 @@ void App::containers_open() {
         std::move(es), [](std::string_view, Engine::Stream) {}, [](const EngineExit&) {},
         [ui, doc](const json::Value& v, Engine::Stream) {
             const std::string_view type = v["Type"].str();
-            if (type == "container" || type == "image" || type.empty()) ui->post({doc, ContainersUi::Came::kEvent});
+            if (type == "container" || type == "image" || type.empty()) {
+                ContainersUi::Came c;
+                c.doc = doc, c.kind = ContainersUi::Came::kEvent;
+                ui->post(std::move(c));
+            }
         });
     // Each container's CPU and memory, while it is on show.
     std::weak_ptr<ContainersTab> weak = t;
@@ -293,6 +300,10 @@ void App::containers_fill(Doc& d) {
     std::string text;
     std::vector<u32> off;
     std::vector<u8> style;
+    // (what the cursor is on, to find again)
+    ContainersTab::Row::Kind was_kind = ContainersTab::Row::kNone;
+    std::string was_name;
+    if (const u64 l = d.ed.buf.line_of(d.ed.cursor()); l < t.lines.size()) was_kind = t.lines[l].kind, was_name = t.lines[l].name;
     t.lines.clear();
     auto put = [&](const std::string& line, u8 st, ContainersTab::Row row) {
         off.push_back(static_cast<u32>(text.size()));
@@ -337,7 +348,12 @@ void App::containers_fill(Doc& d) {
     }
     // (the cursor on the line it was on, by what is on it)
     i64 at = -1;
-    if (Pane* p = nullptr; find_doc(d.id, &p) && !d.ed.buf.size()) at = 3;
+    for (size_t i = 0; i < t.lines.size(); ++i)
+        if (t.placed ? (was_kind != ContainersTab::Row::kNone && t.lines[i].kind == was_kind && t.lines[i].name == was_name) : t.lines[i].kind != ContainersTab::Row::kNone) {
+            at = static_cast<i64>(i);
+            break;
+        }
+    if (t.listed) t.placed = true;
     debug_tab_fill(d, std::move(text), std::move(off), std::move(style), at, 0);
 }
 

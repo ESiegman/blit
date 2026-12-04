@@ -157,7 +157,7 @@ void App::log_open() {
     es.json = true;
     es.argv = {"/bin/sh", "-c",
                "if command -v journalctl >/dev/null 2>&1; then exec journalctl -f -o json -n 200; "
-               "elif [ \"$(uname)\" = Darwin ] && command -v log >/dev/null 2>&1; then exec log stream --style ndjson --level info; "
+               "elif command -v log >/dev/null 2>&1 && [ \"$(uname)\" = Darwin ]; then exec log stream --style ndjson --level info; "
                "else echo 'blit-no-log neither journalctl nor log is there' >&2; exit 127; fi"};
     auto take = [ui, doc](std::vector<LogEntry> entries, bool ended, std::string why) {
         std::lock_guard lock(ui->mu);

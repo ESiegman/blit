@@ -358,6 +358,7 @@ void App::commands_create() {
     own("Show as a tree", {}, [this] { json_tree_open(); });
     own("Show the system log", {}, [this] { log_open(); });
     own("Show the containers", {}, [this] { containers_open(); });
+    own("Show the machine", {}, [this] { machine_choose(); });
     own("Search the documentation\xE2\x80\xA6", {}, [this] { docs_search(); });
     own("Search the document library\xE2\x80\xA6", {}, [this] { library_search(); });
     own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { pack_find(); });

@@ -1619,10 +1619,16 @@ void App::run_script(const char* script) {
             log_wait(std::strtoull(arg.c_str(), nullptr, 10));
         } else if (verb == "logdump") {  // the system log's tab in front: entries kept, then each line shown (level, process, message)
             std::fprintf(stderr, "%s\n", log_dump().c_str());
-        } else if (verb == "containerswait") {  // containerswait:TEXT, until the containers tab's dump has TEXT in it (10 s at most)
-            if (!settle_until([&] { return containers_dump().find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "containerswait: no %s\n", arg.c_str());
+        } else if (verb == "containerswait") {  // containerswait:TEXT, until the containers tab's dump has TEXT in it; containerswait:!TEXT, until it has not (10 s at most)
+            const bool gone = arg.starts_with('!');
+            const std::string want = gone ? arg.substr(1) : arg;
+            if (!settle_until([&] { return (containers_dump().find(want) != std::string::npos) != gone; }, 10'000)) std::fprintf(stderr, "containerswait: %s %s\n", gone ? "still" : "no", want.c_str());
         } else if (verb == "containersdump") {  // the containers tab in front: each container (name, image, state, CPU and memory once asked), compose project and image
             std::fprintf(stderr, "%s\n", containers_dump().c_str());
+        } else if (verb == "machinewait") {  // machinewait:N, until the Machine tab in front has looked N times, or failed (15 s at most)
+            machine_wait(std::strtoull(arg.c_str(), nullptr, 10));
+        } else if (verb == "machinedump") {  // the Machine tab in front, in figures; machinedump:go:PID puts its cursor on that process, machinedump:top on its first line; machinedump:killed, the last K
+            std::fprintf(stderr, "%s\n", machine_dump(arg).c_str());
         } else if (verb == "jsondump") {  // a JSON tree's: what yp or yy copied last, and the path of the line in front's cursor (appjson.cpp)
             std::fprintf(stderr, "copied: %s | at: %s\n", json_clip_.c_str(), pane_->doc && pane_->doc->jtree ? json_at(*pane_->doc).c_str() : "(no JSON tree)");
         } else if (verb == "resultsdump") {  // the tab in front's title, then its lines joined by "|" (the cursor's marked >), and "editing" if it is edited in place

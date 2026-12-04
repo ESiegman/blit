@@ -261,7 +261,8 @@ struct Doc {
     std::shared_ptr<struct ResultsTab> results;  // a results tab's: its hits, and what each line is (appresults.cpp)
     std::shared_ptr<struct JsonTab> jtree;       // a JSON tree's tab: what is open, and what each line is (appjson.cpp)
     std::shared_ptr<struct LogTab> log;          // the system log's tab: its entries, as they come (applog.cpp)
-    std::shared_ptr<struct ContainersTab> containers;  // the containers tab's: docker's containers, images and compose projects (appcontainers.cpp)
+    std::shared_ptr<struct ContainersTab> containers;
+    std::shared_ptr<struct MachineTab> machine;  // the Machine tab's: CPU, memory and processes, here or on a host, looked at while on show (appmachine.cpp)  // the containers tab's: docker's containers, images and compose projects (appcontainers.cpp)
     i64 issue = 0;  // an issue's tab: its number (appissues.cpp)
     std::shared_ptr<AsmTab> asmv;    // a file's assembly's tab (appasm.cpp)
     std::shared_ptr<NotebookTab> nb;  // a notebook's: what it was, its outputs (appnotebook.cpp)
@@ -972,6 +973,19 @@ private:
     void containers_inspect(Doc& d, const std::string& what, const std::string& name);
     void containers_shown();
     std::string containers_dump();
+    // The Machine tab (appmachine.cpp).
+    struct MachineUi;
+    std::shared_ptr<MachineUi> machine_ui_;
+    std::string machine_killed_;  // (the tests: the last K's pid and signal)
+    void machine_choose();
+    void machine_open(const std::string& host);
+    bool machine_busy() const;
+    void machine_done();
+    void machine_fill(Doc& d);
+    bool machine_key(const SDL_KeyboardEvent& k);
+    void machine_shown();
+    std::string machine_dump(const std::string& arg);
+    void machine_wait(u64 n);
     void workbench_done();  // (Wake::kWorkbench)
     void workbench_layout();  // (each frame: which live tabs are on show)
     bool workbench_busy() const;

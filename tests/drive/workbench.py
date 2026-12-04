@@ -1,7 +1,9 @@
 """The workbench's live tabs and diffs (milestone 24): docker's containers,
 images and compose projects (a stand-in for docker, BLIT_DOCKER, answering
 as docker's command line does: no real docker is asked anything), their
-CPU and memory while the tab is on show, and what each key asks docker.
+CPU and memory while the tab is on show, and what each key asks docker;
+the Machine tab (this machine's CPU, memory and processes, looked at only
+while it is on show; nothing is ended or killed).
 """
 
 import os
@@ -20,7 +22,7 @@ row() {
     printf '{"ID":"%s0000000000000000","Names":"%s","Image":"%s","State":"%s","Status":"%s","Ports":"%s","RunningFor":"3 days ago"}\n' "$1" "$1" "$2" "$s" "$status" "$4"
 }
 case "$1" in
-    ps) [ -f "$STATE/api.gone" ] || row api ubuntu:24.04 running "0.0.0.0:8080->80/tcp"; row db postgres:16 exited "" ;;
+    ps) [ -f "$STATE/api.gone" ] || row api ubuntu:24.04 running "0.0.0.0:8080->80/tcp"; [ -f "$STATE/db.gone" ] || row db postgres:16 exited "" ;;
     images) echo '{"Repository":"ubuntu","Tag":"24.04","ID":"sha256:abcdef0123456789","Size":"78MB","CreatedSince":"2 weeks ago"}' ;;
     compose) echo '[{"Name":"web","Status":"running(2)","ConfigFiles":"/srv/web/compose.yaml"}]' ;;
     stats) [ "$(st api running)" = running ] && echo '{"Name":"api","CPUPerc":"1.50%","MemUsage":"20MiB / 1GiB"}' ;;
@@ -57,16 +59,17 @@ def test_containers(t):
              "Containers: %s | api ubuntu:24.04 running 1.50%% 20MiB | db postgres:16 exited | compose web running(2) | image ubuntu:24.04" % t.machine])
     t.check("its lines", re.sub(r" +", " ", got[2]),
             re.sub(r" +", " ", "Containers: %s: Containers: %s  · 2 containers, 1 running|Enter logs · x shell · o open · s start/stop · r restart · D remove · i inspect · R again|"
-                   "|>● api  ubuntu:24.04  Up 2 hours  1.50%  20MiB  0.0.0.0:8080->80/tcp|○ db  postgres:16  Exited (0) 3 days ago||Compose projects|  web  running(2)  /srv/web/compose.yaml||Images|  ubuntu:24.04  sha256:abcde  78MB  2 weeks ago" % (t.machine, t.machine)))
+                   "|>● api  ubuntu:24.04  Up 2 hours  1.50%%  20MiB  0.0.0.0:8080->80/tcp|○ db  postgres:16  Exited (0) 3 days ago||Compose projects|  web  running(2)  /srv/web/compose.yaml||Images|  ubuntu:24.04  sha256:abcde  78MB  2 weeks ago" % (t.machine, t.machine)))
 
 
 def test_container_actions(t):
     env, x = setup(t)
-    got = t.once("command:Show the containers;containerswait:image ubuntu;key:s;containerswait:api ubuntu:24.04 exited;containersdump;key:s;containerswait:api ubuntu:24.04 running;key:Down;key:shift+D;containerswait:db;containersdump", x, env=env)
-    got = [l for l in got if not l.startswith("[") and l.startswith("Containers")]
+    got = t.once("command:Show the containers;containerswait:image ubuntu;key:s;containerswait:api ubuntu:24.04 exited;containersdump;key:s;containerswait:api ubuntu:24.04 running;"
+                 "key:Down;key:shift+D;containerswait:!db postgres;containersdump", x, env=env)
+    got = [re.sub(r" [0-9.]+% \S+", "", l) for l in got if not l.startswith("[") and l.startswith("Containers")]
     t.check("s stops a running one, and starts it again; D removes one (asked first)", got,
             ["Containers: %s | api ubuntu:24.04 exited | db postgres:16 exited | compose web running(2) | image ubuntu:24.04" % t.machine,
-             "Containers: %s | api ubuntu:24.04 running | db postgres:16 exited | compose web running(2) | image ubuntu:24.04" % t.machine])
+             "Containers: %s | api ubuntu:24.04 running | compose web running(2) | image ubuntu:24.04" % t.machine])
     t.check("what docker was asked", asked(t), ["stop api", "start api", "rm -f db"])
 
 
@@ -82,3 +85,23 @@ def test_containers_no_docker(t):
     env["BLIT_DOCKER"] = t.path("nope")
     got = t.once("command:Show the containers;settle;containersdump", x, env=env)
     t.check("no docker: said in the tab", [l for l in got if l.startswith("Containers")], ["Containers: %s | docker is not installed on %s" % (t.machine, t.machine)])
+
+
+def looks(line):
+    m = re.search(r"\| (\d+) looks? \|", line)
+    return int(m.group(1)) if m else -1
+
+
+def test_machine(t):
+    t.init(INIT)
+    x = t.write("x.txt", "x\n")
+    got = [l for l in t.once("command:Show the machine;machinewait:2;machinedump;command:Go to the next tab;frame;wait:4000;"
+                             "command:Go to the next tab;machinedump;wait:2500;machinedump;machinedump:top;key:shift+K;machinedump:killed", x)
+           if not l.startswith("[")]
+    shown = [l for l in got if l.startswith("Machine")]
+    t.check("its CPU, memory and processes, looked at once a second", re.sub(r"\| \d+ looks? \|", "| N looks |", shown[0]) if shown else got,
+            "Machine: %s | N looks | cores some | memory some of it used | by cpu some | by memory some" % t.machine)
+    t.check("at least the two looks waited for", looks(shown[0]) >= 2 if shown else got, True)
+    t.check("not looked at while another tab is in front (a look under way as it went, and one as it came back, at most)", len(shown) >= 2 and looks(shown[1]) - looks(shown[0]) <= 2 or got, True)
+    t.check("looked at again once in front", len(shown) >= 3 and looks(shown[2]) > looks(shown[1]) or got, True)
+    t.check("K on a line with no process: nothing ended", [l for l in got if "No process" in l or l.startswith("killed")], ["blit: No process on this line", "killed: "])

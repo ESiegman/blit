@@ -977,6 +977,7 @@ struct TableTabs::Impl {
     // `page` of the array on show, read (datafile.hpp).
     void member_read(TableView& v, const std::string& member, u64 page) {
         if (v.src && v.src == v.listing) v.listing_row = v.row;
+        say(v, {});  // (what was said of the slice before)
         const DataKind kind = v.data;
         std::shared_ptr<const std::string> bytes = v.data_bytes;
         const std::string full = v.path, python = v.python, name = v.name;

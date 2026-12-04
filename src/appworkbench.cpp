@@ -8,10 +8,14 @@ void App::workbench_done() {
     json_done();
     log_done();
     containers_done();
+    machine_done();
 }
 
-bool App::workbench_busy() const { return json_busy() || containers_busy(); }
+bool App::workbench_busy() const { return json_busy() || containers_busy() || machine_busy(); }
 
-void App::workbench_layout() { containers_shown(); }
+void App::workbench_layout() {
+    containers_shown();
+    machine_shown();
+}
 
 }  // namespace blit

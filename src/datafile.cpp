@@ -111,7 +111,7 @@ bool npy_header(std::string_view b, NpyHeader* out, std::string* why, bool whole
         h.shape.push_back(std::strtoull(shape.c_str() + s, nullptr, 10));
         while (s < shape.size() && shape[s] != ',') ++s;
     }
-    if (h.descr.size() < 3) return *why = "the .npy's header names no type", false;
+    if (h.descr.size() < 2) return *why = "the .npy's header names no type", false;
     const char order = h.descr[0];
     h.kind = h.descr[1];
     h.size = static_cast<u32>(std::atoi(h.descr.c_str() + 2));
