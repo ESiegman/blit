@@ -6,13 +6,21 @@
 // cache, as MPLBACKEND, with a sitecustomize beside it that hooks PIL and
 // OpenCV; each figure is drawn by Agg at the size the Plots tab has (a file
 // beside the figures says it, kept up to date as the window changes) and
-// written to BLIT_PLOTS, the folder blit watches. Where that folder is not
-// there (a process on another machine with the helper on its path), a
+// written to BLIT_PLOTS, the folder blit watches. A figure is drawn again
+// at the tab's new size as that changes, by the process that showed it,
+// while it lives (a thread of blit_mpl's watching the size file); else its
+// picture is scaled. The processes blit starts on another machine get the
+// same: blit_mpl written to blit's folder there, the variables given to
+// every program blit starts there (Remote::set_given_env), a folder there
+// watched (RemoteWatch) and each figure fetched into the folder here, the
+// size written there too. Where the folder is not there (a process on
+// another machine blit did not start, with the helper on its path), a
 // figure goes to the terminal as a kitty picture instead. The tab keeps
 // every figure: [ and ] step through them, x drops one, y copies its file's
 // path. A matplotlib figure is live while its process goes on: blit_mpl
 // writes its axes beside it, and the mouse pans and zooms them here, asking
-// the process (NAME.in) for the limits worked out, which it draws again.
+// the process (NAME.in) for the limits worked out, which it draws again in
+// place.
 #include <SDL3/SDL.h>
 #include <signal.h>
 #include <unistd.h>
@@ -20,13 +28,22 @@
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
+#include <map>
+#include <mutex>
+#include <random>
+#include <set>
+#include <thread>
 
 #include "app.hpp"
 #include "fsio.hpp"
 #include "imagetabs.hpp"
 #include "picturestore.hpp"
+#include "remote.hpp"
+#include "remotewatch.hpp"
 #include "wake.hpp"
 #include "watch.hpp"
 
@@ -37,16 +54,17 @@ namespace {
 // blit_mpl: matplotlib's backend, and what PIL and OpenCV are given to show with.
 constexpr const char* kBlitMpl = R"PY(# blit_mpl: what a Python process blit started shows (matplotlib's figures,
 # PIL's and OpenCV's pictures), in blit's Plots tab: written as PNG files to
-# the folder BLIT_PLOTS names, at the size its file "size" says; where that
+# the folder BLIT_PLOTS names, at the size its file "size" says, a figure
+# drawn again as that size changes while the process lives; where that
 # folder is not there, to the terminal as a kitty picture. (Written by blit.)
 #
 # A matplotlib figure stays live while the process does: its axes are
 # written beside its picture (NAME.axes: each one's box in the picture's
 # pixels, its limits and scales), and blit asks for other limits by lines
-# appended to NAME.in ("lim I X0 X1 Y0 Y1", "home", "close"), which a
-# thread here applies, drawing the figure again as NAME+N.png. A script
-# that showed figures waits for them at its end, as a window's would,
-# until blit lets them go (q in the Plots tab) or Ctrl+C.
+# appended to NAME.in ("lim I X0 X1 Y0 Y1", "home", "close"), which the
+# thread here applies, drawing the figure again in place. A script that
+# showed figures waits for them at its end, as a window's would, until
+# blit lets them go (q in the Plots tab) or Ctrl+C.
 import atexit
 import base64
 import io
@@ -58,9 +76,10 @@ import time
 import warnings
 
 _count = itertools.count()
-_live = {}  # NAME: [figure, its first limits, the version drawn, how far NAME.in has been read]
-_lock = threading.Lock()
-_thread = None
+_kept = {}  # (what is drawn again at a new size: name -> [draw, title, the size it was drawn at])
+_kept_lock = threading.Lock()
+_watching = False
+_live = {}  # (live figures: name -> [figure, its first limits, how far NAME.in has been read, draw, title])
 _wait_at_end = True  # (plt.show(block=False): not)
 
 
@@ -81,23 +100,22 @@ def _write(folder, file, data):
     os.replace(tmp, os.path.join(folder, file))
 
 
-def send_png(data, title, axes=None, name=None, version=0):
-    """A picture (PNG) to blit: the Plots tab, else the terminal. `axes`:
-    a figure's, for it to be live (NAME.axes); `version`: it drawn again.
-    The name it was given, or None."""
+def send_png(data, title, name=None, axes=None):
+    """A picture (PNG) to blit: the Plots tab (its name there; given, in
+    place of the one it has), else the terminal (None). `axes`: a
+    figure's, for it to be live (NAME.axes, written first)."""
     folder = os.environ.get("BLIT_PLOTS", "")
     if folder and os.path.isdir(folder):
         name = name or "%d-%d-%d" % (int(time.time() * 1000), os.getpid(), next(_count))
-        if not version:
-            with open(os.path.join(folder, name + ".title"), "w", encoding="utf-8") as f:
-                f.write(title)
-        if axes is not None:
+        with open(os.path.join(folder, name + ".title"), "w", encoding="utf-8") as f:
+            f.write(title)
+        if axes:
             _write(folder, name + ".axes", axes.encode())
-        _write(folder, name + ("+%d" % version if version else "") + ".png", data)
+        _write(folder, name + ".png", data)
         return name
     out = sys.stdout
     if not out.isatty():
-        return
+        return None
     b = base64.standard_b64encode(data).decode()
     parts = [b[i:i + 4096] for i in range(0, len(b), 4096)] or [""]
     for i, p in enumerate(parts):
@@ -108,39 +126,85 @@ def send_png(data, title, axes=None, name=None, version=0):
     return None
 
 
-def _axes_of(fig, height):
-    """Each of the figure's axes, a line: its index, its box in the picture's
-    pixels from the top left, its limits, and its scales."""
+def send_drawn(title, draw):
+    """A picture drawn by draw(w, h, scale) (its PNG; w and h 0: at a size
+    of its own) at the Plots tab's size, and drawn again at the tab's new
+    size each time that changes while this process lives (8 at most, the
+    newest; one dropped in blit is let go of)."""
+    size = _size()
+    name = send_png(draw(*size) if size else draw(0, 0, 1.0), title, None, getattr(draw, "axes", None))
+    if name and size:
+        with _kept_lock:
+            _kept[name] = [draw, title, size]
+            while len(_kept) > 8:
+                _kept.pop(next(iter(_kept)))
+        _watch()
+    return name
+
+
+def _watch():
+    global _watching
+    if not _watching:
+        _watching = True
+        threading.Thread(target=_redraw, name="blit_mpl", daemon=True).start()
+
+
+def _redraw():
+    folder = os.environ.get("BLIT_PLOTS", "")
+    seen = None
+    turn = 0
+    while os.path.isdir(folder):
+        time.sleep(0.04)
+        _serve(folder)
+        turn += 1
+        if turn % 5:
+            continue
+        size = _size()
+        if size != seen:  # (still changing, as a window is dragged: drawn once it holds)
+            seen = size
+            continue
+        if not size:
+            continue
+        with _kept_lock:
+            todo = [(n, k) for n, k in _kept.items() if k[2] != size]
+        for name, k in todo:
+            data = None
+            if os.path.exists(os.path.join(folder, name + ".png")):
+                try:
+                    data = k[0](*size)
+                except Exception:
+                    pass
+            if data is None:  # (dropped in blit, or it cannot be drawn now)
+                with _kept_lock:
+                    _kept.pop(name, None)
+                continue
+            send_png(data, k[1], name, getattr(k[0], "axes", None))
+            k[2] = size
+    _live.clear()  # (blit has ended)
+
+
+def _axes_of(fig, dpi):
+    """Each of the figure's axes, a line: its index, its box in the
+    picture's pixels from the top left (drawn at `dpi`), its limits, and
+    its scales."""
+    by = dpi / fig.dpi
+    height = fig.bbox.height * by
     lines = []
     for i, ax in enumerate(fig.get_axes()):
         if getattr(ax, "name", "rectilinear") != "rectilinear":
             continue  # (a polar plot, a 3-D one: not panned here)
-        x0, y0, x1, y1 = ax.bbox.extents
+        x0, y0, x1, y1 = (v * by for v in ax.bbox.extents)
         xl, yl = ax.get_xlim(), ax.get_ylim()
         lines.append("%d %.2f %.2f %.2f %.2f %r %r %r %r %s %s" % (i, x0, height - y1, x1, height - y0, float(xl[0]), float(xl[1]),
                                                                    float(yl[0]), float(yl[1]), ax.get_xscale(), ax.get_yscale()))
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines) + "\n" if lines else None
 
 
-def _draw(fig, dpi):
-    """The figure as a PNG, and its axes (after it was drawn: as laid out)."""
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=dpi)
-    height = fig.get_size_inches()[1] * dpi
-    return buf.getvalue(), _axes_of(fig, round(height))
-
-
-def _apply(name, line):
+def _apply(entry, line):
     """One of blit's asks of a live figure: True if it is to be drawn again."""
-    entry = _live.get(name)
-    if entry is None:
-        return False
     fig, first = entry[0], entry[1]
     words = line.split()
     if not words:
-        return False
-    if words[0] == "close":
-        del _live[name]
         return False
     axes = fig.get_axes()
     if words[0] == "home":
@@ -158,34 +222,39 @@ def _apply(name, line):
     return False
 
 
-def _serve():
-    """(A thread) blit's asks of the live figures, as they come."""
-    folder = os.environ.get("BLIT_PLOTS", "")
-    while True:
-        time.sleep(0.03)
-        with _lock:
-            if not os.path.isdir(folder):  # (blit has ended)
-                _live.clear()
-            for name in list(_live):
-                entry = _live[name]
-                try:
-                    with open(os.path.join(folder, name + ".in"), "rb") as f:
-                        f.seek(entry[3])
-                        got = f.read()
-                except OSError:
-                    continue
-                if not got.endswith(b"\n"):
-                    got = got[:got.rfind(b"\n") + 1]
-                if not got:
-                    continue
-                entry[3] += len(got)
+def _serve(folder):
+    """(The thread's) blit's asks of the live figures, as they come: each
+    drawn again in place at the size it was last drawn."""
+    for name in list(_live):
+        entry = _live[name]
+        try:
+            with open(os.path.join(folder, name + ".in"), "rb") as f:
+                f.seek(entry[2])
+                got = f.read()
+        except OSError:
+            continue
+        got = got[:got.rfind(b"\n") + 1]
+        if not got:
+            continue
+        entry[2] += len(got)
+        again = False
+        for line in got.decode("utf-8", "replace").splitlines():
+            if line.strip() == "close":
+                _live.pop(name, None)
                 again = False
-                for line in got.decode("utf-8", "replace").splitlines():
-                    again = _apply(name, line) or again
-                if again and name in _live:
-                    entry[2] += 1
-                    data, axes = _draw(entry[0], entry[4])
-                    send_png(data, "", axes, name, entry[2])
+                break
+            again = _apply(entry, line) or again
+        if again:
+            draw, size = entry[3], _size()
+            with _kept_lock:
+                k = _kept.get(name)
+                if k and size:
+                    k[2] = size
+            try:
+                data = draw(*size) if size else draw(0, 0, 1.0)
+            except Exception:
+                continue
+            send_png(data, entry[4], name, getattr(draw, "axes", None))
 
 
 def _wait():
@@ -199,55 +268,65 @@ def _wait():
             return
     except ImportError:
         return
+    folder = os.environ.get("BLIT_PLOTS", "")
     sys.stderr.write("blit: the figure is live in the Plots tab (q there lets it go, as Ctrl+C here does)\n")
     sys.stderr.flush()
     try:
-        while _live:
+        while _live and os.path.isdir(folder):
             time.sleep(0.05)
     except KeyboardInterrupt:
         pass
 
 
-def _keep(fig, name, dpi):
+def _keep(fig, name, draw, title):
     """The figure live from now: blit's asks of it answered."""
-    global _thread
-    if os.environ.get("BLIT_PLOTS_LIVE", "1") == "0":
+    if os.environ.get("BLIT_PLOTS_LIVE", "1") == "0" or not getattr(draw, "axes", None):
         return
-    with _lock:
-        _live[name] = [fig, [(ax.get_xlim(), ax.get_ylim()) for ax in fig.get_axes()], 0, 0, dpi]
-        if _thread is None:
-            _thread = threading.Thread(target=_serve, name="blit_mpl", daemon=True)
-            _thread.start()
-            atexit.register(_wait)
+    first = not _live
+    _live[name] = [fig, [(ax.get_xlim(), ax.get_ylim()) for ax in fig.get_axes()], 0, draw, title]
+    _watch()
+    if first:
+        atexit.register(_wait)
+
+
+def _draw_figure(fig):
+    def draw(w, h, scale):
+        if w and h:
+            dpi = 100.0 * scale
+            fig.set_size_inches(w / dpi, h / dpi)
+            # (at a size not its own: its plots laid out again, so that their labels are not cut off nor over each other,
+            # unless it lays itself out already)
+            if getattr(fig, "get_layout_engine", lambda: None)() is None:
+                try:
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore")
+                        fig.tight_layout()
+                except Exception:
+                    pass
+        else:
+            dpi = fig.dpi
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png", dpi=dpi)
+        try:
+            draw.axes = _axes_of(fig, dpi)
+        except Exception:
+            draw.axes = None
+        return buf.getvalue()
+    draw.axes = None
+    return draw
 
 
 def show_figure(fig):
-    size = _size()
-    if size:
-        w, h, scale = size
-        dpi = 100.0 * scale
-        fig.set_size_inches(w / dpi, h / dpi)
-        # (at a size not its own: its plots laid out again, so that their labels are not cut off nor over each other,
-        # unless it lays itself out already)
-        if getattr(fig, "get_layout_engine", lambda: None)() is None:
-            try:
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore")
-                    fig.tight_layout()
-            except Exception:
-                pass
-    else:
-        dpi = fig.dpi
-    data, axes = _draw(fig, dpi)
     manager = fig.canvas.manager
     title = manager.get_window_title() if manager is not None else ""
     if not title or title.startswith("Figure "):  # (matplotlib's own name: the figure's, or its first plot's, title says more)
         named = fig._suptitle.get_text() if getattr(fig, "_suptitle", None) is not None else ""
         named = named or next((a.get_title() for a in fig.get_axes() if a.get_title()), "")
         title = named or title
-    name = send_png(data, title or "Figure", axes if axes.strip() else None)
-    if name and axes.strip():
-        _keep(fig, name, dpi)
+    draw = _draw_figure(fig)
+    name = send_drawn(title or "Figure", draw)
+    if name:
+        _keep(fig, name, draw, title or "Figure")
 
 
 try:
@@ -363,6 +442,55 @@ for _d in sys.path:
 
 }  // namespace
 
+namespace {
+
+// What the processes blit starts on another machine are given (Remote's
+// spawn_env, asked on the thread starting one): the first time on a
+// connection, blit_mpl and sitecustomize written to blit's folder there and
+// a folder made for their figures, with the size written in it, before the
+// program starts, so that it finds them; then the variables naming them.
+// Kept apart from the Plots tab (shared with the connections' threads).
+struct FarSetup {
+    std::string token;  // (this blit's, in its folders' names there)
+    std::mutex mu;
+    std::condition_variable cv;
+    std::map<std::string, std::pair<u32, std::string>> done;  // (mu) by host: the connection it was made on, and the folder
+    std::set<std::string> busy;                                // (mu) hosts being set up
+    std::string size;                                          // (mu) what the size file says here
+
+    std::vector<std::string> env(Remote& r) {
+        const std::string cache = r.cache(), host = r.host();
+        const u32 conn = r.connection();
+        if (cache.empty() || !conn) return {};
+        const std::string py = cache + "/python", dir = cache + "/plots/" + token;
+        std::unique_lock lock(mu);
+        cv.wait(lock, [&] { return !busy.contains(host); });
+        if (const auto it = done.find(host); it == done.end() || it->second.first != conn) {
+            busy.insert(host);
+            const std::string said = size;
+            lock.unlock();
+            std::string err;
+            bool ok = true;
+            r.make_dir(py, true, &err);
+            for (const auto& [name, text] : {std::pair{"/blit_mpl.py", kBlitMpl}, std::pair{"/sitecustomize.py", kSiteCustomize}}) {
+                std::string had;
+                if (r.read(py + name, 1u << 20, &had) != 0 || had != text) ok &= r.write(py + name, text, &err);
+            }
+            ok = ok && r.make_dir(dir, true, &err);
+            if (ok && !said.empty()) r.write(dir + "/size", said, &err);
+            lock.lock();
+            busy.erase(host);
+            if (ok) done[host] = {conn, dir};
+            cv.notify_all();
+            if (!ok) return {};  // (none: a backend it cannot find would fail matplotlib)
+            post_wake(Wake::kPlots);
+        }
+        return {"PYTHONPATH=" + py, "MPLBACKEND=module://blit_mpl", "BLIT_PLOTS=" + dir};
+    }
+};
+
+}  // namespace
+
 struct App::Plots {
     std::string dir;                // BLIT_PLOTS
     DirWatch watch;
@@ -376,11 +504,12 @@ struct App::Plots {
     };
     struct Fig {
         std::string path, title;
-        std::string name;          // its picture's name without .png (and without +N, a drawing again's)
-        int version = 0;           // the drawing shown (+N)
-        long pid = 0;              // the process that showed it
-        std::vector<Axes> axes;    // (none: not a live figure, a picture)
-        bool live = false;         // its process asked about it still (not let go)
+        i64 stamp = 0;              // (its file's time: drawn again at a new size when it changes)
+        std::string name;           // its picture's name without .png
+        int version = 0;            // how many times it has been drawn again
+        long pid = 0;               // the process that showed it
+        std::vector<Axes> axes;     // (none: not a live figure, a picture)
+        bool live = false;          // its process asked about it still (not let go)
     };
     // A drag panning an axes: which, its limits when it started, and where.
     struct Drag {
@@ -394,6 +523,87 @@ struct App::Plots {
     size_t at = 0;                  // the one the tab shows
     u64 tab = 0;                    // the Plots tab's doc
     std::string size_said;          // (what the size file says)
+
+    // Another machine's processes: its folder there (blit's cache there,
+    // plots/ and this blit's token), watched once made (FarSetup).
+    struct Far {
+        std::string dir;
+        std::unique_ptr<RemoteWatch> watch;
+        std::string size_said;
+    };
+    std::map<std::string, Far> far;  // by host
+    std::shared_ptr<FarSetup> setup = std::make_shared<FarSetup>();
+
+    // What is asked of other machines (sizes written, figures fetched), on
+    // a thread of its own, a job at a time.
+    std::mutex mu;
+    std::condition_variable_any cv;
+    std::deque<std::function<void(std::stop_token)>> jobs;
+    std::map<std::string, std::string> size_due;  // (mu) the size to write there, by host
+    std::map<std::string, std::pair<std::string, std::string>> from;  // (mu) a fetched figure's name here: its host and path there
+    std::map<std::string, i64> fetched;           // (the thread's) each figure there as fetched: its time and size
+    std::jthread worker;                          // (last: stopped first)
+
+    void ask(std::function<void(std::stop_token)> job) {
+        {
+            std::lock_guard lock(mu);
+            jobs.push_back(std::move(job));
+        }
+        cv.notify_all();
+    }
+    void run(std::stop_token st) {
+        while (!st.stop_requested()) {
+            std::function<void(std::stop_token)> job;
+            {
+                std::unique_lock lock(mu);
+                if (!cv.wait(lock, st, [&] { return !jobs.empty(); })) return;
+                job = std::move(jobs.front());
+                jobs.pop_front();
+            }
+            job(st);
+        }
+    }
+    // (the thread's) The size a figure is to be drawn at, written to the folder there.
+    void write_size(const std::string& host, const std::string& there) {
+        std::string said;
+        {
+            std::lock_guard lock(mu);
+            const auto it = size_due.find(host);
+            if (it == size_due.end()) return;
+            said = std::move(it->second);
+            size_due.erase(it);
+        }
+        const std::shared_ptr<Remote> r = Remote::get(host);
+        std::string err;
+        if (r && r->state() == Remote::kReady) r->write(there + "/size", said, &err);
+    }
+    // (the thread's) The figures there not fetched yet, or drawn again since, into the folder here.
+    void fetch(const std::string& host, const std::string& there, std::stop_token st) {
+        const std::shared_ptr<Remote> r = Remote::get(host);
+        std::vector<RemoteEntry> list;
+        if (!r || r->state() != Remote::kReady || !r->list(there, &list)) return;
+        for (const RemoteEntry& e : list) {
+            if (st.stop_requested()) return;
+            if (e.dir || !e.name.ends_with(".png")) continue;
+            const std::string path = there + "/" + e.name, stem = e.name.substr(0, e.name.size() - 4);
+            RemoteStat s;
+            if (!r->stat(path, &s) || s.kind != 1) continue;
+            const i64 stamp = s.modified_ns ^ static_cast<i64>(s.size) << 1;
+            const std::string key = host + ":" + path;
+            if (const auto it = fetched.find(key); it != fetched.end() && it->second == stamp) continue;
+            std::string png, title, err;
+            if (r->read(path, 64u << 20, &png) != 0) continue;
+            r->read(there + "/" + stem + ".title", 4096, &title);
+            fs_write(dir + "/" + stem + ".title", title, &err);
+            if (!fs_write(dir + "/" + stem + ".part", png, &err)) continue;
+            {
+                std::lock_guard lock(mu);
+                from[e.name] = {host, path};
+            }
+            std::rename((dir + "/" + stem + ".part").c_str(), (dir + "/" + e.name).c_str());
+            fetched[key] = stamp;
+        }
+    }
 };
 
 // Every process blit starts from here on gets blit_mpl (and the folder its
@@ -420,8 +630,12 @@ void App::plots_start() {
     ::setenv("PYTHONPATH", path.c_str(), 1);
     ::setenv("MPLBACKEND", "module://blit_mpl", 1);
     ::setenv("BLIT_PLOTS", p->dir.c_str(), 1);
-    p->watch.set_notify([] { post_wake(Wake::kPlots); });
-    p->watch.watch(p->dir);
+    p->watch.set_notify([] { post_wake(Wake::kPlots); });  // (watched from the first frame: plots_size)
+    char token[32];
+    std::snprintf(token, sizeof token, "%d-%08x", static_cast<int>(::getpid()), static_cast<unsigned>(std::random_device{}()));
+    p->setup->token = token;
+    Remote::set_spawn_env([s = p->setup](Remote& r) { return s->env(r); });
+    p->worker = std::jthread([q = p.get()](std::stop_token st) { q->run(st); });
     plots_ = std::move(p);
 }
 
@@ -460,57 +674,6 @@ double unscaled(double v, bool log) { return log ? std::pow(10.0, v) : v; }
 
 }  // namespace
 
-// (Wake::kPlots) new pictures in the folder: each into the Plots tab, the
-// newest shown; a live figure drawn again (NAME+N.png) shown in its place.
-void App::plots_take() {
-    if (!plots_) return;
-    Plots& p = *plots_;
-    (void)p.watch.take();
-    std::vector<std::string> fresh;
-    bool again = false;
-    for (const FsEntry& e : fs_list(p.dir)) {
-        if (e.dir || !e.name.ends_with(".png")) continue;
-        const std::string path = p.dir + "/" + e.name;
-        const std::string stem = e.name.substr(0, e.name.size() - 4);
-        const size_t plus = stem.find('+');
-        if (plus != std::string::npos) {  // (a figure drawn again)
-            const std::string name = stem.substr(0, plus);
-            const int version = std::atoi(stem.c_str() + plus + 1);
-            auto it = std::ranges::find(p.figs, name, &Plots::Fig::name);
-            if (it == p.figs.end() || version <= it->version) {
-                if (it == p.figs.end() || version < it->version) std::remove(path.c_str());  // (one dropped, or an older drawing)
-                continue;
-            }
-            if (it->path != path) std::remove(it->path.c_str());
-            it->path = path;
-            it->version = version;
-            it->axes = read_axes<Plots::Axes>(p.dir + "/" + name + ".axes");
-            again = again || static_cast<size_t>(it - p.figs.begin()) == p.at;
-            continue;
-        }
-        if (std::ranges::none_of(p.figs, [&](const Plots::Fig& f) { return f.name == stem; })) fresh.push_back(e.name);
-    }
-    if (fresh.empty()) {
-        if (again) plots_show(false);
-        return;
-    }
-    std::ranges::sort(fresh);  // (by when they were made: their names start with it)
-    for (const std::string& file : fresh) {
-        Plots::Fig f;
-        f.path = p.dir + "/" + file;
-        f.name = file.substr(0, file.size() - 4);
-        fs_read(p.dir + "/" + f.name + ".title", &f.title);
-        const size_t a = f.name.find('-'), b = a == std::string::npos ? a : f.name.find('-', a + 1);
-        if (b != std::string::npos) f.pid = std::atol(f.name.c_str() + a + 1);
-        f.axes = read_axes<Plots::Axes>(p.dir + "/" + f.name + ".axes");
-        f.live = !f.axes.empty() && alive(f.pid);
-        p.figs.push_back(std::move(f));
-    }
-    p.at = p.figs.size() - 1;
-    p.drag.on = false;
-    plots_show(true);
-}
-
 // What blit asks of a live figure's process (a line appended to NAME.in:
 // "lim I X0 X1 Y0 Y1", "home", "close").
 static void plots_ask(const std::string& dir, const std::string& name, const std::string& line) {
@@ -518,6 +681,74 @@ static void plots_ask(const std::string& dir, const std::string& name, const std
         std::fputs((line + "\n").c_str(), f);
         std::fclose(f);
     }
+}
+
+// (Wake::kPlots) new pictures in the folder: each into the Plots tab, the
+// newest shown.
+void App::plots_take() {
+    if (!plots_) return;
+    Plots& p = *plots_;
+    (void)p.watch.take();
+    // Another machine's folders: watched once made, and what changed in them fetched.
+    {
+        std::lock_guard lock(p.setup->mu);
+        for (const auto& [host, made] : p.setup->done)
+            if (Plots::Far& f = p.far[host]; !f.watch) {
+                f.dir = made.second;
+                f.watch = std::make_unique<RemoteWatch>();
+                f.watch->set_poll_ms(500);
+                f.watch->set_notify([] { post_wake(Wake::kPlots); });
+                f.watch->watch(remote_prefix(host) + f.dir);
+                f.size_said = p.setup->size;  // (written there as it was made)
+                p.ask([&p, h = host, dir = f.dir](std::stop_token st) { p.fetch(h, dir, st); });
+            }
+    }
+    for (auto& [host, f] : p.far) {
+        if (!f.watch) continue;
+        const DirWatch::Changed c = f.watch->take();
+        if (c.dirs.empty() && c.trees.empty()) continue;
+        p.ask([&p, h = host, dir = f.dir](std::stop_token st) { p.fetch(h, dir, st); });
+    }
+    plots_size();
+    // Each figure here: one drawn again at a new size read again.
+    bool redrawn = false;
+    for (Plots::Fig& f : p.figs)
+        if (const i64 st = PictureStore::file_stamp(f.path); st != f.stamp) {
+            redrawn |= f.stamp != 0 && st != 0;
+            if (f.stamp != 0 && st != 0 && !f.name.empty()) {  // (drawn again: at a new size, or a live one's new limits)
+                ++f.version;
+                if (!f.axes.empty()) f.axes = read_axes<Plots::Axes>(p.dir + "/" + f.name + ".axes");
+            }
+            f.stamp = st;
+        }
+    if (redrawn) picture_recheck(), dirty_ = true;
+    std::vector<std::string> fresh;
+    for (const FsEntry& e : fs_list(p.dir))
+        if (!e.dir && e.name.ends_with(".png")) {
+            const std::string path = p.dir + "/" + e.name;
+            if (std::ranges::none_of(p.figs, [&](const Plots::Fig& f) { return f.path == path; })) fresh.push_back(e.name);
+        }
+    if (fresh.empty()) return;
+    std::ranges::sort(fresh);  // (by when they were made: their names start with it)
+    for (const std::string& name : fresh) {
+        Plots::Fig f;
+        f.path = p.dir + "/" + name;
+        f.stamp = PictureStore::file_stamp(f.path);
+        fs_read(p.dir + "/" + name.substr(0, name.size() - 4) + ".title", &f.title);
+        f.name = name.substr(0, name.size() - 4);
+        bool far;  // (one fetched from another machine: a picture)
+        {
+            std::lock_guard lock(p.mu);
+            far = p.from.contains(name);
+        }
+        const size_t a = f.name.find('-'), b = a == std::string::npos ? a : f.name.find('-', a + 1);
+        if (b != std::string::npos && !far) f.pid = std::atol(f.name.c_str() + a + 1);
+        if (f.pid) f.axes = read_axes<Plots::Axes>(p.dir + "/" + f.name + ".axes");
+        f.live = !f.axes.empty() && alive(f.pid);
+        p.figs.push_back(std::move(f));
+    }
+    p.at = p.figs.size() - 1;
+    plots_show(true);
 }
 
 // The Plots tab showing the figure at `at` (made to the right of the split in front when there is none).
@@ -547,9 +778,7 @@ void App::plots_show(bool make) {
         pane_ = keys;
     }
     const Plots::Fig& f = p.figs[p.at];
-    const std::string stem = p.dir + "/" + f.name, was = d->image ? ImageTabs::path(*d->image) : std::string();
-    if (d->image && f.version > 0 && (was == stem + ".png" || was.starts_with(stem + "+"))) ImageTabs::repoint(*d->image, f.path);  // (drawn again: its zoom kept)
-    else d->image = picture_view(f.path);
+    if (!d->image || ImageTabs::path(*d->image) != f.path) d->image = picture_view(f.path);  // (the same figure: its view, zoom and all, kept)
     if (d->image) ImageTabs::name(*d->image, (f.title.empty() ? std::string("Figure") : f.title) + (f.live && !p.where.empty() ? "  \xC2\xB7 " + p.where : std::string()));
     d->title = "Plots " + std::to_string(p.at + 1) + "/" + std::to_string(p.figs.size()) + (f.title.empty() ? "" : ": " + f.title);
     dirty_ = true;
@@ -580,6 +809,19 @@ bool App::plots_key(const SDL_KeyboardEvent& k) {
         case SDLK_X: {
             if (p.figs[p.at].live) plots_ask(p.dir, p.figs[p.at].name, "close");
             std::remove(p.figs[p.at].path.c_str());
+            {  // (one fetched from another machine: its file there put aside, so that its process draws it no more)
+                const std::string name = p.figs[p.at].path.substr(p.figs[p.at].path.rfind('/') + 1);
+                std::lock_guard lock(p.mu);
+                if (const auto it = p.from.find(name); it != p.from.end()) {
+                    p.jobs.push_back([host = it->second.first, there = it->second.second](std::stop_token) {
+                        const std::shared_ptr<Remote> r = Remote::get(host);
+                        std::string err;
+                        if (r && r->state() == Remote::kReady) r->rename(there, there.substr(0, there.size() - 4) + ".dropped", &err);
+                    });
+                    p.from.erase(it);
+                    p.cv.notify_all();
+                }
+            }
             p.figs.erase(p.figs.begin() + static_cast<std::ptrdiff_t>(p.at));
             if (p.figs.empty()) {
                 Pane* where = nullptr;
@@ -615,6 +857,13 @@ bool App::plots_key(const SDL_KeyboardEvent& k) {
 void App::plots_size() {
     if (!plots_) return;
     Plots& p = *plots_;
+    // (The folder watched from the first frame on, not as blit starts: what
+    // it hears wakes the main loop, which cannot be woken before the window
+    // system is up, and a wake lost then would leave it deaf for good.)
+    if (p.watch.root().empty()) {
+        p.watch.watch(p.dir);
+        post_wake(Wake::kPlots);  // (and what is there already taken)
+    }
     Pane* in = nullptr;
     if (p.tab) find_doc(p.tab, &in);
     int w = 0, h = 0;
@@ -623,8 +872,23 @@ void App::plots_size() {
     if (w < 64 || h < 64) return;
     char said[64];
     std::snprintf(said, sizeof said, "%d %d %g\n", w - 8, h - 8, std::max(1.0f, density_));
+    for (auto& [host, f] : p.far)
+        if (f.watch && f.size_said != said) {  // (there too: written by the thread, only the last of several)
+            f.size_said = said;
+            bool due;
+            {
+                std::lock_guard lock(p.mu);
+                due = p.size_due.contains(host);
+                p.size_due[host] = said;
+            }
+            if (!due) p.ask([&p, host, dir = f.dir](std::stop_token) { p.write_size(host, dir); });
+        }
     if (p.size_said == said) return;
     p.size_said = said;
+    {
+        std::lock_guard lock(p.setup->mu);
+        p.setup->size = said;
+    }
     std::string err;
     fs_write(p.dir + "/size", said, &err);
 }
@@ -634,7 +898,7 @@ bool App::plots_dump(std::string* out) {
     *out = std::to_string(plots_->figs.size()) + " plots";
     for (size_t i = 0; i < plots_->figs.size(); ++i) {
         const Plots::Fig& f = plots_->figs[i];
-        *out += std::string(i == plots_->at ? " >" : " ") + f.title + (f.version ? "@" + std::to_string(f.version) : std::string()) + (f.live ? "*" : "");
+        *out += std::string(i == plots_->at ? " >" : " ") + f.title + (f.version && !f.axes.empty() ? "@" + std::to_string(f.version) : std::string()) + (f.live ? "*" : "");
     }
     return true;
 }

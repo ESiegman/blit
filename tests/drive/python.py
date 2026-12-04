@@ -374,19 +374,26 @@ def test_a_live_figure(t):
             return
         x0, y0, x1, y1 = (int(g) for g in m.groups())
         cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
-        t.check("the mouse over it: where, in the data", re.sub(r"=([0-9.]+)", lambda g: "=%d" % round(float(g.group(1))), b.last("mouse:%d,%d;frame;plotsaxes" % (cx, cy)).split(" ; at ")[-1]), "x=5 y=50")
-        got = b.last("click:%d,%d;drag:%d,%d;release;plotsdrawn:1;frame;plotsaxes" % (cx, cy, cx - (x1 - x0) // 10, cy))
+        at = re.search(r" ; at x=([-0-9.e]+) y=([-0-9.e]+)$", b.last("mouse:%d,%d;frame;plotsaxes" % (cx, cy)))
+        t.check("the mouse over it: where, in the data (its middle, to a pixel or two)", bool(at) and abs(float(at.group(1)) - 5) < 0.3 and abs(float(at.group(2)) - 50) < 3, True)
         lims = lambda got: [float(v) for v in re.search(r" x ([-0-9.e]+)\.\.([-0-9.e]+) y ([-0-9.e]+)\.\.([-0-9.e]+)", got).groups()]
-        panned = lims(got)
+
+        def after(script, was):
+            """The axes' limits once the figure has been drawn again with others than `was`."""
+            got = b.last(script + ";frame;plotsaxes")
+            for _ in range(100):
+                if lims(got) != was:
+                    break
+                got = b.last("wait:100;frame;plotsaxes")
+            return lims(got)
+        panned = after("click:%d,%d;drag:%d,%d;release" % (cx, cy, cx - (x1 - x0) // 10, cy), [0, 10, 0, 100])
         t.check("dragged a tenth of the way left: panned a tenth to the right", [round(v) for v in panned], [1, 11, 0, 100])
-        got = b.last("mouse:%d,%d;wheel:1;plotsdrawn:2;frame;plotsaxes" % (cx, cy))
-        zoomed = lims(got)
+        zoomed = after("mouse:%d,%d;wheel:1" % (cx, cy), panned)
         t.check("the wheel: closer by a tenth, about the mouse", (round(zoomed[1] - zoomed[0], 2), panned[0] < zoomed[0] < zoomed[1] < panned[1]),
                 (round((panned[1] - panned[0]) / 1.1, 2), True))
-        got = b.last("click:%d,%d,2;plotsdrawn:3;frame;plotsaxes" % (cx, cy))
-        t.check("two clicks: home", got.split(" ; ")[0].split(" at ")[1].split(" x ")[1], "0..10 y 0..100")
+        t.check("two clicks: home", after("click:%d,%d,2" % (cx, cy), zoomed), [0, 10, 0, 100])
         out = b("key:q;wait:300;plotsdump")
-        t.check("q: let go", out, ["blit: The figure is let go", "1 plots >line@3"])
+        t.check("q: let go", [re.sub(r"@\d+", "", l) for l in out], ["blit: The figure is let go", "1 plots >line"])
         for _ in range(100):
             if os.path.exists(t.path("p/done")):
                 break
@@ -394,6 +401,8 @@ def test_a_live_figure(t):
         t.check("and the script ends", os.path.exists(t.path("p/done")), True)
     finally:
         b.close()
+
+
 PYSPY_DUMP = r'''[
  {"pid": PID, "thread_id": 1, "thread_name": "MainThread", "os_thread_id": 11, "active": true, "owns_gil": true,
   "frames": [{"name": "crunch", "filename": "@/p/work.py", "module": null, "short_filename": "work.py", "line": 3,
@@ -514,3 +523,134 @@ def test_debugpy_children_and_modules(t):
     got = re.sub(r"Subprocess \d+", "Subprocess PID", got)
     t.check("the child's own session, stopped in its code", got.split(" ;; ")[0],
             "sessions: *Subprocess PID stopped, pkg.main running; stopped (breakpoint); stack: <module>@2 <module>; vars: special variables= x=41")
+
+
+# A stand-in for a figure drawn at the size asked for: a PNG of w x h
+# (grey), made by blit_mpl's send_drawn; the process waits until the test
+# says it may end (a file "end" beside it, 60 s at most).
+SIZED = r'''import os, struct, sys, time, zlib
+import blit_mpl
+
+def png(w, h, scale):
+    w, h = (w or 64), (h or 48)
+    def chunk(k, d):
+        return struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d) & 0xffffffff)
+    rows = b"".join(b"\x00" + b"\x80" * (w * 3) for _ in range(h))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+blit_mpl.send_drawn("sized", png)
+print("shown")
+sys.stdout.flush()
+for _ in range(600):
+    if os.path.exists("end"):
+        break
+    time.sleep(0.1)
+print("ended")
+'''
+
+
+def plot_size(t):
+    """The size of the newest figure Python wrote (its PNG's header)."""
+    import glob
+    import struct
+    pngs = sorted(glob.glob(t.path("cache/plots/*/*.png")))
+    if not pngs:
+        return None
+    with open(pngs[-1], "rb") as f:
+        return struct.unpack(">II", f.read(24)[16:24])
+
+
+def test_plots_drawn_again_at_a_new_size(t):
+    # A figure is drawn again at the Plots tab's new size by the process that
+    # showed it, while it lives (blit_mpl's thread watching the size file),
+    # the same figure in the tab read again; once it has ended, its picture
+    # stays as it was (and is scaled).
+    import shutil
+    import time
+    py = shutil.which("python3")
+    if not py:
+        t.skip("no python3")
+    t.write("p/sized.py", SIZED)
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
+    t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' %s -i +m" % ("/bin/dash" if t.mac else "/bin/sh")
+    p = t.path("p")
+    b = t.blit(p + "/sized.py", size="1400x800", cwd=p)
+    b("workdir:%s;term:%s;termlast:$;text:%s sized.py;key:Return;termwait:shown;plotswait:1;frame" % (p, p, py))
+    first = plot_size(t)
+    t.check("drawn at the tab's size", first is not None and first[0] > 300 and first[1] > 300, True)
+    b("key:cmd+alt+Right;command:Make the split wider;command:Make the split wider;command:Make the split wider;frame")
+    wider = None
+    for _ in range(100):
+        b("frame")
+        wider = plot_size(t)
+        if wider and wider[0] > first[0]:
+            break
+        time.sleep(0.1)
+    t.check("the split made wider: drawn again, wider, the same height", (wider[0] > first[0], wider[1] == first[1]) if wider else None, (True, True))
+    for _ in range(50):  # (read again once blit hears of it, on a thread)
+        out = b("frame;plotsdump;imagedump")
+        if wider and any(("PNG %dx%d" % wider) in l for l in out):
+            break
+        time.sleep(0.1)
+    t.check("the same figure, not another", [l for l in out if "plots" in l], ["1 plots >sized"])
+    t.check("read again: the tab shows it at its new size", any(("PNG %dx%d" % wider) in l for l in out), True)
+    t.write("p/end", "")
+    b("key:cmd+alt+Left;termwait:ended;command:Make the split narrower;command:Make the split narrower;frame")
+    time.sleep(1)
+    b("frame")
+    t.check("its process ended: not drawn again", plot_size(t), wider)
+    b.close()
+
+
+def test_plots_from_another_machine(t):
+    # A Python process blit starts on another machine (here its terminal,
+    # through tests/fake-ssh.sh) gets blit_mpl there too: written to blit's
+    # folder there, with a folder there for its figures, which blit watches
+    # and fetches each from into the Plots tab here; the tab's size is
+    # written there, and a figure is drawn again there at its new size.
+    import shutil
+    import time
+    py = shutil.which("python3")
+    if not py:
+        t.skip("no python3")
+    T = t.path("there")
+    os.makedirs(T + "/proj", exist_ok=True)
+    with open(T + "/proj/sized.py", "w") as f:
+        f.write(SIZED)
+    t.env["BLIT_SSH"] = os.path.join(t.here, "fake-ssh.sh")
+    t.env["BLIT_FAKE_HOME"] = T
+    t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' %s -i +m" % ("/bin/dash" if t.mac else "/bin/sh")
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
+    b = t.blit(size="1400x800")
+    out = b("workdir:ssh://box%s/proj;term;frame;termwait:$;text:echo plots=$BLIT_PLOTS;key:Return;termwait:plots=;termlast:$;termdump" % T)
+    far = sorted(glob.glob(T + "/.cache/blit/plots/*"))
+    t.check("blit_mpl and a folder for the figures there", (os.path.isfile(T + "/.cache/blit/python/blit_mpl.py"), len(far)), (True, 1))
+    t.check("given to the programs blit starts there", bool(far) and ("plots=" + far[0]) in "".join((out[-1] if out else "").split("|")), True)
+    b("text:%s sized.py;key:Return;termwait:shown;plotswait:1;frame" % py)
+    def size_of(path):
+        import struct
+        with open(path, "rb") as f:
+            return struct.unpack(">II", f.read(24)[16:24])
+    there = sorted(glob.glob(far[0] + "/*.png")) if far else []
+    here = sorted(glob.glob(t.path("cache/plots/*/*.png")))
+    t.check("drawn there at the size written there, fetched here into the Plots tab", (len(there), len(here), b("plotsdump")),
+            (1, 1, ["1 plots >sized"]))
+    first = size_of(here[0]) if here else None
+    b("key:cmd+alt+Right;command:Make the split wider;command:Make the split wider;command:Make the split wider;frame")
+    wider = first
+    for _ in range(100):
+        b("frame")
+        wider = size_of(here[0]) if here else None
+        if wider and first and wider[0] > first[0]:
+            break
+        time.sleep(0.1)
+    t.check("the split made wider: drawn again there, fetched again", bool(wider and first and wider[0] > first[0]), True)
+    out = b("key:x;frame;plotsdump")
+    for _ in range(50):
+        if not glob.glob(far[0] + "/*.png"):
+            break
+        time.sleep(0.1)
+    t.check("x: dropped here, and put aside there (its process draws it no more)", (out, len(glob.glob(far[0] + "/*.png")), len(glob.glob(far[0] + "/*.dropped"))), (["0 plots"], 0, 1))
+    with open(T + "/proj/end", "w"):
+        pass
+    b.close()
