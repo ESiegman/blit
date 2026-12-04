@@ -1717,6 +1717,10 @@ void App::run_script(const char* script) {
                 std::fprintf(stderr, "livewait: %s\n", debug_live_dump().c_str());
         } else if (verb == "fwdump") {  // the tab in front's lines, joined by | (a firmware image's: appfwimage.cpp)
             std::fprintf(stderr, "%s\n", fwimage_dump().c_str());
+        } else if (verb == "iocdump") {  // iocdump: the Pins tab's lines, joined by |; iocdump:layout, its package's layout (appioc.cpp)
+            std::fprintf(stderr, "%s\n", ioc_dump(arg).c_str());
+        } else if (verb == "iocwait") {  // iocwait:TEXT, the Pins tab has TEXT in it, and the package is painted (30 s at most)
+            if (!settle_until([&] { return !ioc_busy() && ioc_dump({}).find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "iocwait: %s\n", ioc_dump({}).c_str());
         } else if (verb == "kconfigdump") {  // the Kconfig tab's lines, joined by | (appkconfig.cpp)
             std::fprintf(stderr, "%s\n", kconfig_dump().c_str());
         } else if (verb == "kconfigwait") {  // kconfigwait:TEXT, the Kconfig tab has TEXT in it (30 s at most)

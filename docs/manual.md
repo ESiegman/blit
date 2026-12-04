@@ -4966,6 +4966,48 @@ it changed; nothing is written until `s`. The first line says whether
 there are changes not saved. Closing the tab ends the server. A project
 on another machine is configured with its Menuconfig task instead.
 
+### STM32CubeMX projects (.ioc)
+
+Opening a `.ioc`, or **Show the CubeMX project's pins and clocks** (the
+`.ioc` in front, else the folder's), shows the project in two tabs.
+**Pins** lists every pin of the package in order of position, with what
+CubeMX assigned it (`GPIO_Output`, `USART2_TX`, `SYS_JTMS-SWDIO`), its
+label, and its mode; power, reset and boot pins are dimmed. Below them
+come the modes that have no pin (SysTick), the peripherals in use, and
+the clocks as CubeMX stored them in the file (`SYSCLK 72 MHz`, `APB1
+36 MHz`), followed by RCC's sources, multipliers and dividers. blit does
+not solve the clock tree: these are the values CubeMX worked out when it
+last saved the project. **Package** draws the chip, with each pin in its
+place, coloured by what it is used for (GPIO, a peripheral, the system's
+debug and oscillator pins, power), and its name and label beside it; a
+BGA's or WLCSP's balls are drawn as a grid. "Open as text" shows the
+file itself.
+
+| Key (in Pins) | What it does |
+|---|---|
+| Enter | assigns the pin: `GPIO_Output`, `GPIO_Input`, `GPIO_Analog`, one of the signals the pin can carry, or `Reset_State` to free it |
+| `l` | sets the pin's label (its `GPIO_Label`) |
+| `g` | runs CubeMX's code generator on the project (`STM32CubeMX -q` with `config load` and `project generate`), its output in the Build tab |
+| `f` | fetches the MCU's pin data, when it is not here (it asks first) |
+
+Each change is written to the `.ioc` at once. Only the pin's own keys
+and the pin list change; every other line is kept as it was, so CubeMX
+opens the file as before. A peripheral signal assigned this way still
+needs its peripheral's mode set in CubeMX.
+
+The package and each pin's signals come from ST's pin data: the MCU's
+file from [STM32_open_pin_data](https://github.com/STMicroelectronics/STM32_open_pin_data)
+(BSD-3-Clause), which holds the same files as CubeMX's own `db/mcu`.
+blit looks for it in `BLIT_STM32_PIN_DATA`, in
+`~/.local/share/blit/stm32-pins`, and where CubeMX is installed
+(`~/STM32CubeMX`, `/Applications/STMicroelectronics/STM32CubeMX.app`,
+`/opt/st/stm32cubemx`). If none has it, the Pins tab still lists the
+assigned pins, and `f` offers to fetch the one file (15 to 150 KB) into
+`~/.local/share/blit/stm32-pins`, naming it and where it comes from
+before anything is fetched. CubeMX itself is found on the `PATH`, in
+those same places, or through `BLIT_CUBEMX`; ST's installer needs an
+account on st.com, so blit does not offer to install it.
+
 ### Power traces (PPK2)
 
 **Record the board's current with a PPK2…** records a Nordic Power

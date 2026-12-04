@@ -565,6 +565,21 @@ private:
     std::string fwimage_dump();
     bool debug_board_stopped();
     void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then);
+    // An STM32CubeMX project's pins and clocks (appioc.cpp).
+    struct IocUi;
+    std::shared_ptr<IocUi> iocui_;
+    void ioc_show();
+    bool ioc_open(const std::string& path);
+    void ioc_find_mcu();
+    void ioc_fill(i64 at);
+    void ioc_paint();
+    void ioc_done();
+    bool ioc_busy() const;
+    void ioc_save();
+    void ioc_fetch();
+    void ioc_generate();
+    bool ioc_key(const SDL_KeyboardEvent& k);
+    std::string ioc_dump(const std::string& what);
     // An ESP-IDF project's Kconfig through idf.py confserver (appkconfig.cpp).
     struct KcUi;
     std::shared_ptr<KcUi> kcui_;

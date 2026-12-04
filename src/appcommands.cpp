@@ -432,6 +432,7 @@ void App::commands_create() {
     own("Record the board's current with a PPK2\xE2\x80\xA6", {}, [this] { ppk2_record(); });
     own("Stop recording the PPK2", {}, [this] { ppk2_stop(); });
     own("Configure the project (Kconfig)", {}, [this] { kconfig_open(); });
+    own("Show the CubeMX project's pins and clocks", {}, [this] { ioc_show(); });
     own("Stop plotting the tab's numbers", {}, [this] { stream_plot_stop(); });
     own("Save the plot's numbers as CSV\xE2\x80\xA6", {}, [this] { stream_plot_save(); });
     own("Send a file to the serial port\xE2\x80\xA6", {}, [this] { serial_send_pick(); });
