@@ -537,11 +537,12 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
             const size_t at = cache.find("CMAKE_CXX_COMPILER:");
             std::string cc = at == std::string::npos ? std::string() : cache.substr(cache.find('=', at) + 1, cache.find('\n', at) - cache.find('=', at) - 1);
             const size_t slash = cc.rfind('/'), gpp = cc.rfind("g++");
-            if (gpp != std::string::npos && (slash == std::string::npos || gpp > slash)) {
+            const std::string name = slash == std::string::npos ? cc : cc.substr(slash + 1);
+            if (name.find("clang") != std::string::npos || ((cc.empty() || cc.ends_with("/c++")) && darwin)) {
+                clang = true;  // (Apple's c++ is Clang; and clang++ ends in g++ too, so it is looked for first)
+            } else if (gpp != std::string::npos && (slash == std::string::npos || gpp > slash)) {
                 compiler = cc;
                 gcov = cc.replace(gpp, 3, "gcov");
-            } else if (cc.find("clang") != std::string::npos || ((cc.empty() || cc.ends_with("/c++")) && darwin)) {
-                clang = true;  // (Apple's c++ is Clang)
             } else if (cc.empty() || cc.ends_with("/c++")) {
                 gcov = "gcov";
             } else {

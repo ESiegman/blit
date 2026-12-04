@@ -17,6 +17,7 @@
 // tells the wave tab to read on (once it is on show).
 #include <unistd.h>
 
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -173,6 +174,7 @@ struct App::Ppk2Ui {
     std::unique_ptr<Jobs> jobs;
     u64 job = 0;
     bool running = false;
+    std::atomic<bool> starting{false};  // (started, and neither recording yet nor ended: what settle waits for)
     std::string path;
     std::mutex mu;  // (the rest)
     bool wrote = false;
@@ -237,6 +239,7 @@ void App::ppk2_start(bool source, int mv) {
         u.said.clear(), u.ended = false, u.wrote = false, u.err.clear(), u.code = 0;
     }
     u.path = path;
+    u.starting = true;
     JobSpec spec;
     spec.argv = {python, dir + "/blit_ppk2.py", "--out", path, "--mode", source ? "source" : "ampere", "--mv", std::to_string(mv)};
     if (const char* port = std::getenv("BLIT_PPK2_PORT"); port && *port) spec.argv.insert(spec.argv.end(), {"--port", port});
@@ -254,13 +257,13 @@ void App::ppk2_start(bool source, int mv) {
                     size_t nl = e.out.find('\n', at);
                     if (nl == std::string::npos) nl = e.out.size();
                     const std::string line = e.out.substr(at, nl - at);
-                    if (line.starts_with("recording ") || line.starts_with("stopped ")) ui->said.emplace_back("PPK2: " + line, 0);
+                    if (line.starts_with("recording ") || line.starts_with("stopped ")) ui->said.emplace_back("PPK2: " + line, 0), ui->starting = false;
                     at = nl + 1;
                 }
             } else if (e.kind == JobEvent::kErr) {
                 ui->err += e.out + e.err;
             } else {
-                ui->ended = true;
+                ui->ended = true, ui->starting = false;
                 ui->code = e.code;
                 ui->err += e.err;
                 ui->wrote = true;
@@ -309,6 +312,6 @@ void App::ppk2_done() {
     }
 }
 
-bool App::ppk2_busy() const { return ppk2_ && ppk2_->jobs && ppk2_->jobs->waiting(); }
+bool App::ppk2_busy() const { return ppk2_ && ppk2_->jobs && (ppk2_->starting || ppk2_->jobs->waiting()); }
 
 }  // namespace blit

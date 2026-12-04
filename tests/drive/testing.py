@@ -768,7 +768,7 @@ def test_a_junit_report(t):
     setup(t)
     Z = t.path("z")
     t.write("z/report.xml", PIO)
-    t.write("z/Makefile", "pio:\n\t@sed -i 's/name=\"test_led_off\" classname=\"nucleo_f401re.test_blink\" time=\"0.01\"\\/>/name=\"test_led_off\" classname=\"nucleo_f401re.test_blink\"><failure message=\"LED stayed on\"\\/><\\/testcase>/' report.xml\ntwister:\n\t@mkdir -p twister-out && cp twister.xml twister-out/twister_report.xml\n")
+    t.write("z/Makefile", "pio:\n\t@sed -i.was 's/name=\"test_led_off\" classname=\"nucleo_f401re.test_blink\" time=\"0.01\"\\/>/name=\"test_led_off\" classname=\"nucleo_f401re.test_blink\"><failure message=\"LED stayed on\"\\/><\\/testcase>/' report.xml && rm -f report.xml.was\ntwister:\n\t@mkdir -p twister-out && cp twister.xml twister-out/twister_report.xml\n")
     t.write("z/twister.xml", TWISTER)
     t.write("z/main.c", "int main(void) { return 0; }\n")
     f = Z + "/main.c"

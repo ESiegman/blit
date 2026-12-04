@@ -34,7 +34,7 @@ echo "STM32_Programmer_CLI $*" >>"$LOG"
 [ -f "$OB" ] || cp "%s/ob-displ.txt" "$OB"
 for a; do
     case "$a" in
-    *=*) n=${a%%%%=*}; v=${a#*=}; sed -i "s/^\\(     $n *: \\)[^ ]*/\\1$v/" "$OB"; echo "Option Bytes successfully programmed";;
+    *=*) n=${a%%%%=*}; v=${a#*=}; sed -i.was "s/^\\(     $n *: \\)[^ ]*/\\1$v/" "$OB" && rm -f "$OB.was"; echo "Option Bytes successfully programmed";;
     displ) cat "$OB";;
     esac
 done
@@ -44,6 +44,10 @@ done
     )
     t.write("bin/espefuse", '#!/bin/sh\necho "espefuse $*" >>"$LOG"\ncat "%s/efuse-summary.txt"\n' % here, 0o755)
     t.env["PATH"] = t.path("bin") + os.pathsep + t.env["PATH"]
+    # (The actions run by the user's login shell; a Mac's puts /etc/paths.d's
+    # folders, Homebrew's and its probe-rs and espefuse, before the stand-ins:
+    # a plain sh runs them here, as the flash suite's do.)
+    t.env["SHELL"] = t.write("plainsh", '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', 0o755)
     return t.path("p")
 
 

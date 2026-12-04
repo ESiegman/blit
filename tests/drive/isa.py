@@ -242,6 +242,9 @@ def test_hip_without_rocm(t):
     clang = shutil.which("clang++")
     if not clang:
         t.skip("no clang++")
+    # (A Mac's own clang has none: HIP's device side fails in its option parsing.)
+    if "amdgcn" not in subprocess.run([clang, "--print-targets"], capture_output=True, text=True).stdout:
+        t.skip("clang++ has no AMDGPU target")
     stub = os.path.join(t.here, "..", "src", "hipstub")
     t.write("k.hip", HIP_PROGRAM)
     for arch in ("gfx1100", "gfx90a"):
