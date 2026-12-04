@@ -98,6 +98,10 @@ struct BuildTask {
     struct Debug {
         std::string adapter, request, arguments, console;
         std::vector<std::string> after;
+        // debug.chain: the run configurations whose sessions start after this
+        // one's, in order, each once the one before has first stopped (another
+        // core, another image): all in the Debug tab's Sessions.
+        std::vector<std::string> chain;
     } debug;
     // A task of .blit/tasks.json's: one that runs long (a simulation, a
     // synthesis: its own output tab, which other runs leave alone, asked

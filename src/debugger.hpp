@@ -121,6 +121,7 @@ public:
         virtual std::string python_exe(const std::string& root) = 0;  // (the project's interpreter, but for uv's: "")
         virtual std::string python_named(const std::string& python, const std::string& root) = 0;
         virtual bool ran_there(const std::string& dir) = 0;
+        virtual bool run_config_choose(const std::string&) { return false; }  // (debug.chain's next)
         virtual void board_stopped(bool) {}  // (a board's session has stopped, its frames known (true), or ended: the Kernel tab read again)
     };
 
@@ -241,6 +242,7 @@ public:
     void debug_switch(size_t i);
     void debug_each_other(const std::function<void()>& fn);
     void debug_start_another();
+    void debug_chain_next();  // (debug.chain: the front session parked, the next configuration's started)
     void debug_sync_session(bool* stopped);
     void debug_command(const std::string& what);
     void debug_frame(u32 i, bool show);

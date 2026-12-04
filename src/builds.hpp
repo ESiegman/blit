@@ -140,6 +140,7 @@ public:
     const BuildTask* board_config_on(const SerialPortId& port);
     std::string build_chosen() const;
     void build_choose(const std::string& key);
+    bool run_config_choose(const std::string& name);  // (the run configuration of that name chosen: false, none)
     void build_environment_apply();
     const RunEnvironment* run_environment() const;
     i64 run_config_pid();

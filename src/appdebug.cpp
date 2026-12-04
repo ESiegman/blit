@@ -140,6 +140,7 @@ struct App::DebugUi final : Debugger::Host {
     std::string python_named(const std::string& python, const std::string& root) override { return App::python_named(python, root); }
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }
     void board_stopped(bool stopped) override { app.rtos_stopped(stopped); }
+    bool run_config_choose(const std::string& name) override { return app.run_config_choose(name); }
 };
 
 void App::debug_create() { debugui_ = std::make_shared<DebugUi>(*this); }

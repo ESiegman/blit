@@ -780,6 +780,11 @@ struct Debugger::State : DebugSession {
     // The other sessions, and whether one of them is in this one's place for
     // a moment (to hear from its debugger, or be sent breakpoints).
     std::vector<DebugSession> others;
+    // A run configuration's debug.chain under way: those still to start, each
+    // after the front session first stops; the configuration it is, chosen
+    // again at its end ("": none under way).
+    std::vector<std::string> chain;
+    std::string chain_back;
     bool background = false;
     DebugSession& session() { return *this; }
     // The notes after the lines of each view (where it stopped, the values),
@@ -865,6 +870,27 @@ bool Debugger::debug_running() const {
 // ---------------------------------------------------------------- several sessions
 
 // The session in front kept aside, among the others, and a fresh one in its place.
+// The front session has first stopped: it is parked among the others, and
+// the chain's next configuration chosen and started as F5 starts one; at the
+// chain's end, its own configuration chosen again.
+void Debugger::debug_chain_next() {
+    State& u = *s_;
+    if (u.chain_back.empty()) return;
+    if (u.chain.empty()) {
+        host_.run_config_choose(std::exchange(u.chain_back, {}));
+        return;
+    }
+    const std::string next = u.chain.front();
+    u.chain.erase(u.chain.begin());
+    if (!host_.run_config_choose(next)) {
+        u.chain.clear();
+        host_.run_config_choose(std::exchange(u.chain_back, {}));
+        return host_.notify("debug.chain: no run configuration is named " + next, 1);
+    }
+    debug_park();
+    debug_start();
+}
+
 void Debugger::debug_park() {
     State& u = *s_;
     if (!u.dap && u.state == State::kIdle) return;
@@ -1513,6 +1539,10 @@ void Debugger::debug_start() {
     // here at once; on another machine, waited for only when nothing says
     // what to debug yet, else F5 goes on as it was.)
     if (const std::string root = host_.build_root(); !root.empty() && !host_.build_ready_for(root) && u.program.empty()) return host_.build_when_ready([this] { debug_start(); });
+    if (const BuildTask* rc = host_.run_config(); rc && !rc->debug.chain.empty() && u.chain_back.empty()) {
+        u.chain = rc->debug.chain;
+        u.chain_back = rc->name;
+    }
     if (debug_board_config()) return debug_board(false);
     if (u.program.empty()) {  // first, what to debug
         if (!host_.panel_px()) host_.panel_toggle();
@@ -1653,6 +1683,7 @@ void Debugger::debug_board(bool attach) {
     if (!debug_board_plan(attach, &c, &elf, &plan)) return host_.notify("No run configuration has a board");
     if (!plan.why.empty()) {
         if (u.state == State::kIdle) u.error = plan.why;
+        if (!u.chain_back.empty()) u.chain.clear(), host_.run_config_choose(std::exchange(u.chain_back, {}));  // (a chain stops here)
         if (!host_.panel_px()) host_.panel_toggle();
         host_.panel_show_debug();
         ++gen_;
@@ -2389,6 +2420,11 @@ void Debugger::debug_end() {
     u.dap.reset();
     u.state = State::kIdle;
     if (u.board) host_.board_stopped(false);  // (the Kernel tab: a read under way given up)
+    if (!u.chain_back.empty()) {  // (a chain under way: ended with the session it waited on)
+        host_.notify("The chained sessions stopped: " + u.name + "'s session ended before it stopped", 1);
+        u.chain.clear();
+        host_.run_config_choose(std::exchange(u.chain_back, {}));
+    }
     if (u.board && u.live_poller) {  // (the live watch's reader goes with the board's server)
         u.live_poller.reset();
         u.live_kind.clear(), u.live_port = 0;
@@ -2615,6 +2651,7 @@ void Debugger::debug_stack() {
         if (v.board && thread == v.stopped_thread) debug_periph_stopped();  // (its peripherals read again, those shown)
         if (v.board && thread == v.stopped_thread) debug_live_resolve();    // (the live watch's expressions not known yet, asked for)
         if (v.board && thread == v.stopped_thread) host_.board_stopped(true);  // (the Kernel tab, read again)
+        if (!v.chain_back.empty() && thread == v.stopped_thread) debug_chain_next();  // (debug.chain: the next session started)
         ++gen_;
         host_.redraw();
     });
@@ -4644,7 +4681,7 @@ bool Debugger::debug_board_waiting() const { return s_->board_waiting; }
 bool Debugger::debug_settled(const std::string& state) const {
     const State& u = *s_;
     const bool frames = !u.frames.empty() && !u.vars.empty() && u.asking == 0 && !u.fault_busy;  // (the stack, the first scope's variables, a board's fault looked for)
-    return state == "answers" ? !u.dap || u.dap->answered() : state == "stopped" ? u.state == State::kStopped && frames : u.state == State::kIdle && !debug_board_ending();
+    return state == "answers" ? !u.dap || u.dap->answered() : state == "stopped" ? u.state == State::kStopped && frames && u.chain_back.empty() : u.state == State::kIdle && !debug_board_ending();
 }
 
 bool Debugger::debug_answered() const { return !s_->dap || s_->dap->answered(); }

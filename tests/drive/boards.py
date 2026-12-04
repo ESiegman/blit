@@ -166,6 +166,30 @@ def test_live_watch(t):
         end_qemus(t)
 
 
+def test_chained_sessions(t):
+    # debug.chain: F5 on "a" starts its session; once it has stopped at main,
+    # it is parked and "b"'s started (another QEMU, its own ELF), and stops
+    # at its main: both in the Sessions list, "b" in front, "a" chosen again.
+    P = setup(t)
+    try:
+        shutil.copy(os.path.join(t.here, "boards", "rtos.c"), P)
+        r = subprocess.run([tools(t)["cc"], "-mcpu=cortex-m3", "-mthumb", "-g", "-O0", "-nostdlib", "-T", "cm.ld", "-o", "rtos.elf", "rtos.c"], cwd=P)
+        if r.returncode:
+            raise drive.Failed("rtos.c did not build")
+        qemu = '{ "chip": "mps2-an385", "debug": { "preset": "qemu", %s } }' % gdb(t)
+        t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "a", "program": "cm.elf", "board": %s, "debug": { "chain": ["b"] } },'
+                ' { "name": "b", "program": "rtos.elf", "board": %s } ] }\n' % (qemu, qemu))
+        got = run(t, "key:F5;debugwait:stopped;debugdump;builddump;key:shift+F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle")
+        got = re.sub(r"; vars:[^;]*?( ;;|$)", r"\1", got)
+        t.check("both started, b in front, then a", got, "sessions: *b stopped, a stopped; stopped (breakpoint); stack: main@126 ;; Run: >a b ;; stopped (breakpoint); stack: main@17")
+        t.check("QEMU ended with them", left(t), "nothing left")
+        # (A chain naming no configuration: said.)
+        t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "a", "program": "cm.elf", "board": %s, "debug": { "chain": ["c"] } } ] }\n' % qemu)
+        t.check("a chain naming none", run(t, "builddump"), "blit: .blit/run.json: a's debug.chain names \"c\", which is no configuration ;; Run: >a")
+    finally:
+        end_qemus(t)
+
+
 def test_rtos(t):
     # The Kernel tab: tests/boards/rtos.c lays FreeRTOS's lists, tasks and
     # queue registry out as its kernel would (no scheduler); stopped where

@@ -1383,6 +1383,7 @@ private:
     void panel_session_set(bool open, const std::string& tab, int cols);
     std::string build_chosen() const;  // (appbuild.cpp) the Run button's task
     void build_choose(const std::string& key);
+    bool run_config_choose(const std::string& name);
     std::shared_ptr<SessionUi> session_;
     bool restoring_ = false;  // files opened by a session do not go into `recent`
     u64 session_gen_ = 0;     // counts up whenever a Recent folder's tab count may have changed

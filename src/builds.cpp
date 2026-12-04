@@ -867,6 +867,12 @@ void Builds::build_choose(const std::string& key) {
     host_.redraw();
 }
 
+bool Builds::run_config_choose(const std::string& name) {
+    for (const BuildTask& t : s_->tasks)
+        if (t.config && t.name == name) return build_choose(task_key(t)), true;
+    return false;
+}
+
 bool Builds::build_run_named(const std::string& name) {
     State& u = *s_;
     build_settle();

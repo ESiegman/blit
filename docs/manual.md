@@ -4741,6 +4741,23 @@ or Renode's platform (a `.repl`), else the chip; `script`, Renode's
 configuration's own `debug.arguments` and `debug.after`, where it has
 them, are laid over the preset's and run after its commands.
 
+**Chained sessions.** A run configuration's `debug.chain` names other
+run configurations, in order, whose sessions start after its own: a
+second core, the network core of an nRF53, a bootloader and its
+application. F5 starts the configuration's session; once it has first
+stopped (at `main`), it is kept aside and the next one in the chain is
+built, flashed and started as F5 would start it, and so on. All of them
+are then listed under *Sessions* in the Debug tab, with the last in
+front, and the configuration that began the chain is chosen again. If a
+session in the chain ends before it stops, the rest are not started, and
+blit says which one ended.
+
+```json
+{ "name": "m7", "program": "build/cm7.elf", "board": { ... },
+  "debug": { "chain": ["m4"] } },
+{ "name": "m4", "program": "build/cm4.elf", "board": { ... } }
+```
+
 The gdb must be 14 or later, built with Python (gdb's DAP is written in
 it): where it is not installed, too old, or built without Python, F5 says
 so with the machine (`arm-none-eabi-gdb is not installed on this Mac (nor
