@@ -1312,7 +1312,7 @@ def test_debug_the_pytest_test(t):
     got += " ;; " + launches()
     check(t, "debug the pytest test at the cursor: a parametrised one's cases", got, 'tests/test_t.py: .test_one .test_p[1] .test_p[2] | here: 4. 9. 9. ;; stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; launch {"module":"pytest","args":["tests/test_t.py::test_p","-x","-q"],"cwd":"@/pt","python":"@/pt/.venv/bin/python","type":"python","request":"launch","console":"internalConsole","justMyCode":true}')
     os.remove(log)
-    run(t, "workdir:%s;testdump;command:Show Tests;frame;key:Down;key:Down;key:Down;key:d;debugwait:stopped;key:shift+F5;debugwait:idle" % Pt, Pt + "/tests/test_t.py", env={"BLIT_FAKE_DAP_LOG": log})
+    run(t, "workdir:%s;testdump;command:Show Tests;frame;key:Down;key:Down;key:d;debugwait:stopped;key:shift+F5;debugwait:idle" % Pt, Pt + "/tests/test_t.py", env={"BLIT_FAKE_DAP_LOG": log})
     check(t, "and one case from the Tests tab", launches(), 'launch {"module":"pytest","args":["tests/test_t.py::test_p[2]","-x","-q"],"cwd":"@/pt","python":"@/pt/.venv/bin/python","type":"python","request":"launch","console":"internalConsole","justMyCode":true}')
 
 
