@@ -10,6 +10,7 @@
 #include "app.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
+#include "json.hpp"
 #include "profile.hpp"
 #include "profread.hpp"
 #include "remarks.hpp"
@@ -238,6 +239,82 @@ void App::tracy_capture(int seconds) {
         p->program = file.substr(file.find_last_of('/') + 1);
         return [p](App& a) { a.prof_take_profile(p); };
     });
+}
+
+// ---------------------------------------------------------------- crashes
+
+// "Open a crash…": the system's record of a program that crashed, newest
+// first. On a Mac, its crash reports (~/Library/Logs/DiagnosticReports,
+// .ips), read as a problem at the crash with the crashed thread's frames
+// under it. On Linux, systemd's cores (coredumpctl): the core written out
+// and opened in the debugger with its program.
+void App::crash_pick() {
+#if defined(__APPLE__)
+    const char* home = std::getenv("HOME");
+    const std::string dir = std::string(home ? home : "") + "/Library/Logs/DiagnosticReports";
+    std::vector<std::pair<std::string, std::string>> reports;  // (sort key: its name's date and time, then its name)
+    for (const FsEntry& e : fs_list(dir)) {
+        if (e.dir || !e.name.ends_with(".ips")) continue;
+        // "count-2026-12-03-101112.ips": the program, and when.
+        const size_t dash = e.name.find("-20");
+        reports.emplace_back(dash == std::string::npos ? e.name : e.name.substr(dash + 1) + " " + e.name.substr(0, dash), e.name);
+    }
+    if (reports.empty()) return notify("No crash reports in " + dir);
+    std::ranges::sort(reports, std::greater<>());
+    std::vector<std::string> items;
+    std::vector<std::string> paths;
+    for (const auto& [key, name] : reports) {
+        if (items.size() >= 200) break;
+        const size_t dash = name.find("-20");
+        items.push_back(dash == std::string::npos ? name : name.substr(0, dash) + "  " + name.substr(dash + 1, name.size() - dash - 5));
+        paths.push_back(dir + "/" + name);
+    }
+    find_choose_item("Crash report", std::move(items), [this, paths](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < paths.size()) build_read(paths[static_cast<size_t>(i)]);
+    });
+#else
+    std::string out;
+    if (!fs_run(default_workdir(), "coredumpctl list --no-pager --json=short 2>/dev/null", &out, 10000) || out.empty())
+        return notify("No cores: coredumpctl has none (or systemd-coredump does not keep them here)");
+    json::Doc doc;
+    if (!doc.parse(out) || !doc.root().is_array()) return notify("coredumpctl said what blit cannot read");
+    struct Core {
+        i64 pid = 0;
+        std::string exe;
+        u64 time = 0;
+    };
+    std::vector<Core> cores;
+    for (const json::Value c : doc.root())
+        if (c["corefile"].str() == "present") cores.push_back({c["pid"].integer(), std::string(c["exe"].str()), static_cast<u64>(c["time"].integer())});
+    if (cores.empty()) return notify("No cores kept (coredumpctl lists crashes whose cores are gone)");
+    std::ranges::sort(cores, [](const Core& a, const Core& b) { return a.time > b.time; });
+    if (cores.size() > 200) cores.resize(200);
+    std::vector<std::string> items;
+    for (const Core& c : cores) {
+        const std::time_t t = static_cast<std::time_t>(c.time / 1000000);
+        char when[32];
+        std::tm local{};
+        ::localtime_r(&t, &local);
+        std::strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", &local);
+        items.push_back(c.exe.substr(c.exe.find_last_of('/') + 1) + "  " + when + "  pid " + std::to_string(c.pid));
+    }
+    find_choose_item("Crash (its core)", std::move(items), [this, cores](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= cores.size()) return;
+        const Core c = cores[static_cast<size_t>(i)];
+        const std::string folder = cache_dir() + "/cores";
+        std::string err;
+        fs_mkdirs(folder, &err);
+        const std::string core = folder + "/core." + std::to_string(c.pid);
+        notify("Writing out the core of " + c.exe.substr(c.exe.find_last_of('/') + 1) + "\xE2\x80\xA6");
+        cpp_job([dir = default_workdir(), c, core](std::stop_token) -> std::function<void(App&)> {
+            std::string said;
+            const bool ok = fs_run(dir, "coredumpctl dump --no-pager -o " + sh_word(core) + " " + std::to_string(c.pid) + " >/dev/null 2>&1 && echo ok", &said, 120000) &&
+                            said.starts_with("ok");
+            if (!ok) return [](App& a) { a.notify("coredumpctl could not write the core out (it may need your group to read the journal's cores)"); };
+            return [c, core](App& a) { a.debug_core(c.exe, core); };
+        });
+    });
+#endif
 }
 
 }  // namespace blit

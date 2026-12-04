@@ -1401,6 +1401,7 @@ private:
     void build_times_open(const std::string& dir);
     void tracy_capture_ask();  // "Capture with Tracy…" (appcpp.cpp)
     void tracy_capture(int seconds);
+    void crash_pick();  // "Open a crash…" (appcpp.cpp)
     void prof_compare_pick();
     void prof_narrow(struct ProfView& v);
     void prof_mouse_up();

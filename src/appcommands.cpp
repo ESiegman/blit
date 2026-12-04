@@ -553,6 +553,7 @@ void App::commands_create() {
     own("Count the Profile tab's program's events (perf stat)", {}, [this] { prof_stat(); });
     own("Read the build's times\xE2\x80\xA6", {}, [this] { build_times_pick(); });
     own("Capture with Tracy\xE2\x80\xA6", {}, [this] { tracy_capture_ask(); });
+    own("Open a crash\xE2\x80\xA6", {}, [this] { crash_pick(); });
     own("Stop recording", {}, [this] { prof_stop(); });
     own("Show or hide inline performance labels", {}, [this] { prof_toggle_labels(); });
     sent("Zoom the flame graph into the chosen function", {key(SDLK_SPACE)});

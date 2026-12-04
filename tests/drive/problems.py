@@ -5,6 +5,7 @@ a run that failed with none; and problems read from a file (SARIF, GCC's
 JSON diagnostics, a log).
 """
 
+import json
 import os
 import re
 import shutil
@@ -396,6 +397,33 @@ Args:
   - String:          'unable to fully unroll loop as directed by unroll pragma because unrolled size is too large'
 ...
 """
+
+
+IPS_HEAD = '{"app_name":"count","timestamp":"2026-12-03 10:11:12.00 +0000","bug_type":"309","os_version":"macOS 26.1","name":"count"}\n'
+
+
+def ips(src):
+    return IPS_HEAD + json.dumps({
+        "exception": {"type": "EXC_BAD_ACCESS", "signal": "SIGSEGV", "subtype": "KERN_INVALID_ADDRESS at 0x0000000000000000"},
+        "usedImages": [{"path": "/w/count", "name": "count"}, {"path": "/usr/lib/system/libsystem_c.dylib", "name": "libsystem_c.dylib"}],
+        "threads": [
+            {"frames": [{"imageOffset": 4096, "symbol": "__semwait_signal", "imageIndex": 1}]},
+            {"triggered": True, "frames": [
+                {"imageOffset": 100, "symbol": "strlen", "imageIndex": 1},
+                {"imageOffset": 16200, "symbol": "square", "imageIndex": 0, "sourceFile": src, "sourceLine": 7},
+                {"imageOffset": 16300, "symbol": "main", "imageIndex": 0, "sourceFile": src, "sourceLine": 15}]},
+        ]})
+
+
+def test_a_crash_report(t):
+    # macOS's crash report (.ips): the crash where the program's own code
+    # was, why (the exception and signal), the crashed thread's frames under it.
+    setup(t)
+    t.write("crash/count.c", "\n" * 20)
+    t.write("crash/count-2026-12-03-101112.ips", ips(t.path("crash/count.c")))
+    got = run(t, t.path("crash"), "problemsread:%s;buildwait;buildproblemsdump" % t.path("crash/count-2026-12-03-101112.ips"))
+    t.check("a crash report: the crash at its frame, why", got,
+            "E ~/crash/count.c:7 [crash] Crash: EXC_BAD_ACCESS (SIGSEGV): KERN_INVALID_ADDRESS at 0x0000000000000000 in square < strlen (libsystem_c.dylib) < ~/crash/count.c:7 square (count) < ~/crash/count.c:15 main (count)")
 
 
 def test_optimisation_remarks(t):
