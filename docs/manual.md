@@ -3644,7 +3644,12 @@ and number ("GPU wave (0,0,0)/0"), are one row under the program's own
 threads, *GPU waves* and how many (there may be thousands): Right or Enter
 lists them below the variables (Left shuts the list), and the wave that
 stopped, and the one whose stack is shown, are under that row all the
-same. A program on another machine (`ssh://host/...`) is
+same. While it is stopped in a wave, the status bar says which, and its
+lane: `wave (3,0,0)/1 lane 5`. *Show memory at…* reads a GPU address
+space too, written as rocgdb writes one (`local#0x10` for the work-group's
+LDS, `private_lane#0x0` for the lane's scratch, `private_wave#`), at the
+current wave and lane; a pointer rocgdb prints in one opens there. A
+program on another machine (`ssh://host/...`) is
 debugged there, with that machine's debugger, its source opened from
 there; F5 waits for nothing there: the Debug tab says *Starting on host…*,
 and F5 again (or Shift+F5) calls it off. Stopping never waits for the

@@ -1348,6 +1348,12 @@ def test_fake_gpu_lanes_registers_dispatches(t):
     got = fake(t, start + "command:Show the GPU's waves;debugwait:answers;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;debugwait:answers;command:Show the GPU's waves;debugwait:answers;resultsdump", prog, env=waves)
     check(t, "a wave of the last work-group: lanes 8 on inactive", got.split(" ;; ")[-1].split("|")[1],
           "Lanes of (2,0,0)/3: ████████ ········ ········ ········  lane 0 of 32 · Enter on a lane: that lane")
+    # Memory in a GPU address space (rocgdb's local#, private_lane#): read
+    # through its command line, what it cannot read ??; written, refused.
+    got = fake(t, start + "command:Show memory at\u2026;text:local#0xff80;key:Return;debugwait:answers;frame;tabsdump;docdump:0;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;docdump:0;command:Write to memory at the cursor\u2026", prog, env=waves)
+    check(t, "local memory: its tab, its bytes, then ?? past its end; no writing", " ;; ".join(got.split(" ;; ")[-5:]),
+          "Memory (local) ;; > 0x0000ff80  |80 81 82 83 84 85 86 87  88 89 8a 8b 8c 8d 8e 8f  ................ ;; Memory (local) ;; "
+          "> 0x00010000  |?? ?? ?? ?? ?? ?? ?? ??  ?? ?? ?? ?? ?? ?? ?? ??                   ;; blit: Writing in local memory is through the debug console (set var)")
     got = fake(t, start + "frame;statusdump", prog, env=waves)
     check(t, "the status bar's GPU focus: the wave stopped in, its lane", (re.search(r"wave \S+ lane \d+", got) or re.search("$", got)).group(0), "wave (1,0,0)/2 lane 0")
     got = fake(t, start + "command:Show the GPU's waves;debugwait:answers;key:Up;key:Up;key:Up;key:Up;key:Home;" + ";".join(["key:Right"] * 25) + ";key:Return;debugwait:answers;frame;statusdump", prog, env=waves)

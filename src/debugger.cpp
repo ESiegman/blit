@@ -757,6 +757,7 @@ struct Debugger::State : DebugSession {
     std::string mem_name;
     std::vector<i32> mem_last;  // (each byte as last read, -1 where it could not be)
     u64 mem_last_addr = 0;
+    std::string mem_space;  // (rocgdb's address space the page is in: "local", "private_lane"...; "" global)
     u32 mem_width = 8;  // (the hex digits of its addresses)
     static constexpr u32 kMemPage = 4096;
     // The expressions watched: each evaluated where it stopped, in the frame shown.
@@ -3581,40 +3582,63 @@ void Debugger::debug_send_instructions() {
 void Debugger::debug_memory_pick() {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped) return host_.notify("The program is not stopped");
-    if (!u.can.read_memory) return host_.notify("This debugger cannot read memory");
-    host_.ask(Host::kText, "Memory at", u.mem_name, [this](const std::string& typed) {
+    if (!u.can.read_memory && !u.rocm) return host_.notify("This debugger cannot read memory");
+    // (rocgdb: an address space before it, as rocgdb writes one: local#0x10.)
+    host_.ask(Host::kText, u.rocm ? "Memory at (a GPU address space as local#, private_lane#, private_wave#)" : "Memory at", u.mem_name, [this](const std::string& typed) {
         State& v = *s_;
         const std::string e = trimmed(typed);
         if (e.empty() || !v.dap || v.state != State::kStopped) return;
+        std::string space, rest;
+        if (v.rocm && gpu_address_space(e, &space, &rest)) {
+            rest = trimmed(rest);
+            const bool number = !rest.empty() && std::isdigit(static_cast<unsigned char>(rest.front())) &&
+                                rest.find_first_not_of("0123456789abcdefABCDEFxX") == std::string::npos;
+            if (number) return debug_memory_open(address_of(rest), e, space);
+            return debug_memory_at(rest, e, space);
+        }
+        if (!v.can.read_memory) return host_.notify("This debugger cannot read memory");
         debug_memory_at(e, e);
     });
 }
 
+// The memory tab's title: its address space's, if not the default.
+static std::string memory_title(const std::string& space) { return space.empty() ? std::string("Memory") : "Memory (" + space + ")"; }
+
 // Memory where an expression points: the debugger's memory reference for
 // it, or its value (a pointer's: "(int *) 0x7ffe..." too).
-void Debugger::debug_memory_at(const std::string& expr, const std::string& name) {
+void Debugger::debug_memory_at(const std::string& expr, const std::string& name, const std::string& space) {
     State& v = *s_;
     const std::string frame = v.frame < v.frames.size() ? ",\"frameId\":" + std::to_string(v.frames[v.frame].id) : std::string();
     ++v.asking;
-    v.dap->request("evaluate", "{\"expression\":" + quoted(expr) + frame + ",\"context\":\"watch\"}", [this, expr, name](const Dap::Message& m) {
+    v.dap->request("evaluate", "{\"expression\":" + quoted(expr) + frame + ",\"context\":\"watch\"}", [this, expr, name, space](const Dap::Message& m) {
         State& w = *s_;
         if (w.asking) --w.asking;
         if (!m.success) return host_.notify(expr + ": " + why_not(m.message));
         const std::string_view result = m.body()["result"].str();
-        u64 a = address_of(m.body()["memoryReference"].str());
+        // (A pointer rocgdb prints in an address space, "local#0x10": that one.)
+        std::string in = space;
+        if (const size_t hash = result.find("#0x"); w.rocm && in.empty() && hash != std::string_view::npos) {
+            size_t from = hash;
+            while (from > 0 && (std::isalnum(static_cast<unsigned char>(result[from - 1])) || result[from - 1] == '_')) --from;
+            std::string rest;
+            if (gpu_address_space(result.substr(from), &in, &rest)) return debug_memory_open(address_of(rest), name, in);
+        }
+        u64 a = in.empty() ? address_of(m.body()["memoryReference"].str()) : 0;
         if (!a) a = address_of(result);
-        if (const size_t x = result.find("0x"); !a && x != std::string_view::npos) a = address_of(result.substr(x));
-        if (!a) return host_.notify(expr + " is no address");
-        debug_memory_open(a, name);
+        const size_t x = result.find("0x");
+        if (!a && x != std::string_view::npos) a = address_of(result.substr(x));
+        if (!a && (in.empty() || x == std::string_view::npos)) return host_.notify(expr + " is no address");
+        debug_memory_open(a, name, in);
     });
 }
 
-void Debugger::debug_memory_open(u64 addr, const std::string& name) {
+void Debugger::debug_memory_open(u64 addr, const std::string& name, const std::string& space) {
     State& u = *s_;
     u.mem_addr = addr & ~u64{15};
     if (!name.empty()) u.mem_name = name;
+    u.mem_space = space;
     u.mem_last.clear();
-    host_.tab(u.mem_doc, "Memory", false);
+    host_.tab(u.mem_doc, memory_title(u.mem_space).c_str(), false);
     debug_memory_ask(0, static_cast<i32>(addr & 15));
 }
 
@@ -3625,7 +3649,7 @@ void Debugger::debug_memory_page(int by) {
     if (by < 0 && u.mem_addr < step) return;
     u.mem_addr = by < 0 ? u.mem_addr - step : u.mem_addr + step;
     u.mem_last.clear();
-    host_.tab(u.mem_doc, "Memory", false);
+    host_.tab(u.mem_doc, memory_title(u.mem_space).c_str(), false);
     debug_memory_ask(0, -1);
 }
 
@@ -3635,6 +3659,18 @@ void Debugger::debug_memory_ask(i64 line, i32 byte) {
     if (u.mem_doc && !host_.editor_of(u.mem_doc)) u.mem_doc = 0;  // (closed)
     if (!u.mem_doc || !u.dap || u.state != State::kStopped) return;
     const u64 addr = u.mem_addr, gen = ++u.mem_gen;
+    // (In a GPU address space: through rocgdb's command line, as x/Nxb
+    // would print it at the current wave and lane; DAP's readMemory takes
+    // only a number.)
+    if (!u.mem_space.empty()) {
+        debug_repl("x/" + std::to_string(State::kMemPage) + "xb " + u.mem_space + "#" + hex(addr), [this, gen, addr, line, byte](bool, const std::string& out) {
+            State& v = *s_;
+            if (gen != v.mem_gen || !v.dap) return;
+            const std::vector<int> bytes = read_gdb_x_bytes(out, State::kMemPage);
+            debug_memory_show(addr, std::vector<i32>(bytes.begin(), bytes.end()), line, byte);
+        });
+        return;
+    }
     ++u.asking;
     u.dap->request("readMemory", "{\"memoryReference\":" + quoted(hex(addr)) + ",\"count\":" + std::to_string(State::kMemPage) + "}",
                    [this, gen, addr, line, byte](const Dap::Message& m) {
@@ -3707,6 +3743,7 @@ void Debugger::debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 b
 void Debugger::debug_memory_write() {
     State& u = *s_;
     if (!u.mem_doc || host_.front().doc != u.mem_doc || !u.dap || u.state != State::kStopped) return;
+    if (!u.mem_space.empty()) return host_.notify("Writing in " + u.mem_space + " memory is through the debug console (set var)");
     if (!u.can.write_memory) return host_.notify("This debugger cannot write memory");
     const Front d = host_.front();
     const u64 line = d.ed->buf.line_of(d.ed->cursor()), col = d.ed->cursor() - d.ed->buf.line_start(line);

@@ -284,4 +284,52 @@ std::vector<GpuDumpWave> read_debug_agent_dump(std::string_view text) {
     return out;
 }
 
+bool gpu_address_space(std::string_view typed, std::string* space, std::string* rest) {
+    static constexpr std::string_view kSpaces[] = {"global", "local", "private_lane", "private_wave", "generic"};
+    while (!typed.empty() && typed.front() == ' ') typed.remove_prefix(1);
+    for (const std::string_view k : kSpaces) {
+        if (!typed.starts_with(k) || typed.size() <= k.size() || typed[k.size()] != '#') continue;
+        *space = k == "global" ? std::string() : std::string(k);
+        *rest = std::string(typed.substr(k.size() + 1));
+        return true;
+    }
+    return false;
+}
+
+std::vector<int> read_gdb_x_bytes(std::string_view text, size_t count) {
+    std::vector<int> out;
+    out.reserve(count);
+    size_t at = 0;
+    while (at < text.size() && out.size() < count) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        std::string_view line = text.substr(at, nl - at);
+        at = nl + 1;
+        const size_t colon = line.find(":\t") != std::string_view::npos ? line.find(":\t") : line.find(": ");
+        if (colon == std::string_view::npos || (!line.starts_with("0x") && line.find('#') == std::string_view::npos)) {
+            if (line.find("Cannot access memory") != std::string_view::npos) break;
+            continue;
+        }
+        line.remove_prefix(colon + 1);
+        while (!line.empty() && out.size() < count) {
+            while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) line.remove_prefix(1);
+            size_t end = 0;
+            while (end < line.size() && line[end] != ' ' && line[end] != '\t') ++end;
+            const std::string_view w = line.substr(0, end);
+            line.remove_prefix(end);
+            if (w.size() < 3 || w.size() > 4 || !w.starts_with("0x")) continue;
+            int v = 0;
+            bool ok = true;
+            for (const char c : w.substr(2)) {
+                const int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+                ok &= d >= 0;
+                v = v * 16 + d;
+            }
+            if (ok) out.push_back(v);
+        }
+    }
+    out.resize(count, -1);
+    return out;
+}
+
 }  // namespace blit

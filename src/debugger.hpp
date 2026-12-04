@@ -218,8 +218,8 @@ public:
     void debug_disasm_ask(bool from_ip = false);
     void debug_send_instructions();
     void debug_memory_pick();
-    void debug_memory_at(const std::string& expr, const std::string& name);
-    void debug_memory_open(u64 addr, const std::string& name);
+    void debug_memory_at(const std::string& expr, const std::string& name, const std::string& space = {});
+    void debug_memory_open(u64 addr, const std::string& name, const std::string& space = {});
     void debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 byte);
     void debug_memory_page(int by);
     void debug_memory_ask(i64 line, i32 byte);

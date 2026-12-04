@@ -75,4 +75,11 @@ struct GpuDumpWave {
 };
 std::vector<GpuDumpWave> read_debug_agent_dump(std::string_view text);
 
+// rocgdb's address spaces (`local#0x10`): `typed`'s, its name taken off
+// the front into *space (global, the default, as none), true when it has one.
+bool gpu_address_space(std::string_view typed, std::string* space, std::string* rest);
+// The bytes of gdb's `x/Nxb` (each line an address, a colon, then bytes as
+// 0x2a), `count` of them: -1 for those it did not print (it could not read).
+std::vector<int> read_gdb_x_bytes(std::string_view text, size_t count);
+
 }  // namespace blit

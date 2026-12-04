@@ -222,6 +222,30 @@ std::string gpu_command(const std::string& e) {
         lane = std::atol(e.c_str() + 5);
         return std::snprintf(b, sizeof b, "[Switching to thread %ld, lane %ld]", shown_thread, lane), b;
     }
+    // (x/Nxb in an address space: 64 KiB of local memory, each byte its
+    // address's low byte; private_lane's the lane's number. Past the end,
+    // gdb's "Cannot access memory".)
+    if (e.starts_with("x/") && e.find('#') != std::string::npos) {
+        const long count = std::atol(e.c_str() + 2);
+        const size_t sp = e.find(' '), hash = e.find('#');
+        const std::string space = e.substr(sp + 1, hash - sp - 1);
+        const unsigned long long addr = std::strtoull(e.c_str() + hash + 1, nullptr, 16);
+        std::string out;
+        for (long i = 0; i < count; i += 8) {
+            if (addr + i >= 0x10000) {
+                std::snprintf(b, sizeof b, "Cannot access memory at address %s#0x%llx\n", space.c_str(), addr + i);
+                return out + b;
+            }
+            std::snprintf(b, sizeof b, "%s#0x%llx:", space.c_str(), addr + i);
+            out += b;
+            for (long j = 0; j < 8; ++j) {
+                std::snprintf(b, sizeof b, "\t0x%02llx", space == "private_lane" ? static_cast<unsigned long long>(lane) : (addr + i + j) & 0xff);
+                out += b;
+            }
+            out += "\n";
+        }
+        return out;
+    }
     if (e == "info registers vector") {
         std::string out = "v0             {";
         for (int l = 0; l < 32; ++l) {
