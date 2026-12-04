@@ -3355,10 +3355,29 @@ module://blit_mpl`, a small backend blit writes to its cache with a
 each is imported (and then runs the `sitecustomize` the process had, if
 any), and `BLIT_PLOTS`, the folder the pictures go to. A figure is drawn by
 Agg at the Plots tab's size in pixels (else half the split in front's), as
-it is when `plt.show()` runs. OpenCV's `waitKey` does not wait (there is no
-window to wait on). A notebook's kernel keeps its own, inline. Where that
-folder is not there (blit_mpl on another machine's path), a figure is
-written to the terminal as a kitty picture.
+it is when `plt.show()` runs. When the tab's size changes (the window, a
+split made wider), a figure is drawn again at the new size by the process
+that showed it, while that process is still running (a Python console, a
+script waiting at `input()`, a debugger stopped in it): a thread of
+blit_mpl's waits until the size holds, then draws its last eight figures
+again, and the tab shows them as drawn now. A figure whose process has
+ended, and a picture from PIL or OpenCV, is scaled instead. OpenCV's
+`waitKey` does not wait (there is no window to wait on). A notebook's
+kernel keeps its own, inline.
+
+The processes blit starts on another machine (its terminals, Run, the
+tasks, the kernel and debugpy there) get the same. The first time one
+starts on a connection, blit writes blit_mpl and the `sitecustomize` to
+its folder there (`~/.cache/blit/python`), makes a folder for this blit's
+figures beside them (`~/.cache/blit/plots/`), writes the tab's size in it,
+and gives every program it starts there the three variables (under the
+host's own from `remote.hosts` and the program's own). blit watches that
+folder through its agent, fetches each figure into the Plots tab here as
+it comes, and writes the tab's new size there as it changes, so that a
+figure there is drawn again too; dropping one with `x` puts its file there
+aside, and its process draws it no more. Where the folder is not there (a
+Python blit did not start, with blit_mpl on its path), a figure is written
+to the terminal as a kitty picture.
 
 The tab keeps every picture: `[` and `]` step to the one before and after,
 `x` drops the one shown, `y` copies its file's path. Its title says which of

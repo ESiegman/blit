@@ -162,6 +162,11 @@ public:
     // remoteUser), under the host table's.
     static void set_own_host(const std::string& host, RemoteHost h);
     static RemoteHost host_settings(const std::string& host);
+    // What blit gives every program it starts on another machine (the Plots
+    // tab's blit_mpl there: appplots.cpp): asked on the thread starting it,
+    // just before, so it may make what its variables name there first (and
+    // wait for that). Variables under the host table's and the program's own.
+    static void set_spawn_env(std::function<std::vector<std::string>(Remote&)> fn);
     // Questions waiting for an answer, oldest first; and an answer to one
     // (null: the person would not answer, and connecting fails).
     static std::vector<RemoteAsk> asks();
