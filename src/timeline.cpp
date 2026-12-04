@@ -5,6 +5,8 @@
 #include <charconv>
 #include <unordered_map>
 
+#include "u128.hpp"
+
 namespace blit {
 
 // A string lane's strings, each kept once, numbered in the order they came.
@@ -428,7 +430,7 @@ void Lane::columns(u64 t0, u64 t1, std::span<LaneColumn> out) const {
     u64 left = before(t0);
     const u64 span = t1 - t0;
     for (u64 k = 0; k < n; ++k) {
-        const u64 edge = t0 + static_cast<u64>(static_cast<unsigned __int128>(span) * (k + 1) / n);
+        const u64 edge = t0 + static_cast<u64>(static_cast<u128>(span) * (k + 1) / n);
         const u64 right = before(edge);
         out[k] = {left, right - left};
         left = right;

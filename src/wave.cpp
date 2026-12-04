@@ -17,6 +17,7 @@
 #include <unordered_map>
 
 #include "qos.hpp"
+#include "u128.hpp"
 
 namespace blit {
 
@@ -157,7 +158,6 @@ bool Wave::time_of(u64 digits, u32 frac, bool unit, u32 mult, i32 exp, u64* out)
     if (unit && samples) return false;
     // digits * mult * 10^(exp - frac) seconds over unit_mult * 10^unit_exp:
     // digits * mult / unit_mult * 10^e, rounded to the nearest.
-    using u128 = unsigned __int128;
     const i32 e = unit ? exp - static_cast<i32>(frac) - unit_exp : -static_cast<i32>(frac);
     u128 num = static_cast<u128>(digits) * (unit ? mult : 1), den = unit ? unit_mult : 1;
     if (e < -30 || e > 30) return false;

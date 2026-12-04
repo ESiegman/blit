@@ -18,6 +18,7 @@
 #include <mutex>
 
 #include "qos.hpp"
+#include "u128.hpp"
 #include "wavewire.hpp"
 
 extern "C" {
@@ -227,7 +228,7 @@ struct Fst {
     u64 bytes_at(u64 t) const {
         if (blocks.sections.empty()) {
             const u64 span = w->end > w->start ? w->end - w->start : 1;
-            return static_cast<u64>(static_cast<unsigned __int128>(size) * (std::min(t, w->end) - std::min(t, w->start)) / span);
+            return static_cast<u64>(static_cast<u128>(size) * (std::min(t, w->end) - std::min(t, w->start)) / span);
         }
         const auto it = std::ranges::lower_bound(blocks.sections, t, {}, [](const auto& s) { return s.first; });
         return it == blocks.sections.end() ? size : it->second;
