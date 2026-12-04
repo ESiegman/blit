@@ -46,6 +46,8 @@ std::vector<GpuLane> read_gpu_lanes(std::string_view info_lanes);
 
 // A number gdb printed ("$1 = 0xff", "$3 = 32"); -1 when it is none.
 i64 gdb_number(std::string_view printed);
+// The same, whole 64 bits ($exec of a wave64 with every lane on is all ones: -1 above); false: none.
+bool gdb_number(std::string_view printed, u64* out);
 
 // The lane row of a wave: a cell a lane, eight to a group (a space
 // between), lit (\u2588) where exec has the lane, a dot where not.

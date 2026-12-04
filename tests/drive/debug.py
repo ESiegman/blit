@@ -1338,6 +1338,9 @@ def test_fake_gpu_lanes_registers_dispatches(t):
     got = fake(t, start + "command:Show the GPU's waves;debugwait:answers;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;debugwait:answers;command:Show the GPU's waves;debugwait:answers;resultsdump", prog, env=waves)
     check(t, "a wave of the last work-group: lanes 8 on inactive", got.split(" ;; ")[-1].split("|")[1],
           "Lanes of (2,0,0)/3: ████████ ········ ········ ········  lane 0 of 32 · Enter on a lane: that lane")
+    got = fake(t, start + "command:Show the GPU's waves;debugwait:answers;resultsdump", prog, env=dict(waves, BLIT_FAKE_DAP_WAVE64="1"))
+    check(t, "a wave64's (an MI300X's): $exec all ones is every lane on, not none", got.split(" ;; ")[-1].split("|")[1],
+          "Lanes of (1,0,0)/2: " + " ".join(["\u2588" * 8] * 8) + "  lane 0 of 64 \u00b7 Enter on a lane: that lane")
     got = fake(t, start + "command:Show the GPU's vector registers;debugwait:answers;debugwait:answers;resultsdump;key:f;resultsdump", prog, env=waves)
     rows = [r.rstrip() for r in got.split(" ;; ")[-2].split("|")]
     t.check("vector registers: lanes as columns, exec over them", [r[:31] for r in rows],

@@ -128,7 +128,8 @@ int main(int argc, char** argv) {
         for (const int l : at) m += (m.empty() ? "" : ",") + std::to_string(l);
         std::printf("%s\n", m.c_str());
     } else if (what == "number") {
-        std::printf("%lld\n", static_cast<long long>(gdb_number(argv[2])));
+        if (u64 n = 0; gdb_number(argv[2], &n) && n > (1ull << 62)) std::printf("%llu\n", static_cast<unsigned long long>(n));  // (past what i64 holds: whole)
+        else std::printf("%lld\n", static_cast<long long>(gdb_number(argv[2])));
     } else if (what == "vregs") {
         const GpuVectorRegs r = read_vector_registers(slurp(argv[2]));
         for (size_t i = 0; i < r.names.size(); ++i) {

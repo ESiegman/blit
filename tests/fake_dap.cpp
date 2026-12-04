@@ -207,15 +207,16 @@ std::string threads() {
 }
 
 long shown_thread = 0, lane = 0;
+bool wave64 = false;  // (BLIT_FAKE_DAP_WAVE64: an MI300X's, whose $exec all on is all 64 bits)
 
 // What rocgdb prints for a command about the GPU ("-": not one of those).
 std::string gpu_command(const std::string& e) {
     const long n = shown_thread - kOwnThreads - 1;
     const bool partial = n >= 0 && n / 4 == (waves - 1) / 4;
-    const unsigned long exec = partial ? 0xff : 0xffffffff;
+    const unsigned long long exec = partial ? 0xff : wave64 ? ~0ull : 0xffffffffull;
     char b[256];
-    if (e == "p/x $exec") return std::snprintf(b, sizeof b, "$1 = 0x%lx", exec), b;
-    if (e == "p $_lane_count") return "$2 = 32";
+    if (e == "p/x $exec") return std::snprintf(b, sizeof b, "$1 = 0x%llx", exec), b;
+    if (e == "p $_lane_count") return wave64 ? "$2 = 64" : "$2 = 32";
     if (e == "p $_lane") return "$3 = " + std::to_string(lane);
     if (e.starts_with("lane ")) {
         lane = std::atol(e.c_str() + 5);
@@ -325,6 +326,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "blit-debugger: gdb (rocgdb)\n");
         std::fflush(stderr);
     }
+    if (const char* w = std::getenv("BLIT_FAKE_DAP_WAVE64"); w && *w) wave64 = true;
     if (const char* g = std::getenv("BLIT_FAKE_DAP_GDB"); g && *g) gdb = true, std::fprintf(stderr, "blit-debugger: gdb\n");
     const bool defaults = !std::getenv("BLIT_FAKE_DAP_NODEFAULTS");
     std::string body;

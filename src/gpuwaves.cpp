@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdlib>
 #include <map>
 
@@ -167,6 +168,19 @@ std::vector<GpuLane> read_gpu_lanes(std::string_view text) {
     return out;
 }
 
+bool gdb_number(std::string_view printed, u64* out) {
+    const size_t eq = printed.find("= ");
+    std::string v(trim(eq == std::string_view::npos ? printed : printed.substr(eq + 2)));
+    while (!v.empty() && (v.back() == '\n' || v.back() == ' ')) v.pop_back();
+    if (v.empty() || v[0] == '-') return false;
+    char* end = nullptr;
+    errno = 0;
+    const unsigned long long n = std::strtoull(v.c_str(), &end, 0);
+    if (!end || *end || errno == ERANGE) return false;
+    *out = n;
+    return true;
+}
+
 i64 gdb_number(std::string_view printed) {
     const size_t eq = printed.find("= ");
     std::string v(trim(eq == std::string_view::npos ? printed : printed.substr(eq + 2)));
@@ -256,7 +270,11 @@ std::vector<GpuDumpWave> read_debug_agent_dump(std::string_view text) {
         if (line.starts_with("--------")) continue;
         w->text += std::string(line) + "\n";
         const std::string_view t = trim(line);
-        if (t.starts_with("exec:")) w->exec = std::string(trim(t.substr(5, t.find(' ', 6) == std::string_view::npos ? std::string_view::npos : t.find(' ', 6) - 5)));
+        // ("exec: ffffffff", on a line of its own or after pc's: "pc: 00007b58...  exec: ffffffffffffffff")
+        if (const size_t e = t.find("exec: "); e != std::string_view::npos && (e == 0 || t[e - 1] == ' ')) {
+            std::string_view v = trim(t.substr(e + 6));
+            w->exec = std::string(v.substr(0, v.find(' ')));
+        }
         // The disassembly's source lines: "/path/k.hip:" then "9   p[i] = a[i];"; the
         // instruction it stopped at is " => 0x...", under the last source line said.
         if (line.starts_with("/") && line.ends_with(":")) file = std::string(line.substr(0, line.size() - 1));

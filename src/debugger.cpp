@@ -725,7 +725,9 @@ struct Debugger::State : DebugSession {
     // The current wave's lanes (rocgdb's $exec, $_lane_count, $_lane), for
     // the thread lane_for; the lane row's line in the tab and each of its
     // cells' lanes (by column from lanes_col).
-    i64 lane_for = 0, lane_exec = -1, lane_count = -1, lane_cur = -1;
+    i64 lane_for = 0, lane_count = -1, lane_cur = -1;
+    u64 lane_exec = 0;
+    bool lane_exec_known = false;  // ($exec is all ones for a whole wave64: no room for a "none" in it)
     bool lane_asking = false;
     u64 lanes_line = ~0ull, lanes_col = 0;
     std::vector<int> lane_at;
@@ -2182,11 +2184,11 @@ void Debugger::debug_lanes_ask() {
                 v.lane_asking = false;
                 if (v.thread != thread) return;  // (another chosen meanwhile)
                 v.lane_for = thread;
-                v.lane_exec = ok ? gdb_number(exec) : -1;
+                v.lane_exec_known = ok && gdb_number(exec, &v.lane_exec);
                 v.lane_count = ok2 ? gdb_number(count) : -1;
                 v.lane_cur = ok3 ? gdb_number(lane) : -1;
                 // (A wave32 gives exec as 32 bits; wave64 as 64; no count: from exec's width.)
-                if (v.lane_count <= 0 && v.lane_exec >= 0) v.lane_count = exec.find("0x") != std::string::npos && exec.size() - exec.find("0x") > 12 ? 64 : 32;
+                if (v.lane_count <= 0 && v.lane_exec_known) v.lane_count = exec.find("0x") != std::string::npos && exec.size() - exec.find("0x") > 12 ? 64 : 32;
                 if (v.waves_doc) debug_waves_fill();
                 if (v.vregs_doc) debug_vregs_fill();
             });
@@ -2252,7 +2254,7 @@ void Debugger::debug_vregs_fill() {
         text += cell;
     }
     text += "\n";
-    if (u.lane_for == u.thread && u.lane_exec >= 0) {
+    if (u.lane_for == u.thread && u.lane_exec_known) {
         run(4);
         text += "exec  ";
         for (size_t l = 0; l < lanes; ++l) {
@@ -2271,7 +2273,7 @@ void Debugger::debug_vregs_fill() {
         text += cell;
         for (size_t l = 0; l < r.values[i].size(); ++l) {
             const u32 v = r.values[i][l];
-            const bool on = u.lane_exec < 0 || ((static_cast<u64>(u.lane_exec) >> l) & 1);
+            const bool on = !u.lane_exec_known || ((u.lane_exec >> l) & 1);
             run(on ? (static_cast<i64>(l) == u.lane_cur ? 3 : 0) : 4);
             if (u.vregs_float) {
                 float f;

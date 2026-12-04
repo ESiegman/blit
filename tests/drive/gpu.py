@@ -47,6 +47,9 @@ def test_amd_smi_read(t):
     t.check("process --json: each process on a GPU, none for one without",
             run_tool(b, "smiproc", fixture(t, "process.json")),
             "gpu 0 pid 1783 /home/u/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/bin/python3.12 vram 152076000 cu 0\n")
+    t.check("an MI300X VF's (amd-smi 27.1): no edge temperature, 192 GB", run_tool(b, "smi", fixture(t, "mi300x-metric.json")),
+            "gpu 0 @0: busy 7 mem 0 vram 285/196288 MB power 208 W edge -1 hotspot 37 mem 33 C clock 693\nword: GPU 5% 0/192 GB\n")
+    t.check("and no process seen: none", run_tool(b, "smiproc", fixture(t, "mi300x-process.json")), "")
     t.write("cut.txt", open(fixture(t, "watch.txt")).read()[:3000])
     t.check("a look cut short: none", run_tool(b, "smi", t.path("cut.txt")), "none\n")
 
@@ -102,6 +105,21 @@ def test_rocgdb_read(t):
             run_tool(b, "dump", rocgdb(t, "debug-agent-dump.txt")),
             "wave_7 pc 0x7f044899df10 kernel bad(float*, int) reason MEMORY_VIOLATION at /tmp/blit-m20/k_fault.hip:11 exec ffffffff lines 52\n"
             "wave_6 pc 0x7f044899df10 kernel bad(float*, int) reason MEMORY_VIOLATION at /tmp/blit-m20/k_fault.hip:11 exec ffffffff lines 52\n")
+
+    # And an MI300X's (tests/gpu/rocgdb/mi300x: gfx942, wave64, rocgdb 16.3).
+    m = lambda name: os.path.join(t.here, "gpu", "rocgdb", "mi300x", name)
+    got = run_tool(b, "waves", m("info-threads.txt")).splitlines()
+    t.check("an MI300X's waves: the first one stopped", got[0], "5|24 GPU waves in 1 dispatch \u00b7 stopped: wave (2,0,0)/0 at k.hip:11 (thread 5)")
+    t.check("a core file's waves (no quotes around the host threads' names)", run_tool(b, "waves", m("core-session.txt")).splitlines()[0],
+            "6|2 GPU waves in 1 dispatch \u00b7 stopped: wave (1,0,0)/0 at fault.hip:6 (thread 6)")
+    lanes = run_tool(b, "lanes", m("info-lanes.txt")).splitlines()
+    t.check("wave64's lanes", [len(lanes), lanes[5], lanes[63]], [64, "*5 A [5,0,0]", "63 A [63,0,0]"])
+    t.check("$exec of a whole wave64: all 64 bits, not none", [run_tool(b, "number", "$1 = 0xffffffffffffffff").strip(), run_tool(b, "number", "$1 = 18446744073709551615").strip()],
+            ["18446744073709551615", "18446744073709551615"])
+    t.check("wave64's vector registers", run_tool(b, "vregs", m("info-registers-vector.txt")).splitlines()[:2], ["v0 64: 200 201 202 203 204 205 .. 23f", "v1 64: 0 0 0 0 0 0 .. 0"])
+    t.check("an MI300X's dump: exec after pc on its line", run_tool(b, "dump", m("debug-agent-dump.txt")).splitlines(), [
+        "wave_2 pc 0x7b5835689e54 kernel bad(float*, int) reason MEMORY_VIOLATION at /root/m20/fault.hip:6 exec ffffffffffffffff lines 83",
+        "wave_1 pc 0x7b5835689e54 kernel bad(float*, int) reason MEMORY_VIOLATION at /root/m20/fault.hip:6 exec ffffffffffffffff lines 92"])
 
 
 def test_a_dump_opened(t):
