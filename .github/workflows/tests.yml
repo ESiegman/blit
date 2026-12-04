@@ -17,10 +17,11 @@ env:
   HOMEBREW_NO_INSTALL_CLEANUP: '1'
   HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
 
-# Built once, then the suites run on three machines at once, each a third
-# of them (ctest -I, every third test: a suite added is in one of them
-# without anyone listing it), and `macos` is red if any third is. What one
-# machine did in about 35 minutes (10 to build, 18 to test), in about 12.
+# Built once, then the suites run on three machines at once, each a part
+# of them about as long as the others (.github/ci/part.py: every test ctest
+# knows is in one part, a suite added too, without anyone listing it), and
+# `macos` is red if any part is. What one machine did in about 35 minutes
+# (10 to build, 18 to test), in about 12.
 #
 # The build goes through ccache, kept between runs (a pull request starts
 # from main's), so a run compiles only what changed. The grammars are kept
@@ -126,8 +127,27 @@ jobs:
       - name: GPU
         run: build-debug/blit --info || true
 
+      # A machine just started is still busy with itself for a few minutes
+      # (Spotlight indexing what was unpacked, the desktop settling), and
+      # the suites that go by time fail on it: twenty_megabytes over its
+      # 400 ms, a GIF's preview woken by the display's bounds changing.
+      # Before the split the build gave it those minutes. Spotlight is
+      # stopped, and the tests wait (3 minutes at most) for the load to fall.
+      - name: Settle
+        run: |
+          sudo mdutil -a -i off >/dev/null || true
+          for i in $(seq 36); do
+            load=$(sysctl -n vm.loadavg | awk '{print $2}')
+            echo "$(date +%T) load $load"
+            awk -v l="$load" 'BEGIN { exit !(l < 2.0) }' && break
+            sleep 5
+          done
+          uptime
+
       - name: Test
-        run: ctest --test-dir build-debug -I ${{ matrix.part }},,3 -j 4 --timeout 900 --output-on-failure
+        run: |
+          tests=$(python3 .github/ci/part.py build-debug ${{ matrix.part }} 3)
+          ctest --test-dir build-debug -R "$tests" -j 4 --timeout 900 --output-on-failure
 
       - name: Keep what the tests left
         if: failure()
