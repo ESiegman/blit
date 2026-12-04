@@ -28,6 +28,7 @@
 #include "fsio.hpp"
 #include "inspect.hpp"
 #include "kernel.hpp"
+#include "kerneltable.hpp"
 #include "look.hpp"
 #include "missing.hpp"
 #include "notebook.hpp"
@@ -692,6 +693,23 @@ void App::nb_value_shown(Doc& d, const std::string& json_line) {
     unnotify("Working out " + expr + "\xE2\x80\xA6");
     if (!v["ok"].boolean()) return notify(expr + ": " + std::string(v["error"].str()), 1);
     if (v["doc"].boolean()) return docs_open(expr, docs_man_text(v["text"].str()));  // (K: its documentation, from the kernel)
+    if (v["grid"].exists() && d.nb->kernel) {  // (a DataFrame: kept in the kernel, its rows asked for as they come on show)
+        std::vector<TableColumn> cols;
+        for (const json::Value c : v["columns"]) {
+            TableColumn tc;
+            tc.name = std::string(c.at(0).str());
+            tc.type = c.at(1).str() == "int" ? ColType::kInt : c.at(1).str() == "float" ? ColType::kFloat : ColType::kText;
+            cols.push_back(std::move(tc));
+        }
+        const u64 rows = static_cast<u64>(v["rows"].integer());
+        const u64 grid = static_cast<u64>(v["grid"].integer());
+        Kernel::Ask ask = d.nb->kernel->asker();
+        table_open_source("Value: " + expr + " (" + std::to_string(rows) + (rows == 1 ? " row)" : " rows)"),
+                          [ask, grid, cols, rows](std::stop_token, std::function<void()> told, std::string*) -> std::unique_ptr<TableSource> {
+                              return std::make_unique<KernelTable>(ask, grid, cols, rows, std::move(told));
+                          });
+        return;
+    }
     std::string path(v["path"].str());
     if (std::string host, there; split_remote(d.ed.path, &host, &there)) path = remote_prefix(host) + path;
     if (v["picture"].boolean() && v["step"].integer() > 1) {  // (a remote kernel's, larger than kPictureFit: its overview, and its parts as they come on show)

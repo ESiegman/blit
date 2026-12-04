@@ -11,7 +11,11 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <chrono>
+#include <condition_variable>
 #include <deque>
+#include <map>
+#include <optional>
 #include <mutex>
 #include <random>
 #include <stop_token>
@@ -102,6 +106,11 @@ struct Kernel::Link {
     std::deque<Event> queue;
     std::string errors;  // (the last of what it wrote as errors before it caught its own)
     std::atomic<i64> helper_pid{-1};  // (as it says)
+    // Questions asked by asker(): their answers, by id, as they come.
+    std::mutex ask_mu;
+    std::condition_variable ask_cv;
+    std::map<u64, std::optional<std::string>> asked;  // (an id asked for: its answer once it has come)
+    std::atomic<u64> ask_ids{1ull << 48};
     std::atomic<bool> ended{false}, stopping{false};
     std::jthread reader;
 
@@ -252,6 +261,14 @@ void Kernel::Link::heard(std::string_view line) {
         e.kind = Event::kClear;
         e.flag = v["wait"].boolean();
     } else if (type == "value") {  // (value(): its answer, as it is)
+        {
+            std::lock_guard lock(ask_mu);
+            if (const auto it = asked.find(e.cell); it != asked.end()) {  // (asker()'s: to whoever waits for it)
+                it->second = std::string(line);
+                ask_cv.notify_all();
+                return;
+            }
+        }
         e.kind = Event::kValue;
         e.text = std::string(line);
     } else if (type == "done") {
@@ -320,6 +337,10 @@ void Kernel::Link::read_loop(std::stop_token stop) {
         lost = c && id && c->wait(id, 2000) == -1;
     }
     ended = true;
+    {
+        std::lock_guard lock(ask_mu);
+        ask_cv.notify_all();
+    }
     {
         std::lock_guard lock(mu);
         Event e;
@@ -465,6 +486,26 @@ void Kernel::stop() {
 }
 
 std::string_view Kernel::helper() { return kHelper; }
+
+Kernel::Ask Kernel::asker() const {
+    std::shared_ptr<Link> l = link_;
+    return [l](const std::string& fields, std::string* answer, int ms) {
+        answer->clear();
+        if (!l || l->ended) return false;
+        const u64 id = l->ask_ids++;
+        {
+            std::lock_guard lock(l->ask_mu);
+            l->asked[id];
+        }
+        l->send("{\"id\":" + std::to_string(id) + "," + fields + "}\n");
+        std::unique_lock lock(l->ask_mu);
+        const bool got = l->ask_cv.wait_for(lock, std::chrono::milliseconds(ms), [&] { return l->asked[id].has_value() || l->ended.load(); });
+        if (got && l->asked[id]) *answer = std::move(*l->asked[id]);
+        const bool ok = got && !answer->empty();
+        l->asked.erase(id);
+        return ok;
+    };
+}
 
 namespace {
 
@@ -810,7 +851,7 @@ def reader():  # what blit asks; when blit has gone, so does this
             msg = json.loads(line)
         except ValueError:
             continue
-        if msg.get("op") in ("run", "value", "doc", "picture", "complete"):
+        if msg.get("op") in ("run", "value", "doc", "picture", "complete") or str(msg.get("op", "")).startswith("table_"):
             todo.put(msg)
         elif msg.get("op") == "interrupt" and running:
             signal.pthread_kill(main_thread, signal.SIGINT)
@@ -856,6 +897,180 @@ def table_of(value):
     return None
 
 
+# ------------------------------------------------------------ the grid
+
+grids = {}  # (frames shown in blit's table view, by their ids: their rows, order and figures asked for as they are shown)
+
+
+class Grid:
+    """A DataFrame (or what pandas makes one of) as blit's table view asks
+    of it: its rows a block at a time, filtered and sorted here, found in
+    and counted here; only what is drawn crosses. `view` is the rows shown,
+    as positions in the frame, in their order."""
+
+    def __init__(self, df):
+        import numpy, pandas
+        self.np, self.pd = numpy, pandas
+        self.df = df
+        idx = df.index
+        self.with_index = not (isinstance(idx, pandas.RangeIndex) and idx.start == 0 and idx.step == 1)
+        self.names = (["index" if idx.name is None else str(idx.name)] if self.with_index else []) + [str(c) for c in df.columns]
+        self.view = numpy.arange(len(df))
+
+    def column(self, c):
+        if self.with_index:
+            if c == 0:
+                return self.pd.Series(self.df.index, copy=False)
+            c -= 1
+        return self.df.iloc[:, c].reset_index(drop=True)
+
+    def kind(self, c):
+        k = self.column(c).dtype.kind
+        return "int" if k in "iu" else "float" if k == "f" else "text"
+
+    def text(self, v):
+        try:
+            if self.pd.api.types.is_scalar(v) and self.pd.isna(v):
+                return ""
+        except (TypeError, ValueError):
+            pass
+        return str(v)
+
+    def texts(self, s):  # (a column as text, nulls empty)
+        return s.map(self.text) if s.dtype.kind == "O" else s.astype(str).where(~s.isna(), "")
+
+    def rows(self, start, count):
+        pos = self.view[start:start + count]
+        cols = [self.column(c).iloc[pos] for c in range(len(self.names))]
+        cells = [[self.text(v) for v in col.tolist()] for col in cols]
+        return [list(r) for r in zip(*cells)] if cells else [[] for _ in pos], [int(p) for p in pos]
+
+    def order(self, filters, col, asc, keep):
+        np, pd = self.np, self.pd
+        mask = np.ones(len(self.df), dtype=bool)
+        for f in filters:
+            s = self.column(f["col"])
+            op, null = f["op"], s.isna().to_numpy() | (self.texts(s).str.strip().isin(["", "NULL", "null", "NaN", "nan"])).to_numpy()
+            if op == "null":
+                m = null
+            elif op == "notnull":
+                m = ~null
+            elif op == "match":
+                m = self.texts(s).str.contains(f["value"], regex=True, na=False).to_numpy() & ~null
+            else:
+                if f["numeric"]:
+                    x = pd.to_numeric(s, errors="coerce").to_numpy(dtype=float)
+                    num = ~np.isnan(x)
+                    y = np.where(num, x, 0.0)
+                    cmp = np.sign(y - f["num"])
+                    t = self.texts(s).str.strip().to_numpy(dtype=object)
+                    tcmp = np.array([(a > f["value"]) - (a < f["value"]) for a in t], dtype=float) if op in ("eq", "ne") else np.zeros(len(t))
+                    cmp = np.where(num, cmp, tcmp)
+                    valid = num if op not in ("eq", "ne") else np.ones(len(t), dtype=bool)
+                else:
+                    t = self.texts(s).str.strip().to_numpy(dtype=object)
+                    v = f["value"]
+                    cmp = np.array([(a > v) - (a < v) for a in t], dtype=float)
+                    valid = np.ones(len(t), dtype=bool)
+                m = valid & {"gt": cmp > 0, "ge": cmp >= 0, "lt": cmp < 0, "le": cmp <= 0, "eq": cmp == 0, "ne": cmp != 0}[op]
+                m = np.where(null, op == "ne", m)
+            mask &= m
+        pos = np.flatnonzero(mask)
+        if col >= 0:
+            s = self.column(col).iloc[pos].reset_index(drop=True)
+            try:
+                by = s.sort_values(kind="stable", ascending=asc, na_position="last").index.to_numpy()
+            except TypeError:
+                by = self.texts(s).sort_values(kind="stable", ascending=asc).index.to_numpy()
+            pos = pos[by]
+        self.view = pos
+        at = np.flatnonzero(pos == keep) if keep >= 0 else []
+        return int(at[0]) if len(at) else -1
+
+    def find(self, start, needle, col, forward):
+        np = self.np
+        case = needle != needle.lower()
+        hit = np.zeros(len(self.view), dtype=bool)
+        for c in ([col] if col >= 0 else range(len(self.names))):
+            t = self.texts(self.column(c).iloc[self.view])
+            hit |= t.str.contains(needle, regex=False, case=case, na=False).to_numpy()
+        at = np.flatnonzero(hit)
+        if not len(at):
+            return -1
+        if forward:
+            after = at[at > start]
+            return int(after[0] if len(after) else at[0])
+        before = at[at < start]
+        return int(before[-1] if len(before) else at[-1])
+
+    def stats(self, col):
+        np, pd = self.np, self.pd
+        s = self.column(col).iloc[self.view]
+        t = self.texts(s).str.strip()
+        null = s.isna() | t.isin(["", "NULL", "null", "NaN", "nan"])
+        out = {"col": col, "count": int(len(s)), "nulls": int(null.sum()), "numeric": self.kind(col) != "text"}
+        kept = t[~null]
+        distinct = kept.nunique()
+        out["distinct"], out["distinct_more"] = int(min(distinct, 100000)), bool(distinct > 100000)
+        if out["numeric"]:
+            x = pd.to_numeric(s[~null], errors="coerce").dropna().to_numpy(dtype=float)
+            if len(x):
+                lo, hi = float(x.min()), float(x.max())
+                out.update(min=lo, max=hi, mean=float(x.mean()), sd=float(x.std(ddof=1)) if len(x) > 1 else 0.0)
+                b = np.minimum(15, ((x - lo) / (hi - lo) * 16).astype(int)) if hi > lo else np.zeros(len(x), dtype=int)
+                out["bins"] = np.bincount(b, minlength=16).tolist()
+        elif len(kept):
+            lens = kept.str.len()
+            out.update(shortest=str(kept.iloc[int(lens.to_numpy().argmin())]), longest=str(kept.iloc[int(lens.to_numpy().argmax())]))
+        return out
+
+
+def frame_of(value):
+    """A value as a DataFrame for the grid, if pandas is there and it is one
+    or can be made one cheaply; else None (it goes as a CSV)."""
+    kind = type(value).__module__.split(".")[0] + "." + type(value).__name__
+    if kind not in ("pandas.DataFrame", "pandas.Series", "polars.DataFrame", "pyarrow.Table", "numpy.ndarray"):
+        return None
+    try:
+        import pandas
+    except ImportError:
+        return None
+    try:
+        if kind == "pandas.DataFrame":
+            return value
+        if kind == "pandas.Series":
+            return value.to_frame()
+        if kind in ("polars.DataFrame", "pyarrow.Table"):
+            return value.to_pandas()
+        if value.ndim in (1, 2):
+            return pandas.DataFrame(value)
+    except Exception:
+        return None
+    return None
+
+
+def table_op(msg):
+    op, of = msg["op"], msg.get("of", 0)
+    out = {"type": "value", "id": msg.get("id", 0), "ok": True}
+    if op == "table_close":
+        grids.pop(of, None)
+        return out
+    g = grids.get(of)
+    if g is None:
+        out.update(ok=False, error="the frame is no longer kept (the kernel restarted?)")
+        return out
+    if op == "table_rows":
+        out["rows"], out["numbers"] = g.rows(int(msg.get("start", 0)), int(msg.get("count", 256)))
+    elif op == "table_order":
+        out["kept"] = g.order(msg.get("filters", []), int(msg.get("col", -1)), bool(msg.get("asc", True)), int(msg.get("keep", -1)))
+        out["rows"] = int(len(g.view))
+    elif op == "table_find":
+        out["found"] = g.find(int(msg.get("from", 0)), msg.get("needle", ""), int(msg.get("col", -1)), bool(msg.get("forward", True)))
+    elif op == "table_stats":
+        out["stats"] = g.stats(int(msg.get("col", 0)))
+    return out
+
+
 def value_table(msg):
     """'Show the value at the cursor': the value written as CSV (up to a
     million rows) where blit reads it; what it is, said."""
@@ -868,8 +1083,17 @@ def value_table(msg):
     except BaseException as e:
         out.update(ok=False, error="%s: %s" % (type(e).__name__, e))
         return out
-    shape = table_of(value)
     out["kind"] = type(value).__module__.split(".")[0] + "." + type(value).__name__
+    df = frame_of(value)
+    if df is not None:  # (a frame: kept here, its rows asked for as they are shown)
+        g = Grid(df)
+        gid = msg.get("id", 0)
+        grids[gid] = g
+        while len(grids) > 8:
+            del grids[next(iter(grids))]
+        out.update(ok=True, grid=gid, rows=int(len(df)), columns=[[n, g.kind(c)] for c, n in enumerate(g.names)])
+        return out
+    shape = table_of(value)
     if shape is None:
         out.update(ok=False, error="not a table: " + out["kind"], text=repr(value)[:2000])
         return out
@@ -1004,9 +1228,12 @@ def picture_of(msg):
 while True:
     msg = todo.get()
     cell = msg.get("id", 0)
-    if msg.get("op") in ("value", "doc", "picture", "complete"):
+    if msg.get("op") in ("value", "doc", "picture", "complete") or str(msg.get("op", "")).startswith("table_"):
         try:
             op = msg.get("op")
+            if op.startswith("table_"):
+                send(table_op(msg))
+                continue
             send(doc_of(msg) if op == "doc" else picture_of(msg) if op == "picture" else complete_of(msg) if op == "complete" else value_table(msg))
         except BaseException as e:
             send({"type": "value", "id": cell, "ok": False, "error": "%s: %s" % (type(e).__name__, e)})

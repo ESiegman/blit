@@ -123,6 +123,7 @@ class DocLibrary;      // the document library (doclib.hpp)
 struct PackRef;        // a CMSIS-Pack (packs.hpp)
 struct PdfView;      // a PDF's tab (pdftabs.cpp)
 struct TableView;    // a table's tab (tabletabs.cpp)
+class TableSource;  // where its rows come from (table.hpp)
 struct WaveView;     // a dump's waves' tab (wavetabs.cpp)
 struct RemoteEntry;  // a folder's entry on another machine (remote.hpp)
 struct ProbeRow;     // a row of the probe picker (probes.hpp)
@@ -1531,7 +1532,8 @@ private:
     // Tables (apptable.cpp; tabletabs.hpp): a CSV or TSV file in a tab of its own, read and ordered on workers.
     struct Tables;  // (tabletabs.hpp: what the tabs show and are asked; Tables lends them the app's services)
     std::vector<TableView*> table_views(bool front) const;  // in their tabs' order (front: those in front of their splits)
-    bool table_open(const std::string& full, Pane* in = nullptr, size_t in_at = 0, std::string* bytes = nullptr);  // (in: in that tab's place; bytes: fetched already)
+    bool table_open(const std::string& full, Pane* in = nullptr, size_t in_at = 0, std::string* bytes = nullptr);
+    bool table_open_source(const std::string& name, std::function<std::unique_ptr<TableSource>(std::stop_token, std::function<void()>, std::string*)> make);  // rows from elsewhere (a kernel's frame)  // (in: in that tab's place; bytes: fetched already)
     bool doc_in_place(Pane* in, size_t in_at, std::shared_ptr<Doc> fresh);  // (apptabs.cpp: a tab that was to show a file's text given to another kind)
     void table_toggle();  // the table in front as its text, or the CSV or TSV file in front as a table
     void table_sync();

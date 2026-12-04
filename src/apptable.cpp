@@ -104,6 +104,23 @@ bool App::table_open(const std::string& full, Pane* in, size_t in_at, std::strin
     return true;
 }
 
+// Rows from elsewhere (a notebook kernel's DataFrame: kerneltable.hpp) as a
+// table in a tab of its own, named `name`.
+bool App::table_open_source(const std::string& name, std::function<std::unique_ptr<TableSource>(std::stop_token, std::function<void()>, std::string*)> make) {
+    if (!tables_) tables_ = std::make_shared<Tables>(*this);
+    auto fresh = std::make_shared<Doc>();
+    fresh->read_only = true;
+    fresh->title = name;
+    fresh->id = next_doc_id_++;
+    fresh->table = tables_->tabs.open_source(name, fresh->id, std::move(make));
+    const size_t at = pane_->tab + 1;
+    pane_->docs.insert(pane_->docs.begin() + static_cast<std::ptrdiff_t>(at), std::move(fresh));
+    tab_show(at);
+    pick_theme();
+    dirty_ = true;
+    return true;
+}
+
 // The table in front as its text, or the CSV or TSV file in front as a table.
 void App::table_toggle() {
     Doc& d = *pane_->doc;

@@ -897,6 +897,38 @@ def test_value_at_the_cursor(t):
     t.check("K: the value's documentation, from the kernel", [l for l in out if l.startswith("Docs:") or "Docs: word" in l][-1:], ["Docs: word"])
 
 
+def test_dataframe_grid(t):
+    # A DataFrame shown at the cursor stays in the kernel: the table view
+    # pages its rows from there (256 at a time), and its sort, filter, find
+    # and a column's figures are pandas' own, worked out in the kernel.
+    # (Where python3 has pandas.)
+    setup(t)
+    if subprocess.run(["python3", "-c", "import pandas"], capture_output=True).returncode:
+        return
+
+    def code(s):
+        return {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": src(s)}
+
+    os.makedirs(t.path("pd"))
+    path = t.path("pd", "g.ipynb")
+    write_json(path, {"cells": [code("import pandas as pd, numpy as np\nn = 3000\ndf = pd.DataFrame({'name': ['r%d' % i for i in range(n)], 'score': np.arange(n) % 97 * 1.5, 'city': ['Rome' if i % 3 == 0 else 'Oslo' for i in range(n)]})\ndf.loc[5, 'score'] = np.nan"), code("df")],
+                      "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    show = "open:%s;mdwait;command:Run all the cells;nbwait;vim:8G0;command:Show the value at the cursor;nbwait;tablewait;frame;" % path
+
+    def last(script, pat="Value: df"):
+        got = [l for l in rs(once(t, show + script)) if l.startswith(pat)]
+        return got[-1] if got else ""
+
+    t.check("the frame: its columns typed, its rows from the kernel", last("tabledump"),
+            "Value: df (3000 rows) 3000 rows 3 cols kernel | cursor 1,1 | cols nameT score. cityT | rows 1:r0,0.0,Rome 2:r1,1.5,Oslo 3:r2,3.0,Oslo 4:r3,4.5,Rome 5:r4,6.0,Oslo")
+    t.check("rows past the first block, fetched", "cursor 3000,1" in last("key:shift+G;tablewait;frame;tabledump") and "2962:r2961,76.5,Rome" in last("key:shift+G;tablewait;frame;tabledump"), True)
+    t.check("sorted in the kernel", "sorted score up | cols nameT score. cityT | rows 1:r0,0.0,Rome 98:r97,0.0,Oslo" in last("key:l;key:s;tablewait;frame;tabledump"), True)
+    t.check("a text filter", "(1000 shown)" in last("key:l;key:l;key:f;text:== Rome;key:Return;tablewait;frame;tabledump"), True)
+    t.check("a number filter", "filter score > 140" in last("key:l;key:f;text:> 140;key:Return;tablewait;frame;tabledump"), True)
+    t.check("found in the kernel", "cursor 3000,1" in last("key:/;text:r2999;key:Return;tablewait;tabledump"), True)
+    t.check("a column's figures, the empty counted", last("key:l;key:i;tablewait;tabledump:info", "score:").startswith("score: rows 3000 empty 1 distinct 97 least 0 most 144"), True)
+
+
 def test_array_as_picture(t):
     # "Show the array at the cursor as a picture": the array worked out in
     # the kernel, written as a .npy (float32; channels first, as torch has

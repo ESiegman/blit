@@ -83,6 +83,15 @@ public:
     // The helper's text (for the tests).
     static std::string_view helper();
 
+    // A question whose answer goes to whoever asked, not to poll(): from
+    // any thread, waiting for it (`ms` at most; false then, or when the
+    // kernel has ended or ends meanwhile). `fields` are the request's JSON
+    // members without its id ("\"op\":\"table_rows\",\"of\":3"); the
+    // answer is the helper's line. Held by what asks (a kernel's table,
+    // kerneltable.hpp), it outlives the Kernel.
+    using Ask = std::function<bool(const std::string& fields, std::string* answer, int ms)>;
+    Ask asker() const;
+
     struct Link;  // (kernel.cpp: its process and pipes, and the thread reading it)
 
 private:

@@ -1210,6 +1210,24 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
     return v;
 }
 
+std::shared_ptr<TableView> TableTabs::open_source(const std::string& name, u64 doc, MakeSource make) {
+    auto v = std::make_shared<TableView>();
+    v->doc = doc;
+    v->gpu = &impl_->gpu;
+    v->path = v->name = name;
+    std::shared_ptr<TableShared> sh = v->sh;
+    impl_->read(*v, [sh, make = std::move(make)](std::stop_token stop, TableDone& d) {
+        d.src = make(stop, [sh] {
+            {
+                std::lock_guard lock(sh->mu);
+                sh->done.emplace_back();  // (rows have come: drawn again)
+            }
+            post_wake(Wake::kTable);
+        }, &d.why);
+    });
+    return v;
+}
+
 void TableTabs::sync(std::span<TableView* const> all) {
     Impl& m = *impl_;
     bool changed = false;
