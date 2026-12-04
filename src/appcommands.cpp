@@ -442,6 +442,7 @@ void App::commands_create() {
     own("Stop the board's RTT server", {}, [this] { rtt_stop(); });
     own("Run the cell (# %%)", {}, [this] { if (!nb_run_cell()) notify("The file has no # %% cells"); });
     own("Show the value at the cursor", {}, [this] { nb_value_at_cursor(); });
+    own("Show the notebook's variables", {}, [this] { nb_variables(); });
     own("Show the array at the cursor as a picture", {}, [this] { array_picture(); });
     own("Compare the picture with another\xE2\x80\xA6", {}, [this] { picture_compare_pick(); });
     own("Keep the benchmark results\xE2\x80\xA6", {}, [this] { bench_keep(); });

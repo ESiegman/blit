@@ -34,6 +34,7 @@
 #include "notebook.hpp"
 #include "json.hpp"
 #include "remote.hpp"
+#include "table.hpp"
 #include "textbox.hpp"
 #include "wake.hpp"
 
@@ -76,6 +77,7 @@ static std::string nb_folder(const Doc& d, const std::string& otherwise) {
 struct NotebookTab {
     u64 values = 0;        // ("Show the value at the cursor": the last asked)
     u32 values_due = 0;    // (and how many have not answered yet)
+    u64 vars_doc = 0;      // ("Show the notebook's variables": its tab, asked again after each run)
     struct Completing {
         u64 id = 0, from = 0, anchor = 0, cursor = 0;  // the last asked; its cell's start, the word's, the cursor's
     } complete;
@@ -661,6 +663,52 @@ void App::nb_value_at_cursor(bool picture) {
     notify("Working out " + expr + "\xE2\x80\xA6");
 }
 
+// "Show the notebook's variables": what its kernel has, each with its type,
+// shape and the start of its value, in a table; asked again after each
+// cell runs while the tab is open. Enter on one: its value, as "Show the
+// value at the cursor" shows it.
+void App::nb_variables() {
+    Doc& d = *pane_->doc;
+    if (!d.nb) return notify("Not a notebook", 1);
+    NotebookTab& nb = *d.nb;
+    if (!nb.kernel && !nb_start(d)) return;
+    nb.kernel->variables(++nb.values);
+    ++nb.values_due;
+    if (Doc* there = nb.vars_doc ? find_doc(nb.vars_doc) : nullptr; there && there->table) {  // (open already: to the front)
+        Pane* in = nullptr;
+        size_t at = 0;
+        if (find_doc(nb.vars_doc, &in, &at) && in == pane_) tab_show(at);
+    } else {
+        nb.vars_doc = 0;
+    }
+}
+
+void App::nb_variables_shown(Doc& d, const std::string& json_line) {
+    json::Doc doc;
+    if (!doc.parse(json_line)) return;
+    const json::Value v = doc.root();
+    std::string csv(v["csv"].str());
+    const i64 n = v["count"].integer();
+    const std::string name = "Variables: " + (d.ed.path.empty() ? d.title : d.ed.path.substr(d.ed.path.find_last_of("/\\") + 1)) + " (" + std::to_string(n) + ")";
+    const u64 of = d.id;
+    auto make = [csv = std::move(csv)](std::stop_token stop, std::function<void()>, std::string* why) -> std::unique_ptr<TableSource> {
+        return CsvSource::from_bytes(csv, "variables.csv", stop, {}, why);
+    };
+    auto enter = [this, of](const std::string& var) {  // (its value)
+        Doc* nd = find_doc(of);
+        if (!nd || !nd->nb || !nd->nb->kernel || nd->nb->kernel->ended()) return notify("The kernel has stopped", 1);
+        NotebookTab& nb = *nd->nb;
+        nb.kernel->value(++nb.values, var);
+        ++nb.values_due;
+        notify("Working out " + var + "\xE2\x80\xA6");
+    };
+    Doc* there = d.nb->vars_doc ? find_doc(d.nb->vars_doc) : nullptr;
+    if (there && there->table) return void(table_open_source(name, std::move(make), std::move(enter), there->id));
+    NotebookTab* nb = d.nb.get();
+    table_open_source(name, std::move(make), std::move(enter));
+    nb->vars_doc = pane_->doc->id;
+}
+
 // K in a notebook whose kernel is running: the documentation of the value
 // the name has there (pydoc's, from the kernel). False with no kernel.
 bool App::nb_doc(Doc& d, const std::string& expr) {
@@ -875,6 +923,11 @@ void App::nb_sync() {
                     else nb.outs.clear(), touched = true;
                     break;
                 case Kernel::Event::kValue:  // ("Show the value at the cursor": its table, in a tab)
+                    if (e.text.find("\"vars\": true") != std::string::npos) {  // (its variables)
+                        if (nb.values_due) --nb.values_due;
+                        nb_variables_shown(d, e.text);
+                        break;
+                    }
                     if (e.text.find("\"complete\": true") != std::string::npos) {  // (completion, asked as one typed)
                         if (nb.values_due) --nb.values_due;
                         nb_complete_answer(d, e.text);
@@ -891,6 +944,8 @@ void App::nb_sync() {
                     nb.running = {};
                     if (nb.kernel->remote()) ran_there(d.ed.path);  // (what the cell wrote there, looked for)
                     if (!e.flag) drop_waiting(d);  // (as Jupyter: after an error, nothing more)
+                    if (nb.vars_doc && find_doc(nb.vars_doc)) nb.kernel->variables(++nb.values), ++nb.values_due;  // (its variables' tab, as they are now)
+                    else nb.vars_doc = 0;
                     break;
                 case Kernel::Event::kEnded: {
                     nb.values_due = 0;  // (what was asked of it will not come)

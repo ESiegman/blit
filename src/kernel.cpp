@@ -409,6 +409,11 @@ void Kernel::value(u64 id, std::string_view expr) {
     link_->send(line);
 }
 
+void Kernel::variables(u64 id) {
+    if (!link_) return;
+    link_->send("{\"op\":\"vars\",\"id\":" + std::to_string(id) + "}\n");
+}
+
 void Kernel::complete(u64 id, std::string_view code, u32 pos) {
     if (!link_) return;
     std::string line = "{\"op\":\"complete\",\"id\":" + std::to_string(id) + ",\"pos\":" + std::to_string(pos) + ",\"code\":";
@@ -851,7 +856,7 @@ def reader():  # what blit asks; when blit has gone, so does this
             msg = json.loads(line)
         except ValueError:
             continue
-        if msg.get("op") in ("run", "value", "doc", "picture", "complete") or str(msg.get("op", "")).startswith("table_"):
+        if msg.get("op") in ("run", "value", "doc", "picture", "complete", "vars") or str(msg.get("op", "")).startswith("table_"):
             todo.put(msg)
         elif msg.get("op") == "interrupt" and running:
             signal.pthread_kill(main_thread, signal.SIGINT)
@@ -1113,6 +1118,49 @@ def value_table(msg):
     return out
 
 
+def vars_of(msg):
+    """'Show the notebook's variables': each name the cells made (not a
+    module, a function or a class; not one starting with _), what it is,
+    its shape (or length) and the start of its value, as a CSV's text."""
+    import csv, io, reprlib, types
+    ns = shell.user_ns if shell is not None else namespace
+    hidden = set(getattr(shell, "user_ns_hidden", {}) or {}) if shell is not None else set()
+    short = reprlib.Repr()
+    short.maxstring, short.maxother, short.maxlist, short.maxdict, short.maxtuple, short.maxset = 80, 80, 5, 4, 5, 5
+    rows = []
+    for name, value in list(ns.items()):
+        if name.startswith("_") or name in hidden or name in ("In", "Out", "exit", "quit", "get_ipython"):
+            continue
+        if isinstance(value, (types.ModuleType, types.FunctionType, types.BuiltinFunctionType, type)):
+            continue
+        kind = type(value).__name__
+        shape = ""
+        try:
+            s = getattr(value, "shape", None)
+            if isinstance(s, tuple):
+                shape = " x ".join(str(n) for n in s)
+            elif hasattr(value, "__len__") and not isinstance(value, (str, bytes)):
+                shape = str(len(value))
+        except BaseException:
+            pass
+        try:
+            cols = getattr(value, "columns", None)
+            if cols is not None and hasattr(value, "shape"):  # (a frame: its columns)
+                text = ", ".join(str(c) for c in list(cols)[:8]) + (", ..." if len(cols) > 8 else "")
+            elif hasattr(value, "dtype") and hasattr(value, "shape"):
+                text = str(value.dtype)
+            else:
+                text = short.repr(value)
+        except BaseException as e:
+            text = "(%s)" % type(e).__name__
+        rows.append([name, kind, shape, " ".join(text.split())[:120]])
+    f = io.StringIO()
+    w = csv.writer(f, lineterminator="\n")
+    w.writerow(["name", "type", "shape", "value"])
+    w.writerows(sorted(rows, key=lambda r: r[0].lower()))
+    return {"type": "value", "id": msg.get("id", 0), "ok": True, "vars": True, "count": len(rows), "csv": f.getvalue()}
+
+
 def doc_of(msg):
     """K in a notebook: the documentation of the value the name has, as
     pydoc writes it (help()'s text)."""
@@ -1228,13 +1276,13 @@ def picture_of(msg):
 while True:
     msg = todo.get()
     cell = msg.get("id", 0)
-    if msg.get("op") in ("value", "doc", "picture", "complete") or str(msg.get("op", "")).startswith("table_"):
+    if msg.get("op") in ("value", "doc", "picture", "complete", "vars") or str(msg.get("op", "")).startswith("table_"):
         try:
             op = msg.get("op")
             if op.startswith("table_"):
                 send(table_op(msg))
                 continue
-            send(doc_of(msg) if op == "doc" else picture_of(msg) if op == "picture" else complete_of(msg) if op == "complete" else value_table(msg))
+            send(doc_of(msg) if op == "doc" else vars_of(msg) if op == "vars" else picture_of(msg) if op == "picture" else complete_of(msg) if op == "complete" else value_table(msg))
         except BaseException as e:
             send({"type": "value", "id": cell, "ok": False, "error": "%s: %s" % (type(e).__name__, e)})
         continue

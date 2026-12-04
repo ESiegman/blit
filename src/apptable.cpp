@@ -106,13 +106,19 @@ bool App::table_open(const std::string& full, Pane* in, size_t in_at, std::strin
 
 // Rows from elsewhere (a notebook kernel's DataFrame: kerneltable.hpp) as a
 // table in a tab of its own, named `name`.
-bool App::table_open_source(const std::string& name, std::function<std::unique_ptr<TableSource>(std::stop_token, std::function<void()>, std::string*)> make) {
+bool App::table_open_source(const std::string& name, std::function<std::unique_ptr<TableSource>(std::stop_token, std::function<void()>, std::string*)> make, std::function<void(const std::string&)> enter, u64 in_doc) {
     if (!tables_) tables_ = std::make_shared<Tables>(*this);
+    if (Doc* there = in_doc ? find_doc(in_doc) : nullptr; there && there->table) {  // (that tab's rows, again)
+        there->title = name;
+        there->table = tables_->tabs.open_source(name, there->id, std::move(make), std::move(enter));
+        dirty_ = true;
+        return true;
+    }
     auto fresh = std::make_shared<Doc>();
     fresh->read_only = true;
     fresh->title = name;
     fresh->id = next_doc_id_++;
-    fresh->table = tables_->tabs.open_source(name, fresh->id, std::move(make));
+    fresh->table = tables_->tabs.open_source(name, fresh->id, std::move(make), std::move(enter));
     const size_t at = pane_->tab + 1;
     pane_->docs.insert(pane_->docs.begin() + static_cast<std::ptrdiff_t>(at), std::move(fresh));
     tab_show(at);

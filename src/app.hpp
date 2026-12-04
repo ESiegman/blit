@@ -1533,8 +1533,8 @@ private:
     // Tables (apptable.cpp; tabletabs.hpp): a CSV or TSV file in a tab of its own, read and ordered on workers.
     struct Tables;  // (tabletabs.hpp: what the tabs show and are asked; Tables lends them the app's services)
     std::vector<TableView*> table_views(bool front) const;  // in their tabs' order (front: those in front of their splits)
-    bool table_open(const std::string& full, Pane* in = nullptr, size_t in_at = 0, std::string* bytes = nullptr);
-    bool table_open_source(const std::string& name, std::function<std::unique_ptr<TableSource>(std::stop_token, std::function<void()>, std::string*)> make);  // rows from elsewhere (a kernel's frame)  // (in: in that tab's place; bytes: fetched already)
+    bool table_open(const std::string& full, Pane* in = nullptr, size_t in_at = 0, std::string* bytes = nullptr);  // (in: in that tab's place; bytes: fetched already)
+    bool table_open_source(const std::string& name, std::function<std::unique_ptr<TableSource>(std::stop_token, std::function<void()>, std::string*)> make, std::function<void(const std::string&)> enter = {}, u64 in_doc = 0);  // rows from elsewhere (a kernel's frame); enter: Enter on a row, given its first cell; in_doc: in that tab, in place of what it had
     bool doc_in_place(Pane* in, size_t in_at, std::shared_ptr<Doc> fresh);  // (apptabs.cpp: a tab that was to show a file's text given to another kind)
     void table_toggle();  // the table in front as its text, or the CSV or TSV file in front as a table
     void table_sync();
@@ -1753,6 +1753,8 @@ private:
     std::map<u64, std::pair<u64, std::shared_ptr<struct Report>>> reports_;  // (each report's, read at its revision)
     u32 report_tables_ = 0;
     void nb_value_shown(Doc& d, const std::string& json_line);
+    void nb_variables();  // "Show the notebook's variables": its kernel's, in a table that follows its runs
+    void nb_variables_shown(Doc& d, const std::string& csv);
     bool nb_key(const SDL_KeyboardEvent& k);
     void nb_marks(FrameDesc& fd);
     std::string nb_dump();

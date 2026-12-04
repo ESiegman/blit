@@ -313,6 +313,7 @@ struct TableView {
     std::string message;
     bool message_bad = false;
     std::string clip, opened;
+    std::function<void(const std::string&)> on_enter;  // (rows from elsewhere: Enter on one, given its first cell)
     u64 rows_gen = 0;  // (counts up as the rows shown change)
 
     // A rocprof-compute analysis database: shown as the Compute tab
@@ -1095,6 +1096,11 @@ struct TableTabs::Impl {
     // Enter: a database's table opens; a cell naming a place in a file goes
     // there; a long one opens to be read.
     void enter(TableView& v) {
+        if (v.on_enter) {
+            const std::string name = cell(v, v.row, 0);
+            v.opened = "row " + name;
+            return v.on_enter(name);
+        }
         if (v.db && v.src == v.listing) {
             const std::string name = cell(v, v.row, 0);
             v.opened = "table " + name;
@@ -1210,8 +1216,9 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
     return v;
 }
 
-std::shared_ptr<TableView> TableTabs::open_source(const std::string& name, u64 doc, MakeSource make) {
+std::shared_ptr<TableView> TableTabs::open_source(const std::string& name, u64 doc, MakeSource make, std::function<void(const std::string&)> enter) {
     auto v = std::make_shared<TableView>();
+    v->on_enter = std::move(enter);
     v->doc = doc;
     v->gpu = &impl_->gpu;
     v->path = v->name = name;

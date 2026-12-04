@@ -58,6 +58,9 @@ public:
     // table's CSV where the helper is (a temporary file); the answer comes
     // as a kValue event (its JSON: ok, path, rows, cols, cut; or error).
     void value(u64 id, std::string_view expr);
+    // Its variables, as a CSV's text (name, type, shape, value): a value
+    // event with "vars": true and "csv".
+    void variables(u64 id);
     void doc(u64 id, std::string_view expr);
     // Completions where `pos` is in `code` (a cell's text up to and past
     // the cursor), from what the kernel holds: IPython's completer, else

@@ -897,6 +897,35 @@ def test_value_at_the_cursor(t):
     t.check("K: the value's documentation, from the kernel", [l for l in out if l.startswith("Docs:") or "Docs: word" in l][-1:], ["Docs: word"])
 
 
+def test_variables_list(t):
+    # "Show the notebook's variables": the kernel's names (not modules,
+    # functions or classes; not _ ones), each with its type, shape and the
+    # start of its value, in a table that is asked for again after each
+    # cell runs; Enter on one shows its value.
+    setup(t)
+    plain(t)
+
+    def code(s):
+        return {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": src(s)}
+
+    path = t.path("plain", "v.ipynb")
+    write_json(path, {"cells": [code("import os\nx = 3\nword = 'hi'\nrows = [{'a': i, 'b': i * i} for i in range(40)]\ndef f():\n    pass\n_hidden = 1"), code("y = x + 1")],
+                      "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    show = "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;command:Show the notebook's variables;nbwait;tablewait;frame;" % path
+
+    def table(script):
+        return rs(once(t, show + script))
+
+    out = table("tabledump;tabsdump")
+    t.check("its variables, by name", [l for l in out if l.startswith("Variables:")][:1],
+            ["Variables: v.ipynb (3) 3 rows 4 cols ',' | cursor 1,1 | cols nameT typeT shape# valueT | rows 1:rows,list,40,[{'a': 0, 'b': 0}, {'a': 1, 'b': 1}, {'a': 2, 'b': 4}, {'a': 3, 'b': 9}, {'a': 4, 'b': 16}, ...] 2:word,str,,'hi' 3:x,int,,3"])
+    t.check("its tab", "v.ipynb | Variables: v.ipynb (3)" in out, True)
+    out = table("command:Go to the previous tab;vim:10G;key:shift+Return;nbwait;tablewait;frame;tabsdump;command:Go to the next tab;tablewait;frame;tabledump")
+    t.check("after a run: asked again, in the same tab", "v.ipynb | Variables: v.ipynb (4)" in out and any(l.endswith("3:x,int,,3 4:y,int,,4") for l in out), True)
+    out = table("key:Return;nbwait;tablewait;frame;tabsdump;command:Go to the previous tab;tabledump:opened")
+    t.check("Enter: the value's table", "v.ipynb | Variables: v.ipynb (3) | Value: rows (40 rows)" in out and "opened: row rows" in out, True)
+
+
 def test_dataframe_grid(t):
     # A DataFrame shown at the cursor stays in the kernel: the table view
     # pages its rows from there (256 at a time), and its sort, filter, find

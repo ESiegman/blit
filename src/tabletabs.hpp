@@ -67,7 +67,8 @@ public:
     // (on the reader's thread; null, and why, if there is none). `told` is
     // for it to call (on any thread) when rows have come, to draw again.
     using MakeSource = std::function<std::unique_ptr<TableSource>(std::stop_token stop, std::function<void()> told, std::string* why)>;
-    std::shared_ptr<TableView> open_source(const std::string& name, u64 doc, MakeSource make);
+    // `enter`: what Enter on a row does, given its first cell.
+    std::shared_ptr<TableView> open_source(const std::string& name, u64 doc, MakeSource make, std::function<void(const std::string&)> enter = {});
     // What the workers have done: a file read, rows sorted, filtered, found, counted.
     void sync(std::span<TableView* const> all);
     struct Placed {
