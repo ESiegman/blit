@@ -444,7 +444,7 @@ target_sources(blit PRIVATE src/simrun.cpp src/appsim.cpp)
 # and as a Results page, set against the run before.
 target_sources(blit PRIVATE src/fpgaresults.cpp src/appfpgaresults.cpp)
 # A tool's Tcl shell kept running, and its console.
-target_sources(blit PRIVATE src/tclsession.cpp src/apptcl.cpp src/timingpaths.cpp src/apptiming.cpp src/pins.cpp src/apppins.cpp src/formal.cpp)
+target_sources(blit PRIVATE src/tclsession.cpp src/apptcl.cpp src/timingpaths.cpp src/apptiming.cpp src/pins.cpp src/apppins.cpp src/formal.cpp src/ila.cpp src/appila.cpp)
 set_source_files_properties(src/wavetile.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto")
 # The diagrams' pictures (raster.cpp, diagram.cpp and the kinds' files) are the
 # same pixels on every system: no multiply and add fused into one, which

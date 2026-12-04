@@ -451,6 +451,7 @@ void App::commands_create() {
     own("Show the run's results", {}, [this] { fpga_show_results(); });
     own("Show the timing paths", {}, [this] { timing_show(); });
     own("Show the pins", {}, [this] { pins_show(); });
+    own("Show the ILA", {}, [this] { ila_show(); });
     own("Read the part's pins from Vivado", {}, [this] { pins_from_vivado(); });
     own("Show the placed design", {}, [this] { fpga_picture(false); });
     own("Show the routed design", {}, [this] { fpga_picture(true); });

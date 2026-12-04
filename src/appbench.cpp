@@ -1730,6 +1730,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", pins_dump().c_str());
         } else if (verb == "pinswait") {  // the part's pins asked of Vivado, answered (3 minutes at most)
             settle_until([&] { return !pins_busy(); }, 180'000);
+        } else if (verb == "iladump") {  // the ILA tab: its title and its lines
+            std::fprintf(stderr, "%s\n", ila_dump().c_str());
+        } else if (verb == "ilawait") {  // what was asked of Vivado for the ILA tab, answered (3 minutes at most)
+            settle_until([&] { return !ila_busy(); }, 180'000);
         } else if (verb == "timingdump") {  // the Timing tab: its title and its lines
             std::fprintf(stderr, "%s\n", timing_dump().c_str());
         } else if (verb == "resultswait") {  // what the FPGA builds that ended came to read from their reports (20 s at most)

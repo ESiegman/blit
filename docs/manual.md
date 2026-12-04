@@ -6317,6 +6317,40 @@ that file's tab, unsaved: one undo, and in the diff. The line under the
 package says what the ball at the cursor is: its name, function, bank and
 port.
 
+## The ILA tab
+
+**Show the ILA** opens the ILA tab: an ILA (Vivado's Integrated Logic
+Analyzer) in the FPGA on the board, through Vivado's
+[Tcl session](#the-tcl-console) (started if none is running). It
+connects to the hw_server (started by Vivado if none is running), opens
+the first hardware target and its first FPGA, and gives it the project's
+newest probes file (`.ltx`). The first line names the ILA, the FPGA, its
+part and the ILA's status; the second the probes file and the bitstream
+beside it (the `.bit` of the same name, else the newest).
+
+Each probe is a row: its name, its bits, and its trigger condition as
+the ILA has it: `any`, `== 0x40`, `!= 0b1x0x`, `< 12`, and for a one-bit
+probe `rising`, `falling` or `either edge`; a probe for data only says
+`data`. Left and Right (h and l) step the operator; Enter types the
+value: `0x40`, `0b1x0x` (an x is any), `8'h4x`, or decimal digits. Under
+the probes, Samples (the data depth), Windows, Trigger at (the trigger's
+place in a window) and Wait (how many minutes to wait for the trigger),
+Enter typing each. Each change is sent to Vivado as it is made
+(`set_property TRIGGER_COMPARE_VALUE eq8'h40` on the probe, and the
+ILA's `CONTROL.` properties), then read back: what the tab shows is what
+the ILA has.
+
+**r** arms the ILA and waits for the trigger (`run_hw_ila`, then
+`wait_on_hw_ila`; the seconds waited are shown), **t** captures at once
+(`-trigger_now`). The capture is written in Vivado's CSV form in the
+project's `.blit/ila` folder (`capture-001.csv`, the next number each
+time) and opened in a [wave tab](#waves), the cursor at the trigger; the
+captures are listed under the form, newest first, Enter opening one.
+**p** programs the FPGA with the bitstream (its configuration memory: a
+power cycle brings back what the board's flash has), and **R** connects
+and reads it all again. Vivado's errors are said on the line above the
+captures. Vivado's Basic licence allows an ILA of five probes.
+
 ## Schematics and state machines
 
 **Show the schematic** draws a Verilog or SystemVerilog design as yosys

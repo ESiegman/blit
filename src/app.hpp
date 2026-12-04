@@ -2555,6 +2555,22 @@ private:
     bool pins_busy() const;
     std::string pins_dump();
     bool tcl_vivado();  // (apptcl.cpp) Vivado's Tcl session, started if it is not running: false if it could not be
+    // The ILA tab (appila.cpp, ila.hpp): an ILA in the FPGA on the board,
+    // through Vivado's Tcl session: its probes' trigger, arm and capture.
+    struct IlaUi;
+    std::shared_ptr<IlaUi> ilaui_;
+    void ila_show();
+    void ila_read(bool connect);
+    void ila_set(const std::string& tcl);
+    void ila_capture(bool now);
+    void ila_program();
+    void ila_fill(i64 line);
+    bool ila_doc(const Doc& d) const;
+    int ila_wait_ms() const;
+    void ila_tick();
+    bool ila_key(const SDL_KeyboardEvent& k);
+    bool ila_busy() const;
+    std::string ila_dump();
     // The Timing tab (apptiming.cpp, timingpaths.hpp): the worst paths of
     // the report in front, else of the last FPGA build.
     struct TimingUi;

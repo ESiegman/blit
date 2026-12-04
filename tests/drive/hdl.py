@@ -828,3 +828,109 @@ def test_tcl_console(t):
     t.check("Tab: the command's name completed", parts[-1], "> twice ")
     got = run(t, "workdir:%s;command:Open the Tcl console…;text:Radiant;key:Return;frame;tclwait:has ended;frame;tcldump" % P, cwd=P)
     t.check("a tool not installed: said, and where", "!The session has ended: radiantc is not installed on " in got, True)
+
+
+# Vivado's Tcl shell as the ILA tab talks to it, with a Basys 3 on its
+# cable (an ILA of five probes): a tclsh that reads commands as Vivado's
+# shell does, its hw_ commands answering from a table of properties, each
+# set_property written to $ILA_LOG, a capture copying $ILA_CSV.
+FAKE_VIVADO = r"""#!/usr/bin/env tclsh
+array set ::prop {
+    PART,xc7a35t_0 xc7a35tcpg236-1
+    PROBES.FILE,xc7a35t_0 {}
+    CONTROL.DATA_DEPTH,hw_ila_1 1024
+    CONTROL.WINDOW_COUNT,hw_ila_1 1
+    CONTROL.TRIGGER_POSITION,hw_ila_1 0
+    STATUS.CORE_STATUS,hw_ila_1 IDLE
+}
+foreach {name width} {count 8 wrap 1 phase 2 sum 12 sw_q 4} {
+    set ::prop(NAME,$name) $name
+    set ::prop(WIDTH,$name) $width
+    set ::prop(DISPLAY_RADIX,$name) HEX
+    set ::prop(TRIGGER_COMPARE_VALUE,$name) [expr {$width % 4 == 0 ? "eq$width'h[string repeat X [expr {$width / 4}]]" : "eq$width'b[string repeat X $width]"}]
+}
+unset ::prop(TRIGGER_COMPARE_VALUE,sum)
+proc note {s} { set f [open $::env(ILA_LOG) a]; puts $f $s; close $f }
+proc open_hw_manager {} {}
+proc current_hw_server {} { if {![info exists ::server]} { error "no hw_server" }; return localhost:3121 }
+proc connect_hw_server {args} { set ::server 1 }
+proc current_hw_target {} { if {![info exists ::target]} { error "no target" }; return $::target }
+proc get_hw_targets {args} { return localhost:3121/xilinx_tcf/Digilent/210183A8F2C1A }
+proc open_hw_target {t} { set ::target $t }
+proc get_hw_devices {args} { return xc7a35t_0 }
+proc current_hw_device {args} { return xc7a35t_0 }
+proc refresh_hw_device {args} {}
+proc program_hw_devices {d} { note "program $::prop(PROGRAM.FILE,$d)" }
+proc get_hw_ilas {args} { return hw_ila_1 }
+proc get_hw_probes {args} { if {![string match -* [lindex $args 0]]} { return [lindex $args 0] }; return {count wrap phase sum sw_q} }
+proc get_property {name obj} { if {![info exists ::prop($name,$obj)]} { error "no property $name on $obj" }; return $::prop($name,$obj) }
+proc set_property {name value obj} { set ::prop($name,$obj) $value; note "set_property $name $value $obj" }
+proc run_hw_ila {args} { note "run_hw_ila $args" }
+proc wait_on_hw_ila {args} {}
+proc upload_hw_ila_data {ila} { return hw_ila_data_1 }
+proc write_hw_ila_data {args} { file copy -force $::env(ILA_CSV) [lindex $args end-1] }
+fconfigure stdout -buffering line
+set buf ""
+while {[gets stdin line] >= 0} {
+    append buf $line "\n"
+    if {[info complete $buf]} { set cmd $buf; set buf ""; uplevel #0 $cmd }
+}
+"""
+
+
+def test_ila(t):
+    # The ILA tab, with Vivado's Tcl session (a stand-in: no board here):
+    # the probes file the project has, each probe's trigger, the settings;
+    # Right steps the operator, Enter types a value or a setting, each sent
+    # as set_property; r arms and waits, the capture written in the
+    # project's .blit/ila and opened in a wave tab at its trigger; p
+    # programs with the .bit beside the probes file.
+    import os
+    import shutil
+
+    if not shutil.which("tclsh"):
+        return t.skip("tclsh is not installed here")
+    t.init(INIT)
+    P = t.path("ila")
+    t.write("ila/build/ila_top.ltx", "{}\n")
+    t.write("ila/build/ila_top.bit", "bits\n")
+    t.write("ila/rtl/ila_top.v", "module ila_top; endmodule\n")
+    t.write("bin/vivado", FAKE_VIVADO, 0o755)
+    log = t.path("ila.log")
+    env = {"PATH": t.path("bin") + ":" + os.environ["PATH"], "ILA_LOG": log, "ILA_CSV": os.path.join(t.here, "wave", "ila_one.csv")}
+    show = "workdir:%s;frame;command:Show the ILA;frame;ilawait;frame;" % P
+    got = run(t, show + "iladump", P + "/rtl/ila_top.v", env=env).split(" ;; ")[-1]
+    t.check("its tab: the ILA, the FPGA and the part", got.startswith("ILA: hw_ila_1 | hw_ila_1 · xc7a35t_0 (xc7a35tcpg236-1) · IDLE | Probes ila_top.ltx · bitstream ila_top.bit | "), True)
+    for what, pat in (
+        ("a probe: its bits and any", r"\| count +8 +any \|"),
+        ("one bit", r"\| wrap +1 +any \|"),
+        ("a probe for data only", r"\| sum +12 +data \|"),
+        ("the samples", r"\| Samples +1024 \|"),
+        ("the trigger position", r"\| Trigger at +0 \|"),
+    ):
+        t.check("ILA: " + what, re.search(pat, got) is not None, True)
+    t.check("ILA: the probes file given to Vivado", "set_property PROBES.FILE %s/build/ila_top.ltx xc7a35t_0" % P in open(log).read(), True)
+    # Right on count (the cursor starts on the first probe): == 0, then Enter, 0x40.
+    open(log, "w").close()
+    got = run(t, show + "key:Right;ilawait;frame;key:Return;frame;text:0x40;key:Return;frame;ilawait;frame;iladump", P + "/rtl/ila_top.v", env=env).split(" ;; ")[-1]
+    t.check("Right, then Enter and a value: the trigger", re.search(r"\| count +8 +== 0x40 \|", got) is not None, True)
+    t.check("each sent as set_property", open(log).read(), "set_property PROBES.FILE {0}/build/ila_top.ltx xc7a35t_0\nset_property FULL_PROBES.FILE {0}/build/ila_top.ltx xc7a35t_0\nset_property TRIGGER_COMPARE_VALUE eq8'h00 count\nset_property TRIGGER_COMPARE_VALUE eq8'h40 count\n".format(P))
+    # A setting: the trigger position.
+    open(log, "w").close()
+    got = run(t, show + "key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;frame;text:100;key:Return;frame;ilawait;frame;iladump", P + "/rtl/ila_top.v", env=env).split(" ;; ")[-1]
+    t.check("Enter on a setting: typed, sent", "set_property CONTROL.TRIGGER_POSITION 100 hw_ila_1" in open(log).read() and re.search(r"\| Trigger at +100 \|", got) is not None, True)
+    # r: armed, captured, opened at its trigger; listed.
+    open(log, "w").close()
+    lines = [l for l in t.once(show + "key:r;ilawait;frame;iladump;frame;wavewait;wavedump", P + "/rtl/ila_top.v", size="1400x900", env=env) if not l.startswith("[")]
+    dump = next((l for l in lines if l.startswith("ILA: ")), "")
+    t.check("r: armed and waited for", open(log).read().startswith("run_hw_ila hw_ila_1"), True)
+    t.check("the capture written in the project", os.path.exists(P + "/.blit/ila/capture-001.csv"), True)
+    t.check("said, and listed", "| Captured: capture-001.csv |" in dump and re.search(r"\| Captures \| capture-001\.csv +\d\d:\d\d:\d\d", dump) is not None, True)
+    wave = next((l for l in lines if l.startswith("capture-001.csv: ")), "")
+    t.check("opened in a wave tab, the cursor at the trigger", wave.startswith("capture-001.csv: read, cursor 100"), True)
+    # t: at once; the next number. p: programmed with the .bit.
+    open(log, "w").close()
+    run(t, show + "key:t;ilawait;frame;key:p;ilawait;frame;iladump", P + "/rtl/ila_top.v", env=env)
+    said = open(log).read()
+    t.check("t: captured at once", "run_hw_ila -trigger_now hw_ila_1" in said and os.path.exists(P + "/.blit/ila/capture-002.csv"), True)
+    t.check("p: programmed with the .bit beside the probes file", "program %s/build/ila_top.bit" % P in said, True)
