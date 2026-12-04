@@ -1629,6 +1629,10 @@ void App::run_script(const char* script) {
             machine_wait(std::strtoull(arg.c_str(), nullptr, 10));
         } else if (verb == "machinedump") {  // the Machine tab in front, in figures; machinedump:go:PID puts its cursor on that process, machinedump:top on its first line; machinedump:killed, the last K
             std::fprintf(stderr, "%s\n", machine_dump(arg).c_str());
+        } else if (verb == "hexdiffwait") {  // until the hex diff in front has compared its files (20 s at most)
+            if (!settle_until([&] { return hexdiff_dump() != "comparing"; }, 20'000)) std::fprintf(stderr, "hexdiffwait: still comparing\n");
+        } else if (verb == "hexdiffdump") {  // the hex diff in front: what it found, then the cursor's line
+            std::fprintf(stderr, "%s\n", hexdiff_dump().c_str());
         } else if (verb == "jsondump") {  // a JSON tree's: what yp or yy copied last, and the path of the line in front's cursor (appjson.cpp)
             std::fprintf(stderr, "copied: %s | at: %s\n", json_clip_.c_str(), pane_->doc && pane_->doc->jtree ? json_at(*pane_->doc).c_str() : "(no JSON tree)");
         } else if (verb == "resultsdump") {  // the tab in front's title, then its lines joined by "|" (the cursor's marked >), and "editing" if it is edited in place

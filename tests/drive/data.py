@@ -28,8 +28,9 @@ def npy(descr, shape, data, fortran=False):
     return b"\x93NUMPY\x01\x00" + struct.pack("<H", len(h)) + h.encode() + data
 
 
-def run(t, script, path, size="1400x700", **kw):
-    return " ;; ".join(l for l in t.once(script, path, size=size, **kw) if not l.startswith("[") and not l.startswith("blit: "))
+def run(t, script, path, size="1400x700", said=False, **kw):
+    """What the script printed, joined by " ;; " (blit's own messages too where `said`)."""
+    return " ;; ".join(l for l in t.once(script, path, size=size, **kw) if not l.startswith("[") and (said or not l.startswith("blit: ")))
 
 
 def has_module(name):
@@ -215,7 +216,7 @@ def test_json_filter_and_table(t):
     got = run(t, "command:Show as a tree;settle;key:Down;key:Down;key:Down;key:t;tablewait;frame;tabledump", p)
     t.check("t: an array of objects as a table, their keys its columns", got, "j.json $.list 2 rows 3 cols json | cursor 1,1 | cols id# nT extra. | rows 1:1,a, 2:2,b,3.5")
     bad = t.write("bad.json", '{"a": [1, 2\n')
-    got = run(t, "command:Show as a tree;settle;messagewait:not JSON", bad)
+    got = run(t, "command:Show as a tree;settle;messagewait:not JSON", bad, said=True)
     t.check("a file that is not JSON: said", "bad.json is not JSON" in got, True)
 
 

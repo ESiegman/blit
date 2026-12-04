@@ -3,11 +3,16 @@ images and compose projects (a stand-in for docker, BLIT_DOCKER, answering
 as docker's command line does: no real docker is asked anything), their
 CPU and memory while the tab is on show, and what each key asks docker;
 the Machine tab (this machine's CPU, memory and processes, looked at only
-while it is on show; nothing is ended or killed).
+while it is on show; nothing is ended or killed); the hex diff (two files'
+bytes, two ELF files' sections and symbols, a binary file's diff in git).
 """
 
 import os
+import random
 import re
+import shutil
+import struct
+import subprocess
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
@@ -105,3 +110,71 @@ def test_machine(t):
     t.check("not looked at while another tab is in front (a look under way as it went, and one as it came back, at most)", len(shown) >= 2 and looks(shown[1]) - looks(shown[0]) <= 2 or got, True)
     t.check("looked at again once in front", len(shown) >= 3 and looks(shown[2]) > looks(shown[1]) or got, True)
     t.check("K on a line with no process: nothing ended", [l for l in got if "No process" in l or l.startswith("killed")], ["blit: No process on this line", "killed: "])
+
+
+def blob(n, seed):
+    r = random.Random(seed)
+    return bytes(r.randrange(256) for _ in range(n))
+
+
+def two_blobs():
+    """Bytes, and the same with one changed and five put in."""
+    a = blob(4096, 1)
+    b = bytearray(a)
+    b[500] ^= 0xFF
+    b[2000:2000] = b"HELLO"
+    return a, bytes(b)
+
+
+def test_hex_diff(t):
+    t.init(INIT)
+    a, b = two_blobs()
+    pa, pb = t.write("a.bin", a), t.write("b.bin", b)
+    got = t.once("command:Compare the bytes with another file\u2026;frame;text:%s;key:Return;hexdiffwait;hexdiffdump;key:];key:c;hexdiffdump;key:];key:c;hexdiffdump;key:[;key:c;hexdiffdump" % pb, pa)
+    dumps = [l for l in got if " | at: " in l]
+    first = "2 changes, 1 and 6 bytes | at: @@ a.bin 0x000001f4 (1 byte)  b.bin 0x000001f4 (1 byte)"
+    second = "2 changes, 1 and 6 bytes | at: @@ a.bin 0x000007d0 (0 bytes)  b.bin 0x000007d0 (5 bytes)"
+    t.check("a byte changed and five put in: two changes, the cursor on the first; ]c and [c", dumps, [first, second, second, first])
+    t.check("past the last: said", [l for l in got if l.startswith("blit: The last change")], ["blit: The last change"])
+    got = t.once("command:Compare the bytes with another file\u2026;frame;text:%s;key:Return;hexdiffwait;hexdiffdump" % t.write("c.bin", a), pa)
+    t.check("the same bytes", [l for l in got if " | at: " in l], ["0 changes, 0 and 0 bytes | at: a.bin \u21c4 c.bin  \u00b7 the same 4096 bytes"])
+
+
+def elf_text(d):
+    """An ELF32's .text section: its offset in the file and its size."""
+    shoff, = struct.unpack_from("<I", d, 0x20)
+    size, num, strndx = struct.unpack_from("<HHH", d, 0x2E)
+    strtab = struct.unpack_from("<10I", d, shoff + strndx * size)[4]
+    for i in range(num):
+        name, _, _, _, off, n = struct.unpack_from("<6I", d, shoff + i * size)
+        if d[strtab + name:d.index(b"\0", strtab + name)] == b".text":
+            return off, n
+
+
+def test_hex_diff_elf(t):
+    t.init(INIT)
+    d = open(os.path.join(t.here, "elf", "motor-m0.elf"), "rb").read()
+    off, _ = elf_text(d)
+    b = bytearray(d)
+    b[off + 0x10] ^= 0xFF
+    b[off + 0x11] ^= 0xFF
+    pa, pb = t.write("old/motor.elf", d), t.write("new/motor.elf", bytes(b))
+    got = t.once("command:Compare the bytes with another file\u2026;frame;text:%s;key:Return;hexdiffwait;hexdiffdump" % pb, pa)
+    t.check("two ELF files: their sections' and symbols' sizes, and the section and function of each change", [l for l in got if " | at: " in l],
+            ["1 change, 2 and 2 bytes | sections changed 0 | symbols changed 0 | at: @@ motor.elf 0x%08x (2 bytes)  B 0x%08x (2 bytes)  \u00b7 .text  \u00b7 in main+0x10" % (off + 0x10, off + 0x10)])
+
+
+def test_hex_diff_in_git(t):
+    t.tool("git")
+    t.init(INIT)
+    env = dict(t.env)
+    env.update({"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"})
+    repo = t.path("repo")
+    os.makedirs(repo, exist_ok=True)
+    a, b = two_blobs()
+    t.write("repo/fw.bin", a)
+    for args in (["init", "-q", "-b", "main"], ["add", "fw.bin"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "one"]):
+        subprocess.run(["git", "-C", repo] + args, env=env, check=True, stdout=subprocess.DEVNULL)
+    p = t.write("repo/fw.bin", b)
+    got = t.once("frame;gitwait;command:Git: Compare the file with;frame;text:HEAD;key:Return;hexdiffwait;hexdiffdump", p, env=env)
+    t.check("a binary file's diff in git: as bytes", [l for l in got if " | at: " in l], ["2 changes, 1 and 6 bytes | at: @@ HEAD 0x000001f4 (1 byte)  now 0x000001f4 (1 byte)"])

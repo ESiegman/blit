@@ -262,7 +262,8 @@ struct Doc {
     std::shared_ptr<struct JsonTab> jtree;       // a JSON tree's tab: what is open, and what each line is (appjson.cpp)
     std::shared_ptr<struct LogTab> log;          // the system log's tab: its entries, as they come (applog.cpp)
     std::shared_ptr<struct ContainersTab> containers;
-    std::shared_ptr<struct MachineTab> machine;  // the Machine tab's: CPU, memory and processes, here or on a host, looked at while on show (appmachine.cpp)  // the containers tab's: docker's containers, images and compose projects (appcontainers.cpp)
+    std::shared_ptr<struct MachineTab> machine;
+    std::shared_ptr<struct HexDiffTab> hexdiff;  // a hex diff's: its changes' lines, ]c and [c (apphexdiff.cpp)  // the Machine tab's: CPU, memory and processes, here or on a host, looked at while on show (appmachine.cpp)  // the containers tab's: docker's containers, images and compose projects (appcontainers.cpp)
     i64 issue = 0;  // an issue's tab: its number (appissues.cpp)
     std::shared_ptr<AsmTab> asmv;    // a file's assembly's tab (appasm.cpp)
     std::shared_ptr<NotebookTab> nb;  // a notebook's: what it was, its outputs (appnotebook.cpp)
@@ -986,6 +987,27 @@ private:
     void machine_shown();
     std::string machine_dump(const std::string& arg);
     void machine_wait(u64 n);
+    // The hex diff (apphexdiff.cpp).
+    struct HexUi;
+    std::shared_ptr<HexUi> hex_ui_;
+    struct HexSide {
+        std::string path, name, bytes;
+        bool have = false;  // (bytes given: not read from path)
+    };
+    struct HexWait {
+        HexSide a, b;
+        int waiting = 0, got = 0;
+    };
+    std::map<u64, HexWait> hex_waits_;  // (a binary file's diff tab, by its document: what git show is still to give it)
+    void hexdiff_pick();
+    Doc& hexdiff_tab(const std::string& title);
+    void hexdiff_run(Doc& d, HexSide a, HexSide b);
+    bool hexdiff_busy() const;
+    void hexdiff_done();
+    bool hexdiff_key(const SDL_KeyboardEvent& k);
+    bool git_binary_view(const std::vector<std::string>& args, const std::string& title, u8 kind, const std::string& rel, const std::string& root);
+    bool git_binary_text(u64 doc, bool ok, std::string text);
+    std::string hexdiff_dump();
     void workbench_done();  // (Wake::kWorkbench)
     void workbench_layout();  // (each frame: which live tabs are on show)
     bool workbench_busy() const;
