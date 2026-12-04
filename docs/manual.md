@@ -2992,7 +2992,11 @@ it with `scancel`, after asking. An array's tasks are one row,
 `48211_%a`, counted by state (`2 R 8 PD`). An `#SBATCH` line after the
 script's first command, which sbatch takes no notice of, is said when the
 file is submitted. Slurm 21 and later are read (their JSON changed in 23;
-both forms are).
+both forms are). For a GPU job whose kernel hangs, *Dump a batch job's GPU
+waves* sends its steps SIGQUIT (`scancel --signal=QUIT`, after asking):
+a program run with ROCm's rocr-debug-agent (`HSA_TOOLS_LIB` in the
+script) writes every wave to its log, which then opens as a *GPU dump*,
+its places problems; one without the agent ends.
 
 What it needs:
 
@@ -6681,7 +6685,7 @@ src/appsession.cpp sessions: each project folder's tabs, splits, cursors and sid
 src/remote.*       another machine's files over ssh: the connection, starting blit's agent there, its calls
 src/remotetable.*  a CSV too large to fetch, read as a table by the agent there (kTable), its rows fetched as they are shown
 src/sample.*       one look at a machine: CPUs, memory, swap, load, the busiest processes (built into the agent too: kSample)
-src/slurm.*        a batch scheduler's four calls (submit, list, cancel, show), Slurm's: sbatch, squeue --json, scancel, scontrol
+src/slurm.*        a batch scheduler's calls (submit, list, cancel, signal, show), Slurm's: sbatch, squeue --json, scancel, scontrol
 src/appslurm.cpp   batch jobs submitted from blit, watched while they are in the queue, the Build tab's Jobs section and the status bar's word
 src/appremote.cpp  files from another machine in the editor: read on a thread, the tab there at once
 src/profile.*      profiles: recording with perf or xctrace (here or on another machine), reading what they record

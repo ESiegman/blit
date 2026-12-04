@@ -6,8 +6,11 @@
 // Delete cancels it, and the latest that is still in the queue is a word on
 // the status bar ("48211 R").
 #include <algorithm>
+#include <chrono>
 #include <condition_variable>
 #include <cstdlib>
+#include <mutex>
+#include <thread>
 
 #include "app.hpp"
 #include "applua.hpp"
@@ -317,6 +320,59 @@ void App::job_cancel(size_t i) {
         u->cv.notify_all();
         post_wake(Wake::kJobs);
     });
+}
+
+// "Dump a batch job's GPU waves", for a job whose kernel hangs: its steps
+// sent SIGQUIT (scancel --signal=QUIT, not its batch script), on which
+// rocr-debug-agent, where the job loaded it (HSA_TOOLS_LIB), writes every
+// wave to its stderr, the job's log; that opened as a GPU dump a moment
+// later. Asked first: without the agent, SIGQUIT ends the program.
+void App::job_dump_waves() {
+    if (!jobs_) return notify("No batch job was submitted from here");
+    struct Live {
+        std::string id, dir, out, name;
+    };
+    std::vector<Live> live;
+    {
+        std::lock_guard lock(jobs_->mu);
+        for (auto it = jobs_->jobs.rbegin(); it != jobs_->jobs.rend(); ++it)
+            if (it->live && it->state == "RUNNING") live.push_back({it->id, it->dir, on_machine(it->dir, it->out), it->name});
+    }
+    if (live.empty()) return notify("No batch job is running");
+    auto go = [this, live](int k) {
+        if (k < 0 || static_cast<size_t>(k) >= live.size()) return;
+        const Live j = live[static_cast<size_t>(k)];
+        if (!confirm("Send job " + j.id + "'s steps SIGQUIT?\nWith ROCm's rocr-debug-agent loaded (HSA_TOOLS_LIB) it writes its GPU's waves to the job's log; without it, the program ends.", "Send it")) return;
+        JobsUi* u = jobs_.get();
+        {
+            std::lock_guard lock(u->mu);
+            ++u->asking;
+        }
+        u->asks.emplace_back([this, u, j](std::stop_token stop) {
+            std::string why;
+            const bool ok = u->sched->signal(j.dir, j.id, "QUIT", &why);
+            {
+                std::lock_guard lock(u->mu);
+                --u->asking;
+                if (!ok) u->said.emplace_back("Job " + j.id + " was not sent SIGQUIT: " + why, kError);
+            }
+            if (ok && !j.out.empty()) {
+                // (The agent's writing, and the file system's catching up on a cluster: a moment.)
+                for (int i = 0; i < 20 && !stop.stop_requested(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                std::lock_guard lock(later_mu_);
+                later_.push_back([this, path = j.out] { gpu_dump_open(path); });
+            } else if (ok) {
+                std::lock_guard lock(u->mu);
+                u->said.emplace_back("Job " + j.id + " was sent SIGQUIT; Slurm has not said where its log is", kWarn);
+            }
+            post_wake(Wake::kJobs);
+            post_wake(Wake::kRemote);
+        });
+    };
+    if (live.size() == 1) return go(0);
+    std::vector<std::string> items;
+    for (const Live& l : live) items.push_back(l.id + "  " + l.name);
+    find_choose_item("Dump the GPU's waves of", std::move(items), go);
 }
 
 }  // namespace blit

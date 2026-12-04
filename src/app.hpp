@@ -1463,6 +1463,7 @@ private:
     void gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at);
     void gpu_dump_after(const std::string& dir, const std::string& file, bool quiet = true);
     void gpu_dump_waves();
+    void job_dump_waves();
     void hipify_output(u64 term);
     void gpu_kernel_log(u64 term, const std::string& dir, i64 started_at);
     std::shared_ptr<struct AsmWork> asm_work_;
