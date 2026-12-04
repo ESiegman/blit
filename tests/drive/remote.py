@@ -355,7 +355,7 @@ def test_hosts_ports_the_log_and_programs_there(t):
         got = run(there, "remotewait;frame;lua:print(blit.workdir());remotelog", port, env={"BLIT_FAKE_ARGS": args})
         said = [l for l in got.split(" ;; ") if "fake-ssh.sh" not in l]
         check(t, "a host:port: ssh -p, and the log", re.sub(r"Darwin \w+|Linux \w+", "SYSTEM", re.sub(r"answered in \d+ ms", "answered in N ms", " ;; ".join(said))),
-              "blit: ssh://box:2222~/work ;; box:2222 ;;   connecting to box:2222 ;;   up: blit-agent 9 (SYSTEM), level 9, lasting; hello answered in N ms")
+              "blit: ssh://box:2222~/work ;; box:2222 ;;   connecting to box:2222 ;;   up: blit-agent %s (SYSTEM), level %s, lasting; hello answered in N ms" % (agent_level(t), agent_level(t)))  # (the level protocol.hpp has)
         with open(args) as f:
             check(t, "(ssh given the port, and the host without it)", re.sub(r".* (-p \S+ -- \S+)$", r"\1", f.read().strip().splitlines()[-1]), "-p 2222 -- box")
         script = ("lua:local r = blit.system({'sh', '-c', 'pwd && echo $0 >&2 && exit 3'}, {host = 'box', cwd = '%s'}) print(r.code, r.stdout, r.stderr);"

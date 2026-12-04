@@ -505,7 +505,8 @@ namespace {
 WaveLoad::Fetch remote_dump(const std::string& path, u64 most, u64 fetch_most, std::stop_token clicked, std::shared_ptr<std::string> said) {
     return [path, most, fetch_most, clicked, said](std::stop_token stop, std::string* bytes, std::string* why) {
         std::stop_source either;  // (the load's end, or a click on the bottom row)
-        const std::stop_callback a(stop, [&] { either.request_stop(); }), b(clicked, [&] { either.request_stop(); });
+        const auto end = [&] { either.request_stop(); };  // (one type for both: deduced apart, two lambdas differ)
+        const std::stop_callback a(stop, end), b(clicked, end);
         const std::string too_big = "waves larger than " + std::to_string(fetch_most >> 20) + " MB on another machine are not shown (wave.remote_fetch_mb)";
         const int there = fs_remote_wave(path, most, fetch_most, bytes, why, either.get_token());
         if (there == 0) return true;
