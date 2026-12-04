@@ -439,6 +439,7 @@ struct DebugSession {
     bool rocm = false;   // and ROCm's rocgdb: the GPU's waves are threads, named by `info threads`
     std::string python;  // a .py program's: the Python debugpy runs in (as words for a shell; there, the shell that chooses it)
     bool going = false;  // the program has started (the "process" event): what gdb says before is its own
+    i64 process_id = 0;  // and its process, where the debugger says (debugpy's: what the native debugger attaches to)
     i64 thread = 0;      // the thread whose stack is shown (and which the steps step)
     i64 stopped_thread = 0;
     struct Thread {
@@ -596,6 +597,9 @@ struct Debugger::State : DebugSession {
     // quitting, gives them a moment first, as one left half let go of
     // stays stopped.
     std::vector<std::shared_ptr<const std::atomic<bool>>> letting_go;
+    // debugpy's child processes (its "debugpyAttach" event's arguments), each
+    // a session of its own once the sessions have been heard from.
+    std::vector<std::string> children;
     ~State() {
         for (const u64 until = now_ns() + 3'000'000'000ull; now_ns() < until; SDL_Delay(5)) {
             std::erase_if(letting_go, [](const std::shared_ptr<const std::atomic<bool>>& g) { return g->load(); });
@@ -1551,6 +1555,138 @@ void Debugger::debug_pyspy(i64 pid) {
     debug_thread(0);
 }
 
+// ---------------------------------------------------------------- Python's own
+
+// A Python program started with `debugpy --listen host:port` (here, or on
+// the folder's machine): debugpy's adapter connects to it. Its paths are
+// taken to be the folder's, unless the run configuration's debug arguments
+// map them ("pathMappings": its "localRoot" here, "remoteRoot" there).
+void Debugger::debug_py_listen_pick() {
+    host_.ask(Host::kText, "Attach to debugpy listening at host:port (nothing: localhost:5678)", "", [this](const std::string& typed) {
+        std::string t = trimmed(typed);
+        if (t.empty()) t = "localhost:5678";
+        const size_t colon = t.rfind(':');
+        const std::string host = colon == std::string::npos ? std::string("localhost") : t.substr(0, colon);
+        const i64 port = std::atoll(colon == std::string::npos ? t.c_str() : t.c_str() + colon + 1);
+        if (port <= 0 || port > 65535) return host_.notify("Not a port: " + typed, 1);
+        debug_py_listen(host.empty() ? std::string("localhost") : host, port);
+    });
+}
+
+// debugpy listening (`--listen`, and its adapter's port a child process's
+// session is had on) is its own adapter: what blit says to it goes over TCP,
+// through Python on that machine, its standard input and output carried.
+static std::string tcp_relay(const std::string& host, i64 port) {
+    static constexpr std::string_view kRelay =
+        "import os, socket, sys, threading\n"
+        "s = socket.create_connection((sys.argv[1], int(sys.argv[2])))\n"
+        "def up():\n"
+        "    while True:\n"
+        "        b = os.read(0, 65536)\n"
+        "        if not b:\n"
+        "            s.shutdown(socket.SHUT_WR)\n"
+        "            return\n"
+        "        s.sendall(b)\n"
+        "threading.Thread(target=up, daemon=True).start()\n"
+        "while True:\n"
+        "    b = s.recv(65536)\n"
+        "    if not b:\n"
+        "        break\n"
+        "    os.write(1, b)\n";
+    return "exec python3 -c " + sh_word(std::string(kRelay)) + " " + sh_word(host) + " " + std::to_string(port);
+}
+
+// The run configuration's debug arguments, where it debugs Python, laid over an attach's.
+static std::string py_over(const BuildTask* c) {
+    if (!c || c->debug.arguments.empty()) return {};
+    if (c->debug.adapter == "debugpy" || (c->debug.adapter.empty() && c->program.ends_with(".py"))) return c->debug.arguments;
+    return {};
+}
+
+void Debugger::debug_py_listen(const std::string& host, i64 port) {
+    State& u = *s_;
+    const std::string dir = !host_.folder().empty() ? host_.folder() : host_.default_workdir();
+    if (u.state != State::kIdle) debug_park();  // (beside the session under way)
+    if (!debug_open({}, dir, false, tcp_relay(host, port))) return;
+    u.python = "python3";  // (debugpy's, as Python's sessions are)
+    u.again = [this, host, port] { debug_py_listen(host, port); };
+    u.name = "debugpy at " + host + ":" + std::to_string(port);
+    u.over = py_over(host_.run_config());
+    debug_begin("attach", "{\"connect\":{\"host\":" + quoted(host) + ",\"port\":" + std::to_string(port) + "},\"type\":\"python\",\"request\":\"attach\",\"justMyCode\":true}");
+}
+
+// A Python process running (on the folder's machine) attached to by
+// debugpy, which puts itself into it (through gdb or lldb, as the machine
+// allows a process to be read).
+void Debugger::debug_py_attach_pick() {
+    std::string out;
+    if (!fs_run(host_.default_workdir(), "ps -x -o pid= -o args=", &out, 5000)) return host_.notify("Cannot list the processes");
+    std::vector<std::pair<std::string, i64>> procs;
+    const i64 self = static_cast<i64>(::getpid());
+    for (size_t at = 0; at < out.size();) {
+        size_t end = out.find('\n', at);
+        if (end == std::string::npos) end = out.size();
+        const std::string line = out.substr(at, end - at);
+        at = end + 1;
+        const size_t a = line.find_first_not_of(' '), sp = a == std::string::npos ? a : line.find(' ', a);
+        if (sp == std::string::npos) continue;
+        const i64 pid = std::atoll(line.c_str() + a);
+        const std::string args = line.substr(line.find_first_not_of(' ', sp));
+        if (pid <= 0 || pid == self || args.find("python") == std::string::npos || args.find("debugpy") != std::string::npos) continue;
+        procs.emplace_back(std::to_string(pid) + "  " + args, pid);
+    }
+    if (procs.empty()) return host_.notify("No Python process is running here", 1);
+    std::vector<std::string> items;
+    for (const auto& [text, pid] : procs) items.push_back(text);
+    host_.choose_item("Attach debugpy to", std::move(items), [this, procs](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < procs.size()) debug_py_attach(procs[static_cast<size_t>(i)].second);
+    });
+}
+
+void Debugger::debug_py_attach(i64 pid) {
+    State& u = *s_;
+    const std::string dir = !host_.folder().empty() ? host_.folder() : host_.default_workdir();
+    if (!host_.py_debug_ready(dir, [this, pid] { debug_py_attach(pid); })) return;
+    if (u.state != State::kIdle) debug_park();
+    if (!debug_open({}, dir, true)) return;
+    u.again = [this, pid] { debug_py_attach(pid); };
+    u.name = "Python process " + std::to_string(pid);
+    u.over = py_over(host_.run_config());
+    debug_begin("attach", "{\"processId\":" + std::to_string(pid) + ",\"type\":\"python\",\"request\":\"attach\",\"justMyCode\":true}");
+    u.pid = pid;
+}
+
+// A child process of a program under debugpy (its "debugpyAttach"): a
+// session of its own, beside the parent's, attached as debugpy says.
+void Debugger::debug_py_child(const std::string& args) {
+    State& u = *s_;
+    json::Doc doc;
+    if (!doc.parse(args)) return;
+    const json::Value a = doc.root();
+    const i64 pid = a["subProcessId"].integer();
+    const std::string dir = !u.cwd.empty() ? u.cwd : !host_.folder().empty() ? host_.folder() : host_.default_workdir();
+    const std::string parent = u.name;
+    const json::Value c = a["connect"];
+    const std::string host = c["host"].str().empty() ? std::string("127.0.0.1") : std::string(c["host"].str());
+    const i64 port = c["port"].integer();
+    if (port <= 0) return;
+    debug_park();
+    if (!debug_open({}, dir, false, tcp_relay(host, port))) return;
+    u.python = "python3";
+    u.name = !a["name"].str().empty() ? std::string(a["name"].str()) : parent + " (child " + std::to_string(pid) + ")";
+    debug_begin("attach", args);
+    u.pid = pid;
+}
+
+// The native debugger (lldb-dap's, gdb's) attached to the process the
+// Python session in front runs, beside it: its C and C++ code's stack.
+void Debugger::debug_native_too() {
+    State& u = *s_;
+    const i64 pid = u.process_id > 0 ? u.process_id : u.pid;
+    if (u.python.empty() || pid <= 0) return host_.notify("No Python program is being debugged", 1);
+    debug_attach(pid);
+}
+
 void Debugger::debug_start() {
     State& u = *s_;
     if (u.state == State::kStopped) return debug_command("continue");
@@ -1581,15 +1717,16 @@ void Debugger::debug_launch() {
     State& u = *s_;
     if (u.state != State::kIdle || u.program.empty()) return;  // (started meanwhile, another way)
     const BuildTask::Debug& how = u.conf;
-    const std::string dir = !u.cwd.empty() ? u.cwd : parent_of(u.program);
-    const bool python = how.adapter == "debugpy" || (how.adapter.empty() && u.program.ends_with(".py"));
-    if (python && !host_.py_debug_ready(parent_of(u.program), [this] { debug_launch(); })) return;  // (the project's Python, and debugpy for it, first: then here, built already)
+    const bool as_module = u.program.starts_with("-m ");  // (python -m's: from the folder)
+    const std::string dir = !u.cwd.empty() ? u.cwd : as_module ? (!host_.folder().empty() ? host_.folder() : host_.default_workdir()) : parent_of(u.program);
+    const bool python = how.adapter == "debugpy" || (how.adapter.empty() && (u.program.ends_with(".py") || as_module));
+    if (python && !host_.py_debug_ready(as_module ? dir : parent_of(u.program), [this] { debug_launch(); })) return;  // (the project's Python, and debugpy for it, first: then here, built already)
     const bool attach = how.request == "attach";
     // (Its input and output in a terminal tab: as the run configuration says,
     // else where the program reads what is typed to it.)
     const bool terminal = !attach && (how.console == "terminal" || (how.console.empty() && reads_input(u.program)));
-    if (!debug_open(u.program, dir, python, python ? std::string() : how.adapter)) return;
-    u.name = base_name(u.program);
+    if (!debug_open(as_module ? std::string() : u.program, dir, python, python ? std::string() : how.adapter)) return;
+    u.name = as_module ? trimmed(u.program.substr(3)) : base_name(u.program);
     u.again = [this] { debug_launch(); };  // (built again first by debug_restart)
     u.by_f5 = true;
     u.configured = !attach;
@@ -1632,7 +1769,13 @@ void Debugger::debug_launch() {
         end_word();
     }
     args += "]";
-    const std::string launch = "{\"program\":" + quoted(u.there(u.program)) + ",\"args\":" + args + ",\"cwd\":" + quoted(u.there(dir)) +
+    // (A Python module, "-m pkg.mod" as the program, or a "module" of the
+    // configuration's arguments: run as python -m runs it, from the folder.)
+    const bool module = python && (u.program.starts_with("-m ") || how.arguments.find("\"module\"") != std::string::npos);
+    const std::string what = !module ? "\"program\":" + quoted(u.there(u.program))
+                             : u.program.starts_with("-m ") ? "\"module\":" + quoted(trimmed(u.program.substr(3)))
+                                                            : std::string("\"module\":\"\"");
+    const std::string launch = "{" + what + ",\"args\":" + args + ",\"cwd\":" + quoted(u.there(dir)) +
                                (python ? std::string(",\"type\":\"python\",\"request\":\"launch\",\"console\":") + (terminal ? "\"integratedTerminal\"" : "\"internalConsole\"") + ",\"justMyCode\":true" : "") +
                                "}";
     debug_begin("launch", launch);
@@ -2762,6 +2905,7 @@ void Debugger::debug_sync() {
         ++i;
     }
     if (u.con_changed) debug_console_fill(false);
+    for (std::string& args : std::exchange(u.children, {})) debug_py_child(args);
     ++gen_;
     host_.redraw();
 }
@@ -2853,6 +2997,11 @@ void Debugger::debug_sync_session(bool* stopped) {
             debug_break_event(b);
         } else if (m.name == "process") {
             u.going = true;
+            u.process_id = b["systemProcessId"].integer();
+        } else if (m.name == "debugpyAttach") {  // (a child process of the program's, under debugpy too: a session of its own)
+            std::string args;
+            if (m.doc) json::dump(args, m.doc->root()["body"]);
+            if (!args.empty()) static_cast<State&>(u).children.push_back(std::move(args));
         } else if (m.name == "capabilities") {  // (what it can do, said again: lldb-dap says it can restart once it has launched)
             if (const json::Value r = b["capabilities"]["supportsRestartRequest"]; r.exists()) u.can_restart = r.boolean();
         } else if (m.name == "output") {
@@ -4414,7 +4563,7 @@ bool Debugger::debug_console_text(const char* text) {
 
 void Debugger::debug_set(const std::string& what, const std::string& value) {
     State& u = *s_;
-    if (what == "program") u.program = full_path(value);
+    if (what == "program") u.program = value.starts_with("-m ") ? value : full_path(value);  // (-m pkg.mod: a Python module)
     else if (what == "args") u.args = value;
     else if (what == "cwd") u.cwd = full_path(value);
     else if (what == "adapter") u.conf.adapter = value;  // (and a run configuration's debug: adapter, request, console, arguments, after, a command each time)

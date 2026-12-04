@@ -391,3 +391,76 @@ def test_what_this_process_is_doing(t):
     finally:
         target.kill()
         target.wait()
+
+
+def free_port():
+    import socket
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def listening(port, seconds=20):
+    """Something listens on the port (as /proc/net/tcp says: a connection
+    made to see would be debugpy's one client)."""
+    import time
+    if not os.path.exists("/proc/net/tcp"):  # (a Mac: given its moment)
+        time.sleep(3)
+        return True
+    until = time.time() + seconds
+    while time.time() < until:
+        for name in ("/proc/net/tcp", "/proc/net/tcp6"):
+            try:
+                with open(name) as f:
+                    for line in f.readlines()[1:]:
+                        parts = line.split()
+                        if int(parts[1].rsplit(":", 1)[1], 16) == port and parts[3] == "0A":
+                            return True
+            except OSError:
+                pass
+        time.sleep(0.1)
+    return False
+
+
+def has_debugpy():
+    return subprocess.run(["python3", "-c", "import debugpy"], capture_output=True).returncode == 0
+
+
+def test_debugpy_listening(t):
+    # "Attach to debugpy listening…": a program started with `python -m
+    # debugpy --listen host:port`, connected to; a breakpoint in it stopped
+    # at; Shift+F5 lets it go on. (Where python3 has debugpy.)
+    setup(t)
+    if not has_debugpy():
+        t.skip("no debugpy for python3")
+    t.write("d/loop.py", "import time\nn = 0\nwhile True:\n    n += 1\n    time.sleep(0.05)\n")
+    port = free_port()
+    prog = subprocess.Popen(["python3", "-m", "debugpy", "--listen", "127.0.0.1:%d" % port, t.path("d/loop.py")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        t.check("debugpy listening", listening(port), True)
+        got = run(t, "workdir:%s;break:4;command:Attach to debugpy listening…;text:127.0.0.1:%d;key:Return;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle;debugdump" % (t.path("d"), port), t.path("d/loop.py"))
+        got = re.sub(r"n=\d+", "n=N", got)
+        t.check("connected, stopped at the breakpoint, let go", got, "stopped (breakpoint); stack: <module>@4; vars: special variables= n=N time=<module 'time' (built-in)> ;; idle")
+        t.check("and it goes on", prog.poll(), None)
+    finally:
+        prog.kill()
+        prog.wait()
+
+
+def test_debugpy_children_and_modules(t):
+    # A program run as a module ("-m pkg.main" as the program) under debugpy;
+    # the child process it starts is a session of its own, stopped at a
+    # breakpoint in the child's code, beside the parent's.
+    setup(t)
+    if not has_debugpy():
+        t.skip("no debugpy for python3")
+    t.write("m/pkg/__init__.py", "")
+    t.write("m/pkg/main.py", "import subprocess\nimport sys\n\nsubprocess.run([sys.executable, '-c', 'import pkg.child'])\nprint('parent done')\n")
+    t.write("m/pkg/child.py", "x = 41\nx += 1\nprint('child', x)\n")
+    M = t.path("m")
+    got = run(t, "workdir:%s;break:2;debug:program=-m pkg.main;key:F5;debugwait:stopped;debugdump;key:F5;debugwait:idle;debugdump" % M, t.path("m/pkg/child.py"))
+    got = re.sub(r"Subprocess \d+", "Subprocess PID", got)
+    t.check("the child's own session, stopped in its code", got.split(" ;; ")[0],
+            "sessions: *Subprocess PID stopped, pkg.main running; stopped (breakpoint); stack: <module>@2 <module>; vars: special variables= x=41")

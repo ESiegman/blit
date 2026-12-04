@@ -194,6 +194,15 @@ public:
     void debug_core_pick();
     void debug_pyspy_pick();  // "Show what this process is doing": a Python process's stacks, as py-spy dumps them
     void debug_pyspy(i64 pid);
+    // Python's: debugpy listening (`--listen host:port`) connected to; a
+    // process attached to; a child process's own session; the native
+    // debugger attached to the Python session's process too.
+    void debug_py_listen_pick();
+    void debug_py_listen(const std::string& host, i64 port);
+    void debug_py_attach_pick();
+    void debug_py_attach(i64 pid);
+    void debug_py_child(const std::string& args);
+    void debug_native_too();
     void debug_core(const std::string& program, const std::string& core);
     void debug_send_functions();
     void debug_break_function();

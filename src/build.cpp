@@ -539,11 +539,12 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
         }
         auto expand = [&](std::string_view v) { return project_env_expand(v, penv.all.empty() ? penv.vars : penv.all, !remote); };
         std::string program = expand(c["program"].str());
+        if (program.empty() && !c["module"].str().empty()) program = "-m " + expand(c["module"].str());  // (a Python module: python -m's, from the folder)
         if (t.name.empty() || program.empty()) {
-            *problem = std::string(kRunConfigs) + ": a configuration needs a \"name\" and a \"program\"";
+            *problem = std::string(kRunConfigs) + ": a configuration needs a \"name\" and a \"program\" (or a Python \"module\")";
             continue;
         }
-        t.program = program.starts_with("ssh://") || program.starts_with("docker://") ? program
+        t.program = program.starts_with("ssh://") || program.starts_with("docker://") || program.starts_with("-m ") ? program
                     : program[0] != '/'                                                ? root + "/" + program
                     : remote                                                           ? prefix + program  // (a whole path in a project there is a path there)
                                                                                        : program;
@@ -623,7 +624,8 @@ void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string
         cmd += " ";
     }
     std::string h, program_there;
-    const std::string program = sh_quote(split_remote(t.program, &h, &program_there) ? program_there : t.program);
+    const std::string program = t.program.starts_with("-m ") ? "python3 -m " + sh_quote(t.program.substr(3))  // (a Python module's)
+                                                              : sh_quote(split_remote(t.program, &h, &program_there) ? program_there : t.program);
     t.cmd = cmd + program + (t.args.empty() ? "" : " " + t.args);
 }
 
