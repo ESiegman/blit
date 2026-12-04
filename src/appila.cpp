@@ -204,7 +204,7 @@ void App::ila_program() {
     if (u.bit.empty()) return notify("No bitstream (.bit) in the project", 1);
     u.busy = IlaUi::kProgramming;
     ila_fill(-1);
-    tcl_send("set ::blit_v [current_hw_device]; set_property PROGRAM.FILE " + tcl_quote(there_of(u.bit)) + " $::blit_v; program_hw_devices $::blit_v; refresh_hw_device -quiet $::blit_v",
+    tcl_send("set ::blit_v [current_hw_device]; if {$::blit_v eq \"\"} {error {no FPGA: R connects to the board}}; set_property PROGRAM.FILE " + tcl_quote(there_of(u.bit)) + " $::blit_v; program_hw_devices $::blit_v; refresh_hw_device -quiet $::blit_v",
              [this](const TclEvent& e) {
                  if (!ilaui_) return;
                  IlaUi& v = *ilaui_;

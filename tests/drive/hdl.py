@@ -870,7 +870,7 @@ def test_tcl_console(t):
 # set_property written to $ILA_LOG, a capture copying $ILA_CSV.
 FAKE_VIVADO = r"""#!/usr/bin/env tclsh
 array set ::prop {
-    PART,xc7a35t_0 xc7a35tcpg236-1
+    PART,xc7a35t_0 xc7a35t
     PROBES.FILE,xc7a35t_0 {}
     CONTROL.DATA_DEPTH,hw_ila_1 1024
     CONTROL.WINDOW_COUNT,hw_ila_1 1
@@ -886,9 +886,9 @@ foreach {name width} {count 8 wrap 1 phase 2 sum 12 sw_q 4} {
 unset ::prop(TRIGGER_COMPARE_VALUE,sum)
 proc note {s} { set f [open $::env(ILA_LOG) a]; puts $f $s; close $f }
 proc open_hw_manager {} {}
-proc current_hw_server {} { if {![info exists ::server]} { error "no hw_server" }; return localhost:3121 }
+proc current_hw_server {} { if {![info exists ::server]} { return "" }; return localhost:3121 }
 proc connect_hw_server {args} { set ::server 1 }
-proc current_hw_target {} { if {![info exists ::target]} { error "no target" }; return $::target }
+proc current_hw_target {} { if {![info exists ::target]} { return "" }; return $::target }
 proc get_hw_targets {args} { return localhost:3121/xilinx_tcf/Digilent/210183A8F2C1A }
 proc open_hw_target {t} { set ::target $t }
 proc get_hw_devices {args} { return xc7a35t_0 }
@@ -896,7 +896,7 @@ proc current_hw_device {args} { return xc7a35t_0 }
 proc refresh_hw_device {args} {}
 proc program_hw_devices {d} { note "program $::prop(PROGRAM.FILE,$d)" }
 proc get_hw_ilas {args} { return hw_ila_1 }
-proc get_hw_probes {args} { if {![string match -* [lindex $args 0]]} { return [lindex $args 0] }; return {count wrap phase sum sw_q} }
+proc get_hw_probes {args} { if {![string match -* [lindex $args 0]]} { return [lindex $args 0] }; return {count phase sum sw_q wrap} }
 proc get_property {name obj} { if {![info exists ::prop($name,$obj)]} { error "no property $name on $obj" }; return $::prop($name,$obj) }
 proc set_property {name value obj} { set ::prop($name,$obj) $value; note "set_property $name $value $obj" }
 proc run_hw_ila {args} { note "run_hw_ila $args" }
@@ -934,7 +934,7 @@ def test_ila(t):
     env = {"PATH": t.path("bin") + ":" + os.environ["PATH"], "ILA_LOG": log, "ILA_CSV": os.path.join(t.here, "wave", "ila_one.csv")}
     show = "workdir:%s;frame;command:Show the ILA;frame;ilawait;frame;" % P
     got = run(t, show + "iladump", P + "/rtl/ila_top.v", env=env).split(" ;; ")[-1]
-    t.check("its tab: the ILA, the FPGA and the part", got.startswith("ILA: hw_ila_1 | hw_ila_1 · xc7a35t_0 (xc7a35tcpg236-1) · IDLE | Probes ila_top.ltx · bitstream ila_top.bit | "), True)
+    t.check("its tab: the ILA, the FPGA and the part", got.startswith("ILA: hw_ila_1 | hw_ila_1 · xc7a35t_0 (xc7a35t) · IDLE | Probes ila_top.ltx · bitstream ila_top.bit | "), True)
     for what, pat in (
         ("a probe: its bits and any", r"\| count +8 +any \|"),
         ("one bit", r"\| wrap +1 +any \|"),

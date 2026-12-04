@@ -46,7 +46,8 @@ std::string any_value(u32 width, char* radix) {
 std::string ila_state_tcl(std::string_view ltx, bool connect) {
     std::string t;
     if (connect) {
-        t += "if {[catch {current_hw_server}]} {catch {open_hw_manager}; connect_hw_server -allow_non_jtag}; "
+        // (Vivado's current_hw_server says "" rather than an error when none is connected.)
+        t += "if {[catch {current_hw_server} ::blit_h] || $::blit_h eq \"\"} {catch {open_hw_manager}; connect_hw_server -allow_non_jtag}; "
              "if {[catch {current_hw_target} ::blit_t] || $::blit_t eq \"\"} {set ::blit_t [lindex [get_hw_targets -quiet] 0]}; "
              "if {$::blit_t eq \"\"} {error {no hardware target: hw_server sees no cable}}; "
              "catch {open_hw_target $::blit_t}; "
