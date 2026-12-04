@@ -628,7 +628,7 @@ void start(WaveView& v) {
 
 // An ILA capture's cursor at its first trigger, once it is read (unless it was moved by then).
 void to_trigger(WaveView& v) {
-    if (v.to_end && v.started && v.now.done) {
+    if (v.to_end && v.started && (v.now.done || v.now.settled)) {  // (settled: a dump just written is followed, read to its end so far)
         std::shared_lock lock(v.wave->mu, std::try_to_lock);
         if (!lock.owns_lock()) return;
         v.to_end = v.to_trigger = false;
