@@ -4911,6 +4911,38 @@ lists them by when they were made; the one chosen is compared with this
 build, and each node says how much it grew or shrank (new or gone), the
 biggest movers first.
 
+### Board actions
+
+**Board actions…** lists what can be done to the board without a debug
+session, using the tool the board's run configuration flashes with:
+
+| Tool | Actions |
+|---|---|
+| probe-rs | erase the chip; recover a locked chip (`--allow-erase-all`); reset |
+| OpenOCD | erase (`flash erase_sector 0 0 last`); reset; halt; resume |
+| J-Link | erase; reset; halt; resume |
+| pyOCD | erase; reset |
+| esptool (ESP32) | erase the flash; reset; show the eFuses (`espefuse summary`) |
+| STM32CubeProgrammer | erase (`-e all`); reset (`-rst`) |
+
+An STM32 board also gets **Show the option bytes** and **Remove
+read-out protection** (level 1 to 0, which erases the flash), through
+STM32CubeProgrammer's CLI. An nRF board gets **Recover a locked chip**
+(`nrfutil device recover`). Each action runs in the Build tab's
+output. The probe and port are the board's.
+
+The option bytes and eFuses each open as a table of name, value and
+meaning, grouped as the tool groups them. Press `r` to read them again.
+In the option bytes, Enter writes the value you type (`-ob NAME=VALUE`),
+then reads the table again.
+
+**Actions that cannot be undone are refused unless the board opts in.**
+These are read-out protection level 2 (RDP `0xCC`, which turns the debug
+port off for good) and burning an eFuse. Opting in means adding
+`"actions": { "irreversible": true }` to the board in `.blit/run.json`.
+Even then blit asks once, stating the effect in words, with "Don't" as
+the first answer. Without the opt-in, the eFuses table is read only.
+
 ### Stack depth
 
 **Show the stack depth** reads the stack usage files that GCC writes

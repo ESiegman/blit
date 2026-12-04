@@ -1717,6 +1717,10 @@ void App::run_script(const char* script) {
                 std::fprintf(stderr, "livewait: %s\n", debug_live_dump().c_str());
         } else if (verb == "fwdump") {  // the tab in front's lines, joined by | (a firmware image's: appfwimage.cpp)
             std::fprintf(stderr, "%s\n", fwimage_dump().c_str());
+        } else if (verb == "boardtabledump") {  // the Option bytes or eFuses tab's lines, joined by | (appactions.cpp)
+            std::fprintf(stderr, "%s\n", board_table_dump().c_str());
+        } else if (verb == "boardtablewait") {  // the board's table read (or written and read), 30 s at most
+            if (!settle_until([&] { return !board_table_busy(); }, 30'000)) std::fprintf(stderr, "boardtablewait: still reading\n");
         } else if (verb == "stackdump") {  // the Stack depth tab's lines, joined by | (appstack.cpp)
             std::fprintf(stderr, "%s\n", stack_dump().c_str());
         } else if (verb == "stackwait") {  // the stack usage files read (30 s at most)

@@ -61,6 +61,7 @@ enum class Wake : Sint32 {
     kImage = 133,       // a firmware image has been read, two compared, or the flash read back (appfwimage.cpp)
     kPower = 134,       // the PPK2's helper has written more, said something, or ended (appppk2.cpp)
     kKconfig = 135,     // idf.py confserver has replied, or ended (appkconfig.cpp)
+    kBoardAction = 138, // a board's option bytes or eFuses read, or one written (appactions.cpp)
     kStack = 137,       // the stack usage files have been read (appstack.cpp)
     kIoc = 136,         // a CubeMX project's package painted, or its pin data fetched (appioc.cpp)
 };

@@ -434,6 +434,7 @@ void App::commands_create() {
     own("Configure the project (Kconfig)", {}, [this] { kconfig_open(); });
     own("Show the CubeMX project's pins and clocks", {}, [this] { ioc_show(); });
     own("Show the stack depth", {}, [this] { stack_show(); });
+    own("Board actions\xE2\x80\xA6", {}, [this] { board_actions(); });
     own("Read test results from a JUnit report\xE2\x80\xA6", {}, [this] { test_junit_pick(); });
     own("Stop plotting the tab's numbers", {}, [this] { stream_plot_stop(); });
     own("Save the plot's numbers as CSV\xE2\x80\xA6", {}, [this] { stream_plot_save(); });

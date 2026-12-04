@@ -67,6 +67,10 @@ struct Board {
     // reset), done before picotool runs.
     std::vector<std::string> tool_dirs;
     bool touch = false;
+    // Its device actions (boardactions.hpp): "actions": { "irreversible":
+    // true } lets those that cannot be undone (read-out protection level 2,
+    // an eFuse burnt) be asked for; without it they are refused.
+    bool irreversible = false;
 };
 
 struct BuildTask {

@@ -52,6 +52,7 @@ struct FileList;
 struct HdlIndex;
 struct SchView;
 struct KcValue;
+struct BoardAction;
 
 bool is_file_list_path(std::string_view path);  // a Verilog file list (.f, verible.filelist)
 
@@ -565,6 +566,18 @@ private:
     std::string fwimage_dump();
     bool debug_board_stopped();
     void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then);
+    // Device actions without a debug session (appactions.cpp).
+    struct ActionUi;
+    std::shared_ptr<ActionUi> actionui_;
+    void board_actions();
+    void board_action(const BuildTask& config, const BoardAction& a);
+    void board_table(const BuildTask& config, const std::string& kind);
+    void board_table_read(const std::string& write);
+    void board_table_done();
+    void board_table_fill(i64 at);
+    bool board_table_key(const SDL_KeyboardEvent& k);
+    bool board_table_busy() const;
+    std::string board_table_dump();
     // Static stack depth from GCC's call graphs and stack usage files (appstack.cpp).
     struct StackUi;
     std::shared_ptr<StackUi> stackui_;
