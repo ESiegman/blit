@@ -2358,20 +2358,6 @@ void Debugger::debug_waves_fill() {
     host_.tab_fill(u.waves_doc, std::move(text), std::move(off), std::move(style), at, 0, false);
 }
 
-// rocgdb's command line at the current frame (its thread and lane): what it
-// printed, or why it would not.
-void Debugger::debug_repl(const std::string& expr, std::function<void(bool, const std::string&)> done) {
-    State& u = *s_;
-    if (!u.dap) return done(false, "Not debugging");
-    std::string args = "{\"expression\":" + quoted(expr) + ",\"context\":\"repl\"";
-    if (u.state == State::kStopped && u.frame < u.frames.size()) args += ",\"frameId\":" + std::to_string(u.frames[u.frame].id);
-    ++u.asking;  // (what the tests wait for: debugwait:answers)
-    u.dap->request("evaluate", args + "}", [this, done = std::move(done)](const Dap::Message& m) {
-        if (s_->asking) --s_->asking;
-        done(m.success, m.success ? std::string(m.body()["result"].str()) : why_not(m.message));
-    });
-}
-
 // The current wave's lanes: $exec, $_lane_count and $_lane, asked in turn.
 void Debugger::debug_lanes_ask() {
     State& u = *s_;

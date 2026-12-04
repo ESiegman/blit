@@ -233,7 +233,6 @@ public:
     void debug_waves_fill();
     bool debug_waves_key(const SDL_KeyboardEvent& k);  // Enter on a wave: it is the current thread; / filters
     void debug_lanes_ask();
-    void debug_repl(const std::string& expr, std::function<void(bool, const std::string&)> done);  // (rocgdb's command line, at the current frame)
     void debug_vregs_open();  // "Show the GPU's vector registers"
     void debug_vregs_fill();
     void debug_disp_open();   // "Show the GPU's dispatches"
