@@ -437,6 +437,17 @@ void App::commands_create() {
     own("Show the serial port's bytes as hex, or as text", {}, [this] { serial_hex(); });
     own("Log the serial port to a file\xE2\x80\xA6", {}, [this] { serial_log_pick(); });
     own("Stop logging the serial port", {}, [this] { serial_log_stop(); });
+    own("Plot the numbers in the tab's lines", {}, [this] { stream_plot(); });
+    own("Record the board's current with a PPK2\xE2\x80\xA6", {}, [this] { ppk2_record(); });
+    own("Stop recording the PPK2", {}, [this] { ppk2_stop(); });
+    own("Configure the project (Kconfig)", {}, [this] { kconfig_open(); });
+    own("Show the CubeMX project's pins and clocks", {}, [this] { ioc_show(); });
+    own("Show the stack depth", {}, [this] { stack_show(); });
+    own("Show the RTOS's tasks and queues", {}, [this] { rtos_show(); });
+    own("Board actions\xE2\x80\xA6", {}, [this] { board_actions(); });
+    own("Read test results from a JUnit report\xE2\x80\xA6", {}, [this] { test_junit_pick(); });
+    own("Stop plotting the tab's numbers", {}, [this] { stream_plot_stop(); });
+    own("Save the plot's numbers as CSV\xE2\x80\xA6", {}, [this] { stream_plot_save(); });
     own("Send a file to the serial port\xE2\x80\xA6", {}, [this] { serial_send_pick(); });
     own("Turn the port's DTR on or off", {}, [this] { serial_line(true); });
     own("Turn the port's RTS on or off", {}, [this] { serial_line(false); });
@@ -448,6 +459,7 @@ void App::commands_create() {
     own("Stop reaching a port on another machine\xE2\x80\xA6", {}, [this] { forward_stop_pick(); });
     // A board's RTT channels and semihosting output, as tabs of the same kind (apprtt.cpp).
     own("Open the board's RTT", {}, [this] { rtt_open(); });
+    own("Show the SWO trace's exceptions and PC samples", {}, [this] { swo_show(); });
     own("Stop the board's RTT server", {}, [this] { rtt_stop(); });
     own("Run the cell (# %%)", {}, [this] { if (!nb_run_cell()) notify("The file has no # %% cells"); });
     own("Show the value at the cursor", {}, [this] { nb_value_at_cursor(); });
@@ -528,10 +540,19 @@ void App::commands_create() {
     own("Stop when a HIP call fails (on or off)", {}, [this] { debug_toggle_hip_errors(); });
     own("Show the fault report", {}, [this] { debug_fault_open(); });
     own("Show the peripherals", {}, [this] { debug_periph_open(); });
+    own("Watch live\xE2\x80\xA6", {}, [this] { debug_live_add(); });
+    own("Show the live watch", {}, [this] { debug_live_open(); });
     own("Show memory at\xE2\x80\xA6", {}, [this] { debug_memory_pick(); });
     own("Next page of memory", {}, [this] { debug_memory_page(1); });
     own("Previous page of memory", {}, [this] { debug_memory_page(-1); });
     own("Write to memory at the cursor\xE2\x80\xA6", {}, [this] { debug_memory_write(); });
+    own("Show memory as bytes or words\xE2\x80\xA6", {}, [this] { debug_memory_units(); });
+    own("Save the memory shown\xE2\x80\xA6", {}, [this] { debug_memory_save(); });
+    own("Show the disassembly at\xE2\x80\xA6", {}, [this] { debug_disasm_at(); });
+    own("Show where the bytes are", {}, [this] { size_open(); });
+    own("Compare with another image\xE2\x80\xA6", {}, [this] { fwimage_compare_ask(); });
+    own("Read the flash back and compare", {}, [this] { fwimage_readback(); });
+    own("Compare the sizes with an earlier build\xE2\x80\xA6", {}, [this] { size_compare_pick(); });
     own("Run the tests", {}, [this] { test_run({}); });
     own("Run the failed tests again", {}, [this] { test_run_failed(); });
     own("Run the tests with coverage", {}, [this] { test_run({}, true); });

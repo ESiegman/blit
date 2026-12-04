@@ -1,0 +1,334 @@
+// "Board actions…" (milestone 18): what the board can have done to it
+// without a debug session, with the tool its configuration flashes with
+// (boardactions.hpp): erase, recover a locked chip, reset, halt, resume;
+// an STM32's option bytes as a table (STM32CubeProgrammer's CLI), each
+// written with Enter; an ESP32's eFuses as a table (espefuse), read only
+// unless the board opts in to what cannot be undone. Read-out protection
+// level 2 and eFuse burns are refused unless the board's configuration
+// says "actions": {"irreversible": true}, and then asked once, their
+// effect in words.
+#include <mutex>
+#include <thread>
+
+#include "app.hpp"
+#include "boardactions.hpp"
+#include "build.hpp"
+#include "flash.hpp"
+#include "fsio.hpp"
+#include "remote.hpp"
+#include "wake.hpp"
+
+namespace blit {
+
+struct App::ActionUi {
+    // The table on show: its board, what reads it, its rows.
+    BuildTask config;
+    std::string kind;  // "option-bytes" or "efuses"
+    std::string read_cmd;
+    std::vector<BoardValue> rows;
+    std::vector<int> lines;  // (each line's row; -1 none)
+    std::string why;         // (the last read's failure)
+    u64 doc = 0;
+    // A read or a write on a worker.
+    std::mutex mu;
+    bool done = false, busy = false;
+    std::string out;
+    bool ok = false;
+    std::string after;  // (a write's: what it was, said once it is read again)
+    std::jthread th;
+};
+
+namespace {
+
+std::string chip_lower(const std::string& chip) {
+    std::string out;
+    for (const char c : chip)
+        if (c != '-' && c != '_' && c != ' ') out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+
+// The shell's start: the board's own tool folders on the PATH, and pick(),
+// the first of some programs there is.
+std::string prelude(const Board& b) {
+    std::string s = "pick() { for p; do command -v \"$p\" >/dev/null 2>&1 && { printf '%s' \"$p\"; return 0; }; done; return 1; }; ";
+    if (!b.tool_dirs.empty()) {
+        std::string dirs;
+        for (const std::string& d : b.tool_dirs) dirs += sh_word(d) + ":";
+        s += "PATH=" + dirs + "\"$PATH\"; ";
+    }
+    return s;
+}
+
+std::string run_of(const std::string& programs, const std::string& first) {
+    return "S=$(pick " + programs + ") || { echo \"" + first + " is not installed\" >&2; exit 127; }; \"$S\"";
+}
+
+std::string cubeprog_connect(const Board& b) { return " -c port=SWD" + (b.probe.empty() ? std::string() : " sn=" + sh_word(b.probe)); }
+
+std::vector<BoardAction> actions_for(const Board& b) {
+    std::vector<BoardAction> out;
+    const std::string chip = chip_lower(b.chip);
+    const std::string tool = flash_tool_for(b);
+    const std::string pre = prelude(b);
+    auto add = [&](std::string id, std::string title, std::string tool_name, std::string cmd) {
+        BoardAction a;
+        a.id = std::move(id), a.title = std::move(title), a.tool = std::move(tool_name);
+        a.command = cmd.empty() ? std::string() : pre + cmd;
+        out.push_back(std::move(a));
+    };
+    if (tool == "esptool" || chip.starts_with("esp32")) {
+        const std::string c = " --chip " + sh_word(chip.empty() ? std::string("auto") : chip) + (b.port.empty() ? std::string() : " -p " + sh_word(b.port));
+        add("erase", "Erase the flash (esptool erase-flash)", "esptool", run_of("esptool esptool.py", "esptool") + c + " erase-flash");
+        add("reset", "Reset the board (esptool, hard reset)", "esptool", run_of("esptool esptool.py", "esptool") + c + " --after hard-reset chip-id");
+        add("efuses", "Show the eFuses (espefuse summary)", "espefuse", run_of("espefuse espefuse.py", "espefuse") + c + " summary");
+        BoardAction burn;
+        burn.id = "burn-efuse", burn.title = "Burn an eFuse\xE2\x80\xA6 (cannot be undone)", burn.tool = "espefuse", burn.irreversible = true;
+        burn.effect = "An eFuse burnt stays burnt: its bits can be set, never cleared, for the life of the chip";
+        out.push_back(std::move(burn));
+    }
+    if (chip.starts_with("stm32")) {
+        const std::string c = cubeprog_connect(b);
+        const std::string cli = run_of("STM32_Programmer_CLI", "STM32_Programmer_CLI (STM32CubeProgrammer's)");
+        add("option-bytes", "Show the option bytes (STM32CubeProgrammer)", "STM32_Programmer_CLI", cli + c + " -ob displ");
+        if (tool == "stm32cubeprogrammer") {
+            add("erase", "Erase the chip (STM32CubeProgrammer -e all)", "STM32_Programmer_CLI", cli + c + " -e all");
+            add("reset", "Reset the board (STM32CubeProgrammer -rst)", "STM32_Programmer_CLI", cli + c + " -rst");
+        }
+        add("recover", "Remove read-out protection, level 1 to 0 (the flash is erased)", "STM32_Programmer_CLI", cli + c + " -ob RDP=0xAA");
+        BoardAction rdp2;
+        rdp2.id = "rdp2", rdp2.title = "Set read-out protection to level 2 (cannot be undone)", rdp2.tool = "STM32_Programmer_CLI", rdp2.irreversible = true;
+        rdp2.effect = option_byte_effect(b.chip, "RDP", "0xCC");
+        rdp2.command = pre + cli + c + " -ob RDP=0xCC";
+        out.push_back(std::move(rdp2));
+    }
+    if (tool == "probe-rs") {
+        std::string p = " --chip " + sh_word(b.chip);
+        if (b.probe_usb.size() == 9) p += " --probe " + sh_word(b.probe.empty() ? b.probe_usb : b.probe_usb + ":" + b.probe);
+        add("erase", "Erase the chip (probe-rs erase)", "probe-rs", run_of("probe-rs", "probe-rs") + " erase" + p);
+        add("recover", "Recover a locked chip (probe-rs erase --allow-erase-all)", "probe-rs", run_of("probe-rs", "probe-rs") + " erase" + p + " --allow-erase-all");
+        add("reset", "Reset the board (probe-rs reset)", "probe-rs", run_of("probe-rs", "probe-rs") + " reset" + p);
+    } else if (tool == "openocd") {
+        const std::string iface = openocd_interface(b), target = openocd_target(b);
+        if (!iface.empty() && !target.empty()) {
+            const std::string base = run_of("openocd", "openocd") + " -f " + sh_word(iface) + (b.probe.empty() && b.probe_location.empty() ? std::string() : " -c " + sh_word(openocd_adapter(b))) + " -f " + sh_word(target) + " -c init";
+            add("erase", "Erase the chip (OpenOCD, flash erase_sector)", "openocd", base + " -c 'reset halt' -c 'flash erase_sector 0 0 last' -c exit");
+            add("reset", "Reset the board (OpenOCD)", "openocd", base + " -c 'reset run' -c exit");
+            add("halt", "Halt the core (OpenOCD)", "openocd", base + " -c halt -c exit");
+            add("resume", "Resume the core (OpenOCD)", "openocd", base + " -c resume -c exit");
+        }
+    } else if (tool == "pyocd") {
+        const std::string p = " -W -t " + sh_word(b.flash_device.empty() ? chip : b.flash_device) + (b.probe.empty() ? std::string() : " -u " + sh_word(b.probe));
+        add("erase", "Erase the chip (pyOCD)", "pyocd", run_of("pyocd", "pyocd") + " erase --chip" + p);
+        add("reset", "Reset the board (pyOCD)", "pyocd", run_of("pyocd", "pyocd") + " reset" + p);
+    } else if (tool == "jlink") {
+        const std::string device = b.flash_device.empty() ? b.chip : b.flash_device;
+        auto jl = [&](const char* lines) {
+            return std::string("f=$(mktemp) && printf '") + lines + "exit\\n' >\"$f\" && " + run_of("JLinkExe", "JLinkExe (SEGGER's J-Link Commander)") + " -NoGui 1 -ExitOnError 1 -device " + sh_word(device) +
+                   " -if SWD -speed 4000 -autoconnect 1" + (b.probe.empty() ? std::string() : " -USB " + sh_word(b.probe)) + " -CommandFile \"$f\"";
+        };
+        add("erase", "Erase the chip (J-Link erase)", "JLinkExe", jl("erase\\n"));
+        add("reset", "Reset the board (J-Link)", "JLinkExe", jl("r\\ng\\n"));
+        add("halt", "Halt the core (J-Link)", "JLinkExe", jl("h\\n"));
+        add("resume", "Resume the core (J-Link)", "JLinkExe", jl("g\\n"));
+    }
+    if (chip.starts_with("nrf")) {
+        const std::string s = b.probe.empty() ? std::string() : " --serial-number " + sh_word(b.probe);
+        add("recover", "Recover a locked chip (nrfutil device recover)", "nrfutil", run_of("nrfutil", "nrfutil") + " device recover" + s);
+    }
+    return out;
+}
+
+}  // namespace
+
+void App::board_actions() {
+    const BuildTask* c = debug_board_config();
+    if (!c) c = board_config();
+    if (!c) return notify("No run configuration has a board (.blit/run.json's \"board\")", 1);
+    const std::string root = build_root();
+    if (root.empty() || is_remote(root)) return notify("Board actions run where the board is plugged in: on this machine, for now", 1);
+    const std::vector<BoardAction> acts = actions_for(c->board);
+    if (acts.empty()) return notify(c->name + "'s board has no actions blit knows for its flash tool (" + (flash_tool_for(c->board).empty() ? std::string("none") : flash_tool_for(c->board)) + ")", 1);
+    std::vector<std::string> titles;
+    for (const BoardAction& a : acts) titles.push_back(a.title);
+    const BuildTask config = *c;
+    find_choose_item("Board actions (" + c->name + ")", titles, [this, acts, config](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= acts.size()) return;
+        board_action(config, acts[static_cast<size_t>(i)]);
+    });
+}
+
+void App::board_action(const BuildTask& config, const BoardAction& a) {
+    const std::string root = build_root();
+    if (a.irreversible) {
+        if (!config.board.irreversible)
+            return notify(a.title + " is refused: " + a.effect + ". To allow it, add \"actions\": {\"irreversible\": true} to " + config.name + "'s board in .blit/run.json", 1);
+        if (a.id == "burn-efuse") return board_table(config, "efuses");
+        // (Asked once, the effect in words; the safe answer first.)
+        find_choose_item(a.title, {"Don't", a.effect + ". Do it."}, [this, a, root](int i) {
+            if (i == 1) build_command(root, a.command, a.title);
+        });
+        return;
+    }
+    if (a.id == "option-bytes" || a.id == "efuses") return board_table(config, a.id);
+    build_command(root, a.command, a.title);
+}
+
+// The option bytes or eFuses read on a worker into a tab.
+void App::board_table(const BuildTask& config, const std::string& kind) {
+    if (actionui_ && actionui_->busy) return notify("The board is being read already");
+    auto ui = std::make_shared<ActionUi>();
+    if (actionui_) ui->doc = actionui_->doc;
+    actionui_ = ui;
+    ui->config = config;
+    ui->kind = kind;
+    for (const BoardAction& a : actions_for(config.board))
+        if (a.id == kind) ui->read_cmd = a.command;
+    debug_tab(ui->doc, kind == "efuses" ? "eFuses" : "Option bytes");
+    board_table_read({});
+}
+
+void App::board_table_read(const std::string& write) {
+    ActionUi& ui = *actionui_;
+    ui.busy = true;
+    ui.done = false;
+    ui.after = write.empty() ? std::string() : write;
+    board_table_fill(-1);
+    std::shared_ptr<ActionUi> keep = actionui_;
+    const std::string root = build_root();
+    // (A write, then a read of all of them again if it went; the write's failure said as its own.)
+    const std::string cmd = write.empty() ? ui.read_cmd : "{ " + write + "; } && { " + ui.read_cmd + "; }";
+    if (ui.th.joinable()) ui.th.join();
+    ui.th = std::jthread([keep, root, cmd] {
+        std::string out;
+        const bool ok = fs_run(root, "{ " + cmd + "; } 2>&1", &out, 180'000);
+        std::lock_guard l(keep->mu);
+        keep->out = std::move(out);
+        keep->ok = ok;
+        keep->done = true;
+        post_wake(Wake::kBoardAction);
+    });
+}
+
+void App::board_table_done() {
+    if (!actionui_) return;
+    ActionUi& ui = *actionui_;
+    {
+        std::lock_guard l(ui.mu);
+        if (!ui.done) return;
+        ui.done = false;
+    }
+    ui.busy = false;
+    std::vector<BoardValue> rows = ui.kind == "efuses" ? parse_efuses(ui.out) : parse_option_bytes(ui.out);
+    if (rows.empty() || !ui.ok) {
+        std::string last = ui.out;
+        while (!last.empty() && last.back() == '\n') last.pop_back();
+        last = last.substr(last.rfind('\n') == std::string::npos ? 0 : last.rfind('\n') + 1);
+        ui.why = (ui.after.empty() ? "Reading " : "Writing ") + std::string(ui.kind == "efuses" ? "the eFuses" : "the option bytes") + " failed" + (last.empty() ? std::string() : ": " + last);
+        notify(ui.why, 1);
+    } else {
+        ui.why.clear();
+        if (!ui.after.empty()) notify(ui.kind == "efuses" ? "eFuse burnt" : "Option byte written");
+    }
+    if (!rows.empty()) ui.rows = std::move(rows);
+    board_table_fill(-1);
+}
+
+void App::board_table_fill(i64 at) {
+    ActionUi& ui = *actionui_;
+    Doc* d = ui.doc ? find_doc(ui.doc) : nullptr;
+    if (!d) return;
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    auto add = [&](std::string_view s, u8 st) {
+        if (s.empty()) return;
+        if (style.empty() ? st != 0 : style.back() != st) off.push_back(static_cast<u32>(text.size())), style.push_back(st);
+        text += s;
+    };
+    ui.lines.clear();
+    auto line = [&](int row) { add("\n", 0), ui.lines.push_back(row); };
+    const bool fuses = ui.kind == "efuses";
+    add(std::string(fuses ? "eFuses" : "Option bytes") + " of " + ui.config.name + "'s board" + (ui.config.board.chip.empty() ? std::string() : " (" + ui.config.board.chip + ")") + (ui.busy ? " \xC2\xB7 reading\xE2\x80\xA6" : ""), 0), line(-1);
+    add(fuses ? (ui.config.board.irreversible ? "Enter burns one (asked first: it cannot be undone) \xC2\xB7 r reads them again" : "Read only: burning one cannot be undone (\"actions\": {\"irreversible\": true} allows it) \xC2\xB7 r reads them again")
+              : "Enter writes one \xC2\xB7 r reads them again",
+        4),
+        line(-1);
+    if (!ui.why.empty()) add(ui.why, 3), line(-1);
+    size_t w = 0, vw = 0;
+    for (const BoardValue& r : ui.rows) w = std::max(w, r.name.size()), vw = std::max(vw, r.value.size());
+    std::string section = "\x01";
+    for (size_t i = 0; i < ui.rows.size(); ++i) {
+        const BoardValue& r = ui.rows[i];
+        if (r.section != section) add((section = r.section).empty() ? std::string(" ") : r.section, 3), line(-1);
+        add("  " + r.name + std::string(w - r.name.size(), ' ') + "  ", 0);
+        add(r.value + std::string(vw - std::min(vw, r.value.size()), ' '), 3);
+        add("  " + r.words + (r.writable ? "" : "  (read only)"), 4);
+        line(static_cast<int>(i));
+    }
+    if (!text.empty() && text.back() == '\n') text.pop_back(), ui.lines.pop_back();
+    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), at, 0);
+}
+
+bool App::board_table_key(const SDL_KeyboardEvent& k) {
+    if (!actionui_ || !actionui_->doc || pane_->doc->id != actionui_->doc) return false;
+    if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
+    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    ActionUi& ui = *actionui_;
+    const bool shift = k.mod & SDL_KMOD_SHIFT;
+    const u64 at = pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor());
+    const int row = at < ui.lines.size() ? ui.lines[at] : -1;
+    if (k.key == SDLK_R && !shift) {
+        term_drop_text_ = true;
+        if (!ui.busy) board_table_read({});
+        return true;
+    }
+    if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift) {
+        term_drop_text_ = true;
+        if (row < 0 || ui.busy) return true;
+        const BoardValue r = ui.rows[static_cast<size_t>(row)];
+        const Board& b = ui.config.board;
+        if (ui.kind == "efuses") {
+            if (!b.irreversible) return notify("Burning " + r.name + " is refused: an eFuse burnt stays burnt. To allow it, add \"actions\": {\"irreversible\": true} to " + ui.config.name + "'s board in .blit/run.json", 1), true;
+            if (!r.writable) return notify(r.name + " is write-protected"), true;
+        }
+        find_choose(kFindInput, (ui.kind == "efuses" ? "Burn " : "Write ") + r.name + " (now " + r.value + ")", {}, [this, r](const std::string& typed) {
+            if (!actionui_ || typed.empty()) return;
+            ActionUi& u = *actionui_;
+            const Board& bb = u.config.board;
+            std::string word = typed;
+            while (!word.empty() && word.back() == ' ') word.pop_back();
+            if (word.find_first_of(" \t;&|`$'\"\\") != std::string::npos) return notify("A value is one word: " + typed, 1);
+            std::string effect, cmd;
+            const std::string pre = prelude(bb);
+            if (u.kind == "efuses") {
+                effect = "Burning " + r.name + " to " + word + " cannot be undone: an eFuse's bits, once set, stay set for the life of the chip";
+                cmd = pre + run_of("espefuse espefuse.py", "espefuse") + " --chip " + sh_word(chip_lower(bb.chip).empty() ? std::string("auto") : chip_lower(bb.chip)) + (bb.port.empty() ? std::string() : " -p " + sh_word(bb.port)) +
+                      " --do-not-confirm burn-efuse " + sh_word(r.name) + " " + sh_word(word);
+            } else {
+                effect = option_byte_effect(bb.chip, r.name, word);
+                cmd = pre + run_of("STM32_Programmer_CLI", "STM32_Programmer_CLI (STM32CubeProgrammer's)") + cubeprog_connect(bb) + " -ob " + sh_word(r.name + "=" + word);
+            }
+            if (effect.empty()) return board_table_read(cmd);
+            if (!bb.irreversible) return notify(r.name + "=" + word + " is refused: " + effect + ". To allow it, add \"actions\": {\"irreversible\": true} to " + u.config.name + "'s board in .blit/run.json", 1);
+            find_choose_item(r.name + " = " + word, {"Don't", effect + ". Do it."}, [this, cmd](int i) {
+                if (i == 1 && actionui_) board_table_read(cmd);
+            });
+        });
+        return true;
+    }
+    return false;
+}
+
+std::string App::board_table_dump() {
+    if (!actionui_ || !actionui_->doc) return "no table";
+    Doc* d = find_doc(actionui_->doc);
+    if (!d) return "no table";
+    std::string out = d->ed.buf.text(0, d->ed.buf.size());
+    for (char& c : out)
+        if (c == '\n') c = '|';
+    return out;
+}
+
+bool App::board_table_busy() const { return actionui_ && actionui_->busy; }
+
+}  // namespace blit

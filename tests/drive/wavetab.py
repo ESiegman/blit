@@ -125,6 +125,26 @@ def test_opened(t):
     )
 
 
+def test_plots(t):
+    # a: a real, or a bus of 64 bits or fewer, drawn as a plot four rows tall
+    # (its scale its lowest and highest), and back; a bit is not one; kept
+    # in the view.
+    W = setup(t)
+    j5 = ";".join(["key:j"] * 5)
+    lines = run(t, "1600x900", "frame;wavewait;%s;key:a;frame;wavewait;wavedump" % j5, W + "/pyvcd.vcd")
+    t.check("a: the real a plot", row(lines, "  top.uart.volts"), ">  top.uart.volts = 3.3, a plot 4 rows tall from 0.11 to 3.3")
+    t.check("its rows under it: the next row the next signal's", row(lines, "  top.uart.sent").strip(), "top.uart.sent =")
+    lines = run(t, "1600x900", "frame;wavewait;%s;key:a;key:j;key:j;key:j;key:j;key:j;key:j;key:a;frame;wavewait;wavedump" % j5, W + "/pyvcd.vcd")
+    t.check("a bus, signed: a plot of its numbers", row(lines, "  top.uart.fifo.level"), ">  top.uart.fifo.level = 0 signed, a plot 4 rows tall from 0 to 1")
+    lines = run(t, "1600x900", "frame;wavewait;%s;key:a;key:a;wavedump" % j5, W + "/pyvcd.vcd")
+    t.check("a again: its values", row(lines, "  top.uart.volts"), ">  top.uart.volts = 3.3")
+    lines = run(t, "1600x900", "frame;wavewait;key:j;key:j;key:j;key:a;wavedump", W + "/pyvcd.vcd")
+    t.check("a bit: not a plot", row(lines, "  top.uart.tx"), ">  top.uart.tx = 1")
+    run(t, "1600x900", "frame;wavewait;%s;key:a;frame;wavewait" % j5, W + "/pyvcd.vcd")
+    lines = run(t, "1600x900", "frame;wavewait;frame;wavewait;wavedump", W + "/pyvcd.vcd", keep=True)
+    t.check("kept in the view", row(lines, "  top.uart.volts").lstrip(">").strip(), "top.uart.volts = 3.3, a plot 4 rows tall from 0.11 to 3.3")
+
+
 def test_next_change(t):
     # The cursor to the next change of the row chosen (n, N back), and the values there.
     W = setup(t)

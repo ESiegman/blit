@@ -583,6 +583,16 @@ void board_read(json::Value b, const std::string& config, Board* out, std::strin
         if (s["defmt"].exists()) out->semihosting_defmt = s["defmt"].boolean() ? "on" : "off";
         if (s.is_object() && s["enabled"].exists()) out->semihosting = s["enabled"].boolean();
     }
+    if (const json::Value w = b["swo"]; w.exists()) {  // (itm.hpp's)
+        out->swo = w.is_object() || w.boolean();
+        out->swo_cpu_hz = static_cast<u64>(w["cpu_hz"].number());
+        out->swo_baud = static_cast<int>(w["baud"].integer());
+        out->swo_port = static_cast<int>(w["port"].integer());
+        if (w["pc_sampling"].exists()) out->swo_pc = w["pc_sampling"].boolean();
+        if (w["exceptions"].exists()) out->swo_exceptions = w["exceptions"].boolean();
+        if (w.is_object() && w["enabled"].exists()) out->swo = w["enabled"].boolean();
+    }
+    if (const json::Value a = b["actions"]; a.is_object()) out->irreversible = a["irreversible"].boolean();  // (boardactions.hpp's)
     if (!out->debug.empty() && std::ranges::find(kDebugPresets, out->debug) == std::end(kDebugPresets)) {
         std::string presets;
         for (const std::string_view p : kDebugPresets) presets += (presets.empty() ? "\"" : ", \"") + std::string(p) + "\"";

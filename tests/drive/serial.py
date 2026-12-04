@@ -625,3 +625,35 @@ def test_crash_dumps(t):
         t.check("and no problem", got.split("| ", 1)[-1], "file 0")
     finally:
         dev.stop()
+
+
+# ---------------------------------------------------------------- plots of its numbers
+
+
+def test_plotting_its_numbers(t):
+    dev = setup(t)
+    o = opened(dev)
+    plot = "command:Plot the numbers in the tab's lines"
+
+    def scales(got):
+        # (Each row's scale: the lowest and highest of its numbers; what is at the cursor depends on when each line came.)
+        return re.sub(r" = [^,]*,", ":", got)
+
+    try:
+        lines = "fake:say boot ok\\n;fake:say 1 10\\n;termwait:1 10;fake:say 2, 20\\n;fake:say temp:3.5 hum= 40\\n;fake:say >volts:1.25|g\\n;termwait:volts"
+        more = "fake:say 3\t30\\n;termwait:30;frame;wavewait;fake:say new:7\\n;termwait:new;frame;wavewait;frame;wavedump"
+        got = run(t, dev, o + ";" + plot + ";" + lines + ";frame;wavewait;frame;wavewait;" + more + "", lines=6)
+        t.check(
+            "a line of numbers each a real, named for its place or its label (Teleplot's too); a line of words left out; a name new since added; drawn as plots",
+            scales(got),
+            ">ttyACM9.value1: a plot 4 rows tall from 1 to 3 ~  ttyACM9.value2: a plot 4 rows tall from 10 to 30 ~  ttyACM9.temp: a plot 4 rows tall from 3.15 to 3.85"
+            " ~  ttyACM9.hum: a plot 4 rows tall from 36 to 44 ~  ttyACM9.volts: a plot 4 rows tall from 1.125 to 1.375 ~  ttyACM9.new: a plot 4 rows tall from 6.3 to 7.7",
+        )
+        got = run(t, dev, o + ";" + plot + ";fake:say 1 2\\n;fake:say 3 4\\n;termwait:3 4;command:Save the plot's numbers as CSV…;key:ctrl+u;text:%s;key:Return" % t.path("proj/p.csv"))
+        with open(t.path("proj/p.csv")) as f:
+            csv = f.read().split("\n")
+        t.check("saved as CSV: seconds, then a column a name", [csv[0], [l.split(",", 1)[1] for l in csv[1:3]]], ["seconds,value1,value2", ["1,2", "3,4"]])
+        got = run(t, dev, o + ";" + plot + ";command:Stop plotting the tab's numbers")
+        t.check("plotting stopped", got, "blit: No longer plotting ttyACM9 (the plot stays as it is)")
+    finally:
+        dev.stop()

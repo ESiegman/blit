@@ -55,11 +55,14 @@ struct WaveLooks {
 
 // A row of a tile: a lane (~0u: nothing, a group's heading), how its
 // values are written (and which bit of it, for a bus opened), and the
-// colour it was given (0: none).
+// colour it was given (0: none). A plot (fmt.analog rows tall) has the
+// scale it is drawn to, and which of its rows this one is (0: its first).
 struct WaveTileRow {
     u32 lane = ~0u;
     WaveFormat fmt;
     u8 colour = 0;
+    u8 part = 0;
+    double lo = 0, hi = 0;
 };
 
 struct WaveTileJob {

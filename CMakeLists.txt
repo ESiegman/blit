@@ -209,7 +209,7 @@ target_link_libraries(blit_core PUBLIC Threads::Threads)
 target_sources(blit_core PRIVATE src/timeline.cpp src/wave.cpp src/waveila.cpp)
 # ELF files and address to source from their DWARF, and the fault report's
 # tables (also knowing no window).
-target_sources(blit_core PRIVATE src/elf.cpp src/addrsrc.cpp src/crashscan.cpp src/fault.cpp)
+target_sources(blit_core PRIVATE src/elf.cpp src/addrsrc.cpp src/crashscan.cpp src/fault.cpp src/sizemap.cpp src/fwimage.cpp src/streamplot.cpp src/itm.cpp src/ioc.cpp src/stackdepth.cpp src/boardactions.cpp src/rtos.cpp)
 # FST dumps are read through libfst (third_party/libfst, at the commit its
 # config.h names), compiled as C, as src/agent/build.sh compiles it for the
 # Linux agents, with zlib. Optimized in every build, and kept out of
@@ -398,12 +398,12 @@ target_link_libraries(blit_lua PRIVATE ${CMAKE_DL_LIBS} $<$<NOT:$<PLATFORM_ID:Da
 set_target_properties(blit_lua PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
 
 # Language server client: JSON and the protocol. No SDL, no GPU.
-add_library(blit_lsp STATIC src/json.cpp src/lsp.cpp)
+add_library(blit_lsp STATIC src/json.cpp src/lsp.cpp src/kconfig.cpp)
 target_link_libraries(blit_lsp PUBLIC blit_core)
 
 # The editor. Shaders are compiled offline by shaders/build.sh and the results
 # are checked in under shaders/gen, so this needs no shader tools.
-add_executable(blit src/main.cpp src/app.cpp src/applsp.cpp src/apppanel.cpp src/apptabs.cpp src/appsplit.cpp src/appgit.cpp src/apparchive.cpp src/gitpanel.cpp src/appvim.cpp src/appshape.cpp src/appedit.cpp src/apptest.cpp src/folds.cpp src/snippet.cpp src/appsnippet.cpp src/appfx.cpp src/appfind.cpp src/appstatus.cpp src/appstart.cpp src/appsession.cpp src/appremote.cpp src/remotefiles.cpp src/appprofile.cpp src/appterm.cpp src/termtabs.cpp src/shellint.cpp src/apppython.cpp src/appcommands.cpp src/appdebug.cpp src/debugger.cpp src/svd.cpp src/xmltree.cpp src/appbuild.cpp src/builds.cpp src/appmarkdown.cpp src/appdocs.cpp src/applibrary.cpp src/apppacks.cpp src/packs.cpp src/appplots.cpp src/projenv.cpp src/appcmake.cpp src/cmakeproj.cpp src/editorconfig.cpp src/appeditorconfig.cpp src/vscode.cpp src/trust.cpp src/htmldoc.cpp src/appdevdocs.cpp src/appasm.cpp src/asm.cpp src/isa.cpp src/gpuwaves.cpp src/gpusample.cpp src/hipify.cpp src/appgpu.cpp src/apptrace.cpp src/traceview.cpp src/traceindex.cpp src/tracereaders.cpp src/tracerocpd.cpp src/traceperfetto.cpp src/appisa.cpp src/appnotebook.cpp src/notebook.cpp src/nbview.cpp src/kernel.cpp src/texdata.cpp src/inspect.cpp src/doclib.cpp src/apppeek.cpp src/apphistory.cpp src/wrap.cpp src/appwrap.cpp src/apppr.cpp src/appissues.cpp src/appci.cpp src/appresults.cpp src/appfocus.cpp src/appsettings.cpp src/appupdate.cpp src/appcontainer.cpp src/watch.cpp src/appminimap.cpp src/appspell.cpp src/spell.cpp src/appimage.cpp src/imagetabs.cpp src/picturestore.cpp src/apppdf.cpp src/pdftabs.cpp src/apptable.cpp src/appbenchres.cpp src/benchres.cpp src/appreport.cpp src/report.cpp src/tabletabs.cpp src/table.cpp src/remotetable.cpp src/slurm.cpp src/appslurm.cpp src/dired.cpp src/appdired.cpp src/sql.cpp src/compute.cpp src/memchart.cpp src/profread.cpp src/appinstance.cpp src/instance.cpp src/loginpath.cpp src/look.cpp src/build.cpp src/engine.cpp src/filelist.cpp src/apphdl.cpp src/apphdlwave.cpp src/appschematic.cpp src/hdlindex.cpp src/netlist.cpp src/schematic.cpp src/fsm.cpp src/install.cpp src/appinstall.cpp src/tests.cpp src/fsio.cpp src/project.cpp src/libraries.cpp src/markdown.cpp src/dap.cpp src/applua.cpp src/luaapi.cpp src/git.cpp src/tree.cpp src/render.cpp src/raster.cpp src/diagram.cpp src/chart.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp)
+add_executable(blit src/main.cpp src/app.cpp src/applsp.cpp src/apppanel.cpp src/apptabs.cpp src/appsplit.cpp src/appgit.cpp src/apparchive.cpp src/gitpanel.cpp src/appvim.cpp src/appshape.cpp src/appedit.cpp src/apptest.cpp src/folds.cpp src/snippet.cpp src/appsnippet.cpp src/appfx.cpp src/appfind.cpp src/appstatus.cpp src/appstart.cpp src/appsession.cpp src/appremote.cpp src/remotefiles.cpp src/appprofile.cpp src/appterm.cpp src/termtabs.cpp src/shellint.cpp src/apppython.cpp src/appcommands.cpp src/appdebug.cpp src/debugger.cpp src/svd.cpp src/corereg.cpp src/xmltree.cpp src/appbuild.cpp src/builds.cpp src/appmarkdown.cpp src/appdocs.cpp src/applibrary.cpp src/apppacks.cpp src/packs.cpp src/appplots.cpp src/projenv.cpp src/appcmake.cpp src/cmakeproj.cpp src/editorconfig.cpp src/appeditorconfig.cpp src/vscode.cpp src/trust.cpp src/htmldoc.cpp src/appdevdocs.cpp src/appasm.cpp src/asm.cpp src/appnotebook.cpp src/notebook.cpp src/nbview.cpp src/kernel.cpp src/texdata.cpp src/inspect.cpp src/doclib.cpp src/apppeek.cpp src/apphistory.cpp src/wrap.cpp src/appwrap.cpp src/apppr.cpp src/appissues.cpp src/appci.cpp src/appresults.cpp src/appfocus.cpp src/appsettings.cpp src/appupdate.cpp src/appcontainer.cpp src/watch.cpp src/appminimap.cpp src/appspell.cpp src/spell.cpp src/appimage.cpp src/imagetabs.cpp src/picturestore.cpp src/apppdf.cpp src/pdftabs.cpp src/apptable.cpp src/appbenchres.cpp src/benchres.cpp src/appreport.cpp src/report.cpp src/tabletabs.cpp src/table.cpp src/remotetable.cpp src/slurm.cpp src/appslurm.cpp src/dired.cpp src/appdired.cpp src/sql.cpp src/compute.cpp src/memchart.cpp src/profread.cpp src/appinstance.cpp src/instance.cpp src/loginpath.cpp src/look.cpp src/build.cpp src/engine.cpp src/filelist.cpp src/apphdl.cpp src/apphdlwave.cpp src/appschematic.cpp src/appsize.cpp src/appfwimage.cpp src/appppk2.cpp src/appkconfig.cpp src/appioc.cpp src/appstack.cpp src/appactions.cpp src/apprtos.cpp src/hdlindex.cpp src/netlist.cpp src/schematic.cpp src/fsm.cpp src/install.cpp src/appinstall.cpp src/tests.cpp src/fsio.cpp src/project.cpp src/libraries.cpp src/markdown.cpp src/dap.cpp src/applua.cpp src/luaapi.cpp src/git.cpp src/tree.cpp src/render.cpp src/raster.cpp src/diagram.cpp src/chart.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp src/isa.cpp src/gpuwaves.cpp src/gpusample.cpp src/hipify.cpp src/appgpu.cpp src/apptrace.cpp src/traceview.cpp src/traceindex.cpp src/tracereaders.cpp src/tracerocpd.cpp src/traceperfetto.cpp src/appisa.cpp)
 # The Vulkan spec's statements of the validation layers' VUIDs.
 target_sources(blit PRIVATE src/appvalidusage.cpp)
 # The system's notifications (a task that ended behind another window).
@@ -418,7 +418,7 @@ target_sources(blit PRIVATE src/serial.cpp src/streamtab.cpp src/serialtab.cpp s
 # The loopback socket module (a tool's TCP port here, connected to again as
 # it comes and goes, or listened on), and a board's RTT channels,
 # semihosting output and defmt logs as tabs of the serial tab's kind.
-target_sources(blit PRIVATE src/loopback.cpp src/linktab.cpp src/rtt.cpp src/apprtt.cpp)
+target_sources(blit PRIVATE src/loopback.cpp src/linktab.cpp src/rtt.cpp src/apprtt.cpp src/livewatch.cpp)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(blit PRIVATE src/serial_linux.cpp)
   if(TARGET blit-agent)
@@ -556,6 +556,33 @@ if(BLIT_DEV)
   # The fault report's tables, for what QEMU cannot make (tests/drive/faults.py).
   add_executable(blit_fault_test tests/fault_test.cpp)
   target_link_libraries(blit_fault_test PRIVATE blit_core)
+  # The size view's map reader and treemap (tests/drive/sizes.py).
+  add_executable(blit_sizemap_test tests/sizemap_test.cpp)
+  target_link_libraries(blit_sizemap_test PRIVATE blit_core)
+  add_executable(blit_livewatch_test tests/livewatch_test.cpp src/livewatch.cpp src/loopback.cpp)
+  target_link_libraries(blit_livewatch_test PRIVATE blit_core blit_lsp)
+  add_test(NAME livewatch COMMAND blit_livewatch_test)
+  add_executable(blit_streamplot_test tests/streamplot_test.cpp)
+  target_link_libraries(blit_streamplot_test PRIVATE blit_core)
+  add_test(NAME streamplot COMMAND blit_streamplot_test)
+  add_executable(blit_itm_test tests/itm_test.cpp)
+  target_link_libraries(blit_itm_test PRIVATE blit_core)
+  add_test(NAME itm COMMAND blit_itm_test)
+  add_executable(blit_kconfig_test tests/kconfig_test.cpp)
+  target_link_libraries(blit_kconfig_test PRIVATE blit_lsp)
+  add_test(NAME kconfig COMMAND blit_kconfig_test)
+  add_executable(blit_ioc_test tests/ioc_test.cpp)
+  target_link_libraries(blit_ioc_test PRIVATE blit_core)
+  add_executable(blit_stackdepth_test tests/stackdepth_test.cpp)
+  target_link_libraries(blit_stackdepth_test PRIVATE blit_core)
+  add_test(NAME stackdepth COMMAND blit_stackdepth_test)
+  add_executable(blit_boardactions_test tests/boardactions_test.cpp)
+  target_link_libraries(blit_boardactions_test PRIVATE blit_core)
+  add_test(NAME boardactions COMMAND blit_boardactions_test ${CMAKE_SOURCE_DIR}/tests/boardactions)
+  add_executable(blit_rtos_test tests/rtos_test.cpp)
+  target_link_libraries(blit_rtos_test PRIVATE blit_core)
+  add_test(NAME rtos COMMAND blit_rtos_test)
+  add_test(NAME ioc COMMAND blit_ioc_test ${CMAKE_SOURCE_DIR}/tests/stm32)
 
   enable_testing()
   add_test(NAME fuzz COMMAND blit_fuzz 100 600)
@@ -665,6 +692,13 @@ if(BLIT_DEV)
     blit_drive_test(crash)
     # The fault report: Cortex-M and RISC-V faults on QEMU, and the tables for what it cannot make.
     blit_drive_test(faults)
+    blit_drive_test(sizes)
+    blit_drive_test(fwimages)
+    blit_drive_test(power)
+    # STM32CubeMX projects: a .ioc's pins in their package's places, its clocks, a pin assigned and labelled, CubeMX's code generator.
+    blit_drive_test(cubemx)
+    # Device actions without a session: erase, reset, option bytes and eFuses, what cannot be undone refused.
+    blit_drive_test(actions)
     # Every suite sees the dark appearance, whatever the machine is set to
     # (GitHub's machines are light), and the cell macOS's own font has at
     # 13 pt (16 x 31 pixels at twice the density), whatever fonts the

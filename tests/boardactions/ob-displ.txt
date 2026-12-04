@@ -1,0 +1,44 @@
+      -------------------------------------------------------------------
+                        STM32CubeProgrammer v2.17.0
+      -------------------------------------------------------------------
+
+ST-LINK SN  : 066DFF485550755187121530
+ST-LINK FW  : V2J45M30
+Board       : NUCLEO-F103RB
+Voltage     : 3.25V
+SWD freq    : 4000 KHz
+Connect mode: Normal
+Reset mode  : Software reset
+Device ID   : 0x410
+Revision ID : Rev X
+Device name : STM32F101/F102/F103 Medium-density
+Flash size  : 128 KBytes
+Device type : MCU
+Device CPU  : Cortex-M3
+BL Version  : --
+
+UPLOADING OPTION BYTES DATA ...
+
+  Bank          : 0x00
+  Address       : 0x1ffff800
+  Size          : 16 Bytes
+
+██████████████████████████████████████████████████ 100%
+
+OPTION BYTES BANK: 0
+
+   Read Out Protection:
+
+     RDP          : 0xA5 (Level 0, no protection)
+
+   User Configuration:
+
+     WDG_SW       : 0x1 (Software watchdog)
+     nRST_STOP    : 0x1 (No reset generated when entering Stop mode)
+     nRST_STDBY   : 0x1 (No reset generated when entering Standby mode)
+     Data0        : 0xFF (User data 0)
+     Data1        : 0xFF (User data 1)
+
+   Write Protection:
+
+     WRP0         : 0xFF (Write protection not active on sectors 0-3)

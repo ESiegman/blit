@@ -1,0 +1,138 @@
+// Device actions: see boardactions.hpp.
+#include "boardactions.hpp"
+
+#include <algorithm>
+#include <cctype>
+
+namespace blit {
+
+namespace {
+
+std::string_view trim(std::string_view s) {
+    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
+    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
+    return s;
+}
+
+template <class F>
+void each_line(std::string_view text, F f) {
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        std::string_view l = text.substr(at, nl - at);
+        if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
+        f(l);
+        at = nl + 1;
+    }
+}
+
+bool is_word(std::string_view s) {
+    return !s.empty() && std::ranges::all_of(s, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; });
+}
+
+}  // namespace
+
+std::vector<BoardValue> parse_option_bytes(std::string_view out) {
+    std::vector<BoardValue> rows;
+    std::string section;
+    bool in = false;
+    each_line(out, [&](std::string_view l) {
+        const std::string_view t = trim(l);
+        if (t.starts_with("OPTION BYTES BANK")) {
+            in = true;
+            return;
+        }
+        if (!in || t.empty()) return;
+        // (A section: "Read Out Protection:", nothing after its colon.)
+        if (t.back() == ':' && t.find(" : ") == std::string_view::npos) {
+            section = std::string(t.substr(0, t.size() - 1));
+            return;
+        }
+        const size_t colon = t.find(':');
+        if (colon == std::string_view::npos) return;
+        const std::string_view name = trim(t.substr(0, colon));
+        if (!is_word(name)) return;
+        std::string_view rest = trim(t.substr(colon + 1));
+        BoardValue v;
+        v.section = section, v.name = std::string(name);
+        const size_t paren = rest.find('(');
+        v.value = std::string(trim(rest.substr(0, paren)));
+        if (paren != std::string_view::npos) {
+            std::string_view w = rest.substr(paren + 1);
+            if (!w.empty() && w.back() == ')') w.remove_suffix(1);
+            v.words = std::string(trim(w));
+        }
+        if (v.value.empty()) return;
+        rows.push_back(std::move(v));
+    });
+    return rows;
+}
+
+std::vector<BoardValue> parse_efuses(std::string_view out) {
+    std::vector<BoardValue> rows;
+    std::string section;
+    bool in = false;
+    each_line(out, [&](std::string_view l) {
+        const std::string_view t = trim(l);
+        if (t.starts_with("EFUSE_NAME")) {
+            in = true;
+            return;
+        }
+        if (!in || t.empty() || t.starts_with("---")) return;
+        if (t.ends_with("fuses:")) {
+            section = std::string(t.substr(0, t.size() - 1));
+            return;
+        }
+        // (value, then R/W, R/-, -/W or -/-, then (hex).)
+        auto take_value = [](BoardValue& v, std::string_view val) {
+            val = trim(val);
+            for (const std::string_view rw : {" R/W", " R/-", " -/W", " -/-"}) {
+                const size_t at = val.rfind(rw);
+                if (at == std::string_view::npos || (at + rw.size() < val.size() && val[at + rw.size()] != ' ')) continue;
+                v.writable = rw[3] == 'W';
+                val = trim(val.substr(0, at));
+                break;
+            }
+            v.value = std::string(val);
+        };
+        // (A line that starts with spaces goes on with the last row: more of
+        // its words, or its value, when that did not fit on its line.)
+        if (l.starts_with(" ") && !rows.empty()) {
+            if (t.starts_with("= ")) take_value(rows.back(), t.substr(2));
+            else if (const size_t eq = t.rfind(" = "); eq != std::string_view::npos) rows.back().words += " " + std::string(trim(t.substr(0, eq))), take_value(rows.back(), t.substr(eq + 3));
+            else rows.back().words += " " + std::string(t);
+            return;
+        }
+        // "NAME (BLOCK0)   words   = value R/W (0x0)"
+        const size_t sp = t.find(' ');
+        if (sp == std::string_view::npos || !is_word(t.substr(0, sp))) return;
+        BoardValue v;
+        v.section = section;
+        v.name = std::string(t.substr(0, sp));
+        const size_t eq = t.rfind(" = ");
+        std::string_view mid = trim(t.substr(sp, eq == std::string_view::npos ? std::string_view::npos : eq - sp));
+        if (mid.starts_with("(")) {
+            const size_t close = mid.find(')');
+            mid = trim(mid.substr(close == std::string_view::npos ? mid.size() : close + 1));
+        }
+        v.words = std::string(mid);
+        if (eq != std::string_view::npos) take_value(v, t.substr(eq + 3));
+        rows.push_back(std::move(v));
+    });
+    return rows;
+}
+
+std::string option_byte_effect(std::string_view chip, std::string_view name, std::string_view value) {
+    (void)chip;
+    std::string n(name), val(value);
+    for (char& c : n) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    for (char& c : val) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    // (Read-out protection level 2 is 0xCC on every STM32 with RDP; on the
+    // H7 it is RDP too. Level 2 turns the debug port off and freezes the
+    // option bytes: there is no way back, not even for ST.)
+    if (n == "RDP" && (val == "0xcc" || val == "cc" || val == "204" || val == "level2" || val == "2"))
+        return "Read-out protection level 2 turns the chip's debug port off and freezes its option bytes for good: no debugger or programmer can reach it again, and no erase undoes it";
+    return {};
+}
+
+}  // namespace blit

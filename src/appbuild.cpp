@@ -85,6 +85,7 @@ struct App::BuildUi final : Builds::Host {
         app.firmware_holding(doc);
     }
     void firmware_ended(u64 doc) override { app.firmware_ended(doc); }
+    void run_failed(u64 doc) override { app.build_show_first_problem(doc); }
     void sim_ended(u64 doc, const std::string& dir, const std::string& cmd, i64 started_at) override { app.sim_ended(doc, dir, cmd, started_at); }
     void gpu_run_ended(u64 doc, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at) override { app.gpu_run_ended(doc, dir, cmd, status, stopped, started_at); }
     void bench_ended(u64 doc, const std::string& dir, const std::string& cmd, const std::string& name, i64 started_at) override { app.bench_task_ended(doc, dir, cmd, name, started_at); }
@@ -259,6 +260,7 @@ const BuildTask* App::board_config() { return buildui_->builds.board_config(); }
 const BuildTask* App::board_config_on(const SerialPortId& port) { return buildui_->builds.board_config_on(port); }
 std::string App::build_chosen() const { return buildui_ ? buildui_->builds.build_chosen() : std::string(); }
 void App::build_choose(const std::string& key) { buildui_->builds.build_choose(key); }
+bool App::run_config_choose(const std::string& name) { return buildui_ && buildui_->builds.run_config_choose(name); }
 void App::build_environment_apply() { buildui_->builds.build_environment_apply(); }
 const RunEnvironment* App::run_environment() const { return buildui_ ? buildui_->builds.run_environment() : nullptr; }
 i64 App::run_config_pid() { return buildui_->builds.run_config_pid(); }
@@ -272,7 +274,10 @@ void App::build_run(int index, const std::string& chosen) { buildui_->builds.bui
 bool App::build_run_named(const std::string& name) { return buildui_->builds.build_run_named(name); }
 void App::build_stop() { buildui_->builds.build_stop(); }
 bool App::build_left(u64 doc) const { return buildui_ && buildui_->builds.build_left(doc); }
-void App::build_ended(u64 doc, int status, const std::string& missing) { buildui_->builds.build_ended(doc, status, missing); }
+void App::build_ended(u64 doc, int status, const std::string& missing) {
+    buildui_->builds.build_ended(doc, status, missing);
+    test_junit_again();  // (a run that wrote a JUnit report: its results)
+}
 void App::build_forget(u64 doc) {
     if (buildui_) buildui_->builds.build_forget(doc);
 }

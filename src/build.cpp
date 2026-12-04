@@ -569,6 +569,8 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
             if (d["after"].is_string()) t.debug.after.emplace_back(d["after"].str());
             for (const json::Value a : d["after"]) t.debug.after.emplace_back(a.str());
             t.debug.console = std::string(d["console"].str());
+            if (d["chain"].is_string()) t.debug.chain.emplace_back(d["chain"].str());
+            for (const json::Value a : d["chain"]) t.debug.chain.emplace_back(a.str());
             if (!t.debug.request.empty() && t.debug.request != "launch" && t.debug.request != "attach")
                 *problem = std::string(kRunConfigs) + ": " + t.name + "'s debug.request is \"launch\" or \"attach\"";
             if (!t.debug.console.empty() && t.debug.console != "terminal" && t.debug.console != "debug")
@@ -588,6 +590,10 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
         out.push_back(std::move(t));
     }
     if (!out.empty()) out.front().def = true;
+    for (const BuildTask& t : out)
+        for (const std::string& n : t.debug.chain)
+            if (n == t.name || std::ranges::none_of(out, [&](const BuildTask& o) { return o.name == n; }))
+                *problem = std::string(kRunConfigs) + ": " + t.name + "'s debug.chain names " + (n == t.name ? "itself" : "\"" + n + "\", which is no configuration");
     if (environments) {
         environments->list.clear();
         const json::Value envs = doc.root()["environments"];

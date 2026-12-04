@@ -436,3 +436,44 @@ def test_no_ctest(t):
     t.write("conly/.venv/bin/python", '#!/bin/sh\nprintf "tests/test_v.py::test_one\\ntests/test_v.py::test_two\\n\\n2 tests collected in 0.01s\\n"\n', 0o755)
     got = last(out(t, "workdir:%s;frame;command:Show Tests;frame;testdump" % C, C + "/CMakeLists.txt", env=env), unsaid)
     t.check("ctest not installed, pytest's tests found: said above them", got, "ctest is not installed on %s, so CTest's tests are not listed | tests/test_v.py: .test_one .test_two" % t.machine)
+
+
+TWISTER = """<?xml version='1.0' encoding='utf-8'?>
+<testsuites>
+<testsuite name="qemu_cortex_m3" time="12.1" tests="3" failures="1" errors="0" skipped="1">
+<testcase classname="kernel.common" name="kernel.common.timing" time="1.2" />
+<testcase classname="kernel.common" name="kernel.common.misra" time="0.8"><failure message="failed" type="failure">Assertion failed at main.c:12</failure></testcase>
+<testcase classname="kernel.common" name="kernel.common.nano" time="0"><skipped type="skipped" message="filtered" /></testcase>
+</testsuite>
+</testsuites>
+"""
+
+PIO = """<?xml version="1.0" ?>
+<testsuites name="PlatformIO" tests="2" errors="0" failures="0" skipped="0">
+<testsuite name="nucleo_f401re:test_blink" tests="2">
+<testcase name="test_led_on" classname="nucleo_f401re.test_blink" time="0.01"/>
+<testcase name="test_led_off" classname="nucleo_f401re.test_blink" time="0.01"/>
+</testsuite>
+</testsuites>
+"""
+
+
+def test_a_junit_report(t):
+    # On-target tests: a JUnit report read into the tab under its name (pio
+    # test --junit-output-path's), read again when a task's run changes it;
+    # twister's own (twister-out/twister_report.xml) read once a run writes it.
+    setup(t)
+    Z = t.path("z")
+    t.write("z/report.xml", PIO)
+    t.write("z/Makefile", "pio:\n\t@sed -i 's/name=\"test_led_off\" classname=\"nucleo_f401re.test_blink\" time=\"0.01\"\\/>/name=\"test_led_off\" classname=\"nucleo_f401re.test_blink\"><failure message=\"LED stayed on\"\\/><\\/testcase>/' report.xml\ntwister:\n\t@mkdir -p twister-out && cp twister.xml twister-out/twister_report.xml\n")
+    t.write("z/twister.xml", TWISTER)
+    t.write("z/main.c", "int main(void) { return 0; }\n")
+    f = Z + "/main.c"
+    got = out(t, "workdir:%s;frame;command:Read test results from a JUnit report…;text:report.xml;key:Return;testdump" % Z, f)
+    t.check("read: under the report's name", (last(got, said), last(got, unsaid)), ("blit: report.xml: 2 passed", "report.xml (JUnit): +nucleo_f401re.test_blink.test_led_on +nucleo_f401re.test_blink.test_led_off"))
+    got = out(t, "workdir:%s;frame;command:Read test results from a JUnit report…;text:report.xml;key:Return;buildrun:make pio;buildwait;testdump" % Z, f)
+    t.check("read again when a run changes it", (last(got, said), last(got, unsaid)), ("blit: report.xml: 1 failed, 1 passed", "report.xml (JUnit): +nucleo_f401re.test_blink.test_led_on xnucleo_f401re.test_blink.test_led_off"))
+    got = out(t, "workdir:%s;frame;buildrun:make twister;buildwait;testdump" % Z, f)
+    t.check("twister's, once a run writes it", (last(got, said), last(got, unsaid)), ("blit: twister_report.xml: 1 failed, 1 passed, 1 skipped", "twister_report.xml (JUnit): +kernel.common.timing xkernel.common.misra -kernel.common.nano"))
+    t.check("one of them run from here: what writes the report said", last(out(t, "workdir:%s;frame;buildrun:make twister;buildwait;testdump;command:Run the failed tests again" % Z, f), said), "blit: Those came from twister_report.xml: run what writes it (twister, pio test, a task), and the Tests tab reads it again once it changes")
+    t.check("not a report", last(out(t, "workdir:%s;frame;command:Read test results from a JUnit report…;text:main.c;key:Return" % Z, f), said), "blit: main.c has no test cases (a JUnit report has <testcase>s)")

@@ -354,6 +354,30 @@ def total_bytes(got):
     return out
 
 
+def test_memory_length_words_and_save(t):
+    # Milestone 18: "Show memory at…" with a length after a comma shows that
+    # much; "Show memory as bytes or words…" shows words of 4 bytes
+    # (little-endian: total's 1 as 00000001); "Save the memory shown…"
+    # writes those bytes to a file; "Show the disassembly at…" a function's.
+    setup(t)
+    P = program(t)
+    saved = t.path("mem.bin")
+    got = run(t, P + ";break:16;key:F5;debugwait:stopped;command:Show memory at\u2026;text:&total, 32;key:Return;debugwait:answers;docdump:4;"
+              "command:Show memory as bytes or words\u2026;text:4 bytes;key:Return;docdump:4;command:Save the memory shown\u2026;key:ctrl+U;text:" + saved + ";key:Return;"
+              "command:Show the disassembly at\u2026;text:main;key:Return;debugwait:answers;docdump:0;key:shift+F5;debugwait:idle")
+    lines = got.split(" ;; ")
+    tabs = [i for i, l in enumerate(lines) if l in ("Memory", "Disassembly")] + [len(lines)]
+    shown = {}
+    for i, j in zip(tabs, tabs[1:]):
+        shown.setdefault(lines[i], []).append([l for l in lines[i + 1:j] if re.match(r"^[> ] \|? *0x[0-9a-f]+ ", l)])
+    mem = shown.get("Memory", [[], []])
+    t.check("32 bytes: two lines", len(mem[0]), 2)
+    t.check("words of 4 bytes, little-endian: total's 1 as 00000001", re.match(r"^> \|0x[0-9a-f]+  [0-9a-f]{8} [0-9a-f]{8}  00000001 [0-9a-f]{8}  ", mem[1][0] if len(mem) > 1 and mem[1] else "") is not None, True)
+    data = open(saved, "rb").read() if os.path.exists(saved) else b""
+    t.check("saved: the 32 bytes shown, total's 1 at its place", (len(data), data[8:12]), (32, b"\x01\x00\x00\x00"))
+    t.check("the disassembly at main: its first instruction", len(shown.get("Disassembly", [[]])[0]), 1)
+
+
 def test_memory(t):
     # Memory: where an expression points, the cursor on its byte; bytes written
     # there (the program goes on with them); and a variable's own (M in the Debug
