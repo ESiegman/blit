@@ -3,6 +3,7 @@
 # for .github/ci/part.py to split the tests evenly and start the long ones
 # first: a test not here, or a time gone stale, still runs, in whichever
 # part is shortest.
+# (The halves of a suite run in two parts were its whole time halved.)
 actions 8
 agent 114
 build 177
@@ -11,7 +12,8 @@ compute 34
 container 31
 cubemx 12
 data 15
-debug 286
+debug:1/2 143
+debug:2/2 143
 dired 4
 edit 72
 engine 30
@@ -28,10 +30,12 @@ hdl 70
 images 109
 install 10
 isa 24
-keys 414
+keys:1/2 207
+keys:2/2 207
 langs 106
 look 36
-lsp 345
+lsp:1/2 172
+lsp:2/2 172
 lua 54
 markdown 70
 modal 183
@@ -43,7 +47,8 @@ profile 1
 profviews 30
 progress 80
 python 39
-remote 404
+remote:1/2 202
+remote:2/2 202
 rtt 25
 serial 72
 session 40

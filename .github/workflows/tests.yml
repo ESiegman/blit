@@ -102,8 +102,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
-    name: test (${{ matrix.part }} of 3)
+        part: [1, 2, 3, 4]
+    name: test (${{ matrix.part }} of 4)
     steps:
       - uses: actions/checkout@v4
 
@@ -161,7 +161,7 @@ jobs:
 
       - name: Test
         run: |
-          tests=$(python3 .github/ci/part.py build-debug ${{ matrix.part }} 3)
+          tests=$(python3 .github/ci/part.py build-debug ${{ matrix.part }} 4)
           iostat -n 0 -w 10 > cpu.log & cpu=$!
           rc=0
           ctest --test-dir build-debug -R "$tests" -j 4 --timeout 900 --output-on-failure || rc=$?

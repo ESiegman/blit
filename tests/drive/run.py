@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Runs a driven suite: tests/drive/run.py SUITE path/to/blit [--print] [-k TEXT] [--repeat N]
+"""Runs a driven suite: tests/drive/run.py SUITE path/to/blit [--print] [-k TEXT] [--repeat N] [--part K/N]
 
 Each test_ function of tests/drive/SUITE.py, in the order written, each with a
 folder and blits of its own (drive.Test). --print shows what each check got
 instead of checking it; -k runs only the tests whose names have TEXT in them;
---repeat runs the suite N times (a flake shows itself). Exit 0 when all
-passed, 1 when any failed, 77 when every test was skipped.
+--repeat runs the suite N times (a flake shows itself). --part K/N runs part K
+of N: every Nth test from the Kth, and in every part a test marked
+@drive.split, on its share of what it goes through (t.part). The N parts
+together are the whole suite, so a long one can run as N tests at once
+(CMakeLists.txt's blit_drive_test(SUITE PARTS N)). Exit 0 when all passed, 1
+when any failed, 77 when every test was skipped.
 """
 
 import importlib.util
@@ -32,6 +36,7 @@ def main(argv):
     printing = "--print" in argv
     only = argv[argv.index("-k") + 1] if "-k" in argv else None
     repeat = int(argv[argv.index("--repeat") + 1]) if "--repeat" in argv else 1
+    part = tuple(int(x) for x in argv[argv.index("--part") + 1].split("/")) if "--part" in argv else (1, 1)
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), suite + ".py")
     spec = importlib.util.spec_from_file_location("suite_" + suite, path)
     mod = importlib.util.module_from_spec(spec)
@@ -42,10 +47,12 @@ def main(argv):
     )
     if only:
         tests = [(n, f) for n, f in tests if only in n]
+    whole = [nf for nf in tests if not getattr(nf[1], "split", False)]
+    tests = [nf for nf in tests if getattr(nf[1], "split", False) or whole.index(nf) % part[1] == part[0] - 1]
     failed = ran = skipped = 0
     for round_ in range(repeat):
         for name, f in tests:
-            t = drive.Test(suite, name[5:], binary, printing)
+            t = drive.Test(suite, name[5:], binary, printing, part)
             start = time.time()
             try:
                 f(t)
