@@ -44,6 +44,7 @@ std::string trace_time(double ns) {
 }
 
 std::string trace_short_name(std::string_view n) {
+    if (n.ends_with(" [clone .kd]")) n.remove_suffix(12);  // (a kernel's descriptor's symbol, as Perfetto traces name kernels)
     // "void vadd<float>(float*, int)": "vadd<float>"; "hipLaunchKernel": itself.
     size_t open = std::string_view::npos;
     int angle = 0;

@@ -219,9 +219,8 @@ bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* 
     if (looks_like_chrome_trace(std::string_view(text).substr(0, 4096))) return read_chrome_trace(text, out, about, why);
     if (text.substr(0, 4096).find("\"rocprofiler-sdk-tool\"") != std::string::npos)
         return *why = "rocprofv3's own JSON, which blit doesn't read: open the rocpd database it wrote beside it (rocprofv3 writes one with --output-format rocpd, the default)", false;
-    if (path.ends_with(".pftrace") || path.ends_with(".perfetto-trace") || path.ends_with(".proto"))
-        return *why = "a Perfetto trace, which blit doesn't read yet (rocpd convert -f json, or open the rocpd database itself)", false;
-    return *why = "not a trace blit reads (a rocpd database, or Chrome trace JSON)", false;
+    if (looks_like_perfetto(text)) return read_perfetto_trace(text, out, about, why);
+    return *why = "not a trace blit reads (a rocpd database, a Perfetto trace, or Chrome trace JSON)", false;
 }
 
 }  // namespace blit

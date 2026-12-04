@@ -8,6 +8,7 @@ to the source.
 
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 
@@ -130,3 +131,24 @@ def test_the_index(t):
     out = subprocess.run([b, "chrome", os.path.join(t.here, "trace", "clang-time-trace.json"), "3", "Source"], capture_output=True, text=True).stdout.splitlines()
     t.check("clang's -ftime-trace: its spans and length", out[0], "Chrome trace JSON: 219 spans, 193217000 ns")
     t.check("its main thread's spans nested into rows", out[2], "track 1 clang++ parent 0 kind 1 rows 12 order 0")
+
+
+def test_an_mi300x_trace(t):
+    """rocprofv3's own, of a run on an MI300X (tests/trace/README.md), as a
+    rocpd database and as a Perfetto trace: the same calls, dispatches and
+    copies, a dispatch joined to the launch that made it."""
+    import gzip
+    setup(t)
+    with gzip.open(os.path.join(t.here, "trace", "mi300x-rocprofv3.db.gz")) as f:
+        open(t.path("proj/run_results.db"), "wb").write(f.read())
+    shutil.copy(os.path.join(t.here, "trace", "mi300x-rocprofv3.pftrace"), t.path("proj/run_results.pftrace"))
+    got = opened(t, t.path("proj/run_results.db"), "tracedump;key:/;text:vadd;key:Return;frame;tracedump:status;key:f;frame;tracedump:status")
+    t.check("the database: what ran where", got[1].strip().startswith("k on dropdeck-f728 · AMD Instinct MI300X VF (gfx942)"), True)
+    t.check("its tracks", [label(l) for l in got[5:9]], ["▾ k 481273", "Main thread 481", "Markers 481273", "▾ GPU 1 · AMD In"])
+    t.check("/vadd: the first dispatch", got[-2].split(" · ")[:2], ["vadd", "6.58 µs"])
+    t.check("f: the launch that made it", got[-1].split(" · ")[:3], ["hipLaunchKernel", "578 µs", "at 105 ms"])
+    got = opened(t, t.path("proj/run_results.pftrace"), "tracedump;key:/;text:vadd;key:Return;frame;tracedump:status;key:f;frame;tracedump:status")
+    t.check("the Perfetto trace: its kind and what is in it", "Perfetto trace · 127 ms · 130 API calls · 40 dispatches · 3 copies" in got[1], True)
+    t.check("its tracks: the process, the stream, the copies' counters, the thread", [label(l) for l in got[5:7]], ["▾ ./k 481273", "STREAM [\" 0 \"]"])
+    t.check("/vadd: the first dispatch, its name as the Profile tab's", got[-2].split(" · ")[:2], ["vadd", "6.58 µs"])
+    t.check("f: the launch, by its flow", got[-1].split(" · ")[:3], ["hipLaunchKernel", "578 µs", "at 105 ms"])

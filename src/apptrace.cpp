@@ -88,9 +88,9 @@ void App::trace_open(const std::string& path) {
         {
             std::lock_guard lock(later_mu_);
             later_.push_back([this, id, ok, ix = std::move(ix), about = std::move(about), why = std::move(why)]() mutable {
-                Doc* d = find_doc(id);
-                if (!d || !d->trace) return;
-                TraceTab& t = *d->trace;
+                Doc* tab = find_doc(id);
+                if (!tab || !tab->trace) return;
+                TraceTab& t = *tab->trace;
                 t.loading = false;
                 if (!ok) {
                     t.why = why;

@@ -25,6 +25,10 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
 // Whether a file's first bytes are a Chrome trace's ("traceEvents", or an
 // array of objects with "ph").
 bool looks_like_chrome_trace(std::string_view head);
+// A Perfetto trace (its protobuf: rocprofv3's --output-format pftrace,
+// rocprof-sys's, the Perfetto SDK's), deflated packets and all.
+bool read_perfetto_trace(std::string_view bytes, TraceIndex* out, TraceAbout* about, std::string* why);
+bool looks_like_perfetto(std::string_view head);
 // A file read as whichever of those it is (here, or another machine's:
 // a database asked there through blit's agent). (tracerocpd.cpp, blit's own.)
 bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why);

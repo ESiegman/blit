@@ -67,11 +67,14 @@ void print_tracks(const TraceIndex& x, u32 columns) {
 int main(int argc, char** argv) {
     if (argc < 2) return 2;
     const std::string what = argv[1];
-    if (what == "chrome") {
+    if (what == "chrome" || what == "perfetto") {  // (chrome|perfetto FILE ROWS [FIND])
         TraceIndex x;
         TraceAbout about;
         std::string why;
-        if (!read_chrome_trace(slurp(argv[2]), &x, &about, &why)) return std::printf("no: %s\n", why.c_str()), 1;
+        const std::string bytes = slurp(argv[2]);
+        if (!(what == "chrome" ? read_chrome_trace(bytes, &x, &about, &why) : read_perfetto_trace(bytes, &x, &about, &why))) return std::printf("no: %s\n", why.c_str()), 1;
+        if (what == "perfetto") std::printf("%s: %llu API, %llu dispatches, %llu copies, %llu markers, %llu other\n", about.program.c_str(), static_cast<unsigned long long>(about.api), static_cast<unsigned long long>(about.dispatches),
+                                            static_cast<unsigned long long>(about.copies), static_cast<unsigned long long>(about.markers), static_cast<unsigned long long>(about.spans));
         std::printf("%s: %zu spans, %llu ns\n", about.kind.c_str(), x.spans().size(), static_cast<unsigned long long>(x.length()));
         print_tracks(x, static_cast<u32>(std::atoi(argv[3])));
         if (argc > 4) {  // (find TEXT: how many, and the first's flow)
