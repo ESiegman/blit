@@ -221,8 +221,8 @@ for _d in sys.path:
 // renamed into place, so that a picture is never seen half written), its
 // title the figure's name, else its first axes' title. Nothing where there
 // is no Plots tab (BLIT_PLOTS not set, or not a folder). print, not
-// exportgraphics, which crops to what is drawn: the whole figure, the tab's
-// size. Named by the time in UTC, as blit_mpl names Python's (datetime's
+// exportgraphics, which crops to what is drawn: the whole figure, laid out
+// at the tab's size. Named by the time in UTC, as blit_mpl names Python's (datetime's
 // 'now' is the local time, and posixtime takes a time with no zone as UTC).
 constexpr const char* kBlitFigures = R"M(function blit_figures()
 %BLIT_FIGURES The open figures into blit's Plots tab (written by blit).
@@ -252,10 +252,12 @@ stamp = sprintf('%d-%d', round(posixtime(datetime('now', 'TimeZone', 'UTC')) * 1
 ppi = get(groot, 'ScreenPixelsPerInch');
 for k = 1:numel(order)
     f = figs(order(k));
-    f.Units = 'pixels';
-    f.Position(3:4) = [w h] / scale;
-    f.PaperPositionMode = 'auto';
-    drawnow;
+    % (Its size on paper, which print keeps to: its window's, set, is now and
+    % then put back by MATLAB as it places the window on its screen, after
+    % print has run or before.)
+    f.PaperUnits = 'inches';
+    f.PaperPositionMode = 'manual';
+    f.PaperPosition = [0 0 w h] / scale / ppi;
     called = f.Name;
     if isempty(called)
         ax = findobj(f, 'Type', 'axes');
