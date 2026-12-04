@@ -1575,6 +1575,8 @@ void App::run_script(const char* script) {
         } else if (verb == "nbdump") {  // the notebook in front's saved outputs on show, as "line: output"
             frame();
             std::fprintf(stderr, "%s\n", nb_dump().c_str());
+        } else if (verb == "celldump") {  // the cells of the script in front, each its kind and first line, the cursor's starred
+            std::printf("%s\n", nb_cell_dump().c_str());
         } else if (verb == "nbcells") {  // the notebook in front's cells: kind, count, same/changed/new, its outputs' kinds
             std::fputs(nb_cells_dump().c_str(), stderr);
         } else if (verb == "nbview") {  // its view, once drawn: the first row on show (@ its line), then each row as "line: text"
@@ -1803,6 +1805,12 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", size_treemap_dump().c_str());
         } else if (verb == "periphdump") {  // the Peripherals tab's lines, joined by |
             std::fprintf(stderr, "%s\n", debug_periph_dump().c_str());
+        } else if (verb == "plotsaxes") {  // the figure shown's axes: where each is drawn (in points) and its limits
+            std::fprintf(stderr, "%s\n", plots_axes_dump().c_str());
+        } else if (verb == "plotsdrawn") {  // plotsdrawn:N, the figure shown has been drawn again N times (20 s at most)
+            const std::string want = "@" + arg;
+            std::string d;
+            if (!settle_until([&] { return plots_dump(&d) && d.find(want) != std::string::npos; }, 20'000)) std::fprintf(stderr, "plotsdrawn: %s\n", d.c_str());
         } else if (verb == "plotsdump") {  // the Plots tab's figures, the one shown marked
             std::string d;
             plots_dump(&d);
@@ -1883,8 +1891,9 @@ void App::run_script(const char* script) {
             panel_show_build();
         } else if (verb == "coveragedump") {  // the coverage of the file in front, and each file's share
             std::fprintf(stderr, "%s\n", coverage_dump().c_str());
-        } else if (verb == "testdump") {  // the tests found (finding and running them waited for), and how each went
-            std::fprintf(stderr, "%s\n", test_dump().c_str());
+        } else if (verb == "testdump") {  // the tests found (finding and running them waited for), and how each went; testdump:rows, the Tests tab's rows; testdump:live:N, once N are marked while the run goes on
+            if (arg == "rows") frame();
+            std::fprintf(stderr, "%s\n", test_dump(arg).c_str());
         } else if (verb == "runconfdump") {  // the run configuration chosen, and what Debug and Profile would run
             build_settle();
             const BuildTask* t = run_config();

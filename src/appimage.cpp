@@ -202,6 +202,7 @@ bool App::image_wheel(const SDL_MouseWheelEvent& w) {
     Pane* pane = nullptr;
     const float mx = mouse_x_ * density_, my = mouse_y_ * density_;
     if (!image_hit(static_cast<int>(mx), static_cast<int>(my), &pane)) return false;
+    if (!(SDL_GetModState() & (SDL_KMOD_GUI | SDL_KMOD_CTRL)) && plots_wheel(*pane, w.y, mx, my)) return true;  // (a live figure: zoomed in its process)
     pictures().tabs.wheel(*pane->doc->image, w, mx, my, SDL_GetModState());
     dirty_ = true;
     return true;
@@ -223,11 +224,13 @@ bool App::image_mouse_down(const SDL_MouseButtonEvent& b) {
     if (!image_hit(static_cast<int>(px), static_cast<int>(py), &pane)) return false;
     focus_pane(pane);
     dirty_ = true;
+    if (plots_mouse_down(*pane, b, px, py)) return true;  // (a live figure's axes: panned in its process)
     pictures().tabs.mouse_down(*pane->doc->image, b, px, py);
     return true;
 }
 
 bool App::image_mouse_motion(const SDL_MouseMotionEvent& m) {
+    if (plots_mouse_motion(m.x * density_, m.y * density_, (m.state & SDL_BUTTON_LMASK) != 0)) return true;
     for (const std::unique_ptr<Pane>& pane : panes_) {
         if (!pane->doc || !pane->doc->image || !ImageTabs::held(*pane->doc->image)) continue;
         pictures().tabs.mouse_motion(*pane->doc->image, m.x * density_, m.y * density_);
@@ -241,6 +244,7 @@ bool App::image_mouse_motion(const SDL_MouseMotionEvent& m) {
 }
 
 void App::image_mouse_up() {
+    plots_mouse_up();
     for (const std::unique_ptr<Pane>& pane : panes_)
         if (pane->doc && pane->doc->image) ImageTabs::mouse_up(*pane->doc->image);
 }

@@ -346,7 +346,7 @@ std::string App::default_workdir() const {
     const char* home_env = SDL_getenv("HOME");
     std::string home = home_env ? home_env : "";
     while (home.size() > 1 && home.back() == '/') home.pop_back();
-    if (!pane_->doc->ed.path.empty()) {
+    if (pane_ && pane_->doc && !pane_->doc->ed.path.empty()) {  // (none while a split is being made: a terminal dock opening)
         const std::string dir = parent_of(full_path(pane_->doc->ed.path));
         if (is_remote(dir)) return dir;  // (another machine's: its own folder, without a round trip for each one above it)
         // (Asked every frame while no folder is open: the folders above are

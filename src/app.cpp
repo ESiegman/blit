@@ -232,7 +232,8 @@ bool App::init(std::string* err) {
     commands_create();
     jumps_create();
     // (A file on another machine, a picture, a PDF, a dump's waves or a table is opened once the window is up.)
-    const bool later_file = opt_.file && (is_remote(opt_.file) || ImageTabs::is_picture_path(opt_.file) || ImageTabs::is_data_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file) || TableTabs::is_table_path(opt_.file) || TableTabs::is_db_path(opt_.file) || TableTabs::is_data_path(opt_.file));
+    const bool later_file = opt_.file && (is_remote(opt_.file) || ImageTabs::is_picture_path(opt_.file) || ImageTabs::is_data_path(opt_.file) || PdfTabs::is_pdf_path(opt_.file) || WaveTabs::is_wave_path(opt_.file) || TableTabs::is_table_path(opt_.file) || TableTabs::is_db_path(opt_.file) || TableTabs::is_data_path(opt_.file) ||
+                                         std::string_view(opt_.file).substr(std::string_view(opt_.file).find_last_of('/') + 1).starts_with("events.out.tfevents."));
     bool folder = false;  // blit DIR: a folder to work in, and its session (see appsession.cpp)
     if (opt_.file && !later_file)
         loader = std::jthread([&] {
@@ -773,6 +774,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (ImageTabs::is_picture_path(full)) return image_open(full);   // a picture: in a tab of its own (appimage.cpp)
     if (PdfTabs::is_pdf_path(full)) return pdf_open(full);        // a PDF too (apppdf.cpp)
     if (WaveTabs::is_wave_path(full)) return wave_open(full);      // and a dump's waves (appwave.cpp)
+    if (!text_open_ && !is_remote(full) && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return tensorboard_open(parent_of(full)), true;  // TensorBoard's: its run's scalars, as a table
     if (TableTabs::is_db_path(full)) return table_open(full);  // a SQLite database: its tables (here or there)
     if (!text_open_ && !is_remote(full) && fwimage_path(full)) return fwimage_open(full);  // a firmware image: its ranges (appfwimage.cpp)
     if (!text_open_ && !is_remote(full) && full.ends_with(".ioc") && ioc_open(full)) return true;  // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
@@ -959,7 +961,7 @@ bool App::save() {
         tab_show(at);
     }
     lsp_format_on_save();  // (lsp.format_on_save: its server formats it first)
-    if (!pane_->doc->nb) ec_on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
+    if (!pane_->doc->nb || nb_script(*pane_->doc)) ec_on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
     if (is_remote(pane_->doc->ed.path)) {  // to another machine: written on a thread, and saved once it has been (appremote.cpp)
         history_before_save(*pane_->doc);  // (its local history, kept here from the text here: the text as read from there, then this)
         history_saved(*pane_->doc);
@@ -968,7 +970,7 @@ bool App::save() {
     }
     history_before_save(*pane_->doc);  // (the first save this session: the text on disk kept first)
     std::string err;
-    const bool notebook = pane_->doc->nb || (is_notebook_path(pane_->doc->ed.path) && nb_new(*pane_->doc));
+    const bool notebook = (pane_->doc->nb && !nb_script(*pane_->doc)) || (is_notebook_path(pane_->doc->ed.path) && !pane_->doc->nb && nb_new(*pane_->doc));  // (a script run in a kernel: its text)
     const bool saved = notebook ? nb_save(*pane_->doc, &err) : pane_->doc->ed.save(&err);  // (a notebook: written as one)
     if (!saved) tell(SDL_MESSAGEBOX_ERROR, err.c_str());
     else if (lsp_.attached()) lsp_.did_save();
@@ -985,6 +987,7 @@ bool App::save() {
         asm_saved(path);     // (its assembly made again)
         hdl_list_check(path);  // (a Verilog file list: checked again)
         lens_saved();        // (and what refers to what counted again)
+        test_saved(path);    // (the tests run again, when that is on)
         history_saved(*pane_->doc);  // (a version kept in its local history)
         if (script_) script_write(true, id);
     }

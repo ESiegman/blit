@@ -53,12 +53,20 @@ public:
     bool start(const std::string& python, const std::string& dir, const std::string& notebook_dir, std::function<void()> notify, std::string* err,
                const std::string& exports = {}, const std::vector<std::string>& wrap = {});
     // A cell's code run, once those before it have (blit's name for it: `cell`).
-    void run(u64 cell, std::string_view code, u32 columns = 0);
+    void run(u64 cell, std::string_view code, u32 columns = 0, bool reload = false);  // (reload: its folder's modules changed since, imported again first)
     // An expression's value, once the cells before it have run, written as a
     // table's CSV where the helper is (a temporary file); the answer comes
     // as a kValue event (its JSON: ok, path, rows, cols, cut; or error).
     void value(u64 id, std::string_view expr);
-    void doc(u64 id, std::string_view expr);  // (K in a notebook: the value's documentation, pydoc's, as a kValue event with "doc" and "text")
+    // Its variables, as a CSV's text (name, type, shape, value): a value
+    // event with "vars": true and "csv".
+    void variables(u64 id);
+    void doc(u64 id, std::string_view expr);
+    // Completions where `pos` is in `code` (a cell's text up to and past
+    // the cursor), from what the kernel holds: IPython's completer, else
+    // rlcompleter's over its names. A kValue event with "complete" and
+    // "items" ([start in code, text, type] each).
+    void complete(u64 id, std::string_view code, u32 pos);  // (K in a notebook: the value's documentation, pydoc's, as a kValue event with "doc" and "text")
     // fit (a remote kernel's): the array kept there by this id, and only its
     // overview written (every step'th pixel, the step a power of two that
     // brings its larger side to fit or under), "step" in the answer; its
@@ -77,6 +85,15 @@ public:
 
     // The helper's text (for the tests).
     static std::string_view helper();
+
+    // A question whose answer goes to whoever asked, not to poll(): from
+    // any thread, waiting for it (`ms` at most; false then, or when the
+    // kernel has ended or ends meanwhile). `fields` are the request's JSON
+    // members without its id ("\"op\":\"table_rows\",\"of\":3"); the
+    // answer is the helper's line. Held by what asks (a kernel's table,
+    // kerneltable.hpp), it outlives the Kernel.
+    using Ask = std::function<bool(const std::string& fields, std::string* answer, int ms)>;
+    Ask asker() const;
 
     struct Link;  // (kernel.cpp: its process and pipes, and the thread reading it)
 

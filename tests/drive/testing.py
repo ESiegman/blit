@@ -512,6 +512,57 @@ def test_no_ctest(t):
     t.check("ctest not installed, pytest's tests found: said above them", got, "ctest is not installed on %s, so CTest's tests are not listed | tests/test_v.py: .test_one .test_two" % t.machine)
 
 
+LIVE_PY = '''import time
+
+import pytest
+
+X = 1
+
+
+def test_first():
+    assert X == 2
+
+
+class TestGroup:
+    def test_in(self):
+        pass
+
+    @pytest.mark.parametrize("n", [1, 2])
+    def test_case(self, n):
+        assert n < 2
+
+
+@pytest.mark.skip(reason="not now")
+def test_skipped():
+    pass
+
+
+def test_slow():
+    time.sleep(3)
+'''
+
+
+def test_live_pytest(t):
+    # pytest's tests marked as each ends (blit's plugin says so in the
+    # output, which the Tests tab reads as it comes): a failure with the line
+    # in its test's file and its message, which is a problem there too; a
+    # class and a test's cases a level in, in the tab; and "Run the tests on
+    # each save": a file saved, the failed ones again.
+    setup(t)
+    if not has_pytest():
+        t.skip("no pytest")
+    t.write("live/tests/test_live.py", LIVE_PY)
+    P, f = t.path("live"), t.path("live/tests/test_live.py")
+    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump:live:5" % P, f), unsaid)
+    t.check("as they end, the run going on", got,
+            "running: xtest_first@test_live.py:9 (assert 1 == 2) +test_in +test_case[1] xtest_case[2]@test_live.py:18 (assert 2 < 2) -test_skipped")
+    got = out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show Tests;testdump:rows;buildmarks;problemsdump" % P, f)
+    t.check("the tab: the class and the test's cases a level in", [l for l in got if l.startswith("tests/test_live.py")][-1],
+            "tests/test_live.py (pytest) 6 |   xtest_first |   TestGroup 3 |     +test_in |     test_case 2 |       +test_case[1] |       xtest_case[2] |   -test_skipped |   +test_slow")
+    t.check("a failure at its line, in the file", [l for l in got if "9:" in l][0], "9:5-17E")
+    t.check("and in the problems", [l for l in got if l.startswith("button:")][-1].split(" | ")[3:], [">E 9 test_first failed: assert 1 == 2", "E 18 test_case[2] failed: assert 2 < 2"])
+    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Test on each save;key:ctrl+End;text:X = 2\n;command:Save;testdump" % P, f), unsaid)
+    t.check("saved: the failed ones run again", got, "tests/test_live.py: +test_first +test_in +test_case[1] xtest_case[2] -test_skipped +test_slow | here: 8+ 13+ 17+ 17x 22. 26+")
 TWISTER = """<?xml version='1.0' encoding='utf-8'?>
 <testsuites>
 <testsuite name="qemu_cortex_m3" time="12.1" tests="3" failures="1" errors="0" skipped="1">

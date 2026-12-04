@@ -118,6 +118,10 @@ def test_what_each_folder_builds_with(t):
     t.check('uv: run, test, sync', run(t, d + "/uv", "builddump"), 'Python: >Run Test Sync')
     t.check("pip: its .venv's python", run(t, d + "/pip", "builddump"), 'Python: >Install (editable)')
     t.check("other languages are init.lua's to add", run(t, d + "/rs", "builddump"), 'nothing')
+    # A script that says what it needs (PEP 723): run by uv with it.
+    t.write("pep/tool.py", '# /// script\n# requires-python = ">=3.11"\n# dependencies = ["rich"]\n# ///\nimport rich\n')
+    t.write("pep/plain.py", "print(1)\n")
+    t.check("a PEP 723 script: uv run --script", run(t, d + "/pep", "builddump"), "Python: >Run tool.py (uv)")
 
 
 def test_the_active_cmake_configuration(t):
@@ -877,7 +881,7 @@ def test_run_configurations(t):
         print("build: Capture a frame skipped (Metal's gpucapture is a Mac's)")
     t.write("rc/.blit/run.json", '{ "configurations": [ { "name": "x" } ] }\n')
     said = [l for l in t.once("workdir:%s;frame;builddump" % r, size="1000x700") if l.startswith("blit: ")]
-    t.check('a configuration without its program: said', said[-1] if said else "", 'blit: .blit/run.json: a configuration needs a "name" and a "program"')
+    t.check('a configuration without its program: said', said[-1] if said else "", 'blit: .blit/run.json: a configuration needs a "name" and a "program" (or a Python "module")')
     t.write("fresh/Makefile", "all:\n\ttrue\n")
     t.check('Edit the run configurations: made, with one to fill in', run(t, t.path("fresh"), "command:Edit the run configurations;frame;lsptext"), '{ /   "configurations": [ /     { /       "name": "fresh", /       "program": "build/fresh", /       "args": [], /       "env": {}, /       "cwd": "." /     } /   ] / } / ')
 

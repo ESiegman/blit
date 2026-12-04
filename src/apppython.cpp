@@ -685,12 +685,12 @@ void App::py_pin() {
 // The folder whose Python the status bar names: the Python file's in front's.
 static std::string python_file_dir(const Doc& d, bool py) {
     const std::string& p = d.ed.path;
-    if (!py || p.empty() || d.term || d.nb) return {};
+    if (!py || p.empty() || d.term) return {};  // (a notebook's: none, its callers say)
     return parent_of(is_remote(p) ? p : full_path(p));
 }
 
 std::string App::py_status(const Doc& d, bool* missing) {
-    const std::string dir = python_file_dir(d, d.lang == "python" || (d.lang.empty() && (d.ed.path.ends_with(".py") || d.ed.path.ends_with(".pyi"))));
+    const std::string dir = python_file_dir(d, (!d.nb || nb_script(d)) && (d.lang == "python" || (d.lang.empty() && (d.ed.path.ends_with(".py") || d.ed.path.ends_with(".pyi")))));
     if (dir.empty()) return {};
     const std::optional<PyFound> f = py_known(dir);
     if (f && !f->missing.empty()) {  // (what would run it is not installed: said, in its place)
@@ -708,7 +708,7 @@ std::string App::py_status(const Doc& d, bool* missing) {
 // it (in its session).
 void App::py_choose() {
     const Doc& d = *pane_->doc;
-    std::string dir = python_file_dir(d, d.ed.path.ends_with(".py") || d.ed.path.ends_with(".pyi") || d.lang == "python");
+    std::string dir = python_file_dir(d, (!d.nb || nb_script(d)) && (d.ed.path.ends_with(".py") || d.ed.path.ends_with(".pyi") || d.lang == "python"));
     if (dir.empty()) dir = build_root();
     if (dir.empty()) return;
     py_when(dir, [this, dir] {

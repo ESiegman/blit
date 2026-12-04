@@ -20,6 +20,10 @@ fi
         'builtin' 'typeset' -gi _blit_ran=0
         _blit_precmd() {
             'builtin' 'local' ret=$?
+            if [[ -n "${BLIT_VENV-}" ]]; then  # (the project's venv, activated: after .zprofile, which may set the PATH)
+                'builtin' 'export' VIRTUAL_ENV="$BLIT_VENV" PATH="$BLIT_VENV/bin:$PATH"
+                'builtin' 'unset' 'BLIT_VENV'
+            fi
             if (( _blit_ran )); then
                 'builtin' 'printf' '\e]133;D;%s\a' "$ret"
                 _blit_ran=0

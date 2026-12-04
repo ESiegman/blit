@@ -36,6 +36,8 @@ struct TestCase {
     Result result = kNotRun;
     std::string message;  // a failure's, as its report gave it
     double seconds = 0;
+    std::string fail_path;  // (pytest's, as blit's plugin says it: where in its file it failed)
+    u32 fail_line = 0;
 };
 
 // A test runner run as shell commands (VUnit's, SVUnit's, and those

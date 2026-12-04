@@ -130,6 +130,7 @@ class DocLibrary;      // the document library (doclib.hpp)
 struct PackRef;        // a CMSIS-Pack (packs.hpp)
 struct PdfView;      // a PDF's tab (pdftabs.cpp)
 struct TableView;    // a table's tab (tabletabs.cpp)
+class TableSource;  // where its rows come from (table.hpp)
 struct WaveView;     // a dump's waves' tab (wavetabs.cpp)
 struct RemoteEntry;  // a folder's entry on another machine (remote.hpp)
 struct ProbeRow;     // a row of the probe picker (probes.hpp)
@@ -796,6 +797,10 @@ private:
     void own_completions(u64 start, u64 cur);
     void snippet_items(const std::string& lang, std::vector<CompletionItem>* out);  // (appsnippet.cpp)
     const std::vector<CompletionItem>& comp_items() const;
+    void comp_kernel(u64 anchor, std::vector<CompletionItem> items);  // a notebook's kernel's completions, shown with the rest
+    void nb_complete_ask(u64 anchor);  // the kernel asked what it would complete at the cursor (appnotebook.cpp)
+    void nb_complete_answer(Doc& d, const std::string& json);
+    bool nb_kernel_up();  // the document in front is a notebook whose kernel is running, and idle
     u64 comp_items_serial() const;
     bool lsp_key(const SDL_KeyboardEvent& k);
     bool lsp_completing() const;  // a completion list is open
@@ -1010,6 +1015,14 @@ private:
     bool plots_key(const SDL_KeyboardEvent& k);
     void plots_size();
     bool plots_dump(std::string* out);
+    // A live matplotlib figure (its process going on): dragged in an axes it
+    // pans, the wheel zooms about the mouse, two clicks go back home; the
+    // mouse over it says where it is in the data. True: the Plots tab took it.
+    bool plots_mouse_down(Pane& pane, const SDL_MouseButtonEvent& b, float px, float py);
+    bool plots_mouse_motion(float px, float py, bool held);
+    bool plots_mouse_up();
+    bool plots_wheel(Pane& pane, float y, float mx, float my);
+    std::string plots_axes_dump();
     struct Plots;
     std::shared_ptr<Plots> plots_;
     std::vector<std::shared_ptr<ManJob>> man_jobs_;
@@ -1796,6 +1809,11 @@ private:
     bool table_open(const std::string& full, Pane* in = nullptr, size_t in_at = 0, std::string* bytes = nullptr);  // (in: in that tab's place; bytes: fetched already)
     // The table tab `doc`'s cells in inks of their own: {source row, column, ink of the palette} each.
     void table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks);
+    // TensorBoard's logs (a folder's events files, its runs its folders):
+    // their scalars by step in the table view, to plot (apptable.cpp).
+    void tensorboard_pick();
+    void tensorboard_open(const std::string& dir);
+    bool table_open_source(const std::string& name, std::function<std::unique_ptr<TableSource>(std::stop_token, std::function<void()>, std::string*)> make, std::function<void(const std::string&)> enter = {}, u64 in_doc = 0);  // rows from elsewhere (a kernel's frame); enter: Enter on a row, given its first cell; in_doc: in that tab, in place of what it had
     bool doc_in_place(Pane* in, size_t in_at, std::shared_ptr<Doc> fresh);  // (apptabs.cpp: a tab that was to show a file's text given to another kind)
     void table_toggle();  // the table in front as its text, or the CSV or TSV file in front as a table
     void table_sync();
@@ -2004,7 +2022,19 @@ private:
     bool nb_save(Doc& d, std::string* err);
     std::string nb_json(Doc& d);
     bool nb_new(Doc& d);
+    std::shared_ptr<struct LspWorkspaceEdit> py_renamed_imports(const std::string& root, const std::string& dir, const std::vector<struct DirOp>& ops);  // (appdired.cpp: a module renamed, its imports elsewhere)
+    void py_offer_imports(std::shared_ptr<struct LspWorkspaceEdit> edit);
+    void nb_script_kernel();  // a Python script's # %% cells in a kernel of its own, the notebook's view beside it
+    static bool nb_script(const Doc& d);  // (its # %% cells run so: saved as its text)
     bool nb_run_cell();
+    // The cells of a script with "# %%" (a notebook's, or any): run and
+    // stay, run those above or from here down, insert, delete, move, split,
+    // merge, make code or Markdown, go to the next or the one before, and
+    // clear a notebook's outputs (appnotebook.cpp; nb_cell_dump for the tests).
+    enum class CellOp : u8 { kRunStay, kRunInsert, kRunAbove, kRunBelow, kInsertAbove, kInsertBelow, kDelete, kMoveUp, kMoveDown, kSplit, kMerge, kCode, kMarkdown, kNext, kPrevious, kClear, kClearAll };
+    bool nb_cell(CellOp op);
+    std::string nb_cell_dump();
+    void nb_trace_go(u64 source, const std::string& link);  // a traceback's place in a notebook's output: "trace:path:N", "cell:COUNT:N"
     void nb_value_at_cursor(bool picture = false);
     void array_picture();  // "Show the array at the cursor as a picture": the debugger's (debugpy, paused) or the notebook's  // picture: the array as a picture, in the inspector
     std::string expr_at_cursor();  // the expression chosen, else the dotted name under the cursor
@@ -2026,11 +2056,14 @@ private:
     std::map<u64, std::pair<u64, std::shared_ptr<struct Report>>> reports_;  // (each report's, read at its revision)
     u32 report_tables_ = 0;
     void nb_value_shown(Doc& d, const std::string& json_line);
+    void nb_variables();  // "Show the notebook's variables": its kernel's, in a table that follows its runs
+    void nb_variables_shown(Doc& d, const std::string& csv);
     bool nb_key(const SDL_KeyboardEvent& k);
     void nb_marks(FrameDesc& fd);
     std::string nb_dump();
     std::string nb_cells_dump();
-    bool nb_model(const Doc& d, u64* gen, std::shared_ptr<const std::vector<NotebookCell>>* cells = nullptr, std::string* lang = nullptr) const;
+    bool nb_model(const Doc& d, u64* gen, std::shared_ptr<const std::vector<NotebookCell>>* cells = nullptr, std::string* lang = nullptr,
+                  std::shared_ptr<const std::map<std::string, std::string>>* widgets = nullptr) const;
     bool nb_set_outputs(Doc& d, size_t cell, std::string_view outputs, i64 count);
     // Its kernel (kernel.hpp): cells run in it, their outputs put in the model.
     Doc* nb_of(Doc& d);
@@ -2192,6 +2225,10 @@ private:
     void debug_attach(i64 pid);
     void debug_ranks();
     void debug_core_pick();
+    void debug_pyspy_pick();
+    void debug_py_listen_pick();
+    void debug_py_attach_pick();
+    void debug_native_too();
     void debug_core(const std::string& program, const std::string& core);
     void debug_rr_record();  // "Record the program with rr" (Linux)
     void debug_rr_pick();    // "Replay an rr recording…"
@@ -2296,6 +2333,9 @@ private:
     void test_waves(size_t i);  // a test's waves: its counterexample's trace, else the dump its last run wrote
     void test_waves_chosen();   // (the Tests tab's chosen test's; none chosen, the first that failed)
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results);  // (a task's output's, as it gives them)
+    void test_live(u64 doc, const std::vector<BuildScan::TestResult>& results);  // (a run's, pytest's, as blit's plugin says each as it ends)
+    void test_saved(const std::string& path);  // (a file saved: the tests run again, when that is on)
+    void test_on_save_toggle();
     std::vector<size_t> test_at_cursor();
     const std::vector<std::pair<u32, int>>& test_defs(const Doc& d);
     u32 test_gutter(const Doc& d, u64 line);
@@ -2304,7 +2344,7 @@ private:
     void test_panel_draw(struct TextBox& box, bool focused);
     void test_panel_click(int row, int col, const SDL_MouseButtonEvent& b);
     bool test_panel_key(const SDL_KeyboardEvent& k);
-    std::string test_dump();
+    std::string test_dump(const std::string& how = {});  // (rows: the tab's rows; live:N, N tests marked while the run goes on)
     const struct FileCoverage* test_coverage(const Doc& d);  // (the lines a run with coverage ran in it, while shown and the file is as it was)
     void test_coverage_toggle();
     bool test_junit_read(const std::string& path, bool say);  // a JUnit report's results, under its name (apptest.cpp)

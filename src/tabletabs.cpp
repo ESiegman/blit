@@ -336,6 +336,7 @@ struct TableView {
     std::string message;
     bool message_bad = false;
     std::string clip, opened;
+    std::function<void(const std::string&)> on_enter;  // (rows from elsewhere: Enter on one, given its first cell)
     u64 rows_gen = 0;  // (counts up as the rows shown change)
     std::unordered_map<u64, u32> inks;  // cells' own inks, by (source row << 20 | column): cell_inks()
 
@@ -1237,6 +1238,11 @@ struct TableTabs::Impl {
     // Enter: a database's table opens; a cell naming a place in a file goes
     // there; a long one opens to be read.
     void enter(TableView& v) {
+        if (v.on_enter) {
+            const std::string name = cell(v, v.row, 0);
+            v.opened = "row " + name;
+            return v.on_enter(name);
+        }
         if (v.members && v.src == v.listing) {
             const std::string name = cell(v, v.row, 0);
             if (v.data == DataKind::kHdf5 && cell(v, v.row, 1) == "group") return say(v, name + " is a group: its datasets are listed under it");
@@ -1373,6 +1379,25 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
         } else {
             d.src = CsvSource::open_file(full, stop, progress, &d.why);
         }
+    });
+    return v;
+}
+
+std::shared_ptr<TableView> TableTabs::open_source(const std::string& name, u64 doc, MakeSource make, std::function<void(const std::string&)> enter) {
+    auto v = std::make_shared<TableView>();
+    v->on_enter = std::move(enter);
+    v->doc = doc;
+    v->gpu = &impl_->gpu;
+    v->path = v->name = name;
+    std::shared_ptr<TableShared> sh = v->sh;
+    impl_->read(*v, [sh, make = std::move(make)](std::stop_token stop, TableDone& d) {
+        d.src = make(stop, [sh] {
+            {
+                std::lock_guard lock(sh->mu);
+                sh->done.emplace_back();  // (rows have come: drawn again)
+            }
+            post_wake(Wake::kTable);
+        }, &d.why);
     });
     return v;
 }

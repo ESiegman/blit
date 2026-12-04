@@ -373,7 +373,11 @@ std::string Profile::to_json() const {
         json::quote(o, file);
         o += ":[";
         bool one = true;
-        for (const auto& [line, w] : by_line) o += std::format("{}[{},{},{}]", one ? "" : ",", line, w.self, w.total), one = false;
+        for (const auto& [line, w] : by_line) {
+            o += std::format("{}[{},{},{}", one ? "" : ",", line, w.self, w.total);
+            o += w.hits ? std::format(",{}]", w.hits) : std::string("]");
+            one = false;
+        }
         o += "]";
     }
     return o + "}}";
@@ -423,7 +427,8 @@ bool Profile::from_json(std::string_view text, Profile* out, std::string* err) {
         for (json::Value a : f) p.insns[fid][static_cast<u64>(a.at(0).number())] = static_cast<u64>(a.at(1).integer());
     }
     for (json::Value file : r["lines"])
-        for (json::Value l : file) p.lines[std::string(file.key())][static_cast<u32>(l.at(0).integer())] = {static_cast<u64>(l.at(1).integer()), static_cast<u64>(l.at(2).integer())};
+        for (json::Value l : file) p.lines[std::string(file.key())][static_cast<u32>(l.at(0).integer())] = {static_cast<u64>(l.at(1).integer()), static_cast<u64>(l.at(2).integer()),
+                                                                                    l.size() > 3 ? static_cast<u64>(l.at(3).integer()) : 0};
     if (p.nodes.empty() || p.funcs.empty()) {
         if (err) *err = "the profile's file is damaged";
         return false;
@@ -1580,6 +1585,122 @@ struct ProfileJob::Impl {
         set(kDone, "Done");
     }
 
+    // A Python program's: its time by Tachyon (Python 3.15 and later: its
+    // profiling.sampling, writing pstats) or else py-spy (speedscope's
+    // JSON, its children followed: a "uv run" too); its memory by memray,
+    // run then transformed into speedscope's JSON (the allocations that make
+    // its high-water mark). Run through a shell there, in dir; then read.
+    template <class Clean>
+    void python(const ProfileRequest& req, std::shared_ptr<Profile> p, const std::string& host, const std::string& there, const std::string& cwd, const std::string& dir,
+                const std::shared_ptr<Remote>& remote, Clean& clean) {
+        const std::string where = host.empty() ? "" : " on " + host;
+        const std::string prefix = host.empty() ? std::string() : remote_prefix(host);
+        if (req.kind != ProfileRequest::kTime && req.kind != ProfileRequest::kMemory) {
+            clean();
+            return fail("a Python program's time on the CPU (Tachyon, py-spy) or its memory (memray) is recorded");
+        }
+        const bool memory = req.kind == ProfileRequest::kMemory;
+        auto q = [](const std::string& w) {
+            std::string out = "'";
+            for (const char c : w) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
+            return out + "'";
+        };
+        const std::string py = req.python, freq = std::to_string(std::clamp<u32>(req.frequency, 1, 20000));
+        std::string sh = "PATH=\"$PATH:$HOME/.local/bin\"\nout=\"$1\"; shift\n";
+        for (const std::string& e : req.env) sh += "export " + q(e) + "\n";
+        if (memory)
+            sh += "if " + py + " -c 'import memray' 2>/dev/null; then m=\"" + py + " -m memray\"\n"
+                  "elif command -v memray >/dev/null 2>&1; then m=memray\n"
+                  "else exit 127; fi\n"
+                  "echo memray > \"$out.tool\"\n"
+                  "$m run -q -o \"$out.bin\" \"$@\"; code=$?\n"
+                  "[ -f \"$out.bin\" ] && $m transform speedscope -f -o \"$out.json\" \"$out.bin\" >\"$out.said\" 2>&1\n"
+                  "exit $code\n";
+        else
+            // (Tachyon reads the program's memory, which on a Mac only root may:
+            // there py-spy, unless root. BLIT_PY_PROFILER=py-spy or tachyon chooses.)
+            sh += "tachyon=1; [ \"$(uname)\" = Darwin ] && [ \"$(id -u)\" != 0 ] && tachyon=\n"
+                  "case \"${BLIT_PY_PROFILER:-}\" in py-spy) tachyon= ;; tachyon) tachyon=1 ;; esac\n"
+                  "if [ -n \"$tachyon\" ] && " + py + " -c 'import sys, profiling.sampling; sys.exit(sys.version_info < (3, 15))' 2>/dev/null; then\n"
+                  "  echo Tachyon > \"$out.tool\"\n"
+                  "  exec " + py + " -m profiling.sampling run -r " + freq + " --pstats -o \"$out.pstats\" \"$@\"\n"
+                  "elif [ \"${BLIT_PY_PROFILER:-}\" != tachyon ] && command -v py-spy >/dev/null 2>&1; then\n"
+                  "  echo py-spy > \"$out.tool\"\n"
+                  "  exec py-spy record --subprocesses -r " + freq + " --format speedscope -o \"$out.json\" -- " + py + " \"$@\"\n"
+                  "else exit 127; fi\n";
+        std::vector<std::string> argv{"/bin/sh", "-c", sh, "sh", dir + "/profile"};
+        if (there.starts_with("-m ")) argv.insert(argv.end(), {"-m", there.substr(3)});
+        else argv.push_back(there);
+        argv.insert(argv.end(), req.args.begin(), req.args.end());
+        Run r;
+        std::string err;
+        if (!start(remote, argv, cwd, &r, &err)) {
+            clean();
+            return fail(err);
+        }
+        {
+            std::lock_guard lock(mu);
+            run = r;
+            recording = true;
+            started = std::chrono::steady_clock::now();
+        }
+        set(kRecording, std::string(memory ? "Recording its memory" : "Recording") + where);
+        if (stop) r.signal(SIGINT);
+        std::string output, rec_err;
+        const int code = finish(r, &output, &rec_err, 64 * 1024);
+        {
+            std::lock_guard lock(mu);
+            recording = false;
+        }
+        p->output = output.empty() ? rec_err : output + (rec_err.empty() ? "" : "\n" + rec_err);
+        if (quit) {
+            clean();
+            return fail("Stopped");
+        }
+        if (code == 127 && p->output.find("profiling.sampling") == std::string::npos) {
+            clean();
+            return fail(memory ? "a Python program's memory is recorded by memray, which is not installed" + where + " (pip install memray, in the project's Python)"
+                               : "a Python program's time is recorded by Tachyon (Python 3.15 and later) or py-spy, and neither is there" + where +
+                                     " (pip install py-spy, or uv tool install py-spy)");
+        }
+        // Which tool wrote what: its file read (there, through the agent).
+        std::string tool, ignore;
+        {
+            Run t;
+            if (start(remote, {"cat", dir + "/profile.tool"}, "", &t, &ignore)) finish(t, &tool, &ignore);
+            tool = last_line(tool);
+        }
+        const std::string file = dir + (tool == "Tachyon" ? "/profile.pstats" : "/profile.json");
+        set(kReading, "Reading what " + (tool.empty() ? std::string("it") : tool) + " recorded" + where);
+        Profile got;
+        std::string why;
+        const bool ok = req.reader && req.reader(prefix + file, {}, &got, &why);
+        if (!ok && memory) {  // (why memray could not transform it)
+            Run t;
+            std::string said;
+            if (start(remote, {"cat", dir + "/profile.said"}, "", &t, &ignore)) finish(t, &said, &ignore);
+            if (!last_line(said).empty()) why = last_line(said);
+        }
+        clean();
+        if (quit) return fail("Stopped");
+        if (!ok) return fail((tool.empty() ? std::string("the profiler") : tool) + " recorded nothing that could be read" + where + (why.empty() ? std::string() : ": " + why) +
+                             (code != 0 ? " (it ended with " + std::to_string(code) + ")" : std::string()));
+        got.program = p->program;
+        got.args = p->args;
+        got.host = host;
+        got.when = p->when;
+        got.output = p->output;
+        got.backend = tool;
+        got.kind = memory ? "memory" : "time";
+        auto res = std::make_shared<Profile>(std::move(got));
+        res->finish();
+        {
+            std::lock_guard lock(mu);
+            result = std::move(res);
+        }
+        set(kDone, "Done");
+    }
+
     // The GPU's (a program with HIP's code in it): rocprofv3 or
     // rocprof-compute run on the program's machine, what they make kept
     // beside the project there (.blit/profiles/gpu), then read.
@@ -1862,7 +1983,7 @@ struct ProfileJob::Impl {
         // programs in user space, which is what a time or memory profile
         // records; at 3 and 4 (Debian's and Ubuntu's) nothing; a waiting
         // profile reads the scheduler's events, which need 1 or lower.
-        if (tool == "perf") {
+        if (tool == "perf" && req.python.empty()) {
             std::string setting = "/proc/sys/kernel/perf_event_paranoid";
             if (const char* f = std::getenv("BLIT_PERF_PARANOID"); f && *f) setting = f;  // (the tests: a file standing in for it, as BLIT_USB_ROOT for sysfs)
             Run pr;
@@ -1910,6 +2031,7 @@ struct ProfileJob::Impl {
             }
         };
 
+        if (!req.python.empty()) return python(req, p, host, there, cwd, dir, remote, clean);
         if (req.kind == ProfileRequest::kAllocations) return allocations(req, p, there, cwd, dir, remote != nullptr, clean);
 
         // Record.

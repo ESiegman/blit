@@ -16,6 +16,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import drive  # noqa: E402
@@ -342,6 +343,186 @@ def test_plots_tab(t):
     t.check("x: dropped", got[4] if len(got) > 4 else "", "2 plots pillow >own")
     import glob
     t.check("(the figures Python wrote, for blit to take: two left once x dropped one)", len(glob.glob(t.path("cache/plots/*/*.png"))), 2)
+
+
+
+def test_a_live_figure(t):
+    # A matplotlib figure stays live while its script waits at its end, as
+    # a window would: dragged in its axes it pans, the wheel zooms about
+    # the mouse, two clicks go back home, each drawn again by matplotlib
+    # in the process (blit_mpl's thread); the mouse over it says where it
+    # is in the data; q lets it go, and the script ends.
+    import shutil
+    import subprocess
+    py = shutil.which("python3")
+    if not py or subprocess.run([py, "-c", "import matplotlib"], capture_output=True).returncode != 0:
+        t.skip("no matplotlib")
+    t.write("p/fig.py", "import matplotlib.pyplot as plt\nfig, ax = plt.subplots()\nax.plot([0, 10], [0, 100])\n"
+            "ax.set_xlim(0, 10)\nax.set_ylim(0, 100)\nax.set_title('line')\nplt.show()\nopen('done', 'w').close()\n")
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
+    t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' %s -i +m" % ("/bin/dash" if t.mac else "/bin/sh")
+    p = t.path("p")
+    b = t.blit(p + "/fig.py", size="1400x800")
+    try:
+        b("workdir:%s;term:%s;termlast:$;text:%s fig.py;key:Return;plotswait:1;termwait:live;frame;frame" % (p, p, py))
+        t.check("shown, and live", b.last("plotsdump"), "1 plots >line*")
+        axes = b.last("plotsaxes")
+        m = re.match(r"axes 0 at (\d+),(\d+),(\d+),(\d+) x 0\.\.10 y 0\.\.100$", axes)
+        t.check("its axes, where drawn, and their limits", bool(m), True)
+        if not m:
+            print(axes)
+            return
+        x0, y0, x1, y1 = (int(g) for g in m.groups())
+        cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+        at = re.search(r" ; at x=([-0-9.e]+) y=([-0-9.e]+)$", b.last("mouse:%d,%d;frame;plotsaxes" % (cx, cy)))
+        t.check("the mouse over it: where, in the data (its middle, to a pixel or two)", bool(at) and abs(float(at.group(1)) - 5) < 0.3 and abs(float(at.group(2)) - 50) < 3, True)
+        lims = lambda got: [float(v) for v in re.search(r" x ([-0-9.e]+)\.\.([-0-9.e]+) y ([-0-9.e]+)\.\.([-0-9.e]+)", got).groups()]
+
+        def after(script, was):
+            """The axes' limits once the figure has been drawn again with others than `was`."""
+            got = b.last(script + ";frame;plotsaxes")
+            for _ in range(100):
+                if lims(got) != was:
+                    break
+                got = b.last("wait:100;frame;plotsaxes")
+            return lims(got)
+        panned = after("click:%d,%d;drag:%d,%d;release" % (cx, cy, cx - (x1 - x0) // 10, cy), [0, 10, 0, 100])
+        t.check("dragged a tenth of the way left: panned a tenth to the right", [round(v) for v in panned], [1, 11, 0, 100])
+        zoomed = after("mouse:%d,%d;wheel:1" % (cx, cy), panned)
+        t.check("the wheel: closer by a tenth, about the mouse", (round(zoomed[1] - zoomed[0], 2), panned[0] < zoomed[0] < zoomed[1] < panned[1]),
+                (round((panned[1] - panned[0]) / 1.1, 2), True))
+        t.check("two clicks: home", after("click:%d,%d,2" % (cx, cy), zoomed), [0, 10, 0, 100])
+        out = b("key:q;wait:300;plotsdump")
+        t.check("q: let go", [re.sub(r"@\d+", "", l) for l in out], ["blit: The figure is let go", "1 plots >line"])
+        for _ in range(100):
+            if os.path.exists(t.path("p/done")):
+                break
+            time.sleep(0.1)
+        t.check("and the script ends", os.path.exists(t.path("p/done")), True)
+    finally:
+        b.close()
+
+
+PYSPY_DUMP = r'''[
+ {"pid": PID, "thread_id": 1, "thread_name": "MainThread", "os_thread_id": 11, "active": true, "owns_gil": true,
+  "frames": [{"name": "crunch", "filename": "@/p/work.py", "module": null, "short_filename": "work.py", "line": 3,
+              "locals": [{"name": "n", "addr": 1, "arg": true, "repr": "5"}, {"name": "total", "addr": 2, "arg": false, "repr": "10"}], "is_entry": false},
+             {"name": "<module>", "filename": "@/p/work.py", "module": null, "short_filename": "work.py", "line": 7,
+              "locals": [], "is_entry": true}]},
+ {"pid": PID, "thread_id": 2, "thread_name": "worker", "os_thread_id": 12, "active": false, "owns_gil": false,
+  "frames": [{"name": "wait", "filename": "<frozen threading>", "module": null, "short_filename": "threading", "line": 359,
+              "locals": [{"name": "self", "addr": 3, "arg": true, "repr": "<Condition>"}], "is_entry": false},
+             {"name": "loop", "filename": "@/p/work.py", "module": null, "short_filename": "work.py", "line": 5,
+              "locals": [{"name": "q", "addr": 4, "arg": true, "repr": null}], "is_entry": false}]}
+]
+'''
+
+
+def test_what_this_process_is_doing(t):
+    # "Show what this process is doing…": a Python process chosen, py-spy's
+    # dump of it (--json --locals) shown in the Debug tab as a stop is: its
+    # threads (the one with the GIL said), each one's stack and each frame's
+    # locals; "Dump again" takes another, "Close" ends it. Nothing is
+    # attached. (py-spy here is a stand-in that prints a dump; one that
+    # cannot read the process says why.)
+    setup(t)
+    t.write("p/work.py", "def crunch(n):\n    total = n * 2\n    return total\n\ndef loop(q):\n    return q\ncrunch(5)\n")
+    target = subprocess.Popen(["python3", "-c", "import time; time.sleep(120)", "blit-pyspy-target"])
+    try:
+        t.write("dump.json", PYSPY_DUMP.replace("PID", str(target.pid)).replace("@", t.dir))
+        t.write("bin/py-spy", "#!/bin/sh\necho \"$@\" >> %s\ncat %s\n" % (t.path("asked"), t.path("dump.json")), mode=0o755)
+        env = {"PATH": t.path("bin") + ":" + os.environ["PATH"]}
+        pick = "command:Show what this process is doing…;text:%d  python3;key:Return;settle;" % target.pid
+        got = run(t, pick + "debugdump;debugrows:Threads:3;debugrows:Variables:4;debugpick:threads:2;debugdump;debugrows:Call stack:3;key:shift+F5;debugdump", env=env)
+        t.check("its threads, the main one's stack and the frame's locals",
+                got.split(" ;; ")[:3],
+                ["stopped (py-spy dump); threads: 2, #1 shown; stack: crunch@3 <module>@7; vars: n=5 total=10",
+                 "Threads 2 | \u25b8 MainThread (has the GIL) py-spy dump | worker (idle)",
+                 "Variables | Locals | n = 5 | total = 10"])
+        t.check("another thread: its stack, a frame of no file's passed over", got.split(" ;; ")[3:5],
+                ["stopped (py-spy dump); threads: 2, #2 shown; stack: wait loop@5; vars: q=?", "Call stack 2 | wait | \u25b8 loop work.py:5"])
+        t.check("closed", got.split(" ;; ")[5:], ["idle"])
+        with open(t.path("asked")) as f:
+            t.check("what py-spy was asked", f.read().strip(), "dump --json --locals --pid %d" % target.pid)
+        t.write("bin/py-spy", "#!/bin/sh\necho 'Error: Permission Denied: Try running again with elevated permissions' >&2\nexit 1\n", mode=0o755)
+        got = run(t, pick + "messagewait:py-spy dump;debugdump", env=env)
+        t.check("one it cannot read: why, said", got, "blit: py-spy dump of %d: Error: Permission Denied: Try running again with elevated permissions ;; idle" % target.pid)
+    finally:
+        target.kill()
+        target.wait()
+
+
+def free_port():
+    import socket
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def listening(port, seconds=20):
+    """Something listens on the port (as /proc/net/tcp says: a connection
+    made to see would be debugpy's one client)."""
+    import time
+    if not os.path.exists("/proc/net/tcp"):  # (a Mac: given its moment)
+        time.sleep(3)
+        return True
+    until = time.time() + seconds
+    while time.time() < until:
+        for name in ("/proc/net/tcp", "/proc/net/tcp6"):
+            try:
+                with open(name) as f:
+                    for line in f.readlines()[1:]:
+                        parts = line.split()
+                        if int(parts[1].rsplit(":", 1)[1], 16) == port and parts[3] == "0A":
+                            return True
+            except OSError:
+                pass
+        time.sleep(0.1)
+    return False
+
+
+def has_debugpy():
+    return subprocess.run(["python3", "-c", "import debugpy"], capture_output=True).returncode == 0
+
+
+def test_debugpy_listening(t):
+    # "Attach to debugpy listening…": a program started with `python -m
+    # debugpy --listen host:port`, connected to; a breakpoint in it stopped
+    # at; Shift+F5 lets it go on. (Where python3 has debugpy.)
+    setup(t)
+    if not has_debugpy():
+        t.skip("no debugpy for python3")
+    t.write("d/loop.py", "import time\nn = 0\nwhile True:\n    n += 1\n    time.sleep(0.05)\n")
+    port = free_port()
+    prog = subprocess.Popen(["python3", "-m", "debugpy", "--listen", "127.0.0.1:%d" % port, t.path("d/loop.py")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        t.check("debugpy listening", listening(port), True)
+        got = run(t, "workdir:%s;break:4;command:Attach to debugpy listening…;text:127.0.0.1:%d;key:Return;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle;debugdump" % (t.path("d"), port), t.path("d/loop.py"))
+        got = re.sub(r"n=\d+", "n=N", got)
+        t.check("connected, stopped at the breakpoint, let go", got, "stopped (breakpoint); stack: <module>@4; vars: special variables= n=N time=<module 'time' (built-in)> ;; idle")
+        t.check("and it goes on", prog.poll(), None)
+    finally:
+        prog.kill()
+        prog.wait()
+
+
+def test_debugpy_children_and_modules(t):
+    # A program run as a module ("-m pkg.main" as the program) under debugpy;
+    # the child process it starts is a session of its own, stopped at a
+    # breakpoint in the child's code, beside the parent's.
+    setup(t)
+    if not has_debugpy():
+        t.skip("no debugpy for python3")
+    t.write("m/pkg/__init__.py", "")
+    t.write("m/pkg/main.py", "import subprocess\nimport sys\n\nsubprocess.run([sys.executable, '-c', 'import pkg.child'])\nprint('parent done')\n")
+    t.write("m/pkg/child.py", "x = 41\nx += 1\nprint('child', x)\n")
+    M = t.path("m")
+    got = run(t, "workdir:%s;break:2;debug:program=-m pkg.main;key:F5;debugwait:stopped;debugdump;key:F5;debugwait:idle;debugdump" % M, t.path("m/pkg/child.py"))
+    got = re.sub(r"Subprocess \d+", "Subprocess PID", got)
+    t.check("the child's own session, stopped in its code", got.split(" ;; ")[0],
+            "sessions: *Subprocess PID stopped, pkg.main running; stopped (breakpoint); stack: <module>@2 <module>; vars: special variables= x=41")
 
 
 # A stand-in for a figure drawn at the size asked for: a PNG of w x h

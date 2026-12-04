@@ -379,6 +379,10 @@ void App::debug_attach_pick() { debugui_->dbg.debug_attach_pick(); }
 void App::debug_ranks() { debugui_->dbg.debug_ranks(); }
 void App::debug_attach(i64 pid) { debugui_->dbg.debug_attach(pid); }
 void App::debug_core_pick() { debugui_->dbg.debug_core_pick(); }
+void App::debug_pyspy_pick() { debugui_->dbg.debug_pyspy_pick(); }
+void App::debug_py_listen_pick() { debugui_->dbg.debug_py_listen_pick(); }
+void App::debug_py_attach_pick() { debugui_->dbg.debug_py_attach_pick(); }
+void App::debug_native_too() { debugui_->dbg.debug_native_too(); }
 void App::debug_rr_record() { debugui_->dbg.debug_rr_record(); }
 void App::debug_rr_pick() { debugui_->dbg.debug_rr_pick(); }
 void App::debug_rr_replay(const std::string& trace) { debugui_->dbg.debug_rr_replay(trace); }

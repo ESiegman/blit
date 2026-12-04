@@ -329,6 +329,7 @@ struct App::MdWorker {
         // A notebook's view: the text is the script of its cells, these
         // their outputs (notebook.hpp), its code in this language.
         std::shared_ptr<const std::vector<NotebookCell>> notebook;
+        std::shared_ptr<const std::map<std::string, std::string>> widgets;  // (its widgets in a line each)
         std::string lang;
         // Diagrams: the colours, the font (its file, and its size in pixels),
         // and the fonts for characters it lacks.
@@ -517,6 +518,7 @@ struct App::MdWorker {
             look.colour = j.colour && coloured ? colour : MdCodeFn{};
             look.picture = sized;
             look.keep = keep_picture;
+            look.widgets = j.widgets;
             look.glyphs = j.glyphs;
             // (the rows kept depend on the pictures known, and the room they have)
             look.key = std::to_string(j.pictures) + " " + std::to_string(j.tall) + " " + std::to_string(j.cw) + "x" + std::to_string(j.ch) + " " + std::to_string(j.density) + (j.colour ? " c" : "") + " g" + std::to_string(j.glyphs);
@@ -758,7 +760,7 @@ void App::md_layout(FrameDesc& fd) {
             j.syntax.query_dirs = cfg_.query_dirs;
             j.syntax.parsers = grammar_parsers(grammar_list(cfg_.grammars));
             j.grammars = cfg_.grammars;
-            if (v.notebook && !nb_model(*src, &nb_gen, &j.notebook, &j.lang)) j.notebook = std::make_shared<const std::vector<NotebookCell>>();
+            if (v.notebook && !nb_model(*src, &nb_gen, &j.notebook, &j.lang, &j.widgets)) j.notebook = std::make_shared<const std::vector<NotebookCell>>();
             for (u32 i = 0; i < kMdInkCount; ++i) std::copy(v.palette[i], v.palette[i] + 3, j.palette.ink[i]);
             std::copy(theme_.bg, theme_.bg + 3, j.palette.bg);
             j.font_path = font.path(), j.font_index = font.index(), j.font_px = font.px();
@@ -1029,6 +1031,8 @@ bool App::md_mouse_down(const SDL_MouseButtonEvent& b) {
                 if (slug == want) to = k;
             }
             if (to != ~0u) v.top = to;
+        } else if (link.starts_with("trace:") || link.starts_with("cell:")) {
+            nb_trace_go(v.source, link);  // (a notebook's traceback: the place it names)
         } else if (Doc* src = find_doc(v.source); src && !src->ed.path.empty()) {
             std::string path = link.substr(0, link.find('#'));
             if (!path.starts_with('/')) path = std::string(parent_of(full_path(src->ed.path))) + "/" + path;

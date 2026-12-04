@@ -105,7 +105,7 @@ std::string App::history_folder(const Doc& d) const {
 bool App::history_wanted(const Doc& d) const {
     const char* own = own_dir();
     if (!win_ && !(own && *own)) return false;
-    return cfg_.local_history && !d.ed.path.empty() && !d.read_only && !d.nb && d.ed.buf.size() <= kLargest;
+    return cfg_.local_history && !d.ed.path.empty() && !d.read_only && (!d.nb || nb_script(d)) && d.ed.buf.size() <= kLargest;
 }
 
 // A version of a document's text kept (on the history's thread).
@@ -400,7 +400,7 @@ void App::disk_compare_show(u64 doc, std::string_view disk) {
     std::vector<u32> off;
     std::vector<u8> style;
     i64 first = 0;
-    diff_text(disk, src->nb ? nb_json(*src) : src->ed.buf.text(0, src->ed.buf.size()), &text, &off, &style, &first);  // (a notebook: as it would be saved)
+    diff_text(disk, src->nb && !nb_script(*src) ? nb_json(*src) : src->ed.buf.text(0, src->ed.buf.size()), &text, &off, &style, &first);  // (a notebook: as it would be saved)
     std::string host, there;
     const std::string title = base_name(src->ed.path) + (split_remote(src->ed.path, &host, &there) ? " (against disk, " + host + ")" : " (against disk)");  // (another machine's names it)
     Pane* const keep = pane_;

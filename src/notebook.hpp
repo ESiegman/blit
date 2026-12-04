@@ -12,6 +12,7 @@
 // are kept, as Jupyter keeps them, until it runs again). Whatever runs a
 // cell gives the model its new outputs (notebook_set_outputs), and those
 // are what is written back.
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -43,6 +44,11 @@ struct NotebookCell {
 bool notebook_read(std::string_view json, std::vector<NotebookCell>* cells, std::string* script);
 // The language its code is in, as its metadata says ("python" if it says none).
 std::string notebook_language(std::string_view json);
+// Its widgets, as the notebook keeps their state (Jupyter's "Save widget
+// state"): each model's id, and the model in a line, as an output that
+// shows it is drawn ("IntSlider n = 5 (0 to 10)"; tqdm's bar as its text
+// bar). None kept: none.
+std::map<std::string, std::string> notebook_widgets(std::string_view json);
 // A code cell's outputs (Jupyter's JSON list of them) and its count put in
 // it, its line made again. False: that is not a list (nothing changes).
 bool notebook_set_outputs(NotebookCell* cell, std::string_view outputs, i64 count);

@@ -219,3 +219,37 @@ def test_a_graph_per_thread_kept(t):
     t.check("the profile kept beside the project", got, "threads (when).blitprofile")
     got = run(t, "%s;profpanel;frame;profwait;frame;profpick:profiles:1;profwait;frame;profdump;profpick:threads:3;frame;profdump" % w)
     t.check("and opened again from the Profile tab, its threads with it", got, head + "zoom all ;; " + head + "zoom %s, heaviest main_work" % t.main)
+
+
+SPEEDSCOPE = """{"$schema": "https://www.speedscope.app/file-format-schema.json",
+ "shared": {"frames": [{"name": "crunch", "file": "%(f)s", "line": 3}, {"name": "<module>", "file": "%(f)s", "line": 6}]},
+ "profiles": [{"type": "sampled", "name": "MainThread", "unit": "%(unit)s", "startValue": 0, "endValue": 10,
+               "samples": [[1, 0], [1, 0], [1]], "weights": [%(w)s, %(w)s, %(w)s]}]}"""
+
+
+def test_a_python_program(t):
+    # A Python program's profile: its time by py-spy (Python 3.15's Tachyon
+    # where the Python has it), its memory by memray, each run as blit runs
+    # it and its speedscope JSON read; stand-ins for both here, which write
+    # what they were asked and run the program.
+    t.init(INIT)
+    w = t.path("work")
+    work = t.write("work/work.py", "import sys\n\ndef crunch(n):\n    return sum(range(n))\n\nopen(sys.argv[1], 'w').write(str(crunch(10)))\n")
+    t.write("bin/py-spy", "#!/bin/sh\necho \"$@\" > %s/asked\nwhile [ \"$1\" != -- ]; do [ \"$1\" = -o ] && out=$2; shift; done\nshift\n\"$@\" || exit $?\n"
+            "cat > \"$out\" <<'J'\n%s\nJ\n" % (w, SPEEDSCOPE % {"f": work, "unit": "none", "w": 1}))
+    os.chmod(t.path("bin/py-spy"), 0o755)
+    t.write("mem/memray/__init__.py", "")
+    t.write("mem/memray/__main__.py", "import runpy, sys\na = sys.argv[1:]\nopen(%r, 'a').write(' '.join(a) + '\\n')\n"
+            "if a[0] == 'run':\n    out = a[a.index('-o') + 1]\n    open(out, 'w').write('bin')\n    sys.argv = a[a.index(out) + 1:]\n    runpy.run_path(sys.argv[0], run_name='__main__')\n"
+            "else:\n    open(a[a.index('-o') + 1], 'w').write(%r)\n" % (w + "/asked", SPEEDSCOPE % {"f": work, "unit": "bytes", "w": 4096}))
+    t.env["PATH"] = t.path("bin") + ":" + os.environ["PATH"]
+    t.env["PYTHONPATH"] = t.path("mem")
+    t.env["BLIT_PY_PROFILER"] = "py-spy"  # (not Python 3.15's Tachyon, where the machine has it)
+    got = run(t, "workdir:%s;prof:program=%s;prof:args=out1;profrecord;profwait;frame;profdump" % (w, work))
+    t.check("its time: py-spy's, read", got, "1 profiles; work.py by py-spy, 1 thread, over 10%: <module>@work.py crunch@work.py; tab: zoom all")
+    t.check("py-spy asked: the program run by the project's Python, children followed", open(t.path("work/asked")).read().split(" -o ")[0], "record --subprocesses -r 999 --format speedscope")
+    t.check("and the program ran", open(t.path("work/out1")).read(), "45")
+    got = run(t, "workdir:%s;prof:program=%s;prof:args=out2;prof:kind=memory;profrecord;profwait;frame;profdump" % (w, work))
+    t.check("its memory: memray's, transformed and read", got, "1 profiles; work.py (memory) by memray, 1 thread, over 10%: <module>@work.py crunch@work.py; tab: zoom all")
+    t.check("memray asked: run, then transform", [l.split(" -o ")[0] for l in open(t.path("work/asked")).read().splitlines()[-2:]], ["run -q", "transform speedscope -f"])
+    t.check("and the program ran", open(t.path("work/out2")).read(), "45")

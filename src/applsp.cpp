@@ -219,6 +219,7 @@ std::string no_server_installed(const std::string& language, const std::vector<s
            (names.size() == 1 ? not_installed(names[0], host) : "none of " + list + " is installed on " + machine_name(host)) + " (lsp.servers in Settings)";
 }
 
+}  // namespace
 // A file's name as a list shows it: from the project folder, or from ~.
 std::string shown_name(const std::string& path, const std::string* root) {
     if (root && path.size() > root->size() + 1 && path.starts_with(*root) && path[root->size()] == '/') return path.substr(root->size() + 1);
@@ -227,6 +228,7 @@ std::string shown_name(const std::string& path, const std::string* root) {
     if (h > 1 && path.size() > h && path.starts_with(home) && path[h] == '/') return "~" + path.substr(h);
     return path;
 }
+namespace {
 
 // C and C++'s headers and sources, by their extensions.
 constexpr std::string_view kHeaders[] = {".h", ".hpp", ".hh", ".hxx", ".inl", ".cuh"};
@@ -316,6 +318,13 @@ struct App::Assist {
     bool own = false;
     std::vector<CompletionItem> own_items;
     u64 own_serial = 1ull << 62;
+    // A notebook's kernel's completions (appnotebook.cpp), for the word at
+    // kernel_anchor: put after the server's (or the words'), those it has
+    // not; `merged` is the two, made again when either changes.
+    std::vector<CompletionItem> kernel_items;
+    u64 kernel_anchor = ~0ull, kernel_serial = 0;
+    std::vector<CompletionItem> merged;
+    u64 merged_base = ~0ull, merged_kernel = ~0ull, merged_serial = 1ull << 61;
     u32 sel = 0, top = 0;
     TextBox comp_box, doc_box;
     SDL_Rect comp_rect{};
@@ -1836,8 +1845,44 @@ std::string App::hover_dump(bool text) {
 // ---------------------------------------------------------------- completion
 
 // The list completions are chosen from: the server's, or the one made here.
-const std::vector<CompletionItem>& App::comp_items() const { return assist_->own ? assist_->own_items : const_cast<Lsp&>(lsp_).completions(); }
-u64 App::comp_items_serial() const { return assist_->own ? assist_->own_serial : lsp_.completions_serial(); }
+const std::vector<CompletionItem>& App::comp_items() const {
+    Assist& a = *assist_;
+    const std::vector<CompletionItem>& base = a.own ? a.own_items : const_cast<Lsp&>(lsp_).completions();
+    if (a.kernel_items.empty() || a.kernel_anchor != a.comp_anchor) return base;
+    const u64 base_serial = a.own ? a.own_serial : lsp_.completions_serial();
+    if (a.merged_base != base_serial || a.merged_kernel != a.kernel_serial) {
+        // (A server's own first; where there is none, the kernel's before the files' words.)
+        const std::vector<CompletionItem>& first = a.own ? a.kernel_items : base;
+        const std::vector<CompletionItem>& then = a.own ? base : a.kernel_items;
+        a.merged = first;
+        std::unordered_set<std::string> seen;
+        for (const CompletionItem& it : first) seen.insert(it.label);
+        for (const CompletionItem& it : then)
+            if (seen.insert(it.label).second) a.merged.push_back(it);
+        a.merged_base = base_serial, a.merged_kernel = a.kernel_serial;
+        ++a.merged_serial;
+    }
+    return a.merged;
+}
+u64 App::comp_items_serial() const {
+    const Assist& a = *assist_;
+    if (a.kernel_items.empty() || a.kernel_anchor != a.comp_anchor) return a.own ? a.own_serial : lsp_.completions_serial();
+    comp_items();
+    return a.merged_serial;
+}
+
+// A notebook's kernel's completions for the word that starts at `anchor`:
+// shown with the rest, the list opened if it was not (the server had
+// none, or has not answered yet).
+void App::comp_kernel(u64 anchor, std::vector<CompletionItem> items) {
+    Assist& a = *assist_;
+    if (anchor != a.comp_anchor || pane_->doc->ed.cursor() < anchor) return;
+    a.kernel_items = std::move(items);
+    a.kernel_anchor = anchor;
+    ++a.kernel_serial;
+    if (!filter_completions() && !a.comp_pending) lsp_close(kPopCompletion);
+    dirty_ = true;
+}
 
 // Whether the file in front completes from its words and snippets: no server
 // that completes, and text one types in.
@@ -1911,6 +1956,8 @@ void App::own_completions(u64 start, u64 cur) {
 
 void App::request_completion(char trigger) {
     Assist& a = *assist_;
+    a.kernel_items.clear();
+    a.kernel_anchor = ~0ull;
     if (own_completion()) {  // (no server completes this file: its words and snippets)
         const u64 cur = pane_->doc->ed.cursor();
         u64 start = cur;
@@ -1922,6 +1969,7 @@ void App::request_completion(char trigger) {
         a.own = true;
         own_completions(start, cur);
         if (!filter_completions()) lsp_close(kPopCompletion);
+        nb_complete_ask(start);  // (a notebook's: its kernel's too)
         dirty_ = true;
         return;
     }
@@ -1938,6 +1986,7 @@ void App::request_completion(char trigger) {
     a.comp_pending = true;
     a.comp_open = false;
     lsp_.complete(cur, trigger);
+    nb_complete_ask(start);  // (a notebook's: its kernel's too)
 }
 
 // Narrows the list to what matches the word typed so far. False if the
@@ -2280,6 +2329,8 @@ void App::lsp_typed(std::string_view text) {
         if (a.comp_open) {
             if (!ident || !filter_completions()) lsp_close(kPopCompletion);
             dirty_ = true;
+        } else if (c == '.' && cfg_.lsp_completion && nb_kernel_up()) {  // (a notebook's kernel knows what a value has)
+            request_completion('.');
         } else if (ident && cfg_.lsp_completion && code_file()) {  // (in prose, only when asked: Return there ends a line)
             const u64 cur = pane_->doc->ed.cursor();
             u64 start = cur;

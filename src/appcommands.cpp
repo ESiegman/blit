@@ -471,7 +471,10 @@ void App::commands_create() {
     own("Show the SWO trace's exceptions and PC samples", {}, [this] { swo_show(); });
     own("Stop the board's RTT server", {}, [this] { rtt_stop(); });
     own("Run the cell (# %%)", {}, [this] { if (!nb_run_cell()) notify("The file has no # %% cells"); });
+    own("Run the cell in a kernel (# %%)", {}, [this] { nb_script_kernel(); });
     own("Show the value at the cursor", {}, [this] { nb_value_at_cursor(); });
+    own("Show the notebook's variables", {}, [this] { nb_variables(); });
+    own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tensorboard_pick(); });
     own("Show the array at the cursor as a picture", {}, [this] { array_picture(); });
     own("Compare the picture with another\xE2\x80\xA6", {}, [this] { picture_compare_pick(); });
     own("Keep the benchmark results\xE2\x80\xA6", {}, [this] { bench_keep(); });
@@ -489,6 +492,24 @@ void App::commands_create() {
     own("End the Tcl session", {}, [this] { tcl_end(); });
     own("Compare benchmark results\xE2\x80\xA6", {}, [this] { bench_compare_pick(); });
     own("Run all the cells", {}, [this] { nb_run_all(); });
+    // A script's "# %%" cells (a notebook's, or any Python file's), as Jupyter's cell commands.
+    own("Run the cell and stay", {}, [this] { nb_cell(CellOp::kRunStay); });
+    own("Run the cell and insert one below", {}, [this] { nb_cell(CellOp::kRunInsert); });
+    own("Run the cells above", {}, [this] { nb_cell(CellOp::kRunAbove); });
+    own("Run the cell and those below", {}, [this] { nb_cell(CellOp::kRunBelow); });
+    own("Insert a cell above", {}, [this] { nb_cell(CellOp::kInsertAbove); });
+    own("Insert a cell below", {}, [this] { nb_cell(CellOp::kInsertBelow); });
+    own("Delete the cell", {}, [this] { nb_cell(CellOp::kDelete); });
+    own("Move the cell up", {}, [this] { nb_cell(CellOp::kMoveUp); });
+    own("Move the cell down", {}, [this] { nb_cell(CellOp::kMoveDown); });
+    own("Split the cell at the cursor", {}, [this] { nb_cell(CellOp::kSplit); });
+    own("Merge the cell with the next", {}, [this] { nb_cell(CellOp::kMerge); });
+    own("Make the cell code", {}, [this] { nb_cell(CellOp::kCode); });
+    own("Make the cell Markdown", {}, [this] { nb_cell(CellOp::kMarkdown); });
+    own("Go to the next cell", {}, [this] { nb_cell(CellOp::kNext); });
+    own("Go to the previous cell", {}, [this] { nb_cell(CellOp::kPrevious); });
+    own("Clear the cell's outputs", {}, [this] { nb_cell(CellOp::kClear); });
+    own("Clear all the outputs", {}, [this] { nb_cell(CellOp::kClearAll); });
     own("Interrupt the kernel", {}, [this] { nb_interrupt(); });
     own("Restart the kernel", {}, [this] { nb_restart(); });
     // Debugging.
@@ -521,6 +542,11 @@ void App::commands_create() {
     own("Open the last run's waves", {}, [this] { sim_last_waves(); });  // (gW in Normal mode, kVimCommands)
     own("Read the problems from this file\xE2\x80\xA6", {}, [this] { build_read_choose(); });
     own("Attach the debugger to a process\xE2\x80\xA6", {}, [this] { debug_attach_pick(); });
+    own("Test on each save", {}, [this] { test_on_save_toggle(); });
+    own("Attach to debugpy listening\xE2\x80\xA6", {}, [this] { debug_py_listen_pick(); });
+    own("Attach debugpy to a Python process\xE2\x80\xA6", {}, [this] { debug_py_attach_pick(); });
+    own("Attach the native debugger to the Python program", {}, [this] { debug_native_too(); });
+    own("Show what this process is doing\xE2\x80\xA6", {}, [this] { debug_pyspy_pick(); });
     own("Debug each MPI rank", {}, [this] { debug_ranks(); });
     own("Attach to the running board", {}, [this] { debug_board(true); });
     own("Capture a frame", {}, [this] { capture_frame(); });
