@@ -193,6 +193,10 @@ public:
     void debug_attach(i64 pid);
     void debug_core_pick();
     void debug_core(const std::string& program, const std::string& core);
+    void debug_rr_record();  // "Record the program with rr" (Linux): in a terminal tab, into blit's cache
+    void debug_rr_pick();    // "Replay an rr recording…": the cache's, the newest first
+    void debug_rr_replay(const std::string& trace);
+    void debug_reverse(const std::string& how);  // a replay's step back: "next", "step", "finish", "continue"
     void debug_send_functions();
     void debug_break_function();
     void debug_set_value(u32 var);

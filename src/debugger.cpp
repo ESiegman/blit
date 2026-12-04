@@ -24,7 +24,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <map>
+#include <random>
 #include <set>
 #include <thread>
 
@@ -36,6 +38,7 @@
 
 #include "base64.hpp"
 #include "boarddebug.hpp"
+#include "build.hpp"
 #include "crashscan.hpp"
 #include "dap.hpp"
 #include "editor.hpp"
@@ -437,6 +440,7 @@ struct DebugSession {
     enum State : u8 { kIdle, kStarting, kRunning, kStopped } state = kIdle;
     std::string remote;  // "ssh://host" when the program is on another machine
     bool gdb = false;    // the debugger is gdb (its hit counts are from 0)
+    bool rr = false;     // and what it debugs is rr's replay (it steps back)
     bool rocm = false;   // and ROCm's rocgdb: the GPU's waves are threads, named by `info threads`
     std::string python;  // a .py program's: the Python debugpy runs in (as words for a shell; there, the shell that chooses it)
     bool going = false;  // the program has started (the "process" event): what gdb says before is its own
@@ -1331,7 +1335,7 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     const bool remote = split_remote(near.empty() ? dir : near, &host, &there);
     u.remote = remote ? remote_prefix(host) : std::string();
     u.dap = std::make_unique<Dap>();
-    u.gdb = u.rocm = false;
+    u.gdb = u.rocm = u.rr = false;
     u.catches.clear();
     u.going = false;
     u.frames.clear();
@@ -1445,6 +1449,110 @@ void Debugger::debug_core(const std::string& program, const std::string& core) {
     u.name = "core of " + base_name(u.program);
     // (lldb-dap reads coreFile; gdb, core.)
     debug_begin("attach", "{\"program\":" + quoted(u.there(u.program)) + ",\"coreFile\":" + quoted(u.there(full_path(core))) + ",\"core\":" + quoted(u.there(full_path(core))) + "}");
+}
+
+// ---------------------------------------------------------------- rr
+
+// rr (Linux): a run recorded, then replayed in gdb as often as is wanted,
+// the same each time, forwards and backwards. Recorded in a terminal tab
+// (the program's input and output are its), into blit's cache.
+void Debugger::debug_rr_record() {
+    State& u = *s_;
+#if defined(__APPLE__)
+    return host_.notify("rr records on Linux alone");
+#endif
+    if (u.program.empty()) return host_.notify("Choose the program to debug first (F5 asks)");
+    if (is_remote(u.program)) return host_.notify("rr records here: the program is on another machine");
+    const std::string program = full_path(u.program), dir = !u.cwd.empty() ? u.cwd : parent_of(program);
+    char when[32];
+    const std::time_t now = std::time(nullptr);
+    std::strftime(when, sizeof when, "%Y%m%d-%H%M%S", std::localtime(&now));
+    const std::string trace = cache_dir() + "/rr/" + base_name(program) + "-" + when;
+    std::string err;
+    if (!fs_mkdirs(parent_of(trace), &err)) return host_.notify("Cannot make " + parent_of(trace) + ": " + err, 1);
+    // (rr's own message where it cannot: perf_event_paranoid, a VM without
+    // the counters; then where the recording is, and how to replay it.)
+    const std::string args = u.args;
+    host_.build_first("Record", [this, program, dir, trace, args] {
+        host_.terminal(dir,
+                       "rr record -o " + sh_word(trace) + " " + sh_word(program) + (args.empty() ? "" : " " + args) +
+                           " && printf '\\nRecorded in %s: \"Replay an rr recording\" replays it.\\n' " + sh_word(trace),
+                       "rr: " + base_name(program));
+    });
+}
+
+void Debugger::debug_rr_pick() {
+    std::vector<std::string> traces;
+    for (const FsEntry& e : fs_list(cache_dir() + "/rr"))
+        if (e.dir) traces.push_back(e.name);
+    auto when = [](const std::string& n) { return n.size() >= 15 ? n.substr(n.size() - 15) : n; };  // (its name ends in its time: 20261204-101112)
+    std::ranges::sort(traces, [&](const std::string& a, const std::string& b) { return when(a) > when(b); });
+    if (traces.empty()) return host_.ask(Host::kFile, "rr's recording (a folder)", host_.default_workdir() + "/", [this](const std::string& t) { debug_rr_replay(t); });
+    host_.choose_item("rr recording", traces, [this, traces](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < traces.size()) debug_rr_replay(cache_dir() + "/rr/" + traces[static_cast<size_t>(i)]);
+    });
+}
+
+// A recording replayed: rr's gdb server (rr replay -s) started beside gdb
+// by the shell that starts gdb, waited for (it says how to connect when it
+// listens), gdb attached to it (DAP's attach: `target remote`); gdb's
+// reverse commands step back (gdb's DAP has none of its own: they go as
+// its commands, as next and continue go, in the background).
+void Debugger::debug_rr_replay(const std::string& given) {
+    State& u = *s_;
+#if defined(__APPLE__)
+    (void)given;
+    return host_.notify("rr replays on Linux alone");
+#else
+    std::string trace = full_path(given);
+    while (trace.size() > 1 && trace.back() == '/') trace.pop_back();
+    // The program it ran: rr ps's first process's command line.
+    std::string ps;
+    if (!fs_run(parent_of(trace), "rr ps " + sh_word(trace), &ps, 20000)) return host_.notify("rr cannot read " + trace + (ps.empty() ? std::string(" (is rr installed?)") : ": " + trimmed(ps)), 1);
+    std::string program;
+    if (const size_t nl = ps.find('\n'); nl != std::string::npos) {
+        const std::string row = ps.substr(nl + 1, ps.find('\n', nl + 1) - nl - 1);
+        // ("PID\tPPID\tEXIT\tCMD", then its row: the command's first word.)
+        size_t at = 0;
+        for (int tab = 0; tab < 3 && at != std::string::npos; ++tab) at = row.find('\t', tab ? at + 1 : 0);
+        if (at != std::string::npos) program = row.substr(at + 1, row.find(' ', at + 1) - at - 1);
+    }
+    if (program.empty()) return host_.notify("rr ps says no program for " + trace, 1);
+    if (u.state != State::kIdle) debug_park();
+    std::random_device rd;
+    const int port = 30000 + static_cast<int>(rd() % 20000);
+    const std::string launch =
+        "echo 'blit-debugger: gdb' >&2; f=$(mktemp); rr replay -s " + std::to_string(port) + " " + sh_word(trace) + " >\"$f\" 2>&1 </dev/null & r=$!; "
+        "trap 'kill $r 2>/dev/null; rm -f \"$f\"' EXIT; i=0; "
+        "until grep -q 'remote' \"$f\" 2>/dev/null; do "
+        "if ! kill -0 $r 2>/dev/null || [ $i -gt 600 ]; then echo 'rr could not replay it:' >&2; cat \"$f\" >&2; exit 1; fi; i=$((i+1)); sleep 0.05; done; "
+        "gdb -q -iex 'set sysroot /' -i dap";
+    if (!debug_open(program, parent_of(program), false, launch)) return;
+    u.rr = true;
+    u.name = base_name(program) + " (rr)";
+    u.again = [this, trace] { debug_rr_replay(trace); };
+    debug_begin("attach", "{\"program\":" + quoted(program) + ",\"target\":" + quoted("127.0.0.1:" + std::to_string(port)) + "}");
+#endif
+}
+
+void Debugger::debug_reverse(const std::string& how) {
+    State& u = *s_;
+    if (!u.dap || !u.rr) return host_.notify("Stepping back is a replay's: \"Replay an rr recording\"");
+    if (u.state != State::kStopped) return;
+    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    u.dap->request("evaluate", "{\"expression\":" + quoted("reverse-" + how + " &") + frame + ",\"context\":\"repl\"}", [this, how](const Dap::Message& m) {
+        if (!m.success) host_.notify("reverse-" + how + ": " + why_not(m.message));
+    });
+    u.state = State::kRunning;
+    u.frames.clear();
+    u.threads.clear();
+    u.vars.clear();
+    u.exception.clear(), u.exception_lines.clear();
+    u.fault_clear();
+    ++u.vars_gen;
+    ++u.watch_gen;
+    ++gen_;
+    host_.redraw();
 }
 
 void Debugger::debug_start() {

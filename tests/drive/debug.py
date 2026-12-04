@@ -122,6 +122,24 @@ def test_a_watch_opened(t):
     check(t, "a struct watched, opened: its members", got, "watch: p = {...} [a=3 b=4]")
 
 
+def test_an_rr_replay_stepped_back(t):
+    # rr (Linux): a run recorded, replayed in gdb (rr's gdb server, gdb
+    # attached to it): forwards to a breakpoint, then a line back, and back
+    # out of nothing further than main's start.
+    if mac():
+        return t.skip("rr is Linux's")
+    if not shutil.which("rr"):
+        return t.skip("no rr")
+    setup(t)
+    trace = t.path("trace")
+    r = subprocess.run(["rr", "record", "-o", trace, t.path("here/count")], capture_output=True, text=True)
+    if r.returncode != 0:
+        return t.skip("rr cannot record here: " + ((r.stderr.strip().splitlines() or ["?"])[-1]))
+    got = run(t, "break:16;rrreplay:%s;debugwait:stopped;key:F5;debugwait:stopped;debugdump;reverse:next;debugwait:stopped;debugdump" % trace)
+    stops = re.findall(r"stopped \(([a-z ]+)\); stack: ([^ ;]+)", got)
+    check(t, "replayed: forwards to the breakpoint, then a line back", " / ".join("%s %s" % s for s in stops[-2:]), "breakpoint main@16 / step main@15")
+
+
 def test_the_projects_own_debugger_commands(t):
     # The project's .lldbinit (lldb-dap's initCommands) or .gdbinit (gdb's,
     # before the program runs): a breakpoint of its own, stopped at.

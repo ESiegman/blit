@@ -1504,6 +1504,10 @@ void App::run_script(const char* script) {
         } else if (verb == "debugpanel") {  // the side panel's Debug tab
             if (!panel_px()) panel_toggle();
             panel_show_debug();
+        } else if (verb == "rrreplay") {  // rrreplay:TRACE, "Replay an rr recording…" with that one chosen
+            debug_rr_replay(arg);
+        } else if (verb == "reverse") {  // reverse:next|step|finish|continue, a replay stepped back
+            debug_reverse(arg);
         } else if (verb == "debugpick") {  // debugpick:SECTION:N, Enter on the Nth row of a section of the Debug tab (threads, stack, watch, add, breaks)
             const size_t sep = arg.find(':');
             frame();  // (its rows as they are now)

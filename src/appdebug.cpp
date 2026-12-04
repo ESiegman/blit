@@ -360,6 +360,10 @@ std::string App::debug_in_terminal(const std::string& arguments) { return debugu
 void App::debug_attach_pick() { debugui_->dbg.debug_attach_pick(); }
 void App::debug_attach(i64 pid) { debugui_->dbg.debug_attach(pid); }
 void App::debug_core_pick() { debugui_->dbg.debug_core_pick(); }
+void App::debug_rr_record() { debugui_->dbg.debug_rr_record(); }
+void App::debug_rr_pick() { debugui_->dbg.debug_rr_pick(); }
+void App::debug_rr_replay(const std::string& trace) { debugui_->dbg.debug_rr_replay(trace); }
+void App::debug_reverse(const std::string& how) { debugui_->dbg.debug_reverse(how); }
 void App::debug_core(const std::string& program, const std::string& core) { debugui_->dbg.debug_core(program, core); }
 void App::debug_send_functions() { debugui_->dbg.debug_send_functions(); }
 void App::debug_break_function() { debugui_->dbg.debug_break_function(); }
