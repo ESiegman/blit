@@ -776,6 +776,69 @@ def test_widgets_and_bars(t):
     rows = [re.sub(r"\[00:00.*", "[...]", re.sub(r"^[0-9]*: *", "", l)) for l in rs(once(t, "open:%s;mdwait;command:Run all the cells;nbwait;mdwait;nbview" % path)) if "it/s]" in l]
     t.check("tqdm.auto and tqdm.notebook as text, run to their end", J(rows), "100%|██████████| 30/30 [...]|100%|██████████| 5/5 [...]|")
 
+
+def test_cell_commands(t):
+    # Jupyter's cell commands on a script's "# %%" cells (any Python file's,
+    # as a notebook's): each cell's kind and first line after each, the
+    # cursor's starred; undone in one step.
+    setup(t)
+    p = t.write("s.py", "# %%\na = 1\n\n# %%\nb = 2\nc = 3\n\n# %% [markdown]\n# Title\n# words\n")
+    cases = [
+        ("vim:2G", "*code:a = 1 | code:b = 2 | markdown:Title"),
+        ("vim:2G;command:Move the cell down", "code:b = 2 | *code:a = 1 | markdown:Title"),
+        ("vim:5G;command:Move the cell up", "*code:b = 2 | code:a = 1 | markdown:Title"),
+        ("vim:2G;command:Insert a cell below", "code:a = 1 | *code: | code:b = 2 | markdown:Title"),
+        ("vim:9G;command:Insert a cell below", "code:a = 1 | code:b = 2 | markdown:Title | *code:"),
+        ("vim:5G;command:Insert a cell above", "code:a = 1 | *code: | code:b = 2 | markdown:Title"),
+        ("vim:6G0;command:Split the cell at the cursor", "code:a = 1 | code:b = 2 | *code:c = 3 | markdown:Title"),
+        ("vim:2G;command:Merge the cell with the next", "*code:a = 1 | markdown:Title"),
+        ("vim:9G;command:Make the cell code", "code:a = 1 | code:b = 2 | *code:Title"),
+        ("vim:5G;command:Make the cell Markdown", "code:a = 1 | *markdown:b = 2 | markdown:Title"),
+        ("vim:5G;command:Delete the cell", "code:a = 1 | *markdown:Title"),
+        ("vim:9G;command:Delete the cell", "code:a = 1 | *code:b = 2"),
+        ("vim:2G;command:Go to the next cell;command:Go to the next cell;command:Go to the previous cell", "code:a = 1 | *code:b = 2 | markdown:Title"),
+        ("vim:2G;command:Move the cell down;key:%s" % ("cmd+z" if t.mac else "ctrl+z"), "*code:a = 1 | code:b = 2 | markdown:Title"),
+    ]
+    for script, want in cases:
+        t.check(script.replace("vim:", "").replace("command:", ""), once(t, "open:%s;%s;celldump" % (p, script))[-1], want)
+    once(t, "open:%s;vim:9G;command:Make the cell code;command:Make the cell Markdown;save" % p)
+    t.check("a Markdown cell made code: its comment marks off, and back", open(p).read(),
+            "# %%\na = 1\n\n# %%\nb = 2\nc = 3\n\n# %% [markdown]\n# Title\n# words\n")
+    once(t, "open:%s;vim:2G;command:Merge the cell with the next;save" % p)
+    t.check("merged, the cells' text as one", open(p).read(), "# %%\na = 1\nb = 2\nc = 3\n\n# %% [markdown]\n# Title\n# words\n")
+    # In a notebook: Ctrl+Return runs the cell and stays; the cells above,
+    # and from here down; a cell's outputs cleared, and all of them.
+    plain(t)
+    out = run(t, "vim:7G;key:ctrl+Return;nbwait;celldump;nbcells")
+    t.check("Ctrl+Return: run, the cursor staying", J(out[:2]), "markdown:# Running | *code:x = 21 | code:import sys | code:y = x + 1|1 markdown same|")
+    t.check("Ctrl+Return: only it ran", J(grep(out, r"^[0-9] code")), "2 code [1] same stream execute_result|3 code [ ] same|4 code [ ] same|")
+    out = run(t, "vim:15G;command:Run the cells above;nbwait;nbcells")
+    t.check("the cells above, not this one", J(grep(out, r"^[0-9] code")), "2 code [1] same stream execute_result|3 code [2] same stream error|4 code [ ] same|")
+    out = run(t, "vim:7G;command:Run all the cells;nbwait;vim:7G;command:Clear the cell's outputs;nbcells;command:Clear all the outputs;nbcells")
+    t.check("a cell's outputs cleared, then all", J(grep(out, r"^[0-9] code")), "2 code [ ] same|3 code [2] same stream error|4 code [ ] same|2 code [ ] same|3 code [ ] same|4 code [ ] same|")
+
+
+def test_traceback_links(t):
+    # A traceback's places in the view go there: a cell's line (plain
+    # Python's "<cell N>", IPython's "Cell In[N]"), a module's file and line.
+    setup(t)
+    p = plain(t)
+    t.write("plain/mod.py", "def boom():\n    raise ValueError('no')\n")
+    nb = t.path("plain", "r.ipynb")
+
+    def code(s):
+        return {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": src(s)}
+
+    write_json(nb, {"cells": [code("x = 1"), code("import mod\nmod.boom()")], "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    out = once(t, "open:%s;mdwait;command:Run all the cells;nbwait;mdwait;mdlooks" % nb)
+    links = sorted(set(re.findall(r">([a-z]+:[^\]]*)\]", "\n".join(out))))
+    t.check("its places as links: the cell's line, the module's", J(links, " "), "cell:2:2 trace:%s/mod.py:2 " % p)
+    out = once(t, "open:%s;mdwait;command:Run all the cells;nbwait;mdwait;mdclick:cell:2:2;frame;statusdump;mdclick:trace:%s/mod.py:2;frame;statusdump" % (nb, p))
+    rows = [re.search(r"Ln [0-9]*", l).group(0) for l in out if "Ln " in l]
+    names = [l.split(" |")[0] for l in out if "Ln " in l]
+    t.check("clicked: the cell's line in the script, then the module's line", J(rows), "Ln 6|Ln 2|")
+    t.check("the module opened", names[-1:], ["mod.py"])
+
 def test_value_at_the_cursor(t):
     # "Show the value at the cursor": the name under the cursor (or the
     # expression chosen) worked out in the notebook's kernel, after the cells

@@ -1024,6 +1024,8 @@ bool App::md_mouse_down(const SDL_MouseButtonEvent& b) {
                 if (slug == want) to = k;
             }
             if (to != ~0u) v.top = to;
+        } else if (link.starts_with("trace:") || link.starts_with("cell:")) {
+            nb_trace_go(v.source, link);  // (a notebook's traceback: the place it names)
         } else if (Doc* src = find_doc(v.source); src && !src->ed.path.empty()) {
             std::string path = link.substr(0, link.find('#'));
             if (!path.starts_with('/')) path = std::string(parent_of(full_path(src->ed.path))) + "/" + path;

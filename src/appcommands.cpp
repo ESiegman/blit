@@ -448,6 +448,24 @@ void App::commands_create() {
     own("Show the report's tables", {}, [this] { report_tables(); });
     own("Compare benchmark results\xE2\x80\xA6", {}, [this] { bench_compare_pick(); });
     own("Run all the cells", {}, [this] { nb_run_all(); });
+    // A script's "# %%" cells (a notebook's, or any Python file's), as Jupyter's cell commands.
+    own("Run the cell and stay", {}, [this] { nb_cell(CellOp::kRunStay); });
+    own("Run the cell and insert one below", {}, [this] { nb_cell(CellOp::kRunInsert); });
+    own("Run the cells above", {}, [this] { nb_cell(CellOp::kRunAbove); });
+    own("Run the cell and those below", {}, [this] { nb_cell(CellOp::kRunBelow); });
+    own("Insert a cell above", {}, [this] { nb_cell(CellOp::kInsertAbove); });
+    own("Insert a cell below", {}, [this] { nb_cell(CellOp::kInsertBelow); });
+    own("Delete the cell", {}, [this] { nb_cell(CellOp::kDelete); });
+    own("Move the cell up", {}, [this] { nb_cell(CellOp::kMoveUp); });
+    own("Move the cell down", {}, [this] { nb_cell(CellOp::kMoveDown); });
+    own("Split the cell at the cursor", {}, [this] { nb_cell(CellOp::kSplit); });
+    own("Merge the cell with the next", {}, [this] { nb_cell(CellOp::kMerge); });
+    own("Make the cell code", {}, [this] { nb_cell(CellOp::kCode); });
+    own("Make the cell Markdown", {}, [this] { nb_cell(CellOp::kMarkdown); });
+    own("Go to the next cell", {}, [this] { nb_cell(CellOp::kNext); });
+    own("Go to the previous cell", {}, [this] { nb_cell(CellOp::kPrevious); });
+    own("Clear the cell's outputs", {}, [this] { nb_cell(CellOp::kClear); });
+    own("Clear all the outputs", {}, [this] { nb_cell(CellOp::kClearAll); });
     own("Interrupt the kernel", {}, [this] { nb_interrupt(); });
     own("Restart the kernel", {}, [this] { nb_restart(); });
     // Debugging.

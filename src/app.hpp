@@ -1719,6 +1719,14 @@ private:
     std::string nb_json(Doc& d);
     bool nb_new(Doc& d);
     bool nb_run_cell();
+    // The cells of a script with "# %%" (a notebook's, or any): run and
+    // stay, run those above or from here down, insert, delete, move, split,
+    // merge, make code or Markdown, go to the next or the one before, and
+    // clear a notebook's outputs (appnotebook.cpp; nb_cell_dump for the tests).
+    enum class CellOp : u8 { kRunStay, kRunInsert, kRunAbove, kRunBelow, kInsertAbove, kInsertBelow, kDelete, kMoveUp, kMoveDown, kSplit, kMerge, kCode, kMarkdown, kNext, kPrevious, kClear, kClearAll };
+    bool nb_cell(CellOp op);
+    std::string nb_cell_dump();
+    void nb_trace_go(u64 source, const std::string& link);  // a traceback's place in a notebook's output: "trace:path:N", "cell:COUNT:N"
     void nb_value_at_cursor(bool picture = false);
     void array_picture();  // "Show the array at the cursor as a picture": the debugger's (debugpy, paused) or the notebook's  // picture: the array as a picture, in the inspector
     std::string expr_at_cursor();  // the expression chosen, else the dotted name under the cursor

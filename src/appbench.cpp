@@ -1522,6 +1522,8 @@ void App::run_script(const char* script) {
         } else if (verb == "nbdump") {  // the notebook in front's saved outputs on show, as "line: output"
             frame();
             std::fprintf(stderr, "%s\n", nb_dump().c_str());
+        } else if (verb == "celldump") {  // the cells of the script in front, each its kind and first line, the cursor's starred
+            std::printf("%s\n", nb_cell_dump().c_str());
         } else if (verb == "nbcells") {  // the notebook in front's cells: kind, count, same/changed/new, its outputs' kinds
             std::fputs(nb_cells_dump().c_str(), stderr);
         } else if (verb == "nbview") {  // its view, once drawn: the first row on show (@ its line), then each row as "line: text"
