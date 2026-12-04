@@ -6304,9 +6304,14 @@ a Makefile or a task). Its package is drawn under the checks: a BGA's
 balls in their rows (A to Y, then AA, without I, O, Q, S, X and Z) and
 columns, each a cell coloured by its bank: a port's initial where one is
 assigned, a dot where a user I/O is free, `+` and `-` for power and
-ground. **Read the part's pins from Vivado** asks Vivado's Tcl session
-(started if it is not running) for the package's pins and keeps them in
-blit's cache, for the part from then on.
+ground. A 7-series part's pins (Artix-7, Kintex-7, Zynq-7000,
+Spartan-7) are fetched from prjxray-db (f4pga's, on GitHub) the first
+time the part is shown, its own speed grade's or, where prjxray-db has
+not got that one, another grade's of the same package (the pins are the
+same), and kept in blit's cache (`parts/` in it): blit asks for nothing
+after that. **Read the part's pins from Vivado** asks Vivado's Tcl
+session (started if it is not running) for the package's pins and keeps
+them in blit's cache, for any part.
 
 | | |
 |---|---|

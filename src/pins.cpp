@@ -304,6 +304,25 @@ bool pins_match(std::string_view p, std::string_view n) {
 
 bool PackagePin::user() const { return function.starts_with("IO"); }
 
+std::vector<std::string> pins_prjxray_paths(std::string_view part) {
+    static constexpr std::pair<std::string_view, std::string_view> kFamilies[] = {{"xc7a", "artix7"}, {"xc7k", "kintex7"}, {"xc7z", "zynq7"}, {"xc7s", "spartan7"}};
+    std::string_view family;
+    for (const auto& [prefix, name] : kFamilies)
+        if (part.starts_with(prefix)) family = name;
+    if (family.empty() || part.size() > 64) return {};
+    for (const char c : part)
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-') return {};
+    const std::string_view base = part.substr(0, part.find('-'));
+    std::vector<std::string> out;
+    auto add = [&](std::string_view p) {
+        std::string path = std::string(family) + "/" + std::string(p) + "/package_pins.csv";
+        if (std::ranges::find(out, path) == out.end()) out.push_back(std::move(path));
+    };
+    add(part);
+    for (const char* grade : {"-1", "-2", "-3"}) add(std::string(base) + grade);
+    return out;
+}
+
 std::vector<PackagePin> pins_package_csv(std::string_view text) {
     std::vector<PackagePin> out;
     size_t col_pin = 0, col_bank = 1, col_fn = 4;

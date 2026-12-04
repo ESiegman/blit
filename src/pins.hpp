@@ -48,6 +48,12 @@ struct PackagePin {
 };
 // prjxray-db's package_pins.csv (pin,bank,site,tile,pin_function), or the same written by blit from Vivado.
 std::vector<PackagePin> pins_package_csv(std::string_view text);
+// Where prjxray-db keeps a 7-series part's package_pins.csv, under its
+// top ("artix7/xc7a35tcpg236-1/package_pins.csv"): the part's own, then the
+// same device and package in speed grades -1, -2 and -3 (a package's pins
+// are the same in every grade, and prjxray-db has a grade or two of each).
+// None for a part that is not 7-series (prjxray-db has no other).
+std::vector<std::string> pins_prjxray_paths(std::string_view part);
 
 // A BGA ball's row and column (from 0): "A1" is 0, 0; rows go A B C D E F G
 // H J K L M N P R T U V W Y, then AA AB ...: I, O, Q, S, X and Z are not used.

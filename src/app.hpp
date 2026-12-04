@@ -2554,6 +2554,7 @@ private:
     void pins_assign_here(std::string pin);  // (by value: the package it names is read again inside)
     bool pins_key(const SDL_KeyboardEvent& k);
     void pins_from_vivado();
+    void pins_fetch(const std::string& part);  // a 7-series part's pins from prjxray-db
     bool pins_busy() const;
     std::string pins_dump();
     bool tcl_vivado();  // (apptcl.cpp) Vivado's Tcl session, started if it is not running: false if it could not be

@@ -7,6 +7,7 @@ a schematic's `g w`, drivers and loads (`gD`), the values at the wave
 cursor after the source's lines.
 """
 
+import os
 import re
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
@@ -769,6 +770,29 @@ def test_pins(t):
     t.check("a, then Enter on a ball: the port put there", re.search(r"\| led\[3\] +out +A2 +15 +top\.xdc:12 \|", dump) is not None and "led[3] has no pin" not in dump, True)
     t.check("a, then Enter on a ball: said", any("led[3] on A2 in top.xdc" in l for l in got), True)
 
+
+
+def test_pins_from_prjxray(t):
+    # A 7-series part with no pins in blit's cache: its package_pins.csv
+    # fetched from prjxray-db the first time it is shown (here a file://
+    # one, BLIT_PRJXRAY_URL), another speed grade's where the part's own is
+    # not there, and kept in the cache; a part prjxray-db has not got, said.
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    t.write("pins/top.sv", PINS_TOP)
+    t.write("pins/files.f", "top.sv\n")
+    t.write("pins/top.xdc", PINS_XDC)
+    t.write("pins/build.tcl", "synth_design -top top -part xc7a35tcpg236-2\n")
+    t.write("prjxray/artix7/xc7a35tcpg236-1/package_pins.csv", PINS_CSV)
+    p = t.path("pins")
+    got = run(t, "workdir:%s;frame;command:Show the pins;frame;pinswait;frame;pinsdump;toastdump" % p, p + "/top.sv", cwd=p)
+    dump = next((l for l in got.split(" ;; ") if l.startswith("Pins: ")), "")
+    t.check("fetched: the package's grid", "|   W        b c" in dump, True)
+    t.check("fetched: said", "xc7a35tcpg236-2: %d pins, from prjxray-db" % (len(PINS_CSV.strip().splitlines()) - 1) in got, True)
+    t.check("kept in the cache", os.path.exists(t.path("cache/parts/xc7a35tcpg236-2.csv")), True)
+    t.write("pins/build.tcl", "synth_design -top top -part xc7s25csga324-1\n")
+    got = run(t, "workdir:%s;frame;command:Show the pins;frame;pinswait;frame;pinsdump;toastdump" % p, p + "/top.sv", cwd=p)
+    t.check("one prjxray-db has not got: said", "Could not fetch xc7s25csga324-1's pins from prjxray-db" in got, True)
+    t.check("one prjxray-db has not got: no package", "No package for xc7s25csga324-1" in got, True)
 
 
 def test_pins_from_vivado(t):

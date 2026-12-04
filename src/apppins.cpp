@@ -10,15 +10,21 @@
 // line changed, or added, in the editor's buffer: one undo, in the diff).
 // h j k l (and the arrows) move over the balls; the line under the grid
 // says what the ball at the cursor is. The package is the part's
-// package_pins.csv in blit's cache (prjxray-db's form), read from Vivado's
-// Tcl session when one is open ("Read the part's pins from Vivado").
+// package_pins.csv in blit's cache (prjxray-db's form): a 7-series part's
+// fetched from prjxray-db (f4pga's, on GitHub) the first time the part is
+// shown, any part's read from Vivado's Tcl session ("Read the part's pins
+// from Vivado"). BLIT_PRJXRAY_URL names another prjxray-db (the tests: a
+// file:// one).
 #include <SDL3/SDL.h>
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <map>
+#include <set>
 
 #include "app.hpp"
+#include "build.hpp"
 #include "buildscan.hpp"
 #include "filelist.hpp"
 #include "fsio.hpp"
@@ -67,6 +73,8 @@ struct App::PinsUi {
     std::map<std::pair<u32, u32>, size_t> balls;  // (row, col) to the package's pin
     std::string chosen;  // the port chosen to assign
     bool asking = false;
+    std::string fetching;          // the part whose pins are being fetched from prjxray-db
+    std::set<std::string> fetched;  // (the parts asked for this time blit runs: once each)
 };
 
 void App::pins_show() {
@@ -114,7 +122,44 @@ void App::pins_show() {
         d->no_numbers = true;
     }
     pins_read_all();
+    if (u.package.empty() && !u.part.empty() && !u.fetched.contains(u.part)) pins_fetch(u.part);
     pins_fill(-1);
+}
+
+// A 7-series part's package_pins.csv from prjxray-db, into blit's cache
+// (the part's own speed grade, or another's: the pins are the same).
+void App::pins_fetch(const std::string& part) {
+    const std::vector<std::string> paths = pins_prjxray_paths(part);
+    if (paths.empty() || !pinsui_) return;
+    pinsui_->fetched.insert(part);
+    pinsui_->fetching = part;
+    const char* own = std::getenv("BLIT_PRJXRAY_URL");
+    const std::string base = own && *own ? own : "https://raw.githubusercontent.com/f4pga/prjxray-db/master";
+    std::string script = "for u in";
+    for (const std::string& p : paths) script += " " + sh_word(base + "/" + p);
+    script += "; do curl -fsSL --proto =https,file --max-time 30 -A blit \"$u\" && exit 0; done; exit 1";
+    std::string err;
+    fs_mkdirs(cache_dir() + "/parts", &err);
+    script_run({"/bin/sh", "-c", script}, cache_dir() + "/parts", [this, part](int code, const std::string& out, const std::string& errs) {
+        if (!pinsui_) return;
+        pinsui_->fetching.clear();
+        const size_t n = code == 0 ? pins_package_csv(out).size() : 0;
+        std::string why;
+        if (n == 0) {
+            std::string last = errs;  // (curl's last word: the last speed grade's)
+            while (!last.empty() && (last.back() == '\n' || last.back() == '\r')) last.pop_back();
+            last.erase(0, last.rfind('\n') == std::string::npos ? 0 : last.rfind('\n') + 1);
+            notify("Could not fetch " + part + "'s pins from prjxray-db" + (last.empty() ? std::string() : ": " + last), 1);
+        } else if (!fs_write(cache_dir() + "/parts/" + part + ".csv", out, &why)) {
+            notify(why, 1);
+        } else {
+            notify(part + ": " + std::to_string(n) + " pins, from prjxray-db");
+        }
+        if (find_doc(pinsui_->doc)) {
+            pins_read_all();
+            pins_fill(-1);
+        }
+    });
 }
 
 // The constraints (an open file's text as it is in its tab) and the package read again; the rows and the checks made.
@@ -236,7 +281,10 @@ void App::pins_fill(i64 line) {
         u.grid_rows = std::max(u.grid_rows, row + 1), u.grid_cols = std::max(u.grid_cols, col + 1);
     }
     if (u.package.empty()) {
-        add(u.part.empty() ? "No part found (a Vivado project, a Tcl script or a task that names one)" : "No package for " + u.part + ": Read the part's pins from Vivado", 4);
+        add(u.part.empty()                ? "No part found (a Vivado project, a Tcl script or a task that names one)"
+            : u.fetching == u.part        ? "Fetching " + u.part + "'s pins from prjxray-db\xE2\x80\xA6"
+                                          : "No package for " + u.part + ": Read the part's pins from Vivado",
+            4);
         nl();
     } else if (u.balls.empty()) {
         add(u.part + ": " + std::to_string(u.package.size()) + " pins", 4);
@@ -466,7 +514,7 @@ void App::pins_from_vivado() {
     });
 }
 
-bool App::pins_busy() const { return pinsui_ && pinsui_->asking; }
+bool App::pins_busy() const { return pinsui_ && (pinsui_->asking || !pinsui_->fetching.empty()); }
 
 std::string App::pins_dump() {
     if (!pinsui_) return "no pins";
