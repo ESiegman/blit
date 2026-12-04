@@ -281,7 +281,10 @@ int App::build_wait_ms() const { return buildui_ ? buildui_->builds.build_wait_m
 void App::build_older(int seconds) { buildui_->builds.build_older(seconds); }
 void App::build_found(u64 doc, std::vector<BuildProblem> found) { buildui_->builds.build_found(doc, std::move(found)); }
 void App::build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found) { buildui_->builds.build_crashes(doc, title, std::move(found)); }
-void App::build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, const BuildScan::Outcome* outcome) { buildui_->builds.build_outcome(doc, std::move(results), outcome); }
+void App::build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, const BuildScan::Outcome* outcome) {
+    test_live(doc, results);  // (the Tests tab's run's: each as it ends)
+    buildui_->builds.build_outcome(doc, std::move(results), outcome);
+}
 void App::build_progress(u64 doc, const BuildScan::Progress& p) { buildui_->builds.build_progress(doc, p); }
 const std::vector<BuildProblem>& App::build_problems() const { return buildui_->builds.build_problems(); }
 const std::vector<BuildGroup>& App::build_groups() { return buildui_->builds.build_groups(); }

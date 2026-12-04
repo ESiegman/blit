@@ -961,6 +961,7 @@ bool App::save() {
         asm_saved(path);     // (its assembly made again)
         hdl_list_check(path);  // (a Verilog file list: checked again)
         lens_saved();        // (and what refers to what counted again)
+        test_saved(path);    // (the tests run again, when that is on)
         history_saved(*pane_->doc);  // (a version kept in its local history)
         if (script_) script_write(true, id);
     }

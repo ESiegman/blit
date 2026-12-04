@@ -61,6 +61,62 @@ std::string python_module(const std::string& python, const char* module) {
     if (python != "python3") return python + " -m " + module;
     return std::string("$(command -v ") + module + " || echo python3 -m " + module + ")";  // (unquoted: the second, three words)
 }
+// blit's pytest plugin (-p blit_pytest, from a folder put on PYTHONPATH):
+// each test's outcome as it ends, said to the terminal in an OSC sequence
+// the terminal passes over and the output's scan reads (BuildScan::osc):
+// outcome, node id, where in the test's own file it failed (else where it
+// raised), its seconds, its message's first line.
+constexpr std::string_view kPytestPlugin = R"PY("""blit's: each test's outcome as it ends, for blit's Tests tab."""
+import os
+
+_config = None
+
+
+def pytest_configure(config):
+    global _config
+    _config = config
+
+
+def _clean(s):
+    return " ".join(str(s).replace("\x1b", " ").replace("\x07", " ").replace("\t", " ").split())[:500]
+
+
+def _say(text):
+    tr = _config.pluginmanager.get_plugin("terminalreporter") if _config is not None else None
+    f = getattr(getattr(tr, "_tw", None), "_file", None) if tr is not None else None
+    try:
+        f = f or __import__("sys").__stdout__
+        f.write(text)
+        f.flush()
+    except Exception:
+        pass
+
+
+def pytest_runtest_logreport(report):
+    if report.when != "call" and not report.failed and not (report.when == "setup" and report.skipped):
+        return
+    outcome = "failed" if report.failed else "skipped" if report.skipped else "passed"
+    path, line, message = "", 0, ""
+    lr = report.longrepr
+    if report.failed and lr is not None:
+        crash = getattr(lr, "reprcrash", None)
+        if crash is not None:
+            path, line, message = crash.path, crash.lineno, crash.message.split("\n")[0]
+        own = os.path.normcase(os.path.abspath(report.location[0])) if report.location else ""
+        tb = getattr(lr, "reprtraceback", None)
+        for e in getattr(tb, "reprentries", []) or []:  # (the test's own file's last place: where it failed, as it reads)
+            loc = getattr(e, "reprfileloc", None)
+            if loc is not None and own and os.path.normcase(os.path.abspath(loc.path)) == own:
+                path, line = loc.path, loc.lineno
+        if not message:
+            message = str(lr).strip().split("\n")[-1]
+    elif report.skipped and isinstance(lr, tuple) and len(lr) == 3:
+        message = lr[2]
+    if path:
+        path = os.path.abspath(path)
+    _say("\x1b]1337;blit-test;%s\t%s\t%s\t%d\t%.3f\t%s\x07" % (outcome, _clean(report.nodeid), _clean(path), line or 0, report.duration or 0, _clean(message)))
+)PY";
+
 bool cpp_path(std::string_view p) {
     for (const char* e : {".cpp", ".cc", ".cxx", ".c", ".hpp", ".h", ".hh", ".cu", ".hip", ".mm"})
         if (p.ends_with(e)) return true;
@@ -87,12 +143,17 @@ struct App::TestUi {
     u64 term = 0;
     std::vector<std::pair<std::string, std::string>> reports;  // (each with the build folder it is CTest's for; pytest's: none)
     bool running = false;
+    std::vector<std::string> last_run;  // (the ids the last run asked for; empty: all)
+    bool on_save = false;  // ("Run the tests on each save": the last run again, its failed ones first)
+    std::unordered_map<std::string, bool> plugins;  // (blit's pytest plugin's folders, written there: whether it could be)
     // The tab's rows: a group's heading (test -1) or a test; the one chosen.
+    // pytest's: a class, and a parametrised test's cases, a level below.
     struct Row {
         int test = -1;
         std::string group;
         u32 count = 0;
         int file = -1;  // (the coverage of one: cov_files' index)
+        u32 level = 0;  // (0: a file's or a folder's heading; its tests 1; a class's 1, its tests 2...)
     };
     std::vector<Row> rows;
     u32 sel = 0, top = 0, body = 0;
@@ -293,6 +354,9 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
         return notify("Looking for the tests\xE2\x80\xA6");
     }
     if (u.tests.empty()) return notify(u.note.empty() ? "No tests found" : u.note);
+    u.last_run.clear();
+    for (const size_t i : which)
+        if (i < u.tests.size()) u.last_run.push_back(u.tests[i].id);
     std::vector<size_t> pick = which;
     if (pick.empty())
         for (size_t i = 0; i < u.tests.size(); ++i) pick.push_back(i);
@@ -375,20 +439,46 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
                             " --version 2>/dev/null | head -1); case \"$v\" in *LLVM*) echo \"$v\" > " + here(out + ".llvm") + ";; esac; })");
         }
     }
-    u.caches.reset();
     std::string ids;
     for (const size_t i : pick)
         if (u.tests[i].runner == TestCase::kPytest) ids += " " + sh_word(u.tests[i].id);
+    // (pytest's: with blit's plugin, which says each test's outcome as it
+    // ends, written where they run; without it, if it cannot be.)
+    // (On another machine, written on an errand first: then it runs.)
+    std::string live;
+    if (!ids.empty()) {
+        const std::string dir = tmp + "/blit-pytest-" + std::to_string(::getpid());
+        auto write = [dir] {
+            std::string err;
+            return fs_mkdirs(dir, &err) && fs_write(dir + "/blit_pytest.py", kPytestPlugin, &err);
+        };
+        if (!u.plugins.contains(dir) && remote) {
+            u.preparing = true;
+            remote_errand([this, dir, write, which, coverage](std::stop_token) -> std::function<void()> {
+                const bool ok = write();
+                return [this, dir, ok, which, coverage] {
+                    testui_->preparing = false;
+                    testui_->plugins[dir] = ok;
+                    test_run(which, coverage);
+                };
+            });
+            return;
+        }
+        if (!u.plugins.contains(dir)) u.plugins[dir] = write();
+        if (u.plugins[dir]) live = "PYTHONPATH=" + here(dir) + "\"${PYTHONPATH:+:$PYTHONPATH}\" ";
+    }
+    u.caches.reset();
+    const std::string plugin = live.empty() ? std::string() : " -p blit_pytest";
     if (!ids.empty()) {
         if (coverage) {  // (through coverage.py, which writes what ran as JSON after)
             const std::string cov = python_module(u.python, "coverage");
-            parts.push_back(env + cov + " run -m pytest -q --junitxml=" + here(report()) + (all ? "" : ids));
+            parts.push_back(env + live + cov + " run -m pytest -q" + plugin + " --junitxml=" + here(report()) + (all ? "" : ids));
             const std::string out = report();
             u.reports.pop_back();
             u.cov_reports.push_back({out, u.root, true});
             parts.push_back(env + cov + " json -q -o " + here(out));  // (in the run configuration's environment too)
         } else {
-            parts.push_back(env + python_module(u.python, "pytest") + " -q --junitxml=" + here(report()) + (all ? "" : ids));
+            parts.push_back(env + live + python_module(u.python, "pytest") + " -q" + plugin + " --junitxml=" + here(report()) + (all ? "" : ids));
         }
     }
     std::string cmd;
@@ -562,6 +652,57 @@ void App::test_output(const std::string& task, const std::string& key, const std
     }
     ++test_gen_;
     dirty_ = true;
+}
+
+// The Tests tab's run's pytest tests, each as it ends (blit's plugin's
+// word, through the output's scan): marked at once, a failure with where
+// in its file it failed.
+void App::test_live(u64 doc, const std::vector<BuildScan::TestResult>& results) {
+    if (!testui_) return;
+    TestUi& u = *testui_;
+    if (!u.running || doc != u.term) return;
+    bool any = false;
+    for (const BuildScan::TestResult& r : results) {
+        if (r.framework != "pytest") continue;
+        for (TestCase& t : u.tests)
+            if (t.runner == TestCase::kPytest && t.id == r.name) {
+                t.result = static_cast<TestCase::Result>(r.result);
+                t.message = r.message;
+                t.seconds = r.seconds;
+                t.fail_path = r.result == TestCase::kFailed ? r.path : std::string();
+                t.fail_line = r.result == TestCase::kFailed ? r.line : 0;
+                any = true;
+                break;
+            }
+    }
+    if (!any) return;
+    ++test_gen_;
+    dirty_ = true;
+}
+
+// "Run the tests on each save": a file of the tests' folder saved, the last
+// run again (where some of it failed, those alone), unless one is going on.
+void App::test_on_save_toggle() {
+    TestUi& u = *testui_;
+    u.on_save = !u.on_save;
+    notify(u.on_save ? "The tests run on each save" : "The tests no longer run on each save");
+}
+
+void App::test_saved(const std::string& path) {
+    if (!testui_) return;
+    TestUi& u = *testui_;
+    if (!u.on_save || u.running || u.root.empty() || !path.starts_with(u.root + "/")) return;
+    std::vector<size_t> which, failed;
+    for (size_t i = 0; i < u.tests.size(); ++i) {
+        const bool asked = u.last_run.empty() || std::ranges::find(u.last_run, u.tests[i].id) != u.last_run.end();
+        if (!asked) continue;
+        if (!u.last_run.empty()) which.push_back(i);
+        if (u.tests[i].result == TestCase::kFailed) failed.push_back(i);
+    }
+    if (!u.last_run.empty() && which.empty()) return;
+    const std::vector<std::string> kept = u.last_run;
+    test_run(!failed.empty() ? failed : which);
+    u.last_run = kept;  // (the run that comes after it is the same)
 }
 
 // ---------------------------------------------------------------- in the text
@@ -775,16 +916,45 @@ void App::test_panel_draw(TextBox& box, bool focused) {
     const u32 cols = box.cols, rows = box.rows;
     if (tests_stale()) test_find();
     u.rows.clear();
+    std::vector<std::string> open;  // (pytest's: the classes, and the parametrised test, the rows are under now)
     for (size_t i = 0; i < u.tests.size(); ++i) {
         const TestCase& t = u.tests[i];
-        if (u.rows.empty() || u.tests[i - 1].group != t.group || u.tests[i - 1].runner != t.runner)
+        if (u.rows.empty() || u.tests[i - 1].group != t.group || u.tests[i - 1].runner != t.runner) {
             u.rows.push_back({-1, t.group + (t.runner == TestCase::kCTest ? " (CTest)" : t.runner == TestCase::kPytest ? " (pytest)" : ""), 0});
-        for (size_t h = u.rows.size(); h-- > 0;)
-            if (u.rows[h].test < 0) {
-                ++u.rows[h].count;
-                break;
+            open.clear();
+        }
+        // pytest's levels: path::Class::Inner::test[case], each class a
+        // heading, and a test with cases (more than one in a row) too.
+        std::vector<std::string> levels;
+        if (t.runner == TestCase::kPytest) {
+            std::string_view id = t.id;
+            if (const size_t first = id.find("::"); first != std::string_view::npos) id.remove_prefix(first + 2);
+            for (size_t at; (at = id.find("::")) != std::string_view::npos && (id.find('[') == std::string_view::npos || at < id.find('['));) {
+                levels.emplace_back(id.substr(0, at));
+                id.remove_prefix(at + 2);
             }
-        u.rows.push_back({static_cast<int>(i), {}, 0});
+            if (const size_t br = id.find('['); br != std::string_view::npos) {
+                const std::string base(id.substr(0, br));
+                const std::string_view next = i + 1 < u.tests.size() ? std::string_view(u.tests[i + 1].id) : std::string_view();
+                const std::string stem = t.id.substr(0, t.id.size() - id.size() + br);
+                const bool siblings = (next.starts_with(stem) && next.size() > stem.size() && next[stem.size()] == '[') || (!open.empty() && open.size() == levels.size() + 1 && open.back() == base);
+                if (siblings) levels.push_back(base);
+            }
+        }
+        size_t same = 0;
+        while (same < open.size() && same < levels.size() && open[same] == levels[same]) ++same;
+        open.resize(same);
+        for (size_t k = same; k < levels.size(); ++k) {
+            u.rows.push_back({-1, levels[k], 0, -1, static_cast<u32>(k + 1)});
+            open.push_back(levels[k]);
+        }
+        u32 below = static_cast<u32>(levels.size() + 1);
+        for (size_t h = u.rows.size(); h-- > 0 && below > 0;)  // (counted in each heading it is under)
+            if (u.rows[h].test < 0 && u.rows[h].file < 0 && u.rows[h].level < below) {
+                ++u.rows[h].count;
+                below = u.rows[h].level;
+            }
+        u.rows.push_back({static_cast<int>(i), {}, 0, -1, static_cast<u32>(levels.size() + 1)});
     }
     if (u.cov_shown && !u.cov_files.empty()) {  // what the last run with coverage ran: a file a row, with its share
         size_t hit = 0, all = 0;
@@ -833,14 +1003,23 @@ void App::test_panel_draw(TextBox& box, bool focused) {
             put(box, font, y, 0, pct, c.percent >= 80 ? ink::kAdded : c.percent >= 50 ? ink::kText : ink::kError);
             put(box, font, y, 5, fit_text(path.substr(u.root.size() + 1), cols > 5 ? cols - 5 : 1, true), ink::kText);
         } else if (row.test < 0) {
-            const u32 c = put(box, font, y, 0, fit_text(row.group, cols > 4 ? cols - 4 : 1, true), ink::kHeading);
+            const u32 x = row.level ? std::min(cols / 2, 2 * (row.level - 1)) : 0;  // (a class, a test's cases: a level in)
+            const u32 c = put(box, font, y, x, fit_text(row.group, cols > x + 4 ? cols - x - 4 : 1, true), row.level ? ink::kStrong : ink::kHeading);
             put(box, font, y, c + 1, std::to_string(row.count), ink::kMuted);
         } else {
             // How it went (in words where there is room, not only colour), and its name.
             const TestCase& t = u.tests[static_cast<size_t>(row.test)];
+            const u32 x = std::min(cols / 2, row.level > 1 ? 2 * (row.level - 1) : 0);
             const char* mark = t.result == TestCase::kPassed ? "\xE2\x9C\x93" : t.result == TestCase::kFailed ? "\xE2\x9C\x97" : t.result == TestCase::kSkipped ? "-" : "\xC2\xB7";
-            put(box, font, y, 0, mark, t.result == TestCase::kPassed ? ink::kAdded : t.result == TestCase::kFailed ? ink::kError : ink::kMuted);
-            const u32 c = put(box, font, y, 2, fit_text(t.name, cols > 2 ? cols - 2 : 1), ink::kText);
+            put(box, font, y, x, mark, t.result == TestCase::kPassed ? ink::kAdded : t.result == TestCase::kFailed ? ink::kError : ink::kMuted);
+            // (A case under its test's heading: its parameters alone.)
+            const bool a_case = u.top + r > 0 && t.runner == TestCase::kPytest && t.name.find('[') != std::string::npos && [&] {
+                for (u32 h = u.top + r; h-- > 0;)
+                    if (u.rows[h].test < 0) return u.rows[h].level + 1 == row.level && u.rows[h].level > 0 && t.name.starts_with(u.rows[h].group + "[");
+                return false;
+            }();
+            const std::string name = a_case ? t.name.substr(t.name.find('[')) : t.name;
+            const u32 c = put(box, font, y, x + 2, fit_text(name, cols > x + 2 ? cols - x - 2 : 1), ink::kText);
             std::string after = t.result == TestCase::kFailed && !t.message.empty() ? t.message : t.seconds > 0 ? std::to_string(static_cast<int>(t.seconds * 1000 + 0.5)) + " ms" : "";
             if (c + 4 < cols && !after.empty()) put(box, font, y, c + 2, fit_text(after, cols - c - 2), t.result == TestCase::kFailed ? ink::kError : ink::kMuted);
         }
@@ -860,7 +1039,9 @@ std::vector<size_t> App::test_row_tests(u32 row) {
     if (row >= u.rows.size()) return out;
     if (u.rows[row].test >= 0) return {static_cast<size_t>(u.rows[row].test)};
     if (u.rows[row].file >= 0) return out;
-    for (u32 r = row + 1; r < u.rows.size() && u.rows[r].test >= 0; ++r) out.push_back(static_cast<size_t>(u.rows[r].test));
+    const u32 level = u.rows[row].level;  // (a heading: every test under it, its classes' too)
+    for (u32 r = row + 1; r < u.rows.size() && u.rows[r].file < 0 && u.rows[r].level > level; ++r)
+        if (u.rows[r].test >= 0) out.push_back(static_cast<size_t>(u.rows[r].test));
     return out;
 }
 
@@ -911,8 +1092,32 @@ bool App::test_panel_key(const SDL_KeyboardEvent& k) {
 }
 
 // For the tests: the tests found, by group, and how each went.
-std::string App::test_dump() {
+std::string App::test_dump(const std::string& how) {
     TestUi& u = *testui_;
+    if (how.starts_with("live:")) {  // (as the run goes on: N tests marked, its end not waited for)
+        const size_t want = static_cast<size_t>(std::atoi(how.c_str() + 5));
+        auto marked = [&] { return static_cast<size_t>(std::ranges::count_if(u.tests, [](const TestCase& t) { return t.result != TestCase::kNotRun; })); };
+        settle_until([&] { return marked() >= want || (!u.running && !build_first_busy() && u.looked); }, 30'000);
+        std::string out = u.running ? "running:" : "ended:";
+        for (const TestCase& t : u.tests)
+            if (t.result != TestCase::kNotRun)
+                out += std::string(" ") + (t.result == TestCase::kPassed ? "+" : t.result == TestCase::kFailed ? "x" : "-") + t.name + (t.fail_line ? "@" + t.fail_path.substr(t.fail_path.rfind('/') + 1) + ":" + std::to_string(t.fail_line) : "") + (t.result == TestCase::kFailed && !t.message.empty() ? " (" + t.message + ")" : "");
+        return out;
+    }
+    if (how == "rows") {  // (the tab's rows as last drawn: a level two spaces in)
+        std::string out;
+        for (const TestUi::Row& r : u.rows) {
+            if (r.file >= 0) continue;
+            out += (out.empty() ? "" : " | ") + std::string(2 * r.level, ' ');
+            if (r.test < 0) {
+                out += r.group + " " + std::to_string(r.count);
+                continue;
+            }
+            const TestCase& t = u.tests[static_cast<size_t>(r.test)];
+            out += std::string(t.result == TestCase::kPassed ? "+" : t.result == TestCase::kFailed ? "x" : t.result == TestCase::kSkipped ? "-" : ".") + t.name;
+        }
+        return out;
+    }
     // (A look under way for another folder, waited for, then the folder's.)
     for (int round = 0; round < 2 && (round == 0 || tests_stale()); ++round) {
         if (tests_stale()) test_find();

@@ -213,7 +213,7 @@ void BuildScan::tests_counted(u32 passed, u32 failed, u32 skipped) {
 
 void BuildScan::test_result(std::string_view framework, std::string_view name, u8 result, std::string_view message) {
     if (name.empty() || results_.size() >= 10000) return;
-    results_.push_back({std::string(name), std::string(framework), result, std::string(message.substr(0, 600))});
+    results_.push_back({std::string(name), std::string(framework), result, std::string(message.substr(0, 600)), {}, 0, 0});
 }
 
 // A failure's place: what its framework says under it is read to the

@@ -1768,8 +1768,9 @@ void App::run_script(const char* script) {
             panel_show_build();
         } else if (verb == "coveragedump") {  // the coverage of the file in front, and each file's share
             std::fprintf(stderr, "%s\n", coverage_dump().c_str());
-        } else if (verb == "testdump") {  // the tests found (finding and running them waited for), and how each went
-            std::fprintf(stderr, "%s\n", test_dump().c_str());
+        } else if (verb == "testdump") {  // the tests found (finding and running them waited for), and how each went; testdump:rows, the Tests tab's rows; testdump:live:N, once N are marked while the run goes on
+            if (arg == "rows") frame();
+            std::fprintf(stderr, "%s\n", test_dump(arg).c_str());
         } else if (verb == "runconfdump") {  // the run configuration chosen, and what Debug and Profile would run
             build_settle();
             const BuildTask* t = run_config();

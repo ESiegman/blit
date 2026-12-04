@@ -2002,6 +2002,9 @@ private:
     void test_ended(u64 doc);
     void test_take(std::vector<std::string> texts);  // (the run's reports, as read)
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results);  // (a task's output's, as it gives them)
+    void test_live(u64 doc, const std::vector<BuildScan::TestResult>& results);  // (a run's, pytest's, as blit's plugin says each as it ends)
+    void test_saved(const std::string& path);  // (a file saved: the tests run again, when that is on)
+    void test_on_save_toggle();
     std::vector<size_t> test_at_cursor();
     const std::vector<std::pair<u32, int>>& test_defs(const Doc& d);
     u32 test_gutter(const Doc& d, u64 line);
@@ -2010,7 +2013,7 @@ private:
     void test_panel_draw(struct TextBox& box, bool focused);
     void test_panel_click(int row, int col, const SDL_MouseButtonEvent& b);
     bool test_panel_key(const SDL_KeyboardEvent& k);
-    std::string test_dump();
+    std::string test_dump(const std::string& how = {});  // (rows: the tab's rows; live:N, N tests marked while the run goes on)
     const struct FileCoverage* test_coverage(const Doc& d);  // (the lines a run with coverage ran in it, while shown and the file is as it was)
     void test_coverage_toggle();
     u32 test_take_outcomes(const std::vector<struct TestOutcome>& outcomes);  // (a CI run's JUnit reports: how many were the Tests tab's)
