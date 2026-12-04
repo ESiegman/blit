@@ -261,7 +261,7 @@ def test_the_status_bar(t):
     t.check("a tab on no server: none named", got(t, "open:%s/notes.txt;lspsettle;frame;statusdump" % P), "notes.txt | Ln 1, Col 1 Tabs LF Plain text")
     t.check("and back: its server and its problems at once", got(t, "open:%s/notes.txt;lspsettle;open:%s/a.cpp;frame;statusdump" % (P, P)), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Tabs LF C++ · fakec")
     t.check("a problem both the build and the server found: counted once", got(t, "buildrun:make twice;buildwait;lspsettle;frame;statusdump"), "a.cpp | × 2 ▲ 1 Ln 1, Col 1 Tabs LF C++ · fakec")
-    t.check("clangd indexing: how far it has got, beside its name", got(t, "frame;statusdump", init="indexlong"), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Tabs LF C++ · clangd (indexing 1/2)")
+    t.check("clangd indexing: how far it has got, beside its name", got(t, "diagwait;frame;statusdump", init="indexlong"), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Tabs LF C++ · clangd (indexing 1/2)")
     t.check("and nothing once it has finished", got(t, "lspwait:indexed;frame;statusdump", init="index0"), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Tabs LF C++ · clangd")
 
 
@@ -277,7 +277,7 @@ def test_problems_for_the_whole_project(t):
     t.check("and on into the next file's", got(t, opened + "open:%s/a.cpp;key:F8;key:F8;key:F8;dump" % P), ">[a.cpp b.py* c.cpp]")
     t.check("Shift+F8 goes back, round the start into the last file", got(t, opened + "open:%s/a.cpp;key:shift+F8;dump" % P), ">[a.cpp b.py c.cpp*]")
     t.check("a server that reports the whole project's problems: files that are not open too", got(t, "problemswait:file c.cpp (not open);problemsdump", init="pull"), "button: ▶ make | file 5 | file a.cpp | >H 1 text:46aa6896d35a2ff7 | E 1 found ERROR | W 3 found WARN | file c.cpp (not open) | H 1 text:23d998acb00f2736 | W 1 found WARN")
-    t.check("F8 opens a file that is not open, at its problem", got(t, "key:F8;key:F8;key:F8;key:F8;dump", init="pull"), ">[a.cpp c.cpp*]")
+    t.check("F8 opens a file that is not open, at its problem", got(t, "problemswait:file c.cpp (not open);key:F8;key:F8;key:F8;key:F8;dump", init="pull"), ">[a.cpp c.cpp*]")
     # What a server relates to a problem (clangd's relatedInformation: the
     # candidate a call did not match): under it, as a build problem's notes.
     r = P + "/r.cpp"

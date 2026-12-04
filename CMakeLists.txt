@@ -595,11 +595,21 @@ if(BLIT_DEV)
   enable_testing()
   add_test(NAME fuzz COMMAND blit_fuzz 100 600)
   # A suite of tests/drive/ (Python, driving blit --drive): run by
-  # tests/drive/run.py, 77 when it could not run here.
+  # tests/drive/run.py, 77 when it could not run here. With PARTS N, a long
+  # suite is N tests, SUITE:1/N to SUITE:N/N, that run at once and together
+  # are the whole suite (run.py --part): ctest -R SUITE still runs it all.
   find_program(BLIT_PYTHON NAMES python3 REQUIRED)
   function(blit_drive_test name)
-    add_test(NAME ${name} COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/drive/run.py ${name} $<TARGET_FILE:blit>)
-    set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
+    cmake_parse_arguments(arg "" "PARTS" "" ${ARGN})
+    if(arg_PARTS)
+      foreach(k RANGE 1 ${arg_PARTS})
+        add_test(NAME ${name}:${k}/${arg_PARTS} COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/drive/run.py ${name} $<TARGET_FILE:blit> --part ${k}/${arg_PARTS})
+        set_tests_properties(${name}:${k}/${arg_PARTS} PROPERTIES SKIP_RETURN_CODE 77)
+      endforeach()
+    else()
+      add_test(NAME ${name} COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/drive/run.py ${name} $<TARGET_FILE:blit>)
+      set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
   endfunction()
   if(NOT WIN32)
     # Tabs and splits through scripted mouse and key events (skipped where
@@ -611,7 +621,9 @@ if(BLIT_DEV)
     # Modal editing through the real event handlers.
     blit_drive_test(modal)
     # Language servers through the editor, against the test server beside it.
-    blit_drive_test(lsp)
+    # (The longest suites, about 5 minutes each on GitHub's machines, in two
+    # parts that run at once: lsp, remote, keys, debug.)
+    blit_drive_test(lsp PARTS 2)
     blit_drive_test(look)
     # The file tree and the disk: watched, rows chosen, trashed, dragged into folders.
     blit_drive_test(tree)
@@ -651,7 +663,7 @@ if(BLIT_DEV)
     # A notebook's view beside its script (skipped with no python3 to write the notebooks).
     blit_drive_test(notebook)
     blit_drive_test(images)
-    blit_drive_test(remote)
+    blit_drive_test(remote PARTS 2)
     blit_drive_test(agent)
     blit_drive_test(profile)
     blit_drive_test(profviews)
@@ -660,7 +672,7 @@ if(BLIT_DEV)
     # notebook's 20 MB of output go by time: run alone, they are not slowed
     # by another suite on a busy machine.)
     set_tests_properties(profile term notebook PROPERTIES RUN_SERIAL TRUE)
-    blit_drive_test(keys)
+    blit_drive_test(keys PARTS 2)
     blit_drive_test(table)
     blit_drive_test(data)
     blit_drive_test(workbench)
@@ -671,7 +683,7 @@ if(BLIT_DEV)
   blit_drive_test(trace)
   blit_drive_test(install)
   blit_drive_test(hdl)
-    blit_drive_test(debug)
+    blit_drive_test(debug PARTS 2)
     # The probe and port picker: USB devices named, the board object written, here and on another machine.
     blit_drive_test(probes)
     # Flashing: each tool's command line, its progress, only if changed, the chord, the Boards view, here and on another machine.
