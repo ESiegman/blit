@@ -263,6 +263,11 @@ bool App::init(std::string* err) {
         return false;
     }
     t_sdl_ = now_ns();
+    // What the Plots folder's watch heard before now (FSEvents tells of the
+    // folder made and emptied, just after it starts) woke nothing: there was
+    // no SDL to wake. Taken, so the next figure wakes blit, as each one does
+    // (a watch wakes only for the first change since the last taken).
+    plots_take();
 
     // The font is found, loaded and rasterized on another thread while the
     // window is being created. That needs the display scale before there is
