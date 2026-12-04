@@ -5146,6 +5146,32 @@ void profile_test() {
         check(p.by_thread.size() == 1 && p.by_thread[0].name == "Main Thread", "xctrace: the thread, by its name: " + (p.by_thread.empty() ? std::string() : p.by_thread[0].name));
         common(p, "xctrace", "/work/burn.c");
     }
+    // The frames xctrace could not name (functions the linker folded into
+    // one): by binary for atos, and named by what atos said of them.
+    {
+        const std::string xml =
+            "<?xml version=\"1.0\"?><trace-query-result><node><schema name=\"time-profile\"></schema>"
+            "<row><sample-time id=\"1\">1000000</sample-time><thread id=\"2\" fmt=\"Main Thread 0x1 (spin, pid: 5)\"/><weight id=\"3\">1000000</weight>"
+            "<tagged-backtrace id=\"4\"><backtrace id=\"5\"><frame id=\"6\" name=\"&lt;deduplicated_symbol&gt;\" addr=\"0x100003f40\">"
+            "<binary id=\"7\" name=\"spin\" load-addr=\"0x100000000\" path=\"/p/spin\"/></frame>"
+            "<frame id=\"8\" name=\"main\" addr=\"0x100003f80\"><binary ref=\"7\"/></frame></backtrace></tagged-backtrace></row>"
+            "<row><sample-time id=\"9\">2000000</sample-time><thread ref=\"2\"/><weight ref=\"3\"/>"
+            "<tagged-backtrace id=\"10\"><backtrace id=\"11\"><frame id=\"12\" name=\"&lt;deduplicated_symbol&gt;\" addr=\"0x100003f60\"><binary ref=\"7\"/></frame>"
+            "<frame ref=\"8\"/></backtrace></tagged-backtrace></row></node></trace-query-result>";
+        const std::vector<blit::XctraceUnnamed> un = blit::xctrace_unnamed(xml);
+        check(un.size() == 1 && un[0].binary == "/p/spin" && un[0].load == 0x100000000 && un[0].addrs == std::vector<blit::u64>{0x100003f40, 0x100003f60},
+              "xctrace: the unnamed frames by binary, with its load address");
+        std::unordered_map<blit::u64, blit::XctraceName> names;
+        blit::read_atos("twice(int) (in spin) (/p/a.cpp:3)\n0x100003f60\n", un.empty() ? std::vector<blit::u64>{} : un[0].addrs, &names);
+        check(names.size() == 1 && names[0x100003f40].name == "twice(int)" && names[0x100003f40].file == "/p/a.cpp" && names[0x100003f40].line == 3,
+              "atos: a name and its line; an address it knew nothing of left out");
+        blit::Profile p;
+        std::string err;
+        check(blit::parse_xctrace(xml, "", &p, &err, &names), "xctrace, unnamed frames: parsed (" + err + ")");
+        p.finish();
+        check(find(p, "twice(int)") && find(p, "<deduplicated_symbol>") && find(p, "main"), "xctrace: a frame atos named takes its name, one it did not keep xctrace's");
+        check(blit::is_recording("/a/x.trace/", "") && blit::is_recording("/a/perf.data", "PERFILE2") && !blit::is_recording("/a/x.json", "{"), "a recording: a .trace, a perf.data");
+    }
     // Memory: the Virtual Memory Trace's faults of new memory (one that was
     // in the page cache already is left out), and perf's page faults, a
     // page's bytes each.

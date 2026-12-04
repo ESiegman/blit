@@ -1432,6 +1432,14 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "profkind: %s\n", prof_kind_word().c_str());
         } else if (verb == "profrecord") {
             prof_record();
+        } else if (verb == "profattach") {  // profattach:PID, that process of the user's recorded (as "Attach the profiler to a running program…" chose it)
+            std::vector<std::pair<std::string, i64>> procs;
+            std::string name;
+            user_processes(default_workdir(), &procs);
+            for (const auto& [text, pid] : procs)
+                if (pid == std::atoll(arg.c_str())) name = text.substr(text.rfind("  ") + 2);
+            if (name.empty()) std::fprintf(stderr, "profattach: no process %s\n", arg.c_str());
+            else prof_attach(std::atoll(arg.c_str()), name);
         } else if (verb == "profstop") {
             prof_stop();
         } else if (verb == "profwait") {  // the recording has finished (five minutes at most: a fresh machine's first xctrace takes its time)
