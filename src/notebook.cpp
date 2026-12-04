@@ -4,6 +4,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <cstdio>
 #include <map>
 #include <random>
 #include <unordered_map>
@@ -286,6 +287,105 @@ std::string notebook_language(std::string_view text) {
     if (lang.empty()) lang = meta["kernelspec"]["language"].str();
     for (char& c : lang) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return lang.empty() ? "python" : lang;
+}
+
+namespace {
+
+// An HTML widget's value as its text: no tags, its entities read.
+std::string html_text(std::string_view h) {
+    std::string out;
+    for (size_t i = 0; i < h.size(); ++i) {
+        if (h[i] == '<') {
+            const size_t e = h.find('>', i);
+            if (e == std::string_view::npos) break;
+            i = e;
+        } else if (h[i] == '&') {
+            const size_t e = h.find(';', i);
+            const std::string_view name = e == std::string_view::npos || e - i > 8 ? std::string_view() : h.substr(i + 1, e - i - 1);
+            const char* as = name == "lt" ? "<" : name == "gt" ? ">" : name == "amp" ? "&" : name == "quot" ? "\"" : name == "#39" || name == "apos" ? "'" : name == "nbsp" ? " " : nullptr;
+            if (as) out += as, i = e;
+            else out += '&';
+        } else {
+            out += h[i];
+        }
+    }
+    return out;
+}
+
+std::string scalar(json::Value v) {
+    if (v.is_string()) return "'" + std::string(v.str()) + "'";
+    if (v.is_number()) {
+        const double d = v.number();
+        if (d == std::floor(d) && std::abs(d) < 1e15) return std::to_string(static_cast<long long>(d));
+        char b[32];
+        std::snprintf(b, sizeof b, "%g", d);
+        return b;
+    }
+    if (v.type() == json::Type::Bool) return v.boolean() ? "True" : "False";
+    if (v.is_array()) {
+        std::string out = "[";
+        for (size_t k = 0; k < v.size(); ++k) out += (k ? ", " : "") + scalar(v.at(k));
+        return out + "]";
+    }
+    return v.type() == json::Type::Null ? "None" : "\xE2\x80\xA6";
+}
+
+// A progress bar's value as tqdm draws it: ten cells, eighths in the last.
+std::string bar(double value, double lo, double hi) {
+    const double f = hi > lo ? std::clamp((value - lo) / (hi - lo), 0.0, 1.0) : 0.0;
+    const int eighths = static_cast<int>(f * 80);
+    static const char* const parts[] = {"", "\xE2\x96\x8F", "\xE2\x96\x8E", "\xE2\x96\x8D", "\xE2\x96\x8C", "\xE2\x96\x8B", "\xE2\x96\x8A", "\xE2\x96\x89"};
+    std::string out;
+    int cells = 0;
+    for (; cells < eighths / 8; ++cells) out += "\xE2\x96\x88";
+    if (cells < 10 && eighths % 8) out += parts[eighths % 8], ++cells;
+    for (; cells < 10; ++cells) out += ' ';
+    return out;
+}
+
+std::string widget_line(json::Value state, std::string_view id, int depth) {
+    const json::Value m = state[id];
+    if (!m.exists() || depth > 8) return "?";
+    const json::Value st = m["state"];
+    std::string name(m["model_name"].str());
+    if (name.ends_with("Model")) name.resize(name.size() - 5);
+    const std::string desc(st["description"].str());
+    if (name.ends_with("Box")) {
+        std::vector<std::string> kids, kinds;
+        for (const json::Value c : st["children"]) {
+            std::string_view k = c.str();
+            if (k.starts_with("IPY_MODEL_")) k.remove_prefix(10);
+            kids.push_back(widget_line(state, k, depth + 1));
+            kinds.emplace_back(state[k]["model_name"].str());
+        }
+        // tqdm's bar: its text, the bar, and its numbers.
+        if (kids.size() == 3 && kinds[0] == "HTMLModel" && kinds[1].ends_with("ProgressModel") && kinds[2] == "HTMLModel") return kids[0] + "|" + kids[1] + "|" + kids[2];
+        std::string out;
+        for (const std::string& k : kids) out += (out.empty() ? "" : "  ") + k;
+        return out.empty() ? name : out;
+    }
+    if (name.ends_with("Progress")) return bar(st["value"].number(0), st["min"].number(0), st["max"].number(100));
+    if (name == "HTML" || name == "HTMLMath" || name == "Label") return (desc.empty() ? "" : desc + " ") + html_text(st["value"].str());
+    if (name == "Output") return "Output";
+    std::string out = name;
+    if (!desc.empty()) out += " " + desc;
+    if (st["value"].exists()) {
+        out += " = " + scalar(st["value"]);
+        if (st["min"].exists() && st["max"].exists()) out += " (" + scalar(st["min"]) + " to " + scalar(st["max"]) + ")";
+    }
+    return out;
+}
+
+}  // namespace
+
+std::map<std::string, std::string> notebook_widgets(std::string_view text) {
+    std::map<std::string, std::string> out;
+    if (text.find("widget-state+json") == std::string_view::npos) return out;  // (most keep none: not read again for nothing)
+    json::Doc doc;
+    if (!doc.parse(std::string(text))) return out;
+    const json::Value state = doc.root()["metadata"]["widgets"]["application/vnd.jupyter.widget-state+json"]["state"];
+    for (const json::Value m : state) out.emplace(std::string(m.key()), widget_line(state, m.key(), 0));
+    return out;
 }
 
 bool notebook_set_outputs(NotebookCell* cell, std::string_view outputs, i64 count) {

@@ -32,6 +32,12 @@
 # $FAKE_RTT_SERVE_HOLD, if set: OpenOCD's `rtt server start` answered (its
 # server started) only once that file is there, 10 s at most (a test that
 # looks at what blit does while it waits for the servers).
+# OpenOCD's SWO (`[lindex [tpiu names] 0] configure -protocol uart -output
+# :PORT ...` among its -c words, after init): a TCP server on PORT that
+# sends each client the ITM's packets: sync, "SWO hello" on stimulus port 0
+# and "temp 21" on port 2, SysTick entered and exited three times 50 ticks
+# apart, three PC samples at $FAKE_SWO_PC (0x08000100 by default), one at
+# 0x08000200 and one asleep.
 # $FAKE_RTT_LOG, if set, gets a line for each command, connection and
 # config string, for the tests to read.
 import os
@@ -148,12 +154,42 @@ def arg_after(argv, flag):
     return None
 
 
+def swo_bytes():
+    out = bytes([0, 0, 0, 0, 0, 0x80])
+    for c in b"SWO hello\n":
+        out += bytes([0x01, c])
+    for c in b"temp 21\n":
+        out += bytes([0x11, c])
+    for _ in range(3):
+        out += bytes([0x0E, 0x0F, 0x10, 0xC0, 50, 0x0E, 0x0F, 0x20])
+    pc = int(os.environ.get("FAKE_SWO_PC", "0x08000100"), 0)
+    for v in (pc, pc, pc, 0x08000200):
+        out += bytes([0x17]) + v.to_bytes(4, "little")
+    return out + bytes([0x15, 0x00])
+
+
+def swo_server(port):
+    s = listen(port)
+    log("swo server %d" % port)
+
+    def loop():
+        while True:
+            c, _ = s.accept()
+            log("swo connected %d" % port)
+            c.sendall(swo_bytes())
+
+    threading.Thread(target=loop, daemon=True).start()
+
+
 def openocd(argv):
     port = None
     for i, a in enumerate(argv):
         m = re.match(r"tcl_port (\d+)", a)
         if m:
             port = int(m.group(1))
+        m = re.search(r"configure -protocol uart -output :(\d+)", a)
+        if m:
+            swo_server(int(m.group(1)))
     if port is None:
         sys.exit("fake openocd: no tcl_port")
     log("openocd " + " ".join(argv))

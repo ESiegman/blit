@@ -739,6 +739,131 @@ def test_ipython(t):
     t.check("IPython: its traceback in colour", coloured(al, r".*\[#([0-9a-f]*)\]ZeroDivisionError\[#([0-9a-f]*)\] *Traceback.*"), "coloured")
 
 
+
+def test_widgets_and_bars(t):
+    # Outputs that need Jupyter's widgets: a widget said in a line, as the
+    # notebook kept its state (tqdm's bar as text, a slider's value), else
+    # as it showed itself; and tqdm's bars, tqdm.notebook's too, run here
+    # as text that moves (no widget left at 0%).
+    setup(t)
+
+    def code(s, outputs=()):
+        return {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": list(outputs), "source": src(s)}
+
+    def view(mid, plain):
+        return [{"data": {"application/vnd.jupyter.widget-view+json": {"model_id": mid, "version_major": 2, "version_minor": 0}, "text/plain": plain},
+                 "metadata": {}, "output_type": "display_data"}]
+
+    state = {"s1": {"model_name": "IntSliderModel", "state": {"description": "n", "value": 7, "min": 0, "max": 10}},
+             "b": {"model_name": "HBoxModel", "state": {"children": ["IPY_MODEL_h1", "IPY_MODEL_p", "IPY_MODEL_h2"]}},
+             "h1": {"model_name": "HTMLModel", "state": {"value": " 40%"}},
+             "p": {"model_name": "FloatProgressModel", "state": {"value": 2, "min": 0, "max": 5, "bar_style": ""}},
+             "h2": {"model_name": "HTMLModel", "state": {"value": " 2/5 [00:01&lt;00:01, 1.50it/s]"}}}
+    path = t.path("s.ipynb")
+    write_json(path, {"cells": [code("w.IntSlider(description='n')", view("s1", "IntSlider(value=0, description='n')")),
+                                code("for i in tqdm(range(5)): pass", view("b", "  0%|          | 0/5 [00:00<?, ?it/s]")),
+                                code("w.Button()", view("gone", "Button(style=ButtonStyle())"))],
+                      "metadata": {"language_info": {"name": "python"},
+                                   "widgets": {"application/vnd.jupyter.widget-state+json": {"state": state, "version_major": 2, "version_minor": 0}}},
+                      "nbformat": 4, "nbformat_minor": 5})
+    rows = [re.sub(r"^[0-9]*: *", "", l) for l in rs(once(t, "open:%s;mdwait;nbview" % path)) if re.match(r"^[0-9]*:  {8}", l)]
+    t.check("widgets in a line each: as kept (a slider, tqdm's bar), else as shown", J(rows), "40%|████      | 2/5 [00:01<00:01, 1.50it/s]|".join(["IntSlider n = 7 (0 to 10)|", "Button(style=ButtonStyle())|"]))
+    if subprocess.run(["python3", "-c", "import tqdm"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+        return t.skip("no tqdm for python3 here")
+    path = t.path("bars.ipynb")
+    write_json(path, {"cells": [code("from tqdm.auto import tqdm\nfor i in tqdm(range(30)): pass"), code("from tqdm.notebook import tqdm\nfor i in tqdm(range(5)): pass")],
+                      "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    rows = [re.sub(r"\[00:00.*", "[...]", re.sub(r"^[0-9]*: *", "", l)) for l in rs(once(t, "open:%s;mdwait;command:Run all the cells;nbwait;mdwait;nbview" % path)) if "it/s]" in l]
+    t.check("tqdm.auto and tqdm.notebook as text, run to their end", J(rows), "100%|██████████| 30/30 [...]|100%|██████████| 5/5 [...]|")
+
+
+def test_cell_commands(t):
+    # Jupyter's cell commands on a script's "# %%" cells (any Python file's,
+    # as a notebook's): each cell's kind and first line after each, the
+    # cursor's starred; undone in one step.
+    setup(t)
+    p = t.write("s.py", "# %%\na = 1\n\n# %%\nb = 2\nc = 3\n\n# %% [markdown]\n# Title\n# words\n")
+    cases = [
+        ("vim:2G", "*code:a = 1 | code:b = 2 | markdown:Title"),
+        ("vim:2G;command:Move the cell down", "code:b = 2 | *code:a = 1 | markdown:Title"),
+        ("vim:5G;command:Move the cell up", "*code:b = 2 | code:a = 1 | markdown:Title"),
+        ("vim:2G;command:Insert a cell below", "code:a = 1 | *code: | code:b = 2 | markdown:Title"),
+        ("vim:9G;command:Insert a cell below", "code:a = 1 | code:b = 2 | markdown:Title | *code:"),
+        ("vim:5G;command:Insert a cell above", "code:a = 1 | *code: | code:b = 2 | markdown:Title"),
+        ("vim:6G0;command:Split the cell at the cursor", "code:a = 1 | code:b = 2 | *code:c = 3 | markdown:Title"),
+        ("vim:2G;command:Merge the cell with the next", "*code:a = 1 | markdown:Title"),
+        ("vim:9G;command:Make the cell code", "code:a = 1 | code:b = 2 | *code:Title"),
+        ("vim:5G;command:Make the cell Markdown", "code:a = 1 | *markdown:b = 2 | markdown:Title"),
+        ("vim:5G;command:Delete the cell", "code:a = 1 | *markdown:Title"),
+        ("vim:9G;command:Delete the cell", "code:a = 1 | *code:b = 2"),
+        ("vim:2G;command:Go to the next cell;command:Go to the next cell;command:Go to the previous cell", "code:a = 1 | *code:b = 2 | markdown:Title"),
+        ("vim:2G;command:Move the cell down;key:%s" % ("cmd+z" if t.mac else "ctrl+z"), "*code:a = 1 | code:b = 2 | markdown:Title"),
+    ]
+    for script, want in cases:
+        t.check(script.replace("vim:", "").replace("command:", ""), once(t, "open:%s;%s;celldump" % (p, script))[-1], want)
+    once(t, "open:%s;vim:9G;command:Make the cell code;command:Make the cell Markdown;save" % p)
+    t.check("a Markdown cell made code: its comment marks off, and back", open(p).read(),
+            "# %%\na = 1\n\n# %%\nb = 2\nc = 3\n\n# %% [markdown]\n# Title\n# words\n")
+    once(t, "open:%s;vim:2G;command:Merge the cell with the next;save" % p)
+    t.check("merged, the cells' text as one", open(p).read(), "# %%\na = 1\nb = 2\nc = 3\n\n# %% [markdown]\n# Title\n# words\n")
+    # In a notebook: Ctrl+Return runs the cell and stays; the cells above,
+    # and from here down; a cell's outputs cleared, and all of them.
+    plain(t)
+    out = run(t, "vim:7G;key:ctrl+Return;nbwait;celldump;nbcells")
+    t.check("Ctrl+Return: run, the cursor staying", J(out[:2]), "markdown:# Running | *code:x = 21 | code:import sys | code:y = x + 1|1 markdown same|")
+    t.check("Ctrl+Return: only it ran", J(grep(out, r"^[0-9] code")), "2 code [1] same stream execute_result|3 code [ ] same|4 code [ ] same|")
+    out = run(t, "vim:15G;command:Run the cells above;nbwait;nbcells")
+    t.check("the cells above, not this one", J(grep(out, r"^[0-9] code")), "2 code [1] same stream execute_result|3 code [2] same stream error|4 code [ ] same|")
+    out = run(t, "vim:7G;command:Run all the cells;nbwait;vim:7G;command:Clear the cell's outputs;nbcells;command:Clear all the outputs;nbcells")
+    t.check("a cell's outputs cleared, then all", J(grep(out, r"^[0-9] code")), "2 code [ ] same|3 code [2] same stream error|4 code [ ] same|2 code [ ] same|3 code [ ] same|4 code [ ] same|")
+
+
+def test_traceback_links(t):
+    # A traceback's places in the view go there: a cell's line (plain
+    # Python's "<cell N>", IPython's "Cell In[N]"), a module's file and line.
+    setup(t)
+    p = plain(t)
+    t.write("plain/mod.py", "def boom():\n    raise ValueError('no')\n")
+    nb = t.path("plain", "r.ipynb")
+
+    def code(s):
+        return {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": src(s)}
+
+    write_json(nb, {"cells": [code("x = 1"), code("import mod\nmod.boom()")], "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    out = once(t, "open:%s;mdwait;command:Run all the cells;nbwait;mdwait;mdlooks" % nb)
+    links = sorted(set(re.findall(r">([a-z]+:[^\]]*)\]", "\n".join(out))))
+    t.check("its places as links: the cell's line, the module's", J(links, " "), "cell:2:2 trace:%s/mod.py:2 " % p)
+    out = once(t, "open:%s;mdwait;command:Run all the cells;nbwait;mdwait;mdclick:cell:2:2;frame;statusdump;mdclick:trace:%s/mod.py:2;frame;statusdump" % (nb, p))
+    rows = [re.search(r"Ln [0-9]*", l).group(0) for l in out if "Ln " in l]
+    names = [l.split(" |")[0] for l in out if "Ln " in l]
+    t.check("clicked: the cell's line in the script, then the module's line", J(rows), "Ln 6|Ln 2|")
+    t.check("the module opened", names[-1:], ["mod.py"])
+
+
+def test_kernel_completion(t):
+    # Completion in a notebook from its kernel once it runs: what a value
+    # has (an object's attributes, after a dot), with the file's words; in
+    # plain Python (rlcompleter) and with IPython's completer.
+    setup(t)
+
+    def code(s):
+        return {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": src(s)}
+
+    for kind in ("plain", "ipython"):
+        if kind == "ipython" and subprocess.run(["python3", "-c", "import IPython"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+            continue
+        p = plain(t) if kind == "plain" else t.path("ipy")
+        os.makedirs(p, exist_ok=True)
+        nb = os.path.join(p, "c.ipynb")
+        write_json(nb, {"cells": [code("import types\nearth = types.SimpleNamespace(**{'mo' + 'ons_known': 2, 'ma' + 'ss_kg': 6e24})"), code("x = 1")],
+                        "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+        out = once(t, "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;vim:5GA<CR>;text:earth.;text:m;nbwait;frame;compdump" % nb)
+        rows = out[-1].split(" | ")
+        t.check("%s: after a dot, the value's attributes from the kernel, before the file's words" % kind, [r.split("  ")[0] for r in rows[:2]], ["mass_kg", "moons_known"])
+        t.check("%s: said to be the kernel's" % kind, all("kernel" in r for r in rows[:2]), True)
+        out = once(t, "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;vim:5GA<CR>;text:earth.;text:mo;nbwait;frame;key:Return;frame;lsptext" % nb)
+        t.check("%s: accepted" % kind, "# %% / earth.moons_known / x = 1" in out[-1], True)
+
 def test_value_at_the_cursor(t):
     # "Show the value at the cursor": the name under the cursor (or the
     # expression chosen) worked out in the notebook's kernel, after the cells
@@ -770,6 +895,106 @@ def test_value_at_the_cursor(t):
     # there (pydoc's, from the kernel), in the Docs tab.
     out = table("vim:4G0;vim:K;nbwait;settle;frame;tabsdump")
     t.check("K: the value's documentation, from the kernel", [l for l in out if l.startswith("Docs:") or "Docs: word" in l][-1:], ["Docs: word"])
+
+
+def test_script_in_a_kernel(t):
+    # "Run the cell in a kernel (# %%)": a Python script's cells run as a
+    # notebook's, in a kernel of its own; the notebook's view beside it with
+    # their outputs; Shift+Return then runs the next there. Saved, the file
+    # is its text, as it was, and not changed by the outputs.
+    setup(t)
+    p = plain(t)
+    s = t.write("plain/cells.py", "# %%\nx = 21\nprint('half of', x * 2)\n\n# %%\nx * 2\n")
+    out = once(t, "open:%s;vim:2G;command:Run the cell in a kernel (# %%%%);nbwait;key:shift+Return;nbwait;mdwait;dump;nbview;lua:print(blit.info().modified);save" % s)
+    out = [l for l in grepv(out, "\u2501") if l]
+    t.check("the view beside it", "H(>[cells.py*] | [Notebook: cells.py*])0.50" in out, True)
+    t.check("the outputs, in the view", [l for l in out if "Out[" in l or "half of 42" in l], ["2:         half of 42", "6: Out[2]: 42"])
+    t.check("the outputs do not change the file", "blit: false" in out, True)
+    with open(s) as f:
+        t.check("saved as its text", f.read(), "# %%\nx = 21\nprint('half of', x * 2)\n\n# %%\nx * 2\n")
+
+
+def test_autoreload(t):
+    # python.autoreload: a module of the notebook's folder changed since a
+    # cell imported it is imported again before the next cell runs.
+    setup(t)
+    plain(t)
+
+    def code(s):
+        return {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": src(s)}
+
+    mod = t.write("plain/helper.py", "def f():\n    return 'first'\n")
+    path = t.path("plain", "a.ipynb")
+    write_json(path, {"cells": [code("import helper\nhelper.f()"), code("helper.f()")],
+                      "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    change = "lua:io.open('%s', 'w'):write(\"def f():\\n    return 'second'\\n\"):close()" % mod
+    out = once(t, "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;%s;vim:5G;key:shift+Return;nbwait;mdwait;nbview" % (path, change))
+    t.check("imported again, changed", [l for l in out if "Out[" in l], ["2: Out[1]: 'first'", "6: Out[2]: 'second'"])
+    init = t.write("noreload.lua", "blit.opt.python.autoreload = false\nblit.opt.lsp.enabled = false\n")
+    t.write("plain/helper.py", "def f():\n    return 'first'\n")
+    out = once(t, "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;%s;vim:5G;key:shift+Return;nbwait;mdwait;nbview" % (path, change), env={"BLIT_INIT": init})
+    t.check("off: as it was", [l for l in out if "Out[" in l], ["2: Out[1]: 'first'", "6: Out[2]: 'first'"])
+
+
+def test_variables_list(t):
+    # "Show the notebook's variables": the kernel's names (not modules,
+    # functions or classes; not _ ones), each with its type, shape and the
+    # start of its value, in a table that is asked for again after each
+    # cell runs; Enter on one shows its value.
+    setup(t)
+    plain(t)
+
+    def code(s):
+        return {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": src(s)}
+
+    path = t.path("plain", "v.ipynb")
+    write_json(path, {"cells": [code("import os\nx = 3\nword = 'hi'\nrows = [{'a': i, 'b': i * i} for i in range(40)]\ndef f():\n    pass\n_hidden = 1"), code("y = x + 1")],
+                      "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    show = "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;command:Show the notebook's variables;nbwait;tablewait;frame;" % path
+
+    def table(script):
+        return rs(once(t, show + script))
+
+    out = table("tabledump;tabsdump")
+    t.check("its variables, by name", [l for l in out if l.startswith("Variables:")][:1],
+            ["Variables: v.ipynb (3) 3 rows 4 cols ',' | cursor 1,1 | cols nameT typeT shape# valueT | rows 1:rows,list,40,[{'a': 0, 'b': 0}, {'a': 1, 'b': 1}, {'a': 2, 'b': 4}, {'a': 3, 'b': 9}, {'a': 4, 'b': 16}, ...] 2:word,str,,'hi' 3:x,int,,3"])
+    t.check("its tab", "v.ipynb | Variables: v.ipynb (3)" in out, True)
+    out = table("command:Go to the previous tab;vim:10G;key:shift+Return;nbwait;tablewait;frame;tabsdump;command:Go to the next tab;tablewait;frame;tabledump")
+    t.check("after a run: asked again, in the same tab", "v.ipynb | Variables: v.ipynb (4)" in out and any(l.endswith("3:x,int,,3 4:y,int,,4") for l in out), True)
+    out = table("key:Return;nbwait;tablewait;frame;tabsdump;command:Go to the previous tab;tabledump:opened")
+    t.check("Enter: the value's table", "v.ipynb | Variables: v.ipynb (3) | Value: rows (40 rows)" in out and "opened: row rows" in out, True)
+
+
+def test_dataframe_grid(t):
+    # A DataFrame shown at the cursor stays in the kernel: the table view
+    # pages its rows from there (256 at a time), and its sort, filter, find
+    # and a column's figures are pandas' own, worked out in the kernel.
+    # (Where python3 has pandas.)
+    setup(t)
+    if subprocess.run(["python3", "-c", "import pandas"], capture_output=True).returncode:
+        return
+
+    def code(s):
+        return {"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": src(s)}
+
+    os.makedirs(t.path("pd"))
+    path = t.path("pd", "g.ipynb")
+    write_json(path, {"cells": [code("import pandas as pd, numpy as np\nn = 3000\ndf = pd.DataFrame({'name': ['r%d' % i for i in range(n)], 'score': np.arange(n) % 97 * 1.5, 'city': ['Rome' if i % 3 == 0 else 'Oslo' for i in range(n)]})\ndf.loc[5, 'score'] = np.nan"), code("df")],
+                      "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    show = "open:%s;mdwait;command:Run all the cells;nbwait;vim:8G0;command:Show the value at the cursor;nbwait;tablewait;frame;" % path
+
+    def last(script, pat="Value: df"):
+        got = [l for l in rs(once(t, show + script)) if l.startswith(pat)]
+        return got[-1] if got else ""
+
+    t.check("the frame: its columns typed, its rows from the kernel", last("tabledump"),
+            "Value: df (3000 rows) 3000 rows 3 cols kernel | cursor 1,1 | cols nameT score. cityT | rows 1:r0,0.0,Rome 2:r1,1.5,Oslo 3:r2,3.0,Oslo 4:r3,4.5,Rome 5:r4,6.0,Oslo")
+    t.check("rows past the first block, fetched", "cursor 3000,1" in last("key:shift+G;tablewait;frame;tabledump") and "2962:r2961,76.5,Rome" in last("key:shift+G;tablewait;frame;tabledump"), True)
+    t.check("sorted in the kernel", "sorted score up | cols nameT score. cityT | rows 1:r0,0.0,Rome 98:r97,0.0,Oslo" in last("key:l;key:s;tablewait;frame;tabledump"), True)
+    t.check("a text filter", "(1000 shown)" in last("key:l;key:l;key:f;text:== Rome;key:Return;tablewait;frame;tabledump"), True)
+    t.check("a number filter", "filter score > 140" in last("key:l;key:f;text:> 140;key:Return;tablewait;frame;tabledump"), True)
+    t.check("found in the kernel", "cursor 3000,1" in last("key:/;text:r2999;key:Return;tablewait;tabledump"), True)
+    t.check("a column's figures, the empty counted", last("key:l;key:i;tablewait;tabledump:info", "score:").startswith("score: rows 3000 empty 1 distinct 97 least 0 most 144"), True)
 
 
 def test_array_as_picture(t):

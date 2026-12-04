@@ -1,0 +1,111 @@
+"""Device actions without a debug session (src/appactions.cpp): "Board
+actions…" lists what the board's flash tool can do (probe-rs here: erase,
+recover, reset), an STM32's option bytes as a table through
+STM32CubeProgrammer's CLI, each written with Enter, and an ESP32's eFuses
+through espefuse; read-out protection level 2 and eFuse burns refused
+unless the board opts in, then asked once. The tools are stand-ins that
+say what they were given (tests/boardactions/ holds what they print).
+"""
+
+import os
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
+
+STM32 = '{ "configurations": [ { "name": "blinky", "program": "build/blinky.elf", "board": { "chip": "STM32F103C8", "probe": { "kind": "stlink", "serial": "066D", "usb": "0483:374b" }, "flash": "probe-rs"%s } } ] }\n'
+ESP = '{ "configurations": [ { "name": "hello", "program": "build/hello.elf", "board": { "chip": "esp32s3", "serial": "/dev/ttyFAKE0"%s } } ] }\n'
+
+
+def setup(t, run_json):
+    t.init(INIT)
+    t.env["HOME"] = t.path("home")
+    os.makedirs(t.path("home"), exist_ok=True)
+    t.write("p/.blit/run.json", run_json)
+    t.write("p/main.c", "int main(void) { return 0; }\n")
+    log = t.path("log")
+    t.env["LOG"] = log
+    t.env["OB"] = t.path("ob")
+    here = os.path.join(t.here, "boardactions")
+    t.write("bin/probe-rs", '#!/bin/sh\necho "probe-rs $*" >>"$LOG"\necho "Erasing ... done"\n', 0o755)
+    # (The option bytes kept in a file: -ob NAME=VALUE changes them, displ prints them.)
+    t.write(
+        "bin/STM32_Programmer_CLI",
+        """#!/bin/sh
+echo "STM32_Programmer_CLI $*" >>"$LOG"
+[ -f "$OB" ] || cp "%s/ob-displ.txt" "$OB"
+for a; do
+    case "$a" in
+    *=*) n=${a%%%%=*}; v=${a#*=}; sed -i.was "s/^\\(     $n *: \\)[^ ]*/\\1$v/" "$OB"; echo "Option Bytes successfully programmed";;
+    displ) cat "$OB";;
+    esac
+done
+"""
+        % here,
+        0o755,
+    )
+    t.write("bin/espefuse", '#!/bin/sh\necho "espefuse $*" >>"$LOG"\ncat "%s/efuse-summary.txt"\n' % here, 0o755)
+    t.env["PATH"] = t.path("bin") + os.pathsep + t.env["PATH"]
+    return t.path("p")
+
+
+def logged(t):
+    try:
+        with open(t.path("log")) as f:
+            got = f.read().split("\n")[:-1]
+        os.remove(t.path("log"))
+        return got
+    except OSError:
+        return []
+
+
+def run(t, p, script):
+    out = t.once("workdir:%s;frame;%s" % (p, script), size="1400x900")
+    return [l.replace(t.dir, "~") for l in out]
+
+
+OPEN = "command:Board actions…"
+
+
+def test_the_list_and_a_run(t):
+    p = setup(t, STM32 % "")
+    t.check(
+        "the board's tool's actions, and the STM32's own",
+        run(t, p, OPEN + ";finddump")[-1],
+        "pick [] 6 : >Show the option bytes (STM32CubeProgrammer) Remove read-out protection, level 1 to 0 (the flash is erased) Set read-out protection to level 2 (cannot be undone) Erase the chip (probe-rs erase) Recover a locked chip (probe-rs erase --allow-erase-all) Reset the board (probe-rs reset)",
+    )
+    run(t, p, OPEN + ";text:Erase the chip;key:Return;buildwait")
+    t.check("erase: probe-rs with the board's chip and probe", logged(t), ["probe-rs erase --chip STM32F103C8 --probe 0483:374b:066D"])
+    t.check("level 2 without the board's yes: refused, saying how", run(t, p, OPEN + ";text:level 2;key:Return")[-1],
+            "blit: Set read-out protection to level 2 (cannot be undone) is refused: Read-out protection level 2 turns the chip's debug port off and freezes its option bytes for good: no debugger or programmer can reach it again, and no erase undoes it. To allow it, add \"actions\": {\"irreversible\": true} to blinky's board in .blit/run.json")
+    t.check("and nothing run", logged(t), [])
+
+
+def test_option_bytes(t):
+    p = setup(t, STM32 % "")
+    got = run(t, p, OPEN + ";text:option bytes;key:Return;boardtablewait;boardtabledump")[-1]
+    t.check(
+        "read into a table",
+        got,
+        "Option bytes of blinky's board (STM32F103C8)|Enter writes one · r reads them again|Read Out Protection|  RDP         0xA5  Level 0, no protection|User Configuration|  WDG_SW      0x1   Software watchdog|  nRST_STOP   0x1   No reset generated when entering Stop mode|  nRST_STDBY  0x1   No reset generated when entering Standby mode|  Data0       0xFF  User data 0|  Data1       0xFF  User data 1|Write Protection|  WRP0        0xFF  Write protection not active on sectors 0-3",
+    )
+    t.check("through the board's probe", logged(t), ["STM32_Programmer_CLI -c port=SWD sn=066D -ob displ"])
+    got = run(t, p, OPEN + ";text:option bytes;key:Return;boardtablewait;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;findwait;text:0x0;key:Return;boardtablewait;boardtabledump")
+    t.check("one written, then all read again", (got[-1].split("|")[5], [l for l in got if l.startswith("blit: ")][-1]), ("  WDG_SW      0x0   Software watchdog", "blit: Option byte written"))
+    t.check("written as -ob NAME=VALUE", logged(t)[-2:], ["STM32_Programmer_CLI -c port=SWD sn=066D -ob WDG_SW=0x0", "STM32_Programmer_CLI -c port=SWD sn=066D -ob displ"])
+    got = run(t, p, OPEN + ";text:option bytes;key:Return;boardtablewait;key:Down;key:Down;key:Down;key:Return;findwait;text:0xCC;key:Return")
+    t.check("RDP to level 2: refused", got[-1].startswith("blit: RDP=0xCC is refused: Read-out protection level 2 turns the chip's debug port off"), True)
+    t.check("nothing written", [l for l in logged(t) if "RDP" in l], [])
+    p = setup(t, STM32 % ', "actions": { "irreversible": true }')
+    got = run(t, p, OPEN + ";text:option bytes;key:Return;boardtablewait;key:Down;key:Down;key:Down;key:Return;findwait;text:0xCC;key:Return;finddump")
+    t.check("allowed: asked once, the safe answer first", got[-1].startswith("pick [] 2 : >Don't Read-out protection level 2 turns the chip's debug port off"), True)
+    run(t, p, OPEN + ";text:option bytes;key:Return;boardtablewait;key:Down;key:Down;key:Down;key:Return;findwait;text:0xCC;key:Return;key:Return;frame")
+    t.check("Don't: nothing written", [l for l in logged(t) if "RDP" in l], [])
+
+
+def test_efuses(t):
+    p = setup(t, ESP % "")
+    t.check("an ESP32's actions", run(t, p, OPEN + ";finddump")[-1], "pick [] 4 : >Erase the flash (esptool erase-flash) Reset the board (esptool, hard reset) Show the eFuses (espefuse summary) Burn an eFuse… (cannot be undone)")
+    got = run(t, p, OPEN + ";text:eFuses;key:Return;boardtablewait;boardtabledump")[-1].split("|")
+    t.check("read only, the reason said", got[:4], ["eFuses of hello's board (esp32s3)", "Read only: burning one cannot be undone (\"actions\": {\"irreversible\": true} allows it) · r reads them again", "Config fuses", "  WR_DIS                  0                       Disable programming of individual eFuses"])
+    t.check("espefuse on the board's port", logged(t), ["espefuse --chip esp32s3 -p /dev/ttyFAKE0 summary"])
+    t.check("Enter: refused", run(t, p, OPEN + ";text:eFuses;key:Return;boardtablewait;key:Down;key:Down;key:Down;key:Return")[-1],
+            "blit: Burning WR_DIS is refused: an eFuse burnt stays burnt. To allow it, add \"actions\": {\"irreversible\": true} to hello's board in .blit/run.json")

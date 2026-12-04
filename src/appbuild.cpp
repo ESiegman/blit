@@ -85,7 +85,12 @@ struct App::BuildUi final : Builds::Host {
         app.firmware_holding(doc);
     }
     void firmware_ended(u64 doc) override { app.firmware_ended(doc); }
+    void run_failed(u64 doc) override { app.build_show_first_problem(doc); }
     void sim_ended(u64 doc, const std::string& dir, const std::string& cmd, i64 started_at) override { app.sim_ended(doc, dir, cmd, started_at); }
+    void fpga_ended(u64 doc, const std::string& key, const std::string& name, const std::string& dir, i64 started_at, u32 errors, u32 warnings) override {
+        app.fpga_ended(doc, key, name, dir, started_at, errors, warnings);
+    }
+    void gpu_run_ended(u64 doc, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at) override { app.gpu_run_ended(doc, dir, cmd, status, stopped, started_at); }
     void bench_ended(u64 doc, const std::string& dir, const std::string& cmd, const std::string& name, i64 started_at) override { app.bench_task_ended(doc, dir, cmd, name, started_at); }
     void test_ended(u64 doc) override { app.test_ended(doc); }
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) override { app.test_output(task, key, results); }
@@ -258,6 +263,7 @@ const BuildTask* App::board_config() { return buildui_->builds.board_config(); }
 const BuildTask* App::board_config_on(const SerialPortId& port) { return buildui_->builds.board_config_on(port); }
 std::string App::build_chosen() const { return buildui_ ? buildui_->builds.build_chosen() : std::string(); }
 void App::build_choose(const std::string& key) { buildui_->builds.build_choose(key); }
+bool App::run_config_choose(const std::string& name) { return buildui_ && buildui_->builds.run_config_choose(name); }
 void App::build_environment_apply() { buildui_->builds.build_environment_apply(); }
 const RunEnvironment* App::run_environment() const { return buildui_ ? buildui_->builds.run_environment() : nullptr; }
 i64 App::run_config_pid() { return buildui_->builds.run_config_pid(); }
@@ -271,7 +277,10 @@ void App::build_run(int index, const std::string& chosen) { buildui_->builds.bui
 bool App::build_run_named(const std::string& name) { return buildui_->builds.build_run_named(name); }
 void App::build_stop() { buildui_->builds.build_stop(); }
 bool App::build_left(u64 doc) const { return buildui_ && buildui_->builds.build_left(doc); }
-void App::build_ended(u64 doc, int status, const std::string& missing) { buildui_->builds.build_ended(doc, status, missing); }
+void App::build_ended(u64 doc, int status, const std::string& missing) {
+    buildui_->builds.build_ended(doc, status, missing);
+    test_junit_again();  // (a run that wrote a JUnit report: its results)
+}
 void App::build_forget(u64 doc) {
     if (buildui_) buildui_->builds.build_forget(doc);
 }
@@ -282,7 +291,11 @@ int App::build_wait_ms() const { return buildui_ ? buildui_->builds.build_wait_m
 void App::build_older(int seconds) { buildui_->builds.build_older(seconds); }
 void App::build_found(u64 doc, std::vector<BuildProblem> found) { buildui_->builds.build_found(doc, std::move(found)); }
 void App::build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found) { buildui_->builds.build_crashes(doc, title, std::move(found)); }
-void App::build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, const BuildScan::Outcome* outcome) { buildui_->builds.build_outcome(doc, std::move(results), outcome); }
+void App::build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, const BuildScan::Outcome* outcome) {
+    test_live(doc, results);  // (the Tests tab's run's: each as it ends)
+    buildui_->builds.build_outcome(doc, std::move(results), outcome);
+}
+void App::build_results(u64 doc, const std::string& words) { buildui_->builds.build_results(doc, words); }
 void App::build_progress(u64 doc, const BuildScan::Progress& p) { buildui_->builds.build_progress(doc, p); }
 const std::vector<BuildProblem>& App::build_problems() const { return buildui_->builds.build_problems(); }
 const std::vector<BuildGroup>& App::build_groups() { return buildui_->builds.build_groups(); }
@@ -295,6 +308,7 @@ void App::build_panel_click(int row, int col, const SDL_MouseButtonEvent& b) { b
 bool App::build_panel_key(const SDL_KeyboardEvent& k) { return buildui_->builds.build_panel_key(k); }
 std::string App::build_dump(const std::string& what) { return buildui_->builds.build_dump(what); }
 std::string App::build_wait_left() const { return buildui_ ? buildui_->builds.build_wait_left() : "nothing"; }
+bool App::build_live() const { return buildui_ && buildui_->builds.build_live(); }
 bool App::build_busy() const { return buildui_ && buildui_->builds.build_busy(); }
 
 // A task or run configuration from another tool's files (.vscode's): run

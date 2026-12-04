@@ -212,11 +212,14 @@ struct Config {
     bool watch = true;               // the working folder watched for what changes on disk (apppanel.cpp)
     bool build_notify = true;        // a task that ends while blit is behind another window says so in a system notification (appbuild.cpp)
     bool term_integration = true;    // a terminal's shell started with blit's shell integration: its prompts and commands marked (shellint.hpp)
+    double term_split_height = 0.3;  // the terminals' split's height when it opens: a share of the space under it (below 1), or rows (appterm.cpp)
     bool term_notify = true;         // a program's notification (OSC 9, 777) said by the system while blit is behind another window, else on the bottom line
     u32 serial_baud = 115200;        // a serial port's speed when its board says none (appserial.cpp)
     std::string serial_line_end = "cr";  // what Return sends to a serial port: "cr", "lf" or "crlf"
     std::string rtt_line_end = "lf";     // and to an RTT channel's down-channel (apprtt.cpp)
     std::string hdl_filelist;        // the design's file list, by name or path in the working folder ("": files.f, rtl.f, ... found there)
+    std::string gpu_arch;            // the GPU architecture the ISA tab compiles for ("gfx942"; "": the compile command's first, else the machine's own)
+    bool gpu_status = false;         // the GPU's use in the status bar, while something of this session runs on it
     bool wave_source_values = true;  // the values at a wave tab's cursor after the lines of its design's source that name them
     float wave_remote_fetch_mb = 512;  // a dump on another machine up to this is fetched here and read (in parts, its progress on the bottom row); past it, not shown
     float timeline_max_mb = 2048;    // the memory a timeline's lanes (a dump's waves) may take: reading one stops there, and says so (wave.hpp)
@@ -237,6 +240,8 @@ struct Config {
     std::vector<std::string> docs_sphinx;
     std::string docs_devdocs;  // where DevDocs is (its docs.json and its sets' files under it); empty: DevDocs' own  // "package=base address" of Sphinx documentation with an objects.inv (more than the built-in ones)  // more hosts whose pages open in the Docs tab (appdocs.cpp has the built-in ones)
     bool python_plots = true;         // what Python processes blit starts show, in the Plots tab (appplots.cpp)
+    bool python_activate = true;      // a terminal opened in a project with a venv has it activated (VIRTUAL_ENV, its bin first on the PATH)
+    bool python_autoreload = true;    // a notebook's kernel imports again, before each cell, its folder's modules changed since (IPython's %autoreload 2)
     std::string python_interpreter;   // the Python every project takes, a path or a command ("": each its own, apppython.cpp)
     std::vector<std::string> python_kernel_wrap;  // the words a notebook's kernel's Python is run under (srun, apptainer exec IMG)
     bool git = true;        // show git's view of the files: changed lines, the Git tab of the side panel

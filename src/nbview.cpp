@@ -431,6 +431,106 @@ u8 ink_of_index(int i) {
 // long line goes on in the next after its last space, as Jupyter wraps
 // one (a word longer than the width, where the width ends); and which of
 // the text's lines each is of. No more than `most` + 1 are made.
+// The places a traceback names, made links: Python's `File "path", line N`
+// (and blit's plain kernel's `File "<cell 2>", line 3`), IPython's `File
+// path:N` and `Cell In[2], line 3` (and older IPython's `Input In [2], in
+// <cell line: 3>`), and a warning's `path:N: ...Warning`. A file's link is
+// "trace:path:N", a cell's "cell:COUNT:N" (its line in the cell).
+void link_traces(std::vector<MdRun>& runs) {
+    std::string all;
+    for (const MdRun& r : runs) all += r.text;
+    if (all.find("File ") == std::string::npos && all.find("Cell In[") == std::string::npos && all.find("Input In [") == std::string::npos &&
+        all.find("Warning") == std::string::npos)
+        return;
+    struct Place {
+        size_t b, e;
+        std::string link;
+    };
+    std::vector<Place> places;
+    auto digits = [&](size_t at, size_t* end) {
+        size_t k = at;
+        while (k < all.size() && all[k] >= '0' && all[k] <= '9') ++k;
+        *end = k;
+        return k > at ? all.substr(at, k - at) : std::string();
+    };
+    for (size_t at = 0; at < all.size();) {
+        size_t nl = all.find('\n', at);
+        if (nl == std::string::npos) nl = all.size();
+        const std::string_view line = std::string_view(all).substr(at, nl - at);
+        size_t e = 0;
+        if (const size_t f = line.find("File \""); f != std::string_view::npos) {
+            const size_t q = line.find('"', f + 6);
+            const size_t l = q == std::string_view::npos ? q : line.find(", line ", q);
+            if (l == q + 1) {
+                const std::string path(line.substr(f + 6, q - f - 6));
+                const std::string n = digits(at + l + 7, &e);
+                if (!n.empty()) {
+                    if (path.starts_with("<cell ") && path.ends_with('>')) places.push_back({at + f, e, "cell:" + path.substr(6, path.size() - 7) + ":" + n});
+                    else if (!path.starts_with('<')) places.push_back({at + f, e, "trace:" + path + ":" + n});
+                }
+            }
+        } else if (const size_t c = line.find("Cell In["); c != std::string_view::npos) {
+            const std::string count = digits(at + c + 8, &e);
+            if (!count.empty() && all.compare(e, 8, "], line ") == 0) {
+                const std::string n = digits(e + 8, &e);
+                if (!n.empty()) places.push_back({at + c, e, "cell:" + count + ":" + n});
+            }
+        } else if (const size_t c2 = line.find("Input In ["); c2 != std::string_view::npos) {
+            const std::string count = digits(at + c2 + 10, &e);
+            const size_t cl = line.find("<cell line: ");
+            if (!count.empty() && cl != std::string_view::npos) {
+                const std::string n = digits(at + cl + 12, &e);
+                if (!n.empty()) places.push_back({at + c2, e, "cell:" + count + ":" + n});
+            }
+        } else if (const size_t f2 = line.find("File "); f2 != std::string_view::npos && f2 + 5 < line.size() && (line[f2 + 5] == '/' || line[f2 + 5] == '~')) {
+            // (IPython: "File /path/x.py:12, in f()": the last colon before digits)
+            const size_t end = line.find(", in ", f2);
+            const std::string_view where = line.substr(f2 + 5, end == std::string_view::npos ? std::string_view::npos : end - f2 - 5);
+            const size_t colon = where.rfind(':');
+            if (colon != std::string_view::npos) {
+                const std::string n = digits(at + f2 + 5 + colon + 1, &e);
+                if (!n.empty() && e == at + f2 + 5 + where.size()) places.push_back({at + f2, e, "trace:" + std::string(where.substr(0, colon)) + ":" + n});
+            }
+        } else if (const size_t w = line.find("Warning"); w != std::string_view::npos && (line.starts_with('/') || line.starts_with("~/"))) {
+            // ("/path/x.py:12: UserWarning: ...")
+            const size_t colon = line.find(": ");
+            if (colon != std::string_view::npos && colon < w) {
+                const std::string_view head = line.substr(0, colon);
+                const size_t c3 = head.rfind(':');
+                if (c3 != std::string_view::npos) {
+                    const std::string n = digits(at + c3 + 1, &e);
+                    if (!n.empty() && e == at + colon) places.push_back({at, e, "trace:" + std::string(head.substr(0, c3)) + ":" + n});
+                }
+            }
+        }
+        at = nl + 1;
+    }
+    if (places.empty()) return;
+    // The runs cut where a place begins and ends, its own given its link.
+    std::vector<MdRun> out;
+    size_t off = 0, p = 0;
+    for (MdRun& r : runs) {
+        const size_t rb = off, re = off + r.text.size();
+        off = re;
+        size_t cut = rb;
+        while (cut < re) {
+            while (p < places.size() && places[p].e <= cut) ++p;
+            size_t next = re;
+            std::string link;
+            if (p < places.size()) {
+                if (places[p].b > cut) next = std::min(re, places[p].b);
+                else next = std::min(re, places[p].e), link = places[p].link;
+            }
+            MdRun piece = r;
+            piece.text = r.text.substr(cut - rb, next - cut);
+            if (!link.empty()) piece.link = link;
+            out.push_back(std::move(piece));
+            cut = next;
+        }
+    }
+    runs = std::move(out);
+}
+
 std::vector<std::vector<MdRun>> wrap_runs(const std::vector<MdRun>& runs, u32 width, std::vector<u32>* of, size_t most = SIZE_MAX) {
     std::vector<std::vector<MdRun>> lines;
     of->clear();
@@ -445,8 +545,8 @@ std::vector<std::vector<MdRun>> wrap_runs(const std::vector<MdRun>& runs, u32 wi
         for (size_t k = 0; k < n;) {
             const MdRun& as = runs[from[k]];
             size_t e = k + 1;
-            while (e < n && runs[from[e]].ink == as.ink && runs[from[e]].style == as.style && runs[from[e]].tone == as.tone) ++e;
-            out.push_back({row.substr(k, e - k), as.ink, as.style, as.tone});
+            while (e < n && runs[from[e]].ink == as.ink && runs[from[e]].style == as.style && runs[from[e]].tone == as.tone && runs[from[e]].link == as.link) ++e;
+            out.push_back({row.substr(k, e - k), as.ink, as.style, as.tone, as.link});
             k = e;
         }
         lines.push_back(std::move(out));
@@ -522,7 +622,7 @@ std::string as_shown(std::string_view text) {
 
 // One output read: what it shows, by the richest kind of data in it that
 // blit can draw.
-NbOutput read_output(json::Value o, const NbKeepFn& keep) {
+NbOutput read_output(json::Value o, const NbKeepFn& keep, const std::map<std::string, std::string>* widgets) {
     NbOutput out;
     const std::string_view type = o["output_type"].str();
     if (type == "stream") {
@@ -605,6 +705,21 @@ NbOutput read_output(json::Value o, const NbKeepFn& keep) {
         out.parts.push_back(std::move(p));
         return true;
     };
+    // A widget (ipywidgets'): it cannot be used here, so it is said in a
+    // line, as the notebook last kept its state, else as it showed itself
+    // (its text: tqdm's bar as it was then, a slider's repr).
+    if (const json::Value w = data["application/vnd.jupyter.widget-view+json"]; w.exists()) {
+        const std::string id(w["model_id"].str());
+        std::string line;
+        if (widgets)
+            if (const auto it = widgets->find(id); it != widgets->end()) line = it->second;
+        if (line.empty()) {
+            line = std::string(trim(plain));
+            if (const size_t nl = line.find('\n'); nl != std::string::npos) line = line.substr(0, nl) + " \xE2\x80\xA6";
+        }
+        text_part(line.empty() ? std::string("[widget]") : line, kMdMuted);
+        return out;
+    }
     if (html(true) || picture("image/png", "png") || picture("image/jpeg", "jpeg") || picture("image/svg+xml", "svg")) return out;
     if (const json::Value md = data["text/markdown"]; md.exists()) {
         NbPart p;
@@ -649,14 +764,14 @@ NbOutput read_output(json::Value o, const NbKeepFn& keep) {
 
 // A cell's outputs (Jupyter's JSON list of them) read; text a stream
 // writes in parts, one text.
-std::vector<NbOutput> read_outputs(const std::string& outputs, const NbKeepFn& keep) {
+std::vector<NbOutput> read_outputs(const std::string& outputs, const NbKeepFn& keep, const std::map<std::string, std::string>* widgets) {
     std::vector<NbOutput> out;
     json::Doc doc;
     if (!doc.parse(outputs)) return out;
     std::string_view stream;
     for (const json::Value o : doc.root()) {
         const bool more = o["output_type"].str() == "stream" && !stream.empty() && o["name"].str() == stream && !out.empty();
-        NbOutput r = read_output(o, keep);
+        NbOutput r = read_output(o, keep, widgets);
         if (more && !r.parts.empty()) {
             NbPart& last = out.back().parts.back();
             if (r.parts.back().lines) last.lines = static_cast<u64>(std::count(last.text.begin(), last.text.end(), '\n')) + r.parts.back().lines;
@@ -712,6 +827,7 @@ struct Drawer {
             upto = nl == std::string_view::npos ? body.size() : nl + 1;
         }
         std::vector<MdRun> runs = nb_ansi(body.substr(0, std::min<size_t>(upto, 1 << 20)), ink);
+        link_traces(runs);  // (a traceback's places, to go to)
         if (stale)
             for (MdRun& r : runs) r.ink = kMdMuted;
         for (MdRun& r : runs)
@@ -956,11 +1072,11 @@ struct Drawer {
                         NbCache::Read& r = cache->read[ran->outputs.get()];
                         if (!r.outputs) {
                             r.outputs = ran->outputs;
-                            r.read = read_outputs(*ran->outputs, look.keep);
+                            r.read = read_outputs(*ran->outputs, look.keep, look.widgets.get());
                         }
                         read = &r.read;
                     } else {
-                        own = read_outputs(*ran->outputs, look.keep);
+                        own = read_outputs(*ran->outputs, look.keep, look.widgets.get());
                         read = &own;
                     }
                     out = outputs(*read, !same);

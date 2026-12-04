@@ -333,10 +333,43 @@ void wave_value(const Lane& lane, u64 i, const WaveFormat& f, std::string* out) 
     digits(b, 4, out);  // (hex, and what has no way of its own for this value)
 }
 
+bool wave_plottable(const Lane& lane) {
+    return lane.kind() == LaneKind::kReal || (lane.kind() == LaneKind::kBits && lane.width() > 1 && lane.width() <= 64);
+}
+
+bool wave_number(const Lane& lane, u64 i, const WaveFormat& f, double* out) {
+    if (i >= lane.size()) return false;
+    if (lane.kind() == LaneKind::kReal) {
+        *out = lane.real(i);
+        return std::isfinite(*out);
+    }
+    if (lane.kind() != LaneKind::kBits || lane.width() > 64) return false;
+    const u32 width = lane.width();
+    if (lane.xz(i, 0, width)) return false;
+    const u64 low = lane.bits(i, 0, width);
+    const bool top = width > 0 && (low >> (width - 1) & 1);
+    const i64 sv = width == 64 || !top ? static_cast<i64>(low) : static_cast<i64>(low | (~u64{0} << width));
+    switch (f.radix) {
+        case WaveRadix::kSigned: *out = static_cast<double>(sv); return true;
+        case WaveRadix::kFixed: *out = std::ldexp(f.sign ? static_cast<double>(sv) : static_cast<double>(low), -static_cast<int>(std::min<u32>(f.frac, width))); return true;
+        case WaveRadix::kFloat:
+            if (width == 64) *out = std::bit_cast<double>(low);
+            else if (width == 32) *out = std::bit_cast<float>(static_cast<u32>(low));
+            else if (width == 16) *out = half_to_float(static_cast<u32>(low));
+            else *out = static_cast<double>(low);
+            return std::isfinite(*out);
+        default: *out = static_cast<double>(low); return true;
+    }
+}
+
 std::vector<WaveRow> wave_rows(const std::vector<WaveItem>& items, const Wave& w) {
     std::vector<WaveRow> out;
     auto signal = [&](const WaveSignal& s, u32 item, u32 member, u8 depth) {
         out.push_back({WaveRow::kSignal, item, member, 0, depth});
+        if (s.fmt.analog > 1 && s.var < w.vars.size() && w.vars[s.var].lane < w.lanes.size() && wave_plottable(w.lanes[w.vars[s.var].lane])) {
+            for (u32 p = 1; p < s.fmt.analog; ++p) out.push_back({WaveRow::kPlot, item, member, p, depth});
+            return;  // (a plot's bits are not shown under it)
+        }
         if (!s.open || s.var >= w.vars.size()) return;
         const WaveVar& v = w.vars[s.var];
         if (v.lane >= w.lanes.size() || w.lanes[v.lane].kind() != LaneKind::kBits || w.lanes[v.lane].width() < 2) return;
@@ -422,6 +455,8 @@ std::vector<WaveItem> wave_default_items(const Wave& w, u32 most) {
             WaveSignal s;
             s.var = v;
             s.fmt.radix = wave_radix_default(var);
+            // (A device's numbers, as blit writes them (streamplot.hpp): plots.)
+            if (w.version == "blit plot" && var.lane < w.lanes.size() && wave_plottable(w.lanes[var.lane])) s.fmt.analog = kWavePlotRows;
             into->members.push_back(s);
             ++count;
         }
@@ -465,6 +500,7 @@ void write_signal(json::Writer& j, const Wave& w, const WaveSignal& s) {
     if (s.fmt.frac > 0 || !s.fmt.sign) j.member("q", s.fmt.q_text(w.vars[s.var].width));
     if (s.open) j.member("open", true);
     if (s.colour) j.member("colour", wave_colour_name(s.colour));
+    if (s.fmt.analog) j.member("plot", static_cast<i64>(s.fmt.analog));
     j.end_object();
 }
 
@@ -478,6 +514,7 @@ bool read_signal(const Wave& w, json::Value v, WaveSignal* out) {
     if (wave_radix_parse(v["radix"].str(), &r)) out->fmt.radix = r;
     if (v["q"].is_string()) WaveFormat::parse_q(v["q"].str(), wv.width, &out->fmt);
     out->open = v["open"].boolean();
+    out->fmt.analog = static_cast<u8>(std::clamp<double>(v["plot"].number(), 0, 16));
     wave_colour_parse(v["colour"].str(), &out->colour);
     return true;
 }

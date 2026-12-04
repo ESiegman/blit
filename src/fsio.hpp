@@ -3,9 +3,11 @@
 // blit's agent): what the build systems are found from and new projects
 // are written with.
 #include <functional>
+#include <initializer_list>
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common.hpp"
@@ -25,6 +27,10 @@ std::string full_path(const std::string& path);
 std::vector<FsEntry> fs_list(const std::string& dir);
 // 0: nothing there, 1: a file, 2: a folder.
 int fs_kind(const std::string& path);
+// The files under a folder here whose names end with one of `ends`, as far
+// as `depth` folders in (hidden ones and node_modules left out), at most
+// `most` of them, in order of their paths.
+std::vector<std::string> files_under(const std::string& dir, std::initializer_list<std::string_view> ends, int depth, size_t most);
 // The file's text (at most `most` bytes); false if it cannot be read.
 bool fs_read(const std::string& path, std::string* text, u64 most = 4u << 20);
 // A whole file, as large as `most` bytes (a picture, a PDF), here or on
@@ -44,6 +50,13 @@ bool fs_read_whole(const std::string& path, std::string* bytes, std::string* why
 // asked for. False, and why, if it cannot be read, is too big, or was stopped.
 bool fs_read_range(const std::string& path, u64 offset, u64 length, u64 most, std::string* bytes, std::string* why, std::stop_token stop,
                    const std::function<void(u64 done, u64 total)>& progress = {}, i64* modified = nullptr);
+// Another machine's dump read there by blit's agent (Remote::wave_read:
+// VCD, FST or an ILA capture's CSV, under `most` bytes of memory there),
+// and its lanes fetched here as a file is (in parts, on the bottom row), up
+// to fetch_most bytes of them: wavewire.hpp's bytes. 0 read; 1 the agent
+// there is too old to (fetch the dump itself); 2, and why, it could not
+// be; 3 its lanes are more than fetch_most.
+int fs_remote_wave(const std::string& path, u64 most, u64 fetch_most, std::string* bytes, std::string* why, std::stop_token stop);
 // A file's change time on another machine (a worker's call: it waits for
 // the answer, though not for a connection); 0 if it is not there, or there
 // is no connection now.
@@ -58,5 +71,8 @@ std::string cache_dir();
 // blit's agent), its output collected; false if it could not run, failed,
 // or took longer than `ms`. (For small questions: what is installed where.)
 bool fs_run(const std::string& dir, const std::string& command, std::string* out, int ms = 10000);
+// The user's processes here (but this one), for a list to choose from:
+// "name  pid  command" each with its pid, by name. False: ps could not be run.
+bool user_processes(const std::string& dir, std::vector<std::pair<std::string, i64>>* out);
 
 }  // namespace blit

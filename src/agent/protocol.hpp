@@ -96,6 +96,12 @@ enum Op : uint8_t {
                  //   kTableClose: u32 table -> nothing
     kEdited,     // u32 edit -> nothing (from agent 9: the files kEdit asked blit to open have had their tabs closed;
                  //   the program waiting for them, `blit-agent --edit` as EDITOR in a terminal, ends)
+    kWave,       // u8 what, then by what (from agent 10: a dump there, VCD, FST or an ILA capture's CSV, read there as
+                 //   blit reads one, with wave.cpp and libfst compiled in, and only its lanes sent, wavewire.hpp's
+                 //   bytes: a VCD's are a third to a fifth of its text, and an FST is not fetched whole):
+                 //   kWaveRead: str path, u64 most bytes of memory -> u8 ok, str error, str lanes (a file there,
+                 //     fetched as any file is, kReadAt), u64 its size
+                 //   kWaveDone: str lanes -> nothing (that file removed, once fetched; those it made only)
     kProxyEnv = 90,  // u32 n, n * str "NAME=value" (from blit-agent --attach, before blit's first: the environment of
                      //   this connection there, the PATH a login has now and SSH_AUTH_SOCK, for the programs started on it)
     // Sent by the agent.
@@ -126,6 +132,8 @@ enum Op : uint8_t {
 enum : uint8_t { kQuiet = 1, kKeep = 2, kWork = 4 };
 // kTable's what.
 enum : uint8_t { kTableOpen = 1, kTableRows, kTableOrder, kTableFind, kTableStats, kTableClose };
+// kWave's what.
+enum : uint8_t { kWaveRead = 1, kWaveDone };
 
 // kWatch's what, and kChanged's flags.
 enum : uint8_t { kWatchStop = 0, kWatchRoot = 1, kWatchDir = 2, kWatchFile = 3 };
@@ -148,12 +156,13 @@ constexpr size_t kQueryMost = 256u << 20;
 // and large replies in kPart frames; 6: the pumps, `blit-agent --serial` and
 // `--connect`, which blit starts as programs with kSpawn: pump.hpp; 7:
 // kQuery, SQLite linked in; 8: kWatch and kChanged; 9: `--accept`, a port
-// there listened on for one on blit's machine, kSample and kTable), so that
+// there listened on for one on blit's machine, kSample and kTable; 10:
+// kWave, the waves read there), so that
 // blit asks an older one only for what it knows. (A blit always brings its own agent; an older one is
 // met only when the agents kept in agent/bin were built from older
 // sources.) blit says its own level the same way, in kHello (5: it puts
 // kPart frames together; 6: it opens what kEdit asks, and says kEdited).
-constexpr uint32_t kAgentLevel = 9;
+constexpr uint32_t kAgentLevel = 10;
 constexpr uint32_t kBlitLevel = 6;
 
 // A message being put together.

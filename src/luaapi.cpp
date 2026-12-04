@@ -552,7 +552,7 @@ struct ScriptApi {
         App::ScriptUi& s = ui(L);
         lua_newtable(L);
         luaL_setfuncs(L, kTop, 0);
-        const std::pair<const char*, const luaL_Reg*> tables[] = {{"ui", kUi}, {"fs", kFs}, {"build", kBuild}, {"project", kProject}};
+        const std::pair<const char*, const luaL_Reg*> tables[] = {{"ui", kUi}, {"fs", kFs}, {"build", kBuild}, {"project", kProject}, {"tests", kTests}};
         for (const auto& [name, funcs] : tables) {
             lua_newtable(L);
             luaL_setfuncs(L, funcs, 0);
@@ -1572,6 +1572,47 @@ struct ScriptApi {
         app(L).build_changed();
         return 0;
     }
+    // blit.tests.add(name, {detect = file(s), contains = text, list = cmd, run = cmd, some = cmd, junit = file}): a test runner for the Tests tab (tests.hpp).
+    static int tests_add(lua_State* L) {
+        if (!is_str(L, 1) || !lua_istable(L, 2)) return fail("blit.tests.add: a name and a table are wanted");
+        App::ScriptUi& s = ui(L);
+        TestRunner r;
+        r.name = std::string(str_at(L, 1));
+        const int dt = field(L, 2, "detect");
+        if (dt == LUA_TSTRING) r.detect.emplace_back(str_at(L, -1));
+        else if (dt == LUA_TTABLE) r.detect = strings_at(L, -1);
+        lua_pop(L, 1);
+        r.contains = field_str(L, 2, "contains");
+        r.list = field_str(L, 2, "list");
+        r.run = field_str(L, 2, "run");
+        r.some = field_str(L, 2, "some");
+        r.junit = field_str(L, 2, "junit");
+        if (r.detect.empty()) return fail("blit.tests.add: detect is a file's name (or a glob), or a list of them");
+        if (r.list.empty() || r.run.empty()) return fail("blit.tests.add: list and run are commands");
+        if (r.junit.empty() && r.run.find("{junit}") == std::string::npos) return fail("blit.tests.add: run writes a JUnit report to {junit}, or junit names the one it writes");
+        std::erase(s.test_hidden, r.name);
+        std::erase_if(s.test_runners, [&](const TestRunner& have) { return have.name == r.name; });
+        s.test_runners.push_back(std::move(r));
+        app(L).tests_changed();
+        return 0;
+    }
+    // blit.tests.remove(name): one of init.lua's, or a built-in runner, no longer looked for.
+    static int tests_remove(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.tests.remove: a name is wanted");
+        App::ScriptUi& s = ui(L);
+        const std::string name(str_at(L, 1));
+        std::erase_if(s.test_runners, [&](const TestRunner& have) { return have.name == name; });
+        if (std::ranges::find(s.test_hidden, name) == s.test_hidden.end()) s.test_hidden.push_back(name);
+        app(L).tests_changed();
+        return 0;
+    }
+    // blit.tests.runners() -> the names of the runners looked for (besides CTest's, pytest's and sby's).
+    static int tests_runners(lua_State* L) {
+        lua_newtable(L);
+        lua_Integer i = 0;
+        for (const TestRunner& r : app(L).test_runners()) lua_pushlstring(L, r.name.data(), r.name.size()), lua_rawseti(L, -2, ++i);
+        return 1;
+    }
     // blit.build.remove(name): one of init.lua's, or a built-in system, no longer looked for.
     static int build_remove(lua_State* L) {
         if (!is_str(L, 1)) return fail("blit.build.remove: a name is wanted");
@@ -1970,6 +2011,7 @@ const luaL_Reg kFs[] = {{"list", api<ScriptApi::fs_list>},   {"exists", api<Scri
 const luaL_Reg kBuild[] = {{"add", api<ScriptApi::build_add>},           {"remove", api<ScriptApi::build_remove>}, {"systems", api<ScriptApi::build_list_systems>},
                            {"tasks", api<ScriptApi::build_list_tasks>},  {"run", api<ScriptApi::build_run>},       {"matcher", api<ScriptApi::build_matcher>},
                            {nullptr, nullptr}};
+const luaL_Reg kTests[] = {{"add", api<ScriptApi::tests_add>}, {"remove", api<ScriptApi::tests_remove>}, {"runners", api<ScriptApi::tests_runners>}, {nullptr, nullptr}};
 const luaL_Reg kProject[] = {{"add", api<ScriptApi::project_add>}, {"remove", api<ScriptApi::project_remove>}, {nullptr, nullptr}};
 
 void open_api(lua_State* L) { ScriptApi::open_table(L); }

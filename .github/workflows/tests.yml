@@ -17,11 +17,13 @@ env:
   HOMEBREW_NO_INSTALL_CLEANUP: '1'
   HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
 
-# Built once, then the suites run on three machines at once, each a part
+# Built once, then the suites run on four machines at once, each a part
 # of them about as long as the others (.github/ci/part.py: every test ctest
 # knows is in one part, a suite added too, without anyone listing it), and
 # `macos` is red if any part is. What one machine did in about 35 minutes
-# (10 to build, 18 to test), in about 12.
+# (10 to build, 18 to test), in about 10. The longest suites are each two
+# tests (blit_drive_test's PARTS), so that none is a part by itself; the
+# times part.py goes by are the last runs' (.github/ci/times.py writes them).
 #
 # The build goes through ccache, kept between runs (a pull request starts
 # from main's), so a run compiles only what changed. The grammars are kept
@@ -102,10 +104,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
-    name: test (${{ matrix.part }} of 3)
+        part: [1, 2, 3, 4]
+    name: test (${{ matrix.part }} of 4)
     steps:
       - uses: actions/checkout@v4
+
+      # Spotlight off before anything is poured or unpacked, so it has
+      # nothing to index (gcc alone is thousands of files).
+      - name: Spotlight off
+        run: sudo mdutil -a -i off >/dev/null || true
 
       - name: Libraries
         run: |
@@ -127,27 +134,44 @@ jobs:
       - name: GPU
         run: build-debug/blit --info || true
 
-      # A machine just started is still busy with itself for a few minutes
-      # (Spotlight indexing what was unpacked, the desktop settling), and
-      # the suites that go by time fail on it: twenty_megabytes over its
-      # 400 ms, a GIF's preview woken by the display's bounds changing.
-      # Before the split the build gave it those minutes. Spotlight is
-      # stopped, and the tests wait (3 minutes at most) for the load to fall.
+      # A machine just started is still busy with itself for a moment (the
+      # boot, Homebrew pouring gcc), and the suites that go by time fail on
+      # it: twenty_megabytes over its 400 ms, a GIF's preview woken by the
+      # display's bounds changing. Before the split the build gave it that
+      # time. The tests wait (3 minutes at most) until the CPUs have been
+      # at least 80% idle for three samples of 2 seconds in a row: what the
+      # machine is doing now, not the 1-minute load average, which only
+      # falls about 8% every 5 seconds and so took 3 minutes to come down
+      # from the boot's 50 to 2 on a machine that was already idle.
+      #
+      # And App Nap off: four blits at once cover one another's windows, and
+      # macOS then holds back the timers of one whose window is covered (an
+      # animated GIF's frames, due every 130 ms, came about every 400:
+      # "3 frames drawn" of about 9, 2026-12-04).
       - name: Settle
         run: |
-          sudo mdutil -a -i off >/dev/null || true
-          for i in $(seq 36); do
-            load=$(sysctl -n vm.loadavg | awk '{print $2}')
-            echo "$(date +%T) load $load"
-            awk -v l="$load" 'BEGIN { exit !(l < 2.0) }' && break
-            sleep 5
+          defaults write NSGlobalDomain NSAppSleepDisabled -bool YES
+          sysctl -n machdep.cpu.brand_string hw.ncpu
+          calm=0
+          for i in $(seq 60); do
+            idle=$(top -l 2 -s 2 -n 0 | awk '/^CPU usage/ { i = $7 } END { sub("%", "", i); print i + 0 }')
+            echo "$(date +%T) ${idle}% idle (load average $(sysctl -n vm.loadavg | awk '{print $2}'))"
+            if awk -v i="$idle" 'BEGIN { exit !(i >= 80) }'; then calm=$((calm + 1)); else calm=0; fi
+            [ "$calm" -ge 3 ] && break
           done
           uptime
 
+      # (With how busy the CPUs were while the tests ran: what to go by
+      # before changing -j or the number of parts.)
       - name: Test
         run: |
-          tests=$(python3 .github/ci/part.py build-debug ${{ matrix.part }} 3)
-          ctest --test-dir build-debug -R "$tests" -j 4 --timeout 900 --output-on-failure
+          tests=$(python3 .github/ci/part.py build-debug ${{ matrix.part }} 4)
+          iostat -n 0 -w 10 > cpu.log & cpu=$!
+          rc=0
+          ctest --test-dir build-debug -R "$tests" -j 4 --timeout 900 --output-on-failure || rc=$?
+          kill "$cpu" || true
+          awk '$1 ~ /^[0-9]+$/ { n++; us += $1; sy += $2; id += $3 } END { printf "CPU over the tests: %.0f%% user, %.0f%% system, %.0f%% idle (%d samples)\n", us/n, sy/n, id/n, n }' cpu.log
+          exit $rc
 
       - name: Keep what the tests left
         if: failure()

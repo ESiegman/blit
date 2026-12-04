@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <unordered_map>
@@ -14,6 +16,7 @@
 #include "json.hpp"
 #include "profile.hpp"
 #include "remote.hpp"
+#include "build.hpp"
 #include "sql.hpp"
 #include "table.hpp"
 
@@ -69,10 +72,149 @@ i64 column_of(const TableSource& t, std::string_view name) {
     return -1;
 }
 
+// A Python function's file in a library (site-packages, the standard
+// library) or Python's own (a built-in, a frozen module): not the
+// program's.
+bool python_library(std::string_view file) {
+    return file.empty() || file.front() == '<' || file.find("/site-packages/") != std::string_view::npos || file.find("/dist-packages/") != std::string_view::npos ||
+           file.find("/lib/python3") != std::string_view::npos || file.find("/lib/pypy") != std::string_view::npos;
+}
+
+void mark_own_python(Profile* p) {
+    for (size_t i = 1; i < p->funcs.size(); ++i) p->funcs[i].own = !python_library(p->funcs[i].file);
+}
+
+// The Python where a file is, to read it with: the project's virtual
+// environment's (in its folder or one above), else python3.
+constexpr const char* kPythonNear =
+    "for d in . .. ../.. ../../..; do for v in .venv venv; do if [ -x \"$d/$v/bin/python\" ]; then exec \"$d/$v/bin/python\" \"$@\"; fi; done; done; "
+    "exec python3 \"$@\"";
+
+extern const char kPyprofHelper[];
+
+}  // namespace
+
+const char* pyprof_helper() { return kPyprofHelper; }
+
+bool parse_pyprof(std::string_view text, Profile* out, std::string* why) {
+    json::Doc doc;
+    if (!doc.parse(std::string(text)) || !doc.root().is_object()) return *why = "Python could not read it", false;
+    const json::Value root = doc.root();
+    if (root["error"].exists()) return *why = std::string(root["error"].str()), false;
+    if (!root["blit_pyprof"].exists()) return *why = "Python could not read it", false;
+    struct F {
+        std::string name, file;
+        u32 line = 0;
+    };
+    std::vector<F> fs;
+    for (const json::Value f : root["frames"]) fs.push_back({std::string(f.at(0).str()), std::string(f.at(1).str()), static_cast<u32>(f.at(2).integer())});
+    Profile& p = *out;
+    const bool lines = root["tool"].str() == "line_profiler";
+    std::vector<Profile::Frame> stack;
+    for (const json::Value s : root["stacks"]) {
+        stack.clear();
+        const json::Value ids = s.at(0);
+        for (size_t k = ids.size(); k-- > 0;) {  // (written outermost first)
+            const i64 i = ids.at(k).integer(-1);
+            if (i < 0 || static_cast<size_t>(i) >= fs.size()) return *why = "the helper's frames do not match its stacks", false;
+            const F& f = fs[static_cast<size_t>(i)];
+            stack.push_back({f.name, f.file.empty() ? std::string_view("built-in") : std::string_view(f.file), f.file, f.line});
+        }
+        if (stack.empty()) continue;
+        const u64 w = static_cast<u64>(std::max<i64>(0, s.at(1).integer()));
+        if (w == 0) continue;  // (a line that ran in no measurable time)
+        p.add(stack, w);
+        if (lines && s.size() > 2 && !stack.front().file.empty()) p.lines[std::string(stack.front().file)][stack.front().line].hits += static_cast<u64>(s.at(2).integer());
+    }
+    if (!p.samples) return *why = std::string(root["note"].str().empty() ? std::string_view("no time in it") : root["note"].str()), false;
+    p.unit = "ns";
+    p.backend = std::string(root["tool"].str());
+    p.note = std::string(root["note"].str());
+    if (lines) {
+        if (!p.note.empty()) p.note += "; ";
+        p.note += "each line's time is with what it called: a function that calls another that was profiled counts that time too";
+    }
+    mark_own_python(&p);
+    return true;
+}
+
+bool parse_scalene(std::string text, Profile* out, std::string* why) {
+    json::Doc doc;
+    if (!doc.parse(std::move(text))) return *why = "not JSON", false;
+    const json::Value root = doc.root();
+    if (!root["files"].is_object() || !root["elapsed_time_sec"].exists()) return *why = "not Scalene's (no files, no elapsed_time_sec)", false;
+    Profile& p = *out;
+    const double elapsed = root["elapsed_time_sec"].number(0);
+    std::vector<Profile::Frame> stack;
+    std::vector<std::string> keep;  // (the frames' names and files, alive while added)
+    // Its stacks: "file func:line;" each, the outermost first, with the
+    // Python and native seconds spent in them.
+    for (const json::Value s : root["stacks"]) {
+        const json::Value frames = s.at(0), t = s.at(1);
+        const double secs = t["python_time"].number(0) + t["c_time"].number(0);
+        if (!frames.is_array() || secs <= 0) continue;
+        keep.clear();
+        keep.reserve(frames.size() * 2);
+        stack.clear();
+        for (size_t k = frames.size(); k-- > 0;) {
+            std::string_view f = trim(frames.at(k).str());
+            if (f.ends_with(';')) f.remove_suffix(1);
+            const size_t sp = f.rfind(' '), colon = f.rfind(':');
+            if (sp == std::string_view::npos || colon == std::string_view::npos || colon < sp) continue;
+            keep.emplace_back(f.substr(0, sp));
+            const std::string& file = keep.back();
+            keep.emplace_back(f.substr(sp + 1, colon - sp - 1));
+            stack.push_back({keep.back(), file, file, static_cast<u32>(std::strtoul(std::string(f.substr(colon + 1)).c_str(), nullptr, 10))});
+        }
+        if (!stack.empty()) p.add(stack, static_cast<u64>(std::llround(secs * 1e9)));
+    }
+    // An older Scalene's, with no stacks: each line's share of the time,
+    // in the function it is in (the last that starts at or above it).
+    if (!p.samples) {
+        for (const json::Value file : root["files"]) {
+            const std::string path(file.key());
+            std::vector<std::pair<u32, std::string>> funcs;
+            for (const json::Value f : file["functions"]) funcs.emplace_back(static_cast<u32>(f["lineno"].integer()), std::string(f["line"].str()));
+            std::ranges::sort(funcs);
+            for (const json::Value l : file["lines"]) {
+                const double share = l["n_cpu_percent_python"].number(0) + l["n_cpu_percent_c"].number(0) + l["n_sys_percent"].number(0);
+                if (share <= 0) continue;
+                const u32 line = static_cast<u32>(l["lineno"].integer());
+                const u32 start = static_cast<u32>(l["start_function_line"].integer(0));
+                std::string_view name = "<module>";
+                for (const auto& [at, n] : funcs)
+                    if (start ? at == start : at <= line) name = n;
+                const Profile::Frame f{name, path, path, line};
+                p.add(std::span(&f, 1), static_cast<u64>(std::llround(share / 100 * elapsed * 1e9)));
+            }
+        }
+    }
+    if (!p.samples) return *why = "no time in it (the program ran too briefly to be sampled?)", false;
+    p.unit = "ns";
+    p.backend = "Scalene";
+    p.seconds = elapsed;
+    p.program = std::string(base_of(root["program"].str()));
+    if (const double mb = root["max_footprint_mb"].number(0); mb > 0) {
+        char b[160];
+        std::snprintf(b, sizeof b, "its memory at most %.1f MB (line %lld of %s)", mb, static_cast<long long>(root["max_footprint_lineno"].integer()),
+                      std::string(base_of(root["max_footprint_fname"].str())).c_str());
+        p.note = b;
+    }
+    mark_own_python(&p);
+    return true;
+}
+
+namespace {
 }  // namespace
 
 bool parse_pc_samples(std::string samples, std::string kernels, Profile* out, std::string* why) {
     Profile& p = *out;
+    {
+        // (By instruction too, for the ISA tab: not needed for the rest, so its failing fails nothing.)
+        auto isa = std::make_shared<IsaSamples>();
+        std::string ignore;
+        if (read_isa_samples(samples, {}, isa.get(), &ignore)) p.isa = std::move(isa);
+    }
     auto s = CsvSource::from_bytes(std::move(samples), "samples.csv", {}, {}, why);
     if (!s) return false;
     const i64 c_time = column_of(*s, "Sample_Timestamp"), c_dispatch = column_of(*s, "Dispatch_Id"), c_where = column_of(*s, "Instruction_Comment"),
@@ -130,6 +272,53 @@ bool parse_pc_samples(std::string samples, std::string kernels, Profile* out, st
     return true;
 }
 
+bool parse_thread_trace_stats(std::string csv, Profile* out, std::string* why) {
+    Profile& p = *out;
+    auto s = CsvSource::from_bytes(std::move(csv), "stats.csv", {}, {}, why);
+    if (!s) return false;
+    const i64 c_insn = column_of(*s, "Instruction"), c_hits = column_of(*s, "Hitcount"), c_lat = column_of(*s, "Latency"), c_stall = column_of(*s, "Stall"),
+              c_idle = column_of(*s, "Idle"), c_src = column_of(*s, "Source");
+    if (c_insn < 0 || c_hits < 0 || c_lat < 0 || c_src < 0) return *why = "not rocprofv3's thread-trace stats (no Instruction, Hitcount, Latency and Source columns)", false;
+    auto cell = [&](u64 r, i64 c) { return c < 0 ? std::string() : s->cell(r, static_cast<u32>(c)); };
+    auto whole = [&](u64 r, i64 c) { return static_cast<u64>(std::max(0.0, number(cell(r, c)))); };
+    auto isa = std::make_shared<IsaSamples>();
+    std::vector<Profile::Frame> frames(1);
+    std::string kernel = "kernel";
+    for (u64 r = 0; r < s->rows(); ++r) {
+        const std::string insn = cell(r, c_insn);
+        if (insn.starts_with(';')) {  // ("; _Z4vaddPKfS0_Pfi": a kernel's start, its name in Source)
+            kernel = cell(r, c_src).empty() ? insn.substr(insn.find_first_not_of("; ")) : cell(r, c_src);
+            continue;
+        }
+        const u64 cycles = whole(r, c_lat);
+        if (!cycles) continue;
+        // Its source line, the last of where it was inlined from ("amd_hip_runtime.h:255 -> ... -> /root/m20/k.hip:8").
+        std::string where = cell(r, c_src), file;
+        if (const size_t arrow = where.rfind(" -> "); arrow != std::string::npos) where = where.substr(arrow + 4);
+        u32 line = 0;
+        if (const size_t colon = where.rfind(':'); colon != std::string::npos && colon > 0 && colon + 1 < where.size() &&
+                                                   std::all_of(where.begin() + static_cast<std::ptrdiff_t>(colon) + 1, where.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+            file = where.substr(0, colon);
+            line = static_cast<u32>(std::strtoul(where.c_str() + colon + 1, nullptr, 10));
+        }
+        frames[0] = {kernel, p.program, file, line};
+        p.add(frames, cycles, 1, "GPU", -1);
+        if (!file.empty() && line) {
+            // For the ISA tab: each instruction's cycles, as a PC sample's count is; how many of them stalled, and how many it sat idle.
+            InsnSamples& is = (*isa)[file][line][insn_key(insn)];
+            is.samples += cycles;
+            if (const u64 st = whole(r, c_stall)) is.stalls["STALLED"] += st;
+            if (const u64 id = whole(r, c_idle)) is.stalls["IDLE_BEFORE"] += id;
+        }
+    }
+    if (!p.samples) return *why = "no instruction with cycles in it", false;
+    p.isa = std::move(isa);
+    p.kind = "gpucycles";
+    p.unit = "cycles";
+    p.backend = "rocprofv3 \xC2\xB7 thread trace";
+    return true;
+}
+
 bool parse_collapsed(std::string_view text, Profile* out, std::string* why) {
     Profile& p = *out;
     std::vector<std::string_view> parts;
@@ -161,6 +350,514 @@ bool parse_collapsed(std::string_view text, Profile* out, std::string* why) {
     if (!lines) return *why = "no stacks in it", false;
     p.unit = "samples";
     p.backend = "collapsed stacks";
+    return true;
+}
+
+bool parse_massif(std::string_view text, Profile* out, std::string* why) {
+    // Each snapshot: its time and heap, and (some) the tree of where it was
+    // allocated. The peak's tree, else the detailed one with the most heap.
+    struct Node {
+        int depth = 0;
+        u64 bytes = 0;
+        std::string_view desc;
+    };
+    struct Snap {
+        double t = 0;
+        u64 heap = 0, extra = 0;
+        bool peak = false;
+        std::vector<Node> tree;
+    };
+    std::vector<Snap> snaps;
+    std::string_view unit;
+    bool in_tree = false;
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        const std::string_view raw = text.substr(at, nl - at), line = trim(raw);
+        at = nl + 1;
+        if (line.empty() || line.front() == '#') continue;
+        auto value = [&](std::string_view key) { return line.substr(key.size()); };
+        if (line.starts_with("time_unit:")) unit = trim(value("time_unit:"));
+        else if (line.starts_with("snapshot=")) snaps.emplace_back(), in_tree = false;
+        else if (snaps.empty()) continue;
+        else if (line.starts_with("time=")) snaps.back().t = std::strtod(std::string(value("time=")).c_str(), nullptr);
+        else if (line.starts_with("mem_heap_B=")) snaps.back().heap = std::strtoull(std::string(value("mem_heap_B=")).c_str(), nullptr, 10);
+        else if (line.starts_with("mem_heap_extra_B=")) snaps.back().extra = std::strtoull(std::string(value("mem_heap_extra_B=")).c_str(), nullptr, 10);
+        else if (line.starts_with("heap_tree=")) {
+            snaps.back().peak = value("heap_tree=") == "peak";
+            in_tree = value("heap_tree=") != "empty";
+        } else if (in_tree && line.starts_with('n')) {
+            // " n2: 6000 0x10916B: big (a.c:5)": its depth by its spaces, its bytes, where.
+            const size_t colon = line.find(": ");
+            if (colon == std::string_view::npos) continue;
+            const std::string_view rest = line.substr(colon + 2);
+            const size_t sp = rest.find(' ');
+            Node n;
+            n.depth = static_cast<int>(raw.find_first_not_of(' '));
+            n.bytes = std::strtoull(std::string(rest.substr(0, sp)).c_str(), nullptr, 10);
+            n.desc = sp == std::string_view::npos ? std::string_view{} : rest.substr(sp + 1);
+            snaps.back().tree.push_back(n);
+        }
+    }
+    if (snaps.empty()) return *why = "not massif's (no snapshots)", false;
+    const Snap* best = nullptr;
+    for (const Snap& sn : snaps)
+        if (!sn.tree.empty() && (!best || (sn.peak && !best->peak) || (sn.peak == best->peak && sn.heap > best->heap))) best = &sn;
+    Profile& p = *out;
+    for (const Snap& sn : snaps) p.heap.push_back({sn.t, sn.heap + sn.extra});
+    p.heap_unit = unit == "ms" ? "s" : std::string(unit);
+    if (unit == "ms")
+        for (Profile::HeapPoint& h : p.heap) h.t /= 1000;
+    if (!best) return *why = "massif kept no tree of where the heap was allocated", false;
+    // The tree's first level: where the allocator was called; below each,
+    // what called that, out to main. A node's own bytes (its children's
+    // taken away) are a sample with it and those above it as its stack,
+    // innermost first.
+    std::vector<std::string> names;  // (the frames' text, kept while they are added)
+    std::vector<size_t> path;
+    std::vector<Profile::Frame> frames;
+    auto frame_for = [](std::string_view d) {
+        Profile::Frame f;
+        if (d.starts_with("in ") && d.find("places") != std::string_view::npos) {
+            f.name = "(below massif's threshold)";
+            return f;
+        }
+        if (d.starts_with("0x")) {
+            const size_t c = d.find(": ");
+            if (c != std::string_view::npos) d = d.substr(c + 2);
+        }
+        f.name = d;
+        if (d.ends_with(')')) {
+            const size_t open = d.rfind(" (");
+            if (open != std::string_view::npos) {
+                const std::string_view in = d.substr(open + 2, d.size() - open - 3);
+                f.name = d.substr(0, open);
+                if (in.starts_with("in ")) f.module = in.substr(3);
+                else if (const size_t colon = in.rfind(':'); colon != std::string_view::npos) {
+                    f.file = in.substr(0, colon);
+                    f.line = static_cast<u32>(std::strtoul(std::string(in.substr(colon + 1)).c_str(), nullptr, 10));
+                }
+            }
+        }
+        return f;
+    };
+    const std::vector<Node>& tree = best->tree;
+    for (size_t i = 1; i < tree.size(); ++i) {  // ([0]: all the heap, "(heap allocation functions)")
+        while (!path.empty() && tree[path.back()].depth >= tree[i].depth) path.pop_back();
+        path.push_back(i);
+        u64 kids = 0;
+        for (size_t k = i + 1; k < tree.size() && tree[k].depth > tree[i].depth; ++k)
+            if (tree[k].depth == tree[i].depth + 1) kids += tree[k].bytes;
+        if (tree[i].bytes <= kids) continue;
+        frames.clear();
+        for (const size_t k : path) frames.push_back(frame_for(tree[k].desc));
+        // (Innermost first, as the path is: the allocator's caller, then what called it.)
+        p.add(frames, tree[i].bytes - kids);
+    }
+    if (!p.samples) return *why = "massif's tree has nothing in it", false;
+    p.unit = "bytes";
+    p.kind = "heap";
+    p.backend = "massif";
+    return true;
+}
+
+bool parse_callgrind(std::string_view text, Profile* out, std::string* why) {
+    // Names given once, then by number: "fn=(3) main", later "fn=(3)".
+    std::unordered_map<std::string, std::string> fl_names, fn_names, ob_names;
+    auto named = [](std::unordered_map<std::string, std::string>& names, std::string_view v) {
+        v = trim(v);
+        if (v.starts_with('(')) {
+            const size_t close = v.find(')');
+            if (close != std::string_view::npos) {
+                const std::string id(v.substr(1, close - 1));
+                const std::string_view rest = trim(v.substr(close + 1));
+                if (!rest.empty()) names[id] = std::string(rest);
+                return names[id];
+            }
+        }
+        return std::string(v);
+    };
+    struct Fn {
+        std::string file, module;
+        u64 self = 0;
+        std::map<std::pair<std::string, u32>, u64> lines;  // own cost by file and line
+        std::map<std::string, std::pair<u64, u32>> calls;    // what it called: inclusive cost, the line it called from
+        bool called = false;
+    };
+    std::map<std::string, Fn> fns;
+    std::string events, file, sub_file, module, fn, cfn;
+    int positions = 1;  // ("positions: instr line": two numbers before the costs; the line the last)
+    std::vector<i64> last(2, 0);
+    i64 pending_calls = -1;  // a call's cost line comes next
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        const std::string_view line = trim(text.substr(at, nl - at));
+        at = nl + 1;
+        if (line.empty() || line.front() == '#') continue;
+        const char c = line.front();
+        if ((c >= '0' && c <= '9') || c == '+' || c == '-' || c == '*') {
+            // A cost line: its positions (each may be relative, or "*" the same), then its costs (the first event's kept).
+            size_t k = 0;
+            u32 at_line = 0;
+            u64 cost = 0;
+            int field = 0;
+            while (k < line.size()) {
+                while (k < line.size() && line[k] == ' ') ++k;
+                const size_t e = line.find(' ', k);
+                const std::string_view w = line.substr(k, e == std::string_view::npos ? std::string_view::npos : e - k);
+                k = e == std::string_view::npos ? line.size() : e;
+                if (w.empty()) break;
+                if (field < positions) {
+                    i64& v = last[static_cast<size_t>(field)];
+                    if (w == "*") {
+                    } else if (w[0] == '+' || w[0] == '-') {
+                        v += std::strtoll(std::string(w).c_str(), nullptr, w.starts_with("+0x") || w.starts_with("-0x") ? 16 : 10);
+                    } else {
+                        v = std::strtoll(std::string(w).c_str(), nullptr, w.starts_with("0x") ? 16 : 10);
+                    }
+                    if (field == positions - 1) at_line = static_cast<u32>(std::max<i64>(0, v));
+                } else if (field == positions) {
+                    cost = std::strtoull(std::string(w).c_str(), nullptr, 10);
+                }
+                ++field;
+            }
+            if (fn.empty()) continue;
+            Fn& f = fns[fn];
+            if (pending_calls >= 0) {
+                auto& call = f.calls[cfn];
+                if (!call.first) call.second = at_line;
+                call.first += cost;
+                fns[cfn].called = true;
+                pending_calls = -1;
+            } else {
+                f.self += cost;
+                f.lines[{sub_file.empty() ? file : sub_file, at_line}] += cost;
+            }
+            continue;
+        }
+        const size_t eq = line.find('=');
+        const size_t colon = line.find(':');
+        if (colon != std::string_view::npos && (eq == std::string_view::npos || colon < eq)) {
+            const std::string_view key = line.substr(0, colon), v = trim(line.substr(colon + 1));
+            if (key == "events") events = std::string(v);
+            else if (key == "positions") positions = std::max(1, static_cast<int>(std::ranges::count(v, ' ')) + 1), last.assign(static_cast<size_t>(positions), 0);
+            continue;
+        }
+        if (eq == std::string_view::npos) continue;
+        const std::string_view key = line.substr(0, eq), v = line.substr(eq + 1);
+        if (key == "fl") file = named(fl_names, v), sub_file.clear();
+        else if (key == "fi" || key == "fe") sub_file = named(fl_names, v);
+        else if (key == "ob") module = named(ob_names, v);
+        else if (key == "fn") {
+            fn = named(fn_names, v), sub_file.clear();
+            Fn& f = fns[fn];
+            if (f.file.empty()) f.file = file, f.module = module;
+        } else if (key == "cfn") cfn = named(fn_names, v);
+        else if (key == "cfl" || key == "cfi") named(fl_names, v);
+        else if (key == "cob") named(ob_names, v);
+        else if (key == "calls") pending_calls = 1;
+    }
+    if (fns.empty() || events.empty()) return *why = "not callgrind's (no functions, no events)", false;
+    // The call graph as stacks: from each function nothing called, its
+    // inclusive cost shared out down the calls it made, each function's own
+    // part a sample at its lines (a call back into one already on the stack
+    // counted as the caller's own).
+    auto incl = [&](const Fn& f) {
+        u64 t = f.self;
+        for (const auto& [g, c] : f.calls) t += c.first;
+        return t;
+    };
+    u64 total = 0;
+    std::vector<std::string_view> roots;
+    for (const auto& [name, f] : fns)
+        if (!f.called) roots.push_back(name), total += incl(f);
+    if (roots.empty()) {
+        const auto most = std::ranges::max_element(fns, {}, [&](const auto& kv) { return incl(kv.second); });
+        roots.push_back(most->first);
+        total = incl(most->second);
+    }
+    Profile& p = *out;
+    std::vector<std::string_view> stack;
+    std::vector<u32> call_lines;
+    std::vector<Profile::Frame> frames;
+    const double least = static_cast<double>(total) * 1e-5;
+    auto emit = [&](std::string_view leaf_file, u32 leaf_line, double w) {
+        if (w < 0.5) return;
+        frames.clear();
+        for (size_t k = stack.size(); k-- > 0;) {
+            const Fn& f = fns.find(std::string(stack[k]))->second;
+            Profile::Frame fr;
+            fr.name = stack[k];
+            fr.module = f.module;
+            fr.file = k + 1 == stack.size() ? leaf_file : std::string_view(f.file);
+            fr.line = k + 1 == stack.size() ? leaf_line : call_lines[k];
+            frames.push_back(fr);
+        }
+        p.add(frames, static_cast<u64>(std::llround(w)));
+    };
+    std::function<void(std::string_view, double)> visit = [&](std::string_view name, double w) {
+        const Fn& f = fns.find(std::string(name))->second;
+        const double all = static_cast<double>(incl(f));
+        if (all <= 0) return;
+        stack.push_back(name);
+        call_lines.push_back(0);
+        double own = w * static_cast<double>(f.self) / all;
+        for (const auto& [g, c] : f.calls) {
+            const double wg = w * static_cast<double>(c.first) / all;
+            if (std::ranges::find(stack, std::string_view(g)) != stack.end() || stack.size() >= 128 || wg < least) {
+                own += wg;
+                continue;
+            }
+            call_lines.back() = c.second;
+            visit(g, wg);
+        }
+        if (own >= 0.5) {
+            if (f.self) {
+                for (const auto& [where, cost] : f.lines) emit(where.first, where.second, own * static_cast<double>(cost) / static_cast<double>(f.self));
+            } else {
+                emit(f.file, 0, own);
+            }
+        }
+        stack.pop_back();
+        call_lines.pop_back();
+    };
+    for (const std::string_view r : roots) visit(r, static_cast<double>(incl(fns.find(std::string(r))->second)));
+    if (!p.samples) return *why = "callgrind counted nothing", false;
+    const std::string_view first_event = std::string_view(events).substr(0, events.find(' '));
+    p.unit = first_event == "Ir" ? "instructions" : std::string(first_event);
+    p.backend = "callgrind";
+    return true;
+}
+
+namespace {
+
+// A span of time on a thread: when it began and how long it took (in ns), what it was.
+struct Span {
+    double ts = 0, dur = 0;
+    std::string label;
+    i64 tid = 0;
+    std::string file;  // (where it is in the source, if known)
+    u32 line = 0;
+};
+
+// Spans nested by what holds what on each thread: each a sample of its own
+// time (its children's taken away), with those holding it above it, and
+// outer (if any) outside them all. thread: each span's (0: its tid's, named
+// "thread N"); base: when 0 was, in ns on the samples' clock.
+void add_spans(std::vector<Span>& spans, std::string_view outer, u64 thread, double base, Profile& p) {
+    std::ranges::sort(spans, [](const Span& a, const Span& b) { return a.tid != b.tid ? a.tid < b.tid : a.ts != b.ts ? a.ts < b.ts : a.dur > b.dur; });
+    std::vector<size_t> stack;
+    std::vector<double> kids(spans.size(), 0);
+    std::vector<std::vector<size_t>> above(spans.size());
+    for (size_t i = 0; i < spans.size(); ++i) {
+        while (!stack.empty() && (spans[stack.back()].tid != spans[i].tid || spans[stack.back()].ts + spans[stack.back()].dur <= spans[i].ts)) stack.pop_back();
+        if (!stack.empty()) kids[stack.back()] += spans[i].dur;
+        above[i] = stack;
+        stack.push_back(i);
+    }
+    std::vector<Profile::Frame> frames;
+    std::string thread_name;
+    for (size_t i = 0; i < spans.size(); ++i) {
+        const double own = std::max(0.0, spans[i].dur - kids[i]);
+        if (own <= 0) continue;
+        frames.clear();
+        Profile::Frame f;
+        f.name = spans[i].label, f.file = spans[i].file, f.line = spans[i].line;
+        frames.push_back(f);
+        for (size_t k = above[i].size(); k-- > 0;) {
+            const Span& h = spans[above[i][k]];
+            Profile::Frame g;
+            g.name = h.label, g.file = h.file, g.line = h.line;
+            frames.push_back(g);
+        }
+        if (!outer.empty()) {
+            Profile::Frame g;
+            g.name = outer;
+            frames.push_back(g);
+        }
+        if (!thread) thread_name = "thread " + std::to_string(spans[i].tid);
+        p.add(frames, static_cast<u64>(std::llround(own)), thread ? thread : static_cast<u64>(spans[i].tid), thread ? outer : std::string_view(thread_name), (base + spans[i].ts) * 1e-9);
+    }
+}
+
+}  // namespace
+
+bool parse_time_trace(std::string_view text, std::string_view name, u64 thread, Profile* out, std::string* why, double* from, double* to) {
+    json::Doc doc;
+    if (!doc.parse(std::string(text))) return *why = "not JSON", false;
+    const json::Value root = doc.root();
+    const json::Value events = root.is_array() ? root : root["traceEvents"];
+    if (!events.is_array()) return *why = "not a trace (no traceEvents)", false;
+    // (Clang's: times in microseconds from beginningOfTime, which is since the epoch.)
+    const double base = root["beginningOfTime"].is_number() ? root["beginningOfTime"].number() : 0;
+    std::vector<Span> spans;
+    std::map<std::pair<i64, std::string>, std::vector<double>> open;  // B events waiting for their E
+    for (const json::Value e : events) {
+        const std::string_view ph = e["ph"].str();
+        if (ph != "X" && ph != "B" && ph != "E") continue;
+        std::string label(e["name"].str());
+        if (label.starts_with("Total ")) continue;  // (Clang's sums of each kind, beside the spans)
+        const std::string_view detail = e["args"]["detail"].str();
+        const i64 tid = e["tid"].integer();
+        const double ts = e["ts"].number() * 1000;
+        if (ph == "B") {
+            open[{tid, label}].push_back(ts);
+            continue;
+        }
+        double dur = e["dur"].number() * 1000;
+        if (ph == "E") {
+            auto it = open.find({tid, label});
+            if (it == open.end() || it->second.empty()) continue;
+            dur = ts - it->second.back();
+            it->second.pop_back();
+            spans.push_back({ts - dur, dur, label, tid, {}, 0});
+            continue;
+        }
+        if (!detail.empty()) label += ": " + (detail.starts_with('/') ? std::filesystem::path(detail).lexically_normal().string() : std::string(detail));  // ("/usr/bin/../lib/...": as short as it goes)
+        spans.push_back({ts, dur, std::move(label), tid, {}, 0});
+    }
+    if (spans.empty()) return *why = "no spans in it", false;
+    double first = spans[0].ts, last = 0;
+    for (const Span& sp : spans) first = std::min(first, sp.ts), last = std::max(last, sp.ts + sp.dur);
+    if (from && to) *from = std::min(*from, (base * 1000 + first) * 1e-9), *to = std::max(*to, (base * 1000 + last) * 1e-9);
+    else out->seconds = (last - first) * 1e-9;
+    add_spans(spans, name, thread ? thread : 1, base * 1000, *out);
+    out->unit = "ns";
+    out->kind = "build";
+    out->backend = "time trace";
+    return true;
+}
+
+bool parse_tracy_csv(std::string_view text, Profile* out, std::string* why) {
+    // tracy-csvexport -u: a line for each zone run, "name,src_file,src_line,
+    // ns_since_start,exec_time_ns,thread[,value]" (a name with commas in
+    // quotes); by the header's names.
+    std::vector<Span> spans;
+    std::vector<std::string> head;
+    int c_name = -1, c_file = -1, c_line = -1, c_start = -1, c_time = -1, c_thread = -1;
+    auto split = [](std::string_view l) {
+        std::vector<std::string> f;
+        std::string cur;
+        bool q = false;
+        for (size_t i = 0; i < l.size(); ++i) {
+            const char c = l[i];
+            if (q) {
+                if (c == '"' && i + 1 < l.size() && l[i + 1] == '"') cur += '"', ++i;
+                else if (c == '"') q = false;
+                else cur += c;
+            } else if (c == '"') q = true;
+            else if (c == ',') f.push_back(std::move(cur)), cur.clear();
+            else cur += c;
+        }
+        f.push_back(std::move(cur));
+        return f;
+    };
+    double last = 0;
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        const std::string_view l = trim(text.substr(at, nl - at));
+        at = nl + 1;
+        if (l.empty()) continue;
+        std::vector<std::string> f = split(l);
+        if (head.empty()) {
+            head = f;
+            for (int i = 0; i < static_cast<int>(f.size()); ++i) {
+                const std::string& h = f[static_cast<size_t>(i)];
+                if (h == "name") c_name = i;
+                else if (h == "src_file") c_file = i;
+                else if (h == "src_line") c_line = i;
+                else if (h == "ns_since_start") c_start = i;
+                else if (h == "exec_time_ns") c_time = i;
+                else if (h == "thread") c_thread = i;
+            }
+            if (c_name < 0 || c_start < 0 || c_time < 0) return *why = "not tracy-csvexport -u's zones (it needs -u: each zone run, not their sums)", false;
+            continue;
+        }
+        const int most = std::max({c_name, c_start, c_time, c_thread, c_file, c_line});
+        if (static_cast<int>(f.size()) <= most) continue;
+        Span s;
+        s.label = f[static_cast<size_t>(c_name)];
+        if (c_file >= 0) s.file = f[static_cast<size_t>(c_file)];
+        if (c_line >= 0) s.line = static_cast<u32>(std::strtoul(f[static_cast<size_t>(c_line)].c_str(), nullptr, 10));
+        s.ts = std::strtod(f[static_cast<size_t>(c_start)].c_str(), nullptr);
+        s.dur = std::strtod(f[static_cast<size_t>(c_time)].c_str(), nullptr);
+        s.tid = c_thread >= 0 ? std::strtoll(f[static_cast<size_t>(c_thread)].c_str(), nullptr, 10) : 0;
+        last = std::max(last, s.ts + s.dur);
+        spans.push_back(std::move(s));
+    }
+    if (spans.empty()) return *why = "no zones in it", false;
+    add_spans(spans, {}, 0, 0, *out);
+    out->seconds = last * 1e-9;
+    out->unit = "ns";
+    out->backend = "Tracy";
+    return true;
+}
+
+bool parse_ninja_log(std::string_view text, Profile* out, std::string* why) {
+    // "# ninja log v5", then a line for each output: start and end (ms from
+    // the build's start), its mtime, the output, its command's hash, as
+    // each step ends. A build run again appends: only the last run's lines
+    // are kept (where the ends go back), and each output's last line.
+    struct Edge {
+        u64 start = 0, end = 0;
+        std::string target;
+    };
+    std::vector<Edge> edges;
+    u64 last_end = 0;
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        const std::string_view l = text.substr(at, nl - at);
+        at = nl + 1;
+        if (l.empty() || l.front() == '#') continue;
+        std::vector<std::string_view> f;
+        for (size_t s = 0;;) {
+            const size_t tab = l.find('\t', s);
+            f.push_back(l.substr(s, tab == std::string_view::npos ? std::string_view::npos : tab - s));
+            if (tab == std::string_view::npos) break;
+            s = tab + 1;
+        }
+        if (f.size() < 4) continue;
+        Edge e{std::strtoull(std::string(f[0]).c_str(), nullptr, 10), std::strtoull(std::string(f[1]).c_str(), nullptr, 10), std::string(f[3])};
+        if (e.end < last_end) edges.clear();  // (a new run: lines come as steps end, so their ends only grow within one)
+        last_end = e.end;
+        std::erase_if(edges, [&](const Edge& x) { return x.target == e.target; });
+        edges.push_back(std::move(e));
+    }
+    if (edges.empty()) return *why = "no steps in it", false;
+    // Each step on the lowest lane free when it started (as many lanes as
+    // ran at once), weighing how long it took; its kind (by the output's
+    // extension) above it.
+    std::ranges::sort(edges, [](const Edge& a, const Edge& b) { return a.start != b.start ? a.start < b.start : a.target < b.target; });
+    std::vector<u64> lane_free;
+    Profile& p = *out;
+    u64 end = 0;
+    for (const Edge& e : edges) end = std::max(end, e.end);
+    p.seconds = static_cast<double>(end - edges.front().start) / 1000;
+    std::vector<Profile::Frame> frames;
+    for (const Edge& e : edges) {
+        size_t lane = 0;
+        while (lane < lane_free.size() && lane_free[lane] > e.start) ++lane;
+        if (lane == lane_free.size()) lane_free.push_back(0);
+        lane_free[lane] = e.end;
+        const std::string_view t = e.target;
+        const size_t dot = t.find_last_of('.'), slash = t.find_last_of('/');
+        const std::string_view ext = dot == std::string_view::npos || (slash != std::string_view::npos && dot < slash) ? std::string_view{} : t.substr(dot);
+        const std::string_view kind = ext == ".o" || ext == ".obj" ? "compile" : ext == ".a" || ext == ".lib" ? "archive" : ext.empty() || ext == ".so" || ext == ".dylib" || ext == ".exe" || ext == ".dll" ? "link" : "other";
+        frames.clear();
+        Profile::Frame leaf, outer;
+        leaf.name = t;
+        outer.name = kind;
+        frames.push_back(leaf);
+        frames.push_back(outer);
+        const std::string lane_name = "job " + std::to_string(lane + 1);
+        p.add(frames, (e.end - e.start) * 1'000'000, lane + 1, lane_name, static_cast<double>(e.start) / 1000);
+    }
+    p.unit = "ns";
+    p.kind = "build";
+    p.backend = "ninja";
     return true;
 }
 
@@ -394,16 +1091,23 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
         if (out->program.empty()) out->program = std::string(base_of(path));
         return true;
     }
-    std::string text;
-    if (!fs_read_whole(path, &text, why, kFileMost, stop)) return false;
-    // rocprofv3's PC samples ("run_pc_sampling_stochastic.csv"), with the kernels traced beside them ("run_kernel_trace.csv").
-    if (const size_t at = path.rfind("_pc_sampling_"); at != std::string::npos && path.ends_with(".csv")) {
-        std::string kernels, ignore;
-        fs_read_whole(path.substr(0, at) + "_kernel_trace.csv", &kernels, &ignore, kFileMost, stop);
-        if (!parse_pc_samples(std::move(text), std::move(kernels), out, why)) return false;
-        if (out->program.empty()) out->program = std::string(base_of(path));
-        // (another machine's samples: their source files are that machine's)
-        if (std::string host, there; split_remote(path, &host, &there)) {
+    // Python's that Python reads: cProfile's and line_profiler's, by the
+    // helper, run with the Python where the file is (there, for another
+    // machine's).
+    const std::string_view ext = path.substr(std::min(path.size(), path.find_last_of('.') + 1));
+    if (ext == "prof" || ext == "pstats" || ext == "cprof" || ext == "lprof") {
+        std::string host, there, folder, name;
+        const bool remote = split_remote(path, &host, &there);
+        const size_t slash = path.find_last_of('/');
+        folder = slash == std::string::npos ? "." : path.substr(0, slash ? slash : 1);
+        name = path.substr(slash + 1);
+        std::string text;
+        const std::string cmd = std::string("sh -c ") + sh_word(kPythonNear) + " sh -c " + sh_word(kPyprofHelper) + " " + sh_word(name);
+        if (!fs_run(folder, cmd, &text, 120000) || text.empty())
+            return *why = "Python could not read it (" + std::string(remote ? "on " + host : "here") + "; is python3 installed?)", false;
+        if (!parse_pyprof(text, out, why)) return false;
+        if (out->program.empty()) out->program = name;
+        if (remote) {
             const std::string prefix = remote_prefix(host);
             for (ProfileFunc& f : out->funcs)
                 if (f.file.starts_with('/')) f.file = prefix + f.file;
@@ -413,9 +1117,117 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
         }
         return true;
     }
+    // perf's perf.data, Instruments' .trace: read by the profiler that made it.
+    {
+        std::string head, ignore;
+        if (!path.ends_with(".trace") && !path.ends_with(".trace/")) fs_read_range(path, 0, 8, 8, &head, &ignore, stop);
+        if (is_recording(path, head)) return read_recording(path, stop, out, why);
+    }
+    // Tracy's capture (.tracy): its zones, each run, by tracy-csvexport there.
+    if (path.ends_with(".tracy")) {
+        std::string host, there = path;
+        split_remote(path, &host, &there);
+        std::string quoted = "'";
+        for (const char c : there) quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
+        quoted += "'";
+        std::string said;
+        const std::string dir = path.substr(0, path.find_last_of('/'));
+        if (!fs_run(dir.empty() ? "/" : dir, "tracy-csvexport -u " + quoted, &said, 300'000) || said.empty())
+            return *why = "tracy-csvexport could not read it (is Tracy's csvexport installed" + (host.empty() ? std::string() : " on " + host) + "?)", false;
+        if (!parse_tracy_csv(said, out, why)) return false;
+        out->program = std::string(base_of(path));
+        return true;
+    }
+    // heaptrack's recording (heaptrack.prog.PID.gz or .zst): heaptrack_print
+    // there makes of it what was allocated at the peak as collapsed stacks,
+    // and the heap over time as massif's.
+    if (const std::string_view name = base_of(path); name.starts_with("heaptrack.") && (name.ends_with(".gz") || name.ends_with(".zst"))) {
+        std::string host, there = path;
+        split_remote(path, &host, &there);
+        std::string quoted = "'";
+        for (const char c : there) quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
+        quoted += "'";
+        const std::string cmd = "d=$(mktemp -d) && heaptrack_print -f " + quoted +
+                                " -F \"$d/f\" --flamegraph-cost-type peak -M \"$d/m\" >/dev/null 2>&1; [ -s \"$d/f\" ] && cat \"$d/f\" && echo '#blit-massif' && cat \"$d/m\" 2>/dev/null; e=$?; rm -rf \"$d\"; exit $e";
+        std::string said;
+        const std::string dir = path.substr(0, path.find_last_of('/'));
+        if (!fs_run(dir.empty() ? "/" : dir, cmd, &said, 300'000) || said.empty())
+            return *why = "heaptrack_print could not read it (is heaptrack installed" + (host.empty() ? std::string() : " on " + host) + "?)", false;
+        const size_t cut = said.find("#blit-massif\n");
+        const std::string_view folded = std::string_view(said).substr(0, cut), massif = cut == std::string::npos ? std::string_view{} : std::string_view(said).substr(cut + 13);
+        Profile over_time;
+        std::string ignore;
+        if (!massif.empty()) parse_massif(massif, &over_time, &ignore);  // (its heap over time only)
+        if (!parse_collapsed(folded, out, why)) return false;
+        out->heap = std::move(over_time.heap);
+        out->heap_unit = over_time.heap_unit;
+        out->unit = "bytes";
+        out->kind = "heap";
+        out->backend = "heaptrack";
+        out->program = std::string(name);
+        return true;
+    }
+    std::string text;
+    if (!fs_read_whole(path, &text, why, kFileMost, stop)) return false;
+    // rocprofv3's PC samples ("run_pc_sampling_stochastic.csv"), with the kernels traced beside them ("run_kernel_trace.csv");
+    // or its thread trace's stats ("stats_ui_output_agent_38380_dispatch_1.csv": each instruction's cycles).
+    const bool att = path.ends_with(".csv") && text.starts_with("\"CodeObj\",\"Vaddr\",\"Instruction\",\"Hitcount\"");
+    if (const size_t at = path.rfind("_pc_sampling_"); att || (at != std::string::npos && path.ends_with(".csv"))) {
+        if (att) {
+            if (!parse_thread_trace_stats(std::move(text), out, why)) return false;
+        } else {
+            std::string kernels, ignore;
+            fs_read_whole(path.substr(0, at) + "_kernel_trace.csv", &kernels, &ignore, kFileMost, stop);
+            if (!parse_pc_samples(std::move(text), std::move(kernels), out, why)) return false;
+        }
+        if (out->program.empty()) out->program = std::string(base_of(path));
+        // (another machine's samples: their source files are that machine's)
+        if (std::string host, there; split_remote(path, &host, &there)) {
+            const std::string prefix = remote_prefix(host);
+            for (ProfileFunc& f : out->funcs)
+                if (f.file.starts_with('/')) f.file = prefix + f.file;
+            std::map<std::string, std::map<u32, ProfileLine>> lines;
+            for (auto& [file, by_line] : out->lines) lines[file.starts_with('/') ? prefix + file : file] = std::move(by_line);
+            out->lines = std::move(lines);
+            if (out->isa) {
+                auto isa = std::make_shared<IsaSamples>();
+                for (const auto& [file, by_line] : *out->isa) (*isa)[file.starts_with('/') ? prefix + file : file] = by_line;
+                out->isa = std::move(isa);
+            }
+        }
+        return true;
+    }
     const std::string_view t = trim(text);
+    // Valgrind's: massif's heap snapshots, callgrind's call graph.
+    if (t.starts_with("desc:") && t.find("\nsnapshot=") != std::string_view::npos) {
+        const bool ok = parse_massif(t, out, why);
+        if (ok && out->program.empty()) out->program = std::string(base_of(path));
+        return ok;
+    }
+    if (t.starts_with("# callgrind format") || ((t.starts_with("version:") || t.starts_with("creator:")) && t.find("\nevents:") != std::string_view::npos)) {
+        const bool ok = parse_callgrind(t, out, why);
+        if (ok && out->program.empty()) out->program = std::string(base_of(path));
+        return ok;
+    }
+    if (t.starts_with("name,src_file,src_line,ns_since_start")) {  // (tracy-csvexport -u's)
+        const bool ok = parse_tracy_csv(t, out, why);
+        if (ok && out->program.empty()) out->program = std::string(base_of(path));
+        return ok;
+    }
+    // A build's times: ninja's log of its steps; Clang's -ftime-trace (a Chrome trace) of one file's compile.
+    if (t.starts_with("# ninja log v")) {
+        const bool ok = parse_ninja_log(t, out, why);
+        if (ok && out->program.empty()) out->program = std::string(base_of(path));
+        return ok;
+    }
+    if (t.starts_with('{') && t.substr(0, 64).find("\"traceEvents\"") != std::string_view::npos) {
+        const bool ok = parse_time_trace(t, {}, 0, out, why, nullptr, nullptr);
+        if (ok && out->program.empty()) out->program = std::string(base_of(path));
+        return ok;
+    }
     if (t.starts_with('{')) {
         if (t.find("\"blit_profile\"") != std::string_view::npos) return Profile::from_json(text, out, why);
+        if (t.find("\"elapsed_time_sec\"") != std::string_view::npos && t.find("\"files\"") != std::string_view::npos) return parse_scalene(std::move(text), out, why);
         const bool ok = parse_speedscope(std::move(text), out, why);
         if (ok && out->program.empty()) out->program = std::string(base_of(path));
         return ok;
@@ -428,8 +1240,134 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
     *out = Profile{};
     if (parse_perf_script(t, {}, out, why) && out->samples && out->funcs.size() > 1) return true;  // (a sample with a frame: perf script reads any line as a sample)
     *out = Profile{};
-    *why = "not a profile this reader knows (rocpd, speedscope, collapsed stacks, perf script, blit's own)";
+    *why = "not a profile this reader knows (rocpd, speedscope, collapsed stacks, perf script, cProfile, line_profiler, Scalene, blit's own)";
     return false;
 }
+
+namespace {
+
+// clang-format off
+const char kPyprofHelper[] = R"PY(# blit's reader of Python's profiles that only Python reads: cProfile's
+# (pstats, marshal) and line_profiler's .lprof (a pickle). Writes one line
+# of JSON for blit (profread.cpp): its frames (name, file, line) and its
+# stacks (frame numbers, the outermost first) each with its weight in ns.
+import json, marshal, os, pickle, sys
+
+path = sys.argv[1]
+here = os.path.dirname(os.path.abspath(path))
+out = {"blit_pyprof": 1, "frames": [], "stacks": [], "note": ""}
+ids = {}
+
+
+def where(file):  # (a relative path, as cProfile keeps a script run by its name: from the profile's folder, where it is there)
+    if file and not os.path.isabs(file) and not file.startswith("<") and file != "~":
+        full = os.path.join(here, file)
+        if os.path.exists(full):
+            return os.path.normpath(full)
+    return file
+
+
+def frame(file, line, name):
+    key = (file, line, name)
+    i = ids.get(key)
+    if i is None:
+        i = ids[key] = len(out["frames"])
+        if file == "~":  # (a built-in: "<built-in method time.sleep>", in no file)
+            out["frames"].append([name, "", 0])
+        else:
+            out["frames"].append([name, where(file), line])
+    return i
+
+
+class Stats:  # (line_profiler's LineStats, read without line_profiler)
+    def __init__(self, *a, **k):
+        if len(a) >= 2:
+            self.timings, self.unit = a[0], a[1]
+
+    def __setstate__(self, state):
+        self.__dict__.update(state if isinstance(state, dict) else state[1] if isinstance(state, tuple) and len(state) > 1 and isinstance(state[1], dict) else {})
+
+
+class Reader(pickle.Unpickler):
+    def find_class(self, module, name):
+        if module.startswith("line_profiler") and name == "LineStats":
+            return Stats
+        if module in ("builtins", "copyreg", "collections", "_codecs"):
+            return super().find_class(module, name)
+        raise pickle.UnpicklingError("not line_profiler's: %s.%s" % (module, name))
+
+
+with open(path, "rb") as f:
+    head = f.read(1)
+    f.seek(0)
+    if head == b"\x80":
+        try:
+            stats = Reader(f).load()
+        except Exception as e:
+            print(json.dumps({"error": "not line_profiler's .lprof (%s)" % e}))
+            sys.exit(0)
+        out["tool"] = "line_profiler"
+        unit = float(getattr(stats, "unit", 1e-6) or 1e-6)
+        hits = 0
+        for (file, first, name), lines in sorted(getattr(stats, "timings", {}).items()):
+            for line, n, t in lines:
+                hits += n
+                out["stacks"].append([[frame(file, line, name)], int(round(t * unit * 1e9)), n])
+        if not out["stacks"]:
+            out["note"] = "no line was run while it profiled (none decorated, or none called)"
+    else:
+        try:
+            raw = marshal.load(f)
+        except Exception as e:
+            print(json.dumps({"error": "not cProfile's (%s)" % e}))
+            sys.exit(0)
+        if not isinstance(raw, dict):
+            print(json.dumps({"error": "not cProfile's (no table of functions)"}))
+            sys.exit(0)
+        out["tool"] = "cProfile"
+        # cProfile keeps each function's own time (tt) and time with what it
+        # called (ct), and the same for each caller: not stacks. They are
+        # made from it, each function's time shared out among its callers
+        # as each caller's call of it took (as gprof2dot and flameprof do).
+        callees = {}
+        for fn, (cc, nc, tt, ct, callers) in raw.items():
+            for caller, edge in callers.items():
+                callees.setdefault(caller, []).append((fn, edge[3] if len(edge) > 3 else edge))
+        roots = [fn for fn, v in raw.items() if not v[4] or all(c == fn for c in v[4])]
+        total = sum(raw[fn][3] for fn in roots) or 1e-9
+        least = total * 1e-5  # (a path under a hundred-thousandth of it not followed)
+        budget = [200000]
+
+        def walk(fn, t, path):
+            if budget[0] <= 0:
+                return
+            cc, nc, tt, ct, callers = raw[fn]
+            share = t / ct if ct > 0 else 0
+            path.append(frame(*fn))
+            own = tt * share
+            if own > 0:
+                out["stacks"].append([list(path), int(round(own * 1e9))])
+                budget[0] -= 1
+            for kid, edge_ct in sorted(callees.get(fn, ()), key=lambda k: -k[1]):
+                kt = edge_ct * share
+                if kt < least or kid not in raw:
+                    continue
+                if frame(*kid) in path:  # (recursion: its time stays with the call that came round again)
+                    out["stacks"].append([list(path) + [frame(*kid)], int(round(kt * 1e9))])
+                    budget[0] -= 1
+                    continue
+                walk(kid, kt, path)
+            path.pop()
+
+        for fn in sorted(roots, key=lambda r: -raw[r][3]):
+            walk(fn, raw[fn][3], [])
+        if budget[0] <= 0:
+            out["note"] = "its call tree cut at 200,000 paths"
+        out["calls"] = sum(v[1] for v in raw.values())
+print(json.dumps(out))
+)PY";
+// clang-format on
+
+}  // namespace
 
 }  // namespace blit

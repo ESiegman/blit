@@ -186,8 +186,86 @@ def test_other_tools(t):
     t.check("collapsed stacks, a line each (a frame's file and line as py-spy writes them)", whole(t, "profopen:%s;frame;profdump;key:b;frame;profdump" % co),
             "1 profiles; stacks.collapsed by collapsed stacks, 1 thread, over 10%: leaf_a leaf_b@w.py; tab: zoom all ;; 1 profiles; stacks.collapsed by collapsed stacks, 1 thread, over 10%: leaf_a leaf_b@w.py; tab: zoom all, bottom-up: leaf_b=70% leaf_a=30%")
     t.check("a file that is none of them", whole(t, "profopen:%s;frame;profdump" % t.write("notes.txt", "just some words\n")),
-            "profopen: not a profile this reader knows (rocpd, speedscope, collapsed stacks, perf script, blit's own)")
+            "profopen: not a profile this reader knows (rocpd, speedscope, collapsed stacks, perf script, cProfile, line_profiler, Scalene, blit's own)")
 
+
+
+# Python's profiles (profread.cpp): cProfile's and line_profiler's read by
+# blit's helper with the Python where the file is, Scalene's JSON here.
+
+WORK = """def parse(n):
+    s = 0
+    for i in range(n):
+        s += i * i
+    return s
+
+
+def load(n):
+    return [parse(2000) for _ in range(n)]
+
+
+def main():
+    load(200)
+    parse(1000)
+
+
+main()
+"""
+
+# line_profiler's LineStats as it pickles them (line_profiler 5.1.0), made
+# without line_profiler: a module of the same name, so that the pickle
+# names line_profiler.line_profiler.LineStats as the real one's does.
+FAKE_LP = """class LineStats(object):
+    def __init__(self, timings, unit):
+        self.timings = timings
+        self.unit = unit
+"""
+
+LPROF = """import pickle, sys
+sys.path.insert(0, "fake")
+from line_profiler.line_profiler import LineStats
+here = sys.argv[1]
+s = LineStats({(here, 1, "parse"): [(2, 10, 1000), (3, 5010, 30000000), (4, 5000, 60000000), (5, 10, 2000)],
+               (here, 8, "load"): [(9, 1, 9000000)]}, 1e-9)
+pickle.dump(s, open("run.lprof", "wb"))
+"""
+
+# Scalene 2.4.0's JSON (scalene run, on WORK), cut down to what is read:
+# its stacks with their Python and native seconds, each line's share.
+def scalene(path, stacks=True):
+    import json
+    line = lambda n, py, c, start: {"lineno": n, "line": "", "n_cpu_percent_python": py, "n_cpu_percent_c": c, "n_sys_percent": 0.0, "start_function_line": start}
+    d = {"elapsed_time_sec": 0.5, "program": "/x/work.py", "max_footprint_mb": 12.5, "max_footprint_lineno": 9, "max_footprint_fname": "/x/work.py",
+         "files": {path: {"functions": [{"line": "parse", "lineno": 1}, {"line": "load", "lineno": 8}],
+                          "lines": [line(3, 20.0, 10.0, 1), line(4, 40.0, 10.0, 1), line(9, 10.0, 10.0, 8)], "percent_cpu_time": 100.0}},
+         "stacks": [[["%s <module>:17;" % path, "%s main:13;" % path, "%s load:9;" % path, "%s parse:4;" % path], {"python_time": 0.2, "c_time": 0.1, "count": 30}],
+                    [["%s <module>:17;" % path, "%s main:14;" % path, "%s parse:4;" % path], {"python_time": 0.15, "c_time": 0.05, "count": 20}]] if stacks else []}
+    return json.dumps(d)
+
+
+def test_python_profiles(t):
+    py = t.tool("python3")
+    t.init(INIT)
+    work = t.write("work.py", WORK)
+    subprocess.run([py, "-m", "cProfile", "-o", "work.prof", "work.py"], cwd=t.dir, check=True, stdout=subprocess.DEVNULL)
+    got = whole(t, "profopen:%s;frame;profdump;key:b;frame;profdump" % t.path("work.prof")).split(" ;; ")
+    t.check("cProfile's: the call tree made from its callers, the time where it was spent", got[0], "1 profiles; work.prof by cProfile, 1 thread, over 10%: parse@work.py; tab: zoom all")
+    t.check("and bottom-up, parse's own time first", re.sub(r"=[0-9.]*%.*", "", got[1]), "1 profiles; work.prof by cProfile, 1 thread, over 10%: parse@work.py; tab: zoom all, bottom-up: parse")
+    t.write("fake/line_profiler/__init__.py", "")
+    t.write("fake/line_profiler/line_profiler.py", FAKE_LP)
+    subprocess.run([py, "-c", LPROF, work], cwd=t.dir, check=True)
+    got = whole(t, "profopen:%s;frame;profdump;open:%s;frame;frame;profdump;profnote" % (t.path("run.lprof"), work))
+    t.check("line_profiler's: each line's time and how often it ran, as labels on its lines (a function's on its first line)", got,
+            "1 profiles; run.lprof by line_profiler, 1 thread, over 10%: parse@work.py; tab: zoom all ;; "
+            "1 profiles; run.lprof by line_profiler, 1 thread, over 10%: parse@work.py; times on lines 1F 3Lx5010 4Lx5000 8F 9Lx1")
+    sc = t.write("scalene-profile.json", scalene(work))
+    t.check("Scalene's JSON: its stacks, Python's time and native time together", whole(t, "profopen:%s;frame;profdump;key:b;frame;profdump" % sc),
+            "1 profiles; work.py by Scalene, 1 thread, over 10%: parse@work.py; tab: zoom all ;; 1 profiles; work.py by Scalene, 1 thread, over 10%: parse@work.py; tab: zoom all, bottom-up: parse=100%")
+    t.check("and its memory's peak, in the note", t.once("profopen:%s;frame;profnote" % sc)[-1], "its memory at most 12.5 MB (line 9 of work.py)")
+    sc = t.write("old.json", scalene(work, stacks=False))
+    t.check("an older Scalene's, without stacks: each line's share, in its function", whole(t, "profopen:%s;frame;profdump;key:b;frame;profdump" % sc),
+            "1 profiles; work.py by Scalene, 1 thread, over 10%: load@work.py parse@work.py; tab: zoom all ;; 1 profiles; work.py by Scalene, 1 thread, over 10%: load@work.py parse@work.py; tab: zoom all, bottom-up: parse=80% load=20%")
+    t.check("not cProfile's after all: Python's words for why", whole(t, "profopen:%s;frame;profdump" % t.write("x.prof", "words\n")).split(" (")[0], "profopen: not cProfile's")
 
 def test_rocpd_cpu_samples(t):
     t.init(INIT)
@@ -217,3 +295,170 @@ def test_rocpd_on_another_machine(t):
     got = whole(t, "remotewait;profopen:ssh://box%s/work/app_results.db;frame;profdump" % T)
     t.check("another machine's rocpd trace, asked there", got,
             "1 profiles; app (gpu) by rocpd 3.0.4 · AMD Instinct MI300X VF (gfx942) on gpubox, 2 thread, over 10%: Host to device matmul; tab: zoom all")
+
+
+MASSIF = """desc: --time-unit=ms
+cmd: ./memwait
+time_unit: ms
+#-----------
+snapshot=0
+#-----------
+time=0
+mem_heap_B=0
+mem_heap_extra_B=0
+mem_stacks_B=0
+heap_tree=empty
+#-----------
+snapshot=1
+#-----------
+time=500
+mem_heap_B=8000
+mem_heap_extra_B=24
+mem_stacks_B=0
+heap_tree=peak
+n3: 8000 (heap allocation functions) malloc/new/new[], --alloc-fns, etc.
+ n1: 6000 0x10916B: big (memwait.c:5)
+  n0: 6000 0x1091A2: main (memwait.c:20)
+ n1: 1900 0x109150: small (memwait.c:3)
+  n0: 1900 0x1091B0: main (memwait.c:21)
+ n0: 100 in 2 places, all below massif's threshold (1.00%)
+#-----------
+snapshot=2
+#-----------
+time=1000
+mem_heap_B=2000
+mem_heap_extra_B=8
+mem_stacks_B=0
+heap_tree=empty
+"""
+
+CALLGRIND = """# callgrind format
+version: 1
+creator: callgrind-3.22.0
+cmd: ./spin
+positions: line
+events: Ir
+summary: 1000
+ob=(1) /t/spin
+fl=(1) /t/spin.c
+fn=(1) main
+20 10
+cfn=(2) outer
+calls=1 15
+21 990
+fn=(2)
+16 30
+cfn=(3) inner
+calls=1 8
+17 660
++1 300
+fn=(3)
+9 660
+"""
+
+
+def test_valgrinds(t):
+    # Valgrind's files: massif's heap (what was allocated at its peak, by
+    # where; the heap over time as the memory lane) and callgrind's call
+    # graph (its instructions shared out down the calls).
+    setup(t)
+    t.write("massif.out.1", MASSIF)
+    m = t.path("massif.out.1")
+    got = [l for l in t.once("profopen:%s;frame;profdump" % m, size="1600x900") if "profiles" in l][-1]
+    t.check("massif: the peak's allocations by where, and the memory lane", got,
+            "1 profiles; massif.out.1 (heap) by massif, 1 thread, over 10%: big@memwait.c small@memwait.c; tab: zoom all, memory lane 3 points to 8024 bytes")
+    t.write("callgrind.out.1", CALLGRIND)
+    c = t.path("callgrind.out.1")
+    got = [l for l in t.once("profopen:%s;frame;profdump;key:b;frame;profdump" % c, size="1600x900") if "profiles" in l]
+    t.check("callgrind: the functions by their own instructions", got[0], "1 profiles; callgrind.out.1 by callgrind, 1 thread, over 10%: inner@spin.c outer@spin.c; tab: zoom all")
+    t.check("and bottom-up", re.sub(r".*; tab: ", "", got[-1]), "zoom all, bottom-up: inner=66% outer=33% main=1.0%")
+
+
+FAKE_PERF = r"""#!/bin/sh
+# perf stat -j -o FILE -- PROGRAM...: three events' lines in FILE, as perf writes them.
+while [ "$1" != "--" ]; do if [ "$1" = "-o" ]; then shift; o=$1; fi; shift; done
+printf '%s\n' '{"counter-value" : "12.500000", "unit" : "msec", "event" : "task-clock", "event-runtime" : 12500000, "pcnt-running" : 100.00, "metric-value" : "0.950", "metric-unit" : "CPUs utilized"}' \
+  '{"counter-value" : "<not supported>", "unit" : "", "event" : "cycles", "event-runtime" : 0, "pcnt-running" : 0.00, "metric-value" : "0.000", "metric-unit" : ""}' \
+  '{"counter-value" : "40000.000000", "unit" : "", "event" : "instructions", "event-runtime" : 12000000, "pcnt-running" : 100.00, "metric-value" : "1.20", "metric-unit" : "insn per cycle"}' > "$o"
+"""
+
+
+def test_perf_stat(t):
+    # perf stat on the Profile tab's program: each event's count, unit,
+    # share of the run counted and perf's metric, as a table (Linux's; on
+    # a Mac, said so).
+    setup(t)
+    cmd = "command:Count the Profile tab's program's events (perf stat)"
+    if t.mac:
+        got = t.once("prof:program=/usr/bin/true;%s" % cmd)
+        t.check("a Mac: no perf, said so", got[-1], "blit: perf stat is Linux's: a Mac has no perf (Instruments' counters are its own)")
+        return
+    t.write("fakebin/perf", FAKE_PERF, mode=0o755)
+    env = {"PATH": t.path("fakebin") + os.pathsep + os.environ["PATH"]}
+    got = t.once("prof:program=/usr/bin/true;%s;settle;tablewait;frame;tabledump" % cmd, size="1600x900", env=env)
+    with open(t.path("cache/perf-stat/true perf stat.tsv")) as f:
+        tsv = " / ".join(l.replace("\t", ",") for l in f.read().splitlines())
+    t.check("its counts as a table", "%s | %s" % (got[-1].split(" | cursor")[0], tsv),
+            "true perf stat.tsv 3 rows 5 cols tab | Event,Count,Unit,Running %,Metric / task-clock,12.500,msec,100,0.950 CPUs utilized / cycles,<not supported>,,0, / instructions,40000,,100,1.20 insn per cycle")
+
+
+def trace(*spans):
+    """Clang's -ftime-trace of one file: (name, detail, start µs, length µs) each."""
+    events = ",".join('{"pid":1,"tid":1,"ph":"X","ts":%d,"dur":%d,"name":"%s","args":{"detail":"%s"}}' % (ts, dur, name, detail) for name, detail, ts, dur in spans)
+    return '{"traceEvents":[%s,{"pid":1,"tid":2,"ph":"X","ts":0,"dur":9000,"name":"Total Source","args":{}}],"beginningOfTime":1000000000}' % events
+
+
+def test_build_times(t):
+    # A build's times: every file Clang traced (-ftime-trace), each on a
+    # lane, its headers and instantiations as the flame graph; and ninja's
+    # steps, on lanes as they ran at once.
+    setup(t)
+    t.write("b/CMakeFiles/a.dir/a.cpp.json", trace(("Frontend", "", 0, 9000), ("Source", "/usr/include/vector", 100, 6000), ("ParseClass", "std::vector", 200, 2000), ("Backend", "", 9000, 1000)))
+    t.write("b/CMakeFiles/a.dir/b.cpp.json", trace(("Frontend", "", 500, 3000)))
+    t.write("b/compile_commands.json", "[]\n")
+    t.write("b/.ninja_log", "# ninja log v5\n0\t120\t0\tCMakeFiles/a.dir/a.cpp.o\tabc\n5\t300\t0\tCMakeFiles/a.dir/b.cpp.o\tdef\n300\t420\t0\tapp\t123\n")
+    got = [l for l in t.once("buildtimes:%s;settle;frame;profdump;profpanel;frame;profpick:profiles:2;frame;profdump" % t.path("b"), size="1600x900") if "profiles" in l]
+    t.check("ninja's steps: each, its kind, on lanes as they ran", re.sub(r"; tab: .*", "", got[0]), "2 profiles; b (ninja's steps) (build) by ninja, 2 thread, over 10%: CMakeFiles/a.dir/a.cpp.o CMakeFiles/a.dir/b.cpp.o app")
+    t.check("the files Clang traced: what each spent its time on", re.sub(r"; tab: .*", "", got[-1]),
+            "2 profiles; b (2 files compiled) (build) by time trace, 2 thread, over 10%: Frontend ParseClass: std::vector Source: /usr/include/vector")
+
+
+TRACY = """name,src_file,src_line,ns_since_start,exec_time_ns,thread,value
+frame,/t/game.cpp,10,1000,9000000,1,
+update,/t/game.cpp,20,2000,6000000,1,
+physics,/t/physics.cpp,5,3000,4000000,1,
+render,/t/game.cpp,30,6100000,2900000,1,
+load,"/t/io, async.cpp",7,500,3000000,2,
+"""
+
+
+def test_tracy(t):
+    # Tracy's zones (tracy-csvexport -u: each zone run): nested as stacks,
+    # each thread a lane, each zone at its place in the source.
+    setup(t)
+    t.write("game.csv", TRACY)
+    got = [l for l in t.once("profopen:%s;frame;profdump" % t.path("game.csv"), size="1600x900") if "profiles" in l][-1]
+    t.check("Tracy's zones: each its own time, under what holds it", got,
+            "1 profiles; game.csv by Tracy, 2 thread, over 10%: load@io, async.cpp physics@physics.cpp render@game.cpp update@game.cpp; tab: zoom all")
+
+
+def test_instructions_costs(t):
+    # What each instruction cost: perf's symoff says where in its function
+    # each sample was; the function chosen (the heaviest) disassembled from
+    # its program, each instruction with its share of the function's own.
+    t.init(INIT)
+    cc = shutil.which("cc")
+    if not cc:
+        return t.skip("no C compiler")
+    t.write("count.c", "int square(int x) { int s = 0; for (int i = 0; i < x; i++) s += x; return s; }\nint main(int c, char **v) { return square(c * 1000); }\n")
+    prog = t.path("count")
+    subprocess.run([cc, "-g", "-O1", "-o", prog, t.path("count.c")], check=True)
+    t.write("c.perf",
+            "count 100 1.000: 3\n\t1129 square+0x0 (%s)\n\t1160 main+0x10 (%s)\n\n" % (prog, prog) +
+            "count 100 1.100: 1\n\t1129 square+0x7fff (%s)\n\t1160 main+0x10 (%s)\n\n" % (prog, prog))
+    t.once("profopen:%s;frame;profinsns;settle;frame" % t.path("c.perf"), size="1600x900")
+    with open(t.path("cache/instructions/square.txt")) as f:
+        text = f.read().replace(t.dir, "~")
+    costs = [l.split()[0] for l in text.splitlines() if "%" in l.split(":")[0]]
+    t.check("the function's instructions: its first with what was on it, the rest not found", "%s | %s" % (text.splitlines()[0], " ".join(costs)),
+            "square in ~/count: what each of its instructions cost (75% of its samples were on these) | 75.0%")

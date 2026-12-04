@@ -119,12 +119,14 @@ def test_back_and_forward(t):
     )
 
 
+@drive.split
 def test_every_command(t):
-    # Every command, from the search (Quit and Close the tab end the run; the rest leave it going).
+    # Every command, from the search (Quit and Close the tab end the run; the
+    # rest leave it going); run in parts, each part runs its share of them.
     setup(t)
     commands = [re.sub(r";.*", "", l.split("\t")[0]) for l in t.once("commands", size="1200x700")]
     bad = 0
-    for c in commands:
+    for c in t.part(commands):
         b = t.blit(t.path("work/notes.txt"), size="1200x700")
         try:
             out = b("workdir:%s;command:%s;frame;frame;key:Escape;frame" % (t.path("work"), c))

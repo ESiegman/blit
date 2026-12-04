@@ -169,6 +169,8 @@
 -- the project. This pins one for every project instead: a path ("~/" for
 -- the home folder; "env/bin/python", in the project's folder) or a command.
 -- blit.opt.python.interpreter = "~/.pyenv/versions/3.12.4/bin/python"
+-- blit.opt.python.autoreload = true  -- a notebook's kernel imports again, before each cell, its folder's modules changed since
+-- blit.opt.python.activate = true    -- a terminal in a project with a venv has it activated
 
 ---------------------------------------------------------------- the side panel
 -- The side panel (Cmd+B): tabs along its top, the first of them a tree of
@@ -239,6 +241,7 @@
 ---------------------------------------------------------------- terminals
 -- blit.opt.terminal.shell_integration = true   -- zsh, bash and fish started with blit's file, which marks their prompts (your files left as they are)
 -- blit.opt.terminal.notify = true              -- a program's notification is the system's while blit is behind another window
+-- blit.opt.terminal.split_height = 0.3         -- the terminals' split (a build's output) as it opens: a share of the window below 1, else rows (20)
 
 ---------------------------------------------------------------- building
 -- blit.opt.build.notify = true   -- a task that ends while blit is behind another window says so in a notification of the system's

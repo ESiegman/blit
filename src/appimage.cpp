@@ -202,6 +202,7 @@ bool App::image_wheel(const SDL_MouseWheelEvent& w) {
     Pane* pane = nullptr;
     const float mx = mouse_x_ * density_, my = mouse_y_ * density_;
     if (!image_hit(static_cast<int>(mx), static_cast<int>(my), &pane)) return false;
+    if (!(SDL_GetModState() & (SDL_KMOD_GUI | SDL_KMOD_CTRL)) && plots_wheel(*pane, w.y, mx, my)) return true;  // (a live figure: zoomed in its process)
     pictures().tabs.wheel(*pane->doc->image, w, mx, my, SDL_GetModState());
     dirty_ = true;
     return true;
@@ -223,11 +224,13 @@ bool App::image_mouse_down(const SDL_MouseButtonEvent& b) {
     if (!image_hit(static_cast<int>(px), static_cast<int>(py), &pane)) return false;
     focus_pane(pane);
     dirty_ = true;
+    if (plots_mouse_down(*pane, b, px, py)) return true;  // (a live figure's axes: panned in its process)
     pictures().tabs.mouse_down(*pane->doc->image, b, px, py);
     return true;
 }
 
 bool App::image_mouse_motion(const SDL_MouseMotionEvent& m) {
+    if (plots_mouse_motion(m.x * density_, m.y * density_, (m.state & SDL_BUTTON_LMASK) != 0)) return true;
     for (const std::unique_ptr<Pane>& pane : panes_) {
         if (!pane->doc || !pane->doc->image || !ImageTabs::held(*pane->doc->image)) continue;
         pictures().tabs.mouse_motion(*pane->doc->image, m.x * density_, m.y * density_);
@@ -241,6 +244,7 @@ bool App::image_mouse_motion(const SDL_MouseMotionEvent& m) {
 }
 
 void App::image_mouse_up() {
+    plots_mouse_up();
     for (const std::unique_ptr<Pane>& pane : panes_)
         if (pane->doc && pane->doc->image) ImageTabs::mouse_up(*pane->doc->image);
 }
@@ -275,6 +279,9 @@ std::string App::image_dump() {
 // taken in, a frame drawn whenever one is asked for), and how many frames
 // were drawn in them, and how many times something woke it. An animation
 // on show draws one for each of its frames, and nothing else draws any.
+// (The display's own events, as the desktop settles about the window, are
+// handled and not counted: the system's, not anything of blit's waking it.
+// GitHub's runner, 2026-12-04: its usable bounds changed mid-measure.)
 std::string App::picture_frames(int ms) {
     const u64 until = now_ns() + static_cast<u64>(std::max(0, ms)) * 1'000'000ull;
     const u64 before = frames_;
@@ -286,14 +293,15 @@ std::string App::picture_frames(int ms) {
         else std::snprintf(buf, sizeof buf, "0x%x", static_cast<unsigned>(e.type));
         what += (what.empty() ? "" : ", ") + std::string(buf);
     };
+    auto display = [](const SDL_Event& e) { return e.type >= SDL_EVENT_DISPLAY_FIRST && e.type < SDL_EVENT_WINDOW_FIRST; };
     while (now_ns() < until) {
         SDL_Event e;
-        if (SDL_PollEvent(&e)) {
-            ++woken;
-            note(e);
+        bool woke = false;
+        while (SDL_PollEvent(&e)) {
+            if (!display(e)) woke = true, note(e);
             handle(e);
-            while (SDL_PollEvent(&e)) note(e), handle(e);
         }
+        woken += woke;
         if (dirty_) frame();
         SDL_Delay(1);
     }

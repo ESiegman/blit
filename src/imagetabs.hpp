@@ -83,6 +83,10 @@ public:
     };
     void layout(std::span<const Placed> on_show, FrameDesc& fd, u64 frame);
     static bool hit(const ImageView& v, int px, int py);  // (in pixels: as last laid out)
+    // The point of the picture (its own pixels, from its top left) at a point
+    // of the window (in pixels), as last drawn; false before it is drawn.
+    static bool picture_at(const ImageView& v, float px, float py, double* ix, double* iy);
+    static bool window_at(const ImageView& v, double ix, double iy, float* px, float* py);  // (the other way)
 
     // What it is asked: a key (whether it took it: its text is not typed
     // after it), the mouse (in pixels).

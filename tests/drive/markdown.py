@@ -511,6 +511,57 @@ def test_plans(t):
         t.check("plans.md at %s: a picture for each, the mistake's code under it" % size, "%d,%d" % (count(lines, r"^picture: diagram:"), count(lines, r"mermaid: line 4: no task nowhere")), "6,1")
 
 
+WAVEDROM = """# Transfer
+
+```wavedrom
+{ signal: [
+  { name: "clk",  wave: "p.....|..." },
+  { name: "dat",  wave: "x.345x|=.x", data: ["head", "body", "tail", "data"] },
+  { name: "req",  wave: "0.1..0|1.0" },
+  {},
+  ['bus',
+    { name: 'ack',  wave: "1.....|01.", },  // a comma after the last
+  ],
+], head: {text: 'A transfer'} }
+```
+
+```wavedrom
+{ signal: [ { name: "a", wave: "01" ] }
+```
+"""
+
+
+def test_wavedrom(t):
+    # WaveDrom's timing diagrams, in a ```wavedrom fence: its JSON as
+    # WaveDrom's examples write it (keys bare, strings in single quotes,
+    # comments, a comma after the last), a row a signal, a gap ({}), a
+    # group's name over its rows, each value's box; one that does not read
+    # said under its code.
+    f = t.write("wd.md", WAVEDROM)
+    layout = dump(t, "1600x1100", f)
+    for what, pat in (
+        ("a row a signal", r"^node clk "), ("a value's box, its text from data", r"^label data "), ("the gap", r"^node \(gap\) "),
+        ("the group, over its rows", r"^cluster bus "), ("set in under it", r"^node ack "),
+    ):
+        t.check("WaveDrom: " + what, count(layout, pat), 1)
+    t.check("WaveDrom: the one whose JSON does not read", count(layout, r"^diagram 2 error: not WaveJSON"), 1)
+    lines = run(t, "1600x1100", f)
+    t.check("WaveDrom: a picture, and the mistake under its code", "%d,%d" % (count(lines, r"^picture: diagram:"), count(lines, r"wavedrom: not WaveJSON")), "1,1")
+
+
+def test_dot(t):
+    # Graphviz's DOT (.dot, .gv): its preview the flowchart it says, its
+    # nodes, edges (a label on one) and a cluster as a subgraph; not a
+    # graph, said so.
+    setup(t)
+    g = t.write("deps.dot", 'digraph "app" {\n  rankdir=LR;\n  node [shape=box];\n  // CMake --graphviz\n  "app" -> "core" [label="links"];\n  "app" -> "SDL3";\n  subgraph cluster_t { label="third"; "SDL3"; }\n}\n')
+    layout = dump(t, "1600x1100", g)
+    got = "%d laid, nodes %s, %d edges, %d label, %d cluster" % (laid(layout), " ".join(sorted(l.split()[1] for l in layout if l.startswith("node "))), count(layout, r"^edge "), count(layout, r"^label "), count(layout, r"^cluster "))
+    t.check("a DOT graph drawn as a flowchart", got, "1 laid, nodes n0 n1 n2, 2 edges, 1 label, 1 cluster")
+    bad = t.write("bad.gv", "hello\n")
+    t.check("not a graph: why", "said" if any("not a DOT graph" in l for l in run(t, "1600x1100", bad)) else run(t, "1600x1100", bad), "said")
+
+
 def test_today(t):
     # A Gantt chart that marks today is laid out again when the day changes
     # (and not before: its marker is at the day's midnight), at that day; one

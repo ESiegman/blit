@@ -165,7 +165,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     const Editor& ed = d.ed;
     // (A terminal's tab, a profile's, a picture's, a PDF's and waves' have no
     // lines and columns of their own, and nothing for Vim's modes to do.)
-    const bool text = !d.term && !d.prof && !d.image && !d.pdf && !d.table && !d.wave;
+    const bool text = !d.term && !d.prof && !d.trace && !d.image && !d.pdf && !d.table && !d.wave;
     const bool start = start_shown();  // the start screen, or its New project tab: the project folder and the settings file
     const bool modal = cfg_.modal && text && !start;
     const bool round = l.pill > 0;
@@ -205,6 +205,10 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(py_gen_);  // (the project's Python, named for a Python file)
     const std::string job = jobs_word();  // (the latest batch job still in the queue)
     mix(std::hash<std::string>{}(job));
+    const std::string gpu = gpu_word();  // (gpu.status: the GPU's busy and VRAM while a run or a debugging session is live)
+    mix(std::hash<std::string>{}(gpu));
+    const std::string focus = debug_gpu_focus();  // (stopped in a GPU wave: which, and its lane)
+    mix(std::hash<std::string>{}(focus));
     // And apart from those, where the cursor is and what is selected (the
     // text's revision for what that holds): when only these change, as with
     // every key typed, and the words for them are as wide as they were, they
@@ -411,6 +415,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             // On the right, what is least needed first to go.
             if (!script_status_.empty()) u.right.push_back({script_status_, ink::kText, kNone, 2, 4});  // (the user's own: kept over the indentation and line ends)
             if (!job.empty()) u.right.push_back({job, ink::kText, kNone, 2, 3});
+            if (!gpu.empty()) u.right.push_back({gpu, ink::kText, kNone, 2, 3});
+            if (!focus.empty()) u.right.push_back({focus, ink::kAccent, kNone, 2, 3});
             // The problems: the language server's in the open file, and the
             // last build's across files. One both found (in the file, on the
             // same line, as serious) is counted once.

@@ -315,6 +315,12 @@ def test_the_python_console(t):
     out = py(t, "workdir:%s;open:%s/line.py;command:Send the lines to the Python console;docdump:0;command:Open the Python console;termwait:>>>;termwait:six 42;termdump" % (P, P))
     got = "".join(("six 42" if "six 42" in l else l) + " " for l in out if l.startswith(">") or "six 42" in l)
     t.check("the cursor's line, and the cursor to the next", got, '> |print("next") six 42 ')
+    # Nothing chosen, in a def, a call over lines, or an if's else: the
+    # top-level statement it is in, whole, and the cursor to the next.
+    t.write("py/stmt.py", 'import math\n\n@staticmethod\ndef f(x):\n    y = x * 2\n\n    return y + math.floor(1.5)\n\nprint("got",\n      f(20))\nif f(1) > 100:\n    print("big")\nelse:\n    print("sm" + "all")\nprint("after")\n')
+    out = py(t, "workdir:%s;open:%s/stmt.py;command:Send the lines to the Python console;vim:5G;command:Send the lines to the Python console;docdump:0;vim:10G;command:Send the lines to the Python console;docdump:0;vim:14G;command:Send the lines to the Python console;docdump:0;command:Open the Python console;termwait:>>>;termwait:small;termdump" % (P, P))
+    got = [l for l in out if l.startswith(">")] + [w for w in ("got 41", "small", "big") if any("|%s|" % w in l or "|%s @" % w in l for l in out)]
+    t.check("statements whole: a decorated def, a call over two lines, an if with its else", got, ['> |print("got",', '> |if f(1) > 100:', '> |print("after")', "got 41", "small"])
     # Which Python: a project's venv/ (not only .venv), and never uv's in a
     # project that is not uv's (uv run would make a .venv and a uv.lock there).
     V = t.path("pipproj")
@@ -615,6 +621,18 @@ def test_a_real_shell_marked(t):
             t.check("zsh: the user's .zshenv and .zshrc read, ZDOTDIR as it was", out[-1].split("|")[1] if out and "|" in out[-1] else out, "yes-yes-none")
     out = lines(t, "lua:blit.opt.terminal.shell_integration = false;term;frame;termwait:$;text:true;key:Return;termlast:$;termmarks", env={"BLIT_TERM_SHELL": None, "SHELL": shutil.which("bash") or "/bin/sh", "HOME": t.path("home"), "BASH_SILENCE_DEPRECATION_WARNING": "1"})
     t.check("terminal.shell_integration off: nothing marked", out[-1] if out else "", "none")
+    # A project with a venv: the terminal's shell has it activated, after its own files.
+    t.write("venvp/.venv/bin/python", '#!/bin/sh\nexec python3 "$@"\n', 0o755)
+    t.write("venvp/a.py", "x = 1\n")
+    t.write("home/.bash_profile", "PS1='$ '\nPATH=/usr/bin:/bin\n")
+    for sh in ("bash", "zsh"):
+        path = shutil.which(sh)
+        if not path:
+            continue
+        env = {"BLIT_TERM_SHELL": None, "SHELL": path, "HOME": t.path("home"), "BASH_SILENCE_DEPRECATION_WARNING": "1", "ZDOTDIR": None}
+        out = lines(t, "workdir:%s;open:%s;pywait;term;frame;termwait:$;text:echo ${VIRTUAL_ENV##*/}-$(command -v python | grep -c /venvp/.venv/bin/python);key:Return;termwait:.venv-;termlast:$;termdump" % (t.path("venvp"), t.path("venvp/a.py")), work=False, env=env)
+        got = [w for l in out for w in l.split("|") if w.startswith(".venv-")]
+        t.check("%s: the project's venv activated" % sh, got[-1:], [".venv-1"])
 
 
 def test_what_programs_ask(t):

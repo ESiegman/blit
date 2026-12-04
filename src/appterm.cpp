@@ -89,6 +89,15 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
     s.integrate = cfg_.term_integration;
     s.shell_dir = cache_dir() + "/shell";
     s.env = project_env(s.dir, 0).vars;  // (as it has come: asked now if it has not been, for the next)
+    // A shell in a project with a venv: activated once its own files have
+    // been read (blit's shell integration, at its first prompt), as
+    // `source .venv/bin/activate` would (python.activate).
+    if (command.empty() && !console && cfg_.python_activate)
+        if (const std::optional<PyFound> py = py_known(s.dir); py && (py->from == ".venv" || py->from == "venv" || py->from == "uv")) {
+            const std::string venv = py->root + "/" + (py->from == "venv" ? "venv" : ".venv");
+            std::string host, there;
+            if (fs_kind(venv + "/bin") == 2 || is_remote(venv)) s.env.push_back("BLIT_VENV=" + (split_remote(venv, &host, &there) ? there : venv));
+        }
     // The tab's own size from the start, the pane it goes into placed: a
     // program that writes at once (a flash's progress bars, drawn in place
     // to the width it is told) is not drawn at one size and wrapped again
@@ -253,6 +262,7 @@ void App::term_sync() {
                     build_crashes(d.id, d.title, {});
                 }
                 if (n.found_new) build_crashes(d.id, d.title, std::move(n.found));
+                stream_plot_news(d);
                 continue;
             }
             if (!n.found.empty()) build_found(d.id, std::move(n.found));
@@ -332,9 +342,12 @@ Pane* App::dock_show(Pane* above) {
         k.below = below->id;
         return p;
     }
+    // (Its height: terminal.split_height, a share of the space, or a number of rows and its tabs' strip.)
+    const double want = cfg_.term_split_height, space = below->y1 - below->y0;
+    const float room = want < 1 ? static_cast<float>(want) : space > 0 ? static_cast<float>((want + 2) * font_->cell_h() / space) : 0.3f;
     Pane* const p = split_pane(below, kEdgeBottom);  // (with no tabs yet: the caller gives it one)
     if (!p) return nullptr;
-    split_room(p, 0.3f);
+    split_room(p, room);
     k.id = p->id;
     k.below = below->id;
     return p;
@@ -515,19 +528,96 @@ void App::py_send(std::string code) {
     terms().tabs.python_code(*v, code);
 }
 
-// The lines selected (or the cursor's line, and the cursor to the next) to
-// the Python console.
+// The top-level Python statement a line (from 0) is in, as lines [first,
+// last]: from the line that starts it (at the left edge, outside brackets,
+// strings and a line ended by a backslash; a decorator's line its def's
+// start; elif, else, except and finally their if's or try's) to the line
+// before the next one that does, blank lines and comments after it left
+// off. False: the line is in none (a blank line or a comment between them).
+static bool python_statement(const std::vector<std::string_view>& lines, size_t at, size_t* first, size_t* last) {
+    std::vector<bool> starts(lines.size(), false);
+    int depth = 0;
+    bool cont = false;  // (the line before ended with a backslash)
+    char quote = 0;     // (in a triple-quoted string: its quote)
+    bool deco = false;  // (the statement started is a decorator's)
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const std::string_view l = lines[i];
+        const size_t ind = l.find_first_not_of(" \t");
+        const bool blank = ind == std::string_view::npos || l[ind] == '#';
+        if (depth == 0 && !cont && !quote && !blank && ind == 0) {
+            auto word = [&](std::string_view w) { return l.starts_with(w) && (l.size() == w.size() || !(std::isalnum(static_cast<unsigned char>(l[w.size()])) || l[w.size()] == '_')); };
+            const bool joined = word("elif") || word("else") || word("except") || word("finally") || word("case");
+            if (!joined && !deco) starts[i] = true;
+            deco = l.starts_with('@') || (deco && joined);
+        }
+        // (Brackets and strings: what the line leaves open.)
+        cont = false;
+        for (size_t k = 0; k < l.size(); ++k) {
+            const char c = l[k];
+            if (quote) {
+                if (c == '\\') ++k;
+                else if (c == quote && l.substr(k, 3) == std::string(3, quote)) quote = 0, k += 2;
+                continue;
+            }
+            if (c == '#') break;
+            if ((c == '"' || c == '\'') && l.substr(k, 3) == std::string(3, c)) {
+                quote = c, k += 2;
+            } else if (c == '"' || c == '\'') {  // (a string on the line)
+                for (++k; k < l.size() && l[k] != c; ++k)
+                    if (l[k] == '\\') ++k;
+            } else if (c == '(' || c == '[' || c == '{') {
+                ++depth;
+            } else if ((c == ')' || c == ']' || c == '}') && depth > 0) {
+                --depth;
+            } else if (c == '\\' && k + 1 == l.size()) {
+                cont = true;
+            }
+        }
+    }
+    size_t s = at + 1;
+    while (s > 0 && !starts[s - 1]) --s;
+    if (s == 0) return false;
+    --s;
+    size_t e = s + 1;
+    while (e < lines.size() && !starts[e]) ++e;
+    while (e > s + 1) {  // (blank lines and comments after it: not its)
+        const std::string_view l = lines[e - 1];
+        const size_t ind = l.find_first_not_of(" \t");
+        if (ind != std::string_view::npos && l[ind] != '#') break;
+        --e;
+    }
+    if (at >= e) return false;  // (after it: between statements)
+    *first = s, *last = e - 1;
+    return true;
+}
+
+// The lines selected (or, in Python, the top-level statement the cursor's
+// line is in, else that line; and the cursor to the next) to the Python
+// console.
 void App::py_send_lines() {
     Editor& ed = pane_->doc->ed;
     if (pane_->doc->term || pane_->doc->read_only) return;
     u64 lo = ed.sel_min(), hi = ed.sel_max();
     const bool chosen = cfg_.modal ? vim_selection(&lo, &hi) : ed.has_selection();
     if (!chosen) {
-        const u64 line = ed.buf.line_of(ed.cursor());
-        lo = ed.buf.line_start(line), hi = ed.line_end(line);
-        if (line + 1 < ed.buf.line_count()) {
-            const u64 next = ed.buf.line_start(line + 1);
-            ed.move_to(next, false);
+        u64 line = ed.buf.line_of(ed.cursor()), end = line;
+        const Doc& d = *pane_->doc;
+        if (d.lang == "python" || d.ed.path.ends_with(".py")) {  // (the statement it is in, whole: a def, a loop, a call over lines)
+            const std::string text = ed.buf.text(0, ed.buf.size());
+            std::vector<std::string_view> lines;
+            for (size_t at = 0; at <= text.size();) {
+                size_t nl = text.find('\n', at);
+                if (nl == std::string::npos) nl = text.size();
+                lines.push_back(std::string_view(text).substr(at, nl - at));
+                at = nl + 1;
+            }
+            if (size_t a = 0, b = 0; python_statement(lines, static_cast<size_t>(line), &a, &b)) line = a, end = b;
+        }
+        lo = ed.buf.line_start(line), hi = ed.line_end(end);
+        u64 next = end + 1;
+        while (next < ed.buf.line_count() && ed.line_end(next) == ed.buf.line_start(next)) ++next;  // (to the next statement, past blank lines)
+        if (next < ed.buf.line_count()) {
+            ed.move_to(ed.buf.line_start(next), false);
             scroll_to_cursor();
         }
     }
@@ -731,6 +821,35 @@ bool App::term_wait_last(const std::string& text) {
 // ---------------------------------------------------------------- its lines as text
 
 bool App::term_lines(const Doc& d, TermLines* out) { return d.term && TermTabs::lines(*d.term, out); }
+
+// A run that failed: its output, where the first problem has scrolled off
+// the top, scrolled back to show the row its first problem is said on (the
+// earliest of those said; found by its file and line, else its words).
+void App::build_show_first_problem(u64 doc) {
+    Doc* d = find_doc(doc);
+    if (!d || !d->term) return;
+    TermLines tl;
+    TermTabs::lines(*d->term, &tl);
+    u64 best = ~0ull;
+    const std::vector<BuildProblem>& found = build_problems();
+    for (size_t i = 0; i < found.size() && i < 64; ++i) {
+        const BuildProblem& p = found[i];
+        std::vector<std::string> said;
+        if (!p.path.empty()) said.push_back(p.path.substr(p.path.find_last_of('/') + 1) + ":" + std::to_string(p.line) + (p.col ? ":" + std::to_string(p.col) : std::string()));
+        std::string m = p.message.substr(0, std::min<size_t>(p.message.find('\n'), 60));
+        while (!m.empty() && (m.back() == ' ' || m.back() == '\t')) m.pop_back();
+        if (m.size() >= 8) said.push_back(m);
+        for (const std::string& s : said)
+            if (const size_t at = tl.text.find(s); at != std::string::npos) {
+                const u64 row = static_cast<u64>(std::upper_bound(tl.rows.begin(), tl.rows.end(), at) - tl.rows.begin()) - 1;
+                best = std::min(best, row);
+                break;
+            }
+    }
+    if (best == ~0ull) return;
+    TermTabs::view_line(*d->term, tl.first + best, true);
+    dirty_ = true;
+}
 
 void App::term_view_line(const Doc& d, u64 line) {
     if (!d.term) return;

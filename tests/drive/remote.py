@@ -165,7 +165,13 @@ def test_a_file_there(t):
     there = There(t)
     r, w = there.r, there.work
     try:
-        got = run(there, "frame;statusdump", r + "/notes.txt")
+        # (The host held from answering, BLIT_FAKE_DOWN's "hang", until the
+        # frame has been seen: on a busy machine the connection was made and
+        # the file read before the script's first frame, GitHub's runner
+        # 2026-12-04.)
+        t.write("down", "hang\n")
+        got = run(there, "frame;statusdump", r + "/notes.txt", keep_down=True)
+        os.remove(t.path("down"))
         got = re.sub(r"^(connecting to box… ).*/(notes\.txt loading…).*", r"\1\2", got)
         check(t, 'opened: its tab at once, the text on its way', got, 'connecting to box… notes.txt loading…')
         check(t, 'and then here', run(there, "remotewait;frame;statusdump;dump", r + "/notes.txt"), 'box ~/work/notes.txt | Ln 1, Col 1 Tabs LF Plain text ;; >[notes.txt*]')
@@ -355,7 +361,7 @@ def test_hosts_ports_the_log_and_programs_there(t):
         got = run(there, "remotewait;frame;lua:print(blit.workdir());remotelog", port, env={"BLIT_FAKE_ARGS": args})
         said = [l for l in got.split(" ;; ") if "fake-ssh.sh" not in l]
         check(t, "a host:port: ssh -p, and the log", re.sub(r"Darwin \w+|Linux \w+", "SYSTEM", re.sub(r"answered in \d+ ms", "answered in N ms", " ;; ".join(said))),
-              "blit: ssh://box:2222~/work ;; box:2222 ;;   connecting to box:2222 ;;   up: blit-agent 9 (SYSTEM), level 9, lasting; hello answered in N ms")
+              "blit: ssh://box:2222~/work ;; box:2222 ;;   connecting to box:2222 ;;   up: blit-agent %s (SYSTEM), level %s, lasting; hello answered in N ms" % (agent_level(t), agent_level(t)))  # (the level protocol.hpp has)
         with open(args) as f:
             check(t, "(ssh given the port, and the host without it)", re.sub(r".* (-p \S+ -- \S+)$", r"\1", f.read().strip().splitlines()[-1]), "-p 2222 -- box")
         script = ("lua:local r = blit.system({'sh', '-c', 'pwd && echo $0 >&2 && exit 3'}, {host = 'box', cwd = '%s'}) print(r.code, r.stdout, r.stderr);"
@@ -792,10 +798,10 @@ def test_run_configurations_there(t):
     t.write(w + "/run/.blit/run.json", '{ "configurations": [ { "name": "hello", "program": "bin/hello", "args": ["5"] } ] }\n')
     try:
         got = run(there, "remotewait;frame;buildrun;buildwait;builddump", r + "/run")
-        check(t, 'a run configuration there: run there', "%s | %s" % (got, read(T + "/ran.txt").rstrip("\n")), 'Run: >hello | Make: make make all (last: 0) | ran 5 in run')
+        check(t, 'a run configuration there: run there', "%s | %s" % (got, read(T + "/ran.txt").rstrip("\n")), 'Run: >hello | Make: make make all compile_commands.json (last: 0) | ran 5 in run')
         t.write(w + "/run/.blit/run.json", '{ "configurations": [ { "name": "hello", "program": "bin/hello", "args": ["6"], "cwd": "bin", "build": "make" } ] }\n')
         got = run(there, "remotewait;frame;buildrun;buildwait;builddump", r + "/run")
-        check(t, 'and with its build first, in its own folder', "%s | %s | %s" % (got, read(T + "/ran.txt").rstrip("\n"), "".join(n + " " for n in sorted((n for n in os.listdir(w + "/run") if not n.startswith(".")), key=lambda s: s.encode()))), 'Run: >hello | Make: make make all (last: 0) | ran 6 in bin | Makefile bin built ')
+        check(t, 'and with its build first, in its own folder', "%s | %s | %s" % (got, read(T + "/ran.txt").rstrip("\n"), "".join(n + " " for n in sorted((n for n in os.listdir(w + "/run") if not n.startswith(".")), key=lambda s: s.encode()))), 'Run: >hello | Make: make make all compile_commands.json (last: 0) | ran 6 in bin | Makefile bin built ')
     finally:
         there.end()
 
@@ -1340,6 +1346,12 @@ exec docker run --rm -i --platform "$platform" "$image" /bin/sh -c "$cmd"
 """
 
 
+def agent_level(t):
+    """The agent's level as protocol.hpp has it (kAgentLevel): what blit's agents built from these sources say."""
+    with open(os.path.join(t.here, "..", "src", "agent", "protocol.hpp")) as f:
+        return re.search(r"kAgentLevel = (\d+);", f.read()).group(1)
+
+
 def test_the_agents_for_boards(t):
     # blit's agents for a Raspberry Pi's 32-bit system and a RISC-V board,
     # each run where it would be (in Docker, emulated): copied there,
@@ -1360,7 +1372,7 @@ def test_the_agents_for_boards(t):
         look = "lua:print(blit.system({'uname', '-m'}, {host = 'box'}).stdout)"
         out = t.once("remotewait;dump;%s;remotelog" % look, "ssh://box/etc/hostname", size="1200x700", timeout=600)
         up = [l.strip() for l in out if "up: blit-agent" in l]
-        t.check("%s: its agent started there" % name, [re.sub(r", level.*", "", l) for l in up], ["up: blit-agent 9 (Linux %s)" % machine])
+        t.check("%s: its agent started there" % name, [re.sub(r", level.*", "", l) for l in up], ["up: blit-agent %s (Linux %s)" % (agent_level(t), machine)])
         t.check("%s: a program run there" % name, [l for l in out if l == "blit: " + machine], ["blit: " + machine])
         ran += 1
     if not ran:

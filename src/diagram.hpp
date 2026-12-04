@@ -323,5 +323,8 @@ i64 diagram_today();
 bool gantt_layout(const std::vector<DiagramLine>& lines, const DiagramStyle& style, Drawing* out, std::string* err, DiagramGeometry* geo);
 bool timeline_layout(const std::vector<DiagramLine>& lines, const DiagramStyle& style, Drawing* out, std::string* err, DiagramGeometry* geo);
 bool mindmap_layout(const std::vector<DiagramLine>& lines, const DiagramStyle& style, Drawing* out, std::string* err, DiagramGeometry* geo);
+// WaveDrom's timing diagrams (wavedrom.cpp): a source that is WaveJSON (an object with a "signal" list), and its layout.
+bool wavedrom_source(std::string_view src);
+bool wavedrom_layout(std::string_view src, const DiagramStyle& style, Drawing* out, std::string* err, DiagramGeometry* geo);
 
 }  // namespace blit

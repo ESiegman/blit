@@ -1,0 +1,24 @@
+espefuse v5.1.0
+Connecting...
+
+=== Run "summary" command ===
+EFUSE_NAME (Block) Description  = [Meaningful Value] [Readable/Writeable] (Hex Value)
+----------------------------------------------------------------------------------------
+Config fuses:
+WR_DIS (BLOCK0)                                    Disable programming of individual eFuses           = 0 R/W (0x00000000)
+RD_DIS (BLOCK0)                                    Disable reading from BlOCK4-10                     = 0 R/W (0b0000000)
+DIS_ICACHE (BLOCK0)                                Set this bit to disable Icache                     = False R/W (0b0)
+
+Flash fuses:
+FLASH_TPUW (BLOCK0)                                Configures flash waiting time after power-up; in u = 0 R/W (0x0)
+                                                   nit of ms. If the value is less than 15; the waiti
+                                                   ng time is the configurable value
+FLASH_ECC_MODE (BLOCK0)                            Flash ECC mode in ROM                              = 16to18 byte R/W (0b0)
+
+Identity fuses:
+MAC (BLOCK1)                                       MAC address                                        
+   = 34:85:18:00:11:22 (OK) R/W 
+WAFER_VERSION_MINOR_LO (BLOCK1)                    WAFER_VERSION_MINOR least significant bits         = 2 R/W (0b010)
+
+Security fuses:
+SECURE_BOOT_EN (BLOCK0)                            Set this bit to enable secure boot                 = False R/- (0b0)

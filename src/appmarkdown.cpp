@@ -42,6 +42,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "dot.hpp"
 #include "fsio.hpp"
 #include "diagram.hpp"
 #include "markdown.hpp"
@@ -328,6 +329,7 @@ struct App::MdWorker {
         // A notebook's view: the text is the script of its cells, these
         // their outputs (notebook.hpp), its code in this language.
         std::shared_ptr<const std::vector<NotebookCell>> notebook;
+        std::shared_ptr<const std::map<std::string, std::string>> widgets;  // (its widgets in a line each)
         std::string lang;
         // Diagrams: the colours, the font (its file, and its size in pixels),
         // and the fonts for characters it lacks.
@@ -516,6 +518,7 @@ struct App::MdWorker {
             look.colour = j.colour && coloured ? colour : MdCodeFn{};
             look.picture = sized;
             look.keep = keep_picture;
+            look.widgets = j.widgets;
             look.glyphs = j.glyphs;
             // (the rows kept depend on the pictures known, and the room they have)
             look.key = std::to_string(j.pictures) + " " + std::to_string(j.tall) + " " + std::to_string(j.cw) + "x" + std::to_string(j.ch) + " " + std::to_string(j.density) + (j.colour ? " c" : "") + " g" + std::to_string(j.glyphs);
@@ -739,6 +742,12 @@ void App::md_layout(FrameDesc& fd) {
             j.view = pane->doc->id;
             j.rev = src->ed.revision(), j.pictures = pictures_gen(), j.width = width, j.tall = rows;
             j.text = src->ed.buf.text(0, src->ed.buf.size());
+            // Graphviz's DOT (.dot, .gv): drawn as the flowchart it says (dot.hpp), or why not.
+            if (src->ed.path.ends_with(".dot") || src->ed.path.ends_with(".gv")) {
+                std::string why;
+                const std::string chart = dot_to_mermaid(j.text, &why);
+                j.text = chart.empty() ? "*" + why + "*\n" : "```mermaid\n" + chart + "```\n";
+            }
             j.base = v.base;
             j.web = cfg_.markdown_web_pictures;
             j.density = density_, j.cw = cw, j.ch = ch;
@@ -751,7 +760,7 @@ void App::md_layout(FrameDesc& fd) {
             j.syntax.query_dirs = cfg_.query_dirs;
             j.syntax.parsers = grammar_parsers(grammar_list(cfg_.grammars));
             j.grammars = cfg_.grammars;
-            if (v.notebook && !nb_model(*src, &nb_gen, &j.notebook, &j.lang)) j.notebook = std::make_shared<const std::vector<NotebookCell>>();
+            if (v.notebook && !nb_model(*src, &nb_gen, &j.notebook, &j.lang, &j.widgets)) j.notebook = std::make_shared<const std::vector<NotebookCell>>();
             for (u32 i = 0; i < kMdInkCount; ++i) std::copy(v.palette[i], v.palette[i] + 3, j.palette.ink[i]);
             std::copy(theme_.bg, theme_.bg + 3, j.palette.bg);
             j.font_path = font.path(), j.font_index = font.index(), j.font_px = font.px();
@@ -1022,6 +1031,8 @@ bool App::md_mouse_down(const SDL_MouseButtonEvent& b) {
                 if (slug == want) to = k;
             }
             if (to != ~0u) v.top = to;
+        } else if (link.starts_with("trace:") || link.starts_with("cell:")) {
+            nb_trace_go(v.source, link);  // (a notebook's traceback: the place it names)
         } else if (Doc* src = find_doc(v.source); src && !src->ed.path.empty()) {
             std::string path = link.substr(0, link.find('#'));
             if (!path.starts_with('/')) path = std::string(parent_of(full_path(src->ed.path))) + "/" + path;
@@ -1174,7 +1185,12 @@ std::string App::md_diagram_dump() {
         for (u32 i = 0; i < kMdInkCount; ++i) std::copy(v.palette[i], v.palette[i] + 3, st.palette.ink[i]);
         std::copy(theme_.bg, theme_.bg + 3, st.palette.bg);
         st.today = md_worker_ ? md_worker_->today() : diagram_today();
-        const std::string text = src->ed.buf.text(0, src->ed.buf.size());
+        std::string text = src->ed.buf.text(0, src->ed.buf.size());
+        if (src->ed.path.ends_with(".dot") || src->ed.path.ends_with(".gv")) {  // (as the preview has it: the flowchart it says)
+            std::string why;
+            const std::string chart = dot_to_mermaid(text, &why);
+            text = chart.empty() ? std::string() : "```mermaid\n" + chart + "```\n";
+        }
         std::string out = "laid out " + std::to_string(md_worker_ ? md_worker_->laid.load() : 0) + "\n", block;
         // The pictures on show: their sizes and a hash of their pixels (the
         // same on every system, for the same font file).
@@ -1196,7 +1212,7 @@ std::string App::md_diagram_dump() {
             const std::string_view raw = std::string_view(text).substr(at, nl - at), line = diagram_trim(raw);
             at = nl + 1;
             if (!in) {
-                in = line.starts_with("```mermaid") || line.starts_with("~~~mermaid");
+                in = line.starts_with("```mermaid") || line.starts_with("~~~mermaid") || line.starts_with("```wavedrom") || line.starts_with("~~~wavedrom");
                 block.clear();
                 continue;
             }

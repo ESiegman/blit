@@ -1,6 +1,7 @@
 #include "buildscan.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 
 namespace blit {
 
@@ -134,6 +135,8 @@ void BuildScan::feed(std::string_view bytes) {
         switch (esc_) {
             case kEsc:
                 esc_ = c == '[' ? kCsi : (c == ']' || c == 'P' || c == '_' || c == '^' || c == 'X') ? kString : (c >= 0x20 && c <= 0x2F) ? kEscMore : kText;
+                osc_on_ = c == ']';
+                osc_.clear();
                 break;
             case kEscMore:  // ESC ( B and the like
                 if (c >= 0x30) esc_ = kText;
@@ -144,8 +147,13 @@ void BuildScan::feed(std::string_view bytes) {
             case kString:  // OSC (a title, a link) and the like: to BEL or ESC backslash
                 if (c == 0x07) esc_ = kText;
                 else if (c == 0x1B) esc_ = kStringEsc;
+                else if (osc_on_ && osc_.size() < 8192) osc_ += static_cast<char>(c);
+                if (esc_ == kText && osc_on_) osc(osc_), osc_on_ = false;
                 break;
-            case kStringEsc: esc_ = c == '\\' ? kText : kString; break;
+            case kStringEsc:
+                esc_ = c == '\\' ? kText : kString;
+                if (esc_ == kText && osc_on_) osc(osc_), osc_on_ = false;
+                break;
             default: esc_ = kText; break;
         }
     }
@@ -155,6 +163,39 @@ void BuildScan::feed(std::string_view bytes) {
         line_new_ = false;
         if (!wants_screen()) progress_line(line_, true);  // (one drawn in place: its rows, screen)
     }
+}
+
+// blit's pytest plugin's word of a test as it ends (apptest.cpp), in an OSC
+// sequence the terminal passes over: "1337;blit-test;" then its outcome,
+// node id, the file and line it failed at, its seconds and its message,
+// tab separated. A failure is a problem at its line too.
+void BuildScan::osc(std::string_view text) {
+    constexpr std::string_view kMine = "1337;blit-test;";
+    if (!text.starts_with(kMine)) return;
+    text.remove_prefix(kMine.size());
+    std::string_view part[6];
+    for (int i = 0; i < 6; ++i) {
+        const size_t tab = i < 5 ? text.find('\t') : std::string_view::npos;
+        part[i] = text.substr(0, tab);
+        text = tab == std::string_view::npos ? std::string_view() : text.substr(tab + 1);
+    }
+    TestResult r;
+    r.framework = "pytest";
+    r.result = part[0] == "passed" ? 1 : part[0] == "failed" ? 2 : part[0] == "skipped" ? 3 : 0;
+    if (!r.result || part[1].empty()) return;
+    r.name = std::string(part[1]);
+    r.line = static_cast<u32>(std::strtoul(std::string(part[3]).c_str(), nullptr, 10));
+    r.seconds = std::strtod(std::string(part[4]).c_str(), nullptr);
+    r.message = std::string(part[5].substr(0, kMaxMessage));
+    if (!part[2].empty()) r.path = resolve(part[2]);
+    if (r.result == 2 && !part[2].empty() && r.line) {
+        const std::string_view name = part[1].substr(part[1].rfind("::") == std::string_view::npos ? 0 : part[1].rfind("::") + 2);
+        telling_ = true;
+        add(part[2], r.line, 0, 1, std::string(name) + " failed" + (r.message.empty() ? "" : ": " + r.message));
+        telling_ = false;
+        tested_.insert(r.path + ":" + std::to_string(r.line));
+    }
+    results_.push_back(std::move(r));
 }
 
 // A carriage return, and text after it: the line is written over. What it
@@ -181,6 +222,7 @@ void BuildScan::finish() {
     matcher_end();
     tool_end();
     test_end();
+    tested_.clear();
     progress_end();
     matlab_end();
     mat_warned_ = false;
@@ -654,6 +696,7 @@ BuildProblem* BuildScan::add(std::string_view path, u32 line, u32 col, u8 severi
     if (count_ >= kMaxProblems) return nullptr;
     BuildProblem p;
     p.path = resolve(path);
+    if (!telling_ && severity == 1 && !tested_.empty() && tested_.contains(p.path + ":" + std::to_string(line))) return nullptr;  // (a test's failure, said already)
     p.line = line;
     p.col = col;
     p.severity = severity;

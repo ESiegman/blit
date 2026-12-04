@@ -84,6 +84,28 @@ int fs_kind(const std::string& path) {
     return S_ISDIR(st.st_mode) ? 2 : 1;
 }
 
+std::vector<std::string> files_under(const std::string& dir, std::initializer_list<std::string_view> ends, int depth, size_t most) {
+    std::vector<std::string> out;
+    auto walk = [&](auto& self, const std::string& at, int left) -> void {
+        for (const FsEntry& e : fs_list(at)) {
+            if (out.size() >= most) return;
+            if (e.name.starts_with('.') || e.name == "node_modules") continue;
+            const std::string p = at + "/" + e.name;
+            if (e.dir) {
+                if (left > 0) self(self, p, left - 1);
+                continue;
+            }
+            for (const std::string_view end : ends)
+                if (e.name.ends_with(end)) {
+                    out.push_back(p);
+                    break;
+                }
+        }
+    };
+    walk(walk, dir, depth);
+    return out;
+}
+
 bool fs_read(const std::string& path, std::string* text, u64 most) {
     text->clear();
     if (is_remote(path)) {
@@ -143,6 +165,28 @@ bool fs_read_range(const std::string& path, u64 offset, u64 length, u64 most, st
     bytes->resize(got);
     if (progress) progress(got, n);
     return true;
+}
+
+int fs_remote_wave(const std::string& path, u64 most, u64 fetch_most, std::string* bytes, std::string* why, std::stop_token stop) {
+    bytes->clear();
+    std::string there;
+    std::shared_ptr<Remote> r;
+    for (int waited = 0; !r && waited < 30000 && !stop.stop_requested(); waited += 200) r = remote_for(path, &there, 200);
+    if (!r) return *why = remote_error(path), 2;
+    std::string lanes;
+    u64 size = 0;
+    const int read = r->wave_read(there, most, &lanes, &size, why);
+    if (read != 0) return read;
+    if (size > fetch_most) {
+        r->wave_done(lanes);
+        return 3;
+    }
+    const int got = r->fetch(lanes, 0, ~0ull, fetch_most, bytes, stop, {}, nullptr);
+    r->wave_done(lanes);
+    if (got == 0) return 0;
+    if (got == 3) return 3;
+    *why = got == kFetchStopped ? "stopped" : remote_error(path);
+    return 2;
 }
 
 i64 fs_remote_stamp(const std::string& path) {
@@ -280,6 +324,28 @@ bool fs_run(const std::string& dir, const std::string& command, std::string* out
         ::usleep(2000);
     }
     return WIFEXITED(st) && WEXITSTATUS(st) == 0;
+}
+
+bool user_processes(const std::string& dir, std::vector<std::pair<std::string, i64>>* procs) {
+    std::string out;
+    if (!fs_run(dir, "ps -x -o pid= -o comm=", &out, 5000)) return false;
+    const i64 self = static_cast<i64>(::getpid());
+    for (size_t at = 0; at < out.size();) {
+        size_t end = out.find('\n', at);
+        if (end == std::string::npos) end = out.size();
+        const std::string line = out.substr(at, end - at);
+        at = end + 1;
+        const size_t a = line.find_first_not_of(' ');
+        if (a == std::string::npos) continue;
+        const size_t sp = line.find(' ', a);
+        if (sp == std::string::npos) continue;
+        const i64 pid = std::atoll(line.c_str() + a);
+        const std::string name = line.substr(line.find_first_not_of(' ', sp));
+        if (pid <= 0 || pid == self) continue;
+        procs->emplace_back(name.substr(name.find_last_of('/') + 1) + "  " + std::to_string(pid) + "  " + name, pid);
+    }
+    std::ranges::sort(*procs);
+    return true;
 }
 
 }  // namespace blit

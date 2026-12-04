@@ -18,12 +18,19 @@
 // another machine blit did not start, with the helper on its path), a
 // figure goes to the terminal as a kitty picture instead. The tab keeps
 // every figure: [ and ] step through them, x drops one, y copies its file's
-// path.
+// path. A matplotlib figure is live while its process goes on: blit_mpl
+// writes its axes beside it, and the mouse pans and zooms them here, asking
+// the process (NAME.in) for the limits worked out, which it draws again in
+// place.
 #include <SDL3/SDL.h>
+#include <signal.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
+#include <cmath>
 #include <condition_variable>
+#include <cstdio>
 #include <cstdlib>
 #include <deque>
 #include <map>
@@ -51,6 +58,15 @@ constexpr const char* kBlitMpl = R"PY(# blit_mpl: what a Python process blit sta
 # the folder BLIT_PLOTS names, at the size its file "size" says, a figure
 # drawn again as that size changes while the process lives; where that
 # folder is not there, to the terminal as a kitty picture. (Written by blit.)
+#
+# A matplotlib figure stays live while the process does: its axes are
+# written beside its picture (NAME.axes: each one's box in the picture's
+# pixels, its limits and scales), and blit asks for other limits by lines
+# appended to NAME.in ("lim I X0 X1 Y0 Y1", "home", "close"), which the
+# thread here applies, drawing the figure again in place. A script that
+# showed figures waits for them at its end, as a window's would, until
+# blit lets them go (q in the Plots tab) or Ctrl+C.
+import atexit
 import base64
 import io
 import itertools
@@ -64,6 +80,8 @@ _count = itertools.count()
 _kept = {}  # (what is drawn again at a new size: name -> [draw, title, the size it was drawn at])
 _kept_lock = threading.Lock()
 _watching = False
+_live = {}  # (live figures: name -> [figure, its first limits, how far NAME.in has been read, draw, title])
+_wait_at_end = True  # (plt.show(block=False): not)
 
 
 def _size():
@@ -76,18 +94,25 @@ def _size():
         return None
 
 
-def send_png(data, title, name=None):
+def _write(folder, file, data):
+    tmp = os.path.join(folder, file + ".part")
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, os.path.join(folder, file))
+
+
+def send_png(data, title, name=None, axes=None):
     """A picture (PNG) to blit: the Plots tab (its name there; given, in
-    place of the one it has), else the terminal (None)."""
+    place of the one it has), else the terminal (None). `axes`: a
+    figure's, for it to be live (NAME.axes, written first)."""
     folder = os.environ.get("BLIT_PLOTS", "")
     if folder and os.path.isdir(folder):
         name = name or "%d-%d-%d" % (int(time.time() * 1000), os.getpid(), next(_count))
         with open(os.path.join(folder, name + ".title"), "w", encoding="utf-8") as f:
             f.write(title)
-        tmp = os.path.join(folder, name + ".part")
-        with open(tmp, "wb") as f:
-            f.write(data)
-        os.replace(tmp, os.path.join(folder, name + ".png"))
+        if axes:
+            _write(folder, name + ".axes", axes.encode())
+        _write(folder, name + ".png", data)
         return name
     out = sys.stdout
     if not out.isatty():
@@ -108,7 +133,7 @@ def send_drawn(title, draw):
     size each time that changes while this process lives (8 at most, the
     newest; one dropped in blit is let go of)."""
     size = _size()
-    name = send_png(draw(*size) if size else draw(0, 0, 1.0), title)
+    name = send_png(draw(*size) if size else draw(0, 0, 1.0), title, None, getattr(draw, "axes", None))
     if name and size:
         with _kept_lock:
             _kept[name] = [draw, title, size]
@@ -128,8 +153,13 @@ def _watch():
 def _redraw():
     folder = os.environ.get("BLIT_PLOTS", "")
     seen = None
+    turn = 0
     while os.path.isdir(folder):
-        time.sleep(0.2)
+        time.sleep(0.04)
+        _serve(folder)
+        turn += 1
+        if turn % 5:
+            continue
         size = _size()
         if size != seen:  # (still changing, as a window is dragged: drawn once it holds)
             seen = size
@@ -149,8 +179,115 @@ def _redraw():
                 with _kept_lock:
                     _kept.pop(name, None)
                 continue
-            send_png(data, k[1], name)
+            send_png(data, k[1], name, getattr(k[0], "axes", None))
             k[2] = size
+    _live.clear()  # (blit has ended)
+
+
+def _axes_of(fig, dpi):
+    """Each of the figure's axes, a line: its index, its box in the
+    picture's pixels from the top left (drawn at `dpi`), its limits, and
+    its scales."""
+    by = dpi / fig.dpi
+    height = fig.bbox.height * by
+    lines = []
+    for i, ax in enumerate(fig.get_axes()):
+        if getattr(ax, "name", "rectilinear") != "rectilinear":
+            continue  # (a polar plot, a 3-D one: not panned here)
+        x0, y0, x1, y1 = (v * by for v in ax.bbox.extents)
+        xl, yl = ax.get_xlim(), ax.get_ylim()
+        lines.append("%d %.2f %.2f %.2f %.2f %r %r %r %r %s %s" % (i, x0, height - y1, x1, height - y0, float(xl[0]), float(xl[1]),
+                                                                   float(yl[0]), float(yl[1]), ax.get_xscale(), ax.get_yscale()))
+    return "\n".join(lines) + "\n" if lines else None
+
+
+def _apply(entry, line):
+    """One of blit's asks of a live figure: True if it is to be drawn again."""
+    fig, first = entry[0], entry[1]
+    words = line.split()
+    if not words:
+        return False
+    axes = fig.get_axes()
+    if words[0] == "home":
+        for ax, (xl, yl) in zip(axes, first):
+            ax.set_xlim(xl)
+            ax.set_ylim(yl)
+        return True
+    if words[0] == "lim" and len(words) == 6:
+        i = int(words[1])
+        if 0 <= i < len(axes):
+            a, b, c, d = (float(w) for w in words[2:])
+            axes[i].set_xlim(a, b)
+            axes[i].set_ylim(c, d)
+            return True
+    return False
+
+
+def _serve(folder):
+    """(The thread's) blit's asks of the live figures, as they come: each
+    drawn again in place at the size it was last drawn."""
+    for name in list(_live):
+        entry = _live[name]
+        try:
+            with open(os.path.join(folder, name + ".in"), "rb") as f:
+                f.seek(entry[2])
+                got = f.read()
+        except OSError:
+            continue
+        got = got[:got.rfind(b"\n") + 1]
+        if not got:
+            continue
+        entry[2] += len(got)
+        again = False
+        for line in got.decode("utf-8", "replace").splitlines():
+            if line.strip() == "close":
+                _live.pop(name, None)
+                again = False
+                break
+            again = _apply(entry, line) or again
+        if again:
+            draw, size = entry[3], _size()
+            with _kept_lock:
+                k = _kept.get(name)
+                if k and size:
+                    k[2] = size
+            try:
+                data = draw(*size) if size else draw(0, 0, 1.0)
+            except Exception:
+                continue
+            send_png(data, entry[4], name, getattr(draw, "axes", None))
+
+
+def _wait():
+    """(At the end of a script) its live figures waited for, as a window's
+    would be: until blit lets them go, or Ctrl+C."""
+    if not _live or not _wait_at_end or sys.flags.interactive or hasattr(sys, "ps1") or "pytest" in sys.modules:
+        return
+    try:
+        import matplotlib
+        if matplotlib.is_interactive():
+            return
+    except ImportError:
+        return
+    folder = os.environ.get("BLIT_PLOTS", "")
+    sys.stderr.write("blit: the figure is live in the Plots tab (q there lets it go, as Ctrl+C here does)\n")
+    sys.stderr.flush()
+    try:
+        while _live and os.path.isdir(folder):
+            time.sleep(0.05)
+    except KeyboardInterrupt:
+        pass
+
+
+def _keep(fig, name, draw, title):
+    """The figure live from now: blit's asks of it answered."""
+    if os.environ.get("BLIT_PLOTS_LIVE", "1") == "0" or not getattr(draw, "axes", None):
+        return
+    first = not _live
+    _live[name] = [fig, [(ax.get_xlim(), ax.get_ylim()) for ax in fig.get_axes()], 0, draw, title]
+    _watch()
+    if first:
+        atexit.register(_wait)
 
 
 def _draw_figure(fig):
@@ -171,7 +308,12 @@ def _draw_figure(fig):
             dpi = fig.dpi
         buf = io.BytesIO()
         fig.savefig(buf, format="png", dpi=dpi)
+        try:
+            draw.axes = _axes_of(fig, dpi)
+        except Exception:
+            draw.axes = None
         return buf.getvalue()
+    draw.axes = None
     return draw
 
 
@@ -182,7 +324,10 @@ def show_figure(fig):
         named = fig._suptitle.get_text() if getattr(fig, "_suptitle", None) is not None else ""
         named = named or next((a.get_title() for a in fig.get_axes() if a.get_title()), "")
         title = named or title
-    send_drawn(title or "Figure", _draw_figure(fig))
+    draw = _draw_figure(fig)
+    name = send_drawn(title or "Figure", draw)
+    if name:
+        _keep(fig, name, draw, title or "Figure")
 
 
 try:
@@ -200,6 +345,9 @@ try:
 
         @staticmethod
         def show(*args, **kwargs):
+            global _wait_at_end
+            if kwargs.get("block") is False:
+                _wait_at_end = False
             from matplotlib._pylab_helpers import Gcf
             for m in Gcf.get_all_fig_managers():
                 show_figure(m.canvas.figure)
@@ -431,10 +579,31 @@ struct FarSetup {
 struct App::Plots {
     std::string dir;                // BLIT_PLOTS
     DirWatch watch;
+    // A live figure's axes (NAME.axes): its box in the picture's pixels (from
+    // the top left), its limits, and whether each way is logarithmic.
+    struct Axes {
+        int index = 0;
+        double box[4] = {};  // left, top, right, bottom
+        double lim[4] = {};  // x0, x1, y0, y1
+        bool log_x = false, log_y = false, pans = true;
+    };
     struct Fig {
         std::string path, title;
         i64 stamp = 0;              // (its file's time: drawn again at a new size when it changes)
+        std::string name;           // its picture's name without .png
+        int version = 0;            // how many times it has been drawn again
+        long pid = 0;               // the process that showed it
+        std::vector<Axes> axes;     // (none: not a live figure, a picture)
+        bool live = false;          // its process asked about it still (not let go)
     };
+    // A drag panning an axes: which, its limits when it started, and where.
+    struct Drag {
+        bool on = false;
+        size_t axes = 0;
+        double lim[4] = {};
+        double ix = 0, iy = 0;
+    } drag;
+    std::string where;              // the data at the mouse, on the picture's bottom row
     std::vector<Fig> figs;          // every one shown, the oldest first
     size_t at = 0;                  // the one the tab shows
     u64 tab = 0;                    // the Plots tab's doc
@@ -555,6 +724,50 @@ void App::plots_start() {
     plots_ = std::move(p);
 }
 
+namespace {
+
+// A live figure's axes, as blit_mpl wrote them (NAME.axes): a line each,
+// "I LEFT TOP RIGHT BOTTOM X0 X1 Y0 Y1 XSCALE YSCALE".
+template <class Axes>
+std::vector<Axes> read_axes(const std::string& file) {
+    std::vector<Axes> out;
+    std::string text;
+    if (!fs_read(file, &text)) return out;
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string::npos) nl = text.size();
+        const std::string line = text.substr(at, nl - at);
+        at = nl + 1;
+        Axes a;
+        char xs[16] = {}, ys[16] = {};
+        if (std::sscanf(line.c_str(), "%d %lf %lf %lf %lf %lf %lf %lf %lf %15s %15s", &a.index, &a.box[0], &a.box[1], &a.box[2], &a.box[3], &a.lim[0], &a.lim[1], &a.lim[2],
+                        &a.lim[3], xs, ys) != 11)
+            continue;
+        const std::string x = xs, y = ys;
+        a.log_x = x == "log", a.log_y = y == "log";
+        a.pans = (x == "linear" || a.log_x) && (y == "linear" || a.log_y);
+        out.push_back(a);
+    }
+    return out;
+}
+
+bool alive(long pid) { return pid > 0 && (::kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM); }
+
+// Data to the scale it is drawn in (a logarithmic axis's: its log), and back.
+double scaled(double v, bool log) { return log ? std::log10(std::max(v, 1e-300)) : v; }
+double unscaled(double v, bool log) { return log ? std::pow(10.0, v) : v; }
+
+}  // namespace
+
+// What blit asks of a live figure's process (a line appended to NAME.in:
+// "lim I X0 X1 Y0 Y1", "home", "close").
+static void plots_ask(const std::string& dir, const std::string& name, const std::string& line) {
+    if (FILE* f = std::fopen((dir + "/" + name + ".in").c_str(), "a")) {
+        std::fputs((line + "\n").c_str(), f);
+        std::fclose(f);
+    }
+}
+
 // (Wake::kPlots) new pictures in the folder: each into the Plots tab, the
 // newest shown.
 void App::plots_take() {
@@ -587,6 +800,10 @@ void App::plots_take() {
     for (Plots::Fig& f : p.figs)
         if (const i64 st = PictureStore::file_stamp(f.path); st != f.stamp) {
             redrawn |= f.stamp != 0 && st != 0;
+            if (f.stamp != 0 && st != 0 && !f.name.empty()) {  // (drawn again: at a new size, or a live one's new limits)
+                ++f.version;
+                if (!f.axes.empty()) f.axes = read_axes<Plots::Axes>(p.dir + "/" + f.name + ".axes");
+            }
             f.stamp = st;
         }
     if (redrawn) picture_recheck(), dirty_ = true;
@@ -603,6 +820,16 @@ void App::plots_take() {
         f.path = p.dir + "/" + name;
         f.stamp = PictureStore::file_stamp(f.path);
         fs_read(p.dir + "/" + name.substr(0, name.size() - 4) + ".title", &f.title);
+        f.name = name.substr(0, name.size() - 4);
+        bool far;  // (one fetched from another machine: a picture)
+        {
+            std::lock_guard lock(p.mu);
+            far = p.from.contains(name);
+        }
+        const size_t a = f.name.find('-'), b = a == std::string::npos ? a : f.name.find('-', a + 1);
+        if (b != std::string::npos && !far) f.pid = std::atol(f.name.c_str() + a + 1);
+        if (f.pid) f.axes = read_axes<Plots::Axes>(p.dir + "/" + f.name + ".axes");
+        f.live = !f.axes.empty() && alive(f.pid);
         p.figs.push_back(std::move(f));
     }
     p.at = p.figs.size() - 1;
@@ -636,14 +863,15 @@ void App::plots_show(bool make) {
         pane_ = keys;
     }
     const Plots::Fig& f = p.figs[p.at];
-    d->image = picture_view(f.path);
-    if (d->image) ImageTabs::name(*d->image, f.title.empty() ? "Figure" : f.title);
+    if (!d->image || ImageTabs::path(*d->image) != f.path) d->image = picture_view(f.path);  // (the same figure: its view, zoom and all, kept)
+    if (d->image) ImageTabs::name(*d->image, (f.title.empty() ? std::string("Figure") : f.title) + (f.live && !p.where.empty() ? "  \xC2\xB7 " + p.where : std::string()));
     d->title = "Plots " + std::to_string(p.at + 1) + "/" + std::to_string(p.figs.size()) + (f.title.empty() ? "" : ": " + f.title);
     dirty_ = true;
 }
 
 // The Plots tab's keys: [ and ] the figure before and after, x the one shown
-// dropped, y its file's path copied.
+// dropped, y its file's path copied; a live figure's: q lets it go (its
+// script, waiting for it, ends), h goes back to its first limits.
 bool App::plots_key(const SDL_KeyboardEvent& k) {
     if (!plots_ || !pane_->doc || pane_->doc->id != plots_->tab || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
     Plots& p = *plots_;
@@ -651,7 +879,20 @@ bool App::plots_key(const SDL_KeyboardEvent& k) {
     switch (k.key) {
         case SDLK_LEFTBRACKET: p.at = p.at ? p.at - 1 : 0; break;
         case SDLK_RIGHTBRACKET: p.at = std::min(p.at + 1, p.figs.size() - 1); break;
+        case SDLK_Q:
+        case SDLK_H: {
+            Plots::Fig& f = p.figs[p.at];
+            if (!f.live) return false;
+            plots_ask(p.dir, f.name, k.key == SDLK_Q ? "close" : "home");
+            if (k.key == SDLK_Q) {
+                f.live = false;
+                p.where.clear();
+                notify("The figure is let go");
+            }
+            break;
+        }
         case SDLK_X: {
+            if (p.figs[p.at].live) plots_ask(p.dir, p.figs[p.at].name, "close");
             std::remove(p.figs[p.at].path.c_str());
             {  // (one fetched from another machine: its file there put aside, so that its process draws it no more)
                 const std::string name = p.figs[p.at].path.substr(p.figs[p.at].path.rfind('/') + 1);
@@ -740,7 +981,146 @@ void App::plots_size() {
 bool App::plots_dump(std::string* out) {
     if (!plots_) return *out = "no plots", false;
     *out = std::to_string(plots_->figs.size()) + " plots";
-    for (size_t i = 0; i < plots_->figs.size(); ++i) *out += std::string(i == plots_->at ? " >" : " ") + plots_->figs[i].title;
+    for (size_t i = 0; i < plots_->figs.size(); ++i) {
+        const Plots::Fig& f = plots_->figs[i];
+        *out += std::string(i == plots_->at ? " >" : " ") + f.title + (f.version && !f.axes.empty() ? "@" + std::to_string(f.version) : std::string()) + (f.live ? "*" : "");
+    }
+    return true;
+}
+
+// The figure shown's axes, as the tests see them: each one's box in the
+// window's points, and its limits; then what the mouse is over.
+std::string App::plots_axes_dump() {
+    if (!plots_ || plots_->figs.empty()) return "no figure";
+    Plots& p = *plots_;
+    Doc* d = p.tab ? find_doc(p.tab) : nullptr;
+    if (!d || !d->image) return "no tab";
+    std::string out;
+    for (const Plots::Axes& a : p.figs[p.at].axes) {
+        float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        ImageTabs::window_at(*d->image, a.box[0], a.box[1], &x0, &y0);
+        ImageTabs::window_at(*d->image, a.box[2], a.box[3], &x1, &y1);
+        char b[200];
+        std::snprintf(b, sizeof b, "%saxes %d at %d,%d,%d,%d x %.4g..%.4g y %.4g..%.4g", out.empty() ? "" : " ; ", a.index, static_cast<int>(x0 / density_), static_cast<int>(y0 / density_),
+                      static_cast<int>(x1 / density_), static_cast<int>(y1 / density_), a.lim[0], a.lim[1], a.lim[2], a.lim[3]);
+        out += b;
+    }
+    return (out.empty() ? std::string("no axes") : out) + (p.where.empty() ? "" : " ; at " + p.where);
+}
+
+// ---------------------------------------------------------------- the mouse
+
+namespace {
+
+// The axes of a figure at a point of its picture (none: -1).
+template <class Axes>
+int axes_at(const std::vector<Axes>& axes, double ix, double iy) {
+    for (size_t i = axes.size(); i-- > 0;)  // (the last drawn on top)
+        if (axes[i].pans && ix >= axes[i].box[0] && ix <= axes[i].box[2] && iy >= axes[i].box[1] && iy <= axes[i].box[3]) return static_cast<int>(i);
+    return -1;
+}
+
+// The data at a point of the picture in an axes.
+template <class Axes>
+void data_at(const Axes& a, double ix, double iy, double* x, double* y) {
+    const double fx = (ix - a.box[0]) / std::max(1e-9, a.box[2] - a.box[0]), fy = (a.box[3] - iy) / std::max(1e-9, a.box[3] - a.box[1]);
+    *x = unscaled(scaled(a.lim[0], a.log_x) + fx * (scaled(a.lim[1], a.log_x) - scaled(a.lim[0], a.log_x)), a.log_x);
+    *y = unscaled(scaled(a.lim[2], a.log_y) + fy * (scaled(a.lim[3], a.log_y) - scaled(a.lim[2], a.log_y)), a.log_y);
+}
+
+std::string lim_line(int index, const double* lim) {
+    char b[160];
+    std::snprintf(b, sizeof b, "lim %d %.17g %.17g %.17g %.17g", index, lim[0], lim[1], lim[2], lim[3]);
+    return b;
+}
+
+}  // namespace
+
+bool App::plots_mouse_down(Pane& pane, const SDL_MouseButtonEvent& b, float px, float py) {
+    if (!plots_ || !pane.doc || pane.doc->id != plots_->tab || !pane.doc->image || b.button != SDL_BUTTON_LEFT) return false;
+    Plots& p = *plots_;
+    if (p.figs.empty()) return false;
+    Plots::Fig& f = p.figs[p.at];
+    double ix = 0, iy = 0;
+    if (!f.live || !ImageTabs::picture_at(*pane.doc->image, px, py, &ix, &iy)) return false;
+    const int i = axes_at(f.axes, ix, iy);
+    if (i < 0) return false;
+    if (!alive(f.pid)) {  // (its process has ended: a picture from now)
+        f.live = false;
+        return false;
+    }
+    if (b.clicks == 2) {
+        plots_ask(p.dir, f.name, "home");
+        p.drag.on = false;
+        return true;
+    }
+    p.drag.on = true;
+    p.drag.axes = static_cast<size_t>(i);
+    std::copy(std::begin(f.axes[static_cast<size_t>(i)].lim), std::end(f.axes[static_cast<size_t>(i)].lim), p.drag.lim);
+    p.drag.ix = ix, p.drag.iy = iy;
+    return true;
+}
+
+bool App::plots_mouse_motion(float px, float py, bool held) {
+    if (!plots_ || plots_->figs.empty()) return false;
+    Plots& p = *plots_;
+    Doc* d = p.tab ? find_doc(p.tab) : nullptr;
+    if (!d || !d->image) return false;
+    Plots::Fig& f = p.figs[p.at];
+    double ix = 0, iy = 0;
+    if (!f.live || !ImageTabs::picture_at(*d->image, px, py, &ix, &iy)) return false;
+    if (p.drag.on && held && p.drag.axes < f.axes.size()) {
+        Plots::Axes& a = f.axes[p.drag.axes];
+        const double* l = p.drag.lim;
+        const double wx = scaled(l[1], a.log_x) - scaled(l[0], a.log_x), wy = scaled(l[3], a.log_y) - scaled(l[2], a.log_y);
+        const double dx = (ix - p.drag.ix) / std::max(1e-9, a.box[2] - a.box[0]) * wx, dy = (iy - p.drag.iy) / std::max(1e-9, a.box[3] - a.box[1]) * wy;
+        double lim[4] = {unscaled(scaled(l[0], a.log_x) - dx, a.log_x), unscaled(scaled(l[1], a.log_x) - dx, a.log_x), unscaled(scaled(l[2], a.log_y) + dy, a.log_y),
+                         unscaled(scaled(l[3], a.log_y) + dy, a.log_y)};
+        std::copy(std::begin(lim), std::end(lim), a.lim);
+        plots_ask(p.dir, f.name, lim_line(a.index, lim));
+        return true;
+    }
+    // (Not held: the data under the mouse, on the picture's bottom row.)
+    const int i = axes_at(f.axes, ix, iy);
+    std::string where;
+    if (i >= 0) {
+        double x = 0, y = 0;
+        data_at(f.axes[static_cast<size_t>(i)], ix, iy, &x, &y);
+        char b[96];
+        std::snprintf(b, sizeof b, "x=%.5g y=%.5g", x, y);
+        where = b;
+    }
+    if (where == p.where) return false;
+    p.where = where;
+    plots_show(false);
+    return false;
+}
+
+bool App::plots_mouse_up() {
+    if (!plots_ || !plots_->drag.on) return false;
+    plots_->drag.on = false;
+    return true;
+}
+
+// The wheel over a live figure's axes zooms it about the mouse.
+bool App::plots_wheel(Pane& pane, float y, float mx, float my) {
+    if (!plots_ || !pane.doc || pane.doc->id != plots_->tab || !pane.doc->image || y == 0) return false;
+    Plots& p = *plots_;
+    if (p.figs.empty()) return false;
+    Plots::Fig& f = p.figs[p.at];
+    double ix = 0, iy = 0;
+    if (!f.live || !ImageTabs::picture_at(*pane.doc->image, mx, my, &ix, &iy)) return false;
+    const int i = axes_at(f.axes, ix, iy);
+    if (i < 0) return false;
+    Plots::Axes& a = f.axes[static_cast<size_t>(i)];
+    double cx = 0, cy = 0;
+    data_at(a, ix, iy, &cx, &cy);
+    const double by = std::pow(1.1, -static_cast<double>(y));  // (up: closer)
+    const double sx = scaled(cx, a.log_x), sy = scaled(cy, a.log_y);
+    double lim[4] = {unscaled(sx - (sx - scaled(a.lim[0], a.log_x)) * by, a.log_x), unscaled(sx + (scaled(a.lim[1], a.log_x) - sx) * by, a.log_x),
+                     unscaled(sy - (sy - scaled(a.lim[2], a.log_y)) * by, a.log_y), unscaled(sy + (scaled(a.lim[3], a.log_y) - sy) * by, a.log_y)};
+    std::copy(std::begin(lim), std::end(lim), a.lim);  // (the next turn of the wheel from here, before the drawing comes)
+    plots_ask(p.dir, f.name, lim_line(a.index, lim));
     return true;
 }
 

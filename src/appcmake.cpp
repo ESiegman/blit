@@ -17,7 +17,9 @@
 #include "build.hpp"
 #include "cmakeproj.hpp"
 #include "fsio.hpp"
+#include "isa.hpp"
 #include "json.hpp"
+#include "libraries.hpp"
 #include "remote.hpp"
 
 namespace blit {
@@ -95,19 +97,73 @@ std::string cmake_compile_db_dir(const std::string& root, std::vector<std::strin
     return dir;
 }
 
+namespace {
+
+const char kHipStub[] = {
+#embed "hipstub/hip/hip_runtime.h"
+    , 0};
+
+// The folder of Blit's stand-in for <hip/hip_runtime.h> (written once to
+// the cache), or empty if it could not be.
+std::string hip_stub_dir() {
+    const std::string dir = cache_dir() + "/hip-stub";
+    std::string had, err;
+    const std::string_view text(kHipStub);
+    if (fs_read(dir + "/hip/hip_runtime.h", &had, 1u << 20) && had == text) return dir;
+    if (!fs_mkdirs(dir + "/hip", &err) || !fs_write(dir + "/hip/hip_runtime.h", text, &err) ||
+        !fs_write(dir + "/hip/hip_runtime_api.h", "#pragma once\n#include <hip/hip_runtime.h>\n", &err))
+        return {};
+    return dir;
+}
+
+// clangd's flags for a file its database has no command for (or with no
+// database): `flags` added to its initializationOptions' fallbackFlags,
+// unless its settings name some already.
+void clangd_fallback_flags(LspServer* s, const std::vector<std::string>& flags) {
+    json::Doc doc;
+    if (s->init_options.empty()) s->init_options = "{}";
+    if (!doc.parse(s->init_options) || !doc.root().is_object() || doc.root()["fallbackFlags"].exists()) return;
+    json::Writer w;
+    w.begin_array();
+    for (const std::string& f : flags) w.value(f);
+    w.end_array();
+    const size_t brace = s->init_options.find('{');
+    const bool empty = doc.root().size() == 0;
+    s->init_options.insert(brace + 1, "\"fallbackFlags\":" + w.out + (empty ? "" : ","));
+}
+
+}  // namespace
+
 // clangd for the working folder's project: its active configuration's
 // commands (--compile-commands-dir), and --query-driver for the compilers
 // in them (a cross compiler's own headers and target, which clangd does not
-// know without it). Not where its settings give either already.
+// know without it). Not where its settings give either already. Where ROCm
+// is not installed, HIP's files read with a stand-in for its runtime header
+// (in the commands, and in the fallbackFlags for a file with none).
 void App::cmake_server_args(LspServer* s) {
     if (s->name != "clangd" || s->command.empty()) return;
     const std::string* root = panel_root();
-    if (!root || is_remote(*root)) return;
+    if (root && is_remote(*root)) return;
+    // (Where ROCm is not installed, as on a Mac whose HIP is built on another
+    // machine: HIP read without its headers, with Blit's stand-in for them.)
+    const std::string stub = rocm_root("").empty() ? hip_stub_dir() : std::string();
+    if (!stub.empty()) clangd_fallback_flags(s, hip_flags_without_rocm(stub));
+    if (!root) return;
     std::vector<std::string> compilers;
     const std::string db = cmake_compile_db_dir(*root, &compilers);
     const bool has_db = std::ranges::any_of(s->command, [](const std::string& w) { return w.starts_with("--compile-commands-dir"); });
     const bool has_driver = std::ranges::any_of(s->command, [](const std::string& w) { return w.starts_with("--query-driver"); });
-    if (!db.empty() && !has_db) s->command.push_back("--compile-commands-dir=" + db);
+    if (!db.empty() && !has_db) {
+        std::string dir = db, text, had, err;
+        if (!stub.empty() && fs_read(db + "/compile_commands.json", &text, 256u << 20)) {
+            const std::string without = hip_db_without_rocm(text, stub);
+            dir = cache_dir() + "/cmake-hip/" + std::to_string(std::hash<std::string>{}(db));
+            if (without.empty()) dir = db;
+            else if (!fs_read(dir + "/compile_commands.json", &had, 256u << 20) || had != without)
+                if (!fs_mkdirs(dir, &err) || !fs_write(dir + "/compile_commands.json", without, &err)) dir = db;
+        }
+        s->command.push_back("--compile-commands-dir=" + dir);
+    }
     if (!has_driver) {
         // (From the database's commands too: the first word of each, where it is a whole path.)
         if (!db.empty()) {

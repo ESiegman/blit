@@ -28,11 +28,13 @@
 #include "fsio.hpp"
 #include "inspect.hpp"
 #include "kernel.hpp"
+#include "kerneltable.hpp"
 #include "look.hpp"
 #include "missing.hpp"
 #include "notebook.hpp"
 #include "json.hpp"
 #include "remote.hpp"
+#include "table.hpp"
 #include "textbox.hpp"
 #include "wake.hpp"
 
@@ -66,14 +68,29 @@ std::vector<NotebookCell> aligned(const std::vector<NotebookCell>& now, const st
 }
 }  // namespace
 
+// A notebook's folder (one not saved yet: `otherwise`).
+static std::string nb_folder(const Doc& d, const std::string& otherwise) {
+    const std::string path = d.ed.path.empty() ? std::string() : is_remote(d.ed.path) ? d.ed.path : full_path(d.ed.path);
+    return path.empty() ? otherwise : parent_of(path);
+}
+
 struct NotebookTab {
+    // A Python script's "# %%" cells run in a kernel (nb_script_kernel): its
+    // outputs drawn in the view and kept while it is open, the file saved
+    // as its text.
+    bool script = false;
     u64 values = 0;        // ("Show the value at the cursor": the last asked)
     u32 values_due = 0;    // (and how many have not answered yet)
+    u64 vars_doc = 0;      // ("Show the notebook's variables": its tab, asked again after each run)
+    struct Completing {
+        u64 id = 0, from = 0, anchor = 0, cursor = 0;  // the last asked; its cell's start, the word's, the cursor's
+    } complete;
     std::map<u64, InspectRemote::Done> parts;  // (a remote kernel's arrays as pictures: their parts asked for, by id)
     std::string original;  // the notebook as last read or written
     std::shared_ptr<const std::vector<NotebookCell>> cells = std::make_shared<const std::vector<NotebookCell>>();  // its cells and their outputs
     u64 gen = ++models;    // (counts up as they change)
     std::string lang = "python";  // its code's language
+    std::shared_ptr<const std::map<std::string, std::string>> widgets;  // its widgets, as it keeps their state (notebook_widgets)
     // The notes after the cells on show, as of the text's revision and the
     // model's (and the font's generation: the cells hold its glyphs).
     u64 noted_rev = ~0ull, noted_gen = ~0ull;
@@ -139,7 +156,7 @@ void put_running(Doc& d, bool busy, bool cut = false) {
         notebook_set_outputs(&c, list, nb.count);
         c.busy = busy;
     });
-    d.ed.mark_saved_at(~0ull);  // (never the saved state again, until it is saved)
+    if (!nb.script) d.ed.mark_saved_at(~0ull);  // (never the saved state again, until it is saved; a script's outputs are not saved)
 }
 
 // The cells waiting their turn let go of (an error, an interrupt, the kernel gone).
@@ -165,6 +182,7 @@ bool App::nb_load(Doc& d) {
     nb->cells = std::make_shared<const std::vector<NotebookCell>>(std::move(cells));
     nb->original = text;
     nb->lang = notebook_language(text);
+    nb->widgets = std::make_shared<const std::map<std::string, std::string>>(notebook_widgets(text));
     if (d.nb) {  // (read again: its kernel goes on, what it is running with it)
         NotebookTab& was = *d.nb;
         nb->kernel = std::move(was.kernel);
@@ -180,11 +198,13 @@ bool App::nb_load(Doc& d) {
 
 // The notebook's model, for its view: how many times it has changed, and
 // (unless null) its cells and its language. False: not a notebook.
-bool App::nb_model(const Doc& d, u64* gen, std::shared_ptr<const std::vector<NotebookCell>>* cells, std::string* lang) const {
+bool App::nb_model(const Doc& d, u64* gen, std::shared_ptr<const std::vector<NotebookCell>>* cells, std::string* lang,
+                   std::shared_ptr<const std::map<std::string, std::string>>* widgets) const {
     if (!d.nb) return false;
     *gen = d.nb->gen;
     if (cells) *cells = d.nb->cells;
     if (lang) *lang = d.nb->lang;
+    if (widgets) *widgets = d.nb->widgets;
     return true;
 }
 
@@ -203,7 +223,7 @@ bool App::nb_set_outputs(Doc& d, size_t cell, std::string_view outputs, i64 coun
     if (!notebook_set_outputs(&model[cell], outputs, count)) return false;
     nb.cells = std::make_shared<const std::vector<NotebookCell>>(std::move(model));
     nb.gen = ++models;
-    d.ed.mark_saved_at(~0ull);  // (changed: closing it, or quitting, asks first)
+    if (!nb.script) d.ed.mark_saved_at(~0ull);  // (changed: closing it, or quitting, asks first)
     dirty_ = true;
     return true;
 }
@@ -243,6 +263,32 @@ std::string App::nb_json(Doc& d) {
     return nb.original;
 }
 
+// "Run the cell in a kernel (# %%)": a Python script's "# %%" cells run as
+// a notebook's are, in a kernel of its own (its project's Python), their
+// outputs in the notebook's view beside it; from then on Shift+Return and
+// the cell commands run them there too. The file is saved as its text.
+void App::nb_script_kernel() {
+    Doc& d = *pane_->doc;
+    if (d.nb) {
+        if (!nb_run_cell()) notify("The file has no # %% cells");
+        return;
+    }
+    if (d.term || d.read_only || d.md || d.table || d.prof) return notify("Not a script", 1);
+    const bool python = d.lang == "python" || d.ed.path.ends_with(".py") || d.ed.path.ends_with(".pyw");
+    if (!python) return notify("Only a Python script's cells run in a kernel", 1);
+    const std::string text = d.ed.buf.text(0, d.ed.buf.size());
+    const std::vector<CellLines> lines = notebook_cell_lines(text);
+    if (lines.empty() || (lines.size() == 1 && lines[0].head == lines[0].first)) return notify("The file has no # %% cells");
+    auto nb = std::make_shared<NotebookTab>();
+    nb->script = true;
+    nb->cells = std::make_shared<const std::vector<NotebookCell>>(notebook_cells(text));
+    d.nb = std::move(nb);
+    md_open();  // (its view beside it, the keyboard staying here)
+    nb_run_cell();
+}
+
+bool App::nb_script(const Doc& d) { return d.nb && d.nb->script; }
+
 // The cell the cursor is in to the Python console (a Markdown cell's
 // text is not code: only the cursor moves), and the cursor to the next
 // cell's first line. False: the text has no "# %%" cells.
@@ -269,6 +315,337 @@ bool App::nb_run_cell() {
     }
     dirty_ = true;
     return true;
+}
+
+// ---------------------------------------------------------------- cell commands
+
+namespace {
+
+// A cell's head line, for its kind.
+const char* head_of(std::string_view kind) { return kind == "markdown" ? "# %% [markdown]" : kind == "raw" ? "# %% [raw]" : "# %%"; }
+
+// A cell's lines turned to another kind: a Markdown cell's lines are
+// comments in the script (each "# "); a code or raw cell's are as they are.
+std::string rekind(std::string_view body, bool from_md, bool to_md) {
+    std::string out;
+    for (size_t at = 0; at < body.size();) {
+        size_t nl = body.find('\n', at);
+        if (nl == std::string_view::npos) nl = body.size();
+        std::string_view l = body.substr(at, nl - at);
+        at = nl + 1;
+        if (from_md) {
+            if (l.starts_with("# ")) l.remove_prefix(2);
+            else if (l.starts_with("#")) l.remove_prefix(1);
+        }
+        if (to_md) out += l.empty() ? "#" : "# ";
+        out += l;
+        out += '\n';
+    }
+    return out;
+}
+
+}  // namespace
+
+bool App::nb_cell(CellOp op) {
+    Doc& d = *pane_->doc;
+    if (d.term || d.read_only || d.loading) return false;
+    Editor& ed = d.ed;
+    auto cells_now = [&] { return notebook_cell_lines(ed.buf.text(0, ed.buf.size())); };
+    std::vector<CellLines> cells = cells_now();
+    if (cells.empty() || (cells.size() == 1 && cells[0].head == cells[0].first)) {
+        notify("The file has no # %% cells");
+        return false;
+    }
+    const u64 line = ed.buf.line_of(ed.cursor());
+    size_t k = 0;
+    while (k + 1 < cells.size() && cells[k + 1].head <= line) ++k;
+    const u64 lines = ed.buf.line_count();
+    auto start = [&](u64 l) { return l >= lines ? ed.buf.size() : ed.buf.line_start(l); };
+    auto go = [&](u64 l) {
+        if (cfg_.modal) vim_attach();
+        ed.move_to(start(std::min<u64>(l, ed.buf.line_count() - 1)), false);
+        scroll_to_cursor();
+        dirty_ = true;
+    };
+    auto kind_of = [&](size_t i) {
+        if (cells[i].head == cells[i].first) return std::string("code");
+        const std::string h = ed.buf.text(start(cells[i].head), ed.line_end(cells[i].head) - start(cells[i].head));
+        return std::string(h.find("[markdown]") != std::string::npos || h.find("[md]") != std::string::npos ? "markdown" : h.find("[raw]") != std::string::npos ? "raw" : "code");
+    };
+    // (Text before the first "# %%" is a cell without a head: given one
+    // before it is moved or another put above it.)
+    auto headed = [&] {
+        if (cells[0].head != cells[0].first) return;
+        ed.replace(0, 0, "# %%\n");
+        cells = cells_now();
+    };
+    // A cell's text, its head to its last line, ending in a newline.
+    auto text_of = [&](size_t i) {
+        std::string t = ed.buf.text(start(cells[i].head), start(cells[i].end) - start(cells[i].head));
+        if (t.empty() || t.back() != '\n') t += '\n';
+        return t;
+    };
+    const auto run = [&](std::vector<size_t> which) {
+        if (d.nb) return nb_queue(d, which);
+        for (const size_t i : which)  // (another script's: in the Python console)
+            if (cells[i].code && cells[i].end > cells[i].first && kind_of(i) == "code") py_send(ed.buf.text(start(cells[i].first), ed.line_end(cells[i].end - 1) - start(cells[i].first)));
+    };
+    switch (op) {
+        case CellOp::kRunStay:
+            run({k});
+            dirty_ = true;
+            return true;
+        case CellOp::kRunAbove: {
+            std::vector<size_t> which;
+            for (size_t i = 0; i < k; ++i) which.push_back(i);
+            run(which);
+            dirty_ = true;
+            return true;
+        }
+        case CellOp::kRunBelow: {
+            std::vector<size_t> which;
+            for (size_t i = k; i < cells.size(); ++i) which.push_back(i);
+            run(which);
+            dirty_ = true;
+            return true;
+        }
+        case CellOp::kNext:
+            if (k + 1 < cells.size()) go(cells[k + 1].first);
+            return true;
+        case CellOp::kPrevious:
+            if (k > 0) go(cells[k - 1].first);
+            return true;
+        case CellOp::kClear:
+        case CellOp::kClearAll: {
+            Doc* nd = nb_of(d);
+            if (!nd || nd != &d) return notify("Not a notebook"), false;
+            NotebookTab& nb = *d.nb;
+            const std::vector<NotebookCell> now = notebook_cells(ed.buf.text(0, ed.buf.size()));
+            std::vector<NotebookCell> model = aligned(now, *nb.cells);
+            for (size_t i = 0; i < model.size(); ++i)
+                if ((op == CellOp::kClearAll || i == k) && model[i].kind == "code" && !model[i].busy) {
+                    model[i].source = now[i].source;
+                    notebook_set_outputs(&model[i], "[]", -1);
+                }
+            nb.cells = std::make_shared<const std::vector<NotebookCell>>(std::move(model));
+            nb.gen = ++models;
+            ed.mark_saved_at(~0ull);
+            dirty_ = true;
+            return true;
+        }
+        default: break;
+    }
+    // The rest change the text: one step to undo, the cursor back where it was.
+    ed.begin_group(ed.cursor());
+    switch (op) {
+        case CellOp::kRunInsert:
+        case CellOp::kInsertBelow: {
+            if (op == CellOp::kRunInsert) run({k});
+            headed();
+            if (k + 1 < cells.size()) {
+                const u64 at = start(cells[k + 1].head);
+                ed.replace(at, at, "# %%\n\n\n");
+                go(cells[k + 1].head + 1);
+            } else {
+                const std::string text = ed.buf.text(0, ed.buf.size());
+                const std::string add = std::string(text.empty() || text.back() == '\n' ? "" : "\n") + (text.ends_with("\n\n") ? "" : "\n") + "# %%\n";
+                ed.replace(ed.buf.size(), ed.buf.size(), add);
+                ed.replace(ed.buf.size(), ed.buf.size(), "\n");
+                go(ed.buf.line_count() - 2);
+            }
+            break;
+        }
+        case CellOp::kInsertAbove: {
+            headed();
+            const u64 at = start(cells[k].head);
+            ed.replace(at, at, "# %%\n\n\n");
+            go(cells[k].head + 1);
+            break;
+        }
+        case CellOp::kDelete: {
+            if (cells.size() == 1) {  // (the last cell left: emptied)
+                ed.replace(start(cells[0].first), start(cells[0].end), "");
+                break;
+            }
+            const u64 from = k + 1 < cells.size() ? start(cells[k].head) : start(cells[k - 1].end);
+            const u64 to = k + 1 < cells.size() ? start(cells[k + 1].head) : ed.buf.size();
+            if (win_) SDL_SetClipboardText(ed.buf.text(start(cells[k].head), start(cells[k].end) - start(cells[k].head)).c_str());  // (as Jupyter's cut)
+            ed.replace(from, to, k + 1 < cells.size() ? "" : "\n");
+            cells = cells_now();
+            go(cells[std::min(k, cells.size() - 1)].first);
+            break;
+        }
+        case CellOp::kMoveUp:
+        case CellOp::kMoveDown: {
+            const size_t a = op == CellOp::kMoveUp ? k - 1 : k, b = a + 1;
+            if ((op == CellOp::kMoveUp && k == 0) || b >= cells.size()) break;
+            headed();
+            const u64 cur = ed.buf.line_of(ed.cursor()), col = ed.cursor() - start(cur), line_in = cur - cells[k].head;
+            const std::string ta = text_of(a), tb = text_of(b);
+            const std::string gap = ed.buf.text(start(cells[a].end), start(cells[b].head) - start(cells[a].end));
+            const u64 from = start(cells[a].head), to = start(cells[b].end);
+            ed.replace(from, to, tb + (gap.empty() ? "\n" : gap) + ta);
+            cells = cells_now();
+            const size_t now_at = op == CellOp::kMoveUp ? a : b;
+            const u64 l = std::min<u64>(cells[now_at].head + line_in, ed.buf.line_count() - 1);
+            if (cfg_.modal) vim_attach();
+            ed.move_to(std::min(start(l) + col, ed.line_end(l)), false);
+            scroll_to_cursor();
+            dirty_ = true;
+            break;
+        }
+        case CellOp::kSplit: {
+            const std::string kind = kind_of(k);
+            const u64 at = ed.cursor();
+            if (line < cells[k].first) break;  // (on its head: nothing to split)
+            ed.replace(at, at, std::string("\n\n") + head_of(kind) + "\n" + (kind == "markdown" && at != start(line) ? "# " : ""));
+            go(ed.buf.line_of(at) + 3);
+            break;
+        }
+        case CellOp::kMerge: {
+            if (k + 1 >= cells.size()) break;
+            const bool md = kind_of(k) == "markdown", next_md = kind_of(k + 1) == "markdown";
+            const std::string body = ed.buf.text(start(cells[k + 1].first), start(cells[k + 1].end) - start(cells[k + 1].first));
+            const u64 to = start(cells[k + 1].end);
+            ed.replace(start(cells[k].end), to, md == next_md ? body : rekind(body, next_md, md));
+            break;
+        }
+        case CellOp::kCode:
+        case CellOp::kMarkdown: {
+            const std::string kind = op == CellOp::kCode ? "code" : "markdown", was = kind_of(k);
+            if (kind == was) break;
+            headed();
+            const std::string body = ed.buf.text(start(cells[k].first), start(cells[k].end) - start(cells[k].first));
+            ed.replace(start(cells[k].head), start(cells[k].end), std::string(head_of(kind)) + "\n" + rekind(body, was == "markdown", kind == "markdown"));
+            break;
+        }
+        default: break;
+    }
+    ed.end_group();
+    dirty_ = true;
+    return true;
+}
+
+// A place a traceback in a notebook's output names (nbview.cpp's links):
+// a file's line (relative: from the notebook's folder), or a line of the
+// cell that ran with that count.
+void App::nb_trace_go(u64 source, const std::string& link) {
+    Pane* p = nullptr;
+    size_t at = 0;
+    Doc* d = find_doc(source, &p, &at);
+    if (!d) return;
+    const size_t colon = link.rfind(':');
+    const u32 n = static_cast<u32>(std::strtoul(link.c_str() + colon + 1, nullptr, 10));
+    if (link.starts_with("trace:")) {
+        std::string path = link.substr(6, colon - 6);
+        if (path.starts_with("~/")) {
+            if (const char* home = std::getenv("HOME")) path = home + path.substr(1);
+        } else if (!path.starts_with('/')) {
+            path = nb_folder(*d, default_workdir()) + "/" + path;
+        } else if (std::string host, there; split_remote(d->ed.path, &host, &there)) {
+            path = remote_prefix(host) + path;  // (another machine's notebook: its kernel's files are there)
+        }
+        go_to_place(path, n, 0);
+        return;
+    }
+    if (!d->nb) return;
+    const i64 count = std::strtoll(link.c_str() + 5, nullptr, 10);
+    const std::vector<CellLines> lines = notebook_cell_lines(d->ed.buf.text(0, d->ed.buf.size()));
+    const std::vector<NotebookCell> model = aligned(notebook_cells(d->ed.buf.text(0, d->ed.buf.size())), *d->nb->cells);
+    for (size_t i = 0; i < model.size() && i < lines.size(); ++i) {
+        if (model[i].count != count || model[i].kind != "code") continue;
+        focus_pane(p);
+        tab_show(at);
+        Editor& ed = d->ed;
+        const u64 line = std::min<u64>(lines[i].first + (n ? n - 1 : 0), ed.buf.line_count() - 1);
+        if (cfg_.modal) vim_attach();
+        ed.move_to(ed.buf.line_start(line), false);
+        scroll_to_cursor();
+        dirty_ = true;
+        return;
+    }
+    notify("No cell ran as [" + std::to_string(count) + "] here");
+}
+
+// ---------------------------------------------------------------- kernel completion
+
+bool App::nb_kernel_up() {
+    Doc& d = *pane_->doc;
+    return d.nb && d.nb->kernel && !d.nb->kernel->ended() && !d.nb->running.key && d.nb->waiting.empty();
+}
+
+// Completion in a notebook whose kernel is running and idle: it is asked
+// too, with the cell's text and where the cursor is in it (the answer
+// comes as a kValue event: nb_complete_answer).
+void App::nb_complete_ask(u64 anchor) {
+    if (!nb_kernel_up()) return;
+    Doc& d = *pane_->doc;
+    Editor& ed = d.ed;
+    const u64 cur = ed.cursor(), line = ed.buf.line_of(cur);
+    const std::vector<CellLines> cells = notebook_cell_lines(ed.buf.text(0, ed.buf.size()));
+    for (const CellLines& c : cells) {
+        if (line < c.first || line >= std::max(c.end, c.first + 1) || !c.code) continue;
+        const u64 from = ed.buf.line_start(c.first), to = c.end > c.first ? ed.line_end(c.end - 1) : ed.line_end(c.first);
+        NotebookTab& nb = *d.nb;
+        nb.complete = {++nb.keys, from, anchor, cur};
+        ++nb.values_due;  // (an answer to come: nbwait waits for it)
+        nb.kernel->complete(nb.complete.id, ed.buf.text(from, std::max(to, cur) - from), static_cast<u32>(cur - from));
+        return;
+    }
+}
+
+void App::nb_complete_answer(Doc& d, const std::string& text) {
+    NotebookTab& nb = *d.nb;
+    json::Doc doc;
+    if (!doc.parse(text)) return;
+    const json::Value v = doc.root();
+    if (static_cast<u64>(v["id"].integer()) != nb.complete.id || pane_->doc != &d) return;
+    Editor& ed = d.ed;
+    const u64 cur = ed.cursor();
+    if (cur < nb.complete.anchor || ed.buf.line_of(cur) != ed.buf.line_of(nb.complete.cursor)) return;
+    const std::string typed = ed.buf.text(nb.complete.anchor, std::min(cur, nb.complete.cursor) - nb.complete.anchor);
+    std::vector<CompletionItem> items;
+    for (const json::Value it : v["items"]) {
+        CompletionItem c;
+        const u64 start = nb.complete.from + static_cast<u64>(std::max<i64>(0, it.at(0).integer()));
+        c.label = c.insert = std::string(it.at(1).str());
+        if (c.label.empty()) continue;
+        const std::string_view type = it.at(2).str();
+        c.detail = type.empty() ? std::string("kernel") : "kernel \xC2\xB7 " + std::string(type);
+        c.kind = type == "function" ? 3 : type == "class" ? 7 : type == "module" ? 9 : type == "keyword" ? 14 : type == "path" ? 17 : type == "property" ? 10 : type == "param" ? 5 : 6;
+        // (What is typed is matched against the part of it after where the word begins:
+        // a completion of "df.co" is "df.columns", the word "co".)
+        c.filter = c.label;
+        if (start < nb.complete.anchor && start <= cur) {
+            const std::string before = ed.buf.text(start, nb.complete.anchor - start);
+            if (!c.label.starts_with(before)) continue;
+            c.filter = c.label.substr(before.size());
+            c.label = c.filter;
+            c.replace_from = start;
+        } else if (start > nb.complete.anchor) {
+            continue;
+        }
+        if (!typed.empty() && c.filter.empty()) continue;
+        items.push_back(std::move(c));
+    }
+    comp_kernel(nb.complete.anchor, std::move(items));
+}
+
+// For the tests: each cell's kind and first line ("code:x = 1"), the one
+// with the cursor starred.
+std::string App::nb_cell_dump() {
+    Editor& ed = pane_->doc->ed;
+    const std::string text = ed.buf.text(0, ed.buf.size());
+    const std::vector<CellLines> cells = notebook_cell_lines(text);
+    const std::vector<NotebookCell> now = notebook_cells(text);
+    const u64 line = ed.buf.line_of(ed.cursor());
+    std::string out;
+    for (size_t i = 0; i < cells.size() && i < now.size(); ++i) {
+        const bool here = line >= cells[i].head && (i + 1 == cells.size() || line < cells[i + 1].head);
+        const std::string first = now[i].source.substr(0, now[i].source.find('\n'));
+        out += (out.empty() ? "" : " | ") + std::string(here ? "*" : "") + now[i].kind + ":" + first;
+    }
+    return out;
 }
 
 // "Show the value at the cursor" in a notebook: the expression chosen (else
@@ -316,6 +693,52 @@ void App::nb_value_at_cursor(bool picture) {
     notify("Working out " + expr + "\xE2\x80\xA6");
 }
 
+// "Show the notebook's variables": what its kernel has, each with its type,
+// shape and the start of its value, in a table; asked again after each
+// cell runs while the tab is open. Enter on one: its value, as "Show the
+// value at the cursor" shows it.
+void App::nb_variables() {
+    Doc& d = *pane_->doc;
+    if (!d.nb) return notify("Not a notebook", 1);
+    NotebookTab& nb = *d.nb;
+    if (!nb.kernel && !nb_start(d)) return;
+    nb.kernel->variables(++nb.values);
+    ++nb.values_due;
+    if (Doc* there = nb.vars_doc ? find_doc(nb.vars_doc) : nullptr; there && there->table) {  // (open already: to the front)
+        Pane* in = nullptr;
+        size_t at = 0;
+        if (find_doc(nb.vars_doc, &in, &at) && in == pane_) tab_show(at);
+    } else {
+        nb.vars_doc = 0;
+    }
+}
+
+void App::nb_variables_shown(Doc& d, const std::string& json_line) {
+    json::Doc doc;
+    if (!doc.parse(json_line)) return;
+    const json::Value v = doc.root();
+    std::string csv(v["csv"].str());
+    const i64 n = v["count"].integer();
+    const std::string name = "Variables: " + (d.ed.path.empty() ? d.title : d.ed.path.substr(d.ed.path.find_last_of("/\\") + 1)) + " (" + std::to_string(n) + ")";
+    const u64 of = d.id;
+    auto make = [csv = std::move(csv)](std::stop_token stop, std::function<void()>, std::string* why) -> std::unique_ptr<TableSource> {
+        return CsvSource::from_bytes(csv, "variables.csv", stop, {}, why);
+    };
+    auto enter = [this, of](const std::string& var) {  // (its value)
+        Doc* nd = find_doc(of);
+        if (!nd || !nd->nb || !nd->nb->kernel || nd->nb->kernel->ended()) return notify("The kernel has stopped", 1);
+        NotebookTab& nb = *nd->nb;
+        nb.kernel->value(++nb.values, var);
+        ++nb.values_due;
+        notify("Working out " + var + "\xE2\x80\xA6");
+    };
+    Doc* there = d.nb->vars_doc ? find_doc(d.nb->vars_doc) : nullptr;
+    if (there && there->table) return void(table_open_source(name, std::move(make), std::move(enter), there->id));
+    NotebookTab* nb = d.nb.get();
+    table_open_source(name, std::move(make), std::move(enter));
+    nb->vars_doc = pane_->doc->id;
+}
+
 // K in a notebook whose kernel is running: the documentation of the value
 // the name has there (pydoc's, from the kernel). False with no kernel.
 bool App::nb_doc(Doc& d, const std::string& expr) {
@@ -348,6 +771,23 @@ void App::nb_value_shown(Doc& d, const std::string& json_line) {
     unnotify("Working out " + expr + "\xE2\x80\xA6");
     if (!v["ok"].boolean()) return notify(expr + ": " + std::string(v["error"].str()), 1);
     if (v["doc"].boolean()) return docs_open(expr, docs_man_text(v["text"].str()));  // (K: its documentation, from the kernel)
+    if (v["grid"].exists() && d.nb->kernel) {  // (a DataFrame: kept in the kernel, its rows asked for as they come on show)
+        std::vector<TableColumn> cols;
+        for (const json::Value c : v["columns"]) {
+            TableColumn tc;
+            tc.name = std::string(c.at(0).str());
+            tc.type = c.at(1).str() == "int" ? ColType::kInt : c.at(1).str() == "float" ? ColType::kFloat : ColType::kText;
+            cols.push_back(std::move(tc));
+        }
+        const u64 rows = static_cast<u64>(v["rows"].integer());
+        const u64 grid = static_cast<u64>(v["grid"].integer());
+        Kernel::Ask ask = d.nb->kernel->asker();
+        table_open_source("Value: " + expr + " (" + std::to_string(rows) + (rows == 1 ? " row)" : " rows)"),
+                          [ask, grid, cols, rows](std::stop_token, std::function<void()> told, std::string*) -> std::unique_ptr<TableSource> {
+                              return std::make_unique<KernelTable>(ask, grid, cols, rows, std::move(told));
+                          });
+        return;
+    }
     std::string path(v["path"].str());
     if (std::string host, there; split_remote(d.ed.path, &host, &there)) path = remote_prefix(host) + path;
     if (v["picture"].boolean() && v["step"].integer() > 1) {  // (a remote kernel's, larger than kPictureFit: its overview, and its parts as they come on show)
@@ -384,11 +824,15 @@ void App::nb_value_shown(Doc& d, const std::string& json_line) {
 }
 
 // Shift+Return in a notebook: its cell run.
+// Ctrl+Return (Cmd+Return on a Mac too), as in Jupyter: run, and stay.
 bool App::nb_key(const SDL_KeyboardEvent& k) {
     if (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) return false;
-    if ((k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) || !(k.mod & SDL_KMOD_SHIFT)) return false;
     if (!pane_->doc->nb || find_open_ || panel_has_keyboard()) return false;
     if (cfg_.modal && vim_.mode() == Vim::kCommand) return false;
+    const SDL_Keymod mods = k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT);
+    if (mods && !(mods & ~SDL_KMOD_CTRL)) return nb_cell(CellOp::kRunStay);
+    if (mods && !(mods & ~SDL_KMOD_GUI)) return nb_cell(CellOp::kRunStay);
+    if ((k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) || !(k.mod & SDL_KMOD_SHIFT)) return false;
     return nb_run_cell();
 }
 
@@ -416,11 +860,6 @@ void App::nb_queue(Doc& d, const std::vector<size_t>& cells) {
     nb_next(d);
 }
 
-// A notebook's folder (one not saved yet: `otherwise`).
-static std::string nb_folder(const Doc& d, const std::string& otherwise) {
-    const std::string path = d.ed.path.empty() ? std::string() : is_remote(d.ed.path) ? d.ed.path : full_path(d.ed.path);
-    return path.empty() ? otherwise : parent_of(path);
-}
 
 // A notebook's kernel started: with the project's Python (its subproject's,
 // if the notebook is in one), in the folder being worked in if the notebook
@@ -466,7 +905,7 @@ void App::nb_next(Doc& d) {
     nb.started = false;
     nb.outs.clear();
     nb.clear_next = false;
-    nb.kernel->run(nb.running.key, nb.running.code, nb_view_room(d));
+    nb.kernel->run(nb.running.key, nb.running.code, nb_view_room(d), cfg_.python_autoreload);
 }
 
 // What the kernels have said, put in their notebooks: a cell started (its
@@ -514,6 +953,16 @@ void App::nb_sync() {
                     else nb.outs.clear(), touched = true;
                     break;
                 case Kernel::Event::kValue:  // ("Show the value at the cursor": its table, in a tab)
+                    if (e.text.find("\"vars\": true") != std::string::npos) {  // (its variables)
+                        if (nb.values_due) --nb.values_due;
+                        nb_variables_shown(d, e.text);
+                        break;
+                    }
+                    if (e.text.find("\"complete\": true") != std::string::npos) {  // (completion, asked as one typed)
+                        if (nb.values_due) --nb.values_due;
+                        nb_complete_answer(d, e.text);
+                        break;
+                    }
                     if (nb.values_due) --nb.values_due;
                     nb_value_shown(d, e.text);
                     break;
@@ -525,6 +974,8 @@ void App::nb_sync() {
                     nb.running = {};
                     if (nb.kernel->remote()) ran_there(d.ed.path);  // (what the cell wrote there, looked for)
                     if (!e.flag) drop_waiting(d);  // (as Jupyter: after an error, nothing more)
+                    if (nb.vars_doc && find_doc(nb.vars_doc)) nb.kernel->variables(++nb.values), ++nb.values_due;  // (its variables' tab, as they are now)
+                    else nb.vars_doc = 0;
                     break;
                 case Kernel::Event::kEnded: {
                     nb.values_due = 0;  // (what was asked of it will not come)

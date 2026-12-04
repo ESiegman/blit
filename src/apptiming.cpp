@@ -1,0 +1,321 @@
+// The Timing tab (native-fpga.md 6.3): an FPGA design's worst paths
+// (timingpaths.hpp), from the timing report or nextpnr's --report JSON in
+// front, else from what the last FPGA build wrote (appfpgaresults.cpp
+// keeps them). Setup's paths, then hold's, worst first, a line each: its
+// slack (in the error ink when it fails), its logic levels, how its delay
+// is split between logic and routing, where it starts and ends, and its
+// clock. Enter on a path opens its hops (and closes them); Enter on a hop,
+// or gd on any line, goes to its place in the sources (yosys's src where
+// nextpnr gives it, else the HDL path map's place for the cell or net); g w
+// adds the path's registers to the waves; g s shows the schematic's gate
+// view as a cone back from where the path ends.
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+#include "app.hpp"
+#include "fsio.hpp"
+#include "hdlindex.hpp"
+#include "netlist.hpp"
+#include "timingpaths.hpp"
+
+namespace blit {
+
+namespace {
+
+std::string ns(double v, bool sign) {
+    char b[32];
+    std::snprintf(b, sizeof b, sign ? "%+.3f" : "%.3f", v);
+    return b;
+}
+
+// A name as the sources would have it: a bus's bit off ("n[1]" is n).
+std::string unbit(std::string s) {
+    if (s.starts_with('\\')) s.erase(0, 1);
+    if (const size_t b = s.find('['); b != std::string::npos && b > 0) s.resize(b);
+    return s;
+}
+
+}  // namespace
+
+struct App::TimingUi {
+    u64 doc = 0;
+    std::string source;  // what they were read from ("timing.rpt", "the last run of Implement")
+    std::string dir;     // where its sources' names are from
+    bool from_run = false;
+    std::vector<TimingPath> paths;
+    std::vector<bool> open;
+    struct Row {
+        i32 path = -1, hop = -1;  // (-1 -1: a heading)
+    };
+    std::vector<Row> rows;
+    bool g = false;
+};
+
+// "Show the timing paths": the report in front's, else the last FPGA build's.
+void App::timing_show() {
+    Doc* d = pane_->doc;
+    if (d && !d->term && !d->ed.path.empty() && !(timingui_ && d->id == timingui_->doc)) {
+        const std::string text = d->ed.buf.text(0, std::min<u64>(d->ed.buf.size(), 64u << 20));
+        std::vector<TimingPath> paths = timing_paths(text);
+        if (!paths.empty()) {
+            const std::string path = full_path(d->ed.path);
+            return timing_set(std::move(paths), path.substr(path.rfind('/') + 1), path.substr(0, path.rfind('/')), false);
+        }
+    }
+    std::string name, dir;
+    std::vector<TimingPath> paths;
+    if (fpga_paths(&paths, &name, &dir)) return timing_set(std::move(paths), "the last run of " + name, dir, true);
+    notify("No timing paths: open a timing report (report_timing, nextpnr's --report JSON), or run the FPGA build", 1);
+}
+
+void App::timing_set(std::vector<TimingPath> paths, const std::string& source, const std::string& dir, bool from_run) {
+    if (!timingui_) timingui_ = std::make_shared<TimingUi>();
+    TimingUi& u = *timingui_;
+    u.paths = std::move(paths);
+    u.open.assign(u.paths.size(), false);
+    u.source = source, u.dir = dir, u.from_run = from_run;
+    u.g = false;
+    Doc* d = debug_tab(u.doc, "Timing");
+    d->no_numbers = true;
+    timing_fill(0);
+}
+
+// A new FPGA build's paths: the tab, if it shows a run's, shows these.
+void App::timing_run_ended() {
+    if (!timingui_ || !timingui_->from_run || !find_doc(timingui_->doc)) return;
+    std::string name, dir;
+    std::vector<TimingPath> paths;
+    if (!fpga_paths(&paths, &name, &dir)) return;
+    TimingUi& u = *timingui_;
+    u.paths = std::move(paths);
+    u.open.assign(u.paths.size(), false);
+    u.source = "the last run of " + name, u.dir = dir;
+    timing_fill(-1);
+}
+
+void App::timing_fill(i64 line) {
+    TimingUi& u = *timingui_;
+    Doc* d = find_doc(u.doc);
+    if (!d) return;
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    auto add = [&](std::string_view s, u8 st) {
+        off.push_back(static_cast<u32>(text.size()));
+        style.push_back(st);
+        text += s;
+    };
+    u.rows.clear();
+    d->title = "Timing: " + u.source;
+    for (const bool setup : {true, false}) {
+        size_t n = 0, failing = 0;
+        for (const TimingPath& p : u.paths)
+            if (p.setup == setup) n += 1, failing += p.has_slack && p.slack < 0;
+        if (n == 0) continue;
+        if (!u.rows.empty()) add("\n", 0), u.rows.push_back({});
+        add(setup ? "Setup" : "Hold", 3);
+        add(" \xC2\xB7 " + std::to_string(n) + (n == 1 ? " path" : " paths") + (failing ? ", " + std::to_string(failing) + " failing" : std::string()) + "\n", 4);
+        u.rows.push_back({});
+        for (size_t i = 0; i < u.paths.size(); ++i) {
+            const TimingPath& p = u.paths[i];
+            if (p.setup != setup) continue;
+            add(u.open[i] ? "\xE2\x96\xBE " : "\xE2\x96\xB8 ", 4);
+            const std::string slack = p.has_slack ? ns(p.slack, true) : std::string("?");
+            add(std::string(std::max<size_t>(0, 8 - std::min<size_t>(8, slack.size())), ' ') + slack, p.has_slack && p.slack < 0 ? 2 : 0);
+            add(" ns  ", 4);
+            // (its delay as logic and routing: ten cells, the logic's share solid)
+            const double all = p.logic + p.route;
+            const int solid = all > 0 ? static_cast<int>(std::lround(10 * p.logic / all)) : 0;
+            std::string bar;
+            for (int k = 0; k < 10; ++k) bar += k < solid ? "\xE2\x96\x88" : "\xE2\x96\x91";
+            add(bar, 3);
+            add("  " + std::to_string(p.levels) + (p.levels == 1 ? " level  " : " levels  "), 4);
+            add(p.from + " \xE2\x86\x92 " + p.to, 0);
+            if (!p.group.empty()) add("  " + p.group, 4);
+            add("\n", 0);
+            u.rows.push_back({static_cast<i32>(i), -1});
+            if (!u.open[i]) continue;
+            for (size_t h = 0; h < p.hops.size(); ++h) {
+                const TimingHop& hp = p.hops[h];
+                add("      " + ns(hp.incr, true) + "  ", 0);
+                add(ns(hp.at, false) + "  ", 4);
+                add(hp.name, hp.net ? 4 : 0);
+                if (!hp.type.empty()) add("  " + hp.type, 4);
+                if (!hp.source.empty()) add("  " + hp.source, 4);
+                add("\n", 0);
+                u.rows.push_back({static_cast<i32>(i), static_cast<i32>(h)});
+            }
+        }
+    }
+    if (u.rows.empty()) {
+        add("No paths", 4);
+        u.rows.push_back({});
+    }
+    d->style_bits[2] = kInkDiagnostic << kCellInkShift;
+    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), line, 2);
+}
+
+bool App::timing_doc(const Doc& d) const { return timingui_ && timingui_->doc && d.id == timingui_->doc; }
+
+// The sources' place of a path's line (its end) or of a hop.
+void App::timing_go(i32 path, i32 hop) {
+    TimingUi& u = *timingui_;
+    const TimingPath& p = u.paths[static_cast<size_t>(path)];
+    const TimingHop* h = hop >= 0 ? &p.hops[static_cast<size_t>(hop)] : nullptr;
+    if (!h)  // (the path: where it ends, by the last hop the tool gave a place for, else its end's cell)
+        for (auto it = p.hops.rbegin(); it != p.hops.rend(); ++it)
+            if (!it->source.empty()) {
+                h = &*it;
+                break;
+            }
+    std::string file;
+    u32 line = 0, col = 0;
+    if (h && !h->source.empty() && netlist_src(h->source, &file, &line, &col)) {
+        if (!file.starts_with('/')) file = u.dir + "/" + file;
+        go_to_place(file, line, col);
+        return;
+    }
+    if (h) return hdl_go_path(h->net ? unbit(h->name) : timing_cell(h->name));
+    hdl_go_path(timing_cell(p.to));
+}
+
+// The registers a path's line (or a hop) names, added to the waves.
+void App::timing_waves(i32 path, i32 hop) {
+    if (hdl_wait_far([this, path, hop] { timing_waves(path, hop); })) return;
+    TimingUi& u = *timingui_;
+    const TimingPath& p = u.paths[static_cast<size_t>(path)];
+    std::vector<std::string> names;
+    if (hop >= 0) {
+        const TimingHop& h = p.hops[static_cast<size_t>(hop)];
+        names.push_back(h.net ? h.name : timing_cell(h.name));
+    } else {
+        names = {timing_cell(p.from), timing_cell(p.to)};
+        for (const TimingHop& h : p.hops)  // (nextpnr's: the nets the sources name)
+            if (h.net && !h.source.empty()) names.push_back(h.name);
+    }
+    const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
+    if (!ix) return notify("No Verilog sources found: no file list (files.f) in the working folder", 1);
+    std::vector<std::pair<std::string, std::string>> added;
+    for (const std::string& n : names) {
+        HdlPlace at;
+        std::string what;
+        if (!hdl_path_place(*ix, unbit(n), &at, &what) || !what.starts_with("signal ")) continue;
+        const size_t in = what.rfind(" in ");
+        if (in == std::string::npos) continue;
+        std::pair<std::string, std::string> s{what.substr(in + 4), what.substr(7, in - 7)};
+        if (std::ranges::find(added, s) != added.end()) continue;
+        added.push_back(s);
+        hdl_wave_add(s.first, s.second);
+    }
+    if (added.empty()) notify("No register of the path is a signal of the sources", 1);
+}
+
+// The gate view of the schematic, a cone back from where the path (or the hop) is.
+void App::timing_schematic(i32 path, i32 hop) {
+    TimingUi& u = *timingui_;
+    const TimingPath& p = u.paths[static_cast<size_t>(path)];
+    std::string at;
+    if (hop >= 0) {
+        const TimingHop& h = p.hops[static_cast<size_t>(hop)];
+        at = h.net ? h.name : timing_cell(h.name);
+    } else {
+        at = timing_cell(p.to);
+        for (auto it = p.hops.rbegin(); it != p.hops.rend(); ++it)  // (nextpnr's cells are its own: the last net the sources name)
+            if (it->net && !it->source.empty()) {
+                at = it->name;
+                break;
+            }
+    }
+    schematic_open(false, unbit(at));
+}
+
+// Keys in the tab: Enter opens a path or goes to a hop's place; gd, g w, g s.
+bool App::timing_key(const SDL_KeyboardEvent& k) {
+    if (!pane_->doc || !timing_doc(*pane_->doc) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
+    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    TimingUi& u = *timingui_;
+    const bool shift = k.mod & SDL_KMOD_SHIFT;
+    Editor& ed = pane_->doc->ed;
+    const u64 line = ed.buf.line_of(ed.cursor());
+    const TimingUi::Row row = line < u.rows.size() ? u.rows[line] : TimingUi::Row{};
+    if (u.g) {
+        u.g = false;
+        term_drop_text_ = true;
+        if (shift) return true;
+        if (k.key == SDLK_G) {  // (gg: the top, as anywhere)
+            ed.move_to(0, false);
+            scroll_to_cursor();
+        }
+        if (row.path < 0) return true;
+        if (k.key == SDLK_D) timing_go(row.path, row.hop);
+        if (k.key == SDLK_W) timing_waves(row.path, row.hop);
+        if (k.key == SDLK_S) timing_schematic(row.path, row.hop);
+        return true;
+    }
+    if (k.key == SDLK_G && !shift) {
+        u.g = true;
+        term_drop_text_ = true;
+        return true;
+    }
+    // F8 (Shift+F8 back): the next path that fails, opened, the cursor on it.
+    if (k.key == SDLK_F8) {
+        term_drop_text_ = true;
+        const i32 n = static_cast<i32>(u.paths.size());
+        const i32 from = row.path >= 0 ? row.path : shift ? n : -1;
+        for (i32 step = 1; step <= n; ++step) {
+            const i32 p = ((from + (shift ? -step : step)) % n + n) % n;
+            const TimingPath& tp = u.paths[static_cast<size_t>(p)];
+            if (!tp.has_slack || tp.slack >= 0) continue;
+            u.open[static_cast<size_t>(p)] = true;
+            timing_fill(-1);
+            for (size_t l = 0; l < u.rows.size(); ++l)
+                if (u.rows[l].path == p && u.rows[l].hop < 0) {
+                    ed.move_to(ed.buf.line_start(l), false);
+                    scroll_to_cursor();
+                    break;
+                }
+            return true;
+        }
+        notify("No path fails timing");
+        return true;
+    }
+    // Right (l) opens a path's hops, Left (h) closes them, the cursor on the path.
+    if (!shift && row.path >= 0 && (k.key == SDLK_RIGHT || k.key == SDLK_L || k.key == SDLK_LEFT || k.key == SDLK_H)) {
+        const bool open = k.key == SDLK_RIGHT || k.key == SDLK_L;
+        const size_t p = static_cast<size_t>(row.path);
+        if (open && (row.hop >= 0 || u.open[p])) return false;  // (along the line, as anywhere)
+        term_drop_text_ = true;
+        u.open[p] = open;
+        timing_fill(-1);
+        for (size_t l = 0; l < u.rows.size(); ++l)
+            if (u.rows[l].path == row.path && u.rows[l].hop < 0) {
+                ed.move_to(ed.buf.line_start(l), false);
+                scroll_to_cursor();
+                break;
+            }
+        return true;
+    }
+    if ((k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) || shift || row.path < 0) return false;
+    term_drop_text_ = true;
+    if (row.hop >= 0) {
+        timing_go(row.path, row.hop);
+        return true;
+    }
+    u.open[static_cast<size_t>(row.path)] = !u.open[static_cast<size_t>(row.path)];
+    timing_fill(static_cast<i64>(line));
+    return true;
+}
+
+std::string App::timing_dump() {
+    if (!timingui_) return "no paths";
+    const Doc* d = find_doc(timingui_->doc);
+    if (!d) return "no tab";
+    std::string t = d->title + " | " + d->ed.buf.text(0, d->ed.buf.size());
+    for (size_t at = 0; (at = t.find('\n', at)) != std::string::npos;) t.replace(at, 1, " | ");
+    return t;
+}
+
+}  // namespace blit

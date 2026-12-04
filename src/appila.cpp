@@ -1,0 +1,409 @@
+// The ILA tab (native-fpga.md 4, ila.hpp): an ILA in the FPGA on the
+// board, through Vivado's Tcl session (started if none is running). Its
+// probes (the project's newest .ltx as the probes file), a row each with
+// its trigger condition: Left and Right (h, l) step the operator, Enter
+// types the value; the samples, windows, trigger position and how long to
+// wait, Enter to type each. r arms it and waits for the trigger, t
+// captures at once, p programs the FPGA with the .bit beside the probes
+// file, R reads it all again. Each capture is written in Vivado's CSV form
+// in the project's .blit/ila folder and opened in a wave tab (the cursor
+// at the trigger); the captures are listed under the form, Enter opening
+// one. Every change is sent to Vivado as it is made, and what Vivado has
+// is shown: the form is the ILA's own.
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+
+#include "app.hpp"
+#include "fsio.hpp"
+#include "ila.hpp"
+#include "remote.hpp"
+#include "simrun.hpp"
+#include "tclsession.hpp"
+
+namespace blit {
+
+namespace {
+
+bool is_ltx(std::string_view name) { return name.ends_with(".ltx"); }
+bool is_bit(std::string_view name) { return name.ends_with(".bit"); }
+
+std::string leaf(const std::string& p) { return p.substr(p.find_last_of('/') + 1); }
+
+// A path as Vivado on its machine names it (without ssh://host).
+std::string there_of(const std::string& path) {
+    std::string host, there;
+    return split_remote(path, &host, &there) ? there : path;
+}
+
+std::string clock_now() {
+    const std::time_t now = std::time(nullptr);
+    char buf[16] = {};
+    std::strftime(buf, sizeof buf, "%H:%M:%S", std::localtime(&now));
+    return buf;
+}
+
+}  // namespace
+
+struct App::IlaUi {
+    u64 doc = 0;
+    std::string root, ltx, bit;  // the project, and its probes file and bitstream
+    IlaState st;
+    bool have = false;
+    enum Busy : u8 { kIdle, kReading, kSetting, kWaiting, kProgramming } busy = kIdle;
+    u64 since_ns = 0;  // (when the wait for the trigger started)
+    i64 shown_s = -1;
+    u32 wait_minutes = 1;
+    std::string said;  // the last outcome: a capture written, or Vivado's error
+    bool said_error = false;
+    std::vector<std::pair<std::string, std::string>> captures;  // (path, when), newest first
+    // The tab's lines.
+    u64 first_probe = 0, first_setting = 0, first_capture = 0, status_line = 0;
+    bool placed = false;  // (the cursor put on the first probe, once there were probes)
+};
+
+namespace {
+constexpr const char* kSettings[] = {"Samples", "Windows", "Trigger at", "Wait (min)"};
+}
+
+// "Show the ILA": the tab, the session, and the ILA read.
+void App::ila_show() {
+    const std::string* root = panel_root();
+    if (!root) return notify("Open a folder first", 1);
+    if (!ilaui_) ilaui_ = std::make_shared<IlaUi>();
+    IlaUi& u = *ilaui_;
+    if (u.root != *root) {
+        const u64 doc = u.doc;
+        u = IlaUi{};
+        u.doc = doc;
+        u.root = *root;
+    }
+    // (The newest probes file under the project, and the bitstream beside it.)
+    std::vector<SimDump> ltx, bits;
+    std::string host, there;
+    if (split_remote(u.root, &host, &there)) {
+        std::string out;
+        if (fs_run(u.root, files_written_command(-1, {"*.ltx"}), &out, 20'000)) ltx = sim_find_read(out, -1);
+        if (fs_run(u.root, files_written_command(-1, {"*.bit"}), &out, 20'000)) bits = sim_find_read(out, -1);
+    } else {
+        ltx = files_written_here(u.root, 0, is_ltx);
+        bits = files_written_here(u.root, 0, is_bit);
+    }
+    u.ltx = ltx.empty() ? std::string() : u.root + "/" + ltx.front().path;
+    u.bit.clear();
+    if (!ltx.empty()) {
+        const std::string want = ltx.front().path.substr(0, ltx.front().path.size() - 4) + ".bit";
+        for (const SimDump& b : bits)
+            if (b.path == want) u.bit = u.root + "/" + b.path;
+    }
+    if (u.bit.empty() && !bits.empty()) u.bit = u.root + "/" + bits.front().path;
+    // (The captures kept in the project.)
+    u.captures.clear();
+    std::vector<FsEntry> kept = fs_list(u.root + "/.blit/ila");
+    std::ranges::sort(kept, [](const FsEntry& a, const FsEntry& b) { return a.name > b.name; });
+    for (const FsEntry& e : kept)
+        if (!e.dir && e.name.ends_with(".csv")) u.captures.emplace_back(u.root + "/.blit/ila/" + e.name, std::string());
+    Doc* d = debug_tab(u.doc, "ILA");
+    d->no_numbers = true;
+    ila_fill(-1);
+    if (!tcl_vivado()) return;
+    Pane* p = nullptr;
+    size_t at = 0;
+    if (find_doc(u.doc, &p, &at)) {  // (the ILA tab in front again, with the keyboard)
+        focus_pane(p);
+        tab_show(at);
+    }
+    ila_read(true);
+}
+
+// The ILA's state asked of Vivado (connected first: the server, the
+// target, the FPGA, the probes file).
+void App::ila_read(bool connect) {
+    IlaUi& u = *ilaui_;
+    u.busy = IlaUi::kReading;
+    ila_fill(-1);
+    tcl_send(ila_state_tcl(there_of(u.ltx), connect), [this](const TclEvent& e) {
+        if (!ilaui_) return;
+        IlaUi& v = *ilaui_;
+        v.busy = IlaUi::kIdle;
+        std::string why;
+        if (!e.ok) {
+            v.said = "Vivado: " + e.result, v.said_error = true;
+        } else if (!ila_read_state(e.result, &v.st, &why)) {
+            v.said = why, v.said_error = true;
+        } else {
+            v.have = true;
+            if (v.st.ila.empty()) v.said = "No ILA in the design the FPGA has" + std::string(v.bit.empty() ? "" : " (p programs it with " + leaf(v.bit) + ")"), v.said_error = true;
+            else if (v.said_error) v.said.clear(), v.said_error = false;
+        }
+        ila_fill(-1);
+    });
+}
+
+// A change sent to Vivado (a probe's condition, a setting), then the state read again.
+void App::ila_set(const std::string& tcl) {
+    IlaUi& u = *ilaui_;
+    if (u.busy == IlaUi::kWaiting) return notify("Waiting for the trigger", 1);
+    u.busy = IlaUi::kSetting;
+    tcl_send("set ::blit_i [lindex [get_hw_ilas -quiet -of_objects [current_hw_device]] 0]; " + tcl, [this](const TclEvent& e) {
+        if (!ilaui_) return;
+        ilaui_->busy = IlaUi::kIdle;
+        if (!e.ok) ilaui_->said = "Vivado: " + e.result, ilaui_->said_error = true;
+        ila_read(false);
+    });
+}
+
+// Armed (r), or captured at once (t): the capture written and opened.
+void App::ila_capture(bool now) {
+    IlaUi& u = *ilaui_;
+    if (u.busy == IlaUi::kWaiting) return notify("Waiting for the trigger", 1);
+    if (!u.have || u.st.ila.empty()) return notify("No ILA to capture with", 1);
+    u32 n = 1;
+    for (const auto& [path, when] : u.captures) {
+        const std::string l = leaf(path);
+        if (l.starts_with("capture-")) n = std::max<u32>(n, static_cast<u32>(std::strtoul(l.c_str() + 8, nullptr, 10)) + 1);
+    }
+    char name[32];
+    std::snprintf(name, sizeof name, "capture-%03u.csv", n);
+    const std::string path = u.root + "/.blit/ila/" + name;
+    std::string err;
+    if (!fs_mkdirs(u.root + "/.blit/ila", &err)) return notify(err, 1);
+    u.busy = IlaUi::kWaiting;
+    u.since_ns = now_ns();
+    u.shown_s = 0;
+    u.said.clear(), u.said_error = false;
+    ila_fill(-1);
+    const std::string cmd = "set ::blit_i [lindex [get_hw_ilas -quiet -of_objects [current_hw_device]] 0]; run_hw_ila " + std::string(now ? "-trigger_now " : "") +
+                            "$::blit_i; if {[catch {wait_on_hw_ila -timeout " + std::to_string(u.wait_minutes) + " $::blit_i} ::blit_e]} {error \"no trigger: $::blit_e\"}; "
+                            "set ::blit_d [upload_hw_ila_data $::blit_i]; write_hw_ila_data -force -csv_file " +
+                            tcl_quote(there_of(path)) + " $::blit_d; set ::blit_d";
+    tcl_send(cmd, [this, path](const TclEvent& e) {
+        if (!ilaui_) return;
+        IlaUi& v = *ilaui_;
+        v.busy = IlaUi::kIdle;
+        if (!e.ok) {
+            v.said = "Vivado: " + e.result, v.said_error = true;
+            ila_fill(-1);
+            return;
+        }
+        v.captures.insert(v.captures.begin(), {path, clock_now()});
+        v.said = "Captured: " + leaf(path), v.said_error = false;
+        ila_fill(-1);
+        wave_show(path, true, true);  // (an ILA capture's cursor goes to its trigger)
+    });
+}
+
+// p: the FPGA programmed with the bitstream beside the probes file (its
+// configuration memory: a power cycle brings back what the board's flash has).
+void App::ila_program() {
+    IlaUi& u = *ilaui_;
+    if (u.busy == IlaUi::kWaiting) return notify("Waiting for the trigger", 1);
+    if (u.bit.empty()) return notify("No bitstream (.bit) in the project", 1);
+    u.busy = IlaUi::kProgramming;
+    ila_fill(-1);
+    tcl_send("set ::blit_v [current_hw_device]; if {$::blit_v eq \"\"} {error {no FPGA: R connects to the board}}; set_property PROGRAM.FILE " + tcl_quote(there_of(u.bit)) + " $::blit_v; program_hw_devices $::blit_v; refresh_hw_device -quiet $::blit_v",
+             [this](const TclEvent& e) {
+                 if (!ilaui_) return;
+                 IlaUi& v = *ilaui_;
+                 v.busy = IlaUi::kIdle;
+                 if (!e.ok) v.said = "Vivado: " + e.result, v.said_error = true;
+                 else v.said = "Programmed with " + leaf(v.bit), v.said_error = false;
+                 ila_read(false);
+             });
+}
+
+void App::ila_fill(i64 line) {
+    IlaUi& u = *ilaui_;
+    Doc* d = find_doc(u.doc);
+    if (!d) return;
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    u64 lines = 0;
+    auto add = [&](std::string_view s, u8 st) {
+        off.push_back(static_cast<u32>(text.size()));
+        style.push_back(st);
+        text += s;
+    };
+    auto nl = [&] {
+        add("\n", 0);
+        ++lines;
+    };
+    auto pad = [](std::string s, size_t w) {
+        if (s.size() < w) s += std::string(w - s.size(), ' ');
+        return s + "  ";
+    };
+    const IlaState& s = u.st;
+    d->title = s.ila.empty() ? std::string("ILA") : "ILA: " + s.ila;
+    add(s.ila.empty() ? std::string("ILA") : s.ila, 3);
+    if (!s.device.empty()) add(" \xC2\xB7 " + s.device + (s.part.empty() ? std::string() : " (" + s.part + ")"), 4);
+    if (!s.status.empty()) add(" \xC2\xB7 " + s.status, 4);
+    nl();
+    const std::string ltx = !s.ltx.empty() ? s.ltx : u.ltx;
+    add(ltx.empty() ? std::string("No probes file (.ltx)") : "Probes " + leaf(ltx) + (u.bit.empty() ? std::string() : " \xC2\xB7 bitstream " + leaf(u.bit)), 4);
+    nl();
+    nl();
+    size_t wide = 5;
+    for (const IlaProbe& p : s.probes) wide = std::max(wide, p.name.size());
+    add(pad("Probe", wide) + pad("Bits", 4) + "Trigger", 4);
+    nl();
+    u.first_probe = lines;
+    for (const IlaProbe& p : s.probes) {
+        add(pad(p.name, wide) + pad(std::to_string(p.width), 4), 0);
+        if (p.compare.empty()) add("data", 4);
+        else {
+            const IlaCompare c = ila_compare_parse(p.compare, p.width);
+            add(ila_compare_shown(c), c.op == IlaOp::kAny ? 4 : 3);
+        }
+        nl();
+    }
+    nl();
+    u.first_setting = lines;
+    const u32 values[] = {s.depth, s.windows, s.position, u.wait_minutes};
+    for (size_t i = 0; i < std::size(kSettings); ++i) {
+        add(pad(kSettings[i], wide + 6), 0);
+        add(i < 3 && !u.have ? std::string("-") : std::to_string(values[i]), 3);
+        if (i == 0 && s.windows > 1) add(" (" + std::to_string(s.depth / std::max(1u, s.windows)) + " a window)", 4);
+        nl();
+    }
+    nl();
+    u.status_line = lines;
+    switch (u.busy) {
+        case IlaUi::kReading: add("Reading the ILA\xE2\x80\xA6", 4); break;
+        case IlaUi::kSetting: add("Setting\xE2\x80\xA6", 4); break;
+        case IlaUi::kProgramming: add("Programming the FPGA\xE2\x80\xA6", 4); break;
+        case IlaUi::kWaiting: {
+            const u64 secs = (now_ns() - u.since_ns) / 1'000'000'000ull;
+            add("Waiting for the trigger \xC2\xB7 " + std::to_string(secs) + " s of " + std::to_string(u.wait_minutes) + " min", 3);
+            break;
+        }
+        case IlaUi::kIdle: add(u.said.empty() ? std::string(" ") : u.said, u.said_error ? 2 : 4); break;
+    }
+    nl();
+    nl();
+    add("Captures", 4);
+    nl();
+    u.first_capture = lines;
+    for (const auto& [path, when] : u.captures) {
+        add(pad(leaf(path), 18), 0);
+        add(when, 4);
+        nl();
+    }
+    d->style_bits[2] = kInkDiagnostic << kCellInkShift;
+    // (A first fill: the cursor on the first probe.)
+    if (line < 0 && !u.placed && !s.probes.empty()) line = static_cast<i64>(u.first_probe), u.placed = true;
+    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), line, 0);
+    u.shown_s = u.busy == IlaUi::kWaiting ? static_cast<i64>((now_ns() - u.since_ns) / 1'000'000'000ull) : -1;
+}
+
+bool App::ila_doc(const Doc& d) const { return ilaui_ && ilaui_->doc && d.id == ilaui_->doc; }
+
+// While it waits for the trigger: the next second, to show it.
+int App::ila_wait_ms() const {
+    if (!ilaui_ || ilaui_->busy != IlaUi::kWaiting) return -1;
+    const u64 ran = now_ns() - ilaui_->since_ns;
+    if (static_cast<i64>(ran / 1'000'000'000ull) != ilaui_->shown_s) return 0;
+    return static_cast<int>((1'000'000'000ull - ran % 1'000'000'000ull) / 1'000'000ull) + 1;
+}
+
+void App::ila_tick() {
+    if (ila_wait_ms() != 0) return;
+    ila_fill(-1);
+    dirty_ = true;
+}
+
+// Keys in the tab: on a probe Left, Right (h, l) and Enter; on a setting
+// Enter; on a capture Enter; anywhere r, t, p and R.
+bool App::ila_key(const SDL_KeyboardEvent& k) {
+    if (!pane_->doc || !ila_doc(*pane_->doc) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
+    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    IlaUi& u = *ilaui_;
+    const bool shift = k.mod & SDL_KMOD_SHIFT;
+    const u64 line = pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor());
+    const bool enter = k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER;
+    const IlaState& s = u.st;
+    if (shift) {
+        if (k.key != SDLK_R) return false;
+        term_drop_text_ = true;
+        ila_read(true);
+        return true;
+    }
+    if (line >= u.first_probe && line < u.first_probe + s.probes.size()) {
+        const IlaProbe& p = s.probes[line - u.first_probe];
+        const int by = k.key == SDLK_LEFT || k.key == SDLK_H ? -1 : k.key == SDLK_RIGHT || k.key == SDLK_L ? 1 : 0;
+        if ((by || enter) && p.compare.empty()) {
+            term_drop_text_ = true;
+            notify(p.name + " is a probe for data only, not the trigger", 1);
+            return true;
+        }
+        const std::string set = "set_property TRIGGER_COMPARE_VALUE ";
+        const std::string of = " [get_hw_probes " + tcl_quote(p.name) + " -of_objects $::blit_i]";
+        if (by) {
+            term_drop_text_ = true;
+            IlaCompare c = ila_compare_parse(p.compare, p.width);
+            const bool was_value = c.op <= IlaOp::kGtEq;
+            c.op = ila_op_step(c.op, p.width, by);
+            if (c.op <= IlaOp::kGtEq && !was_value) c.radix = 'h', c.value = "0";
+            ila_set(set + ila_compare_text(c) + of);
+            return true;
+        }
+        if (enter) {
+            term_drop_text_ = true;
+            const IlaCompare c = ila_compare_parse(p.compare, p.width);
+            find_choose(kFindInput, p.name + (c.op <= IlaOp::kGtEq ? " " + ila_compare_shown(c).substr(0, ila_compare_shown(c).find(' ')) : std::string(" ==")), {},
+                        [this, name = p.name, compare = p.compare, width = p.width, set, of](const std::string& v) {
+                            if (!ilaui_) return;
+                            IlaCompare typed = ila_compare_parse(compare, width);
+                            std::string why;
+                            if (!ila_value_typed(v, &typed, &why)) return notify(why, 1);
+                            ila_set(set + ila_compare_text(typed) + of);
+                        });
+            return true;
+        }
+    }
+    if (enter && line >= u.first_setting && line < u.first_setting + std::size(kSettings)) {
+        term_drop_text_ = true;
+        const size_t i = line - u.first_setting;
+        const u32 now[] = {s.depth, s.windows, s.position, u.wait_minutes};
+        find_choose(kFindInput, kSettings[i] + std::string(" (") + std::to_string(now[i]) + ")", {}, [this, i](const std::string& v) {
+            if (!ilaui_) return;
+            char* end = nullptr;
+            const unsigned long n = std::strtoul(v.c_str(), &end, 10);
+            if (v.empty() || (end && *end)) return notify("Not a number: " + v, 1);
+            if (i == 3) {
+                ilaui_->wait_minutes = static_cast<u32>(std::max(1ul, n));
+                return ila_fill(-1);
+            }
+            static constexpr const char* kProps[] = {"CONTROL.DATA_DEPTH", "CONTROL.WINDOW_COUNT", "CONTROL.TRIGGER_POSITION"};
+            ila_set("set_property " + std::string(kProps[i]) + " " + std::to_string(n) + " $::blit_i");
+        });
+        return true;
+    }
+    if (enter && line >= u.first_capture && line < u.first_capture + u.captures.size()) {
+        term_drop_text_ = true;
+        wave_show(u.captures[line - u.first_capture].first, true, false);
+        return true;
+    }
+    switch (k.key) {
+        case SDLK_R: term_drop_text_ = true; ila_capture(false); return true;
+        case SDLK_T: term_drop_text_ = true; ila_capture(true); return true;
+        case SDLK_P: term_drop_text_ = true; ila_program(); return true;
+        default: return false;
+    }
+}
+
+bool App::ila_busy() const { return ilaui_ && ilaui_->busy != IlaUi::kIdle; }
+
+std::string App::ila_dump() {
+    if (!ilaui_) return "no ILA";
+    const Doc* d = find_doc(ilaui_->doc);
+    if (!d) return "no tab";
+    std::string t = d->title + " | " + d->ed.buf.text(0, d->ed.buf.size());
+    for (size_t at = 0; (at = t.find('\n', at)) != std::string::npos;) t.replace(at, 1, " | ");
+    return t;
+}
+
+}  // namespace blit

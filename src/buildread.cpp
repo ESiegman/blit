@@ -1,6 +1,9 @@
 #include "buildread.hpp"
 
+#include <format>
+
 #include "json.hpp"
+#include "remarks.hpp"
 
 namespace blit {
 
@@ -49,6 +52,21 @@ std::string uri_path(std::string_view uri) {
         }
     }
     return out;
+}
+
+// A remark's file: a whole path as it is; a relative one (from where the
+// compiler ran) found from the folder of the file read, or one above it.
+std::string remark_path(const std::string& f, const Where& w, const std::function<bool(const std::string&)>& exists) {
+    if (!f.empty() && f[0] == '/') return w.prefix + tidy_path(f);
+    std::string dir = w.dir;
+    for (int up = 0; exists && up < 4 && !dir.empty(); ++up) {
+        const std::string there = w.prefix + tidy_path(dir + "/" + f);
+        if (exists(there)) return there;
+        const size_t slash = dir.rfind('/');
+        if (slash == std::string::npos || dir == "/") break;
+        dir = slash == 0 ? "/" : dir.substr(0, slash);
+    }
+    return w.prefix + tidy_path(w.dir + "/" + f);
 }
 
 // ---------------------------------------------------------------- SARIF
@@ -248,11 +266,98 @@ std::vector<std::string_view> json_values(std::string_view text) {
     return out;
 }
 
+// macOS's crash report (.ips: a line of JSON about it, then the report as
+// JSON): the thread that crashed, the crash at its innermost frame with a
+// source line (the program's own, where it has its debug information),
+// every frame a note under it; why it crashed (the exception, the signal,
+// abort's message) its message.
+bool read_ips(std::string_view text, const std::function<bool(const std::string&)>& exists, std::vector<BuildProblem>* out) {
+    const size_t nl = text.find('\n');
+    if (nl == std::string_view::npos) return false;
+    json::Doc head, body;
+    if (!head.parse(std::string(text.substr(0, nl))) || !head.root()["bug_type"].exists()) return false;
+    if (!body.parse(std::string(text.substr(nl + 1))) || !body.root()["threads"].is_array()) return false;
+    const json::Value r = body.root();
+    std::string why;
+    const json::Value ex = r["exception"];
+    if (ex.is_object()) {
+        why = std::string(ex["type"].str());
+        if (!ex["signal"].str().empty()) why += " (" + std::string(ex["signal"].str()) + ")";
+        if (!ex["subtype"].str().empty()) why += ": " + std::string(ex["subtype"].str());
+    }
+    if (const json::Value t = r["termination"]; t.is_object() && !t["indicator"].str().empty() && why.empty()) why = std::string(t["indicator"].str());
+    if (const json::Value a = r["asi"]; a.is_object())  // (abort()'s, an assertion's message: "Application Specific Information")
+        for (const json::Value lib : a)
+            for (const json::Value line : lib)
+                if (!line.str().empty()) why += (why.empty() ? "" : "; ") + std::string(line.str());
+    if (why.empty()) why = "it crashed";
+    std::vector<std::string> images;
+    for (const json::Value im : r["usedImages"]) images.emplace_back(im["path"].str().empty() ? im["name"].str() : im["path"].str());
+    json::Value crashed;
+    for (const json::Value th : r["threads"])
+        if (th["triggered"].boolean()) crashed = th;
+    if (!crashed.exists()) crashed = r["threads"].at(0);
+    BuildProblem p;
+    p.severity = 1;
+    p.code = "crash";
+    bool placed = false;
+    for (const json::Value f : crashed["frames"]) {
+        const i64 im = f["imageIndex"].integer(-1);
+        const std::string image = im >= 0 && static_cast<size_t>(im) < images.size() ? images[static_cast<size_t>(im)] : std::string();
+        std::string name(f["symbol"].str());
+        if (name.empty()) name = "0x" + std::format("{:x}", static_cast<u64>(f["imageOffset"].integer()));
+        BuildNote n;
+        n.message = name + (image.empty() ? "" : " (" + image.substr(image.find_last_of('/') + 1) + ")");
+        std::string file(f["sourceFile"].str());
+        if (!file.empty() && file.front() != '/' && exists) {  // (a name alone: the file of the project with it, if one is)
+            if (!exists(file)) file.clear();
+        }
+        if (!file.empty()) n.path = file, n.line = static_cast<u32>(f["sourceLine"].integer());
+        if (!placed && !n.path.empty() && n.line) {
+            p.path = n.path, p.line = n.line;
+            p.message = "Crash: " + why + " in " + name;
+            placed = true;
+        }
+        p.notes.push_back(std::move(n));
+    }
+    if (!placed) {  // (no frame with its source: said at the report)
+        p.message = "Crash: " + why + (p.notes.empty() ? std::string() : " in " + p.notes.front().message);
+        p.line = 1;
+    }
+    out->push_back(std::move(p));
+    return true;
+}
+
 }  // namespace
 
 bool read_problems(std::string_view text, const std::string& path, const std::function<bool(const std::string&)>& exists, std::vector<BuildProblem>* out,
                    std::string* kind) {
     const Where w = where_of(path);
+    // macOS's crash report.
+    if (path.ends_with(".ips") && read_ips(text, exists, out)) {
+        if (out->back().path.empty()) out->back().path = path;
+        *kind = "crash report";
+        return true;
+    }
+    // Clang's optimisation remarks: what it did not do (a missed inlining or
+    // vectorisation), a warning at its place; what it did, only in the table
+    // of them (App::remarks_open).
+    if (looks_like_remarks(text)) {
+        for (Remark& r : parse_remarks(text)) {
+            if (out->size() >= BuildScan::kMaxProblems) break;
+            if ((r.kind != "Missed" && r.kind != "Failure") || r.file.empty()) continue;
+            BuildProblem p;
+            p.path = remark_path(r.file, w, exists);
+            p.line = std::max<u32>(1, r.line);
+            p.col = r.col;
+            p.severity = 2;
+            p.message = message_of(r.message + (r.function.empty() ? "" : " (in " + r.function + ")"));
+            p.code = r.pass + (r.name.empty() ? "" : "/" + r.name);
+            out->push_back(std::move(p));
+        }
+        *kind = "optimisation remarks";
+        return true;
+    }
     const size_t first = text.find_first_not_of(" \t\r\n");
     const char c = first == std::string_view::npos ? '\0' : text[first];
     // JSON: SARIF, or GCC's (a build's log of it has an array for each file

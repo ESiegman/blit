@@ -141,6 +141,13 @@ private:
 
     // The bytes: a line being put together, and where in an escape sequence they are.
     enum : u8 { kText, kEsc, kEscMore, kCsi, kString, kStringEsc } esc_ = kText;
+    // An OSC sequence's text (ESC ] ... BEL): blit's own, from its pytest
+    // plugin, a test's result as it comes (osc()); the others, nothing.
+    bool osc_on_ = false;
+    std::string osc_;
+    std::unordered_set<std::string> tested_;  // (the places it said tests failed at: pytest's own line for one after, "file:9: AssertionError", is the same failure)
+    bool telling_ = false;
+    void osc(std::string_view text);
     bool cr_ = false;  // a carriage return: what comes next is written over the line
     std::string line_;
     u64 lines_ = 0;
@@ -290,6 +297,9 @@ public:
         std::string name, framework;  // (framework: "GoogleTest", "Catch2", "doctest", "Unity", "CTest")
         u8 result = 0;                // 1 passed, 2 failed, 3 skipped
         std::string message;          // a failure's, or why it was skipped
+        std::string path;             // (pytest's, from blit's plugin: where it failed, and how long it took)
+        u32 line = 0;
+        double seconds = 0;
     };
     // A size the output gave: a memory region's, as the linker's
     // --print-memory-usage has it (total: the region's), or a section's from

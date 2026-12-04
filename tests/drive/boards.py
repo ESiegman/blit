@@ -134,11 +134,142 @@ def test_qemu(t):
         t.check(
             "QEMU: a breakpoint, a step, the registers; Shift+F5 ends it",
             got + " ;; " + left(t),
-            "stopped (breakpoint); stack: square@12 main@19; vars: x=1 y=0 ;; stopped (step); stack: square@13 main@19; vars: x=1 y=1 ;; Variables | ▾ Arguments | x = 1  (u32) | ▾ Locals | y = 1  (u32) | ▾ Registers | r0 = 1  (long) | r1 = 0  (long) | r2 = 0  (long) ;; idle ;; nothing left",
+            "stopped (breakpoint); stack: square@12 main@19; vars: x=1 y=0 ;; stopped (step); stack: square@13 main@19; vars: x=1 y=1 ;; Variables | ▾ Arguments | x = 1  (u32) | ▾ Locals | y = 1  (u32) | ▾ Registers | r0 = 0x00000001  (long) | r1 = 0x00000000  (long) | r2 = 0x00000000  (long) ;; idle ;; nothing left",
         )
         # (Restart: QEMU ended, and another started, to main again.)
         got = run(t, "key:F5;debugwait:stopped;key:F10;debugwait:stopped;key:cmd+shift+F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle")
         t.check("QEMU: restart, to main again", got + " ;; " + left(t), "stopped (breakpoint); stack: main@17; vars: ;; nothing left")
+    finally:
+        end_qemus(t)
+
+
+def test_live_watch(t):
+    # Live watch: an expression added before the session; F5 starts QEMU with
+    # its QMP on a port of its own; at main its address, size and type are
+    # asked of gdb; run on, the value is read through QMP while the board
+    # runs and changes in the tab; paused, it stays; Shift+F5 ends the reader.
+    setup(t)
+    try:
+        board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", %s } }' % gdb(t))
+        got = run(t, "command:Watch live\u2026;text:total;key:Return;livedump;key:F5;debugwait:stopped;debugwait:answers;command:Show the live watch;livewait:= 0;livedump;"
+                     "key:F5;livewait:running;livewait:changed;livedump;livewait:changed;livedump;key:F6;debugwait:stopped;key:shift+F5;debugwait:idle;livedump")
+        parts = [re.sub(r"0x2000[0-9a-f]{4}", "0x2000####", re.sub(r"= [1-9][0-9]*", "= N", p)) for p in got.split(" ;; ")]
+        t.check("the live watch: before, at main, running (twice), ended", parts,
+                ["Live watch \u00b7 no session (F5 starts one)|total  = (its address at the next stop)",
+                 "Live watch \u00b7 10 Hz \u00b7 QEMU's QMP \u00b7 stopped|total  = 0  unsigned int  0x2000####",
+                 "Live watch \u00b7 10 Hz \u00b7 QEMU's QMP \u00b7 running|total  = N  unsigned int  0x2000####",
+                 "Live watch \u00b7 10 Hz \u00b7 QEMU's QMP \u00b7 running|total  = N  unsigned int  0x2000####",
+                 "Live watch \u00b7 no session (F5 starts one)|total  = (its address at the next stop)"])
+        t.check("the values read while running differ", parts and got.split(" ;; ")[2] != got.split(" ;; ")[3], True)
+        t.check("QEMU ended with it", left(t), "nothing left")
+    finally:
+        end_qemus(t)
+
+
+def test_chained_sessions(t):
+    # debug.chain: F5 on "a" starts its session; once it has stopped at main,
+    # it is parked and "b"'s started (another QEMU, its own ELF), and stops
+    # at its main: both in the Sessions list, "b" in front, "a" chosen again.
+    P = setup(t)
+    try:
+        shutil.copy(os.path.join(t.here, "boards", "rtos.c"), P)
+        r = subprocess.run([tools(t)["cc"], "-mcpu=cortex-m3", "-mthumb", "-g", "-O0", "-nostdlib", "-T", "cm.ld", "-o", "rtos.elf", "rtos.c"], cwd=P)
+        if r.returncode:
+            raise drive.Failed("rtos.c did not build")
+        qemu = '{ "chip": "mps2-an385", "debug": { "preset": "qemu", %s } }' % gdb(t)
+        t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "a", "program": "cm.elf", "board": %s, "debug": { "chain": ["b"] } },'
+                ' { "name": "b", "program": "rtos.elf", "board": %s } ] }\n' % (qemu, qemu))
+        got = run(t, "key:F5;debugwait:stopped;debugdump;builddump;key:shift+F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle")
+        got = re.sub(r"; vars:[^;]*?( ;;|$)", r"\1", got)
+        t.check("both started, b in front, then a", got, "sessions: *b stopped, a stopped; stopped (breakpoint); stack: main@126 ;; Run: >a b ;; stopped (breakpoint); stack: main@17")
+        t.check("QEMU ended with them", left(t), "nothing left")
+        # (A chain naming no configuration: said.)
+        t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "a", "program": "cm.elf", "board": %s, "debug": { "chain": ["c"] } } ] }\n' % qemu)
+        t.check("a chain naming none", run(t, "builddump"), "blit: .blit/run.json: a's debug.chain names \"c\", which is no configuration ;; Run: >a")
+    finally:
+        end_qemus(t)
+
+
+def test_rtos(t):
+    # The Kernel tab: tests/boards/rtos.c lays FreeRTOS's lists, tasks and
+    # queue registry out as its kernel would (no scheduler); stopped where
+    # it has, the tab is read (gdb asked for the layouts, memory through the
+    # session) and says each task's state, what it waits on, its stack, and
+    # the queue and mutex; Enter goes from a task to what it waits on; after
+    # the session, it says what it read at the last stop.
+    P = setup(t)
+    try:
+        shutil.copy(os.path.join(t.here, "boards", "rtos.c"), P)
+        r = subprocess.run([tools(t)["cc"], "-mcpu=cortex-m3", "-mthumb", "-g", "-O0", "-nostdlib", "-T", "cm.ld", "-o", "rtos.elf", "rtos.c"], cwd=P)
+        if r.returncode:
+            raise drive.Failed("rtos.c did not build")
+        with open(P + "/rtos.c") as f:
+            at = [i + 1 for i, l in enumerate(f.read().split("\n")) if "break here" in l][0]
+        t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "rtos.elf", "board": { "chip": "mps2-an385", "debug": { "preset": "qemu", %s } } } ] }\n' % gdb(t))
+        out = t.once("workdir:%s;break:%d;command:Show the RTOS's tasks and queues;rtosdump;key:F5;debugwait:stopped;key:F5;debugwait:stopped;rtoswait:lock;rtosdump;"
+                     "command:Show the RTOS's tasks and queues;rtosdump:cursor;key:Down;key:Down;key:Down;rtosdump:cursor;key:Return;rtosdump:cursor;key:shift+F5;debugwait:idle;rtosdump" % (P, at), P + "/rtos.c", cwd=P)
+        got = " ;; ".join(l.replace(t.dir, "@") for l in out)
+        parts = got.split(" ;; ")
+        t.check("before a session", parts[0], "No board is stopped: the kernel's objects are read at each stop (F5 starts a session)")
+        t.check("at the stop", [p for p in parts if p.startswith("FreeRTOS")][:1], [
+            "FreeRTOS at the last stop \u00b7 tick 1234 \u00b7 4 tasks \u00b7 2 queues"
+            "|Enter goes to what a task waits on, or to a mutex's holder \u00b7 r reads again"
+            "|Tasks"
+            "|  uart    blocked, priority 3, waiting for receiving from rx \u00b7 stack 232 B free, least 208 B of 256 B"
+            "|  blink   running, priority 2 \u00b7 stack 216 B free, least 176 B of 256 B"
+            "|  logger  suspended, priority 1 \u00b7 stack 240 B free, least 224 B of 256 B"
+            "|  IDLE    ready, priority 0 \u00b7 stack 224 B free, least 192 B of 256 B"
+            "|Queues, semaphores and mutexes"
+            "|  rx      queue, 0 of 4 waiting (8 B each) \u00b7 receiving: uart"
+            "|  lock    mutex, held by blink"])
+        t.check("the cursor: at the top, on uart, Enter: on rx", [p.split("  ")[1] if p.startswith("  ") else p[:8] for p in parts[2:5]], ["FreeRTOS", "uart", "rx"])
+        t.check("after the session: as read", parts[-1].split("|")[0], "FreeRTOS at the last stop \u00b7 tick 1234 \u00b7 4 tasks \u00b7 2 queues")
+        t.check("QEMU ended with it", left(t), "nothing left")
+    finally:
+        end_qemus(t)
+
+
+FAKE_OPENOCD = """#!/usr/bin/env python3
+# A stand-in for OpenOCD's read back: each `dump_image FILE ADDR LEN` written
+# from $FAKE_FLASH (the flash's bytes from 0), the line it was run with logged.
+import os, sys
+args = sys.argv[1:]
+open(os.environ["LOG"], "a").write("openocd " + " ".join(args) + "\\n")
+flash = open(os.environ["FAKE_FLASH"], "rb").read()
+for i, a in enumerate(args):
+    if i and args[i - 1] == "-c" and a.startswith("dump_image "):
+        _, f, addr, n = a.split()
+        addr, n = int(addr, 0), int(n, 0)
+        open(f, "wb").write(flash[addr:addr + n])
+"""
+
+
+def test_reading_the_flash_back(t):
+    # The flash read back and compared with the image: through the session
+    # while it is stopped (QEMU, readMemory: the same); with no session,
+    # through OpenOCD's dump_image (a stand-in: the same, then a byte changed).
+    P = setup(t)
+    try:
+        board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", %s } }' % gdb(t))
+        got = run(t, "key:F5;debugwait:stopped;command:Read the flash back and compare;debugwait:answers;settle;fwdump;key:shift+F5;debugwait:idle")
+        t.check("through the session: the same", re.sub(r"\(\d+ B", "(# B", [g for g in got.split(" ;; ") if "\u21c4" in g][0].split("|")[0]), "cm.elf \u21c4 the flash: the same (# B in 1 range)")
+        objcopy = shutil.which("arm-none-eabi-objcopy")
+        if not objcopy:
+            return
+        subprocess.run([objcopy, "-O", "binary", "cm.elf", "flash.bin"], cwd=P, check=True)
+        t.write("bin/openocd", FAKE_OPENOCD, 0o755)
+        board(t, '{ %s, "debug": "openocd" }' % STLINK)
+        env = {"PATH": t.path("bin") + os.pathsep + t.env["PATH"], "FAKE_FLASH": P + "/flash.bin"}
+        got = run(t, "command:Read the flash back and compare;settle;fwdump", env=env)
+        t.check("through OpenOCD: the same", re.sub(r"\(\d+ B", "(# B", got.split(" ;; ")[-1].split("|")[0]), "cm.elf \u21c4 the flash: the same (# B in 1 range)")
+        line = [l for l in open(t.path("log")).read().split("\n") if l.startswith("openocd ")][-1]
+        t.check("OpenOCD's line", re.sub(r"\S*/readback/\d+-0\.bin", "FILE", re.sub(r"0x[0-9a-f]{8} \d+", "0x00000000 N", line)),
+                "openocd -c gdb_port disabled -c tcl_port disabled -c telnet_port disabled -f interface/stlink.cfg -c adapter serial 004D00283133510F37363734 -f target/stm32f4x.cfg -c init -c dump_image FILE 0x00000000 N -c shutdown")
+        flash = bytearray(open(P + "/flash.bin", "rb").read())
+        flash[0x10] ^= 0xFF
+        open(P + "/flash.bin", "wb").write(flash)
+        got = run(t, "command:Read the flash back and compare;settle;fwdump", env=env)
+        t.check("a byte changed: found", got.split(" ;; ")[-1].split("|")[::2], ["cm.elf \u21c4 the flash: 1 difference", "  0x00000010  1 B  differ"])
     finally:
         end_qemus(t)
 
@@ -269,8 +400,11 @@ def test_what_each_preset_starts(t):
     t.write("usb-v2/6-3/serial", b"\140\150\303\277\050\140\150\303\277\050\140\150\303\277\050\n")
     t.env["BLIT_USB_ROOT"] = t.path("usb-v2")
     got = plan(t, '{ "probe": {"kind": "stlink", "serial": "6068C3BF286068C3BF286068C3BF28", "usb": "0483:3748"}, "chip": "STM32H743XIHx", "debug": "openocd" }')
-    del t.env["BLIT_USB_ROOT"]
     t.check("openocd, an ST-LINK V2: by where it is plugged in", "".join(a + "|" for a in sorted(set(re.findall(r"adapter [a-z ]*[^']*", got)))), "adapter usb location 6-3|")
+    # ("probe": "stlink", the kind alone: its interface; OpenOCD takes the ST-LINK it finds.)
+    got = first(plan(t, '{ "probe": "stlink", "chip": "STM32H743XIHx", "debug": "openocd" }'))
+    t.check("\"probe\": \"stlink\": the kind", " ".join(sorted(set(re.findall(r"-f interface/[a-z0-9_-]*\.cfg|adapter [a-z ]*[^']*", got)))), "-f interface/stlink.cfg")
+    del t.env["BLIT_USB_ROOT"]
     t.check(
         "jlink: SEGGER's GDB server",
         first(plan(t, '{ "probe": {"kind": "jlink", "serial": "000801234567", "usb": "1366:0105"}, "chip": "STM32H743ZI" }')),

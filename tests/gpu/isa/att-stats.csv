@@ -1,0 +1,6 @@
+"CodeObj","Vaddr","Instruction","Hitcount","Latency","Stall","Idle","Source"
+2,8448,"; _Z5saxpyifPKfPf",0,0,0,0,"saxpy(float, float const*, float*)"
+2,8448,"s_load_b64 s[2:3], s[0:1], 0x0",4,100,40,0,"@DIR@/kernels.hip:10"
+2,8456,"global_load_b32 v2, v[2:3], off",4,200,0,20,"/opt/rocm/include/hip/amd_detail/amd_hip_runtime.h:251 -> @DIR@/kernels.hip:12"
+2,8464,"s_waitcnt vmcnt(0)",4,600,600,0,"@DIR@/kernels.hip:12"
+2,8468,"v_fmac_f32_e32 v3, s3, v2",4,100,0,0,"@DIR@/kernels.hip:12"

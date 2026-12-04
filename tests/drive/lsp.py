@@ -261,7 +261,7 @@ def test_the_status_bar(t):
     t.check("a tab on no server: none named", got(t, "open:%s/notes.txt;lspsettle;frame;statusdump" % P), "notes.txt | Ln 1, Col 1 Tabs LF Plain text")
     t.check("and back: its server and its problems at once", got(t, "open:%s/notes.txt;lspsettle;open:%s/a.cpp;frame;statusdump" % (P, P)), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Tabs LF C++ · fakec")
     t.check("a problem both the build and the server found: counted once", got(t, "buildrun:make twice;buildwait;lspsettle;frame;statusdump"), "a.cpp | × 2 ▲ 1 Ln 1, Col 1 Tabs LF C++ · fakec")
-    t.check("clangd indexing: how far it has got, beside its name", got(t, "frame;statusdump", init="indexlong"), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Tabs LF C++ · clangd (indexing 1/2)")
+    t.check("clangd indexing: how far it has got, beside its name", got(t, "diagwait;frame;statusdump", init="indexlong"), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Tabs LF C++ · clangd (indexing 1/2)")
     t.check("and nothing once it has finished", got(t, "lspwait:indexed;frame;statusdump", init="index0"), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Tabs LF C++ · clangd")
 
 
@@ -277,7 +277,7 @@ def test_problems_for_the_whole_project(t):
     t.check("and on into the next file's", got(t, opened + "open:%s/a.cpp;key:F8;key:F8;key:F8;dump" % P), ">[a.cpp b.py* c.cpp]")
     t.check("Shift+F8 goes back, round the start into the last file", got(t, opened + "open:%s/a.cpp;key:shift+F8;dump" % P), ">[a.cpp b.py c.cpp*]")
     t.check("a server that reports the whole project's problems: files that are not open too", got(t, "problemswait:file c.cpp (not open);problemsdump", init="pull"), "button: ▶ make | file 5 | file a.cpp | >H 1 text:46aa6896d35a2ff7 | E 1 found ERROR | W 3 found WARN | file c.cpp (not open) | H 1 text:23d998acb00f2736 | W 1 found WARN")
-    t.check("F8 opens a file that is not open, at its problem", got(t, "key:F8;key:F8;key:F8;key:F8;dump", init="pull"), ">[a.cpp c.cpp*]")
+    t.check("F8 opens a file that is not open, at its problem", got(t, "problemswait:file c.cpp (not open);key:F8;key:F8;key:F8;key:F8;dump", init="pull"), ">[a.cpp c.cpp*]")
     # What a server relates to a problem (clangd's relatedInformation: the
     # candidate a call did not match): under it, as a build problem's notes.
     r = P + "/r.cpp"
@@ -993,3 +993,27 @@ def test_document_links(t):
     t.check("no link of the server's: an address written there (its comma left out)", link("text:2j;text:fw;text:gx;lspwait;frame")[1], "blit: opens https://www.blit.dev/x")
     t.check("no link of the server's: a file's name, as gf takes it", link("text:2j;text:$;text:gx;lspwait;frame;vimdump")[0], "NORMAL |  | 1:1 | plain words")
     t.check("nothing there: said", link("text:3j;text:0;text:gx;lspwait;frame")[1], "blit: No link under the cursor")
+
+
+def test_hip_without_rocm(t):
+    """clangd where ROCm is not installed (a Mac whose HIP is built on
+    another machine): told to read HIP without ROCm's headers and device
+    libraries, with Blit's stand-in for <hip/hip_runtime.h> found instead;
+    where it is installed, told nothing."""
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    started = t.path("started.txt")
+    t.init(one("clangd", fake, "--started", started))
+    t.write(".root", "")
+    t.write("a.cpp", "int main() {}\n")
+    t.write("rocm/lib/cmake/hip/hip-config.cmake", "")
+    cache = t.path("cache")
+    t.once("lspwait;frame", t.path("a.cpp"), env={"BLIT_CACHE_DIR": cache, "ROCM_PATH": t.path("rocm")})
+    t.check("ROCm installed: no flags of Blit's", read(started).splitlines()[-1], "null")
+    if any(os.path.isdir(os.path.join("/opt", d, "lib", "cmake")) for d in os.listdir("/opt") if d == "rocm" or d.startswith("rocm-")):
+        t.skip("ROCm is installed in /opt here")
+    t.once("lspwait;frame", t.path("a.cpp"), env={"BLIT_CACHE_DIR": cache, "ROCM_PATH": ""})
+    stub = os.path.join(cache, "hip-stub")
+    t.check("no ROCm: HIP's headers and device libraries left out, the stand-in's folder in", json.loads(read(started).splitlines()[-1]), {"fallbackFlags": ["-nogpuinc", "-nogpulib", "-isystem", stub]})
+    t.check("the stand-in written there", read(os.path.join(stub, "hip", "hip_runtime.h")), read(os.path.join(t.here, "..", "src", "hipstub", "hip", "hip_runtime.h")))
+    t.check("and its _api header beside it", read(os.path.join(stub, "hip", "hip_runtime_api.h")), "#pragma once\n#include <hip/hip_runtime.h>\n")

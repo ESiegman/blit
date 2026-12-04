@@ -1,0 +1,186 @@
+"""The Trace tab (src/traceview.hpp, src/apptrace.cpp): a rocpd database
+(written by hand with the views and columns rocprofiler-sdk's
+data_views.sql gives, as rocprofv3 writes them) and a Chrome trace (clang's
+-ftime-trace) opened with "Open a trace…": the tracks in their tree, the
+spans at the cursor, keys that move, find, follow a correlation id and go
+to the source.
+"""
+
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+HEAD = "app on gpubox · AMD Instinct MI300X VF (gfx942)  rocpd 3.0.4 · 9.00 ms"
+T0 = 5_000_000_000  # (a trace's times are the machine's clock: what the tab shows is from its start)
+
+
+def make_rocpd(t, path, samples=False):
+    """(As an MI300X's rocprofv3 1.4.1 wrote one: a call and what it made
+    joined by stack_id, corr_id the ROCTx range's.) One process (pid 100) and its main thread: a copy to the GPU, two
+    launches (vadd's with its place in the source), a wait; a ROCTx range
+    over the launches; the two kernels on GPU 1's queue; the copy."""
+    src = t.path("proj/app.hip")
+    db = sqlite3.connect(path)
+    for q in ("CREATE TABLE rocpd_metadata (id INTEGER PRIMARY KEY, tag TEXT, value TEXT)",
+              "INSERT INTO rocpd_metadata VALUES (1, 'schema_version', '3.0.4')",
+              "CREATE TABLE processes (pid INTEGER, command TEXT, hostname TEXT, start INTEGER)",
+              "INSERT INTO processes VALUES (100, '/work/app --n 4', 'gpubox', 1)",
+              "CREATE TABLE rocpd_info_agent (type TEXT, absolute_index INTEGER, name TEXT, product_name TEXT)",
+              "INSERT INTO rocpd_info_agent VALUES ('CPU', 0, 'Xeon', 'Xeon'), ('GPU', 1, 'gfx942', 'AMD Instinct MI300X VF')",
+              "CREATE TABLE regions (category TEXT, name TEXT, pid INTEGER, tid INTEGER, start INTEGER, \"end\" INTEGER, stack_id INTEGER, corr_id INTEGER, line_info TEXT)",
+              "CREATE TABLE kernels (name TEXT, agent_abs_index INTEGER, queue TEXT, queue_id INTEGER, start INTEGER, \"end\" INTEGER, stack_id INTEGER, corr_id INTEGER,"
+              " grid_x INTEGER, grid_y INTEGER, grid_z INTEGER, workgroup_x INTEGER, workgroup_y INTEGER, workgroup_z INTEGER, lds_size INTEGER, scratch_size INTEGER, dispatch_id INTEGER)",
+              "CREATE TABLE memory_copies (name TEXT, start INTEGER, \"end\" INTEGER, stack_id INTEGER, corr_id INTEGER, size INTEGER, src_device TEXT, dst_device TEXT)"):
+        db.execute(q)
+    for r in (("HIP_RUNTIME_API_EXT", "hipMemcpy", 0, 2_000_000, 1, "{}"),
+              ("HIP_RUNTIME_API_EXT", "hipLaunchKernel", 2_100_000, 2_200_000, 2, '{"file":"%s","line":12}' % src),
+              ("HIP_RUNTIME_API_EXT", "hipLaunchKernel", 2_300_000, 2_400_000, 3, "{}"),
+              ("HIP_RUNTIME_API_EXT", "hipDeviceSynchronize", 2_400_000, 9_000_000, 4, "{}"),
+              ("MARKER_CORE_RANGE_API", "compute", 2_050_000, 9_000_000, 5, "{}")):
+        db.execute("INSERT INTO regions VALUES (?, ?, 100, 100, ?, ?, ?, 0, ?)", (r[0], r[1], T0 + r[2], T0 + r[3], r[4], r[5]))
+    for k in (("void vadd<float>(float const*, float*, int)", 3_000_000, 6_000_000, 2, 1), ("scale(float*, float, int)", 6_100_000, 8_000_000, 3, 2)):
+        db.execute("INSERT INTO kernels VALUES (?, 1, 'Queue 0', 1, ?, ?, ?, 10, 4096, 1, 1, 256, 1, 1, 0, 0, ?)", (k[0], T0 + k[1], T0 + k[2], k[3], k[4]))
+    db.execute("INSERT INTO memory_copies VALUES ('MEMORY_COPY_HOST_TO_DEVICE', ?, ?, 1, 0, 4194304, 'Xeon', 'gfx942')", (T0 + 500_000, T0 + 1_900_000))
+    if samples:  # (rocprof-sys's: each frame a row, outermost first; its own library's and its handler's among them)
+        db.execute("CREATE TABLE samples (category TEXT, pid INTEGER, tid INTEGER, timestamp INTEGER, event_id INTEGER, extdata TEXT, line_info TEXT)")
+        app, tool = "/work/app", "/opt/rocm/lib/librocprof-sys.so.1.9.0"
+        event = 0
+        for n, leaf in enumerate(["setup", "setup", "inner", "inner"]):
+            for name, module, line in (("main", app, None), (leaf, app, 12 if leaf == "inner" else None), ("__sigaction", "/lib/libc.so.6", None), ("tool_frame", tool, None)):
+                event += 1
+                db.execute("INSERT INTO samples VALUES ('timer_sampling', 100, 100, ?, ?, ?, ?)",
+                           (T0 + 100_000 + n * 500_000, event, '{"file":"%s","name":"%s"}' % (module, name), '{"file":"%s","line":%d}' % (src, line) if line else "{}"))
+    db.commit()
+    db.close()
+
+
+def label(line):
+    """A track line's label: its text up to the spans (two blanks, or a span's or the cursor's cell)."""
+    return re.split(r"  |[\u2502\u2580-\u259f]", line.strip())[0].strip()
+
+
+def setup(t):
+    os.makedirs(t.path("proj"), exist_ok=True)
+    t.write("proj/app.hip", "".join("line %d\n" % i for i in range(1, 30)))
+    make_rocpd(t, t.path("proj/run_results.db"))
+    t.init(INIT)
+
+
+def opened(t, what, after=""):
+    return t.once("workdir:%s;frame;command:Open a trace…;key:ctrl+U;text:%s;key:Return;tracewait;frame;%s" % (t.path("proj"), what, after), size="1400x900")
+
+
+def test_a_rocpd_trace(t):
+    setup(t)
+    got = opened(t, t.path("proj/run_results.db"), "tracedump")
+    t.check("the tab named for its file", got[0], "Trace: run_results.db")
+    t.check("the heading: the program, where it ran, its GPU, and what is in it", got[1].strip()[:len(HEAD)], HEAD)
+    t.check("the window shown", got[2].strip(), "0 ns – 9.00 ms (9.18 ms shown)")
+    labels = [label(l) for l in got[5:14]]
+    t.check("the tracks: the process, its thread's calls and markers, the GPU and its queue, the copies", labels[:7],
+            ["▾ app 100", "Main thread 100", "Markers 100", "▾ GPU 1 · AMD In", "Queue 0", "▾ Memory copies", "Host to device"])
+
+
+def test_moving_about(t):
+    setup(t)
+    got = opened(t, t.path("proj/run_results.db"), "tracedump:status")
+    t.check("the cursor at the start, on the thread's first call", got[-1], "hipMemcpy · 2.00 ms · at 0 ns · HIP_RUNTIME_API_EXT · f: 1 linked span")
+    got = opened(t, t.path("proj/run_results.db"), "key:w;frame;tracedump:status")
+    t.check("w: the next call", got[-1], "hipLaunchKernel · 100 µs · at 2.10 ms · HIP_RUNTIME_API_EXT · f: 1 linked span")
+    got = opened(t, t.path("proj/run_results.db"), "key:w;key:f;frame;tracedump:status")
+    t.check("f: the dispatch it made, its grid and workgroup", got[-1],
+            "vadd<float> · 3.00 ms · at 3.00 ms · dispatch 1 · grid 4096×1×1 · workgroup 256×1×1 · LDS 0 B · scratch 0 B · f: 1 linked span")
+    got = opened(t, t.path("proj/run_results.db"), "key:w;key:f;key:f;frame;tracedump:status")
+    t.check("f again: back to the call", got[-1].split(" · ")[0:3], ["hipLaunchKernel", "100 µs", "at 2.10 ms"])
+    got = opened(t, t.path("proj/run_results.db"), "key:w;key:f;key:shift+K;frame;tracedump")
+    t.check("K: the span's fields under the tracks, and what its id joins it to", [l.strip() for l in got[-5:-1]], [
+        "void vadd<float>(float const*, float*, int)",
+        "GPU 1 \u00b7 AMD Instinct MI300X VF (gfx942) \u203a Queue 0 \u00b7 3.00 ms from 3.00 ms to 6.00 ms",
+        "dispatch 1 \u00b7 grid 4096\u00d71\u00d71 \u00b7 workgroup 256\u00d71\u00d71 \u00b7 LDS 0 B \u00b7 scratch 0 B",
+        "correlation id 2 \u00b7 hipLaunchKernel on Main thread 100 at 2.10 ms"])
+    got = opened(t, t.path("proj/run_results.db"), "key:w;key:f;key:z;frame;tracedump")
+    t.check("z: the window the span, and a tenth of it each side", got[2].strip(), "2.70 ms \u2013 6.30 ms (3.60 ms shown)")
+    got = opened(t, t.path("proj/run_results.db"), "key:w;key:f;key:Return;frame;docdump:0")
+    t.check("Enter on a dispatch: its call's place in the source", got[-1], "> |line 12")
+    got = opened(t, t.path("proj/run_results.db"), "key:j;key:j;key:j;key:j;key:j;key:j;key:w;frame;tracedump:status")
+    t.check("j to the copies, w to the copy", got[-1].split(" · ")[0:4], ["Host to device 4 MB", "1.40 ms", "at 500 µs", "Xeon → gfx942"])
+
+
+def test_cpu_samples(t):
+    setup(t)
+    make_rocpd(t, t.path("proj/sampled.db"), samples=True)
+    got = opened(t, t.path("proj/sampled.db"), "tracedump")
+    t.check("a track of them under the process, after the thread's", [label(l) for l in got[5:9]], ["\u25be app 100", "Main thread 100", "Markers 100", "CPU samples 100"])
+    got = opened(t, t.path("proj/sampled.db"), "key:j;key:j;key:w;key:w;key:w;frame;tracedump:status;key:Return;frame;docdump:0")
+    t.check("each sample the function it was in, until the next", got[-3].split(" \u00b7 ")[:3], ["inner", "500 \u00b5s", "at 1.10 ms"])
+    t.check("Enter: its line", got[-1], "> |line 12")
+
+
+def test_a_range_as_a_profile(t):
+    setup(t)
+    got = opened(t, t.path("proj/run_results.db"), "key:v;key:w;key:w;key:w;frame;tracedump")
+    t.check("v, then the cursor moved: the range", got[2].strip().split("   ")[1].startswith("range 0 ns – 2.40 ms (2.40 ms)"), True)
+    got = opened(t, t.path("proj/run_results.db"), "key:v;key:w;key:w;key:w;key:Return;frame;profdump")
+    t.check("Enter: each span's own time in it, as a profile", got[-1],
+            "1 profiles; app (trace) by rocpd 3.0.4 · 0 ns – 2.40 ms of the trace on gpubox, 3 thread, over 10%: Host to device 4 MB hipMemcpy; tab: zoom all")
+    got = opened(t, t.path("proj/run_results.db"), "key:v;key:w;key:w;key:w;key:z;frame;tracedump")
+    t.check("z: the window the range", got[2].strip(), "0 ns – 2.52 ms (2.64 ms shown)")
+
+
+def test_find_and_fold(t):
+    setup(t)
+    got = opened(t, t.path("proj/run_results.db"), "key:/;text:scale;key:Return;frame;tracedump:status")
+    t.check("/: the first span named like it", got[-1].split(" · ")[0:3], ["scale", "1.90 ms", "at 6.10 ms"])
+    got = opened(t, t.path("proj/run_results.db"), "key:space;frame;tracedump")
+    t.check("Space: the line's group folded", [label(l) for l in got[5:8]], ["▸ app 100", "▾ GPU 1 · AMD In", "Queue 0"])
+    got = opened(t, t.path("proj/run_results.db"), "key:x;frame;tracedump")
+    t.check("x: the track hidden", [label(l) for l in got[5:8]], ["▾ app 100", "Markers 100", "▾ GPU 1 · AMD In"])
+
+
+def test_a_chrome_trace(t):
+    setup(t)
+    import shutil
+    shutil.copy(os.path.join(t.here, "trace", "clang-time-trace.json"), t.path("proj/k.json"))
+    got = opened(t, t.path("proj/k.json"), "tracedump")
+    print("\n".join(got))
+    t.check("its kind", "Chrome trace JSON" in got[1], True)
+
+
+def test_the_index(t):
+    """The index itself (tests/trace_test.cpp): random spans' busy time in
+    each column, made span by span, against the window's; and a Chrome
+    trace's tracks, rows and spans by column."""
+    b = os.path.join(os.path.dirname(t.binary), "blit_trace_test")
+    t.check("blit_trace_test beside blit", os.access(b, os.X_OK), True)
+    for seed in ("1", "7"):
+        out = subprocess.run([b, "brute", "20000", seed], capture_output=True, text=True).stdout
+        t.check("20,000 random spans (seed %s): no column wrong" % seed, out.split(", ")[-1].strip(), "wrong 0")
+    out = subprocess.run([b, "chrome", os.path.join(t.here, "trace", "clang-time-trace.json"), "3", "Source"], capture_output=True, text=True).stdout.splitlines()
+    t.check("clang's -ftime-trace: its spans and length", out[0], "Chrome trace JSON: 219 spans, 193217000 ns")
+    t.check("its main thread's spans nested into rows", out[2], "track 1 clang++ parent 0 kind 1 rows 12 order 0")
+
+
+def test_an_mi300x_trace(t):
+    """rocprofv3's own, of a run on an MI300X (tests/trace/README.md), as a
+    rocpd database and as a Perfetto trace: the same calls, dispatches and
+    copies, a dispatch joined to the launch that made it."""
+    import gzip
+    setup(t)
+    with gzip.open(os.path.join(t.here, "trace", "mi300x-rocprofv3.db.gz")) as f:
+        open(t.path("proj/run_results.db"), "wb").write(f.read())
+    shutil.copy(os.path.join(t.here, "trace", "mi300x-rocprofv3.pftrace"), t.path("proj/run_results.pftrace"))
+    got = opened(t, t.path("proj/run_results.db"), "tracedump;key:/;text:vadd;key:Return;frame;tracedump:status;key:f;frame;tracedump:status")
+    t.check("the database: what ran where", got[1].strip().startswith("k on dropdeck-f728 · AMD Instinct MI300X VF (gfx942)"), True)
+    t.check("its tracks", [label(l) for l in got[5:9]], ["▾ k 481273", "Main thread 481", "Markers 481273", "▾ GPU 1 · AMD In"])
+    t.check("/vadd: the first dispatch", got[-2].split(" · ")[:2], ["vadd", "6.58 µs"])
+    t.check("f: the launch that made it", got[-1].split(" · ")[:3], ["hipLaunchKernel", "578 µs", "at 105 ms"])
+    got = opened(t, t.path("proj/run_results.pftrace"), "tracedump;key:/;text:vadd;key:Return;frame;tracedump:status;key:f;frame;tracedump:status")
+    t.check("the Perfetto trace: its kind and what is in it", "Perfetto trace · 127 ms · 130 API calls · 40 dispatches · 3 copies" in got[1], True)
+    t.check("its tracks: the process, the stream, the copies' counters, the thread", [label(l) for l in got[5:7]], ["▾ ./k 481273", "STREAM [\" 0 \"]"])
+    t.check("/vadd: the first dispatch, its name as the Profile tab's", got[-2].split(" · ")[:2], ["vadd", "6.58 µs"])
+    t.check("f: the launch, by its flow", got[-1].split(" · ")[:3], ["hipLaunchKernel", "578 µs", "at 105 ms"])
+
+

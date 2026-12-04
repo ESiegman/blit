@@ -5,7 +5,10 @@
 // run's output and command read first, then the folder it ran in), and the
 // wave tab opens it beside the run's terminal, or reads it again if it is
 // open. "Open the last run's waves" (gW in Normal mode) opens that dump
-// again, or with no run yet the newest dump in the project.
+// again, or with no run yet the newest dump in the project. The line
+// coverage a Verilator run wrote (its coverage.dat, read through
+// verilator_coverage --write-info, or an lcov .info written as it ran) is
+// shown in the sources' gutters as a test run's with coverage is.
 #include <SDL3/SDL.h>
 #include <sys/stat.h>
 
@@ -19,6 +22,7 @@
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "simrun.hpp"
+#include "tests.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -44,7 +48,49 @@ struct Found {
     std::string path;  // (whole: "" none)
     bool chord = false;
     std::string dir;
+    std::vector<std::pair<std::string, FileCoverage>> coverage;  // (the lines the run's coverage says ran, by file)
+    std::string cov_from;  // (where that was read from, from the folder)
 };
+
+// A coverage file a run may write: Verilator's coverage.dat (or one named
+// for coverage), or an lcov tracefile made from one.
+bool is_coverage(std::string_view name) {
+    const bool named = name.find("cov") != std::string_view::npos;
+    return (name.ends_with(".dat") && named) || (name.ends_with(".info") && named);
+}
+
+// The coverage a run wrote, read (a worker's call): its newest coverage
+// file, a .dat made an lcov tracefile by verilator_coverage there.
+std::vector<std::pair<std::string, FileCoverage>> coverage_of(const Seek& l, std::string* from) {
+    const i64 ago = std::max<i64>(0, wall_now() - l.started);
+    std::string host, there;
+    const bool remote = split_remote(l.dir, &host, &there);
+    std::vector<SimDump> found;
+    if (remote) {
+        std::string out;
+        if (fs_run(l.dir, files_written_command(ago, {"*cov*.dat", "*cov*.info"}), &out, 20'000)) found = sim_find_read(out, ago);
+    } else {
+        found = files_written_here(l.dir, l.started - 2, is_coverage);
+    }
+    if (found.empty()) return {};
+    const std::string& f = found.front().path;
+    std::string text;
+    if (f.ends_with(".dat")) {
+        std::string q;
+        for (const char c : f) q += c == '\'' ? std::string("'\\''") : std::string(1, c);
+        if (!fs_run(l.dir, "verilator_coverage --write-info /dev/stdout '" + q + "'", &text, 30'000) || text.find("SF:") == std::string::npos) return {};
+    } else if (!fs_read(l.dir + "/" + f, &text, 64u << 20)) {
+        return {};
+    }
+    std::vector<std::pair<std::string, FileCoverage>> out = parse_lcov(text, remote ? there : l.dir);
+    if (remote) {  // (its whole paths are that machine's)
+        const std::string prefix = l.dir.substr(0, l.dir.size() - there.size());
+        for (auto& [path, c] : out)
+            if (path.starts_with('/')) path = prefix + path;
+    }
+    *from = f;
+    return out;
+}
 
 // What a look comes to: the dump's whole path, or "" (a worker's call:
 // files read, here or there).
@@ -104,7 +150,8 @@ struct App::SimUi {
                     seeks.pop_front();
                     busy = true;
                 }
-                Found f{look_for(l), l.chord, l.dir};
+                Found f{look_for(l), l.chord, l.dir, {}, {}};
+                if (!l.chord) f.coverage = coverage_of(l, &f.cov_from);
                 {
                     std::lock_guard lock(mu);
                     found.push_back(std::move(f));
@@ -155,7 +202,12 @@ void App::sim_sync() {
         std::lock_guard lock(simui_->mu);
         found.swap(simui_->found);
     }
-    for (const Found& f : found) {
+    for (Found& f : found) {
+        if (!f.coverage.empty()) {  // (the run's coverage: in the sources' gutters)
+            const std::string root = build_root();
+            const size_t n = test_take_coverage(std::move(f.coverage), root.empty() ? f.dir : root);
+            notify("Coverage of " + std::to_string(n) + (n == 1 ? " file" : " files") + " from " + f.cov_from, 0);
+        }
         if (f.path.empty()) {
             if (f.chord) notify("No waves (.vcd or .fst) in " + f.dir);
             continue;

@@ -125,8 +125,9 @@ class Blit:
 class Test:
     """What a test is given: its folder, blit's environment, its checks."""
 
-    def __init__(self, suite, name, binary, printing):
+    def __init__(self, suite, name, binary, printing, part=(1, 1)):
         self.suite = suite
+        self.which = part  # (K, N): part K of the suite's N (run.py --part)
         self.name = name
         self.binary = binary
         self.printing = printing
@@ -143,6 +144,7 @@ class Test:
                 "BLIT_INIT": self.path("init.lua"),
                 "BLIT_RECENT_FILE": self.path("recent"),
                 "BLIT_CACHE_DIR": self.path("cache"),
+                "BLIT_PRJXRAY_URL": "file://" + self.path("prjxray"),  # (never GitHub's: tests/drive/hdl.py writes one there)
                 "BLIT_APPEARANCE": "dark",
                 "BLIT_CELL": "16x31",
                 "BLIT_DOCSETS": "",  # (no docsets but a test's own: not Dash's or Zeal's here)
@@ -198,6 +200,12 @@ class Test:
         if got != want:
             self.failures.append((what, want, got))
 
+    def part(self, items):
+        """This part's share of items, for a test marked @split: every Nth
+        from the Kth, so the suite's N parts together go through them all."""
+        k, n = self.which
+        return list(items)[k - 1 :: n]
+
     def skip(self, why):
         raise Skip(why)
 
@@ -224,6 +232,14 @@ class Test:
 
     def remove(self):
         shutil.rmtree(self.dir, ignore_errors=True)
+
+
+def split(f):
+    """A test that runs in every part of a suite run in parts (run.py
+    --part), each going through its share of the work (t.part), where the
+    others are each in one part: for a test that is most of its suite."""
+    f.split = True
+    return f
 
 
 def wait_for(cond, seconds=10, step=0.02):

@@ -14,6 +14,7 @@
 #include <functional>
 #include <memory>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 
@@ -27,6 +28,7 @@ class TableSource;
 struct ComputeModel;
 struct FrameDesc;
 struct TableView;
+class TableSource;
 
 class TableTabs {
 public:
@@ -74,6 +76,12 @@ public:
     // the column, or a block's columns, under the rows (chart.hpp), drawn on
     // a thread of its own.
     std::shared_ptr<TableView> open(const std::string& full, u64 doc, std::string* bytes = nullptr);
+    // A view of rows from elsewhere, named `name`: the source `make` gives
+    // (on the reader's thread; null, and why, if there is none). `told` is
+    // for it to call (on any thread) when rows have come, to draw again.
+    using MakeSource = std::function<std::unique_ptr<TableSource>(std::stop_token stop, std::function<void()> told, std::string* why)>;
+    // `enter`: what Enter on a row does, given its first cell.
+    std::shared_ptr<TableView> open_source(const std::string& name, u64 doc, MakeSource make, std::function<void(const std::string&)> enter = {});
     // A view of rows made elsewhere (a JSON array's, a listing's), named `name`.
     std::shared_ptr<TableView> open_source(const std::string& name, std::unique_ptr<TableSource> src, u64 doc);
     // What the workers have done: a file read, rows sorted, filtered, found, counted.

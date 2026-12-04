@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "isa.hpp"
 
 namespace blit {
 
@@ -49,6 +50,7 @@ struct ProfileNode {
 
 struct ProfileLine {
     u64 self = 0, total = 0;
+    u64 hits = 0;  // times it ran, where the profiler counts them (line_profiler's); 0: not counted
     bool operator==(const ProfileLine&) const = default;
 };
 
@@ -85,13 +87,32 @@ struct Profile {
         u64 thread = 0, w = 0;
     };
     std::vector<Sample> timeline;
+    // The heap over time (a heap profile's: massif's snapshots, heaptrack's):
+    // when (in heap_unit: "s", or massif's "i" instructions or "B" bytes
+    // allocated) and the bytes in use then. The memory lane is drawn from it.
+    struct HeapPoint {
+        double t = 0;
+        u64 bytes = 0;
+    };
+    std::vector<HeapPoint> heap;
+    std::string heap_unit;
+    // GPU PC samples by instruction (rocprofv3's), for the ISA tab's columns; null: none.
+    std::shared_ptr<const IsaSamples> isa;
     std::string output;  // what the program printed (its last 64 KB)
     std::string note;    // what the reader should know (no source lines found, ...)
+    // What each instruction cost: the samples' innermost places in their
+    // code, by function (funcs' index), then by address, each with its
+    // weight. insn_base says what an address counts from: "symbol", the
+    // function's start (perf's symoff); "image", the start of its image as
+    // it was loaded (xctrace's address less its binary's load address).
+    std::map<u32, std::map<u64, u64>> insns;
+    std::string insn_base;
 
     // Building it: a sample's frames, the innermost first, and the thread it was on.
     struct Frame {
         std::string_view name, module, file;
         u32 line = 0;
+        u64 addr = ~0ull;  // where in its code the sample was (as insn_base says; ~0: not known): the innermost frame's
     };
     // (time: when it was taken, in seconds on any clock; negative: not known.)
     void add(std::span<const Frame> frames, u64 weight, u64 thread = 0, std::string_view thread_name = {}, double time = -1);
@@ -172,7 +193,27 @@ std::unordered_map<u64, AllocPlace> alloc_places(std::string_view text);
 // Profiler's samples, the Virtual Memory Trace's faults of new memory, or
 // the System Call Trace's calls, each weighing how long it took.)
 bool parse_perf_script(std::string_view text, const std::string& prefix, Profile* out, std::string* err, u64 scale = 1);
-bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out, std::string* err);
+// (names: what atos said of the frames xctrace could not name, by address.)
+struct XctraceName {
+    std::string name;
+    std::string file;  // (only where atos gave a whole path)
+    u32 line = 0;
+};
+bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out, std::string* err,
+                   const std::unordered_map<u64, XctraceName>* names = nullptr);
+// The frames xctrace's export could not name ("<deduplicated_symbol>": the
+// linker folded identical functions into one, and the trace kept no name
+// for it), by binary: its path, where it was loaded, their addresses; for
+// atos (`atos -o binary -l load addr...`) to name.
+struct XctraceUnnamed {
+    std::string binary;
+    u64 load = 0;
+    std::vector<u64> addrs;
+};
+std::vector<XctraceUnnamed> xctrace_unnamed(std::string_view xml);
+// atos's lines ("name (in image) (file:line)", or "name (in image) + 12";
+// an address alone where it knew nothing), one for each of addrs, read into names.
+void read_atos(std::string_view text, const std::vector<u64>& addrs, std::unordered_map<u64, XctraceName>* names);
 // perf's context switches (each a sample where a thread stopped running)
 // and the switches themselves (--show-switch-events), as samples of the
 // stacks the threads waited on, each weighing the nanoseconds until its
@@ -185,6 +226,10 @@ struct ProfileRequest {
     std::vector<std::string> args;
     std::vector<std::string> env;   // "NAME=value", given it on top of what it would have
     std::string cwd;                // where it runs (another machine's: ssh://host/path); empty: the program's folder
+    // A process already running, recorded from now until stopped (or it
+    // ends): perf record -p, xctrace record --attach; program its name.
+    // (Time, memory and waiting only; args, env and cwd not used.)
+    i64 pid = 0;
     u32 frequency = 999;            // samples a second
     bool dwarf = false;             // perf: walk stacks with DWARF (for code built without frame pointers)
     // What is recorded: time on the CPU; memory, as the pages it touches
@@ -214,6 +259,12 @@ struct ProfileRequest {
     // profread.hpp's read_profile_file, which this library does not have.
     bool (*reader)(const std::string& path, std::stop_token stop, Profile* out, std::string* why) = nullptr;
     std::string keep;  // where the GPU's results are kept, on the program's machine (no ssh://); empty: the working directory's .blit/profiles/gpu
+    // A Python program (a .py file, or "-m module"): the words, for a shell,
+    // that run its Python (the project's). Its time is recorded by Tachyon
+    // (Python 3.15's profiling.sampling) where that Python has it, else by
+    // py-spy; its memory by memray (its high-water mark's allocations). What
+    // they write is read by `reader`. Empty: not a Python program.
+    std::string python;
 };
 
 // The program has HIP's code for the GPU in it (a .hip_fatbin), here or on
@@ -245,8 +296,37 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
+// A recording the profilers keep, made elsewhere: perf's perf.data (its
+// first bytes "PERFILE2"), Instruments' .trace (a folder); here or another
+// machine's (ssh://host/path), read there by perf script, by xctrace's
+// export (its Time Profiler's table, else its Virtual Memory Trace's, else
+// its System Call Trace's).
+bool is_recording(std::string_view path, std::string_view head);
+bool read_recording(const std::string& path, std::stop_token stop, Profile* out, std::string* why);
+
+// `perf stat -j`'s lines (a JSON object each: an event's count, its unit,
+// the share of the run it was counted for, and perf's metric of it) as a
+// table's TSV: Event, Count, Unit, Running %, Metric. Empty: none in it.
+std::string perf_stat_tsv(std::string_view text);
+
 // Which profiler a machine has, in a word ("perf", "xctrace"), by what
 // `uname -s` says there.
 const char* profiler_for(std::string_view system);
+
+// A function's disassembly (objdump -d -l's, from its first instruction to
+// its last; GNU's or LLVM's) with what each instruction cost, a column of
+// each one's share of what the function's own samples were on, then its
+// weight in `unit`, before it. costs: Profile::insns' for the function;
+// image_base: its addresses count from the image's start, which is at
+// `image_start` in the disassembly's addresses (else from the function's
+// first instruction). matched: the weight the instructions had of it.
+std::string annotate_insns(std::string_view disasm, const std::map<u64, u64>& costs, bool image_base, u64 image_start, std::string_view unit, u64* matched);
+// A symbol's place in `nm -n -C`'s list (its address, and the next one's:
+// where it ends); `name` as a profile has it (Mach-O's _ before a C name
+// is let be, a C++ name matched without its parameters if it has to be).
+bool nm_symbol(std::string_view nm, std::string_view name, u64* start, u64* end);
+// `otool -l`'s __TEXT segment's vmaddr (0x100000000 for a program): where a
+// Mach-O image's addresses start.
+u64 otool_text_vmaddr(std::string_view otool);
 
 }  // namespace blit

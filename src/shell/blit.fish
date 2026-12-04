@@ -18,6 +18,15 @@ end
 status is-interactive; or exit 0
 set -q __blit_done; and exit 0
 set -g __blit_done 1
+function __blit_venv --on-event fish_prompt
+    # (the project's venv, activated: after config.fish, which may set the PATH)
+    functions -e __blit_venv
+    if set -q BLIT_VENV
+        set -gx VIRTUAL_ENV $BLIT_VENV
+        set -gx PATH $BLIT_VENV/bin $PATH
+        set -e BLIT_VENV
+    end
+end
 function __blit_cwd --on-event fish_prompt
     printf '\e]7;file://%s%s\a' $hostname (string replace -a ' ' '%20' -- (string replace -a '%' '%25' -- $PWD))
 end

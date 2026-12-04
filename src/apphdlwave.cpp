@@ -190,7 +190,7 @@ void App::hdl_wave_add(const std::string& module, const std::string& name) {
 }
 
 // The name at the cursor in a Verilog source, and the module it is in.
-bool App::hdl_name_here(std::string* module, std::string* name) {
+bool App::hdl_name_here(std::string* module, std::string* name, bool instances) {
     Doc* d = pane_->doc;
     if (!d || d->wave || d->sch || !hdl_source(d->ed.path)) {
         notify("Not in a Verilog or SystemVerilog source", 1);
@@ -214,7 +214,7 @@ bool App::hdl_name_here(std::string* module, std::string* name) {
         notify("No module of the design here", 1);
         return false;
     }
-    if (!m->signals.contains(*name)) {
+    if (!m->signals.contains(*name) && !(instances && std::ranges::any_of(m->instances, [&](const HdlInstance& in) { return in.name == *name; }))) {
         if (m->types.contains(*name)) notify(*name + " is a type in " + m->name + ", not a signal", 1);
         else if (const auto v = m->values.find(*name); v != m->values.end()) notify(*name + " is a value of " + v->second + ", not a signal", 1);
         else notify(*name + " is not a signal of " + m->name, 1);

@@ -826,6 +826,7 @@ std::vector<RasterPoint> diagram_sample(const RasterPath& p, int n) {
 
 u8 diagram_make(std::string_view source, const DiagramStyle& style, Drawing* out, std::string* err, DiagramGeometry* geo) {
     *out = Drawing{};
+    if (wavedrom_source(source)) return wavedrom_layout(source, style, out, err, geo) ? kDiagramDrawn : kDiagramError;
     std::string title;
     const std::vector<std::string> st = diagram_statements(source, false, &title);
     if (st.empty()) {

@@ -235,6 +235,12 @@ public:
     bool table(u8 what, const std::string& body, std::string* answer);
     // One look at the machine (kSample, agent 9: sample.hpp), the `most` processes of each kind.
     bool sample(u32 most, MachineSample* out, std::string* why);
+    // A dump there read there (kWave, agent 10: wavewire.hpp), within `most`
+    // bytes of memory: its lanes in a file there (`lanes`, its size), to be
+    // fetched and then let go (wave_done). 1 if the agent is too old to,
+    // 2 (and why) if it could not be read, 0 if it was.
+    int wave_read(const std::string& path, u64 most, std::string* lanes, u64* size, std::string* why);
+    void wave_done(const std::string& lanes);
     // A SQLite database there asked (kQuery, agent 7): the answer as the agent sends it (sql.cpp reads it).
     bool query(const std::string& path, const std::string& sql, u64 most, std::string* answer);
     // The finder's work, done there: a folder's files, and text searched for in them.

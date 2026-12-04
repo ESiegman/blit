@@ -531,7 +531,11 @@ void board_read(json::Value b, const std::string& config, Board* out, std::strin
     out->set = true;
     const json::Value probe = b["probe"];
     if (probe.is_string()) {
-        out->probe = text_of(probe);
+        // ("probe": "stlink", a kind's name, is the kind; anything else, its serial number.)
+        static constexpr std::string_view kKinds[] = {"stlink", "jlink", "cmsis-dap", "esp-usb-jtag", "esp-usb-bridge", "blackmagic", "ftdi", "rp-boot", "pico-serial", "dfu"};
+        const std::string p = text_of(probe);
+        if (std::ranges::find(kKinds, std::string_view(p)) != std::end(kKinds)) out->probe_kind = p;
+        else out->probe = p;
     } else {
         out->probe = text_of(probe["serial"]);
         out->probe_kind = text_of(probe["kind"]);
@@ -583,6 +587,16 @@ void board_read(json::Value b, const std::string& config, Board* out, std::strin
         if (s["defmt"].exists()) out->semihosting_defmt = s["defmt"].boolean() ? "on" : "off";
         if (s.is_object() && s["enabled"].exists()) out->semihosting = s["enabled"].boolean();
     }
+    if (const json::Value w = b["swo"]; w.exists()) {  // (itm.hpp's)
+        out->swo = w.is_object() || w.boolean();
+        out->swo_cpu_hz = static_cast<u64>(w["cpu_hz"].number());
+        out->swo_baud = static_cast<int>(w["baud"].integer());
+        out->swo_port = static_cast<int>(w["port"].integer());
+        if (w["pc_sampling"].exists()) out->swo_pc = w["pc_sampling"].boolean();
+        if (w["exceptions"].exists()) out->swo_exceptions = w["exceptions"].boolean();
+        if (w.is_object() && w["enabled"].exists()) out->swo = w["enabled"].boolean();
+    }
+    if (const json::Value a = b["actions"]; a.is_object()) out->irreversible = a["irreversible"].boolean();  // (boardactions.hpp's)
     if (!out->debug.empty() && std::ranges::find(kDebugPresets, out->debug) == std::end(kDebugPresets)) {
         std::string presets;
         for (const std::string_view p : kDebugPresets) presets += (presets.empty() ? "\"" : ", \"") + std::string(p) + "\"";
