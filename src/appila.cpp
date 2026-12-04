@@ -76,7 +76,9 @@ void App::ila_show() {
     if (!ilaui_) ilaui_ = std::make_shared<IlaUi>();
     IlaUi& u = *ilaui_;
     if (u.root != *root) {
-        u = IlaUi{.doc = u.doc};
+        const u64 doc = u.doc;
+        u = IlaUi{};
+        u.doc = doc;
         u.root = *root;
     }
     // (The newest probes file under the project, and the bitstream beside it.)
@@ -354,10 +356,10 @@ bool App::ila_key(const SDL_KeyboardEvent& k) {
             find_choose(kFindInput, p.name + (c.op <= IlaOp::kGtEq ? " " + ila_compare_shown(c).substr(0, ila_compare_shown(c).find(' ')) : std::string(" ==")), {},
                         [this, name = p.name, compare = p.compare, width = p.width, set, of](const std::string& v) {
                             if (!ilaui_) return;
-                            IlaCompare c = ila_compare_parse(compare, width);
+                            IlaCompare typed = ila_compare_parse(compare, width);
                             std::string why;
-                            if (!ila_value_typed(v, &c, &why)) return notify(why, 1);
-                            ila_set(set + ila_compare_text(c) + of);
+                            if (!ila_value_typed(v, &typed, &why)) return notify(why, 1);
+                            ila_set(set + ila_compare_text(typed) + of);
                         });
             return true;
         }

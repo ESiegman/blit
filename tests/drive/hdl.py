@@ -701,7 +701,7 @@ def test_timing(t):
     t.check("Left: closed again", "| \u25b8   +7.416 ns" in got[-1] and "n_reg[1]/Q  FDRE" not in got[-1], True)
     t.write("b/failing.rpt", open(p + "/timing.rpt").read().replace("Slack (MET) :             0.280ns", "Slack (VIOLATED) :        -0.280ns"))
     got = run(t, "workdir:%s;frame;command:Show the timing paths;frame;key:F8;frame;timingdump;statusdump" % p, p + "/failing.rpt", cwd=p).split(" ;; ")
-    t.check("F8: the path that fails, opened, the cursor on it", "| Hold \u00b7 1 path | \u25be   -0.280 ns" in got[-2] and "Ln 4," in got[-1], True)
+    t.check("F8: the path that fails, opened, the cursor on it", "| Hold \u00b7 1 path, 1 failing | \u25be   -0.280 ns" in got[-2] and "Ln 5," in got[-1], True)
     got = run(t, show + "key:F8;frame;toastdump", p + "/timing.rpt", cwd=p)
     t.check("F8 with none failing: said", "No path fails timing" in got, True)
     if shutil.which("yosys"):
@@ -933,14 +933,14 @@ def test_ila(t):
     open(log, "w").close()
     lines = [l for l in t.once(show + "key:r;ilawait;frame;iladump;frame;wavewait;wavedump", P + "/rtl/ila_top.v", size="1400x900", env=env) if not l.startswith("[")]
     dump = next((l for l in lines if l.startswith("ILA: ")), "")
-    t.check("r: armed and waited for", open(log).read().startswith("run_hw_ila hw_ila_1"), True)
+    t.check("r: armed and waited for", "run_hw_ila hw_ila_1" in open(log).read().split("\n"), True)  # (after the probes file each new session sets)
     t.check("the capture written in the project", os.path.exists(P + "/.blit/ila/capture-001.csv"), True)
     t.check("said, and listed", "| Captured: capture-001.csv |" in dump and re.search(r"\| Captures \| capture-001\.csv +\d\d:\d\d:\d\d", dump) is not None, True)
     wave = next((l for l in lines if l.startswith("capture-001.csv: ")), "")
     t.check("opened in a wave tab, the cursor at the trigger", wave.startswith("capture-001.csv: read, cursor 100"), True)
     # t: at once; the next number. p: programmed with the .bit.
     open(log, "w").close()
-    run(t, show + "key:t;ilawait;frame;key:p;ilawait;frame;iladump", P + "/rtl/ila_top.v", env=env)
+    run(t, show + "key:t;ilawait;frame;command:Show the ILA;frame;ilawait;frame;key:p;ilawait;frame;iladump", P + "/rtl/ila_top.v", env=env)  # (the capture opens its waves in front: the ILA tab again for p)
     said = open(log).read()
     t.check("t: captured at once", "run_hw_ila -trigger_now hw_ila_1" in said and os.path.exists(P + "/.blit/ila/capture-002.csv"), True)
     t.check("p: programmed with the .bit beside the probes file", "program %s/build/ila_top.bit" % P in said, True)
