@@ -5068,6 +5068,7 @@ the one on show, else the only one open):
 | Show or hide the serial port's times | the host's time before each line (`14:02:03.120`), taken as the line's first byte came, so turning it on shows the times of what came before too |
 | Show the serial port's bytes as hex, or as text | the same bytes as hex rows (16 a row, 8 in a narrow tab, a row ending at the line's LF), with the place and the bytes as text after each |
 | Log the serial port to a file… | from now on, each line with its date and time before it (`2026-11-23 14:02:03.120 tick 5`), and the gaps' lines; "Stop logging the serial port" ends it |
+| Plot the numbers in the tab's lines | its lines of numbers plotted in a wave tab beside it (see "Plots of its numbers" below); "Save the plot's numbers as CSV…", "Stop plotting the tab's numbers" |
 | Send a file to the serial port… | the file's bytes, raw, as fast as the port takes them |
 | Turn the port's DTR on or off, Turn the port's RTS on or off | the modem lines (both on when a port opens); set again when the port comes back |
 | Reset the board through DTR/RTS (ESP32) | both off, then RTS on with DTR off (EN low, IO0 high) for 0.2 s, then RTS off: esptool's hard reset, through a bridge's transistors (a CH343, a CP2102) or the ESP32-S3's USB-Serial/JTAG |
@@ -5093,6 +5094,24 @@ the board's); its problems stay while the tab is open, the port gone or
 not, and go when it closes. The dump is read on the port's own thread,
 before the tab is drawn, so reading a large ELF the first time never
 holds up drawing.
+
+**Plots of its numbers.** "Plot the numbers in the tab's lines" (a
+serial tab's, or an RTT channel's) plots each line of numbers the board
+prints from then on, in a wave tab beside it that follows them as they
+come. A line of numbers is one the Arduino IDE's serial plotter draws
+(numbers apart by spaces, tabs or commas, each alone or after a label
+and `:` or `=`: `21.5 40`, `temp:21.5, hum:40`) or Teleplot's
+(`>temp:21.5`, `>temp:TIME:21.5`, a unit after `§` and flags after `|`
+left out); other lines are left out, so a board's log and its numbers
+can share the port. Each name is a row (one with no label is named for
+its place: `value1`, `value2`), drawn as a plot (see "Plots" under
+Waves), at the time the host had the line (Teleplot's own times are
+not used). A name that first comes later adds its row. "Save the plot's
+numbers as CSV…" writes every line's numbers so far (the seconds from
+the first line, then a column a name), and "Stop plotting the tab's
+numbers" stops (the wave tab keeps what it has). The numbers go to a VCD
+in blit's cache (`numbers/`, dropped after a day), so the wave tab's
+markers, zoom and cursor work on them as on any dump.
 
 Cmd+K clears the tab and what it keeps (the board is sent nothing). The
 tab keeps the last 8 MB the board sent, with when each part came, which
@@ -6405,6 +6424,7 @@ under the scope's name, a signal seen under another name (an alias, as
 | Choose a stretch of time | `v` from the cursor, then move it (`n`, `N`, `'`, a click); Esc lets go |
 | Zoom to it | `z` (with no stretch chosen: from the cursor to the last marker set) |
 | The row's next radix | `r` |
+| The row as a plot, or as its values | `a` (a real, or a bus of 64 bits or fewer) |
 | Colour the row (or the rows chosen) | `c`, then the colour |
 | Open a bus into its bits, shut it; shut or open a group | Enter |
 | Choose rows / group them | `V`, then `j` `k`; `g` `G` makes a group of their signals (or of the row) |
@@ -6429,6 +6449,16 @@ it has not got. A digit wholly x or z is `x` or `z`, one partly so `X` or
 `Z`; in a radix with no digits of its own, a value with any x is `x`
 (all z: `z`). A value with no name given is written in hex. Reals and
 strings are written as the dump has them.
+
+**Plots.** `a` draws a real, or a bus of 64 bits or fewer, as a plot
+four rows tall instead of its values: each change a step, and where a
+pixel holds many changes, a band from the lowest of them to the highest.
+Its scale is the lowest and highest value the dump has so far (a dump
+still being written widens it as more comes), written under its name
+(`↑ 3.3`, `↓ 0.11`), with a faint line at 0 where 0 is in it. A bus is
+read as its radix reads it (signed, fixed point, a float; unsigned for
+the others), and a value with x or z in it is a gap. `j` and `k` step
+over the plot's rows; `a` again shows its values. The view keeps it.
 
 **A value again.** `*` moves the cursor to the next time the row has
 the value it has at the cursor, as Vim's `*` finds the word under the

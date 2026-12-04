@@ -428,6 +428,9 @@ void App::commands_create() {
     own("Show the serial port's bytes as hex, or as text", {}, [this] { serial_hex(); });
     own("Log the serial port to a file\xE2\x80\xA6", {}, [this] { serial_log_pick(); });
     own("Stop logging the serial port", {}, [this] { serial_log_stop(); });
+    own("Plot the numbers in the tab's lines", {}, [this] { stream_plot(); });
+    own("Stop plotting the tab's numbers", {}, [this] { stream_plot_stop(); });
+    own("Save the plot's numbers as CSV\xE2\x80\xA6", {}, [this] { stream_plot_save(); });
     own("Send a file to the serial port\xE2\x80\xA6", {}, [this] { serial_send_pick(); });
     own("Turn the port's DTR on or off", {}, [this] { serial_line(true); });
     own("Turn the port's RTS on or off", {}, [this] { serial_line(false); });

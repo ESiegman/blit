@@ -253,6 +253,7 @@ void App::term_sync() {
                     build_crashes(d.id, d.title, {});
                 }
                 if (n.found_new) build_crashes(d.id, d.title, std::move(n.found));
+                stream_plot_news(d);
                 continue;
             }
             if (!n.found.empty()) build_found(d.id, std::move(n.found));

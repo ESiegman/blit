@@ -1599,6 +1599,7 @@ private:
     // for a run that ended (appsim.cpp).
     void wave_recheck();
     void wave_show(const std::string& full, bool front, bool again);
+    void wave_changed(const std::string& full);  // (a dump written to: its tab reads on, once it is on show)
     std::string wave_frames(int ms);  // (the tests: frames drawn while the main loop runs)
     bool wave_until(const std::string& path);  // (the tests: the main loop run until a writer is done, and settled)
 
@@ -1663,6 +1664,10 @@ private:
     void serial_hex();
     void serial_log_pick();
     void serial_log_stop();
+    void stream_plot();       // the numbers in a serial or RTT tab's lines plotted, in a wave tab beside it
+    void stream_plot_stop();
+    void stream_plot_save();  // as CSV
+    void stream_plot_news(const Doc& d);
     void serial_send_pick();
     void serial_line(bool dtr);
     void serial_reset(bool esp);
