@@ -43,6 +43,12 @@ def test_the_model_and_readers(t):
     t.check("check", out if code else "ok", "ok")
 
 
+def test_the_analog_pyramid(t):
+    # The analog rows' least and greatest over any stretch of changes (src/waveanalog.hpp), against brute force, as lanes grow.
+    code, out = tl(t, "analog", "90")
+    t.check("analog", out if code else "ok", "ok")
+
+
 def test_a_memory_budget(t):
     # Read as blit reads a file, on a thread: past timeline.max_mb it stops,
     # says so, and keeps what it read.

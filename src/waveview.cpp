@@ -464,6 +464,7 @@ void write_signal(json::Writer& j, const Wave& w, const WaveSignal& s) {
     if (w.vars[s.var].width > 1) j.member("radix", wave_radix_name(s.fmt.radix));
     if (s.fmt.frac > 0 || !s.fmt.sign) j.member("q", s.fmt.q_text(w.vars[s.var].width));
     if (s.open) j.member("open", true);
+    if (s.analog) j.member("analog", true);
     if (s.colour) j.member("colour", wave_colour_name(s.colour));
     j.end_object();
 }
@@ -478,6 +479,7 @@ bool read_signal(const Wave& w, json::Value v, WaveSignal* out) {
     if (wave_radix_parse(v["radix"].str(), &r)) out->fmt.radix = r;
     if (v["q"].is_string()) WaveFormat::parse_q(v["q"].str(), wv.width, &out->fmt);
     out->open = v["open"].boolean();
+    out->analog = v["analog"].boolean();
     wave_colour_parse(v["colour"].str(), &out->colour);
     return true;
 }

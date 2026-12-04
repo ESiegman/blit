@@ -297,6 +297,28 @@ def test_radixes(t):
     t.check("steps as a float (0xfffffff9: a NaN)", row(lines, "tb.steps"), ">  tb.steps[31:0] = -nan float")
 
 
+def test_analog(t):
+    # a: a bus (or a real) drawn as a line between the least and greatest
+    # of the run, in its radix (signed: its least below 0); a again: values;
+    # a bit cannot be one. Kept in the view.
+    W = setup(t)
+    icarus = W + "/icarus.vcd"
+    count = "frame;wavewait;key:j;key:j;key:j;key:j"
+    lines = run(t, "1600x900", count + ";key:a;frame;frame;wavedump", icarus)
+    t.check("a: count as a line, from 0 to its greatest", re.match(r"^>  tb\.count\[7:0\] = \S+ hex analog 0 to \d+$", row(lines, "tb.count")) is not None, True)
+    lines = run(t, "1600x900", count + ";key:a;frame;key:a;frame;wavedump", icarus)
+    t.check("a again: values", row(lines, "tb.count").endswith(" hex"), True)
+    steps = "frame;wavewait;key:0" + ";key:j" * 10
+    lines = run(t, "1600x900", steps + ";key:a;frame;frame;wavedump", icarus)
+    t.check("a signed one: its least below 0", re.match(r"^>  tb\.steps\[31:0\] = \S+ signed analog -\d+ to \d+$", row(lines, "tb.steps")) is not None, True)
+    lines = run(t, "1600x900", "frame;wavewait;key:j;key:j;key:j;key:j;key:j;key:a;frame;toastdump", icarus)
+    t.check("a on a bit: said", any("Only a bus or a real can be drawn as a line" in l for l in lines), True)
+    # (Kept: opened again, still a line.)
+    run(t, "1600x900", count + ";key:a;frame;frame;wavedump", icarus)
+    lines = run(t, "1600x900", "frame;wavewait;frame;wavedump", icarus, keep=True)
+    t.check("kept in the view", " analog " in row(lines, "tb.count"), True)
+
+
 def test_the_view(t):
     # The view: pan (h l, H L), zoom about the cursor (= -), fit (0).
     W = setup(t)

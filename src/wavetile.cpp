@@ -148,6 +148,33 @@ void wave_paint_tile(const WaveTileJob& j, const DiagramFont* font, RasterImage*
         const bool digital = lane.kind() == LaneKind::kBits && (row.fmt.bit >= 0 || lane.width() == 1);
         const u32 bit = row.fmt.bit >= 0 ? static_cast<u32>(row.fmt.bit) : 0;
 
+        // An analog row: a line between the least and greatest of the run.
+        if (row.range) {
+            const double span = row.hi > row.lo ? row.hi - row.lo : 1;
+            const double base = row.hi > row.lo ? row.lo : row.lo - 0.5;
+            auto y_of = [&](double v) { return static_cast<int>(std::lround(lo - p.lw - (v - base) / span * (lo - hi - p.lw))); };
+            double cur = 0;
+            bool have = entry != ~0ull && wave_number(lane, entry, row.range->sign(), row.range->frac(), &cur);
+            for (size_t c = 0; c < cols.size() && cols[c].x0 < limit; ++c) {
+                const Col& col = cols[c];
+                const int x1 = std::min(col.x1, limit);
+                if (!col.c.count) {
+                    if (have) p.rect(col.x0, y_of(cur), x1, y_of(cur) + p.lw, line);
+                    continue;
+                }
+                // (Its changes and the value before them: a stroke from the least to the greatest.)
+                double a = 0, b = 0;
+                const bool any = row.range->span(lane, col.c.first, col.c.first + col.c.count, &a, &b);
+                if (have) a = any ? std::min(a, cur) : cur, b = any ? std::max(b, cur) : cur;
+                if (any || have) p.rect(col.x0, y_of(b), std::max(x1, col.x0 + p.lw), y_of(a) + p.lw, line);
+                else p.rect(col.x0, hi, std::max(x1, col.x0 + p.lw), lo, lk.x, 0.3f);  // (x or z throughout)
+                have = wave_number(lane, col.c.first + col.c.count - 1, row.range->sign(), row.range->frac(), &cur);
+                if (col.c.count == 1) ++st->edges;
+                else ++st->busy;
+            }
+            continue;
+        }
+
         if (lane.kind() == LaneKind::kEvent) {
             for (size_t c = 0; c < cols.size() && cols[c].x0 < limit; ++c) {
                 if (!cols[c].c.count) continue;

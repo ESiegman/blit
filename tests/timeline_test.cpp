@@ -17,6 +17,7 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <memory>
 #include <random>
 #include <string>
 #include <string_view>
@@ -27,6 +28,7 @@
 #include <unistd.h>
 
 #include "timeline.hpp"
+#include "waveanalog.hpp"
 #include "wave.hpp"
 
 extern "C" {
@@ -1777,6 +1779,58 @@ int run_bench(const std::string& path) {
     return 0;
 }
 
+// The analog rows' pyramid (waveanalog.hpp) against brute force: lanes of
+// a bus (signed, in fixed point, with x now and then), wider than 64 bits,
+// and of reals, the least and greatest of every stretch asked, as the lane
+// grows (carried on, not built again).
+int run_analog(u64 seeds) {
+    int bad = 0;
+    for (u64 seed = 1; seed <= seeds; ++seed) {
+        std::mt19937_64 rng(seed);
+        const u32 kind = static_cast<u32>(seed % 3);
+        const u32 width = kind == 0 ? 1 + static_cast<u32>(rng() % 40) : kind == 1 ? 65 + static_cast<u32>(rng() % 60) : 64;
+        Lane lane(kind == 2 ? LaneKind::kReal : LaneKind::kBits, width);
+        const bool sign = rng() & 1;
+        const u8 frac = static_cast<u8>(rng() % 5);
+        auto range = std::make_shared<const WaveRange>(sign, frac);
+        u64 t = 0;
+        for (int round = 0; round < 3; ++round) {
+            const u64 more = rng() % 5000;
+            for (u64 k = 0; k < more; ++k) {
+                t += 1 + rng() % 3;
+                if (kind == 2) {
+                    lane.add_real(t, static_cast<double>(static_cast<i64>(rng() % 2001) - 1000) / 8);
+                    continue;
+                }
+                u64 v[2] = {rng(), rng()}, xz[2] = {rng() % 40 == 0 ? 1ull : 0ull, 0};
+                lane.add_bits(t, v, xz[0] ? xz : nullptr);
+            }
+            range = range->extended(range, lane);
+            std::vector<double> num(lane.size());
+            std::vector<bool> has(lane.size());
+            for (u64 i = 0; i < lane.size(); ++i) {
+                double d = 0;
+                has[i] = wave_number(lane, i, sign, frac, &d);
+                num[i] = d;
+            }
+            for (int q = 0; q < 300 && lane.size(); ++q) {
+                const u64 a = rng() % lane.size(), b = a + rng() % (lane.size() - a + 1);
+                double lo = 0, hi = 0, blo = 0, bhi = 0;
+                bool any = false;
+                for (u64 i = a; i < b; ++i)
+                    if (has[i]) blo = any ? std::min(blo, num[i]) : num[i], bhi = any ? std::max(bhi, num[i]) : num[i], any = true;
+                const bool got = range->span(lane, a, b, &lo, &hi);
+                if (got != any || (any && (lo != blo || hi != bhi))) {
+                    if (++bad < 10)
+                        std::printf("seed %" PRIu64 ": [%" PRIu64 ", %" PRIu64 ") of %" PRIu64 ": %d %g..%g, brute force %d %g..%g\n", seed, a, b, lane.size(), got, lo, hi, any, blo, bhi);
+                }
+            }
+        }
+    }
+    if (!bad) std::printf("ok\n");
+    return bad ? 1 : 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1786,6 +1840,7 @@ int main(int argc, char** argv) {
     if (cmd == "genfst" && argc > 3) return made_up_fst(argv[2], std::strtoull(argv[3], nullptr, 10) * 1'000'000), 0;
     if (cmd == "load" && argc > 2) return run_load(argv[2], argc > 3 ? std::strtoull(argv[3], nullptr, 10) : 0);
     if (cmd == "bench" && argc > 2) return run_bench(argv[2]);
-    std::fprintf(stderr, "usage: blit_timeline_test check DIR [SEEDS [SCRATCH]] | load FILE [MAX_MB] | gen FILE MB | genfst FILE M | bench FILE\n");
+    if (cmd == "analog") return run_analog(argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 60);
+    std::fprintf(stderr, "usage: blit_timeline_test check DIR [SEEDS [SCRATCH]] | load FILE [MAX_MB] | gen FILE MB | genfst FILE M | bench FILE | analog [SEEDS]\n");
     return 2;
 }

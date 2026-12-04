@@ -6509,6 +6509,7 @@ under the scope's name, a signal seen under another name (an alias, as
 | Choose a stretch of time | `v` from the cursor, then move it (`n`, `N`, `'`, a click); Esc lets go |
 | Zoom to it | `z` (with no stretch chosen: from the cursor to the last marker set) |
 | The row's next radix | `r` |
+| The row as a line (analog), or as values again | `a` (a bus or a real) |
 | Colour the row (or the rows chosen) | `c`, then the colour |
 | Open a bus into its bits, shut it; shut or open a group | Enter |
 | Choose rows / group them | `V`, then `j` `k`; `g` `G` makes a group of their signals (or of the row) |
@@ -6533,6 +6534,16 @@ it has not got. A digit wholly x or z is `x` or `z`, one partly so `X` or
 `Z`; in a radix with no digits of its own, a value with any x is `x`
 (all z: `z`). A value with no name given is written in hex. Reals and
 strings are written as the dump has them.
+
+**Analog.** `a` draws a bus or a real as a line: the row's height is
+the range from the least value of the whole run to the greatest, read in
+the row's radix (signed, or fixed point, where the row is; unsigned
+otherwise; x and z are gaps). Each pixel column is a stroke from the
+least to the greatest of its changes, so a column over millions of
+changes still shows how far they went: the least and greatest are found
+in a pyramid of blocks of 16 changes, 16 of those and so on, built once
+for the signal and carried on as a followed dump grows. `a` again shows
+values. A row drawn as a line is kept so in the view.
 
 **A value again.** `*` moves the cursor to the next time the row has
 the value it has at the cursor, as Vim's `*` finds the word under the

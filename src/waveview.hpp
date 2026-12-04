@@ -66,6 +66,7 @@ struct WaveSignal {
     u32 var = 0;
     WaveFormat fmt;
     bool open = false;  // a bus shown bit by bit under it
+    bool analog = false;  // drawn as a line (a bus or a real: waveanalog.hpp)
     u8 colour = 0;      // given it (0: none, the group's if it is in one that has one)
 };
 

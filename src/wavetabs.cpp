@@ -96,6 +96,7 @@ u64 mix_text(u64 h, std::string_view s) {
 // What a row's tile paints, in a number: equal rows, equal pixels.
 u64 row_key(u64 h, const WaveTileRow& r) {
     h = mix(h, r.lane);
+    if (r.range) h = mix(mix(mix(h, 0xA7A7), std::bit_cast<u64>(r.lo)), std::bit_cast<u64>(r.hi));
     h = mix(h, static_cast<u64>(r.fmt.radix) | static_cast<u64>(static_cast<u32>(r.fmt.bit)) << 8 | static_cast<u64>(r.fmt.frac) << 40 | static_cast<u64>(r.fmt.sign) << 48);
     if (r.fmt.names) h = mix_text(h, r.fmt.names->text());
     return mix(h, r.colour);
@@ -108,7 +109,7 @@ enum WaveAct : u8 {
     kWavePanLeft, kWavePanRight, kWavePageLeft, kWavePageRight, kWaveZoomIn, kWaveZoomOut, kWaveFit,
     kWaveDown, kWaveUp, kWaveMoveDown, kWaveMoveUp, kWaveNext, kWavePrev, kWaveSameNext, kWaveSamePrev, kWaveAdd, kWaveMark, kWaveGoMark,
     kWaveRange, kWaveZoomRange, kWaveRadix, kWaveOpen, kWaveRows, kWaveGroup, kWaveRemove, kWaveUndo,
-    kWaveCopyPath, kWaveCopyValue, kWaveSource, kWaveNames, kWaveFixed, kWaveRename, kWaveColour, kWaveDrivers,
+    kWaveCopyPath, kWaveCopyValue, kWaveSource, kWaveNames, kWaveFixed, kWaveRename, kWaveColour, kWaveDrivers, kWaveAnalog,
 };
 
 namespace {
@@ -144,6 +145,7 @@ constexpr WaveKey kWaveKeys[] = {
     {{"Waves: choose a stretch of time from the cursor", SDLK_V, false}, kWaveRange},
     {{"Waves: zoom to the stretch chosen, or from the cursor to the last marker", SDLK_Z, false}, kWaveZoomRange},
     {{"Waves: the row's next radix", SDLK_R, false}, kWaveRadix},
+    {{"Waves: the row as a line (analog), or as values", SDLK_A, false}, kWaveAnalog},
     {{"Waves: open or close the bus or the group", SDLK_RETURN, false}, kWaveOpen},
     {{"Waves: choose rows", SDLK_V, true}, kWaveRows},
     {{"Waves: group the rows chosen", 0, false}, kWaveGroup},                     // gG
@@ -230,6 +232,12 @@ struct WaveView {
     std::vector<WaveItem> items;
     std::map<std::string, std::shared_ptr<const WaveEnum>> enums;  // by path
     std::vector<WaveRow> rows;
+    // The analog rows' pyramids (by lane, sign and point), and the least and greatest of each.
+    struct Analog {
+        std::shared_ptr<const WaveRange> range;
+        double lo = 0, hi = 0;
+    };
+    std::map<u64, Analog> analog;
     std::deque<std::vector<WaveItem>> undo;
     u32 sel = 0, top = 0;
     i64 vrow = -1;  // V: rows chosen, from this one to sel
@@ -1148,6 +1156,7 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
     const i64 kmin = static_cast<i64>(std::floor(v.left / v.tpp / kWaveTile)), kmax = static_cast<i64>(std::floor((v.left + v.trace_w() * v.tpp) / v.tpp / kWaveTile));
     const u32 b0 = v.top / kWaveTileRows, b1 = v.lane_rows ? (v.top + v.lane_rows - 1) / kWaveTileRows : b0;
     const bool progressed_done = v.now.done;
+    std::shared_lock analog_lock(v.wave->mu, std::defer_lock);  // (the analog rows' pyramids carried on: if the load has the lock, next time)
     for (u32 b = b0; b <= b1 && b * kWaveTileRows < v.rows.size(); ++b) {
         const u32 r0 = b * kWaveTileRows, r1 = std::min<u32>(r0 + kWaveTileRows, static_cast<u32>(v.rows.size()));
         std::vector<WaveTileRow> trows(r1 - r0);
@@ -1158,6 +1167,20 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
                 tr.lane = wv.vars[s->var].lane;
                 tr.fmt = wave_row_format(v.items, v.rows[r]);
                 tr.colour = wave_row_colour(v.items, v.rows[r]);
+                if (s->analog && v.rows[r].kind != WaveRow::kBit) {
+                    const bool sign = tr.fmt.radix == WaveRadix::kSigned || (tr.fmt.radix == WaveRadix::kFixed && tr.fmt.sign);
+                    const u8 frac = tr.fmt.radix == WaveRadix::kFixed ? tr.fmt.frac : 0;
+                    WaveView::Analog& a = v.analog[mix(mix(tr.lane, sign ? 1 : 2), frac)];
+                    if (!a.range) a.range = std::make_shared<const WaveRange>(sign, frac);
+                    if (analog_lock.owns_lock() || analog_lock.try_lock()) {
+                        const Lane& lane = wv.lanes[tr.lane];
+                        if (a.range->size() < lane.size()) {
+                            a.range = a.range->extended(a.range, lane);
+                            a.range->span(lane, 0, lane.size(), &a.lo, &a.hi);
+                        }
+                    }
+                    tr.range = a.range, tr.lo = a.lo, tr.hi = a.hi;
+                }
             }
             rows_key = row_key(rows_key, tr);
         }
@@ -1461,6 +1484,18 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
                 break;
             }
             sig->fmt.radix = r;
+            edited();
+            break;
+        }
+        case kWaveAnalog: {
+            if (!sig || row->kind == WaveRow::kBit) break;
+            const Lane& lane = w.lanes[w.vars[sig->var].lane];
+            if (!(lane.kind() == LaneKind::kReal || (lane.kind() == LaneKind::kBits && lane.width() > 1))) {
+                host.notify("Only a bus or a real can be drawn as a line");
+                break;
+            }
+            v.remember();
+            sig->analog = !sig->analog;
             edited();
             break;
         }
@@ -2105,6 +2140,15 @@ std::string WaveTabs::dump(WaveView& v, std::string_view what) {
         wave_value(lane, lane.at(v.cursor), f, &value);
         out += " = " + value;
         if (lane.kind() == LaneKind::kBits && lane.width() > 1 && row.kind == WaveRow::kSignal) out += " " + std::string(wave_radix_name(f.radix));
+        if (s->analog && row.kind == WaveRow::kSignal) {  // (and what its line spans)
+            out += " analog";
+            for (const auto& [k, a] : v.analog)
+                if (a.range && k == mix(mix(w.vars[s->var].lane, (f.radix == WaveRadix::kSigned || (f.radix == WaveRadix::kFixed && f.sign)) ? 1 : 2), f.radix == WaveRadix::kFixed ? f.frac : 0)) {
+                    char b[80];
+                    std::snprintf(b, sizeof b, " %g to %g", a.lo, a.hi);
+                    out += b;
+                }
+        }
         if (colour) out += " in " + std::string(wave_colour_name(colour));
     }
     return out;
