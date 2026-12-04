@@ -23,6 +23,7 @@
 namespace blit {
 
 class Renderer;
+class TableSource;
 struct ComputeModel;
 struct FrameDesc;
 struct TableView;
@@ -49,6 +50,12 @@ public:
         // "Compare with a workload…" (b in the Compute tab): the database at
         // `path` (as opened: another machine's with its prefix), as read.
         virtual void compute_compare(u64 doc, const std::string& path, std::shared_ptr<const ComputeModel> m) = 0;
+        // A data file's engine (datafile.hpp): the Python to ask for the
+        // file at `full` (the project's, else python3). And an array shown
+        // as a picture (P): the .npy at `full`, in the inspector.
+        virtual std::string python_for(const std::string& full) = 0;
+        virtual void open_picture(const std::string& full) = 0;
+        virtual void query_buffer(const std::string& db) = 0;  // Q in a database's tab: its query buffer (appsql.cpp)
     };
 
     TableTabs(Host& host, Renderer& gpu);
@@ -58,6 +65,7 @@ public:
 
     static bool is_table_path(std::string_view path);  // a CSV or TSV
     static bool is_db_path(std::string_view path);     // a SQLite database: its tables
+    static bool is_data_path(std::string_view path);   // NumPy's .npz, Parquet, a workbook, HDF5 (datafile.hpp; an .npy may be a picture's)
 
     // A view of the table at `full` for tab `doc`, read from now (another
     // machine's fetched first, up to 64 MB, unless its bytes are given); a
@@ -65,6 +73,8 @@ public:
     // the column, or a block's columns, under the rows (chart.hpp), drawn on
     // a thread of its own.
     std::shared_ptr<TableView> open(const std::string& full, u64 doc, std::string* bytes = nullptr);
+    // A view of rows made elsewhere (a JSON array's, a listing's), named `name`.
+    std::shared_ptr<TableView> open_source(const std::string& name, std::unique_ptr<TableSource> src, u64 doc);
     // What the workers have done: a file read, rows sorted, filtered, found, counted.
     void sync(std::span<TableView* const> all);
     struct Placed {
@@ -82,6 +92,10 @@ public:
     void wheel(TableView& v, const SDL_MouseWheelEvent& e, SDL_Keymod mod, float py);  // (py: the pointer's, pixels)
     void mouse_down(TableView& v, const SDL_MouseButtonEvent& b, float px, float py);
     bool mouse_motion(TableView& v, float px, float py);  // (over a plot: whether what it reads out changed)
+
+    // A database's tab asked `sql` (a query buffer's statement: appsql.cpp),
+    // its answer shown as `:`'s is; once it is read, if it is being read now.
+    void query(TableView& v, const std::string& sql);
 
     // Cells drawn in an ink of their own, one of the theme's palette
     // (grid.hpp's kInk*: kInkAdded, kInkDiagnostic, kInkMuted), each by its

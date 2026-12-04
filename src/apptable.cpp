@@ -15,6 +15,7 @@
 #include "install.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "table.hpp"
 #include "tabletabs.hpp"
 #include "wake.hpp"
 
@@ -41,6 +42,12 @@ struct App::Tables final : TableTabs::Host {
     void go_to(const std::string& path, u32 line, u32 col) override { app.go_to_place(path, line, col); }
     bool source_of(u64 doc, const std::string& cell) override { return app.report_cell_source(doc, cell); }
     void compute_compare(u64 doc, const std::string& path, std::shared_ptr<const ComputeModel> m) override { app.compute_compare(doc, path, std::move(m)); }
+    std::string python_for(const std::string& full) override {
+        const std::optional<PyFound> py = app.py_known(parent_of(full));
+        return py && !py->exe.empty() && py->from != "uv" ? py->exe : std::string("python3");
+    }
+    void open_picture(const std::string& full) override { app.image_open(full, true); }
+    void query_buffer(const std::string& db) override { app.sql_buffer_open(db); }
     void retitle(u64 doc, const std::string& title) override {
         if (Doc* d = app.find_doc(doc)) d->title = title;
         app.dirty_ = true;
@@ -103,6 +110,51 @@ bool App::table_open(const std::string& full, Pane* in, size_t in_at, std::strin
     pick_theme();
     dirty_ = true;
     return true;
+}
+
+// A query buffer's statement (appsql.cpp) asked of its database: in the
+// database's table tab, wherever it is; made under the split with the
+// keyboard if it is not open. The keyboard stays where it is.
+void App::table_query(const std::string& db, const std::string& sql) {
+    if (!tables_) tables_ = std::make_shared<Tables>(*this);
+    Pane* const editing = pane_;
+    Doc* tab = nullptr;
+    Pane* where = nullptr;
+    size_t at = 0;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (size_t i = 0; i < p->docs.size() && !tab; ++i)
+            if (p->docs[i]->table && p->docs[i]->ed.path == db) tab = p->docs[i].get(), where = p.get(), at = i;
+    if (!tab) {
+        Pane* into = split_pane(editing, kEdgeBottom);
+        if (!into) into = editing;
+        pane_ = into;
+        tab = add_doc(pane_->tab + 1);
+        tab->ed.path = db;
+        tab->read_only = true;
+        tab->table = tables_->tabs.open(db, tab->id);
+        where = pane_;
+        for (size_t i = 0; i < pane_->docs.size(); ++i)
+            if (pane_->docs[i].get() == tab) at = i;
+        pick_theme();
+    }
+    pane_ = where;
+    tab_show(at);
+    pane_ = editing;
+    focus_pane(editing);
+    tables_->tabs.query(*tab->table, sql);
+    dirty_ = true;
+}
+
+// Rows made here (a JSON array's: appjson.cpp) in a table tab of their own, beside the one in front.
+void App::table_show_source(const std::string& title, std::unique_ptr<TableSource> src) {
+    if (!tables_) tables_ = std::make_shared<Tables>(*this);
+    Doc* d = add_doc(pane_->tab + 1);
+    d->title = title;
+    d->read_only = true;
+    d->table = tables_->tabs.open_source(title, std::move(src), d->id);
+    tab_show(pane_->tab + 1);
+    pick_theme();
+    dirty_ = true;
 }
 
 void App::table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks) {

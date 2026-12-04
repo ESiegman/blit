@@ -64,6 +64,7 @@ enum class Wake : Sint32 {
     kBoardAction = 138, // a board's option bytes or eFuses read, or one written (appactions.cpp)
     kStack = 137,       // the stack usage files have been read (appstack.cpp)
     kIoc = 136,         // a CubeMX project's package painted, or its pin data fetched (appioc.cpp)
+    kWorkbench = 140,   // the workbench's tabs (milestone 24): a JSON file read or filtered, a log's lines, containers or a machine looked at
 };
 
 // The main loop woken for w (from any thread).
