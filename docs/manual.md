@@ -4279,7 +4279,10 @@ Run button runs it with ROCm's rocr-debug-agent (`HSA_TOOLS_LIB` names
 after any tools already named), which writes every wave of a GPU fault to
 `.blit/gpu-dumps/NAME.txt`. When the run fails, that dump opens as a *GPU
 dump* tab, as *Open a GPU dump…* would: the waves grouped by kernel,
-reason and place, each group a problem at its line (F8). Debug runs
+reason and place, each group a problem at its line (F8). For a kernel
+that hangs instead, *Dump the GPU's waves* (Command search) sends the
+running program SIGQUIT, on which the agent writes every wave there, and
+opens that dump the same way (on Linux, where the agent is). Debug runs
 without it, since rocgdb does the agent's work there. A configuration
 whose own `env` runs the agent (`HSA_TOOLS_LIB`, and
 `ROCM_DEBUG_AGENT_OPTIONS` with `--output=FILE`) has its dump opened the

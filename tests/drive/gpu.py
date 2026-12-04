@@ -148,6 +148,19 @@ def test_a_dump_opened(t):
     t.check("Enter on a wave: its block", got[-1], "> |wave_7: pc=0x7f044899df10 (kernel_code_entry=0x7f044899dc00 <bad(float*, int)>, kernargs=0x7f0438a00080) (stopped, reason: MEMORY_VIOLATION)")
 
 
+# A kernel that hangs, as rocr-debug-agent would have it: the agent's
+# library mapped, and on SIGQUIT the waves written to its --output.
+HANG = """#!/usr/bin/env python3
+import mmap, os, shutil, signal, time
+m = mmap.mmap(os.open(os.environ["HSA_TOOLS_LIB"], os.O_RDONLY), 0, prot=mmap.PROT_READ)
+out = os.environ["ROCM_DEBUG_AGENT_OPTIONS"].split("=", 1)[1]
+signal.signal(signal.SIGQUIT, lambda *a: shutil.copy("dump.txt", out))
+print("hanging", flush=True)
+while True:
+    time.sleep(0.1)
+"""
+
+
 def test_a_run_with_the_debug_agent(t):
     # run.json's "capture": "rocm": Run runs the program with rocr-debug-agent
     # (HSA_TOOLS_LIB, found under ROCM_PATH; ROCM_DEBUG_AGENT_OPTIONS's
@@ -156,14 +169,15 @@ def test_a_run_with_the_debug_agent(t):
     # program here writes the MI300X dump itself, as the agent would.)
     p = t.path("proj")
     os.makedirs(p + "/rocm/lib", exist_ok=True)
-    t.write("proj/rocm/lib/librocm-debug-agent.so.2", "")
+    t.write("proj/rocm/lib/librocm-debug-agent.so.2", "an agent\n")
     t.write("proj/k_fault.hip", "".join("line %d\n" % i for i in range(1, 30)))
     dump = open(os.path.join(t.here, "gpu", "rocgdb", "debug-agent-dump.txt")).read().replace("/tmp/blit-m20/", p + "/")
     t.write("proj/dump.txt", dump)
     t.write("proj/fault", '#!/bin/sh\necho "lib: $HSA_TOOLS_LIB" > seen.txt\necho "opts: $ROCM_DEBUG_AGENT_OPTIONS" >> seen.txt\n'
             '[ "$1" = ok ] && exit 0\ncp dump.txt "${ROCM_DEBUG_AGENT_OPTIONS#--output=}"\nexit 134\n', mode=0o755)
+    t.write("proj/hang", HANG, mode=0o755)
     t.write("proj/.blit/run.json", '{ "environments": { "dumps": { "capture": "rocm" } },\n'
-            '  "configurations": [ { "name": "fault", "program": "fault" }, { "name": "fine", "program": "fault", "args": ["ok"] } ] }\n')
+            '  "configurations": [ { "name": "fault", "program": "fault" }, { "name": "fine", "program": "fault", "args": ["ok"] }, { "name": "hang", "program": "hang" } ] }\n')
     env = {"ROCM_PATH": p + "/rocm", "HSA_TOOLS_LIB": None}
     choose = "workdir:%s;frame;runconfdump;command:Show Build;frame;key:Home;frame;key:Return;frame" % p
     got = t.once(choose + ";buildrun;buildwait;problemswait:MEMORY_VIOLATION;frame;docdump:3", env=env)
@@ -177,3 +191,11 @@ def test_a_run_with_the_debug_agent(t):
     t.check("a run that did not fail: none opened", got[-2] != "GPU dump: fine.txt" and not os.path.exists(p + "/.blit/gpu-dumps/fine.txt"), True)
     got = t.once(choose + ";key:Return;frame;buildrun;buildwait;frame;frame;docdump:0", env=env)
     t.check("without the preset: no agent", open(p + "/seen.txt").read(), "lib: \nopts: \n")
+    # "Dump the GPU's waves": a hung run sent SIGQUIT, its dump opened. (Its
+    # process's maps say the agent is loaded: Linux's /proc.)
+    got = t.once(choose + ";command:Dump the GPU's waves;frame", env=env)
+    t.check("not running: said", [l for l in got if l.startswith("blit: ")][-1:], ["blit: The program is not running: Run it first, in ROCm's environment"])
+    if t.mac:
+        return t.skip("Dump the GPU's waves: /proc is Linux's")
+    got = t.once(choose + ";buildrun:hang;key:cmd+alt+Down;termwait:hanging;key:cmd+alt+Up;command:Dump the GPU's waves;problemswait:MEMORY_VIOLATION;problemsdump", env=env)
+    t.check("a hung run's waves: its dump opened, its places problems", got[-1].split(" | ")[-3:], ["GPU dump: hang.txt 1", "file k_fault.hip", ">E 11 MEMORY_VIOLATION in bad(float*, int): 2 waves"])

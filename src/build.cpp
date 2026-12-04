@@ -628,8 +628,9 @@ void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string
     // ROCm's preset: the run with rocr-debug-agent (ROCr loads the tools
     // HSA_TOOLS_LIB names), which writes the waves of a GPU fault to its
     // --output, a file of the configuration's in .blit/gpu-dumps (taken away
-    // first). The library is looked for where the run is, under ROCm's
-    // folders, and added to any already named. Only for Run: not under a
+    // first; the program's pid beside it, .pid, for "Dump the GPU's waves").
+    // The library is looked for where the run is, under ROCm's folders, and
+    // added to any already named. Only for Run: not under a
     // debugger, which rocr-debug-agent would be in the way of.
     if (e && e->capture == "rocm") {
         std::string there = root;
@@ -644,7 +645,7 @@ void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string
             "if [ -n \"$found\" ]; then HSA_TOOLS_LIB=\"${HSA_TOOLS_LIB:+$HSA_TOOLS_LIB }$found\"; export HSA_TOOLS_LIB; "
             "else echo \"blit: no librocm-debug-agent.so.2 under ${ROCM_PATH:-/opt/rocm}: run without rocr-debug-agent\" >&2; fi; "
             "ROCM_DEBUG_AGENT_OPTIONS=\"--output=$f\"; export ROCM_DEBUG_AGENT_OPTIONS; "
-            "mkdir -p \"${f%/*}\" && rm -f \"$f\"; exec \"$@\"";
+            "mkdir -p \"${f%/*}\" && rm -f \"$f\"; echo $$ > \"${f%.*}.pid\"; exec \"$@\"";
         t.cmd = "sh -c " + sh_quote(kScript) + " " + kGpuDumpWord + " " + sh_quote(file) + " " + (cmd.empty() ? "" : cmd) + program + (t.args.empty() ? "" : " " + t.args);
     }
 }

@@ -1461,7 +1461,8 @@ private:
     int isa_bracket_ = 0;  // (] or [ typed in an ISA tab: s next)
     const struct Profile* prof_shown() const;  // (appprofile.cpp: the profile whose times are in the code, if any)
     void gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at);
-    void gpu_dump_after(const std::string& dir, const std::string& file);
+    void gpu_dump_after(const std::string& dir, const std::string& file, bool quiet = true);
+    void gpu_dump_waves();
     void gpu_kernel_log(u64 term, const std::string& dir, i64 started_at);
     std::shared_ptr<struct AsmWork> asm_work_;
     // The Trace tab (apptrace.cpp): "Open a trace…", its readers, its cells, its keys.

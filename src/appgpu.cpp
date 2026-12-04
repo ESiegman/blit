@@ -188,12 +188,38 @@ void App::gpu_dump_open(const std::string& path, bool quiet) {
 // A run with rocr-debug-agent has failed: its dump, if it wrote one (a GPU
 // fault's), opened, its places problems. `file` as the run's command
 // names it: a whole path on the run's machine, or from its folder `dir`.
-void App::gpu_dump_after(const std::string& dir, const std::string& file) {
+void App::gpu_dump_after(const std::string& dir, const std::string& file, bool quiet) {
     std::string host, there;
     const bool far = split_remote(dir, &host, &there);
     std::string path = file.starts_with('/') ? file : (far ? there : dir) + "/" + file;
     if (far) path = remote_prefix(host) + path;
-    gpu_dump_open(path, true);
+    gpu_dump_open(path, quiet);
+}
+
+// "Dump the GPU's waves", for a kernel that hangs: the program the Run
+// button runs under ROCm's preset is sent SIGQUIT, on which
+// rocr-debug-agent writes every wave to its dump, opened once it has. (Its
+// pid from the file beside the dump, sent only to a process that has the
+// agent loaded: a pid since taken by another is left alone.)
+void App::gpu_dump_waves() {
+    const BuildTask* c = run_config();
+    const std::string file = c ? gpu_dump_of(c->cmd) : std::string();
+    if (file.empty() || !file.starts_with('/')) return notify("Run the program with ROCm's debug agent first: the Build tab's environment \"capture\": \"rocm\"");
+    const std::string root = build_root();
+    std::string host, there;
+    split_remote(root, &host, &there);
+    const std::string pid = file.substr(0, file.rfind('.')) + ".pid";
+    const std::string sh = "p=$(cat " + sh_word(pid) + " 2>/dev/null); "
+                           "if [ -z \"$p\" ] || ! kill -0 \"$p\" 2>/dev/null; then echo blit-not-running; exit 1; fi; "
+                           "grep -q librocm-debug-agent /proc/\"$p\"/maps 2>/dev/null || { echo blit-no-agent; exit 1; }; "
+                           "kill -QUIT \"$p\" && sleep 1";
+    notify("Asking the debug agent for the waves\xE2\x80\xA6");
+    host_run(host, {"sh", "-c", sh}, there.empty() ? std::string("/") : there, [this, root, file](int status, const std::string& out, const std::string&) {
+        if (out.find("blit-not-running") != std::string::npos) return notify("The program is not running: Run it first, in ROCm's environment", 1);
+        if (out.find("blit-no-agent") != std::string::npos) return notify("The program running does not have rocr-debug-agent loaded (no librocm-debug-agent.so.2 under ROCm's folders?)", 1);
+        if (status != 0) return notify("Could not send the program SIGQUIT" + (out.empty() ? std::string() : ": " + out.substr(0, out.find('\n'))), 1);
+        gpu_dump_after(root, file, false);
+    });
 }
 
 bool App::gpu_dump_key(const SDL_KeyboardEvent& k) {
