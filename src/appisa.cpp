@@ -557,6 +557,7 @@ void App::gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd
         std::lock_guard lock(later_mu_);
         later_.push_back([this, term, dir, failed, started_at, dump = std::move(dump)] {
             isa_build_output(term, dir);
+            hipify_output(term);
             if (failed) gpu_kernel_log(term, dir, started_at);
             if (!dump.empty()) gpu_dump_after(dir, dump);
         });

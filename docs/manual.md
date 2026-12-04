@@ -4069,6 +4069,13 @@ blit.build.matcher("uvm", {
 })
 ```
 
+**Porting CUDA.** A task that runs `hipify-clang --print-stats` has its
+statistics in a *HIPIFY statistics* tab when it ends (the one tab, filled
+again by the next such run): references converted and not, for each file
+and all of them, then by API, by kind and by name, those not converted
+first. What hipify-clang could not convert it says as clang's warnings,
+which are problems at their places as any compiler's are.
+
 ### Problems from a file
 
 **Read the problems from this file…** (in the command search) reads a

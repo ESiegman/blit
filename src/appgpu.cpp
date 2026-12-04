@@ -18,6 +18,7 @@
 #include "fsio.hpp"
 #include "gpusample.hpp"
 #include "gpuwaves.hpp"
+#include "hipify.hpp"
 #include "remote.hpp"
 #include "wake.hpp"
 
@@ -33,6 +34,7 @@ struct GpuUi {
         std::vector<u64> to_line;
     };
     std::vector<Dump> dumps;
+    u64 hipify_doc = 0;  // (the HIPIFY statistics tab, filled again by each run that prints them)
 };
 
 namespace {
@@ -220,6 +222,39 @@ void App::gpu_dump_waves() {
         if (status != 0) return notify("Could not send the program SIGQUIT" + (out.empty() ? std::string() : ": " + out.substr(0, out.find('\n'))), 1);
         gpu_dump_after(root, file, false);
     });
+}
+
+// A run that printed hipify-clang's statistics (--print-stats): them in a
+// tab, converted against unconverted references by API, kind and name
+// (the one tab, filled again by the next such run).
+void App::hipify_output(u64 term) {
+    const Doc* d = find_doc(term);
+    if (!d || !d->term) return;
+    TermLines lines;
+    if (!term_lines(*d, &lines) || lines.text.find("[HIPIFY] info: ") == std::string::npos) return;
+    const HipifyStats s = read_hipify_stats(lines.text);
+    if (s.files.empty()) return;
+    std::string text = hipify_stats_text(s);
+    if (!gpustat_) gpustat_ = std::make_shared<GpuUi>();
+    GpuUi& g = *gpustat_;
+    Doc* t = find_doc(g.hipify_doc);
+    if (!t) {
+        t = add_doc(pane_->tab + 1);
+        t->title = "HIPIFY statistics";
+        t->read_only = true;
+        g.hipify_doc = t->id;
+    }
+    for (size_t i = 0; i < pane_->docs.size(); ++i)
+        if (pane_->docs[i].get() == t) tab_show(i);
+    std::vector<u32> off;
+    std::vector<u8> style;
+    for (size_t at = 0; at < text.size();) {
+        off.push_back(static_cast<u32>(at));
+        style.push_back(at == 0 || (text[at] != ' ' && text[at] != '\n') ? 3 : 0);  // (the summary and each table's heading)
+        const size_t nl = text.find('\n', at);
+        at = nl == std::string::npos ? text.size() : nl + 1;
+    }
+    debug_tab_fill(*t, std::move(text), std::move(off), std::move(style), 0, 0);
 }
 
 bool App::gpu_dump_key(const SDL_KeyboardEvent& k) {

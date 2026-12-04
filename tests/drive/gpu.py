@@ -199,3 +199,37 @@ def test_a_run_with_the_debug_agent(t):
         return t.skip("Dump the GPU's waves: /proc is Linux's")
     got = t.once(choose + ";buildrun:hang;key:cmd+alt+Down;termwait:hanging;key:cmd+alt+Up;command:Dump the GPU's waves;problemswait:MEMORY_VIOLATION;problemsdump", env=env)
     t.check("a hung run's waves: its dump opened, its places problems", got[-1].split(" | ")[-3:], ["GPU dump: hang.txt 1", "file k_fault.hip", ">E 11 MEMORY_VIOLATION in bad(float*, int): 2 waves"])
+
+
+def test_hipify_statistics(t):
+    # A task that runs hipify-clang --print-stats: its statistics in a tab,
+    # references by API, kind and name, those not converted first; its
+    # warnings (clang's lines) problems.
+    p = t.path("port")
+    os.makedirs(p, exist_ok=True)
+    t.write("port/intro.cu", "".join("line %d\n" % i for i in range(1, 60)))
+    t.write("port/stats.txt", open(os.path.join(t.here, "gpu", "hipify-stats.txt")).read())
+    t.write("port/Makefile", "port:\n\t@echo \"intro.cu:42:5: warning: CUDA identifier is unsupported in HIP.\"\n\t@cat stats.txt\n")
+    got = t.once("workdir:%s;frame;buildrun:make port;buildwait;wait:300;frame;docdump:16" % p)
+    t.check("the tab: a summary, each file, then by API and by kind, those not converted first", got[-17:], [
+        "> |HIPIFY: 40 references converted, 1 not (97.6%) in 1 file",
+        "    intro.cu: 40 converted, 1 not (97.6%); 34 of 174 lines changed",
+        "  ",
+        "  By API                            converted  not converted",
+        "    CUDA RT API                            39              1",
+        "    CUDA Driver API                         1               ",
+        "  ",
+        "  By kind                           converted  not converted",
+        "    graph                                   0              1",
+        "    memory                                 16               ",
+        "    event                                   9               ",
+        "    numeric_literal                         7               ",
+        "    error                                   2               ",
+        "    device                                  2               ",
+        "    type                                    2               ",
+        "    thread                                  1               ",
+        "    include_cuda_main_header                1               ",
+    ])
+    t.check("named HIPIFY statistics", "HIPIFY statistics" in got, True)
+    got = t.once("workdir:%s;frame;buildrun:make port;buildwait;frame;problemsdump" % p)
+    t.check("its warning a problem", "W 42:5 CUDA identifier is unsupported in HIP." in got[-1], True)
