@@ -34,7 +34,7 @@ echo "STM32_Programmer_CLI $*" >>"$LOG"
 [ -f "$OB" ] || cp "%s/ob-displ.txt" "$OB"
 for a; do
     case "$a" in
-    *=*) n=${a%%%%=*}; v=${a#*=}; sed -i "s/^\\(     $n *: \\)[^ ]*/\\1$v/" "$OB"; echo "Option Bytes successfully programmed";;
+    *=*) n=${a%%%%=*}; v=${a#*=}; sed -i.was "s/^\\(     $n *: \\)[^ ]*/\\1$v/" "$OB"; echo "Option Bytes successfully programmed";;
     displ) cat "$OB";;
     esac
 done
