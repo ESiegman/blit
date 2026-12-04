@@ -354,6 +354,8 @@ bool App::debug_periph_key(const SDL_KeyboardEvent& k) {
     return true;
 }
 std::string App::debug_periph_dump() { return debugui_->dbg.debug_periph_dump(); }
+bool App::debug_board_stopped() { return debugui_ && debugui_->dbg.debug_board_stopped(); }
+void App::debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then) { debugui_->dbg.debug_read_bytes(addr, len, std::move(then)); }
 void App::debug_live_open() { debugui_->dbg.debug_live_open(); }
 void App::debug_live_add() { debugui_->dbg.debug_live_add(); }
 bool App::debug_live_key(const SDL_KeyboardEvent& k) {

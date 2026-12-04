@@ -752,6 +752,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (PdfTabs::is_pdf_path(full)) return pdf_open(full);        // a PDF too (apppdf.cpp)
     if (WaveTabs::is_wave_path(full)) return wave_open(full);      // and a dump's waves (appwave.cpp)
     if (TableTabs::is_db_path(full)) return table_open(full);  // a SQLite database: its tables (here or there)
+    if (!text_open_ && !is_remote(full) && fwimage_path(full)) return fwimage_open(full);  // a firmware image: its ranges (appfwimage.cpp)
     if (!text_open_ && !is_remote(full) && TableTabs::is_table_path(full)) return table_open(full);  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
     auto fresh = std::make_shared<Doc>();
     fresh->ed.tab_width = cfg_.tab_width;
@@ -2098,6 +2099,10 @@ void App::handle_event(const SDL_Event& e) {
                 hdl_far_done();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kImage)) {  // a firmware image read, two compared, the flash read back
+                fwimage_done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kSizes)) {  // a firmware's sizes read, or their treemap painted
                 size_done();
                 break;
@@ -2330,6 +2335,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (debug_periph_key(k)) return;   // the peripherals' (appdebug.cpp)
         if (debug_live_key(k)) return;     // the live watch's (debugger.cpp)
         if (size_key(k)) return;           // the sizes' tree (appsize.cpp)
+        if (fwimage_key(k)) return;        // a firmware image's (appfwimage.cpp)
     }
     if (script_keys_ && script_key(k)) return;  // a mapping of a script's has it (applua.cpp)
     if (!find_open_ && !panel_has_keyboard() && pair_key(k)) return;  // Backspace or Enter between a pair
@@ -2783,6 +2789,7 @@ std::vector<std::string> App::busy_now() const {
     add(serial_lines_busy(), "serial lines");
     add(capture_busy(), "capture");
     add(size_busy(), "sizes");
+    add(fwimage_busy(), "images");
     add(debug_board_ending(), "board debugger");
     add(vim_shell_busy(), "shell");
     add(minimap_due_ns_ != 0, "minimap");  // (its tiles made again once typing or the colours pause)

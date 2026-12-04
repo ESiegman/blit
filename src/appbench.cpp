@@ -1715,6 +1715,8 @@ void App::run_script(const char* script) {
             const std::string was = debug_live_dump();
             if (!settle_until([&] { const std::string now = debug_live_dump(); return arg == "changed" ? now != was : now.find(arg) != std::string::npos; }, 10'000))
                 std::fprintf(stderr, "livewait: %s\n", debug_live_dump().c_str());
+        } else if (verb == "fwdump") {  // the tab in front's lines, joined by | (a firmware image's: appfwimage.cpp)
+            std::fprintf(stderr, "%s\n", fwimage_dump().c_str());
         } else if (verb == "sizedump") {  // the Sizes tab's lines, joined by | (appsize.cpp)
             std::fprintf(stderr, "%s\n", size_dump().c_str());
         } else if (verb == "treemapdump") {  // what the treemap shows: its node, and its boxes' names and sizes

@@ -549,6 +549,21 @@ private:
     struct SchUi;
     std::shared_ptr<SchUi> schui_;
     // "Show where the bytes are" (appsize.cpp): a firmware's sizes as a tree and a treemap.
+    // Firmware images (appfwimage.cpp): an ELF, HEX, S-records, UF2, an ESP image as its ranges; compared; the flash read back.
+    struct FwUi;
+    std::shared_ptr<FwUi> fwui_;
+    bool fwimage_path(const std::string& path);
+    bool fwimage_open(const std::string& path);
+    void fwimage_fill(u64 id, i64 at);
+    void fwimage_done();
+    bool fwimage_busy() const;
+    bool fwimage_key(const SDL_KeyboardEvent& k);
+    std::string fwimage_board_image();
+    void fwimage_compare_ask();
+    void fwimage_readback();
+    std::string fwimage_dump();
+    bool debug_board_stopped();
+    void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then);
     struct SizeUi;
     std::shared_ptr<SizeUi> sizeui_;
     void size_open(const std::string& before = {});

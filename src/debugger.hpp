@@ -195,6 +195,10 @@ public:
     void debug_live_spans();
     bool debug_live_key(const SDL_KeyboardEvent& k);
     std::string debug_live_dump();  // (the tests: the tab's lines)
+    // A board's memory read while its session is stopped (the flash read back: appfwimage.cpp):
+    // `then` given the bytes, and how many of them were read before one could not be.
+    bool debug_board_stopped() const;
+    void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string bytes, u64 read)> then);
     void debug_fault_fill(bool fresh);
     void debug_fault_relayout();  // (the report's tab, for its split's width now)
     bool debug_fault_key(const SDL_KeyboardEvent& k);  // Enter on the report's stacked PC: its source and instructions

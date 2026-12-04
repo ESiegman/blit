@@ -166,6 +166,51 @@ def test_live_watch(t):
         end_qemus(t)
 
 
+FAKE_OPENOCD = """#!/usr/bin/env python3
+# A stand-in for OpenOCD's read back: each `dump_image FILE ADDR LEN` written
+# from $FAKE_FLASH (the flash's bytes from 0), the line it was run with logged.
+import os, sys
+args = sys.argv[1:]
+open(os.environ["LOG"], "a").write("openocd " + " ".join(args) + "\\n")
+flash = open(os.environ["FAKE_FLASH"], "rb").read()
+for i, a in enumerate(args):
+    if i and args[i - 1] == "-c" and a.startswith("dump_image "):
+        _, f, addr, n = a.split()
+        addr, n = int(addr, 0), int(n, 0)
+        open(f, "wb").write(flash[addr:addr + n])
+"""
+
+
+def test_reading_the_flash_back(t):
+    # The flash read back and compared with the image: through the session
+    # while it is stopped (QEMU, readMemory: the same); with no session,
+    # through OpenOCD's dump_image (a stand-in: the same, then a byte changed).
+    P = setup(t)
+    try:
+        board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", %s } }' % gdb(t))
+        got = run(t, "key:F5;debugwait:stopped;command:Read the flash back and compare;debugwait:answers;settle;fwdump;key:shift+F5;debugwait:idle")
+        t.check("through the session: the same", re.sub(r"\(\d+ B", "(# B", [g for g in got.split(" ;; ") if "\u21c4" in g][0].split("|")[0]), "cm.elf \u21c4 the flash: the same (# B in 1 range)")
+        objcopy = shutil.which("arm-none-eabi-objcopy")
+        if not objcopy:
+            return
+        subprocess.run([objcopy, "-O", "binary", "cm.elf", "flash.bin"], cwd=P, check=True)
+        t.write("bin/openocd", FAKE_OPENOCD, 0o755)
+        board(t, '{ %s, "debug": "openocd" }' % STLINK)
+        env = {"PATH": t.path("bin") + os.pathsep + t.env["PATH"], "FAKE_FLASH": P + "/flash.bin"}
+        got = run(t, "command:Read the flash back and compare;settle;fwdump", env=env)
+        t.check("through OpenOCD: the same", re.sub(r"\(\d+ B", "(# B", got.split(" ;; ")[-1].split("|")[0]), "cm.elf \u21c4 the flash: the same (# B in 1 range)")
+        line = [l for l in open(t.path("log")).read().split("\n") if l.startswith("openocd ")][-1]
+        t.check("OpenOCD's line", re.sub(r"\S*/readback/\d+-0\.bin", "FILE", re.sub(r"0x[0-9a-f]{8} \d+", "0x00000000 N", line)),
+                "openocd -c gdb_port disabled -c tcl_port disabled -c telnet_port disabled -f interface/stlink.cfg -c adapter serial 004D00283133510F37363734 -f target/stm32f4x.cfg -c init -c dump_image FILE 0x00000000 N -c shutdown")
+        flash = bytearray(open(P + "/flash.bin", "rb").read())
+        flash[0x10] ^= 0xFF
+        open(P + "/flash.bin", "wb").write(flash)
+        got = run(t, "command:Read the flash back and compare;settle;fwdump", env=env)
+        t.check("a byte changed: found", got.split(" ;; ")[-1].split("|")[::2], ["cm.elf \u21c4 the flash: 1 difference", "  0x00000010  1 B  differ"])
+    finally:
+        end_qemus(t)
+
+
 def test_attaching(t):
     # Attaching to a QEMU already running (with its gdb port): stopped where it
     # is, nothing reset; Shift+F5 lets it go on.

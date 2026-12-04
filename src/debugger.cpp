@@ -1894,6 +1894,36 @@ void Debugger::debug_read_words(u64 addr, u32 count, std::function<void(std::vec
     });
 }
 
+bool Debugger::debug_board_stopped() const { return s_->dap && s_->board && s_->state == State::kStopped; }
+
+// Bytes read in pieces of 4 KB, one after the other, until all are or one
+// cannot be.
+void Debugger::debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then) {
+    // (Each piece's answer holds the step on; the step holds itself weakly: nothing left once it is done.)
+    auto got = std::make_shared<std::string>();
+    auto step = std::make_shared<std::function<void()>>();
+    *step = [this, addr, len, got, self = std::weak_ptr<std::function<void()>>(step), then] {
+        State& u = *s_;
+        const u64 at = got->size();
+        if (at >= len || !u.dap || u.state != State::kStopped) return then(*got, got->size());
+        const u64 n = std::min<u64>(4096, len - at);
+        ++u.asking;
+        u.dap->request("readMemory", "{\"memoryReference\":" + quoted(hex(addr + at)) + ",\"count\":" + std::to_string(n) + "}",
+                       [this, addr, at, n, got, next = self.lock(), then](const Dap::Message& m) {
+                           State& v = *s_;
+                           if (v.asking) --v.asking;
+                           std::vector<i32> bytes(n, -1);
+                           if (m.success) memory_take(bytes, addr + at, m, 0, n);
+                           for (const i32 b : bytes) {
+                               if (b < 0) return then(*got, got->size());
+                               got->push_back(static_cast<char>(b));
+                           }
+                           if (next) (*next)();
+                       });
+    };
+    (*step)();
+}
+
 // A board's stop: whether it is at a fault, and what the fault says
 // (fault.hpp), read step by step: the innermost frame's registers say
 // which core it is and whether to read on; for Cortex-M the exception's

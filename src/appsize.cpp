@@ -111,7 +111,6 @@ std::string config_dir(const std::string& root, const std::string& config) {
 // earlier build, compared with.
 void App::size_open(const std::string& before) {
     if (!sizeui_) sizeui_ = std::make_shared<SizeUi>();
-    SizeUi& ui = *sizeui_;
     const BuildTask* c = debug_board_config();
     if (!c) c = run_config();
     const std::string root = build_root();
@@ -165,7 +164,7 @@ void App::size_read(const std::string& elf, const std::string& map, const std::s
                     std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", std::localtime(&now));
                     std::string name;  // (20261203-142233-01.map: a second in the same second -02)
                     for (int k = 1; name.empty() || fs_kind(keep_in + "/" + name) != 0; ++k) {
-                        char seq[8];
+                        char seq[16];
                         std::snprintf(seq, sizeof seq, "-%02d", k);
                         name = std::string(stamp) + seq + ".map";
                     }

@@ -518,6 +518,8 @@ void App::commands_create() {
     own("Save the memory shown\xE2\x80\xA6", {}, [this] { debug_memory_save(); });
     own("Show the disassembly at\xE2\x80\xA6", {}, [this] { debug_disasm_at(); });
     own("Show where the bytes are", {}, [this] { size_open(); });
+    own("Compare with another image\xE2\x80\xA6", {}, [this] { fwimage_compare_ask(); });
+    own("Read the flash back and compare", {}, [this] { fwimage_readback(); });
     own("Compare the sizes with an earlier build\xE2\x80\xA6", {}, [this] { size_compare_pick(); });
     own("Run the tests", {}, [this] { test_run({}); });
     own("Run the failed tests again", {}, [this] { test_run_failed(); });

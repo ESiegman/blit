@@ -4911,6 +4911,31 @@ lists them by when they were made; the one chosen is compared with this
 build, and each node says how much it grew or shrank (new or gone), the
 biggest movers first.
 
+### Firmware images
+
+An ELF (`.elf`, `.axf`), Intel HEX (`.hex`), S-records (`.srec`, `.s19`,
+`.s28`, `.s37`, `.mot`), a UF2 or a `.bin` opens as what it is: a tab of
+the address ranges it puts bytes into, with its size and entry, and what
+its header says (a UF2's family and blocks, an S-record's header; an
+ESP32 app image, a `.bin` starting with 0xE9, its chip, flash mode and
+size, and each segment's load address and where that is). An ELF's tab
+also lists its loadable segments, its sections (code, data, read-only,
+zeroed) and its symbols, biggest first (**s** sorts them by address).
+**Enter** on a range, a section or a symbol shows its bytes in a hex tab;
+a section's as it is where it runs. A `.hex` or `.srec` that is not one
+opens as text.
+
+**Compare with another image…** compares the image in front (else the
+board's firmware) with one chosen: a tab says they are the same, or lists
+the address ranges where bytes differ and those only one of them has.
+Enter on one shows both images' bytes there.
+
+**Read the flash back and compare** reads what the board holds where its
+firmware goes, and compares the two: through the board's session while it
+is stopped (F5, then F6), else through OpenOCD's `dump_image` (the board
+running on), with the probe and target its flash settings name. It
+answers "is what is on the chip what I built".
+
 ### Crash dumps decoded
 
 When a firmware crashes and its dump comes out in a task's or a run's
