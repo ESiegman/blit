@@ -1889,6 +1889,7 @@ private:
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
     void debug_create();
     bool debug_running() const;
+    std::string debug_gpu_focus() const;
     void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
     void debug_edit_break();
     void debug_send_breaks(const std::string& path);

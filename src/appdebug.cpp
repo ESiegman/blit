@@ -309,6 +309,7 @@ std::string App::debug_target() const { return debugui_->dbg.debug_target(); }
 // ---------------------------------------------------------------- the debugger's own (debugger.hpp)
 
 bool App::debug_running() const { return debugui_->dbg.debug_running(); }
+std::string App::debug_gpu_focus() const { return debugui_->dbg.debug_gpu_focus(); }
 void App::debug_toggle_break(i64 line) { debugui_->dbg.debug_toggle_break(line); }
 void App::debug_edit_break() { debugui_->dbg.debug_edit_break(); }
 void App::debug_send_breaks(const std::string& path) { debugui_->dbg.debug_send_breaks(path); }

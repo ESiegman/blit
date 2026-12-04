@@ -1348,6 +1348,10 @@ def test_fake_gpu_lanes_registers_dispatches(t):
     got = fake(t, start + "command:Show the GPU's waves;debugwait:answers;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;debugwait:answers;command:Show the GPU's waves;debugwait:answers;resultsdump", prog, env=waves)
     check(t, "a wave of the last work-group: lanes 8 on inactive", got.split(" ;; ")[-1].split("|")[1],
           "Lanes of (2,0,0)/3: ████████ ········ ········ ········  lane 0 of 32 · Enter on a lane: that lane")
+    got = fake(t, start + "frame;statusdump", prog, env=waves)
+    check(t, "the status bar's GPU focus: the wave stopped in, its lane", (re.search(r"wave \S+ lane \d+", got) or re.search("$", got)).group(0), "wave (1,0,0)/2 lane 0")
+    got = fake(t, start + "command:Show the GPU's waves;debugwait:answers;key:Up;key:Up;key:Up;key:Up;key:Home;" + ";".join(["key:Right"] * 25) + ";key:Return;debugwait:answers;frame;statusdump", prog, env=waves)
+    check(t, "and the lane chosen", (re.search(r"wave \S+ lane \d+", got) or re.search("$", got)).group(0), "wave (1,0,0)/2 lane 5")
     got = fake(t, start + "command:Show the GPU's waves;debugwait:answers;resultsdump", prog, env=dict(waves, BLIT_FAKE_DAP_WAVE64="1"))
     check(t, "a wave64's (an MI300X's): $exec all ones is every lane on, not none", got.split(" ;; ")[-1].split("|")[1],
           "Lanes of (1,0,0)/2: " + " ".join(["\u2588" * 8] * 8) + "  lane 0 of 64 \u00b7 Enter on a lane: that lane")

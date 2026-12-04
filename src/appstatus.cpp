@@ -207,6 +207,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(std::hash<std::string>{}(job));
     const std::string gpu = gpu_word();  // (gpu.status: the GPU's busy and VRAM while a run or a debugging session is live)
     mix(std::hash<std::string>{}(gpu));
+    const std::string focus = debug_gpu_focus();  // (stopped in a GPU wave: which, and its lane)
+    mix(std::hash<std::string>{}(focus));
     // And apart from those, where the cursor is and what is selected (the
     // text's revision for what that holds): when only these change, as with
     // every key typed, and the words for them are as wide as they were, they
@@ -413,6 +415,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             if (!script_status_.empty()) u.right.push_back({script_status_, ink::kText, kNone, 2, 4});  // (the user's own: kept over the indentation and line ends)
             if (!job.empty()) u.right.push_back({job, ink::kText, kNone, 2, 3});
             if (!gpu.empty()) u.right.push_back({gpu, ink::kText, kNone, 2, 3});
+            if (!focus.empty()) u.right.push_back({focus, ink::kAccent, kNone, 2, 3});
             // The problems: the language server's in the open file, and the
             // last build's across files. One both found (in the file, on the
             // same line, as serious) is counted once.

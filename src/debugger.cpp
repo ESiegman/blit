@@ -866,6 +866,19 @@ bool Debugger::debug_running() const {
     return s_->state != State::kIdle || std::ranges::any_of(s_->others, [](const DebugSession& s) { return s.state != State::kIdle; });
 }
 
+// The status bar's GPU focus while stopped in one of rocgdb's waves: its
+// work-group and number in it, and its lane once known.
+std::string Debugger::debug_gpu_focus() const {
+    if (!s_) return {};
+    const State& u = *s_;
+    if (!u.dap || !u.rocm || u.state != State::kStopped) return {};
+    const auto w = std::ranges::find_if(u.wave_list, [&](const GpuWave& g) { return g.thread == u.thread; });
+    if (w == u.wave_list.end()) return {};
+    std::string out = "wave " + w->group + "/" + std::to_string(w->index);
+    if (u.lane_for == u.thread && u.lane_cur >= 0) out += " lane " + std::to_string(u.lane_cur);
+    return out;
+}
+
 // ---------------------------------------------------------------- several sessions
 
 // The session in front kept aside, among the others, and a fresh one in its place.
@@ -2191,6 +2204,7 @@ void Debugger::debug_lanes_ask() {
                 if (v.lane_count <= 0 && v.lane_exec_known) v.lane_count = exec.find("0x") != std::string::npos && exec.size() - exec.find("0x") > 12 ? 64 : 32;
                 if (v.waves_doc) debug_waves_fill();
                 if (v.vregs_doc) debug_vregs_fill();
+                host_.redraw();  // (the status bar's lane)
             });
         });
     });
@@ -2952,6 +2966,8 @@ void Debugger::debug_name_waves() {
         const std::string text(m.body()["result"].str());
         v.wave_list = read_gpu_waves(text);
         v.lane_for = 0, v.vregs_for = 0;  // (a stop: asked again)
+        // (Stopped in a wave: its lane, for the status bar's focus.)
+        if (std::ranges::any_of(v.wave_list, [&](const GpuWave& g) { return g.thread == v.thread; })) debug_lanes_ask();
         if (v.waves_doc) debug_waves_fill();
         if (v.vregs_doc) debug_vregs_fill();
         std::map<i64, std::string> waves;
