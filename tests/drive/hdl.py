@@ -7,6 +7,7 @@ a schematic's `g w`, drivers and loads (`gD`), the values at the wave
 cursor after the source's lines.
 """
 
+import os
 import re
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
@@ -121,6 +122,25 @@ def test_schematic(t):
     got = run(t, "workdir:%s;command:Show the schematic;schematicwait;frame;schematicwait;key:l;schematicwait;key:l;schematicwait;key:Return;schematicwait;frame;schematicdump;key:BackSpace;schematicwait;schematicdump" % p,
               p + "/top.sv", cwd=p)
     t.check("into the submodule with Enter, and back out with Backspace", (re.search(r"schematic counter( #\(W=4\))?:", got) is not None) and got.rstrip().endswith("| stack 1"), True)
+
+
+def test_source_to_schematic(t):
+    # "Show the name at the cursor in the schematic": the module the cursor
+    # is in (gone into from the top), its signal's or instance's node chosen.
+    import shutil
+    if not shutil.which("yosys"):
+        t.skip("yosys is not installed here")
+    t.write("s/top.sv", TOP)
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    p = t.path("s")
+
+    def at(line, col):
+        got = run(t, "workdir:%s;vim:%dG;vim:%d|;command:Show the name at the cursor in the schematic;schematicwait;frame;schematicwait;frame;schematicwait;schematicdump" % (p, line, col), p + "/top.sv", cwd=p)
+        return got.split(" ;; ")[-1].split("\n")[-1]
+
+    t.check("a port of the top: chosen", at(7, 12), "lit odd | stack 1")
+    t.check("an instance: its box chosen", at(6, 22), "lit u_cnt | stack 1")
+    t.check("a submodule's signal: into it, its port chosen", at(2, 39), "lit q | stack 2")
 
 
 UART = """module uart_rx (input logic clk, input logic rst, input logic rx, output logic [7:0] data, output logic valid);
@@ -540,6 +560,414 @@ def test_reports(t):
     t.check("named by the report and its section", got.split(" ;; ")[-1], "util.rpt | Report: util.rpt \u00b7 1. Slice Logic")
     got = run(t, "frame;vim:3G;key:Return;tablewait;frame;tabledump", t.path("nextpnr.summary")).split(" ;; ")[-1]
     t.check("nextpnr's, used of available", got.split(" | rows ")[-1], "1:ICESTORM_LC,35,7680,0 2:ICESTORM_RAM,0,32,0 3:SB_IO,2,256,0 4:SB_GB,1,8,12")
+
+
+def test_results(t):
+    # What an FPGA build came to, read as its task's run ends: on its row,
+    # set against the task's run before (kept in blit's cache, so the first
+    # run after a start has one), and "Show the run's results" in the Docs
+    # tab. Vivado 2026.2's reports of the Basys 3 blink (tests/reports), then
+    # a second run's with two more LUTs and less slack; nextpnr's --report
+    # JSON (in the shape common/kernel/report.cc writes it; its figures not
+    # the log's, so that which was read shows) beside its log; Radiant's
+    # .mrp; yosys's stat in a run's output.
+    import os
+    import shutil
+
+    t.init(INIT)
+    rep = os.path.join(t.here, "reports")
+    P = t.path("fpga")
+    os.makedirs(P + "/runs/impl_1")
+    t.write("second/util.rpt", open(os.path.join(rep, "util.rpt")).read().replace("| Slice LUTs              |    7 |", "| Slice LUTs              |    9 |"))
+    t.write("second/timing.rpt", open(os.path.join(rep, "timing.rpt")).read().replace("7.416", "6.900"))
+    svg = os.path.join(t.here, "images", "shapes.svg")
+    t.write("fpga/nextpnr-ice40", '#!/bin/sh\ncat "%s/output/nextpnr-pass.txt"\ncp "%s/nextpnr-report.json" report.json\ncp "%s" placed.svg\ncp "%s" routed.svg\n' % (t.here, rep, svg, svg), 0o755)
+    first = 'cp "%s/util.rpt" "%s/timing.rpt" runs/impl_1/' % (rep, rep)
+    tasks = [
+        {"label": "Implement", "command": "if [ -e .ran ]; then cp \"%s\"/*.rpt runs/impl_1/; else %s; touch .ran; fi" % (t.path("second"), first), "kind": "synthesis"},
+        {"label": "Place", "command": "./nextpnr-ice40 --hx1k --package tq144 --json blink.json --pcf blink.pcf --report report.json"},
+        {"label": "Map", "command": 'cp "%s/blink.mrp" .' % rep, "kind": "synthesis"},
+        {"label": "Synth", "command": 'cat "%s/yosys.rpt"' % rep, "kind": "synthesis"},
+    ]
+    import json
+
+    t.write("fpga/.blit/tasks.json", json.dumps({"tasks": tasks}))
+
+    def aged():
+        # (what the runs before wrote made a minute old, as a real build's
+        # would be: a run's reports are those written since a moment before
+        # it started, and these runs come a second apart)
+        import time
+
+        for d, _, names in os.walk(P):
+            for n in names:
+                os.utime(os.path.join(d, n), (time.time() - 60, time.time() - 60))
+
+    def row(task, more=""):
+        aged()
+        got = run(t, "workdir:%s;buildsettle;buildrun:%s;buildwait;resultswait;builddump%s" % (P, task, more), cwd=P)
+        return re.sub(r"^.*(\(last: )", r"\1", got.split(" ;; ")[-1])
+
+    t.check("Vivado's reports: the design's slacks, its LUTs' and registers' use", row("Implement"), "(last: 0) (WNS +7.416 ns, TNS +0.000 ns, WHS +0.280 ns · LUT 0.03%, FF 0.07%)")
+    t.check("the next run (blit started again): set against that one", row("Implement"), "(last: 0) (WNS +6.900 ns (-0.516), TNS +0.000 ns, WHS +0.280 ns · LUT 0.04% (+2), FF 0.07%)")
+    got = run(t, "workdir:%s;buildsettle;buildrun:Implement;buildwait;resultswait;command:Show the run's results;frame;vim:gg;frame;docdump:80" % P, cwd=P)
+    page = re.sub(r" +", " ", got[got.find("Docs: Results"):]).split(" ;; ")
+    t.check("the Results page: its tab", page[0], "Docs: Results: Implement")
+    page = "\n".join(page)
+    for what, line in (
+        ("the tool, the part and the stage", "Vivado · xc7a35tcpg236-1 · Routed"),
+        ("the design's slacks", "| Design | +6.900 | +0.000 | +0.280 | +0.000 | 0 |"),
+        ("each clock's, and the frequency asked for", "| sys_clk | +6.900 | +0.000 | +0.280 | 100.000 | |"),
+        ("each resource: used, available, %, the run before's, the change", "| Slice LUTs | 9 | 20800 | 0.04% | 9 | |"),
+        ("a main kind none of which is used, still listed", "| Block RAM Tile | 0 | 50 | 0% | 0 | |"),
+        ("where it was read from", "- runs/impl_1/timing.rpt"),
+    ):
+        t.check("the Results page: " + what, line in page, True)
+    t.check("nextpnr's --report JSON over its log", row("Place"), "(last: 0) (clk 130.5 MHz, slack +75.67 ns · LUT 8.6%)")
+    aged()
+    got = run(t, "workdir:%s;buildsettle;buildrun:Place;buildwait;resultswait;command:Show the routed design;frame;imagewait;frame;imagedump;tabsdump" % P, cwd=P).split(" ;; ")
+    t.check("nextpnr's --routed-svg: shown as a picture, in a tab of its own", "ready SVG 40x30" in got[-2] and "Routed: Place" in got[-1], True)
+    t.check("a Lattice map report", row("Map"), "(last: 0) (LUT 0.13%, FF 0.09%)")
+    t.check("yosys's stat in the run's output: its cells, counted", row("Synth"), "(last: 0) (LUT 2, FF 28)")
+    got = run(t, "workdir:%s;buildsettle;command:Show the run's results;frame;toastdump" % P, cwd=P)
+    t.check("none yet in this session: said", "No FPGA build's results yet" in got, True)
+
+
+BLINK = """module blink (input wire clk, output wire led);
+    reg [25:0] n = 0;
+    always @(posedge clk) n <= n + 26'd1;
+    assign led = n[25];
+endmodule
+"""
+
+VCD_BLINK = """$timescale 1ns $end
+$scope module blink $end
+$var wire 1 ! clk $end
+$var wire 26 " n [25:0] $end
+$var wire 1 # led $end
+$upscope $end
+$enddefinitions $end
+#0
+0!
+b0 "
+0#
+#5
+1!
+b1 "
+"""
+
+
+def test_timing(t):
+    # The Timing tab: the worst paths of the report in front (Vivado 2026.2's
+    # timing summary of the Basys 3 blink; nextpnr's --report JSON, its
+    # critical path in the shape common/kernel/report.cc writes), else of
+    # the last FPGA build. Enter opens a path's hops and goes to a hop's
+    # place in the sources; gd, g w (its registers to the waves); Right and
+    # Left, F8.
+    import os
+    import shutil
+
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    t.write("b/blink.v", BLINK)
+    t.write("b/files.f", "blink.v\n")
+    t.write("b/sim.vcd", VCD_BLINK)
+    p = t.path("b")
+    rep = os.path.join(t.here, "reports")
+    shutil.copy(os.path.join(rep, "timing.rpt"), p + "/timing.rpt")
+    shutil.copy(os.path.join(rep, "nextpnr-report.json"), p + "/report.json")
+    show = "workdir:%s;frame;command:Show the timing paths;frame;" % p
+    got = run(t, show + "timingdump", p + "/timing.rpt", cwd=p).split(" ;; ")[-1]
+    for what, part in (
+        ("its tab, named by the report", "Timing: timing.rpt | "),
+        ("setup's paths, then hold's", "| Setup \u00b7 1 path | "),
+        ("a path: its slack, logic against routing, levels, start and end, clock",
+         "\u25b8   +7.416 ns  \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2591\u2591  7 levels  n_reg[1]/C \u2192 n_reg[25]/D  sys_clk"),
+        ("hold's", "| Hold \u00b7 1 path | \u25b8   +0.280 ns  "),
+    ):
+        t.check("the Timing tab: " + what, part in got, True)
+    got = run(t, show + "vim:2G;key:Return;frame;timingdump", p + "/timing.rpt", cwd=p).split(" ;; ")[-1]
+    t.check("Enter on a path: its hops, each its delay, the time after it, the pin and the cell's type", "| \u25be   +7.416 ns" in got and "|       +0.456  5.616  n_reg[1]/Q  FDRE (Prop_fdre_C_Q) | " in got and "|       +0.550  6.166  n_reg[1]  net (fo=2, routed) | " in got, True)
+    got = run(t, show + "vim:2G;key:Return;frame;vim:3G;key:Return;frame;statusdump", p + "/timing.rpt", cwd=p).split(" ;; ")[-1]
+    t.check("Enter on a hop: the register's declaration in the sources", "blink.v | Ln 2," in got, True)
+    got = run(t, show + "timingdump;vim:2G;key:g;key:d;frame;statusdump", p + "/report.json", cwd=p).split(" ;; ")
+    t.check("nextpnr's: the slack from the clock's constraint", "Timing: report.json | Setup \u00b7 1 path | \u25b8  +75.670 ns  \u2588\u2588\u2588\u2588\u2591\u2591\u2591\u2591\u2591\u2591  1 level  n_SB_DFFE_Q_7_DFFLC/O \u2192 n_SB_DFFE_Q_DFFLC/I0" in got[-2], True)
+    t.check("gd on its path: where the net into its end is made (yosys's src)", "blink.v | Ln 3, Col 32" in got[-1], True)
+    got = run(t, "key:cmd+\\;open:%s/sim.vcd;frame;wavewait;key:cmd+alt+Left;%svim:2G;key:g;key:w;frame;wavedump" % (p, show), p + "/timing.rpt", cwd=p)
+    t.check("g w on a path: its registers in the waves", ">blink.n[25:0]" in got.split(" ;; sim.vcd")[-1], True)
+    got = run(t, "workdir:%s;frame;command:Show the timing paths;frame;toastdump" % p, p + "/blink.v", cwd=p)
+    t.check("none in front and no build yet: said", "No timing paths" in got, True)
+    # Right opens a path's hops and Left closes them; F8 goes to the next path that fails (hold's, here made to).
+    got = run(t, show + "vim:2G;key:Right;frame;timingdump;key:Left;frame;timingdump", p + "/timing.rpt", cwd=p).split(" ;; ")
+    t.check("Right on a path: its hops", "| \u25be   +7.416 ns" in got[-2] and "n_reg[1]/Q  FDRE" in got[-2], True)
+    t.check("Left: closed again", "| \u25b8   +7.416 ns" in got[-1] and "n_reg[1]/Q  FDRE" not in got[-1], True)
+    t.write("b/failing.rpt", open(p + "/timing.rpt").read().replace("Slack (MET) :             0.280ns", "Slack (VIOLATED) :        -0.280ns"))
+    got = run(t, "workdir:%s;frame;command:Show the timing paths;frame;key:F8;frame;timingdump;statusdump" % p, p + "/failing.rpt", cwd=p).split(" ;; ")
+    t.check("F8: the path that fails, opened, the cursor on it", "| Hold \u00b7 1 path, 1 failing | \u25be   -0.280 ns" in got[-2] and "Ln 5," in got[-1], True)
+    got = run(t, show + "key:F8;frame;toastdump", p + "/timing.rpt", cwd=p)
+    t.check("F8 with none failing: said", "No path fails timing" in got, True)
+    if shutil.which("yosys"):
+        got = run(t, show + "vim:2G;key:g;key:s;schematicwait;frame;schematicwait;frame;schematicwait;schematicdump", p + "/timing.rpt", cwd=p)
+        t.check("g s on a path: the gate view, a cone back from the register it ends at", re.search(r"Gates: \d+ of \d+ cells, back from n\b", got) is not None, True)
+
+
+PINS_TOP = """module top (input wire clk, input wire btn, input wire [1:0] sw, output wire [3:0] led);
+    assign led = {sw, btn, clk};
+endmodule
+"""
+
+PINS_XDC = """## Basys 3
+set_property PACKAGE_PIN W5 [get_ports clk]
+set_property IOSTANDARD LVCMOS33 [get_ports clk]
+set_property -dict { PACKAGE_PIN U16   IOSTANDARD LVCMOS33 } [get_ports {led[0]}]
+set_property -dict { PACKAGE_PIN E19   IOSTANDARD LVCMOS18 } [get_ports {led[1]}]
+set_property PACKAGE_PIN U16 [get_ports {led[2]}]
+set_property IOSTANDARD LVCMOS33 [get_ports {sw[*]}]
+set_property PACKAGE_PIN V17 [get_ports {nothere}]
+set_property PACKAGE_PIN W4 \\
+    [get_ports btn]
+create_clock -period 10.000 [get_ports clk]
+"""
+
+PINS_CSV = "pin,bank,site,tile,pin_function\nA1,,,,GND\nA2,15,IOB_X0Y1,LIOB33_X0Y1,IO_L1P_T0_15\nE19,14,,,IO_L3N_T0_DQS_EMCCLK_14\nU16,14,,,IO_L23N_T3_A02_D18_14\nV17,14,,,IO_L19N_T3_A09_D25_VREF_14\nW4,34,,,VCCO_34\nW5,34,,,IO_L12P_T1_MRCC_34\n"
+
+
+def test_pins(t):
+    # The Pins tab: the top's ports a row a bit, what the constraint files
+    # set (the dictionary form, a pattern, a line continued), the checks
+    # (in the Problems tab too), the package's balls (its package_pins.csv
+    # in blit's cache, prjxray-db's form); Enter to the line that set a
+    # pin; a on a port, then Enter on a ball, puts it there.
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    t.write("pins/top.sv", PINS_TOP)
+    t.write("pins/files.f", "top.sv\n")
+    t.write("pins/top.xdc", PINS_XDC)
+    t.write("pins/build.tcl", "read_xdc top.xdc\nsynth_design -top top -part xc7a35tcpg236-1\n")
+    t.write("cache/parts/xc7a35tcpg236-1.csv", PINS_CSV)
+    p = t.path("pins")
+    show = "workdir:%s;frame;command:Show the pins;frame;" % p
+    got = run(t, show + "pintabdump", p + "/top.sv", cwd=p).split(" ;; ")[-1]
+    t.check("its tab: the top and the part", got.startswith("Pins: top · xc7a35tcpg236-1 | "), True)
+    for what, pat in (
+        ("a port: its pin, I/O standard, bank and line", r"\| clk +in +W5 +LVCMOS33 +34 +top\.xdc:2 \|"),
+        ("the dictionary form", r"\| led\[0\] +out +U16 +LVCMOS33 +14 +top\.xdc:4 \|"),
+        ("a pattern's I/O standard, and no pin", r"\| sw\[1\] +in +- +LVCMOS33 "),
+        ("a line continued", r"\| btn +in +W4 .*top\.xdc:9 \|"),
+    ):
+        t.check("Pins: " + what, re.search(pat, got) is not None, True)
+    for what in (
+        "nothere is not a port of top  top.xdc:8",
+        "W4 is VCCO_34, not a user I/O  top.xdc:9",
+        "led[3] has no pin",
+        "led[2] and led[0] are both on U16  top.xdc:4",
+        "Bank 14 has LVCMOS18 (led[1]) and LVCMOS33 (led[0]): two voltages  top.xdc:4",
+    ):
+        t.check("Pins: the check " + what, "| " + what in got, True)
+    t.check("Pins: the package's grid, a port's initial on its ball", "|   W        b c" in got, True)
+    got = run(t, show + "vim:2G;key:Return;frame;statusdump", p + "/top.sv", cwd=p).split(" ;; ")[-1]
+    t.check("Enter on a port: the line that set its pin", re.search(r"top\.xdc \|.* Ln 2,", got) is not None, True)
+    got = run(t, show + "vim:6G;key:a;frame;key:l;frame;key:Return;frame;pintabdump;toastdump", p + "/top.sv", cwd=p).split(" ;; ")
+    dump = next((l for l in got if l.startswith("Pins: ")), "")
+    t.check("a, then Enter on a ball: the port put there", re.search(r"\| led\[3\] +out +A2 +15 +top\.xdc:12 \|", dump) is not None and "led[3] has no pin" not in dump, True)
+    t.check("a, then Enter on a ball: said", any("led[3] on A2 in top.xdc" in l for l in got), True)
+
+
+
+def test_pins_from_prjxray(t):
+    # A 7-series part with no pins in blit's cache: its package_pins.csv
+    # fetched from prjxray-db the first time it is shown (here a file://
+    # one, BLIT_PRJXRAY_URL), another speed grade's where the part's own is
+    # not there, and kept in the cache; a part prjxray-db has not got, said.
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    t.write("pins/top.sv", PINS_TOP)
+    t.write("pins/files.f", "top.sv\n")
+    t.write("pins/top.xdc", PINS_XDC)
+    t.write("pins/build.tcl", "synth_design -top top -part xc7a35tcpg236-2\n")
+    t.write("prjxray/artix7/xc7a35tcpg236-1/package_pins.csv", PINS_CSV)
+    p = t.path("pins")
+    got = run(t, "workdir:%s;frame;command:Show the pins;frame;pinswait;frame;pintabdump;toastdump" % p, p + "/top.sv", cwd=p)
+    dump = next((l for l in got.split(" ;; ") if l.startswith("Pins: ")), "")
+    t.check("fetched: the package's grid", "|   W        b c" in dump, True)
+    t.check("fetched: said", "xc7a35tcpg236-2: %d pins, from prjxray-db" % (len(PINS_CSV.strip().splitlines()) - 1) in got, True)
+    t.check("kept in the cache", os.path.exists(t.path("cache/parts/xc7a35tcpg236-2.csv")), True)
+    t.write("pins/build.tcl", "synth_design -top top -part xc7s25csga324-1\n")
+    got = run(t, "workdir:%s;frame;command:Show the pins;frame;pinswait;frame;pintabdump;toastdump" % p, p + "/top.sv", cwd=p)
+    t.check("one prjxray-db has not got: said", "Could not fetch xc7s25csga324-1's pins from prjxray-db" in got, True)
+    t.check("one prjxray-db has not got: no package", "No package for xc7s25csga324-1" in got, True)
+
+
+def test_pins_from_vivado(t):
+    # "Read the part's pins from Vivado": the package's pins asked of
+    # Vivado's Tcl session (get_package_pins of the part), kept in blit's
+    # cache. Only where Vivado is installed.
+    import glob
+    import shutil
+
+    if not shutil.which("vivado") and not glob.glob("/tools/Xilinx/*/Vivado/bin/vivado") and not glob.glob("/opt/Xilinx/*/Vivado/bin/vivado"):
+        t.skip("Vivado is not installed here")
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    t.write("pins/top.sv", PINS_TOP)
+    t.write("pins/files.f", "top.sv\n")
+    # (on the real part W4 is a user I/O, IO_L12N_T1_MRCC_34: btn on V6, one of bank 34's VCCO pins)
+    t.write("pins/top.xdc", PINS_XDC.replace("PACKAGE_PIN W4", "PACKAGE_PIN V6"))
+    t.write("pins/build.tcl", "synth_design -top top -part xc7a35tcpg236-1\n")
+    p = t.path("pins")
+    got = run(t, "workdir:%s;frame;command:Show the pins;frame;command:Read the part's pins from Vivado;pinswait;frame;pintabdump;command:End the Tcl session;frame" % p, p + "/top.sv", cwd=p)
+    dump = next((l for l in got.split(" ;; ") if l.startswith("Pins: ")), "")
+    t.check("the part's pins from Vivado: the banks of the pins set", re.search(r"\| clk +in +W5 +LVCMOS33 +34 ", dump) is not None, True)
+    t.check("the part's pins from Vivado: V6 is power, not a user I/O", "V6 is VCCO_34, not a user I/O" in dump, True)
+
+
+TCL_HELPERS = r"""proc twice {n} {
+    return [expr {2 * $n}]
+}
+proc get_cells {args} { return [list u_cnt/q_reg {u_cnt/odd name}] }
+proc report_util {} { puts "+------+------+\n| Site | Used |\n+------+------+\n| LUT  | 7    |\n+------+------+" }
+"""
+
+
+def test_tcl_console(t):
+    # The Tcl console, with tclsh as the tool (Vivado's and yosys's shells
+    # are Tcl's too): lines of a .tcl file sent with no session yet start
+    # one, then go; what is typed is sent with Enter, its result under it,
+    # an error in the error ink; a get_ command's list of objects a line
+    # each; a report_ command's tables opened in the Report view; Tab
+    # completes a command's name from the session's own; a tool that is
+    # not installed is said to be not, and where.
+    import shutil
+
+    if not shutil.which("tclsh"):
+        t.skip("tclsh is not installed here")
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    P = t.path("tcl")
+    t.write("tcl/helpers.tcl", TCL_HELPERS)
+    got = run(
+        t,
+        "workdir:%s;vim:ggVG;command:Send the lines to the Tcl console;frame;text:tclsh;key:Return;frame;tclwait;"
+        "text:twice 21;key:Return;tclwait;text:get_cells;key:Return;tclwait;text:report_util;key:Return;tclwait;text:error {it broke};key:Return;tclwait;"
+        "text:twi;key:Tab;tclwait;frame;tcldump" % P,
+        P + "/helpers.tcl",
+        cwd=P,
+    )
+    dump = got.split(" ;; ")[-1]
+    t.check("its tool, running", dump.startswith("tclsh running | tclsh on "), True)
+    parts = dump.split(" | ")
+    for what, line in (
+        ("the file's lines sent as one command (its first line, and an ellipsis)", "% proc twice {n} { …"),
+        ("a command typed, and its result", "% twice 21 | 42"),
+        ("a get_ command's objects, a line each, and how many", "@u_cnt/q_reg | @u_cnt/odd name | 2 cells"),
+        ("a report: printed, and opened in the Report view", "| LUT  | 7    | | +------+------+ | (opened as a report)"),
+        ("an error", "% error {it broke} | !it broke"),
+    ):
+        t.check("the Tcl console: " + what, line in dump, True)
+    t.check("Tab: the command's name completed", parts[-1], "> twice ")
+    got = run(t, "workdir:%s;command:Open the Tcl console…;text:Radiant;key:Return;frame;tclwait:has ended;frame;tcldump" % P, cwd=P)
+    t.check("a tool not installed: said, and where", "!The session has ended: radiantc is not installed on " in got, True)
+
+
+# Vivado's Tcl shell as the ILA tab talks to it, with a Basys 3 on its
+# cable (an ILA of five probes): a tclsh that reads commands as Vivado's
+# shell does, its hw_ commands answering from a table of properties, each
+# set_property written to $ILA_LOG, a capture copying $ILA_CSV.
+FAKE_VIVADO = r"""#!/usr/bin/env tclsh
+array set ::prop {
+    PART,xc7a35t_0 xc7a35t
+    PROBES.FILE,xc7a35t_0 {}
+    CONTROL.DATA_DEPTH,hw_ila_1 1024
+    CONTROL.WINDOW_COUNT,hw_ila_1 1
+    CONTROL.TRIGGER_POSITION,hw_ila_1 0
+    STATUS.CORE_STATUS,hw_ila_1 IDLE
+}
+foreach {name width} {count 8 wrap 1 phase 2 sum 12 sw_q 4} {
+    set ::prop(NAME,$name) $name
+    set ::prop(WIDTH,$name) $width
+    set ::prop(DISPLAY_RADIX,$name) HEX
+    set ::prop(TRIGGER_COMPARE_VALUE,$name) [expr {$width % 4 == 0 ? "eq$width'h[string repeat X [expr {$width / 4}]]" : "eq$width'b[string repeat X $width]"}]
+}
+unset ::prop(TRIGGER_COMPARE_VALUE,sum)
+proc note {s} { set f [open $::env(ILA_LOG) a]; puts $f $s; close $f }
+proc open_hw_manager {} {}
+proc current_hw_server {} { if {![info exists ::server]} { return "" }; return localhost:3121 }
+proc connect_hw_server {args} { set ::server 1 }
+proc current_hw_target {} { if {![info exists ::target]} { return "" }; return $::target }
+proc get_hw_targets {args} { return localhost:3121/xilinx_tcf/Digilent/210183A8F2C1A }
+proc open_hw_target {t} { set ::target $t }
+proc get_hw_devices {args} { return xc7a35t_0 }
+proc current_hw_device {args} { return xc7a35t_0 }
+proc refresh_hw_device {args} {}
+proc program_hw_devices {d} { note "program $::prop(PROGRAM.FILE,$d)" }
+proc get_hw_ilas {args} { return hw_ila_1 }
+proc get_hw_probes {args} { if {![string match -* [lindex $args 0]]} { return [lindex $args 0] }; return {count phase sum sw_q wrap} }
+proc get_property {name obj} { if {![info exists ::prop($name,$obj)]} { error "no property $name on $obj" }; return $::prop($name,$obj) }
+proc set_property {name value obj} { set ::prop($name,$obj) $value; note "set_property $name $value $obj" }
+proc run_hw_ila {args} { note "run_hw_ila $args" }
+proc wait_on_hw_ila {args} {}
+proc upload_hw_ila_data {ila} { return hw_ila_data_1 }
+proc write_hw_ila_data {args} { file copy -force $::env(ILA_CSV) [lindex $args end-1] }
+fconfigure stdout -buffering line
+set buf ""
+while {[gets stdin line] >= 0} {
+    append buf $line "\n"
+    if {[info complete $buf]} { set cmd $buf; set buf ""; uplevel #0 $cmd }
+}
+"""
+
+
+def test_ila(t):
+    # The ILA tab, with Vivado's Tcl session (a stand-in: no board here):
+    # the probes file the project has, each probe's trigger, the settings;
+    # Right steps the operator, Enter types a value or a setting, each sent
+    # as set_property; r arms and waits, the capture written in the
+    # project's .blit/ila and opened in a wave tab at its trigger; p
+    # programs with the .bit beside the probes file.
+    import os
+    import shutil
+
+    if not shutil.which("tclsh"):
+        return t.skip("tclsh is not installed here")
+    t.init(INIT)
+    P = t.path("ila")
+    t.write("ila/build/ila_top.ltx", "{}\n")
+    t.write("ila/build/ila_top.bit", "bits\n")
+    t.write("ila/rtl/ila_top.v", "module ila_top; endmodule\n")
+    t.write("bin/vivado", FAKE_VIVADO, 0o755)
+    log = t.path("ila.log")
+    env = {"PATH": t.path("bin") + ":" + os.environ["PATH"], "ILA_LOG": log, "ILA_CSV": os.path.join(t.here, "wave", "ila_one.csv")}
+    show = "workdir:%s;frame;command:Show the ILA;frame;ilawait;frame;" % P
+    got = run(t, show + "iladump", P + "/rtl/ila_top.v", env=env).split(" ;; ")[-1]
+    t.check("its tab: the ILA, the FPGA and the part", got.startswith("ILA: hw_ila_1 | hw_ila_1 · xc7a35t_0 (xc7a35t) · IDLE | Probes ila_top.ltx · bitstream ila_top.bit | "), True)
+    for what, pat in (
+        ("a probe: its bits and any", r"\| count +8 +any \|"),
+        ("one bit", r"\| wrap +1 +any \|"),
+        ("a probe for data only", r"\| sum +12 +data \|"),
+        ("the samples", r"\| Samples +1024 \|"),
+        ("the trigger position", r"\| Trigger at +0 \|"),
+    ):
+        t.check("ILA: " + what, re.search(pat, got) is not None, True)
+    t.check("ILA: the probes file given to Vivado", "set_property PROBES.FILE %s/build/ila_top.ltx xc7a35t_0" % P in open(log).read(), True)
+    # Right on count (the cursor starts on the first probe): == 0, then Enter, 0x40.
+    open(log, "w").close()
+    got = run(t, show + "key:Right;ilawait;frame;key:Return;frame;text:0x40;key:Return;frame;ilawait;frame;iladump", P + "/rtl/ila_top.v", env=env).split(" ;; ")[-1]
+    t.check("Right, then Enter and a value: the trigger", re.search(r"\| count +8 +== 0x40 \|", got) is not None, True)
+    t.check("each sent as set_property", open(log).read(), "set_property PROBES.FILE {0}/build/ila_top.ltx xc7a35t_0\nset_property FULL_PROBES.FILE {0}/build/ila_top.ltx xc7a35t_0\nset_property TRIGGER_COMPARE_VALUE eq8'h00 count\nset_property TRIGGER_COMPARE_VALUE eq8'h40 count\n".format(P))
+    # A setting: the trigger position.
+    open(log, "w").close()
+    got = run(t, show + "key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;frame;text:100;key:Return;frame;ilawait;frame;iladump", P + "/rtl/ila_top.v", env=env).split(" ;; ")[-1]
+    t.check("Enter on a setting: typed, sent", "set_property CONTROL.TRIGGER_POSITION 100 hw_ila_1" in open(log).read() and re.search(r"\| Trigger at +100 \|", got) is not None, True)
+    # r: armed, captured, opened at its trigger; listed.
+    open(log, "w").close()
+    lines = [l for l in t.once(show + "key:r;ilawait;frame;iladump;frame;wavewait;wavedump", P + "/rtl/ila_top.v", size="1400x900", env=env) if not l.startswith("[")]
+    dump = next((l for l in lines if l.startswith("ILA: ")), "")
+    t.check("r: armed and waited for", "run_hw_ila hw_ila_1" in open(log).read().split("\n"), True)  # (after the probes file each new session sets)
+    t.check("the capture written in the project", os.path.exists(P + "/.blit/ila/capture-001.csv"), True)
+    t.check("said, and listed", "| Captured: capture-001.csv |" in dump and re.search(r"\| Captures \| capture-001\.csv +\d\d:\d\d:\d\d", dump) is not None, True)
+    wave = next((l for l in lines if l.startswith("capture-001.csv: ")), "")
+    t.check("opened in a wave tab, the cursor at the trigger", wave.startswith("capture-001.csv: read, cursor 100"), True)
+    # t: at once; the next number. p: programmed with the .bit.
+    open(log, "w").close()
+    run(t, show + "key:t;ilawait;frame;command:Show the ILA;frame;ilawait;frame;key:p;ilawait;frame;iladump", P + "/rtl/ila_top.v", env=env)  # (the capture opens its waves in front: the ILA tab again for p)
+    said = open(log).read()
+    t.check("t: captured at once", "run_hw_ila -trigger_now hw_ila_1" in said and os.path.exists(P + "/.blit/ila/capture-002.csv"), True)
+    t.check("p: programmed with the .bit beside the probes file", "program %s/build/ila_top.bit" % P in said, True)
 
 
 HIER = """Copyright 1986-2026 Xilinx, Inc. All Rights Reserved.

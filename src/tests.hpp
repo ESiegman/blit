@@ -16,10 +16,12 @@ struct TestCase {
     // kOutput: one a task's output gave (GoogleTest's, Catch2's, doctest's,
     // Unity's) that no runner here has: under the task's name and its
     // framework, run by running the task (its key, task_key's, as dir).
+    // kFormal: an .sby file's task (formal.hpp); kHdl: a runner's of those
+    // below (VUnit's, SVUnit's, init.lua's), named in kind.
     // kFramework: one of a test program's own (GoogleTest's, Catch2's,
     // doctest's), as it lists them when asked (its CTest test runs them all
     // at once): run alone by its own filter, its program's report read.
-    enum Runner : u8 { kCTest, kPytest, kOutput, kFramework };
+    enum Runner : u8 { kCTest, kPytest, kOutput, kFormal, kHdl, kFramework };
     enum Result : u8 { kNotRun, kPassed, kFailed, kSkipped };
     Runner runner = kCTest;
     std::string id;     // what its runner calls it: CTest's name, pytest's node id (path::Class::name)
@@ -27,13 +29,33 @@ struct TestCase {
     std::string group;  // what it is listed under: CTest's build folder, pytest's file
     std::string dir;    // CTest: the build folder it is run in
     std::vector<std::string> command;  // CTest: the program and its arguments (what is debugged)
-    std::string cwd;                   // and where it runs (CTest's WORKING_DIRECTORY)
+    std::string cwd;                   // and where it runs (CTest's WORKING_DIRECTORY); kFormal: the .sby file's name, kHdl: its runner's name
+    std::string waves;                 // a counterexample's trace, as the last run wrote it (kFormal)
     std::string framework;             // kFramework: "GoogleTest", "Catch2", "doctest"
     std::string ctest;                 // (and the CTest test that runs all of its program's)
     Result result = kNotRun;
     std::string message;  // a failure's, as its report gave it
     double seconds = 0;
 };
+
+// A test runner run as shell commands (VUnit's, SVUnit's, and those
+// init.lua adds with blit.tests.add): found where one of `detect` (a name
+// or a glob) is, in the project's folder or a folder in it, and that file
+// has `contains` in it; `list` prints its tests there (each line without a
+// space one test's name); `run` runs them all, `some` those chosen. In
+// each, {tests} is the names chosen, each a word, {tests:SEP} the same
+// joined by SEP into one word, {junit} where the JUnit report is written,
+// {python} the project's Python. `junit`: the report the run writes
+// itself, in that folder, instead.
+struct TestRunner {
+    std::string name;
+    std::vector<std::string> detect;
+    std::string contains;
+    std::string list, run, some, junit;
+};
+const std::vector<TestRunner>& builtin_test_runners();
+std::vector<std::string> parse_test_list(std::string_view text);
+std::string test_runner_command(const TestRunner& r, const std::vector<std::string>& ids, const std::string& junit, const std::string& python);
 
 // What `ctest --show-only=json-v1` printed: its tests, in `dir`.
 std::vector<TestCase> parse_ctest_json(std::string_view text, const std::string& dir);

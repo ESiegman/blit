@@ -125,6 +125,63 @@ def test_opened(t):
     )
 
 
+CLOCKED = """$timescale 1ns $end
+$scope module top $end
+$var wire 1 ! clk $end
+$var wire 4 " cnt [3:0] $end
+$var wire 1 # go $end
+$upscope $end
+$enddefinitions $end
+#0
+0!
+bxxxx "
+0#
+#5
+1!
+b0 "
+#10
+0!
+#15
+1!
+b1 "
+1#
+#20
+0!
+#25
+1!
+b10 "
+#30
+0!
+#35
+1!
+b11 "
+0#
+#40
+0!
+#45
+1!
+b100 "
+#50
+0!
+"""
+
+
+def test_copy_as_wavedrom(t):
+    # "Copy as WaveDrom": the rows on show over the view as WaveJSON, a cell
+    # a period of the clock among them (its first two rises), each value as
+    # it is in the middle of its cell; a bus's values as data.
+    W = setup(t)
+    t.write("work/clocked.vcd", CLOCKED)
+    got = run(t, "1600x900", "frame;wavewait;wavedromdump;command:Copy as WaveDrom;frame;toastdump", W + "/clocked.vcd")
+    for what, part in (
+        ("the clock", '{"name": "clk", "wave": "p..."}'),
+        ("a bus: its values in boxes, their text", '{"name": "cnt", "wave": "====", "data": ["0", "1", "2", "3"]}'),
+        ("a bit: its levels, held with dots", '{"name": "go", "wave": "01.0"}'),
+    ):
+        t.check("WaveDrom: " + what, any(part in l for l in got), True)
+    t.check("WaveDrom: copied, and said", any("Copied 3 signals as WaveDrom" in l for l in got), True)
+
+
 def test_plots(t):
     # a: a real, or a bus of 64 bits or fewer, drawn as a plot four rows tall
     # (its scale its lowest and highest), and back; a bit is not one; kept
@@ -597,6 +654,57 @@ def test_run_again(t):
     t.check("written again without two of its signals: they are left out, and said", got, "run.vcd: read, cursor 0 ps, view 0 ps to 1.386 us, 2 kept rows dropped ;;  tb.u_cnt (open)")
 
 
+def test_compare_runs(t):
+    # Two runs compared: this run kept ("Waves: keep this run to compare"),
+    # then read again (run again): each row's value at the cursor beside the
+    # kept run's where they differ, and the rows that differ anywhere said;
+    # ]c [c to where the next (the last) stretch of difference starts, its row
+    # chosen; "Waves: stop comparing". And another tab's run ("Waves: compare
+    # with another wave tab…"): a row whose signal it has not got said.
+    W = setup(t)
+    marked = "key:j;key:j;key:j;key:j;key:r" + ";key:n" * 8 + ";key:m;key:a;key:n;key:n"
+    fresh(t)
+    shutil.copy(W + "/icarus.vcd", W + "/run.vcd")
+    keep = "command:Waves: keep this run to compare;frame"
+    lines = run(t, "1600x900", "%s;%s;%s;wavedump;lua:os.execute('cp %s/icarus-rerun.vcd %s/run.vcd');watchwait;wavewait;wavedump" % (watched(W), marked, keep, W, W), W + "/run.vcd")
+    got = J(l for l in lines if re.match(r"^(run.vcd|>  tb.count|   tb.en =|   tb.clk =)", l))
+    t.check(
+        "kept, then read again: the kept run's values where they differ",
+        got,
+        "run.vcd: read, cursor 105 ns, view 0 ps to 2.772 us, markers a=72 ns(-33 ns), compared with run.vcd as kept ;; >  tb.count[7:0] = 10 unsigned ;;    tb.clk = 1 ;;    tb.en = 1"
+        " ;; run.vcd: read, cursor 105 ns, view 0 ps to 2.737 us, markers a=72 ns(-33 ns), compared with run.vcd ;; >  tb.count[7:0] = 9 unsigned (kept 10) differs ;;    tb.clk = 1 differs ;;    tb.en = 0 (kept 1) differs",
+    )  # (tb.clk the same at the cursor but not everywhere: the kept run's dump is off from 72 to 97 ns, all x, and the rerun's is not)
+    fresh(t)
+    shutil.copy(W + "/icarus.vcd", W + "/run.vcd")
+    again = "%s;%s;%s;lua:os.execute('cp %s/icarus-rerun.vcd %s/run.vcd');watchwait;wavewait" % (watched(W), marked, keep, W, W)
+    lines = run(t, "1600x900", again + ";key:];key:c;wavedump;key:[;key:c;wavedump;command:Waves: stop comparing;frame;wavedump", W + "/run.vcd")
+    heads = [l for l in lines if l.startswith("run.vcd")]
+    at = [re.search(r"cursor ([0-9.]+ [pnu]s)", l).group(1) for l in heads]
+    chosen = [l for l in lines if l.startswith(">")]
+    t.check("]c: later, its row differing there", len(heads) == 3 and at[0] != "105 ns" and "(kept " in chosen[0], True)
+    t.check("[c: back before it", at[1] != at[0], True)
+    last = lines[lines.index(heads[2]) :] if len(heads) == 3 else []
+    t.check("stop comparing: said no more", any("compared with" in l or "(kept " in l or l.endswith(" differs") for l in last), False)
+    lines = run(t, "1600x900", "frame;wavewait;key:];key:c;frame;toastdump", W + "/icarus.vcd")
+    t.check("]c with no run kept: said", any("No run kept to compare with" in l for l in lines), True)
+    # Another tab's run: the rerun's dump in a tab of its own.
+    lines = run(t, "1600x900", "frame;wavewait;open:%s/icarus-rerun.vcd;frame;wavewait;command:Waves: compare with another wave tab…;findwait;key:Return;frame;wavedump" % W, W + "/icarus.vcd")
+    t.check("another tab's run: compared with it", head1([l for l in lines if l.startswith("icarus-rerun.vcd")]), "icarus-rerun.vcd: read, cursor 0 ps, view 0 ps to 2.737 us, compared with icarus.vcd")
+    t.check("another tab's run: the rows that differ said", any(l.endswith(" differs") for l in lines), True)
+
+
+def test_in_parts(t):
+    # A large dump read in parts at once (made to cut Icarus's, small, by
+    # BLIT_WAVE_PARTS: from 1 byte, every 512): the same waves as read in one.
+    W = setup(t)
+    script = "frame;wavewait;key:j;key:j;key:j;key:j;key:r" + ";key:n" * 8 + ";wavedump;wavedump:load"
+    whole = run(t, "1600x900", script, W + "/icarus.vcd")
+    parts = run(t, "1600x900", script, W + "/icarus.vcd", env={"BLIT_WAVE_PARTS": "1,512"})
+    load = [l for l in parts if l.startswith("load:")]
+    t.check("read in parts", bool(load) and re.search(r", in \d+ parts$", load[0]) is not None, True)
+    t.check("the same waves", J(l for l in parts if not l.startswith("load:")), J(l for l in whole if not l.startswith("load:")))
+
+
 def halves(t, W):
     """The first half of Icarus's dump (cut in a line) and the rest: their paths, and its size."""
     with open(W + "/icarus.vcd", "rb") as f:
@@ -726,9 +834,10 @@ def test_an_fst_being_written(t):
 
 
 def test_on_another_machine(t):
-    # On another machine: fetched whole, in parts (a 5 MB one too, as the
-    # reply may be no larger than 1 MB), and one larger than
-    # wave.remote_fetch_mb, which is not shown.
+    # On another machine: read there by blit's agent, and only its lanes
+    # fetched, in parts (a 5 MB one too, as the reply may be no larger than
+    # 1 MB: its lanes a tenth of that); one whose lanes are larger than
+    # wave.remote_fetch_mb is not shown.
     setup(t)
     T = t.path("fake")
     os.makedirs(T + "/work", exist_ok=True)
@@ -748,16 +857,26 @@ def test_on_another_machine(t):
     subprocess.run(["touch", "-t", "202601010000", T + "/work/run.vcd"], check=True)
     lines = run(t, "1600x900", "remotewait;frame;wavewait;key:m;key:a;reload;wavewait;wavedump;lua:os.execute('cp %s/wave/icarus-rerun.vcd %s/work/run.vcd');reload;wavewait;wavedump" % (t.here, T), there + "run.vcd")
     t.check("another machine's dump written again: read again", J(l for l in lines if l.startswith("run.vcd")), "run.vcd: read, cursor 0 ps, view 0 ps to 2.772 us, markers a=0 ps(+0 ps) ;; run.vcd: read, cursor 0 ps, view 0 ps to 2.737 us, markers a=0 ps(+0 ps)")
-    t.check("another machine's dump over 4 MB, fetched in parts", head1(run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "large.vcd")), "large.vcd: read, cursor 0 ns, view 0 ns to 4.99999 ms")
+    lines = run(t, "1600x900", "remotewait;frame;wavewait;wavedump;wavedump:load", there + "large.vcd")
+    t.check("another machine's dump over 4 MB, read there", head1(lines), "large.vcd: read, cursor 0 ns, view 0 ns to 4.99999 ms")
+    load = next((l for l in lines if l.startswith("load:")), "")
+    got = re.search(r"(\d+) bytes read", load)
+    t.check("(only its lanes fetched: a fifth of it or less)", bool(got) and 0 < int(got.group(1)) * 5 < os.path.getsize(T + "/work/large.vcd"), True)
     fetch1 = t.write("fetch1.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.wave.remote_fetch_mb = 1\n")
     lines = run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "large.vcd", env={"BLIT_INIT": fetch1})
-    t.check("one over wave.remote_fetch_mb: not shown, and why", "\n".join(l for l in lines if l.startswith("large.vcd")), "large.vcd: cannot show it: waves larger than 1 MB on another machine are not shown (wave.remote_fetch_mb)")
-    # Another machine's FST, which libfst reads by its path: fetched in parts
-    # into a file in the cache folder here, read, and that file removed.
+    t.check("one of 5 MB, its lanes under wave.remote_fetch_mb: shown", head1([l for l in lines if l.startswith("large.vcd")]), "large.vcd: read, cursor 0 ns, view 0 ns to 4.99999 ms")
+    wide = ["$timescale 1ns $end", "$scope module t $end", "$var wire 32 ! n [31:0] $end", "$upscope $end", "$enddefinitions $end"]
+    for i in range(300000):
+        wide.append("#%d\nb%s !" % (i * 10, format(i * 2654435761 % (1 << 32), "b")))
+    t.write("fake/work/wide.vcd", "\n".join(wide) + "\n")
+    lines = run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "wide.vcd", env={"BLIT_INIT": fetch1})
+    t.check("one whose lanes are over wave.remote_fetch_mb: not shown, and why", "\n".join(l for l in lines if l.startswith("wide.vcd")), "wide.vcd: cannot show it: waves larger than 1 MB on another machine are not shown (wave.remote_fetch_mb)")
+    # Another machine's FST: read there by libfst, its lanes fetched (none
+    # of it written into the cache folder here).
     shutil.copy(os.path.join(t.here, "wave", "verilator.fst"), T + "/work/")
     t.check("another machine's FST, fetched and read", head1(run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "verilator.fst")), "verilator.fst: read, cursor 0 ps, view 0 ps to 2.772 us")
     cache = t.path("cache", "waves")
-    t.check("(its copy here removed once read)", str(len(os.listdir(cache)) if os.path.isdir(cache) else 0), "0")
+    t.check("(nothing of it left here)", str(len(os.listdir(cache)) if os.path.isdir(cache) else 0), "0")
     # Another machine's .csv: an ILA capture's (told by its first bytes,
     # asked for alone as its tab opens) is fetched as any dump there is, and
     # opens as its waves, in its radixes, with its triggers and windows; any
@@ -788,7 +907,7 @@ def test_on_another_machine(t):
     t.check("another machine's CSV that is not a capture: a table", J(run(t, "1600x900", "remotewait;frame;tablewait;wavedump;tabledump", there + "table.csv")), "no wave tab ;; table.csv 1 rows 2 cols ',' | cursor 1,1 | cols a# b# | rows 1:1,2")
     t.check("another machine's capture over 1 MB, fetched in parts", head1(run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "big.csv")), "big.csv: read, cursor 0, view 0 to 59999")
     lines = run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "big.csv", env={"BLIT_INIT": fetch1})
-    t.check("a capture over wave.remote_fetch_mb: not shown, and why", "\n".join(l for l in lines if l.startswith("big.csv")), "big.csv: cannot show it: waves larger than 1 MB on another machine are not shown (wave.remote_fetch_mb)")
+    t.check("a capture over wave.remote_fetch_mb, its lanes under it: shown", head1([l for l in lines if l.startswith("big.csv")]), "big.csv: read, cursor 0, view 0 to 59999")
 
 
 def test_ila_captures(t):

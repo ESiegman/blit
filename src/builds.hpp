@@ -102,6 +102,8 @@ public:
         virtual void firmware_ended(u64 doc) = 0;
         virtual void run_failed(u64) {}  // (the Run button's run failed, not stopped: its output to its first problem)
         virtual void sim_ended(u64 doc, const std::string& dir, const std::string& cmd, i64 started_at) = 0;
+        // (An FPGA build's: what it came to read from the reports it wrote and its output, appfpgaresults.cpp.)
+        virtual void fpga_ended(u64 doc, const std::string& key, const std::string& name, const std::string& dir, i64 started_at, u32 errors, u32 warnings) = 0;
         virtual void gpu_run_ended(u64 doc, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at) = 0;  // (a GPU program's: its kernel log, its resource remarks, its rocr-debug-agent dump)
         // A task's run that went well: benchmark results it wrote (to a file
         // its command names, else as its output) kept beside the project.
@@ -169,6 +171,10 @@ public:
     void build_found(u64 doc, std::vector<BuildProblem> found);
     void build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found);
     void build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, const BuildScan::Outcome* outcome);
+    // What an FPGA build came to, read once it has ended (its timing and
+    // use, set against its run before), in words for its row: in the place
+    // of what its output alone said.
+    void build_results(u64 doc, const std::string& words);
     void build_progress(u64 doc, const BuildScan::Progress& p);
     const std::vector<BuildProblem>& build_problems() const;
     const std::vector<BuildGroup>& build_groups();

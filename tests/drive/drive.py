@@ -143,6 +143,7 @@ class Test:
                 "BLIT_INIT": self.path("init.lua"),
                 "BLIT_RECENT_FILE": self.path("recent"),
                 "BLIT_CACHE_DIR": self.path("cache"),
+                "BLIT_PRJXRAY_URL": "file://" + self.path("prjxray"),  # (never GitHub's: tests/drive/hdl.py writes one there)
                 "BLIT_APPEARANCE": "dark",
                 "BLIT_CELL": "16x31",
                 "BLIT_DOCSETS": "",  # (no docsets but a test's own: not Dash's or Zeal's here)

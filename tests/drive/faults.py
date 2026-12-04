@@ -272,7 +272,8 @@ def test_risc_v(t):
     t.check("RISC-V stopped at main: no fault", run(t, "rv.c", "key:F5;debugwait:stopped;debugfault;key:shift+F5;debugwait:idle"), "no fault")
     # (The Variables view's Registers: QEMU cannot read the time and timeh
     # CSRs, which fails gdb's answer for all of them; the rest are read a
-    # page at a time, and those two said to be unreadable.)
+    # page at a time, and those two said to be unreadable; whole numbers in
+    # hex, mcause put into words.)
     got = run(t, "rv.c", "key:F5;debugwait:stopped;debugpanel;debugpick:vars:1;debugwait:answers;debugrows:Variables:200;key:shift+F5;debugwait:idle")
     rows = []
     for r in got.split("|"):
@@ -282,7 +283,7 @@ def test_risc_v(t):
     t.check(
         "the Variables view's Registers, two unreadable",
         " | ".join(rows),
-        "zero = 0  (long) | mtvec = 0  (long) | mcause = 0  (long) | time cannot be read (remote failure reply '14') | timeh cannot be read (remote failure reply '14')",
+        "zero = 0x00000000  (long) | mtvec = 0x00000000  (long) | mcause = 0x00000000  instruction address misaligned | time cannot be read (remote failure reply '14') | timeh cannot be read (remote failure reply '14')",
     )
 
 
@@ -386,7 +387,7 @@ def test_peripherals_written(t):
               "key:Up;key:Up;key:Up;key:Down;key:F2;text:Output;key:Return;debugwait:answers;frame;periphdump;"
               "key:Down;key:Down;key:Down;" + F2 % "2" + "key:Down;key:F2;frame;"
               "key:h;frame;periphdump;key:h;frame;periphdump;key:h;"
-              "key:/;key:ctrl+U;key:Return;key:ctrl+End;key:p;frame;periphdump;"
+              "key:/;key:ctrl+U;key:Return;" + ("key:cmd+Down" if t.mac else "key:ctrl+End") + ";key:p;frame;periphdump;"
               "key:/;key:ctrl+U;text:IPR0;key:Return;key:Down;key:Return;debugwait:answers;frame;periphdump;key:shift+F5;debugwait:idle")
     parts = got.split(" ;; ")
     part = lambda i: parts[i] if len(parts) > i else ""

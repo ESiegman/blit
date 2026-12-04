@@ -85,6 +85,16 @@ public:
     size_t add_event(u64 t);
     // Gives back what the lists took on beyond their size (the end of a load).
     void shrink();
+    // Another lane's changes after this one's (the same kind and width; its
+    // first change at or after this one's last), as if each were added
+    // here: a first value this lane already has is no change. Taken whole
+    // where this lane has none. Returns the bytes taken on, as the adds do.
+    size_t append(Lane&& more);
+    // As bytes, the same on every machine (the waves read by blit's agent
+    // where they are, sent here), and back: decode checks what it is given
+    // (false if it is not a lane, or is damaged) and takes it off `in`.
+    void encode(std::string* out) const;
+    bool decode(std::string_view* in);
 
     // --- Queries.
     // How many changes come before t, and at or before t: O(log n + 256).

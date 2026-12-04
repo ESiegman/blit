@@ -10,10 +10,14 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
+#include <thread>
+#include <condition_variable>
 #include <mutex>
 #include <unordered_map>
 
 #include "qos.hpp"
+#include "u128.hpp"
 
 namespace blit {
 
@@ -154,7 +158,6 @@ bool Wave::time_of(u64 digits, u32 frac, bool unit, u32 mult, i32 exp, u64* out)
     if (unit && samples) return false;
     // digits * mult * 10^(exp - frac) seconds over unit_mult * 10^unit_exp:
     // digits * mult / unit_mult * 10^e, rounded to the nearest.
-    using u128 = unsigned __int128;
     const i32 e = unit ? exp - static_cast<i32>(frac) - unit_exp : -static_cast<i32>(frac);
     u128 num = static_cast<u128>(digits) * (unit ? mult : 1), den = unit ? unit_mult : 1;
     if (e < -30 || e > 30) return false;
@@ -246,8 +249,37 @@ struct VcdReader::Ids {
     size_t bytes() const { return (one.size() + two.size() + lanes.size()) * 4 + keys.size() * 8 + longer.size() * 64; }
 };
 
-VcdReader::VcdReader(Wave* into, u64 max_bytes) : w_(into), max_(max_bytes), ids_(std::make_unique<Ids>()) {
+VcdReader::VcdReader(Wave* into, u64 max_bytes) : w_(into), max_(max_bytes), ids_(std::make_shared<Ids>()) {
     mem_ = ids_->bytes();
+}
+
+VcdReader::VcdReader(Wave* part, const VcdReader& of, u64 max_bytes) : w_(part), max_(max_bytes), ids_(of.ids_), part_(true), body_(true) {
+    const Wave& w = *of.w_;
+    part->unit_mult = w.unit_mult, part->unit_exp = w.unit_exp, part->unit_given = w.unit_given, part->samples = w.samples;
+    part->lanes.clear();
+    part->lanes.reserve(w.lanes.size());
+    for (const Lane& l : w.lanes) part->lanes.emplace_back(l.kind(), l.width());
+    part->header = true;
+    val_.resize(of.val_.size());
+    xz_.resize(of.xz_.size());
+}
+
+void VcdReader::went_on(u64 start, u64 now, u64 lines, u64 mem, u32 notes_dropped) {
+    std::unique_lock lock(w_->mu);
+    if (stopped_) return;
+    if (!timed_) timed_ = true, w_->start = start;
+    now_ = std::max(now_, now);
+    w_->end = std::max(w_->end, now_);
+    w_->reached = now_;
+    line_ += lines;
+    mem_ += mem;
+    notes_dropped_ += notes_dropped;
+    if (max_ && mem_ > max_) over();
+}
+
+void VcdReader::fail(std::string why) {
+    std::unique_lock lock(w_->mu);
+    stop(std::move(why));
 }
 
 VcdReader::~VcdReader() = default;
@@ -746,6 +778,7 @@ void VcdReader::dumpoff(bool on) {
     std::vector<std::pair<u64, u64>>& off = w_->off;
     if (!on && (off.empty() || off.back().second != ~0ull)) off.push_back({now_, ~0ull});
     else if (on && !off.empty() && off.back().second == ~0ull) off.back().second = now_;
+    else if (on && off.empty() && part_) off.push_back({~0ull, now_});  // (its $dumpoff in a part before this one)
 }
 
 WaveLoad::WaveLoad(std::shared_ptr<Wave> into, ReadAt read_at, u64 size, u64 max_bytes, std::function<void()> notify, Follow follow)
@@ -826,7 +859,217 @@ bool still(const WaveLoad::ReadAt& read_at, u64 at, const std::string& want) {
     return got == want;
 }
 
+// Where a dump is read in parts at once: from 1 GB, in parts of 64 MB or
+// so (BLIT_WAVE_PARTS="FROM,PART", in bytes, for the tests).
+struct PartSizes {
+    u64 from = 1ull << 30, part = 64ull << 20;
+};
+
+PartSizes part_sizes() {  // (asked once a load)
+    PartSizes p;
+    unsigned long long from = 0, part = 0;
+    if (const char* e = std::getenv("BLIT_WAVE_PARTS"); e && std::sscanf(e, "%llu,%llu", &from, &part) == 2 && part > 0) p.from = from, p.part = part;
+    return p;
+}
+
+// The start of the first line at or after `at` (before `end`) that starts
+// with a #time, or ~0: looked for in the 16 MB from there.
+u64 time_line(const WaveLoad::ReadAt& read_at, u64 at, u64 end) {
+    std::string buf;
+    u64 from = at > 0 ? at - 1 : 0;  // (the newline before it)
+    const u64 most = std::min<u64>(end, from + (16ull << 20));
+    while (from < most) {
+        buf.resize(static_cast<size_t>(std::min<u64>(1 << 20, most - from)));
+        const i64 n = read_at(from, buf.data(), buf.size());
+        if (n <= 0) return ~0ull;
+        const std::string_view got(buf.data(), static_cast<size_t>(n));
+        if (from == 0 && at == 0 && got.size() > 1 && got[0] == '#' && got[1] >= '0' && got[1] <= '9') return 0;
+        for (size_t i = got.find('\n'); i != std::string_view::npos && i + 2 < got.size(); i = got.find('\n', i + 1))
+            if (got[i + 1] == '#' && got[i + 2] >= '0' && got[i + 2] <= '9' && from + i + 1 >= at) return from + i + 1;
+        if (static_cast<size_t>(n) < 3) return ~0ull;
+        from += static_cast<u64>(n) - 2;  // (a newline and a # cut by the end: looked at again)
+    }
+    return ~0ull;
+}
+
+// "line 12: ..." of a part, as a line of the whole dump (`before` lines before the part's first).
+std::string moved_note(const std::string& note, u64 before) {
+    u64 line = 0;
+    const size_t colon = note.find(':');
+    if (!note.starts_with("line ") || colon == std::string::npos || !parse_u64(std::string_view(note).substr(5, colon - 5), &line)) return note;
+    return "line " + std::to_string(line + before) + note.substr(colon);
+}
+
 }  // namespace
+
+// The body from `from` on, in parts read at once: cut at lines with a
+// #time; what is before the first of them read by `vcd` first; each part
+// into a Wave of its own on a thread of its own (a few more than there are
+// threads at once, no further ahead, for the memory), then, in turn, its
+// lanes put after the dump's (under the dump's lock, the lanes shared out
+// among threads), its notes, its $dumpoff stretches and its time. Returns
+// where `vcd` is to read on from: the start of the last part not read
+// (`from` itself where there is but one part, or none).
+u64 WaveLoad::read_parts(std::stop_token stop, const ReadAt& read_at, u64 from, u64 size, VcdReader& vcd, u64 max_bytes) {
+    const PartSizes ps = part_sizes();
+    std::vector<u64> at;
+    for (u64 o = time_line(read_at, from, size); o < size && at.size() < (1u << 20);) {
+        at.push_back(o);
+        const u64 next = o + ps.part < size ? time_line(read_at, o + ps.part, size) : ~0ull;
+        if (next == ~0ull || next <= o) break;
+        o = next;
+    }
+    // (And one near the end: what is left after it is read as it would be.)
+    if (!at.empty() && size > at.back() + ps.part / 16 + 1)
+        if (const u64 last = time_line(read_at, size - std::min<u64>(size - at.back() - 1, ps.part / 16 + 1), size); last != ~0ull && last > at.back() && last < size) at.push_back(last);
+    if (at.size() < 3) return from;  // (two parts at least)
+    // What comes before the first part.
+    {
+        std::vector<char> buf(4 << 20);
+        for (u64 o = from; o < at[0];) {
+            const i64 n = read_at(o, buf.data(), static_cast<size_t>(std::min<u64>(buf.size(), at[0] - o)));
+            if (n <= 0) return o;
+            if (!vcd.feed(std::string_view(buf.data(), static_cast<size_t>(n)))) return o + static_cast<u64>(n);
+            o += static_cast<u64>(n);
+        }
+    }
+    if (!vcd.between()) return at[0];
+
+    const size_t n = at.size() - 1;
+    const u32 threads = std::clamp<u32>(std::thread::hardware_concurrency(), 2, 17) - 1;
+    struct Part {
+        Wave w;
+        std::unique_ptr<VcdReader> r;
+        bool done = false;
+        std::string error;
+    };
+    std::vector<Part> parts(n);
+    std::mutex mu;
+    std::condition_variable_any cv;
+    size_t merged = 0;  // (mu) the parts put in place
+    std::atomic<size_t> next{0};
+    std::atomic<u64> got{0};
+    parts_.store(static_cast<u32>(n), std::memory_order_relaxed);
+    in_parts_.store(true, std::memory_order_relaxed);
+    {
+        std::vector<std::jthread> workers;
+        for (u32 k = 0; k < std::min<size_t>(threads, n); ++k)
+            workers.emplace_back([&](std::stop_token own) {
+                thread_soon(Soon::kWaitedFor);
+                std::vector<char> buf(4 << 20);
+                for (;;) {
+                    const size_t i = next.fetch_add(1);
+                    if (i >= n) return;
+                    {
+                        std::unique_lock l(mu);
+                        if (!cv.wait(l, own, [&] { return i < merged + threads + 2 || stop.stop_requested(); })) return;
+                    }
+                    Part& p = parts[i];
+                    p.r = std::make_unique<VcdReader>(&p.w, vcd, max_bytes);
+                    for (u64 o = at[i]; o < at[i + 1] && !stop.stop_requested() && !own.stop_requested();) {
+                        const i64 m = read_at(o, buf.data(), static_cast<size_t>(std::min<u64>(buf.size(), at[i + 1] - o)));
+                        if (m <= 0) {
+                            p.error = std::string("could not read it: ") + (m < 0 ? std::strerror(errno) : "it is shorter than it was");
+                            break;
+                        }
+                        got.fetch_add(static_cast<u64>(m), std::memory_order_relaxed);
+                        o += static_cast<u64>(m);
+                        if (!p.r->feed(std::string_view(buf.data(), static_cast<size_t>(m)))) break;  // (its budget)
+                    }
+                    {
+                        std::lock_guard l(mu);
+                        p.done = true;
+                    }
+                    cv.notify_all();
+                }
+            });
+        u64 lines = 0, mem = 0, told = now_ns();
+        u32 dropped = 0;
+        size_t m = 0;
+        for (; m < n; ++m) {
+            {
+                std::unique_lock l(mu);
+                while (!parts[m].done && !stop.stop_requested()) {
+                    cv.wait_for(l, stop, std::chrono::milliseconds(100), [&] { return parts[m].done; });
+                    read_.store(at[0] + got.load(std::memory_order_relaxed), std::memory_order_relaxed);
+                    if (notify_ && now_ns() - told >= 100'000'000) {
+                        told = now_ns();
+                        l.unlock();
+                        notify_();
+                        l.lock();
+                    }
+                }
+                if (!parts[m].done) break;  // (stopped)
+            }
+            Part& p = parts[m];
+            if (!p.error.empty()) {
+                vcd.fail(p.error);
+                break;
+            }
+            {
+                std::unique_lock lock(wave_->mu);
+                Wave& w = *wave_;
+                // (The lanes shared out among threads, the largest first.)
+                std::vector<u32> order(w.lanes.size());
+                for (u32 k = 0; k < order.size(); ++k) order[k] = k;
+                std::ranges::sort(order, [&](u32 a, u32 b) { return p.w.lanes[a].size() > p.w.lanes[b].size(); });
+                std::atomic<size_t> take{0};
+                std::atomic<u64> grew{0};
+                auto put = [&] {
+                    u64 g = 0;
+                    for (size_t k; (k = take.fetch_add(1)) < order.size() && p.w.lanes[order[k]].size();) g += w.lanes[order[k]].append(std::move(p.w.lanes[order[k]]));
+                    grew.fetch_add(g);
+                };
+                {
+                    std::vector<std::jthread> putters;
+                    for (u32 k = 1; k < threads && k < order.size(); ++k) putters.emplace_back(put);
+                    put();
+                }
+                mem += grew.load();
+                const u64 before = vcd.line() - 1 + lines;
+                for (const std::string& note : p.w.notes)
+                    if (w.notes.size() < kMaxNotes) w.notes.push_back(moved_note(note, before));
+                    else ++dropped;
+                dropped += p.r->notes_dropped();
+                for (const auto& [a, b] : p.w.off) {
+                    if (a == ~0ull) {
+                        if (!w.off.empty() && w.off.back().second == ~0ull) w.off.back().second = b;
+                    } else if (w.off.empty() || w.off.back().second != ~0ull) {
+                        w.off.push_back({a, b});
+                    }
+                }
+                if (p.r->timed()) {
+                    w.end = std::max(w.end, p.r->now());
+                    w.reached = w.end;
+                }
+                lines += p.r->line() - 1;
+                if (!p.w.error.empty() && w.error.empty()) w.error = p.w.error;
+            }
+            const bool over = !p.w.error.empty();
+            const u64 start = p.w.start, now = p.r->now();
+            const bool timed = p.r->timed();
+            p.r.reset();
+            std::vector<Lane>().swap(p.w.lanes);
+            p.w.notes.clear(), p.w.off.clear();
+            if (timed || over) vcd.went_on(start, now, lines, mem, dropped), lines = 0, mem = 0, dropped = 0;
+            {
+                std::lock_guard l(mu);
+                merged = m + 1;
+            }
+            cv.notify_all();
+            if (over || (max_bytes && vcd.memory() > max_bytes)) {
+                ++m;
+                break;
+            }
+            if (notify_) notify_();
+        }
+        if (lines || mem || dropped) vcd.went_on(wave_->start, vcd.now(), lines, mem, dropped);
+        for (std::jthread& t : workers) t.request_stop();
+        cv.notify_all();
+        in_parts_.store(false, std::memory_order_relaxed);
+        return at[m];
+    }
+}
 
 void WaveLoad::run(std::stop_token stop, ReadAt read_at, u64 max_bytes, Follow follow) {
     thread_soon(Soon::kWaitedFor);
@@ -844,10 +1087,13 @@ void WaveLoad::run(std::stop_token stop, ReadAt read_at, u64 max_bytes, Follow f
     } reader{vcd, csv};
     std::vector<char> buf(4 << 20);
     u64 off = 0, told = 0;
-    bool header_told = false, waited = false;
+    const u64 whole = size_.load(std::memory_order_relaxed);  // (0 for another machine's: read in one)
+    bool header_told = false, waited = false, parted = false;
     std::string head, tail;
+    // (A dump to be read in parts: its header a little at a time, so that the parts start soon after it.)
+    const bool partly = whole >= part_sizes().from;
     while (!stop.stop_requested()) {
-        const i64 n = read_at(off, buf.data(), buf.size());
+        const i64 n = read_at(off, buf.data(), partly && !parted && !wave_->header ? std::min<size_t>(buf.size(), 4096) : buf.size());
         if (n < 0) {
             const int e = errno;
             std::unique_lock lock(wave_->mu);
@@ -889,6 +1135,15 @@ void WaveLoad::run(std::stop_token stop, ReadAt read_at, u64 max_bytes, Follow f
         read_.store(off, std::memory_order_relaxed);
         if (off > size_.load(std::memory_order_relaxed)) size_.store(off, std::memory_order_relaxed);
         const bool more = reader.feed(got);
+        if (more && vcd && !parted && partly && off < whole && wave_->header) {
+            parted = true;
+            const u64 to = read_parts(stop, read_at, off, whole, *vcd, max_bytes);
+            if (to > off) {
+                off = to;
+                read_.store(off, std::memory_order_relaxed);
+                tail.clear();  // (what it ended with is the next read's)
+            }
+        }
         if (notify_) {
             const u64 now = now_ns();
             if ((!header_told && wave_->header) || now - told >= 100'000'000) {

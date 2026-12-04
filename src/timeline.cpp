@@ -5,6 +5,8 @@
 #include <charconv>
 #include <unordered_map>
 
+#include "u128.hpp"
+
 namespace blit {
 
 // A string lane's strings, each kept once, numbered in the order they came.
@@ -204,6 +206,146 @@ size_t Lane::add_event(u64 t) {
     return grew;
 }
 
+size_t Lane::append(Lane&& more) {
+    if (more.count_ == 0 || more.kind_ != kind_ || more.stride_ != stride_) return 0;
+    if (count_ == 0) {
+        const size_t before = bytes();
+        *this = std::move(more);
+        return bytes() > before ? bytes() - before : 0;
+    }
+    size_t grew = 0;
+    std::vector<u64> val((stride_ + 63) / 64), xz(val.size());
+    for (u64 b = 0; b < more.blocks_.size(); ++b) {
+        u64 t = more.blocks_[b].t0;
+        const u8* p = more.times_.data() + more.blocks_[b].at;
+        const u64 end = std::min(more.count_, (b + 1) * kBlock);
+        for (u64 i = b * kBlock; i < end; ++i) {
+            if (i % kBlock) t += read_varint(p);
+            switch (kind_) {
+                case LaneKind::kEvent: grew += add_event(t); break;
+                case LaneKind::kText: grew += add_text(t, more.text(i)); break;
+                default: {
+                    bool any = false;
+                    for (u32 k = 0; k < stride_; k += 64) {
+                        const u32 m = std::min<u32>(64, stride_ - k);
+                        val[k / 64] = get(more.bits_, i * stride_ + k, m);
+                        xz[k / 64] = more.xz_.empty() ? 0 : get(more.xz_, i * stride_ + k, m);
+                        any |= xz[k / 64] != 0;
+                    }
+                    grew += add_value(t, val.data(), any ? xz.data() : nullptr);
+                }
+            }
+        }
+    }
+    more = Lane(kind_, width_);
+    return grew;
+}
+
+namespace {
+
+void put_u32(std::string* o, u32 v) {
+    for (int k = 0; k < 4; ++k) o->push_back(static_cast<char>(v >> (8 * k)));
+}
+void put_u64(std::string* o, u64 v) {
+    for (int k = 0; k < 8; ++k) o->push_back(static_cast<char>(v >> (8 * k)));
+}
+bool take_u64(std::string_view* in, u64* v) {
+    if (in->size() < 8) return false;
+    *v = 0;
+    for (int k = 0; k < 8; ++k) *v |= static_cast<u64>(static_cast<u8>((*in)[static_cast<size_t>(k)])) << (8 * k);
+    in->remove_prefix(8);
+    return true;
+}
+bool take_u32(std::string_view* in, u32* v) {
+    if (in->size() < 4) return false;
+    *v = 0;
+    for (int k = 0; k < 4; ++k) *v |= static_cast<u32>(static_cast<u8>((*in)[static_cast<size_t>(k)])) << (8 * k);
+    in->remove_prefix(4);
+    return true;
+}
+void put_words(std::string* o, const std::vector<u64>& w) {
+    put_u64(o, w.size());
+    for (const u64 v : w) put_u64(o, v);
+}
+bool take_words(std::string_view* in, std::vector<u64>* w) {
+    u64 n = 0;
+    if (!take_u64(in, &n) || n > in->size() / 8) return false;
+    w->resize(static_cast<size_t>(n));
+    for (u64& v : *w) take_u64(in, &v);
+    return true;
+}
+
+}  // namespace
+
+// kind, width, changes, the last time; the times (bytes), the blocks (time
+// and where), the planes (words), a string lane's strings in their order.
+void Lane::encode(std::string* out) const {
+    out->push_back(static_cast<char>(kind_));
+    put_u32(out, width_);
+    put_u64(out, count_);
+    put_u64(out, last_t_);
+    put_u64(out, times_.size());
+    out->append(reinterpret_cast<const char*>(times_.data()), times_.size());
+    put_u64(out, blocks_.size());
+    for (const Block& b : blocks_) put_u64(out, b.t0), put_u64(out, b.at);
+    put_words(out, bits_);
+    put_words(out, xz_);
+    const u64 texts = texts_ ? texts_->list.size() : 0;
+    put_u64(out, texts);
+    for (u64 k = 0; k < texts; ++k) {
+        const std::string& s = *texts_->list[static_cast<size_t>(k)];
+        put_u64(out, s.size());
+        out->append(s);
+    }
+}
+
+bool Lane::decode(std::string_view* in) {
+    if (in->empty() || static_cast<u8>((*in)[0]) > static_cast<u8>(LaneKind::kEvent)) return false;
+    const LaneKind kind = static_cast<LaneKind>((*in)[0]);
+    in->remove_prefix(1);
+    u32 width = 0;
+    u64 count = 0, last = 0, n = 0;
+    if (!take_u32(in, &width) || !take_u64(in, &count) || !take_u64(in, &last) || !take_u64(in, &n) || n > in->size()) return false;
+    if (kind == LaneKind::kBits && (width == 0 || width > (1u << 24))) return false;
+    Lane l(kind, width);
+    l.count_ = count, l.last_t_ = last;
+    l.times_.assign(reinterpret_cast<const u8*>(in->data()), reinterpret_cast<const u8*>(in->data()) + n);
+    in->remove_prefix(static_cast<size_t>(n));
+    if (!take_u64(in, &n) || n > in->size() / 16 || n != (count + kBlock - 1) / kBlock) return false;
+    l.blocks_.resize(static_cast<size_t>(n));
+    for (Block& b : l.blocks_) take_u64(in, &b.t0), take_u64(in, &b.at);
+    if (!take_words(in, &l.bits_) || !take_words(in, &l.xz_)) return false;
+    // (Every change's time and value where they are said to be: nothing read past an end.)
+    if (l.stride_ && (count > (~0ull - 63) / l.stride_ || l.bits_.size() < (count * l.stride_ + 63) / 64)) return false;
+    if (!l.xz_.empty() && l.xz_.size() != l.bits_.size()) return false;
+    for (size_t b = 0; b < l.blocks_.size(); ++b) {
+        const u64 end = b + 1 < l.blocks_.size() ? l.blocks_[b + 1].at : l.times_.size();
+        if (l.blocks_[b].at > end || end > l.times_.size()) return false;
+        const u64 in_block = std::min<u64>(kBlock, count - b * kBlock);
+        u64 at = l.blocks_[b].at;
+        for (u64 j = 1; j < in_block; ++j) {
+            while (at < end && (l.times_[static_cast<size_t>(at)] & 0x80)) ++at;
+            if (at >= end) return false;
+            ++at;
+        }
+    }
+    if (!take_u64(in, &n) || n > in->size() / 8 || (kind != LaneKind::kText && n)) return false;
+    for (u64 k = 0; k < n; ++k) {
+        u64 len = 0;
+        if (!take_u64(in, &len) || len > in->size()) return false;
+        auto [it, fresh] = l.texts_->ids.try_emplace(std::string(in->substr(0, static_cast<size_t>(len))), static_cast<u32>(l.texts_->list.size()));
+        if (!fresh) return false;
+        l.texts_->list.push_back(&it->first);
+        l.texts_->bytes += len + 64;
+        in->remove_prefix(static_cast<size_t>(len));
+    }
+    if (kind == LaneKind::kText)
+        for (u64 i = 0; i < count; ++i)
+            if (get(l.bits_, i * 32, 32) >= n) return false;
+    *this = std::move(l);
+    return true;
+}
+
 void Lane::shrink() {
     times_.shrink_to_fit();
     blocks_.shrink_to_fit();
@@ -288,7 +430,7 @@ void Lane::columns(u64 t0, u64 t1, std::span<LaneColumn> out) const {
     u64 left = before(t0);
     const u64 span = t1 - t0;
     for (u64 k = 0; k < n; ++k) {
-        const u64 edge = t0 + static_cast<u64>(static_cast<unsigned __int128>(span) * (k + 1) / n);
+        const u64 edge = t0 + static_cast<u64>(static_cast<u128>(span) * (k + 1) / n);
         const u64 right = before(edge);
         out[k] = {left, right - left};
         left = right;

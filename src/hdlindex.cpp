@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <functional>
 #include <set>
 
@@ -147,6 +148,9 @@ void declarations(const std::vector<Tok>& t, size_t from, size_t to, const std::
         }
         if (!t[i].ident || !decl_word(t[i].text)) continue;
         bool want = true;  // (a name may come next)
+        const std::string dir = t[i].text == "input" || t[i].text == "output" || t[i].text == "inout" ? t[i].text : std::string();
+        bool ranged = false;  // (the packed range before the names: [msb:lsb] in numbers)
+        i32 msb = 0, lsb = 0;
         for (size_t k = i + 1; k < to; ++k) {
             const std::string& w = t[k].text;
             if (w == ";" || w == ")" || (t[k].ident && decl_word(w) && w != "logic" && w != "reg" && w != "wire" && w != "bit" && w != "var")) {
@@ -155,7 +159,11 @@ void declarations(const std::vector<Tok>& t, size_t from, size_t to, const std::
                 break;
             }
             if (w == "[" || w == "(" || w == "{") {
-                k = skip_group(t, k);
+                const size_t close = skip_group(t, k);
+                auto number = [](const std::string& x) { return !x.empty() && std::ranges::all_of(x, [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }); };
+                if (w == "[" && want && !dir.empty() && close == k + 4 && number(t[k + 1].text) && t[k + 2].text == ":" && number(t[k + 3].text))
+                    ranged = true, msb = std::atoi(t[k + 1].text.c_str()), lsb = std::atoi(t[k + 3].text.c_str());
+                k = close;
                 continue;
             }
             if (w == "=") {  // (its value, to the next comma at this depth)
@@ -174,6 +182,7 @@ void declarations(const std::vector<Tok>& t, size_t from, size_t to, const std::
                 const std::string& next = k + 1 < to ? t[k + 1].text : std::string();
                 if (next == "," || next == ";" || next == "=" || next == "[" || next == ")") {
                     m->signals.try_emplace(w, HdlPlace{file, t[k].line, t[k].col});
+                    if (!dir.empty() && std::ranges::none_of(m->ports, [&](const HdlPort& p) { return p.name == w; })) m->ports.push_back({w, dir, ranged, msb, lsb});
                     want = false;
                 }
             }

@@ -7830,7 +7830,10 @@ void git_test(int seeds) {
     // out; then cut short and with bytes changed, which they must survive.
     {
         auto le = [](std::string& o, u64 v, int n) {
-            for (int i = 0; i < n; ++i) o += static_cast<char>((v >> (8 * i)) & 0xFF);
+            // (A word at a time, not a byte: GCC 16 took a byte's push_back for a read past the short string's 16 bytes.)
+            char b[8];
+            for (int i = 0; i < n; ++i) b[i] = static_cast<char>((v >> (8 * i)) & 0xFF);
+            o.append(b, static_cast<size_t>(n));
         };
         auto zip = [&](const std::vector<std::pair<std::string, std::string>>& files) {
             std::string o, cd;

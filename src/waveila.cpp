@@ -24,6 +24,7 @@
 #include <string>
 
 #include "wave.hpp"
+#include "u128.hpp"
 
 namespace blit {
 
@@ -105,7 +106,7 @@ bool parse_value(std::string_view s, DumpRadix radix, u32 width, std::vector<u64
                 // value * 10 + d, word by word.
                 u64 carry = static_cast<u64>(c - '0');
                 for (u64& w : *out) {
-                    const unsigned __int128 x = static_cast<unsigned __int128>(w) * 10 + carry;
+                    const u128 x = static_cast<u128>(w) * 10 + carry;
                     w = static_cast<u64>(x);
                     carry = static_cast<u64>(x >> 64);
                 }
@@ -165,7 +166,7 @@ std::string vivado_text(const Lane& lane, u64 i, DumpRadix radix) {
     do {
         u64 rem = 0;
         for (size_t k = v.size(); k-- > 0;) {
-            const unsigned __int128 x = static_cast<unsigned __int128>(rem) << 64 | v[k];
+            const u128 x = static_cast<u128>(rem) << 64 | v[k];
             v[k] = static_cast<u64>(x / 10);
             rem = static_cast<u64>(x % 10);
         }

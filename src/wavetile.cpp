@@ -196,10 +196,15 @@ void wave_paint_tile(const WaveTileJob& j, const DiagramFont* font, RasterImage*
                     least = any ? std::min(least, x) : x, most = any ? std::max(most, x) : x;
                     any = true;
                 };
-                // (Many changes in a column: some thousand of them looked at, and its last.)
-                const u64 step = col.c.count > 1024 ? col.c.count / 1024 : 1;
-                for (u64 i = col.c.first; i + 1 < col.c.first + col.c.count; i += step)
-                    if (double x; wave_number(lane, i, row.fmt, &x)) take(x);
+                // (Many changes in a column: their lowest and highest from the
+                // lane's pyramid; a float's, some thousand of them looked at.)
+                if (double a, b; row.range && col.c.count > 1) {
+                    if (row.range->span(lane, col.c.first, col.c.first + col.c.count - 1, &a, &b)) take(a), take(b);
+                } else {
+                    const u64 step = col.c.count > 1024 ? col.c.count / 1024 : 1;
+                    for (u64 i = col.c.first; i + 1 < col.c.first + col.c.count; i += step)
+                        if (double x; wave_number(lane, i, row.fmt, &x)) take(x);
+                }
                 have = wave_number(lane, col.c.first + col.c.count - 1, row.fmt, &cur);
                 if (have) take(cur);
                 if (any) band(col.x0, col.x0 + p.lw, least, most);  // (the step, at the column's start)

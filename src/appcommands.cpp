@@ -349,6 +349,9 @@ void App::commands_create() {
     own("Show the language server's log", {}, [this] { lsp_log(); });
     own("Show the schematic", {}, [this] { schematic_open(); });
     own("Show the state machines", {}, [this] { schematic_open(true); });
+    own("Show the name at the cursor in the schematic", {}, [this] { schematic_here(); });
+    own("Copy as WaveDrom", {}, [this] { wave_copy_wavedrom(); });
+    own("Waves: compare with another wave tab\xE2\x80\xA6", {}, [this] { wave_compare_pick(); });
     own("Show the design hierarchy", {}, [this] { hdl_hierarchy(); });
     own("Add the signal at the cursor to the waves", {}, [this] { hdl_wave_add_here(); });
     own("Show the drivers and loads of the signal at the cursor", {}, [this] { hdl_drivers_here(); });
@@ -473,6 +476,17 @@ void App::commands_create() {
     own("Compare the picture with another\xE2\x80\xA6", {}, [this] { picture_compare_pick(); });
     own("Keep the benchmark results\xE2\x80\xA6", {}, [this] { bench_keep(); });
     own("Show the report's tables", {}, [this] { report_tables(); });
+    own("Show the run's results", {}, [this] { fpga_show_results(); });
+    own("Show the timing paths", {}, [this] { timing_show(); });
+    own("Show the pins", {}, [this] { pins_show(); });
+    own("Show the ILA", {}, [this] { ila_show(); });
+    own("Read the part's pins from Vivado", {}, [this] { pins_from_vivado(); });
+    own("Show the placed design", {}, [this] { fpga_picture(false); });
+    own("Show the routed design", {}, [this] { fpga_picture(true); });
+    // An FPGA tool's Tcl shell, kept running (apptcl.cpp).
+    own("Open the Tcl console\xE2\x80\xA6", {}, [this] { tcl_open(); });
+    own("Send the lines to the Tcl console", {}, [this] { tcl_send_lines(); });
+    own("End the Tcl session", {}, [this] { tcl_end(); });
     own("Compare benchmark results\xE2\x80\xA6", {}, [this] { bench_compare_pick(); });
     own("Run all the cells", {}, [this] { nb_run_all(); });
     own("Interrupt the kernel", {}, [this] { nb_interrupt(); });
@@ -576,6 +590,7 @@ void App::commands_create() {
     own("Run the test at the cursor", {}, [this] { test_run_here(); });
     own("Debug the test at the cursor", {}, [this] { test_debug_here(); });
     own("Look for the tests again", {}, [this] { test_find(); });
+    own("Show the test's waves", {}, [this] { test_waves_chosen(); });
     own("Show Tests", {}, [this] {
         if (!panel_px()) panel_toggle();
         panel_show_tests();

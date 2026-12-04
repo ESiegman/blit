@@ -2254,6 +2254,14 @@ void App::handle_event(const SDL_Event& e) {
                 wave_sync();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kResults)) {  // what an FPGA build came to has been read
+                fpga_sync();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kTcl)) {  // a Tcl session has said something
+                tcl_sync();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kStart)) {  // the start screen's facts, or PyPI's list, have been found
                 start_sync();
                 break;
@@ -2318,6 +2326,7 @@ void App::on_text(const char* text) {
     if (term_text(text)) return;  // (to a terminal in front)
     if (pdf_text(text)) return;   // (a PDF's password, or what to find in it: apppdf.cpp)
     if (debug_console_text(text)) return;  // (the debug console's line: appdebug.cpp)
+    if (tcl_text(text)) return;  // (the Tcl console's line: apptcl.cpp)
     const Editor& ed = pane_->doc->ed;
     const u64 cursor = ed.cursor(), size = ed.buf.size(), rev = ed.revision();
     if (cfg_.modal) {  // text, or commands: Vim knows which
@@ -2366,6 +2375,9 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (trace_key(k)) return;  // a trace's (apptrace.cpp)
         if (docs_key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
         if (plots_key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
+        if (pins_key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
+        if (ila_key(k)) return;    // the ILA tab: a probe's trigger, r, t, p, R (appila.cpp)
+        if (timing_key(k)) return; // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
         if (report_key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
         if (ci_key(k)) return;     // a CI run's tab: Enter, a job's log (appci.cpp)
         if (sql_key(k)) return;    // a query buffer's Cmd+Enter: its statement, into its database's tab (appsql.cpp)
@@ -2394,6 +2406,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
             return;
         if (term_key(k)) return;   // a terminal's tab is in front (appterm.cpp)
         if (debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
+        if (tcl_key(k)) return;            // the Tcl console's (apptcl.cpp)
         if (debug_fault_key(k)) return;    // the fault report's (appdebug.cpp)
         if (debug_waves_key(k)) return;    // the GPU's waves' (appdebug.cpp)
         if (gpu_dump_key(k)) return;       // a GPU dump's (appgpu.cpp)
@@ -2747,7 +2760,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), snap_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), snap_wait_ms(), ila_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -2764,6 +2777,7 @@ bool App::loop_once(int block_ms) {
         snap_tick();   // (typed into a while ago: the unsaved text kept)
         nb_tick();     // (a running cell's outputs since the model was last given them)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
+        ila_tick();    // (the wait for an ILA's trigger: its next second on show)
     }
     use_note();      // (a file come to the front since: counted for Go to file's ranking)
     install_sync();  // (a program found missing since: offered)
@@ -2843,6 +2857,8 @@ std::vector<std::string> App::busy_now() const {
     add(tables_busy(), "tables");
     add(waves_busy(), "waves");
     add(sim_busy(), "simulations");
+    add(fpga_busy(), "fpga results");
+    add(tcl_busy(), "tcl");
     add(md_busy(), "markdown");
     add(panel_busy(), "tree");
     add(find_busy(), "find");

@@ -176,6 +176,35 @@ bool App::wave_hit(int px, int py, Pane** pane) {
     return false;
 }
 
+// "Copy as WaveDrom": the rows on show over the view, as WaveJSON.
+void App::wave_copy_wavedrom() {
+    if (!pane_->doc->wave) return notify("The tab in front shows no waves");
+    size_t n = 0;
+    const std::string json = WaveTabs::wavedrom(*pane_->doc->wave, &n);
+    if (json.empty()) return notify("No signals on show to copy", 1);
+    SDL_SetClipboardText(json.c_str());
+    notify("Copied " + std::to_string(n) + (n == 1 ? " signal" : " signals") + " as WaveDrom");
+}
+
+// "Waves: compare with another wave tab…": the run in front compared with the one chosen.
+void App::wave_compare_pick() {
+    if (!pane_->doc->wave) return notify("The tab in front shows no waves");
+    WaveView* const here = pane_->doc->wave.get();
+    std::vector<WaveView*> others;
+    std::vector<std::string> names;
+    for (WaveView* v : wave_views(false))
+        if (v != here) others.push_back(v), names.push_back(WaveTabs::path(*v));
+    if (others.empty()) return notify("No other wave tab to compare with", 1);
+    find_choose_item("Compare with", std::move(names), [this, here, others](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= others.size()) return;
+        // (Both still open: the tabs may have changed while it was chosen.)
+        const std::vector<WaveView*> now = wave_views(false);
+        if (std::ranges::find(now, here) == now.end() || std::ranges::find(now, others[static_cast<size_t>(i)]) == now.end()) return;
+        WaveTabs::compare(*here, *others[static_cast<size_t>(i)]);
+        dirty_ = true;
+    });
+}
+
 void App::wave_run(int index) {
     if (!pane_->doc->wave) return notify("The tab in front shows no waves");
     waves_->tabs.run(*pane_->doc->wave, index);

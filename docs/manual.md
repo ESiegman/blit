@@ -1785,6 +1785,7 @@ front):
 | `blit.build.add(name, spec)`, `blit.build.remove(name)`, `blit.build.systems()`, `blit.build.tasks()`, `blit.build.run(name)` | build systems for the Build tab; see [Building](#building) |
 | `blit.build.matcher(name, spec)` | a pattern for a tool's messages, read as problems; see [Patterns of your own](#patterns-of-your-own) |
 | `blit.project.add(name, spec)`, `blit.project.remove(name)` | kinds of project for the New project tab; see [New projects](#new-projects) |
+| `blit.tests.add(name, spec)`, `blit.tests.remove(name)`, `blit.tests.runners()` | test runners for the Tests tab; see [HDL tests and formal runs](#hdl-tests-and-formal-runs) |
 | `blit.defer(ms, fn)`, `blit.every(ms, fn)`, `blit.schedule(fn)`, `blit.stop(id)` | timers |
 | `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine, or with `host` (a host as `ssh://HOST/…` names it) on that one, by blit's agent there; opts: `cwd` (a folder here, or there; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes, a line at a time from a host), `timeout`; on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned |
 | `blit.machine(opts)` | one look at this machine, or with `host` at another (by blit's agent there): `cpu` (percent of all its cores since the look before; the first look measures a tenth of a second), `cores` (each one's), `memory` and `swap` (`total`, `used`, and memory's `cached`, in bytes), `load` (1, 5 and 15 minutes), `procs` (how many), and `by_cpu` and `by_mem` (the `most` processes using most of each, 5 unless said: `pid`, `user`, `command`, `cpu`, `rss`) |
@@ -5660,8 +5661,8 @@ Python) last said. Where a build folder has been configured and ctest is
 not installed, the tab says so (`ctest is not installed on this Mac`),
 above pytest's tests when it found some.
 
-Enter runs the test chosen (a heading: all under it), **a** all of them,
-**f** the failed ones again, **d** debugs a CTest test (its own command,
+Enter runs the test chosen, **a** all of them,
+**f** the failed ones again, **w** shows its waves (below), **d** debugs a CTest test (its own command,
 as CTest has it) or a pytest test (under debugpy: see
 [Debugging](#debugging)), **c** runs them all with coverage, and Cmd+R looks for
 them again. The commands "Run the tests", "Run the failed tests again",
@@ -5729,6 +5730,60 @@ were skipped, unless told to say more (Catch2's `--durations yes` names
 each, doctest's `-s` each assertion's). Running one of those (Enter, a
 click on its mark) runs its task again; with tests of the runners here,
 they run and it is left out.
+
+### HDL tests and formal runs
+
+**Formal runs**: each SymbiYosys file (`*.sby`) in the project's folder,
+or a folder in it, is listed under its name with a row for each of its
+`[tasks]` (`bmc`, `prove`, `cover`; a file without tasks is one row).
+Running them runs `sby -f FILE TASK…` in the file's folder (one sby for
+each file's tasks chosen), in the output terminal. How each went is
+read from the task's own folder sby writes beside the file
+(`counter_bmc/status`, and its `logfile.txt`): PASS a tick; FAIL, ERROR,
+TIMEOUT and UNKNOWN a cross, with the property that failed and its step
+("Assertion failed at counter.sv:9 in step 3"), or sby's error. A failed
+assertion is a problem in the [Problems tab](#side-panel) at its line, in
+the file as `[files]` names it ("Assertion failed: counter.no_wrap in
+step 3"; a failure in an induction step is not one, as it is not the
+design's). **w** on a task's row, or "Show the test's waves" (the Tests
+tab's test chosen, else the first that failed), opens its counterexample
+(`engine_0/trace.vcd`) in a [wave tab](#waves), the cursor at its end,
+the step that failed.
+
+**Test runners**: VUnit's tests (a `run.py` with `vunit` in it, listed
+with `run.py --list`, run with `--xunit-xml`, by the [project's
+Python](#the-projects-python)) and SVUnit's (the `` `SVTEST``s of each
+`*_unit_test.sv`, named `module_ut.test` as its report names them, run
+with `runSVUnit`, `--filter` for those chosen, its `tests.xml` read) are
+listed under the runner's name and its folder (the project's, or one in
+it), and run in that folder, each runner's in one command. **w** on one
+of their rows opens the dump (`.vcd`, `.fst`) its last run wrote under
+that folder, one whose path names the test first (VUnit's folder for
+each test under `vunit_out/test_output`), else the newest; one that
+wrote none says so. Dumps are written as the testbench or the simulator
+is told to (VUnit with GHDL's `--wave` in `ghdl.sim_flags`, say).
+
+Other runners are added in init.lua, as shell commands blit runs:
+
+```lua
+blit.tests.add("Mine", {
+    detect = "tests.cfg",            -- a file's name or a glob, or a list of them: in the folder or a folder in it
+    contains = nil,                  -- text that file has in it, if it must
+    list = "cat tests.cfg",          -- prints the tests, a name a line (a line with a space is not one)
+    run = "./go.sh {junit}",         -- runs them all, writing a JUnit report to {junit}
+    some = "./go.sh {junit} {tests}",-- runs those chosen (without it: run, with their names after)
+    junit = nil,                     -- or the report run writes itself, in that folder
+})
+blit.tests.remove("SVUnit")          -- a built-in runner (or one of init.lua's) no longer looked for
+blit.tests.runners()                 -- the runners looked for
+```
+
+In the commands `{tests}` is the tests chosen, each a word, `{tests:SEP}`
+the same joined by SEP into one word (SVUnit's `--filter {tests::}`),
+`{junit}` the report's path and `{python}` the project's Python. A
+runner's tests are matched to the report's by name, or by its
+`classname.name`. Where a runner is found and lists none, the tab says
+what its list said last.
 
 ## New projects
 
@@ -6084,6 +6139,20 @@ never lays one out again. A click on one does nothing.
   line. Columns are as wide as the text needs (within bounds; longer text
   wraps), and a timeline wider than the preview goes on in rows under it,
   a section kept whole on a row where it can be.
+
+A `wavedrom` block is a WaveDrom timing diagram, its WaveJSON written as
+WaveDrom's own examples write it (keys bare, strings in single quotes,
+comments, a comma after the last element all read). Each signal is a row,
+its name at the left and its wave a cell a character: `0` `1` (`l` `h`,
+and `L` `H` with an arrow at the edge) its levels, `p` `n` (`P` `N`) a
+clock's period, `x` not known (hatched), `z` floating (the middle line),
+`=` and `2` to `9` a value in a box with its text from `data` in turn
+(smaller in a narrow box, left out where it does not fit), `.` the one
+before held, `|` a gap. `period` stretches a character over several cells,
+`phase` moves it left, `config`'s `hscale` widens the cells. `{}` is an
+empty row, a list in `signal` a group (its name first, over its rows,
+which are set in), and `head`'s and `foot`'s text go above and under.
+A diagram source that is WaveJSON in a `mermaid` block is drawn the same.
 
 A diagram with a mistake in it shows its code, under a line that says
 what and where (`mermaid: line 3: ...`). Other kinds show as code, with a
@@ -6898,6 +6967,185 @@ dashes ("| Timer Settings") and yosys's `=== name ===`.
 - **Show the report's tables** (and Cmd+Shift+V in a report) lists every
   table, its section, rows and line; one chosen opens.
 
+## FPGA build results
+
+When an FPGA build ends (a task of kind `synthesis` in `.blit/tasks.json`,
+or one whose command runs `vivado`, `yosys`, `nextpnr-*`, `radiantc`,
+`diamondc` or `pnmainc`, or whose output gave nextpnr's or Vivado's
+timing), blit reads what it came to from its output and the reports it
+wrote during the run (under the folder it ran in, six folders deep:
+`.rpt`, `.twr`, `.mrp`, `.json`, `.txt`, `.summary`, `.log`, `.stat`,
+`.utilization`; on another machine through its `find`):
+
+| Tool | Timing | Resources |
+|---|---|---|
+| Vivado | `report_timing_summary`: the design's WNS, TNS, WHS and THS and failing endpoints, each clock's (the Intra Clock Table) and its frequency (the Clock Summary) | `report_utilization`: each table's top rows (Slice or CLB LUTs and Registers, Block RAM Tile, URAM, DSPs, Bonded IOB, BUFGCTRL), used of available |
+| nextpnr | `--report` JSON's `fmax` (achieved and asked for, by clock), else its log's "Max frequency for clock" | its `utilization` (used and available by bel type), else its log's "Device utilisation" |
+| yosys | | `stat` (text or `-json`): the cells by type, counted |
+| Radiant, Diamond | Diamond's `.twr`: each `FREQUENCY` preference's maximum, its timing errors | the `.mrp`'s "Number of ...: N out of M" |
+
+Of reports from several stages of one run (Vivado's after synthesis,
+placing and routing), the latest stage's is taken, by its Design State.
+
+The task's row (and the Run button, where it has room) then reads, for
+example, `WNS +6.900 ns (-0.516), TNS +0.000 ns, WHS +0.280 ns · LUT 0.04%
+(+2), FF 0.07%`: the design's slacks (nextpnr's: each clock's fastest and
+its slack), then the use of LUTs, registers, block RAM, URAM and DSPs
+(those with none used left out), each with its change since the task's
+run before. What each task's last run came to is kept in blit's cache, so
+the first run after blit starts is set against the last one before.
+
+**Show the run's results** opens them whole in the Docs tab (the Run
+button's task's, else the last FPGA build's): the tool, part and stage;
+timing for the design and per clock; every resource used, with what is
+available, its percent, the run before's figure and the change; the run's
+errors and warnings; and the files read. `gO` lists its headings.
+
+**Show the placed design** and **Show the routed design** show nextpnr's
+pictures of the device (what `--placed-svg FILE` and `--routed-svg FILE`
+wrote during the run; a name with "rout" in it is the routed one) in a
+tab of their own, as pictures that zoom and move as an image's do. blit
+keeps a copy of each in its cache, so another machine's are shown too,
+and an open tab is drawn again when the next run writes them.
+
+## The Tcl console
+
+**Open the Tcl console…** starts an FPGA tool's Tcl shell in the project's
+folder (on the project's machine, if it is on another) and keeps it
+running, so that what it has open (a checkpoint, a design) stays open
+between commands: Vivado (`vivado -mode tcl`, from the PATH or else the
+newest in `/tools/Xilinx` or `/opt/Xilinx`), yosys (`yosys -C`), Radiant
+(`radiantc`) or `tclsh`. A tool that is not installed is said to be not,
+and on which machine. Its tab is in the terminals' split:
+
+- The bottom line is typed on; **Enter** sends it, **Up** and **Down** go
+  through what was typed before, **Tab** completes a command's name from
+  the session's own (`info commands`, asked once). With Vim's keys, Esc
+  leaves the line and `i` or `a` comes back to it.
+- What a command printed comes under it, then what it came to; an error in
+  the error colour. What the tool says between commands is quieter.
+- What `get_cells`, `get_nets`, `get_ports`, `get_pins` or `get_clocks`
+  gives is a list of objects, one a line, and how many. **Enter** on one
+  goes to its place in the sources: a Vivado cell's `FILE_NAME` and
+  `LINE_NUMBER`, asked of the session; else where the HDL path map finds
+  its name.
+- What a `report_` command prints, with tables in it, opens in the Report
+  view too (see FPGA reports).
+
+**Send the lines to the Tcl console** sends a file's selected lines (or the
+cursor's line, the cursor then going to the next) as one command; with no
+session yet, it asks which tool, starts it, and sends them. **End the Tcl
+session** ends it (its input closed, then ended if it lingers).
+
+## The Timing tab
+
+**Show the timing paths** lists a design's worst paths in the Timing tab:
+those of the timing report in front (Vivado's `report_timing` or
+`report_timing_summary`, or nextpnr's `--report` JSON), else those the
+last FPGA build wrote (the Run button's task's, else the last one's). A
+tab that shows a build's paths shows the next build's when it ends.
+
+Setup's paths come first, then hold's, the worst first. Each line is a
+path: its slack (in the error colour when it fails; nextpnr's from the
+clock's constraint), a bar of ten cells for how its delay is split (logic
+solid, routing light), its logic levels, where it starts and where it
+ends, and its clock.
+
+- **Enter** on a path opens its hops under it, and closes them: each its
+  delay, the path's time after it, the cell's pin or the net, and what
+  the tool calls it (nextpnr's also where in the sources it was made).
+  **Right** (`l`) opens them too, and **Left** (`h`) closes them, on the
+  path or on one of its hops.
+- **F8** goes to the next path that fails (Shift+F8 the one before), and
+  opens it; with none failing it says so.
+- **Enter** on a hop, or `gd` on any line, goes to its place in the
+  sources: where nextpnr says (yosys's source places), else where the HDL
+  path map finds the cell or net (`n_reg[1]/Q` is the register `n`). A
+  path's is where it ends.
+- `g w` adds the path's registers (or the hop's) to the wave tab, as the
+  schematic's `g w` does.
+- `g s` opens the schematic's gate view as a cone back from where the path
+  ends (or from the hop), in the instance its name is in.
+
+## The Pins tab
+
+**Show the pins** lists the top module's ports in the Pins tab, a row for
+each bit (`led[3]`), with what the project's constraint files set for it:
+its pin, I/O standard, bank, drive and slew, and the line that set its pin.
+The files are every `.xdc`, `.sdc`, `.pcf`, `.lpf`, `.pdc`, `.cst` and
+`.qsf` under the working folder, read as their tabs have them when they
+are open: XDC and SDC as Tcl (`set_property PACKAGE_PIN`, `-dict`, a
+pattern such as `{sw[*]}`, lines continued with `\`), nextpnr's `set_io`,
+Lattice's `LOCATE COMP` and `IOBUF PORT`, Radiant's `ldc_set_location`
+and `ldc_set_port`, Gowin's `IO_LOC` and `IO_PORT`, Quartus's
+`set_location_assignment` and `IO_STANDARD`.
+
+Under the ports come the checks, which are in the Problems tab too: a name
+the constraints use that no port of the top has, a port with no pin, two
+ports on one pin, a pin the package does not have or that is not a user
+I/O, and two I/O standards in one bank that need different voltages.
+
+The part is the one the project names (in a Vivado project, a Tcl script,
+a Makefile or a task). Its package is drawn under the checks: a BGA's
+balls in their rows (A to Y, then AA, without I, O, Q, S, X and Z) and
+columns, each a cell coloured by its bank: a port's initial where one is
+assigned, a dot where a user I/O is free, `+` and `-` for power and
+ground. A 7-series part's pins (Artix-7, Kintex-7, Zynq-7000,
+Spartan-7) are fetched from prjxray-db (f4pga's, on GitHub) the first
+time the part is shown, its own speed grade's or, where prjxray-db has
+not got that one, another grade's of the same package (the pins are the
+same), and kept in blit's cache (`parts/` in it): blit asks for nothing
+after that. **Read the part's pins from Vivado** asks Vivado's Tcl
+session (started if it is not running) for the package's pins and keeps
+them in blit's cache, for any part.
+
+| | |
+|---|---|
+| Enter | on a port: the line that set its pin; on a ball: the line that put a port there |
+| `a` | on a port: choose it, and go to its ball (or the first) |
+| Enter | on a ball, with a port chosen: put the port there |
+| `h` `j` `k` `l`, arrows | over the balls |
+
+Putting a port on a ball changes the line that set its pin (or adds one
+at the end of the constraint file it is set in, else the first one) in
+that file's tab, unsaved: one undo, and in the diff. The line under the
+package says what the ball at the cursor is: its name, function, bank and
+port.
+
+## The ILA tab
+
+**Show the ILA** opens the ILA tab: an ILA (Vivado's Integrated Logic
+Analyzer) in the FPGA on the board, through Vivado's
+[Tcl session](#the-tcl-console) (started if none is running). It
+connects to the hw_server (started by Vivado if none is running), opens
+the first hardware target and its first FPGA, and gives it the project's
+newest probes file (`.ltx`). The first line names the ILA, the FPGA, its
+part and the ILA's status; the second the probes file and the bitstream
+beside it (the `.bit` of the same name, else the newest).
+
+Each probe is a row: its name, its bits, and its trigger condition as
+the ILA has it: `any`, `== 0x40`, `!= 0b1x0x`, `< 12`, and for a one-bit
+probe `rising`, `falling` or `either edge`; a probe for data only says
+`data`. Left and Right (h and l) step the operator; Enter types the
+value: `0x40`, `0b1x0x` (an x is any), `8'h4x`, or decimal digits. Under
+the probes, Samples (the data depth), Windows, Trigger at (the trigger's
+place in a window) and Wait (how many minutes to wait for the trigger),
+Enter typing each. Each change is sent to Vivado as it is made
+(`set_property TRIGGER_COMPARE_VALUE eq8'h40` on the probe, and the
+ILA's `CONTROL.` properties), then read back: what the tab shows is what
+the ILA has.
+
+**r** arms the ILA and waits for the trigger (`run_hw_ila`, then
+`wait_on_hw_ila`; the seconds waited are shown), **t** captures at once
+(`-trigger_now`). The capture is written in Vivado's CSV form in the
+project's `.blit/ila` folder (`capture-001.csv`, the next number each
+time) and opened in a [wave tab](#waves), the cursor at the trigger; the
+captures are listed under the form, newest first, Enter opening one.
+**p** programs the FPGA with the bitstream (its configuration memory: a
+power cycle brings back what the board's flash has), and **R** connects
+and reads it all again. Vivado's errors are said on the line above the
+captures. Vivado's Basic licence allows an ILA of five probes.
+
 ## Schematics and state machines
 
 **Show the schematic** draws a Verilog or SystemVerilog design as yosys
@@ -6954,6 +7202,12 @@ down without it.) The picture moves and zooms as a picture's tab does.
 | `v` | the gate view, or back to the RTL view |
 | `+` | (gate view) the cone one level deeper |
 | `>` | (gate view) what drives the chosen cell, added to the cone |
+
+**Show the name at the cursor in the schematic**, from a source, shows the
+schematic of the module the cursor is in (gone into from the top) with
+the signal or instance at the cursor chosen: a port, an instance's box,
+or else the cell that drives the signal's net. A signal yosys optimised
+away is said to be.
 
 The **gate view** (`v`) is the same module after yosys's `synth`, made
 the first time it is asked for (the hierarchy kept, so Enter and
@@ -7028,6 +7282,15 @@ and how much time the view spans.
 
 The dump is read on a thread of its own (as fast as the disk gives it,
 about 600 MB a second), and what has arrived shows while the rest comes.
+A VCD of 1 GB or more on this machine is read in parts at once: once its
+signals are read, the rest is cut at lines that start a time (`#`), every
+64 MB or so, the parts read on as many threads as there are cores (less
+one), and each put in place after the one before it, so the waves still
+grow from the start of the run as it reads (the bottom row says
+"Reading 40%, in 18 parts"). It is the same dump as read in one: values
+either side of a cut, `$dumpoff` stretches across one, and notes on the
+lines they were on. It takes more memory while it reads (about a part a
+thread more).
 Opened for the first time, the list is each scope's signals (up to 64)
 under the scope's name, a signal seen under another name (an alias, as
 `tb.clk` and `tb.u_cnt.clk`) once; a dump of one scope has no headings.
@@ -7074,13 +7337,31 @@ strings are written as the dump has them.
 
 **Plots.** `a` draws a real, or a bus of 64 bits or fewer, as a plot
 four rows tall instead of its values: each change a step, and where a
-pixel holds many changes, a band from the lowest of them to the highest.
+pixel holds many changes, a band from the lowest of them to the highest
+(found in a pyramid of blocks of 16 changes, 16 of those and so on,
+built once for the signal and carried on as a followed dump grows, so
+a column over millions of changes still shows how far they went).
 Its scale is the lowest and highest value the dump has so far (a dump
 still being written widens it as more comes), written under its name
 (`↑ 3.3`, `↓ 0.11`), with a faint line at 0 where 0 is in it. A bus is
 read as its radix reads it (signed, fixed point, a float; unsigned for
 the others), and a value with x or z in it is a gap. `j` and `k` step
 over the plot's rows; `a` again shows its values. The view keeps it.
+
+**Two runs compared.** "Waves: keep this run to compare" keeps the run
+on show; once the dump is read again (the design run again), each row
+whose signal differs anywhere from the kept run's is marked `≠` before
+its name, in warning ink. `]c` moves the cursor to where the next
+stretch of difference starts, on any row on the list (the nearest of
+them), and chooses that row; `[c` to where the last one before the
+cursor starts. "Waves: compare with another wave tab…" compares the
+run on show with another tab's instead (a run of another design, or one
+read on another machine). Signals are matched by their paths; a row
+whose signal the kept run has not got is not marked. Values are compared
+as the row writes them, so a row in hex differs where its hex digits do,
+x and z included. Where both runs have marker `a`, the kept run is
+lined up with this one at it (two traces that start at different times,
+lined up at the same event). "Waves: stop comparing" lets the kept run go.
 
 **A value again.** `*` moves the cursor to the next time the row has
 the value it has at the cursor, as Vim's `*` finds the word under the
@@ -7186,10 +7467,14 @@ with a unit is not a target. A time outside the dump is said, and the
 cursor stays. A `path:line` is a path first, and with no wave tab open
 a time is not a target.
 
-A dump on **another machine** is fetched here whole, in parts with its
-progress on the bottom row (where a click stops it), up to
-`blit.opt.wave.remote_fetch_mb` (512 MB); a larger one is not shown,
-and the tab says so. A `.csv` there is asked for its first bytes alone
+A dump on **another machine** is read there, by blit's agent, as blit
+reads one here (a large VCD in parts at once, an FST with libfst, under
+`blit.opt.timeline.max_mb`), and only what it read crosses: its lanes, a
+third to a fifth of a VCD's size, fetched in parts with their progress on
+the bottom row (where a click stops it), up to
+`blit.opt.wave.remote_fetch_mb` (512 MB); larger ones are not shown, and
+the tab says so. (From an agent too old to read dumps, the dump itself is
+fetched, under the same limit.) A `.csv` there is asked for its first bytes alone
 as its tab opens: an ILA capture's then opens as its waves, fetched as
 any dump there is, and any other as text.
 
@@ -7229,6 +7514,21 @@ Verilog or SystemVerilog source it names); else the newest `.vcd` or
 `.fst` under the folder it ran in (six folders deep, not hidden ones).
 Each only if it was written during the run: a run that wrote none opens
 nothing. On another machine the folder is looked through there.
+
+**Coverage of a simulation run.** A run that wrote line coverage (a file
+under its folder with "cov" in its name: Verilator's `coverage.dat`, read
+through `verilator_coverage --write-info`, or an lcov `.info` made from
+one) has it shown in the sources' gutters, as a test run's with coverage
+is (see the Tests tab), and says how many files it covers and where it
+was read from.
+
+**Copy as WaveDrom** (Command search, in a wave tab) copies the rows on
+show as WaveDrom's WaveJSON, over the view (or the stretch chosen with
+`v`): a cell is a period of the first clock among them (from its first
+two rises; with none, the view in 32 cells), and each value is as it is
+in the middle of its cell. One-bit signals are their levels; a bus's
+values are boxes with their text as the row shows it; x and z are said
+as such; a value held is a dot.
 
 **Open the last run's waves** (`gW` in Normal mode, and in a wave tab;
 Command search) opens the dump the last simulation run wrote again, or,
@@ -7468,6 +7768,7 @@ src/sequence.cpp   sequence diagrams laid out: participants, lifelines, messages
 src/pie.cpp        pie charts laid out: wedges, their shares, a legend, as drawings
 src/gantt.cpp      Gantt charts (dates read and written, after/until, days left out, the axis's ticks) and timelines, as drawings
 src/mindmap.cpp    mindmaps laid out as a balanced tree from the root, as drawings
+src/wavedrom.cpp   WaveDrom timing diagrams: WaveJSON read (as its examples write it), its signals' waves as drawings
 src/raster.*       the diagrams' rasterizer: exact-area anti-aliased fills, strokes with joins, caps and dashes
 src/appmarkdown.cpp the Markdown preview's tab: drawn again as the file changes, following its cursor, links, pictures
 src/appimage.cpp   pictures: read on threads of their own and put on the GPU; an image file's tab (zoom, move)
@@ -7728,7 +8029,9 @@ does not finish and takes all the memory the machine has.
   choosing text does not scroll the view past its edge; the outline box
   is for the mouse and the wheel.
 - Waves: a VCD dump is read whole, in one pass (about 600 MB a second on
-  an M5 Pro), and an FST file whole through libfst (about 40 million
+  an M5 Pro; one of 1 GB or more in parts at once, 2.3 times as fast on 4
+  cores; a `#` line inside a `$comment` can be taken for a cut, and a time
+  that goes back at a cut is taken as it is, not said), and an FST file whole through libfst (about 40 million
   changes a second: Verilator's 180 MB of a million cycles in 3.3
   seconds), every variable's changes kept in memory (one or two
   bytes a change of a one-bit signal, five or six of a 32-bit bus), up to
@@ -7744,14 +8047,12 @@ does not finish and takes all the memory the machine has.
   values is them as written, with no radix: the CSV keeps no more); a
   dump written again is read again
   (and one still being written followed) only while it is in the project
-  folder, on a Mac, or a task's run ends; one on another machine is
-  fetched here whole, in parts with its progress on the bottom row (where
-  a click stops it), up to `blit.opt.wave.remote_fetch_mb` (512 MB), and
-  read again whole when its time stamp changes, not followed as it grows;
-  a larger one is not shown (an FST is fetched into blit's cache folder,
-  which libfst reads it from, and that copy removed once read); a
-  bus wider than 64 bits has no fixed point, float or names of values
-  (hex); analog rows are not there yet. `*` and `#` take no count.
+  folder, on a Mac, or a task's run ends; one on another machine is read
+  there and its lanes fetched whole, up to
+  `blit.opt.wave.remote_fetch_mb` (512 MB) of them, and read again whole
+  when its time stamp changes, not followed as it grows; one whose lanes
+  are larger is not shown; a bus wider than 64 bits has no fixed point,
+  float or names of values (hex). `*` and `#` take no count.
 - Terminal: no ligatures. A screen with more than 32 text colours or 6
   background colours at once draws the rest in the nearest of those (5
   while a search's matches are lit). Its search (Cmd+F) looks at the lines
