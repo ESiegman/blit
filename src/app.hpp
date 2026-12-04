@@ -1384,6 +1384,7 @@ private:
     std::string build_chosen() const;  // (appbuild.cpp) the Run button's task
     void build_choose(const std::string& key);
     bool run_config_choose(const std::string& name);
+    void build_show_first_problem(u64 doc);  // (a failed run's output scrolled to where its first problem is said)
     std::shared_ptr<SessionUi> session_;
     bool restoring_ = false;  // files opened by a session do not go into `recent`
     u64 session_gen_ = 0;     // counts up whenever a Recent folder's tab count may have changed

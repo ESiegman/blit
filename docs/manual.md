@@ -3717,6 +3717,14 @@ tasks then show). Each task's row says how its last run went ("running…",
 "done", "failed: exited with code 2"), with what its output said it came
 to (below: "done · 12 passed, 1 failed, 2 skipped").
 
+When a run fails and its first problem has scrolled off the top of the
+output, the output is scrolled back to show the line that says it, two
+rows below the top. The output's end is a scroll away (or a key typed to
+the terminal). The terminals' split opens at 30% of the space it is put
+under; `terminal.split_height` sets that, as a share (`0.5`) or a number
+of rows (`20`). A height you set by dragging or "Make the split
+taller" is kept for the next runs.
+
 **Stop** (`■ Stop`, or Cmd+.) ends the run's program as Ctrl+C in a
 terminal would (a tool's own way to stop, which lets go of a probe), and
 a second Stop kills one that will not end. Its tab stays, with what it

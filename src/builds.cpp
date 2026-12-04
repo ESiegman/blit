@@ -959,6 +959,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
     }
     u.running = false;
     u.last_status = status;
+    if (const State::Run* r = u.run_of(doc); status != 0 && !(r && r->stopped) && !u.problems.empty()) host_.run_failed(doc);
     // A flash stopped (or ended badly with no word of the tool's): what its
     // output came to is not what it did ("Flashed 23.2 KB" of three files,
     // the third cut short), but where it stopped.
