@@ -501,7 +501,7 @@ void App::commands_create() {
     own("Open the last run's waves", {}, [this] { sim_last_waves(); });  // (gW in Normal mode, kVimCommands)
     own("Read the problems from this file\xE2\x80\xA6", {}, [this] { build_read_choose(); });
     own("Attach the debugger to a process\xE2\x80\xA6", {}, [this] { debug_attach_pick(); });
-    own("Run the tests on each save", {}, [this] { test_on_save_toggle(); });
+    own("Test on each save", {}, [this] { test_on_save_toggle(); });
     own("Attach to debugpy listening\xE2\x80\xA6", {}, [this] { debug_py_listen_pick(); });
     own("Attach debugpy to a Python process\xE2\x80\xA6", {}, [this] { debug_py_attach_pick(); });
     own("Attach the native debugger to the Python program", {}, [this] { debug_native_too(); });

@@ -487,5 +487,5 @@ def test_live_pytest(t):
             "tests/test_live.py (pytest) 6 |   xtest_first |   TestGroup 3 |     +test_in |     test_case 2 |       +test_case[1] |       xtest_case[2] |   -test_skipped |   +test_slow")
     t.check("a failure at its line, in the file", [l for l in got if "9:" in l][0], "9:5-17E")
     t.check("and in the problems", [l for l in got if l.startswith("button:")][-1].split(" | ")[3:], [">E 9 test_first failed: assert 1 == 2", "E 18 test_case[2] failed: assert 2 < 2"])
-    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Run the tests on each save;key:ctrl+End;text:X = 2\n;command:Save;testdump" % P, f), unsaid)
+    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Test on each save;key:ctrl+End;text:X = 2\n;command:Save;testdump" % P, f), unsaid)
     t.check("saved: the failed ones run again", got, "tests/test_live.py: +test_first +test_in +test_case[1] xtest_case[2] -test_skipped +test_slow | here: 8+ 13+ 17+ 17x 22. 26+")

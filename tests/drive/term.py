@@ -630,9 +630,9 @@ def test_a_real_shell_marked(t):
         if not path:
             continue
         env = {"BLIT_TERM_SHELL": None, "SHELL": path, "HOME": t.path("home"), "BASH_SILENCE_DEPRECATION_WARNING": "1", "ZDOTDIR": None}
-        out = lines(t, "workdir:%s;open:%s;pywait;term;frame;termwait:$;text:echo ${VIRTUAL_ENV##*/}-$(command -v python);key:Return;termwait:.venv-;termlast:$;termdump" % (t.path("venvp"), t.path("venvp/a.py")), work=False, env=env)
+        out = lines(t, "workdir:%s;open:%s;pywait;term;frame;termwait:$;text:echo ${VIRTUAL_ENV##*/}-$(command -v python | grep -c /venvp/.venv/bin/python);key:Return;termwait:.venv-;termlast:$;termdump" % (t.path("venvp"), t.path("venvp/a.py")), work=False, env=env)
         got = [w for l in out for w in l.split("|") if w.startswith(".venv-")]
-        t.check("%s: the project's venv activated" % sh, got[-1:], [".venv-@/venvp/.venv/bin/python"])
+        t.check("%s: the project's venv activated" % sh, got[-1:], [".venv-1"])
 
 
 def test_what_programs_ask(t):

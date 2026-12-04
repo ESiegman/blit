@@ -144,7 +144,7 @@ struct App::TestUi {
     std::vector<std::pair<std::string, std::string>> reports;  // (each with the build folder it is CTest's for; pytest's: none)
     bool running = false;
     std::vector<std::string> last_run;  // (the ids the last run asked for; empty: all)
-    bool on_save = false;  // ("Run the tests on each save": the last run again, its failed ones first)
+    bool on_save = false;  // ("Test on each save": the last run again, its failed ones first)
     std::unordered_map<std::string, bool> plugins;  // (blit's pytest plugin's folders, written there: whether it could be)
     // The tab's rows: a group's heading (test -1) or a test; the one chosen.
     // pytest's: a class, and a parametrised test's cases, a level below.
@@ -680,7 +680,7 @@ void App::test_live(u64 doc, const std::vector<BuildScan::TestResult>& results) 
     dirty_ = true;
 }
 
-// "Run the tests on each save": a file of the tests' folder saved, the last
+// "Test on each save": a file of the tests' folder saved, the last
 // run again (where some of it failed, those alone), unless one is going on.
 void App::test_on_save_toggle() {
     TestUi& u = *testui_;

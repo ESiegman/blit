@@ -5220,7 +5220,7 @@ while the run goes on, and a failure is put at the line it failed at
 (its assertion's, in the test's file) in the file and in the Problems
 tab, with its message. In the tab a test class's tests, and a
 parametrised test's cases, are a level in under it, each case with its
-own mark. "Run the tests on each save" (again: no longer) runs them again
+own mark. "Test on each save" (again: no longer) runs them again
 whenever a file in the project is saved: those that failed in the last
 run, else all that it ran.
 
