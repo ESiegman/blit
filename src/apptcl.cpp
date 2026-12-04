@@ -519,6 +519,15 @@ void App::tcl_send_lines() {
     tcl_command(code);
 }
 
+bool App::tcl_vivado() {
+    if (tclui_ && tclui_->session && !tclui_->session->ended() && tclui_->tool == "Vivado" && tclui_->dir == build_root()) return true;
+    Pane* const keep = pane_;
+    tcl_start(0);  // (kTclTools[0]: Vivado)
+    for (const std::unique_ptr<Pane>& p : panes_)  // (the keyboard back where it was)
+        if (p.get() == keep) focus_pane(keep);
+    return tclui_ && tclui_->session && tclui_->tool == "Vivado";
+}
+
 void App::tcl_end() {
     if (!tclui_ || !tclui_->session) return notify("No Tcl session");
     tclui_->session->stop();

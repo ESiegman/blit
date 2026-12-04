@@ -6222,6 +6222,46 @@ ends, and its clock.
 - `g s` opens the schematic's gate view as a cone back from where the path
   ends (or from the hop), in the instance its name is in.
 
+## The Pins tab
+
+**Show the pins** lists the top module's ports in the Pins tab, a row for
+each bit (`led[3]`), with what the project's constraint files set for it:
+its pin, I/O standard, bank, drive and slew, and the line that set its pin.
+The files are every `.xdc`, `.sdc`, `.pcf`, `.lpf`, `.pdc`, `.cst` and
+`.qsf` under the working folder, read as their tabs have them when they
+are open: XDC and SDC as Tcl (`set_property PACKAGE_PIN`, `-dict`, a
+pattern such as `{sw[*]}`, lines continued with `\`), nextpnr's `set_io`,
+Lattice's `LOCATE COMP` and `IOBUF PORT`, Radiant's `ldc_set_location`
+and `ldc_set_port`, Gowin's `IO_LOC` and `IO_PORT`, Quartus's
+`set_location_assignment` and `IO_STANDARD`.
+
+Under the ports come the checks, which are in the Problems tab too: a name
+the constraints use that no port of the top has, a port with no pin, two
+ports on one pin, a pin the package does not have or that is not a user
+I/O, and two I/O standards in one bank that need different voltages.
+
+The part is the one the project names (in a Vivado project, a Tcl script,
+a Makefile or a task). Its package is drawn under the checks: a BGA's
+balls in their rows (A to Y, then AA, without I, O, Q, S, X and Z) and
+columns, each a cell coloured by its bank: a port's initial where one is
+assigned, a dot where a user I/O is free, `+` and `-` for power and
+ground. **Read the part's pins from Vivado** asks Vivado's Tcl session
+(started if it is not running) for the package's pins and keeps them in
+blit's cache, for the part from then on.
+
+| | |
+|---|---|
+| Enter | on a port: the line that set its pin; on a ball: the line that put a port there |
+| `a` | on a port: choose it, and go to its ball (or the first) |
+| Enter | on a ball, with a port chosen: put the port there |
+| `h` `j` `k` `l`, arrows | over the balls |
+
+Putting a port on a ball changes the line that set its pin (or adds one
+at the end of the constraint file it is set in, else the first one) in
+that file's tab, unsaved: one undo, and in the diff. The line under the
+package says what the ball at the cursor is: its name, function, bank and
+port.
+
 ## Schematics and state machines
 
 **Show the schematic** draws a Verilog or SystemVerilog design as yosys

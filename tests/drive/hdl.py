@@ -699,6 +699,89 @@ def test_timing(t):
         t.check("g s on a path: the gate view, a cone back from the register it ends at", re.search(r"Gates: \d+ of \d+ cells, back from n\b", got) is not None, True)
 
 
+PINS_TOP = """module top (input wire clk, input wire btn, input wire [1:0] sw, output wire [3:0] led);
+    assign led = {sw, btn, clk};
+endmodule
+"""
+
+PINS_XDC = """## Basys 3
+set_property PACKAGE_PIN W5 [get_ports clk]
+set_property IOSTANDARD LVCMOS33 [get_ports clk]
+set_property -dict { PACKAGE_PIN U16   IOSTANDARD LVCMOS33 } [get_ports {led[0]}]
+set_property -dict { PACKAGE_PIN E19   IOSTANDARD LVCMOS18 } [get_ports {led[1]}]
+set_property PACKAGE_PIN U16 [get_ports {led[2]}]
+set_property IOSTANDARD LVCMOS33 [get_ports {sw[*]}]
+set_property PACKAGE_PIN V17 [get_ports {nothere}]
+set_property PACKAGE_PIN W4 \\
+    [get_ports btn]
+create_clock -period 10.000 [get_ports clk]
+"""
+
+PINS_CSV = "pin,bank,site,tile,pin_function\nA1,,,,GND\nA2,15,IOB_X0Y1,LIOB33_X0Y1,IO_L1P_T0_15\nE19,14,,,IO_L3N_T0_DQS_EMCCLK_14\nU16,14,,,IO_L23N_T3_A02_D18_14\nV17,14,,,IO_L19N_T3_A09_D25_VREF_14\nW4,34,,,VCCO_34\nW5,34,,,IO_L12P_T1_MRCC_34\n"
+
+
+def test_pins(t):
+    # The Pins tab: the top's ports a row a bit, what the constraint files
+    # set (the dictionary form, a pattern, a line continued), the checks
+    # (in the Problems tab too), the package's balls (its package_pins.csv
+    # in blit's cache, prjxray-db's form); Enter to the line that set a
+    # pin; a on a port, then Enter on a ball, puts it there.
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    t.write("pins/top.sv", PINS_TOP)
+    t.write("pins/files.f", "top.sv\n")
+    t.write("pins/top.xdc", PINS_XDC)
+    t.write("pins/build.tcl", "read_xdc top.xdc\nsynth_design -top top -part xc7a35tcpg236-1\n")
+    t.write("cache/parts/xc7a35tcpg236-1.csv", PINS_CSV)
+    p = t.path("pins")
+    show = "workdir:%s;frame;command:Show the pins;frame;" % p
+    got = run(t, show + "pinsdump", p + "/top.sv", cwd=p).split(" ;; ")[-1]
+    t.check("its tab: the top and the part", got.startswith("Pins: top · xc7a35tcpg236-1 | "), True)
+    for what, pat in (
+        ("a port: its pin, I/O standard, bank and line", r"\| clk +in +W5 +LVCMOS33 +34 +top\.xdc:2 \|"),
+        ("the dictionary form", r"\| led\[0\] +out +U16 +LVCMOS33 +14 +top\.xdc:4 \|"),
+        ("a pattern's I/O standard, and no pin", r"\| sw\[1\] +in +- +LVCMOS33 "),
+        ("a line continued", r"\| btn +in +W4 .*top\.xdc:9 \|"),
+    ):
+        t.check("Pins: " + what, re.search(pat, got) is not None, True)
+    for what in (
+        "nothere is not a port of top  top.xdc:8",
+        "W4 is VCCO_34, not a user I/O  top.xdc:9",
+        "led[3] has no pin",
+        "led[2] and led[0] are both on U16  top.xdc:4",
+        "Bank 14 has LVCMOS18 (led[1]) and LVCMOS33 (led[0]): two voltages  top.xdc:4",
+    ):
+        t.check("Pins: the check " + what, "| " + what in got, True)
+    t.check("Pins: the package's grid, a port's initial on its ball", "|   W        b c" in got, True)
+    got = run(t, show + "vim:2G;key:Return;frame;statusdump", p + "/top.sv", cwd=p).split(" ;; ")[-1]
+    t.check("Enter on a port: the line that set its pin", "top.xdc | Ln 2," in got, True)
+    got = run(t, show + "vim:6G;key:a;frame;key:l;frame;key:Return;frame;pinsdump;toastdump", p + "/top.sv", cwd=p).split(" ;; ")
+    dump = next((l for l in got if l.startswith("Pins: ")), "")
+    t.check("a, then Enter on a ball: the port put there", re.search(r"\| led\[3\] +out +A2 +15 +top\.xdc:12 \|", dump) is not None and "led[3] has no pin" not in dump, True)
+    t.check("a, then Enter on a ball: said", any("led[3] on A2 in top.xdc" in l for l in got), True)
+
+
+
+def test_pins_from_vivado(t):
+    # "Read the part's pins from Vivado": the package's pins asked of
+    # Vivado's Tcl session (get_package_pins of the part), kept in blit's
+    # cache. Only where Vivado is installed.
+    import glob
+    import shutil
+
+    if not shutil.which("vivado") and not glob.glob("/tools/Xilinx/*/Vivado/bin/vivado") and not glob.glob("/opt/Xilinx/*/Vivado/bin/vivado"):
+        t.skip("Vivado is not installed here")
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    t.write("pins/top.sv", PINS_TOP)
+    t.write("pins/files.f", "top.sv\n")
+    t.write("pins/top.xdc", PINS_XDC)
+    t.write("pins/build.tcl", "synth_design -top top -part xc7a35tcpg236-1\n")
+    p = t.path("pins")
+    got = run(t, "workdir:%s;frame;command:Show the pins;frame;command:Read the part's pins from Vivado;pinswait;frame;pinsdump;command:End the Tcl session;frame" % p, p + "/top.sv", cwd=p)
+    dump = next((l for l in got.split(" ;; ") if l.startswith("Pins: ")), "")
+    t.check("the part's pins from Vivado: the banks of the pins set", re.search(r"\| clk +in +W5 +LVCMOS33 +34 ", dump) is not None, True)
+    t.check("the part's pins from Vivado: W4 is power, not a user I/O", "W4 is VCCO_34, not a user I/O" in dump, True)
+
+
 TCL_HELPERS = r"""proc twice {n} {
     return [expr {2 * $n}]
 }

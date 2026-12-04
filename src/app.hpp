@@ -2535,6 +2535,22 @@ private:
     void tcl_end();
     bool tcl_busy() const;
     std::string tcl_dump() const;
+    // The Pins tab (apppins.cpp, pins.hpp): the top's ports and what the
+    // constraint files set for them, the checks, the package's balls.
+    struct PinsUi;
+    std::shared_ptr<PinsUi> pinsui_;
+    void pins_show();
+    void pins_read_all();
+    void pins_fill(i64 line);
+    bool pins_ball_here(u32* row, u32* col);
+    void pins_info();
+    bool pins_doc(const Doc& d) const;
+    void pins_assign_here(const std::string& pin);
+    bool pins_key(const SDL_KeyboardEvent& k);
+    void pins_from_vivado();
+    bool pins_busy() const;
+    std::string pins_dump();
+    bool tcl_vivado();  // (apptcl.cpp) Vivado's Tcl session, started if it is not running: false if it could not be
     // The Timing tab (apptiming.cpp, timingpaths.hpp): the worst paths of
     // the report in front, else of the last FPGA build.
     struct TimingUi;

@@ -30,8 +30,16 @@ struct HdlInstance {
     HdlPlace at;
 };
 
+// A module's port: its direction, and its packed range where it has one with numbers ([7:0]).
+struct HdlPort {
+    std::string name, dir;  // dir: input, output, inout
+    bool ranged = false;
+    i32 msb = 0, lsb = 0;
+};
+
 struct HdlModule {
     std::string name;
+    std::vector<HdlPort> ports;  // in the order declared
     HdlPlace at;
     std::map<std::string, HdlPlace> signals;  // ports, nets, variables, parameters
     std::map<std::string, HdlPlace> types;    // its typedefs' names (state_t)

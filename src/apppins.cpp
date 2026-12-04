@@ -1,0 +1,475 @@
+// The Pins tab (native-fpga.md 10, pins.hpp): the top module's ports, a
+// row a bit, with what the project's constraint files set for each (pin,
+// I/O standard, bank, drive, slew, and the line that set its pin), the
+// checks as problems (in the Problems tab too), and the part's package as
+// a grid of balls (a BGA's rows and columns; another package's pins a
+// list), each a cell: a port's initial where one is assigned, a dot where
+// a user I/O is free, + and - for power and ground, coloured by bank.
+// Enter on a port goes to the line that set its pin; `a` on a port chooses
+// it to assign, and Enter on a ball then puts it there (the constraint
+// line changed, or added, in the editor's buffer: one undo, in the diff).
+// h j k l (and the arrows) move over the balls; the line under the grid
+// says what the ball at the cursor is. The package is the part's
+// package_pins.csv in blit's cache (prjxray-db's form), read from Vivado's
+// Tcl session when one is open ("Read the part's pins from Vivado").
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <cctype>
+#include <map>
+
+#include "app.hpp"
+#include "buildscan.hpp"
+#include "filelist.hpp"
+#include "fsio.hpp"
+#include "hdlindex.hpp"
+#include "pins.hpp"
+#include "remote.hpp"
+#include "simrun.hpp"
+#include "tclsession.hpp"
+
+namespace blit {
+
+namespace {
+
+// The part the project builds for: the first Xilinx part name in its
+// Vivado project, its Tcl scripts or its tasks ("xc7a35tcpg236-1").
+std::string part_in(std::string_view text) {
+    for (size_t at = text.find("xc"); at != std::string_view::npos; at = text.find("xc", at + 2)) {
+        if (at > 0 && (std::isalnum(static_cast<unsigned char>(text[at - 1])) || text[at - 1] == '_')) continue;
+        size_t e = at;
+        while (e < text.size() && (std::isalnum(static_cast<unsigned char>(text[e])) || text[e] == '-')) ++e;
+        const std::string_view w = text.substr(at, e - at);
+        if (w.size() >= 10 && w.find('-') != std::string_view::npos && std::isdigit(static_cast<unsigned char>(w[3]))) return std::string(w);
+    }
+    return {};
+}
+
+bool part_file(std::string_view name) { return name.ends_with(".xpr") || name.ends_with(".tcl") || name == "tasks.json" || name == "Makefile"; }
+
+constexpr u8 kStyleBank = 10;  // (styles 10 to 17: the banks' colours)
+
+}  // namespace
+
+struct App::PinsUi {
+    u64 doc = 0, problems_id = 0;
+    std::string top, part, root;
+    std::vector<std::string> files;  // the constraint files read
+    std::vector<PinSetting> settings;
+    std::vector<PackagePin> package;
+    std::vector<PinRow> rows;
+    std::vector<PinProblem> problems;
+    // (the tab's lines: a port's row, a ball's line of the grid)
+    u64 first_row = 0, grid_line = 0, info_line = 0;
+    u32 grid_rows = 0, grid_cols = 0;
+    std::map<std::pair<u32, u32>, size_t> balls;  // (row, col) to the package's pin
+    std::string chosen;  // the port chosen to assign
+    bool asking = false;
+};
+
+void App::pins_show() {
+    if (hdl_wait_far([this] { pins_show(); })) return;
+    if (!pinsui_) pinsui_ = std::make_shared<PinsUi>();
+    PinsUi& u = *pinsui_;
+    const std::string* root = panel_root();
+    if (!root) return notify("Open a folder first", 1);
+    u.root = *root;
+    const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
+    if (!ix || ix->modules.empty()) return notify("No Verilog sources found: no file list (files.f) in the working folder", 1);
+    std::string list;
+    const std::shared_ptr<const FileList> fl = hdl_project_list(&list);
+    u.top = fl && !fl->top.empty() ? fl->top : !ix->tops.empty() ? ix->tops.front() : ix->modules.begin()->first;
+    if (!ix->modules.contains(u.top)) return notify("The top, " + u.top + ", is not in the sources", 1);
+    // (the constraint files, and the part, under the working folder)
+    std::vector<SimDump> found, parts;
+    std::string host, there;
+    if (split_remote(u.root, &host, &there)) {
+        std::string out;
+        if (fs_run(u.root, files_written_command(-1, {"*.xdc", "*.sdc", "*.pcf", "*.lpf", "*.pdc", "*.cst", "*.qsf"}), &out, 20'000)) found = sim_find_read(out, -1);
+        if (fs_run(u.root, files_written_command(-1, {"*.xpr", "*.tcl", "Makefile"}), &out, 20'000)) parts = sim_find_read(out, -1);
+    } else {
+        found = files_written_here(u.root, 0, pins_constraint_file);
+        parts = files_written_here(u.root, 0, part_file);
+    }
+    std::ranges::sort(found, [](const SimDump& a, const SimDump& b) { return a.path < b.path; });
+    u.files.clear();
+    for (const SimDump& f : found) u.files.push_back(u.root + "/" + f.path);
+    u.part.clear();
+    {
+        std::string text;
+        if (fs_read(u.root + "/.blit/tasks.json", &text, 1u << 20)) u.part = part_in(text);
+        for (size_t k = 0; k < parts.size() && u.part.empty() && k < 32; ++k)
+            if (fs_read(u.root + "/" + parts[k].path, &text, 4u << 20)) u.part = part_in(text);
+    }
+    if (u.doc && find_doc(u.doc)) {
+        Pane* p = nullptr;
+        size_t at = 0;
+        find_doc(u.doc, &p, &at);
+        focus_pane(p);
+        tab_show(at);
+    } else {
+        Doc* d = debug_tab(u.doc, "Pins");
+        d->no_numbers = true;
+    }
+    pins_read_all();
+    pins_fill(-1);
+}
+
+// The constraints (an open file's text as it is in its tab) and the package read again; the rows and the checks made.
+void App::pins_read_all() {
+    PinsUi& u = *pinsui_;
+    u.settings.clear();
+    for (const std::string& f : u.files) {
+        std::string text;
+        bool open = false;
+        for (Doc* d : open_docs())
+            if (!d->loading && !d->ed.path.empty() && full_path(d->ed.path) == f) text = d->ed.buf.text(0, d->ed.buf.size()), open = true;
+        if (!open && !fs_read(f, &text, 8u << 20)) continue;
+        for (PinSetting& s : pins_read(f, text)) u.settings.push_back(std::move(s));
+    }
+    u.package.clear();
+    if (!u.part.empty()) {
+        std::string text;
+        if (fs_read(cache_dir() + "/parts/" + u.part + ".csv", &text, 8u << 20)) u.package = pins_package_csv(text);
+    }
+    const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
+    std::vector<PinPort> ports;
+    const HdlModule* m = nullptr;
+    if (ix)
+        if (const auto it = ix->modules.find(u.top); it != ix->modules.end()) m = &it->second;
+    if (m)
+        for (const HdlPort& p : m->ports)
+            for (PinPort& b : pins_bits(p.name, p.dir, p.ranged, p.msb, p.lsb)) ports.push_back(std::move(b));
+    u.rows = pins_rows(ports, u.settings, u.package);
+    u.problems = pins_check(u.top, u.rows, u.settings, u.package);
+    // (as problems: those with no line at the port's declaration)
+    std::vector<BuildProblem> found;
+    for (const PinProblem& p : u.problems) {
+        BuildProblem b;
+        b.path = p.file, b.line = std::max<u32>(1, p.line), b.severity = p.warning ? 2 : 1, b.message = p.message;
+        if (b.path.empty() && m) {
+            const std::string name = p.message.substr(0, p.message.find_first_of(" ["));
+            const auto s = m->signals.find(name);
+            const HdlPlace& at = s != m->signals.end() ? s->second : m->at;
+            b.path = at.file, b.line = std::max<u32>(1, at.line), b.col = at.col;
+        }
+        if (!b.path.empty()) found.push_back(std::move(b));
+    }
+    if (!u.problems_id) u.problems_id = next_doc_id_++;
+    build_forget(u.problems_id);
+    build_crashes(u.problems_id, "Pins: " + u.top, std::move(found));
+}
+
+void App::pins_fill(i64 line) {
+    PinsUi& u = *pinsui_;
+    Doc* d = find_doc(u.doc);
+    if (!d) return;
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    auto add = [&](std::string_view s, u8 st) {
+        off.push_back(static_cast<u32>(text.size()));
+        style.push_back(st);
+        text += s;
+    };
+    u64 lines = 0;
+    auto nl = [&] {
+        add("\n", 0);
+        ++lines;
+    };
+    auto pad = [](std::string s, size_t w) {
+        if (s.size() < w) s += std::string(w - s.size(), ' ');
+        return s + " ";
+    };
+    d->title = "Pins: " + u.top + (u.part.empty() ? std::string() : " \xC2\xB7 " + u.part);
+    std::map<std::string, u8> bank_style;
+    auto bank_of = [&](const std::string& bank) -> u8 {
+        if (bank.empty()) return 4;
+        const auto [it, fresh] = bank_style.try_emplace(bank, static_cast<u8>(kStyleBank + bank_style.size() % 8));
+        return it->second;
+    };
+    for (const PackagePin& p : u.package) bank_of(p.bank);
+    size_t wide = 4;
+    for (const PinRow& r : u.rows) wide = std::max(wide, r.port.name.size());
+    std::string cfile;
+    add(pad("Port", wide) + pad("Dir", 3) + pad("Pin", 5) + pad("I/O standard", 12) + pad("Bank", 4) + pad("Drive", 5) + pad("Slew", 4) + "Set at", 4);
+    nl();
+    u.first_row = lines;
+    for (const PinRow& r : u.rows) {
+        const bool chosen = r.port.name == u.chosen;
+        add(pad(r.port.name, wide), chosen ? 3 : 0);
+        add(pad(r.port.dir == "input" ? "in" : r.port.dir == "output" ? "out" : "io", 3), 4);
+        add(pad(r.pin.empty() ? "-" : r.pin, 5), r.pin.empty() ? 2 : 0);
+        add(pad(r.iostd, 12) + pad(r.bank, 4), r.bank.empty() ? 0 : bank_of(r.bank));
+        add(pad(r.drive, 5) + pad(r.slew, 4), 0);
+        add(r.file.empty() ? std::string() : r.file.substr(r.file.rfind('/') + 1) + ":" + std::to_string(r.line), 4);
+        nl();
+    }
+    if (u.rows.empty()) {
+        add("No ports in " + u.top, 4);
+        nl();
+    }
+    nl();
+    if (u.problems.empty()) {
+        add(u.files.empty() ? "No constraint files (.xdc, .pcf, .lpf, .pdc, .cst, .qsf) in the working folder" : "No problems", 4);
+        nl();
+    }
+    for (const PinProblem& p : u.problems) {
+        add(p.message, p.warning ? 0 : 2);
+        if (!p.file.empty()) add("  " + p.file.substr(p.file.rfind('/') + 1) + ":" + std::to_string(p.line), 4);
+        nl();
+    }
+    nl();
+    // The package: a BGA's grid, rows lettered, columns numbered.
+    u.balls.clear();
+    u.grid_rows = u.grid_cols = 0;
+    u.grid_line = u.info_line = 0;
+    std::map<std::string, const PinRow*> on;
+    for (const PinRow& r : u.rows)
+        if (!r.pin.empty()) on.try_emplace(r.pin, &r);
+    for (size_t k = 0; k < u.package.size(); ++k) {
+        u32 row = 0, col = 0;
+        if (!pins_ball(u.package[k].pin, &row, &col)) continue;
+        u.balls[{row, col}] = k;
+        u.grid_rows = std::max(u.grid_rows, row + 1), u.grid_cols = std::max(u.grid_cols, col + 1);
+    }
+    if (u.package.empty()) {
+        add(u.part.empty() ? "No part found (a Vivado project, a Tcl script or a task that names one)" : "No package for " + u.part + ": Read the part's pins from Vivado", 4);
+        nl();
+    } else if (u.balls.empty()) {
+        add(u.part + ": " + std::to_string(u.package.size()) + " pins", 4);
+        nl();
+    } else {
+        add(u.part + (u.chosen.empty() ? std::string() : " \xC2\xB7 choosing a ball for " + u.chosen), u.chosen.empty() ? 4 : 3);
+        nl();
+        std::string head = "    ";
+        for (u32 c = 0; c < u.grid_cols; ++c) {
+            const std::string n = std::to_string(c + 1);
+            head += n.size() == 1 ? " " + n : n.substr(n.size() - 2);
+        }
+        add(head, 4);
+        nl();
+        u.grid_line = lines;
+        for (u32 r = 0; r < u.grid_rows; ++r) {
+            const std::string name = pins_row_name(r);
+            add(std::string(3 - std::min<size_t>(3, name.size()), ' ') + name + " ", 4);
+            for (u32 c = 0; c < u.grid_cols; ++c) {
+                const auto it = u.balls.find({r, c});
+                if (it == u.balls.end()) {
+                    add("  ", 0);
+                    continue;
+                }
+                const PackagePin& p = u.package[it->second];
+                const auto o = on.find(p.pin);
+                std::string mark = o != on.end() ? std::string(1, o->second->port.name[0]) : p.user() ? "\xC2\xB7" : p.function.starts_with("GND") ? "-" : p.function.starts_with("VCC") ? "+" : "o";
+                add(" ", 0);
+                add(mark, o != on.end() ? 3 : bank_of(p.bank));
+            }
+            nl();
+        }
+        nl();
+        u.info_line = lines;
+        add(" ", 4);  // (what the ball at the cursor is: pins_info)
+    }
+    for (u8 k = 0; k < 8; ++k) d->style_bits[kStyleBank + k] = (1u + (k * 3u) % 17u) << kCellInkShift;
+    d->style_bits[2] = kInkDiagnostic << kCellInkShift;
+    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), line, 0);
+    pins_info();
+}
+
+// The ball at the cursor (in the grid), or none.
+bool App::pins_ball_here(u32* row, u32* col) {
+    const PinsUi& u = *pinsui_;
+    const Doc* d = find_doc(u.doc);
+    if (!d || !u.grid_line) return false;
+    const u64 at = d->ed.cursor(), line = d->ed.buf.line_of(at), c = at - d->ed.buf.line_start(line);
+    if (line < u.grid_line || line >= u.grid_line + u.grid_rows || c < 4) return false;
+    *row = static_cast<u32>(line - u.grid_line), *col = static_cast<u32>((c - 4) / 2);
+    return *col < u.grid_cols;
+}
+
+// The line under the grid: what the ball at the cursor is.
+void App::pins_info() {
+    PinsUi& u = *pinsui_;
+    Doc* d = find_doc(u.doc);
+    if (!d || !u.info_line || u.info_line >= d->ed.buf.line_count()) return;
+    std::string s = " ";
+    u32 r = 0, c = 0;
+    if (pins_ball_here(&r, &c)) {
+        if (const auto it = u.balls.find({r, c}); it != u.balls.end()) {
+            const PackagePin& p = u.package[it->second];
+            s = p.pin + " \xC2\xB7 " + p.function + (p.bank.empty() ? std::string() : " \xC2\xB7 bank " + p.bank);
+            for (const PinRow& row : u.rows)
+                if (row.pin == p.pin) s += " \xC2\xB7 " + row.port.name;
+        } else {
+            s = pins_row_name(r) + std::to_string(c + 1) + ": no ball";
+        }
+    }
+    Editor& ed = d->ed;
+    const u64 cur = ed.cursor(), start = ed.buf.line_start(u.info_line);
+    ed.replace(start, ed.line_end(u.info_line), s);
+    ed.mark_saved();
+    ed.move_to(std::min<u64>(cur, ed.buf.size()), false);
+    if (d->marks) d->marks->end = ed.buf.size();
+    dirty_ = true;
+}
+
+bool App::pins_doc(const Doc& d) const { return pinsui_ && pinsui_->doc && d.id == pinsui_->doc; }
+
+// The chosen port put on the ball at the cursor: its pin's line changed (or one added) in its constraint file's tab.
+void App::pins_assign_here(const std::string& pin) {
+    PinsUi& u = *pinsui_;
+    const std::string port = std::exchange(u.chosen, {});
+    const auto r = std::ranges::find_if(u.rows, [&](const PinRow& x) { return x.port.name == port; });
+    std::string file = r != u.rows.end() ? r->file : std::string();
+    if (file.empty() && !u.files.empty()) file = u.files.front();
+    if (file.empty()) return notify("No constraint file to put it in: add an .xdc (or .pcf, .lpf, .pdc, .cst, .qsf) to the project", 1);
+    Pane* const keep = pane_;
+    if (!open_path(file.c_str(), true)) return;
+    Doc* d = pane_->doc;
+    Editor& ed = d->ed;
+    const PinEdit e = pins_assign(file, ed.buf.text(0, ed.buf.size()), port, pin);
+    if (e.line && e.line <= ed.buf.line_count()) {
+        const u64 l = e.line - 1;
+        ed.replace(ed.buf.line_start(l), ed.line_end(l), e.text);
+        ed.move_to(ed.buf.line_start(l), false);
+    } else {
+        const u64 end = ed.buf.size();
+        const bool nl = end > 0 && ed.buf.text(end - 1, 1) != "\n";
+        ed.replace(end, end, (nl ? "\n" : "") + e.text + "\n");
+        ed.move_to(ed.buf.line_start(ed.buf.line_of(ed.buf.size() - 1)), false);
+    }
+    scroll_to_cursor();
+    // (the Pins tab again, with the keyboard)
+    Pane* p = nullptr;
+    size_t at = 0;
+    if (find_doc(u.doc, &p, &at)) {
+        focus_pane(p);
+        tab_show(at);
+    } else {
+        focus_pane(keep);
+    }
+    pins_read_all();
+    pins_fill(-1);
+    notify(port + " on " + pin + " in " + file.substr(file.rfind('/') + 1));
+}
+
+// Keys in the tab: Enter, a; h j k l and the arrows over the balls.
+bool App::pins_key(const SDL_KeyboardEvent& k) {
+    if (!pane_->doc || !pins_doc(*pane_->doc) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
+    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    PinsUi& u = *pinsui_;
+    const bool shift = k.mod & SDL_KMOD_SHIFT;
+    Editor& ed = pane_->doc->ed;
+    const u64 line = ed.buf.line_of(ed.cursor());
+    const bool on_row = line >= u.first_row && line < u.first_row + u.rows.size();
+    u32 br = 0, bc = 0;
+    const bool on_ball = pins_ball_here(&br, &bc);
+    auto to_ball = [&](u32 r, u32 c) {
+        ed.move_to(ed.buf.line_start(u.grid_line + r) + 4 + 2 * c + 1, false);
+        scroll_to_cursor();
+        pins_info();
+    };
+    if (shift) return false;
+    if (on_ball) {
+        int dr = 0, dc = 0;
+        if (k.key == SDLK_H || k.key == SDLK_LEFT) dc = -1;
+        if (k.key == SDLK_L || k.key == SDLK_RIGHT) dc = 1;
+        if (k.key == SDLK_K || k.key == SDLK_UP) dr = -1;
+        if (k.key == SDLK_J || k.key == SDLK_DOWN) dr = 1;
+        if ((dr || dc) && !(dr < 0 && br == 0)) {
+            const i64 r = static_cast<i64>(br) + dr, c = std::clamp<i64>(static_cast<i64>(bc) + dc, 0, u.grid_cols - 1);
+            if (r >= static_cast<i64>(u.grid_rows)) return false;
+            to_ball(static_cast<u32>(r), static_cast<u32>(c));
+            term_drop_text_ = true;
+            return true;
+        }
+        if (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) {
+            term_drop_text_ = true;
+            const auto it = u.balls.find({br, bc});
+            if (it == u.balls.end()) return true;
+            const PackagePin& p = u.package[it->second];
+            if (!u.chosen.empty()) {
+                if (!p.user()) {
+                    notify(p.pin + " is " + p.function + ", not a user I/O", 1);
+                    return true;
+                }
+                pins_assign_here(p.pin);
+                return true;
+            }
+            for (const PinRow& r : u.rows)
+                if (r.pin == p.pin && !r.file.empty()) {
+                    go_to_place(r.file, r.line, 0);
+                    return true;
+                }
+            return true;
+        }
+    }
+    if (on_row) {
+        const PinRow& r = u.rows[line - u.first_row];
+        if (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) {
+            term_drop_text_ = true;
+            if (!r.file.empty()) go_to_place(r.file, r.line, 0);
+            else notify(r.port.name + " is set nowhere", 1);
+            return true;
+        }
+        if (k.key == SDLK_A) {  // (chosen to assign: to the grid, at its ball or the first)
+            term_drop_text_ = true;
+            if (!u.grid_line) {
+                notify("No package to choose a ball in: Read the part's pins from Vivado", 1);
+                return true;
+            }
+            u.chosen = r.port.name;
+            pins_fill(-1);
+            u32 rr = 0, cc = 0;
+            if (!pins_ball(r.pin, &rr, &cc) || !u.balls.contains({rr, cc})) rr = u.balls.begin()->first.first, cc = u.balls.begin()->first.second;
+            to_ball(rr, cc);
+            return true;
+        }
+    }
+    if (k.key == SDLK_ESCAPE && !u.chosen.empty()) {
+        u.chosen.clear();
+        pins_fill(-1);
+        return false;
+    }
+    return false;
+}
+
+// "Read the part's pins from Vivado": its package's pins, from the Tcl
+// session (Vivado's, started if none is), kept in blit's cache.
+void App::pins_from_vivado() {
+    if (!pinsui_ || pinsui_->part.empty()) return notify("No part found: show the pins first (a Vivado project, a Tcl script or a task that names the part)", 1);
+    if (!tcl_vivado()) return;
+    const std::string part = pinsui_->part;
+    pinsui_->asking = true;
+    const std::string cmd = "set ::blit_p [get_parts -quiet " + tcl_quote(part) + "]; if {$::blit_p eq \"\"} {error {no such part}}; "
+                            "if {[llength [get_projects -quiet]] == 0} {create_project -in_memory -part $::blit_p}; "
+                            "set ::blit_o \"pin,bank,site,tile,pin_function\\n\"; "
+                            "foreach p [get_package_pins -of_objects $::blit_p] {append ::blit_o \"[get_property NAME $p],[get_property BANK $p],,,[get_property PIN_FUNC $p]\\n\"}; "
+                            "set ::blit_o";
+    tcl_send(cmd, [this, part](const TclEvent& e) {
+        if (!pinsui_) return;
+        pinsui_->asking = false;
+        if (!e.ok) return notify("Vivado could not say " + part + "'s pins: " + e.result, 1);
+        std::string err;
+        if (!fs_mkdirs(cache_dir() + "/parts", &err) || !fs_write(cache_dir() + "/parts/" + part + ".csv", e.result, &err)) return notify(err, 1);
+        if (find_doc(pinsui_->doc)) {
+            pins_read_all();
+            pins_fill(-1);
+        }
+        notify(part + ": " + std::to_string(pins_package_csv(e.result).size()) + " pins, from Vivado");
+    });
+}
+
+bool App::pins_busy() const { return pinsui_ && pinsui_->asking; }
+
+std::string App::pins_dump() {
+    if (!pinsui_) return "no pins";
+    const Doc* d = find_doc(pinsui_->doc);
+    if (!d) return "no tab";
+    std::string t = d->title + " | " + d->ed.buf.text(0, d->ed.buf.size());
+    for (size_t at = 0; (at = t.find('\n', at)) != std::string::npos;) t.replace(at, 1, " | ");
+    return t;
+}
+
+}  // namespace blit
