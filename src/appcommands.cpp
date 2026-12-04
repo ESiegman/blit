@@ -554,6 +554,8 @@ void App::commands_create() {
     own("Read the build's times\xE2\x80\xA6", {}, [this] { build_times_pick(); });
     own("Capture with Tracy\xE2\x80\xA6", {}, [this] { tracy_capture_ask(); });
     own("Open a crash\xE2\x80\xA6", {}, [this] { crash_pick(); });
+    own("Show vcpkg's state", {}, [this] { vcpkg_state_open(build_root()); });
+    own("Chain-load a preset's toolchain through vcpkg\xE2\x80\xA6", {}, [this] { vcpkg_chain_pick(); });
     own("Stop recording", {}, [this] { prof_stop(); });
     own("Show or hide inline performance labels", {}, [this] { prof_toggle_labels(); });
     sent("Zoom the flame graph into the chosen function", {key(SDLK_SPACE)});

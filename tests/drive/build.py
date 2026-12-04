@@ -5,6 +5,7 @@ form (and init.lua's own kinds, blit.project.add). vcpkg is a stand-in
 folder here: its catalog and a port's usage notes, nothing installed.
 """
 
+import json
 import os
 import re
 import shutil
@@ -988,3 +989,34 @@ def test_vscode_tasks_and_launch(t):
     t.check("then run", "said-on-%s vs" % here in got[-1], True)
     got = [l for l in t.once("workdir:%s;frame;buildsettle;buildrun:say;asked;buildwait;builddump:text" % P) if not l.startswith("blit:")]
     t.check("trusted: remembered, not asked again", "nothing asked" in got and "said-on-%s vs" % here in got[-1], True)
+
+
+def test_vcpkg_state_and_chain_loading(t):
+    # vcpkg's state: what vcpkg.json asks for beside what each build folder
+    # has installed, by triplet; a cross preset's toolchain chain-loaded by
+    # vcpkg's, as a preset of the user's, with the triplet the toolchain says.
+    setup(t)
+    R = t.path("vk")
+    t.write("vk/CMakeLists.txt", "project(x)\n")
+    t.write("vk/vcpkg.json", '{"name": "vk", "dependencies": ["fmt", {"name": "sdl3", "features": ["vulkan"], "platform": "!windows"}], "overrides": [{"name": "fmt", "version": "11.0.2"}]}\n')
+    t.write("vk/build/vcpkg_installed/vcpkg/status",
+            "Package: fmt\nVersion: 11.0.2\nArchitecture: x64-linux\nStatus: install ok installed\n\n"
+            "Package: vcpkg-cmake\nVersion: 2024-04-23\nArchitecture: x64-linux\nStatus: install ok installed\n")
+    t.write("vk/build/arm/vcpkg_installed/vcpkg/status",
+            "Package: fmt\nVersion: 11.0.2\nPort-Version: 1\nArchitecture: arm64-linux\nStatus: install ok installed\n\n"
+            "Package: sdl3\nVersion: 3.2.0\nArchitecture: arm64-linux\nStatus: install ok installed\n\n"
+            "Package: sdl3\nFeature: vulkan\nArchitecture: arm64-linux\nStatus: install ok installed\n")
+    run(t, R, "vcpkgstate:%s;settle;tablewait;frame" % R)
+    with open(t.path("cache/vcpkg/vk vcpkg.tsv")) as f:
+        tsv = [l.replace("\t", ",") for l in f.read().splitlines()]
+    t.check("the state: each port, wanted and installed for each triplet", " / ".join(tsv),
+            "Port,In vcpkg.json,Wanted,Features,Platform,arm64-linux,x64-linux / fmt,yes,= 11.0.2,,,11.0.2#1,11.0.2 / sdl3,yes,,vulkan,!windows,3.2.0 [vulkan],not installed / vcpkg-cmake,pulled in,,,,,2024-04-23")
+    t.write("vk/cmake/arm.cmake", "set(CMAKE_SYSTEM_NAME Linux)\nset(CMAKE_SYSTEM_PROCESSOR aarch64)\nset(CMAKE_C_COMPILER aarch64-linux-gnu-gcc)\n")
+    t.write("vk/CMakePresets.json", '{"version": 6, "configurePresets": [{"name": "arm", "binaryDir": "${sourceDir}/build/arm", "toolchainFile": "${sourceDir}/cmake/arm.cmake"}]}\n')
+    got = run(t, R, "vcpkgchain:%s:arm;frame;builddump" % R)
+    with open(t.path("vk/CMakeUserPresets.json")) as f:
+        p = json.load(f)["configurePresets"][0]
+    t.check("chain-loaded: vcpkg's toolchain, the preset's loaded by it, the triplet it says",
+            "%s %s %s %s" % (p["name"], p["inherits"], p["toolchainFile"], " ".join("%s=%s" % kv for kv in sorted(p["cacheVariables"].items()))).replace(t.dir, "~"),
+            "arm-vcpkg arm $env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake VCPKG_CHAINLOAD_TOOLCHAIN_FILE=~/vk/cmake/arm.cmake VCPKG_TARGET_TRIPLET=arm64-linux")
+    t.check("and the Build tab has it", got, "CMake: Configure (arm) Configure (arm-vcpkg)")

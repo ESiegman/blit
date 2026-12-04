@@ -189,6 +189,9 @@ std::string sh_word(std::string_view word);
 // "" if it cannot be).
 std::vector<std::string> cmake_preset_names(const std::string& root);
 std::string cmake_preset_dir(const std::string& root, std::string_view preset);
+// A configure preset's toolchain file, through what it inherits (its
+// ${sourceDir} filled in, a relative one made whole); "" if it has none.
+std::string cmake_preset_toolchain(const std::string& root, std::string_view preset);
 
 // The built-in systems' names, in the order they are looked for.
 const std::vector<std::string>& build_systems();

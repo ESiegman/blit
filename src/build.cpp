@@ -408,6 +408,37 @@ std::string cmake_preset_dir(const std::string& root, std::string_view preset) {
     return preset_dir(f.configures, preset);
 }
 
+namespace {
+// A configure preset's toolchain file (toolchainFile, or the cache's
+// CMAKE_TOOLCHAIN_FILE), through what it inherits, as written.
+std::string preset_toolchain(const PresetLists& lists, std::string_view name, int depth = 0) {
+    if (depth > 8) return {};
+    for (const json::Value& presets : lists)
+        for (json::Value p : presets) {
+            if (p["name"].str() != name) continue;
+            if (!p["toolchainFile"].str().empty()) return std::string(p["toolchainFile"].str());
+            const json::Value cache = p["cacheVariables"]["CMAKE_TOOLCHAIN_FILE"];
+            if (!cache.str().empty()) return std::string(cache.str());
+            if (!cache["value"].str().empty()) return std::string(cache["value"].str());
+            const json::Value up = p["inherits"];
+            if (up.is_string()) return preset_toolchain(lists, up.str(), depth + 1);
+            for (json::Value u : up)
+                if (std::string t = preset_toolchain(lists, u.str(), depth + 1); !t.empty()) return t;
+            return {};
+        }
+    return {};
+}
+}  // namespace
+
+std::string cmake_preset_toolchain(const std::string& root, std::string_view preset) {
+    const PresetFiles f(root);
+    std::string t = preset_toolchain(f.configures, preset);
+    for (const std::string_view macro : {"${sourceDir}"})
+        for (size_t at; (at = t.find(macro)) != std::string::npos;) t.replace(at, macro.size(), root);
+    if (!t.empty() && !t.starts_with('/') && !t.starts_with('$') && t.find("://") == std::string::npos) t = root + "/" + t;  // (relative: to the source folder)
+    return t;
+}
+
 std::vector<BuildTask> read_tasks(const std::string& root, std::string* problem) {
     std::vector<BuildTask> out;
     std::string text;

@@ -1440,6 +1440,11 @@ void App::run_script(const char* script) {
                 if (pid == std::atoll(arg.c_str())) name = text.substr(text.rfind("  ") + 2);
             if (name.empty()) std::fprintf(stderr, "profattach: no process %s\n", arg.c_str());
             else prof_attach(std::atoll(arg.c_str()), name);
+        } else if (verb == "vcpkgstate") {  // vcpkgstate:ROOT, "Show vcpkg's state" for that folder (tablewait waits for it)
+            vcpkg_state_open(arg);
+        } else if (verb == "vcpkgchain") {  // vcpkgchain:ROOT:PRESET, "Chain-load a preset's toolchain through vcpkg…" with that preset chosen
+            const size_t c = arg.rfind(':');
+            vcpkg_chain(arg.substr(0, c), c == std::string::npos ? std::string() : arg.substr(c + 1));
         } else if (verb == "buildtimes") {  // buildtimes:DIR, as "Read the build's times…" chose that folder
             build_times_open(arg);
         } else if (verb == "profstop") {

@@ -15,6 +15,7 @@
 #include "profread.hpp"
 #include "remarks.hpp"
 #include "tests.hpp"
+#include "vcpkgstate.hpp"
 #include "remote.hpp"
 #include "wake.hpp"
 
@@ -315,6 +316,105 @@ void App::crash_pick() {
         });
     });
 #endif
+}
+
+// ---------------------------------------------------------------- vcpkg
+
+namespace {
+
+// A folder's own and its build folders' vcpkg_installed (manifest mode puts
+// it in the build folder; VCPKG_INSTALLED_DIR, often the source folder).
+std::vector<std::string> vcpkg_status_files(const std::string& root) {
+    std::vector<std::string> out;
+    auto look = [&](const std::string& dir) {
+        if (const std::string s = dir + "/vcpkg_installed/vcpkg/status"; fs_kind(s) == 1) out.push_back(s);
+    };
+    look(root);
+    for (const FsEntry& e : fs_list(root)) {
+        if (!e.dir || !(e.name.starts_with("build") || e.name.starts_with("cmake-build") || e.name == "out")) continue;
+        look(root + "/" + e.name);
+        for (const FsEntry& in : fs_list(root + "/" + e.name))
+            if (in.dir && in.name != "vcpkg_installed") look(root + "/" + e.name + "/" + in.name);
+    }
+    return out;
+}
+
+// $env{NAME} and ${sourceDir} in a preset's path, as this machine has them.
+std::string preset_path(std::string p) {
+    for (size_t at; (at = p.find("$env{")) != std::string::npos;) {
+        const size_t end = p.find('}', at);
+        if (end == std::string::npos) break;
+        const char* v = std::getenv(p.substr(at + 5, end - at - 5).c_str());
+        p.replace(at, end + 1 - at, v ? v : "");
+    }
+    return p;
+}
+
+}  // namespace
+
+// "Show vcpkg's state": what vcpkg.json asks for beside what each build
+// folder has installed, for each triplet, as a table.
+void App::vcpkg_state_open(const std::string& given) {
+    if (given.empty()) return notify("No folder open", 1);
+    const std::string root = is_remote(given) ? given : full_path(given);
+    cpp_job([root](std::stop_token) -> std::function<void(App&)> {
+        std::string manifest;
+        const bool has = fs_read(root + "/vcpkg.json", &manifest);
+        std::vector<VcpkgInstalled> installed;
+        for (const std::string& f : vcpkg_status_files(root)) {
+            std::string text;
+            if (!fs_read(f, &text, 64u << 20)) continue;
+            for (VcpkgInstalled& i : vcpkg_status(text))
+                if (std::ranges::none_of(installed, [&](const VcpkgInstalled& o) { return o.port == i.port && o.triplet == i.triplet; })) installed.push_back(std::move(i));
+        }
+        if (!has && installed.empty()) return [root](App& a) { a.notify("No vcpkg here: no vcpkg.json in " + root + ", nothing installed in its build folders", 1); };
+        const std::string base = root.substr(root.find_last_of('/') + 1);
+        const std::string tsv = cache_dir() + "/vcpkg/" + base + " vcpkg.tsv";
+        std::string err;
+        if (!fs_mkdirs(parent_of(tsv), &err) || !fs_write(tsv, vcpkg_state_tsv(manifest, installed), &err)) return [err](App& a) { a.notify("Cannot write vcpkg's table: " + err, 1); };
+        return [tsv](App& a) { a.table_open(tsv); };
+    });
+}
+
+// "Chain-load a preset's toolchain through vcpkg…": the configure presets
+// with a toolchain of their own (a cross one), one chosen.
+void App::vcpkg_chain_pick() {
+    const std::string root = build_root();
+    if (root.empty()) return notify("No folder open", 1);
+    std::vector<std::string> names, items;
+    for (const std::string& n : cmake_preset_names(root)) {
+        const std::string tc = cmake_preset_toolchain(root, n);
+        if (tc.empty() || tc.ends_with("vcpkg.cmake")) continue;
+        names.push_back(n);
+        items.push_back(n + "  \xC2\xB7 " + tc.substr(tc.find_last_of('/') + 1));
+    }
+    if (names.empty()) return notify("No preset here has a toolchain of its own to chain-load (toolchainFile)", 1);
+    find_choose_item("Chain-load through vcpkg", std::move(items), [this, root, names](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < names.size()) vcpkg_chain(root, names[static_cast<size_t>(i)]);
+    });
+}
+
+// A preset of the user's (CMakeUserPresets.json) that is the one chosen
+// with vcpkg's toolchain in front: vcpkg loads the preset's own after it,
+// and builds the libraries for the triplet the toolchain says.
+void App::vcpkg_chain(const std::string& given, const std::string& preset) {
+    const std::string root = is_remote(given) ? given : full_path(given);
+    const std::string tc = preset_path(cmake_preset_toolchain(root, preset));
+    if (tc.empty()) return notify("The preset " + preset + " has no toolchain file of its own", 1);
+    std::string text, why;
+    if (!fs_read(tc, &text)) return notify("Cannot read its toolchain, " + tc, 1);
+    const std::string triplet = vcpkg_triplet_for(text, &why);
+    if (triplet.empty()) return notify("Not chain-loaded: " + why, 1);
+    const std::string file = root + "/CMakeUserPresets.json";
+    std::string user;
+    fs_read(file, &user);
+    const std::string made = vcpkg_chain_preset(user, preset, tc, triplet, &why);
+    if (made.empty()) return notify("Not chain-loaded: " + why, 1);
+    std::string err;
+    if (!fs_write(file, made, &err)) return notify("Cannot write " + file + ": " + err, 1);
+    build_changed();  // (its Configure task)
+    notify("The preset " + preset + "-vcpkg (in CMakeUserPresets.json) is " + preset + " with vcpkg's libraries for " + triplet +
+           (std::getenv("VCPKG_ROOT") ? std::string() : ": VCPKG_ROOT says where vcpkg is, and is not set here"));
 }
 
 }  // namespace blit

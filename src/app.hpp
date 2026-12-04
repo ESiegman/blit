@@ -1402,6 +1402,9 @@ private:
     void tracy_capture_ask();  // "Capture with Tracy…" (appcpp.cpp)
     void tracy_capture(int seconds);
     void crash_pick();  // "Open a crash…" (appcpp.cpp)
+    void vcpkg_state_open(const std::string& root);  // "Show vcpkg's state" (appcpp.cpp)
+    void vcpkg_chain_pick();  // "Chain-load a preset's toolchain through vcpkg…" (appcpp.cpp)
+    void vcpkg_chain(const std::string& root, const std::string& preset);
     void prof_compare_pick();
     void prof_narrow(struct ProfView& v);
     void prof_mouse_up();
