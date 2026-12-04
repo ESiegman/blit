@@ -6268,6 +6268,10 @@ ends, and its clock.
 - **Enter** on a path opens its hops under it, and closes them: each its
   delay, the path's time after it, the cell's pin or the net, and what
   the tool calls it (nextpnr's also where in the sources it was made).
+  **Right** (`l`) opens them too, and **Left** (`h`) closes them, on the
+  path or on one of its hops.
+- **F8** goes to the next path that fails (Shift+F8 the one before), and
+  opens it; with none failing it says so.
 - **Enter** on a hop, or `gd` on any line, goes to its place in the
   sources: where nextpnr says (yosys's source places), else where the HDL
   path map finds the cell or net (`n_reg[1]/Q` is the register `n`). A

@@ -260,6 +260,44 @@ bool App::timing_key(const SDL_KeyboardEvent& k) {
         term_drop_text_ = true;
         return true;
     }
+    // F8 (Shift+F8 back): the next path that fails, opened, the cursor on it.
+    if (k.key == SDLK_F8) {
+        term_drop_text_ = true;
+        const i32 n = static_cast<i32>(u.paths.size());
+        const i32 from = row.path >= 0 ? row.path : shift ? n : -1;
+        for (i32 step = 1; step <= n; ++step) {
+            const i32 p = ((from + (shift ? -step : step)) % n + n) % n;
+            const TimingPath& tp = u.paths[static_cast<size_t>(p)];
+            if (!tp.has_slack || tp.slack >= 0) continue;
+            u.open[static_cast<size_t>(p)] = true;
+            timing_fill(-1);
+            for (size_t l = 0; l < u.rows.size(); ++l)
+                if (u.rows[l].path == p && u.rows[l].hop < 0) {
+                    ed.move_to(ed.buf.line_start(l), false);
+                    scroll_to_cursor();
+                    break;
+                }
+            return true;
+        }
+        notify("No path fails timing");
+        return true;
+    }
+    // Right (l) opens a path's hops, Left (h) closes them, the cursor on the path.
+    if (!shift && row.path >= 0 && (k.key == SDLK_RIGHT || k.key == SDLK_L || k.key == SDLK_LEFT || k.key == SDLK_H)) {
+        const bool open = k.key == SDLK_RIGHT || k.key == SDLK_L;
+        const size_t p = static_cast<size_t>(row.path);
+        if (open && (row.hop >= 0 || u.open[p])) return false;  // (along the line, as anywhere)
+        term_drop_text_ = true;
+        u.open[p] = open;
+        timing_fill(-1);
+        for (size_t l = 0; l < u.rows.size(); ++l)
+            if (u.rows[l].path == row.path && u.rows[l].hop < 0) {
+                ed.move_to(ed.buf.line_start(l), false);
+                scroll_to_cursor();
+                break;
+            }
+        return true;
+    }
     if ((k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) || shift || row.path < 0) return false;
     term_drop_text_ = true;
     if (row.hop >= 0) {

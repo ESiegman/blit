@@ -661,7 +661,8 @@ def test_timing(t):
     # timing summary of the Basys 3 blink; nextpnr's --report JSON, its
     # critical path in the shape common/kernel/report.cc writes), else of
     # the last FPGA build. Enter opens a path's hops and goes to a hop's
-    # place in the sources; gd, g w (its registers to the waves).
+    # place in the sources; gd, g w (its registers to the waves); Right and
+    # Left, F8.
     import os
     import shutil
 
@@ -694,6 +695,15 @@ def test_timing(t):
     t.check("g w on a path: its registers in the waves", ">blink.n[25:0]" in got.split(" ;; sim.vcd")[-1], True)
     got = run(t, "workdir:%s;frame;command:Show the timing paths;frame;toastdump" % p, p + "/blink.v", cwd=p)
     t.check("none in front and no build yet: said", "No timing paths" in got, True)
+    # Right opens a path's hops and Left closes them; F8 goes to the next path that fails (hold's, here made to).
+    got = run(t, show + "vim:2G;key:Right;frame;timingdump;key:Left;frame;timingdump", p + "/timing.rpt", cwd=p).split(" ;; ")
+    t.check("Right on a path: its hops", "| \u25be   +7.416 ns" in got[-2] and "n_reg[1]/Q  FDRE" in got[-2], True)
+    t.check("Left: closed again", "| \u25b8   +7.416 ns" in got[-1] and "n_reg[1]/Q  FDRE" not in got[-1], True)
+    t.write("b/failing.rpt", open(p + "/timing.rpt").read().replace("Slack (MET) :             0.280ns", "Slack (VIOLATED) :        -0.280ns"))
+    got = run(t, "workdir:%s;frame;command:Show the timing paths;frame;key:F8;frame;timingdump;statusdump" % p, p + "/failing.rpt", cwd=p).split(" ;; ")
+    t.check("F8: the path that fails, opened, the cursor on it", "| Hold \u00b7 1 path | \u25be   -0.280 ns" in got[-2] and "Ln 4," in got[-1], True)
+    got = run(t, show + "key:F8;frame;toastdump", p + "/timing.rpt", cwd=p)
+    t.check("F8 with none failing: said", "No path fails timing" in got, True)
     if shutil.which("yosys"):
         got = run(t, show + "vim:2G;key:g;key:s;schematicwait;frame;schematicwait;frame;schematicwait;schematicdump", p + "/timing.rpt", cwd=p)
         t.check("g s on a path: the gate view, a cone back from the register it ends at", re.search(r"Gates: \d+ of \d+ cells, back from n\b", got) is not None, True)
