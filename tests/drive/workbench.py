@@ -280,7 +280,7 @@ def test_docsets(t):
     got = [l for l in t.once("command:Search the docsets\u2026;frame;finddump;text:Vec;frame;key:Return;settle;frame;tabsdump", c, env=env) if not l.startswith("[")]
     t.check("Search the docsets: their entries (name, type, docset)", [l for l in got if l.startswith("pick")][:1], ["pick [] 2 : >vecfunc  \u00b7 Function  \u00b7 Vectors Vec  \u00b7 Type  \u00b7 Vectors"])
     t.check("one chosen: its page in the Docs tab", got[-1:], ["Docs: The vec page"])
-    got = [l for l in t.once("frame;vim:fv;vim:K;settle;frame;tabsdump", c, env=env) if not l.startswith(("[", "blit: "))]
+    got = [l for l in t.once("frame;vim:/vecfunc;key:Return;vim:K;settle;frame;tabsdump", c, env=env) if not l.startswith(("[", "blit: "))]
     t.check("K in C: the name's entry, after DevDocs' sets (none here)", got[-1:], ["Docs: vecfunc"])
     got = [l for l in t.once("command:Search the docsets\u2026;frame", c) if l.startswith("blit: ")]
     t.check("none: said", got, ["blit: No docsets: Dash's or Zeal's are read where they keep them"])
