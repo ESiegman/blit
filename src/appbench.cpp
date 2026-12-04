@@ -941,6 +941,21 @@ void App::run_script(const char* script) {
             const double cpu = static_cast<double>(std::clock() - c0) / CLOCKS_PER_SEC, wall = static_cast<double>(now_ns() - t0) * 1e-9;
             if (cpu < wall / 4) std::fprintf(stderr, "quiet\n");
             else std::fprintf(stderr, "busy (%.0f%%)\n", 100.0 * cpu / wall);
+        } else if (verb == "snapwait") {  // the unsaved snapshots written: none due, the session writer idle (20 s at most)
+            if (!settle_until([&] { return snap_settled(); }, 20'000)) std::fprintf(stderr, "snapwait: still to be written\n");
+        } else if (verb == "lspgone") {  // lspgone:NAME, no server of that name running (20 s at most)
+            auto running = [&] {
+                const std::string d = lsp_dump();
+                const std::string servers = d.substr(0, d.find(" | "));
+                for (size_t at = 0; at <= servers.size();) {
+                    size_t end = servers.find("; ", at);
+                    if (end == std::string::npos) end = servers.size();
+                    if (const std::string one = servers.substr(at, end - at); one == arg || one.starts_with(arg + " ")) return true;
+                    at = end + 2;
+                }
+                return false;
+            };
+            if (!settle_until([&] { return !running(); }, 20'000)) std::fprintf(stderr, "lspgone: %s still running\n", arg.c_str());
         } else if (verb == "lspidle") {
             lsp_.set_idle_stop_ms(static_cast<u64>(std::atoll(arg.c_str())));
         } else if (verb == "panel") {  // let the file tree finish reading folders (10 s at most)
