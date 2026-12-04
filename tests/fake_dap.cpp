@@ -483,6 +483,8 @@ int main(int argc, char** argv) {
             respond(v, true, exception_info());
         } else if (command == "completions") {
             respond(v, true, completions(a["text"].str(), a["column"].integer()));
+        } else if ((command == "continue" || command == "pause") && std::getenv("BLIT_FAKE_DAP_HANG")) {  // (a GPU that will not stop: running on, a pause never coming)
+            respond(v, true, command == "continue" ? R"({"allThreadsContinued":true})" : "{}");
         } else if (command == "continue" || command == "next" || command == "stepIn" || command == "stepOut") {
             respond(v, true, command == "continue" ? R"({"allThreadsContinued":true})" : "{}");
             for (const auto& [path, those] : loads_later)  // (its library loaded as it goes on)

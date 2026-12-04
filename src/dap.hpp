@@ -12,6 +12,7 @@
 // another machine it is started on that thread (the connection waited for,
 // the adapter started there), and it is let go of on a thread of its own.
 #include <atomic>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <string>
@@ -57,6 +58,15 @@ public:
     bool ended() const;
     bool answered() const { return waiting_.empty(); }  // every request sent has its answer
     std::string errors() const;  // the last of what the adapter wrote as errors
+    // What went each way, the last 2,000 messages (each cut short at 400
+    // characters), oldest first: the debugger's log tab. And how many there
+    // have been (it changes when one is added).
+    const std::deque<std::string>& log() const { return log_; }
+    u64 log_count() const { return log_count_; }
+    // Each request still unanswered (but a pause or an ending) asked to be
+    // given up (DAP's cancel, for an adapter that supportsCancelRequest): how many.
+    size_t cancel_open();
+    size_t open_count() const { return open_.size(); }
     // The adapter is let go of, on a thread of its own that holds what it
     // needs (the main thread waits for none of it): given up to grace_ms first
     // to end of itself (after a disconnect, so that it can let go of the
@@ -72,6 +82,10 @@ public:
 private:
     std::shared_ptr<Link> link_;
     std::vector<std::pair<i64, Done>> waiting_;  // (main thread only)
+    std::vector<std::pair<i64, std::string>> open_;  // every request unanswered, and its command
+    std::deque<std::string> log_;
+    u64 log_count_ = 0;
+    void log_line(std::string line);
     i64 seq_ = 1;
 };
 

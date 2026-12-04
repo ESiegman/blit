@@ -202,6 +202,10 @@ public:
     void debug_jump_to_cursor();
     bool debug_disasm_front() const;
     void debug_disasm_open();
+    void debug_log_open();
+    void debug_log_fill();
+    void debug_pause_overdue();
+    void debug_toggle_hip_errors();
     void debug_disasm_ask(bool from_ip = false);
     void debug_send_instructions();
     void debug_memory_pick();
@@ -280,6 +284,7 @@ private:
     Host& host_;
     u64& gen_;
     std::shared_ptr<State> s_;
+    bool catch_hip_ = true;  // rocgdb's `catch hiperr` set in each session ("Stop when a HIP call fails")
 };
 
 }  // namespace blit

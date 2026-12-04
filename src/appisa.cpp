@@ -19,6 +19,7 @@
 #include "app.hpp"
 #include "asm.hpp"
 #include "asmtab.hpp"
+#include "buildscan.hpp"
 #include "fsio.hpp"
 #include "isa.hpp"
 #include "missing.hpp"
@@ -545,13 +546,50 @@ void App::isa_build_output(u64 term, const std::string& dir) {
 
 // A task's run has ended: what it printed looked at once its terminal can be
 // read (on the loop's next turn).
-void App::gpu_run_ended(u64 term, const std::string& dir, int status) {
-    (void)status;
+// One that failed, with a GPU's failure in what it printed: the kernel's
+// log too (gpu_kernel_log).
+void App::gpu_run_ended(u64 term, const std::string& dir, int status, bool stopped, i64 started_at) {
+    const bool failed = status != 0 && !stopped;
     {
         std::lock_guard lock(later_mu_);
-        later_.push_back([this, term, dir] { isa_build_output(term, dir); });
+        later_.push_back([this, term, dir, failed, started_at] {
+            isa_build_output(term, dir);
+            if (failed) gpu_kernel_log(term, dir, started_at);
+        });
     }
     post_wake(Wake::kRemote);
+}
+
+// A GPU program's run failed: the GPU driver's lines of the kernel's log
+// since it began (on its machine), as a problem of the run's, its telling
+// line (a fault, a reset, a timeout) its message and every line a note
+// under it. Where the log cannot be read, a warning that says why.
+void App::gpu_kernel_log(u64 term, const std::string& dir, i64 started_at) {
+    const Doc* d = find_doc(term);
+    if (!d || !d->term) return;
+    TermLines lines;
+    if (!term_lines(*d, &lines) || !gpu_failure_seen(lines.text)) return;
+    std::string host, there;
+    split_remote(dir, &host, &there);
+    host_run(host, {"sh", "-c", kernel_log_script(started_at)}, "/", [this, term, host, started_at](int, const std::string& out, const std::string&) {
+        if (!find_doc(term)) return;
+        const KernelLog k = read_kernel_log(out, started_at);
+        if (k.read && k.lines.empty()) return;
+        BuildProblem p;
+        p.path.clear();
+        p.code = "kernel log";
+        if (!k.read) {
+            p.severity = 2;
+            p.message = "The kernel's log could not be read on " + machine_name(host) + ": " + k.why;
+        } else {
+            p.severity = k.telling >= 0 ? 1 : 2;
+            const std::string& first = k.lines[static_cast<size_t>(k.telling >= 0 ? k.telling : 0)];
+            const size_t two = first.find("  ");
+            p.message = "GPU driver: " + (two == std::string::npos ? first : first.substr(two + 2));
+            for (const std::string& l : k.lines) p.notes.push_back({std::string(), 0, 0, l});
+        }
+        build_found(term, {std::move(p)});
+    });
 }
 
 // For the tests: the front file's kernel labels, "line: label" each ("none").

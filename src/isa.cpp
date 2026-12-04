@@ -1,8 +1,11 @@
 #include "isa.hpp"
 
+#include "json.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cstdio>
 #include <cstdlib>
 
 namespace blit {
@@ -326,6 +329,152 @@ std::string quoted(const std::string& s) {
 }
 
 }  // namespace
+
+std::vector<std::string> hip_flags_without_rocm(const std::string& stub) { return {"-nogpuinc", "-nogpulib", "-isystem", stub}; }
+
+std::string hip_db_without_rocm(std::string_view db, const std::string& stub) {
+    json::Doc doc;
+    if (!doc.parse(std::string(db)) || !doc.root().is_array()) return {};
+    const std::vector<std::string> flags = hip_flags_without_rocm(stub);
+    json::Writer w;
+    w.begin_array();
+    for (const json::Value c : doc.root()) {
+        w.begin_object();
+        for (const json::Value m : c) {
+            w.key(m.key());
+            if (m.key() == "arguments" && m.is_array()) {
+                w.begin_array();
+                size_t i = 0;
+                for (const json::Value a : m) {
+                    w.value(a.str());
+                    if (i++ == 0)
+                        for (const std::string& f : flags) w.value(f);
+                }
+                w.end_array();
+            } else if (m.key() == "command" && m.is_string()) {
+                // (After its first word, quoted or not.)
+                const std::string_view cmd = m.str();
+                size_t end = 0;
+                if (!cmd.empty() && (cmd[0] == '"' || cmd[0] == '\'')) {
+                    end = cmd.find(cmd[0], 1);
+                    end = end == std::string_view::npos ? cmd.size() : end + 1;
+                } else end = std::min(cmd.find(' '), cmd.size());
+                std::string out(cmd.substr(0, end));
+                for (const std::string& f : flags)
+                    out += " " + (f.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./=:+,-") == std::string::npos ? f : quoted(f));
+                out += cmd.substr(end);
+                w.value(out);
+            } else {
+                std::string raw;
+                json::dump(raw, m);
+                w.raw(raw);
+            }
+        }
+        w.end_object();
+    }
+    w.end_array();
+    return w.out + "\n";
+}
+
+bool gpu_failure_seen(std::string_view output) {
+    for (const std::string_view sign : {"Memory access fault by GPU", "HSA_STATUS_ERROR", "hipError", "HIP error", "HIP failure", "Queue error", "GPU core dump",
+                                        "HW Exception by GPU", "amdgpu", "hsa_queue", "Callback: Queue"})
+        if (output.find(sign) != std::string_view::npos) return true;
+    return false;
+}
+
+std::string kernel_log_script(i64 since) {
+    const std::string s = std::to_string(since);
+    return "echo \"--- clock $(date +%s) $(cut -d' ' -f1 /proc/uptime 2>/dev/null)\"\n"
+           "if command -v journalctl >/dev/null 2>&1; then echo '--- journal'; journalctl -k -o json --no-pager --since @" + s + " 2>&1 | tail -n 4000; fi\n"
+           "echo '--- dmesg'; dmesg 2>&1 | grep -E -i 'amdgpu|drm|kfd|dmesg|not permitted' | tail -n 400\n";
+}
+
+namespace {
+
+bool driver_line(std::string_view m) {
+    std::string low(m);
+    for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return low.find("amdgpu") != std::string::npos || low.find("drm") != std::string::npos || low.find("kfd") != std::string::npos;
+}
+
+bool telling_line(std::string_view m) {
+    std::string low(m);
+    for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (const char* w : {"fault", "reset", "timeout", "timed out", "error", "hang", "fail"})
+        if (low.find(w) != std::string::npos) return true;
+    return false;
+}
+
+std::string since_text(double secs) {
+    char b[32];
+    std::snprintf(b, sizeof b, "+%.1f s", secs < 0 ? 0.0 : secs);
+    return b;
+}
+
+}  // namespace
+
+KernelLog read_kernel_log(std::string_view out, i64 since) {
+    KernelLog k;
+    double now = 0, uptime = -1;
+    std::string section, journal_why, dmesg_why;
+    bool journal_ok = false, dmesg_ok = false;
+    std::vector<std::string> journal, dmesg;
+    each_line(out, [&](std::string_view l) {
+        if (l.starts_with("--- clock ")) {
+            const std::string rest(l.substr(10));
+            std::sscanf(rest.c_str(), "%lf %lf", &now, &uptime);
+            return;
+        }
+        if (l == "--- journal" || l == "--- dmesg") {
+            section = std::string(l.substr(4));
+            return;
+        }
+        if (section == "journal") {
+            if (l.starts_with("{")) {
+                journal_ok = true;
+                json::Doc d;
+                if (!d.parse(std::string(l))) return;
+                const json::Value msg = d.root()["MESSAGE"];
+                if (!msg.is_string() || !driver_line(msg.str())) return;
+                const double at = std::atof(std::string(d.root()["__REALTIME_TIMESTAMP"].str()).c_str()) * 1e-6;
+                journal.push_back(since_text(at - static_cast<double>(since)) + "  " + std::string(trim(msg.str())));
+            } else if (l.find("ermission") != std::string_view::npos || l.find("not seeing messages") != std::string_view::npos) {
+                journal_why = "journalctl -k is not allowed (the systemd-journal group)";
+            } else if (l.starts_with("-- No entries --")) {
+                journal_ok = true;
+            }
+        } else if (section == "dmesg") {
+            if (l.starts_with("dmesg:") || l.find("not permitted") != std::string_view::npos) {
+                dmesg_why = "dmesg is not allowed (kernel.dmesg_restrict)";
+                return;
+            }
+            dmesg_ok = true;
+            // [ 12345.678901] amdgpu 0000:03:00.0: ...
+            if (!l.starts_with("[")) return;
+            const size_t close = l.find(']');
+            if (close == std::string_view::npos) return;
+            const double t = std::atof(std::string(l.substr(1, close - 1)).c_str());
+            const double at = uptime >= 0 ? now - uptime + t : 0;
+            if (uptime >= 0 && at + 1 < static_cast<double>(since)) return;  // (from before the run; a second's slack for the clocks)
+            const std::string_view msg = trim(l.substr(close + 1));
+            if (driver_line(msg)) dmesg.push_back(since_text(at - static_cast<double>(since)) + "  " + std::string(msg));
+        }
+    });
+    // (The journal where it could be read and has the driver's lines; else dmesg's.)
+    if (journal_ok && (!journal.empty() || !dmesg_ok)) k.lines = std::move(journal), k.read = true;
+    else if (dmesg_ok) k.lines = std::move(dmesg), k.read = true;
+    else if (journal_ok) k.read = true;
+    if (!k.read) {
+        k.why = journal_why;
+        if (!dmesg_why.empty()) k.why += (k.why.empty() ? "" : ", and ") + dmesg_why;
+        if (k.why.empty()) k.why = "neither journalctl nor dmesg answered";
+    }
+    if (k.lines.size() > 60) k.lines.erase(k.lines.begin(), k.lines.end() - 60);
+    for (size_t i = 0; i < k.lines.size() && k.telling < 0; ++i)
+        if (telling_line(k.lines[i])) k.telling = static_cast<int>(i);
+    return k;
+}
 
 std::string isa_from_binary_script(const std::string& program, const std::string& arch) {
     // The code objects are in the program's .hip_fatbin (a clang offload

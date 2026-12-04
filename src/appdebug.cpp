@@ -370,6 +370,8 @@ void App::debug_run_to_cursor() { debugui_->dbg.debug_run_to_cursor(); }
 void App::debug_jump_to_cursor() { debugui_->dbg.debug_jump_to_cursor(); }
 bool App::debug_disasm_front() const { return debugui_->dbg.debug_disasm_front(); }
 void App::debug_disasm_open() { debugui_->dbg.debug_disasm_open(); }
+void App::debug_log_open() { debugui_->dbg.debug_log_open(); }
+void App::debug_toggle_hip_errors() { debugui_->dbg.debug_toggle_hip_errors(); }
 void App::debug_disasm_ask(bool from_ip) { debugui_->dbg.debug_disasm_ask(from_ip); }
 void App::debug_send_instructions() { debugui_->dbg.debug_send_instructions(); }
 void App::debug_memory_pick() { debugui_->dbg.debug_memory_pick(); }

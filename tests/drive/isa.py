@@ -10,7 +10,9 @@ made from kernels.hip) by blit_isa_test; the tab with a stand-in hipcc
 AMDGPU target is installed (none on a Mac's own clang).
 """
 
+import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -172,3 +174,106 @@ def test_a_program_with_a_real_clang(t):
     got = t.once("workdir:%s;open:%s;command:Show the assembly beside the file;isadump;isalabels" % (t.dir, t.path("kernels.hip")))
     t.check("clang's own ISA, headed with its resources", got[0:2], ["ISA: kernels.hip (gfx1100)", "_Z5saxpyifPKfPf:  ; @_Z5saxpyifPKfPf   ; VGPR 4 · SGPR 18 · LDS 0 B · scratch 0 · occ 16"])
     t.check("and its labels in the file", got[-1].split(" | ")[0].split(":")[0], "9")
+
+
+HIP_PROGRAM = """#include <hip/hip_runtime.h>
+#include <cmath>
+#include <vector>
+__global__ void add(float* a, const float* b, int n) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    __shared__ float tile[64];
+    if (i < n) tile[threadIdx.x % 64] = sqrtf(b[i]);
+    __syncthreads();
+    if (i < n) a[i] += tile[threadIdx.x % 64];
+    atomicAdd(a, 1.0f);
+    if (i == 0) printf("%d\\n", n);
+}
+int main() {
+    std::vector<float> h(16);
+    float* a;
+    if (hipMalloc(&a, h.size() * sizeof(float)) != hipSuccess) return 1;
+    hipMemcpy(a, h.data(), h.size() * sizeof(float), hipMemcpyHostToDevice);
+    add<<<dim3(1), dim3(16), 0, 0>>>(a, a, 16);
+    hipLaunchKernelGGL(add, dim3(1), dim3(16), 0, 0, a, a, 16);
+    if (hipDeviceSynchronize() != hipSuccess) return std::printf("%s\\n", hipGetErrorString(hipGetLastError())), 1;
+    hipFree(a);
+}
+"""
+
+
+def test_hip_without_rocm(t):
+    b = isa_test(t)
+    t.write("db.json", '[{"directory": "/p", "arguments": ["/opt/rocm/llvm/bin/clang++", "-x", "hip", "-c", "k.hip"], "file": "k.hip"},\n'
+            ' {"directory": "/p", "command": "\\"/my tools/c++\\" -O2 -c m.cpp", "file": "m.cpp", "output": "m.o"},\n'
+            ' {"directory": "/p", "command": "hipcc -c x.hip", "file": "x.hip"}]\n')
+    t.check(
+        "a database's commands with the runtime headers and device libraries left out, the stand-in's folder in",
+        run_tool(b, "hipdb", t.path("db.json"), "/c/hip stub"),
+        '[{"directory":"/p","arguments":["/opt/rocm/llvm/bin/clang++","-nogpuinc","-nogpulib","-isystem","/c/hip stub","-x","hip","-c","k.hip"],"file":"k.hip"},'
+        '{"directory":"/p","command":"\\"/my tools/c++\\" -nogpuinc -nogpulib -isystem \'/c/hip stub\' -O2 -c m.cpp","file":"m.cpp","output":"m.o"},'
+        '{"directory":"/p","command":"hipcc -nogpuinc -nogpulib -isystem \'/c/hip stub\' -c x.hip","file":"x.hip"}]\n',
+    )
+    t.check("not a database: nothing", run_tool(b, "hipdb", t.path("db.json") + ".none", "/s"), "")
+    # The stand-in itself, read by a real clang as clangd would: a kernel and its launches without errors.
+    clang = shutil.which("clang++")
+    if not clang:
+        t.skip("no clang++")
+    stub = os.path.join(t.here, "..", "src", "hipstub")
+    t.write("k.hip", HIP_PROGRAM)
+    for arch in ("gfx1100", "gfx90a"):
+        r = subprocess.run([clang, "-fsyntax-only", "-x", "hip", "--offload-arch=" + arch, "-nogpuinc", "-nogpulib", "-isystem", stub, t.path("k.hip")], capture_output=True, text=True)
+        t.check("HIP read with the stand-in for " + arch, r.stderr, "")
+
+
+def journal(at, msg):
+    return json.dumps({"__REALTIME_TIMESTAMP": str(int(at * 1000000)), "MESSAGE": msg, "PRIORITY": "3"})
+
+
+FAULT = "Memory access fault by GPU node-1 (Agent handle: 0x5555) on address 0x7f0000001000. Reason: Page not present or supervisor privilege."
+
+
+def test_the_kernel_log_read(t):
+    b = isa_test(t)
+    since = 1700000000
+    t.write("journal.txt", "--- clock %d 5000.0\n--- journal\n" % (since + 9) + "\n".join([
+        journal(since + 1.5, "amdgpu 0000:03:00.0: amdgpu: [gfxhub] page fault (src_id:0 ring:24 vmid:8 pasid:32769)"),
+        journal(since + 1.6, "usb 1-2: new device"),
+        journal(since + 1.6, "amdgpu 0000:03:00.0: amdgpu:  in process app pid 4242 thread app pid 4242"),
+        journal(since + 2.0, "[drm] ring gfx_0.0.0 timeout"),
+    ]) + "\n--- dmesg\n[ 4991.5] amdgpu: page fault\n")
+    t.check("journalctl -k's: the driver's lines since the run began, the fault the telling one",
+            run_tool(b, "kernlog", t.path("journal.txt"), str(since)),
+            "read: yes | telling 0\n+1.5 s  amdgpu 0000:03:00.0: amdgpu: [gfxhub] page fault (src_id:0 ring:24 vmid:8 pasid:32769)\n"
+            "+1.6 s  amdgpu 0000:03:00.0: amdgpu:  in process app pid 4242 thread app pid 4242\n+2.0 s  [drm] ring gfx_0.0.0 timeout\n")
+    # (The clock: 9 s since the run began, 5000 s since boot: the run began at 4991 s of dmesg's.)
+    t.write("dmesg.txt", "--- clock %d 5000.0\n--- journal\nNo journal files were opened due to insufficient permissions.\n--- dmesg\n"
+            "[ 4980.000000] amdgpu 0000:03:00.0: amdgpu: from before the run\n"
+            "[ 4993.250000] amdgpu 0000:03:00.0: amdgpu: GPU reset begin!\n" % (since + 9))
+    t.check("not allowed to read the journal: dmesg's, from the run's start by the clock",
+            run_tool(b, "kernlog", t.path("dmesg.txt"), str(since)), "read: yes | telling 0\n+2.2 s  amdgpu 0000:03:00.0: amdgpu: GPU reset begin!\n")
+    t.write("neither.txt", "--- clock %d 5000.0\n--- journal\nNo journal files were opened due to insufficient permissions.\n--- dmesg\ndmesg: read kernel buffer failed: Operation not permitted\n" % since)
+    t.check("neither allowed: why", run_tool(b, "kernlog", t.path("neither.txt"), str(since)),
+            "read: no | journalctl -k is not allowed (the systemd-journal group), and dmesg is not allowed (kernel.dmesg_restrict) | telling -1\n")
+    t.write("quiet.txt", "--- clock %d 5000.0\n--- journal\n-- No entries --\n--- dmesg\n" % since)
+    t.check("read, and nothing from the driver", run_tool(b, "kernlog", t.path("quiet.txt"), str(since)), "read: yes | telling -1\n")
+    t.write("fault.txt", "start\n" + FAULT + "\nAborted (core dumped)\n")
+    t.write("plain.txt", "Segmentation fault\n")
+    t.check("a GPU's failure told from another", [run_tool(b, "gpufail", t.path("fault.txt")), run_tool(b, "gpufail", t.path("plain.txt"))], ["yes\n", "no\n"])
+
+
+def test_the_kernel_log_of_a_failed_run(t):
+    # A stand-in journalctl on the PATH: the driver's fault a second after it is asked for.
+    t.write("bin/journalctl", "#!/bin/sh\nnow=$(date +%%s)\necho '{\"__REALTIME_TIMESTAMP\":\"'\"$now\"'000000\",\"MESSAGE\":\"amdgpu 0000:03:00.0: amdgpu: [gfxhub] page fault (src_id:0 ring:24 vmid:8)\"}'\n"
+            "echo '{\"__REALTIME_TIMESTAMP\":\"'\"$now\"'100000\",\"MESSAGE\":\"amdgpu 0000:03:00.0: amdgpu: Faulty UTCL2 client ID: TCP (0x8)\"}'\n", 0o755)
+    t.env["PATH"] = t.path("bin") + os.pathsep + t.env.get("PATH", os.environ["PATH"])
+    t.write("proj/Makefile", "app:\n\t@echo '%s'\n\t@exit 3\nsegv:\n\t@echo 'Segmentation fault'\n\t@exit 3\n" % FAULT)
+    t.init(INIT)
+    got = t.once("workdir:%s;frame;buildrun:make app;buildwait;problemswait:GPU driver;buildproblemsdump" % t.path("proj"))
+    t.check("the driver's telling line the problem's message, an error, each of its lines a note under it", re.sub(r"\+\d+\.\d s", "+S s", got[-1]),
+            "E :1 [kernel log] GPU driver: amdgpu 0000:03:00.0: amdgpu: [gfxhub] page fault (src_id:0 ring:24 vmid:8)"
+            " < +S s  amdgpu 0000:03:00.0: amdgpu: [gfxhub] page fault (src_id:0 ring:24 vmid:8) < +S s  amdgpu 0000:03:00.0: amdgpu: Faulty UTCL2 client ID: TCP (0x8)")
+    got = t.once("workdir:%s;frame;buildrun:make app;buildwait;problemswait:GPU driver;problemsdump" % t.path("proj"))
+    t.check("in the Problems tab: under the run, with no file to go to, its notes folded", got[-1],
+            "button: \u25b6 make app \u00b7 1 error | make app 1 \u00b7 failed (exit 2) | no file | >\u25b8E GPU driver: amdgpu 0000:03:00.0: amdgpu: [gfxhub] page fault (src_id:0 ring:24 vmid:8)")
+    got = t.once("workdir:%s;frame;buildrun:make segv;buildwait;frame;frame;problemsdump" % t.path("proj"))
+    t.check("a failure that is not a GPU's: not looked for", "GPU driver" in " ".join(got), False)

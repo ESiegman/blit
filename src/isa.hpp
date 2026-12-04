@@ -69,6 +69,32 @@ void hip_device_command(std::vector<std::string>* argv, const std::string& arch,
 // /opt/rocm's and its LLVM's): sh -c with the words after it.
 std::vector<std::string> with_rocm_path(std::vector<std::string> argv);
 
+// For clangd where ROCm is not installed: the flags that read HIP without
+// its runtime headers and device libraries, with Blit's stand-in for
+// <hip/hip_runtime.h> (in the folder `stub`) found instead.
+std::vector<std::string> hip_flags_without_rocm(const std::string& stub);
+// A compilation database (compile_commands.json's text) with those flags in
+// each command, after the compiler (a C++ file's too: clangd gives a HIP
+// file the commands of its neighbours where the database has none of its
+// own). Empty when the text is not a database.
+std::string hip_db_without_rocm(std::string_view db, const std::string& stub);
+
+// The kernel's log for a GPU program that failed: whether its output looks
+// like a GPU's failure (a memory access fault, an HSA or HIP error, a queue
+// error), the script that reads the log on its machine (journalctl -k's
+// JSON since the run began, else dmesg, with the clock to place its lines),
+// and that script's output read: the GPU driver's lines (amdgpu, its kfd,
+// drm) since then, each "+S.S s text" from the run's start.
+bool gpu_failure_seen(std::string_view output);
+std::string kernel_log_script(i64 since);
+struct KernelLog {
+    std::vector<std::string> lines;
+    bool read = false;  // the log could be read (by either)
+    std::string why;    // and if not, why
+    int telling = -1;   // the first line of a fault, a reset, a timeout or an error (-1 none)
+};
+KernelLog read_kernel_log(std::string_view out, i64 since);
+
 // `llvm-objdump -d -l` of an AMDGPU code object: as read_asm's view (each
 // function a label, then its instructions), each line's source line and
 // file (an index into *files; -1 none), and its address (0 for a label).

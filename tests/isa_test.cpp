@@ -85,6 +85,14 @@ int main(int argc, char** argv) {
                     for (const auto& [why2, c] : n.stalls) st += " " + why2 + "=" + std::to_string(c);
                     std::printf("%s:%u %s | %llu issued %llu%s\n", file.c_str(), line, insn.c_str(), static_cast<unsigned long long>(n.samples), static_cast<unsigned long long>(n.issued), st.c_str());
                 }
+    } else if (what == "hipdb") {  // (hipdb DB STUB)
+        std::fputs(hip_db_without_rocm(slurp(argv[2]), argv[3]).c_str(), stdout);
+    } else if (what == "kernlog") {  // (kernlog OUTPUT SINCE)
+        const KernelLog k = read_kernel_log(slurp(argv[2]), std::atoll(argv[3]));
+        std::printf("read: %s%s%s | telling %d\n", k.read ? "yes" : "no", k.why.empty() ? "" : " | ", k.why.c_str(), k.telling);
+        for (const std::string& l : k.lines) std::printf("%s\n", l.c_str());
+    } else if (what == "gpufail") {
+        std::printf("%s\n", gpu_failure_seen(slurp(argv[2])) ? "yes" : "no");
     } else if (what == "kinds") {
         for (int i = 2; i < argc; ++i) std::printf("%s %s\n", argv[i], insn_kind_name(insn_kind(argv[i])));
     } else {

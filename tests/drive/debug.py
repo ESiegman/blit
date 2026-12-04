@@ -688,6 +688,21 @@ def breakpoints_asked(t):
     return " ;; ".join(sub(r'.*"breakpoints":', "", l) for l in logged(t, "setBreakpoints"))
 
 
+def test_fake_a_pause_that_never_comes(t):
+    # A GPU that will not stop (rocgdb's pause never answered by a stop):
+    # after a while, said, and the debugger ended if asked; its log tab
+    # shows what went each way. (wait: the pause's own time is what is tested.)
+    F = fake_setup(t)
+    got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;key:F5;key:F6;wait:900;command:Show the debugger's log;docdump:0;key:Return;debugwait:idle;debugdump" % F,
+               env={"BLIT_FAKE_DAP_HANG": "1", "BLIT_DEBUG_PAUSE_WAIT_MS": "500"})
+    check(t, "said when the pause has not come", "said" if "has not paused after 1 s" in got else got, "said")
+    check(t, "the log tab, its cursor on the last message: the pause's answer", got.split(" ;; ")[2], "> |\u2190 pause {}")
+    check(t, "chosen: the debugger ended", got.split(" ;; ")[-1].split(";")[0], "idle")
+    # Not asked about when the pause comes.
+    got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;key:F6;wait:900;debugdump" % F, env={"BLIT_DEBUG_PAUSE_WAIT_MS": "500"})
+    check(t, "a pause that comes: nothing said", "said" if "has not paused" in got else "quiet", "quiet")
+
+
 def test_fake_stopping_and_starting(t):
     F = fake_setup(t)
     # Stopping lets go of a process attached to (it goes on), and ends one launched.

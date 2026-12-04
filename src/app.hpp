@@ -1450,7 +1450,8 @@ private:
     std::shared_ptr<struct IsaUi> isa_;
     int isa_bracket_ = 0;  // (] or [ typed in an ISA tab: s next)
     const struct Profile* prof_shown() const;  // (appprofile.cpp: the profile whose times are in the code, if any)
-    void gpu_run_ended(u64 term, const std::string& dir, int status);
+    void gpu_run_ended(u64 term, const std::string& dir, int status, bool stopped, i64 started_at);
+    void gpu_kernel_log(u64 term, const std::string& dir, i64 started_at);
     std::shared_ptr<struct AsmWork> asm_work_;
     std::vector<GridDeco> asm_decos_[kMaxViews];
     std::array<u64, 4> asm_seen_{};
@@ -1930,6 +1931,8 @@ private:
     Doc* debug_tab(u64& id, const char* title);
     void debug_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col);
     void debug_disasm_open();
+    void debug_log_open();  // "Show the debugger's log"
+    void debug_toggle_hip_errors();  // "Stop when a HIP call fails" (rocgdb)
     void debug_disasm_ask(bool from_ip = false);
     void debug_send_instructions();
     void debug_memory_pick();

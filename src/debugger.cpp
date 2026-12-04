@@ -109,6 +109,10 @@ std::string native(std::string_view want) {
         "exec xcrun lldb-dap; fi; ";
     const std::string rocm =
         "if [ -n \"$BLIT_DEBUG_PROGRAM\" ] && grep -q -a -m1 hip_fatbin \"$BLIT_DEBUG_PROGRAM\" 2>/dev/null; then "
+        // (The HIP runtime's code objects loaded at once, so that breakpoints in
+        // kernels are placed before they run; the debug agent's support on. A
+        // run configuration's env, exported before, wins.)
+        ": \"${HIP_ENABLE_DEFERRED_LOADING:=0}\" \"${HSA_ENABLE_DEBUG:=1}\"; export HIP_ENABLE_DEFERRED_LOADING HSA_ENABLE_DEBUG; "
         "for d in rocgdb ${ROCM_PATH:+\"$ROCM_PATH/bin/rocgdb\"} /opt/rocm/bin/rocgdb $(ls -d /opt/rocm-*/bin/rocgdb 2>/dev/null | sort -t- -k2 -V | tail -n 1); do if command -v $d >/dev/null 2>&1; then echo 'blit-debugger: gdb (rocgdb)' >&2; command -v stdbuf >/dev/null 2>&1 && exec stdbuf -oL $d -q -i dap; exec $d -q -i dap; fi; done; fi; ";
     // (By its path: lldb-dap asks for itself to be run in a terminal, runInTerminal, by
     // the name it was started with, made a path from the folder it was started in.)
@@ -407,6 +411,18 @@ bool reads_input(const std::string& path) {
 // and instruction breakpoints, run to the cursor). The one shown is the
 // Debug tab's (Debugger::State is one); the others wait in State::others,
 // each swapped into its place to be shown or to hear from its debugger.
+// How long a pause may take before it is asked about (rocgdb's, stopping
+// thousands of waves, takes a second or two when it works).
+constexpr u64 kPauseWaitNs = 10'000'000'000ull;
+// (The tests' shorter wait: BLIT_DEBUG_PAUSE_WAIT_MS.)
+u64 pause_wait_ns() {
+    static const u64 ns = [] {
+        const char* ms = std::getenv("BLIT_DEBUG_PAUSE_WAIT_MS");
+        return ms && *ms ? static_cast<u64>(std::atoll(ms)) * 1'000'000ull : kPauseWaitNs;
+    }();
+    return ns;
+}
+
 struct DebugSession {
     std::string name;  // what it debugs: the program, a process, a core
     // The session, and what its debugger says it can do (initialize's answer).
@@ -437,6 +453,8 @@ struct DebugSession {
     std::string remote;  // "ssh://host" when the program is on another machine
     bool gdb = false;    // the debugger is gdb (its hit counts are from 0)
     bool rocm = false;   // and ROCm's rocgdb: the GPU's waves are threads, named by `info threads`
+    u64 pause_ns = 0;    // when a pause was asked for, until it stops (0: none waited for): one that does not come is asked about
+    bool can_cancel = false;  // (initialize's supportsCancelRequest)
     std::string python;  // a .py program's: the Python debugpy runs in (as words for a shell; there, the shell that chooses it)
     bool going = false;  // the program has started (the "process" event): what gdb says before is its own
     i64 thread = 0;      // the thread whose stack is shown (and which the steps step)
@@ -694,6 +712,9 @@ struct Debugger::State : DebugSession {
     // out for the width of its split (`fault_width` columns), each row's
     // line of the report and the address Enter goes to there (0 none).
     u64 fault_doc = 0;
+    // The debugger's log tab ("Show the debugger's log"): what went to and
+    // from the adapter, as last filled (its count of messages).
+    u64 log_doc = 0, log_seen = ~0ull;
     // The Peripherals tab (SVD): the chip's description (read from the
     // board's svd when first wanted), the peripherals opened in the tab, the
     // registers' values as read since the last stop (by address), and what
@@ -2005,6 +2026,74 @@ void Debugger::debug_fault_open() {
     debug_fault_fill(true);
 }
 
+// A pause asked for that has not stopped the program after a while (rocgdb
+// stopping a GPU's waves, or stuck in the driver): what it was still asked
+// is given up where the adapter can (DAP's cancel), and whether to end the
+// debugger asked; its log says what it was doing.
+void Debugger::debug_pause_overdue() {
+    State& u = *s_;
+    if (!u.pause_ns || !u.dap || u.state != State::kRunning || now_ns() - u.pause_ns < pause_wait_ns()) return;
+    u.pause_ns = 0;
+    const size_t cancelled = u.can_cancel ? u.dap->cancel_open() : 0;
+    const std::string who = u.rocm ? "rocgdb" : u.gdb ? "gdb" : "The debugger";
+    const std::string why = who + " has not paused after " + std::to_string((pause_wait_ns() + 500'000'000) / 1'000'000'000) + " s" +
+                            (cancelled ? " (" + std::to_string(cancelled) + (cancelled == 1 ? " request" : " requests") + " it had not answered given up)" : "");
+    host_.notify(why, 1);
+    host_.choose_item(why, {"End the debugger", "Keep waiting", "Show the debugger's log"}, [this](int i) {
+        if (i == 0) debug_end();
+        else if (i == 2) debug_log_open();
+        else if (i == 1 && s_->dap && s_->state == State::kRunning) s_->pause_ns = now_ns() - pause_wait_ns() / 2;  // (asked again in a while)
+        if (i == 1)
+            SDL_AddTimer(static_cast<Uint32>(pause_wait_ns() / 2'000'000 + 50), [](void*, SDL_TimerID, Uint32) -> Uint32 {
+                post_wake(Wake::kDebug);
+                return 0;
+            }, nullptr);
+    });
+}
+
+// "Stop when a HIP call fails" (rocgdb's `catch hiperr`), on by default:
+// turned on during a session it is set at once; off, from the next one.
+void Debugger::debug_toggle_hip_errors() {
+    catch_hip_ = !catch_hip_;
+    State& u = *s_;
+    if (catch_hip_ && u.dap && u.rocm) u.dap->request("evaluate", "{\"expression\":\"catch hiperr\",\"context\":\"repl\"}");
+    host_.notify(catch_hip_ ? "A HIP call that fails stops the program (rocgdb's catch hiperr)"
+                            : std::string("A HIP call that fails no longer stops the program") + (u.dap && u.rocm ? ", from the next session" : ""));
+}
+
+// "Show the debugger's log": what went to the adapter and came back, the
+// last 2,000 messages, kept up to date while the tab is open.
+void Debugger::debug_log_open() {
+    State& u = *s_;
+    if (!u.dap) return host_.notify("Not debugging");
+    host_.tab(u.log_doc, "Debugger log", true);
+    u.log_seen = ~0ull;
+    debug_log_fill();
+}
+
+void Debugger::debug_log_fill() {
+    State& u = *s_;
+    if (!u.log_doc || !host_.editor_of(u.log_doc)) {
+        u.log_doc = 0;  // (closed)
+        return;
+    }
+    if (!u.dap) return;
+    u.log_seen = u.dap->log_count();
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    for (const std::string& l : u.dap->log()) {
+        // (What went to it plain; what came back muted, but for an event.)
+        const bool sent = l.starts_with("\xE2\x86\x92");
+        off.push_back(static_cast<u32>(text.size()));
+        style.push_back(sent ? 0 : l.starts_with("\xE2\x86\x90 event") ? 3 : 4);
+        text += l;
+        text += '\n';
+    }
+    if (text.empty()) text = "(nothing yet)", off = {0}, style = {4};
+    host_.tab_fill(u.log_doc, std::move(text), std::move(off), std::move(style), static_cast<i64>(u.dap->log().size()), 0, false);
+}
+
 // A line of the report as rows of at most `width` columns, broken between
 // words: the rows after the first in line under where its words start (a
 // register's line: after its name and value; else two in from its own
@@ -2167,6 +2256,16 @@ bool Debugger::debug_fault_line(const std::string& name) {
 // program printed.
 void Debugger::debug_send_after() {
     State& u = *s_;
+    // (rocgdb: a HIP call that fails stops the program there, if asked: the
+    // switch "Stop when a HIP call fails". Its catchpoint said nothing of,
+    // unless this rocgdb has none.)
+    if (u.rocm && catch_hip_)
+        u.dap->request("evaluate", "{\"expression\":\"catch hiperr\",\"context\":\"repl\"}", [this](const Dap::Message& r) {
+            if (r.success) return;
+            s_->print("catch hiperr: " + why_not(r.message) + "\n");
+            ++gen_;
+            host_.redraw();
+        });
     for (const std::string& a : u.after)
         u.dap->request("evaluate", "{\"expression\":" + quoted(a) + ",\"context\":\"repl\"}", [this, a](const Dap::Message& r) {
             State& v = *s_;
@@ -2216,6 +2315,7 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                                 c["supportsSteppingGranularity"].boolean()};
                        v.can.exception_options = c["supportsExceptionFilterOptions"].boolean();
                        v.can.exception_info = c["supportsExceptionInfoRequest"].boolean();
+                       v.can_cancel = c["supportsCancelRequest"].boolean();
                        v.filters.clear();
                        for (const json::Value f : c["exceptionBreakpointFilters"])
                            if (!f["filter"].str().empty())
@@ -2392,7 +2492,15 @@ void Debugger::debug_command(const std::string& what) {
     if (!u.dap) return;
     if (what == "stop") return debug_end();
     if (what == "pause") {
-        if (u.state == State::kRunning) u.dap->request("pause", "{\"threadId\":" + std::to_string(u.thread ? u.thread : 1) + "}");
+        if (u.state == State::kRunning) {
+            u.dap->request("pause", "{\"threadId\":" + std::to_string(u.thread ? u.thread : 1) + "}");
+            // (rocgdb, with a GPU's waves to stop, can take long, or never stop: asked about after a while.)
+            u.pause_ns = now_ns();
+            SDL_AddTimer(static_cast<Uint32>(pause_wait_ns() / 1'000'000 + 50), [](void*, SDL_TimerID, Uint32) -> Uint32 {
+                post_wake(Wake::kDebug);
+                return 0;
+            }, nullptr);
+        }
         return;
     }
     if (u.state != State::kStopped) return;
@@ -2618,6 +2726,8 @@ void Debugger::debug_sync() {
     State& u = *s_;
     bool stopped = false;
     debug_sync_session(&stopped);
+    debug_pause_overdue();
+    if (u.log_doc && u.dap && u.dap->log_count() != u.log_seen) debug_log_fill();
     for (size_t i = 0; i < u.others.size();) {
         std::swap(u.session(), u.others[i]);
         u.background = true;
@@ -2666,6 +2776,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             // first such question with those it had at the start, whenever it is asked.)
             u.dap->request("threads");
         } else if (m.name == "stopped") {
+            u.pause_ns = 0;
             if (u.board && debug_board_stopped(b)) continue;
             u.state = State::kStopped;
             *stopped = true;
