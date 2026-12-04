@@ -6118,6 +6118,144 @@ is asked there, by blit's agent: only the answers cross, however large
 the file is. (An agent from before this, from an older blit's build, can't
 do that: the file is fetched whole then, up to 512 MB, and asked here.)
 
+`Q` in a database's tab opens its query buffer: a `.sql` file in blit's
+cache whose first line, `-- blit: query PATH`, names the database (any
+`.sql` file whose first line says so is one). Cmd+Enter (Ctrl+Enter off
+a Mac) runs the statement the cursor is in, its answer in the database's
+tab in a split under it, the keyboard left in the buffer. Statements end
+at a `;` outside quotes and comments; on a blank line between two, the
+one before it runs, and so does the one a `;` ends when the cursor is
+after it on its line. "Query this database in a buffer" does the same from
+the command list. The database is still opened read only: a statement
+that would write is answered "only what reads".
+
+### Arrays and data files
+
+NumPy's `.npy` opens as a table: one dimension a column named `value`,
+two its rows and columns, more a slice at a time (the last two axes),
+`]` and `[` stepping through the slices (a count before them: that many),
+the bottom row naming the slice. Its numbers, booleans, complex numbers
+and fixed-length text are read; an array of Python objects (or dates, or
+named fields) is said not to be. A picture-shaped array (two dimensions,
+or three with 1 to 4 channels last) opens in the inspector instead, as a
+picture of data (see Pictures); in a table, `P` shows the array, or the
+slice, there. An `.npz` opens as a list of its arrays (name, type, shape):
+Enter reads one, Backspace goes back.
+
+Parquet, Feather and Arrow files are read through DuckDB's command line
+where `duckdb` is installed, else Python's pyarrow, polars or pandas;
+spreadsheets (`.xlsx`, `.xlsm`) through Python's openpyxl (DuckDB's
+excel extension where it is already installed; blit installs nothing), a
+workbook's sheets listed first; HDF5 through a short h5py script (libhdf5
+is not linked): its groups and datasets listed with their types, shapes
+and attributes, Enter reading a dataset's rows (a slice at a time, as an
+array's, past two dimensions), `P` its picture. Each runs where the file
+is, here or on its machine through blit's agent, and hands over the first
+1,000,000 rows (the bottom row says how many there were). The Python is
+the project's (see The project's Python), else `python3`. A module that is
+not there is said, with what to install, and not installed.
+
+## The workbench
+
+### JSON as a tree
+
+"Show as a tree", or the preview key (Cmd+Shift+V) on a `.json` file,
+opens its values as a tree in a tab, a line each: an object's or array's
+line says how many keys or items it has, and its children are made only
+when it is opened (up to 5,000 of them shown). The status bar's place
+says the path of the line, `$.modules.top.cells[3]`.
+
+| | |
+|---|---|
+| Open, close | Enter or `za` the line's object or array; `zo` / `zc`; `zR` all (to a limit), `zM` none |
+| Copy | `yp` the line's path, `yy` its value as JSON |
+| Filter | `f`: a jq expression, where jq is installed on the file's machine (the file's text given it), else blit's own paths (`.a.b[3]`, `.a[].name`, `.["a key"]`, `.[]`); `F` the whole file again |
+| Table | `t` on an array of objects: a table, their keys its columns |
+
+### The system log
+
+"Show the system log" follows this machine's log, or the machine of the
+file in front through blit's agent: `journalctl -f -o json` where there
+is journalctl, else macOS's `log stream --style ndjson`, the last 200
+entries first. Each entry is a line: its time, level, process and
+message, the last 20,000 kept. `v` steps through the least level shown,
+`f` shows only entries with some text in their process's name or message
+(`F` all again), Space pauses and goes on, and Enter opens an entry whole
+in a tab to read. The lines
+are made again only while the tab is on show.
+
+### Containers
+
+"Show the containers" opens docker's containers, compose projects and
+images on the machine of the file in front, through docker's command line
+(`$BLIT_DOCKER` names another program), never its socket. While the tab is
+open docker's events are followed and the list looked at again when one
+comes; while it is on show (and the window is), each running container's
+CPU and memory are asked every 2 seconds, and not otherwise.
+
+| | |
+|---|---|
+| Enter | a container's logs (`docker logs -f`) in a terminal tab; a compose project's; an image's history |
+| `x` | a shell in the container, in a terminal tab |
+| `o` | the container opened as a folder (`docker://NAME/`) |
+| `s`, `r` | start or stop it, restart it (a compose project too) |
+| `D` | remove the container or image, asked first |
+| `i` | `docker inspect` as a JSON tree |
+| `R` | look again |
+
+### The machine
+
+"Show the machine" opens a tab of this machine, or of a host blit is
+connected to (asked which, when there is one): its CPU in all and each
+core's, the load, memory used and cached, swap, the free space where the
+project is, the last ten minutes of CPU and memory as a strip, and the
+twelve processes using most CPU and most memory (pid, user, CPU, memory,
+command). It is looked at once a second while the tab is on show and the
+window is, and not at all otherwise. `K` on a process's line ends it
+(SIGTERM), `9K` kills it (SIGKILL), each asked first with the process
+named; on a host, through `kill` there.
+
+### Comparing files
+
+"Compare with another file…" compares the file in front with one chosen
+(from its own folder), as suits it: two notebooks as their cells (in the
+percent format, each code cell's output in a `#>` line under it, so that
+the JSON's lines and execution counts do not show), counted as changed,
+added and taken out (a cell whose output alone changed is not counted
+changed); two PDFs as their text page by page (PDFKit's on a Mac,
+poppler's `pdftotext` elsewhere), the pages counted likewise; two binary
+files as their bytes; and other files as their lines. "Compare the bytes
+with another file…" compares any two as bytes. Git's diff of a notebook,
+a PDF or a binary file (one with a NUL in its first 8,000 bytes, or an
+object, library or program by its name) is shown the same way, rather
+than as git's own.
+
+A bytes diff finds where they part and meet again (bytes put in or taken
+out do not make all that follows differ), each change's rows of both in
+hex and as text, its bytes in the accent where they differ, and what is
+the same between changes folded to a line. Two ELF files also get the
+sections whose sizes changed, the symbols whose sizes changed (most
+first, new and gone ones too) and their build ids, and each change says
+the section it is in and the function at it (`.text · in main+0x10`).
+`]c` and `[c` go to the next change and the one before.
+
+### Docsets
+
+The docsets Dash or Zeal has downloaded (Dash's `DocSets` folder on a
+Mac, Zeal's `docsets` folder) are read where they are: their entries are
+among "Search the documentation"'s, "Search the docsets…" lists them
+alone, and K looks a name up in them after DevDocs' sets. A page is read
+as the Docs tab reads HTML, its links to the docset's other pages
+followed in it. blit downloads none: Dash or Zeal does.
+
+### Other markups
+
+The preview key on reStructuredText (`.rst`) reads it through docutils'
+`rst2html` (else pandoc), on Org, Textile and MediaWiki files through
+pandoc, and on AsciiDoc through asciidoctor, each run where the file is,
+its HTML shown in the Docs tab. One that is not installed is said to be,
+and not installed.
+
 ## FPGA reports
 
 A tool's report (`.rpt`, `.twr`, `.mrp`, `.summary`, `.utilization`,
