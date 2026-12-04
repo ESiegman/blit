@@ -322,3 +322,24 @@ def test_perf_stat(t):
         tsv = " / ".join(l.replace("\t", ",") for l in f.read().splitlines())
     t.check("its counts as a table", "%s | %s" % (got[-1].split(" | cursor")[0], tsv),
             "true perf stat.tsv 3 rows 5 cols tab | Event,Count,Unit,Running %,Metric / task-clock,12.500,msec,100,0.950 CPUs utilized / cycles,<not supported>,,0, / instructions,40000,,100,1.20 insn per cycle")
+
+
+def trace(*spans):
+    """Clang's -ftime-trace of one file: (name, detail, start µs, length µs) each."""
+    events = ",".join('{"pid":1,"tid":1,"ph":"X","ts":%d,"dur":%d,"name":"%s","args":{"detail":"%s"}}' % (ts, dur, name, detail) for name, detail, ts, dur in spans)
+    return '{"traceEvents":[%s,{"pid":1,"tid":2,"ph":"X","ts":0,"dur":9000,"name":"Total Source","args":{}}],"beginningOfTime":1000000000}' % events
+
+
+def test_build_times(t):
+    # A build's times: every file Clang traced (-ftime-trace), each on a
+    # lane, its headers and instantiations as the flame graph; and ninja's
+    # steps, on lanes as they ran at once.
+    setup(t)
+    t.write("b/CMakeFiles/a.dir/a.cpp.json", trace(("Frontend", "", 0, 9000), ("Source", "/usr/include/vector", 100, 6000), ("ParseClass", "std::vector", 200, 2000), ("Backend", "", 9000, 1000)))
+    t.write("b/CMakeFiles/a.dir/b.cpp.json", trace(("Frontend", "", 500, 3000)))
+    t.write("b/compile_commands.json", "[]\n")
+    t.write("b/.ninja_log", "# ninja log v5\n0\t120\t0\tCMakeFiles/a.dir/a.cpp.o\tabc\n5\t300\t0\tCMakeFiles/a.dir/b.cpp.o\tdef\n300\t420\t0\tapp\t123\n")
+    got = [l for l in t.once("buildtimes:%s;settle;frame;profdump;profpick:profiles:2;frame;profdump" % t.path("b"), size="1600x900") if "profiles" in l]
+    t.check("ninja's steps: each, its kind, on lanes as they ran", re.sub(r"; tab: .*", "", got[0]), "2 profiles; b (ninja's steps) (build) by ninja, 2 thread, over 10%: CMakeFiles/a.dir/a.cpp.o CMakeFiles/a.dir/b.cpp.o app")
+    t.check("the files Clang traced: what each spent its time on", re.sub(r"; tab: .*", "", got[-1]),
+            "2 profiles; b (2 files compiled) (build) by time trace, 2 thread, over 10%: Frontend ParseClass: std::vector Source: /usr/include/vector")

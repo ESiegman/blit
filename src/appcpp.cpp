@@ -8,6 +8,8 @@
 
 #include "app.hpp"
 #include "fsio.hpp"
+#include "profile.hpp"
+#include "profread.hpp"
 #include "remarks.hpp"
 #include "tests.hpp"
 #include "remote.hpp"
@@ -138,6 +140,63 @@ void App::coverage_open(const std::string& given) {
             a.notify(n ? name + " (" + kind + "): " + std::to_string(static_cast<int>(100.0 * static_cast<double>(hit) / static_cast<double>(std::max<size_t>(all, 1)) + 0.5)) +
                              "% of the lines in " + std::to_string(n) + (n == 1 ? " file" : " files")
                        : name + " (" + kind + ") has no coverage of " + root);
+        };
+    });
+}
+
+// ---------------------------------------------------------------- build times
+
+// "Read the build's times…": a build folder (the project's, to begin with).
+void App::build_times_pick() {
+    find_choose(kFindFolder, "The build's times in", build_root().empty() ? std::string() : build_root() + "/", [this](const std::string& path) {
+        if (!path.empty()) build_times_open(path);
+    });
+}
+
+// Where a build's time went, as profiles in the Profile tab: every file's
+// compile that Clang traced (-ftime-trace's .json beside each object), the
+// files on lanes of their own, what each spent its time on (parsing which
+// header, instantiating what, the optimiser's passes) as the flame graph;
+// and ninja's steps (its .ninja_log), on lanes as they ran at once.
+void App::build_times_open(const std::string& given) {
+    if (is_remote(given)) return notify("A build's times are read from this machine");
+    std::string dir = full_path(given);
+    while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
+    notify("Reading the build's times\xE2\x80\xA6");
+    cpp_job([dir](std::stop_token stop) -> std::function<void(App&)> {
+        std::vector<std::shared_ptr<Profile>> made;
+        auto traces = std::make_shared<Profile>();
+        u64 files = 0;
+        double from = 1e300, to = 0;
+        for (const std::string& f : files_under(dir, {".json"}, 10, 20000)) {
+            if (stop.stop_requested()) return {};
+            std::string head, why;
+            if (!fs_read_range(f, 0, 64, 64, &head, &why, stop) || head.find("\"traceEvents\"") == std::string::npos) continue;
+            std::string text;
+            if (!fs_read(f, &text, 256u << 20)) continue;
+            std::string name = f.substr(dir.size() + 1);
+            if (name.ends_with(".json")) name.resize(name.size() - 5);
+            if (parse_time_trace(text, name, ++files, traces.get(), &why, &from, &to)) continue;
+            --files;
+        }
+        if (files) {
+            traces->seconds = to > from ? to - from : 0;
+            traces->program = dir.substr(dir.find_last_of('/') + 1) + " (" + std::to_string(files) + " files compiled)";
+            made.push_back(traces);
+        }
+        std::string log;
+        if (fs_read(dir + "/.ninja_log", &log, 64u << 20)) {
+            auto ninja = std::make_shared<Profile>();
+            std::string why;
+            if (parse_ninja_log(log, ninja.get(), &why)) {
+                ninja->program = dir.substr(dir.find_last_of('/') + 1) + " (ninja's steps)";
+                made.push_back(ninja);
+            }
+        }
+        if (made.empty())
+            return [dir](App& a) { a.notify("No build times in " + dir.substr(dir.find_last_of('/') + 1) + ": build with Clang's -ftime-trace, or with ninja"); };
+        return [made](App& a) {
+            for (const std::shared_ptr<Profile>& p : made) a.prof_take_profile(p);
         };
     });
 }

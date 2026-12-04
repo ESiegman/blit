@@ -548,6 +548,7 @@ void App::commands_create() {
     });
     own("Attach the profiler to a running program\xE2\x80\xA6", {}, [this] { prof_attach_pick(); });
     own("Count the Profile tab's program's events (perf stat)", {}, [this] { prof_stat(); });
+    own("Read the build's times\xE2\x80\xA6", {}, [this] { build_times_pick(); });
     own("Stop recording", {}, [this] { prof_stop(); });
     own("Show or hide inline performance labels", {}, [this] { prof_toggle_labels(); });
     sent("Zoom the flame graph into the chosen function", {key(SDLK_SPACE)});

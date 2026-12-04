@@ -14,12 +14,15 @@
 // - blit's own kept profiles, and perf script's text;
 // - perf's perf.data and Instruments' .trace, read by the profiler that
 //   made them (profile.hpp's read_recording).
+// - a build's times: Clang's -ftime-trace and ninja's .ninja_log;
 // - Valgrind's: massif's heap (where the most of it was allocated, as a
 //   tree; the heap over time, for the memory lane) and callgrind's call
 //   graph (its first event, Ir mostly, shared out down the calls as stacks).
 #include <stop_token>
 #include <string>
 #include <string_view>
+
+#include "common.hpp"
 
 namespace blit {
 
@@ -32,6 +35,14 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
 bool read_rocpd(SqlDb& db, std::stop_token stop, Profile* out, std::string* why);
 bool parse_speedscope(std::string text, Profile* out, std::string* why);
 bool parse_collapsed(std::string_view text, Profile* out, std::string* why);
+// A build's times: Clang's -ftime-trace of a file's compile (a Chrome trace:
+// its spans nested as stacks, each its own time; name, given, the frame
+// outside them all and the thread's name), and ninja's .ninja_log (each
+// step on a lane of the jobs that ran at once, under its kind). (from, to:
+// the trace's first and last moments, in seconds since the epoch, put with
+// those already there; none: the profile's seconds are its own.)
+bool parse_time_trace(std::string_view text, std::string_view name, u64 thread, Profile* out, std::string* why, double* from, double* to);
+bool parse_ninja_log(std::string_view text, Profile* out, std::string* why);
 bool parse_massif(std::string_view text, Profile* out, std::string* why);
 bool parse_callgrind(std::string_view text, Profile* out, std::string* why);
 // rocprofv3's PC samples (its pc_sampling_stochastic.csv or _host_trap.csv),

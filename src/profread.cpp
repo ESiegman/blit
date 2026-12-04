@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -442,6 +443,155 @@ bool parse_callgrind(std::string_view text, Profile* out, std::string* why) {
     return true;
 }
 
+bool parse_time_trace(std::string_view text, std::string_view name, u64 thread, Profile* out, std::string* why, double* from, double* to) {
+    json::Doc doc;
+    if (!doc.parse(std::string(text))) return *why = "not JSON", false;
+    const json::Value root = doc.root();
+    const json::Value events = root.is_array() ? root : root["traceEvents"];
+    if (!events.is_array()) return *why = "not a trace (no traceEvents)", false;
+    // (Clang's: times in microseconds from beginningOfTime, which is since the epoch.)
+    const double base = root["beginningOfTime"].is_number() ? root["beginningOfTime"].number() : 0;
+    struct Span {
+        double ts = 0, dur = 0;
+        std::string label;
+        i64 tid = 0;
+    };
+    std::vector<Span> spans;
+    std::map<std::pair<i64, std::string>, std::vector<double>> open;  // B events waiting for their E
+    for (const json::Value e : events) {
+        const std::string_view ph = e["ph"].str();
+        if (ph != "X" && ph != "B" && ph != "E") continue;
+        std::string label(e["name"].str());
+        if (label.starts_with("Total ")) continue;  // (Clang's sums of each kind, beside the spans)
+        const std::string_view detail = e["args"]["detail"].str();
+        const i64 tid = e["tid"].integer();
+        const double ts = e["ts"].number();
+        if (ph == "B") {
+            open[{tid, label}].push_back(ts);
+            continue;
+        }
+        double dur = e["dur"].number();
+        if (ph == "E") {
+            auto it = open.find({tid, label});
+            if (it == open.end() || it->second.empty()) continue;
+            dur = ts - it->second.back();
+            it->second.pop_back();
+            spans.push_back({ts - dur, dur, label, tid});
+            continue;
+        }
+        if (!detail.empty()) label += ": " + (detail.starts_with('/') ? std::filesystem::path(detail).lexically_normal().string() : std::string(detail));  // ("/usr/bin/../lib/...": as short as it goes)
+        spans.push_back({ts, dur, std::move(label), tid});
+    }
+    if (spans.empty()) return *why = "no spans in it", false;
+    // Each thread's spans nested by what holds what: each span a sample of
+    // its own time (its children's taken away), with those holding it above.
+    std::ranges::sort(spans, [](const Span& a, const Span& b) { return a.tid != b.tid ? a.tid < b.tid : a.ts != b.ts ? a.ts < b.ts : a.dur > b.dur; });
+    Profile& p = *out;
+    std::vector<size_t> stack;
+    std::vector<double> kids(spans.size(), 0);
+    std::vector<std::vector<size_t>> above(spans.size());
+    for (size_t i = 0; i < spans.size(); ++i) {
+        while (!stack.empty() && (spans[stack.back()].tid != spans[i].tid || spans[stack.back()].ts + spans[stack.back()].dur <= spans[i].ts)) stack.pop_back();
+        if (!stack.empty()) kids[stack.back()] += spans[i].dur;
+        above[i] = stack;
+        stack.push_back(i);
+    }
+    double first = spans[0].ts, last = 0;
+    for (const Span& sp : spans) first = std::min(first, sp.ts), last = std::max(last, sp.ts + sp.dur);
+    if (from && to) *from = std::min(*from, (base + first) * 1e-6), *to = std::max(*to, (base + last) * 1e-6);
+    else p.seconds = (last - first) * 1e-6;
+    std::vector<Profile::Frame> frames;
+    for (size_t i = 0; i < spans.size(); ++i) {
+        const double own = std::max(0.0, spans[i].dur - kids[i]);
+        if (own <= 0) continue;
+        frames.clear();
+        Profile::Frame f;
+        f.name = spans[i].label;
+        frames.push_back(f);
+        for (size_t k = above[i].size(); k-- > 0;) {
+            Profile::Frame g;
+            g.name = spans[above[i][k]].label;
+            frames.push_back(g);
+        }
+        if (!name.empty()) {
+            Profile::Frame g;
+            g.name = name;
+            frames.push_back(g);
+        }
+        p.add(frames, static_cast<u64>(std::llround(own * 1000)), thread, name, (base + spans[i].ts) * 1e-6);
+    }
+    p.unit = "ns";
+    p.kind = "build";
+    p.backend = "time trace";
+    return true;
+}
+
+bool parse_ninja_log(std::string_view text, Profile* out, std::string* why) {
+    // "# ninja log v5", then a line for each output: start and end (ms from
+    // the build's start), its mtime, the output, its command's hash, as
+    // each step ends. A build run again appends: only the last run's lines
+    // are kept (where the ends go back), and each output's last line.
+    struct Edge {
+        u64 start = 0, end = 0;
+        std::string target;
+    };
+    std::vector<Edge> edges;
+    u64 last_end = 0;
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        const std::string_view l = text.substr(at, nl - at);
+        at = nl + 1;
+        if (l.empty() || l.front() == '#') continue;
+        std::vector<std::string_view> f;
+        for (size_t s = 0;;) {
+            const size_t tab = l.find('\t', s);
+            f.push_back(l.substr(s, tab == std::string_view::npos ? std::string_view::npos : tab - s));
+            if (tab == std::string_view::npos) break;
+            s = tab + 1;
+        }
+        if (f.size() < 4) continue;
+        Edge e{std::strtoull(std::string(f[0]).c_str(), nullptr, 10), std::strtoull(std::string(f[1]).c_str(), nullptr, 10), std::string(f[3])};
+        if (e.end < last_end) edges.clear();  // (a new run: lines come as steps end, so their ends only grow within one)
+        last_end = e.end;
+        std::erase_if(edges, [&](const Edge& x) { return x.target == e.target; });
+        edges.push_back(std::move(e));
+    }
+    if (edges.empty()) return *why = "no steps in it", false;
+    // Each step on the lowest lane free when it started (as many lanes as
+    // ran at once), weighing how long it took; its kind (by the output's
+    // extension) above it.
+    std::ranges::sort(edges, [](const Edge& a, const Edge& b) { return a.start != b.start ? a.start < b.start : a.target < b.target; });
+    std::vector<u64> lane_free;
+    Profile& p = *out;
+    u64 end = 0;
+    for (const Edge& e : edges) end = std::max(end, e.end);
+    p.seconds = static_cast<double>(end - edges.front().start) / 1000;
+    std::vector<Profile::Frame> frames;
+    for (const Edge& e : edges) {
+        size_t lane = 0;
+        while (lane < lane_free.size() && lane_free[lane] > e.start) ++lane;
+        if (lane == lane_free.size()) lane_free.push_back(0);
+        lane_free[lane] = e.end;
+        const std::string_view t = e.target;
+        const size_t dot = t.find_last_of('.'), slash = t.find_last_of('/');
+        const std::string_view ext = dot == std::string_view::npos || (slash != std::string_view::npos && dot < slash) ? std::string_view{} : t.substr(dot);
+        const std::string_view kind = ext == ".o" || ext == ".obj" ? "compile" : ext == ".a" || ext == ".lib" ? "archive" : ext.empty() || ext == ".so" || ext == ".dylib" || ext == ".exe" || ext == ".dll" ? "link" : "other";
+        frames.clear();
+        Profile::Frame leaf, outer;
+        leaf.name = t;
+        outer.name = kind;
+        frames.push_back(leaf);
+        frames.push_back(outer);
+        const std::string lane_name = "job " + std::to_string(lane + 1);
+        p.add(frames, (e.end - e.start) * 1'000'000, lane + 1, lane_name, static_cast<double>(e.start) / 1000);
+    }
+    p.unit = "ns";
+    p.kind = "build";
+    p.backend = "ninja";
+    return true;
+}
+
 bool parse_speedscope(std::string text, Profile* out, std::string* why) {
     json::Doc doc;
     if (!doc.parse(std::move(text))) return *why = "not JSON", false;
@@ -735,6 +885,17 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
     }
     if (t.starts_with("# callgrind format") || ((t.starts_with("version:") || t.starts_with("creator:")) && t.find("\nevents:") != std::string_view::npos)) {
         const bool ok = parse_callgrind(t, out, why);
+        if (ok && out->program.empty()) out->program = std::string(base_of(path));
+        return ok;
+    }
+    // A build's times: ninja's log of its steps; Clang's -ftime-trace (a Chrome trace) of one file's compile.
+    if (t.starts_with("# ninja log v")) {
+        const bool ok = parse_ninja_log(t, out, why);
+        if (ok && out->program.empty()) out->program = std::string(base_of(path));
+        return ok;
+    }
+    if (t.starts_with('{') && t.substr(0, 64).find("\"traceEvents\"") != std::string_view::npos) {
+        const bool ok = parse_time_trace(t, {}, 0, out, why, nullptr, nullptr);
         if (ok && out->program.empty()) out->program = std::string(base_of(path));
         return ok;
     }

@@ -1440,6 +1440,8 @@ void App::run_script(const char* script) {
                 if (pid == std::atoll(arg.c_str())) name = text.substr(text.rfind("  ") + 2);
             if (name.empty()) std::fprintf(stderr, "profattach: no process %s\n", arg.c_str());
             else prof_attach(std::atoll(arg.c_str()), name);
+        } else if (verb == "buildtimes") {  // buildtimes:DIR, as "Read the build's times…" chose that folder
+            build_times_open(arg);
         } else if (verb == "profstop") {
             prof_stop();
         } else if (verb == "profwait") {  // the recording has finished (five minutes at most: a fresh machine's first xctrace takes its time)

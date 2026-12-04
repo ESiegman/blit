@@ -1397,6 +1397,8 @@ private:
     void prof_attach_pick();  // "Attach the profiler to a running program…"
     void prof_attach(i64 pid, const std::string& name);
     void prof_stat();  // "Count the Profile tab's program's events (perf stat)"
+    void build_times_pick();  // "Read the build's times…" (appcpp.cpp)
+    void build_times_open(const std::string& dir);
     void prof_compare_pick();
     void prof_narrow(struct ProfView& v);
     void prof_mouse_up();

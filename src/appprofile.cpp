@@ -41,6 +41,7 @@ constexpr u32 kOwnTones = 4, kLibTones = 2, kFocusTone = 7;
 // Function names as short as can still be told apart in a frame: no
 // parameters, no namespaces or classes in front.
 std::string_view short_name(std::string_view name) {
+    if (name.find('/') != std::string_view::npos || name.find(": ") != std::string_view::npos) return name;  // (a path, a build's step: whole)
     int depth = 0;
     for (size_t i = 0; i < name.size(); ++i) {
         const char c = name[i];
@@ -444,7 +445,7 @@ std::string kept_name(const Profile& p) {
 // What a profile is of, as its tab and the panel say it ("Profile" for
 // time on the CPU).
 std::string kind_title(const Profile& p) {
-    return p.kind == "memory" ? "Memory" : p.kind == "waiting" ? "Waiting" : p.kind == "allocations" ? "Allocations" : p.kind == "held" ? "Held at the end" : p.kind == "heap" ? "Heap" : p.kind == "gpu" ? "GPU time" : p.kind == "gpusamples" ? "GPU samples" : "Profile";
+    return p.kind == "memory" ? "Memory" : p.kind == "waiting" ? "Waiting" : p.kind == "allocations" ? "Allocations" : p.kind == "held" ? "Held at the end" : p.kind == "heap" ? "Heap" : p.kind == "build" ? "Build time" : p.kind == "gpu" ? "GPU time" : p.kind == "gpusamples" ? "GPU samples" : "Profile";
 }
 
 // What the Record row says the next recording is of, and the tests' word for it.
@@ -880,6 +881,7 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
         else if (p.kind == "allocations") std::snprintf(t, sizeof t, "%s  allocated %.1f MB", p.when.c_str(), static_cast<double>(p.weight) / 1048576.0);
         else if (p.kind == "held") std::snprintf(t, sizeof t, "%s  held %.1f MB", p.when.c_str(), static_cast<double>(p.weight) / 1048576.0);
         else if (p.kind == "heap") std::snprintf(t, sizeof t, "%s  heap %.1f MB", p.when.c_str(), static_cast<double>(p.weight) / 1048576.0);
+        else if (p.kind == "build") std::snprintf(t, sizeof t, "%s  build %.1f s", p.when.c_str(), static_cast<double>(p.weight) * 1e-9);
         else if (p.kind == "waiting") std::snprintf(t, sizeof t, "%s  waiting %.2f s", p.when.c_str(), static_cast<double>(p.weight) * 1e-9);
         else if (p.kind == "gpu") std::snprintf(t, sizeof t, "%s  GPU %.2f ms", p.when.c_str(), static_cast<double>(p.weight) * 1e-6);
         else if (p.kind == "gpusamples") std::snprintf(t, sizeof t, "%s  %s samples", p.when.c_str(), with_commas(p.samples).c_str());
@@ -1235,6 +1237,8 @@ void App::prof_layout(FrameDesc& fd) {
                 std::snprintf(sum, sizeof sum, "%.1f MB %s \xC2\xB7 %s sampled", static_cast<double>(p.weight) / 1048576.0, p.kind == "held" ? "held at the end" : "allocated", with_commas(p.samples).c_str());
             else if (p.kind == "heap")  // (massif's, heaptrack's: what was allocated at the heap's peak)
                 std::snprintf(sum, sizeof sum, "%.1f MB in use at the peak \xC2\xB7 from %s", static_cast<double>(p.weight) / 1048576.0, p.backend.c_str());
+            else if (p.kind == "build")  // (the time traces' spans, ninja's steps: each lane a file compiled, or a job)
+                std::snprintf(sum, sizeof sum, "%.2f s of work \xC2\xB7 over %.2f s \xC2\xB7 %u lane%s", static_cast<double>(p.weight) * 1e-9, p.seconds, p.threads, p.threads == 1 ? "" : "s");
             else if (p.unit == "instructions")  // (callgrind's)
                 std::snprintf(sum, sizeof sum, "%s instructions", with_commas(p.weight).c_str());
             else if (p.kind == "gpu")  // (a rocpd trace: each kernel dispatch and memory copy a sample, weighing its time)
