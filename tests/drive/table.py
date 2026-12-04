@@ -276,17 +276,56 @@ def test_benchmarks(t):
     t.check("the comparison: faster beyond the noise, the same within it, each side's own", got.split(" ;; ")[0],
             "compare-1.csv 4 rows 7 cols ',' | cursor 1,1 | cols benchmarkT base. new. unitT change %. verdictT byT | rows 1:BM_fast,100.4,80.4,ns,-19.9,faster,U p=0.012 2:BM_same,50,50,ns,+0.0,same,U p=1.000 3:BM_gone,10,,ns,,,only in the base 4:BM_new,,5,ns,,,only in the new")
     t.check("its tab: the two, how many changed", got.split(" ;; ")[-1], "new.json | Bench: base.json \u2192 new.json (1 faster, 0 slower)")
+    got = run(t, "workdir:%s;command:Compare benchmark results\u2026;frame;key:Down;key:Return;frame;text:%s/base.json;key:Return;frame;key:Up;key:Up;key:Up;key:Return;frame;text:%s/new.json;key:Return;tablewait;frame;tabledump:inks" % (p, p, p), p + "/new.json")
+    t.check("the change and the verdict in the theme's colours: faster as added lines, the same muted, none where a side is missing", got.split(" ;; ")[0], "inks 1,5:added 1,6:added 2,5:muted 2,6:muted")
     hf = {"results": [{"command": "sleep 0.1", "mean": 0.1, "stddev": 0.001, "times": [0.1, 0.101, 0.099]}]}
     t.write("p/h1.json", j.dumps(hf))
     hf["results"][0].update(mean=0.2, times=[0.2, 0.201, 0.199])
     t.write("p/h2.json", j.dumps(hf))
-    got = run(t, "workdir:%s;command:Compare benchmark results\u2026;frame;key:Up;key:Return;frame;text:%s/h1.json;key:Return;frame;key:Up;key:Return;frame;text:%s/h2.json;key:Return;tablewait;frame;tabledump" % (p, p, p), p + "/new.json")
-    t.check("hyperfine's (seconds; three runs, too few for the U test: a band from their spread)", got.split(" | rows ")[-1], "1:sleep 0.1,0.1,0.2,s,+100.0,slower,band 1.6%")
+    got = run(t, "workdir:%s;command:Compare benchmark results\u2026;frame;key:Up;key:Return;frame;text:%s/h1.json;key:Return;frame;key:Up;key:Return;frame;text:%s/h2.json;key:Return;tablewait;frame;tabledump;tabledump:inks" % (p, p, p), p + "/new.json")
+    t.check("hyperfine's (seconds; three runs, too few for the U test: a band from their spread)", got.split(" ;; ")[0].split(" | rows ")[-1], "1:sleep 0.1,0.1,0.2,s,+100.0,slower,band 1.6%")
+    t.check("slower in the errors' colour", got.split(" ;; ")[-1], "inks 1,5:error 1,6:error")
     t.write("p/r.jsonl", "\n".join(j.dumps(x) for x in [
         {"side": "before", "case": "scroll", "frame_cpu_us": {"mean": 70.0, "p50": 53}},
         {"side": "after", "case": "scroll", "frame_cpu_us": {"mean": 50.0, "p50": 40}}]) + "\n")
     got = run(t, "workdir:%s;command:Compare benchmark results\u2026;frame;key:Up;key:Return;frame;text:%s/r.jsonl;key:Return;tablewait;frame;tabledump" % (p, p), p + "/new.json")
     t.check("blit's bench tool's file: its sides, before against after (no spread: a 2% band)", got.split(" | rows ")[-1], "1:scroll: frame_cpu,70,50,us,-28.6,faster,band 2.0%")
+
+
+def test_a_bench_tasks_results_kept(t):
+    # A task's run that writes benchmark results keeps them by itself
+    # (.blit/bench/, with the power state): the file its command names
+    # (--benchmark_out), else its output when that is a run's JSON; a task
+    # whose output is other JSON keeps nothing.
+    t.init(INIT)
+    t.env["SHELL"] = "/bin/sh"
+    t.write("p/new.json", gbench({"BM_fast": [80, 81, 79, 80, 82]}))
+    t.write("p/bench.sh", 'for a; do case $a in --benchmark_out=*) echo "Running"; cp new.json "${a#--benchmark_out=}";; esac; done\n')
+    t.write("p/.blit/tasks.json", """{ "tasks": [
+  { "label": "Bench to a file", "command": "sh bench.sh --benchmark_out=out.json" },
+  { "label": "Bench as output", "command": "echo 'CPU scaling is enabled'; cat new.json" },
+  { "label": "Other JSON", "command": "echo '{\\"results\\": 1}'" } ] }
+""")
+    p = t.path("p")
+
+    def kept():
+        d = t.path("p/.blit/bench")
+        return sorted(re.sub(r"^[0-9-]{17}", "WHEN", k) for k in os.listdir(d)) if os.path.isdir(d) else []
+
+    def meta():
+        d = t.path("p/.blit/bench")
+        m = [k for k in sorted(os.listdir(d)) if k.endswith(".meta")] if os.path.isdir(d) else []
+        return open(os.path.join(d, m[-1])).read() if m else ""
+
+    got = t.once("workdir:%s;frame;buildsettle;buildrun:Other JSON;buildwait;frame;buildtextwait:results;frame" % p, size="1000x700")
+    t.check("other JSON in a task's output: nothing kept", kept(), [])
+    got = t.once("workdir:%s;frame;buildsettle;buildrun:Bench to a file;buildwait;messagewait:Kept as" % p, size="1000x700")
+    t.check("the file its command names kept, with the power state", (kept(), meta().split("\n")[0].replace(t.dir, "@"), "power " in meta()), (["WHEN.json", "WHEN.meta"], "from @/p/out.json", True))
+    t.check("said", any("Kept as" in l and "google benchmark, 1 benchmarks" in l for l in got), True)
+    import shutil
+    shutil.rmtree(t.path("p/.blit/bench"))
+    t.once("workdir:%s;frame;buildsettle;buildrun:Bench as output;buildwait;messagewait:Kept as" % p, size="1000x700")
+    t.check("its output kept when that is a run's JSON", (kept(), meta().split("\n")[0]), (["WHEN.json", "WHEN.meta"], "from the output of Bench as output"))
 
 
 def test_read_there(t):

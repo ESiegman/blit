@@ -223,6 +223,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     const bool visual = vim_selection(&vlo, &vhi);
     mix_at(visual ? vlo * 31 + vhi : 0);
     auto at_text = [&] {
+        if (d.jtree) return json_at(d);  // (a JSON tree's line: its path)
         std::string at = "Ln " + count_text(pane_->cur_line + 1) + ", Col " + count_text(static_cast<u64>(pane_->cur_col) + 1);
         u64 lo = visual ? vlo : std::min(ed.anchor(), ed.cursor()), hi = visual ? vhi : std::max(ed.anchor(), ed.cursor());
         if (ed.multi()) {  // (more carets than one: how many, for what one has selected says little)
