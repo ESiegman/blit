@@ -337,6 +337,7 @@ struct TableView {
     bool message_bad = false;
     std::string clip, opened;
     u64 rows_gen = 0;  // (counts up as the rows shown change)
+    std::unordered_map<u64, u32> inks;  // cells' own inks, by (source row << 20 | column): cell_inks()
 
     // A rocprof-compute analysis database: shown as the Compute tab
     // (compute.hpp) in place of its list of tables (Backspace: that list).
@@ -1661,7 +1662,10 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                     const bool number = v.cols[c].type != ColType::kText && !null;
                     const std::string shown = fit(trimmed(s), wd);
                     const u32 sw = width_of(shown);
-                    put(gr, number && sw < wd ? cx + wd - sw : cx, shown, null ? kInkMuted : number ? kInkNumber : 0);
+                    u32 ink = null ? kInkMuted : number ? kInkNumber : 0;
+                    if (!v.inks.empty())
+                        if (const auto it = v.inks.find(sr << 20 | c); it != v.inks.end()) ink = it->second;
+                    put(gr, number && sw < wd ? cx + wd - sw : cx, shown, ink);
                     const bool lit = v.visual ? (r >= r0 && r <= r1 && c >= c0 && c <= c1) : (r == v.row && c == v.col);
                     if (lit)
                         for (u32 x = cx; x < cx + wd && x < cols; ++x) box.cells[static_cast<size_t>(gr) * cols + x] |= kCellSelected;
@@ -1750,6 +1754,14 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         m.plot_pictures(v, lk, fd);
         if (v.compute && v.compute_on) m.roof_pictures(v, lk, fd), m.desc_popup(v, lk, fd);
     }
+}
+
+void TableTabs::cell_inks(TableView& v, std::span<const CellInk> inks) {
+    v.inks.clear();
+    for (const CellInk& c : inks)
+        if (c.col < (1u << 20)) v.inks[c.row << 20 | c.col] = c.ink;
+    ++v.gen;
+    impl_->host.redraw();
 }
 
 bool TableTabs::hit(const TableView& v, int px, int py) { return px >= v.x && px < v.x + v.w && py >= v.y && py < v.y + v.h; }
@@ -1873,9 +1885,15 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
         return done();
     }
     v.message.clear();
-    // The second key of g's: gg, g/, gy.
+    // The second key of g's: gg, g/, gy, gd.
     if (v.g) {
         v.g = false;
+        if (k.key == SDLK_D && !shift) {
+            const std::string c = n ? m.cell(v, v.row, v.col) : std::string();
+            if (c.empty() || !m.host.source_of(v.doc, c)) return m.say(v, "Nothing to go to from this cell", true), done();
+            v.opened = "source of " + c;
+            return done();
+        }
         if (k.key == SDLK_G && !shift) {
             v.row = counted ? std::min(n ? n - 1 : 0, cnt - 1) : 0;
             return done();
@@ -2193,6 +2211,17 @@ std::string TableTabs::dump_more(const TableView* v, std::string_view what) cons
     if (v->compute && v->compute_on && (what == "desc" || what == "blocks" || what == "block" || what == "kernels" || what == "chart" || what == "chart items")) return compute_dump(*v->compute, what);
     if (what == "clip") return "copied: " + one_line(v->clip);
     if (what == "opened") return "opened: " + (v->opened.empty() ? std::string("nothing") : v->opened);
+    if (what == "inks") {  // each cell with an ink of its own: row,column (the source's, from 1) and the ink's role
+        std::vector<std::pair<u64, u32>> keys;
+        for (const auto& [k, ink] : v->inks) keys.emplace_back(k, ink);
+        std::ranges::sort(keys);
+        std::string out = "inks";
+        for (const auto& [k, ink] : keys) {
+            const char* role = ink == kInkAdded ? "added" : ink == kInkDiagnostic ? "error" : ink == kInkMuted ? "muted" : ink == kInkAccent ? "accent" : "other";
+            out += " " + std::to_string((k >> 20) + 1) + "," + std::to_string((k & ((1u << 20) - 1)) + 1) + ":" + role;
+        }
+        return out;
+    }
     if (what == "db") return !v->db ? std::string("no database") : v->db->remote() ? std::string("database: asked there") : std::string("database: here");
     if (what == "plot") {
         if (!v->plot) return "no plot";

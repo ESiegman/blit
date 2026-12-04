@@ -4,8 +4,8 @@
 // tab, gO lists its sections; Enter on a table's line opens that table in
 // the table view (to sort and filter), Enter elsewhere goes to what the
 // word under the cursor names in the design's sources (the HDL path map: a
-// cell, a net, a register); "Show the report's tables" (and Cmd+Shift+V)
-// lists them all.
+// cell, a net, a register), as gd does on a cell of such a table; "Show the
+// report's tables" (and Cmd+Shift+V) lists them all.
 #include <SDL3/SDL.h>
 
 #include <cctype>
@@ -24,6 +24,12 @@ std::string csv_field(const std::string& s) {
     std::string o = "\"";
     for (const char c : s) o += c == '"' ? std::string("\"\"") : std::string(1, c);
     return o + "\"";
+}
+
+// A cell's or a net's name as the report writes it, as the design names it: a cell's pin off (.../C, .../Q).
+std::string design_name(std::string word) {
+    if (const size_t pin = word.rfind('/'); pin != std::string::npos && pin + 1 < word.size() && word.size() - pin <= 3) word.resize(pin);
+    return word;
 }
 
 }  // namespace
@@ -114,10 +120,20 @@ bool App::report_key(const SDL_KeyboardEvent& k) {
     while (a > 0 && part(text[a - 1])) --a;
     while (b < text.size() && part(text[b])) ++b;
     if (b == a) return false;
-    std::string word = text.substr(a, b - a);
-    if (const size_t pin = word.rfind('/'); pin != std::string::npos && pin + 1 < word.size() && word.size() - pin <= 3) word.resize(pin);  // (a cell's pin: .../C, .../Q)
-    hdl_go_path(word);
+    hdl_go_path(design_name(text.substr(a, b - a)));
     term_drop_text_ = true;
+    return true;
+}
+
+// gd on a cell of a report's table (one report_table wrote): what it names in the design's sources.
+bool App::report_cell_source(u64 doc, const std::string& cell) {
+    const Doc* d = find_doc(doc);
+    if (!d || !d->ed.path.starts_with(cache_dir() + "/reports/table-")) return false;
+    const size_t a = cell.find_first_not_of(" \t"), b = cell.find_last_not_of(" \t");
+    if (a == std::string::npos) return false;
+    std::string word = cell.substr(a, b - a + 1);
+    if (word.find_first_of(" \t") != std::string::npos) return false;  // (words, not a name)
+    hdl_go_path(design_name(std::move(word)));
     return true;
 }
 
