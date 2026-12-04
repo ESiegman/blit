@@ -371,7 +371,7 @@ std::string kept_name(const Profile& p) {
 // What a profile is of, as its tab and the panel say it ("Profile" for
 // time on the CPU).
 std::string kind_title(const Profile& p) {
-    return p.kind == "memory" ? "Memory" : p.kind == "waiting" ? "Waiting" : p.kind == "allocations" ? "Allocations" : p.kind == "held" ? "Held at the end" : p.kind == "gpu" ? "GPU time" : p.kind == "gpusamples" ? "GPU samples" : "Profile";
+    return p.kind == "memory" ? "Memory" : p.kind == "waiting" ? "Waiting" : p.kind == "allocations" ? "Allocations" : p.kind == "held" ? "Held at the end" : p.kind == "gpu" ? "GPU time" : p.kind == "gpusamples" ? "GPU samples" : p.kind == "trace" ? "Trace range" : p.kind == "gpucycles" ? "GPU cycles" : "Profile";
 }
 
 // What the Record row says the next recording is of, and the tests' word for it.
@@ -1161,6 +1161,8 @@ void App::prof_layout(FrameDesc& fd) {
                 std::snprintf(sum, sizeof sum, "%.1f MB %s \xC2\xB7 %s sampled", static_cast<double>(p.weight) / 1048576.0, p.kind == "held" ? "held at the end" : "allocated", with_commas(p.samples).c_str());
             else if (p.kind == "gpu")  // (a rocpd trace: each kernel dispatch and memory copy a sample, weighing its time)
                 std::snprintf(sum, sizeof sum, "%s dispatch%s and copies \xC2\xB7 %.2f ms on the GPU \xC2\xB7 %u lane%s", with_commas(p.samples).c_str(), p.samples == 1 ? "" : "es", static_cast<double>(p.weight) * 1e-6, p.threads, p.threads == 1 ? "" : "s");
+            else if (p.kind == "trace")  // (a range of a trace: each span's own time in it)
+                std::snprintf(sum, sizeof sum, "%s spans \xC2\xB7 %.2f ms of them in %.2f ms \xC2\xB7 %u track%s", with_commas(p.samples).c_str(), static_cast<double>(p.weight) * 1e-6, p.seconds * 1e3, p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "gpucycles")  // (a thread trace's stats: each instruction's cycles)
                 std::snprintf(sum, sizeof sum, "%s cycles over %s instructions \xC2\xB7 thread trace", with_commas(p.weight).c_str(), with_commas(p.samples).c_str());
             else if (p.kind == "gpusamples")  // (rocprofv3's PC samples: each where a kernel was)

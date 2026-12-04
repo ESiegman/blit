@@ -270,7 +270,20 @@ bool TraceView::follow() {
     return true;
 }
 
+bool TraceView::range(double* a, double* b) const {
+    if (range0 < 0) return false;
+    *a = std::min(range0, cursor), *b = std::max(range0, cursor);
+    return true;
+}
+
 bool TraceView::zoom_to_span() {
+    if (double a = 0, b = 0; range(&a, &b)) {
+        const double w = std::max(50.0, b - a);
+        t0 = a - w * 0.05, t1 = b + w * 0.05;
+        clamp_window();
+        range0 = -1;
+        return true;
+    }
     const i64 f = focus();
     if (f < 0) return false;
     const TraceSpan& s = ix->spans()[static_cast<size_t>(f)];
@@ -409,6 +422,7 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
     if (about.markers) counts += " " + std::string(kDot) + " " + count_of(about.markers, "marker", "markers");
     g.put(0, c + 2, counts, 1);
     std::string win = trace_time(std::max(0.0, t0)) + " \xE2\x80\x93 " + trace_time(std::min(len, t1)) + " (" + trace_time(t1 - t0) + " shown)";
+    if (double a = 0, b = 0; range(&a, &b)) win += "   range " + trace_time(a) + " \xE2\x80\x93 " + trace_time(b) + " (" + trace_time(b - a) + ") \xC2\xB7 Enter: a profile of it, z: zoom to it";
     if (!find.empty()) win += "   /" + find + ": " + (hits.empty() ? std::string("none") : count_of(hits.size(), "span", "spans"));
     g.put(1, 1, win, 1);
 
@@ -447,7 +461,9 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
             if (k < 0 || k >= static_cast<i64>(lanes)) continue;
             g.put(ruler, lane_col + static_cast<u32>(k), "\xE2\x96\x8F" + trace_time(t), 1, lanes - static_cast<u32>(k));
         }
-        // (lit, not written over the times)
+        // (lit, not written over the times: the range, the mark, the cursor)
+        if (double a = 0, b = 0; range(&a, &b))
+            for (i64 k = std::max<i64>(0, col_of(a)); k <= col_of(b) && k < static_cast<i64>(lanes); ++k) g.at(ruler, lane_col + static_cast<u32>(k)).tone = 8;
         if (const i64 k = col_of(mark); mark >= 0 && k >= 0 && k < static_cast<i64>(lanes)) g.at(ruler, lane_col + static_cast<u32>(k)).tone = 8;
         if (const i64 k = col_of(cursor); k >= 0 && k < static_cast<i64>(lanes)) g.at(ruler, lane_col + static_cast<u32>(k)).tone = 7;
     }

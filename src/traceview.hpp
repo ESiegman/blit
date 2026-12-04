@@ -53,6 +53,7 @@ struct TraceView {
     std::string find;
     std::vector<u32> hits;  // the spans found, by start
     double mark = -1;       // the ruler's mark (m), -1 none
+    double range0 = -1;     // a range's other end (v; the cursor the end that moves), -1 none
     bool details = false;   // K: the span's fields under the tracks
     std::vector<TraceLine> lines;
     // As last drawn: the tracks' area, in cells.
@@ -68,7 +69,8 @@ struct TraceView {
     bool step_span(bool forward);       // w, b
     bool step_same(bool forward);       // n, N: the next found, or of the same name as the span at the cursor
     bool follow();                      // f: the span its correlation id joins it to
-    bool zoom_to_span();                // z
+    bool zoom_to_span();                // z (with a range: to the range)
+    bool range(double* a, double* b) const;  // the range chosen, from its start to its end
     void fold();                        // Space
     void hide();                        // x
     void show_all();                    // X

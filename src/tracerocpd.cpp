@@ -41,7 +41,8 @@ u64 whole(const std::string& s) { return s.empty() ? 0 : std::strtoull(s.c_str()
 
 std::string bytes_text(u64 n) {
     char b[32];
-    if (n >= (1ull << 30)) std::snprintf(b, sizeof b, "%.1f GB", static_cast<double>(n) / (1ull << 30));
+    if (n && n % (1ull << 20) == 0) std::snprintf(b, sizeof b, "%llu MB", static_cast<unsigned long long>(n >> 20));  // (whole: no ".0", which a name would be cut at)
+    else if (n >= (1ull << 30)) std::snprintf(b, sizeof b, "%.1f GB", static_cast<double>(n) / (1ull << 30));
     else if (n >= (1ull << 20)) std::snprintf(b, sizeof b, "%.1f MB", static_cast<double>(n) / (1ull << 20));
     else if (n >= 1024) std::snprintf(b, sizeof b, "%.1f KB", static_cast<double>(n) / 1024.0);
     else std::snprintf(b, sizeof b, "%llu B", static_cast<unsigned long long>(n));

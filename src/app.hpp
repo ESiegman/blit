@@ -1470,6 +1470,7 @@ private:
     bool trace_loading() const;
     void trace_layout(FrameDesc& fd);
     void trace_go_source(struct TraceTab& t);
+    void trace_range_profile(struct TraceTab& t);
     bool trace_key(const SDL_KeyboardEvent& k);
     bool trace_hit(int px, int py, Pane** pane, u32* row, u32* col);
     bool trace_mouse_down(const SDL_MouseButtonEvent& b);

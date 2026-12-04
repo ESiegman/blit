@@ -17,6 +17,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "profile.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "traceview.hpp"
@@ -181,6 +182,61 @@ void App::trace_go_source(TraceTab& t) {
     notify("No source recorded for " + trace_short_name(ix.name_of(ix.spans()[static_cast<size_t>(f)].name)) + " (rocprofv3 keeps an API call's place only with its call stacks)");
 }
 
+// A range of the trace as a profile (Enter on a range): each span's own
+// time in it (less what the spans under it took), under the spans that hold
+// it, under its track: the Profile tab's flame graph, its heaviest first.
+void App::trace_range_profile(TraceTab& t) {
+    const TraceView& v = t.v;
+    double a = 0, b = 0;
+    if (!v.range(&a, &b) || !profui_) return;
+    const TraceIndex& ix = *v.ix;
+    const auto& spans = ix.spans();
+    const u64 lo = a <= 0 ? 0 : static_cast<u64>(a), hi = b <= 0 ? 0 : static_cast<u64>(b);
+    auto overlap = [&](const TraceSpan& s) { return std::min(s.t1, hi) > std::max(s.t0, lo) ? std::min(s.t1, hi) - std::max(s.t0, lo) : 0; };
+    auto p = std::make_shared<Profile>();
+    p->program = v.about.program.empty() ? leaf(v.path) : v.about.program;
+    p->host = v.about.host;
+    p->backend = v.about.kind + " \xC2\xB7 " + trace_time(a) + " \xE2\x80\x93 " + trace_time(b) + " of the trace";
+    p->kind = "trace";
+    p->unit = "ns";
+    p->seconds = (b - a) * 1e-9;
+    std::vector<std::string> names;  // (the frames' names, kept while they are added)
+    std::vector<Profile::Frame> frames;
+    for (u32 tr = 0; tr < ix.tracks().size(); ++tr) {
+        const TraceTrack& track = ix.tracks()[tr];
+        if (track.kind == TraceKind::kGroup || track.kind == TraceKind::kCounter) continue;
+        for (u32 r = 0; r < track.rows; ++r)
+            for (const u32 si : ix.row(tr, r)) {
+                const TraceSpan& s = spans[si];
+                if (s.t1 <= lo) continue;
+                if (s.t0 >= hi) break;
+                u64 own = overlap(s);
+                // (less what the spans on the row under it, inside it, took)
+                const auto& under = ix.row(tr, r + 1);
+                for (auto it = std::ranges::partition_point(under, [&](u32 x) { return spans[x].t0 < s.t0; }); it != under.end() && spans[*it].t0 < s.t1; ++it) {
+                    const u64 o = overlap(spans[*it]);
+                    own = own > o ? own - o : 0;
+                }
+                if (!own) continue;
+                // Its stack: it, the spans that hold it (on the rows over it), its track.
+                names.clear();
+                names.push_back(trace_short_name(ix.name_of(s.name)));
+                for (u32 up = r; up-- > 0;) {
+                    const i64 h = ix.prev_span(tr, up, s.t0 + 1);
+                    if (h >= 0 && spans[static_cast<size_t>(h)].t1 >= s.t1) names.push_back(trace_short_name(ix.name_of(spans[static_cast<size_t>(h)].name)));
+                }
+                names.push_back(track.name);
+                frames.clear();
+                for (const std::string& n : names) frames.push_back({n, {}, {}, 0});
+                p->add(frames, own, tr + 1, track.name, static_cast<double>(s.t0) * 1e-9);
+            }
+    }
+    if (!p->samples) return notify("Nothing ran in that range");
+    t.v.range0 = -1;
+    ++t.gen;
+    prof_take_profile(std::move(p));
+}
+
 bool App::trace_key(const SDL_KeyboardEvent& k) {
     if (!pane_->doc || !pane_->doc->trace || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
     TraceTab& t = *pane_->doc->trace;
@@ -221,13 +277,17 @@ bool App::trace_key(const SDL_KeyboardEvent& k) {
             else v.hide();
             break;
         case SDLK_M: v.mark = v.cursor; break;
+        case SDLK_V: v.range0 = v.range0 >= 0 ? -1 : v.cursor; break;
         case SDLK_G: t.g_pending = !shift; return true;
         case SDLK_D:
             if (!g) return true;
             trace_go_source(t);
             break;
         case SDLK_RETURN:
-        case SDLK_KP_ENTER: trace_go_source(t); break;
+        case SDLK_KP_ENTER:
+            if (v.range0 >= 0) trace_range_profile(t);
+            else trace_go_source(t);
+            break;
         case SDLK_SLASH: {
             const u64 id = pane_->doc->id;
             find_choose(kFindInput, "Find spans by name", v.find, [this, id](const std::string& s) {
@@ -241,7 +301,8 @@ bool App::trace_key(const SDL_KeyboardEvent& k) {
             return true;
         }
         case SDLK_ESCAPE:
-            if (!v.find.empty()) v.set_find("");
+            if (v.range0 >= 0) v.range0 = -1;
+            else if (!v.find.empty()) v.set_find("");
             else if (v.mark >= 0) v.mark = -1;
             else if (v.details) v.details = false;
             else return false;

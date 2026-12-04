@@ -97,7 +97,18 @@ def test_moving_about(t):
     got = opened(t, t.path("proj/run_results.db"), "key:w;key:f;key:Return;frame;docdump:0")
     t.check("Enter on a dispatch: its call's place in the source", got[-1], "> |line 12")
     got = opened(t, t.path("proj/run_results.db"), "key:j;key:j;key:j;key:j;key:j;key:j;key:w;frame;tracedump:status")
-    t.check("j to the copies, w to the copy", got[-1].split(" · ")[0:4], ["Host to device 4.0 MB", "1.40 ms", "at 500 µs", "Xeon → gfx942"])
+    t.check("j to the copies, w to the copy", got[-1].split(" · ")[0:4], ["Host to device 4 MB", "1.40 ms", "at 500 µs", "Xeon → gfx942"])
+
+
+def test_a_range_as_a_profile(t):
+    setup(t)
+    got = opened(t, t.path("proj/run_results.db"), "key:v;key:w;key:w;key:w;frame;tracedump")
+    t.check("v, then the cursor moved: the range", got[2].strip().split("   ")[1].startswith("range 0 ns – 2.40 ms (2.40 ms)"), True)
+    got = opened(t, t.path("proj/run_results.db"), "key:v;key:w;key:w;key:w;key:Return;frame;profdump")
+    t.check("Enter: each span's own time in it, as a profile", got[-1],
+            "1 profiles; app (trace) by rocpd 3.0.4 · 0 ns – 2.40 ms of the trace on gpubox, 3 thread, over 10%: Host to device 4 MB hipMemcpy; tab: zoom all")
+    got = opened(t, t.path("proj/run_results.db"), "key:v;key:w;key:w;key:w;key:z;frame;tracedump")
+    t.check("z: the window the range", got[2].strip(), "0 ns – 2.52 ms (2.64 ms shown)")
 
 
 def test_find_and_fold(t):
@@ -152,3 +163,4 @@ def test_an_mi300x_trace(t):
     t.check("its tracks: the process, the stream, the copies' counters, the thread", [label(l) for l in got[5:7]], ["▾ ./k 481273", "STREAM [\" 0 \"]"])
     t.check("/vadd: the first dispatch, its name as the Profile tab's", got[-2].split(" · ")[:2], ["vadd", "6.58 µs"])
     t.check("f: the launch, by its flow", got[-1].split(" · ")[:3], ["hipLaunchKernel", "578 µs", "at 105 ms"])
+
