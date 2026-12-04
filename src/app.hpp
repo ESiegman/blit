@@ -566,6 +566,7 @@ private:
     std::string fwimage_dump();
     bool debug_board_stopped();
     void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then);
+    void debug_repl(const std::string& line, std::function<void(bool, std::string)> then);
     // Device actions without a debug session (appactions.cpp).
     struct ActionUi;
     std::shared_ptr<ActionUi> actionui_;
@@ -587,6 +588,17 @@ private:
     void stack_fill(i64 at);
     bool stack_key(const SDL_KeyboardEvent& k);
     std::string stack_dump();
+    // An RTOS's kernel objects at a board's stop (apprtos.cpp, rtos.hpp): the Kernel tab.
+    struct RtosUi;
+    std::shared_ptr<RtosUi> rtosui_;
+    void rtos_show();
+    void rtos_stopped(bool stopped);  // (a board's session stopped, or ended)
+    void rtos_read();
+    void rtos_round();
+    void rtos_fill(i64 at);
+    bool rtos_key(const SDL_KeyboardEvent& k);
+    bool rtos_busy() const;
+    std::string rtos_dump(bool cursor = false);
     // An STM32CubeMX project's pins and clocks (appioc.cpp).
     struct IocUi;
     std::shared_ptr<IocUi> iocui_;

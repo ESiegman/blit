@@ -248,16 +248,16 @@ bool App::stack_key(const SDL_KeyboardEvent& k) {
         // (Its path as the compiler had it, "build/x/../src/a.c", made plain.)
         auto plain = [](const std::string& p) {
             std::vector<std::string> parts;
-            for (size_t at = 0; at <= p.size();) {
-                const size_t e = std::min(p.find('/', at), p.size());
-                const std::string part = p.substr(at, e - at);
+            for (size_t i = 0; i <= p.size();) {
+                const size_t e = std::min(p.find('/', i), p.size());
+                const std::string part = p.substr(i, e - i);
                 if (part == "..") {
                     if (!parts.empty() && parts.back() != ".." && !parts.back().empty()) parts.pop_back();
                     else parts.push_back(part);
                 } else if (part != "." && !(part.empty() && !parts.empty())) {
                     parts.push_back(part);
                 }
-                at = e + 1;
+                i = e + 1;
             }
             std::string out;
             for (size_t i = 0; i < parts.size(); ++i) out += (i ? "/" : "") + parts[i];

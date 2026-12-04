@@ -1924,6 +1924,18 @@ void Debugger::debug_read_bytes(u64 addr, u64 len, std::function<void(std::strin
     (*step)();
 }
 
+void Debugger::debug_repl(const std::string& line, std::function<void(bool, std::string)> then) {
+    State& u = *s_;
+    if (!u.dap || u.state != State::kStopped) return then(false, "No session is stopped");
+    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    ++u.asking;
+    u.dap->request("evaluate", "{\"expression\":" + quoted(line) + frame + ",\"context\":\"repl\"}", [this, then](const Dap::Message& m) {
+        State& v = *s_;
+        if (v.asking) --v.asking;
+        then(m.success, m.success ? std::string(m.body()["result"].str()) : why_not(m.message));
+    });
+}
+
 // A board's stop: whether it is at a fault, and what the fault says
 // (fault.hpp), read step by step: the innermost frame's registers say
 // which core it is and whether to read on; for Cortex-M the exception's
@@ -2376,6 +2388,7 @@ void Debugger::debug_end() {
     }
     u.dap.reset();
     u.state = State::kIdle;
+    if (u.board) host_.board_stopped(false);  // (the Kernel tab: a read under way given up)
     if (u.board && u.live_poller) {  // (the live watch's reader goes with the board's server)
         u.live_poller.reset();
         u.live_kind.clear(), u.live_port = 0;
@@ -2601,6 +2614,7 @@ void Debugger::debug_stack() {
         if (v.board && !v.fault_looked && thread == v.stopped_thread) debug_fault_look();  // (a board's stop: at a fault?)
         if (v.board && thread == v.stopped_thread) debug_periph_stopped();  // (its peripherals read again, those shown)
         if (v.board && thread == v.stopped_thread) debug_live_resolve();    // (the live watch's expressions not known yet, asked for)
+        if (v.board && thread == v.stopped_thread) host_.board_stopped(true);  // (the Kernel tab, read again)
         ++gen_;
         host_.redraw();
     });

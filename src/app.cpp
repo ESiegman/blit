@@ -2359,6 +2359,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (kconfig_key(k)) return;        // the Kconfig view (appkconfig.cpp)
         if (ioc_key(k)) return;            // a CubeMX project's pins (appioc.cpp)
         if (stack_key(k)) return;          // the stack depth (appstack.cpp)
+        if (rtos_key(k)) return;           // the RTOS's kernel objects (apprtos.cpp)
         if (board_table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
         if (fwimage_key(k)) return;        // a firmware image's (appfwimage.cpp)
     }

@@ -166,6 +166,45 @@ def test_live_watch(t):
         end_qemus(t)
 
 
+def test_rtos(t):
+    # The Kernel tab: tests/boards/rtos.c lays FreeRTOS's lists, tasks and
+    # queue registry out as its kernel would (no scheduler); stopped where
+    # it has, the tab is read (gdb asked for the layouts, memory through the
+    # session) and says each task's state, what it waits on, its stack, and
+    # the queue and mutex; Enter goes from a task to what it waits on; after
+    # the session, it says what it read at the last stop.
+    P = setup(t)
+    try:
+        shutil.copy(os.path.join(t.here, "boards", "rtos.c"), P)
+        r = subprocess.run([tools(t)["cc"], "-mcpu=cortex-m3", "-mthumb", "-g", "-O0", "-nostdlib", "-T", "cm.ld", "-o", "rtos.elf", "rtos.c"], cwd=P)
+        if r.returncode:
+            raise drive.Failed("rtos.c did not build")
+        with open(P + "/rtos.c") as f:
+            at = [i + 1 for i, l in enumerate(f.read().split("\n")) if "break here" in l][0]
+        t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "rtos.elf", "board": { "chip": "mps2-an385", "debug": { "preset": "qemu", %s } } } ] }\n' % gdb(t))
+        out = t.once("workdir:%s;break:%d;command:Show the RTOS's tasks and queues;rtosdump;key:F5;debugwait:stopped;key:F5;debugwait:stopped;rtoswait:lock;rtosdump;"
+                     "command:Show the RTOS's tasks and queues;rtosdump:cursor;key:Down;key:Down;key:Down;rtosdump:cursor;key:Return;rtosdump:cursor;key:shift+F5;debugwait:idle;rtosdump" % (P, at), P + "/rtos.c", cwd=P)
+        got = " ;; ".join(l.replace(t.dir, "@") for l in out)
+        parts = got.split(" ;; ")
+        t.check("before a session", parts[0], "No board is stopped: the kernel's objects are read at each stop (F5 starts a session)")
+        t.check("at the stop", [p for p in parts if p.startswith("FreeRTOS")][:1], [
+            "FreeRTOS at the last stop \u00b7 tick 1234 \u00b7 4 tasks \u00b7 2 queues"
+            "|Enter goes to what a task waits on, or to a mutex's holder \u00b7 r reads again"
+            "|Tasks"
+            "|  uart    blocked, priority 3, waiting for receiving from rx \u00b7 stack 232 B free, least 208 B of 256 B"
+            "|  blink   running, priority 2 \u00b7 stack 216 B free, least 176 B of 256 B"
+            "|  logger  suspended, priority 1 \u00b7 stack 240 B free, least 224 B of 256 B"
+            "|  IDLE    ready, priority 0 \u00b7 stack 224 B free, least 192 B of 256 B"
+            "|Queues, semaphores and mutexes"
+            "|  rx      queue, 0 of 4 waiting (8 B each) \u00b7 receiving: uart"
+            "|  lock    mutex, held by blink"])
+        t.check("the cursor: at the top, on uart, Enter: on rx", [p.split("  ")[1] if p.startswith("  ") else p[:8] for p in parts[2:5]], ["FreeRTOS", "uart", "rx"])
+        t.check("after the session: as read", parts[-1].split("|")[0], "FreeRTOS at the last stop \u00b7 tick 1234 \u00b7 4 tasks \u00b7 2 queues")
+        t.check("QEMU ended with it", left(t), "nothing left")
+    finally:
+        end_qemus(t)
+
+
 FAKE_OPENOCD = """#!/usr/bin/env python3
 # A stand-in for OpenOCD's read back: each `dump_image FILE ADDR LEN` written
 # from $FAKE_FLASH (the flash's bytes from 0), the line it was run with logged.

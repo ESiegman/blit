@@ -4971,6 +4971,34 @@ calls. `/` filters by name and also lists matching functions that are
 called from elsewhere. With only `.su` files, the tab lists each
 function's frame, largest first.
 
+### RTOS tasks and queues
+
+**Show the RTOS's tasks and queues** opens the **Kernel** tab, which
+reads FreeRTOS's state each time a board's session stops. gdb is asked
+for the layouts of the kernel's structures from the firmware's debug
+information, and the kernel's lists are then read from the board's
+memory. The tab lists:
+
+- each task, highest priority first, with its state (running, ready,
+  blocked, suspended, deleted) and priority. An inherited priority is
+  shown with the task's own priority beside it.
+- what a blocked task waits on: receiving from or sending to a queue,
+  taking a semaphore or mutex, a notification, or a delay.
+- each task's stack: the bytes free now, the least it has had free (the
+  part of FreeRTOS's 0xA5 fill still untouched), and its size where the
+  build records `pxEndOfStack`.
+- the queues, semaphores and mutexes that the queue registry names
+  (`vQueueAddToRegistry`, with `configQUEUE_REGISTRY_SIZE` above 0): how
+  many items each holds, who waits on it, and which task holds a mutex.
+
+**Enter** on a task goes to what it waits on, and on a mutex to the task
+that holds it. **r** reads everything again. Once the session ends, the
+tab keeps what it read at the last stop. Builds with more than one core
+(ESP-IDF's FreeRTOS, FreeRTOS SMP) mark the task running on each core.
+tasks.c must be built with debug information (`-g`), and the board must
+use gdb, as all of blit's board presets do. Zephyr and ThreadX are not
+read.
+
 ### Firmware images
 
 An ELF (`.elf`, `.axf`), Intel HEX (`.hex`), S-records (`.srec`, `.s19`,

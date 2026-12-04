@@ -1725,6 +1725,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", stack_dump().c_str());
         } else if (verb == "stackwait") {  // the stack usage files read (30 s at most)
             if (!settle_until([&] { return !stack_busy(); }, 30'000)) std::fprintf(stderr, "stackwait: still reading\n");
+        } else if (verb == "rtosdump") {  // the Kernel tab's lines, joined by |; rtosdump:cursor, its cursor's line (apprtos.cpp)
+            std::fprintf(stderr, "%s\n", rtos_dump(arg == "cursor").c_str());
+        } else if (verb == "rtoswait") {  // rtoswait:TEXT, the Kernel tab read, with TEXT in it (30 s at most)
+            if (!settle_until([&] { return !rtos_busy() && rtos_dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "rtoswait: %s\n", rtos_dump().c_str());
         } else if (verb == "iocdump") {  // iocdump: the Pins tab's lines, joined by |; iocdump:layout, its package's layout (appioc.cpp)
             std::fprintf(stderr, "%s\n", ioc_dump(arg).c_str());
         } else if (verb == "iocwait") {  // iocwait:TEXT, the Pins tab has TEXT in it, and the package is painted (30 s at most)

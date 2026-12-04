@@ -121,6 +121,7 @@ public:
         virtual std::string python_exe(const std::string& root) = 0;  // (the project's interpreter, but for uv's: "")
         virtual std::string python_named(const std::string& python, const std::string& root) = 0;
         virtual bool ran_there(const std::string& dir) = 0;
+        virtual void board_stopped(bool) {}  // (a board's session has stopped, its frames known (true), or ended: the Kernel tab read again)
     };
 
     Debugger(Host& host, u64& gen);
@@ -199,6 +200,8 @@ public:
     // `then` given the bytes, and how many of them were read before one could not be.
     bool debug_board_stopped() const;
     void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string bytes, u64 read)> then);
+    // A line to the debugger as its console takes it (gdb: one of its commands), while stopped: `then` given its output.
+    void debug_repl(const std::string& line, std::function<void(bool ok, std::string out)> then);
     void debug_fault_fill(bool fresh);
     void debug_fault_relayout();  // (the report's tab, for its split's width now)
     bool debug_fault_key(const SDL_KeyboardEvent& k);  // Enter on the report's stacked PC: its source and instructions
