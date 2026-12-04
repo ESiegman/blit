@@ -1,0 +1,227 @@
+// rocpd into a TraceIndex (tracereaders.hpp): rocprofv3's and rocprof-sys's
+// database, through its views (rocprofiler-sdk's data_views.sql):
+// - regions: each thread's API calls (HIP, HSA) and its markers (ROCTx),
+//   each process a group with its threads under it, markers on a track
+//   of their own beside each thread's calls;
+// - kernels: each GPU a group, its queues under it, each dispatch with its
+//   grid, workgroup, LDS and scratch;
+// - memory_copies: a group of their own, a track for each direction;
+// - counters (rocprof-sys's telemetry), each a track under its process,
+//   where the database has them.
+// An API call and the dispatch or copy it made share their correlation id:
+// rocprofiler-sdk's own, which rocpd keeps as each event's stack_id (its
+// corr_id column is the external one: a ROCTx range's, or 0), as an
+// MI300X's rocprofv3 1.4.1 trace showed (2026-12-04).
+// Apart from tracereaders.cpp because it needs SQLite (sql.hpp), which
+// blit's agent doesn't carry.
+#include <cmath>
+#include <cstdlib>
+#include <map>
+#include <memory>
+
+#include "fsio.hpp"
+#include "remote.hpp"
+#include "sql.hpp"
+#include "tracereaders.hpp"
+
+namespace blit {
+
+namespace {
+
+constexpr u64 kMost = 8'000'000;  // rows asked for at most, of each view
+constexpr u64 kFileMost = 1ull << 30;         // (a JSON trace read whole, at most)
+constexpr u64 kRemoteDbMost = 512ull << 20;  // (a database fetched from an older agent's machine)
+
+std::unique_ptr<SqlTable> ask(SqlDb& db, std::string_view sql, std::stop_token stop, std::string* why) {
+    bool cut = false;
+    return db.query(sql, kMost, stop, "trace", &cut, why);
+}
+
+u64 whole(const std::string& s) { return s.empty() ? 0 : std::strtoull(s.c_str(), nullptr, 10); }
+
+std::string bytes_text(u64 n) {
+    char b[32];
+    if (n >= (1ull << 30)) std::snprintf(b, sizeof b, "%.1f GB", static_cast<double>(n) / (1ull << 30));
+    else if (n >= (1ull << 20)) std::snprintf(b, sizeof b, "%.1f MB", static_cast<double>(n) / (1ull << 20));
+    else if (n >= 1024) std::snprintf(b, sizeof b, "%.1f KB", static_cast<double>(n) / 1024.0);
+    else std::snprintf(b, sizeof b, "%llu B", static_cast<unsigned long long>(n));
+    return b;
+}
+
+// "MEMORY_COPY_HOST_TO_DEVICE": "Host to device"
+std::string copy_name(std::string name) {
+    if (!name.starts_with("MEMORY_COPY_")) return name;
+    name = name.substr(12);
+    for (char& c : name) c = c == '_' ? ' ' : static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    if (!name.empty()) name[0] = static_cast<char>(name[0] - 'a' + 'A');
+    return name;
+}
+
+}  // namespace
+
+bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why) {
+    std::string ignore;
+    auto meta = ask(db, "SELECT * FROM rocpd_metadata", stop, &ignore);
+    if (!meta) {
+        if (!stop.stop_requested()) *why = "not a rocpd database (no rocpd_metadata in it)";
+        return false;
+    }
+    std::string schema;
+    for (u64 r = 0; r < meta->rows(); ++r)
+        if (meta->cell(r, 1) == "schema_version") schema = meta->cell(r, 2);
+    about->kind = "rocpd" + (schema.empty() ? std::string() : " " + schema);
+
+    // Processes, named for their programs.
+    std::map<std::string, std::string> commands;
+    if (auto pr = ask(db, "SELECT pid, command, hostname FROM processes ORDER BY start", stop, &ignore)) {
+        for (u64 r = 0; r < pr->rows(); ++r) {
+            std::string cmd = pr->cell(r, 1);
+            if (about->program.empty()) about->program = cmd.substr(0, cmd.find(' '));
+            if (about->host.empty()) about->host = pr->cell(r, 2);
+            cmd = cmd.substr(0, cmd.find(' '));
+            commands[pr->cell(r, 0)] = cmd.substr(cmd.find_last_of('/') + 1);
+        }
+    }
+    std::map<std::string, std::string> agents;  // absolute index: its name
+    if (auto a = ask(db, "SELECT absolute_index, product_name, name FROM rocpd_info_agent WHERE type = 'GPU' ORDER BY absolute_index", stop, &ignore)) {
+        for (u64 r = 0; r < a->rows(); ++r) {
+            const std::string name = a->cell(r, 1).empty() ? a->cell(r, 2) : a->cell(r, 1) + " (" + a->cell(r, 2) + ")";
+            agents[a->cell(r, 0)] = name;
+            if (about->gpu.empty()) about->gpu = name;
+        }
+    }
+
+    // The tracks: processes first (by pid), then GPUs, then copies.
+    std::map<std::string, u32> procs, gpus;
+    std::map<std::pair<std::string, std::string>, u32> threads, markers, queues;
+    std::map<std::string, u32> copy_tracks;
+    i32 copies_group = -1;
+    auto proc = [&](const std::string& pid) {
+        if (auto it = procs.find(pid); it != procs.end()) return it->second;
+        const auto c = commands.find(pid);
+        return procs[pid] = out->track((c != commands.end() && !c->second.empty() ? c->second : std::string("Process")) + " " + pid, -1, TraceKind::kGroup, static_cast<u32>(procs.size()));
+    };
+    auto thread = [&](const std::string& pid, const std::string& tid) {
+        if (auto it = threads.find({pid, tid}); it != threads.end()) return it->second;
+        return threads[{pid, tid}] = out->track((pid == tid ? "Main thread " : "Thread ") + tid, static_cast<i32>(proc(pid)), TraceKind::kThread, static_cast<u32>(whole(tid) * 2));
+    };
+    auto marker = [&](const std::string& pid, const std::string& tid) {
+        if (auto it = markers.find({pid, tid}); it != markers.end()) return it->second;
+        return markers[{pid, tid}] = out->track("Markers " + tid, static_cast<i32>(proc(pid)), TraceKind::kMarker, static_cast<u32>(whole(tid) * 2 + 1));
+    };
+    auto gpu = [&](const std::string& index) {
+        if (auto it = gpus.find(index); it != gpus.end()) return it->second;
+        const auto a = agents.find(index);
+        return gpus[index] = out->track("GPU " + index + (a != agents.end() ? " \xC2\xB7 " + a->second : std::string()), -1, TraceKind::kGroup, 1000 + static_cast<u32>(whole(index)));
+    };
+    auto queue = [&](const std::string& index, const std::string& name) {
+        if (auto it = queues.find({index, name}); it != queues.end()) return it->second;
+        const u32 g = gpu(index);
+        return queues[{index, name}] = out->track(name.empty() ? std::string("Queue") : name, static_cast<i32>(g), TraceKind::kQueue, static_cast<u32>(queues.size()));
+    };
+
+    // The API calls and markers.
+    if (auto rs = ask(db,
+                      "SELECT category, name, pid, tid, start, \"end\", stack_id, json_extract(line_info, '$.file'), json_extract(line_info, '$.line') "
+                      "FROM regions ORDER BY start",
+                      stop, &ignore)) {
+        for (u64 r = 0; r < rs->rows(); ++r) {
+            if ((r & 0xfff) == 0 && stop.stop_requested()) return false;
+            const std::string cat = rs->cell(r, 0), pid = rs->cell(r, 2), tid = rs->cell(r, 3);
+            const u64 t0 = whole(rs->cell(r, 4)), t1 = whole(rs->cell(r, 5));
+            if (t1 < t0) continue;
+            const bool is_marker = cat.find("MARKER") != std::string::npos;
+            const std::string file = rs->cell(r, 7), line = rs->cell(r, 8);
+            const std::string place = file.empty() ? std::string() : file + ":" + (line.empty() ? std::string("1") : line);
+            std::string detail = cat;
+            out->span(is_marker ? marker(pid, tid) : thread(pid, tid), t0, t1, rs->cell(r, 1), is_marker ? 0 : whole(rs->cell(r, 6)), std::move(detail), place);
+            ++(is_marker ? about->markers : about->api);
+        }
+    }
+
+    // The dispatches, each on its GPU's queue.
+    if (auto ks = ask(db,
+                      "SELECT name, agent_abs_index, queue, queue_id, start, \"end\", stack_id, grid_x, grid_y, grid_z, workgroup_x, workgroup_y, workgroup_z, lds_size, scratch_size, dispatch_id "
+                      "FROM kernels ORDER BY start",
+                      stop, &ignore)) {
+        for (u64 r = 0; r < ks->rows(); ++r) {
+            if ((r & 0xfff) == 0 && stop.stop_requested()) return false;
+            const u64 t0 = whole(ks->cell(r, 4)), t1 = whole(ks->cell(r, 5));
+            if (t1 < t0) continue;
+            std::string q = ks->cell(r, 2);
+            if (q.empty() && !ks->cell(r, 3).empty()) q = "Queue " + ks->cell(r, 3);
+            const std::string detail = "dispatch " + ks->cell(r, 15) + " \xC2\xB7 grid " + ks->cell(r, 7) + "\xC3\x97" + ks->cell(r, 8) + "\xC3\x97" + ks->cell(r, 9) + " \xC2\xB7 workgroup " + ks->cell(r, 10) + "\xC3\x97" + ks->cell(r, 11) + "\xC3\x97" + ks->cell(r, 12) +
+                                       " \xC2\xB7 LDS " + bytes_text(whole(ks->cell(r, 13))) + " \xC2\xB7 scratch " + bytes_text(whole(ks->cell(r, 14)));
+            out->span(queue(ks->cell(r, 1), q), t0, t1, ks->cell(r, 0), whole(ks->cell(r, 6)), detail);
+            ++about->dispatches;
+        }
+    }
+
+    // The copies, a track for each direction.
+    if (auto cs = ask(db, "SELECT name, start, \"end\", stack_id, size, src_device, dst_device FROM memory_copies ORDER BY start", stop, &ignore)) {
+        for (u64 r = 0; r < cs->rows(); ++r) {
+            if ((r & 0xfff) == 0 && stop.stop_requested()) return false;
+            const u64 t0 = whole(cs->cell(r, 1)), t1 = whole(cs->cell(r, 2));
+            if (t1 < t0) continue;
+            const std::string name = copy_name(cs->cell(r, 0));
+            if (copies_group < 0) copies_group = static_cast<i32>(out->track("Memory copies", -1, TraceKind::kGroup, 2000));
+            auto it = copy_tracks.find(name);
+            if (it == copy_tracks.end()) it = copy_tracks.emplace(name, out->track(name, copies_group, TraceKind::kCopy, static_cast<u32>(copy_tracks.size()))).first;
+            const u64 size = whole(cs->cell(r, 4));
+            out->span(it->second, t0, t1, name + " " + bytes_text(size), whole(cs->cell(r, 3)), cs->cell(r, 5) + " \xE2\x86\x92 " + cs->cell(r, 6) + " \xC2\xB7 " + bytes_text(size));
+            ++about->copies;
+        }
+    }
+
+    // Counters sampled over time (rocprof-sys's telemetry: busy, temperature, power, memory), each on its process.
+    if (auto ps = ask(db,
+                      "SELECT I.name, P.pid, S.timestamp, E.value FROM rocpd_pmc_event E "
+                      "JOIN rocpd_sample S ON S.event_id = E.event_id AND S.guid = E.guid "
+                      "JOIN rocpd_info_pmc I ON I.id = E.pmc_id AND I.guid = E.guid "
+                      "JOIN rocpd_info_process P ON P.id = I.pid AND P.guid = I.guid ORDER BY S.timestamp",
+                      stop, &ignore)) {
+        std::map<std::pair<std::string, std::string>, u32> counters;
+        for (u64 r = 0; r < ps->rows(); ++r) {
+            const std::string name = ps->cell(r, 0), pid = ps->cell(r, 1);
+            auto it = counters.find({pid, name});
+            if (it == counters.end()) it = counters.emplace(std::pair{pid, name}, out->track(name, static_cast<i32>(proc(pid)), TraceKind::kCounter, 1000000 + static_cast<u32>(counters.size()))).first;
+            out->counter(it->second, whole(ps->cell(r, 2)), std::strtod(ps->cell(r, 3).c_str(), nullptr));
+        }
+    }
+    if (stop.stop_requested()) return false;
+    out->finish();
+    if (!about->api && !about->dispatches && !about->copies && !about->markers) return *why = "no API calls, dispatches or copies in it (traced without --hip-trace or --kernel-trace?)", false;
+    return true;
+}
+
+bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why) {
+    if (is_db_path(path)) {
+        std::unique_ptr<SqlDb> db;
+        if (is_remote(path)) {
+            std::string there;
+            std::shared_ptr<Remote> r;
+            for (int waited = 0; !r && waited < 30000 && !stop.stop_requested(); waited += 200) r = remote_for(path, &there, 200);
+            if (!r) return *why = remote_error(path), false;
+            if (r->agent_level() >= 7) {
+                db = SqlDb::on(std::move(r), there, why);
+            } else {
+                std::string bytes;
+                if (!fs_read_range(path, 0, ~0ull, kRemoteDbMost, &bytes, why, stop)) return false;
+                db = SqlDb::from_bytes(bytes, why);
+            }
+        } else {
+            db = SqlDb::open_file(path, why);
+        }
+        return db && read_rocpd_trace(*db, stop, out, about, why);
+    }
+    std::string text;
+    if (!fs_read_whole(path, &text, why, kFileMost, stop)) return false;
+    if (looks_like_chrome_trace(std::string_view(text).substr(0, 4096))) return read_chrome_trace(text, out, about, why);
+    if (text.substr(0, 4096).find("\"rocprofiler-sdk-tool\"") != std::string::npos)
+        return *why = "rocprofv3's own JSON, which blit doesn't read: open the rocpd database it wrote beside it (rocprofv3 writes one with --output-format rocpd, the default)", false;
+    if (path.ends_with(".pftrace") || path.ends_with(".perfetto-trace") || path.ends_with(".proto"))
+        return *why = "a Perfetto trace, which blit doesn't read yet (rocpd convert -f json, or open the rocpd database itself)", false;
+    return *why = "not a trace blit reads (a rocpd database, or Chrome trace JSON)", false;
+}
+
+}  // namespace blit

@@ -134,14 +134,17 @@ bool read_chrome_trace(std::string_view text, TraceIndex* out, TraceAbout* about
         }
     }
     // A flow's ends: the deepest span of its thread that holds its time.
+    std::map<u32, std::vector<size_t>> by_track;  // (each track's spans)
+    if (!flows.empty())
+        for (size_t i = 0; i < spans.size(); ++i) by_track[spans[i].track].push_back(i);
     for (const FlowAt& f : flows) {
         Pending* best = nullptr;
-        for (Pending& s : spans)
-            if (s.track == f.track && s.t0 <= f.t && f.t <= s.t1 && (!best || s.t1 - s.t0 < best->t1 - best->t0)) best = &s;
+        for (const size_t i : by_track[f.track])
+            if (Pending& s = spans[i]; s.t0 <= f.t && f.t <= s.t1 && (!best || s.t1 - s.t0 < best->t1 - best->t0)) best = &s;
         if (best && !best->corr) best->corr = (1ull << 62) | f.id;
     }
     for (Pending& s : spans) out->span(s.track, s.t0, s.t1, s.name, s.corr, std::move(s.args));
-    about->api = spans.size();
+    about->spans = spans.size();
     out->finish();
     if (!n) return *why = "no events in it", false;
     return true;

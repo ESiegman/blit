@@ -274,6 +274,7 @@ struct Doc {
     std::shared_ptr<TableView> table;  // a CSV or TSV file's table: drawn over it too (tabletabs.hpp)
     bool as_text = false;              // (a CSV or TSV file on another machine asked for as its text: not made a table when it comes)
     std::shared_ptr<WaveView> wave;    // a dump's waves' tab: drawn over it too (wavetabs.hpp)
+    std::shared_ptr<struct TraceTab> trace;  // a trace's timeline: drawn over it too (apptrace.cpp)
     bool term_closed = false;        // (its program has ended, and that has been seen to)
     std::unique_ptr<Highlights> marks;
 
@@ -1462,6 +1463,18 @@ private:
     void gpu_run_ended(u64 term, const std::string& dir, int status, bool stopped, i64 started_at);
     void gpu_kernel_log(u64 term, const std::string& dir, i64 started_at);
     std::shared_ptr<struct AsmWork> asm_work_;
+    // The Trace tab (apptrace.cpp): "Open a trace…", its readers, its cells, its keys.
+    std::shared_ptr<struct TraceUi> traceui_;
+    void trace_pick();
+    void trace_open(const std::string& path);
+    bool trace_loading() const;
+    void trace_layout(FrameDesc& fd);
+    void trace_go_source(struct TraceTab& t);
+    bool trace_key(const SDL_KeyboardEvent& k);
+    bool trace_hit(int px, int py, Pane** pane, u32* row, u32* col);
+    bool trace_mouse_down(const SDL_MouseButtonEvent& b);
+    bool trace_wheel(const SDL_MouseWheelEvent& w);
+    std::string trace_dump(const std::string& what);
     std::vector<GridDeco> asm_decos_[kMaxViews];
     std::array<u64, 4> asm_seen_{};
     void md_layout(FrameDesc& fd);

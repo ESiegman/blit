@@ -1737,6 +1737,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "page %s at %s\n", arg.c_str(), pdf_page_rect(std::atoi(arg.c_str())).c_str());
         } else if (verb == "pdfclip" || verb == "pdfopened" || verb == "pdfoutline") {  // what Cmd+C copied, the web address a link opened, the outline
             std::fprintf(stderr, "%s\n", pdf_dump_more(verb.substr(3)).c_str());
+        } else if (verb == "tracewait") {  // the traces being read, read (20 s at most)
+            settle_until([&] { return !trace_loading(); }, 20'000);
+        } else if (verb == "tracedump") {  // tracedump[:status|:tones], the trace tab in front: its title, then its rows as drawn (with :tones, each cell's colour under them)
+            std::fprintf(stderr, "%s\n", trace_dump(arg).c_str());
         } else if (verb == "tablewait") {  // the tables read, and their sorts, filters, finds and counts done (20 s at most)
             table_wait();
         } else if (verb == "tabledump") {  // tabledump[:clip|:info|:opened], the table tab in front (tabletabs.cpp says what each prints)

@@ -1,0 +1,93 @@
+#pragma once
+// The Trace tab's view of a trace (docs/research/blit/native-gpu.md 4.2):
+// where it is looking (a window of time, a time cursor, a line of the
+// tracks), what is folded, hidden, found and marked, and the tab drawn as
+// a grid of cells: a heading, a minimap of the whole trace with the window
+// lit, a ruler, the tracks (a tree at the left; spans in colours by name,
+// their edges to an eighth of a cell, a column too dense for one span as
+// how busy it is; counters as strips; instants as diamonds), and a status
+// line with the span at the cursor. Nothing here knows of windows or the
+// app: apptrace.cpp puts the cells on the screen and sends the keys.
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "common.hpp"
+#include "traceindex.hpp"
+#include "tracereaders.hpp"
+
+namespace blit {
+
+// One cell of the tab: its character, its ink, and its tone behind it.
+struct TraceGridCell {
+    std::string ch = " ";
+    u8 ink = 0;   // 0 the text's, 1 muted, 2 accent, 3 bold
+    u8 tone = 0;  // 0 none; 1 to 6 a span's colour; 7 the cursor's or the span at it; 8 the selection's (the window on the minimap)
+};
+
+struct TraceGrid {
+    u32 cols = 0, rows = 0;
+    std::vector<TraceGridCell> cells;
+    TraceGridCell& at(u32 row, u32 col) { return cells[static_cast<size_t>(row) * cols + col]; }
+    u32 put(u32 row, u32 col, std::string_view text, u8 ink = 0, u32 most = ~0u);  // (clipped; the column after it)
+    std::string text(u32 row) const;  // (trailing blanks dropped)
+};
+
+// A line of the tracks: a group's heading, or one row of a track's spans.
+struct TraceLine {
+    u32 track = 0;
+    u32 row = 0;
+    u32 depth = 0;
+    bool group = false;
+};
+
+struct TraceView {
+    std::shared_ptr<const TraceIndex> ix;
+    TraceAbout about;
+    std::string path;       // as opened (another machine's with its prefix)
+    double t0 = 0, t1 = 1;  // the window, ns from the trace's start
+    double cursor = 0;      // the time cursor
+    u32 line = 0, top = 0;  // the line chosen, and the first shown
+    std::set<u32> folded, hidden;  // tracks
+    std::string find;
+    std::vector<u32> hits;  // the spans found, by start
+    double mark = -1;       // the ruler's mark (m), -1 none
+    bool details = false;   // K: the span's fields under the tracks
+    std::vector<TraceLine> lines;
+    // As last drawn: the tracks' area, in cells.
+    u32 label = 0, lane_col = 0, lanes = 1, lane_row = 0, lane_rows = 0, mini_row = 0;
+
+    void init();          // lines built, the whole trace in the window
+    void build_lines();   // (after a fold or a hide)
+    void fit();
+    void pan(double views);       // by a part of the window (the cursor goes with it)
+    void zoom(double by);         // about the cursor (by < 1: in)
+    void nudge(int cols);         // the cursor by columns
+    void move_line(int by);
+    bool step_span(bool forward);       // w, b
+    bool step_same(bool forward);       // n, N: the next found, or of the same name as the span at the cursor
+    bool follow();                      // f: the span its correlation id joins it to
+    bool zoom_to_span();                // z
+    void fold();                        // Space
+    void hide();                        // x
+    void show_all();                    // X
+    void set_find(const std::string& text);
+    void select(u32 span);              // its line chosen (its group unfolded), the cursor at its start, in view
+    void at_cell(u32 row, u32 col);     // a click: the line and the time there (the minimap: the window moved there)
+    i64 focus() const;                  // the span at the cursor on the line chosen, -1 none
+    double col_time(u32 col) const;     // (a column of the lanes: the time at its left edge)
+
+    void render(TraceGrid& g, u32 cols, u32 rows);
+    std::string status() const;         // the status line's text
+    std::vector<std::string> span_details(u32 span) const;
+
+private:
+    void keep_in_view();
+    void clamp_window();
+};
+
+std::string trace_time(double ns);                // "850 ns", "12.3 µs", "4.56 ms", "1.234 s"
+std::string trace_short_name(std::string_view n);  // a kernel's or a function's name without its return type and arguments
+
+}  // namespace blit

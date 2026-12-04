@@ -165,7 +165,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     const Editor& ed = d.ed;
     // (A terminal's tab, a profile's, a picture's, a PDF's and waves' have no
     // lines and columns of their own, and nothing for Vim's modes to do.)
-    const bool text = !d.term && !d.prof && !d.image && !d.pdf && !d.table && !d.wave;
+    const bool text = !d.term && !d.prof && !d.trace && !d.image && !d.pdf && !d.table && !d.wave;
     const bool start = start_shown();  // the start screen, or its New project tab: the project folder and the settings file
     const bool modal = cfg_.modal && text && !start;
     const bool round = l.pill > 0;

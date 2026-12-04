@@ -560,7 +560,7 @@ void App::sync_grammars() {
 // is made again, not at every frame.
 bool App::grammar_missing() {
     const Doc& d = *pane_->doc;
-    if (!cfg_.syntax || d.syntax.active() || d.term || d.prof || d.md || d.image || d.pdf || d.table || d.wave) return false;
+    if (!cfg_.syntax || d.syntax.active() || d.term || d.prof || d.trace || d.md || d.image || d.pdf || d.table || d.wave) return false;
     const std::string lang = file_language();
     if (lang.empty()) return false;
     SyntaxOptions so;
@@ -1202,7 +1202,7 @@ void App::jump_record() { jump_note(*pane_->doc, pane_->doc->ed.cursor()); }
 
 bool App::jump_note(const Doc& d, u64 off) {
     if (!jumps_ || jumps_->going) return false;
-    if (d.term || d.prof || d.md || d.image || d.pdf || d.table || d.wave || (d.ed.path.empty() && d.ed.buf.size() == 0)) return false;  // (no text to come back to)
+    if (d.term || d.prof || d.trace || d.md || d.image || d.pdf || d.table || d.wave || (d.ed.path.empty() && d.ed.buf.size() == 0)) return false;  // (no text to come back to)
     Jumps& j = *jumps_;
     const Buffer& b = d.ed.buf;
     Jumps::Place p;
@@ -1635,6 +1635,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     splits_layout(w, h, fd);
     start_layout(fd);
     prof_layout(fd);  // (a profile's tab, over its pane's text area)
+    trace_layout(fd);  // (a trace's, likewise: apptrace.cpp)
     term_layout(fd);  // (and a terminal's)
     md_layout(fd);    // (and a Markdown preview's)
     image_layout(fd);  // (and an image file's)
@@ -2002,6 +2003,7 @@ void App::handle_event(const SDL_Event& e) {
             if (start_mouse_down(e.button)) break;
             if (build_mouse_down(e.button)) break;  // the Run button
             if (prof_mouse_down(e.button)) break;  // a profile's tab
+            if (trace_mouse_down(e.button)) break;  // a trace's
             if (md_mouse_down(e.button)) break;    // a Markdown preview
             if (image_mouse_down(e.button)) break;  // an image file's tab
             if (pdf_mouse_down(e.button)) break;    // a PDF's
@@ -2300,6 +2302,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     const bool boxed = find_open_ || panel_has_keyboard();  // the finder box or the side panel has the keyboard: a tab in front does not
     if (!boxed) {
         if (prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
+        if (trace_key(k)) return;  // a trace's (apptrace.cpp)
         if (docs_key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
         if (plots_key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (report_key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
@@ -2539,6 +2542,7 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (find_open_ && find_wheel(w)) return;   // the box that finds things is open: its list turns
     if (panel_wheel(w)) return;  // the mouse is over the side panel
     if (prof_wheel(w)) return;   // or over a profile's tab
+    if (trace_wheel(w)) return;  // or a trace's
     if (md_wheel(w)) return;     // or a Markdown preview
     if (image_wheel(w)) return;  // or an image file's tab
     if (pdf_wheel(w)) return;    // or a PDF's

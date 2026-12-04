@@ -1,0 +1,333 @@
+// The Trace tab (docs/research/blit/native-gpu.md 4): a rocpd database's or
+// a Chrome trace's spans on a timeline, a tab of its own drawn over its
+// pane's text area as the Profile tab is (traceview.hpp draws its cells;
+// this puts them on the screen and sends them the keys and the mouse).
+// "Open a trace…" reads the file on a thread (another machine's database
+// asked there, through blit's agent) and opens the tab when it has.
+//
+// Keys, Vim's first: h l pan a tenth of the view, H L a view, Left Right
+// the cursor a column; + - zoom about the cursor, 0 the whole trace; j k
+// the tracks; w b the next and last span on the track; n N the next found,
+// or the next of the same name; / find by name; f the span the correlation
+// id joins (an API call's dispatch or copy, and back); K the span's fields;
+// Enter or gd its source; z zoom to the span; Space folds a group; x hides
+// a track, X shows them all; m marks the ruler; Esc lets go of the find,
+// the mark, the fields.
+#include <cmath>
+#include <thread>
+
+#include "app.hpp"
+#include "remote.hpp"
+#include "textbox.hpp"
+#include "traceview.hpp"
+#include "wake.hpp"
+
+namespace blit {
+
+struct TraceTab {
+    TraceView v;
+    TraceGrid grid;
+    TextBox box;
+    u64 key = 0, gen = 1;
+    int x = 0, y = 0, pad_x = 0, pad_y = 0;
+    u32 cols = 0, rows = 0;
+    bool g_pending = false;   // (g typed: d next goes to the source)
+    bool loading = true;
+    std::string why;          // (it could not be read)
+};
+
+struct TraceUi {
+    std::vector<std::jthread> readers;
+    float tones[8][4] = {};
+};
+
+namespace {
+
+std::string leaf(std::string_view path) { return std::string(path.substr(path.find_last_of('/') + 1)); }
+
+// Spans' colours: hues mixed into the background, so that the text on them
+// reads in a light theme and a dark one; 7 the accent's, for the span at the cursor.
+void trace_tones(const Theme& t, float out[8][4]) {
+    static const float kHue[8][3] = {
+        {0, 0, 0}, {0.36f, 0.56f, 0.86f}, {0.93f, 0.55f, 0.25f}, {0.42f, 0.72f, 0.45f}, {0.80f, 0.40f, 0.60f}, {0.55f, 0.47f, 0.85f}, {0.40f, 0.70f, 0.75f}, {0, 0, 0},
+    };
+    const float* accent = t.palette[kInkAccent];
+    for (u32 i = 1; i < 8; ++i) {
+        const float* h = i == 7 ? accent : kHue[i];
+        for (int c = 0; c < 3; ++c) out[i][c] = t.bg[c] + (h[c] - t.bg[c]) * (i == 7 ? 0.6f : 0.45f);
+        out[i][3] = 1;
+    }
+}
+
+}  // namespace
+
+void App::trace_pick() {
+    const std::string start = build_root();
+    find_choose(kFindOpen, "Open a trace (rocpd database, Chrome trace JSON)", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
+        if (!path.empty()) trace_open(full_path(path));
+    });
+}
+
+void App::trace_open(const std::string& path) {
+    if (!traceui_) traceui_ = std::make_shared<TraceUi>();
+    Doc* d = add_doc(pane_->tab + 1);
+    d->title = "Trace: " + leaf(path);
+    d->read_only = true;
+    d->trace = std::make_shared<TraceTab>();
+    d->trace->v.path = path;
+    for (size_t i = 0; i < pane_->docs.size(); ++i)
+        if (pane_->docs[i].get() == d) tab_show(i);
+    const u64 id = d->id;
+    dirty_ = true;
+    traceui_->readers.emplace_back([this, id, path](std::stop_token stop) {
+        auto ix = std::make_shared<TraceIndex>();
+        TraceAbout about;
+        std::string why;
+        const bool ok = read_trace_file(path, stop, ix.get(), &about, &why);
+        if (stop.stop_requested()) return;
+        {
+            std::lock_guard lock(later_mu_);
+            later_.push_back([this, id, ok, ix = std::move(ix), about = std::move(about), why = std::move(why)]() mutable {
+                Doc* d = find_doc(id);
+                if (!d || !d->trace) return;
+                TraceTab& t = *d->trace;
+                t.loading = false;
+                if (!ok) {
+                    t.why = why;
+                    notify("Cannot read " + leaf(t.v.path) + ": " + why, 1);
+                } else {
+                    t.v.ix = std::move(ix);
+                    t.v.about = std::move(about);
+                    t.v.init();
+                }
+                ++t.gen;
+                dirty_ = true;
+            });
+        }
+        post_wake(Wake::kRemote);
+    });
+}
+
+bool App::trace_loading() const {
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const auto& d : p->docs)
+            if (d->trace && d->trace->loading) return true;
+    return false;
+}
+
+void App::trace_layout(FrameDesc& fd) {
+    if (!traceui_) return;
+    Font& font = *font_;
+    const int cw = font.cell_w(), ch = font.cell_h();
+    trace_tones(theme_, traceui_->tones);
+    for (const std::unique_ptr<Pane>& pane : panes_) {
+        if (!pane->doc || !pane->doc->trace || fd.popup_count >= std::size(fd.popups)) continue;
+        TraceTab& t = *pane->doc->trace;
+        const int x = pane->x0, y = pane->text_y, w = pane->x1 - pane->x0, h = pane->y1 - pane->text_y;
+        if (w < cw * 20 || h < ch * 8) continue;
+        const u32 cols = static_cast<u32>(w / cw), rows = static_cast<u32>(h / ch);
+        t.x = x, t.y = y, t.cols = cols, t.rows = rows;
+        t.pad_x = (w - static_cast<int>(cols) * cw) / 2;
+        t.pad_y = (h - static_cast<int>(rows) * ch) / 2;
+        u64 key = 1469598103934665603ull;
+        auto mix = [&](u64 k) { key = (key ^ k) * 1099511628211ull; };
+        mix(cols), mix(rows), mix(font.generation()), mix(t.gen);
+        if (key != t.key) {
+            t.key = key;
+            if (t.v.ix) {
+                t.v.render(t.grid, cols, rows);
+            } else {
+                t.grid.cols = cols, t.grid.rows = rows;
+                t.grid.cells.assign(static_cast<size_t>(cols) * rows, TraceGridCell{});
+                t.grid.put(1, 2, t.loading ? "Reading " + leaf(t.v.path) + "\xE2\x80\xA6" : "Cannot read " + leaf(t.v.path) + ": " + t.why, t.loading ? 1 : 0);
+            }
+            t.box.resize(cols, rows);
+            for (u32 r = 0; r < rows; ++r)
+                for (u32 c = 0; c < cols; ++c) {
+                    const TraceGridCell& g = t.grid.cells[static_cast<size_t>(r) * cols + c];
+                    if (g.ch != " ") t.box.put(font, r, c, g.ch, g.ink == 1 ? kInkMuted : g.ink == 2 ? kInkAccent : 0, g.ink == 3 ? Font::kBold : 0);
+                    if (g.tone) t.box.cells[static_cast<size_t>(r) * cols + c] |= kCellSelected | (g.tone < 8 ? static_cast<u32>(g.tone) << kCellDecoShift : 0);
+                }
+        }
+        Popup& q = fd.popups[fd.popup_count++];
+        q = Popup{};
+        q.x = x, q.y = y, q.w = w, q.h = h;
+        q.pad_x = t.pad_x, q.pad_y = t.pad_y;
+        q.cols = t.box.cols, q.rows = t.box.rows;
+        q.cells = t.box.cells.data();
+        q.border_px = 0;
+        q.bg = theme_.bg;
+        q.tones = &traceui_->tones[0][0];
+    }
+}
+
+void App::trace_go_source(TraceTab& t) {
+    const TraceView& v = t.v;
+    const i64 f = v.focus();
+    if (f < 0) return notify("No span at the cursor");
+    const TraceIndex& ix = *v.ix;
+    std::vector<u32> tries{static_cast<u32>(f)};
+    for (const u32 o : ix.flow(static_cast<u32>(f))) tries.push_back(o);  // (a dispatch: the call that made it)
+    for (const u32 s : tries) {
+        const std::string place = ix.name_of(ix.spans()[s].place);
+        if (place.empty()) continue;
+        const size_t colon = place.rfind(':');
+        std::string file = place.substr(0, colon);
+        const u32 line = colon == std::string::npos ? 1 : static_cast<u32>(std::max(1L, std::strtol(place.c_str() + colon + 1, nullptr, 10)));
+        if (std::string host, there; split_remote(v.path, &host, &there) && file.starts_with('/')) file = remote_prefix(host) + file;
+        go_to_place(file, line, 1);
+        return;
+    }
+    notify("No source recorded for " + trace_short_name(ix.name_of(ix.spans()[static_cast<size_t>(f)].name)) + " (rocprofv3 keeps an API call's place only with its call stacks)");
+}
+
+bool App::trace_key(const SDL_KeyboardEvent& k) {
+    if (!pane_->doc || !pane_->doc->trace || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
+    TraceTab& t = *pane_->doc->trace;
+    if (!t.v.ix) return k.key != SDLK_ESCAPE && k.key != SDLK_TAB;  // (nothing to move in yet: its keys are not typed)
+    TraceView& v = t.v;
+    const bool shift = k.mod & SDL_KMOD_SHIFT;
+    const bool g = t.g_pending;
+    t.g_pending = false;
+    switch (k.key) {
+        case SDLK_H: v.pan(shift ? -1.0 : -0.1); break;
+        case SDLK_L: v.pan(shift ? 1.0 : 0.1); break;
+        case SDLK_LEFT: v.nudge(-1); break;
+        case SDLK_RIGHT: v.nudge(1); break;
+        case SDLK_EQUALS:
+        case SDLK_PLUS:
+        case SDLK_KP_PLUS: v.zoom(0.5); break;
+        case SDLK_MINUS:
+        case SDLK_KP_MINUS: v.zoom(2.0); break;
+        case SDLK_0:
+        case SDLK_KP_0: v.fit(); break;
+        case SDLK_J:
+        case SDLK_DOWN: v.move_line(1); break;
+        case SDLK_K:
+            if (shift) v.details = !v.details;
+            else v.move_line(-1);
+            break;
+        case SDLK_UP: v.move_line(-1); break;
+        case SDLK_PAGEDOWN: v.move_line(static_cast<int>(std::max<u32>(1, v.lane_rows))); break;
+        case SDLK_PAGEUP: v.move_line(-static_cast<int>(std::max<u32>(1, v.lane_rows))); break;
+        case SDLK_W: v.step_span(true); break;
+        case SDLK_B: v.step_span(false); break;
+        case SDLK_N: v.step_same(!shift); break;
+        case SDLK_F: v.follow(); break;
+        case SDLK_Z: v.zoom_to_span(); break;
+        case SDLK_SPACE: v.fold(); break;
+        case SDLK_X:
+            if (shift) v.show_all();
+            else v.hide();
+            break;
+        case SDLK_M: v.mark = v.cursor; break;
+        case SDLK_G: t.g_pending = !shift; return true;
+        case SDLK_D:
+            if (!g) return true;
+            trace_go_source(t);
+            break;
+        case SDLK_RETURN:
+        case SDLK_KP_ENTER: trace_go_source(t); break;
+        case SDLK_SLASH: {
+            const u64 id = pane_->doc->id;
+            find_choose(kFindInput, "Find spans by name", v.find, [this, id](const std::string& s) {
+                Doc* d = find_doc(id);
+                if (!d || !d->trace || !d->trace->v.ix) return;
+                d->trace->v.set_find(s);
+                if (!s.empty() && d->trace->v.hits.empty()) notify("No span named like \"" + s + "\"");
+                ++d->trace->gen;
+                dirty_ = true;
+            });
+            return true;
+        }
+        case SDLK_ESCAPE:
+            if (!v.find.empty()) v.set_find("");
+            else if (v.mark >= 0) v.mark = -1;
+            else if (v.details) v.details = false;
+            else return false;
+            break;
+        default: return !(k.key >= SDLK_A && k.key <= SDLK_Z) ? false : true;  // (letters are its keys, not text)
+    }
+    ++t.gen;
+    dirty_ = true;
+    return true;
+}
+
+bool App::trace_hit(int px, int py, Pane** pane, u32* row, u32* col) {
+    for (const std::unique_ptr<Pane>& p : panes_) {
+        if (!p->doc || !p->doc->trace) continue;
+        const TraceTab& t = *p->doc->trace;
+        if (px < t.x || py < t.y || px >= p->x1 || py >= p->y1 || !t.cols) continue;
+        const int c = (px - t.x - t.pad_x) / font_->cell_w(), r = (py - t.y - t.pad_y) / font_->cell_h();
+        if (c < 0 || r < 0 || static_cast<u32>(c) >= t.cols || static_cast<u32>(r) >= t.rows) return false;
+        *pane = p.get();
+        *row = static_cast<u32>(r);
+        *col = static_cast<u32>(c);
+        return true;
+    }
+    return false;
+}
+
+bool App::trace_mouse_down(const SDL_MouseButtonEvent& b) {
+    Pane* pane = nullptr;
+    u32 row = 0, col = 0;
+    if (!trace_hit(static_cast<int>(b.x * density_), static_cast<int>(b.y * density_), &pane, &row, &col)) return false;
+    focus_pane(pane);
+    TraceTab& t = *pane->doc->trace;
+    if (b.button == SDL_BUTTON_LEFT && t.v.ix) {
+        t.v.at_cell(row, col);
+        if (b.clicks >= 2) trace_go_source(t);
+        ++t.gen;
+    }
+    dirty_ = true;
+    return true;
+}
+
+bool App::trace_wheel(const SDL_MouseWheelEvent& w) {
+    Pane* pane = nullptr;
+    u32 row = 0, col = 0;
+    if (!trace_hit(static_cast<int>(mouse_x_ * density_), static_cast<int>(mouse_y_ * density_), &pane, &row, &col)) return false;
+    TraceTab& t = *pane->doc->trace;
+    if (!t.v.ix) return true;
+    const SDL_Keymod mod = SDL_GetModState();
+    if (mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) {  // zoom about the pointer
+        if (col >= t.v.lane_col) t.v.cursor = t.v.col_time(col - t.v.lane_col);
+        t.v.zoom(w.y > 0 ? 0.8 : 1.25);
+    } else if (w.x != 0 || (mod & SDL_KMOD_SHIFT)) {
+        t.v.pan((w.x != 0 ? w.x : -w.y) * 0.1);
+    } else {
+        t.v.move_line(-static_cast<int>(std::lround(w.y * 3)));
+    }
+    ++t.gen;
+    dirty_ = true;
+    return true;
+}
+
+std::string App::trace_dump(const std::string& what) {
+    if (!pane_->doc || !pane_->doc->trace) return "no trace tab in front";
+    TraceTab& t = *pane_->doc->trace;
+    if (t.loading) return "loading";
+    if (!t.v.ix) return "failed: " + t.why;
+    if (what == "status") return t.v.status();
+    std::string out = pane_->doc->title;
+    for (u32 r = 0; r < t.grid.rows; ++r) {
+        std::string line = t.grid.text(r);
+        // The tones, as the tests see them: a span's cells' run marked [ ], the cursor's span { }.
+        out += "\n" + line;
+    }
+    if (what == "tones") {
+        out += "\n--";
+        for (u32 r = 0; r < t.grid.rows; ++r) {
+            std::string s;
+            for (u32 c = 0; c < t.grid.cols; ++c) {
+                const u8 tone = t.grid.cells[static_cast<size_t>(r) * t.grid.cols + c].tone;
+                s += tone == 0 ? ' ' : tone == 7 ? '#' : tone == 8 ? '=' : static_cast<char>('0' + tone);
+            }
+            while (!s.empty() && s.back() == ' ') s.pop_back();
+            out += "\n" + s;
+        }
+    }
+    return out;
+}
+
+}  // namespace blit

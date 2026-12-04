@@ -76,7 +76,7 @@ std::string word_at(const Buffer& buf, u64 off) {
 
 // A tab with text of its own to search (not a terminal, a profile, a
 // preview, a picture, a PDF or waves).
-bool has_text(const Doc& d) { return !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table && !d.wave; }
+bool has_text(const Doc& d) { return !d.term && !d.prof && !d.trace && !d.md && !d.image && !d.pdf && !d.table && !d.wave; }
 
 }  // namespace
 
@@ -512,6 +512,7 @@ void App::commands_create() {
     own("Show the GPU's vector registers", {}, [this] { debug_vregs_open(); });
     own("Show the GPU's dispatches", {}, [this] { debug_disp_open(); });
     own("Open a GPU dump\xE2\x80\xA6", {}, [this] { gpu_dump_pick(); });
+    own("Open a trace\xE2\x80\xA6", {}, [this] { trace_pick(); });
     own("Stop when a HIP call fails (on or off)", {}, [this] { debug_toggle_hip_errors(); });
     own("Show the fault report", {}, [this] { debug_fault_open(); });
     own("Show the peripherals", {}, [this] { debug_periph_open(); });
