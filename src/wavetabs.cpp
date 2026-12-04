@@ -1166,7 +1166,7 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
                         std::shared_lock klock(v.kept->mu, std::try_to_lock);
                         const Lane *la = nullptr, *lb = nullptr;
                         if (klock.owns_lock())
-                            if (const WaveView::Counterpart* c = counterpart(v, row, &la, &lb); c && c->differ) {
+                            if (const WaveView::Counterpart* pair = counterpart(v, row, &la, &lb); pair && pair->differ) {
                                 name = (font.can_draw(0x2260) ? "\xE2\x89\xA0 " : "~ ") + name;
                                 ink = ink::kWarning;
                             }
