@@ -246,6 +246,7 @@ struct WaveView {
     double want_from = 0, want_to = 0;  // (the kept view's stretch, set once the traces' width is known)
     char pending = 0;  // m ' d g y: a key waiting for its second
     bool to_trigger = false;  // (an ILA capture's cursor: to its first trigger, once it is read)
+    bool to_end = false;      // (a counterexample's: to its end, the step that failed, once it is read)
     bool touched = false;  // changed by hand: kept from then on
     std::string written;   // the view as last kept
     u64 gen = 1;           // counts up with every change to what is shown
@@ -627,6 +628,15 @@ void start(WaveView& v) {
 
 // An ILA capture's cursor at its first trigger, once it is read (unless it was moved by then).
 void to_trigger(WaveView& v) {
+    if (v.to_end && v.started && v.now.done) {
+        std::shared_lock lock(v.wave->mu, std::try_to_lock);
+        if (!lock.owns_lock()) return;
+        v.to_end = v.to_trigger = false;
+        v.cursor = v.wave->end;
+        v.touched = true;
+        ++v.gen;
+        return;
+    }
     if (!v.to_trigger || !v.started || !v.now.done) return;
     std::shared_lock lock(v.wave->mu, std::try_to_lock);
     if (!lock.owns_lock()) return;
@@ -2113,6 +2123,11 @@ void WaveTabs::bench_step(WaveView& v, bool zoom, int i, bool page) {
         v.clamp();
         ++v.gen;
     }
+}
+
+void WaveTabs::cursor_to_end(WaveView& v) {
+    v.to_end = true;
+    to_trigger(v);
 }
 
 // A time Cmd+clicked in a terminal: the cursor there, in the dump's unit

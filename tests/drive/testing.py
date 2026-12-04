@@ -436,3 +436,232 @@ def test_no_ctest(t):
     t.write("conly/.venv/bin/python", '#!/bin/sh\nprintf "tests/test_v.py::test_one\\ntests/test_v.py::test_two\\n\\n2 tests collected in 0.01s\\n"\n', 0o755)
     got = last(out(t, "workdir:%s;frame;command:Show Tests;frame;testdump" % C, C + "/CMakeLists.txt", env=env), unsaid)
     t.check("ctest not installed, pytest's tests found: said above them", got, "ctest is not installed on %s, so CTest's tests are not listed | tests/test_v.py: .test_one .test_two" % t.machine)
+
+
+# SymbiYosys as it answers `sby -f FILE TASK...`: each task's folder beside
+# the file, with its status and log as sby writes them; bmc finds a
+# counterexample (the trace below), prove passes.
+FAKE_SBY = r"""#!/bin/sh
+[ "$1" = -f ] && shift
+file=$1
+shift
+stem=${file%.sby}
+for task in "$@"; do
+    d=${stem}_$task
+    rm -rf "$d"
+    mkdir -p "$d/engine_0"
+    if [ "$task" = bmc ]; then
+        cp ../trace.vcd "$d/engine_0/trace.vcd"
+        cat >"$d/logfile.txt" <<EOF
+SBY 12:00:00 [$d] engine_0: ##   0:00:00  Checking assertions in step 3..
+SBY 12:00:00 [$d] engine_0: ##   0:00:00  BMC failed!
+SBY 12:00:00 [$d] engine_0: ##   0:00:00  Assert failed in counter: counter.sv:9.13-9.32 (\$assert\$counter.sv:9\$4)
+SBY 12:00:00 [$d] engine_0: ##   0:00:00  Writing trace to VCD file: engine_0/trace.vcd
+SBY 12:00:00 [$d] summary: counterexample trace: $d/engine_0/trace.vcd
+SBY 12:00:00 [$d] summary:   failed assertion counter.no_wrap at counter.sv:9.13-9.32 in step 3
+SBY 12:00:00 [$d] DONE (FAIL, rc=2)
+EOF
+        echo "FAIL 2 0" >"$d/status"
+        echo "$d: FAIL"
+    else
+        echo "SBY 12:00:00 [$d] DONE (PASS, rc=0)" >"$d/logfile.txt"
+        echo "PASS 0 0" >"$d/status"
+        echo "$d: PASS"
+    fi
+done
+"""
+COUNTER_SBY = """[tasks]
+bmc
+prove
+
+[options]
+bmc: mode bmc
+prove: mode prove
+
+[engines]
+smtbmc
+
+[script]
+read -formal counter.sv
+prep -top counter
+
+[files]
+../rtl/counter.sv
+"""
+COUNTER_SV = """module counter (input logic clk, output logic [1:0] count);
+    initial count = 0;
+    always_ff @(posedge clk) count <= count + 1;
+`ifdef FORMAL
+    // (it wraps)
+    always_comb begin
+    end
+    always @(posedge clk)
+        no_wrap: assert (count != 2'd3);
+`endif
+endmodule
+"""
+TRACE_VCD = """$timescale 1ns $end
+$scope module counter $end
+$var wire 1 ! clk $end
+$var wire 2 " count [1:0] $end
+$upscope $end
+$enddefinitions $end
+#0
+0!
+b00 "
+#5
+1!
+b01 "
+#10
+0!
+#15
+1!
+b10 "
+#20
+0!
+#25
+1!
+b11 "
+#30
+0!
+"""
+
+
+def test_formal_runs(t):
+    # An .sby file's tasks are tests in the Tests tab, run with sby in its
+    # folder: how each went from its status, a failed property a problem
+    # at its place (the file as [files] names it), and the counterexample
+    # in a wave tab with the cursor at its end, the step that failed.
+    import os
+
+    setup(t)
+    F = t.path("fv")
+    t.write("fv/rtl/counter.sv", COUNTER_SV)
+    t.write("fv/formal/counter.sby", COUNTER_SBY)
+    t.write("fv/trace.vcd", TRACE_VCD)
+    t.write("fakebin/sby", FAKE_SBY, 0o755)
+    env = {"PATH": t.path("fakebin") + ":" + os.environ["PATH"]}
+    f = F + "/rtl/counter.sv"
+    t.check("the tasks found, under their file", run(t, F, f, "testdump", env=env), "formal/counter.sby: .bmc .prove")
+    t.check("run: bmc failed, prove passed", run(t, F, f, "command:Run the tests;testdump", env=env), "formal/counter.sby: xbmc +prove")
+    t.check("each task's folder written beside the file", os.path.exists(F + "/formal/counter_bmc/status") and os.path.exists(F + "/formal/counter_prove/status"), True)
+    lines = out(t, "workdir:%s;frame;command:Run the tests;testdump;problemsdump" % F, f, env=env)
+    got = last(lines, unsaid)
+    t.check("the failed property: a problem at its line, in the file [files] names", "file rtl/counter.sv" in got and "E 9:13 Assertion failed: counter.no_wrap in step 3 (formal/counter.sby bmc)" in got, True)
+    t.check("said: how they went", last(lines, lambda l: l.startswith("blit: 1 failed")), "blit: 1 failed, 1 passed")
+    # Its waves: w on its row in the Tests tab, and the command.
+    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show Tests;frame;key:w;frame;wavewait;wavedump" % F, f, env=env), unsaid)
+    t.check("w on bmc's row: the counterexample, the cursor at its end", got.split(" ;; ")[0].startswith("trace.vcd: read, cursor 30 ns"), True)
+    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show the test's waves;frame;wavewait;wavedump" % F, f, env=env), unsaid)
+    t.check("Show the test's waves: the first that failed", got.split(" ;; ")[0].startswith("trace.vcd: read, cursor 30 ns"), True)
+    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show Tests;frame;key:Down;key:w" % F, f, env=env), said)
+    t.check("prove's: none, said", got, "blit: Passed: no counterexample")
+
+
+def test_real_sby(t):
+    # SymbiYosys itself, where it is installed with Yosys and a solver: the
+    # same counter's bmc fails at the step it wraps.
+    import shutil
+
+    if not (shutil.which("sby") and shutil.which("yosys") and (shutil.which("yices-smt2") or shutil.which("z3") or shutil.which("bitwuzla") or shutil.which("boolector"))):
+        return t.skip("SymbiYosys is not installed here")
+    setup(t)
+    F = t.path("fv")
+    t.write("fv/rtl/counter.sv", COUNTER_SV)
+    t.write("fv/formal/counter.sby", COUNTER_SBY.replace("[tasks]\nbmc\nprove\n", "[tasks]\nbmc\n").replace("prove: mode prove\n", "").replace("smtbmc", "smtbmc" if shutil.which("yices-smt2") else "smtbmc " + ("z3" if shutil.which("z3") else "bitwuzla" if shutil.which("bitwuzla") else "boolector")))
+    f = F + "/rtl/counter.sv"
+    lines = out(t, "workdir:%s;frame;command:Run the tests;testdump;problemsdump" % F, f)
+    t.check("sby's bmc: failed", last([l for l in lines if l.startswith("formal/")]), "formal/counter.sby: xbmc")
+    got = last(lines, unsaid)
+    t.check("its property a problem at line 9", "file rtl/counter.sv" in got and "E 9:" in got and "Assertion failed" in got, True)
+    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show the test's waves;frame;wavewait;wavedump" % F, f), unsaid)
+    t.check("its counterexample in a wave tab", got.startswith("trace.vcd: read, cursor "), True)
+
+
+# VUnit's run.py as it answers --list and --xunit-xml (a test's own folder
+# under vunit_out, where its waves are written).
+FAKE_RUN_PY = r"""#!/usr/bin/env python3
+# from vunit import VUnit (as a real one would)
+import os, sys
+tests = ["lib.tb_counter.counts", "lib.tb_counter.wraps"]
+args = sys.argv[1:]
+if "--list" in args:
+    print("\n".join(tests))
+    print("Listed %d tests" % len(tests))
+    sys.exit(0)
+xml = args[args.index("--xunit-xml") + 1]
+chosen = [a for a in args if a in tests] or tests
+with open(xml, "w") as f:
+    f.write("<testsuite>")
+    for t in chosen:
+        d = "vunit_out/test_output/%s_0123abcd" % t
+        os.makedirs(d, exist_ok=True)
+        open(d + "/wave.vcd", "w").write(open("wave_%s.vcd" % t.rsplit(".", 1)[1]).read())
+        cls, name = t.rsplit(".", 1)
+        f.write('<testcase classname="%s" name="%s" time="0.5">' % (cls, name) + ('<failure message="count is 3"/>' if name == "wraps" else "") + "</testcase>")
+    f.write("</testsuite>")
+print("ran", " ".join(chosen))
+"""
+FAKE_SVUNIT = r"""#!/bin/sh
+# runSVUnit [--filter A:B]: tests.xml where it runs, as SVUnit writes it.
+filter=
+[ "$1" = --filter ] && filter=$2
+{
+    printf '<testsuites><testsuite name="__ts">'
+    for t in counter_ut.counts_up counter_ut.wraps; do
+        case ":$filter:" in ::|*:$t:*) ;; *) continue ;; esac
+        if [ $t = counter_ut.wraps ]; then printf '<testcase classname="counter_ut" name="wraps"><failure message="wrapped"/></testcase>'
+        else printf '<testcase classname="counter_ut" name="counts_up"/>'; fi
+    done
+    printf '</testsuite></testsuites>'
+} >tests.xml
+echo "$filter" >ran.txt
+"""
+
+
+def test_hdl_runners(t):
+    # VUnit's tests (a run.py that imports vunit), SVUnit's (*_unit_test.sv),
+    # and a runner init.lua adds: each listed in the Tests tab, run with its
+    # JUnit report read, and a test's waves the dump its run wrote, the one
+    # in its own folder.
+    import os
+
+    setup(t)
+    H = t.path("hw")
+    t.write("hw/avu/run.py", FAKE_RUN_PY, 0o755)
+    t.write("hw/avu/wave_counts.vcd", TRACE_VCD)
+    t.write("hw/avu/wave_wraps.vcd", TRACE_VCD.replace("#30\n0!\n", "#30\n0!\n#40\n1!\n"))
+    t.write("hw/sv/counter_unit_test.sv", "module counter_unit_test;\n  `SVUNIT_TESTS_BEGIN\n  `SVTEST(counts_up)\n  `SVTEST_END\n  `SVTEST(wraps)\n  `SVTEST_END\n  `SVUNIT_TESTS_END\nendmodule\n")
+    t.write("fakebin/runSVUnit", FAKE_SVUNIT, 0o755)
+    t.write("hw/mine/tests.cfg", "one\ntwo\n")
+    t.write("hw/mine/go.sh", '#!/bin/sh\nprintf \'<testsuite><testcase name="one"/><testcase name="two"><failure message="no"/></testcase></testsuite>\' >"$1"\n', 0o755)
+    mine = INIT + 'blit.tests.add("Mine", {detect = "tests.cfg", list = "cat tests.cfg", run = "./go.sh {junit}"})\n'
+    env = {"PATH": t.path("fakebin") + ":" + os.environ["PATH"], "BLIT_INIT": t.write("mine.lua", mine)}
+    f = H + "/avu/run.py"
+    # (Python 3 as the project's: run.py is run with it.)
+    t.check(
+        "found: each runner's, under its name and folder",
+        run(t, H, f, "testdump", env=env),
+        "VUnit in avu: .lib.tb_counter.counts .lib.tb_counter.wraps | Mine in mine: .one .two | SVUnit in sv: .counter_ut.counts_up .counter_ut.wraps",
+    )
+    t.check(
+        "run: each as its report says",
+        run(t, H, f, "command:Run the tests;testdump", env=env),
+        "VUnit in avu: +lib.tb_counter.counts xlib.tb_counter.wraps | Mine in mine: +one xtwo | SVUnit in sv: +counter_ut.counts_up xcounter_ut.wraps",
+    )
+    t.check("SVUnit's report, its own, kept", os.path.exists(H + "/sv/tests.xml"), True)
+    t.check("all of SVUnit's: no filter", open(H + "/sv/ran.txt").read(), "\n")
+    got = run(t, H, f, "command:Run the tests;testdump;command:Run the failed tests again;testdump", env=env)
+    t.check("the failed ones again: those alone", open(H + "/sv/ran.txt").read(), "counter_ut.wraps\n")
+    t.check("and how they went", got, "VUnit in avu: +lib.tb_counter.counts xlib.tb_counter.wraps | Mine in mine: +one xtwo | SVUnit in sv: +counter_ut.counts_up xcounter_ut.wraps")
+    # A test's waves: the dump its own folder has (wraps's runs to 40 ns, counts's to 30).
+    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show the test's waves;frame;wavewait;wavedump" % H, f, env=env), unsaid)
+    t.check("Show the test's waves: the first that failed, VUnit's wraps, the dump in its own folder", got.split(" ;; ")[0].startswith("wave.vcd: read") and "40 ns" in got.split(" ;; ")[0], True)
+    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show Tests;frame;key:w;frame;wavewait;wavedump" % H, f, env=env), unsaid)
+    t.check("w on VUnit's counts: its own", got.split(" ;; ")[0].startswith("wave.vcd: read") and "30 ns" in got.split(" ;; ")[0], True)
+    got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show Tests;frame;key:Down;key:Down;key:w" % H, H + "/mine/tests.cfg", env=env), said)
+    # (Down twice: past Mine's heading, to its first.)
+    t.check("a runner that wrote none: said", got.startswith("blit: No waves were written by the last run"), True)
+    # init.lua takes VUnit away.
+    env2 = dict(env, BLIT_INIT=t.write("nov.lua", mine + 'blit.tests.remove("VUnit")\n'))
+    t.check("blit.tests.remove: VUnit's no longer found", run(t, H, f, "testdump", env=env2), "Mine in mine: .one .two | SVUnit in sv: .counter_ut.counts_up .counter_ut.wraps")

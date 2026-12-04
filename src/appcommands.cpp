@@ -531,6 +531,7 @@ void App::commands_create() {
     own("Run the test at the cursor", {}, [this] { test_run_here(); });
     own("Debug the test at the cursor", {}, [this] { test_debug_here(); });
     own("Look for the tests again", {}, [this] { test_find(); });
+    own("Show the test's waves", {}, [this] { test_waves_chosen(); });
     own("Show Tests", {}, [this] {
         if (!panel_px()) panel_toggle();
         panel_show_tests();

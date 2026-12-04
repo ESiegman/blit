@@ -75,6 +75,7 @@ public:
     std::shared_ptr<WaveView> open(const std::string& full, u64 doc, const std::string& root);
     static const std::string& path(const WaveView& v);
     void changed(WaveView& v);  // to be read again once on show (a run that wrote it has ended)
+    static void cursor_to_end(WaveView& v);  // the cursor at the end, once it is read (a counterexample's failing step)
 
     // The views open (`all`, in their tabs' order) looked at again: a file
     // changed on disk, or a run on another machine ended (read again, or

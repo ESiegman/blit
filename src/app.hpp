@@ -1986,6 +1986,10 @@ private:
     void test_debug_here();
     void test_ended(u64 doc);
     void test_take(std::vector<std::string> texts);  // (the run's reports, as read)
+    void tests_changed();  // looked for again (init.lua's runners changed)
+    std::vector<struct TestRunner> test_runners();  // the runners looked for: the built-in ones init.lua left, then its own
+    void test_waves(size_t i);  // a test's waves: its counterexample's trace, else the dump its last run wrote
+    void test_waves_chosen();   // (the Tests tab's chosen test's; none chosen, the first that failed)
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results);  // (a task's output's, as it gives them)
     std::vector<size_t> test_at_cursor();
     const std::vector<std::pair<u32, int>>& test_defs(const Doc& d);

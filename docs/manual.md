@@ -1785,6 +1785,7 @@ front):
 | `blit.build.add(name, spec)`, `blit.build.remove(name)`, `blit.build.systems()`, `blit.build.tasks()`, `blit.build.run(name)` | build systems for the Build tab; see [Building](#building) |
 | `blit.build.matcher(name, spec)` | a pattern for a tool's messages, read as problems; see [Patterns of your own](#patterns-of-your-own) |
 | `blit.project.add(name, spec)`, `blit.project.remove(name)` | kinds of project for the New project tab; see [New projects](#new-projects) |
+| `blit.tests.add(name, spec)`, `blit.tests.remove(name)`, `blit.tests.runners()` | test runners for the Tests tab; see [HDL tests and formal runs](#hdl-tests-and-formal-runs) |
 | `blit.defer(ms, fn)`, `blit.every(ms, fn)`, `blit.schedule(fn)`, `blit.stop(id)` | timers |
 | `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine, or with `host` (a host as `ssh://HOST/…` names it) on that one, by blit's agent there; opts: `cwd` (a folder here, or there; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes, a line at a time from a host), `timeout`; on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned |
 | `blit.machine(opts)` | one look at this machine, or with `host` at another (by blit's agent there): `cpu` (percent of all its cores since the look before; the first look measures a tenth of a second), `cores` (each one's), `memory` and `swap` (`total`, `used`, and memory's `cached`, in bytes), `load` (1, 5 and 15 minutes), `procs` (how many), and `by_cpu` and `by_mem` (the `most` processes using most of each, 5 unless said: `pid`, `user`, `command`, `cpu`, `rss`) |
@@ -5086,8 +5087,8 @@ Python) last said. Where a build folder has been configured and ctest is
 not installed, the tab says so (`ctest is not installed on this Mac`),
 above pytest's tests when it found some.
 
-Enter runs the test chosen (a heading: all under it), **a** all of them,
-**f** the failed ones again, **d** debugs a CTest test (its own command,
+Enter runs the test chosen, **a** all of them,
+**f** the failed ones again, **w** shows its waves (below), **d** debugs a CTest test (its own command,
 as CTest has it) or a pytest test (under debugpy: see
 [Debugging](#debugging)), **c** runs them all with coverage, and Cmd+R looks for
 them again. The commands "Run the tests", "Run the failed tests again",
@@ -5130,6 +5131,60 @@ were skipped, unless told to say more (Catch2's `--durations yes` names
 each, doctest's `-s` each assertion's). Running one of those (Enter, a
 click on its mark) runs its task again; with tests of the runners here,
 they run and it is left out.
+
+### HDL tests and formal runs
+
+**Formal runs**: each SymbiYosys file (`*.sby`) in the project's folder,
+or a folder in it, is listed under its name with a row for each of its
+`[tasks]` (`bmc`, `prove`, `cover`; a file without tasks is one row).
+Running them runs `sby -f FILE TASK…` in the file's folder (one sby for
+each file's tasks chosen), in the output terminal. How each went is
+read from the task's own folder sby writes beside the file
+(`counter_bmc/status`, and its `logfile.txt`): PASS a tick; FAIL, ERROR,
+TIMEOUT and UNKNOWN a cross, with the property that failed and its step
+("Assertion failed at counter.sv:9 in step 3"), or sby's error. A failed
+assertion is a problem in the [Problems tab](#side-panel) at its line, in
+the file as `[files]` names it ("Assertion failed: counter.no_wrap in
+step 3"; a failure in an induction step is not one, as it is not the
+design's). **w** on a task's row, or "Show the test's waves" (the Tests
+tab's test chosen, else the first that failed), opens its counterexample
+(`engine_0/trace.vcd`) in a [wave tab](#waves), the cursor at its end,
+the step that failed.
+
+**Test runners**: VUnit's tests (a `run.py` with `vunit` in it, listed
+with `run.py --list`, run with `--xunit-xml`, by the [project's
+Python](#the-projects-python)) and SVUnit's (the `` `SVTEST``s of each
+`*_unit_test.sv`, named `module_ut.test` as its report names them, run
+with `runSVUnit`, `--filter` for those chosen, its `tests.xml` read) are
+listed under the runner's name and its folder (the project's, or one in
+it), and run in that folder, each runner's in one command. **w** on one
+of their rows opens the dump (`.vcd`, `.fst`) its last run wrote under
+that folder, one whose path names the test first (VUnit's folder for
+each test under `vunit_out/test_output`), else the newest; one that
+wrote none says so. Dumps are written as the testbench or the simulator
+is told to (VUnit with GHDL's `--wave` in `ghdl.sim_flags`, say).
+
+Other runners are added in init.lua, as shell commands blit runs:
+
+```lua
+blit.tests.add("Mine", {
+    detect = "tests.cfg",            -- a file's name or a glob, or a list of them: in the folder or a folder in it
+    contains = nil,                  -- text that file has in it, if it must
+    list = "cat tests.cfg",          -- prints the tests, a name a line (a line with a space is not one)
+    run = "./go.sh {junit}",         -- runs them all, writing a JUnit report to {junit}
+    some = "./go.sh {junit} {tests}",-- runs those chosen (without it: run, with their names after)
+    junit = nil,                     -- or the report run writes itself, in that folder
+})
+blit.tests.remove("SVUnit")          -- a built-in runner (or one of init.lua's) no longer looked for
+blit.tests.runners()                 -- the runners looked for
+```
+
+In the commands `{tests}` is the tests chosen, each a word, `{tests:SEP}`
+the same joined by SEP into one word (SVUnit's `--filter {tests::}`),
+`{junit}` the report's path and `{python}` the project's Python. A
+runner's tests are matched to the report's by name, or by its
+`classname.name`. Where a runner is found and lists none, the tab says
+what its list said last.
 
 ## New projects
 

@@ -111,6 +111,81 @@ std::vector<TestCase> parse_pytest_collect(std::string_view text) {
     return out;
 }
 
+const std::vector<TestRunner>& builtin_test_runners() {
+    static const std::vector<TestRunner> runners = {
+        {"VUnit", {"run.py"}, "vunit", "{python} run.py --list", "{python} run.py --xunit-xml {junit}", "{python} run.py --xunit-xml {junit} {tests}", ""},
+        // (SVUnit's tests: each *_unit_test.sv's `SVTEST(name)s, under its
+        // module's name less _unit_test, with _ut, as its report names them.)
+        {"SVUnit",
+         {"*_unit_test.sv"},
+         "",
+         "for f in *_unit_test.sv; do m=$(sed -n 's/^[[:space:]]*module[[:space:]]*\\([A-Za-z0-9_]*\\)_unit_test.*/\\1/p' \"$f\" | head -1); "
+         "sed -n 's/.*`SVTEST(\\([A-Za-z0-9_]*\\)).*/\\1/p' \"$f\" | sed \"s/^/${m}_ut./\"; done",
+         "runSVUnit",
+         "runSVUnit --filter {tests::}",
+         "tests.xml"},
+    };
+    return runners;
+}
+
+std::vector<std::string> parse_test_list(std::string_view text) {
+    std::vector<std::string> out;
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        std::string_view line = text.substr(at, nl - at);
+        at = nl + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.remove_suffix(1);
+        while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) line.remove_prefix(1);
+        if (line.empty() || line.find_first_of(" \t") != std::string_view::npos) continue;
+        if (std::ranges::find(out, line) == out.end()) out.emplace_back(line);
+    }
+    return out;
+}
+
+namespace {
+std::string sh_quoted(std::string_view w) {
+    std::string out = "'";
+    for (const char c : w) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    return out + "'";
+}
+}  // namespace
+
+std::string test_runner_command(const TestRunner& r, const std::vector<std::string>& ids, const std::string& junit, const std::string& python) {
+    std::string cmd = ids.empty() || r.some.empty() ? r.run : r.some;
+    std::string out;
+    for (size_t at = 0; at < cmd.size();) {
+        const size_t open = cmd.find('{', at);
+        if (open == std::string::npos) {
+            out += cmd.substr(at);
+            break;
+        }
+        out += cmd.substr(at, open - at);
+        const size_t close = cmd.find('}', open + 1);
+        if (close == std::string::npos) {
+            out += cmd.substr(open);
+            break;
+        }
+        const std::string what = cmd.substr(open + 1, close - open - 1);
+        if (what == "junit") out += sh_quoted(junit);
+        else if (what == "python") out += python.empty() ? std::string("python3") : python;
+        else if (what == "tests") {
+            for (size_t i = 0; i < ids.size(); ++i) out += (i ? " " : "") + sh_quoted(ids[i]);
+        } else if (what.starts_with("tests:")) {
+            std::string joined;
+            for (size_t i = 0; i < ids.size(); ++i) joined += (i ? what.substr(6) : "") + ids[i];
+            out += sh_quoted(joined);
+        } else {
+            out += cmd.substr(open, close - open + 1);  // (not one of these: as it is, a shell's ${...} say)
+        }
+        at = close + 1;
+    }
+    // (Run with none chosen and no `some`: the ids after it, as most runners take them.)
+    if (!ids.empty() && r.some.empty() && cmd.find("{tests") == std::string::npos)
+        for (const std::string& id : ids) out += " " + sh_quoted(id);
+    return out;
+}
+
 std::vector<TestOutcome> parse_junit(std::string_view xml) {
     std::vector<TestOutcome> out;
     for (size_t at = 0; (at = xml.find("<testcase", at)) != std::string_view::npos;) {
@@ -156,6 +231,9 @@ std::vector<TestOutcome> parse_junit(std::string_view xml) {
 
 bool outcome_is(const TestOutcome& o, const TestCase& t) {
     if (t.runner == TestCase::kCTest) return o.name == t.id;
+    // (VUnit's "lib.tb.test" is classname "lib.tb", name "test"; SVUnit's "counter_ut.test" the same.)
+    if (t.runner == TestCase::kHdl) return o.name == t.id || (!o.classname.empty() && o.classname + "." + o.name == t.id);
+    if (t.runner == TestCase::kFormal) return false;
     // pytest: "tests/test_a.py::TestK::test_y" is classname "tests.test_a.TestK", name "test_y".
     const size_t sep = t.id.find("::");
     if (sep == std::string::npos || o.name != t.name) return false;
