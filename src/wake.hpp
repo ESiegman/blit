@@ -57,9 +57,17 @@ enum class Wake : Sint32 {
     kJobs = 96,         // a batch job has been submitted, or the queue looked at (appslurm.cpp)
     kBench = 99,        // a benchmark's timer
     kShell = 131,       // a command run from Vim's command line (:!, the ! operator) has ended
-    kResults = 132,     // what an FPGA build came to has been read from its reports
-    kTcl = 133,         // a Tcl session has said something, or ended
+    kSizes = 132,       // a firmware's sizes have been read, or their treemap painted (appsize.cpp)
+    kImage = 133,       // a firmware image has been read, two compared, or the flash read back (appfwimage.cpp)
+    kPower = 134,       // the PPK2's helper has written more, said something, or ended (appppk2.cpp)
+    kKconfig = 135,     // idf.py confserver has replied, or ended (appkconfig.cpp)
+    kBoardAction = 138, // a board's option bytes or eFuses read, or one written (appactions.cpp)
+    kStack = 137,       // the stack usage files have been read (appstack.cpp)
+    kIoc = 136,         // a CubeMX project's package painted, or its pin data fetched (appioc.cpp)
+    kResults = 141,     // what an FPGA build came to has been read from its reports
+    kTcl = 142,         // a Tcl session has said something, or ended
     kWorkbench = 140,   // the workbench's tabs (milestone 24): a JSON file read or filtered, a log's lines, containers or a machine looked at
+    kCpp = 230,         // a C or C++ tool's results read on a worker (appcpp.cpp): remarks, test lists, ...
 };
 
 // The main loop woken for w (from any thread).

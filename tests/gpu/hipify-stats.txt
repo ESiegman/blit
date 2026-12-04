@@ -1,0 +1,33 @@
+[HIPIFY] info: file 'intro.cu' statistics:
+  CONVERTED refs count: 40
+  UNCONVERTED refs count: 1
+  CONVERSION %: 97.6
+  REPLACED bytes: 604
+  TOTAL bytes: 5794
+  CHANGED lines of code: 34
+  TOTAL lines of code: 174
+  CODE CHANGED (in bytes) %: 10.4
+  CODE CHANGED (in lines) %: 19.5
+  TIME ELAPSED s: 0.41
+[HIPIFY] info: CONVERTED refs by type:
+  error: 2
+  device: 2
+  memory: 16
+  event: 9
+  thread: 1
+  include_cuda_main_header: 1
+  type: 2
+  numeric_literal: 7
+[HIPIFY] info: CONVERTED refs by API:
+  CUDA Driver API: 1
+  CUDA RT API: 39
+[HIPIFY] info: CONVERTED refs by names:
+  cuda.h: 1
+  cudaMalloc: 3
+  cudaMemcpy: 6
+[HIPIFY] info: UNCONVERTED refs by type:
+  graph: 1
+[HIPIFY] info: UNCONVERTED refs by API:
+  CUDA RT API: 1
+[HIPIFY] info: UNCONVERTED refs by names:
+  cudaGraphInstantiateWithParams: 1

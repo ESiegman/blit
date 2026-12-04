@@ -12,10 +12,7 @@
 // crosses tiles, each drawing its part), and again along a long one; an
 // event a tick.
 // A row given a colour draws its lines, hexagons and ticks in it (x and z
-// keep theirs). An analog row is a line, its height the value between the
-// least and greatest of the run: each column a stroke from the least to
-// the greatest of its changes (and the value before them), from the lane's
-// pyramid (waveanalog.hpp).
+// keep theirs).
 // Zoomed in past a time unit a pixel, a column is a unit, so edges fall
 // where their times are.
 #include <condition_variable>
@@ -59,13 +56,14 @@ struct WaveLooks {
 
 // A row of a tile: a lane (~0u: nothing, a group's heading), how its
 // values are written (and which bit of it, for a bus opened), and the
-// colour it was given (0: none).
+// colour it was given (0: none). A plot (fmt.analog rows tall) has the
+// scale it is drawn to, and which of its rows this one is (0: its first).
 struct WaveTileRow {
     u32 lane = ~0u;
     WaveFormat fmt;
     u8 colour = 0;
-    // Drawn as a line (an analog row): its values' least and greatest over
-    // the whole run, the row's bottom and top, and the lane's pyramid.
+    u8 part = 0;
+    // (A plot's pyramid, for a column's lowest and highest: none for a float's bits.)
     std::shared_ptr<const WaveRange> range;
     double lo = 0, hi = 0;
 };

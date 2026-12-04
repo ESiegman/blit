@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -59,7 +60,7 @@ RttElf rtt_elf(const Elf& elf) {
 BoardStreams board_streams(const Board& b, const std::string& p, const RttElf& elf, const std::function<u16()>& free_port, const std::string& files,
                            bool standalone) {
     BoardStreams s;
-    if (!b.rtt && !b.semihosting) return s;
+    if (!b.rtt && !b.semihosting && !b.swo) return s;
     // (The board's own ports where it names them: channel n at port + n;
     // else a free port for each.)
     const u16 base = b.rtt_port > 0 ? static_cast<u16>(b.rtt_port) : 0;
@@ -212,12 +213,86 @@ BoardStreams board_streams(const Board& b, const std::string& p, const RttElf& e
         if (b.rtt) s.notes.push_back("The " + p + " preset has no RTT blit reaches");
         if (b.semihosting) s.notes.push_back("The " + p + " preset's semihosting goes to gdb's console, not to a tab");
     }
+    if (b.swo) {
+        if (!arm) {
+            s.notes.push_back("SWO is a Cortex-M's: an ESP32 has none");
+        } else if (p != "openocd") {
+            s.notes.push_back("SWO is reached through OpenOCD (board.debug = \"openocd\"): the " + p + " preset's is not one blit reads yet");
+        } else if (!b.swo_cpu_hz) {
+            s.notes.push_back("SWO needs the core's clock, which the TPIU divides down to the pin's speed: board.swo.cpu_hz (168000000 for an STM32F407 at full speed)");
+        } else if (const u16 port = b.swo_port > 0 ? static_cast<u16>(b.swo_port) : free_port(); !port) {
+            s.notes.push_back("SWO needs a free port for OpenOCD to serve the trace on, and none could be had");
+        } else {
+            if (standalone && s.openocd_words.find(" -c init") == std::string::npos) s.openocd_words += " -c init";  // (semihosting's may have it)
+            for (const std::string& c : swo_commands(b, port)) {
+                if (standalone) s.openocd_words += " -c " + sh_word(c);
+                else s.after.push_back("monitor " + c);
+            }
+            StreamPlan t;
+            t.kind = "swo";
+            t.name = "SWO";
+            t.port = port;
+            t.input = false;
+            s.tabs.push_back(std::move(t));
+        }
+    }
     return s;
+}
+
+std::vector<std::string> swo_commands(const Board& b, u16 port) {
+    // (OpenOCD 0.12's TPIU/SWO objects, src/target/arm_tpiu_swo.c: the
+    // target's config makes one (`tpiu create $_CHIPNAME.tpiu`), `tpiu
+    // names` lists them; `configure -protocol uart -output :PORT` serves
+    // what comes on a TCP port, the formatter off; `enable` once the target
+    // is examined (after init). Then the ITM's ports, and what the DWT
+    // sends, set up by hand: DEMCR.TRCENA, ITM_LAR's key, ITM_TCR (ITMENA,
+    // TSENA, SYNCENA, TXENA, TraceBusID 1), DWT_CTRL (CYCCNTENA, POSTPRESET
+    // 15 and CYCTAP: a PC sample every 16 x 1024 cycles, SYNCTAP 1 for the
+    // syncs, PCSAMPLENA, EXCTRCENA): ARMv7-M ARM C1.6 to C1.8.)
+    const std::string tpiu = "[lindex [tpiu names] 0]";
+    const int baud = b.swo_baud > 0 ? b.swo_baud : 2000000;
+    std::vector<std::string> out = {
+        tpiu + " configure -protocol uart -output :" + std::to_string(port) + " -traceclk " + std::to_string(b.swo_cpu_hz) + " -pin-freq " + std::to_string(baud) + " -formatter off",
+        tpiu + " enable",
+        "itm ports on",
+        "mmw 0xE000EDFC 0x01000000 0",
+        "mww 0xE0000FB0 0xC5ACCE55",
+        "mww 0xE0000E80 0x0001000F",
+    };
+    u32 dwt = 1u | 15u << 1 | 1u << 9 | 1u << 10;
+    if (b.swo_pc) dwt |= 1u << 12;
+    if (b.swo_exceptions) dwt |= 1u << 16;
+    char w[64];
+    std::snprintf(w, sizeof w, "mww 0xE0001000 0x%08X", dwt);
+    out.emplace_back(w);
+    return out;
 }
 
 std::string jlink_channel(int n) { return n ? "$$SEGGER_TELNET_ConfigStr=RTTCh;" + std::to_string(n) + "$$" : std::string(); }
 
 // ---------------------------------------------------------------- OpenOCD's Tcl port
+
+bool board_live(BoardStreams* s, const std::string& p, const std::function<u16()>& free_port, std::string* why) {
+    if (p == "openocd" || p == "esp") {
+        if (!s->tcl_port) {
+            s->tcl_port = free_port();
+            if (!s->tcl_port) return *why = "Live watch needs a free port for OpenOCD's Tcl server, and none could be had", false;
+            s->openocd_words += " -c " + sh_word("tcl_port " + std::to_string(s->tcl_port));
+        }
+        s->live_kind = "openocd", s->live_port = s->tcl_port;
+        return true;
+    }
+    if (p == "qemu") {
+        const u16 port = free_port();
+        if (!port) return *why = "Live watch needs a free port for QEMU's QMP, and none could be had", false;
+        s->qemu_words += " -qmp " + sh_word("tcp:127.0.0.1:" + std::to_string(port) + ",server=on,wait=off");
+        s->live_kind = "qemu", s->live_port = port;
+        return true;
+    }
+    *why = p == "probe-rs" ? "Live watch goes through OpenOCD's Tcl port or QEMU: probe-rs's gdb server holds the probe alone (board.debug = \"openocd\" for an ST-LINK or CMSIS-DAP board)"
+                           : "Live watch is not had through " + p + " yet: OpenOCD's Tcl port and QEMU are its ways";
+    return false;
+}
 
 std::string tcl_command(std::string_view line) { return std::string(line) + '\x1a'; }
 

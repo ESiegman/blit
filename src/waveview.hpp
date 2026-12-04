@@ -39,6 +39,7 @@ struct WaveFormat {
     u8 frac = 0;       // fixed point: bits after the point
     bool sign = true;  // fixed point: Qm.n (signed) or UQm.n
     std::shared_ptr<const WaveEnum> names;  // kEnum
+    u8 analog = 0;     // drawn as a plot this many rows tall (0: as its values); a real's, or a bus's of 64 bits or fewer
     // "Q8.8" or "UQ4.12" (m + n the signal's width); false if not one.
     static bool parse_q(std::string_view s, u32 width, WaveFormat* f);
     std::string q_text(u32 width) const;
@@ -49,6 +50,14 @@ struct WaveFormat {
 // x or z alone in a radix with no digits of its own); a real or a string
 // as the lane has it; an event as "".
 void wave_value(const Lane& lane, u64 i, const WaveFormat& f, std::string* out);
+// Change i of a lane as a number, for a plot: a real as it is, a bus of 64
+// bits or fewer as its format reads it (signed, fixed point, a float;
+// unsigned otherwise); false for one with x or z in it, a string, an event.
+bool wave_number(const Lane& lane, u64 i, const WaveFormat& f, double* out);
+// Whether a lane can be drawn as a plot.
+bool wave_plottable(const Lane& lane);
+// The rows a plot is drawn on when it is first asked for.
+inline constexpr u8 kWavePlotRows = 4;
 // The radix a signal starts in: binary for one bit, the one the dump asks for (an ILA
 // capture's CSV), signed for an integer, hex for another bus.
 WaveRadix wave_radix_default(const WaveVar& v);
@@ -66,7 +75,6 @@ struct WaveSignal {
     u32 var = 0;
     WaveFormat fmt;
     bool open = false;  // a bus shown bit by bit under it
-    bool analog = false;  // drawn as a line (a bus or a real: waveanalog.hpp)
     u8 colour = 0;      // given it (0: none, the group's if it is in one that has one)
 };
 
@@ -81,13 +89,14 @@ struct WaveItem {
 };
 
 // A row as the tab shows it: a signal (a group's member, or not), one bit of
-// a bus opened, or a group's heading.
+// a bus opened, or a group's heading; or one of the rows under a signal
+// drawn as a plot more than a row tall, which its plot goes on into.
 struct WaveRow {
-    enum Kind : u8 { kSignal, kBit, kGroup };
+    enum Kind : u8 { kSignal, kBit, kGroup, kPlot };
     Kind kind = kSignal;
     u32 item = 0;
     u32 member = ~0u;  // (a group's signal: which)
-    u32 bit = 0;       // (kBit: which bit of the lane, from its lowest)
+    u32 bit = 0;       // (kBit: which bit of the lane, from its lowest; kPlot: which row of the plot, from 1)
     u8 depth = 0;      // how far it is indented
 };
 std::vector<WaveRow> wave_rows(const std::vector<WaveItem>& items, const Wave& w);

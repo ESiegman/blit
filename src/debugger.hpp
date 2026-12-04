@@ -121,6 +121,8 @@ public:
         virtual std::string python_exe(const std::string& root) = 0;  // (the project's interpreter, but for uv's: "")
         virtual std::string python_named(const std::string& python, const std::string& root) = 0;
         virtual bool ran_there(const std::string& dir) = 0;
+        virtual bool run_config_choose(const std::string&) { return false; }  // (debug.chain's next)
+        virtual void board_stopped(bool) {}  // (a board's session has stopped, its frames known (true), or ended: the Kernel tab read again)
     };
 
     Debugger(Host& host, u64& gen);
@@ -129,6 +131,7 @@ public:
     Debugger& operator=(const Debugger&) = delete;
 
     bool debug_running() const;
+    std::string debug_gpu_focus() const;  // ("wave (3,0,0)/1 lane 5" while stopped in a GPU wave; "" otherwise)
     void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
     void debug_edit_break();
     void debug_send_breaks(const std::string& path);
@@ -173,13 +176,34 @@ public:
     void debug_fault_open();  // "Show the fault report"
     // A board's peripherals (its SVD): their tab, a register's hover.
     const struct Svd* debug_svd();
+    std::string debug_pack_svd(const std::string& chip);
     void debug_periph_open();  // "Show the peripherals"
     void debug_periph_fill(i64 at);
     void debug_periph_read(const struct SvdPeripheral& p);
+    void debug_periph_read_one(const struct SvdRegister& r, std::function<void()> then);
+    void debug_periph_refill();
+    void debug_periph_write(const struct SvdPeripheral& p, const struct SvdRegister& r, const struct SvdField* f);
     void debug_periph_stopped();
     bool debug_periph_key(const SDL_KeyboardEvent& k);
     bool debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then);
     std::string debug_periph_dump();  // (the tests: the tab's lines)
+    // Live watch (livewatch.hpp): expressions read while the board runs, in a tab of their own.
+    void debug_live_open();                   // "Show the live watch"
+    void debug_live_add(const std::string& typed = {});  // "Watch live..."
+    void debug_live_fill(i64 at);
+    void debug_live_refill();
+    void debug_live_resolve();               // (at a stop: the expressions' addresses, sizes and types)
+    void debug_live_take();                  // (the poller's reads taken in)
+    void debug_live_start(const BoardStreams& s);
+    void debug_live_spans();
+    bool debug_live_key(const SDL_KeyboardEvent& k);
+    std::string debug_live_dump();  // (the tests: the tab's lines)
+    // A board's memory read while its session is stopped (the flash read back: appfwimage.cpp):
+    // `then` given the bytes, and how many of them were read before one could not be.
+    bool debug_board_stopped() const;
+    void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string bytes, u64 read)> then);
+    // A line to the debugger as its console takes it (gdb: one of its commands), while stopped: `then` given its output.
+    void debug_repl(const std::string& line, std::function<void(bool ok, std::string out)> then);
     void debug_fault_fill(bool fresh);
     void debug_fault_relayout();  // (the report's tab, for its split's width now)
     bool debug_fault_key(const SDL_KeyboardEvent& k);  // Enter on the report's stacked PC: its source and instructions
@@ -190,9 +214,14 @@ public:
     void debug_restart();  // the session ended and started again as it was (built again first, as F5 builds)
     std::string debug_in_terminal(const std::string& arguments);  // (the debugger's runInTerminal: a terminal tab running it; what blit answers)
     void debug_attach_pick();
-    void debug_attach(i64 pid);
+    void debug_attach(i64 pid, const std::string& program = {}, const std::string& name = {});
+    void debug_ranks();  // "Debug each MPI rank": a session attached to each rank of the run
     void debug_core_pick();
     void debug_core(const std::string& program, const std::string& core);
+    void debug_rr_record();  // "Record the program with rr" (Linux): in a terminal tab, into blit's cache
+    void debug_rr_pick();    // "Replay an rr recording…": the cache's, the newest first
+    void debug_rr_replay(const std::string& trace);
+    void debug_reverse(const std::string& how);  // a replay's step back: "next", "step", "finish", "continue"
     void debug_send_functions();
     void debug_break_function();
     void debug_set_value(u32 var);
@@ -202,20 +231,39 @@ public:
     void debug_jump_to_cursor();
     bool debug_disasm_front() const;
     void debug_disasm_open();
+    void debug_log_open();
+    void debug_log_fill();
+    void debug_waves_open();   // "Show the GPU's waves"
+    void debug_waves_fill();
+    bool debug_waves_key(const SDL_KeyboardEvent& k);  // Enter on a wave: it is the current thread; / filters
+    void debug_lanes_ask();
+    void debug_vregs_open();  // "Show the GPU's vector registers"
+    void debug_vregs_fill();
+    void debug_disp_open();   // "Show the GPU's dispatches"
+    void debug_pause_overdue();
+    void debug_toggle_hip_errors();
     void debug_disasm_ask(bool from_ip = false);
     void debug_send_instructions();
     void debug_memory_pick();
-    void debug_memory_at(const std::string& expr, const std::string& name);
-    void debug_memory_open(u64 addr, const std::string& name);
+    void debug_memory_at(const std::string& expr, const std::string& name, const std::string& space = {});
+    void debug_memory_open(u64 addr, const std::string& name, const std::string& space = {});
     void debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 byte);
     void debug_memory_page(int by);
     void debug_memory_ask(i64 line, i32 byte);
     void debug_memory_write();
+    void debug_memory_type();
+    void debug_watch_open(u32 w, i32 k);
+    void debug_memory_as(bool picture);
+    void debug_memory_read_whole(u64 addr, struct MemShape shape, const std::string& name, bool picture);
+    void debug_memory_units();  // bytes, or words of 2, 4 or 8 bytes
+    void debug_memory_save();   // the memory shown, to a file
+    void debug_disasm_at();     // "Show the disassembly at…"
     void debug_end();
     void debug_park();
     void debug_switch(size_t i);
     void debug_each_other(const std::function<void()>& fn);
     void debug_start_another();
+    void debug_chain_next();  // (debug.chain: the front session parked, the next configuration's started)
     void debug_sync_session(bool* stopped);
     void debug_command(const std::string& what);
     void debug_frame(u32 i, bool show);
@@ -280,6 +328,7 @@ private:
     Host& host_;
     u64& gen_;
     std::shared_ptr<State> s_;
+    bool catch_hip_ = true;  // rocgdb's `catch hiperr` set in each session ("Stop when a HIP call fails")
 };
 
 }  // namespace blit

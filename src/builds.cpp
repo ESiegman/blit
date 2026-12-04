@@ -869,6 +869,12 @@ void Builds::build_choose(const std::string& key) {
     host_.redraw();
 }
 
+bool Builds::run_config_choose(const std::string& name) {
+    for (const BuildTask& t : s_->tasks)
+        if (t.config && t.name == name) return build_choose(task_key(t)), true;
+    return false;
+}
+
 bool Builds::build_run_named(const std::string& name) {
     State& u = *s_;
     build_settle();
@@ -934,6 +940,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
         // (An FPGA build, said or seen: its reports read, appfpgaresults.cpp.)
         if (!r->key.empty() && !r->stopped && (r->kind == "synthesis" || (r->kind.empty() && (!fpga_tool(r->cmd).empty() || r->timing))))
             host_.fpga_ended(doc, r->key, r->name, r->dir, r->started_at, r->errors, r->warnings);
+        host_.gpu_run_ended(doc, r->dir, r->cmd, status, r->stopped, r->started_at);
         if (!host_.front() && host_.notify_runs() && !r->stopped) {
             char secs[32];
             std::snprintf(secs, sizeof secs, "%.1f s", took);
@@ -958,6 +965,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
     }
     u.running = false;
     u.last_status = status;
+    if (const State::Run* r = u.run_of(doc); status != 0 && !(r && r->stopped) && !u.problems.empty()) host_.run_failed(doc);
     // A flash stopped (or ended badly with no word of the tool's): what its
     // output came to is not what it did ("Flashed 23.2 KB" of three files,
     // the third cut short), but where it stopped.
@@ -1794,7 +1802,29 @@ void Builds::build_read(const std::string& path) {
         State::Read r;
         r.path = path;
         std::string text;
-        if (!fs_read_whole(path, &text, &r.why, 256ull << 20, std::stop_token())) {
+        if (!is_remote(path) && fs_kind(path) == 2) {
+            // A folder: every SARIF file and optimisation remarks file in it
+            // (scan-build's reports, a build's .opt.yaml), however deep.
+            const std::vector<std::string> files = files_under(path, {".sarif", ".opt.yaml"}, 8, 5000);
+            auto exists = [](const std::string& p) {
+                struct stat st;
+                return ::stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+            };
+            std::vector<std::string> kinds;
+            for (const std::string& f : files) {
+                std::string one, kind, ignore;
+                std::vector<BuildProblem> found;
+                if (r.found.size() >= BuildScan::kMaxProblems || !fs_read_whole(f, &one, &ignore, 256ull << 20, std::stop_token())) continue;
+                if (!read_problems(one, f, exists, &found, &kind)) continue;
+                if (std::ranges::find(kinds, kind) == kinds.end()) kinds.push_back(kind);
+                for (BuildProblem& p : found)
+                    if (r.found.size() < BuildScan::kMaxProblems) r.found.push_back(std::move(p));
+            }
+            r.ok = !files.empty();
+            r.kind = std::to_string(files.size()) + (files.size() == 1 ? " file" : " files");
+            for (size_t i = 0; i < kinds.size(); ++i) r.kind += (i ? ", " : ": ") + kinds[i];
+            if (files.empty()) r.why = "it has no SARIF or optimisation remarks files";
+        } else if (!fs_read_whole(path, &text, &r.why, 256ull << 20, std::stop_token())) {
             if (r.why.empty()) r.why = "it is not there";
         } else {
             std::function<bool(const std::string&)> exists;
@@ -1998,6 +2028,10 @@ std::string Builds::build_wait_left() const {
 bool Builds::build_idle() const {
     const State& u = *s_;
     return !u.running && !u.listing && !u.reading && !(u.first && u.first->ended);
+}
+
+bool Builds::build_live() const {
+    return std::ranges::any_of(s_->runs, [](const State::Run& r) { return r.running; });
 }
 
 bool Builds::build_busy() const {

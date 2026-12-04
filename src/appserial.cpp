@@ -13,6 +13,8 @@
 // in what a port sends are decoded in place, with its board's ELF
 // (serial_open; appterm.cpp's SerialCrash), and are problems.
 #include <SDL3/SDL.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <ctime>
@@ -27,6 +29,7 @@
 #include "probes.hpp"
 #include "remote.hpp"
 #include "serialtab.hpp"
+#include "streamplot.hpp"
 #include "usb.hpp"
 #include "wake.hpp"
 
@@ -353,6 +356,83 @@ void App::serial_log_stop() {
     if (was.empty()) return notify("The tab is not being logged");
     s->log_stop();
     notify("Logged to " + was);
+}
+
+// ---------------------------------------------------------------- plots of the numbers in its lines
+
+// The numbers in the lines of the stream tab here plotted: written to a VCD
+// in blit's cache as they come, which a wave tab beside it follows (the
+// tab shown again if it is plotted already).
+void App::stream_plot() {
+    const std::shared_ptr<StreamTab> s = stream_here();
+    if (!s) return;
+    if (const std::shared_ptr<StreamPlot> p = s->plot()) return wave_show(p->path(), false, false);
+    std::string dir = cache_dir();
+    if (dir.empty()) return notify("No folder to keep the plot in (no HOME)", 1);
+    dir += "/numbers";  // (not plots/: the Plots tab's, appplots.cpp)
+    std::string why;
+    if (!fs_mkdirs(dir, &why)) return notify("Cannot make " + dir + ": " + why, 1);
+    static bool swept = false;
+    if (!swept) {  // (plots of runs of blit a day gone: dropped)
+        swept = true;
+        const time_t now = std::time(nullptr);
+        for (const FsEntry& e : fs_list(dir)) {
+            struct stat st{};
+            const std::string f = dir + "/" + e.name;
+            if (!e.dir && (e.name.ends_with(".vcd") || e.name.ends_with(".new")) && ::stat(f.c_str(), &st) == 0 && now - st.st_mtime > 86400) ::unlink(f.c_str());
+        }
+    }
+    std::string name = s->name();
+    for (char& c : name)
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-') c = '-';
+    static u32 made = 0;
+    const std::string path = dir + "/" + name + "-" + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".vcd";
+    auto plot = std::make_shared<StreamPlot>(path, name);
+    if (!plot->error().empty()) return notify(plot->error(), 1);
+    s->set_plot(plot);
+    wave_show(path, false, false);
+    notify("Plotting the numbers in the lines of " + s->name());
+}
+
+void App::stream_plot_stop() {
+    const std::shared_ptr<StreamTab> s = stream_here();
+    if (!s) return;
+    if (!s->plot()) return notify("The tab's numbers are not being plotted");
+    s->set_plot(nullptr);
+    notify("No longer plotting " + s->name() + " (the plot stays as it is)");
+}
+
+void App::stream_plot_save() {
+    const std::shared_ptr<StreamTab> s = stream_here();
+    if (!s) return;
+    const std::shared_ptr<StreamPlot> p = s->plot();
+    if (!p) return notify("The tab's numbers are not being plotted", 1);
+    std::string dir = build_root();
+    if (dir.empty() || is_remote(dir)) dir = default_workdir();
+    std::string name = s->name();
+    for (char& c : name)
+        if (c == ' ' || c == ':' || c == '/') c = '-';
+    const time_t now = std::time(nullptr);
+    tm t{};
+    ::localtime_r(&now, &t);
+    char when[32];
+    std::strftime(when, sizeof when, "%Y%m%d-%H%M%S", &t);
+    std::weak_ptr<StreamPlot> w = p;
+    find_choose(kFindInput, "Save the plot's numbers to", dir + "/plot-" + name + "-" + when + ".csv", [this, w](const std::string& typed) {
+        const std::shared_ptr<StreamPlot> plot = w.lock();
+        if (!plot || typed.empty()) return;
+        const std::string path = full_path(typed);
+        std::string why;
+        if (!fs_write(path, plot->csv(), &why)) return notify("Not saved: " + why, 1);
+        notify("Saved " + std::to_string(plot->lines()) + " lines of numbers to " + path);
+    });
+}
+
+// A plot written to since: the wave tab following it told (read on when it is on show).
+void App::stream_plot_news(const Doc& d) {
+    const std::shared_ptr<StreamTab> s = term_stream(d);
+    const std::shared_ptr<StreamPlot> p = s ? s->plot() : nullptr;
+    if (p && p->take_written()) wave_changed(p->path());
 }
 
 void App::serial_send_pick() {

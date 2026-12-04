@@ -182,6 +182,26 @@ def test_copy_as_wavedrom(t):
     t.check("WaveDrom: copied, and said", any("Copied 3 signals as WaveDrom" in l for l in got), True)
 
 
+def test_plots(t):
+    # a: a real, or a bus of 64 bits or fewer, drawn as a plot four rows tall
+    # (its scale its lowest and highest), and back; a bit is not one; kept
+    # in the view.
+    W = setup(t)
+    j5 = ";".join(["key:j"] * 5)
+    lines = run(t, "1600x900", "frame;wavewait;%s;key:a;frame;wavewait;wavedump" % j5, W + "/pyvcd.vcd")
+    t.check("a: the real a plot", row(lines, "  top.uart.volts"), ">  top.uart.volts = 3.3, a plot 4 rows tall from 0.11 to 3.3")
+    t.check("its rows under it: the next row the next signal's", row(lines, "  top.uart.sent").strip(), "top.uart.sent =")
+    lines = run(t, "1600x900", "frame;wavewait;%s;key:a;key:j;key:j;key:j;key:j;key:j;key:j;key:a;frame;wavewait;wavedump" % j5, W + "/pyvcd.vcd")
+    t.check("a bus, signed: a plot of its numbers", row(lines, "  top.uart.fifo.level"), ">  top.uart.fifo.level = 0 signed, a plot 4 rows tall from 0 to 1")
+    lines = run(t, "1600x900", "frame;wavewait;%s;key:a;key:a;wavedump" % j5, W + "/pyvcd.vcd")
+    t.check("a again: its values", row(lines, "  top.uart.volts"), ">  top.uart.volts = 3.3")
+    lines = run(t, "1600x900", "frame;wavewait;key:j;key:j;key:j;key:a;wavedump", W + "/pyvcd.vcd")
+    t.check("a bit: not a plot", row(lines, "  top.uart.tx"), ">  top.uart.tx = 1")
+    run(t, "1600x900", "frame;wavewait;%s;key:a;frame;wavewait" % j5, W + "/pyvcd.vcd")
+    lines = run(t, "1600x900", "frame;wavewait;frame;wavewait;wavedump", W + "/pyvcd.vcd", keep=True)
+    t.check("kept in the view", row(lines, "  top.uart.volts").lstrip(">").strip(), "top.uart.volts = 3.3, a plot 4 rows tall from 0.11 to 3.3")
+
+
 def test_next_change(t):
     # The cursor to the next change of the row chosen (n, N back), and the values there.
     W = setup(t)
@@ -295,28 +315,6 @@ def test_radixes(t):
     t.check("steps in Q30.2", row(lines, "tb.steps"), ">  tb.steps[31:0] = -1.75 fixed")
     lines = run(t, "1600x900", flt + ";key:r;key:r;key:r;key:r;wavedump", icarus)
     t.check("steps as a float (0xfffffff9: a NaN)", row(lines, "tb.steps"), ">  tb.steps[31:0] = -nan float")
-
-
-def test_analog(t):
-    # a: a bus (or a real) drawn as a line between the least and greatest
-    # of the run, in its radix (signed: its least below 0); a again: values;
-    # a bit cannot be one. Kept in the view.
-    W = setup(t)
-    icarus = W + "/icarus.vcd"
-    count = "frame;wavewait;key:j;key:j;key:j;key:j"
-    lines = run(t, "1600x900", count + ";key:a;frame;frame;wavedump", icarus)
-    t.check("a: count as a line, from 0 to its greatest", re.match(r"^>  tb\.count\[7:0\] = \S+ hex analog 0 to \d+$", row(lines, "tb.count")) is not None, True)
-    lines = run(t, "1600x900", count + ";key:a;frame;key:a;frame;wavedump", icarus)
-    t.check("a again: values", row(lines, "tb.count").endswith(" hex"), True)
-    steps = "frame;wavewait;key:0" + ";key:j" * 10
-    lines = run(t, "1600x900", steps + ";key:a;frame;frame;wavedump", icarus)
-    t.check("a signed one: its least below 0", re.match(r"^>  tb\.steps\[31:0\] = \S+ signed analog -\d+ to \d+$", row(lines, "tb.steps")) is not None, True)
-    lines = run(t, "1600x900", "frame;wavewait;key:j;key:j;key:j;key:j;key:j;key:a;frame;toastdump", icarus)
-    t.check("a on a bit: said", any("Only a bus or a real can be drawn as a line" in l for l in lines), True)
-    # (Kept: opened again, still a line.)
-    run(t, "1600x900", count + ";key:a;frame;frame;wavedump", icarus)
-    lines = run(t, "1600x900", "frame;wavewait;frame;wavedump", icarus, keep=True)
-    t.check("kept in the view", " analog " in row(lines, "tb.count"), True)
 
 
 def test_the_view(t):

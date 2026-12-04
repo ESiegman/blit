@@ -1,5 +1,5 @@
 #pragma once
-// A lane drawn as a line (the wave tab's analog rows): its changes as
+// A lane drawn as a plot (the wave tab's plots): its changes as
 // numbers (a bus read unsigned, signed or in fixed point, a real as it
 // is), and their least and greatest over any stretch of changes, from a
 // pyramid of blocks: 16 changes, 16 of those, and so on, so that a pixel

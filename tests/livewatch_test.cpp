@@ -1,0 +1,61 @@
+// livewatch.hpp's decoding and parsing (ctest: livewatch): a type from
+// gdb's ptype, the bytes in words, the spans batched, and the two servers'
+// answers read.
+#include <cstdio>
+#include <string>
+
+#include "livewatch.hpp"
+
+using namespace blit;
+
+static int failed = 0;
+
+static void check(const char* what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what, want.c_str(), got.c_str());
+    ++failed;
+}
+
+static std::string bytes(std::initializer_list<int> b) {
+    std::string s;
+    for (const int c : b) s += static_cast<char>(c);
+    return s;
+}
+
+int main() {
+    check("unsigned", live_format(live_type("type = volatile unsigned int", 4), bytes({0x10, 0x27, 0, 0}), false), "10000");
+    check("unsigned, hex", live_format(live_type("type = unsigned int", 4), bytes({0x10, 0x27, 0, 0}), true), "0x00002710");
+    check("signed", live_format(live_type("type = int", 4), bytes({0xff, 0xff, 0xff, 0xff}), false), "-1");
+    check("short", live_format(live_type("type = short", 2), bytes({0xfe, 0xff}), false), "-2");
+    check("char", live_format(live_type("type = char", 1), bytes({'A'}), false), "65 'A'");
+    check("unsigned char", live_format(live_type("type = unsigned char", 1), bytes({200}), false), "200");
+    check("float", live_format(live_type("type = float", 4), bytes({0, 0, 0x50, 0x40}), false), "3.25");
+    check("double", live_format(live_type("type = const double", 8), bytes({0, 0, 0, 0, 0, 0, 0xf8, 0x3f}), false), "1.5");
+    check("bool", live_format(live_type("type = _Bool", 1), bytes({1}), false), "true");
+    check("pointer", live_format(live_type("type = struct motor *", 4), bytes({0x10, 0, 0, 0x20}), false), "0x20000010");
+    const LiveType e = live_type("type = enum mode {IDLE, RUN = 4, STOP}", 4);
+    check("enum's name", live_format(e, bytes({5, 0, 0, 0}), false), "STOP (5)");
+    check("enum, not named", live_format(e, bytes({9, 0, 0, 0}), false), "9");
+    check("enum shown", e.shown, "enum mode");
+    const LiveType a = live_type("type = float [3]", 12);
+    check("array", live_format(a, bytes({0, 0, 0x80, 0x3f, 0, 0, 0, 0x40, 0, 0, 0x40, 0x40}), false), "{1, 2, 3}");
+    check("array shown", a.shown, "float [3]");
+    check("2-D array", live_format(live_type("type = unsigned char [2][2]", 4), bytes({1, 2, 3, 4}), false), "{1, 2, 3, 4}");
+    check("struct: its words", live_format(live_type("type = struct motor {\n    int speed;\n    float duty;\n}", 8), bytes({1, 0, 0, 0, 0, 0, 0x80, 0x3f}), false),
+          "0x00000001 0x3f800000");
+    check("typedef'd unsigned", live_format(live_type("type = uint16_t", 2), bytes({0xff, 0xff}), false), "65535");
+
+    std::string spans;
+    for (const LiveSpan& s : live_spans({{0x20000010, 4}, {0x20000000, 4}, {0x20000100, 2}, {0x20000014, 8}, {0x30000000, 0}}))
+        spans += std::to_string(s.addr - 0x20000000) + "+" + std::to_string(s.len) + " ";
+    check("spans: near ones together, far ones apart, empty ones none", spans, "0+28 256+2 ");
+
+    std::string out, why;
+    check("OpenOCD's answer", live_tcl_bytes("0x3 0x0 0xff 0x10", 4, &out, &why) ? out : "false: " + why, bytes({3, 0, 0xff, 0x10}));
+    check("OpenOCD's error", live_tcl_bytes("Error: Failed to read memory at 0x00000000", 4, &out, &why) ? out : why, "Error: Failed to read memory at 0x00000000");
+    check("QEMU's xp", live_xp_bytes("0000000020000000: 0x01 0x02 0x03 0x04 0x05 0x06 0x07 0x08\r\n0000000020000008: 0x09 0x0a\r\n", 0x20000000, 10, &out, &why) ? out : "false: " + why,
+          bytes({1, 2, 3, 4, 5, 6, 7, 8, 9, 10}));
+    check("QEMU's short answer", live_xp_bytes("0000000020000000: 0x01\r\n", 0x20000000, 2, &out, &why) ? out : why, "QEMU answered 1 bytes of 2");
+    if (!failed) std::printf("livewatch: all passed\n");
+    return failed ? 1 : 0;
+}

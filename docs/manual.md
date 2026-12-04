@@ -2993,7 +2993,11 @@ it with `scancel`, after asking. An array's tasks are one row,
 `48211_%a`, counted by state (`2 R 8 PD`). An `#SBATCH` line after the
 script's first command, which sbatch takes no notice of, is said when the
 file is submitted. Slurm 21 and later are read (their JSON changed in 23;
-both forms are).
+both forms are). For a GPU job whose kernel hangs, *Dump a batch job's GPU
+waves* sends its steps SIGQUIT (`scancel --signal=QUIT`, after asking):
+a program run with ROCm's rocr-debug-agent (`HSA_TOOLS_LIB` in the
+script) writes every wave to its log, which then opens as a *GPU dump*,
+its places problems; one without the agent ends.
 
 What it needs:
 
@@ -3205,6 +3209,47 @@ Each recording opens in a tab of its own:
     stackcollapse, py-spy and `heaptrack_print -F` write them; a frame
     written `name (file.py:12)` keeps its file and line.
   - perf script's text, and blit's own kept profiles.
+  - a recording as the profiler left it: `perf.data` (read with `perf
+    script`) or an Instruments `.trace` folder (chosen whole; its Time
+    Profiler, Virtual Memory or System Call table exported with `xctrace
+    export`, and the frames xctrace left unnamed named with `atos`).
+  - Valgrind's: massif's `massif.out.*` (where the heap's peak came from,
+    with the heap over time as a memory lane under the timeline) and
+    callgrind's `callgrind.out.*` (its call graph as stacks, weighed in
+    instructions).
+  - heaptrack's `heaptrack.*.gz` or `.zst`, through `heaptrack_print`: the
+    peak heap by where it was allocated.
+  - Tracy's: a `.tracy` capture (exported with `tracy-csvexport`) or that
+    CSV, each zone on its thread's lane.
+
+**Attaching.** "Attach the profiler to a running program…" lists your
+processes and records the one chosen (`perf record -p`, `xctrace record
+--attach`) until **Stop**; the profile opens as a recording does.
+
+**Counting events.** "Count the Profile tab's program's events (perf
+stat)" (Linux) runs the program under `perf stat` and opens its counters
+(cycles, instructions, branch and cache misses, each with its rate) as a
+table.
+
+**What each instruction cost.** perf records where in its function each
+sample was (`symoff`), and xctrace where in its image; **I** in a
+profile's tab (or "Show the profiled function's instructions by cost")
+disassembles the function chosen in its list from its program
+(`nm` finds it, `objdump -d -l` disassembles it, with its source lines)
+and opens it with each instruction's share of the function's own time
+before it. A program built since the recording disassembles as it is now,
+so record again after building.
+
+**A build's times.** "Read the build's times…" reads a build folder: every
+Clang `-ftime-trace` JSON in it as one profile, each file compiled on a
+lane of its own and what its compile spent its time on (parsing which
+header, instantiating which template, which optimisation pass) as the
+flame graph; and ninja's `.ninja_log` as another, its steps (compiles,
+archives, links) on lanes as they ran at once.
+
+**Tracy.** "Capture with Tracy…" asks how many seconds, runs
+`tracy-capture` against a program built with Tracy on this machine, and
+opens the capture.
 
 Each profile is **kept** beside the project, in `.blit/profiles` in the
 folder being worked in (or the program's folder when none is), as
@@ -3562,15 +3607,29 @@ it, Delete takes it away), and what the program printed.
   instruction it stopped at marked as the line is. There F10 and F11 step
   an instruction at a time, and F9 puts a breakpoint at an instruction (the
   Debug tab lists them under *Instruction breakpoints*). It follows the
-  frame chosen.
+  frame chosen. *Show the disassembly at…* shows it at an address, a
+  function or what an expression points to instead, until the next stop.
 - **Memory.** *Show memory at…* opens a page of memory (4 KB) where an
   expression points (`&total`, `p`, `0x16fdfe0c8`), the cursor on that
-  byte; M on a variable in the Debug tab opens where the variable is. Each
-  line is sixteen bytes, as numbers and as characters, `??` where it cannot
-  be read. It is read again at each stop, what changed since in the accent.
-  *Write to memory at the cursor…* writes bytes typed as hex (`2a 00`)
-  where the cursor is; *Next page of memory* and *Previous page of memory*
-  turn the pages.
+  byte; a length after a comma shows that much instead (`buf, 64`,
+  `0x20000000, 0x400`). M on a variable in the Debug tab opens where the
+  variable is. Each line is sixteen bytes, as numbers and as characters,
+  `??` where it cannot be read. It is read again at each stop, what changed
+  since in the accent. *Show memory as bytes or words…* shows it as bytes
+  or as words of 2, 4 or 8 bytes (little-endian, the most significant digit
+  first). *Write to memory at the cursor…* writes bytes typed as hex (`2a
+  00`) where the cursor is, or with words shown, the word under it typed as
+  a number; *Next page of memory* and *Previous page of memory* turn the
+  pages, as long as what is shown; *Save the memory shown…* writes its
+  bytes to a file (those that could not be read as 0, and said).
+- **Registers.** A frame's Registers scope shows whole numbers in hex, and
+  a core's status registers in words after their values: on a Cortex-M
+  `xpsr` as its flags (upper case set, lower case clear: `nZCvq`), T and
+  the exception it is in (`Thread mode`, `HardFault (3)`, `IRQ 21`),
+  `control` (`privileged, MSP`), `primask`, `basepri` and `faultmask`; on
+  RISC-V `mstatus` (`MIE mpie MPP=M`) and `mcause` (`illegal
+  instruction`). A scope the debugger calls expensive is listed shut, and
+  read only when it is opened.
 - **The values in the code.** While it is stopped, each line of the
   function it stopped in, from its start to where it stopped, has after it
   the values of the variables it names (those of the frame shown; not in a
@@ -3584,6 +3643,12 @@ it, Delete takes it away), and what the program printed.
   while another is shown comes to the front, and one that ends gives its
   place to another. Each has its own threads, stack, variables, output,
   writes watched and breakpoints at instructions.
+  *Debug each MPI rank* attaches a session to each rank of a running MPI
+  job, named for its rank (`rank 0`, `rank 1`…): the processes whose
+  environment names their rank (Open MPI's `OMPI_COMM_WORLD_RANK`, PMIx's,
+  MPICH's `PMI_RANK`, Slurm's `SLURM_PROCID`), launchers and shells left
+  out, of the Run button's program (else the one most of them run), on
+  the project's machine; a HIP program's with rocgdb. On Linux.
 - **Completing what is evaluated.** Tab in the Evaluate box completes
   what is typed as the debugger would: one answer goes in, several that
   share more than is typed that much, else a list of them to choose from.
@@ -3664,12 +3729,51 @@ and number ("GPU wave (0,0,0)/0"), are one row under the program's own
 threads, *GPU waves* and how many (there may be thousands): Right or Enter
 lists them below the variables (Left shuts the list), and the wave that
 stopped, and the one whose stack is shown, are under that row all the
-same. A program on another machine (`ssh://host/...`) is
+same. While it is stopped in a wave, the status bar says which, and its
+lane: `wave (3,0,0)/1 lane 5`. *Show memory at…* reads a GPU address
+space too, written as rocgdb writes one (`local#0x10` for the work-group's
+LDS, `private_lane#0x0` for the lane's scratch, `private_wave#`), at the
+current wave and lane; a pointer rocgdb prints in one opens there. A
+program on another machine (`ssh://host/...`) is
 debugged there, with that machine's debugger, its source opened from
 there; F5 waits for nothing there: the Debug tab says *Starting on host…*,
 and F5 again (or Shift+F5) calls it off. Stopping never waits for the
 debugger to end. Build what is debugged with `-g` (and `-O0` to step
 through it as written).
+
+**The project's own debugger commands.** A `.lldbinit` in the project's
+folder is read by lldb-dap as it starts (its `initCommands`), and a
+`.gdbinit` there by gdb before the program runs: breakpoints, settings and
+pretty printers of the project's own.
+
+**Watches opened.** A watch with members (a struct, a class, an array)
+opens as a variable does: Right or Enter shows its members under it, Left
+shuts it, and it stays open at the next stop.
+
+**Memory as values.** "Show the memory as…" shows the memory tab as values
+of a type (`i8` to `u64`, `f32`, `f64`, little-endian), from the address
+asked for, or as bytes again. "Show memory as a table…" and "Show memory
+as a picture…" read what an expression points at, whole, as a shape:
+`f32 8x8` (columns by rows) opens as a table, `u8 640x480x3` (width by
+height by channels) as a NumPy array in the picture inspector. Both are
+files in blit's cache (`memory/`).
+
+**rr** (Linux). "Record the program with rr" records a run of the program
+F5 debugs in a terminal tab (its input and output are the terminal's),
+into blit's cache; "Replay an rr recording…" replays one in gdb, the same
+run every time, as often as you like. Breakpoints, stepping and continuing
+work as they do in a live program, and so does going backwards: **Step
+back**, **Step back into**, **Step back out of the function** and
+**Continue backwards** (gdb's `reverse-next`, `reverse-step`,
+`reverse-finish` and `reverse-continue`). rr needs gdb 14 or later, and
+`perf_event_paranoid` at 1 or less to record.
+
+**Crashes.** "Open a crash…" lists macOS's crash reports
+(`~/Library/Logs/DiagnosticReports/*.ips`) and opens the one chosen in the
+Problems tab: the crash at the program's own frame, why it crashed (the
+exception and signal), and the crashed thread's frames under it. On Linux
+it lists systemd's cores (`coredumpctl`), and debugs the one chosen as a
+core file.
 
 A run configuration with a [board](#the-board-probe-and-port) is
 debugged on the board, through its preset: F5 builds it, flashes it,
@@ -3691,6 +3795,10 @@ folder has not been configured yet (a fresh clone) configures it first
 be outside the project (an absolute `binaryDir`), and its configure
 preset may be the other presets file's; one whose `binaryDir` has a macro
 blit cannot know (`$env{}`, `$penv{}`) is built alone.
+A make project also has a `compile_commands.json` task, for clangd:
+`compiledb -n make` (make's dry run: nothing is built) where compiledb is
+installed, else Bear watching a build of everything (`bear -- make -B`);
+with neither, it says so.
 
 Each task is a command run by the shell. Enter runs the one chosen; Space
 makes it the one the **Run button** at the window's top right runs
@@ -3703,6 +3811,14 @@ the folder is looked at again (a configure makes a build folder, whose
 tasks then show). Each task's row says how its last run went ("running…",
 "done", "failed: exited with code 2"), with what its output said it came
 to (below: "done · 12 passed, 1 failed, 2 skipped").
+
+When a run fails and its first problem has scrolled off the top of the
+output, the output is scrolled back to show the line that says it, two
+rows below the top. The output's end is a scroll away (or a key typed to
+the terminal). The terminals' split opens at 30% of the space it is put
+under; `terminal.split_height` sets that, as a share (`0.5`) or a number
+of rows (`20`). A height you set by dragging or "Make the split
+taller" is kept for the next runs.
 
 **Stop** (`■ Stop`, or Cmd+.) ends the run's program as Ctrl+C in a
 terminal would (a tool's own way to stop, which lets go of a probe), and
@@ -4005,6 +4121,27 @@ brought into view. (Instructions of an inlined function from a header are
 of the header's lines, so none of the file's.) The command again, from
 the assembly, goes back to the file.
 
+C++'s names are demangled as the source writes them ("Show the
+assembly's names mangled or demangled" switches). "Change the compiler's
+options for the assembly…" adds options of your own after the file's
+(`-O3 -march=native`), kept for the file until changed. "Show the file
+preprocessed beside it" opens what the preprocessor makes of it (`-E`, the
+same command), linked to the file line by line as the assembly is, by its
+line markers, which are taken out.
+
+"Run the static analyzer on the file" and "…on the project" (every file
+the `compile_commands.json` has) run Clang's (`--analyze`) where the
+compiler is Clang, else GCC's (`-fanalyzer`), in the output terminal: its
+warnings are problems, each step of the path it found a note under its
+warning.
+
+"Read the optimisation remarks…" reads a Clang `-fsave-optimization-record`
+file (`.opt.yaml`), or every one in a build folder (a HIP program's
+device's among them, by its GPU): what the optimiser did not do (an
+inlining it missed, a loop it did not vectorise) as warnings at their
+places, its pass as their code; and every remark, done or not, as a table
+by pass.
+
 ```lua
 -- In init.lua: a system of your own (files that say it is there, its tasks).
 blit.build.add("Cargo", {
@@ -4078,6 +4215,13 @@ blit.build.matcher("uvm", {
 })
 ```
 
+**Porting CUDA.** A task that runs `hipify-clang --print-stats` has its
+statistics in a *HIPIFY statistics* tab when it ends (the one tab, filled
+again by the next such run): references converted and not, for each file
+and all of them, then by API, by kind and by name, those not converted
+first. What hipify-clang could not convert it says as clang's warnings,
+which are problems at their places as any compiler's are.
+
 ### Problems from a file
 
 **Read the problems from this file…** (in the command search) reads a
@@ -4100,6 +4244,10 @@ thread of its own, here or on another machine). It may be:
   code, its children (and a `note` after it) as its notes; paths from
   the file's folder. A build's log of them (an array for each file
   compiled, make's lines between) is read too.
+- **a macOS crash report** (`.ips`): the crash at the program's own
+  frame, as an error, why it crashed (the exception, the signal, the
+  address) as its message, and the crashed thread's frames as its notes.
+- **a folder**: every SARIF file and optimisation record in it, at once.
 - **anything else**, a log (a run in tmux, a CI step's, a Vivado log),
   read as a build's output is, from the log's folder.
 
@@ -4291,6 +4439,23 @@ button runs, Debug, Profile and the tests. One kind is a capture preset,
 Run button, with Xcode's `gpucapture` (`gpucapture start -p PID -o
 FILE`), into `.blit/captures/NAME-DATE-TIME.gputrace`, and says where.
 The program must be using a Metal device; on a Mac only.
+
+The other, `"capture": "rocm"`, is for a HIP program on an AMD GPU: the
+Run button runs it with ROCm's rocr-debug-agent (`HSA_TOOLS_LIB` names
+`librocm-debug-agent.so.2`, looked for under `$ROCM_PATH/lib` (the
+environment's own `ROCM_PATH`, if it sets one),
+`/opt/rocm*/lib` and `/opt/rocm/core-*/lib` on the machine it runs on,
+after any tools already named), which writes every wave of a GPU fault to
+`.blit/gpu-dumps/NAME.txt`. When the run fails, that dump opens as a *GPU
+dump* tab, as *Open a GPU dump…* would: the waves grouped by kernel,
+reason and place, each group a problem at its line (F8). For a kernel
+that hangs instead, *Dump the GPU's waves* (Command search) sends the
+running program SIGQUIT, on which the agent writes every wave there, and
+opens that dump the same way (on Linux, where the agent is). Debug runs
+without it, since rocgdb does the agent's work there. A configuration
+whose own `env` runs the agent (`HSA_TOOLS_LIB`, and
+`ROCM_DEBUG_AGENT_OPTIONS` with `--output=FILE`) has its dump opened the
+same way.
 
 ### Another editor's tasks and launch configurations
 
@@ -4728,6 +4893,23 @@ or Renode's platform (a `.repl`), else the chip; `script`, Renode's
 configuration's own `debug.arguments` and `debug.after`, where it has
 them, are laid over the preset's and run after its commands.
 
+**Chained sessions.** A run configuration's `debug.chain` names other
+run configurations, in order, whose sessions start after its own: a
+second core, the network core of an nRF53, a bootloader and its
+application. F5 starts the configuration's session; once it has first
+stopped (at `main`), it is kept aside and the next one in the chain is
+built, flashed and started as F5 would start it, and so on. All of them
+are then listed under *Sessions* in the Debug tab, with the last in
+front, and the configuration that began the chain is chosen again. If a
+session in the chain ends before it stops, the rest are not started, and
+blit says which one ended.
+
+```json
+{ "name": "m7", "program": "build/cm7.elf", "board": { ... },
+  "debug": { "chain": ["m4"] } },
+{ "name": "m4", "program": "build/cm4.elf", "board": { ... } }
+```
+
 The gdb must be 14 or later, built with Python (gdb's DAP is written in
 it): where it is not installed, too old, or built without Python, F5 says
 so with the machine (`arm-none-eabi-gdb is not installed on this Mac (nor
@@ -4765,6 +4947,69 @@ stopped, **Cmd+I** (Vim's `K`) on `PERIPH->REG` in the source (as CMSIS's
 headers name them: `USART2->CR1`) shows that register: its address, size,
 access and description, its value now and its fields (in hex, as the tab
 writes them).
+
+Without `board.svd`, the SVD of the chip's pack is used when *Find the
+pack for this chip…* has fetched it before. On a Cortex-M (as the SVD's
+`<cpu>` says, else as its registers say at a stop) the core's own
+peripherals are added after the chip's, at the architecture's addresses,
+so a board with no SVD at all still has them: **NVIC**, each interrupt's
+enable, pending, active and priority (as wide as the SVD's
+`nvicPrioBits`), named from the SVD's interrupts (`USART2`); **SCB**, with
+CPUID, ICSR, VTOR, AIRCR, the handler priorities and the fault status
+registers; **SysTick**; and the **MPU** (the v6-M, v7-M or v8-M layout:
+RNR chooses the region RBAR and the rest show). A chip's own SCB, SysTick
+or MPU, where its SVD has one, stays in their place; its NVIC gives way.
+
+The tab's keys, while the board is stopped:
+
+- **F2** on a register writes it whole (a number: `0x1234`, `0b101`,
+  `42`); on a field, its named values to choose from (or a number), and
+  only that field is written: the register is read, the field changed in
+  it, and written back, with the bits of the other fields that a 1 clears
+  or a 0 sets (the SVD's `modifiedWriteValues`: `oneToClear`, ...)
+  written as the value that leaves them as they are. Read-only fields and
+  registers, and a field of a register that cannot be read, say why not.
+  The register is read again after.
+- **Right** and **Left** open and shut a peripheral (Enter too); **Enter**
+  on a register reads it again, even one that reading changes.
+- **r** reads the open peripherals again, and the register under the
+  cursor even where reading it changes it.
+- **h** shows values in hex, binary or decimal in turn.
+- **p** pins the peripheral to the top (kept in the folder's session).
+- **/** filters by the name of a peripheral, its group or a register;
+  nothing typed shows them all.
+
+Values that changed since the stop before are in the accent colour.
+
+**Live watch.** **Watch live…** adds an expression, a global's or a
+static's (`motor.speed`, `samples[3]`, `state`), to the **Live watch**
+tab, whose values update by themselves while the board runs:
+
+```
+Live watch · 10 Hz · OpenOCD's Tcl port · running
+total  = 2726724423  unsigned int  0x20000000
+mode   = RUN (1)  enum mode  0x20000004
+gains  = {1, 0.5, 0.25}  float [3]  0x20000008
+```
+
+At a stop, the debugger says what each expression is: its address, its
+size and its type (gdb's `ptype`, typedefs resolved); then its bytes are
+read through a second connection to the board's server, which gdb cannot
+give while the board runs: OpenOCD's Tcl port (`read_memory`; OpenOCD
+serves gdb and this at once, and a Cortex-M reads its memory while it
+runs), or QEMU's QMP (`xp`). A session started while the tab has
+expressions opens that connection; one started with none reads from the
+next session on. probe-rs's gdb server holds the probe alone, so for an
+ST-LINK or CMSIS-DAP board live watch needs `"debug": "openocd"` in its
+`board`; J-Link and pyOCD are not had yet. Values are read only while the
+tab is in front, and the tab is drawn again only when one changes; those
+that changed in the last read are in the accent colour. Expressions are
+kept in the folder's session.
+
+The tab's keys: **a** adds an expression, **Enter** changes the one under
+the cursor (nothing typed takes it away), **d** or **Delete** takes it
+away, **h** shows values in hex or not, **+** and **-** change the rate
+(1, 2, 5, 10, 20 or 50 reads a second; 10 at first).
 
 **Show the fault report** (that section's row, or Command search) opens
 it wide in a tab: every bit set in words, the stacked frame and the
@@ -4810,6 +5055,262 @@ from its readMemory, so any of the presets' gdbs gives them; the names
 come from the board's ELF, read off the main thread. On QEMU every bus
 fault is precise, a store's too (a real Cortex-M3's write buffer makes a
 store's imprecise).
+
+### Where the bytes are
+
+**Show where the bytes are** reads the board's firmware (the run
+configuration's `board.elf`, else its program) and the map the linker
+wrote beside it (`fw.map` or `fw.elf.map`, else the newest `.map` in its
+folder; GNU ld's and LLD's are both read), and shows them in a **Sizes**
+tab as a tree, with a **Treemap** tab beside it:
+
+```
+FLASH 4.0 KB of 512.0 KB (0.8%) · RAM 352 B of 128.0 KB (0.3%)
+from fw.map (GNU ld map)
+▾ FLASH  4.0 KB
+  ▾ .text  3.9 KB  97.7%
+    ▾ libg_nano.a(libc_a-nano-svfprintf.o)  1.1 KB  27.1%
+        pulled in by libg_nano.a(libc_a-snprintf.o) (_svfprintf_r)
+      ▸ .text  1.0 KB  94.7%
+    ▸ main.o  74 B  1.9%
+    .data (its load copy)  84 B  2.1%
+▾ RAM  352 B
+  ▸ .bss  268 B  76.1%
+  ▸ .data  84 B  23.9%
+▸ Discarded input sections  390 B
+```
+
+Each memory region holds its output sections, each section the objects
+and archive members in it (a member says which file and symbol pulled it
+in), each of those its input sections, and those their symbols. A
+section copied from flash to RAM at startup is in both: where it runs,
+and as its load copy where it is stored. With no map, the ELF's sections
+and symbols are shown.
+
+In the Sizes tab, **Enter** opens or shuts a node, and the treemap shows
+the children of the one opened, two levels deep; on a symbol or input
+section it opens the source the ELF says it is from. **Backspace** shows
+the treemap's parent, **s** sorts by name or by size, and **/** shows only
+the nodes whose names have what is typed, with those above them.
+
+Each showing keeps the map in the project's `.blit/sizes/<configuration>/`
+(the last ten that differ). **Compare the sizes with an earlier build…**
+lists them by when they were made; the one chosen is compared with this
+build, and each node says how much it grew or shrank (new or gone), the
+biggest movers first.
+
+### Board actions
+
+**Board actions…** lists what can be done to the board without a debug
+session, using the tool the board's run configuration flashes with:
+
+| Tool | Actions |
+|---|---|
+| probe-rs | erase the chip; recover a locked chip (`--allow-erase-all`); reset |
+| OpenOCD | erase (`flash erase_sector 0 0 last`); reset; halt; resume |
+| J-Link | erase; reset; halt; resume |
+| pyOCD | erase; reset |
+| esptool (ESP32) | erase the flash; reset; show the eFuses (`espefuse summary`) |
+| STM32CubeProgrammer | erase (`-e all`); reset (`-rst`) |
+
+An STM32 board also gets **Show the option bytes** and **Remove
+read-out protection** (level 1 to 0, which erases the flash), through
+STM32CubeProgrammer's CLI. An nRF board gets **Recover a locked chip**
+(`nrfutil device recover`). Each action runs in the Build tab's
+output. The probe and port are the board's.
+
+The option bytes and eFuses each open as a table of name, value and
+meaning, grouped as the tool groups them. Press `r` to read them again.
+In the option bytes, Enter writes the value you type (`-ob NAME=VALUE`),
+then reads the table again.
+
+**Actions that cannot be undone are refused unless the board opts in.**
+These are read-out protection level 2 (RDP `0xCC`, which turns the debug
+port off for good) and burning an eFuse. Opting in means adding
+`"actions": { "irreversible": true }` to the board in `.blit/run.json`.
+Even then blit asks once, stating the effect in words, with "Don't" as
+the first answer. Without the opt-in, the eFuses table is read only.
+
+### Stack depth
+
+**Show the stack depth** reads the stack usage files that GCC writes
+when the firmware is compiled with `-fstack-usage` (a `.su` file for
+each object, with each function's frame) and `-fcallgraph-info=su` (a
+`.ci` file for each object, with its calls; GCC 10 and later). blit looks
+for them under the build folder of the board's ELF (else the folder's
+`build/`, else the folder itself). For CMake, add
+`add_compile_options(-fstack-usage -fcallgraph-info=su)`.
+
+The **Stack depth** tab lists each entry point, meaning each function that
+nothing calls (`main`, the interrupt handlers), with its worst-case
+depth: its own frame plus the deepest path through what it calls. The
+deepest entry point is opened along the path that reaches that depth.
+Each function also shows its own frame. Next to a depth, blit says when it
+cannot be bounded:
+
+- recursive (a call back into a function on the path, marked `↻`);
+- a frame of unbounded size (`alloca`, a variable-length array);
+- calls through a pointer (not followed);
+- calls code with no stack data (a library built without `-fstack-usage`,
+  counted as zero).
+
+Enter goes to the function in its source, and Tab opens or shuts its
+calls. `/` filters by name and also lists matching functions that are
+called from elsewhere. With only `.su` files, the tab lists each
+function's frame, largest first.
+
+### RTOS tasks and queues
+
+**Show the RTOS's tasks and queues** opens the **Kernel** tab, which
+reads FreeRTOS's state each time a board's session stops. gdb is asked
+for the layouts of the kernel's structures from the firmware's debug
+information, and the kernel's lists are then read from the board's
+memory. The tab lists:
+
+- each task, highest priority first, with its state (running, ready,
+  blocked, suspended, deleted) and priority. An inherited priority is
+  shown with the task's own priority beside it.
+- what a blocked task waits on: receiving from or sending to a queue,
+  taking a semaphore or mutex, a notification, or a delay.
+- each task's stack: the bytes free now, the least it has had free (the
+  part of FreeRTOS's 0xA5 fill still untouched), and its size where the
+  build records `pxEndOfStack`.
+- the queues, semaphores and mutexes that the queue registry names
+  (`vQueueAddToRegistry`, with `configQUEUE_REGISTRY_SIZE` above 0): how
+  many items each holds, who waits on it, and which task holds a mutex.
+
+**Enter** on a task goes to what it waits on, and on a mutex to the task
+that holds it. **r** reads everything again. Once the session ends, the
+tab keeps what it read at the last stop. Builds with more than one core
+(ESP-IDF's FreeRTOS, FreeRTOS SMP) mark the task running on each core.
+tasks.c must be built with debug information (`-g`), and the board must
+use gdb, as all of blit's board presets do. Zephyr and ThreadX are not
+read.
+
+### Firmware images
+
+An ELF (`.elf`, `.axf`), Intel HEX (`.hex`), S-records (`.srec`, `.s19`,
+`.s28`, `.s37`, `.mot`), a UF2 or a `.bin` opens as what it is: a tab of
+the address ranges it puts bytes into, with its size and entry, and what
+its header says (a UF2's family and blocks, an S-record's header; an
+ESP32 app image, a `.bin` starting with 0xE9, its chip, flash mode and
+size, and each segment's load address and where that is). An ELF's tab
+also lists its loadable segments, its sections (code, data, read-only,
+zeroed) and its symbols, biggest first (**s** sorts them by address).
+**Enter** on a range, a section or a symbol shows its bytes in a hex tab;
+a section's as it is where it runs. A `.hex` or `.srec` that is not one
+opens as text.
+
+**Compare with another image…** compares the image in front (else the
+board's firmware) with one chosen: a tab says they are the same, or lists
+the address ranges where bytes differ and those only one of them has.
+Enter on one shows both images' bytes there.
+
+**Read the flash back and compare** reads what the board holds where its
+firmware goes, and compares the two: through the board's session while it
+is stopped (F5, then F6), else through OpenOCD's `dump_image` (the board
+running on), with the probe and target its flash settings name. It
+answers "is what is on the chip what I built".
+
+### Kconfig (ESP-IDF)
+
+**Configure the project (Kconfig)** shows an ESP-IDF project's
+configuration in a tab, the way menuconfig does, without a terminal:
+blit runs `idf.py confserver` (ESP-IDF's JSON server for IDEs) with the
+same environment as the Build tab's ESP-IDF tasks, reads the menus from
+`build/config/kconfig_menus.json` (which CMake writes as it configures,
+the first thing confserver does), and asks the server for every value.
+
+Each line is a menu (`▸` shut, `▾` open), a choice (its option chosen
+after it, the options under it as `( )` and `(•)`), a switch (`[ ]`,
+`[x]`), or a number or text (`Title: value`), with its symbol's name
+after it; `•` marks a value that is not its default. Only what the
+server says is visible is shown, so a setting that depends on a switch
+appears when the switch is turned on.
+
+| Key | What it does |
+|---|---|
+| Enter | turns a switch on or off, chooses an option, opens or shuts a menu or choice, or asks for a number or text (checked against its range) |
+| Tab | opens or shuts the line's children (a switch that has some, too) |
+| `/` | filters by title or symbol name; the menus above each match are opened |
+| `?` | shows the line's help, whether it has its default value, and what it depends on |
+| `d` | puts its default back (ESP-IDF's confserver protocol 3) |
+| `s` | saves to `sdkconfig` |
+
+Each change is sent to the server as it is made and the tab shows what
+it changed; nothing is written until `s`. The first line says whether
+there are changes not saved. Closing the tab ends the server. A project
+on another machine is configured with its Menuconfig task instead.
+
+### STM32CubeMX projects (.ioc)
+
+Opening a `.ioc`, or **Show the CubeMX project's pins and clocks** (the
+`.ioc` in front, else the folder's), shows the project in two tabs.
+**Pins** lists every pin of the package in order of position, with what
+CubeMX assigned it (`GPIO_Output`, `USART2_TX`, `SYS_JTMS-SWDIO`), its
+label, and its mode; power, reset and boot pins are dimmed. Below them
+come the modes that have no pin (SysTick), the peripherals in use, and
+the clocks as CubeMX stored them in the file (`SYSCLK 72 MHz`, `APB1
+36 MHz`), followed by RCC's sources, multipliers and dividers. blit does
+not solve the clock tree: these are the values CubeMX worked out when it
+last saved the project. **Package** draws the chip, with each pin in its
+place, coloured by what it is used for (GPIO, a peripheral, the system's
+debug and oscillator pins, power), and its name and label beside it; a
+BGA's or WLCSP's balls are drawn as a grid. "Open as text" shows the
+file itself.
+
+| Key (in Pins) | What it does |
+|---|---|
+| Enter | assigns the pin: `GPIO_Output`, `GPIO_Input`, `GPIO_Analog`, one of the signals the pin can carry, or `Reset_State` to free it |
+| `l` | sets the pin's label (its `GPIO_Label`) |
+| `g` | runs CubeMX's code generator on the project (`STM32CubeMX -q` with `config load` and `project generate`), its output in the Build tab |
+| `f` | fetches the MCU's pin data, when it is not here (it asks first) |
+
+Each change is written to the `.ioc` at once. Only the pin's own keys
+and the pin list change; every other line is kept as it was, so CubeMX
+opens the file as before. A peripheral signal assigned this way still
+needs its peripheral's mode set in CubeMX.
+
+The package and each pin's signals come from ST's pin data: the MCU's
+file from [STM32_open_pin_data](https://github.com/STMicroelectronics/STM32_open_pin_data)
+(BSD-3-Clause), which holds the same files as CubeMX's own `db/mcu`.
+blit looks for it in `BLIT_STM32_PIN_DATA`, in
+`~/.local/share/blit/stm32-pins`, and where CubeMX is installed
+(`~/STM32CubeMX`, `/Applications/STMicroelectronics/STM32CubeMX.app`,
+`/opt/st/stm32cubemx`). If none has it, the Pins tab still lists the
+assigned pins, and `f` offers to fetch the one file (15 to 150 KB) into
+`~/.local/share/blit/stm32-pins`, naming it and where it comes from
+before anything is fetched. CubeMX itself is found on the `PATH`, in
+those same places, or through `BLIT_CUBEMX`; ST's installer needs an
+account on st.com, so blit does not offer to install it.
+
+### Power traces (PPK2)
+
+**Record the board's current with a PPK2…** records a Nordic Power
+Profiler Kit II: the board's current, and the PPK2's eight logic inputs,
+in a wave tab beside what you were in that follows them as they come.
+Choose the way the PPK2 is wired: as an ampere meter (the board powered
+on its own, at the voltage you choose, which the PPK2's calibration
+takes) or as a source meter (the PPK2 powers the board at that voltage,
+and stops powering it when the recording stops); `source 1800` or
+`ampere 3000` typed sets any voltage from 0.8 V to 5 V. **Stop recording
+the PPK2** ends it; the tab keeps what it has.
+
+The current is the PPK2's 100,000 samples a second averaged to 10,000,
+in microamps (`current_uA`), with the lowest and highest sample of each
+(`lowest_uA`, `highest_uA`) so that a spike shorter than 0.1 ms still
+shows; each is a plot (see "Plots" under Waves), and the logic inputs
+are `D0` to `D7`. The markers, `v` and the cursor measure between
+edges as in any dump; the recording is a VCD in blit's cache
+(`numbers/`, dropped after a day).
+
+The PPK2 is talked to through [ppk2-api](https://github.com/IRNAS/ppk2-api-python)
+(IRNAS, GPL-2.0), run by a helper of blit's (`blit_ppk2.py`, written to
+`~/.local/share/blit/ppk2/`) in a process of its own: blit neither links
+nor ships it. The first time, blit offers to install it and pyserial
+(ppk2-api 0.9.2, 16 KB, and pyserial 3.5, 91 KB, from PyPI) into a venv
+of its own (`~/.local/share/blit/venvs/blit-ppk2`), saying so before
+anything is fetched. The first PPK2 plugged in is used.
 
 ### Crash dumps decoded
 
@@ -4943,6 +5444,7 @@ the one on show, else the only one open):
 | Show or hide the serial port's times | the host's time before each line (`14:02:03.120`), taken as the line's first byte came, so turning it on shows the times of what came before too |
 | Show the serial port's bytes as hex, or as text | the same bytes as hex rows (16 a row, 8 in a narrow tab, a row ending at the line's LF), with the place and the bytes as text after each |
 | Log the serial port to a file… | from now on, each line with its date and time before it (`2026-11-23 14:02:03.120 tick 5`), and the gaps' lines; "Stop logging the serial port" ends it |
+| Plot the numbers in the tab's lines | its lines of numbers plotted in a wave tab beside it (see "Plots of its numbers" below); "Save the plot's numbers as CSV…", "Stop plotting the tab's numbers" |
 | Send a file to the serial port… | the file's bytes, raw, as fast as the port takes them |
 | Turn the port's DTR on or off, Turn the port's RTS on or off | the modem lines (both on when a port opens); set again when the port comes back |
 | Reset the board through DTR/RTS (ESP32) | both off, then RTS on with DTR off (EN low, IO0 high) for 0.2 s, then RTS off: esptool's hard reset, through a bridge's transistors (a CH343, a CP2102) or the ESP32-S3's USB-Serial/JTAG |
@@ -4968,6 +5470,24 @@ the board's); its problems stay while the tab is open, the port gone or
 not, and go when it closes. The dump is read on the port's own thread,
 before the tab is drawn, so reading a large ELF the first time never
 holds up drawing.
+
+**Plots of its numbers.** "Plot the numbers in the tab's lines" (a
+serial tab's, or an RTT channel's) plots each line of numbers the board
+prints from then on, in a wave tab beside it that follows them as they
+come. A line of numbers is one the Arduino IDE's serial plotter draws
+(numbers apart by spaces, tabs or commas, each alone or after a label
+and `:` or `=`: `21.5 40`, `temp:21.5, hum:40`) or Teleplot's
+(`>temp:21.5`, `>temp:TIME:21.5`, a unit after `§` and flags after `|`
+left out); other lines are left out, so a board's log and its numbers
+can share the port. Each name is a row (one with no label is named for
+its place: `value1`, `value2`), drawn as a plot (see "Plots" under
+Waves), at the time the host had the line (Teleplot's own times are
+not used). A name that first comes later adds its row. "Save the plot's
+numbers as CSV…" writes every line's numbers so far (the seconds from
+the first line, then a column a name), and "Stop plotting the tab's
+numbers" stops (the wave tab keeps what it has). The numbers go to a VCD
+in blit's cache (`numbers/`, dropped after a day), so the wave tab's
+markers, zoom and cursor work on them as on any dump.
 
 Cmd+K clears the tab and what it keeps (the board is sent nothing). The
 tab keeps the last 8 MB the board sent, with when each part came, which
@@ -5088,6 +5608,40 @@ ports, and on QEMU's mps2-an385 (semihosting, and defmt over it through
 `defmt-print`); a board on another machine against the stand-ins through
 the stand-in ssh.
 
+### SWO: ITM text, exception trace, PC sampling
+
+A Cortex-M's SWO pin, read through OpenOCD (the `openocd` preset; an
+ST-LINK board with `swo` on gets it by default):
+
+```json
+"board": { ..., "swo": { "cpu_hz": 168000000 } }
+```
+
+`cpu_hz` is the core's clock, which the TPIU divides down to the pin's
+speed (`baud`, 2,000,000 unless given); `port` is where OpenOCD serves
+the trace (else a free one), and `"pc_sampling": false` or
+`"exceptions": false` leaves either out. Once the session's gdb has
+attached (or with "Open the board's RTT", once OpenOCD has started), blit
+has OpenOCD serve what comes out of the pin on that port (its TPIU
+`configure -protocol uart -formatter off -output :PORT`, then `enable`),
+turns the ITM's ports on, and sets the DWT to send an exception's entries
+and exits and a PC sample every 16,384 cycles, with local timestamps.
+
+The **SWO** tab shows what the program writes to the ITM's stimulus
+ports: port 0's characters as they are (`ITM_SendChar`, a `_write` that
+calls it), another port's lines after `[N] `; it has the serial tab's
+times, hex, log and crash decoding. **Show the SWO trace's exceptions and
+PC samples** opens a tab of what the DWT has said since the session
+began: each exception by its entries (`SysTick`, `HardFault`, `IRQ 37`)
+and, where timestamps came, the ticks spent inside it; and where the PC
+samples fell, by the ELF's functions, the most first (`(asleep)`: the
+core in WFI or WFE). Ask again to see it brought up to date.
+
+**Limits:** checked against a stand-in OpenOCD that serves ITM packets as
+the ARMv7-M manual lays them out; not yet on a board. J-Link's,
+pyOCD's and probe-rs's SWO are not read yet (said, when `swo` is on with
+their preset).
+
 ## Tests
 
 The side panel's **Tests** tab lists the project's tests, found on a
@@ -5128,18 +5682,43 @@ with tests in it looks for them. In a project on another machine they
 are found and run there, and the reports are written in blit's cache
 there and read back (on a thread) when the run ends.
 
+**On-target tests and other reports**: "Read test results from a JUnit
+report…" reads a JUnit XML file into the tab, listing its tests under the
+file's name. Examples are the report from `pio test
+--junit-output-path`, Zephyr's twister, or a board's test runner. blit
+remembers the report and reads it again after any task's run that
+changes it, so a task that runs the tests on the board updates the
+marks. Twister's own report (`twister-out/twister_report.xml` in the
+folder) is read whenever a run writes it, without being asked.
+Running such a test from the tab says what wrote the report, since blit
+cannot run those tests itself.
+
 **Coverage**: "Run the tests with coverage" runs them, then reads what
 they ran. For C and C++ that is GCC's gcov, over a build folder built
 with `--coverage` (`-DCMAKE_CXX_FLAGS=--coverage`; its old `.gcda` files
 are cleared first, and the gcov is the one beside the compiler CMake
-chose; LLVM's gcov, the one Apple's compilers bring, cannot be read, and
-is said to be); for Python, coverage.py, with the same Python as pytest
+chose; with Clang, Apple's included, a build with
+`-fprofile-instr-generate -fcoverage-mapping` has each test's profile
+merged with `llvm-profdata` and exported as lcov with `llvm-cov`, from the
+PATH or else Xcode's, and one built with `--coverage` is read through
+LLVM's gcov's text); for Python, coverage.py, with the same Python as pytest
 (and the run configuration's environment). Lines that ran have green
 numbers and lines that did not red, while the file is as it was then; the
 Tests tab lists each file's share, Enter opening it, and "Show or hide
 coverage" switches it. On another machine the build folder's compiler is
 read there first, and a run asked for while that is on its way is not
 started again.
+
+"Load coverage from a file…" shows coverage made elsewhere (in CI, by
+another tool) as a run's is: an lcov tracefile, gcov's JSON or its text
+(`.gcov`), or coverage.py's JSON, here or on another machine, the
+project's own files of it.
+
+A CTest test that is a GoogleTest, Catch2 or doctest program (registered
+whole, with `add_test`) is listed as its own tests, as the program lists
+them (`--gtest_list_tests`, `--list-tests`, `--list-test-cases`); each
+runs alone by the program's own filter, and the program's JUnit report
+says how each went.
 
 A task of the [Build tab](#building)'s that runs a GoogleTest, Catch2,
 doctest or Unity program (or CTest) marks its tests here as its output
@@ -5268,6 +5847,19 @@ A Python project's manager is uv where uv is installed, else pip, and the
 Manager row then says so (`uv is not installed on this Mac, so pip is
 used`). On another machine all of this is that machine's: its vcpkg,
 ROCm, GPUs, uv and pkg-config.
+
+**vcpkg in a project.** "Show vcpkg's state" opens a table of what
+`vcpkg.json` asks for (each port's version constraint or override, its
+features and platform) beside what each build folder's `vcpkg_installed`
+has, a column for each triplet, ports pulled in by others under them.
+"Chain-load a preset's toolchain through vcpkg…" lists the configure
+presets with a toolchain file of their own (a cross compiler's) and adds,
+for the one chosen, a preset `NAME-vcpkg` to `CMakeUserPresets.json`: it
+inherits the preset, uses vcpkg's toolchain, loads the preset's own after
+it (`VCPKG_CHAINLOAD_TOOLCHAIN_FILE`), and builds the libraries for the
+triplet the toolchain says (`CMAKE_SYSTEM_NAME` and
+`CMAKE_SYSTEM_PROCESSOR`: `arm64-linux`). The Build tab then has its
+Configure.
 
 ```lua
 -- In init.lua: a kind of your own, and a built-in one taken away.
@@ -5405,6 +5997,12 @@ as a link. With it, the system fetches them (on a thread of their own,
 20 seconds at most, no cookies kept) and blit keeps them in its cache
 folder (`~/Library/Caches/blit/pictures`), fetching one again after a day;
 one that cannot be fetched then is shown from the copy kept.
+
+**Graphviz's DOT** files (`.dot`, `.gv`: CMake's `--graphviz`, a
+compiler's call graph) preview as the flowchart they say, drawn as Mermaid's
+are (below): their nodes with their shapes and labels, their edges with
+theirs, `rankdir`, and each `cluster` subgraph as a subgraph. A file that
+is not a graph says why.
 
 **Mermaid diagrams** (` ```mermaid ` blocks) are laid out and drawn by
 blit itself, with no browser, no JavaScript and no SVG library.
@@ -6284,6 +6882,22 @@ window is, and not at all otherwise. `K` on a process's line ends it
 (SIGTERM), `9K` kills it (SIGKILL), each asked first with the process
 named; on a host, through `kill` there.
 
+Where the machine has AMD GPUs, a **GPUs** section comes after the disk:
+each GPU's busy (and the last ten minutes of it as a strip), memory busy,
+VRAM used of all, power, temperature and clock, from `amd-smi metric
+--json`, then the processes on the GPUs (pid, GPU, VRAM, CU occupancy,
+command) from `amd-smi process --json`, looked at every other second;
+`K` ends one of those as it does any process, for the forgotten kernel
+holding the GPU. Where amd-smi is not there, the driver's own files say
+the busy and VRAM. A machine with neither (a Mac) has no such section.
+
+"Show the GPU machine's report" looks at the project's machine once, for
+telling a changed machine from a regression: ROCm's version (`$ROCM_PATH/.info/version`),
+the GPU agents rocminfo names (`gfx942 × 8`), amd-smi's version, then
+`amd-smi static` (devices, partitions, driver and firmware), its bad
+pages, its ECC counts, and the driver's last lines in the kernel's log,
+in a tab of its own.
+
 ### Comparing files
 
 "Compare with another file…" compares the file in front with one chosen
@@ -6694,7 +7308,7 @@ under the scope's name, a signal seen under another name (an alias, as
 | Choose a stretch of time | `v` from the cursor, then move it (`n`, `N`, `'`, a click); Esc lets go |
 | Zoom to it | `z` (with no stretch chosen: from the cursor to the last marker set) |
 | The row's next radix | `r` |
-| The row as a line (analog), or as values again | `a` (a bus or a real) |
+| The row as a plot, or as its values | `a` (a real, or a bus of 64 bits or fewer) |
 | Colour the row (or the rows chosen) | `c`, then the colour |
 | Open a bus into its bits, shut it; shut or open a group | Enter |
 | Choose rows / group them | `V`, then `j` `k`; `g` `G` makes a group of their signals (or of the row) |
@@ -6720,15 +7334,18 @@ it has not got. A digit wholly x or z is `x` or `z`, one partly so `X` or
 (all z: `z`). A value with no name given is written in hex. Reals and
 strings are written as the dump has them.
 
-**Analog.** `a` draws a bus or a real as a line: the row's height is
-the range from the least value of the whole run to the greatest, read in
-the row's radix (signed, or fixed point, where the row is; unsigned
-otherwise; x and z are gaps). Each pixel column is a stroke from the
-least to the greatest of its changes, so a column over millions of
-changes still shows how far they went: the least and greatest are found
-in a pyramid of blocks of 16 changes, 16 of those and so on, built once
-for the signal and carried on as a followed dump grows. `a` again shows
-values. A row drawn as a line is kept so in the view.
+**Plots.** `a` draws a real, or a bus of 64 bits or fewer, as a plot
+four rows tall instead of its values: each change a step, and where a
+pixel holds many changes, a band from the lowest of them to the highest
+(found in a pyramid of blocks of 16 changes, 16 of those and so on,
+built once for the signal and carried on as a followed dump grows, so
+a column over millions of changes still shows how far they went).
+Its scale is the lowest and highest value the dump has so far (a dump
+still being written widens it as more comes), written under its name
+(`↑ 3.3`, `↓ 0.11`), with a faint line at 0 where 0 is in it. A bus is
+read as its radix reads it (signed, fixed point, a float; unsigned for
+the others), and a value with x or z in it is a gap. `j` and `k` step
+over the plot's rows; `a` again shows its values. The view keeps it.
 
 **Two runs compared.** "Waves: keep this run to compare" keeps the run
 on show; once the dump is read again (the design run again), each row
@@ -7126,7 +7743,7 @@ src/appsession.cpp sessions: each project folder's tabs, splits, cursors and sid
 src/remote.*       another machine's files over ssh: the connection, starting blit's agent there, its calls
 src/remotetable.*  a CSV too large to fetch, read as a table by the agent there (kTable), its rows fetched as they are shown
 src/sample.*       one look at a machine: CPUs, memory, swap, load, the busiest processes (built into the agent too: kSample)
-src/slurm.*        a batch scheduler's four calls (submit, list, cancel, show), Slurm's: sbatch, squeue --json, scancel, scontrol
+src/slurm.*        a batch scheduler's calls (submit, list, cancel, signal, show), Slurm's: sbatch, squeue --json, scancel, scontrol
 src/appslurm.cpp   batch jobs submitted from blit, watched while they are in the queue, the Build tab's Jobs section and the status bar's word
 src/appremote.cpp  files from another machine in the editor: read on a thread, the tab there at once
 src/profile.*      profiles: recording with perf or xctrace (here or on another machine), reading what they record

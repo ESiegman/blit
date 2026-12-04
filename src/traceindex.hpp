@@ -1,0 +1,104 @@
+#pragma once
+// A trace as the Trace tab shows it (docs/research/blit/native-gpu.md 2.2):
+// tracks in a tree (a process, its threads; a GPU, its queues; copies;
+// markers; counters), each track's spans laid into rows (a span that
+// overlaps one before it on its row goes to the next: nesting is depth),
+// instants, and counter samples; spans joined by correlation id (an API
+// call and the dispatch or copy it made). Asked one window at a time: for
+// each row and each of `columns` columns, the span that fills the column,
+// or how busy it is where many share it, at O(log n) a column whatever the
+// zoom (each row's spans sorted, with their running sum of time).
+//
+// Nothing here knows of windows or of the app (the standard library and
+// common.hpp only), so that blit's agent can carry it too.
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include "common.hpp"
+
+namespace blit {
+
+enum class TraceKind : u8 { kGroup, kThread, kQueue, kCopy, kMarker, kCounter };
+
+struct TraceTrack {
+    std::string name;
+    i32 parent = -1;  // a track's (a group's), or -1 at the top
+    TraceKind kind = TraceKind::kThread;
+    u32 rows = 0;     // its spans' rows (once finished)
+    u32 order = 0;    // where it sorts among its parent's children
+};
+
+struct TraceSpan {
+    u64 t0 = 0, t1 = 0;  // ns from the trace's start
+    u32 track = 0;
+    u32 row = 0;         // (once finished)
+    u32 name = 0;        // TraceIndex::name()'s
+    u64 corr = 0;        // correlation (or flow) id, 0 none
+    u32 detail = 0;      // a line of its fields (TraceIndex::detail()), 0 none
+    u32 place = 0;       // its source, "file:line" as a name, 0 none
+};
+
+struct TraceCell {
+    i64 span = -1;      // the span that fills it (-1: none, or several)
+    float busy = 0;     // the fraction of the column taken by spans (0 to 1)
+    u8 lead = 8, tail = 8;  // the eighths of the column the span covers at its start and its end (8: all)
+};
+
+class TraceIndex {
+public:
+    // --- Building (then finish()).
+    u32 track(const std::string& name, i32 parent, TraceKind kind, u32 order = 0);
+    u32 name(std::string_view text);  // its id (0 is "")
+    u32 detail(std::string text);     // its id (0 is none)
+    void span(u32 track, u64 t0, u64 t1, std::string_view name, u64 corr = 0, std::string detail = {}, std::string_view place = {});
+    void instant(u32 track, u64 t, std::string_view name);
+    void counter(u32 track, u64 t, double value);
+    // Times made to start from the earliest, spans sorted and laid into rows.
+    void finish();
+
+    // --- Asking.
+    const std::vector<TraceTrack>& tracks() const { return tracks_; }
+    const std::vector<TraceSpan>& spans() const { return spans_; }
+    const std::string& name_of(u32 id) const { return names_[id]; }
+    const std::string& detail_of(u32 id) const { return details_[id]; }
+    u64 start() const { return start_; }  // the earliest time as it was given (what was taken from each)
+    u64 length() const { return end_; }   // the last end, from the start
+    // The spans of one row of a track, by start.
+    const std::vector<u32>& row(u32 track, u32 row) const;
+    // `columns` cells of [t0, t1) of one row.
+    void window(u32 track, u32 row, u64 t0, u64 t1, u32 columns, std::vector<TraceCell>* out) const;
+    // A counter track's samples (time, value), by time; min, max and mean of each column of [t0, t1).
+    const std::vector<std::pair<u64, double>>& samples(u32 track) const;
+    void counter_window(u32 track, u64 t0, u64 t1, u32 columns, std::vector<double>* mean, double* lo, double* hi) const;
+    // The spans of a row at or after t (the first), or before it (the last); -1 none.
+    i64 next_span(u32 track, u32 row, u64 t) const;
+    i64 prev_span(u32 track, u32 row, u64 t) const;
+    // The other spans of a span's correlation id, in time order.
+    std::vector<u32> flow(u32 span) const;
+    // The spans whose names have `text` in them (case ignored), by start.
+    std::vector<u32> find(std::string_view text) const;
+    // Instants of a track (time, name id).
+    const std::vector<std::pair<u64, u32>>& instants(u32 track) const;
+    size_t memory() const;
+
+private:
+    struct Row {
+        std::vector<u32> spans;  // by start
+        std::vector<u64> sum;    // sum[i]: the time of spans [0, i)
+    };
+    std::vector<TraceTrack> tracks_;
+    std::vector<std::vector<Row>> rows_;  // a track's rows
+    std::vector<TraceSpan> spans_;
+    std::vector<std::string> names_{""};
+    std::unordered_map<std::string, u32> name_ids_;
+    std::vector<std::string> details_{""};
+    std::vector<std::vector<std::pair<u64, double>>> counters_;
+    std::vector<std::vector<std::pair<u64, u32>>> instants_;
+    std::unordered_multimap<u64, u32> by_corr_;
+    u64 start_ = 0, end_ = 0;
+    bool finished_ = false;
+};
+
+}  // namespace blit

@@ -792,10 +792,10 @@ def test_run_configurations_there(t):
     t.write(w + "/run/.blit/run.json", '{ "configurations": [ { "name": "hello", "program": "bin/hello", "args": ["5"] } ] }\n')
     try:
         got = run(there, "remotewait;frame;buildrun;buildwait;builddump", r + "/run")
-        check(t, 'a run configuration there: run there', "%s | %s" % (got, read(T + "/ran.txt").rstrip("\n")), 'Run: >hello | Make: make make all (last: 0) | ran 5 in run')
+        check(t, 'a run configuration there: run there', "%s | %s" % (got, read(T + "/ran.txt").rstrip("\n")), 'Run: >hello | Make: make make all compile_commands.json (last: 0) | ran 5 in run')
         t.write(w + "/run/.blit/run.json", '{ "configurations": [ { "name": "hello", "program": "bin/hello", "args": ["6"], "cwd": "bin", "build": "make" } ] }\n')
         got = run(there, "remotewait;frame;buildrun;buildwait;builddump", r + "/run")
-        check(t, 'and with its build first, in its own folder', "%s | %s | %s" % (got, read(T + "/ran.txt").rstrip("\n"), "".join(n + " " for n in sorted((n for n in os.listdir(w + "/run") if not n.startswith(".")), key=lambda s: s.encode()))), 'Run: >hello | Make: make make all (last: 0) | ran 6 in bin | Makefile bin built ')
+        check(t, 'and with its build first, in its own folder', "%s | %s | %s" % (got, read(T + "/ran.txt").rstrip("\n"), "".join(n + " " for n in sorted((n for n in os.listdir(w + "/run") if not n.startswith(".")), key=lambda s: s.encode()))), 'Run: >hello | Make: make make all compile_commands.json (last: 0) | ran 6 in bin | Makefile bin built ')
     finally:
         there.end()
 

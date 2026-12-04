@@ -2389,14 +2389,15 @@ bool TermTabs::lines(TermView& v, TermLines* out) {
 
 // Scrolled so that the row is on show (in the middle of the view, if it
 // was not); ~0, or a row gone from the history: back to the screen.
-void TermTabs::view_line(TermView& v, u64 line) {
+void TermTabs::view_line(TermView& v, u64 line, bool near_top) {
     std::lock_guard lock(v.mu);
     const Term& t = v.term;
     const u64 hist = t.history(), first = t.alt_screen() ? 0 : t.lines_gone(), rows = t.rows();
     if (line == ~0ull || line < first) {
         v.scroll = 0;
     } else if (const u64 at = line - first, top = hist - v.scroll; at < top || at >= top + rows) {
-        const u64 want = at > rows / 2 ? at - rows / 2 : 0;
+        const u64 above = near_top ? std::min<u64>(2, rows / 4) : rows / 2;
+        const u64 want = at > above ? at - above : 0;
         v.scroll = want >= hist ? 0 : hist - want;
     }
 }

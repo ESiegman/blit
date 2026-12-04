@@ -383,8 +383,34 @@ i64 Dap::request(std::string_view command, std::string_view arguments, Done done
     json += arguments;
     json += "}";
     if (done) waiting_.emplace_back(seq, std::move(done));
+    open_.emplace_back(seq, std::string(command));
+    log_line("\xE2\x86\x92 " + json);
     link_->send("Content-Length: " + std::to_string(json.size()) + "\r\n\r\n" + json);
     return seq;
+}
+
+void Dap::log_line(std::string line) {
+    if (line.size() > 400) {
+        line.resize(400);
+        while (!line.empty() && (static_cast<unsigned char>(line.back()) & 0xC0) == 0x80) line.pop_back();  // (not in the middle of a character)
+        if (!line.empty() && static_cast<unsigned char>(line.back()) >= 0xC0) line.pop_back();
+        line += "\xE2\x80\xA6";
+    }
+    log_.push_back(std::move(line));
+    if (log_.size() > 2000) log_.pop_front();
+    ++log_count_;
+}
+
+size_t Dap::cancel_open() {
+    size_t n = 0;
+    std::vector<i64> ids;
+    for (const auto& [seq, command] : open_)
+        if (command != "pause" && command != "disconnect" && command != "terminate" && command != "cancel") ids.push_back(seq);
+    for (const i64 id : ids) {
+        request("cancel", "{\"requestId\":" + std::to_string(id) + "}");
+        ++n;
+    }
+    return n;
 }
 
 void Dap::respond(const Message& to, bool success, std::string_view body) {
@@ -406,7 +432,18 @@ std::vector<Dap::Message> Dap::poll() {
     }
     std::vector<Message> events;
     for (Message& m : got) {
+        {
+            // (Logged as a line: what kind, its name, and its body.)
+            std::string line = m.type == "response" ? "\xE2\x86\x90 " + m.name + (m.success ? "" : " (failed: " + m.message + ")") : m.type == "event" ? "\xE2\x86\x90 event " + m.name : "\xE2\x86\x90 asks " + m.name;
+            if (m.doc) {
+                std::string body;
+                json::dump(body, m.doc->root()["body"]);
+                if (!body.empty() && body != "null") line += " " + body;
+            }
+            log_line(std::move(line));
+        }
         if (m.type == "response") {
+            std::erase_if(open_, [&](const std::pair<i64, std::string>& o) { return o.first == m.request_seq; });
             for (size_t i = 0; i < waiting_.size(); ++i)
                 if (waiting_[i].first == m.request_seq) {
                     Done done = std::move(waiting_[i].second);

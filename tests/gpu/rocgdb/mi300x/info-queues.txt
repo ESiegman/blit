@@ -1,0 +1,4 @@
+  Id   Target Id                Type         Read   Write  Size     Address            
+* 1    AMDGPU Queue 1:1 (QID 1) HSA          0      41     1048576  0x00007fffe5200000 
+  2    AMDGPU Queue 1:2 (QID 0) HSA          2      2      4096     0x00007ffff7ef9000 
+  3    AMDGPU Queue 1:3 (QID 2) DMA                        8388608  0x00007fffdf600000 

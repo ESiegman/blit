@@ -350,6 +350,7 @@ u64 App::rtt_tab(const BuildTask& c, const std::string& elf, const StreamPlan& p
         if (t->is(c.name, p.kind, p.channel)) {
             t->retarget(p);
             if (t->spec().plan.name != p.name && p.kind == "rtt") t->rename(p.name);
+            if (p.kind == "swo") t->swo_clear();  // (a session begun again: counted from its start)
             t->retry_now();
             return d->id;
         }
@@ -362,6 +363,46 @@ u64 App::rtt_tab(const BuildTask& c, const std::string& elf, const StreamPlan& p
     std::string host, there;
     if (split_remote(elf, &host, &there) && !p.pushed) spec.dial = forward_dial(host);  // (its port there, through the agent)
     return term_open_link(std::move(spec), crash_options_of(&c), false);
+}
+
+// What the SWO trace's DWT packets have said (itm.hpp): the exceptions by
+// entries, and where the PC samples fell, by the functions of the board's
+// ELF; in a tab of its own, made again each time it is asked for.
+void App::swo_show() {
+    std::shared_ptr<LinkTab> swo;
+    for (const auto& [d, l] : term_links())
+        if (l->swo() && (!swo || d == pane_->doc)) swo = l;
+    if (!swo) return notify("No SWO tab is open: board.swo in the run configuration, then a session through OpenOCD (F5)");
+    std::string why;
+    std::shared_ptr<const Elf> elf;
+    if (!swo->spec().elf.empty() && !is_remote(swo->spec().elf)) elf = Elf::read_file(swo->spec().elf, &why);
+    const std::string text = swo->swo_report([&](u32 pc) -> std::string {
+        if (!elf) return {};
+        const ElfSymbol* f = elf->function_at(pc & ~1u);
+        return f ? std::string(f->name) : std::string();
+    });
+    Doc* d = debug_tab(swo_doc_, "SWO trace");
+    if (!d) return;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    // (Its headings in the accent.)
+    for (size_t at = 0; at < text.size();) {
+        const size_t nl = text.find('\n', at);
+        const size_t end = nl == std::string::npos ? text.size() : nl;
+        if (end > at && text[at] != ' ') off.push_back(static_cast<u32>(at)), style.push_back(3), off.push_back(static_cast<u32>(end)), style.push_back(0);
+        at = end + 1;
+    }
+    debug_tab_fill(*d, text + (elf ? std::string() : "\n(No ELF to name the functions by" + (why.empty() ? std::string(")") : ": " + why + ")")), off, style, 0, 0);
+}
+
+std::string App::swo_dump() {
+    for (const auto& [d, l] : term_links())
+        if (l->swo()) {
+            std::string r = l->swo_report({});
+            while (!r.empty() && r.back() == '\n') r.pop_back();
+            return r;
+        }
+    return "no SWO tab";
 }
 
 // An ELF's path to read here: its copy here when it is on another machine
@@ -445,17 +486,25 @@ void App::rtt_far(const BuildTask& c, const std::string& elf, const std::string&
 // blit's port as it starts).
 void App::rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) {
     const Board& b = c.board;
-    if (!b.rtt && !b.semihosting) return;
+    if (!b.rtt && !b.semihosting && !b.swo) return;
+    // (Live watch's connection, as the plan had it: kept in the streams made again here.)
+    const u16 live_port = plan->streams.live_port;
+    auto keep_live = [&](BoardStreams* s) {
+        std::string why;
+        if (live_port) board_live(s, plan->preset, [live_port] { return live_port; }, &why);
+    };
     std::string host, there;
     if (split_remote(elf, &host, &there)) {  // (made ready before the session began: rtt_session_ready)
         if (!rttui_ || !rttui_->far.contains(c.name)) return;
-        const BoardStreams s = rttui_->far[c.name].streams;
+        BoardStreams s = rttui_->far[c.name].streams;
+        keep_live(&s);
         rttui_->far.erase(c.name);  // (the next session fetches the ELF again: it may have been built anew)
         *plan = board_debug(b, there, attach, flash_tool_for(b).empty(), &s);  // (as its machine has it)
         rtt_serve(c, elf, s);
         return;
     }
-    const BoardStreams s = rtt_streams(c, elf, plan->preset, false);
+    BoardStreams s = rtt_streams(c, elf, plan->preset, false);
+    keep_live(&s);
     *plan = board_debug(b, elf, attach, flash_tool_for(b).empty(), &s);
     rtt_serve(c, elf, s);
 }
@@ -465,7 +514,7 @@ void App::rtt_session(const BuildTask& c, const std::string& elf, bool attach, B
 // are made ready first (rtt_far), `go` then called again.
 bool App::rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) {
     const Board& b = c.board;
-    if ((!b.rtt && !b.semihosting) || !is_remote(elf)) return true;
+    if ((!b.rtt && !b.semihosting && !b.swo) || !is_remote(elf)) return true;
     if (rttui_ && rttui_->far.contains(c.name)) return true;
     rtt_far(c, elf, preset, false, std::move(go));
     return false;

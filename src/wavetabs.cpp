@@ -98,10 +98,15 @@ u64 mix_text(u64 h, std::string_view s) {
 // What a row's tile paints, in a number: equal rows, equal pixels.
 u64 row_key(u64 h, const WaveTileRow& r) {
     h = mix(h, r.lane);
-    if (r.range) h = mix(mix(mix(h, 0xA7A7), std::bit_cast<u64>(r.lo)), std::bit_cast<u64>(r.hi));
     h = mix(h, static_cast<u64>(r.fmt.radix) | static_cast<u64>(static_cast<u32>(r.fmt.bit)) << 8 | static_cast<u64>(r.fmt.frac) << 40 | static_cast<u64>(r.fmt.sign) << 48);
     if (r.fmt.names) h = mix_text(h, r.fmt.names->text());
+    if (r.fmt.analog) h = mix(mix(mix(h, static_cast<u64>(r.fmt.analog) << 8 | r.part), std::bit_cast<u64>(r.lo)), std::bit_cast<u64>(r.hi));
     return mix(h, r.colour);
+}
+
+// A plot's key among the view's scales: its lane, read in its format.
+u64 plot_key(u32 lane, const WaveFormat& f) {
+    return static_cast<u64>(lane) << 24 | static_cast<u64>(f.radix) << 16 | static_cast<u64>(f.frac) << 8 | static_cast<u64>(f.sign);
 }
 
 }  // namespace
@@ -111,7 +116,7 @@ enum WaveAct : u8 {
     kWavePanLeft, kWavePanRight, kWavePageLeft, kWavePageRight, kWaveZoomIn, kWaveZoomOut, kWaveFit,
     kWaveDown, kWaveUp, kWaveMoveDown, kWaveMoveUp, kWaveNext, kWavePrev, kWaveSameNext, kWaveSamePrev, kWaveAdd, kWaveMark, kWaveGoMark,
     kWaveRange, kWaveZoomRange, kWaveRadix, kWaveOpen, kWaveRows, kWaveGroup, kWaveRemove, kWaveUndo,
-    kWaveCopyPath, kWaveCopyValue, kWaveSource, kWaveNames, kWaveFixed, kWaveRename, kWaveColour, kWaveDrivers, kWaveAnalog,
+    kWaveCopyPath, kWaveCopyValue, kWaveSource, kWaveNames, kWaveFixed, kWaveRename, kWaveColour, kWaveDrivers, kWavePlot,
     kWaveKeep, kWaveUnkeep, kWaveDiffNext, kWaveDiffPrev,
 };
 
@@ -148,7 +153,7 @@ constexpr WaveKey kWaveKeys[] = {
     {{"Waves: choose a stretch of time from the cursor", SDLK_V, false}, kWaveRange},
     {{"Waves: zoom to the stretch chosen, or from the cursor to the last marker", SDLK_Z, false}, kWaveZoomRange},
     {{"Waves: the row's next radix", SDLK_R, false}, kWaveRadix},
-    {{"Waves: the row as a line (analog), or as values", SDLK_A, false}, kWaveAnalog},
+    {{"Waves: the row as a plot, or as its values", SDLK_A, false}, kWavePlot},
     {{"Waves: open or close the bus or the group", SDLK_RETURN, false}, kWaveOpen},
     {{"Waves: choose rows", SDLK_V, true}, kWaveRows},
     {{"Waves: group the rows chosen", 0, false}, kWaveGroup},                     // gG
@@ -239,12 +244,18 @@ struct WaveView {
     std::vector<WaveItem> items;
     std::map<std::string, std::shared_ptr<const WaveEnum>> enums;  // by path
     std::vector<WaveRow> rows;
-    // The analog rows' pyramids (by lane, sign and point), and the least and greatest of each.
-    struct Analog {
-        std::shared_ptr<const WaveRange> range;
+    // The scales of rows drawn as plots: each lane's (in each format) lowest
+    // and highest, of the changes read so far.
+    struct PlotRange {
+        u64 upto = 0;
+        bool any = false;
         double lo = 0, hi = 0;
     };
-    std::map<u64, Analog> analog;
+    std::map<u64, PlotRange> plots;
+    u64 plots_gen = 0;
+    // Their pyramids (by lane, sign and point: waveanalog.hpp), for a
+    // column's lowest and highest over any number of changes.
+    std::map<u64, std::shared_ptr<const WaveRange>> pyramids;
     // A run kept to compare this one with (this dump's before it was read
     // again, or another tab's), its marker a (lined up with this one's),
     // and each signal's counterpart in it and whether the two differ (as of
@@ -630,6 +641,31 @@ void start(WaveView& v) {
         v.cursor = w.start;
         v.to_trigger = true;
     }
+    if (w.version == "blit plot") {
+        // (A device's numbers (streamplot.hpp), written again with a name
+        // new since: its row added, a plot as the others are.)
+        std::vector<u8> shown(w.vars.size(), 0);
+        for (const WaveItem& it : v.items) {
+            if (!it.group && it.sig.var < shown.size()) shown[it.sig.var] = 1;
+            for (const WaveSignal& m : it.members)
+                if (m.var < shown.size()) shown[m.var] = 1;
+        }
+        for (WaveItem& d : wave_default_items(w)) {
+            WaveItem* into = nullptr;
+            for (WaveItem& it : v.items)
+                if (it.group && it.name == d.name) into = &it;
+            if (!d.group) d.members.push_back(d.sig);  // (one scope's: its signals alone)
+            for (const WaveSignal& m : d.members) {
+                if (m.var >= shown.size() || shown[m.var]) continue;
+                if (into) into->members.push_back(m);
+                else {
+                    WaveItem one;
+                    one.sig = m;
+                    v.items.push_back(std::move(one));
+                }
+            }
+        }
+    }
     v.rows = wave_rows(v.items, w);
     v.started = true;
     ++v.gen;
@@ -675,6 +711,57 @@ void rows_again(WaveView& v) {
     v.rows = wave_rows(v.items, *v.wave);
     if (v.sel >= v.rows.size()) v.sel = v.rows.empty() ? 0 : static_cast<u32>(v.rows.size()) - 1;
     ++v.gen;
+}
+
+// The scales of the plots in the rows, brought up to the changes read
+// since (under the wave's lock, if the load does not have it: else next
+// time). Counts plots_gen up if one changed.
+void plots_again(WaveView& v) {
+    const Wave& w = *v.wave;
+    std::shared_lock<std::shared_mutex> lock;
+    bool changed = false;
+    for (const WaveRow& r : v.rows) {
+        if (r.kind != WaveRow::kSignal) continue;
+        const WaveSignal* s = wave_row_signal(v.items, r);
+        if (!s || !s->fmt.analog || s->var >= w.vars.size()) continue;
+        if (!lock.owns_lock()) {
+            lock = std::shared_lock(v.wave->mu, std::try_to_lock);
+            if (!lock.owns_lock()) return;
+        }
+        const u32 ln = w.vars[s->var].lane;
+        if (ln >= w.lanes.size() || !wave_plottable(w.lanes[ln])) continue;
+        const Lane& lane = w.lanes[ln];
+        WaveView::PlotRange& pr = v.plots[plot_key(ln, s->fmt)];
+        if (pr.upto > lane.size()) pr = {};  // (read again from the start)
+        if (pr.upto == lane.size()) continue;
+        const WaveView::PlotRange was = pr;
+        for (double x; pr.upto < lane.size(); ++pr.upto) {
+            if (!wave_number(lane, pr.upto, s->fmt, &x)) continue;
+            if (!pr.any) pr.lo = pr.hi = x, pr.any = true;
+            else pr.lo = std::min(pr.lo, x), pr.hi = std::max(pr.hi, x);
+        }
+        changed |= pr.any != was.any || pr.lo != was.lo || pr.hi != was.hi;
+    }
+    if (changed) ++v.plots_gen;
+}
+
+// A plot's scale, from lo at its foot to hi at its head (one value alone in
+// the middle of some room).
+void plot_scale(const WaveView& v, u32 lane, const WaveFormat& f, double* lo, double* hi) {
+    const auto it = v.plots.find(plot_key(lane, f));
+    if (it == v.plots.end() || !it->second.any) return void((*lo = 0, *hi = 1));
+    *lo = it->second.lo, *hi = it->second.hi;
+    if (*hi <= *lo) {
+        const double room = *lo == 0 ? 1 : std::abs(*lo) * 0.1;
+        *lo -= room, *hi += room;
+    }
+}
+
+// A plot's scale as its labels write it.
+std::string plot_label(double x) {
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.6g", x);
+    return buf;
 }
 
 // The time in a unit of 10^unit seconds (-15 fs to 0 s), as the ruler writes it.
@@ -788,7 +875,7 @@ void put_in_place(WaveView& v) {
     v.items.clear();
     v.rows.clear();
     v.dropped = 0;
-    v.analog.clear();        // (the new reading's lanes)
+    v.pyramids.clear();      // (the new reading's lanes)
     v.counterparts.clear();
     for (auto& [k, t] : v.tiles) t.upto = 0;  // (painted again, from the new reading)
     v.again_note.clear();
@@ -1035,9 +1122,10 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
         v.show_sel(v.lane_rows);
     }
     const Wave& wv = *v.wave;
+    plots_again(v);
     // The cells: made again only when something they show has changed.
     u64 key = 1469598103934665603ull;
-    key = mix(key, v.gen), key = mix(key, cols), key = mix(key, rows), key = mix(key, font.generation());
+    key = mix(key, v.gen), key = mix(key, v.plots_gen), key = mix(key, cols), key = mix(key, rows), key = mix(key, font.generation());
     key = mix(key, std::bit_cast<u64>(v.left)), key = mix(key, std::bit_cast<u64>(v.tpp));
     if (key != v.key) {
         std::shared_lock lock(v.wave->mu, std::try_to_lock);  // (the values at the cursor: if the load has the lock, next time)
@@ -1130,6 +1218,19 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
                     const WaveRow& row = v.rows[v.top + r];
                     const u32 at = kRulerRows + r;
                     const u32 indent = std::min<u32>(row.depth * 2u, v.name_cols / 2);
+                    if (row.kind == WaveRow::kPlot) {
+                        // (Under a plot: its scale, its head on its first row and its foot on its last.)
+                        const WaveSignal* s = wave_row_signal(v.items, row);
+                        if (s && s->var < wv.vars.size() && (row.bit == 1 || row.bit + 1u == s->fmt.analog)) {
+                            double lo, hi;
+                            plot_scale(v, wv.vars[s->var].lane, s->fmt, &lo, &hi);
+                            const std::string label = (row.bit == 1 ? "\xE2\x86\x91 " : "\xE2\x86\x93 ") + plot_label(row.bit == 1 ? hi : lo);
+                            put(v.box, font, at, vc, fit_text(font.can_draw(0x2191) ? label : label.substr(4), v.value_cols), ink::kMuted);
+                        }
+                        const bool chosen = v.vrow >= 0 && static_cast<i64>(v.top + r) >= std::min<i64>(v.vrow, v.sel) && static_cast<i64>(v.top + r) <= std::max<i64>(v.vrow, v.sel);
+                        if (v.top + r == v.sel || chosen) v.box.select_row(at);
+                        continue;
+                    }
                     std::string name = wave_row_name(v.items, row, wv);
                     Ink ink = ink::kText;
                     if (row.kind == WaveRow::kGroup) {
@@ -1199,7 +1300,7 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
     const i64 kmin = static_cast<i64>(std::floor(v.left / v.tpp / kWaveTile)), kmax = static_cast<i64>(std::floor((v.left + v.trace_w() * v.tpp) / v.tpp / kWaveTile));
     const u32 b0 = v.top / kWaveTileRows, b1 = v.lane_rows ? (v.top + v.lane_rows - 1) / kWaveTileRows : b0;
     const bool progressed_done = v.now.done;
-    std::shared_lock analog_lock(v.wave->mu, std::defer_lock);  // (the analog rows' pyramids carried on: if the load has the lock, next time)
+    std::shared_lock pyramid_lock(v.wave->mu, std::defer_lock);  // (the plots' pyramids carried on: if the load has the lock, next time)
     for (u32 b = b0; b <= b1 && b * kWaveTileRows < v.rows.size(); ++b) {
         const u32 r0 = b * kWaveTileRows, r1 = std::min<u32>(r0 + kWaveTileRows, static_cast<u32>(v.rows.size()));
         std::vector<WaveTileRow> trows(r1 - r0);
@@ -1210,19 +1311,19 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
                 tr.lane = wv.vars[s->var].lane;
                 tr.fmt = wave_row_format(v.items, v.rows[r]);
                 tr.colour = wave_row_colour(v.items, v.rows[r]);
-                if (s->analog && v.rows[r].kind != WaveRow::kBit) {
-                    const bool sign = tr.fmt.radix == WaveRadix::kSigned || (tr.fmt.radix == WaveRadix::kFixed && tr.fmt.sign);
-                    const u8 frac = tr.fmt.radix == WaveRadix::kFixed ? tr.fmt.frac : 0;
-                    WaveView::Analog& a = v.analog[mix(mix(tr.lane, sign ? 1 : 2), frac)];
-                    if (!a.range) a.range = std::make_shared<const WaveRange>(sign, frac);
-                    if (analog_lock.owns_lock() || analog_lock.try_lock()) {
-                        const Lane& lane = wv.lanes[tr.lane];
-                        if (a.range->size() < lane.size()) {
-                            a.range = a.range->extended(a.range, lane);
-                            a.range->span(lane, 0, lane.size(), &a.lo, &a.hi);
-                        }
+                if (tr.fmt.analog) {
+                    tr.part = v.rows[r].kind == WaveRow::kPlot ? static_cast<u8>(v.rows[r].bit) : 0;
+                    plot_scale(v, tr.lane, tr.fmt, &tr.lo, &tr.hi);
+                    // (Its pyramid, carried on to the lane's changes now: not for a float's bits.)
+                    if (tr.fmt.radix != WaveRadix::kFloat) {
+                        const bool sign = tr.fmt.radix == WaveRadix::kSigned || (tr.fmt.radix == WaveRadix::kFixed && tr.fmt.sign);
+                        const u8 frac = tr.fmt.radix == WaveRadix::kFixed ? tr.fmt.frac : 0;
+                        std::shared_ptr<const WaveRange>& py = v.pyramids[mix(mix(tr.lane, sign ? 1 : 2), frac)];
+                        if (!py) py = std::make_shared<const WaveRange>(sign, frac);
+                        if (pyramid_lock.owns_lock() || pyramid_lock.try_lock())
+                            if (py->size() < wv.lanes[tr.lane].size()) py = py->extended(py, wv.lanes[tr.lane]);
+                        tr.range = py;
                     }
-                    tr.range = a.range, tr.lo = a.lo, tr.hi = a.hi;
                 }
             }
             rows_key = row_key(rows_key, tr);
@@ -1413,8 +1514,17 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
         case kWaveZoomIn: v.zoom(2, about); break;
         case kWaveZoomOut: v.zoom(0.5, about); break;
         case kWaveFit: v.fit = true; v.fit_now(); break;
-        case kWaveDown: if (v.sel + 1 < v.rows.size()) ++v.sel; break;
-        case kWaveUp: if (v.sel > 0) --v.sel; break;
+        // (A plot's rows under it are its own: stepped over.)
+        case kWaveDown: {
+            u32 to = v.sel + 1;
+            while (to < v.rows.size() && v.rows[to].kind == WaveRow::kPlot) ++to;
+            if (to < v.rows.size()) v.sel = to;
+            break;
+        }
+        case kWaveUp:
+            if (v.sel > 0) --v.sel;
+            while (v.sel > 0 && v.rows[v.sel].kind == WaveRow::kPlot) --v.sel;
+            break;
         case kWaveMoveDown: case kWaveMoveUp: {
             if (!row || row->kind == WaveRow::kBit) break;
             const int by = act == kWaveMoveDown ? 1 : -1;
@@ -1542,15 +1652,13 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             v.counterparts.clear();
             break;
         case kWaveDiffNext: case kWaveDiffPrev: difference(v, act == kWaveDiffPrev); break;
-        case kWaveAnalog: {
+        case kWavePlot: {
             if (!sig || row->kind == WaveRow::kBit) break;
-            const Lane& lane = w.lanes[w.vars[sig->var].lane];
-            if (!(lane.kind() == LaneKind::kReal || (lane.kind() == LaneKind::kBits && lane.width() > 1))) {
-                host.notify("Only a bus or a real can be drawn as a line");
-                break;
-            }
+            if (!wave_plottable(w.lanes[w.vars[sig->var].lane])) break;
             v.remember();
-            sig->analog = !sig->analog;
+            sig->fmt.analog = sig->fmt.analog ? 0 : kWavePlotRows;
+            sig->open = false;
+            while (v.sel > 0 && v.rows[v.sel].kind == WaveRow::kPlot) --v.sel;  // (on the plot's first row)
             edited();
             break;
         }
@@ -1918,6 +2026,7 @@ void WaveTabs::mouse_down(WaveView& v, const SDL_MouseButtonEvent& b, float px, 
     if (py >= v.ty0 && py < v.ty1) {
         const u32 r = v.top + static_cast<u32>((py - v.ty0) / ch);
         if (r < v.rows.size()) v.sel = r;
+        while (v.sel > 0 && v.sel < v.rows.size() && v.rows[v.sel].kind == WaveRow::kPlot) --v.sel;  // (a plot's: its signal's)
     }
     if (px >= v.tx0 && px < v.tx1 && py >= v.ry0 && py < v.ty1) {
         const u64 t = v.time_at(px);
@@ -2215,6 +2324,7 @@ std::string WaveTabs::dump(WaveView& v, std::string_view what) {
     std::string value;
     for (u32 r = 0; r < v.rows.size(); ++r) {
         const WaveRow& row = v.rows[r];
+        if (row.kind == WaveRow::kPlot) continue;  // (said on its signal's row)
         out += "\n" + std::string(r == v.sel ? ">" : " ") + std::string(row.depth * 2u, ' ') + wave_row_name(v.items, row, w);
         const u8 colour = wave_row_colour(v.items, row);
         if (row.kind == WaveRow::kGroup) {
@@ -2229,14 +2339,10 @@ std::string WaveTabs::dump(WaveView& v, std::string_view what) {
         wave_value(lane, lane.at(v.cursor), f, &value);
         out += " = " + value;
         if (lane.kind() == LaneKind::kBits && lane.width() > 1 && row.kind == WaveRow::kSignal) out += " " + std::string(wave_radix_name(f.radix));
-        if (s->analog && row.kind == WaveRow::kSignal) {  // (and what its line spans)
-            out += " analog";
-            for (const auto& [k, a] : v.analog)
-                if (a.range && k == mix(mix(w.vars[s->var].lane, (f.radix == WaveRadix::kSigned || (f.radix == WaveRadix::kFixed && f.sign)) ? 1 : 2), f.radix == WaveRadix::kFixed ? f.frac : 0)) {
-                    char b[80];
-                    std::snprintf(b, sizeof b, " %g to %g", a.lo, a.hi);
-                    out += b;
-                }
+        if (f.analog && row.kind == WaveRow::kSignal && wave_plottable(lane)) {
+            double lo, hi;
+            plot_scale(v, w.vars[s->var].lane, f, &lo, &hi);
+            out += ", a plot " + std::to_string(f.analog) + " rows tall from " + plot_label(lo) + " to " + plot_label(hi);
         }
         if (colour) out += " in " + std::string(wave_colour_name(colour));
         if (v.kept && v.kept != v.wave) {  // (and the kept run's value, where it differs)

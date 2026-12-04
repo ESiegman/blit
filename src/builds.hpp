@@ -100,9 +100,11 @@ public:
         virtual void firmware_monitor(const BuildTask& t) = 0;
         virtual void hold_board(const BuildTask& t, u64 doc) = 0;  // (the serial tabs on its board's port let go of while it runs)
         virtual void firmware_ended(u64 doc) = 0;
+        virtual void run_failed(u64) {}  // (the Run button's run failed, not stopped: its output to its first problem)
         virtual void sim_ended(u64 doc, const std::string& dir, const std::string& cmd, i64 started_at) = 0;
         // (An FPGA build's: what it came to read from the reports it wrote and its output, appfpgaresults.cpp.)
         virtual void fpga_ended(u64 doc, const std::string& key, const std::string& name, const std::string& dir, i64 started_at, u32 errors, u32 warnings) = 0;
+        virtual void gpu_run_ended(u64 doc, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at) = 0;  // (a GPU program's: its kernel log, its resource remarks, its rocr-debug-agent dump)
         // A task's run that went well: benchmark results it wrote (to a file
         // its command names, else as its output) kept beside the project.
         virtual void bench_ended(u64 doc, const std::string& dir, const std::string& cmd, const std::string& name, i64 started_at) = 0;
@@ -142,6 +144,7 @@ public:
     const BuildTask* board_config_on(const SerialPortId& port);
     std::string build_chosen() const;
     void build_choose(const std::string& key);
+    bool run_config_choose(const std::string& name);  // (the run configuration of that name chosen: false, none)
     void build_environment_apply();
     const RunEnvironment* run_environment() const;
     i64 run_config_pid();
@@ -203,6 +206,7 @@ public:
     std::string build_progress_dump(int window_w);
     std::string build_wait_left() const;
     bool build_busy() const;
+    bool build_live() const;  // (a run of any task still going)
 
 private:
     struct State;

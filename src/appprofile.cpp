@@ -13,12 +13,14 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <format>
 #include <map>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
 
 #include "app.hpp"
+#include "build.hpp"
 #include "fsio.hpp"
 #include "look.hpp"
 #include "profile.hpp"
@@ -40,6 +42,7 @@ constexpr u32 kOwnTones = 4, kLibTones = 2, kFocusTone = 7;
 // Function names as short as can still be told apart in a frame: no
 // parameters, no namespaces or classes in front.
 std::string_view short_name(std::string_view name) {
+    if (name.find('/') != std::string_view::npos || name.find(": ") != std::string_view::npos) return name;  // (a path, a build's step: whole)
     int depth = 0;
     for (size_t i = 0; i < name.size(); ++i) {
         const char c = name[i];
@@ -166,6 +169,7 @@ struct ProfView {
     bool tl_drag = false;
     double tl_anchor = 0;
     u32 tl_row = 0, tl_rows = 0, tl_col = 0, tl_cols = 0;
+    u32 heap_row = 0;  // the memory lane's row and 1 (0: none)
     std::vector<u64> lane_ids;
     double tl_span = 0;
     double time_at(u32 col) const {
@@ -349,6 +353,125 @@ void App::prof_record(bool built) {
     dirty_ = true;
 }
 
+// "Attach the profiler to a running program…": one of the user's processes
+// here, recorded from now until Stop Recording (or until it ends), its time,
+// memory or waiting as the Profile tab says (its time where that says
+// allocations or the GPU, which are recorded only from a program's start).
+void App::prof_attach_pick() {
+    if (profui_->job) return notify("A recording is under way: stop it first");
+    std::vector<std::pair<std::string, i64>> procs;
+    if (!user_processes(default_workdir(), &procs)) return notify("Cannot list the processes");
+    std::vector<std::string> items;
+    for (const auto& [text, pid] : procs) items.push_back(text);
+    find_choose_item("Profile", std::move(items), [this, procs](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= procs.size()) return;
+        const std::string& text = procs[static_cast<size_t>(i)].first;
+        prof_attach(procs[static_cast<size_t>(i)].second, text.substr(text.rfind("  ") + 2));
+    });
+}
+
+void App::prof_attach(i64 pid, const std::string& name) {
+    ProfUi& u = *profui_;
+    if (u.job || pid <= 0) return;
+    if (!panel_px()) panel_toggle();
+    panel_show_profile();
+    ProfileRequest r;
+    r.program = name;
+    r.pid = pid;
+    r.frequency = u.frequency;
+    r.dwarf = u.dwarf;
+    r.kind = u.kind == ProfileRequest::kMemory || u.kind == ProfileRequest::kWaiting ? u.kind : ProfileRequest::kTime;
+    u.error.clear();
+    u.job = std::make_unique<ProfileJob>(std::move(r), wake);
+    if (!u.timer) u.timer = SDL_AddTimer(250, tick, nullptr);
+    ++prof_gen_;
+    dirty_ = true;
+}
+
+// "Count the Profile tab's program's events (perf stat)": the program run
+// once under `perf stat -j` where it is (Linux's; a Mac has no perf), its
+// counts and perf's metrics of them a table.
+// "Show the function's instructions with their costs" (I in the Profile
+// tab): the function chosen in its list disassembled from its program (nm
+// says where it is, objdump disassembles it with its source lines), each
+// instruction with its share of what the function's own samples were on.
+void App::prof_insns() {
+    if (!pane_->doc->prof) return notify("Open a profile first: the function chosen in its list is the one shown");
+    const ProfView& v = *pane_->doc->prof;
+    const Profile& whole = v.full ? *v.full : *v.orig;
+    const u32 func = v.sel < v.order.size() ? v.order[v.sel] : ~0u;
+    if (func == ~0u || func >= whole.funcs.size()) return notify("Choose a function in the list first");
+    const ProfileFunc& f = whole.funcs[func];
+    const auto costs = whole.insns.find(func);
+    if (costs == whole.insns.end() || costs->second.empty())
+        return notify(whole.insn_base.empty() ? "This profile has no instructions' places (perf's symoff, or xctrace's addresses, give them)" : "No samples were in " + f.name + "'s own code", 1);
+    if (!whole.host.empty()) return notify("A profile from another machine: its program is there", 1);
+    if (f.module.empty() || fs_kind(f.module) != 1) return notify("Cannot find " + f.name + "'s program, " + f.module, 1);
+    const std::string module = f.module, name = f.name, unit = whole.unit, dir = default_workdir();
+    const bool image = whole.insn_base == "image";
+    std::map<u64, u64> by = costs->second;
+    notify("Disassembling " + name + "\xE2\x80\xA6");
+    cpp_job([=](std::stop_token) -> std::function<void(App&)> {
+        std::string nm, why;
+        if (!fs_run(dir, "nm -n -C " + sh_word(module), &nm, 60000)) return [module](App& a) { a.notify("nm could not read " + module, 1); };
+        u64 start = 0, end = 0;
+        if (!nm_symbol(nm, name, &start, &end)) return [name](App& a) { a.notify("nm does not know " + name + " (a stripped program?)", 1); };
+        u64 text = 0;
+        if (image) {
+            std::string otool;
+            if (fs_run(dir, "otool -l " + sh_word(module), &otool, 30000)) text = otool_text_vmaddr(otool);
+        }
+        std::string dis;
+        const std::string cmd = std::format("objdump -d -l -C --no-show-raw-insn --start-address=0x{:x} --stop-address=0x{:x} ", start, end) + sh_word(module);
+        if (!fs_run(dir, cmd, &dis, 60000) || dis.empty()) return [](App& a) { a.notify("objdump could not disassemble it", 1); };
+        u64 matched = 0, own = 0;
+        for (const auto& [at, w] : by) own += w;
+        const std::string body = annotate_insns(dis, by, image, text, unit, &matched);
+        std::string head = name + " in " + module + ": what each of its instructions cost";
+        if (matched < own) head += std::format(" ({:.0f}% of its samples were on these)", 100.0 * static_cast<double>(matched) / static_cast<double>(own ? own : 1));
+        std::string safe = name.substr(0, name.find('('));
+        for (char& c : safe)
+            if (c == '/' || c == ':' || c == ' ' || c == '<' || c == '>') c = '_';
+        const std::string file = cache_dir() + "/instructions/" + safe + ".txt";
+        std::string err;
+        if (!fs_mkdirs(parent_of(file), &err) || !fs_write(file, head + "\n\n" + body, &err)) return [err](App& a) { a.notify("Cannot write the instructions: " + err, 1); };
+        return [file](App& a) { a.open_path(file.c_str()); };
+    });
+}
+
+void App::prof_stat() {
+    ProfUi& u = *profui_;
+    if (u.program.empty()) return notify("Choose what the Profile tab runs first");
+    std::string host, there = u.program;
+    const bool remote = split_remote(u.program, &host, &there);
+#if defined(__APPLE__)
+    if (!remote) return notify("perf stat is Linux's: a Mac has no perf (Instruments' counters are its own)");
+#endif
+    std::string cmd = "f=$(mktemp) && perf stat -j -o \"$f\" -- " + sh_word(there);
+    // (The arguments as the Record row gives them: a shell's words.)
+    if (!u.args.empty()) cmd += " " + u.args;
+    cmd += " >/dev/null 2>&1; cat \"$f\"; rm -f \"$f\"";
+    std::string dir = u.cwd.empty() ? (remote ? std::string() : parent_of(u.program)) : u.cwd;
+    if (remote && !dir.starts_with("ssh://")) dir = "ssh://" + host + (dir.empty() ? parent_of(there) : dir);
+    const std::string name = there.substr(there.find_last_of('/') + 1);
+    notify("Counting " + name + "'s events (perf stat)\xE2\x80\xA6");
+    cpp_job([cmd, dir, name, host](std::stop_token) -> std::function<void(App&)> {
+        std::string out;
+        fs_run(dir, cmd, &out, 600'000);
+        const std::string tsv = perf_stat_tsv(out);
+        if (tsv.empty()) {
+            const std::string why = out.find("not found") != std::string::npos || out.empty() ? "perf is not installed" + (host.empty() ? std::string() : " on " + host) + ", or it counted nothing" : out.substr(0, out.find('\n'));
+            return [why](App& a) { a.notify("perf stat: " + why); };
+        }
+        const std::string folder = cache_dir() + "/perf-stat";
+        std::string err;
+        fs_mkdirs(folder, &err);
+        const std::string path = folder + "/" + name + " perf stat.tsv";
+        if (!fs_write(path, tsv, &err)) return [err](App& a) { a.notify("perf stat: " + err); };
+        return [path](App& a) { a.table_open(path); };
+    });
+}
+
 void App::prof_stop() {
     if (profui_->job) profui_->job->stop();
 }
@@ -371,7 +494,7 @@ std::string kept_name(const Profile& p) {
 // What a profile is of, as its tab and the panel say it ("Profile" for
 // time on the CPU).
 std::string kind_title(const Profile& p) {
-    return p.kind == "memory" ? "Memory" : p.kind == "waiting" ? "Waiting" : p.kind == "allocations" ? "Allocations" : p.kind == "held" ? "Held at the end" : p.kind == "gpu" ? "GPU time" : p.kind == "gpusamples" ? "GPU samples" : "Profile";
+    return p.kind == "memory" ? "Memory" : p.kind == "waiting" ? "Waiting" : p.kind == "allocations" ? "Allocations" : p.kind == "held" ? "Held at the end" : p.kind == "heap" ? "Heap" : p.kind == "build" ? "Build time" : p.kind == "gpu" ? "GPU time" : p.kind == "gpusamples" ? "GPU samples" : p.kind == "trace" ? "Trace range" : p.kind == "gpucycles" ? "GPU cycles" : "Profile";
 }
 
 // What the Record row says the next recording is of, and the tests' word for it.
@@ -806,6 +929,8 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
         if (p.kind == "memory") std::snprintf(t, sizeof t, "%s  memory %.1f MB", p.when.c_str(), static_cast<double>(p.weight) / 1048576.0);
         else if (p.kind == "allocations") std::snprintf(t, sizeof t, "%s  allocated %.1f MB", p.when.c_str(), static_cast<double>(p.weight) / 1048576.0);
         else if (p.kind == "held") std::snprintf(t, sizeof t, "%s  held %.1f MB", p.when.c_str(), static_cast<double>(p.weight) / 1048576.0);
+        else if (p.kind == "heap") std::snprintf(t, sizeof t, "%s  heap %.1f MB", p.when.c_str(), static_cast<double>(p.weight) / 1048576.0);
+        else if (p.kind == "build") std::snprintf(t, sizeof t, "%s  build %.1f s", p.when.c_str(), static_cast<double>(p.weight) * 1e-9);
         else if (p.kind == "waiting") std::snprintf(t, sizeof t, "%s  waiting %.2f s", p.when.c_str(), static_cast<double>(p.weight) * 1e-9);
         else if (p.kind == "gpu") std::snprintf(t, sizeof t, "%s  GPU %.2f ms", p.when.c_str(), static_cast<double>(p.weight) * 1e-6);
         else if (p.kind == "gpusamples") std::snprintf(t, sizeof t, "%s  %s samples", p.when.c_str(), with_commas(p.samples).c_str());
@@ -1159,8 +1284,18 @@ void App::prof_layout(FrameDesc& fd) {
                 std::snprintf(sum, sizeof sum, "%.1f MB new \xC2\xB7 %s faults \xC2\xB7 %u thread%s", static_cast<double>(p.weight) / 1048576.0, with_commas(p.samples).c_str(), p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "allocations" || p.kind == "held")  // (bytes, from the allocations sampled)
                 std::snprintf(sum, sizeof sum, "%.1f MB %s \xC2\xB7 %s sampled", static_cast<double>(p.weight) / 1048576.0, p.kind == "held" ? "held at the end" : "allocated", with_commas(p.samples).c_str());
+            else if (p.kind == "heap")  // (massif's, heaptrack's: what was allocated at the heap's peak)
+                std::snprintf(sum, sizeof sum, "%.1f MB in use at the peak \xC2\xB7 from %s", static_cast<double>(p.weight) / 1048576.0, p.backend.c_str());
+            else if (p.kind == "build")  // (the time traces' spans, ninja's steps: each lane a file compiled, or a job)
+                std::snprintf(sum, sizeof sum, "%.2f s of work \xC2\xB7 over %.2f s \xC2\xB7 %u lane%s", static_cast<double>(p.weight) * 1e-9, p.seconds, p.threads, p.threads == 1 ? "" : "s");
+            else if (p.unit == "instructions")  // (callgrind's)
+                std::snprintf(sum, sizeof sum, "%s instructions", with_commas(p.weight).c_str());
             else if (p.kind == "gpu")  // (a rocpd trace: each kernel dispatch and memory copy a sample, weighing its time)
                 std::snprintf(sum, sizeof sum, "%s dispatch%s and copies \xC2\xB7 %.2f ms on the GPU \xC2\xB7 %u lane%s", with_commas(p.samples).c_str(), p.samples == 1 ? "" : "es", static_cast<double>(p.weight) * 1e-6, p.threads, p.threads == 1 ? "" : "s");
+            else if (p.kind == "trace")  // (a range of a trace: each span's own time in it)
+                std::snprintf(sum, sizeof sum, "%s spans \xC2\xB7 %.2f ms of them in %.2f ms \xC2\xB7 %u track%s", with_commas(p.samples).c_str(), static_cast<double>(p.weight) * 1e-6, p.seconds * 1e3, p.threads, p.threads == 1 ? "" : "s");
+            else if (p.kind == "gpucycles")  // (a thread trace's stats: each instruction's cycles)
+                std::snprintf(sum, sizeof sum, "%s cycles over %s instructions \xC2\xB7 thread trace", with_commas(p.weight).c_str(), with_commas(p.samples).c_str());
             else if (p.kind == "gpusamples")  // (rocprofv3's PC samples: each where a kernel was)
                 std::snprintf(sum, sizeof sum, "%s PC samples \xC2\xB7 %.2f s \xC2\xB7 %u GPU%s", with_commas(p.samples).c_str(), p.seconds, p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "waiting")
@@ -1223,8 +1358,37 @@ void App::prof_layout(FrameDesc& fd) {
                 }
             }
 
+            // The memory lane: the heap in use over time (a heap profile's),
+            // each column the most in use in its stretch, the peak the lane's height.
+            v.heap_row = 0;
+            if (!v.diff && whole.heap.size() > 1) {
+                double hspan = 0;
+                u64 peak = 0;
+                for (const Profile::HeapPoint& pt : whole.heap) hspan = std::max(hspan, pt.t), peak = std::max(peak, pt.bytes);
+                if (hspan > 0 && peak) {
+                    const u32 label = std::min<u32>(16, cols / 5), col0 = label + 2, n = cols > col0 + 2 ? cols - col0 - 1 : 1;
+                    const u32 r = above + v.tl_rows;
+                    v.heap_row = r + 1;
+                    char text[48];
+                    std::snprintf(text, sizeof text, "heap %.1f MB", static_cast<double>(peak) / 1048576.0);
+                    box.put(font, r, 1, clip(text, label), kInkMuted);
+                    std::vector<u64> most(n, 0);
+                    for (size_t k = 0; k < whole.heap.size(); ++k) {  // (held from each point to the next)
+                        const double a = whole.heap[k].t, b = k + 1 < whole.heap.size() ? whole.heap[k + 1].t : a;
+                        const u32 c0 = std::min<u32>(n - 1, static_cast<u32>(a / hspan * n)), c1 = std::min<u32>(n - 1, static_cast<u32>(b / hspan * n));
+                        for (u32 b2 = c0; b2 <= c1; ++b2) most[b2] = std::max(most[b2], whole.heap[k].bytes);
+                    }
+                    static const char* const kHeapLevel[] = {"\xE2\x96\x81", "\xE2\x96\x82", "\xE2\x96\x83", "\xE2\x96\x84", "\xE2\x96\x85", "\xE2\x96\x86", "\xE2\x96\x87", "\xE2\x96\x88"};
+                    for (u32 b2 = 0; b2 < n; ++b2) {
+                        if (!most[b2]) box.put(font, r, col0 + b2, "\xC2\xB7", kInkMuted);
+                        else box.put(font, r, col0 + b2, kHeapLevel[std::min<u64>(7, (most[b2] * 8 + peak - 1) / peak - 1)], kInkAccent);
+                    }
+                }
+            }
+
             // Where in the graph the view is: the frames above the one zoomed into.
-            const u32 top_rows = above + (v.tl_rows ? v.tl_rows + 1 : 0);
+            const u32 lanes_rows = v.tl_rows + (v.heap_row ? 1 : 0);
+            const u32 top_rows = above + (lanes_rows ? lanes_rows + 1 : 0);
             {
                 std::vector<u32> path;
                 for (u32 n = v.zoom; n != v.root; n = p.nodes[n].parent) path.push_back(n);
@@ -1592,6 +1756,10 @@ bool App::prof_key(const SDL_KeyboardEvent& k) {
         dirty_ = true;
         return true;
     }
+    if (k.key == SDLK_I && !(k.mod & SDL_KMOD_SHIFT) && !v.diff) {  // the chosen function's instructions, with their costs
+        prof_insns();
+        return true;
+    }
     if (k.key == SDLK_C && !(k.mod & SDL_KMOD_SHIFT)) {  // the chosen function's callers and callees, or the functions again
         v.relations = !v.relations;
         if (v.relations) prof_relations(v);
@@ -1778,6 +1946,8 @@ void App::prof_marks(FrameDesc& fd) {
     }
 }
 
+const Profile* App::prof_shown() const { return profui_ && profui_->annotate ? profui_->shown.get() : nullptr; }
+
 // ---------------------------------------------------------------- for the tests
 
 void App::prof_set(const std::string& what, const std::string& value) {
@@ -1853,6 +2023,11 @@ std::string App::prof_dump() {
         const ProfView& v = *pane_->doc->prof;
         out += "; tab: zoom " + (v.zoom != v.root ? std::string(short_name(v.p->funcs[v.p->nodes[v.zoom].func].name)) : v.root_name());
         if (v.thread >= 0 && !v.order.empty()) out += ", heaviest " + std::string(short_name(v.p->funcs[v.order[0]].name));
+        if (v.heap_row) {  // (the memory lane: its points, and the most in use)
+            u64 peak = 0;
+            for (const Profile::HeapPoint& h : v.full->heap) peak = std::max(peak, h.bytes);
+            out += ", memory lane " + std::to_string(v.full->heap.size()) + " points to " + std::to_string(peak) + " bytes";
+        }
         if (v.t0 >= 0) {
             char stretch[64];
             std::snprintf(stretch, sizeof stretch, ", stretch %.2f-%.2f: %llu samples", v.t0, v.t1, static_cast<unsigned long long>(v.orig->samples));

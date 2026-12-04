@@ -3,9 +3,11 @@
 // blit's agent): what the build systems are found from and new projects
 // are written with.
 #include <functional>
+#include <initializer_list>
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common.hpp"
@@ -25,6 +27,10 @@ std::string full_path(const std::string& path);
 std::vector<FsEntry> fs_list(const std::string& dir);
 // 0: nothing there, 1: a file, 2: a folder.
 int fs_kind(const std::string& path);
+// The files under a folder here whose names end with one of `ends`, as far
+// as `depth` folders in (hidden ones and node_modules left out), at most
+// `most` of them, in order of their paths.
+std::vector<std::string> files_under(const std::string& dir, std::initializer_list<std::string_view> ends, int depth, size_t most);
 // The file's text (at most `most` bytes); false if it cannot be read.
 bool fs_read(const std::string& path, std::string* text, u64 most = 4u << 20);
 // A whole file, as large as `most` bytes (a picture, a PDF), here or on
@@ -65,5 +71,8 @@ std::string cache_dir();
 // blit's agent), its output collected; false if it could not run, failed,
 // or took longer than `ms`. (For small questions: what is installed where.)
 bool fs_run(const std::string& dir, const std::string& command, std::string* out, int ms = 10000);
+// The user's processes here (but this one), for a list to choose from:
+// "name  pid  command" each with its pid, by name. False: ps could not be run.
+bool user_processes(const std::string& dir, std::vector<std::pair<std::string, i64>>* out);
 
 }  // namespace blit
