@@ -751,12 +751,13 @@ bool App::docs_lookup(u64 off) {
     if (c) {  // (C++'s scope, std::vector, kept; DevDocs' C and C++ sets first, then the man pages)
         while (word.starts_with(':')) word.erase(0, 1);
         while (word.ends_with(':')) word.pop_back();
-        if (devdocs_lookup(lang == "c" ? std::vector<std::string>{"c"} : std::vector<std::string>{"cpp", "c"}, word)) return true;
+        if (devdocs_lookup(lang == "c" ? std::vector<std::string>{"c"} : std::vector<std::string>{"cpp", "c"}, word) || docset_lookup(word)) return true;
         const size_t scope = word.rfind("::");
         return man_open(scope == std::string::npos ? word : word.substr(scope + 2), "3 2"), true;
     }
     if (py && nb_doc(d, word)) {  // (a notebook's kernel: the value the name has there)
     } else if (py && sphinx_lookup(word)) {
+    } else if (py && docset_lookup(word)) {
     } else if (py) pydoc_open(word);
     else man_open(word, c ? "3 2" : "1 8");
     return true;
@@ -820,15 +821,18 @@ void App::man_done() {
             std::vector<std::string> items = names;
             std::vector<std::pair<std::string, std::string>> sets;
             devdocs_entries(&items, &sets);
+            std::vector<std::pair<size_t, std::string>> docsets;  // (and Dash's and Zeal's docsets', after them)
+            docset_entries(&items, &docsets);
             if (items.empty()) {
                 notify("No man pages" + where, 1);
                 continue;
             }
-            find_choose_item("Documentation", std::move(items), [this, names, sets](int i) {
+            find_choose_item("Documentation", std::move(items), [this, names, sets, docsets](int i) {
                 if (i < 0) return;
                 if (static_cast<size_t>(i) < names.size()) return man_open(names[static_cast<size_t>(i)]);
                 const size_t k = static_cast<size_t>(i) - names.size();
                 if (k < sets.size()) devdocs_open(sets[k].first, sets[k].second);
+                else if (k - sets.size() < docsets.size()) docset_open(docsets[k - sets.size()].first, docsets[k - sets.size()].second);
             });
             continue;
         }

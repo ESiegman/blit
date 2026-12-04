@@ -365,6 +365,7 @@ void App::commands_create() {
     own("Search the document library\xE2\x80\xA6", {}, [this] { library_search(); });
     own("Find the pack for this chip\xE2\x80\xA6", {}, [this] { pack_find(); });
     own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { devdocs_choose(); });
+    own("Search the docsets\xE2\x80\xA6", {}, [this] { docset_search(); });
     own("Choose the CMake configuration\xE2\x80\xA6", {}, [this] { cmake_choose(); });
     own("Git: Issues\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) issue_list();

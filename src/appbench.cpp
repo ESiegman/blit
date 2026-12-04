@@ -1633,6 +1633,8 @@ void App::run_script(const char* script) {
             if (!settle_until([&] { return hexdiff_dump() != "comparing"; }, 20'000)) std::fprintf(stderr, "hexdiffwait: still comparing\n");
         } else if (verb == "hexdiffdump") {  // the hex diff in front: what it found, then the cursor's line
             std::fprintf(stderr, "%s\n", hexdiff_dump().c_str());
+        } else if (verb == "markupdump") {  // the program the last markup was read through (appdocsets.cpp)
+            std::fprintf(stderr, "markup: %s\n", markup_engine_.c_str());
         } else if (verb == "jsondump") {  // a JSON tree's: what yp or yy copied last, and the path of the line in front's cursor (appjson.cpp)
             std::fprintf(stderr, "copied: %s | at: %s\n", json_clip_.c_str(), pane_->doc && pane_->doc->jtree ? json_at(*pane_->doc).c_str() : "(no JSON tree)");
         } else if (verb == "resultsdump") {  // the tab in front's title, then its lines joined by "|" (the cursor's marked >), and "editing" if it is edited in place

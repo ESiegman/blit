@@ -883,6 +883,22 @@ private:
     bool devdocs_open(const std::string& slug, const std::string& path, const std::string& title = {});
     bool devdocs_lookup(const std::vector<std::string>& slugs, const std::string& name);
     void devdocs_entries(std::vector<std::string>* items, std::vector<std::pair<std::string, std::string>>* where);
+    // Dash's and Zeal's docsets (appdocsets.cpp): read where they keep them.
+    std::shared_ptr<struct Docsets> docsets_;
+    struct Docsets& docsets();
+    bool docset_open(size_t set, const std::string& path, const std::string& title = {});
+    bool docset_lookup(const std::string& name);
+    void docset_entries(std::vector<std::string>* items, std::vector<std::pair<size_t, std::string>>* where);
+    void docset_search();
+    // Other markups (appdocsets.cpp): reStructuredText, Org, Textile,
+    // MediaWiki, AsciiDoc, through their programs into the Docs tab.
+    struct MarkupUi;
+    std::shared_ptr<MarkupUi> markup_ui_;
+    std::string markup_engine_;  // (the tests: the program the last one was read through)
+    static bool is_markup_path(const std::string& path);
+    void markup_open();
+    bool markup_busy() const;
+    void markup_done();
     bool nb_doc(Doc& d, const std::string& expr);  // (appnotebook.cpp: K with a notebook's kernel)
     std::map<std::string, std::map<std::string, std::string>> sphinx_;  // each inventory's entries, by its base address (read when first asked)  // a Python name in its package's Sphinx inventory (objects.inv): its page in the Docs tab; false if none is known for it
     void open_link(const std::string& url, bool shift = false);  // a link followed: a documentation page in the Docs tab, else (or with Shift) the browser  // a documentation page by its address, in the Docs tab (a web page of a documentation host's, fetched and read; a file here)  // "Search the documentation": the man pages there, one chosen opened  // a Python name's documentation (pydoc's, with the project's Python), in the Docs tab

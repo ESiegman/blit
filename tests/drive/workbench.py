@@ -5,13 +5,16 @@ CPU and memory while the tab is on show, and what each key asks docker;
 the Machine tab (this machine's CPU, memory and processes, looked at only
 while it is on show; nothing is ended or killed); the hex diff (two files'
 bytes, two ELF files' sections and symbols, a binary file's diff in git);
-two notebooks' cells and two PDFs' pages compared as text.
+two notebooks' cells and two PDFs' pages compared as text; docsets (made
+here, as Dash and Zeal keep them) and other markups (through stand-ins for
+their programs).
 """
 
 import os
 import random
 import re
 import shutil
+import sqlite3
 import json
 import struct
 import subprocess
@@ -250,3 +253,51 @@ def test_pdf_diff(t):
     lines = diff_lines(got)
     t.check("the text that changed", [l for l in lines if l[:1] in "+-" and not l.startswith("@")],
             ["-Hello two", "+Hello 2", "+\u2500\u2500 page 3 \u2500\u2500", "+Hello three"])
+
+
+PREVIEW = "command:Preview beside the file (Markdown, a notebook, or an SVG's picture)"
+
+
+def docset(t, name, entries, pages):
+    """A docset as Dash and Zeal keep one, in t.dir/docsets: its entries (name, type, path) and its pages (path, HTML)."""
+    d = t.path("docsets", name + ".docset")
+    t.write(os.path.join(d, "Contents", "Info.plist"), "<plist><dict><key>CFBundleName</key><string>%s</string></dict></plist>\n" % name)
+    for path, html in pages:
+        t.write(os.path.join(d, "Contents", "Resources", "Documents", path), html)
+    db = sqlite3.connect(os.path.join(d, "Contents", "Resources", "docSet.dsidx"))
+    db.execute("CREATE TABLE searchIndex(id INTEGER PRIMARY KEY, name TEXT, type TEXT, path TEXT)")
+    db.executemany("INSERT INTO searchIndex(name, type, path) VALUES (?, ?, ?)", entries)
+    db.commit()
+    db.close()
+
+
+def test_docsets(t):
+    t.init(INIT.replace("modal = false", "modal = true"))
+    docset(t, "Vectors", [("vecfunc", "Function", "<dash_entry_name=vecfunc>vec.html#vecfunc"), ("Vec", "Type", "vec.html")],
+           [("vec.html", "<html><head><title>The vec page</title></head><body><h1 id=vecfunc>vecfunc</h1><p>Makes a vector.</p></body></html>")])
+    env = dict(t.env, BLIT_DOCSETS=t.path("docsets"))
+    c = t.write("a.c", "int main(void) { vecfunc(1); }\n")
+    got = [l for l in t.once("command:Search the docsets\u2026;frame;finddump;text:Vec;frame;key:Return;settle;frame;tabsdump", c, env=env) if not l.startswith("[")]
+    t.check("Search the docsets: their entries (name, type, docset)", [l for l in got if l.startswith("pick")][:1], ["pick [] 2 : >vecfunc  \u00b7 Function  \u00b7 Vectors Vec  \u00b7 Type  \u00b7 Vectors"])
+    t.check("one chosen: its page in the Docs tab", got[-1:], ["Docs: The vec page"])
+    got = [l for l in t.once("frame;vim:fv;vim:K;settle;frame;tabsdump", c, env=env) if not l.startswith(("[", "blit: "))]
+    t.check("K in C: the name's entry, after DevDocs' sets (none here)", got[-1:], ["Docs: vecfunc"])
+    got = [l for l in t.once("command:Search the docsets\u2026;frame", c) if l.startswith("blit: ")]
+    t.check("none: said", got, ["blit: No docsets: Dash's or Zeal's are read where they keep them"])
+
+
+def test_markups(t):
+    t.init(INIT)
+    t.write("bin/rst2html5", "#!/bin/sh\nprintf '<html><head><title>From rst</title></head><body><h1>Title</h1><p>%s</p></body></html>' \"$(cat | tr '\\n' ' ')\"\n", 0o755)
+    t.write("bin/pandoc", "#!/bin/sh\ncat >/dev/null\nprintf '<html><head><title>pandoc %s</title></head><body><p>read</p></body></html>' \"$*\"\n", 0o755)
+    os.makedirs(t.path("empty"), exist_ok=True)
+    env = dict(t.env, PATH=t.path("bin") + ":/usr/bin:/bin")
+    rst = t.write("x.rst", "Title\n=====\n\nSome *text*.\n")
+    got = [l for l in t.once(PREVIEW + ";settle;frame;tabsdump;markupdump", rst, env=env) if not l.startswith(("[", "blit: "))]
+    t.check("reStructuredText through docutils (rst2html), into the Docs tab", got[-2:], ["Docs: From rst", "markup: rst2html5"])
+    org = t.write("x.org", "* A heading\n")
+    got = [l for l in t.once(PREVIEW + ";settle;frame;tabsdump;markupdump", org, env=env) if not l.startswith(("[", "blit: "))]
+    t.check("Org through pandoc", got[-2:], ["Docs: pandoc -f org -t html5 -s", "markup: pandoc"])
+    adoc = t.write("x.adoc", "= A title\n")
+    got = [l for l in t.once(PREVIEW + ";settle;frame", adoc, env=dict(t.env, PATH=t.path("empty"))) if l.startswith("blit: x.adoc")]
+    t.check("its program not installed: said (and not installed)", got, ["blit: x.adoc: asciidoctor is not installed on %s" % t.machine])

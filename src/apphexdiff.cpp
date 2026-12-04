@@ -100,9 +100,9 @@ bool notebook_text(std::string_view json, std::string* text, std::vector<std::st
         std::string one = c.kind == "code" ? "# %%\n" : "# %% [" + c.kind + "]\n";
         one += c.source;
         if (!c.source.empty()) one += '\n';
+        cells->push_back(one);  // (a cell is the same cell whatever its outputs)
         if (!c.output.empty()) one += "#> " + c.output.substr(0, c.output.find('\n')) + "\n";
         *text += one;
-        cells->push_back(std::move(one));
     }
     return true;
 }
@@ -204,7 +204,9 @@ void App::hexdiff_pick(bool bytes) {
         HexSide sa, sb;
         sa.path = a, sa.name = leaf_of(a);
         sb.path = b, sb.name = leaf_of(b) == sa.name ? "B" : leaf_of(b);
-        hexdiff_run(hexdiff_tab(sa.name + " \xE2\x87\x84 " + sb.name + (kind == kDiffBytes ? " (bytes)" : "")), std::move(sa), std::move(sb), kind);
+        // (the title first: the arguments' order is the compiler's)
+        Doc& tab = hexdiff_tab(sa.name + " \xE2\x87\x84 " + sb.name + (kind == kDiffBytes ? " (bytes)" : ""));
+        hexdiff_run(tab, std::move(sa), std::move(sb), kind);
     });
 }
 
