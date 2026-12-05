@@ -761,6 +761,19 @@ void App::docs_search() {
     job->what = "documentation";
     if (std::string h, t; split_remote(where, &h, &t)) job->host = h;
     man_jobs_.push_back(job);
+    // (The list is open at once, saying it is being read, so that what is
+    // typed meanwhile is the search's and not keys for the file behind it;
+    // the rows come when the pages have been listed.)
+    auto choice = std::make_shared<DocsChoice>();
+    docs_choice_ = choice;
+    find_live_items("Documentation", [](const std::string&) {}, [this, choice](int i) {
+        if (i < 0) return;
+        const size_t k = static_cast<size_t>(i), sets = choice->sets.size(), docsets = choice->docsets.size();
+        if (k < sets) devdocs_open(choice->sets[k].first, choice->sets[k].second);
+        else if (k - sets < docsets) docset_open(choice->docsets[k - sets].first, choice->docsets[k - sets].second);
+        else if (k - sets - docsets < choice->names.size()) man_open(choice->names[k - sets - docsets]);
+    });
+    find_wait("Reading the man pages\xE2\x80\xA6");
     docs_run(job, "p=$(manpath 2>/dev/null); [ -n \"$p\" ] || p=${MANPATH:-/usr/local/share/man:/usr/share/man}; echo index; "
                   "for d in $(echo \"$p\" | tr ':' ' '); do for s in \"$d\"/man*; do [ -d \"$s\" ] && ls \"$s\"; done; done 2>/dev/null");
 }
@@ -896,23 +909,18 @@ void App::man_done() {
             std::vector<std::pair<size_t, std::string>> docsets;
             docset_entries(&items, &docsets);
             items.insert(items.end(), names.begin(), names.end());
+            const bool listing = find_waiting("Documentation");
             if (items.empty()) {
+                if (listing) find_close(false);
                 notify("No man pages" + where, 1);
                 continue;
             }
-            find_choose_item("Documentation", std::move(items), [this, names, sets, docsets](int i) {
-                if (i < 0) return;
-                size_t k = static_cast<size_t>(i);
-                if (k < sets.size()) {
-                    devdocs_open(sets[k].first, sets[k].second);
-                } else if (k - sets.size() < docsets.size()) {
-                    docset_open(docsets[k - sets.size()].first, docsets[k - sets.size()].second);
-                } else if (k - sets.size() - docsets.size() < names.size()) {
-                    man_open(names[k - sets.size() - docsets.size()]);
-                }
-            });
+            if (!listing) continue;  // (the list was closed meanwhile: not opened again)
+            if (docs_choice_) *docs_choice_ = DocsChoice{std::move(names), std::move(sets), std::move(docsets)};
+            find_set_items(std::move(items));
             continue;
         }
+        if (j->what == "documentation" && find_waiting("Documentation")) find_close(false);  // (the pages could not be listed: the list waiting for them goes)
         const std::string no = "No " + j->what + " for " + j->title + where;
         if (!j->why.empty()) notify(no + ": " + j->why, 1);
         else if (j->kind == "md" && j->text.find_first_not_of(" \n") != std::string::npos) docs_open(j->title, j->text);
