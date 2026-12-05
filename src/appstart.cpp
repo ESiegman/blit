@@ -934,7 +934,11 @@ void App::project_page(bool on) {
             const std::string h = home && *home ? home : "/";
             s.where = fs_kind(h + "/Dev") == 2 ? h + "/Dev" : h;
         }
+        // (A name already made into a project there: not offered again; and
+        // the form opens at its first row, the kind.)
+        if (!s.name.empty() && fs_kind(s.where + "/" + s.name) != 0) s.name.clear();
         s.rows_again();
+        s.form_sel = 0;
         project_facts();
     }
     s.error.clear();
