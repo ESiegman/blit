@@ -176,7 +176,7 @@ def test_keys(t):
     t.check("Option and a letter: what it types goes with it", run(t, "text:i;key:alt+J;text:∆;vimdump"), "alt j ; INSERT | -- INSERT -- | 1:1 | one")
     fresh(t)
     init(t, 'blit.map("n", "Q", "dd")\nblit.unmap("n", "Q")\nblit.map("x", "<leader>y", function() print(blit.selection()) end)\nblit.map("o", "q", "w")\n')
-    t.check("unmap; Visual mode; an operator waiting", run(t, "text:Q;text:ve\\y;key:Escape;text:0dq;vimdump"), "one\t1\t1\t1\t4 ; NORMAL |  | 1:1 | ")
+    t.check("unmap; Visual mode; an operator waiting", run(t, "text:Q;text:ve y;key:Escape;text:0dq;vimdump"), "one\t1\t1\t1\t4 ; NORMAL |  | 1:1 | ")
     fresh(t)
     t.check(
         ":nnoremap and :nmap",
@@ -189,7 +189,7 @@ def test_keys(t):
     t.check("without Vim's modes the Insert mode mappings are the ones", run(t, "key:gui+K;text:ab;text:a;luawait:1100;lua:print(blit.lines(0, 1, 1)[1])"), "cmd k, no modes ; Xaone")
     fresh(t)
     init(t, 'blit.map("n", "<leader>h", function() blit.feed("ihi<Esc>") blit.normal("j") end)\n')
-    t.check("blit.feed and blit.normal", run(t, "text:\\h;vimdump"), "NORMAL |  | 2:2 | two")
+    t.check("blit.feed and blit.normal", run(t, "text: h;vimdump"), "NORMAL |  | 2:2 | two")
 
 
 def test_commands(t):
@@ -304,7 +304,7 @@ end)
     )
     t.check(
         "set_lines: replace, before, take away, after; one undo step",
-        run(t, "text:\\t;text:u;lua:print((blit.text():gsub('\\n', '|')))"),
+        run(t, "text: t;text:u;lua:print((blit.text():gsub('\\n', '|')))"),
         "zero|one|TWO|two and a half|last| ; a.txt\t5\ttrue\t ; one|two|three|",
     )
     fresh(t)
@@ -342,7 +342,7 @@ end)
     )
     t.check(
         "select (items of any kind), Esc, input, a picker another box replaced",
-        run(t, "text:\\p;text:an;finddump;key:Return;text:\\p;key:Escape;text:\\i;text:c;key:Return;text:\\i;key:cmd+P;key:Escape"),
+        run(t, "text: p;text:an;finddump;key:Return;text: p;key:Escape;text: i;text:c;key:Return;text: i;key:cmd+P;key:Escape"),
         "pick [an] 1 : >banana ; banana 2 ; nothing ; typed abc ; typed nil",
     )
     fresh(t)
@@ -357,7 +357,7 @@ end)
     )
     t.check(
         "boxes: shut by Esc, never, by the clock",
-        run(t, "text:\\f;luadump;key:Escape;luadump;lua:blit.ui.close(1);luadump"),
+        run(t, "text: f;luadump;key:Escape;luadump;lua:blit.ui.close(1);luadump"),
         "lua | maps 1 | commands 4 | handlers 0 | timers 0 | floats 3 [a box] [stays] [goes] | toasts 0 ; lua | maps 1 | commands 4 | handlers 0 | timers 0 | floats 1 [stays] | toasts 0 ; lua | maps 1 | commands 4 | handlers 0 | timers 0 | floats 1 [stays] | toasts 0",
     )
     fresh(t)

@@ -837,7 +837,7 @@ tab...); `indent_width` sets it by hand. The colours are the theme's
 ```lua
 blit.opt.editor.tab_bar = true         -- each of these can be switched off
 blit.opt.editor.toolbar = true         -- the toolbar, tool window strips and headers (false: the plain frame)
-blit.opt.editor.leader = "space"       -- the leader key, a menu of every command in Normal mode ("none": Vim's Space)
+blit.opt.editor.leader = "\\"          -- the key that opens the command menu in Normal mode ("none": off; Space stays Vim's)
 blit.opt.editor.status_bar = true
 blit.opt.editor.line_numbers = true
 blit.opt.editor.relative_numbers = true  -- false: every line its own number

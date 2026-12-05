@@ -185,7 +185,7 @@
 -- blit.opt.editor.tab_width = 4         -- columns between tab stops
 -- blit.opt.editor.tab_bar = true        -- the row of open files along the top
 -- blit.opt.editor.toolbar = true        -- the toolbar, the tool window strips and headers (off: the plain frame)
--- blit.opt.editor.leader = "space"     -- the leader key: a menu of every command in Normal mode ("none": Space moves, as in Vim)
+-- blit.opt.editor.leader = "\\"        -- the key that opens a menu of every command in Normal mode ("none": off)
 -- blit.opt.editor.status_bar = true     -- the row across the bottom: the repository, the file, the cursor, problems
 -- blit.opt.editor.breadcrumbs = true    -- under each split's tabs: the folders, the file, the definitions the cursor is in
 -- blit.opt.editor.sticky_scroll = true  -- the lines that open the scopes at the top of the view, pinned there
@@ -261,7 +261,7 @@
 -- blit.opt.updates.check = true   -- at the start, once a day: a newer release offered (blit.app and the AppImage install it)
 
 ---------------------------------------------------------------- keys and scripts
--- blit.opt.keys.leader = "\\"         -- what <leader> in a mapping stands for (" " for the space bar)
+-- blit.opt.keys.leader = " "          -- what <leader> in a mapping stands for (Space; the command menu does not open on this key)
 -- blit.opt.keys.timeout_ms = 1000     -- how long the first keys of a mapping wait for the rest
 -- blit.opt.script.timeout_ms = 3000   -- a script that runs longer than this in one go is stopped
 

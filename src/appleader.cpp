@@ -1,10 +1,11 @@
-// The leader: Space in Normal mode (editor.leader: another key, or none)
-// opens a menu of keys along the bottom of the window, grouped by
+// The command menu: \ in Normal mode (editor.leader: another key, or none;
+// Space stays Vim's, and <leader> in mappings is Space) opens a menu of keys, grouped by
 // mnemonic (f files, b buffers, g git, c code, r run and build, d debug,
 // h hardware, s search, w windows, t terminals ...). Each key either runs a
 // command or opens a group of more keys, and the menu always shows what the
 // next key does, so the keys are learnt by using them. Every command blit
-// has is one key away besides: SPC : is the command search.
+// has is one key away besides: \ : is the command search. (Set to the same
+// key as keys.leader, the menu does not open: that key is the mappings'.)
 //
 // Vim's own prefixes (g, z, [, ], Ctrl-W, gr, and the operators) show the
 // same kind of menu once they have waited a moment: what can follow them.
@@ -29,8 +30,8 @@ namespace blit {
 
 namespace {
 
-// One key of the menu: the keys after the leader that reach it ("gc": SPC
-// g c), what it is called, and what it does: a group of more keys (none of
+// One key of the menu: the keys after the leader that reach it ("gc": \\ g c,
+// as typed after the menu's key), what it is called, and what it does: a group of more keys (none of
 // the rest set), one of blit's commands by its name, keys for Vim, or a
 // function of the App's.
 struct Leaf {
@@ -86,7 +87,7 @@ constexpr Hint2 kHintsOperator[] = {
     {"t", "till char"}, {"f", "to char"}, {"G", "to last line"}, {"gg", "to first line"}, {"j", "this and next line"},
 };
 
-// The whole menu. (Names are the command search's: SPC : finds the rest.)
+// The whole menu. (Names are the command search's: \\ : finds the rest.)
 std::vector<Leaf> leader_tree() {
     std::vector<Leaf> t;
     auto group = [&](std::string keys, std::string label) { t.push_back({std::move(keys), std::move(label), {}, {}, nullptr}); };
@@ -603,7 +604,8 @@ void App::leader_press(const std::string& keys) {
 std::string App::leader_dump() {
     std::string out;
     if (!leader_open()) return "closed";
-    out = "SPC" + leader_->path + ":";
+    const std::string lc = leader_char(cfg_.leader);
+    out = key_name(lc.empty() ? std::string("\\") : lc) + leader_->path + ":";
     for (const Leaf& l : tree())
         if (l.keys.size() == leader_->path.size() + 1 && l.keys.starts_with(leader_->path) && offered(*this, l))
             out += " " + l.keys.substr(leader_->path.size()) + "=" + (l.group() ? "+" : "") + l.label;
@@ -664,14 +666,14 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
     std::vector<Row> rows;
     std::vector<std::string> trail;
     std::string title;
-    const std::string lead = key_name(leader_char(cfg_.leader).empty() ? std::string(" ") : leader_char(cfg_.leader));
+    const std::string lead = key_name(leader_char(cfg_.leader).empty() ? std::string("\\") : leader_char(cfg_.leader));
     if (u.open) {
         for (const Leaf& lf : tree())
             if (lf.keys.size() == u.path.size() + 1 && lf.keys.starts_with(u.path) && offered(*this, lf)) rows.push_back({key_name(lf.keys.substr(u.path.size())), lf.label, lf.group()});
         trail.push_back(lead);
         for (char ch : u.path) trail.push_back(key_name(std::string(1, ch)));
         const Leaf* here = u.path.empty() ? nullptr : find_leaf(u.path);
-        title = here ? here->label : "Leader";
+        title = here ? here->label : "Commands";
         if (!title.empty()) title[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(title[0])));
     } else {
         std::span<const Hint2> list;
