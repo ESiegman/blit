@@ -24,7 +24,8 @@ MAC = {
     "next_keys": "Go to the next tab (Ctrl+Tab  Cmd+Shift+])",
 }
 OTHER = {
-    "split_keys": "Split to the right (Ctrl+\\) Go to the split on the right (Ctrl+Alt+Right) Move the tab to the split on the right (Ctrl+Alt+Shift+Right) Make the split wider (Ctrl+Alt+Shift+L)",
+    # (Make the split wider is Ctrl+Alt+Shift+L here: no "right" in its key, so not found by it.)
+    "split_keys": "Split to the right (Ctrl+\\) Go to the split on the right (Ctrl+Alt+Right) Move the tab to the split on the right (Ctrl+Alt+Shift+Right)",
     "wider": "ctrl+alt+shift+l",
     "panel_typed": "ctrl+b",
     "panel_keys": "Show or hide the side panel (Ctrl+B  Alt+B)",
@@ -55,10 +56,10 @@ def run(t, script, file=None, modal=False):
 
 def test_the_command_search(t):
     k = setup(t)
-    t.check("the search: commands by name, with their keys, the best first", run(t, "key:cmd+shift+p;text:split right;finddump"), "commands [split right] 4 : >" + k["split_keys"])
+    t.check("the search: commands by name, with their keys, the best first", run(t, "key:cmd+shift+p;text:split right;finddump"), "commands [split right] %d : >%s" % (k["split_keys"].count(" ("), k["split_keys"]))
     t.check("keys typed: the command they are", run(t, "key:cmd+shift+p;text:%s;finddump" % k["panel_typed"]), "commands [%s] 1 : >%s" % (k["panel_typed"], k["panel_keys"]))
     t.check("Option+K, then keys pressed: looked up", run(t, "key:cmd+shift+p;key:alt+K;key:ctrl+Tab;finddump"), "commands [Ctrl+Tab] 1 : >" + k["next_keys"])
-    t.check("and Option+K again: back to typing", run(t, "key:cmd+shift+p;key:alt+K;key:alt+K;text:split right;finddump"), "commands [split right] 4 : >" + k["split_keys"])
+    t.check("and Option+K again: back to typing", run(t, "key:cmd+shift+p;key:alt+K;key:alt+K;text:split right;finddump"), "commands [split right] %d : >%s" % (k["split_keys"].count(" ("), k["split_keys"]))
     got = run(t, "key:cmd+shift+p;key:Tab;key:ctrl+Tab;finddump")
     if got.startswith("commands [] "):
         got = "nothing looked up"
