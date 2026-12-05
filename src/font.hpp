@@ -260,6 +260,10 @@ private:
     void copy_slot(u32 from, u32 to);
     void clear_slot(u32 slot);
     void draw_tofu(u32 slot, u32 width);
+    // Box-drawing lines, block elements and Powerline's separators, drawn
+    // to fill the cell whatever the font (a weak font's leave gaps between
+    // cells, FreeMono's do): false for a character not drawn so.
+    bool draw_box(u32 cp, u32 slot);
     void draw_icon(u32 id, u32 slot);
     FT_Face face_for(u32 cp, u32* glyph_index);
 #if BLIT_FONTCONFIG
@@ -294,6 +298,7 @@ private:
     FT_Face face_ = nullptr;
     std::vector<FT_Face> fallbacks_;
     bool fallbacks_loaded_ = false;
+    bool nerd_tried_ = false;  // (a Nerd Font looked for, for the private use area's icons: once)
 #if BLIT_FONTCONFIG
     std::unordered_set<u32> asked_;  // characters fontconfig has been asked for a font for
 #endif

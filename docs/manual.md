@@ -1698,6 +1698,14 @@ system falls back to (FreeMono, Courier): then the first of JetBrains Mono,
 Adwaita Mono, Cascadia, Fira Code, Source Code Pro, Hack, DejaVu Sans Mono
 and Noto Sans Mono that is installed. `blit --info` says which, and why.
 
+Box-drawing lines, block elements and Powerline's arrows (`─ ┼ ━ ╭ ▀ █ ░`)
+are drawn by blit to fill the cell whatever the font, so frames and tables
+join without gaps, in the text and in terminals (htop, tmux, lazygit).
+Other icons in the private use area, a prompt's (starship's, Nerd Fonts'),
+come from the font, else from a Nerd Font installed anywhere in the font
+folders, found by its file's name (Symbols Nerd Font Mono is the one made
+for this).
+
 **Themes** built in: `blit-dark`, `blit-light`, `rose-pine`, `rose-pine-moon`,
 `rose-pine-dawn`. `blit.opt.themes.NAME = { ... }` defines your own from
 five colours (background, foreground, selection, cursor, scrollbar), or
