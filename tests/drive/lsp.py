@@ -685,6 +685,9 @@ def test_k_and_the_documentation(t):
     t.check("Python: pydoc's, of the dotted name", k("p.py", "vim:2G;vim:K"), "Docs: json.dumps")
     out = [l for l in t.once("workdir:%s;frame;command:Search the documentation…;settle;frame;finddump;key:Return;settle;frame;tabsdump" % P, P + "/s.sh", size="1400x800", env=env) if not l.startswith("blit: ")]
     t.check("Search the documentation: each page there, one chosen opened", out[-2:], ["pick [] 3 : >ls(1) printf(1) printf(3)", "Docs: ls(1)"])
+    t.write("mp/man1/4ccconv.1", "")
+    out = [l for l in t.once("workdir:%s;frame;command:Search the documentation…;settle;frame;finddump" % P, P + "/a.c", size="1400x800", env=env) if l.startswith("pick")]
+    t.check("from C: section 3 first, a name that is no word's last", out[-1:], ["pick [] 4 : >printf(3) ls(1) printf(1) 4ccconv(1)"])
 
 
 def test_the_html_reader(t):

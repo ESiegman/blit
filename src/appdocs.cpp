@@ -873,22 +873,43 @@ void App::man_done() {
             }
             std::ranges::sort(names);
             names.erase(std::unique(names.begin(), names.end()), names.end());
-            // (and the DevDocs sets' entries, after the man pages)
-            std::vector<std::string> items = names;
+            // (The man pages in the order the file in front would want them:
+            // C's library calls (3, then 2) for C and C++, commands (1, 8)
+            // for a shell or a Makefile, else commands; names that do not
+            // start with a letter, 4ccconv(1) and @TSET@(1), last. In each,
+            // as the alphabet has them.)
+            const std::string lang = pane_ && pane_->doc ? doc_language(*pane_->doc) : std::string();
+            const bool c = lang == "c" || lang == "cpp" || lang == "cuda" || lang == "objc" || lang == "objcpp" || lang == "hip";
+            const std::string_view order = c ? "321" : "18";
+            auto rank = [&](const std::string& n) {
+                const size_t open = n.rfind('(');
+                const char section = open + 1 < n.size() ? n[open + 1] : '?';
+                const size_t at = order.find(section);
+                return (std::isalpha(static_cast<unsigned char>(n[0])) ? 0 : 100) + static_cast<int>(at == std::string_view::npos ? order.size() : at);
+            };
+            std::ranges::stable_sort(names, [&](const std::string& a, const std::string& b) { return rank(a) < rank(b); });
+            // (The DevDocs sets' entries first, then Dash's and Zeal's
+            // docsets': each set installed by choice, for this work.)
+            std::vector<std::string> items;
             std::vector<std::pair<std::string, std::string>> sets;
             devdocs_entries(&items, &sets);
-            std::vector<std::pair<size_t, std::string>> docsets;  // (and Dash's and Zeal's docsets', after them)
+            std::vector<std::pair<size_t, std::string>> docsets;
             docset_entries(&items, &docsets);
+            items.insert(items.end(), names.begin(), names.end());
             if (items.empty()) {
                 notify("No man pages" + where, 1);
                 continue;
             }
             find_choose_item("Documentation", std::move(items), [this, names, sets, docsets](int i) {
                 if (i < 0) return;
-                if (static_cast<size_t>(i) < names.size()) return man_open(names[static_cast<size_t>(i)]);
-                const size_t k = static_cast<size_t>(i) - names.size();
-                if (k < sets.size()) devdocs_open(sets[k].first, sets[k].second);
-                else if (k - sets.size() < docsets.size()) docset_open(docsets[k - sets.size()].first, docsets[k - sets.size()].second);
+                size_t k = static_cast<size_t>(i);
+                if (k < sets.size()) {
+                    devdocs_open(sets[k].first, sets[k].second);
+                } else if (k - sets.size() < docsets.size()) {
+                    docset_open(docsets[k - sets.size()].first, docsets[k - sets.size()].second);
+                } else if (k - sets.size() - docsets.size() < names.size()) {
+                    man_open(names[k - sets.size() - docsets.size()]);
+                }
             });
             continue;
         }

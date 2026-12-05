@@ -2423,7 +2423,9 @@ made); on a Mac, every folder under it.
   a shell script's or a Makefile's in 1 then 8, Python's (its dotted name)
   with `pydoc` and the project's Python. **Search the documentation…**
   lists every man page there (the files in the folders man looks in) to
-  choose from.
+  choose from, after the DevDocs sets' and docsets' entries (below): with
+  a C or C++ file in front, sections 3, 2 and 1 first; otherwise 1 and 8;
+  names that do not start with a letter (`4ccconv(1)`) last.
 - **Web pages in the Docs tab**: a documentation page's HTML is read into
   it (blit's HTML reader, on lexbor): the page's main part (its sidebar,
   navigation, header, footer and scripts left out), its headings, code
