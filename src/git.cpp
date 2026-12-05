@@ -386,6 +386,18 @@ bool parse_blame(std::string_view text, GitBlame* out) {
     return !out->lines.empty();
 }
 
+std::string gh_failed(int code, const std::string& out, const std::string& err) {
+    const std::string& said = err.empty() ? out : err;
+    const size_t nl = said.find('\n');
+    const std::string first = said.substr(0, nl);
+    if (code < 0) return first;
+    if (said.find("no git remotes found") != std::string::npos || said.find("none of the git remotes configured for this repository point to a known GitHub host") != std::string::npos)
+        return "This repository has no GitHub remote: add one (git remote add origin URL), or make one with gh repo create";
+    if (said.find("not a git repository") != std::string::npos) return "Not in a git repository: GitHub's runs, issues and pull requests are a repository's";
+    if (said.find("gh auth login") != std::string::npos) return "gh is not signed in to GitHub: run gh auth login in a terminal";
+    return "gh: " + first;
+}
+
 std::string github_repo(std::string_view url) {
     size_t at = url.find("github.com");
     if (at == std::string_view::npos) return {};

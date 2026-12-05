@@ -66,9 +66,6 @@ std::string first_line(std::string_view s) {
 }
 
 // What gh said when it failed (or, never run, why: gh not installed).
-std::string gh_failed(int code, const std::string& out, const std::string& err) {
-    return code < 0 ? first_line(err) : "gh: " + first_line(err.empty() ? out : err);
-}
 
 }  // namespace
 

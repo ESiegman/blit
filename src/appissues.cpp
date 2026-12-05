@@ -18,9 +18,6 @@ std::string first_line(std::string_view s) {
     return out;
 }
 
-std::string gh_failed(int code, const std::string& out, const std::string& err) {
-    return code < 0 ? first_line(err) : "gh: " + first_line(err.empty() ? out : err);
-}
 
 // Its labels' names, joined ("bug, ui").
 std::string labels_of(const json::Value v) {
