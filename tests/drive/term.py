@@ -11,6 +11,10 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+
+# The terminal's first line: its key back to the file, in the Mac's symbols there.
+DOCK = "\u2303` back to the file" if sys.platform == "darwin" else "Ctrl+` back to the file"
 
 
 def setup(t):
@@ -263,7 +267,7 @@ def test_the_terminals_split(t):
     open_ = "key:ctrl+`;frame;termwait:$;key:space"
     busy = "sh -c 'echo run''ning && exec sleep 30'"
     t.check("Ctrl+`: a terminal in a split below the text, with the keyboard", run(t, open_ + ";dump"), "V([untitled*] / >[Terminal*])0.70")
-    t.check("the hint once, above the shell's first line", run(t, open_ + ";termdump"), "Ctrl+` back to the file|$ @1,2 3x74")
+    t.check("the hint once, above the shell's first line", run(t, open_ + ";termdump"), DOCK + "|$ @1,2 3x74")
     t.check("again: the keyboard back to the text, and the split out of the way", run(t, open_ + ";key:ctrl+`;frame;dump"), ">[untitled*]")
     t.check("and again: the split back as it was", run(t, open_ + ";key:ctrl+`;frame;key:ctrl+`;frame;dump"), "V([untitled*] / >[Terminal*])0.70")
     t.check("with the same terminal, its shell still there", run(t, open_ + ";text:echo hel''lo;key:Return;termwait:hello;termlast:$;key:ctrl+`;frame;key:ctrl+`;frame;termdump"), "$ echo hel''lo|hello|$ @2,2 3x74")

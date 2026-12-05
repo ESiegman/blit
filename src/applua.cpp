@@ -1572,7 +1572,7 @@ void App::theme_choose() {
         (dark ? cfg_.theme_dark : cfg_.theme_light) = name;
         pick_theme();
     };
-    find_preview_item(dark ? "Theme (dark)" : "Theme (light)", names, at, [names, put_on](int i) { put_on(names[static_cast<size_t>(i)]); },
+    find_preview_item(dark ? "Theme in dark mode" : "Theme in light mode", names, at, [names, put_on](int i) { put_on(names[static_cast<size_t>(i)]); },
                       [this, names, dark, was, put_on](int i) {
                           if (i < 0) return;
                           put_on(was);  // (then made a setting: what it was is what goes back if that is not one)
@@ -1581,6 +1581,15 @@ void App::theme_choose() {
                           theme_write(dark, name);
                       },
                       [put_on, was] { put_on(was); });
+    // Each says whether it is light or dark (by its background), and the
+    // one in use says so.
+    std::vector<std::string> notes;
+    for (const std::string& name : names) {
+        const Rgb& bg = cfg_.themes.find(name)->second.background;
+        const bool light = 0.2126f * bg.r + 0.7152f * bg.g + 0.0722f * bg.b > 0.5f;
+        notes.push_back(std::string(light ? "light" : "dark") + (name == names[at] ? " \xC2\xB7 in use" : ""));
+    }
+    find_notes(std::move(notes));
 }
 
 // The theme's line in init.lua, in its tab (made from the template the

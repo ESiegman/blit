@@ -1721,7 +1721,8 @@ for this).
 `rose-pine-dawn`. `blit.opt.themes.NAME = { ... }` defines your own from
 five colours (background, foreground, selection, cursor, scrollbar), or
 changes single colours of a built-in one. "Choose a theme…" in the command
-search lists every theme; each is put on as the choice comes to it, Esc
+search lists every theme, each marked light or dark (by its background)
+and the one in use so; each is put on as the choice comes to it, Esc
 puts back the one there was, and Enter keeps it and writes
 `blit.opt.theme.dark = "…"` (or `light`, by the system's appearance) into
 init.lua, in its tab and not saved: over the line that sets it, else over

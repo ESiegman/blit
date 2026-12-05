@@ -625,6 +625,7 @@ struct App::Find {
     // A list of blit's own with a colour before each row (find_swatches):
     // each item's swatch, as an ink (0: none), and the colours of those inks.
     std::vector<u8> swatch;
+    std::vector<std::string> item_notes;  // (a list of blit's own, find_notes: a muted word at the right of each row, where a command's keys go)
     float swatch_rgb[kSwatchInks][4] = {};
     void touch() { ++state; }
 
@@ -1381,6 +1382,7 @@ void App::find_open(int mode, const std::string& typed) {
     f.on_side = nullptr;
     f.question.clear();
     f.swatch.clear();
+    f.item_notes.clear();
     f.copy_from.clear();
     f.copy_here = false;
     if (auto back = std::exchange(f.cancelled, nullptr)) back();  // (what a list tried out is put back)
@@ -1700,6 +1702,12 @@ void App::find_live_rows(const std::string& prompt, std::function<void(const std
     f.typed_changed = std::move(typed);
     f.typed_asked = f.typed;
     f.typed_changed(f.typed);
+}
+
+void App::find_notes(std::vector<std::string> notes) {
+    if (!find_open_ || find_->mode != kFindPick) return;
+    find_->item_notes = std::move(notes);
+    find_->touch();
 }
 
 void App::find_swatches(const std::vector<std::array<float, 4>>& colours) {
@@ -3223,7 +3231,9 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 const Find::Entry& e = f.entries[i];
                 for (const FuzzyTerm& term : terms) fuzzy_score(term, e.name, &at);
                 // A command's keys at the right, as far from the edge as its name is on the left.
-                const std::string_view keys = f.mode == kFindCommand ? std::string_view(f.item_syms[e.index]) : std::string_view();
+                const std::string_view keys = f.mode == kFindCommand                                    ? std::string_view(f.item_syms[e.index])
+                                              : f.mode == kFindPick && e.index < f.item_notes.size() ? std::string_view(f.item_notes[e.index])
+                                                                                                       : std::string_view();
                 u32 kw = width_of(keys);
                 if (kw + 2 + 8 > lc) kw = 0;
                 if (swatched && e.index < f.swatch.size() && f.swatch[e.index]) put(box, font, row, 0, swatch_glyph, Ink{f.swatch[e.index], 0});

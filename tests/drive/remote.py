@@ -15,6 +15,9 @@ import time
 
 import drive
 
+# The terminal's first line: its key back to the file, in the Mac's symbols there.
+DOCK = "\u2303` back to the file" if sys.platform == "darwin" else "Ctrl+` back to the file"
+
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 GIT = "blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\n"
 VIM = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
@@ -961,8 +964,8 @@ def test_terminals_there(t):
     sh = {"BLIT_TERM_SHELL": SHELL}
     ended = lambda lines: " ;; ".join(re.sub(r" @.*ended", " ended", l) for l in lines)
     try:
-        check(t, 'a terminal there whose machine lost it', ended(lines_of(there, ["remotewait;key:ctrl+`;frame;termwait:$", there.kill_agent(), "termend;termdump"], r + "/notes.txt", env=sh)), 'Ctrl+` back to the file|$|[connection to box lost] ended -1')
-        check(t, 'and one opened just after: why, and no exit code', ended(lines_of(there, ["remotewait", there.drop(), "key:ctrl+`;frame;termend;termdump"], r + "/notes.txt")), 'Ctrl+` back to the file|the connection to box was lost ended 1')
+        check(t, 'a terminal there whose machine lost it', ended(lines_of(there, ["remotewait;key:ctrl+`;frame;termwait:$", there.kill_agent(), "termend;termdump"], r + "/notes.txt", env=sh)), DOCK + '|$|[connection to box lost] ended -1')
+        check(t, 'and one opened just after: why, and no exit code', ended(lines_of(there, ["remotewait", there.drop(), "key:ctrl+`;frame;termend;termdump"], r + "/notes.txt")), DOCK + '|the connection to box was lost ended 1')
         # A terminal on another machine than the folder's: the status bar names the terminal's.
         check(t, 'a terminal on another machine: the bar names its machine', " ;; ".join(lines_of(there, "remotewait;frame;statusdump;term:ssh://other%s;remotewait;termwait:$;frame;statusdump" % w, r, env=sh)), 'box untitled | Ln 1, Col 1 Tabs LF Plain text ;; other Terminal: other |')
         # A terminal on this machine from a folder there: a shell here, in the

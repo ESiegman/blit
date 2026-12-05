@@ -16,6 +16,9 @@ import time
 
 import drive
 
+# The terminal's first line: its key back to the file, in the Mac's symbols there.
+DOCK = "\u2303` back to the file" if sys.platform == "darwin" else "Ctrl+` back to the file"
+
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 # The end of the file: Cmd+Down on macOS, Ctrl+End elsewhere.
 DOCEND = "key:cmd+Down" if sys.platform == "darwin" else "key:cmd+End"
@@ -133,7 +136,7 @@ def clean(there, lines):
         l = l.replace(there.home, "~").replace(there.t.dir, "@")
         l = re.sub(r" @[0-9,]* [0-9x]*( ended)", r"\1", l)
         l = re.sub(r" @[0-9,]* [0-9x]*$", "", l)
-        l = re.sub(r"^Ctrl\+` back to the file\|", "", l)
+        l = re.sub("^" + re.escape(DOCK) + r"\|", "", l)
         out.append(l)
     return " ;; ".join(out)
 

@@ -1572,7 +1572,7 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
     put(box, font, 1, 0, "In " + fit_text(where, cols > 3 ? cols - 3 : 1, true), ink::kMuted);
     // At the bottom, the keys: on one line where they fit, else on two (the
     // second said more briefly where the panel is narrow).
-    Hint keys[2] = {{"Enter", "run"}, {"space", "make it the Run button's task"}};
+    Hint keys[2] = {{"Enter", "run"}, {"Space", "make it the Run button's task"}};
     if (u.sel < u.rows.size() && is_job(u.rows[u.sel].task)) keys[0] = {"Enter", "follow its log"}, keys[1] = {"Delete", "cancel it"};
     std::string brief;
     u32 foot = 1;

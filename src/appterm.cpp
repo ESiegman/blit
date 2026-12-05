@@ -339,7 +339,12 @@ void App::term_sync() {
 
 namespace {
 
+// (In the Mac's symbols, as its other hints are; in words elsewhere.)
+#if defined(__APPLE__)
+constexpr std::string_view kDockHint = "\xE2\x8C\x83` back to the file";
+#else
 constexpr std::string_view kDockHint = "Ctrl+` back to the file";
+#endif
 
 }  // namespace
 

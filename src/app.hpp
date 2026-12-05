@@ -964,6 +964,7 @@ private:
     // its rows (rgba, by item; alpha 0 for none), as a list of colours
     // shows what each is. At most 16 colours apart; the rest none.
     void find_swatches(const std::vector<std::array<float, 4>>& colours);
+    void find_notes(std::vector<std::string> notes);  // (the list just opened: a muted word at the right of each row)
     void remote_asks();
     void save_named(const std::string& path, u64 doc);
     void remember_place();  // where the cursor is now is somewhere to come back to
