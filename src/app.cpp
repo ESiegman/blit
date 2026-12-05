@@ -985,6 +985,7 @@ bool App::save() {
     if (!saved) tell(SDL_MESSAGEBOX_ERROR, err.c_str());
     else if (lsp_.attached()) lsp_.did_save();
     else lsp_pending_ = true;  // a new file has a name now: a server can have it
+    if (saved) lsp_saved_new(*pane_->doc);  // (one none took when it was opened, its folder not made yet: tried again)
     if (saved) {
         pane_->doc->disk_stamp = file_stamp(pane_->doc->ed.path);
         pane_->doc->disk_moved = false;
@@ -993,6 +994,7 @@ bool App::save() {
     const std::string path = pane_->doc->ed.path;
     if (saved) {
         if (path.ends_with(kRunConfigs)) build_changed();  // (the run configurations: the Build tab reads them again)
+        project_files_check(path);  // (a build file, a task file made or changed: the tabs that read them follow)
         script_saved(path);  // or one of the scripts (they run again)
         asm_saved(path);     // (its assembly made again)
         hdl_list_check(path);  // (a Verilog file list: checked again)

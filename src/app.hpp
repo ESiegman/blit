@@ -822,6 +822,7 @@ private:
     // didClose follow the tabs); and a document about to go is let go of.
     void lsp_reconcile();
     void lsp_forget(const Doc& d);
+    void lsp_saved_new(const Doc& d);  // (a file saved: its server tried again, if none took it before)
     // Shift+F12 (Vim's gr): the references to the name at the cursor, in a
     // list; F4 / Shift+F4 step through them while it is the last list made.
     void lsp_references();
@@ -1217,6 +1218,14 @@ private:
     void watch_follow();
     void watch_take();
     void watch_tick();
+    // The files that say what the project is (its build files, run and task
+    // configurations, a repository, clangd's database), looked at again
+    // after blit saves a file and after the watcher hears the project's
+    // folders change: the Build and Tests tabs, git and clangd follow what
+    // changed, as Ctrl+R would have them (apppanel.cpp).
+    void project_files_check(const std::string& saved = {});
+    std::string project_sig_root_, project_sig_, project_db_;
+    bool project_heard_ = false;
     int watch_wait_ms() const;
     bool panel_drop(const std::string& path, float x, float y);
     std::string tree_dump();

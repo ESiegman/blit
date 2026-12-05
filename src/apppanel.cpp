@@ -13,8 +13,11 @@
 #include <cstring>
 #include <unordered_map>
 #include <unordered_set>
+#include <sys/stat.h>
 
 #include "app.hpp"
+#include "cmakeproj.hpp"
+#include "fsio.hpp"
 #include "watch.hpp"
 #include "look.hpp"
 #include "remote.hpp"
@@ -692,6 +695,7 @@ void App::watch_follow() {
         // (The system names folders by their real paths: /private/tmp for /tmp.)
         char real[PATH_MAX];
         watch_real_ = !root.empty() && ::realpath(root.c_str(), real) ? real : root;
+        project_files_check();  // (what it has now: what a change is told from)
     }
     if (root.empty()) return;
     for (const FileTree::Row& r : s.tree.rows())
@@ -750,6 +754,7 @@ void App::watch_take() {
                 s.tree.refresh();
                 continue;
             }
+            if (dir == root || dir == root + "/.blit" || dir == root + "/.vscode" || dir == root + "/build") project_heard_ = true;
             if (in_git_dir(dir, root)) continue;  // (git's own: what it says may have changed)
             (tree ? lsp_trees : lsp_dirs).push_back(dir);
             FileTree::Node* node = s.tree.find(dir);
@@ -787,6 +792,48 @@ void App::watch_tick() {
     watch_due_ns_ = 0;
     reload_changed();  // (an open file another program wrote)
     if (cfg_.git) git_.refresh();
+    if (std::exchange(project_heard_, false)) project_files_check();
+}
+
+void App::project_files_check(const std::string& saved) {
+    const std::string* root = panel_root();
+    if (!root || root->empty() || is_remote(*root)) return;
+    static const char* const kNames[] = {"CMakeLists.txt", "CMakePresets.json", "CMakeUserPresets.json", "meson.build", "Makefile", "makefile", "GNUmakefile",
+                                         "Cargo.toml", "package.json", "pyproject.toml", "setup.py", "configure.ac", "platformio.ini", "justfile", "Justfile",
+                                         ".blit/run.json", ".blit/tasks.json", ".blit/init.lua", ".vscode/tasks.json", ".vscode/launch.json", ".git", "pytest.ini", "tox.ini"};
+    std::string sig;
+    for (const char* name : kNames) {
+        struct stat st {};
+        if (::stat((*root + "/" + name).c_str(), &st) != 0) continue;
+        sig += std::string(name) + ":" + std::to_string(static_cast<long long>(st.st_mtime)) + "." + std::to_string(static_cast<long long>(st.st_size)) + ";";
+    }
+    // (clangd's database: there or not, wherever it would be found. Its
+    // changes clangd reads itself; one that appears, it does not.)
+    std::string db;
+    for (const char* name : {"compile_commands.json", "build/compile_commands.json"})
+        if (fs_kind(*root + "/" + name) == 1) db += name, db += ";";
+    if (const std::string dir = cmake_active_build(*root); !dir.empty() && fs_kind(dir + "/compile_commands.json") == 1) db += dir;
+    // (One of them saved by blit: changed, whatever was known of it.)
+    const bool own = !saved.empty() && saved.starts_with(*root + "/") && std::ranges::any_of(kNames, [&](const char* n) { return saved.substr(root->size() + 1) == n; });
+    if (project_sig_root_ != *root && !own) {  // (the folder's first look: what is there now is what it starts from)
+        project_sig_root_ = *root;
+        project_sig_ = std::move(sig);
+        project_db_ = std::move(db);
+        return;
+    }
+    project_sig_root_ = *root;
+    if (sig != project_sig_ || own) {
+        const bool git_was = project_sig_.find(".git:") != std::string::npos, git_now = sig.find(".git:") != std::string::npos;
+        project_sig_ = std::move(sig);
+        build_changed();  // (its tasks and run configurations read again)
+        test_find();      // (its tests found again)
+        if (cfg_.git && git_was != git_now) git_command("look", {});  // (a repository made there: git init in a terminal)
+    }
+    if (db != project_db_) {
+        const bool appeared = project_db_.empty() && !db.empty();
+        project_db_ = std::move(db);
+        if (appeared && cfg_.lsp) lsp_restart();  // (clangd given the commands it guessed without)
+    }
 }
 
 // A task (a run configuration, the tests), a debug session or a kernel's

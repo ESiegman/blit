@@ -1064,3 +1064,13 @@ def test_a_program_for_another_machine(t):
     t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "build/fw.elf" } ] }\n')
     out = [l for l in t.once("workdir:%s;frame;buildrun:fw;settle" % p, size="1000x700") if l.startswith("blit: ")]
     t.check("not run: said what it is for, and what runs it", out[-1] if out else "", "blit: fw.elf is a program for ARM, which %s cannot run: Flash the board flashes it, and F5 debugs it with its board's debugger" % t.machine)
+
+
+def test_a_build_file_made_in_blit(t):
+    # A build file made and saved in blit: the Build tab has it at once,
+    # without Ctrl+R (look again).
+    setup(t)
+    p = t.path("made")
+    os.makedirs(p)
+    got = run(t, p, "builddump;open:%s/CMakeLists.txt;key:i;text:project(x);key:Escape;save;settle;builddump" % p, n=2)
+    t.check("before: none; saved: CMake's tasks", got, "nothing|CMake: >Build Configure Test")

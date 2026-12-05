@@ -615,6 +615,12 @@ void App::stop_lsp(bool keep_server) {
     lsp_pending_ = false;
 }
 
+// A file saved: if no server took it when it was opened (a new file, its
+// folder not made yet), it is offered to them again.
+void App::lsp_saved_new(const Doc& d) {
+    if (std::erase_if(assist_->tried, [&](const auto& t) { return t.first == d.id; })) lsp_pending_ = true;
+}
+
 // A document is about to go: its server lets go of it first.
 void App::lsp_forget(const Doc& d) {
     if (lsp_doc_ == &d) stop_lsp();
