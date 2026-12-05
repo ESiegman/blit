@@ -2397,7 +2397,7 @@ private:
     std::shared_ptr<CaptureUi> captureui_;  // (made the first time)
     void capture_sync();
     void capture_settle();  // (the tests: the capture waited for)
-    bool build_run_named(const std::string& name);
+    bool build_run_named(const std::string& name, bool choose = false);
     void build_stop();
     void build_ended(u64 doc, int status, const std::string& missing = {});  // (missing: the program the shell could not find, said)
     bool build_left(u64 doc) const;  // the flash in that tab told the board to run what it wrote, and it went (BuildScan's kLeft): its exit code no failure

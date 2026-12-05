@@ -274,7 +274,7 @@ u64 App::build_command(const std::string& dir, const std::string& cmd, const std
 u64 App::build_run_on(const std::string& row, const std::string& dir, const BuildTask& task) { return buildui_->builds.build_run_on(row, dir, task); }
 void App::build_note(const std::string& row, const std::string& words) { buildui_->builds.build_note(row, words); }
 void App::build_run(int index, const std::string& chosen) { buildui_->builds.build_run(index, chosen); }
-bool App::build_run_named(const std::string& name) { return buildui_->builds.build_run_named(name); }
+bool App::build_run_named(const std::string& name, bool choose) { return buildui_->builds.build_run_named(name, choose); }
 void App::build_stop() { buildui_->builds.build_stop(); }
 bool App::build_left(u64 doc) const { return buildui_ && buildui_->builds.build_left(doc); }
 void App::build_ended(u64 doc, int status, const std::string& missing) {

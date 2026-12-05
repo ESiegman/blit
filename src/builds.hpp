@@ -155,7 +155,7 @@ public:
     u64 build_run_on(const std::string& row, const std::string& dir, const BuildTask& task);
     void build_note(const std::string& row, const std::string& words);
     void build_run(int index, const std::string& chosen = {});
-    bool build_run_named(const std::string& name);
+    bool build_run_named(const std::string& name, bool choose = false);  // (choose: made the Run button's too, as Space then Enter)
     void build_stop();
     bool build_left(u64 doc) const;
     void build_ended(u64 doc, int status, const std::string& missing);

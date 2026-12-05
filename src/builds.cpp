@@ -29,6 +29,7 @@
 #include "editor.hpp"
 #include "flash.hpp"
 #include "font.hpp"
+#include "fsio.hpp"
 #include "fpgaresults.hpp"
 #include "grid.hpp"
 #include "keymods.hpp"
@@ -652,7 +653,24 @@ void Builds::build_first(const std::string& what, std::function<void()> go, cons
     if (!t) return go();
     const BuildTask b = *t;
     if (!b.missing.empty()) return host_.notify(b.missing + ": " + what + " did not start", 1);  // (its SDK is not there)
-    const u64 doc = build_command(b.cwd.empty() ? u.root : u.root + "/" + b.cwd, with_setup(b, with_vars(b.system == "CMake" ? with_cmake(b.cmd, u.cmake_type, u.cmake_target) : b.cmd, host_.vars())), b.name, b.problems, &b);
+    // (F5 on a CMake project that names no build type: built as Debug, so
+    // that the program has its debug information and its breakpoints are
+    // met; a build type the project's cache or the Build tab names is kept.)
+    std::string type = u.cmake_type;
+    if (b.system == "CMake" && type.empty() && (what == "Debug" || what == "Restart") && b.cmd.find("--preset") == std::string::npos)
+        if (const size_t at = b.cmd.find("cmake --build "); at != std::string::npos) {
+            std::string dir = b.cmd.substr(at + 14);
+            dir = dir.substr(0, dir.find(' '));
+            if (dir.size() > 1 && dir.front() == '\'' && dir.back() == '\'') dir = dir.substr(1, dir.size() - 2);
+            const std::string base = b.cwd.empty() ? u.root : u.root + "/" + b.cwd;
+            std::string cache;
+            const bool read = fs_read((dir.starts_with('/') ? dir : base + "/" + dir) + "/CMakeCache.txt", &cache, 16u << 20);
+            if (!read || cache.find("\nCMAKE_BUILD_TYPE:STRING=\n") != std::string::npos || cache.find("\nCMAKE_BUILD_TYPE:STRING=") == std::string::npos) {
+                type = "Debug";
+                host_.notify("Built as Debug, with its debug information, for the debugger: the project names no build type (the Build tab's Build type row chooses one)");
+            }
+        }
+    const u64 doc = build_command(b.cwd.empty() ? u.root : u.root + "/" + b.cwd, with_setup(b, with_vars(b.system == "CMake" ? with_cmake(b.cmd, type, u.cmake_target) : b.cmd, host_.vars())), b.name, b.problems, &b);
     if (!doc) return host_.notify("Cannot run " + b.name + " before " + what);
     u.last_key = task_key(b);  // (how it goes shows on its row)
     if (const auto it = u.sizes.find(u.last_key); it != u.sizes.end()) u.sizes_before = it->second;
@@ -841,10 +859,13 @@ void Builds::build_run(int index, const std::string& chosen) {
         return;
     }
     const BuildTask t = u.tasks[static_cast<size_t>(index)];
-    u.current = task_key(t);
+    // (Only the Run button's own runs it, and Space on a row chooses it: a
+    // task run from its row, a configure or the tests leave it as it was.)
+    const std::string key = task_key(t);
+    if (u.current.empty()) u.current = key;
     // (What it needs is not there: said, on its row too, and nothing run.)
     if (!t.missing.empty()) {
-        build_note(u.current, t.missing);
+        build_note(key, t.missing);
         return host_.notify(t.missing, 1);
     }
     // (Another tool's: run only in a trusted folder.)
@@ -869,7 +890,7 @@ void Builds::build_run(int index, const std::string& chosen) {
     }
     if (t.config)
         if (const std::string m = foreign_elf(t.program); !m.empty()) {
-            build_note(u.current, "a program for " + m);
+            build_note(key, "a program for " + m);
             return host_.notify(t.program.substr(t.program.rfind('/') + 1) + " is a program for " + m + ", which " + machine_name({}) +
                                     " cannot run: Flash the board flashes it, and F5 debugs it with its board's debugger", 1);
         }
@@ -877,7 +898,7 @@ void Builds::build_run(int index, const std::string& chosen) {
     if (!t.choices.empty() && chosen.empty()) {
         std::vector<std::string> names;
         for (const auto& [name, cmd] : t.choices) names.push_back(name);
-        return host_.choose_item(t.name, std::move(names), [this, key = u.current, choices = t.choices](int i) {
+        return host_.choose_item(t.name, std::move(names), [this, key, choices = t.choices](int i) {
             if (i < 0 || static_cast<size_t>(i) >= choices.size()) return;
             const std::vector<BuildTask>& tasks = s_->tasks;
             for (size_t k = 0; k < tasks.size(); ++k)
@@ -896,7 +917,7 @@ void Builds::build_run(int index, const std::string& chosen) {
     if (t.lasting) {  // a long task run again: its last run's tab goes (one still going is ended, asked first once it has run a while)
         u64 was = 0;
         for (const State::Run& r : u.runs)
-            if (r.lasting && r.key == u.current) {
+            if (r.lasting && r.key == key) {
                 const u64 ran = now_ns() - r.started_ns;
                 if (r.running && ran > kAskAfterNs && !host_.confirm(r.name + " has been running for " + clock_text(ran) + ". End it and run it again?", "Run Again"))
                     return;
@@ -919,7 +940,7 @@ void Builds::build_run(int index, const std::string& chosen) {
     const bool on_board = t.board.set && !t.config && t.action.empty();
     const u64 doc = build_command(t.cwd.empty() || !t.before.empty() ? u.root : u.root + "/" + t.cwd, with_setup(t, with_vars(cmd, host_.vars())), t.name, t.problems, &t);
     if (on_board && doc) host_.hold_board(t, doc);
-    u.last_key = u.current;  // (how it goes shows on its row)
+    u.last_key = key;  // (how it goes shows on its row)
     if (const auto it = u.sizes.find(u.last_key); it != u.sizes.end()) u.sizes_before = it->second;
     run_config_take();
 }
@@ -946,7 +967,7 @@ bool Builds::run_config_choose(const std::string& name) {
     return false;
 }
 
-bool Builds::build_run_named(const std::string& name) {
+bool Builds::build_run_named(const std::string& name, bool choose) {
     State& u = *s_;
     build_settle();
     if (name.empty()) {
@@ -956,6 +977,10 @@ bool Builds::build_run_named(const std::string& name) {
     }
     for (size_t i = 0; i < u.tasks.size(); ++i)
         if (u.tasks[i].name == name || u.tasks[i].system + ": " + u.tasks[i].name == name) {
+            if (choose) {
+                u.current = task_key(u.tasks[i]);
+                run_config_take();
+            }
             build_run(static_cast<int>(i));
             return true;
         }
@@ -1936,9 +1961,12 @@ std::string Builds::build_label(int window_w) const {
     if (const State::Run* r = u.running ? u.run_of(u.doc) : nullptr; r && r->lasting)  // (a long task: which, unless its stage says, and its time)
         label += (staged ? std::string() : " " + fit_text(r->name, 24)) + " " + clock_text(now_ns() - r->started_ns);
     // (Its run's problems: the other runs' are theirs, in the Problems tab and the status bar.)
-    const State::Run* const last = u.run_of(u.doc);
+    // (Another task's run, from its row: its problems are its own, in the
+    // Problems tab and the status bar, not the button's.)
+    const bool mine = u.last_key.empty() || u.last_key == u.current;
+    const State::Run* const last = mine ? u.run_of(u.doc) : nullptr;
     const u32 errors = last ? last->errors : 0, warnings = last ? last->warnings : 0;
-    const int failed = build_failed();
+    const int failed = mine ? build_failed() : 0;
     if (errors) label += " \xC2\xB7 " + std::to_string(errors) + (errors == 1 ? " error" : " errors");
     else if (failed) label += " \xC2\xB7 failed (" + (u.last_missing.empty() ? ended_words(failed) : u.last_missing.substr(0, u.last_missing.find(" on "))) + ")";
     if (!errors && warnings) label += (failed ? ", " : " \xC2\xB7 ") + std::to_string(warnings) + (warnings == 1 ? " warning" : " warnings");

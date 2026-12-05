@@ -3924,7 +3924,12 @@ with neither, it says so.
 Each task is a command run by the shell. Enter runs the one chosen; Space
 makes it the one the **Run button** at the window's top right runs
 (`▶ Build (debug)`, or `■ Stop` while it runs), and **Cmd+Shift+B** runs
-that one from anywhere. The output is in a terminal tab in the
+that one from anywhere. Only Space (and a folder's first run, when none is
+chosen yet) changes what the button runs: a task run with Enter, a
+configure blit runs for a CMake configuration, or the tests' build leave
+it as it was. A configuration whose program is for another machine (a
+board's firmware) is never run here: one with a `board` is flashed and its
+console opened. The output is in a terminal tab in the
 [terminals' split](#terminal) below the text (brought back if Ctrl+\` hid
 it), used again by the next run (a run still going there is ended), and the
 keyboard stays where it was. When it ends the tab says how, and
