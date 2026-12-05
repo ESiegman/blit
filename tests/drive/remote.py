@@ -214,10 +214,10 @@ def test_a_file_changed_there_under_changes_here(t):
         check(t, 'and compared with what is there', run(there, "remotewait;frame;%s;text:MINE;%s;reload;remotewait;frame;save;key:Down;key:Return;remotewait;frame;dump;lsptext" % (DOCEND, changed), mr), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; >[m.txt m.txt (against disk, box)*] ;; @@ -1 +1 @@ /  alpha / -THERE / +beta / +MINE')
         fresh_m()
         got = run(there, "remotewait;frame;%s;text:MINE;%s;save;remotewait;finddump;key:Return;remotewait;frame;statusdump" % (DOCEND, changed), mr)
-        check(t, 'changed there unseen: the save asks, and saves over it', "%s | %s" % (got, flat(m)), 'pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; box ~/.moved/m.txt | Ln 3, Col 5 Tabs LF Plain text | alpha beta MINE')
+        check(t, 'changed there unseen: the save asks, and saves over it', "%s | %s" % (got, flat(m)), 'pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; box ~/.moved/m.txt | Ln 3, Col 5 Tabs LF Plain text | alpha beta MINE ')
         fresh_m()
         got = run(there, "remotewait;frame;%s;text:MINE;save;remotewait;text:X;save;remotewait;frame;statusdump" % DOCEND, mr)
-        check(t, 'saved twice, nothing changed there: no question', "%s | %s" % (got, flat(m)), 'box ~/.moved/m.txt | Ln 3, Col 6 Tabs LF Plain text | alpha beta MINEX')
+        check(t, 'saved twice, nothing changed there: no question', "%s | %s" % (got, flat(m)), 'box ~/.moved/m.txt | Ln 3, Col 6 Tabs LF Plain text | alpha beta MINEX ')
         fresh_m()
         check(t, "the save's question with another box open: it waits for that one to close", run(there, "remotewait;frame;%s;text:MINE;%s;save;find:names;text:m.;remotewait;frame;finddump;key:Escape;finddump" % (DOCEND, changed), mr), 'names [m.] 1 of 1 : >m.txt ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk')
         fresh_m()
@@ -225,7 +225,7 @@ def test_a_file_changed_there_under_changes_here(t):
         changed_here = lua_write(here, "alpha\nTHERE\n")
         t.write("m.txt", "alpha\nbeta\n")
         got = run(there, "frame;%s;text:MINE;%s;reload;frame;save;finddump;key:Return;frame;statusdump" % (DOCEND, changed_here), here)
-        check(t, 'and the same on this machine', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; m.txt | Ln 3, Col 5 Tabs LF Plain text | alpha beta MINE')
+        check(t, 'and the same on this machine', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; m.txt | Ln 3, Col 5 Tabs LF Plain text | alpha beta MINE ')
         # Save all with two of them: each is asked about in turn.
         t.write("a.txt", "a\n")
         t.write("b.txt", "b\n")
@@ -237,7 +237,7 @@ def test_a_file_changed_there_under_changes_here(t):
         # called off by "Compare with disk", or Esc, the tab kept with its changes).
         t.write("m.txt", "alpha\nbeta\n")
         got = run(there, "frame;%s;text:MINE;%s;reload;frame;answer:save;key:cmd+W;finddump;key:Return;frame;finddump;dump" % (DOCEND, changed_here), here)
-        check(t, 'closed with Save, then Save over it: saved, and closed', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; >[untitled*] | alpha beta MINE')
+        check(t, 'closed with Save, then Save over it: saved, and closed', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; >[untitled*] | alpha beta MINE ')
         # Vim's :wq is the same: it closes once saved over what is on disk.
         wq = t.write("wq.lua", VIM)
         t.write("m.txt", "alpha\nbeta\n")
@@ -248,7 +248,7 @@ def test_a_file_changed_there_under_changes_here(t):
         check(t, 'and with Compare with disk: it stays, beside what is on disk', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; closed ;; >[m.txt m.txt (against disk)*] | alpha THERE ')
         t.write("m.txt", "alpha\nbeta\n")
         got = run(there, "frame;%s;text:MINE;%s;reload;frame;answer:save;key:cmd+W;key:Escape;frame;finddump;dump;statusdump;save;key:Return;frame;dump" % (DOCEND, changed_here), here)
-        check(t, 'or Esc: it stays (and saving it later does not close it)', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; closed ;; >[m.txt*] ;; m.txt ● | Ln 3, Col 5 Tabs LF Plain text ;; >[m.txt*] | alpha beta MINE')
+        check(t, 'or Esc: it stays (and saving it later does not close it)', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; closed ;; >[m.txt*] ;; m.txt ● | Ln 3, Col 5 Tabs LF Plain text ;; >[m.txt*] | alpha beta MINE ')
         t.write("a.txt", "a\n")
         t.write("b.txt", "b\n")
         got = run(there, two + ";answer:save;quit;finddump;key:Return;frame;finddump;alive;key:Return;frame;finddump;alive", d + "/a.txt")
@@ -261,10 +261,10 @@ def test_a_file_changed_there_under_changes_here(t):
         # found by the save itself while the close or the quit waits for it.
         fresh_m()
         got = run(there, "remotewait;frame;%s;text:MINE;%s;reload;remotewait;frame;answer:save;key:cmd+W;finddump;key:Return;remotewait;frame;finddump;dump" % (DOCEND, changed), mr)
-        check(t, 'there: closed with Save, then Save over it', "%s | %s" % (got, flat(m)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; >[untitled*] | alpha beta MINE')
+        check(t, 'there: closed with Save, then Save over it', "%s | %s" % (got, flat(m)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; >[untitled*] | alpha beta MINE ')
         fresh_m()
         got = run(there, "remotewait;frame;%s;text:MINE;%s;answer:save;key:cmd+W;remotewait;finddump;key:Return;remotewait;frame;finddump;dump" % (DOCEND, changed), mr)
-        check(t, 'there, found by the save the close waits for: asked, then closed', "%s | %s" % (got, flat(m)), 'pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; >[untitled*] | alpha beta MINE')
+        check(t, 'there, found by the save the close waits for: asked, then closed', "%s | %s" % (got, flat(m)), 'pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; >[untitled*] | alpha beta MINE ')
         fresh_m()
         got = run(there, "remotewait;frame;%s;text:MINE;%s;answer:save;key:cmd+W;remotewait;key:Escape;remotewait;frame;finddump;dump;statusdump" % (DOCEND, changed), mr)
         check(t, 'and Esc: it stays', "%s | %s" % (got, flat(m)), 'closed ;; >[m.txt*] ;; box ~/.moved/m.txt ● | Ln 3, Col 5 Tabs LF Plain text | alpha THERE ')
@@ -312,7 +312,7 @@ def test_a_slow_host(t):
             ["remotewait;frame;%s;text:ONE;save" % DOCEND, lambda b: drive.wait_for(lambda: "ONE" in read(m)), "text:TWO;save;remotewait;frame;finddump;statusdump"],
             "ssh://box" + m,
         )
-        check(t, "saved again before the first is written: no question (it is blit's own write there)", "%s | %s" % (got, flat(m)), 'closed ;; box ~/.moved/m.txt | Ln 3, Col 7 Tabs LF Plain text | alpha beta ONETWO')
+        check(t, "saved again before the first is written: no question (it is blit's own write there)", "%s | %s" % (got, flat(m)), 'closed ;; box ~/.moved/m.txt | Ln 3, Col 7 Tabs LF Plain text | alpha beta ONETWO ')
     finally:
         there.end()
 

@@ -769,7 +769,7 @@ def test_history_when_commits_share_a_second(t):
     commit("M1", "b.txt")
     commit("M2", "c.txt")
     git(t, "same", "merge", "-q", "--no-ff", "-m", "Merge side", "side", env=env)
-    check(t, "same-second commits: children above their parents", joined(lines(t, "frame;gitwait;gitgraph", t.path("same/a.txt"))), "●─╮  Merge side [main]/│ ●  S1 [side]/● │  M2/● │  M1/●─╯  Start/")
+    check(t, "same-second commits: children above their parents", joined(lines(t, "frame;gitwait;gitgraph", t.path("same/a.txt"))), "●─╮  Merge side [main]/● │  M2/│ ●  S1 [side]/● │  M1/●─╯  Start/")
 
 
 def test_the_merge_tool(t):

@@ -1776,7 +1776,7 @@ struct Git::Worker {
             }
             // (--topo-order: a child is never listed below its parents, as with git log --graph, when
             // commits share a second, as a rebase's and cherry-picks' do.)
-            std::vector<std::string> args = {"log", "-n", kLogMost, "--topo-order", kLogFormat};
+            std::vector<std::string> args = {"log", "-n", kLogMost, "--date-order", kLogFormat};
             if (!of.empty()) args.insert(args.end(), {of, "--"});
             else if (bisecting) args.insert(args.end(), {"--glob=refs/bisect/ba[d]", "HEAD", "--"});  // ([d]: a pattern, which --glob takes as one name)
             log = run_git(log_child, program, root, args, {});
@@ -1826,7 +1826,7 @@ struct Git::Worker {
                 if (log_ref == of) log_ref.clear();
             }
             of.clear();
-            log = git({"log", "-n", kLogMost, "--topo-order", kLogFormat});
+            log = git({"log", "-n", kLogMost, "--date-order", kLogFormat});
         }
         res.log_of = of;
         res.log_find = find;

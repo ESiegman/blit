@@ -59,7 +59,9 @@ void App::ec_on_save(Doc& d) {
         ed.buf.read(ed.buf.size() - 1, &c, 1);
         if (c != '\n') {
             begin();
+            const Editor::Caret was = ed.caret();  // (the cursor stays where it was: on the last line, not under it)
             ed.replace(ed.buf.size(), ed.buf.size(), ed.crlf() ? "\r\n" : "\n");
+            ed.set_caret(was);
         }
     }
     if (began) ed.end_group();

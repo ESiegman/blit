@@ -302,7 +302,7 @@ def test_connecting_again(t):
         got = run(there, ["remotewait;frame;%s;text:SAVED" % DOCEND, there.cut(), "clock;save;within:300;remoteback;remotewait;frame;statusdump"], notes)
         with open(os.path.join(there.work, "notes.txt")) as f:
             saved = f.read().replace("\n", " ")
-        check(t, "a save just after a drop: saved once back", "%s | %s" % (got, saved), "within 300 ms ;; box ~/work/notes.txt | Ln 3, Col 6 Tabs LF Plain text | hello world SAVED")
+        check(t, "a save just after a drop: saved once back", "%s | %s" % (got, saved), "within 300 ms ;; box ~/work/notes.txt | Ln 3, Col 6 Tabs LF Plain text | hello world SAVED ")
         t.write(os.path.join(there.work, "notes.txt"), "hello\nworld\n")
     finally:
         there.settle()

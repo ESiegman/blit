@@ -1042,7 +1042,8 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
             std::snprintf(secs, sizeof secs, "%.1f s", took);
             std::string body = status == 0       ? std::string("Done in ") + secs
                                : !missing.empty() ? "Failed: " + missing
-                                                  : "Failed (" + ended_words(status) + ") after " + secs;
+                                                  : ended_words(status).starts_with("exit ") ? "Failed with exit code " + std::to_string(status) + " after " + secs
+                                                                                  : "Failed (" + ended_words(status) + ") after " + secs;
             if (r->errors) body += " \xC2\xB7 " + std::to_string(r->errors) + (r->errors == 1 ? " error" : " errors");
             if (r->warnings) body += std::string(r->errors ? ", " : " \xC2\xB7 ") + std::to_string(r->warnings) + (r->warnings == 1 ? " warning" : " warnings");
             if (const std::string none = notify_missing(); none.empty()) system_notify(r->name, body);
