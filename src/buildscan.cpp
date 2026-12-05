@@ -1,6 +1,8 @@
 #include "buildscan.hpp"
 
+
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 
 namespace blit {
@@ -86,6 +88,7 @@ std::string tidy_path(std::string_view path) {
 
 BuildScan::BuildScan(std::string dir, std::function<bool(const std::string&)> exists, std::function<std::string(const std::string&)> by_name)
     : exists_(std::move(exists)), by_name_(std::move(by_name)) {
+    made_ = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();  // (as buildprogress.cpp's now_s)
     if (dir.starts_with("ssh://") || dir.starts_with("docker://")) {
         const size_t slash = dir.find('/', dir.find("://") + 3);
         prefix_ = dir.substr(0, slash);

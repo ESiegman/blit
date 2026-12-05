@@ -227,6 +227,11 @@ problems: 0""",
 button: ▶ openFPGALoader · Loaded into SRAM in N s | row: done · Loaded into SRAM in N s
 problems: 0""",
     )
+    # (Its output held until it ends, its lines all at once: the run's own
+    # time, from when it started, not "in 0.0 s" from its lines.)
+    got = flash(t, "openFPGALoader", "openFPGALoader", "ofl-sram-once", "buildwait;progressdump", timed=True)
+    t.check("openFPGALoader on a pipe, its lines all at once: the run's time", ("in 0.0 s" in got, re.sub(r"in [0-9.]+ s", "in N s", got)),
+            (False, "button: ▶ openFPGALoader · Loaded into SRAM in N s | row: done · Loaded into SRAM in N s"))
     t.check(
         "openFPGALoader: into flash, verified",
         flash(t, "openFPGALoader", "openFPGALoader", "ofl-flash", "progresswait:Program 38%;progressdump;" + END),
