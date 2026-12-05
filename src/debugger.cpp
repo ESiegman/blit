@@ -497,6 +497,10 @@ struct DebugSession {
     // The program's own threads, those before the waves.
     size_t cpu_threads() const { return static_cast<size_t>(std::ranges::partition_point(threads, [](const Thread& t) { return !t.wave; }) - threads.begin()); }
     std::string reason, error;
+    // What the debugger said since the program last went on (its tail): a
+    // breakpoint's condition it could not evaluate is said there, and the
+    // stop is a plain breakpoint's (cond_failure).
+    std::string said_since;
     struct Frame {
         i64 id = 0;
         std::string name, path;  // (the path as blit knows it)
@@ -666,6 +670,7 @@ struct Debugger::State : DebugSession {
         // id for it (and which debugger's), which its breakpoint events name.
         enum Said : u8 { kUnsaid, kVerified, kUnverified } said = kUnsaid;
         std::string why;
+        std::string failed;  // why its condition could not be evaluated, the last time it was met (it stopped all the same)
         u32 moved_from = 0;
         i64 id = 0;
         const Dap* by = nullptr;
@@ -1088,6 +1093,7 @@ void Debugger::debug_edit_break() {
                 State& v = *s_;
                 State::Break& b = v.breaks[path][line];
                 b.cond = cond, b.hits = hits, b.log = trimmed(message);
+                b.failed.clear();  // (a new condition: not known to fail)
                 if (const Front d = host_.front(); d.file && full_path(d.ed->path) == path) v.follow(this, d.doc, *d.ed);
                 debug_send_breaks(path);
                 ++gen_;
@@ -1805,6 +1811,45 @@ static std::string undebuggable_why(const BuildTask& c) {
     const std::string probe = board_probe_text(c.board);
     return c.name + "'s " + (probe.empty() ? std::string("board has no probe") : "probe (" + probe + ") cannot debug") +
            ": give its board a \"debug\" (openocd, probe-rs, jlink, qemu) in .blit/run.json, or choose an SWD probe";
+}
+
+// A breakpoint's condition the debugger could not evaluate, as it says so
+// (it stops there all the same, as at a plain breakpoint): lldb's "Stopped
+// due to an error evaluating condition of breakpoint 1.1: \"cond\"" and its
+// "error: <user expression 0>:1:1: why" after; gdb's "Error in testing
+// condition for breakpoint 1:" (older: "Error in testing breakpoint
+// condition 1:") and why on the next line. The condition (where said) and
+// why; false when nothing so was said.
+static bool cond_failure(std::string_view text, std::string* cond, std::string* why, i64* id) {
+    size_t at = text.rfind("error evaluating condition");
+    bool lldb = at != std::string_view::npos;
+    if (!lldb) at = text.rfind("Error in testing condition");
+    if (at == std::string_view::npos) at = text.rfind("Error in testing breakpoint condition");
+    if (at == std::string_view::npos) return false;
+    const size_t eol = std::min(text.find('\n', at), text.size());
+    const std::string_view head = text.substr(at, eol - at);
+    cond->clear(), why->clear();
+    *id = 0;
+    if (const size_t k = head.find("breakpoint "); k != std::string_view::npos) *id = std::atoll(std::string(head.substr(k + 11)).c_str());
+    else if (const size_t c = head.find("condition "); c != std::string_view::npos) *id = std::atoll(std::string(head.substr(c + 10)).c_str());
+    if (const size_t q = head.find('"'); q != std::string_view::npos && head.rfind('"') > q) *cond = std::string(head.substr(q + 1, head.rfind('"') - q - 1));
+    for (size_t p = eol + 1; p < text.size();) {
+        const size_t e = std::min(text.find('\n', p), text.size());
+        std::string_view line = text.substr(p, e - p);
+        p = e + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.remove_suffix(1);
+        if (line.empty() || line.starts_with("Couldn't parse")) continue;
+        if (lldb && !line.starts_with("error:")) continue;
+        if (line.starts_with("error: ")) line.remove_prefix(7);
+        if (line.starts_with("<user expression")) {  // ("<user expression 0>:1:1: ")
+            const size_t c = line.find(": ");
+            if (c != std::string_view::npos) line.remove_prefix(c + 2);
+        }
+        *why = std::string(line);
+        break;
+    }
+    if (why->empty()) *why = "the debugger could not evaluate it";
+    return true;
 }
 
 // A debugger's command line (a run configuration's debug.adapter) named
@@ -3877,6 +3922,8 @@ void Debugger::debug_sync_session(bool* stopped) {
                 if (!label.empty()) u.reason = "exception", u.exception = label;
             }
             if (b["reason"].str() == "exception") debug_exception_info(u.thread);
+            if (a_breakpoint) debug_cond_failed();  // (a condition it could not evaluate, said before the stop)
+            u.said_since.clear();  // (what is said from here on: of this stop, or the next)
             // Every thread there is (each one's stack can be chosen), and the stack of the one that stopped.
             u.threads.clear();
             ++u.asking;
@@ -3895,6 +3942,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             debug_stack();
         } else if (m.name == "continued") {
             u.state = State::kRunning;
+            u.said_since.clear();
             u.frames.clear();
             u.threads.clear();
             u.vars.clear();
@@ -3913,6 +3961,11 @@ void Debugger::debug_sync_session(bool* stopped) {
             if (const json::Value r = b["capabilities"]["supportsRestartRequest"]; r.exists()) u.can_restart = r.boolean();
         } else if (m.name == "output") {
             const std::string_view cat = b["category"].str();
+            if (cat != "stdout" || u.gdb) {  // (the debugger's own words: a condition it could not evaluate is said there)
+                u.said_since += b["output"].str();
+                if (u.said_since.size() > 4096) u.said_since.erase(0, u.said_since.size() - 4096);
+                if (u.state == State::kStopped && (u.reason == "breakpoint" || u.reason.ends_with(" breakpoint"))) debug_cond_failed();  // (said after the stop)
+            }
             // (gdb tells of breakpoints in a program it has not loaded yet,
             // "No source file named ...", as if the program had said it.)
             // (And after, its word that it has put a breakpoint somewhere: "Breakpoint 2 at 0x...: file f.c, line 7.")
@@ -3981,6 +4034,31 @@ void Debugger::debug_sync_session(bool* stopped) {
         }
         debug_end();
     }
+    ++gen_;
+    host_.redraw();
+}
+
+// Stopped at a breakpoint whose condition the debugger could not evaluate
+// (it stops there as if there were none): said as the stop's reason, on
+// the line and in the Debug tab, and on the breakpoint, which Shift+F9
+// changes. (Not a silent stop that reads as the condition holding.)
+void Debugger::debug_cond_failed() {
+    State& u = *s_;
+    std::string cond, why;
+    i64 id = 0;
+    if (!cond_failure(u.said_since, &cond, &why, &id)) return;
+    u.said_since.clear();  // (said: once)
+    State::Break* hit = nullptr;
+    for (auto& [path, lines] : u.breaks)
+        for (auto& [l, b] : lines) {
+            if (b.cond.empty() || b.off) continue;
+            if ((id && b.id == id && b.by == u.dap.get()) || (!cond.empty() && b.cond == cond && !hit)) hit = &b;
+        }
+    if (hit) {
+        hit->failed = why;
+        if (cond.empty()) cond = hit->cond;
+    }
+    u.reason = "the condition " + (cond.empty() ? std::string() : cond + " ") + "could not be evaluated: " + why;
     ++gen_;
     host_.redraw();
 }
@@ -4960,7 +5038,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
                 if (b.off) then("disabled");
                 else if (b.said == State::Break::kUnverified) then(b.why.empty() ? std::string("not verified") : "not verified: " + b.why);
                 if (b.moved_from) then("moved from line " + std::to_string(b.moved_from));
-                if (!b.cond.empty()) then("if " + b.cond);
+                if (!b.cond.empty()) then("if " + b.cond + (b.failed.empty() ? std::string() : " (could not be evaluated: " + b.failed + ")"));
                 if (!b.hits.empty()) then("hit " + b.hits);
                 if (!b.log.empty()) then("log \"" + b.log + "\"");
                 if (focused && u.sel == out.size() - 1) r.key = key_symbols("Shift+F9", font);  // (the one chosen: what changes its condition)

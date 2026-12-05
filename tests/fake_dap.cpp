@@ -58,6 +58,8 @@
 //   exceptionInfo debugpy's account of a ValueError raised, with its stack
 //                 trace and the KeyError it was raised while handling
 //   restart       says "restarted", and stops again
+//   (BLIT_FAKE_DAP_CONDFAIL=lldb or gdb: before its first stop, that
+//   debugger's words for a breakpoint's condition it could not evaluate)
 // (With $BLIT_FAKE_DAP_PROMPT set, it writes that once configured, with no
 // newline after it: a program's prompt, waiting for what is typed.)
 //   evaluate      "<the expression>" (one that starts with "fail" fails, as
@@ -464,6 +466,14 @@ int main(int argc, char** argv) {
                 output("1mred\x1b[0m plain\n");
             }
             if (const char* ask = std::getenv("BLIT_FAKE_DAP_PROMPT"); ask && *ask) output(ask);  // (a line not ended: a program's prompt, waiting)
+            // (A breakpoint's condition it could not evaluate, as lldb-dap 23
+            // says so, in two parts, before the stop; or as gdb 15 does.)
+            if (const char* c = std::getenv("BLIT_FAKE_DAP_CONDFAIL"); c && std::string_view(c) == "lldb") {
+                output("Stopped due to an error evaluating condition of breakpoint 1.1: \"strlen(name) >= 16\"\nCouldn't parse conditional expression:\n", "console");
+                output("error: <user expression 0>:1:1: 'strlen' has unknown return type; cast the call to its declared return type\n", "console");
+            } else if (c && std::string_view(c) == "gdb") {
+                output("Error in testing condition for breakpoint 1:\n'strlen' has unknown return type; cast the call to its declared return type\n", "console");
+            }
             stopped("breakpoint");
         } else if (command == "threads") {
             respond(v, true, threads());

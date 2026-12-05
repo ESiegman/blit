@@ -306,6 +306,7 @@ public:
     // tab in the terminals' split: what the debugger says, and its command line.
     void debug_send_exceptions();
     void debug_exception_info(i64 thread);
+    void debug_cond_failed();
     bool debug_console_doc(u64 doc) const;
     bool debug_console_key(const SDL_KeyboardEvent& k);
     bool debug_console_text(const char* text);

@@ -1122,6 +1122,22 @@ def test_fake_restart(t):
     check(t, "restart, as the debugger restarts it", got, 'stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: restarted ;; 1 launch ;; {"arguments":{"program":"@/fake/prog","args":[],"cwd":"@/fake"}}')
 
 
+def test_fake_a_condition_not_evaluated(t):
+    # A breakpoint's condition the debugger could not evaluate: it stops
+    # there as if there were none, and says why in its console. Said as the
+    # stop's reason (the line, the Debug tab) and on the breakpoint, as lldb
+    # and gdb say it (the stand-in saying it their ways).
+    F = fake_setup(t)
+    two = t.write("fake/two", "one\n\nthree\n")
+    script = "debug:program=%s;breakif:1;text:strlen(name) >= 16;key:Return;key:Return;key:Return;key:F5;debugwait:stopped;debugwait:answers;debugdump;debugpanel;debugrows:Breakpoints:2" % two
+    why = "'strlen' has unknown return type; cast the call to its declared return type"
+    for adapter in ("lldb", "gdb"):
+        got = fake(t, script, two, env={"BLIT_FAKE_DAP_CONDFAIL": adapter})
+        got = re.sub(r"; stack: .*? ;; ", " ;; ", got)
+        check(t, "%s: said on the stop and on the breakpoint" % adapter, got,
+              "stopped (the condition strlen(name) >= 16 could not be evaluated: %s) ;; Breakpoints 1 | ◆ two:1 if strlen(name) >= 16 (could not be evaluated: %s)" % (why, why))
+
+
 def test_fake_keys_in_a_terminal(t):
     # While a session is under way, the debugger's function keys are its in
     # a terminal tab too (a build's output often has the keyboard when a

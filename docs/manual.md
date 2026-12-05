@@ -3691,6 +3691,10 @@ it, Delete takes it away), and what the program printed.
   a breakpoint if it has none), or, with the Debug tab's keyboard on one,
   on that breakpoint. One that waits for something is a diamond in the
   gutter, and the tab says what it waits for (`count.c:8 if x == 2, hit 3`).
+  A condition the debugger cannot evaluate (lldb and gdb then stop there as
+  if there were none) is said as the stop's reason, *Stopped (the condition
+  strlen(name) >= 16 could not be evaluated: 'strlen' has unknown return
+  type; ...)*, and on the breakpoint's row, until Shift+F9 changes it.
 - **What the debugger says of them.** A breakpoint it has not verified
   (in a library not loaded yet, or on a line it has no code for) is
   hollow in the gutter and in the Debug tab, which says *not verified*
