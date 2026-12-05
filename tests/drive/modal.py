@@ -93,7 +93,7 @@ def test_the_daily_commands_keys(t):
     # free), named in the command search beside the commands they run.
     setup(t)
     d = t.dir
-    t.check("gS: stage the change at the cursor", run(t, "frame;key:cmd+shift+p;text:stage the change at;finddump"), "commands [stage the change at] 4 : >Git: Stage the change at the cursor (gS) Git: Show all the changes Git: Show the old text of the change at the cursor Git: Unstage the change at the cursor")
+    t.check("gS: stage the change at the cursor", run(t, "frame;key:cmd+shift+p;text:stage the change at;finddump"), "commands [stage the change at] 4 : >Git: Stage the change at the cursor (gS) Git: Unstage the change at the cursor Git: Show all the changes Git: Show the old text of the change at the cursor")
     t.check("gL: the file's history", run(t, "frame;key:cmd+shift+p;text:the file's history;finddump"), "commands [the file's history] 2 : >Show the file's local history Git: The file's history (gL)")
     import re
 
