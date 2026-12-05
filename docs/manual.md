@@ -168,7 +168,9 @@ Cmd+Shift+O, by `blit DIR`, made by New project, or another worktree from
 the Git tab) comes back as it was left when it is opened again: the tabs
 of each split in their order, the splits and their sizes, each file's
 cursor and view and the language chosen for it from the status bar, the
-side panel (shown or not, its tab, its width), the Build tab's task, the
+side panel (shown or not, its tab, its width: in a window narrower than
+the one it was dragged in, half the window at most, or two fifths if it
+is wider than `panel.width`), the Build tab's task, the
 Python chosen for the project, and
 the breakpoints (with their conditions, hit counts and messages, and
 those disabled), the

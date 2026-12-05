@@ -1680,6 +1680,9 @@ void App::run_script(const char* script) {
             }
             frame();
             std::fprintf(stderr, "%s\n", pr_dump().c_str());
+        } else if (verb == "panelwdump") {  // the side panel's width as a share of the window's, in hundredths
+            frame();
+            std::fprintf(stderr, "panel %d%%\n", px_w_ ? panel_px() * 100 / px_w_ : 0);
         } else if (verb == "focusdump") {  // distraction-free or presentation mode: which, the text's size, and what the chrome takes
             frame();
             std::fprintf(stderr, "%s\n", focus_dump().c_str());

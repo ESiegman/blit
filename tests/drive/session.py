@@ -152,6 +152,15 @@ def test_the_panels_tab_and_width(t):
     got = re.sub(r" ;; build.*", "", run(t, "frame;sessiondump", W))
     check(t, "the side panel: shown, its tab, its width", got, "blit session 1 ;; folder\t~/work ;; tabs\t3 ;; panel\t1\tBuild\t40")
 
+    # Not dragged to in this window: half of it at most; a width wider than
+    # the settings' (kept from a wider window), two fifths.
+    def share(cols, size):
+        with open(f, "w") as h:
+            h.write(re.sub(r"(?m)^panel\t.*", "panel\t1\tFiles\t%d" % cols, text))
+        out = lines(t, "frame;panelwdump", W, size=size)
+        return out[-1] if out else ""
+    check(t, "the settings' width in a narrow window: half of it", share(32, "900x600"), "panel 50%")
+    check(t, "a wide one kept from a wider window: two fifths", share(90, "900x600") + " ;; " + share(90, "2400x600"), "panel 40% ;; panel 40%")
 
 def test_what_is_gone_stays_gone(t):
     doc_end = setup(t)

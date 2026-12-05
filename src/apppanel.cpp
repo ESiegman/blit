@@ -271,6 +271,7 @@ struct App::Side {
     std::unordered_set<u64> problem_open;  // the problems whose notes are shown (problem_key)
 
     bool resizing = false;
+    int chosen_w = 0;  // how wide the window was when the panel's width was dragged to what it is (0: the session's or the settings')
     int hover_row = -1, hover_tab = -1;  // the row and the tab (of the panel's own) the mouse is over
 
     // The cells as last drawn, and what they were drawn from.
@@ -325,7 +326,14 @@ int App::panel_px() const {
     const Side& s = *side_;
     if (!s.open || !font_ || focus_mode_) return 0;
     const int cw = font_->cell_w();
-    return std::min(s.cols * cw + 2 * look().edge, std::max(0, px_w_ - 8 * cw));
+    int most = px_w_ - 8 * cw;
+    // A width not dragged to in a window this wide takes half of it at most
+    // (two fifths, if it is wider than the settings', a session's from a
+    // wider window), and never less than 20 columns: the editor keeps the
+    // most of a narrow window.
+    if (!s.chosen_w || px_w_ < s.chosen_w)
+        most = std::min(most, std::max(px_w_ * (s.cols > cfg_.panel_width ? 2 : 1) / (s.cols > cfg_.panel_width ? 5 : 2), 20 * cw + 2 * look().edge));
+    return std::min(s.cols * cw + 2 * look().edge, std::max(0, most));
 }
 
 // The settings decide the width, and at startup whether the panel shows;
@@ -1726,6 +1734,7 @@ bool App::panel_mouse_motion(const SDL_MouseMotionEvent& m) {
     if (s.resizing && !(m.state & SDL_BUTTON_LMASK)) s.resizing = false;  // (the button went up where this window did not see it)
     if (s.resizing) {
         const int cols = std::clamp((px - 2 * look().edge) / cw, 12, std::max(12, (px_w_ - 12 * cw) / cw));
+        s.chosen_w = px_w_;
         if (cols != s.cols) {
             s.cols = cols;
             s.touch();
