@@ -1046,7 +1046,7 @@ ProjectPlan fpga_plan(const ProjectValues& values) {
     const bool sv = v["hdl"] != "Verilog";
     const std::string ext = sv ? ".sv" : ".v", sim = v["sim"];
     if (sv) {
-        p.files.push_back({"src/top.sv", filled(R"(// @NAME@: the switches on the LEDs, and the leftmost LED blinking once a second.
+        p.files.push_back({"src/top.sv", filled(R"(// @NAME@: the switches on the LEDs; the leftmost blinks once a second while its switch is on.
 `timescale 1ns / 1ps
 module top #(
     parameter int unsigned HALF = 50_000_000  // clock cycles to half a second at 100 MHz
@@ -1067,12 +1067,12 @@ module top #(
         end
     end
 
-    assign led = {beat, sw[14:0]};
+    assign led = {beat & sw[15], sw[14:0]};
 endmodule
 )",
                                                 {{"NAME", name}})});
     } else {
-        p.files.push_back({"src/top.v", filled(R"(// @NAME@: the switches on the LEDs, and the leftmost LED blinking once a second.
+        p.files.push_back({"src/top.v", filled(R"(// @NAME@: the switches on the LEDs; the leftmost blinks once a second while its switch is on.
 `timescale 1ns / 1ps
 module top #(
     parameter HALF = 50000000  // clock cycles to half a second at 100 MHz
@@ -1093,7 +1093,7 @@ module top #(
         end
     end
 
-    assign led = {beat, sw[14:0]};
+    assign led = {beat & sw[15], sw[14:0]};
 endmodule
 )",
                                                {{"NAME", name}})});
@@ -1128,7 +1128,7 @@ module top_tb;
     always #5 clk = ~clk;
 
     initial begin
-        sw = 16'h1234;
+        sw = 16'h9234;  // (the leftmost on: its LED the beat)
         @(posedge clk);
         #1;
         if (led[14:0] !== sw[14:0]) $fatal(1, "led %h, not the switches %h", led[14:0], sw[14:0]);
@@ -1147,7 +1147,7 @@ endmodule
     m += "bit: build/top.bit\n\nbuild/top.bit: build.tcl constraints/basys3.xdc $(SRC)\n\tmkdir -p build\n\t$(VIVADO) -mode batch -nojournal -log build/vivado.log -source build.tcl\n\n";
     if (sim == "Icarus Verilog") m += "test:\n\tmkdir -p build\n\tiverilog -g2012 -s top_tb -o build/top_tb $(SRC) tb/top_tb.sv\n\tvvp -n build/top_tb\n\n";
     else if (sim == "Verilator") m += "test:\n\tverilator --binary -Wno-fatal --top-module top_tb --Mdir build/obj -o top_tb $(SRC) tb/top_tb.sv\n\tbuild/obj/top_tb\n\n";
-    if (v.on("lint")) m += "lint:\n\tverilator --lint-only -Wall --top-module top $(SRC)\n\n";
+    if (v.on("lint")) m += "# (PROCASSINIT off: a register's value on its declaration is the FPGA's at power-up, as Vivado takes it.)\nlint:\n\tverilator --lint-only -Wall -Wno-PROCASSINIT --top-module top $(SRC)\n\n";
     m += "clean:\n\trm -rf build .Xil\n\n.PHONY: bit" + std::string(sim != "None" ? " test" : "") + (v.on("lint") ? " lint" : "") + " clean\n";
     p.files.push_back({"Makefile", m});
     // Run (and Flash the board) builds with make, then programs the
