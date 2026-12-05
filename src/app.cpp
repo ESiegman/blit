@@ -2445,6 +2445,12 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (kMac && k.key == SDLK_G && (k.mod & SDL_KMOD_CTRL) && (k.mod & SDL_KMOD_SHIFT) && !(k.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI)) && pane_->doc->term &&
             command_key(k))
             return;
+        // While a debug session is under way, the debugger's function keys
+        // (F5 to F7, F10, F11, with Shift or Cmd) are its, in a terminal too:
+        // a build's output tab often has the keyboard when a breakpoint is met.
+        if (pane_->doc->term && !(k.mod & SDL_KMOD_ALT) && (k.key == SDLK_F5 || k.key == SDLK_F6 || k.key == SDLK_F7 || k.key == SDLK_F10 || k.key == SDLK_F11) &&
+            debug_running() && command_key(k))
+            return;
         if (term_key(k)) return;   // a terminal's tab is in front (appterm.cpp)
         if (debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
         if (tcl_key(k)) return;            // the Tcl console's (apptcl.cpp)

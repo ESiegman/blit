@@ -1122,6 +1122,16 @@ def test_fake_restart(t):
     check(t, "restart, as the debugger restarts it", got, 'stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: restarted ;; 1 launch ;; {"arguments":{"program":"@/fake/prog","args":[],"cwd":"@/fake"}}')
 
 
+def test_fake_keys_in_a_terminal(t):
+    # While a session is under way, the debugger's function keys are its in
+    # a terminal tab too (a build's output often has the keyboard when a
+    # breakpoint is met): F10 steps, Shift+F5 stops.
+    F = fake_setup(t)
+    got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;term:%s;frame;key:F10;debugwait:stopped;key:shift+F5;debugwait:idle;debugdump" % (F, F))
+    got += " ;; %d next, %d disconnect" % (len(logged(t, "next")), len(logged(t, "disconnect")))
+    check(t, "F10 and Shift+F5 from a terminal tab: the debugger's", got, "idle; output: red plain ;; 1 next, 1 disconnect")
+
+
 def test_fake_run_in_terminal(t):
     # The program's input and output in a terminal tab: where the debugger
     # asks blit to run it in one (runInTerminal: debugpy, lldb-dap on another

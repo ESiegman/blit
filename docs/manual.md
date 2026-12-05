@@ -3813,7 +3813,9 @@ it, Delete takes it away), and what the program printed.
   (OpenOCD's or a probe's own commands: `monitor reset halt`): gdb passes
   it on, and to lldb-dap it goes as lldb's
   `process plugin packet monitor`. The function keys stay the debugger's:
-  F10 there steps, the source showing in the split above. With Vim's keys,
+  F10 there steps, the source showing in the split above (and so they do
+  in a terminal tab while a session is under way: F5 to F7, F10, F11,
+  with Shift or Cmd, are the debugger's, not the terminal's). With Vim's keys,
   Esc leaves the line for the lines above (Vim's keys move over them), and
   i or a comes back to it.
 - **Exceptions.** The Debug tab lists the exceptions the debugger can stop
