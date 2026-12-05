@@ -2823,8 +2823,9 @@ The host is anything `ssh` itself takes (a name from `~/.ssh/config`, or
 (`ssh://devbox:2222/home/me`, given to ssh as `-p 2222`). With no `ssh`
 on this machine (no `docker`, for a container), the status bar says so
 where it would name the host. From the start screen, `r` (Connect to a
-server…) opens the box that chooses a folder at `ssh://`, which lists the
-hosts `~/.ssh/config` names (and the files it includes, `Include`): those
+server…) opens the box that chooses a folder at `ssh://` (its field says
+Server), which lists the
+hosts `~/.ssh/config` names, each with ⇄ (not a folder's sign) (and the files it includes, `Include`): those
 gone to lately first, each followed by the last three folders opened
 there, then the rest by name; one it does not name is typed
 (`ssh://me@devbox`) and offered as it is.

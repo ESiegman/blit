@@ -354,10 +354,10 @@ def test_hosts_ports_the_log_and_programs_there(t):
     home = {"HOME": d + "/home"}
     try:
         got = run(there, "find:folder;text:ssh://;finddump", env=home)
-        check(t, "the hosts, those included too", re.sub(r"\[.*ssh://", "[ssh://", got), "folder [ssh://] 6 : >./ ../ box/ lab/ other/ second/")
+        check(t, "the hosts, those included too (no folder to take among them, nor one above)", re.sub(r"\[.*ssh://", "[ssh://", got), "folder [ssh://] 4 : >box/ lab/ other/ second/")
         run(there, "remotewait;frame", r, env=home)  # (in Recent, from here on)
         got = run(there, "find:folder;text:ssh://;finddump", env=home)
-        check(t, "the host gone to last first, with its folder (those that fit)", re.sub(r"\[.*ssh://", "[ssh://", got), "folder [ssh://] 7 : >./ ../ box/ box~/work/ lab/ other/")
+        check(t, "the host gone to last first, with its folder (those that fit)", re.sub(r"\[.*ssh://", "[ssh://", got), "folder [ssh://] 5 : >box/ box~/work/ lab/ other/ second/")
         args = t.path("args")
         port = "ssh://box:2222" + there.work
         got = run(there, "remotewait;frame;lua:print(blit.workdir());remotelog", port, env={"BLIT_FAKE_ARGS": args})
@@ -473,7 +473,7 @@ def test_folders_the_finder_and_the_box_that_opens_files(t):
         check(t, 'the box that opens files, in a folder there', run(there, "remotewait;find:open;remotewait;finddump;text:src/;remotewait;finddump", r), 'open [ssh://box~/work/] 4 : >../ src/ fresh.txt notes.txt ;; open [ssh://box~/work/src/] 2 : >../ main.cpp')
         check(t, 'a folder listed on a slow host: typing goes on, and its files come when they do', slow(there, "remotewait;find:open;remotewait;clock;text:src/;within:300;finddump;text:m;remotewait;finddump", r), 'within 300 ms ;; open [ssh://box~/work/src/] 1 : >../ ;; open [ssh://box~/work/src/m] 1 : >main.cpp')
         got = run(there, "find:folder;text:ssh://;finddump", env={"HOME": d + "/home"})
-        check(t, 'ssh:// typed: the hosts ~/.ssh/config names (not its patterns), the one gone to with its folder first', re.sub(r"\[.*ssh://", "[ssh://", got), 'folder [ssh://] 6 : >./ ../ box/ box~/work/ other/ second/')
+        check(t, 'ssh:// typed: the hosts ~/.ssh/config names (not its patterns), the one gone to with its folder first', re.sub(r"\[.*ssh://", "[ssh://", got), 'folder [ssh://] 4 : >box/ box~/work/ other/ second/')
         got = run(there, "find:folder;text:ssh://tester@box;finddump;key:Return;remotewait;settle;finddump;key:Return;lua:print(blit.workdir())", env={"HOME": d + "/home"})
         check(t, 'a host it does not name, typed: offered as it is, and Enter goes to its home folder', re.sub(r"\[[^]]*ssh://", "[ssh://", got), 'folder [ssh://tester@box] 1 : >tester@box/ ;; folder [ssh://tester@box/~/] 3 : >./ ../ work/ ;; blit: ssh://tester@box~')
     finally:

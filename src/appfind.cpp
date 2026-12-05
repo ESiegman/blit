@@ -2125,9 +2125,11 @@ void App::find_query() {
     // (A folder is chosen by going into it and taking "this folder", which
     // is the first row there; while a name is being typed the folders it
     // matches come first.)
-    if (folders_only && f.leaf.empty()) f.entries.push_back({".", true, Find::Entry::kHere, 0});
+    // (Among the machines there is no folder to take, nor one above.)
+    const bool machines = f.dir == "ssh://";
+    if (folders_only && f.leaf.empty() && !machines) f.entries.push_back({".", true, Find::Entry::kHere, 0});
     if (f.leaf.empty()) {
-        if (f.dir.size() > 1) f.entries.push_back({"..", true, Find::Entry::kParent, 0});
+        if (f.dir.size() > 1 && !machines) f.entries.push_back({"..", true, Find::Entry::kParent, 0});
         for (const Find::Entry& e : f.listing)
             if ((e.dir || !folders_only) && e.name[0] != '.') f.entries.push_back(e);  // (names with a dot in front show once a dot is typed)
         return;
@@ -2868,7 +2870,9 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         // secret as a dot for each letter, keys looked up as keys) and how
         // many there are.
         static const char* const kLabel[] = {"Go to file", "Search in files", "Open", "Save as", "Folder", "Pick", "Input", "ssh", "Command search", "Find", "Search everywhere"};
-        const std::string_view label = (f.script() || f.mode == kFindAsk || f.chose) && !f.prompt.empty() ? std::string_view(f.prompt) : std::string_view(kLabel[f.mode]);
+        const std::string_view label = (f.script() || f.mode == kFindAsk || f.chose) && !f.prompt.empty() ? std::string_view(f.prompt)
+                                       : f.mode == kFindFolder && f.dir == "ssh://"                     ? std::string_view("Server")  // (the machines, before a folder on one)
+                                                                                                        : std::string_view(kLabel[f.mode]);
         const bool secret = f.mode == kFindAsk && f.secret, pressed = f.mode == kFindCommand && f.chord_query;
         std::string masked;
         if (secret)
@@ -2985,7 +2989,9 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                         : !f.shown->note.empty()                                                  ? f.shown->note
                                                                                                   : "No line has " + quoted;
             } else if (path) {
-                empty = f.listed != f.dir && remote_listing_busy() ? "Listing\xE2\x80\xA6" : "Nothing here by that name";
+                empty = f.listed != f.dir && remote_listing_busy() ? "Listing\xE2\x80\xA6"
+                        : f.dir == "ssh://"                        ? "Type user@host, or a Host ~/.ssh/config names"
+                                                                   : "Nothing here by that name";
             } else if (f.mode == kFindCommand) {
                 empty = f.chord_query ? std::string("No command has those keys") : "No command matches " + quoted;
             } else if (f.mode == kFindAll) {
@@ -3251,6 +3257,11 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 } else if (e.kind == Find::Entry::kNew) {
                     const u32 col = put(box, font, row, 3, fit_text(e.name, lc - 3), ink::kStrong) + 2;
                     put(box, font, row, col, note, ink::kMuted);
+                } else if (f.dir == "ssh://" && e.name.find('/') == std::string::npos) {  // a machine: its sign in place of a folder's, no slash
+                    for (u32 k = 0; k < 2; ++k) box.cells[static_cast<size_t>(row) * cols + k] = 0;
+                    put(box, font, row, 0, font.has(0x21C4) ? "\xE2\x87\x84" : ">", ink::kAccent);
+                    if (!terms.empty()) fuzzy_score(terms[0], e.name, &at);
+                    marked(row, 3, e.name, at, 0, ink::kText, lc - 3);
                 } else {
                     if (!terms.empty()) fuzzy_score(terms[0], e.name, &at);
                     const u32 col = marked(row, 3, e.name, at, 0, ink::kText, lc - 3 - (e.dir ? 1 : 0));
