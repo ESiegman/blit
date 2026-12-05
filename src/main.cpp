@@ -213,6 +213,10 @@ int main(int argc, char** argv) {
     // "NSSpellServer findMisspelledWordInString timed out" on a slow
     // machine): those go to /dev/null, and blit's to the output it was given.
     if (opt.off_w > 0) {
+        // No Dock icon, no taking the focus from the person at the Mac, and
+        // no "quit unexpectedly" dialog for a run with no window (SDL reads
+        // this at SDL_Init: an accessory application).
+        ::setenv("SDL_MAC_BACKGROUND_APP", "1", 1);
         const int own = ::dup(STDERR_FILENO), none = ::open("/dev/null", O_WRONLY);
         FILE* mine = own >= 0 && none >= 0 ? ::fdopen(own, "w") : nullptr;
         if (mine) {

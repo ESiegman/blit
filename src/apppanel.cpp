@@ -857,7 +857,9 @@ void App::project_files_check(const std::string& saved) {
     // (And a preset's folder's, build/<preset>: where a configure writes the
     // one a template's .clangd names, after the folder was opened. Those
     // folders are listened to, inotify's watch added as each appears.)
-    if (fs_kind(*root + "/build") == 2) {
+    // (No watcher yet, when a file is saved before the folder is watched, or
+    // in a run that never watches: the folders are not listened to then.)
+    if (watch_ && fs_kind(*root + "/build") == 2) {
         watch_->add(*root + "/build");
         for (const FsEntry& e : fs_list(*root + "/build")) {
             if (!e.dir) continue;
