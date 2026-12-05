@@ -716,6 +716,11 @@ void App::notify(const std::string& text, int level, const std::string& detail) 
     dirty_ = true;
 }
 
+void App::unnotify_starting(const std::string& start) {
+    if (!script_) return;
+    if (std::erase_if(script_->toasts, [&](const ScriptUi::Toast& t) { return t.text.starts_with(start); })) dirty_ = true;
+}
+
 void App::unnotify(const std::string& text) {
     if (!script_) return;
     if (std::erase_if(script_->toasts, [&](const ScriptUi::Toast& t) { return t.text == text; })) dirty_ = true;

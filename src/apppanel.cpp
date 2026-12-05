@@ -841,6 +841,7 @@ void App::project_files_check(const std::string& saved) {
     if (db != project_db_) {
         const bool appeared = project_db_.empty() && !db.empty();
         project_db_ = std::move(db);
+        if (appeared) cdb_forget();  // (what said there was none is put away, and asked again)
         if (appeared && cfg_.lsp) lsp_restart();  // (clangd given the commands it guessed without)
     }
 }

@@ -1017,3 +1017,20 @@ def test_hip_without_rocm(t):
     t.check("no ROCm: HIP's headers and device libraries left out, the stand-in's folder in", json.loads(read(started).splitlines()[-1]), {"fallbackFlags": ["-nogpuinc", "-nogpulib", "-isystem", stub]})
     t.check("the stand-in written there", read(os.path.join(stub, "hip", "hip_runtime.h")), read(os.path.join(t.here, "..", "src", "hipstub", "hip", "hip_runtime.h")))
     t.check("and its _api header beside it", read(os.path.join(stub, "hip", "hip_runtime_api.h")), "#pragma once\n#include <hip/hip_runtime.h>\n")
+
+
+def test_a_database_made(t):
+    # "No compile_commands.json" said as a C++ file opens, then a build
+    # writes one: the message is taken away (it is not true now), and
+    # clangd starts again with it.
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    t.init(one("clangd", fake))
+    W = t.path("cdb")
+    t.write("cdb/.root", "")
+    t.write("cdb/a.cpp", "int main() {}\n")
+    db = '[{"directory": "%s", "file": "a.cpp", "command": "c++ -c a.cpp"}]' % W
+    t.write("cdb.json", db)
+    out = t.once("workdir:%s;lspwait;frame;settle;toastdump;lua:os.rename('%s', '%s/compile_commands.json');wait:1500;frame;settle;toastdump" % (W, t.path("cdb.json"), W), W + "/a.cpp", size="1400x800")
+    dumps = [l for l in out if not l.startswith("blit: ")]
+    t.check("said, then taken away once there is one", [("No compile_commands.json for a.cpp" in d) for d in dumps[-2:]], [True, False])

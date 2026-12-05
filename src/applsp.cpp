@@ -3762,6 +3762,19 @@ void App::cdb_check(const std::string& path) {
     });
 }
 
+// A compilation database that has appeared (a build wrote one): the
+// messages that said a file had none are taken away (they are not true
+// now), and each file is asked about again as it is opened.
+void App::cdb_forget() {
+    unnotify_starting("No compile_commands.json for ");
+    unnotify_starting("No compile command for ");
+    if (!cdb_) return;
+    std::lock_guard l(cdb_->mu);
+    cdb_->asked.clear();
+    cdb_->projects.clear();
+    std::erase_if(cdb_->said, [](const std::string& s) { return s.starts_with("No compile_commands.json for "); });
+}
+
 void App::cdb_done() {
     if (!cdb_) return;
     std::vector<std::string> said;
