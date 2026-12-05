@@ -1353,7 +1353,10 @@ arrow key keeps it to type onto, and Cmd+A (Ctrl+A elsewhere) selects all
 that is typed in any of the box's fields. (A script's `blit.ui.input`
 default is typed onto, as Neovim's is.) The command search
 lists the commands run lately first, before the rest, with nothing typed;
-with something typed, among matches as good as each other.
+with something typed, among matches as good as each other. Those with
+each word typed as a word of their name come first, then as the start of
+one, then with its letters at the starts of words; those that only have
+the letters scattered, last.
 
 **Pinned files.** **Option+0** (Alt+0 elsewhere) pins the file in front,
 or unpins it, and **Option+1** to **Option+4** go to the files pinned, in
