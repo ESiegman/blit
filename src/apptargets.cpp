@@ -200,7 +200,7 @@ std::string rel_of(const fs::path& p, const fs::path& root) {
 }
 
 // The targets in a project folder on this machine (on a worker).
-std::vector<LabTarget> lab_scan(const std::string& root_s) {
+std::vector<LabTarget> lab_scan(const std::string& root_s, bool* hdl) {
     std::vector<LabTarget> out;
     const fs::path root(root_s);
     std::vector<fs::path> files;
@@ -223,6 +223,8 @@ std::vector<LabTarget> lab_scan(const std::string& root_s) {
         }
     }
     auto ext = [](const fs::path& p) { return lower(p.extension().string()); };
+    for (const fs::path& f : files)
+        if (const std::string e = ext(f); e == ".sv" || e == ".v" || e == ".vhd" || e == ".vhdl") *hdl = true;  // (an HDL design: its waves, its signals)
     // What a build made under a folder, newest first: files with these endings.
     auto made = [&](const fs::path& under, std::initializer_list<const char*> ends, LabTarget& t) {
         i64 best = 0;
@@ -436,6 +438,7 @@ struct LabShared {
     bool scanned = false;
     std::string root;
     std::vector<LabTarget> targets;
+    bool hdl = false;
     bool usb_done = false;
     std::vector<UsbDevice> usb;
 };
@@ -550,6 +553,7 @@ struct App::LabUi {
     std::shared_ptr<LabShared> shared = std::make_shared<LabShared>();
     std::string root = "\x01";  // the folder the targets were looked for in
     bool scanning = false, scanned = false;
+    bool hdl = false;  // the folder has HDL sources
     std::vector<LabTarget> targets;
     u64 gen = 1;  // counts up when the targets or what they show change
     // The USB devices: looked at every few seconds while a board target is known.
@@ -620,8 +624,11 @@ void App::lab_rescan() {
 void App::lab_follow() {
     lab_ensure();
     LabUi& u = *lab_;
+    // (The folder worked in; with none chosen yet, the project of the file in
+    // front, as the toolbar names it; with no file, none.)
     const std::string* root = panel_root();
-    const std::string want = root && !is_remote(*root) ? *root : std::string();
+    std::string want = root ? *root : pane_ && pane_->doc && !pane_->doc->ed.path.empty() ? default_workdir() : std::string();
+    if (is_remote(want)) want.clear();
     if (want != u.root) {
         const bool same = u.root == "\x01";
         u.root = want;
@@ -630,9 +637,11 @@ void App::lab_follow() {
         u.scanning = true;
         std::shared_ptr<LabShared> sh = u.shared;
         std::thread([sh, want] {
-            std::vector<LabTarget> t = want.empty() ? std::vector<LabTarget>() : lab_scan(want);
+            bool hdl = false;
+            std::vector<LabTarget> t = want.empty() ? std::vector<LabTarget>() : lab_scan(want, &hdl);
             {
                 std::lock_guard<std::mutex> g(sh->mu);
+                sh->hdl = hdl;
                 sh->scanned = true;
                 sh->root = want;
                 sh->targets = std::move(t);
@@ -661,6 +670,7 @@ void App::lab_sync() {
             if (sh.root == u.root) {
                 const std::string was = u.sel < u.targets.size() ? u.targets[u.sel].name : std::string();
                 u.targets = std::move(sh.targets);
+                u.hdl = sh.hdl;
                 // This machine is always one, if the project builds nothing for it yet.
                 if (std::ranges::none_of(u.targets, [](const LabTarget& t) { return t.kind == LabTarget::kHost; })) {
                     LabTarget t;
@@ -850,11 +860,15 @@ std::string App::lab_dump() {
 // has been looked through, and with no folder, what the open files are.
 bool App::lab_allows(std::string_view title) const {
     auto has = [&](std::string_view s) { return title.find(s) != std::string_view::npos; };
-    enum { kAny, kFpgaOnly, kMcu, kEspOnly, kStmOnly, kGpuOnly } need = kAny;
+    enum { kAny, kFpgaOnly, kHdl, kMcu, kEspOnly, kStmOnly, kGpuOnly } need = kAny;
     if (has("FPGA") || has("Vivado") || has("timing paths") || has("Show the pins") || has("the ILA") || has("Tcl console") || has("send the lines to the Tcl") ||
         has("Send the lines to the Tcl") || has("schematic") || has("placed design") || has("routed design") || has("design hierarchy") || has("state machines") ||
         has("run's results") || has("bitstream") || has("Synthesize"))
         need = kFpgaOnly;
+    else if (has("GPU") || has("HIP") || has("(ISA)"))
+        need = kGpuOnly;
+    else if (has("waves") || has("signal at the cursor") || has("drivers and loads") || has("testbench") || has("Verilog"))
+        need = kHdl;
     else if (has("Kconfig") || has("eFuse"))
         need = kEspOnly;
     else if (has("CubeMX") || has("SWO") || has("option bytes"))
@@ -866,7 +880,7 @@ bool App::lab_allows(std::string_view title) const {
     else if (has("GPU") || has("HIP") || has("(ISA)"))
         need = kGpuOnly;
     if (need == kAny) return true;
-    if (panel_root() && !lab_scanned()) return true;  // (not looked through yet: nothing taken away before it is known)
+    if (!lab_scanned() || (lab_->scanning && lab_->targets.empty())) return true;  // (not looked through yet: nothing taken away before it is known)
     // The files open count too: an .xdc or HDL file open is an FPGA's.
     bool fpga = lab_has(LabTarget::kFpga), stm = lab_has(LabTarget::kStm32), esp = lab_has(LabTarget::kEsp32), gpu = lab_has(LabTarget::kGpu);
     for (const std::unique_ptr<Pane>& p : panes_)
@@ -878,6 +892,11 @@ bool App::lab_allows(std::string_view title) const {
         }
     switch (need) {
         case kFpgaOnly: return fpga;
+        case kHdl: return fpga || lab_->hdl || [&] {
+            for (const std::unique_ptr<Pane>& p : panes_)
+                if (p->doc && p->doc->wave) return true;  // (a dump open: its waves)
+            return false;
+        }();
         case kEspOnly: return esp;
         case kStmOnly: return stm;
         case kMcu: return stm || esp;
