@@ -2784,7 +2784,10 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
     const u32 cap = static_cast<u32>(std::clamp((w - 2 * pad_x) / cw - 4, 20, std::max(static_cast<int>(kLookPickerCols), w * 3 / 5 / std::max(cw, 1))));
     const u32 room = static_cast<u32>(std::clamp((h * 7 / 10 - 2 * pad_y) / ch - 2, 3, static_cast<int>(kMaxRows)));
     const size_t n = f.count();
-    const bool previews = cfg_.search_preview && ((f.mode == kFindNames && !f.line_only()) || f.mode == kFindText || f.mode == kFindAll);
+    // (Search everywhere with only commands and settings found: no file to
+    // show, so no room kept for one, and the rows have it.)
+    const bool files_found = f.mode != kFindAll || std::ranges::any_of(f.near, [](const Find::Near& e) { return e.heading.empty() && (e.kind == Find::Near::kFile || e.kind == Find::Near::kSymbol); });
+    const bool previews = cfg_.search_preview && files_found && ((f.mode == kFindNames && !f.line_only()) || f.mode == kFindText || f.mode == kFindAll);
     f.pv_beside = previews && cap >= kPreviewBeside;
     const bool under = previews && !f.pv_beside && room >= 3 + kPreviewUnder + 1;
     if (f.mode == kFindInput || f.mode == kFindAsk || f.mode == kFindFile) f.list_rows = 0;
@@ -2897,6 +2900,9 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
             }
         } else if (f.mode == kFindPick || (f.mode == kFindCommand && !f.capture)) {
             count = std::to_string(n) + " / " + std::to_string(f.items.size());
+        } else if (f.mode == kFindAll && !f.query.empty()) {  // (what was found, its headings left out)
+            const size_t hits = static_cast<size_t>(std::ranges::count_if(f.near, [](const Find::Near& e) { return e.heading.empty(); }));
+            count = hits ? std::to_string(hits) + " found" : std::string();
         } else if (path && f.listed != f.dir && remote_listing_busy()) {
             count = "Listing\xE2\x80\xA6";  // (a folder on another machine, on its way)
         }
@@ -2975,7 +2981,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
             } else if (f.mode == kFindCommand) {
                 empty = f.chord_query ? std::string("No command has those keys") : "No command matches " + quoted;
             } else if (f.mode == kFindAll) {
-                if (!f.query.empty()) empty = "Nothing matches " + quoted;
+                empty = f.query.empty() ? std::string("Type to find files, symbols, commands and settings") : "Nothing matches " + quoted;
             } else {
                 empty = "Nothing matches " + quoted;
             }

@@ -1365,8 +1365,10 @@ file lists them first with nothing typed, each with its key.
 under its heading: files (as Go to file finds them, the best eight), the
 project's symbols (from the language server, as Cmd+Option+P has them),
 commands (as the command search has them, with their keys) and settings
-(with what each is now). With nothing typed it lists the files open and
-opened lately. Commands and settings need closer matches than the command
+(with what each is now), with how many it found at the right of the
+field. With nothing typed it lists the files open and opened lately (or
+says what to type, with none); with only commands and settings found
+there is no file to preview, and the list takes the preview's room. Commands and settings need closer matches than the command
 search asks for: the letters typed together somewhere, or each just after
 the one before or at the start of a word (`lnum` finds
 `editor.line_numbers`). Tab goes to the next kind. Enter opens the file,
