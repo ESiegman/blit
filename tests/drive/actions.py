@@ -70,13 +70,24 @@ def test_the_list_and_a_run(t):
     t.check(
         "the board's tool's actions, and the STM32's own",
         run(t, p, OPEN + ";finddump")[-1],
-        "pick [] 6 : >Show the option bytes (STM32CubeProgrammer) Remove read-out protection, level 1 to 0 (the flash is erased) Set read-out protection to level 2 (cannot be undone) Erase the chip (probe-rs erase) Recover a locked chip (probe-rs erase --allow-erase-all) Reset the board (probe-rs reset)",
+        "pick [] (Not listed, as it cannot be undone: Set read-out protection to level 2 (\"actions\": {\"irreversible\": true} on blinky's board in .blit/run.json lists it)) 5 : "
+        ">Show the option bytes (STM32CubeProgrammer) Remove read-out protection, level 1 to 0 (the flash is erased) Erase the chip (probe-rs erase) Recover a locked chip (probe-rs erase --allow-erase-all) Reset the board (probe-rs reset)",
     )
-    run(t, p, OPEN + ";text:Erase the chip;key:Return;buildwait")
+    t.check("erase: asked first, the safe answer first and the command under", run(t, p, OPEN + ";text:Erase the chip;key:Return;finddump")[-1],
+            "pick [] (Runs: probe-rs erase --chip STM32F103C8 --probe 0483:374b:066D) 2 : >Don't Erase it")
+    run(t, p, OPEN + ";text:Erase the chip;key:Return;key:Return;frame")
+    t.check("Don't: nothing run", logged(t), [])
+    run(t, p, OPEN + ";text:Erase the chip;key:Return;key:Down;key:Return;buildwait")
     t.check("erase: probe-rs with the board's chip and probe", logged(t), ["probe-rs erase --chip STM32F103C8 --probe 0483:374b:066D"])
-    t.check("level 2 without the board's yes: refused, saying how", run(t, p, OPEN + ";text:level 2;key:Return")[-1],
-            "blit: Set read-out protection to level 2 (cannot be undone) is refused: Read-out protection level 2 turns the chip's debug port off and freezes its option bytes for good: no debugger or programmer can reach it again, and no erase undoes it. To allow it, add \"actions\": {\"irreversible\": true} to blinky's board in .blit/run.json")
+    p = setup(t, STM32 % ', "actions": { "irreversible": true }')
+    t.check("level 2 allowed by the board: listed, and asked with the command under", run(t, p, OPEN + ";text:level 2;key:Return;finddump")[-1].startswith(
+            "pick [] (Runs: STM32_Programmer_CLI -c port=SWD sn=066D -ob RDP=0xCC) 2 : >Don't Read-out protection level 2 turns the chip's debug port off"), True)
     t.check("and nothing run", logged(t), [])
+
+
+def test_a_dfu_board(t):
+    p = setup(t, STM32.replace('"flash": "probe-rs"', '"flash": "dfu-util"') % "")
+    t.check("the STM32's actions over USB, through its DFU boot ROM", run(t, p, OPEN + ";text:option bytes;key:Return;boardtablewait;boardtabledump") and logged(t), ["STM32_Programmer_CLI -c port=usb1 -ob displ"])
 
 
 def test_option_bytes(t):
@@ -103,7 +114,8 @@ def test_option_bytes(t):
 
 def test_efuses(t):
     p = setup(t, ESP % "")
-    t.check("an ESP32's actions", run(t, p, OPEN + ";finddump")[-1], "pick [] 4 : >Erase the flash (esptool erase-flash) Reset the board (esptool, hard reset) Show the eFuses (espefuse summary) Burn an eFuse… (cannot be undone)")
+    t.check("an ESP32's actions", run(t, p, OPEN + ";finddump")[-1],
+            "pick [] (Not listed, as it cannot be undone: Burn an eFuse… (\"actions\": {\"irreversible\": true} on hello's board in .blit/run.json lists it)) 3 : >Erase the flash (esptool erase-flash) Reset the board (esptool, hard reset) Show the eFuses (espefuse summary)")
     got = run(t, p, OPEN + ";text:eFuses;key:Return;boardtablewait;boardtabledump")[-1].split("|")
     t.check("read only, the reason said", got[:4], ["eFuses of hello's board (esp32s3)", "Read only: burning one cannot be undone (\"actions\": {\"irreversible\": true} allows it) · r reads them again", "Config fuses", "  WR_DIS                  0                       Disable programming of individual eFuses"])
     t.check("espefuse on the board's port", logged(t), ["espefuse --chip esp32s3 -p /dev/ttyFAKE0 summary"])

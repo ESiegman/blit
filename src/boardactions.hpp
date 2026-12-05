@@ -21,6 +21,8 @@ struct BoardAction {
     std::string tool;     // the program it needs
     bool irreversible = false;
     std::string effect;   // (irreversible: what it does for good, in words)
+    std::string shown;    // the command as it is shown before it runs (without the shell's start)
+    bool erases = false;  // it erases the flash (asked first, the command shown)
 };
 
 // One row of a table an action reads (option bytes, eFuses): its section,
