@@ -823,6 +823,456 @@ ProjectPlan python_plan(const ProjectValues& values) {
     return p;
 }
 
+// ---------------------------------------------------------------- the boards' and MATLAB's
+
+// Text with @KEY@ put in for each of its keys.
+std::string filled(std::string text, std::initializer_list<std::pair<std::string_view, std::string>> keys) {
+    for (const auto& [key, value] : keys) {
+        const std::string mark = "@" + std::string(key) + "@";
+        for (size_t at = text.find(mark); at != std::string::npos; at = text.find(mark, at + value.size())) text.replace(at, mark.size(), value);
+    }
+    return text;
+}
+
+// The Basys 3's master constraints, those the template uses: the 100 MHz
+// clock, the switches and the LEDs (Digilent's Basys-3-Master.xdc).
+constexpr std::string_view kBasys3Xdc = R"(## The Basys 3 (xc7a35tcpg236-1): the pins the design uses, from Digilent's master file.
+
+## The 100 MHz clock
+set_property -dict { PACKAGE_PIN W5 IOSTANDARD LVCMOS33 } [get_ports clk]
+create_clock -add -name sys_clk_pin -period 10.00 -waveform {0 5} [get_ports clk]
+
+## Switches
+set_property -dict { PACKAGE_PIN V17 IOSTANDARD LVCMOS33 } [get_ports {sw[0]}]
+set_property -dict { PACKAGE_PIN V16 IOSTANDARD LVCMOS33 } [get_ports {sw[1]}]
+set_property -dict { PACKAGE_PIN W16 IOSTANDARD LVCMOS33 } [get_ports {sw[2]}]
+set_property -dict { PACKAGE_PIN W17 IOSTANDARD LVCMOS33 } [get_ports {sw[3]}]
+set_property -dict { PACKAGE_PIN W15 IOSTANDARD LVCMOS33 } [get_ports {sw[4]}]
+set_property -dict { PACKAGE_PIN V15 IOSTANDARD LVCMOS33 } [get_ports {sw[5]}]
+set_property -dict { PACKAGE_PIN W14 IOSTANDARD LVCMOS33 } [get_ports {sw[6]}]
+set_property -dict { PACKAGE_PIN W13 IOSTANDARD LVCMOS33 } [get_ports {sw[7]}]
+set_property -dict { PACKAGE_PIN V2  IOSTANDARD LVCMOS33 } [get_ports {sw[8]}]
+set_property -dict { PACKAGE_PIN T3  IOSTANDARD LVCMOS33 } [get_ports {sw[9]}]
+set_property -dict { PACKAGE_PIN T2  IOSTANDARD LVCMOS33 } [get_ports {sw[10]}]
+set_property -dict { PACKAGE_PIN R3  IOSTANDARD LVCMOS33 } [get_ports {sw[11]}]
+set_property -dict { PACKAGE_PIN W2  IOSTANDARD LVCMOS33 } [get_ports {sw[12]}]
+set_property -dict { PACKAGE_PIN U1  IOSTANDARD LVCMOS33 } [get_ports {sw[13]}]
+set_property -dict { PACKAGE_PIN T1  IOSTANDARD LVCMOS33 } [get_ports {sw[14]}]
+set_property -dict { PACKAGE_PIN R2  IOSTANDARD LVCMOS33 } [get_ports {sw[15]}]
+
+## LEDs
+set_property -dict { PACKAGE_PIN U16 IOSTANDARD LVCMOS33 } [get_ports {led[0]}]
+set_property -dict { PACKAGE_PIN E19 IOSTANDARD LVCMOS33 } [get_ports {led[1]}]
+set_property -dict { PACKAGE_PIN U19 IOSTANDARD LVCMOS33 } [get_ports {led[2]}]
+set_property -dict { PACKAGE_PIN V19 IOSTANDARD LVCMOS33 } [get_ports {led[3]}]
+set_property -dict { PACKAGE_PIN W18 IOSTANDARD LVCMOS33 } [get_ports {led[4]}]
+set_property -dict { PACKAGE_PIN U15 IOSTANDARD LVCMOS33 } [get_ports {led[5]}]
+set_property -dict { PACKAGE_PIN U14 IOSTANDARD LVCMOS33 } [get_ports {led[6]}]
+set_property -dict { PACKAGE_PIN V14 IOSTANDARD LVCMOS33 } [get_ports {led[7]}]
+set_property -dict { PACKAGE_PIN V13 IOSTANDARD LVCMOS33 } [get_ports {led[8]}]
+set_property -dict { PACKAGE_PIN V3  IOSTANDARD LVCMOS33 } [get_ports {led[9]}]
+set_property -dict { PACKAGE_PIN W3  IOSTANDARD LVCMOS33 } [get_ports {led[10]}]
+set_property -dict { PACKAGE_PIN U3  IOSTANDARD LVCMOS33 } [get_ports {led[11]}]
+set_property -dict { PACKAGE_PIN P3  IOSTANDARD LVCMOS33 } [get_ports {led[12]}]
+set_property -dict { PACKAGE_PIN N3  IOSTANDARD LVCMOS33 } [get_ports {led[13]}]
+set_property -dict { PACKAGE_PIN P1  IOSTANDARD LVCMOS33 } [get_ports {led[14]}]
+set_property -dict { PACKAGE_PIN L1  IOSTANDARD LVCMOS33 } [get_ports {led[15]}]
+
+## Configuration: 3.3 V, from the quad SPI flash
+set_property CONFIG_VOLTAGE 3.3 [current_design]
+set_property CFGBVS VCCO [current_design]
+set_property BITSTREAM.GENERAL.COMPRESS TRUE [current_design]
+set_property BITSTREAM.CONFIG.CONFIGRATE 33 [current_design]
+set_property CONFIG_MODE SPIx4 [current_design]
+)";
+
+ProjectPlan fpga_plan(const ProjectValues& values) {
+    const Get v{values};
+    ProjectPlan p;
+    const std::string name = v["name"];
+    const bool sv = v["hdl"] != "Verilog";
+    const std::string ext = sv ? ".sv" : ".v", sim = v["sim"];
+    if (sv) {
+        p.files.push_back({"src/top.sv", filled(R"(// @NAME@: the switches on the LEDs, and the leftmost LED blinking once a second.
+module top #(
+    parameter int unsigned HALF = 50_000_000  // clock cycles to half a second at 100 MHz
+) (
+    input  logic        clk,  // 100 MHz
+    input  logic [15:0] sw,
+    output logic [15:0] led
+);
+    logic [31:0] count = '0;
+    logic        beat = 1'b0;
+
+    always_ff @(posedge clk) begin
+        if (count == HALF - 1) begin
+            count <= '0;
+            beat  <= ~beat;
+        end else begin
+            count <= count + 1;
+        end
+    end
+
+    assign led = {beat, sw[14:0]};
+endmodule
+)",
+                                                {{"NAME", name}})});
+    } else {
+        p.files.push_back({"src/top.v", filled(R"(// @NAME@: the switches on the LEDs, and the leftmost LED blinking once a second.
+module top #(
+    parameter HALF = 50000000  // clock cycles to half a second at 100 MHz
+) (
+    input  wire        clk,  // 100 MHz
+    input  wire [15:0] sw,
+    output wire [15:0] led
+);
+    reg [31:0] count = 0;
+    reg        beat = 1'b0;
+
+    always @(posedge clk) begin
+        if (count == HALF - 1) begin
+            count <= 0;
+            beat  <= ~beat;
+        end else begin
+            count <= count + 1;
+        end
+    end
+
+    assign led = {beat, sw[14:0]};
+endmodule
+)",
+                                               {{"NAME", name}})});
+    }
+    p.open = "src/top" + ext;
+    p.files.push_back({"constraints/basys3.xdc", std::string(kBasys3Xdc)});
+    p.files.push_back({"build.tcl", filled(R"(# @NAME@: from the sources to a bitstream, in Vivado's non-project mode (make bit).
+set part xc7a35tcpg236-1
+file mkdir build
+@READ@ [glob src/*@EXT@]
+read_xdc constraints/basys3.xdc
+synth_design -top top -part $part
+opt_design
+place_design
+route_design
+report_timing_summary -file build/timing.rpt
+report_utilization -file build/utilization.rpt
+write_bitstream -force build/top.bit
+)",
+                                           {{"NAME", name}, {"READ", sv ? "read_verilog -sv" : "read_verilog"}, {"EXT", ext}})});
+    if (sim != "None") {
+        p.files.push_back({"tb/top_tb.sv", filled(R"(// The top's test: the switches reach the LEDs, and the beat turns over
+// every HALF cycles (a short half here, to be quick).
+`timescale 1ns / 1ps
+module top_tb;
+    logic        clk = 1'b0;
+    logic [15:0] sw = 16'h0000;
+    logic [15:0] led;
+
+    top #(.HALF(4)) dut (.clk(clk), .sw(sw), .led(led));
+
+    always #5 clk = ~clk;
+
+    initial begin
+        sw = 16'h1234;
+        @(posedge clk);
+        #1;
+        if (led[14:0] !== sw[14:0]) $fatal(1, "led %h, not the switches %h", led[14:0], sw[14:0]);
+        if (led[15] !== 1'b0) $fatal(1, "the beat started on");
+        repeat (4) @(posedge clk);
+        #1;
+        if (led[15] !== 1'b1) $fatal(1, "the beat did not turn over after HALF cycles");
+        $display("PASS");
+        $finish;
+    end
+endmodule
+)",
+                                                  {})});
+    }
+    std::string m = "# make bit: the bitstream (Vivado); make test: the testbench; make lint: Verilator's lint.\nVIVADO ?= vivado\nSRC := $(wildcard src/*" + ext + ")\n\n";
+    m += "bit: build/top.bit\n\nbuild/top.bit: build.tcl constraints/basys3.xdc $(SRC)\n\tmkdir -p build\n\t$(VIVADO) -mode batch -nojournal -log build/vivado.log -source build.tcl\n\n";
+    if (sim == "Icarus Verilog") m += "test:\n\tmkdir -p build\n\tiverilog -g2012 -s top_tb -o build/top_tb $(SRC) tb/top_tb.sv\n\tvvp -n build/top_tb\n\n";
+    else if (sim == "Verilator") m += "test:\n\tverilator --binary -Wno-fatal --top-module top_tb --Mdir build/obj -o top_tb $(SRC) tb/top_tb.sv\n\tbuild/obj/top_tb\n\n";
+    if (v.on("lint")) m += "lint:\n\tverilator --lint-only -Wall --top-module top $(SRC)\n\n";
+    m += "clean:\n\trm -rf build .Xil\n\n.PHONY: bit" + std::string(sim != "None" ? " test" : "") + (v.on("lint") ? " lint" : "") + " clean\n";
+    p.files.push_back({"Makefile", m});
+    // Run (and Flash the board) builds with make, then programs the
+    // bitstream into the FPGA's SRAM (openFPGALoader, by the board's name).
+    p.files.push_back({".blit/run.json", filled(R"({ "configurations": [
+  { "name": "@NAME@", "program": "build/top.bit",
+    "board": {
+      "chip": "xc7a35tcpg236-1",
+      "bitstream": "build/top.bit",
+      "flash": { "tool": "openfpgaloader", "board": "basys3" } } }
+] }
+)",
+                                                {{"NAME", name}})});
+    if (v.on("git")) p.files.push_back({".gitignore", "build/\n.Xil/\n*.jou\n*.log\n*.str\n"});
+    if (v.on("readme"))
+        p.files.push_back({"README.md", "# " + name + "\n\nFor the Basys 3 (xc7a35tcpg236-1).\n\n```sh\nmake bit    # build/top.bit, with Vivado\n" +
+                                             std::string(sim != "None" ? "make test   # the testbench\n" : "") + (v.on("lint") ? "make lint   # Verilator's lint\n" : "") +
+                                             "openFPGALoader -b basys3 build/top.bit\n```\n"});
+    return p;
+}
+
+ProjectPlan stm32_plan(const ProjectValues& values) {
+    const Get v{values};
+    ProjectPlan p;
+    const std::string name = v["name"], t = target_name(name);
+    // The LED's pin ("PB0", Nucleo-H743ZI's LD1): its port and number, else PB0's.
+    std::string pin = v["led"];
+    for (char& c : pin) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    char port = 'B';
+    int number = 0;
+    if (pin.size() >= 3 && pin[0] == 'P' && pin[1] >= 'A' && pin[1] <= 'K' && std::all_of(pin.begin() + 2, pin.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }) &&
+        std::atoi(pin.c_str() + 2) < 16)
+        port = pin[1], number = std::atoi(pin.c_str() + 2);
+    const bool dfu = v["flash"].starts_with("DFU");
+    p.files.push_back({"CMakeLists.txt", filled(R"(cmake_minimum_required(VERSION 3.24)
+# The cross compiler first: before project() looks for one.
+set(CMAKE_TOOLCHAIN_FILE ${CMAKE_CURRENT_SOURCE_DIR}/cmake/arm-none-eabi.cmake CACHE FILEPATH "")
+project(@NAME@ C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+
+add_executable(@T@ src/main.c src/startup.c)
+set_target_properties(@T@ PROPERTIES SUFFIX .elf)
+target_compile_options(@T@ PRIVATE -Wall -Wextra $<$<CONFIG:Debug>:-Og -g3>)
+target_link_options(@T@ PRIVATE -T${CMAKE_CURRENT_SOURCE_DIR}/stm32h743.ld -nostartfiles -Wl,--gc-sections -Wl,-Map=$<TARGET_FILE_DIR:@T@>/@T@.map)
+# The .bin beside the ELF (what DFU writes), and the sizes.
+add_custom_command(TARGET @T@ POST_BUILD
+    COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:@T@> $<TARGET_FILE_DIR:@T@>/@T@.bin
+    COMMAND ${CMAKE_SIZE} $<TARGET_FILE:@T@>)
+)",
+                                                {{"NAME", name}, {"T", t}})});
+    p.files.push_back({"cmake/arm-none-eabi.cmake", R"(# Arm's GNU toolchain for the Cortex-M7 (the STM32H7's), with its FPU: on the
+# PATH, under $ARM_TOOLCHAIN, or where Arm's installers put it.
+set(CMAKE_SYSTEM_NAME Generic)
+set(CMAKE_SYSTEM_PROCESSOR arm)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+
+file(GLOB _arm_bins $ENV{HOME}/.local/opt/arm-gnu-toolchain-*/bin /Applications/ArmGNUToolchain/*/arm-none-eabi/bin /opt/arm-gnu-toolchain-*/bin)
+find_program(ARM_GCC arm-none-eabi-gcc HINTS $ENV{ARM_TOOLCHAIN}/bin ${_arm_bins} REQUIRED)
+get_filename_component(_arm_bin ${ARM_GCC} DIRECTORY)
+set(CMAKE_C_COMPILER ${_arm_bin}/arm-none-eabi-gcc)
+set(CMAKE_OBJCOPY ${_arm_bin}/arm-none-eabi-objcopy CACHE FILEPATH "")
+set(CMAKE_SIZE ${_arm_bin}/arm-none-eabi-size CACHE FILEPATH "")
+
+set(_cpu "-mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard")
+set(CMAKE_C_FLAGS_INIT "${_cpu} -ffunction-sections -fdata-sections")
+set(CMAKE_EXE_LINKER_FLAGS_INIT "${_cpu} -specs=nano.specs -specs=nosys.specs")
+)"});
+    p.files.push_back({"stm32h743.ld", R"(/* The STM32H743's memory: 2 MB of flash, the DTCM's 128 KB for the data and
+   the stack (the CPU's own, and on at reset); the AXI SRAM's 512 KB is free. */
+ENTRY(Reset_Handler)
+
+MEMORY
+{
+    FLASH   (rx)  : ORIGIN = 0x08000000, LENGTH = 2048K
+    DTCM    (rwx) : ORIGIN = 0x20000000, LENGTH = 128K
+    AXISRAM (rwx) : ORIGIN = 0x24000000, LENGTH = 512K
+}
+
+_estack = ORIGIN(DTCM) + LENGTH(DTCM);
+
+SECTIONS
+{
+    .isr_vector : { KEEP(*(.isr_vector)) } > FLASH
+    .text : { *(.text*) *(.rodata*) . = ALIGN(4); } > FLASH
+    .ARM.exidx : { *(.ARM.exidx*) } > FLASH
+
+    _sidata = LOADADDR(.data);
+    .data : { _sdata = .; *(.data*) . = ALIGN(4); _edata = .; } > DTCM AT > FLASH
+    .bss (NOLOAD) : { _sbss = .; *(.bss*) *(COMMON) . = ALIGN(4); _ebss = .; } > DTCM
+    PROVIDE(end = _ebss);
+}
+)"});
+    p.files.push_back({"src/startup.c", R"(// The reset: the FPU on, .data copied from flash, .bss zeroed, then main.
+// The first 16 vectors are the Cortex-M7's; add the STM32H743's own after
+// them as interrupts are used.
+#include <stdint.h>
+
+extern uint32_t _sidata, _sdata, _edata, _sbss, _ebss, _estack;
+int main(void);
+
+void Reset_Handler(void) {
+    *(volatile uint32_t*)0xE000ED88u |= 0xFu << 20;  // CPACR: CP10 and CP11, the FPU, on
+    __asm volatile("dsb\n\tisb");
+    for (uint32_t *from = &_sidata, *to = &_sdata; to < &_edata;) *to++ = *from++;
+    for (uint32_t* to = &_sbss; to < &_ebss;) *to++ = 0;
+    main();
+    for (;;) {
+    }
+}
+
+void Default_Handler(void) {
+    for (;;) {
+    }
+}
+
+void NMI_Handler(void) __attribute__((weak, alias("Default_Handler")));
+void HardFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
+void MemManage_Handler(void) __attribute__((weak, alias("Default_Handler")));
+void BusFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
+void UsageFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
+void SVC_Handler(void) __attribute__((weak, alias("Default_Handler")));
+void DebugMon_Handler(void) __attribute__((weak, alias("Default_Handler")));
+void PendSV_Handler(void) __attribute__((weak, alias("Default_Handler")));
+void SysTick_Handler(void) __attribute__((weak, alias("Default_Handler")));
+
+typedef void (*Vector)(void);
+__attribute__((section(".isr_vector"), used)) const Vector vectors[16] = {
+    (Vector)(uintptr_t)&_estack, Reset_Handler,    NMI_Handler,      HardFault_Handler, MemManage_Handler, BusFault_Handler,
+    UsageFault_Handler,          0,                0,                0,                 0,                 SVC_Handler,
+    DebugMon_Handler,            0,                PendSV_Handler,   SysTick_Handler,
+};
+)"});
+    p.files.push_back({"src/main.c", filled(R"(// @NAME@: an LED blinking, on the clock the chip starts with (HSI, 64 MHz).
+#include <stdint.h>
+
+#define REG(address) (*(volatile uint32_t*)(address))
+#define RCC_AHB4ENR REG(0x580244E0u)  // the GPIO ports' clocks
+#define GPIO(port) (0x58020000u + 0x400u * (uint32_t)(port))
+#define MODER 0x00u
+#define ODR 0x14u
+
+enum { LED_PORT = '@PORT@' - 'A', LED_PIN = @PIN@ };  // P@PORT@@PIN@
+
+static void wait(uint32_t n) {
+    for (volatile uint32_t i = 0; i < n; ++i) {
+    }
+}
+
+int main(void) {
+    RCC_AHB4ENR |= 1u << LED_PORT;
+    (void)RCC_AHB4ENR;  // (read back: the port's clock is on before it is written)
+    const uint32_t gpio = GPIO(LED_PORT);
+    REG(gpio + MODER) = (REG(gpio + MODER) & ~(3u << (2 * LED_PIN))) | (1u << (2 * LED_PIN));  // an output
+    for (;;) {
+        REG(gpio + ODR) ^= 1u << LED_PIN;
+        wait(4000000);
+    }
+}
+)",
+                                            {{"NAME", name}, {"PORT", std::string(1, port)}, {"PIN", std::to_string(number)}})});
+    p.open = "src/main.c";
+    p.files.push_back({".blit/run.json", filled(dfu ? R"({ "configurations": [
+  { "name": "@NAME@", "program": "build/@T@.elf",
+    "board": {
+      "probe": "dfu",
+      "chip": "STM32H743ZITx",
+      "elf": "build/@T@.elf",
+      "flash": { "tool": "dfu-util", "address": "0x08000000" } } }
+] }
+)"
+                                                    : R"({ "configurations": [
+  { "name": "@NAME@", "program": "build/@T@.elf",
+    "board": {
+      "probe": "stlink",
+      "chip": "STM32H743ZITx",
+      "elf": "build/@T@.elf",
+      "flash": "probe-rs",
+      "debug": "probe-rs" } }
+] }
+)",
+                                                {{"NAME", name}, {"T", t}})});
+    if (v.on("clangd")) p.files.push_back({".clangd", "CompileFlags:\n  CompilationDatabase: build\n"});
+    if (v.on("git")) p.files.push_back({".gitignore", "build/\n.cache/\n"});
+    if (v.on("readme"))
+        p.files.push_back({"README.md", "# " + name + "\n\nFor the STM32H743, with Arm's GNU toolchain (arm-none-eabi-gcc).\n\n```sh\ncmake -S . -B build -DCMAKE_BUILD_TYPE=Debug\ncmake --build build\n" +
+                                             std::string(dfu ? "dfu-util -a 0 -s 0x08000000:leave -D build/" + t + ".bin   # BOOT0 high, then reset: the DFU boot ROM\n"
+                                                             : "probe-rs download --chip STM32H743ZITx build/" + t + ".elf\n") +
+                                             "```\n"});
+    if (v.on("configure")) p.then = "cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON";
+    return p;
+}
+
+ProjectPlan esp_idf_plan(const ProjectValues& values) {
+    const Get v{values};
+    ProjectPlan p;
+    const std::string name = v["name"], id = project_ident(name), chip = v["chip"];
+    p.files.push_back({"CMakeLists.txt", "cmake_minimum_required(VERSION 3.16)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(" + id + ")\n"});
+    p.files.push_back({"main/CMakeLists.txt", "idf_component_register(SRCS \"main.c\" INCLUDE_DIRS \".\")\n"});
+    p.files.push_back({"main/main.c", filled(R"~(// @NAME@: says hello on the console once a second.
+#include <stdio.h>
+
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+static const char* TAG = "@ID@";
+
+void app_main(void) {
+    for (int i = 0;; ++i) {
+        ESP_LOGI(TAG, "Hello from @NAME@ (%d)", i);
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+}
+)~",
+                                             {{"NAME", name}, {"ID", id}})});
+    p.open = "main/main.c";
+    // (The chip: idf.py takes it from here while there is no sdkconfig yet.)
+    p.files.push_back({"sdkconfig.defaults", "CONFIG_IDF_TARGET=\"" + chip + "\"\n"});
+    if (v.on("git")) p.files.push_back({".gitignore", "build/\nsdkconfig\nsdkconfig.old\nmanaged_components/\n.cache/\n"});
+    if (v.on("clangd")) p.files.push_back({".clangd", "CompileFlags:\n  CompilationDatabase: build\n  Remove: [-mlongcalls, -fno-tree-switch-conversion, -fstrict-volatile-bitfields]\n"});
+    if (v.on("readme"))
+        p.files.push_back({"README.md", "# " + name + "\n\nESP-IDF, for the " + chip + ".\n\n```sh\nidf.py build\nidf.py -p PORT flash monitor\n```\n"});
+    return p;
+}
+
+ProjectPlan matlab_plan(const ProjectValues& values) {
+    const Get v{values};
+    ProjectPlan p;
+    const std::string name = v["name"], pkg = lower(project_ident(name));
+    const bool tests = v.on("tests"), check = v.on("check");
+    p.files.push_back({"+" + pkg + "/add.m", filled(R"(function c = add(a, b)
+%ADD The sum of two numbers: @PKG@.add(2, 3) is 5.
+arguments
+    a double
+    b double
+end
+c = a + b;
+end
+)",
+                                                   {{"PKG", pkg}})});
+    p.files.push_back({"main.m", filled(R"(%% @NAME@
+% Run with F5 or the Run button (its run configuration), or main at MATLAB's prompt.
+x = linspace(0, 2*pi, 200);
+plot(x, sin(x));
+title("@NAME@");
+fprintf("2 + 3 = %g\n", @PKG@.add(2, 3));
+)",
+                                        {{"NAME", name}, {"PKG", pkg}})});
+    p.open = "main.m";
+    if (tests)
+        p.files.push_back({"tests/test_add.m", filled(R"(function tests = test_add
+tests = functiontests(localfunctions);
+end
+
+function testSum(testCase)
+verifyEqual(testCase, @PKG@.add(2, 3), 5);
+end
+
+function testNegative(testCase)
+verifyEqual(testCase, @PKG@.add(-2, 1), -1);
+end
+)",
+                                                      {{"PKG", pkg}})});
+    if (tests || check) {
+        std::string b = "function plan = buildfile\n% MATLAB's build tool: buildtool runs the default tasks, buildtool NAME one.\nimport matlab.buildtool.tasks.*\nplan = buildplan(localfunctions);\n";
+        std::vector<std::string> defaults;
+        if (check) b += "plan(\"check\") = CodeIssuesTask;\n", defaults.push_back("\"check\"");
+        if (tests) b += "plan(\"test\") = TestTask(\"tests\");\n", defaults.push_back("\"test\"");
+        b += "plan.DefaultTasks = [" + joined(defaults, " ") + "];\nend\n";
+        p.files.push_back({"buildfile.m", b});
+    }
+    if (v.on("run")) p.files.push_back({".blit/run.json", "{ \"configurations\": [\n  { \"name\": \"" + name + "\", \"matlab\": \"main\" }\n] }\n"});
+    if (v.on("git")) p.files.push_back({".gitignore", "*.asv\n*.autosave\n*.mex*\nslprj/\nresources/project/\n"});
+    if (v.on("readme"))
+        p.files.push_back({"README.md", "# " + name + "\n\n```sh\nmatlab -batch main\n" + std::string(tests || check ? "matlab -batch buildtool\n" : "") + "```\n"});
+    return p;
+}
+
 const std::vector<std::string> kTests = {"CTest", "Catch2", "GoogleTest", "doctest", "None"};
 
 }  // namespace
@@ -913,6 +1363,42 @@ const std::vector<ProjectKind>& project_kinds() {
                          flag("install", "Install once made (network)", true),
                      },
                      python_plan});
+        k.push_back({"FPGA",
+                     "Basys 3, Vivado; a testbench",
+                     {
+                         choice("hdl", "Language", {"SystemVerilog", "Verilog"}),
+                         choice("sim", "Testbench", {"Icarus Verilog", "Verilator", "None"}),
+                         flag("lint", "Verilator lint (make lint)", true),
+                         flag("readme", "README.md", true),
+                     },
+                     fpga_plan});
+        k.push_back({"STM32",
+                     "STM32H743 firmware, CMake, Arm's GCC",
+                     {
+                         text("led", "LED pin", "PB0"),
+                         choice("flash", "Flashed by", {"DFU (dfu-util)", "ST-LINK (probe-rs)"}),
+                         flag("clangd", "compile_commands.json for clangd", true),
+                         flag("readme", "README.md", true),
+                         flag("configure", "Configure once made", true),
+                     },
+                     stm32_plan});
+        k.push_back({"ESP-IDF",
+                     "ESP32 firmware, Espressif's IDF",
+                     {
+                         choice("chip", "Chip", {"esp32s3", "esp32", "esp32c3", "esp32c6"}),
+                         flag("clangd", "compile_commands.json for clangd", true),
+                         flag("readme", "README.md", true),
+                     },
+                     esp_idf_plan});
+        k.push_back({"MATLAB",
+                     "Functions in a package, tests, buildtool",
+                     {
+                         flag("tests", "Tests (functiontests)", true),
+                         flag("check", "Code checks (buildtool check)", true),
+                         flag("run", "Run configuration (main)", true),
+                         flag("readme", "README.md", true),
+                     },
+                     matlab_plan});
         return k;
     }();
     return kinds;

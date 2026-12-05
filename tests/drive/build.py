@@ -804,6 +804,44 @@ def test_new_projects(t):
     t.check("and Esc there: the start screen's Start tab", run(t, none, "open:%s;frame;key:cmd+alt+n;frame;key:Escape;frame;startdump" % t.path("notes.txt")).split(" o:")[0], 'start >n:New file p:New project…')
 
 
+def test_new_board_projects(t):
+    # The boards' kinds and MATLAB's: what each writes, and that blit reads
+    # it back as made (the board, its flash tool, the Build tab's tasks).
+    setup(t)
+    none = t.path("none")
+    p = t.path("boards")
+    os.makedirs(p, exist_ok=True)
+
+    def make(kind, name, extra=""):
+        return run(t, none, "newproject;project:where=%s;project:kind=%s;project:git=false%s;project:name=%s;projectcreate;projectwait;frame;statusdump" % (p, kind, extra, name)).split(" | ")[0].split()[-1]
+
+    t.check("FPGA: made, its top open", make("FPGA", "blinky"), "top.sv")
+    t.check("its files", files_in(p + "/blinky"), "./.blit/run.json ./Makefile ./README.md ./build.tcl ./constraints/basys3.xdc ./src/top.sv ./tb/top_tb.sv ")
+    t.check("the Basys 3's clock and LEDs", sum(1 for l in read(p + "/blinky/constraints/basys3.xdc").splitlines() if "PACKAGE_PIN" in l), 33)
+    t.check("Run programs the bitstream with openFPGALoader; make builds it", run(t, p + "/blinky", "buildwait;builddump;flashdump", n=2, sep="\n"),
+            "Run: >blinky | Make: make make bit make test make lint make clean compile_commands.json\nblinky: tool openfpgaloader | board basys3 | cable  | interface  | target  | device  | address  | bitstream build/top.bit")
+    if shutil.which("iverilog") and shutil.which("vvp"):
+        got = subprocess.run(["make", "-s", "test"], cwd=p + "/blinky", capture_output=True, text=True)
+        t.check("and its testbench passes (Icarus)", (got.returncode, got.stdout.splitlines()[:1]), (0, ["PASS"]))
+    t.check("Verilog, no testbench", make("FPGA", "plain", ";project:hdl=Verilog;project:sim=None;project:lint=false"), "src/top.v")
+    t.check("its files", files_in(p + "/plain"), "./.blit/run.json ./Makefile ./README.md ./build.tcl ./constraints/basys3.xdc ./src/top.v ")
+
+    t.check("STM32: made, main.c open", make("STM32", "fw", ";project:configure=false;project:led=pe3"), "src/main.c")
+    t.check("its files", files_in(p + "/fw"), "./.blit/run.json ./.clangd ./CMakeLists.txt ./README.md ./cmake/arm-none-eabi.cmake ./src/main.c ./src/startup.c ./stm32h743.ld ")
+    t.check("the LED's pin, as typed", [l for l in read(p + "/fw/src/main.c").splitlines() if l.startswith("enum")], ["enum { LED_PORT = 'E' - 'A', LED_PIN = 3 };  // PE3"])
+    t.check("DFU: dfu-util from the flash's start", run(t, p + "/fw", "buildwait;flashdump"), "fw: tool dfu-util | board  | cable  | interface  | target  | device  | address 0x08000000 | bitstream ")
+    make("STM32", "fw2", ";project:configure=false;project:flash=ST-LINK (probe-rs)")
+    t.check("ST-LINK: probe-rs", run(t, p + "/fw2", "buildwait;flashdump"), "fw2: tool probe-rs | board  | cable  | interface  | target  | device  | address  | bitstream ")
+
+    t.check("ESP-IDF: made, main.c open", make("ESP-IDF", "hello", ";project:chip=esp32c3"), "main/main.c")
+    t.check("its files", files_in(p + "/hello"), "./.clangd ./CMakeLists.txt ./README.md ./main/CMakeLists.txt ./main/main.c ./sdkconfig.defaults ")
+    t.check("the chip", read(p + "/hello/sdkconfig.defaults"), 'CONFIG_IDF_TARGET="esp32c3"\n')
+
+    t.check("MATLAB: made, main.m open", make("MATLAB", "signal-lab"), "main.m")
+    t.check("its files: a package, tests, the build file", files_in(p + "/signal-lab"), "./+signal_lab/add.m ./.blit/run.json ./README.md ./buildfile.m ./main.m ./tests/test_add.m ")
+    t.check("the Build tab has buildtool's tasks", run(t, p + "/signal-lab", "buildwait;builddump").split(" | ")[0], "Run: >signal-lab")
+
+
 def test_init_luas_own_kinds(t):
     # init.lua's own kinds, and one taken away.
     setup(t)
