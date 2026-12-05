@@ -90,6 +90,7 @@ public:
     const std::string& path() const { return path_; }
     int index() const { return index_; }  // (the face's, in its file)
     const std::string& family() const { return family_; }
+    const std::string& why() const { return why_; }  // why this font, when blit chose it ("" when set, or a built-in default)
     float px() const { return px_; }
 
     // Glyph for a code point: slot number in the low 13 bits, and bit 15 set
@@ -296,7 +297,7 @@ private:
 #if BLIT_FONTCONFIG
     std::unordered_set<u32> asked_;  // characters fontconfig has been asked for a font for
 #endif
-    std::string path_, family_;
+    std::string path_, family_, why_;
     int index_ = 0;
     float px_ = 0;
     int load_flags_ = 0;

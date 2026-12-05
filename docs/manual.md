@@ -1685,7 +1685,13 @@ a theme's name, or what it is now.
 
 **Fonts** are found by family name in the system font folders, so the name
 you would type in any other editor works; close matches count ("Victor Mono"
-finds "VictorMono Nerd Font Mono"). The font has to be monospace.
+finds "VictorMono Nerd Font Mono"). The font has to be monospace. With
+none set, the Mac's is SF Mono; on Linux it is the desktop's own monospace
+font (GNOME's "Monospace text" setting, or KDE's fixed-width font), else
+fontconfig's `monospace`, unless that is one of the print faces a bare
+system falls back to (FreeMono, Courier): then the first of JetBrains Mono,
+Adwaita Mono, Cascadia, Fira Code, Source Code Pro, Hack, DejaVu Sans Mono
+and Noto Sans Mono that is installed. `blit --info` says which, and why.
 
 **Themes** built in: `blit-dark`, `blit-light`, `rose-pine`, `rose-pine-moon`,
 `rose-pine-dawn`. `blit.opt.themes.NAME = { ... }` defines your own from

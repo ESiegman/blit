@@ -171,6 +171,7 @@ int App::run(const Options& opt) {
         std::printf("theme       %s  (dark: %s, light: %s)\n", (dark ? cfg_.theme_dark : cfg_.theme_light).c_str(),
                     cfg_.theme_dark.c_str(), cfg_.theme_light.c_str());
         std::printf("font        %s\n            %s\n", font_->family().c_str(), font_->path().c_str());
+        if (!font_->why().empty()) std::printf("            chosen as %s\n", font_->why().c_str());
         std::printf("size        %g pt = %g px at scale %g, cell %d x %d px\n", pt_, font_->px(), scale_, font_->cell_w(),
                     font_->cell_h());
         std::printf("ligatures   %s", font_->ligatures() ? "on, between: " : cfg_.ligatures ? "asked for, but unavailable" : "off");

@@ -207,6 +207,70 @@ bool fc_match(const std::string& family, const std::string& style, std::string* 
     FcPatternDestroy(got);
     return ok;
 }
+#if !defined(__APPLE__)
+// A family fontconfig has under that very name (not its nearest fit).
+bool fc_exact(const std::string& family, std::string* path, int* index) {
+    std::string p;
+    int i = 0;
+    std::vector<std::string> names;
+    if (!fc_match(family, "", &p, &i, &names)) return false;
+    for (const std::string& name : names)
+        if (squash(name) == squash(family)) {
+            *path = p;
+            *index = i;
+            return true;
+        }
+    return false;
+}
+
+// The desktop's monospace font: GNOME's setting ("Adwaita Mono 11", used by
+// its kin too) or KDE's ("Hack,10,-1,5,50,..."), as a family name. Asked
+// only on those desktops, and only when no font is set.
+std::string desktop_mono(std::string* desktop) {
+    const char* env = std::getenv("XDG_CURRENT_DESKTOP");
+    const std::string d = env ? env : "";
+    auto has = [&](const char* w) { return d.find(w) != std::string::npos; };
+    auto run = [](const char* cmd) {
+        std::string out;
+        if (FILE* p = popen(cmd, "r")) {
+            char buf[256];
+            while (std::fgets(buf, sizeof buf, p)) out += buf;
+            pclose(p);
+        }
+        while (!out.empty() && (out.back() == '\n' || out.back() == ' ')) out.pop_back();
+        return out;
+    };
+    if (has("KDE")) {
+        const char* home = std::getenv("XDG_CONFIG_HOME");
+        std::string file = home && *home ? std::string(home) : std::string(std::getenv("HOME") ? std::getenv("HOME") : "") + "/.config";
+        file += "/kdeglobals";
+        if (FILE* f = std::fopen(file.c_str(), "r")) {
+            char line[512];
+            bool general = false;
+            std::string got;
+            while (std::fgets(line, sizeof line, f)) {
+                std::string l = line;
+                if (!l.empty() && l[0] == '[') general = l.starts_with("[General]");
+                else if (general && l.starts_with("fixed=")) got = l.substr(6, l.find(',') == std::string::npos ? std::string::npos : l.find(',') - 6);
+            }
+            std::fclose(f);
+            if (!got.empty()) {
+                *desktop = "KDE";
+                return got;
+            }
+        }
+        return {};
+    }
+    if (!(has("GNOME") || has("Unity") || has("Pantheon") || has("Budgie") || has("Cinnamon") || has("MATE") || has("XFCE"))) return {};
+    std::string v = run("exec gsettings get org.gnome.desktop.interface monospace-font-name 2>/dev/null");
+    if (v.size() < 2 || v.front() != '\'' || v.back() != '\'') return {};
+    v = v.substr(1, v.size() - 2);
+    const size_t sp = v.find_last_of(' ');  // the size goes
+    if (sp != std::string::npos && v.find_first_not_of("0123456789.", sp + 1) == std::string::npos) v.resize(sp);
+    *desktop = "GNOME";
+    return v;
+}
+#endif
 #endif
 
 bool find_font_in(FT_Library lib, const std::string& family, const std::string& style, std::string* path, int* index) {
@@ -435,11 +499,40 @@ bool Font::init(const FontSpec& spec, std::string* err, std::string* warnings) {
     if (!face_) {
         index = 0;
 #if BLIT_FONTCONFIG
-        // The system's monospace font, as fontconfig is set up to give it.
+        // The desktop's own monospace font, if it says; else the system's,
+        // as fontconfig is set up to give it, unless that is one of the old
+        // print faces (FreeMono, Courier) a bare system falls back to: then
+        // the first good coding font installed.
         std::string found;
         std::vector<std::string> names;
-        if (fc_match("monospace", "", &found, &index, &names) && !FT_New_Face(lib_, found.c_str(), index, &face_)) path_ = found;
-        else face_ = nullptr, index = 0;
+#if !defined(__APPLE__)
+        std::string desktop;
+        const std::string mine = desktop_mono(&desktop);
+        if (!mine.empty() && fc_exact(mine, &found, &index) && !FT_New_Face(lib_, found.c_str(), index, &face_)) {
+            path_ = found;
+            why_ = "the desktop's monospace font (" + desktop + "'s setting)";
+        } else {
+            face_ = nullptr, index = 0;
+        }
+#endif
+        if (!face_ && fc_match("monospace", "", &found, &index, &names)) {
+            bool poor = false;
+            for (const std::string& n : names)
+                for (const char* bad : {"freemono", "nimbusmonops", "nimbusmonol", "courier", "couriernew", "courier10pitch"})
+                    poor = poor || squash(n) == bad;
+            if (!poor && !FT_New_Face(lib_, found.c_str(), index, &face_)) path_ = found, why_ = "fontconfig's monospace font";
+            else face_ = nullptr, index = 0;
+#if !defined(__APPLE__)
+            for (const char* good : {"JetBrains Mono", "JetBrainsMono Nerd Font Mono", "JetBrainsMono Nerd Font", "Adwaita Mono", "Cascadia Mono",
+                                     "Cascadia Code", "Fira Code", "Source Code Pro", "Hack", "DejaVu Sans Mono", "Noto Sans Mono", "Ubuntu Mono",
+                                     "Liberation Mono"}) {
+                if (face_) break;
+                if (fc_exact(good, &found, &index) && !FT_New_Face(lib_, found.c_str(), index, &face_))
+                    path_ = found, why_ = std::string("the first good coding font installed (fontconfig's monospace is ") + (names.empty() ? "?" : names[0]) + ")";
+                else face_ = nullptr, index = 0;
+            }
+#endif
+        }
 #endif
         for (const char* p : kDefaultFonts) {
             if (face_) break;
