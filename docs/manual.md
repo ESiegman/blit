@@ -6209,6 +6209,9 @@ away) and the search comes back for the next. Where they come from:
   cannot be fetched, the search says why under it (curl's own words, or
   `curl is not installed on this Mac`).
 
+HIP where ROCm is not (on a Mac) says so beside the kind, `No ROCm on
+this Mac`, and under the form that a Location of `ssh://host/...` makes
+it on a machine that has it.
 A Python project's manager is uv where uv is installed, else pip, and the
 Manager row then says so (`uv is not installed on this Mac, so pip is
 used`). On another machine all of this is that machine's: its vcpkg,

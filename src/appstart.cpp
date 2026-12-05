@@ -1507,6 +1507,15 @@ void App::project_cells(u32 cols, u32 rows) {
         const u32 end = put(box, font, row, value_col, dots ? (on ? "\xE2\x97\x8F on" : "\xE2\x97\x8B off") : (on ? "[x] on" : "[ ] off"), on ? ink::kText : ink::kMuted);
         if (chosen) marks(row, end);
     };
+    // (HIP where ROCm is not: said beside the kind, once what is there has been looked at.)
+    auto no_rocm = [&]() -> std::string {
+        if (k->name != "HIP") return {};
+        std::lock_guard lock(s.facts_mu);
+        if (!s.facts.done || !s.facts.rocm_root.empty()) return {};
+        std::string h, t;
+        split_remote(s.where, &h, &t);
+        return "No ROCm on " + machine_name(h);
+    };
     auto put_choice = [&](u32 row, const std::string& value, bool chosen) {
         const u32 end = put(box, font, row, value_col, fit_text(value, value_room > 2 ? value_room - 2 : 0), ink::kText);
         if (chosen) marks(row, end);
@@ -1592,7 +1601,11 @@ void App::project_cells(u32 cols, u32 rows) {
         }
         put(box, font, y, s.left, fit_text(label_of(r), label_w), ink::kText);
         switch (r.what) {
-            case kFormKind: put_choice(y, k->name, chosen); break;
+            case kFormKind: {
+                const u32 after = put_choice(y, k->name, chosen);
+                if (const std::string no = no_rocm(); !no.empty() && right > after + 4) put(box, font, y, after + 3, fit_text(no, right - after - 4), ink::kWarning);
+                break;
+            }
             case kFormName:
                 if (s.name.empty()) put(box, font, y, value_col, "Type a name", ink::kMuted);
                 else put(box, font, y, value_col, fit_text(s.name, value_room), ink::kText);
@@ -1677,7 +1690,11 @@ void App::project_cells(u32 cols, u32 rows) {
         std::string note;
         Ink note_ink = ink::kMuted;
         switch (r.what) {
-            case kFormKind: note = k->description; break;
+            case kFormKind:
+                note = k->description;
+                if (const std::string no = no_rocm(); !no.empty())
+                    note = no + ": a Location of ssh://host/\xE2\x80\xA6 makes it where ROCm is", note_ink = ink::kWarning;
+                break;
             case kFormName: note = "The name of its folder and targets: letters, digits, '-', '_' and '.'"; break;
             case kFormWhere: note = "The folder it goes in; ssh://host/\xE2\x80\xA6 makes it on another machine"; break;
             case kFormGit: note = "Runs git init once the files are written, with a .gitignore"; break;
