@@ -1039,3 +1039,23 @@ def test_a_database_made(t):
     out = t.once("workdir:%s;lspwait;frame;settle;toastdump;lua:os.rename('%s', '%s/compile_commands.json');wait:1500;frame;settle;toastdump" % (W, t.path("cdb.json"), W), W + "/a.cpp", size="1400x800")
     dumps = [l for l in out if not l.startswith("blit: ")]
     t.check("said, then taken away once there is one", [("No compile_commands.json for a.cpp" in d) for d in dumps[-2:]], [True, False])
+
+
+def fnv(text):
+    h = 1469598103934665603
+    for b in text.encode():
+        h = ((h ^ b) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    return "%016x" % h
+
+
+def test_typed_many_at_once(t):
+    # Text that comes several characters at once (an input method's, a
+    # compose key's), brackets closed and stepped over in it: the server's
+    # copy is the text's, as with one character at a time.
+    setup(t)
+    for init in ("init", "vim"):
+        start = "text:o;" if init == "vim" else "key:%s;key:Return;" % TEXT_END
+        script = start + "text:local t = { a = 1, b = { c = 2 } };key:Return;text:print(t.a, t.b.c);key:Return;text:f(\"x\", [1]);" + ("key:Escape;" if init == "vim" else "") + "diagwait;lsptext;problemsdump"
+        g, _ = run(t, script, init=init)
+        text = got(t, script.replace("problemsdump", ""), init=init).replace(" / ", "\n")
+        t.check("%s: the server's copy is the text" % init, ("text:" + fnv(text)[:16]) in g, True)
