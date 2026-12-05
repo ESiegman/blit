@@ -2391,7 +2391,11 @@ bool program_has_gpu_code(const std::string& program) {
 }
 
 std::string perf_stat_tsv(std::string_view text) {
-    std::string out = "Event\tCount\tUnit\tRunning %\tMetric\n";
+    // (The count, then what it comes to (insn per cycle, % of branches
+    // missed): the figures first, the event's names after them to be cut
+    // where there is no room; an uncounted event's count left empty, and
+    // why in its metric's place, so the column is numbers alone.)
+    std::string out = "Count\tMetric\tEvent\tUnit\tRunning %\n";
     bool any = false;
     auto cell = [](std::string_view v) {
         std::string c(v);
@@ -2421,7 +2425,11 @@ std::string perf_stat_tsv(std::string_view text) {
         std::string metric = r["metric-value"].is_number() ? std::format("{:.3f}", r["metric-value"].number()) : std::string(r["metric-value"].str());
         if (!metric.empty() && !r["metric-unit"].str().empty()) metric += " " + std::string(r["metric-unit"].str());
         else if (r["metric-unit"].str().empty()) metric.clear();  // (a value of nothing)
-        out += cell(event) + "\t" + cell(count) + "\t" + cell(r["unit"].str()) + "\t" + running + "\t" + cell(metric) + "\n";
+        if (count.starts_with('<')) {
+            metric = count.substr(1, count.size() - (count.ends_with('>') ? 2 : 1));
+            count.clear();
+        }
+        out += cell(count) + "\t" + cell(metric) + "\t" + cell(event) + "\t" + cell(r["unit"].str()) + "\t" + running + "\n";
         any = true;
     }
     return any ? out : std::string();

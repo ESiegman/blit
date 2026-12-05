@@ -1688,13 +1688,30 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         } else {
             v.info_at = v.info && cols > kInfoCols + v.gutter + 8 ? cols - kInfoCols : cols;
             // The columns on show, from `left`.
+            // (Too wide for the room: the text columns give way first, down
+            // to 12 cells each, so a table's numbers, the point of it, are
+            // read whole and its names are cut.)
+            std::vector<u32> want(v.cols.size());
+            u32 need = v.gutter, text = 0;
+            for (u32 c = v.left; c < v.cols.size(); ++c) {
+                want[c] = v.cols[c].width;
+                if (v.hidden[c]) continue;
+                need += want[c] + kGap;
+                if (v.cols[c].type == ColType::kText && want[c] > 12) text += want[c] - 12;
+            }
+            if (need > v.info_at && text) {
+                const u32 over = std::min(need - v.info_at, text);
+                for (u32 c = v.left; c < v.cols.size(); ++c)
+                    if (!v.hidden[c] && v.cols[c].type == ColType::kText && want[c] > 12)
+                        want[c] -= static_cast<u32>((static_cast<u64>(want[c] - 12) * over + text - 1) / text);
+            }
             u32 at = v.gutter;
             for (u32 c = v.left; c < v.cols.size() && at < v.info_at; ++c) {
                 if (v.hidden[c]) continue;
-                const u32 wd = std::min(v.cols[c].width, v.info_at - at);
+                const u32 wd = std::min(want[c], v.info_at - at);
                 v.col_at.push_back({at, wd});
                 v.col_of.push_back(c);
-                at += v.cols[c].width + kGap;
+                at += want[c] + kGap;
             }
             // The header.
             for (size_t k = 0; k < v.col_of.size(); ++k) {

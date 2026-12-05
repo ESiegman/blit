@@ -424,7 +424,8 @@ def test_clicks_on_a_problem(t):
 
 
 def test_cmake_build_type_and_target(t):
-    # CMake's build type and target, chosen in the Build tab (Enter on each):
+    # CMake's build type and target, chosen in the Build tab (Enter on each;
+    # the Options row is below them):
     # Release, then the target app of the folder's own (CMake's help lists
     # them); Build configures with the type and builds that target alone.
     cmake = t.tool("cmake")
@@ -435,7 +436,7 @@ def test_cmake_build_type_and_target(t):
     t.write("types/tool.c", "int main(void) { return 0; }\n")
     subprocess.run([cmake, "-S", ".", "-B", "build"], cwd=tt, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     out = t.once(
-        "workdir:%s;frame;key:cmd+shift+u;builddump;frame;key:Up;key:Up;key:Return;key:Return;key:Down;key:Return;buildwait;finddump;key:Down;key:Return;frame;buildrun:Build;buildwait;builddump" % tt,
+        "workdir:%s;frame;key:cmd+shift+u;builddump;frame;key:Up;key:Up;key:Up;key:Return;key:Return;key:Down;key:Return;buildwait;finddump;key:Down;key:Return;frame;buildrun:Build;buildwait;builddump" % tt,
         tt + "/CMakeLists.txt",
         size="1000x700",
     )
@@ -450,20 +451,20 @@ def test_cmake_build_type_and_target(t):
         t.write("types-ninja/app.c", "int main(void) { return 0; }\n")
         t.write("types-ninja/core.c", "int core(void) { return 0; }\n")
         subprocess.run([cmake, "-S", ".", "-B", "build", "-G", "Ninja"], cwd=tn, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        t.check('with Ninja: the executables of the top folder too (its help has phony names alone)', run(t, tn, "key:cmd+shift+u;builddump;frame;key:Up;key:Return;buildwait;finddump"), 'pick [] 4 : >all core tool app')
+        t.check('with Ninja: the executables of the top folder too (its help has phony names alone)', run(t, tn, "key:cmd+shift+u;builddump;frame;key:Up;key:Up;key:Return;buildwait;finddump"), 'pick [] 4 : >all core tool app')
     # The targets are listed on a thread of their own (on another machine
     # the listing is a round trip): a slow cmake does not hold the window,
     # and the picker opens once they are listed. (Its second is the slowness
     # under test.)
     t.write("slow/cmake", '#!/bin/sh\nsleep 1\nexec "%s" "$@"\n' % cmake, 0o755)
-    out = t.once("workdir:%s;frame;key:cmd+shift+u;builddump;frame;key:Up;key:Return;finddump;buildwait;finddump" % tt, size="1000x700", env={"PATH": t.path("slow") + os.pathsep + t.env["PATH"]})
+    out = t.once("workdir:%s;frame;key:cmd+shift+u;builddump;frame;key:Up;key:Up;key:Return;finddump;buildwait;finddump" % tt, size="1000x700", env={"PATH": t.path("slow") + os.pathsep + t.env["PATH"]})
     t.check('a slow listing of the targets: the window not held, the picker opened after', "".join(l + "/" for l in out[-2:]), 'closed/pick [] 3 : >all app tool/')
     # No cmake to list them with (the user's shell keeps the PATH it is
     # given, which has none): said, not "CMake did not list the targets".
     bare = t.path("bare")
     os.system('. "%s/without.sh" && without "%s" cmake' % (t.here, bare))
     plainsh = t.write("plainsh", '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', 0o755)
-    got = run(t, tt, "key:cmd+shift+u;builddump;frame;key:Up;key:Return;buildwait", env={"SHELL": plainsh, "PATH": bare})
+    got = run(t, tt, "key:cmd+shift+u;builddump;frame;key:Up;key:Up;key:Return;buildwait", env={"SHELL": plainsh, "PATH": bare})
     t.check("no cmake to list the targets: said", got, "blit: cmake is not installed on %s" % t.machine)
     # A preset project: the target chosen is built (after the preset's name).
     tp = t.path("types-preset")
@@ -471,7 +472,7 @@ def test_cmake_build_type_and_target(t):
         t.write("types-preset/" + f, read(tt + "/" + f))
     t.write("types-preset/CMakePresets.json", '{"version": 3, "configurePresets": [{"name": "dev", "binaryDir": "${sourceDir}/build/${presetName}"}], "buildPresets": [{"name": "dev", "configurePreset": "dev"}]}\n')
     subprocess.run([cmake, "--preset", "dev"], cwd=tp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    got = run(t, tp, "key:cmd+shift+u;builddump;frame;key:Up;key:Up;key:Return;buildwait;key:Down;key:Return;frame;buildrun:Build (dev);buildwait;builddump")
+    got = run(t, tp, "key:cmd+shift+u;builddump;frame;key:Up;key:Up;key:Up;key:Return;buildwait;key:Down;key:Return;frame;buildrun:Build (dev);buildwait;builddump")
     t.check("a preset's build: the target chosen, and built so", "%s %s" % (got, ls(tp + "/build/dev", ("app", "tool"))), 'CMake: Configure (dev) >Build (dev) (last: 0) app ')
 
 
@@ -1006,6 +1007,10 @@ def test_a_files_assembly(t):
     t.check('of two, the one .clangd names', lines_of(run(t, ap, "open:%s/sum.c;command:Show the assembly beside the file;key:Down;key:Down;key:Down;asmdump" % ap), 4), 'lines')
     t.write("asm/plain/two.c", "int twice(int x) { return 2 * x; }\n")
     t.check("no compile_commands.json: the plain compiler's", lines_of(run(t, a + "/plain", "open:%s/plain/two.c;command:Show the assembly beside the file;asmdump" % a), 1), 'lines')
+    # The tab's heading says whose command it is: the build folder's (an
+    # ASan build's assembly is full of its checks), or the plain compiler's.
+    heads = [re.sub(r".*\| \[(Assembly: [^]*]*)\*?\].*", r"\1", run(t, d, "open:%s;command:Show the assembly beside the file;asmdump;dump" % f).splitlines()[-1]) for d, f in ((a, a + "/sum.c"), (a + "/plain", a + "/plain/two.c"))]
+    t.check("its heading: whose command", " / ".join(heads), "Assembly: sum.c (build) / Assembly: two.c (cc -O2)")
     t.write("asm/plain/bad.c", "int broken( {\n")
     got = run(t, a + "/plain", "open:%s/plain/bad.c;command:Show the assembly beside the file;asmdump" % a)
     t.check("a file that does not compile: the compiler's errors in the tab", "said" if "error" in got else got, 'said')
