@@ -208,11 +208,13 @@ def test_local_history(t):
 
 
 def test_spelling(t):
-    # Spelling: the words of comments and strings (not names, addresses or
-    # capitals), of Markdown's text (not its code); Option+Enter on one, its
-    # suggestions. Where there is no English checker, skipped.
+    # Spelling: the words of comments (not of strings, names, addresses or
+    # capitals; nor a programmer's words, malloc or testbench, nor British
+    # spellings, colour or initialise), of Markdown's text (not its code);
+    # Option+Enter on one, its suggestions. Where there is no English
+    # checker, skipped.
     setup(t)
-    t.write("sp.c", '// This functon adds the numbrs, see http://example.com/teh_page\nint totl_count = 0;  // HTTP and getValue are fine\nconst char* s = "a mispelled string";\n')
+    t.write("sp.c", '// This functon adds the numbrs, see http://example.com/teh_page\n// malloc the testbench colour, initialise its behaviour\nint totl_count = 0;  // HTTP and getValue are fine\nconst char* s = "a mispelled string";\n')
     t.write("sp.md", "# Notes\n\nSome recieved text with `codde` in it.\n")
     t.write("nospell.lua", BASE + "\nblit.opt.editor.modal = true\nblit.opt.editor.spell_check = false\n")
     vim = {"BLIT_INIT": t.path("vim.lua")}
@@ -230,11 +232,11 @@ def test_spelling(t):
     if got == "no checker":
         print("spelling skipped: no English checker here")
     else:
-        t.check("spelling: comments and strings, not names, addresses or capitals", got, "functon numbrs mispelled")
+        t.check("spelling: comments, not strings, names, addresses, capitals, code words or British spellings", got, "functon numbrs")
         t.check("Markdown: its text, not its code", last("frame;spelldump", t.path("sp.md")), "recieved")
         out = t.once("frame;spelldump;vim:ff;key:alt+Return;frame;finddump;key:Return;frame;spelldump", sp, size="1400x600", env=vim)
         got = "".join(re.sub(r"pick \[\] [0-9]* : >([a-z]*) .*Add.*", r"first \1, and Add", l) + "#" for l in out[-2:])
-        t.check("Option+Enter: its suggestions (the dictionary's last); chosen, it is right", got, "first function, and Add#numbrs mispelled#")
+        t.check("Option+Enter: its suggestions (the dictionary's last); chosen, it is right", got, "first function, and Add#numbrs#")
         t.check("editor.spell_check = false: none", last("frame;spelldump", env={"BLIT_INIT": t.path("nospell.lua")}), "off")
         # A terminal brought to the front while the words of a change were still
         # due to be checked: the check waits for the file to be in front again,
@@ -242,7 +244,7 @@ def test_spelling(t):
         # (wait:500: past the check's due time, which is what is tested.)
         out = t.once("frame;vim:Ax;key:Escape;frame;key:ctrl+`;frame;wait:500;settle:3000;key:ctrl+`;frame;spelldump", sp, size="1400x600", env={"BLIT_INIT": t.path("vim.lua"), "BLIT_TERM_SHELL": "/bin/sh"})
         got = "".join(("busy" if l.startswith("settle: still busy") else l) + "#" for l in out)
-        t.check("a terminal in front before a change's words were checked: the loop rests, and they are checked after", got, "functon numbrs mispelled#")
+        t.check("a terminal in front before a change's words were checked: the loop rests, and they are checked after", got, "functon numbrs#")
     # On Linux, no English dictionary: nothing said as a file opens, but
     # asked for (Option+Enter on a word) which is missing, and the setting's
     # row in Settings says so too. (Hunspell is linked into blit, so only the

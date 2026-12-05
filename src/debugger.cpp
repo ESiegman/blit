@@ -4569,7 +4569,7 @@ void Debugger::debug_memory_open(u64 addr, const std::string& name, const std::s
     if (!name.empty()) u.mem_name = name;
     u.mem_space = space;
     u.mem_last.clear();
-    host_.tab(u.mem_doc, memory_title(u.mem_space, name.empty() ? std::string() : name, addr).c_str(), false);
+    host_.tab(u.mem_doc, memory_title(u.mem_space, name.empty() ? std::string() : name, addr).c_str(), true);
     debug_memory_ask(0, static_cast<i32>(addr & 15));
 }
 
@@ -4580,7 +4580,7 @@ void Debugger::debug_memory_page(int by) {
     if (by < 0 && u.mem_addr < step) return;
     u.mem_addr = by < 0 ? u.mem_addr - step : u.mem_addr + step;
     u.mem_last.clear();
-    host_.tab(u.mem_doc, memory_title(u.mem_space, u.mem_name, u.mem_addr).c_str(), false);
+    host_.tab(u.mem_doc, memory_title(u.mem_space, u.mem_name, u.mem_addr).c_str(), true);
     debug_memory_ask(0, -1);
 }
 
@@ -5589,6 +5589,13 @@ void Debugger::debug_marks(std::span<const View> views) {
                     std::string value = v.value.substr(0, v.value.find("  ("));
                     for (char& ch : value)
                         if (ch == '\n' || ch == '\r' || ch == '\t') ch = ' ';
+                    // (A pointer short: 0x0000555555643610 as 0x555555643610, all zeros as NULL.)
+                    if (value.starts_with("0x") && value.size() > 3) {
+                        size_t z = 2;
+                        while (z < value.size() && value[z] == '0') ++z;
+                        if (z == value.size() || value[z] == ' ') value = "NULL" + value.substr(z);
+                        else if (z > 2) value.erase(2, z - 2);
+                    }
                     if (width_of(value) > 40) value = value.substr(0, 39) + "\xE2\x80\xA6";
                     values.try_emplace(v.name, std::move(value));
                 }
@@ -5605,7 +5612,10 @@ void Debugger::debug_marks(std::span<const View> views) {
                     const u8 st = i ? hl.style[i - 1] : 0;
                     return st < names.size() && (names[st].starts_with("comment") || names[st].starts_with("string"));
                 };
-                for (u64 line = first; !values.empty() && line <= l && line < g.bottom(); ++line) {
+                // (Each name once: on the last line before the stop that names it.)
+                std::set<std::string, std::less<>> named;
+                const u64 last = std::min<u64>(l, g.bottom() == 0 ? 0 : g.bottom() - 1);
+                for (u64 line = last + 1; !values.empty() && line-- > first;) {
                     const u64 start = buf.line_start(line);
                     const std::string text = buf.text(start, d->line_end(line) - start);
                     std::string said;
@@ -5621,14 +5631,16 @@ void Debugger::debug_marks(std::span<const View> views) {
                         while (e < text.size() && word(text[e])) ++e;
                         const std::string_view name(text.data() + i, e - i);
                         const bool member = (i >= 1 && text[i - 1] == '.') || (i >= 2 && (text.compare(i - 2, 2, "->") == 0 || text.compare(i - 2, 2, "::") == 0));
-                        if (const auto v = values.find(name); v != values.end() && !member && std::ranges::find(seen, name) == seen.end() && !quiet(start + i)) {
+                        if (const auto v = values.find(name); v != values.end() && !member && std::ranges::find(seen, name) == seen.end() && !named.contains(name) && !quiet(start + i)) {
                             seen.push_back(name);
                             said += (said.empty() ? "" : ", ") + std::string(name) + " = " + v->second;
                         }
                         i = e;
                     }
+                    for (const std::string_view n : seen) named.emplace(n);
                     if (!said.empty()) lines.emplace_back(line, std::move(said));
                 }
+                std::ranges::reverse(lines);
             }
             Font& font = *host_.looks().font;
             const bool faulted = u.fault && f.ip && f.ip == u.fault->pc;  // (the frame that faulted, a board's)

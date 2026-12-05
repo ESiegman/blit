@@ -28,4 +28,11 @@ void spell_learn(std::string_view word);
 // letter run on from a dot or a slash: a path, an address).
 std::vector<std::pair<u32, u32>> spell_words(std::string_view text);
 
+// A word of programming every programmer writes in a comment, that an
+// English dictionary lacks (malloc, struct, testbench, posedge, wavefront,
+// numpy...): not wrong. And a British spelling (colour, initialise,
+// behaviour) of a word the dictionary has in its American spelling.
+bool spell_technical(std::string_view word);
+bool spell_british(std::string_view word);
+
 }  // namespace blit

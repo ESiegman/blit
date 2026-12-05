@@ -66,6 +66,7 @@ public:
         virtual void notify(const std::string& text, int level = 0) = 0;
         virtual bool confirm(const std::string& question, const std::string& yes) = 0;
         virtual void choose_item(const std::string& title, std::vector<std::string> items, std::function<void(int)> chose) = 0;
+        virtual void ask_text(const std::string&, const std::string&, std::function<void(const std::string&)>) {}  // (a line typed, from what is there now)
         virtual void open_path(const std::string& path) = 0;
         virtual bool go_to_place(const std::string& path, u32 line, u32 col) = 0;
         virtual Editor* editor_of(u64 doc) = 0;  // an open document's text (null: it has gone)

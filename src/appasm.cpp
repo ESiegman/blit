@@ -125,7 +125,9 @@ std::string database_for(const std::string& file, const std::string& root, std::
 int compile_command_known(const std::string& file, const std::string& root, std::string* db) {
     std::vector<std::string> argv;
     std::string dir, seen;
-    if (command_for(file, root, &argv, &dir, &seen)) return 1;
+    // (A file named from the current folder, "./build/...": whole, as the database's entries are.)
+    const std::string whole = is_remote(file) ? file : full_path(file);
+    if (command_for(whole, root.empty() || is_remote(root) ? root : full_path(root), &argv, &dir, &seen)) return 1;
     if (db) *db = seen;
     return seen.empty() ? -1 : 0;
 }

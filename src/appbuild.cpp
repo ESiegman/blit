@@ -91,6 +91,9 @@ struct App::BuildUi final : Builds::Host {
     void firmware_ended(u64 doc) override { app.firmware_ended(doc); }
     void run_failed(u64 doc) override { app.build_show_first_problem(doc); }
     void debug_target(std::string* program, std::string* args, std::string* cwd) override { app.debug_target(program, args, cwd); }
+    void ask_text(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) override {
+        app.find_choose(kFindInput, prompt, typed, std::move(answer));
+    }
     void run_crashed(const std::string& cmd, const std::string& dir, const std::string& how, i64 started_at) override { app.run_crashed(cmd, dir, how, started_at); }
     void sim_ended(u64 doc, const std::string& dir, const std::string& cmd, i64 started_at) override { app.sim_ended(doc, dir, cmd, started_at); }
     void fpga_ended(u64 doc, const std::string& key, const std::string& name, const std::string& dir, i64 started_at, u32 errors, u32 warnings) override {

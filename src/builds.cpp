@@ -388,7 +388,8 @@ struct Builds::State {
     u64 deco_key[9] = {};
     // CMake's build type and target, chosen in the Build tab (empty: the
     // project's own, and all), put into its tasks as they run.
-    std::string cmake_type, cmake_target;
+    std::string cmake_type, cmake_target, cmake_options;
+    std::string cmake_for;  // (the project they were read for, from where they are kept)
     // run.json's environments, and the one chosen in the Build tab (empty:
     // none), laid over each run configuration's own variables.
     RunEnvironments environments;
@@ -440,17 +441,18 @@ namespace {
 constexpr int kTypeRow = -2, kTargetRow = -3;  // (the Build tab's rows for CMake's build type and target)
 constexpr int kEnvRow = -4;                     // (and for the run configurations' environment)
 constexpr int kNoteRow = -5;                    // (a line of what a system needs that is not there, said once under its heading)
+constexpr int kOptionsRow = -6;                 // (CMake's cache options for a configure: -DSANITIZE=ON)
 constexpr int kJobRow = -100;                   // (a batch job's row: kJobRow - its number among them)
 bool is_job(int task) { return task <= kJobRow; }
 size_t job_of(int task) { return static_cast<size_t>(kJobRow - task); }
-bool choosable(int task) { return task >= 0 || task == kTypeRow || task == kTargetRow || task == kEnvRow || is_job(task); }
+bool choosable(int task) { return task >= 0 || task == kTypeRow || task == kTargetRow || task == kEnvRow || task == kOptionsRow || is_job(task); }
 
 // A CMake task's command with the build type and target chosen: a
 // configure given -DCMAKE_BUILD_TYPE (and, where a build is all it does, a
 // configure first, so that the type is the folder's), a build given
 // --target. A preset's build type is its own, and its build is given the
 // target after the preset's name.
-std::string with_cmake(std::string cmd, const std::string& type, const std::string& target) {
+std::string with_cmake(std::string cmd, const std::string& type, const std::string& target, const std::string& options = {}) {
     auto word_end = [&](size_t from) {  // (a word sh_quote quoted ends at a space outside its quotes)
         bool quoted = false;
         size_t e = from;
@@ -468,6 +470,19 @@ std::string with_cmake(std::string cmd, const std::string& type, const std::stri
             const std::string dir = cmd.substr(build + 14, word_end(build + 14) - build - 14);
             cmd = "cmake -S . -B " + dir + " -DCMAKE_BUILD_TYPE=" + type + " && " + cmd;
         }
+    }
+    if (!options.empty()) {  // (each configure given them, a build configured first with them)
+        if (cmd.find("cmake -S . -B ") == std::string::npos && cmd.find("cmake --preset ") == std::string::npos)
+            if (const size_t build = cmd.find("cmake --build "); build != std::string::npos && !std::string_view(cmd).substr(build + 14).starts_with("--preset") && cmd.find("--target clean") == std::string::npos) {
+                const std::string dir = cmd.substr(build + 14, word_end(build + 14) - build - 14);
+                cmd = "cmake -S . -B " + dir + " && " + cmd;
+            }
+        for (const std::string_view conf : {std::string_view("cmake -S . -B "), std::string_view("cmake --preset ")})
+            for (size_t at = 0; (at = cmd.find(conf, at)) != std::string::npos;) {
+                const size_t end = word_end(at + conf.size());
+                cmd.insert(end, " " + options);
+                at = end + options.size() + 1;
+            }
     }
     if (!target.empty() && cmd.find("--target") == std::string::npos)
         if (const size_t build = cmd.find("cmake --build "); build != std::string::npos) {
@@ -631,6 +646,7 @@ void Builds::build_sync() {
             host_.choose_item("Target", l->targets, [this, targets = l->targets](int i) {
                 if (i < 0 || static_cast<size_t>(i) >= targets.size()) return;
                 s_->cmake_target = i == 0 ? std::string() : targets[static_cast<size_t>(i)];
+                cmake_choice_set(s_->root, "target", s_->cmake_target);
                 ++c_.gen;
                 host_.redraw();
             });
@@ -657,6 +673,12 @@ void Builds::build_sync() {
     u.tasks = std::move(f->tasks);
     u.environments = std::move(f->environments);
     u.root = f->root;
+    if (u.cmake_for != u.root) {  // (a project's build type, target and options, as it last had them)
+        u.cmake_for = u.root;
+        u.cmake_type = cmake_choice(u.root, "type");
+        u.cmake_target = cmake_choice(u.root, "target");
+        u.cmake_options = cmake_choice(u.root, "options");
+    }
     build_environment_apply();  // (the one chosen stays chosen while the file has it)
     u.looked = !u.again;  // (what the worker found may be from before the change)
     u.again = false;
@@ -769,7 +791,7 @@ void Builds::build_first(const std::string& what, std::function<void()> go, cons
                 host_.notify("Built as Debug, with its debug information, for the debugger: the project names no build type (the Build tab's Build type row chooses one)");
             }
         }
-    const u64 doc = build_command(b.cwd.empty() ? u.root : u.root + "/" + b.cwd, with_setup(b, with_vars(b.system == "CMake" ? with_cmake(b.cmd, type, u.cmake_target) : b.cmd, host_.vars())), b.name, b.problems, &b);
+    const u64 doc = build_command(b.cwd.empty() ? u.root : u.root + "/" + b.cwd, with_setup(b, with_vars(b.system == "CMake" ? with_cmake(b.cmd, type, u.cmake_target, u.cmake_options) : b.cmd, host_.vars())), b.name, b.problems, &b);
     if (!doc) return host_.notify("Cannot run " + b.name + " before " + what);
     u.last_key = task_key(b);  // (how it goes shows on its row)
     if (const auto it = u.sizes.find(u.last_key); it != u.sizes.end()) u.sizes_before = it->second;
@@ -1058,7 +1080,7 @@ void Builds::build_run(int index, const std::string& chosen) {
                 if (task_key(tasks[k]) == key) return build_run(static_cast<int>(k), choices[static_cast<size_t>(i)].second);
         });
     }
-    std::string cmd = !chosen.empty() ? chosen : t.system == "CMake" ? with_cmake(t.cmd, u.cmake_type, u.cmake_target) : t.cmd;
+    std::string cmd = !chosen.empty() ? chosen : t.system == "CMake" ? with_cmake(t.cmd, u.cmake_type, u.cmake_target, u.cmake_options) : t.cmd;
     if (!t.before.empty()) {  // a run configuration's build first: then, if it went well, the program
         const auto it = std::ranges::find_if(u.tasks, [&](const BuildTask& b) { return !b.config && (b.name == t.before || b.system + ": " + b.name == t.before); });
         if (it == u.tasks.end()) return host_.notify("No task called " + t.before + " to run before " + t.name);
@@ -1700,6 +1722,7 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
             if (t.system == "CMake") {  // (its build type and target, chosen here)
                 u.rows.push_back({kTypeRow, "Build type", 0});
                 u.rows.push_back({kTargetRow, "Target", 0});
+                u.rows.push_back({kOptionsRow, "Options", 0});
             }
             if (t.config && !u.environments.list.empty()) u.rows.push_back({kEnvRow, "Environment", 0});  // (the run configurations', chosen here)
             // (What its tasks need that is not there, its SDK: said once,
@@ -1766,11 +1789,11 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
     for (u32 r = 0; r < u.body && u.top + r < u.rows.size(); ++r) {
         const State::Row& row = u.rows[u.top + r];
         const u32 y = 2 + r;
-        if (row.task == kTypeRow || row.task == kTargetRow || row.task == kEnvRow) {  // CMake's build type and target, the environment: what is chosen, or the project's own
-            const std::string& v = row.task == kTypeRow ? u.cmake_type : row.task == kTargetRow ? u.cmake_target : u.environment;
+        if (row.task == kTypeRow || row.task == kTargetRow || row.task == kEnvRow || row.task == kOptionsRow) {  // CMake's build type, target and options, the environment: what is chosen, or the project's own
+            const std::string& v = row.task == kTypeRow ? u.cmake_type : row.task == kTargetRow ? u.cmake_target : row.task == kOptionsRow ? u.cmake_options : u.environment;
             const u32 c = put(box, font, y, 2, row.text, ink::kText);
             if (c + 4 < cols)
-                put(box, font, y, c + 2, fit_text(v.empty() ? (row.task == kTypeRow ? "the project's" : row.task == kEnvRow ? "none" : "all") : v, cols - c - 2), v.empty() ? ink::kMuted : ink::kAccent);
+                put(box, font, y, c + 2, fit_text(v.empty() ? (row.task == kTypeRow ? "the project's" : row.task == kEnvRow || row.task == kOptionsRow ? "none" : "all") : v, cols - c - 2), v.empty() ? ink::kMuted : ink::kAccent);
             if (u.top + r == u.sel) light_row(box, y, focused);
             continue;
         }
@@ -1803,7 +1826,7 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
         const bool cur = task_key(t) == u.current;
         if (cur) put(box, font, y, 0, "\xE2\x96\xB6", ink::kAccent);
         const u32 c = put(box, font, y, 2, fit_text(t.name, cols > 2 ? cols - 2 : 1), cur ? ink::kStrong : ink::kText);
-        std::string after = t.system == "CMake" ? with_cmake(t.cmd, u.cmake_type, u.cmake_target) : t.cmd;
+        std::string after = t.system == "CMake" ? with_cmake(t.cmd, u.cmake_type, u.cmake_target, u.cmake_options) : t.cmd;
         Ink in = ink::kMuted;
 
         // (A long task's run whose tab is open says how it goes here too
@@ -2006,12 +2029,27 @@ void Builds::build_option(int row) {
         host_.redraw();
         return;
     }
+    if (row == kOptionsRow) {  // (typed: -DSANITIZE=ON -DWITH_TESTS=OFF, given to each configure)
+        host_.ask_text("CMake options for a configure (-DNAME=VALUE ...)", u.cmake_options, [this](const std::string& typed) {
+            State& v = *s_;
+            std::string t = typed;
+            while (!t.empty() && t.back() == ' ') t.pop_back();
+            while (!t.empty() && t.front() == ' ') t.erase(0, 1);
+            v.cmake_options = t;
+            cmake_choice_set(v.root, "options", t);
+            ++c_.gen;
+            host_.redraw();
+            host_.notify(t.empty() ? std::string("CMake options: none (the next configure has the project's own)") : "CMake options: " + t + " (given to the next configure: a Configure task, or a build of a folder not configured with them)");
+        });
+        return;
+    }
     if (row == kTypeRow) {
         static const char* const kTypes[] = {"", "Debug", "Release", "RelWithDebInfo", "MinSizeRel"};
         size_t at = 0;
         for (size_t k = 0; k < std::size(kTypes); ++k)
             if (u.cmake_type == kTypes[k]) at = k;
         u.cmake_type = kTypes[(at + 1) % std::size(kTypes)];
+        cmake_choice_set(u.root, "type", u.cmake_type);
         ++c_.gen;
         host_.redraw();
         return;

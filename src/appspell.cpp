@@ -57,7 +57,7 @@ struct SpellWork {
                 if (ready == 1)
                     for (const auto& [at, w] : a.words) {
                         auto it = known.find(w);
-                        if (it == known.end()) it = known.emplace(w, spell_ok(w)).first;
+                        if (it == known.end()) it = known.emplace(w, spell_ok(w) || spell_technical(w) || spell_british(w)).first;
                         if (!it->second) out.wrong.emplace_back(at, static_cast<u32>(w.size()));
                     }
                 {
@@ -109,10 +109,17 @@ enum Prose : u8 { kProseNone, kProseCode, kProseMarkdown, kProseAll };
 
 // A document whose words are checked when it is in front: a file's own
 // text (not a terminal's, a picture's, a preview's, ...).
-bool spell_checkable(const Doc& d) { return !d.read_only && !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table && !d.ed.path.empty(); }
+// (Never what blit wrote itself: a listing, a report, in its cache.)
+bool spell_checkable(const Doc& d) {
+    static const std::string cache = cache_dir() + "/";
+    return !d.read_only && !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table && !d.ed.path.empty() && !d.ed.path.starts_with(cache);
+}
 
+// In code, its comments and its documentation (a docstring): prose. Not
+// its strings, which are names, paths, keys and messages to a program
+// (an include's <cmath>, a JSON key, a format) far more often than words.
 bool prose_style(Prose kind, std::string_view name) {
-    if (kind == kProseCode) return name.starts_with("comment") || (name.starts_with("string") && !name.starts_with("string.special"));
+    if (kind == kProseCode) return name.starts_with("comment") || name.starts_with("string.documentation") || name.starts_with("string.doc");
     return !(name.find("raw") != std::string_view::npos || name.find("url") != std::string_view::npos || name.find("link") != std::string_view::npos ||
              name.starts_with("punctuation") || name.starts_with("label"));
 }
