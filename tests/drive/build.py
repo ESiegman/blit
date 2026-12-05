@@ -1049,3 +1049,18 @@ def test_vcpkg_state_and_chain_loading(t):
             ("%s %s %s %s" % (p["name"], p["inherits"], p["toolchainFile"], " ".join("%s=%s" % kv for kv in sorted(p["cacheVariables"].items())))).replace(t.dir, "~"),
             "arm-vcpkg arm $env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake VCPKG_CHAINLOAD_TOOLCHAIN_FILE=~/vk/cmake/arm.cmake VCPKG_TARGET_TRIPLET=arm64-linux")
     t.check("and the Build tab has it", got, "CMake: >Configure (arm) Configure (arm-vcpkg)")
+
+
+def test_a_program_for_another_machine(t):
+    # A run configuration whose program is an ELF for another machine (a
+    # Cortex-M's firmware; any ELF on a Mac) is never run here: said, with
+    # what does run it.
+    setup(t)
+    p = t.path("fw")
+    elf = b"\x7fELF\x01\x01\x01" + b"\0" * 9 + b"\x02\x00\x28\x00" + b"\0" * 32  # (ELF32, little-endian, an executable for ARM: 40)
+    os.makedirs(p + "/build")
+    with open(p + "/build/fw.elf", "wb") as f:
+        f.write(elf)
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "build/fw.elf" } ] }\n')
+    out = [l for l in t.once("workdir:%s;frame;buildrun:fw;settle" % p, size="1000x700") if l.startswith("blit: ")]
+    t.check("not run: said what it is for, and what runs it", out[-1] if out else "", "blit: fw.elf is a program for ARM, which %s cannot run: Flash the board flashes it, and F5 debugs it with its board's debugger" % t.machine)

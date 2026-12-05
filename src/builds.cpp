@@ -96,6 +96,41 @@ std::string ended_words(int status) {
     return "exit " + std::to_string(status);
 }
 
+// A program file here that is an ELF for another machine than this one
+// (firmware for a Cortex-M or a RISC-V core; any ELF on a Mac): that
+// machine's name, which it cannot run as; "" when it is not one, or is
+// this machine's.
+std::string foreign_elf(const std::string& path) {
+    if (path.empty() || is_remote(path)) return {};
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return {};
+    unsigned char h[20] = {};
+    const size_t got = std::fread(h, 1, sizeof h, f);
+    std::fclose(f);
+    if (got < sizeof h || h[0] != 0x7f || h[1] != 'E' || h[2] != 'L' || h[3] != 'F') return {};
+    const unsigned machine = h[5] == 2 ? (h[18] << 8 | h[19]) : (h[19] << 8 | h[18]);
+#if defined(__APPLE__)
+    constexpr unsigned kHere = ~0u;  // (a Mac runs no ELF)
+#elif defined(__x86_64__)
+    constexpr unsigned kHere = 62;
+#elif defined(__aarch64__)
+    constexpr unsigned kHere = 183;
+#else
+    constexpr unsigned kHere = ~0u;
+#endif
+    if (machine == kHere) return {};
+    switch (machine) {
+        case 3: return "x86";
+        case 8: return "MIPS";
+        case 40: return "ARM";
+        case 62: return "x86-64";
+        case 94: return "Xtensa";
+        case 183: return "AArch64";
+        case 243: return "RISC-V";
+        default: return "machine " + std::to_string(machine);
+    }
+}
+
 std::string clock_text(u64 ns) {
     const u64 s = ns / 1'000'000'000ull;
     char out[32];
@@ -821,6 +856,23 @@ void Builds::build_run(int index, const std::string& chosen) {
         return host_.flash_task(t);
     }
     if (t.action == "monitor") return host_.firmware_monitor(t);
+    // (A configuration with a board runs on the board: run, it is flashed
+    // (not again when its image has not changed) and its console opened. A
+    // program for another machine is never run here.)
+    if (t.config && t.board.set && t.before.empty() && t.board.debug != "qemu" && t.board.debug != "renode") {
+        ++c_.gen;
+        host_.redraw();
+        run_config_take();
+        host_.flash_task(t);
+        if (!t.board.port.empty()) host_.firmware_monitor(t);
+        return;
+    }
+    if (t.config)
+        if (const std::string m = foreign_elf(t.program); !m.empty()) {
+            build_note(u.current, "a program for " + m);
+            return host_.notify(t.program.substr(t.program.rfind('/') + 1) + " is a program for " + m + ", which " + machine_name({}) +
+                                    " cannot run: Flash the board flashes it, and F5 debugs it with its board's debugger", 1);
+        }
     // (One that asks which first: the command of the one chosen.)
     if (!t.choices.empty() && chosen.empty()) {
         std::vector<std::string> names;
