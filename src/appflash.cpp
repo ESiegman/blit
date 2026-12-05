@@ -403,16 +403,16 @@ void App::flash_sync() {
     // (Serial tabs on the board's port let go of it while the tool runs, and
     // have it back once it has ended: appserial.cpp. The board flashed is
     // the one prepared, which the Run button may no longer name.)
-    auto go = [this](const Prepared& p) {
-        FlashUi& u = *flashui_;
-        serial_release(p.task.board);
-        const u64 doc = build_run_on(p.row, build_root(), p.task);
+    auto go = [this](const Prepared& q) {
+        FlashUi& fu = *flashui_;
+        serial_release(q.task.board);
+        const u64 doc = build_run_on(q.row, build_root(), q.task);
         if (!doc) {
             serial_reclaim();
-            if (std::function<void(bool)> then = std::exchange(u.then, nullptr)) then(false);
-            return notify("Cannot run " + p.task.name, 1);
+            if (std::function<void(bool)> then = std::exchange(fu.then, nullptr)) then(false);
+            return notify("Cannot run " + q.task.name, 1);
         }
-        u.run = {doc, p.board, p.key, p.keep};
+        fu.run = {doc, q.board, q.key, q.keep};
     };
     // An FPGA's configuration flash written stays, and the board boots
     // from it in place of what is there: asked first (the safe answer

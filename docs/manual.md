@@ -537,7 +537,9 @@ above or below), `ZZ ZQ`, Ctrl-D Ctrl-U Ctrl-F Ctrl-B Ctrl-E Ctrl-Y,
 `zz zt zb`, `zc zo za zM zR` (folding, below), Ctrl-L (as `:noh`, and the cursors go), Ctrl-^ (the file this split showed before, as `:e #`), Ctrl-W with `h j k l w` (to another split),
 `v s` (split, showing the same file; `n` an empty one), `> < + -` (the split's size) and `c q` (close), and with a language server `gd` (or
 Ctrl-], and Ctrl-T back), `gD` (the declaration), `gy` (the type
-definition), `gO` (the file's outline), `K`, `gr` (the references, in a list), `gq` with
+definition), `gO` (the file's outline), `K`, Neovim's `gr` keys (`grr` the references,
+in a list; `grn` rename; `gra` the code actions; `gri` the implementations;
+`grt` the type definition), `gq` with
 a motion (`gqq` a line; on a Visual selection, its lines) to format, and
 `]d [d` to the next and the previous diagnostic (`]D [D` the last and
 first), going round at the ends of the file.
@@ -719,9 +721,7 @@ Insert mode (completion is the language server's); Select mode and
 on a selection; some seldom used `g` and `z` commands (`gI`, `ga`, `g,`,
 `gx`, `zh`, `zl`); Ctrl-W beyond the keys named above. Of the keys newer
 versions of Neovim set up by default, those that need something blit does
-not have are missing: `grn gra grr gri grt` (references are `gr` and
-type definitions `gy`; renaming, code actions and implementations are F2,
-Option+Enter and Cmd+F12), `[q ]q [l ]l [t ]t [a ]a` (there are no quickfix, location, tag or
+not have are missing: `[q ]q [l ]l [t ]t [a ]a` (there are no quickfix, location, tag or
 argument lists), and Ctrl-W `d`. `gd`
 and `gD` ask the language server; Neovim's look for a declaration in the file.
 On the command line the cursor stays at the end (no moving back into what
@@ -2474,7 +2474,7 @@ made); on a Mac, every folder under it.
   so does a click in the split under it, or going to another split. A
   file only the box had open, with changes, goes to a tab of the split
   it was asked from, so that nothing typed is lost.
-- **Find references** with Shift+F12 (Vim's `gr`): a list of every place
+- **Find references** with Shift+F12 (Vim's `grr`): a list of every place
   the name is used, each with its file, line and text, as Search in files
   shows them. Enter goes to one; afterwards F4 and Shift+F4 go to the next
   and the previous, until another list is made. While clangd knows only
@@ -2509,7 +2509,8 @@ made); on a Mac, every folder under it.
 - **The other uses** of the name under the cursor are marked in the file
   once the cursor has stopped on it for a moment (not while there is a
   selection, nor for a name used once).
-- **Rename** with F2: the new name is typed in the box, then the box shows
+- **Rename** with F2 (Vim's `grn`, for a desktop that keeps F2 for itself,
+  as some Linux window managers do): the new name is typed in the box, then the box shows
   how many changes that makes in which files, and Enter makes them. A file
   open in a tab is changed there (one undo takes the whole change back)
   and saved, unless it had changes of its own (then it is changed but not

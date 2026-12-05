@@ -724,6 +724,8 @@ void App::vim_after(u32 result) {
                 break;
             case VimRequest::kLink: lsp_link(pane_->doc->ed.cursor(), q.arg, false); break;
             case VimRequest::kReferences: lsp_references(); break;
+            case VimRequest::kRename: lsp_rename(); break;
+            case VimRequest::kActions: lsp_actions(); break;
             case VimRequest::kPlaces: lsp_places(static_cast<Lsp::PlaceKind>(q.n)); break;
             case VimRequest::kOutline: lsp_outline(); break;
             case VimRequest::kCommand:
