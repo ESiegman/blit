@@ -1658,12 +1658,15 @@ void App::Find::build_all(App& a) {
 
 // The box, for a path or a line that comes back to `chose` (kFindOpen: a
 // file, kFindFolder: a folder, kFindInput: what is typed after `prompt`).
-void App::find_choose(int mode, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> chose) {
+// (`onto`: `typed` is what was typed to open it, typed onto; else a line to
+// start from, selected.)
+void App::find_choose(int mode, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> chose, bool onto) {
     Find& f = *find_;
     if (find_open_ && f.script()) find_close(false);
     f.items.clear();
     f.prompt = prompt;
     find_open(mode, typed);
+    if (onto) f.all = false;
     f.chose = std::move(chose);
     if (mode == kFindFolder) find_query();  // (a new folder's name is offered once there is someone to hear it)
 }

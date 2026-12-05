@@ -990,7 +990,7 @@ void App::project_edit(const std::string& typed) {
         };
     };
     switch (row.what) {
-        case kFormName: find_choose(kFindInput, "Name", typed.empty() ? s.name : typed, done("name")); break;
+        case kFormName: find_choose(kFindInput, "Name", typed.empty() ? s.name : typed, done("name"), !typed.empty()); break;
         case kFormWhere: {  // a folder: the box that opens folders, starting where it is set
             std::string start = typed.empty() ? home_short(s.where) + "/" : typed;
             find_choose(kFindFolder, "Make it in", start, done("where"));
@@ -1006,7 +1006,7 @@ void App::project_edit(const std::string& typed) {
                 if (typed.empty()) project_change(1);
                 return;
             }
-            find_choose(kFindInput, f.label, typed.empty() ? s.kind_values()[f.key] : typed, done(f.key));
+            find_choose(kFindInput, f.label, typed.empty() ? s.kind_values()[f.key] : typed, done(f.key), !typed.empty());
             break;
         }
         case kFormKind:

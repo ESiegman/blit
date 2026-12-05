@@ -939,7 +939,7 @@ private:
     void find_ask(u64 id, const std::string& host, const std::string& prompt, bool secret);
     u64 find_ask_id() const;
     void find_drop_ask();
-    void find_choose(int mode, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> chose);
+    void find_choose(int mode, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> chose, bool onto = false);
     void find_choose_item(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chose, const std::string& typed = {});
     void find_ask_footer(const std::string& question, bool warning = false);  // (warning: what went wrong, not a question)
     // A list of blit's own just opened: a swatch of a colour before each of
