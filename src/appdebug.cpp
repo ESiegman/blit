@@ -106,7 +106,7 @@ struct App::DebugUi final : Debugger::Host {
                 d.goto_line = line, d.goto_col = 0, d.goto_utf16 = false;
             } else if (!d.loading) {
                 d.ed.move_to(d.ed.buf.line_start(std::min<u64>(line, d.ed.buf.line_count() - 1)), false);
-                app.scroll_to_cursor();
+                app.scroll_to_cursor(true);  // (a stop at the edge brought a third of the way down, what follows it in view)
             }
         }
         if (moved)
@@ -408,6 +408,9 @@ void App::debug_disasm_ask(bool from_ip) { debugui_->dbg.debug_disasm_ask(from_i
 void App::debug_send_instructions() { debugui_->dbg.debug_send_instructions(); }
 void App::debug_memory_pick() { debugui_->dbg.debug_memory_pick(); }
 void App::debug_memory_at(const std::string& expr, const std::string& name) { debugui_->dbg.debug_memory_at(expr, name); }
+void App::debug_target(std::string* program, std::string* args, std::string* cwd) const {
+    if (debugui_) debugui_->dbg.debug_target(program, args, cwd);
+}
 void App::debug_memory_open(u64 addr, const std::string& name) { debugui_->dbg.debug_memory_open(addr, name); }
 void App::debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 byte) { debugui_->dbg.debug_memory_show(addr, std::move(now), line, byte); }
 void App::debug_memory_page(int by) { debugui_->dbg.debug_memory_page(by); }

@@ -1614,7 +1614,10 @@ void App::scroll_to_cursor(bool jump) {
     // must, keeping editor.scrolloff rows round the cursor.
     const double rows = std::max(1.0, std::floor(vh / ch));
     const double off = std::min<double>(cfg_.scrolloff, std::floor((rows - 1) / 2)) * ch;
-    if (jump && (y0 < pane_->target_y || y0 + ch > pane_->target_y + vh)) {
+    // (A jump's place at the very edge counts as out of view too: a stop on
+    // the last row, with nothing after it to read.)
+    const double edge = jump ? std::min(3.0, std::floor(rows / 4)) * ch : 0.0;
+    if (jump && (y0 < pane_->target_y + (pane_->target_y > 0 ? edge : 0.0) || y0 + ch > pane_->target_y + vh - edge)) {
         const double content = static_cast<double>(view_line_count()) * ch;  // (and not past the text's end: after G the last line is at the bottom)
         pane_->target_y = std::max(0.0, std::min(y0 - std::floor(rows / 3) * ch, content - vh));
     } else if (y0 - off < pane_->target_y) {

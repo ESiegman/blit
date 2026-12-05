@@ -727,6 +727,23 @@ void App::notify(const std::string& text, int level, const std::string& detail) 
     dirty_ = true;
 }
 
+// A message with a button on it ("Debug the core"), in a box whatever its
+// length, as an offer to install is.
+void App::notify_act(const std::string& text, int level, const std::string& action, std::function<void()> act) {
+    std::fprintf(stderr, "blit: %s\n", text.c_str());
+    keep_message(text);
+    ScriptUi& s = *script_;
+    std::erase_if(s.toasts, [&](const ScriptUi::Toast& t) { return t.text == text; });
+    ScriptUi::Toast t;
+    t.text = text;
+    t.level = level;
+    t.action = action;
+    t.act = std::move(act);
+    s.toasts.push_back(std::move(t));
+    if (s.toasts.size() > 3) s.toasts.erase(s.toasts.begin());
+    dirty_ = true;
+}
+
 void App::unnotify_starting(const std::string& start) {
     if (!script_) return;
     if (std::erase_if(script_->toasts, [&](const ScriptUi::Toast& t) { return t.text.starts_with(start); })) dirty_ = true;

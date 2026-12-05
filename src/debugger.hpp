@@ -132,7 +132,8 @@ public:
     Debugger& operator=(const Debugger&) = delete;
 
     bool debug_running() const;
-    std::string debug_gpu_focus() const;  // ("wave (3,0,0)/1 lane 5" while stopped in a GPU wave; "" otherwise)
+    std::string debug_gpu_focus() const;
+    void debug_target(std::string* program, std::string* args, std::string* cwd) const;  // (the Debug tab's program, its arguments and folder)  // ("wave (3,0,0)/1 lane 5" while stopped in a GPU wave; "" otherwise)
     void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
     void debug_edit_break();
     void debug_send_breaks(const std::string& path);
@@ -308,6 +309,7 @@ public:
     // tab in the terminals' split: what the debugger says, and its command line.
     void debug_send_exceptions();
     void debug_exception_info(i64 thread);
+    void debug_signal_info(i64 thread);  // (gdb's: the signal its stop names none of, from $_siginfo)
     void debug_cond_failed();
     bool debug_console_doc(u64 doc) const;
     bool debug_console_key(const SDL_KeyboardEvent& k);

@@ -242,6 +242,20 @@ u64 address_of(std::string_view s) {
     return v;
 }
 
+// A pointer's value as the debuggers write it: "0x00005555...",
+// "(Item *) 0x5555...", "0x5555... \"text\"" (a char *); 0 where the value is
+// no pointer (a number, a struct's "{...}") or is NULL.
+u64 pointer_value(std::string_view v) {
+    while (!v.empty() && v.front() == ' ') v.remove_prefix(1);
+    if (v.starts_with("(")) {  // (a cast before it: a pointer's type ends in '*')
+        const size_t close = v.find(") ");
+        if (close == std::string_view::npos || close == 0 || v[close - 1] != '*') return 0;
+        v.remove_prefix(close + 2);
+    }
+    if (!v.starts_with("0x") || v.size() < 3) return 0;
+    return address_of(v);
+}
+
 // What gdb says as it puts a breakpoint somewhere ("Breakpoint 2 at
 // 0x5555...: file count.c, line 7.", "Breakpoint 1 (-source ...) pending.").
 bool gdb_breakpoint_said(std::string_view s) {
@@ -481,6 +495,7 @@ struct DebugSession {
     // named ("gdb", "lldb-dap", "debugpy"): the Debug tab says which.
     std::string from, adapter, used;
     bool rr = false;     // and what it debugs is rr's replay (it steps back)
+    bool core = false;   // or a core file: nothing to run or step, its stack and values only
     bool rocm = false;   // and ROCm's rocgdb: the GPU's waves are threads, named by `info threads`
     u64 pause_ns = 0;    // when a pause was asked for, until it stops (0: none waited for): one that does not come is asked about
     bool can_cancel = false;  // (initialize's supportsCancelRequest)
@@ -851,7 +866,7 @@ struct Debugger::State : DebugSession {
     };
     std::vector<Watch> watches;
     // The panel: a row for each thing shown, and the one chosen.
-    enum Act : u8 { kNone, kProgram, kArgs, kCwd, kStart, kContinue, kPause, kOver, kInto, kOut, kStop, kThread, kFrame, kVar, kWatch, kWatchKid, kWatchAdd, kBreak, kFunction, kData, kInstr, kSession, kWaves, kException, kRestart, kBoard, kAttachBoard, kFault };
+    enum Act : u8 { kNone, kProgram, kArgs, kCwd, kStart, kContinue, kPause, kOver, kInto, kOut, kStop, kThread, kFrame, kVar, kWatch, kWatchKid, kWatchAdd, kBreak, kFunction, kData, kInstr, kSession, kWaves, kException, kRestart, kBoard, kAttachBoard, kFault, kBackOver, kBackOut, kBackContinue };
     // A row: a mark (a triangle, an arrow) before its text, in an ink of its
     // own; the text; something quieter after it; and on the right its key.
     struct Row {
@@ -958,6 +973,10 @@ bool Debugger::debug_running() const {
 
 // The status bar's GPU focus while stopped in one of rocgdb's waves: its
 // work-group and number in it, and its lane once known.
+void Debugger::debug_target(std::string* program, std::string* args, std::string* cwd) const {
+    *program = s_->program, *args = s_->args, *cwd = s_->cwd;
+}
+
 std::string Debugger::debug_gpu_focus() const {
     if (!s_) return {};
     const State& u = *s_;
@@ -1500,7 +1519,7 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     const bool remote = split_remote(near.empty() ? dir : near, &host, &there);
     u.remote = remote ? remote_prefix(host) : std::string();
     u.dap = std::make_unique<Dap>();
-    u.gdb = u.rocm = u.rr = false;
+    u.gdb = u.rocm = u.rr = u.core = false;
     u.adapter = python ? std::string() : adapter;
     u.catches.clear();
     u.going = false;
@@ -1669,6 +1688,7 @@ void Debugger::debug_core(const std::string& program, const std::string& core) {
     u.program = full_path(program);
     if (!debug_open(u.program, parent_of(u.program), false)) return;
     u.again = [this, program, core] { debug_core(program, core); };
+    u.core = true;
     u.name = "core of " + base_name(u.program);
     // (lldb-dap reads coreFile; gdb, core.)
     debug_begin("attach", "{\"program\":" + quoted(u.there(u.program)) + ",\"coreFile\":" + quoted(u.there(full_path(core))) + ",\"core\":" + quoted(u.there(full_path(core))) + "}");
@@ -2039,6 +2059,7 @@ void Debugger::debug_rr_replay(const std::string& given) {
         "gdb -q -iex 'set sysroot /' -i dap";
     if (!debug_open(program, parent_of(program), false, launch)) return;
     u.rr = true;
+    u.run_to = "main";  // (a replay starts in the loader, "??? ???": at main instead)
     u.name = base_name(program) + " (rr)";
     u.again = [this, trace] { debug_rr_replay(trace); };
     debug_begin("attach", "{\"program\":" + quoted(program) + ",\"target\":" + quoted("127.0.0.1:" + std::to_string(port)) + "}");
@@ -3774,6 +3795,14 @@ void Debugger::debug_expand(u32 i) {
         size_t at = 0;
         while (at < v.vars.size() && !(v.vars[at].ref == ref && v.vars[at].depth + 1 == depth && v.vars[at].open)) ++at;
         if (at == v.vars.size()) return;
+        // (gdb gives a pointer to a struct one child, its pointee, "value"
+        // or "*it", that must be opened again: its members at once instead.)
+        if (v.gdb && got.size() == 1 && got[0].ref > 0 && (got[0].name == "value" || got[0].name.starts_with("*")) && pointer_value(v.vars[at].value)) {
+            v.vars[at].ref = got[0].ref;
+            v.vars[at].named = got[0].named;
+            v.vars[at].open = false;
+            return debug_expand(static_cast<u32>(at));
+        }
         std::vector<State::Var> kids;
         // (A core's registers, in a Registers scope or one of its groups:
         // whole numbers in hex, and the status registers put into words:
@@ -3934,7 +3963,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             u.dap->request("threads");
         } else if (m.name == "stopped") {
             u.pause_ns = 0;
-            if (u.board && debug_board_stopped(b)) continue;
+            if ((u.board || u.rr) && debug_board_stopped(b)) continue;  // (a board's, a replay's: on to main)
             u.state = State::kStopped;
             *stopped = true;
             if (!u.run_to_path.empty()) {  // (run to the cursor: that breakpoint goes)
@@ -3965,6 +3994,7 @@ void Debugger::debug_sync_session(bool* stopped) {
                 if (!label.empty()) u.reason = "exception", u.exception = label;
             }
             if (b["reason"].str() == "exception") debug_exception_info(u.thread);
+            if (u.gdb && u.reason == "signal") debug_signal_info(u.thread);
             if (a_breakpoint) debug_cond_failed();  // (a condition it could not evaluate, said before the stop)
             u.said_since.clear();  // (what is said from here on: of this stop, or the next)
             // Every thread there is (each one's stack can be chosen), and the stack of the one that stopped.
@@ -4257,8 +4287,33 @@ void Debugger::debug_set_value(u32 i) {
 void Debugger::debug_watch_writes(u32 i) {
     State& u = *s_;
     if (i >= u.vars.size() || !u.dap || u.state != State::kStopped || u.vars[i].parent <= 0) return;
-    if (!u.can.data_breaks) return host_.notify("This debugger cannot watch a variable's writes");
     const State::Var v = u.vars[i];
+    if (!u.can.data_breaks && u.gdb) {  // (gdb's DAP has no data breakpoints; gdb has watchpoints: one set through its console)
+        if (const auto had = std::ranges::find_if(u.data, [&](const State::Data& d) { return d.name == v.name && d.id.starts_with("gdb:"); }); had != u.data.end()) {
+            u.dap->request("evaluate", "{\"expression\":" + quoted("delete " + had->id.substr(4)) + ",\"context\":\"repl\"}");
+            u.data.erase(had);
+            ++gen_;
+            host_.redraw();
+            return;
+        }
+        if (v.depth > 1) return host_.notify("gdb watches a member through its console: type watch -l and the member's whole expression (watch -l inv->count) in the debug console");
+        const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+        ++u.asking;
+        u.dap->request("evaluate", "{\"expression\":" + quoted("watch -l " + v.name) + frame + ",\"context\":\"repl\"}", [this, v](const Dap::Message& m) {
+            State& x = *s_;
+            if (x.asking) --x.asking;
+            const std::string said(m.success ? m.body()["result"].str() : m.message);
+            const size_t at = said.find("atchpoint ");  // ("Hardware watchpoint 2: -location count")
+            if (!m.success || at == std::string::npos) return host_.notify("gdb could not watch " + v.name + (said.empty() ? std::string() : ": " + said));
+            const u64 n = address_of(std::string_view(said).substr(at + 10));
+            if (!n) return host_.notify("gdb could not watch " + v.name + ": " + said);
+            x.data.push_back({"gdb:" + std::to_string(n), v.name});
+            ++gen_;
+            host_.redraw();
+        });
+        return;
+    }
+    if (!u.can.data_breaks) return host_.notify("This debugger cannot watch a variable's writes: lldb-dap can (debug.adapter)");
     ++u.asking;
     u.dap->request("dataBreakpointInfo", "{\"variablesReference\":" + std::to_string(v.parent) + ",\"name\":" + quoted(v.name) + "}", [this, v](const Dap::Message& m) {
         State& x = *s_;
@@ -4278,7 +4333,9 @@ void Debugger::debug_send_data() {
     State& u = *s_;
     if (!u.dap) return;
     std::string a = "{\"breakpoints\":[";
-    for (size_t i = 0; i < u.data.size(); ++i) a += std::string(i ? "," : "") + "{\"dataId\":" + quoted(u.data[i].id) + ",\"accessType\":\"write\"}";
+    bool first = true;
+    for (const State::Data& d : u.data)
+        if (!d.id.starts_with("gdb:")) a += std::string(std::exchange(first, false) ? "" : ",") + "{\"dataId\":" + quoted(d.id) + ",\"accessType\":\"write\"}";
     u.dap->request("setDataBreakpoints", a + "]}");
 }
 
@@ -4467,7 +4524,12 @@ void Debugger::debug_memory_pick() {
 }
 
 // The memory tab's title: its address space's, if not the default.
-static std::string memory_title(const std::string& space) { return space.empty() ? std::string("Memory") : "Memory (" + space + ")"; }
+static std::string memory_title(const std::string& space, const std::string& name = {}, u64 addr = 0) {
+    std::string t = name.empty() ? std::string("Memory") : "Memory: " + name;
+    if (addr && !name.empty() && name.find("0x") == std::string::npos) t += " (" + hex(addr) + ")";
+    if (!space.empty()) t += " [" + space + "]";
+    return t;
+}
 
 // Memory where an expression points: the debugger's memory reference for
 // it, or its value (a pointer's: "(int *) 0x7ffe..." too).
@@ -4488,7 +4550,10 @@ void Debugger::debug_memory_at(const std::string& expr, const std::string& name,
             std::string rest;
             if (gpu_address_space(result.substr(from), &in, &rest)) return debug_memory_open(address_of(rest), name, in);
         }
-        u64 a = in.empty() ? address_of(m.body()["memoryReference"].str()) : 0;
+        // (A pointer's memory is what it points at, not the slot it is kept
+        // in, which is what lldb-dap's memory reference names.)
+        u64 a = in.empty() ? pointer_value(result) : 0;
+        if (!a && in.empty()) a = address_of(m.body()["memoryReference"].str());
         if (!a) a = address_of(result);
         const size_t x = result.find("0x");
         if (!a && x != std::string_view::npos) a = address_of(result.substr(x));
@@ -4504,7 +4569,7 @@ void Debugger::debug_memory_open(u64 addr, const std::string& name, const std::s
     if (!name.empty()) u.mem_name = name;
     u.mem_space = space;
     u.mem_last.clear();
-    host_.tab(u.mem_doc, memory_title(u.mem_space).c_str(), false);
+    host_.tab(u.mem_doc, memory_title(u.mem_space, name.empty() ? std::string() : name, addr).c_str(), false);
     debug_memory_ask(0, static_cast<i32>(addr & 15));
 }
 
@@ -4515,7 +4580,7 @@ void Debugger::debug_memory_page(int by) {
     if (by < 0 && u.mem_addr < step) return;
     u.mem_addr = by < 0 ? u.mem_addr - step : u.mem_addr + step;
     u.mem_last.clear();
-    host_.tab(u.mem_doc, memory_title(u.mem_space).c_str(), false);
+    host_.tab(u.mem_doc, memory_title(u.mem_space, u.mem_name, u.mem_addr).c_str(), false);
     debug_memory_ask(0, -1);
 }
 
@@ -4977,11 +5042,19 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     } else if (u.state == State::kStopped && u.snapshot()) {  // (py-spy's dump: taken again, or closed)
         control(State::kRestart, "\xE2\x86\xBB", "Dump again", host_.chord_text(SDLK_F5, static_cast<SDL_Keymod>(kPrimaryMod | SDL_KMOD_SHIFT)).c_str());
         control(State::kStop, "\xE2\x96\xA0", "Close", "Shift+F5");
+    } else if (u.state == State::kStopped && u.core) {  // (a core: nothing runs; its stack, values and memory only)
+        add(State::kNone, 0, u.name + (u.reason.empty() || u.reason == "attach" ? std::string() : " \xC2\xB7 " + u.reason), ink::kMuted);
+        control(State::kStop, "\xE2\x96\xA0", "Close", "Shift+F5");
     } else if (u.state == State::kStopped) {
         control(State::kContinue, "\xE2\x96\xB6", "Continue", "F5", ink::kAccentStrong);
         control(State::kOver, "\xE2\x86\xB7", "Step over", "F10");
         control(State::kInto, "\xE2\x86\x93", "Step into", "F7");
         control(State::kOut, "\xE2\x86\x91", "Step out", "Shift+F11");
+        if (u.rr) {  // (a replay's: backwards too)
+            control(State::kBackOver, "\xE2\x86\xB6", "Step back", "Shift+F10");
+            control(State::kBackOut, "\xE2\x86\x9F", "Step back out", host_.chord_text(SDLK_F11, static_cast<SDL_Keymod>(SDL_KMOD_CTRL | SDL_KMOD_SHIFT)).c_str());
+            control(State::kBackContinue, "\xE2\x97\x80", "Continue backwards", host_.chord_text(SDLK_F5, static_cast<SDL_Keymod>(SDL_KMOD_CTRL | SDL_KMOD_SHIFT)).c_str());
+        }
         control(State::kRestart, "\xE2\x86\xBB", "Restart", host_.chord_text(SDLK_F5, static_cast<SDL_Keymod>(kPrimaryMod | SDL_KMOD_SHIFT)).c_str());
         control(State::kStop, "\xE2\x96\xA0", "Stop", "Shift+F5");
     } else {
@@ -5040,7 +5113,20 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     }
     if (!u.frames.empty()) {
         heading("Call stack", u.frames.size());
+        // (Below main, what started it: the loader's frames, one quiet row
+        // "3 system frames" unless one of them is the one shown.)
+        u32 below = static_cast<u32>(u.frames.size());
+        for (u32 i = 0; i < u.frames.size(); ++i)
+            if (u.frames[i].name == "main" || u.frames[i].name.starts_with("main(")) below = i + 1;
+        const bool quiet = below < u.frames.size() && u.frame < below &&
+                           std::ranges::none_of(u.frames.begin() + below, u.frames.end(), [](const State::Frame& f) { return !f.path.empty(); });
+        if (!quiet) below = static_cast<u32>(u.frames.size());
         for (u32 i = 0; i < u.frames.size(); ++i) {
+            if (i == below) {
+                const u32 n = static_cast<u32>(u.frames.size()) - below;
+                add(State::kNone, 0, std::to_string(n) + (n == 1 ? " system frame" : " system frames") + " (what started main)", ink::kMuted);
+                break;
+            }
             const State::Frame& f = u.frames[i];
             Row& r = add(State::kFrame, i, f.name, i == u.frame ? ink::kStrong : f.path.empty() ? ink::kMuted : ink::kText);
             r.mark = i == u.frame ? "\xE2\x96\xB8" : " ";  // (the one shown: where you are)
@@ -5127,9 +5213,40 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
             r.mark_ink = ink::kError;
         }
     }
-    if (!u.filters.empty()) {  // the exceptions it can stop at, each on or off (Enter), with its condition (Shift+F9)
+    // (The languages the program is in, as far as its breakpoints' and
+    // frames' files say: a filter for another language, lldb's C++ and
+    // Objective-C throws in a C program, gdb's Ada, left out. None known:
+    // all of them.)
+    std::set<std::string> langs;
+    auto lang_of = [&](const std::string& path) {
+        std::string ext = path.substr(path.find_last_of('.') + 1);
+        for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (ext == "c") langs.insert("c");
+        else if (ext == "cpp" || ext == "cc" || ext == "cxx" || ext == "hpp" || ext == "hh" || ext == "cu" || ext == "hip") langs.insert("c++");
+        else if (ext == "m") langs.insert("objc");
+        else if (ext == "mm") langs.insert("objc"), langs.insert("c++");
+        else if (ext == "adb" || ext == "ads") langs.insert("ada");
+        else if (ext == "swift") langs.insert("swift");
+        else if (ext == "rs") langs.insert("rust");
+        else if (ext == "py") langs.insert("python");
+    };
+    for (const auto& [path, lines] : u.breaks) lang_of(path);
+    for (const State::Frame& f : u.frames) lang_of(f.path);
+    auto relevant = [&](const std::string& label) {
+        if (langs.empty() || langs.contains("python")) return true;
+        if (label.find("Objective-C") != std::string::npos) return langs.contains("objc");
+        if (label.find("C++") != std::string::npos) return langs.contains("c++");
+        if (label.find("Ada") != std::string::npos) return langs.contains("ada");
+        if (label.find("Swift") != std::string::npos) return langs.contains("swift");
+        if (label.find("Rust") != std::string::npos) return langs.contains("rust");
+        return true;
+    };
+    u32 shown_filters = 0;
+    for (const State::Filter& f : u.filters) shown_filters += relevant(f.label) || u.choice(f).on;
+    if (shown_filters) {  // the exceptions it can stop at, each on or off (Enter), with its condition (Shift+F9)
         heading("Exceptions", 0);
         for (u32 i = 0; i < u.filters.size(); ++i) {
+            if (!relevant(u.filters[i].label) && !u.choice(u.filters[i]).on) continue;
             const State::Choice c = u.choice(u.filters[i]);
             Row& r = add(State::kException, i, u.filters[i].label, c.on ? ink::kText : ink::kMuted);
             r.mark = c.on ? "\xE2\x97\x89" : "\xE2\x97\x8B";  // (a dot in a ring, or a ring)
@@ -5210,6 +5327,9 @@ void Debugger::debug_do(u32 i) {
         case State::kContinue: debug_start(); break;
         case State::kPause: debug_command("pause"); break;
         case State::kOver: debug_command("next"); break;
+        case State::kBackOver: debug_reverse("next"); break;
+        case State::kBackOut: debug_reverse("finish"); break;
+        case State::kBackContinue: debug_reverse("continue"); break;
         case State::kInto: debug_command("stepIn"); break;
         case State::kOut: debug_command("stepOut"); break;
         case State::kStop: debug_command("stop"); break;
@@ -5329,7 +5449,8 @@ bool Debugger::debug_panel_key(const SDL_KeyboardEvent& k) {
             if (u.sel < n && u.rows[u.sel].act == State::kVar && u.rows[u.sel].index < u.vars.size()) {
                 const State::Var& v = u.vars[u.rows[u.sel].index];
                 if (!u.can.read_memory) return host_.notify("This debugger cannot read memory"), true;
-                if (v.addr) debug_memory_open(v.addr, {});
+                if (const u64 to = pointer_value(v.value)) debug_memory_open(to, v.name);  // (a pointer: what it points at)
+                else if (v.addr) debug_memory_open(v.addr, v.name);
                 else if (u.state == State::kStopped) debug_memory_at("&" + v.name, {});  // (gdb says where none is)
             }
             return true;
@@ -5581,6 +5702,52 @@ void Debugger::debug_send_exceptions() {
 // What the debugger says of the exception it stopped at, where it can say:
 // what it is, in a line; then its message, its stack trace and the
 // exceptions inside it (debugpy's), a line each.
+// gdb's stop at a signal says only "signal": which one, and for a fault
+// where, from $_siginfo ("signal: SIGSEGV (address not mapped, 0x30)").
+void Debugger::debug_signal_info(i64 thread) {
+    State& u = *s_;
+    if (!u.dap) return;
+    ++u.asking;
+    u.dap->request("evaluate", "{\"expression\":\"$_siginfo.si_signo\",\"context\":\"watch\"}", [this, thread](const Dap::Message& m) {
+        State& v = *s_;
+        if (v.asking) --v.asking;
+        if (!m.success || v.state != State::kStopped || v.stopped_thread != thread) return;
+        const int signo = static_cast<int>(address_of(m.body()["result"].str()));
+        static constexpr struct {
+            int n;
+            const char* name;
+        } kNames[] = {{1, "SIGHUP"}, {2, "SIGINT"}, {3, "SIGQUIT"}, {4, "SIGILL"}, {5, "SIGTRAP"}, {6, "SIGABRT"}, {7, "SIGBUS"}, {8, "SIGFPE"}, {9, "SIGKILL"},
+                      {10, "SIGUSR1"}, {11, "SIGSEGV"}, {12, "SIGUSR2"}, {13, "SIGPIPE"}, {14, "SIGALRM"}, {15, "SIGTERM"}, {31, "SIGSYS"}};
+        std::string name;
+        for (const auto& k : kNames)
+            if (k.n == signo) name = k.name;
+        if (name.empty()) return;
+        v.reason = "signal: " + name;
+        ++gen_;
+        host_.redraw();
+        if (signo != 11 && signo != 7 && signo != 4 && signo != 8) return;
+        ++v.asking;
+        v.dap->request("evaluate", "{\"expression\":\"(unsigned long) $_siginfo._sifields._sigfault.si_addr\",\"context\":\"watch\"}",
+                       [this, thread, name, signo](const Dap::Message& a) {
+                           State& w = *s_;
+                           if (w.asking) --w.asking;
+                           if (!a.success || w.state != State::kStopped || w.stopped_thread != thread) return;
+                           const u64 addr = address_of(a.body()["result"].str());
+                           ++w.asking;
+                           w.dap->request("evaluate", "{\"expression\":\"$_siginfo.si_code\",\"context\":\"watch\"}", [this, thread, name, signo, addr](const Dap::Message& c) {
+                               State& x = *s_;
+                               if (x.asking) --x.asking;
+                               if (x.state != State::kStopped || x.stopped_thread != thread) return;
+                               const int code = c.success ? static_cast<int>(address_of(c.body()["result"].str())) : 0;
+                               const char* why = signo == 11 && code == 1 ? "address not mapped, " : signo == 11 && code == 2 ? "no permission, " : signo == 7 && code == 1 ? "misaligned, " : "";
+                               x.reason = "signal: " + name + " (" + why + "fault address " + hex(addr) + ")";
+                               ++gen_;
+                               host_.redraw();
+                           });
+                       });
+    });
+}
+
 void Debugger::debug_exception_info(i64 thread) {
     State& u = *s_;
     if (!u.dap || !u.can.exception_info) return;

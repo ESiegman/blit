@@ -319,6 +319,11 @@ struct Builds::State {
         return x != y ? x < y : a < b;
     }
     void take(Held& h, std::vector<BuildProblem>& come, u32* errors, u32* warnings);
+    // A task run again: its last run's problems with a file, kept until
+    // this run ends, then put back for each file it did not compile again
+    // (an up-to-date step leaves a file's warnings standing).
+    std::vector<BuildProblem> carry;
+    u64 carry_doc = 0;
     bool drop(Held& h, u32* errors, u32* warnings);
     // How a run is going, for its heading ("running…", "failed (exit 2)"); and
     // what to say of one that failed with no error in its output ("make
@@ -567,7 +572,9 @@ void Builds::build_follow() {
                     r.name = "Run " + t.name;
                     r.config = true;
                     r.program = t.artifacts[0];
-                    r.cmd = sh_word(t.artifacts[0]);
+                    // (Its target built first, as a run configuration's "build" is:
+                    // a configuration only configured, or a file changed since.)
+                    r.cmd = "cmake --build " + sh_word(build) + " --target " + sh_word(t.name) + " && " + sh_word(t.artifacts[0]);
                     f.tasks.push_back(std::move(r));
                 }
         }
@@ -787,15 +794,63 @@ void Builds::build_first_take() {
 // The folder's run configurations in a tab: .blit/run.json, made the first
 // time with one to fill in (the folder's name for its program, built first
 // by the Build tab's Build when there is one).
+namespace {
+
+std::string json_quote(std::string_view s) {
+    std::string o = "\"";
+    for (const char c : s) {
+        if (c == '"' || c == '\\') o += '\\';
+        if (c == '\n') o += "\\n";
+        else if (c == '\t') o += "\\t";
+        else o += c;
+    }
+    return o + "\"";
+}
+
+// Arguments on one line as a shell splits them (quotes, a backslash).
+std::vector<std::string> split_args(std::string_view line) {
+    std::vector<std::string> out;
+    std::string w;
+    bool in = false;
+    char q = 0;
+    for (size_t i = 0; i < line.size(); ++i) {
+        const char c = line[i];
+        if (q) {
+            if (c == q) q = 0;
+            else if (c == '\\' && q == '"' && i + 1 < line.size()) w += line[++i];
+            else w += c;
+        } else if (c == '\'' || c == '"') q = c, in = true;
+        else if (c == '\\' && i + 1 < line.size()) w += line[++i], in = true;
+        else if (c == ' ' || c == '\t') {
+            if (in) out.push_back(std::move(w)), w.clear(), in = false;
+        } else w += c, in = true;
+    }
+    if (in) out.push_back(std::move(w));
+    return out;
+}
+
+}  // namespace
+
 void Builds::run_config_edit() {
     const std::string root = host_.root();
     if (root.empty()) return host_.notify("Open a folder first");
     const std::string path = root + "/" + kRunConfigs;
     if (fs_kind(path) != 1) {
-        const std::string name = std::string(root.substr(root.find_last_of('/') + 1));
+        // (What blit knows already: the Debug tab's program, arguments and
+        // folder, else the program the build made, else build/NAME.)
+        std::string program, args, cwd;
+        host_.debug_target(&program, &args, &cwd);
+        if (program.empty()) program = build_program();
+        auto within = [&](const std::string& p) { return p.starts_with(root + "/") ? p.substr(root.size() + 1) : p; };
+        std::string name = std::string(root.substr(root.find_last_of('/') + 1));
+        if (!program.empty()) name = program.substr(program.find_last_of('/') + 1);
+        const std::string rel = program.empty() ? "build/" + name : within(program);
+        std::string list;
+        for (const std::string& a : split_args(args)) list += std::string(list.empty() ? "" : ", ") + json_quote(a);
+        const std::string dir = cwd.empty() || cwd == root ? std::string(".") : within(cwd);
         const bool build = std::ranges::any_of(s_->tasks, [](const BuildTask& t) { return !t.config && t.name == "Build"; });
-        const std::string text = "{\n  \"configurations\": [\n    {\n      \"name\": \"" + name + "\",\n      \"program\": \"build/" + name +
-                                 "\",\n      \"args\": [],\n      \"env\": {},\n      \"cwd\": \".\"" + (build ? ",\n      \"build\": \"Build\"" : "") + "\n    }\n  ]\n}\n";
+        const std::string text = "{\n  \"configurations\": [\n    {\n      \"name\": " + json_quote(name) + ",\n      \"program\": " + json_quote(rel) +
+                                 ",\n      \"args\": [" + list + "],\n      \"env\": {},\n      \"cwd\": " + json_quote(dir) + (build ? ",\n      \"build\": \"Build\"" : "") + "\n    }\n  ]\n}\n";
         std::string why;
         if (!fs_mkdirs(root + "/.blit", &why) || !fs_write(path, text, &why)) return host_.notify("Cannot write " + path + ": " + why);
     }
@@ -837,7 +892,13 @@ u64 Builds::build_command(const std::string& dir, const std::string& cmd, const 
     const State::Run* prev = u.run_of(old);
     const u64 old_order = prev ? prev->order : 0;  // (its problems' place, which this run's take once it has gone)
     if (u.first && !u.first->ended && u.first->doc == old) u.first.reset();  // (a build that something waited for, ended by this one: it is called off)
+    std::vector<BuildProblem> carry;
+    if (prev && task && !prev->running && prev->key == task_key(*task) && prev->status >= 0)
+        for (const BuildProblem& q : u.problems)
+            if (!q.path.empty() && std::ranges::any_of(prev->files, [&](const auto& f) { return f.second == q.group; })) carry.push_back(q);
     const u64 doc = host_.open_run(near, old, dir, cmd, title, problems, task);
+    u.carry = std::move(carry);
+    u.carry_doc = doc;
     if (doc) {
         State::Run r;
         r.doc = doc;
@@ -1145,6 +1206,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
         if (!r->key.empty() && !r->stopped && (r->kind == "synthesis" || (r->kind.empty() && (!fpga_tool(r->cmd).empty() || r->timing))))
             host_.fpga_ended(doc, r->key, r->name, r->dir, r->started_at, r->errors, r->warnings);
         host_.gpu_run_ended(doc, r->dir, r->cmd, status, r->stopped, r->started_at);
+        if (!r->stopped && ended_words(status).starts_with("crashed")) host_.run_crashed(r->cmd, r->dir, ended_words(status).substr(9), r->started_at);
         if (!host_.front() && host_.notify_runs() && !r->stopped) {
             char secs[32];
             std::snprintf(secs, sizeof secs, "%.1f s", took);
@@ -1157,6 +1219,26 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
             if (const std::string none = notify_missing(); none.empty()) system_notify(r->name, body);
             else if (!std::exchange(u.said_no_notifier, true)) host_.notify(not_installed(none, {}) + ": no system notification when a run ends (build.notify in Settings)", 1);
         }
+    }
+    if (doc == u.carry_doc && !u.carry.empty()) {  // (the last run's problems in files this one did not compile again: still standing)
+        State::Run* r = u.run_of(doc);
+        TermLines out;
+        if (r && !r->stopped && host_.term_lines(doc, &out)) {
+            const std::string& text = out.text;
+            std::vector<BuildProblem> kept;
+            for (BuildProblem& q : u.carry) {
+                const std::string base = q.path.substr(q.path.find_last_of('/') + 1);
+                if (r->files.contains(q.path) || text.find(base) != std::string::npos) continue;
+                q.group = q.seq = 0;
+                kept.push_back(std::move(q));
+            }
+            if (!kept.empty()) {
+                u.take(*r, kept, &c_.errors, &c_.warnings);
+                ++c_.prob_gen;
+            }
+        }
+        u.carry.clear();
+        u.carry_doc = 0;
     }
     if (u.first && u.first->doc == doc && !u.first->ended) {  // (what waits for it runs on the loop's next turn)
         u.first->ended = true;

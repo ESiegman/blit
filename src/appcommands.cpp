@@ -561,10 +561,11 @@ void App::commands_create() {
     own("Debug a core file\xE2\x80\xA6", {}, [this] { debug_core_pick(); });
     own("Record the program with rr", {}, [this] { debug_rr_record(); });
     own("Replay an rr recording\xE2\x80\xA6", {}, [this] { debug_rr_pick(); });
-    own("Step back (rr)", {}, [this] { debug_reverse("next"); });
-    own("Step back into (rr)", {}, [this] { debug_reverse("step"); });
-    own("Step back out of the function (rr)", {}, [this] { debug_reverse("finish"); });
-    own("Continue backwards (rr)", {}, [this] { debug_reverse("continue"); });
+    // (The forward keys with Shift, or Ctrl and Shift where Shift is taken already.)
+    own("Step back (rr)", {key(SDLK_F10, kS)}, [this] { debug_reverse("next"); });
+    own("Step back into (rr)", {key(SDLK_F7, kS)}, [this] { debug_reverse("step"); });
+    own("Step back out of the function (rr)", {key(SDLK_F11, kC | kS)}, [this] { debug_reverse("finish"); });
+    own("Continue backwards (rr)", {key(SDLK_F5, kC | kS)}, [this] { debug_reverse("continue"); });
     own("Break at a function\xE2\x80\xA6", {}, [this] { debug_break_function(); });
     // (Vim has Ctrl+D and Ctrl+U in every mode: Alt with them too where Ctrl is shared.)
     own("Add the next match to the carets", also({key(SDLK_D, kP)}, {key(SDLK_D, kA)}), [this] { caret_add_match(false); });

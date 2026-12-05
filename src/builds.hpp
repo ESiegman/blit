@@ -101,6 +101,8 @@ public:
         virtual void hold_board(const BuildTask& t, u64 doc) = 0;  // (the serial tabs on its board's port let go of while it runs)
         virtual void firmware_ended(u64 doc) = 0;
         virtual void run_failed(u64) {}  // (the Run button's run failed, not stopped: its output to its first problem)
+        virtual void debug_target(std::string*, std::string*, std::string*) {}  // (the Debug tab's program, arguments and folder)
+        virtual void run_crashed(const std::string&, const std::string&, const std::string&, i64) {}  // (a run ended by a crash signal: its core or crash report offered)
         virtual void sim_ended(u64 doc, const std::string& dir, const std::string& cmd, i64 started_at) = 0;
         // (An FPGA build's: what it came to read from the reports it wrote and its output, appfpgaresults.cpp.)
         virtual void fpga_ended(u64 doc, const std::string& key, const std::string& name, const std::string& dir, i64 started_at, u32 errors, u32 warnings) = 0;

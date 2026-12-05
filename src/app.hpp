@@ -1741,6 +1741,7 @@ private:
     int isa_bracket_ = 0;  // (] or [ typed in an ISA tab: s next)
     const struct Profile* prof_shown() const;  // (appprofile.cpp: the profile whose times are in the code, if any)
     void gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at);
+    void run_crashed(const std::string& cmd, const std::string& dir, const std::string& how, i64 started_at);  // (appcpp.cpp) its core, or crash report, offered
     void gpu_dump_after(const std::string& dir, const std::string& file, bool quiet = true);
     void gpu_dump_waves();
     void job_dump_waves();
@@ -2309,6 +2310,7 @@ private:
     void debug_memory_pick();
     void debug_memory_at(const std::string& expr, const std::string& name);
     void debug_memory_open(u64 addr, const std::string& name);
+    void debug_target(std::string* program, std::string* args, std::string* cwd) const;
     void debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 byte);
     void debug_memory_page(int by);
     void debug_memory_ask(i64 line, i32 byte);
@@ -2758,6 +2760,7 @@ private:
     void theme_write(bool dark, const std::string& name);
     // 0 information, 1 a warning, 2 an error; `detail` (a traceback) goes to :messages and the standard error, not the box.
     void notify(const std::string& text, int level = 0, const std::string& detail = {});
+    void notify_act(const std::string& text, int level, const std::string& action, std::function<void()> act);  // (a message with a button)
     void unnotify_starting(const std::string& start);  // (the messages on show that start so)
     void unnotify(const std::string& text);  // (a note of what was under way taken down once it is done)
     void keep_message(const std::string& text);

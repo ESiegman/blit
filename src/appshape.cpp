@@ -417,17 +417,35 @@ std::vector<u64> sticky_lines(const Doc& d, double scroll_y, int ch) {
     if (!d.folds.empty()) d.folds.sync(d.ed.buf, d.ed.revision());
     // Each row the outermost scope, inside the one pinned before it, that
     // the line under the rows so far is in.
+    u64 last_header = 0;  // (the last scope pinned's own header: a brace's line, where its signature is shown)
     while (rows.size() < kStickyMost) {
         const u64 line = d.folds.empty() ? top + rows.size() : d.folds.line_at(top + rows.size());
         const SyntaxFold* pick = nullptr;
         for (const SyntaxFold& f : folds) {
             if (f.header >= line) break;
-            if (f.last < line || (!rows.empty() && f.header <= rows.back()) || !context_line(d, f.header)) continue;
+            if (f.last < line || (!rows.empty() && f.header <= last_header) || !context_line(d, f.header)) continue;
             pick = &f;
             break;
         }
         if (!pick) break;
-        rows.push_back(pick->header);
+        // (A brace on a line of its own, Allman's: the line that says what
+        // it opens, the function's signature, in its place.)
+        u64 header = pick->header;
+        {
+            const u64 start = d.ed.buf.line_start(header);
+            std::string t = d.ed.buf.text(start, std::min<u64>(d.ed.line_end(header) - start, 64));
+            std::erase_if(t, [](char c) { return c == ' ' || c == '\t' || c == '\r'; });
+            if (t == "{" || t == "begin") {
+                u64 up = header;
+                while (up > 0 && (rows.empty() || up - 1 > last_header)) {
+                    --up;
+                    if (d.ed.line_end(up) > d.ed.buf.line_start(up)) break;
+                }
+                if (up < header && (rows.empty() || up > last_header) && d.ed.line_end(up) > d.ed.buf.line_start(up)) header = up;
+            }
+        }
+        rows.push_back(header);
+        last_header = pick->header;
     }
     return rows;
 }
@@ -477,6 +495,7 @@ void App::sticky_layout(FrameDesc& fd, const TextView& v) {
         g.notes = {};
         g.inserts = {};
         g.pict_rows = nullptr;
+        g.first_col = 0;  // (from the line's start, whatever the view is scrolled to sideways)
         g.has_sel = false;
         g.edits = nullptr;
         fill_grid(p.doc->ed.buf, *font_, g, s.cells.data() + static_cast<size_t>(r) * s.cols + s.gutter);

@@ -166,6 +166,10 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     // (A terminal's tab, a profile's, a picture's, a PDF's and waves' have no
     // lines and columns of their own, and nothing for Vim's modes to do.)
     const bool text = !d.term && !d.prof && !d.trace && !d.image && !d.pdf && !d.table && !d.wave;
+    // (A view blit made, read only: the debug console, the memory, a dashboard,
+    // a listing in its cache: no indentation or line ends of a file's.)
+    static const std::string cache = cache_dir();
+    const bool generated = (d.read_only && (ed.path.empty() || ed.path.starts_with(cache))) || debug_console_doc(d);
     const bool start = start_shown();  // the start screen, or its New project tab: the project folder and the settings file
     const bool modal = cfg_.modal && text && !start;
     const bool round = l.pill > 0;
@@ -467,8 +471,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 u.right.push_back({py, py_missing ? ink::kWarning : ink::kMuted, kPython, 2, 3});  // (a click: another chosen)
             if (text) u.right.push_back({at_text(), ink::kMuted, kGoLine, 2, 5});
             const u32 step = text ? indent_step() : 0;
-            if (text) u.right.push_back({d.indent_tabs ? std::string("Tabs") : "Spaces: " + count_text(step), ink::kMuted, kIndent, 2, 2});
-            if (text) u.right.push_back({ed.crlf() ? "CRLF" : "LF", ink::kMuted, kLineEnds, 2, 2});
+            if (text && !generated) u.right.push_back({d.indent_tabs ? std::string("Tabs") : "Spaces: " + count_text(step), ink::kMuted, kIndent, 2, 2});
+            if (text && !generated) u.right.push_back({ed.crlf() ? "CRLF" : "LF", ink::kMuted, kLineEnds, 2, 2});
             if (u.lang_doc != d.id || u.lang_path != ed.path || u.lang_chosen != d.lang) {
                 u.lang_doc = d.id;
                 u.lang_path = ed.path;
