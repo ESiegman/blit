@@ -494,15 +494,17 @@ def test_code_actions(t):
     setup(t)
     t.check("Option+Enter lists the actions here, a fix first", got(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;finddump"), "pick [] 4 : >Replace WARN with NOTE Make it capitals Add a comment above Not now (it never is)")
     t.check("a fix makes its edit", got(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;key:Return;lsptext"), "int shared = 1; // ERROR / call(1,   2, 3);    / NOTE shared   / ")
-    on_name = "key:Down;key:Down;key:End;key:Left;key:Left;key:Left;key:Left"
-    t.check("on a name, without a problem: what can be done to it", got(t, on_name + ";key:alt+Return;lspwait;finddump"), "pick [] 3 : >Make it capitals Add a comment above Not now (it never is)")
-    t.check("one the server fills in when chosen", got(t, on_name + ";key:alt+Return;lspwait;key:Return;lspwait;lsptext"), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN SHARED   / ")
+    on_name = "diagwait;key:Down;key:Down;key:End;key:Left;key:Left;key:Left;key:Left"
+    # (On a name, not on its line's problem: the problem's fix as well, as
+    # its "(fix available)" says, then what can be done to the name.)
+    t.check("on a name, beside its line's problem: its fix, then what can be done to the name", got(t, on_name + ";key:alt+Return;lspwait;finddump"), "pick [] 4 : >Replace WARN with NOTE Make it capitals Add a comment above Not now (it never is)")
+    t.check("one the server fills in when chosen", got(t, on_name + ";key:alt+Return;lspwait;key:Down;key:Return;lspwait;lsptext"), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN SHARED   / ")
     g, said = run(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;key:Down;key:Down;key:Return;lspwait;lsptext")
     t.check("a command, whose edit the server asks for", g + " / " + said, "int shared = 1; // ERROR / call(1,   2, 3);    / // fake / WARN shared   /  / blit: Add a comment above")
     g, said = run(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;key:Down;key:Down;key:Down;key:Return;lspwait;lsptext")
     t.check("one that cannot be used says why", g + " / " + said, "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   /  / blit: Not now: it never is")
     t.check("typed in while a slow server finds them: none can be used, and each says why", got(t, "diagwait;key:Down;key:Down;key:alt+Return;key:End;text:z;lspwait;finddump", init="late"), "pick [] 4 : >Replace WARN with NOTE (the text changed meanwhile) Make it capitals (the text changed meanwhile) Add a comment above (the text changed meanwhile) Not now (it never is)")
-    g, said = run(t, on_name + ";key:alt+Return;lspwait;key:Return;key:Home;text:z;lspwait;lsptext", init="late")
+    g, said = run(t, on_name + ";key:alt+Return;lspwait;key:Down;key:Return;key:Home;text:z;lspwait;lsptext", init="late")
     t.check("or while one is filled in: it is not made", g + " / " + said, "int shared = 1; // ERROR / call(1,   2, 3);    / zWARN shared   /  / blit: Make it capitals: the text changed meanwhile")
 
 

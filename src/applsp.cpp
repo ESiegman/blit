@@ -1758,9 +1758,25 @@ void App::lsp_actions() {
         vim_attach();
         if (!vim_selection(&lo, &hi)) lo = hi = ed.cursor();
     }
+    // (The cursor on a line whose problem has a fix ("fix available"), but
+    // not on the problem's own place (clang puts a missing ';' in the next
+    // line's number): that problem given with the question, so its fixes
+    // are offered with what can be done where the cursor is.)
+    u64 also_lo = ~0ull, also_hi = 0;
+    if (lo == hi && lsp_.front() == pane_->doc->id) {
+        const Buffer& b = ed.buf;
+        const u64 line = b.line_of(lo), l0 = b.line_start(line), l1 = b.line_start(line + 1);
+        const Diagnostic* on = nullptr;
+        bool touched = false;
+        for (const Diagnostic& x : lsp_.diagnostics()) {
+            if (x.start <= lo && std::max(x.end, x.start + 1) >= lo) touched = true;
+            else if (x.fixes && !on && x.start >= l0 && x.start < l1) on = &x;
+        }
+        if (!touched && on) also_lo = on->start, also_hi = std::max(on->end, on->start);
+    }
     a.actions_pending = true;
     a.actions_doc = pane_->doc->id;
-    lsp_.code_actions(lo, hi);
+    lsp_.code_actions(lo, hi, also_lo, also_hi);
 }
 
 // The mark in the gutter beside a line with a problem the server can fix:

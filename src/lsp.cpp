@@ -3784,7 +3784,7 @@ void Lsp::format(u64 lo, u64 hi, bool whole, u64 key) {
     format_failed_ = false;
 }
 
-void Lsp::code_actions(u64 lo, u64 hi) {
+void Lsp::code_actions(u64 lo, u64 hi, u64 also_lo, u64 also_hi) {
     if (!can_act()) return;
     Document* d = front_;
     cancel(d->server, &actions_id_);
@@ -3805,7 +3805,10 @@ void Lsp::code_actions(u64 lo, u64 hi) {
         m += R"(},"context":{"diagnostics":[)";
         bool first = true;
         for (const Diagnostic& x : d->diags) {
-            if (x.raw.empty() || x.from != on->server->id || x.start > hi || std::max(x.end, x.start + 1) < lo) continue;
+            if (x.raw.empty() || x.from != on->server->id) continue;
+            // (Those at the range, and those at also_lo..also_hi: the line's
+            // problem with a fix, where the cursor is beside it.)
+            if ((x.start > hi || std::max(x.end, x.start + 1) < lo) && (x.start > also_hi || std::max(x.end, x.start + 1) < also_lo)) continue;
             if (!first) m += ',';
             first = false;
             m += x.raw;
