@@ -476,6 +476,8 @@ struct App::ScriptUi {
     };
     std::vector<Toast> toasts;
     std::vector<std::string> messages;
+    std::vector<int> message_levels;  // (each one's: kInfo, kWarn, kError)
+    std::vector<i64> message_times;   // (when it was said: milliseconds since 1970)
     struct Mark {
         u32 ns = 0;
         u64 line = 0;

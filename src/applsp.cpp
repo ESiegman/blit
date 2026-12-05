@@ -377,7 +377,7 @@ struct App::Assist {
     // Implementations, type definitions or declarations asked for; the other
     // half of a header and source pair; the outline; the project's symbols
     // shown as they come.
-    bool places_pending = false, switch_pending = false, outline_pending = false, symbols_live = false;
+    bool places_pending = false, switch_pending = false, outline_pending = false, outline_dock = false, symbols_live = false;
     std::vector<LspSymbol> symbol_rows;
     std::vector<LspSymbol> outline_rows;  // (the outline on show: the server's, or the tree's)
     std::vector<HierRow> hier_rows;  // a hierarchy on show (hier_show)
@@ -770,6 +770,10 @@ void App::sync_lsp() {
             if (r.tag == a.lens_tag) a.lens_counts[r.offset] = r.count;
         a.lens_key[0] = ~0ull;  // (drawn again)
         dirty_ = true;
+    }
+    if ((news & Lsp::kOutline) && a.outline_dock) {  // (the docked Outline's: appright.cpp)
+        a.outline_dock = false;
+        right_outline_take(lsp_.outline_list(), true);
     }
     if ((news & Lsp::kOutline) && a.outline_pending) {
         a.outline_pending = false;
@@ -1332,6 +1336,7 @@ void App::lsp_switch_header() {
 }
 
 void App::outline_show(std::vector<LspSymbol> symbols, u64 pick) {
+    if (outline_dock_ask_) return right_outline_take(std::move(symbols), false);  // (asked for the docked Outline)
     Assist& a = *assist_;
     a.outline_rows = std::move(symbols);
     const std::vector<LspSymbol>& all = a.outline_rows;
@@ -1379,6 +1384,11 @@ void App::outline_show(std::vector<LspSymbol> symbols, u64 pick) {
                               });
         }
     }
+}
+
+void App::lsp_outline_dock() {
+    assist_->outline_dock = true;
+    lsp_.outline();
 }
 
 void App::lsp_outline() {

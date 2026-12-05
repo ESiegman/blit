@@ -262,6 +262,28 @@ void App::history_try(int i) {
     dirty_ = true;
 }
 
+// From the docked History (appright.cpp): a version's diff in the tab beside
+// the file, or the version put back.
+void App::history_compare(u64 doc, const std::vector<HistoryEntry>& entries, int i) {
+    if (i < 0 || static_cast<size_t>(i) >= entries.size()) return;
+    if (!history_view_ || history_view_->source != doc) {
+        history_view_ = std::make_shared<HistoryView>();
+        history_view_->source = doc;
+    }
+    history_view_->entries = entries;
+    history_try(i);
+}
+
+void App::history_restore(u64 doc, const std::vector<HistoryEntry>& entries, int i) {
+    if (i < 0 || static_cast<size_t>(i) >= entries.size()) return;
+    if (!history_view_ || history_view_->source != doc) {
+        history_view_ = std::make_shared<HistoryView>();
+        history_view_->source = doc;
+    }
+    history_view_->entries = entries;
+    history_put_back(i);
+}
+
 // The tab of diffs goes, and the file is in front again.
 void App::history_close_tab() {
     if (!history_view_) return;

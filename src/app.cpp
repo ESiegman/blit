@@ -1724,6 +1724,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     vim_layout(w, h, fd);
     panel_layout(w, std::max(1, h - status_px()), fd);  // (above the status bar)
     lab_inspector_layout(w, h, fd);  // the Inspector, docked left of the right strip
+    right_layout(w, h, fd);          // or the Outline, History or Messages there (appright.cpp)
     status_layout(w, h, fd);
     studio_layout(w, h, fd);  // the toolbar, the strips, the tool windows' headers
     lsp_layout(w, h, fd);
@@ -2436,6 +2437,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     script_drop_text_ = false;
     term_drop_text_ = false;  // (only the text a key itself brings is dropped)
     if (leader_key(k)) return;  // the leader's menu is open (appleader.cpp)
+    if (right_key(k)) return;   // the Outline, History or Messages has the keyboard (appright.cpp)
     if (studio_key(k)) return;  // the run chooser is open (appstudio.cpp)
     if (start_key(k)) return;  // the start screen is showing (appstart.cpp)
     const bool boxed = find_open_ || panel_has_keyboard();  // the finder box or the side panel has the keyboard: a tab in front does not
@@ -2713,6 +2715,7 @@ void App::edit_key(const SDL_KeyboardEvent& k, i64 page) {
 void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (find_open_ && find_wheel(w)) return;   // the box that finds things is open: its list turns
     if (panel_wheel(w)) return;  // the mouse is over the side panel
+    if (right_wheel(w)) return;  // or the right strip's tool window
     if (prof_wheel(w)) return;   // or over a profile's tab
     if (trace_wheel(w)) return;  // or a trace's
     if (md_wheel(w)) return;     // or a Markdown preview
@@ -2844,7 +2847,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), snap_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), snap_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -2863,6 +2866,7 @@ bool App::loop_once(int block_ms) {
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
         ila_tick();    // (the wait for an ILA's trigger: its next second on show)
         lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)
+        right_tick();  // (the docked Outline asked again after an edit; History read again)
         if (leader_wait_ms() == 0) dirty_ = true;  // (a prefix of Vim's has waited: what can follow it shown)
     }
     use_note();      // (a file come to the front since: counted for Go to file's ranking)

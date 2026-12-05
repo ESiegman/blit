@@ -48,6 +48,7 @@ std::string docs_markdown(std::string_view md);  // Markdown made easy to read a
 std::string docs_man_text(std::string_view text);  // a man page's (or pydoc's) plain text as Markdown (appdocs.cpp)
 
 struct ComputeModel;
+struct HistoryEntry;  // history.hpp
 struct FileList;
 struct HdlIndex;
 struct SchView;
@@ -2792,6 +2793,33 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     void lab_tick();
     bool lab_watch_usb() const;
     bool lab_has(int kind) const;
+    // The right strip's tool windows other than the Inspector (appright.cpp).
+    enum : int { kRightOutline = 1, kRightHistory = 2, kRightMessages = 3 };
+    struct RightUi;
+    std::shared_ptr<RightUi> right_;
+    bool outline_dock_ask_ = false;  // (outline_show's symbols are the docked Outline's)
+    int right_tool() const;
+    void right_toggle(int tool);
+    void right_close();
+    void right_outline_ask();
+    void right_outline_take(std::vector<LspSymbol> symbols, bool server);
+    void right_tick();
+    int right_wait_ms() const;
+    void right_layout(int w, int h, FrameDesc& fd);
+    bool right_in(int px, int py) const;
+    bool right_hover(int px, int py);
+    void right_go(int i);
+    void right_act(int kind, int arg, int clicks);
+    bool right_mouse_down(int px, int py, int clicks);
+    bool right_wheel(const SDL_MouseWheelEvent& w);
+    bool right_key(const SDL_KeyboardEvent& k);
+    bool right_text(std::string_view t);
+    std::string right_dump();
+    void lsp_outline_dock();  // (applsp.cpp) the server asked for the Outline's symbols
+    void dock_terminal();
+    int dock_tool();
+    void history_compare(u64 doc, const std::vector<HistoryEntry>& entries, int i);  // (apphistory.cpp)
+    void history_restore(u64 doc, const std::vector<HistoryEntry>& entries, int i);
     bool lab_ready(int kind) const;
     bool lab_built_ok() const;  // the last build went (and none runs)  // a target of that kind can be used here (its tools, or its board plugged in)
     bool lab_run(const std::string& command);  // a card's action ("\x04" + a program: offered to install)
@@ -2872,7 +2900,7 @@ private:
     void notify(const std::string& text, int level = 0, const std::string& detail = {});
     void unnotify_starting(const std::string& start);  // (the messages on show that start so)
     void unnotify(const std::string& text);  // (a note of what was under way taken down once it is done)
-    void keep_message(const std::string& text);
+    void keep_message(const std::string& text, int level = 0);
     bool message_said(const std::string& text) const;  // (the tests: a line :messages lists has text in it)
     char script_mode_char() const;
     bool script_key(const SDL_KeyboardEvent& k);

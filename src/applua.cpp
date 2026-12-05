@@ -20,6 +20,7 @@
 //
 // The functions scripts call are in src/luaapi.cpp.
 #include "applua.hpp"
+#include <ctime>
 
 #include <algorithm>
 #include <cmath>
@@ -685,7 +686,7 @@ std::string App::script_set(const std::string& key, const std::string& value, co
 void App::notify(const std::string& text, int level, const std::string& detail) {
     const std::string& full = detail.empty() ? text : detail;
     std::fprintf(stderr, "blit: %s\n", full.c_str());
-    keep_message(full);
+    keep_message(full, level);
     ScriptUi& s = *script_;
     if (level == kError) ++s.errors;
     if (level == kInfo && cfg_.modal && text.find('\n') == std::string::npos && width_of(text) < 120 && win_) {
@@ -740,11 +741,18 @@ void App::unnotify(const std::string& text) {
 
 // A line for the list :messages shows (and nowhere else: Vim's errors,
 // which the bottom line has said).
-void App::keep_message(const std::string& text) {
+void App::keep_message(const std::string& text, int level) {
     if (!script_) script_ = std::make_shared<ScriptUi>();
     ScriptUi& s = *script_;
     s.messages.push_back(text);
-    if (s.messages.size() > 200) s.messages.erase(s.messages.begin());
+    s.message_levels.resize(s.messages.size() - 1, kInfo), s.message_levels.push_back(level);
+    s.message_times.resize(s.messages.size() - 1, 0), s.message_times.push_back(static_cast<i64>(std::time(nullptr)) * 1000);
+    dirty_ = true;
+    if (s.messages.size() > 200) {
+        s.messages.erase(s.messages.begin());
+        s.message_levels.erase(s.message_levels.begin());
+        s.message_times.erase(s.message_times.begin());
+    }
 }
 
 // The messages kept (the last 40, each whole), in a box of their own
@@ -1061,6 +1069,7 @@ void App::typed_text(const char* text) {
         return script_dropped(text);
     }
     if (find_open_ && find_typed(text)) return;
+    if (right_text(text)) return;  // the Outline, History or Messages has the keyboard (appright.cpp)
     if (leader_text(text)) return;  // the leader's menu, or its key opening it (appleader.cpp)
     if (panel_text(text)) return;
     if (start_text(text)) return;  // the start screen's keys (appstart.cpp)

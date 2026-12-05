@@ -104,14 +104,14 @@ def test_choosing_a_theme(t):
     t.check(
         "the list, the one in use chosen; each put on as it is come to, Esc puts it back",
         run(t, "command:Choose a theme;finddump;key:Down;key:Down;lua:print(blit.opt.theme.dark);key:Escape;lua:print(blit.opt.theme.dark)"),
-        "pick [] 5 : >blit-dark blit-light rose-pine rose-pine-dawn rose-pine-moon ; rose-pine ; blit-dark",
+        "pick [] 7 : >blit-dark blit-light graphite paper rose-pine rose-pine-dawn ; graphite ; blit-dark",
     )
     fresh(t)
     init(t, '\n  blit.opt.theme.dark = "blit-light" -- for now\n')
     t.check(
         "Enter: put on, and the line that sets it changed, in init.lua's tab, unsaved",
         run(t, "command:Choose a theme;key:Down;key:Return;frame;dump;vimdump;lua:print(blit.opt.theme.dark, blit.info(0).modified)"),
-        '>[a.txt init.lua*] ; NORMAL |  | 2:3 |   blit.opt.theme.dark = "rose-pine" -- for now ; rose-pine\ttrue',
+        '>[a.txt init.lua*] ; NORMAL |  | 2:3 |   blit.opt.theme.dark = "graphite" -- for now ; graphite\ttrue',
     )
     fresh(t)
     got = run(t, "command:Choose a theme;text:moon;key:Return;vimdump")
@@ -382,7 +382,7 @@ blit.notify("an error", "error")
     t.check("marks, the bottom line, messages", run(t, "luadump"), "a warning ; an error ; lua | maps 0 | commands 4 | handlers 1 | timers 0 | floats 0 | toasts 2")
     fresh(t)
     init(t, 'blit.ui.status("on the right")\n')
-    t.check("blit.ui.status: in the status bar (kept over the indentation, where there is not room for all)", run(t, "workdir:%s;frame;statusdump" % t.W), "NORMAL a.txt | on the right Ln 1, Col 1 LF Plain text")
+    t.check("blit.ui.status: in the status bar (kept over the indentation, where there is not room for all)", run(t, "workdir:%s;frame;statusdump" % t.W), "NORMAL a.txt | on the right Ln 1, Col 1 Tabs LF Plain text")
     # Marks put in out of order are drawn as the same marks put in in order.
     fresh(t)
     in_order, shot = t.path("in_order.bmp"), t.path("shot.bmp")

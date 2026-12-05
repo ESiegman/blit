@@ -1332,11 +1332,12 @@ void App::lab_toggle_inspector() {
     lab_ensure();
     lab_->inspector = !lab_->inspector;
     lab_->insp_key = 0;
+    if (lab_->inspector) right_close();  // (one tool window there at a time)
     dirty_ = true;
 }
 
 int App::inspector_px() {
-    if (!lab_ || !lab_->inspector || !studio_on() || start_shown()) return 0;
+    if (!((lab_ && lab_->inspector) || right_tool()) || !studio_on() || start_shown()) return 0;
     const int want = pt(300);
     // (A narrow window keeps its room for the text.)
     return px_w_ - chrome_left() - rstrip_px() - want < 50 * font_->cell_w() ? 0 : want;
@@ -1345,6 +1346,7 @@ int App::inspector_px() {
 int App::right_px() { return rstrip_px() + inspector_px(); }
 
 void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
+    if (!lab_ || !lab_->inspector) return;  // (another of the right strip's: appright.cpp)
     const int width = inspector_px();
     if (!width || !ui_ || !ui_->ok() || fd.popup_count + 1 >= std::size(fd.popups)) return;
     LabUi& u = *lab_;
@@ -1677,7 +1679,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
 
 // A click on the Inspector: its hide button; the rest of it is its own.
 bool App::lab_mouse_down(int px, int py) {
-    if (!lab_) return false;
+    if (!lab_ || !lab_->inspector) return false;
     LabUi& u = *lab_;
     const int iw = inspector_px();
     if (!iw) return false;

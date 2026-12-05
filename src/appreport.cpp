@@ -84,7 +84,7 @@ void App::report_tables() {
 bool App::report_outline() {
     const Report* r = report_here();
     if (!r) return false;
-    if (r->sections.empty()) return notify("No sections in this report"), true;
+    if (r->sections.empty()) return (outline_dock_ask_ ? outline_show({}, ~0ull) : notify("No sections in this report")), true;
     std::vector<LspSymbol> list;
     for (const ReportSection& s : r->sections) {
         LspSymbol y;

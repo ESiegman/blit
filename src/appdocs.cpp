@@ -957,7 +957,7 @@ bool App::markdown_outline() {
         y.offset = s + n + 1;
         list.push_back(std::move(y));
     }
-    if (list.empty()) return notify("No headings here"), true;
+    if (list.empty()) return (outline_dock_ask_ ? outline_show({}, ~0ull) : notify("No headings here")), true;
     outline_show(std::move(list), ~0ull);
     return true;
 }

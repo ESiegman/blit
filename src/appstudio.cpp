@@ -137,6 +137,9 @@ struct App::Studio {
 
 namespace {
 
+// What the bottom panel shows for a strip's button (App::dock_tool()).
+int dock_code(Tool t) { return t == kTTerminal ? 1 : t == kTSerial ? 2 : t == kTConsole ? 3 : -1; }
+
 // A kind of target's colour: one of the theme's hues each.
 template <class C>
 const float* target_ink(const C& c, Target t) {
@@ -495,8 +498,11 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             const ToolDef& d = kToolDefs[t];
             bool lit = false;
             if (d.panel_tab >= 0) lit = panel_px() > 0 && static_cast<int>(panel_tab()) == d.panel_tab;
-            else if (t == kTTerminal) lit = dock_pane() != nullptr;
+            else if (t == kTTerminal || t == kTSerial || t == kTConsole) lit = dock_tool() == dock_code(t);
             else if (t == kTInspector) lit = lab_inspector_on();
+            else if (t == kTOutline) lit = right_tool() == kRightOutline;
+            else if (t == kTHistory) lit = right_tool() == kRightHistory;
+            else if (t == kTMessages) lit = right_tool() == kRightMessages;
             const int bx = x0 + (width - bw) / 2;
             // The tool on show: a rule in the accent along the strip's outer
             // edge and the accent faint behind it, its icon in the accent.
@@ -798,6 +804,7 @@ bool App::studio_mouse_motion(const SDL_MouseMotionEvent& m) {
     Studio& s = *studio_;
     const int px = static_cast<int>(m.x * density_), py = static_cast<int>(m.y * density_);
     lab_hover(px, py);  // (a Targets card's button, the Inspector's)
+    right_hover(px, py);  // (the Outline's, History's, Messages')
     Hit hit = kHNone;
     int arg = -1;
     for (auto it = s.spots.rbegin(); it != s.spots.rend(); ++it)  // (the last laid out is on top)
@@ -821,6 +828,7 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
     Studio& s = *studio_;
     const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_);
     if (!s.menu && b.button == SDL_BUTTON_LEFT && lab_mouse_down(px, py)) return true;  // the Inspector (apptargets.cpp)
+    if (!s.menu && b.button == SDL_BUTTON_LEFT && right_mouse_down(px, py, b.clicks)) return true;  // the Outline, History, Messages (appright.cpp)
     const Studio::Spot* at = nullptr;
     for (auto it = s.spots.rbegin(); it != s.spots.rend(); ++it)
         if (px >= it->x0 && px < it->x1 && py >= it->y0 && py < it->y1) {
@@ -872,18 +880,20 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
             if (d.panel_tab >= 0) {
                 if (panel_px() > 0 && static_cast<int>(panel_tab()) == d.panel_tab) panel_toggle();  // (its button again: the panel hides)
                 else panel_show_tab(static_cast<u32>(d.panel_tab));
+            } else if ((t == kTTerminal || t == kTSerial || t == kTConsole) && dock_tool() == dock_code(t)) {
+                dock_hide();  // (its button again: the bottom panel goes)
             } else if (t == kTTerminal) {
-                command_by_title("Show or hide the terminal");
+                dock_terminal();
             } else if (t == kTSerial) {
                 command_by_title("Open the board's serial monitor");
             } else if (t == kTConsole) {
-                command_by_title("Show the debug console");
+                debug_console(false);
             } else if (t == kTOutline) {
-                command_by_title("Show the file's outline");
+                right_toggle(kRightOutline);
             } else if (t == kTHistory) {
-                command_by_title("Show the file's local history");
+                right_toggle(kRightHistory);
             } else if (t == kTMessages) {
-                command_by_title("Show the messages");
+                right_toggle(kRightMessages);
             } else if (t == kTInspector) {
                 lab_toggle_inspector();
             }

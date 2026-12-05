@@ -590,7 +590,7 @@ void App::vim_after(u32 result) {
     pane_->cache_rev = ~0ull;  // (the selection may have changed with the cursor where it was)
     bool scrolled = false;
     auto keep_errors = [&] {  // (what Vim said was wrong, for :messages)
-        for (const std::string& e : vim_.take_errors()) keep_message(e);
+        for (const std::string& e : vim_.take_errors()) keep_message(e, kError);
     };
     keep_errors();
     for (const VimRequest& q : vim_.take()) {
