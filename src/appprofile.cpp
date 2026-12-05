@@ -998,7 +998,7 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
     field("Working directory", u.cwd, "The program's folder", ProfUi::kCwd);
     if (r < rows) {  // what is recorded: chosen in turn
         u.rows[r] = {ProfUi::kKind, 0};
-        const u32 c = put(box, font, r, 0, "Record", ink::kText);
+        const u32 c = put(box, font, r, 0, "Measure", ink::kText);  // (not "Record": the button under it is)
         put(box, font, r++, c + 2,
             fit_text(kind_name(u.kind), cols > c + 2 ? cols - c - 2 : 1), ink::kMuted);
     }
@@ -1016,7 +1016,8 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
         } else if (u.program.empty()) {
             after = "choose a program first";
         }
-        if (!after.empty() && c + 4 < room) put(box, font, r, c + 2, fit_text(after, room - c - 2), ink::kMuted);
+        if (!running && !after.empty() && c + 2 + width_of(after) > room) after = "no program";  // (whole, or shorter: never cut)
+        if (!after.empty() && c + 2 + width_of(after) <= room) put(box, font, r, c + 2, after, ink::kMuted);
         if (cols > 3) put(box, font, r, cols - 1, "r", ink::kMuted);
         ++r;
     }
@@ -1104,8 +1105,9 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
     }
     if (u.sel < rows && u.rows[u.sel].act != ProfUi::kNone) {
         const ProfUi::Act a = u.rows[u.sel].act;
-        for (u32 k = 0; k < rows; ++k)  // (both rows of a field)
-            if (u.rows[k].act == a && u.rows[k].index == u.rows[u.sel].index && (k == u.sel || (a == ProfUi::kProgram || a == ProfUi::kArgs || a == ProfUi::kCwd))) light_row(box, k, focused);
+        const bool field = a == ProfUi::kProgram || a == ProfUi::kArgs || a == ProfUi::kCwd;
+        for (u32 k = 0; k < rows; ++k)  // (a field's value, not its heading: one row lit)
+            if (field ? k > 0 && u.rows[k].act == a && u.rows[k - 1].act == a : k == u.sel) light_row(box, k, focused);
     }
 }
 

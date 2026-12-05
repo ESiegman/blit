@@ -5144,7 +5144,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     if (u.sel < u.top) u.top = u.sel;
     if (body && u.sel >= u.top + body) u.top = u.sel - body + 1;
     if (out.size() <= body) u.top = 0;
-    // (A field's heading and value are lit together.)
+    // (A field's value is lit, not its heading: one row lit.)
     const State::Act chosen = u.sel < out.size() ? out[u.sel].act : State::kNone;
     const bool field = chosen == State::kProgram || chosen == State::kArgs || chosen == State::kCwd || chosen == State::kBoard;
     for (u32 r = 0; r < body && u.top + r < out.size(); ++r) {
@@ -5157,7 +5157,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         c = put(box, font, 2 + r, c, fit_text(text, room), row.ink);
         if (!row.after.empty() && c + 3 < cols - key_w) put(box, font, 2 + r, c + 1, fit_text(row.after, cols - key_w - c - 1), ink::kMuted);
         if (key_w && key_w < cols) put(box, font, 2 + r, cols - key_w + 2, row.key, ink::kMuted);
-        if (u.top + r == u.sel || (field && row.act == chosen)) light_row(box, 2 + r, focused);
+        if (field ? row.act == chosen && row.indent > 0 : u.top + r == u.sel) light_row(box, 2 + r, focused);
     }
 }
 

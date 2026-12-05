@@ -3179,7 +3179,7 @@ where its threads waited:
   what records; `BLIT_PY_PROFILER=py-spy`, `tachyon` or `cprofile` in
   blit's environment chooses one. The Profile tab says which will record
   (and has no Call stack row: the stacks are Python's). Where memray is
-  not installed, Record says what to install. **Record** offers only
+  not installed, Record says what to install. **Measure** offers only
   the program's time and its memory.
 - **Program**: chosen in the box that opens files. An `ssh://host/path`
   program is recorded on that machine, with that machine's profiler (see
@@ -3192,7 +3192,7 @@ where its threads waited:
 - **Call stack**: frame pointers (the default) or DWARF, for perf and
   programs built without frame pointers.
 - **Inline performance labels**: on or off.
-- **Record**: what the next recording is of, chosen in turn:
+- **Measure**: what the next recording is of, chosen in turn:
   - **Time on the CPU**: samples of what runs (the Time Profiler; perf).
   - **Memory first touched**: every page the program writes for the
     first time, by where it was written, in bytes: its new memory, as the
