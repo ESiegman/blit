@@ -732,10 +732,11 @@ def test_test_frameworks_sizes_and_timing(t):
     mk = "".join('%s:\n\t@cat "%s/%s.txt"; exit 1\n' % (k, o, k) for k in ("gtest", "catch2", "doctest", "unity", "ctest", "size-arm", "nextpnr-pass"))
     mk += 'fw:\n\t@if [ -e .built ]; then cat "%s/ld-memory-bigger.txt"; else cat "%s/ld-memory.txt"; touch .built; fi\n' % (o, o)
     mk += 'once:\n\t@if [ -e .ran ]; then echo nothing to say; else cat "%s/unity.txt"; touch .ran; fi\n' % o
-    mk += "pnr:\n\t./nextpnr-ice40 --hx1k --package tq144 --json blink.json --pcf blink.pcf --freq 400 --asc blink.asc\nnopcf:\n\t@./nextpnr-ice40\nvivado:\n\t@cat vivado.txt\n"
+    mk += "pnr:\n\t./nextpnr-ice40 --hx1k --package tq144 --json blink.json --pcf blink.pcf --freq 400 --asc blink.asc\nnopcf:\n\t@./nextpnr-ice40\nvivado:\n\t@cat vivado.txt\nbatch:\n\t@cat batch.txt\n"
     t.write("tf/Makefile", mk)
     t.write("tf/nextpnr-ice40", '#!/bin/sh\ncat "%s/nextpnr-fail.txt"\nexit 1\n' % o, 0o755)
     t.write("tf/vivado.txt", VIVADO.replace("TF/", tf + "/"))
+    t.write("tf/batch.txt", VIVADO.replace("TF/", tf + "/").replace("Timing constraints are not met.\n", ""))
     t.check('GoogleTest: each failure at its place, the test and its expectation', run(t, tf, "buildrun:make gtest;buildwait;problemsdump"), 'button: ▶ make gtest · 2 errors | make gtest 2 · failed (exit 2) | file tests/gtest_math.cpp | >E 9 Math.Breaks: Expected equality of these values: add(1, 2); Which is: 3; 4 | E 10 Math.Breaks: Value of: add(2, 2) == 5; Actual: false; Expected: true; two and two')
     t.check("and its count on the task's row", last(run(t, tf, "buildrun:make gtest;buildwait;builddump")), '(last: 2) (1 passed, 1 failed, 1 skipped)')
     t.check('Catch2: the expression and its expansion', run(t, tf, "buildrun:make catch2;buildwait;problemsdump"), 'button: ▶ make catch2 · 2 errors | make catch2 2 · failed (exit 2) | file tests/catch_math.cpp | >E 10 breaks on purpose: CHECK( x == 4 ); with expansion: 3 == 4 | E 11 breaks on purpose: REQUIRE( add(2, 2) == 5 ); with expansion: 4 == 5')
@@ -756,7 +757,8 @@ def test_test_frameworks_sizes_and_timing(t):
     t.check('a clock that misses', last(run(t, tf, "buildrun:make pnr;buildwait;resultswait;builddump")), '(last: 2) (clk 122.7 MHz, slack -5.65 ns \u00b7 LUT 8.0%)')
     t.check("an error (nextpnr stopped for it) at the constraints file make echoed nextpnr's command with", run(t, tf, "buildrun:make pnr;buildwait;problemsdump"), "button: ▶ make pnr · 1 error | make pnr 1 · failed (exit 2) | file blink.pcf | >E 1 Timing not met: clock 'clk' at 122.73 MHz, 400.00 MHz asked for (slack -5.65 ns)")
     t.check("with none named: under the tool's name", run(t, tf, "buildrun:make nopcf;buildwait;problemsdump"), "button: ▶ make nopcf · 1 error | make nopcf 1 · failed (exit 2) | file nextpnr | >E 1 Timing not met: clock 'clk' at 122.73 MHz, 400.00 MHz asked for (slack -5.65 ns)")
-    t.check("Vivado's: at the project's constraints file (not an IP's)", run(t, tf, "buildrun:make vivado;buildwait;problemsdump"), 'button: ▶ make vivado · 1 warning | make vivado 1 · done | file constrs/top.xdc | >W 1 Timing constraints are not met: WNS -0.842 ns, TNS -12.375 ns (31 failing endpoints)')
+    t.check("Vivado's: at the project's constraints file (not an IP's), an error", run(t, tf, "buildrun:make vivado;buildwait;problemsdump"), 'button: ▶ make vivado · 1 error | make vivado 1 · done | file constrs/top.xdc | >E 1 Timing constraints are not met: WNS -0.842 ns, TNS -12.375 ns (31 failing endpoints)')
+    t.check("Vivado's batch flow, which does not say so: read from its summary", run(t, tf, "buildrun:make batch;buildwait;problemsdump"), 'button: ▶ make batch · 1 error | make batch 1 · done | file constrs/top.xdc | >E 1 Timing constraints are not met: WNS -0.842 ns, TNS -12.375 ns (31 failing endpoints)')
     t.check('and its summary', last(run(t, tf, "buildrun:make vivado;buildwait;builddump")), '(last: 0) (WNS -0.842 ns, TNS -12.375 ns, WHS +0.124 ns)')
 
 

@@ -195,6 +195,7 @@ struct Config {
     float lsp_max_mb = 8;            // files larger than this get none
     bool lsp_completion = true;      // offer completions while typing (Ctrl+Space always does)
     bool word_completion = true;     // where no server completes a file: its words and one's own snippets
+    bool final_newline = true;       // a newline put at a file's end as it is saved, where it has none (Vim's fixendofline)
     bool lsp_inline = true;          // show the message of a problem at the end of the cursor's line
     float lsp_hover_ms = 350;        // how long the mouse rests before a hover popup
     bool lsp_format_on_save = false; // the server formats a file before it is written

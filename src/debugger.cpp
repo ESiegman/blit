@@ -123,6 +123,18 @@ std::string native(std::string_view want) {
         // kernels are placed before they run; the debug agent's support on. A
         // run configuration's env, exported before, wins.)
         ": \"${HIP_ENABLE_DEFERRED_LOADING:=0}\" \"${HSA_ENABLE_DEBUG:=1}\"; export HIP_ENABLE_DEFERRED_LOADING HSA_ENABLE_DEBUG; "
+        // (Loaded at once, the runtime wants code for every GPU, and aborts in
+        // __hipRegisterFunction on one the program was not built for: a
+        // desktop's integrated GPU beside its card. So, where the run
+        // configuration chose no GPUs, only those the program's code is for are
+        // shown it: the fatbin's targets, "hipv4-amdgcn-amd-amdhsa--gfx1100",
+        // against rocm_agent_enumerator's GPUs, the CPU's gfx000 left out.)
+        "if [ -z \"${ROCR_VISIBLE_DEVICES+x}${HIP_VISIBLE_DEVICES+x}\" ]; then "
+        "e=$(command -v rocm_agent_enumerator || ls ${ROCM_PATH:+\"$ROCM_PATH/bin/rocm_agent_enumerator\"} /opt/rocm/bin/rocm_agent_enumerator 2>/dev/null | head -n 1); "
+        "if [ -n \"$e\" ]; then t=$(grep -a -o 'amdgcn-amd-amdhsa--gfx[0-9a-z]*' \"$BLIT_DEBUG_PROGRAM\" 2>/dev/null | sed 's/.*--//' | sort -u); "
+        "i=0; v=; all=1; for a in $(\"$e\" 2>/dev/null | grep -v '^gfx000$'); do "
+        "if printf '%s\\n' $t | grep -qx \"$a\"; then v=${v:+$v,}$i; else all=0; fi; i=$((i+1)); done; "
+        "if [ $all = 0 ] && [ -n \"$v\" ]; then ROCR_VISIBLE_DEVICES=$v; export ROCR_VISIBLE_DEVICES; fi; fi; fi; "
         "for d in rocgdb ${ROCM_PATH:+\"$ROCM_PATH/bin/rocgdb\"} /opt/rocm/bin/rocgdb $(ls -d /opt/rocm-*/bin/rocgdb 2>/dev/null | sort -t- -k2 -V | tail -n 1); do if command -v $d >/dev/null 2>&1; then echo 'blit-debugger: gdb (rocgdb)' >&2; command -v stdbuf >/dev/null 2>&1 && exec stdbuf -oL $d -q -i dap; exec $d -q -i dap; fi; done; fi; ";
     // (By its path: lldb-dap asks for itself to be run in a terminal, runInTerminal, by
     // the name it was started with, made a path from the folder it was started in.)

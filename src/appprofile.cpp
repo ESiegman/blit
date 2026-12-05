@@ -43,6 +43,7 @@ constexpr u32 kOwnTones = 4, kLibTones = 2, kFocusTone = 7;
 // parameters, no namespaces or classes in front.
 std::string_view short_name(std::string_view name) {
     if (name.find('/') != std::string_view::npos || name.find(": ") != std::string_view::npos) return name;  // (a path, a build's step: whole)
+    if (name.starts_with('[') && name.ends_with(']')) return name;  // (perf's name for where it is, "[libc.so.6]": whole, its dots not a scope's)
     int depth = 0;
     for (size_t i = 0; i < name.size(); ++i) {
         const char c = name[i];

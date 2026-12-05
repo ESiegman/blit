@@ -1594,6 +1594,14 @@ void App::scroll_to_cursor(bool jump) {
     } else if (y0 + ch + off > pane_->target_y + vh) {
         pane_->target_y = y0 + ch + off - vh;
     }
+    // (Not under the lines pinned over the view, sticky scroll's: the place
+    // where the debugger stopped, a jump's, kept below them with the margin.
+    // Their count depends on where the view is: a few turns to settle.)
+    for (int turn = 0; turn < 4 && pane_->target_y > 0; ++turn) {
+        const double pinned = static_cast<double>(sticky_rows(pane_->target_y)) * ch;
+        if (!pinned || y0 - off >= pane_->target_y + pinned) break;
+        pane_->target_y = std::max(0.0, y0 - off - pinned);
+    }
     const double x = pane_->cur_x * cw, margin = 4 * cw, view_w = pane_->x1 - pane_->text_x - pad_x_ - minimap_px(*pane_);  // (the minimap is over the text's right end)
     if (x - margin < pane_->target_x) {
         pane_->target_x = std::max(0.0, x - margin);

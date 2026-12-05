@@ -709,6 +709,7 @@ private:
     // Sticky scroll: the lines that open the scopes the top of the view is
     // in, pinned over it (and clicked, gone to).
     void sticky_layout(FrameDesc& fd, const TextView& v);
+    size_t sticky_rows(double y);
     bool sticky_mouse_down(const SDL_MouseButtonEvent& b);
     std::string sticky_dump();  // (the tests: which lines are pinned in the split in front)
     struct Grow {

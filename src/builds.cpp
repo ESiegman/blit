@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <csignal>
 #include <cmath>
 #include <cstring>
 #include <mutex>
@@ -77,6 +78,24 @@ std::vector<std::string> wrapped(std::string_view text, u32 cols) {
 }
 
 // A time as a clock says it: "0:07", "12:34", "1:02:03".
+// How a run that failed ended, for its heading: "exit 2"; a signal's
+// ending (a shell's 128 + its number, 139) named, "SIGSEGV".
+std::string ended_words(int status) {
+    static constexpr struct {
+        int sig;
+        const char* name;
+    } kSignals[] = {{SIGHUP, "SIGHUP"},   {SIGINT, "SIGINT"},   {SIGQUIT, "SIGQUIT"}, {SIGILL, "SIGILL"},   {SIGTRAP, "SIGTRAP"},
+                    {SIGABRT, "SIGABRT"}, {SIGBUS, "SIGBUS"},   {SIGFPE, "SIGFPE"},   {SIGKILL, "SIGKILL"}, {SIGSEGV, "SIGSEGV"},
+                    {SIGPIPE, "SIGPIPE"}, {SIGALRM, "SIGALRM"}, {SIGTERM, "SIGTERM"}, {SIGSYS, "SIGSYS"},   {SIGXCPU, "SIGXCPU"}};
+    if (status > 128 && status < 160)
+        for (const auto& s : kSignals)
+            if (s.sig == status - 128) {
+                const bool crash = s.sig == SIGSEGV || s.sig == SIGBUS || s.sig == SIGILL || s.sig == SIGFPE || s.sig == SIGABRT || s.sig == SIGTRAP || s.sig == SIGSYS;
+                return std::string(crash ? "crashed: " : "ended by ") + s.name;
+            }
+    return "exit " + std::to_string(status);
+}
+
 std::string clock_text(u64 ns) {
     const u64 s = ns / 1'000'000'000ull;
     char out[32];
@@ -946,7 +965,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
             std::snprintf(secs, sizeof secs, "%.1f s", took);
             std::string body = status == 0       ? std::string("Done in ") + secs
                                : !missing.empty() ? "Failed: " + missing
-                                                  : "Failed with exit code " + std::to_string(status) + " after " + secs;
+                                                  : "Failed (" + ended_words(status) + ") after " + secs;
             if (r->errors) body += " \xC2\xB7 " + std::to_string(r->errors) + (r->errors == 1 ? " error" : " errors");
             if (r->warnings) body += std::string(r->errors ? ", " : " \xC2\xB7 ") + std::to_string(r->warnings) + (r->warnings == 1 ? " warning" : " warnings");
             if (const std::string none = notify_missing(); none.empty()) system_notify(r->name, body);
@@ -1134,14 +1153,15 @@ std::string Builds::State::state_of(const Run& r) {
     if (r.running) return r.stopped ? "stopping\xE2\x80\xA6" : "running\xE2\x80\xA6";
     if (r.stopped) return "stopped";
     if (r.status == 0) return "done";
-    if (r.status > 0) return "failed (" + (r.missing.empty() ? "exit " + std::to_string(r.status) : r.missing.substr(0, r.missing.find(" on "))) + ")";
+    if (r.status > 0) return "failed (" + (r.missing.empty() ? ended_words(r.status) : r.missing.substr(0, r.missing.find(" on "))) + ")";
     return {};
 }
 
 std::string Builds::State::failure_of(const Run& r) {
     if (r.running || r.stopped || r.status <= 0 || r.errors) return {};  // (Stop ended it: it did not fail)
     if (!r.missing.empty()) return r.name + " failed: " + r.missing;
-    return r.name + " failed with exit code " + std::to_string(r.status) + ": no " + (r.warnings ? "error" : "problem") + " found in its output";
+    const std::string how = ended_words(r.status);
+    return r.name + (how.starts_with("exit") ? " failed with exit code " + std::to_string(r.status) : " " + how + " (exit " + std::to_string(r.status) + ")") + ": no " + (r.warnings ? "error" : "problem") + " found in its output";
 }
 
 // The groups, made again when the problems or a run's state have changed:
@@ -1868,7 +1888,7 @@ std::string Builds::build_label(int window_w) const {
     const u32 errors = last ? last->errors : 0, warnings = last ? last->warnings : 0;
     const int failed = build_failed();
     if (errors) label += " \xC2\xB7 " + std::to_string(errors) + (errors == 1 ? " error" : " errors");
-    else if (failed) label += " \xC2\xB7 failed (" + (u.last_missing.empty() ? "exit " + std::to_string(failed) : u.last_missing.substr(0, u.last_missing.find(" on "))) + ")";
+    else if (failed) label += " \xC2\xB7 failed (" + (u.last_missing.empty() ? ended_words(failed) : u.last_missing.substr(0, u.last_missing.find(" on "))) + ")";
     if (!errors && warnings) label += (failed ? ", " : " \xC2\xB7 ") + std::to_string(warnings) + (warnings == 1 ? " warning" : " warnings");
     // What the last run came to, where it leaves the tabs there room (a third of the window at most);
     // where it does not, without its time ("Flashed 170.5 KB, verified"), else its words before it.

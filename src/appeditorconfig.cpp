@@ -26,9 +26,14 @@ void App::ec_load(Doc& d) {
 
 void App::ec_on_save(Doc& d) {
     if (!d.ec_read) ec_load(d);
-    if (!d.ec || d.read_only) return;
-    const EditorConfig& ec = *d.ec;
-    if (ec.trim_trailing != 1 && ec.final_newline != 1) return;
+    if (d.read_only) return;
+    static const EditorConfig kNone;
+    const EditorConfig& ec = d.ec ? *d.ec : kNone;
+    // (A last newline, as Vim's fixendofline puts one, unless .editorconfig's
+    // insert_final_newline or editor.final_newline says not to: a tool
+    // reading a list of files, iverilog -f, fails on a last line without one.)
+    const bool final_newline = ec.final_newline == 1 || (ec.final_newline == -1 && cfg_.final_newline);
+    if (ec.trim_trailing != 1 && !final_newline) return;
     Editor& ed = d.ed;
     bool began = false;
     auto begin = [&] {
@@ -49,7 +54,7 @@ void App::ec_on_save(Doc& d) {
                 ed.replace(at, end, "");
             }
         }
-    if (ec.final_newline == 1 && ed.buf.size() > 0) {
+    if (final_newline && ed.buf.size() > 0) {
         char c = 0;
         ed.buf.read(ed.buf.size() - 1, &c, 1);
         if (c != '\n') {

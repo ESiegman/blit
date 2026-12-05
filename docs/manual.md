@@ -1639,7 +1639,10 @@ status bar (which still changes them); `tab_width` its tabs' width;
 `end_of_line` a new, empty file's line ends (a file with lines keeps its
 own); and, as it is saved, `trim_trailing_whitespace` takes the spaces and
 tabs off the ends of its lines and `insert_final_newline` puts a newline
-at its end. Globs: `*`, `**`, `?`, `[abc]`, `[!abc]`, `{a,b}`, `{1..9}`.
+at its end (`false` leaves a file without one as it is). With no
+`.editorconfig` saying, a file is saved with a newline at its end, as
+Vim's `fixendofline` has it; `blit.opt.editor.final_newline = false`
+saves it as typed. Globs: `*`, `**`, `?`, `[abc]`, `[!abc]`, `{a,b}`, `{1..9}`.
 
 ```lua
 blit.opt.font.family = "Victor Mono"   -- a family name, or the path of a font file

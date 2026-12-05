@@ -497,12 +497,26 @@ bool BuildScan::test_line(std::string_view text) {
     return false;
 }
 
+// Vivado's timing not met, an error: said by Vivado's project flow
+// ("Timing constraints are not met."), or seen at the end in the last
+// summary it printed (its non-project batch flow says nothing of it).
+void BuildScan::vivado_timing_said() {
+    if (timing_said_) return;
+    timing_said_ = true;
+    char buf[200];
+    if (vivado_read_) std::snprintf(buf, sizeof buf, "Timing constraints are not met: WNS %+.3f ns, TNS %+.3f ns (%u failing endpoints)", wns_, tns_, failing_);
+    else std::snprintf(buf, sizeof buf, "Timing constraints are not met");
+    add(constraints_.empty() ? std::string_view("Vivado") : std::string_view(constraints_), 1, 0, 1, buf);
+}
+
 void BuildScan::test_end() {
     test_case_end();
     skip_ = false;
     heading_ = 0;
     size_table_ = 0;
     vivado_ = 0;
+    if (vivado_read_ && (wns_ < 0 || failing_ > 0 || whs_ < 0)) vivado_timing_said();
+    timing_said_ = false;
     // A clock nextpnr could not make as fast as it was asked for.
     for (const Clock& c : clocks_) {
         if (c.pass) continue;
@@ -629,10 +643,7 @@ bool BuildScan::timing_line(std::string_view text) {
         }
     }
     if (t == "Timing constraints are not met.") {
-        char buf[160];
-        if (vivado_read_) std::snprintf(buf, sizeof buf, "Timing constraints are not met: WNS %+.3f ns, TNS %+.3f ns (%u failing endpoints)", wns_, tns_, failing_);
-        else std::snprintf(buf, sizeof buf, "Timing constraints are not met");
-        add(constraints_.empty() ? std::string_view("Vivado") : std::string_view(constraints_), 1, 0, 2, buf);
+        vivado_timing_said();
         return true;
     }
     return t == "All user specified timing constraints are met.";

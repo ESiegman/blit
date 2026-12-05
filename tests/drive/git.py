@@ -747,6 +747,31 @@ def test_history_as_a_graph(t):
     check(t, "by a path", search("feature.txt"), "Feature work [feature]/")
 
 
+def test_history_when_commits_share_a_second(t):
+    # The history's order when commits share a second (a rebase's, cherry-picks',
+    # a script's): a child is never below its parents, as with git log --graph.
+    # Without --topo-order git lists Start above M1 here.
+    setup(t)
+    git(t, None, "init", "-q", "-b", "main", t.path("same"))
+    for k, v in (("user.name", "ada"), ("user.email", "ada@example.invalid"), ("commit.gpgsign", "false")):
+        git(t, "same", "config", k, v)
+    env = {"GIT_AUTHOR_DATE": "2099-01-01T00:00:01", "GIT_COMMITTER_DATE": "2099-01-01T00:00:01"}
+
+    def commit(name, f):
+        t.write("same/" + f, name + "\n")
+        git(t, "same", "add", "-A", env=env)
+        git(t, "same", "commit", "-qm", name, env=env)
+
+    commit("Start", "a.txt")
+    git(t, "same", "switch", "-qc", "side")
+    commit("S1", "s.txt")
+    git(t, "same", "switch", "-q", "main")
+    commit("M1", "b.txt")
+    commit("M2", "c.txt")
+    git(t, "same", "merge", "-q", "--no-ff", "-m", "Merge side", "side", env=env)
+    check(t, "same-second commits: children above their parents", joined(lines(t, "frame;gitwait;gitgraph", t.path("same/a.txt"))), "●─╮  Merge side [main]/│ ●  S1 [side]/● │  M2/● │  M1/●─╯  Start/")
+
+
 def test_the_merge_tool(t):
     # The merge tool: a merge that stopped for conflicts, its file in three
     # columns. Both sides changed line two (a conflict); one changed line four
