@@ -850,7 +850,9 @@ def test_the_program_the_build_made(t):
     t.write("ring/main.c", "int main(void) { return 0; }\n")
     t.write("ring/Makefile", "all:\n\tmkdir -p build/debug\n\tcc main.c -o build/debug/ring\n\tcc main.c -o build/debug/test_ring\n")
     t.check("none built yet: Debug asks", run(t, w, "buildwait;command:Show Debug;frame;debugrows:Program:2"), "Program | Choose a program\u2026")
-    t.check("built: the build's program", run(t, w, "buildwait;buildrun:make;buildwait;command:Show Debug;frame;debugrows:Program:2"), "Program | build/debug/ring \u00b7 the build's")
+    made = subprocess.run(["make", "-s"], cwd=w, capture_output=True, text=True)
+    t.check("(built)", (made.returncode, made.stderr), (0, ""))
+    t.check("built: the build's program", run(t, w, "buildwait;command:Show Debug;frame;debugrows:Program:2", size="1600x800"), "Program | build/debug/ring \u00b7 the build's")
 
 
 def test_init_luas_own_kinds(t):

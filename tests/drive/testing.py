@@ -418,7 +418,7 @@ def test_a_presets_layout(t):
     t.check("a build folder one level in (build/debug)", last(out(t, "workdir:%s;frame;testdump" % Q, Q + "/check.cpp")), "debug: .adds .breaks")
     t.write("empty/a.txt", "")
     got = last(out(t, "workdir:%s;frame;testdump" % t.path("empty"), t.path("empty/a.txt")))
-    t.check("none: where they would have been looked for", got, "No tests found: CTest's are found in a build folder that has been configured, pytest's beside a test_*.py")
+    t.check("none: where they would have been looked for", got, "No tests found: CTest's are found in a build folder that has been configured, pytest's beside a test_*.py, and a build's test task (make test) in the Build tab")
 
 
 def test_a_task_that_runs_tests(t):
