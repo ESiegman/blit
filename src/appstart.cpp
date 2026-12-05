@@ -838,9 +838,7 @@ void App::start_layout(FrameDesc& fd) {
         }
         if (hint) {  // the keys, as many as there is room for
             static constexpr Hint hints[] = {{"Enter", "open"}, {"j k", "move"}, {"Ctrl+Tab", "new project"}};
-            size_t n = std::size(hints);
-            while (n > 0 && hints_width(std::span(hints, n), font) > s.width) --n;
-            put_hints(s.box, font, rows - 2, s.left, std::span(hints, n));
+            put_hints(s.box, font, rows - 2, s.left, fit_hints(hints, s.width, font));
         }
     }
     if (s.page == 0 && s.box.cols == cols && !s.items.empty() && (rebuilt || s.lit_sel != s.sel || s.lit_hover != s.hover)) {  // the lit rows: the one chosen, the one under the mouse
@@ -1692,9 +1690,7 @@ void App::project_cells(u32 cols, u32 rows) {
         put(box, font, msg_row, s.left, fit_text(note, s.width), note_ink);
     }
     const Hint hints[] = {{"Up Down", "move"}, {"Left Right", "change"}, {"Enter", "edit"}, {create_keys, "create"}, {"Esc", "back"}};
-    size_t shown = std::size(hints);
-    while (shown > 0 && hints_width(std::span(hints, shown), font) > s.width) --shown;
-    put_hints(box, font, hint_row, s.left, std::span(hints, shown));
+    put_hints(box, font, hint_row, s.left, fit_hints(hints, s.width, font));
 }
 
 // What the machine the project goes on was found to have (for the tests).

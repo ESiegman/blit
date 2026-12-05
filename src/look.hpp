@@ -101,6 +101,11 @@ std::string key_words(std::string_view keys);
 using Hint = std::pair<std::string_view, std::string_view>;
 u32 hints_width(std::span<const Hint> hints, Font& font);
 u32 put_hints(TextBox& box, Font& font, u32 row, u32 col, std::span<const Hint> hints);
+// The hints that fit in `cols`, by one rule everywhere: the ones for moving
+// about (arrows, j k, Tab) go first, as they are the ones known without
+// being told; then the last; what the screen is for, its first action,
+// goes last of all.
+std::vector<Hint> fit_hints(std::span<const Hint> hints, u32 cols, Font& font);
 
 // Text cut to at most `cols` columns, an ellipsis at the end where it was
 // cut ("render.c…"), or at the start for a path ("…/blit/src").

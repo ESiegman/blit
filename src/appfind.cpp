@@ -3303,12 +3303,11 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
 
         // The footer: where, on the left; as many of the keys as fit, on the right.
         const u32 foot = rows - 1;
-        size_t keys_shown = hints.size();
-        while (keys_shown > 0 && hints_width(hints.first(keys_shown), font) > cols) --keys_shown;
-        const u32 hw = hints_width(hints.first(keys_shown), font);
+        const std::vector<Hint> shown = fit_hints(hints, cols, font);
+        const u32 hw = hints_width(shown, font);
         const u32 left = hw == 0 ? cols : cols > hw + 3 ? cols - hw - 3 : 0;
         if (!where.empty() && left >= 8) put(box, font, foot, 0, fit_text(where, left, (names || text) && where_ink.ink == ink::kMuted.ink), where_ink);
-        put_hints(box, font, foot, cols - hw, hints.first(keys_shown));
+        put_hints(box, font, foot, cols - hw, shown);
     }
 
     Popup& p = fd.popups[fd.popup_count++];
