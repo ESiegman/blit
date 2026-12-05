@@ -2812,6 +2812,8 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     bool right_in(int px, int py) const;
     bool right_hover(int px, int py);
     void right_go(int i);
+    void right_fold(int i, int how);
+    void right_fold_named(std::string_view name);
     void right_act(int kind, int arg, int clicks);
     bool right_mouse_down(int px, int py, int clicks);
     bool right_wheel(const SDL_MouseWheelEvent& w);

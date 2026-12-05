@@ -2219,6 +2219,7 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", lab_allows(arg) ? "yes" : "no");
         } else if (verb == "right") {  // right:outline|history|messages, the right strip's tool window shown or hidden; right:? what it shows, to stderr
             if (arg == "?") std::fprintf(stderr, "%s\n", right_dump().c_str());
+            else if (arg.starts_with("fold:")) right_fold_named(arg.substr(5));  // right:fold:NAME, that symbol of the outline folded or opened
             else right_toggle(arg == "outline" ? kRightOutline : arg == "history" ? kRightHistory : kRightMessages);
         } else if (verb == "commands") {  // every command, a line each: its name, a tab, its keys
             for (const PaletteItem& it : palette_items()) std::fprintf(stderr, "%s\t%s\n", it.title.c_str(), it.keys.c_str());

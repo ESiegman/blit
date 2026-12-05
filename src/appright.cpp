@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <ctime>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -51,6 +52,32 @@ struct App::RightUi {
     u64 doc = 0, rev = ~0ull, seen_rev = ~0ull, change_ns = 0, asked_doc = 0;
     bool waiting = false;
     int cur = -1, cur_shown = -2;
+    std::set<std::string> folded;  // the symbols folded (by their names from the top), their children not on show
+    std::vector<int> vis;          // the symbols on show, in order (rows); made each frame
+    std::string key_of(size_t i) const {  // (a symbol's names from the top: what a fold is kept by, as the outline is asked again)
+        std::string k = syms[i].name;
+        u32 depth = syms[i].depth;
+        for (size_t j = i; j-- > 0 && depth > 0;)
+            if (syms[j].depth < depth) depth = syms[j].depth, k = syms[j].name + '\x1f' + k;
+        return k;
+    }
+    bool parent(size_t i) const { return i + 1 < syms.size() && syms[i + 1].depth > syms[i].depth; }
+    void show() {  // vis made again, folded symbols' children left out
+        vis.clear();
+        u32 skip = ~0u;
+        for (size_t i = 0; i < syms.size(); ++i) {
+            if (skip != ~0u && syms[i].depth > skip) continue;
+            skip = ~0u;
+            vis.push_back(static_cast<int>(i));
+            if (parent(i) && folded.contains(key_of(i))) skip = syms[i].depth;
+        }
+    }
+    // The row a symbol is on: its own, or the folded one it is under.
+    int row_of(int i) const {
+        int best = -1;
+        for (size_t k = 0; k < vis.size() && vis[k] <= i; ++k) best = static_cast<int>(k);
+        return best;
+    }
     // History.
     u64 hist_doc = 0, hist_ns = 0;
     std::vector<HistoryEntry> hist;
@@ -311,18 +338,29 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
         else if (ry + r.row_h > r.scroll + span) r.scroll = ry + r.row_h - span;
     };
     if (r.tool == kRightOutline) {
-        r.rows = static_cast<int>(r.syms.size());
-        if (r.cur != r.cur_shown && r.cur >= 0) keep_in_view(r.cur);  // (the cursor's symbol kept in view as it moves)
+        r.show();
+        r.rows = static_cast<int>(r.vis.size());
+        const int cur_row = r.cur >= 0 ? r.row_of(r.cur) : -1;  // (inside a folded one: that one lit)
+        if (r.cur != r.cur_shown && cur_row >= 0) keep_in_view(cur_row);  // (the cursor's symbol kept in view as it moves)
         r.cur_shown = r.cur;
         if (r.syms.empty()) {
             ui.text(lx + pt(4), r.list_y0 + pt(6), pt(20), r.waiting ? "Asking for the symbols\xE2\x80\xA6" : texty(d) ? "No symbols in this file" : "No outline for this tab", 12, c.muted);
         }
-        for (int i = 0; i < r.rows; ++i) {
-            const int y = r.list_y0 + i * r.row_h - r.scroll;
+        for (int row = 0; row < r.rows; ++row) {
+            const int y = r.list_y0 + row * r.row_h - r.scroll;
             if (y + r.row_h < r.list_y0 || y > r.list_y1) continue;
+            const int i = r.vis[static_cast<size_t>(row)];
             const LspSymbol& s = r.syms[static_cast<size_t>(i)];
-            row_box(i, y, i == r.cur);
-            const int ix = lx + static_cast<int>(std::min<u32>(s.depth, 8)) * pt(12);
+            row_box(i, y, row == cur_row);
+            // Nested by depth; one with children has a chevron that folds it.
+            const int ix = lx + pt(14) + static_cast<int>(std::min<u32>(s.depth, 8)) * pt(14);
+            if (r.parent(static_cast<size_t>(i))) {
+                const bool shut = r.folded.contains(r.key_of(static_cast<size_t>(i)));
+                const int cs = pt(12), cx = ix - pt(15), cy = y + (r.row_h - cs) / 2;
+                r.spots.push_back({cx - pt(2), y, cx + cs + pt(2), y + r.row_h, 6, i});  // (before the row's: found first)
+                std::rotate(r.spots.rbegin(), r.spots.rbegin() + 1, r.spots.rend());
+                ui.icon(shut ? UiIcon::kChevronRight : UiIcon::kChevronDown, cx, cy, cs, hot(6, i) ? c.text : c.muted);
+            }
             const KindLook kl = kind_look(s.kind);
             const Rgb hue = tc.syntax_color(kl.capture);
             const float ink[4] = {hue.r, hue.g, hue.b, 1};
@@ -333,7 +371,7 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
             ui.rect(ix, ty, ts, ts, tile, static_cast<float>(pt(3)));
             ui.text_mid(ix + ts / 2, ty, ts, kl.letter, 10, ink, true);
             const int nx = ix + ts + pt(7);
-            const int nw = ui.text(nx, y, r.row_h, s.name, 12, c.text, i == r.cur, lr - nx);
+            const int nw = ui.text(nx, y, r.row_h, s.name, 12, c.text, row == cur_row, lr - nx);
             if (!s.detail.empty() && nx + nw + pt(30) < lr)
                 ui.text(nx + nw + pt(6), y, r.row_h, s.detail, 11, c.muted, false, lr - nx - nw - pt(6));
         }
@@ -451,6 +489,24 @@ bool App::right_hover(int px, int py) {
     return true;
 }
 
+// An outline's symbol folded (how 1), opened (0) or the other (-1).
+void App::right_fold(int i, int how) {
+    RightUi& r = *right_;
+    if (i < 0 || static_cast<size_t>(i) >= r.syms.size() || !r.parent(static_cast<size_t>(i))) return;
+    const std::string k = r.key_of(static_cast<size_t>(i));
+    const bool shut = how < 0 ? !r.folded.contains(k) : how > 0;
+    if (shut) r.folded.insert(k);
+    else r.folded.erase(k);
+    r.show();
+    dirty_ = true;
+}
+
+void App::right_fold_named(std::string_view name) {
+    if (!right_ || right_->tool != kRightOutline) return;
+    for (size_t i = 0; i < right_->syms.size(); ++i)
+        if (right_->syms[i].name == name) return right_fold(static_cast<int>(i), -1);
+}
+
 // Going to an outline's symbol: the cursor there, the view on it.
 void App::right_go(int i) {
     RightUi& r = *right_;
@@ -475,6 +531,7 @@ void App::right_act(int kind, int arg, int clicks) {
         case 2: r.level = arg, r.sel = -1, r.follow = true; break;
         case 3: history_compare(pane_->doc->id, r.hist, arg); break;
         case 4: history_restore(pane_->doc->id, r.hist, arg); break;
+        case 6: right_fold(arg, -1); break;
         case 5:
             if (script_) script_->messages.clear(), script_->message_levels.clear(), script_->message_times.clear();
             r.sel = -1, r.seen = 0;
@@ -519,8 +576,47 @@ bool App::right_key(const SDL_KeyboardEvent& k) {
     if (!right_ || !right_->tool || !right_->focus) return false;
     RightUi& r = *right_;
     if (k.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL | SDL_KMOD_ALT)) return false;
-    const int n = r.tool == kRightOutline ? static_cast<int>(r.syms.size()) : r.tool == kRightHistory ? static_cast<int>(r.hist.size()) : static_cast<int>(script_ ? script_->messages.size() : 0);
-    int& at = r.tool == kRightOutline ? r.cur : r.sel;
+    if (r.tool == kRightOutline) {
+        // Up and down the rows on show; h (Left) folds the symbol (or goes
+        // to the one it is in), l (Right) opens it.
+        r.show();
+        const int n = static_cast<int>(r.vis.size());
+        int row = r.cur >= 0 ? r.row_of(r.cur) : -1;
+        const int sym = row >= 0 ? r.vis[static_cast<size_t>(row)] : -1;
+        switch (k.key) {
+            case SDLK_J:
+            case SDLK_DOWN:
+                if (n) right_go(r.vis[static_cast<size_t>(std::min(n - 1, row + 1))]);
+                break;
+            case SDLK_K:
+            case SDLK_UP:
+                if (n) right_go(r.vis[static_cast<size_t>(std::max(0, row - 1))]);
+                break;
+            case SDLK_H:
+            case SDLK_LEFT:
+                if (sym >= 0 && r.parent(static_cast<size_t>(sym)) && !r.folded.contains(r.key_of(static_cast<size_t>(sym)))) {
+                    right_fold(sym, 1);
+                } else if (sym >= 0) {
+                    for (int j = sym; j-- > 0;)
+                        if (r.syms[static_cast<size_t>(j)].depth < r.syms[static_cast<size_t>(sym)].depth) {
+                            right_go(j);
+                            break;
+                        }
+                }
+                break;
+            case SDLK_L:
+            case SDLK_RIGHT: right_fold(sym, 0); break;
+            case SDLK_RETURN:
+            case SDLK_KP_ENTER: right_go(sym), r.focus = false; break;
+            case SDLK_ESCAPE: r.focus = false; break;
+            default: break;
+        }
+        r.cur_shown = -2;
+        dirty_ = true;
+        return true;
+    }
+    const int n = r.tool == kRightHistory ? static_cast<int>(r.hist.size()) : static_cast<int>(script_ ? script_->messages.size() : 0);
+    int& at = r.sel;
     switch (k.key) {
         case SDLK_J:
         case SDLK_DOWN:
@@ -560,8 +656,14 @@ std::string App::right_dump() {
     std::string out = std::string("right: ") + (r.tool == kRightOutline ? "outline" : r.tool == kRightHistory ? "history" : "messages");
     if (r.tool == kRightOutline) {
         out += " (" + r.from + ")";
-        for (size_t i = 0; i < r.syms.size(); ++i)
-            out += std::string("\n") + (static_cast<int>(i) == r.cur ? "> " : "  ") + std::string(2 * r.syms[i].depth, ' ') + r.syms[i].name;
+        RightUi& m = *right_;
+        m.show();
+        const int cur_row = r.cur >= 0 ? r.row_of(r.cur) : -1;
+        for (size_t row = 0; row < r.vis.size(); ++row) {
+            const size_t i = static_cast<size_t>(r.vis[row]);
+            out += std::string("\n") + (static_cast<int>(row) == cur_row ? "> " : "  ") + std::string(2 * r.syms[i].depth, ' ') + r.syms[i].name;
+            if (r.parent(i) && r.folded.contains(r.key_of(i))) out += " +";
+        }
     } else if (r.tool == kRightHistory) {
         out += " " + std::to_string(r.hist.size());
     } else {
