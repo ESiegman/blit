@@ -278,6 +278,7 @@ struct App::Side {
     TextBox box;
     float tones[8][4] = {};  // Popup::tones: [kFieldTone] the fields'
     u64 state = 1, drawn_state = 0, drawn_tree = ~0ull, drawn_diag = ~0ull, drawn_git = 0, drawn_prof = 0, drawn_debug = 0, drawn_build = 0, drawn_bprob = 0, drawn_tests = 0;
+    std::string drawn_made;  // (the program the build made, which the Debug and Profile tabs offer)
     u32 drawn_font = ~0u, drawn_rows = 0, drawn_cols = 0;
     std::string drawn_file;
     // The open file's full path, worked out when the file changes rather
@@ -1807,7 +1808,9 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
     if (s.tab == kTabFiles) panel_marks();
     // (The Debug tab shows the run configuration's board too: the build's
     // generation changes with it.)
-    const bool stale = s.drawn_state != s.state || s.drawn_tree != s.tree.generation() || s.drawn_font != font_->generation() ||
+    // (The Debug and Profile tabs offer the program the build made: drawn again as that changes.)
+    const std::string made = s.tab == kTabDebug || s.tab == kTabProfile ? build_program() : std::string();
+    const bool stale = made != s.drawn_made || s.drawn_state != s.state || s.drawn_tree != s.tree.generation() || s.drawn_font != font_->generation() ||
                        s.drawn_rows != rows || s.drawn_cols != cols || s.drawn_file != open_file ||
                        (s.tab == kTabProblems && (s.drawn_diag != lsp_.problems_generation() || s.drawn_bprob != build_counts_.prob_gen)) || (s.tab == kTabGit && s.drawn_git != git_gen_) ||
                        (s.tab == kTabProfile && s.drawn_prof != prof_gen_) || (s.tab == kTabDebug && (s.drawn_debug != debug_gen_ || s.drawn_build != build_counts_.gen)) ||
@@ -1824,6 +1827,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         s.drawn_git = git_gen_;
         s.drawn_prof = prof_gen_;
         s.drawn_debug = debug_gen_;
+        s.drawn_made = made;
         s.drawn_build = build_counts_.gen;
         s.drawn_tests = test_gen_;
         TextBox& box = s.box;
@@ -2130,13 +2134,13 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         // (A tab shrunk to its icon, under the mouse: its name, under it, over the row there.)
         if (compact && s.hover_tab >= 0 && s.hover_tab != static_cast<int>(s.tab) && rows > 1) {
             const std::string name = std::string(" ") + kTabs[s.hover_tab] + " ";
-            const int w = static_cast<int>(width_of(name));
-            if (w <= room) {
-                const int c0 = std::clamp(s.tab_x[s.hover_tab] - s.tab_scroll - 1, 0, room - w);
+            const int nw = static_cast<int>(width_of(name));
+            if (nw <= room) {
+                const int c0 = std::clamp(s.tab_x[s.hover_tab] - s.tab_scroll - 1, 0, room - nw);
                 u32* row1 = box.cells.data() + cols;
-                for (int c = c0; c < c0 + w; ++c) row1[c] = 0;
+                for (int c = c0; c < c0 + nw; ++c) row1[c] = 0;
                 put(box, font, 1, static_cast<u32>(c0), name, ink::kText);
-                for (int c = c0; c < c0 + w; ++c) row1[c] |= kCellHover;
+                for (int c = c0; c < c0 + nw; ++c) row1[c] |= kCellHover;
             }
         }
     }

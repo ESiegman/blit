@@ -203,6 +203,7 @@ def test_formatting_and_actions_by_role(t):
     t.check("formatted by the server beside it, which is for formatting", g, "int shared = 1; // ERROR / call(1, 2, 3); // lint / WARN shared // lint / ")
     t.check("the actions of both, the file's own server's first", got(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;finddump", init="besideroles"),
             "pick [] 8 : >Replace WARN with NOTE (c) Make it capitals (c) Add a comment above (c) Not now (c) (it never is) Replace WARN with NOTE (lint) Make it capitals (lint)")
+    t.check("Vim's gra lists the actions too (Neovim's key)", got(t, "diagwait;text:j;text:j;text:g;text:r;text:a;lspwait;finddump", init="vim"), "pick [] 4 : >Replace WARN with NOTE Make it capitals Add a comment above Not now (it never is)")
     t.check("one from the server beside it, filled in when chosen: by that server", got(t, "diagwait;key:Down;key:Down;key:End;key:Left;key:Left;key:Left;key:Left;key:alt+Return;lspwait;key:Down;key:Down;key:Down;key:Return;lspwait;lsptext", init="besideroles"), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN SHARED_lint   / ")
     g, said = run(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;lspwait;lsptext", init="besideroles")
     t.check("a command from the server beside it: run by it, its edit asked for by it", g, "int shared = 1; // ERROR / call(1,   2, 3);    / // lint / WARN shared   / ")
@@ -302,7 +303,7 @@ def test_find_references(t):
     g, said = run(t, refs + ";key:Return;key:cmd+P;frame;key:Escape;key:F4;dump")
     search_keys = "⇧⌘F" if sys.platform == "darwin" else "Ctrl+Shift+F"  # (as the bottom line writes Search in files' keys: symbols on a Mac)
     t.check("another list made since: F4 is Search in files' again", g + " / " + said, ">[a.cpp*] / blit: No search in files yet: %s" % search_keys)
-    t.check("Vim's gr lists them too", got(t, "text:w;text:g;text:r;lspwait;finddump", init="vim"), "pick [] 4 : >a.cpp:1  int shared = 1; // ERROR a.cpp:3  WARN shared   b.py:1  shared = 2  # HINT d.cpp:1  shared in d, not open")
+    t.check("Vim's grr lists them too (Neovim's key)", got(t, "text:w;text:g;text:r;text:r;lspwait;finddump", init="vim"), "pick [] 4 : >a.cpp:1  int shared = 1; // ERROR a.cpp:3  WARN shared   b.py:1  shared = 2  # HINT d.cpp:1  shared in d, not open")
     t.check("clangd before its index is built: its answer said to be the open files' only", got(t, refs + ";findheading", init="clangd"), "References (4, open files only)")
     t.check("and with its index off", got(t, refs + ";findheading", init="indexoff"), "References (4, open files only)")
     t.check("once it is built, not", got(t, refs + ";findheading", init="index0"), "References (4)")
@@ -412,6 +413,7 @@ def test_rename(t):
     P = t.path("proj")
     on = right(5)
     t.check("F2 asks for the new name, starting from the old", got(t, on + ";key:F2;lspwait;finddump"), "input [shared] 0 :")
+    t.check("Vim's grn too (Neovim's key, for a desktop that keeps F2)", got(t, "text:w;text:g;text:r;text:n;lspwait;finddump", init="vim"), "input [shared] 0 :")
     common = on + ";key:F2;lspwait;key:ctrl+U;text:common;key:Return;lspwait"
     t.check("then shows what it would change, file by file", got(t, common + ";finddump"), "pick [] 4 : >Rename to common: 4 edits in 3 files a.cpp  2 edits b.py  1 edit d.cpp  1 edit")
     t.check("clangd before its index is built: said to be the open files' only", got(t, common + ";finddump", init="clangd"), "pick [] 4 : >Rename to common: 4 edits in 3 files (open files only) a.cpp  2 edits b.py  1 edit d.cpp  1 edit")

@@ -534,6 +534,10 @@ bool Font::init(const FontSpec& spec, std::string* err, std::string* warnings) {
 #endif
         }
 #endif
+#if BLIT_FONTCONFIG && !defined(__APPLE__)
+        // (The desktop named one that is not installed: said with what was chosen instead.)
+        if (face_ && !mine.empty() && !why_.starts_with("the desktop's")) why_ += "; " + desktop + "'s setting, " + mine + ", is not installed";
+#endif
         for (const char* p : kDefaultFonts) {
             if (face_) break;
             if (!FT_New_Face(lib_, p, 0, &face_)) {

@@ -5,6 +5,7 @@ form (and init.lua's own kinds, blit.project.add). vcpkg is a stand-in
 folder here: its catalog and a port's usage notes, nothing installed.
 """
 
+import glob
 import json
 import os
 import re
@@ -823,8 +824,24 @@ def test_new_board_projects(t):
     if shutil.which("iverilog") and shutil.which("vvp"):
         got = subprocess.run(["make", "-s", "test"], cwd=p + "/blinky", capture_output=True, text=True)
         t.check("and its testbench passes (Icarus)", (got.returncode, got.stdout.splitlines()[:1]), (0, ["PASS"]))
+    if shutil.which("verilator"):
+        got = subprocess.run(["make", "-s", "lint"], cwd=p + "/blinky", capture_output=True, text=True)
+        t.check("and Verilator's lint finds nothing", (got.returncode, [l for l in got.stderr.splitlines() if l.startswith("%")]), (0, []))
     t.check("Verilog, no testbench", make("FPGA", "plain", ";project:hdl=Verilog;project:sim=None;project:lint=false"), "src/top.v")
     t.check("its files", files_in(p + "/plain"), "./.blit/run.json ./Makefile ./README.md ./build.tcl ./constraints/basys3.xdc ./src/top.v ")
+
+    t.check("Verilog (no board): made, its RTL open", make("Verilog", "counter"), "counter.sv")
+    t.check("its files", files_in(p + "/counter"), "./.blit/tasks.json ./Makefile ./README.md ./rtl/counter.sv ./tb/counter_tb.sv ")
+    t.check("the Build tab: Simulate, and make's", run(t, p + "/counter", "buildwait;builddump"), "Tasks: Simulate | Make: >make make test make lint make clean compile_commands.json")
+    if shutil.which("iverilog") and shutil.which("vvp"):
+        t.check("Simulate passes, and its waves open as it ends", run(t, p + "/counter", "buildwait;buildrun:Simulate;buildwait;settle;frame;tabsdump"), "counter_tb.vcd")
+    if shutil.which("verilator"):
+        got = subprocess.run(["make", "-s", "lint"], cwd=p + "/counter", capture_output=True, text=True)
+        t.check("Verilator's lint finds nothing", (got.returncode, [l for l in got.stderr.splitlines() if l.startswith("%")]), (0, []))
+    make("Verilog", "plainv", ";project:hdl=Verilog;project:sim=Verilator;project:waves=false")
+    t.check("Verilog-2005 for Verilator", files_in(p + "/plainv"), "./.blit/tasks.json ./Makefile ./README.md ./rtl/counter.v ./tb/counter_tb.v ")
+    t.check("built by verilator --binary, failures found in its output", [l.strip() for l in read(p + "/plainv/Makefile").splitlines() if l.startswith("\t")][:3],
+            ["mkdir -p build", "verilator --binary -j 0 -Wno-fatal --top-module counter_tb --Mdir build/obj -o counter_tb $(RTL) $(TB)", "build/obj/counter_tb | tee build/sim.log && ! grep -q '^\\(ERROR\\|FAIL\\)' build/sim.log"])
 
     t.check("STM32: made, main.c open", make("STM32", "fw", ";project:configure=false;project:led=pe3"), "src/main.c")
     t.check("its files", files_in(p + "/fw"), "./.blit/run.json ./.clangd ./CMakeLists.txt ./README.md ./cmake/arm-none-eabi.cmake ./src/main.c ./src/startup.c ./stm32h743.ld ")
@@ -840,6 +857,11 @@ def test_new_board_projects(t):
     t.check("MATLAB: made, main.m open", make("MATLAB", "signal-lab"), "main.m")
     t.check("its files: a package, tests, the build file", files_in(p + "/signal-lab"), "./+signal_lab/add.m ./.blit/run.json ./README.md ./buildfile.m ./main.m ./tests/test_add.m ")
     t.check("the Build tab has buildtool's tasks", run(t, p + "/signal-lab", "buildwait;builddump").split(" | ")[0], "Run: >signal-lab")
+    # Where MATLAB is: its build tool runs the template's checks and tests, and they pass.
+    matlab = shutil.which("matlab") or next(iter(sorted(glob.glob("/Applications/MATLAB_R*.app/bin/matlab"), reverse=True)), None)
+    if matlab:
+        built = subprocess.run([matlab, "-batch", "buildtool"], cwd=p + "/signal-lab", capture_output=True, text=True, timeout=600)
+        t.check("MATLAB's buildtool: the checks and the tests pass", (built.returncode, "Build Successful" in built.stdout), (0, True))
 
 
 def test_the_program_the_build_made(t):

@@ -80,7 +80,7 @@ struct VimRequest {
         kDiagnostic,  // ]d [d: n diagnostics on (or back); arg "first" or "last": ]D [D
         kFind,        // :find NAME (n 0) and :grep WORDS (n 1): the box that finds files and text, with that typed
         kEx,          // a command that is not Vim's own (:lua, :set, a script's): name, arg, force for "!", the lines if ranged
-        kReferences,  // gr: the references to the name at the cursor
+        kReferences,  // grr: the references to the name at the cursor
         kPlaces,      // gD (n 2: the declaration), gy (n 1: the type definition)
         kOutline,     // gO: the file's outline
         kFormat,      // gq: the lines line0 to line1, formatted by the language server
@@ -91,6 +91,8 @@ struct VimRequest {
         kAlternate,   // <C-^>, :e #, :b#: the file shown here before this one (n: the count, 0 none)
         kShell,       // :!CMD (arg; ranged: the lines line0 to line1 filtered through it, their text in `name`), the ! operator
         kChange,      // ]c [c: n git changes on (or back)
+        kRename,      // grn: the name at the cursor renamed, everywhere the language server knows it
+        kActions,     // gra: the fixes and refactorings at the cursor, in a menu
     };
     u8 kind = 0;
     std::string arg;
@@ -380,7 +382,7 @@ private:
         bool linewise = false;
         bool blockwise = false;  // a rectangle: its lines go side by side with the text, not between
     };
-    enum Await : u8 { kNothing, kFindChar, kReplaceChar, kRegisterName, kMarkSet, kMarkJump, kMacroStart, kMacroPlay, kObject, kPrefixG, kPrefixZ, kPrefixWindow, kInsertRegister, kPrefixBracket, kInsertLiteral, kSurroundAdd, kSurroundName, kSurroundDelete, kSurroundChange, kSurroundChangeTo, kJumpChars };
+    enum Await : u8 { kNothing, kFindChar, kReplaceChar, kRegisterName, kMarkSet, kMarkJump, kMacroStart, kMacroPlay, kObject, kPrefixG, kPrefixZ, kPrefixWindow, kInsertRegister, kPrefixBracket, kInsertLiteral, kSurroundAdd, kSurroundName, kSurroundDelete, kSurroundChange, kSurroundChangeTo, kJumpChars, kPrefixGr };
 
     u32 normal_key(Editor& ed, const VimKey& k);
     u32 insert_key(Editor& ed, const VimKey& k);

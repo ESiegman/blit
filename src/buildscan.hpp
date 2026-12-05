@@ -281,6 +281,7 @@ private:
     bool prog_verified_ = false, prog_unchanged_ = false, prog_flash_ = false, prog_wrote_ = false;
     u64 prog_bytes_ = 0;  // written, as the tool says
     double prog_seconds_ = -1, prog_took_ = -1, prog_start_ = 0;  // the writing's time and the run's, as the tool says; when its first line came
+    double made_ = 0;  // (when the run began: its time, where its lines all came at once)
     std::string prog_error_;  // an error said before the failure it explains
     // A failure whose words go on over the lines after it (picotool wraps
     // them at its width), and the notes after it (the devices it saw), all

@@ -35,6 +35,7 @@ blit.build.add("Flash", {detect = function() return true end, tasks = {
   {name = "pgrcmd", cmd = "B/pgrcmd -infile impl/top.xcf"},
   {name = "make", cmd = "make flash"},
   {name = "plain", cmd = "B/plain"},
+  {name = "idf.py", cmd = "B/idf.py flash"},
 }})
 """
 END = "go:a;go:b;buildwait;progressdump;scandump"
@@ -64,6 +65,19 @@ def go(t, script):
 def unhold(t):
     for f in glob.glob(t.path("hold", "*")):
         os.remove(f)
+
+
+def test_idf_py_fast_reflash(t):
+    # idf.py flash on ESP-IDF 6.1 (esptool v5.6's fast reflash): ninja's
+    # steps, then the files already in the flash verified, not written, and
+    # the app's changed sectors each written apart: what was written in all.
+    setup(t)
+    t.check(
+        "idf.py flash, fast reflash: the sectors written",
+        flash(t, "idf.py", "idf.py", "idf-flash-diff", END),
+        """button: ▶ idf.py · Flashed 44 KB in N s, verified | row: done · Flashed 44 KB in N s, verified
+problems: 0""",
+    )
 
 
 def flash(t, task, program, sample, script, width=3000, timed=False):
@@ -227,6 +241,11 @@ problems: 0""",
 button: ▶ openFPGALoader · Loaded into SRAM in N s | row: done · Loaded into SRAM in N s
 problems: 0""",
     )
+    # (Its output held until it ends, its lines all at once: the run's own
+    # time, from when it started, not "in 0.0 s" from its lines.)
+    got = flash(t, "openFPGALoader", "openFPGALoader", "ofl-sram-once", "buildwait;progressdump", timed=True)
+    t.check("openFPGALoader on a pipe, its lines all at once: the run's time", ("in 0.0 s" in got, re.sub(r"in [0-9.]+ s", "in N s", got)),
+            (False, "button: ▶ openFPGALoader · Loaded into SRAM in N s | row: done · Loaded into SRAM in N s"))
     t.check(
         "openFPGALoader: into flash, verified",
         flash(t, "openFPGALoader", "openFPGALoader", "ofl-flash", "progresswait:Program 38%;progressdump;" + END),

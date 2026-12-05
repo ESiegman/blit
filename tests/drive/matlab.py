@@ -283,9 +283,9 @@ def test_debugged_by_matlab(t):
     setup(t)
     P = project(t)
     t.write("p/.blit/run.json", '{ "configurations": [ { "name": "solve it", "matlab": "main;" } ] }\n')
-    got = run(t, "workdir:%s;frame;buildsettle;open:%s/solve.m;break:3;breakif:2;text:x > 1;key:Return;key:Return;key:Return;debugpanel;frame;debugrows:Configuration:2;command:Start or continue debugging;wait:500;frame" % (P, P), n=2)
+    got = run(t, "workdir:%s;frame;buildsettle;open:%s/solve.m;break:3;breakif:2;text:x > 1;key:Return;key:Return;key:Return;debugpanel;frame;debugrows:Configuration:2;debugrows:Statement:2;command:Start or continue debugging;wait:500;frame" % (P, P), n=3)
     t.check("the Debug tab: MATLAB's debugger, and what is said", got,
-            "Configuration | solve it (run.json) · MATLAB's, in a terminal ;; MATLAB debugs solve it in its terminal, stopping at 2 breakpoints: at K>>, dbstep, dbcont, dbquit; whos for the workspace")
+            "Configuration | solve it (run.json) · MATLAB's, in a terminal ;; Statement | main; ;; MATLAB debugs solve it in its terminal, stopping at 2 breakpoints: at K>>, dbstep, dbcont, dbquit; whos for the workspace")
     drive.wait_for(lambda: "dbstop" in logged(t))
     t.check("MATLAB at its prompt: the breakpoints, then the statement", logged(t).replace(os.path.realpath(t.dir), "@"),
             "@/p | dbstop('in', '@/p/solve.m', 'at', '2', 'if', 'x > 1'); dbstop('in', '@/p/solve.m', 'at', '3'); main; if exist(\"blit_figures\", \"file\"), blit_figures, end | @/cache/matlab")

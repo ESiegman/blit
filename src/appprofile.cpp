@@ -1117,9 +1117,9 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
     }
     if (u.sel < rows && u.rows[u.sel].act != ProfUi::kNone) {
         const ProfUi::Act a = u.rows[u.sel].act;
-        const bool field = a == ProfUi::kProgram || a == ProfUi::kArgs || a == ProfUi::kCwd;
+        const bool a_field = a == ProfUi::kProgram || a == ProfUi::kArgs || a == ProfUi::kCwd;
         for (u32 k = 0; k < rows; ++k)  // (a field's value, not its heading: one row lit)
-            if (field ? k > 0 && u.rows[k].act == a && u.rows[k - 1].act == a : k == u.sel) light_row(box, k, focused);
+            if (a_field ? k > 0 && u.rows[k].act == a && u.rows[k - 1].act == a : k == u.sel) light_row(box, k, focused);
     }
 }
 

@@ -4339,6 +4339,16 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
                 return settle();
             }
             case kPrefixG: c |= kG; break;
+            case kPrefixGr:  // Neovim's keys for the language server: references, rename, code actions, implementation, type definition
+                if (ctrl) return done();
+                if (c == 'r') requests_.push_back({VimRequest::kReferences, {}});
+                else if (c == 'n') requests_.push_back({VimRequest::kRename, {}});
+                else if (c == 'a') requests_.push_back({VimRequest::kActions, {}});
+                else if (c == 'i' || c == 't') {
+                    remember_jump(ed, cur);
+                    requests_.push_back({VimRequest::kPlaces, {}, c == 'i' ? 0 : 1});
+                }
+                return done();
             case kPrefixBracket: c |= await_key_ == '[' ? kLB : kRB; break;
             case kPrefixZ: {
                 if (await_key_ == 'Z') {
@@ -5176,7 +5186,9 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
         }
         case kG | 't': requests_.push_back({VimRequest::kTab, {}, 1}); return done();
         case kG | 'T': requests_.push_back({VimRequest::kTab, {}, -1}); return done();
-        case kG | 'r': requests_.push_back({VimRequest::kReferences, {}}); return done();
+        case kG | 'r':  // (Neovim's: gr waits for another key, grr grn gra gri grt)
+            await_ = kPrefixGr;
+            return kHandled;
         case kG | 'd':
             remember_jump(ed, cur);
             requests_.push_back({VimRequest::kDefinition, {}});

@@ -26,6 +26,25 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # tests/
 SLOW_STEP = 30  # (seconds: a step that took longer is named)
 
 
+
+# The problem counts' signs are the font's: ✕ and ⚠ where it has them,
+# else × and ▲ (appstatus.cpp). The tests read them as the second pair,
+# whatever font the machine gives blit (Linux's default is the desktop's,
+# or the first good coding font installed).
+_SIGNS = {"\u2715 ": "\u00d7 ", "\u26a0 ": "\u25b2 "}
+
+
+def _plain_signs(v):
+    if isinstance(v, str):
+        for a, b in _SIGNS.items():
+            v = v.replace(a, b)
+        return v
+    if isinstance(v, list):
+        return [_plain_signs(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _plain_signs(x) for k, x in v.items()}
+    return v
+
 class Skip(Exception):
     """A test that cannot run here, and why (a tool not installed)."""
 
@@ -54,7 +73,7 @@ class Blit:
         if not line:
             code = self.proc.poll()
             raise Failed("blit ended (exit %s)" % code)
-        return json.loads(line)
+        return _plain_signs(json.loads(line))
 
     def _send(self, obj):
         if self.proc.poll() is not None:

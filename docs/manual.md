@@ -537,7 +537,9 @@ above or below), `ZZ ZQ`, Ctrl-D Ctrl-U Ctrl-F Ctrl-B Ctrl-E Ctrl-Y,
 `zz zt zb`, `zc zo za zM zR` (folding, below), Ctrl-L (as `:noh`, and the cursors go), Ctrl-^ (the file this split showed before, as `:e #`), Ctrl-W with `h j k l w` (to another split),
 `v s` (split, showing the same file; `n` an empty one), `> < + -` (the split's size) and `c q` (close), and with a language server `gd` (or
 Ctrl-], and Ctrl-T back), `gD` (the declaration), `gy` (the type
-definition), `gO` (the file's outline), `K`, `gr` (the references, in a list), `gq` with
+definition), `gO` (the file's outline), `K`, Neovim's `gr` keys (`grr` the references,
+in a list; `grn` rename; `gra` the code actions; `gri` the implementations;
+`grt` the type definition), `gq` with
 a motion (`gqq` a line; on a Visual selection, its lines) to format, and
 `]d [d` to the next and the previous diagnostic (`]D [D` the last and
 first), going round at the ends of the file.
@@ -719,9 +721,7 @@ Insert mode (completion is the language server's); Select mode and
 on a selection; some seldom used `g` and `z` commands (`gI`, `ga`, `g,`,
 `gx`, `zh`, `zl`); Ctrl-W beyond the keys named above. Of the keys newer
 versions of Neovim set up by default, those that need something blit does
-not have are missing: `grn gra grr gri grt` (references are `gr` and
-type definitions `gy`; renaming, code actions and implementations are F2,
-Option+Enter and Cmd+F12), `[q ]q [l ]l [t ]t [a ]a` (there are no quickfix, location, tag or
+not have are missing: `[q ]q [l ]l [t ]t [a ]a` (there are no quickfix, location, tag or
 argument lists), and Ctrl-W `d`. `gd`
 and `gD` ask the language server; Neovim's look for a declaration in the file.
 On the command line the cursor stays at the end (no moving back into what
@@ -2474,7 +2474,7 @@ made); on a Mac, every folder under it.
   so does a click in the split under it, or going to another split. A
   file only the box had open, with changes, goes to a tab of the split
   it was asked from, so that nothing typed is lost.
-- **Find references** with Shift+F12 (Vim's `gr`): a list of every place
+- **Find references** with Shift+F12 (Vim's `grr`): a list of every place
   the name is used, each with its file, line and text, as Search in files
   shows them. Enter goes to one; afterwards F4 and Shift+F4 go to the next
   and the previous, until another list is made. While clangd knows only
@@ -2509,7 +2509,8 @@ made); on a Mac, every folder under it.
 - **The other uses** of the name under the cursor are marked in the file
   once the cursor has stopped on it for a moment (not while there is a
   selection, nor for a name used once).
-- **Rename** with F2: the new name is typed in the box, then the box shows
+- **Rename** with F2 (Vim's `grn`, for a desktop that keeps F2 for itself,
+  as some Linux window managers do): the new name is typed in the box, then the box shows
   how many changes that makes in which files, and Enter makes them. A file
   open in a tab is changed there (one undo takes the whole change back)
   and saved, unless it had changes of its own (then it is changed but not
@@ -4752,7 +4753,8 @@ own, not a native debugger's or profiler's on its launcher:
   breakpoints in `.m` files there (`dbstop`, with their conditions), and
   runs the statement: it stops at them at `K>>`, where `dbstep`,
   `dbcont`, `dbquit` and `whos` are MATLAB's (the Debug tab says the
-  debugger is "MATLAB's, in a terminal"). The Debug tab's own stepping
+  debugger is "MATLAB's, in a terminal", and under it the statement in
+  place of the program's arguments). The Debug tab's own stepping
   and variables are not for it yet: MathWorks' language server has a
   debug adapter, whose messages go inside the language server's own,
   which blit does not talk to yet.
@@ -6144,6 +6146,7 @@ search when it does.
 | HIP | CMake with `LANGUAGES HIP` | program or library, GPU targets (those of the machine's GPUs, from `rocm_agent_enumerator`), standard, ROCm libraries (those installed), host libraries from vcpkg, GPU tests (skipped where there is no GPU), sanitizers, a rocprofv3 script |
 | C | CMake, Meson or make | program or library, standard, libraries from vcpkg (CMake) or pkg-config, tests, warnings, sanitizers, hardening |
 | Python | uv or pip | application, library or script (PEP 723), Python version, layout, build backend, dependencies and dev dependencies from PyPI, a command, pytest or unittest, Ruff, a type checker |
+| Verilog | RTL and a testbench, no board: make | SystemVerilog or Verilog, Icarus Verilog or Verilator, waves (a VCD), Verilator's lint |
 | FPGA | the Basys 3, Vivado in non-project mode, make | SystemVerilog or Verilog, a testbench run by Icarus Verilog or Verilator, Verilator's lint |
 | STM32 | STM32H743 firmware, CMake with Arm's GCC | the LED's pin, flashed through the DFU boot ROM (dfu-util) or an ST-LINK (probe-rs), clangd |
 | ESP-IDF | Espressif's IDF | the chip (ESP32-S3, ESP32, ESP32-C3, ESP32-C6), clangd |
@@ -6158,6 +6161,13 @@ Run button and points `.clangd` at).
 Once the files are written blit runs `git init` and the configure (or
 the venv, or `uv add`) in the Build tab's output terminal, opens the main
 file, and makes the folder the working folder.
+
+**Verilog without a board.** A Verilog project is a counter in `rtl/`
+and its testbench in `tb/` (it counts, holds, wraps and resets, and says
+`PASS`, or each check that failed), a Makefile (`make` runs the
+testbench, `make lint` Verilator's lint) and a **Simulate** task in
+`.blit/tasks.json` of kind `simulation`, so the VCD the testbench writes
+opens in a wave tab as it ends.
 
 **The boards' kinds.** An FPGA project is a top module that puts the
 switches on the LEDs and blinks the last once a second, the Basys 3's
@@ -8216,7 +8226,7 @@ src/dap.*          the Debug Adapter Protocol: the debugger's process (here or r
 src/appdebug.cpp   debugging: breakpoints, the session, the Debug tab, the stopped line
 src/build.*        what a folder builds with: CMake, Meson, make, autotools, Ninja, uv and pip, and their tasks
 src/appbuild.cpp   the Build tab, the Run button, the output terminal; the folder looked at on a thread
-src/project.*      new projects: the kinds (C++, HIP, C, Python, FPGA, STM32, ESP-IDF, MATLAB), their fields, the files and commands they make
+src/project.*      new projects: the kinds (C++, HIP, C, Python, Verilog, FPGA, STM32, ESP-IDF, MATLAB), their fields, the files and commands they make
 src/libraries.*    where libraries are looked up: vcpkg's ports and usage notes, ROCm's packages, pkg-config, PyPI
 src/fsio.*         files and small commands, here or on another machine
 src/markdown.*     Markdown parsed and laid out as rows of styled cells (blocks, inline styles, tables, lists)

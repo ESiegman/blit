@@ -783,7 +783,11 @@ void BuildScan::progress_end() {
                 s += prog_bytes_ < 1024 ? fig : fig + (prog_bytes_ >= 1048576 ? " MB" : " KB");
             }
             // The tool's own count of the run, else of the writing, else the time its lines came over.
-            const double t = prog_took_ >= 0 ? prog_took_ : prog_seconds_ >= 0 ? prog_seconds_ : prog_start_ > 0 ? now_s() - prog_start_ : -1;
+            // (Its lines come all at once where the tool's output is held
+            // until it ends, as openFPGALoader's is on a pipe: then the
+            // run's own time, from when it started, not "in 0.0 s".)
+            const double came = prog_start_ > 0 ? now_s() - prog_start_ : -1;
+            const double t = prog_took_ >= 0 ? prog_took_ : prog_seconds_ >= 0 ? prog_seconds_ : came >= 0.05 ? came : made_ > 0 ? now_s() - made_ : came;
             if (t >= 0 && (wrote || !prog_unchanged_)) {  // (some parts already there, another written: that one's time)
                 char buf[32];
                 std::snprintf(buf, sizeof buf, " in %.1f s", t);
