@@ -2474,8 +2474,10 @@ bool App::lsp_key(const SDL_KeyboardEvent& k) {
                 }
                 // (The file's own words, offered as one types: Return ends
                 // the line unless one was gone to in the list; Tab takes it.
-                // A snippet is taken.)
-                if (a.own && !a.moved && !a.asked && a.sel < a.shown.size() && !comp_items()[a.shown[a.sel].item].snippet) {
+                // A snippet is taken, and so is what a notebook's kernel
+                // offers, the merged list's first.)
+                if (a.own && !a.moved && !a.asked && a.sel < a.shown.size() && !comp_items()[a.shown[a.sel].item].snippet &&
+                    !(!a.kernel_items.empty() && a.kernel_anchor == a.comp_anchor && a.shown[a.sel].item < a.kernel_items.size())) {
                     lsp_close(kPopCompletion);
                     return false;
                 }

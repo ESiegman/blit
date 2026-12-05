@@ -4084,9 +4084,11 @@ void tree_test() {
     std::string err;
     check(tree.create(tree.find(top + "/src"), "new.py", false, &err) && tree.create(tree.find(top + "/src"), "pkg", true, &err), "new file and folder");
     check(!tree.create(tree.find(top + "/src"), "new.py", false, &err) && err.find("already") != std::string::npos, "nothing is overwritten");
-    check(!tree.create(tree.find(top + "/src"), "a/b", false, &err) && !tree.create(tree.find(top + "/src"), "..", true, &err) &&
-              !tree.create(tree.find(top + "/src"), "", false, &err),
-          "names that are not one plain name are refused");
+    check(!tree.create(tree.find(top + "/src"), "a/../b", false, &err) && !tree.create(tree.find(top + "/src"), "..", true, &err) &&
+              !tree.create(tree.find(top + "/src"), "", false, &err) && !tree.create(tree.find(top + "/src"), "/b", false, &err),
+          "names that are not plain names are refused");
+    // (A path of plain names: the folders on the way made.)
+    check(tree.create(tree.find(top + "/src"), "a/b.md", false, &err) && std::filesystem::is_regular_file(top + "/src/a/b.md"), "a/b makes a and b in it");
     settle();
     check(names().find("  deep/\n    x.h\n  pkg/\n  main.cpp\n  new.py\n") != std::string::npos, "new things appear in order, open folders stay open");
 

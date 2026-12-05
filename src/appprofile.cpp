@@ -615,6 +615,14 @@ const char* kind_name(ProfileRequest::Kind k) {
     constexpr const char* kNames[] = {"Time on the CPU", "Memory first touched", "Time waiting", "Every allocation", "GPU trace", "GPU PC samples", "GPU counters"};
     return kNames[k];
 }
+
+// The kinds a Record row offers, the one chosen marked.
+std::vector<std::string> kind_items(int n, int chosen) {
+    std::vector<std::string> items;
+    for (int k = 0; k < n; ++k) items.push_back(std::string(kind_name(static_cast<ProfileRequest::Kind>(k))) + (chosen == k ? "  (chosen)" : ""));
+    return items;
+}
+
 const char* kind_word(ProfileRequest::Kind k) {
     constexpr const char* kWords[] = {"time", "memory", "waiting", "allocations", "gputrace", "gpusamples", "gpucounters"};
     return kWords[k];
@@ -1196,14 +1204,13 @@ void App::prof_do(u32 row) {
             // (A list of what can be recorded, the one chosen marked: not a
             // cycle read one Enter at a time.)
             const int n = u.gpu_code->has == 1 ? 7 : 4;
-            std::vector<std::string> items;
-            for (int k = 0; k < n; ++k) items.push_back(std::string(kind_name(static_cast<ProfileRequest::Kind>(k))) + (u.kind == k ? "  (chosen)" : ""));
-            find_choose_item("Record", std::move(items), [this, n](int k) {
+            find_choose_item("Record", kind_items(n, u.kind), [this, n](int k) {
                 if (k < 0 || k >= n) return;
                 if (profui_->kind != static_cast<ProfileRequest::Kind>(k)) profui_->error.clear();  // (the last kind's failure is not this one's)
                 profui_->kind = static_cast<ProfileRequest::Kind>(k);
                 dirty_ = true;
             });
+            find_set_rows(kind_items(n, u.kind), static_cast<size_t>(u.kind));  // (the choice on the one chosen)
             break;
         }
         case ProfUi::kAnnotate:
@@ -2228,7 +2235,20 @@ bool App::prof_pick(const std::string& section, u32 n) {
         const ProfUi::Act a = u.rows[i].act;
         const bool in = section == "threads" ? a == ProfUi::kThread : section == "kind" ? a == ProfUi::kKind : section == "profiles" && (a == ProfUi::kOpen || a == ProfUi::kOpenKept);
         if (in && ++seen == std::max(1u, n)) {
+            const bool was_open = find_open_;
+            const int was = u.kind;
             prof_do(i);
+            // (The kind's list: the one after the chosen picked, as Down and
+            // Return would.)
+            if (a == ProfUi::kKind && !was_open && find_open_) {
+                int kinds = 0;
+                {
+                    std::lock_guard lock(u.gpu_code->mu);
+                    kinds = u.gpu_code->has == 1 ? 7 : 4;
+                }
+                find_set_rows(kind_items(kinds, was), static_cast<size_t>((was + 1) % kinds));
+                find_accept();
+            }
             return true;
         }
     }
