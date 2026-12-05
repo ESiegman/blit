@@ -268,17 +268,17 @@ Cmd](#keys-without-cmd). The "elsewhere" column is without modes.
 | Select all | Cmd+A | Ctrl+A (or Ctrl+Shift+A) |
 | Expand the selection to what the syntax tree has around it / shrink it back | Ctrl+Shift+Cmd+Right / Left | Alt+Shift+= / - |
 | Fold / unfold the block at the cursor | Cmd+Option+[ / ] | Ctrl+Alt+[ / ] |
-| Move the line (or the lines chosen) up / down; copy them below / above | Option+Up / Down; Option+Shift+Down / Up | Alt+Up / Down; "Copy the lines down" in the command search |
-| Select the word, then add the next match as a caret / add every match | Cmd+D / Cmd+Shift+L | Ctrl+D (with Vim's modes Vim's: "Add the next match to the carets" in the command search) / Ctrl+Shift+L |
-| Add a caret on the line above / below | Ctrl+Shift+Up / Down | "Add a caret on the line above" ("… below") in the command search |
+| Move the line (or the lines chosen) up / down; copy them below / above | Option+Up / Down; Option+Shift+Down / Up | Alt+Up / Down; Alt+Shift+Down / Up |
+| Select the word, then add the next match as a caret / add every match | Cmd+D / Cmd+Shift+L | Ctrl+D or Alt+D (Ctrl+D is Vim's in its modes) / Ctrl+Shift+L |
+| Add a caret on the line above / below | Ctrl+Shift+Up / Down | Ctrl+Alt+K / J |
 | Add a caret (or take one away) / a column of carets | Option+click / Option+drag | Alt+click / Alt+drag |
-| Skip this match for the next / take back the caret added last | Cmd+Option+Shift+D / Cmd+U | Ctrl+Alt+Shift+D / Ctrl+U |
+| Skip this match for the next / take back the caret added last | Cmd+Option+Shift+D / Cmd+U | Ctrl+Alt+Shift+D / Ctrl+U or Alt+U |
 | A caret at the end of each line selected | Option+Shift+I | Alt+Shift+I |
 | Save / open (in a new tab) | Cmd+S / Cmd+O | Ctrl+S / Ctrl+O (or Alt+O) |
 | Save as… / save all | Cmd+Shift+S / Cmd+Option+S | Ctrl+Shift+S / Ctrl+Alt+S |
 | Open a folder | Cmd+Shift+O | Ctrl+Shift+O |
 | Command search: every command, by its name or its keys; in it, look up the keys pressed next | Cmd+Shift+P; Option+K | Ctrl+Shift+P; Alt+K |
-| Search everywhere: files, the project's symbols, commands and settings | Cmd+K | Ctrl+K |
+| Search everywhere: files, the project's symbols, commands and settings | Cmd+K | Ctrl+K or Ctrl+Shift+K (Ctrl+K is Vim's in Normal mode) |
 | Go to file / Search in files (from one to the other, keeping what is typed) | Cmd+P / Cmd+Shift+F | Ctrl+P / Ctrl+Shift+F |
 | Pin the file in front (or unpin it) / go to pinned file 1 to 4 | Option+0 / Option+1 ... Option+4 | Alt+0 / Alt+1 ... Alt+4 |
 | Find in this file; the next / previous match | Cmd+F; Cmd+G / Cmd+Shift+G | Ctrl+F (or Alt+F); F3 / Shift+F3 |
@@ -298,7 +298,7 @@ Cmd](#keys-without-cmd). The "elsewhere" column is without modes.
 | Close the split (its tabs join the one beside it) | Cmd+Shift+W | Ctrl+Shift+W |
 | Keyboard to the split on that side | Cmd+Option+arrow | Ctrl+Alt+arrow |
 | The tab to the split on that side (a new one if there is none) | Cmd+Option+Shift+arrow | Ctrl+Alt+Shift+arrow |
-| The split wider / narrower, taller / shorter | Cmd+Ctrl+Right / Left, Down / Up | Alt+Shift+Right / Left, Down / Up |
+| The split wider / narrower, taller / shorter | Cmd+Ctrl+Right / Left, Down / Up | Ctrl+Alt+Shift+L / H, J / K (Vim's Ctrl-W > <, + - too) |
 | The terminal along the bottom, with the keyboard; from there, back to the text (it hides, still running) | Ctrl+\` | Ctrl+\` |
 | Another terminal there | Ctrl+Shift+\` | Ctrl+Shift+\` |
 | The Problems / Git / Profile tab of the side panel (again: the keyboard back to the text) | Cmd+Shift+M / Ctrl+Shift+G / Cmd+Shift+R | Ctrl+Shift+M / G / R |
@@ -372,7 +372,10 @@ Vim takes is on **Ctrl+Shift** as well, as a terminal's copy and paste
 are, or on **Alt** where Ctrl+Shift already has a command of its own; those
 work without modes too. In the box that finds things, the side panel, the
 start screen, and with modes off, Ctrl is the editor's throughout, and a
-command run from the command search is always the editor's.
+command run from the command search is always the editor's. The command
+search lists first the key that works in the tab in front, and keys looked
+up there (Alt+K) that are Vim's say so: "Ctrl+W is Vim's in Normal mode
+here: Close the tab is Ctrl+F4".
 
 | | Without modes | In Vim's modes |
 |---|---|---|
@@ -387,9 +390,11 @@ command run from the command search is always the editor's.
 | New file / Go to file | Ctrl+N or Ctrl+T / Ctrl+P | Ctrl+N / Ctrl+P (not in Insert mode, where they complete) |
 
 Ctrl+Shift+V pastes in any tab, the terminals' too, so the Markdown preview
-is Ctrl+Alt+V; a split is made wider or taller with Alt+Shift and the
-arrows (Ctrl with an arrow moves by words), so the selection is expanded
-and shrunk with Alt+Shift+= and Alt+Shift+-; Ctrl+Home and Ctrl+End go to
+is Ctrl+Alt+V; every arrow chord is taken (Ctrl with one moves by words,
+Ctrl+Alt between splits, Alt+Shift copies lines), so a split is made wider
+or taller with Ctrl+Alt+Shift and H, J, K, L, the selection is expanded
+and shrunk with Alt+Shift+= and Alt+Shift+-, and a caret is added above or
+below with Ctrl+Alt+K and J; Ctrl+Home and Ctrl+End go to
 the ends of the file (Vim's gg and G outside Insert mode). In a terminal
 tab Ctrl alone is the program's: copying, pasting, choosing all and
 clearing are Ctrl+Shift+C, V, A and K there, Ctrl+Shift and Ctrl+Alt+Shift
@@ -525,7 +530,7 @@ with the system's opener, or a file's name, as `gf` takes it),
 `[<Space>` and `]<Space>` (an empty line
 above or below), `ZZ ZQ`, Ctrl-D Ctrl-U Ctrl-F Ctrl-B Ctrl-E Ctrl-Y,
 `zz zt zb`, `zc zo za zM zR` (folding, below), Ctrl-L (as `:noh`, and the cursors go), Ctrl-^ (the file this split showed before, as `:e #`), Ctrl-W with `h j k l w` (to another split),
-`v s` (split) and `c q` (close), and with a language server `gd` (or
+`v s` (split, showing the same file; `n` an empty one), `> < + -` (the split's size) and `c q` (close), and with a language server `gd` (or
 Ctrl-], and Ctrl-T back), `gD` (the declaration), `gy` (the type
 definition), `gO` (the file's outline), `K`, `gr` (the references, in a list), `gq` with
 a motion (`gqq` a line; on a Visual selection, its lines) to format, and
@@ -2058,7 +2063,7 @@ Cmd+U takes back the caret added last. Option+Shift+I puts a caret at the
 end of each line selected, and "Select each match of a pattern…" and
 "Split the selection by a pattern…" in the command search select each match of a pattern (Vim's kind, as `:s` takes) in what is
 selected, or what lies between them. "Line the carets up" puts blanks
-before each line's first caret until all are in one column. Ctrl+Shift+Up and Down add a caret on the line above or below,
+before each line's first caret until all are in one column. Ctrl+Shift+Up and Down (Ctrl+Alt+K and J away from a Mac) add a caret on the line above or below,
 Option+click adds one where you click (on one, it goes), and Option+drag
 makes a column of them, a caret on each line between, selecting the
 columns between. Then typing, Backspace, Delete, Enter, Tab and the

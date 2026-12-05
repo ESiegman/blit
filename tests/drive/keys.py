@@ -18,15 +18,17 @@ MAC = {
     "wider": "cmd+ctrl+Right",
     "panel_typed": "cmd+b",
     "panel_keys": "Show or hide the side panel (Cmd+B)",
+    "panel_keys_modal": "Show or hide the side panel (Cmd+B)",
     "panel_map": "<D-b>",
     "panel_chord": "Cmd+B",
     "next_keys": "Go to the next tab (Ctrl+Tab  Cmd+Shift+])",
 }
 OTHER = {
-    "split_keys": "Split to the right (Ctrl+\\) Go to the split on the right (Ctrl+Alt+Right) Move the tab to the split on the right (Ctrl+Alt+Shift+Right) Make the split wider (Alt+Shift+Right)",
-    "wider": "alt+shift+Right",
+    "split_keys": "Split to the right (Ctrl+\\) Go to the split on the right (Ctrl+Alt+Right) Move the tab to the split on the right (Ctrl+Alt+Shift+Right) Make the split wider (Ctrl+Alt+Shift+L)",
+    "wider": "ctrl+alt+shift+l",
     "panel_typed": "ctrl+b",
     "panel_keys": "Show or hide the side panel (Ctrl+B  Alt+B)",
+    "panel_keys_modal": "Show or hide the side panel (Alt+B  Ctrl+B)",  # (Ctrl+B is Vim's in Normal mode: the key that works first)
     "panel_map": "<C-b>",
     "panel_chord": "Ctrl+B",
     "next_keys": "Go to the next tab (Ctrl+Tab  Ctrl+Shift+]  Ctrl+PageDown)",
@@ -68,10 +70,34 @@ def test_a_mapping_that_takes_a_key(t):
     # first, and Enter runs it, as the key would.
     k = setup(t)
     mapped = "frame;lua:blit.map('n','%s',function() blit.notify('mine') end, { desc = 'mine' })" % k["panel_map"]
-    named = "commands [%%s] 2 : >Mapping %s (n): mine (%s) %s" % (k["panel_map"], k["panel_chord"], k["panel_keys"])
+    named = "commands [%%s] 2 : >Mapping %s (n): mine (%s) %s" % (k["panel_map"], k["panel_chord"], k["panel_keys_modal"])
     t.check("a mapping that takes a command's key: named first", run(t, mapped + ";key:cmd+shift+p;key:alt+K;key:cmd+B;finddump", modal=True), named % k["panel_chord"])
     t.check("and the same for its keys typed", run(t, mapped + ";key:cmd+shift+p;text:%s;finddump" % k["panel_typed"], modal=True), named % k["panel_typed"])
     t.check("Enter on it runs the mapping", run(t, mapped + ";key:cmd+shift+p;key:alt+K;key:cmd+B;key:Return;frame", modal=True), "blit: mine")
+
+
+def test_keys_that_work_here(t):
+    # With modes on, Vim has Ctrl+W, Ctrl+K and others in Normal mode where
+    # Ctrl is the editor's key: the search shows the key that works first,
+    # and keys looked up that are Vim's say so, with the one that works.
+    k = setup(t)
+    got = run(t, "key:cmd+shift+p;text:close the tab;finddump", modal=True)
+    t.check("the key that works here first", "Close the tab (%s)" % ("Cmd+W" if t.mac else "Ctrl+F4  Ctrl+W") in got, True)
+    if not t.mac:
+        t.check("keys looked up that are Vim's: said, with the one that works", run(t, "key:ctrl+shift+p;key:alt+K;key:ctrl+w;finddump", modal=True).split(" (Ctrl+W is")[-1], " Vim's in Normal mode here: Close the tab is Ctrl+F4)")
+        t.check("Search everywhere has a key Vim leaves", run(t, "key:ctrl+shift+k;finddump", modal=True).split(" [")[0], "everywhere")
+    t.check("a terminal's Copy: the key the terminal leaves first", "Copy (%s)" % ("Cmd+C" if t.mac else "Ctrl+Shift+C  Ctrl+C") in run(t, "key:ctrl+`;frame;key:cmd+shift+p;text:copy;finddump"), True)
+
+
+def test_vims_window_keys(t):
+    # Ctrl-W v and s split showing the same file, as Vim's do (n: an empty
+    # one), and Ctrl-W > < + - size the split.
+    setup(t)
+    t.check("Ctrl-W v: the same file beside it", run(t, "vim:<C-w>v;frame;dump", modal=True), "H([notes.txt*] | >[notes.txt*])0.50")
+    t.check("Ctrl-W s, then + twice: taller", run(t, "vim:<C-w>s;vim:<C-w>+;vim:<C-w>+;frame;dump", modal=True), "V([notes.txt*] / >[notes.txt*])0.40")
+    t.check("Ctrl-W v, then <: narrower", run(t, "vim:<C-w>v;vim:<C-w><lt>;frame;dump", modal=True), "H([notes.txt*] | >[notes.txt*])0.55")
+    t.check("Ctrl-W n: an empty one below", run(t, "vim:<C-w>n;frame;dump", modal=True), "V([notes.txt*] / >[untitled*])0.50")
+    t.check(":vsplit: the same file", run(t, "vim::vsplit<CR>;frame;dump", modal=True), "H([notes.txt*] | >[notes.txt*])0.50")
 
 
 def test_keys_for_tabs_and_splits(t):

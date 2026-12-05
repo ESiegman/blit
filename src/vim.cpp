@@ -4376,6 +4376,12 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
                     case 'w': requests_.push_back({VimRequest::kFocus, {}, 4}); break;
                     case 'v': requests_.push_back({VimRequest::kSplit, {}, 0}); break;
                     case 's': requests_.push_back({VimRequest::kSplit, {}, 1}); break;
+                    case 'n': requests_.push_back({VimRequest::kSplit, {}, 3}); break;  // (:new, an empty one below)
+                    // (The split's size, by the editor's commands: Vim's steps are lines, these twentieths.)
+                    case '>': requests_.push_back({VimRequest::kCommand, "Make the split wider"}); break;
+                    case '<': requests_.push_back({VimRequest::kCommand, "Make the split narrower"}); break;
+                    case '+': requests_.push_back({VimRequest::kCommand, "Make the split taller"}); break;
+                    case '-': requests_.push_back({VimRequest::kCommand, "Make the split shorter"}); break;
                     case 'c':
                     case 'q': requests_.push_back({VimRequest::kClose, {}}); break;
                     default: break;

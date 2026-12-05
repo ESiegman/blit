@@ -1451,6 +1451,11 @@ private:
     bool vim_selection(u64* lo, u64* hi) const;
     bool vim_key(const SDL_KeyboardEvent& k);
     bool vim_owns_key(const SDL_KeyboardEvent& k);  // a Ctrl key that is Vim's before it is the editor's (kCtrlShared)
+    // Whose a chord is, pressed in the tab in front, when not the editor's:
+    // "Vim's in Normal mode", "the terminal program's"; "" when it is the
+    // editor's (as it always is where Cmd is the editor's key). The command
+    // search shows such keys after the ones that work.
+    std::string key_taken_by(const SDL_KeyboardEvent& k);
     void vim_text(const char* text);
     void vim_after(u32 result);
     void vim_mouse();

@@ -1735,6 +1735,7 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
     // the program's (Ctrl+F4 still closes the tab).
     if (kCtrlShared && ctrl && !shift && !alt && k.key == SDLK_F4) return Key::kNotMine;
     if (kCtrlShared && ctrl && alt && (k.key == SDLK_LEFT || k.key == SDLK_RIGHT || k.key == SDLK_UP || k.key == SDLK_DOWN)) return Key::kNotMine;  // (the splits)
+    if (kCtrlShared && ctrl && alt && shift) return Key::kNotMine;  // (the splits' sizes, tabs moved to them: Ctrl+Alt+Shift is the editor's)
     // (A command chosen in Command search comes as its key, by the editor's
     // own modifier: copying and the rest are the terminal's to do, and no
     // key of a command is the program's: "Close the tab" is not Ctrl+W to

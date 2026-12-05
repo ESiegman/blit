@@ -506,6 +506,7 @@ struct App::Find {
     std::vector<std::string> item_keys, item_search, item_syms;  // (item_syms: the keys as the box shows them, ⇧⌘P)
     std::vector<u32> item_ids;
     bool capture = false, chord_query = false;  // (and whether what is typed is keys pressed)
+    std::string chord_note;  // (keys looked up that are not the editor's in the tab in front: whose, and the command's key that works)
     bool drop_text = false;  // (the text a key looked up brings is not typed too)
     bool drop_option = false;  // (nor the character Option and a letter types, after a toggle: "®")
     bool secret = false;
@@ -2544,6 +2545,19 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
         f.chord_query = true;
         f.drop_text = true;
         find_query();
+        // (Ctrl+W in Normal mode is Vim's: said, with the key that does
+        // Close the tab there, the first the command search shows.)
+        f.chord_note.clear();
+        const bool mapped = !f.entries.empty() && (f.item_ids[f.entries.front().index] & 0xC0000000u) == kMappingItem;  // (a script's mapping has them first)
+        if (const std::string who = mapped ? std::string() : key_taken_by(k); !who.empty()) {
+            f.chord_note = f.typed + " is " + who + " here";
+            if (!f.entries.empty()) {
+                const Find::Entry& e = f.entries.front();
+                const std::string& keys = f.item_keys[e.index];
+                const std::string first = keys.substr(0, keys.find("  "));
+                f.chord_note += ": " + f.items[e.index] + (first != f.typed ? " is " + first : std::string(" has no other key (Enter runs it)"));
+            }
+        }
         return true;
     }
     if (f.mode == kFindCommand && f.chord_query && k.key == SDLK_BACKSPACE) {  // (keys looked up go whole)
@@ -2908,6 +2922,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
             case kFindCommand:
                 hints = f.capture ? std::span<const Hint>(kHintsCapture) : std::span<const Hint>(kHintsCommand);
                 if (f.capture) where = "Press the keys to look up";
+                else if (f.chord_query && !f.chord_note.empty()) where = f.chord_note;
                 break;
             default: break;
         }
@@ -3454,6 +3469,7 @@ std::string App::find_dump() {
         else out += f.entries[i].kind == Find::Entry::kNew ? "+" + f.entries[i].name : f.entries[i].name + (f.entries[i].dir ? "/" : "");
     }
     if ((f.mode == kFindNames || f.mode == kFindText) && f.shown && f.count() == 0 && !f.shown->note.empty()) out += " (" + f.shown->note + ")";  // (why there is nothing)
+    if (f.mode == kFindCommand && f.chord_query && !f.chord_note.empty()) out += " (" + f.chord_note + ")";  // (keys looked up that are Vim's here)
     return out;
 }
 

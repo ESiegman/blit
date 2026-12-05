@@ -304,12 +304,15 @@ void App::commands_create() {
     own("Move the tab to the split on the right", {key(SDLK_RIGHT, kP | kA | kS)}, [this] { tab_to_split(kEdgeRight); });
     own("Move the tab to the split above", {key(SDLK_UP, kP | kA | kS)}, [this] { tab_to_split(kEdgeTop); });
     own("Move the tab to the split below", {key(SDLK_DOWN, kP | kA | kS)}, [this] { tab_to_split(kEdgeBottom); });
-    // (Where Ctrl with an arrow moves by words: Alt+Shift with it.)
-    const u8 grow = mac ? kP | kC : kA | kS;
-    own("Make the split wider", {key(SDLK_RIGHT, grow)}, [this] { split_grow(true, 1); });
-    own("Make the split narrower", {key(SDLK_LEFT, grow)}, [this] { split_grow(true, -1); });
-    own("Make the split taller", {key(SDLK_DOWN, grow)}, [this] { split_grow(false, 1); });
-    own("Make the split shorter", {key(SDLK_UP, grow)}, [this] { split_grow(false, -1); });
+    // (Where every arrow chord is taken, Ctrl+Alt+Shift with H, J, K, L as
+    // Vim's arrows: a terminal leaves those to the editor, and Alt+Shift's
+    // arrows copy lines, as the Mac's Option+Shift ones do. Vim's Ctrl-W
+    // + - < > do it too.)
+    auto grow = [&](SDL_Keycode arrow, SDL_Keycode letter) { return mac ? key(arrow, kP | kC) : key(letter, kP | kA | kS); };
+    own("Make the split wider", {grow(SDLK_RIGHT, SDLK_L)}, [this] { split_grow(true, 1); });
+    own("Make the split narrower", {grow(SDLK_LEFT, SDLK_H)}, [this] { split_grow(true, -1); });
+    own("Make the split taller", {grow(SDLK_DOWN, SDLK_J)}, [this] { split_grow(false, 1); });
+    own("Make the split shorter", {grow(SDLK_UP, SDLK_K)}, [this] { split_grow(false, -1); });
     // Code.
     sent("Show completions", {key(SDLK_SPACE, kC)});
     sent("Show the function's parameters", {key(SDLK_SPACE, kC | kS)});
@@ -323,14 +326,14 @@ void App::commands_create() {
     own("Switch between header and source", {key(SDLK_F12, kA)}, [this] { lsp_switch_header(); });
     own("Show the file's outline", {key(SDLK_O, kP | kA)}, [this] { lsp_outline(); });
     own("Go to a symbol in the project", {key(SDLK_P, kP | kA)}, [this] { lsp_find_symbols(); });
-    own("Search everywhere", {key(SDLK_K, kP)}, [this] { find_everywhere(); });
+    own("Search everywhere", also({key(SDLK_K, kP)}, {key(SDLK_K, kP | kS)}), [this] { find_everywhere(); });  // (Ctrl+K is Vim's in Normal mode)
     // (Where there is no fourth key to hold with the arrows, Alt+Shift with
     // + and -: every Alt+Shift, Ctrl and Ctrl+Alt arrow is taken there.)
     own("Expand the selection", {mac ? key(SDLK_RIGHT, kP | kS | kC) : key(SDLK_EQUALS, kA | kS)}, [this] { select_grow(true); });
     own("Move the lines up", {key(SDLK_UP, kA)}, [this] { lines_move(-1); });
     own("Move the lines down", {key(SDLK_DOWN, kA)}, [this] { lines_move(1); });
-    own("Copy the lines down", mac ? std::vector<Chord>{key(SDLK_DOWN, kA | kS)} : std::vector<Chord>{}, [this] { lines_copy(1); });  // (elsewhere Alt+Shift+Down makes the split taller)
-    own("Copy the lines up", mac ? std::vector<Chord>{key(SDLK_UP, kA | kS)} : std::vector<Chord>{}, [this] { lines_copy(-1); });
+    own("Copy the lines down", {key(SDLK_DOWN, kA | kS)}, [this] { lines_copy(1); });
+    own("Copy the lines up", {key(SDLK_UP, kA | kS)}, [this] { lines_copy(-1); });
     own("Fold the block at the cursor", {key(SDLK_LEFTBRACKET, kP | kA)}, [this] { fold_close(); });
     own("Unfold the block at the cursor", {key(SDLK_RIGHTBRACKET, kP | kA)}, [this] { fold_open(); });
     own("Fold or unfold the block at the cursor", {}, [this] { fold_toggle(); });
@@ -563,16 +566,18 @@ void App::commands_create() {
     own("Step back out of the function (rr)", {}, [this] { debug_reverse("finish"); });
     own("Continue backwards (rr)", {}, [this] { debug_reverse("continue"); });
     own("Break at a function\xE2\x80\xA6", {}, [this] { debug_break_function(); });
-    own("Add the next match to the carets", {key(SDLK_D, kP)}, [this] { caret_add_match(false); });
+    // (Vim has Ctrl+D and Ctrl+U in every mode: Alt with them too where Ctrl is shared.)
+    own("Add the next match to the carets", also({key(SDLK_D, kP)}, {key(SDLK_D, kA)}), [this] { caret_add_match(false); });
     own("Add carets to every match", {key(SDLK_L, kP | kS)}, [this] { caret_add_match(true); });
     own("Skip this match for the next", {key(SDLK_D, kP | kA | kS)}, [this] { caret_add_match(false, true); });
-    own("Take back the last caret added", {key(SDLK_U, kP)}, [this] { caret_pop(); });
+    own("Take back the last caret added", also({key(SDLK_U, kP)}, {key(SDLK_U, kA)}), [this] { caret_pop(); });
     own("Add a caret at the end of each line selected", {key(SDLK_I, kA | kS)}, [this] { carets_per_line(); });
     own("Select each match of a pattern\xE2\x80\xA6", {}, [this] { carets_by_pattern(false); });
     own("Split the selection by a pattern\xE2\x80\xA6", {}, [this] { carets_by_pattern(true); });
     own("Line the carets up", {}, [this] { carets_align(); });
-    own("Add a caret on the line above", mac ? std::vector<Chord>{key(SDLK_UP, kC | kS)} : std::vector<Chord>{}, [this] { caret_add_line(-1); });
-    own("Add a caret on the line below", mac ? std::vector<Chord>{key(SDLK_DOWN, kC | kS)} : std::vector<Chord>{}, [this] { caret_add_line(1); });
+    // (Ctrl+Shift's arrows select by words where Ctrl is the editor's: Ctrl+Alt+K and J there.)
+    own("Add a caret on the line above", {mac ? key(SDLK_UP, kC | kS) : key(SDLK_K, kP | kA)}, [this] { caret_add_line(-1); });
+    own("Add a caret on the line below", {mac ? key(SDLK_DOWN, kC | kS) : key(SDLK_J, kP | kA)}, [this] { caret_add_line(1); });
     own("Insert a snippet\xE2\x80\xA6", {}, [this] { snippet_pick(); });
     own("Compare with a profile\xE2\x80\xA6", {}, [this] { prof_compare_pick(); });
     own("Open a profile\xE2\x80\xA6", {}, [this] { prof_open_pick(); });
@@ -870,7 +875,18 @@ std::vector<App::PaletteItem> App::palette_items() {
         if (c.waves && !pane_->doc->wave) continue;
         if (c.term && !pane_->doc->term) continue;
         PaletteItem it{c.title, {}, i};
-        for (const Chord& ch : c.keys) it.keys += (it.keys.empty() ? "" : "  ") + chord_text(ch.key, keymod_of(ch.mods));
+        // (The keys that work in the tab in front first: Ctrl+W is Vim's in
+        // Normal mode, so Close the tab shows Ctrl+F4 first there.)
+        std::vector<Chord> keys = c.keys;
+        if (kCtrlShared) std::ranges::stable_partition(keys, [&](const Chord& ch) {
+                SDL_KeyboardEvent e{};
+                e.type = SDL_EVENT_KEY_DOWN;
+                e.key = ch.key;
+                e.mod = keymod_of(ch.mods);
+                e.down = true;
+                return key_taken_by(e).empty();
+            });
+        for (const Chord& ch : keys) it.keys += (it.keys.empty() ? "" : "  ") + chord_text(ch.key, keymod_of(ch.mods));
         if (cfg_.modal)  // (and its keys in Normal mode, for a daily one)
             for (const VimCommandKey& v : kVimCommands)
                 if (c.title == v.title) it.keys += (it.keys.empty() ? "g" : "  g") + std::string(1, v.key);
