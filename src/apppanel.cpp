@@ -6,6 +6,7 @@
 // rebuilt only when something it shows has changed, and the text view is
 // simply told to start further right.
 #include <algorithm>
+#include <filesystem>
 #include <climits>
 #include <cstdlib>
 #include <cmath>
@@ -22,6 +23,7 @@
 #include "look.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
+#include "uipaint.hpp"
 #include "tree.hpp"
 #include "wake.hpp"
 
@@ -276,6 +278,15 @@ struct App::Side {
 
     // The cells as last drawn, and what they were drawn from.
     TextBox box;
+    // In the studio frame, names drawn in the UI typeface over the cells
+    // (left empty): a row, a column, how many columns it may take.
+    struct Label {
+        u32 row = 0, col = 0, most = 0;
+        std::string text;
+        Ink in;
+        int icon = -1;  // (UiIcon) an icon in place of text, in the palette's `in.ink`
+    };
+    std::vector<Label> labels;
     float tones[8][4] = {};  // Popup::tones: [kFieldTone] the fields'
     u64 state = 1, drawn_state = 0, drawn_tree = ~0ull, drawn_diag = ~0ull, drawn_git = 0, drawn_prof = 0, drawn_debug = 0, drawn_build = 0, drawn_bprob = 0, drawn_tests = 0;
     std::string drawn_made;  // (the program the build made, which the Debug and Profile tabs offer)
@@ -1861,6 +1872,17 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         TextBox& box = s.box;
         box.resize(cols, rows);
         Font& font = *font_;
+        s.labels.clear();
+        const bool ui_names = ui_ && studio_on();
+        // A name: in the UI typeface in the studio frame, else in cells.
+        auto name_at = [&](u32 r, u32 c, const std::string& text, u32 fits, Ink in) {
+            if (ui_names) {
+                s.labels.push_back({r, c, fits, text, in});
+                return;
+            }
+            if (width_of(text) <= fits) put(box, font, r, c, text, in);
+            else put(box, font, r, c, fit_text(text, fits), in);
+        };
 
         // The tabs, the one shown on a rounded bar. When their names do not
         // all fit, the others shrink to an icon (or a mark); when even that
@@ -1914,6 +1936,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         }
         if (s.tab_scroll > 0) put(box, font, 0, 0, "\xE2\x80\xB9", ink::kMuted);  // a left-pointing mark
         if (s.tabs_width - s.tab_scroll > room) put(box, font, 0, cols - 1, "\xE2\x80\xBA", ink::kMuted);
+        if (ui_names) std::fill(box.cells.begin(), box.cells.begin() + cols, 0u);  // (the studio frame's header is over them: its tool strip picks the tab)
 
         const bool nerd = font.has(0xE5FF) && font.has(0xE61D);  // the font brings file icons of its own
         auto icon = [&](u32 row, u32 col, const FileIcon& ic) {
@@ -1932,8 +1955,16 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             // The working directory, then its tree.
             const std::string& root = s.tree.root();
             const size_t slash = root.find_last_of('/');
-            icon(1, 0, file_icon("", true, true));
-            put(box, font, 1, 3, fit_text(slash == std::string::npos || root.size() == 1 ? root : root.substr(slash + 1), cols > 3 ? cols - 3 : 0), ink::kStrong);
+            if (ui_names) {
+                std::error_code ec;
+                std::string dir = is_remote(root) ? root : std::filesystem::absolute(root, ec).lexically_normal().string();  // ("." named by the folder it is)
+                while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
+                s.labels.push_back({1, 0, 2, {}, Ink{file_icon("", true, true).ink, 0}, static_cast<int>(UiIcon::kFolderOpen)});
+                name_at(1, 3, dir.size() == 1 ? dir : dir.substr(dir.find_last_of('/') + 1), cols > 3 ? cols - 3 : 0, ink::kStrong);
+            } else {
+                icon(1, 0, file_icon("", true, true));
+                name_at(1, 3, slash == std::string::npos || root.size() == 1 ? root : root.substr(slash + 1), cols > 3 ? cols - 3 : 0, ink::kStrong);
+            }
 
             const std::vector<FileTree::Row>& tree_rows = s.tree.rows();
             // A name being typed for something new takes a line of its own,
@@ -1982,8 +2013,15 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                     input_line(r, depth, n->dir);
                 } else {
                     const bool is_open = open_node && n == open_node;
-                    if (n->dir) put(box, font, r, c0, n->open ? "\xE2\x96\xBE" : "\xE2\x96\xB8", ink::kMuted);  // a small triangle, down or right
-                    icon(r, c0 + 2, file_icon(n->name, n->dir && n->archive != 1, n->open));  // (an archive: its own icon)
+                    if (ui_names) {  // (the studio frame's: a chevron, and a folder or a page in the file's colour)
+                        if (n->dir) s.labels.push_back({r, c0, 2, {}, ink::kMuted, static_cast<int>(n->open ? UiIcon::kChevronDown : UiIcon::kChevronRight)});
+                        const FileIcon fi = file_icon(n->name, n->dir && n->archive != 1, n->open);
+                        const UiIcon shape = n->dir && n->archive != 1 ? (n->open ? UiIcon::kFolderOpen : UiIcon::kFolder) : UiIcon::kFile;
+                        s.labels.push_back({r, c0 + 2, 2, {}, Ink{fi.ink, 0}, static_cast<int>(shape)});
+                    } else {
+                        if (n->dir) put(box, font, r, c0, n->open ? "\xE2\x96\xBE" : "\xE2\x96\xB8", ink::kMuted);  // a small triangle, down or right
+                        icon(r, c0 + 2, file_icon(n->name, n->dir && n->archive != 1, n->open));  // (an archive: its own icon)
+                    }
                     // Its marks at the right (a file's problems and git's
                     // letter, a folder's dot), and dimmed if .gitignore
                     // leaves it out (or a folder above it).
@@ -2015,8 +2053,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                     }
                     const u32 fits = cols > c0 + 5 + (marks_w ? marks_w + 1 : 0) ? cols - c0 - 5 - (marks_w ? marks_w + 1 : 0) : 0;
                     const Ink in = is_open ? ink::kAccentStrong : dim ? ink::kMuted : ink::kText;
-                    if (width_of(n->name) <= fits) put(box, font, r, c0 + 5, n->name, in);
-                    else put(box, font, r, c0 + 5, fit_text(n->name, fits), in);
+                    name_at(r, c0 + 5, n->name, fits, in);
                     if (static_cast<int>(i) == selected) light_row(box, r, s.focus);
                     else if (!s.chosen.empty() && std::ranges::find(s.chosen, s.tree.path_of(n)) != s.chosen.end()) light_row(box, r, false);
                 }
@@ -2217,6 +2254,23 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         edge.cells = &kNoCell;
         edge.border_px = 0;
         edge.bg = theme_.popup_border;
+    }
+    if (ui_ && studio_on() && !s.labels.empty()) {
+        UiPaint& ui = *ui_;
+        ui.over_popups();
+        ui.clip(ox, oy, ox + width - line, oy + h);
+        const float size = 13;
+        const int icon_px = std::min(ch, static_cast<int>(std::lround(14 * scale_)));
+        for (const Side::Label& l : s.labels) {
+            const int x = ox + pad_x + static_cast<int>(l.col) * cw, y = oy + pad_y + static_cast<int>(l.row) * ch;
+            if (l.icon >= 0) {
+                const int size = l.icon == static_cast<int>(UiIcon::kChevronDown) || l.icon == static_cast<int>(UiIcon::kChevronRight) ? icon_px * 3 / 4 : icon_px;
+                ui.icon(static_cast<UiIcon>(l.icon), x + (static_cast<int>(l.most) * cw - size) / 2, y + (ch - size) / 2, size, theme_.palette[l.in.ink]);
+                continue;
+            }
+            ui.text(x, y, ch, l.text, size, theme_.palette[l.in.ink], (l.in.style & Font::kBold) != 0, static_cast<int>(l.most) * cw);
+        }
+        ui.unclip();
     }
 }
 

@@ -93,7 +93,7 @@ struct TextView {
 // and there is a line between each two of them, so the popups grow with it.)
 inline constexpr u32 kMaxViews = 16;
 inline constexpr u32 kMaxPopups = 96;
-inline constexpr u32 kMaxPictures = 256;  // (a PDF's pages, and a box over each line of what is chosen or found on them)
+inline constexpr u32 kMaxPictures = 1024;  // (the chrome's labels and icons, a PDF's pages, and a box over each line of what is chosen or found on them)
 
 // A picture drawn in a frame (one Renderer::image_add() was given).
 struct PictureDraw {

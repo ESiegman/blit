@@ -26,6 +26,7 @@
 #include <fstream>
 
 #include "app.hpp"
+#include "fsio.hpp"
 #include "look.hpp"
 #include "remote.hpp"
 #include "tabbar.hpp"
@@ -104,6 +105,7 @@ struct App::Studio {
     std::vector<Spot> spots;  // this frame's
     Hit hover = kHNone;
     int hover_arg = -1;
+    bool in_status = false;  // the mouse is over the status bar (its parts light under it)
     // The run chooser: which half is open (0 none, 1 the task, 2 the target),
     // its rows, the one lit, and where it hangs from.
     struct Row {
@@ -298,7 +300,10 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
     }
     // The project: its name, a click to open another.
     {
-        std::string name = root_dir.substr(root_dir.find_last_of('/') + 1);
+        std::error_code ec;
+        std::string dir = is_remote(root_dir) ? root_dir : std::filesystem::absolute(root_dir, ec).lexically_normal().string();  // ("." named by the folder it is)
+        while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
+        std::string name = dir.substr(dir.find_last_of('/') + 1);
         if (name.empty()) name = "blit";
         const int tw = std::min(ui.text_w(name, title_pt, true), pt(200));
         const int x1 = x + pt(8) + tw + pt(6) + pt(10) + pt(8);
@@ -487,7 +492,8 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
     if (const int pw = panel_px(); pw > 0) {
         const int hx = panel_x0(), hy = tb, hh = head_px();
         ui.over_popups();
-        ui.rect(hx, hy, pw - 1, hh, c.chrome);
+        ui.rect(hx, hy, pw, hh, c.chrome);
+        ui.rect(hx + pw - std::max(1, look().hair), hy, std::max(1, look().hair), hh, c.line);  // (the panel's edge, as under it)
         const u32 tab = panel_tab();
         ui.text(hx + pt(12), hy, hh, kPanelTitles[tab < std::size(kPanelTitles) ? tab : 0], 12.5f, c.text, true, pw - pt(110));
         int ax = hx + pw - pt(8);
@@ -703,6 +709,8 @@ bool App::studio_mouse_motion(const SDL_MouseMotionEvent& m) {
             hit = it->hit, arg = it->arg;
             break;
         }
+    const bool in_status = status_px() && py >= px_h_ - status_px();
+    if (in_status || in_status != s.in_status) s.in_status = in_status, dirty_ = true;
     if (s.menu && hit == kHMenuRow && arg != s.sel) s.sel = arg, dirty_ = true;
     if (hit != s.hover || arg != s.hover_arg) {
         s.hover = hit, s.hover_arg = arg;
