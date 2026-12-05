@@ -158,10 +158,23 @@ std::string built_program(const std::string& root) {
         }
         return false;
     };
-    auto test_like = [](std::string n) {
+    // (A test's by a word of its name: test or tests on its own, between
+    // _ - . or at a capital (app_tests, unit-test, FooTest), or at its
+    // start; not a program whose name only ends so, as latest or rwtest.)
+    auto test_like = [](const std::string& name) {
+        std::string n = name;
         for (char& c : n) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        return n.starts_with("test") || n.ends_with("test") || n.ends_with("tests") || n.find("_test_") != std::string::npos || n.find(".so") != std::string::npos ||
-               n.ends_with(".dylib") || n == "a.out";
+        if (n.starts_with("test") || n.find(".so") != std::string::npos || n.ends_with(".dylib") || n == "a.out") return true;
+        for (size_t at = 0; at < name.size();) {
+            size_t end = at + 1;
+            while (end < name.size() && name[end] != '_' && name[end] != '-' && name[end] != '.' &&
+                   !(std::isupper(static_cast<unsigned char>(name[end])) && std::islower(static_cast<unsigned char>(name[end - 1]))))
+                ++end;
+            const std::string_view word = std::string_view(n).substr(at, end - at);
+            if (word == "test" || word == "tests" || word == "unittest" || word == "unittests") return true;
+            at = end < name.size() && (name[end] == '_' || name[end] == '-' || name[end] == '.') ? end + 1 : end;
+        }
+        return false;
     };
     auto skipped = [](const std::string& n) {
         return n.starts_with('.') || n == "CMakeFiles" || n == "_deps" || n == "vcpkg_installed" || n == "Testing" || n == "meson-private" || n == "meson-info" ||
