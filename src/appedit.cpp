@@ -139,6 +139,30 @@ bool App::pair_text(const char* text) {
     const char c = text[0];
     if (pair_doc_ != d.id || pair_rev_ != ed.revision()) pair_closers_.clear();
     const u64 cur = ed.cursor();
+    // A closer typed on a line of blanks, where the next thing after it
+    // (over blank lines alone) is the same closer that Enter between a pair
+    // put on a line of its own: that one, on its line as it was (its
+    // indent the opener's); the blank line typed on goes. (Not a second
+    // closer left over, as typing a block's lines one by one would leave.)
+    if (!ed.has_selection() && (c == ')' || c == ']' || c == '}') && !d.closers.at.empty()) {
+        const u64 start = ed.buf.line_start(ed.buf.line_of(cur));
+        bool blank = true;
+        for (u64 at = start; at < cur && blank; ++at) blank = char_at(ed, at) == ' ' || char_at(ed, at) == '\t';
+        u64 p = cur;
+        for (char n = char_at(ed, p); blank && (n == ' ' || n == '\t' || n == '\r' || n == '\n'); n = char_at(ed, ++p)) {}
+        if (blank && p > cur && char_at(ed, p) == c && std::ranges::find(d.closers.at, p) != d.closers.at.end() && ed.buf.line_of(p) > ed.buf.line_of(cur)) {
+            std::erase(d.closers.at, p);
+            // (The lines from the one typed on to the closer's own, which is
+            // kept with its indent.)
+            const u64 keep = ed.buf.line_start(ed.buf.line_of(p));
+            ed.replace(start, keep, "");
+            ed.move_to(start + (p - keep) + 1, false);  // (after it)
+            pair_rev_ = ed.revision();
+            scroll_to_cursor();
+            dirty_ = true;
+            return true;
+        }
+    }
     // Over a closer it put in.
     if (!ed.has_selection() && char_at(ed, cur) == c && std::ranges::find(pair_closers_, cur) != pair_closers_.end()) {
         std::erase(pair_closers_, cur);
@@ -212,6 +236,10 @@ bool App::pair_key(const SDL_KeyboardEvent& k) {
         ed.replace(cur, cur, nl + indent + unit + nl + indent);
         ed.move_to(cur + nl.size() + indent.size() + unit.size(), false);
         pair_closers_.clear();
+        // (The closer, now on a line of its own below: typed again on a
+        // blank line above, it is that one.)
+        if (!d.closers.on) d.ed.listen(&d.closers), d.closers.on = true;
+        d.closers.at.push_back(cur + 2 * nl.size() + 2 * indent.size() + unit.size());
     }
     scroll_to_cursor();
     dirty_ = true;

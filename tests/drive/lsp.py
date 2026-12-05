@@ -468,6 +468,11 @@ def test_formatting_and_completion(t):
     P = t.path("proj")
     t.check("a snippet completed: its stops, the first in three places", got(t, "key:%s;text:for_l;key:ctrl+space;lspwait;key:Return;snippetdump" % TEXT_END), "[4:6-4:7,4:13-4:14,4:22-4:23] 4:17-4:18 4:26-4:26")
     t.check("filled in at each stop", got(t, "key:%s;text:for_l;key:ctrl+space;lspwait;key:Return;text:j;key:Tab;text:10;key:Tab;text:go();lsptext" % TEXT_END), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   / for (j = 0; j < 10; ++j) {go()}")
+    # (A word typed whole, the list offering just it: Return is a new line,
+    # not the word put in again with none, as `end` then `end` was `endend`.)
+    t.check("(listed first, as typed, a longer one after)", got(t, "key:%s;text:beta;key:ctrl+space;lspwait;frame;compdump" % TEXT_END).split(" || ")[0], "beta  void beta() | betaMax  int betaMax(int)")
+    t.check("Return on a completion that is what is typed: a new line", got(t, "key:%s;text:beta;key:ctrl+space;lspwait;frame;key:Return;text:x;lsptext" % TEXT_END), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   / beta / x")
+    t.check("(Tab puts it in all the same)", got(t, "key:%s;text:beta;key:ctrl+space;lspwait;frame;key:Tab;text:x;lsptext" % TEXT_END), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   / betax")
     # One name offered from two modules to import: each row says which.
     t.check("completions alike but for their module: the module beside each", got(t, "key:%s;text:kepler;key:ctrl+space;lspwait;compdump" % TEXT_END).split(" || ")[0], "kepler_dv  orbit.kepler · Auto-import | kepler_dv  orbit.other · Auto-import")
     # An item sent without its documentation: asked for when it is selected.

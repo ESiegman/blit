@@ -289,6 +289,23 @@ struct Doc {
     std::shared_ptr<struct TraceTab> trace;  // a trace's timeline: drawn over it too (apptrace.cpp)
     bool term_closed = false;        // (its program has ended, and that has been seen to)
     std::unique_ptr<Highlights> marks;
+    // The closers that Enter between a pair put on a line of their own
+    // (appedit.cpp): where each is, moved with every edit, forgotten when
+    // an edit takes it. The same closer typed on a blank line above with
+    // only blanks between is that one (no second closer is left).
+    struct PendingClosers final : EditListener {
+        std::vector<u64> at;
+        bool on = false;
+        void on_edit(const TextEdit& e) override {
+            std::erase_if(at, [&](u64& p) {
+                if (p >= e.old_end) {
+                    p = p - e.old_end + e.new_end;
+                    return false;
+                }
+                return p >= e.start;
+            });
+        }
+    } closers;
 
     // (Git's worker may be reading the text: it lets go first.)
     ~Doc() {
@@ -785,6 +802,7 @@ private:
     void request_completion(char trigger);
     bool filter_completions();
     void accept_completion();
+    bool completion_is_typed();
     void show_hover(u64 off, bool at_cursor);
     int lsp_wait_ms() const;
     void lsp_tick();

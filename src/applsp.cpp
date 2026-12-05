@@ -2035,6 +2035,22 @@ bool App::filter_completions() {
     return true;
 }
 
+// Whether the completion chosen is what is typed already (nothing it
+// would change: no snippet, no edit elsewhere).
+bool App::completion_is_typed() {
+    Assist& a = *assist_;
+    if (!a.comp_open || a.sel >= a.shown.size()) return false;
+    const CompletionItem& item = comp_items()[a.shown[a.sel].item];
+    if (!item.extra.empty()) return false;
+    const Editor& ed = pane_->doc->ed;
+    const u64 cur = ed.cursor();
+    u64 from = item.replace_from != ~0ull ? std::min(item.replace_from, cur) : a.comp_anchor;
+    if (from > cur) from = cur;
+    if (cur - from != item.insert.size() || item.insert.empty()) return false;
+    if (item.snippet && item.insert.find_first_of("$\\") != std::string::npos) return false;
+    return ed.buf.text(from, cur - from) == item.insert;
+}
+
 void App::accept_completion() {
     Assist& a = *assist_;
     if (!a.comp_open || a.sel >= a.shown.size()) return;
@@ -2405,6 +2421,15 @@ bool App::lsp_key(const SDL_KeyboardEvent& k) {
                 break;
             case SDLK_RETURN:
             case SDLK_KP_ENTER:
+                // (One that would put in what is typed already, `end` after
+                // `end`: the list goes, and Enter is a new line, as with no
+                // list. Tab takes it all the same.)
+                if (completion_is_typed()) {
+                    lsp_close(kPopCompletion);
+                    return false;
+                }
+                accept_completion();
+                return true;
             case SDLK_TAB: accept_completion(); return true;
             default: break;
         }
