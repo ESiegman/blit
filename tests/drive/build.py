@@ -5,6 +5,7 @@ form (and init.lua's own kinds, blit.project.add). vcpkg is a stand-in
 folder here: its catalog and a port's usage notes, nothing installed.
 """
 
+import glob
 import json
 import os
 import re
@@ -850,6 +851,11 @@ def test_new_board_projects(t):
     t.check("MATLAB: made, main.m open", make("MATLAB", "signal-lab"), "main.m")
     t.check("its files: a package, tests, the build file", files_in(p + "/signal-lab"), "./+signal_lab/add.m ./.blit/run.json ./README.md ./buildfile.m ./main.m ./tests/test_add.m ")
     t.check("the Build tab has buildtool's tasks", run(t, p + "/signal-lab", "buildwait;builddump").split(" | ")[0], "Run: >signal-lab")
+    # Where MATLAB is: its build tool runs the template's checks and tests, and they pass.
+    matlab = shutil.which("matlab") or next(iter(sorted(glob.glob("/Applications/MATLAB_R*.app/bin/matlab"), reverse=True)), None)
+    if matlab:
+        built = subprocess.run([matlab, "-batch", "buildtool"], cwd=p + "/signal-lab", capture_output=True, text=True, timeout=600)
+        t.check("MATLAB's buildtool: the checks and the tests pass", (built.returncode, "Build Successful" in built.stdout), (0, True))
 
 
 def test_the_program_the_build_made(t):

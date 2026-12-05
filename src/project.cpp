@@ -1404,6 +1404,11 @@ fprintf("2 + 3 = %g\n", @PKG@.add(2, 3));
 tests = functiontests(localfunctions);
 end
 
+function setupOnce(testCase)
+% The project's folder on the path, wherever the tests are run from (buildtool's TestTask runs them from theirs).
+testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fileparts(fileparts(mfilename("fullpath")))));
+end
+
 function testSum(testCase)
 verifyEqual(testCase, @PKG@.add(2, 3), 5);
 end
