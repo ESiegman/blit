@@ -1022,7 +1022,8 @@ from outside that repository gets no marks and no blame. From the top:
   given up, the field is emptied again if it was not changed.
 - **Commit**, which says what it will commit: "Commit 3 staged" with files
   staged, "Commit all 54 changes" with none (every change to files git
-  already knows). **Amend the last commit** makes the last commit again
+  already knows), "Stage to commit: 7 new" with only new files git does
+  not know yet. **Amend the last commit** makes the last commit again
   with what is staged: with the field's words as its message, or, with the
   field empty, its own message; with nothing staged and the field empty it
   puts the last commit's message in the field to change first (then Amend
@@ -1033,7 +1034,10 @@ from outside that repository gets no marks and no blame. From the top:
   puts the changes to files git knows away (files it does not know stay);
   a new tag is made on the commit checked out. While one runs its name
   shows there, with Cancel. A branch that follows nothing yet is pushed to
-  `origin` under its own name and follows that from then on. How it went
+  `origin` under its own name and follows that from then on. Pull, Push
+  and Fetch are offered only where there is a remote, and Amend, Stash and
+  New tag… only once there is a commit; until then the branch is listed as
+  having "no commits yet". How it went
   (or git's complaint, if it did not) appears on the line below. A folder
   that is not a repository gets a row that makes it one.
 - **Conflicts**, **Staged** and **Changes**: the files, each with git's

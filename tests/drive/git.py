@@ -422,6 +422,15 @@ def test_outside_any_repository(t):
     check(t, "a file in no repository", run(t, alone, "frame;gitdump"), "no repository")
 
 
+def test_a_new_repository(t):
+    setup(t)
+    subprocess.run(["rm", "-rf", t.path("new")])
+    git(t, None, "init", "-q", "-b", "trunk", t.path("new"))
+    t.write("new/a.txt", "a\n")
+    t.write("new/include/x.h", "x\n")
+    check(t, "no commit yet: the branch it is on listed all the same, untracked folders with their slash", run(t, t.path("new/a.txt"), "frame;gitwait;gitdump"), "trunk | changes ?:a.txt ?:include/ | branches *trunk | commits 0 | lines")
+
+
 LONG = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\ntwelve\nthirteen\nfourteen\n"
 CHANGED = "one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\nA\nB\nC\neleven\ntwelve\nthirteen\nfourteen\n"
 CODE = "int parse(const char* s, int n) {\n    return n;\n}\n"

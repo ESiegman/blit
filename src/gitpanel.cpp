@@ -301,6 +301,10 @@ bool GitPanel::take_status(Git::Result& r) {
         g.given.clear();
     }
     g.branches = std::move(r.branches);
+    // A branch with no commit yet (a new repository's) is none git lists,
+    // but it is where you are: shown, as checked out.
+    if (!g.status.branch.empty() && g.status.head.empty() && std::ranges::none_of(g.branches, [](const GitBranch& b) { return b.current; }))
+        g.branches.insert(g.branches.begin(), GitBranch{g.status.branch, true, false});
     g.log = std::move(r.log);
     g.log_of = std::move(r.log_of);
     g.log_find = std::move(r.log_find);
@@ -743,8 +747,13 @@ void GitPanel::git_rows() {
         // each thing to do (reached with Up and Down like the files), then
         // how the last of them went.
         for (u32 k = 0; k < std::max<u32>(1, g.field_rows); ++k) g.rows.push_back({kRowMessage, k});
+        // (Pull, Push and Fetch only where there is a remote to do them
+        // with; Amend and Stash only where there is a commit.)
+        const bool remote = !g.status.origin.empty() || !g.status.upstream.empty() || std::ranges::any_of(g.branches, [](const GitBranch& b) { return b.remote; });
+        const bool born = !g.status.head.empty();
         for (const u32 a : {kActCommit, kActAmend, kActPull, kActPush, kActFetch, kActStageAll, kActStash, kActNewBranch, kActNewTag, kActBlame})
-            g.rows.push_back({kRowAction, a});
+            if ((remote || (a != kActPull && a != kActPush && a != kActFetch)) && (born || (a != kActAmend && a != kActStash && a != kActNewTag)))
+                g.rows.push_back({kRowAction, a});
         if (g.status.merging) g.rows.push_back({kRowAction, kActAbortMerge});
         if (g.status.rebasing || g.status.picking) g.rows.push_back({kRowAction, kActContinue});
         if (g.status.rebasing) g.rows.push_back({kRowAction, kActAbortRebase});
@@ -859,8 +868,8 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
         const int pad_y = tl.look.pad_y;
         if (px < host_.panel_px() && py >= pad_y) hover = (py - pad_y) / font.cell_h();
     }
-    u32 staged = 0, tracked = 0;  // (what a commit takes: the staged files, else every change to a file git knows)
-    for (const GitEntry& e : g.status.entries) staged += e.staged(), tracked += e.unstaged() && e.index != '?';
+    u32 staged = 0, tracked = 0, untracked = 0;  // (what a commit takes: the staged files, else every change to a file git knows)
+    for (const GitEntry& e : g.status.entries) staged += e.staged(), tracked += e.unstaged() && e.index != '?', untracked += e.index == '?';
     // A field's tone, along a whole row.
     auto tone = [&](u32 r) {
         u32* line = box.cells.data() + static_cast<size_t>(r) * cols;
@@ -931,6 +940,7 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
                 if (staged) label = "Commit " + std::to_string(staged) + " staged";
                 else if (tracked == 1) label = "Commit 1 change";
                 else if (tracked) label = "Commit all " + std::to_string(tracked) + " changes";
+                else if (untracked) label = "Stage to commit: " + std::to_string(untracked) + " new";
                 else label = "Nothing to commit";
                 in = staged || tracked ? ink::kAccentStrong : ink::kMuted;  // (the tab's one button)
                 break;
@@ -1024,10 +1034,14 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
                 // sign that stages or unstages it.
                 const bool sign = cols > 8 && (lit || static_cast<int>(r) == hover);
                 const u32 fits = cols > 4 + (sign ? 2 : 0) ? cols - 4 - (sign ? 2 : 0) : 0;
-                const std::string_view name = name_of(e.path);
+                // (A new folder git names with its slash: the folder is its
+                // name, and what is before it where it is.)
+                std::string_view path = e.path;
+                while (path.size() > 1 && path.back() == '/') path.remove_suffix(1);
+                const std::string_view name = name_of(path);
                 const u32 c = put(box, font, r, 4, fit_text(name, fits), ink::kText);
-                if (name.size() < e.path.size() && c + 2 < 4 + fits)
-                    put(box, font, r, c + 1, fit_text(std::string_view(e.path).substr(0, e.path.size() - name.size()), 4 + fits - c - 1, true), ink::kMuted);
+                if (name.size() < path.size() && c + 2 < 4 + fits)
+                    put(box, font, r, c + 1, fit_text(path.substr(0, path.size() - name.size()), 4 + fits - c - 1, true), ink::kMuted);
                 if (sign) {
                     put(box, font, r, cols - 1, is_staged ? "\xE2\x88\x92" : "+", ink::kText);
                     g.words.push_back({r, cols - 2, cols, is_staged ? static_cast<u32>(kActUnstage) : static_cast<u32>(kActStage)});
@@ -1037,7 +1051,8 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
             case kRowBranch: {
                 const GitBranch& b = g.branches[row.index];
                 if (b.current) put(box, font, r, 2, "*", ink::kAccentStrong);  // the one checked out: where you are
-                put(box, font, r, 4, fit_text(b.name, cols > 4 ? cols - 4 : 0), b.current ? ink::kStrong : b.remote ? ink::kMuted : ink::kText);
+                const u32 c = put(box, font, r, 4, fit_text(b.name, cols > 4 ? cols - 4 : 0), b.current ? ink::kStrong : b.remote ? ink::kMuted : ink::kText);
+                if (b.current && g.status.head.empty() && c + 16 < cols) put(box, font, r, c + 1, "no commits yet", ink::kMuted);
                 break;
             }
             case kRowCommit: {  // its lanes, its hash, what points at it, its subject
