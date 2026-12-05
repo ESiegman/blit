@@ -305,16 +305,18 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
         std::string name = dir.substr(dir.find_last_of('/') + 1);
         if (name.empty()) name = "blit";
+        const bool welcome = !root && start_shown();  // (no folder yet: the welcome page)
+        if (welcome) name = "Open a Project";
         const int tw = std::min(ui.text_w(name, title_pt, true), pt(200));
         const int x1 = x + pt(8) + tw + pt(6) + pt(10) + pt(8);
         if (hovered(kHProject)) ui.rect(x, by, x1 - x, bh, c.hover, pt(6));
-        ui.text(x + pt(8), by, bh, name, title_pt, c.text, true, pt(200));
+        ui.text(x + pt(8), by, bh, name, title_pt, welcome ? c.muted : c.text, true, pt(200));
         ui.icon(UiIcon::kChevronDown, x + pt(8) + tw + pt(6), by + (bh - pt(10)) / 2, pt(10), c.muted);
         spot(x, by, x1, by + bh, kHProject, 0, "Open a folder\xE2\x80\xA6");
         x = x1 + pt(4);
     }
     // The branch.
-    if (const GitSummary g = git_summary(); g.repo) {
+    if (const GitSummary g = git_summary(); g.repo && !(!root && start_shown())) {
         const std::string br = g.branch.empty() ? "(" + g.head + ")" : g.branch;
         const int tw = std::min(ui.text_w(br, title_pt), pt(160));
         const int x1 = x + pt(8) + pt(14) + pt(6) + tw + pt(6) + pt(10) + pt(8);

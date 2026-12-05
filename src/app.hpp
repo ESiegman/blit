@@ -1496,6 +1496,8 @@ private:
     bool start_mouse_down(const SDL_MouseButtonEvent& b);
     bool start_mouse_motion(const SDL_MouseMotionEvent& m);
     void start_layout(FrameDesc& fd);
+    void start_studio(FrameDesc& fd);  // (the studio frame's welcome page, over the cells)
+    void start_template(const std::string& kind);  // the New project tab, with a kind chosen
     std::string start_dump();
     // The start screen's New project tab (appstart.cpp, project.cpp).
     void project_page(bool on);
