@@ -249,6 +249,7 @@ struct Doc {
     i64 disk_stamp = 0;                    // the file's change time when it was last read or written
     std::optional<std::string> renamed_from;  // (Save as: the name it had, back again if the save fails)
     bool disk_moved = false;               // its file changed on disk under changes of its own: the next save asks first
+    bool gone = false;                     // its file is no longer on disk (moved or deleted elsewhere): the tab says so; saving writes it back
     bool save_over = false;                // (and the answer was to save over it)
     // A tab that shows something made and not a file (a diff, a commit):
     // what it is called, that it is not to be typed in, and its colours.
@@ -537,6 +538,7 @@ private:
     std::shared_ptr<const HdlIndex> hdl_index_now();
     bool hdl_far(const std::string& root, std::function<void()> then = {}, bool again = false);  // another machine's design read (false: still to come; again: read once more first)
     void hdl_list_problems(const std::string& list, const struct FileList& fl);
+    void file_gone(const std::string& path);  // apphdl.cpp: a file no longer on disk: the problems found in it (a file list's) gone
     void hdl_far_done();                                                     // (Wake::kHdl)
     bool hdl_far_busy() const;
     bool hdl_wait_far(std::function<void()> then);  // (true: the design is another machine's, still to come; then run once it has)
@@ -692,6 +694,7 @@ private:
     void run_config_take();
     void run_config_edit();
     void debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how = {}, const std::string& from = {});
+    void debug_take_once(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env);  // (a test's: for its session alone)
     // A build first, where the folder has one (the run configuration's
     // `build`, else the Build tab's Build): `go` runs once it has gone well,
     // at once where there is none; one that fails says so, and `go` never
@@ -799,6 +802,7 @@ private:
     void stop_lsp(bool keep_server = false);  // keep_server: the next file may be one for it too
     void sync_lsp();
     void lsp_close(u32 what);
+    void hover_quiet();
     void request_completion(char trigger);
     bool filter_completions();
     void accept_completion();
@@ -957,6 +961,7 @@ private:
     void find_ask(u64 id, const std::string& host, const std::string& prompt, bool secret);
     u64 find_ask_id() const;
     void find_drop_ask();
+    void find_any_name();  // (the box just opened by find_choose(kFindOpen): a name not there is an answer too)
     void find_choose(int mode, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> chose, bool onto = false);
     void find_choose_item(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chose, const std::string& typed = {});
     void find_ask_footer(const std::string& question, bool warning = false);  // (warning: what went wrong, not a question)
@@ -1560,6 +1565,8 @@ private:
     void panel_session(bool* open, std::string* tab, int* cols) const;  // (apppanel.cpp)
     void panel_session_set(bool open, const std::string& tab, int cols);
     std::string build_chosen() const;  // (appbuild.cpp) the Run button's task
+    void cmake_new_config(const std::string& root);  // (appcmake.cpp) a build folder with a compiler and build type chosen, configured
+    std::vector<std::string> build_programs();  // (appcmake.cpp) every program the build makes that is there: the one it made, CMake's executables
     std::string build_program();  // (appbuild.cpp) the program the folder's build made, for Debug and Profile with none chosen
     void build_choose(const std::string& key);
     bool run_config_choose(const std::string& name);
@@ -1907,6 +1914,7 @@ private:
     // A dump that changes (a rerun, or a simulation still writing it): read
     // again or read on, once its tab is on show; one shown or read again
     // for a run that ended (appsim.cpp).
+    void wave_read_if_changed(struct WaveView& v);  // appwave.cpp: a dump changed on disk read again, its tab behind or not
     void wave_recheck();
     void wave_show(const std::string& full, bool front, bool again);
     void wave_changed(const std::string& full);
@@ -2042,7 +2050,7 @@ private:
     struct PyUi;
     std::optional<PyFound> py_known(const std::string& dir);
     void py_when(const std::string& dir, std::function<void()> then);
-    static std::string py_wait(const std::shared_ptr<PyUi>& py, const std::string& dir, const std::string& top);
+    static std::string py_wait(const std::shared_ptr<PyUi>& py, const std::string& dir, const std::string& top, PyFound* found = nullptr);
     std::string py_top(const std::string& dir) const;
     std::shared_ptr<PyUi>& py_ui();
     void py_sync();
@@ -2153,6 +2161,7 @@ private:
     void term_new_here();
     Pane* dock_show(Pane* above);  // on show, brought back, or made below `above` (nullptr: no room)
     Pane* dock_pane() const;       // on show: the split; else nullptr
+    Pane* open_target();           // where a file or a view opened now goes: the split in front, not the terminals' (appterm.cpp)
     void dock_hide();
     bool term_may_close(size_t i);  // the tab's program still running: asked first (false: the user said no)
     size_t term_busy_count();       // programs still running in terminals, hidden ones too
@@ -2340,6 +2349,7 @@ private:
     void debug_do(u32 i);
     void debug_panel_click(int row, int col, const SDL_MouseButtonEvent& b);
     bool debug_panel_key(const SDL_KeyboardEvent& k);
+    void debug_panel_wheel(float dy);
     void debug_marks(FrameDesc& fd);
     void debug_set(const std::string& what, const std::string& value);
     void debug_wait(const std::string& state);
@@ -2666,12 +2676,16 @@ private:
     enum Edge : u8 { kEdgeLeft, kEdgeRight, kEdgeTop, kEdgeBottom, kEdgeNone };
     void tab_to_split(Edge edge);
     void split_grow(bool across, int by);
+    void splits_equal();
+    void split_fill();  // (the split in front given the window, its neighbours a sliver; again: as they were)
+    std::vector<std::pair<SplitNode*, float>> split_filled_;  // (the shares split_fill() changed, to put back)
     Pane* split_pane(Pane* target, Edge edge);  // a new pane with no files yet, on that side of target
     void pane_beside(Pane* p, Pane* target, Edge edge);  // a pane, out of the tree and back in on that side of target
     void split_close();                         // Cmd+Shift+W: the split with the keyboard goes, its tabs to the one beside it
     void remove_pane(Pane* p);                  // takes it out of the arrangement and lets it go
     std::unique_ptr<Pane> take_pane(Pane* p, float* room);  // takes it out and keeps it whole (room: the share it had)
     bool put_pane(std::unique_ptr<Pane>& p, Pane* target, Edge edge, float room);  // puts it back beside target
+    Pane* pane_under_all(std::unique_ptr<Pane>* away);  // a pane along the window's bottom, under every split (away's, put back, else a new one)
     void split_room(Pane* p, float room);       // the share of the room it and its other half have that it gets
     void move_doc(Pane* from, size_t index, Pane* to, size_t at);
     void focus_towards(Edge edge);
@@ -2751,7 +2765,7 @@ private:
     void plug_update();
     void plug_list();
     std::string script_set(const std::string& key, const std::string& value, const std::string& from);
-    void script_set_command(const std::string& arg);
+    void script_set_command(const std::string& arg, bool local = false);
     bool set_complete(int by);  // Tab (1) or Shift+Tab (-1) on a ":set" command line
     // Choose a theme: every one tried as the choice comes to it, Esc puts
     // the one there was back, Enter writes it into init.lua (in its tab,

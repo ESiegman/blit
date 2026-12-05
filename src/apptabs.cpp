@@ -580,6 +580,7 @@ std::vector<std::string> App::tab_labels(const Pane& p) const {
         for (size_t k = 0; k < p.docs.size() && !twice; ++k) twice = k != i && base_name(p.docs[k]->ed.path) == name;
         // (A long one cut to its last columns: that is where names differ.)
         labels[i] = fit_text(twice ? with_folder(path) : name, kMaxLabel, true);
+        if (p.docs[i]->gone) labels[i] += " (deleted)";
     }
     return labels;
 }
@@ -622,6 +623,7 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
         for (const std::shared_ptr<Doc>& d : pane_->docs) {
             mix(d->id);
             mix(d->ed.modified());
+            mix(d->gone);
             mix(std::hash<std::string>{}(d->ed.path));
             mix(std::hash<std::string>{}(d->title));
         }

@@ -182,9 +182,11 @@ bool StreamPlot::write_whole() {
         error_ = std::string("cannot write ") + tmp + ": " + std::strerror(errno);
         return false;
     }
-    std::string head = "$version blit plot $end\n$timescale 1us $end\n$scope module " + scope_ + " $end\n";
+    // (Its numbers at the top, in no scope: named as the lines name them,
+    // the port they come from the tab's name.)
+    std::string head = "$version blit plot $end\n$timescale 1us $end\n";
     for (u32 v = 0; v < names_.size(); ++v) head += "$var real 64 " + id_of(v) + " " + names_[v] + " $end\n";
-    head += "$upscope $end\n$enddefinitions $end\n";
+    head += "$enddefinitions $end\n";
     std::fwrite(head.data(), 1, head.size(), out_);
     for (const Row& r : rows_) write_row(r);
     std::fflush(out_);

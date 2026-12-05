@@ -50,7 +50,7 @@ def test_a_folder_edited_as_text(t):
     t.check("asked first, all of it said", [l for l in got if l.startswith(("Move", "Rename", "Make", "in @"))],
             ["Move to the Trash b.txt", "Rename a.txt to docs/a.txt", "Make new.txt", "Make the folder made/", "in @/work?"])
     t.check("done, said, and the folder read again, as saved", got[-4:],
-            ["blit: All 4 done", ">[a.txt work/*]", "docs/ / made/ / sub/ / .hidden / new.txt / ", "NORMAL work/ | Ln 5, Col 1 Tabs LF Plain text"])
+            ["blit: All 4 done", ">[a.txt work/*]", "docs/ / made/ / sub/ / .hidden / new.txt / ", "NORMAL work/ | Ln 5, Col 1 Spaces: 4 LF Plain text"])
     t.check("the folder now", tree(t, "work"), [".hidden", "docs/a.txt", "made/", "new.txt", "sub/inner.txt"])
     t.check("what went: in the Trash", os.listdir(t.path("trash")), ["b.txt"])
 
@@ -88,7 +88,7 @@ def test_enter_on_a_line(t):
         w + "/a.txt",
     )
     t.check("a folder: in the same tab; a file: opened", [l for l in out if l.startswith((">[", "NORMAL"))],
-            [">[a.txt sub/*]", ">[a.txt sub/ inner.txt*]", "NORMAL inner.txt | Ln 1, Col 1 Tabs LF Plain text"])
+            [">[a.txt sub/*]", ">[a.txt sub/ inner.txt*]", "NORMAL inner.txt | Ln 1, Col 1 Spaces: 4 LF Plain text"])
     t.check("(the folder's text)", [l for l in out if " / " in l], ["inner.txt / "])
 
 

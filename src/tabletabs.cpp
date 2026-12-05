@@ -281,6 +281,7 @@ struct TableShared {
     bool working = false;  // (a job under way)
     bool plotting = false;  // (a plot being drawn)
     bool computing = false;  // (a kernel's values being read)
+    std::string python;      // (a data file's engine's Python, once found: data_open)
 };
 
 struct TableView {
@@ -315,7 +316,10 @@ struct TableView {
     DataKind data = DataKind::kNone;
     bool members = false;
     std::shared_ptr<const std::string> data_bytes;
-    std::string python;
+    std::string engine_python() const {  // (as the first read found it)
+        std::lock_guard lock(sh->mu);
+        return sh->python.empty() ? std::string("python3") : sh->python;
+    }
     std::string member;
     u64 page = 0, pages = 1, data_total = 0;
     std::jthread pictured;  // (a dataset being written out to be shown as a picture)
@@ -426,8 +430,8 @@ struct TableView {
 // A data file's first read (datafile.hpp): an .npy's array, an .npz's
 // list of arrays, or what its engine reads (a Parquet file's rows, a
 // workbook's sheets, an HDF5 file's datasets), on the reader's thread.
-void data_open(const std::string& full, const std::string& name, DataKind kind, bool have, std::string given, const std::string& python, const std::shared_ptr<TableShared>& sh,
-               std::stop_token stop, TableDone& d) {
+void data_open(const std::string& full, const std::string& name, DataKind kind, bool have, std::string given, const std::function<std::string()>& python_of,
+               const std::shared_ptr<TableShared>& sh, std::stop_token stop, TableDone& d) {
     if (kind == DataKind::kNpy || kind == DataKind::kNpz) {
         if (!have) {
             auto fetched = [&](u64 done, u64) {
@@ -451,6 +455,11 @@ void data_open(const std::string& full, const std::string& name, DataKind kind, 
     }
     std::string host, there = full;
     if (is_remote(full)) split_remote(full, &host, &there);
+    const std::string python = python_of ? python_of() : std::string("python3");
+    {
+        std::lock_guard lock(sh->mu);
+        sh->python = python;
+    }
     EngineRead r;
     if (!engine_read(kind, host, there, python, kEngineRowsMost, stop, &r, &d.why)) return;
     d.members = r.listing;
@@ -1000,7 +1009,7 @@ struct TableTabs::Impl {
         say(v, {});  // (what was said of the slice before)
         const DataKind kind = v.data;
         std::shared_ptr<const std::string> bytes = v.data_bytes;
-        const std::string full = v.path, python = v.python, name = v.name;
+        const std::string full = v.path, python = v.engine_python(), name = v.name;
         const bool whole = v.listing == nullptr;  // (the file is the array: an .npy)
         v.src.reset();
         v.table = member;
@@ -1058,7 +1067,7 @@ struct TableTabs::Impl {
             const std::string full = host_name.empty() ? out_there : remote_prefix(host_name) + out_there;
             say(v, "Writing " + v.member + " as an array\xE2\x80\xA6");
             std::shared_ptr<TableShared> sh = v.sh;
-            const std::string python = v.python, member = v.member;
+            const std::string python = v.engine_python(), member = v.member;
             v.pictured = std::jthread([sh, host_name, there, python, member, out_there, full](std::stop_token stop) {
                 std::string why;
                 TableDone d;
@@ -1337,9 +1346,10 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
     if (have) given = std::move(*bytes);
     if (const DataKind data = data_kind(full); data != DataKind::kNone) {  // (NumPy, Parquet, a workbook, HDF5: datafile.hpp)
         v->data = data;
-        if (data != DataKind::kNpy && data != DataKind::kNpz) v->python = impl_->host.python_for(full);
-        impl_->read(*v, [full, name = v->name, sh, have, data, given = std::move(given), python = v->python](std::stop_token stop, TableDone& d) mutable {
-            data_open(full, name, data, have, std::move(given), python, sh, stop, d);
+        std::function<std::string()> python_of;
+        if (data != DataKind::kNpy && data != DataKind::kNpz) python_of = impl_->host.python_for(full);
+        impl_->read(*v, [full, name = v->name, sh, have, data, given = std::move(given), python_of = std::move(python_of)](std::stop_token stop, TableDone& d) mutable {
+            data_open(full, name, data, have, std::move(given), python_of, sh, stop, d);
         });
         return v;
     }

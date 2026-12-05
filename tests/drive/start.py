@@ -61,7 +61,7 @@ def test_when_it_shows(t):
 def test_its_keys(t):
     setup(t)
     forget(t)
-    t.check("n: an empty file, and what is typed goes into it", run(t, "text:n;text:hi;frame;statusdump"), "untitled ● | Ln 1, Col 3 Tabs LF Plain text")
+    t.check("n: an empty file, and what is typed goes into it", run(t, "text:n;text:hi;frame;statusdump"), "untitled ● | Ln 1, Col 3 Spaces: 4 LF Plain text")
     t.check("Esc: gone", run(t, "key:Escape;frame;startdump"), "no start screen")
     t.check("j and k, Down and Up choose", run(t, "text:j;text:j;text:j;key:Down;key:Up;frame;startdump"), "start n:New file p:New project… o:Open a file… >f:Go to file s:Search in files d:Open a folder… r:Connect to a server… c:Settings q:Quit")
     # The application's own chords reach it past the page: Command search, Go
@@ -79,7 +79,7 @@ def test_its_keys(t):
     t.check("Enter does what is chosen: the box that finds files", run(t, "text:j;text:j;text:j;key:Return;findwait;finddump"), "names [] 2 of 2 : >notes.txt src/main.cpp")
     t.check("o: a file opened by its path", run(t, "text:o;finddump"), "open [~/work/] 3 : >../ src/ notes.txt")
     t.check("Esc shuts the box, and the start screen is still there", run(t, "text:o;key:Escape;frame;startdump"), "start n:New file p:New project… >" + ACTIONS[len("n:New file p:New project… ") :])
-    t.check("a file opened from the box: the start screen is gone", run(t, "text:o;text:notes.txt;key:Return;frame;statusdump"), "notes.txt | Ln 1, Col 1 Tabs LF Plain text")
+    t.check("a file opened from the box: the start screen is gone", run(t, "text:o;text:notes.txt;key:Return;frame;statusdump"), "notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text")
     shutil.copy(t.path("init.lua"), t.path("settings.lua"))
     t.check("c: the settings screen, in place of the empty tab", run(t, "text:c;frame;dump", init="settings"), ">[Settings*]")
     t.check("with Vim: n, then Vim's keys", run(t, "text:n;text:ihello;key:Escape;frame;vimdump", init="modal"), "NORMAL |  | 1:5 | hello")
@@ -98,7 +98,7 @@ def test_opened_lately(t):
     with open(t.path("recent"), "a") as f:
         f.write("d\t%s/src\nf\t%s/gone.txt\n" % (W, W))
     t.check("shown with numbers; one that is gone is left out", run(t, "startdump"), "start >n:New file %s 1:~/work/src/main.cpp 2:~/work/notes.txt 3:~/work/src/" % AFTER_N)
-    t.check("a number opens it", run(t, "text:2;frame;statusdump"), "notes.txt | Ln 1, Col 1 Tabs LF Plain text")
+    t.check("a number opens it", run(t, "text:2;frame;statusdump"), "notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text")
     t.check("a folder: it is the first of those opened lately now, and the start screen stays", run(t, "text:3;frame;startdump"), "start n:New file %s >1:~/work/src/ 2:~/work/notes.txt 3:~/work/src/main.cpp" % AFTER_N)
     t.check("and it is the working directory", run(t, "text:1;frame;lua:print(blit.workdir())"), "blit: ~/work/src")
 

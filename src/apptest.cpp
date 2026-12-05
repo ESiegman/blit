@@ -450,8 +450,20 @@ void App::test_find() {
         if (!runner_said.empty()) said = runner_said + (said.empty() ? "" : "; " + said);
         if (no_ctest) said = not_installed("ctest", host) + (said.empty() ? "" : "; " + said);
         if (no_ctest) f.missing = not_installed("ctest", host) + ", so CTest's tests are not listed";
+        // (Formal runs listed without sby to run them: said above them, before a run fails them all.)
+        if (std::ranges::any_of(f.tests, [](const TestCase& t) { return t.runner == TestCase::kFormal; })) {
+            std::string out;
+            if (!fs_run(root, exports + "command -v sby >/dev/null 2>&1 || echo blit-no-sby", &out, 10000) || out.starts_with("blit-no-sby"))
+                f.missing += (f.missing.empty() ? "" : "; ") + not_installed("sby", host) + ": the formal runs cannot run (YosysHQ's OSS CAD Suite has it)";
+        }
+        // (A folder of HDL: its runners named, not C's and Python's.)
+        const bool hdl = std::ranges::any_of(folders, [](const std::string& d) {
+            return std::ranges::any_of(fs_list(d), [](const FsEntry& e) { return !e.dir && (e.name.ends_with(".sv") || e.name.ends_with(".v") || e.name.ends_with(".vhd") || e.name.ends_with(".vhdl")); });
+        });
         if (f.tests.empty())
-            f.note = dirs.empty() && !python ? "No tests found: CTest's are found in a build folder that has been configured, pytest's beside a test_*.py, and a build's test task (make test) in the Build tab"
+            f.note = dirs.empty() && !python && said.empty() && hdl ? "No tests found: SymbiYosys's .sby files, VUnit's run.py and SVUnit's *_unit_test.sv are looked for in the folder and the folders in it, "
+                                                                      "a build's test task in the Build tab, and init.lua's blit.tests.add adds another runner"
+                     : dirs.empty() && !python && said.empty() ? "No tests found: CTest's are found in a build folder that has been configured, pytest's beside a test_*.py, and a build's test task (make test) in the Build tab"
                      : said.empty()          ? "No tests found"
                                              : "No tests found: " + said;
         {
@@ -795,14 +807,18 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
             if (u.tests[i].runner == TestCase::kOutput) return run_task(u.tests[i].dir);
         return;
     }
-    // (Once the folder's build, where it has one, has gone well.)
-    build_first("the tests", [this, root = u.root, cmd, title = pick.size() == 1 ? u.tests[pick[0]].name : std::string("Tests")] {
+    // (Once the folder's build, where it has one, has gone well; not for
+    // an HDL runner's tests or formal runs alone, which build what they
+    // need themselves, where the folder's make is often a simulation.)
+    auto go = [this, root = u.root, cmd, title = pick.size() == 1 ? u.tests[pick[0]].name : std::string("Tests")] {
         TestUi& v = *testui_;
         v.term = build_command(root, cmd, title);
         v.running = true;
         ++test_gen_;
         dirty_ = true;
-    });
+    };
+    if (std::ranges::all_of(pick, [&](size_t i) { return u.tests[i].runner == TestCase::kHdl || u.tests[i].runner == TestCase::kFormal; })) return go();
+    build_first("the tests", std::move(go));
 }
 
 void App::test_run_failed() {
@@ -1001,8 +1017,10 @@ void App::test_output(const std::string& task, const std::string& key, const std
             TestCase& t = u.tests[i];
             if (t.runner == TestCase::kOutput && t.group == group) after = i + 1;
             if (t.id != r.name || !(t.runner == TestCase::kCTest || t.runner == TestCase::kFramework || (t.runner == TestCase::kOutput && t.group == group))) continue;
+            // (CTest's line in the output says only "Failed": the message its
+            // report gave, what the test said, is kept.)
+            if (!r.message.empty() || r.result != static_cast<int>(TestCase::kFailed)) t.message = r.message;
             t.result = static_cast<TestCase::Result>(r.result);
-            t.message = r.message;
             t.seconds = 0;
             marked = true;
         }
@@ -1073,6 +1091,12 @@ void App::test_on_save_toggle() {
 void App::test_saved(const std::string& path) {
     if (!testui_) return;
     TestUi& u = *testui_;
+    // (A file that makes tests saved here: they are found again.)
+    if (const std::string name = path.substr(path.rfind('/') + 1);
+        !u.root.empty() && path.starts_with(u.root + "/") && (name.ends_with(".sby") || name.ends_with("_unit_test.sv") || (u.tests.empty() && name.starts_with("test_") && name.ends_with(".py")))) {
+        if (!u.running) test_find();
+        return;
+    }
     if (!u.on_save || u.running || u.root.empty() || !path.starts_with(u.root + "/")) return;
     std::vector<size_t> which, failed;
     for (size_t i = 0; i < u.tests.size(); ++i) {
@@ -1254,7 +1278,7 @@ void App::test_debug(size_t i) {
     for (size_t k = 1; k < t.command.size(); ++k) args += (args.empty() ? "" : " ") + sh_word(t.command[k]);
     std::vector<std::string> env;
     if (const BuildTask* c = run_config()) env = c->env;
-    debug_take(t.command[0], args, t.cwd.empty() ? t.dir : t.cwd, env);
+    debug_take_once(t.command[0], args, t.cwd.empty() ? t.dir : t.cwd, env);  // (the Debug tab's own program kept for after)
     debug_start();
 }
 

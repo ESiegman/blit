@@ -27,6 +27,7 @@
 #include <cstring>
 #include <ctime>
 #include <map>
+#include <optional>
 #include <random>
 #include <set>
 #include <mutex>
@@ -198,6 +199,30 @@ std::string server_said(std::string_view errors) {
 // Why an expression could not be evaluated, in a line: a debugger's
 // "error:" line, without where in the expression it was ("<user
 // expression 1>:1:1: use of undeclared identifier 'x'" is the last part).
+// A C++ name as shown (its own kept for the debugger): libc++'s and
+// libstdc++'s inline namespaces, ABI tags and default allocators left out,
+// "std::__1::vector<geo::Point, std::__1::allocator<geo::Point>>::operator[][abi:ne200100]"
+// as "std::vector<geo::Point>::operator[]".
+std::string display_name(std::string_view name) {
+    std::string s(name);
+    for (const std::string_view ns : {"std::__1::", "std::__cxx11::", "std::__ndk1::"})
+        for (size_t at; (at = s.find(ns)) != std::string::npos;) s.replace(at, ns.size(), "std::");
+    for (size_t at; (at = s.find("[abi:")) != std::string::npos;) {
+        const size_t end = s.find(']', at);
+        if (end == std::string::npos) break;
+        s.erase(at, end - at + 1);
+    }
+    // (", std::allocator<T>>" after T: the default, left out.)
+    for (size_t at = 0; (at = s.find(", std::allocator<", at)) != std::string::npos;) {
+        size_t i = at + 17;
+        int depth = 1;
+        while (i < s.size() && depth) depth += s[i] == '<' ? 1 : s[i] == '>' ? -1 : 0, ++i;
+        if (depth) break;
+        s.erase(at, i - at);
+    }
+    return s;
+}
+
 std::string why_not(std::string_view m) {
     std::string_view line;
     // (debugpy's is Python's traceback: its last line says what it was, "NameError: name 'x' is not defined".)
@@ -219,7 +244,18 @@ std::string why_not(std::string_view m) {
         if (const size_t close = line.find('>'); close != std::string_view::npos)
             if (const size_t sp = line.find(": ", close); sp != std::string_view::npos) line = line.substr(sp + 2);
     while (!line.empty() && (line.back() == ' ' || line.back() == '\r')) line.remove_suffix(1);
-    return line.empty() ? std::string("not available") : std::string(line);
+    std::string out = line.empty() ? std::string("not available") : std::string(line);
+    // (lldb's hint, on a later line, is what says why: "perhaps because it
+    // was optimized out". Kept, in short where it is that.)
+    if (const size_t h = m.find("Hint: "); h != std::string_view::npos) {
+        std::string_view hint = m.substr(h + 6);
+        hint = hint.substr(0, std::min(hint.find('\n'), hint.size()));
+        if (hint.find("optimized out") != std::string_view::npos || hint.find("optimised out") != std::string_view::npos) out += " (optimized out: a Debug build has it)";
+        else if (!hint.empty()) out += " (" + std::string(hint) + ")";
+    } else if (m.find("DW_OP_entry_value") != std::string_view::npos || m.find("variable not available") != std::string_view::npos) {
+        out = "optimized out";
+    }
+    return out;
 }
 
 std::string trimmed(std::string_view s) {
@@ -656,6 +692,14 @@ struct Debugger::State : DebugSession {
     std::string program, args, cwd;
     std::vector<std::string> env;  // ("NAME=value": a run configuration's, given the debugger and so the program)
     BuildTask::Debug conf;         // (and its "debug": the debugger, the request, the arguments laid over blit's...)
+    // What was chosen before a test was debugged (its program and words for
+    // that session alone): put back as the session ends.
+    struct Chosen {
+        std::string from, program, args, cwd;
+        std::vector<std::string> env;
+        BuildTask::Debug conf;
+    };
+    std::optional<Chosen> chosen_before;
     bool board_waiting = false;    // F5 on a board: its build and flash under way, the session after them
     std::shared_ptr<const std::atomic<bool>> board_gone;  // the last board session's debugger (and its gdb server) let go of
     // Processes attached to that are being let go of (each debugger ending
@@ -880,6 +924,7 @@ struct Debugger::State : DebugSession {
     };
     std::vector<Row> rows;
     u32 sel = 0, top = 0;
+    i32 wheel = 0;  // (rows the mouse wheel has scrolled by since the panel was drawn)
     bool waves_open = false;  // the GPU's waves listed (below the variables), not one row
     // The other sessions, and whether one of them is in this one's place for
     // a moment (to hear from its debugger, or be sent breakpoints).
@@ -1069,8 +1114,21 @@ void Debugger::debug_toggle_break(i64 at) {
     }
     if (d.ed->path.empty() || !d.file) return;
     const std::string path = full_path(d.ed->path);
-    const u32 line = static_cast<u32>(at >= 0 ? static_cast<u64>(at) : d.ed->buf.line_of(d.ed->cursor()));
+    u32 line = static_cast<u32>(at >= 0 ? static_cast<u64>(at) : d.ed->buf.line_of(d.ed->cursor()));
     State::Lines& lines = u.breaks[path];
+    // (A Python file's blank or comment line has no code to stop at, and
+    // debugpy would take the line before, maybe another branch's: the next
+    // line of code instead, as the cursor's line means.)
+    if (path.ends_with(".py") && !lines.contains(line)) {
+        const Buffer& b = d.ed->buf;
+        auto code = [&](u64 l) {
+            const std::string t = trimmed(b.text(b.line_start(l), d.ed->line_end(l) - b.line_start(l)));
+            return !t.empty() && t[0] != '#';
+        };
+        u64 l = line;
+        while (l + 1 < b.line_count() && !code(l) && l - line < 50) ++l;
+        if (code(l)) line = static_cast<u32>(l);
+    }
     if (!lines.erase(line)) lines.emplace(line, State::Break{});
     if (lines.empty()) {
         u.breaks.erase(path);
@@ -1488,6 +1546,12 @@ void Debugger::debug_session_take(const std::vector<std::string>& lines) {
 }
 
 // A run configuration chosen: what it runs is what is debugged.
+void Debugger::debug_take_once(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env) {
+    State& u = *s_;
+    if (!u.chosen_before && u.state == State::kIdle) u.chosen_before = State::Chosen{u.from, u.program, u.args, u.cwd, u.env, u.conf};
+    debug_take(program, args, cwd, env);
+}
+
 void Debugger::debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how, const std::string& from) {
     State& u = *s_;
     u.from = from;
@@ -1972,6 +2036,20 @@ void Debugger::debug_py_child(const std::string& args) {
     u.pid = pid;
 }
 
+// Linux's Yama lets a process be traced by its parent alone where
+// kernel.yama.ptrace_scope is 1 or more: said, with what to do, where it is.
+static std::string ptrace_hint(const std::string& remote) {
+#if defined(__APPLE__)
+    if (remote.empty()) return {};
+#endif
+    std::string scope;
+    if (!fs_read(remote + "/proc/sys/kernel/yama/ptrace_scope", &scope, 64)) return {};
+    scope = trimmed(scope);
+    if (scope.empty() || scope == "0") return {};
+    return "; kernel.yama.ptrace_scope is " + scope + (remote.empty() ? std::string() : " on " + remote.substr(6)) +
+           ", which lets only a program's parent trace it (sudo sysctl kernel.yama.ptrace_scope=0 allows it until the next boot; or debug the program from its start)";
+}
+
 // The native debugger (lldb-dap's, gdb's) attached to the process the
 // Python session in front runs, beside it: its C and C++ code's stack.
 void Debugger::debug_native_too() {
@@ -2158,15 +2236,52 @@ void Debugger::debug_start() {
         const std::string root = host_.folder();
         std::string start = (!root.empty() ? root : host_.default_workdir()) + "/";
         if (const char* home = SDL_getenv("HOME"); home && *home && start.starts_with(home)) start = "~" + start.substr(std::strlen(home));
-        host_.ask(Host::kFile, "Program to debug", start, [this](const std::string& p) {
+        choose_program(start, [this](const std::string& p) {
             s_->program = p;
             s_->from.clear();
             s_->conf = {};  // (a program of its own: the machine's debugger)
-            debug_start();
+            // (Its arguments asked for once, before it runs: a test program
+            // run with none fails as it starts. Enter: none.)
+            host_.ask(Host::kText, "Arguments for " + p.substr(p.find_last_of('/') + 1) + " (Enter: none)", s_->args, [this](const std::string& a) {
+                s_->args = a;
+                debug_start();
+            });
         });
         return;
     }
+    // (A board's firmware, chosen as a program, the Run button on another
+    // task: not debugged here either, the board's configuration said.)
+    if (const BuildTask* bc = host_.board_config(); bc && bc->debug.adapter.empty() && board_preset(bc->board).empty()) {
+        const std::string root = host_.build_root();
+        auto full = [&](const std::string& p) { return p.empty() || p.starts_with('/') || root.empty() ? p : root + "/" + p; };
+        if (!u.program.empty() && (u.program == full(bc->board.elf) || u.program == full(bc->program))) {
+            u.error = undebuggable_why(*bc);
+            if (!host_.panel_px()) host_.panel_toggle();
+            host_.panel_show_debug();
+            ++gen_;
+            host_.redraw();
+            return;
+        }
+    }
     host_.build_first("Debug", [this] { debug_launch(); });  // (the folder's build first, where it has one)
+}
+
+// A program to debug: the build's own listed first (CMake's executables,
+// as made), then any file; none known, the file box at once.
+void Debugger::choose_program(const std::string& start, std::function<void(const std::string&)> then) {
+    std::vector<std::string> progs = host_.build_programs();
+    // (A Python file in front: it, first.)
+    if (const Front f = host_.front(); f.file && f.ed && f.ed->path.ends_with(".py")) progs.insert(progs.begin(), full_path(f.ed->path));
+    if (progs.empty()) return host_.ask(Host::kFile, "Program to debug", start, std::move(then));
+    const std::string root = host_.folder();
+    std::vector<std::string> items;
+    for (const std::string& p : progs) items.push_back(!root.empty() && p.starts_with(root + "/") ? p.substr(root.size() + 1) : p);
+    items.push_back("Another program\xE2\x80\xA6");
+    host_.choose_item("Program to debug", std::move(items), [this, progs, start, then](int i) {
+        if (i < 0) return;
+        if (static_cast<size_t>(i) < progs.size()) return then(progs[static_cast<size_t>(i)]);
+        host_.ask(Host::kFile, "Program to debug", start, then);
+    });
 }
 
 void Debugger::debug_launch() {
@@ -2174,8 +2289,12 @@ void Debugger::debug_launch() {
     if (u.state != State::kIdle || u.program.empty()) return;  // (started meanwhile, another way)
     const BuildTask::Debug& how = u.conf;
     const bool as_module = u.program.starts_with("-m ");  // (python -m's: from the folder)
-    const std::string dir = !u.cwd.empty() ? u.cwd : as_module ? (!host_.folder().empty() ? host_.folder() : host_.default_workdir()) : parent_of(u.program);
     const bool python = how.adapter == "debugpy" || (how.adapter.empty() && (u.program.ends_with(".py") || as_module));
+    // (A Python file of the project's runs from the project's folder, as
+    // its relative paths mean: as other IDEs run it. A program, from its own.)
+    const std::string folder = host_.folder();
+    const bool from_folder = as_module || (python && !folder.empty() && u.program.starts_with(folder + "/"));
+    const std::string dir = !u.cwd.empty() ? u.cwd : from_folder ? (!folder.empty() ? folder : host_.default_workdir()) : parent_of(u.program);
     if (python && !host_.py_debug_ready(as_module ? dir : parent_of(u.program), [this] { debug_launch(); })) return;  // (the project's Python, and debugpy for it, first: then here, built already)
     const bool attach = how.request == "attach";
     // (Its input and output in a terminal tab: as the run configuration says,
@@ -2740,6 +2859,11 @@ void Debugger::debug_fault_take() {
     u.fault = r.fault ? std::make_shared<const FaultReport>(std::move(r)) : nullptr;
     u.fault_busy = false;
     if (!u.background) debug_fault_fill(true);
+    // (The editor at the line that faulted, not in the handler's spin loop
+    // where the core stopped: gdb's unwind through a trap may not reach it.)
+    if (u.fault && u.fault->pc && !u.background)
+        if (const auto it = u.fault_where.find(u.fault->pc & 0xFFFFFFFFu); it != u.fault_where.end() && !it->second.path.empty())
+            host_.open_at(u.remote.empty() ? it->second.path : u.here(it->second.path), it->second.line ? it->second.line - 1 : 0, false, true);
     ++gen_;
     host_.redraw();
 }
@@ -3381,6 +3505,8 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                        v.dap->request(request, args, [this, request](const Dap::Message& r) {
                            if (!r.success) {
                                s_->error = (request == "launch" ? "cannot launch it: " : "cannot attach: ") + (r.message.empty() ? std::string("the debugger said no") : r.message);
+                               if (request == "attach" && (r.message.find("not permitted") != std::string::npos || r.message.find("ptrace") != std::string::npos))
+                                   s_->error += ptrace_hint(s_->remote);
                                if (s_->board) s_->error += server_said(s_->dap->errors());
                                s_->end_soon = true;
                            } else if (s_->how == "attach") {
@@ -3424,6 +3550,11 @@ void Debugger::debug_end() {
     }
     u.dap.reset();
     u.state = State::kIdle;
+    if (u.chosen_before) {  // (a test's session over: the program chosen before it, again)
+        State::Chosen& c = *u.chosen_before;
+        u.from = std::move(c.from), u.program = std::move(c.program), u.args = std::move(c.args), u.cwd = std::move(c.cwd), u.env = std::move(c.env), u.conf = std::move(c.conf);
+        u.chosen_before.reset();
+    }
     if (u.board) host_.board_stopped(false);  // (the Kernel tab: a read under way given up)
     if (!u.chain_back.empty()) {  // (a chain under way: ended with the session it waited on)
         host_.notify("The chained sessions stopped: " + u.name + "'s session ended before it stopped", 1);
@@ -3449,8 +3580,10 @@ void Debugger::debug_end() {
     if (u.snapshot()) u.how.clear();
     for (State::Watch& w : u.watches) w.value.clear(), w.failed = false;
     u.asking = 0;
-    // Another session waiting takes its place (not while one is in it for a moment).
+    // Another session waiting takes its place (not while one is in it for a moment);
+    // why this one ended, if it failed, said first: its row goes with it.
     if (!u.background && !u.others.empty()) {
+        if (!u.error.empty()) host_.notify(u.name + ": " + u.error, 1);
         u.session() = std::move(u.others.back());
         u.others.pop_back();
         if (u.state == State::kStopped && u.frame < u.frames.size()) debug_frame(u.frame, true);
@@ -3692,6 +3825,15 @@ void Debugger::debug_stack() {
         const bool instructions = debug_disasm_front();
         u32 first = 0;
         while (!instructions && first < v.frames.size() && v.frames[first].path.empty()) ++first;
+        // (Another thread chosen, not the one that stopped: its first frame
+        // in the project's own files, past the library's it is waiting in,
+        // a vector's operator[], a mutex's wait.)
+        if (const std::string root = host_.folder(); !instructions && thread != v.stopped_thread && !root.empty())
+            for (u32 i = first; i < v.frames.size(); ++i)
+                if (v.frames[i].path.starts_with(root + "/")) {
+                    first = i;
+                    break;
+                }
         debug_frame(first < v.frames.size() ? first : 0, !instructions);
         if (v.board && !v.fault_looked && thread == v.stopped_thread) debug_fault_look();  // (a board's stop: at a fault?)
         if (v.board && thread == v.stopped_thread) debug_periph_stopped();  // (its peripherals read again, those shown)
@@ -4103,6 +4245,8 @@ void Debugger::debug_sync_session(bool* stopped) {
                 why = "debugpy is not installed for " + py + (py.starts_with("uv run") ? " (uv add --dev debugpy)" : "") + host_.py_debugpy_why(u.remote);
             }
             if (!missing.empty()) why = missing;
+            if (u.how == "attach" && (why.find("not permitted") != std::string::npos || why.find("ptrace:") != std::string::npos)) why += ptrace_hint(u.remote);
+            if (u.how == "attach" && why.empty() && u.state == State::kStarting) why = "the debugger ended before it attached to " + std::to_string(u.pid);
             if (u.error.empty() && !why.empty()) u.error = why;
         }
         debug_end();
@@ -4147,7 +4291,11 @@ void Debugger::debug_evaluate(const std::string& start) {
         v.dap->request("evaluate", "{\"expression\":" + quoted(e) + frame + ",\"context\":\"watch\"}", [this, e](const Dap::Message& m) {
             State& w = *s_;
             if (w.asking) --w.asking;
-            w.print(e + " = " + (m.success ? std::string(m.body()["result"].str()) : "(" + m.message + ")") + "\n");
+            const std::string said = e + " = " + (m.success ? std::string(m.body()["result"].str()) : "(" + m.message + ")");
+            w.print(said + "\n");
+            // (Said where it was asked too: the console, where it is kept,
+            // may be shut. A long answer cut, the console has it whole.)
+            if (!m.success || !m.body()["result"].str().empty()) host_.notify(said.size() > 400 ? said.substr(0, 400) + "\xE2\x80\xA6 (the debug console has it all)" : said, m.success ? 0 : 1);
             ++gen_;
             host_.redraw();
         });
@@ -4525,9 +4673,13 @@ void Debugger::debug_memory_pick() {
 
 // The memory tab's title: its address space's, if not the default.
 static std::string memory_title(const std::string& space, const std::string& name = {}, u64 addr = 0) {
-    std::string t = name.empty() ? std::string("Memory") : "Memory: " + name;
-    if (addr && !name.empty() && name.find("0x") == std::string::npos) t += " (" + hex(addr) + ")";
-    if (!space.empty()) t += " [" + space + "]";
+    // ("Memory: it (0x5555...)"; a space's, "Memory (local): 0xff80", a
+    // memory reference's own name, local#0xff80, as its address.)
+    std::string t = space.empty() ? std::string("Memory") : "Memory (" + space + ")";
+    std::string n = name;
+    if (const size_t h = n.find('#'); h != std::string::npos) n = n.substr(h + 1);
+    if (!n.empty()) t += ": " + n;
+    if (addr && !n.empty() && n.find("0x") == std::string::npos) t += " (" + hex(addr) + ")";
     return t;
 }
 
@@ -4864,7 +5016,7 @@ void Debugger::debug_memory_save() {
     State& u = *s_;
     if (!u.mem_doc || u.mem_last.empty()) return host_.notify("No memory is shown (Show memory at\xE2\x80\xA6)");
     const std::string suggest = host_.default_workdir() + "/memory-" + hex(u.mem_last_addr).substr(2) + ".bin";
-    host_.ask(Host::kFile, "Save the memory shown (" + std::to_string(u.mem_last.size()) + " bytes from " + hex(u.mem_last_addr) + ") to", suggest, [this](const std::string& path) {
+    host_.ask(Host::kNewFile, "Save the memory shown (" + std::to_string(u.mem_last.size()) + " bytes from " + hex(u.mem_last_addr) + ") to", suggest, [this](const std::string& path) {
         State& v = *s_;
         if (path.empty()) return;
         std::string raw;
@@ -4980,29 +5132,44 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     // and its value, or (quietly) what it is when not set. A board's
     // firmware has no arguments or folder: its ELF, and the board.
     const bool firmware = rc && rc->board.set && !u.from.empty();
-    {
-        Row& h = add(State::kProgram, 0, firmware ? "Firmware" : "Program", ink::kHeading);
-        if (u.from.empty() && !dbg.empty()) h.after = "\xC2\xB7 " + dbg;
-    }
-    // (None chosen: the program the folder's build made, which F5 takes.)
-    if (const std::string made = u.program.empty() && u.from.empty() ? host_.build_program() : std::string(); !made.empty()) {
-        const std::string root = host_.build_root(), path = made.starts_with(root + "/") ? made.substr(root.size() + 1) : shown(made);
-        const bool room = width_of(path) + 2 + 14 <= cols;  // (the note where the path fits whole beside it, else the path alone)
-        Row& r = add(State::kProgram, 0, fit_text(path, cols > 2 ? cols - 2 : 1, true), ink::kText, 2);
-        if (room) r.after = "\xC2\xB7 the build's";
+    // (While a session runs: the program, its arguments and folder on one
+    // row, so that the stack and the values have the room. Enter on it, or
+    // the session's end, gives each its own again.)
+    if (u.state != State::kIdle && !firmware && !by_matlab && !(rc && rc->board.set) && !u.program.empty()) {
+        add(State::kProgram, 0, firmware ? "Firmware" : "Program", ink::kHeading);
+        std::string line = u.program.substr(u.program.find_last_of('/') + 1) + (u.args.empty() ? "" : " " + u.args);
+        const std::string dir = u.cwd.empty() ? std::string() : shown(u.cwd);
+        Row& r = add(State::kProgram, 0, fit_text(line, cols > 2 ? cols - 2 : 1), ink::kText, 2);
+        if (!dir.empty()) r.after = "in " + dir.substr(dir.find_last_of('/') + 1);
+        if (u.from.empty() && !dbg.empty()) r.after += (r.after.empty() ? "" : " ") + std::string("\xC2\xB7 ") + dbg;
     } else {
-        add(State::kProgram, 0, u.program.empty() ? "Choose a program\xE2\x80\xA6" : fit_text(shown(u.program), cols > 2 ? cols - 2 : 1, true), u.program.empty() ? ink::kMuted : ink::kText, 2);
-    }
-    if (!firmware && by_matlab) {  // (MATLAB at its prompt runs the statement, not its launcher's -batch: that, as run.json writes it)
-        add(State::kArgs, 0, "Statement", ink::kHeading);
-        add(State::kArgs, 0, fit_text(rc->matlab, cols > 2 ? cols - 2 : 1), ink::kText, 2);
-        add(State::kCwd, 0, "Working directory", ink::kHeading);
-        add(State::kCwd, 0, u.cwd.empty() ? "The program's folder" : fit_text(shown(u.cwd), cols > 2 ? cols - 2 : 1, true), u.cwd.empty() ? ink::kMuted : ink::kText, 2);
-    } else if (!firmware) {
-        add(State::kArgs, 0, "Arguments", ink::kHeading);
-        add(State::kArgs, 0, u.args.empty() ? "None" : u.args, u.args.empty() ? ink::kMuted : ink::kText, 2);
-        add(State::kCwd, 0, "Working directory", ink::kHeading);
-        add(State::kCwd, 0, u.cwd.empty() ? "The program's folder" : fit_text(shown(u.cwd), cols > 2 ? cols - 2 : 1, true), u.cwd.empty() ? ink::kMuted : ink::kText, 2);
+        {
+            Row& h = add(State::kProgram, 0, firmware ? "Firmware" : "Program", ink::kHeading);
+            if (u.from.empty() && !dbg.empty()) h.after = "\xC2\xB7 " + dbg;
+        }
+        // (None chosen: the program the folder's build made, which F5 takes.)
+        if (const std::string made = u.program.empty() && u.from.empty() ? host_.build_program() : std::string(); !made.empty()) {
+            const std::string root = host_.build_root(), path = made.starts_with(root + "/") ? made.substr(root.size() + 1) : shown(made);
+            const bool room = width_of(path) + 2 + 14 <= cols;  // (the note where the path fits whole beside it, else the path alone)
+            Row& r = add(State::kProgram, 0, fit_text(path, cols > 2 ? cols - 2 : 1, true), ink::kText, 2);
+            if (room) r.after = "\xC2\xB7 the build's";
+        } else {
+            add(State::kProgram, 0, u.program.empty() ? "Choose a program\xE2\x80\xA6" : fit_text(shown(u.program), cols > 2 ? cols - 2 : 1, true), u.program.empty() ? ink::kMuted : ink::kText, 2);
+        }
+        if (!firmware && by_matlab) {  // (MATLAB at its prompt runs the statement, not its launcher's -batch: that, as run.json writes it)
+            add(State::kArgs, 0, "Statement", ink::kHeading);
+            add(State::kArgs, 0, fit_text(rc->matlab, cols > 2 ? cols - 2 : 1), ink::kText, 2);
+            add(State::kCwd, 0, "Working directory", ink::kHeading);
+            add(State::kCwd, 0, u.cwd.empty() ? "The program's folder" : fit_text(shown(u.cwd), cols > 2 ? cols - 2 : 1, true), u.cwd.empty() ? ink::kMuted : ink::kText, 2);
+        } else if (!firmware) {
+            add(State::kArgs, 0, "Arguments", ink::kHeading);
+            add(State::kArgs, 0, u.args.empty() ? "None" : u.args, u.args.empty() ? ink::kMuted : ink::kText, 2);
+            add(State::kCwd, 0, "Working directory", ink::kHeading);
+            // (A project's Python file, or a module: from the project's folder, as debug_launch runs it.)
+            const std::string folder = host_.folder();
+            const bool project_py = u.program.starts_with("-m ") || (u.program.ends_with(".py") && !folder.empty() && u.program.starts_with(folder + "/"));
+            add(State::kCwd, 0, !u.cwd.empty() ? fit_text(shown(u.cwd), cols > 2 ? cols - 2 : 1, true) : project_py ? "The project's folder" : "The program's folder", u.cwd.empty() ? ink::kMuted : ink::kText, 2);
+        }
     }
     // The run configuration's board, where it has one: its probe and port (Enter chooses them).
     if (rc && rc->board.set) {
@@ -5020,6 +5187,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         add(State::kBoard, 0, !probe.empty() ? fit_text(kind.empty() ? probe : kind, w) : !sim.empty() ? sim : !b.port.empty() ? b.port : "Choose the probe\xE2\x80\xA6", probe.empty() && sim.empty() && b.port.empty() ? ink::kMuted : ink::kText, 2);
         if (!probe.empty() && !kind.empty() && !b.probe.empty()) add(State::kBoard, 0, fit_text(b.probe, w), ink::kMuted, 2);
         if (!probe.empty() && !b.port.empty()) add(State::kBoard, 0, fit_text(b.port, w, true), ink::kMuted, 2);
+        if (!probe.empty() && !sim.empty()) add(State::kBoard, 0, fit_text("F5 debugs on " + sim + ", not the board", w), ink::kMuted, 2);  // (flashed through the probe, debugged on the simulator)
         if (undebuggable && u.error.empty())  // (F5's error says it whole, below)
             for (std::string& line : wrap_words("F5 has no debugger through it: give the board a \"debug\" (openocd, probe-rs, jlink, qemu)", w)) add(State::kBoard, 0, std::move(line), ink::kWarning, 2);
     }
@@ -5070,8 +5238,15 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     };
     if (u.state == State::kStopped && !u.exception.empty()) {  // the exception it stopped at, and what the debugger says of it
         heading("Exception", 0);
-        add(State::kNone, 0, u.exception, ink::kError);
-        for (size_t i = 0; i < u.exception_lines.size() && i < 40; ++i) add(State::kNone, 0, u.exception_lines[i], ink::kMuted, 2);
+        // (Wrapped: the part that matters, which file, which argument, is its end.)
+        for (std::string& line : wrap_words(u.exception, cols)) add(State::kNone, 0, std::move(line), ink::kError);
+        const std::string folder = host_.folder();
+        for (size_t i = 0; i < u.exception_lines.size() && i < 40; ++i) {
+            std::string l = u.exception_lines[i];
+            // (A traceback's paths, the project's from its folder.)
+            for (size_t at; !folder.empty() && (at = l.find(folder + "/")) != std::string::npos;) l.erase(at, folder.size() + 1);
+            for (std::string& w : wrap_words(l, cols > 2 ? cols - 2 : 1)) add(State::kNone, 0, std::move(w), ink::kMuted, 2);
+        }
     }
     if (!u.others.empty()) {  // (one alone is the tab's own)
         static const char* const kWord[] = {"not running", "starting", "running", "stopped"};
@@ -5121,14 +5296,30 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         const bool quiet = below < u.frames.size() && u.frame < below &&
                            std::ranges::none_of(u.frames.begin() + below, u.frames.end(), [](const State::Frame& f) { return !f.path.empty(); });
         if (!quiet) below = static_cast<u32>(u.frames.size());
+        // (A run of three or more frames outside the project, a library's
+        // (pybind11's templates, CPython's eval loop, libstdc++'s), between
+        // the project's own: one quiet row, unless the one shown is in it.)
+        const std::string root = host_.folder();
+        auto outside = [&](u32 i) { return !root.empty() && !u.frames[i].path.starts_with(root + "/"); };
+        auto any_own = [&] { return std::ranges::any_of(u.frames, [&](const State::Frame& f) { return !root.empty() && f.path.starts_with(root + "/"); }); };
+        const bool fold = any_own();
         for (u32 i = 0; i < u.frames.size(); ++i) {
             if (i == below) {
                 const u32 n = static_cast<u32>(u.frames.size()) - below;
                 add(State::kNone, 0, std::to_string(n) + (n == 1 ? " system frame" : " system frames") + " (what started main)", ink::kMuted);
                 break;
             }
+            if (fold && i > 0 && outside(i)) {
+                u32 j = i;
+                while (j < below && j < u.frames.size() && outside(j) && j != u.frame) ++j;
+                if (j - i >= 3) {
+                    add(State::kNone, 0, std::to_string(j - i) + " frames in libraries", ink::kMuted).mark = " ";
+                    i = j - 1;
+                    continue;
+                }
+            }
             const State::Frame& f = u.frames[i];
-            Row& r = add(State::kFrame, i, f.name, i == u.frame ? ink::kStrong : f.path.empty() ? ink::kMuted : ink::kText);
+            Row& r = add(State::kFrame, i, display_name(f.name), i == u.frame ? ink::kStrong : f.path.empty() ? ink::kMuted : ink::kText);
             r.mark = i == u.frame ? "\xE2\x96\xB8" : " ";  // (the one shown: where you are)
             r.mark_ink = ink::kAccent;
             if (!f.path.empty()) r.after = base_name(f.path) + ":" + std::to_string(f.line);
@@ -5258,8 +5449,13 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     if (!u.output.empty() || !u.partial.empty()) {
         heading("Output", 0);
         const size_t from = u.output.size() > 200 ? u.output.size() - 200 : 0;
-        for (size_t i = from; i < u.output.size(); ++i) add(State::kNone, 0, u.output[i]);
-        if (!u.partial.empty()) add(State::kNone, 0, u.partial);
+        // (A line wider than the tab wrapped: its end is what it says. One that fits, as written.)
+        auto line = [&](const std::string& l) {
+            if (width_of(l) <= cols) return void(add(State::kNone, 0, l));
+            for (std::string& w : wrap_words(l, cols)) add(State::kNone, 0, std::move(w));
+        };
+        for (size_t i = from; i < u.output.size(); ++i) line(u.output[i]);
+        if (!u.partial.empty()) line(u.partial);
     }
     // The chosen row: one that does something.
     if (chose && (u.sel >= out.size() || out[u.sel].act != chosen_act || out[u.sel].index != chosen_index))
@@ -5277,6 +5473,18 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
             }
     }
     const u32 body = rows > 2 ? rows - 2 : 0;
+    if (u.wheel) {  // (the wheel: the rows move, and the chosen one with them where it would leave the view)
+        const i64 most = out.size() > body ? static_cast<i64>(out.size() - body) : 0;
+        u.top = static_cast<u32>(std::clamp<i64>(static_cast<i64>(u.top) + u.wheel, 0, most));
+        u.wheel = 0;
+        auto pick = [&](u32 from, int step) {
+            for (i64 i = from; i >= static_cast<i64>(u.top) && i < static_cast<i64>(std::min<size_t>(out.size(), u.top + body)); i += step)
+                if (out[static_cast<size_t>(i)].act != State::kNone) return u.sel = static_cast<u32>(i), true;
+            return false;
+        };
+        if (u.sel < u.top) pick(u.top, 1);
+        else if (body && u.sel >= u.top + body) pick(u.top + body - 1, -1);
+    }
     if (u.sel < u.top) u.top = u.sel;
     if (body && u.sel >= u.top + body) u.top = u.sel - body + 1;
     if (out.size() <= body) u.top = 0;
@@ -5290,7 +5498,10 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         const u32 key_w = row.key.empty() ? 0 : width_of(row.key) + 2;
         const u32 room = cols > c + key_w ? cols - c - key_w : 0;
         const std::string& text = row.act == State::kThread && row.text.empty() && row.index < u.threads.size() ? u.threads[row.index].name : row.text;
-        c = put(box, font, 2 + r, c, fit_text(text, room), row.ink);
+        // (What follows a row, a frame's file:line, kept whole: the text is
+        // cut first, down to a dozen cells.)
+        const u32 after_w = row.after.empty() ? 0 : width_of(row.after) + 1;
+        c = put(box, font, 2 + r, c, fit_text(text, after_w && room > after_w + 12 ? room - after_w : room), row.ink);
         if (!row.after.empty() && c + 3 < cols - key_w) put(box, font, 2 + r, c + 1, fit_text(row.after, cols - key_w - c - 1), ink::kMuted);
         if (key_w && key_w < cols) put(box, font, 2 + r, cols - key_w + 2, row.key, ink::kMuted);
         if (field ? row.act == chosen && row.indent > 0 : u.top + r == u.sel) light_row(box, 2 + r, focused);
@@ -5319,7 +5530,17 @@ void Debugger::debug_do(u32 i) {
         });
     };
     switch (row.act) {
-        case State::kProgram: field("Program to debug", &u.program, kFindOpen); break;
+        case State::kProgram: {
+            std::string start = u.program;
+            if (start.empty()) start = (!host_.folder().empty() ? host_.folder() : host_.default_workdir()) + "/";
+            if (const char* home = SDL_getenv("HOME"); home && *home && start.starts_with(home)) start = "~" + start.substr(std::strlen(home));
+            choose_program(start, [this](const std::string& v) {
+                s_->program = v;
+                ++gen_;
+                host_.redraw();
+            });
+            break;
+        }
         case State::kArgs: field("Arguments", &u.args, kFindInput); break;
         case State::kCwd: field("Working directory", &u.cwd, kFindFolder); break;
         case State::kBoard: host_.probe_choose(); break;
@@ -5409,6 +5630,13 @@ void Debugger::debug_panel_click(int row, int col, const SDL_MouseButtonEvent& b
     State& u = *s_;
     if (b.button != SDL_BUTTON_LEFT || row < 2) return;
     debug_do(u.top + static_cast<u32>(row - 2));
+}
+
+void Debugger::debug_panel_wheel(float dy) {
+    if (!s_ || dy == 0) return;
+    s_->wheel -= static_cast<i32>(std::lround(dy * 3));
+    ++gen_;
+    host_.redraw();
 }
 
 bool Debugger::debug_panel_key(const SDL_KeyboardEvent& k) {
@@ -5586,6 +5814,8 @@ void Debugger::debug_marks(std::span<const View> views) {
                 std::map<std::string, std::string, std::less<>> values;
                 for (const State::Var& v : u.vars) {
                     if (v.depth != 1 || v.name.empty() || v.unreadable) continue;
+                    // (One that cannot be read, optimized out, said on no line: the Variables list says it once.)
+                    if (v.value.starts_with("<error") || v.value.starts_with("<optimized out") || v.value.starts_with("<not available") || v.value == "optimized out") continue;
                     std::string value = v.value.substr(0, v.value.find("  ("));
                     for (char& ch : value)
                         if (ch == '\n' || ch == '\r' || ch == '\t') ch = ' ';

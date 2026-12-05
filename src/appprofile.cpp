@@ -400,8 +400,12 @@ std::string App::prof_target() const {
 
 void App::prof_record(bool built) {
     ProfUi& u = *profui_;
-    if (u.program.empty() && u.matlab.empty())  // (none chosen: the program the folder's build made, if it has made one)
-        u.program = build_program();
+    if (u.program.empty() && u.matlab.empty()) {  // (none chosen: the one the Debug tab has, with its arguments; else the program the folder's build made, if it has made one)
+        std::string program, args, cwd;
+        debug_target(&program, &args, &cwd);
+        if (!program.empty() && !program.starts_with("-m ")) u.program = program, u.args = args, u.cwd = cwd;
+        else u.program = build_program();
+    }
     if (u.job || u.program.empty()) return;
     if (!built) return build_first("Record", [this] { prof_record(true); });  // (the folder's build first, where it has one)
     ProfileRequest r;
@@ -721,7 +725,9 @@ void App::prof_keep(const std::shared_ptr<Profile>& p) {
 // "Open a profile…": a file (here, or another machine's) read as whichever
 // kind of profile it is (profread.hpp), in a tab of its own.
 void App::prof_open_pick() {
-    const std::string start = prof_kept_folder();
+    // (The kept profiles' folder where there is one; else the project's.)
+    std::string start = prof_kept_folder();
+    if (!start.empty() && fs_kind(start) != 2) start = parent_of(parent_of(start));
     find_choose(kFindOpen, "Open a profile", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
         if (!path.empty()) prof_open_kept(path);
     });
@@ -772,6 +778,7 @@ void App::prof_sync() {
         for (auto& [path, p] : read) {
             if (u.opening == path) u.opening.clear();
             if (!p) continue;
+            if (error.empty() && u.error.starts_with("cannot read ")) u.error.clear();  // (an earlier file's failure: this one read)
             u.done.insert(u.done.begin(), p);
             u.done_files.insert(u.done_files.begin(), path);
             prof_open(p);
@@ -786,6 +793,10 @@ void App::prof_sync() {
     }
     if (st == ProfileJob::kFailed) {
         u.error = u.job->error();
+        // (xctrace's words when another recording holds the CPU's counters:
+        // the cause, and what to do, first.)
+        if (u.error.find("lockKPerf") != std::string::npos || u.error.find("could not lock kperf") != std::string::npos)
+            u.error = "Another Instruments or xctrace recording holds the CPU profiler (kperf): record again once it ends";
         u.job.reset();
         tell(SDL_MESSAGEBOX_ERROR, ("Profiling failed: " + u.error).c_str());
         return;
@@ -912,6 +923,7 @@ void App::prof_open(std::shared_ptr<Profile> p) {
                 tab_show(i);
                 return;
             }
+    if (Pane* to = open_target(); to != pane_) focus_pane(to);  // (not in the terminals' split, its few rows)
     Doc* d = add_doc(pane_->tab + 1);
     d->title = kind_title(*p) + ": " + short_path(p->program) + " " + p->when;
     d->read_only = true;
@@ -983,7 +995,7 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
     put(box, font, 1, 0, fit_text(by + (remote ? " on " + host : ", local"), cols), ink::kMuted);
     u32 r = 2;
     // A field: its heading, and under it its value, or (quietly) what it is when not set.
-    auto field = [&](const char* label, const std::string& value, const char* none, ProfUi::Act act, const std::string& made = {}) {
+    auto field = [&](const char* label, const std::string& value, const char* none, ProfUi::Act act, const std::string& made = {}, const std::string& note = {}) {
         if (r + 1 >= rows) return;
         put(box, font, r, 0, label, ink::kHeading);
         u.rows[r] = {act, 0};
@@ -994,7 +1006,6 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
         if (value.empty() && !made.empty()) {  // (none chosen: the build's, which Record takes)
             std::string m = made;
             if (const std::string root = build_root(); !root.empty() && m.starts_with(root + "/")) m = m.substr(root.size() + 1);
-            const std::string note = "\xC2\xB7 the build's";
             const u32 c = put(box, font, r + 1, 2, fit_text(m, room > width_of(note) + 1 ? room - width_of(note) - 1 : 1, true), ink::kText);
             if (c + 1 + width_of(note) <= cols) put(box, font, r + 1, c + 1, note, ink::kMuted);
         } else if (value.empty()) {
@@ -1004,9 +1015,13 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
         }
         r += 2;
     };
-    const std::string made = u.program.empty() && u.matlab.empty() ? build_program() : std::string();
-    field("Program", u.program, "Choose a program\xE2\x80\xA6", ProfUi::kProgram, made);
-    field("Arguments", u.args, "None", ProfUi::kArgs);
+    std::string made, debugged, debug_args, debug_cwd;
+    if (u.program.empty() && u.matlab.empty()) {
+        debug_target(&debugged, &debug_args, &debug_cwd);
+        made = !debugged.empty() && !debugged.starts_with("-m ") ? debugged : build_program();
+    }
+    field("Program", u.program, "Choose a program\xE2\x80\xA6", ProfUi::kProgram, made, made == debugged ? "\xC2\xB7 the Debug tab's" : "\xC2\xB7 the build's");
+    field("Arguments", u.program.empty() && !made.empty() && made == debugged && u.args.empty() ? debug_args : u.args, "None", ProfUi::kArgs);  // (the Debug tab's, with its program)
     field("Working directory", u.cwd, "The program's folder", ProfUi::kCwd);
     if (r < rows) {  // what is recorded: chosen in turn
         u.rows[r] = {ProfUi::kKind, 0};
@@ -1033,7 +1048,9 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
         if (cols > 3) put(box, font, r, cols - 1, "r", ink::kMuted);
         ++r;
     }
-    if (!u.error.empty() && r < rows) put(box, font, r++, 0, fit_text(u.error, cols), ink::kError);
+    if (!u.error.empty())  // (all of it, wrapped: its end is often what to do)
+        for (std::string& line : wrap_words(u.error, cols))
+            if (r < rows) put(box, font, r++, 0, line, ink::kError);
     ++r;
     if (r < rows && !python && !matlab) {  // (a Python program's stacks are its Python's, a MATLAB one's MATLAB's)
         u.rows[r] = {ProfUi::kDwarf, 0};
@@ -1076,6 +1093,7 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
         else if (p.kind == "waiting") std::snprintf(t, sizeof t, "%s  waiting %.2f s", p.when.c_str(), static_cast<double>(p.weight) * 1e-9);
         else if (p.kind == "gpu") std::snprintf(t, sizeof t, "%s  GPU %.2f ms", p.when.c_str(), static_cast<double>(p.weight) * 1e-6);
         else if (p.kind == "gpusamples") std::snprintf(t, sizeof t, "%s  %s samples", p.when.c_str(), with_commas(p.samples).c_str());
+        else if (p.seconds < 1) std::snprintf(t, sizeof t, "%s  %.0f ms", p.when.c_str(), p.seconds * 1000);  // (a short one: not "0.0 s")
         else std::snprintf(t, sizeof t, "%s  %.1f s", p.when.c_str(), p.seconds);
         if (c + 4 < cols) put(box, font, r, c + 2, fit_text(t, cols - c - 2), ink::kMuted);
     }
@@ -1175,7 +1193,17 @@ void App::prof_do(u32 row) {
                 u.kind = u.kind == ProfileRequest::kTime ? ProfileRequest::kMemory : ProfileRequest::kTime;
                 break;
             }
-            u.kind = static_cast<ProfileRequest::Kind>((u.kind + 1) % (u.gpu_code->has == 1 ? 7 : 4));
+            // (A list of what can be recorded, the one chosen marked: not a
+            // cycle read one Enter at a time.)
+            const int n = u.gpu_code->has == 1 ? 7 : 4;
+            std::vector<std::string> items;
+            for (int k = 0; k < n; ++k) items.push_back(std::string(kind_name(static_cast<ProfileRequest::Kind>(k))) + (u.kind == k ? "  (chosen)" : ""));
+            find_choose_item("Record", std::move(items), [this, n](int k) {
+                if (k < 0 || k >= n) return;
+                if (profui_->kind != static_cast<ProfileRequest::Kind>(k)) profui_->error.clear();  // (the last kind's failure is not this one's)
+                profui_->kind = static_cast<ProfileRequest::Kind>(k);
+                dirty_ = true;
+            });
             break;
         }
         case ProfUi::kAnnotate:
@@ -2148,11 +2176,13 @@ void App::prof_marks(FrameDesc& fd) {
         const u64 lines = d->ed.buf.line_count();
         for (const auto& [l, cells] : nt.lines) {
             if (l < g.top_line || l >= g.bottom() || l >= lines) continue;
-            bool taken = false;
-            for (size_t k = 0; k < had && !taken; ++k) taken = notes[k].line == l;
-            if (taken) continue;
+            // (A line with a note of its own already, the cursor's blame or a
+            // problem: the label after it, not left out.)
             const u64 start = d->ed.buf.line_start(l), end = d->ed.line_end(l);
-            notes.push_back({l, d->ed.col_between(start, end) + 3, cells.data(), static_cast<u32>(cells.size())});
+            u64 col = d->ed.col_between(start, end) + 3;
+            for (size_t k = 0; k < had; ++k)
+                if (notes[k].line == l) col = std::max<u64>(col, notes[k].col + notes[k].count + 3);
+            notes.push_back({l, col, cells.data(), static_cast<u32>(cells.size())});
         }
         g.notes = notes;
     }

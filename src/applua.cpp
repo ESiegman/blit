@@ -27,6 +27,7 @@
 #include <cstring>
 
 #include "finder.hpp"
+#include "grammars.hpp"
 #include "missing.hpp"
 #include "look.hpp"
 #include "remote.hpp"
@@ -1288,7 +1289,8 @@ void App::script_ex(const VimRequest& q) {
         return;
     }
     if (is({"mes", "messages"})) return messages_show();
-    if (is({"se", "set", "setl", "setlocal"})) return script_set_command(q.arg);
+    if (is({"se", "set"})) return script_set_command(q.arg);
+    if (is({"setl", "setlocal"})) return script_set_command(q.arg, true);
     const bool is_map = [&] {
         std::string_view rest = name;
         if (rest != "map" && rest != "noremap" && rest != "unmap" && !rest.empty() && std::strchr("nivxoc", rest[0])) rest.remove_prefix(1);
@@ -1672,7 +1674,7 @@ void App::theme_write(bool dark, const std::string& name) {
 // :set name=value, :set name, :set noname, :set name? (the names are the
 // settings file's, the part after the last dot alone where that is
 // enough, or a few of Vim's).
-void App::script_set_command(const std::string& arg) {
+void App::script_set_command(const std::string& arg, bool local) {
     if (arg.empty()) {
         vim_.say("Settings: :set name=value (font.size=14, tab_width=2, ligatures, noligatures)");
         return;
@@ -1695,6 +1697,42 @@ void App::script_set_command(const std::string& arg) {
         std::string value = eq == std::string::npos ? std::string() : word.substr(eq + 1);
         const bool ask = name.ends_with("?");
         if (ask) name.pop_back();
+        // (Vim's filetype: the file's language, as the status bar chooses it.)
+        if ((name == "ft" || name == "filetype") && pane_ && pane_->doc) {
+            if (ask || eq == std::string::npos) {
+                const std::string now = file_language();
+                vim_.say("filetype=" + (now.empty() ? std::string("text") : now));
+                return;
+            }
+            std::string lang = value == "text" || value == "none" ? std::string("-") : value;
+            if (lang == "c++") lang = "cpp";
+            if (lang != "-" && std::ranges::none_of(grammar_list(cfg_.grammars), [&](const GrammarSource& g) { return g.name == lang; })) {
+                vim_.say("E474: No language called " + value);
+                return;
+            }
+            set_language(*pane_->doc, lang);
+            continue;
+        }
+        // (:setlocal of the indent: this file's own, as the status bar
+        // chooses it; another setting is every file's, and said so.)
+        if (local && pane_ && pane_->doc && !ask) {
+            Doc& d = *pane_->doc;
+            if ((name == "sw" || name == "shiftwidth" || name == "sts" || name == "softtabstop") && eq != std::string::npos) {
+                const int n = std::atoi(value.c_str());
+                if (n <= 0 || n > 16) return vim_.say("E487: Argument must be positive: " + word);
+                d.indent_chosen = true, d.indent_tabs = false, d.indent_step = static_cast<u32>(n);
+                vim_attach();
+                continue;
+            }
+            if (name == "et" || name == "expandtab" || name == "noet" || name == "noexpandtab") {
+                d.indent_chosen = true;
+                d.indent_tabs = name.starts_with("no");
+                if (!d.indent_tabs && !d.indent_step) d.indent_step = indent_step();
+                vim_attach();
+                continue;
+            }
+            said += (said.empty() ? "" : "; ") + name + " is every file's (:setlocal sets only sw and et)";
+        }
         bool flag = true;
         std::string key = set_key(name);
         if (key.empty() && eq == std::string::npos && name.starts_with("no")) {

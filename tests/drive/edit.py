@@ -6,6 +6,7 @@ cases in a comment.
 import os
 import re
 import shutil
+import threading
 
 BASE = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.restore = false"
 SNIPS = r'''blit.snippet("fn", "int ${1:name}(${2:void})\n{\n\t$0\n}", {lang = "cpp", desc = "a function"})
@@ -101,8 +102,8 @@ def test_enter_without_vim(t):
         run(t, "key:End;key:Return;text:for r in x:  # each;key:Return;text:if r:;key:Return;text:y = 1;key:Return;text:else:;key:Return;text:return 2;key:Return;text:z = 3", t.path("q.py")),
         "def f(x): /     for r in x:  # each /         if r: /             y = 1 /         else: /             return 2 /         z = 3 /  @ 7:14",
     )
-    t.check("Lua: then opens; end, then Enter, closes", run(t, "key:End;key:Return;text:f();key:Return;text:end;key:Return;text:g()", t.path("q.lua")), "if x then / \tf() / end / g() /  @ 4:4")
-    t.check("Enter and the line going out: one undo step", run(t, "key:End;key:Return;text:f();key:Return;text:end;key:Return;key:cmd+z", t.path("q.lua")), "if x then / \tf() / \tend /  @ 3:5")
+    t.check("Lua: then opens; end, then Enter, closes", run(t, "key:End;key:Return;text:f();key:Return;text:end;key:Return;text:g()", t.path("q.lua")), "if x then /     f() / end / g() /  @ 4:4")
+    t.check("Enter and the line going out: one undo step", run(t, "key:End;key:Return;text:f();key:Return;text:end;key:Return;key:cmd+z", t.path("q.lua")), "if x then /     f() /     end /  @ 3:8")
     t.check("no language: the line's indent, and a line of only blanks left empty", run(t, "key:End;key:Return;key:Return;text:two", t.path("q.txt")), "    one { /  /     two /  @ 3:8")
     t.write("r.txt", "x\n")
     t.check("a language chosen for the file: its rules from then on", run(t, "key:End;key:Return;statusclick:Plain;text:python;key:Return;text:if y:;key:Return;text:z", t.path("r.txt")), "x / if y: /     z /  @ 3:6")
@@ -169,16 +170,16 @@ def test_snippets(t):
         t.write("s.cpp", "x\n")
         return carets(t, script, t.path("s.cpp"), t.path(init + ".lua"))
 
-    t.check("Tab after a trigger: the snippet, filled in from stop to stop", snip("key:End;key:Return;text:fn;key:Tab;text:add;key:Tab;key:Tab;text:return 1"), "x / int add(void) / { / \treturn 1 / } /  @ *4:13")
-    t.check("Enter in one: as far in as the line", snip("key:End;key:Return;text:fn;key:Tab;text:add;key:Tab;key:Tab;text:a = 1;key:Return;text:return a"), "x / int add(void) / { / \ta = 1 / \treturn a / } /  @ *5:13")
-    t.check("with Vim, in Insert mode", snip("text:A;key:Return;text:fn;key:Tab;text:add;key:Tab;text:int a;key:Tab;text:return a;key:Escape", "snipv"), "x / int add(int a) / { / \treturn a / } /  @ *4:12")
+    t.check("Tab after a trigger: the snippet, filled in from stop to stop", snip("key:End;key:Return;text:fn;key:Tab;text:add;key:Tab;key:Tab;text:return 1"), "x / int add(void) / { /     return 1 / } /  @ *4:13")
+    t.check("Enter in one: as far in as the line", snip("key:End;key:Return;text:fn;key:Tab;text:add;key:Tab;key:Tab;text:a = 1;key:Return;text:return a"), "x / int add(void) / { /     a = 1 /     return a / } /  @ *5:13")
+    t.check("with Vim, in Insert mode", snip("text:A;key:Return;text:fn;key:Tab;text:add;key:Tab;text:int a;key:Tab;text:return a;key:Escape", "snipv"), "x / int add(int a) / { /     return a / } /  @ *4:12")
     t.check("a stop in two places, then a choice", snip("key:End;key:Return;text:pair;key:Tab;text:k;key:Tab;key:Down;key:Return"), "x / k = k + two; /  @ *2:12")
     t.check("a stop's other places show its placeholder, not nothing", snip("key:End;key:Return;text:rst;key:Tab;key:Tab;key:Tab"), "x / if (!rst_n) q <= 0; else q <= rst_n; /  @ *2:37")
     t.check("and what is typed at the stop goes in each", snip("key:End;key:Return;text:rst;key:Tab;key:Tab;text:r"), "x / if (!rst_n) r <= 0; else r <= rst_n; /  @ *2:14 2:27")
     t.check("one wrapping what is selected, from the list", snip("key:shift+End;command:Insert a snippet…;text:wrap;key:Return;text:!"), "(x)! /  @ *1:5")
-    t.check("undo ends it (Tab then puts it in again, not on to its next stop)", snip("key:End;key:Return;text:fn;key:Tab;key:cmd+z;key:Tab"), "x / int name(void) / { / \t / } /  @ *2:9-2:5")
+    t.check("undo ends it (Tab then puts it in again, not on to its next stop)", snip("key:End;key:Return;text:fn;key:Tab;key:cmd+z;key:Tab"), "x / int name(void) / { /      / } /  @ *2:9-2:5")
     t.write("s.txt", "x\n")
-    t.check("a trigger inside a longer word, or for another language: a tab", carets(t, "key:End;key:Return;text:afn;key:Tab", t.path("s.txt"), t.path("snip.lua")), "x / afn\t /  @ *2:5")
+    t.check("a trigger inside a longer word, or for another language: a tab", carets(t, "key:End;key:Return;text:afn;key:Tab", t.path("s.txt"), t.path("snip.lua")), "x / afn  /  @ *2:5")
     if t.mac:  # (the cells' size is the font's: the Mac's, here)
         t.check("Alt+click: a caret, gone again; Alt+drag: a column", carets(t, "click:70,50;release;click:70,76,alt;release;click:70,76,alt;release;click:70,63,alt;drag:90,89,alt;release;text:Q"), "fooQ one / fooQo / barQo / endQ /  @ 1:5 2:5 3:5 *4:5")
 
@@ -205,6 +206,18 @@ def test_local_history(t):
     b.close()
     with open(t.path("hist2.txt")) as f:
         t.check("local history that cannot be kept: saved all the same", "%s %s" % (b.proc.returncode, f.read().rstrip("\n")), "0 Xone")
+
+
+def test_a_file_gone_from_under_its_tab(t):
+    # Moved or deleted by another program while open: the tab says so, the
+    # text stays, and saving writes it back where it was.
+    setup(t)
+    t.write("gone.txt", "hi\n")
+    g = t.path("gone.txt")
+    threading.Timer(2.5, lambda: os.rename(g, t.path("moved.txt"))).start()
+    out = t.once("frame;wait:4000;reload;frame;tabsdump;text:x;save;frame;tabsdump", g, size="1000x600")
+    t.check("said, the tab marked, and saving takes the mark away", " ;; ".join(out[-3:]), "blit: gone.txt is no longer on disk: its tab keeps the text, and saving writes it back ;; gone.txt (deleted) ;; gone.txt")
+    t.check("written back", "%s %s" % (os.path.exists(g), os.path.exists(t.path("moved.txt"))), "True True")
 
 
 def test_spelling(t):

@@ -141,7 +141,7 @@ def test_the_simulators(t):
     t.check("UVM: its id as the code, UVM_INFO and the summary not", got, "W ~/hdl/tb.sv:4 [CFG] no config for x | E ~/hdl/tb.sv:5 [SCBD] mismatch: got 3, expected 4 | E ~/hdl/tb.sv:6 [TIMEOUT] watchdog expired")
     got = run(t, H, "buildrun:make uvm;buildwait;key:F8;frame;statusdump", init=sims)
     got = got[: got.rfind(" LF ")] if " LF " in got else got  # (not the file's language)
-    t.check("F8 goes to them", got, "NORMAL tb.sv | × 2 ▲ 1 Ln 4, Col 1")
+    t.check("F8 goes to them: the first error first", got, "NORMAL tb.sv | × 2 ▲ 1 Ln 5, Col 1")
 
 
 def test_which_a_task_reads_with(t):
@@ -307,7 +307,7 @@ def test_read_from_a_file(t):
     t.check(
         "said, listed, counted, and F8 goes to them",
         got,
-        "blit: gcc16.sarif (SARIF): 4 problems/button: ▶  | gcc16.sarif 4 | file src/d.hpp | >▸E 3:27 'nothing' was not declared in this scope | file src/c.cpp | ▸E 5:5 too few arguments to function 'void take(int, int)' | ▸E 6:18 invalid conversion from 'const char*' to 'int' | W 4:9 unused variable 'unused'/blit: Problem 1 of 4: 'nothing' was not declared in this scope/NORMAL src/d.hpp | × 3 ▲ 1 Ln 3, Col 27/",
+        "blit: gcc16.sarif (SARIF): 4 problems/button: ▶  | gcc16.sarif 4 | file src/d.hpp | >▸E 3:27 'nothing' was not declared in this scope | file src/c.cpp | ▸E 5:5 too few arguments to function 'void take(int, int)' | ▸E 6:18 invalid conversion from 'const char*' to 'int' | W 4:9 unused variable 'unused'/blit: Problem 1 of 4: 'nothing' was not declared in this scope/NORMAL d.hpp | × 3 ▲ 1 Ln 3, Col 27/",
     )
     # A build's log of GCC's JSON: an array for each file, make's lines between.
     with open(R + "/gcc15-a.json") as a, open(R + "/gcc15.json") as c:

@@ -240,7 +240,7 @@ def test_cmake_only(t):
     # A CMakeLists.txt that only mentions ESP-IDF (in a comment) is CMake's.
     setup(t)
     c = os.path.dirname(t.write("plain/CMakeLists.txt", "# include($ENV{IDF_PATH}/tools/cmake/project.cmake)\ncmake_minimum_required(VERSION 3.22)\nproject(plain)\n"))
-    t.check("not ESP-IDF's: CMake's", run(t, c, "builddump"), "CMake: >Build Configure Test")
+    t.check("not ESP-IDF's: CMake's", run(t, c, "builddump"), "CMake: >Build Test Configure")
 
 
 def test_kconfig(t):

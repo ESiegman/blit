@@ -5,6 +5,7 @@
 
 #include <dirent.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <SDL3/SDL.h>
 
@@ -625,8 +626,19 @@ bool FileTree::poll() {
 bool FileTree::create(Node* folder, const std::string& name, bool as_folder, std::string* err) {
     if (!folder || !folder->dir) folder = root_.get();
     if (folder && folder->archive) return *err = "an archive is only to read (Extract to… takes what it holds out)", false;
-    if (!folder || !usable_name(name, err)) return false;
+    if (!folder) return false;
+    // (include/geo: each part a name, the folders on the way made, here.)
+    for (size_t at = 0; at <= name.size();) {
+        const size_t slash = std::min(name.find('/', at), name.size());
+        if (!usable_name(name.substr(at, slash - at), err)) return *err = "\"" + name + "\" cannot be used as a name", false;
+        at = slash + 1;
+    }
     const std::string path = path_of(folder) + "/" + name;
+    if (name.find('/') != std::string::npos) {
+        if (is_remote(path)) return *err = "a folder in a folder is made one at a time there", false;
+        std::string why;
+        if (!fs_mkdirs(parent_of(path), &why)) return *err = "cannot create the folders: " + why, false;
+    }
     if (is_remote(path)) {  // (another machine's: its agent makes it, on the reader's thread)
         Op op;
         op.change = {Change::kCreated, path, {}, {}};
@@ -804,6 +816,36 @@ bool trash_here(const std::string& from, bool plain, std::string* err) {
         if (!SDL_RenamePath(from.c_str(), (bin + "/" + name).c_str())) {
             *err = std::string("cannot move it to the Trash: ") + SDL_GetError();
             if (f) std::remove(info.c_str());
+#if defined(__linux__)
+            // (On another file system than the home folder's, /tmp's tmpfs, a
+            // USB stick's: that one's own Trash, .Trash-UID at its top, as
+            // the desktop's file managers use.)
+            struct stat at {}, up {};
+            if (!(other && *other) && ::stat(from.c_str(), &at) == 0) {
+                std::string top = from.substr(0, from.find_last_of('/'));
+                while (!top.empty()) {
+                    const std::string parent = top.substr(0, top.find_last_of('/'));
+                    if (::stat(parent.empty() ? "/" : parent.c_str(), &up) != 0 || up.st_dev != at.st_dev) break;
+                    top = parent;
+                }
+                const std::string vol = (top.empty() ? std::string() : top) + "/.Trash-" + std::to_string(::getuid());
+                const std::string vfiles = vol + "/files", vinfo = vol + "/info";
+                ::mkdir(vol.c_str(), 0700), ::mkdir(vfiles.c_str(), 0700), ::mkdir(vinfo.c_str(), 0700);
+                std::string vname = leaf;
+                for (int n = 2; exists(vfiles + "/" + vname) && n < 10000; ++n) vname = stem + " " + std::to_string(n) + ext;
+                if (FILE* vf = std::fopen((vinfo + "/" + vname + ".trashinfo").c_str(), "wb")) {
+                    char when[32];
+                    const std::time_t now = std::time(nullptr);
+                    std::strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%S", std::localtime(&now));
+                    // (Its path relative to the top, as the spec has it for a volume's Trash.)
+                    std::fprintf(vf, "[Trash Info]\nPath=%s\nDeletionDate=%s\n", url_escaped(from.substr(top.size() + 1)).c_str(), when);
+                    std::fclose(vf);
+                }
+                if (::rename(from.c_str(), (vfiles + "/" + vname).c_str()) == 0) return err->clear(), true;
+                std::remove((vinfo + "/" + vname + ".trashinfo").c_str());
+                *err += " (nor to " + vol + ": delete it from a terminal to delete it for good)";
+            }
+#endif
             return false;
         }
     }

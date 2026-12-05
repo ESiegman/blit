@@ -130,7 +130,9 @@ u64 App::build_terminal(u64 near, u64 old, const std::string& dir, const std::st
     if (!into) into = editing;  // (no room for another split)
     pane_ = into;
     const CrashOptions crash = crash_options(task, cmd);
-    const u64 doc = term_open(dir, cmd, title, {}, false, script_matchers(problems), &crash);
+    // (A flash's tool's command first, dim: what writes the chip, seen.)
+    const std::string hint = task && !task->shown.empty() ? "$ " + task->shown : std::string();
+    const u64 doc = term_open(dir, cmd, title, hint, false, script_matchers(problems), &crash);
     if (!doc && into->docs.empty()) remove_pane(into);  // (a split made for it, and it could not start)
     if (old) {
         Pane* p = nullptr;

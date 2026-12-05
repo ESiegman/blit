@@ -1146,6 +1146,10 @@ void App::panel_commit_input() {
     } else if (kind != Side::kNoInput) {
         ok = s.tree.create(s.tree.find(s.input_at), s.input_text, kind == Side::kNewFolder, &err);
         if (ok) s.selected = s.input_at + "/" + s.input_text;
+        if (ok && kind == Side::kNewFile) {  // (a new file opened, the keyboard the editor's: what is typed next is its)
+            open_path(s.selected.c_str());
+            panel_focus(false);
+        }
     }
     if (!ok && !err.empty()) tell(SDL_MESSAGEBOX_ERROR, err.c_str());
 }
@@ -1784,6 +1788,8 @@ bool App::panel_wheel(const SDL_MouseWheelEvent& w) {
         s.tab_scroll = std::clamp(s.tab_scroll + static_cast<int>(std::lround(d * 3)), 0, std::max(0, s.tabs_width - static_cast<int>(s.box.cols)));
     } else if (s.tab == kTabGit) {
         git_panel_wheel(w.y);
+    } else if (s.tab == kTabDebug) {
+        debug_panel_wheel(w.y);
     } else if (s.tab == kTabFiles) {
         // (A name being typed for something new is one more row.)
         const size_t rows = s.tree.rows().size() + (s.input == Side::kNewFile || s.input == Side::kNewFolder ? 1 : 0);

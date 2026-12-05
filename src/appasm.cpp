@@ -188,6 +188,8 @@ void App::asm_ask(Doc& d) {
     }
     if (!t.program.empty()) return isa_binary_ask(d);  // (a program's code objects)
     t.asking = true;
+    if (d.ed.buf.size() == 0)  // (its tab empty until the compiler is done: said what it waits for)
+        notify("Compiling " + t.path.substr(t.path.find_last_of('/') + 1) + (t.kind == AsmKind::kAssembly ? " for its assembly\xE2\x80\xA6" : "\xE2\x80\xA6"));
     const u64 id = d.id;
     std::string host, there;
     if (split_remote(t.path, &host, &there)) {
@@ -372,7 +374,13 @@ void App::asm_marks(FrameDesc& fd) {
     const AsmTab& t = *tab->asmv;
     const std::array<u64, 4> seen{front.id, cur, tab->ed.revision(), t.line.size()};
     const bool moved = seen != asm_seen_;
-    asm_seen_ = seen;
+    // (Seen once both are in view: a tab just made and filled is not drawn
+    // in a split yet on the frame its text comes, and would not be brought
+    // to the cursor's lines when it is.)
+    bool both = false;
+    for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi)
+        if (const Doc* d = find_doc(fd.views[vi].grid.doc); d == tab && vi != focus_view_) both = true;
+    if (both || front.asmv) asm_seen_ = seen;
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
         GridSpec& g = fd.views[vi].grid;
         Doc* d = find_doc(g.doc);

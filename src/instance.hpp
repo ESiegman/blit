@@ -27,6 +27,7 @@ struct InstanceAsk {
     bool wait = false;           // tell the asker when all of them have been closed
     int fd = -1;                 // the asker's connection, while it waits (the server's side)
     std::function<void()> done;  // in place of an answer on fd: EDITOR in a terminal on another machine (kEdit)
+    u64 term = 0;                // the terminal that had the keyboard when it came: given it back once the files are closed
 };
 
 // Where a running blit of this program listens.

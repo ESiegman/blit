@@ -10,6 +10,7 @@
 #include "app.hpp"
 #include "look.hpp"
 #include "textbox.hpp"
+#include "wrap.hpp"
 
 namespace blit {
 
@@ -409,7 +410,7 @@ bool context_line(const Doc& d, u64 line) {
     return !(s.starts_with("/*") || s.starts_with("//") || s.starts_with("*") || s.starts_with("#") || s.starts_with("\"\"\"") || s.starts_with("'''") || s.starts_with("--"));
 }
 
-std::vector<u64> sticky_lines(const Doc& d, double scroll_y, int ch) {
+std::vector<u64> sticky_lines(const Doc& d, double scroll_y, int ch, const Wrap* wrap) {
     std::vector<u64> rows;
     if (!d.syntax.active() || scroll_y < 1) return rows;
     const std::vector<SyntaxFold>& folds = d.syntax.structure().folds;
@@ -419,7 +420,9 @@ std::vector<u64> sticky_lines(const Doc& d, double scroll_y, int ch) {
     // the line under the rows so far is in.
     u64 last_header = 0;  // (the last scope pinned's own header: a brace's line, where its signature is shown)
     while (rows.size() < kStickyMost) {
-        const u64 line = d.folds.empty() ? top + rows.size() : d.folds.line_at(top + rows.size());
+        // (Lines wrapped: the line the row is part of; folded: the line the
+        // row shows.)
+        const u64 line = wrap ? wrap->line_at(top + rows.size()) : d.folds.empty() ? top + rows.size() : d.folds.line_at(top + rows.size());
         const SyntaxFold* pick = nullptr;
         for (const SyntaxFold& f : folds) {
             if (f.header >= line) break;
@@ -457,7 +460,7 @@ std::vector<u64> sticky_lines(const Doc& d, double scroll_y, int ch) {
 size_t App::sticky_rows(double y) {
     const Pane& p = *pane_;
     if (!cfg_.sticky_scroll || !p.doc || p.doc->term || p.doc->trace || p.doc->image || p.doc->pdf || p.doc->table || p.doc->wave || p.doc->md || p.doc->prof || p.doc->marks) return 0;
-    return sticky_lines(*p.doc, y, font_->cell_h()).size();
+    return sticky_lines(*p.doc, y, font_->cell_h(), wrap_on()).size();
 }
 
 void App::sticky_layout(FrameDesc& fd, const TextView& v) {
@@ -467,7 +470,7 @@ void App::sticky_layout(FrameDesc& fd, const TextView& v) {
     if (p.sticky) p.sticky->lines.clear();
     if (!cfg_.sticky_scroll || p.doc->term || p.doc->trace || p.doc->image || p.doc->pdf || p.doc->table || p.doc->wave || p.doc->md || p.doc->prof || p.doc->marks) return;
     const int ch = font_->cell_h(), cw = font_->cell_w();
-    std::vector<u64> lines = sticky_lines(*p.doc, p.scroll_y, ch);
+    std::vector<u64> lines = sticky_lines(*p.doc, p.scroll_y, ch, wrap_on());
     if (lines.empty() || fd.popup_count >= std::size(fd.popups)) return;
     if (!p.sticky) p.sticky = std::make_shared<Sticky>();
     Sticky& s = *p.sticky;
@@ -496,6 +499,7 @@ void App::sticky_layout(FrameDesc& fd, const TextView& v) {
         g.inserts = {};
         g.pict_rows = nullptr;
         g.first_col = 0;  // (from the line's start, whatever the view is scrolled to sideways)
+        g.wrap_cols = 0;
         g.has_sel = false;
         g.edits = nullptr;
         fill_grid(p.doc->ed.buf, *font_, g, s.cells.data() + static_cast<size_t>(r) * s.cols + s.gutter);
@@ -551,7 +555,7 @@ bool App::sticky_mouse_down(const SDL_MouseButtonEvent& b) {
 
 std::string App::sticky_dump() {
     settle_syntax();
-    const std::vector<u64> lines = cfg_.sticky_scroll ? sticky_lines(*pane_->doc, pane_->scroll_y, font_->cell_h()) : std::vector<u64>{};
+    const std::vector<u64> lines = cfg_.sticky_scroll ? sticky_lines(*pane_->doc, pane_->scroll_y, font_->cell_h(), wrap_on()) : std::vector<u64>{};
     if (lines.empty()) return "none";
     std::string out;
     for (const u64 l : lines) out += (out.empty() ? "" : " ") + std::to_string(l + 1);

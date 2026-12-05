@@ -85,6 +85,7 @@ struct BuildTask {
     std::string program;           // its full path (from the folder's, when written relative)
     std::string args;              // as one line, as a shell splits it
     std::string matlab;            // a MATLAB run configuration's statement (`program` its matlab): F5 and Record use MATLAB's own
+    std::string python;            // a Python program's or module's: the project's Python (its .venv's), as its machine names it; "" python3
     std::vector<std::string> env;  // "NAME=value" (a run configuration's: its own, then the environment chosen's)
     std::vector<std::string> own_env;  // (a run configuration's own, before the environment chosen)
     std::string before;           // a task of the Build tab's to run first (its name)
@@ -110,6 +111,7 @@ struct BuildTask {
     // kind of work it is (one of kTaskKinds; empty: none said).
     bool lasting = false;
     std::string kind;
+    std::string shown;  // (a flash's: its tool's command, the shell around it left out, the first line of its tab)
     // (its "board", if it has one; on a task of a finder's that is no
     // configuration and runs no action of blit's, the board its command
     // writes or reads through a tool of its own, PlatformIO's upload or

@@ -241,6 +241,7 @@ bool spell_technical(std::string_view word) {
         "gpu", "gpus", "cpu", "cpus", "hip", "rocm", "cuda", "opencl", "vulkan", "metal", "wavefront", "wavefronts", "warp", "warps", "vgpr", "vgprs", "sgpr",
         "sgprs", "lds", "hbm", "vram", "kernels", "threadblock", "threadblocks", "occupancy", "hipify", "rocprof", "rocgdb", "shader", "shaders", "texel",
         "texels", "rasterize", "rasterizer", "framebuffer", "framebuffers", "swapchain", "dispatch", "dispatches", "dispatched", "subgroup", "subgroups",
+        "coalesced", "uncoalesced", "coalescing", "workgroup", "workgroups", "covergroup", "covergroups", "coverpoint", "coverpoints", "loopback", "loopbacks",
     };
     std::string low(word);
     for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));

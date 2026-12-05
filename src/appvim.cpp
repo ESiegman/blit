@@ -596,6 +596,10 @@ void App::vim_after(u32 result) {
     for (const VimRequest& q : vim_.take()) {
         switch (q.kind) {
             case VimRequest::kSave:
+                if (q.n == 2) {  // :saveas, no name: asked for
+                    save_as();
+                    break;
+                }
                 if (!q.arg.empty()) {  // :w NAME, from the project folder when it is not a whole path
                     std::string path = q.arg;
                     if (path[0] == '~' && SDL_getenv("HOME")) path = std::string(SDL_getenv("HOME")) + path.substr(1);
@@ -604,6 +608,10 @@ void App::vim_after(u32 result) {
                         path = (root ? *root : default_workdir()) + "/" + path;
                     }
                     save_named(path, pane_->doc->id);
+                    break;
+                }
+                if (pane_->doc->rebase) {  // (:w in the rebase tab: the rebase, as Cmd+S starts it)
+                    git_rebase_start();
                     break;
                 }
                 save();
@@ -631,12 +639,14 @@ void App::vim_after(u32 result) {
                     const std::string* root = panel_root();
                     path = (root ? *root : default_workdir()) + "/" + path;
                 }
-                // A new file is made when it is saved, but not in a folder that is not there, nor over a folder.
-                if (SDL_PathInfo info; !is_remote(path) && (SDL_GetPathInfo(path.c_str(), &info) ? info.type == SDL_PATHTYPE_DIRECTORY : !SDL_GetPathInfo(path.substr(0, path.rfind('/')).c_str(), nullptr))) {
-                    vim_.say("No file " + path);
+                // A new file is made when it is saved (its folders too, as
+                // :w ++p would), but not over a folder.
+                if (SDL_PathInfo info; !is_remote(path) && SDL_GetPathInfo(path.c_str(), &info) && info.type == SDL_PATHTYPE_DIRECTORY) {
+                    vim_.say(path + " is a folder");
                     break;
                 }
-                open_path(path.c_str());
+                if (!open_path(path.c_str())) break;
+                if (SDL_PathInfo info; !is_remote(path) && !SDL_GetPathInfo(path.substr(0, path.rfind('/')).c_str(), &info)) vim_.say("A new file: its folder is made when it is saved");
                 break;
             }
             case VimRequest::kReload: {  // :e!, as Vim has it: the file as it is on disk, what was typed in it gone

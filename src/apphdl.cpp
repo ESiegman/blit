@@ -106,7 +106,18 @@ void App::hdl_list_check(const std::string& path) {
         }, true);
         return;
     }
+    if (!stamp_of(full)) return file_gone(full);  // (a new one, not saved yet: nothing to say of it)
     hdl_list_problems(full, filelist_read(full, local_io()));
+}
+
+// A file moved or deleted by another program: a file list's problems go
+// with it (they were of a file that is not there now).
+void App::file_gone(const std::string& path) {
+    if (!hdl_) return;
+    const auto it = hdl_->list_ids.find(full_path(path));
+    if (it == hdl_->list_ids.end()) return;
+    build_forget(it->second);
+    hdl_->list_ids.erase(it);
 }
 
 // A list's problems in the Problems tab, under its name (those it had gone).

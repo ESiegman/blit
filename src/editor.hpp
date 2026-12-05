@@ -273,6 +273,9 @@ public:
     void replace(u64 start, u64 end, std::string_view text);
     void newline();
     void backspace();
+    // In the spaces that start a line: back to the indent level before
+    // (Vim's 'softtabstop'), `width` columns a level; else backspace().
+    void backspace_indent(u32 width);
     void del();
     void backspace_word();
     void delete_word();

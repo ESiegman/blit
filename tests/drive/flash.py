@@ -790,7 +790,7 @@ problems: 0""",
 def test_dfu_util(t):
     # dfu-util for an STM32's DFU boot ROM: the .bin beside the ELF, DfuSe's
     # address (then leave), the device by its ids and serial number; with no
-    # .bin, said.
+    # .bin, one made from the ELF.
     P = setup(t, "esp", "fwbin", "bits", "pico", "volumes")
     board(t, "{%s}" % DFU)
     t.check(
@@ -804,9 +804,12 @@ dfu-util -d 0483:df11 -S 205F34915741 -a 0 -s 0x08000000:leave -D build/fw.bin""
     t.check("dfu-util, a DFU device (not DfuSe): its alternate setting, reset after", last(flash(t, "dfu-util", F + ";" + END)), "dfu-util -d 1d50:6017 -a 1 -D build/fw.bin -R")
     os.rename(P + "/build/fw.bin", P + "/build/fw.away")
     board(t, "{%s}" % DFU)
-    got = flash(t, "dfu-util", F)
+    got = last(flash(t, "dfu-util", F + ";" + END))
+    made = os.path.exists(P + "/build/fw.bin")
+    if made:
+        os.remove(P + "/build/fw.bin")
     os.rename(P + "/build/fw.away", P + "/build/fw.bin")
-    t.check("dfu-util with no .bin: said", got, "blit: dfu-util writes a .bin or a .dfu: no build/fw.bin beside build/fw.elf")
+    t.check("dfu-util with no .bin: one made from the ELF, as objcopy would", [got, made], ["dfu-util -d 0483:df11 -S 205F34915741 -a 0 -s 0x08000000:leave -D build/fw.bin", True])
     # ST's DFU boot ROM as the picker writes it, with no flash.address: the .bin
     # where the ELF loads first (objcopy -O binary starts it there); a .bin
     # with no ELF, and no address: said (dfu-util itself says only "Only DfuSe

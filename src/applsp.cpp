@@ -23,6 +23,7 @@
 #include <sys/stat.h>
 
 #include "app.hpp"
+#include "cmakeproj.hpp"
 #include "projenv.hpp"
 #include "engine.hpp"
 #include "install.hpp"
@@ -316,6 +317,8 @@ struct App::Assist {
     // files of the language (the file's own nearest the cursor first) and
     // one's own snippets for it. own: it is the one shown.
     bool own = false;
+    bool moved = false;  // (a choice moved to in the list since it was filled: Return takes it)
+    bool asked = false;  // (the list asked for, Ctrl+Space: Return takes its first)
     std::vector<CompletionItem> own_items;
     u64 own_serial = 1ull << 62;
     // A notebook's kernel's completions (appnotebook.cpp), for the word at
@@ -563,6 +566,15 @@ void App::lsp_reconcile() {
                     names.push_back(program_of(s)), installed = installed || !Lsp::find_program(s.command[0]).empty();
             if (names.empty() || installed) continue;
             a.said_missing.insert(lang);
+            // (Said once for a project, not each time it is opened: the
+            // status bar and the Settings still say it.)
+            const std::string* root = panel_root();
+            if (root && !root->empty()) {
+                std::string key = "no server said: " + lang;
+                for (const std::string& n : names) key += " " + n;
+                if (cmake_choice(*root, key) == "1") continue;
+                cmake_choice_set(*root, key, "1");
+            }
             notify(no_server_installed(language_name(lang, cfg_.grammars), names, {}), 1);
         }
 }
@@ -636,7 +648,7 @@ void App::lsp_close(u32 what) {
     Assist& a = *assist_;
     if ((what & kPopCompletion) && (a.comp_open || a.comp_pending)) {
         a.comp_open = a.comp_pending = false;
-        a.own = false;
+        a.own = a.asked = false;
         dirty_ = true;
     }
     if ((what & kPopHover) && (a.hover_open || a.hover_pending || a.hover_due_ns)) {
@@ -807,7 +819,7 @@ void App::sync_lsp() {
     if ((news & Lsp::kRenameRange) && a.rename_pending) {
         a.rename_pending = false;
         if (lsp_.rename_lo() >= lsp_.rename_hi() || lsp_.front() != a.rename_doc) {
-            notify(lsp_.rename_error().empty() ? std::string("Nothing to rename here") : "Cannot rename: " + lsp_.rename_error());
+            notify(lsp_.rename_error().empty() ? std::string("Nothing to rename here") : lsp_.rename_error().starts_with("Cannot rename") ? lsp_.rename_error() : "Cannot rename: " + lsp_.rename_error());
         } else {
             const std::string was = lsp_.rename_placeholder();
             a.rename_off = lsp_.rename_lo();
@@ -825,7 +837,7 @@ void App::sync_lsp() {
         a.rename_pending = false;
         const LspWorkspaceEdit& e = lsp_.rename_edit();
         if (!lsp_.rename_error().empty()) {
-            notify("Cannot rename: " + lsp_.rename_error());
+            notify(lsp_.rename_error().starts_with("Cannot rename") ? lsp_.rename_error() : "Cannot rename: " + lsp_.rename_error());
         } else if (e.empty()) {
             notify("Nothing to rename");
         } else {
@@ -904,6 +916,7 @@ void App::sync_lsp() {
             ed.end_group();
             ed.move_to(std::min(cur, ed.buf.size()), false);
             for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
+            if (!d->indent_chosen) d->indent_rev = ~0ull;  // (indented as the formatter does now: guessed again)
             if (!a.format_quiet) notify("Formatted");
             if (cfg_.modal) vim_attach();
         }
@@ -2051,6 +2064,7 @@ bool App::filter_completions() {
     // One candidate that is already typed out is nothing to offer.
     if (a.shown.empty() || (a.shown.size() == 1 && items[a.shown[0].item].insert == prefix)) return false;
     a.sel = a.top = 0;
+    a.moved = false;
     a.comp_open = true;
     return true;
 }
@@ -2273,6 +2287,15 @@ void App::lsp_tick() {
     show_hover(pane_->doc->ed.off_at(line, static_cast<u32>(a.mouse_col)), false);
 }
 
+// The view moved under a resting pointer (the debugger's stop shown): the
+// hover the pointer had, or was about to have, given up until it moves.
+void App::hover_quiet() {
+    Assist& a = *assist_;
+    a.hover_due_ns = 0;
+    a.mouse_line = -1;
+    if (a.hover_open && !a.hover_at_cursor) lsp_close(kPopHover);
+}
+
 void App::lsp_mouse(float x, float y) {
     Assist& a = *assist_;
     if (!lsp_.ready()) return;
@@ -2426,6 +2449,7 @@ bool App::lsp_key(const SDL_KeyboardEvent& k) {
             const i64 to = static_cast<i64>(a.sel) + by;
             // One step past either end wraps round; a page stops at the end.
             a.sel = by == 1 && to >= n ? 0 : by == -1 && to < 0 ? n - 1 : static_cast<u32>(std::clamp<i64>(to, 0, n - 1));
+            a.moved = true;
             dirty_ = true;
         };
         switch (k.key) {
@@ -2445,6 +2469,13 @@ bool App::lsp_key(const SDL_KeyboardEvent& k) {
                 // `end`: the list goes, and Enter is a new line, as with no
                 // list. Tab takes it all the same.)
                 if (completion_is_typed()) {
+                    lsp_close(kPopCompletion);
+                    return false;
+                }
+                // (The file's own words, offered as one types: Return ends
+                // the line unless one was gone to in the list; Tab takes it.
+                // A snippet is taken.)
+                if (a.own && !a.moved && !a.asked && a.sel < a.shown.size() && !comp_items()[a.shown[a.sel].item].snippet) {
                     lsp_close(kPopCompletion);
                     return false;
                 }
@@ -2470,6 +2501,7 @@ bool App::lsp_key(const SDL_KeyboardEvent& k) {
     }
     if (((ctrl && k.key == SDLK_SPACE && !shift) || (alt && k.key == SDLK_ESCAPE)) && own_completion()) {  // (no server completes it: its words and snippets)
         request_completion(0);
+        a.asked = true;
         return true;
     }
     if (!lsp_.ready()) {
@@ -3254,7 +3286,10 @@ std::string hier_row_text(const HierRow& r, bool leaf_known, const std::string* 
     row += scoped ? d : r.item.name;
     if (!scoped && !d.empty() && d != r.item.name && d.size() < 60) row += (d.front() == '(' ? "" : " ") + d;
     if (const char* k = symbol_kind_name(static_cast<u8>(r.item.kind)); *k) row += std::string("  \xC2\xB7 ") + k;
-    row += "  \xC2\xB7 " + shown_name(r.item.at.path, root) + ":" + std::to_string(r.item.at.line + 1);
+    // (Outside the project, an SDK's header: its name alone, math.h:467.)
+    std::string where = shown_name(r.item.at.path, root);
+    if (where.starts_with('/') || where.starts_with('~')) where = where.substr(where.find_last_of('/') + 1);
+    row += "  \xC2\xB7 " + where + ":" + std::to_string(r.item.at.line + 1);
     return row;
 }
 
@@ -3323,6 +3358,10 @@ void App::hier_take() {
     if (at >= a.hier_rows.size() || !find_open_) return;  // (the box has gone since)
     const u32 depth = a.hier_rows[at].depth + 1;
     a.hier_rows[at].open = true;
+    if (items.empty() && at > 0) {  // (opened, and nothing under it: said, not an empty level; the first row's is the title's)
+        static const char* const kNone[] = {"No calls to it", "It calls nothing", "No supertypes", "No subtypes"};
+        notify(std::string(kNone[a.hier_kind]) + ": " + a.hier_rows[at].item.name);
+    }
     std::vector<HierRow> under;
     for (LspHierItem& it : items) under.push_back({std::move(it), depth, false});
     a.hier_rows.insert(a.hier_rows.begin() + static_cast<std::ptrdiff_t>(at + 1), under.begin(), under.end());

@@ -93,7 +93,7 @@ def test_what_each_folder_builds_with(t):
     setup(t)
     folders(t)
     d = t.dir
-    t.check('CMakeLists.txt, never configured', run(t, d + "/cm", "builddump"), 'CMake: >Build Configure Test')
+    t.check('CMakeLists.txt, never configured', run(t, d + "/cm", "builddump"), 'CMake: >Build Test Configure')
     t.check("presets: the ones shown, a build preset's folder by its preset", run(t, d + "/pre", "builddump"), 'CMake: Configure (dev) >Build (dev)')
     t.check('a build preset whose folder is not configured yet: configured first', run(t, d + "/pre", BUILD_DEV), 'blit: cmake --preset dev && cmake --build --preset dev')
     t.write("pre/out/dev/CMakeCache.txt", "")
@@ -116,8 +116,12 @@ def test_what_each_folder_builds_with(t):
     t.check("a user build preset inheriting the project's: its configure preset found there", run(t, d + "/pre-user", BUILD_DEV), 'blit: cmake --preset base && cmake --build --preset dev')
     t.check('a Makefile: make, and its targets (not files, patterns or variables)', run(t, d + "/mk", "builddump"), 'Make: >make make all make test make install make clean make fail compile_commands.json')
     t.check('meson.build, not set up yet', run(t, d + "/ms", "builddump"), 'Meson: >Build Set up')
-    t.check('uv: run, test, sync', run(t, d + "/uv", "builddump"), 'Python: >Run Test Sync')
-    t.check("pip: its .venv's python", run(t, d + "/pip", "builddump"), 'Python: >Install (editable)')
+    t.check('uv: run, test, sync', run(t, d + "/uv", "builddump"), 'Python: >Run Run the file Test Sync')
+    t.check("pip: its .venv's python", run(t, d + "/pip", "builddump"), 'Python: Run the file >Install (editable)')
+    # A package's commands ([project.scripts]): each a Run task, the first the Run button's.
+    t.write("uvs/pyproject.toml", '[project]\nname = "tally"\n\n[project.scripts]\ntally = "tally:main"\ntally-report = "tally.report:main"\n\n[build-system]\nbuild-backend = "uv_build"\n')
+    t.write("uvs/tests/test_a.py", "")
+    t.check("a package's commands: uv run each", run(t, d + "/uvs", "builddump"), 'Python: >Run tally Run tally-report Run the file Test Sync')
     t.check("other languages are init.lua's to add", run(t, d + "/rs", "builddump"), 'nothing')
     # A script that says what it needs (PEP 723): run by uv with it.
     t.write("pep/tool.py", '# /// script\n# requires-python = ">=3.11"\n# dependencies = ["rich"]\n# ///\nimport rich\n')
@@ -141,7 +145,7 @@ def test_the_active_cmake_configuration(t):
     subprocess.run(["cmake", "-S", P, "-B", P + "/build", "-DCMAKE_BUILD_TYPE=Debug"] + gen, capture_output=True, check=True)
     choose = "buildsettle;command:Choose the CMake configuration\u2026;luawait;frame;finddump;key:Return;buildwait;buildsettle;frame"
     out = [l for l in t.once("workdir:%s;frame;%s;cmakedump" % (P, choose)) if l.startswith("pick ") or l.startswith("build |")]
-    t.check("the folders it was configured in, to choose from; chosen: configured again, so CMake says what it has", out, ["pick [] 1 : >  Folder build", "build | Debug | app:EXECUTABLE=app util:STATIC_LIBRARY"])
+    t.check("the folders it was configured in, to choose from; chosen: configured again, so CMake says what it has", out, ["pick [] 2 : >  Folder build   New configuration… (another compiler, another build type)", "build | Debug | app:EXECUTABLE=app util:STATIC_LIBRARY"])
     t.check("a task to run its executable", "Run app" in run(t, P, "buildsettle;builddump"), True)
     t.check("clangd's database: written from what CMake said, with its compiler", run(t, P, "cmakedump:db").startswith("written | 2 commands | "), True)
     t.check("kept: the next time, the same", run(t, P, "cmakedump"), "build | Debug | app:EXECUTABLE=app util:STATIC_LIBRARY")
@@ -232,11 +236,11 @@ def test_problems_a_build_reports(t):
     f = fb(t)
     t.check("a build's problems: a file's together, in the order the files came", run(t, f, "buildrun:make errors;buildwait;problemsdump"), "button: ▶ make errors · 4 errors | make errors 7 · failed (exit 2) | file src/a.c | >E 3:9 'x' undeclared | E 7:9 second | file src/b.h | W 2:5 unused [-Wunused] | file lib/c.c | E 4:3 bad | file sub/d.c | W 2:1 in a folder make went into | file cmake/x.cmake | W 2 look here | file tool.py | E 2 ValueError: boom")
     t.check('counted in the status bar', run(t, f, "buildrun:make errors;buildwait;frame;statusdump"), 'NORMAL untitled | × 4 ▲ 3 Ln 1, Col 1 LF Plain text')
-    t.check('F8: the next problem, across files', run(t, f, "buildrun:make errors;buildwait;key:F8;key:F8;key:F8;frame;statusdump"), 'NORMAL src/b.h | × 4 ▲ 3 Ln 2, Col 5 Tabs LF C++')
+    t.check('F8: the next problem, across files', run(t, f, "buildrun:make errors;buildwait;key:F8;key:F8;key:F8;frame;statusdump"), 'NORMAL src/b.h | × 4 ▲ 3 Ln 2, Col 5 Spaces: 4 LF C')
     t.check('and the Problems tab picks it', rows(run(t, f, "buildrun:make errors;buildwait;key:F8;key:F8;key:F8;problemsdump")), "file src/a.c | E 3:9 'x' undeclared | E 7:9 second | file src/b.h | >W 2:5 unused [-Wunused] | file lib/c.c | E 4:3 bad | file sub/d.c | W 2:1 in a folder make went into | file cmake/x.cmake | W 2 look here | file tool.py | E 2 ValueError: boom")
-    t.check('Shift+F8 from the start: the last', run(t, f, "buildrun:make errors;buildwait;key:shift+F8;frame;statusdump"), 'NORMAL tool.py | × 4 ▲ 3 Ln 2, Col 1 LF Python')
+    t.check('Shift+F8 from the start: the last', run(t, f, "buildrun:make errors;buildwait;key:shift+F8;frame;statusdump"), 'NORMAL tool.py | × 4 ▲ 3 Ln 2, Col 1 Python')
     t.check('Cmd+click on a path:line in the output: from the folder Ninja went into', run(t, f, "buildrun:make errors;frame;buildwait;frame;termclick:c.c:4:3;frame;statusdump"), 'NORMAL lib/c.c | × 4 ▲ 3 Ln 4, Col 3 Spaces: 2 LF C')
-    t.check('and on Python\'s File "path", line N (a long line, wrapped)', run(t, f, 'buildrun:make errors;frame;buildwait;frame;termclick:tool.py", line 2;frame;statusdump'), 'NORMAL tool.py | × 4 ▲ 3 Ln 2, Col 1 LF Python')
+    t.check('and on Python\'s File "path", line N (a long line, wrapped)', run(t, f, 'buildrun:make errors;frame;buildwait;frame;termclick:tool.py", line 2;frame;statusdump'), 'NORMAL tool.py | × 4 ▲ 3 Ln 2, Col 1 Python')
     t.check("Cmd+click on what is not a place: nothing opens (the click is the terminal's)", run(t, f, "buildrun:make errors;frame;buildwait;frame;termclick:Linking;frame;statusdump"), 'make errors | × 4 ▲ 3')
     t.check('the next run starts with none', run(t, f, "buildrun:make errors;buildwait;buildrun:make ok;buildwait;problemsdump"), 'button: ▶ make ok | file 0')
 
@@ -399,7 +403,7 @@ def test_a_compilers_notes(t):
     t.check("GCC's notes, include chain and instantiation: under their problems, shut (a triangle says so)", run(t, n, "buildrun:make gcc;buildwait;problemsdump"), "button: ▶ make gcc · 3 errors | make gcc 3 · failed (exit 2) | file inc/a.h | >▸E 2:25 'y' was not declared in this scope | file b.cpp | ▸E 5:6 too many arguments to function 'void g()' | ▸E 3:36 request for member 'nope' in 't', which is of non-class type 'int'")
     t.check("opened (Right on each, Down through them): the header's chain, the note, the instantiation", rows(run(t, n, "buildrun:make gcc;buildwait;%s;problemsdump" % OPEN_ALL)), "file inc/a.h | ▾E 2:25 'y' was not declared in this scope |   c.h:2 included here |   b.cpp:1 included here | file b.cpp | ▾E 5:6 too many arguments to function 'void g()' |   2:6 declared here | ▾E 3:36 request for member 'nope' in 't', which is of non-class type 'int' |   In instantiation of 'void h(T) [with T = int]' | >  6:6 required from here")
     t.check("Clang's: its chain a line each, its instantiation a note", rows(run(t, n, "buildrun:make clang;buildwait;%s;problemsdump" % OPEN_ALL)), "file inc/a.h | ▾E 2:25 use of undeclared identifier 'y' |   b.cpp:1 included here |   c.h:2 included here | file b.cpp | ▾E 5:5 no matching function for call to 'g' |   2:6 candidate function not viable: requires 0 arguments, but 1 was provided | ▾E 3:35 member reference base type 'int' is not a structure or union | >  6:5 in instantiation of function template specialization 'h<int>' requested here")
-    t.check('Enter on a note: its place', run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;key:Right;key:Down;key:Return;frame;statusdump"), 'NORMAL inc/c.h | × 3 ▲ 0 Ln 2, Col 1 Tabs LF C++')
+    t.check('Enter on a note: its place', run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;key:Right;key:Down;key:Return;frame;statusdump"), 'NORMAL c.h | × 3 ▲ 0 Ln 2, Col 1 Spaces: 4 LF C++')
     t.check('Right on an open problem: its first note; Left: back to the problem', rows(run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;key:Right;key:Right;key:Down;key:Left;problemsdump")), "file inc/a.h | >▾E 2:25 'y' was not declared in this scope |   c.h:2 included here |   b.cpp:1 included here | file b.cpp | ▸E 5:6 too many arguments to function 'void g()' | ▸E 3:36 request for member 'nope' in 't', which is of non-class type 'int'")
     t.check('and Left again shuts it: Down goes on to the next problem', rows(run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;key:Right;key:Down;key:Left;key:Left;key:Down;problemsdump")), "file inc/a.h | ▸E 2:25 'y' was not declared in this scope | file b.cpp | >▸E 5:6 too many arguments to function 'void g()' | ▸E 3:36 request for member 'nope' in 't', which is of non-class type 'int'")
     t.check('F8 goes through the problems, not their notes', run(t, n, "buildrun:make gcc;buildwait;%s;key:Escape;key:F8;key:F8;frame;statusdump" % OPEN_ALL), 'NORMAL b.cpp | × 3 ▲ 0 Ln 5, Col 6 Spaces: 4 LF C++')
@@ -419,13 +423,13 @@ def test_clicks_on_a_problem(t):
     before_b = lambda got: rows(got).split(" | file b.cpp")[0]
     t.check('a click on the triangle: its notes shown', before_b(run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:2,%d;release;frame;problemsdump" % y3)), "file inc/a.h | >▾E 2:25 'y' was not declared in this scope |   c.h:2 included here |   b.cpp:1 included here")
     t.check('and again: hidden', before_b(run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:2,%d;release;frame;click:2,%d;release;frame;problemsdump" % (y3, y3))), "file inc/a.h | >▸E 2:25 'y' was not declared in this scope")
-    t.check('a click on a note: its place', run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:2,%d;release;frame;click:%d,%d;release;frame;statusdump" % (y3, cw * 12, y4)), 'NORMAL inc/c.h | × 3 ▲ 0 Ln 2, Col 1 Tabs LF C++')
-    t.check('a click on the rest of the row: the problem', run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:%d,%d;release;frame;statusdump" % (cw * 12, y3)), 'NORMAL inc/a.h | × 3 ▲ 0 Ln 2, Col 25 Tabs LF C++')
+    t.check('a click on a note: its place', run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:2,%d;release;frame;click:%d,%d;release;frame;statusdump" % (y3, cw * 12, y4)), 'NORMAL c.h | × 3 ▲ 0 Ln 2, Col 1 Spaces: 4 LF C++')
+    t.check('a click on the rest of the row: the problem', run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:%d,%d;release;frame;statusdump" % (cw * 12, y3)), 'NORMAL a.h | × 3 ▲ 0 Ln 2, Col 25 Spaces: 4 LF C++')
 
 
 def test_cmake_build_type_and_target(t):
-    # CMake's build type and target, chosen in the Build tab (Enter on each;
-    # the Options row is below them):
+    # CMake's build type and target, chosen in the Build tab (Enter on each,
+    # a list; the Options row is below them):
     # Release, then the target app of the folder's own (CMake's help lists
     # them); Build configures with the type and builds that target alone.
     cmake = t.tool("cmake")
@@ -436,7 +440,7 @@ def test_cmake_build_type_and_target(t):
     t.write("types/tool.c", "int main(void) { return 0; }\n")
     subprocess.run([cmake, "-S", ".", "-B", "build"], cwd=tt, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     out = t.once(
-        "workdir:%s;frame;key:cmd+shift+u;builddump;frame;key:Up;key:Up;key:Up;key:Return;key:Return;key:Down;key:Return;buildwait;finddump;key:Down;key:Return;frame;buildrun:Build;buildwait;builddump" % tt,
+        "workdir:%s;frame;key:cmd+shift+u;builddump;frame;key:Up;key:Up;key:Up;key:Return;key:Down;key:Down;key:Return;key:Down;key:Return;buildwait;finddump;key:Down;key:Return;frame;buildrun:Build;buildwait;builddump" % tt,
         tt + "/CMakeLists.txt",
         size="1000x700",
     )
@@ -532,7 +536,7 @@ exit 1
     )
     t.write("asanbare/Makefile", "asan:\n\tsh report.sh\n")
     t.check("a bare name: the project's file of it", run(t, a, "buildrun:make asan;buildwait;problemsdump"), 'button: ▶ make asan · 1 error | make asan 1 · failed (exit 2) | file src/ring.cpp | >▸E 5 AddressSanitizer: heap-buffer-overflow: WRITE of size 8')
-    t.check('F8 goes there', run(t, a, "buildrun:make asan;buildwait;key:F8;frame;statusdump"), 'NORMAL ring.cpp | × 1 ▲ 0 Ln 5, Col 1 Tabs LF C++')
+    t.check('F8 goes there', run(t, a, "buildrun:make asan;buildwait;key:F8;frame;statusdump"), 'NORMAL ring.cpp | × 1 ▲ 0 Ln 5, Col 1 LF C++')
     t.check("and Cmd+click on another frame's", run(t, a, "buildrun:make asan;frame;buildwait;frame;termclick:test_ring.cpp:3;frame;statusdump"), 'NORMAL test_ring.cpp | × 1 ▲ 0 Ln 3, Col 1 LF C++')
 
 
@@ -689,7 +693,7 @@ def test_real_sanitizer_reports(t):
         "open:%s;frame;term;frame;termwait:$;text:echo ../notes.txt:2:3: h''ere;key:Return;termwait:here;frame;termclick:notes.txt:2;frame;statusdump" % t.path("notes.txt"),
         env={"BLIT_TERM_SHELL": "exec env PS1='$ ' /bin/sh -i"},
     )
-    t.check("Cmd+click in any terminal (a shell's)", re.sub(r"NORMAL [^ ]*notes\.txt", "NORMAL notes.txt", got), 'NORMAL notes.txt | Ln 2, Col 3 Tabs LF Plain text')
+    t.check("Cmd+click in any terminal (a shell's)", re.sub(r"NORMAL [^ ]*notes\.txt", "NORMAL notes.txt", got), 'NORMAL notes.txt | Ln 2, Col 3 LF Plain text')
 
 
 VIVADO = """Parsing XDC File [TF/ip/clk_wiz/clk_wiz.xdc] for cell 'clk_wiz/inst'
@@ -821,7 +825,7 @@ def test_new_board_projects(t):
     t.check("its files", files_in(p + "/blinky"), "./.blit/run.json ./Makefile ./README.md ./build.tcl ./constraints/basys3.xdc ./src/top.sv ./tb/top_tb.sv ")
     t.check("the Basys 3's clock and LEDs", sum(1 for l in read(p + "/blinky/constraints/basys3.xdc").splitlines() if "PACKAGE_PIN" in l), 33)
     t.check("Run programs the bitstream with openFPGALoader; make builds it", run(t, p + "/blinky", "buildwait;builddump;flashdump", n=2, sep="\n"),
-            "Run: >blinky | Make: make make bit make test make lint make clean compile_commands.json\nblinky: tool openfpgaloader | board basys3 | cable  | interface  | target  | device  | address  | bitstream build/top.bit")
+            "Run: >blinky | Make: make make bit make test make lint make clean\nblinky: tool openfpgaloader | board basys3 | cable  | interface  | target  | device  | address  | bitstream build/top.bit")
     if shutil.which("iverilog") and shutil.which("vvp"):
         got = subprocess.run(["make", "-s", "test"], cwd=p + "/blinky", capture_output=True, text=True)
         t.check("and its testbench passes (Icarus)", (got.returncode, got.stdout.splitlines()[:1]), (0, ["PASS"]))
@@ -833,7 +837,7 @@ def test_new_board_projects(t):
 
     t.check("Verilog (no board): made, its RTL open", make("Verilog", "counter"), "counter.sv")
     t.check("its files", files_in(p + "/counter"), "./.blit/tasks.json ./Makefile ./README.md ./rtl/counter.sv ./tb/counter_tb.sv ")
-    t.check("the Build tab: Simulate, and make's", run(t, p + "/counter", "buildwait;builddump"), "Tasks: Simulate | Make: >make make test make lint make clean compile_commands.json")
+    t.check("the Build tab: Simulate, and make's", run(t, p + "/counter", "buildwait;builddump"), "Tasks: Simulate | Make: >make make test make lint make clean")
     if shutil.which("iverilog") and shutil.which("vvp"):
         t.check("Simulate passes, and its waves open as it ends", run(t, p + "/counter", "buildwait;buildrun:Simulate;buildwait;settle;frame;tabsdump"), "counter_tb.vcd")
     if shutil.which("verilator"):
@@ -905,7 +909,7 @@ blit.project.remove("Python")
 """,
     )
     t.check('a kind taken away is not there', run(t, none, "newproject;project:where=%s;project:kind=Python;projectdump" % p, init=kind), 'kind=C++ name= where=~/projects git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0')
-    t.check('blit.project.add: its create made it, and its file is open', run(t, none, "newproject;project:where=%s;project:kind=Notes;project:title=Ideas;project:git=false;project:name=notes;projectcreate;projectwait;frame;statusdump" % p, init=kind), 'NORMAL notes.md | Ln 1, Col 1 Tabs LF Markdown')
+    t.check('blit.project.add: its create made it, and its file is open', run(t, none, "newproject;project:where=%s;project:kind=Notes;project:title=Ideas;project:git=false;project:name=notes;projectcreate;projectwait;frame;statusdump" % p, init=kind), 'NORMAL notes.md | Ln 1, Col 1 Spaces: 4 LF Markdown')
     t.check('with the values set', read(p + "/notes/notes.md").replace("\n", "|"), '# Ideas||[TOC]|')
 
 
@@ -1101,7 +1105,7 @@ def test_vscode_tasks_and_launch(t):
         "asks | echo ${input:what} |  |  |  |  | true"])
     t.check("its launch configurations: cppdbg's gdb, its server attached to, its task first; debugpy's", out[3:5], [
         "On the board | env 'K=v' %s/build/app.elf one | %s/build/app.elf | /opt/arm/bin/arm-none-eabi-gdb -q -i dap | attach | make it | true" % (P, P),
-        "Script | %s/tool.py | %s/tool.py | debugpy | launch |  | true" % (P, P)])
+        "Script | python3 %s/tool.py | %s/tool.py | debugpy | launch |  | true" % (P, P)])
     t.check("an extension's task with no command, and a debugger blit has not: not listed / said on its row", len(out), 6)
     got = [l for l in t.once("workdir:%s;frame;buildsettle;buildrun:say;asked;buildwait;builddump:text" % P) if not l.startswith("blit:")]
     joined = "\n".join(got)
@@ -1164,8 +1168,9 @@ def test_what_could_not_be_run_named(t):
     setup(t)
     p = t.path("why")
     t.write("why/run.py", "print('hi')\n")
+    t.write("why/run.sh", "echo hi\n")
     t.write("why/.blit/run.json", '{ "configurations": [ { "name": "niced", "program": "/usr/bin/nice", "args": "-n 10 blit-no-such-tool" },'
-            ' { "name": "unbuilt", "program": "build/inventory" }, { "name": "script", "program": "run.py" } ] }\n')
+            ' { "name": "unbuilt", "program": "build/inventory" }, { "name": "script", "program": "run.sh" }, { "name": "py", "program": "run.py" } ] }\n')
 
     def why(name):
         got = t.once("workdir:%s;frame;buildrun:%s;buildwait;problemsdump" % (p, name), size="1000x700")
@@ -1173,7 +1178,8 @@ def test_what_could_not_be_run_named(t):
 
     t.check("a program behind nice: named", why("niced"), ["button: ▶ niced · failed (blit-no-such-tool is not installed)"])
     t.check("a file not there: not built yet", why("unbuilt"), ["button: ▶ unbuilt · failed (build/inventory is not there (not built yet?))"])
-    t.check("a script that cannot be run: why", why("script"), ['button: ▶ script · failed (run.py cannot be run (not executable; a Python file runs with "module" or a shebang))'])
+    t.check("a script that cannot be run: why", why("script"), ['button: ▶ script · failed (run.sh cannot be run (not executable))'])
+    t.check("a Python file: run with the project's Python", why("py"), ['button: ▶ py'])
 
 
 def test_a_task_finds_what_blit_finds(t):
@@ -1198,7 +1204,7 @@ def test_a_build_file_made_in_blit(t):
     p = t.path("made")
     os.makedirs(p)
     got = run(t, p, "builddump;open:%s/CMakeLists.txt;key:i;text:project(x);key:Escape;save;settle;builddump" % p, n=2)
-    t.check("before: none; saved: CMake's tasks", got, "nothing|CMake: >Build Configure Test")
+    t.check("before: none; saved: CMake's tasks", got, "nothing|CMake: >Build Test Configure")
 
 
 def test_a_run_configuration_written(t):

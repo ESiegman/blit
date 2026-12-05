@@ -293,6 +293,10 @@ def _keep(fig, name, draw, title):
 def _draw_figure(fig):
     def draw(w, h, scale):
         if w and h:
+            # (never smaller than a figure can be read at, 560 by 380 points: a
+            # short tab's picture drawn larger, of the tab's shape, and shown smaller)
+            grow = max(1.0, 560.0 * scale / w, 380.0 * scale / h)
+            w, h = w * grow, h * grow
             dpi = 100.0 * scale
             fig.set_size_inches(w / dpi, h / dpi)
             # (at a size not its own: its plots laid out again, so that their labels are not cut off nor over each other,

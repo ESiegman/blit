@@ -205,6 +205,10 @@ void App::remote_saved() {
         else if (d == pane_->doc) lsp_pending_ = true;  // (a new file has a name now: a server can have it)
         if (cfg_.git) git_.refresh();  // git has something new to say about it
         if (script_) script_write(true, x.doc);
+        // (As a save here does: the run configurations read again, a build
+        // file's tabs following, once it is written there.)
+        if (x.path.ends_with(kRunConfigs)) build_changed();
+        project_files_check(x.path);
     }
     // What waited for them, once they are all written.
     const u8 hold = u.hold;

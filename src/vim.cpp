@@ -3584,6 +3584,16 @@ void Vim::leave_insert(Editor& ed) {
             ed.move_to(back_to + typed.size(), false);
         }
     }
+    // (Left on the empty line after the text's last line break, which
+    // Normal mode does not count as a line: it is made one, as Vim's "o"
+    // at the end of a file makes one, and the cursor stays on it.)
+    if (const u64 end = ed.buf.size(); ed.cursor() == end && end > 0 && !ed.multi()) {
+        char last = 0;
+        if (ed.buf.read(end - 1, &last, 1) == 1 && last == '\n') {
+            ed.insert(line_break(ed));
+            ed.move_to(end, false);
+        }
+    }
     last_insert_at_ = ed.cursor();
     ed.end_group();
     mode_ = kNormal;
@@ -3843,7 +3853,8 @@ u32 Vim::insert_key(Editor& ed, const VimKey& k) {
                 }
                 break;
             }
-            ed.backspace();
+            if (shift.size() > 1 && shift.find_first_not_of(' ') == std::string::npos) ed.backspace_indent(static_cast<u32>(shift.size()));  // (in an indent of spaces: a level, as softtabstop)
+            else ed.backspace();
             if (ed.cursor() < insert_from_) insert_from_ = ed.cursor();
             break;
         case VimKey::kDelete:
@@ -4392,9 +4403,12 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
                     case '<': requests_.push_back({VimRequest::kCommand, "Make the split narrower"}); break;
                     case '+': requests_.push_back({VimRequest::kCommand, "Make the split taller"}); break;
                     case '-': requests_.push_back({VimRequest::kCommand, "Make the split shorter"}); break;
+                    case '=': requests_.push_back({VimRequest::kCommand, "Make the splits the same size"}); break;
                     case 'c':
                     case 'q': requests_.push_back({VimRequest::kClose, {}}); break;
-                    default: break;
+                    default:  // (said, not nothing: Ctrl-W o, x, H J K L and the like are not blit's)
+                        if (c >= 0x20 && c < 0x7f) say(std::string("Ctrl-W ") + static_cast<char>(c) + " is not one of blit's (Ctrl-W h j k l w v s n c q < > + - = are)");
+                        break;
                 }
                 return done();
             default: break;
@@ -5219,6 +5233,7 @@ void Vim::open_command(Editor& ed, char kind, std::string_view text, bool select
     if (mode_ == kCommand) mode_ = cmd_return_;
     clear_pending();
     cmd_op_ = cmd_reg_ = 0;
+    cmd_ctrl_r_ = false;
     mode_ = kCommand;
     cmd_return_ = kNormal;
     cmd_kind_ = kind;
@@ -5329,7 +5344,30 @@ u32 Vim::command_key(Editor& ed, const VimKey& k) {
         if (k.kind == VimKey::kLeft || k.kind == VimKey::kRight || k.kind == VimKey::kHome || k.kind == VimKey::kEnd) return kHandled;
     }
     bool edited = false;
-    if (k.kind == VimKey::kBackspace || (k.ctrl && k.ch == 'h')) {
+    if (std::exchange(cmd_ctrl_r_, false)) {
+        // <C-r> then <C-w> (the word at the cursor), <C-a> (its WORD), <C-l>
+        // (its line), or a register's name: that put on the line; any other
+        // key, nothing.
+        std::string put;
+        const u64 line = ed.buf.line_of(cmd_origin_), start = ed.buf.line_start(line);
+        const std::string text = ed.buf.text(start, ed.line_end(line) - start);
+        const size_t at = std::min<size_t>(cmd_origin_ - start, text.size());
+        if (k.ctrl && (k.ch == 'w' || k.ch == 'a')) {
+            auto in = [&](char c) { return k.ch == 'a' ? c != ' ' && c != '\t' : std::isalnum(static_cast<unsigned char>(c)) || c == '_' || static_cast<unsigned char>(c) >= 0x80; };
+            size_t a = at;
+            while (a < text.size() && !in(text[a])) ++a;  // (as Vim's: the word at or after the cursor)
+            size_t b = a;
+            while (a > 0 && in(text[a - 1])) --a;
+            while (b < text.size() && in(text[b])) ++b;
+            put = text.substr(a, b - a);
+        } else if (k.ctrl && k.ch == 'l') {
+            put = text;
+        } else if (k.kind == VimKey::kChar && !k.ctrl && k.ch < 0x80) {
+            if (const auto r = fetch(static_cast<char>(k.ch))) put = r->text.substr(0, r->text.find('\n'));
+        }
+        cmd_ += put;
+        edited = !put.empty();
+    } else if (k.kind == VimKey::kBackspace || (k.ctrl && k.ch == 'h')) {
         if (cmd_.empty()) {
             close();
             if (searching) pattern_ = saved_pattern_, go(ed, cmd_origin_);
@@ -5345,10 +5383,8 @@ u32 Vim::command_key(Editor& ed, const VimKey& k) {
         while (!cmd_.empty() && cmd_.back() != ' ') cmd_.pop_back();
         edited = true;
     } else if (k.ctrl && k.ch == 'r') {
-        // (<C-r> and a register would need another key: the unnamed one is the useful case.)
-        const std::string& t = fetch(0)->text;
-        cmd_ += t.substr(0, t.find('\n'));
-        edited = true;
+        cmd_ctrl_r_ = true;  // (the next key says what)
+        return kHandled;
     } else if (k.kind == VimKey::kUp || k.kind == VimKey::kDown) {
         // Earlier and later lines of the same kind.
         for (size_t i = history_at_;;) {
@@ -5488,6 +5524,10 @@ void Vim::substitute(Editor& ed, u64 line0, u64 line1, std::string_view rest, bo
         } else {
             parts[part] += rest[i];
         }
+    }
+    if (parts[1].starts_with("\\=")) {  // (Vim script's expressions: not blit's, said rather than put in as text)
+        message_ = "E: \\= expressions are not supported in the replacement (\\0 to \\9, & and \\u \\l \\U \\L are)";
+        return;
     }
     if (const size_t bar = parts[2].find('|'); flags && bar != std::string::npos) {  // (after the flags: another command, which is not run)
         message_ = "E488: Trailing characters: " + parts[2].substr(bar);
@@ -5988,6 +6028,8 @@ void Vim::run_one(Editor& ed, std::string line) {
         if (!refuse()) requests_.push_back(std::move(q));
     } else if (is({"w", "write"})) {
         requests_.push_back({VimRequest::kSave, arg});
+    } else if (is({"sav", "save", "savea", "saveas"})) {  // :saveas NAME: written there, and the tab is that file (no NAME: asked for)
+        requests_.push_back({VimRequest::kSave, arg, arg.empty() ? 2 : 0});
     } else if (is({"q", "quit", "close", "clo", "bd", "bdelete", "bw", "bwipeout", "tabc", "tabclose"})) {
         requests_.push_back({VimRequest::kClose, {}, 0, bang});
     } else if (is({"wq", "x", "xit", "exit"})) {

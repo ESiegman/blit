@@ -1071,8 +1071,11 @@ bool read_rocpd(SqlDb& db, std::stop_token stop, Profile* out, std::string* why)
         p.host = pr->cell(0, 1);
     }
     std::string gpu;
-    if (auto a = ask(db, "SELECT product_name, name FROM rocpd_info_agent WHERE type = 'GPU' ORDER BY absolute_index", stop, &ignore); a && a->rows())
+    std::map<std::string, std::string> gpu_names;  // (by absolute_index: "RX 7900 XT (gfx1100)", for the lanes)
+    if (auto a = ask(db, "SELECT product_name, name, absolute_index FROM rocpd_info_agent WHERE type = 'GPU' ORDER BY absolute_index", stop, &ignore); a && a->rows()) {
         gpu = a->cell(0, 0).empty() ? a->cell(0, 1) : a->cell(0, 0) + " (" + a->cell(0, 1) + ")";
+        for (u64 r = 0; r < a->rows(); ++r) gpu_names[a->cell(r, 2)] = a->cell(r, 0).empty() ? a->cell(r, 1) : a->cell(r, 0) + " (" + a->cell(r, 1) + ")";
+    }
     // (SQLite's CURRENT_TIMESTAMP, which rocpd's is: UTC; shown in this machine's time, as a profile blit records is)
     if (std::tm t{}; std::sscanf(created.c_str(), "%d-%d-%d %d:%d:%d", &t.tm_year, &t.tm_mon, &t.tm_mday, &t.tm_hour, &t.tm_min, &t.tm_sec) == 6) {
         t.tm_year -= 1900, t.tm_mon -= 1;
@@ -1101,7 +1104,10 @@ bool read_rocpd(SqlDb& db, std::stop_token stop, Profile* out, std::string* why)
         const std::string name = ks->cell(r, 0);
         const double start = number(ks->cell(r, 1)), end = number(ks->cell(r, 2));
         if (!std::isfinite(start) || !std::isfinite(end) || end < start) continue;
-        const std::string where = "GPU " + ks->cell(r, 3) + " \xC2\xB7 " + (ks->cell(r, 4).empty() ? std::string("queue") : ks->cell(r, 4));
+        // (Its GPU by name where there are two, an iGPU beside a card: "GPU 1" says which only to the runtime.)
+        const auto named = gpu_names.size() > 1 ? gpu_names.find(ks->cell(r, 3)) : gpu_names.end();
+        const std::string dev = named != gpu_names.end() ? named->second : "GPU " + ks->cell(r, 3);
+        const std::string where = dev + " \xC2\xB7 " + (ks->cell(r, 4).empty() ? std::string("queue") : ks->cell(r, 4));
         frames[0] = {name, name.starts_with("__amd_rocclr") ? runtime : p.program, {}, 0};
         frames[1] = {kernels, {}, {}, 0};
         p.add(frames, static_cast<u64>(end - start), lane(where), where, start * 1e-9);
@@ -1222,6 +1228,7 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
         name = path.substr(slash + 1);
         std::string text;
         const std::string cmd = std::string("sh -c ") + sh_word(kPythonNear) + " sh -c " + sh_word(kPyprofHelper) + " " + sh_word(name);
+        if (fs_kind(path) != 1) return *why = fs_kind(folder) == 2 ? "there is no such file" : "there is no such folder: " + folder, false;
         if (!fs_run(folder, cmd, &text, 120000) || text.empty())
             return *why = "Python could not read it (" + std::string(remote ? "on " + host : "here") + "; is python3 installed?)", false;
         if (!parse_pyprof(text, out, why)) return false;

@@ -59,8 +59,11 @@ const std::vector<LspServer>& builtin_lsp_servers() {
          {"compile_commands.json", "compile_flags.txt", ".clangd", ".git"}, "", "", true, {{"cuda", "cuda-cpp"}}, {}, {}},
         {"pyright", {"pyright-langserver", "--stdio"}, {"python"},
          {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "pyrightconfig.json", ".git"}, "", "", true, {}, {}, {}},
+        // (basedpyright in pyright's own mode, "standard", not its noisiest:
+        // a project's [tool.basedpyright] or pyrightconfig.json says otherwise.)
         {"basedpyright", {"basedpyright-langserver", "--stdio"}, {"python"},
-         {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "pyrightconfig.json", ".git"}, "", "", true, {}, {}, {}},
+         {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "pyrightconfig.json", ".git"}, "",
+         R"({"basedpyright":{"analysis":{"typeCheckingMode":"standard"}}})", true, {}, {}, {}},
         {"pylsp", {"pylsp"}, {"python"}, {"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", ".git"}, "", "", true, {}, {}, {}},
         // Ruff beside whichever of those is there: its problems, its
         // formatting and its fixes (alone, everything it does).
@@ -1131,8 +1134,11 @@ struct Lsp::Conn::Worker {
             return false;
         }
         c.program.clear();
+        bool all_answered = true;
         for (const LspServer& s : c.candidates) {
-            const std::string found = c.rconn->which(s.command[0]);
+            bool answered = false;
+            const std::string found = c.rconn->which(s.command[0], &answered);
+            all_answered = all_answered && answered;
             if (found.empty()) continue;
             c.server = s;
             c.program = found;
@@ -1140,8 +1146,10 @@ struct Lsp::Conn::Worker {
         }
         if (c.program.empty()) {  // (none is there; or the connection went while it was asked, and that is all that is known)
             c.none_there = true;
-            c.missing = c.rconn->state() == Remote::kReady;
-            *why = c.rconn->state() == Remote::kReady ? "no language server for this file is installed on " + host : remote_error(c.root);
+            // (Missing only where every question was answered: a link that
+            // dropped while they were asked, and came back, knows nothing.)
+            c.missing = all_answered && c.rconn->state() == Remote::kReady;
+            *why = c.missing ? "no language server for this file is installed on " + host : remote_error(c.root);
             return false;
         }
         std::vector<std::string> argv = {"/bin/sh", "-c",
@@ -1338,6 +1346,7 @@ struct Lsp::Conn::Worker {
         caps.signature = truthy(sp);
         triggers(sp["triggerCharacters"], &caps.signature_triggers);
         triggers(sp["retriggerCharacters"], &caps.signature_triggers);
+        if (caps.signature && caps.signature_triggers.empty()) caps.signature_triggers = "(,";  // (a server that offers it and names no characters, MATLAB's: the usual ones)
         caps.definition = truthy(sc["definitionProvider"]);
         caps.references = truthy(sc["referencesProvider"]);
         caps.implementation = truthy(sc["implementationProvider"]);
@@ -2423,7 +2432,9 @@ struct Lsp::Conn::Worker {
             if (!stopping) {
                 In m;
                 m.kind = kInStopped;
-                m.text = c.server.name + " stopped";
+                // (Ended with the connection, which is coming back, and the
+                // server with it: the status bar says the link dropped.)
+                if (c.rconn->state() == Remote::kReady) m.text = c.server.name + " stopped";
                 c.push(std::move(m));
             }
             return;
@@ -4193,7 +4204,7 @@ const std::vector<std::string>* Lsp::token_modifiers(u64 key) const {
 // installed, or there is no connection), and none of them is tried there
 // again until its connection is made again.)
 void Lsp::server_gone(Server* s, const std::string& why, bool none_there) {
-    message_ = "language server: " + why;
+    if (!why.empty()) message_ = "language server: " + why;
     failed_.push_back(s->shown);
     if (none_there)
         for (const std::string& name : s->candidates) failed_.push_back(name + s->shown.substr(s->name.size()));  // (shown is the name and "@host")
@@ -4233,7 +4244,7 @@ static void convert_diags(Lsp::Document& from, std::vector<RawDiag>& raw, bool u
         // (A notebook's cell shows the value it ends with: the server, which
         // sees the script of the cells, calls that value unused. basedpyright's
         // code for it, and Ruff's.)
-        if (notebook && (r.code == "reportUnusedExpression" || r.code == "B018") && ends_cell(*d.buf, x.end)) continue;
+        if (notebook && (r.code == "reportUnusedExpression" || r.code == "reportUnusedCallResult" || r.code == "B018") && ends_cell(*d.buf, x.end)) continue;
         x.severity = r.severity;
         x.fixes = r.fixes;
         x.message = std::move(r.message);
@@ -4242,6 +4253,9 @@ static void convert_diags(Lsp::Document& from, std::vector<RawDiag>& raw, bool u
         x.raw = std::move(r.raw);
         x.related = std::move(r.related);
         x.from = id;
+        // (The same said twice at one place by a server: once. Two servers'
+        // are both kept, each with its own fixes.)
+        if (std::ranges::any_of(d.diags, [&](const Diagnostic& y) { return y.from == id && y.start == x.start && y.end == x.end && y.severity == x.severity && y.message == x.message; })) continue;
         d.diags.push_back(std::move(x));
     }
     std::stable_sort(d.diags.begin(), d.diags.end(), [](const Diagnostic& a, const Diagnostic& b) { return a.start < b.start; });
@@ -4803,6 +4817,18 @@ u32 Lsp::poll() {
     return news;
 }
 
+namespace {
+// A system's or a toolchain's header (a libc++ header the debugger opened):
+// its problems are the compiler's flags', not the project's, and are kept
+// out of the Problems tab and F8 (the file shows them still).
+bool system_header(std::string_view p) {
+    for (const std::string_view at : {"/usr/include/", "/usr/lib/", "/usr/local/include/", "/Library/Developer/", "/Applications/Xcode", "/opt/homebrew/Cellar/",
+                                      "/opt/homebrew/include/", "/opt/rocm", "/nix/store/"})
+        if (p.starts_with(at)) return true;
+    return p.find(".sdk/usr/include/") != std::string_view::npos;
+}
+}  // namespace
+
 const std::vector<ProblemFile>& Lsp::problems() {
     if (problems_built_ == problems_gen_) return problems_;
     problems_built_ = problems_gen_;
@@ -4814,7 +4840,7 @@ const std::vector<ProblemFile>& Lsp::problems() {
         return problems_[it->second];
     };
     for (const std::unique_ptr<Document>& d : docs_) {
-        if (d->diags.empty() || d->key == kAttached) continue;
+        if (d->diags.empty() || d->key == kAttached || system_header(d->path)) continue;
         ProblemFile& f = file(d->path);
         f.key = d->key;
         const Buffer& b = *d->buf;
@@ -4825,7 +4851,7 @@ const std::vector<ProblemFile>& Lsp::problems() {
     }
     for (const std::unique_ptr<Server>& s : servers_)
         for (const auto& [path, items] : s->closed) {
-            if (items.empty()) continue;
+            if (items.empty() || system_header(path)) continue;
             ProblemFile& f = file(path);
             f.items.insert(f.items.end(), items.begin(), items.end());
         }

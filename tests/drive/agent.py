@@ -269,7 +269,7 @@ def test_connecting_again(t):
             t,
             "down: made again by itself, but no more than four in 30 s",
             "%s | %s begun" % (got, there.tries()),
-            "reconnecting to box… ~/work/notes.txt | Ln 1, Col 1 Tabs LF Plain text ;; box ~/work/notes.txt | Ln 1, Col 1 Tabs LF Plain text | 5 begun",
+            "reconnecting to box… ~/work/notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text ;; box ~/work/notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text | 5 begun",
         )
         there.settle()
 
@@ -289,7 +289,7 @@ def test_connecting_again(t):
             t,
             "refused: not tried again by itself (by hand it is)",
             "%s | %s begun, then %s" % (got, there.read(5).replace(" ", "").strip(), there.tries()),
-            "box: not connected (connect again) ~/work/notes.txt | Ln 1, Col 1 Tabs LF Plain text ;; box ~/work/notes.txt | Ln 1, Col 1 Tabs LF Plain text | 2 begun, then 3",
+            "box: not connected (connect again) ~/work/notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text ;; box ~/work/notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text | 2 begun, then 3",
         )
         there.settle()
 
@@ -298,14 +298,14 @@ def test_connecting_again(t):
         # first, for the tries to space out; then back within the second:
         # how soon is what is tested.)
         got = run(there, ["remotewait;" + there.down("refused"), there.cut(), "lua:os.execute('sleep 3');%s;focus;remoteback:1000;remotewait;frame;statusdump" % there.back()], notes)
-        check(t, "the window to the front: tried at once", got, "box ~/work/notes.txt | Ln 1, Col 1 Tabs LF Plain text")
+        check(t, "the window to the front: tried at once", got, "box ~/work/notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text")
         there.settle()
 
         # A save just after the connection went waits for it to come back, and goes.
         got = run(there, ["remotewait;frame;%s;text:SAVED" % DOCEND, there.cut(), "clock;save;within:300;remoteback;remotewait;frame;statusdump"], notes)
         with open(os.path.join(there.work, "notes.txt")) as f:
             saved = f.read().replace("\n", " ")
-        check(t, "a save just after a drop: saved once back", "%s | %s" % (got, saved), "within 300 ms ;; box ~/work/notes.txt | Ln 3, Col 6 Tabs LF Plain text | hello world SAVED ")
+        check(t, "a save just after a drop: saved once back", "%s | %s" % (got, saved), "within 300 ms ;; box ~/work/notes.txt | Ln 3, Col 6 Spaces: 4 LF Plain text | hello world SAVED ")
         t.write(os.path.join(there.work, "notes.txt"), "hello\nworld\n")
     finally:
         there.settle()
@@ -403,7 +403,7 @@ def test_no_lasting_agent(t):
         # waits to go goes as there is room in its output, not its input's).
         t.write(os.path.join(there.work, "large.txt"), "".join("%063d\n" % n for n in range(1, 65537)))
         got = run(there, ["remotewait;%s;frame;statusdump" % DOCEND], there.r + "/large.txt")
-        check(t, "no lasting agent: a large file comes whole", got, "box ~/work/large.txt | Ln 65537, Col 1 Tabs LF Plain text")
+        check(t, "no lasting agent: a large file comes whole", got, "box ~/work/large.txt | Ln 65537, Col 1 Spaces: 4 LF Plain text")
     finally:
         os.chmod(t.path("run"), 0o700)
         there.settle()

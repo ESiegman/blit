@@ -43,9 +43,12 @@ std::string base_of(std::string_view path) {
     return std::string(slash == std::string_view::npos ? path : path.substr(slash + 1));
 }
 
-std::string kb(int bytes) {
-    if (bytes < 1024 || bytes % 1024) return std::to_string(bytes) + " B";
-    return std::to_string(bytes / 1024) + " KB";
+std::string kb(int bytes) {  // (one style: bytes under a KB, else KB to a tenth: 4.1 KB, 1 KB)
+    if (bytes < 1024) return std::to_string(bytes) + " B";
+    if (bytes % 1024 == 0) return std::to_string(bytes / 1024) + " KB";
+    char b[32];
+    std::snprintf(b, sizeof b, "%.1f KB", bytes / 1024.0);
+    return b;
 }
 
 }  // namespace
