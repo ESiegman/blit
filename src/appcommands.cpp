@@ -16,9 +16,13 @@
 #include "applua.hpp"
 #include "flash.hpp"
 #include "look.hpp"
+#if defined(__APPLE__)
+#include "macapp.h"
+#endif
 #include "regex.hpp"
 #include "remote.hpp"
 #include "wavetabs.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -300,12 +304,15 @@ void App::commands_create() {
     own("Move the tab to the split on the right", {key(SDLK_RIGHT, kP | kA | kS)}, [this] { tab_to_split(kEdgeRight); });
     own("Move the tab to the split above", {key(SDLK_UP, kP | kA | kS)}, [this] { tab_to_split(kEdgeTop); });
     own("Move the tab to the split below", {key(SDLK_DOWN, kP | kA | kS)}, [this] { tab_to_split(kEdgeBottom); });
-    // (Where Ctrl with an arrow moves by words: Alt+Shift with it.)
-    const u8 grow = mac ? kP | kC : kA | kS;
-    own("Make the split wider", {key(SDLK_RIGHT, grow)}, [this] { split_grow(true, 1); });
-    own("Make the split narrower", {key(SDLK_LEFT, grow)}, [this] { split_grow(true, -1); });
-    own("Make the split taller", {key(SDLK_DOWN, grow)}, [this] { split_grow(false, 1); });
-    own("Make the split shorter", {key(SDLK_UP, grow)}, [this] { split_grow(false, -1); });
+    // (Where every arrow chord is taken, Ctrl+Alt+Shift with H, J, K, L as
+    // Vim's arrows: a terminal leaves those to the editor, and Alt+Shift's
+    // arrows copy lines, as the Mac's Option+Shift ones do. Vim's Ctrl-W
+    // + - < > do it too.)
+    auto grow = [&](SDL_Keycode arrow, SDL_Keycode letter) { return mac ? key(arrow, kP | kC) : key(letter, kP | kA | kS); };
+    own("Make the split wider", {grow(SDLK_RIGHT, SDLK_L)}, [this] { split_grow(true, 1); });
+    own("Make the split narrower", {grow(SDLK_LEFT, SDLK_H)}, [this] { split_grow(true, -1); });
+    own("Make the split taller", {grow(SDLK_DOWN, SDLK_J)}, [this] { split_grow(false, 1); });
+    own("Make the split shorter", {grow(SDLK_UP, SDLK_K)}, [this] { split_grow(false, -1); });
     // Code.
     sent("Show completions", {key(SDLK_SPACE, kC)});
     sent("Show the function's parameters", {key(SDLK_SPACE, kC | kS)});
@@ -319,14 +326,14 @@ void App::commands_create() {
     own("Switch between header and source", {key(SDLK_F12, kA)}, [this] { lsp_switch_header(); });
     own("Show the file's outline", {key(SDLK_O, kP | kA)}, [this] { lsp_outline(); });
     own("Go to a symbol in the project", {key(SDLK_P, kP | kA)}, [this] { lsp_find_symbols(); });
-    own("Search everywhere", {key(SDLK_K, kP)}, [this] { find_everywhere(); });
+    own("Search everywhere", also({key(SDLK_K, kP)}, {key(SDLK_K, kP | kS)}), [this] { find_everywhere(); });  // (Ctrl+K is Vim's in Normal mode)
     // (Where there is no fourth key to hold with the arrows, Alt+Shift with
     // + and -: every Alt+Shift, Ctrl and Ctrl+Alt arrow is taken there.)
     own("Expand the selection", {mac ? key(SDLK_RIGHT, kP | kS | kC) : key(SDLK_EQUALS, kA | kS)}, [this] { select_grow(true); });
     own("Move the lines up", {key(SDLK_UP, kA)}, [this] { lines_move(-1); });
     own("Move the lines down", {key(SDLK_DOWN, kA)}, [this] { lines_move(1); });
-    own("Copy the lines down", mac ? std::vector<Chord>{key(SDLK_DOWN, kA | kS)} : std::vector<Chord>{}, [this] { lines_copy(1); });  // (elsewhere Alt+Shift+Down makes the split taller)
-    own("Copy the lines up", mac ? std::vector<Chord>{key(SDLK_UP, kA | kS)} : std::vector<Chord>{}, [this] { lines_copy(-1); });
+    own("Copy the lines down", {key(SDLK_DOWN, kA | kS)}, [this] { lines_copy(1); });
+    own("Copy the lines up", {key(SDLK_UP, kA | kS)}, [this] { lines_copy(-1); });
     own("Fold the block at the cursor", {key(SDLK_LEFTBRACKET, kP | kA)}, [this] { fold_close(); });
     own("Unfold the block at the cursor", {key(SDLK_RIGHTBRACKET, kP | kA)}, [this] { fold_open(); });
     own("Fold or unfold the block at the cursor", {}, [this] { fold_toggle(); });
@@ -388,6 +395,7 @@ void App::commands_create() {
     own("Git: Send the pending review\xE2\x80\xA6", {}, [this] { pr_pending_submit(); });
     own("Run the CI run's failed jobs again", {}, [this] { ci_rerun(false); });
     own("Cancel the CI run", {}, [this] { ci_rerun(true); });
+    own("Show the messages", {}, [this] { messages_show(); });  // (each kept whole: :messages)
     own("Open a man page\xE2\x80\xA6", {}, [this] {
         find_choose(kFindInput, "Man page", {}, [this](const std::string& name) { man_open(name); });
     });
@@ -558,16 +566,18 @@ void App::commands_create() {
     own("Step back out of the function (rr)", {}, [this] { debug_reverse("finish"); });
     own("Continue backwards (rr)", {}, [this] { debug_reverse("continue"); });
     own("Break at a function\xE2\x80\xA6", {}, [this] { debug_break_function(); });
-    own("Add the next match to the carets", {key(SDLK_D, kP)}, [this] { caret_add_match(false); });
+    // (Vim has Ctrl+D and Ctrl+U in every mode: Alt with them too where Ctrl is shared.)
+    own("Add the next match to the carets", also({key(SDLK_D, kP)}, {key(SDLK_D, kA)}), [this] { caret_add_match(false); });
     own("Add carets to every match", {key(SDLK_L, kP | kS)}, [this] { caret_add_match(true); });
     own("Skip this match for the next", {key(SDLK_D, kP | kA | kS)}, [this] { caret_add_match(false, true); });
-    own("Take back the last caret added", {key(SDLK_U, kP)}, [this] { caret_pop(); });
+    own("Take back the last caret added", also({key(SDLK_U, kP)}, {key(SDLK_U, kA)}), [this] { caret_pop(); });
     own("Add a caret at the end of each line selected", {key(SDLK_I, kA | kS)}, [this] { carets_per_line(); });
     own("Select each match of a pattern\xE2\x80\xA6", {}, [this] { carets_by_pattern(false); });
     own("Split the selection by a pattern\xE2\x80\xA6", {}, [this] { carets_by_pattern(true); });
     own("Line the carets up", {}, [this] { carets_align(); });
-    own("Add a caret on the line above", mac ? std::vector<Chord>{key(SDLK_UP, kC | kS)} : std::vector<Chord>{}, [this] { caret_add_line(-1); });
-    own("Add a caret on the line below", mac ? std::vector<Chord>{key(SDLK_DOWN, kC | kS)} : std::vector<Chord>{}, [this] { caret_add_line(1); });
+    // (Ctrl+Shift's arrows select by words where Ctrl is the editor's: Ctrl+Alt+K and J there.)
+    own("Add a caret on the line above", {mac ? key(SDLK_UP, kC | kS) : key(SDLK_K, kP | kA)}, [this] { caret_add_line(-1); });
+    own("Add a caret on the line below", {mac ? key(SDLK_DOWN, kC | kS) : key(SDLK_J, kP | kA)}, [this] { caret_add_line(1); });
     own("Insert a snippet\xE2\x80\xA6", {}, [this] { snippet_pick(); });
     own("Compare with a profile\xE2\x80\xA6", {}, [this] { prof_compare_pick(); });
     own("Open a profile\xE2\x80\xA6", {}, [this] { prof_open_pick(); });
@@ -865,7 +875,18 @@ std::vector<App::PaletteItem> App::palette_items() {
         if (c.waves && !pane_->doc->wave) continue;
         if (c.term && !pane_->doc->term) continue;
         PaletteItem it{c.title, {}, i};
-        for (const Chord& ch : c.keys) it.keys += (it.keys.empty() ? "" : "  ") + chord_text(ch.key, keymod_of(ch.mods));
+        // (The keys that work in the tab in front first: Ctrl+W is Vim's in
+        // Normal mode, so Close the tab shows Ctrl+F4 first there.)
+        std::vector<Chord> keys = c.keys;
+        if (kCtrlShared) std::ranges::stable_partition(keys, [&](const Chord& ch) {
+                SDL_KeyboardEvent e{};
+                e.type = SDL_EVENT_KEY_DOWN;
+                e.key = ch.key;
+                e.mod = keymod_of(ch.mods);
+                e.down = true;
+                return key_taken_by(e).empty();
+            });
+        for (const Chord& ch : keys) it.keys += (it.keys.empty() ? "" : "  ") + chord_text(ch.key, keymod_of(ch.mods));
         if (cfg_.modal)  // (and its keys in Normal mode, for a daily one)
             for (const VimCommandKey& v : kVimCommands)
                 if (c.title == v.title) it.keys += (it.keys.empty() ? "g" : "  g") + std::string(1, v.key);
@@ -947,8 +968,19 @@ void App::tab_to_split(Edge edge) {
                : edge == kEdgeTop   ? pane_at(cx, from->y0 - 4)
                                     : pane_at(cx, from->y1 + 4);
     if (to == from) to = nullptr;
+    if (!to && from->docs.size() < 2) {
+        // Its only tab is the split: the split itself goes to that side of
+        // the one next to it (the terminals' below the file: beside it), as
+        // dragging the tab to that edge does.
+        const bool across = edge == kEdgeLeft || edge == kEdgeRight;
+        Pane* next = across ? pane_at(cx, from->y0 - 4) : pane_at(from->x0 - 4, cy);
+        if (!next || next == from) next = across ? pane_at(cx, from->y1 + 4) : pane_at(from->x1 + 4, cy);
+        if (!next || next == from) return notify("Its only tab, in the only split: nowhere to move it");
+        pane_beside(from, next, edge);
+        focus_pane(from);
+        return;
+    }
     if (!to) {
-        if (from->docs.size() < 2) return;  // (its only tab: there is nothing to leave behind)
         to = split_pane(from, edge);
         if (!to) return;
         move_doc(from, from->tab, to, 0);
@@ -998,3 +1030,186 @@ void App::split_grow(bool across, int by) {
 }
 
 }  // namespace blit
+
+// ---------------------------------------------------------------- the menu bar
+
+#if defined(__APPLE__)
+namespace blit {
+
+namespace {
+
+// The commands clicked in the menu bar, for the main loop to run (a click
+// comes while SDL reads events, on the main thread).
+std::vector<u32>& menu_clicked() {
+    static std::vector<u32> ids;
+    return ids;
+}
+
+void menu_click(int id) {
+    menu_clicked().push_back(static_cast<u32>(id));
+    post_wake(Wake::kMenu);
+}
+
+// A chord as Cocoa writes a key equivalent: its character (0: none it can
+// show) and its modifiers (1 Cmd, 2 Shift, 4 Option, 8 Control).
+unsigned menu_key(const Chord& c, unsigned* mods) {
+    *mods = (c.mods & kP ? 1u : 0u) | (c.mods & kS ? 2u : 0u) | (c.mods & kA ? 4u : 0u) | (c.mods & kC ? 8u : 0u);
+    const SDL_Keycode k = c.key;
+    if (k >= SDLK_F1 && k <= SDLK_F12) return 0xF704 + static_cast<unsigned>(k - SDLK_F1);
+    switch (k) {
+        case SDLK_UP: return 0xF700;
+        case SDLK_DOWN: return 0xF701;
+        case SDLK_LEFT: return 0xF702;
+        case SDLK_RIGHT: return 0xF703;
+        case SDLK_HOME: return 0xF729;
+        case SDLK_END: return 0xF72B;
+        case SDLK_PAGEUP: return 0xF72C;
+        case SDLK_PAGEDOWN: return 0xF72D;
+        case SDLK_DELETE: return 0xF728;
+        case SDLK_BACKSPACE: return 0x7F;
+        case SDLK_RETURN: return '\r';
+        case SDLK_TAB: return '\t';
+        case SDLK_ESCAPE: return 0x1B;
+        default: break;
+    }
+    if (k >= 0x20 && k < 0x7F) return static_cast<unsigned>(k);
+    return 0;
+}
+
+}  // namespace
+
+// blit's commands in the system's menu bar, as a Mac app has them: what it
+// can do found by looking, each with its keys. The keys stay the window's
+// (blit runs a key as where it was pressed has it); a click runs the
+// command as the command search would.
+void App::menu_create() {
+    if (!commands_) return;
+    static const struct {
+        const char* menu;
+        const char* title;  // a command's whole title; "-": a line between
+    } kItems[] = {
+        {"File", "New file"},
+        {"File", "Open a file\xE2\x80\xA6"},
+        {"File", "Open a folder\xE2\x80\xA6"},
+        {"File", "New project\xE2\x80\xA6"},
+        {"File", "Connect to a server\xE2\x80\xA6"},
+        {"File", "-"},
+        {"File", "Save"},
+        {"File", "Save as\xE2\x80\xA6"},
+        {"File", "Save all"},
+        {"File", "-"},
+        {"File", "Close the tab"},
+        {"Edit", "Undo"},
+        {"Edit", "Redo"},
+        {"Edit", "-"},
+        {"Edit", "Cut"},
+        {"Edit", "Copy"},
+        {"Edit", "Paste"},
+        {"Edit", "Select all"},
+        {"Edit", "-"},
+        {"Edit", "Find in this file"},
+        {"Edit", "Replace in this file"},
+        {"Edit", "Search in files"},
+        {"Edit", "Replace in files"},
+        {"View", "Command search"},
+        {"View", "-"},
+        {"View", "Show or hide the side panel"},
+        {"View", "Show Files"},
+        {"View", "Show Problems"},
+        {"View", "Show Git"},
+        {"View", "Show Build"},
+        {"View", "Show Tests"},
+        {"View", "Show Debug"},
+        {"View", "Show Profile"},
+        {"View", "Show or hide the terminal"},
+        {"View", "-"},
+        {"View", "Make the text bigger"},
+        {"View", "Make the text smaller"},
+        {"View", "Reset text size"},
+        {"View", "Toggle soft wrap"},
+        {"View", "Toggle distraction-free mode"},
+        {"View", "Choose a theme\xE2\x80\xA6"},
+        {"Go", "Go to file"},
+        {"Go", "Search everywhere"},
+        {"Go", "Show the file's outline"},
+        {"Go", "-"},
+        {"Go", "Go to the definition"},
+        {"Go", "Find references"},
+        {"Go", "Go back"},
+        {"Go", "Go forward"},
+        {"Go", "-"},
+        {"Go", "Go to the next problem"},
+        {"Go", "Go to the previous problem"},
+        {"Go", "-"},
+        {"Go", "Go to the next tab"},
+        {"Go", "Go to the previous tab"},
+        {"Run", "Run the build task"},
+        {"Run", "Stop the build"},
+        {"Run", "Edit the run configurations"},
+        {"Run", "-"},
+        {"Run", "Start or continue debugging"},
+        {"Run", "Stop debugging"},
+        {"Run", "Restart debugging"},
+        {"Run", "Pause the program being debugged"},
+        {"Run", "Add or remove a breakpoint"},
+        {"Run", "Step over"},
+        {"Run", "Step into"},
+        {"Run", "Step out"},
+        {"Run", "-"},
+        {"Run", "Run the tests"},
+        {"Run", "Run the test at the cursor"},
+        {"Run", "-"},
+        {"Run", "Record a profile of the Profile tab's program"},
+        {"Run", "Flash the board"},
+        {"Help", "Command search"},
+        {"Help", "Search the documentation\xE2\x80\xA6"},
+        {"Help", "Open a man page\xE2\x80\xA6"},
+        {"Help", "Show the messages"},
+        {"Help", "-"},
+        {"Help", "Check for updates"},
+    };
+    const auto& all = commands_->all;
+    auto find = [&](std::string_view title) -> int {
+        for (size_t i = 0; i < all.size(); ++i)
+            if (all[i].title == title) return static_cast<int>(i);
+        return -1;
+    };
+    blit_mac_menu_handler(menu_click);
+    bool line = false;  // (a line waits for the next item, so none ends a menu or comes twice)
+    const char* menu = "";
+    for (const auto& it : kItems) {
+        if (std::strcmp(it.menu, menu) != 0) {
+            menu = it.menu;
+            line = false;
+        }
+        if (std::strcmp(it.title, "-") == 0) {
+            line = true;
+            continue;
+        }
+        const int id = find(it.title);
+        if (id < 0) continue;
+        if (line) blit_mac_menu_add(menu, "-", 0, 0, 0);
+        line = false;
+        unsigned key = 0, mods = 0;
+        if (!all[id].keys.empty()) key = menu_key(all[id].keys.front(), &mods);
+        if (!key) mods = 0;
+        blit_mac_menu_add(menu, it.title, id, key, mods);
+    }
+    if (const int id = find("Settings"); id >= 0) blit_mac_menu_app_item("Settings", id);
+    if (const int id = find("Quit"); id >= 0) blit_mac_menu_app_item("Quit", id);
+}
+
+void App::menu_take() {
+    std::vector<u32> ids;
+    ids.swap(menu_clicked());
+    for (const u32 id : ids) palette_run(id);
+    dirty_ = true;
+}
+
+}  // namespace blit
+#else
+namespace blit {
+void App::menu_create() {}
+void App::menu_take() {}
+}  // namespace blit
+#endif

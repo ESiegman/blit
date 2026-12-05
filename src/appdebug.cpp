@@ -118,6 +118,7 @@ struct App::DebugUi final : Debugger::Host {
     i64 term_pid(u64 doc) override { return app.term_pid(doc); }
     std::string term_tty(u64 doc) override { return app.term_tty(doc); }
     const BuildTask* run_config() override { return app.run_config(); }
+    std::string build_program() override { return app.build_program(); }
     const BuildTask* board_config() override { return app.board_config(); }
     void build_first(const std::string& what, std::function<void()> go, const BuildTask* config) override { app.build_first(what, std::move(go), config); }
     bool build_first_busy() override { return app.build_first_busy(); }
@@ -303,8 +304,8 @@ u32 App::debug_gutter(const Doc& d, u64 line) { return debugui_ ? debugui_->dbg.
 std::vector<u64> App::debug_break_lines(const Doc& d) { return debugui_ ? debugui_->dbg.debug_break_lines(d.id, d.ed) : std::vector<u64>{}; }
 bool App::debug_console_doc(const Doc& d) const { return debugui_ && debugui_->dbg.debug_console_doc(d.id); }
 bool App::debug_board_ending() const { return debugui_ && debugui_->dbg.debug_board_ending(); }
-void App::debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how) {
-    debugui_->dbg.debug_take(program, args, cwd, env, how);
+void App::debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how, const std::string& from) {
+    debugui_->dbg.debug_take(program, args, cwd, env, how, from);
 }
 std::string App::debug_target() const { return debugui_->dbg.debug_target(); }
 

@@ -289,6 +289,23 @@ struct Doc {
     std::shared_ptr<struct TraceTab> trace;  // a trace's timeline: drawn over it too (apptrace.cpp)
     bool term_closed = false;        // (its program has ended, and that has been seen to)
     std::unique_ptr<Highlights> marks;
+    // The closers that Enter between a pair put on a line of their own
+    // (appedit.cpp): where each is, moved with every edit, forgotten when
+    // an edit takes it. The same closer typed on a blank line above with
+    // only blanks between is that one (no second closer is left).
+    struct PendingClosers final : EditListener {
+        std::vector<u64> at;
+        bool on = false;
+        void on_edit(const TextEdit& e) override {
+            std::erase_if(at, [&](u64& p) {
+                if (p >= e.old_end) {
+                    p = p - e.old_end + e.new_end;
+                    return false;
+                }
+                return p >= e.start;
+            });
+        }
+    } closers;
 
     // (Git's worker may be reading the text: it lets go first.)
     ~Doc() {
@@ -674,7 +691,7 @@ private:
     const BuildTask* run_config() const;
     void run_config_take();
     void run_config_edit();
-    void debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how = {});
+    void debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how = {}, const std::string& from = {});
     // A build first, where the folder has one (the run configuration's
     // `build`, else the Build tab's Build): `go` runs once it has gone well,
     // at once where there is none; one that fails says so, and `go` never
@@ -684,7 +701,7 @@ private:
     bool build_first_busy() const;  // (the tests: one is under way, or waits to run)
     void build_first_settle();      // (the tests: the build waited for, and what waited for it run)
     void build_first_take();
-    void prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env);
+    void prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab = {});
     std::string debug_target() const;  // (the tests: what Debug and Profile would run: program, arguments, folder, environment)
     std::string prof_target() const;
     // Brackets and quotes closed as they are typed (appedit.cpp): a key or a
@@ -709,6 +726,7 @@ private:
     // Sticky scroll: the lines that open the scopes the top of the view is
     // in, pinned over it (and clicked, gone to).
     void sticky_layout(FrameDesc& fd, const TextView& v);
+    size_t sticky_rows(double y);
     bool sticky_mouse_down(const SDL_MouseButtonEvent& b);
     std::string sticky_dump();  // (the tests: which lines are pinned in the split in front)
     struct Grow {
@@ -784,6 +802,7 @@ private:
     void request_completion(char trigger);
     bool filter_completions();
     void accept_completion();
+    bool completion_is_typed();
     void show_hover(u64 off, bool at_cursor);
     int lsp_wait_ms() const;
     void lsp_tick();
@@ -821,6 +840,7 @@ private:
     // didClose follow the tabs); and a document about to go is let go of.
     void lsp_reconcile();
     void lsp_forget(const Doc& d);
+    void lsp_saved_new(const Doc& d);  // (a file saved: its server tried again, if none took it before)
     // Shift+F12 (Vim's gr): the references to the name at the cursor, in a
     // list; F4 / Shift+F4 step through them while it is the last list made.
     void lsp_references();
@@ -937,13 +957,14 @@ private:
     void find_ask(u64 id, const std::string& host, const std::string& prompt, bool secret);
     u64 find_ask_id() const;
     void find_drop_ask();
-    void find_choose(int mode, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> chose);
+    void find_choose(int mode, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> chose, bool onto = false);
     void find_choose_item(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chose, const std::string& typed = {});
     void find_ask_footer(const std::string& question, bool warning = false);  // (warning: what went wrong, not a question)
     // A list of blit's own just opened: a swatch of a colour before each of
     // its rows (rgba, by item; alpha 0 for none), as a list of colours
     // shows what each is. At most 16 colours apart; the rest none.
     void find_swatches(const std::vector<std::array<float, 4>>& colours);
+    void find_notes(std::vector<std::string> notes);  // (the list just opened: a muted word at the right of each row)
     void remote_asks();
     void save_named(const std::string& path, u64 doc);
     void remember_place();  // where the cursor is now is somewhere to come back to
@@ -1216,6 +1237,14 @@ private:
     void watch_follow();
     void watch_take();
     void watch_tick();
+    // The files that say what the project is (its build files, run and task
+    // configurations, a repository, clangd's database), looked at again
+    // after blit saves a file and after the watcher hears the project's
+    // folders change: the Build and Tests tabs, git and clangd follow what
+    // changed, as Ctrl+R would have them (apppanel.cpp).
+    void project_files_check(const std::string& saved = {});
+    std::string project_sig_root_, project_sig_, project_db_;
+    bool project_heard_ = false;
     int watch_wait_ms() const;
     bool panel_drop(const std::string& path, float x, float y);
     std::string tree_dump();
@@ -1423,6 +1452,11 @@ private:
     bool vim_selection(u64* lo, u64* hi) const;
     bool vim_key(const SDL_KeyboardEvent& k);
     bool vim_owns_key(const SDL_KeyboardEvent& k);  // a Ctrl key that is Vim's before it is the editor's (kCtrlShared)
+    // Whose a chord is, pressed in the tab in front, when not the editor's:
+    // "Vim's in Normal mode", "the terminal program's"; "" when it is the
+    // editor's (as it always is where Cmd is the editor's key). The command
+    // search shows such keys after the ones that work.
+    std::string key_taken_by(const SDL_KeyboardEvent& k);
     void vim_text(const char* text);
     void vim_after(u32 result);
     void vim_mouse();
@@ -1514,6 +1548,7 @@ private:
     void panel_session(bool* open, std::string* tab, int* cols) const;  // (apppanel.cpp)
     void panel_session_set(bool open, const std::string& tab, int cols);
     std::string build_chosen() const;  // (appbuild.cpp) the Run button's task
+    std::string build_program();  // (appbuild.cpp) the program the folder's build made, for Debug and Profile with none chosen
     void build_choose(const std::string& key);
     bool run_config_choose(const std::string& name);
     void build_show_first_problem(u64 doc);  // (a failed run's output scrolled to where its first problem is said)
@@ -1660,6 +1695,7 @@ private:
     bool prof_busy() const;
     std::string prof_dump();
     std::string prof_note();  // (the profile in front's note: what its heading warns of)
+    std::string prof_levels();  // (its flame graph's levels in view, of how many)
     void panel_show_profile();
 
     // The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp): a tab
@@ -2159,6 +2195,8 @@ private:
     void palette_open();
     void palette_keys();  // appfind.cpp: the command search, looking up the next keys pressed
     void palette_run(u32 id);
+    void menu_create();  // the macOS menu bar's File, Edit, View, Go, Run and Help
+    void menu_take();    // what was clicked in it, run
     static std::string chord_text(SDL_Keycode key, SDL_Keymod mod);
     void tab_shift(int by);
     void prof_toggle_labels();
@@ -2336,6 +2374,7 @@ private:
     void test_waves(size_t i);  // a test's waves: its counterexample's trace, else the dump its last run wrote
     void test_waves_chosen();   // (the Tests tab's chosen test's; none chosen, the first that failed)
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results);  // (a task's output's, as it gives them)
+    void test_task_ended(const std::string& task, int status, bool stopped);  // (a Build tab task the Tests tab lists, as `make test`: how it went)
     void test_live(u64 doc, const std::vector<BuildScan::TestResult>& results);  // (a run's, pytest's, as blit's plugin says each as it ends)
     void test_saved(const std::string& path);  // (a file saved: the tests run again, when that is on)
     void test_on_save_toggle();
@@ -2387,7 +2426,7 @@ private:
     std::shared_ptr<CaptureUi> captureui_;  // (made the first time)
     void capture_sync();
     void capture_settle();  // (the tests: the capture waited for)
-    bool build_run_named(const std::string& name);
+    bool build_run_named(const std::string& name, bool choose = false);
     void build_stop();
     void build_ended(u64 doc, int status, const std::string& missing = {});  // (missing: the program the shell could not find, said)
     bool build_left(u64 doc) const;  // the flash in that tab told the board to run what it wrote, and it went (BuildScan's kLeft): its exit code no failure
@@ -2598,6 +2637,8 @@ private:
     void git_message_changed();
     std::string git_view_dump();
     std::string git_field_dump();
+    std::string git_note_dump();
+    void messages_show();
 
     // Splits (appsplit.cpp).
     struct Drag;
@@ -2612,6 +2653,7 @@ private:
     void tab_to_split(Edge edge);
     void split_grow(bool across, int by);
     Pane* split_pane(Pane* target, Edge edge);  // a new pane with no files yet, on that side of target
+    void pane_beside(Pane* p, Pane* target, Edge edge);  // a pane, out of the tree and back in on that side of target
     void split_close();                         // Cmd+Shift+W: the split with the keyboard goes, its tabs to the one beside it
     void remove_pane(Pane* p);                  // takes it out of the arrangement and lets it go
     std::unique_ptr<Pane> take_pane(Pane* p, float* room);  // takes it out and keeps it whole (room: the share it had)
@@ -2704,6 +2746,7 @@ private:
     void theme_write(bool dark, const std::string& name);
     // 0 information, 1 a warning, 2 an error; `detail` (a traceback) goes to :messages and the standard error, not the box.
     void notify(const std::string& text, int level = 0, const std::string& detail = {});
+    void unnotify_starting(const std::string& start);  // (the messages on show that start so)
     void unnotify(const std::string& text);  // (a note of what was under way taken down once it is done)
     void keep_message(const std::string& text);
     bool message_said(const std::string& text) const;  // (the tests: a line :messages lists has text in it)
@@ -2984,6 +3027,7 @@ private:
     void coverage_pick();  // "Load coverage from a file…"
     void coverage_open(const std::string& path);
     void cdb_check(const std::string& path);
+    void cdb_forget();
     void cdb_done();  // (Wake::kCdb)
     struct CdbUi;
     std::shared_ptr<CdbUi> cdb_;

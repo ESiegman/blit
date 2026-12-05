@@ -103,6 +103,7 @@ public:
         virtual std::string term_tty(u64 doc) = 0;
         // The build, the board, Python.
         virtual const BuildTask* run_config() = 0;
+        virtual std::string build_program() { return {}; }  // (the program the folder's build made)
         virtual const BuildTask* board_config() = 0;
         virtual void build_first(const std::string& what, std::function<void()> go, const BuildTask* config = nullptr) = 0;
         virtual bool build_first_busy() = 0;
@@ -145,6 +146,7 @@ public:
     void debug_session_take(const std::vector<std::string>& lines);
     std::vector<u64> debug_break_lines(u64 doc, const Editor& ed);  // (the file's breakpoints' lines, from 0: the scroll bar's marks)
     void debug_start();
+    void debug_matlab(const BuildTask& rc);  // (a MATLAB run configuration: MATLAB's debugger, in a terminal)
     // A session's start (appdebug.cpp): the debugger started, then told to
     // launch, to attach to a process, or to open a core file.
     bool debug_open(const std::string& near, const std::string& dir, bool python, const std::string& adapter = {});
@@ -306,6 +308,7 @@ public:
     // tab in the terminals' split: what the debugger says, and its command line.
     void debug_send_exceptions();
     void debug_exception_info(i64 thread);
+    void debug_cond_failed();
     bool debug_console_doc(u64 doc) const;
     bool debug_console_key(const SDL_KeyboardEvent& k);
     bool debug_console_text(const char* text);
@@ -316,7 +319,7 @@ public:
     void debug_console_value(u64 id);
     // What Debug runs (a run configuration's: its program, arguments,
     // folder, environment and how), and that in words (the tests').
-    void debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how = {});
+    void debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how = {}, const std::string& from = {});
     std::string debug_target() const;
     // The line it stopped on and the values, in the views.
     void debug_marks(std::span<const View> views);

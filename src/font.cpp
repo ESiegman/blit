@@ -207,6 +207,70 @@ bool fc_match(const std::string& family, const std::string& style, std::string* 
     FcPatternDestroy(got);
     return ok;
 }
+#if !defined(__APPLE__)
+// A family fontconfig has under that very name (not its nearest fit).
+bool fc_exact(const std::string& family, std::string* path, int* index) {
+    std::string p;
+    int i = 0;
+    std::vector<std::string> names;
+    if (!fc_match(family, "", &p, &i, &names)) return false;
+    for (const std::string& name : names)
+        if (squash(name) == squash(family)) {
+            *path = p;
+            *index = i;
+            return true;
+        }
+    return false;
+}
+
+// The desktop's monospace font: GNOME's setting ("Adwaita Mono 11", used by
+// its kin too) or KDE's ("Hack,10,-1,5,50,..."), as a family name. Asked
+// only on those desktops, and only when no font is set.
+std::string desktop_mono(std::string* desktop) {
+    const char* env = std::getenv("XDG_CURRENT_DESKTOP");
+    const std::string d = env ? env : "";
+    auto has = [&](const char* w) { return d.find(w) != std::string::npos; };
+    auto run = [](const char* cmd) {
+        std::string out;
+        if (FILE* p = popen(cmd, "r")) {
+            char buf[256];
+            while (std::fgets(buf, sizeof buf, p)) out += buf;
+            pclose(p);
+        }
+        while (!out.empty() && (out.back() == '\n' || out.back() == ' ')) out.pop_back();
+        return out;
+    };
+    if (has("KDE")) {
+        const char* home = std::getenv("XDG_CONFIG_HOME");
+        std::string file = home && *home ? std::string(home) : std::string(std::getenv("HOME") ? std::getenv("HOME") : "") + "/.config";
+        file += "/kdeglobals";
+        if (FILE* f = std::fopen(file.c_str(), "r")) {
+            char line[512];
+            bool general = false;
+            std::string got;
+            while (std::fgets(line, sizeof line, f)) {
+                std::string l = line;
+                if (!l.empty() && l[0] == '[') general = l.starts_with("[General]");
+                else if (general && l.starts_with("fixed=")) got = l.substr(6, l.find(',') == std::string::npos ? std::string::npos : l.find(',') - 6);
+            }
+            std::fclose(f);
+            if (!got.empty()) {
+                *desktop = "KDE";
+                return got;
+            }
+        }
+        return {};
+    }
+    if (!(has("GNOME") || has("Unity") || has("Pantheon") || has("Budgie") || has("Cinnamon") || has("MATE") || has("XFCE"))) return {};
+    std::string v = run("exec gsettings get org.gnome.desktop.interface monospace-font-name 2>/dev/null");
+    if (v.size() < 2 || v.front() != '\'' || v.back() != '\'') return {};
+    v = v.substr(1, v.size() - 2);
+    const size_t sp = v.find_last_of(' ');  // the size goes
+    if (sp != std::string::npos && v.find_first_not_of("0123456789.", sp + 1) == std::string::npos) v.resize(sp);
+    *desktop = "GNOME";
+    return v;
+}
+#endif
 #endif
 
 bool find_font_in(FT_Library lib, const std::string& family, const std::string& style, std::string* path, int* index) {
@@ -435,11 +499,40 @@ bool Font::init(const FontSpec& spec, std::string* err, std::string* warnings) {
     if (!face_) {
         index = 0;
 #if BLIT_FONTCONFIG
-        // The system's monospace font, as fontconfig is set up to give it.
+        // The desktop's own monospace font, if it says; else the system's,
+        // as fontconfig is set up to give it, unless that is one of the old
+        // print faces (FreeMono, Courier) a bare system falls back to: then
+        // the first good coding font installed.
         std::string found;
         std::vector<std::string> names;
-        if (fc_match("monospace", "", &found, &index, &names) && !FT_New_Face(lib_, found.c_str(), index, &face_)) path_ = found;
-        else face_ = nullptr, index = 0;
+#if !defined(__APPLE__)
+        std::string desktop;
+        const std::string mine = desktop_mono(&desktop);
+        if (!mine.empty() && fc_exact(mine, &found, &index) && !FT_New_Face(lib_, found.c_str(), index, &face_)) {
+            path_ = found;
+            why_ = "the desktop's monospace font (" + desktop + "'s setting)";
+        } else {
+            face_ = nullptr, index = 0;
+        }
+#endif
+        if (!face_ && fc_match("monospace", "", &found, &index, &names)) {
+            bool poor = false;
+            for (const std::string& n : names)
+                for (const char* bad : {"freemono", "nimbusmonops", "nimbusmonol", "courier", "couriernew", "courier10pitch"})
+                    poor = poor || squash(n) == bad;
+            if (!poor && !FT_New_Face(lib_, found.c_str(), index, &face_)) path_ = found, why_ = "fontconfig's monospace font";
+            else face_ = nullptr, index = 0;
+#if !defined(__APPLE__)
+            for (const char* good : {"JetBrains Mono", "JetBrainsMono Nerd Font Mono", "JetBrainsMono Nerd Font", "Adwaita Mono", "Cascadia Mono",
+                                     "Cascadia Code", "Fira Code", "Source Code Pro", "Hack", "DejaVu Sans Mono", "Noto Sans Mono", "Ubuntu Mono",
+                                     "Liberation Mono"}) {
+                if (face_) break;
+                if (fc_exact(good, &found, &index) && !FT_New_Face(lib_, found.c_str(), index, &face_))
+                    path_ = found, why_ = std::string("the first good coding font installed (fontconfig's monospace is ") + (names.empty() ? "?" : names[0]) + ")";
+                else face_ = nullptr, index = 0;
+            }
+#endif
+        }
 #endif
         for (const char* p : kDefaultFonts) {
             if (face_) break;
@@ -903,6 +996,7 @@ u32 Font::lookup(u32 cp) {
         colour_glyph(slot, width, rgba);
         return packed;
     }
+    if (width == 1 && draw_box(cp, slot)) return packed;  // (lines and blocks that meet the next cell's)
     if (f) blit_glyph(f, gi, slot, std::max(width, 1u), f != face_ || width == 0);
     else if (width) draw_tofu(slot, width);
     else clear_slot(slot);  // (a joiner, a selector: nothing to see)
@@ -1066,7 +1160,8 @@ u32 Font::lookup_styled(u32 cp, u32 s) {
     if (full_) return glyph(cp);  // (held, and no room: as the regular face has it, or a box)
 
     u32 packed;
-    if (const u32 gid = FT_Get_Char_Index(st.face, cp)) {
+    const bool drawn = (cp >= 0x2500 && cp <= 0x259F) || (cp >= 0xE0B0 && cp <= 0xE0B6);  // (draw_box's: the same in every style)
+    if (const u32 gid = drawn ? 0 : FT_Get_Char_Index(st.face, cp)) {
         const u32 width = std::max(cp_width(cp), 1u), slot = alloc_slots(width);
         if (slot == kNoSlot) return width == 2 ? tofu_wide_ | kWide : kTofu;
         packed = slot | (width == 2 ? kWide : 0);
@@ -1275,6 +1370,39 @@ FT_Face Font::face_for(u32 cp, u32* gi) {
         if (*gi) return f;
     }
 #endif
+    // The private use area: a prompt's icons (Nerd Fonts', Powerline's).
+    // No system font has them, so an installed Nerd Font is looked for,
+    // once, by its file's name: the symbols-only one first, a Mono one
+    // (one cell wide) before the rest.
+    if (!nerd_tried_ && ((cp >= 0xE000 && cp <= 0xF8FF) || (cp >= 0xF0000 && cp <= 0xFFFFD))) {
+        nerd_tried_ = true;
+        struct File {
+            std::string path;
+            int rank;
+        };
+        std::vector<File> found;
+        for (const std::string& dir : font_dirs())
+            walk_files(dir, [&](const std::string& full, const std::string& file) {
+                const std::string name = squash(file);
+                if (name.find("nerdfont") == std::string::npos && name.find("nfm") == std::string::npos) return;
+                if (!name.ends_with("ttf") && !name.ends_with("otf")) return;
+                const int rank = (name.find("symbols") != std::string::npos ? 0 : 4) + (name.find("mono") != std::string::npos || name.find("nfm") != std::string::npos ? 0 : 2) +
+                                 (name.find("regular") != std::string::npos ? 0 : 1);
+                found.push_back({full, rank});
+            });
+        std::ranges::stable_sort(found, {}, &File::rank);
+        for (const File& file : found) {
+            FT_Face f;
+            if (FT_New_Face(lib_, file.path.c_str(), 0, &f)) continue;
+            if (!FT_IS_SCALABLE(f) || FT_Set_Char_Size(f, 0, static_cast<FT_F26Dot6>(std::lround(px_ * 64)), 72, 72) || !FT_Get_Char_Index(f, cp)) {
+                FT_Done_Face(f);
+                continue;
+            }
+            fallbacks_.push_back(f);
+            *gi = FT_Get_Char_Index(f, cp);
+            return f;
+        }
+    }
     return nullptr;
 }
 
@@ -1348,6 +1476,108 @@ std::vector<FontFile> font_fallbacks_for(u32 cp) {
     (void)cp;
 #endif
     return out;
+}
+
+// ---------------------------------------------------------------- drawn characters
+
+bool Font::draw_box(u32 cp, u32 slot) {
+    // Each line character's arms, up, right, down, left: 0 none, 1 light,
+    // 2 heavy (U+250C to U+254B in order, four digits each).
+    static constexpr const char* kArms = "0110021001200220001100120021002211001200210022001001100220012002111012102110112021202210122022201011101220111021202120121022202201110112021102120121012202210222110111021201120221012102220122021111111212111212211111212121211222111122122122121222212222212222";
+    char arms[5] = {};
+    int corner = -1, quads = -1, eighths = 0, shade = 0, powerline = -1;
+    float block[4] = {};  // a block element's rectangle, in eighths: x0, y0, x1, y1
+    bool is_block = false;
+    if (cp >= 0x250C && cp <= 0x254B) std::memcpy(arms, kArms + (cp - 0x250C) * 4, 4);
+    else if (cp >= 0x2500 && cp <= 0x2503) std::memcpy(arms, &"0101020210102020"[(cp - 0x2500) * 4], 4);
+    else if (cp >= 0x2574 && cp <= 0x257F) std::memcpy(arms, &"000110000100001000022000020000200201102001022010"[(cp - 0x2574) * 4], 4);
+    else if (cp >= 0x256D && cp <= 0x2570) corner = static_cast<int>(cp - 0x256D);  // ╭ ╮ ╯ ╰
+    else if (cp == 0x2580) is_block = true, block[0] = 0, block[1] = 0, block[2] = 8, block[3] = 4;
+    else if (cp >= 0x2581 && cp <= 0x2588) is_block = true, block[0] = 0, block[1] = static_cast<float>(8 - (cp - 0x2580)), block[2] = 8, block[3] = 8;
+    else if (cp >= 0x2589 && cp <= 0x258F) is_block = true, block[0] = 0, block[1] = 0, block[2] = static_cast<float>(8 - (cp - 0x2588)), block[3] = 8;
+    else if (cp == 0x2590) is_block = true, block[0] = 4, block[1] = 0, block[2] = 8, block[3] = 8;
+    else if (cp >= 0x2591 && cp <= 0x2593) shade = static_cast<int>(cp - 0x2590);
+    else if (cp == 0x2594) is_block = true, block[0] = 0, block[1] = 0, block[2] = 8, block[3] = 1;
+    else if (cp == 0x2595) is_block = true, block[0] = 7, block[1] = 0, block[2] = 8, block[3] = 8;
+    else if (cp >= 0x2596 && cp <= 0x259F) quads = "\x04\x08\x01\x0D\x09\x07\x0B\x02\x06\x0E"[cp - 0x2596];
+    else if ((cp >= 0xE0B0 && cp <= 0xE0B4) || cp == 0xE0B6) powerline = static_cast<int>(cp - 0xE0B0);
+    else return false;
+    (void)eighths;
+
+    const int w = cell_w_, h = cell_h_;
+    const int sx = static_cast<int>(slot % cols_) * cell_w_, sy = static_cast<int>(slot / cols_) * cell_h_;
+    const int light = std::max(1, line_px_), heavy = std::max(light + 1, light * 2);
+    auto thick = [&](char a) { return a == '2' ? heavy : a == '1' ? light : 0; };
+    // A line of thickness t through the middle: its pixels [lo, lo + t).
+    auto lo_of = [](int size, int t) { return (size - t) / 2; };
+    const int up = thick(arms[0]), right = thick(arms[1]), down = thick(arms[2]), left = thick(arms[3]);
+    const int vt = std::max(up, down), ht = std::max(left, right);
+    auto inside = [&](float u, float v) -> bool {
+        if (arms[0]) {
+            // Arms meet in the middle: each reaches across the widest line it meets.
+            const float cx0 = static_cast<float>(lo_of(w, up)), cy_end = static_cast<float>(lo_of(h, ht ? ht : up) + (ht ? ht : up));
+            if (up && u >= cx0 && u < cx0 + static_cast<float>(up) && v < cy_end) return true;
+            const float rx0 = static_cast<float>(lo_of(h, right)), rx_from = static_cast<float>(lo_of(w, vt ? vt : right));
+            if (right && v >= rx0 && v < rx0 + static_cast<float>(right) && u >= rx_from) return true;
+            const float dx0 = static_cast<float>(lo_of(w, down)), dy_from = static_cast<float>(lo_of(h, ht ? ht : down));
+            if (down && u >= dx0 && u < dx0 + static_cast<float>(down) && v >= dy_from) return true;
+            const float ly0 = static_cast<float>(lo_of(h, left)), lx_end = static_cast<float>(lo_of(w, vt ? vt : left) + (vt ? vt : left));
+            if (left && v >= ly0 && v < ly0 + static_cast<float>(left) && u < lx_end) return true;
+            return false;
+        }
+        if (corner >= 0) {  // a quarter circle between two arms, as wide as the cell
+            const float t = static_cast<float>(light);
+            const float cx = static_cast<float>(lo_of(w, light)) + t / 2, cy = static_cast<float>(lo_of(h, light)) + t / 2;
+            const float sx_ = corner == 0 || corner == 3 ? 1.0f : -1.0f, sy_ = corner <= 1 ? 1.0f : -1.0f;
+            const float r = std::min(static_cast<float>(w) / 2, static_cast<float>(h) / 2);
+            const float ox = cx + sx_ * r, oy = cy + sy_ * r;
+            if ((u - ox) * sx_ <= 0 && (v - oy) * sy_ <= 0) {
+                const float d = std::sqrt((u - ox) * (u - ox) + (v - oy) * (v - oy));
+                return std::fabs(d - r) < t / 2;
+            }
+            if ((v - oy) * sy_ > 0 && std::fabs(u - cx) < t / 2) return true;  // on to the edge it opens to
+            if ((u - ox) * sx_ > 0 && std::fabs(v - cy) < t / 2) return true;
+            return false;
+        }
+        if (is_block) return u * 8 >= block[0] * static_cast<float>(w) && u * 8 < block[2] * static_cast<float>(w) && v * 8 >= block[1] * static_cast<float>(h) && v * 8 < block[3] * static_cast<float>(h);
+        if (quads >= 0) {
+            const int q = (u * 2 >= static_cast<float>(w) ? 1 : 0) | (v * 2 >= static_cast<float>(h) ? 2 : 0);
+            return (quads >> q) & 1;
+        }
+        if (powerline >= 0) {
+            const float x = u / static_cast<float>(w), y = v / static_cast<float>(h);
+            const float reach = 1.0f - std::fabs(y - 0.5f) * 2;  // how far the triangle's edge is from its base, at this height
+            switch (powerline) {
+                case 0: return x <= reach;         // ▶ solid
+                case 2: return 1.0f - x <= reach;  // ◀ solid
+                case 1:
+                case 3: {                          // the thin ones: the triangle's two edges
+                    const float along = powerline == 1 ? x : 1.0f - x;
+                    return std::fabs(along - reach) * static_cast<float>(w) < static_cast<float>(light) * 0.75f;
+                }
+                case 4: return x * x + (y - 0.5f) * (y - 0.5f) * 4 <= 1;                   // a half disc on the left
+                case 6: return (1 - x) * (1 - x) + (y - 0.5f) * (y - 0.5f) * 4 <= 1;       // and on the right
+                default: return false;
+            }
+        }
+        return false;
+    };
+    for (int y = 0; y < h; ++y) {
+        u8* row = pixels_ + static_cast<size_t>(sy + y) * atlas_w_ + sx;
+        for (int x = 0; x < w; ++x) {
+            if (shade) {
+                row[x] = static_cast<u8>(shade * 64);
+                continue;
+            }
+            int hits = 0;
+            for (int j = 0; j < 4; ++j)
+                for (int i = 0; i < 4; ++i)
+                    hits += inside(static_cast<float>(x) + (static_cast<float>(i) + 0.5f) / 4, static_cast<float>(y) + (static_cast<float>(j) + 0.5f) / 4);
+            row[x] = static_cast<u8>(hits * 255 / 16);
+        }
+    }
+    mark_dirty(slot);
+    return true;
 }
 
 void Font::draw_tofu(u32 slot, u32 width) {

@@ -210,14 +210,18 @@ Profile invert_profile(const Profile& p) {
     return q;
 }
 
-ProfileDiff diff_profiles(const Profile& before, const Profile& after) {
+ProfileDiff diff_profiles(const Profile& before, const Profile& after, bool by_share) {
     ProfileDiff d;
+    d.comparable = before.unit == after.unit && before.weight && after.weight;
+    d.by_share = by_share || !d.comparable;
+    d.weight_before = before.weight, d.weight_after = after.weight, d.unit = after.unit;
     d.node_before.assign(after.nodes.size(), -1.0);
     if (after.nodes.empty() || before.nodes.empty()) return d;
-    const double bw = before.weight ? static_cast<double>(before.weight) : 1.0, aw = after.weight ? static_cast<double>(after.weight) : 1.0;
+    const double aw = after.weight ? static_cast<double>(after.weight) : 1.0;
+    const double bw = d.by_share ? (before.weight ? static_cast<double>(before.weight) : 1.0) : aw;  // (by what each spent: the earlier's in the later's terms)
     auto key = [](const ProfileFunc& f) { return f.name + '\0' + f.module; };
     // The same paths: from the roots down, each kid matched by its function.
-    d.node_before[0] = 1.0;
+    d.node_before[0] = static_cast<double>(before.nodes[0].total) / bw;
     std::vector<std::pair<u32, u32>> todo{{0, 0}};
     while (!todo.empty()) {
         const auto [a, b] = todo.back();
@@ -1587,7 +1591,9 @@ struct ProfileJob::Impl {
 
     // A Python program's: its time by Tachyon (Python 3.15 and later: its
     // profiling.sampling, writing pstats) or else py-spy (speedscope's
-    // JSON, its children followed: a "uv run" too); its memory by memray,
+    // JSON, its children followed: a "uv run" too), and where neither can
+    // (a Mac, where both need root; neither installed) by the standard
+    // library's cProfile (every call timed: pstats); its memory by memray,
     // run then transformed into speedscope's JSON (the allocations that make
     // its high-water mark). Run through a shell there, in dir; then read.
     template <class Clean>
@@ -1617,17 +1623,21 @@ struct ProfileJob::Impl {
                   "[ -f \"$out.bin\" ] && $m transform speedscope -f -o \"$out.json\" \"$out.bin\" >\"$out.said\" 2>&1\n"
                   "exit $code\n";
         else
-            // (Tachyon reads the program's memory, which on a Mac only root may:
-            // there py-spy, unless root. BLIT_PY_PROFILER=py-spy or tachyon chooses.)
-            sh += "tachyon=1; [ \"$(uname)\" = Darwin ] && [ \"$(id -u)\" != 0 ] && tachyon=\n"
-                  "case \"${BLIT_PY_PROFILER:-}\" in py-spy) tachyon= ;; tachyon) tachyon=1 ;; esac\n"
+            // (Tachyon and py-spy read the program's memory, which on a Mac only
+            // root may: there cProfile, unless root. BLIT_PY_PROFILER=tachyon,
+            // py-spy or cprofile chooses.)
+            sh += "tachyon=1; pyspy=1; [ \"$(uname)\" = Darwin ] && [ \"$(id -u)\" != 0 ] && tachyon= && pyspy=\n"
+                  "case \"${BLIT_PY_PROFILER:-}\" in py-spy) tachyon= pyspy=1 ;; tachyon) tachyon=1 pyspy= ;; cprofile) tachyon= pyspy= ;; esac\n"
                   "if [ -n \"$tachyon\" ] && " + py + " -c 'import sys, profiling.sampling; sys.exit(sys.version_info < (3, 15))' 2>/dev/null; then\n"
                   "  echo Tachyon > \"$out.tool\"\n"
                   "  exec " + py + " -m profiling.sampling run -r " + freq + " --pstats -o \"$out.pstats\" \"$@\"\n"
-                  "elif [ \"${BLIT_PY_PROFILER:-}\" != tachyon ] && command -v py-spy >/dev/null 2>&1; then\n"
+                  "elif [ -n \"$pyspy\" ] && command -v py-spy >/dev/null 2>&1; then\n"
                   "  echo py-spy > \"$out.tool\"\n"
                   "  exec py-spy record --subprocesses -r " + freq + " --format speedscope -o \"$out.json\" -- " + py + " \"$@\"\n"
-                  "else exit 127; fi\n";
+                  "else\n"
+                  "  echo cProfile > \"$out.tool\"\n"
+                  "  exec " + py + " -m cProfile -o \"$out.pstats\" \"$@\"\n"
+                  "fi\n";
         std::vector<std::string> argv{"/bin/sh", "-c", sh, "sh", dir + "/profile"};
         if (there.starts_with("-m ")) argv.insert(argv.end(), {"-m", there.substr(3)});
         else argv.push_back(there);
@@ -1660,8 +1670,7 @@ struct ProfileJob::Impl {
         if (code == 127 && p->output.find("profiling.sampling") == std::string::npos) {
             clean();
             return fail(memory ? "a Python program's memory is recorded by memray, which is not installed" + where + " (pip install memray, in the project's Python)"
-                               : "a Python program's time is recorded by Tachyon (Python 3.15 and later) or py-spy, and neither is there" + where +
-                                     " (pip install py-spy, or uv tool install py-spy)");
+                               : "the program's Python could not be run" + where);
         }
         // Which tool wrote what: its file read (there, through the agent).
         std::string tool, ignore;
@@ -1670,7 +1679,7 @@ struct ProfileJob::Impl {
             if (start(remote, {"cat", dir + "/profile.tool"}, "", &t, &ignore)) finish(t, &tool, &ignore);
             tool = last_line(tool);
         }
-        const std::string file = dir + (tool == "Tachyon" ? "/profile.pstats" : "/profile.json");
+        const std::string file = dir + (tool == "Tachyon" || tool == "cProfile" ? "/profile.pstats" : "/profile.json");
         set(kReading, "Reading what " + (tool.empty() ? std::string("it") : tool) + " recorded" + where);
         Profile got;
         std::string why;
@@ -1692,6 +1701,102 @@ struct ProfileJob::Impl {
         got.output = p->output;
         got.backend = tool;
         got.kind = memory ? "memory" : "time";
+#ifdef __APPLE__
+        constexpr bool mac = true;
+#else
+        constexpr bool mac = false;
+#endif
+        if (tool == "cProfile" && got.note.empty())  // (what it is, and what would sample instead)
+            got.note = host.empty() && mac ? "cProfile: every call timed, so calls cost more than they do (py-spy samples instead, as root on a Mac: BLIT_PY_PROFILER=py-spy)"
+                                                : "cProfile: every call timed, so calls cost more than they do (py-spy samples instead: uv tool install py-spy)";
+        auto res = std::make_shared<Profile>(std::move(got));
+        res->finish();
+        {
+            std::lock_guard lock(mu);
+            result = std::move(res);
+        }
+        set(kDone, "Done");
+    }
+
+    // A MATLAB run configuration's: its statement run by `matlab -batch`
+    // under MATLAB's own profiler (profile on, the statement, profile off),
+    // what it timed written by blit_profile (a function blit writes and puts
+    // on MATLABPATH, appplots.cpp) and read: each function's time, its
+    // callers', and each line's.
+    template <class Clean>
+    void matlab(const ProfileRequest& req, std::shared_ptr<Profile> p, const std::string& host, const std::string& there, const std::string& cwd, const std::string& dir,
+                const std::shared_ptr<Remote>& remote, Clean& clean) {
+        if (remote) {
+            clean();
+            return fail("MATLAB's profiler records a run on this machine (blit_profile is written here)");
+        }
+        if (req.kind != ProfileRequest::kTime) {
+            clean();
+            return fail("MATLAB's profiler records a MATLAB program's time");
+        }
+        auto q = [](const std::string& w) {
+            std::string out = "'";
+            for (const char c : w) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
+            return out + "'";
+        };
+        auto m_quote = [](const std::string& v) {  // (a MATLAB string)
+            std::string out = "'";
+            for (const char c : v) out += c == '\'' ? std::string("''") : std::string(1, c);
+            return out + "'";
+        };
+        const std::string file = dir + "/profile.json";
+        std::string statement(req.matlab);
+        while (!statement.empty() && (statement.back() == ' ' || statement.back() == ';' || statement.back() == ',')) statement.pop_back();
+        const std::string m = "profile on; " + statement + "; profile off; blit_profile(" + m_quote(file) + ")";
+        std::string sh;
+        for (const std::string& e : req.env) sh += "export " + q(e) + "\n";
+        sh += "exec \"$@\"\n";
+        std::vector<std::string> argv{"/bin/sh", "-c", sh, "sh", there, "-batch", m};
+        for (size_t k = 0; k < req.args.size(); ++k) {  // (its own -batch and statement left out: the one above is run)
+            if (req.args[k] == "-batch") {
+                ++k;
+                continue;
+            }
+            argv.push_back(req.args[k]);
+        }
+        Run r;
+        std::string err;
+        if (!start(remote, argv, cwd, &r, &err)) {
+            clean();
+            return fail(err);
+        }
+        {
+            std::lock_guard lock(mu);
+            run = r;
+            recording = true;
+            started = std::chrono::steady_clock::now();
+        }
+        set(kRecording, "Recording, with MATLAB's profiler");
+        if (stop) r.signal(SIGINT);
+        std::string output, rec_err;
+        const int code = finish(r, &output, &rec_err, 64 * 1024);
+        {
+            std::lock_guard lock(mu);
+            recording = false;
+        }
+        p->output = output.empty() ? rec_err : output + (rec_err.empty() ? "" : "\n" + rec_err);
+        if (quit) {
+            clean();
+            return fail("Stopped");
+        }
+        set(kReading, "Reading what MATLAB's profiler timed");
+        Profile got;
+        std::string why;
+        const bool ok = req.reader && req.reader(file, {}, &got, &why);
+        clean();
+        if (!ok) {
+            const std::string said = last_line(p->output);
+            return fail("MATLAB's profiler timed nothing that could be read" + (code != 0 ? " (MATLAB ended with " + std::to_string(code) + (said.empty() ? std::string() : ": " + said) + ")" : why.empty() ? std::string() : ": " + why));
+        }
+        got.program = statement;  // (what was run: MATLAB's own program is the same for every one)
+        got.when = p->when;
+        got.output = p->output;
+        got.kind = "time";
         auto res = std::make_shared<Profile>(std::move(got));
         res->finish();
         {
@@ -2031,6 +2136,7 @@ struct ProfileJob::Impl {
             }
         };
 
+        if (!req.matlab.empty()) return matlab(req, p, host, there, cwd, dir, remote, clean);
         if (!req.python.empty()) return python(req, p, host, there, cwd, dir, remote, clean);
         if (req.kind == ProfileRequest::kAllocations) return allocations(req, p, there, cwd, dir, remote != nullptr, clean);
 

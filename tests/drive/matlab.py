@@ -11,10 +11,12 @@ made by its make.py), opened into with Enter and left with Backspace; a
 live script (.mlx) as its code, read only.
 """
 
+import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 
 import drive
 
@@ -165,6 +167,58 @@ def test_server(t):
     b.close()
 
 
+def test_settings_as_a_table(t):
+    # The manual's settings, as a Lua user writes them: a table, not JSON.
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    t.write("bin/matlab-language-server", '#!/bin/sh\nexec "%s" --section MATLAB.indexWorkspace --section MATLAB.telemetry --configured "%s" --name m\n' % (fake, t.path("configured")), 0o755)
+    P = project(t)
+    on = t.write("on.lua", OFF + "blit.opt.editor.modal = false\n"
+                 'blit.opt.lsp.servers["matlab-language-server"] = { settings = { MATLAB = { indexWorkspace = true } } }\n')
+    b = t.blit(P + "/main.m", size="1400x800", env={"BLIT_INIT": on})
+    b("workdir:%s;frame;lspsettle;lspwait" % P)
+    drive.wait_for(lambda: os.path.exists(t.path("configured")) and len(open(t.path("configured")).read().splitlines()) >= 2)
+    said = open(t.path("configured")).read() if os.path.exists(t.path("configured")) else ""
+    t.check("the table's setting, and the preset's beside it", " ;; ".join(said.splitlines()[:2]), "MATLAB.indexWorkspace = true ;; MATLAB.telemetry = false")
+    b.close()
+
+
+def test_one_server_for_a_project(t):
+    # A MATLAB each (1.5 GB, a licence's seat): one server for the project,
+    # whatever folder a file is in: a package's, a subfolder of tests, with
+    # nothing marking the project (no buildfile, no .git) but the folder
+    # worked in. And the MATLAB its server started (a stand-in that ignores
+    # SIGTERM, as one did) does not outlive blit.
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    os.symlink(shutil.which("sleep") or "/bin/sleep", t.path("MATLAB_fake"))  # (a copy of a system program is not run on a Mac)
+    # (In a session of its own, as MATLAB is: what ends blit's group does not end it.)
+    detach = "import os, signal, sys; os.setsid(); signal.signal(signal.SIGTERM, signal.SIG_IGN); os.execv(sys.argv[1], sys.argv[1:])"
+    t.write("bin/matlab-language-server", "#!/bin/sh\n\"%s\" -c '%s' \"%s\" 300 &\necho $! >> \"%s\"\nexec \"%s\" --name m\n" % (sys.executable, detach, t.path("MATLAB_fake"), t.path("pids"), fake), 0o755)
+    P = project(t)
+    t.write("p/tests/tMain.m", "% A test.\nassert(true)\n")
+    on = t.write("on.lua", OFF + "blit.opt.editor.modal = false\n")
+    b = t.blit(P + "/main.m", size="1400x800", env={"BLIT_INIT": on})
+    got = b("workdir:%s;frame;lspsettle;lspwait;open:%s/tests/tMain.m;lspwait;open:%s/+pkg/helper.m;lspwait;lspdump" % (P, P, P))
+    t.check("one server, at the folder worked in", [l.split(" |")[0] for l in got if "matlab-language-server" in l][-1:], ["matlab-language-server p 3"])
+    b.close()
+    pids = [int(p) for p in open(t.path("pids")).read().split()] if os.path.exists(t.path("pids")) else []
+    t.check("one MATLAB started", len(pids), 1)
+
+    def alive():
+        out = []
+        for pid in pids:
+            try:
+                os.kill(pid, 0)
+                out.append(pid)
+            except OSError:
+                pass
+        return out
+
+    drive.wait_for(lambda: not alive(), seconds=12)
+    t.check("and it is gone after blit, though it ignored SIGTERM", alive(), [])
+
+
 def test_tasks(t):
     # The Build tab's MATLAB tasks: a folder of scripts runs the file in
     # front; one with a buildfile builds with buildtool and tests; a
@@ -219,6 +273,47 @@ def test_run_configuration(t):
     t.check("each run: the statement, the figures after it", logged(t), "@/p | main; if exist(\"blit_figures\", \"file\"), blit_figures, end | @/cache/matlab ;; @/p | waves; if exist(\"blit_figures\", \"file\"), blit_figures, end | @/cache/matlab")
     t.check("Debug and Profile: MATLAB, -batch and the statement", run(t, "workdir:%s;frame;buildsettle;buildrun:with args;buildwait;runconfdump" % P).split(" | ")[1],
             "debug: matlab -batch 'waves; if exist(\"blit_figures\", \"file\"), blit_figures, end' -nojvm in p")
+
+
+def test_debugged_by_matlab(t):
+    # F5 on a MATLAB run configuration: MATLAB's own debugger, not a native
+    # one's on its launcher: MATLAB at its prompt in a terminal, the
+    # breakpoints in .m files set by dbstop (a condition with its own),
+    # then the statement.
+    setup(t)
+    P = project(t)
+    t.write("p/.blit/run.json", '{ "configurations": [ { "name": "solve it", "matlab": "main;" } ] }\n')
+    got = run(t, "workdir:%s;frame;buildsettle;open:%s/solve.m;break:3;breakif:2;text:x > 1;key:Return;key:Return;key:Return;debugpanel;frame;debugrows:Configuration:2;command:Start or continue debugging;wait:500;frame" % (P, P), n=2)
+    t.check("the Debug tab: MATLAB's debugger, and what is said", got,
+            "Configuration | solve it (run.json) · MATLAB's, in a terminal ;; MATLAB debugs solve it in its terminal, stopping at 2 breakpoints: at K>>, dbstep, dbcont, dbquit; whos for the workspace")
+    drive.wait_for(lambda: "dbstop" in logged(t))
+    t.check("MATLAB at its prompt: the breakpoints, then the statement", logged(t).replace(os.path.realpath(t.dir), "@"),
+            "@/p | dbstop('in', '@/p/solve.m', 'at', '2', 'if', 'x > 1'); dbstop('in', '@/p/solve.m', 'at', '3'); main; if exist(\"blit_figures\", \"file\"), blit_figures, end | @/cache/matlab")
+
+
+def test_profiled_by_matlab(t):
+    # Record on a MATLAB run configuration: MATLAB's own profiler around the
+    # statement, not a native one's on its launcher; what it timed (as
+    # blit_profile writes profile('info'): the stand-in's orbit.profile.json)
+    # as a profile: the call tree, each function's own time, each line's.
+    setup(t)
+    P = project(t)
+    t.write("p/orbit.m", "x = stats(3);\n")
+    t.write("p/stats.m", "function y = stats(n)\n  y = 0;\n  for k = 1:n, y = y + window(k); end\nend\n")
+    t.write("p/window.m", "function w = window(k)\n  w = sum(1:k);\nend\n")
+    real = os.path.realpath(P)
+    t.write("p/orbit.profile.json", json.dumps({"blit_matlab_profile": 1, "functions": [
+        {"name": "orbit", "file": real + "/orbit.m", "type": "M-script", "total": 1.0, "calls": 1, "children": [[2, 0.9]], "parents": [], "lines": [[1, 1, 1.0]]},
+        {"name": "stats", "file": real + "/stats.m", "type": "M-function", "total": 0.9, "calls": 1, "children": [[3, 0.6]], "parents": [1], "lines": [[2, 1, 0.01], [3, 1, 0.89]]},
+        {"name": "window", "file": real + "/window.m", "type": "M-function", "total": 0.6, "calls": 3, "children": [], "parents": [2], "lines": [[2, 3, 0.6]]},
+    ]}))
+    t.write("p/.blit/run.json", '{ "configurations": [ { "name": "orbit", "matlab": "orbit" } ] }\n')
+    got = run(t, "workdir:%s;frame;buildsettle;buildrun;buildwait;profpanel;frame;profrecord;profwait;frame;profdump;open:%s/stats.m;frame;frame;profdump" % (P, P), n=2)
+    t.check("MATLAB's profile: the functions, and stats' lines", got,
+            "1 profiles; orbit by MATLAB's profiler, 1 thread, over 10%: orbit@orbit.m stats@stats.m window@window.m; tab: zoom all ;; "
+            "1 profiles; orbit by MATLAB's profiler, 1 thread, over 10%: orbit@orbit.m stats@stats.m window@window.m; times on lines 1F 2Lx1 3Lx1")
+    t.check("run under the profiler, written by blit_profile", logged(t).split(" ;; ")[-1].replace(os.path.realpath(t.dir), "@").split("blit_profile(")[0],
+            "@/p | profile on; orbit; profile off; ")
 
 
 def table(t, script, path):

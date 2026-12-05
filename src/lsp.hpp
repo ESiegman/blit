@@ -283,6 +283,9 @@ public:
     // servers started for its files: false while it is being asked (the
     // file waits, as for a server finding its project), else its variables.
     void set_env_source(std::function<bool(const std::string& dir, std::vector<std::string>* vars)> source) { env_source_ = std::move(source); }
+    // The folder worked in (the file tree's), where a server whose files
+    // nothing else marks a project of is started (MATLAB's: root_for).
+    void set_folder_source(std::function<std::string()> source) { folder_source_ = std::move(source); }
     void set_python(const std::string& root, const std::string& path);
 
     // The first server in the list that handles the language and whose
@@ -626,6 +629,8 @@ private:
     std::vector<Missing> missing_;
     std::function<std::string(const std::string&)> python_source_;
     std::function<bool(const std::string&, std::vector<std::string>*)> env_source_;
+    std::function<std::string()> folder_source_;
+    std::string root_for(const LspServer& server, const std::string& dir) const;
 
     u64 state_gen_ = 0;  // which documents are on which servers, and how those are
     u64 diags_gen_ = 0, problems_gen_ = 0, problems_built_ = ~0ull;

@@ -114,6 +114,34 @@ def test_a_click_on_each_part(t):
     t.check("the first row gets the grammar (and first the one it builds on)", got, "The C++ grammar was not installed: needs c first: could not fetch https://github.com/tree-sitter/tree-sitter-c/archive/...")
 
 
+def test_the_menu_bar(t):
+    """On a Mac, blit's commands in the menu bar with their keys, and a click on one runs it."""
+    import sys
+    if sys.platform != "darwin":
+        return
+    setup(t)
+    main = t.path("work/src/main.cpp")
+    file_menu = run(t, "menudump:File", main)
+    t.check("File: its commands and their keys", file_menu.split(" | ")[:3], ["File: New file ⌘N", "Open a file… ⌘O", "Open a folder… ⇧⌘O"])
+    t.check("a line between groups, none at the end", ("| - |" in file_menu, file_menu.endswith(" -")), (True, False))
+    t.check("Run: the build and the debugger", "Run the build task" in run(t, "menudump:Run", main) and "Step over" in run(t, "menudump:Run", main), True)
+    t.check("a click runs the command: Save", run(t, "text:x;menu:File/Save;title", main), "main.cpp — blit (~/work)")
+
+
+def test_a_message_cut(t):
+    """A message longer than its box shows: cut with "…", and its button
+    shows all of it (as "Show the messages" and :messages do)."""
+    setup(t)
+    main = t.path("work/src/main.cpp")
+    got = run(t, "lua:blit.notify(string.rep('a line of words\\n', 20));frame;toastdump;toastclick;frame;luadump", main)
+    t.check("its button, and the messages' box it opens", re.sub(r".*floats ([0-9]+).*", r"floats \1", got), "floats 1")
+    got = run(t, "lua:blit.notify(string.rep('a line of words\\n', 20));frame;toastdump", main)
+    t.check("(the button on the cut one)", got.endswith("[All of it]"), True)
+    t.check("one that fits has none", run(t, "lua:blit.notify('short');frame;toastdump", main), "short")
+    t.check("the same said again while on show: one message, counted", run(t, "lua:blit.notify('again', 'warn');frame;lua:blit.notify('again', 'warn');frame;toastdump", main), "again")
+    t.check("three at most on show", run(t, "lua:for i = 1, 5 do blit.notify('note ' .. i, 'warn') end;frame;toastdump", main), "note 3 | note 4 | note 5")
+
+
 def test_the_title(t):
     setup(t)
     main = t.path("work/src/main.cpp")

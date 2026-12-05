@@ -63,7 +63,22 @@ std::string run_of(const std::string& programs, const std::string& first) {
     return "S=$(pick " + programs + ") || { echo \"" + first + " is not installed\" >&2; exit 127; }; \"$S\"";
 }
 
-std::string cubeprog_connect(const Board& b) { return " -c port=SWD" + (b.probe.empty() ? std::string() : " sn=" + sh_word(b.probe)); }
+// (A board flashed through the chip's DFU boot ROM is reached the same
+// way, over USB: it may have no debug probe at all.)
+std::string cubeprog_connect(const Board& b) {
+    if (flash_tool_for(b) == "dfu-util") return " -c port=usb1";
+    return " -c port=SWD" + (b.probe.empty() ? std::string() : " sn=" + sh_word(b.probe));
+}
+
+// A command as it is shown before it runs: run_of's search for the
+// program written as the program's name ("probe-rs erase ...").
+std::string shown_command(const std::string& c) {
+    const size_t p = c.find("S=$(pick ");
+    if (p == std::string::npos) return c;
+    const size_t name_end = c.find_first_of(" )", p + 9), s = c.find("\"$S\"", p);
+    if (name_end == std::string::npos || s == std::string::npos) return c;
+    return c.substr(0, p) + c.substr(p + 9, name_end - p - 9) + c.substr(s + 4);
+}
 
 std::vector<BoardAction> actions_for(const Board& b) {
     std::vector<BoardAction> out;
@@ -74,6 +89,8 @@ std::vector<BoardAction> actions_for(const Board& b) {
         BoardAction a;
         a.id = std::move(id), a.title = std::move(title), a.tool = std::move(tool_name);
         a.command = cmd.empty() ? std::string() : pre + cmd;
+        a.shown = shown_command(cmd);
+        a.erases = a.id == "erase" || a.id == "recover";
         out.push_back(std::move(a));
     };
     if (tool == "esptool" || chip.starts_with("esp32")) {
@@ -99,6 +116,7 @@ std::vector<BoardAction> actions_for(const Board& b) {
         rdp2.id = "rdp2", rdp2.title = "Set read-out protection to level 2 (cannot be undone)", rdp2.tool = "STM32_Programmer_CLI", rdp2.irreversible = true;
         rdp2.effect = option_byte_effect(b.chip, "RDP", "0xCC");
         rdp2.command = pre + cli + c + " -ob RDP=0xCC";
+        rdp2.shown = shown_command(cli + c + " -ob RDP=0xCC");
         out.push_back(std::move(rdp2));
     }
     if (tool == "probe-rs") {
@@ -148,13 +166,28 @@ void App::board_actions() {
     if (root.empty() || is_remote(root)) return notify("Board actions run where the board is plugged in: on this machine, for now", 1);
     const std::vector<BoardAction> acts = actions_for(c->board);
     if (acts.empty()) return notify(c->name + "'s board has no actions blit knows for its flash tool (" + (flash_tool_for(c->board).empty() ? std::string("none") : flash_tool_for(c->board)) + ")", 1);
-    std::vector<std::string> titles;
-    for (const BoardAction& a : acts) titles.push_back(a.title);
+    // What cannot be undone is not listed until the board's configuration
+    // allows it; what erases the flash says so and is asked about first.
+    std::vector<BoardAction> listed;
+    std::vector<std::string> titles, held;
+    for (const BoardAction& a : acts) {
+        if (a.irreversible && !c->board.irreversible) {
+            held.push_back(a.title.substr(0, a.title.find(" (cannot")));
+            continue;
+        }
+        listed.push_back(a);
+        titles.push_back(a.title);
+    }
     const BuildTask config = *c;
-    find_choose_item("Board actions (" + c->name + ")", titles, [this, acts, config](int i) {
-        if (i < 0 || static_cast<size_t>(i) >= acts.size()) return;
-        board_action(config, acts[static_cast<size_t>(i)]);
+    find_choose_item("Board actions (" + c->name + ")", titles, [this, listed, config](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= listed.size()) return;
+        board_action(config, listed[static_cast<size_t>(i)]);
     });
+    if (!held.empty()) {
+        std::string list;
+        for (size_t i = 0; i < held.size(); ++i) list += (i == 0 ? "" : i + 1 == held.size() ? " and " : ", ") + held[i];
+        find_ask_footer("Not listed, as it cannot be undone: " + list + " (\"actions\": {\"irreversible\": true} on " + c->name + "'s board in .blit/run.json lists it)");
+    }
 }
 
 void App::board_action(const BuildTask& config, const BoardAction& a) {
@@ -163,10 +196,18 @@ void App::board_action(const BuildTask& config, const BoardAction& a) {
         if (!config.board.irreversible)
             return notify(a.title + " is refused: " + a.effect + ". To allow it, add \"actions\": {\"irreversible\": true} to " + config.name + "'s board in .blit/run.json", 1);
         if (a.id == "burn-efuse") return board_table(config, "efuses");
-        // (Asked once, the effect in words; the safe answer first.)
+        // (Asked once, the effect in words; the safe answer first, the command under.)
         find_choose_item(a.title, {"Don't", a.effect + ". Do it."}, [this, a, root](int i) {
             if (i == 1) build_command(root, a.command, a.title);
         });
+        if (!a.shown.empty()) find_ask_footer("Runs: " + a.shown, true);
+        return;
+    }
+    if (a.erases) {  // (the flash's program and data go: asked, the safe answer first, the command under)
+        find_choose_item(a.title, {"Don't", "Erase it"}, [this, a, root](int i) {
+            if (i == 1) build_command(root, a.command, a.title);
+        });
+        find_ask_footer("Runs: " + a.shown, true);
         return;
     }
     if (a.id == "option-bytes" || a.id == "efuses") return board_table(config, a.id);

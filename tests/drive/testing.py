@@ -418,7 +418,7 @@ def test_a_presets_layout(t):
     t.check("a build folder one level in (build/debug)", last(out(t, "workdir:%s;frame;testdump" % Q, Q + "/check.cpp")), "debug: .adds .breaks")
     t.write("empty/a.txt", "")
     got = last(out(t, "workdir:%s;frame;testdump" % t.path("empty"), t.path("empty/a.txt")))
-    t.check("none: where they would have been looked for", got, "No tests found: CTest's are found in a build folder that has been configured, pytest's beside a test_*.py")
+    t.check("none: where they would have been looked for", got, "No tests found: CTest's are found in a build folder that has been configured, pytest's beside a test_*.py, and a build's test task (make test) in the Build tab")
 
 
 def test_a_task_that_runs_tests(t):
@@ -475,6 +475,23 @@ TEST(Math, Later) {
         "build: +adds xbreaks" + py(" | tests/test_math.py: .test_adds .test_fails") + " | make ctest (CTest): -later",
     )
     os.remove(P + "/Makefile")
+
+
+def test_a_make_test_target(t):
+    # A Makefile's test target (as blit's own C template writes), where no
+    # runner here lists its tests: one entry, that runs the task and is
+    # marked by how it ended.
+    setup(t)
+    M = t.path("mk")
+    t.write("mk/main.c", "int main(void) { return 0; }\n")
+    t.write("mk/Makefile", "all:\n\t@true\ntest:\n\t@echo ran >>runs.log; test ! -e fails\n")
+    got = last(out(t, "workdir:%s;frame;buildwait;testdump" % M, M + "/main.c"), unsaid)
+    t.check("found, not run", got, "Build tab: .make test")
+    got = last(out(t, "workdir:%s;frame;buildwait;testdump;command:Run the tests;buildwait;testdump" % M, M + "/main.c"), unsaid)
+    t.check("run from here: the task, passed", got, "Build tab: +make test")
+    t.write("mk/fails", "yes\n")
+    got = last(out(t, "workdir:%s;frame;buildwait;testdump;command:Run the tests;buildwait;testdump" % M, M + "/main.c"), unsaid)
+    t.check("and failed", got, "Build tab: xmake test")
 
 
 def test_the_build_first(t):

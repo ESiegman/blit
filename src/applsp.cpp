@@ -584,6 +584,10 @@ void App::start_lsp() {
             *vars = e.vars;
             return true;
         });
+        lsp_.set_folder_source([this] {  // (the folder worked in: a MATLAB server's root where nothing else marks one)
+            const std::string* root = panel_root();
+            return root && !root->empty() && !is_remote(*root) ? *root : std::string();
+        });
         lsp_.set_python_source([this](const std::string& root) {  // (the project's Python: apppython.cpp)
             const std::optional<PyFound> f = py_known(root);
             return f ? f->exe : std::string();
@@ -613,6 +617,12 @@ void App::stop_lsp(bool keep_server) {
     a.notes.clear();
     a.deco_gen = ~0ull;
     lsp_pending_ = false;
+}
+
+// A file saved: if no server took it when it was opened (a new file, its
+// folder not made yet), it is offered to them again.
+void App::lsp_saved_new(const Doc& d) {
+    if (std::erase_if(assist_->tried, [&](const auto& t) { return t.first == d.id; })) lsp_pending_ = true;
 }
 
 // A document is about to go: its server lets go of it first.
@@ -2029,6 +2039,22 @@ bool App::filter_completions() {
     return true;
 }
 
+// Whether the completion chosen is what is typed already (nothing it
+// would change: no snippet, no edit elsewhere).
+bool App::completion_is_typed() {
+    Assist& a = *assist_;
+    if (!a.comp_open || a.sel >= a.shown.size()) return false;
+    const CompletionItem& item = comp_items()[a.shown[a.sel].item];
+    if (!item.extra.empty()) return false;
+    const Editor& ed = pane_->doc->ed;
+    const u64 cur = ed.cursor();
+    u64 from = item.replace_from != ~0ull ? std::min(item.replace_from, cur) : a.comp_anchor;
+    if (from > cur) from = cur;
+    if (cur - from != item.insert.size() || item.insert.empty()) return false;
+    if (item.snippet && item.insert.find_first_of("$\\") != std::string::npos) return false;
+    return ed.buf.text(from, cur - from) == item.insert;
+}
+
 void App::accept_completion() {
     Assist& a = *assist_;
     if (!a.comp_open || a.sel >= a.shown.size()) return;
@@ -2399,6 +2425,15 @@ bool App::lsp_key(const SDL_KeyboardEvent& k) {
                 break;
             case SDLK_RETURN:
             case SDLK_KP_ENTER:
+                // (One that would put in what is typed already, `end` after
+                // `end`: the list goes, and Enter is a new line, as with no
+                // list. Tab takes it all the same.)
+                if (completion_is_typed()) {
+                    lsp_close(kPopCompletion);
+                    return false;
+                }
+                accept_completion();
+                return true;
             case SDLK_TAB: accept_completion(); return true;
             default: break;
         }
@@ -3737,6 +3772,15 @@ void App::cdb_check(const std::string& path) {
         std::string db;
         const int known = compile_command_known(path, root, &db);
         if (known == 1) return;
+        // (clangd has its flags another way: a compile_flags.txt, or a
+        // .clangd that names where its database is, as blit's own templates
+        // write, beside the file or in a folder above it in the project.)
+        for (std::string dir = parent_of(path); !dir.empty(); dir = parent_of(dir)) {
+            if (fs_kind(dir + "/compile_flags.txt") == 1) return;
+            std::string conf, why;
+            if (fs_kind(dir + "/.clangd") == 1 && fs_read_whole(dir + "/.clangd", &conf, &why, 1u << 20, {}) && conf.find("CompilationDatabase") != std::string::npos) return;
+            if (dir == root || parent_of(dir) == dir) break;  // (up to the project's folder; a file outside it, up to /)
+        }
         const std::string name = path.substr(path.rfind('/') + 1);
         std::string said = known == 0 ? "No compile command for " + name + " in " + db + ": clangd guesses its flags"
                                       : "No compile_commands.json for " + name + " (nor in a build folder): clangd guesses its flags";
@@ -3754,6 +3798,19 @@ void App::cdb_check(const std::string& path) {
         }
         post_wake(Wake::kCdb);
     });
+}
+
+// A compilation database that has appeared (a build wrote one): the
+// messages that said a file had none are taken away (they are not true
+// now), and each file is asked about again as it is opened.
+void App::cdb_forget() {
+    unnotify_starting("No compile_commands.json for ");
+    unnotify_starting("No compile command for ");
+    if (!cdb_) return;
+    std::lock_guard l(cdb_->mu);
+    cdb_->asked.clear();
+    cdb_->projects.clear();
+    std::erase_if(cdb_->said, [](const std::string& s) { return s.starts_with("No compile_commands.json for "); });
 }
 
 void App::cdb_done() {

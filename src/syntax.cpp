@@ -928,6 +928,7 @@ const Syntax::Engine::Kind& Syntax::Engine::kind_of(TSNode n) {
     }
     k.definition = definition_kind(type);
     k.fold = type.find("comment") != std::string_view::npos ? 1 : (type == "block" || type.ends_with("_block")) ? 2 : type.starts_with("preproc_if") ? 3 : 0;
+    if (type == "section") k.fold = 1;  // (Markdown's: a heading and what is under it, to the next of its level)
     return k;
 }
 

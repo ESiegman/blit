@@ -36,6 +36,8 @@ namespace {
 struct Prepared {
     std::string board, row, key, why;  // (board: the folder and configuration; row: the configuration's task_key)
     bool keep = false, force = false;  // a write that stays (not an SRAM load); run whatever was last flashed
+    bool into_flash = false;           // an FPGA's configuration flash written ("Program the FPGA's flash": asked first)
+    std::string shown;                 // (its command, as the question shows it)
     BuildTask task;
 };
 
@@ -217,6 +219,7 @@ Prepared prepare(const std::string& root, BuildTask c, std::string tool, bool gu
     p.board = root + "\n" + who;
     p.row = c.system + "\t" + c.name;
     p.force = force;
+    p.into_flash = fpga_tool(tool) && mode == FlashMode::kFpgaFlash;
     p.keep = !(fpga_tool(tool) && mode != FlashMode::kFpgaFlash) && tool != "pgrcmd";  // (pgrcmd writes what its .xcf says: run every time)
     std::string host, there;
     split_remote(root, &host, &there);
@@ -303,6 +306,7 @@ Prepared prepare(const std::string& root, BuildTask c, std::string tool, bool gu
     p.task.name = std::string(plan.kind == "program" ? "Program " : "Flash ") + who;
     p.task.kind = plan.kind;
     p.task.cmd = plan.command;
+    p.shown = plan.shown;
     p.task.cwd.clear();
     p.task.lasting = false;
     return p;
@@ -399,14 +403,32 @@ void App::flash_sync() {
     // (Serial tabs on the board's port let go of it while the tool runs, and
     // have it back once it has ended: appserial.cpp. The board flashed is
     // the one prepared, which the Run button may no longer name.)
-    serial_release(p->task.board);
-    const u64 doc = build_run_on(p->row, build_root(), p->task);
-    if (!doc) {
-        serial_reclaim();
-        if (std::function<void(bool)> then = std::exchange(u.then, nullptr)) then(false);
-        return notify("Cannot run " + p->task.name, 1);
+    auto go = [this](const Prepared& p) {
+        FlashUi& u = *flashui_;
+        serial_release(p.task.board);
+        const u64 doc = build_run_on(p.row, build_root(), p.task);
+        if (!doc) {
+            serial_reclaim();
+            if (std::function<void(bool)> then = std::exchange(u.then, nullptr)) then(false);
+            return notify("Cannot run " + p.task.name, 1);
+        }
+        u.run = {doc, p.board, p.key, p.keep};
+    };
+    // An FPGA's configuration flash written stays, and the board boots
+    // from it in place of what is there: asked first (the safe answer
+    // first), the command it runs under the question.
+    if (p->into_flash) {
+        auto prepared = std::make_shared<Prepared>(std::move(*p));
+        find_choose_item("Program the FPGA's flash (" + prepared->task.name + ")", {"Don't", "Write it: the board starts from it from now on, in place of what its flash holds"},
+                         [this, prepared, go](int i) {
+                             if (i == 1) return go(*prepared);
+                             if (flashui_)
+                                 if (std::function<void(bool)> then = std::exchange(flashui_->then, nullptr)) then(false);
+                         });
+        if (!prepared->shown.empty()) find_ask_footer("Runs: " + prepared->shown, true);
+        return;
     }
-    u.run = {doc, p->board, p->key, p->keep};
+    go(*p);
 }
 
 void App::flash_ended(u64 doc, bool well) {

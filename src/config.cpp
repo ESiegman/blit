@@ -439,10 +439,11 @@ struct Parser {
         }
         if (key == "lsp.enabled" || key == "lsp.completion" || key == "lsp.inline_diagnostics" || key == "lsp.format_on_save" ||
             key == "lsp.inlay_hints" || key == "lsp.semantic_colors" || key == "lsp.highlight_uses" || key == "lsp.reference_counts" ||
-            key == "lsp.code_lenses" || key == "editor.word_completion") {
+            key == "lsp.code_lenses" || key == "editor.word_completion" || key == "editor.final_newline") {
             bool* out = key == "lsp.enabled"          ? &c.lsp
                         : key == "lsp.completion"     ? &c.lsp_completion
                         : key == "editor.word_completion" ? &c.word_completion
+                        : key == "editor.final_newline" ? &c.final_newline
                         : key == "lsp.format_on_save" ? &c.lsp_format_on_save
                         : key == "lsp.inlay_hints"    ? &c.lsp_inlay_hints
                         : key == "lsp.semantic_colors" ? &c.lsp_semantic
@@ -475,9 +476,13 @@ struct Parser {
             // lsp.servers.NAME.FIELD: how to run one language server. A
             // built-in server of that name is the starting point.
             // (language_id is a string, or a table by language:
-            // lsp.servers.NAME.language_id.LANGUAGE.)
+            // lsp.servers.NAME.language_id.LANGUAGE. settings and
+            // init_options are JSON, or a table: lsp.servers.NAME.settings.A.B,
+            // each value kept with its path.)
             const size_t ids = key.find(".language_id.", 12);
-            const size_t dot = ids != std::string_view::npos ? ids : key.rfind('.');
+            const size_t in_settings = key.find(".settings.", 12), in_options = key.find(".init_options.", 12);
+            const size_t table = std::min(in_settings, in_options);
+            const size_t dot = ids != std::string_view::npos ? ids : table != std::string_view::npos ? table : key.rfind('.');
             const std::string_view name = dot > 12 ? key.substr(12, dot - 12) : std::string_view{}, field = key.substr(dot + 1);
             if (name.empty()) return warn("language servers go under [lsp.servers.NAME]");
             LspServer* s = nullptr;
@@ -495,6 +500,41 @@ struct Parser {
             }
             if (field == "enabled") {
                 if (!as_bool(v, &s->enabled)) warn(std::string(key) + " should be true or false");
+                return;
+            }
+            if (table != std::string_view::npos && ids == std::string_view::npos) {  // (a value in a table of settings)
+                const bool opts = table == in_options;
+                const std::string path(key.substr(table + (opts ? 14 : 10)));
+                std::string json;
+                auto quote = [&](const std::string& t) {
+                    std::string q = "\"";
+                    for (const unsigned char ch : t) {
+                        if (ch == '"' || ch == '\\') q += '\\', q += static_cast<char>(ch);
+                        else if (ch == '\n') q += "\\n";
+                        else if (ch == '\t') q += "\\t";
+                        else if (ch < 0x20) {
+                            char u[8];
+                            std::snprintf(u, sizeof u, "\\u%04x", ch);
+                            q += u;
+                        } else q += static_cast<char>(ch);
+                    }
+                    return q + "\"";
+                };
+                std::string str;
+                std::vector<std::string> list;
+                bool b = false;
+                double n = 0;
+                if (as_bool(v, &b)) json = b ? "true" : "false";
+                else if (as_number(v, &n)) json = std::string(trim(v));
+                else if (as_string(v, &str)) json = quote(str);
+                else if (as_string_array(v, &list)) {
+                    json = "[";
+                    for (size_t k = 0; k < list.size(); ++k) json += (k ? "," : "") + quote(list[k]);
+                    json += "]";
+                } else return warn(std::string(key) + " should be a string, a number, true or false, or a list of strings");
+                auto& at = opts ? s->init_options_at : s->settings_at;
+                std::erase_if(at, [&](const auto& p) { return p.first == path; });
+                at.emplace_back(path, std::move(json));
                 return;
             }
             if (field == "init_options") return text(key, v, &s->init_options);
@@ -738,7 +778,34 @@ struct Parser {
                 return;
             }
         }
-        warn("unknown setting " + std::string(key));
+        // (A name that is nearly a setting's: that one suggested. Underscores
+        // left out count for nothing: tabbar is tab_bar.)
+        std::string near;
+        size_t best = ~size_t{0};
+        auto bare = [](std::string_view n) {
+            std::string o;
+            for (const char ch : n)
+                if (ch != '_') o += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            return o;
+        };
+        const std::string want = bare(key);
+        for (const char* known : config_keys()) {
+            const std::string k = bare(known);
+            std::vector<size_t> row(k.size() + 1);
+            for (size_t j = 0; j <= k.size(); ++j) row[j] = j;
+            for (size_t i = 1; i <= want.size(); ++i) {
+                size_t diag = row[0];
+                row[0] = i;
+                for (size_t j = 1; j <= k.size(); ++j) {
+                    const size_t up = row[j];
+                    row[j] = std::min({row[j] + 1, row[j - 1] + 1, diag + (want[i - 1] == k[j - 1] ? 0 : 1)});
+                    diag = up;
+                }
+            }
+            if (row[k.size()] < best) best = row[k.size()], near = known;
+        }
+        const size_t allowed = std::max<size_t>(2, want.size() / 5);
+        warn("unknown setting " + std::string(key) + (best <= allowed && !near.empty() ? " (did you mean " + near + "?)" : ""));
     }
 };
 
@@ -988,6 +1055,7 @@ const Getter kGetters[] = {
     BLIT_GET("lsp.max_file_mb", num(c.lsp_max_mb)),
     BLIT_GET("lsp.completion", flag(c.lsp_completion)),
     BLIT_GET("editor.word_completion", flag(c.word_completion)),
+    BLIT_GET("editor.final_newline", flag(c.final_newline)),
     BLIT_GET("lsp.inline_diagnostics", flag(c.lsp_inline)),
     BLIT_GET("lsp.hover_ms", num(c.lsp_hover_ms)),
     BLIT_GET("lsp.format_on_save", flag(c.lsp_format_on_save)),

@@ -140,6 +140,18 @@ bool BuildScan::tool_line(std::string_view text) {
             tool_hook_id_.clear();
             return true;
         }
+    // A Verilator model's own as it runs, its time before it ("[415000] %Error:
+    // tb.sv:53: Assertion failed in tb.a_ok: 'assert' failed."): the problem,
+    // its time kept; its "%Error: tb/tb.sv:53: Verilog $stop" folded into it.
+    if (text[0] == '[')
+        if (const size_t close = text.find("] %"); close != std::string_view::npos && close > 1 && text.substr(1, close - 1).find_first_not_of("0123456789") == std::string_view::npos) {
+            const std::string_view rest = text.substr(close + 2);
+            if (tool_line(rest) && tool_held_ == kHeldVerilator) {
+                tool_problem_.message += " (time " + std::string(text.substr(1, close - 1)) + ")";
+                tool_vl_timed_ = true;
+            }
+            return true;
+        }
     switch (text[0]) {
         case '%':  // Verilator's: "%Warning-WIDTH: a.v:3:5: message", "%Error: a.v:4:1: syntax error"
             if (text.starts_with("%Error") || text.starts_with("%Warning")) {
@@ -151,6 +163,7 @@ bool BuildScan::tool_line(std::string_view text) {
                 if (!place_at_start(text.substr(colon + 2), &p, false) || !p.rest.starts_with(": ")) return true;  // ("%Error: Exiting due to 2 warning(s)")
                 set(tool_problem_, p.path, p.line, p.col, text[1] == 'E' ? 1 : 2, trim(p.rest.substr(2)), code);
                 tool_held_ = kHeldVerilator;
+                tool_vl_timed_ = false;
                 return true;
             }
             break;
@@ -431,6 +444,12 @@ bool BuildScan::tool_ld(std::string_view body, bool prefixed) {
     if (const size_t colon = body.find(": "); colon != std::string_view::npos && body.substr(0, colon).find(' ') == std::string_view::npos)
         where = body.substr(0, colon), m = body.substr(colon + 2);
     if (!prefixed && where.find(":(") == std::string_view::npos) return false;
+    if (m.starts_with("note: ") || m.starts_with("NOTE: ")) {  // ("ld: libc.a(closer.o): note: the message above does not take
+        // linker garbage collection into account": a note of the problem above it, not one of its own)
+        if (tool_ld_last_ && tool_ld_last_ == count_ && !found_.empty() && found_.back().notes.size() < kMaxNotes)
+            found_.back().notes.push_back({"", 0, 0, std::string(trim(m.substr(6)).substr(0, kMaxJoined))});
+        return true;
+    }
     if (m.starts_with("warning: ")) sev = 2, m.remove_prefix(9);
     if (m.starts_with("in function `") || m.starts_with("In function `")) {
         m.remove_prefix(13);
@@ -444,7 +463,13 @@ bool BuildScan::tool_ld(std::string_view body, bool prefixed) {
     u32 line = 0;
     std::string path = where.empty() ? std::string() : tool_ld_source(where, &line);
     std::string message(m);
-    if (path.empty()) {
+    // A library's own source, named bare and not on this machine (newlib's
+    // "closer.c:(.text._close_r+0xc): warning: _close is not implemented"):
+    // no place, the source and function named.
+    if (!path.empty() && !line && path.find('/') == std::string::npos && exists_ && !exists_(resolve(path))) {
+        message += " (" + path + (tool_ld_fn_.empty() ? std::string() : ", in `" + tool_ld_fn_ + "'") + ")";
+        path = "ld";
+    } else if (path.empty()) {
         if (!where.empty()) message += " (" + std::string(where.substr(0, where.find(":("))) + ")";
         path = "ld";
     } else if (!line && !tool_ld_fn_.empty()) {
@@ -452,6 +477,7 @@ bool BuildScan::tool_ld(std::string_view body, bool prefixed) {
     }
     ++tool_ld_found_;
     BuildProblem* added = add(path, std::max(line, 1u), 0, sev, message);
+    tool_ld_last_ = added ? count_ : 0;
     if (added && !other.empty()) {
         u32 at = 0;
         const std::string first = tool_ld_source(other, &at);
@@ -494,6 +520,15 @@ bool BuildScan::tool_more(std::string_view text) {
     };
     switch (tool_held_) {
         case kHeldVerilator: {  // "   : ... note: In instance 'top.u0'", "   a.v:2:28: ... Location of other write", its source and carets
+            if (tool_vl_timed_ && text.starts_with("%Error: ") && (text.ends_with(": Verilog $stop") || text.ends_with(": Verilog $finish"))) {
+                Place q;  // (the $stop an assertion's failure ends the run with: a note of it, its path the fuller)
+                if (place_at_start(text.substr(8), &q, false) && q.line == p.line && q.path.ends_with(p.path)) {
+                    if (q.path.size() > p.path.size()) p.path = std::string(q.path);
+                    note({}, 0, 0, trim(q.rest.substr(q.rest.starts_with(": ") ? 2 : 0)));
+                    tool_vl_timed_ = false;
+                    return true;
+                }
+            }
             if (text.empty() || text[0] != ' ') return false;
             const std::string_view t = trim(text);
             Place q;

@@ -506,6 +506,7 @@ struct App::Find {
     std::vector<std::string> item_keys, item_search, item_syms;  // (item_syms: the keys as the box shows them, ⇧⌘P)
     std::vector<u32> item_ids;
     bool capture = false, chord_query = false;  // (and whether what is typed is keys pressed)
+    std::string chord_note;  // (keys looked up that are not the editor's in the tab in front: whose, and the command's key that works)
     bool drop_text = false;  // (the text a key looked up brings is not typed too)
     bool drop_option = false;  // (nor the character Option and a letter types, after a toggle: "®")
     bool secret = false;
@@ -624,6 +625,7 @@ struct App::Find {
     // A list of blit's own with a colour before each row (find_swatches):
     // each item's swatch, as an ink (0: none), and the colours of those inks.
     std::vector<u8> swatch;
+    std::vector<std::string> item_notes;  // (a list of blit's own, find_notes: a muted word at the right of each row, where a command's keys go)
     float swatch_rgb[kSwatchInks][4] = {};
     void touch() { ++state; }
 
@@ -1380,6 +1382,7 @@ void App::find_open(int mode, const std::string& typed) {
     f.on_side = nullptr;
     f.question.clear();
     f.swatch.clear();
+    f.item_notes.clear();
     f.copy_from.clear();
     f.copy_here = false;
     if (auto back = std::exchange(f.cancelled, nullptr)) back();  // (what a list tried out is put back)
@@ -1399,7 +1402,11 @@ void App::find_open(int mode, const std::string& typed) {
     f.typed = typed;
     f.sel = f.top = 0;
     f.hover = -1;
-    f.all = f.beside = false;
+    // A line put there to start from (a name to rename, a value to change,
+    // a list's choice) is selected: typing replaces it, an arrow key keeps
+    // it to type onto. (A path is typed onto: it is where to look.)
+    f.all = !typed.empty() && (mode == kFindInput || mode == kFindPick);
+    f.beside = false;
     f.replacing = f.in_with = f.with_all = f.asking = false;  // (asked for afterwards, by whoever wants them)
     f.cur_ok = false;
     f.seen_cols = 0;  // (as wide as this purpose needs)
@@ -1474,6 +1481,7 @@ void App::find_pick(std::vector<std::string> items, const std::string& prompt, b
     f.items = std::move(items);
     f.prompt = prompt;
     find_open(input ? kFindInput : kFindPick, typed);
+    f.all = false;  // (a script's default is typed onto, as vim.ui.input's is)
 }
 
 void App::find_ask(u64 id, const std::string& host, const std::string& prompt, bool secret) {
@@ -1653,12 +1661,15 @@ void App::Find::build_all(App& a) {
 
 // The box, for a path or a line that comes back to `chose` (kFindOpen: a
 // file, kFindFolder: a folder, kFindInput: what is typed after `prompt`).
-void App::find_choose(int mode, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> chose) {
+// (`onto`: `typed` is what was typed to open it, typed onto; else a line to
+// start from, selected.)
+void App::find_choose(int mode, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> chose, bool onto) {
     Find& f = *find_;
     if (find_open_ && f.script()) find_close(false);
     f.items.clear();
     f.prompt = prompt;
     find_open(mode, typed);
+    if (onto) f.all = false;
     f.chose = std::move(chose);
     if (mode == kFindFolder) find_query();  // (a new folder's name is offered once there is someone to hear it)
 }
@@ -1691,6 +1702,12 @@ void App::find_live_rows(const std::string& prompt, std::function<void(const std
     f.typed_changed = std::move(typed);
     f.typed_asked = f.typed;
     f.typed_changed(f.typed);
+}
+
+void App::find_notes(std::vector<std::string> notes) {
+    if (!find_open_ || find_->mode != kFindPick) return;
+    find_->item_notes = std::move(notes);
+    find_->touch();
 }
 
 void App::find_swatches(const std::vector<std::array<float, 4>>& colours) {
@@ -1995,8 +2012,32 @@ void App::find_query() {
             return;
         }
         const std::vector<FuzzyTerm> terms = fuzzy_terms(f.typed);
+        // How closely a term is in a command's name: a word of it (0), the
+        // start of one (1), each letter at a word's start or after the one
+        // before (2), or only scattered (3). The closest come first, so
+        // "git" finds Git's commands before GitHub's, and "theme" the theme
+        // chooser before "Show the memory".
+        auto tier_of = [](const FuzzyTerm& t, std::string_view name) {
+            int best = 3;
+            for (size_t i = 0; i < name.size();) {
+                const auto word_char = [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) != 0; };
+                if (!word_char(name[i])) {
+                    ++i;
+                    continue;
+                }
+                size_t j = i;
+                while (j < name.size() && word_char(name[j])) ++j;
+                const std::string_view w = name.substr(i, j - i);
+                if (w.size() >= t.text.size() && std::equal(t.text.begin(), t.text.end(), w.begin(), [&](char a, char b) {
+                        return t.exact_case ? a == b : a == std::tolower(static_cast<unsigned char>(b));
+                    }))
+                    best = std::min(best, w.size() == t.text.size() ? 0 : 1);
+                i = j;
+            }
+            return best < 3 ? best : fuzzy_word_starts(t, name) ? 2 : 3;
+        };
         for (u32 i = 0; i < f.items.size(); ++i) {
-            int score = 0;
+            int score = 0, tier = 0;
             bool all = true;
             for (const FuzzyTerm& t : terms) {
                 const int one = fuzzy_score(t, f.item_search[i]);
@@ -2005,8 +2046,9 @@ void App::find_query() {
                     break;
                 }
                 score += one;
+                tier = std::max(tier, tier_of(t, f.items[i]));
             }
-            if (all) f.entries.push_back({f.items[i], false, Find::Entry::kPlain, score, i});
+            if (all) f.entries.push_back({f.items[i], false, Find::Entry::kPlain, score - tier * 100000, i});
         }
         // The commands run lately: first of all with nothing typed, the latest
         // first; first of those that match as well as each other otherwise.
@@ -2108,9 +2150,11 @@ void App::find_query() {
     // (A folder is chosen by going into it and taking "this folder", which
     // is the first row there; while a name is being typed the folders it
     // matches come first.)
-    if (folders_only && f.leaf.empty()) f.entries.push_back({".", true, Find::Entry::kHere, 0});
+    // (Among the machines there is no folder to take, nor one above.)
+    const bool machines = f.dir == "ssh://";
+    if (folders_only && f.leaf.empty() && !machines) f.entries.push_back({".", true, Find::Entry::kHere, 0});
     if (f.leaf.empty()) {
-        if (f.dir.size() > 1) f.entries.push_back({"..", true, Find::Entry::kParent, 0});
+        if (f.dir.size() > 1 && !machines) f.entries.push_back({"..", true, Find::Entry::kParent, 0});
         for (const Find::Entry& e : f.listing)
             if ((e.dir || !folders_only) && e.name[0] != '.') f.entries.push_back(e);  // (names with a dot in front show once a dot is typed)
         return;
@@ -2536,6 +2580,19 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
         f.chord_query = true;
         f.drop_text = true;
         find_query();
+        // (Ctrl+W in Normal mode is Vim's: said, with the key that does
+        // Close the tab there, the first the command search shows.)
+        f.chord_note.clear();
+        const bool mapped = !f.entries.empty() && (f.item_ids[f.entries.front().index] & 0xC0000000u) == kMappingItem;  // (a script's mapping has them first)
+        if (const std::string who = mapped ? std::string() : key_taken_by(k); !who.empty()) {
+            f.chord_note = f.typed + " is " + who + " here";
+            if (!f.entries.empty()) {
+                const Find::Entry& e = f.entries.front();
+                const std::string& keys = f.item_keys[e.index];
+                const std::string first = keys.substr(0, keys.find("  "));
+                f.chord_note += ": " + f.items[e.index] + (first != f.typed ? " is " + first : std::string(" has no other key (Enter runs it)"));
+            }
+        }
         return true;
     }
     if (f.mode == kFindCommand && f.chord_query && k.key == SDLK_BACKSPACE) {  // (keys looked up go whole)
@@ -2616,7 +2673,13 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
             edited();
             break;
         default:
-            if (ctrl && (k.key == SDLK_P || k.key == SDLK_K)) find_move(-1);
+            if (cmd && k.key == SDLK_A) {  // all that is typed selected (typing replaces it)
+                if (!field.empty() && !lit) {
+                    lit = true;
+                    f.touch();
+                    dirty_ = true;
+                }
+            } else if (ctrl && (k.key == SDLK_P || k.key == SDLK_K)) find_move(-1);
             else if (ctrl && (k.key == SDLK_N || k.key == SDLK_J)) find_move(1);
             else if (ctrl && k.key == SDLK_U) field.clear(), lit = false, edited();
             else if (ctrl && k.key == SDLK_W) {
@@ -2756,7 +2819,10 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
     const u32 cap = static_cast<u32>(std::clamp((w - 2 * pad_x) / cw - 4, 20, std::max(static_cast<int>(kLookPickerCols), w * 3 / 5 / std::max(cw, 1))));
     const u32 room = static_cast<u32>(std::clamp((h * 7 / 10 - 2 * pad_y) / ch - 2, 3, static_cast<int>(kMaxRows)));
     const size_t n = f.count();
-    const bool previews = cfg_.search_preview && ((f.mode == kFindNames && !f.line_only()) || f.mode == kFindText || f.mode == kFindAll);
+    // (Search everywhere with only commands and settings found: no file to
+    // show, so no room kept for one, and the rows have it.)
+    const bool files_found = f.mode != kFindAll || std::ranges::any_of(f.near, [](const Find::Near& e) { return e.heading.empty() && (e.kind == Find::Near::kFile || e.kind == Find::Near::kSymbol); });
+    const bool previews = cfg_.search_preview && files_found && ((f.mode == kFindNames && !f.line_only()) || f.mode == kFindText || f.mode == kFindAll);
     f.pv_beside = previews && cap >= kPreviewBeside;
     const bool under = previews && !f.pv_beside && room >= 3 + kPreviewUnder + 1;
     if (f.mode == kFindInput || f.mode == kFindAsk || f.mode == kFindFile) f.list_rows = 0;
@@ -2829,7 +2895,9 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         // secret as a dot for each letter, keys looked up as keys) and how
         // many there are.
         static const char* const kLabel[] = {"Go to file", "Search in files", "Open", "Save as", "Folder", "Pick", "Input", "ssh", "Command search", "Find", "Search everywhere"};
-        const std::string_view label = (f.script() || f.mode == kFindAsk || f.chose) && !f.prompt.empty() ? std::string_view(f.prompt) : std::string_view(kLabel[f.mode]);
+        const std::string_view label = (f.script() || f.mode == kFindAsk || f.chose) && !f.prompt.empty() ? std::string_view(f.prompt)
+                                       : f.mode == kFindFolder && f.dir == "ssh://"                     ? std::string_view("Server")  // (the machines, before a folder on one)
+                                                                                                        : std::string_view(kLabel[f.mode]);
         const bool secret = f.mode == kFindAsk && f.secret, pressed = f.mode == kFindCommand && f.chord_query;
         std::string masked;
         if (secret)
@@ -2869,6 +2937,9 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
             }
         } else if (f.mode == kFindPick || (f.mode == kFindCommand && !f.capture)) {
             count = std::to_string(n) + " / " + std::to_string(f.items.size());
+        } else if (f.mode == kFindAll && !f.query.empty()) {  // (what was found, its headings left out)
+            const size_t hits = static_cast<size_t>(std::ranges::count_if(f.near, [](const Find::Near& e) { return e.heading.empty(); }));
+            count = hits ? std::to_string(hits) + " found" : std::string();
         } else if (path && f.listed != f.dir && remote_listing_busy()) {
             count = "Listing\xE2\x80\xA6";  // (a folder on another machine, on its way)
         }
@@ -2894,6 +2965,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
             case kFindCommand:
                 hints = f.capture ? std::span<const Hint>(kHintsCapture) : std::span<const Hint>(kHintsCommand);
                 if (f.capture) where = "Press the keys to look up";
+                else if (f.chord_query && !f.chord_note.empty()) where = f.chord_note;
                 break;
             default: break;
         }
@@ -2942,11 +3014,13 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                         : !f.shown->note.empty()                                                  ? f.shown->note
                                                                                                   : "No line has " + quoted;
             } else if (path) {
-                empty = f.listed != f.dir && remote_listing_busy() ? "Listing\xE2\x80\xA6" : "Nothing here by that name";
+                empty = f.listed != f.dir && remote_listing_busy() ? "Listing\xE2\x80\xA6"
+                        : f.dir == "ssh://"                        ? "Type user@host, or a Host ~/.ssh/config names"
+                                                                   : "Nothing here by that name";
             } else if (f.mode == kFindCommand) {
                 empty = f.chord_query ? std::string("No command has those keys") : "No command matches " + quoted;
             } else if (f.mode == kFindAll) {
-                if (!f.query.empty()) empty = "Nothing matches " + quoted;
+                empty = f.query.empty() ? std::string("Type to find files, symbols, commands and settings") : "Nothing matches " + quoted;
             } else {
                 empty = "Nothing matches " + quoted;
             }
@@ -3188,7 +3262,9 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 const Find::Entry& e = f.entries[i];
                 for (const FuzzyTerm& term : terms) fuzzy_score(term, e.name, &at);
                 // A command's keys at the right, as far from the edge as its name is on the left.
-                const std::string_view keys = f.mode == kFindCommand ? std::string_view(f.item_syms[e.index]) : std::string_view();
+                const std::string_view keys = f.mode == kFindCommand                                    ? std::string_view(f.item_syms[e.index])
+                                              : f.mode == kFindPick && e.index < f.item_notes.size() ? std::string_view(f.item_notes[e.index])
+                                                                                                       : std::string_view();
                 u32 kw = width_of(keys);
                 if (kw + 2 + 8 > lc) kw = 0;
                 if (swatched && e.index < f.swatch.size() && f.swatch[e.index]) put(box, font, row, 0, swatch_glyph, Ink{f.swatch[e.index], 0});
@@ -3206,6 +3282,11 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 } else if (e.kind == Find::Entry::kNew) {
                     const u32 col = put(box, font, row, 3, fit_text(e.name, lc - 3), ink::kStrong) + 2;
                     put(box, font, row, col, note, ink::kMuted);
+                } else if (f.dir == "ssh://" && e.name.find('/') == std::string::npos) {  // a machine: its sign in place of a folder's, no slash
+                    for (u32 k = 0; k < 2; ++k) box.cells[static_cast<size_t>(row) * cols + k] = 0;
+                    put(box, font, row, 0, font.has(0x21C4) ? "\xE2\x87\x84" : ">", ink::kAccent);
+                    if (!terms.empty()) fuzzy_score(terms[0], e.name, &at);
+                    marked(row, 3, e.name, at, 0, ink::kText, lc - 3);
                 } else {
                     if (!terms.empty()) fuzzy_score(terms[0], e.name, &at);
                     const u32 col = marked(row, 3, e.name, at, 0, ink::kText, lc - 3 - (e.dir ? 1 : 0));
@@ -3274,12 +3355,11 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
 
         // The footer: where, on the left; as many of the keys as fit, on the right.
         const u32 foot = rows - 1;
-        size_t keys_shown = hints.size();
-        while (keys_shown > 0 && hints_width(hints.first(keys_shown), font) > cols) --keys_shown;
-        const u32 hw = hints_width(hints.first(keys_shown), font);
+        const std::vector<Hint> shown = fit_hints(hints, cols, font);
+        const u32 hw = hints_width(shown, font);
         const u32 left = hw == 0 ? cols : cols > hw + 3 ? cols - hw - 3 : 0;
         if (!where.empty() && left >= 8) put(box, font, foot, 0, fit_text(where, left, (names || text) && where_ink.ink == ink::kMuted.ink), where_ink);
-        put_hints(box, font, foot, cols - hw, hints.first(keys_shown));
+        put_hints(box, font, foot, cols - hw, shown);
     }
 
     Popup& p = fd.popups[fd.popup_count++];
@@ -3440,6 +3520,7 @@ std::string App::find_dump() {
         else out += f.entries[i].kind == Find::Entry::kNew ? "+" + f.entries[i].name : f.entries[i].name + (f.entries[i].dir ? "/" : "");
     }
     if ((f.mode == kFindNames || f.mode == kFindText) && f.shown && f.count() == 0 && !f.shown->note.empty()) out += " (" + f.shown->note + ")";  // (why there is nothing)
+    if (f.mode == kFindCommand && f.chord_query && !f.chord_note.empty()) out += " (" + f.chord_note + ")";  // (keys looked up that are Vim's here)
     return out;
 }
 

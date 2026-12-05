@@ -13,8 +13,11 @@
 #include <cstring>
 #include <unordered_map>
 #include <unordered_set>
+#include <sys/stat.h>
 
 #include "app.hpp"
+#include "cmakeproj.hpp"
+#include "fsio.hpp"
 #include "watch.hpp"
 #include "look.hpp"
 #include "remote.hpp"
@@ -243,6 +246,15 @@ struct App::Side {
     enum Input : u8 { kNoInput, kNewFile, kNewFolder, kRename } input = kNoInput;
     std::string input_text;
     std::string input_at;  // the folder the new thing goes in, or the path being renamed
+    // Where typing goes in it (bytes), and what of it is selected: [from,
+    // caret) or [caret, from). A rename starts with the name selected, not
+    // its extension, as Finder has it.
+    size_t input_caret = 0, input_from = 0;
+    void input_put(std::string_view text) {
+        const size_t a = std::min(input_caret, input_from), b = std::max(input_caret, input_from);
+        input_text.replace(a, b - a, text);
+        input_caret = input_from = a + text.size();
+    }
 
     // The menu a right click opens.
     bool menu = false;
@@ -259,6 +271,7 @@ struct App::Side {
     std::unordered_set<u64> problem_open;  // the problems whose notes are shown (problem_key)
 
     bool resizing = false;
+    int chosen_w = 0;  // how wide the window was when the panel's width was dragged to what it is (0: the session's or the settings')
     int hover_row = -1, hover_tab = -1;  // the row and the tab (of the panel's own) the mouse is over
 
     // The cells as last drawn, and what they were drawn from.
@@ -313,7 +326,14 @@ int App::panel_px() const {
     const Side& s = *side_;
     if (!s.open || !font_ || focus_mode_) return 0;
     const int cw = font_->cell_w();
-    return std::min(s.cols * cw + 2 * look().edge, std::max(0, px_w_ - 8 * cw));
+    int most = px_w_ - 8 * cw;
+    // A width not dragged to in a window this wide takes half of it at most
+    // (two fifths, if it is wider than the settings', a session's from a
+    // wider window), and never less than 20 columns: the editor keeps the
+    // most of a narrow window.
+    if (!s.chosen_w || px_w_ < s.chosen_w)
+        most = std::min(most, std::max(px_w_ * (s.cols > cfg_.panel_width ? 2 : 1) / (s.cols > cfg_.panel_width ? 5 : 2), 20 * cw + 2 * look().edge));
+    return std::min(s.cols * cw + 2 * look().edge, std::max(0, most));
 }
 
 // The settings decide the width, and at startup whether the panel shows;
@@ -692,6 +712,7 @@ void App::watch_follow() {
         // (The system names folders by their real paths: /private/tmp for /tmp.)
         char real[PATH_MAX];
         watch_real_ = !root.empty() && ::realpath(root.c_str(), real) ? real : root;
+        project_files_check();  // (what it has now: what a change is told from)
     }
     if (root.empty()) return;
     for (const FileTree::Row& r : s.tree.rows())
@@ -750,6 +771,7 @@ void App::watch_take() {
                 s.tree.refresh();
                 continue;
             }
+            if (dir == root || dir == root + "/.blit" || dir == root + "/.vscode" || dir == root + "/build") project_heard_ = true;
             if (in_git_dir(dir, root)) continue;  // (git's own: what it says may have changed)
             (tree ? lsp_trees : lsp_dirs).push_back(dir);
             FileTree::Node* node = s.tree.find(dir);
@@ -787,6 +809,49 @@ void App::watch_tick() {
     watch_due_ns_ = 0;
     reload_changed();  // (an open file another program wrote)
     if (cfg_.git) git_.refresh();
+    if (std::exchange(project_heard_, false)) project_files_check();
+}
+
+void App::project_files_check(const std::string& saved) {
+    const std::string* root = panel_root();
+    if (!root || root->empty() || is_remote(*root)) return;
+    static const char* const kNames[] = {"CMakeLists.txt", "CMakePresets.json", "CMakeUserPresets.json", "meson.build", "Makefile", "makefile", "GNUmakefile",
+                                         "Cargo.toml", "package.json", "pyproject.toml", "setup.py", "configure.ac", "platformio.ini", "justfile", "Justfile",
+                                         ".blit/run.json", ".blit/tasks.json", ".blit/init.lua", ".vscode/tasks.json", ".vscode/launch.json", ".git", "pytest.ini", "tox.ini"};
+    std::string sig;
+    for (const char* name : kNames) {
+        struct stat st {};
+        if (::stat((*root + "/" + name).c_str(), &st) != 0) continue;
+        sig += std::string(name) + ":" + std::to_string(static_cast<long long>(st.st_mtime)) + "." + std::to_string(static_cast<long long>(st.st_size)) + ";";
+    }
+    // (clangd's database: there or not, wherever it would be found. Its
+    // changes clangd reads itself; one that appears, it does not.)
+    std::string db;
+    for (const char* name : {"compile_commands.json", "build/compile_commands.json"})
+        if (fs_kind(*root + "/" + name) == 1) db += name, db += ";";
+    if (const std::string dir = cmake_active_build(*root); !dir.empty() && fs_kind(dir + "/compile_commands.json") == 1) db += dir;
+    // (One of them saved by blit: changed, whatever was known of it.)
+    const bool own = !saved.empty() && saved.starts_with(*root + "/") && std::ranges::any_of(kNames, [&](const char* n) { return saved.substr(root->size() + 1) == n; });
+    if (project_sig_root_ != *root && !own) {  // (the folder's first look: what is there now is what it starts from)
+        project_sig_root_ = *root;
+        project_sig_ = std::move(sig);
+        project_db_ = std::move(db);
+        return;
+    }
+    project_sig_root_ = *root;
+    if (sig != project_sig_ || own) {
+        const bool git_was = project_sig_.find(".git:") != std::string::npos, git_now = sig.find(".git:") != std::string::npos;
+        project_sig_ = std::move(sig);
+        build_changed();  // (its tasks and run configurations read again)
+        test_find();      // (its tests found again)
+        if (cfg_.git && git_was != git_now) git_command("look", {});  // (a repository made there: git init in a terminal)
+    }
+    if (db != project_db_) {
+        const bool appeared = project_db_.empty() && !db.empty();
+        project_db_ = std::move(db);
+        if (appeared) cdb_forget();  // (what said there was none is put away, and asked again)
+        if (appeared && cfg_.lsp) lsp_restart();  // (clangd given the commands it guessed without)
+    }
 }
 
 // A task (a run configuration, the tests), a debug session or a kernel's
@@ -1031,12 +1096,16 @@ void App::panel_begin_input(u8 kind) {
         if (!node) return;
         s.input_at = s.tree.path_of(node);
         s.input_text = node->name;
+        const size_t dot = node->dir ? std::string::npos : node->name.rfind('.');
+        s.input_from = 0;
+        s.input_caret = dot == std::string::npos || dot == 0 ? node->name.size() : dot;
     } else {
         // In the selected folder, or beside the selected file.
         FileTree::Node* folder = node && node->dir ? node : node ? node->parent : nullptr;
         s.input_at = s.tree.path_of(folder);
         if (folder && folder->dir && !folder->open) s.tree.toggle(folder);
         s.input_text.clear();
+        s.input_caret = s.input_from = 0;
     }
     s.input = static_cast<Side::Input>(kind);
     s.focus = true;
@@ -1169,8 +1238,46 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
                 s.input = Side::kNoInput;
                 break;
             case SDLK_BACKSPACE:
-                while (!s.input_text.empty() && is_cont(static_cast<u8>(s.input_text.back()))) s.input_text.pop_back();
-                if (!s.input_text.empty()) s.input_text.pop_back();
+            case SDLK_DELETE:
+                if (s.input_caret == s.input_from) {  // a character, back or forward
+                    size_t& at = k.key == SDLK_BACKSPACE ? s.input_from : s.input_caret;
+                    if (k.key == SDLK_BACKSPACE) {
+                        while (at > 0 && is_cont(static_cast<u8>(s.input_text[at - 1]))) --at;
+                        if (at > 0) --at;
+                    } else if (at < s.input_text.size()) {
+                        ++at;
+                        while (at < s.input_text.size() && is_cont(static_cast<u8>(s.input_text[at]))) ++at;
+                    }
+                }
+                s.input_put({});
+                break;
+            case SDLK_LEFT:
+            case SDLK_RIGHT: {
+                const bool left = k.key == SDLK_LEFT;
+                size_t at = s.input_caret;
+                if (s.input_caret != s.input_from && !shift) {  // the selection let go of, at its end that way
+                    at = left ? std::min(s.input_caret, s.input_from) : std::max(s.input_caret, s.input_from);
+                } else if (cmd) {
+                    at = left ? 0 : s.input_text.size();
+                } else if (left && at > 0) {
+                    --at;
+                    while (at > 0 && is_cont(static_cast<u8>(s.input_text[at]))) --at;
+                } else if (!left && at < s.input_text.size()) {
+                    ++at;
+                    while (at < s.input_text.size() && is_cont(static_cast<u8>(s.input_text[at]))) ++at;
+                }
+                s.input_caret = at;
+                if (!shift) s.input_from = at;
+                break;
+            }
+            case SDLK_HOME:
+            case SDLK_END:
+                s.input_caret = k.key == SDLK_HOME ? 0 : s.input_text.size();
+                if (!shift) s.input_from = s.input_caret;
+                break;
+            case SDLK_A:
+                if (!cmd) return true;  // (typed: a letter)
+                s.input_from = 0, s.input_caret = s.input_text.size();
                 break;
             default: return !cmd;  // typing goes to the name; shortcuts still work
         }
@@ -1379,7 +1486,7 @@ bool App::panel_text(std::string_view text) {
     if (!s.open || !s.focus) return false;
     if (s.tab == kTabGit) return git_panel_text(text);
     if (s.input != Side::kNoInput && s.input_text.size() < 255) {
-        s.input_text += text;
+        s.input_put(text);
         s.touch();
         dirty_ = true;
     }
@@ -1627,6 +1734,7 @@ bool App::panel_mouse_motion(const SDL_MouseMotionEvent& m) {
     if (s.resizing && !(m.state & SDL_BUTTON_LMASK)) s.resizing = false;  // (the button went up where this window did not see it)
     if (s.resizing) {
         const int cols = std::clamp((px - 2 * look().edge) / cw, 12, std::max(12, (px_w_ - 12 * cw) / cw));
+        s.chosen_w = px_w_;
         if (cols != s.cols) {
             s.cols = cols;
             s.touch();
@@ -1815,8 +1923,16 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             auto input_line = [&](u32 r, u32 depth, bool folder) {
                 const u32 c0 = depth * 2 + 2;
                 icon(r, c0, file_icon(s.input_text, folder, false));
-                const u32 end = box.put(font, r, c0 + 3, s.input_text, 0);
-                if (end < cols) box.cells[static_cast<size_t>(r) * cols + end] |= kCellSelected;  // where the next letter goes
+                const size_t a = std::min({s.input_caret, s.input_from, s.input_text.size()}), b = std::min(std::max(s.input_caret, s.input_from), s.input_text.size());
+                const u32 at_a = box.put(font, r, c0 + 3, std::string_view(s.input_text).substr(0, a), 0);
+                const u32 at_b = box.put(font, r, at_a, std::string_view(s.input_text).substr(a, b - a), 0);
+                box.put(font, r, at_b, std::string_view(s.input_text).substr(b), 0);
+                u32* cells = box.cells.data() + static_cast<size_t>(r) * cols;
+                if (a < b) {
+                    for (u32 c = at_a; c < at_b && c < cols; ++c) cells[c] |= kCellSelected;  // (typing replaces it)
+                } else if (at_a < cols) {
+                    cells[at_a] |= kCellSelected;  // where the next letter goes
+                }
             };
             u32 r = kHeadRows;
             if (input_after == -1 && s.top == 0 && r < rows) input_line(r++, 0, s.input == Side::kNewFolder);
@@ -2010,6 +2126,18 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             for (u32 c = 0; c < cols; ++c) any = any || row[c] != 0, selected = selected || (row[c] & kCellSelected);
             if (any && !selected)
                 for (u32 c = 0; c < cols; ++c) row[c] |= kCellHover;
+        }
+        // (A tab shrunk to its icon, under the mouse: its name, under it, over the row there.)
+        if (compact && s.hover_tab >= 0 && s.hover_tab != static_cast<int>(s.tab) && rows > 1) {
+            const std::string name = std::string(" ") + kTabs[s.hover_tab] + " ";
+            const int w = static_cast<int>(width_of(name));
+            if (w <= room) {
+                const int c0 = std::clamp(s.tab_x[s.hover_tab] - s.tab_scroll - 1, 0, room - w);
+                u32* row1 = box.cells.data() + cols;
+                for (int c = c0; c < c0 + w; ++c) row1[c] = 0;
+                put(box, font, 1, static_cast<u32>(c0), name, ink::kText);
+                for (int c = c0; c < c0 + w; ++c) row1[c] |= kCellHover;
+            }
         }
     }
 

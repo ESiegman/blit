@@ -235,6 +235,16 @@ def test_a_pico_and_a_dfu_boot_rom(t):
         run(t, Q, "command:Choose the probe;probewait;text:STM32 DFU;key:Return;probewait;boarddump;flashdump"),
         "pico: tool dfu-util | board  | cable  | interface  | target  | device  | address  | bitstream ",
     )
+    # (A board whose probe is a DFU boot ROM, as the review's H743: F5 has no
+    # debugger to go through, and says so, before and when it is pressed.)
+    t.write("dfu/.blit/run.json", '{ "configurations": [ { "name": "h743fw", "program": "build/h743fw.elf", "board": { "chip": "STM32H743ZITx", "flash": { "tool": "dfu-util", "address": "0x08000000" }, '
+            '"probe": { "kind": "dfu", "serial": "200364500000", "usb": "0483:df11" } } } ] }\n')
+    D = t.path("dfu")
+    why = "h743fw's probe (STM32 DFU boot ROM 200364500000) cannot debug: give its board a \"debug\" (openocd, probe-rs, jlink, qemu) in .blit/run.json, or choose an SWD probe"
+    t.check("F5 on it: a boot ROM cannot debug, said, and nothing debugged as this machine's program", run(t, D, "buildsettle;command:Start or continue debugging;debugwait:idle;debugdump"), "idle error: " + why)
+    got = run(t, D, "buildsettle;debugpanel;debugrows:Board:9").split(" | ▶ Start")[0]
+    t.check("(said on the Debug tab before F5, on as many rows as it takes)", " ".join(got.split(" | ")),
+            "Board STM32 DFU boot ROM 200364500000 F5 has no debugger through it: give the board a \"debug\" (openocd, probe-rs, jlink, qemu)")
 
 
 def test_the_board_read(t):
@@ -278,10 +288,10 @@ def test_the_debug_tab_shows_the_board(t):
     t.check("the Debug tab: the board's probe and port", run(t, R, "buildrun:fw;buildwait;boarddump;debugpanel;debugrows:Board:2"), "Board | RP2040 boot ROM")
     t.check(
         "Enter on it: the picker, and the one chosen shown",
-        run(t, R, "buildrun:fw;buildwait;debugpanel;debugpick:board;probewait;text:Espressif;key:Return;probewait;boarddump;debugrows:Board:2"),
-        "Board | Espressif USB-Serial/JTAG F4:12:FA:00:00:01 /dev/ttyACM3",
+        run(t, R, "buildrun:fw;buildwait;debugpanel;debugpick:board;probewait;text:Espressif;key:Return;probewait;boarddump;debugrows:Board:4"),
+        "Board | Espressif USB-Serial/JTAG | F4:12:FA:00:00:01 | /dev/ttyACM3",
     )
-    t.check("(the board chosen before: shown when the folder is opened again)", run(t, P, "boarddump;debugpanel;debugrows:Board:2"), "Board | ST-LINK V3E 004D00283133510F37363734 /dev/ttyACM0")
+    t.check("(the board chosen before: shown when the folder is opened again)", run(t, P, "boarddump;debugpanel;debugrows:Board:4"), "Board | ST-LINK V3E | 004D00283133510F37363734 | /dev/ttyACM0")
     os.remove(P + "/.blit/run.json")
     os.rmdir(P + "/.blit")
     t.check("(no run configuration: no board)", run(t, P, "boarddump;debugpanel;debugrows:Board:2"), "no Board")

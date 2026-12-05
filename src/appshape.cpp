@@ -396,6 +396,19 @@ namespace {
 
 constexpr size_t kStickyMost = 5;
 
+// A scope's header that says where one is: not a comment's first line nor
+// the preprocessor's ("/**", "#if"), whose folds are scopes to the tree but
+// tell nothing of the code under them.
+bool context_line(const Doc& d, u64 line) {
+    const u64 start = d.ed.buf.line_start(line);
+    const std::string t = d.ed.buf.text(start, std::min<u64>(d.ed.line_end(line) - start, 16));
+    const size_t i = t.find_first_not_of(" \t");
+    if (i == std::string::npos) return false;
+    const std::string_view s = std::string_view(t).substr(i);
+    if (s.starts_with("#") && d.syntax.language() == "markdown") return true;  // (a heading, there)
+    return !(s.starts_with("/*") || s.starts_with("//") || s.starts_with("*") || s.starts_with("#") || s.starts_with("\"\"\"") || s.starts_with("'''") || s.starts_with("--"));
+}
+
 std::vector<u64> sticky_lines(const Doc& d, double scroll_y, int ch) {
     std::vector<u64> rows;
     if (!d.syntax.active() || scroll_y < 1) return rows;
@@ -409,7 +422,7 @@ std::vector<u64> sticky_lines(const Doc& d, double scroll_y, int ch) {
         const SyntaxFold* pick = nullptr;
         for (const SyntaxFold& f : folds) {
             if (f.header >= line) break;
-            if (f.last < line || (!rows.empty() && f.header <= rows.back())) continue;
+            if (f.last < line || (!rows.empty() && f.header <= rows.back()) || !context_line(d, f.header)) continue;
             pick = &f;
             break;
         }
@@ -420,6 +433,14 @@ std::vector<u64> sticky_lines(const Doc& d, double scroll_y, int ch) {
 }
 
 }  // namespace
+
+// How many rows the lines pinned over the split in front would take, with
+// its view scrolled to y: what a place scrolled into view stays below.
+size_t App::sticky_rows(double y) {
+    const Pane& p = *pane_;
+    if (!cfg_.sticky_scroll || !p.doc || p.doc->term || p.doc->trace || p.doc->image || p.doc->pdf || p.doc->table || p.doc->wave || p.doc->md || p.doc->prof || p.doc->marks) return 0;
+    return sticky_lines(*p.doc, y, font_->cell_h()).size();
+}
 
 void App::sticky_layout(FrameDesc& fd, const TextView& v) {
     Pane& p = *pane_;
@@ -447,6 +468,11 @@ void App::sticky_layout(FrameDesc& fd, const TextView& v) {
         GridSpec g = v.grid;
         g.top_line = s.lines[r];
         g.rows = 1;
+        // (The line itself, from its start: not the rows the view has, which
+        // folds or wrapping make, or row 0 would be the view's first line.)
+        g.row_lines = nullptr;
+        g.row_cols = nullptr;
+        g.row_ends = nullptr;
         g.decos = {};
         g.notes = {};
         g.inserts = {};

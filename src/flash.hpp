@@ -110,6 +110,7 @@ std::string vivado_cfgmem(const Board& b);
 // the mode; the image's hash goes with it). `why`: it cannot be run.
 struct FlashPlan {
     std::string tool, kind, command, same, why;
+    std::string shown;  // the command as it is shown before it runs (without the shell around it)
     FlashTransport transport = FlashTransport::kPty;
 };
 FlashPlan flash_plan(const Board& b, const std::string& tool, const std::string& program, const FlashImage& image, FlashMode mode);

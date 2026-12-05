@@ -64,7 +64,31 @@ def test_two_compared(t):
     # and after, those that moved most first, one gone among them.
     setup(t)
     got = run(t, "profopen:%s;profopen:%s;frame;command:Compare with a profile…;key:Return;frame;profdump" % (t.path("a.perf"), t.path("b.perf")))
-    t.check("two profiles compared", got, "zoom all, compared with 00:00: leaf_b 70%→10% fresh 0.0%→40% leaf_a 30%→50% main 0.0%→0.0%, frames: main=1")
+    t.check("two profiles compared", got, "zoom all, compared with 00:00 (100 ns → 100 ns (+0.0%)) by time: leaf_b 70 ns→10 ns fresh 0 ns→40 ns leaf_a 30 ns→50 ns main 0 ns→0 ns, frames: main=1")
+    # Faster all over (leaf_b's samples a tenth of what they were): by time,
+    # everything shrank, and the whole is said first; by share (s), leaf_a's
+    # share grew, as it does when the rest got faster.
+    t.write("c.perf", sample(100, "1.000", 10, "leaf_a", "mid", "main") + sample(100, "1.100", 3, "leaf_b", "mid", "main") + sample(100, "1.200", 20, "leaf_a", "other", "main") + sample(101, "1.300", 4, "leaf_b", "worker"))
+    script = "profopen:%s;profopen:%s;frame;command:Compare with a profile…;key:Return;frame;profdump" % (t.path("a.perf"), t.path("c.perf"))
+    t.check("faster: by time, all of it shrank", run(t, script), "zoom all, compared with 00:00 (100 ns → 37 ns (−63%)) by time: leaf_b 70 ns→7 ns worker 0 ns→0 ns main 0 ns→0 ns mid 0 ns→0 ns, frames: main=5 worker=5")
+    t.check("and by share: leaf_a's share grew", run(t, script.replace(";profdump", ";key:s;frame;profdump")), "zoom all, compared with 00:00 (100 ns → 37 ns (−63%)) by share: leaf_a 30%→81% leaf_b 70%→19% other 0.0%→0.0% main 0.0%→0.0%, frames: main=1 worker=5")
+
+
+def test_a_deep_graph(t):
+    # A graph deeper than its rows: the trunk every sample goes through (30
+    # frames, as _start and the runtime's are) scrolled away, so what it
+    # branches into and the hottest frames at the top are in view, and
+    # what is not is said. A libc++ name short: its class kept for an
+    # operator, no [abi:] tag.
+    t.init(INIT)
+    trunk = ["t%d" % k for k in range(30, 0, -1)]
+    op = "std::__1::vector<int, std::__1::allocator<int>>::operator[][abi:ne200100](unsigned long)"
+    t.write("deep.perf", sample(100, "1.000", 60, op, "hot", *trunk) + sample(100, "1.100", 40, "cold", *trunk))
+    got = " ".join(t.once("profopen:%s;frame;frame;proflevels" % t.path("deep.perf"), size="1600x900"))
+    m = re.search(r"levels (\d+)-(\d+) of (\d+)", got)
+    t.check("deep: the top level in view, the trunk scrolled away", bool(m) and m.group(2) == m.group(3) == "33" and int(m.group(1)) > 1, True)
+    out = [l for l in t.once("profopen:%s;frame;profdump" % t.path("deep.perf"), size="1600x900") if "over 10%" in l]
+    t.check("a libc++ operator's name, short", bool(out) and "over 10%: cold vector::operator[];" in out[-1], True)
 
 
 def test_the_timeline(t):
@@ -251,6 +275,14 @@ def test_python_profiles(t):
     got = whole(t, "profopen:%s;frame;profdump;key:b;frame;profdump" % t.path("work.prof")).split(" ;; ")
     t.check("cProfile's: the call tree made from its callers, the time where it was spent", got[0], "1 profiles; work.prof by cProfile, 1 thread, over 10%: parse@work.py; tab: zoom all")
     t.check("and bottom-up, parse's own time first", re.sub(r"=[0-9.]*%.*", "", got[1]), "1 profiles; work.prof by cProfile, 1 thread, over 10%: parse@work.py; tab: zoom all, bottom-up: parse")
+    # A module run by cProfile (python -m cProfile -m): its top, exec, is
+    # called only from a cycle it is in (runpy's), and is still the root.
+    t.write("pkg/__init__.py", "")
+    t.write("pkg/__main__.py", "import work\n")  # (work.py runs its main as it is imported)
+    subprocess.run([py, "-m", "cProfile", "-o", "mod.prof", "-m", "pkg"], cwd=t.dir, check=True, stdout=subprocess.DEVNULL)
+    got = whole(t, "profopen:%s;frame;profdump" % t.path("mod.prof"))
+    # (Importing is profiled too: on a slow disk its file reads can pass 10%.)
+    t.check("python -m cProfile -m: the module's time, not one empty frame", "parse@work.py" in got and "builtins.exec" not in got and got.startswith("1 profiles; mod.prof by cProfile"), True)
     t.write("fake/line_profiler/__init__.py", "")
     t.write("fake/line_profiler/line_profiler.py", FAKE_LP)
     subprocess.run([py, "-c", LPROF, work], cwd=t.dir, check=True)
@@ -283,7 +315,7 @@ def test_rocpd_compared(t):
     a, b = make_rocpd(t.path("run1_results.db")), make_rocpd(t.path("run2_results.db"), slower=True)
     got = run(t, "profopen:%s;profopen:%s;frame;command:Compare with a profile…;key:Return;frame;profdump" % (a, b))
     t.check("two rocpd runs compared: which kernel got slower", got,
-            "zoom all, compared with " + utc_here(2026, 12, 1, 19, 4) + ": matmul 30%→46% Host to device 60%→46% vector_add 10.0%→7.7% __amd_rocclr_copyBuffer 0.5%→0.4%, frames: Kernels=1 Memory copies=5")
+            "zoom all, compared with " + utc_here(2026, 12, 1, 19, 4) + " (1.00 ms → 1.30 ms (+30%)) by time: matmul 300 µs→600 µs Kernels 0 ns→0 ns vector_add 100 µs→100 µs __amd_rocclr_copyBuffer 5.00 µs→5.00 µs, frames: Kernels=1 Memory copies=3")
 
 
 def test_rocpd_on_another_machine(t):

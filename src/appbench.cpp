@@ -32,6 +32,9 @@
 #include "linktab.hpp"
 #include "serialtab.hpp"
 #include "tree.hpp"
+#if defined(__APPLE__)
+#include "macapp.h"
+#endif
 #include "wake.hpp"
 #include "wavetabs.hpp"
 
@@ -1064,6 +1067,25 @@ void App::run_script(const char* script) {
                 settle();
             }
             if (verb == "gitdump") std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), git_dump().c_str());
+        } else if (verb == "menudump") {  // a menu of the menu bar (macOS): its items and their keys, " | " between
+#if defined(__APPLE__)
+            char* text = blit_mac_menu_text(arg.c_str());
+            std::string out = text ? text : "";
+            std::free(text);
+            for (size_t i = 0; (i = out.find('\n', i)) != std::string::npos;) out.replace(i, 1, i + 1 == out.size() ? "" : " | ");
+            for (size_t i = 0; (i = out.find('\t', i)) != std::string::npos;) out.replace(i, 1, " ");
+            std::fprintf(stderr, "%s: %s\n", arg.c_str(), out.empty() ? "none" : out.c_str());
+#else
+            std::fprintf(stderr, "%s: none\n", arg.c_str());
+#endif
+        } else if (verb == "menu") {  // menu:Menu/Item: the item clicked (macOS), as a click would run it
+#if defined(__APPLE__)
+            const size_t slash = arg.find('/');
+            if (slash == std::string::npos || !blit_mac_menu_press(arg.substr(0, slash).c_str(), arg.substr(slash + 1).c_str()))
+                std::fprintf(stderr, "no menu item %s\n", arg.c_str());
+            menu_take();  // (now, as the wake the click posted would)
+            frame();
+#endif
         } else if (verb == "gitgraph") {  // History as the Git tab draws it: lanes, what points at each commit, its subject
             std::fprintf(stderr, "%s\n", git_graph_dump().c_str());
         } else if (verb == "rebasedump") {  // the rebase tab in front: each commit's action and subject
@@ -1087,6 +1109,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", out.c_str());
         } else if (verb == "gitfield") {
             std::fprintf(stderr, "%s\n", git_field_dump().c_str());
+        } else if (verb == "gitnote") {  // the Git tab's note's rows, as drawn; then Enter on it (all git said, where it said more)
+            std::fprintf(stderr, "%s\n", git_note_dump().c_str());
         } else if (verb == "gitbefore") {
             std::fprintf(stderr, "%s\n", git_before_dump().c_str());
         } else if (verb == "gutterclick" || verb == "breakclick") {  // (where the gutter last drew that line's mark: its last cell; or its first; N,alt: with Alt held)
@@ -1491,6 +1515,8 @@ void App::run_script(const char* script) {
             prof_set_stretch(t0, t1);
         } else if (verb == "profdump") {
             std::fprintf(stderr, "%s\n", prof_dump().c_str());
+        } else if (verb == "proflevels") {  // the flame graph's levels in view, of how many
+            std::fprintf(stderr, "%s\n", prof_levels().c_str());
         } else if (verb == "profnote") {  // the note in the heading of the profile in front
             std::fprintf(stderr, "%s\n", prof_note().c_str());
         } else if (verb == "term") {  // a terminal (term:folder, or in the folder being worked in)
@@ -1654,6 +1680,9 @@ void App::run_script(const char* script) {
             }
             frame();
             std::fprintf(stderr, "%s\n", pr_dump().c_str());
+        } else if (verb == "panelwdump") {  // the side panel's width as a share of the window's, in hundredths
+            frame();
+            std::fprintf(stderr, "panel %d%%\n", px_w_ ? panel_px() * 100 / px_w_ : 0);
         } else if (verb == "focusdump") {  // distraction-free or presentation mode: which, the text's size, and what the chrome takes
             frame();
             std::fprintf(stderr, "%s\n", focus_dump().c_str());
@@ -2052,7 +2081,7 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", build_marks_dump().c_str());
         } else if (verb == "buildrun") {  // buildrun:name runs that task (buildrun alone: the Run button's)
             build_settle();
-            if (!build_run_named(arg)) std::fprintf(stderr, "buildrun: no \"%s\"\n", arg.c_str());
+            if (!build_run_named(arg, true)) std::fprintf(stderr, "buildrun: no \"%s\"\n", arg.c_str());
         } else if (verb == "coverageread") {  // coverageread:PATH, "Load coverage from a file…" with that file chosen (then settle)
             coverage_open(arg);
         } else if (verb == "remarksread") {  // remarksread:PATH, "Read the optimisation remarks…" with that file or folder chosen (buildwait, then settle)

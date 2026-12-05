@@ -27,6 +27,9 @@
 #include "qos.hpp"
 #include "remote.hpp"
 #include "wake.hpp"
+#if defined(__APPLE__)
+#include "macapp.h"
+#endif
 #endif
 
 namespace blit {
@@ -136,7 +139,18 @@ void watch_quit_signals() {}
 
 }  // namespace
 
-std::string_view init_template() { return {kInitTemplate, sizeof kInitTemplate - 1}; }
+// The template, its keys as this system has them: written with a Mac's
+// (Cmd+Option+B), they are Ctrl's and Alt's elsewhere (Ctrl+Alt+B).
+std::string_view init_template() {
+    static const std::string text = [] {
+        std::string t(kInitTemplate, sizeof kInitTemplate - 1);
+        if constexpr (kPrimaryMod == SDL_KMOD_GUI) return t;
+        for (const auto& [mac, here] : {std::pair<std::string_view, std::string_view>{"Cmd+", "Ctrl+"}, {"Option+", "Alt+"}})
+            for (size_t at = t.find(mac); at != std::string::npos; at = t.find(mac, at + here.size())) t.replace(at, mac.size(), here);
+        return t;
+    }();
+    return text;
+}
 
 // ---------------------------------------------------------------- setup
 
@@ -168,6 +182,7 @@ int App::run(const Options& opt) {
         std::printf("theme       %s  (dark: %s, light: %s)\n", (dark ? cfg_.theme_dark : cfg_.theme_light).c_str(),
                     cfg_.theme_dark.c_str(), cfg_.theme_light.c_str());
         std::printf("font        %s\n            %s\n", font_->family().c_str(), font_->path().c_str());
+        if (!font_->why().empty()) std::printf("            chosen as %s\n", font_->why().c_str());
         std::printf("size        %g pt = %g px at scale %g, cell %d x %d px\n", pt_, font_->px(), scale_, font_->cell_w(),
                     font_->cell_h());
         std::printf("ligatures   %s", font_->ligatures() ? "on, between: " : cfg_.ligatures ? "asked for, but unavailable" : "off");
@@ -306,6 +321,7 @@ bool App::init(std::string* err) {
         }
     }
     t_window_ = now_ns();
+    menu_create();  // (offscreen too: the tests' menudump)
     if (!gpu_.init(win_, opt_.frames_in_flight, opt_.debug, err)) return false;
     t_gpu_ = now_ns();
     apply_present_mode();
@@ -877,7 +893,7 @@ void App::open_config() {
     if (!SDL_GetPathInfo(init_path_.c_str(), &info)) {
         const size_t slash = init_path_.find_last_of("/\\");
         if (slash != std::string::npos) SDL_CreateDirectory(init_path_.substr(0, slash).c_str());
-        if (!SDL_SaveFile(init_path_.c_str(), kInitTemplate, sizeof kInitTemplate - 1)) {
+        if (const std::string_view t = init_template(); !SDL_SaveFile(init_path_.c_str(), t.data(), t.size())) {
             tell(SDL_MESSAGEBOX_ERROR, SDL_GetError());
             return;
         }
@@ -985,6 +1001,7 @@ bool App::save() {
     if (!saved) tell(SDL_MESSAGEBOX_ERROR, err.c_str());
     else if (lsp_.attached()) lsp_.did_save();
     else lsp_pending_ = true;  // a new file has a name now: a server can have it
+    if (saved) lsp_saved_new(*pane_->doc);  // (one none took when it was opened, its folder not made yet: tried again)
     if (saved) {
         pane_->doc->disk_stamp = file_stamp(pane_->doc->ed.path);
         pane_->doc->disk_moved = false;
@@ -993,6 +1010,7 @@ bool App::save() {
     const std::string path = pane_->doc->ed.path;
     if (saved) {
         if (path.ends_with(kRunConfigs)) build_changed();  // (the run configurations: the Build tab reads them again)
+        project_files_check(path);  // (a build file, a task file made or changed: the tabs that read them follow)
         script_saved(path);  // or one of the scripts (they run again)
         asm_saved(path);     // (its assembly made again)
         hdl_list_check(path);  // (a Verilog file list: checked again)
@@ -1190,7 +1208,17 @@ void App::update_title() {
     const std::string& shown = pane_->doc->title.empty() ? pane_->doc->ed.path : pane_->doc->title;
     const std::string* root = panel_root();
     if (pane_->doc->ed.modified() == title_modified_ && shown == title_path_ && (root ? *root : std::string_view()) == title_root_) return;
-    SDL_SetWindowTitle(win_, window_title().c_str());
+    std::string title = window_title();
+#if defined(__APPLE__)
+    // A Mac shows unsaved changes as the dot in the close button, and the
+    // file in the title's menu (Cmd-click), not as a "●" in the title.
+    if (title.starts_with("\xE2\x97\x8F ")) title.erase(0, 4);
+    if (void* w = SDL_GetPointerProperty(SDL_GetWindowProperties(win_), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, nullptr)) {
+        const std::string& path = pane_->doc->ed.path;
+        blit_mac_window_edited(w, title_modified_, !is_remote(path) && path.starts_with('/') ? path.c_str() : "");
+    }
+#endif
+    SDL_SetWindowTitle(win_, title.c_str());
 }
 
 std::string App::window_title() {
@@ -1593,6 +1621,14 @@ void App::scroll_to_cursor(bool jump) {
         pane_->target_y = y0 - off;
     } else if (y0 + ch + off > pane_->target_y + vh) {
         pane_->target_y = y0 + ch + off - vh;
+    }
+    // (Not under the lines pinned over the view, sticky scroll's: the place
+    // where the debugger stopped, a jump's, kept below them with the margin.
+    // Their count depends on where the view is: a few turns to settle.)
+    for (int turn = 0; turn < 4 && pane_->target_y > 0; ++turn) {
+        const double pinned = static_cast<double>(sticky_rows(pane_->target_y)) * ch;
+        if (!pinned || y0 - off >= pane_->target_y + pinned) break;
+        pane_->target_y = std::max(0.0, y0 - off - pinned);
     }
     const double x = pane_->cur_x * cw, margin = 4 * cw, view_w = pane_->x1 - pane_->text_x - pad_x_ - minimap_px(*pane_);  // (the minimap is over the text's right end)
     if (x - margin < pane_->target_x) {
@@ -2235,6 +2271,10 @@ void App::handle_event(const SDL_Event& e) {
                 valid_usage_sync();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kMenu)) {  // an item of the menu bar has been clicked
+                menu_take();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kWatch)) {  // something changed on disk in the folder worked in
                 watch_take();
                 break;
@@ -2417,6 +2457,12 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (kMac && k.key == SDLK_G && (k.mod & SDL_KMOD_CTRL) && (k.mod & SDL_KMOD_SHIFT) && !(k.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI)) && pane_->doc->term &&
             command_key(k))
             return;
+        // While a debug session is under way, the debugger's function keys
+        // (F5 to F7, F10, F11, with Shift or Cmd) are its, in a terminal too:
+        // a build's output tab often has the keyboard when a breakpoint is met.
+        if (pane_->doc->term && !(k.mod & SDL_KMOD_ALT) && (k.key == SDLK_F5 || k.key == SDLK_F6 || k.key == SDLK_F7 || k.key == SDLK_F10 || k.key == SDLK_F11) &&
+            debug_running() && command_key(k))
+            return;
         if (term_key(k)) return;   // a terminal's tab is in front (appterm.cpp)
         if (debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
         if (tcl_key(k)) return;            // the Tcl console's (apptcl.cpp)
@@ -2500,6 +2546,12 @@ void App::on_key(const SDL_KeyboardEvent& k) {
             }
         }
         if (vim_key(k)) return;
+        // Outside Insert mode the text is Vim's to change: a chord on a key
+        // that edits (Cmd+Return, Cmd+Backspace, Cmd+Tab ...) changes nothing,
+        // as Ctrl+Return does nothing on Linux.
+        if (!typing && (k.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL | SDL_KMOD_ALT)) &&
+            (k.key == SDLK_BACKSPACE || k.key == SDLK_DELETE || k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER || k.key == SDLK_TAB))
+            return;
     }
     // A tab that shows a diff can be read, searched with the eyes and copied from.
     const bool fixed = pane_->doc->read_only;

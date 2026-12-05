@@ -221,4 +221,4 @@ def test_stack_depth(t):
     )
     shutil.rmtree(t.path("p/build"))
     out = t.once("workdir:%s;frame;command:Show the stack depth;stackwait" % p, size="1400x900")
-    t.check("none: how to have them said", out[-1].replace(t.dir, "~"), "blit: No stack usage files (.su, .ci) under ~/p: compile with GCC's -fstack-usage -fcallgraph-info=su (GCC 10 on)")
+    t.check("none: how to have them said", out[-1].replace(t.dir, "~"), "blit: No stack usage files (.su, .ci) under ~/p: compile with -fstack-usage (GCC's or clang's) for each function's frame, and GCC's -fcallgraph-info=su (GCC 10 on; clang has none) for the calls between them")

@@ -54,6 +54,7 @@
 #include "json.hpp"
 #include "keymods.hpp"
 #include "look.hpp"
+#include "matlab.hpp"
 #include "memview.hpp"
 #include "missing.hpp"
 #include "probes.hpp"
@@ -123,6 +124,18 @@ std::string native(std::string_view want) {
         // kernels are placed before they run; the debug agent's support on. A
         // run configuration's env, exported before, wins.)
         ": \"${HIP_ENABLE_DEFERRED_LOADING:=0}\" \"${HSA_ENABLE_DEBUG:=1}\"; export HIP_ENABLE_DEFERRED_LOADING HSA_ENABLE_DEBUG; "
+        // (Loaded at once, the runtime wants code for every GPU, and aborts in
+        // __hipRegisterFunction on one the program was not built for: a
+        // desktop's integrated GPU beside its card. So, where the run
+        // configuration chose no GPUs, only those the program's code is for are
+        // shown it: the fatbin's targets, "hipv4-amdgcn-amd-amdhsa--gfx1100",
+        // against rocm_agent_enumerator's GPUs, the CPU's gfx000 left out.)
+        "if [ -z \"${ROCR_VISIBLE_DEVICES+x}${HIP_VISIBLE_DEVICES+x}\" ]; then "
+        "e=$(command -v rocm_agent_enumerator || ls ${ROCM_PATH:+\"$ROCM_PATH/bin/rocm_agent_enumerator\"} /opt/rocm/bin/rocm_agent_enumerator 2>/dev/null | head -n 1); "
+        "if [ -n \"$e\" ]; then t=$(grep -a -o 'amdgcn-amd-amdhsa--gfx[0-9a-z]*' \"$BLIT_DEBUG_PROGRAM\" 2>/dev/null | sed 's/.*--//' | sort -u); "
+        "i=0; v=; all=1; for a in $(\"$e\" 2>/dev/null | grep -v '^gfx000$'); do "
+        "if printf '%s\\n' $t | grep -qx \"$a\"; then v=${v:+$v,}$i; else all=0; fi; i=$((i+1)); done; "
+        "if [ $all = 0 ] && [ -n \"$v\" ]; then ROCR_VISIBLE_DEVICES=$v; export ROCR_VISIBLE_DEVICES; fi; fi; fi; "
         "for d in rocgdb ${ROCM_PATH:+\"$ROCM_PATH/bin/rocgdb\"} /opt/rocm/bin/rocgdb $(ls -d /opt/rocm-*/bin/rocgdb 2>/dev/null | sort -t- -k2 -V | tail -n 1); do if command -v $d >/dev/null 2>&1; then echo 'blit-debugger: gdb (rocgdb)' >&2; command -v stdbuf >/dev/null 2>&1 && exec stdbuf -oL $d -q -i dap; exec $d -q -i dap; fi; done; fi; ";
     // (By its path: lldb-dap asks for itself to be run in a terminal, runInTerminal, by
     // the name it was started with, made a path from the folder it was started in.)
@@ -462,6 +475,11 @@ struct DebugSession {
     enum State : u8 { kIdle, kStarting, kRunning, kStopped } state = kIdle;
     std::string remote;  // "ssh://host" when the program is on another machine
     bool gdb = false;    // the debugger is gdb (its hit counts are from 0)
+    // The run configuration what F5 debugs is from ("inventory (run.json)";
+    // empty: a program chosen in the box), the debugger as given to
+    // debug_open (empty: the machine's), and the one the last session had,
+    // named ("gdb", "lldb-dap", "debugpy"): the Debug tab says which.
+    std::string from, adapter, used;
     bool rr = false;     // and what it debugs is rr's replay (it steps back)
     bool rocm = false;   // and ROCm's rocgdb: the GPU's waves are threads, named by `info threads`
     u64 pause_ns = 0;    // when a pause was asked for, until it stops (0: none waited for): one that does not come is asked about
@@ -480,6 +498,10 @@ struct DebugSession {
     // The program's own threads, those before the waves.
     size_t cpu_threads() const { return static_cast<size_t>(std::ranges::partition_point(threads, [](const Thread& t) { return !t.wave; }) - threads.begin()); }
     std::string reason, error;
+    // What the debugger said since the program last went on (its tail): a
+    // breakpoint's condition it could not evaluate is said there, and the
+    // stop is a plain breakpoint's (cond_failure).
+    std::string said_since;
     struct Frame {
         i64 id = 0;
         std::string name, path;  // (the path as blit knows it)
@@ -649,6 +671,7 @@ struct Debugger::State : DebugSession {
         // id for it (and which debugger's), which its breakpoint events name.
         enum Said : u8 { kUnsaid, kVerified, kUnverified } said = kUnsaid;
         std::string why;
+        std::string failed;  // why its condition could not be evaluated, the last time it was met (it stopped all the same)
         u32 moved_from = 0;
         i64 id = 0;
         const Dap* by = nullptr;
@@ -1071,6 +1094,7 @@ void Debugger::debug_edit_break() {
                 State& v = *s_;
                 State::Break& b = v.breaks[path][line];
                 b.cond = cond, b.hits = hits, b.log = trimmed(message);
+                b.failed.clear();  // (a new condition: not known to fail)
                 if (const Front d = host_.front(); d.file && full_path(d.ed->path) == path) v.follow(this, d.doc, *d.ed);
                 debug_send_breaks(path);
                 ++gen_;
@@ -1445,8 +1469,9 @@ void Debugger::debug_session_take(const std::vector<std::string>& lines) {
 }
 
 // A run configuration chosen: what it runs is what is debugged.
-void Debugger::debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how) {
+void Debugger::debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how, const std::string& from) {
     State& u = *s_;
+    u.from = from;
     u.program = program;
     u.args = args;
     u.cwd = cwd;
@@ -1476,6 +1501,7 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     u.remote = remote ? remote_prefix(host) : std::string();
     u.dap = std::make_unique<Dap>();
     u.gdb = u.rocm = u.rr = false;
+    u.adapter = python ? std::string() : adapter;
     u.catches.clear();
     u.going = false;
     u.frames.clear();
@@ -1780,6 +1806,70 @@ static std::string tcp_relay(const std::string& host, i64 port) {
     return "exec python3 -c " + sh_word(std::string(kRelay)) + " " + sh_word(host) + " " + std::to_string(port);
 }
 
+// Why F5 cannot debug a run configuration's board: it has no debugger to
+// go through (its probe a boot ROM's DFU, or none named).
+static std::string undebuggable_why(const BuildTask& c) {
+    const std::string probe = board_probe_text(c.board);
+    return c.name + "'s " + (probe.empty() ? std::string("board has no probe") : "probe (" + probe + ") cannot debug") +
+           ": give its board a \"debug\" (openocd, probe-rs, jlink, qemu) in .blit/run.json, or choose an SWD probe";
+}
+
+// A breakpoint's condition the debugger could not evaluate, as it says so
+// (it stops there all the same, as at a plain breakpoint): lldb's "Stopped
+// due to an error evaluating condition of breakpoint 1.1: \"cond\"" and its
+// "error: <user expression 0>:1:1: why" after; gdb's "Error in testing
+// condition for breakpoint 1:" (older: "Error in testing breakpoint
+// condition 1:") and why on the next line. The condition (where said) and
+// why; false when nothing so was said.
+static bool cond_failure(std::string_view text, std::string* cond, std::string* why, i64* id) {
+    size_t at = text.rfind("error evaluating condition");
+    bool lldb = at != std::string_view::npos;
+    if (!lldb) at = text.rfind("Error in testing condition");
+    if (at == std::string_view::npos) at = text.rfind("Error in testing breakpoint condition");
+    if (at == std::string_view::npos) return false;
+    const size_t eol = std::min(text.find('\n', at), text.size());
+    const std::string_view head = text.substr(at, eol - at);
+    cond->clear(), why->clear();
+    *id = 0;
+    if (const size_t k = head.find("breakpoint "); k != std::string_view::npos) *id = std::atoll(std::string(head.substr(k + 11)).c_str());
+    else if (const size_t c = head.find("condition "); c != std::string_view::npos) *id = std::atoll(std::string(head.substr(c + 10)).c_str());
+    if (const size_t q = head.find('"'); q != std::string_view::npos && head.rfind('"') > q) *cond = std::string(head.substr(q + 1, head.rfind('"') - q - 1));
+    for (size_t p = eol + 1; p < text.size();) {
+        const size_t e = std::min(text.find('\n', p), text.size());
+        std::string_view line = text.substr(p, e - p);
+        p = e + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.remove_suffix(1);
+        if (line.empty() || line.starts_with("Couldn't parse")) continue;
+        if (lldb && !line.starts_with("error:")) continue;
+        if (line.starts_with("error: ")) line.remove_prefix(7);
+        if (line.starts_with("<user expression")) {  // ("<user expression 0>:1:1: ")
+            const size_t c = line.find(": ");
+            if (c != std::string_view::npos) line.remove_prefix(c + 2);
+        }
+        *why = std::string(line);
+        break;
+    }
+    if (why->empty()) *why = "the debugger could not evaluate it";
+    return true;
+}
+
+// A debugger's command line (a run configuration's debug.adapter) named
+// as the program it starts: "arm-none-eabi-gdb", "codelldb".
+static std::string adapter_name(const std::string& line) {
+    size_t at = 0;
+    while (at < line.size()) {
+        at = line.find_first_not_of(' ', at);
+        if (at == std::string::npos) break;
+        const size_t end = std::min(line.find(' ', at), line.size());
+        std::string w = line.substr(at, end - at);
+        at = end;
+        std::erase(w, '"'), std::erase(w, '\'');
+        if (w.empty() || w == "exec" || w == "env" || w.find('=') != std::string::npos) continue;
+        return base_name(w);
+    }
+    return "its own";
+}
+
 // The run configuration's debug arguments, where it debugs Python, laid over an attach's.
 static std::string py_over(const BuildTask* c) {
     if (!c || c->debug.arguments.empty()) return {};
@@ -1975,6 +2065,41 @@ void Debugger::debug_reverse(const std::string& how) {
     host_.redraw();
 }
 
+// A MATLAB run configuration debugged by MATLAB itself, in a terminal tab:
+// MATLAB started at its prompt, the breakpoints in .m files set there
+// (dbstop, with their conditions), then the statement run, which stops at
+// them at K>> (dbstep, dbcont, dbquit; whos for the workspace).
+void Debugger::debug_matlab(const BuildTask& rc) {
+    State& u = *s_;
+    auto m_quote = [](const std::string& v) {  // (a MATLAB string: '' for ')
+        std::string out = "'";
+        for (const char c : v) out += c == '\'' ? std::string("''") : std::string(1, c);
+        return out + "'";
+    };
+    std::string m;
+    u32 stops = 0;
+    for (const auto& [path, lines] : u.breaks) {
+        if (!path.ends_with(".m") || is_remote(path)) continue;
+        for (const auto& [line, b] : lines) {
+            if (b.off || !b.log.empty()) continue;
+            m += "dbstop('in', " + m_quote(path) + ", 'at', '" + std::to_string(line + 1) + "'" + (b.cond.empty() ? std::string() : ", 'if', " + m_quote(b.cond)) + "); ";
+            ++stops;
+        }
+    }
+    m += matlab_statement(rc.matlab, true);
+    std::string cmd;
+    if (!rc.env.empty()) {
+        cmd = "env";
+        for (const std::string& e : rc.env) cmd += " " + sh_word(e);
+        cmd += " ";
+    }
+    cmd += sh_word(rc.program) + " -nodesktop -nosplash -r " + sh_word(m);
+    const std::string dir = !u.cwd.empty() ? u.cwd : host_.build_root();
+    host_.terminal(dir, cmd, rc.name + " (MATLAB)");
+    host_.notify(std::string("MATLAB debugs ") + rc.name + " in its terminal" + (stops ? ", stopping at " + std::to_string(stops) + " breakpoint" + (stops == 1 ? "" : "s") : std::string()) +
+                 ": at K>>, dbstep, dbcont, dbquit; whos for the workspace");
+}
+
 void Debugger::debug_start() {
     State& u = *s_;
     if (u.state == State::kStopped) return debug_command("continue");
@@ -1990,6 +2115,22 @@ void Debugger::debug_start() {
         u.chain_back = rc->name;
     }
     if (debug_board_config()) return debug_board(false);
+    // (A MATLAB run configuration's: MATLAB's own debugger, not a native one's on its launcher.)
+    if (const BuildTask* rc = host_.run_config(); rc && !rc->matlab.empty() && u.from.starts_with(rc->name)) return debug_matlab(*rc);
+    // (A board's firmware is never debugged as a program of this machine's.)
+    if (const BuildTask* rc = host_.run_config(); rc && rc->board.set && rc->debug.adapter.empty() && u.from.starts_with(rc->name)) {
+        u.error = undebuggable_why(*rc);
+        if (!host_.panel_px()) host_.panel_toggle();
+        host_.panel_show_debug();
+        ++gen_;
+        host_.redraw();
+        return;
+    }
+    if (u.program.empty() && u.from.empty())  // (none chosen: the program the folder's build made, if it has made one)
+        if (std::string made = host_.build_program(); !made.empty()) {
+            u.program = std::move(made);
+            u.conf = {};
+        }
     if (u.program.empty()) {  // first, what to debug
         if (!host_.panel_px()) host_.panel_toggle();
         host_.panel_show_debug();
@@ -1998,6 +2139,8 @@ void Debugger::debug_start() {
         if (const char* home = SDL_getenv("HOME"); home && *home && start.starts_with(home)) start = "~" + start.substr(std::strlen(home));
         host_.ask(Host::kFile, "Program to debug", start, [this](const std::string& p) {
             s_->program = p;
+            s_->from.clear();
+            s_->conf = {};  // (a program of its own: the machine's debugger)
             debug_start();
         });
         return;
@@ -3776,6 +3919,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             u.state = State::kRunning;
             u.gdb = u.dap->errors().find(kGdbSays) != std::string::npos;  // (said before it started: here by now)
             u.rocm = u.dap->errors().find("blit-debugger: gdb (rocgdb)") != std::string::npos;
+            u.used = !u.python.empty() ? "debugpy" : u.rocm ? "rocgdb" : u.board ? "gdb" : !u.adapter.empty() && u.adapter != "lldb-dap" && u.adapter != "gdb" ? adapter_name(u.adapter) : u.gdb ? "gdb" : "lldb-dap";
             // A run configuration's commands for the debugger, before the
             // breakpoints and the program's start (an attach's, once it is
             // attached: debug_begin).
@@ -3821,6 +3965,8 @@ void Debugger::debug_sync_session(bool* stopped) {
                 if (!label.empty()) u.reason = "exception", u.exception = label;
             }
             if (b["reason"].str() == "exception") debug_exception_info(u.thread);
+            if (a_breakpoint) debug_cond_failed();  // (a condition it could not evaluate, said before the stop)
+            u.said_since.clear();  // (what is said from here on: of this stop, or the next)
             // Every thread there is (each one's stack can be chosen), and the stack of the one that stopped.
             u.threads.clear();
             ++u.asking;
@@ -3839,6 +3985,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             debug_stack();
         } else if (m.name == "continued") {
             u.state = State::kRunning;
+            u.said_since.clear();
             u.frames.clear();
             u.threads.clear();
             u.vars.clear();
@@ -3857,6 +4004,11 @@ void Debugger::debug_sync_session(bool* stopped) {
             if (const json::Value r = b["capabilities"]["supportsRestartRequest"]; r.exists()) u.can_restart = r.boolean();
         } else if (m.name == "output") {
             const std::string_view cat = b["category"].str();
+            if (cat != "stdout" || u.gdb) {  // (the debugger's own words: a condition it could not evaluate is said there)
+                u.said_since += b["output"].str();
+                if (u.said_since.size() > 4096) u.said_since.erase(0, u.said_since.size() - 4096);
+                if (u.state == State::kStopped && (u.reason == "breakpoint" || u.reason.ends_with(" breakpoint"))) debug_cond_failed();  // (said after the stop)
+            }
             // (gdb tells of breakpoints in a program it has not loaded yet,
             // "No source file named ...", as if the program had said it.)
             // (And after, its word that it has put a breakpoint somewhere: "Breakpoint 2 at 0x...: file f.c, line 7.")
@@ -3925,6 +4077,31 @@ void Debugger::debug_sync_session(bool* stopped) {
         }
         debug_end();
     }
+    ++gen_;
+    host_.redraw();
+}
+
+// Stopped at a breakpoint whose condition the debugger could not evaluate
+// (it stops there as if there were none): said as the stop's reason, on
+// the line and in the Debug tab, and on the breakpoint, which Shift+F9
+// changes. (Not a silent stop that reads as the condition holding.)
+void Debugger::debug_cond_failed() {
+    State& u = *s_;
+    std::string cond, why;
+    i64 id = 0;
+    if (!cond_failure(u.said_since, &cond, &why, &id)) return;
+    u.said_since.clear();  // (said: once)
+    State::Break* hit = nullptr;
+    for (auto& [path, lines] : u.breaks)
+        for (auto& [l, b] : lines) {
+            if (b.cond.empty() || b.off) continue;
+            if ((id && b.id == id && b.by == u.dap.get()) || (!cond.empty() && b.cond == cond && !hit)) hit = &b;
+        }
+    if (hit) {
+        hit->failed = why;
+        if (cond.empty()) cond = hit->cond;
+    }
+    u.reason = "the condition " + (cond.empty() ? std::string() : cond + " ") + "could not be evaluated: " + why;
     ++gen_;
     host_.redraw();
 }
@@ -4707,23 +4884,73 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         r.mark = "\xE2\x86\x92";  // (an arrow)
         add(State::kNone, 0, "");
     }
+    // The debugger: the session's (or the last one's, the machine's being
+    // the same), else what F5 starts: a board's gdb and its server, the run
+    // configuration's, debugpy for Python, Xcode's lldb-dap on a Mac.
+    const BuildTask* rc = host_.run_config();
+    const BuildTask* board = debug_board_config();
+    std::string dbg;
+    if ((u.state == State::kRunning || u.state == State::kStopped) && !u.used.empty()) dbg = u.used;
+    else if (board) dbg = "gdb with " + board_preset(board->board);
+    else if (u.conf.adapter == "lldb-dap" || u.conf.adapter == "gdb" || u.conf.adapter == "debugpy") dbg = u.conf.adapter;
+    else if (!u.conf.adapter.empty()) dbg = adapter_name(u.conf.adapter);
+    else if (rc && !rc->matlab.empty() && u.from.starts_with(rc->name)) dbg = "MATLAB's, in a terminal";
+    else if (u.program.ends_with(".py") || u.program.starts_with("-m ")) dbg = "debugpy";
+    else if (!u.used.empty() && u.used != "debugpy" && !u.board) dbg = u.used;
+#if defined(__APPLE__)
+    else if (!u.program.empty() && !is_remote(u.program)) dbg = "lldb-dap";
+#endif
+    // A board that has no debugger to go through (its probe a boot ROM's
+    // DFU): said before F5 is pressed, and F5 says it again.
+    const bool undebuggable = rc && rc->board.set && rc->debug.adapter.empty() && !board;
+    // Where what F5 debugs is from: a run configuration (its name, and the
+    // file it is written in), and the debugger.
+    if (!u.from.empty()) {
+        add(State::kProgram, 0, "Configuration", ink::kHeading);
+        Row& r = add(State::kProgram, 0, u.from, ink::kText, 2);
+        if (!dbg.empty()) r.after = "\xC2\xB7 " + dbg;
+    }
     // The program, its arguments and its working directory: each a heading
-    // and its value, or (quietly) what it is when not set.
-    add(State::kProgram, 0, "Program", ink::kHeading);
-    add(State::kProgram, 0, u.program.empty() ? "Choose a program\xE2\x80\xA6" : fit_text(shown(u.program), cols > 2 ? cols - 2 : 1, true), u.program.empty() ? ink::kMuted : ink::kText, 2);
-    add(State::kArgs, 0, "Arguments", ink::kHeading);
-    add(State::kArgs, 0, u.args.empty() ? "None" : u.args, u.args.empty() ? ink::kMuted : ink::kText, 2);
-    add(State::kCwd, 0, "Working directory", ink::kHeading);
-    add(State::kCwd, 0, u.cwd.empty() ? "The program's folder" : fit_text(shown(u.cwd), cols > 2 ? cols - 2 : 1, true), u.cwd.empty() ? ink::kMuted : ink::kText, 2);
+    // and its value, or (quietly) what it is when not set. A board's
+    // firmware has no arguments or folder: its ELF, and the board.
+    const bool firmware = rc && rc->board.set && !u.from.empty();
+    {
+        Row& h = add(State::kProgram, 0, firmware ? "Firmware" : "Program", ink::kHeading);
+        if (u.from.empty() && !dbg.empty()) h.after = "\xC2\xB7 " + dbg;
+    }
+    // (None chosen: the program the folder's build made, which F5 takes.)
+    if (const std::string made = u.program.empty() && u.from.empty() ? host_.build_program() : std::string(); !made.empty()) {
+        const std::string root = host_.build_root(), path = made.starts_with(root + "/") ? made.substr(root.size() + 1) : shown(made);
+        const bool room = width_of(path) + 2 + 14 <= cols;  // (the note where the path fits whole beside it, else the path alone)
+        Row& r = add(State::kProgram, 0, fit_text(path, cols > 2 ? cols - 2 : 1, true), ink::kText, 2);
+        if (room) r.after = "\xC2\xB7 the build's";
+    } else {
+        add(State::kProgram, 0, u.program.empty() ? "Choose a program\xE2\x80\xA6" : fit_text(shown(u.program), cols > 2 ? cols - 2 : 1, true), u.program.empty() ? ink::kMuted : ink::kText, 2);
+    }
+    if (!firmware) {
+        add(State::kArgs, 0, "Arguments", ink::kHeading);
+        add(State::kArgs, 0, u.args.empty() ? "None" : u.args, u.args.empty() ? ink::kMuted : ink::kText, 2);
+        add(State::kCwd, 0, "Working directory", ink::kHeading);
+        add(State::kCwd, 0, u.cwd.empty() ? "The program's folder" : fit_text(shown(u.cwd), cols > 2 ? cols - 2 : 1, true), u.cwd.empty() ? ink::kMuted : ink::kText, 2);
+    }
     // The run configuration's board, where it has one: its probe and port (Enter chooses them).
-    if (const BuildTask* rc = host_.run_config(); rc && rc->board.set) {
+    if (rc && rc->board.set) {
         const Board& b = rc->board;
         const std::string probe = board_probe_text(b);
         add(State::kBoard, 0, "Board", ink::kHeading);
         const std::string preset = board_preset(b);  // (a simulator's board is the simulator's machine)
         const std::string sim = preset == "qemu" ? "QEMU " + (!b.debug_machine.empty() ? b.debug_machine : b.chip) : preset == "renode" ? "Renode " + (!b.debug_script.empty() ? b.debug_script : b.debug_machine) : std::string();
-        Row& r = add(State::kBoard, 0, !probe.empty() ? probe : !sim.empty() ? sim : !b.port.empty() ? b.port : "Choose the probe\xE2\x80\xA6", probe.empty() && sim.empty() && b.port.empty() ? ink::kMuted : ink::kText, 2);
-        if (!probe.empty()) r.after = b.port;
+        // (Each on a row of its own, so that none is cut: the probe, its
+        // serial number, its port.)
+        Board named = b;
+        named.probe.clear();
+        const std::string kind = board_probe_text(named);
+        const u32 w = cols > 2 ? cols - 2 : 1;
+        add(State::kBoard, 0, !probe.empty() ? fit_text(kind.empty() ? probe : kind, w) : !sim.empty() ? sim : !b.port.empty() ? b.port : "Choose the probe\xE2\x80\xA6", probe.empty() && sim.empty() && b.port.empty() ? ink::kMuted : ink::kText, 2);
+        if (!probe.empty() && !kind.empty() && !b.probe.empty()) add(State::kBoard, 0, fit_text(b.probe, w), ink::kMuted, 2);
+        if (!probe.empty() && !b.port.empty()) add(State::kBoard, 0, fit_text(b.port, w, true), ink::kMuted, 2);
+        if (undebuggable && u.error.empty())  // (F5's error says it whole, below)
+            for (std::string& line : wrap_words("F5 has no debugger through it: give the board a \"debug\" (openocd, probe-rs, jlink, qemu)", w)) add(State::kBoard, 0, std::move(line), ink::kWarning, 2);
     }
     add(State::kNone, 0, "");
     if (!u.error.empty())  // (all of it, on as many rows as it takes: its end is often the machine it is about)
@@ -4863,7 +5090,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
                 if (b.off) then("disabled");
                 else if (b.said == State::Break::kUnverified) then(b.why.empty() ? std::string("not verified") : "not verified: " + b.why);
                 if (b.moved_from) then("moved from line " + std::to_string(b.moved_from));
-                if (!b.cond.empty()) then("if " + b.cond);
+                if (!b.cond.empty()) then("if " + b.cond + (b.failed.empty() ? std::string() : " (could not be evaluated: " + b.failed + ")"));
                 if (!b.hits.empty()) then("hit " + b.hits);
                 if (!b.log.empty()) then("log \"" + b.log + "\"");
                 if (focused && u.sel == out.size() - 1) r.key = key_symbols("Shift+F9", font);  // (the one chosen: what changes its condition)
@@ -4930,7 +5157,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     if (u.sel < u.top) u.top = u.sel;
     if (body && u.sel >= u.top + body) u.top = u.sel - body + 1;
     if (out.size() <= body) u.top = 0;
-    // (A field's heading and value are lit together.)
+    // (A field's value is lit, not its heading: one row lit.)
     const State::Act chosen = u.sel < out.size() ? out[u.sel].act : State::kNone;
     const bool field = chosen == State::kProgram || chosen == State::kArgs || chosen == State::kCwd || chosen == State::kBoard;
     for (u32 r = 0; r < body && u.top + r < out.size(); ++r) {
@@ -4943,7 +5170,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         c = put(box, font, 2 + r, c, fit_text(text, room), row.ink);
         if (!row.after.empty() && c + 3 < cols - key_w) put(box, font, 2 + r, c + 1, fit_text(row.after, cols - key_w - c - 1), ink::kMuted);
         if (key_w && key_w < cols) put(box, font, 2 + r, cols - key_w + 2, row.key, ink::kMuted);
-        if (u.top + r == u.sel || (field && row.act == chosen)) light_row(box, 2 + r, focused);
+        if (field ? row.act == chosen && row.indent > 0 : u.top + r == u.sel) light_row(box, 2 + r, focused);
     }
 }
 
@@ -5681,7 +5908,7 @@ bool Debugger::debug_console_text(const char* text) {
 
 void Debugger::debug_set(const std::string& what, const std::string& value) {
     State& u = *s_;
-    if (what == "program") u.program = value.starts_with("-m ") ? value : full_path(value);  // (-m pkg.mod: a Python module)
+    if (what == "program") u.program = value.starts_with("-m ") ? value : full_path(value), u.from.clear();  // (-m pkg.mod: a Python module)
     else if (what == "args") u.args = value;
     else if (what == "cwd") u.cwd = full_path(value);
     else if (what == "adapter") u.conf.adapter = value;  // (and a run configuration's debug: adapter, request, console, arguments, after, a command each time)

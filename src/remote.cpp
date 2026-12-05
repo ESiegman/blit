@@ -118,11 +118,15 @@ std::string agent_name(std::string_view bytes, std::string_view system) {
 // What ssh runs there (as one command, in the user's shell, whatever shell
 // that is: so it is a plain sh script, and has no ' in it). It finds the
 // PATH a login shell would have (where language servers and git usually
-// are), says what the machine is, takes the agent's name, and runs it,
+// are), with the folders a user's own programs go in after it where they
+// are there and it has not got them (~/.local/bin, which many shells add
+// only in an interactive shell's file, ~/.cargo/bin ...), says what the
+// machine is, takes the agent's name, and runs it,
 // first copying it from blit if it is not there.
 constexpr std::string_view kBootstrap =
     "p=$(\"${SHELL:-/bin/sh}\" -lc \"printf \\\"\\\\nBLIT-PATH=%s\\\\n\\\" \\\"\\$PATH\\\"\" </dev/null 2>/dev/null | sed -n \"s/^BLIT-PATH=//p\" | tail -n 1); "
     "[ -n \"$p\" ] && PATH=\"$p\" && export PATH; "
+    "for x in \"$HOME/.local/bin\" \"$HOME/.cargo/bin\" \"$HOME/go/bin\" \"$HOME/.bun/bin\" \"$HOME/.deno/bin\"; do case \":$PATH:\" in *\":$x:\"*) ;; *) [ -d \"$x\" ] && PATH=\"$PATH:$x\";; esac; done; export PATH; "
     "d=\"$HOME/.cache/blit\"; echo \"BLIT-DIR $d\"; echo \"BLIT $(uname -s) $(uname -m)\"; read f; f=\"$d/$f\"; "
     "if [ -x \"$f\" ]; then echo BLIT-HAVE; else echo BLIT-NEED; read n; "
     "mkdir -p \"$d\" && head -c \"$n\" > \"$f.tmp.$$\" && chmod +x \"$f.tmp.$$\" && mv \"$f.tmp.$$\" \"$f\" || { rm -f \"$f.tmp.$$\"; echo BLIT-FAILED; exit 1; }; fi; "

@@ -49,9 +49,6 @@ std::string first_line(std::string_view s) {
     return out;
 }
 
-std::string gh_failed(int code, const std::string& out, const std::string& err) {
-    return code < 0 ? first_line(err) : "gh: " + first_line(err.empty() ? out : err);
-}
 
 // A run's or a step's state, as a mark: ✓ passed, ✗ failed, ⊘ cancelled or
 // skipped, ● running, ○ waiting.

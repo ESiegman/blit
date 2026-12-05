@@ -205,6 +205,14 @@ def test_on_another_machine(t):
     t.check("a folder on another machine: its files read and written there", got, "NORMAL | Replaced 3 hits in 2 files | 1:1 |  | the pin | pin two pin")
 
 
+def test_a_line_put_there_is_selected(t):
+    ask = "command:Capture with Tracy\u2026;"
+    t.check("typing replaces what was put there", run(t, ask + "text:5;finddump").split(" ")[:2], ["input", "[5]"])
+    t.check("an arrow key keeps it, to type onto", run(t, ask + "key:End;text:0;finddump").split(" ")[:2], ["input", "[100]"])
+    t.check("Cmd+A selects it all again", run(t, ask + "key:End;text:0;key:cmd+A;text:3;finddump").split(" ")[:2], ["input", "[3]"])
+    t.check("Cmd+A in Go to file: the typing selected", run(t, "key:cmd+P;text:main;key:cmd+A;text:help;finddump").split(" ")[:2], ["names", "[help]"])
+
+
 def test_a_path(t):
     # A path, where the system's dialogs used to be.
     t.init(INIT)

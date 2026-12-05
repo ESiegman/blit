@@ -90,6 +90,7 @@ public:
     const std::string& path() const { return path_; }
     int index() const { return index_; }  // (the face's, in its file)
     const std::string& family() const { return family_; }
+    const std::string& why() const { return why_; }  // why this font, when blit chose it ("" when set, or a built-in default)
     float px() const { return px_; }
 
     // Glyph for a code point: slot number in the low 13 bits, and bit 15 set
@@ -259,6 +260,10 @@ private:
     void copy_slot(u32 from, u32 to);
     void clear_slot(u32 slot);
     void draw_tofu(u32 slot, u32 width);
+    // Box-drawing lines, block elements and Powerline's separators, drawn
+    // to fill the cell whatever the font (a weak font's leave gaps between
+    // cells, FreeMono's do): false for a character not drawn so.
+    bool draw_box(u32 cp, u32 slot);
     void draw_icon(u32 id, u32 slot);
     FT_Face face_for(u32 cp, u32* glyph_index);
 #if BLIT_FONTCONFIG
@@ -293,10 +298,11 @@ private:
     FT_Face face_ = nullptr;
     std::vector<FT_Face> fallbacks_;
     bool fallbacks_loaded_ = false;
+    bool nerd_tried_ = false;  // (a Nerd Font looked for, for the private use area's icons: once)
 #if BLIT_FONTCONFIG
     std::unordered_set<u32> asked_;  // characters fontconfig has been asked for a font for
 #endif
-    std::string path_, family_;
+    std::string path_, family_, why_;
     int index_ = 0;
     float px_ = 0;
     int load_flags_ = 0;

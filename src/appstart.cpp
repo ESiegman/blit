@@ -838,9 +838,7 @@ void App::start_layout(FrameDesc& fd) {
         }
         if (hint) {  // the keys, as many as there is room for
             static constexpr Hint hints[] = {{"Enter", "open"}, {"j k", "move"}, {"Ctrl+Tab", "new project"}};
-            size_t n = std::size(hints);
-            while (n > 0 && hints_width(std::span(hints, n), font) > s.width) --n;
-            put_hints(s.box, font, rows - 2, s.left, std::span(hints, n));
+            put_hints(s.box, font, rows - 2, s.left, fit_hints(hints, s.width, font));
         }
     }
     if (s.page == 0 && s.box.cols == cols && !s.items.empty() && (rebuilt || s.lit_sel != s.sel || s.lit_hover != s.hover)) {  // the lit rows: the one chosen, the one under the mouse
@@ -934,7 +932,11 @@ void App::project_page(bool on) {
             const std::string h = home && *home ? home : "/";
             s.where = fs_kind(h + "/Dev") == 2 ? h + "/Dev" : h;
         }
+        // (A name already made into a project there: not offered again; and
+        // the form opens at its first row, the kind.)
+        if (!s.name.empty() && fs_kind(s.where + "/" + s.name) != 0) s.name.clear();
         s.rows_again();
+        s.form_sel = 0;
         project_facts();
     }
     s.error.clear();
@@ -990,7 +992,7 @@ void App::project_edit(const std::string& typed) {
         };
     };
     switch (row.what) {
-        case kFormName: find_choose(kFindInput, "Name", typed.empty() ? s.name : typed, done("name")); break;
+        case kFormName: find_choose(kFindInput, "Name", typed.empty() ? s.name : typed, done("name"), !typed.empty()); break;
         case kFormWhere: {  // a folder: the box that opens folders, starting where it is set
             std::string start = typed.empty() ? home_short(s.where) + "/" : typed;
             find_choose(kFindFolder, "Make it in", start, done("where"));
@@ -1006,7 +1008,7 @@ void App::project_edit(const std::string& typed) {
                 if (typed.empty()) project_change(1);
                 return;
             }
-            find_choose(kFindInput, f.label, typed.empty() ? s.kind_values()[f.key] : typed, done(f.key));
+            find_choose(kFindInput, f.label, typed.empty() ? s.kind_values()[f.key] : typed, done(f.key), !typed.empty());
             break;
         }
         case kFormKind:
@@ -1487,8 +1489,11 @@ void App::project_cells(u32 cols, u32 rows) {
     // after room for the chooser's mark, so that no value moves when its
     // row is chosen.
     const u32 right = s.left + s.width;
-    u32 label_w = 0;
-    for (const StartUi::Row& r : s.form) label_w = std::max(label_w, width_of(label_of(r)));
+    // (The labels of every kind measured, not this one's alone: the values
+    // stay where they are as the kind changes.)
+    u32 label_w = width_of("Git repository");
+    for (const ProjectKind& kind : s.kinds)
+        for (const ProjectField& f : kind.fields) label_w = std::max(label_w, width_of(f.label));
     label_w = std::min(label_w, s.width * 11 / 20);
     const u32 chooser_col = s.left + label_w + 2, value_col = chooser_col + 2;
     const u32 value_room = right > value_col ? right - value_col : 0;
@@ -1501,6 +1506,15 @@ void App::project_cells(u32 cols, u32 rows) {
     auto put_switch = [&](u32 row, bool on, bool chosen) {
         const u32 end = put(box, font, row, value_col, dots ? (on ? "\xE2\x97\x8F on" : "\xE2\x97\x8B off") : (on ? "[x] on" : "[ ] off"), on ? ink::kText : ink::kMuted);
         if (chosen) marks(row, end);
+    };
+    // (HIP where ROCm is not: said beside the kind, once what is there has been looked at.)
+    auto no_rocm = [&]() -> std::string {
+        if (k->name != "HIP") return {};
+        std::lock_guard lock(s.facts_mu);
+        if (!s.facts.done || !s.facts.rocm_root.empty()) return {};
+        std::string h, t;
+        split_remote(s.where, &h, &t);
+        return "No ROCm on " + machine_name(h);
     };
     auto put_choice = [&](u32 row, const std::string& value, bool chosen) {
         const u32 end = put(box, font, row, value_col, fit_text(value, value_room > 2 ? value_room - 2 : 0), ink::kText);
@@ -1587,7 +1601,11 @@ void App::project_cells(u32 cols, u32 rows) {
         }
         put(box, font, y, s.left, fit_text(label_of(r), label_w), ink::kText);
         switch (r.what) {
-            case kFormKind: put_choice(y, k->name, chosen); break;
+            case kFormKind: {
+                const u32 after = put_choice(y, k->name, chosen);
+                if (const std::string no = no_rocm(); !no.empty() && right > after + 4) put(box, font, y, after + 3, fit_text(no, right - after - 4), ink::kWarning);
+                break;
+            }
             case kFormName:
                 if (s.name.empty()) put(box, font, y, value_col, "Type a name", ink::kMuted);
                 else put(box, font, y, value_col, fit_text(s.name, value_room), ink::kText);
@@ -1623,7 +1641,7 @@ void App::project_cells(u32 cols, u32 rows) {
                                                                                                  : std::string();
                     if (!names.empty()) put(box, font, y, value_col, fit_text(names, value_room), ink::kText);
                     else if (!fa.done && f.source != "pypi") put(box, font, y, value_col, "Looking\xE2\x80\xA6", ink::kMuted);
-                    else if (!none.empty()) put(box, font, y, value_col, fit_text(none, value_room), ink::kError);
+                    else if (!none.empty()) put(box, font, y, value_col, fit_text(none, value_room), ink::kMuted);  // (optional: it does not stop Create, so not in red)
                     else put(box, font, y, value_col, fit_text("None (" + enter + " looks them up)", value_room), ink::kMuted);
                 } else if (val.empty()) {
                     put(box, font, y, value_col, "None", ink::kMuted);
@@ -1672,7 +1690,11 @@ void App::project_cells(u32 cols, u32 rows) {
         std::string note;
         Ink note_ink = ink::kMuted;
         switch (r.what) {
-            case kFormKind: note = k->description; break;
+            case kFormKind:
+                note = k->description;
+                if (const std::string no = no_rocm(); !no.empty())
+                    note = no + ": a Location of ssh://host/\xE2\x80\xA6 makes it where ROCm is", note_ink = ink::kWarning;
+                break;
             case kFormName: note = "The name of its folder and targets: letters, digits, '-', '_' and '.'"; break;
             case kFormWhere: note = "The folder it goes in; ssh://host/\xE2\x80\xA6 makes it on another machine"; break;
             case kFormGit: note = "Runs git init once the files are written, with a .gitignore"; break;
@@ -1688,9 +1710,7 @@ void App::project_cells(u32 cols, u32 rows) {
         put(box, font, msg_row, s.left, fit_text(note, s.width), note_ink);
     }
     const Hint hints[] = {{"Up Down", "move"}, {"Left Right", "change"}, {"Enter", "edit"}, {create_keys, "create"}, {"Esc", "back"}};
-    size_t shown = std::size(hints);
-    while (shown > 0 && hints_width(std::span(hints, shown), font) > s.width) --shown;
-    put_hints(box, font, hint_row, s.left, std::span(hints, shown));
+    put_hints(box, font, hint_row, s.left, fit_hints(hints, s.width, font));
 }
 
 // What the machine the project goes on was found to have (for the tests).

@@ -5,6 +5,8 @@
 // first, it asks Engine::which (engine.hpp), here or through the agent;
 // where it finds out by running the program, the spawn's error or what the
 // shell said in its place is read here.
+#include <algorithm>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -42,6 +44,12 @@ inline std::string not_installed_quiet(std::string_view program, std::string_vie
     return std::string(program) + " is not installed on " + machine_name(host);
 }
 
+// Words that say that program is not installed on that machine ("...
+// none of neocmakelsp or cmake-language-server is installed on this Mac"):
+// the program by its whole name. (One toast for one missing program: the
+// offer to install it is the button of the toast that said so.)
+bool toast_says_missing(std::string_view text, std::string_view program, std::string_view host);
+
 // (A feature the owner used needed it: offered.)
 inline std::string not_installed(std::string_view program, std::string_view host) {
     missing_note(program, host);
@@ -78,13 +86,22 @@ inline std::string shell_not_found(std::string_view text) {
         if (colon == std::string_view::npos) continue;
         std::string_view who = line.substr(0, colon);
         if (const size_t slash = who.rfind('/'); slash != std::string_view::npos) who = who.substr(slash + 1);
-        if (!(who == "env" || (who.size() >= 2 && who.ends_with("sh") && who.find(' ') == std::string_view::npos))) continue;
+        // (The programs that run another, which say so in their own name:
+        // "nice: 'vivado': No such file or directory", "taskset: failed to
+        // execute vivado: ...", GNU time's "cannot run vivado: ...".)
+        static constexpr std::string_view kWrappers[] = {"env", "nice", "nohup", "timeout", "stdbuf", "taskset", "chrt", "ionice", "time", "xargs", "caffeinate", "arch", "sudo", "doas"};
+        const bool wrapper = std::find(std::begin(kWrappers), std::end(kWrappers), who) != std::end(kWrappers);
+        if (!(wrapper || (who.size() >= 2 && who.ends_with("sh") && who.find(' ') == std::string_view::npos))) continue;
         std::string_view rest = line.substr(colon + 1);
+        for (const std::string_view say : {" failed to execute ", " cannot run ", " failed to run command "})  // (and what follows is the program)
+            if (rest.starts_with(say)) rest = rest.substr(say.size() - 1);
         std::string name;
         if (const size_t c = rest.find("command not found: "); c != std::string_view::npos) {
             name = clean(rest.substr(c + 19));
         } else if (const size_t f = rest.find("Unknown command: "); f != std::string_view::npos) {
             name = clean(rest.substr(f + 17));
+        } else if (const size_t z = rest.find("no such file or directory: "); z != std::string_view::npos) {  // (zsh's, for a path: "zsh:1: no such file or directory: ./build/app")
+            name = clean(rest.substr(z + 27));
         } else {
             for (const std::string_view tail : {": command not found", ": not found", ": No such file or directory"}) {
                 if (!rest.ends_with(tail) && !(rest.ends_with("\r") && rest.substr(0, rest.size() - 1).ends_with(tail))) continue;
@@ -100,6 +117,34 @@ inline std::string shell_not_found(std::string_view text) {
             }
         }
         if (!name.empty()) found = std::move(name);
+    }
+    return found;
+}
+
+// A program the shell found but could not run (126), as it said: zsh's
+// "zsh:1: permission denied: ./run.py", bash's "bash: line 1: ./run.py:
+// Permission denied", sh's "sh: 1: ./run.py: Permission denied". "" if
+// none of those.
+inline std::string shell_not_runnable(std::string_view text) {
+    std::string found;
+    size_t at = 0;
+    while (at < text.size()) {
+        size_t end = text.find('\n', at);
+        if (end == std::string_view::npos) end = text.size();
+        std::string_view line = text.substr(at, end - at);
+        at = end + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.remove_suffix(1);
+        const size_t colon = line.find(':');
+        if (colon == std::string_view::npos) continue;
+        std::string_view who = line.substr(0, colon);
+        if (const size_t slash = who.rfind('/'); slash != std::string_view::npos) who = who.substr(slash + 1);
+        if (!(who.size() >= 2 && who.ends_with("sh") && who.find(' ') == std::string_view::npos)) continue;
+        if (const size_t z = line.find("permission denied: "); z != std::string_view::npos) {
+            found = std::string(line.substr(z + 19));
+        } else if (line.ends_with(": Permission denied")) {
+            std::string_view before = line.substr(0, line.size() - 19);
+            if (const size_t cut = before.rfind(": "); cut != std::string_view::npos) found = std::string(before.substr(cut + 2));
+        }
     }
     return found;
 }

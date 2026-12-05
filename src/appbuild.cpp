@@ -71,10 +71,14 @@ struct App::BuildUi final : Builds::Host {
     std::vector<std::string> script_hidden_builds() override { return app.script_hidden_builds(); }
     void script_build_event(bool done, const std::string& name, const std::string& kind, const std::string& command, int status, u32 errors, u32 warnings, bool stopped, double seconds) override {
         app.script_build_event(done, name, kind, command, status, errors, warnings, stopped, seconds);
+        if (done) app.test_task_ended(name, status, stopped);
     }
     void config_taken(const BuildTask& t, const std::string& cwd) override {
-        app.debug_take(t.program, t.args, cwd, t.env, t.debug);
-        app.prof_take(t.program, t.args, cwd, t.env);
+        // (where it is written, for the Debug tab: "inventory (run.json)")
+        const std::string where = t.system == "Run" ? "run.json" : t.system == "VS Code" ? "launch.json" : t.system;
+        const std::string name = t.system == "CMake" && t.name.starts_with("Run ") ? t.name.substr(4) : t.name;  // (CMake's target)
+        app.debug_take(t.program, t.args, cwd, t.env, t.debug, name + (where.empty() ? std::string() : " (" + where + ")"));
+        app.prof_take(t.program, t.args, cwd, t.env, t.matlab);
     }
     bool trusted_for(const std::string& root, const BuildTask& t) override { return app.trusted_for(root, t); }
     void flash_task(const BuildTask& t) override { app.flash_board(FlashMode::kFlash, false, {}, &t); }
@@ -262,6 +266,7 @@ void App::run_config_edit() { buildui_->builds.run_config_edit(); }
 const BuildTask* App::board_config() { return buildui_->builds.board_config(); }
 const BuildTask* App::board_config_on(const SerialPortId& port) { return buildui_->builds.board_config_on(port); }
 std::string App::build_chosen() const { return buildui_ ? buildui_->builds.build_chosen() : std::string(); }
+std::string App::build_program() { return buildui_ ? buildui_->builds.build_program() : std::string(); }
 void App::build_choose(const std::string& key) { buildui_->builds.build_choose(key); }
 bool App::run_config_choose(const std::string& name) { return buildui_ && buildui_->builds.run_config_choose(name); }
 void App::build_environment_apply() { buildui_->builds.build_environment_apply(); }
@@ -274,7 +279,7 @@ u64 App::build_command(const std::string& dir, const std::string& cmd, const std
 u64 App::build_run_on(const std::string& row, const std::string& dir, const BuildTask& task) { return buildui_->builds.build_run_on(row, dir, task); }
 void App::build_note(const std::string& row, const std::string& words) { buildui_->builds.build_note(row, words); }
 void App::build_run(int index, const std::string& chosen) { buildui_->builds.build_run(index, chosen); }
-bool App::build_run_named(const std::string& name) { return buildui_->builds.build_run_named(name); }
+bool App::build_run_named(const std::string& name, bool choose) { return buildui_->builds.build_run_named(name, choose); }
 void App::build_stop() { buildui_->builds.build_stop(); }
 bool App::build_left(u64 doc) const { return buildui_ && buildui_->builds.build_left(doc); }
 void App::build_ended(u64 doc, int status, const std::string& missing) {

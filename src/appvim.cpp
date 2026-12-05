@@ -342,6 +342,21 @@ bool App::vim_owns_key(const SDL_KeyboardEvent& k) {
     return vim_takes_ctrl(k.key, vim_.mode() == Vim::kInsert || vim_.mode() == Vim::kReplace);
 }
 
+std::string App::key_taken_by(const SDL_KeyboardEvent& k) {
+    if (!kCtrlShared || !(k.mod & SDL_KMOD_CTRL) || (k.mod & (SDL_KMOD_SHIFT | SDL_KMOD_GUI))) return {};
+    const Doc& d = *pane_->doc;
+    if (d.term) {  // (termtabs.cpp's TermTabs::key: Ctrl and Ctrl+Alt with a character are the program's)
+        const bool arrow = k.key == SDLK_LEFT || k.key == SDLK_RIGHT || k.key == SDLK_UP || k.key == SDLK_DOWN;
+        return k.key < 128 && !arrow ? "the terminal program's" : "";
+    }
+    if (!cfg_.modal || (k.mod & SDL_KMOD_ALT) || d.prof || d.md || d.image || d.pdf || d.table || d.wave) return {};
+    vim_attach();
+    const Vim::Mode m = vim_.mode();
+    const bool insert = m == Vim::kInsert || m == Vim::kReplace;
+    if (!vim_takes_ctrl(k.key, insert)) return {};
+    return insert ? "Vim's in Insert mode" : vim_.visual() ? "Vim's in Visual mode" : "Vim's in Normal mode";
+}
+
 // A key press. True if it was Vim's (or is nobody's: outside Insert mode a
 // key Vim has no use for does nothing).
 bool App::vim_key(const SDL_KeyboardEvent& k) {
@@ -663,14 +678,18 @@ void App::vim_after(u32 result) {
                 vim_.jump(pane_->doc->ed, at[static_cast<size_t>(((i % count) + count) % count)]);
                 break;
             }
-            case VimRequest::kSplit:
-                if (Pane* fresh = split_pane(pane_, q.n == 0 ? kEdgeRight : kEdgeBottom)) {
+            case VimRequest::kSplit: {
+                // (As Vim's: Ctrl-W v and :vsplit show the same file in the
+                // new split, :vnew an empty one.)
+                const std::string here = q.n < 2 && q.arg.empty() ? pane_->doc->ed.path : q.arg;
+                if (Pane* fresh = split_pane(pane_, q.n % 2 == 0 ? kEdgeRight : kEdgeBottom)) {
                     focus_pane(fresh);
                     add_doc(0);
                     tab_show(0);
-                    if (!q.arg.empty()) open_path(q.arg.c_str());
+                    if (!here.empty()) open_path(here.c_str());
                 }
                 break;
+            }
             case VimRequest::kFocus:
                 if (q.n < 4) {
                     focus_towards(static_cast<Edge>(q.n == 0 ? kEdgeLeft : q.n == 1 ? kEdgeRight : q.n == 2 ? kEdgeTop : kEdgeBottom));

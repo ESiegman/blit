@@ -1089,6 +1089,8 @@ def test_fake_linux(t):
     conf(t, '{ "adapter": "gdb" }')
     got = linux(t, "15.1", True, "workdir:%s;runconfdump;key:F5;debugwait:stopped;debugdump" % D)
     check(t, "debug.adapter gdb: gdb, though lldb-dap is there", got, "stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; gdb -q -i dap")
+    got = linux(t, "15.1", True, "workdir:%s;runconfdump;key:F5;debugwait:stopped;debugpanel;debugrows:Configuration:2;key:shift+F5;debugwait:idle;debugrows:Configuration:2" % D)
+    check(t, "the Debug tab names the configuration, its file and the debugger, under way and after", got, "Configuration | p (run.json) · gdb ;; Configuration | p (run.json) · gdb ;; gdb -q -i dap")
     got = linux(t, "12.1", True, "workdir:%s;runconfdump;key:F5;debugwait:idle;debugdump" % D)
     check(t, "debug.adapter gdb, and it is too old", got, "idle error: gdb 12 is too old to be a debugger blit can use: 14 or newer speaks its protocol ;; ")
     if not real_debugger():
@@ -1118,6 +1120,32 @@ def test_fake_restart(t):
     restarts = [l.replace(t.dir, "@").replace('"enableAutoVariableSummaries":true,', "", 1)[len("restart "):] for l in logged(t, "restart ")]
     got += " ;; %d launch ;; %s" % (len(logged(t, "launch")), "\n".join(restarts))
     check(t, "restart, as the debugger restarts it", got, 'stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: restarted ;; 1 launch ;; {"arguments":{"program":"@/fake/prog","args":[],"cwd":"@/fake"}}')
+
+
+def test_fake_a_condition_not_evaluated(t):
+    # A breakpoint's condition the debugger could not evaluate: it stops
+    # there as if there were none, and says why in its console. Said as the
+    # stop's reason (the line, the Debug tab) and on the breakpoint, as lldb
+    # and gdb say it (the stand-in saying it their ways).
+    F = fake_setup(t)
+    two = t.write("fake/two", "one\n\nthree\n")
+    script = "debug:program=%s;breakif:1;text:strlen(name) >= 16;key:Return;key:Return;key:Return;key:F5;debugwait:stopped;debugwait:answers;debugdump;debugpanel;debugrows:Breakpoints:2" % two
+    why = "'strlen' has unknown return type; cast the call to its declared return type"
+    for adapter in ("lldb", "gdb"):
+        got = fake(t, script, two, env={"BLIT_FAKE_DAP_CONDFAIL": adapter})
+        got = re.sub(r"; stack: .*? ;; ", " ;; ", got)
+        check(t, "%s: said on the stop and on the breakpoint" % adapter, got,
+              "stopped (the condition strlen(name) >= 16 could not be evaluated: %s) ;; Breakpoints 1 | ◆ two:1 if strlen(name) >= 16 (could not be evaluated: %s)" % (why, why))
+
+
+def test_fake_keys_in_a_terminal(t):
+    # While a session is under way, the debugger's function keys are its in
+    # a terminal tab too (a build's output often has the keyboard when a
+    # breakpoint is met): F10 steps, Shift+F5 stops.
+    F = fake_setup(t)
+    got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;term:%s;frame;key:F10;debugwait:stopped;key:shift+F5;debugwait:idle;debugdump" % (F, F))
+    got += " ;; %d next, %d disconnect" % (len(logged(t, "next")), len(logged(t, "disconnect")))
+    check(t, "F10 and Shift+F5 from a terminal tab: the debugger's", got, "idle; output: red plain ;; 1 next, 1 disconnect")
 
 
 def test_fake_run_in_terminal(t):

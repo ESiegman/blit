@@ -168,7 +168,9 @@ Cmd+Shift+O, by `blit DIR`, made by New project, or another worktree from
 the Git tab) comes back as it was left when it is opened again: the tabs
 of each split in their order, the splits and their sizes, each file's
 cursor and view and the language chosen for it from the status bar, the
-side panel (shown or not, its tab, its width), the Build tab's task, the
+side panel (shown or not, its tab, its width: in a window narrower than
+the one it was dragged in, half the window at most, or two fifths if it
+is wider than `panel.width`), the Build tab's task, the
 Python chosen for the project, and
 the breakpoints (with their conditions, hit counts and messages, and
 those disabled), the
@@ -231,6 +233,16 @@ where the machine has it (`amdrocm-profiler10.1` for ROCm 10.1's
 rocprof-compute), so they match the ROCm there. What it ran and printed
 is in `:messages`.
 
+A message (bottom right) wraps to as many lines as it has, twelve at
+most, broken between words or after a path's `/`, the home folder as `~`;
+one longer than that ends in "…" and has an **All of it** button. Three
+are on show at most, and one said again while it is on show is counted
+("(2×)") rather than shown twice.
+Every message is kept whole: **Show the messages** (in the command search
+and the Help menu; `:messages` with Vim's keys) shows the last forty. The
+Git tab's line on how a command went wraps too, and where git said more
+than its reason, Enter (or a click) on it shows all git said.
+
 Everything blit does can be done from the keyboard. **Cmd+Shift+P**
 (Ctrl+Shift+P elsewhere) searches every command by its name or its keys,
 shows the keys of each, and runs the one chosen; typing `cmd+b` finds what
@@ -261,17 +273,17 @@ Cmd](#keys-without-cmd). The "elsewhere" column is without modes.
 | Select all | Cmd+A | Ctrl+A (or Ctrl+Shift+A) |
 | Expand the selection to what the syntax tree has around it / shrink it back | Ctrl+Shift+Cmd+Right / Left | Alt+Shift+= / - |
 | Fold / unfold the block at the cursor | Cmd+Option+[ / ] | Ctrl+Alt+[ / ] |
-| Move the line (or the lines chosen) up / down; copy them below / above | Option+Up / Down; Option+Shift+Down / Up | Alt+Up / Down; "Copy the lines down" in the command search |
-| Select the word, then add the next match as a caret / add every match | Cmd+D / Cmd+Shift+L | Ctrl+D (with Vim's modes Vim's: "Add the next match to the carets" in the command search) / Ctrl+Shift+L |
-| Add a caret on the line above / below | Ctrl+Shift+Up / Down | "Add a caret on the line above" ("… below") in the command search |
+| Move the line (or the lines chosen) up / down; copy them below / above | Option+Up / Down; Option+Shift+Down / Up | Alt+Up / Down; Alt+Shift+Down / Up |
+| Select the word, then add the next match as a caret / add every match | Cmd+D / Cmd+Shift+L | Ctrl+D or Alt+D (Ctrl+D is Vim's in its modes) / Ctrl+Shift+L |
+| Add a caret on the line above / below | Ctrl+Shift+Up / Down | Ctrl+Alt+K / J |
 | Add a caret (or take one away) / a column of carets | Option+click / Option+drag | Alt+click / Alt+drag |
-| Skip this match for the next / take back the caret added last | Cmd+Option+Shift+D / Cmd+U | Ctrl+Alt+Shift+D / Ctrl+U |
+| Skip this match for the next / take back the caret added last | Cmd+Option+Shift+D / Cmd+U | Ctrl+Alt+Shift+D / Ctrl+U or Alt+U |
 | A caret at the end of each line selected | Option+Shift+I | Alt+Shift+I |
 | Save / open (in a new tab) | Cmd+S / Cmd+O | Ctrl+S / Ctrl+O (or Alt+O) |
 | Save as… / save all | Cmd+Shift+S / Cmd+Option+S | Ctrl+Shift+S / Ctrl+Alt+S |
 | Open a folder | Cmd+Shift+O | Ctrl+Shift+O |
 | Command search: every command, by its name or its keys; in it, look up the keys pressed next | Cmd+Shift+P; Option+K | Ctrl+Shift+P; Alt+K |
-| Search everywhere: files, the project's symbols, commands and settings | Cmd+K | Ctrl+K |
+| Search everywhere: files, the project's symbols, commands and settings | Cmd+K | Ctrl+K or Ctrl+Shift+K (Ctrl+K is Vim's in Normal mode) |
 | Go to file / Search in files (from one to the other, keeping what is typed) | Cmd+P / Cmd+Shift+F | Ctrl+P / Ctrl+Shift+F |
 | Pin the file in front (or unpin it) / go to pinned file 1 to 4 | Option+0 / Option+1 ... Option+4 | Alt+0 / Alt+1 ... Alt+4 |
 | Find in this file; the next / previous match | Cmd+F; Cmd+G / Cmd+Shift+G | Ctrl+F (or Alt+F); F3 / Shift+F3 |
@@ -290,8 +302,8 @@ Cmd](#keys-without-cmd). The "elsewhere" column is without modes.
 | Split right / split down (Go to file for what goes in it) | Cmd+\ / Cmd+Shift+\ | Ctrl+\ / Ctrl+Shift+\ |
 | Close the split (its tabs join the one beside it) | Cmd+Shift+W | Ctrl+Shift+W |
 | Keyboard to the split on that side | Cmd+Option+arrow | Ctrl+Alt+arrow |
-| The tab to the split on that side (a new one if there is none) | Cmd+Option+Shift+arrow | Ctrl+Alt+Shift+arrow |
-| The split wider / narrower, taller / shorter | Cmd+Ctrl+Right / Left, Down / Up | Alt+Shift+Right / Left, Down / Up |
+| The tab to the split on that side (a new one if there is none; a split's only tab takes its split beside the one next to it) | Cmd+Option+Shift+arrow | Ctrl+Alt+Shift+arrow |
+| The split wider / narrower, taller / shorter | Cmd+Ctrl+Right / Left, Down / Up | Ctrl+Alt+Shift+L / H, J / K (Vim's Ctrl-W > <, + - too) |
 | The terminal along the bottom, with the keyboard; from there, back to the text (it hides, still running) | Ctrl+\` | Ctrl+\` |
 | Another terminal there | Ctrl+Shift+\` | Ctrl+Shift+\` |
 | The Problems / Git / Profile tab of the side panel (again: the keyboard back to the text) | Cmd+Shift+M / Ctrl+Shift+G / Cmd+Shift+R | Ctrl+Shift+M / G / R |
@@ -313,7 +325,7 @@ The [side panel](#side-panel):
 | Keyboard to the file tree, and back | Cmd+Shift+E (Esc goes back) | Ctrl+Shift+E |
 | In the tree | Up/Down, Page Up/Down, Home/End; Right opens a folder, Left closes it; Enter opens; a name's first letters pick it | same |
 | New file / new folder | Cmd+N / Cmd+Shift+N | Ctrl+N / Ctrl+Shift+N |
-| Rename | F2 | F2 |
+| Rename (the name is selected, not its extension: typing replaces it; an arrow key types onto it; Cmd+A selects it all) | F2 | F2 (Ctrl+A) |
 | Move to Trash (all those chosen) | Delete or Cmd+Backspace | Delete |
 | Choose one more / the rows from the selected one | Cmd+click / Shift+click | Ctrl+click / Shift+click |
 | Read the folders again | Cmd+R | Ctrl+R |
@@ -365,7 +377,10 @@ Vim takes is on **Ctrl+Shift** as well, as a terminal's copy and paste
 are, or on **Alt** where Ctrl+Shift already has a command of its own; those
 work without modes too. In the box that finds things, the side panel, the
 start screen, and with modes off, Ctrl is the editor's throughout, and a
-command run from the command search is always the editor's.
+command run from the command search is always the editor's. The command
+search lists first the key that works in the tab in front, and keys looked
+up there (Alt+K) that are Vim's say so: "Ctrl+W is Vim's in Normal mode
+here: Close the tab is Ctrl+F4".
 
 | | Without modes | In Vim's modes |
 |---|---|---|
@@ -380,9 +395,11 @@ command run from the command search is always the editor's.
 | New file / Go to file | Ctrl+N or Ctrl+T / Ctrl+P | Ctrl+N / Ctrl+P (not in Insert mode, where they complete) |
 
 Ctrl+Shift+V pastes in any tab, the terminals' too, so the Markdown preview
-is Ctrl+Alt+V; a split is made wider or taller with Alt+Shift and the
-arrows (Ctrl with an arrow moves by words), so the selection is expanded
-and shrunk with Alt+Shift+= and Alt+Shift+-; Ctrl+Home and Ctrl+End go to
+is Ctrl+Alt+V; every arrow chord is taken (Ctrl with one moves by words,
+Ctrl+Alt between splits, Alt+Shift copies lines), so a split is made wider
+or taller with Ctrl+Alt+Shift and H, J, K, L, the selection is expanded
+and shrunk with Alt+Shift+= and Alt+Shift+-, and a caret is added above or
+below with Ctrl+Alt+K and J; Ctrl+Home and Ctrl+End go to
 the ends of the file (Vim's gg and G outside Insert mode). In a terminal
 tab Ctrl alone is the program's: copying, pasting, choosing all and
 clearing are Ctrl+Shift+C, V, A and K there, Ctrl+Shift and Ctrl+Alt+Shift
@@ -518,7 +535,7 @@ with the system's opener, or a file's name, as `gf` takes it),
 `[<Space>` and `]<Space>` (an empty line
 above or below), `ZZ ZQ`, Ctrl-D Ctrl-U Ctrl-F Ctrl-B Ctrl-E Ctrl-Y,
 `zz zt zb`, `zc zo za zM zR` (folding, below), Ctrl-L (as `:noh`, and the cursors go), Ctrl-^ (the file this split showed before, as `:e #`), Ctrl-W with `h j k l w` (to another split),
-`v s` (split) and `c q` (close), and with a language server `gd` (or
+`v s` (split, showing the same file; `n` an empty one), `> < + -` (the split's size) and `c q` (close), and with a language server `gd` (or
 Ctrl-], and Ctrl-T back), `gD` (the declaration), `gy` (the type
 definition), `gO` (the file's outline), `K`, `gr` (the references, in a list), `gq` with
 a motion (`gqq` a line; on a Visual selection, its lines) to format, and
@@ -575,6 +592,9 @@ with it, as in Vim (`v$d` joins the next line on). `P` puts over the
 selection without losing what the register holds; `p` leaves what was
 replaced in it. A selection dragged out with the mouse is a Visual selection. Cmd+C,
 Cmd+X and Cmd+V copy, cut and paste it by way of the system clipboard.
+Outside Insert mode a chord on a key that edits (Cmd+Return,
+Cmd+Backspace, Cmd+Delete, Cmd+Tab; Ctrl's and Alt's on Linux) changes
+nothing: the text is Vim's to change there.
 
 ![Visual Block mode: a block chosen across four lines](media/vim.png)
 
@@ -797,8 +817,16 @@ it.
 
 The window's title names the file in front and the project folder:
 `render.cpp — blit (~/Dev/blit)`, with a dot first while the file has
-unsaved changes. Before the side panel has a folder, it is the one the
-panel would open at for that file.
+unsaved changes (on a Mac the dot is the system's, in the close button,
+and Cmd-click on the title shows where the file is). Before the side panel
+has a folder, it is the one the panel would open at for that file.
+
+On a Mac the menu bar has blit's main commands, by what they are for:
+File, Edit, View, Go, Run and Help, each with its keys beside it. A click
+runs the command as the command search would; the keys themselves stay
+the window's, so Cmd+C in a terminal or a box still does what it does
+there. Settings… and Quit in the blit menu are blit's own (Quit asks about
+unsaved files first).
 
 Each level of indentation has a thin coloured line down it, a different
 colour per level, carried through the blank lines inside a block. How many
@@ -999,7 +1027,8 @@ from outside that repository gets no marks and no blame. From the top:
   given up, the field is emptied again if it was not changed.
 - **Commit**, which says what it will commit: "Commit 3 staged" with files
   staged, "Commit all 54 changes" with none (every change to files git
-  already knows). **Amend the last commit** makes the last commit again
+  already knows), "Stage to commit: 7 new" with only new files git does
+  not know yet. **Amend the last commit** makes the last commit again
   with what is staged: with the field's words as its message, or, with the
   field empty, its own message; with nothing staged and the field empty it
   puts the last commit's message in the field to change first (then Amend
@@ -1010,7 +1039,10 @@ from outside that repository gets no marks and no blame. From the top:
   puts the changes to files git knows away (files it does not know stay);
   a new tag is made on the commit checked out. While one runs its name
   shows there, with Cancel. A branch that follows nothing yet is pushed to
-  `origin` under its own name and follows that from then on. How it went
+  `origin` under its own name and follows that from then on. Pull, Push
+  and Fetch are offered only where there is a remote, and Amend, Stash and
+  New tag… only once there is a commit; until then the branch is listed as
+  having "no commits yet". How it went
   (or git's complaint, if it did not) appears on the line below. A folder
   that is not a repository gets a row that makes it one.
 - **Conflicts**, **Staged** and **Changes**: the files, each with git's
@@ -1317,9 +1349,17 @@ Search everywhere show the file chosen in a preview, in its colours where
 its language has a grammar, with the line found lit: beside the list when
 the box is 100 columns wide or more, else under it when there is room. A
 binary file, or one on another machine, is named and not shown.
-`search.preview = false` leaves the preview out. The command search
+`search.preview = false` leaves the preview out. Where the box starts
+with a line put there for you (a value to change, the history's last
+search, the branch to rebase onto), it is selected: typing replaces it, an
+arrow key keeps it to type onto, and Cmd+A (Ctrl+A elsewhere) selects all
+that is typed in any of the box's fields. (A script's `blit.ui.input`
+default is typed onto, as Neovim's is.) The command search
 lists the commands run lately first, before the rest, with nothing typed;
-with something typed, among matches as good as each other.
+with something typed, among matches as good as each other. Those with
+each word typed as a word of their name come first, then as the start of
+one, then with its letters at the starts of words; those that only have
+the letters scattered, last.
 
 **Pinned files.** **Option+0** (Alt+0 elsewhere) pins the file in front,
 or unpins it, and **Option+1** to **Option+4** go to the files pinned, in
@@ -1331,8 +1371,10 @@ file lists them first with nothing typed, each with its key.
 under its heading: files (as Go to file finds them, the best eight), the
 project's symbols (from the language server, as Cmd+Option+P has them),
 commands (as the command search has them, with their keys) and settings
-(with what each is now). With nothing typed it lists the files open and
-opened lately. Commands and settings need closer matches than the command
+(with what each is now), with how many it found at the right of the
+field. With nothing typed it lists the files open and opened lately (or
+says what to type, with none); with only commands and settings found
+there is no file to preview, and the list takes the preview's room. Commands and settings need closer matches than the command
 search asks for: the letters typed together somewhere, or each just after
 the one before or at the start of a word (`lnum` finds
 `editor.line_numbers`). Tab goes to the next kind. Enter opens the file,
@@ -1599,7 +1641,7 @@ same names throughout. Without an `init.lua` everything is at its default.
 every setting is listed with its default and commented out. Saving it in
 blit applies it at once, and the bottom line says "Settings applied", or
 what is wrong and on which line (`init.lua:12: unknown setting
-editor.tabbar`); edits made in another program apply the next time a blit
+editor.tabbar (did you mean editor.tab_bar?)`); edits made in another program apply the next time a blit
 window gets focus.
 
 Cmd+, (Ctrl+,) opens the settings screen: a tab of every setting, under
@@ -1639,7 +1681,10 @@ status bar (which still changes them); `tab_width` its tabs' width;
 `end_of_line` a new, empty file's line ends (a file with lines keeps its
 own); and, as it is saved, `trim_trailing_whitespace` takes the spaces and
 tabs off the ends of its lines and `insert_final_newline` puts a newline
-at its end. Globs: `*`, `**`, `?`, `[abc]`, `[!abc]`, `{a,b}`, `{1..9}`.
+at its end (`false` leaves a file without one as it is). With no
+`.editorconfig` saying, a file is saved with a newline at its end, as
+Vim's `fixendofline` has it; `blit.opt.editor.final_newline = false`
+saves it as typed. Globs: `*`, `**`, `?`, `[abc]`, `[!abc]`, `{a,b}`, `{1..9}`.
 
 ```lua
 blit.opt.font.family = "Victor Mono"   -- a family name, or the path of a font file
@@ -1662,13 +1707,28 @@ a theme's name, or what it is now.
 
 **Fonts** are found by family name in the system font folders, so the name
 you would type in any other editor works; close matches count ("Victor Mono"
-finds "VictorMono Nerd Font Mono"). The font has to be monospace.
+finds "VictorMono Nerd Font Mono"). The font has to be monospace. With
+none set, the Mac's is SF Mono; on Linux it is the desktop's own monospace
+font (GNOME's "Monospace text" setting, or KDE's fixed-width font), else
+fontconfig's `monospace`, unless that is one of the print faces a bare
+system falls back to (FreeMono, Courier): then the first of JetBrains Mono,
+Adwaita Mono, Cascadia, Fira Code, Source Code Pro, Hack, DejaVu Sans Mono
+and Noto Sans Mono that is installed. `blit --info` says which, and why.
+
+Box-drawing lines, block elements and Powerline's arrows (`─ ┼ ━ ╭ ▀ █ ░`)
+are drawn by blit to fill the cell whatever the font, so frames and tables
+join without gaps, in the text and in terminals (htop, tmux, lazygit).
+Other icons in the private use area, a prompt's (starship's, Nerd Fonts'),
+come from the font, else from a Nerd Font installed anywhere in the font
+folders, found by its file's name (Symbols Nerd Font Mono is the one made
+for this).
 
 **Themes** built in: `blit-dark`, `blit-light`, `rose-pine`, `rose-pine-moon`,
 `rose-pine-dawn`. `blit.opt.themes.NAME = { ... }` defines your own from
 five colours (background, foreground, selection, cursor, scrollbar), or
 changes single colours of a built-in one. "Choose a theme…" in the command
-search lists every theme; each is put on as the choice comes to it, Esc
+search lists every theme, each marked light or dark (by its background)
+and the one in use so; each is put on as the choice comes to it, Esc
 puts back the one there was, and Enter keeps it and writes
 `blit.opt.theme.dark = "…"` (or `light`, by the system's appearance) into
 init.lua, in its tab and not saved: over the line that sets it, else over
@@ -2029,7 +2089,7 @@ Cmd+U takes back the caret added last. Option+Shift+I puts a caret at the
 end of each line selected, and "Select each match of a pattern…" and
 "Split the selection by a pattern…" in the command search select each match of a pattern (Vim's kind, as `:s` takes) in what is
 selected, or what lies between them. "Line the carets up" puts blanks
-before each line's first caret until all are in one column. Ctrl+Shift+Up and Down add a caret on the line above or below,
+before each line's first caret until all are in one column. Ctrl+Shift+Up and Down (Ctrl+Alt+K and J away from a Mac) add a caret on the line above or below,
 Option+click adds one where you click (on one, it goes), and Option+drag
 makes a column of them, a caret on each line between, selecting the
 columns between. Then typing, Backspace, Delete, Enter, Tab and the
@@ -2110,7 +2170,8 @@ faces come from. A setting that is wrong is reported with the line of
 Cmd+B opens a panel down the left side of the window (pictured under
 [Looks](#looks), with its menu open). A row of tabs runs
 along its top; when their names do not all fit, the others shrink to their
-icons and the active one keeps its name, always in view. Ctrl+Tab and
+icons and the active one keeps its name, always in view; the mouse over
+an icon shows its name under it. Ctrl+Tab and
 Ctrl+Shift+Tab go to the next and the previous tab. Every list in it moves
 with Up and Down, `j` and `k`, Home and End (`gg` and `G`), and the row
 picked stays lit, more quietly, while the panel does not have the keyboard.
@@ -2350,8 +2411,10 @@ made); on a Mac, every folder under it.
   (macOS's `man` is mandoc), else `man`'s text, else groff's of the page's
   file, as on a Linux box with no `man`. Its pages are Markdown made easy
   to read as text (a paragraph's lines joined, emphasis's marks left out,
-  code as it is); a man page's text has its sections as headings, what is
-  under each as it is set out. It is a read-only tab like any other, so
+  code as it is); a man page's text is put in mandoc's form, so a page
+  reads the same on every machine: its title line, its sections as
+  headings, paragraphs under them (an option and what it does apart), and
+  SYNOPSIS, EXAMPLES and columns as they are set out. It is a read-only tab like any other, so
   `/`, Visual mode and its yank work there, and `gO` lists its headings
   (as it does in any Markdown file with no outline of a server's). Its
   pages are a history: Ctrl-O goes back a page and Ctrl-I forward, each
@@ -2361,7 +2424,9 @@ made); on a Mac, every folder under it.
   a shell script's or a Makefile's in 1 then 8, Python's (its dotted name)
   with `pydoc` and the project's Python. **Search the documentation…**
   lists every man page there (the files in the folders man looks in) to
-  choose from.
+  choose from, after the DevDocs sets' and docsets' entries (below): with
+  a C or C++ file in front, sections 3, 2 and 1 first; otherwise 1 and 8;
+  names that do not start with a letter (`4ccconv(1)`) last.
 - **Web pages in the Docs tab**: a documentation page's HTML is read into
   it (blit's HTML reader, on lexbor): the page's main part (its sidebar,
   navigation, header, footer and scripts left out), its headings, code
@@ -2600,8 +2665,15 @@ README says (`npm install`, `npm run package`) and put a
 /path/to/out/index.js "$@"`. blit gives it the MATLAB it finds as
 `MATLAB.installPath`: the `matlab` on the `PATH`, else the newest
 `/Applications/MATLAB_R*.app` on a Mac, `/usr/local/MATLAB/R*`,
-`/opt/MATLAB/R*` or `~/MATLAB/R*` elsewhere. Settings of its own win,
-and its usage data stays off unless they say otherwise:
+`/opt/MATLAB/R*` or `~/MATLAB/R*` elsewhere. A MATLAB is heavy (about
+1.5 GB, and a licence's seat), so a project has one server: its folder is
+the nearest with a `buildfile.m`, a MATLAB Project's `.prj`, a
+`startup.m`, a `.blit` or a `.git`, never a package's (`+pkg`), a
+class's (`@Shape`) or a `private` folder; where nothing marks one, the
+folder worked in. When a server stops (blit quits, the settings change),
+the MATLAB it started goes too: a few seconds later, any still there are
+ended. Settings of its own win, and its usage data stays off unless they
+say otherwise:
 
 ```lua
 blit.opt.lsp.servers["matlab-language-server"] = {
@@ -2760,8 +2832,9 @@ The host is anything `ssh` itself takes (a name from `~/.ssh/config`, or
 (`ssh://devbox:2222/home/me`, given to ssh as `-p 2222`). With no `ssh`
 on this machine (no `docker`, for a container), the status bar says so
 where it would name the host. From the start screen, `r` (Connect to a
-server…) opens the box that chooses a folder at `ssh://`, which lists the
-hosts `~/.ssh/config` names (and the files it includes, `Include`): those
+server…) opens the box that chooses a folder at `ssh://` (its field says
+Server), which lists the
+hosts `~/.ssh/config` names, each with ⇄ (not a folder's sign) (and the files it includes, `Include`): those
 gone to lately first, each followed by the last three folders opened
 there, then the rest by name; one it does not name is typed
 (`ssh://me@devbox`) and offered as it is.
@@ -3109,11 +3182,16 @@ where its threads waited:
   on the PATH and in `~/.local/bin`); its memory by **memray** (`python -m
   memray run`, then `memray transform speedscope`: the allocations that
   make up its high-water mark), installed in that Python or on the PATH.
-  Tachyon is passed over on a Mac unless blit runs as root (it must read
-  the program's memory); `BLIT_PY_PROFILER=py-spy` (or `tachyon`) in
-  blit's environment chooses one.
-  Where none is installed, Record says what to install. Time waiting and
-  Every allocation are not recorded for Python (Record says so).
+  Where neither can, its time is recorded by the standard library's
+  **cProfile** (`python -m cProfile`), which every Python has: it times
+  every call, so calls cost more than they do, and the profile's heading
+  says so. Tachyon and py-spy are passed over on a Mac unless blit runs
+  as root (they must read the program's memory), so there cProfile is
+  what records; `BLIT_PY_PROFILER=py-spy`, `tachyon` or `cprofile` in
+  blit's environment chooses one. The Profile tab says which will record
+  (and has no Call stack row: the stacks are Python's). Where memray is
+  not installed, Record says what to install. **Measure** offers only
+  the program's time and its memory.
 - **Program**: chosen in the box that opens files. An `ssh://host/path`
   program is recorded on that machine, with that machine's profiler (see
   [Working on another machine](#working-on-another-machine)).
@@ -3125,7 +3203,7 @@ where its threads waited:
 - **Call stack**: frame pointers (the default) or DWARF, for perf and
   programs built without frame pointers.
 - **Inline performance labels**: on or off.
-- **Record**: what the next recording is of, chosen in turn:
+- **Measure**: what the next recording is of, chosen in turn:
   - **Time on the CPU**: samples of what runs (the Time Profiler; perf).
   - **Memory first touched**: every page the program writes for the
     first time, by where it was written, in bytes: its new memory, as the
@@ -3213,10 +3291,18 @@ Each recording opens in a tab of its own:
 - A **flame graph**: each function above what called it, as wide as its
   share of the time. Click a frame to zoom into it; Esc zooms back out.
   The line at the bottom names the frame under the mouse with its total
-  and self time.
+  and self time. A graph deeper than its rows starts scrolled past the
+  trunk every sample goes through (`_start`, the runtime, `main` when it
+  only calls one thing), so what it branches into and the hottest frames
+  are in view; the line above the graph says how many levels are out of
+  view, and the wheel over the graph scrolls it. A frame's name is short:
+  no namespaces, classes or arguments (an operator keeps its class,
+  `vector::operator[]`).
 - The **functions**, by self time, with total time and source line. Up
   and Down choose one (its frames light up in the graph); Enter or a
-  double click opens its source.
+  double click opens its source. A name is whole, without libc++'s
+  `__1::` and `[abi:…]` or a container's default allocator; in a narrow
+  tab the source column goes before the name is cut short.
 - **Bottom-up**: `b` turns the graph over: the functions the time was
   spent in at the bottom, each as wide as its own time, with what called
   them above, out to the outermost caller. `b` again goes back.
@@ -3231,12 +3317,17 @@ Each recording opens in a tab of its own:
   heading says which); a click or Esc gives all of it back.
 - **Comparing**: "Compare with a profile…" in a profile's tab chooses
   another of those made or opened as the earlier, and opens the two
-  compared. The later's flame graph has each frame coloured by how its
-  share of the time moved since: red where it grew, blue where it shrank,
-  the stronger the more, grey where it stayed about the same (a path the
-  earlier had not counts as grown). In place of the list, each function's
-  own share before and after and the change in points, those that moved
-  most first, with any the later no longer has.
+  compared. The heading says what it came to in all ("0.72 s → 0.09 s
+  (−87%)"). They are compared by time: the later's flame graph has each
+  frame coloured by how much more or less time it took: red where it
+  grew, blue where it shrank, the stronger the more, grey where it stayed
+  about the same (a path the earlier had not counts as grown), so a
+  program made 8x faster is blue all over. In place of the list, each
+  function's own time before and after and the change, those that moved
+  most first, with any the later no longer has. `s` compares by share
+  instead (where the time went, whatever it came to: after a speedup,
+  what was left takes a bigger share), and back. Profiles that count
+  different things (time and bytes) are compared by share only.
 - **Threads.** The Profile tab lists the threads of the profile shown
   (when it has more than one), the heaviest first, with each one's share:
   Enter on one shows its own flame graph and its own functions in the
@@ -3601,7 +3692,12 @@ where the dot goes (on a test's mark or a fold's, the mark's own click).
 The breakpoints and the expressions watched are kept in the folder's
 session. **F5** starts debugging: the first time it asks which
 program, and the side panel's **Debug** tab (Cmd+Shift+D) keeps it, with
-its arguments and working directory. Where the folder has a build (the
+its arguments and working directory. Where no run configuration or choice
+says, and the folder's build has made a program (the newest under
+`build*/`, `cmake-build-*/`, `builddir/` or `out/` that this machine runs,
+not a library and not a test by its name), that is what F5 debugs, and
+the tab shows it as `build/debug/ring · the build's`; the Profile tab's
+Record takes it too. Where the folder has a build (the
 [run configuration](#run-configurations)'s `build`, else the Build tab's
 Build, or make's `make`), F5 runs it first, in the output terminal, and
 debugs only if it went well (one that fails says so, and nothing starts).
@@ -3623,6 +3719,16 @@ debugs only if it went well (one that fails says so, and nothing starts).
 | The Debug tab | Cmd+Shift+D |
 | The debug console (and from there, back to the file) | Cmd+Option+Y |
 | In the Debug tab, on a variable: set its value / watch its writes / its memory | F2 / W / M |
+
+The Debug tab's top says what F5 debugs and with what: under
+**Configuration**, the run configuration it is from and the file it is
+written in (*inventory (run.json)*, *app (launch.json)*, a CMake target's
+*inventory (CMake)*), then the debugger (*· gdb*, *· lldb-dap*, *·
+debugpy*, a board's *· gdb with probe-rs*); a program chosen in the box
+has the debugger beside **Program**. A run configuration written in
+`.blit/run.json` (or `.vscode/launch.json`) while the Run button runs a
+build task or one of CMake's targets becomes what Run and F5 run, and blit
+says so; one chosen with Space is kept.
 
 Where it stops, the line has an arrow in the gutter and says why, and its
 file comes to the front. The Debug tab shows the threads (when there is
@@ -3658,6 +3764,10 @@ it, Delete takes it away), and what the program printed.
   a breakpoint if it has none), or, with the Debug tab's keyboard on one,
   on that breakpoint. One that waits for something is a diamond in the
   gutter, and the tab says what it waits for (`count.c:8 if x == 2, hit 3`).
+  A condition the debugger cannot evaluate (lldb and gdb then stop there as
+  if there were none) is said as the stop's reason, *Stopped (the condition
+  strlen(name) >= 16 could not be evaluated: 'strlen' has unknown return
+  type; ...)*, and on the breakpoint's row, until Shift+F9 changes it.
 - **What the debugger says of them.** A breakpoint it has not verified
   (in a library not loaded yet, or on a line it has no code for) is
   hollow in the gutter and in the Debug tab, which says *not verified*
@@ -3787,7 +3897,9 @@ it, Delete takes it away), and what the program printed.
   (OpenOCD's or a probe's own commands: `monitor reset halt`): gdb passes
   it on, and to lldb-dap it goes as lldb's
   `process plugin packet monitor`. The function keys stay the debugger's:
-  F10 there steps, the source showing in the split above. With Vim's keys,
+  F10 there steps, the source showing in the split above (and so they do
+  in a terminal tab while a session is under way: F5 to F7, F10, F11,
+  with Shift or Cmd, are the debugger's, not the terminal's). With Vim's keys,
   Esc leaves the line for the lines above (Vim's keys move over them), and
   i or a comes back to it.
 - **Exceptions.** The Debug tab lists the exceptions the debugger can stop
@@ -3921,7 +4033,12 @@ with neither, it says so.
 Each task is a command run by the shell. Enter runs the one chosen; Space
 makes it the one the **Run button** at the window's top right runs
 (`▶ Build (debug)`, or `■ Stop` while it runs), and **Cmd+Shift+B** runs
-that one from anywhere. The output is in a terminal tab in the
+that one from anywhere. Only Space (and a folder's first run, when none is
+chosen yet) changes what the button runs: a task run with Enter, a
+configure blit runs for a CMake configuration, or the tests' build leave
+it as it was. A configuration whose program is for another machine (a
+board's firmware) is never run here: one with a `board` is flashed and its
+console opened. The output is in a terminal tab in the
 [terminals' split](#terminal) below the text (brought back if Ctrl+\` hid
 it), used again by the next run (a run still going there is ended), and the
 keyboard stays where it was. When it ends the tab says how, and
@@ -3986,7 +4103,16 @@ instead: `▶ Build · failed (cmake is not installed)`, "cmake is not
 installed on this Mac" (or on the host the folder is on) under its
 heading in the Problems tab, "Build failed: cmake is not installed on
 this Mac" from F8 and at the end of its tab, and "cmake is not installed"
-on its row. In the text they are marked as
+on its row; a program behind `nice`, `env`, `timeout`, `taskset` or
+`time` is named the same way. A file that is not there is said as that
+(`failed (build/inventory is not there (not built yet?))`), and one that
+cannot be run (126) as that (`failed (run.py cannot be run (not
+executable; ...))`). A task or a run on this machine also finds the
+programs blit finds by itself where they are installed though the PATH has
+not got them (MATLAB in `/Applications`, Vivado in `/tools/Xilinx`): their
+folders go after its PATH. On another machine, `~/.local/bin`,
+`~/.cargo/bin` and the like go after the login shell's PATH there where
+it has not got them. In the text they are marked as
 the language server's problems are, in the split with the keyboard: a
 wavy underline in the colour of the kind, from the column the tool gave
 over the word there (the line's text, where it gave no column), and the
@@ -4619,9 +4745,22 @@ as written, a title or a heading as a `%%` section line, its text as `%`
 comment lines (equations, pictures and the outputs saved with it are left
 out). A MAT-file opens as a table ("Tables", below).
 
-There is no MATLAB debugger yet: MathWorks' language server has one (its
-debug adapter's messages go inside the language server's own, and the
-code runs in the MATLAB it started), which blit does not talk to yet.
+**Debugging and profiling a MATLAB run configuration** are MATLAB's
+own, not a native debugger's or profiler's on its launcher:
+
+- **F5** starts MATLAB at its prompt in a terminal tab, sets the
+  breakpoints in `.m` files there (`dbstop`, with their conditions), and
+  runs the statement: it stops at them at `K>>`, where `dbstep`,
+  `dbcont`, `dbquit` and `whos` are MATLAB's (the Debug tab says the
+  debugger is "MATLAB's, in a terminal"). The Debug tab's own stepping
+  and variables are not for it yet: MathWorks' language server has a
+  debug adapter, whose messages go inside the language server's own,
+  which blit does not talk to yet.
+- **Record** (the Profile tab) runs the statement with `matlab -batch`
+  under MATLAB's profiler (`profile on`, the statement, `profile off`),
+  and `blit_profile` (beside `blit_figures`) writes what it timed for
+  blit: a profile of the functions, each one's time shared out among its
+  callers, with each line's time and how often it ran beside the code.
 
 ### Another editor's tasks and launch configurations
 
@@ -4832,8 +4971,12 @@ it:
   setting, else 0) and pgrcmd's `xcf` (its chain file, else the newest
   `.xcf` under the folder); `bitstream` beside it is an FPGA's.
 
-The Debug tab shows the board's probe and port under **Board** for a
-configuration that has one.
+The Debug tab shows the board's probe, its serial number and its port
+under **Board** for a configuration that has one, each on a row of its own,
+and **Firmware** (its ELF) in place of a program's arguments and folder. A
+board whose probe has no debugger to go through (a DFU or other boot ROM)
+says so there, and F5 says what to do (a `"debug"` on the board, or an SWD
+probe) rather than debug the firmware as a program of this machine's.
 
 **The Boards view**: where openFPGALoader is installed (on the project's
 machine), the same list has the FPGA boards and cables it sees, each
@@ -4883,7 +5026,10 @@ only a serial port, whose ELF a Pico SDK build made: its `CMakeCache.txt`
 says so), dfu-util for an STM32's DFU boot ROM. pyOCD,
 STM32CubeProgrammer, iceprog, ecpprog and pgrcmd are run where the
 board's `flash` names them. Each is run by its path on the machine the
-project is on, and blit says so when it is not there:
+project is on, and blit says so when it is not there. **Program the
+FPGA's flash** asks first ("Don't" the first answer), with the command it
+runs under the question: what is written stays, and the board starts
+from it from then on.
 
 | Tool | What runs |
 |---|---|
@@ -5291,12 +5437,18 @@ meaning, grouped as the tool groups them. Press `r` to read them again.
 In the option bytes, Enter writes the value you type (`-ob NAME=VALUE`),
 then reads the table again.
 
-**Actions that cannot be undone are refused unless the board opts in.**
-These are read-out protection level 2 (RDP `0xCC`, which turns the debug
-port off for good) and burning an eFuse. Opting in means adding
+**Actions that cannot be undone are not listed unless the board opts
+in.** These are read-out protection level 2 (RDP `0xCC`, which turns the
+debug port off for good) and burning an eFuse; the list says which it
+leaves out, and why. Opting in means adding
 `"actions": { "irreversible": true }` to the board in `.blit/run.json`.
 Even then blit asks once, stating the effect in words, with "Don't" as
-the first answer. Without the opt-in, the eFuses table is read only.
+the first answer and the command it runs under the question. Without the
+opt-in, the eFuses table is read only, and writing RDP `0xCC` in the
+option bytes is refused. An erase (and Remove read-out protection, which
+erases) asks first too, the command shown. A board flashed through the
+STM32 DFU boot ROM gets its STM32 actions over USB (`-c port=usb1`), not
+through a probe it may not have.
 
 ### Stack depth
 
@@ -5819,7 +5971,11 @@ GoogleTest, Catch2 and doctest tests registered with it too:
 `ctest --show-only=json-v1`), and pytest's (`--collect-only`; `-m
 pytest` of the [project's Python](#the-projects-python), so its
 `.venv`'s or `uv run`'s; with none, the `pytest` on the PATH, else
-`python3 -m pytest`). They are
+`python3 -m pytest`). A Build tab task that runs the tests (`make
+test`, `make check`, `npm test`: one whose name ends in "test", "tests"
+or "check", not CMake's or Python's, whose runners list theirs) is an
+entry of its own, under "Build tab": running it runs the task, and it is
+marked by how the task ended. They are
 grouped by build folder and by file, each with how its last run went: a
 tick, a cross with the failure's message, a dash for one skipped, a dot
 for one not run. Where none are found, the tab says what pytest (or the
@@ -5988,6 +6144,10 @@ search when it does.
 | HIP | CMake with `LANGUAGES HIP` | program or library, GPU targets (those of the machine's GPUs, from `rocm_agent_enumerator`), standard, ROCm libraries (those installed), host libraries from vcpkg, GPU tests (skipped where there is no GPU), sanitizers, a rocprofv3 script |
 | C | CMake, Meson or make | program or library, standard, libraries from vcpkg (CMake) or pkg-config, tests, warnings, sanitizers, hardening |
 | Python | uv or pip | application, library or script (PEP 723), Python version, layout, build backend, dependencies and dev dependencies from PyPI, a command, pytest or unittest, Ruff, a type checker |
+| FPGA | the Basys 3, Vivado in non-project mode, make | SystemVerilog or Verilog, a testbench run by Icarus Verilog or Verilator, Verilator's lint |
+| STM32 | STM32H743 firmware, CMake with Arm's GCC | the LED's pin, flashed through the DFU boot ROM (dfu-util) or an ST-LINK (probe-rs), clangd |
+| ESP-IDF | Espressif's IDF | the chip (ESP32-S3, ESP32, ESP32-C3, ESP32-C6), clangd |
+| MATLAB | a package, `buildtool` | tests (`functiontests`), code checks, a run configuration |
 
 Headers go in `include/NAME/`, sources in `src/`; a program is a library
 of what it does and a small `main`, so its tests have something to link.
@@ -5998,6 +6158,34 @@ Run button and points `.clangd` at).
 Once the files are written blit runs `git init` and the configure (or
 the venv, or `uv add`) in the Build tab's output terminal, opens the main
 file, and makes the folder the working folder.
+
+**The boards' kinds.** An FPGA project is a top module that puts the
+switches on the LEDs and blinks the last once a second, the Basys 3's
+pins for them (`constraints/basys3.xdc`, from Digilent's master file),
+`build.tcl` (synthesis to `build/top.bit`, with the timing and
+utilization reports the Build tab reads: see FPGA build results) and a
+Makefile: `make` builds the bitstream with Vivado (`VIVADO=...` for
+another), `make test` runs the testbench, `make lint` Verilator's lint.
+Its run configuration has the board, so the Run button builds, then
+programs the FPGA with openFPGALoader (`-b basys3`).
+
+An STM32 project is firmware with no vendor library: a linker script
+for the STM32H743's flash and DTCM, a startup file (the FPU on, `.data`
+and `.bss` set up), and a `main` that blinks the LED's pin (PB0, the
+Nucleo-H743ZI's LD1, unless another is typed). Its CMake toolchain file
+finds `arm-none-eabi-gcc` on the `PATH`, under `$ARM_TOOLCHAIN`, or where
+Arm's installers put it (`~/.local/opt/arm-gnu-toolchain-*`,
+`/Applications/ArmGNUToolchain/*`, `/opt/arm-gnu-toolchain-*`); the
+build writes the `.bin` beside the ELF. Its run configuration has the
+board: Run builds and flashes it, by dfu-util (BOOT0 high and a reset
+first) or by probe-rs, which F5 debugs it with too.
+
+An ESP-IDF project is the IDF's own layout (`main/`, `sdkconfig.defaults`
+with the chip), which the Build tab finds with its Flash and Monitor; it
+needs `IDF_PATH` (the IDF's `export.sh`) as `idf.py` does. A MATLAB
+project is a package (`+NAME/`), `main.m` (the run configuration's), tests
+in `tests/` and a `buildfile.m` whose default tasks check the code and
+run the tests.
 
 **Libraries are looked up, not ticked from a list of a few.** Enter on a
 Libraries row opens a search of them; choosing one adds it (or takes it
@@ -6022,6 +6210,9 @@ away) and the search comes back for the next. Where they come from:
   cannot be fetched, the search says why under it (curl's own words, or
   `curl is not installed on this Mac`).
 
+HIP where ROCm is not (on a Mac) says so beside the kind, `No ROCm on
+this Mac`, and under the form that a Location of `ssh://host/...` makes
+it on a machine that has it.
 A Python project's manager is uv where uv is installed, else pip, and the
 Manager row then says so (`uv is not installed on this Mac, so pip is
 used`). On another machine all of this is that machine's: its vcpkg,
@@ -8025,7 +8216,7 @@ src/dap.*          the Debug Adapter Protocol: the debugger's process (here or r
 src/appdebug.cpp   debugging: breakpoints, the session, the Debug tab, the stopped line
 src/build.*        what a folder builds with: CMake, Meson, make, autotools, Ninja, uv and pip, and their tasks
 src/appbuild.cpp   the Build tab, the Run button, the output terminal; the folder looked at on a thread
-src/project.*      new projects: the kinds (C++, HIP, C, Python), their fields, the files and commands they make
+src/project.*      new projects: the kinds (C++, HIP, C, Python, FPGA, STM32, ESP-IDF, MATLAB), their fields, the files and commands they make
 src/libraries.*    where libraries are looked up: vcpkg's ports and usage notes, ROCm's packages, pkg-config, PyPI
 src/fsio.*         files and small commands, here or on another machine
 src/markdown.*     Markdown parsed and laid out as rows of styled cells (blocks, inline styles, tables, lists)

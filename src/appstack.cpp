@@ -96,7 +96,7 @@ void App::stack_show() {
             if (fs_read(f, &text, 64u << 20)) g->add_su(text, parent_of(f));
         }
         g->solve();
-        if (ci.empty() && su.empty()) why = "No stack usage files (.su, .ci) under " + dir + ": compile with GCC's -fstack-usage -fcallgraph-info=su (GCC 10 on)";
+        if (ci.empty() && su.empty()) why = "No stack usage files (.su, .ci) under " + dir + ": compile with -fstack-usage (GCC's or clang's) for each function's frame, and GCC's -fcallgraph-info=su (GCC 10 on; clang has none) for the calls between them";
         std::lock_guard l(ui->mu);
         ui->got = std::move(g);
         ui->why = std::move(why);

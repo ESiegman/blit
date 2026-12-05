@@ -72,6 +72,18 @@ def test_offered_each_time(t):
             "hunspell is not installed on %s [Install]" % t.machine)
 
 
+def test_one_message_for_one_program(t):
+    setup(t)
+    said = "No language server for CMake: none of hunspell or cmake-language-server is installed on %s (lsp.servers in Settings)" % t.machine
+    shown = lambda script: run(t, script).split(" ;; ")[-1]
+    t.check("said first, then offered: that message gets Install, no second one", shown("lua:blit.notify(%r, 'warn');missing:hunspell;frame;toastdump" % said),
+            said + " [Install]")
+    t.check("offered first, then said: the same", shown("missing:hunspell;frame;lua:blit.notify(%r, 'warn');frame;toastdump" % said),
+            said + " [Install]")
+    t.check("another program said missing: a message of its own", shown("missing:hunspell;frame;lua:blit.notify('hunspell-extra is not installed on %s', 'warn');frame;toastdump" % t.machine),
+            "hunspell is not installed on %s [Install] | hunspell-extra is not installed on %s" % (t.machine, t.machine))
+
+
 def test_asked_then_installed(t):
     setup(t)
     got = run(t, "missing:hunspell;toastclick;installwait;finddump;key:Return;installwait;finddump;text:pw;key:Return;installwait;installdump")

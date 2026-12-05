@@ -222,6 +222,7 @@ private:
     // they add to it depends on the tool's.
     enum : u8 { kHeldNone, kHeldVerilator, kHeldDiagram, kHeldPyright, kHeldNotes, kHeldSpirv, kHeldMacUndefined, kHeldMacDuplicate } tool_held_ = kHeldNone;
     BuildProblem tool_problem_;
+    bool tool_vl_timed_ = false;  // (the problem held is a Verilator model's, said as it ran: its $stop folds into it)
     bool tool_problem_ld_ = false;  // (a linker's: counted in tool_ld_found_)
     // The last line that could head Ruff's or naga's diagram (its place is
     // on the line under it: " --> a.py:3:5", "┌─ s.wgsl:2:9"), and which.
@@ -232,6 +233,7 @@ private:
     std::string tool_ld_fn_;
     u64 tool_ld_fn_at_ = 0;
     u32 tool_ld_found_ = 0;
+    size_t tool_ld_last_ = 0;  // (count_ after ld's last problem was added: for a note under it)
     // Whose bare "ERROR:" and "Warning:" lines these are (Yosys's or
     // nextpnr's), and the files their commands named, as make echoed them.
     enum : u8 { kRunNone, kRunYosys, kRunNextpnr } tool_run_ = kRunNone;
@@ -376,6 +378,8 @@ private:
     double wns_ = 0, tns_ = 0, whs_ = 0;
     u32 failing_ = 0;
     bool vivado_read_ = false;
+    bool timing_said_ = false;  // (Vivado's timing not met: said once a run)
+    void vivado_timing_said();
     std::string constraints_;  // (as written)
     std::string summary_;
 

@@ -138,6 +138,125 @@ bool parse_pyprof(std::string_view text, Profile* out, std::string* why) {
     return true;
 }
 
+bool parse_matlab_profile(std::string_view text, Profile* out, std::string* why) {
+    json::Doc doc;
+    if (!doc.parse(std::string(text)) || !doc.root()["blit_matlab_profile"].exists()) return *why = "not MATLAB's profile as blit writes it", false;
+    struct F {
+        std::string name, file;
+        double total = 0, self = 0;
+        u32 line = 0;
+        std::vector<std::pair<u32, double>> kids;  // (each child, and the time this one's calls of it took)
+        std::vector<u32> parents;
+    };
+    std::vector<F> fs;
+    const json::Value list = doc.root()["functions"];
+    for (const json::Value f : list) {
+        F x;
+        x.name = std::string(f["name"].str());
+        x.file = std::string(f["file"].str());
+        x.total = f["total"].number(0);
+        double under = 0;
+        for (const json::Value k : f["children"]) {
+            const i64 i = k.at(0).integer(0) - 1;  // (MATLAB's indices from 1)
+            if (i < 0 || static_cast<size_t>(i) >= list.size()) continue;
+            x.kids.emplace_back(static_cast<u32>(i), k.at(1).number(0));
+            under += k.at(1).number(0);
+        }
+        x.self = std::max(0.0, x.total - under);
+        for (const json::Value k : f["parents"])
+            if (const i64 i = k.integer(0) - 1; i >= 0 && static_cast<size_t>(i) < list.size()) x.parents.push_back(static_cast<u32>(i));
+        for (const json::Value l : f["lines"]) {
+            const u32 line = static_cast<u32>(l.at(0).integer(0));
+            if (line && (!x.line || line < x.line)) x.line = line;
+        }
+        fs.push_back(std::move(x));
+    }
+    Profile& p = *out;
+    // The roots: what nothing called (the statement's own: a script, a
+    // function); and, as cProfile's, the heaviest of what only a cycle calls.
+    std::vector<u32> roots;
+    for (u32 i = 0; i < fs.size(); ++i)
+        if (std::ranges::all_of(fs[i].parents, [&](u32 c) { return c == i; })) roots.push_back(i);
+    std::vector<bool> covered(fs.size(), false);
+    auto reach = [&](u32 from) {
+        std::vector<u32> todo{from};
+        covered[from] = true;
+        while (!todo.empty()) {
+            const u32 at = todo.back();
+            todo.pop_back();
+            for (const auto& [k, t] : fs[at].kids)
+                if (!covered[k]) covered[k] = true, todo.push_back(k);
+        }
+    };
+    for (const u32 r : roots) reach(r);
+    double top = 0;
+    for (const F& f : fs) top = std::max(top, f.total);
+    for (;;) {
+        u32 best = ~0u;
+        for (u32 i = 0; i < fs.size(); ++i)
+            if (!covered[i] && fs[i].total > top * 0.01 && (best == ~0u || fs[i].total > fs[best].total)) best = i;
+        if (best == ~0u) break;
+        roots.push_back(best);
+        reach(best);
+    }
+    double total = 0;
+    for (const u32 r : roots) total += fs[r].total;
+    const double least = total * 1e-5;
+    int budget = 200000;
+    std::vector<u32> path;
+    std::vector<Profile::Frame> stack;
+    auto emit = [&](double secs) {
+        const u64 w = static_cast<u64>(std::llround(secs * 1e9));
+        if (!w) return;
+        stack.clear();
+        for (size_t k = path.size(); k-- > 0;) {  // (innermost first)
+            const F& f = fs[path[k]];
+            stack.push_back({f.name, f.file.empty() ? std::string_view("built-in") : std::string_view(f.file), f.file, f.line});
+        }
+        p.add(stack, w);
+        --budget;
+    };
+    auto walk = [&](auto& self, u32 fn, double t) -> void {
+        if (budget <= 0) return;
+        const F& f = fs[fn];
+        const double share = f.total > 0 ? t / f.total : 0;
+        path.push_back(fn);
+        emit(f.self * share);
+        std::vector<std::pair<u32, double>> kids = f.kids;
+        std::ranges::sort(kids, [](const auto& a, const auto& b) { return a.second > b.second; });
+        for (const auto& [k, edge] : kids) {
+            const double kt = edge * share;
+            if (kt < least || std::ranges::find(path, k) != path.end()) continue;  // (recursion: in the call it came round to)
+            self(self, k, kt);
+        }
+        path.pop_back();
+    };
+    std::ranges::sort(roots, [&](u32 a, u32 b) { return fs[a].total > fs[b].total; });
+    for (const u32 r : roots) walk(walk, r, fs[r].total);
+    // Each line's time, and how often it ran.
+    for (size_t i = 0; i < fs.size(); ++i) {
+        if (fs[i].file.empty()) continue;
+        for (const json::Value l : list.at(i)["lines"]) {
+            const u32 line = static_cast<u32>(l.at(0).integer(0));
+            if (!line) continue;
+            ProfileLine& pl = p.lines[fs[i].file][line];
+            const u64 ns = static_cast<u64>(std::llround(l.at(2).number(0) * 1e9));
+            pl.self += ns, pl.total += ns;
+            pl.hits += static_cast<u64>(l.at(1).integer(0));
+        }
+    }
+    if (!p.samples) return *why = "MATLAB's profiler timed nothing", false;
+    p.unit = "ns";
+    p.backend = "MATLAB's profiler";
+    if (budget <= 0) p.note = "its call tree cut at 200,000 paths";
+    // (Its own code: what is not MATLAB's, in its toolbox folders, nor built in.)
+    for (size_t i = 1; i < p.funcs.size(); ++i) {
+        const std::string& file = p.funcs[i].file;
+        p.funcs[i].own = !file.empty() && file.find("/toolbox/") == std::string::npos;
+    }
+    return true;
+}
+
 bool parse_scalene(std::string text, Profile* out, std::string* why) {
     json::Doc doc;
     if (!doc.parse(std::move(text))) return *why = "not JSON", false;
@@ -1226,6 +1345,11 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
         return ok;
     }
     if (t.starts_with('{')) {
+        if (t.substr(0, 64).find("\"blit_matlab_profile\"") != std::string_view::npos) {
+            const bool ok = parse_matlab_profile(t, out, why);
+            if (ok && out->program.empty()) out->program = std::string(base_of(path));
+            return ok;
+        }
         if (t.find("\"blit_profile\"") != std::string_view::npos) return Profile::from_json(text, out, why);
         if (t.find("\"elapsed_time_sec\"") != std::string_view::npos && t.find("\"files\"") != std::string_view::npos) return parse_scalene(std::move(text), out, why);
         const bool ok = parse_speedscope(std::move(text), out, why);
@@ -1334,6 +1458,28 @@ with open(path, "rb") as f:
             for caller, edge in callers.items():
                 callees.setdefault(caller, []).append((fn, edge[3] if len(edge) > 3 else edge))
         roots = [fn for fn, v in raw.items() if not v[4] or all(c == fn for c in v[4])]
+
+        def reach(starts):
+            seen, todo = set(starts), list(starts)
+            while todo:
+                for kid, _ in callees.get(todo.pop(), ()):
+                    if kid in raw and kid not in seen:
+                        seen.add(kid)
+                        todo.append(kid)
+            return seen
+
+        # A function called only from a cycle it is in (python -m cProfile -m:
+        # exec, runpy's _run_code, exec again) has no caller-less root above
+        # it: the heaviest left out is a root too, until all that took time is in.
+        covered = reach(roots)
+        top = max((v[3] for v in raw.values()), default=0)
+        while True:
+            left = [fn for fn in raw if fn not in covered and raw[fn][3] > top * 0.01]
+            if not left:
+                break
+            fn = max(left, key=lambda f: raw[f][3])
+            roots.append(fn)
+            covered |= reach([fn])
         total = sum(raw[fn][3] for fn in roots) or 1e-9
         least = total * 1e-5  # (a path under a hundred-thousandth of it not followed)
         budget = [200000]
@@ -1352,9 +1498,7 @@ with open(path, "rb") as f:
                 kt = edge_ct * share
                 if kt < least or kid not in raw:
                     continue
-                if frame(*kid) in path:  # (recursion: its time stays with the call that came round again)
-                    out["stacks"].append([list(path) + [frame(*kid)], int(round(kt * 1e9))])
-                    budget[0] -= 1
+                if frame(*kid) in path:  # (recursion: its time is in the call it came round to already, whose own time and callees are of every level)
                     continue
                 walk(kid, kt, path)
             path.pop()

@@ -269,7 +269,16 @@ void App::test_find() {
     if (u.worker.joinable()) u.worker.join();
     u.looking = true;
     ++test_gen_;
-    u.worker = std::jthread([&u, root, py = py_ui(), runners = test_runners()] {
+    // The Build tab's tasks that run the tests (`make test`, `make check`,
+    // `npm test`), where no runner here lists them one by one: each an
+    // entry of its own, that runs the task (and is marked by how it ended).
+    std::vector<std::pair<std::string, std::string>> task_tests;  // (its name, its key)
+    for (const BuildTask& t : build_tasks()) {
+        const std::string_view n = t.name;
+        if (!t.config && t.system != "CMake" && t.system != "Python" && (n.ends_with(" test") || n.ends_with(" tests") || n.ends_with(" check")))
+            task_tests.emplace_back(t.name, t.system + "\t" + t.name);  // (task_key's form)
+    }
+    u.worker = std::jthread([&u, root, py = py_ui(), runners = test_runners(), task_tests] {
         TestUi::Found f;
         f.root = root;
         auto configured = [](const std::string& d) { return fs_kind(d + "/CTestTestfile.cmake") == 1; };
@@ -430,11 +439,19 @@ void App::test_find() {
                 }
             }
         }
+        for (const auto& [name, key] : task_tests) {
+            TestCase t;
+            t.runner = TestCase::kOutput;
+            t.id = t.name = name;
+            t.group = "Build tab";
+            t.dir = key;
+            f.tests.push_back(std::move(t));
+        }
         if (!runner_said.empty()) said = runner_said + (said.empty() ? "" : "; " + said);
         if (no_ctest) said = not_installed("ctest", host) + (said.empty() ? "" : "; " + said);
         if (no_ctest) f.missing = not_installed("ctest", host) + ", so CTest's tests are not listed";
         if (f.tests.empty())
-            f.note = dirs.empty() && !python ? "No tests found: CTest's are found in a build folder that has been configured, pytest's beside a test_*.py"
+            f.note = dirs.empty() && !python ? "No tests found: CTest's are found in a build folder that has been configured, pytest's beside a test_*.py, and a build's test task (make test) in the Build tab"
                      : said.empty()          ? "No tests found"
                                              : "No tests found: " + said;
         {
@@ -475,6 +492,7 @@ void App::test_sync() {
     // A task's output's tests stay, unless a runner here has them now (its own takes how it went, if it has not run).
     for (TestCase& old : u.tests) {
         if (old.runner != TestCase::kOutput) continue;
+        if (std::ranges::any_of(f->tests, [&](const TestCase& t) { return t.runner == TestCase::kOutput && t.id == old.id && t.group == old.group; })) continue;  // (a task listed again: how it went, taken above)
         const auto same = std::ranges::find_if(f->tests, [&](const TestCase& t) { return t.runner == TestCase::kCTest && t.id == old.id; });
         if (same == f->tests.end()) f->tests.push_back(std::move(old));
         else if (same->result == TestCase::kNotRun) same->result = old.result, same->message = old.message;
@@ -514,6 +532,8 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
     };
     if (!which.empty() && std::ranges::all_of(which, [&](size_t i) { return i < u.tests.size() && u.tests[i].runner == TestCase::kOutput; }))
         return run_task(u.tests[which[0]].dir);
+    if (which.empty() && u.looked && !u.looking && !u.tests.empty() && std::ranges::all_of(u.tests, [](const TestCase& t) { return t.runner == TestCase::kOutput; }))
+        return run_task(u.tests[0].dir);  // (all of them a task's: that task, `make test`)
     if (!u.looked || u.looking) {  // (found first; then it runs)
         std::vector<std::string> ids;
         for (const size_t i : which)
@@ -998,6 +1018,22 @@ void App::test_output(const std::string& task, const std::string& key, const std
     }
     ++test_gen_;
     dirty_ = true;
+}
+
+// A Build tab task the Tests tab lists as an entry of its own (`make
+// test`): passed or failed as it ended (stopped: not run).
+void App::test_task_ended(const std::string& task, int status, bool stopped) {
+    if (!testui_) return;
+    bool any = false;
+    for (TestCase& t : testui_->tests)
+        if (t.runner == TestCase::kOutput && t.group == "Build tab" && t.id == task) {
+            t.result = stopped || status < 0 ? TestCase::kNotRun : status == 0 ? TestCase::kPassed : TestCase::kFailed;
+            any = true;
+        }
+    if (any) {
+        ++test_gen_;
+        dirty_ = true;
+    }
 }
 
 // The Tests tab's run's pytest tests, each as it ends (blit's plugin's

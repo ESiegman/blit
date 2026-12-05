@@ -469,8 +469,13 @@ button: ▶ fw · Loaded into SRAM in N s | row: done · Loaded into SRAM in N s
 openFPGALoader -b basys3 --usb-serial-num 210183A8F2C1 build/top.bit""",
     )
     t.check(
+        "the FPGA's flash: asked first, the safe answer first and the command under",
+        [l for l in flash(t, "ofl-flash", "command:Program the FPGA's flash;flashwait;finddump;key:Return;buildwait").split("\n") if l.startswith("pick")],
+        ["pick [] (Runs: ~/bin/openFPGALoader -b basys3 --usb-serial-num 210183A8F2C1 -f --verify build/top.bit) 2 : >Don't Write it: the board starts from it from now on, in place of what its flash holds"],
+    )
+    t.check(
         "Basys 3: the FPGA's flash, verified",
-        flash(t, "ofl-flash", "command:Program the FPGA's flash;flashwait;progresswait:Program 38%;progressdump;" + END),
+        flash(t, "ofl-flash", "command:Program the FPGA's flash;flashwait;key:Down;key:Return;progresswait:Program 38%;progressdump;" + END),
         """button: ■ Program 38% | row: Load ✓ · Erase ✓ · Program 38%
 button: ▶ fw · Flashed in N s, verified | row: done · Flashed in N s, verified
 openFPGALoader -b basys3 --usb-serial-num 210183A8F2C1 -f --verify build/top.bit""",
@@ -575,14 +580,14 @@ def test_the_fpgas_flash_through_vivado(t):
     board(t, '{%s, "chip": "xc7a35tcpg236-1", "flash": {"tool": "vivado", "board": "basys3"}}' % BASYS)
     t.check(
         "Basys 3 through Vivado: its Tcl, into its flash",
-        flash(t, "vivado-flash", "command:Program the FPGA's flash;flashwait;progresswait:Program;progressdump;" + END, timed=True),
+        flash(t, "vivado-flash", "command:Program the FPGA's flash;flashwait;key:Down;key:Return;progresswait:Program;progressdump;" + END, timed=True),
         """button: ■ Program | row: Connect ✓ · Load ✓ · Erase ✓ · Program
 button: ▶ fw · Flashed in 54.0 s, verified | row: done · Flashed in 54.0 s, verified
 """ + TCL_FLASH,
     )
     t.check(
         "(the same bitstream again: not written again)",
-        grep(flash(t, "vivado-flash", "command:Program the FPGA's flash;flashwait;" + END + ";command:Program the FPGA's flash;flashwait;buildwait;progressdump"), "^button", "^vivado"),
+        grep(flash(t, "vivado-flash", "command:Program the FPGA's flash;flashwait;key:Down;key:Return;" + END + ";command:Program the FPGA's flash;flashwait;buildwait;progressdump"), "^button", "^vivado"),
         """button: ▶ fw · Flashed in N s, verified | row: done · Flashed in N s, verified
 button: ▶ fw · Not programmed: unchanged since the last flash | row: Not programmed: unchanged since the last flash
 vivado -mode batch -nojournal -nolog -notrace -source FILE""",
@@ -605,7 +610,7 @@ def test_vivados_files_gone_after(t):
         return "\n".join(out)
 
     shell = shutil.which("zsh") or os.environ.get("SHELL", "/bin/sh")
-    flash(t, "vivado-flash", "command:Program the FPGA's flash;flashwait;" + END, env={"MCS": "1", "SHELL": shell})
+    flash(t, "vivado-flash", "command:Program the FPGA's flash;flashwait;key:Down;key:Return;" + END, env={"MCS": "1", "SHELL": shell})
     was_left = left()
     flash(t, "vivado", "command:Program the FPGA (SRAM);flashwait;" + END, env={"SHELL": shell})
     t.check("(the Tcl file, and the .mcs and .prm beside it, gone after)", was_left + left(), "")
@@ -628,14 +633,14 @@ def test_the_boards_own_flash_part(t):
     board(t, '{%s, "bitstream": "build/quad.bit", "flash": {"tool": "vivado", "board": "basys3", "cfgmem": "s25fl032p-spi-x1_x2_x4"}}' % BASYS)
     t.check(
         "the board's flash.cfgmem, and a quad SPI bitstream",
-        grep(flash(t, "vivado-flash", "command:Program the FPGA's flash;flashwait;" + END), "cfgmem_parts", "write_cfgmem"),
+        grep(flash(t, "vivado-flash", "command:Program the FPGA's flash;flashwait;key:Down;key:Return;" + END), "cfgmem_parts", "write_cfgmem"),
         """  | set p [lindex [get_cfgmem_parts s25fl032p-spi-x1_x2_x4] 0]
   | write_cfgmem -force -format mcs -size [expr {max(1, [get_property MEM_DENSITY $p] / 8)}] -interface SPIx4 -loadbit [list up 0x0 build/quad.bit] -file $m""",
     )
     board(t, '{%s, "bitstream": "build/single.bit", "flash": {"tool": "vivado", "board": "basys3"}}' % BASYS)
     t.check(
         "(a bitstream for one-bit SPI as Vivado writes it)",
-        grep(flash(t, "vivado-flash", "command:Program the FPGA's flash;flashwait;" + END), "write_cfgmem"),
+        grep(flash(t, "vivado-flash", "command:Program the FPGA's flash;flashwait;key:Down;key:Return;" + END), "write_cfgmem"),
         "  | write_cfgmem -force -format mcs -size [expr {max(1, [get_property MEM_DENSITY $p] / 8)}] -interface SPIx1 -loadbit [list up 0x0 build/single.bit] -file $m",
     )
 
@@ -646,7 +651,7 @@ def test_vivados_failure(t):
     board(t, '{%s, "flash": {"tool": "vivado", "board": "basys3", "cfgmem": "s25fl032p-spi-x1_x2_x4"}}' % BASYS)
     t.check(
         "Vivado told the wrong flash part: its words",
-        grep(flash(t, "vivado-flash-wrong", "command:Program the FPGA's flash;flashwait;" + END + ";scandump"), "^vivado", r"^  \|", v=True),
+        grep(flash(t, "vivado-flash-wrong", "command:Program the FPGA's flash;flashwait;key:Down;key:Return;" + END + ";scandump"), "^vivado", r"^  \|", v=True),
         """button: ▶ fw · 1 error | row: failed: exited with code 1
 problems: 1
 E vivado:1 Flash Programming Unsuccessful. Part selected s25fl032p, but part mx25l3273f detected.""",
@@ -869,7 +874,7 @@ iceprog -d s:0x0403:0x6010:FT6SK8LR -S build/top.bin""",
     )
     t.check(
         "iceprog: the flash, read back",
-        flash(t, "iceprog", "command:Program the FPGA's flash;flashwait;progresswait:Program 49%;progressdump;" + END),
+        flash(t, "iceprog", "command:Program the FPGA's flash;flashwait;key:Down;key:Return;progresswait:Program 49%;progressdump;" + END),
         """button: ■ Program 49% | row: Erase ✓ · Program 49%
 button: ▶ fw · Flashed 31.5 KB in N s, verified | row: done · Flashed 31.5 KB in N s, verified
 iceprog -d s:0x0403:0x6010:FT6SK8LR build/top.bin""",
@@ -971,7 +976,7 @@ def test_an_sram_load_always_runs(t):
     board(t, '{%s, "flash": {"tool": "openfpgaloader", "board": "basys3"}}' % BASYS)
     got = flash(t, "ofl-sram", "%s;go:a;buildwait;lua:os.remove('%s/a');%s;go:a;buildwait;progressdump" % (F, t.path("hold"), F))
     t.check("an SRAM load twice: run twice", got.split("\n")[0] + "\n" + runs(t), "button: ▶ fw · Loaded into SRAM in N s | row: done · Loaded into SRAM in N s\n2 runs")
-    got = flash(t, "ofl-flash", "command:Program the FPGA's flash;flashwait;go:a;buildwait;command:Program the FPGA's flash;flashwait;progressdump")
+    got = flash(t, "ofl-flash", "command:Program the FPGA's flash;flashwait;key:Down;key:Return;go:a;buildwait;command:Program the FPGA's flash;flashwait;key:Down;key:Return;progressdump")
     t.check("the FPGA's flash twice: the second not run", got.split("\n")[0] + "\n" + runs(t), "button: ▶ fw · Not programmed: unchanged since the last flash | row: Not programmed: unchanged since the last flash\n1 runs")
 
 

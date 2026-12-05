@@ -6,6 +6,7 @@ does when Vim asks it to save, close, split.)
 """
 
 import os
+import sys
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.syntax.grammars.systemverilog = { extensions = { \"sv\" } }\n"
 
@@ -93,7 +94,7 @@ def test_the_daily_commands_keys(t):
     # free), named in the command search beside the commands they run.
     setup(t)
     d = t.dir
-    t.check("gS: stage the change at the cursor", run(t, "frame;key:cmd+shift+p;text:stage the change at;finddump"), "commands [stage the change at] 4 : >Git: Stage the change at the cursor (gS) Git: Show all the changes Git: Show the old text of the change at the cursor Git: Unstage the change at the cursor")
+    t.check("gS: stage the change at the cursor", run(t, "frame;key:cmd+shift+p;text:stage the change at;finddump"), "commands [stage the change at] 4 : >Git: Stage the change at the cursor (gS) Git: Unstage the change at the cursor Git: Show all the changes Git: Show the old text of the change at the cursor")
     t.check("gL: the file's history", run(t, "frame;key:cmd+shift+p;text:the file's history;finddump"), "commands [the file's history] 2 : >Show the file's local history Git: The file's history (gL)")
     import re
 
@@ -229,11 +230,13 @@ def test_what_vim_asks_of_the_application(t):
     t.check("gT goes to the tab before", run(t, "frame;text::;text:e b.txt;key:Return;text:g;text:T;dump"), ">[a.txt* b.txt]")
     t.check(":q closes the tab", run(t, "frame;text::;text:e b.txt;key:Return;text::;text:q;key:Return;dump"), ">[a.txt*]")
     t.check(":q! closes without asking; the last tab leaves a new file", run(t, "frame;text:x;text::;text:q!;key:Return;dump"), ">[untitled*]")
-    t.check("Ctrl-W v splits", run(t, "frame;key:ctrl+W;text:v;dump"), "H([a.txt*] | >[untitled*])0.50")
-    t.check("Ctrl-W h gives the keyboard to the split on the left", run(t, "frame;key:ctrl+W;text:v;key:ctrl+W;text:h;dump"), "H(>[a.txt*] | [untitled*])0.50")
+    t.check("Ctrl-W v splits, the file shown in both (as Vim does)", run(t, "frame;key:ctrl+W;text:v;dump"), "H([a.txt*] | >[a.txt*])0.50")
+    t.check("Ctrl-W h gives the keyboard to the split on the left", run(t, "frame;key:ctrl+W;text:v;key:ctrl+W;text:h;dump"), "H(>[a.txt*] | [a.txt*])0.50")
     t.check("Ctrl-W s splits below, Ctrl-W c closes it again", run(t, "frame;key:ctrl+W;text:s;key:ctrl+W;text:c;dump"), ">[a.txt*]")
     t.check("in Insert mode Ctrl-W deletes a word, and v and h are letters", run(t, "frame;text:i;text:typed;key:ctrl+W;text:v;key:ctrl+W;text:h;vimdump"), "INSERT | -- INSERT -- | 1:2 | hhello world")
     t.check("another file comes to the front: Normal mode there", run(t, "frame;text:i;text:abc;open:%s/b.txt;text:x;vimdump" % d), "NORMAL |  | 1:1 | ther")
+    mod = "cmd" if sys.platform == "darwin" else "ctrl"
+    t.check("a chord on a key that edits changes nothing in Normal mode (Cmd+Return, Cmd+Backspace)", run(t, "frame;text:l;key:%s+Return;key:%s+Backspace;key:%s+Delete;text:g;text:g;vimdump" % (mod, mod, mod)), "NORMAL |  | 1:2 | hello world")
     t.check("and the one left behind was left in Normal mode too", run(t, "frame;text:i;text:abc;open:%s/b.txt;key:cmd+1;vimdump" % d), "NORMAL |  | 1:3 | abchello world")
 
 

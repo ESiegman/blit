@@ -73,6 +73,14 @@ def test_brackets_and_quotes(t):
     t.check("a closer it did not put in is typed", run(t, "key:Down;key:End;key:Left;key:Left;text:)", F), "int f() { /     g(x)); / } /  @ 2:9")
     t.check("editor.close_pairs = false", run(t, "key:Down;key:End;key:Return;text:h;text:(", F, init="off"), "int f() { /     g(x); /     h( / } /  @ 3:7")
     t.check("Vim's Insert mode", run(t, "text:jA;text: q(;text:1;text:);key:Escape", F, init="vim"), "int f() { /     g(x); q(1) / } /  @ 2:14")
+    # A block typed line by line, its closer typed too: the closer Enter put
+    # on a line of its own is that one, not a second left over.
+    t.check("a block typed line by line: one closer", run(t, "key:Down;key:End;key:Return;text:s ;text:{;key:Return;text:a;key:Return;text:b;key:Return;text:};text: E", F),
+            "int f() { /     g(x); /     s { /         a /         b /     } E / } /  @ 6:8")
+    t.check("(and so in Vim's Insert mode, a bracket's)", run(t, "text:jA;key:Return;text:h;text:(;key:Return;text:n;key:Return;text:);text:,;key:Escape", F, init="vim"),
+            "int f() { /     g(x); /     h( /         n /     ), / } /  @ 5:6")
+    t.check("a closer typed after text on its line is typed", run(t, "key:Down;key:End;key:Return;text:s ;text:{;key:Return;text:a ;text:}", F),
+            "int f() { /     g(x); /     s { /         a } /     } / } /  @ 4:12")
 
 
 def test_enter_without_vim(t):

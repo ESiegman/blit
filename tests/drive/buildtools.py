@@ -9,13 +9,17 @@ The outputs are the tools' own, kept as they printed them, from these runs:
     verible-verilog-lint v0.0-3946-g851d3ff4, Ruff 0.17.5, qsb 6.12.0 (Qt
     shader tools), Apple ld-27106.1 under Apple Clang and under GCC 16
     (collect2), and Metal's compiler run from source at run time
-    (MTLDevice newLibraryWithSource, whose file is "program_source");
+    (MTLDevice newLibraryWithSource, whose file is "program_source"),
+    and GNU ld under Arm GNU Toolchain 15.2.rel1 linking newlib's nosys
+    (ld-nosys.txt, its install folder written /opt);
     ld-mac-dup.txt's object paths had the scratch folder they were made in
     replaced by /work/ld.
   on Linux (Arch, x86_64): GNU ld and as 2.47 under GCC 16.2.1,
     glslangValidator 16.6.0, spirv-val (SPIRV-Tools v2026.4); and in docker
     images there, Verilator 5.054 (verilator/verilator), Yosys 0.66
     (hdlc/yosys) and nextpnr-ice40 0.11.1 (hdlc/nextpnr).
+verilator-run.txt is a Verilator 5 model's lines as it stops on a failed
+assertion, as the UX review's testbench run printed them.
 Tools on neither machine have outputs written to their documented shape:
 Vivado's (vivado.txt: "SEVERITY: [Tool id-n] message [file:line]"),
 slangc's (slangc.txt: "path(line): severity code: message", notes with no
@@ -135,6 +139,14 @@ E src/a2.c:1 duplicate symbol '_dup'
 problems: 1
 E ld:1 library 'nosuchlib' not found"""
     t.check("macOS's ld: a library not found, Clang's word after it not one", got, expected)
+    got = scan(t, 'ld-nosys')
+    expected = """\
+problems: 2
+W ld:1 _close is not implemented and will always fail (closer.c, in `_close_r')
+  note the message above does not take linker garbage collection into account
+W ld:1 _fstat is not implemented and will always fail (fstatr.c, in `_fstat_r')
+  note the message above does not take linker garbage collection into account"""
+    t.check("GNU ld 2.4x with newlib's nosys: warnings with their note, at no file that is not here", got, expected)
     got = scan(t, 'as')
     expected = """\
 problems: 3
@@ -179,6 +191,12 @@ E syn.v:4:1 syntax error, unexpected endmodule"""
 problems: 1
 E miss.v:2:3 [MODMISSING] Cannot find file containing module: 'nochild'"""
     t.check("Verilator's error with a code; the files it looked for not notes", got, expected)
+    got = scan(t, 'verilator-run')
+    expected = """\
+problems: 1
+E tb/tb_uart.sv:53 Assertion failed in tb_uart.a_no_frame_err: 'assert' failed. (time 415000)
+  note Verilog $stop"""
+    t.check("a Verilator model's failed assertion as it ran: the problem, its time kept, the $stop after it a note", got, expected)
     got = scan(t, 'yosys-synth')
     expected = """\
 problems: 1

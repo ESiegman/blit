@@ -422,6 +422,15 @@ def test_outside_any_repository(t):
     check(t, "a file in no repository", run(t, alone, "frame;gitdump"), "no repository")
 
 
+def test_a_new_repository(t):
+    setup(t)
+    subprocess.run(["rm", "-rf", t.path("new")])
+    git(t, None, "init", "-q", "-b", "trunk", t.path("new"))
+    t.write("new/a.txt", "a\n")
+    t.write("new/include/x.h", "x\n")
+    check(t, "no commit yet: the branch it is on listed all the same, untracked folders with their slash", run(t, t.path("new/a.txt"), "frame;gitwait;gitdump"), "trunk | changes ?:a.txt ?:include/ | branches *trunk | commits 0 | lines")
+
+
 LONG = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\ntwelve\nthirteen\nfourteen\n"
 CHANGED = "one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\nA\nB\nC\neleven\ntwelve\nthirteen\nfourteen\n"
 CODE = "int parse(const char* s, int n) {\n    return n;\n}\n"
@@ -745,6 +754,31 @@ def test_history_as_a_graph(t):
     check(t, "searched by message (any case): no lanes", search("feature"), "Merge feature [main] [tag v1]/Feature work [feature]/")
     check(t, "by author", search("ADA"), "Merge feature [main] [tag v1]/Main work/Feature work [feature]/Start [origin/main]/")
     check(t, "by a path", search("feature.txt"), "Feature work [feature]/")
+
+
+def test_history_when_commits_share_a_second(t):
+    # The history's order when commits share a second (a rebase's, cherry-picks',
+    # a script's): a child is never below its parents, as with git log --graph.
+    # Without --topo-order git lists Start above M1 here.
+    setup(t)
+    git(t, None, "init", "-q", "-b", "main", t.path("same"))
+    for k, v in (("user.name", "ada"), ("user.email", "ada@example.invalid"), ("commit.gpgsign", "false")):
+        git(t, "same", "config", k, v)
+    env = {"GIT_AUTHOR_DATE": "2099-01-01T00:00:01", "GIT_COMMITTER_DATE": "2099-01-01T00:00:01"}
+
+    def commit(name, f):
+        t.write("same/" + f, name + "\n")
+        git(t, "same", "add", "-A", env=env)
+        git(t, "same", "commit", "-qm", name, env=env)
+
+    commit("Start", "a.txt")
+    git(t, "same", "switch", "-qc", "side")
+    commit("S1", "s.txt")
+    git(t, "same", "switch", "-q", "main")
+    commit("M1", "b.txt")
+    commit("M2", "c.txt")
+    git(t, "same", "merge", "-q", "--no-ff", "-m", "Merge side", "side", env=env)
+    check(t, "same-second commits: children above their parents", joined(lines(t, "frame;gitwait;gitgraph", t.path("same/a.txt"))), "●─╮  Merge side [main]/● │  M2/│ ●  S1 [side]/● │  M1/●─╯  Start/")
 
 
 def test_the_merge_tool(t):
@@ -1133,3 +1167,22 @@ def test_git_not_installed_there(t):
     env = {"SHELL": plainsh, "PATH": path_without(t, "git"), "BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there")}
     out = [l for l in t.once("remotewait;frame;gitwait;gitdump;command:Git: The file's history;frame", "ssh://box" + t.path("ada/poem.txt"), env=env) if not l.startswith("blit: git:")]
     check(t, "git not installed there: said, naming that machine", joined(out[-2:]), "no repository: git is not installed on box/blit: git is not installed on box/")
+
+
+def test_what_git_said_in_full(t):
+    # A git command that failed: why, whole, on the note's rows (not cut to
+    # what fits one); where git said more, Enter on it shows all of it.
+    setup(t)
+    subprocess.run(["rm", "-rf", t.path("lone")])
+    git(t, None, "init", "-q", "-b", "main", t.path("lone"))
+    git(t, "lone", "config", "user.name", "ada")
+    git(t, "lone", "config", "user.email", "ada@example.invalid")
+    git(t, "lone", "config", "commit.gpgsign", "false")
+    t.write("lone/a.txt", "a\n")
+    git(t, "lone", "add", "-A")
+    git(t, "lone", "commit", "-q", "-m", "Start")
+    out = lines(t, "frame;gitwait;key:cmd+alt+B;git:pull;gitnote;toastdump", t.path("lone/a.txt"))
+    note = [l for l in out if l.startswith("Pull: ") and " | " in l]
+    check(t, "Pull with nothing to pull from: the reason whole, on the rows it takes, and all of it a key away", " ".join(note[0].split(" | ")) if note else "",
+          "Pull: There is no tracking information for the current branch. Enter: all git said")
+    t.check("(Enter: all of it, in a message)", "git branch --set-upstream-to=<remote>/<branch> main" in "\n".join(out[out.index(note[0]) + 1:]) if note else False, True)

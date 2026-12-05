@@ -2336,6 +2336,7 @@ void App::git_panel_wheel(float dy) { gitui_->panel.git_panel_wheel(dy); }
 void App::git_message_changed() { gitui_->panel.git_message_changed(); }
 std::string App::git_graph_dump() { return gitui_->panel.git_graph_dump(); }
 std::string App::git_field_dump() { return gitui_->panel.git_field_dump(); }
+std::string App::git_note_dump() { return gitui_->panel.git_note_dump(); }
 
 
 // What git has told the editor, on one line (for the tests).

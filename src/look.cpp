@@ -136,6 +136,21 @@ u32 put_hints(TextBox& box, Font& font, u32 row, u32 col, std::span<const Hint> 
     return col;
 }
 
+std::vector<Hint> fit_hints(std::span<const Hint> hints, u32 cols, Font& font) {
+    std::vector<Hint> out(hints.begin(), hints.end());
+    auto moving = [](const Hint& h) {
+        const std::string_view k = h.first, what = h.second;
+        return what == "move" || what == "change" || what == "scroll" || k.starts_with("Up") || k.starts_with("Down") || k.starts_with("Left") || k.starts_with("Right") ||
+               k == "Tab" || k == "j k";
+    };
+    while (!out.empty() && hints_width(out, font) > cols) {
+        const auto it = std::ranges::find_if(out, moving);
+        if (it != out.end()) out.erase(it);
+        else out.pop_back();
+    }
+    return out;
+}
+
 std::string fit_text(std::string_view s, u32 cols, bool path) {
     if (width_of(s) <= cols) return std::string(s);
     if (cols == 0) return {};

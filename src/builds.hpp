@@ -142,6 +142,9 @@ public:
     void run_config_edit();
     const BuildTask* board_config();
     const BuildTask* board_config_on(const SerialPortId& port);
+    // The program the folder's build made (its newest, not a test's): what
+    // Debug and Profile run when no run configuration or choice says.
+    std::string build_program();
     std::string build_chosen() const;
     void build_choose(const std::string& key);
     bool run_config_choose(const std::string& name);  // (the run configuration of that name chosen: false, none)
@@ -155,7 +158,7 @@ public:
     u64 build_run_on(const std::string& row, const std::string& dir, const BuildTask& task);
     void build_note(const std::string& row, const std::string& words);
     void build_run(int index, const std::string& chosen = {});
-    bool build_run_named(const std::string& name);
+    bool build_run_named(const std::string& name, bool choose = false);  // (choose: made the Run button's too, as Space then Enter)
     void build_stop();
     bool build_left(u64 doc) const;
     void build_ended(u64 doc, int status, const std::string& missing);

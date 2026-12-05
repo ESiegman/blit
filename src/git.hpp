@@ -63,6 +63,11 @@ struct GitStatus {
 // git@github.com:o/r(.git), ssh://git@github.com/o/r(.git).
 std::string github_repo(std::string_view url);
 
+// What gh said when it failed, for the user: its usual complaints in words
+// that say what to do (no GitHub remote, not signed in), else its first
+// line after "gh: ". (code < 0: it did not run; err says why.)
+std::string gh_failed(int code, const std::string& out, const std::string& err);
+
 // A message as git writes it for an editor, without its comment lines
 // ("#" first) and the empty lines at its end.
 std::string message_without_comments(std::string_view text);

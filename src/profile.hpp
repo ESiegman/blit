@@ -157,16 +157,25 @@ Profile narrow_profile(const Profile& p, double t0, double t1);
 // weight the same path had (by its functions' names; -1 where it had no
 // such path); and each function's own and total share before and after,
 // those that changed most first, with those the later one no longer has.
+// Two profiles compared: by what each spent (the earlier's weights in the
+// later's terms: an 8x speedup is everything shrunk), or by the share of
+// each one's whole (where the time went, whatever it came to). Profiles
+// that count different things are compared by share only.
 struct ProfileDiff {
-    std::vector<double> node_before;  // by the later profile's node
+    bool by_share = false, comparable = false;  // (comparable: both count the same unit)
+    u64 weight_before = 0, weight_after = 0;
+    std::string unit;
+    std::vector<double> node_before;  // by the later profile's node (-1: a path the earlier had not)
     struct Row {
         u32 func = ~0u;     // the later profile's function (~0: one it no longer has)
         std::string name;   // (the earlier's name, for one that is gone)
-        double self_before = 0, self_after = 0, total_before = 0, total_after = 0;  // shares of each profile's weight
+        // As fractions: of each profile's own weight (by share), or all of
+        // the later's (by what each spent).
+        double self_before = 0, self_after = 0, total_before = 0, total_after = 0;
     };
     std::vector<Row> rows;
 };
-ProfileDiff diff_profiles(const Profile& before, const Profile& after);
+ProfileDiff diff_profiles(const Profile& before, const Profile& after, bool by_share = false);
 
 // What blit's allocation sampler wrote (src/alloc/blit_alloc.c) read into
 // two profiles: every sampled allocation by its stack, weighing its bytes,
@@ -223,6 +232,7 @@ std::string perf_waits_as_samples(std::string_view text);
 // What to record.
 struct ProfileRequest {
     std::string program;            // its full path; another machine's: ssh://host/path
+    std::string matlab;             // a MATLAB statement, run by program (MATLAB's matlab) under MATLAB's own profiler
     std::vector<std::string> args;
     std::vector<std::string> env;   // "NAME=value", given it on top of what it would have
     std::string cwd;                // where it runs (another machine's: ssh://host/path); empty: the program's folder

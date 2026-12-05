@@ -16,6 +16,9 @@ import time
 
 import drive
 
+# The terminal's first line: its key back to the file, in the Mac's symbols there.
+DOCK = "\u2303` back to the file" if sys.platform == "darwin" else "Ctrl+` back to the file"
+
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 # The end of the file: Cmd+Down on macOS, Ctrl+End elsewhere.
 DOCEND = "key:cmd+Down" if sys.platform == "darwin" else "key:cmd+End"
@@ -133,7 +136,7 @@ def clean(there, lines):
         l = l.replace(there.home, "~").replace(there.t.dir, "@")
         l = re.sub(r" @[0-9,]* [0-9x]*( ended)", r"\1", l)
         l = re.sub(r" @[0-9,]* [0-9x]*$", "", l)
-        l = re.sub(r"^Ctrl\+` back to the file\|", "", l)
+        l = re.sub("^" + re.escape(DOCK) + r"\|", "", l)
         out.append(l)
     return " ;; ".join(out)
 
@@ -302,7 +305,7 @@ def test_connecting_again(t):
         got = run(there, ["remotewait;frame;%s;text:SAVED" % DOCEND, there.cut(), "clock;save;within:300;remoteback;remotewait;frame;statusdump"], notes)
         with open(os.path.join(there.work, "notes.txt")) as f:
             saved = f.read().replace("\n", " ")
-        check(t, "a save just after a drop: saved once back", "%s | %s" % (got, saved), "within 300 ms ;; box ~/work/notes.txt | Ln 3, Col 6 Tabs LF Plain text | hello world SAVED")
+        check(t, "a save just after a drop: saved once back", "%s | %s" % (got, saved), "within 300 ms ;; box ~/work/notes.txt | Ln 3, Col 6 Tabs LF Plain text | hello world SAVED ")
         t.write(os.path.join(there.work, "notes.txt"), "hello\nworld\n")
     finally:
         there.settle()

@@ -732,10 +732,11 @@ def test_test_frameworks_sizes_and_timing(t):
     mk = "".join('%s:\n\t@cat "%s/%s.txt"; exit 1\n' % (k, o, k) for k in ("gtest", "catch2", "doctest", "unity", "ctest", "size-arm", "nextpnr-pass"))
     mk += 'fw:\n\t@if [ -e .built ]; then cat "%s/ld-memory-bigger.txt"; else cat "%s/ld-memory.txt"; touch .built; fi\n' % (o, o)
     mk += 'once:\n\t@if [ -e .ran ]; then echo nothing to say; else cat "%s/unity.txt"; touch .ran; fi\n' % o
-    mk += "pnr:\n\t./nextpnr-ice40 --hx1k --package tq144 --json blink.json --pcf blink.pcf --freq 400 --asc blink.asc\nnopcf:\n\t@./nextpnr-ice40\nvivado:\n\t@cat vivado.txt\n"
+    mk += "pnr:\n\t./nextpnr-ice40 --hx1k --package tq144 --json blink.json --pcf blink.pcf --freq 400 --asc blink.asc\nnopcf:\n\t@./nextpnr-ice40\nvivado:\n\t@cat vivado.txt\nbatch:\n\t@cat batch.txt\n"
     t.write("tf/Makefile", mk)
     t.write("tf/nextpnr-ice40", '#!/bin/sh\ncat "%s/nextpnr-fail.txt"\nexit 1\n' % o, 0o755)
     t.write("tf/vivado.txt", VIVADO.replace("TF/", tf + "/"))
+    t.write("tf/batch.txt", VIVADO.replace("TF/", tf + "/").replace("Timing constraints are not met.\n", ""))
     t.check('GoogleTest: each failure at its place, the test and its expectation', run(t, tf, "buildrun:make gtest;buildwait;problemsdump"), 'button: ▶ make gtest · 2 errors | make gtest 2 · failed (exit 2) | file tests/gtest_math.cpp | >E 9 Math.Breaks: Expected equality of these values: add(1, 2); Which is: 3; 4 | E 10 Math.Breaks: Value of: add(2, 2) == 5; Actual: false; Expected: true; two and two')
     t.check("and its count on the task's row", last(run(t, tf, "buildrun:make gtest;buildwait;builddump")), '(last: 2) (1 passed, 1 failed, 1 skipped)')
     t.check('Catch2: the expression and its expansion', run(t, tf, "buildrun:make catch2;buildwait;problemsdump"), 'button: ▶ make catch2 · 2 errors | make catch2 2 · failed (exit 2) | file tests/catch_math.cpp | >E 10 breaks on purpose: CHECK( x == 4 ); with expansion: 3 == 4 | E 11 breaks on purpose: REQUIRE( add(2, 2) == 5 ); with expansion: 4 == 5')
@@ -756,7 +757,8 @@ def test_test_frameworks_sizes_and_timing(t):
     t.check('a clock that misses', last(run(t, tf, "buildrun:make pnr;buildwait;resultswait;builddump")), '(last: 2) (clk 122.7 MHz, slack -5.65 ns \u00b7 LUT 8.0%)')
     t.check("an error (nextpnr stopped for it) at the constraints file make echoed nextpnr's command with", run(t, tf, "buildrun:make pnr;buildwait;problemsdump"), "button: ▶ make pnr · 1 error | make pnr 1 · failed (exit 2) | file blink.pcf | >E 1 Timing not met: clock 'clk' at 122.73 MHz, 400.00 MHz asked for (slack -5.65 ns)")
     t.check("with none named: under the tool's name", run(t, tf, "buildrun:make nopcf;buildwait;problemsdump"), "button: ▶ make nopcf · 1 error | make nopcf 1 · failed (exit 2) | file nextpnr | >E 1 Timing not met: clock 'clk' at 122.73 MHz, 400.00 MHz asked for (slack -5.65 ns)")
-    t.check("Vivado's: at the project's constraints file (not an IP's)", run(t, tf, "buildrun:make vivado;buildwait;problemsdump"), 'button: ▶ make vivado · 1 warning | make vivado 1 · done | file constrs/top.xdc | >W 1 Timing constraints are not met: WNS -0.842 ns, TNS -12.375 ns (31 failing endpoints)')
+    t.check("Vivado's: at the project's constraints file (not an IP's), an error", run(t, tf, "buildrun:make vivado;buildwait;problemsdump"), 'button: ▶ make vivado · 1 error | make vivado 1 · done | file constrs/top.xdc | >E 1 Timing constraints are not met: WNS -0.842 ns, TNS -12.375 ns (31 failing endpoints)')
+    t.check("Vivado's batch flow, which does not say so: read from its summary", run(t, tf, "buildrun:make batch;buildwait;problemsdump"), 'button: ▶ make batch · 1 error | make batch 1 · done | file constrs/top.xdc | >E 1 Timing constraints are not met: WNS -0.842 ns, TNS -12.375 ns (31 failing endpoints)')
     t.check('and its summary', last(run(t, tf, "buildrun:make vivado;buildwait;builddump")), '(last: 0) (WNS -0.842 ns, TNS -12.375 ns, WHS +0.124 ns)')
 
 
@@ -780,6 +782,11 @@ def test_new_projects(t):
     t.check('no name', run(t, none, "newproject;projectcreate;projectwait;projectdump"), 'kind=C++ name= where=~/Dev git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0 | error: It needs a name first.')
     t.check('a folder that is there', run(t, none, "newproject;project:where=%s;project:name=taken;projectcreate;projectwait;startdump" % p), 'new project: kind=C++ name=taken where=~/projects git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0 | error: ~/projects/taken is there already.')
     t.check('made: the start screen goes, its main file is open', run(t, none, "newproject;project:where=%s;project:libraries=fmt zlib;project:configure=false;project:git=false;project:name=app;projectcreate;projectwait;frame;statusdump" % p), 'NORMAL src/main.cpp | Ln 1, Col 1 Spaces: 4 LF C++')
+    t.check(
+        "New project again after one is made: its name not offered again, the form at its kind",
+        run(t, none, "newproject;project:where=%s;project:configure=false;project:git=false;project:name=again;key:Down;key:Down;projectcreate;projectwait;frame;key:cmd+alt+n;frame;projectdump" % p).split(" | ")[0::2],
+        ["kind=C++ name= where=~/projects git=off", "at 0"],
+    )
     t.check('the files: headers in include/, sources in src/', files_in(p + "/app"), './.clangd ./CMakeLists.txt ./CMakePresets.json ./README.md ./include/app/app.hpp ./src/app.cpp ./src/main.cpp ./tests/test_app.cpp ./vcpkg.json ')
     t.check('vcpkg: the toolchain, fmt by its usage notes (the first way), zlib by none', "".join(l + "|" for l in read(p + "/app/CMakeLists.txt").splitlines() if re.search(r'fmt|zlib|TOOLCHAIN_FILE "', l)), '  set(CMAKE_TOOLCHAIN_FILE "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake" CACHE FILEPATH "vcpkg\'s toolchain")|find_package(fmt CONFIG REQUIRED)|target_link_libraries(app_core PUBLIC fmt::fmt)|# zlib: vcpkg says what to find_package and link (target_link_libraries(app_core PUBLIC ...)) when it installs it.|')
     t.check('vcpkg.json', re.sub(r"[ \n]", "", read(p + "/app/vcpkg.json")), '{"name":"app","version-string":"0.1.0","dependencies":["fmt","zlib"]}')
@@ -795,6 +802,57 @@ def test_new_projects(t):
     t.write("notes.txt", "notes\n")
     t.check('New project (Cmd+Option+N) once a file is open: the form, in a tab of its own', run(t, none, "open:%s;frame;key:cmd+alt+n;frame;startdump" % t.path("notes.txt")), 'new project: kind=C++ name= where=~/Dev git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0')
     t.check("and Esc there: the start screen's Start tab", run(t, none, "open:%s;frame;key:cmd+alt+n;frame;key:Escape;frame;startdump" % t.path("notes.txt")).split(" o:")[0], 'start >n:New file p:New project…')
+
+
+def test_new_board_projects(t):
+    # The boards' kinds and MATLAB's: what each writes, and that blit reads
+    # it back as made (the board, its flash tool, the Build tab's tasks).
+    setup(t)
+    none = t.path("none")
+    p = t.path("boards")
+    os.makedirs(p, exist_ok=True)
+
+    def make(kind, name, extra=""):
+        return run(t, none, "newproject;project:where=%s;project:kind=%s;project:git=false%s;project:name=%s;projectcreate;projectwait;frame;statusdump" % (p, kind, extra, name)).split(" | ")[0].split()[-1]
+
+    t.check("FPGA: made, its top open", make("FPGA", "blinky"), "top.sv")
+    t.check("its files", files_in(p + "/blinky"), "./.blit/run.json ./Makefile ./README.md ./build.tcl ./constraints/basys3.xdc ./src/top.sv ./tb/top_tb.sv ")
+    t.check("the Basys 3's clock and LEDs", sum(1 for l in read(p + "/blinky/constraints/basys3.xdc").splitlines() if "PACKAGE_PIN" in l), 33)
+    t.check("Run programs the bitstream with openFPGALoader; make builds it", run(t, p + "/blinky", "buildwait;builddump;flashdump", n=2, sep="\n"),
+            "Run: >blinky | Make: make make bit make test make lint make clean compile_commands.json\nblinky: tool openfpgaloader | board basys3 | cable  | interface  | target  | device  | address  | bitstream build/top.bit")
+    if shutil.which("iverilog") and shutil.which("vvp"):
+        got = subprocess.run(["make", "-s", "test"], cwd=p + "/blinky", capture_output=True, text=True)
+        t.check("and its testbench passes (Icarus)", (got.returncode, got.stdout.splitlines()[:1]), (0, ["PASS"]))
+    t.check("Verilog, no testbench", make("FPGA", "plain", ";project:hdl=Verilog;project:sim=None;project:lint=false"), "src/top.v")
+    t.check("its files", files_in(p + "/plain"), "./.blit/run.json ./Makefile ./README.md ./build.tcl ./constraints/basys3.xdc ./src/top.v ")
+
+    t.check("STM32: made, main.c open", make("STM32", "fw", ";project:configure=false;project:led=pe3"), "src/main.c")
+    t.check("its files", files_in(p + "/fw"), "./.blit/run.json ./.clangd ./CMakeLists.txt ./README.md ./cmake/arm-none-eabi.cmake ./src/main.c ./src/startup.c ./stm32h743.ld ")
+    t.check("the LED's pin, as typed", [l for l in read(p + "/fw/src/main.c").splitlines() if l.startswith("enum")], ["enum { LED_PORT = 'E' - 'A', LED_PIN = 3 };  // PE3"])
+    t.check("DFU: dfu-util from the flash's start", run(t, p + "/fw", "buildwait;flashdump"), "fw: tool dfu-util | board  | cable  | interface  | target  | device  | address 0x08000000 | bitstream ")
+    make("STM32", "fw2", ";project:configure=false;project:flash=ST-LINK (probe-rs)")
+    t.check("ST-LINK: probe-rs", run(t, p + "/fw2", "buildwait;flashdump"), "fw2: tool probe-rs | board  | cable  | interface  | target  | device  | address  | bitstream ")
+
+    t.check("ESP-IDF: made, main.c open", make("ESP-IDF", "hello", ";project:chip=esp32c3"), "main/main.c")
+    t.check("its files", files_in(p + "/hello"), "./.clangd ./CMakeLists.txt ./README.md ./main/CMakeLists.txt ./main/main.c ./sdkconfig.defaults ")
+    t.check("the chip", read(p + "/hello/sdkconfig.defaults"), 'CONFIG_IDF_TARGET="esp32c3"\n')
+
+    t.check("MATLAB: made, main.m open", make("MATLAB", "signal-lab"), "main.m")
+    t.check("its files: a package, tests, the build file", files_in(p + "/signal-lab"), "./+signal_lab/add.m ./.blit/run.json ./README.md ./buildfile.m ./main.m ./tests/test_add.m ")
+    t.check("the Build tab has buildtool's tasks", run(t, p + "/signal-lab", "buildwait;builddump").split(" | ")[0], "Run: >signal-lab")
+
+
+def test_the_program_the_build_made(t):
+    # No run configuration: Debug and Profile offer the program the build
+    # made (its newest; not its tests'), and take it.
+    setup(t)
+    w = t.path("ring")
+    t.write("ring/main.c", "int main(void) { return 0; }\n")
+    t.write("ring/Makefile", "all:\n\tmkdir -p build/debug\n\tcc main.c -o build/debug/ring\n\tcc main.c -o build/debug/test_ring\n")
+    t.check("none built yet: Debug asks", run(t, w, "buildwait;command:Show Debug;frame;debugrows:Program:2"), "Program | Choose a program\u2026")
+    made = subprocess.run(["make", "-s"], cwd=w, capture_output=True, text=True)
+    t.check("(built)", (made.returncode, made.stderr), (0, ""))
+    t.check("built: the build's program", run(t, w, "buildwait;command:Show Debug;frame;debugrows:Program:2", size="1600x800"), "Program | build/debug/ring \u00b7 the build's")
 
 
 def test_init_luas_own_kinds(t):
@@ -1047,3 +1105,79 @@ def test_vcpkg_state_and_chain_loading(t):
             ("%s %s %s %s" % (p["name"], p["inherits"], p["toolchainFile"], " ".join("%s=%s" % kv for kv in sorted(p["cacheVariables"].items())))).replace(t.dir, "~"),
             "arm-vcpkg arm $env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake VCPKG_CHAINLOAD_TOOLCHAIN_FILE=~/vk/cmake/arm.cmake VCPKG_TARGET_TRIPLET=arm64-linux")
     t.check("and the Build tab has it", got, "CMake: >Configure (arm) Configure (arm-vcpkg)")
+
+
+def test_a_program_for_another_machine(t):
+    # A run configuration whose program is an ELF for another machine (a
+    # Cortex-M's firmware; any ELF on a Mac) is never run here: said, with
+    # what does run it.
+    setup(t)
+    p = t.path("fw")
+    elf = b"\x7fELF\x01\x01\x01" + b"\0" * 9 + b"\x02\x00\x28\x00" + b"\0" * 32  # (ELF32, little-endian, an executable for ARM: 40)
+    os.makedirs(p + "/build")
+    with open(p + "/build/fw.elf", "wb") as f:
+        f.write(elf)
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "build/fw.elf" } ] }\n')
+    out = [l for l in t.once("workdir:%s;frame;buildrun:fw;settle" % p, size="1000x700") if l.startswith("blit: ")]
+    t.check("not run: said what it is for, and what runs it", out[-1] if out else "", "blit: fw.elf is a program for ARM, which %s cannot run: Flash the board flashes it, and F5 debugs it with its board's debugger" % t.machine)
+
+
+def test_what_could_not_be_run_named(t):
+    # A run that ends with 127 or 126 says what was not there, or could not
+    # be run: a program behind nice, a file not built yet, a script that is
+    # not executable.
+    setup(t)
+    p = t.path("why")
+    t.write("why/run.py", "print('hi')\n")
+    t.write("why/.blit/run.json", '{ "configurations": [ { "name": "niced", "program": "/usr/bin/nice", "args": "-n 10 blit-no-such-tool" },'
+            ' { "name": "unbuilt", "program": "build/inventory" }, { "name": "script", "program": "run.py" } ] }\n')
+
+    def why(name):
+        got = t.once("workdir:%s;frame;buildrun:%s;buildwait;problemsdump" % (p, name), size="1000x700")
+        return [l.split(" | ")[0] for l in got if l.startswith("button:")][-1:]
+
+    t.check("a program behind nice: named", why("niced"), ["button: ▶ niced · failed (blit-no-such-tool is not installed)"])
+    t.check("a file not there: not built yet", why("unbuilt"), ["button: ▶ unbuilt · failed (build/inventory is not there (not built yet?))"])
+    t.check("a script that cannot be run: why", why("script"), ['button: ▶ script · failed (run.py cannot be run (not executable; a Python file runs with "module" or a shebang))'])
+
+
+def test_a_task_finds_what_blit_finds(t):
+    # Vivado off the PATH, where AMD installs it: blit's own features find
+    # it, and a task (behind nice) finds it too.
+    setup(t)
+    p = t.path("hw")
+    t.write("xilinx/2026.2/Vivado/bin/vivado", '#!/bin/sh\necho "vivado ran: $*"\n', 0o755)
+    t.write("hw/.vscode/tasks.json", '{ "version": "2.0.0", "tasks": [ { "label": "implement", "type": "shell", "command": "nice -n 10 vivado -mode batch" } ] }\n')
+    def run(homes):
+        got = t.once("workdir:%s;frame;buildrun:implement;buildwait;problemsdump" % p, size="1000x700", env={"BLIT_VIVADO_HOMES": homes})
+        return [l.split(" | ")[0] for l in got if l.startswith("button:")][-1:]
+
+    t.check("the task ran the Vivado blit found", run(t.path("xilinx")), ["button: ▶ implement"])
+    t.check("(none found: named, behind nice)", run(t.path("nowhere")), ["button: ▶ implement · failed (vivado is not installed)"])
+
+
+def test_a_build_file_made_in_blit(t):
+    # A build file made and saved in blit: the Build tab has it at once,
+    # without Ctrl+R (look again).
+    setup(t)
+    p = t.path("made")
+    os.makedirs(p)
+    got = run(t, p, "builddump;open:%s/CMakeLists.txt;key:i;text:project(x);key:Escape;save;settle;builddump" % p, n=2)
+    t.check("before: none; saved: CMake's tasks", got, "nothing|CMake: >Build Configure Test")
+
+
+def test_a_run_configuration_written(t):
+    # A run configuration written in run.json while the Run button runs a
+    # build task: it is what Run and F5 run from then on (and the Debug tab
+    # says where it is from); written while one of run.json's is chosen,
+    # that one is kept.
+    setup(t)
+    p = t.path("written")
+    os.makedirs(p + "/.blit")
+    t.write("written/Makefile", "all:\n\ttrue\n")
+    # (Put in place once the folder's tasks are read, and looked at again: as
+    # saving it in blit, or the watcher hearing of it, has them looked at.)
+    t.write("written/.blit/new.json", '{ "configurations": [ { "name": "inv", "program": "inv" } ] }\n')
+    got = run(t, p, "builddump;lua:os.rename('%s/.blit/new.json', '%s/.blit/run.json');command:Look for build systems again;buildsettle;builddump;debugpanel;debugrows:Configuration:2" % (p, p), n=4)
+    t.check("written: Run and F5 run it, and the Debug tab says where it is from", got,
+            "Make: >make make all compile_commands.json|blit: inv (run.json) is what Run and F5 run now|Run: >inv | Make: make make all compile_commands.json|Configuration | inv (run.json)" + (" · lldb-dap" if sys.platform == "darwin" else ""))

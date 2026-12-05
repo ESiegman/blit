@@ -468,6 +468,11 @@ def test_formatting_and_completion(t):
     P = t.path("proj")
     t.check("a snippet completed: its stops, the first in three places", got(t, "key:%s;text:for_l;key:ctrl+space;lspwait;key:Return;snippetdump" % TEXT_END), "[4:6-4:7,4:13-4:14,4:22-4:23] 4:17-4:18 4:26-4:26")
     t.check("filled in at each stop", got(t, "key:%s;text:for_l;key:ctrl+space;lspwait;key:Return;text:j;key:Tab;text:10;key:Tab;text:go();lsptext" % TEXT_END), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   / for (j = 0; j < 10; ++j) {go()}")
+    # (A word typed whole, the list offering just it: Return is a new line,
+    # not the word put in again with none, as `end` then `end` was `endend`.)
+    t.check("(listed first, as typed, a longer one after)", got(t, "key:%s;text:beta;key:ctrl+space;lspwait;frame;compdump" % TEXT_END).split(" || ")[0], "beta  void beta() | betaMax  int betaMax(int)")
+    t.check("Return on a completion that is what is typed: a new line", got(t, "key:%s;text:beta;key:ctrl+space;lspwait;frame;key:Return;text:x;lsptext" % TEXT_END), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   / beta / x")
+    t.check("(Tab puts it in all the same)", got(t, "key:%s;text:beta;key:ctrl+space;lspwait;frame;key:Tab;text:x;lsptext" % TEXT_END), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   / betax")
     # One name offered from two modules to import: each row says which.
     t.check("completions alike but for their module: the module beside each", got(t, "key:%s;text:kepler;key:ctrl+space;lspwait;compdump" % TEXT_END).split(" || ")[0], "kepler_dv  orbit.kepler · Auto-import | kepler_dv  orbit.other · Auto-import")
     # An item sent without its documentation: asked for when it is selected.
@@ -623,7 +628,7 @@ def test_docs_tab(t):
     setup(t)
     P = fresh(t)
     t.write("proj/k.cpp", "int width;\n")
-    t.write("bin/man", '#!/bin/sh\n# (man -w: the page\'s file; else its text)\nif [ "$1" = -w ]; then shift; [ $# -gt 1 ] && shift; case "$1" in printf) echo "%s/pages/printf.3" ;; ls) echo "%s/pages/ls.1" ;; *) exit 1 ;; esac; exit 0; fi\nprintf \'LS(1)  General  LS(1)\\n\\nNAME\\n       ls - list\\n\\nSEE ALSO\\n       printf(3)\\n\\nGNU coreutils 9.5     2024-03-01     LS(1)\\n\'\n' % (t.dir, t.dir), 0o755)
+    t.write("bin/man", '#!/bin/sh\n# (man -w: the page\'s file; else its text)\nif [ "$1" = -w ]; then shift; [ $# -gt 1 ] && shift; case "$1" in printf) echo "%s/pages/printf.3" ;; ls) echo "%s/pages/ls.1" ;; *) exit 1 ;; esac; exit 0; fi\nprintf \'LS(1)  General  LS(1)\\n\\nNAME\\n       ls - list\\n\\nOPTIONS\\n       -a, --all\\n              do not ignore entries starting\\n              with *.\\n\\nSEE ALSO\\n       printf(3)\\n\\nGNU coreutils 9.5     2024-03-01     LS(1)\\n\'\n' % (t.dir, t.dir), 0o755)
     t.write("bin/mandoc", '#!/bin/sh\ncat >/dev/null\nprintf \'PRINTF(3) - Library Functions Manual\\n\\n# NAME\\n\\n**printf** -\\nformatted\\n*output*\\n\\n\\\\[**-&#45;color**\\\\[**=**&zwnj;*when*]]&nbsp;&#x2014;\\n\\n# SEE ALSO\\n\\n**ls**(1)\\n\'\n', 0o755)
     t.write("pages/printf.3", "")
     t.write("pages/ls.1", "")
@@ -650,7 +655,7 @@ def test_docs_tab(t):
     t.check("a file on another machine: the page there", got[-1] if got else "", "Docs: printf(3)")
     t.write("bin/mandoc", "#!/bin/sh\ncat >/dev/null\n", 0o755)  # (a mandoc that makes nothing of it: man's text then)
     got = docs("command:Open a man page\u2026;text:ls;key:Return;settle;frame;vim:ggVG;frame;seldump")
-    t.check("no mandoc: man's text, its title and foot in their parts, its sections headings, what is under each as it is set out", got[-1] if got else "", "[# LS(1) \u00b7 General /  / ## NAME /  / ``` / ls - list / ``` /  / ## SEE ALSO /  / ``` / printf(3) / ``` /  / GNU coreutils 9.5 \u00b7 2024-03-01]")
+    t.check("no mandoc: man's text in mandoc's form: its title, its sections headings, paragraphs under them (an option and what it does apart)", got[-1] if got else "", "[LS(1) - General /  / # NAME /  / ls - list /  / # OPTIONS /  / -a, --all /  / do not ignore entries starting with *. /  / # SEE ALSO /  / printf(3) /  / GNU coreutils 9.5 \u00b7 2024-03-01]")
 
 
 def test_k_and_the_documentation(t):
@@ -680,6 +685,9 @@ def test_k_and_the_documentation(t):
     t.check("Python: pydoc's, of the dotted name", k("p.py", "vim:2G;vim:K"), "Docs: json.dumps")
     out = [l for l in t.once("workdir:%s;frame;command:Search the documentation…;settle;frame;finddump;key:Return;settle;frame;tabsdump" % P, P + "/s.sh", size="1400x800", env=env) if not l.startswith("blit: ")]
     t.check("Search the documentation: each page there, one chosen opened", out[-2:], ["pick [] 3 : >ls(1) printf(1) printf(3)", "Docs: ls(1)"])
+    t.write("mp/man1/4ccconv.1", "")
+    out = [l for l in t.once("workdir:%s;frame;command:Search the documentation…;settle;frame;finddump" % P, P + "/a.c", size="1400x800", env=env) if l.startswith("pick")]
+    t.check("from C: section 3 first, a name that is no word's last", out[-1:], ["pick [] 4 : >printf(3) ls(1) printf(1) 4ccconv(1)"])
 
 
 def test_the_html_reader(t):
@@ -1017,3 +1025,51 @@ def test_hip_without_rocm(t):
     t.check("no ROCm: HIP's headers and device libraries left out, the stand-in's folder in", json.loads(read(started).splitlines()[-1]), {"fallbackFlags": ["-nogpuinc", "-nogpulib", "-isystem", stub]})
     t.check("the stand-in written there", read(os.path.join(stub, "hip", "hip_runtime.h")), read(os.path.join(t.here, "..", "src", "hipstub", "hip", "hip_runtime.h")))
     t.check("and its _api header beside it", read(os.path.join(stub, "hip", "hip_runtime_api.h")), "#pragma once\n#include <hip/hip_runtime.h>\n")
+
+
+def test_a_database_made(t):
+    # "No compile_commands.json" said as a C++ file opens, then a build
+    # writes one: the message is taken away (it is not true now), and
+    # clangd starts again with it.
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    t.init(one("clangd", fake))
+    W = t.path("cdb")
+    t.write("cdb/.root", "")
+    t.write("cdb/a.cpp", "int main() {}\n")
+    db = '[{"directory": "%s", "file": "a.cpp", "command": "c++ -c a.cpp"}]' % W
+    t.write("cdb.json", db)
+    out = t.once("workdir:%s;lspwait;frame;settle;toastdump;lua:os.rename('%s', '%s/compile_commands.json');wait:1500;frame;settle;toastdump" % (W, t.path("cdb.json"), W), W + "/a.cpp", size="1400x800")
+    dumps = [l for l in out if not l.startswith("blit: ")]
+    t.check("said, then taken away once there is one", [("No compile_commands.json for a.cpp" in d) for d in dumps[-2:]], [True, False])
+    # (A compile_flags.txt, or a .clangd naming its database, as blit's own
+    # templates write: clangd has its flags, and nothing is said.)
+    for name, text in (("compile_flags.txt", "-std=c++20\n"), (".clangd", "CompileFlags:\n  CompilationDatabase: build/debug\n")):
+        t.write("other/.root", "")
+        t.write("other/src/b.cpp", "int main() {}\n")
+        for gone in ("compile_flags.txt", ".clangd"):
+            if os.path.exists(t.path("other/" + gone)):
+                os.remove(t.path("other/" + gone))
+        t.write("other/" + name, text)
+        out = t.once("workdir:%s;lspwait;frame;settle;toastdump" % t.path("other"), t.path("other/src/b.cpp"), size="1400x800")
+        t.check("a %s above: nothing said" % name, any("No compile_commands.json" in l for l in out), False)
+
+
+def fnv(text):
+    h = 1469598103934665603
+    for b in text.encode():
+        h = ((h ^ b) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    return "%016x" % h
+
+
+def test_typed_many_at_once(t):
+    # Text that comes several characters at once (an input method's, a
+    # compose key's), brackets closed and stepped over in it: the server's
+    # copy is the text's, as with one character at a time.
+    setup(t)
+    for init in ("init", "vim"):
+        start = "text:o;" if init == "vim" else "key:%s;key:Return;" % TEXT_END
+        script = start + "text:local t = { a = 1, b = { c = 2 } };key:Return;text:print(t.a, t.b.c);key:Return;text:f(\"x\", [1]);" + ("key:Escape;" if init == "vim" else "") + "diagwait;lsptext;problemsdump"
+        g, _ = run(t, script, init=init)
+        text = got(t, script.replace("problemsdump", ""), init=init).replace(" / ", "\n")
+        t.check("%s: the server's copy is the text" % init, ("text:" + fnv(text)[:16]) in g, True)

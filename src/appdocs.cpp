@@ -196,19 +196,74 @@ std::string docs_markdown(std::string_view md) {
     return out;
 }
 
-// A man page's plain text (man's, or groff's) as Markdown: its sections'
-// names (lines at the left edge) headings, what is under each kept as it
-// is set out, in a block of its own.
+// A man page's plain text (man's, or groff's) as Markdown, in the form
+// mandoc's has (its title line, its sections' names headings): what is
+// under a section as paragraphs, a line of its own above an indented one
+// (an option, and what it does) a paragraph of its own; SYNOPSIS, EXAMPLES
+// and anything set out in columns kept as it is set out, in a block.
 std::string docs_man_text(std::string_view text) {
-    std::string out, body;
+    std::string out, section;
+    std::vector<std::string> body;  // (the section's lines, its usual seven columns of indent taken off)
+    auto indent = [](const std::string& l) { return l.find_first_not_of(' '); };
+    auto plain = [](std::string_view words) {  // (written so that Markdown shows it as it is)
+        std::string o;
+        for (const char c : words) {
+            if (std::strchr("\\*_`[]<", c)) o += '\\';
+            o += c;
+        }
+        if (!o.empty() && (o[0] == '#' || o[0] == '>' || o[0] == '+' || (o[0] == '-' && o.size() > 1 && o[1] == ' '))) o.insert(0, "\\");
+        return o;
+    };
+    auto joined = [&](size_t from, size_t to) {
+        std::string o;
+        for (size_t i = from; i < to; ++i) {
+            const std::string& l = body[i];
+            const size_t at = l.find_first_not_of(' ');
+            if (at == std::string::npos) continue;
+            o += (o.empty() ? "" : " ") + l.substr(at);
+        }
+        return plain(o);
+    };
     auto flush = [&] {
-        while (body.ends_with("\n\n")) body.pop_back();
-        if (body.find_first_not_of('\n') != std::string::npos) out += "```\n" + body.substr(body.find_first_not_of('\n')) + (body.ends_with('\n') ? "" : "\n") + "```\n\n";
+        while (!body.empty() && body.back().find_first_not_of(' ') == std::string::npos) body.pop_back();
+        size_t first = 0;
+        while (first < body.size() && body[first].find_first_not_of(' ') == std::string::npos) ++first;
+        if (first < body.size()) {
+            auto fenced = [&](size_t a, size_t b) {
+                out += "```\n";
+                for (size_t i = a; i < b; ++i) out += body[i] + "\n";
+                out += "```\n\n";
+            };
+            const bool as_set = section == "SYNOPSIS" || section.starts_with("EXAMPLE");
+            if (as_set) {
+                fenced(first, body.size());
+            } else {
+                // Its blocks, between blank lines.
+                for (size_t a = first; a < body.size();) {
+                    size_t b = a;
+                    while (b < body.size() && body[b].find_first_not_of(' ') != std::string::npos) ++b;
+                    const size_t base = indent(body[a]);
+                    bool flat = true, columns = false;
+                    for (size_t i = a; i < b; ++i) {
+                        flat = flat && indent(body[i]) == base;
+                        columns = columns || body[i].find("   ", indent(body[i])) != std::string::npos;  // (a table's, or a list's columns)
+                    }
+                    bool term = !flat && b - a >= 2 && indent(body[a + 1]) > base;
+                    for (size_t i = a + 2; term && i < b; ++i) term = indent(body[i]) == indent(body[a + 1]);
+                    if (columns && !term) fenced(a, b);
+                    else if (flat) out += joined(a, b) + "\n\n";
+                    else if (term) out += "**" + joined(a, a + 1) + "**\n\n" + joined(a + 1, b) + "\n\n";
+                    else fenced(a, b);
+                    a = b;
+                    while (a < body.size() && body[a].find_first_not_of(' ') == std::string::npos) ++a;
+                }
+            }
+        }
         body.clear();
     };
     // (a line set across the page, its parts apart: those parts, the page's name again at its end left out)
     std::string name;  // (NAME(1), from its first line)
-    auto set_across = [&name](const std::string& l) {
+    auto set_across = [&name](const std::string& l, const char* between) {
         std::vector<std::string> parts;
         for (size_t i = l.find_first_not_of(' '); i != std::string::npos;) {
             size_t e = l.find("  ", i);
@@ -218,7 +273,7 @@ std::string docs_man_text(std::string_view text) {
         if (name.empty() && !parts.empty()) name = parts.front();
         if (parts.size() > 1 && parts.back() == name) parts.pop_back();
         std::string o;
-        for (const std::string& part : parts) o += (o.empty() ? "" : " \xC2\xB7 ") + part;
+        for (const std::string& part : parts) o += (o.empty() ? "" : between) + part;
         return o;
     };
     size_t last = text.find_last_not_of(" \n");  // (the end of its last line with something on it)
@@ -238,25 +293,26 @@ std::string docs_man_text(std::string_view text) {
             }
             clean += line[i];
         }
-        if (first && clean.find_first_not_of(' ') != std::string::npos) {  // (its first line: NAME(1) ... NAME(1), the page's title)
+        if (first && clean.find_first_not_of(' ') != std::string::npos) {  // (its first line: NAME(1) ... NAME(1), the page's title, as mandoc writes it)
             first = false;
-            out += "# " + set_across(clean) + "\n\n";
+            out += set_across(clean, " - ") + "\n\n";
             continue;
         }
         if (nl >= last && !clean.empty() && clean[0] != ' ' && clean.find("  ") != std::string::npos) {  // (its last line: where it is from, its date, NAME(1) again)
             flush();
-            out += "*" + set_across(clean) + "*\n\n";
+            out += "*" + set_across(clean, " \xC2\xB7 ") + "*\n\n";
             break;
         }
         if (!clean.empty() && clean[0] != ' ' && clean[0] != '\t') {
             flush();
-            out += "## " + clean + "\n\n";
+            section = clean;
+            out += "# " + clean + "\n\n";
             continue;
         }
         // (the body set in by its usual seven columns: those taken off)
         size_t cut = 0;
         while (cut < 7 && cut < clean.size() && clean[cut] == ' ') ++cut;
-        body += clean.substr(cut) + "\n";
+        body.push_back(clean.substr(cut));
     }
     flush();
     while (out.ends_with('\n')) out.pop_back();
@@ -817,22 +873,43 @@ void App::man_done() {
             }
             std::ranges::sort(names);
             names.erase(std::unique(names.begin(), names.end()), names.end());
-            // (and the DevDocs sets' entries, after the man pages)
-            std::vector<std::string> items = names;
+            // (The man pages in the order the file in front would want them:
+            // C's library calls (3, then 2) for C and C++, commands (1, 8)
+            // for a shell or a Makefile, else commands; names that do not
+            // start with a letter, 4ccconv(1) and @TSET@(1), last. In each,
+            // as the alphabet has them.)
+            const std::string lang = pane_ && pane_->doc ? doc_language(*pane_->doc) : std::string();
+            const bool c = lang == "c" || lang == "cpp" || lang == "cuda" || lang == "objc" || lang == "objcpp" || lang == "hip";
+            const std::string_view order = c ? "321" : "18";
+            auto rank = [&](const std::string& n) {
+                const size_t open = n.rfind('(');
+                const char section = open + 1 < n.size() ? n[open + 1] : '?';
+                const size_t at = order.find(section);
+                return (std::isalpha(static_cast<unsigned char>(n[0])) ? 0 : 100) + static_cast<int>(at == std::string_view::npos ? order.size() : at);
+            };
+            std::ranges::stable_sort(names, [&](const std::string& a, const std::string& b) { return rank(a) < rank(b); });
+            // (The DevDocs sets' entries first, then Dash's and Zeal's
+            // docsets': each set installed by choice, for this work.)
+            std::vector<std::string> items;
             std::vector<std::pair<std::string, std::string>> sets;
             devdocs_entries(&items, &sets);
-            std::vector<std::pair<size_t, std::string>> docsets;  // (and Dash's and Zeal's docsets', after them)
+            std::vector<std::pair<size_t, std::string>> docsets;
             docset_entries(&items, &docsets);
+            items.insert(items.end(), names.begin(), names.end());
             if (items.empty()) {
                 notify("No man pages" + where, 1);
                 continue;
             }
             find_choose_item("Documentation", std::move(items), [this, names, sets, docsets](int i) {
                 if (i < 0) return;
-                if (static_cast<size_t>(i) < names.size()) return man_open(names[static_cast<size_t>(i)]);
-                const size_t k = static_cast<size_t>(i) - names.size();
-                if (k < sets.size()) devdocs_open(sets[k].first, sets[k].second);
-                else if (k - sets.size() < docsets.size()) docset_open(docsets[k - sets.size()].first, docsets[k - sets.size()].second);
+                size_t k = static_cast<size_t>(i);
+                if (k < sets.size()) {
+                    devdocs_open(sets[k].first, sets[k].second);
+                } else if (k - sets.size() < docsets.size()) {
+                    docset_open(docsets[k - sets.size()].first, docsets[k - sets.size()].second);
+                } else if (k - sets.size() - docsets.size() < names.size()) {
+                    man_open(names[k - sets.size() - docsets.size()]);
+                }
             });
             continue;
         }

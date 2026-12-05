@@ -131,6 +131,10 @@ struct LspServer {
     // it is up, each {"command": ..., "arguments": [...]}: slang-server's
     // slang.setBuildFile with the project's file list.)
     std::vector<std::string> start_commands;
+    // settings and init_options written as Lua tables in init.lua (settings
+    // = { MATLAB = { indexWorkspace = true } }): each value's dotted path in
+    // it, and the value as JSON, put into their JSON by lsp_server_list.
+    std::vector<std::pair<std::string, std::string>> settings_at = {}, init_options_at = {};
     bool operator==(const LspServer&) const = default;
 };
 
@@ -195,6 +199,7 @@ struct Config {
     float lsp_max_mb = 8;            // files larger than this get none
     bool lsp_completion = true;      // offer completions while typing (Ctrl+Space always does)
     bool word_completion = true;     // where no server completes a file: its words and one's own snippets
+    bool final_newline = true;       // a newline put at a file's end as it is saved, where it has none (Vim's fixendofline)
     bool lsp_inline = true;          // show the message of a problem at the end of the cursor's line
     float lsp_hover_ms = 350;        // how long the mouse rests before a hover popup
     bool lsp_format_on_save = false; // the server formats a file before it is written

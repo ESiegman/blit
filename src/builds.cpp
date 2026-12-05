@@ -14,6 +14,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <csignal>
+#include <cstdio>
+#include <functional>
 #include <cmath>
 #include <cstring>
 #include <mutex>
@@ -28,6 +31,7 @@
 #include "editor.hpp"
 #include "flash.hpp"
 #include "font.hpp"
+#include "fsio.hpp"
 #include "fpgaresults.hpp"
 #include "grid.hpp"
 #include "keymods.hpp"
@@ -77,6 +81,113 @@ std::vector<std::string> wrapped(std::string_view text, u32 cols) {
 }
 
 // A time as a clock says it: "0:07", "12:34", "1:02:03".
+// How a run that failed ended, for its heading: "exit 2"; a signal's
+// ending (a shell's 128 + its number, 139) named, "SIGSEGV".
+std::string ended_words(int status) {
+    static constexpr struct {
+        int sig;
+        const char* name;
+    } kSignals[] = {{SIGHUP, "SIGHUP"},   {SIGINT, "SIGINT"},   {SIGQUIT, "SIGQUIT"}, {SIGILL, "SIGILL"},   {SIGTRAP, "SIGTRAP"},
+                    {SIGABRT, "SIGABRT"}, {SIGBUS, "SIGBUS"},   {SIGFPE, "SIGFPE"},   {SIGKILL, "SIGKILL"}, {SIGSEGV, "SIGSEGV"},
+                    {SIGPIPE, "SIGPIPE"}, {SIGALRM, "SIGALRM"}, {SIGTERM, "SIGTERM"}, {SIGSYS, "SIGSYS"},   {SIGXCPU, "SIGXCPU"}};
+    if (status > 128 && status < 160)
+        for (const auto& s : kSignals)
+            if (s.sig == status - 128) {
+                const bool crash = s.sig == SIGSEGV || s.sig == SIGBUS || s.sig == SIGILL || s.sig == SIGFPE || s.sig == SIGABRT || s.sig == SIGTRAP || s.sig == SIGSYS;
+                return std::string(crash ? "crashed: " : "ended by ") + s.name;
+            }
+    return "exit " + std::to_string(status);
+}
+
+// A program file here that is an ELF for another machine than this one
+// (firmware for a Cortex-M or a RISC-V core; any ELF on a Mac): that
+// machine's name, which it cannot run as; "" when it is not one, or is
+// this machine's.
+std::string foreign_elf(const std::string& path) {
+    if (path.empty() || is_remote(path)) return {};
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return {};
+    unsigned char h[20] = {};
+    const size_t got = std::fread(h, 1, sizeof h, f);
+    std::fclose(f);
+    if (got < sizeof h || h[0] != 0x7f || h[1] != 'E' || h[2] != 'L' || h[3] != 'F') return {};
+    const unsigned machine = h[5] == 2 ? (h[18] << 8 | h[19]) : (h[19] << 8 | h[18]);
+#if defined(__APPLE__)
+    constexpr unsigned kHere = ~0u;  // (a Mac runs no ELF)
+#elif defined(__x86_64__)
+    constexpr unsigned kHere = 62;
+#elif defined(__aarch64__)
+    constexpr unsigned kHere = 183;
+#else
+    constexpr unsigned kHere = ~0u;
+#endif
+    if (machine == kHere) return {};
+    switch (machine) {
+        case 3: return "x86";
+        case 8: return "MIPS";
+        case 40: return "ARM";
+        case 62: return "x86-64";
+        case 94: return "Xtensa";
+        case 183: return "AArch64";
+        case 243: return "RISC-V";
+        default: return "machine " + std::to_string(machine);
+    }
+}
+
+// The program the folder's build made, for Debug and Profile when nothing
+// says what to run: the newest file under its build folders (build*,
+// cmake-build-*, builddir, out) that this machine can run (an executable
+// Mach-O or ELF of its own; no library, and not a test's by its name),
+// three folders in at most. "" when there is none.
+std::string built_program(const std::string& root) {
+    if (root.empty() || is_remote(root)) return {};
+    auto runnable = [](const std::string& path, const struct stat& st) {
+        if (!S_ISREG(st.st_mode) || !(st.st_mode & S_IXUSR) || st.st_size < 64) return false;
+        std::FILE* f = std::fopen(path.c_str(), "rb");
+        if (!f) return false;
+        unsigned char h[20] = {};
+        const size_t got = std::fread(h, 1, sizeof h, f);
+        std::fclose(f);
+        if (got < sizeof h) return false;
+        const u32 magic = static_cast<u32>(h[0]) | static_cast<u32>(h[1]) << 8 | static_cast<u32>(h[2]) << 16 | static_cast<u32>(h[3]) << 24;
+        if (magic == 0xfeedfacfu || magic == 0xfeedfaceu) return (static_cast<u32>(h[12]) | static_cast<u32>(h[13]) << 8) == 2;  // (MH_EXECUTE, not a dylib or bundle)
+        if (h[0] == 0x7f && h[1] == 'E' && h[2] == 'L' && h[3] == 'F') {
+            const unsigned type = h[5] == 2 ? (h[16] << 8 | h[17]) : (h[17] << 8 | h[16]);
+            // (ET_EXEC, or ET_DYN that is a PIE: a library has no PT_INTERP, too much to read here; .so by its name is left out below.)
+            return (type == 2 || type == 3) && foreign_elf(path).empty();
+        }
+        return false;
+    };
+    auto test_like = [](std::string n) {
+        for (char& c : n) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return n.starts_with("test") || n.ends_with("test") || n.ends_with("tests") || n.find("_test_") != std::string::npos || n.find(".so") != std::string::npos ||
+               n.ends_with(".dylib") || n == "a.out";
+    };
+    auto skipped = [](const std::string& n) {
+        return n.starts_with('.') || n == "CMakeFiles" || n == "_deps" || n == "vcpkg_installed" || n == "Testing" || n == "meson-private" || n == "meson-info" ||
+               n == "meson-logs" || n.ends_with(".dSYM") || n.ends_with(".app") || n == "tests" || n == "test";
+    };
+    std::string best;
+    i64 newest = 0;
+    std::function<void(const std::string&, int)> walk = [&](const std::string& dir, int depth) {
+        for (const FsEntry& e : fs_list(dir)) {
+            if (skipped(e.name)) continue;
+            const std::string path = dir + "/" + e.name;
+            if (e.dir) {
+                if (depth > 0) walk(path, depth - 1);
+                continue;
+            }
+            struct stat st {};
+            if (test_like(e.name) || ::stat(path.c_str(), &st) != 0) continue;
+            const i64 at = static_cast<i64>(st.st_mtime);
+            if (at > newest && runnable(path, st)) newest = at, best = path;
+        }
+    };
+    for (const FsEntry& e : fs_list(root))
+        if (e.dir && (e.name.starts_with("build") || e.name.starts_with("cmake-build-") || e.name == "builddir" || e.name == "out")) walk(root + "/" + e.name, 3);
+    return best;
+}
+
 std::string clock_text(u64 ns) {
     const u64 s = ns / 1'000'000'000ull;
     char out[32];
@@ -96,6 +207,10 @@ struct Builds::State {
     bool again = false;        // what it builds with may have changed while it was being looked at: looked at again
     std::string current;       // the task the Run button runs (task_key)
     std::string taken;         // the run configuration Debug and Profile last took (and its command)
+    // The program the build made (built_program), looked for again once the folder or its runs change.
+    std::string program, program_for;
+    u64 program_gen = 0, ended = 0, program_at = 0;  // (ended: runs that have ended; program_at: when it was looked for)
+    bool program_looked = false;
     // The worker looking at a folder, and what it found.
     struct Found {
         std::string root;
@@ -505,6 +620,21 @@ void Builds::build_sync() {
     if (!f) return;
     u.looking = false;
     host_.script_build(f->root, f->files, &f->tasks);
+    // (A run configuration written by hand (run.json, launch.json) that was
+    // not there before, in a folder whose Run button runs one blit made up
+    // (CMake's targets) or no configuration: the one written is what Run and
+    // F5 run from now, as it was written to be; one chosen by hand is kept.)
+    std::string written;
+    if (u.root == f->root && !u.current.empty()) {
+        const auto hand = [](const BuildTask& t) { return t.config && (t.system == "Run" || t.system == "VS Code"); };
+        const bool own = std::ranges::any_of(u.tasks, [&](const BuildTask& t) { return hand(t) && task_key(t) == u.current; });
+        if (!own)
+            for (const BuildTask& t : f->tasks)
+                if (hand(t) && std::ranges::none_of(u.tasks, [&](const BuildTask& o) { return task_key(o) == task_key(t); })) {
+                    written = task_key(t);
+                    break;
+                }
+    }
     u.tasks = std::move(f->tasks);
     u.environments = std::move(f->environments);
     u.root = f->root;
@@ -522,6 +652,11 @@ void Builds::build_sync() {
                 break;
             }
         if (u.current.empty() && !u.tasks.empty()) u.current = task_key(u.tasks[0]);
+    }
+    if (!written.empty() && written != u.current) {
+        u.current = written;
+        const std::string name = written.substr(written.find('\t') + 1);
+        host_.notify(name + " (" + (written.starts_with("VS Code\t") ? "launch.json" : "run.json") + ") is what Run and F5 run now");
     }
     u.sel = ~0u;  // (the chosen one, when the tab is drawn)
     if (!f->problem.empty()) host_.notify(f->problem);
@@ -598,7 +733,24 @@ void Builds::build_first(const std::string& what, std::function<void()> go, cons
     if (!t) return go();
     const BuildTask b = *t;
     if (!b.missing.empty()) return host_.notify(b.missing + ": " + what + " did not start", 1);  // (its SDK is not there)
-    const u64 doc = build_command(b.cwd.empty() ? u.root : u.root + "/" + b.cwd, with_setup(b, with_vars(b.system == "CMake" ? with_cmake(b.cmd, u.cmake_type, u.cmake_target) : b.cmd, host_.vars())), b.name, b.problems, &b);
+    // (F5 on a CMake project that names no build type: built as Debug, so
+    // that the program has its debug information and its breakpoints are
+    // met; a build type the project's cache or the Build tab names is kept.)
+    std::string type = u.cmake_type;
+    if (b.system == "CMake" && type.empty() && (what == "Debug" || what == "Restart") && b.cmd.find("--preset") == std::string::npos)
+        if (const size_t at = b.cmd.find("cmake --build "); at != std::string::npos) {
+            std::string dir = b.cmd.substr(at + 14);
+            dir = dir.substr(0, dir.find(' '));
+            if (dir.size() > 1 && dir.front() == '\'' && dir.back() == '\'') dir = dir.substr(1, dir.size() - 2);
+            const std::string base = b.cwd.empty() ? u.root : u.root + "/" + b.cwd;
+            std::string cache;
+            const bool read = fs_read((dir.starts_with('/') ? dir : base + "/" + dir) + "/CMakeCache.txt", &cache, 16u << 20);
+            if (!read || cache.find("\nCMAKE_BUILD_TYPE:STRING=\n") != std::string::npos || cache.find("\nCMAKE_BUILD_TYPE:STRING=") == std::string::npos) {
+                type = "Debug";
+                host_.notify("Built as Debug, with its debug information, for the debugger: the project names no build type (the Build tab's Build type row chooses one)");
+            }
+        }
+    const u64 doc = build_command(b.cwd.empty() ? u.root : u.root + "/" + b.cwd, with_setup(b, with_vars(b.system == "CMake" ? with_cmake(b.cmd, type, u.cmake_target) : b.cmd, host_.vars())), b.name, b.problems, &b);
     if (!doc) return host_.notify("Cannot run " + b.name + " before " + what);
     u.last_key = task_key(b);  // (how it goes shows on its row)
     if (const auto it = u.sizes.find(u.last_key); it != u.sizes.end()) u.sizes_before = it->second;
@@ -787,10 +939,13 @@ void Builds::build_run(int index, const std::string& chosen) {
         return;
     }
     const BuildTask t = u.tasks[static_cast<size_t>(index)];
-    u.current = task_key(t);
+    // (Only the Run button's own runs it, and Space on a row chooses it: a
+    // task run from its row, a configure or the tests leave it as it was.)
+    const std::string key = task_key(t);
+    if (u.current.empty()) u.current = key;
     // (What it needs is not there: said, on its row too, and nothing run.)
     if (!t.missing.empty()) {
-        build_note(u.current, t.missing);
+        build_note(key, t.missing);
         return host_.notify(t.missing, 1);
     }
     // (Another tool's: run only in a trusted folder.)
@@ -802,11 +957,28 @@ void Builds::build_run(int index, const std::string& chosen) {
         return host_.flash_task(t);
     }
     if (t.action == "monitor") return host_.firmware_monitor(t);
+    // (A configuration with a board runs on the board: run, it is flashed
+    // (not again when its image has not changed) and its console opened. A
+    // program for another machine is never run here.)
+    if (t.config && t.board.set && t.before.empty() && t.board.debug != "qemu" && t.board.debug != "renode") {
+        ++c_.gen;
+        host_.redraw();
+        run_config_take();
+        host_.flash_task(t);
+        if (!t.board.port.empty()) host_.firmware_monitor(t);
+        return;
+    }
+    if (t.config)
+        if (const std::string m = foreign_elf(t.program); !m.empty()) {
+            build_note(key, "a program for " + m);
+            return host_.notify(t.program.substr(t.program.rfind('/') + 1) + " is a program for " + m + ", which " + machine_name({}) +
+                                    " cannot run: Flash the board flashes it, and F5 debugs it with its board's debugger", 1);
+        }
     // (One that asks which first: the command of the one chosen.)
     if (!t.choices.empty() && chosen.empty()) {
         std::vector<std::string> names;
         for (const auto& [name, cmd] : t.choices) names.push_back(name);
-        return host_.choose_item(t.name, std::move(names), [this, key = u.current, choices = t.choices](int i) {
+        return host_.choose_item(t.name, std::move(names), [this, key, choices = t.choices](int i) {
             if (i < 0 || static_cast<size_t>(i) >= choices.size()) return;
             const std::vector<BuildTask>& tasks = s_->tasks;
             for (size_t k = 0; k < tasks.size(); ++k)
@@ -825,7 +997,7 @@ void Builds::build_run(int index, const std::string& chosen) {
     if (t.lasting) {  // a long task run again: its last run's tab goes (one still going is ended, asked first once it has run a while)
         u64 was = 0;
         for (const State::Run& r : u.runs)
-            if (r.lasting && r.key == u.current) {
+            if (r.lasting && r.key == key) {
                 const u64 ran = now_ns() - r.started_ns;
                 if (r.running && ran > kAskAfterNs && !host_.confirm(r.name + " has been running for " + clock_text(ran) + ". End it and run it again?", "Run Again"))
                     return;
@@ -848,7 +1020,7 @@ void Builds::build_run(int index, const std::string& chosen) {
     const bool on_board = t.board.set && !t.config && t.action.empty();
     const u64 doc = build_command(t.cwd.empty() || !t.before.empty() ? u.root : u.root + "/" + t.cwd, with_setup(t, with_vars(cmd, host_.vars())), t.name, t.problems, &t);
     if (on_board && doc) host_.hold_board(t, doc);
-    u.last_key = u.current;  // (how it goes shows on its row)
+    u.last_key = key;  // (how it goes shows on its row)
     if (const auto it = u.sizes.find(u.last_key); it != u.sizes.end()) u.sizes_before = it->second;
     run_config_take();
 }
@@ -856,6 +1028,20 @@ void Builds::build_run(int index, const std::string& chosen) {
 // The Run button's task, as a session keeps it; and one a session brings
 // back. One for a folder not looked at yet waits there: build_sync() keeps
 // it if the folder has it, and chooses as it always does if not.
+std::string Builds::build_program() {
+    State& u = *s_;
+    // (Looked for again as the folder or its runs change, and every few
+    // seconds while asked for: a build in a terminal of the user's own.)
+    if (u.program_for != u.root || u.program_gen != u.ended || u.program_looked != u.looked || now_ns() - u.program_at > 3'000'000'000ull) {
+        u.program_at = now_ns();
+        u.program_for = u.root;
+        u.program_gen = u.ended;
+        u.program_looked = u.looked;
+        u.program = u.looked ? built_program(u.root) : std::string();
+    }
+    return u.program;
+}
+
 std::string Builds::build_chosen() const { return s_->current; }
 
 void Builds::build_choose(const std::string& key) {
@@ -875,7 +1061,7 @@ bool Builds::run_config_choose(const std::string& name) {
     return false;
 }
 
-bool Builds::build_run_named(const std::string& name) {
+bool Builds::build_run_named(const std::string& name, bool choose) {
     State& u = *s_;
     build_settle();
     if (name.empty()) {
@@ -885,6 +1071,10 @@ bool Builds::build_run_named(const std::string& name) {
     }
     for (size_t i = 0; i < u.tasks.size(); ++i)
         if (u.tasks[i].name == name || u.tasks[i].system + ": " + u.tasks[i].name == name) {
+            if (choose) {
+                u.current = task_key(u.tasks[i]);
+                run_config_take();
+            }
             build_run(static_cast<int>(i));
             return true;
         }
@@ -922,6 +1112,7 @@ bool Builds::build_left(u64 doc) const { return doc == s_->doc && s_->progress.l
 void Builds::build_ended(u64 doc, int status, const std::string& missing) {
     host_.test_ended(doc);  // (a run of the tests: its reports read)
     State& u = *s_;
+    ++u.ended;  // (what it made: built_program looks again)
     // (A flash: remembered as done only if it went well.)
     if (const State::Run* r = u.run_of(doc); r && r->running) host_.flash_ended(doc, status == 0 && !r->stopped && !(doc == u.doc && u.progress.failed));
     host_.firmware_ended(doc);  // (a finder's upload: the serial tabs let go of for it, given back)
@@ -946,7 +1137,8 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
             std::snprintf(secs, sizeof secs, "%.1f s", took);
             std::string body = status == 0       ? std::string("Done in ") + secs
                                : !missing.empty() ? "Failed: " + missing
-                                                  : "Failed with exit code " + std::to_string(status) + " after " + secs;
+                                                  : ended_words(status).starts_with("exit ") ? "Failed with exit code " + std::to_string(status) + " after " + secs
+                                                                                  : "Failed (" + ended_words(status) + ") after " + secs;
             if (r->errors) body += " \xC2\xB7 " + std::to_string(r->errors) + (r->errors == 1 ? " error" : " errors");
             if (r->warnings) body += std::string(r->errors ? ", " : " \xC2\xB7 ") + std::to_string(r->warnings) + (r->warnings == 1 ? " warning" : " warnings");
             if (const std::string none = notify_missing(); none.empty()) system_notify(r->name, body);
@@ -1134,14 +1326,15 @@ std::string Builds::State::state_of(const Run& r) {
     if (r.running) return r.stopped ? "stopping\xE2\x80\xA6" : "running\xE2\x80\xA6";
     if (r.stopped) return "stopped";
     if (r.status == 0) return "done";
-    if (r.status > 0) return "failed (" + (r.missing.empty() ? "exit " + std::to_string(r.status) : r.missing.substr(0, r.missing.find(" on "))) + ")";
+    if (r.status > 0) return "failed (" + (r.missing.empty() ? ended_words(r.status) : r.missing.substr(0, r.missing.find(" on "))) + ")";
     return {};
 }
 
 std::string Builds::State::failure_of(const Run& r) {
     if (r.running || r.stopped || r.status <= 0 || r.errors) return {};  // (Stop ended it: it did not fail)
     if (!r.missing.empty()) return r.name + " failed: " + r.missing;
-    return r.name + " failed with exit code " + std::to_string(r.status) + ": no " + (r.warnings ? "error" : "problem") + " found in its output";
+    const std::string how = ended_words(r.status);
+    return r.name + (how.starts_with("exit") ? " failed with exit code " + std::to_string(r.status) : " " + how + " (exit " + std::to_string(r.status) + ")") + ": no " + (r.warnings ? "error" : "problem") + " found in its output";
 }
 
 // The groups, made again when the problems or a run's state have changed:
@@ -1454,7 +1647,7 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
     put(box, font, 1, 0, "In " + fit_text(where, cols > 3 ? cols - 3 : 1, true), ink::kMuted);
     // At the bottom, the keys: on one line where they fit, else on two (the
     // second said more briefly where the panel is narrow).
-    Hint keys[2] = {{"Enter", "run"}, {"space", "make it the Run button's task"}};
+    Hint keys[2] = {{"Enter", "run"}, {"Space", "make it the Run button's task"}};
     if (u.sel < u.rows.size() && is_job(u.rows[u.sel].task)) keys[0] = {"Enter", "follow its log"}, keys[1] = {"Delete", "cancel it"};
     std::string brief;
     u32 foot = 1;
@@ -1864,11 +2057,14 @@ std::string Builds::build_label(int window_w) const {
     if (const State::Run* r = u.running ? u.run_of(u.doc) : nullptr; r && r->lasting)  // (a long task: which, unless its stage says, and its time)
         label += (staged ? std::string() : " " + fit_text(r->name, 24)) + " " + clock_text(now_ns() - r->started_ns);
     // (Its run's problems: the other runs' are theirs, in the Problems tab and the status bar.)
-    const State::Run* const last = u.run_of(u.doc);
+    // (Another task's run, from its row: its problems are its own, in the
+    // Problems tab and the status bar, not the button's.)
+    const bool mine = u.last_key.empty() || u.last_key == u.current;
+    const State::Run* const last = mine ? u.run_of(u.doc) : nullptr;
     const u32 errors = last ? last->errors : 0, warnings = last ? last->warnings : 0;
-    const int failed = build_failed();
+    const int failed = mine ? build_failed() : 0;
     if (errors) label += " \xC2\xB7 " + std::to_string(errors) + (errors == 1 ? " error" : " errors");
-    else if (failed) label += " \xC2\xB7 failed (" + (u.last_missing.empty() ? "exit " + std::to_string(failed) : u.last_missing.substr(0, u.last_missing.find(" on "))) + ")";
+    else if (failed) label += " \xC2\xB7 failed (" + (u.last_missing.empty() ? ended_words(failed) : u.last_missing.substr(0, u.last_missing.find(" on "))) + ")";
     if (!errors && warnings) label += (failed ? ", " : " \xC2\xB7 ") + std::to_string(warnings) + (warnings == 1 ? " warning" : " warnings");
     // What the last run came to, where it leaves the tabs there room (a third of the window at most);
     // where it does not, without its time ("Flashed 170.5 KB, verified"), else its words before it.

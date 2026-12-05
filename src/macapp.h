@@ -23,6 +23,29 @@ int blit_mac_front_bundle(const char* program);
 // shown, or notifications were turned off for blit.
 int blit_mac_notify(const char* title, const char* body);
 
+// The menu bar: blit's commands in File, Edit, View, Go, Run and Help
+// menus (made as the first item goes in each), the keys each has shown
+// beside it but left to the window. A click calls the handler with the
+// item's id (on the main thread, while events are being read). key: the
+// character Cocoa shows (a letter, or NSF5FunctionKey and the like), 0
+// none; mods: 1 Cmd, 2 Shift, 4 Option, 8 Control. A title of "-" is a
+// separator.
+void blit_mac_menu_handler(void (*handler)(int id));
+void blit_mac_menu_add(const char* menu, const char* title, int id, unsigned key, unsigned mods);
+// The application menu's item whose title starts so ("Settings", "Quit")
+// runs blit's command `id`: Quit asks about unsaved changes as Cmd+Q does.
+void blit_mac_menu_app_item(const char* starts, int id);
+// (The tests.) The items of a menu, a line each ("-" a separator), the
+// keys shown after a tab ("Save\t⌘S"; menu "": the application's menu); malloc'd. And an item clicked:
+// false if there is no such item.
+char* blit_mac_menu_text(const char* menu);
+int blit_mac_menu_press(const char* menu, const char* title);
+
+// The window (its NSWindow) shown as having unsaved changes or not, the
+// system's way (the dot in its close button), and the file it shows
+// (Cmd-click on its title): "" or null, none.
+void blit_mac_window_edited(void* window, int edited, const char* path);
+
 #ifdef __cplusplus
 }
 #endif

@@ -24,6 +24,7 @@
 #include <cerrno>
 #include <climits>
 #include <csignal>
+#include <dirent.h>
 #include <fcntl.h>
 #include <ctime>
 #include <poll.h>
@@ -90,17 +91,83 @@ const std::vector<LspServer>& builtin_lsp_servers() {
         // that name is not MathWorks'), which runs the MATLAB it is given
         // for its Code Analyzer, completion and formatting: the one blit
         // finds (matlab.hpp), unless its settings name one. No usage data
-        // sent to MathWorks unless the settings say so.
-        {"matlab-language-server", {"matlab-language-server", "--stdio"}, {"matlab"}, {"buildfile.m", ".git"}, "",
+        // sent to MathWorks unless the settings say so. (A MATLAB is heavy, a
+        // licence's seat: one for a project, its root found by a buildfile, a
+        // MATLAB Project's .prj, a startup.m, blit's or git's folder, else the
+        // folder worked in; never a package's, a class's or private folder.)
+        {"matlab-language-server", {"matlab-language-server", "--stdio"}, {"matlab"}, {"buildfile.m", "*.prj", "startup.m", ".blit", ".git"}, "",
          R"({"MATLAB":{"telemetry":false}})", true, {}, {}, {}},
     };
     return list;
 }
 
+static void merged(std::string& out, json::Value base, json::Value over);
+
+namespace {
+// The preset's settings (or initializationOptions) under the user's own:
+// theirs win where they say something, the rest kept (MATLAB's usage data
+// off, unless they turn it on).
+std::string under(const std::string& preset, const std::string& own) {
+    if (preset.empty()) return own;
+    if (own.empty()) return preset;
+    json::Doc a, b;
+    if (!a.parse(preset) || !b.parse(own)) return own;
+    std::string out;
+    merged(out, a.root(), b.root());
+    return out;
+}
+
+// A JSON object's text with each value put at its dotted path in it
+// (objects made on the way; a value there, replaced).
+std::string json_with_paths(const std::string& text, const std::vector<std::pair<std::string, std::string>>& at) {
+    std::string out = text.empty() ? std::string("{}") : text;
+    for (const auto& [path, value] : at) {
+        json::Doc d;
+        if (!d.parse(out) || !d.root().is_object()) d.parse("{}");
+        std::vector<std::string> keys;
+        for (size_t from = 0;;) {
+            const size_t dot = path.find('.', from);
+            keys.push_back(path.substr(from, dot == std::string::npos ? std::string::npos : dot - from));
+            if (dot == std::string::npos) break;
+            from = dot + 1;
+        }
+        json::Writer w;
+        auto put = [&](auto& self, json::Value v, size_t depth) -> void {
+            w.begin_object();
+            bool done = false;
+            if (v.is_object())
+                for (const json::Value m : v) {
+                    w.key(m.key());
+                    if (m.key() != keys[depth]) {
+                        std::string raw;
+                        json::dump(raw, m);
+                        w.raw(raw);
+                    } else if (depth + 1 == keys.size()) {
+                        w.raw(value), done = true;
+                    } else {
+                        self(self, m, depth + 1), done = true;
+                    }
+                }
+            if (!done) {
+                w.key(keys[depth]);
+                if (depth + 1 == keys.size()) w.raw(value);
+                else self(self, json::Value(), depth + 1);
+            }
+            w.end_object();
+        };
+        put(put, d.root(), 0);
+        out = std::move(w.out);
+    }
+    return out;
+}
+}  // namespace
+
 std::vector<LspServer> lsp_server_list(const std::vector<LspServer>& from_settings) {
     std::vector<LspServer> list;
     const std::vector<LspServer>& builtin = builtin_lsp_servers();
     for (LspServer s : from_settings) {
+        if (!s.settings_at.empty()) s.settings = json_with_paths(s.settings, std::exchange(s.settings_at, {}));
+        if (!s.init_options_at.empty()) s.init_options = json_with_paths(s.init_options, std::exchange(s.init_options_at, {}));
         for (const LspServer& b : builtin) {
             if (b.name != s.name) continue;
             if (s.command.empty()) s.command = b.command;
@@ -108,6 +175,8 @@ std::vector<LspServer> lsp_server_list(const std::vector<LspServer>& from_settin
             if (s.roots.empty()) s.roots = b.roots;
             if (s.language_ids.empty()) s.language_ids = b.language_ids;
             if (s.roles.empty()) s.roles = b.roles;
+            s.settings = under(b.settings, s.settings);
+            s.init_options = under(b.init_options, s.init_options);
         }
         list.push_back(std::move(s));
     }
@@ -237,13 +306,34 @@ bool exists(const std::string& file) {
     return stat(file.c_str(), &st) == 0;
 }
 
+// Whether a folder holds a marker: a file's name, or "*.prj", any file
+// that ends so.
+bool has_marker(const std::string& dir, const std::string& m) {
+    if (!m.starts_with("*.")) return exists(dir + "/" + m);
+    DIR* d = opendir(dir.c_str());
+    if (!d) return false;
+    bool found = false;
+    const std::string_view tail = std::string_view(m).substr(1);
+    while (const dirent* e = readdir(d))
+        if (std::string_view(e->d_name).ends_with(tail) && std::strlen(e->d_name) > tail.size()) {
+            found = true;
+            break;
+        }
+    closedir(d);
+    return found;
+}
+
 // The nearest folder at or above `dir` that holds one of the marker files;
-// `dir` itself if none does.
-std::string find_root(const std::string& dir, const std::vector<std::string>& markers) {
+// `dir` itself if none does (*found: whether one did).
+std::string find_root(const std::string& dir, const std::vector<std::string>& markers, bool* found = nullptr) {
     std::string at = dir;
+    if (found) *found = false;
     for (int depth = 0; depth < 64 && !at.empty(); ++depth) {
         for (const std::string& m : markers)
-            if (exists(at + "/" + m)) return at;
+            if (has_marker(at, m)) {
+                if (found) *found = true;
+                return at;
+            }
         const size_t slash = at.rfind('/');
         if (slash == std::string::npos || slash == 0) break;
         at.resize(slash);
@@ -786,6 +876,8 @@ static std::string with_matlab(const std::string& settings, const std::string& r
 }
 
 static bool for_matlab(const LspServer& s) { return std::ranges::find(s.languages, std::string_view("matlab")) != s.languages.end(); }
+
+
 
 static bool for_python(const LspServer& s) { return std::ranges::find(s.languages, std::string_view("python")) != s.languages.end(); }
 
@@ -1559,8 +1651,11 @@ struct Lsp::Conn::Worker {
             const i64 ap = own.is_number() ? own.integer() : result["activeParameter"].integer(0);
             // Parameters are named by text or by position in the label.
             // Text is looked for after the previous parameter, so "int a,
-            // int b" finds the second "int".
-            size_t from = 0, index = 0;
+            // int b" finds the second "int", and after the name's bracket,
+            // as a word: "r" of orbit_energy(r, mu) is not orbit's.
+            const size_t paren = s.label.find('(');
+            size_t from = paren == std::string::npos ? 0 : paren + 1, index = 0;
+            auto word_char = [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_'; };
             for (Value p : params) {
                 const Value label = p["label"];
                 size_t a = std::string::npos, b = 0;
@@ -1568,8 +1663,17 @@ struct Lsp::Conn::Worker {
                     a = column_in(s.label, static_cast<u32>(label.at(0).integer()), utf16);
                     b = column_in(s.label, static_cast<u32>(label.at(1).integer()), utf16);
                 } else if (!label.str().empty()) {
-                    a = s.label.find(label.str(), from);
-                    if (a != std::string::npos) b = a + label.str().size();
+                    const std::string_view want = label.str();
+                    for (size_t at = s.label.find(want, from); at != std::string::npos; at = s.label.find(want, at + 1)) {
+                        const size_t end = at + want.size();
+                        const bool starts = !word_char(want.front()) || at == 0 || !word_char(s.label[at - 1]);
+                        const bool ends = !word_char(want.back()) || end >= s.label.size() || !word_char(s.label[end]);
+                        if (starts && ends) {
+                            a = at, b = end;
+                            break;
+                        }
+                    }
+                    if (a == std::string::npos && (a = s.label.find(want, from)) != std::string::npos) b = a + want.size();  // (no whole word: as it is)
                 }
                 if (a != std::string::npos && b >= a) {
                     from = b;
@@ -2753,7 +2857,7 @@ bool Lsp::open(u64 key, Editor& ed, const std::string& path, const std::string& 
     char real[PATH_MAX];
     if (!realpath(path.c_str(), real)) return false;  // not on disk yet: nothing a server could use
     const std::string full = real;
-    const std::string root = find_root(full.substr(0, full.rfind('/')), server->roots);
+    const std::string root = root_for(*server, full.substr(0, full.rfind('/')));
     auto server_here = [&](const LspServer& want, const std::string& prog, const std::string& top) {
         for (const std::unique_ptr<Server>& have : servers_)
             if (have->remote.empty() && have->name == want.name && have->program == prog && have->root == top) {
@@ -2770,12 +2874,42 @@ bool Lsp::open(u64 key, Editor& ed, const std::string& path, const std::string& 
     Document* d = add_document(s, key, &ed, &ed.buf, path, full, language);
     // And on each server with roles for the language beside it.
     for (const auto& [other, prog] : beside(servers, language, server->name, project_path)) {
-        Server* o = server_here(*other, prog, find_root(full.substr(0, full.rfind('/')), other->roots));
+        Server* o = server_here(*other, prog, root_for(*other, full.substr(0, full.rfind('/'))));
         if (o) add_document(o, key, &ed, &ed.buf, path, full, language)->primary = d;
     }
     return true;
 #endif
 }
+
+#if !defined(_WIN32)
+// The project folder a server is started in for a file in `dir`: the
+// nearest with one of its markers. MATLAB's (a MATLAB each, a licence's
+// seat) looks above a package's (+pkg), a class's (@cls) or a private
+// folder, and where nothing marks a project, is the folder worked in when
+// the file is in it, else one of its servers' already started above it.
+std::string Lsp::root_for(const LspServer& server, const std::string& dir) const {
+    if (!for_matlab(server)) return find_root(dir, server.roots);
+    std::string at = dir;
+    for (size_t slash; (slash = at.rfind('/')) != std::string::npos && slash > 0;) {
+        const std::string_view name = std::string_view(at).substr(slash + 1);
+        if (!name.starts_with('+') && !name.starts_with('@') && name != "private") break;
+        at.resize(slash);
+    }
+    bool found = false;
+    const std::string root = find_root(at, server.roots, &found);
+    if (found) return root;
+    auto within = [](const std::string& path, const std::string& top) { return !top.empty() && (path == top || path.starts_with(top + "/")); };
+    if (folder_source_) {
+        std::string folder = folder_source_();
+        char real[PATH_MAX];
+        if (!folder.empty() && realpath(folder.c_str(), real)) folder = real;
+        if (within(at, folder)) return folder;
+    }
+    for (const std::unique_ptr<Server>& have : servers_)
+        if (have->remote.empty() && have->name == server.name && within(at, have->root)) return have->root;
+    return at;
+}
+#endif
 
 Lsp::Server* Lsp::start_server(const LspServer& server, const std::string& program, const std::string& root, const std::string& remote,
                                std::vector<LspServer> candidates, const std::vector<std::string>& env) {
@@ -2953,8 +3087,68 @@ void Lsp::unfollow() {
 
 u64 Lsp::front() const { return front_ ? front_->key : 0; }
 
+#if !defined(_WIN32)
+namespace {
+// MATLAB's server starts a MATLAB of its own (and MATLAB its helpers),
+// which do not always leave with it: one ignored SIGTERM and stayed, 1.5
+// GB and a licence's seat, after blit had quit. So, as one stops, its
+// descendants are noted, and a moment later (blit may have quit by then)
+// those that are still there and are MATLAB's are made to go.
+void reap_matlab(pid_t server) {
+    FILE* ps = popen("ps -A -o pid= -o ppid=", "r");
+    if (!ps) return;
+    std::unordered_map<long, std::vector<long>> kids;
+    long pid = 0, ppid = 0;
+    while (std::fscanf(ps, "%ld %ld", &pid, &ppid) == 2) kids[ppid].push_back(pid);
+    pclose(ps);
+    std::vector<std::string> args{"/bin/sh", "-c",
+                                  "( sleep 5; for p in \"$@\"; do ps -p \"$p\" -o command= 2>/dev/null | grep -qiE 'matlab|mathworks' && kill -9 \"$p\"; done ) "
+                                  ">/dev/null 2>&1 </dev/null &",
+                                  "sh"};
+    std::vector<long> todo{static_cast<long>(server)};
+    while (!todo.empty()) {
+        const long at = todo.back();
+        todo.pop_back();
+        for (const long k : kids[at]) {
+            args.push_back(std::to_string(k));
+            todo.push_back(k);
+        }
+    }
+    if (args.size() == 4) return;  // (none)
+    std::vector<char*> argv;
+    for (std::string& a : args) argv.push_back(a.data());
+    argv.push_back(nullptr);
+    posix_spawnattr_t attr;
+    spawn_attr_init(&attr);
+    posix_spawnattr_setpgroup(&attr, 0);  // (not blit's group: what ends it does not end this)
+#if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
+    spawn_attr_flags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT);
+#else
+    spawn_attr_flags(&attr, POSIX_SPAWN_SETPGROUP);
+#endif
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+#if !defined(POSIX_SPAWN_CLOEXEC_DEFAULT) && defined(__GLIBC__)
+    posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (blit's pipes not held open by it)
+#endif
+    pid_t sh = 0;
+    if (posix_spawn(&sh, "/bin/sh", &fa, &attr, argv.data(), environ) == 0) {
+        int status;
+        while (waitpid(sh, &status, 0) < 0 && errno == EINTR) {
+        }  // (the shell leaves at once, its child in the background)
+    }
+    posix_spawn_file_actions_destroy(&fa);
+    posix_spawnattr_destroy(&attr);
+}
+}  // namespace
+#endif
+
 void Lsp::stop_server(Server* s, bool kill_now) {
     if (!s) return;
+#if !defined(_WIN32)
+    if (s->conn && s->remote.empty() && for_matlab(s->conn->server))
+        if (const int pid = s->conn->pid.load(); pid > 0) reap_matlab(pid);
+#endif
     std::vector<Document*> on;
     for (const std::unique_ptr<Document>& d : docs_)
         if (d->server == s) on.push_back(d.get());
@@ -3068,7 +3262,7 @@ bool Lsp::attach(const Buffer& buf, const std::string& path, const std::string& 
         return false;
     }
     const std::string full = real;
-    const std::string root = find_root(full.substr(0, full.rfind('/')), server->roots);
+    const std::string root = root_for(*server, full.substr(0, full.rfind('/')));
     Server* s = nullptr;
     for (const std::unique_ptr<Server>& have : servers_)
         if (have->name == server->name && have->program == program && have->root == root) s = have.get();

@@ -15,6 +15,9 @@ import time
 
 import drive
 
+# The terminal's first line: its key back to the file, in the Mac's symbols there.
+DOCK = "\u2303` back to the file" if sys.platform == "darwin" else "Ctrl+` back to the file"
+
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 GIT = "blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\n"
 VIM = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
@@ -22,7 +25,6 @@ VIM = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
 DOCEND = "key:cmd+Down" if sys.platform == "darwin" else "key:cmd+End"
 SAVEAS = "command:Save as…;key:ctrl+U;text:"
 SHELL = "exec env PS1='$ ' /bin/sh -i"
-UP5 = "key:Backspace;key:Backspace;key:Backspace;key:Backspace;key:Backspace"
 # A search there with the connection lost waits while it is being made again
 # by itself (blit gives a worker up to 30 s, kRemoteWaitMs), then says why:
 # findwait waits that long for it.
@@ -215,10 +217,10 @@ def test_a_file_changed_there_under_changes_here(t):
         check(t, 'and compared with what is there', run(there, "remotewait;frame;%s;text:MINE;%s;reload;remotewait;frame;save;key:Down;key:Return;remotewait;frame;dump;lsptext" % (DOCEND, changed), mr), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; >[m.txt m.txt (against disk, box)*] ;; @@ -1 +1 @@ /  alpha / -THERE / +beta / +MINE')
         fresh_m()
         got = run(there, "remotewait;frame;%s;text:MINE;%s;save;remotewait;finddump;key:Return;remotewait;frame;statusdump" % (DOCEND, changed), mr)
-        check(t, 'changed there unseen: the save asks, and saves over it', "%s | %s" % (got, flat(m)), 'pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; box ~/.moved/m.txt | Ln 3, Col 5 Tabs LF Plain text | alpha beta MINE')
+        check(t, 'changed there unseen: the save asks, and saves over it', "%s | %s" % (got, flat(m)), 'pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; box ~/.moved/m.txt | Ln 3, Col 5 Tabs LF Plain text | alpha beta MINE ')
         fresh_m()
         got = run(there, "remotewait;frame;%s;text:MINE;save;remotewait;text:X;save;remotewait;frame;statusdump" % DOCEND, mr)
-        check(t, 'saved twice, nothing changed there: no question', "%s | %s" % (got, flat(m)), 'box ~/.moved/m.txt | Ln 3, Col 6 Tabs LF Plain text | alpha beta MINEX')
+        check(t, 'saved twice, nothing changed there: no question', "%s | %s" % (got, flat(m)), 'box ~/.moved/m.txt | Ln 3, Col 6 Tabs LF Plain text | alpha beta MINEX ')
         fresh_m()
         check(t, "the save's question with another box open: it waits for that one to close", run(there, "remotewait;frame;%s;text:MINE;%s;save;find:names;text:m.;remotewait;frame;finddump;key:Escape;finddump" % (DOCEND, changed), mr), 'names [m.] 1 of 1 : >m.txt ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk')
         fresh_m()
@@ -226,7 +228,7 @@ def test_a_file_changed_there_under_changes_here(t):
         changed_here = lua_write(here, "alpha\nTHERE\n")
         t.write("m.txt", "alpha\nbeta\n")
         got = run(there, "frame;%s;text:MINE;%s;reload;frame;save;finddump;key:Return;frame;statusdump" % (DOCEND, changed_here), here)
-        check(t, 'and the same on this machine', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; m.txt | Ln 3, Col 5 Tabs LF Plain text | alpha beta MINE')
+        check(t, 'and the same on this machine', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; m.txt | Ln 3, Col 5 Tabs LF Plain text | alpha beta MINE ')
         # Save all with two of them: each is asked about in turn.
         t.write("a.txt", "a\n")
         t.write("b.txt", "b\n")
@@ -238,7 +240,7 @@ def test_a_file_changed_there_under_changes_here(t):
         # called off by "Compare with disk", or Esc, the tab kept with its changes).
         t.write("m.txt", "alpha\nbeta\n")
         got = run(there, "frame;%s;text:MINE;%s;reload;frame;answer:save;key:cmd+W;finddump;key:Return;frame;finddump;dump" % (DOCEND, changed_here), here)
-        check(t, 'closed with Save, then Save over it: saved, and closed', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; >[untitled*] | alpha beta MINE')
+        check(t, 'closed with Save, then Save over it: saved, and closed', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; >[untitled*] | alpha beta MINE ')
         # Vim's :wq is the same: it closes once saved over what is on disk.
         wq = t.write("wq.lua", VIM)
         t.write("m.txt", "alpha\nbeta\n")
@@ -249,7 +251,7 @@ def test_a_file_changed_there_under_changes_here(t):
         check(t, 'and with Compare with disk: it stays, beside what is on disk', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; closed ;; >[m.txt m.txt (against disk)*] | alpha THERE ')
         t.write("m.txt", "alpha\nbeta\n")
         got = run(there, "frame;%s;text:MINE;%s;reload;frame;answer:save;key:cmd+W;key:Escape;frame;finddump;dump;statusdump;save;key:Return;frame;dump" % (DOCEND, changed_here), here)
-        check(t, 'or Esc: it stays (and saving it later does not close it)', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; closed ;; >[m.txt*] ;; m.txt ● | Ln 3, Col 5 Tabs LF Plain text ;; >[m.txt*] | alpha beta MINE')
+        check(t, 'or Esc: it stays (and saving it later does not close it)', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; closed ;; >[m.txt*] ;; m.txt ● | Ln 3, Col 5 Tabs LF Plain text ;; >[m.txt*] | alpha beta MINE ')
         t.write("a.txt", "a\n")
         t.write("b.txt", "b\n")
         got = run(there, two + ";answer:save;quit;finddump;key:Return;frame;finddump;alive;key:Return;frame;finddump;alive", d + "/a.txt")
@@ -262,10 +264,10 @@ def test_a_file_changed_there_under_changes_here(t):
         # found by the save itself while the close or the quit waits for it.
         fresh_m()
         got = run(there, "remotewait;frame;%s;text:MINE;%s;reload;remotewait;frame;answer:save;key:cmd+W;finddump;key:Return;remotewait;frame;finddump;dump" % (DOCEND, changed), mr)
-        check(t, 'there: closed with Save, then Save over it', "%s | %s" % (got, flat(m)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; >[untitled*] | alpha beta MINE')
+        check(t, 'there: closed with Save, then Save over it', "%s | %s" % (got, flat(m)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; >[untitled*] | alpha beta MINE ')
         fresh_m()
         got = run(there, "remotewait;frame;%s;text:MINE;%s;answer:save;key:cmd+W;remotewait;finddump;key:Return;remotewait;frame;finddump;dump" % (DOCEND, changed), mr)
-        check(t, 'there, found by the save the close waits for: asked, then closed', "%s | %s" % (got, flat(m)), 'pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; >[untitled*] | alpha beta MINE')
+        check(t, 'there, found by the save the close waits for: asked, then closed', "%s | %s" % (got, flat(m)), 'pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; >[untitled*] | alpha beta MINE ')
         fresh_m()
         got = run(there, "remotewait;frame;%s;text:MINE;%s;answer:save;key:cmd+W;remotewait;key:Escape;remotewait;frame;finddump;dump;statusdump" % (DOCEND, changed), mr)
         check(t, 'and Esc: it stays', "%s | %s" % (got, flat(m)), 'closed ;; >[m.txt*] ;; box ~/.moved/m.txt ● | Ln 3, Col 5 Tabs LF Plain text | alpha THERE ')
@@ -313,7 +315,7 @@ def test_a_slow_host(t):
             ["remotewait;frame;%s;text:ONE;save" % DOCEND, lambda b: drive.wait_for(lambda: "ONE" in read(m)), "text:TWO;save;remotewait;frame;finddump;statusdump"],
             "ssh://box" + m,
         )
-        check(t, "saved again before the first is written: no question (it is blit's own write there)", "%s | %s" % (got, flat(m)), 'closed ;; box ~/.moved/m.txt | Ln 3, Col 7 Tabs LF Plain text | alpha beta ONETWO')
+        check(t, "saved again before the first is written: no question (it is blit's own write there)", "%s | %s" % (got, flat(m)), 'closed ;; box ~/.moved/m.txt | Ln 3, Col 7 Tabs LF Plain text | alpha beta ONETWO ')
     finally:
         there.end()
 
@@ -352,10 +354,10 @@ def test_hosts_ports_the_log_and_programs_there(t):
     home = {"HOME": d + "/home"}
     try:
         got = run(there, "find:folder;text:ssh://;finddump", env=home)
-        check(t, "the hosts, those included too", re.sub(r"\[.*ssh://", "[ssh://", got), "folder [ssh://] 6 : >./ ../ box/ lab/ other/ second/")
+        check(t, "the hosts, those included too (no folder to take among them, nor one above)", re.sub(r"\[.*ssh://", "[ssh://", got), "folder [ssh://] 4 : >box/ lab/ other/ second/")
         run(there, "remotewait;frame", r, env=home)  # (in Recent, from here on)
         got = run(there, "find:folder;text:ssh://;finddump", env=home)
-        check(t, "the host gone to last first, with its folder (those that fit)", re.sub(r"\[.*ssh://", "[ssh://", got), "folder [ssh://] 7 : >./ ../ box/ box~/work/ lab/ other/")
+        check(t, "the host gone to last first, with its folder (those that fit)", re.sub(r"\[.*ssh://", "[ssh://", got), "folder [ssh://] 5 : >box/ box~/work/ lab/ other/ second/")
         args = t.path("args")
         port = "ssh://box:2222" + there.work
         got = run(there, "remotewait;frame;lua:print(blit.workdir());remotelog", port, env={"BLIT_FAKE_ARGS": args})
@@ -471,7 +473,7 @@ def test_folders_the_finder_and_the_box_that_opens_files(t):
         check(t, 'the box that opens files, in a folder there', run(there, "remotewait;find:open;remotewait;finddump;text:src/;remotewait;finddump", r), 'open [ssh://box~/work/] 4 : >../ src/ fresh.txt notes.txt ;; open [ssh://box~/work/src/] 2 : >../ main.cpp')
         check(t, 'a folder listed on a slow host: typing goes on, and its files come when they do', slow(there, "remotewait;find:open;remotewait;clock;text:src/;within:300;finddump;text:m;remotewait;finddump", r), 'within 300 ms ;; open [ssh://box~/work/src/] 1 : >../ ;; open [ssh://box~/work/src/m] 1 : >main.cpp')
         got = run(there, "find:folder;text:ssh://;finddump", env={"HOME": d + "/home"})
-        check(t, 'ssh:// typed: the hosts ~/.ssh/config names (not its patterns), the one gone to with its folder first', re.sub(r"\[.*ssh://", "[ssh://", got), 'folder [ssh://] 6 : >./ ../ box/ box~/work/ other/ second/')
+        check(t, 'ssh:// typed: the hosts ~/.ssh/config names (not its patterns), the one gone to with its folder first', re.sub(r"\[.*ssh://", "[ssh://", got), 'folder [ssh://] 4 : >box/ box~/work/ other/ second/')
         got = run(there, "find:folder;text:ssh://tester@box;finddump;key:Return;remotewait;settle;finddump;key:Return;lua:print(blit.workdir())", env={"HOME": d + "/home"})
         check(t, 'a host it does not name, typed: offered as it is, and Enter goes to its home folder', re.sub(r"\[[^]]*ssh://", "[ssh://", got), 'folder [ssh://tester@box] 1 : >tester@box/ ;; folder [ssh://tester@box/~/] 3 : >./ ../ work/ ;; blit: ssh://tester@box~')
     finally:
@@ -584,8 +586,8 @@ def test_the_tree_on_a_slow_host(t):
     try:
         got = slow(
             there,
-            "remotewait;treewait;open:ssh://box%s/.tree/a.txt;remotewait;key:cmd+shift+E;key:Down;key:cmd+N;text:made.txt;clock;key:Return;within:300;treewait;key:End;key:F2;%s;text:src;key:Return;treewait;frame;statusdump;key:F2;%s;text:b.txt;key:Return;treewait;frame;statusdump;key:Delete;treewait"
-            % (T, UP5, UP5),
+            "remotewait;treewait;open:ssh://box%s/.tree/a.txt;remotewait;key:cmd+shift+E;key:Down;key:cmd+N;text:made.txt;clock;key:Return;within:300;treewait;key:End;key:F2;key:cmd+A;text:src;key:Return;treewait;frame;statusdump;key:F2;text:b;key:Return;treewait;frame;statusdump;key:Delete;treewait"
+            % T,
             "ssh://box%s/.tree" % T,
             slow=0.3,
         )
@@ -962,8 +964,8 @@ def test_terminals_there(t):
     sh = {"BLIT_TERM_SHELL": SHELL}
     ended = lambda lines: " ;; ".join(re.sub(r" @.*ended", " ended", l) for l in lines)
     try:
-        check(t, 'a terminal there whose machine lost it', ended(lines_of(there, ["remotewait;key:ctrl+`;frame;termwait:$", there.kill_agent(), "termend;termdump"], r + "/notes.txt", env=sh)), 'Ctrl+` back to the file|$|[connection to box lost] ended -1')
-        check(t, 'and one opened just after: why, and no exit code', ended(lines_of(there, ["remotewait", there.drop(), "key:ctrl+`;frame;termend;termdump"], r + "/notes.txt")), 'Ctrl+` back to the file|the connection to box was lost ended 1')
+        check(t, 'a terminal there whose machine lost it', ended(lines_of(there, ["remotewait;key:ctrl+`;frame;termwait:$", there.kill_agent(), "termend;termdump"], r + "/notes.txt", env=sh)), DOCK + '|$|[connection to box lost] ended -1')
+        check(t, 'and one opened just after: why, and no exit code', ended(lines_of(there, ["remotewait", there.drop(), "key:ctrl+`;frame;termend;termdump"], r + "/notes.txt")), DOCK + '|the connection to box was lost ended 1')
         # A terminal on another machine than the folder's: the status bar names the terminal's.
         check(t, 'a terminal on another machine: the bar names its machine', " ;; ".join(lines_of(there, "remotewait;frame;statusdump;term:ssh://other%s;remotewait;termwait:$;frame;statusdump" % w, r, env=sh)), 'box untitled | Ln 1, Col 1 Tabs LF Plain text ;; other Terminal: other |')
         # A terminal on this machine from a folder there: a shell here, in the
