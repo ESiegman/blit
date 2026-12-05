@@ -2546,6 +2546,12 @@ void App::on_key(const SDL_KeyboardEvent& k) {
             }
         }
         if (vim_key(k)) return;
+        // Outside Insert mode the text is Vim's to change: a chord on a key
+        // that edits (Cmd+Return, Cmd+Backspace, Cmd+Tab ...) changes nothing,
+        // as Ctrl+Return does nothing on Linux.
+        if (!typing && (k.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL | SDL_KMOD_ALT)) &&
+            (k.key == SDLK_BACKSPACE || k.key == SDLK_DELETE || k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER || k.key == SDLK_TAB))
+            return;
     }
     // A tab that shows a diff can be read, searched with the eyes and copied from.
     const bool fixed = pane_->doc->read_only;

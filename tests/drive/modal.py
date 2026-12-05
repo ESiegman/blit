@@ -6,6 +6,7 @@ does when Vim asks it to save, close, split.)
 """
 
 import os
+import sys
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.syntax.grammars.systemverilog = { extensions = { \"sv\" } }\n"
 
@@ -234,6 +235,8 @@ def test_what_vim_asks_of_the_application(t):
     t.check("Ctrl-W s splits below, Ctrl-W c closes it again", run(t, "frame;key:ctrl+W;text:s;key:ctrl+W;text:c;dump"), ">[a.txt*]")
     t.check("in Insert mode Ctrl-W deletes a word, and v and h are letters", run(t, "frame;text:i;text:typed;key:ctrl+W;text:v;key:ctrl+W;text:h;vimdump"), "INSERT | -- INSERT -- | 1:2 | hhello world")
     t.check("another file comes to the front: Normal mode there", run(t, "frame;text:i;text:abc;open:%s/b.txt;text:x;vimdump" % d), "NORMAL |  | 1:1 | ther")
+    mod = "cmd" if sys.platform == "darwin" else "ctrl"
+    t.check("a chord on a key that edits changes nothing in Normal mode (Cmd+Return, Cmd+Backspace)", run(t, "frame;text:l;key:%s+Return;key:%s+Backspace;key:%s+Delete;text:g;text:g;vimdump" % (mod, mod, mod)), "NORMAL |  | 1:2 | hello world")
     t.check("and the one left behind was left in Normal mode too", run(t, "frame;text:i;text:abc;open:%s/b.txt;key:cmd+1;vimdump" % d), "NORMAL |  | 1:3 | abchello world")
 
 

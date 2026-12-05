@@ -592,6 +592,9 @@ with it, as in Vim (`v$d` joins the next line on). `P` puts over the
 selection without losing what the register holds; `p` leaves what was
 replaced in it. A selection dragged out with the mouse is a Visual selection. Cmd+C,
 Cmd+X and Cmd+V copy, cut and paste it by way of the system clipboard.
+Outside Insert mode a chord on a key that edits (Cmd+Return,
+Cmd+Backspace, Cmd+Delete, Cmd+Tab; Ctrl's and Alt's on Linux) changes
+nothing: the text is Vim's to change there.
 
 ![Visual Block mode: a block chosen across four lines](media/vim.png)
 
