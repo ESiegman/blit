@@ -2012,8 +2012,32 @@ void App::find_query() {
             return;
         }
         const std::vector<FuzzyTerm> terms = fuzzy_terms(f.typed);
+        // How closely a term is in a command's name: a word of it (0), the
+        // start of one (1), each letter at a word's start or after the one
+        // before (2), or only scattered (3). The closest come first, so
+        // "git" finds Git's commands before GitHub's, and "theme" the theme
+        // chooser before "Show the memory".
+        auto tier_of = [](const FuzzyTerm& t, std::string_view name) {
+            int best = 3;
+            for (size_t i = 0; i < name.size();) {
+                const auto word_char = [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) != 0; };
+                if (!word_char(name[i])) {
+                    ++i;
+                    continue;
+                }
+                size_t j = i;
+                while (j < name.size() && word_char(name[j])) ++j;
+                const std::string_view w = name.substr(i, j - i);
+                if (w.size() >= t.text.size() && std::equal(t.text.begin(), t.text.end(), w.begin(), [&](char a, char b) {
+                        return t.exact_case ? a == b : a == std::tolower(static_cast<unsigned char>(b));
+                    }))
+                    best = std::min(best, w.size() == t.text.size() ? 0 : 1);
+                i = j;
+            }
+            return best < 3 ? best : fuzzy_word_starts(t, name) ? 2 : 3;
+        };
         for (u32 i = 0; i < f.items.size(); ++i) {
-            int score = 0;
+            int score = 0, tier = 0;
             bool all = true;
             for (const FuzzyTerm& t : terms) {
                 const int one = fuzzy_score(t, f.item_search[i]);
@@ -2022,8 +2046,9 @@ void App::find_query() {
                     break;
                 }
                 score += one;
+                tier = std::max(tier, tier_of(t, f.items[i]));
             }
-            if (all) f.entries.push_back({f.items[i], false, Find::Entry::kPlain, score, i});
+            if (all) f.entries.push_back({f.items[i], false, Find::Entry::kPlain, score - tier * 100000, i});
         }
         // The commands run lately: first of all with nothing typed, the latest
         // first; first of those that match as well as each other otherwise.
