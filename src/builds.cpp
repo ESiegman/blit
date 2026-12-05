@@ -210,7 +210,6 @@ struct Builds::State {
     // The program the build made (built_program), looked for again once the folder or its runs change.
     std::string program, program_for;
     u64 program_gen = 0, ended = 0, program_at = 0;  // (ended: runs that have ended; program_at: when it was looked for)
-    bool program_looked = false;
     // The worker looking at a folder, and what it found.
     struct Found {
         std::string root;
@@ -1032,12 +1031,13 @@ std::string Builds::build_program() {
     State& u = *s_;
     // (Looked for again as the folder or its runs change, and every few
     // seconds while asked for: a build in a terminal of the user's own.)
-    if (u.program_for != u.root || u.program_gen != u.ended || u.program_looked != u.looked || now_ns() - u.program_at > 3'000'000'000ull) {
+    // (The folder worked in, whether or not its tasks have been looked at yet.)
+    const std::string root = host_.root();
+    if (u.program_for != root || u.program_gen != u.ended || now_ns() - u.program_at > 3'000'000'000ull) {
         u.program_at = now_ns();
-        u.program_for = u.root;
+        u.program_for = root;
         u.program_gen = u.ended;
-        u.program_looked = u.looked;
-        u.program = u.looked ? built_program(u.root) : std::string();
+        u.program = built_program(root);
     }
     return u.program;
 }
