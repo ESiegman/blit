@@ -74,6 +74,21 @@ void App::install_sync() {
         if (first) u.offers.push_back(m);
         if (!script_ || u.busy.contains(k) || u.installed.contains(k)) continue;
         std::erase_if(script_->toasts, [&](const ScriptUi::Toast& t) { return t.act && t.text == missing_text(m.key, m.host); });  // (one offer of it at a time)
+        // What needed it may have said so already, in fuller words ("No
+        // language server for CMake: none of neocmakelsp or ... is
+        // installed"): that one toast gets the button, not a second toast.
+        ScriptUi::Toast* said = nullptr;
+        for (ScriptUi::Toast& t : script_->toasts)
+            if (!t.act && toast_says_missing(t.text, install_title(m.key), m.host)) said = &t;
+        if (said) {
+            said->action = "Install";
+            said->act = [this, key = m.key, host = m.host] { install_offer(key, host); };
+            said->level = std::max(said->level, static_cast<int>(kWarn));
+            said->box = {};
+            said->font = ~0u;
+            dirty_ = true;
+            continue;
+        }
         ScriptUi::Toast t;
         t.text = missing_text(m.key, m.host);
         t.level = kWarn;

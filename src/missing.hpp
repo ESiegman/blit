@@ -42,6 +42,12 @@ inline std::string not_installed_quiet(std::string_view program, std::string_vie
     return std::string(program) + " is not installed on " + machine_name(host);
 }
 
+// Words that say that program is not installed on that machine ("...
+// none of neocmakelsp or cmake-language-server is installed on this Mac"):
+// the program by its whole name. (One toast for one missing program: the
+// offer to install it is the button of the toast that said so.)
+bool toast_says_missing(std::string_view text, std::string_view program, std::string_view host);
+
 // (A feature the owner used needed it: offered.)
 inline std::string not_installed(std::string_view program, std::string_view host) {
     missing_note(program, host);

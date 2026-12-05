@@ -27,6 +27,7 @@
 #include <cstring>
 
 #include "finder.hpp"
+#include "missing.hpp"
 #include "look.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
@@ -692,6 +693,23 @@ void App::notify(const std::string& text, int level, const std::string& detail) 
         ScriptUi::Toast t;
         t.text = text;
         t.level = level;
+        // An offer to install a program this says is missing ("neocmakelsp
+        // is not installed on this Mac [Install]") is this toast's button:
+        // one toast, in these fuller words.
+        for (size_t i = 0; i < s.toasts.size(); ++i) {
+            const ScriptUi::Toast& o = s.toasts[i];
+            if (o.action != "Install" || !o.act) continue;
+            const size_t cut = o.text.find(" not installed on ");
+            const size_t verb = cut == std::string::npos ? cut : o.text.rfind(' ', cut - 1);
+            if (verb == std::string::npos) continue;
+            const std::string program = o.text.substr(0, verb), host = o.text.substr(cut + 18);
+            if (!toast_says_missing(text, program, host == machine_name({}) ? std::string() : host)) continue;
+            t.action = o.action;
+            t.act = o.act;
+            t.level = std::max(level, static_cast<int>(kWarn));
+            s.toasts.erase(s.toasts.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
         s.toasts.push_back(std::move(t));
         if (s.toasts.size() > 4) s.toasts.erase(s.toasts.begin());
     }
