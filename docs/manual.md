@@ -4904,7 +4904,10 @@ only a serial port, whose ELF a Pico SDK build made: its `CMakeCache.txt`
 says so), dfu-util for an STM32's DFU boot ROM. pyOCD,
 STM32CubeProgrammer, iceprog, ecpprog and pgrcmd are run where the
 board's `flash` names them. Each is run by its path on the machine the
-project is on, and blit says so when it is not there:
+project is on, and blit says so when it is not there. **Program the
+FPGA's flash** asks first ("Don't" the first answer), with the command it
+runs under the question: what is written stays, and the board starts
+from it from then on.
 
 | Tool | What runs |
 |---|---|
@@ -5312,12 +5315,18 @@ meaning, grouped as the tool groups them. Press `r` to read them again.
 In the option bytes, Enter writes the value you type (`-ob NAME=VALUE`),
 then reads the table again.
 
-**Actions that cannot be undone are refused unless the board opts in.**
-These are read-out protection level 2 (RDP `0xCC`, which turns the debug
-port off for good) and burning an eFuse. Opting in means adding
+**Actions that cannot be undone are not listed unless the board opts
+in.** These are read-out protection level 2 (RDP `0xCC`, which turns the
+debug port off for good) and burning an eFuse; the list says which it
+leaves out, and why. Opting in means adding
 `"actions": { "irreversible": true }` to the board in `.blit/run.json`.
 Even then blit asks once, stating the effect in words, with "Don't" as
-the first answer. Without the opt-in, the eFuses table is read only.
+the first answer and the command it runs under the question. Without the
+opt-in, the eFuses table is read only, and writing RDP `0xCC` in the
+option bytes is refused. An erase (and Remove read-out protection, which
+erases) asks first too, the command shown. A board flashed through the
+STM32 DFU boot ROM gets its STM32 actions over USB (`-c port=usb1`), not
+through a probe it may not have.
 
 ### Stack depth
 

@@ -614,6 +614,7 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         for (const auto& [status, words] : kPgrcmdCodes) cmd += " " + std::to_string(status) + ") echo " + sh_word("pgrcmd: " + std::string(words) + " (return code " + std::to_string(status - 256) + ")") + ";;";
         cmd += " esac; exit $s";
     }
+    plan.shown = cmd;
     if (!script.empty()) {  // (J-Link's command file, Vivado's Tcl, made for the run and gone after, with what was written beside it: Vivado's .mcs and .prm)
         std::string lines;
         for (const std::string& l : script) lines += " " + sh_word(l);
