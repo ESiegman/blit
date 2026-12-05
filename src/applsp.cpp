@@ -3779,7 +3779,7 @@ void App::cdb_check(const std::string& path) {
             if (fs_kind(dir + "/compile_flags.txt") == 1) return;
             std::string conf, why;
             if (fs_kind(dir + "/.clangd") == 1 && fs_read_whole(dir + "/.clangd", &conf, &why, 1u << 20, {}) && conf.find("CompilationDatabase") != std::string::npos) return;
-            if (dir == root || dir == "/" || !dir.starts_with(root)) break;
+            if (dir == root || parent_of(dir) == dir) break;  // (up to the project's folder; a file outside it, up to /)
         }
         const std::string name = path.substr(path.rfind('/') + 1);
         std::string said = known == 0 ? "No compile command for " + name + " in " + db + ": clangd guesses its flags"
