@@ -159,6 +159,37 @@ void add_builtin_themes(Config& c) {
     c.themes["blit-light"].guides = guide_colours(0xffffff, {0x325cc0, 0xa87b00, 0x448c27, 0xa626a4, 0xca3c2c, 0x0184bc});
     c.themes["blit-light"].brackets = {hex(0xa87b00), hex(0xa626a4), hex(0x325cc0)};
     style_all(c.themes["blit-light"], plain_styles);
+    // Studio: the Pro Studio frame's own, calm and neutral, in the manner of
+    // JetBrains' New UI and Xcode: the editor a step darker (or whiter) than
+    // the tool windows round it, one blue for "you are here".
+    c.themes["studio-dark"] = base(0x1e1f22, 0xbcbec4, 0x214283, 0xced0d6, 0x5a5d63, 0xf75464, 0xe0bb65, 0x56a8f5, 0x2aacb8, 0x6f737a, 0x548af7, 0x2b2d30, 0x393b40);
+    set_all(c.themes["studio-dark"], {
+        {"comment", 0x7a7e85}, {"string", 0x6aab73}, {"string.escape", 0xcf8e6d}, {"string.regexp", 0x42c3d4},
+        {"character", 0x6aab73}, {"number", 0x2aacb8}, {"boolean", 0xcf8e6d}, {"constant", 0xc77dbb},
+        {"function", 0x56a8f5}, {"function.call", 0x57aaf7}, {"constructor", 0x56a8f5}, {"keyword", 0xcf8e6d}, {"keyword.operator", 0xcf8e6d},
+        {"keyword.directive", 0xb3ae60}, {"operator", 0xbcbec4}, {"punctuation", 0xbcbec4}, {"type", 0x16baac}, {"type.builtin", 0xcf8e6d},
+        {"attribute", 0xb3ae60}, {"property", 0xc77dbb}, {"variable.builtin", 0xcf8e6d}, {"variable.member", 0xc77dbb},
+        {"variable.parameter", 0xbcbec4}, {"module", 0xbcbec4}, {"label", 0x56a8f5}, {"tag", 0xd5b778}, {"tag.attribute", 0xbababa},
+        {"tag.delimiter", 0xd5b778}, {"markup.heading", 0x56a8f5}, {"markup.link", 0x548af7}, {"markup.raw", 0x6aab73},
+        {"markup.list", 0xcf8e6d}, {"markup.quote", 0x7a7e85}, {"diff.plus", 0x6aab73}, {"diff.minus", 0xf75464}, {"diff.delta", 0xe0bb65},
+    });
+    c.themes["studio-dark"].guides = guide_colours(0x1e1f22, {0x5b5e66, 0x5b5e66, 0x5b5e66, 0x5b5e66, 0x5b5e66, 0x5b5e66});
+    c.themes["studio-dark"].brackets = {};
+    style_all(c.themes["studio-dark"], plain_styles);
+    c.themes["studio-light"] = base(0xffffff, 0x080808, 0xa6d2ff, 0x000000, 0xa8adbd, 0xe55757, 0xc7a450, 0x3574f0, 0x0e8a8a, 0x818594, 0x3574f0, 0xf7f8fa, 0xebecf0);
+    set_all(c.themes["studio-light"], {
+        {"comment", 0x8c8c8c}, {"string", 0x067d17}, {"string.escape", 0x0037a6}, {"string.regexp", 0x264eff},
+        {"character", 0x067d17}, {"number", 0x1750eb}, {"boolean", 0x0033b3}, {"constant", 0x871094},
+        {"function", 0x00627a}, {"constructor", 0x00627a}, {"keyword", 0x0033b3}, {"keyword.operator", 0x0033b3},
+        {"keyword.directive", 0x9e880d}, {"operator", 0x080808}, {"punctuation", 0x080808}, {"type", 0x008080}, {"type.builtin", 0x0033b3},
+        {"attribute", 0x9e880d}, {"property", 0x871094}, {"variable.builtin", 0x0033b3}, {"variable.member", 0x871094},
+        {"module", 0x080808}, {"label", 0x00627a}, {"tag", 0x0033b3}, {"tag.attribute", 0x174ad4}, {"tag.delimiter", 0x0033b3},
+        {"markup.heading", 0x0033b3}, {"markup.link", 0x3574f0}, {"markup.raw", 0x067d17}, {"markup.list", 0x0033b3},
+        {"markup.quote", 0x8c8c8c}, {"diff.plus", 0x067d17}, {"diff.minus", 0xe55757}, {"diff.delta", 0x9e880d},
+    });
+    c.themes["studio-light"].guides = guide_colours(0xffffff, {0xc4c7cf, 0xc4c7cf, 0xc4c7cf, 0xc4c7cf, 0xc4c7cf, 0xc4c7cf});
+    c.themes["studio-light"].brackets = {};
+    style_all(c.themes["studio-light"], plain_styles);
     //                                  base      surface   text      hl med    hl high   muted     subtle    love      gold      rose      pine      foam      iris
     c.themes["rose-pine"] = rose_pine(0x191724, 0x1f1d2e, 0xe0def4, 0x403d52, 0x524f67, 0x6e6a86, 0x908caa, 0xeb6f92, 0xf6c177, 0xebbcba, 0x31748f, 0x9ccfd8, 0xc4a7e7);
     c.themes["rose-pine-moon"] = rose_pine(0x232136, 0x2a273f, 0xe0def4, 0x44415a, 0x56526e, 0x6e6a86, 0x908caa, 0xeb6f92, 0xf6c177, 0xea9a97, 0x3e8fb0, 0x9ccfd8, 0xc4a7e7);
@@ -920,7 +951,7 @@ u32 Config::font_styles() const {
 
 const ThemeColors& Config::theme(bool dark) const {
     auto it = themes.find(dark ? theme_dark : theme_light);
-    if (it == themes.end()) it = themes.find(dark ? "blit-dark" : "blit-light");
+    if (it == themes.end()) it = themes.find(dark ? "studio-dark" : "studio-light");
     return it->second;
 }
 

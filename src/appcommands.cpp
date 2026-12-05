@@ -867,6 +867,23 @@ bool App::command_key_now(std::string_view title, SDL_KeyboardEvent* out) {
     return true;
 }
 
+bool App::command_by_title(std::string_view title) {
+    if (!commands_) return false;
+    for (u32 i = 0; i < commands_->all.size(); ++i)
+        if (commands_->all[i].title == title) {
+            palette_run(i);
+            return true;
+        }
+    return false;
+}
+
+std::string App::command_keys(std::string_view title) {
+    if (!commands_ || !font_) return {};
+    for (const Commands::Command& c : commands_->all)
+        if (c.title == title && !c.keys.empty()) return key_symbols(chord_text(c.keys[0].key, keymod_of(c.keys[0].mods)), *font_);
+    return {};
+}
+
 std::vector<App::PaletteItem> App::palette_items() {
     std::vector<PaletteItem> out;
     if (!commands_) return out;

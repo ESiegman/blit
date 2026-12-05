@@ -8,6 +8,8 @@
 #include <cstring>
 
 #include "app.hpp"
+#include "tree.hpp"
+#include "uipaint.hpp"
 #include "look.hpp"
 #include "textbox.hpp"
 
@@ -287,6 +289,8 @@ void App::crumbs_layout(FrameDesc& fd, bool focused) {
     mix(cols);
     mix(font.generation());
     mix(focused);
+    const bool studio = ui_ && studio_on();  // (its words in the UI face, drawn over it: as many columns as they take)
+    mix(studio);
     bool remake = key != c.asked;
     if (remake) {
         c.asked = key;
@@ -317,9 +321,12 @@ void App::crumbs_layout(FrameDesc& fd, bool focused) {
         std::vector<Crumbs::Part> parts = crumb_parts(d, cur, panel_root());
         // " › " between parts; too wide, the first ones go (folders first), an ellipsis for them.
         const std::string_view sep = " \xE2\x80\xBA ";
+        auto wide = [&](const std::string& text, bool last) -> u32 {
+            return studio ? static_cast<u32>((ui_->text_w(text, 12, last) + (last ? 0 : pt(16)) + cw - 1) / cw) : width_of(text);
+        };
         auto width = [&](size_t from) {
             u32 w = from > 0 ? 2 : 0;
-            for (size_t i = from; i < parts.size(); ++i) w += width_of(parts[i].text) + (i > from ? 3 : 0);
+            for (size_t i = from; i < parts.size(); ++i) w += wide(parts[i].text, i + 1 == parts.size()) + (i > from ? (studio ? 2 : 3) : 0);
             return w;
         };
         size_t from = 0;
@@ -327,8 +334,18 @@ void App::crumbs_layout(FrameDesc& fd, bool focused) {
         c.parts.assign(parts.begin() + static_cast<std::ptrdiff_t>(from), parts.end());
         c.box.resize(cols, 1);
         u32 col = 0;
-        if (from > 0) col = put(c.box, font, 0, col, "\xE2\x80\xA6 ", ink::kMuted);
-        for (size_t i = 0; i < c.parts.size(); ++i) {
+        if (studio) {
+            col = from > 0 ? 2 : 0;
+            for (size_t i = 0; i < c.parts.size(); ++i) {
+                Crumbs::Part& p = c.parts[i];
+                if (i > 0) col += 2;
+                p.x0 = static_cast<int>(col);
+                col += wide(p.text, i + 1 == c.parts.size());  // (with room for its icon, but the last's)
+                p.x1 = static_cast<int>(col);
+            }
+        }
+        if (from > 0 && !studio) col = put(c.box, font, 0, col, "\xE2\x80\xA6 ", ink::kMuted);
+        for (size_t i = 0; i < c.parts.size() && !studio; ++i) {
             Crumbs::Part& p = c.parts[i];
             if (i > 0) col = put(c.box, font, 0, col, sep, ink::kMuted);
             p.x0 = static_cast<int>(col);
@@ -348,6 +365,40 @@ void App::crumbs_layout(FrameDesc& fd, bool focused) {
     p.rows = c.box.rows;
     p.cells = c.box.cells.data();
     p.border_px = 0;
+    if (studio) {
+        p.bg = theme_.bg;
+        studio_crumbs(fd, focused);
+    }
+}
+
+// The path bar under the tabs: the folders, the file, the definitions the cursor is in.
+void App::studio_crumbs(FrameDesc& fd, bool focused) {
+    (void)fd;
+    if (!ui_ || !pane_->crumbs) return;
+    UiPaint& ui = *ui_;
+    const Chrome c = chrome();
+    const Crumbs& cr = *pane_->crumbs;
+    const int h = crumbs_px(*pane_), cw = font_->cell_w(), pad_x = look().edge;
+    const int x0 = pane_->x0, y0 = pane_->y0 + tabs_px(), x1 = pane_->x1;
+    ui.over_popups();
+    ui.clip(x0, y0, x1, y0 + h);
+    if (!cr.parts.empty() && cr.parts.front().x0 >= 2) ui.text(x0 + pad_x, y0, h, "\xE2\x80\xA6", 12, c.muted);
+    for (size_t i = 0; i < cr.parts.size(); ++i) {
+        const Crumbs::Part& p = cr.parts[i];
+        const int x = x0 + pad_x + p.x0 * cw;
+        if (i > 0) ui.icon(UiIcon::kChevronRight, x - 2 * cw + (2 * cw - pt(9)) / 2, y0 + (h - pt(9)) / 2, pt(9), c.faint);
+        const bool last = i + 1 == cr.parts.size();
+        int tx = x;
+        if (!last) {  // a folder's, the file's (in its colour), a definition's
+            const bool file = !p.scope && (i + 1 < cr.parts.size() && cr.parts[i + 1].scope);
+            const float* ink = c.faint;
+            if (file) ink = theme_.palette[file_icon(p.text, false, false).ink];
+            ui.icon(p.scope ? UiIcon::kCube : file ? UiIcon::kFile : UiIcon::kFolder, x, y0 + (h - pt(12)) / 2, pt(12), p.scope ? c.accent : ink);
+            tx += pt(16);
+        }
+        ui.text(tx, y0, h, p.text, 12, last && focused ? c.text : p.scope ? c.text : c.muted, last, x0 + pad_x + p.x1 * cw + cw - tx);
+    }
+    ui.unclip();
 }
 
 bool App::crumbs_mouse_down(const SDL_MouseButtonEvent& b) {

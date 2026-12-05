@@ -228,7 +228,10 @@ int App::build_reserve(const Pane& p) const {
 
 void App::build_measure() { buildui_->builds.build_measure(px_w_, font_ ? tabs_px() : 0, start_shown()); }
 
-void App::build_layout(int w, FrameDesc& fd) { buildui_->builds.build_layout(w, tabs_px(), fd); }
+void App::build_layout(int w, FrameDesc& fd) {
+    if (studio_on()) return;  // (the toolbar has the Run button: appstudio.cpp)
+    buildui_->builds.build_layout(w, tabs_px(), fd);
+}
 
 bool App::build_mouse_down(const SDL_MouseButtonEvent& b) { return buildui_->builds.build_mouse_down(b, static_cast<int>(b.x * density_), static_cast<int>(b.y * density_)); }
 

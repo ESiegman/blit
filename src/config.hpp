@@ -148,8 +148,8 @@ struct Config {
     std::vector<std::string> font_features;  // OpenType features: "ss01", "zero", "-calt"
 
     // [theme]
-    std::string theme_dark = "blit-dark";    // used when the system is in dark mode
-    std::string theme_light = "blit-light";  // used when it is in light mode
+    std::string theme_dark = "studio-dark";    // used when the system is in dark mode
+    std::string theme_light = "studio-light";  // used when it is in light mode
     std::map<std::string, ThemeColors, std::less<>> themes;  // built in, plus [themes.NAME]
 
     // [editor]

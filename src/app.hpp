@@ -147,6 +147,7 @@ struct LinkSpec;     // (linktab.hpp)
 enum class FlashMode : u8;  // what a flash writes (flash.hpp)
 
 class App;
+class UiPaint;  // the frame's painter (uipaint.hpp)
 class TableSource;  // a table's rows (table.hpp)
 namespace json {
 class Value;
@@ -2726,6 +2727,43 @@ private:
     void tell(SDL_MessageBoxFlags kind, const char* what);
     void panel_layout(int w, int h, FrameDesc& fd);
     void panel_menu_layout(int w, int h, FrameDesc& fd);
+    void panel_show_tab(u32 tab);  // (the panel open at that tab, the keyboard left where it is)
+    int panel_x0() const;          // where the panel's box starts in the window (right of the tool strip, under the toolbar)
+    int panel_y0() const;
+
+    // The Pro Studio frame (appstudio.cpp): the toolbar along the top, the
+    // tool window strip down the left, the tool windows' headers, the run
+    // configuration and target chooser; drawn by UiPaint in the UI face.
+    struct Studio;
+    struct Chrome {  // the frame's colours, from the theme (rgba)
+        float bg[4], chrome[4], line[4], text[4], muted[4], faint[4], accent[4], on_accent[4], hover[4], active[4], sel[4], field[4],
+            green[4], red[4], amber[4], shadow[4];
+        bool dark = true;
+    };
+    std::shared_ptr<Studio> studio_;
+    UiPaint* ui_ = nullptr;  // (studio_'s painter, once there is a font)
+    bool studio_on() const;  // the frame is drawn (not in distraction-free or presentation mode)
+    int toolbar_px() const;
+    int strip_px() const;
+    int head_px() const;     // a tool window's header
+    int chrome_left() const; // where the splits start: right of the strip and the side panel
+    int pt(float points) const;
+    Chrome chrome() const;
+    void studio_begin(int w, int h, FrameDesc& fd);
+    void studio_layout(int w, int h, FrameDesc& fd);
+    void studio_end(int w, int h, FrameDesc& fd);
+    void studio_end_layout(int w, int h, FrameDesc& fd);  // the chooser and the tooltip, over everything
+    void studio_choose(int row);
+    void studio_tabs(FrameDesc& fd, bool focused, bool keys);  // a split's tab bar, its labels in the UI face (after its box)
+    void studio_crumbs(FrameDesc& fd, bool focused);           // and its path bar
+    int rstrip_px() const;
+    bool studio_mouse_down(const SDL_MouseButtonEvent& b);
+    bool studio_mouse_motion(const SDL_MouseMotionEvent& m);
+    bool studio_key(const SDL_KeyboardEvent& k);
+    void studio_chooser(int which);  // the run chooser opened: 0 the task, 1 the target
+    std::string studio_dump();       // (tests) what the toolbar shows
+    bool command_by_title(std::string_view title);  // (appcommands.cpp) a command run as the command search runs it
+    std::string command_keys(std::string_view title);  // its first chord, as macOS writes it ("" if none)
 
     // Scripts in Lua (applua.cpp): init.lua, plugins, and what they set up.
     struct ScriptUi;

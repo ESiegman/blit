@@ -1,0 +1,99 @@
+#pragma once
+// The chrome's own painter: the window's frame (the toolbar, the tool
+// window strips and headers, the status bar, the welcome page) drawn in a
+// proportional UI typeface and crisp vector icons, as pictures laid over
+// the cell grids. The code keeps its monospace font; the frame round it
+// reads as an application's (SF Pro on a Mac; Inter, Cantarell, Noto Sans
+// or DejaVu Sans elsewhere, else the code font).
+//
+// Each frame the chrome asks for text, icons and filled boxes at pixel
+// places; each is a picture (render.hpp's PictureDraw) made once and kept
+// while it is asked for: a label, by its words, size, weight and colour; an
+// icon, by its shape, size and colour; a box, a one-pixel picture of its
+// colour stretched over it, its corners rounded by the shader.
+#include <climits>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include "common.hpp"
+
+namespace blit {
+
+class Renderer;
+struct FrameDesc;
+
+// The icons (a 16-unit grid, drawn as lines 1.4 units wide, or filled).
+enum class UiIcon : u8 {
+    kFolder, kFolderOpen, kFile, kBranch, kWarning, kError, kHammer, kPlay, kBug, kBolt, kStop, kTerminal, kPlug,
+    kFlask, kChart, kSearch, kGear, kChevronDown, kChevronRight, kChevronUp, kList, kBell, kClose, kPlus, kMinus, kMore,
+    kRefresh, kChip, kCube, kGpu, kMonitor, kCheck, kSidebar, kCollapse, kDownload, kServer, kDot, kLogo, kBook, kPanelBottom,
+    kWave, kHistory, kCount
+};
+
+class UiPaint {
+public:
+    UiPaint();
+    ~UiPaint();
+    UiPaint(const UiPaint&) = delete;
+    UiPaint& operator=(const UiPaint&) = delete;
+
+    // Opens the typeface (once): `code_font` is the editor's, the last resort.
+    void open(const std::string& code_font);
+    bool ok() const;
+    const std::string& face_path() const { return path_; }
+
+    // Each frame: where the pictures go, and pixels to a point.
+    void begin(Renderer* gpu, FrameDesc* fd, float scale, int w, int h);
+    void end();
+    // Later pictures are drawn over every popup added to the frame so far.
+    void over_popups();
+    // Pictures from here on are kept inside this rectangle (x0 y0 x1 y1, px); none: the window.
+    void clip(int x0, int y0, int x1, int y1);
+    void unclip();
+
+    // In pixels: how wide a line of text is at `pt` points, and how tall a line is.
+    int text_w(std::string_view s, float pt, bool bold = false);
+    int line_h(float pt);
+    // A line of text with its left edge at x, centred down a box (y, h);
+    // cut with an ellipsis to `most` pixels. Returns its width.
+    int text(int x, int y, int h, std::string_view s, float pt, const float rgba[4], bool bold = false, int most = INT_MAX);
+    // The same, centred on cx, or ending at x1.
+    int text_mid(int cx, int y, int h, std::string_view s, float pt, const float rgba[4], bool bold = false);
+    int text_end(int x1, int y, int h, std::string_view s, float pt, const float rgba[4], bool bold = false);
+    // A box, rounded by `radius` px; `opacity` of its colour.
+    void rect(int x, int y, int w, int h, const float rgba[4], float radius = 0, float opacity = 1);
+    // An outlined box (a field's rim): a box and, inside it by `line`, another.
+    void frame(int x, int y, int w, int h, const float line_rgba[4], const float fill_rgba[4], float radius, int line);
+    // An icon `size` px square at x, y.
+    void icon(UiIcon which, int x, int y, int size, const float rgba[4]);
+
+private:
+    struct Face;
+    struct Entry {
+        u32 image = 0;
+        int w = 0, h = 0;
+        int base = 0;  // (text: its baseline, from the top)
+        u64 used = 0;
+    };
+    const Entry* text_entry(std::string_view s, float pt, bool bold, const float rgba[4]);
+    void put(const Entry& e, float x, float y, float w, float h, float radius = 0, float opacity = 1, bool clear = true);
+    int shape(std::string_view s, int px, bool bold, std::vector<u32>* cps, std::vector<int>* xs);
+
+    std::vector<std::unique_ptr<Face>> faces_;  // regular, semibold, then fallbacks for characters they lack
+    std::string path_;
+    bool opened_ = false;
+    Renderer* gpu_ = nullptr;
+    FrameDesc* fd_ = nullptr;
+    float scale_ = 1;
+    int w_ = 0, h_ = 0;
+    u32 after_ = 0;
+    int clip_[4] = {0, 0, 0, 0};
+    u64 frame_ = 0;
+    std::unordered_map<u64, Entry> cache_;
+    std::unordered_map<u64, int> widths_;
+};
+
+}  // namespace blit

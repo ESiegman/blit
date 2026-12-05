@@ -1680,6 +1680,7 @@ void App::point_line_col(float x, float y, u64* line_out, u32* col_out) const {
 void App::layout(int w, int h, FrameDesc& fd) {
     px_w_ = w;
     px_h_ = h;
+    studio_begin(w, h, fd);  // (the frame's painter, for this frame: appstudio.cpp)
     place_panes(w, h);
     peek_layout();  // (a peek's box: placed over its split, laid out last)
     for (const std::unique_ptr<Pane>& p : panes_) wrap_sync(*p);  // (each split's soft wrap, for its width now)
@@ -1721,6 +1722,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     vim_layout(w, h, fd);
     panel_layout(w, std::max(1, h - status_px()), fd);  // (above the status bar)
     status_layout(w, h, fd);
+    studio_layout(w, h, fd);  // the toolbar, the strips, the tool windows' headers
     lsp_layout(w, h, fd);
     build_marks(fd);  // (the build's problems, after the server's)
     shape_marks(fd);  // (the bracket that pairs with the cursor's)
@@ -1747,6 +1749,8 @@ void App::layout(int w, int h, FrameDesc& fd) {
     panel_menu_layout(w, h, fd);
     if (find_open_) find_layout(w, h, fd);
     splits_carry_layout(w, h, fd);
+    studio_end_layout(w, h, fd);  // the run chooser and a tooltip, over everything
+    studio_end(w, h, fd);
     fx_end_layout();
 }
 
@@ -2070,6 +2074,7 @@ void App::handle_event(const SDL_Event& e) {
             if (find_open_ && find_mouse_down(e.button)) break;  // on the box that finds things, or beside it (which shuts it)
             if (toast_mouse_down(e.button)) break;  // a message's button (Install)
             if (status_mouse_down(e.button)) break;
+            if (studio_mouse_down(e.button)) break;  // the toolbar, the strips, a tool window's header (appstudio.cpp)
             if (const JumpFrom from = jump_from(); panel_mouse_down(e.button)) {  // (a problem, a file: Ctrl+- comes back from it)
                 jump_if_moved(from);
                 break;
@@ -2120,6 +2125,7 @@ void App::handle_event(const SDL_Event& e) {
             if (wave_mouse_motion(e.motion)) break;  // the waves' cursor, or a stretch of their ruler
             table_mouse_motion(e.motion);            // a plot's point under the pointer, read out
             hover_update(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));
+            if (!dragging_ && !dragging_thumb_ && studio_mouse_motion(e.motion)) break;
             if (!dragging_ && !dragging_thumb_ &&
                 (splits_mouse_motion(e.motion) || tabs_mouse_motion(e.motion) || panel_mouse_motion(e.motion) || start_mouse_motion(e.motion) ||
                  prof_mouse_motion(e.motion)))
@@ -2421,6 +2427,7 @@ void App::on_text(const char* text) {
 void App::on_key(const SDL_KeyboardEvent& k) {
     script_drop_text_ = false;
     term_drop_text_ = false;  // (only the text a key itself brings is dropped)
+    if (studio_key(k)) return;  // the run chooser is open (appstudio.cpp)
     if (start_key(k)) return;  // the start screen is showing (appstart.cpp)
     const bool boxed = find_open_ || panel_has_keyboard();  // the finder box or the side panel has the keyboard: a tab in front does not
     if (!boxed) {

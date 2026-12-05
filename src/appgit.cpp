@@ -172,8 +172,8 @@ struct App::GitUi final : GitPanel::Host {
     u32 guide_inks() override { return app.guide_inks_; }
     bool mouse_at(int* px, int* py) override {
         if (!app.win_ || SDL_GetMouseFocus() != app.win_ || app.mouse_x_ < 0) return false;
-        *px = static_cast<int>(app.mouse_x_ * app.density_), *py = static_cast<int>(app.mouse_y_ * app.density_);
-        return true;
+        *px = static_cast<int>(app.mouse_x_ * app.density_) - app.panel_x0(), *py = static_cast<int>(app.mouse_y_ * app.density_) - app.panel_y0();
+        return *px >= 0;
     }
     void notify(const std::string& text, int level) override { app.notify(text, level); }
     bool confirm(const std::string& question, const char* yes) override { return app.confirm(question, yes); }

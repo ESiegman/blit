@@ -451,6 +451,17 @@ u32 App::panel_tab() const { return side_->tab < kTabCount ? side_->tab : kTabFi
 // until the panel has been opened or a folder chosen.
 const std::string* App::panel_root() const { return side_->rooted ? &side_->tree.root() : nullptr; }
 
+// The panel open at a tab (a click on the tool strip): the keyboard stays where it is.
+void App::panel_show_tab(u32 tab) {
+    Side& s = *side_;
+    if (tab >= kTabCount) return;
+    if (!s.open) panel_toggle();
+    s.tab = tab;
+    if (tab == kTabGit && cfg_.git) git_.refresh();
+    s.touch();
+    dirty_ = true;
+}
+
 // Shows the Problems tab and gives it the keyboard.
 void App::panel_show_problems() {
     Side& s = *side_;
@@ -895,7 +906,7 @@ std::string App::tree_dump() {
         const std::string path = s.tree.path_of(rows[i].node);
         std::string name = path.starts_with(root + "/") ? path.substr(root.size() + 1) : path;
         if (rows[i].node->dir) name += "/";
-        const int y = look().pad_y + static_cast<int>(kHeadRows + i - s.top) * ch + ch / 2;
+        const int y = panel_y0() + look().pad_y + static_cast<int>(kHeadRows + i - s.top) * ch + ch / 2;
         out += " ";
         if (path == s.selected) out += ">";
         if (std::ranges::find(s.chosen, path) != s.chosen.end()) out += "*";
@@ -1537,15 +1548,17 @@ void App::panel_type_ahead(std::string_view text) {
 bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
     Side& s = *side_;
     if (!s.open) return false;
-    const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_);
+    // (In the panel's own pixels: it starts right of the tool strip, under the toolbar.)
+    const int wx = static_cast<int>(b.x * density_), wy = static_cast<int>(b.y * density_);
+    const int px = wx - panel_x0(), py = wy - panel_y0();
     const int cw = font_->cell_w(), ch = font_->cell_h(), width = panel_px();
     const Look l = look();
 
     if (s.menu) {
-        const bool inside = px >= s.menu_rect.x && px < s.menu_rect.x + s.menu_rect.w && py >= s.menu_rect.y &&
-                            py < s.menu_rect.y + s.menu_rect.h;
+        const bool inside = wx >= s.menu_rect.x && wx < s.menu_rect.x + s.menu_rect.w && wy >= s.menu_rect.y &&
+                            wy < s.menu_rect.y + s.menu_rect.h;
         if (inside && b.button == SDL_BUTTON_LEFT) {
-            const int row = (py - s.menu_rect.y - l.pad_y) / ch;
+            const int row = (wy - s.menu_rect.y - l.pad_y) / ch;
             if (row >= 0 && row < static_cast<int>(kMenuCount)) panel_menu_do(static_cast<u32>(row));
             return true;
         }
@@ -1559,8 +1572,8 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
         s.resizing = true;
         return true;
     }
-    if (px >= width) {
-        if (s.focus) panel_focus(false);
+    if (px >= width || px < 0 || py < 0) {
+        if (s.focus && px >= width) panel_focus(false);
         return false;
     }
     if (b.button != SDL_BUTTON_LEFT && b.button != SDL_BUTTON_RIGHT) return true;
@@ -1643,8 +1656,8 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
         s.menu_target = on_row ? s.selected : s.tree.root();
         s.menu = true;
         s.menu_sel = 0;
-        s.menu_x = px;
-        s.menu_y = py;
+        s.menu_x = wx;
+        s.menu_y = wy;
         return true;
     }
     if (row == 1) {  // the working directory's line: choose another
@@ -1695,8 +1708,8 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
 bool App::panel_drop(const std::string& path, float x, float y) {
     Side& s = *side_;
     if (!s.open || s.tab != kTabFiles) return false;
-    const int px = static_cast<int>(x * density_), py = static_cast<int>(y * density_);
-    if (px >= panel_px()) return false;
+    const int px = static_cast<int>(x * density_) - panel_x0(), py = static_cast<int>(y * density_) - panel_y0();
+    if (px >= panel_px() || px < 0) return false;
     const std::vector<FileTree::Row>& rows = s.tree.rows();
     const int row = (py - look().pad_y) / font_->cell_h();
     const int index = row - static_cast<int>(kHeadRows) + static_cast<int>(s.top);
@@ -1744,7 +1757,7 @@ bool App::panel_drop(const std::string& path, float x, float y) {
 bool App::panel_mouse_motion(const SDL_MouseMotionEvent& m) {
     Side& s = *side_;
     if (!s.open) return false;
-    const int px = static_cast<int>(m.x * density_), cw = font_->cell_w();
+    const int wx = static_cast<int>(m.x * density_), px = wx - panel_x0(), cw = font_->cell_w();
     if (s.resizing && !(m.state & SDL_BUTTON_LMASK)) s.resizing = false;  // (the button went up where this window did not see it)
     if (s.resizing) {
         const int cols = std::clamp((px - 2 * look().edge) / cw, 12, std::max(12, (px_w_ - 12 * cw) / cw));
@@ -1757,7 +1770,7 @@ bool App::panel_mouse_motion(const SDL_MouseMotionEvent& m) {
         }
         return true;
     }
-    if (s.menu && px >= s.menu_rect.x && px < s.menu_rect.x + s.menu_rect.w) {
+    if (s.menu && wx >= s.menu_rect.x && wx < s.menu_rect.x + s.menu_rect.w) {
         const int row = (static_cast<int>(m.y * density_) - s.menu_rect.y - look().pad_y) / font_->cell_h();
         if (row >= 0 && row < static_cast<int>(kMenuCount) && static_cast<u32>(row) != s.menu_sel) {
             s.menu_sel = static_cast<u32>(row);
@@ -1766,7 +1779,7 @@ bool App::panel_mouse_motion(const SDL_MouseMotionEvent& m) {
         }
         return true;
     }
-    return px < panel_px();
+    return px >= 0 && px < panel_px() && static_cast<int>(m.y * density_) >= panel_y0();
 }
 
 void App::panel_mouse_up() { side_->resizing = false; }
@@ -1775,8 +1788,8 @@ bool App::panel_wheel(const SDL_MouseWheelEvent& w) {
     Side& s = *side_;
     if (!s.open) return false;
     if (mouse_x_ < 0) return false;
-    const int px = static_cast<int>(mouse_x_ * density_), py = static_cast<int>(mouse_y_ * density_);
-    if (px >= panel_px()) return false;
+    const int px = static_cast<int>(mouse_x_ * density_) - panel_x0(), py = static_cast<int>(mouse_y_ * density_) - panel_y0();
+    if (px >= panel_px() || px < 0 || py < 0) return false;
     const int row = (py - look().pad_y) / font_->cell_h();
     if (row == 0) {
         // Over the tab bar either wheel direction slides the tabs.
@@ -1806,6 +1819,8 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
     Side& s = *side_;
     (void)w;
     if (!s.open || fd.popup_count >= std::size(fd.popups)) return;
+    const int ox = panel_x0(), oy = panel_y0();
+    h = std::max(1, h - oy);
     const int cw = font_->cell_w(), ch = font_->cell_h();
     const Look lk = look();
     const int pad_x = lk.edge, pad_y = lk.pad_y, width = panel_px();
@@ -2159,8 +2174,8 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
     }
 
     Popup& p = fd.popups[fd.popup_count++];
-    p.x = 0;
-    p.y = 0;
+    p.x = ox;
+    p.y = oy;
     p.w = width;
     p.h = h;
     p.pad_x = pad_x;
@@ -2186,15 +2201,15 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         p.pill_dy = std::round(0.5f * scale_);
         p.pill_out = std::max(0.0f, static_cast<float>(pad_x - lk.inset));
     }
-    if (lk.shadow > 0) {
+    if (lk.shadow > 0 && !studio_on()) {  // (in the studio frame the panel is docked: flat, a line at its edge)
         p.shadow = std::round(lk.shadow * 0.55f);
         p.shadow_dx = std::round(p.shadow * 0.3f);
         p.shadow_alpha = 0.7f;
     }
     if (fd.popup_count < std::size(fd.popups)) {
         Popup& edge = fd.popups[fd.popup_count++];
-        edge.x = width - line;
-        edge.y = 0;
+        edge.x = ox + width - line;
+        edge.y = oy;
         edge.w = line;
         edge.h = h;
         edge.cols = edge.rows = 1;
@@ -2252,7 +2267,8 @@ void App::panel_menu_layout(int w, int h, FrameDesc& fd) {
 bool App::panel_hover(int px, int py) {
     Side& s = *side_;
     int row = -1, tab = -1;
-    if (s.open && px >= 0 && px < panel_px() && !s.menu && !s.resizing && font_) {
+    if (px >= 0) px -= panel_x0(), py -= panel_y0();
+    if (s.open && px >= 0 && py >= 0 && px < panel_px() && !s.menu && !s.resizing && font_) {
         const Look l = look();
         const int cw = font_->cell_w(), ch = font_->cell_h();
         const int r = (py - l.pad_y) / ch, col = static_cast<int>(std::floor(static_cast<double>(px - l.edge) / cw));
