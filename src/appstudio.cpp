@@ -78,6 +78,15 @@ void mix(float* out, const float* a, const float* b, float k) {
     out[3] = 1;
 }
 void copy4(float* out, const float* in) { std::memcpy(out, in, 4 * sizeof(float)); }
+// WCAG's contrast ratio of two colours, 1 to 21.
+float ratio(const float* a, const float* b) {
+    auto lum = [](const float* c) {
+        auto lin = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
+        return 0.2126f * lin(c[0]) + 0.7152f * lin(c[1]) + 0.0722f * lin(c[2]);
+    };
+    const float x = lum(a), y = lum(b);
+    return (std::max(x, y) + 0.05f) / (std::min(x, y) + 0.05f);
+}
 
 std::string lower(std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -127,6 +136,20 @@ struct App::Studio {
 };
 
 namespace {
+
+// A kind of target's colour: one of the theme's hues each.
+template <class C>
+const float* target_ink(const C& c, Target t) {
+    switch (t) {
+        case kHost: return c.blue;
+        case kStm32: return c.amber;
+        case kEsp32: return c.green;
+        case kFpga: return c.purple;
+        case kHip: return c.red;
+        case kRemote: return c.key;
+    }
+    return c.muted;
+}
 
 UiIcon target_icon(Target t) {
     switch (t) {
@@ -221,6 +244,10 @@ int App::panel_y0() const {
 }
 
 App::Chrome App::chrome() const {
+    // Every colour of the frame is the theme's (the one the settings pick):
+    // its surfaces stepped from its background and its popups', its accent
+    // for what is lit (the tool, the tab, the button, the keys), its
+    // selection for what is chosen, and its own hues for kinds of thing.
     Chrome c{};
     copy4(c.bg, theme_.bg);
     copy4(c.chrome, theme_.popup_bg);
@@ -228,20 +255,30 @@ App::Chrome App::chrome() const {
     copy4(c.text, theme_.fg);
     copy4(c.muted, theme_.palette[kInkMuted]);
     copy4(c.accent, theme_.palette[kInkAccent]);
+    copy4(c.sel, theme_.sel);
     c.dark = theme_.bg[0] * 0.3f + theme_.bg[1] * 0.59f + theme_.bg[2] * 0.11f < 0.5f;
     mix(c.faint, c.chrome, c.muted, 0.55f);
-    mix(c.hover, c.chrome, c.text, c.dark ? 0.08f : 0.07f);
-    mix(c.active, c.chrome, c.text, c.dark ? 0.14f : 0.12f);
-    mix(c.sel, c.chrome, c.text, c.dark ? 0.15f : 0.11f);  // (what is chosen: in the ink, not a colour; the signal colour is for state)
-    if (c.dark) mix(c.field, c.chrome, c.bg, 0.55f);
+    mix(c.hover, c.chrome, c.text, c.dark ? 0.07f : 0.06f);
+    mix(c.active, c.chrome, c.text, c.dark ? 0.12f : 0.10f);
+    mix(c.wash, c.chrome, c.accent, c.dark ? 0.16f : 0.14f);
+    mix(c.toolbar, c.chrome, c.text, c.dark ? 0.045f : 0.035f);
+    if (c.dark) mix(c.field, c.chrome, c.bg, 0.6f);
     else copy4(c.field, c.bg);
-    const float white[4] = {1, 1, 1, 1};
-    copy4(c.on_accent, white);
+    // Words on the accent: the background or the text, whichever reads better there.
+    copy4(c.on_accent, ratio(theme_.bg, c.accent) >= ratio(theme_.fg, c.accent) ? theme_.bg : theme_.fg);
     copy4(c.green, theme_.palette[kInkAdded]);
     copy4(c.red, theme_.palette[kInkDiagnostic]);
     copy4(c.amber, theme_.palette[kInkDiagnostic + 1]);
-    const float black[4] = {0, 0, 0, c.dark ? 0.5f : 0.16f};
-    copy4(c.shadow, black);
+    copy4(c.blue, theme_.palette[kInkDiagnostic + 2]);
+    copy4(c.purple, theme_.palette[kInkDiagnostic + 3]);
+    {
+        const Rgb k = cfg_.theme(dark()).syntax_color("keyword");
+        const float kk[4] = {k.r, k.g, k.b, 1};
+        copy4(c.key, kk);
+    }
+    // A shadow: the background, darker, as the theme says how dark.
+    for (int i = 0; i < 3; ++i) c.shadow[i] = theme_.bg[i] * 0.25f;
+    c.shadow[3] = theme_.shadow * (c.dark ? 0.8f : 0.6f);
     return c;
 }
 
@@ -293,17 +330,19 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
 
     // ------------------------------------------------ the toolbar
     ui.unclip();
-    ui.rect(0, 0, w, tb, c.chrome);
+    ui.rect(0, 0, w, tb, c.toolbar);
     ui.rect(0, tb - 1, w, 1, c.line);
     const int bh = pt(28), by = (tb - bh) / 2;
     const float title_pt = 13, small_pt = 11.5f;
     int x = pt(10);
-    // The wordmark: "blit" in the ink and the caret after it, a block in the
-    // signal colour (lit while something runs, as a terminal's cursor is).
+    // The wordmark: "blit" and the caret after it, a block in the accent
+    // (full while something runs, as a terminal's cursor is lit).
     {
         const int ww = ui.text(x + pt(2), 0, tb, "blit", 15, c.text, true);
         const int cx = x + pt(2) + ww + pt(2), ch = pt(13);
-        ui.rect(cx, (tb - ch) / 2 + pt(1), pt(6), ch, build_live() || debug_running() ? c.accent : c.faint);
+        float idle[4];
+        mix(idle, c.toolbar, c.accent, 0.55f);
+        ui.rect(cx, (tb - ch) / 2 + pt(1), pt(6), ch, build_live() || debug_running() ? c.accent : idle);
         x = cx + pt(6) + pt(12);
         ui.rect(x, pt(10), std::max(1, pt(1)), tb - pt(20), c.line);
         x += pt(6);
@@ -334,7 +373,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         const int bx = x + pt(14);
         const int x1 = bx + pt(16) + tw + pt(6);
         if (hovered(kHBranch)) ui.rect(bx + pt(16), by + bh - pt(5), tw, std::max(1, pt(1)), c.muted);
-        ui.icon(UiIcon::kBranch, bx, by + (bh - pt(13)) / 2, pt(13), c.muted);
+        ui.icon(UiIcon::kBranch, bx, by + (bh - pt(13)) / 2, pt(13), c.purple);
         ui.text(bx + pt(16), by, bh, br, title_pt, c.muted, false, pt(160));
         spot(bx, by, x1, by + bh, kHBranch, 0, "Switch branch\xE2\x80\xA6");
         x = x1 + pt(8);
@@ -346,7 +385,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
     auto button = [&](UiIcon icon, Hit hit, const float* ink, bool lit, bool enabled, const std::string& tip, int size = 16) {
         const int bw = pt(28);
         r -= bw;
-        if (lit) ui.rect(r, by, bw, bh, c.active, pt(6));
+        if (lit) ui.rect(r, by, bw, bh, c.wash, pt(6));
         else if (hovered(hit) && enabled) ui.rect(r, by, bw, bh, c.hover, pt(6));
         const float dim[4] = {ink[0], ink[1], ink[2], 0.35f};
         ui.icon(icon, r + (bw - pt(static_cast<float>(size))) / 2, by + (bh - pt(static_cast<float>(size))) / 2, pt(static_cast<float>(size)), enabled ? ink : dim);
@@ -376,10 +415,10 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
     const bool board = tk == kStm32 || tk == kEsp32 || tk == kFpga;
     button(UiIcon::kStop, kHStop, c.red, false, running || debugging, debugging ? "Stop debugging" : "Stop the build  " + command_keys("Stop the build"), 14);
     // (Flash, or Program, only for a board the project has: no gap for one it has not.)
-    if (board) button(UiIcon::kBolt, kHFlash, c.amber, false, true, tk == kFpga ? "Program the FPGA" : "Flash the board  " + command_keys("Flash the board"));
+    if (board && (!lab_scanned() || lab_ready(static_cast<int>(tk)))) button(UiIcon::kBolt, kHFlash, c.amber, false, true, tk == kFpga ? "Program the FPGA" : "Flash the board  " + command_keys("Flash the board"));
     button(UiIcon::kBug, kHDebug, c.green, debugging, true, "Debug  " + command_keys("Start or continue debugging"));
     button(UiIcon::kPlay, kHRun, c.green, false, true, "Run  " + command_keys("Run the build task"), 15);
-    button(UiIcon::kHammer, kHBuild, c.muted, running, true, "Build", 16);
+    button(UiIcon::kHammer, kHBuild, c.blue, running, true, "Build", 16);
     r -= pt(6);
     // The run chooser: the task, then the target, as one field in two halves.
     {
@@ -402,7 +441,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             ui.icon(ticon, x0 + pt(10), by + (bh - pt(14)) / 2, pt(14), c.muted);
             ui.text(x0 + pt(31), by, bh, task, title_pt, c.text, false, pt(150));
             ui.icon(UiIcon::kChevronDown, x0 + pt(31) + tw1 + pt(6), by + (bh - pt(9)) / 2, pt(9), c.muted);
-            ui.icon(target_icon(tk), mid + pt(10), by + (bh - pt(14)) / 2, pt(14), board ? c.amber : c.muted);
+            ui.icon(target_icon(tk), mid + pt(10), by + (bh - pt(14)) / 2, pt(14), target_ink(c, tk));
             ui.text(mid + pt(31), by, bh, tname, title_pt, c.text, false, pt(130));
             ui.icon(UiIcon::kChevronDown, mid + pt(31) + tw2 + pt(6), by + (bh - pt(9)) / 2, pt(9), c.muted);
             spot(x0, by, mid, by + bh, kHTask, 0, (system.empty() ? std::string() : system + ": ") + "the task Build and Run run");
@@ -430,7 +469,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             const bool warn = !bad && how.find("warning") != std::string::npos;
             // Its lamp, a small square: dark while idle, the signal colour while
             // something runs, red when it failed, amber with warnings.
-            const float* ink = busy_now ? c.accent : bad ? c.red : warn ? c.amber : c.faint;
+            const float* ink = busy_now ? c.accent : bad ? c.red : warn ? c.amber : lab_built_ok() ? c.green : c.faint;
             int tx = ax + pt(10);
             ui.rect(tx, by + (bh - pt(8)) / 2, pt(8), pt(8), ink);
             tx += pt(18);
@@ -459,12 +498,16 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             else if (t == kTTerminal) lit = dock_pane() != nullptr;
             else if (t == kTInspector) lit = lab_inspector_on();
             const int bx = x0 + (width - bw) / 2;
-            // The tool on show: a rule in the ink along the strip's outer edge,
-            // its icon and name in the ink; the others quieter. (No tiles.)
-            if (lit) ui.rect(right_side ? x0 + width - pt(3) : x0, y + pt(4), pt(3), bhh - pt(8), c.text);
-            else if (hovered(kHStrip, t)) ui.rect(bx, y, bw, bhh, c.hover);
+            // The tool on show: a rule in the accent along the strip's outer
+            // edge and the accent faint behind it, its icon in the accent.
+            if (lit) {
+                ui.rect(bx, y, bw, bhh, c.wash, static_cast<float>(pt(3)));
+                ui.rect(right_side ? x0 + width - pt(3) : x0, y + pt(4), pt(3), bhh - pt(8), c.accent);
+            } else if (hovered(kHStrip, t)) {
+                ui.rect(bx, y, bw, bhh, c.hover, static_cast<float>(pt(3)));
+            }
             const int is = pt(18);
-            ui.icon(d.icon, bx + (bw - is) / 2, y + pt(6), is, lit ? c.text : c.muted);
+            ui.icon(d.icon, bx + (bw - is) / 2, y + pt(6), is, lit ? c.accent : c.muted);
             ui.text_mid(bx + bw / 2, y + pt(27), pt(14), d.name, 9.5f, lit ? c.text : c.muted, lit);
             // A badge: how many problems, files changed; a dot while a build runs.
             std::string badge;
@@ -592,11 +635,11 @@ void App::studio_end_layout(int w, int h, FrameDesc& fd) {
                 continue;
             }
             const bool lit = static_cast<int>(i) == s.sel;
-            if (lit) ui.rect(mx + pad, y, mw - 2 * pad, rh, c.sel, pt(6));
-            ui.icon(r.icon, mx + pt(16), y + (rh - pt(15)) / 2, pt(15), r.current ? c.text : c.muted);
+            if (lit) ui.rect(mx + pad, y, mw - 2 * pad, rh, c.sel, pt(3));
+            ui.icon(r.icon, mx + pt(16), y + (rh - pt(15)) / 2, pt(15), r.current ? c.accent : c.muted);
             const int tw = ui.text(mx + pt(42), y, rh, r.title, title_pt, c.text, r.current, mw - pt(60));
             if (!r.detail.empty()) ui.text(mx + pt(42) + tw + pt(10), y, rh, r.detail, small_pt, c.muted, false, mw - pt(70) - tw - pt(16));
-            if (r.current) ui.icon(UiIcon::kCheck, mx + mw - pt(30), y + (rh - pt(13)) / 2, pt(13), c.text);
+            if (r.current) ui.icon(UiIcon::kCheck, mx + mw - pt(30), y + (rh - pt(13)) / 2, pt(13), c.accent);
             s.spots.push_back({mx, y, mx + mw, y + rh, kHMenuRow, static_cast<int>(i), {}});
             y += rh;
         }
@@ -716,7 +759,7 @@ void App::studio_choose(int i) {
         s.target = static_cast<size_t>(std::stoul(r.key));
         lab_select(s.target);  // (the Targets cards pick the same)
     }
-    if (which == 3 && !r.key.empty()) command_by_title(r.key);
+    if (which == 3 && !r.key.empty()) lab_run(r.key);
     dirty_ = true;
 }
 
@@ -898,7 +941,7 @@ void App::studio_tabs(FrameDesc& fd, bool focused, bool keys) {
         const bool front = i == pane_->tab, under = static_cast<int>(i) == t.hover;
         if (front) {
             ui.rect(a, y0, b - a, bar - std::max(1, pt(1)), c.bg);
-            ui.rect(a, y0, b - a, pt(2), keys ? c.text : c.faint);  // (the tab in front: a rule along its top, in the ink)
+            ui.rect(a, y0, b - a, pt(2), keys ? c.accent : c.faint);  // (the tab in front: a rule along its top, in the accent while its split has the keys)
         } else if (under) {
             ui.rect(a, y0 + pt(3), b - a, bar - pt(6), c.hover, pt(5));
         }
@@ -909,12 +952,13 @@ void App::studio_tabs(FrameDesc& fd, bool focused, bool keys) {
         if (d.term) {
             const bool built = name.find("Build") != std::string::npos || name.find("build") != std::string::npos || name.find("make") != std::string::npos;
             icon = built ? UiIcon::kHammer : UiIcon::kTerminal;
+            ink = built ? c.blue : c.green;
         } else if (d.wave) {
-            icon = UiIcon::kWave;
+            icon = UiIcon::kWave, ink = c.purple;
         } else if (d.prof || d.trace) {
-            icon = UiIcon::kChart;
+            icon = UiIcon::kChart, ink = c.amber;
         } else if (d.gitview || d.merge) {
-            icon = UiIcon::kBranch;
+            icon = UiIcon::kBranch, ink = c.purple;
         } else {
             ink = theme_.palette[file_icon(std::string_view(name).substr(name.find_last_of('/') + 1), false, false).ink];
         }

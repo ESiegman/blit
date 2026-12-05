@@ -2259,15 +2259,15 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
             const Chrome c = chrome();
             ui.over_popups();
             ui.clip(p.x, p.y, p.x + p.w, p.y + p.h);
-            const float* ink = t.level == kError ? c.red : t.level == kWarn ? c.amber : c.faint;
+            const float* ink = t.level == kError ? c.red : t.level == kWarn ? c.amber : c.blue;
             const int dot = pt(7);
-            ui.rect(p.x + px, p.y + pt(10) + (lh - dot) / 2, dot, dot, ink, static_cast<float>(dot) / 2);
+            ui.rect(p.x + px, p.y + pt(10) + (lh - dot) / 2, dot, dot, ink);  // (a square lamp, in the theme's colour for its level)
             int ty = p.y + pt(10);
             for (size_t li = 0; li < t.ui_lines.size(); ++li) {
                 ui.text(p.x + px + dot_room, ty, lh, t.ui_lines[li], text_pt, li == 0 ? c.text : c.muted, false, inner);
                 ty += lh;
             }
-            if (!t.action.empty()) ui.text(p.x + px + dot_room, ty + pt(3), pt(19), t.action + " \xE2\x86\x92", text_pt, c.text, true);
+            if (!t.action.empty()) ui.text(p.x + px + dot_room, ty + pt(3), pt(19), t.action + " \xE2\x86\x92", text_pt, c.accent, true);
             ui.unclip();
             continue;
         }

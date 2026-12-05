@@ -723,15 +723,16 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
     ui.clip(x0, y0, x0 + card_w, y0 + card_h);
     auto cap = [&](int x, int y, const std::string& k, bool lit) {
         const int cw2 = std::max(pt(22), ui.text_w(k, key_pt, true) + pt(12));
-        ui.rect(x, y + (row_h - cap_h) / 2, cw2, cap_h, lit ? c.sel : c.active, static_cast<float>(pt(5)));
-        ui.text_mid(x + cw2 / 2, y + (row_h - cap_h) / 2, cap_h, k, key_pt, c.text, true);
+        // (A key: the accent on its faint wash; the one just pressed filled with it.)
+        ui.rect(x, y + (row_h - cap_h) / 2, cw2, cap_h, lit ? c.accent : c.wash, static_cast<float>(pt(3)));
+        ui.text_mid(x + cw2 / 2, y + (row_h - cap_h) / 2, cap_h, k, key_pt, lit ? c.on_accent : c.accent, true);
         return cw2;
     };
     // The heading.
     {
         int x = x0 + pad;
         const int y = y0 + pad;
-        ui.icon(UiIcon::kKeyboard, x, y + (head_h - pt(18)) / 2, pt(18), c.muted);
+        ui.icon(UiIcon::kKeyboard, x, y + (head_h - pt(18)) / 2, pt(18), c.accent);
         x += pt(28);
         for (size_t i = 0; i < trail.size(); ++i) {
             x += cap(x, y + (head_h - row_h) / 2, trail[i], i + 1 == trail.size()) + pt(5);
@@ -751,8 +752,8 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
         cap(x + cap_w - kw, y, r.key, false);
         const int lx = x + cap_w + pt(10);
         if (r.group) {
-            const int tw = ui.text(lx, y, row_h, r.label, label_pt, c.text, true, label_w - pt(16));
-            ui.icon(UiIcon::kChevronRight, lx + tw + pt(3), y + (row_h - pt(11)) / 2, pt(11), c.muted);
+            const int tw = ui.text(lx, y, row_h, r.label, label_pt, c.purple, true, label_w - pt(16));
+            ui.icon(UiIcon::kChevronRight, lx + tw + pt(3), y + (row_h - pt(11)) / 2, pt(11), c.purple);
         } else {
             ui.text(lx, y, row_h, r.label, label_pt, c.text, false, label_w);
         }

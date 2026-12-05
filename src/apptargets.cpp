@@ -39,6 +39,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "engine.hpp"
 #include "fsio.hpp"
 #include "look.hpp"
 #include "remote.hpp"
@@ -69,6 +70,11 @@ struct LabTarget {
     std::map<std::string, std::string> pins;
     // An HDL target's constraints file, and a GPU target's kernels.
     std::vector<std::string> names;
+    // Whether what it needs is on this machine (or one connected): the
+    // toolchain, the programmer, ROCm. Not: its card says so ("Not set up")
+    // and offers to set it up, and its flash, program and debug are not offered.
+    bool tool = true;
+    std::string missing;  // what was not found ("arm-none-eabi-gcc")
 };
 
 // The Basys 3's pins as Digilent's master constraints name them: what each
@@ -199,8 +205,39 @@ std::string rel_of(const fs::path& p, const fs::path& root) {
     return ec ? p.string() : r.string() == "." ? std::string() : r.string();
 }
 
+// A program on this machine: on the PATH, or in one of the folders its
+// installers put it in (each "dir/prefix*" + rest: the first match's).
+bool program_here(const std::string& name, std::initializer_list<const char*> also = {}) {
+    if (!Engine::which("", name).empty()) return true;
+    const char* home = std::getenv("HOME");
+    for (const char* pattern : also) {
+        std::string pat = pattern;
+        if (pat.starts_with("~/")) {
+            if (!home) continue;
+            pat = std::string(home) + pat.substr(1);
+        } else if (pat.starts_with("$")) {  // ("$VAR/rest")
+            const size_t slash = pat.find('/');
+            const char* v = std::getenv(pat.substr(1, slash - 1).c_str());
+            if (!v || !*v) continue;
+            pat = v + (slash == std::string::npos ? std::string() : pat.substr(slash));
+        }
+        const size_t star = pat.find('*');
+        if (star == std::string::npos) {
+            std::error_code ec;
+            if (fs::exists(fs::path(pat) / name, ec)) return true;
+            continue;
+        }
+        const fs::path parent = fs::path(pat.substr(0, star)).parent_path();
+        const std::string prefix = fs::path(pat.substr(0, star)).filename().string(), rest = pat.substr(star + 1);
+        std::error_code ec;
+        for (fs::directory_iterator it(parent, ec), end; !ec && it != end; it.increment(ec))
+            if (it->path().filename().string().starts_with(prefix) && fs::exists(fs::path(it->path().string() + rest) / name, ec)) return true;
+    }
+    return false;
+}
+
 // The targets in a project folder on this machine (on a worker).
-std::vector<LabTarget> lab_scan(const std::string& root_s, bool* hdl) {
+std::vector<LabTarget> lab_scan(const std::string& root_s, bool* hdl, const std::vector<std::string>& hosts) {
     std::vector<LabTarget> out;
     const fs::path root(root_s);
     std::vector<fs::path> files;
@@ -325,6 +362,8 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, bool* hdl) {
         if (chip == "STM32H743") t.facts.push_back({"memory", "2 MB flash \xC2\xB7 1 MB RAM"});
         t.facts.push_back({"source", (dir.empty() ? std::string() : dir + "/") + f.filename().string()});
         made(f.parent_path(), {".elf", ".hex"}, t);
+        t.tool = program_here("arm-none-eabi-gcc", {"$ARM_TOOLCHAIN/bin", "~/.local/opt/arm-gnu-toolchain*/bin", "/Applications/ArmGNUToolchain/*/arm-none-eabi/bin", "/opt/arm-gnu-toolchain*/bin"});
+        if (!t.tool) t.missing = "arm-none-eabi-gcc";
         stm.emplace(dir, std::move(t));
     }
     for (auto& [dir, t] : stm) out.push_back(std::move(t));
@@ -355,6 +394,8 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, bool* hdl) {
         t.facts.push_back({"source", t.dir + " \xC2\xB7 ESP-IDF"});
         if (cfg.find("CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y") != std::string::npos) t.facts.push_back({"console", "USB-Serial/JTAG"});
         made(f.parent_path(), {".bin"}, t);
+        t.tool = std::getenv("IDF_PATH") != nullptr || program_here("idf.py", {"~/esp/esp-idf/tools"});
+        if (!t.tool) t.missing = "ESP-IDF";
         out.push_back(std::move(t));
     }
 
@@ -399,6 +440,12 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, bool* hdl) {
         if (!clocks.empty()) t.facts.push_back({"clock", clocks});
         t.facts.push_back({"sources", std::to_string(sources) + " HDL files"});
         made(root, {".bit"}, t);
+        // (Vivado builds and programs; openFPGALoader programs a bitstream made elsewhere.)
+        const bool vivado = program_here("vivado", {"/tools/Xilinx/Vivado/*/bin", "/opt/Xilinx/Vivado/*/bin", "~/Xilinx/Vivado/*/bin"});
+        const bool loader = program_here("openFPGALoader");
+        t.tool = vivado || loader;
+        t.facts.push_back({"tools", vivado ? std::string("Vivado") + (loader ? " \xC2\xB7 openFPGALoader" : "") : loader ? "openFPGALoader \xC2\xB7 no Vivado here" : "none here"});
+        if (!t.tool) t.missing = "Vivado";
         out.push_back(std::move(t));
         break;
     }
@@ -419,13 +466,22 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, bool* hdl) {
         }
         if (hip + cuda > 0) {
             t.name = hip ? "HIP kernels" : "CUDA kernels";
-            const bool rocm = fs::exists("/opt/rocm");
+            const bool rocm = hip ? fs::exists("/opt/rocm") || program_here("hipcc") : program_here("nvcc");
+            std::string there;  // (a machine connected that has it)
+            if (!rocm)
+                for (const std::string& h : hosts)
+                    if (!Engine::which(h, hip ? "hipcc" : "nvcc").empty()) {
+                        there = h;
+                        break;
+                    }
             t.sub = std::string(hip ? "AMD ROCm" : "NVIDIA CUDA") + " \xC2\xB7 " + std::to_string(t.names.size()) + (t.names.size() == 1 ? " kernel" : " kernels");
             std::string list;
             for (const std::string& n : t.names) list += (list.empty() ? "" : ", ") + n;
             t.facts.push_back({"kernels", list.empty() ? std::string("\xE2\x80\x94") : list});
-            t.facts.push_back({"device", rocm ? std::string("ROCm on this machine") : std::string("none here \xC2\xB7 run on a remote machine")});
-            t.host = rocm ? "here" : "";
+            t.facts.push_back({"device", rocm ? std::string(hip ? "ROCm on this machine" : "CUDA on this machine") : !there.empty() ? "on " + there : std::string(hip ? "no ROCm here or on a machine connected" : "no CUDA here or on a machine connected")});
+            t.host = rocm ? "here" : there;
+            t.tool = !t.host.empty();
+            if (!t.tool) t.missing = hip ? "ROCm" : "CUDA";
             out.push_back(std::move(t));
         }
     }
@@ -528,6 +584,34 @@ std::string probe_name(const UsbDevice& d) {
     return n;
 }
 
+// Whether a target can be used here: what it needs is on this machine (or
+// one connected), or its board is plugged in.
+bool usable(const LabTarget& t, const std::vector<UsbDevice>& usb) {
+    if (t.kind == LabTarget::kGpu) return t.tool;
+    if (t.kind == LabTarget::kStm32 || t.kind == LabTarget::kEsp32 || t.kind == LabTarget::kFpga) return t.tool || probe_for(usb, t.kind);
+    return true;
+}
+
+// The one action of a target that is not set up. ("\x04" + a program: blit
+// offers to install it; else a command.)
+LabAction setup_of(const LabTarget& t) {
+    switch (t.kind) {
+        case LabTarget::kStm32: return {"Install the Arm toolchain", 's', "\x04" "arm-none-eabi-gcc"};
+        case LabTarget::kFpga: return {"Install openFPGALoader", 's', "\x04" "openFPGALoader"};
+        case LabTarget::kEsp32: return {"Use a machine with ESP-IDF\xE2\x80\xA6", 's', "Connect to a server\xE2\x80\xA6"};
+        case LabTarget::kGpu: return {t.missing == "CUDA" ? "Use a machine with CUDA\xE2\x80\xA6" : "Use a machine with ROCm\xE2\x80\xA6", 's', "Connect to a server\xE2\x80\xA6"};
+        default: return {"Look for targets again", 's', "Look for targets again"};
+    }
+}
+
+// A card's buttons: its kind's, or, not set up, the one that sets it up.
+std::vector<LabAction> card_actions(const std::vector<LabTarget>& targets, const std::vector<UsbDevice>& usb, size_t i) {
+    if (i >= targets.size()) return {};
+    const LabTarget& t = targets[i];
+    if (!usable(t, usb)) return {setup_of(t)};
+    return actions_of(t.kind);
+}
+
 size_t lines_hash(const std::vector<InfoLine>& v) {
     size_t h = v.size();
     for (const InfoLine& l : v) h = h * 1000003 ^ std::hash<std::string>{}(l.text);
@@ -592,11 +676,24 @@ struct App::LabUi {
 };
 
 namespace {
+// A kind of target's colour, one of the theme's hues (as the toolbar's chooser has them).
+template <class C>
+const float* kind_ink(const C& c, LabTarget::Kind k) {
+    switch (k) {
+        case LabTarget::kHost: return c.blue;
+        case LabTarget::kStm32: return c.amber;
+        case LabTarget::kEsp32: return c.green;
+        case LabTarget::kFpga: return c.purple;
+        case LabTarget::kGpu: return c.red;
+        default: return c.key;
+    }
+}
+
 template <class C>
 const float* tint(const C& c, Tint t) {
     switch (t) {
         case kTMuted: return c.muted;
-        case kTAccent: return c.text;  // (what matters most here: the ink, the signal colour kept for state)
+        case kTAccent: return c.accent;
         case kTGreen: return c.green;
         case kTRed: return c.red;
         case kTAmber: return c.amber;
@@ -636,9 +733,12 @@ void App::lab_follow() {
         ++u.gen;
         u.scanning = true;
         std::shared_ptr<LabShared> sh = u.shared;
-        std::thread([sh, want] {
+        std::vector<std::string> hosts;  // (the machines connected: a GPU target's kernels may run there)
+        for (const std::shared_ptr<Remote>& r : Remote::all())
+            if (r->state() == Remote::kReady) hosts.push_back(r->host());
+        std::thread([sh, want, hosts = std::move(hosts)] {
             bool hdl = false;
-            std::vector<LabTarget> t = want.empty() ? std::vector<LabTarget>() : lab_scan(want, &hdl);
+            std::vector<LabTarget> t = want.empty() ? std::vector<LabTarget>() : lab_scan(want, &hdl, hosts);
             {
                 std::lock_guard<std::mutex> g(sh->mu);
                 sh->hdl = hdl;
@@ -721,7 +821,23 @@ bool App::lab_has(int kind) const {
     return std::ranges::any_of(lab_->targets, [&](const LabTarget& t) { return t.kind == kind; });
 }
 
+bool App::lab_ready(int kind) const {
+    if (!lab_) return false;
+    return std::ranges::any_of(lab_->targets, [&](const LabTarget& t) { return t.kind == kind && usable(t, lab_->usb); });
+}
+
+
+bool App::lab_run(const std::string& command) {
+    if (command.starts_with("\x04")) {
+        install_offer(command.substr(1), "");
+        return true;
+    }
+    return command_by_title(command);
+}
+
 bool App::lab_scanned() const { return lab_ && lab_->scanned; }
+
+bool App::lab_built_ok() const { return lab_ && lab_->built_at && !lab_->built_failed && !build_live(); }
 
 // Whether the USB devices are worth looking at: a target the project has
 // is reached through one.
@@ -812,7 +928,7 @@ std::vector<App::TargetChoice> App::lab_choices() const {
             out.push_back({static_cast<u8>(t.kind), "This machine", t.name});
 #endif
         } else {
-            out.push_back({static_cast<u8>(t.kind), t.name, t.sub});
+            out.push_back({static_cast<u8>(t.kind), t.name, usable(t, lab_->usb) ? t.sub : "not set up \xC2\xB7 no " + t.missing + " here"});
         }
     }
     return out;
@@ -830,7 +946,14 @@ void App::lab_select(size_t i) {
 std::vector<std::pair<std::string, std::string>> App::lab_menu(size_t i) const {
     std::vector<std::pair<std::string, std::string>> out;
     if (!lab_ || i >= lab_->targets.size()) return out;
-    for (const auto& [label, command] : menu_of(lab_->targets[i].kind)) out.emplace_back(label, command);
+    const LabTarget& t = lab_->targets[i];
+    if (!usable(t, lab_->usb)) {  // (not set up: setting it up, and looking again)
+        const LabAction a = setup_of(t);
+        out.emplace_back(a.label, a.command);
+        out.emplace_back("Look for targets again", "Look for targets again");
+        return out;
+    }
+    for (const auto& [label, command] : menu_of(t.kind)) out.emplace_back(label, command);
     return out;
 }
 
@@ -845,7 +968,7 @@ std::string App::lab_dump() {
     std::string out;
     for (size_t i = 0; i < lab_->targets.size(); ++i) {
         const LabTarget& t = lab_->targets[i];
-        out += (i == lab_->sel ? "* " : "  ") + t.name + " | " + t.sub;
+        out += (i == lab_->sel ? "* " : "  ") + t.name + " | " + t.sub + (usable(t, lab_->usb) ? "" : " | not set up: " + t.missing);
         for (const auto& [k, v] : t.facts) out += " | " + k + ": " + v;
         out += "\n";
     }
@@ -890,6 +1013,13 @@ bool App::lab_allows(std::string_view title) const {
             else if (e == ".ioc" || e == ".elf" || e == ".hex") stm = true;
             else if (e == ".hip" || e == ".cu") gpu = true;
         }
+    // Doing something with the target (programming it, flashing, a GPU's
+    // code): only once it can be, here. (Its views stay: its pins, its waves.)
+    const bool act = has("Flash") || has("Program the FPGA") || has("Synthesize") || has("bitstream") || has("Attach to the running board") ||
+                     has("Read the flash back") || has("board's serial monitor") || has("board's RTT") || has("the probe") || has("(ISA)") || has("eFuse") || has("option bytes");
+    if (act) {
+        fpga = fpga && lab_ready(LabTarget::kFpga), stm = stm && lab_ready(LabTarget::kStm32), esp = esp && lab_ready(LabTarget::kEsp32), gpu = gpu && lab_ready(LabTarget::kGpu);
+    }
     switch (need) {
         case kFpgaOnly: return fpga;
         case kHdl: return fpga || lab_->hdl || [&] {
@@ -1006,6 +1136,7 @@ void App::lab_targets_paint(int x, int y, int w, int h, bool focused) {
             case LabTarget::kFpga: {
                 const bool fpga = t.kind == LabTarget::kFpga;
                 if (probe) lamp = kGood, state = "Connected";
+                else if (!t.tool) lamp = kOff, state = "Not set up";
                 else if (!u.usb_known) lamp = kOff, state = "Looking";
                 else lamp = kLook, state = "No board";
                 std::string where = probe ? probe_name(*probe) : u.usb_known ? std::string("none plugged in") : std::string("looking\xE2\x80\xA6");
@@ -1015,11 +1146,12 @@ void App::lab_targets_paint(int x, int y, int w, int h, bool focused) {
                 fact(fpga ? "bitstream" : "image", img.empty() ? std::string("not built yet") : img + " \xC2\xB7 " + bytes_text(t.image_bytes) + " \xC2\xB7 " + clock_text(t.image_time),
                      img.empty() ? kTMuted : kTText);
                 for (const auto& [k, v] : t.facts) fact(k, v);
+                if (!t.tool) facts.insert(facts.begin(), {"needs", t.missing + " \xC2\xB7 not found here", kTAmber});
                 break;
             }
             case LabTarget::kGpu:
                 lamp = t.host.empty() ? kOff : kGood;
-                state = t.host.empty() ? "Remote" : "Ready";
+                state = t.host.empty() ? "Not set up" : "Ready";
                 for (const auto& [k, v] : t.facts) fact(k, v, k == "device" && t.host.empty() ? kTMuted : kTText);
                 break;
             case LabTarget::kRemote: {
@@ -1038,18 +1170,20 @@ void App::lab_targets_paint(int x, int y, int w, int h, bool focused) {
         }
         const float* lamp_ink = lamp == kGood ? c.green : lamp == kBad ? c.red : lamp == kLook || lamp == kBusy ? c.amber : c.faint;
         const size_t shown = picked ? facts.size() : std::min<size_t>(facts.size(), 2);
-        const std::vector<LabAction> acts = actions_of(t.kind);
+        const std::vector<LabAction> acts = card_actions(u.targets, u.usb, ti);
         const int fh = pt(19), top = pt(12), head = pt(36), bh = pt(26);
         const int card_h = top + head + pt(6) + static_cast<int>(shown) * fh + pt(10) + bh + pt(12);
         if (at + card_h > y && at < y + h) {
             const int line = picked ? std::max(1, pt(1.5f)) : std::max(1, pt(1));
-            ui.frame(cx, at, cwid, card_h, picked ? (focused ? c.text : c.faint) : c.line, card, static_cast<float>(pt(3)), line);
-            // Its kind's icon on a tile tinted with the lamp's colour, its name, what it is, and how it stands.
-            for (int i = 0; i < 3; ++i) tile[i] = card[i] + (lamp_ink[i] - card[i]) * (lamp == kOff ? 0.10f : 0.16f);
+            ui.frame(cx, at, cwid, card_h, picked ? (focused ? c.accent : c.faint) : c.line, card, static_cast<float>(pt(3)), line);
+            // Its kind's icon on a tile in its kind's colour (faint when it is not set up), its name, what it is, and how it stands.
+            const bool off = t.kind != LabTarget::kHost && t.kind != LabTarget::kRemote && !usable(t, u.usb);
+            const float* kink = off ? c.muted : kind_ink(c, t.kind);
+            for (int i = 0; i < 3; ++i) tile[i] = card[i] + (kink[i] - card[i]) * (off ? 0.10f : 0.18f);
             tile[3] = 1;
             const int tx = cx + pt(12), ty = at + top, ts = pt(34);
-            ui.rect(tx, ty, ts, ts, tile, static_cast<float>(pt(8)));
-            ui.icon(icon_of(t.kind), tx + (ts - pt(18)) / 2, ty + (ts - pt(18)) / 2, pt(18), lamp == kOff ? c.muted : lamp_ink);
+            ui.rect(tx, ty, ts, ts, tile, static_cast<float>(pt(3)));
+            ui.icon(icon_of(t.kind), tx + (ts - pt(18)) / 2, ty + (ts - pt(18)) / 2, pt(18), kink);
             const int nx = tx + ts + pt(10);
             int chip_w = 0;
             if (!state.empty()) {
@@ -1063,7 +1197,7 @@ void App::lab_targets_paint(int x, int y, int w, int h, bool focused) {
                 ui.text(chx + pt(8) + pt(6) + pt(5), chy, pt(18), state, 10.5f, lamp == kOff ? c.muted : lamp_ink, true);
             }
             const int room = cx + cwid - pt(12) - (chip_w ? chip_w + pt(8) : 0) - nx;
-            ui.text(nx, ty - pt(1), pt(19), t.name, 13.5f, c.text, true, room);
+            ui.text(nx, ty - pt(1), pt(19), t.name, 13.5f, off ? c.muted : c.text, true, room);
             ui.text(nx, ty + pt(18), pt(17), t.sub, 11.5f, c.muted, false, cx + cwid - pt(12) - nx);
             // Its facts: the first two, all of them on the card picked.
             int fy = ty + head + pt(6);
@@ -1084,8 +1218,8 @@ void App::lab_targets_paint(int x, int y, int w, int h, bool focused) {
                 const int si = static_cast<int>(u.spots.size());
                 const bool hot = u.hover == si;
                 if (main) {
-                    ui.rect(bx, by, bw, bh, c.text, static_cast<float>(pt(3)), hot ? 0.85f : 1.0f);
-                    ui.text_mid(bx + bw / 2, by, bh, a.label, 11.5f, c.bg, true);
+                    ui.rect(bx, by, bw, bh, c.accent, static_cast<float>(pt(3)), hot ? 0.85f : 1.0f);
+                    ui.text_mid(bx + bw / 2, by, bh, a.label, 11.5f, c.on_accent, true);
                 } else {
                     ui.frame(bx, by, bw, bh, c.line, hot ? c.hover : card, static_cast<float>(pt(6)), std::max(1, pt(1)));
                     ui.text_mid(bx + bw / 2, by, bh, a.label, 11.5f, c.text, false);
@@ -1121,7 +1255,7 @@ bool App::lab_targets_click(int px, int py, int clicks) {
         if (s.command == "\x01") {
             studio_card_menu(s.card, s.x1, s.y1);
         } else if (!s.command.empty()) {
-            command_by_title(s.command);
+            lab_run(s.command);
         } else if (clicks >= 2 && !u.targets[s.card].file.empty()) {
             panel_focus(false);
             open_place({u.targets[s.card].file, 0, 0});
@@ -1160,16 +1294,16 @@ bool App::lab_targets_key(const SDL_KeyboardEvent& k) {
         }
         case SDLK_RETURN:
         case SDLK_KP_ENTER: {
-            const std::vector<LabAction> acts = actions_of(u.targets[u.sel].kind);
-            if (!acts.empty()) command_by_title(acts.front().command);
+            const std::vector<LabAction> acts = card_actions(u.targets, u.usb, u.sel);
+            if (!acts.empty()) lab_run(acts.front().command);
             return true;
         }
         default: break;
     }
     if (k.key >= SDLK_A && k.key <= SDLK_Z)
-        for (const LabAction& a : actions_of(u.targets[u.sel].kind))
+        for (const LabAction& a : card_actions(u.targets, u.usb, u.sel))
             if (a.key == static_cast<char>('a' + (k.key - SDLK_A))) {
-                command_by_title(a.command);
+                lab_run(a.command);
                 return true;
             }
     return false;
@@ -1505,7 +1639,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 }
                 std::string up = l.a;
                 for (char& ch : up) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-                const int tw = ui.text(lx, y, pt(18), up, 10, c.muted, true);
+                const int tw = ui.text(lx, y, pt(18), up, 10, c.accent, true);
                 if (!l.c.empty()) ui.text_end(lr, y, pt(18), l.c, 10.5f, c.faint);
                 (void)tw;
                 y += pt(20);

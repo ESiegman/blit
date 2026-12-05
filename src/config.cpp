@@ -159,7 +159,7 @@ void add_builtin_themes(Config& c) {
     c.themes["blit-light"].guides = guide_colours(0xffffff, {0x325cc0, 0xa87b00, 0x448c27, 0xa626a4, 0xca3c2c, 0x0184bc});
     c.themes["blit-light"].brackets = {hex(0xa87b00), hex(0xa626a4), hex(0x325cc0)};
     style_all(c.themes["blit-light"], plain_styles);
-    // Graphite and Paper: blit's own. A warm graphite ground (or a paper
+    // Graphite and Paper (to pick, not the defaults). A warm graphite ground (or a paper
     // one) and its ink, the chrome a step off it, hairlines rather than
     // panels of grey; one signal colour, sodium, kept for state (a build
     // running or failed, a board connected, the caret's place); syntax set
@@ -960,7 +960,7 @@ u32 Config::font_styles() const {
 
 const ThemeColors& Config::theme(bool dark) const {
     auto it = themes.find(dark ? theme_dark : theme_light);
-    if (it == themes.end()) it = themes.find(dark ? "graphite" : "paper");
+    if (it == themes.end()) it = themes.find(dark ? "blit-dark" : "blit-light");
     return it->second;
 }
 

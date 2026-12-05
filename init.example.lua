@@ -23,11 +23,11 @@
 -- blit.opt.font.features = {}         -- OpenType features, for example { "ss01", "zero" }
 
 ---------------------------------------------------------------- the theme
--- Built in: "graphite", "paper" (the defaults), "blit-dark", "blit-light", "rose-pine", "rose-pine-moon",
--- "rose-pine-dawn". One is used while the system is in dark mode, the other
+-- Built in: "blit-dark", "blit-light" (the defaults), "rose-pine", "rose-pine-moon",
+-- "rose-pine-dawn", "graphite", "paper". One is used while the system is in dark mode, the other
 -- while it is in light mode. blit.opt.theme = "NAME" sets both.
--- blit.opt.theme.dark = "graphite"   -- blit's own (others: blit-dark, rose-pine, ...)
--- blit.opt.theme.light = "paper"
+-- blit.opt.theme.dark = "blit-dark"
+-- blit.opt.theme.light = "blit-light"
 
 -- A theme of your own. Naming a built-in theme changes just the colours
 -- listed. Colours are "#rrggbb".

@@ -2741,6 +2741,9 @@ private:
     struct Chrome {  // the frame's colours, from the theme (rgba)
         float bg[4], chrome[4], line[4], text[4], muted[4], faint[4], accent[4], on_accent[4], hover[4], active[4], sel[4], field[4],
             green[4], red[4], amber[4], shadow[4];
+        float toolbar[4];  // a step off the strips and panels (chrome), as they are off the text's (bg)
+        float wash[4];     // the accent, faint, over chrome: behind what is lit
+        float blue[4], purple[4], key[4];  // the theme's information, hint and keyword colours (kinds of thing: icons)
         bool dark = true;
     };
     std::shared_ptr<Studio> studio_;
@@ -2789,6 +2792,9 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     void lab_tick();
     bool lab_watch_usb() const;
     bool lab_has(int kind) const;
+    bool lab_ready(int kind) const;
+    bool lab_built_ok() const;  // the last build went (and none runs)  // a target of that kind can be used here (its tools, or its board plugged in)
+    bool lab_run(const std::string& command);  // a card's action ("\x04" + a program: offered to install)
     bool lab_scanned() const;
     bool lab_allows(std::string_view command) const;  // the command's kind of target is the project's (or an open file's)
     int lab_target_of(const std::string& file) const;

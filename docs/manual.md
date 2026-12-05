@@ -1725,9 +1725,10 @@ come from the font, else from a Nerd Font installed anywhere in the font
 folders, found by its file's name (Symbols Nerd Font Mono is the one made
 for this).
 
-**Themes** built in: `graphite` and `paper` (the defaults: a warm ground, its
-ink, and one signal colour for state), `blit-dark`, `blit-light`, `rose-pine`,
-`rose-pine-moon`, `rose-pine-dawn`. `blit.opt.themes.NAME = { ... }` defines your own from
+**Themes** built in: `blit-dark`, `blit-light` (the defaults), `rose-pine`,
+`rose-pine-moon`, `rose-pine-dawn`, `graphite` and `paper` (a warm ground and
+its ink). The window's frame takes its colours from the theme too: its
+accent marks what is lit, its selection what is chosen. `blit.opt.themes.NAME = { ... }` defines your own from
 five colours (background, foreground, selection, cursor, scrollbar), or
 changes single colours of a built-in one. "Choose a theme…" in the command
 search lists every theme, each marked light or dark (by its background)
