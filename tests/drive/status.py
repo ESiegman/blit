@@ -138,6 +138,8 @@ def test_a_message_cut(t):
     got = run(t, "lua:blit.notify(string.rep('a line of words\\n', 20));frame;toastdump", main)
     t.check("(the button on the cut one)", got.endswith("[All of it]"), True)
     t.check("one that fits has none", run(t, "lua:blit.notify('short');frame;toastdump", main), "short")
+    t.check("the same said again while on show: one message, counted", run(t, "lua:blit.notify('again', 'warn');frame;lua:blit.notify('again', 'warn');frame;toastdump", main), "again")
+    t.check("three at most on show", run(t, "lua:for i = 1, 5 do blit.notify('note ' .. i, 'warn') end;frame;toastdump", main), "note 3 | note 4 | note 5")
 
 
 def test_the_title(t):

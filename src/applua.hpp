@@ -467,6 +467,7 @@ struct App::ScriptUi {
         u64 until = 0;  // set when it is first drawn
         TextBox box;
         u32 font = ~0u;
+        u32 times = 1;               // (said again while on show: one toast, the count after it)
         std::string action;          // (its button's word: "Install", on its last line)
         std::function<void()> act;   // what the button does
         int x = 0, y = 0, w = 0, h = 0;  // where it was drawn (pixels)

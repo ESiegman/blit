@@ -232,7 +232,10 @@ rocprof-compute), so they match the ROCm there. What it ran and printed
 is in `:messages`.
 
 A message (bottom right) wraps to as many lines as it has, twelve at
-most; one longer than that ends in "…" and has an **All of it** button.
+most, broken between words or after a path's `/`, the home folder as `~`;
+one longer than that ends in "…" and has an **All of it** button. Three
+are on show at most, and one said again while it is on show is counted
+("(2×)") rather than shown twice.
 Every message is kept whole: **Show the messages** (in the command search
 and the Help menu; `:messages` with Vim's keys) shows the last forty. The
 Git tab's line on how a command went wraps too, and where git said more

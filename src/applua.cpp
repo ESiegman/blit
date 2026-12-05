@@ -710,8 +710,19 @@ void App::notify(const std::string& text, int level, const std::string& detail) 
             s.toasts.erase(s.toasts.begin() + static_cast<std::ptrdiff_t>(i));
             break;
         }
+        // (The same said again while it is on show: one toast, counted, its
+        // time begun again.)
+        for (size_t i = 0; i < s.toasts.size(); ++i)
+            if (s.toasts[i].text == t.text && s.toasts[i].level == t.level && !t.act) {
+                t = std::move(s.toasts[i]);
+                ++t.times;
+                t.until = 0;
+                t.font = ~0u;
+                s.toasts.erase(s.toasts.begin() + static_cast<std::ptrdiff_t>(i));
+                break;
+            }
         s.toasts.push_back(std::move(t));
-        if (s.toasts.size() > 4) s.toasts.erase(s.toasts.begin());
+        if (s.toasts.size() > 3) s.toasts.erase(s.toasts.begin());  // (more go to :messages, kept there already)
     }
     dirty_ = true;
 }
@@ -2130,7 +2141,16 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
             // ellipsis if there was more.
             std::vector<std::string> lines;
             bool more = false;
-            for (const std::string& line : split_lines(t.text)) {
+            // (The home folder as ~, as the status bar has it; said again: how many times.)
+            std::string said = t.text;
+            if (const char* home = SDL_getenv("HOME"); home && std::strlen(home) > 1)
+                for (size_t at = said.find(std::string(home) + "/"); at != std::string::npos; at = said.find(std::string(home) + "/", at + 1))
+                    said.replace(at, std::strlen(home), "~");
+            if (t.times > 1) {
+                const size_t nl = said.find('\n');
+                said.insert(nl == std::string::npos ? said.size() : nl, "  (" + std::to_string(t.times) + "\xC3\x97)");
+            }
+            for (const std::string& line : split_lines(said)) {
                 if (lines.size() >= 12) {
                     more = more || !line.empty();
                     continue;
@@ -2144,7 +2164,9 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
                         cut += decode_utf8(p + cut, rest.size() - cut).len;
                         ++width;
                     }
-                    const size_t space = rest.substr(0, cut).rfind(' ');
+                    // (Broken after a space, else after a path's slash: never inside a word.)
+                    size_t space = rest.substr(0, cut).rfind(' ');
+                    if (space == std::string_view::npos || space <= 20) space = rest.substr(0, cut).rfind('/');
                     if (space != std::string_view::npos && space > 20) cut = space + 1;
                     lines.emplace_back(rest.substr(0, cut));
                     rest.remove_prefix(cut);
