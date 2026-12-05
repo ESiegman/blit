@@ -31,6 +31,7 @@
 #include "look.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
+#include "uipaint.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
 
@@ -2198,6 +2199,70 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
             if (!button.empty()) t.box.put(font, static_cast<u32>(lines.size()), widest - width_of(button), button, kInkAccent, Font::kBold);
         }
         if (!t.until) t.until = now + (t.act ? 20'000'000'000ull : t.level == kError ? 10'000'000'000ull : t.level == kWarn ? 6'000'000'000ull : 4'000'000'000ull);
+        if (ui_ && studio_on()) {
+            // The studio frame's: a card with the level's icon, the words in
+            // the UI typeface wrapped to its width, and its button as a link.
+            UiPaint& ui = *ui_;
+            const float text_pt = 12.5f;
+            const int cw_px = pt(380), inner = cw_px - pt(14) - pt(16) - pt(10) - pt(14), lh = pt(18);
+            if (t.ui_scale != pt(100) || t.ui_lines.empty()) {
+                t.ui_scale = pt(100);
+                t.ui_lines.clear();
+                std::string said = t.text;
+                if (const char* home = SDL_getenv("HOME"); home && std::strlen(home) > 1)
+                    for (size_t at = said.find(std::string(home) + "/"); at != std::string::npos; at = said.find(std::string(home) + "/", at + 1)) said.replace(at, std::strlen(home), "~");
+                if (t.times > 1) said += "  (" + std::to_string(t.times) + "\xC3\x97)";
+                for (const std::string& line : split_lines(said)) {
+                    std::string cur;
+                    size_t at = 0;
+                    while (at <= line.size() && t.ui_lines.size() < 8) {
+                        size_t sp = line.find(' ', at);
+                        if (sp == std::string::npos) sp = line.size();
+                        std::string word = line.substr(at, sp - at);
+                        const std::string with = cur.empty() ? word : cur + " " + word;
+                        if (!cur.empty() && ui.text_w(with, text_pt) > inner) {
+                            t.ui_lines.push_back(cur);
+                            cur = word;
+                        } else {
+                            cur = with;
+                        }
+                        at = sp + 1;
+                    }
+                    if (t.ui_lines.size() < 8) t.ui_lines.push_back(cur);
+                }
+                while (t.ui_lines.size() > 1 && t.ui_lines.back().empty()) t.ui_lines.pop_back();
+            }
+            static constexpr u32 kNone = 0;
+            const int ch_px = pt(12) * 2 + static_cast<int>(t.ui_lines.size()) * lh + (t.action.empty() ? 0 : pt(26));
+            Popup& p = fd.popups[fd.popup_count++];
+            p.cols = p.rows = 1;
+            p.cells = &kNone;
+            p.w = cw_px;
+            p.h = ch_px;
+            p.pad_x = p.w;
+            p.x = std::max(0, w - p.w - gap - rstrip_px());
+            y -= p.h;
+            p.y = std::max(0, y);
+            y -= gap;
+            p.border_px = border;
+            t.x = p.x, t.y = p.y, t.w = p.w, t.h = p.h;
+            fx_float(p, kFxToast);
+            p.radius = static_cast<float>(pt(8));
+            const Chrome c = chrome();
+            ui.over_popups();
+            ui.clip(p.x, p.y, p.x + p.w, p.y + p.h);
+            const UiIcon icon = t.level == kError ? UiIcon::kError : t.level == kWarn ? UiIcon::kWarning : UiIcon::kBell;
+            const float* ink = t.level == kError ? c.red : t.level == kWarn ? c.amber : c.accent;
+            ui.icon(icon, p.x + pt(14), p.y + pt(12) + (lh - pt(16)) / 2, pt(16), ink);
+            int ty = p.y + pt(12);
+            for (const std::string& l : t.ui_lines) {
+                ui.text(p.x + pt(14) + pt(16) + pt(10), ty, lh, l, text_pt, c.text, false, inner);
+                ty += lh;
+            }
+            if (!t.action.empty()) ui.text(p.x + pt(14) + pt(16) + pt(10), ty + pt(4), pt(20), t.action, text_pt, c.accent, true);
+            ui.unclip();
+            continue;
+        }
         Popup& p = fd.popups[fd.popup_count++];
         p.cols = t.box.cols;
         p.rows = t.box.rows;

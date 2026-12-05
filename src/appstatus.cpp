@@ -396,13 +396,6 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                                   (path.starts_with(own) || path.substr(path.find_last_of('/') + 1).starts_with("blit-value-"));
                 if (made) path = d.title;
                 const std::string* base = root;
-                std::string root_full;  // (a folder opened as "." or another relative path: the path it is)
-                if (root && !root->empty() && root->front() != '/' && !is_remote(*root)) {
-                    root_full = full_path(*root);
-                    if (root_full.size() > 2 && root_full.ends_with("/.")) root_full.resize(root_full.size() - 2);
-                    while (root_full.size() > 1 && root_full.back() == '/') root_full.pop_back();
-                    base = &root_full;
-                }
                 if (!base && !ed.path.empty() && !is_remote(path)) {
                     if (u.base_doc != d.id || u.base_path != ed.path) {
                         u.base_doc = d.id;
@@ -410,6 +403,13 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                         u.base = default_workdir();
                     }
                     base = &u.base;
+                }
+                std::string base_full;  // (a folder named as "." or another relative path: the path it is)
+                if (base && !base->empty() && (base->front() != '/' || base->ends_with("/.") || base->back() == '/') && !is_remote(*base)) {
+                    base_full = full_path(*base);
+                    if (base_full.ends_with("/.")) base_full.resize(base_full.size() - 2);
+                    while (base_full.size() > 1 && base_full.back() == '/') base_full.pop_back();
+                    base = &base_full;
                 }
                 std::string host, there;
                 if (made) {
@@ -638,9 +638,10 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 const int x0 = pad_x + static_cast<int>(s.c0) * cw - pt(5), x1 = pad_x + static_cast<int>(s.c1) * cw + pt(5);
                 if (mx >= x0 && mx < x1) paint.rect(x0, y0 + pt(3), x1 - x0, tall - pt(6), c.hover, static_cast<float>(pt(4)));
             }
+        int prev_end = -1;  // (a part with no gap before it goes on from the last's words: a path's name after its folders)
         auto draw = [&](const Seg& s) {
             if (!s.span) return;
-            int x = pad_x + static_cast<int>(s.at) * cw;
+            int x = s.gap == 0 && prev_end >= 0 ? prev_end : pad_x + static_cast<int>(s.at) * cw;
             const int most = static_cast<int>(s.span) * cw;
             const float* ink = theme_.palette[s.in.ink];
             const std::string_view shown = std::string_view(s.text).substr(std::min<size_t>(s.skip, s.text.size()));
@@ -648,9 +649,10 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 paint.icon(static_cast<UiIcon>(s.ui_icon), x, y0 + (tall - icon_px) / 2, icon_px, ink);
                 x += icon_px + icon_gap;
             }
-            if (!shown.empty()) paint.text(x, y0, tall, shown, kStatusPt, ink, (s.in.style & Font::kBold) != 0, pad_x + static_cast<int>(s.at) * cw + most - x + cw);
+            prev_end = shown.empty() ? x : x + paint.text(x, y0, tall, shown, kStatusPt, ink, (s.in.style & Font::kBold) != 0, pad_x + static_cast<int>(s.at) * cw + most - x + cw);
         };
         for (const Seg& s : u.left) draw(s);
+        prev_end = -1;
         for (const Seg& s : u.right) draw(s);
     }
 }

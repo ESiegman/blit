@@ -1883,6 +1883,15 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             if (width_of(text) <= fits) put(box, font, r, c, text, in);
             else put(box, font, r, c, fit_text(text, fits), in);
         };
+        // Words at a column, cut to `fits` columns: the column after them.
+        auto words_at = [&](u32 r, u32 c, std::string_view text, Ink in, u32 fits) -> u32 {
+            if (c >= cols || !fits) return c;
+            if (!ui_names) return put(box, font, r, c, fit_text(text, fits), in);
+            const int px = ui_->text_w(text, 13, (in.style & Font::kBold) != 0);
+            s.labels.push_back({r, c, fits, std::string(text), in});
+            return c + std::min(fits, static_cast<u32>((px + cw - 1) / cw));
+        };
+        auto icon_at = [&](u32 r, u32 c, UiIcon which, Ink in) { s.labels.push_back({r, c, 2, {}, in, static_cast<int>(which)}); };
 
         // The tabs, the one shown on a rounded bar. When their names do not
         // all fit, the others shrink to an icon (or a mark); when even that
@@ -2081,13 +2090,13 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             const size_t nl = count_problems(files);
             auto heading = [&](u32 r, const std::string& title, size_t n) {  // a name, and how many
                 const std::string count = std::to_string(n);
-                const u32 c = put(box, font, r, 0, fit_text(title, cols > count.size() + 1 ? cols - static_cast<u32>(count.size()) - 1 : 0), ink::kHeading);
-                return put(box, font, r, c + 1, count, ink::kMuted);
+                const u32 c = words_at(r, 0, title, ink::kHeading, cols > count.size() + 1 ? cols - static_cast<u32>(count.size()) - 1 : 0);
+                return words_at(r, c + 1, count, ink::kMuted, static_cast<u32>(count.size()));
             };
             auto lsp_heading = [&](u32 r) {
                 if (nl) heading(r, "Problems", nl);
-                else if (!lsp_.attached() && server_text_doc(*pane_->doc)) put(box, font, r, 0, fit_text("No language server for this file", cols), ink::kMuted);
-                else put(box, font, r, 0, fit_text("No problems", cols), ink::kMuted);
+                else if (!lsp_.attached() && server_text_doc(*pane_->doc)) words_at(r, 0, "No language server for this file", ink::kMuted, cols);
+                else words_at(r, 0, "No problems", ink::kMuted, cols);
             };
             // A run's heading: its name, how many, and how it goes (in the
             // error's ink when it failed). One that failed with no error
@@ -2097,9 +2106,9 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                 const std::string count = g.count ? std::to_string(g.count) : std::string();
                 const u32 state = g.state.empty() ? 0 : std::min<u32>(width_of(g.state) + 3, cols / 2);  // (the name has the room it can)
                 const u32 name = cols > count.size() + 1 + state ? cols - static_cast<u32>(count.size()) - 1 - state : 1;
-                u32 c = put(box, font, r, 0, fit_text(g.title, name), ink::kHeading);
-                if (!count.empty()) c = put(box, font, r, c + 1, count, ink::kMuted);
-                if (state && c + 4 < cols) c = put(box, font, r, c + 1, fit_text("\xC2\xB7 " + g.state, cols - c - 1), g.failed ? ink::kError : ink::kMuted);
+                u32 c = words_at(r, 0, g.title, ink::kHeading, name);
+                if (!count.empty()) c = words_at(r, c + 1, count, ink::kMuted, static_cast<u32>(count.size()));
+                if (state && c + 4 < cols) c = words_at(r, c + 1, "\xC2\xB7 " + g.state, g.failed ? ink::kError : ink::kMuted, cols - c - 1);
                 return c;
             };
             const std::vector<ProblemRow> pr = problem_rows(groups, bp, files, s.problem_open);
@@ -2119,21 +2128,28 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             }
             // A problem with notes: a small triangle before it, right (shut) or down (open).
             auto mark = [&](u32 r, size_t i) {
-                if (note_count(bp, files, i)) put(box, font, r, 0, s.problem_open.contains(problem_key(bp, files, i)) ? "\xE2\x96\xBE" : "\xE2\x96\xB8", ink::kMuted);
+                if (!note_count(bp, files, i)) return;
+                const bool open = s.problem_open.contains(problem_key(bp, files, i));
+                if (ui_names) icon_at(r, 0, open ? UiIcon::kChevronDown : UiIcon::kChevronRight, ink::kMuted);
+                else put(box, font, r, 0, open ? "\xE2\x96\xBE" : "\xE2\x96\xB8", ink::kMuted);
             };
             s.problem_show = false;
             const std::string* root = panel_root();
             auto file_row = [&](u32 r, const std::string& path, bool open) {  // its icon, its name, and its folder
                 if (path.empty()) {  // (the build's problems with no place: a Vulkan message's)
-                    put(box, font, r, 3, fit_text("No file", cols > 3 ? cols - 3 : 0), ink::kMuted);
+                    words_at(r, 3, "No file", ink::kMuted, cols > 3 ? cols - 3 : 0);
                     return;
                 }
                 const std::string shown = shown_path(path, root);
                 const size_t sl = shown.rfind('/');
                 const std::string file = sl == std::string::npos ? shown : shown.substr(sl + 1);
-                icon(r, 0, file_icon(file, false, false));
-                const u32 c = put(box, font, r, 3, fit_text(file, cols > 3 ? cols - 3 : 0), open ? ink::kText : ink::kMuted);
-                if (sl != std::string::npos && sl > 0 && c + 3 < cols) put(box, font, r, c + 1, fit_text(shown.substr(0, sl), cols - c - 1, true), ink::kMuted);
+                if (ui_names) icon_at(r, 0, UiIcon::kFile, Ink{file_icon(file, false, false).ink, 0});
+                else icon(r, 0, file_icon(file, false, false));
+                const u32 c = words_at(r, 3, file, open ? Ink{0, Font::kBold} : ink::kMuted, cols > 3 ? cols - 3 : 0);
+                if (sl != std::string::npos && sl > 0 && c + 3 < cols) {
+                    if (ui_names) words_at(r, c + 1, shown.substr(0, sl), ink::kMuted, cols - c - 1);
+                    else put(box, font, r, c + 1, fit_text(shown.substr(0, sl), cols - c - 1, true), ink::kMuted);
+                }
             };
             u32 r = kHeadRows;
             for (size_t i = s.problem_top; i < pr.size() && r < rows; ++i, ++r) {
@@ -2143,21 +2159,22 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                 } else if (row.kind == ProblemRow::kBuild) {  // under it: how bad, the line, what
                     const BuildProblem& p = bp[row.index];
                     mark(r, row.index);
-                    box.put(font, r, 2, p.severity == 1 ? "E" : "W", kInkDiagnostic + p.severity - 1, Font::kBold);
-                    const u32 c = p.path.empty() ? 3 : put(box, font, r, 4, std::to_string(p.line), ink::kMuted);
+                    if (ui_names) icon_at(r, 2, p.severity == 1 ? UiIcon::kError : UiIcon::kWarning, Ink{kInkDiagnostic + p.severity - 1u, 0});
+                    else box.put(font, r, 2, p.severity == 1 ? "E" : "W", kInkDiagnostic + p.severity - 1, Font::kBold);
+                    const u32 c = p.path.empty() ? 3 : ui_names ? words_at(r, 5, std::to_string(p.line), ink::kMuted, 6) : put(box, font, r, 4, std::to_string(p.line), ink::kMuted);
                     const std::string_view message = std::string_view(p.message).substr(0, p.message.find('\n'));
                     // (Said again and again, every frame: how many times, at the row's end.)
                     const std::string times = p.count > 1 ? "\xC3\x97" + std::to_string(p.count) : std::string();
                     const u32 tw = times.empty() ? 0 : static_cast<u32>(times.size());  // (× and a space before it: as many cells as its bytes)
-                    put(box, font, r, c + 1, fit_text(message, cols > c + 1 + tw ? cols - c - 1 - tw : 0), ink::kText);
-                    if (tw && cols > tw) put(box, font, r, cols - tw + 1, times, ink::kMuted);
+                    words_at(r, c + 1, message, ink::kText, cols > c + 1 + tw ? cols - c - 1 - tw : 0);
+                    if (tw && cols > tw) words_at(r, cols - tw + 1, times, ink::kMuted, tw - 1);
                     if (row.index == s.problem && s.problem_note < 0) light_row(box, r, s.focus);
                 } else if (row.kind == ProblemRow::kNote) {  // further in: its place, and what it says
                     const ProblemNote note = note_of(bp, files, row.index, row.sub);
                     const std::string place = note_place(note, problem_path(bp, files, row.index));
                     u32 c = 6;
-                    if (!place.empty()) c = put(box, font, r, c, fit_text(place, cols > c ? cols - c : 0), ink::kMuted) + 1;
-                    put(box, font, r, c, fit_text(*note.message, cols > c ? cols - c : 0), place.empty() ? ink::kMuted : ink::kText);
+                    if (!place.empty()) c = words_at(r, c, place, ink::kMuted, cols > c ? cols - c : 0) + 1;
+                    words_at(r, c, *note.message, place.empty() ? ink::kMuted : ink::kText, cols > c ? cols - c : 0);
                     if (row.index == s.problem && static_cast<i32>(row.sub) == s.problem_note) light_row(box, r, s.focus);
                 } else if (row.kind == ProblemRow::kRun) {
                     run_heading(r, groups[row.index]);
@@ -2180,10 +2197,12 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                     const u32 sev = (x.severity - 1u) & 3u;
                     static const char* const letter[] = {"E", "W", "I", "H"};
                     mark(r, row.index + bp.size());
-                    box.put(font, r, 2, letter[sev], kInkDiagnostic + sev, Font::kBold);
-                    const u32 c = put(box, font, r, 4, std::to_string(x.line + 1), ink::kMuted);
+                    static constexpr UiIcon shapes[] = {UiIcon::kError, UiIcon::kWarning, UiIcon::kBell, UiIcon::kDot};
+                    if (ui_names) icon_at(r, 2, shapes[sev], Ink{kInkDiagnostic + sev, 0});
+                    else box.put(font, r, 2, letter[sev], kInkDiagnostic + sev, Font::kBold);
+                    const u32 c = ui_names ? words_at(r, 5, std::to_string(x.line + 1), ink::kMuted, 6) : put(box, font, r, 4, std::to_string(x.line + 1), ink::kMuted);
                     const std::string_view message = std::string_view(x.message).substr(0, x.message.find('\n'));
-                    put(box, font, r, c + 1, fit_text(message, cols > c + 1 ? cols - c - 1 : 0), ink::kText);
+                    words_at(r, c + 1, message, ink::kText, cols > c + 1 ? cols - c - 1 : 0);
                     if (row.index + bp.size() == s.problem && s.problem_note < 0) light_row(box, r, s.focus);
                 }
             }
@@ -2193,11 +2212,12 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             u32* row = box.cells.data() + static_cast<size_t>(s.hover_row) * cols;
             bool any = false, selected = false;
             for (u32 c = 0; c < cols; ++c) any = any || row[c] != 0, selected = selected || (row[c] & kCellSelected);
+            for (const Side::Label& l : s.labels) any = any || static_cast<int>(l.row) == s.hover_row;  // (the studio frame's words, not in the cells)
             if (any && !selected)
                 for (u32 c = 0; c < cols; ++c) row[c] |= kCellHover;
         }
         // (A tab shrunk to its icon, under the mouse: its name, under it, over the row there.)
-        if (compact && s.hover_tab >= 0 && s.hover_tab != static_cast<int>(s.tab) && rows > 1) {
+        if (compact && !ui_names && s.hover_tab >= 0 && s.hover_tab != static_cast<int>(s.tab) && rows > 1) {
             const std::string name = std::string(" ") + kTabs[s.hover_tab] + " ";
             const int nw = static_cast<int>(width_of(name));
             if (nw <= room) {
