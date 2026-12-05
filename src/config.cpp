@@ -778,7 +778,34 @@ struct Parser {
                 return;
             }
         }
-        warn("unknown setting " + std::string(key));
+        // (A name that is nearly a setting's: that one suggested. Underscores
+        // left out count for nothing: tabbar is tab_bar.)
+        std::string near;
+        size_t best = ~size_t{0};
+        auto bare = [](std::string_view n) {
+            std::string o;
+            for (const char ch : n)
+                if (ch != '_') o += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            return o;
+        };
+        const std::string want = bare(key);
+        for (const char* known : config_keys()) {
+            const std::string k = bare(known);
+            std::vector<size_t> row(k.size() + 1);
+            for (size_t j = 0; j <= k.size(); ++j) row[j] = j;
+            for (size_t i = 1; i <= want.size(); ++i) {
+                size_t diag = row[0];
+                row[0] = i;
+                for (size_t j = 1; j <= k.size(); ++j) {
+                    const size_t up = row[j];
+                    row[j] = std::min({row[j] + 1, row[j - 1] + 1, diag + (want[i - 1] == k[j - 1] ? 0 : 1)});
+                    diag = up;
+                }
+            }
+            if (row[k.size()] < best) best = row[k.size()], near = known;
+        }
+        const size_t allowed = std::max<size_t>(2, want.size() / 5);
+        warn("unknown setting " + std::string(key) + (best <= allowed && !near.empty() ? " (did you mean " + near + "?)" : ""));
     }
 };
 

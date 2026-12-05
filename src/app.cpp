@@ -139,7 +139,18 @@ void watch_quit_signals() {}
 
 }  // namespace
 
-std::string_view init_template() { return {kInitTemplate, sizeof kInitTemplate - 1}; }
+// The template, its keys as this system has them: written with a Mac's
+// (Cmd+Option+B), they are Ctrl's and Alt's elsewhere (Ctrl+Alt+B).
+std::string_view init_template() {
+    static const std::string text = [] {
+        std::string t(kInitTemplate, sizeof kInitTemplate - 1);
+        if constexpr (kPrimaryMod == SDL_KMOD_GUI) return t;
+        for (const auto& [mac, here] : {std::pair<std::string_view, std::string_view>{"Cmd+", "Ctrl+"}, {"Option+", "Alt+"}})
+            for (size_t at = t.find(mac); at != std::string::npos; at = t.find(mac, at + here.size())) t.replace(at, mac.size(), here);
+        return t;
+    }();
+    return text;
+}
 
 // ---------------------------------------------------------------- setup
 
@@ -882,7 +893,7 @@ void App::open_config() {
     if (!SDL_GetPathInfo(init_path_.c_str(), &info)) {
         const size_t slash = init_path_.find_last_of("/\\");
         if (slash != std::string::npos) SDL_CreateDirectory(init_path_.substr(0, slash).c_str());
-        if (!SDL_SaveFile(init_path_.c_str(), kInitTemplate, sizeof kInitTemplate - 1)) {
+        if (const std::string_view t = init_template(); !SDL_SaveFile(init_path_.c_str(), t.data(), t.size())) {
             tell(SDL_MESSAGEBOX_ERROR, SDL_GetError());
             return;
         }

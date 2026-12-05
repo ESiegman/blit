@@ -968,8 +968,19 @@ void App::tab_to_split(Edge edge) {
                : edge == kEdgeTop   ? pane_at(cx, from->y0 - 4)
                                     : pane_at(cx, from->y1 + 4);
     if (to == from) to = nullptr;
+    if (!to && from->docs.size() < 2) {
+        // Its only tab is the split: the split itself goes to that side of
+        // the one next to it (the terminals' below the file: beside it), as
+        // dragging the tab to that edge does.
+        const bool across = edge == kEdgeLeft || edge == kEdgeRight;
+        Pane* next = across ? pane_at(cx, from->y0 - 4) : pane_at(from->x0 - 4, cy);
+        if (!next || next == from) next = across ? pane_at(cx, from->y1 + 4) : pane_at(from->x1 + 4, cy);
+        if (!next || next == from) return notify("Its only tab, in the only split: nowhere to move it");
+        pane_beside(from, next, edge);
+        focus_pane(from);
+        return;
+    }
     if (!to) {
-        if (from->docs.size() < 2) return;  // (its only tab: there is nothing to leave behind)
         to = split_pane(from, edge);
         if (!to) return;
         move_doc(from, from->tab, to, 0);

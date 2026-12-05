@@ -2650,6 +2650,7 @@ private:
     void tab_to_split(Edge edge);
     void split_grow(bool across, int by);
     Pane* split_pane(Pane* target, Edge edge);  // a new pane with no files yet, on that side of target
+    void pane_beside(Pane* p, Pane* target, Edge edge);  // a pane, out of the tree and back in on that side of target
     void split_close();                         // Cmd+Shift+W: the split with the keyboard goes, its tabs to the one beside it
     void remove_pane(Pane* p);                  // takes it out of the arrangement and lets it go
     std::unique_ptr<Pane> take_pane(Pane* p, float* room);  // takes it out and keeps it whole (room: the share it had)

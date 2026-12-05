@@ -211,6 +211,17 @@ Pane* App::split_pane(Pane* target, Edge edge) {
     return fresh;
 }
 
+void App::pane_beside(Pane* p, Pane* target, Edge edge) {
+    if (!p || !target || p == target || edge == kEdgeNone) return;
+    if (drag_->kind == kDragDivider) drag_->kind = kDragNone;  // the tree is about to change under it
+    stop_lsp(true);
+    lsp_pending_ = true;
+    detach(split_.get(), p);
+    attach(find_leaf(split_.get(), target), p, edge == kEdgeLeft || edge == kEdgeRight, edge == kEdgeLeft || edge == kEdgeTop);
+    place_panes(px_w_, px_h_);
+    dirty_ = true;
+}
+
 // Cmd+Shift+W: the split with the keyboard goes. Its tabs join the split
 // beside it (the one that takes its room), in their order after that
 // split's own, the one that was in front staying in front; a new file
@@ -653,16 +664,8 @@ void App::drag_drop() {
         if (p->id == d.pane) src = p.get();
     }
     if (!target) return;
-    const bool side_by_side = d.edge == kEdgeLeft || d.edge == kEdgeRight, first = d.edge == kEdgeLeft || d.edge == kEdgeTop;
     // Takes a whole pane to an edge of another: out of the tree, back in there.
-    auto move_pane = [&](Pane* p) {
-        if (p == target) return;
-        stop_lsp(true);
-        lsp_pending_ = true;
-        detach(split_.get(), p);
-        attach(find_leaf(split_.get(), target), p, side_by_side, first);
-        place_panes(px_w_, px_h_);
-    };
+    auto move_pane = [&](Pane* p) { pane_beside(p, target, d.edge); };
     switch (d.kind) {
         case kDragTab: {
             size_t index = 0;

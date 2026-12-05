@@ -116,6 +116,7 @@ def test_keys_for_tabs_and_splits(t):
     )
     t.check("the tab into a split of its own, and back", run(t, "key:cmd+t;key:cmd+alt+shift+right;frame;dump;key:cmd+alt+shift+left;frame;dump"), ">[notes.txt untitled*]")
     t.check("the tab to a new split below", run(t, "key:cmd+t;key:cmd+alt+shift+down;frame;dump"), "V([notes.txt*] / >[untitled*])0.50")
+    t.check("a split's only tab: the split goes beside the one next to it (the terminals' beside the file)", run(t, "key:ctrl+`;frame;keyof:Move the tab to the split on the right;frame;dump"), "H([notes.txt*] | >[Terminal*])0.50")
     t.check("a folder chosen by its path", run(t, "key:cmd+shift+o;finddump"), "folder [@/work/] 2 : >./ ../")
 
 

@@ -460,7 +460,7 @@ def test_starting_again_and_failing(t):
     t.check(
         "init.lua saved with a line that is wrong: that line, and nothing applied said",
         run(t, "text::e %s/init.lua;key:Return;vim:oblit.opt.editor.tabbar = false<Esc>;text::w;key:Return;lua:print(blit.opt.editor.tab_width)" % t.C),
-        "init.lua:2: unknown setting editor.tabbar ; 2",
+        "init.lua:2: unknown setting editor.tabbar (did you mean editor.tab_bar?) ; 2",
     )
     fresh(t)
     init(t, 'print("before"\n')

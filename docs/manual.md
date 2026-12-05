@@ -297,7 +297,7 @@ Cmd](#keys-without-cmd). The "elsewhere" column is without modes.
 | Split right / split down (Go to file for what goes in it) | Cmd+\ / Cmd+Shift+\ | Ctrl+\ / Ctrl+Shift+\ |
 | Close the split (its tabs join the one beside it) | Cmd+Shift+W | Ctrl+Shift+W |
 | Keyboard to the split on that side | Cmd+Option+arrow | Ctrl+Alt+arrow |
-| The tab to the split on that side (a new one if there is none) | Cmd+Option+Shift+arrow | Ctrl+Alt+Shift+arrow |
+| The tab to the split on that side (a new one if there is none; a split's only tab takes its split beside the one next to it) | Cmd+Option+Shift+arrow | Ctrl+Alt+Shift+arrow |
 | The split wider / narrower, taller / shorter | Cmd+Ctrl+Right / Left, Down / Up | Ctrl+Alt+Shift+L / H, J / K (Vim's Ctrl-W > <, + - too) |
 | The terminal along the bottom, with the keyboard; from there, back to the text (it hides, still running) | Ctrl+\` | Ctrl+\` |
 | Another terminal there | Ctrl+Shift+\` | Ctrl+Shift+\` |
@@ -1624,7 +1624,7 @@ same names throughout. Without an `init.lua` everything is at its default.
 every setting is listed with its default and commented out. Saving it in
 blit applies it at once, and the bottom line says "Settings applied", or
 what is wrong and on which line (`init.lua:12: unknown setting
-editor.tabbar`); edits made in another program apply the next time a blit
+editor.tabbar (did you mean editor.tab_bar?)`); edits made in another program apply the next time a blit
 window gets focus.
 
 Cmd+, (Ctrl+,) opens the settings screen: a tab of every setting, under
