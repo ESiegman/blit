@@ -915,7 +915,13 @@ std::shared_ptr<TermView> TermTabs::open(const Start& s, std::string* why) {
     // terminal's, where a blit started from the Dock has little).
     // (The project's variables exported on its line, after the login
     // shell's files: a PATH they set is under the project's.)
-    if (!command.empty()) argv = {"/bin/sh", "-c", lang + "exec \"${SHELL:-/bin/sh}\" -lc \"$1\"", "sh", project_env_exports(s.env) + command};
+    if (!command.empty()) {
+        std::string after;
+        const char* shell = std::getenv("SHELL");
+        if (!(shell && std::string_view(shell).ends_with("fish")))  // (a POSIX shell's line: fish's PATH is a list)
+            for (const std::string& d : s.path_after) after += ":" + sh_word(d);
+        argv = {"/bin/sh", "-c", lang + "exec \"${SHELL:-/bin/sh}\" -lc \"$1\"", "sh", project_env_exports(s.env) + (after.empty() ? std::string() : "export PATH=\"$PATH\"" + after + "; ") + command};
+    }
     // A follow-file tab's: tail, from the byte given, else from a line's start
     // in the file's last 64 KB (sh says which, first); the terminal's \n
     // left alone (stty -opost), so that its bytes are the file's.
@@ -1185,7 +1191,7 @@ TermTabs::News TermTabs::sync(TermView& v) {
     // (One on another machine whose connection went did not fail or exit: it is not known how it went.)
     n.lost = v.status == -1 && v.conn;  // (-1: the connection went, or the agent there did, with what it ran)
     // A command whose program the shell could not find (127): which, as the shell said, on which machine.
-    if (v.status == 127 && !v.command.empty() && !v.unstarted) {
+    if ((v.status == 127 || v.status == 126) && !v.command.empty() && !v.unstarted) {
         // (Its last lines whole, as the shell wrote them: in a narrow split
         // the shell's line wraps, and its start may have gone up into the
         // history.)
@@ -1198,7 +1204,24 @@ TermTabs::News TermTabs::sync(TermView& v) {
             from = nl == std::string_view::npos ? 0 : nl;
         }
         text.remove_prefix(from);
-        if (const std::string program = shell_not_found(text); !program.empty()) n.missing = not_installed(program, v.host);
+        // (A path is a file that is not there, or one that cannot be run:
+        // said as that, with what to do where it is known.)
+        auto shown = [&](const std::string& path) {
+            std::string s = path;
+            if (s.starts_with("./")) s.erase(0, 2);
+            std::string dir = v.dir, host;
+            if (std::string there; split_remote(dir, &host, &there)) dir = there;
+            if (!dir.empty() && s.size() > dir.size() + 1 && s.starts_with(dir) && s[dir.size()] == '/') s.erase(0, dir.size() + 1);
+            return s;
+        };
+        if (v.status == 127) {
+            if (const std::string program = shell_not_found(text); program.find('/') != std::string::npos)
+                n.missing = shown(program) + " is not there (not built yet?)";
+            else if (!program.empty())
+                n.missing = not_installed(program, v.host);
+        } else if (const std::string file = shell_not_runnable(text); !file.empty()) {
+            n.missing = shown(file) + " cannot be run (not executable" + (file.ends_with(".py") ? std::string("; a Python file runs with \"module\" or a shebang") : std::string()) + ")";
+        }
     }
     return n;
 }

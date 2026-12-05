@@ -1066,6 +1066,40 @@ def test_a_program_for_another_machine(t):
     t.check("not run: said what it is for, and what runs it", out[-1] if out else "", "blit: fw.elf is a program for ARM, which %s cannot run: Flash the board flashes it, and F5 debugs it with its board's debugger" % t.machine)
 
 
+def test_what_could_not_be_run_named(t):
+    # A run that ends with 127 or 126 says what was not there, or could not
+    # be run: a program behind nice, a file not built yet, a script that is
+    # not executable.
+    setup(t)
+    p = t.path("why")
+    t.write("why/run.py", "print('hi')\n")
+    t.write("why/.blit/run.json", '{ "configurations": [ { "name": "niced", "program": "/usr/bin/nice", "args": "-n 10 blit-no-such-tool" },'
+            ' { "name": "unbuilt", "program": "build/inventory" }, { "name": "script", "program": "run.py" } ] }\n')
+
+    def why(name):
+        got = t.once("workdir:%s;frame;buildrun:%s;buildwait;problemsdump" % (p, name), size="1000x700")
+        return [l.split(" | ")[0] for l in got if l.startswith("button:")][-1:]
+
+    t.check("a program behind nice: named", why("niced"), ["button: ▶ niced · failed (blit-no-such-tool is not installed)"])
+    t.check("a file not there: not built yet", why("unbuilt"), ["button: ▶ unbuilt · failed (build/inventory is not there (not built yet?))"])
+    t.check("a script that cannot be run: why", why("script"), ['button: ▶ script · failed (run.py cannot be run (not executable; a Python file runs with "module" or a shebang))'])
+
+
+def test_a_task_finds_what_blit_finds(t):
+    # Vivado off the PATH, where AMD installs it: blit's own features find
+    # it, and a task (behind nice) finds it too.
+    setup(t)
+    p = t.path("hw")
+    t.write("xilinx/2026.2/Vivado/bin/vivado", '#!/bin/sh\necho "vivado ran: $*"\n', 0o755)
+    t.write("hw/.vscode/tasks.json", '{ "version": "2.0.0", "tasks": [ { "label": "implement", "type": "shell", "command": "nice -n 10 vivado -mode batch" } ] }\n')
+    def run(homes):
+        got = t.once("workdir:%s;frame;buildrun:implement;buildwait;problemsdump" % p, size="1000x700", env={"BLIT_VIVADO_HOMES": homes})
+        return [l.split(" | ")[0] for l in got if l.startswith("button:")][-1:]
+
+    t.check("the task ran the Vivado blit found", run(t.path("xilinx")), ["button: ▶ implement"])
+    t.check("(none found: named, behind nice)", run(t.path("nowhere")), ["button: ▶ implement · failed (vivado is not installed)"])
+
+
 def test_a_build_file_made_in_blit(t):
     # A build file made and saved in blit: the Build tab has it at once,
     # without Ctrl+R (look again).

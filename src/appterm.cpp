@@ -14,7 +14,9 @@
 #include <cctype>
 
 #include "app.hpp"
+#include "flash.hpp"
 #include "fsio.hpp"
+#include "matlab.hpp"
 #include "linktab.hpp"
 #include "notify.hpp"
 #include "projenv.hpp"
@@ -75,6 +77,29 @@ struct App::TermDock {
 // A terminal in a new tab, in `dir` (the folder being worked in when none
 // is given): a shell there, or on the machine that folder is on. A hint
 // shows dimmed on its first line, above what the shell writes.
+namespace {
+
+// The folders of the programs blit finds by itself where they are
+// installed, though the PATH has not got them (MATLAB in /Applications,
+// Vivado in /tools/Xilinx): after the PATH of a task or a run on this
+// machine, so that what blit finds for its own features a task finds too.
+// Looked for once (a few folders read).
+const std::vector<std::string>& known_tool_dirs() {
+    static const std::vector<std::string> dirs = [] {
+        std::vector<std::string> out;
+        auto add = [&](const std::string& program) {
+            const size_t slash = program.rfind('/');
+            if (slash != std::string::npos && slash > 0) out.push_back(program.substr(0, slash));
+        };
+        add(matlab_program());
+        add(vivado_installed({}));
+        return out;
+    }();
+    return dirs;
+}
+
+}  // namespace
+
 u64 App::term_open(const std::string& dir_given, const std::string& command, const std::string& title, std::string_view hint, bool console,
                    std::shared_ptr<const BuildMatchers> matchers, const CrashOptions* crash) {
     const std::string* root = panel_root();
@@ -89,6 +114,7 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
     s.integrate = cfg_.term_integration;
     s.shell_dir = cache_dir() + "/shell";
     s.env = project_env(s.dir, 0).vars;  // (as it has come: asked now if it has not been, for the next)
+    if (!command.empty() && !is_remote(s.dir)) s.path_after = known_tool_dirs();  // (a task's, a run's: the programs blit finds by itself found by it too)
     // A shell in a project with a venv: activated once its own files have
     // been read (blit's shell integration, at its first prompt), as
     // `source .venv/bin/activate` would (python.activate).

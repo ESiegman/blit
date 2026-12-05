@@ -4007,7 +4007,16 @@ instead: `▶ Build · failed (cmake is not installed)`, "cmake is not
 installed on this Mac" (or on the host the folder is on) under its
 heading in the Problems tab, "Build failed: cmake is not installed on
 this Mac" from F8 and at the end of its tab, and "cmake is not installed"
-on its row. In the text they are marked as
+on its row; a program behind `nice`, `env`, `timeout`, `taskset` or
+`time` is named the same way. A file that is not there is said as that
+(`failed (build/inventory is not there (not built yet?))`), and one that
+cannot be run (126) as that (`failed (run.py cannot be run (not
+executable; ...))`). A task or a run on this machine also finds the
+programs blit finds by itself where they are installed though the PATH has
+not got them (MATLAB in `/Applications`, Vivado in `/tools/Xilinx`): their
+folders go after its PATH. On another machine, `~/.local/bin`,
+`~/.cargo/bin` and the like go after the login shell's PATH there where
+it has not got them. In the text they are marked as
 the language server's problems are, in the split with the keyboard: a
 wavy underline in the colour of the kind, from the column the tool gave
 over the word there (the line's text, where it gave no column), and the
