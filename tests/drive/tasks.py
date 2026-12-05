@@ -105,7 +105,7 @@ def test_a_file_that_is_wrong(t):
         out = [l for l in lines(t, B, "builddump") if l.startswith("blit: ")]
         return out[-1] if out else ""
 
-    t.check("not JSON", said('{ "tasks": [ \n'), "blit: .blit/tasks.json is not JSON")
+    t.check("not JSON: where", said('{ "tasks": [ \n'), "blit: .blit/tasks.json is not JSON (at line 2, column 1)")
     t.check("no list", said('{ "jobs": [] }\n'), 'blit: .blit/tasks.json has no "tasks" list')
     t.check("a task without its command", said('{ "tasks": [ { "label": "x" } ] }\n'), 'blit: .blit/tasks.json: a task needs a "label" and a "command"')
     t.check(
@@ -293,7 +293,7 @@ sleep 30
         got,
         "blit: Problem 1 of 2: sim run 1/blit: Problem 2 of 2: boom/blit: Problem 1 of 2: sim run 1/blit: Problem 2 of 2: boom/",
     )
-    t.check("the status bar counts them all", groups(sim1 + ";frame;statusdump"), "untitled | × 2 ▲ 0 Ln 1, Col 1 Tabs LF Plain text")
+    t.check("the status bar counts them all", groups(sim1 + ";frame;statusdump"), "untitled | × 2 ▲ 0 Ln 1, Col 1 Spaces: 4 LF Plain text")
 
 
 def test_build_start_and_done(t):

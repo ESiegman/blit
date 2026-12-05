@@ -301,7 +301,7 @@ bool BuildScan::tool_place(std::string_view text) {
             if (p.rest.starts_with(": ")) {
                 std::string_view m = p.rest.substr(2), code;
                 u8 sev = 0;
-                if (hdl(ext) || assembly(ext)) {  // Yosys's "a.v:3: ERROR: ...", GNU as's "a.s:5: Error: ...", and their warnings
+                if (hdl(ext) || assembly(ext) || ext == "f") {  // Yosys's "a.v:3: ERROR: ...", Icarus's of a file list's "files.f:1: ERROR: ...", GNU as's "a.s:5: Error: ...", and their warnings
                     if (m.starts_with("Error: ") || m.starts_with("ERROR: ")) sev = 1, m.remove_prefix(7);
                     else if (m.starts_with("Warning: ") || m.starts_with("WARNING: ")) sev = 2, m.remove_prefix(9);
                 }

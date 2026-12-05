@@ -230,7 +230,7 @@ public:
     bool rename(const std::string& from, const std::string& to, std::string* err);
     bool trash(const std::string& path, std::string* err);
     std::string realpath(const std::string& path);
-    std::string which(const std::string& program);
+    std::string which(const std::string& program, bool* answered = nullptr);  // (answered: false where the connection failed the question)
     // A table there (kTable, agent 9: remotetable.hpp): what, as protocol.hpp has it, and what goes with it.
     bool table(u8 what, const std::string& body, std::string* answer);
     // One look at the machine (kSample, agent 9: sample.hpp), the `most` processes of each kind.

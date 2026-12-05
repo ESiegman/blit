@@ -221,6 +221,10 @@ void App::serial_board() {
     std::string host, there;
     split_remote(build_root(), &host, &there);  // (a board on another machine: its port opened there, by blit's agent)
     if (b.port.empty() && b.probe.empty()) return notify(c->name + "'s board has no serial port", 1);
+    // (A boot ROM's serial number names no port: an STM32's DFU ROM has none,
+    // and is not there once the board runs what was flashed.)
+    if (b.port.empty() && (b.probe_kind == "dfu" || b.probe_usb == "0483:df11" || b.probe_kind == "rp-boot"))
+        return notify(c->name + "'s board has no serial port (its probe is a boot ROM): Open a serial port… chooses one, and \"serial\": {\"port\": …} in its board keeps it", 1);
     if (Doc* d = open_on(term_serials(), b.probe, b.port, host)) {
         Pane* p = nullptr;
         size_t i = 0;
@@ -386,7 +390,9 @@ void App::stream_plot() {
     for (char& c : name)
         if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-') c = '-';
     static u32 made = 0;
-    const std::string path = dir + "/" + name + "-" + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".vcd";
+    // (Its tab titled by its file: "ttyACM9 plot.vcd", one of another plot's or blit's taken, numbered.)
+    std::string path = dir + "/" + name + " plot.vcd";
+    if (fs_kind(path) != 0) path = dir + "/" + name + " plot " + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".vcd";
     auto plot = std::make_shared<StreamPlot>(path, name);
     if (!plot->error().empty()) return notify(plot->error(), 1);
     s->set_plot(plot);

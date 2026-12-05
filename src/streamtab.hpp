@@ -183,6 +183,7 @@ private:
     // Drawing: at the start of a line; the last byte drawn a CR; the hex
     // row being filled (its place, its time, its bytes so far).
     bool line_start_ = true, after_cr_ = false;
+    std::string utf8_open_;  // (text mode: a character's first bytes, the rest to come)
     u64 render_at_ = 0;
     bool hex_open_ = false;
     std::string hex_row_;

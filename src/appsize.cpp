@@ -118,11 +118,17 @@ void App::size_open(const std::string& before) {
     if (!elf.empty() && elf[0] != '/' && !is_remote(elf)) elf = root + "/" + elf;
     if (elf.empty() || fs_kind(elf) != 1) {
         if (!before.empty()) return;
+        // (The board's ELF, named, not built yet: said, not a file asked for.)
+        if (!elf.empty() && c && c->board.set) {
+            const std::string shown = elf.starts_with(root + "/") ? elf.substr(root.size() + 1) : elf;
+            return notify(shown + " (" + c->name + "'s firmware) is not built yet: Build makes it", 1);
+        }
         return find_choose(kFindOpen, "Where the bytes are: the firmware's ELF or the linker's map", {}, [this](const std::string& typed) {
             if (typed.empty()) return;
             if (!sizeui_) sizeui_ = std::make_shared<SizeUi>();
             const std::string p = typed[0] == '/' ? typed : build_root() + "/" + typed;
-            size_read(p.ends_with(".map") ? std::string() : p, p.ends_with(".map") ? p : std::string(), {}, {});
+            // (An ELF chosen: the linker's map beside it read with it, for its regions' names and sizes.)
+            size_read(p.ends_with(".map") ? std::string() : p, p.ends_with(".map") ? p : map_beside(p), {}, {});
         });
     }
     const std::string map = map_beside(elf);
@@ -366,7 +372,12 @@ void App::size_paint() {
         Drawing dr;
         dr.w = W, dr.h = H + top;
         const SizeNode& z = tree->nodes[zoom];
-        dr.text((zoom ? tree->path(zoom) : std::string("Where the bytes are")) + "  " + size_words(z.size), 4, size * 1.4f, size, pal.of(kMdText), font, 0, true);
+        // (At the top, each region's own: their sum counts what is copied
+        // from flash to RAM (.data) twice.)
+        std::string head = zoom ? tree->path(zoom) + "  " + size_words(z.size) : std::string("Where the bytes are");
+        if (!zoom)
+            for (size_t k = 0; k < z.kids.size(); ++k) head += (k ? ", " : "  ") + tree->nodes[z.kids[k]].name + " " + size_words(tree->nodes[z.kids[k]].size);
+        dr.text(head, 4, size * 1.4f, size, pal.of(kMdText), font, 0, true);
         static constexpr u8 kTints[] = {kMdSlice0, kMdSlice1, kMdSlice2, kMdSlice3, kMdAnsiBlue, kMdAnsiMagenta, kMdAnsiCyan, kMdAnsiGreen};
         size_t colour = 0;
         std::map<u32, u8> tint_of;  // (a first-level box's tint, its children's lighter)

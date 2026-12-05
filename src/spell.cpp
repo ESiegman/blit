@@ -1,5 +1,7 @@
 #include "spell.hpp"
 
+#include <unordered_set>
+
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -205,5 +207,64 @@ std::vector<std::string> spell_suggest(std::string_view) { return {}; }
 void spell_learn(std::string_view) {}
 
 #endif
+
+bool spell_technical(std::string_view word) {
+    static const std::unordered_set<std::string_view> kWords = {
+        // C, C++ and systems
+        "malloc", "calloc", "realloc", "struct", "structs", "enum", "enums", "typedef", "typedefs", "constexpr", "consteval", "noexcept", "nullptr", "sizeof",
+        "alignof", "decltype", "const", "inline", "inlined", "namespace", "namespaces", "lambda", "lambdas", "ptr", "ptrs", "args", "argv", "argc", "kwargs",
+        "stdin", "stdout", "stderr", "printf", "sprintf", "snprintf", "fprintf", "scanf", "strcpy", "strlen", "memcpy", "memset", "memmove", "mmap", "munmap",
+        "mutex", "mutexes", "async", "await", "coroutine", "coroutines", "iterator", "iterators", "iter", "init", "inits", "deinit", "dtor", "ctor", "ctors",
+        "dtors", "vtable", "rvalue", "lvalue", "rvalues", "lvalues", "accessor", "accessors", "getter", "getters", "setter", "setters", "bool", "bools",
+        "int", "ints", "uint", "float", "floats", "src", "dst", "tmp", "buf", "bufs", "len", "addr", "addrs", "idx", "num", "nums", "func", "funcs", "param",
+        "params", "config", "configs", "repo", "repos", "dir", "dirs", "env", "envs", "util", "utils", "impl", "impls", "deps", "lib", "libs", "libc", "glibc",
+        "newlib", "toolchain", "toolchains", "linker", "linkers", "cmake", "makefile", "makefiles", "ninja", "clangd", "gdb", "lldb", "valgrind", "sanitizer",
+        "sanitizers", "segfault", "segfaults", "syscall", "syscalls", "errno", "endian", "endianness", "dereference", "dereferenced", "dereferencing",
+        "refactor", "refactored", "refactoring", "backend", "backends", "frontend", "frontends", "runtime", "runtimes", "codegen", "multithreaded", "threadpool",
+        "allocator", "allocators", "deallocate", "deallocated", "deallocation", "unaligned", "bitfield", "bitfields", "bitmask", "bitmasks", "hashmap",
+        "hashtable", "dict", "dicts", "tuple", "tuples", "json", "yaml", "toml", "regex", "regexes", "utf", "ascii", "unicode", "http", "https", "url", "urls",
+        "uri", "uris", "api", "apis", "cli", "gui", "ui", "ux", "ok", "todo", "fixme", "xxx", "eof", "nul", "nullable", "boolean", "booleans", "bitwise",
+        "unsigned", "signedness", "overflowed", "underflow", "underflows", "subnormal", "denormal", "simd", "avx", "sse", "neon", "opcode", "opcodes",
+        "mnemonic", "mnemonics", "prologue", "epilogue", "callee", "callees", "inlining", "memoize", "memoized", "precompute", "precomputed", "lookup",
+        "lookups", "pointee", "pointees", "aliasing", "struct's", "enum's",
+        // Python and data
+        "numpy", "scipy", "pandas", "matplotlib", "pytest", "dtype", "dtypes", "ndarray", "ndarrays", "docstring", "docstrings", "stdlib", "venv", "virtualenv",
+        "pyproject", "setuptools", "pybind", "ctypes", "cython", "jupyter", "csv", "tsv", "parquet", "hdf", "dataframe", "dataframes", "matlab", "simulink",
+        // Hardware, HDL, embedded
+        "verilog", "systemverilog", "vhdl", "testbench", "testbenches", "posedge", "negedge", "clk", "rst", "fsm", "fsms", "alu", "fifo", "fifos", "sram",
+        "dram", "bram", "lut", "luts", "dsp", "dsps", "fpga", "fpgas", "asic", "asics", "rtl", "synth", "netlist", "netlists", "bitstream", "bitstreams",
+        "uart", "uarts", "spi", "gpio", "gpios", "dma", "irq", "irqs", "isr", "isrs", "nvic", "rtos", "mcu", "mcus", "soc", "socs", "baud", "debounce",
+        "debounced", "debouncing", "mux", "muxes", "demux", "flops", "flipflop", "latched", "combinational", "combinatorial", "synthesizable", "synthesizes",
+        "vivado", "verilator", "iverilog", "yosys", "nextpnr", "xdc", "pll", "plls", "mmcm", "ila", "jtag", "swd", "dfu", "stm", "esp", "idf", "freertos",
+        "firmware", "bootloader", "bootloaders", "flashed", "flashing", "periph", "peripherals", "systick", "hal", "cmsis", "eeprom", "ecc", "crc", "crcs",
+        // GPUs
+        "gpu", "gpus", "cpu", "cpus", "hip", "rocm", "cuda", "opencl", "vulkan", "metal", "wavefront", "wavefronts", "warp", "warps", "vgpr", "vgprs", "sgpr",
+        "sgprs", "lds", "hbm", "vram", "kernels", "threadblock", "threadblocks", "occupancy", "hipify", "rocprof", "rocgdb", "shader", "shaders", "texel",
+        "texels", "rasterize", "rasterizer", "framebuffer", "framebuffers", "swapchain", "dispatch", "dispatches", "dispatched", "subgroup", "subgroups",
+        "coalesced", "uncoalesced", "coalescing", "workgroup", "workgroups", "covergroup", "covergroups", "coverpoint", "coverpoints", "loopback", "loopbacks",
+    };
+    std::string low(word);
+    for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (kWords.contains(low)) return true;
+    if (low.size() > 3 && low.back() == 's' && kWords.contains(std::string_view(low).substr(0, low.size() - 1))) return true;  // (a plural)
+    return false;
+}
+
+bool spell_british(std::string_view word) {
+    // (Each British ending, and the American one the dictionary has.)
+    static constexpr std::pair<std::string_view, std::string_view> kEnds[] = {
+        {"isation", "ization"}, {"isations", "izations"}, {"ising", "izing"}, {"ised", "ized"}, {"ise", "ize"}, {"ises", "izes"}, {"yse", "yze"},
+        {"ysed", "yzed"}, {"ysing", "yzing"}, {"our", "or"}, {"ours", "ors"}, {"oured", "ored"}, {"ouring", "oring"}, {"ourite", "orite"}, {"tre", "ter"},
+        {"tres", "ters"}, {"ogue", "og"}, {"ogues", "ogs"}, {"lled", "led"}, {"lling", "ling"}, {"ence", "ense"}, {"ae", "e"}};
+    const std::string w(word);
+    for (const auto& [gb, us] : kEnds) {
+        if (w.size() <= gb.size() + 1 || !w.ends_with(gb)) continue;
+        if (spell_ok(w.substr(0, w.size() - gb.size()) + std::string(us))) return true;
+    }
+    // ("behaviour" in the middle: "behaviours", "colourful", "favourite".)
+    if (const size_t our = w.find("our"); our != std::string::npos && our > 2 && our + 3 < w.size())
+        if (spell_ok(w.substr(0, our) + "or" + w.substr(our + 3))) return true;
+    return false;
+}
 
 }  // namespace blit

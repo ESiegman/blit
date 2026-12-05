@@ -95,7 +95,7 @@ def test_the_daily_commands_keys(t):
     setup(t)
     d = t.dir
     t.check("gS: stage the change at the cursor", run(t, "frame;key:cmd+shift+p;text:stage the change at;finddump"), "commands [stage the change at] 4 : >Git: Stage the change at the cursor (gS) Git: Unstage the change at the cursor Git: Show all the changes Git: Show the old text of the change at the cursor")
-    t.check("gL: the file's history", run(t, "frame;key:cmd+shift+p;text:the file's history;finddump"), "commands [the file's history] 2 : >Show the file's local history Git: The file's history (gL)")
+    t.check("gL: the file's history", run(t, "frame;key:cmd+shift+p;text:the file's history;finddump"), "commands [the file's history] 2 : >Git: The file's history (gL) Show the file's local history")
     import re
 
     got = run(t, "frame;key:cmd+shift+p;text:run the tests;finddump")
@@ -132,7 +132,7 @@ def test_indentation_as_typed(t):
     t.check(
         "Lua: then, do and function open; end closes (Enter after it, or Esc)",
         typed(t, "l.lua", "text:o;text:for i = 1, 3 do;key:Return;text:f(i);key:Return;text:end;key:Return;text:g = function();key:Return;text:return 1;key:Return;text:end;key:Escape"),
-        "if x then|>for i = 1, 3 do|>>f(i)|>end|>g = function()|>>return 1|>end|end|",
+        "if x then|    for i = 1, 3 do|        f(i)|    end|    g = function()|        return 1|    end|end|",
     )
     t.check(
         "Lua: a function closed on its line, or in a string, opens nothing",
@@ -141,14 +141,14 @@ def test_indentation_as_typed(t):
             "l.lua",
             'text:o;text:table.sort(t, function(a, b) return a < b end);key:Return;text:blit.map("n", "x", function() blit.feed("y") end);key:Return;text:print("no function here");key:Return;text:if ok then f(function() g() end);key:Return;text:h();key:Escape',
         ),
-        'if x then|>table.sort(t, function(a, b) return a < b end)|>blit.map("n", "x", function() blit.feed("y") end)|>print("no function here")|>if ok then f(function() g() end)|>>h()|end|',
+        'if x then|    table.sort(t, function(a, b) return a < b end)|    blit.map("n", "x", function() blit.feed("y") end)|    print("no function here")|    if ok then f(function() g() end)|        h()|end|',
     )
     t.check(
         "SystemVerilog: begin and case open, endcase and end close",
         typed(t, "m.sv", "text:o;text:always_comb begin;key:Return;text:unique case (s);key:Return;text:0: y = 1;key:Return;text:endcase ;key:Return;text:end else begin;key:Return;text:y = 0;key:Return;text:end;key:Escape"),
-        "module m;|>always_comb begin|>>unique case (s)|>>>0: y = 1|>>endcase |>end else begin|>>y = 0|>end|endmodule|",
+        "module m;|    always_comb begin|        unique case (s)|            0: y = 1|        endcase |    end else begin|        y = 0|    end|endmodule|",
     )
-    t.check("a language chosen for the file: its rules from then on", typed(t, "b.txt", "text:A;key:Return;key:Escape;statusclick:Plain;text:python;key:Return;text:A;text:if y:;key:Return;text:z;key:Escape"), "other|if y:|>z|")
+    t.check("a language chosen for the file: its rules from then on", typed(t, "b.txt", "text:A;key:Return;key:Escape;statusclick:Plain;text:python;key:Return;text:A;text:if y:;key:Return;text:z;key:Escape"), "other|if y:|    z|")
 
 
 def test_motions_views_and_comments(t):
@@ -221,11 +221,13 @@ def test_what_vim_asks_of_the_application(t):
     out = lines(t, "frame;text:x;text:j;text::;text:e!;key:Return;text:k;vimdump;tabsdump;statusdump")
     t.check(":e! reads the file again, its changes dropped (no new tab)", " ".join(l[:40] for l in out[-3:]).rstrip(" "), "NORMAL |  | 1:1 | hello world a.txt NORMAL a.txt | Ln 1, Col 1 Spaces: 4 LF")
     t.check(":e opens a file in a tab", run(t, "frame;text::;text:e b.txt;key:Return;dump"), ">[a.txt b.txt*]")
+    out = lines(t, "frame;text::;text:saveas sv.txt;key:Return;tabsdump")
+    t.check(":saveas NAME: written there, the tab that file", "%s / %s" % (out[-1], head(t, "sv.txt")[0] if os.path.exists(t.path("sv.txt")) else "none"), "sv.txt / hello world")
     t.check("gf on a quoted include: the file beside the one it is in", gf(t, "text:j;text:$;text:h;text:h;text:gf"), "NORMAL |  | 1:1 | float x; >[a.frag common.glsl*] ")
     t.check("a name found nowhere is said so, and no tab is opened", gf(t, "text:j;text:j;text:$;text:h;text:h;text:gf"), 'NORMAL | No file missing.h | 3:18 | #include "missing.h" >[a.frag*] ')
     t.check("nor for a folder (include is one, in the working folder)", gf(t, "text:G;text:gf"), "NORMAL | No file include | 5:1 | include >[a.frag*] ")
     t.check("path:line, from the working folder, at that line", gf(t, "text:4;text:G;text:gf"), "NORMAL |  | 2:1 | float y; >[a.frag common.glsl*] ")
-    t.check(":e in a folder that is not there says so", gf(t, "text::;text:e /nonexistent/dir/x.c;key:Return"), "NORMAL | No file /nonexistent/dir/x.c | 1:1 | #version 450 >[a.frag*] ")
+    t.check(":e in a folder that is not there: a new file, its folder made when it is saved", gf(t, "text::;text:e /nonexistent/dir/x.c;key:Return"), "NORMAL | A new file: its folder is made when it is saved | 1:1 |  >[a.frag x.c*] ")
     t.check("and beside it when it was named from its own folder (blit a.frag)", gf(t, "text:j;text:$;text:h;text:h;text:gf", "a.frag"), "NORMAL |  | 1:1 | float x; >[a.frag common.glsl*] ")
     t.check("gT goes to the tab before", run(t, "frame;text::;text:e b.txt;key:Return;text:g;text:T;dump"), ">[a.txt* b.txt]")
     t.check(":q closes the tab", run(t, "frame;text::;text:e b.txt;key:Return;text::;text:q;key:Return;dump"), ">[a.txt*]")

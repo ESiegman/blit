@@ -322,7 +322,8 @@ const struct {
                  {"tm", "keys.timeout_ms"},       {"timeoutlen", "keys.timeout_ms"},   {"guifont", "font.family"},
                  {"mapleader", "keys.leader"},    {"modal", "editor.modal"},
                  {"ic", "editor.ignore_case"}, {"ignorecase", "editor.ignore_case"}, {"scs", "editor.smart_case"}, {"smartcase", "editor.smart_case"},
-                 {"list", "editor.whitespace"}, {"cc", "editor.ruler"}, {"colorcolumn", "editor.ruler"}};
+                 {"list", "editor.whitespace"}, {"cc", "editor.ruler"}, {"colorcolumn", "editor.ruler"},
+                 {"wrap", "editor.soft_wrap"}, {"spell", "editor.spell_check"}};
 
 
 }  // namespace script

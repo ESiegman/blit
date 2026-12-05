@@ -390,9 +390,12 @@ void App::caret_add_match(bool every, bool skip) {
     const bool whole = what == caret_word_;
     const std::string text = ed.buf.text(0, ed.buf.size());
     auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || static_cast<unsigned char>(c) >= 0x80; };
+    // (A whole word's edges only where it has a word's letter: "->" taken
+    // from the cursor is found after "r", as Vim's * finds it.)
     auto fits = [&](size_t at) {
         if (!whole) return true;
-        return (at == 0 || !word_char(text[at - 1])) && (at + what.size() >= text.size() || !word_char(text[at + what.size()]));
+        return (at == 0 || !word_char(what.front()) || !word_char(text[at - 1])) &&
+               (at + what.size() >= text.size() || !word_char(what.back()) || !word_char(text[at + what.size()]));
     };
     auto next = [&](size_t from) {
         size_t at = text.find(what, from);

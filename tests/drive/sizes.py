@@ -200,7 +200,7 @@ def test_stack_depth(t):
     t.check(
         "each entry's worst depth, the worst opened along its path, what is unbounded said",
         out[-1],
-        "Worst stack depth: main 128 B · 7 functions from 2 call graphs|Enter goes to the function · Tab opens or shuts · / filters"
+        "Worst stack depth: main ≥ 128 B, unbounded (recursion in rec, a frame of no bound in dyn) · 7 functions from 2 call graphs|Enter goes to the function · Tab opens or shuts · / filters"
         "|▾ main  128 B  (frame 32 B)  recursive, a frame of unbounded size, calls through a pointer, calls code with no stack data"
         "|  ▾ helper  96 B  (frame 96 B)  calls code with no stack data|      snprintf  (no stack data)"
         "|    dyn  64 B  (frame 64 B, dynamic)  a frame of unbounded size|  ▸ rec  48 B  (frame 48 B)  recursive|    (a call through a pointer: not followed)"
@@ -209,7 +209,7 @@ def test_stack_depth(t):
     out = t.once("workdir:%s;frame;command:Show the stack depth;stackwait;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Tab;stackdump" % p, size="1400x900")
     t.check("recursion opened: the call back marked, not followed", out[-1].split("|")[6:8], ["  ▾ rec  48 B  (frame 48 B)  recursive", "    ↻ rec  (recursion: unbounded)"])
     out = t.once("workdir:%s;frame;command:Show the stack depth;stackwait;key:Down;key:Down;key:Down;key:Return;frame;frame;tabsdump;statusdump" % p, size="1400x900")
-    t.check("Enter: the function in its file, from the build folder's ../src", (out[-2], out[-1].split(" Tabs")[0]), ("untitled | Stack depth | a.c", "src/a.c | Ln 3, Col 12"))
+    t.check("Enter: the function in its file, from the build folder's ../src", (out[-2], out[-1].split(" Spaces")[0]), ("untitled | Stack depth | a.c", "src/a.c | Ln 3, Col 12"))
     p = stack_setup(t, ci=False)
     shutil.rmtree(t.path("p/build/CMakeFiles/fw.dir"), ignore_errors=True)
     stack_setup(t, ci=False)
@@ -222,4 +222,7 @@ def test_stack_depth(t):
     )
     shutil.rmtree(t.path("p/build"))
     out = t.once("workdir:%s;frame;command:Show the stack depth;stackwait" % p, size="1400x900")
-    t.check("none: how to have them said", out[-1].replace(t.dir, "~"), "blit: No stack usage files (.su, .ci) under ~/p: compile with -fstack-usage (GCC's or clang's) for each function's frame, and GCC's -fcallgraph-info=su (GCC 10 on; clang has none) for the calls between them")
+    t.check("nothing built: build it first", out[-1].replace(t.dir, "~"), "blit: Nothing is built under ~/p yet: build it first (with -fstack-usage, and GCC's -fcallgraph-info=su, it writes each function's frame and calls)")
+    t.write("p/build/a.o", "")
+    out = t.once("workdir:%s;frame;command:Show the stack depth;stackwait" % p, size="1400x900")
+    t.check("none: how to have them said", out[-1].replace(t.dir, "~"), "blit: No stack usage files (.su, .ci) under ~/p/build: compile with -fstack-usage (GCC's or clang's) for each function's frame, and GCC's -fcallgraph-info=su (GCC 10 on; clang has none) for the calls between them")

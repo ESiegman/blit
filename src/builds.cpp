@@ -52,6 +52,12 @@ namespace blit {
 
 namespace {
 
+std::string trimmed(std::string_view s) {
+    const size_t a = s.find_first_not_of(" \t\r\n");
+    if (a == std::string_view::npos) return {};
+    return std::string(s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1));
+}
+
 void wake() {
     post_wake(Wake::kBuild);
 }
@@ -196,6 +202,7 @@ std::string built_program(const std::string& root) {
             if (at > newest && runnable(path, st)) newest = at, best = path;
         }
     };
+    walk(root, 0);  // (a Makefile's cc -o app: beside the sources, its folders not walked)
     for (const FsEntry& e : fs_list(root))
         if (e.dir && (e.name.starts_with("build") || e.name.starts_with("cmake-build-") || e.name == "builddir" || e.name == "out")) walk(root + "/" + e.name, 3);
     return best;
@@ -219,6 +226,7 @@ struct Builds::State {
     bool looked = false;       // tasks are root's (else: look, when the window is free to)
     bool again = false;        // what it builds with may have changed while it was being looked at: looked at again
     std::string current;       // the task the Run button runs (task_key)
+    std::string current_lost;  // the one it ran before a task file that was not JSON hid it: chosen again once it is back
     std::string taken;         // the run configuration Debug and Profile last took (and its command)
     // The program the build made (built_program), looked for again once the folder or its runs change.
     std::string program, program_for;
@@ -319,6 +327,12 @@ struct Builds::State {
         return x != y ? x < y : a < b;
     }
     void take(Held& h, std::vector<BuildProblem>& come, u32* errors, u32* warnings);
+    // A task run again: its last run's warnings with a file (an error's
+    // file is compiled again, or the run fails), kept until
+    // this run ends, then put back for each file it did not compile again
+    // (an up-to-date step leaves a file's warnings standing).
+    std::vector<BuildProblem> carry;
+    u64 carry_doc = 0;
     bool drop(Held& h, u32* errors, u32* warnings);
     // How a run is going, for its heading ("running…", "failed (exit 2)"); and
     // what to say of one that failed with no error in its output ("make
@@ -383,7 +397,8 @@ struct Builds::State {
     u64 deco_key[9] = {};
     // CMake's build type and target, chosen in the Build tab (empty: the
     // project's own, and all), put into its tasks as they run.
-    std::string cmake_type, cmake_target;
+    std::string cmake_type, cmake_target, cmake_options;
+    std::string cmake_for;  // (the project they were read for, from where they are kept)
     // run.json's environments, and the one chosen in the Build tab (empty:
     // none), laid over each run configuration's own variables.
     RunEnvironments environments;
@@ -435,17 +450,18 @@ namespace {
 constexpr int kTypeRow = -2, kTargetRow = -3;  // (the Build tab's rows for CMake's build type and target)
 constexpr int kEnvRow = -4;                     // (and for the run configurations' environment)
 constexpr int kNoteRow = -5;                    // (a line of what a system needs that is not there, said once under its heading)
+constexpr int kOptionsRow = -6;                 // (CMake's cache options for a configure: -DSANITIZE=ON)
 constexpr int kJobRow = -100;                   // (a batch job's row: kJobRow - its number among them)
 bool is_job(int task) { return task <= kJobRow; }
 size_t job_of(int task) { return static_cast<size_t>(kJobRow - task); }
-bool choosable(int task) { return task >= 0 || task == kTypeRow || task == kTargetRow || task == kEnvRow || is_job(task); }
+bool choosable(int task) { return task >= 0 || task == kTypeRow || task == kTargetRow || task == kEnvRow || task == kOptionsRow || is_job(task); }
 
 // A CMake task's command with the build type and target chosen: a
 // configure given -DCMAKE_BUILD_TYPE (and, where a build is all it does, a
 // configure first, so that the type is the folder's), a build given
 // --target. A preset's build type is its own, and its build is given the
 // target after the preset's name.
-std::string with_cmake(std::string cmd, const std::string& type, const std::string& target) {
+std::string with_cmake(std::string cmd, const std::string& type, const std::string& target, const std::string& options = {}) {
     auto word_end = [&](size_t from) {  // (a word sh_quote quoted ends at a space outside its quotes)
         bool quoted = false;
         size_t e = from;
@@ -463,6 +479,19 @@ std::string with_cmake(std::string cmd, const std::string& type, const std::stri
             const std::string dir = cmd.substr(build + 14, word_end(build + 14) - build - 14);
             cmd = "cmake -S . -B " + dir + " -DCMAKE_BUILD_TYPE=" + type + " && " + cmd;
         }
+    }
+    if (!options.empty()) {  // (each configure given them, a build configured first with them)
+        if (cmd.find("cmake -S . -B ") == std::string::npos && cmd.find("cmake --preset ") == std::string::npos)
+            if (const size_t build = cmd.find("cmake --build "); build != std::string::npos && !std::string_view(cmd).substr(build + 14).starts_with("--preset") && cmd.find("--target clean") == std::string::npos) {
+                const std::string dir = cmd.substr(build + 14, word_end(build + 14) - build - 14);
+                cmd = "cmake -S . -B " + dir + " && " + cmd;
+            }
+        for (const std::string_view conf : {std::string_view("cmake -S . -B "), std::string_view("cmake --preset ")})
+            for (size_t at = 0; (at = cmd.find(conf, at)) != std::string::npos;) {
+                const size_t end = word_end(at + conf.size());
+                cmd.insert(end, " " + options);
+                at = end + options.size() + 1;
+            }
     }
     if (!target.empty() && cmd.find("--target") == std::string::npos)
         if (const size_t build = cmd.find("cmake --build "); build != std::string::npos) {
@@ -567,7 +596,9 @@ void Builds::build_follow() {
                     r.name = "Run " + t.name;
                     r.config = true;
                     r.program = t.artifacts[0];
-                    r.cmd = sh_word(t.artifacts[0]);
+                    // (Its target built first, as a run configuration's "build" is:
+                    // a configuration only configured, or a file changed since.)
+                    r.cmd = "cmake --build " + sh_word(build) + " --target " + sh_word(t.name) + " && " + sh_word(t.artifacts[0]);
                     f.tasks.push_back(std::move(r));
                 }
         }
@@ -624,6 +655,7 @@ void Builds::build_sync() {
             host_.choose_item("Target", l->targets, [this, targets = l->targets](int i) {
                 if (i < 0 || static_cast<size_t>(i) >= targets.size()) return;
                 s_->cmake_target = i == 0 ? std::string() : targets[static_cast<size_t>(i)];
+                cmake_choice_set(s_->root, "target", s_->cmake_target);
                 ++c_.gen;
                 host_.redraw();
             });
@@ -650,12 +682,25 @@ void Builds::build_sync() {
     u.tasks = std::move(f->tasks);
     u.environments = std::move(f->environments);
     u.root = f->root;
+    if (u.cmake_for != u.root) {  // (a project's build type, target and options, as it last had them)
+        u.cmake_for = u.root;
+        u.cmake_type = cmake_choice(u.root, "type");
+        u.cmake_target = cmake_choice(u.root, "target");
+        u.cmake_options = cmake_choice(u.root, "options");
+    }
     build_environment_apply();  // (the one chosen stays chosen while the file has it)
     u.looked = !u.again;  // (what the worker found may be from before the change)
     u.again = false;
     // The task chosen stays chosen if it is still there; else a default one.
     bool kept = false;
     for (const BuildTask& t : u.tasks) kept |= task_key(t) == u.current;
+    // (A run.json or tasks.json saved half written, then mended: the task
+    // that was chosen is again.)
+    if (!u.current_lost.empty() && f->problem.empty()) {
+        if (std::ranges::any_of(u.tasks, [&](const BuildTask& t) { return task_key(t) == u.current_lost; })) u.current = u.current_lost, kept = true;
+        u.current_lost.clear();
+    }
+    if (!kept && !f->problem.empty() && !u.current.empty() && u.current_lost.empty()) u.current_lost = u.current;
     if (!kept) {
         u.current.clear();
         for (const BuildTask& t : u.tasks)
@@ -762,7 +807,7 @@ void Builds::build_first(const std::string& what, std::function<void()> go, cons
                 host_.notify("Built as Debug, with its debug information, for the debugger: the project names no build type (the Build tab's Build type row chooses one)");
             }
         }
-    const u64 doc = build_command(b.cwd.empty() ? u.root : u.root + "/" + b.cwd, with_setup(b, with_vars(b.system == "CMake" ? with_cmake(b.cmd, type, u.cmake_target) : b.cmd, host_.vars())), b.name, b.problems, &b);
+    const u64 doc = build_command(b.cwd.empty() ? u.root : u.root + "/" + b.cwd, with_setup(b, with_vars(b.system == "CMake" ? with_cmake(b.cmd, type, u.cmake_target, u.cmake_options) : b.cmd, host_.vars())), b.name, b.problems, &b);
     if (!doc) return host_.notify("Cannot run " + b.name + " before " + what);
     u.last_key = task_key(b);  // (how it goes shows on its row)
     if (const auto it = u.sizes.find(u.last_key); it != u.sizes.end()) u.sizes_before = it->second;
@@ -787,15 +832,63 @@ void Builds::build_first_take() {
 // The folder's run configurations in a tab: .blit/run.json, made the first
 // time with one to fill in (the folder's name for its program, built first
 // by the Build tab's Build when there is one).
+namespace {
+
+std::string json_quote(std::string_view s) {
+    std::string o = "\"";
+    for (const char c : s) {
+        if (c == '"' || c == '\\') o += '\\';
+        if (c == '\n') o += "\\n";
+        else if (c == '\t') o += "\\t";
+        else o += c;
+    }
+    return o + "\"";
+}
+
+// Arguments on one line as a shell splits them (quotes, a backslash).
+std::vector<std::string> split_args(std::string_view line) {
+    std::vector<std::string> out;
+    std::string w;
+    bool in = false;
+    char q = 0;
+    for (size_t i = 0; i < line.size(); ++i) {
+        const char c = line[i];
+        if (q) {
+            if (c == q) q = 0;
+            else if (c == '\\' && q == '"' && i + 1 < line.size()) w += line[++i];
+            else w += c;
+        } else if (c == '\'' || c == '"') q = c, in = true;
+        else if (c == '\\' && i + 1 < line.size()) w += line[++i], in = true;
+        else if (c == ' ' || c == '\t') {
+            if (in) out.push_back(std::move(w)), w.clear(), in = false;
+        } else w += c, in = true;
+    }
+    if (in) out.push_back(std::move(w));
+    return out;
+}
+
+}  // namespace
+
 void Builds::run_config_edit() {
     const std::string root = host_.root();
     if (root.empty()) return host_.notify("Open a folder first");
     const std::string path = root + "/" + kRunConfigs;
     if (fs_kind(path) != 1) {
-        const std::string name = std::string(root.substr(root.find_last_of('/') + 1));
+        // (What blit knows already: the Debug tab's program, arguments and
+        // folder, else the program the build made, else build/NAME.)
+        std::string program, args, cwd;
+        host_.debug_target(&program, &args, &cwd);
+        if (program.empty()) program = build_program();
+        auto within = [&](const std::string& p) { return p.starts_with(root + "/") ? p.substr(root.size() + 1) : p; };
+        std::string name = std::string(root.substr(root.find_last_of('/') + 1));
+        if (!program.empty()) name = program.substr(program.find_last_of('/') + 1);
+        const std::string rel = program.empty() ? "build/" + name : within(program);
+        std::string list;
+        for (const std::string& a : split_args(args)) list += std::string(list.empty() ? "" : ", ") + json_quote(a);
+        const std::string dir = cwd.empty() || cwd == root ? std::string(".") : within(cwd);
         const bool build = std::ranges::any_of(s_->tasks, [](const BuildTask& t) { return !t.config && t.name == "Build"; });
-        const std::string text = "{\n  \"configurations\": [\n    {\n      \"name\": \"" + name + "\",\n      \"program\": \"build/" + name +
-                                 "\",\n      \"args\": [],\n      \"env\": {},\n      \"cwd\": \".\"" + (build ? ",\n      \"build\": \"Build\"" : "") + "\n    }\n  ]\n}\n";
+        const std::string text = "{\n  \"configurations\": [\n    {\n      \"name\": " + json_quote(name) + ",\n      \"program\": " + json_quote(rel) +
+                                 ",\n      \"args\": [" + list + "],\n      \"env\": {},\n      \"cwd\": " + json_quote(dir) + (build ? ",\n      \"build\": \"Build\"" : "") + "\n    }\n  ]\n}\n";
         std::string why;
         if (!fs_mkdirs(root + "/.blit", &why) || !fs_write(path, text, &why)) return host_.notify("Cannot write " + path + ": " + why);
     }
@@ -837,7 +930,13 @@ u64 Builds::build_command(const std::string& dir, const std::string& cmd, const 
     const State::Run* prev = u.run_of(old);
     const u64 old_order = prev ? prev->order : 0;  // (its problems' place, which this run's take once it has gone)
     if (u.first && !u.first->ended && u.first->doc == old) u.first.reset();  // (a build that something waited for, ended by this one: it is called off)
+    std::vector<BuildProblem> carry;
+    if (prev && task && !prev->running && prev->key == task_key(*task) && prev->status >= 0)
+        for (const BuildProblem& q : u.problems)
+            if (!q.path.empty() && q.severity != 1 && std::ranges::any_of(prev->files, [&](const auto& f) { return f.second == q.group; })) carry.push_back(q);
     const u64 doc = host_.open_run(near, old, dir, cmd, title, problems, task);
+    u.carry = std::move(carry);
+    u.carry_doc = doc;
     if (doc) {
         State::Run r;
         r.doc = doc;
@@ -853,6 +952,15 @@ u64 Builds::build_command(const std::string& dir, const std::string& cmd, const 
         // has gone: a long task's last run, or the terminal's; else last.)
         r.order = u.take_order ? u.take_order : old && !u.run_of(old) ? old_order : 0;
         if (!r.order) r.order = ++u.orders;
+        // (An earlier run of the same task, its tab still open elsewhere:
+        // its problems go, the new run's are the task's.)
+        if (!r.key.empty() && !lasting) {
+            const size_t was = u.runs.size();
+            for (State::Run& x : u.runs)
+                if (x.key == r.key && x.doc != doc && !x.running && !x.lasting) u.drop(x, &c_.errors, &c_.warnings);
+            std::erase_if(u.runs, [&](const State::Run& x) { return x.key == r.key && x.doc != doc && !x.running && !x.lasting; });
+            if (u.runs.size() != was) ++c_.prob_gen;
+        }
         u.runs.push_back(std::move(r));
         if (!lasting) u.term = doc;
         if (task) host_.script_build_event(false, task->name, kind, cmd, 0, 0, 0, false, 0);
@@ -997,7 +1105,50 @@ void Builds::build_run(int index, const std::string& chosen) {
                 if (task_key(tasks[k]) == key) return build_run(static_cast<int>(k), choices[static_cast<size_t>(i)].second);
         });
     }
-    std::string cmd = !chosen.empty() ? chosen : t.system == "CMake" ? with_cmake(t.cmd, u.cmake_type, u.cmake_target) : t.cmd;
+    // (MATLAB's "Run the file" on a function that takes inputs: the call to
+    // run asked for, as MATLAB's own editor asks, from the last one typed,
+    // else its name and its inputs' names. Run with none, it only fails.)
+    if (chosen.empty() && t.system == "MATLAB" && t.name == "Run the file" && t.cmd.find("${fileBasenameNoExtension}") != std::string::npos) {
+        const std::string file = host_.vars().file;
+        std::string text, name, inputs;
+        if (file.ends_with(".m") && !is_remote(file) && fs_read(file, &text, 65536)) {
+            for (size_t at = 0; at < text.size();) {
+                size_t nl = text.find('\n', at);
+                if (nl == std::string::npos) nl = text.size();
+                const std::string l = trimmed(text.substr(at, nl - at));
+                at = nl + 1;
+                if (l.empty() || l[0] == '%') continue;
+                if (l.starts_with("function ")) {
+                    std::string sig = l.substr(9);
+                    if (const size_t eq = sig.find('='); eq != std::string::npos && eq < sig.find('(')) sig = sig.substr(eq + 1);
+                    const size_t open = sig.find('('), close = sig.find(')');
+                    if (open != std::string::npos && close != std::string::npos && close > open + 1) {
+                        name = trimmed(sig.substr(0, open));
+                        inputs = trimmed(sig.substr(open + 1, close - open - 1));
+                    }
+                }
+                break;
+            }
+        }
+        if (!name.empty() && !inputs.empty() && inputs != "~") {
+            static std::map<std::string, std::string> said;  // (the call last typed for each file)
+            const auto was = said.find(file);
+            return host_.ask_text(name + " takes " + inputs + ": the call to run", was != said.end() ? was->second : name + "(" + inputs + ")",
+                                  [this, key, file, base = t.cmd](const std::string& typed) {
+                                      const std::string call = trimmed(typed);
+                                      if (call.empty()) return;
+                                      said[file] = call;
+                                      std::string in_quotes;  // (in the command's '...')
+                                      for (const char c : call) in_quotes += c == '\'' ? std::string("'\\''") : std::string(1, c);
+                                      std::string c = base;
+                                      c.replace(c.find("${fileBasenameNoExtension}"), 26, in_quotes);
+                                      const std::vector<BuildTask>& tasks = s_->tasks;
+                                      for (size_t k = 0; k < tasks.size(); ++k)
+                                          if (task_key(tasks[k]) == key) return build_run(static_cast<int>(k), c);
+                                  });
+        }
+    }
+    std::string cmd = !chosen.empty() ? chosen : t.system == "CMake" ? with_cmake(t.cmd, u.cmake_type, u.cmake_target, u.cmake_options) : t.cmd;
     if (!t.before.empty()) {  // a run configuration's build first: then, if it went well, the program
         const auto it = std::ranges::find_if(u.tasks, [&](const BuildTask& b) { return !b.config && (b.name == t.before || b.system + ": " + b.name == t.before); });
         if (it == u.tasks.end()) return host_.notify("No task called " + t.before + " to run before " + t.name);
@@ -1145,6 +1296,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
         if (!r->key.empty() && !r->stopped && (r->kind == "synthesis" || (r->kind.empty() && (!fpga_tool(r->cmd).empty() || r->timing))))
             host_.fpga_ended(doc, r->key, r->name, r->dir, r->started_at, r->errors, r->warnings);
         host_.gpu_run_ended(doc, r->dir, r->cmd, status, r->stopped, r->started_at);
+        if (!r->stopped && ended_words(status).starts_with("crashed")) host_.run_crashed(r->cmd, r->dir, ended_words(status).substr(9), r->started_at);
         if (!host_.front() && host_.notify_runs() && !r->stopped) {
             char secs[32];
             std::snprintf(secs, sizeof secs, "%.1f s", took);
@@ -1157,6 +1309,26 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
             if (const std::string none = notify_missing(); none.empty()) system_notify(r->name, body);
             else if (!std::exchange(u.said_no_notifier, true)) host_.notify(not_installed(none, {}) + ": no system notification when a run ends (build.notify in Settings)", 1);
         }
+    }
+    if (doc == u.carry_doc && !u.carry.empty()) {  // (the last run's problems in files this one did not compile again: still standing)
+        State::Run* r = u.run_of(doc);
+        TermLines out;
+        if (r && !r->stopped && host_.term_lines(doc, &out)) {
+            const std::string& text = out.text;
+            std::vector<BuildProblem> kept;
+            for (BuildProblem& q : u.carry) {
+                const std::string base = q.path.substr(q.path.find_last_of('/') + 1);
+                if (r->files.contains(q.path) || text.find(base) != std::string::npos) continue;
+                q.group = q.seq = 0;
+                kept.push_back(std::move(q));
+            }
+            if (!kept.empty()) {
+                u.take(*r, kept, &c_.errors, &c_.warnings);
+                ++c_.prob_gen;
+            }
+        }
+        u.carry.clear();
+        u.carry_doc = 0;
     }
     if (u.first && u.first->doc == doc && !u.first->ended) {  // (what waits for it runs on the loop's next turn)
         u.first->ended = true;
@@ -1345,6 +1517,11 @@ std::string Builds::State::state_of(const Run& r) {
 
 std::string Builds::State::failure_of(const Run& r) {
     if (r.running || r.stopped || r.status <= 0 || r.errors) return {};  // (Stop ended it: it did not fail)
+    // (A linter's exit 1 says it found something, and its warnings say what: not a failure.)
+    if (r.status == 1 && r.warnings && r.missing.empty() &&
+        (r.cmd.find("lint") != std::string::npos || r.cmd.find("ruff check") != std::string::npos || r.cmd.find("flake8") != std::string::npos ||
+         r.cmd.find("clang-tidy") != std::string::npos || r.cmd.find("shellcheck") != std::string::npos))
+        return {};
     if (!r.missing.empty()) return r.name + " failed: " + r.missing;
     const std::string how = ended_words(r.status);
     return r.name + (how.starts_with("exit") ? " failed with exit code " + std::to_string(r.status) : " " + how + " (exit " + std::to_string(r.status) + ")") + ": no " + (r.warnings ? "error" : "problem") + " found in its output";
@@ -1584,7 +1761,13 @@ bool Builds::build_step(int by) {
     State& u = *s_;
     const i64 n = static_cast<i64>(u.problems.size());
     if (!n) return false;
-    const i64 at = u.at < 0 ? (by < 0 ? n - 1 : 0) : ((u.at + by) % n + n) % n;
+    i64 at = u.at < 0 ? (by < 0 ? n - 1 : 0) : ((u.at + by) % n + n) % n;
+    if (u.at < 0 && by > 0)  // (the first F8: the first error, where a warning was said before it)
+        for (i64 k = 0; k < n; ++k)
+            if (u.problems[static_cast<size_t>(k)].severity == 1) {
+                at = k;
+                break;
+            }
     build_go(static_cast<size_t>(at));
     const std::string& m = u.problems[static_cast<size_t>(at)].message;
     host_.notify("Problem " + std::to_string(at + 1) + " of " + std::to_string(n) + ": " + m.substr(0, m.find('\n')));
@@ -1618,6 +1801,7 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
             if (t.system == "CMake") {  // (its build type and target, chosen here)
                 u.rows.push_back({kTypeRow, "Build type", 0});
                 u.rows.push_back({kTargetRow, "Target", 0});
+                u.rows.push_back({kOptionsRow, "Options", 0});
             }
             if (t.config && !u.environments.list.empty()) u.rows.push_back({kEnvRow, "Environment", 0});  // (the run configurations', chosen here)
             // (What its tasks need that is not there, its SDK: said once,
@@ -1657,7 +1841,12 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
         if (rows > r + 1 && hints_width(kAgain, font) <= cols) put_hints(box, font, rows - 1, 0, kAgain);
         return;
     }
-    put(box, font, 1, 0, "In " + fit_text(where, cols > 3 ? cols - 3 : 1, true), ink::kMuted);
+    {  // (another machine's folder: the machine named whole, the path cut at its start, never the host)
+        std::string host, there;
+        const std::string head = split_remote(where, &host, &there) ? "In " + host.substr(host.find('@') + 1) + ": " : std::string("In ");
+        const std::string path = host.empty() ? where : there;
+        put(box, font, 1, 0, head + fit_text(path, cols > width_of(head) ? cols - width_of(head) : 1, true), ink::kMuted);
+    }
     // At the bottom, the keys: on one line where they fit, else on two (the
     // second said more briefly where the panel is narrow).
     Hint keys[2] = {{"Enter", "run"}, {"Space", "make it the Run button's task"}};
@@ -1684,11 +1873,11 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
     for (u32 r = 0; r < u.body && u.top + r < u.rows.size(); ++r) {
         const State::Row& row = u.rows[u.top + r];
         const u32 y = 2 + r;
-        if (row.task == kTypeRow || row.task == kTargetRow || row.task == kEnvRow) {  // CMake's build type and target, the environment: what is chosen, or the project's own
-            const std::string& v = row.task == kTypeRow ? u.cmake_type : row.task == kTargetRow ? u.cmake_target : u.environment;
+        if (row.task == kTypeRow || row.task == kTargetRow || row.task == kEnvRow || row.task == kOptionsRow) {  // CMake's build type, target and options, the environment: what is chosen, or the project's own
+            const std::string& v = row.task == kTypeRow ? u.cmake_type : row.task == kTargetRow ? u.cmake_target : row.task == kOptionsRow ? u.cmake_options : u.environment;
             const u32 c = put(box, font, y, 2, row.text, ink::kText);
             if (c + 4 < cols)
-                put(box, font, y, c + 2, fit_text(v.empty() ? (row.task == kTypeRow ? "the project's" : row.task == kEnvRow ? "none" : "all") : v, cols - c - 2), v.empty() ? ink::kMuted : ink::kAccent);
+                put(box, font, y, c + 2, fit_text(v.empty() ? (row.task == kTypeRow ? "the project's" : row.task == kEnvRow || row.task == kOptionsRow ? "none" : "all") : v, cols - c - 2), v.empty() ? ink::kMuted : ink::kAccent);
             if (u.top + r == u.sel) light_row(box, y, focused);
             continue;
         }
@@ -1721,7 +1910,7 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
         const bool cur = task_key(t) == u.current;
         if (cur) put(box, font, y, 0, "\xE2\x96\xB6", ink::kAccent);
         const u32 c = put(box, font, y, 2, fit_text(t.name, cols > 2 ? cols - 2 : 1), cur ? ink::kStrong : ink::kText);
-        std::string after = t.system == "CMake" ? with_cmake(t.cmd, u.cmake_type, u.cmake_target) : t.cmd;
+        std::string after = t.system == "CMake" ? with_cmake(t.cmd, u.cmake_type, u.cmake_target, u.cmake_options) : t.cmd;
         Ink in = ink::kMuted;
 
         // (A long task's run whose tab is open says how it goes here too
@@ -1924,14 +2113,32 @@ void Builds::build_option(int row) {
         host_.redraw();
         return;
     }
-    if (row == kTypeRow) {
+    if (row == kOptionsRow) {  // (typed: -DSANITIZE=ON -DWITH_TESTS=OFF, given to each configure)
+        host_.ask_text("CMake options for a configure (-DNAME=VALUE ...)", u.cmake_options, [this](const std::string& typed) {
+            State& v = *s_;
+            std::string t = typed;
+            while (!t.empty() && t.back() == ' ') t.pop_back();
+            while (!t.empty() && t.front() == ' ') t.erase(0, 1);
+            v.cmake_options = t;
+            cmake_choice_set(v.root, "options", t);
+            ++c_.gen;
+            host_.redraw();
+            host_.notify(t.empty() ? std::string("CMake options: none (the next configure has the project's own)") : "CMake options: " + t + " (given to the next configure: a Configure task, or a build of a folder not configured with them)");
+        });
+        return;
+    }
+    if (row == kTypeRow) {  // (a list of them, the one chosen marked: not a cycle read one Enter at a time)
         static const char* const kTypes[] = {"", "Debug", "Release", "RelWithDebInfo", "MinSizeRel"};
-        size_t at = 0;
-        for (size_t k = 0; k < std::size(kTypes); ++k)
-            if (u.cmake_type == kTypes[k]) at = k;
-        u.cmake_type = kTypes[(at + 1) % std::size(kTypes)];
-        ++c_.gen;
-        host_.redraw();
+        std::vector<std::string> items;
+        for (const char* t : kTypes) items.push_back(std::string(*t ? t : "The project's own") + (u.cmake_type == t ? "  (chosen)" : ""));
+        host_.choose_item("CMake build type", std::move(items), [this](int i) {
+            State& v = *s_;
+            if (i < 0 || static_cast<size_t>(i) >= std::size(kTypes)) return;
+            v.cmake_type = kTypes[i];
+            cmake_choice_set(v.root, "type", v.cmake_type);
+            ++c_.gen;
+            host_.redraw();
+        });
         return;
     }
     std::string build;
@@ -2076,12 +2283,14 @@ std::string Builds::build_label(int window_w) const {
     const State::Run* const last = mine ? u.run_of(u.doc) : nullptr;
     const u32 errors = last ? last->errors : 0, warnings = last ? last->warnings : 0;
     const int failed = mine ? build_failed() : 0;
-    if (errors) label += " \xC2\xB7 " + std::to_string(errors) + (errors == 1 ? " error" : " errors");
+    // (A test task's errors are its tests that failed: said so.)
+    const bool tests = name.starts_with("Test");
+    if (errors) label += " \xC2\xB7 " + std::to_string(errors) + (tests ? " failed" : errors == 1 ? " error" : " errors");
     else if (failed) label += " \xC2\xB7 failed (" + (u.last_missing.empty() ? ended_words(failed) : u.last_missing.substr(0, u.last_missing.find(" on "))) + ")";
     if (!errors && warnings) label += (failed ? ", " : " \xC2\xB7 ") + std::to_string(warnings) + (warnings == 1 ? " warning" : " warnings");
     // What the last run came to, where it leaves the tabs there room (a third of the window at most);
     // where it does not, without its time ("Flashed 170.5 KB, verified"), else its words before it.
-    if (const TabLooks tl = host_.looks(); !u.running && !u.summary.empty() && tl.font && tl.font->cell_w() > 0) {
+    if (const TabLooks tl = host_.looks(); !u.running && mine && !u.summary.empty() && tl.font && tl.font->cell_w() > 0) {
         const u32 room = static_cast<u32>(window_w / tl.font->cell_w() / 3);
         const size_t time = u.summary.find(" in ");
         const size_t after = time == std::string::npos ? time : u.summary.find(',', time);

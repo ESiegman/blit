@@ -558,7 +558,7 @@ void App::py_when(const std::string& dir, std::function<void()> then) {
     pyui_->waiting.emplace_back(dir, std::move(then));
 }
 
-std::string App::py_wait(const std::shared_ptr<PyUi>& py, const std::string& dir, const std::string& top) {
+std::string App::py_wait(const std::shared_ptr<PyUi>& py, const std::string& dir, const std::string& top, PyFound* found) {
     PyUi& u = *py;
     std::unique_lock lock(u.mu);
     auto known = [&]() -> const PyFound* {
@@ -571,6 +571,7 @@ std::string App::py_wait(const std::shared_ptr<PyUi>& py, const std::string& dir
     if (!known() && !failed() && u.asked.insert(dir).second) u.queue({PyUi::Job::kFind, dir, top, false});
     u.cv.wait_for(lock, std::chrono::seconds(90), [&] { return known() || failed() || !u.asked.contains(dir); });
     const PyFound* f = known();
+    if (found && f) *found = *f;
     return f ? f->command : "python3";
 }
 
@@ -619,18 +620,23 @@ void App::py_sync() {
     const std::string root = listed->first;
     std::vector<Candidate> all = std::move(listed->second);
     std::string now;
+    // (Automatic: what it comes to now, where that is known; the one in use marked.)
+    std::string automatic = "Automatic";
     {
         std::lock_guard lock(u.mu);
         if (const auto c = u.chosen.find(root); c != u.chosen.end()) now = c->second;
+        if (const auto f = u.found.find(root); now.empty() && f != u.found.end() && !f->second.from.empty())
+            automatic += ": " + f->second.from + (f->second.version.empty() ? std::string() : " " + f->second.version);
     }
     const char* home = SDL_getenv("HOME");
-    std::vector<std::string> items{"Automatic"};
+    std::vector<std::string> items{(now.empty() ? "\xE2\x9C\x93 " : "") + automatic};
     size_t at = 0;
     for (const Candidate& c : all) {
         std::string path = c.path;
         if (home && *home && !is_remote(root) && path.starts_with(std::string(home) + "/")) path = "~" + path.substr(std::strlen(home));
         if (c.path == now) at = items.size();
-        items.push_back("Python " + c.version + " \xC2\xB7 " + c.name + (c.path == c.name || c.path == "uv run python" ? std::string() : " \xC2\xB7 " + path));
+        const std::string mark = c.path == now ? "\xE2\x9C\x93 " : "";
+        items.push_back(mark + "Python " + c.version + " \xC2\xB7 " + (c.path == "uv run python" ? std::string("uv run python") : c.name + (c.path == c.name ? std::string() : " \xC2\xB7 " + path)));
     }
     find_preview_item("Python for " + root.substr(root.find_last_of('/') + 1), std::move(items), at, nullptr, [this, root, all](int i) {
         if (i < 0) return;

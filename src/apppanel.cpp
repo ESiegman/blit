@@ -835,7 +835,9 @@ void App::project_files_check(const std::string& saved) {
     // (And a preset's folder's, build/<preset>: where a configure writes the
     // one a template's .clangd names, after the folder was opened. Those
     // folders are listened to, inotify's watch added as each appears.)
-    if (fs_kind(*root + "/build") == 2) {
+    // (No watcher yet, when a file is saved before the folder is watched, or
+    // in a run that never watches: the folders are not listened to then.)
+    if (watch_ && fs_kind(*root + "/build") == 2) {
         watch_->add(*root + "/build");
         for (const FsEntry& e : fs_list(*root + "/build")) {
             if (!e.dir) continue;
@@ -1146,6 +1148,10 @@ void App::panel_commit_input() {
     } else if (kind != Side::kNoInput) {
         ok = s.tree.create(s.tree.find(s.input_at), s.input_text, kind == Side::kNewFolder, &err);
         if (ok) s.selected = s.input_at + "/" + s.input_text;
+        if (ok && kind == Side::kNewFile) {  // (a new file opened, the keyboard the editor's: what is typed next is its)
+            open_path(s.selected.c_str());
+            panel_focus(false);
+        }
     }
     if (!ok && !err.empty()) tell(SDL_MESSAGEBOX_ERROR, err.c_str());
 }
@@ -1784,6 +1790,8 @@ bool App::panel_wheel(const SDL_MouseWheelEvent& w) {
         s.tab_scroll = std::clamp(s.tab_scroll + static_cast<int>(std::lround(d * 3)), 0, std::max(0, s.tabs_width - static_cast<int>(s.box.cols)));
     } else if (s.tab == kTabGit) {
         git_panel_wheel(w.y);
+    } else if (s.tab == kTabDebug) {
+        debug_panel_wheel(w.y);
     } else if (s.tab == kTabFiles) {
         // (A name being typed for something new is one more row.)
         const size_t rows = s.tree.rows().size() + (s.input == Side::kNewFile || s.input == Side::kNewFolder ? 1 : 0);

@@ -566,7 +566,7 @@ bool engine_read(DataKind kind, const std::string& host, const std::string& ther
             return table_from_csv(std::move(s), name, most, stop, out, why);
         }
         if (!python_run(host, python, {"columnar", there, std::to_string(most)}, stop, &o, why, parquet ? "Parquet files without duckdb" : "Feather and Arrow files")) {
-            if (parquet && why->find("pyarrow") != std::string::npos) *why = "Parquet files are read through duckdb, or Python's pyarrow, polars or pandas: none is installed on " + machine_name(host);
+            if (parquet && why->find("pyarrow") != std::string::npos) *why = "Parquet files are read through duckdb, or Python's pyarrow, polars or pandas: none is installed for " + python + " on " + machine_name(host);
             return false;
         }
         out->engine = "python";

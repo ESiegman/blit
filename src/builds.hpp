@@ -66,6 +66,7 @@ public:
         virtual void notify(const std::string& text, int level = 0) = 0;
         virtual bool confirm(const std::string& question, const std::string& yes) = 0;
         virtual void choose_item(const std::string& title, std::vector<std::string> items, std::function<void(int)> chose) = 0;
+        virtual void ask_text(const std::string&, const std::string&, std::function<void(const std::string&)>) {}  // (a line typed, from what is there now)
         virtual void open_path(const std::string& path) = 0;
         virtual bool go_to_place(const std::string& path, u32 line, u32 col) = 0;
         virtual Editor* editor_of(u64 doc) = 0;  // an open document's text (null: it has gone)
@@ -101,6 +102,8 @@ public:
         virtual void hold_board(const BuildTask& t, u64 doc) = 0;  // (the serial tabs on its board's port let go of while it runs)
         virtual void firmware_ended(u64 doc) = 0;
         virtual void run_failed(u64) {}  // (the Run button's run failed, not stopped: its output to its first problem)
+        virtual void debug_target(std::string*, std::string*, std::string*) {}  // (the Debug tab's program, arguments and folder)
+        virtual void run_crashed(const std::string&, const std::string&, const std::string&, i64) {}  // (a run ended by a crash signal: its core or crash report offered)
         virtual void sim_ended(u64 doc, const std::string& dir, const std::string& cmd, i64 started_at) = 0;
         // (An FPGA build's: what it came to read from the reports it wrote and its output, appfpgaresults.cpp.)
         virtual void fpga_ended(u64 doc, const std::string& key, const std::string& name, const std::string& dir, i64 started_at, u32 errors, u32 warnings) = 0;

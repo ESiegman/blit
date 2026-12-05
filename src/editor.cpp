@@ -885,6 +885,16 @@ void Editor::backspace() {
     apply(p, cursor_ - p, {}, kBackspace);
 }
 
+void Editor::backspace_indent(u32 width) {
+    if (has_selection() || width < 2 || multi()) return backspace();
+    const u64 start = buf.line_start(buf.line_of(cursor_));
+    if (cursor_ == start || cursor_ - start > 4096) return backspace();
+    const std::string lead = buf.text(start, cursor_ - start);
+    if (lead.find_first_not_of(' ') != std::string::npos) return backspace();
+    const u64 n = lead.size(), back = n % width ? n % width : width;
+    apply(cursor_ - back, back, {}, kBackspace);
+}
+
 void Editor::del() {
     if (has_selection()) return apply(sel_min(), sel_max() - sel_min(), {}, kOther);
     u64 n = next_char(cursor_);

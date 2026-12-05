@@ -235,7 +235,7 @@ struct App::Session {
             ++i;
             n->leaf = false;
             n->side_by_side = f[0] == "H";
-            n->share = std::clamp(static_cast<float>(number(f[1])), 0.05f, 0.95f);
+            n->share = std::clamp(static_cast<float>(number(f[1])), 0.15f, 0.85f);  // (never a split of two rows, a stop shown where it cannot be read)
             n->a = node(lines, i);
             n->b = node(lines, i);
             if (!n->a || !n->b) return std::move(n->a ? n->a : n->b);  // (half a split: what there is)

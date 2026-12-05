@@ -194,7 +194,7 @@ def test_flash(t):
     t.check(
         "Flash the board: the project's own board when no run configuration has one",
         run(t, p, "command:Flash the board;flashwait;buildwait;progressdump"),
-        "button: ▶ Build · Flashed 170.5 KB | row: done · Flashed 170.5 KB in 8.8 s, verified ~ esptool --chip esp32s3 --before default-reset --after hard-reset write-flash --flash-mode dio --flash-size 2MB --flash-freq 80m 0x0 build/bootloader/bootloader.bin 0x8000 build/partition_table/partition-table.bin 0x10000 build/hello_world.bin",
+        "button: ▶ Build | row: done · Flashed 170.5 KB in 8.8 s, verified ~ esptool --chip esp32s3 --before default-reset --after hard-reset write-flash --flash-mode dio --flash-size 2MB --flash-freq 80m 0x0 build/bootloader/bootloader.bin 0x8000 build/partition_table/partition-table.bin 0x10000 build/hello_world.bin",
     )
     # (A run configuration's board, the port chosen for it: its port, the rest the project's.)
     t.write("hello/.blit/run.json", '{ "configurations": [ { "name": "hello", "program": "build/hello", "board": { "serial": { "port": "/dev/ttyUSB7" } } } ] }\n')
@@ -240,7 +240,7 @@ def test_cmake_only(t):
     # A CMakeLists.txt that only mentions ESP-IDF (in a comment) is CMake's.
     setup(t)
     c = os.path.dirname(t.write("plain/CMakeLists.txt", "# include($ENV{IDF_PATH}/tools/cmake/project.cmake)\ncmake_minimum_required(VERSION 3.22)\nproject(plain)\n"))
-    t.check("not ESP-IDF's: CMake's", run(t, c, "builddump"), "CMake: >Build Configure Test")
+    t.check("not ESP-IDF's: CMake's", run(t, c, "builddump"), "CMake: >Build Test Configure")
 
 
 def test_kconfig(t):
@@ -429,6 +429,7 @@ def test_pico(t):
         t.check(
             "Upload: built, the Pico's port touched at 1200 baud, then picotool",
             run(t, f, "buildpanel;buildrun:Upload (pico);flashwait;buildwait;progressdump;builddump:text"),
+            "|$ echo 'Resetting into BOOTSEL: ~/dev/ttyACM9 at 1200 baud'; { stty -f ~/dev/ttyACM9 1200 || stty -F ~/dev/ttyACM9 1200; } 2>/dev/null; i=0; until ~/bin/picotool info >/dev/null 2>&1 || [ $i -ge 50 ]; do sleep 0.1; i=$((i+1)); done; ~/bin/picotool load -v -x .pio/build/pico/firmware.elf -f"
             "|Resetting into BOOTSEL: ~/dev/ttyACM9 at 1200 baud|Loading into Flash:   [==============================]  100%|[done in T] ~ picotool info ~ picotool load -v -x .pio/build/pico/firmware.elf -f",
         )
         # Monitor: the one port an RP2040's board could be on, at the env's speed;

@@ -82,6 +82,22 @@ std::string language_name(const std::string& id, std::span<const GrammarSource> 
 
 namespace {
 
+// A .h among C's sources and no C++'s (its folder, the one above, and that
+// one's src and include): C's header, not C++'s, whatever the grammar is.
+bool c_header(const std::string& path) {
+    if (!path.ends_with(".h") || is_remote(path)) return false;
+    const std::string dir = parent_of(path), up = parent_of(dir);
+    bool c = false;
+    for (const std::string& d : {dir, up, up + "/src", up + "/include"})
+        for (const FsEntry& e : fs_list(d)) {
+            if (e.dir) continue;
+            const std::string& n = e.name;
+            if (n.ends_with(".cpp") || n.ends_with(".cc") || n.ends_with(".cxx") || n.ends_with(".hpp") || n.ends_with(".hh") || n.ends_with(".cu") || n.ends_with(".mm")) return false;
+            c = c || n.ends_with(".c");
+        }
+    return c;
+}
+
 std::string count_text(u64 n) {
     char b[32];
     std::snprintf(b, sizeof b, "%llu", static_cast<unsigned long long>(n));
@@ -133,7 +149,7 @@ struct App::StatusUi {
     // first line), and whether its grammar is missing (that looks at the disk).
     u64 lang_doc = ~0ull, colours_key = ~0ull;
     std::string lang_path, lang, lang_chosen;
-    bool no_colours = false;
+    bool no_colours = false, c_header = false;
     // The project folder a file is shown in while the side panel has none:
     // the one the panel would open at, kept for the file (finding it looks
     // at the disk).
@@ -166,6 +182,10 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     // (A terminal's tab, a profile's, a picture's, a PDF's and waves' have no
     // lines and columns of their own, and nothing for Vim's modes to do.)
     const bool text = !d.term && !d.prof && !d.trace && !d.image && !d.pdf && !d.table && !d.wave;
+    // (A view blit made, read only: the debug console, the memory, a dashboard,
+    // a listing in its cache: no indentation or line ends of a file's.)
+    static const std::string cache = cache_dir();
+    const bool generated = (d.read_only && (ed.path.empty() || ed.path.starts_with(cache))) || debug_console_doc(d);
     const bool start = start_shown();  // the start screen, or its New project tab: the project folder and the settings file
     const bool modal = cfg_.modal && text && !start;
     const bool round = l.pill > 0;
@@ -465,22 +485,31 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             bool py_missing = false;
             if (const std::string py = start ? std::string() : py_status(d, &py_missing); !py.empty())
                 u.right.push_back({py, py_missing ? ink::kWarning : ink::kMuted, kPython, 2, 3});  // (a click: another chosen)
-            if (text) u.right.push_back({at_text(), ink::kMuted, kGoLine, 2, 5});
+            if (text) {
+                // (Room kept for the file's longest line number and a column of
+                // two figures: what is beside it does not come and go as it moves.)
+                Seg at{at_text(), ink::kMuted, kGoLine, 2, 5};
+                if (!d.jtree) at.least = width_of("Ln " + count_text(ed.buf.line_count()) + ", Col " + count_text(10));
+                u.right.push_back(std::move(at));
+            }
             const u32 step = text ? indent_step() : 0;
-            if (text) u.right.push_back({d.indent_tabs ? std::string("Tabs") : "Spaces: " + count_text(step), ink::kMuted, kIndent, 2, 2});
-            if (text) u.right.push_back({ed.crlf() ? "CRLF" : "LF", ink::kMuted, kLineEnds, 2, 2});
+            if (text && !generated) u.right.push_back({d.indent_tabs ? std::string("Tabs") : "Spaces: " + count_text(step), ink::kMuted, kIndent, 2, 2});
+            if (text && !generated) u.right.push_back({ed.crlf() ? "CRLF" : "LF", ink::kMuted, kLineEnds, 2, 2});
             if (u.lang_doc != d.id || u.lang_path != ed.path || u.lang_chosen != d.lang) {
                 u.lang_doc = d.id;
                 u.lang_path = ed.path;
                 u.lang_chosen = d.lang;
                 u.lang = file_language();
+                u.c_header = u.lang == "cpp" && d.lang.empty() && c_header(full_path(ed.path));
             }
             if (u.colours_key != colours) {
                 u.colours_key = colours;
                 u.no_colours = grammar_missing();
             }
             if (text) {
-                u.right.push_back({u.lang.empty() ? std::string("Plain text") : language_name(u.lang, cfg_.grammars), ink::kMuted, kLanguage, 2, 3});
+                // (HIP's files are C++'s to the grammar and clangd: named as what they are.)
+                const bool hip = u.lang == "cpp" && (ed.path.ends_with(".hip") || ed.path.ends_with(".hip.cpp"));
+                u.right.push_back({hip ? std::string("HIP") : u.c_header ? std::string("C") : u.lang.empty() ? std::string("Plain text") : language_name(u.lang, cfg_.grammars), ink::kMuted, kLanguage, 2, 3});
                 // (What a narrow window drops first: the rest stays where it was without it.)
                 if (u.no_colours) u.right.push_back({"(no colours)", ink::kMuted, kLanguage, 1, 1});
                 if (server && !server->empty()) {  // (the tab's own: none for a tab on no server; what it is busy with, as it says)
@@ -505,6 +534,10 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
         // machine): the words beside them say it without them.
         for (Seg& s : u.left)
             if (s.icon && over() > 0) s.text.erase(0, s.icon), s.icon = 0;
+        // Then the room kept beside the line and column (a narrow window's
+        // words are worth more than their staying put).
+        for (Seg& s : u.right)
+            if (s.action == kGoLine && over() > 0) s.least = 0;
         // Then what is barely needed ("(no colours)": the rest stays as it would be without it).
         for (size_t i = u.right.size(); i-- > 0 && over() > 0;)
             if (u.right[i].keep <= 1) u.right.erase(u.right.begin() + static_cast<std::ptrdiff_t>(i));
@@ -557,6 +590,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             c = put(u.box, font, 0, c, s.text, s.in);
             if (s.action != kNone) u.spots.push_back({c0, c, s.action, s.text});
             if (s.action == kGoLine) u.at_seg = i, u.at_c0 = c0, u.at_w = c - c0;
+            c = std::max(c, std::min(cols, c0 + s.least));  // (its room kept: what follows stays put)
         }
     }
     Popup& p = fd.popups[fd.popup_count++];

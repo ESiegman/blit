@@ -685,7 +685,10 @@ itself). `:!command` runs a shell command in the file's folder (on its
 machine): its output on the bottom line, or in a box when it is more than
 a line. With a range (`:'<,'>!sort`, `:%!jq .`) the lines go to it and
 its output takes their place; `:r !command` puts its output under the
-line, `:w !command` gives it the lines and shows what it said. `:ls`
+line, `:w !command` gives it the lines and shows what it said. `:saveas
+NAME` (`:sav`) writes the file there and the tab becomes that file (with
+no name it asks for one); `:e` of a file in a folder not there yet opens
+it new, and saving it makes the folder. `:ls`
 (`:buffers`, `:files`), `:reg` (`:di`), `:marks` and `:jumps` show their
 lists in a box.
 

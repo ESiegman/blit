@@ -150,6 +150,10 @@ void App::wave_show(const std::string& full, bool front, bool again) {
     if (still) focus_pane(keys);
 }
 
+void App::wave_read_if_changed(WaveView& v) {
+    if (waves_) waves_->tabs.read_if_changed(v);
+}
+
 void App::wave_recheck() {
     if (waves_) waves_->tabs.recheck(wave_views(false));
 }

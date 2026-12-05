@@ -92,7 +92,7 @@ def test_what_init_lua_can_say(t):
     t.check(
         "and in the list of languages, to choose for a file",
         run(t, "statusclick:C;text:linker script (c);key:Return;frame;statusdump", W + "/main.c", own),
-        "main.c | Ln 1, Col 1 Tabs LF Linker script (C) (no colours)",
+        "main.c | Ln 1, Col 1 Spaces: 4 LF Linker script (C) (no colours)",
     )
     t.check("a language with no name of its own: its key, with a capital", run(t, "statusdump", W + "/Kconfig", own), "Kconfig | Ln 1, Col 1 Tabs LF Kc (no colours)")
 

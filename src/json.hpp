@@ -71,6 +71,10 @@ class Doc {
 public:
     // False if the text is not JSON; the document is then empty.
     bool parse(std::string text);
+    // Where the text stopped being JSON (a byte offset), after parse() said no.
+    size_t error_at() const { return error_at_; }
+    // That place in words: "line 21, column 3".
+    std::string error_where() const;
     Value root() const { return nodes_.empty() ? Value() : Value(this, 1); }
     size_t node_count() const { return nodes_.empty() ? 0 : nodes_.size() - 1; }
 
@@ -96,6 +100,7 @@ private:
     std::string text_;        // the message; strings without escapes point into it
     std::string arena_;       // strings that had escapes, unescaped
     std::vector<Node> nodes_;  // [0] is unused so that index 0 can mean "none"
+    size_t error_at_ = 0;
 };
 
 // Appends s as a JSON string, quotes included. Bytes that are not valid

@@ -646,8 +646,8 @@ def test_plotting_its_numbers(t):
         t.check(
             "a line of numbers each a real, named for its place or its label (Teleplot's too); a line of words left out; a name new since added; drawn as plots",
             scales(got),
-            ">ttyACM9.value1: a plot 4 rows tall from 1 to 3 ~  ttyACM9.value2: a plot 4 rows tall from 10 to 30 ~  ttyACM9.temp: a plot 4 rows tall from 3.15 to 3.85"
-            " ~  ttyACM9.hum: a plot 4 rows tall from 36 to 44 ~  ttyACM9.volts: a plot 4 rows tall from 1.125 to 1.375 ~  ttyACM9.new: a plot 4 rows tall from 6.3 to 7.7",
+            ">value1: a plot 4 rows tall from 1 to 3 ~  value2: a plot 4 rows tall from 10 to 30 ~  temp: a plot 4 rows tall from 3.15 to 3.85"
+            " ~  hum: a plot 4 rows tall from 36 to 44 ~  volts: a plot 4 rows tall from 1.125 to 1.375 ~  new: a plot 4 rows tall from 6.3 to 7.7",
         )
         got = run(t, dev, o + ";" + plot + ";fake:say 1 2\\n;fake:say 3 4\\n;termwait:3 4;command:Save the plot's numbers as CSV…;key:ctrl+u;text:%s;key:Return" % t.path("proj/p.csv"))
         with open(t.path("proj/p.csv")) as f:

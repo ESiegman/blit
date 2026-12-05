@@ -316,6 +316,10 @@ void StreamTab::trim() {
 
 // ---------------------------------------------------------------- drawn
 
+namespace {
+constexpr char kHexDigitsLower[] = "0123456789abcdef";
+}  // namespace
+
 void StreamTab::render(const char* p, size_t n, u64 ns) {
     if (hex_) render_hex(p, n, ns);
     else render_text(p, n, ns);
@@ -325,7 +329,57 @@ void StreamTab::render(const char* p, size_t n, u64 ns) {
 // Each line from the device a line: LF alone is taken as CR LF (as a
 // terminal's ONLCR would), CR alone goes back along the line (a progress
 // count written over itself).
-void StreamTab::render_text(const char* p, size_t n, u64 ns) {
+void StreamTab::render_text(const char* p_in, size_t n_in, u64 ns) {
+    // (Bytes that are not text, a control byte or one no character is
+    // made of, shown dim as \x16: a bit-order bug's bytes are seen, not
+    // dropped. Escape sequences, tabs, bells and backspaces are the
+    // device's, as a terminal takes them; a character cut between reads
+    // waits for its end.)
+    std::string shown;
+    {
+        std::string in = std::exchange(utf8_open_, {});
+        in.append(p_in, n_in);
+        auto dim = [&](u8 b) {
+            shown += "\x1b[2m\\x";
+            shown += kHexDigitsLower[b >> 4];
+            shown += kHexDigitsLower[b & 15];
+            shown += "\x1b[22m";
+        };
+        for (size_t k = 0; k < in.size();) {
+            const u8 b = static_cast<u8>(in[k]);
+            if (b < 0x80) {
+                if (b < 0x20 && b != '\n' && b != '\r' && b != '\t' && b != '\b' && b != 0x07 && b != 0x1b) dim(b);
+                else shown += static_cast<char>(b);
+                ++k;
+                continue;
+            }
+            const size_t len = b >= 0xF0 && b < 0xF5 ? 4 : b >= 0xE0 ? 3 : b >= 0xC2 && b < 0xE0 ? 2 : 0;
+            if (!len || b >= 0xF5) {
+                dim(b);
+                ++k;
+                continue;
+            }
+            if (k + len > in.size()) {  // (its end in the next read, if it is one)
+                bool so_far = true;
+                for (size_t j = k + 1; j < in.size(); ++j) so_far = so_far && (static_cast<u8>(in[j]) & 0xC0) == 0x80;
+                if (so_far) {
+                    utf8_open_ = in.substr(k);
+                    break;
+                }
+            }
+            bool whole = k + len <= in.size();
+            for (size_t j = 1; whole && j < len; ++j) whole = (static_cast<u8>(in[k + j]) & 0xC0) == 0x80;
+            if (!whole) {
+                dim(b);
+                ++k;
+                continue;
+            }
+            shown.append(in, k, len);
+            k += len;
+        }
+    }
+    const char* p = shown.data();
+    const size_t n = shown.size();
     std::string& out = scratch_;
     out.clear();
     size_t i = 0;
@@ -490,6 +544,7 @@ void StreamTab::rebuild() {
     term_.feed("\x1b" "c");
     term_.clear_history();
     line_start_ = true, after_cr_ = false, hex_open_ = false;
+    utf8_open_.clear();
     status_row_ = ~0ull;
     const u64 end = base_ + bytes_.size();
     const u64 want = kViewLines + term_.rows();
