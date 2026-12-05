@@ -826,6 +826,16 @@ def test_new_board_projects(t):
     t.check("Verilog, no testbench", make("FPGA", "plain", ";project:hdl=Verilog;project:sim=None;project:lint=false"), "src/top.v")
     t.check("its files", files_in(p + "/plain"), "./.blit/run.json ./Makefile ./README.md ./build.tcl ./constraints/basys3.xdc ./src/top.v ")
 
+    t.check("Verilog (no board): made, its RTL open", make("Verilog", "counter"), "counter.sv")
+    t.check("its files", files_in(p + "/counter"), "./.blit/tasks.json ./Makefile ./README.md ./rtl/counter.sv ./tb/counter_tb.sv ")
+    t.check("the Build tab: Simulate, and make's", run(t, p + "/counter", "buildwait;builddump"), "Tasks: Simulate | Make: >make make test make lint make clean compile_commands.json")
+    if shutil.which("iverilog") and shutil.which("vvp"):
+        t.check("Simulate passes, and its waves open as it ends", run(t, p + "/counter", "buildwait;buildrun:Simulate;buildwait;settle;frame;tabsdump"), "counter_tb.vcd")
+    make("Verilog", "plainv", ";project:hdl=Verilog;project:sim=Verilator;project:waves=false")
+    t.check("Verilog-2005 for Verilator", files_in(p + "/plainv"), "./.blit/tasks.json ./Makefile ./README.md ./rtl/counter.v ./tb/counter_tb.v ")
+    t.check("built by verilator --binary, failures found in its output", [l.strip() for l in read(p + "/plainv/Makefile").splitlines() if l.startswith("\t")][:3],
+            ["mkdir -p build", "verilator --binary -j 0 -Wno-fatal --top-module counter_tb --Mdir build/obj -o counter_tb $(RTL) $(TB)", "build/obj/counter_tb | tee build/sim.log && ! grep -q '^\\(ERROR\\|FAIL\\)' build/sim.log"])
+
     t.check("STM32: made, main.c open", make("STM32", "fw", ";project:configure=false;project:led=pe3"), "src/main.c")
     t.check("its files", files_in(p + "/fw"), "./.blit/run.json ./.clangd ./CMakeLists.txt ./README.md ./cmake/arm-none-eabi.cmake ./src/main.c ./src/startup.c ./stm32h743.ld ")
     t.check("the LED's pin, as typed", [l for l in read(p + "/fw/src/main.c").splitlines() if l.startswith("enum")], ["enum { LED_PORT = 'E' - 'A', LED_PIN = 3 };  // PE3"])

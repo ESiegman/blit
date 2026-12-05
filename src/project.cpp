@@ -886,6 +886,159 @@ set_property BITSTREAM.CONFIG.CONFIGRATE 33 [current_design]
 set_property CONFIG_MODE SPIx4 [current_design]
 )";
 
+// A design with no board: RTL, its testbench, and a simulator (no Vivado).
+ProjectPlan verilog_plan(const ProjectValues& values) {
+    const Get v{values};
+    ProjectPlan p;
+    const std::string name = v["name"], sim = v["sim"];
+    const bool sv = v["hdl"] != "Verilog", waves = v.on("waves"), icarus = sim == "Icarus Verilog";
+    const std::string ext = sv ? ".sv" : ".v";
+    if (sv) {
+        p.files.push_back({"rtl/counter.sv", filled(R"(// @NAME@: a counter that counts while enabled and wraps at LIMIT - 1.
+`timescale 1ns / 1ps
+module counter #(
+    parameter int unsigned WIDTH = 8,
+    parameter int unsigned LIMIT = 10
+) (
+    input  logic             clk,
+    input  logic             rst,  // synchronous, active high
+    input  logic             en,
+    output logic [WIDTH-1:0] count,
+    output logic             wrap  // high for the cycle count goes back to 0
+);
+    always_ff @(posedge clk) begin
+        if (rst) count <= '0;
+        else if (en) count <= (count == WIDTH'(LIMIT - 1)) ? '0 : count + 1'b1;
+    end
+
+    assign wrap = en && count == WIDTH'(LIMIT - 1);
+endmodule
+)",
+                                                   {{"NAME", name}})});
+        p.files.push_back({"tb/counter_tb.sv", filled(R"(// The counter's test: it counts while enabled, holds while not, wraps at
+// LIMIT - 1 with wrap high for that cycle, and resets.
+`timescale 1ns / 1ps
+module counter_tb;
+    logic       clk = 1'b0, rst = 1'b1, en = 1'b0;
+    logic [3:0] count;
+    logic       wrap;
+    int         errors = 0;
+
+    counter #(.WIDTH(4), .LIMIT(5)) dut (.clk(clk), .rst(rst), .en(en), .count(count), .wrap(wrap));
+
+    always #5 clk = ~clk;
+
+    task automatic expect_count(input logic [3:0] want, input string what);
+        if (count !== want) begin
+            $error("%s: count %0d, not %0d", what, count, want);
+            errors++;
+        end
+    endtask
+
+    initial begin
+@WAVES@        @(posedge clk); #1 rst = 1'b0;
+        expect_count(0, "after reset");
+        en = 1'b1;
+        repeat (3) @(posedge clk);
+        #1 expect_count(3, "three cycles enabled");
+        en = 1'b0;
+        repeat (2) @(posedge clk);
+        #1 expect_count(3, "held while not enabled");
+        en = 1'b1;
+        @(posedge clk); #1;
+        if (!wrap) begin $error("wrap low at LIMIT - 1"); errors++; end
+        @(posedge clk); #1 expect_count(0, "wrapped");
+        if (errors == 0) $display("PASS");
+        else $fatal(1, "%0d failed", errors);
+        $finish;
+    end
+endmodule
+)",
+                                                      {{"WAVES", waves ? "        $dumpfile(\"build/counter_tb.vcd\");\n        $dumpvars(0, counter_tb);\n" : ""}})});
+    } else {
+        p.files.push_back({"rtl/counter.v", filled(R"(// @NAME@: a counter that counts while enabled and wraps at LIMIT - 1.
+`timescale 1ns / 1ps
+module counter #(
+    parameter WIDTH = 8,
+    parameter LIMIT = 10
+) (
+    input  wire             clk,
+    input  wire             rst,  // synchronous, active high
+    input  wire             en,
+    output reg  [WIDTH-1:0] count,
+    output wire             wrap  // high for the cycle count goes back to 0
+);
+    always @(posedge clk) begin
+        if (rst) count <= 0;
+        else if (en) count <= (count == LIMIT - 1) ? 0 : count + 1'b1;
+    end
+
+    assign wrap = en && count == LIMIT - 1;
+endmodule
+)",
+                                                  {{"NAME", name}})});
+        p.files.push_back({"tb/counter_tb.v", filled(R"(// The counter's test: it counts while enabled, holds while not, wraps at
+// LIMIT - 1 with wrap high for that cycle, and resets.
+`timescale 1ns / 1ps
+module counter_tb;
+    reg        clk = 1'b0, rst = 1'b1, en = 1'b0;
+    wire [3:0] count;
+    wire       wrap;
+    integer    errors = 0;
+
+    counter #(.WIDTH(4), .LIMIT(5)) dut (.clk(clk), .rst(rst), .en(en), .count(count), .wrap(wrap));
+
+    always #5 clk = ~clk;
+
+    task expect_count(input [3:0] want);
+        if (count !== want) begin
+            $display("ERROR at %0t: count %0d, not %0d", $time, count, want);
+            errors = errors + 1;
+        end
+    endtask
+
+    initial begin
+@WAVES@        @(posedge clk); #1 rst = 1'b0;
+        expect_count(0);
+        en = 1'b1;
+        repeat (3) @(posedge clk);
+        #1 expect_count(3);
+        en = 1'b0;
+        repeat (2) @(posedge clk);
+        #1 expect_count(3);
+        en = 1'b1;
+        @(posedge clk); #1;
+        if (!wrap) begin $display("ERROR: wrap low at LIMIT - 1"); errors = errors + 1; end
+        @(posedge clk); #1 expect_count(0);
+        if (errors == 0) $display("PASS");
+        else $display("FAIL: %0d", errors);
+        $finish;
+    end
+endmodule
+)",
+                                                     {{"WAVES", waves ? "        $dumpfile(\"build/counter_tb.vcd\");\n        $dumpvars(0, counter_tb);\n" : ""}})});
+    }
+    p.open = "rtl/counter" + ext;
+    std::string m = "# make (or make test): the testbench; make lint: Verilator's lint; make clean.\nRTL := $(wildcard rtl/*" + ext + ")\nTB := tb/counter_tb" + ext + "\n\n";
+    if (icarus)
+        m += "test:\n\tmkdir -p build\n\tiverilog " + std::string(sv ? "-g2012" : "-g2005") + " -Wall -s counter_tb -o build/counter_tb $(RTL) $(TB)\n\tvvp -n build/counter_tb" +
+             (sv ? "" : " | tee build/sim.log && ! grep -q '^\\(ERROR\\|FAIL\\)' build/sim.log") + "\n\n";
+    else
+        m += "test:\n\tmkdir -p build\n\tverilator --binary -j 0 -Wno-fatal" + std::string(waves ? " --trace" : "") + " --top-module counter_tb --Mdir build/obj -o counter_tb $(RTL) $(TB)\n\tbuild/obj/counter_tb" +
+             (sv ? "" : " | tee build/sim.log && ! grep -q '^\\(ERROR\\|FAIL\\)' build/sim.log") + "\n\n";
+    if (v.on("lint")) m += "lint:\n\tverilator --lint-only -Wall --top-module counter $(RTL)\n\n";
+    m += "clean:\n\trm -rf build\n\n.PHONY: test" + std::string(v.on("lint") ? " lint" : "") + " clean\n";
+    p.files.push_back({"Makefile", m});
+    // (The Build tab's Simulate: a simulation, so its waves open as it ends.)
+    p.files.push_back({".blit/tasks.json", "{ \"tasks\": [\n  { \"label\": \"Simulate\", \"command\": \"make test\", \"kind\": \"simulation\" }\n] }\n"});
+    if (v.on("git")) p.files.push_back({".gitignore", "build/\n*.vcd\n*.fst\n"});
+    if (v.on("readme"))
+        p.files.push_back({"README.md", "# " + name + "\n\nRTL in `rtl/`, its testbench in `tb/`, simulated with " + sim + ".\n\n```sh\nmake        # the testbench\n" +
+                                             (v.on("lint") ? "make lint   # Verilator's lint\n" : "") + "```\n" +
+                                             (waves ? "\nThe testbench writes `build/counter_tb.vcd`; blit's Simulate task (`.blit/tasks.json`) opens it in a wave tab when it ends.\n" : "")});
+    return p;
+}
+
 ProjectPlan fpga_plan(const ProjectValues& values) {
     const Get v{values};
     ProjectPlan p;
@@ -894,6 +1047,7 @@ ProjectPlan fpga_plan(const ProjectValues& values) {
     const std::string ext = sv ? ".sv" : ".v", sim = v["sim"];
     if (sv) {
         p.files.push_back({"src/top.sv", filled(R"(// @NAME@: the switches on the LEDs, and the leftmost LED blinking once a second.
+`timescale 1ns / 1ps
 module top #(
     parameter int unsigned HALF = 50_000_000  // clock cycles to half a second at 100 MHz
 ) (
@@ -919,6 +1073,7 @@ endmodule
                                                 {{"NAME", name}})});
     } else {
         p.files.push_back({"src/top.v", filled(R"(// @NAME@: the switches on the LEDs, and the leftmost LED blinking once a second.
+`timescale 1ns / 1ps
 module top #(
     parameter HALF = 50000000  // clock cycles to half a second at 100 MHz
 ) (
@@ -1363,6 +1518,16 @@ const std::vector<ProjectKind>& project_kinds() {
                          flag("install", "Install once made (network)", true),
                      },
                      python_plan});
+        k.push_back({"Verilog",
+                     "RTL and a testbench, Icarus or Verilator",
+                     {
+                         choice("hdl", "Language", {"SystemVerilog", "Verilog"}),
+                         choice("sim", "Simulator", {"Icarus Verilog", "Verilator"}),
+                         flag("waves", "Waves (VCD, opened when it ends)", true),
+                         flag("lint", "Verilator lint (make lint)", true),
+                         flag("readme", "README.md", true),
+                     },
+                     verilog_plan});
         k.push_back({"FPGA",
                      "Basys 3, Vivado; a testbench",
                      {

@@ -6144,6 +6144,7 @@ search when it does.
 | HIP | CMake with `LANGUAGES HIP` | program or library, GPU targets (those of the machine's GPUs, from `rocm_agent_enumerator`), standard, ROCm libraries (those installed), host libraries from vcpkg, GPU tests (skipped where there is no GPU), sanitizers, a rocprofv3 script |
 | C | CMake, Meson or make | program or library, standard, libraries from vcpkg (CMake) or pkg-config, tests, warnings, sanitizers, hardening |
 | Python | uv or pip | application, library or script (PEP 723), Python version, layout, build backend, dependencies and dev dependencies from PyPI, a command, pytest or unittest, Ruff, a type checker |
+| Verilog | RTL and a testbench, no board: make | SystemVerilog or Verilog, Icarus Verilog or Verilator, waves (a VCD), Verilator's lint |
 | FPGA | the Basys 3, Vivado in non-project mode, make | SystemVerilog or Verilog, a testbench run by Icarus Verilog or Verilator, Verilator's lint |
 | STM32 | STM32H743 firmware, CMake with Arm's GCC | the LED's pin, flashed through the DFU boot ROM (dfu-util) or an ST-LINK (probe-rs), clangd |
 | ESP-IDF | Espressif's IDF | the chip (ESP32-S3, ESP32, ESP32-C3, ESP32-C6), clangd |
@@ -6158,6 +6159,13 @@ Run button and points `.clangd` at).
 Once the files are written blit runs `git init` and the configure (or
 the venv, or `uv add`) in the Build tab's output terminal, opens the main
 file, and makes the folder the working folder.
+
+**Verilog without a board.** A Verilog project is a counter in `rtl/`
+and its testbench in `tb/` (it counts, holds, wraps and resets, and says
+`PASS`, or each check that failed), a Makefile (`make` runs the
+testbench, `make lint` Verilator's lint) and a **Simulate** task in
+`.blit/tasks.json` of kind `simulation`, so the VCD the testbench writes
+opens in a wave tab as it ends.
 
 **The boards' kinds.** An FPGA project is a top module that puts the
 switches on the LEDs and blinks the last once a second, the Basys 3's
@@ -8216,7 +8224,7 @@ src/dap.*          the Debug Adapter Protocol: the debugger's process (here or r
 src/appdebug.cpp   debugging: breakpoints, the session, the Debug tab, the stopped line
 src/build.*        what a folder builds with: CMake, Meson, make, autotools, Ninja, uv and pip, and their tasks
 src/appbuild.cpp   the Build tab, the Run button, the output terminal; the folder looked at on a thread
-src/project.*      new projects: the kinds (C++, HIP, C, Python, FPGA, STM32, ESP-IDF, MATLAB), their fields, the files and commands they make
+src/project.*      new projects: the kinds (C++, HIP, C, Python, Verilog, FPGA, STM32, ESP-IDF, MATLAB), their fields, the files and commands they make
 src/libraries.*    where libraries are looked up: vcpkg's ports and usage notes, ROCm's packages, pkg-config, PyPI
 src/fsio.*         files and small commands, here or on another machine
 src/markdown.*     Markdown parsed and laid out as rows of styled cells (blocks, inline styles, tables, lists)
