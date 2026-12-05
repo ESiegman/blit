@@ -405,6 +405,7 @@ bool context_line(const Doc& d, u64 line) {
     const size_t i = t.find_first_not_of(" \t");
     if (i == std::string::npos) return false;
     const std::string_view s = std::string_view(t).substr(i);
+    if (s.starts_with("#") && d.syntax.language() == "markdown") return true;  // (a heading, there)
     return !(s.starts_with("/*") || s.starts_with("//") || s.starts_with("*") || s.starts_with("#") || s.starts_with("\"\"\"") || s.starts_with("'''") || s.starts_with("--"));
 }
 
@@ -467,6 +468,11 @@ void App::sticky_layout(FrameDesc& fd, const TextView& v) {
         GridSpec g = v.grid;
         g.top_line = s.lines[r];
         g.rows = 1;
+        // (The line itself, from its start: not the rows the view has, which
+        // folds or wrapping make, or row 0 would be the view's first line.)
+        g.row_lines = nullptr;
+        g.row_cols = nullptr;
+        g.row_ends = nullptr;
         g.decos = {};
         g.notes = {};
         g.inserts = {};
