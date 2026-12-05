@@ -206,6 +206,14 @@ def test_a_new_width(t):
     t.check("(and in the narrower split)", re.sub("0+", "0", run(t, sixty)), r"$ printf '%060d\n' 7|0|07|$ @3,2 15x36")
 
 
+def test_the_size_in_pixels(t):
+    # A new terminal's program is told its size in pixels too, before any
+    # resize (kitty's icat asks, and will not draw without it).
+    setup(t)
+    t.write("work/px.py", "import fcntl, struct, termios\nr, c, x, y = struct.unpack('HHHH', fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8)))\nprint('pixels', 'yes' if x >= c and y >= r > 0 else 'no')\n")
+    t.check("in pixels from the start", run(t, "term;frame;termwait:$;text:python3 px.py;key:Return;termwait:pixels;termlast:$;frame;termdump").split("|")[1], "pixels yes")
+
+
 def runall(t, script):
     """Every line a run printed joined by " ;; ", a pixel's colour said as red or not."""
     out = []

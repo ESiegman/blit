@@ -2392,8 +2392,10 @@ made); on a Mac, every folder under it.
   (macOS's `man` is mandoc), else `man`'s text, else groff's of the page's
   file, as on a Linux box with no `man`. Its pages are Markdown made easy
   to read as text (a paragraph's lines joined, emphasis's marks left out,
-  code as it is); a man page's text has its sections as headings, what is
-  under each as it is set out. It is a read-only tab like any other, so
+  code as it is); a man page's text is put in mandoc's form, so a page
+  reads the same on every machine: its title line, its sections as
+  headings, paragraphs under them (an option and what it does apart), and
+  SYNOPSIS, EXAMPLES and columns as they are set out. It is a read-only tab like any other, so
   `/`, Visual mode and its yank work there, and `gO` lists its headings
   (as it does in any Markdown file with no outline of a server's). Its
   pages are a history: Ctrl-O goes back a page and Ctrl-I forward, each

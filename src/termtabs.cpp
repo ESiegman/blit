@@ -592,7 +592,7 @@ struct TermView {
                 // open: a size set before that may not have held.)
                 first = false;
                 std::lock_guard lock(mu);
-                pty_resize(pty.fd, term.rows(), term.cols());
+                pty_resize(pty.fd, term.rows(), term.cols(), term.cols() * term.cell_w(), term.rows() * term.cell_h());  // (in pixels too: kitty's icat asks)
             }
             if (k > 0) {
                 heard += static_cast<u64>(k);
@@ -1573,10 +1573,11 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         const bool focused = at.focused;
         std::lock_guard lock(v.mu);
         Term& t = v.term;
+        const bool px = t.cell_w() != static_cast<u32>(cw) || t.cell_h() != static_cast<u32>(ch);  // (a new font size: the size in pixels is new)
         t.set_cell_px(static_cast<u32>(cw), static_cast<u32>(ch));
-        if (t.cols() != cols || t.rows() != rows) {  // the tab's size: the program is told (in pixels too, for its pictures)
+        if (t.cols() != cols || t.rows() != rows || px) {  // the tab's size: the program is told (in pixels too, for its pictures)
             if (t.cols() != cols) v.selected = v.selecting = false;  // (its lines are wrapped again: the places chosen are not where they were)
-            t.resize(cols, rows);
+            if (t.cols() != cols || t.rows() != rows) t.resize(cols, rows);
             if (v.conn) v.conn->resize(v.proc.id, rows, cols, cols * static_cast<u32>(cw), rows * static_cast<u32>(ch));
             else if (v.pty.fd >= 0) pty_resize(v.pty.fd, rows, cols, cols * static_cast<u32>(cw), rows * static_cast<u32>(ch));
         }

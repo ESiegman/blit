@@ -628,7 +628,7 @@ def test_docs_tab(t):
     setup(t)
     P = fresh(t)
     t.write("proj/k.cpp", "int width;\n")
-    t.write("bin/man", '#!/bin/sh\n# (man -w: the page\'s file; else its text)\nif [ "$1" = -w ]; then shift; [ $# -gt 1 ] && shift; case "$1" in printf) echo "%s/pages/printf.3" ;; ls) echo "%s/pages/ls.1" ;; *) exit 1 ;; esac; exit 0; fi\nprintf \'LS(1)  General  LS(1)\\n\\nNAME\\n       ls - list\\n\\nSEE ALSO\\n       printf(3)\\n\\nGNU coreutils 9.5     2024-03-01     LS(1)\\n\'\n' % (t.dir, t.dir), 0o755)
+    t.write("bin/man", '#!/bin/sh\n# (man -w: the page\'s file; else its text)\nif [ "$1" = -w ]; then shift; [ $# -gt 1 ] && shift; case "$1" in printf) echo "%s/pages/printf.3" ;; ls) echo "%s/pages/ls.1" ;; *) exit 1 ;; esac; exit 0; fi\nprintf \'LS(1)  General  LS(1)\\n\\nNAME\\n       ls - list\\n\\nOPTIONS\\n       -a, --all\\n              do not ignore entries starting\\n              with *.\\n\\nSEE ALSO\\n       printf(3)\\n\\nGNU coreutils 9.5     2024-03-01     LS(1)\\n\'\n' % (t.dir, t.dir), 0o755)
     t.write("bin/mandoc", '#!/bin/sh\ncat >/dev/null\nprintf \'PRINTF(3) - Library Functions Manual\\n\\n# NAME\\n\\n**printf** -\\nformatted\\n*output*\\n\\n\\\\[**-&#45;color**\\\\[**=**&zwnj;*when*]]&nbsp;&#x2014;\\n\\n# SEE ALSO\\n\\n**ls**(1)\\n\'\n', 0o755)
     t.write("pages/printf.3", "")
     t.write("pages/ls.1", "")
@@ -655,7 +655,7 @@ def test_docs_tab(t):
     t.check("a file on another machine: the page there", got[-1] if got else "", "Docs: printf(3)")
     t.write("bin/mandoc", "#!/bin/sh\ncat >/dev/null\n", 0o755)  # (a mandoc that makes nothing of it: man's text then)
     got = docs("command:Open a man page\u2026;text:ls;key:Return;settle;frame;vim:ggVG;frame;seldump")
-    t.check("no mandoc: man's text, its title and foot in their parts, its sections headings, what is under each as it is set out", got[-1] if got else "", "[# LS(1) \u00b7 General /  / ## NAME /  / ``` / ls - list / ``` /  / ## SEE ALSO /  / ``` / printf(3) / ``` /  / GNU coreutils 9.5 \u00b7 2024-03-01]")
+    t.check("no mandoc: man's text in mandoc's form: its title, its sections headings, paragraphs under them (an option and what it does apart)", got[-1] if got else "", "[LS(1) - General /  / # NAME /  / ls - list /  / # OPTIONS /  / -a, --all /  / do not ignore entries starting with *. /  / # SEE ALSO /  / printf(3) /  / GNU coreutils 9.5 \u00b7 2024-03-01]")
 
 
 def test_k_and_the_documentation(t):

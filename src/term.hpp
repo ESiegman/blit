@@ -111,6 +111,8 @@ public:
     // A cell's size in pixels, as it is drawn: what a picture's size is
     // counted in, and what a program that asks is told.
     void set_cell_px(u32 w, u32 h) { cell_w_ = std::max(w, 1u), cell_h_ = std::max(h, 1u); }
+    u32 cell_w() const { return cell_w_; }
+    u32 cell_h() const { return cell_h_; }
     void feed(std::string_view bytes);
     // What the terminal says back to the program (answers to its questions:
     // where the cursor is, what kind of terminal this is), taken once.
