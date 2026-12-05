@@ -674,7 +674,7 @@ private:
     const BuildTask* run_config() const;
     void run_config_take();
     void run_config_edit();
-    void debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how = {});
+    void debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how = {}, const std::string& from = {});
     // A build first, where the folder has one (the run configuration's
     // `build`, else the Build tab's Build): `go` runs once it has gone well,
     // at once where there is none; one that fails says so, and `go` never

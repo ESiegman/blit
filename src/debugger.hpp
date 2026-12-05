@@ -316,7 +316,7 @@ public:
     void debug_console_value(u64 id);
     // What Debug runs (a run configuration's: its program, arguments,
     // folder, environment and how), and that in words (the tests').
-    void debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how = {});
+    void debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how = {}, const std::string& from = {});
     std::string debug_target() const;
     // The line it stopped on and the values, in the views.
     void debug_marks(std::span<const View> views);

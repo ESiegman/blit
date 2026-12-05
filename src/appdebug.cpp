@@ -303,8 +303,8 @@ u32 App::debug_gutter(const Doc& d, u64 line) { return debugui_ ? debugui_->dbg.
 std::vector<u64> App::debug_break_lines(const Doc& d) { return debugui_ ? debugui_->dbg.debug_break_lines(d.id, d.ed) : std::vector<u64>{}; }
 bool App::debug_console_doc(const Doc& d) const { return debugui_ && debugui_->dbg.debug_console_doc(d.id); }
 bool App::debug_board_ending() const { return debugui_ && debugui_->dbg.debug_board_ending(); }
-void App::debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how) {
-    debugui_->dbg.debug_take(program, args, cwd, env, how);
+void App::debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how, const std::string& from) {
+    debugui_->dbg.debug_take(program, args, cwd, env, how, from);
 }
 std::string App::debug_target() const { return debugui_->dbg.debug_target(); }
 

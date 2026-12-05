@@ -3640,6 +3640,16 @@ debugs only if it went well (one that fails says so, and nothing starts).
 | The debug console (and from there, back to the file) | Cmd+Option+Y |
 | In the Debug tab, on a variable: set its value / watch its writes / its memory | F2 / W / M |
 
+The Debug tab's top says what F5 debugs and with what: under
+**Configuration**, the run configuration it is from and the file it is
+written in (*inventory (run.json)*, *app (launch.json)*, a CMake target's
+*inventory (CMake)*), then the debugger (*· gdb*, *· lldb-dap*, *·
+debugpy*, a board's *· gdb with probe-rs*); a program chosen in the box
+has the debugger beside **Program**. A run configuration written in
+`.blit/run.json` (or `.vscode/launch.json`) while the Run button runs a
+build task or one of CMake's targets becomes what Run and F5 run, and blit
+says so; one chosen with Space is kept.
+
 Where it stops, the line has an arrow in the gutter and says why, and its
 file comes to the front. The Debug tab shows the threads (when there is
 more than one: Enter on one shows its call stack, and the steps step it),
@@ -4862,8 +4872,12 @@ it:
   setting, else 0) and pgrcmd's `xcf` (its chain file, else the newest
   `.xcf` under the folder); `bitstream` beside it is an FPGA's.
 
-The Debug tab shows the board's probe and port under **Board** for a
-configuration that has one.
+The Debug tab shows the board's probe, its serial number and its port
+under **Board** for a configuration that has one, each on a row of its own,
+and **Firmware** (its ELF) in place of a program's arguments and folder. A
+board whose probe has no debugger to go through (a DFU or other boot ROM)
+says so there, and F5 says what to do (a `"debug"` on the board, or an SWD
+probe) rather than debug the firmware as a program of this machine's.
 
 **The Boards view**: where openFPGALoader is installed (on the project's
 machine), the same list has the FPGA boards and cables it sees, each

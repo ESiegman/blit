@@ -560,6 +560,21 @@ void Builds::build_sync() {
     if (!f) return;
     u.looking = false;
     host_.script_build(f->root, f->files, &f->tasks);
+    // (A run configuration written by hand (run.json, launch.json) that was
+    // not there before, in a folder whose Run button runs one blit made up
+    // (CMake's targets) or no configuration: the one written is what Run and
+    // F5 run from now, as it was written to be; one chosen by hand is kept.)
+    std::string written;
+    if (u.root == f->root && !u.current.empty()) {
+        const auto hand = [](const BuildTask& t) { return t.config && (t.system == "Run" || t.system == "VS Code"); };
+        const bool own = std::ranges::any_of(u.tasks, [&](const BuildTask& t) { return hand(t) && task_key(t) == u.current; });
+        if (!own)
+            for (const BuildTask& t : f->tasks)
+                if (hand(t) && std::ranges::none_of(u.tasks, [&](const BuildTask& o) { return task_key(o) == task_key(t); })) {
+                    written = task_key(t);
+                    break;
+                }
+    }
     u.tasks = std::move(f->tasks);
     u.environments = std::move(f->environments);
     u.root = f->root;
@@ -577,6 +592,11 @@ void Builds::build_sync() {
                 break;
             }
         if (u.current.empty() && !u.tasks.empty()) u.current = task_key(u.tasks[0]);
+    }
+    if (!written.empty() && written != u.current) {
+        u.current = written;
+        const std::string name = written.substr(written.find('\t') + 1);
+        host_.notify(name + " (" + (written.starts_with("VS Code\t") ? "launch.json" : "run.json") + ") is what Run and F5 run now");
     }
     u.sel = ~0u;  // (the chosen one, when the tab is drawn)
     if (!f->problem.empty()) host_.notify(f->problem);

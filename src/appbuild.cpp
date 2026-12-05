@@ -73,7 +73,10 @@ struct App::BuildUi final : Builds::Host {
         app.script_build_event(done, name, kind, command, status, errors, warnings, stopped, seconds);
     }
     void config_taken(const BuildTask& t, const std::string& cwd) override {
-        app.debug_take(t.program, t.args, cwd, t.env, t.debug);
+        // (where it is written, for the Debug tab: "inventory (run.json)")
+        const std::string where = t.system == "Run" ? "run.json" : t.system == "VS Code" ? "launch.json" : t.system;
+        const std::string name = t.system == "CMake" && t.name.starts_with("Run ") ? t.name.substr(4) : t.name;  // (CMake's target)
+        app.debug_take(t.program, t.args, cwd, t.env, t.debug, name + (where.empty() ? std::string() : " (" + where + ")"));
         app.prof_take(t.program, t.args, cwd, t.env);
     }
     bool trusted_for(const std::string& root, const BuildTask& t) override { return app.trusted_for(root, t); }

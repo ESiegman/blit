@@ -1089,6 +1089,8 @@ def test_fake_linux(t):
     conf(t, '{ "adapter": "gdb" }')
     got = linux(t, "15.1", True, "workdir:%s;runconfdump;key:F5;debugwait:stopped;debugdump" % D)
     check(t, "debug.adapter gdb: gdb, though lldb-dap is there", got, "stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; gdb -q -i dap")
+    got = linux(t, "15.1", True, "workdir:%s;runconfdump;key:F5;debugwait:stopped;debugpanel;debugrows:Configuration:2;key:shift+F5;debugwait:idle;debugrows:Configuration:2" % D)
+    check(t, "the Debug tab names the configuration, its file and the debugger, under way and after", got, "Configuration | p (run.json) · gdb ;; Configuration | p (run.json) · gdb ;; gdb -q -i dap")
     got = linux(t, "12.1", True, "workdir:%s;runconfdump;key:F5;debugwait:idle;debugdump" % D)
     check(t, "debug.adapter gdb, and it is too old", got, "idle error: gdb 12 is too old to be a debugger blit can use: 14 or newer speaks its protocol ;; ")
     if not real_debugger():

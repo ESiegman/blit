@@ -1108,3 +1108,20 @@ def test_a_build_file_made_in_blit(t):
     os.makedirs(p)
     got = run(t, p, "builddump;open:%s/CMakeLists.txt;key:i;text:project(x);key:Escape;save;settle;builddump" % p, n=2)
     t.check("before: none; saved: CMake's tasks", got, "nothing|CMake: >Build Configure Test")
+
+
+def test_a_run_configuration_written(t):
+    # A run configuration written in run.json while the Run button runs a
+    # build task: it is what Run and F5 run from then on (and the Debug tab
+    # says where it is from); written while one of run.json's is chosen,
+    # that one is kept.
+    setup(t)
+    p = t.path("written")
+    os.makedirs(p + "/.blit")
+    t.write("written/Makefile", "all:\n\ttrue\n")
+    # (Put in place once the folder's tasks are read, and looked at again: as
+    # saving it in blit, or the watcher hearing of it, has them looked at.)
+    t.write("written/.blit/new.json", '{ "configurations": [ { "name": "inv", "program": "inv" } ] }\n')
+    got = run(t, p, "builddump;lua:os.rename('%s/.blit/new.json', '%s/.blit/run.json');command:Look for build systems again;buildsettle;builddump;debugpanel;debugrows:Configuration:2" % (p, p), n=4)
+    t.check("written: Run and F5 run it, and the Debug tab says where it is from", got,
+            "Make: >make make all compile_commands.json|blit: inv (run.json) is what Run and F5 run now|Run: >inv | Make: make make all compile_commands.json|Configuration | inv (run.json)" + (" · lldb-dap" if sys.platform == "darwin" else ""))
