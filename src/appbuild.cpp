@@ -77,7 +77,7 @@ struct App::BuildUi final : Builds::Host {
         const std::string where = t.system == "Run" ? "run.json" : t.system == "VS Code" ? "launch.json" : t.system;
         const std::string name = t.system == "CMake" && t.name.starts_with("Run ") ? t.name.substr(4) : t.name;  // (CMake's target)
         app.debug_take(t.program, t.args, cwd, t.env, t.debug, name + (where.empty() ? std::string() : " (" + where + ")"));
-        app.prof_take(t.program, t.args, cwd, t.env);
+        app.prof_take(t.program, t.args, cwd, t.env, t.matlab);
     }
     bool trusted_for(const std::string& root, const BuildTask& t) override { return app.trusted_for(root, t); }
     void flash_task(const BuildTask& t) override { app.flash_board(FlashMode::kFlash, false, {}, &t); }

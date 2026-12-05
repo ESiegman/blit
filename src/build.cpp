@@ -642,7 +642,7 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
                     : program[0] != '/'                                                ? root + "/" + program
                     : remote                                                           ? prefix + program  // (a whole path in a project there is a path there)
                                                                                        : program;
-        if (!statement.empty()) t.args = "-batch " + sh_quote(matlab_statement(statement, true));
+        if (!statement.empty()) t.args = "-batch " + sh_quote(matlab_statement(statement, true)), t.matlab = statement;
         if (c["args"].is_array()) {
             for (const json::Value a : c["args"]) t.args += (t.args.empty() ? "" : " ") + sh_quote(expand(a.str()));
         } else if (c["args"].is_string()) {

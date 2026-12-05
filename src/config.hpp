@@ -131,6 +131,10 @@ struct LspServer {
     // it is up, each {"command": ..., "arguments": [...]}: slang-server's
     // slang.setBuildFile with the project's file list.)
     std::vector<std::string> start_commands;
+    // settings and init_options written as Lua tables in init.lua (settings
+    // = { MATLAB = { indexWorkspace = true } }): each value's dotted path in
+    // it, and the value as JSON, put into their JSON by lsp_server_list.
+    std::vector<std::pair<std::string, std::string>> settings_at = {}, init_options_at = {};
     bool operator==(const LspServer&) const = default;
 };
 

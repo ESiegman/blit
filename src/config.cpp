@@ -476,9 +476,13 @@ struct Parser {
             // lsp.servers.NAME.FIELD: how to run one language server. A
             // built-in server of that name is the starting point.
             // (language_id is a string, or a table by language:
-            // lsp.servers.NAME.language_id.LANGUAGE.)
+            // lsp.servers.NAME.language_id.LANGUAGE. settings and
+            // init_options are JSON, or a table: lsp.servers.NAME.settings.A.B,
+            // each value kept with its path.)
             const size_t ids = key.find(".language_id.", 12);
-            const size_t dot = ids != std::string_view::npos ? ids : key.rfind('.');
+            const size_t in_settings = key.find(".settings.", 12), in_options = key.find(".init_options.", 12);
+            const size_t table = std::min(in_settings, in_options);
+            const size_t dot = ids != std::string_view::npos ? ids : table != std::string_view::npos ? table : key.rfind('.');
             const std::string_view name = dot > 12 ? key.substr(12, dot - 12) : std::string_view{}, field = key.substr(dot + 1);
             if (name.empty()) return warn("language servers go under [lsp.servers.NAME]");
             LspServer* s = nullptr;
@@ -496,6 +500,41 @@ struct Parser {
             }
             if (field == "enabled") {
                 if (!as_bool(v, &s->enabled)) warn(std::string(key) + " should be true or false");
+                return;
+            }
+            if (table != std::string_view::npos && ids == std::string_view::npos) {  // (a value in a table of settings)
+                const bool opts = table == in_options;
+                const std::string path(key.substr(table + (opts ? 14 : 10)));
+                std::string json;
+                auto quote = [&](const std::string& t) {
+                    std::string q = "\"";
+                    for (const unsigned char ch : t) {
+                        if (ch == '"' || ch == '\\') q += '\\', q += static_cast<char>(ch);
+                        else if (ch == '\n') q += "\\n";
+                        else if (ch == '\t') q += "\\t";
+                        else if (ch < 0x20) {
+                            char u[8];
+                            std::snprintf(u, sizeof u, "\\u%04x", ch);
+                            q += u;
+                        } else q += static_cast<char>(ch);
+                    }
+                    return q + "\"";
+                };
+                std::string str;
+                std::vector<std::string> list;
+                bool b = false;
+                double n = 0;
+                if (as_bool(v, &b)) json = b ? "true" : "false";
+                else if (as_number(v, &n)) json = std::string(trim(v));
+                else if (as_string(v, &str)) json = quote(str);
+                else if (as_string_array(v, &list)) {
+                    json = "[";
+                    for (size_t k = 0; k < list.size(); ++k) json += (k ? "," : "") + quote(list[k]);
+                    json += "]";
+                } else return warn(std::string(key) + " should be a string, a number, true or false, or a list of strings");
+                auto& at = opts ? s->init_options_at : s->settings_at;
+                std::erase_if(at, [&](const auto& p) { return p.first == path; });
+                at.emplace_back(path, std::move(json));
                 return;
             }
             if (field == "init_options") return text(key, v, &s->init_options);

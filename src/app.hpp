@@ -701,7 +701,7 @@ private:
     bool build_first_busy() const;  // (the tests: one is under way, or waits to run)
     void build_first_settle();      // (the tests: the build waited for, and what waited for it run)
     void build_first_take();
-    void prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env);
+    void prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab = {});
     std::string debug_target() const;  // (the tests: what Debug and Profile would run: program, arguments, folder, environment)
     std::string prof_target() const;
     // Brackets and quotes closed as they are typed (appedit.cpp): a key or a

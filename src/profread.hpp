@@ -44,6 +44,12 @@ bool parse_collapsed(std::string_view text, Profile* out, std::string* why);
 // (pyprof_helper()): frames and stacks, each line a stack of its own for
 // line_profiler, with how often it ran.
 bool parse_pyprof(std::string_view text, Profile* out, std::string* why);
+// MATLAB's profiler's (profile('info'), as blit's blit_profile.m writes it:
+// each function's total time, its children's with their times, its
+// callers and its lines' times and counts): its call tree made from them,
+// each function's time shared out among its callers as each call took (as
+// cProfile's is), and each line's time.
+bool parse_matlab_profile(std::string_view text, Profile* out, std::string* why);
 // Scalene's JSON (`scalene run`'s scalene-profile.json, `--json`): its
 // stacks with their Python and native time, else each line's share.
 bool parse_scalene(std::string text, Profile* out, std::string* why);

@@ -308,6 +308,7 @@ struct App::ProfUi {
     // What the next recording is of.
     std::string program, args, cwd;
     std::vector<std::string> env;  // ("NAME=value": a run configuration's)
+    std::string matlab;            // a MATLAB run configuration's statement (program: its matlab): MATLAB's profiler records it
     u32 frequency = 999;
     bool dwarf = false;
     bool annotate = true;
@@ -377,9 +378,10 @@ struct App::ProfUi {
 void App::prof_start() { profui_ = std::make_shared<ProfUi>(); }
 
 // A run configuration chosen: what it runs is what is recorded.
-void App::prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env) {
+void App::prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab) {
     ProfUi& u = *profui_;
     u.program = program;
+    u.matlab = matlab;
     u.args = args;
     u.cwd = cwd;
     u.env = env;
@@ -408,6 +410,11 @@ void App::prof_record(bool built) {
     r.frequency = u.frequency;
     r.dwarf = u.dwarf;
     r.kind = u.kind;
+    // (A MATLAB run configuration: MATLAB's profiler, around its statement.)
+    if (!u.matlab.empty()) {
+        r.matlab = u.matlab;
+        r.reader = read_profile_file;
+    }
     // (A Python program: its Python's profilers, with the project's Python.)
     if (u.program.ends_with(".py") || u.program.starts_with("-m ")) {
         const std::string dir = !u.cwd.empty() ? u.cwd : u.program.starts_with("-m ") ? build_root() : parent_of(u.program);
@@ -945,7 +952,8 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
     if (gpu_code == 0 && u.kind >= ProfileRequest::kGpuTrace) u.kind = ProfileRequest::kTime;  // (another program, without the GPU's code)
     // (A Python program's: what records it, as the recording will choose.)
     const bool python = u.program.ends_with(".py") || u.program.starts_with("-m ");
-    if (python && u.kind != ProfileRequest::kMemory) u.kind = ProfileRequest::kTime;
+    const bool matlab = !u.matlab.empty();  // (a MATLAB run configuration's: MATLAB's profiler, of its time)
+    if ((python && u.kind != ProfileRequest::kMemory) || matlab) u.kind = ProfileRequest::kTime;
     std::string py_by;
     if (python) {
         const char* chosen = SDL_getenv("BLIT_PY_PROFILER");
@@ -962,7 +970,8 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
                 : sampler_may                     ? "Tachyon or py-spy, else cProfile"
                                                   : "cProfile";
     }
-    const std::string by = python                                 ? py_by
+    const std::string by = matlab                                 ? std::string("MATLAB's profiler")
+                           : python                               ? py_by
                            : u.kind == ProfileRequest::kAllocations ? std::string("blit's sampler")
                            : u.kind == ProfileRequest::kGpuCounters ? std::string("rocprof-compute")
                            : u.kind >= ProfileRequest::kGpuTrace    ? std::string("rocprofv3")
@@ -1013,7 +1022,7 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
     }
     if (!u.error.empty() && r < rows) put(box, font, r++, 0, fit_text(u.error, cols), ink::kError);
     ++r;
-    if (r < rows && !python) {  // (a Python program's stacks are its Python's)
+    if (r < rows && !python && !matlab) {  // (a Python program's stacks are its Python's, a MATLAB one's MATLAB's)
         u.rows[r] = {ProfUi::kDwarf, 0};
         // (How perf walks the stack: frame pointers, or DWARF for code built without them.)
         const u32 c = put(box, font, r, 0, "Call stack", ink::kText);
@@ -1117,6 +1126,7 @@ void App::prof_do(u32 row) {
             find_choose(kFindOpen, "Program", start, [this](const std::string& path) {
                 ProfUi& v = *profui_;
                 v.program = path;
+                v.matlab.clear();
                 v.cwd.clear();
                 v.error.clear();
                 ++prof_gen_;
@@ -1146,6 +1156,7 @@ void App::prof_do(u32 row) {
         case ProfUi::kDwarf: u.dwarf = !u.dwarf; break;
         case ProfUi::kKind: {  // (the GPU's three after the four, for a program with the GPU's code in it)
             std::lock_guard lock(u.gpu_code->mu);
+            if (!u.matlab.empty()) break;  // (a MATLAB run configuration's: its time alone)
             if (u.program.ends_with(".py") || u.program.starts_with("-m ")) {  // (a Python program's: its time, or its memory)
                 u.kind = u.kind == ProfileRequest::kTime ? ProfileRequest::kMemory : ProfileRequest::kTime;
                 break;
@@ -2139,7 +2150,7 @@ const Profile* App::prof_shown() const { return profui_ && profui_->annotate ? p
 
 void App::prof_set(const std::string& what, const std::string& value) {
     ProfUi& u = *profui_;
-    if (what == "program") u.program = full_path(value);
+    if (what == "program") u.program = full_path(value), u.matlab.clear();
     else if (what == "args") u.args = value;
     else if (what == "cwd") u.cwd = full_path(value);
     else if (what == "dwarf") u.dwarf = value == "on";

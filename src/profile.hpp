@@ -232,6 +232,7 @@ std::string perf_waits_as_samples(std::string_view text);
 // What to record.
 struct ProfileRequest {
     std::string program;            // its full path; another machine's: ssh://host/path
+    std::string matlab;             // a MATLAB statement, run by program (MATLAB's matlab) under MATLAB's own profiler
     std::vector<std::string> args;
     std::vector<std::string> env;   // "NAME=value", given it on top of what it would have
     std::string cwd;                // where it runs (another machine's: ssh://host/path); empty: the program's folder

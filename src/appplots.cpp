@@ -512,6 +512,40 @@ end
 end
 )M";
 
+// blit_profile: what Record runs after a MATLAB run configuration's
+// statement, under MATLAB's profiler (profile.cpp): profile('info')'s
+// table of functions written as JSON for blit (profread.cpp's
+// parse_matlab_profile): each function's name, file, total time and calls,
+// its children (index from 1, time), its callers, and its lines (line,
+// calls, time). Cells, so that one of each is still a list in the JSON.
+constexpr const char* kBlitProfile = R"M(function blit_profile(out)
+%BLIT_PROFILE What MATLAB's profiler timed, into a file blit reads (written by blit).
+info = profile('info');
+ft = info.FunctionTable;
+fns = cell(1, numel(ft));
+for k = 1:numel(ft)
+    f = ft(k);
+    kids = {};
+    if ~isempty(f.Children)
+        kids = num2cell([[f.Children.Index]' [f.Children.TotalTime]'], 2);
+    end
+    parents = {};
+    if ~isempty(f.Parents)
+        parents = num2cell([f.Parents.Index]);
+    end
+    lines = {};
+    if ~isempty(f.ExecutedLines)
+        lines = num2cell(f.ExecutedLines(:, 1:3), 2);
+    end
+    fns{k} = struct('name', f.FunctionName, 'file', f.FileName, 'type', f.Type, 'total', f.TotalTime, ...
+        'calls', f.NumCalls, 'children', {kids}, 'parents', {parents}, 'lines', {lines});
+end
+fid = fopen(out, 'w', 'n', 'UTF-8');
+fprintf(fid, '%s', jsonencode(struct('blit_matlab_profile', 1, 'functions', {fns})));
+fclose(fid);
+end
+)M";
+
 }  // namespace
 
 // MATLAB's runs: blit_figures (above) written to blit's cache and put on
@@ -522,6 +556,7 @@ void App::matlab_helpers() {
     std::string err, had;
     if (!fs_mkdirs(dir, &err)) return;
     if (!fs_read(dir + "/blit_figures.m", &had) || had != kBlitFigures) fs_write(dir + "/blit_figures.m", kBlitFigures, &err);
+    if (!fs_read(dir + "/blit_profile.m", &had) || had != kBlitProfile) fs_write(dir + "/blit_profile.m", kBlitProfile, &err);  // (Record's: profile.cpp)
     const char* path = SDL_getenv("MATLABPATH");
     const std::string want = dir + (path && *path ? ":" + std::string(path) : std::string());
     ::setenv("MATLABPATH", want.c_str(), 1);

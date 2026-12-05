@@ -54,6 +54,7 @@
 #include "json.hpp"
 #include "keymods.hpp"
 #include "look.hpp"
+#include "matlab.hpp"
 #include "memview.hpp"
 #include "missing.hpp"
 #include "probes.hpp"
@@ -2064,6 +2065,41 @@ void Debugger::debug_reverse(const std::string& how) {
     host_.redraw();
 }
 
+// A MATLAB run configuration debugged by MATLAB itself, in a terminal tab:
+// MATLAB started at its prompt, the breakpoints in .m files set there
+// (dbstop, with their conditions), then the statement run, which stops at
+// them at K>> (dbstep, dbcont, dbquit; whos for the workspace).
+void Debugger::debug_matlab(const BuildTask& rc) {
+    State& u = *s_;
+    auto m_quote = [](const std::string& v) {  // (a MATLAB string: '' for ')
+        std::string out = "'";
+        for (const char c : v) out += c == '\'' ? std::string("''") : std::string(1, c);
+        return out + "'";
+    };
+    std::string m;
+    u32 stops = 0;
+    for (const auto& [path, lines] : u.breaks) {
+        if (!path.ends_with(".m") || is_remote(path)) continue;
+        for (const auto& [line, b] : lines) {
+            if (b.off || !b.log.empty()) continue;
+            m += "dbstop('in', " + m_quote(path) + ", 'at', '" + std::to_string(line + 1) + "'" + (b.cond.empty() ? std::string() : ", 'if', " + m_quote(b.cond)) + "); ";
+            ++stops;
+        }
+    }
+    m += matlab_statement(rc.matlab, true);
+    std::string cmd;
+    if (!rc.env.empty()) {
+        cmd = "env";
+        for (const std::string& e : rc.env) cmd += " " + sh_word(e);
+        cmd += " ";
+    }
+    cmd += sh_word(rc.program) + " -nodesktop -nosplash -r " + sh_word(m);
+    const std::string dir = !u.cwd.empty() ? u.cwd : host_.build_root();
+    host_.terminal(dir, cmd, rc.name + " (MATLAB)");
+    host_.notify(std::string("MATLAB debugs ") + rc.name + " in its terminal" + (stops ? ", stopping at " + std::to_string(stops) + " breakpoint" + (stops == 1 ? "" : "s") : std::string()) +
+                 ": at K>>, dbstep, dbcont, dbquit; whos for the workspace");
+}
+
 void Debugger::debug_start() {
     State& u = *s_;
     if (u.state == State::kStopped) return debug_command("continue");
@@ -2079,6 +2115,8 @@ void Debugger::debug_start() {
         u.chain_back = rc->name;
     }
     if (debug_board_config()) return debug_board(false);
+    // (A MATLAB run configuration's: MATLAB's own debugger, not a native one's on its launcher.)
+    if (const BuildTask* rc = host_.run_config(); rc && !rc->matlab.empty() && u.from.starts_with(rc->name)) return debug_matlab(*rc);
     // (A board's firmware is never debugged as a program of this machine's.)
     if (const BuildTask* rc = host_.run_config(); rc && rc->board.set && rc->debug.adapter.empty() && u.from.starts_with(rc->name)) {
         u.error = undebuggable_why(*rc);
@@ -4851,6 +4889,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     else if (board) dbg = "gdb with " + board_preset(board->board);
     else if (u.conf.adapter == "lldb-dap" || u.conf.adapter == "gdb" || u.conf.adapter == "debugpy") dbg = u.conf.adapter;
     else if (!u.conf.adapter.empty()) dbg = adapter_name(u.conf.adapter);
+    else if (rc && !rc->matlab.empty() && u.from.starts_with(rc->name)) dbg = "MATLAB's, in a terminal";
     else if (u.program.ends_with(".py") || u.program.starts_with("-m ")) dbg = "debugpy";
     else if (!u.used.empty() && u.used != "debugpy" && !u.board) dbg = u.used;
 #if defined(__APPLE__)

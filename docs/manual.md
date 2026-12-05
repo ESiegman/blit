@@ -2623,8 +2623,15 @@ README says (`npm install`, `npm run package`) and put a
 /path/to/out/index.js "$@"`. blit gives it the MATLAB it finds as
 `MATLAB.installPath`: the `matlab` on the `PATH`, else the newest
 `/Applications/MATLAB_R*.app` on a Mac, `/usr/local/MATLAB/R*`,
-`/opt/MATLAB/R*` or `~/MATLAB/R*` elsewhere. Settings of its own win,
-and its usage data stays off unless they say otherwise:
+`/opt/MATLAB/R*` or `~/MATLAB/R*` elsewhere. A MATLAB is heavy (about
+1.5 GB, and a licence's seat), so a project has one server: its folder is
+the nearest with a `buildfile.m`, a MATLAB Project's `.prj`, a
+`startup.m`, a `.blit` or a `.git`, never a package's (`+pkg`), a
+class's (`@Shape`) or a `private` folder; where nothing marks one, the
+folder worked in. When a server stops (blit quits, the settings change),
+the MATLAB it started goes too: a few seconds later, any still there are
+ended. Settings of its own win, and its usage data stays off unless they
+say otherwise:
 
 ```lua
 blit.opt.lsp.servers["matlab-language-server"] = {
@@ -4690,9 +4697,22 @@ as written, a title or a heading as a `%%` section line, its text as `%`
 comment lines (equations, pictures and the outputs saved with it are left
 out). A MAT-file opens as a table ("Tables", below).
 
-There is no MATLAB debugger yet: MathWorks' language server has one (its
-debug adapter's messages go inside the language server's own, and the
-code runs in the MATLAB it started), which blit does not talk to yet.
+**Debugging and profiling a MATLAB run configuration** are MATLAB's
+own, not a native debugger's or profiler's on its launcher:
+
+- **F5** starts MATLAB at its prompt in a terminal tab, sets the
+  breakpoints in `.m` files there (`dbstop`, with their conditions), and
+  runs the statement: it stops at them at `K>>`, where `dbstep`,
+  `dbcont`, `dbquit` and `whos` are MATLAB's (the Debug tab says the
+  debugger is "MATLAB's, in a terminal"). The Debug tab's own stepping
+  and variables are not for it yet: MathWorks' language server has a
+  debug adapter, whose messages go inside the language server's own,
+  which blit does not talk to yet.
+- **Record** (the Profile tab) runs the statement with `matlab -batch`
+  under MATLAB's profiler (`profile on`, the statement, `profile off`),
+  and `blit_profile` (beside `blit_figures`) writes what it timed for
+  blit: a profile of the functions, each one's time shared out among its
+  callers, with each line's time and how often it ran beside the code.
 
 ### Another editor's tasks and launch configurations
 

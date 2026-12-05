@@ -8,16 +8,19 @@
 # NAME.png, if there is one: put into the Plots tab's folder (BLIT_PLOTS)
 # as MATLAB would leave it, its title NAME's, but only where blit put
 # blit_figures.m on MATLABPATH. Every run is written down in
-# $FAKE_MATLAB_LOG, if set: its folder, its arguments, MATLABPATH.
+# $FAKE_MATLAB_LOG, if set: its folder, its arguments, MATLABPATH. Under
+# MATLAB's profiler ("profile on; NAME; profile off; blit_profile('FILE')",
+# as Record runs it), NAME.profile.json is what blit_profile writes, where
+# blit put blit_profile.m on MATLABPATH.
 statement=
 while [ $# -gt 0 ]; do
     case "$1" in
-        -batch) statement="$2"; shift 2 ;;
+        -batch|-r) statement="$2"; shift 2 ;;  # (-r: started at its prompt, as blit's debugging does)
         *) shift ;;
     esac
 done
 [ -n "$FAKE_MATLAB_LOG" ] && printf '%s|%s|%s\n' "$(pwd -P)" "$statement" "$MATLABPATH" >>"$FAKE_MATLAB_LOG"
-name=$(printf '%s' "$statement" | sed 's/[^A-Za-z0-9_.>].*//')
+name=$(printf '%s' "$statement" | sed 's/^profile on; //; s/[^A-Za-z0-9_.>].*//')
 status=0
 [ -f "$name.status" ] && status=$(cat "$name.status")
 [ -f "$name.out" ] && cat "$name.out"
@@ -36,6 +39,19 @@ case "$statement" in
             cp "$name.png" "$BLIT_PLOTS/$stamp.part"
             mv "$BLIT_PLOTS/$stamp.part" "$BLIT_PLOTS/$stamp.png"
         fi
+        ;;
+esac
+case "$statement" in
+    *"blit_profile('"*)
+        out=$(printf '%s' "$statement" | sed "s/.*blit_profile('//; s/').*//")
+        found=
+        old_ifs=$IFS
+        IFS=:
+        for d in $MATLABPATH; do
+            [ -f "$d/blit_profile.m" ] && found=1
+        done
+        IFS=$old_ifs
+        [ -n "$found" ] && [ -f "$name.profile.json" ] && cp "$name.profile.json" "$out"
         ;;
 esac
 exit "$status"

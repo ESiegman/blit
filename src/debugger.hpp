@@ -145,6 +145,7 @@ public:
     void debug_session_take(const std::vector<std::string>& lines);
     std::vector<u64> debug_break_lines(u64 doc, const Editor& ed);  // (the file's breakpoints' lines, from 0: the scroll bar's marks)
     void debug_start();
+    void debug_matlab(const BuildTask& rc);  // (a MATLAB run configuration: MATLAB's debugger, in a terminal)
     // A session's start (appdebug.cpp): the debugger started, then told to
     // launch, to attach to a process, or to open a core file.
     bool debug_open(const std::string& near, const std::string& dir, bool python, const std::string& adapter = {});

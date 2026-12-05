@@ -84,6 +84,7 @@ struct BuildTask {
     bool config = false;
     std::string program;           // its full path (from the folder's, when written relative)
     std::string args;              // as one line, as a shell splits it
+    std::string matlab;            // a MATLAB run configuration's statement (`program` its matlab): F5 and Record use MATLAB's own
     std::vector<std::string> env;  // "NAME=value" (a run configuration's: its own, then the environment chosen's)
     std::vector<std::string> own_env;  // (a run configuration's own, before the environment chosen)
     std::string before;           // a task of the Build tab's to run first (its name)

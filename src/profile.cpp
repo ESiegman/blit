@@ -1718,6 +1718,94 @@ struct ProfileJob::Impl {
         set(kDone, "Done");
     }
 
+    // A MATLAB run configuration's: its statement run by `matlab -batch`
+    // under MATLAB's own profiler (profile on, the statement, profile off),
+    // what it timed written by blit_profile (a function blit writes and puts
+    // on MATLABPATH, appplots.cpp) and read: each function's time, its
+    // callers', and each line's.
+    template <class Clean>
+    void matlab(const ProfileRequest& req, std::shared_ptr<Profile> p, const std::string& host, const std::string& there, const std::string& cwd, const std::string& dir,
+                const std::shared_ptr<Remote>& remote, Clean& clean) {
+        if (remote) {
+            clean();
+            return fail("MATLAB's profiler records a run on this machine (blit_profile is written here)");
+        }
+        if (req.kind != ProfileRequest::kTime) {
+            clean();
+            return fail("MATLAB's profiler records a MATLAB program's time");
+        }
+        auto q = [](const std::string& w) {
+            std::string out = "'";
+            for (const char c : w) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
+            return out + "'";
+        };
+        auto m_quote = [](const std::string& v) {  // (a MATLAB string)
+            std::string out = "'";
+            for (const char c : v) out += c == '\'' ? std::string("''") : std::string(1, c);
+            return out + "'";
+        };
+        const std::string file = dir + "/profile.json";
+        std::string statement(req.matlab);
+        while (!statement.empty() && (statement.back() == ' ' || statement.back() == ';' || statement.back() == ',')) statement.pop_back();
+        const std::string m = "profile on; " + statement + "; profile off; blit_profile(" + m_quote(file) + ")";
+        std::string sh;
+        for (const std::string& e : req.env) sh += "export " + q(e) + "\n";
+        sh += "exec \"$@\"\n";
+        std::vector<std::string> argv{"/bin/sh", "-c", sh, "sh", there, "-batch", m};
+        for (size_t k = 0; k < req.args.size(); ++k) {  // (its own -batch and statement left out: the one above is run)
+            if (req.args[k] == "-batch") {
+                ++k;
+                continue;
+            }
+            argv.push_back(req.args[k]);
+        }
+        Run r;
+        std::string err;
+        if (!start(remote, argv, cwd, &r, &err)) {
+            clean();
+            return fail(err);
+        }
+        {
+            std::lock_guard lock(mu);
+            run = r;
+            recording = true;
+            started = std::chrono::steady_clock::now();
+        }
+        set(kRecording, "Recording, with MATLAB's profiler");
+        if (stop) r.signal(SIGINT);
+        std::string output, rec_err;
+        const int code = finish(r, &output, &rec_err, 64 * 1024);
+        {
+            std::lock_guard lock(mu);
+            recording = false;
+        }
+        p->output = output.empty() ? rec_err : output + (rec_err.empty() ? "" : "\n" + rec_err);
+        if (quit) {
+            clean();
+            return fail("Stopped");
+        }
+        set(kReading, "Reading what MATLAB's profiler timed");
+        Profile got;
+        std::string why;
+        const bool ok = req.reader && req.reader(file, {}, &got, &why);
+        clean();
+        if (!ok) {
+            const std::string said = last_line(p->output);
+            return fail("MATLAB's profiler timed nothing that could be read" + (code != 0 ? " (MATLAB ended with " + std::to_string(code) + (said.empty() ? std::string() : ": " + said) + ")" : why.empty() ? std::string() : ": " + why));
+        }
+        got.program = statement;  // (what was run: MATLAB's own program is the same for every one)
+        got.when = p->when;
+        got.output = p->output;
+        got.kind = "time";
+        auto res = std::make_shared<Profile>(std::move(got));
+        res->finish();
+        {
+            std::lock_guard lock(mu);
+            result = std::move(res);
+        }
+        set(kDone, "Done");
+    }
+
     // The GPU's (a program with HIP's code in it): rocprofv3 or
     // rocprof-compute run on the program's machine, what they make kept
     // beside the project there (.blit/profiles/gpu), then read.
@@ -2048,6 +2136,7 @@ struct ProfileJob::Impl {
             }
         };
 
+        if (!req.matlab.empty()) return matlab(req, p, host, there, cwd, dir, remote, clean);
         if (!req.python.empty()) return python(req, p, host, there, cwd, dir, remote, clean);
         if (req.kind == ProfileRequest::kAllocations) return allocations(req, p, there, cwd, dir, remote != nullptr, clean);
 
