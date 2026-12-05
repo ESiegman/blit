@@ -279,6 +279,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             add_path(folder, 2);
             std::string settings = init_path_;
             home_short(settings);
+            if (fs_kind(init_path_) != 1) settings += " (not made yet)";  // (a click makes it, from the template)
             u.right.push_back({std::move(settings), ink::kMuted, kSettings, 2, 1});
         } else {
             const GitSummary g = git_summary();  // (git_gen_ above says when this changes)
