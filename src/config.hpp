@@ -170,6 +170,7 @@ struct Config {
     std::map<std::string, PortPreset> remote_ports;    // remote.ports.NAME
     u32 remote_poll = 5;  // seconds between looks at another machine's folder where its agent cannot watch it (remotewatch.hpp)
     bool tab_bar = true;        // the row of open files along the top
+    bool toolbar = true;        // the studio frame: a toolbar, labelled tool window strips, headers (appstudio.cpp); off: the plain one
     bool status_bar = true;     // the row across the bottom: the repository, the file, the cursor, problems
     bool breadcrumbs = true;
     bool sticky_scroll = true;

@@ -403,13 +403,14 @@ struct Parser {
             c.presentation_size = static_cast<float>(n);
             return;
         }
-        if (key == "editor.line_numbers" || key == "editor.relative_numbers" || key == "editor.indent_guides" || key == "editor.tab_bar" || key == "editor.status_bar" || key == "editor.start_screen" ||
+        if (key == "editor.line_numbers" || key == "editor.relative_numbers" || key == "editor.indent_guides" || key == "editor.tab_bar" || key == "editor.toolbar" || key == "editor.status_bar" || key == "editor.start_screen" ||
             key == "editor.restore" || key == "scroll.momentum" || key == "editor.modal" || key == "editor.breadcrumbs" || key == "editor.sticky_scroll" || key == "editor.close_pairs" || key == "editor.local_history" || key == "editor.minimap" || key == "editor.spell_check" || key == "editor.soft_wrap" || key == "panel.watch" || key == "updates.check") {
             bool* out = key == "editor.modal"          ? &c.modal
                         : key == "editor.line_numbers" ? &c.line_numbers
                         : key == "editor.relative_numbers" ? &c.relative_numbers
                         : key == "editor.indent_guides" ? &c.indent_guides
                         : key == "editor.tab_bar"       ? &c.tab_bar
+                        : key == "editor.toolbar"       ? &c.toolbar
                         : key == "editor.status_bar"    ? &c.status_bar
                         : key == "editor.start_screen"  ? &c.start_screen
                         : key == "editor.restore"       ? &c.restore
@@ -1058,6 +1059,7 @@ const Getter kGetters[] = {
     BLIT_GET("editor.relative_numbers", flag(c.relative_numbers)),
     BLIT_GET("editor.indent_guides", flag(c.indent_guides)),
     BLIT_GET("editor.tab_bar", flag(c.tab_bar)),
+    BLIT_GET("editor.toolbar", flag(c.toolbar)),
     BLIT_GET("editor.status_bar", flag(c.status_bar)),
     BLIT_GET("editor.start_screen", flag(c.start_screen)),
     BLIT_GET("editor.breadcrumbs", flag(c.breadcrumbs)),

@@ -836,6 +836,7 @@ tab...); `indent_width` sets it by hand. The colours are the theme's
 
 ```lua
 blit.opt.editor.tab_bar = true         -- each of these can be switched off
+blit.opt.editor.toolbar = true         -- the toolbar, tool window strips and headers (false: the plain frame)
 blit.opt.editor.status_bar = true
 blit.opt.editor.line_numbers = true
 blit.opt.editor.relative_numbers = true  -- false: every line its own number

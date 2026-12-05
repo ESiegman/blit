@@ -202,7 +202,7 @@ std::vector<FoundTarget> find_targets(const std::string& root) {
 
 // ---------------------------------------------------------------- sizes
 
-bool App::studio_on() const { return font_ && focus_mode_ == kFocusNone && cfg_.tab_bar; }
+bool App::studio_on() const { return font_ && focus_mode_ == kFocusNone && cfg_.tab_bar && cfg_.toolbar; }
 int App::pt(float points) const { return static_cast<int>(std::lround(points * scale_)); }
 int App::toolbar_px() const { return studio_on() ? pt(40) : 0; }
 int App::strip_px() const { return studio_on() ? pt(52) : 0; }

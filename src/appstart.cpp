@@ -795,6 +795,7 @@ void App::start_layout(FrameDesc& fd) {
         if (need() > room) logo = false;
         if (need() > room) hint = false, room = rows > 4 ? rows - 4 : 0;
         while (need() > room && recent_room > 0) --recent_room;
+        if (ui_ && studio_on()) recent_room = shown;  // (the studio frame's page lays them out itself: all kept, for their keys)
         s.items.resize(actions + recent_room);
         s.sel = std::min(s.sel, s.items.size() - 1);
         page_column(cols, s.left, s.width);

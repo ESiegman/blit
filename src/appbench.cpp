@@ -999,6 +999,21 @@ void App::run_script(const char* script) {
             if (alt) SDL_SetModState(held);
             script_mouse_x = x;
             script_mouse_y = y;
+        } else if (verb == "clickat") {  // clickat:LINE,COL[,CLICKS], a click on that character (from 1) of the split in front, wherever the frame puts it
+            int line = 1, col = 1, clicks = 1;
+            std::sscanf(arg.c_str(), "%d,%d,%d", &line, &col, &clicks);
+            const Pane& pn = *pane_;
+            const int cw = font_->cell_w(), ch = font_->cell_h();
+            const float px = static_cast<float>(pn.text_x + pad_x_ + (col - 1) * cw + cw / 2) - static_cast<float>(pn.scroll_x);
+            const float py = static_cast<float>(pn.text_y + (line - 1) * ch + ch / 2) - static_cast<float>(pn.scroll_y);
+            e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            e.button.button = SDL_BUTTON_LEFT;
+            e.button.x = px / density_;
+            e.button.y = py / density_;
+            e.button.clicks = static_cast<Uint8>(clicks);
+            handle(e);
+            script_mouse_x = e.button.x;
+            script_mouse_y = e.button.y;
         } else if (verb == "release") {  // (where the mouse last was, as a real one says)
             e.type = SDL_EVENT_MOUSE_BUTTON_UP;
             e.button.button = SDL_BUTTON_LEFT;

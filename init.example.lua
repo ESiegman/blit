@@ -184,6 +184,7 @@
 -- blit.opt.editor.modal = true          -- Vim's modes and keys (Normal, Insert, Visual, the : line); false: typing types
 -- blit.opt.editor.tab_width = 4         -- columns between tab stops
 -- blit.opt.editor.tab_bar = true        -- the row of open files along the top
+-- blit.opt.editor.toolbar = true        -- the toolbar, the tool window strips and headers (off: the plain frame)
 -- blit.opt.editor.status_bar = true     -- the row across the bottom: the repository, the file, the cursor, problems
 -- blit.opt.editor.breadcrumbs = true    -- under each split's tabs: the folders, the file, the definitions the cursor is in
 -- blit.opt.editor.sticky_scroll = true  -- the lines that open the scopes at the top of the view, pinned there
