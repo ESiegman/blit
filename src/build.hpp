@@ -230,5 +230,9 @@ std::vector<BuildTask> detect_builds(const std::string& root, const std::vector<
 // looked for on the folder's machine (once there, then kept).
 bool find_esp_idf(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>& out);
 bool find_platformio(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>& out);
+// Why ESP-IDF cannot be used on the machine of `where` (a folder, here or
+// "ssh://host/..."): "ESP-IDF is not installed on lab (not in IDF_PATH, ~/esp
+// or ~/.espressif)"; "" where it is. (A worker's call, kept as find_esp_idf's.)
+std::string esp_idf_missing(const std::string& where);
 
 }  // namespace blit

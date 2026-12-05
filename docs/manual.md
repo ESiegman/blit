@@ -6130,7 +6130,9 @@ form has its kind, name, location (any folder, or `ssh://host/...` to
 make it on another machine), whether it is a git repository, and the
 kind's own choices. Up and Down move, Left and Right (or Space) change a
 choice or a switch, Enter types into a line or looks up libraries, and
-Cmd+Enter (or Enter on Create) makes it. Under the form it says which
+Cmd+Enter (or Enter on Create) makes it. Under the chosen row, set in a
+little, is what that row is for (a kind's description, what a choice
+does). Under the form it says which
 files it writes and what it runs once they are written. Creating happens on
 a thread: Create says *Creating…*, the form keeps answering, and the main
 file opens when the project is made; one that cannot be made says why on
@@ -6220,9 +6222,15 @@ away) and the search comes back for the next. Where they come from:
   cannot be fetched, the search says why under it (curl's own words, or
   `curl is not installed on this Mac`).
 
-HIP where ROCm is not (on a Mac) says so beside the kind, `No ROCm on
-this Mac`, and under the form that a Location of `ssh://host/...` makes
-it on a machine that has it.
+A kind whose tools the machine has not got says so beside the kind and
+under it, once what the machine has has been looked at: HIP where ROCm
+is not (`No ROCm on this Mac`); FPGA without Vivado; Verilog and FPGA
+without the testbench's simulator, or without Verilator while its lint is
+on; STM32 without Arm's GCC (where its toolchain file looks for it, below)
+or the flasher chosen (dfu-util, probe-rs); ESP-IDF without the IDF (in
+`IDF_PATH`, `~/esp` or `~/.espressif`); MATLAB without MATLAB. Such a
+project is made all the same; a Location of `ssh://host/...` makes it on
+a machine that has them.
 A Python project's manager is uv where uv is installed, else pip, and the
 Manager row then says so (`uv is not installed on this Mac, so pip is
 used`). On another machine all of this is that machine's: its vcpkg,

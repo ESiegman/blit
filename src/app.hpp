@@ -1496,6 +1496,8 @@ private:
     void project_created();
     void project_wait();    // (for the tests: until what the form waits for has come)
     std::string project_dump();
+    std::string project_note();   // the chosen row's note as drawn under it (for the tests)
+    std::string project_lacks();  // what the chosen kind needs that the machine has not got ("" all there, or not looked at yet)
     std::string project_facts_dump();
     void project_cells(u32 cols, u32 rows);
     void project_facts();  // what the machine the project goes on has (vcpkg, ROCm, GPUs, uv, pkg-config), looked for on a thread

@@ -1743,6 +1743,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", project_facts_dump().c_str());
         } else if (verb == "projectdump") {
             std::fprintf(stderr, "%s\n", project_dump().c_str());
+        } else if (verb == "projectnote") {  // the chosen row's note, as drawn under it (after a frame): "under Name: ..."
+            std::fprintf(stderr, "%s\n", project_note().c_str());
         } else if (verb == "mdpreview") {  // the Markdown preview of the file in front
             md_open();
         } else if (verb == "mdwait") {  // every preview drawn as its text is now (they are drawn on a thread)
