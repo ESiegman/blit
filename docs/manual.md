@@ -4753,7 +4753,8 @@ own, not a native debugger's or profiler's on its launcher:
   breakpoints in `.m` files there (`dbstop`, with their conditions), and
   runs the statement: it stops at them at `K>>`, where `dbstep`,
   `dbcont`, `dbquit` and `whos` are MATLAB's (the Debug tab says the
-  debugger is "MATLAB's, in a terminal"). The Debug tab's own stepping
+  debugger is "MATLAB's, in a terminal", and under it the statement in
+  place of the program's arguments). The Debug tab's own stepping
   and variables are not for it yet: MathWorks' language server has a
   debug adapter, whose messages go inside the language server's own,
   which blit does not talk to yet.

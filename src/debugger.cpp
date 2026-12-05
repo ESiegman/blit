@@ -4889,12 +4889,13 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     // configuration's, debugpy for Python, Xcode's lldb-dap on a Mac.
     const BuildTask* rc = host_.run_config();
     const BuildTask* board = debug_board_config();
+    const bool by_matlab = rc && !rc->matlab.empty() && u.from.starts_with(rc->name);
     std::string dbg;
     if ((u.state == State::kRunning || u.state == State::kStopped) && !u.used.empty()) dbg = u.used;
     else if (board) dbg = "gdb with " + board_preset(board->board);
     else if (u.conf.adapter == "lldb-dap" || u.conf.adapter == "gdb" || u.conf.adapter == "debugpy") dbg = u.conf.adapter;
     else if (!u.conf.adapter.empty()) dbg = adapter_name(u.conf.adapter);
-    else if (rc && !rc->matlab.empty() && u.from.starts_with(rc->name)) dbg = "MATLAB's, in a terminal";
+    else if (by_matlab) dbg = "MATLAB's, in a terminal";
     else if (u.program.ends_with(".py") || u.program.starts_with("-m ")) dbg = "debugpy";
     else if (!u.used.empty() && u.used != "debugpy" && !u.board) dbg = u.used;
 #if defined(__APPLE__)
@@ -4927,7 +4928,12 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     } else {
         add(State::kProgram, 0, u.program.empty() ? "Choose a program\xE2\x80\xA6" : fit_text(shown(u.program), cols > 2 ? cols - 2 : 1, true), u.program.empty() ? ink::kMuted : ink::kText, 2);
     }
-    if (!firmware) {
+    if (!firmware && by_matlab) {  // (MATLAB at its prompt runs the statement, not its launcher's -batch: that, as run.json writes it)
+        add(State::kArgs, 0, "Statement", ink::kHeading);
+        add(State::kArgs, 0, fit_text(rc->matlab, cols > 2 ? cols - 2 : 1), ink::kText, 2);
+        add(State::kCwd, 0, "Working directory", ink::kHeading);
+        add(State::kCwd, 0, u.cwd.empty() ? "The program's folder" : fit_text(shown(u.cwd), cols > 2 ? cols - 2 : 1, true), u.cwd.empty() ? ink::kMuted : ink::kText, 2);
+    } else if (!firmware) {
         add(State::kArgs, 0, "Arguments", ink::kHeading);
         add(State::kArgs, 0, u.args.empty() ? "None" : u.args, u.args.empty() ? ink::kMuted : ink::kText, 2);
         add(State::kCwd, 0, "Working directory", ink::kHeading);
@@ -4965,7 +4971,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     if (u.state == State::kIdle) {
         control(State::kStart, "\xE2\x96\xB6", "Start", "F5", ink::kAccentStrong);
         const bool flashing = u.board_waiting && (host_.flash_busy() || host_.build_first_busy());  // (F5 on a board: its session follows)
-        if (const BuildTask* rc = host_.run_config(); rc && rc->board.set && !board_preset(rc->board).empty() && !flashing) control(State::kAttachBoard, "\xE2\x86\xB3", "Attach to the board", "");
+        if (rc && rc->board.set && !board_preset(rc->board).empty() && !flashing) control(State::kAttachBoard, "\xE2\x86\xB3", "Attach to the board", "");
     } else if (u.state == State::kStarting) {  // (F5 again, or Shift+F5, calls it off)
         control(State::kStop, "\xE2\x96\xA0", "Cancel", "F5");
     } else if (u.state == State::kStopped && u.snapshot()) {  // (py-spy's dump: taken again, or closed)
