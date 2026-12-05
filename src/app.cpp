@@ -1913,6 +1913,7 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
     tabs_layout(px_w_, px_h_, fd, focused);
     crumbs_layout(fd, focused);
     sticky_layout(fd, v);
+    if (p.doc->ui_face) ui_view_layout(fd, v);
     ruler_layout(v);
 }
 

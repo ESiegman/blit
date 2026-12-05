@@ -27,6 +27,7 @@
 
 #include "app.hpp"
 #include "fsio.hpp"
+#include "keymap.hpp"
 #include "look.hpp"
 #include "remote.hpp"
 #include "tabbar.hpp"
@@ -133,6 +134,8 @@ struct App::Studio {
     size_t target = 0;
     Chrome ink{};
     float shadow_bg[4] = {};
+    std::vector<std::vector<u32>> cells;  // (ui_cells: the chrome popups' cells, their words taken out)
+    std::vector<u32> page[kMaxViews];     // (ui_view_layout: each view's cells)
 };
 
 namespace {
@@ -300,8 +303,174 @@ void App::studio_begin(int w, int h, FrameDesc& fd) {
 }
 
 void App::studio_end(int w, int h, FrameDesc& fd) {
-    (void)w, (void)h, (void)fd;
-    if (studio_) studio_->ui.end();
+    (void)w, (void)h;
+    if (!studio_) return;
+    ui_cells(fd);
+    studio_->ui.end();
+}
+
+// A page of blit's own (Settings) in the UI face: its text view's cells,
+// filled as the view fills them, in a popup over it, which ui_cells then
+// draws in the UI face; the cursor's line lit as a chosen row is.
+void App::ui_view_layout(FrameDesc& fd, const TextView& v) {
+    if (!studio_on() || !studio_ || !v.buf || !v.grid.cols || !v.grid.rows || fd.popup_count >= std::size(fd.popups) || fd.view_count == 0) return;
+    std::vector<u32>& cells = studio_->page[fd.view_count - 1];
+    cells.assign(static_cast<size_t>(v.grid.cols) * v.grid.rows, 0);
+    GridSpec g = v.grid;
+    g.pict_rows = nullptr;
+    g.has_sel = false;
+    fill_grid(*v.buf, *font_, g, cells.data());
+    const Editor& ed = pane_->doc->ed;
+    const i64 row = g.row_of(ed.buf.line_of(ed.cursor()));
+    if (row >= 0 && static_cast<u32>(row) < g.rows)
+        for (u32 c = 0; c < g.cols; ++c) cells[static_cast<size_t>(row) * g.cols + c] |= kCellSelected;
+    Popup& p = fd.popups[fd.popup_count++];
+    p = Popup{};
+    p.x = v.x, p.y = v.y, p.w = v.w, p.h = v.h;
+    p.pad_x = -static_cast<int>(v.origin[0]);
+    p.pad_y = -static_cast<int>(v.origin[1]);
+    p.cols = g.cols;
+    p.rows = g.rows;
+    p.cells = cells.data();
+    p.border_px = 0;
+    p.bg = theme_.bg;
+    p.ui = true;
+    p.code_inks = 0;
+    const Look lk = look();
+    if (lk.pill > 0) p.pill = lk.pill;
+}
+
+// The chrome's popups in the UI face: each run of words in a row (one ink,
+// one weight, single spaces inside it) drawn as a label at its first
+// cell's column, and taken out of the cells, which keep their backgrounds,
+// what is chosen and under the mouse. Columns stay where the grid has them,
+// so lists and tables line up as they did. What is code stays in the code
+// font: rows flagged so, the syntax inks, box drawing, icons of the font's
+// own, and anything that is not one character a cell.
+void App::ui_cells(FrameDesc& fd) {
+    Studio& s = *studio_;
+    if (!s.ui.ok() || !font_ || !studio_on()) return;
+    UiPaint& ui = s.ui;
+    Font& font = *font_;
+    const int cw = font.cell_w(), ch = font.cell_h();
+    const float size = std::clamp(font.px() / std::max(scale_, 0.5f) * 0.94f, 10.0f, 16.0f);
+    size_t used = 0;
+    constexpr u32 kHalf = 0xFFFFFFFFu;  // (the right half of a wide character)
+    struct Run {
+        u32 c0, last, ink;
+        bool bold;
+        u32 gap;       // blank cells before it, since the run before
+        bool barrier;  // a glyph that stays (an icon) is between it and the run before
+        std::string text;
+    };
+    std::vector<Run> runs;
+    auto blank = [](u32 cell) {
+        const u32 slot = cell & 0xFFFF;
+        return slot == 0 || (slot < 4 * 128 && (slot & 127) == ' ');
+    };
+    for (u32 i = 0; i < fd.popup_count; ++i) {
+        Popup& p = fd.popups[i];
+        if (!p.ui || !p.cells || !p.cols || !p.rows || p.opacity <= 0) continue;
+        if (used == s.cells.size()) s.cells.emplace_back();
+        std::vector<u32>& out = s.cells[used++];
+        out.assign(p.cells, p.cells + static_cast<size_t>(p.cols) * p.rows);
+        const float* inks = p.palette ? p.palette : &fd.theme.palette[0][0];
+        ui.after(i + 1);
+        ui.clip(std::max(p.x, 0), std::max(p.y, 0), p.x + p.w, p.y + p.h);
+        u32 code = p.cols;  // (this row's)
+        // A cell's character for the UI face; 0: it stays a glyph; ' ': blank.
+        auto take = [&](u32 cell, bool* bold, u32 at) -> u32 {
+            if (blank(cell)) return ' ';
+            if (at >= code) return 0;
+            const u32 ink = (cell >> kCellInkShift) & 31;
+            if (p.code_inks >> ink & 1) return 0;
+            const u32 sc = font.slot_char(cell);
+            if (sc & Font::kRightHalf) return kHalf;
+            const u32 cp = sc & 0x1FFFFF;
+            if (!cp || cp < 0x20 || (cp >= 0x2500 && cp <= 0x259F) || (cp >= 0x2800 && cp <= 0x28FF) || (cp >= 0xE000 && cp <= 0xF8FF) || cp >= 0xF0000) return 0;
+            *bold = ((sc >> 21) & Font::kBold) != 0;
+            return cp;
+        };
+        for (u32 r = 0; r < p.rows; ++r) {
+            code = p.code_from ? std::min<u32>(p.code_from[r], p.cols) : p.cols;
+            if (code == 0) continue;
+            u32* row = out.data() + static_cast<size_t>(r) * p.cols;
+            const int y = p.y + p.pad_y + static_cast<int>(r) * ch;
+            if (y + ch <= p.y || y >= p.y + p.h) continue;
+            // The row's runs: one ink, one weight, through single spaces.
+            runs.clear();
+            u32 gap = 0;
+            bool barrier = false;
+            for (u32 c = 0; c < p.cols;) {
+                bool bold = false;
+                const u32 cp = take(row[c], &bold, c);
+                if (cp == ' ') {
+                    ++gap, ++c;
+                    continue;
+                }
+                if (cp == 0 || cp == kHalf) {
+                    barrier = true, gap = 0, ++c;
+                    continue;
+                }
+                Run run{c, c, (row[c] >> kCellInkShift) & 31, bold, gap, barrier, {}};
+                u32 k = c;
+                while (k < p.cols) {
+                    bool b = false;
+                    const u32 q = take(row[k], &b, k);
+                    if (q == kHalf) {
+                        ++k;
+                        continue;
+                    }
+                    if (q == ' ') {
+                        bool b2 = false;
+                        const u32 next = k + 1 < p.cols ? take(row[k + 1], &b2, k + 1) : 0;
+                        if (next == 0 || next == ' ' || next == kHalf || ((row[k + 1] >> kCellInkShift) & 31) != run.ink || b2 != run.bold) break;
+                        run.text += ' ';
+                        ++k;
+                        continue;
+                    }
+                    if (!q || ((row[k] >> kCellInkShift) & 31) != run.ink || b != run.bold) break;
+                    append_utf8(&run.text, q);
+                    run.last = k++;
+                }
+                runs.push_back(std::move(run));
+                gap = 0, barrier = false;
+                c = k;
+            }
+            const int space = ui.text_w(" ", size);  // (the regular weight's: the semibold face's is wider than it reads)
+            // Drawn in segments: runs a space or less apart follow one
+            // another as the face spaces them; one further off (a column)
+            // starts at its own cell.
+            const int left = p.x + p.pad_x;
+            for (size_t a = 0; a < runs.size();) {
+                size_t e = a + 1;
+                while (e < runs.size() && runs[e].gap <= 1 && !runs[e].barrier) ++e;
+                // Room: to the next cell that is not blank after the segment.
+                u32 to = runs[e - 1].last + 1;
+                if (to < p.cols && (font.slot_char(row[to]) & Font::kRightHalf)) ++to;
+                while (to < p.cols && blank(row[to])) ++to;
+                const int limit = left + static_cast<int>(to) * cw - (to < p.cols ? cw / 2 : 0);
+                int pen = left + static_cast<int>(runs[a].c0) * cw;
+                // What ends at the row's end (keys, counts) is set flush right.
+                if (to >= p.cols && runs[e - 1].last + 2 >= p.cols && runs[a].c0 * 2 > p.cols) {
+                    int width = 0;
+                    for (size_t j = a; j < e; ++j) width += ui.text_w(runs[j].text, size, runs[j].bold) + (j > a && runs[j].gap ? space : 0);
+                    pen = std::max(pen - cw * 2, left + static_cast<int>(runs[e - 1].last + 1) * cw - width);
+                }
+                for (size_t j = a; j < e && pen < limit; ++j) {
+                    const Run& run = runs[j];
+                    if (j > a) pen += run.gap ? space : 0;
+                    pen += ui.text(pen, y, ch, run.text, size, inks + static_cast<size_t>(run.ink) * 4, run.bold, std::max(limit - pen, cw));
+                }
+                for (size_t j = a; j < e; ++j)
+                    for (u32 c = runs[j].c0; c <= runs[j].last + 1 && c < p.cols; ++c)
+                        if (c <= runs[j].last || (font.slot_char(row[c]) & Font::kRightHalf)) row[c] = (row[c] & ~0xFFFFu) | ' ';
+                a = e;
+            }
+        }
+        p.cells = out.data();
+    }
+    ui.unclip();
 }
 
 // The toolbar, the strips and the side panel's header (after the panel is laid out).

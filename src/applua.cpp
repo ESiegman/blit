@@ -2116,6 +2116,8 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
         p.w = static_cast<int>(cols) * cw + 2 * pad_x;
         p.h = static_cast<int>(rows) * ch + 2 * pad_y;
         p.border_px = border;
+        p.ui = true;  // (a script's box: in the UI face, but for what it marks as code)
+        p.code_from = f.box.code_rows();
         const int bottom = h - vim_px() - status_px();
         switch (f.at) {
             case kAtCenter:
@@ -2263,7 +2265,8 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
             y -= gap;
             p.border_px = border;
             t.x = p.x, t.y = p.y, t.w = p.w, t.h = p.h;
-            fx_float(p, kFxToast);
+            p.ui = true;
+        fx_float(p, kFxToast);
             p.radius = static_cast<float>(pt(3));
             const Chrome c = chrome();
             ui.over_popups();

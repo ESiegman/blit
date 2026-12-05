@@ -2258,6 +2258,8 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
     p.rows = s.box.rows;
     p.cells = s.box.cells.data();
     p.border_px = 0;
+    p.ui = true;  // (in the UI face, in the studio frame: App::ui_cells)
+    p.code_from = s.box.code_rows();
     // A field typed into is a tone of its own: the text's background, where
     // that is not the panel's; else a little of the way to the text's colour.
     float apart = 0;
@@ -2350,6 +2352,7 @@ void App::panel_menu_layout(int w, int h, FrameDesc& fd) {
     p.x = std::clamp(s.menu_x, 0, std::max(0, w - p.w));
     p.y = std::clamp(s.menu_y, 0, std::max(0, h - p.h));
     p.border_px = static_cast<float>(l.hair);
+    p.ui = true;
     s.menu_rect = {p.x, p.y, p.w, p.h};
     fx_float(p, kFxMenu);
 }

@@ -50,6 +50,8 @@ public:
     void end();
     // Later pictures are drawn over every popup added to the frame so far.
     void over_popups();
+    // Later pictures are drawn after this many of the frame's popups (over them, under the rest).
+    void after(u32 popups) { after_ = popups; }
     // Pictures from here on are kept inside this rectangle (x0 y0 x1 y1, px); none: the window.
     void clip(int x0, int y0, int x1, int y1);
     void unclip();

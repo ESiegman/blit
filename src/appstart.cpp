@@ -919,6 +919,8 @@ void App::start_layout(FrameDesc& fd) {
     q.cells = s.box.cells.data();
     q.border_px = 0;
     q.bg = theme_.bg;
+    q.ui = true;
+    q.code_from = s.box.code_rows();
     const Look lk = look();
     if (lk.pill > 0) {  // (the lit row a rounded bar, as in the side panel)
         q.pill = lk.pill;

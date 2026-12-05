@@ -1514,6 +1514,7 @@ void App::git_offer_layout(FrameDesc& fd) {
     p.x = std::clamp(o.x, 0, std::max(0, px_w_ - p.w));
     p.y = std::clamp(o.y + l.gap, 0, std::max(0, px_h_ - p.h));
     p.border_px = static_cast<float>(l.hair);
+    p.ui = true;
     o.rect = {p.x, p.y, p.w, p.h};
     fx_float(p, kFxMenu);
 }

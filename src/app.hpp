@@ -291,6 +291,7 @@ struct Doc {
     std::shared_ptr<struct TraceTab> trace;  // a trace's timeline: drawn over it too (apptrace.cpp)
     bool term_closed = false;        // (its program has ended, and that has been seen to)
     std::unique_ptr<Highlights> marks;
+    bool ui_face = false;  // a page of blit's own (Settings): its text drawn in the UI face (App::ui_view_layout)
     // The closers that Enter between a pair put on a line of their own
     // (appedit.cpp): where each is, moved with every edit, forgotten when
     // an edit takes it. The same closer typed on a blank line above with
@@ -2760,6 +2761,8 @@ private:
     void studio_layout(int w, int h, FrameDesc& fd);
     void studio_end(int w, int h, FrameDesc& fd);
     void studio_end_layout(int w, int h, FrameDesc& fd);  // the chooser and the tooltip, over everything
+    void ui_cells(FrameDesc& fd);
+    void ui_view_layout(FrameDesc& fd, const TextView& v);  // a ui_face doc's text, as a popup of its cells for ui_cells  // the chrome's popups (Popup::ui): their words in the UI face over their cells
     void studio_choose(int row);
     void studio_tabs(FrameDesc& fd, bool focused, bool keys);  // a split's tab bar, its labels in the UI face (after its box)
     void studio_crumbs(FrameDesc& fd, bool focused);           // and its path bar

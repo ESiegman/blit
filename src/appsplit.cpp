@@ -812,6 +812,7 @@ void App::splits_carry_layout(int w, int h, FrameDesc& fd) {
         p.y = std::clamp(static_cast<int>(d.y * density_) + ch / 2, 0, std::max(0, px_h_ - p.h));
         p.cells = d.ghost.cells.data();
         p.border_px = static_cast<float>(l.hair);
+        p.ui = true;
         fx_float(p, kFxGhost);
         if (l.box > 0) p.opacity *= 0.94f;  // (what it is over shows through a little)
     }

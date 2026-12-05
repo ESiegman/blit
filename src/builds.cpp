@@ -1789,6 +1789,7 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
         }
         shown = fit_text(shown, room);
         if (room) put(box, font, y, c + 2, shown, in);
+        if (room && !last && !run) box.code(y, c + 2);  // (its command: in the code font)
 #if BLIT_DEV
         u.drawn_rows.push_back(t.name + ": " + after);
         u.drawn_shown.push_back(t.name + ": " + (room ? shown : std::string()));
