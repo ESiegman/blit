@@ -853,7 +853,8 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
         const std::string pr = g.status.branch.empty() ? std::string() : host_.branch_pr(g.status.root, g.status.branch);
         if (!pr.empty()) counts += (counts.empty() ? "" : "  ") + pr;
         const u32 tail = (counts.empty() ? 0 : width_of(counts) + 1) + (state ? width_of(state) + 1 : 0);
-        u32 c = put(box, font, 1, 0, "\xE2\x8E\x87 ", ink::kMuted);  // a branch sign
+        // A branch sign, the status bar's: Powerline's where the font has it, else ⎇.
+        u32 c = put(box, font, 1, 0, font.has(0xE0A0) ? "\xEE\x82\xA0 " : "\xE2\x8E\x87 ", ink::kMuted);
         const std::string branch = g.status.branch.empty() ? "(no branch) " + g.status.head : g.status.branch;
         c = put(box, font, 1, c, fit_text(branch, cols > c + tail ? cols - c - tail : 1), ink::kText);
         if (!counts.empty()) c = put(box, font, 1, c + 1, counts, ink::kMuted);

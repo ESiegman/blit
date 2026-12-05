@@ -334,7 +334,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
 
             // The repository: the branch, and how it stands with the one it follows.
             if (g.repo) {
-                const char* branch_icon = font.has(0xE0A0) ? "\xEE\x82\xA0 " : font.has(0x2387) ? "\xE2\x8E\x87 " : "";
+                const char* branch_icon = font.has(0xE0A0) ? "\xEE\x82\xA0 " : "\xE2\x8E\x87 ";  // (the Git tab's too; ⎇ from a fallback face where the font has neither)
                 u.left.push_back({std::string(branch_icon) + (g.branch.empty() ? "(" + g.head + ")" : g.branch), ink::kText, kGitTab});
                 u.left.back().icon = static_cast<u32>(std::strlen(branch_icon));
                 std::string how;
