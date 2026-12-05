@@ -2170,7 +2170,8 @@ faces come from. A setting that is wrong is reported with the line of
 Cmd+B opens a panel down the left side of the window (pictured under
 [Looks](#looks), with its menu open). A row of tabs runs
 along its top; when their names do not all fit, the others shrink to their
-icons and the active one keeps its name, always in view. Ctrl+Tab and
+icons and the active one keeps its name, always in view; the mouse over
+an icon shows its name under it. Ctrl+Tab and
 Ctrl+Shift+Tab go to the next and the previous tab. Every list in it moves
 with Up and Down, `j` and `k`, Home and End (`gg` and `G`), and the row
 picked stays lit, more quietly, while the panel does not have the keyboard.

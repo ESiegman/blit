@@ -2127,6 +2127,18 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             if (any && !selected)
                 for (u32 c = 0; c < cols; ++c) row[c] |= kCellHover;
         }
+        // (A tab shrunk to its icon, under the mouse: its name, under it, over the row there.)
+        if (compact && s.hover_tab >= 0 && s.hover_tab != static_cast<int>(s.tab) && rows > 1) {
+            const std::string name = std::string(" ") + kTabs[s.hover_tab] + " ";
+            const int w = static_cast<int>(width_of(name));
+            if (w <= room) {
+                const int c0 = std::clamp(s.tab_x[s.hover_tab] - s.tab_scroll - 1, 0, room - w);
+                u32* row1 = box.cells.data() + cols;
+                for (int c = c0; c < c0 + w; ++c) row1[c] = 0;
+                put(box, font, 1, static_cast<u32>(c0), name, ink::kText);
+                for (int c = c0; c < c0 + w; ++c) row1[c] |= kCellHover;
+            }
+        }
     }
 
     Popup& p = fd.popups[fd.popup_count++];
