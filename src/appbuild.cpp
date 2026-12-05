@@ -266,6 +266,7 @@ void App::run_config_edit() { buildui_->builds.run_config_edit(); }
 const BuildTask* App::board_config() { return buildui_->builds.board_config(); }
 const BuildTask* App::board_config_on(const SerialPortId& port) { return buildui_->builds.board_config_on(port); }
 std::string App::build_chosen() const { return buildui_ ? buildui_->builds.build_chosen() : std::string(); }
+std::string App::build_program() { return buildui_ ? buildui_->builds.build_program() : std::string(); }
 void App::build_choose(const std::string& key) { buildui_->builds.build_choose(key); }
 bool App::run_config_choose(const std::string& name) { return buildui_ && buildui_->builds.run_config_choose(name); }
 void App::build_environment_apply() { buildui_->builds.build_environment_apply(); }

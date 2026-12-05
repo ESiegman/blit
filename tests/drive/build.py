@@ -842,6 +842,17 @@ def test_new_board_projects(t):
     t.check("the Build tab has buildtool's tasks", run(t, p + "/signal-lab", "buildwait;builddump").split(" | ")[0], "Run: >signal-lab")
 
 
+def test_the_program_the_build_made(t):
+    # No run configuration: Debug and Profile offer the program the build
+    # made (its newest; not its tests'), and take it.
+    setup(t)
+    w = t.path("ring")
+    t.write("ring/main.c", "int main(void) { return 0; }\n")
+    t.write("ring/Makefile", "all:\n\tmkdir -p build/debug\n\tcc main.c -o build/debug/ring\n\tcc main.c -o build/debug/test_ring\n")
+    t.check("none built yet: Debug asks", run(t, w, "buildwait;command:Show Debug;frame;debugrows:Program:2"), "Program | Choose a program\u2026")
+    t.check("built: the build's program", run(t, w, "buildwait;buildrun:make;buildwait;command:Show Debug;frame;debugrows:Program:2"), "Program | build/debug/ring \u00b7 the build's")
+
+
 def test_init_luas_own_kinds(t):
     # init.lua's own kinds, and one taken away.
     setup(t)

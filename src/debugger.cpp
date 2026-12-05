@@ -2126,6 +2126,11 @@ void Debugger::debug_start() {
         host_.redraw();
         return;
     }
+    if (u.program.empty() && u.from.empty())  // (none chosen: the program the folder's build made, if it has made one)
+        if (std::string made = host_.build_program(); !made.empty()) {
+            u.program = std::move(made);
+            u.conf = {};
+        }
     if (u.program.empty()) {  // first, what to debug
         if (!host_.panel_px()) host_.panel_toggle();
         host_.panel_show_debug();
@@ -4913,7 +4918,12 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         Row& h = add(State::kProgram, 0, firmware ? "Firmware" : "Program", ink::kHeading);
         if (u.from.empty() && !dbg.empty()) h.after = "\xC2\xB7 " + dbg;
     }
-    add(State::kProgram, 0, u.program.empty() ? "Choose a program\xE2\x80\xA6" : fit_text(shown(u.program), cols > 2 ? cols - 2 : 1, true), u.program.empty() ? ink::kMuted : ink::kText, 2);
+    // (None chosen: the program the folder's build made, which F5 takes.)
+    if (const std::string made = u.program.empty() && u.from.empty() ? host_.build_program() : std::string(); !made.empty())
+        add(State::kProgram, 0, fit_text(made.starts_with(host_.build_root() + "/") ? made.substr(host_.build_root().size() + 1) : shown(made), cols > 16 ? cols - 16 : 1, true), ink::kText, 2).after =
+            "\xC2\xB7 the build's";
+    else
+        add(State::kProgram, 0, u.program.empty() ? "Choose a program\xE2\x80\xA6" : fit_text(shown(u.program), cols > 2 ? cols - 2 : 1, true), u.program.empty() ? ink::kMuted : ink::kText, 2);
     if (!firmware) {
         add(State::kArgs, 0, "Arguments", ink::kHeading);
         add(State::kArgs, 0, u.args.empty() ? "None" : u.args, u.args.empty() ? ink::kMuted : ink::kText, 2);

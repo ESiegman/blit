@@ -400,6 +400,8 @@ std::string App::prof_target() const {
 
 void App::prof_record(bool built) {
     ProfUi& u = *profui_;
+    if (u.program.empty() && u.matlab.empty())  // (none chosen: the program the folder's build made, if it has made one)
+        u.program = build_program();
     if (u.job || u.program.empty()) return;
     if (!built) return build_first("Record", [this] { prof_record(true); });  // (the folder's build first, where it has one)
     ProfileRequest r;
@@ -981,7 +983,7 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
     put(box, font, 1, 0, fit_text(by + (remote ? " on " + host : ", local"), cols), ink::kMuted);
     u32 r = 2;
     // A field: its heading, and under it its value, or (quietly) what it is when not set.
-    auto field = [&](const char* label, const std::string& value, const char* none, ProfUi::Act act) {
+    auto field = [&](const char* label, const std::string& value, const char* none, ProfUi::Act act, const std::string& made = {}) {
         if (r + 1 >= rows) return;
         put(box, font, r, 0, label, ink::kHeading);
         u.rows[r] = {act, 0};
@@ -989,11 +991,21 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
         std::string shown = value;
         if (const char* home = SDL_getenv("HOME"); home && *home && shown.starts_with(home)) shown = "~" + shown.substr(std::strlen(home));
         const u32 room = cols > 2 ? cols - 2 : 1;
-        if (value.empty()) put(box, font, r + 1, 2, fit_text(none, room), ink::kMuted);
-        else put(box, font, r + 1, 2, fit_text(shown, room, true), ink::kText);  // (a long path loses its start)
+        if (value.empty() && !made.empty()) {  // (none chosen: the build's, which Record takes)
+            std::string m = made;
+            if (const std::string root = build_root(); !root.empty() && m.starts_with(root + "/")) m = m.substr(root.size() + 1);
+            const std::string note = "\xC2\xB7 the build's";
+            const u32 c = put(box, font, r + 1, 2, fit_text(m, room > width_of(note) + 1 ? room - width_of(note) - 1 : 1, true), ink::kText);
+            if (c + 1 + width_of(note) <= cols) put(box, font, r + 1, c + 1, note, ink::kMuted);
+        } else if (value.empty()) {
+            put(box, font, r + 1, 2, fit_text(none, room), ink::kMuted);
+        } else {
+            put(box, font, r + 1, 2, fit_text(shown, room, true), ink::kText);  // (a long path loses its start)
+        }
         r += 2;
     };
-    field("Program", u.program, "Choose a program\xE2\x80\xA6", ProfUi::kProgram);
+    const std::string made = u.program.empty() && u.matlab.empty() ? build_program() : std::string();
+    field("Program", u.program, "Choose a program\xE2\x80\xA6", ProfUi::kProgram, made);
     field("Arguments", u.args, "None", ProfUi::kArgs);
     field("Working directory", u.cwd, "The program's folder", ProfUi::kCwd);
     if (r < rows) {  // what is recorded: chosen in turn
@@ -1013,7 +1025,7 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
             char t[64];
             std::snprintf(t, sizeof t, "%.1f s", u.job->elapsed());
             after = u.job->state() == ProfileJob::kRecording ? std::string(t) : u.job->status() + "\xE2\x80\xA6";
-        } else if (u.program.empty()) {
+        } else if (u.program.empty() && made.empty()) {
             after = "choose a program first";
         }
         if (!running && !after.empty() && c + 2 + width_of(after) > room) after = "no program";  // (whole, or shorter: never cut)

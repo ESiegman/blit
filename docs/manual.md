@@ -3689,7 +3689,12 @@ where the dot goes (on a test's mark or a fold's, the mark's own click).
 The breakpoints and the expressions watched are kept in the folder's
 session. **F5** starts debugging: the first time it asks which
 program, and the side panel's **Debug** tab (Cmd+Shift+D) keeps it, with
-its arguments and working directory. Where the folder has a build (the
+its arguments and working directory. Where no run configuration or choice
+says, and the folder's build has made a program (the newest under
+`build*/`, `cmake-build-*/`, `builddir/` or `out/` that this machine runs,
+not a library and not a test by its name), that is what F5 debugs, and
+the tab shows it as `build/debug/ring · the build's`; the Profile tab's
+Record takes it too. Where the folder has a build (the
 [run configuration](#run-configurations)'s `build`, else the Build tab's
 Build, or make's `make`), F5 runs it first, in the output terminal, and
 debugs only if it went well (one that fails says so, and nothing starts).

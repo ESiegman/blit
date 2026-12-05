@@ -1548,6 +1548,7 @@ private:
     void panel_session(bool* open, std::string* tab, int* cols) const;  // (apppanel.cpp)
     void panel_session_set(bool open, const std::string& tab, int cols);
     std::string build_chosen() const;  // (appbuild.cpp) the Run button's task
+    std::string build_program();  // (appbuild.cpp) the program the folder's build made, for Debug and Profile with none chosen
     void build_choose(const std::string& key);
     bool run_config_choose(const std::string& name);
     void build_show_first_problem(u64 doc);  // (a failed run's output scrolled to where its first problem is said)

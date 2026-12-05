@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <cctype>
 #include <csignal>
+#include <cstdio>
+#include <functional>
 #include <cmath>
 #include <cstring>
 #include <mutex>
@@ -132,6 +134,60 @@ std::string foreign_elf(const std::string& path) {
     }
 }
 
+// The program the folder's build made, for Debug and Profile when nothing
+// says what to run: the newest file under its build folders (build*,
+// cmake-build-*, builddir, out) that this machine can run (an executable
+// Mach-O or ELF of its own; no library, and not a test's by its name),
+// three folders in at most. "" when there is none.
+std::string built_program(const std::string& root) {
+    if (root.empty() || is_remote(root)) return {};
+    auto runnable = [](const std::string& path, const struct stat& st) {
+        if (!S_ISREG(st.st_mode) || !(st.st_mode & S_IXUSR) || st.st_size < 64) return false;
+        std::FILE* f = std::fopen(path.c_str(), "rb");
+        if (!f) return false;
+        unsigned char h[20] = {};
+        const size_t got = std::fread(h, 1, sizeof h, f);
+        std::fclose(f);
+        if (got < sizeof h) return false;
+        const u32 magic = static_cast<u32>(h[0]) | static_cast<u32>(h[1]) << 8 | static_cast<u32>(h[2]) << 16 | static_cast<u32>(h[3]) << 24;
+        if (magic == 0xfeedfacfu || magic == 0xfeedfaceu) return (static_cast<u32>(h[12]) | static_cast<u32>(h[13]) << 8) == 2;  // (MH_EXECUTE, not a dylib or bundle)
+        if (h[0] == 0x7f && h[1] == 'E' && h[2] == 'L' && h[3] == 'F') {
+            const unsigned type = h[5] == 2 ? (h[16] << 8 | h[17]) : (h[17] << 8 | h[16]);
+            // (ET_EXEC, or ET_DYN that is a PIE: a library has no PT_INTERP, too much to read here; .so by its name is left out below.)
+            return (type == 2 || type == 3) && foreign_elf(path).empty();
+        }
+        return false;
+    };
+    auto test_like = [](std::string n) {
+        for (char& c : n) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return n.starts_with("test") || n.ends_with("test") || n.ends_with("tests") || n.find("_test_") != std::string::npos || n.find(".so") != std::string::npos ||
+               n.ends_with(".dylib") || n == "a.out";
+    };
+    auto skipped = [](const std::string& n) {
+        return n.starts_with('.') || n == "CMakeFiles" || n == "_deps" || n == "vcpkg_installed" || n == "Testing" || n == "meson-private" || n == "meson-info" ||
+               n == "meson-logs" || n.ends_with(".dSYM") || n.ends_with(".app") || n == "tests" || n == "test";
+    };
+    std::string best;
+    i64 newest = 0;
+    std::function<void(const std::string&, int)> walk = [&](const std::string& dir, int depth) {
+        for (const FsEntry& e : fs_list(dir)) {
+            if (skipped(e.name)) continue;
+            const std::string path = dir + "/" + e.name;
+            if (e.dir) {
+                if (depth > 0) walk(path, depth - 1);
+                continue;
+            }
+            struct stat st {};
+            if (test_like(e.name) || ::stat(path.c_str(), &st) != 0) continue;
+            const i64 at = static_cast<i64>(st.st_mtime);
+            if (at > newest && runnable(path, st)) newest = at, best = path;
+        }
+    };
+    for (const FsEntry& e : fs_list(root))
+        if (e.dir && (e.name.starts_with("build") || e.name.starts_with("cmake-build-") || e.name == "builddir" || e.name == "out")) walk(root + "/" + e.name, 3);
+    return best;
+}
+
 std::string clock_text(u64 ns) {
     const u64 s = ns / 1'000'000'000ull;
     char out[32];
@@ -151,6 +207,10 @@ struct Builds::State {
     bool again = false;        // what it builds with may have changed while it was being looked at: looked at again
     std::string current;       // the task the Run button runs (task_key)
     std::string taken;         // the run configuration Debug and Profile last took (and its command)
+    // The program the build made (built_program), looked for again once the folder or its runs change.
+    std::string program, program_for;
+    u64 program_gen = 0, ended = 0;  // (ended: runs that have ended)
+    bool program_looked = false;
     // The worker looking at a folder, and what it found.
     struct Found {
         std::string root;
@@ -968,6 +1028,17 @@ void Builds::build_run(int index, const std::string& chosen) {
 // The Run button's task, as a session keeps it; and one a session brings
 // back. One for a folder not looked at yet waits there: build_sync() keeps
 // it if the folder has it, and chooses as it always does if not.
+std::string Builds::build_program() {
+    State& u = *s_;
+    if (u.program_for != u.root || u.program_gen != u.ended || u.program_looked != u.looked) {
+        u.program_for = u.root;
+        u.program_gen = u.ended;
+        u.program_looked = u.looked;
+        u.program = u.looked ? built_program(u.root) : std::string();
+    }
+    return u.program;
+}
+
 std::string Builds::build_chosen() const { return s_->current; }
 
 void Builds::build_choose(const std::string& key) {
@@ -1038,6 +1109,7 @@ bool Builds::build_left(u64 doc) const { return doc == s_->doc && s_->progress.l
 void Builds::build_ended(u64 doc, int status, const std::string& missing) {
     host_.test_ended(doc);  // (a run of the tests: its reports read)
     State& u = *s_;
+    ++u.ended;  // (what it made: built_program looks again)
     // (A flash: remembered as done only if it went well.)
     if (const State::Run* r = u.run_of(doc); r && r->running) host_.flash_ended(doc, status == 0 && !r->stopped && !(doc == u.doc && u.progress.failed));
     host_.firmware_ended(doc);  // (a finder's upload: the serial tabs let go of for it, given back)

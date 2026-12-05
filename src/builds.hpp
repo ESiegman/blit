@@ -142,6 +142,9 @@ public:
     void run_config_edit();
     const BuildTask* board_config();
     const BuildTask* board_config_on(const SerialPortId& port);
+    // The program the folder's build made (its newest, not a test's): what
+    // Debug and Profile run when no run configuration or choice says.
+    std::string build_program();
     std::string build_chosen() const;
     void build_choose(const std::string& key);
     bool run_config_choose(const std::string& name);  // (the run configuration of that name chosen: false, none)

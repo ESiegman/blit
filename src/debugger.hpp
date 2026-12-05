@@ -103,6 +103,7 @@ public:
         virtual std::string term_tty(u64 doc) = 0;
         // The build, the board, Python.
         virtual const BuildTask* run_config() = 0;
+        virtual std::string build_program() { return {}; }  // (the program the folder's build made)
         virtual const BuildTask* board_config() = 0;
         virtual void build_first(const std::string& what, std::function<void()> go, const BuildTask* config = nullptr) = 0;
         virtual bool build_first_busy() = 0;
