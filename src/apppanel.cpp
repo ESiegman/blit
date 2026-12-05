@@ -772,7 +772,9 @@ void App::watch_take() {
                 s.tree.refresh();
                 continue;
             }
-            if (dir == root || dir == root + "/.blit" || dir == root + "/.vscode" || dir == root + "/build") project_heard_ = true;
+            if (dir == root || dir == root + "/.blit" || dir == root + "/.vscode" || dir == root + "/build" ||
+                (dir.starts_with(root + "/build/") && dir.find('/', root.size() + 7) == std::string::npos))  // (build/<preset>: a database written there)
+                project_heard_ = true;
             if (in_git_dir(dir, root)) continue;  // (git's own: what it says may have changed)
             (tree ? lsp_trees : lsp_dirs).push_back(dir);
             FileTree::Node* node = s.tree.find(dir);
@@ -830,6 +832,17 @@ void App::project_files_check(const std::string& saved) {
     std::string db;
     for (const char* name : {"compile_commands.json", "build/compile_commands.json"})
         if (fs_kind(*root + "/" + name) == 1) db += name, db += ";";
+    // (And a preset's folder's, build/<preset>: where a configure writes the
+    // one a template's .clangd names, after the folder was opened. Those
+    // folders are listened to, inotify's watch added as each appears.)
+    if (fs_kind(*root + "/build") == 2) {
+        watch_->add(*root + "/build");
+        for (const FsEntry& e : fs_list(*root + "/build")) {
+            if (!e.dir) continue;
+            watch_->add(*root + "/build/" + e.name);
+            if (fs_kind(*root + "/build/" + e.name + "/compile_commands.json") == 1) db += "build/" + e.name + "/compile_commands.json;";
+        }
+    }
     if (const std::string dir = cmake_active_build(*root); !dir.empty() && fs_kind(dir + "/compile_commands.json") == 1) db += dir;
     // (One of them saved by blit: changed, whatever was known of it.)
     const bool own = !saved.empty() && saved.starts_with(*root + "/") && std::ranges::any_of(kNames, [&](const char* n) { return saved.substr(root->size() + 1) == n; });
