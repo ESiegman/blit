@@ -2372,6 +2372,7 @@ private:
     void test_waves(size_t i);  // a test's waves: its counterexample's trace, else the dump its last run wrote
     void test_waves_chosen();   // (the Tests tab's chosen test's; none chosen, the first that failed)
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results);  // (a task's output's, as it gives them)
+    void test_task_ended(const std::string& task, int status, bool stopped);  // (a Build tab task the Tests tab lists, as `make test`: how it went)
     void test_live(u64 doc, const std::vector<BuildScan::TestResult>& results);  // (a run's, pytest's, as blit's plugin says each as it ends)
     void test_saved(const std::string& path);  // (a file saved: the tests run again, when that is on)
     void test_on_save_toggle();

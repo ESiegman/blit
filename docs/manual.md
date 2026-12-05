@@ -5955,7 +5955,11 @@ GoogleTest, Catch2 and doctest tests registered with it too:
 `ctest --show-only=json-v1`), and pytest's (`--collect-only`; `-m
 pytest` of the [project's Python](#the-projects-python), so its
 `.venv`'s or `uv run`'s; with none, the `pytest` on the PATH, else
-`python3 -m pytest`). They are
+`python3 -m pytest`). A Build tab task that runs the tests (`make
+test`, `make check`, `npm test`: one whose name ends in "test", "tests"
+or "check", not CMake's or Python's, whose runners list theirs) is an
+entry of its own, under "Build tab": running it runs the task, and it is
+marked by how the task ended. They are
 grouped by build folder and by file, each with how its last run went: a
 tick, a cross with the failure's message, a dash for one skipped, a dot
 for one not run. Where none are found, the tab says what pytest (or the

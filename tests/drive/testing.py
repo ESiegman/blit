@@ -477,6 +477,23 @@ TEST(Math, Later) {
     os.remove(P + "/Makefile")
 
 
+def test_a_make_test_target(t):
+    # A Makefile's test target (as blit's own C template writes), where no
+    # runner here lists its tests: one entry, that runs the task and is
+    # marked by how it ended.
+    setup(t)
+    M = t.path("mk")
+    t.write("mk/main.c", "int main(void) { return 0; }\n")
+    t.write("mk/Makefile", "all:\n\t@true\ntest:\n\t@echo ran >>runs.log; test ! -e fails\n")
+    got = last(out(t, "workdir:%s;frame;buildwait;testdump" % M, M + "/main.c"), unsaid)
+    t.check("found, not run", got, "Build tab: .make test")
+    got = last(out(t, "workdir:%s;frame;buildwait;testdump;command:Run the tests;buildwait;testdump" % M, M + "/main.c"), unsaid)
+    t.check("run from here: the task, passed", got, "Build tab: +make test")
+    t.write("mk/fails", "yes\n")
+    got = last(out(t, "workdir:%s;frame;buildwait;testdump;command:Run the tests;buildwait;testdump" % M, M + "/main.c"), unsaid)
+    t.check("and failed", got, "Build tab: xmake test")
+
+
 def test_the_build_first(t):
     # The folder's build first (CMake's Build, here), and the tests only if it
     # went well: a check.cpp whose breaks passes now is built before they run;

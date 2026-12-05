@@ -71,6 +71,7 @@ struct App::BuildUi final : Builds::Host {
     std::vector<std::string> script_hidden_builds() override { return app.script_hidden_builds(); }
     void script_build_event(bool done, const std::string& name, const std::string& kind, const std::string& command, int status, u32 errors, u32 warnings, bool stopped, double seconds) override {
         app.script_build_event(done, name, kind, command, status, errors, warnings, stopped, seconds);
+        if (done) app.test_task_ended(name, status, stopped);
     }
     void config_taken(const BuildTask& t, const std::string& cwd) override {
         // (where it is written, for the Debug tab: "inventory (run.json)")
