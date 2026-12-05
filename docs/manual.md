@@ -797,8 +797,16 @@ it.
 
 The window's title names the file in front and the project folder:
 `render.cpp — blit (~/Dev/blit)`, with a dot first while the file has
-unsaved changes. Before the side panel has a folder, it is the one the
-panel would open at for that file.
+unsaved changes (on a Mac the dot is the system's, in the close button,
+and Cmd-click on the title shows where the file is). Before the side panel
+has a folder, it is the one the panel would open at for that file.
+
+On a Mac the menu bar has blit's main commands, by what they are for:
+File, Edit, View, Go, Run and Help, each with its keys beside it. A click
+runs the command as the command search would; the keys themselves stay
+the window's, so Cmd+C in a terminal or a box still does what it does
+there. Settings… and Quit in the blit menu are blit's own (Quit asks about
+unsaved files first).
 
 Each level of indentation has a thin coloured line down it, a different
 colour per level, carried through the blank lines inside a block. How many

@@ -27,6 +27,9 @@
 #include "qos.hpp"
 #include "remote.hpp"
 #include "wake.hpp"
+#if defined(__APPLE__)
+#include "macapp.h"
+#endif
 #endif
 
 namespace blit {
@@ -306,6 +309,7 @@ bool App::init(std::string* err) {
         }
     }
     t_window_ = now_ns();
+    menu_create();  // (offscreen too: the tests' menudump)
     if (!gpu_.init(win_, opt_.frames_in_flight, opt_.debug, err)) return false;
     t_gpu_ = now_ns();
     apply_present_mode();
@@ -1192,7 +1196,17 @@ void App::update_title() {
     const std::string& shown = pane_->doc->title.empty() ? pane_->doc->ed.path : pane_->doc->title;
     const std::string* root = panel_root();
     if (pane_->doc->ed.modified() == title_modified_ && shown == title_path_ && (root ? *root : std::string_view()) == title_root_) return;
-    SDL_SetWindowTitle(win_, window_title().c_str());
+    std::string title = window_title();
+#if defined(__APPLE__)
+    // A Mac shows unsaved changes as the dot in the close button, and the
+    // file in the title's menu (Cmd-click), not as a "●" in the title.
+    if (title.starts_with("\xE2\x97\x8F ")) title.erase(0, 4);
+    if (void* w = SDL_GetPointerProperty(SDL_GetWindowProperties(win_), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, nullptr)) {
+        const std::string& path = pane_->doc->ed.path;
+        blit_mac_window_edited(w, title_modified_, !is_remote(path) && path.starts_with('/') ? path.c_str() : "");
+    }
+#endif
+    SDL_SetWindowTitle(win_, title.c_str());
 }
 
 std::string App::window_title() {
@@ -2243,6 +2257,10 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kValidUsage)) {  // a VUID's statement has been read from validusage.json
                 valid_usage_sync();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kMenu)) {  // an item of the menu bar has been clicked
+                menu_take();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kWatch)) {  // something changed on disk in the folder worked in

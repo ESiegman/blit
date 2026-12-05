@@ -32,6 +32,9 @@
 #include "linktab.hpp"
 #include "serialtab.hpp"
 #include "tree.hpp"
+#if defined(__APPLE__)
+#include "macapp.h"
+#endif
 #include "wake.hpp"
 #include "wavetabs.hpp"
 
@@ -1064,6 +1067,25 @@ void App::run_script(const char* script) {
                 settle();
             }
             if (verb == "gitdump") std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), git_dump().c_str());
+        } else if (verb == "menudump") {  // a menu of the menu bar (macOS): its items and their keys, " | " between
+#if defined(__APPLE__)
+            char* text = blit_mac_menu_text(arg.c_str());
+            std::string out = text ? text : "";
+            std::free(text);
+            for (size_t i = 0; (i = out.find('\n', i)) != std::string::npos;) out.replace(i, 1, i + 1 == out.size() ? "" : " | ");
+            for (size_t i = 0; (i = out.find('\t', i)) != std::string::npos;) out.replace(i, 1, " ");
+            std::fprintf(stderr, "%s: %s\n", arg.c_str(), out.empty() ? "none" : out.c_str());
+#else
+            std::fprintf(stderr, "%s: none\n", arg.c_str());
+#endif
+        } else if (verb == "menu") {  // menu:Menu/Item: the item clicked (macOS), as a click would run it
+#if defined(__APPLE__)
+            const size_t slash = arg.find('/');
+            if (slash == std::string::npos || !blit_mac_menu_press(arg.substr(0, slash).c_str(), arg.substr(slash + 1).c_str()))
+                std::fprintf(stderr, "no menu item %s\n", arg.c_str());
+            menu_take();  // (now, as the wake the click posted would)
+            frame();
+#endif
         } else if (verb == "gitgraph") {  // History as the Git tab draws it: lanes, what points at each commit, its subject
             std::fprintf(stderr, "%s\n", git_graph_dump().c_str());
         } else if (verb == "rebasedump") {  // the rebase tab in front: each commit's action and subject
