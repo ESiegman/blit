@@ -231,6 +231,13 @@ where the machine has it (`amdrocm-profiler10.1` for ROCm 10.1's
 rocprof-compute), so they match the ROCm there. What it ran and printed
 is in `:messages`.
 
+A message (bottom right) wraps to as many lines as it has, twelve at
+most; one longer than that ends in "…" and has an **All of it** button.
+Every message is kept whole: **Show the messages** (in the command search
+and the Help menu; `:messages` with Vim's keys) shows the last forty. The
+Git tab's line on how a command went wraps too, and where git said more
+than its reason, Enter (or a click) on it shows all git said.
+
 Everything blit does can be done from the keyboard. **Cmd+Shift+P**
 (Ctrl+Shift+P elsewhere) searches every command by its name or its keys,
 shows the keys of each, and runs the one chosen; typing `cmd+b` finds what

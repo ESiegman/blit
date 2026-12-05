@@ -730,6 +730,29 @@ void App::keep_message(const std::string& text) {
     if (s.messages.size() > 200) s.messages.erase(s.messages.begin());
 }
 
+// The messages kept (the last 40, each whole), in a box of their own
+// (:messages, "Show the messages", a cut message's "All of it").
+void App::messages_show() {
+    if (!script_ || script_->messages.empty()) {
+        if (cfg_.modal) vim_.say("No messages");
+        else notify("No messages");
+        return;
+    }
+    if (!script_ensure()) return;
+    ScriptUi& s = *script_;
+    ScriptUi::Float f;
+    f.id = s.next_float++;
+    const size_t from = s.messages.size() > 40 ? s.messages.size() - 40 : 0;
+    for (size_t i = from; i < s.messages.size(); ++i)
+        for (std::string& l : split_lines(s.messages[i])) f.lines.push_back(std::move(l));
+    f.title = "Messages";
+    f.at = kAtCenter;
+    f.doc = pane_->doc->id;
+    f.cursor = pane_->doc->ed.cursor();
+    s.floats.push_back(std::move(f));
+    dirty_ = true;
+}
+
 bool App::message_said(const std::string& text) const {
     if (!script_) return false;
     for (const std::string& m : script_->messages)
@@ -1231,26 +1254,7 @@ void App::script_ex(const VimRequest& q) {
         script_file(path);
         return;
     }
-    if (is({"mes", "messages"})) {
-        if (!script_ || script_->messages.empty()) {
-            vim_.say("No messages");
-            return;
-        }
-        if (!script_ensure()) return;
-        ScriptUi& s = *script_;
-        ScriptUi::Float f;
-        f.id = s.next_float++;
-        const size_t from = s.messages.size() > 40 ? s.messages.size() - 40 : 0;
-        for (size_t i = from; i < s.messages.size(); ++i)
-            for (std::string& l : split_lines(s.messages[i])) f.lines.push_back(std::move(l));
-        f.title = "Messages";
-        f.at = kAtCenter;
-        f.doc = pane_->doc->id;
-        f.cursor = pane_->doc->ed.cursor();
-        s.floats.push_back(std::move(f));
-        dirty_ = true;
-        return;
-    }
+    if (is({"mes", "messages"})) return messages_show();
     if (is({"se", "set", "setl", "setlocal"})) return script_set_command(q.arg);
     const bool is_map = [&] {
         std::string_view rest = name;
@@ -2115,7 +2119,6 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
     for (size_t i = s.toasts.size(); i-- > 0;) {
         if (fd.popup_count >= kMaxPopups) break;
         ScriptUi::Toast& t = s.toasts[i];
-        if (!t.until) t.until = now + (t.act ? 20'000'000'000ull : t.level == kError ? 10'000'000'000ull : t.level == kWarn ? 6'000'000'000ull : 4'000'000'000ull);
         if (t.font != font.generation()) {
             t.font = font.generation();
             // Wrapped at 60 columns; at most 12 lines, the last ending in an
@@ -2146,6 +2149,10 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
             }
             while (lines.size() > 1 && lines.back().empty()) lines.pop_back();
             if (more) lines.back() += "\xE2\x80\xA6";
+            if (more && !t.act) {  // (cut: the whole of it a click away, among the messages kept)
+                t.action = "All of it";
+                t.act = [this] { messages_show(); };
+            }
             const std::string button = t.action.empty() ? std::string() : "[ " + t.action + " ]";
             u32 widest = std::max<u32>(1, width_of(button));
             for (const std::string& l : lines) widest = std::max(widest, width_of(l));
@@ -2154,6 +2161,7 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
             for (u32 r = 0; r < lines.size(); ++r) t.box.put(font, r, 0, lines[r], ink);
             if (!button.empty()) t.box.put(font, static_cast<u32>(lines.size()), widest - width_of(button), button, kInkAccent, Font::kBold);
         }
+        if (!t.until) t.until = now + (t.act ? 20'000'000'000ull : t.level == kError ? 10'000'000'000ull : t.level == kWarn ? 6'000'000'000ull : 4'000'000'000ull);
         Popup& p = fd.popups[fd.popup_count++];
         p.cols = t.box.cols;
         p.rows = t.box.rows;

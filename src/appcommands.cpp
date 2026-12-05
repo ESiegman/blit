@@ -392,6 +392,7 @@ void App::commands_create() {
     own("Git: Send the pending review\xE2\x80\xA6", {}, [this] { pr_pending_submit(); });
     own("Run the CI run's failed jobs again", {}, [this] { ci_rerun(false); });
     own("Cancel the CI run", {}, [this] { ci_rerun(true); });
+    own("Show the messages", {}, [this] { messages_show(); });  // (each kept whole: :messages)
     own("Open a man page\xE2\x80\xA6", {}, [this] {
         find_choose(kFindInput, "Man page", {}, [this](const std::string& name) { man_open(name); });
     });
@@ -1136,6 +1137,7 @@ void App::menu_create() {
         {"Help", "Command search"},
         {"Help", "Search the documentation\xE2\x80\xA6"},
         {"Help", "Open a man page\xE2\x80\xA6"},
+        {"Help", "Show the messages"},
         {"Help", "-"},
         {"Help", "Check for updates"},
     };

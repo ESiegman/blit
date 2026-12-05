@@ -235,6 +235,34 @@ struct GitPanel::State : GitModel {
     u32 wrap = 0, field_most = kFieldMost, field_top = 0, field_rows = 1;
 };
 
+namespace {
+
+// What git said, without the blank lines and spaces around it.
+std::string git_trim(const std::string& s) {
+    const size_t a = s.find_first_not_of(" \t\r\n");
+    if (a == std::string::npos) return {};
+    return s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1);
+}
+
+// How the last git command went, on the Git tab's rows: wrapped to its
+// width, four rows at most; where git said more than that, the last says
+// how to see all of it.
+std::vector<std::string> note_lines(const std::string& note, const std::string& said, u32 wrap) {
+    if (note.empty()) return {};
+    const u32 cols = wrap ? wrap : 40;
+    std::vector<std::string> lines = wrap_words(note, cols);
+    const bool more = lines.size() > 4 || !said.empty();
+    if (lines.size() > 4) lines.resize(4);
+    if (more) {
+        const std::string tail = "\xE2\x80\xA6 Enter: all git said";
+        if (width_of(lines.back()) + width_of(tail) + 1 <= cols) lines.back() += " " + tail;
+        else lines.push_back(tail.substr(4));
+    }
+    return lines;
+}
+
+}  // namespace
+
 GitPanel::GitPanel(Host& host, Git& git, u64& gen) : host_(host), git_(git), gen_(gen), s_(std::make_unique<State>()) {}
 GitPanel::~GitPanel() = default;
 
@@ -248,6 +276,7 @@ bool GitPanel::take_status(Git::Result& r) {
     if (!r.ok) {
         g.note = first_line(r.text);
         g.note_bad = true;
+        g.said = git_trim(r.text) != g.note ? git_trim(r.text) : std::string();
         return false;
     }
     g.known = true;
@@ -290,7 +319,14 @@ std::string GitPanel::take_action(Git::Result& r) {
     g.note = r.ok ? r.label + ": done" : r.label + ": " + why_failed(r.text);
     if (r.ok && !r.text.empty() && r.text.size() < 120 && r.text.find('\n') == std::string::npos) g.note = r.label + ": " + r.text;
     g.note_bad = !r.ok;
-    if (!r.ok) std::fprintf(stderr, "blit: git %s: %s\n", r.label.c_str(), r.text.c_str());
+    g.said.clear();
+    if (!r.ok) {
+        std::fprintf(stderr, "blit: git %s: %s\n", r.label.c_str(), r.text.c_str());
+        // (Why, in full on the note's rows; and where git said more than
+        // that, all of it a click or Enter away.)
+        const std::string all = git_trim(r.text);
+        if (!all.empty() && r.label + ": " + all != g.note) g.said = r.label + ": " + all;
+    }
     if (r.label == "Bisect" || r.label == "Good" || r.label == "Bad" || r.label == "Skip" || r.label == "Bisect run") {
         // What git said of the bisect: what is left; and once the first bad
         // commit is found, it, in its commit's tab.
@@ -715,7 +751,9 @@ void GitPanel::git_rows() {
         if (g.status.picking) g.rows.push_back({kRowAction, kActAbortPick});
         if (g.status.bisect.on)
             for (const u32 a : {kActBisectGood, kActBisectBad, kActBisectSkip, kActBisectRun, kActBisectReset}) g.rows.push_back({kRowAction, a});
-        if (!g.busy.empty() || !g.note.empty()) g.rows.push_back({kRowNote, 0});
+        if (!g.busy.empty()) g.rows.push_back({kRowNote, 0});
+        else  // (how the last went, whole: on as many rows as it takes)
+            for (u32 k = 0; k < note_lines(g.note, g.said, g.wrap).size(); ++k) g.rows.push_back({kRowNote, k});
         if (!g.busy.empty()) g.rows.push_back({kRowAction, kActCancel});
         auto section = [&](u32 sec, auto&& wanted, bool staged) {
             u32 n = 0;
@@ -945,7 +983,7 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
                 break;
             case kRowNote:
                 if (!g.busy.empty()) put(box, font, r, 0, fit_text(g.busy + "\xE2\x80\xA6", cols), ink::kMuted);
-                else put(box, font, r, 0, fit_text(g.note, cols), g.note_bad ? ink::kError : ink::kMuted);
+                else if (const std::vector<std::string> lines = note_lines(g.note, g.said, g.wrap); row.index < lines.size()) put(box, font, r, 0, fit_text(lines[row.index], cols), g.note_bad ? ink::kError : ink::kMuted);
                 break;
             case kRowHeader: {
                 u32 n = 0;
@@ -1328,6 +1366,7 @@ bool GitPanel::git_panel_key(const SDL_KeyboardEvent& k) {
             else if (kind == kRowStash) git_do(kActShowStash);
             else if (kind == kRowTag) git_do(kActShowTag);
             else if (kind == kRowTree || kind == kRowModule) git_do(kActOpenTree);
+            else if (kind == kRowNote && !g.said.empty()) host_.notify(std::exchange(g.said, {}), 2);  // (all git said, as a click on it shows)
             return changed();
         case SDLK_RIGHT:  // towards "staged"
             if (kind == kRowEntry && !(row->index & kStagedBit)) git_do(kActStage);
@@ -1445,7 +1484,10 @@ void GitPanel::git_panel_click(int row, int col, const SDL_MouseButtonEvent& b) 
             git_do(r.index);
             break;
         case kRowHeader: g.fold[r.index] = !g.fold[r.index]; break;
-        case kRowNote: g.note.clear(); break;
+        case kRowNote:  // (all git said, where the note is less; else it is put away)
+            if (!g.said.empty()) host_.notify(std::exchange(g.said, {}), 2);  // (an error's toast, and kept among the messages)
+            else g.note.clear();
+            break;
         case kRowEntry:
             g.input = 0;
             g.pick(static_cast<int>(i));
@@ -1567,6 +1609,18 @@ std::string GitPanel::git_graph_dump() {
 }
 // The commit message as the field shows it (for the tests): its rows on
 // show, a "|" where the guide mutes what follows, "^" at the caret.
+// (The tests: the note's rows, as drawn, and Enter on it.)
+std::string GitPanel::git_note_dump() {
+    State& g = *s_;
+    std::string out;
+    for (const std::string& l : note_lines(g.note, g.said, g.wrap)) out += (out.empty() ? "" : " | ") + l;
+    if (!g.said.empty()) {
+        host_.notify(std::exchange(g.said, {}), 2);
+        ++gen_;
+    }
+    return out.empty() ? "no note" : out;
+}
+
 std::string GitPanel::git_field_dump() {
     const State& g = *s_;
     std::string out;

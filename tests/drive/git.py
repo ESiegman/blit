@@ -1158,3 +1158,22 @@ def test_git_not_installed_there(t):
     env = {"SHELL": plainsh, "PATH": path_without(t, "git"), "BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there")}
     out = [l for l in t.once("remotewait;frame;gitwait;gitdump;command:Git: The file's history;frame", "ssh://box" + t.path("ada/poem.txt"), env=env) if not l.startswith("blit: git:")]
     check(t, "git not installed there: said, naming that machine", joined(out[-2:]), "no repository: git is not installed on box/blit: git is not installed on box/")
+
+
+def test_what_git_said_in_full(t):
+    # A git command that failed: why, whole, on the note's rows (not cut to
+    # what fits one); where git said more, Enter on it shows all of it.
+    setup(t)
+    subprocess.run(["rm", "-rf", t.path("lone")])
+    git(t, None, "init", "-q", "-b", "main", t.path("lone"))
+    git(t, "lone", "config", "user.name", "ada")
+    git(t, "lone", "config", "user.email", "ada@example.invalid")
+    git(t, "lone", "config", "commit.gpgsign", "false")
+    t.write("lone/a.txt", "a\n")
+    git(t, "lone", "add", "-A")
+    git(t, "lone", "commit", "-q", "-m", "Start")
+    out = lines(t, "frame;gitwait;key:cmd+alt+B;git:pull;gitnote;toastdump", t.path("lone/a.txt"))
+    note = [l for l in out if l.startswith("Pull: ") and " | " in l]
+    check(t, "Pull with nothing to pull from: the reason whole, on the rows it takes, and all of it a key away", " ".join(note[0].split(" | ")) if note else "",
+          "Pull: There is no tracking information for the current branch. Enter: all git said")
+    t.check("(Enter: all of it, in a message)", "git branch --set-upstream-to=<remote>/<branch> main" in "\n".join(out[out.index(note[0]) + 1:]) if note else False, True)

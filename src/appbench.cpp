@@ -1109,6 +1109,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", out.c_str());
         } else if (verb == "gitfield") {
             std::fprintf(stderr, "%s\n", git_field_dump().c_str());
+        } else if (verb == "gitnote") {  // the Git tab's note's rows, as drawn; then Enter on it (all git said, where it said more)
+            std::fprintf(stderr, "%s\n", git_note_dump().c_str());
         } else if (verb == "gitbefore") {
             std::fprintf(stderr, "%s\n", git_before_dump().c_str());
         } else if (verb == "gutterclick" || verb == "breakclick") {  // (where the gutter last drew that line's mark: its last cell; or its first; N,alt: with Alt held)

@@ -134,6 +134,7 @@ struct GitModel {
     bool started = false, rooted = false, known = false;
     std::string busy;   // the command that is running
     std::string note;   // how the last one went
+    std::string said;   // all git said when it failed (Enter or a click on the note shows it), when the note is less
     std::string new_tree;  // the working tree New worktree is making (opened once it is made)
     bool note_bad = false;
     bool two_columns = false;  // diff tabs open in two columns (as the last one was turned to)
@@ -202,6 +203,7 @@ public:
     void git_message_changed();
     std::string git_graph_dump();
     std::string git_field_dump();
+    std::string git_note_dump();
 
 private:
     struct State;

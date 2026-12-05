@@ -2610,6 +2610,8 @@ private:
     void git_message_changed();
     std::string git_view_dump();
     std::string git_field_dump();
+    std::string git_note_dump();
+    void messages_show();
 
     // Splits (appsplit.cpp).
     struct Drag;

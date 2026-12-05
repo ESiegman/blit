@@ -128,6 +128,18 @@ def test_the_menu_bar(t):
     t.check("a click runs the command: Save", run(t, "text:x;menu:File/Save;title", main), "main.cpp — blit (~/work)")
 
 
+def test_a_message_cut(t):
+    """A message longer than its box shows: cut with "…", and its button
+    shows all of it (as "Show the messages" and :messages do)."""
+    setup(t)
+    main = t.path("work/src/main.cpp")
+    got = run(t, "lua:blit.notify(string.rep('a line of words\\n', 20));frame;toastdump;toastclick;frame;luadump", main)
+    t.check("its button, and the messages' box it opens", re.sub(r".*floats ([0-9]+).*", r"floats \1", got), "floats 1")
+    got = run(t, "lua:blit.notify(string.rep('a line of words\\n', 20));frame;toastdump", main)
+    t.check("(the button on the cut one)", got.endswith("[All of it]"), True)
+    t.check("one that fits has none", run(t, "lua:blit.notify('short');frame;toastdump", main), "short")
+
+
 def test_the_title(t):
     setup(t)
     main = t.path("work/src/main.cpp")
