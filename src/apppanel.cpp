@@ -246,6 +246,15 @@ struct App::Side {
     enum Input : u8 { kNoInput, kNewFile, kNewFolder, kRename } input = kNoInput;
     std::string input_text;
     std::string input_at;  // the folder the new thing goes in, or the path being renamed
+    // Where typing goes in it (bytes), and what of it is selected: [from,
+    // caret) or [caret, from). A rename starts with the name selected, not
+    // its extension, as Finder has it.
+    size_t input_caret = 0, input_from = 0;
+    void input_put(std::string_view text) {
+        const size_t a = std::min(input_caret, input_from), b = std::max(input_caret, input_from);
+        input_text.replace(a, b - a, text);
+        input_caret = input_from = a + text.size();
+    }
 
     // The menu a right click opens.
     bool menu = false;
@@ -1078,12 +1087,16 @@ void App::panel_begin_input(u8 kind) {
         if (!node) return;
         s.input_at = s.tree.path_of(node);
         s.input_text = node->name;
+        const size_t dot = node->dir ? std::string::npos : node->name.rfind('.');
+        s.input_from = 0;
+        s.input_caret = dot == std::string::npos || dot == 0 ? node->name.size() : dot;
     } else {
         // In the selected folder, or beside the selected file.
         FileTree::Node* folder = node && node->dir ? node : node ? node->parent : nullptr;
         s.input_at = s.tree.path_of(folder);
         if (folder && folder->dir && !folder->open) s.tree.toggle(folder);
         s.input_text.clear();
+        s.input_caret = s.input_from = 0;
     }
     s.input = static_cast<Side::Input>(kind);
     s.focus = true;
@@ -1216,8 +1229,46 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
                 s.input = Side::kNoInput;
                 break;
             case SDLK_BACKSPACE:
-                while (!s.input_text.empty() && is_cont(static_cast<u8>(s.input_text.back()))) s.input_text.pop_back();
-                if (!s.input_text.empty()) s.input_text.pop_back();
+            case SDLK_DELETE:
+                if (s.input_caret == s.input_from) {  // a character, back or forward
+                    size_t& at = k.key == SDLK_BACKSPACE ? s.input_from : s.input_caret;
+                    if (k.key == SDLK_BACKSPACE) {
+                        while (at > 0 && is_cont(static_cast<u8>(s.input_text[at - 1]))) --at;
+                        if (at > 0) --at;
+                    } else if (at < s.input_text.size()) {
+                        ++at;
+                        while (at < s.input_text.size() && is_cont(static_cast<u8>(s.input_text[at]))) ++at;
+                    }
+                }
+                s.input_put({});
+                break;
+            case SDLK_LEFT:
+            case SDLK_RIGHT: {
+                const bool left = k.key == SDLK_LEFT;
+                size_t at = s.input_caret;
+                if (s.input_caret != s.input_from && !shift) {  // the selection let go of, at its end that way
+                    at = left ? std::min(s.input_caret, s.input_from) : std::max(s.input_caret, s.input_from);
+                } else if (cmd) {
+                    at = left ? 0 : s.input_text.size();
+                } else if (left && at > 0) {
+                    --at;
+                    while (at > 0 && is_cont(static_cast<u8>(s.input_text[at]))) --at;
+                } else if (!left && at < s.input_text.size()) {
+                    ++at;
+                    while (at < s.input_text.size() && is_cont(static_cast<u8>(s.input_text[at]))) ++at;
+                }
+                s.input_caret = at;
+                if (!shift) s.input_from = at;
+                break;
+            }
+            case SDLK_HOME:
+            case SDLK_END:
+                s.input_caret = k.key == SDLK_HOME ? 0 : s.input_text.size();
+                if (!shift) s.input_from = s.input_caret;
+                break;
+            case SDLK_A:
+                if (!cmd) return true;  // (typed: a letter)
+                s.input_from = 0, s.input_caret = s.input_text.size();
                 break;
             default: return !cmd;  // typing goes to the name; shortcuts still work
         }
@@ -1426,7 +1477,7 @@ bool App::panel_text(std::string_view text) {
     if (!s.open || !s.focus) return false;
     if (s.tab == kTabGit) return git_panel_text(text);
     if (s.input != Side::kNoInput && s.input_text.size() < 255) {
-        s.input_text += text;
+        s.input_put(text);
         s.touch();
         dirty_ = true;
     }
@@ -1862,8 +1913,16 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             auto input_line = [&](u32 r, u32 depth, bool folder) {
                 const u32 c0 = depth * 2 + 2;
                 icon(r, c0, file_icon(s.input_text, folder, false));
-                const u32 end = box.put(font, r, c0 + 3, s.input_text, 0);
-                if (end < cols) box.cells[static_cast<size_t>(r) * cols + end] |= kCellSelected;  // where the next letter goes
+                const size_t a = std::min({s.input_caret, s.input_from, s.input_text.size()}), b = std::min(std::max(s.input_caret, s.input_from), s.input_text.size());
+                const u32 at_a = box.put(font, r, c0 + 3, std::string_view(s.input_text).substr(0, a), 0);
+                const u32 at_b = box.put(font, r, at_a, std::string_view(s.input_text).substr(a, b - a), 0);
+                box.put(font, r, at_b, std::string_view(s.input_text).substr(b), 0);
+                u32* cells = box.cells.data() + static_cast<size_t>(r) * cols;
+                if (a < b) {
+                    for (u32 c = at_a; c < at_b && c < cols; ++c) cells[c] |= kCellSelected;  // (typing replaces it)
+                } else if (at_a < cols) {
+                    cells[at_a] |= kCellSelected;  // where the next letter goes
+                }
             };
             u32 r = kHeadRows;
             if (input_after == -1 && s.top == 0 && r < rows) input_line(r++, 0, s.input == Side::kNewFolder);

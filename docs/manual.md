@@ -313,7 +313,7 @@ The [side panel](#side-panel):
 | Keyboard to the file tree, and back | Cmd+Shift+E (Esc goes back) | Ctrl+Shift+E |
 | In the tree | Up/Down, Page Up/Down, Home/End; Right opens a folder, Left closes it; Enter opens; a name's first letters pick it | same |
 | New file / new folder | Cmd+N / Cmd+Shift+N | Ctrl+N / Ctrl+Shift+N |
-| Rename | F2 | F2 |
+| Rename (the name is selected, not its extension: typing replaces it; an arrow key types onto it; Cmd+A selects it all) | F2 | F2 (Ctrl+A) |
 | Move to Trash (all those chosen) | Delete or Cmd+Backspace | Delete |
 | Choose one more / the rows from the selected one | Cmd+click / Shift+click | Ctrl+click / Shift+click |
 | Read the folders again | Cmd+R | Ctrl+R |
@@ -1325,7 +1325,12 @@ Search everywhere show the file chosen in a preview, in its colours where
 its language has a grammar, with the line found lit: beside the list when
 the box is 100 columns wide or more, else under it when there is room. A
 binary file, or one on another machine, is named and not shown.
-`search.preview = false` leaves the preview out. The command search
+`search.preview = false` leaves the preview out. Where the box starts
+with a line put there for you (a value to change, the history's last
+search, the branch to rebase onto), it is selected: typing replaces it, an
+arrow key keeps it to type onto, and Cmd+A (Ctrl+A elsewhere) selects all
+that is typed in any of the box's fields. (A script's `blit.ui.input`
+default is typed onto, as Neovim's is.) The command search
 lists the commands run lately first, before the rest, with nothing typed;
 with something typed, among matches as good as each other.
 

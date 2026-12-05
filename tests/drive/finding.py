@@ -151,6 +151,22 @@ def test_reveal(t):
     t.check("panel.reveal = false: left shut", re.sub(r"@[0-9]*", "", got), "tree: sub/ Makefile x.txt")
 
 
+def test_renaming_in_the_tree(t):
+    t.init(INIT + "blit.opt.editor.modal = false\n")
+
+    def tree(script):
+        shutil.rmtree(t.path("work"), ignore_errors=True)
+        for f in ("x.txt", "sub/q.txt"):
+            t.write("work/" + f, f + "\n")
+        got = last(t.once("key:cmd+shift+E;panel;text:x;%s;key:Return;treewait;frame;treedump" % script, t.path("work/x.txt"), size="1600x900"))
+        return re.sub(r"@[0-9]*", "", got)
+
+    t.check("F2: the name selected, not its extension, so typing replaces it", tree("key:F2;text:y"), "tree: sub/ >y.txt")
+    t.check("an arrow key: typed onto where it goes", tree("key:F2;key:Right;text:2"), "tree: sub/ >x2.txt")
+    t.check("Cmd+A: all of it", tree("key:F2;key:cmd+A;text:notes.md"), "tree: sub/ >notes.md")
+    t.check("Backspace: what is selected goes", tree("key:F2;key:Backspace;text:z"), "tree: sub/ >z.txt")
+
+
 def test_type_ahead(t):
     t.init(INIT + "blit.opt.editor.modal = false\n")
     for f in ("x.txt", "y.txt", "yy.txt", "z.txt", "sub/q.txt"):

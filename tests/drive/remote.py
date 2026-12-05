@@ -22,7 +22,6 @@ VIM = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
 DOCEND = "key:cmd+Down" if sys.platform == "darwin" else "key:cmd+End"
 SAVEAS = "command:Save as…;key:ctrl+U;text:"
 SHELL = "exec env PS1='$ ' /bin/sh -i"
-UP5 = "key:Backspace;key:Backspace;key:Backspace;key:Backspace;key:Backspace"
 # A search there with the connection lost waits while it is being made again
 # by itself (blit gives a worker up to 30 s, kRemoteWaitMs), then says why:
 # findwait waits that long for it.
@@ -584,8 +583,8 @@ def test_the_tree_on_a_slow_host(t):
     try:
         got = slow(
             there,
-            "remotewait;treewait;open:ssh://box%s/.tree/a.txt;remotewait;key:cmd+shift+E;key:Down;key:cmd+N;text:made.txt;clock;key:Return;within:300;treewait;key:End;key:F2;%s;text:src;key:Return;treewait;frame;statusdump;key:F2;%s;text:b.txt;key:Return;treewait;frame;statusdump;key:Delete;treewait"
-            % (T, UP5, UP5),
+            "remotewait;treewait;open:ssh://box%s/.tree/a.txt;remotewait;key:cmd+shift+E;key:Down;key:cmd+N;text:made.txt;clock;key:Return;within:300;treewait;key:End;key:F2;key:cmd+A;text:src;key:Return;treewait;frame;statusdump;key:F2;text:b;key:Return;treewait;frame;statusdump;key:Delete;treewait"
+            % T,
             "ssh://box%s/.tree" % T,
             slow=0.3,
         )

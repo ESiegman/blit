@@ -1399,7 +1399,11 @@ void App::find_open(int mode, const std::string& typed) {
     f.typed = typed;
     f.sel = f.top = 0;
     f.hover = -1;
-    f.all = f.beside = false;
+    // A line put there to start from (a name to rename, a value to change,
+    // a list's choice) is selected: typing replaces it, an arrow key keeps
+    // it to type onto. (A path is typed onto: it is where to look.)
+    f.all = !typed.empty() && (mode == kFindInput || mode == kFindPick);
+    f.beside = false;
     f.replacing = f.in_with = f.with_all = f.asking = false;  // (asked for afterwards, by whoever wants them)
     f.cur_ok = false;
     f.seen_cols = 0;  // (as wide as this purpose needs)
@@ -1474,6 +1478,7 @@ void App::find_pick(std::vector<std::string> items, const std::string& prompt, b
     f.items = std::move(items);
     f.prompt = prompt;
     find_open(input ? kFindInput : kFindPick, typed);
+    f.all = false;  // (a script's default is typed onto, as vim.ui.input's is)
 }
 
 void App::find_ask(u64 id, const std::string& host, const std::string& prompt, bool secret) {
@@ -2616,7 +2621,13 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
             edited();
             break;
         default:
-            if (ctrl && (k.key == SDLK_P || k.key == SDLK_K)) find_move(-1);
+            if (cmd && k.key == SDLK_A) {  // all that is typed selected (typing replaces it)
+                if (!field.empty() && !lit) {
+                    lit = true;
+                    f.touch();
+                    dirty_ = true;
+                }
+            } else if (ctrl && (k.key == SDLK_P || k.key == SDLK_K)) find_move(-1);
             else if (ctrl && (k.key == SDLK_N || k.key == SDLK_J)) find_move(1);
             else if (ctrl && k.key == SDLK_U) field.clear(), lit = false, edited();
             else if (ctrl && k.key == SDLK_W) {
