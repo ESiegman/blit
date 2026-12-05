@@ -29,10 +29,13 @@
 #include <vector>
 
 #include "app.hpp"
+#include "build.hpp"
+#include "flash.hpp"
 #include "fsio.hpp"
 #include "grammars.hpp"
 #include "libraries.hpp"
 #include "look.hpp"
+#include "matlab.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
@@ -284,6 +287,7 @@ struct App::StartUi {
     };
     std::vector<Row> form;  // section by section (each field in its kind's order), Create last
     size_t form_sel = 0;
+    std::string note_rows;  // (the chosen row's note as drawn under it, its lines joined by " / ": for the tests)
     size_t form_top = 0;  // the first line of the form shown, the sections' headings and the blank lines counted
     std::string error, made;
     u64 gen = 1;  // counts up whenever the form changes
@@ -302,6 +306,10 @@ struct App::StartUi {
         std::string uv_missing;  // ("uv is not installed on lab": pip is the manager then)
         std::vector<VcpkgPort> pkgconfig;
         std::string pkgconfig_missing;  // (none, as it is not installed there: that, not "no modules")
+        // The board and hardware kinds' tools found there (" vivado matlab
+        // iverilog verilator arm-none-eabi-gcc dfu-util probe-rs ", each
+        // with a space either side), and why ESP-IDF cannot be used there.
+        std::string tools, idf_missing;
         bool done = false, applied = false;
     };
     std::mutex facts_mu;
@@ -1061,6 +1069,32 @@ void App::project_facts() {
             bool pkgconfig = true;
             if (go()) f.pkgconfig = pkgconfig_modules(dir, &pkgconfig);
             if (!pkgconfig) f.pkgconfig_missing = not_installed("pkg-config", host);
+            // (The kinds' tools, in one round trip: on the PATH, Vivado and
+            // MATLAB where they install themselves too, as blit finds them.)
+            if (go()) {
+                f.tools = " ";
+                out.clear();
+                // (In sh, whatever the login shell is: zsh stops at a pattern that matches nothing.)
+                fs_run(dir,
+                       "/bin/sh -c '"
+                       "there() { for f in \"$@\"; do [ -x \"$f\" ] && return 0; done; return 1; }; "
+                       "for p in iverilog verilator dfu-util probe-rs; do command -v $p >/dev/null 2>&1 && echo \"have $p\"; done; "
+                       // (Arm's GCC where the STM32 kind's toolchain file looks for it too.)
+                       "{ command -v arm-none-eabi-gcc >/dev/null 2>&1 || there \"$ARM_TOOLCHAIN/bin/arm-none-eabi-gcc\" ~/.local/opt/arm-gnu-toolchain*/bin/arm-none-eabi-gcc /Applications/ArmGNUToolchain/*/arm-none-eabi/bin/arm-none-eabi-gcc /opt/arm-gnu-toolchain*/bin/arm-none-eabi-gcc; } && echo \"have arm-none-eabi-gcc\"; "
+                       "{ command -v vivado >/dev/null 2>&1 || there /tools/Xilinx/*/Vivado/bin/vivado /opt/Xilinx/*/Vivado/bin/vivado /tools/Xilinx/Vivado/*/bin/vivado /opt/Xilinx/Vivado/*/bin/vivado; } && echo \"have vivado\"; "
+                       "{ command -v matlab >/dev/null 2>&1 || there /Applications/MATLAB_R*.app/bin/matlab /usr/local/MATLAB/*/bin/matlab /opt/MATLAB/*/bin/matlab; } && echo \"have matlab\"; true'",
+                       &out, 10'000);
+                for (size_t at = 0; at < out.size();) {
+                    const size_t nl = std::min(out.find('\n', at), out.size());
+                    std::string_view line(out.data() + at, nl - at);
+                    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.remove_suffix(1);
+                    if (line.starts_with("have ")) f.tools += std::string(line.substr(5)) + " ";
+                    at = nl + 1;
+                }
+                if (!remote && f.tools.find(" vivado ") == std::string::npos && !vivado_installed("").empty()) f.tools += "vivado ";
+                if (!remote && f.tools.find(" matlab ") == std::string::npos && !matlab_program().empty()) f.tools += "matlab ";
+            }
+            if (go()) f.idf_missing = esp_idf_missing(where);
         }
         const std::shared_ptr<StartUi> sp = wp.lock();
         if (!go() || !sp) return;
@@ -1507,15 +1541,9 @@ void App::project_cells(u32 cols, u32 rows) {
         const u32 end = put(box, font, row, value_col, dots ? (on ? "\xE2\x97\x8F on" : "\xE2\x97\x8B off") : (on ? "[x] on" : "[ ] off"), on ? ink::kText : ink::kMuted);
         if (chosen) marks(row, end);
     };
-    // (HIP where ROCm is not: said beside the kind, once what is there has been looked at.)
-    auto no_rocm = [&]() -> std::string {
-        if (k->name != "HIP") return {};
-        std::lock_guard lock(s.facts_mu);
-        if (!s.facts.done || !s.facts.rocm_root.empty()) return {};
-        std::string h, t;
-        split_remote(s.where, &h, &t);
-        return "No ROCm on " + machine_name(h);
-    };
+    // (What the kind needs that is not there, as ROCm for HIP: said beside
+    // the kind, once what is there has been looked at, and under it.)
+    const std::string lacks = project_lacks();
     auto put_choice = [&](u32 row, const std::string& value, bool chosen) {
         const u32 end = put(box, font, row, value_col, fit_text(value, value_room > 2 ? value_room - 2 : 0), ink::kText);
         if (chosen) marks(row, end);
@@ -1553,13 +1581,44 @@ void App::project_cells(u32 cols, u32 rows) {
     u32 body = end > top + 1 + summary_h ? end - top - 1 - summary_h : 0;
     if (body < 4) summary = false, body = end > top ? end - top : 1;
 
+    // What the chosen row is for, in full: shown under it.
+    std::string note;
+    Ink note_ink = ink::kMuted;
+    if (s.form_sel < s.form.size()) {
+        const StartUi::Row& r = s.form[s.form_sel];
+        switch (r.what) {
+            case kFormKind:
+                note = k->description;
+                if (!lacks.empty())
+                    note = lacks + (k->name == "HIP" ? ": a Location of ssh://host/\xE2\x80\xA6 makes it where ROCm is"
+                                                       : std::string(": it can be made anyway, or made where ") + (lacks.find(" are not ") != std::string::npos ? "they are" : "it is") + " with a Location of ssh://host/\xE2\x80\xA6"),
+                    note_ink = ink::kWarning;
+                break;
+            case kFormName: note = "The name of its folder and targets: letters, digits, '-', '_' and '.'"; break;
+            case kFormWhere: note = "The folder it goes in; ssh://host/\xE2\x80\xA6 makes it on another machine"; break;
+            case kFormGit: note = "Runs git init once the files are written, with a .gitignore"; break;
+            case kFormField: {
+                note = field_note(k->fields[r.field], font);
+                std::lock_guard lock(s.facts_mu);
+                if (k->fields[r.field].key == "manager" && !s.facts.uv_missing.empty())  // (what is beside it, in full)
+                    note = s.facts.uv_missing + (v.contains("manager") && v.at("manager") == "uv" ? "" : ", so pip is used"), note_ink = ink::kWarning;
+                break;
+            }
+            case kFormCreate: note = "Makes " + home_short(s.where + "/" + (s.name.empty() ? std::string("\xE2\x80\xA6") : s.name)) + " and opens its main file"; break;
+        }
+    }
+
     // The form's lines: each section's heading over its rows, a blank line
     // between sections, and one before Create.
-    enum : u8 { kLineBlank, kLineHeading, kLineRow };
+    // Under the chosen row, its note (three lines at most, set in a little
+    // from the labels): what it is for, or what it lacks.
+    enum : u8 { kLineBlank, kLineHeading, kLineRow, kLineNote };
     struct Line {
         u8 what;
-        u32 at;  // kLineHeading: the section; kLineRow: the row of the form
+        u32 at;  // kLineHeading: the section; kLineRow: the row of the form; kLineNote: the note's line
     };
+    const u32 note_col = s.left + 2;
+    const std::vector<std::string> note_lines = wrapped(note, right > note_col ? right - note_col : 0, 3);
     std::vector<Line> lines;
     lines.reserve(s.form.size() + 2 * kSections + 2);
     size_t sel_line = 0;
@@ -1572,20 +1631,35 @@ void App::project_cells(u32 cols, u32 rows) {
         }
         if (i == s.form_sel) sel_line = lines.size();
         lines.push_back({kLineRow, static_cast<u32>(i)});
+        if (i == s.form_sel)
+            for (size_t l = 0; l < note_lines.size(); ++l) lines.push_back({kLineNote, static_cast<u32>(l)});
     }
     // As many lines as fit, the chosen row's always (and its section's
     // heading, when that is just above it).
     const size_t n = lines.size();
     const size_t first = sel_line > 0 && lines[sel_line - 1].what == kLineHeading ? sel_line - 1 : sel_line;
     if (first < s.form_top) s.form_top = first;
-    if (sel_line >= s.form_top + body) s.form_top = sel_line - body + 1;
+    const size_t sel_last = sel_line + note_lines.size();  // (its note seen with it)
+    if (sel_last >= s.form_top + body) s.form_top = sel_last >= body ? sel_last - body + 1 : 0;
+    if (sel_line < s.form_top) s.form_top = sel_line;  // (in a window too short for both, the row)
     if (s.form_top + body > n) s.form_top = n > body ? n - body : 0;
     for (StartUi::Row& r : s.form) r.row = ~0u;
+    s.note_rows.clear();
     const u32 lit0 = s.left > 0 ? s.left - 1 : 0, lit1 = std::min(cols, right + 1);
     u32 y = top;
     for (size_t li = s.form_top; li < n && y < top + body; ++li, ++y) {
         const Line& line = lines[li];
         if (line.what == kLineHeading) put(box, font, y, s.left, kSectionNames[line.at], ink::kHeading);
+        if (line.what == kLineNote) {
+            put(box, font, y, note_col, note_lines[line.at], note_ink);
+            if (s.note_rows.empty()) {  // (for the tests: the row it is under, if it is right under it)
+                const StartUi::Row& sel = s.form[s.form_sel];
+                s.note_rows = (sel.row + 1 == y ? "under " + (sel.what == kFormCreate ? std::string("Create") : label_of(sel)) : std::string("not under its row")) + ": ";
+            } else {
+                s.note_rows += " / ";
+            }
+            s.note_rows += note_lines[line.at];
+        }
         if (line.what != kLineRow) continue;
         const size_t i = line.at;
         StartUi::Row& r = s.form[i];
@@ -1603,7 +1677,7 @@ void App::project_cells(u32 cols, u32 rows) {
         switch (r.what) {
             case kFormKind: {
                 const u32 after = put_choice(y, k->name, chosen);
-                if (const std::string no = no_rocm(); !no.empty() && right > after + 4) put(box, font, y, after + 3, fit_text(no, right - after - 4), ink::kWarning);
+                if (!lacks.empty() && !chosen && right > after + 4) put(box, font, y, after + 3, fit_text(lacks, right - after - 4), ink::kWarning);  // (chosen: in full under it)
                 break;
             }
             case kFormName:
@@ -1685,29 +1759,6 @@ void App::project_cells(u32 cols, u32 rows) {
         put(box, font, msg_row, s.left, fit_text(what + "\xE2\x80\xA6", s.width), ink::kMuted);
     } else if (s.libraries_wanted) {
         put(box, font, msg_row, s.left, fit_text("Looking at what " + (remote ? host : std::string("this machine")) + " has\xE2\x80\xA6", s.width), ink::kMuted);
-    } else if (s.form_sel < s.form.size()) {
-        const StartUi::Row& r = s.form[s.form_sel];
-        std::string note;
-        Ink note_ink = ink::kMuted;
-        switch (r.what) {
-            case kFormKind:
-                note = k->description;
-                if (const std::string no = no_rocm(); !no.empty())
-                    note = no + ": a Location of ssh://host/\xE2\x80\xA6 makes it where ROCm is", note_ink = ink::kWarning;
-                break;
-            case kFormName: note = "The name of its folder and targets: letters, digits, '-', '_' and '.'"; break;
-            case kFormWhere: note = "The folder it goes in; ssh://host/\xE2\x80\xA6 makes it on another machine"; break;
-            case kFormGit: note = "Runs git init once the files are written, with a .gitignore"; break;
-            case kFormField: {
-                note = field_note(k->fields[r.field], font);
-                std::lock_guard lock(s.facts_mu);
-                if (k->fields[r.field].key == "manager" && !s.facts.uv_missing.empty())  // (what is beside it, in full)
-                    note = s.facts.uv_missing + (v.contains("manager") && v.at("manager") == "uv" ? "" : ", so pip is used"), note_ink = ink::kWarning;
-                break;
-            }
-            case kFormCreate: note = "Makes " + home_short(s.where + "/" + (s.name.empty() ? std::string("\xE2\x80\xA6") : s.name)) + " and opens its main file"; break;
-        }
-        put(box, font, msg_row, s.left, fit_text(note, s.width), note_ink);
     }
     const Hint hints[] = {{"Up Down", "move"}, {"Left Right", "change"}, {"Enter", "edit"}, {create_keys, "create"}, {"Esc", "back"}};
     put_hints(box, font, hint_row, s.left, fit_hints(hints, s.width, font));
@@ -1723,6 +1774,49 @@ std::string App::project_facts_dump() {
            " rocm=" + f.rocm_root + " gpus=" + f.gpus + " uv=" + f.uv_version + " pkg-config=" + std::to_string(f.pkgconfig.size()) +
            (f.uv_missing.empty() && f.pkgconfig_missing.empty() ? "" : " | missing:") + (f.uv_missing.empty() ? "" : " " + f.uv_missing + ";") +
            (f.pkgconfig_missing.empty() ? "" : " " + f.pkgconfig_missing + ";");
+}
+
+// What the chosen kind needs to be built, tested and run that the machine
+// it goes on has not got, once that has been looked at: "No ROCm on this
+// Mac", "Vivado is not installed on lab". Said beside the kind and under
+// it; the project is made all the same (to be built where they are).
+std::string App::project_note() { return start_->note_rows; }
+
+std::string App::project_lacks() {
+    StartUi& s = *start_;
+    const ProjectKind* k = s.chosen();
+    if (!k) return {};
+    const ProjectValues& v = s.values[k->name];
+    auto value = [&](const std::string& key) {
+        const auto it = v.find(key);
+        return it == v.end() ? std::string() : it->second;
+    };
+    std::string host, there;
+    split_remote(s.where, &host, &there);
+    std::lock_guard lock(s.facts_mu);
+    const StartUi::Facts& f = s.facts;
+    if (!f.done) return {};
+    if (k->name == "HIP") return f.rocm_root.empty() ? "No ROCm on " + machine_name(host) : std::string();
+    if (k->name == "ESP-IDF") return f.idf_missing;
+    std::vector<std::string> lacking;  // (each by the name it is known by)
+    auto need = [&](const char* program, const char* name) {
+        if (f.tools.find(std::string(" ") + program + " ") == std::string::npos) lacking.emplace_back(name);
+    };
+    auto simulator = [&] {
+        const std::string sim = value("sim");
+        if (sim == "Icarus Verilog") need("iverilog", "Icarus Verilog");
+        if (sim == "Verilator" || value("lint") == "true") need("verilator", "Verilator");
+    };
+    if (k->name == "FPGA") need("vivado", "Vivado"), simulator();
+    else if (k->name == "Verilog") simulator();
+    else if (k->name == "STM32") {
+        need("arm-none-eabi-gcc", "arm-none-eabi-gcc");
+        need(value("flash").starts_with("ST-LINK") ? "probe-rs" : "dfu-util", value("flash").starts_with("ST-LINK") ? "probe-rs" : "dfu-util");
+    } else if (k->name == "MATLAB") need("matlab", "MATLAB");
+    if (lacking.empty()) return {};
+    std::string names;
+    for (size_t i = 0; i < lacking.size(); ++i) names += (i == 0 ? "" : i + 1 == lacking.size() ? " and " : ", ") + lacking[i];
+    return names + (lacking.size() == 1 ? " is" : " are") + " not installed on " + machine_name(host);
 }
 
 // What the New project tab holds, on one line (for the tests): the fields
@@ -1745,6 +1839,7 @@ std::string App::project_dump() {
     if (s.libraries_wanted) out += " | looking";
     if (!s.error.empty()) out += " | error: " + s.error;
     if (!s.made.empty()) out += " | made " + home_short(s.made);
+    if (const std::string lacks = project_lacks(); !lacks.empty()) out += " | lacks: " + lacks;
     return out;
 }
 

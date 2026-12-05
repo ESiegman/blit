@@ -1049,6 +1049,14 @@ private:
     struct Plots;
     std::shared_ptr<Plots> plots_;
     std::vector<std::shared_ptr<ManJob>> man_jobs_;
+    // "Search the documentation": what each row of its list opens (the
+    // DevDocs sets', the docsets' entries, then the man pages), once read.
+    struct DocsChoice {
+        std::vector<std::string> names;
+        std::vector<std::pair<std::string, std::string>> sets;
+        std::vector<std::pair<size_t, std::string>> docsets;
+    };
+    std::shared_ptr<DocsChoice> docs_choice_;
     std::string man_host_;  // (where the Docs tab's last man page came from)
     bool lsp_ask_command(const std::string& name, const std::string& args, std::function<void(const std::string& result, bool failed)> then);
     void command_answer(const std::string& name, const std::string& result, bool failed, bool utf16);  // (utf16: the columns of the places it names)
@@ -1334,6 +1342,8 @@ private:
     void find_live_items(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose);
     void find_live_rows(const std::string& prompt, std::function<void(const std::string&)> typed, std::function<void(int)> chose);
     void find_set_items(std::vector<std::string> items);
+    void find_wait(const std::string& what);
+    bool find_waiting(const std::string& prompt) const;
     void find_on_tab(std::function<void(const std::string&)> fn);
     void find_take_typed(std::function<void(const std::string&)> fn);  // (Enter with no row that matches: what is typed, to fn)
     void find_set_typed(const std::string& typed);
@@ -1496,6 +1506,8 @@ private:
     void project_created();
     void project_wait();    // (for the tests: until what the form waits for has come)
     std::string project_dump();
+    std::string project_note();   // the chosen row's note as drawn under it (for the tests)
+    std::string project_lacks();  // what the chosen kind needs that the machine has not got ("" all there, or not looked at yet)
     std::string project_facts_dump();
     void project_cells(u32 cols, u32 rows);
     void project_facts();  // what the machine the project goes on has (vcpkg, ROCm, GPUs, uv, pkg-config), looked for on a thread

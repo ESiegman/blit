@@ -875,6 +875,14 @@ def test_the_program_the_build_made(t):
     made = subprocess.run(["make", "-s"], cwd=w, capture_output=True, text=True)
     t.check("(built)", (made.returncode, made.stderr), (0, ""))
     t.check("built: the build's program", run(t, w, "buildwait;command:Show Debug;frame;debugrows:Program:2", size="1600x800"), "Program | build/debug/ring \u00b7 the build's")
+    # A program whose name only ends in "test" (latest, rwtest) is not a
+    # test's; its tests' (rwtest_tests, RingTest) are.
+    w = t.path("rwtest")
+    t.write("rwtest/main.c", "int main(void) { return 0; }\n")
+    t.write("rwtest/Makefile", "all:\n\tmkdir -p build/debug\n\tcc main.c -o build/debug/rwtest\n\tsleep 1\n\tcc main.c -o build/debug/rwtest_tests\n\tcc main.c -o build/debug/RingTest\n")
+    made = subprocess.run(["make", "-s"], cwd=w, capture_output=True, text=True)
+    t.check("(built rwtest)", (made.returncode, made.stderr), (0, ""))
+    t.check("a name that ends in test: the build's program all the same", run(t, w, "buildwait;command:Show Debug;frame;debugrows:Program:2", size="1600x800"), "Program | build/debug/rwtest")  # (the note left out: no room for it beside the path)
 
 
 def test_init_luas_own_kinds(t):

@@ -35,6 +35,9 @@ void blit_mac_menu_add(const char* menu, const char* title, int id, unsigned key
 // The application menu's item whose title starts so ("Settings", "Quit")
 // runs blit's command `id`: Quit asks about unsaved changes as Cmd+Q does.
 void blit_mac_menu_app_item(const char* starts, int id);
+// The menus made: the menu bar shown again with them (one drawn while the
+// app came to the front, before they were added, showed blit and Window only).
+void blit_mac_menu_done(void);
 // (The tests.) The items of a menu, a line each ("-" a separator), the
 // keys shown after a tab ("Save\t⌘S"; menu "": the application's menu); malloc'd. And an item clicked:
 // false if there is no such item.

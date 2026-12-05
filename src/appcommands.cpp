@@ -1197,6 +1197,7 @@ void App::menu_create() {
     }
     if (const int id = find("Settings"); id >= 0) blit_mac_menu_app_item("Settings", id);
     if (const int id = find("Quit"); id >= 0) blit_mac_menu_app_item("Quit", id);
+    blit_mac_menu_done();
 }
 
 void App::menu_take() {

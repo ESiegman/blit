@@ -690,6 +690,11 @@ def test_k_and_the_documentation(t):
     t.write("mp/man1/4ccconv.1", "")
     out = [l for l in t.once("workdir:%s;frame;command:Search the documentation…;settle;frame;finddump" % P, P + "/a.c", size="1400x800", env=env) if l.startswith("pick")]
     t.check("from C: section 3 first, a name that is no word's last", out[-1:], ["pick [] 4 : >printf(3) ls(1) printf(1) 4ccconv(1)"])
+    # The list is open at once, saying the pages are being read: keys typed
+    # before they come are the search's, not Vim's in the file behind it.
+    t.write("bin/manpath", "#!/bin/sh\nsleep 1\necho %s/mp\n" % t.dir, 0o755)
+    out = [l for l in t.once("workdir:%s;frame;command:Search the documentation…;text:ls;frame;finddump;settle;frame;finddump;key:Return;settle;frame;tabsdump" % P, P + "/a.c", size="1400x800", env=env) if not l.startswith("blit: ")]
+    t.check("typed while the pages are read: the search's", out[-3:], ["pick [ls] 0 :", "pick [ls] 1 : >ls(1)", "Docs: ls(1)"])
 
 
 def test_the_html_reader(t):
@@ -1055,6 +1060,17 @@ def test_a_database_made(t):
         t.write("other/" + name, text)
         out = t.once("workdir:%s;lspwait;frame;settle;toastdump" % t.path("other"), t.path("other/src/b.cpp"), size="1400x800")
         t.check("a %s above: nothing said" % name, any("No compile_commands.json" in l for l in out), False)
+    # A template's: configured after its folder was opened, the database
+    # written in build/debug (the folder its .clangd names) is heard there,
+    # and clangd starts again with it rather than keep the flags it guessed.
+    P = t.path("made")
+    t.write("made/.root", "")
+    t.write("made/.clangd", "CompileFlags:\n  CompilationDatabase: build/debug\n")
+    t.write("made/src/main.cpp", "int main() {}\n")
+    t.write("made/build/debug/CMakeCache.txt", "")
+    t.write("made.json", '[{"directory": "%s", "file": "src/main.cpp", "command": "c++ -std=c++23 -c src/main.cpp"}]' % P)
+    out = t.once("workdir:%s;lspwait;frame;settle;lua:os.rename('%s', '%s/build/debug/compile_commands.json');wait:1500;frame;messagewait:Language servers started again" % (P, t.path("made.json"), P), P + "/src/main.cpp", size="1400x800")
+    t.check("a database written in build/debug once the folder is open: clangd started again", any(l.startswith("messagewait:") for l in out), False)
 
 
 def fnv(text):

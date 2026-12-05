@@ -672,4 +672,9 @@ bool find_platformio(const std::string& root, const std::vector<FsEntry>& files,
     return true;
 }
 
+std::string esp_idf_missing(const std::string& where) {
+    const Machine m = machine_of(where);
+    return idf_kept().get(m.host, [&] { return idf_look(m, where); }).missing;
+}
+
 }  // namespace blit

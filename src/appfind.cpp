@@ -488,6 +488,7 @@ struct App::Find {
     std::function<void(int)> chose_item;  // (a list of blit's own, kFindPick: which of the items)
     std::function<void(const std::string&)> typed_changed;  // (one whose rows come as it is typed: find_live_items)
     bool as_given = false;  // (and its rows shown as they come, in their order: find_live_rows)
+    std::string waiting;    // (a list whose rows are on their way: what its empty box says meanwhile, find_wait)
     std::function<void(const std::string&)> on_tab;  // (a line to type whose Tab completes it: find_on_tab)
     std::function<void(const std::string&)> chose_typed;  // (a list of blit's own that takes what is typed when no row has it: find_take_typed)
     std::string typed_asked;
@@ -1376,6 +1377,7 @@ void App::find_open(int mode, const std::string& typed) {
     f.chose_item = nullptr;
     f.typed_changed = nullptr;
     f.as_given = false;
+    f.waiting.clear();
     f.on_tab = nullptr;
     f.chose_typed = nullptr;
     f.moved = nullptr;
@@ -1768,8 +1770,20 @@ void App::find_set_items(std::vector<std::string> items) {
     Find& f = *find_;
     if (!find_open_ || f.mode != kFindPick || !f.typed_changed) return;
     f.items = std::move(items);
+    f.waiting.clear();
     find_query();  // (the rows that have what is typed, the best first)
 }
+
+// A list opened before its rows have come (find_set_items brings them):
+// what it says until then, "Reading the man pages…". Keys typed meanwhile
+// are what is typed in it, not in the file behind it.
+void App::find_wait(const std::string& what) {
+    if (!find_open_ || find_->mode != kFindPick) return;
+    find_->waiting = what;
+    dirty_ = true;
+}
+
+bool App::find_waiting(const std::string& prompt) const { return find_open_ && find_->mode == kFindPick && find_->prompt == prompt && !find_->waiting.empty(); }
 
 // A list that is a tree: Right and Left on its rows (find_set_rows gives it
 // the rows it has then).
@@ -3022,7 +3036,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
             } else if (f.mode == kFindAll) {
                 empty = f.query.empty() ? std::string("Type to find files, symbols, commands and settings") : "Nothing matches " + quoted;
             } else {
-                empty = "Nothing matches " + quoted;
+                empty = !f.waiting.empty() ? f.waiting : "Nothing matches " + quoted;
             }
         }
 

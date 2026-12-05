@@ -113,6 +113,35 @@ def test_a_box_over_it(t):
         t.check("a box over it ends on a row's edge (%s)" % size, out[-1] if out else "", "edge 0")
 
 
+def test_what_a_kind_lacks(t):
+    # A kind whose tools the machine has not got (looked for with the
+    # PATH the user's shell gives, Arm's GCC where the STM32 kind's
+    # toolchain file looks, ESP-IDF where blit looks for it): said under the
+    # kind, which can be made all the same. And each row's note under it.
+    setup(t)
+    W = t.path("work")
+    t.write("plainsh", '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', 0o755)
+    for n in ("iverilog", "dfu-util"):
+        t.write("tools/" + n, "#!/bin/sh\n", 0o755)
+    t.write("home/.local/opt/arm-gnu-toolchain-15.2.rel1/bin/arm-none-eabi-gcc", "#!/bin/sh\n", 0o755)
+    os.makedirs(t.path("home/esp"), exist_ok=True)
+
+    def note(script):
+        env = {"SHELL": t.path("plainsh"), "PATH": t.path("tools"), "HOME": t.path("home"), "IDF_PATH": None, "IDF_TOOLS_PATH": None}
+        out = lines(t, "workdir:%s;frame;newproject;project:where=%s;projectfacts;%s;frame;projectnote" % (W, W, script), env=env, size="1600x900")
+        return (out[-1] if out else "").replace(" / ", " ")  # (its two lines as one)
+
+    t.check("Verilog: Icarus there, Verilator (for its lint) not", note("project:kind=Verilog"),
+            "under Kind: Verilator is not installed on %s: it can be made anyway, or made where it is with a Location of ssh://host/\u2026" % t.machine)
+    t.check("and with its lint off, nothing", note("project:kind=Verilog;project:lint=false"), "under Kind: RTL and a testbench, Icarus or Verilator")
+    t.check("STM32: Arm's GCC where its toolchain file looks, and dfu-util", note("project:kind=STM32"), "under Kind: STM32H743 firmware, CMake, Arm's GCC")
+    t.check("flashed by probe-rs, which is not there", note("project:kind=STM32;project:flash=ST-LINK (probe-rs)").split(":", 2)[1:2], [" probe-rs is not installed on %s" % t.machine])
+    t.check("ESP-IDF: not installed", note("project:kind=ESP-IDF").split(": it can be made")[0],
+            "under Kind: ESP-IDF is not installed on %s (not in IDF_PATH, ~/esp or ~/.espressif)" % t.machine)
+    t.check("another row's note: under it", note("key:Down"), "under Name: The name of its folder and targets: letters, digits, '-', '_' and '.'")
+    t.check("Create's (Up from Kind: round to it)", note("project:kind=MATLAB;project:name=app;key:Up")[:19], "under Create: Makes")
+
+
 def test_the_new_project_tab(t):
     # The New project tab, where what it runs is not installed (the user's
     # shell keeps the PATH it is given, which has none of them; blit's data
