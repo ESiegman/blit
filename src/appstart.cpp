@@ -1489,8 +1489,11 @@ void App::project_cells(u32 cols, u32 rows) {
     // after room for the chooser's mark, so that no value moves when its
     // row is chosen.
     const u32 right = s.left + s.width;
-    u32 label_w = 0;
-    for (const StartUi::Row& r : s.form) label_w = std::max(label_w, width_of(label_of(r)));
+    // (The labels of every kind measured, not this one's alone: the values
+    // stay where they are as the kind changes.)
+    u32 label_w = width_of("Git repository");
+    for (const ProjectKind& kind : s.kinds)
+        for (const ProjectField& f : kind.fields) label_w = std::max(label_w, width_of(f.label));
     label_w = std::min(label_w, s.width * 11 / 20);
     const u32 chooser_col = s.left + label_w + 2, value_col = chooser_col + 2;
     const u32 value_room = right > value_col ? right - value_col : 0;
@@ -1625,7 +1628,7 @@ void App::project_cells(u32 cols, u32 rows) {
                                                                                                  : std::string();
                     if (!names.empty()) put(box, font, y, value_col, fit_text(names, value_room), ink::kText);
                     else if (!fa.done && f.source != "pypi") put(box, font, y, value_col, "Looking\xE2\x80\xA6", ink::kMuted);
-                    else if (!none.empty()) put(box, font, y, value_col, fit_text(none, value_room), ink::kError);
+                    else if (!none.empty()) put(box, font, y, value_col, fit_text(none, value_room), ink::kMuted);  // (optional: it does not stop Create, so not in red)
                     else put(box, font, y, value_col, fit_text("None (" + enter + " looks them up)", value_room), ink::kMuted);
                 } else if (val.empty()) {
                     put(box, font, y, value_col, "None", ink::kMuted);
