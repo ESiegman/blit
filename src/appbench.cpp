@@ -1515,6 +1515,8 @@ void App::run_script(const char* script) {
             prof_set_stretch(t0, t1);
         } else if (verb == "profdump") {
             std::fprintf(stderr, "%s\n", prof_dump().c_str());
+        } else if (verb == "proflevels") {  // the flame graph's levels in view, of how many
+            std::fprintf(stderr, "%s\n", prof_levels().c_str());
         } else if (verb == "profnote") {  // the note in the heading of the profile in front
             std::fprintf(stderr, "%s\n", prof_note().c_str());
         } else if (verb == "term") {  // a terminal (term:folder, or in the folder being worked in)

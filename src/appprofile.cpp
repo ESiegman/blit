@@ -19,6 +19,8 @@
 #include <thread>
 #include <unordered_map>
 
+#include <unistd.h>
+
 #include "app.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
@@ -40,28 +42,80 @@ namespace {
 constexpr u32 kOwnTones = 4, kLibTones = 2, kFocusTone = 7;
 
 // Function names as short as can still be told apart in a frame: no
-// parameters, no namespaces or classes in front.
-std::string_view short_name(std::string_view name) {
-    if (name.find('/') != std::string_view::npos || name.find(": ") != std::string_view::npos) return name;  // (a path, a build's step: whole)
-    if (name.starts_with('[') && name.ends_with(']')) return name;  // (perf's name for where it is, "[libc.so.6]": whole, its dots not a scope's)
+// parameters, no namespaces or classes in front (an operator keeps its
+// class: "vector::operator[]"), no libc++'s "[abi:ne200100]".
+std::string short_name(std::string_view whole) {
+    if (whole.find('/') != std::string_view::npos || whole.find(": ") != std::string_view::npos) return std::string(whole);  // (a path, a build's step: whole)
+    if (whole.starts_with('[') && whole.ends_with(']')) return std::string(whole);  // (perf's name for where it is, "[libc.so.6]": whole, its dots not a scope's)
+    std::string s(whole);
+    for (size_t at = s.find("[abi:"); at != std::string::npos; at = s.find("[abi:", at)) {
+        const size_t end = s.find(']', at);
+        if (end == std::string::npos) break;
+        s.erase(at, end + 1 - at);
+    }
+    std::string_view name = s;
     int depth = 0;
     for (size_t i = 0; i < name.size(); ++i) {
         const char c = name[i];
         if (c == '<') ++depth;
         else if (c == '>' && depth > 0) --depth;
         else if (c == '(' && depth == 0 && i > 0) {
+            if (name.substr(0, i).ends_with("operator") && name.substr(i).starts_with("()")) {  // (operator()'s own brackets)
+                ++i;
+                continue;
+            }
             name = name.substr(0, i);
             break;
         }
     }
+    // (The last scope's name in front of a place in it: without its template arguments.)
+    auto scope_before = [](std::string_view in) {
+        int d = 0;
+        size_t end = in.size();
+        for (size_t i = in.size(); i-- > 0;) {
+            const char c = in[i];
+            if (c == '>') {
+                if (d++ == 0) end = i;
+            } else if (c == '<' && d > 0) {
+                if (--d == 0) end = i;
+            } else if (d == 0 && ((c == ':' && i > 0 && in[i - 1] == ':') || c == '.')) return std::string(in.substr(i + 1, end - i - 1));
+        }
+        return std::string(in.substr(0, end));
+    };
     depth = 0;
     for (size_t i = name.size(); i-- > 0;) {
         const char c = name[i];
         if (c == '>') ++depth;
         else if (c == '<' && depth > 0) --depth;
-        else if (depth == 0 && ((c == ':' && i > 0 && name[i - 1] == ':') || c == '.')) return name.substr(i + 1);
+        else if (depth == 0 && ((c == ':' && i > 0 && name[i - 1] == ':') || c == '.')) {
+            const std::string_view last = name.substr(i + 1);
+            if (last.starts_with("operator") && c == ':' && i > 1) return scope_before(name.substr(0, i - 1)) + "::" + std::string(last);
+            return std::string(last);
+        }
     }
-    return name;
+    return std::string(name);
+}
+
+// A name as the list shows it: whole, but without what only says how
+// the library was built (libc++'s std::__1:: and [abi:ne200100]) or what
+// a container is always given (its default allocator).
+std::string tidy_name(std::string_view whole) {
+    std::string s(whole);
+    for (size_t at = s.find("[abi:"); at != std::string::npos; at = s.find("[abi:", at)) {
+        const size_t end = s.find(']', at);
+        if (end == std::string::npos) break;
+        s.erase(at, end + 1 - at);
+    }
+    for (size_t at = s.find("::__1::"); at != std::string::npos; at = s.find("::__1::", at)) s.erase(at, 5);
+    for (size_t at = s.find(", std::allocator<"); at != std::string::npos; at = s.find(", std::allocator<", at)) {
+        // (", std::allocator<T>" of a container of T: the default, said by nothing)
+        size_t end = at + 17;
+        int depth = 1;
+        for (; end < s.size() && depth; ++end) depth += s[end] == '<' ? 1 : s[end] == '>' ? -1 : 0;
+        if (depth) break;
+        s.erase(at, end - at);
+    }
+    return s;
 }
 
 // The name without template arguments either: what a definition in the source says.
@@ -92,6 +146,37 @@ std::string change_text(double d) {
     std::snprintf(buf, sizeof buf, std::abs(p) >= 10 ? "%+.0f" : "%+.1f", p);
     std::string s = buf;
     if (s[0] == '-') s.replace(0, 1, "\xE2\x88\x92");  // (a minus sign)
+    return s;
+}
+
+// An amount of what a profile counts: time ("ns"), bytes, or a count of
+// its unit (samples, instructions); signed, a change of one.
+std::string amount_text(double w, const std::string& unit, bool sign = false) {
+    char buf[48];
+    const double a = std::abs(w);
+    auto three = [&](double v, const char* u) {  // (three figures at most)
+        std::snprintf(buf, sizeof buf, v >= 99.95 ? "%.0f %s" : v >= 9.995 ? "%.1f %s" : "%.2f %s", v, u);
+    };
+    if (unit == "ns") {
+        if (a >= 1e9) three(a * 1e-9, "s");
+        else if (a >= 1e6) three(a * 1e-6, "ms");
+        else if (a >= 1e3) three(a * 1e-3, "\xC2\xB5s");
+        else std::snprintf(buf, sizeof buf, "%.0f ns", a);
+    } else if (unit == "bytes") {
+        if (a >= 1073741824.0) three(a / 1073741824.0, "GB");
+        else if (a >= 1048576.0) three(a / 1048576.0, "MB");
+        else if (a >= 1024.0) three(a / 1024.0, "KB");
+        else std::snprintf(buf, sizeof buf, "%.0f B", a);
+    } else if (a >= 1e9) three(a * 1e-9, "G");
+    else if (a >= 1e6) three(a * 1e-6, "M");
+    else if (a >= 1e4) three(a * 1e-3, "k");
+    else std::snprintf(buf, sizeof buf, "%.0f", a);
+    std::string s = buf;
+    if (s.ends_with(' ')) s.pop_back();
+    if (sign) {
+        if (std::lround(a) == 0 || s.starts_with("0 ") || s == "0") return "0";
+        s.insert(0, w < 0 ? "\xE2\x88\x92" : "+");  // (a minus sign)
+    }
     return s;
 }
 
@@ -199,7 +284,13 @@ struct ProfView {
     int hover = -1;          // the node under the mouse
     u32 sel = 0;             // the function chosen in the list (an index into order)
     u32 top = 0;             // the list's first row on show
-    u32 shift = 0;           // flame rows scrolled away at the top (a deep graph)
+    u32 shift = 0;           // flame levels scrolled away at the bottom (a deep graph: the frames above them shown)
+    // Chosen by the view (the trunk every sample goes through, scrolled
+    // away so what it calls is in view) until the wheel scrolls it; again
+    // once the graph zooms elsewhere.
+    bool shift_auto = true;
+    u32 shift_zoom = ~0u;
+    u32 levels = 0;  // (the graph's, as last laid out)
     // Its cells, and what they were made from.
     TextBox box;
     u64 key = 0;
@@ -852,7 +943,27 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
         gpu_code = u.gpu_code->has;
     }
     if (gpu_code == 0 && u.kind >= ProfileRequest::kGpuTrace) u.kind = ProfileRequest::kTime;  // (another program, without the GPU's code)
-    const std::string by = u.kind == ProfileRequest::kAllocations ? std::string("blit's sampler")
+    // (A Python program's: what records it, as the recording will choose.)
+    const bool python = u.program.ends_with(".py") || u.program.starts_with("-m ");
+    if (python && u.kind != ProfileRequest::kMemory) u.kind = ProfileRequest::kTime;
+    std::string py_by;
+    if (python) {
+        const char* chosen = SDL_getenv("BLIT_PY_PROFILER");
+        const std::string want = chosen ? chosen : "";
+#if defined(__APPLE__)
+        const bool sampler_may = remote || ::geteuid() == 0;  // (on a Mac, py-spy and Tachyon need root)
+#else
+        const bool sampler_may = true;
+#endif
+        py_by = u.kind == ProfileRequest::kMemory ? "memray"
+                : want == "cprofile"              ? "cProfile"
+                : want == "py-spy"                ? "py-spy"
+                : want == "tachyon"               ? "Tachyon, else cProfile"
+                : sampler_may                     ? "Tachyon or py-spy, else cProfile"
+                                                  : "cProfile";
+    }
+    const std::string by = python                                 ? py_by
+                           : u.kind == ProfileRequest::kAllocations ? std::string("blit's sampler")
                            : u.kind == ProfileRequest::kGpuCounters ? std::string("rocprof-compute")
                            : u.kind >= ProfileRequest::kGpuTrace    ? std::string("rocprofv3")
                            : tool.empty()                           ? std::string("Profiler")
@@ -902,7 +1013,7 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
     }
     if (!u.error.empty() && r < rows) put(box, font, r++, 0, fit_text(u.error, cols), ink::kError);
     ++r;
-    if (r < rows) {
+    if (r < rows && !python) {  // (a Python program's stacks are its Python's)
         u.rows[r] = {ProfUi::kDwarf, 0};
         // (How perf walks the stack: frame pointers, or DWARF for code built without them.)
         const u32 c = put(box, font, r, 0, "Call stack", ink::kText);
@@ -1035,6 +1146,10 @@ void App::prof_do(u32 row) {
         case ProfUi::kDwarf: u.dwarf = !u.dwarf; break;
         case ProfUi::kKind: {  // (the GPU's three after the four, for a program with the GPU's code in it)
             std::lock_guard lock(u.gpu_code->mu);
+            if (u.program.ends_with(".py") || u.program.starts_with("-m ")) {  // (a Python program's: its time, or its memory)
+                u.kind = u.kind == ProfileRequest::kTime ? ProfileRequest::kMemory : ProfileRequest::kTime;
+                break;
+            }
             u.kind = static_cast<ProfileRequest::Kind>((u.kind + 1) % (u.gpu_code->has == 1 ? 7 : 4));
             break;
         }
@@ -1189,6 +1304,7 @@ void App::prof_thread(ProfView& v, int i) {
     v.root = v.zoom = v.thread < 0 ? 0 : p.by_thread[static_cast<size_t>(v.thread)].root;
     v.hover = -1;
     v.sel = v.top = v.shift = 0;
+    v.shift_auto = true;
     if (v.thread < 0) {
         v.self_w.clear(), v.total_w.clear();
         v.order = o.by_self();
@@ -1240,6 +1356,21 @@ void make_diff_colours(const Theme& t, float out[8][4]) {
 }
 
 // The tone of a frame compared: by how its share of the time moved.
+// What a comparison came to in all: "0.72 s → 0.09 s (−87%)".
+std::string diff_headline(const ProfileDiff& d) {
+    const double b = static_cast<double>(d.weight_before), a = static_cast<double>(d.weight_after);
+    std::string s = amount_text(b, d.unit) + " \xE2\x86\x92 " + amount_text(a, d.unit);
+    if (b > 0) {
+        char pct[32];
+        const double p = 100.0 * (a - b) / b;
+        std::snprintf(pct, sizeof pct, std::abs(p) >= 10 ? "%+.0f%%" : "%+.1f%%", p);
+        std::string t = pct;
+        if (t[0] == '-') t.replace(0, 1, "\xE2\x88\x92");
+        s += " (" + t + ")";
+    }
+    return s;
+}
+
 u32 diff_tone(double before, double after) {
     if (before < 0) return 1;  // (a path the earlier profile had not)
     const double d = after - before;
@@ -1319,7 +1450,10 @@ void App::prof_layout(FrameDesc& fd) {
                 std::snprintf(stretch, sizeof stretch, " \xC2\xB7 %.2f\xE2\x80\x93%.2f s of %.2f", v.t0, v.t1, v.full->seconds);
                 c = box.put(font, 1, c, stretch, 0);
             }
-            if (v.base) c = box.put(font, 1, c, " \xC2\xB7 compared with " + v.base->when + (v.base->program != p.program ? " (" + short_path(v.base->program) + ")" : std::string()), 0);
+            if (v.base) {
+                c = box.put(font, 1, c, " \xC2\xB7 compared with " + v.base->when + (v.base->program != p.program ? " (" + short_path(v.base->program) + ")" : std::string()), 0);
+                if (v.diff && v.diff->comparable) c = box.put(font, 1, c, ": " + diff_headline(*v.diff), 0, Font::kBold);
+            }
             // The note after it, or on a row of its own when it would be cut
             // short there (a program not installed, said in full).
             const bool note_row = !p.note.empty() && c + 3 + width_of(p.note) + 1 > cols;
@@ -1439,7 +1573,29 @@ void App::prof_layout(FrameDesc& fd) {
             }
             v.flame_rows = std::min(levels, room);
             v.flame_row = top_rows;
+            v.levels = levels;
+            if (v.shift_zoom != v.zoom) v.shift_zoom = v.zoom, v.shift_auto = true;
+            if (v.shift_auto) {  // (a graph too deep for its rows: the trunk under what it branches into scrolled away)
+                u32 n = v.zoom;
+                for (;;) {
+                    const ProfileNode& at = p.nodes[n];
+                    u32 big = ~0u;
+                    for (const u32 k : at.kids)
+                        if (big == ~0u || p.nodes[k].total > p.nodes[big].total) big = k;
+                    if (big == ~0u || p.nodes[big].total * 20 < at.total * 19) break;  // (what branches, or spends its own time: kept)
+                    n = big;
+                }
+                v.shift = v.depth[n];
+            }
             v.shift = std::min<u32>(v.shift, levels > v.flame_rows ? levels - v.flame_rows : 0);
+            if (const u32 hidden = levels - v.flame_rows; hidden && cols > 40) {  // (what is out of view, said: the wheel brings it)
+                const u32 over = hidden - v.shift;
+                std::string out = v.shift && over ? std::to_string(v.shift) + " below and " + std::to_string(over) + " above"
+                                  : v.shift      ? std::to_string(v.shift) + " level" + (v.shift == 1 ? "" : "s") + " below"
+                                                 : std::to_string(over) + " level" + (over == 1 ? "" : "s") + " above";
+                out += " out of view (the wheel scrolls)";
+                if (width_of(out) + 2 < cols / 2) box.put(font, above - 1, cols - width_of(out) - 1, out, kInkMuted);
+            }
             const u32 bottom = v.flame_row + v.flame_rows - 1;  // the row of depth 0 (scrolled: shift levels pushed off the top)
             const u32 zoom_depth = v.depth[v.zoom];
             const u32 focus_func = v.sel < v.order.size() ? v.order[v.sel] : ~0u;
@@ -1489,15 +1645,24 @@ void App::prof_layout(FrameDesc& fd) {
             if (v.sel < v.top) v.top = v.sel;
             if (v.list_rows && v.sel >= v.top + v.list_rows) v.top = v.sel - v.list_rows + 1;
             v.top = std::min(v.top, n > v.list_rows ? n - v.list_rows : 0);
-            const u32 src_w = std::min<u32>(36, cols / 4), name_col = 16, src_col = cols > src_w + 2 ? cols - src_w - 1 : cols;
-            if (v.diff) {  // compared: each function's own share before and after, the most changed first
-                const std::vector<ProfileDiff::Row>& dr = v.diff->rows;
+            const u32 src_w = std::min<u32>(36, cols / 4), name_col = 16;
+            // (The source column given up before a function's name is cut short: a narrow tab, a split.)
+            const u32 src_col = cols > src_w + name_col + 26 ? cols - src_w - 1 : cols;
+            if (v.diff) {  // compared: each function's own time (or share) before and after, the most changed first
+                const ProfileDiff& df = *v.diff;
+                const std::vector<ProfileDiff::Row>& dr = df.rows;
                 const u32 nd = static_cast<u32>(dr.size());
+                const double aw = static_cast<double>(df.weight_after);
+                const u32 colw = df.by_share ? 7 : 9;  // (a column's width: "40%", or "720 ms")
+                auto said = [&](double f) { return df.by_share ? share_text(f) : amount_text(f * aw, df.unit); };
+                auto moved_by = [&](double d) { return df.by_share ? change_text(d) : amount_text(d * aw, df.unit, true); };
                 if (head < rows) {
                     box.put(font, head, 1, "Before", kInkMuted);
-                    box.put(font, head, 9, "After", kInkMuted);
-                    box.put(font, head, 17, "Change", kInkMuted);
-                    box.put(font, head, 26, "Function", kInkMuted);
+                    box.put(font, head, colw + 2, "After", kInkMuted);
+                    box.put(font, head, 2 * colw + 3, "Change", kInkMuted);
+                    const u32 fc = box.put(font, head, 3 * colw + 5, "Function", kInkMuted);
+                    const std::string how = df.by_share ? "each one's share of its whole" + std::string(df.comparable ? " (s: by time)" : "") : "by time (s: by share)";
+                    if (fc + width_of(how) + 4 < cols) box.put(font, head, cols - width_of(how) - 1, how, kInkMuted);
                 }
                 v.dsel = nd ? std::min(v.dsel, nd - 1) : 0;
                 if (v.dsel < v.dtop) v.dtop = v.dsel;
@@ -1506,13 +1671,13 @@ void App::prof_layout(FrameDesc& fd) {
                 for (u32 k = 0; k < v.list_rows && v.dtop + k < nd; ++k) {
                     const u32 r = v.list_row + k;
                     const ProfileDiff::Row& row = dr[v.dtop + k];
-                    const std::string b = share_text(row.self_before), a = share_text(row.self_after), moved = change_text(row.self_after - row.self_before);
-                    box.put(font, r, 7 - std::min<u32>(7, width_of(b)), b, kInkMuted);
-                    box.put(font, r, 15 - std::min<u32>(15, width_of(a)), a, 0);
+                    const std::string b = said(row.self_before), a = said(row.self_after), moved = moved_by(row.self_after - row.self_before);
+                    box.put(font, r, colw - std::min<u32>(colw, width_of(b)), b, kInkMuted);
+                    box.put(font, r, 2 * colw + 1 - std::min<u32>(2 * colw + 1, width_of(a)), a, 0);
                     const u32 ink = row.self_after > row.self_before + 0.0005 ? kInkDiagnostic : row.self_after + 0.0005 < row.self_before ? kInkAccent : kInkMuted;
-                    box.put(font, r, 23 - std::min<u32>(23, width_of(moved)), moved, ink);
-                    const std::string name = row.func == ~0u ? row.name + "  (gone)" : row.name;
-                    box.put(font, r, 26, clip(name, cols > 28 ? cols - 28 : 1), row.func == ~0u ? kInkMuted : 0);
+                    box.put(font, r, 3 * colw + 2 - std::min<u32>(3 * colw + 2, width_of(moved)), moved, ink);
+                    const std::string name = row.func == ~0u ? tidy_name(row.name) + "  (gone)" : tidy_name(row.name);
+                    box.put(font, r, 3 * colw + 5, clip(name, cols > 3 * colw + 7 ? cols - 3 * colw - 7 : 1), row.func == ~0u ? kInkMuted : 0);
                     if (v.dtop + k == v.dsel) box.select_row(r);
                 }
             } else if (v.relations) {  // the chosen function's callers, then its callees, in place of the list
@@ -1532,7 +1697,7 @@ void App::prof_layout(FrameDesc& fd) {
                     const ProfileFunc& f = p.funcs[rx.func];
                     const std::string wt = percent(rx.weight, v.whole);
                     box.put(font, r, 7 - std::min<u32>(7, width_of(wt)), wt, f.own ? kInkAccent : 0);
-                    box.put(font, r, name_col, clip(f.name, src_col > name_col + 2 ? src_col - name_col - 2 : 1), f.own ? 0 : kInkMuted);
+                    box.put(font, r, name_col, clip(tidy_name(f.name), src_col > name_col + 2 ? src_col - name_col - 2 : 1), f.own ? 0 : kInkMuted);
                     if (src_col < cols && !f.file.empty()) box.put(font, r, src_col, clip(short_path(f.file) + ":" + std::to_string(f.line), src_w), kInkMuted);
                     if (v.rel_top + k == v.rel_sel) box.select_row(r);
                 }
@@ -1550,7 +1715,7 @@ void App::prof_layout(FrameDesc& fd) {
                 const std::string self = percent(f_self, v.whole), total = percent(f_total, v.whole);
                 box.put(font, r, 7 - std::min<u32>(7, width_of(self)), self, f.own && f_self ? kInkAccent : f_self ? 0 : kInkMuted, f.own && f_self ? Font::kBold : 0);
                 box.put(font, r, 14 - std::min<u32>(14, width_of(total)), total, kInkMuted);
-                box.put(font, r, name_col, clip(f.name, src_col > name_col + 2 ? src_col - name_col - 2 : 1), f.own ? 0 : kInkMuted);
+                box.put(font, r, name_col, clip(tidy_name(f.name), src_col > name_col + 2 ? src_col - name_col - 2 : 1), f.own ? 0 : kInkMuted);
                 if (src_col < cols && !f.file.empty()) box.put(font, r, src_col, clip(short_path(f.file) + ":" + std::to_string(f.line), src_w), kInkMuted);
                 if (v.top + k == v.sel) box.select_row(r);
             }
@@ -1719,6 +1884,7 @@ bool App::prof_wheel(const SDL_MouseWheelEvent& w) {
     const int by = static_cast<int>(std::lround(w.y * 3));
     if (row < v.list_row) {  // over the graph: a deep one scrolls
         v.shift = static_cast<u32>(std::max(0, static_cast<int>(v.shift) + by));
+        v.shift_auto = false;
     } else {
         const int n = static_cast<int>(v.order.size()), room = static_cast<int>(v.list_rows);
         v.top = static_cast<u32>(std::clamp(static_cast<int>(v.top) - by, 0, std::max(0, n - room)));
@@ -1755,6 +1921,11 @@ bool App::prof_key(const SDL_KeyboardEvent& k) {
                 v.zoom = p.nodes[v.zoom].parent;
                 break;
             case SDLK_SPACE: pick(); goto zoom;  // (below)
+            case SDLK_S:  // by time, or by share
+                if (!v.diff->comparable) return false;
+                v.diff = std::make_shared<ProfileDiff>(diff_profiles(*v.base, *v.orig, !v.diff->by_share));
+                v.key = 0;
+                break;
             default: return false;
         }
         dirty_ = true;
@@ -2051,10 +2222,13 @@ std::string App::prof_dump() {
             if (!v.order.empty()) out += ", heaviest " + std::string(short_name(v.p->funcs[v.order[0]].name));
         }
         if (v.diff) {  // (the functions that moved most, their own share before and after)
-            out += ", compared with " + v.base->when + ":";
-            for (size_t k = 0; k < v.diff->rows.size() && k < 4; ++k) {
-                const ProfileDiff::Row& row = v.diff->rows[k];
-                out += " " + std::string(short_name(row.name)) + " " + share_text(row.self_before) + "\xE2\x86\x92" + share_text(row.self_after) + (row.func == ~0u ? " (gone)" : "");
+            const ProfileDiff& df = *v.diff;
+            out += ", compared with " + v.base->when + (df.comparable ? " (" + diff_headline(df) + ")" : std::string()) + (df.by_share ? " by share:" : " by time:");
+            const double aw = static_cast<double>(df.weight_after);
+            auto said = [&](double f) { return df.by_share ? share_text(f) : amount_text(f * aw, df.unit); };
+            for (size_t k = 0; k < df.rows.size() && k < 4; ++k) {
+                const ProfileDiff::Row& row = df.rows[k];
+                out += " " + std::string(short_name(row.name)) + " " + said(row.self_before) + "\xE2\x86\x92" + said(row.self_after) + (row.func == ~0u ? " (gone)" : "");
             }
             out += ", frames:";  // (the bottom row's, each with its tone)
             for (const u32 kid : v.p->nodes[v.root].kids) out += " " + std::string(short_name(v.p->funcs[v.p->nodes[kid].func].name)) + "=" + std::to_string(diff_tone(v.diff->node_before[kid], v.p->weight ? static_cast<double>(v.p->nodes[kid].total) / static_cast<double>(v.p->weight) : 0));
@@ -2076,6 +2250,13 @@ std::string App::prof_dump() {
         }
     }
     return out;
+}
+
+// The flame graph's levels in view, of how many (the tab in front).
+std::string App::prof_levels() {
+    if (!pane_->doc->prof) return "no profile in front";
+    const ProfView& v = *pane_->doc->prof;
+    return "levels " + std::to_string(v.shift + 1) + "-" + std::to_string(v.shift + std::min(v.flame_rows, v.levels)) + " of " + std::to_string(v.levels);
 }
 
 std::string App::prof_note() {

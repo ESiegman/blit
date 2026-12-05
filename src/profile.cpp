@@ -210,14 +210,18 @@ Profile invert_profile(const Profile& p) {
     return q;
 }
 
-ProfileDiff diff_profiles(const Profile& before, const Profile& after) {
+ProfileDiff diff_profiles(const Profile& before, const Profile& after, bool by_share) {
     ProfileDiff d;
+    d.comparable = before.unit == after.unit && before.weight && after.weight;
+    d.by_share = by_share || !d.comparable;
+    d.weight_before = before.weight, d.weight_after = after.weight, d.unit = after.unit;
     d.node_before.assign(after.nodes.size(), -1.0);
     if (after.nodes.empty() || before.nodes.empty()) return d;
-    const double bw = before.weight ? static_cast<double>(before.weight) : 1.0, aw = after.weight ? static_cast<double>(after.weight) : 1.0;
+    const double aw = after.weight ? static_cast<double>(after.weight) : 1.0;
+    const double bw = d.by_share ? (before.weight ? static_cast<double>(before.weight) : 1.0) : aw;  // (by what each spent: the earlier's in the later's terms)
     auto key = [](const ProfileFunc& f) { return f.name + '\0' + f.module; };
     // The same paths: from the roots down, each kid matched by its function.
-    d.node_before[0] = 1.0;
+    d.node_before[0] = static_cast<double>(before.nodes[0].total) / bw;
     std::vector<std::pair<u32, u32>> todo{{0, 0}};
     while (!todo.empty()) {
         const auto [a, b] = todo.back();
@@ -1587,7 +1591,9 @@ struct ProfileJob::Impl {
 
     // A Python program's: its time by Tachyon (Python 3.15 and later: its
     // profiling.sampling, writing pstats) or else py-spy (speedscope's
-    // JSON, its children followed: a "uv run" too); its memory by memray,
+    // JSON, its children followed: a "uv run" too), and where neither can
+    // (a Mac, where both need root; neither installed) by the standard
+    // library's cProfile (every call timed: pstats); its memory by memray,
     // run then transformed into speedscope's JSON (the allocations that make
     // its high-water mark). Run through a shell there, in dir; then read.
     template <class Clean>
@@ -1617,17 +1623,21 @@ struct ProfileJob::Impl {
                   "[ -f \"$out.bin\" ] && $m transform speedscope -f -o \"$out.json\" \"$out.bin\" >\"$out.said\" 2>&1\n"
                   "exit $code\n";
         else
-            // (Tachyon reads the program's memory, which on a Mac only root may:
-            // there py-spy, unless root. BLIT_PY_PROFILER=py-spy or tachyon chooses.)
-            sh += "tachyon=1; [ \"$(uname)\" = Darwin ] && [ \"$(id -u)\" != 0 ] && tachyon=\n"
-                  "case \"${BLIT_PY_PROFILER:-}\" in py-spy) tachyon= ;; tachyon) tachyon=1 ;; esac\n"
+            // (Tachyon and py-spy read the program's memory, which on a Mac only
+            // root may: there cProfile, unless root. BLIT_PY_PROFILER=tachyon,
+            // py-spy or cprofile chooses.)
+            sh += "tachyon=1; pyspy=1; [ \"$(uname)\" = Darwin ] && [ \"$(id -u)\" != 0 ] && tachyon= && pyspy=\n"
+                  "case \"${BLIT_PY_PROFILER:-}\" in py-spy) tachyon= pyspy=1 ;; tachyon) tachyon=1 pyspy= ;; cprofile) tachyon= pyspy= ;; esac\n"
                   "if [ -n \"$tachyon\" ] && " + py + " -c 'import sys, profiling.sampling; sys.exit(sys.version_info < (3, 15))' 2>/dev/null; then\n"
                   "  echo Tachyon > \"$out.tool\"\n"
                   "  exec " + py + " -m profiling.sampling run -r " + freq + " --pstats -o \"$out.pstats\" \"$@\"\n"
-                  "elif [ \"${BLIT_PY_PROFILER:-}\" != tachyon ] && command -v py-spy >/dev/null 2>&1; then\n"
+                  "elif [ -n \"$pyspy\" ] && command -v py-spy >/dev/null 2>&1; then\n"
                   "  echo py-spy > \"$out.tool\"\n"
                   "  exec py-spy record --subprocesses -r " + freq + " --format speedscope -o \"$out.json\" -- " + py + " \"$@\"\n"
-                  "else exit 127; fi\n";
+                  "else\n"
+                  "  echo cProfile > \"$out.tool\"\n"
+                  "  exec " + py + " -m cProfile -o \"$out.pstats\" \"$@\"\n"
+                  "fi\n";
         std::vector<std::string> argv{"/bin/sh", "-c", sh, "sh", dir + "/profile"};
         if (there.starts_with("-m ")) argv.insert(argv.end(), {"-m", there.substr(3)});
         else argv.push_back(there);
@@ -1660,8 +1670,7 @@ struct ProfileJob::Impl {
         if (code == 127 && p->output.find("profiling.sampling") == std::string::npos) {
             clean();
             return fail(memory ? "a Python program's memory is recorded by memray, which is not installed" + where + " (pip install memray, in the project's Python)"
-                               : "a Python program's time is recorded by Tachyon (Python 3.15 and later) or py-spy, and neither is there" + where +
-                                     " (pip install py-spy, or uv tool install py-spy)");
+                               : "the program's Python could not be run" + where);
         }
         // Which tool wrote what: its file read (there, through the agent).
         std::string tool, ignore;
@@ -1670,7 +1679,7 @@ struct ProfileJob::Impl {
             if (start(remote, {"cat", dir + "/profile.tool"}, "", &t, &ignore)) finish(t, &tool, &ignore);
             tool = last_line(tool);
         }
-        const std::string file = dir + (tool == "Tachyon" ? "/profile.pstats" : "/profile.json");
+        const std::string file = dir + (tool == "Tachyon" || tool == "cProfile" ? "/profile.pstats" : "/profile.json");
         set(kReading, "Reading what " + (tool.empty() ? std::string("it") : tool) + " recorded" + where);
         Profile got;
         std::string why;
@@ -1692,6 +1701,14 @@ struct ProfileJob::Impl {
         got.output = p->output;
         got.backend = tool;
         got.kind = memory ? "memory" : "time";
+#ifdef __APPLE__
+        constexpr bool mac = true;
+#else
+        constexpr bool mac = false;
+#endif
+        if (tool == "cProfile" && got.note.empty())  // (what it is, and what would sample instead)
+            got.note = host.empty() && mac ? "cProfile: every call timed, so calls cost more than they do (py-spy samples instead, as root on a Mac: BLIT_PY_PROFILER=py-spy)"
+                                                : "cProfile: every call timed, so calls cost more than they do (py-spy samples instead: uv tool install py-spy)";
         auto res = std::make_shared<Profile>(std::move(got));
         res->finish();
         {

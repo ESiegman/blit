@@ -3132,11 +3132,16 @@ where its threads waited:
   on the PATH and in `~/.local/bin`); its memory by **memray** (`python -m
   memray run`, then `memray transform speedscope`: the allocations that
   make up its high-water mark), installed in that Python or on the PATH.
-  Tachyon is passed over on a Mac unless blit runs as root (it must read
-  the program's memory); `BLIT_PY_PROFILER=py-spy` (or `tachyon`) in
-  blit's environment chooses one.
-  Where none is installed, Record says what to install. Time waiting and
-  Every allocation are not recorded for Python (Record says so).
+  Where neither can, its time is recorded by the standard library's
+  **cProfile** (`python -m cProfile`), which every Python has: it times
+  every call, so calls cost more than they do, and the profile's heading
+  says so. Tachyon and py-spy are passed over on a Mac unless blit runs
+  as root (they must read the program's memory), so there cProfile is
+  what records; `BLIT_PY_PROFILER=py-spy`, `tachyon` or `cprofile` in
+  blit's environment chooses one. The Profile tab says which will record
+  (and has no Call stack row: the stacks are Python's). Where memray is
+  not installed, Record says what to install. **Record** offers only
+  the program's time and its memory.
 - **Program**: chosen in the box that opens files. An `ssh://host/path`
   program is recorded on that machine, with that machine's profiler (see
   [Working on another machine](#working-on-another-machine)).
@@ -3236,10 +3241,18 @@ Each recording opens in a tab of its own:
 - A **flame graph**: each function above what called it, as wide as its
   share of the time. Click a frame to zoom into it; Esc zooms back out.
   The line at the bottom names the frame under the mouse with its total
-  and self time.
+  and self time. A graph deeper than its rows starts scrolled past the
+  trunk every sample goes through (`_start`, the runtime, `main` when it
+  only calls one thing), so what it branches into and the hottest frames
+  are in view; the line above the graph says how many levels are out of
+  view, and the wheel over the graph scrolls it. A frame's name is short:
+  no namespaces, classes or arguments (an operator keeps its class,
+  `vector::operator[]`).
 - The **functions**, by self time, with total time and source line. Up
   and Down choose one (its frames light up in the graph); Enter or a
-  double click opens its source.
+  double click opens its source. A name is whole, without libc++'s
+  `__1::` and `[abi:…]` or a container's default allocator; in a narrow
+  tab the source column goes before the name is cut short.
 - **Bottom-up**: `b` turns the graph over: the functions the time was
   spent in at the bottom, each as wide as its own time, with what called
   them above, out to the outermost caller. `b` again goes back.
@@ -3254,12 +3267,17 @@ Each recording opens in a tab of its own:
   heading says which); a click or Esc gives all of it back.
 - **Comparing**: "Compare with a profile…" in a profile's tab chooses
   another of those made or opened as the earlier, and opens the two
-  compared. The later's flame graph has each frame coloured by how its
-  share of the time moved since: red where it grew, blue where it shrank,
-  the stronger the more, grey where it stayed about the same (a path the
-  earlier had not counts as grown). In place of the list, each function's
-  own share before and after and the change in points, those that moved
-  most first, with any the later no longer has.
+  compared. The heading says what it came to in all ("0.72 s → 0.09 s
+  (−87%)"). They are compared by time: the later's flame graph has each
+  frame coloured by how much more or less time it took: red where it
+  grew, blue where it shrank, the stronger the more, grey where it stayed
+  about the same (a path the earlier had not counts as grown), so a
+  program made 8x faster is blue all over. In place of the list, each
+  function's own time before and after and the change, those that moved
+  most first, with any the later no longer has. `s` compares by share
+  instead (where the time went, whatever it came to: after a speedup,
+  what was left takes a bigger share), and back. Profiles that count
+  different things (time and bytes) are compared by share only.
 - **Threads.** The Profile tab lists the threads of the profile shown
   (when it has more than one), the heaviest first, with each one's share:
   Enter on one shows its own flame graph and its own functions in the

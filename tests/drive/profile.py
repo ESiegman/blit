@@ -253,3 +253,10 @@ def test_a_python_program(t):
     t.check("its memory: memray's, transformed and read", got, "1 profiles; work.py (memory) by memray, 1 thread, over 10%: <module>@work.py crunch@work.py; tab: zoom all")
     t.check("memray asked: run, then transform", [l.split(" -o ")[0] for l in open(t.path("work/asked")).read().splitlines()[-2:]], ["run -q", "transform speedscope -f"])
     t.check("and the program ran", open(t.path("work/out2")).read(), "45")
+    # Neither sampler (on a Mac both need root; neither installed): the
+    # standard library's cProfile, which every Python has, said as such.
+    t.env["BLIT_PY_PROFILER"] = "cprofile"
+    got = run(t, "workdir:%s;prof:program=%s;prof:args=out3;profrecord;profwait;frame;profdump;profnote" % (w, work))
+    t.check("its time: cProfile's, read", got.split(" ;; ")[0].split(", over")[0], "1 profiles; work.py by cProfile, 1 thread")
+    t.check("and said to time every call", got.split(" ;; ")[-1].split(" (")[0], "cProfile: every call timed, so calls cost more than they do")
+    t.check("and the program ran", open(t.path("work/out3")).read(), "45")

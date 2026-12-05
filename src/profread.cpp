@@ -1334,6 +1334,28 @@ with open(path, "rb") as f:
             for caller, edge in callers.items():
                 callees.setdefault(caller, []).append((fn, edge[3] if len(edge) > 3 else edge))
         roots = [fn for fn, v in raw.items() if not v[4] or all(c == fn for c in v[4])]
+
+        def reach(starts):
+            seen, todo = set(starts), list(starts)
+            while todo:
+                for kid, _ in callees.get(todo.pop(), ()):
+                    if kid in raw and kid not in seen:
+                        seen.add(kid)
+                        todo.append(kid)
+            return seen
+
+        # A function called only from a cycle it is in (python -m cProfile -m:
+        # exec, runpy's _run_code, exec again) has no caller-less root above
+        # it: the heaviest left out is a root too, until all that took time is in.
+        covered = reach(roots)
+        top = max((v[3] for v in raw.values()), default=0)
+        while True:
+            left = [fn for fn in raw if fn not in covered and raw[fn][3] > top * 0.01]
+            if not left:
+                break
+            fn = max(left, key=lambda f: raw[f][3])
+            roots.append(fn)
+            covered |= reach([fn])
         total = sum(raw[fn][3] for fn in roots) or 1e-9
         least = total * 1e-5  # (a path under a hundred-thousandth of it not followed)
         budget = [200000]
@@ -1352,9 +1374,7 @@ with open(path, "rb") as f:
                 kt = edge_ct * share
                 if kt < least or kid not in raw:
                     continue
-                if frame(*kid) in path:  # (recursion: its time stays with the call that came round again)
-                    out["stacks"].append([list(path) + [frame(*kid)], int(round(kt * 1e9))])
-                    budget[0] -= 1
+                if frame(*kid) in path:  # (recursion: its time is in the call it came round to already, whose own time and callees are of every level)
                     continue
                 walk(kid, kt, path)
             path.pop()

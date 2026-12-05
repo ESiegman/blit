@@ -1688,6 +1688,7 @@ private:
     bool prof_busy() const;
     std::string prof_dump();
     std::string prof_note();  // (the profile in front's note: what its heading warns of)
+    std::string prof_levels();  // (its flame graph's levels in view, of how many)
     void panel_show_profile();
 
     // The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp): a tab
