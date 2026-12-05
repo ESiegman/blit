@@ -132,6 +132,7 @@ public:
     Debugger& operator=(const Debugger&) = delete;
 
     bool debug_running() const;
+    bool debug_stopped() const;  // (stopped at a breakpoint, a step's end, a fault)
     std::string debug_gpu_focus() const;  // ("wave (3,0,0)/1 lane 5" while stopped in a GPU wave; "" otherwise)
     void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
     void debug_edit_break();

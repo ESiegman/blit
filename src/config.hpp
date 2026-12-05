@@ -148,8 +148,8 @@ struct Config {
     std::vector<std::string> font_features;  // OpenType features: "ss01", "zero", "-calt"
 
     // [theme]
-    std::string theme_dark = "studio-dark";    // used when the system is in dark mode
-    std::string theme_light = "studio-light";  // used when it is in light mode
+    std::string theme_dark = "graphite";       // used when the system is in dark mode
+    std::string theme_light = "paper";         // used when it is in light mode
     std::map<std::string, ThemeColors, std::less<>> themes;  // built in, plus [themes.NAME]
 
     // [editor]
@@ -171,6 +171,7 @@ struct Config {
     u32 remote_poll = 5;  // seconds between looks at another machine's folder where its agent cannot watch it (remotewatch.hpp)
     bool tab_bar = true;        // the row of open files along the top
     bool toolbar = true;        // the studio frame: a toolbar, labelled tool window strips, headers (appstudio.cpp); off: the plain one
+    std::string leader = "space";  // the key that opens the leader's menu in Normal mode (appleader.cpp): "space", another key ("," "\\"), or "none" for Vim's own Space
     bool status_bar = true;     // the row across the bottom: the repository, the file, the cursor, problems
     bool breadcrumbs = true;
     bool sticky_scroll = true;

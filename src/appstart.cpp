@@ -981,11 +981,16 @@ void App::start_studio(FrameDesc& fd) {
 
     // The greeting.
     {
-        const int m = pt(56);
-        ui.icon(UiIcon::kLogo, x0, y + pt(4), m, c.accent);
-        ui.text_mid(x0 + m / 2, y + pt(4), m, "b", 30, c.on_accent, true);
-        ui.text(x0 + m + pt(18), y + pt(4), pt(32), "Welcome to blit", 24, c.text, true);
-        ui.text(x0 + m + pt(18), y + pt(36), pt(22), "Code, firmware and hardware in one fast editor. Open a project, or start one from a template.", 13, c.muted, false, W - m - pt(18));
+        // The wordmark: "blit" set large in the ink, its caret a block of the
+        // signal colour; beside it, plainly, where things stand.
+        const int ww = ui.text(x0 - pt(2), y, pt(56), "blit", 44, c.text, true);
+        ui.rect(x0 + ww + pt(2), y + pt(12), pt(14), pt(36), c.accent);
+        const int fx = x0 + ww + pt(34);
+        ui.rect(fx - pt(16), y + pt(10), std::max(1, pt(1)), pt(40), c.line);
+        size_t n_recent = 0;
+        for (const StartUi::Item& it : s.items) n_recent += it.act == kRecent;
+        ui.text(fx, y + pt(8), pt(20), "No project open", 13, c.text, true);
+        ui.text(fx, y + pt(28), pt(20), std::to_string(n_recent) + (n_recent == 1 ? " recent project \xC2\xB7 " : " recent projects \xC2\xB7 ") + std::to_string(s.templates.size()) + " templates", 12, c.muted, false, W - (fx - x0));
         y += pt(64) + pt(30);
     }
     // The things to do first, as buttons: New project the main one.
@@ -1005,22 +1010,19 @@ void App::start_studio(FrameDesc& fd) {
         for (const Big& b : bigs) {
             const int i = item_of(b.act);
             const bool main = b.act == kProject;
-            const float* fill = main ? c.accent : lit(i) ? c.hover : c.chrome;
-            const float* ink = main ? c.on_accent : c.text;
-            if (main && lit(i)) {
-                float brighter[4];
-                for (int k = 0; k < 3; ++k) brighter[k] = c.accent[k] + (1 - c.accent[k]) * 0.12f;
-                brighter[3] = 1;
-                ui.rect(x, y, bw, bh, brighter, static_cast<float>(pt(10)));
-            } else {
-                ui.frame(x, y, bw, bh, main ? c.accent : c.line, fill, static_cast<float>(pt(10)), std::max(1, pt(1) / 2));
-            }
-            if (chosen(i)) ui.frame(x - pt(3), y - pt(3), bw + pt(6), bh + pt(6), c.accent, c.bg, static_cast<float>(pt(13)), pt(2)), ui.rect(x, y, bw, bh, fill, static_cast<float>(pt(10)));
-            ui.icon(b.icon, x + pt(14), y + pt(14), pt(20), main ? c.on_accent : c.accent);
+            // (The first is the ink itself, the page's text reversed out of it:
+            // the others ruled boxes on the ground. The one the keys are on
+            // has a rule along its top in the ink.)
+            const float* fill = main ? c.text : lit(i) ? c.hover : c.bg;
+            const float* ink = main ? c.bg : c.text;
+            const float* quiet = main ? c.bg : c.muted;
+            ui.frame(x, y, bw, bh, main ? c.text : c.line, fill, 0, std::max(1, pt(1)));
+            if (chosen(i)) ui.rect(x, y - pt(5), bw, pt(3), c.text);
+            ui.icon(b.icon, x + pt(14), y + pt(14), pt(18), quiet);
             if (i >= 0 && !s.items[static_cast<size_t>(i)].shortcut.empty())
-                ui.text_end(x + bw - pt(12), y + pt(12), pt(20), s.items[static_cast<size_t>(i)].shortcut, 11.5f, main ? c.on_accent : c.muted);
+                ui.text_end(x + bw - pt(12), y + pt(12), pt(20), s.items[static_cast<size_t>(i)].shortcut, 11.5f, quiet);
             ui.text(x + pt(14), y + pt(40), pt(18), b.title, 13.5f, ink, true, bw - pt(28));
-            ui.text(x + pt(14), y + pt(56), pt(16), b.what, 11.5f, main ? c.on_accent : c.muted, false, bw - pt(28));
+            ui.text(x + pt(14), y + pt(56), pt(16), b.what, 11.5f, quiet, false, bw - pt(28));
             if (i >= 0) spot(x, y, x + bw, y + bh, i);
             x += bw + gap;
         }
@@ -1043,7 +1045,7 @@ void App::start_studio(FrameDesc& fd) {
             const std::string& cut = s.items[static_cast<size_t>(i)].shortcut;
             const int bw = pt(8) + pt(14) + pt(7) + ui.text_w(b.title, 12.5f) + (cut.empty() ? 0 : pt(8) + ui.text_w(cut, 11.5f)) + pt(10);
             if (x + bw > x0 + W) break;
-            if (chosen(i)) ui.frame(x, y, bw, bh, c.accent, lit(i) ? c.hover : c.bg, static_cast<float>(pt(7)), pt(2));
+            if (chosen(i)) ui.rect(x, y + bh - pt(2), bw, pt(2), c.text);
             else if (lit(i)) ui.rect(x, y, bw, bh, c.hover, static_cast<float>(pt(7)));
             ui.icon(b.icon, x + pt(8), y + (bh - pt(14)) / 2, pt(14), c.muted);
             const int tx = x + pt(8) + pt(14) + pt(7);
@@ -1082,15 +1084,11 @@ void App::start_studio(FrameDesc& fd) {
             // A project's tile: its initial on a colour of its own.
             const int t = pt(30), ty = ly + (rh - t) / 2;
             if (it.recent.dir) {
-                static constexpr u32 hues[] = {0x548af7, 0x2fb38e, 0xb07cd8, 0xe07a3f, 0xd6473f, 0x3d9fd6, 0xc9a227};
-                u32 hsh = 2166136261u;
-                for (const char ch : name) hsh = (hsh ^ static_cast<u8>(ch)) * 16777619u;
-                const u32 hue = hues[hsh % std::size(hues)];
-                const float col[4] = {static_cast<float>(hue >> 16) / 255.0f, static_cast<float>((hue >> 8) & 0xff) / 255.0f, static_cast<float>(hue & 0xff) / 255.0f, 1};
-                ui.rect(x0, ty, t, t, col, static_cast<float>(pt(7)));
-                std::string initial = name.substr(0, 1);
+                // (A project's mark: its first two letters, ruled, in the ink.)
+                ui.frame(x0, ty, t, t, c.line, c.bg, 0, std::max(1, pt(1)));
+                std::string initial = name.substr(0, std::min<size_t>(2, name.size()));
                 if (!initial.empty() && initial[0] >= 'a' && initial[0] <= 'z') initial[0] = static_cast<char>(initial[0] - 32);
-                ui.text_mid(x0 + t / 2, ty, t, initial, 13, c.on_accent, true);
+                ui.text_mid(x0 + t / 2, ty, t, initial, 12, c.text, true);
             } else {
                 ui.rect(x0, ty, t, t, c.chrome, static_cast<float>(pt(7)));
                 ui.icon(UiIcon::kFile, x0 + (t - pt(16)) / 2, ty + (t - pt(16)) / 2, pt(16), theme_.palette[fi.ink]);
@@ -1128,12 +1126,11 @@ void App::start_studio(FrameDesc& fd) {
             u32 hue = 0x7c8ea6;
             for (const Look1& l : looks)
                 if (kind == l.kind) icon = l.icon, hue = l.hue;
-            const float col[4] = {static_cast<float>(hue >> 16) / 255.0f, static_cast<float>((hue >> 8) & 0xff) / 255.0f, static_cast<float>(hue & 0xff) / 255.0f, 1};
+            (void)hue;
             const int what = StartUi::kTemplate + static_cast<int>(j);
-            ui.frame(tx, yy, tw, th, c.line, lit(what) ? c.hover : c.chrome, static_cast<float>(pt(9)), std::max(1, pt(1) / 2));
+            ui.frame(tx, yy, tw, th, c.line, lit(what) ? c.hover : c.bg, 0, std::max(1, pt(1)));
             const int sq = pt(32), sy = yy + (th - sq) / 2;
-            ui.rect(tx + pt(9), sy, sq, sq, col, static_cast<float>(pt(8)), 0.18f);
-            ui.icon(icon, tx + pt(9) + (sq - pt(18)) / 2, sy + (sq - pt(18)) / 2, pt(18), col);
+            ui.icon(icon, tx + pt(9) + (sq - pt(18)) / 2, sy + (sq - pt(18)) / 2, pt(18), c.muted);
             const int nx = tx + pt(9) + sq + pt(10);
             ui.text(nx, yy + pt(7), pt(18), kind, 13, c.text, true, tx + tw - nx - pt(8));
             ui.text(nx, yy + pt(25), pt(16), s.templates[j].second, 11, c.muted, false, tx + tw - nx - pt(8));

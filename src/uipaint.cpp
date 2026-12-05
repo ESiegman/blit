@@ -331,6 +331,9 @@ int UiPaint::text_end(int x1, int y, int h, std::string_view s, float pt, const 
 
 void UiPaint::rect(int x, int y, int w, int h, const float rgba[4], float radius, float opacity) {
     if (w <= 0 || h <= 0 || !gpu_ || rgba[3] <= 0) return;
+    // (blit's corners are restrained: 3 points at most, a lamp's round dot
+    // the one exception. No pills, no soft slabs.)
+    if (!(w == h && radius * 2 >= static_cast<float>(w) - 1)) radius = std::min(radius, 3 * scale_);
     const u64 key = colour_key(rgba) * 31 + 0xB0C5;
     auto it = cache_.find(key);
     if (it == cache_.end()) {
@@ -557,6 +560,23 @@ void draw_icon(UiIcon which, IconDraw& d) {
             d.lines.arc(8, 8, 5.8f, 5.8f, 3.3f, 3.3f + 5.6f);
             d.poly({8, 4.6f, 8, 8, 10.4f, 9.6f}, false);
             d.poly({1.6f, 4.4f, 2.4f, 7.3f, 5.1f, 6.3f}, false);
+            break;
+        case UiIcon::kPanelRight:
+            d.box(1.5f, 2.5f, 13, 11, 2);
+            d.line(10, 2.5f, 10, 13.5f);
+            break;
+        case UiIcon::kInspect:
+            d.circle(8, 8, 5.2f);
+            d.circle(8, 8, 1.6f, true);
+            d.line(8, 0.8f, 8, 3.6f);
+            d.line(8, 12.4f, 8, 15.2f);
+            d.line(0.8f, 8, 3.6f, 8);
+            d.line(12.4f, 8, 15.2f, 8);
+            break;
+        case UiIcon::kKeyboard:
+            d.box(1, 4, 14, 9, 1.8f);
+            for (float x : {4.0f, 6.7f, 9.3f, 12.0f}) d.circle(x, 7, 0.75f, true);
+            d.line(5, 10.3f, 11, 10.3f);
             break;
         case UiIcon::kCount: break;
     }

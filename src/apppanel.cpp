@@ -31,14 +31,14 @@ namespace blit {
 
 namespace {
 
-const char* const kTabs[] = {"Files", "Problems", "Git", "Profile", "Debug", "Build", "Tests"};
-constexpr u32 kTabFiles = 0, kTabProblems = 1, kTabGit = 2, kTabProfile = 3, kTabDebug = 4, kTabBuild = 5, kTabTests = 6, kTabCount = 7;
+const char* const kTabs[] = {"Files", "Problems", "Git", "Profile", "Debug", "Build", "Tests", "Targets"};
+constexpr u32 kTabFiles = 0, kTabProblems = 1, kTabGit = 2, kTabProfile = 3, kTabDebug = 4, kTabBuild = 5, kTabTests = 6, kTabTargets = 7, kTabCount = 8;
 // What a tab shrinks to when the names do not all fit: its icon in a Nerd
 // Font (a folder, a warning, a branch, a chart, a bug, a wrench, a flask),
 // else a mark of its own.
-const u32 kTabIcons[] = {0xE5FF, 0xF071, 0xE725, 0xF080, 0xF188, 0xF0AD, 0xF0C3};
-const char* const kTabIconText[] = {"\xEE\x97\xBF", "\xEF\x81\xB1", "\xEE\x9C\xA5", "\xEF\x82\x80", "\xEF\x86\x88", "\xEF\x82\xAD", "\xEF\x83\x83"};
-const char* const kTabMarks[] = {"F", "!", "G", "P", "D", "B", "T"};
+const u32 kTabIcons[] = {0xE5FF, 0xF071, 0xE725, 0xF080, 0xF188, 0xF0AD, 0xF0C3, 0xF2DB};
+const char* const kTabIconText[] = {"\xEE\x97\xBF", "\xEF\x81\xB1", "\xEE\x9C\xA5", "\xEF\x82\x80", "\xEF\x86\x88", "\xEF\x82\xAD", "\xEF\x83\x83", "\xEF\x8B\x9B"};
+const char* const kTabMarks[] = {"F", "!", "G", "P", "D", "B", "T", "H"};
 constexpr u32 kHeadRows = 2;  // the tab bar and the line under it that names the project folder
 constexpr u64 kAheadNs = 1'000'000'000;  // letters typed ahead in the tree within this of each other make one name
 
@@ -840,6 +840,14 @@ void App::watch_tick() {
 void App::project_files_check(const std::string& saved) {
     const std::string* root = panel_root();
     if (!root || root->empty() || is_remote(*root)) return;
+    // (What the project runs on looked for again: a constraints file, an
+    // FPGA's folder, a board's sources made or taken away. apptargets.cpp)
+    {
+        static const char* const kTargetEnds[] = {".xdc", ".sv", ".v", ".vhd", ".ioc", "sdkconfig", ".hip", ".cu", "CMakeLists.txt", ".xpr"};
+        bool rescan = saved.empty();
+        for (const char* e : kTargetEnds) rescan = rescan || saved.ends_with(e);
+        if (rescan) lab_rescan();
+    }
     static const char* const kNames[] = {"CMakeLists.txt", "CMakePresets.json", "CMakeUserPresets.json", "meson.build", "Makefile", "makefile", "GNUmakefile",
                                          "Cargo.toml", "package.json", "pyproject.toml", "setup.py", "configure.ac", "platformio.ini", "justfile", "Justfile",
                                          ".blit/run.json", ".blit/tasks.json", ".blit/init.lua", ".vscode/tasks.json", ".vscode/launch.json", ".git", "pytest.ini", "tox.ini"};
@@ -1384,6 +1392,7 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
     if (s.tab == kTabDebug) return debug_panel_key(k) || !cmd;
     if (s.tab == kTabBuild) return build_panel_key(k) || !cmd;
     if (s.tab == kTabTests) return test_panel_key(k) || !cmd;
+    if (s.tab == kTabTargets) return lab_targets_key(k) || !cmd;
 
     if (s.tab == kTabProblems) {
         // Up and Down go through the problems and the notes of those open;
@@ -1627,6 +1636,10 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
     }
     if (s.tab == kTabTests) {
         test_panel_click(row, col, b);
+        return true;
+    }
+    if (s.tab == kTabTargets) {
+        if (b.button == SDL_BUTTON_LEFT) lab_targets_click(wx, wy, b.clicks);
         return true;
     }
     if (s.tab == kTabProblems) {
@@ -2083,6 +2096,8 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             build_panel_draw(box, s.focus);
         } else if (s.tab == kTabTests) {
             test_panel_draw(box, s.focus);
+        } else if (s.tab == kTabTargets) {
+            // (The cards are drawn in the UI face, over the panel: below.)
         } else {
             // The build's problems, each open run's under its heading, across
             // files, then what the language servers report, across files too.
@@ -2294,6 +2309,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         }
         ui.unclip();
     }
+    if (s.tab == kTabTargets) lab_targets_paint(ox, oy + pad_y + ch, width - line, h - pad_y - ch, s.focus);
 }
 
 // The right-click menu goes over everything else, so it is added last.

@@ -1061,6 +1061,7 @@ void App::typed_text(const char* text) {
         return script_dropped(text);
     }
     if (find_open_ && find_typed(text)) return;
+    if (leader_text(text)) return;  // the leader's menu, or its key opening it (appleader.cpp)
     if (panel_text(text)) return;
     if (start_text(text)) return;  // the start screen's keys (appstart.cpp)
     if (script_keys_ && script_text(text)) return;
@@ -2200,15 +2201,19 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
         }
         if (!t.until) t.until = now + (t.act ? 20'000'000'000ull : t.level == kError ? 10'000'000'000ull : t.level == kWarn ? 6'000'000'000ull : 4'000'000'000ull);
         if (ui_ && studio_on()) {
-            // The studio frame's: a card with the level's icon, the words in
-            // the UI typeface wrapped to its width, and its button as a link.
+            // The studio frame's: a calm card, a dot of the level's colour,
+            // the words in the UI typeface wrapped to a width that reads
+            // (the first line in the text's colour, the rest quieter), the
+            // project's files by their place in it, and its button as a link.
             UiPaint& ui = *ui_;
-            const float text_pt = 12.5f;
-            const int cw_px = pt(380), inner = cw_px - pt(14) - pt(16) - pt(10) - pt(14), lh = pt(18);
+            const float text_pt = 12;
+            const int inner = pt(330), lh = pt(17), dot_room = pt(18), px = pt(14);
             if (t.ui_scale != pt(100) || t.ui_lines.empty()) {
                 t.ui_scale = pt(100);
                 t.ui_lines.clear();
                 std::string said = t.text;
+                if (const std::string* root = panel_root(); root && root->size() > 1)
+                    for (size_t at; (at = said.find(*root + "/")) != std::string::npos;) said.erase(at, root->size() + 1);
                 if (const char* home = SDL_getenv("HOME"); home && std::strlen(home) > 1)
                     for (size_t at = said.find(std::string(home) + "/"); at != std::string::npos; at = said.find(std::string(home) + "/", at + 1)) said.replace(at, std::strlen(home), "~");
                 if (t.times > 1) said += "  (" + std::to_string(t.times) + "\xC3\x97)";
@@ -2233,33 +2238,36 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
                 while (t.ui_lines.size() > 1 && t.ui_lines.back().empty()) t.ui_lines.pop_back();
             }
             static constexpr u32 kNone = 0;
-            const int ch_px = pt(12) * 2 + static_cast<int>(t.ui_lines.size()) * lh + (t.action.empty() ? 0 : pt(26));
+            int widest = t.action.empty() ? 0 : ui.text_w(t.action, text_pt, true);
+            for (const std::string& l : t.ui_lines) widest = std::max(widest, std::min(inner, ui.text_w(l, text_pt)));
+            const int cw_px = px + dot_room + widest + px;
+            const int ch_px = pt(10) * 2 + static_cast<int>(t.ui_lines.size()) * lh + (t.action.empty() ? 0 : pt(22));
             Popup& p = fd.popups[fd.popup_count++];
             p.cols = p.rows = 1;
             p.cells = &kNone;
             p.w = cw_px;
             p.h = ch_px;
             p.pad_x = p.w;
-            p.x = std::max(0, w - p.w - gap - rstrip_px());
+            p.x = std::max(0, w - p.w - gap - right_px());
             y -= p.h;
             p.y = std::max(0, y);
             y -= gap;
             p.border_px = border;
             t.x = p.x, t.y = p.y, t.w = p.w, t.h = p.h;
             fx_float(p, kFxToast);
-            p.radius = static_cast<float>(pt(8));
+            p.radius = static_cast<float>(pt(3));
             const Chrome c = chrome();
             ui.over_popups();
             ui.clip(p.x, p.y, p.x + p.w, p.y + p.h);
-            const UiIcon icon = t.level == kError ? UiIcon::kError : t.level == kWarn ? UiIcon::kWarning : UiIcon::kBell;
-            const float* ink = t.level == kError ? c.red : t.level == kWarn ? c.amber : c.accent;
-            ui.icon(icon, p.x + pt(14), p.y + pt(12) + (lh - pt(16)) / 2, pt(16), ink);
-            int ty = p.y + pt(12);
-            for (const std::string& l : t.ui_lines) {
-                ui.text(p.x + pt(14) + pt(16) + pt(10), ty, lh, l, text_pt, c.text, false, inner);
+            const float* ink = t.level == kError ? c.red : t.level == kWarn ? c.amber : c.faint;
+            const int dot = pt(7);
+            ui.rect(p.x + px, p.y + pt(10) + (lh - dot) / 2, dot, dot, ink, static_cast<float>(dot) / 2);
+            int ty = p.y + pt(10);
+            for (size_t li = 0; li < t.ui_lines.size(); ++li) {
+                ui.text(p.x + px + dot_room, ty, lh, t.ui_lines[li], text_pt, li == 0 ? c.text : c.muted, false, inner);
                 ty += lh;
             }
-            if (!t.action.empty()) ui.text(p.x + pt(14) + pt(16) + pt(10), ty + pt(4), pt(20), t.action, text_pt, c.accent, true);
+            if (!t.action.empty()) ui.text(p.x + px + dot_room, ty + pt(3), pt(19), t.action + " \xE2\x86\x92", text_pt, c.text, true);
             ui.unclip();
             continue;
         }

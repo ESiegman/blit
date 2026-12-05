@@ -2220,6 +2220,7 @@ private:
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
     void debug_create();
     bool debug_running() const;
+    bool debug_stopped() const;
     std::string debug_gpu_focus() const;
     void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
     void debug_edit_break();
@@ -2765,6 +2766,71 @@ private:
     void studio_chooser(int which);  // the run chooser opened: 0 the task, 1 the target
     std::string studio_dump();       // (tests) what the toolbar shows
     bool command_by_title(std::string_view title);  // (appcommands.cpp) a command run as the command search runs it
+    void studio_card_menu(size_t card, int x, int y);  // a Targets card's menu, hung from (x, y)
+
+public:  // (the leader's menu and the card painters ask these from outside the class)
+
+    // Targets and the Inspector (apptargets.cpp): the targets the project
+    // runs on (a card each in the Targets tool window, and the toolbar's
+    // target chooser), the cursor's symbol, pin, port or register in the
+    // Inspector, and what the window does as a build fails or the debugger
+    // stops.
+    struct LabUi;
+    std::shared_ptr<LabUi> lab_;
+    struct TargetChoice {
+        u8 kind;  // 0 this machine, 1 an STM32, 2 an ESP32, 3 an FPGA, 4 a GPU, 5 another machine
+        std::string name, detail;
+    };
+    void lab_ensure();
+    void lab_rescan();
+    void lab_follow();
+    void lab_sync();
+    int lab_wait_ms() const;
+    void lab_tick();
+    bool lab_watch_usb() const;
+    bool lab_has(int kind) const;
+    bool lab_scanned() const;
+    bool lab_allows(std::string_view command) const;  // the command's kind of target is the project's (or an open file's)
+    int lab_target_of(const std::string& file) const;
+    std::vector<TargetChoice> lab_choices() const;
+    size_t lab_selected() const;
+    void lab_select(size_t i);
+    std::vector<std::pair<std::string, std::string>> lab_menu(size_t i) const;
+    std::string lab_failed_note() const;  // "3 errors" after a build that failed, else ""
+    std::string lab_dump();
+    void lab_targets_paint(int x, int y, int w, int h, bool focused);
+    bool lab_targets_click(int px, int py, int clicks);
+    bool lab_targets_key(const SDL_KeyboardEvent& k);
+    bool lab_hover(int px, int py);
+    bool lab_inspector_on() const;
+    void lab_toggle_inspector();
+    int inspector_px();
+    int right_px();  // the right strip and the Inspector beside it
+    void lab_inspector_layout(int w, int h, FrameDesc& fd);
+    bool lab_mouse_down(int px, int py);
+    void events_tick();
+
+    // The leader (appleader.cpp): a key (editor.leader, Space unless set)
+    // that opens a menu of every command by mnemonic, and what can follow
+    // Vim's own prefixes once they have waited.
+    struct LeaderUi;
+    std::shared_ptr<LeaderUi> leader_;
+    bool leader_open() const;
+    bool leader_ready();
+    void leader_begin();
+    void leader_end();
+    void leader_take(const std::string& key);
+    bool leader_text(const char* text);
+    bool leader_key(const SDL_KeyboardEvent& k);
+    void leader_press(const std::string& keys);  // (tests, screenshots)
+    void leader_buffers();
+    std::string leader_dump();
+    std::string leader_check();
+    int leader_wait_ms() const;
+    void leader_layout(int w, int h, FrameDesc& fd);
+    bool command_exists(std::string_view title) const;
+
+private:
     std::string command_keys(std::string_view title);  // its first chord, as macOS writes it ("" if none)
 
     // Scripts in Lua (applua.cpp): init.lua, plugins, and what they set up.

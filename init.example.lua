@@ -23,11 +23,11 @@
 -- blit.opt.font.features = {}         -- OpenType features, for example { "ss01", "zero" }
 
 ---------------------------------------------------------------- the theme
--- Built in: "blit-dark", "blit-light", "rose-pine", "rose-pine-moon",
+-- Built in: "graphite", "paper" (the defaults), "blit-dark", "blit-light", "rose-pine", "rose-pine-moon",
 -- "rose-pine-dawn". One is used while the system is in dark mode, the other
 -- while it is in light mode. blit.opt.theme = "NAME" sets both.
--- blit.opt.theme.dark = "blit-dark"
--- blit.opt.theme.light = "blit-light"
+-- blit.opt.theme.dark = "graphite"   -- blit's own (others: blit-dark, rose-pine, ...)
+-- blit.opt.theme.light = "paper"
 
 -- A theme of your own. Naming a built-in theme changes just the colours
 -- listed. Colours are "#rrggbb".
@@ -185,6 +185,7 @@
 -- blit.opt.editor.tab_width = 4         -- columns between tab stops
 -- blit.opt.editor.tab_bar = true        -- the row of open files along the top
 -- blit.opt.editor.toolbar = true        -- the toolbar, the tool window strips and headers (off: the plain frame)
+-- blit.opt.editor.leader = "space"     -- the leader key: a menu of every command in Normal mode ("none": Space moves, as in Vim)
 -- blit.opt.editor.status_bar = true     -- the row across the bottom: the repository, the file, the cursor, problems
 -- blit.opt.editor.breadcrumbs = true    -- under each split's tabs: the folders, the file, the definitions the cursor is in
 -- blit.opt.editor.sticky_scroll = true  -- the lines that open the scopes at the top of the view, pinned there

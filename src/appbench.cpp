@@ -2207,6 +2207,14 @@ void App::run_script(const char* script) {
         } else if (verb == "termclick") {  // termclick:TEXT, Cmd+click on that text in a terminal on show
             term_sync();
             if (!term_click_text(arg)) std::fprintf(stderr, "termclick: no \"%s\" on show\n", arg.c_str());
+        } else if (verb == "leader") {  // leader:KEYS, the leader's menu opened and those keys typed into it ("" just opens it); leader:? its keys now, to stderr
+            if (arg == "?") std::fprintf(stderr, "%s\n", leader_dump().c_str());
+            else leader_press(arg == "SPC" ? std::string(" ") : arg);
+        } else if (verb == "leadercheck") {  // the leader's commands the command search does not have
+            const std::string bad = leader_check();
+            std::fprintf(stderr, "%s", bad.empty() ? "leader ok\n" : bad.c_str());
+        } else if (verb == "targets") {  // the targets found in the project, a line each (the one picked starred), to stderr
+            std::fprintf(stderr, "%s", lab_dump().c_str());
         } else if (verb == "commands") {  // every command, a line each: its name, a tab, its keys
             for (const PaletteItem& it : palette_items()) std::fprintf(stderr, "%s\t%s\n", it.title.c_str(), it.keys.c_str());
         } else if (verb == "command") {  // command:name runs that command, as the command search would

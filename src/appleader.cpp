@@ -1,0 +1,784 @@
+// The leader: Space in Normal mode (editor.leader: another key, or none)
+// opens a menu of keys along the bottom of the window, grouped by
+// mnemonic (f files, b buffers, g git, c code, r run and build, d debug,
+// h hardware, s search, w windows, t terminals ...). Each key either runs a
+// command or opens a group of more keys, and the menu always shows what the
+// next key does, so the keys are learnt by using them. Every command blit
+// has is one key away besides: SPC : is the command search.
+//
+// Vim's own prefixes (g, z, [, ], Ctrl-W, gr, and the operators) show the
+// same kind of menu once they have waited a moment: what can follow them.
+// That one only shows: the keys still go to Vim as they always did.
+#include <algorithm>
+#include <cstring>
+#include <cctype>
+#include <cmath>
+#include <functional>
+#include <span>
+#include <tuple>
+#include <string>
+#include <vector>
+
+#include "app.hpp"
+#include "look.hpp"
+#include "textbox.hpp"
+#include "uipaint.hpp"
+#include "utf8.hpp"
+
+namespace blit {
+
+namespace {
+
+// One key of the menu: the keys after the leader that reach it ("gc": SPC
+// g c), what it is called, and what it does: a group of more keys (none of
+// the rest set), one of blit's commands by its name, keys for Vim, or a
+// function of the App's.
+struct Leaf {
+    std::string keys;
+    std::string label;
+    std::string command;                // a command's name, as the command search lists it
+    std::string vim;                    // or Vim keys, in Vim's notation
+    std::function<void(App&)> run;      // or this
+    bool group() const { return command.empty() && vim.empty() && !run; }
+};
+
+// What Vim's prefixes can be followed by: a key and what it does.
+struct Hint2 {
+    const char* key;
+    const char* what;
+};
+
+constexpr Hint2 kHintsG[] = {
+    {"g", "first line"},       {"e", "end of word back"}, {"E", "end of WORD back"}, {"_", "last non-blank"},
+    {"0", "row start"},        {"$", "row end"},          {"j", "down a row"},       {"k", "up a row"},
+    {"d", "definition"},       {"D", "declaration"},      {"y", "type definition"},  {"r", "+language server"},
+    {"O", "outline"},          {"f", "open file at cursor"}, {"x", "open link"},     {"i", "insert where left"},
+    {"v", "last selection"},   {"u", "lowercase"},        {"U", "uppercase"},        {"~", "swap case"},
+    {"c", "+comment"},         {"q", "format"},           {"J", "join, no spaces"},  {"p", "paste, after it"},
+    {"t", "next tab"},         {"T", "previous tab"},     {";", "older change"},     {"*", "word, partial"},
+    {"n", "select next match"}, {"N", "select prev match"}, {"s", "jump labels"},    {"&", ":s on every line"},
+    {"S", "git: stage change"}, {"L", "git: file history"}, {"X", "run the tests"},  {"B", "flash the board"},
+    {"W", "last run's waves"}, {"C", "reconnect servers"}, {"1", "pinned file 1"},   {"2", "pinned file 2"},
+    {"3", "pinned file 3"},    {"4", "pinned file 4"},
+};
+constexpr Hint2 kHintsGr[] = {
+    {"r", "references"}, {"n", "rename"}, {"a", "code actions"}, {"i", "implementation"}, {"t", "type definition"},
+};
+constexpr Hint2 kHintsZ[] = {
+    {"z", "line to middle"}, {"t", "line to top"}, {"b", "line to bottom"}, {"c", "close fold"},
+    {"o", "open fold"},      {"a", "toggle fold"}, {"M", "close all folds"}, {"R", "open all folds"},
+    {"q", "carets by motion"},
+};
+constexpr Hint2 kHintsBracket[] = {
+    {"d", "diagnostic"}, {"D", "first/last diagnostic"}, {"c", "git change"}, {"b", "buffer"},
+    {"B", "first/last buffer"}, {"m", "function start"}, {"M", "function end"}, {"(", "unmatched ("},
+    {"{", "unmatched {"}, {"[", "section"}, {"]", "section end"}, {"C", "caret"},
+};
+constexpr Hint2 kHintsWindow[] = {
+    {"h", "go left"}, {"j", "go down"}, {"k", "go up"}, {"l", "go right"}, {"w", "next window"},
+    {"v", "split right"}, {"s", "split below"}, {"n", "new, below"}, {"c", "close"}, {"q", "close"},
+    {">", "wider"}, {"<", "narrower"}, {"+", "taller"}, {"-", "shorter"},
+};
+constexpr Hint2 kHintsOperator[] = {
+    {"w", "word"}, {"e", "end of word"}, {"b", "word back"}, {"$", "to line end"}, {"0", "to line start"},
+    {"iw", "inner word"}, {"aw", "a word"}, {"i(", "inside ( )"}, {"i{", "inside { }"}, {"i\"", "inside quotes"},
+    {"ip", "inner paragraph"}, {"if", "function (inner)"}, {"af", "a function"}, {"ic", "class (inner)"},
+    {"t", "till char"}, {"f", "to char"}, {"G", "to last line"}, {"gg", "to first line"}, {"j", "this and next line"},
+};
+
+// The whole menu. (Names are the command search's: SPC : finds the rest.)
+std::vector<Leaf> leader_tree() {
+    std::vector<Leaf> t;
+    auto group = [&](std::string keys, std::string label) { t.push_back({std::move(keys), std::move(label), {}, {}, nullptr}); };
+    auto cmd = [&](std::string keys, std::string label, std::string command) { t.push_back({std::move(keys), std::move(label), std::move(command), {}, nullptr}); };
+    auto vim = [&](std::string keys, std::string label, std::string v) { t.push_back({std::move(keys), std::move(label), {}, std::move(v), nullptr}); };
+    auto fn = [&](std::string keys, std::string label, std::function<void(App&)> run) { t.push_back({std::move(keys), std::move(label), {}, {}, std::move(run)}); };
+
+    // The top: what is done most, a key each.
+    cmd(" ", "find file", "Go to file");
+    fn(",", "buffers", [](App& a) { a.leader_buffers(); });
+    cmd("/", "grep project", "Search in files");
+    cmd(":", "all commands", "Command search");
+    cmd("?", "keys \xE2\x86\x92 command", "Command search: find by keys");
+    cmd(".", "scratch buffer", "New file");
+    cmd("e", "explorer", "Show Files");
+    vim("-", "split below", "<C-w>s");
+    vim("|", "split right", "<C-w>v");
+    for (char n = '1'; n <= '4'; ++n) cmd(std::string(1, n), std::string("pinned file ") + n, std::string("Go to pinned file ") + n);
+
+    group("f", "file");
+    cmd("ff", "find file", "Go to file");
+    cmd("fn", "new file", "New file");
+    cmd("fo", "open file\xE2\x80\xA6", "Open a file\xE2\x80\xA6");
+    cmd("fO", "open folder\xE2\x80\xA6", "Open a folder\xE2\x80\xA6");
+    cmd("fs", "save", "Save");
+    cmd("fS", "save as\xE2\x80\xA6", "Save as\xE2\x80\xA6");
+    cmd("fw", "save all", "Save all");
+    cmd("fp", "new project\xE2\x80\xA6", "New project\xE2\x80\xA6");
+    cmd("fP", "pin / unpin", "Pin this file (or unpin it)");
+    cmd("fh", "local history", "Show the file's local history");
+    cmd("fd", "diff with disk", "Compare with disk");
+    cmd("fe", "edit folder (dired)", "Edit the folder as text");
+    cmd("fc", "init.lua", "Open init.lua");
+    cmd("f,", "settings", "Settings");
+    cmd("ft", "theme\xE2\x80\xA6", "Choose a theme\xE2\x80\xA6");
+    cmd("fx", "hex compare\xE2\x80\xA6", "Compare the bytes with another file\xE2\x80\xA6");
+
+    group("b", "buffer");
+    fn("bb", "pick buffer", [](App& a) { a.leader_buffers(); });
+    cmd("bd", "delete buffer", "Close the tab");
+    cmd("bn", "next", "Go to the next tab");
+    cmd("bp", "previous", "Go to the previous tab");
+    cmd("bl", "last", "Go to the last tab");
+    vim("ba", "alternate", "<C-^>");
+    cmd("bH", "move left", "Move the tab left");
+    cmd("bL", "move right", "Move the tab right");
+    cmd("bw", "wrap on/off", "Toggle soft wrap");
+
+    group("g", "git");
+    cmd("gg", "status", "Show Git");
+    cmd("gc", "commit", "Git: Commit");
+    cmd("gC", "amend", "Git: Amend the last commit");
+    cmd("gp", "push", "Git: Push");
+    cmd("gP", "pull", "Git: Pull");
+    cmd("gf", "fetch", "Git: Fetch");
+    cmd("gs", "stage hunk", "Git: Stage the change at the cursor");
+    cmd("gu", "unstage hunk", "Git: Unstage the change at the cursor");
+    cmd("gr", "revert hunk", "Git: Revert the change at the cursor");
+    cmd("gA", "stage all", "Git: Stage all");
+    cmd("go", "hunk's old text", "Git: Show the old text of the change at the cursor");
+    cmd("g]", "next hunk", "Git: Go to the next change");
+    cmd("g[", "previous hunk", "Git: Go to the change before");
+    cmd("gb", "blame", "Show or hide who changed each line (git blame)");
+    cmd("gB", "switch branch\xE2\x80\xA6", "Git: Switch branch\xE2\x80\xA6");
+    cmd("gn", "new branch\xE2\x80\xA6", "Git: New branch\xE2\x80\xA6");
+    cmd("gl", "log, all branches", "Git: History of all branches");
+    cmd("gh", "file history", "Git: The file's history");
+    cmd("gH", "lines' history", "Git: The history of the lines chosen");
+    cmd("gd", "diff project", "Git: Show all the changes");
+    cmd("gD", "diff file with\xE2\x80\xA6", "Git: Compare the file with\xE2\x80\xA6");
+    cmd("gm", "merge conflicts", "Git: Merge the file's conflicts");
+    cmd("gz", "stash", "Git: Stash");
+    cmd("gZ", "pop stash", "Git: Pop the latest stash");
+    cmd("gR", "rebase -i onto\xE2\x80\xA6", "Git: Rebase interactively onto\xE2\x80\xA6");
+    cmd("g/", "search history\xE2\x80\xA6", "Git: Search the history\xE2\x80\xA6");
+    cmd("gt", "tag\xE2\x80\xA6", "Git: New tag\xE2\x80\xA6");
+    cmd("gw", "worktree\xE2\x80\xA6", "Git: New worktree\xE2\x80\xA6");
+    group("gG", "github");
+    cmd("gGi", "issues", "Git: Issues\xE2\x80\xA6");
+    cmd("gGn", "new issue", "Git: New issue\xE2\x80\xA6");
+    cmd("gGp", "pull requests", "Git: Pull requests\xE2\x80\xA6");
+    cmd("gGc", "create PR", "Git: Make a pull request of this branch\xE2\x80\xA6");
+    cmd("gGr", "CI runs", "Show the CI runs");
+
+    group("c", "code");
+    cmd("ca", "code action", "Fixes and refactorings here (code actions)");
+    cmd("cr", "rename", "Rename the symbol\xE2\x80\xA6");
+    cmd("cf", "format", "Format the file, or the selected lines");
+    cmd("cF", "format changed", "Format the lines changed since the last commit");
+    cmd("cd", "definition", "Go to the definition");
+    cmd("cD", "declaration", "Go to the declaration");
+    cmd("ci", "implementation", "Go to the implementation");
+    cmd("ct", "type definition", "Go to the type definition");
+    cmd("cR", "references", "Find references");
+    cmd("cp", "peek definition", "Peek the definition");
+    cmd("ch", "header \xE2\x86\x94 source", "Switch between header and source");
+    cmd("ck", "hover", "Show what this is");
+    cmd("co", "outline", "Show the file's outline");
+    cmd("cs", "project symbols", "Go to a symbol in the project");
+    cmd("cc", "calls in", "Show the calls to this function");
+    cmd("cC", "calls out", "Show the calls from this function");
+    cmd("cm", "assembly", "Show the assembly beside the file");
+    cmd("cE", "preprocessed", "Show the file preprocessed beside it");
+    cmd("cA", "static analyzer", "Run the static analyzer on the file");
+    cmd("cn", "snippet\xE2\x80\xA6", "Insert a snippet\xE2\x80\xA6");
+    cmd("cz", "fold / unfold", "Fold or unfold the block at the cursor");
+    cmd("cL", "restart LSP", "Restart the language server");
+    cmd("cl", "LSP log", "Show the language server's log");
+
+    group("r", "run / build");
+    cmd("rb", "build", "Run the build task");
+    cmd("rs", "stop", "Stop the build");
+    cmd("rl", "build log", "Show Build");
+    cmd("rc", "CMake config\xE2\x80\xA6", "Choose the CMake configuration\xE2\x80\xA6");
+    cmd("re", "run configs", "Edit the run configurations");
+    cmd("rt", "tests", "Run the tests");
+    cmd("rT", "test at cursor", "Run the test at the cursor");
+    cmd("rf", "failed tests again", "Run the failed tests again");
+    cmd("rv", "tests + coverage", "Run the tests with coverage");
+    cmd("rV", "show coverage", "Show or hide coverage");
+    cmd("rx", "tests panel", "Show Tests");
+    cmd("rw", "last run's waves", "Open the last run's waves");
+    cmd("rr", "rescan builds", "Look for build systems again");
+    cmd("rj", "submit Slurm job", "Submit the file as a Slurm job");
+    cmd("rn", "run cell (# %%)", "Run the cell (# %%)");
+    cmd("rN", "run all cells", "Run all the cells");
+
+    group("d", "debug");
+    cmd("dd", "start / continue", "Start or continue debugging");
+    cmd("dq", "stop", "Stop debugging");
+    cmd("dr", "restart", "Restart debugging");
+    cmd("dp", "pause", "Pause the program being debugged");
+    cmd("db", "breakpoint", "Add or remove a breakpoint");
+    cmd("dB", "condition\xE2\x80\xA6", "Set a breakpoint's condition and hit count\xE2\x80\xA6");
+    cmd("dE", "enable / disable bp", "Enable or disable the breakpoint");
+    cmd("df", "break at function", "Break at a function\xE2\x80\xA6");
+    cmd("dn", "step over", "Step over");
+    cmd("di", "step into", "Step into");
+    cmd("do", "step out", "Step out");
+    cmd("dc", "run to cursor", "Run to the cursor");
+    cmd("dj", "jump to cursor", "Jump to the cursor's line");
+    cmd("dx", "evaluate\xE2\x80\xA6", "Evaluate an expression while stopped\xE2\x80\xA6");
+    cmd("dC", "console", "Show the debug console");
+    cmd("dv", "debug panel", "Show Debug");
+    cmd("da", "disassembly", "Show the disassembly");
+    cmd("dm", "memory at\xE2\x80\xA6", "Show memory at\xE2\x80\xA6");
+    cmd("dw", "watch live\xE2\x80\xA6", "Watch live\xE2\x80\xA6");
+    cmd("dA", "attach to process", "Attach the debugger to a process\xE2\x80\xA6");
+    cmd("dk", "core file\xE2\x80\xA6", "Debug a core file\xE2\x80\xA6");
+    group("dR", "rr");
+    cmd("dRr", "record", "Record the program with rr");
+    cmd("dRp", "replay\xE2\x80\xA6", "Replay an rr recording\xE2\x80\xA6");
+    cmd("dRn", "step back", "Step back (rr)");
+    cmd("dRi", "step back into", "Step back into (rr)");
+    cmd("dRo", "step back out", "Step back out of the function (rr)");
+    cmd("dRc", "continue back", "Continue backwards (rr)");
+    group("dg", "gpu");
+    cmd("dgw", "waves", "Show the GPU's waves");
+    cmd("dgr", "vector registers", "Show the GPU's vector registers");
+    cmd("dgd", "dispatches", "Show the GPU's dispatches");
+    cmd("dgh", "stop on HIP error", "Stop when a HIP call fails (on or off)");
+    cmd("dgi", "kernel ISA\xE2\x80\xA6", "Show a program's GPU code (ISA)\xE2\x80\xA6");
+    cmd("dgm", "machine report", "Show the GPU machine's report");
+    cmd("dgD", "dump waves", "Dump the GPU's waves");
+
+    group("h", "hardware");
+    cmd("hf", "flash board", "Flash the board");
+    cmd("hF", "flash anyway", "Flash anyway");
+    cmd("hp", "probe\xE2\x80\xA6", "Choose the probe\xE2\x80\xA6");
+    cmd("hb", "board actions\xE2\x80\xA6", "Board actions\xE2\x80\xA6");
+    cmd("ha", "attach to board", "Attach to the running board");
+    cmd("hs", "serial monitor", "Open the board's serial monitor");
+    cmd("hS", "serial port\xE2\x80\xA6", "Open a serial port\xE2\x80\xA6");
+    cmd("hB", "baud / framing\xE2\x80\xA6", "Change the port's speed and framing\xE2\x80\xA6");
+    cmd("hl", "plot the numbers", "Plot the numbers in the tab's lines");
+    cmd("hr", "RTT", "Open the board's RTT");
+    cmd("ht", "SWO trace", "Show the SWO trace's exceptions and PC samples");
+    cmd("hx", "peripherals", "Show the peripherals");
+    cmd("hk", "fault report", "Show the fault report");
+    cmd("hz", "sizes", "Show where the bytes are");
+    cmd("hd", "stack depth", "Show the stack depth");
+    cmd("ho", "RTOS tasks", "Show the RTOS's tasks and queues");
+    cmd("hK", "Kconfig", "Configure the project (Kconfig)");
+    cmd("hm", "CubeMX pins", "Show the CubeMX project's pins and clocks");
+    cmd("hP", "PPK2 current\xE2\x80\xA6", "Record the board's current with a PPK2\xE2\x80\xA6");
+    cmd("hR", "read back & compare", "Read the flash back and compare");
+    group("hv", "fpga / vivado");
+    cmd("hvp", "program (SRAM)", "Program the FPGA (SRAM)");
+    cmd("hvP", "program flash", "Program the FPGA's flash");
+    cmd("hvr", "run results", "Show the run's results");
+    cmd("hvt", "timing paths", "Show the timing paths");
+    cmd("hvn", "pins", "Show the pins");
+    cmd("hvi", "ILA", "Show the ILA");
+    cmd("hvc", "schematic", "Show the schematic");
+    cmd("hvm", "state machines", "Show the state machines");
+    cmd("hvh", "hierarchy", "Show the design hierarchy");
+    cmd("hvw", "waves", "Open the last run's waves");
+    cmd("hva", "signal \xE2\x86\x92 waves", "Add the signal at the cursor to the waves");
+    cmd("hvd", "drivers & loads", "Show the drivers and loads of the signal at the cursor");
+    cmd("hvT", "Tcl console\xE2\x80\xA6", "Open the Tcl console\xE2\x80\xA6");
+    cmd("hvs", "send to Tcl", "Send the lines to the Tcl console");
+    cmd("hvl", "placed design", "Show the placed design");
+    cmd("hvR", "routed design", "Show the routed design");
+
+    group("s", "search");
+    cmd("sf", "files", "Go to file");
+    cmd("sg", "grep", "Search in files");
+    cmd("sb", "in buffer", "Find in this file");
+    cmd("sr", "replace in files", "Replace in files");
+    cmd("sR", "replace in buffer", "Replace in this file");
+    cmd("ss", "symbols (buffer)", "Show the file's outline");
+    cmd("sS", "symbols (project)", "Go to a symbol in the project");
+    cmd("se", "everything", "Search everywhere");
+    cmd("sc", "commands", "Command search");
+    cmd("sk", "keymaps", "Command search: find by keys");
+    cmd("sh", "documentation\xE2\x80\xA6", "Search the documentation\xE2\x80\xA6");
+    cmd("sd", "docsets\xE2\x80\xA6", "Search the docsets\xE2\x80\xA6");
+    cmd("sl", "document library\xE2\x80\xA6", "Search the document library\xE2\x80\xA6");
+    cmd("sm", "man page\xE2\x80\xA6", "Open a man page\xE2\x80\xA6");
+    cmd("sp", "chip pack\xE2\x80\xA6", "Find the pack for this chip\xE2\x80\xA6");
+    cmd("st", "hits as a buffer", "Open Search in files' hits as a tab");
+
+    group("w", "window");
+    vim("wv", "split right", "<C-w>v");
+    vim("ws", "split below", "<C-w>s");
+    vim("wh", "go left", "<C-w>h");
+    vim("wj", "go down", "<C-w>j");
+    vim("wk", "go up", "<C-w>k");
+    vim("wl", "go right", "<C-w>l");
+    vim("ww", "next window", "<C-w>w");
+    cmd("wc", "close", "Close the split");
+    cmd("wq", "close", "Close the split");
+    cmd("wH", "buffer \xE2\x86\x90 split", "Move the tab to the split on the left");
+    cmd("wL", "buffer \xE2\x86\x92 split", "Move the tab to the split on the right");
+    cmd("wK", "buffer \xE2\x86\x91 split", "Move the tab to the split above");
+    cmd("wJ", "buffer \xE2\x86\x93 split", "Move the tab to the split below");
+    cmd("w>", "wider", "Make the split wider");
+    cmd("w<", "narrower", "Make the split narrower");
+    cmd("w+", "taller", "Make the split taller");
+    cmd("w-", "shorter", "Make the split shorter");
+    cmd("we", "explorer on/off", "Show or hide the side panel");
+
+    group("t", "terminal");
+    cmd("tt", "toggle", "Show or hide the terminal");
+    cmd("tn", "new", "New terminal");
+    cmd("th", "new, this machine", "New terminal on this machine");
+    cmd("tp", "python console", "Open the Python console");
+    cmd("ts", "send lines \xE2\x86\x92 python", "Send the lines to the Python console");
+    cmd("ty", "choose python\xE2\x80\xA6", "Choose the project's Python\xE2\x80\xA6");
+    cmd("tl", "lines as text", "Open the terminal's lines as text");
+    cmd("tf", "follow file", "Follow the file as it grows");
+    cmd("tT", "Tcl console\xE2\x80\xA6", "Open the Tcl console\xE2\x80\xA6");
+
+    group("x", "diagnostics");
+    cmd("xx", "problems", "Show Problems");
+    cmd("xn", "next problem", "Go to the next problem");
+    cmd("xp", "previous problem", "Go to the previous problem");
+    cmd("xt", "as a buffer", "Open the problems as a tab");
+    cmd("xr", "read from file\xE2\x80\xA6", "Read the problems from this file\xE2\x80\xA6");
+    cmd("xm", "messages", "Show the messages");
+
+    group("p", "profile");
+    cmd("pr", "record", "Record a profile of the Profile tab's program");
+    cmd("pm", "memory", "Record a memory profile of the Profile tab's program");
+    cmd("pw", "waiting", "Record a profile of the Profile tab's program's waiting");
+    cmd("pa", "attach\xE2\x80\xA6", "Attach the profiler to a running program\xE2\x80\xA6");
+    cmd("ps", "perf stat", "Count the Profile tab's program's events (perf stat)");
+    cmd("px", "stop recording", "Stop recording");
+    cmd("po", "open profile\xE2\x80\xA6", "Open a profile\xE2\x80\xA6");
+    cmd("pc", "compare\xE2\x80\xA6", "Compare with a profile\xE2\x80\xA6");
+    cmd("pv", "profile panel", "Show Profile");
+    cmd("pi", "hot instructions", "Show the profiled function's instructions by cost");
+    cmd("pl", "inline labels", "Show or hide inline performance labels");
+    cmd("pt", "trace\xE2\x80\xA6", "Open a trace\xE2\x80\xA6");
+    cmd("py", "Tracy\xE2\x80\xA6", "Capture with Tracy\xE2\x80\xA6");
+    cmd("pb", "build times\xE2\x80\xA6", "Read the build's times\xE2\x80\xA6");
+
+    group("R", "remote");
+    cmd("Rc", "connect\xE2\x80\xA6", "Connect to a server\xE2\x80\xA6");
+    cmd("Rr", "reconnect", "Reconnect to the servers that dropped");
+    cmd("Rl", "remote log", "Show the remote log");
+    cmd("Rs", "stop agent", "Stop the agent on the server");
+    cmd("Rd", "dev container", "Open in the dev container");
+    cmd("RD", "rebuild container", "Rebuild the dev container");
+    cmd("Rp", "forward port\xE2\x80\xA6", "Reach a port on the project's machine\xE2\x80\xA6");
+    cmd("RP", "stop forwarding\xE2\x80\xA6", "Stop reaching a port on another machine\xE2\x80\xA6");
+    cmd("Rm", "machine", "Show the machine");
+    cmd("Rk", "containers", "Show the containers");
+
+    group("u", "ui");
+    cmd("uw", "wrap", "Toggle soft wrap");
+    cmd("uz", "zen", "Toggle distraction-free mode");
+    cmd("up", "presentation", "Toggle presentation mode");
+    cmd("ub", "blame", "Show or hide who changed each line (git blame)");
+    cmd("ut", "theme\xE2\x80\xA6", "Choose a theme\xE2\x80\xA6");
+    cmd("ue", "side panel", "Show or hide the side panel");
+    cmd("uv", "preview", "Preview beside the file (Markdown, a notebook, or an SVG's picture)");
+    cmd("u+", "bigger text", "Make the text bigger");
+    cmd("u-", "smaller text", "Make the text smaller");
+    cmd("u0", "reset text size", "Reset text size");
+
+    group("q", "quit / session");
+    cmd("qq", "quit", "Quit");
+    cmd("qw", "save all", "Save all");
+    cmd("qc", "close buffer", "Close the tab");
+    return t;
+}
+
+const std::vector<Leaf>& tree() {
+    static const std::vector<Leaf> t = leader_tree();
+    return t;
+}
+
+const Leaf* find_leaf(std::string_view keys) {
+    for (const Leaf& l : tree())
+        if (l.keys == keys) return &l;
+    return nullptr;
+}
+
+// A key as the menu shows it: Space as SPC.
+std::string key_name(std::string_view k) {
+    if (k == " ") return "SPC";
+    return std::string(k);
+}
+
+// The keys under a prefix, in which-key's order: by the key, a letter's
+// lower case before its upper, signs last.
+struct Row {
+    std::string key, label;
+    bool group = false;
+};
+bool row_before(const Row& a, const Row& b) {
+    auto rank = [](const std::string& k) {
+        const unsigned char c = k.empty() ? 0 : static_cast<unsigned char>(k[0]);
+        const int kind = k == "SPC" ? 0 : std::isalpha(c) ? 1 : std::isdigit(c) ? 2 : 3;
+        return std::tuple(kind, std::tolower(c), std::isupper(c) ? 1 : 0, k);
+    };
+    return rank(a.key) < rank(b.key);
+}
+
+}  // namespace
+
+struct App::LeaderUi {
+    bool open = false;
+    std::string path;  // the keys typed after the leader
+    // A prefix of Vim's waiting (what showcmd said), since when, and whether its menu shows.
+    std::string prefix;
+    u64 prefix_ns = 0;
+    bool prefix_shown = false;
+};
+
+namespace {
+constexpr u64 kPrefixDelayNs = 450'000'000;  // Vim's prefixes wait this long before their menu shows
+
+// The leader key as typed text: "space" is " ", "none" or "" none.
+std::string leader_char(const std::string& set) {
+    std::string s = set;
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (s.empty() || s == "none" || s == "off" || s == "false") return {};
+    if (s == "space" || s == "spc" || s == " " || s == "<space>") return " ";
+    if (s == "<leader>" || s == "backslash") return "\\";
+    if (s == "comma") return ",";
+    return set.substr(0, 1);
+}
+}  // namespace
+
+bool App::leader_open() const { return leader_ && leader_->open; }
+
+// Whether a leaf is offered here: its command one of the project's kinds of
+// target has (an FPGA's only with an FPGA project...); a group, while
+// anything under it is.
+static bool offered(const App& a, const Leaf& l) {
+    if (!l.command.empty()) return a.lab_allows(l.command);
+    if (!l.group()) return true;
+    for (const Leaf& x : tree())
+        if (x.keys.size() > l.keys.size() && x.keys.starts_with(l.keys) && !x.group() && (x.command.empty() || a.lab_allows(x.command))) return true;
+    return false;
+}
+
+// Whether the leader key would open the menu now: modes on, nothing
+// waiting on a key (a find box, a menu, a field), and the keyboard on the
+// text in Normal mode with nothing typed toward a command.
+bool App::leader_ready() {
+    if (!cfg_.modal || find_open_ || panel_has_keyboard() || start_shown()) return false;
+    const Doc& d = *pane_->doc;
+    if (d.term || d.prof || d.trace || d.md || d.image || d.pdf || d.table || d.wave) return false;
+    vim_attach();
+    return vim_.idle() && vim_.showcmd().empty() && !vim_.awaiting_char();
+}
+
+void App::leader_begin() {
+    if (!leader_) leader_ = std::make_shared<LeaderUi>();
+    leader_->open = true;
+    leader_->path.clear();
+    dirty_ = true;
+}
+
+void App::leader_end() {
+    if (leader_) leader_->open = false;
+    dirty_ = true;
+}
+
+void App::leader_buffers() {
+    // Every split's buffers, the one in front first: its file's name.
+    struct Spot {
+        Pane* pane;
+        size_t tab;
+    };
+    std::vector<Spot> spots;
+    std::vector<std::string> items;
+    for (int pass = 0; pass < 2; ++pass)
+        for (const std::unique_ptr<Pane>& p : panes_) {
+            if (p->floating || (pass == 0) != (p.get() == pane_)) continue;
+            for (size_t i = 0; i < p->docs.size(); ++i) {
+                const Doc& d = *p->docs[i];
+                std::string name = d.ed.path.empty() ? (d.title.empty() ? std::string("[No Name]") : d.title) : d.ed.path.substr(d.ed.path.rfind('/') + 1);
+                if (d.ed.modified()) name += " [+]";
+                spots.push_back({p.get(), i});
+                items.push_back(std::to_string(items.size() + 1) + "  " + name);
+            }
+        }
+    find_choose_item("Buffers", items, [this, spots](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= spots.size()) return;
+        for (const std::unique_ptr<Pane>& p : panes_)
+            if (p.get() == spots[static_cast<size_t>(i)].pane) {
+                focus_pane(p.get());
+                panel_focus(false);
+                tab_show(spots[static_cast<size_t>(i)].tab);
+                dirty_ = true;
+                return;
+            }
+    });
+}
+
+// A key typed while the menu is open: deeper into a group, or what the key
+// does; any other closes it (and says so).
+void App::leader_take(const std::string& key) {
+    LeaderUi& u = *leader_;
+    const std::string keys = u.path + key;
+    const Leaf* l = find_leaf(keys);
+    if (l && !offered(*this, *l)) l = nullptr;
+    if (!l) {
+        leader_end();
+        std::string s;
+        for (char c : keys) s += (s.empty() ? "" : " ") + key_name(std::string(1, c));
+        notify("Nothing under " + key_name(leader_char(cfg_.leader)) + " " + s);
+        return;
+    }
+    if (l->group()) {
+        u.path = keys;
+        dirty_ = true;
+        return;
+    }
+    leader_end();
+    if (l->run) {
+        l->run(*this);
+    } else if (!l->command.empty()) {
+        if (!command_by_title(l->command)) notify("No command \"" + l->command + "\"", 1);
+    } else if (!l->vim.empty() && cfg_.modal && !start_shown()) {
+        vim_attach();
+        vim_.keys(pane_->doc->ed, l->vim);
+        vim_after(Vim::kHandled);
+    }
+    dirty_ = true;
+}
+
+bool App::leader_text(const char* text) {
+    const std::string_view t(text);
+    if (leader_open()) {
+        leader_take(std::string(t));
+        return true;
+    }
+    const std::string key = leader_char(cfg_.leader);
+    // (A key the mappings' <leader> stands for is theirs.)
+    if (!key.empty() && t == key && cfg_.key_leader != key && leader_ready()) {
+        leader_begin();
+        return true;
+    }
+    return false;
+}
+
+bool App::leader_key(const SDL_KeyboardEvent& k) {
+    if (!leader_open()) return false;
+    LeaderUi& u = *leader_;
+    const bool mods = k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT);
+    if (k.key == SDLK_ESCAPE || (k.key == SDLK_C && (k.mod & SDL_KMOD_CTRL)) || (k.key == SDLK_LEFTBRACKET && (k.mod & SDL_KMOD_CTRL))) {
+        leader_end();
+        return true;
+    }
+    if (k.key == SDLK_BACKSPACE && !mods) {  // up a level, or out
+        if (u.path.empty()) leader_end();
+        else u.path.pop_back();
+        dirty_ = true;
+        return true;
+    }
+    if (k.key == SDLK_RETURN && !mods) return true;
+    // Keys with text come as text; chords close it, and go where they would have.
+    if (mods) {
+        leader_end();
+        return false;
+    }
+    return true;
+}
+
+// For the tests and the screenshots: the leader opened, and keys after it.
+void App::leader_press(const std::string& keys) {
+    if (!leader_open()) leader_begin();
+    for (char c : keys) {
+        if (!leader_open()) break;
+        leader_take(std::string(1, c));
+    }
+}
+
+std::string App::leader_dump() {
+    std::string out;
+    if (!leader_open()) return "closed";
+    out = "SPC" + leader_->path + ":";
+    for (const Leaf& l : tree())
+        if (l.keys.size() == leader_->path.size() + 1 && l.keys.starts_with(leader_->path) && offered(*this, l))
+            out += " " + l.keys.substr(leader_->path.size()) + "=" + (l.group() ? "+" : "") + l.label;
+    return out;
+}
+
+// Every command the menu names that the command search does not have: none.
+std::string App::leader_check() {
+    std::string out;
+    for (const Leaf& l : tree())
+        if (!l.command.empty() && !command_exists(l.command)) out += l.keys + ": " + l.command + "\n";
+    return out;
+}
+
+// What Vim waits on, with its count and register left out: "g", "z", "[",
+// "]", "^W", "gr", or an operator; "" for none we have keys to show for.
+static std::string vim_prefix(const std::string& shown) {
+    size_t i = 0;
+    if (i < shown.size() && shown[i] == '"') i = std::min(shown.size(), i + 2);
+    while (i < shown.size() && std::isdigit(static_cast<unsigned char>(shown[i]))) ++i;
+    std::string p = shown.substr(i);
+    if (p == "g" || p == "z" || p == "[" || p == "]" || p == "^W" || p == "gr" || p == "d" || p == "c" || p == "y" || p == ">" || p == "<" || p == "=") return p;
+    return {};
+}
+
+int App::leader_wait_ms() const {
+    if (!leader_ || leader_->open || leader_->prefix.empty() || leader_->prefix_shown) return -1;
+    const u64 now = now_ns(), due = leader_->prefix_ns + kPrefixDelayNs;
+    return now >= due ? 0 : static_cast<int>((due - now) / 1'000'000) + 1;
+}
+
+// The menu: a card along the bottom, in the UI face. Its heading (the
+// keys typed so far on key caps, and where they lead), the keys under
+// them in columns, a group's name in the accent with a chevron, and its
+// own keys at the foot.
+void App::leader_layout(int w, int h, FrameDesc& fd) {
+    if (!font_ || fd.popup_count >= std::size(fd.popups)) return;
+    if (!leader_) leader_ = std::make_shared<LeaderUi>();
+    LeaderUi& u = *leader_;
+    // Vim's prefix, noticed as the frames go: its menu after a moment.
+    std::string prefix;
+    if (cfg_.modal && !u.open && !find_open_ && !panel_has_keyboard() && !start_shown()) {
+        const Doc& d = *pane_->doc;
+        if (!d.term && !d.prof && !d.trace && !d.md && !d.image && !d.pdf && !d.table && !d.wave && vim_.mode() != Vim::kCommand) prefix = vim_prefix(vim_.showcmd());
+    }
+    if (prefix != u.prefix) {
+        u.prefix = prefix;
+        u.prefix_ns = now_ns();
+        u.prefix_shown = false;
+    }
+    const bool hints = !u.prefix.empty() && now_ns() >= u.prefix_ns + kPrefixDelayNs;
+    if (!u.open && !hints) return;
+    u.prefix_shown = hints;
+    if (!ui_ || !ui_->ok()) return;
+    UiPaint& ui = *ui_;
+    const Chrome c = chrome();
+
+    std::vector<Row> rows;
+    std::vector<std::string> trail;
+    std::string title;
+    const std::string lead = key_name(leader_char(cfg_.leader).empty() ? std::string(" ") : leader_char(cfg_.leader));
+    if (u.open) {
+        for (const Leaf& lf : tree())
+            if (lf.keys.size() == u.path.size() + 1 && lf.keys.starts_with(u.path) && offered(*this, lf)) rows.push_back({key_name(lf.keys.substr(u.path.size())), lf.label, lf.group()});
+        trail.push_back(lead);
+        for (char ch : u.path) trail.push_back(key_name(std::string(1, ch)));
+        const Leaf* here = u.path.empty() ? nullptr : find_leaf(u.path);
+        title = here ? here->label : "Leader";
+        if (!title.empty()) title[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(title[0])));
+    } else {
+        std::span<const Hint2> list;
+        if (u.prefix == "g") list = kHintsG, title = "Go to, and g's";
+        else if (u.prefix == "gr") list = kHintsGr, title = "Language server";
+        else if (u.prefix == "z") list = kHintsZ, title = "Folds and the view";
+        else if (u.prefix == "[") list = kHintsBracket, title = "Previous";
+        else if (u.prefix == "]") list = kHintsBracket, title = "Next";
+        else if (u.prefix == "^W") list = kHintsWindow, title = "Window";
+        else list = kHintsOperator, title = "Motions and text objects";
+        for (const Hint2& hnt : list) rows.push_back({hnt.key, hnt.what, std::string_view(hnt.what).starts_with("+")});
+        for (Row& r : rows)
+            if (r.group) r.label.erase(0, 1);
+        trail.push_back(u.prefix == "^W" ? "C-w" : u.prefix);
+    }
+    std::ranges::stable_sort(rows, row_before);
+
+    const float key_pt = 11.5f, label_pt = 12.5f;
+    const int cap_h = pt(20), row_h = pt(25), pad = pt(18);
+    int key_w = 0, label_w = pt(60);
+    for (const Row& r : rows) {
+        key_w = std::max(key_w, ui.text_w(r.key, key_pt, true));
+        label_w = std::max(label_w, ui.text_w(r.label, label_pt) + (r.group ? pt(16) : 0));
+    }
+    label_w = std::min(label_w, pt(190));
+    const int cap_w = std::max(pt(22), key_w + pt(12));
+    const int col_w = cap_w + pt(10) + label_w + pt(22);
+    const int most = std::min(w - pt(80), pt(1180)) - 2 * pad;
+    const int ncol = std::clamp(most / std::max(1, col_w), 1, 6);
+    const int nrow = std::max(1, static_cast<int>((rows.size() + static_cast<size_t>(ncol) - 1) / static_cast<size_t>(ncol)));
+    const int card_w = std::max(pt(420), ncol * col_w - pt(22) + 2 * pad);
+    const int head_h = pt(30), foot_h = pt(26);
+    const int card_h = pad + head_h + pt(12) + nrow * row_h + pt(10) + foot_h + pt(12);
+    const int left = chrome_left(), right = w - right_px();
+    const int x0 = std::max(0, left + (right - left - card_w) / 2), y0 = std::max(toolbar_px(), h - status_px() - vim_px() - card_h - pt(14));
+
+    static constexpr u32 kNone = 0;
+    Popup& p = fd.popups[fd.popup_count++];
+    p = Popup{};
+    p.x = x0, p.y = y0, p.w = card_w, p.h = card_h;
+    p.cols = p.rows = 1;
+    p.cells = &kNone;
+    p.pad_x = p.w;
+    p.border_px = static_cast<float>(std::max(1, pt(1)));
+    p.radius = static_cast<float>(pt(3));
+    p.shadow = static_cast<float>(pt(6));
+    p.shadow_dy = static_cast<float>(pt(2));
+    ui.over_popups();
+    ui.clip(x0, y0, x0 + card_w, y0 + card_h);
+    auto cap = [&](int x, int y, const std::string& k, bool lit) {
+        const int cw2 = std::max(pt(22), ui.text_w(k, key_pt, true) + pt(12));
+        ui.rect(x, y + (row_h - cap_h) / 2, cw2, cap_h, lit ? c.sel : c.active, static_cast<float>(pt(5)));
+        ui.text_mid(x + cw2 / 2, y + (row_h - cap_h) / 2, cap_h, k, key_pt, c.text, true);
+        return cw2;
+    };
+    // The heading.
+    {
+        int x = x0 + pad;
+        const int y = y0 + pad;
+        ui.icon(UiIcon::kKeyboard, x, y + (head_h - pt(18)) / 2, pt(18), c.muted);
+        x += pt(28);
+        for (size_t i = 0; i < trail.size(); ++i) {
+            x += cap(x, y + (head_h - row_h) / 2, trail[i], i + 1 == trail.size()) + pt(5);
+        }
+        ui.text(x + pt(6), y, head_h, title, 15, c.text, true, card_w / 2);
+        const std::string n = std::to_string(rows.size()) + (rows.size() == 1 ? " key" : " keys");
+        ui.text_end(x0 + card_w - pad, y, head_h, n, 11.5f, c.muted);
+        ui.rect(x0 + pad, y + head_h + pt(5), card_w - 2 * pad, std::max(1, pt(1)), c.line);
+    }
+    // The keys, in columns down then across.
+    const int top = y0 + pad + head_h + pt(12);
+    for (size_t i = 0; i < rows.size(); ++i) {
+        const Row& r = rows[i];
+        const int col = static_cast<int>(i) / nrow, rr = static_cast<int>(i) % nrow;
+        const int x = x0 + pad + col * col_w, y = top + rr * row_h;
+        const int kw = std::max(pt(22), ui.text_w(r.key, key_pt, true) + pt(12));
+        cap(x + cap_w - kw, y, r.key, false);
+        const int lx = x + cap_w + pt(10);
+        if (r.group) {
+            const int tw = ui.text(lx, y, row_h, r.label, label_pt, c.text, true, label_w - pt(16));
+            ui.icon(UiIcon::kChevronRight, lx + tw + pt(3), y + (row_h - pt(11)) / 2, pt(11), c.muted);
+        } else {
+            ui.text(lx, y, row_h, r.label, label_pt, c.text, false, label_w);
+        }
+    }
+    // The foot: what this is, and its own keys.
+    {
+        const int y = y0 + card_h - pt(12) - foot_h;
+        ui.rect(x0 + pad, y - pt(5), card_w - 2 * pad, std::max(1, pt(1)), c.line);
+        const std::string say = u.open ? (u.path.empty() ? "Every command is under " + lead + ", by its first letter" : "Backspace goes up a level") : "Vim is waiting for the next key";
+        ui.text(x0 + pad, y, foot_h, say, 11.5f, c.muted, false, card_w / 2);
+        int x = x0 + card_w - pad;
+        const std::vector<std::pair<std::string, std::string>> keys =
+            u.open ? std::vector<std::pair<std::string, std::string>>{{lead + " :", "every command"}, {"Esc", "close"}, {"\xE2\x8C\xAB", "back"}}
+                   : std::vector<std::pair<std::string, std::string>>{{"Esc", "cancel"}};
+        for (const auto& [k, what] : keys) {
+            const int ww = ui.text_w(what, 11.5f);
+            x -= ww;
+            ui.text(x, y, foot_h, what, 11.5f, c.muted);
+            const int kw = std::max(pt(20), ui.text_w(k, 10.5f, true) + pt(10));
+            x -= pt(5) + kw;
+            ui.rect(x, y + (foot_h - pt(18)) / 2, kw, pt(18), c.active, static_cast<float>(pt(4)));
+            ui.text_mid(x + kw / 2, y + (foot_h - pt(18)) / 2, pt(18), k, 10.5f, c.text, true);
+            x -= pt(16);
+        }
+    }
+    ui.unclip();
+}
+
+}  // namespace blit

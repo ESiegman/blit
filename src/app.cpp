@@ -1681,6 +1681,8 @@ void App::layout(int w, int h, FrameDesc& fd) {
     px_w_ = w;
     px_h_ = h;
     studio_begin(w, h, fd);  // (the frame's painter, for this frame: appstudio.cpp)
+    lab_follow();   // (the project's targets, looked for again when the folder changes: apptargets.cpp)
+    events_tick();  // (a build that failed, the debugger stopping: the tool windows brought forward)
     place_panes(w, h);
     peek_layout();  // (a peek's box: placed over its split, laid out last)
     for (const std::unique_ptr<Pane>& p : panes_) wrap_sync(*p);  // (each split's soft wrap, for its width now)
@@ -1721,6 +1723,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     build_layout(w, fd);  // the Run button, over the top right tab bar's end
     vim_layout(w, h, fd);
     panel_layout(w, std::max(1, h - status_px()), fd);  // (above the status bar)
+    lab_inspector_layout(w, h, fd);  // the Inspector, docked left of the right strip
     status_layout(w, h, fd);
     studio_layout(w, h, fd);  // the toolbar, the strips, the tool windows' headers
     lsp_layout(w, h, fd);
@@ -1747,6 +1750,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     plots_size();  // (the size a figure is drawn at: the Plots tab's)
     debug_marks(fd);  // and where the program being debugged has stopped
     panel_menu_layout(w, h, fd);
+    leader_layout(w, h, fd);  // the leader's menu, or what can follow a prefix of Vim's
     if (find_open_) find_layout(w, h, fd);
     splits_carry_layout(w, h, fd);
     studio_end_layout(w, h, fd);  // the run chooser and a tooltip, over everything
@@ -2321,6 +2325,10 @@ void App::handle_event(const SDL_Event& e) {
                 tcl_sync();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kLab)) {  // the project's targets found, or the USB devices listed
+                lab_sync();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kStart)) {  // the start screen's facts, or PyPI's list, have been found
                 start_sync();
                 break;
@@ -2427,6 +2435,7 @@ void App::on_text(const char* text) {
 void App::on_key(const SDL_KeyboardEvent& k) {
     script_drop_text_ = false;
     term_drop_text_ = false;  // (only the text a key itself brings is dropped)
+    if (leader_key(k)) return;  // the leader's menu is open (appleader.cpp)
     if (studio_key(k)) return;  // the run chooser is open (appstudio.cpp)
     if (start_key(k)) return;  // the start screen is showing (appstart.cpp)
     const bool boxed = find_open_ || panel_has_keyboard();  // the finder box or the side panel has the keyboard: a tab in front does not
@@ -2835,7 +2844,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), snap_wait_ms(), ila_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), snap_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -2853,6 +2862,8 @@ bool App::loop_once(int block_ms) {
         nb_tick();     // (a running cell's outputs since the model was last given them)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
         ila_tick();    // (the wait for an ILA's trigger: its next second on show)
+        lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)
+        if (leader_wait_ms() == 0) dirty_ = true;  // (a prefix of Vim's has waited: what can follow it shown)
     }
     use_note();      // (a file come to the front since: counted for Go to file's ranking)
     install_sync();  // (a program found missing since: offered)

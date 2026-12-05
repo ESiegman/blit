@@ -1554,6 +1554,7 @@ void App::Find::load_commands(App& a) {
     f.item_syms.clear();
     f.item_ids.clear();
     for (PaletteItem& it : a.palette_items()) {
+        if (!a.lab_allows(it.title)) continue;  // (a kind of target the project does not have: an FPGA's, with no FPGA)
         std::string words = it.title + " " + it.keys;
         for (char& ch : words)
             if (ch == '+') ch = ' ';
@@ -2742,6 +2743,12 @@ bool App::find_typed(const char* text) {
     if (f.chord_query || f.all) {
         f.chord_query = f.all = false;
         f.typed.clear();
+    }
+    // (Search everywhere, empty: ">" goes to the commands alone, ":" to a line, as in other editors.)
+    if (const std::string_view t = text; f.mode == kFindAll && f.typed.empty() && (t == ">" || t == ":")) {
+        if (t == ">") palette_open();
+        else find_open(kFindNames, ":");
+        return true;
     }
     f.typed += text;
     find_query();

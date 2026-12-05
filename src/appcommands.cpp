@@ -627,6 +627,9 @@ void App::commands_create() {
     own("Debug the test at the cursor", {}, [this] { test_debug_here(); });
     own("Look for the tests again", {}, [this] { test_find(); });
     own("Show the test's waves", {}, [this] { test_waves_chosen(); });
+    own("Show Targets", {}, [this] { panel_show_tab(7); });
+    own("Show or hide the Inspector", {}, [this] { lab_toggle_inspector(); });
+    own("Look for targets again", {}, [this] { lab_rescan(); });
     own("Show Tests", {}, [this] {
         if (!panel_px()) panel_toggle();
         panel_show_tests();
@@ -865,6 +868,11 @@ bool App::command_key_now(std::string_view title, SDL_KeyboardEvent* out) {
             break;
         }
     return true;
+}
+
+bool App::command_exists(std::string_view title) const {
+    if (!commands_) return false;
+    return std::ranges::any_of(commands_->all, [&](const Commands::Command& c) { return c.title == title; });
 }
 
 bool App::command_by_title(std::string_view title) {
@@ -1136,6 +1144,8 @@ void App::menu_create() {
         {"View", "Show Git"},
         {"View", "Show Build"},
         {"View", "Show Tests"},
+        {"View", "Show Targets"},
+        {"View", "Show or hide the Inspector"},
         {"View", "Show Debug"},
         {"View", "Show Profile"},
         {"View", "Show or hide the terminal"},

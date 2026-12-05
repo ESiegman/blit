@@ -30,7 +30,7 @@ enum class UiIcon : u8 {
     kFolder, kFolderOpen, kFile, kBranch, kWarning, kError, kHammer, kPlay, kBug, kBolt, kStop, kTerminal, kPlug,
     kFlask, kChart, kSearch, kGear, kChevronDown, kChevronRight, kChevronUp, kList, kBell, kClose, kPlus, kMinus, kMore,
     kRefresh, kChip, kCube, kGpu, kMonitor, kCheck, kSidebar, kCollapse, kDownload, kServer, kDot, kLogo, kBook, kPanelBottom,
-    kWave, kHistory, kCount
+    kWave, kHistory, kPanelRight, kInspect, kKeyboard, kCount
 };
 
 class UiPaint {

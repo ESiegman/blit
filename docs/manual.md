@@ -837,6 +837,7 @@ tab...); `indent_width` sets it by hand. The colours are the theme's
 ```lua
 blit.opt.editor.tab_bar = true         -- each of these can be switched off
 blit.opt.editor.toolbar = true         -- the toolbar, tool window strips and headers (false: the plain frame)
+blit.opt.editor.leader = "space"       -- the leader key, a menu of every command in Normal mode ("none": Vim's Space)
 blit.opt.editor.status_bar = true
 blit.opt.editor.line_numbers = true
 blit.opt.editor.relative_numbers = true  -- false: every line its own number
@@ -1724,8 +1725,9 @@ come from the font, else from a Nerd Font installed anywhere in the font
 folders, found by its file's name (Symbols Nerd Font Mono is the one made
 for this).
 
-**Themes** built in: `blit-dark`, `blit-light`, `rose-pine`, `rose-pine-moon`,
-`rose-pine-dawn`. `blit.opt.themes.NAME = { ... }` defines your own from
+**Themes** built in: `graphite` and `paper` (the defaults: a warm ground, its
+ink, and one signal colour for state), `blit-dark`, `blit-light`, `rose-pine`,
+`rose-pine-moon`, `rose-pine-dawn`. `blit.opt.themes.NAME = { ... }` defines your own from
 five colours (background, foreground, selection, cursor, scrollbar), or
 changes single colours of a built-in one. "Choose a theme…" in the command
 search lists every theme, each marked light or dark (by its background)

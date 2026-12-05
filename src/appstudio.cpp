@@ -47,6 +47,7 @@ enum Tool : u8 {
     kTProject, kTGit, kTProblems, kTBuild, kTDebug, kTTests, kTProfile,  // the side panel's
     kTTerminal, kTSerial, kTConsole,                                     // the bottom's
     kTOutline, kTHistory, kTMessages,                                    // the right's
+    kTTargets, kTInspector,                                              // (apptargets.cpp)
     kTools
 };
 struct ToolDef {
@@ -58,15 +59,15 @@ constexpr ToolDef kToolDefs[kTools] = {
     {"Project", UiIcon::kFolder, 0}, {"Git", UiIcon::kBranch, 2},       {"Problems", UiIcon::kWarning, 1}, {"Build", UiIcon::kHammer, 5},
     {"Debug", UiIcon::kBug, 4},      {"Tests", UiIcon::kFlask, 6},      {"Profile", UiIcon::kChart, 3},    {"Terminal", UiIcon::kTerminal, -1},
     {"Serial", UiIcon::kPlug, -1},   {"Console", UiIcon::kList, -1},    {"Outline", UiIcon::kList, -1},    {"History", UiIcon::kHistory, -1},
-    {"Messages", UiIcon::kBell, -1},
+    {"Messages", UiIcon::kBell, -1},  {"Targets", UiIcon::kChip, 7},     {"Inspector", UiIcon::kInspect, -1},
 };
-constexpr Tool kLeftTop[] = {kTProject, kTGit, kTProblems, kTBuild, kTDebug, kTTests, kTProfile};
+constexpr Tool kLeftTop[] = {kTProject, kTTargets, kTGit, kTProblems, kTBuild, kTDebug, kTTests, kTProfile};
 constexpr Tool kLeftFoot[] = {kTTerminal, kTSerial, kTConsole};
-constexpr Tool kRight[] = {kTOutline, kTHistory, kTMessages};
-const char* const kPanelTitles[] = {"Project", "Problems", "Git", "Profiler", "Debug", "Build", "Tests"};
+constexpr Tool kRight[] = {kTInspector, kTOutline, kTHistory, kTMessages};
+const char* const kPanelTitles[] = {"Project", "Problems", "Git", "Profiler", "Debug", "Build", "Tests", "Targets"};
 
 // The targets a project can be run on, found from its files.
-enum Target : u8 { kHost, kStm32, kEsp32, kFpga, kHip };
+enum Target : u8 { kHost, kStm32, kEsp32, kFpga, kHip, kRemote };  // (as apptargets.cpp numbers them)
 struct FoundTarget {
     Target kind;
     std::string name, detail;
@@ -133,6 +134,7 @@ UiIcon target_icon(Target t) {
         case kEsp32: return UiIcon::kChip;
         case kFpga: return UiIcon::kCube;
         case kHip: return UiIcon::kGpu;
+        case kRemote: return UiIcon::kServer;
         default: return UiIcon::kMonitor;
     }
 }
@@ -230,7 +232,7 @@ App::Chrome App::chrome() const {
     mix(c.faint, c.chrome, c.muted, 0.55f);
     mix(c.hover, c.chrome, c.text, c.dark ? 0.08f : 0.07f);
     mix(c.active, c.chrome, c.text, c.dark ? 0.14f : 0.12f);
-    mix(c.sel, c.chrome, c.accent, c.dark ? 0.30f : 0.18f);
+    mix(c.sel, c.chrome, c.text, c.dark ? 0.15f : 0.11f);  // (what is chosen: in the ink, not a colour; the signal colour is for state)
     if (c.dark) mix(c.field, c.chrome, c.bg, 0.55f);
     else copy4(c.field, c.bg);
     const float white[4] = {1, 1, 1, 1};
@@ -275,7 +277,12 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
     // Project folder and its targets.
     const std::string* root = panel_root();
     const std::string root_dir = root ? *root : default_workdir();
-    if (root_dir != s.targets_root) {
+    if (lab_scanned()) {  // (the Targets tool window's, once its folder has been looked through: one list)
+        s.targets.clear();
+        for (const TargetChoice& t : lab_choices()) s.targets.push_back({static_cast<Target>(t.kind), t.name, t.detail});
+        s.target = std::min(lab_selected(), s.targets.empty() ? size_t(0) : s.targets.size() - 1);
+        s.targets_root = root_dir;
+    } else if (root_dir != s.targets_root) {
         s.targets_root = root_dir;
         const std::string was = s.target < s.targets.size() ? s.targets[s.target].name : std::string();
         s.targets = find_targets(root_dir);
@@ -291,12 +298,15 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
     const int bh = pt(28), by = (tb - bh) / 2;
     const float title_pt = 13, small_pt = 11.5f;
     int x = pt(10);
-    // The mark.
+    // The wordmark: "blit" in the ink and the caret after it, a block in the
+    // signal colour (lit while something runs, as a terminal's cursor is).
     {
-        const int m = pt(22), my = (tb - m) / 2;
-        ui.icon(UiIcon::kLogo, x, my, m, c.accent);
-        ui.text_mid(x + m / 2, my, m, "b", 14, c.on_accent, true);
-        x += m + pt(8);
+        const int ww = ui.text(x + pt(2), 0, tb, "blit", 15, c.text, true);
+        const int cx = x + pt(2) + ww + pt(2), ch = pt(13);
+        ui.rect(cx, (tb - ch) / 2 + pt(1), pt(6), ch, build_live() || debug_running() ? c.accent : c.faint);
+        x = cx + pt(6) + pt(12);
+        ui.rect(x, pt(10), std::max(1, pt(1)), tb - pt(20), c.line);
+        x += pt(6);
     }
     // The project: its name, a click to open another.
     {
@@ -307,24 +317,26 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         if (name.empty()) name = "blit";
         const bool welcome = !root && start_shown();  // (no folder yet: the welcome page)
         if (welcome) name = "Open a Project";
+        // (Where you are, as a path: the project, then its branch, no widgets.
+        // The mouse over either rules it underneath: a click changes it.)
         const int tw = std::min(ui.text_w(name, title_pt, true), pt(200));
-        const int x1 = x + pt(8) + tw + pt(6) + pt(10) + pt(8);
-        if (hovered(kHProject)) ui.rect(x, by, x1 - x, bh, c.hover, pt(6));
-        ui.text(x + pt(8), by, bh, name, title_pt, welcome ? c.muted : c.text, true, pt(200));
-        ui.icon(UiIcon::kChevronDown, x + pt(8) + tw + pt(6), by + (bh - pt(10)) / 2, pt(10), c.muted);
+        const int x1 = x + pt(6) + tw + pt(6);
+        if (hovered(kHProject)) ui.rect(x + pt(6), by + bh - pt(5), tw, std::max(1, pt(1)), c.muted);
+        ui.text(x + pt(6), by, bh, name, title_pt, welcome ? c.muted : c.text, true, pt(200));
         spot(x, by, x1, by + bh, kHProject, 0, "Open a folder\xE2\x80\xA6");
-        x = x1 + pt(4);
+        x = x1;
     }
     // The branch.
     if (const GitSummary g = git_summary(); g.repo && !(!root && start_shown())) {
         const std::string br = g.branch.empty() ? "(" + g.head + ")" : g.branch;
         const int tw = std::min(ui.text_w(br, title_pt), pt(160));
-        const int x1 = x + pt(8) + pt(14) + pt(6) + tw + pt(6) + pt(10) + pt(8);
-        if (hovered(kHBranch)) ui.rect(x, by, x1 - x, bh, c.hover, pt(6));
-        ui.icon(UiIcon::kBranch, x + pt(8), by + (bh - pt(14)) / 2, pt(14), c.muted);
-        ui.text(x + pt(28), by, bh, br, title_pt, c.text, false, pt(160));
-        ui.icon(UiIcon::kChevronDown, x + pt(28) + tw + pt(6), by + (bh - pt(10)) / 2, pt(10), c.muted);
-        spot(x, by, x1, by + bh, kHBranch, 0, "Switch branch\xE2\x80\xA6");
+        ui.text(x, by, bh, "/", title_pt, c.faint);
+        const int bx = x + pt(14);
+        const int x1 = bx + pt(16) + tw + pt(6);
+        if (hovered(kHBranch)) ui.rect(bx + pt(16), by + bh - pt(5), tw, std::max(1, pt(1)), c.muted);
+        ui.icon(UiIcon::kBranch, bx, by + (bh - pt(13)) / 2, pt(13), c.muted);
+        ui.text(bx + pt(16), by, bh, br, title_pt, c.muted, false, pt(160));
+        spot(bx, by, x1, by + bh, kHBranch, 0, "Switch branch\xE2\x80\xA6");
         x = x1 + pt(8);
     }
     const int left_end = x;
@@ -363,7 +375,8 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
     const Target tk = s.target < s.targets.size() ? s.targets[s.target].kind : kHost;
     const bool board = tk == kStm32 || tk == kEsp32 || tk == kFpga;
     button(UiIcon::kStop, kHStop, c.red, false, running || debugging, debugging ? "Stop debugging" : "Stop the build  " + command_keys("Stop the build"), 14);
-    button(UiIcon::kBolt, kHFlash, c.amber, false, board, tk == kFpga ? "Program the FPGA" : "Flash the board  " + command_keys("Flash the board"));
+    // (Flash, or Program, only for a board the project has: no gap for one it has not.)
+    if (board) button(UiIcon::kBolt, kHFlash, c.amber, false, true, tk == kFpga ? "Program the FPGA" : "Flash the board  " + command_keys("Flash the board"));
     button(UiIcon::kBug, kHDebug, c.green, debugging, true, "Debug  " + command_keys("Start or continue debugging"));
     button(UiIcon::kPlay, kHRun, c.green, false, true, "Run  " + command_keys("Run the build task"), 15);
     button(UiIcon::kHammer, kHBuild, c.muted, running, true, "Build", 16);
@@ -386,7 +399,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             ui.rect(mid, by + pt(6), std::max(1, pt(1)), bh - pt(12), c.line);
             UiIcon ticon = UiIcon::kHammer;
             if (system == "Run" || task.find("Test") != std::string::npos) ticon = task.find("Test") != std::string::npos ? UiIcon::kFlask : UiIcon::kPlay;
-            ui.icon(ticon, x0 + pt(10), by + (bh - pt(14)) / 2, pt(14), c.accent);
+            ui.icon(ticon, x0 + pt(10), by + (bh - pt(14)) / 2, pt(14), c.muted);
             ui.text(x0 + pt(31), by, bh, task, title_pt, c.text, false, pt(150));
             ui.icon(UiIcon::kChevronDown, x0 + pt(31) + tw1 + pt(6), by + (bh - pt(9)) / 2, pt(9), c.muted);
             ui.icon(target_icon(tk), mid + pt(10), by + (bh - pt(14)) / 2, pt(14), board ? c.amber : c.muted);
@@ -412,16 +425,18 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             if (busy_now) what = "Running", how = label;
             else if (dot != std::string::npos) what = label.substr(0, dot), how = label.substr(dot + 4);
             else what = label.empty() ? std::string("Ready") : label, how = label.empty() ? std::string() : "Ready";
-            const bool bad = how.find("error") != std::string::npos || how.find("failed") != std::string::npos;
+            if (const std::string failed = lab_failed_note(); !busy_now && !failed.empty()) what = "Build failed", how = failed;  // (Problems has come forward: a click there too)
+            const bool bad = how.find("error") != std::string::npos || how.find("failed") != std::string::npos || what == "Build failed";
             const bool warn = !bad && how.find("warning") != std::string::npos;
-            UiIcon icon = busy_now ? UiIcon::kRefresh : bad ? UiIcon::kError : warn ? UiIcon::kWarning : UiIcon::kCheck;
-            const float* ink = busy_now ? c.accent : bad ? c.red : warn ? c.amber : c.green;
+            // Its lamp, a small square: dark while idle, the signal colour while
+            // something runs, red when it failed, amber with warnings.
+            const float* ink = busy_now ? c.accent : bad ? c.red : warn ? c.amber : c.faint;
             int tx = ax + pt(10);
-            ui.icon(icon, tx, by + (bh - pt(13)) / 2, pt(13), ink);
-            tx += pt(20);
+            ui.rect(tx, by + (bh - pt(8)) / 2, pt(8), pt(8), ink);
+            tx += pt(18);
             const int ww = ui.text(tx, by, bh, what, small_pt + 0.5f, c.text, true, aw / 2);
             if (!how.empty()) ui.text(tx + ww + pt(8), by, bh, how, small_pt + 0.5f, c.muted, false, ax + aw - pt(10) - (tx + ww + pt(8)));
-            spot(ax, by, ax + aw, by + bh, kHActivity, 0, "Show the Build window");
+            spot(ax, by, ax + aw, by + bh, kHActivity, 0, what == "Build failed" ? "Show the problems" : "Show the Build window");
             // While it runs, a thin bar along the field's foot.
             if (busy_now) {
                 const double t = static_cast<double>(now_ns() % 1'600'000'000ull) / 1.6e9;
@@ -442,15 +457,18 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             bool lit = false;
             if (d.panel_tab >= 0) lit = panel_px() > 0 && static_cast<int>(panel_tab()) == d.panel_tab;
             else if (t == kTTerminal) lit = dock_pane() != nullptr;
+            else if (t == kTInspector) lit = lab_inspector_on();
             const int bx = x0 + (width - bw) / 2;
-            if (lit) ui.rect(bx, y, bw, bhh, c.active, pt(7));
-            else if (hovered(kHStrip, t)) ui.rect(bx, y, bw, bhh, c.hover, pt(7));
+            // The tool on show: a rule in the ink along the strip's outer edge,
+            // its icon and name in the ink; the others quieter. (No tiles.)
+            if (lit) ui.rect(right_side ? x0 + width - pt(3) : x0, y + pt(4), pt(3), bhh - pt(8), c.text);
+            else if (hovered(kHStrip, t)) ui.rect(bx, y, bw, bhh, c.hover);
             const int is = pt(18);
             ui.icon(d.icon, bx + (bw - is) / 2, y + pt(6), is, lit ? c.text : c.muted);
             ui.text_mid(bx + bw / 2, y + pt(27), pt(14), d.name, 9.5f, lit ? c.text : c.muted, lit);
             // A badge: how many problems, files changed; a dot while a build runs.
             std::string badge;
-            const float* bink = c.accent;
+            const float* bink = c.muted;
             if (t == kTProblems) {
                 u32 errors = build_counts_.errors, warnings = build_counts_.warnings;
                 for (const ProblemFile& f : lsp_.problems())
@@ -480,7 +498,8 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             y = bottom - pt(6) - static_cast<int>(std::size(kLeftFoot)) * (bhh + gap);
             if (y > top_end + pt(10)) {
                 ui.rect(x0 + pt(14), y - pt(6), width - pt(28), std::max(1, pt(1)), c.line);
-                for (Tool t : kLeftFoot) tool_button(t, y), y += bhh + gap;
+                for (Tool t : kLeftFoot)
+                    if (t != kTSerial || lab_allows("Open the board's serial monitor")) tool_button(t, y), y += bhh + gap;  // (a board's monitor only with a board)
             }
         } else {
             int y = tb + pt(6);
@@ -558,9 +577,9 @@ void App::studio_end_layout(int w, int h, FrameDesc& fd) {
         q.border_px = static_cast<float>(std::max(1, pt(1)));
         copy4(s.shadow_bg, c.chrome);
         q.bg = s.shadow_bg;
-        q.radius = static_cast<float>(pt(9));
+        q.radius = static_cast<float>(pt(3));
         const Look lk = look();
-        q.shadow = lk.shadow > 0 ? lk.shadow : static_cast<float>(pt(12));
+        q.shadow = static_cast<float>(pt(6));
         q.shadow_dy = q.shadow * 0.3f;
         ui.over_popups();
         ui.clip(mx, my, mx + mw, my + q.h);
@@ -574,10 +593,10 @@ void App::studio_end_layout(int w, int h, FrameDesc& fd) {
             }
             const bool lit = static_cast<int>(i) == s.sel;
             if (lit) ui.rect(mx + pad, y, mw - 2 * pad, rh, c.sel, pt(6));
-            ui.icon(r.icon, mx + pt(16), y + (rh - pt(15)) / 2, pt(15), r.current ? c.accent : c.muted);
+            ui.icon(r.icon, mx + pt(16), y + (rh - pt(15)) / 2, pt(15), r.current ? c.text : c.muted);
             const int tw = ui.text(mx + pt(42), y, rh, r.title, title_pt, c.text, r.current, mw - pt(60));
             if (!r.detail.empty()) ui.text(mx + pt(42) + tw + pt(10), y, rh, r.detail, small_pt, c.muted, false, mw - pt(70) - tw - pt(16));
-            if (r.current) ui.icon(UiIcon::kCheck, mx + mw - pt(30), y + (rh - pt(13)) / 2, pt(13), c.accent);
+            if (r.current) ui.icon(UiIcon::kCheck, mx + mw - pt(30), y + (rh - pt(13)) / 2, pt(13), c.text);
             s.spots.push_back({mx, y, mx + mw, y + rh, kHMenuRow, static_cast<int>(i), {}});
             y += rh;
         }
@@ -585,7 +604,7 @@ void App::studio_end_layout(int w, int h, FrameDesc& fd) {
         const bool foot_hot = s.hover == kHMenuFoot;
         if (foot_hot) ui.rect(mx + pad, y + pt(8), mw - 2 * pad, pt(26), c.hover, pt(6));
         ui.icon(UiIcon::kGear, mx + pt(16), y + pt(8) + (pt(26) - pt(14)) / 2, pt(14), c.muted);
-        ui.text(mx + pt(42), y + pt(8), pt(26), s.menu == 1 ? "Edit the run configurations\xE2\x80\xA6" : "Look for boards and devices again", 12.5f, c.text);
+        ui.text(mx + pt(42), y + pt(8), pt(26), s.menu == 1 ? "Edit the run configurations\xE2\x80\xA6" : "Look for targets again", 12.5f, c.text);
         s.spots.push_back({mx, y + pt(8), mx + mw, y + pt(34), kHMenuFoot, 0, {}});
         ui.unclip();
         // (Anything else the click lands on closes it.)
@@ -613,8 +632,8 @@ void App::studio_end_layout(int w, int h, FrameDesc& fd) {
             q.cells = &kNone;
             q.pad_x = q.w;
             q.border_px = static_cast<float>(std::max(1, pt(1)));
-            q.radius = static_cast<float>(pt(6));
-            q.shadow = static_cast<float>(pt(8));
+            q.radius = static_cast<float>(pt(3));
+            q.shadow = static_cast<float>(pt(4));
             q.shadow_dy = static_cast<float>(pt(2));
             ui.over_popups();
             const int ww = ui.text(bx + pt(10), by, bh, words, 12, c.text);
@@ -693,7 +712,39 @@ void App::studio_choose(int i) {
     const int which = s.menu;
     s.menu = 0;
     if (which == 1 && !r.key.empty()) build_choose(r.key);
-    if (which == 2 && !r.key.empty()) s.target = static_cast<size_t>(std::stoul(r.key));
+    if (which == 2 && !r.key.empty()) {
+        s.target = static_cast<size_t>(std::stoul(r.key));
+        lab_select(s.target);  // (the Targets cards pick the same)
+    }
+    if (which == 3 && !r.key.empty()) command_by_title(r.key);
+    dirty_ = true;
+}
+
+// A Targets card's menu: everything its kind of target can do.
+void App::studio_card_menu(size_t card, int x, int y) {
+    if (!studio_) studio_ = std::make_shared<Studio>();
+    Studio& s = *studio_;
+    s.rows.clear();
+    s.menu = 3;
+    const std::vector<TargetChoice> all = lab_choices();
+    s.rows.push_back({UiIcon::kDot, card < all.size() ? all[card].name : std::string("Target"), "", "", true});
+    for (const auto& [label, command] : lab_menu(card)) {
+        UiIcon icon = UiIcon::kPlay;
+        if (command.find("build task") != std::string::npos) icon = UiIcon::kHammer;
+        else if (command.find("Flash") != std::string::npos || command.find("Program") != std::string::npos) icon = UiIcon::kBolt;
+        else if (command.find("debug") != std::string::npos || command.find("Attach") != std::string::npos) icon = UiIcon::kBug;
+        else if (command.find("monitor") != std::string::npos || command.find("RTT") != std::string::npos || command.find("Tcl") != std::string::npos) icon = UiIcon::kTerminal;
+        else if (command.find("waves") != std::string::npos || command.find("ILA") != std::string::npos) icon = UiIcon::kWave;
+        else if (command.find("timing") != std::string::npos || command.find("Profile") != std::string::npos || command.find("profile") != std::string::npos || command.find("bytes") != std::string::npos) icon = UiIcon::kChart;
+        else if (command.find("tests") != std::string::npos) icon = UiIcon::kFlask;
+        else if (command.find("\xE2\x80\xA6") != std::string::npos || command.find("Kconfig") != std::string::npos) icon = UiIcon::kGear;
+        else if (command.find("Show") != std::string::npos) icon = UiIcon::kList;
+        const std::string keys = command_keys(command);
+        s.rows.push_back({icon, label, keys, command, false, false});
+    }
+    s.sel = 1;
+    s.ax = x - pt(260);
+    s.ay = y + pt(4);
     dirty_ = true;
 }
 
@@ -703,6 +754,7 @@ bool App::studio_mouse_motion(const SDL_MouseMotionEvent& m) {
     if (!studio_) return false;
     Studio& s = *studio_;
     const int px = static_cast<int>(m.x * density_), py = static_cast<int>(m.y * density_);
+    lab_hover(px, py);  // (a Targets card's button, the Inspector's)
     Hit hit = kHNone;
     int arg = -1;
     for (auto it = s.spots.rbegin(); it != s.spots.rend(); ++it)  // (the last laid out is on top)
@@ -725,6 +777,7 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
     if (!studio_on() || !studio_) return false;
     Studio& s = *studio_;
     const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_);
+    if (!s.menu && b.button == SDL_BUTTON_LEFT && lab_mouse_down(px, py)) return true;  // the Inspector (apptargets.cpp)
     const Studio::Spot* at = nullptr;
     for (auto it = s.spots.rbegin(); it != s.spots.rend(); ++it)
         if (px >= it->x0 && px < it->x1 && py >= it->y0 && py < it->y1) {
@@ -749,7 +802,7 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
     switch (hit) {
         case kHProject: find_open(kFindFolder); break;
         case kHBranch: command_by_title("Git: Switch branch\xE2\x80\xA6"); break;
-        case kHActivity: panel_show_tab(5); break;
+        case kHActivity: panel_show_tab(lab_failed_note().empty() ? 5 : 1); break;
         case kHTask: studio_chooser(1); break;
         case kHTarget: studio_chooser(2); break;
         case kHBuild:
@@ -788,6 +841,8 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
                 command_by_title("Show the file's local history");
             } else if (t == kTMessages) {
                 command_by_title("Show the messages");
+            } else if (t == kTInspector) {
+                lab_toggle_inspector();
             }
             break;
         }
@@ -809,6 +864,7 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
             } else {
                 s.menu = 0;
                 s.targets_root = "\x01";
+                lab_rescan();
             }
             break;
         default: break;
@@ -842,7 +898,7 @@ void App::studio_tabs(FrameDesc& fd, bool focused, bool keys) {
         const bool front = i == pane_->tab, under = static_cast<int>(i) == t.hover;
         if (front) {
             ui.rect(a, y0, b - a, bar - std::max(1, pt(1)), c.bg);
-            ui.rect(a, y0 + bar - pt(2), b - a, pt(2), keys ? c.accent : c.faint);
+            ui.rect(a, y0, b - a, pt(2), keys ? c.text : c.faint);  // (the tab in front: a rule along its top, in the ink)
         } else if (under) {
             ui.rect(a, y0 + pt(3), b - a, bar - pt(6), c.hover, pt(5));
         }

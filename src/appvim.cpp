@@ -780,7 +780,7 @@ void App::vim_layout(int w, int h, FrameDesc& fd) {
     if (!tall || fd.popup_count >= std::size(fd.popups)) return;
     VimUi& u = *vimui_;
     const int cw = font_->cell_w(), ch = font_->cell_h();
-    const int x = std::min(chrome_left(), w), width = std::max(1, w - x - rstrip_px()), pad_x = look().edge;
+    const int x = std::min(chrome_left(), w), width = std::max(1, w - x - right_px()), pad_x = look().edge;
     const u32 cols = static_cast<u32>(std::max(1, (width - 2 * pad_x) / cw));
     const bool command = vim_.mode() == Vim::kCommand;
     std::string status = vim_.status();
