@@ -108,12 +108,26 @@ static void (*g_menu_handler)(int) = NULL;
 @end
 
 // The menu bar itself: blit's menus are passed over when a key is looked
-// up in it, the system's (Quit, Hide, Minimize) still have theirs.
+// up in it, the system's (Quit, Hide, Minimize) still have theirs, but not
+// a key one of blit's own items shows: Cmd+W is Close the tab, not the
+// Window menu's Close (which would close the window, and with it blit).
 @interface BlitMenuBar : NSMenu
 @end
 
+static const NSEventModifierFlags kBlitMods = NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption | NSEventModifierFlagControl;
+
+static BOOL blit_menu_has_key(NSMenu* menu, NSEvent* event) {
+    NSString* key = event.charactersIgnoringModifiers.lowercaseString;
+    const NSEventModifierFlags mods = event.modifierFlags & kBlitMods;
+    for (NSMenuItem* item in menu.itemArray)
+        if (item.keyEquivalent.length > 0 && [item.keyEquivalent.lowercaseString isEqualToString:key] && (item.keyEquivalentModifierMask & kBlitMods) == mods) return YES;
+    return NO;
+}
+
 @implementation BlitMenuBar
 - (BOOL)performKeyEquivalent:(NSEvent*)event {
+    for (NSMenuItem* item in self.itemArray)
+        if ([item.submenu isKindOfClass:[BlitMenu class]] && blit_menu_has_key(item.submenu, event)) return NO;  // (blit's, in the window)
     for (NSMenuItem* item in self.itemArray)
         if (item.submenu != nil && ![item.submenu isKindOfClass:[BlitMenu class]] && [item.submenu performKeyEquivalent:event]) return YES;
     return NO;
@@ -176,6 +190,22 @@ void blit_mac_menu_add(const char* menu, const char* title, int id, unsigned key
         if (mods & 8) flags |= NSEventModifierFlagControl;
         item.keyEquivalentModifierMask = flags;
         [m addItem:item];
+    }
+}
+
+void blit_mac_menu_done(void) {
+    @autoreleasepool {
+        if (NSApp == nil) return;
+        // (Now, and again once the launch has been through the run loop:
+        // the bar as macOS draws it is taken again from the menus.)
+        void (^again)(void) = ^{
+            NSMenu* bar = [NSApp mainMenu];
+            if (bar == nil) return;
+            [NSApp setMainMenu:nil];
+            [NSApp setMainMenu:bar];
+        };
+        again();
+        dispatch_async(dispatch_get_main_queue(), again);
     }
 }
 
