@@ -1610,7 +1610,7 @@ void App::project_cells(u32 cols, u32 rows) {
 
     // The form's lines: each section's heading over its rows, a blank line
     // between sections, and one before Create.
-    // Under the chosen row, its note (two lines at most, set in a little
+    // Under the chosen row, its note (three lines at most, set in a little
     // from the labels): what it is for, or what it lacks.
     enum : u8 { kLineBlank, kLineHeading, kLineRow, kLineNote };
     struct Line {
@@ -1618,7 +1618,7 @@ void App::project_cells(u32 cols, u32 rows) {
         u32 at;  // kLineHeading: the section; kLineRow: the row of the form; kLineNote: the note's line
     };
     const u32 note_col = s.left + 2;
-    const std::vector<std::string> note_lines = wrapped(note, right > note_col ? right - note_col : 0, 2);
+    const std::vector<std::string> note_lines = wrapped(note, right > note_col ? right - note_col : 0, 3);
     std::vector<Line> lines;
     lines.reserve(s.form.size() + 2 * kSections + 2);
     size_t sel_line = 0;
