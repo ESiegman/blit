@@ -3772,6 +3772,15 @@ void App::cdb_check(const std::string& path) {
         std::string db;
         const int known = compile_command_known(path, root, &db);
         if (known == 1) return;
+        // (clangd has its flags another way: a compile_flags.txt, or a
+        // .clangd that names where its database is, as blit's own templates
+        // write, beside the file or in a folder above it in the project.)
+        for (std::string dir = parent_of(path); !dir.empty(); dir = parent_of(dir)) {
+            if (fs_kind(dir + "/compile_flags.txt") == 1) return;
+            std::string conf, why;
+            if (fs_kind(dir + "/.clangd") == 1 && fs_read_whole(dir + "/.clangd", &conf, &why, 1u << 20, {}) && conf.find("CompilationDatabase") != std::string::npos) return;
+            if (dir == root || dir == "/" || !dir.starts_with(root)) break;
+        }
         const std::string name = path.substr(path.rfind('/') + 1);
         std::string said = known == 0 ? "No compile command for " + name + " in " + db + ": clangd guesses its flags"
                                       : "No compile_commands.json for " + name + " (nor in a build folder): clangd guesses its flags";

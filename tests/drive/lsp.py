@@ -1039,6 +1039,17 @@ def test_a_database_made(t):
     out = t.once("workdir:%s;lspwait;frame;settle;toastdump;lua:os.rename('%s', '%s/compile_commands.json');wait:1500;frame;settle;toastdump" % (W, t.path("cdb.json"), W), W + "/a.cpp", size="1400x800")
     dumps = [l for l in out if not l.startswith("blit: ")]
     t.check("said, then taken away once there is one", [("No compile_commands.json for a.cpp" in d) for d in dumps[-2:]], [True, False])
+    # (A compile_flags.txt, or a .clangd naming its database, as blit's own
+    # templates write: clangd has its flags, and nothing is said.)
+    for name, text in (("compile_flags.txt", "-std=c++20\n"), (".clangd", "CompileFlags:\n  CompilationDatabase: build/debug\n")):
+        t.write("other/.root", "")
+        t.write("other/src/b.cpp", "int main() {}\n")
+        for gone in ("compile_flags.txt", ".clangd"):
+            if os.path.exists(t.path("other/" + gone)):
+                os.remove(t.path("other/" + gone))
+        t.write("other/" + name, text)
+        out = t.once("workdir:%s;lspwait;frame;settle;toastdump" % t.path("other"), t.path("other/src/b.cpp"), size="1400x800")
+        t.check("a %s above: nothing said" % name, any("No compile_commands.json" in l for l in out), False)
 
 
 def fnv(text):
