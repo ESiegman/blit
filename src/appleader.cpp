@@ -309,6 +309,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dS", "sanitizer stops", "Stop at sanitizer reports (on or off)");
     cmd("dz", "hold other threads", "Hold the other threads while stepping (on or off)");
     cmd("dV", "valgrind memcheck", "Run the program under Valgrind's memcheck");
+    cmd("dX", "share state\xE2\x80\xA6", "Save the debug state as a bundle to share\xE2\x80\xA6");
     group("dR", "rr");
     cmd("dRr", "record", "Record the program with rr");
     cmd("dRp", "replay\xE2\x80\xA6", "Replay an rr recording\xE2\x80\xA6");

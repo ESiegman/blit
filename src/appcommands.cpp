@@ -585,6 +585,7 @@ void App::commands_create() {
     own("Show the ports", {}, [this] { ports_open(); });
     own("Download from another machine\xE2\x80\xA6", {}, [this] { remote_download(); });
     own("Slurm: An interactive allocation\xE2\x80\xA6", {}, [this] { slurm_salloc(); });
+    own("Save the debug state as a bundle to share\xE2\x80\xA6", {}, [this] { debug_bundle(); });
     // A board's RTT channels and semihosting output, as tabs of the same kind (apprtt.cpp).
     own("Open the board's RTT", {}, [this] { rtt_open(); });
     own("Show the SWO trace's exceptions and PC samples", {}, [this] { swo_show(); });

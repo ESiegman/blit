@@ -7,11 +7,19 @@
 #include <SDL3/SDL.h>
 
 #include <cmath>
+#include <cstdlib>
+#include <ctime>
+#include <filesystem>
 #include <optional>
 
+#include <unistd.h>
+
 #include "app.hpp"
+#include "applua.hpp"
 #include "debugger.hpp"
 #include "flash.hpp"
+#include "fsio.hpp"
+#include "build.hpp"
 #include "highlight.hpp"
 #include "rtt.hpp"
 
@@ -514,5 +522,105 @@ void App::debug_console_line() { debugui_->dbg.debug_console_line(); }
 void App::debug_console_send() { debugui_->dbg.debug_console_send(); }
 void App::debug_console_complete() { debugui_->dbg.debug_console_complete(); }
 void App::debug_console_value(u64 id) { debugui_->dbg.debug_console_value(id); }
+
+// ---------------------------------------------------------------- a bundle to share
+
+// "Save the debug state as a bundle to share…": a .tar.gz of what someone
+// else needs to see where a debugging session is: the breakpoints and
+// watches, the Debug tab as it is (threads, the stack, the variables, the
+// watches' values), the session's state, the task and run configuration
+// built and debugged (and the project's run configurations and presets),
+// and the last lines of the debug console, the last run's output and
+// blit's messages. Written beside the project unless another name is typed.
+void App::debug_bundle() {
+    const std::string root = build_root();
+    char stamp[32];
+    const std::time_t now = std::time(nullptr);
+    std::tm tm{};
+    localtime_r(&now, &tm);
+    std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &tm);
+    const std::string name = std::string("blit-debug-") + stamp;
+    const std::string where = is_remote(root) || root.empty() ? std::string(SDL_getenv("HOME") ? SDL_getenv("HOME") : "/tmp") : root;
+    find_choose(kFindInput, "Save the debug state as", where + "/" + name + ".tar.gz", [this, root, name](const std::string& typed) {
+        if (typed.empty()) return;
+        std::string dest = typed;
+        if (dest.starts_with("~/") && SDL_getenv("HOME")) dest = std::string(SDL_getenv("HOME")) + dest.substr(1);
+        if (is_remote(dest)) return notify("The bundle is written on this machine: name a file here", 1);
+        auto tail = [](const std::string& text, size_t lines) {
+            size_t at = text.size(), n = 0;
+            while (at > 0 && n <= lines)
+                if (text[--at] == '\n') ++n;
+            return n > lines ? text.substr(at + 1) : text;
+        };
+        std::vector<std::pair<std::string, std::string>> files;
+        std::string readme = "A debugging session's state, saved by blit to be shared.\n\nProject: " + root + "\nTask: " + build_chosen() + "\n";
+        if (debugui_) {
+            readme += "Session: " + debug_dump() + "\n";
+            files.push_back({"debug-tab.txt", debugui_->dbg.debug_rows_text()});
+        }
+        // (blit's own record of them, with each breakpoint written as a
+        // person reads it: the file and its line counted from 1.)
+        std::string marks;
+        const std::string kept = debug_session_text();
+        for (std::string_view rest = kept; !rest.empty();) {
+            const size_t nl = rest.find('\n');
+            const std::string_view line = rest.substr(0, nl);
+            rest = nl == std::string_view::npos ? std::string_view() : rest.substr(nl + 1);
+            std::vector<std::string_view> f;
+            for (size_t at = 0;;) {
+                const size_t tab = line.find('\t', at);
+                f.push_back(line.substr(at, tab == std::string_view::npos ? std::string_view::npos : tab - at));
+                if (tab == std::string_view::npos) break;
+                at = tab + 1;
+            }
+            if ((f[0] == "break" || f[0] == "breakoff") && f.size() >= 6) {
+                marks += "breakpoint " + std::string(f[5]) + ":" + std::to_string(std::atoll(std::string(f[1]).c_str()) + 1) + (f[0] == "breakoff" ? " (off)" : "");
+                if (!f[2].empty()) marks += " if " + std::string(f[2]);
+                if (!f[3].empty()) marks += " hits " + std::string(f[3]);
+                if (!f[4].empty()) marks += " logs " + std::string(f[4]);
+                marks += "\n";
+            } else {
+                marks += std::string(line) + "\n";
+            }
+        }
+        files.push_back({"breakpoints-and-watches.txt", marks});
+        // The task and run configuration (this machine's files only: one on
+        // another machine is not read from the main thread).
+        std::string build = "Task: " + build_chosen() + "\n";
+        if (!is_remote(root))
+            for (const char* f : {kRunConfigs, "CMakePresets.json", "CMakeUserPresets.json", ".vscode/launch.json"}) {
+                std::string text;
+                if (fs_read(root + "/" + f, &text)) files.push_back({std::string("project/") + f, text});
+            }
+        files.push_back({"build.txt", build});
+        files.push_back({"last-run-output.txt", tail(build_dump("text"), 400)});
+        for (const std::unique_ptr<Pane>& p : panes_)
+            for (const std::shared_ptr<Doc>& d : p->docs)
+                if (debug_console_doc(*d)) files.push_back({"debug-console.txt", tail(d->ed.buf.text(0, d->ed.buf.size()), 400)});
+        if (script_) {
+            std::string m;
+            const std::vector<std::string>& all = script_->messages;
+            for (size_t i = all.size() > 200 ? all.size() - 200 : 0; i < all.size(); ++i) m += all[i] + "\n";
+            files.push_back({"messages.txt", m});
+        }
+        files.insert(files.begin(), {"README.txt", readme});
+        // Written into a folder of the cache, packed by tar, the folder then removed.
+        const std::string tmp = cache_dir() + "/bundle-" + std::to_string(::getpid()) + "-" + std::to_string(SDL_GetTicks());
+        std::string err;
+        for (const auto& [file, text] : files)
+            if (!fs_mkdirs(parent_of(tmp + "/" + name + "/" + file), &err) || !fs_write(tmp + "/" + name + "/" + file, text, &err)) {
+                std::error_code ec;
+                std::filesystem::remove_all(tmp, ec);
+                return notify("Cannot write the bundle: " + err, 1);
+            }
+        const size_t count = files.size();
+        script_run({"tar", "-czf", dest, "-C", tmp, name}, {}, [this, tmp, dest, count](int code, const std::string&, const std::string& e) {
+            std::error_code ec;
+            std::filesystem::remove_all(tmp, ec);
+            if (code != 0) return notify("tar could not write " + dest + (e.empty() ? "" : ": " + e.substr(0, e.find('\n'))), 1);
+            notify("Saved the debug state in " + dest + " (" + std::to_string(count) + " files)");
+        });
+    });
+}
 
 }  // namespace blit

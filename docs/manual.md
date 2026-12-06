@@ -4835,6 +4835,16 @@ it, Delete takes it away), and what the program printed.
   breakpoints as one started with F5 would, and Shift+F5 lets the process
   go on. *Debug a core file…* asks for the program, then the core: it shows
   where it stopped, the stack and the variables, as a stop would.
+- **Sharing what the debugger shows.** *Save the debug state as a bundle
+  to share…* (`\ d X`) asks where (`blit-debug-WHEN.tar.gz` in the project,
+  or in home for one on another machine, to start with) and writes one file to attach to a bug report or send to a
+  colleague: the Debug tab as text (threads, the stack, the variables as
+  they are open), the breakpoints and watches, the project's
+  `.blit/run.json`, `CMakePresets.json` and `.vscode/launch.json`, the
+  build folder and its last output, the run's output and the debug
+  console, and blit's messages, with a README that says what each is
+  and blit's version. Nothing is sent anywhere: look at it before you
+  share it, since a program's output can hold anything.
 - **Python, attached to.** *Attach to debugpy listening…* asks for
   `host:port` (nothing: `localhost:5678`) and connects to a program
   started with `python -m debugpy --listen 5678` (here, or on the
