@@ -315,6 +315,7 @@ std::vector<Leaf> leader_tree() {
     cmd("so", "in open files", "Search in files: in the open files");
     cmd("sC", "in changed files", "Search in files: in the changed files");
     cmd("sF", "in a folder\xE2\x80\xA6", "Search in files: in a folder\xE2\x80\xA6");
+    cmd("sq", "quickfix list", "Quickfix: open the list");
 
     group("w", "window");
     vim("wv", "split right", "<C-w>v");
@@ -353,6 +354,7 @@ std::vector<Leaf> leader_tree() {
     cmd("xp", "previous problem", "Go to the previous problem");
     cmd("xt", "as a buffer", "Open the problems as a tab");
     cmd("xr", "read from file\xE2\x80\xA6", "Read the problems from this file\xE2\x80\xA6");
+    cmd("xq", "as quickfix list", "Quickfix: the build's problems");
     cmd("xm", "messages", "Show the messages");
 
     group("p", "profile");

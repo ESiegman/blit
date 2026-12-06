@@ -1569,7 +1569,7 @@ void App::find_open(int mode, const std::string& typed) {
         f.back_mode = -1;
     }
     lsp_close(kPopAll);
-    if (find_open_) f.keep_hits();  // (for F4 to go through)
+    if (find_open_) f.keep_hits(), qf_from_search();  // (for F4 to go through, and ]q)
     Find::term_let_go(*this);  // (a terminal's search turned to something else)
     const std::string* root = panel_root();
     const std::string workdir = root ? *root : default_workdir();
@@ -2125,6 +2125,7 @@ void App::find_close(bool chosen) {
     }
     find_open_ = false;
     f.keep_hits();  // (for F4 to go through)
+    qf_from_search();  // (and the quickfix list's: ]q, :cnext)
     if (f.mode == kFindFile && !f.pattern.empty() && !f.pattern.bad()) {  // what Cmd+G (and with modes n) goes on with
         f.last_file = f.pattern;
         if (cfg_.modal) vim_.set_search(f.pattern);
@@ -2624,6 +2625,9 @@ void App::find_accept() {
                 col = hit.col;
                 f.last = f.shown;
                 f.last_at = f.sel;
+                f.last_text = f.typed;
+                qf_from_search();
+                if (f.last.get() == qf_.from) qf_.at = f.sel;  // (]q goes on from it)
             } else if (f.go_line) {
                 line = f.go_line - 1;
                 col = f.go_col ? f.go_col - 1 : 0;
@@ -3912,6 +3916,23 @@ std::string App::find_edge_dump() {
     if (g < 0 || !find_open_) return "no start screen";
     const int ch = font_->cell_h();
     return "edge " + std::to_string(((find_->rect.y + find_->rect.h - g) % ch + ch) % ch);
+}
+
+// The hits last kept (F4's) as the quickfix list, if they are not already.
+void App::qf_from_search() {
+    Find& f = *find_;
+    if (!f.last || !f.last->index || f.last->hits.empty() || f.last.get() == qf_.from) return;
+    std::vector<ResultHit> items;
+    items.reserve(f.last->hits.size());
+    for (const FindHit& h : f.last->hits) {
+        ResultHit x;
+        x.path = f.last->index->root + "/" + std::string(f.last->index->path(h.file));
+        if (!is_remote(x.path)) x.path = full_path(x.path);
+        x.line = h.line, x.col = h.col;
+        x.text = h.text;
+        items.push_back(std::move(x));
+    }
+    qf_set("Search: " + f.last_text, std::move(items), f.last.get());
 }
 
 // ---------------------------------------------------------------- vendored and generated code

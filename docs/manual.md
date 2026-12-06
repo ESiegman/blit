@@ -775,8 +775,9 @@ Insert mode (completion is the language server's); Select mode and
 on a selection; some seldom used `g` and `z` commands (`gI`, `ga`, `g,`,
 `gx`, `zh`, `zl`); Ctrl-W beyond the keys named above. Of the keys newer
 versions of Neovim set up by default, those that need something blit does
-not have are missing: `[q ]q [l ]l [t ]t [a ]a` (there are no quickfix, location, tag or
-argument lists), and Ctrl-W `d`. `gd`
+not have are missing: `[l ]l [t ]t [a ]a` (there are no location, tag or
+argument lists), and Ctrl-W `d`. (`[q ]q` go through the quickfix list:
+see [Finding files and text](#finding-files-and-text).) `gd`
 and `gD` ask the language server; Neovim's look for a declaration in the file.
 On the command line the cursor stays at the end (no moving back into what
 was typed). A block that cuts through a tab or a wide character takes
@@ -1589,6 +1590,24 @@ in any file. **Allow editing this vendored file** lets you change it until
 it is closed (again: read only again).
 `blit.opt.search.vendor_read_only = false` opens them as any other file.
 
+**The quickfix list.** Search in files' hits, once the box shuts or a hit
+is opened, are the quickfix list, as Vim's `:grep` makes it; so are a
+build's problems when it ends with any, and a structural search's matches
+(below). With Vim's modes on, `]q` and `[q` go to the next entry and the
+one before (with a count, that many), `]Q` and `[Q` to the last and the
+first, and the bottom line says which ("(4 of 37) main.cpp: ..."); `:cnext`,
+`:cprev`, `:cfirst`, `:clast` and `:cc N` do the same. `:copen` opens the
+list as a results tab (as **Open Search in files' hits as a tab** does) and
+`:cclose` closes it; `:clist` lists it in a float. `:cdo CMD` runs an ex
+command at each entry (`:cdo s/old/new/`), and `:cfdo CMD` once in each
+file (`:cfdo %s/old/new/g`), each file's entries from the last up so that
+a change does not move the ones still to come; a command that fails stops
+there and says where. `:cfilter /pat/` keeps the entries whose text (or
+file) matches the pattern, `:cfilter! /pat/` those that do not. Without
+modes, the command search has **Quickfix: next entry**, **previous**,
+**first**, **last**, **open the list**, **close the list** and **the
+build's problems**.
+
 Both look under the working directory (the folder the [side
 panel](#side-panel) shows). Files a `.gitignore` leaves out are left out,
 and so, whatever `.gitignore` says, are `.git`, `node_modules`, `target`,
@@ -2037,6 +2056,7 @@ front):
 | `blit.hover.add(id, fn_or_spec)`, `blit.hover.remove(id)` | lines for the hover box (Cmd+I, `K`, the mouse resting on a word) |
 | `blit.tree.decorate(path, spec)`, `blit.tree.clear()`, `blit.tree.root()`, `blit.tree.selected()`, `blit.tree.refresh()` | words beside a file in the tree; spec: `text`, `ink`, `name_ink`; nil takes it away |
 | `blit.layout.get()`, `blit.layout.set(spec)`, `blit.layout.equalize()` | what is on show: `panel` (`open`, `tab`, `width`), `right`, `dock`, `splits`; set takes `panel` (true, false or a tab: `files`, `git`, a plugin's panel), `width`, `right` (`outline`, `history`, `messages`, a plugin's panel, or false), `dock` |
+| `blit.quickfix.get()`, `blit.quickfix.set(items, title)`, `blit.quickfix.go(n)` | the quickfix list (`]q`, `:cnext`): get gives `title`, `index` (the entry gone to last, from 1; 0 none) and `items`, each `{path, line, col, text}` (from 1); set makes the list from such items (a linter's output, a script's search); go goes to entry n |
 | `blit.theme.name()`, `blit.theme.dark()`, `blit.theme.colors(name)`, `blit.theme.list()` | the theme in use, whether the system is dark, a theme's colours as `#rrggbb` (`background`, `foreground`, `accent`, `muted`, `error`, …, and `syntax` by capture) |
 | `blit.theme.add(name, colours)`, `blit.theme.use(name, mode)` | a theme of one's own (the fields of `[themes.NAME]`; what it leaves out is blit-dark's), and the theme used (`mode` `dark` or `light`; none: both) |
 | `blit.plugin.name()`, `blit.plugin.dir(name)`, `blit.plugin.list()` | the plugin calling (nil from init.lua), a plugin's folder, every plugin (`name`, `dir`, `loaded`, `by_path`) |

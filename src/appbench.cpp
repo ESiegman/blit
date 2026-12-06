@@ -2339,6 +2339,9 @@ void App::run_script(const char* script) {
         } else if (verb == "finddump") {
             find_settle();
             std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), find_dump().c_str());
+        } else if (verb == "qfdump") {  // the quickfix list: its title, how many, the one gone to and the first entries
+            settle(5'000);
+            std::fprintf(stderr, "%s\n", qf_dump().c_str());
         } else if (verb == "findedge") {  // over the start screen: how far the box's lower edge is from the edge of a row there (0: on one), or "no start screen"
             find_settle();
             frame();

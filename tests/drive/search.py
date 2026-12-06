@@ -155,6 +155,28 @@ def test_changed_files(t):
     )
 
 
+def test_quickfix(t):
+    vim = INIT + "blit.opt.editor.modal = true\n"
+    t.init(vim)
+    w = t.path("work")
+    hits = "key:cmd+shift+F;key:alt+W;text:count;findwait;key:Escape;"
+    t.check("Search in files' hits are the list", run(t, hits + "qfdump"), "quickfix [Search: count] 6 at 0 : e.cpp:2 a.cpp:1 a.cpp:3 b.hpp:1 c.txt:1 d.cpp:1")
+    t.check("]q: the first, said", run(t, hits + "vim:]q;vimdump"), "NORMAL | (1 of 6) int count = 3; | 2:5 | int count = 3;")
+    t.check("]q again, and [q back", run(t, hits + "vim:]q]q]q[q;vimdump"), "NORMAL | (2 of 6) int count = 0; | 1:5 | int count = 0;")
+    t.check("a count", run(t, hits + "vim:3]q;vimdump"), "NORMAL | (3 of 6) recount(count); | 3:9 | recount(count);")
+    t.check("]Q the last", run(t, hits + "vim:]Q;vimdump"), "NORMAL | (6 of 6) int count = 2; | 1:5 | int count = 2;")
+    t.check(":cnext past the end", run(t, hits + "vim:]Q;text::;text:cnext;key:Return;vimdump").split(" | ")[1], "E553: No more items")
+    t.check(":cc 4", run(t, hits + "text::;text:cc 4;key:Return;vimdump"), "NORMAL | (4 of 6) // count here | 1:4 | // count here")
+    t.check(":cfilter /pat/ keeps those that match", run(t, hits + "text::;text:cfilter /a\\.cpp/;key:Return;qfdump"), "quickfix [Search: count /a\\.cpp/] 2 at 0 : a.cpp:1 a.cpp:3")
+    t.check(":cfilter! those that do not", run(t, hits + "text::;text:cfilter! /cpp/;key:Return;qfdump"), "quickfix [Search: count !/cpp/] 2 at 0 : b.hpp:1 c.txt:1")
+    got = run(t, "key:cmd+shift+F;key:alt+W;key:alt+G;text:src/;key:Tab;text:count;findwait;key:Escape;text::;text:cdo s/\\<count\\>/total/;key:Return;text::;text:wa;key:Return;settle")
+    t.check(":cdo runs a command at each, the files then saved", [line(w + "/src/a.cpp", 1), line(w + "/src/a.cpp", 3), line(w + "/src/b.hpp", 1)], ["int total = 0;", "recount(total);", "// total here"])
+    t.check(":copen opens the list as a tab", run(t, hits + "text::;text:copen;key:Return;dump").split("[")[1].split(" ")[-1], "Quickfix*]")
+    t.check("without one, E42", run(t, "vim:]q;vimdump").split(" | ")[1], "E42: No Errors")
+    t.check("a script's", run(t, 'lua:blit.quickfix.set({{path = "src/b.hpp", line = 1, col = 4, text = "here"}}, "mine");vim:]q;vimdump'), "NORMAL | (1 of 1) here | 1:4 | // count here")
+    t.check("and read back", run(t, hits + "vim:]q;lua:local q = blit.quickfix.get() print(q.title, q.index, #q.items, q.items[2].line)"), "blit: Search: count\t1\t6\t1")
+
+
 def test_keep_case(t):
     t.init(INIT)
     w = fresh(t)

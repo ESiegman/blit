@@ -283,6 +283,18 @@ void App::commands_create() {
     // Results as a tab (appresults.cpp): ] [ Enter and dd there; a search's replace in the hits left; the lines edited in place.
     own("Open Search in files' hits as a tab", {}, [this] { results_open(0); });
     own("Open the references as a tab", {}, [this] { results_open(1); });
+    // The quickfix list (appnav.cpp): Search in files' hits, the build's problems or a structural search's matches, gone through as Vim's ]q [q.
+    own("Quickfix: next entry", {}, [this] { qf_step(1); });
+    own("Quickfix: previous entry", {}, [this] { qf_step(-1); });
+    own("Quickfix: first entry", {}, [this] { qf_step(-1, true); });
+    own("Quickfix: last entry", {}, [this] { qf_step(1, true); });
+    own("Quickfix: open the list", {}, [this] { qf_open(); });
+    own("Quickfix: close the list", {}, [this] { qf_close(); });
+    own("Quickfix: the build's problems", {}, [this] {
+        qf_from_problems();
+        if (qf_.title != "Problems") notify("The build found no problems in files");
+        else qf_open();
+    });
     own("Allow editing this vendored file", {}, [this] { vendor_allow(); });
     own("Open the call hierarchy as a tab", {}, [this] { results_open(2); });
     own("Open the problems as a tab", {}, [this] { results_open(3); });

@@ -1225,6 +1225,32 @@ private:
     bool find_results(std::vector<ResultHit>* out, std::string* what, ResultReplace* replace);  // (appfind.cpp) Search in files' hits on show, else the last
     bool lsp_results(int kind, std::vector<ResultHit>* out, std::string* what);  // (applsp.cpp) the references, or the hierarchy on show
     std::map<std::string, u64> results_tabs_;  // (each results tab, by its title)
+    // The quickfix list (appnav.cpp): Search in files' hits once they are
+    // kept (the box shut, or a hit opened), the build's problems as a build
+    // with any ends, or a script's (blit.quickfix.set). ]q [q ]Q [Q and
+    // :cnext :cprev :cfirst :clast :cc go through it; :copen shows it as a
+    // results tab, :cclose closes that; :cdo and :cfdo run an ex command at
+    // each entry or in each file; :cfilter /pat/ keeps the entries that
+    // match (:cfilter! those that do not); :clist lists it.
+    struct Quickfix {
+        std::string title;
+        std::vector<ResultHit> items;
+        i64 at = -1;               // the entry last gone to (-1: none yet)
+        const void* from = nullptr;  // (what it was made from, not to be made again from the same)
+    };
+    Quickfix qf_;
+    void qf_set(std::string title, std::vector<ResultHit> items, const void* from = nullptr);
+    bool qf_go(i64 index);           // to that entry (from 0), said on the bottom line
+    void qf_step(i64 by, bool ends = false);  // by entries on (or back); ends: the first (by < 0) or the last
+    void qf_open();
+    void qf_close();
+    void qf_do(const std::string& cmd, bool per_file);
+    void qf_filter(const std::string& arg, bool invert);
+    void qf_say(const std::string& text, bool error = false);
+    bool qf_ex(const VimRequest& q);  // :cnext and the rest (false: not one of them)
+    void qf_from_search();           // (appfind.cpp)
+    void qf_from_problems();
+    std::string qf_dump() const;
     void results_fill(Doc& d, i64 near_row);  // its text made again from the hits left, the cursor on the hit nearest that row
     bool results_lines(const std::string& path, std::vector<std::string>* lines);  // a file's lines: its tab's, else as on disk
     void pr_list();

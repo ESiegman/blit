@@ -5231,6 +5231,16 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
         // ([c ]c: to the git change before and after, as in Vim's diff mode.)
         case kLB | 'c': requests_.push_back({VimRequest::kChange, {}, -static_cast<i64>(times)}); return done();
         case kRB | 'c': requests_.push_back({VimRequest::kChange, {}, static_cast<i64>(times)}); return done();
+        // ([q ]q: the quickfix list's entry before and after, [Q ]Q its first and last, as :cprev :cnext :cfirst :clast.)
+        case kLB | 'q':
+        case kRB | 'q':
+        case kLB | 'Q':
+        case kRB | 'Q': {
+            VimRequest q{VimRequest::kEx, c == (kLB | 'q') || c == (kRB | 'q') ? std::to_string(times) : std::string()};
+            q.name = c == (kLB | 'q') ? "cprev" : c == (kRB | 'q') ? "cnext" : c == (kLB | 'Q') ? "cfirst" : "clast";
+            requests_.push_back(std::move(q));
+            return done();
+        }
         case kLB | ' ':
         case kRB | ' ': {
             if (refuse()) return done();
@@ -5796,7 +5806,7 @@ size_t ex_bar(std::string_view line) {
     while (end < line.size() && (std::isalnum(static_cast<u8>(line[end])) || (end > at && line[end] == '_'))) ++end;
     const std::string_view name = line.substr(at, end - at);
     static constexpr std::string_view kWhole[] = {"g", "gl", "glo", "glob", "globa", "global", "v", "vg", "vgl", "vglo", "vglob", "vgloba", "vglobal", "norm", "norma", "normal",
-                                                  "lua", "command", "com", "gr", "grep", "vim", "vimgrep", "Rg", "r", "read", "w", "write"};
+                                                  "lua", "command", "com", "gr", "grep", "vim", "vimgrep", "Rg", "r", "read", "w", "write", "cdo", "cfdo"};
     for (const std::string_view w : kWhole)
         if (name == w) {
             // (:w and :r take "|" only after "!": ":w !cmd", ":r !cmd". :g with a name of another kind, ":gr", is not :g.)
@@ -6175,7 +6185,9 @@ void Vim::run_one(Editor& ed, std::string line) {
         go(ed, first_nonblank(ed, line1));
     } else if (is({"se", "set", "setl", "setlocal", "lua", "luafile", "so", "source", "mes", "messages", "map", "nmap", "imap", "vmap", "xmap", "omap", "noremap",
                    "nnoremap", "inoremap", "vnoremap", "xnoremap", "onoremap", "unmap", "nunmap", "iunmap", "vunmap", "xunmap", "ounmap", "command", "com", "delcommand", "delc",
-                   "ls", "buffers", "files", "reg", "registers", "di", "display", "marks", "ju", "jumps"})) {
+                   "ls", "buffers", "files", "reg", "registers", "di", "display", "marks", "ju", "jumps", "cn", "cne", "cnext", "cp", "cpr", "cprev", "cprevious", "cN",
+                   "cNe", "cNext", "cfir", "cfirst", "cr", "crewind", "cla", "clast", "cc", "cope", "copen", "cw", "cwindow", "ccl", "cclose", "cdo", "cfdo", "cfil", "Cfilter",
+                   "cfilter", "cl", "clist"})) {
         outside(name, arg, bang);
     } else {
         message_ = "E492: Not an editor command: " + line;

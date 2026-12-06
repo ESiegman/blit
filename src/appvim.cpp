@@ -730,7 +730,7 @@ void App::vim_after(u32 result) {
             }
             case VimRequest::kFind: find_open(q.n == 0 ? kFindNames : kFindText, q.arg); break;
             case VimRequest::kEx:
-                if (!vim_list(q)) script_ex(q);  // :lua, :set, :map, a script's command (applua.cpp)
+                if (!qf_ex(q) && !vim_list(q)) script_ex(q);  // :lua, :set, :map, a script's command (applua.cpp)
                 break;
             case VimRequest::kAlternate: vim_alternate(q.n); break;
             case VimRequest::kShell: vim_shell(q); break;
