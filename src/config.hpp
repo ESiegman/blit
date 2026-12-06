@@ -224,6 +224,7 @@ struct Config {
     bool update_check = true;        // the latest release looked for at the start, once a day (appupdate.cpp)
     bool update_auto = true;         // and a newer one installed without asking, where blit was installed to update itself (appupdate.cpp)
     bool watch = true;               // the working folder watched for what changes on disk (apppanel.cpp)
+    std::string watch_poll = "network";  // which folders are looked at every few seconds rather than heard: "network" (NFS, SMB, sshfs), "always", "never" (watch.hpp)
     bool build_notify = true;        // a task that ends while blit is behind another window says so in a system notification (appbuild.cpp)
     bool term_integration = true;    // a terminal's shell started with blit's shell integration: its prompts and commands marked (shellint.hpp)
     double term_split_height = 0.3;  // the terminals' split's height when it opens: a share of the space under it (below 1), or rows (appterm.cpp)

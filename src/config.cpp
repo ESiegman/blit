@@ -760,6 +760,12 @@ struct Parser {
             return;
         }
         if (key == "look.rounding") return number(key, v, 0, 16, &c.look_rounding);
+        if (key == "panel.watch_poll") {
+            std::string s;
+            if (!as_string(v, &s) || (s != "network" && s != "always" && s != "never")) return warn("panel.watch_poll should be \"network\", \"always\" or \"never\"");
+            c.watch_poll = s;
+            return;
+        }
         if (key == "look.cursor_glide_ms") return number(key, v, 0, 1000, &c.look_cursor_glide_ms);
         if (key == "look.dim_inactive") return number(key, v, 0, 0.6, &c.look_dim_inactive);
         if (key == "window.width") return number(key, v, 200, 16000, &c.window_width);
@@ -1214,6 +1220,7 @@ const Getter kGetters[] = {
     BLIT_GET("editor.spell_check", flag(c.spell)),
     BLIT_GET("editor.soft_wrap", flag(c.soft_wrap)),
     BLIT_GET("panel.watch", flag(c.watch)),
+    BLIT_GET("panel.watch_poll", str(c.watch_poll)),
     BLIT_GET("updates.check", flag(c.update_check)),
     BLIT_GET("updates.auto", flag(c.update_auto)),
     BLIT_GET("look.presentation_size", num(c.presentation_size)),

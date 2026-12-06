@@ -179,6 +179,7 @@
 -- blit.opt.panel.open = false     -- true: show it when blit starts
 -- blit.opt.panel.width = 32       -- in characters
 -- blit.opt.panel.watch = true      -- what other programs change in the working folder shown at once
+-- blit.opt.panel.watch_poll = "network"  -- folders looked at every 2 s, not heard: "network" (on NFS, SMB, sshfs, 9p), "always", "never"
 -- blit.opt.panel.reveal = true     -- the tree's folders opened down to the file in front
 
 ---------------------------------------------------------------- editing

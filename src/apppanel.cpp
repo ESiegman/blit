@@ -875,6 +875,10 @@ void App::watch_follow() {
         }
     }
     const std::string root = s.rooted && !is_remote(s.tree.root()) && cfg_.watch ? s.tree.root() : std::string();
+    // (Folders on NFS or sshfs, or all of them, looked at every 2 s: panel.watch_poll; BLIT_WATCH_POLL_MS for the tests.)
+    const char* every = SDL_getenv("BLIT_WATCH_POLL_MS");
+    watch_->set_poll(cfg_.watch_poll == "always" ? DirWatch::kPollAlways : cfg_.watch_poll == "never" ? DirWatch::kPollNever : DirWatch::kPollNetwork,
+                     every && *every ? std::atoi(every) : 2000);
     if (root != watch_->root()) {
         watch_->watch(root);
         // (The system names folders by their real paths: /private/tmp for /tmp.)
@@ -886,6 +890,7 @@ void App::watch_follow() {
     for (const FileTree::Row& r : s.tree.rows())
         if (r.node->dir && r.node->open && !r.node->archive) watch_->add(s.tree.path_of(r.node));
     watch_->add(root);
+    if (const std::string why = watch_->warning(); !why.empty()) notify(why, 1);  // (inotify's watches ran out: the rest polled, and how to raise the limit)
 }
 
 namespace {
