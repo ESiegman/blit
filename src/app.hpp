@@ -2377,6 +2377,22 @@ private:
     void trust_here();
     void local_ignored_check(const std::string& dir);  // .blit/local.lua kept out of git, or offered to be
     void local_settings_open();                        // .blit/local.lua opened (made, and ignored, if it is not there)
+    // Layouts by name (appdiag.cpp): the splits, their tabs, the side panel
+    // and the dock, kept per project folder in blit's cache (not in the
+    // project); "debug" switched in while a debug session runs (layout.debug).
+    std::vector<std::string> layout_names();
+    bool layout_save(const std::string& name);
+    bool layout_restore(const std::string& name);
+    bool layout_delete(const std::string& name);
+    void layout_save_ask();
+    void layout_choose();
+    void layout_delete_choose();
+    void layout_debug_follow();  // (each turn: a debug session begun or ended)
+    std::string layout_text();                         // (appsession.cpp: the window's arrangement, as a session has it)
+    bool layout_apply_text(const std::string& text);
+    bool layout_applying_ = false;        // (session_apply: the files not in the layout stay, in the split with the keyboard)
+    bool layout_debugging_ = false;       // (the debug layout is in, since a session began)
+    std::string layout_before_debug_;     // (what to go back to when it ends)
     // The self-diagnostics view, the background jobs, the slow-operation log.
     struct SlowOp {
         i64 when_ms = 0;

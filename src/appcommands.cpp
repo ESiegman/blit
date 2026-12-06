@@ -445,6 +445,9 @@ void App::commands_create() {
     own("Show the key conflicts", {}, [this] { keys_conflicts(); });
     own("Trust this folder", {}, [this] { trust_here(); });
     own("Open the project's private settings (.blit/local.lua)", {}, [this] { local_settings_open(); });
+    own("Keep the layout as\xE2\x80\xA6", {}, [this] { layout_save_ask(); });
+    own("Switch to a layout\xE2\x80\xA6", {}, [this] { layout_choose(); });
+    own("Forget a layout\xE2\x80\xA6", {}, [this] { layout_delete_choose(); });
     own("Show blit's own state", {}, [this] { diag_show(); });
     own("Stop a background job\xE2\x80\xA6", {}, [this] { jobs_cancel_choose(); });
     own("Show the network log", {}, [this] { net_log_show(); });

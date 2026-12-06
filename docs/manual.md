@@ -1114,6 +1114,21 @@ it in the split with the keyboard too; closing one of its tabs asks
 nothing while another split still shows it. A terminal, a profile, a
 preview, a picture or a PDF has one view: choosing it goes to its tab.
 
+**Layouts by name.** "Keep the layout as…" (`\ wS`) keeps the splits, the
+files in each, the side panel (open, its tab, its width) and whether the
+dock is open, under a name, for the working folder (in blit's cache, so
+nothing is written into the project). "Switch to a layout…" (`\ wr`) puts
+one back: its files open in its splits, and the files open now that it
+does not have stay open, in the split with the keyboard. "Forget a
+layout…" (`\ wD`) drops one. `blit.layout.save(name)` and the rest do the
+same from Lua.
+
+When a debug session starts, blit switches to the folder's layout called
+`debug` if there is one, else opens the side panel on its Debug tab; when
+the session ends it puts back the layout from before. Keep a layout as
+`debug` to choose what debugging looks like; `blit.opt.layout.debug =
+false` leaves the layout alone.
+
 ## Git
 
 ![the Git tab and a diff in two columns](media/git.png)
@@ -2152,6 +2167,7 @@ front):
 | `blit.complete.add(id, fn_or_spec)`, `blit.complete.remove(id)` | words to complete with, beside the server's (or the file's words) |
 | `blit.hover.add(id, fn_or_spec)`, `blit.hover.remove(id)` | lines for the hover box (Cmd+I, `K`, the mouse resting on a word) |
 | `blit.tree.decorate(path, spec)`, `blit.tree.clear()`, `blit.tree.root()`, `blit.tree.selected()`, `blit.tree.refresh()` | words beside a file in the tree; spec: `text`, `ink`, `name_ink`; nil takes it away |
+| `blit.layout.save(name)`, `blit.layout.restore(name)`, `blit.layout.names()`, `blit.layout.delete(name)` | layouts by name, the working folder's (see [Splits](#splits)); true if done |
 | `blit.layout.get()`, `blit.layout.set(spec)`, `blit.layout.equalize()` | what is on show: `panel` (`open`, `tab`, `width`), `right`, `dock`, `splits`; set takes `panel` (true, false or a tab: `files`, `git`, a plugin's panel), `width`, `right` (`outline`, `history`, `messages`, a plugin's panel, or false), `dock` |
 | `blit.quickfix.get()`, `blit.quickfix.set(items, title)`, `blit.quickfix.go(n)` | the quickfix list (`]q`, `:cnext`): get gives `title`, `index` (the entry gone to last, from 1; 0 none) and `items`, each `{path, line, col, text}` (from 1); set makes the list from such items (a linter's output, a script's search); go goes to entry n |
 | `blit.theme.name()`, `blit.theme.dark()`, `blit.theme.colors(name)`, `blit.theme.list()` | the theme in use, whether the system is dark, a theme's colours as `#rrggbb` (`background`, `foreground`, `accent`, `muted`, `error`, …, and `syntax` by capture) |

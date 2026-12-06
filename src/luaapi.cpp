@@ -2916,6 +2916,29 @@ struct ScriptApi {
         app(L).splits_equal();
         return 0;
     }
+    // Layouts by name, the folder's: kept (the splits, their files, the side
+    // panel and the dock), put back, the names, forgotten.
+    static int layout_save(lua_State* L) {
+        lua_pushboolean(L, app(L).layout_save(std::string(str_at(L, 1))));
+        return 1;
+    }
+    static int layout_restore(lua_State* L) {
+        lua_pushboolean(L, app(L).layout_restore(std::string(str_at(L, 1))));
+        return 1;
+    }
+    static int layout_names(lua_State* L) {
+        const std::vector<std::string> names = app(L).layout_names();
+        lua_createtable(L, static_cast<int>(names.size()), 0);
+        for (size_t i = 0; i < names.size(); ++i) {
+            lua_pushlstring(L, names[i].data(), names[i].size());
+            lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
+        return 1;
+    }
+    static int layout_delete(lua_State* L) {
+        lua_pushboolean(L, app(L).layout_delete(std::string(str_at(L, 1))));
+        return 1;
+    }
 
     // ------------------------------------------------ the file tree
 
@@ -3246,7 +3269,7 @@ const luaL_Reg kTheme[] = {{"name", api<ScriptApi::theme_name>}, {"dark", api<Sc
                            {"list", api<ScriptApi::theme_list>}, {"add", api<ScriptApi::theme_add>},   {"use", api<ScriptApi::theme_use>},
                            {nullptr, nullptr}};
 const luaL_Reg kQuickfix[] = {{"get", api<ScriptApi::quickfix_get>}, {"set", api<ScriptApi::quickfix_set>}, {"go", api<ScriptApi::quickfix_go>}, {nullptr, nullptr}};
-const luaL_Reg kLayout[] = {{"get", api<ScriptApi::layout_get>}, {"set", api<ScriptApi::layout_set>}, {"equalize", api<ScriptApi::layout_equalize>}, {nullptr, nullptr}};
+const luaL_Reg kLayout[] = {{"get", api<ScriptApi::layout_get>}, {"set", api<ScriptApi::layout_set>}, {"equalize", api<ScriptApi::layout_equalize>}, {"save", api<ScriptApi::layout_save>}, {"restore", api<ScriptApi::layout_restore>}, {"names", api<ScriptApi::layout_names>}, {"delete", api<ScriptApi::layout_delete>}, {nullptr, nullptr}};
 const luaL_Reg kComplete[] = {{"add", api<ScriptApi::complete_add>}, {"remove", api<ScriptApi::complete_remove>}, {nullptr, nullptr}};
 const luaL_Reg kHover[] = {{"add", api<ScriptApi::hover_add>}, {"remove", api<ScriptApi::hover_remove>}, {nullptr, nullptr}};
 int complete_done(lua_State* L) { return api<ScriptApi::complete_done_impl>(L); }

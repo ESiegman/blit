@@ -783,4 +783,107 @@ std::string App::index_failures_text() {
 
 void App::index_failures_show() { text_tab("Files not read", index_failures_text()); }
 
+// ---------------------------------------------------------------- layouts by name
+
+namespace {
+
+// Where a project's layouts are kept: blit's cache, by a hash of the folder.
+std::string layouts_dir(const std::string& folder) {
+    u64 h = 1469598103934665603ull;
+    for (const char c : folder) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
+    char name[32];
+    std::snprintf(name, sizeof name, "%016llx", static_cast<unsigned long long>(h));
+    return cache_dir() + "/layouts/" + name;
+}
+
+bool layout_name_ok(const std::string& name) {
+    if (name.empty() || name.size() > 60 || name[0] == '.') return false;
+    for (const char c : name)
+        if (c == '/' || c == '\\' || c == '\n' || static_cast<unsigned char>(c) < 0x20) return false;
+    return true;
+}
+
+}  // namespace
+
+std::vector<std::string> App::layout_names() {
+    std::vector<std::string> out;
+    const std::string* root = panel_root();
+    for (const FsEntry& e : fs_list(layouts_dir(root ? *root : std::string())))
+        if (!e.dir && e.name.ends_with(".layout")) out.push_back(e.name.substr(0, e.name.size() - 7));
+    return out;
+}
+
+bool App::layout_save(const std::string& name) {
+    if (!layout_name_ok(name)) return notify("A layout's name is a word or a few, with no slash", 1), false;
+    const std::string* root = panel_root();
+    const std::string dir = layouts_dir(root ? *root : std::string());
+    std::string err;
+    if (!fs_mkdirs(dir, &err) || !fs_write(dir + "/" + name + ".layout", layout_text(), &err)) return notify("The layout could not be kept: " + err, kError), false;
+    notify("Layout \"" + name + "\" kept");
+    return true;
+}
+
+bool App::layout_restore(const std::string& name) {
+    const std::string* root = panel_root();
+    std::string text;
+    if (!layout_name_ok(name) || !fs_read(layouts_dir(root ? *root : std::string()) + "/" + name + ".layout", &text)) return notify("No layout called \"" + name + "\"", 1), false;
+    if (!layout_apply_text(text)) return notify("The layout \"" + name + "\" could not be read", 1), false;
+    return true;
+}
+
+bool App::layout_delete(const std::string& name) {
+    const std::string* root = panel_root();
+    if (!layout_name_ok(name)) return false;
+    return ::unlink((layouts_dir(root ? *root : std::string()) + "/" + name + ".layout").c_str()) == 0;
+}
+
+void App::layout_save_ask() {
+    find_choose(kFindInput, "Keep the layout as", {}, [this](const std::string& name) {
+        if (!name.empty()) layout_save(name);
+    });
+}
+
+void App::layout_choose() {
+    const std::vector<std::string> names = layout_names();
+    if (names.empty()) return notify("No layouts kept for this folder yet (Keep the layout as\xE2\x80\xA6)");
+    find_choose_item("Layout", names, [this, names](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < names.size()) layout_restore(names[static_cast<size_t>(i)]);
+    });
+}
+
+void App::layout_delete_choose() {
+    const std::vector<std::string> names = layout_names();
+    if (names.empty()) return notify("No layouts kept for this folder");
+    find_choose_item("Forget the layout", names, [this, names](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < names.size() && layout_delete(names[static_cast<size_t>(i)])) notify("Forgot the layout \"" + names[static_cast<size_t>(i)] + "\"");
+    });
+}
+
+// A debug session begun: the layout called "debug" (one kept for the
+// folder; else the side panel on its Debug tab), the one before kept; the
+// session ended: that one back. layout.debug off: neither.
+void App::layout_debug_follow() {
+    if (!debugui_) return;
+    const bool on = cfg_.layout_debug && debug_running();
+    if (on == layout_debugging_) return;
+    layout_debugging_ = on;
+    if (on) {
+        layout_before_debug_ = layout_text();
+        const std::vector<std::string> names = layout_names();
+        if (std::ranges::find(names, std::string("debug")) != names.end()) {
+            layout_restore("debug");
+        } else {
+            bool open = false;
+            std::string tab;
+            int cols = 0;
+            panel_session(&open, &tab, &cols);
+            panel_session_set(true, "Debug", cols);
+            place_panes(px_w_, px_h_);
+        }
+    } else if (!layout_before_debug_.empty()) {
+        layout_apply_text(std::exchange(layout_before_debug_, std::string()));
+    }
+    dirty_ = true;
+}
+
 }  // namespace blit

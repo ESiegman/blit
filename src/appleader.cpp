@@ -347,6 +347,9 @@ std::vector<Leaf> leader_tree() {
     cmd("w+", "taller", "Make the split taller");
     cmd("w-", "shorter", "Make the split shorter");
     cmd("we", "explorer on/off", "Show or hide the side panel");
+    cmd("wS", "keep layout as\xE2\x80\xA6", "Keep the layout as\xE2\x80\xA6");
+    cmd("wr", "switch layout\xE2\x80\xA6", "Switch to a layout\xE2\x80\xA6");
+    cmd("wD", "forget layout\xE2\x80\xA6", "Forget a layout\xE2\x80\xA6");
 
     group("t", "terminal");
     cmd("tt", "toggle", "Show or hide the terminal");

@@ -701,6 +701,10 @@ struct Parser {
             return;
         }
         if (key == "notify.job_seconds") return number(key, v, 0, 86400, &c.notify_job_seconds);
+        if (key == "layout.debug") {
+            if (!as_bool(v, &c.layout_debug)) warn("layout.debug should be true or false");
+            return;
+        }
         if (key == "trust.projects") {
             if (!as_bool(v, &c.trust_projects)) warn("trust.projects should be true or false");
             return;
@@ -1207,6 +1211,7 @@ const Getter kGetters[] = {
     BLIT_GET("script.timeout_ms", num(c.script_timeout_ms)),
     BLIT_GET("notify.muted", list(c.notify_muted)),
     BLIT_GET("notify.job_seconds", num(c.notify_job_seconds)),
+    BLIT_GET("layout.debug", flag(c.layout_debug)),
     BLIT_GET("trust.projects", flag(c.trust_projects)),
     BLIT_GET("diag.slow_ms", num(c.slow_ms)),
 };

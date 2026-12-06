@@ -855,6 +855,18 @@ def test_key_conflicts(t):
     t.check("one over Vim's own key", re.search(r"\bw \(Normal mode, init\.lua: b\) over Vim's own w", text) is not None, True)
 
 
+def test_named_layouts(t):
+    fresh(t)
+    show = "lua:local l = blit.layout.get() print(l.panel.open, l.panel.tab, #blit.bufs())"
+    t.check(
+        "kept by name, changed, put back; the names",
+        run(t, "lua:blit.layout.set({ panel = 'git' });frame;lua:blit.open('%s/b.md');frame;lua:print(blit.layout.save('mine'));lua:blit.layout.set({ panel = false });lua:blit.close(blit.buf());frame;%s;lua:print(blit.layout.restore('mine'));frame;%s;lua:print(table.concat(blit.layout.names(), ','))" % (t.W, show, show)),
+        'Layout "mine" kept ; true ; false\tgit\t1 ; true ; true\tgit\t2 ; mine',
+    )
+    t.check("one that is not there", run(t, "lua:print(blit.layout.restore('nothing'))"), 'No layout called "nothing" ; false')
+    t.check("forgotten", run(t, "lua:print(blit.layout.save('a'), blit.layout.delete('a'), #blit.layout.names())"), 'Layout "a" kept ; true\ttrue\t0')
+
+
 def test_a_plugin_that_never_ends(t):
     fresh(t)
     settings(t, "blit.opt.script.timeout_ms = 200")

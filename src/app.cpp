@@ -2933,7 +2933,12 @@ bool App::loop_once(int block_ms) {
     }
     use_note();      // (a file come to the front since: counted for Go to file's ranking)
     install_sync();  // (a program found missing since: offered)
-    if (script_) script_tick();  // timers, events, keys of a mapping that waited long enough
+    if (script_) {
+        const u64 t0 = now_ns();
+        script_tick();  // timers, events, keys of a mapping that waited long enough
+        slow_note("plugins' timers and events", now_ns() - t0);
+    }
+    layout_debug_follow();  // (a debug session begun or ended: its layout in, or the one before back: appdiag.cpp)
     if (animating_ || fx_moving_) {
         const u64 now = now_ns();
         const double dt = std::min(static_cast<double>(now - last_step_ns_) * 1e-9, 0.05);
