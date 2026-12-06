@@ -582,6 +582,7 @@ void App::commands_create() {
     // A TCP port on the project's machine reached as one here (appforward.cpp).
     own("Reach a port on the project's machine\xE2\x80\xA6", {}, [this] { forward_pick(); });
     own("Stop reaching a port on another machine\xE2\x80\xA6", {}, [this] { forward_stop_pick(); });
+    own("Show the ports", {}, [this] { ports_open(); });
     own("Download from another machine\xE2\x80\xA6", {}, [this] { remote_download(); });
     own("Slurm: An interactive allocation\xE2\x80\xA6", {}, [this] { slurm_salloc(); });
     // A board's RTT channels and semihosting output, as tabs of the same kind (apprtt.cpp).

@@ -3882,6 +3882,17 @@ is made again, and says why when the port there cannot be listened on
 (*box: Cannot listen on port 9000: Address already in use*) or nothing
 answers here.
 
+**The Ports tab.** "Show the ports" (`\ R o`) opens a tab of the ports
+listening on the project's machine (with the program, where it can be
+seen) and the ports reached from here, each way. Enter on a port reached
+opens it in the browser when it serves HTTP, and on one listening there
+reaches it; Delete stops reaching one; `a` reaches another. While a
+machine is connected blit looks every five seconds (on a thread) at the
+ports listening there, and one that starts listening after it first
+looked (a dev server, Jupyter, TensorBoard just started) is said with a
+**Reach it** button: *Port 8888 (jupyter) is listening on box*.
+`blit.opt.remote.ports_detect = false` stops the looking.
+
 The box lists, as you type, what you have typed (when it is a port), the
 named ports that have it, and the ports listening on that machine, with
 the program listening where it can be seen (`ss -ltnp` on Linux, `lsof`

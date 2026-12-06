@@ -2567,6 +2567,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (json_key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
         if (log_key(k)) return;    // the system log's: v, f, F, Space, Enter (applog.cpp)
         if (containers_key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
+        if (ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
         if (machine_key(k)) return;     // the Machine tab's: K, 9K (appmachine.cpp)
         if (hexdiff_key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)

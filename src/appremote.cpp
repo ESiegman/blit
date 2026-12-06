@@ -434,6 +434,7 @@ void App::remote_sync() {
         was = st;
     }
     if (up) {
+        ports_watch();  // (the project's machine's listening ports, a new one offered)
         panel_refresh();
         if (is_remote(build_root())) build_changed();  // (its tasks and run configurations, read with the connection)
         if (cfg_.git) git_.refresh();

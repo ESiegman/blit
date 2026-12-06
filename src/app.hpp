@@ -1805,6 +1805,13 @@ private:
     void remote_download();
     std::string panel_folder_at(float x, float y);  // (apppanel.cpp) the tree's folder at a point of the window ("": not on the Files tab)
     std::vector<std::string> room_said_;  // (tests) what the room check said
+    // (appforward.cpp) The Ports tab: every port reached, and those listening
+    // on the project's machine; new ones found there offered as they come.
+    void ports_open();
+    void ports_fill();
+    bool ports_key(const SDL_KeyboardEvent& k);
+    void ports_watch();  // (the project's machine's listening ports looked at every few seconds while it is there)
+    void ports_seen(const std::string& host, std::vector<u16> ports, std::vector<std::string> programs);
     // A copy of a file saved on another machine, or on this one from another
     // ("Save a copy on…"): read and written on a thread of its own, and said.
     // Batch jobs (appslurm.cpp): submitted, watched, and shown in the Build tab.

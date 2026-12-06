@@ -1467,3 +1467,16 @@ def test_room_on_the_disk_there(t):
         t.check("the full one said, the other not", [l for l in got.split(" ;; ") if "left on" in l], ["blit: box: 781 MB left on /home (99% full)"])
     finally:
         there.end()
+
+
+def test_the_ports_tab(t):
+    # "Show the ports": what is reached from here, and what listens on the
+    # project's machine (looked at with ss or lsof there).
+    there = There(t)
+    r = there.r
+    try:
+        got = run(there, "remotewait;command:Show the ports;frame;docdump:9", r)
+        t.check("the tab: what is reached from here (nothing yet), what listens there", [l.strip(">| ") for l in got.split(" ;; ")[-8:-1]],
+                ["Ports", "Reached here", "none (a: reach a port)", "", "Listening on box", "none found yet", ""])
+    finally:
+        there.end()
