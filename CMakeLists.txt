@@ -201,7 +201,7 @@ target_link_libraries(blit_harfbuzz PRIVATE Threads::Threads)
 set_target_properties(blit_harfbuzz PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
 
 # Text storage, editing and settings: no SDL, no GPU.
-add_library(blit_core STATIC src/buffer.cpp src/missing.cpp src/editor.cpp src/undo.cpp src/config.cpp src/vim.cpp src/regex.cpp src/fuzzy.cpp src/finder.cpp src/filewatch.cpp src/keymap.cpp src/job.cpp src/threads.cpp src/buildscan.cpp src/buildvalidation.cpp src/buildmatch.cpp src/buildtools.cpp src/buildtests.cpp src/buildprogress.cpp src/buildread.cpp src/remarks.cpp src/memview.cpp src/dot.cpp src/vcpkgstate.cpp)
+add_library(blit_core STATIC src/buffer.cpp src/missing.cpp src/editor.cpp src/undo.cpp src/paste.cpp src/calc.cpp src/encoding.cpp src/hexrows.cpp src/config.cpp src/vim.cpp src/regex.cpp src/fuzzy.cpp src/finder.cpp src/filewatch.cpp src/keymap.cpp src/job.cpp src/threads.cpp src/buildscan.cpp src/buildvalidation.cpp src/buildmatch.cpp src/buildtools.cpp src/buildtests.cpp src/buildprogress.cpp src/buildread.cpp src/remarks.cpp src/memview.cpp src/dot.cpp src/vcpkgstate.cpp)
 # MATLAB (milestone 25): its .m files, the MATLAB here, its errors in a run's output.
 target_sources(blit_core PRIVATE src/matlab.cpp src/buildmatlab.cpp)
 target_include_directories(blit_core PUBLIC src)

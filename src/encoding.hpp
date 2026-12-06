@@ -1,0 +1,29 @@
+#pragma once
+// The encodings a text file may be in, besides UTF-8 (appencoding.cpp): a
+// file's encoding guessed from its bytes, read into UTF-8 (the editor's),
+// and written back in it.
+#include <string>
+#include <string_view>
+
+#include "common.hpp"
+
+namespace blit {
+
+enum class Encoding : u8 { kUtf8, kUtf8Bom, kUtf16Le, kUtf16Be, kLatin1 };
+inline constexpr Encoding kEncodings[] = {Encoding::kUtf8, Encoding::kUtf8Bom, Encoding::kUtf16Le, Encoding::kUtf16Be, Encoding::kLatin1};
+
+// "UTF-8", "UTF-8 BOM", "UTF-16 LE", "UTF-16 BE", "Latin-1".
+const char* encoding_name(Encoding e);
+// From the start of a file's bytes (no more than this is looked at): a BOM
+// says; text with NULs at every other byte is UTF-16 without one; bytes
+// that are not UTF-8 are Latin-1; else UTF-8.
+Encoding encoding_guess(std::string_view head, bool whole);
+// The bytes as UTF-8 (a BOM left out). False if they are not that
+// encoding's (an odd number of bytes in UTF-16, a lone surrogate).
+bool encoding_decode(std::string_view bytes, Encoding e, std::string* utf8);
+// UTF-8 text in the encoding (its BOM first, for those that have one).
+// *lost: how many characters it has no way to write (Latin-1's past U+00FF,
+// written as "?").
+std::string encoding_encode(std::string_view utf8, Encoding e, size_t* lost = nullptr);
+
+}  // namespace blit
