@@ -357,6 +357,10 @@ struct Parser {
         }
         if (key == "remote.agent_idle") return number(key, v, 1, 1440, &c.agent_idle);
         if (key == "slurm.salloc") return text(key, v, &c.slurm_salloc);
+        if (key == "remote.remember_passwords") {
+            if (!as_bool(v, &c.remember_passwords)) warn(std::string(key) + " should be true or false");
+            return;
+        }
         if (key == "remote.ports_detect") {
             if (!as_bool(v, &c.ports_detect)) warn(std::string(key) + " should be true or false");
             return;
@@ -1181,6 +1185,7 @@ const Getter kGetters[] = {
     BLIT_GET("remote.agent_idle", num(c.agent_idle)),
     BLIT_GET("remote.host_colors", flag(c.host_colors)),
     BLIT_GET("remote.ports_detect", flag(c.ports_detect)),
+    BLIT_GET("remote.remember_passwords", flag(c.remember_passwords)),
     BLIT_GET("slurm.salloc", str(c.slurm_salloc)),
     BLIT_GET("remote.poll", num(c.remote_poll)),
     BLIT_GET("remote.agent_keep", num(c.agent_keep)),

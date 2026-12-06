@@ -20,6 +20,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "secret.hpp"
 #include "remote.hpp"
 #include "finder.hpp"
 #include "fsio.hpp"
@@ -2554,6 +2555,10 @@ void App::find_accept() {
     }
     if (f.mode == kFindAsk) {  // the answer, to ssh
         const u64 id = std::exchange(f.ask_id, 0);
+        // (A password or passphrase kept by the system, to be answered from
+        // there next time: remote.remember_passwords.)
+        if (cfg_.remember_passwords && f.secret && !f.typed.empty())
+            if (std::string why; !secret_set("ssh " + f.ask_host + " " + f.prompt, f.typed, &why)) notify("Not kept in the keychain: " + why, 1);
         Remote::answer(id, &f.typed);
         find_close(true);
         return;

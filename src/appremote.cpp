@@ -24,6 +24,7 @@
 #include "notebook.hpp"
 #include "remote.hpp"
 #include "remotefiles.hpp"
+#include "secret.hpp"
 #include "serialtab.hpp"
 #include "wake.hpp"
 
@@ -46,6 +47,9 @@ struct App::RemoteUi {
     // file was written), by document: made again once it is back. The text
     // stays in its tab meanwhile, changed and not saved, to be typed into.
     std::set<u64> queued;
+    // The questions answered from the keychain since their machines last
+    // connected ("ssh HOST PROMPT"): one asked again had a wrong answer kept.
+    std::set<std::string> answered;
 };
 
 namespace {
@@ -395,7 +399,24 @@ void App::remote_asks() {
         find_drop_ask();
         return;
     }
-    if (!asks.empty()) find_ask(asks[0].id, asks[0].host, asks[0].prompt, asks[0].secret);
+    if (asks.empty()) return;
+    // A password or passphrase kept by the system (remote.remember_passwords):
+    // answered from there, once; asked again (it was wrong), it is taken out
+    // of the keychain and the person asked.
+    const RemoteAsk& a = asks[0];
+    if (cfg_.remember_passwords && a.secret && remote_) {
+        const std::string key = "ssh " + a.host + " " + a.prompt;
+        std::string kept, why;
+        if (remote_->answered.insert(key).second) {
+            if (secret_get(key, &kept, &why)) {
+                Remote::answer(a.id, &kept);
+                return;
+            }
+        } else {
+            secret_delete(key, &why);
+        }
+    }
+    find_ask(a.id, a.host, a.prompt, a.secret);
 }
 
 void App::remote_sync() {
@@ -429,6 +450,7 @@ void App::remote_sync() {
             up = true;
             lsp_forget_failed("@" + r->host());
             if (!r->host().starts_with("docker:")) remote_room_check(r->host());  // (the room left on its disk: said if low)
+            std::erase_if(remote_->answered, [&](const std::string& k) { return k.starts_with("ssh " + r->host() + " "); });  // (what the keychain answered was right)
         }
         if (st == Remote::kFailed && was != Remote::kFailed) nb_connections();  // (a kernel there went with it)
         was = st;
@@ -571,7 +593,7 @@ void App::remote_sync() {
 void App::remote_settings() {
     Remote::set_agent_times(cfg_.agent_idle * 60, cfg_.agent_keep * 3600);
     std::map<std::string, RemoteHost> hosts;
-    for (const auto& [name, h] : cfg_.remote_hosts) hosts[name] = RemoteHost{h.env, h.wrap, h.agent_dir, h.via, {}};
+    for (const auto& [name, h] : cfg_.remote_hosts) hosts[name] = RemoteHost{h.env, h.wrap, h.agent_dir, h.via, {}, h.forward_agent};
     Remote::set_hosts(std::move(hosts));
 }
 

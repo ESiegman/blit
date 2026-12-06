@@ -2328,6 +2328,7 @@ front):
 | `blit.defer(ms, fn)`, `blit.every(ms, fn)`, `blit.schedule(fn)`, `blit.stop(id)` | timers |
 | `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine, or with `host` (a host as `ssh://HOST/…` names it) on that one, by blit's agent there; opts: `cwd` (a folder here, or there; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes, a line at a time from a host), `timeout`; on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned |
 | `blit.machine(opts)` | one look at this machine, or with `host` at another (by blit's agent there): `cpu` (percent of all its cores since the look before; the first look measures a tenth of a second), `cores` (each one's), `memory` and `swap` (`total`, `used`, and memory's `cached`, in bytes), `load` (1, 5 and 15 minutes), `procs` (how many), and `by_cpu` and `by_mem` (the `most` processes using most of each, 5 unless said: `pid`, `user`, `command`, `cpu`, `rss`) |
+| `blit.secret.get(key)`, `blit.secret.set(key, value)`, `blit.secret.delete(key)` | a secret (a token, a password) kept by the system: the login keychain on a Mac (`security`), the Secret Service elsewhere (`secret-tool`, GNOME Keyring or KWallet), under the service `blit`; get gives nil when there is none; each gives nil and why when the keychain cannot be asked |
 | `blit.notify(text, level)`, `print(...)`, `blit.messages()` | levels `info`, `warn`, `error`; `:messages` shows the last ones |
 | `blit.ui.float(text_or_lines, opts)` → id, `blit.ui.set(id, text)`, `blit.ui.close(id)` | a box; opts: `title`, `at` (`cursor`, `center`, `editor` with `row`/`col`, `top-right`, `bottom-right`), `width`, `height`, `close` (`esc`, `move`, `never`), `timeout`, `ink` |
 | `blit.ui.select(items, opts, fn)`, `blit.ui.input(opts, fn)` | the finder box as a picker (fuzzy, as Cmd+P) or a line to type; opts: `prompt`, `format`, `default` |
@@ -3967,6 +3968,12 @@ program started from then on. The remote log says what a connection was
 given (*the agent kept in /scratch/$USER/blit*, *programs started under
 apptainer exec … with 1 variable*).
 
+Two more: `color` (above) and `forward_agent = true`, which has ssh
+forward the ssh agent here (`ForwardAgent=yes`), so that git there pushes
+and pulls over ssh, and signs, with the keys on this computer, which
+never leave it. Only for machines you trust: whoever is root there can
+use the forwarded agent while the connection lasts.
+
 **On a cluster's compute node.** `via` starts blit's agent itself under
 other words there, so that everything blit does on that host happens on a
 node of a job you hold (an `salloc`, or a job that sleeps):
@@ -4013,8 +4020,13 @@ What it needs:
 
 - ssh. Without a key, what ssh asks (a password, a key's passphrase,
   whether to trust a new host) is asked in a box in blit, the typing
-  hidden for secrets; Esc cancels connecting. (A `ControlMaster` in
-  `~/.ssh/config` makes connecting again quicker.)
+  hidden for secrets; Esc cancels connecting. With
+  `blit.opt.remote.remember_passwords = true`, a password or passphrase
+  typed there is kept in the system's keychain (the login keychain on a
+  Mac, with `security`; the Secret Service elsewhere, GNOME Keyring or
+  KWallet, with `secret-tool`) and answered from it the next time without
+  asking; one that turns out wrong is taken out and asked for again.
+  (A `ControlMaster` in `~/.ssh/config` makes connecting again quicker.)
 - A Linux machine (x86-64 or ARM64) or a Mac of the same kind as this one.
   The Linux agents are built with GCC 16 in Docker by `src/agent/build.sh`
   and kept in `src/agent/bin/`; blit carries them inside itself (`#embed`).

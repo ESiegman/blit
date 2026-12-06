@@ -112,6 +112,7 @@ struct RemoteHost {
     std::string agent_dir;          // in place of ~/.cache/blit
     std::vector<std::string> via;   // the agent started under these words there (srun --jobid=48211 --overlap)
     std::string user;               // a container's: whom docker exec runs the agent as (devcontainer.json's remoteUser)
+    bool forward_agent = false;     // ssh -A: the ssh agent here answers for git and ssh there
 };
 
 struct RemoteProc {

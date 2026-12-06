@@ -914,6 +914,9 @@ struct Remote::Impl {
         std::vector<std::string> words = {ssh_env && *ssh_env ? ssh_env : "ssh", "-T", "-o", asking ? "BatchMode=no" : "BatchMode=yes", "-o", "ServerAliveInterval=15",
                                           "-o", "ServerAliveCountMax=4", "-o", "ConnectTimeout=20"};
         if (!port.empty()) words.insert(words.end(), {"-p", port});
+        // (The ssh agent here forwarded: git's pushes and ssh there use the
+        // keys on this computer, which never leave it.)
+        if (hs.forward_agent) words.insert(words.end(), {"-o", "ForwardAgent=yes"});
         std::string via;  // (the agent started under these: srun into a job's node; no ' in them)
         for (const std::string& w : hs.via) via += "'" + w + "' ";
         words.insert(words.end(), {"--", ssh_host, std::format("exec {}/bin/sh -c '{}'", via, boot)});

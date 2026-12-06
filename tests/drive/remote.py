@@ -1454,6 +1454,56 @@ def test_the_agents_for_boards(t):
         t.skip("no board agents built here, or Docker has not the images to run them in")
 
 
+def test_forward_agent(t):
+    # remote.hosts.NAME.forward_agent: ssh given ForwardAgent=yes for that
+    # machine (the ssh agent here answers for git and ssh there); not for one
+    # without it.
+    there = There(t)
+    r = there.r
+    args = t.path("args")
+    try:
+        fwd = t.write("fwd.lua", INIT + "blit.opt.remote.hosts.box.forward_agent = true\n")
+        run(there, "remotewait", r + "/notes.txt", init=fwd, env={"BLIT_FAKE_ARGS": args})
+        run(there, "remotewait", r + "/notes.txt", env={"BLIT_FAKE_ARGS": args})
+        with open(args) as f:
+            said = f.read().strip().splitlines()
+        t.check("ForwardAgent=yes for the host that asks for it, and only for it", ["ForwardAgent=yes" in l for l in said], [True, False])
+    finally:
+        there.end()
+
+
+def test_passwords_kept_in_the_keychain(t):
+    # remote.remember_passwords: the password typed for ssh kept by the
+    # system (here a stand-in for secret-tool, keeping each in a file), and
+    # answered from there the next time without asking. blit.secret: the
+    # same keychain for scripts. (The password is the test's own, made up.)
+    there = There(t)
+    r = there.r
+    pw = "not-a-real-password-43"
+    kept = t.path("kept")
+    os.makedirs(kept, exist_ok=True)
+    tool = t.write("bin/secret-tool", '#!/bin/sh\n'
+                   'cmd=$1; shift; [ "$cmd" = store ] && shift\n'
+                   'f="%s/$(printf %%s "$*" | tr -c "A-Za-z0-9" _)"\n'
+                   'case $cmd in\n'
+                   '  store) cat >"$f" ;;\n'
+                   '  lookup) [ -f "$f" ] && cat "$f" ;;\n'
+                   '  clear) rm -f "$f" ;;\n'
+                   'esac\n' % kept, mode=0o755)
+    env = {"BLIT_FAKE_PASSWORD": pw, "PATH": os.path.dirname(tool) + ":" + os.environ["PATH"]}
+    init = t.write("keep.lua", INIT + "blit.opt.remote.remember_passwords = true\n")
+    try:
+        got = run(there, "remotewait;text:%s;key:Return;remotewait;frame;statusdump" % pw, r + "/notes.txt", init=init, env=env)
+        check(t, "asked the first time", got, "box ~/work/notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text")
+        t.check("kept", [open(os.path.join(kept, n)).read() for n in os.listdir(kept)], [pw])
+        got = run(there, "remotewait;frame;finddump;statusdump", r + "/notes.txt", init=init, env=env)
+        check(t, "answered from the keychain the next time: not asked", got, "closed ;; box ~/work/notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text")
+        got = run(there, "lua:print(blit.secret.set('token', 'abc'));lua:print(blit.secret.get('token'));lua:print(blit.secret.delete('token'));lua:print(blit.secret.get('token'))", init=init, env=env)
+        check(t, "blit.secret: set, get, delete", got, "blit: true ;; blit: abc ;; blit: true ;; blit: nil")
+    finally:
+        there.end()
+
+
 def test_room_on_the_disk_there(t):
     # As it connects: a disk there nearly full said (df, here a stand-in's
     # answer); one with room enough not.

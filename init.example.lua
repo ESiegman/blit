@@ -243,6 +243,7 @@
 -- blit.opt.remote.agent_idle = 10   -- minutes blit's agent there waits, with nothing working and no blit attached, before it ends
 -- blit.opt.remote.agent_keep = 24   -- hours it keeps what is working with no blit attached
 -- blit.opt.slurm.salloc = "--nodes=1 --time=1:00:00"  -- the options "Slurm: An interactive allocation" offers salloc at first
+-- blit.opt.remote.remember_passwords = false -- a password or passphrase ssh asks for kept in the system's keychain (macOS) or Secret Service once typed, and answered from it
 -- blit.opt.remote.ports_detect = true -- the project's machine's listening ports looked at every few seconds, a new one offered to be reached here
 -- blit.opt.remote.host_colors = true -- each machine's tabs and its name in the status bar in a colour of its own (remote.hosts.NAME.color sets one)
 
