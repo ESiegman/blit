@@ -1483,6 +1483,12 @@ void Debugger::debug_take(const std::string& program, const std::string& args, c
     host_.redraw();
 }
 
+void Debugger::debug_forget(const std::string& was, const std::string& now) {
+    State& u = *s_;
+    auto in = [](const std::string& p, const std::string& dir) { return !dir.empty() && (p == dir || p.starts_with(dir + "/")); };
+    if ((in(u.program, was) || in(u.cwd, was)) && !in(u.program, now) && !in(u.cwd, now)) debug_take({}, {}, {}, {}, {}, {});
+}
+
 std::string Debugger::debug_target() const {
     const State& u = *s_;
     auto last = [](const std::string& path) { return path.substr(path.find_last_of('/') + 1); };  // (a file's name, a folder's)

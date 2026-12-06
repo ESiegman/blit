@@ -313,6 +313,7 @@ struct App::ProfUi {
     bool dwarf = false;
     bool annotate = true;
     ProfileRequest::Kind kind = ProfileRequest::kTime;  // what it records: time, memory, waiting, allocations, the GPU's
+    bool kind_chosen = false;  // (by hand: else a program with the GPU's code is recorded on the GPU, its kernels' trace)
     // Whether the program has HIP's code for the GPU in it, asked on a
     // thread when it changes (-1: not known yet): the GPU's kinds are
     // offered then.
@@ -388,6 +389,14 @@ void App::prof_take(const std::string& program, const std::string& args, const s
     dirty_ = true;
 }
 
+void App::folder_left(const std::string& was, const std::string& now) {
+    debug_forget(was, now);
+    const ProfUi& u = *profui_;
+    auto in = [](const std::string& p, const std::string& dir) { return !dir.empty() && (p == dir || p.starts_with(dir + "/")); };
+    const std::string& p = u.program.empty() ? u.matlab : u.program;
+    if ((in(p, was) || in(u.cwd, was)) && !in(p, now) && !in(u.cwd, now)) prof_take({}, {}, {}, {}, {});
+}
+
 std::string App::prof_target() const {
     const ProfUi& u = *profui_;
     auto last = [](const std::string& path) { return path.substr(path.find_last_of('/') + 1); };  // (a file's name, a folder's)
@@ -398,14 +407,20 @@ std::string App::prof_target() const {
 
 // ---------------------------------------------------------------- recording
 
+// (None chosen: the program the folder's build made, if it has made one;
+// looked for each time, so that it is never another folder's.)
+std::string App::prof_program() {
+    const ProfUi& u = *profui_;
+    return !u.program.empty() || !u.matlab.empty() ? u.program : build_program();
+}
+
 void App::prof_record(bool built) {
     ProfUi& u = *profui_;
-    if (u.program.empty() && u.matlab.empty())  // (none chosen: the program the folder's build made, if it has made one)
-        u.program = build_program();
-    if (u.job || u.program.empty()) return;
+    const std::string program = prof_program();
+    if (u.job || program.empty()) return;
     if (!built) return build_first("Record", [this] { prof_record(true); });  // (the folder's build first, where it has one)
     ProfileRequest r;
-    r.program = u.program;
+    r.program = program;
     r.cwd = u.cwd;
     r.env = project_env(u.cwd.empty() ? build_root() : u.cwd, 0).vars;  // (the project's, then the run configuration's over them)
     r.env.insert(r.env.end(), u.env.begin(), u.env.end());
@@ -418,8 +433,8 @@ void App::prof_record(bool built) {
         r.reader = read_profile_file;
     }
     // (A Python program: its Python's profilers, with the project's Python.)
-    if (u.program.ends_with(".py") || u.program.starts_with("-m ")) {
-        const std::string dir = !u.cwd.empty() ? u.cwd : u.program.starts_with("-m ") ? build_root() : parent_of(u.program);
+    if (program.ends_with(".py") || program.starts_with("-m ")) {
+        const std::string dir = !u.cwd.empty() ? u.cwd : program.starts_with("-m ") ? build_root() : parent_of(program);
         const std::optional<PyFound> py = py_known(dir);
         r.python = py && !py->command.empty() ? py->command : "python3";
         r.reader = read_profile_file;
@@ -428,7 +443,7 @@ void App::prof_record(bool built) {
         // The GPU's tools as init.lua has them for that machine, and the
         // results kept beside the project where it is on that machine.
         std::string host, there, kh, kthere;
-        const bool remote = split_remote(u.program, &host, &there);
+        const bool remote = split_remote(program, &host, &there);
         r.engines = script_gpu_engines(remote ? host : "here");
         r.reader = read_profile_file;
         const std::string kept = prof_kept_folder();
@@ -550,9 +565,10 @@ void App::prof_insns() {
 
 void App::prof_stat() {
     ProfUi& u = *profui_;
-    if (u.program.empty()) return notify("Choose what the Profile tab runs first");
-    std::string host, there = u.program;
-    const bool remote = split_remote(u.program, &host, &there);
+    const std::string program = prof_program();
+    if (program.empty()) return notify("Choose what the Profile tab runs first");
+    std::string host, there = program;
+    const bool remote = split_remote(program, &host, &there);
 #if defined(__APPLE__)
     if (!remote) return notify("perf stat is Linux's: a Mac has no perf (Instruments' counters are its own)");
 #endif
@@ -560,7 +576,7 @@ void App::prof_stat() {
     // (The arguments as the Record row gives them: a shell's words.)
     if (!u.args.empty()) cmd += " " + u.args;
     cmd += " >/dev/null 2>&1; cat \"$f\"; rm -f \"$f\"";
-    std::string dir = u.cwd.empty() ? (remote ? std::string() : parent_of(u.program)) : u.cwd;
+    std::string dir = u.cwd.empty() ? (remote ? std::string() : parent_of(program)) : u.cwd;
     if (remote && !dir.starts_with("ssh://")) dir = "ssh://" + host + (dir.empty() ? parent_of(there) : dir);
     const std::string name = there.substr(there.find_last_of('/') + 1);
     notify("Counting " + name + "'s events (perf stat)\xE2\x80\xA6");
@@ -675,7 +691,7 @@ void App::prof_list_kept() {
 void App::prof_gpu_check() {
     ProfUi& u = *profui_;
     std::shared_ptr<ProfUi::GpuCode> g = u.gpu_code;
-    const std::string program = u.program;
+    const std::string program = prof_program();
     {
         std::lock_guard lock(g->mu);
         if (g->program == program) return;
@@ -952,8 +968,10 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
         gpu_code = u.gpu_code->has;
     }
     if (gpu_code == 0 && u.kind >= ProfileRequest::kGpuTrace) u.kind = ProfileRequest::kTime;  // (another program, without the GPU's code)
+    if (gpu_code == 1 && !u.kind_chosen && u.kind < ProfileRequest::kGpuTrace) u.kind = ProfileRequest::kGpuTrace;  // (a HIP program's: its kernels, unless chosen)
     // (A Python program's: what records it, as the recording will choose.)
-    const bool python = u.program.ends_with(".py") || u.program.starts_with("-m ");
+    const std::string shown_program = prof_program();
+    const bool python = shown_program.ends_with(".py") || shown_program.starts_with("-m ");
     const bool matlab = !u.matlab.empty();  // (a MATLAB run configuration's: MATLAB's profiler, of its time)
     if ((python && u.kind != ProfileRequest::kMemory) || matlab) u.kind = ProfileRequest::kTime;
     std::string py_by;
@@ -1171,7 +1189,8 @@ void App::prof_do(u32 row) {
         case ProfUi::kKind: {  // (the GPU's three after the four, for a program with the GPU's code in it)
             std::lock_guard lock(u.gpu_code->mu);
             if (!u.matlab.empty()) break;  // (a MATLAB run configuration's: its time alone)
-            if (u.program.ends_with(".py") || u.program.starts_with("-m ")) {  // (a Python program's: its time, or its memory)
+            u.kind_chosen = true;
+            if (const std::string p = prof_program(); p.ends_with(".py") || p.starts_with("-m ")) {  // (a Python program's: its time, or its memory)
                 u.kind = u.kind == ProfileRequest::kTime ? ProfileRequest::kMemory : ProfileRequest::kTime;
                 break;
             }
@@ -2170,6 +2189,7 @@ void App::prof_set(const std::string& what, const std::string& value) {
     else if (what == "dwarf") u.dwarf = value == "on";
     else if (what == "annotate") u.annotate = value != "off";
     else if (what == "kind") {
+        u.kind_chosen = true;
         u.kind = ProfileRequest::kTime;
         for (u8 k = 0; k <= ProfileRequest::kGpuCounters; ++k)
             if (value == kind_word(static_cast<ProfileRequest::Kind>(k))) u.kind = static_cast<ProfileRequest::Kind>(k);

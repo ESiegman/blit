@@ -705,6 +705,8 @@ private:
     void build_first_settle();      // (the tests: the build waited for, and what waited for it run)
     void build_first_take();
     void prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab = {});
+    void debug_forget(const std::string& was, const std::string& now);
+    void folder_left(const std::string& was, const std::string& now);  // what Debug and Profile ran in the last folder forgotten (appbuild.cpp)
     std::string debug_target() const;  // (the tests: what Debug and Profile would run: program, arguments, folder, environment)
     std::string prof_target() const;
     // Brackets and quotes closed as they are typed (appedit.cpp): a key or a
@@ -1669,6 +1671,7 @@ private:
     std::string prof_kept_folder() const;
     void prof_list_kept();
     void prof_gpu_check();  // (whether the program has the GPU's code in it, asked again when it changes)
+    std::string prof_program();  // what Record runs: the one chosen, else the program the folder's build made
     bool prof_gpu_known() const;     // (that, for the tests: known now)
     std::string prof_kind_word() const;  // (what the next recording is of, for the tests: "time", "gputrace", ...)
     void prof_keep(const std::shared_ptr<Profile>& p);
@@ -2790,7 +2793,8 @@ private:
     std::string layout_dump();       // (tests) where the frame's parts are, in window coordinates (appstudio.cpp)
     bool script_at(const std::string& arg, float* x, float* y) const;  // (tests) a script's @ROW,COL point (appbench.cpp)
     bool command_by_title(std::string_view title);  // (appcommands.cpp) a command run as the command search runs it
-    void studio_card_menu(size_t card, int x, int y);  // a Targets card's menu, hung from (x, y)
+    void studio_card_menu(size_t card, int x, int y);
+    void studio_tool(int tool);  // a strip's tool shown or hidden (appstudio.cpp)  // a Targets card's menu, hung from (x, y)
 
 public:  // (the leader's menu and the card painters ask these from outside the class)
 
@@ -3036,7 +3040,7 @@ private:
     // chosen written into the run configuration's board.
     struct ProbeUi;
     std::shared_ptr<ProbeUi> probeui_;  // (made the first time)
-    void probe_choose();
+    void probe_choose(std::function<void()> after = {});  // (after: once the board is written, as Flash with none asks)
     void probe_sync();
     void probe_take(const std::string& root, const ProbeRow& row);
     void probe_settle();       // (the tests: the listing waited for)

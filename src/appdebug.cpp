@@ -308,6 +308,7 @@ void App::debug_take(const std::string& program, const std::string& args, const 
     debugui_->dbg.debug_take(program, args, cwd, env, how, from);
 }
 std::string App::debug_target() const { return debugui_->dbg.debug_target(); }
+void App::debug_forget(const std::string& was, const std::string& now) { debugui_->dbg.debug_forget(was, now); }
 
 // ---------------------------------------------------------------- the debugger's own (debugger.hpp)
 

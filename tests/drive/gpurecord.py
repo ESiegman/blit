@@ -62,10 +62,10 @@ def test_offered_for_gpu_programs(t):
     nexts = ";profkind:next" * 7
     t.check("a program without the GPU's code: the four kinds, in turn", run(t, "profpanel;prof:program=%s/plain;profkind%s" % (t.path("here"), ";profkind:next" * 4)),
             "profkind: time ;; profkind: memory ;; profkind: waiting ;; profkind: allocations ;; profkind: time")
-    t.check("with HIP's code in it: the GPU's three after them", run(t, "profpanel;prof:program=%s/saxpy;profkind%s" % (t.path("here"), nexts)),
-            "profkind: time ;; profkind: memory ;; profkind: waiting ;; profkind: allocations ;; profkind: gputrace ;; profkind: gpusamples ;; profkind: gpucounters ;; profkind: time")
+    t.check("with HIP's code in it: the GPU's three after the CPU's, and the GPU's trace first", run(t, "profpanel;prof:program=%s/saxpy;profkind%s" % (t.path("here"), nexts)),
+            "profkind: gputrace ;; profkind: gpusamples ;; profkind: gpucounters ;; profkind: time ;; profkind: memory ;; profkind: waiting ;; profkind: allocations ;; profkind: gputrace")
     t.check("asked on the other machine, for a program there", run(t, "profpanel;prof:program=ssh://box%s/saxpy;profkind;profkind:next;profkind:next;profkind:next;profkind:next" % t.path("there")),
-            "profkind: time ;; profkind: memory ;; profkind: waiting ;; profkind: allocations ;; profkind: gputrace")
+            "profkind: gputrace ;; profkind: gpusamples ;; profkind: gpucounters ;; profkind: time ;; profkind: memory")
 
 
 def test_trace(t):

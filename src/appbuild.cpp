@@ -81,10 +81,7 @@ struct App::BuildUi final : Builds::Host {
         app.debug_take(t.program, t.args, cwd, t.env, t.debug, name + (where.empty() ? std::string() : " (" + where + ")"));
         app.prof_take(t.program, t.args, cwd, t.env, t.matlab);
     }
-    void folder_left() override {
-        app.debug_take({}, {}, {}, {}, {}, {});
-        app.prof_take({}, {}, {}, {}, {});
-    }
+    void folder_left(const std::string& was, const std::string& now) override { app.folder_left(was, now); }
     bool trusted_for(const std::string& root, const BuildTask& t) override { return app.trusted_for(root, t); }
     void flash_task(const BuildTask& t) override { app.flash_board(FlashMode::kFlash, false, {}, &t); }
     void flash_ended(u64 doc, bool ok) override { app.flash_ended(doc, ok); }

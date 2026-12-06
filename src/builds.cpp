@@ -690,7 +690,7 @@ void Builds::build_sync() {
         u.cmake_target.clear();
         u.cmake_type.clear();
         u.taken.clear();
-        host_.folder_left();
+        host_.folder_left(u.root, f->root);
     }
     u.root = f->root;
     build_environment_apply();  // (the one chosen stays chosen while the file has it)
