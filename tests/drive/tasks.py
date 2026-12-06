@@ -395,8 +395,8 @@ def test_the_notification(t):
         said_failed = "-e|on run argv|-e|display notification (item 2 of argv) with title (item 1 of argv)|-e|end run|It's flashed|Failed with exit code 2 after T s · 1 error|/"
         said_done = "-e|on run argv|-e|display notification (item 2 of argv) with title (item 1 of argv)|-e|end run|Fine|Done in T s|/"
     else:
-        said_failed = "call|--session|--dest|org.freedesktop.Notifications|--object-path|/org/freedesktop/Notifications|--method|org.freedesktop.Notifications.Notify|'blit'|0|'blit'|'It\\'s flashed'|'Failed with exit code 2 after T s · 1 error'|[]|{}|int32 -1|/"
-        said_done = "call|--session|--dest|org.freedesktop.Notifications|--object-path|/org/freedesktop/Notifications|--method|org.freedesktop.Notifications.Notify|'blit'|0|'blit'|'Fine'|'Done in T s'|[]|{}|int32 -1|/"
+        said_failed = "call|--session|--dest|org.freedesktop.Notifications|--object-path|/org/freedesktop/Notifications|--method|org.freedesktop.Notifications.Notify|'blit'|0|'blit'|'It\\'s flashed'|'Failed with exit code 2 after T s · 1 error'|['default', 'Show']|{}|int32 -1|/"
+        said_done = "call|--session|--dest|org.freedesktop.Notifications|--object-path|/org/freedesktop/Notifications|--method|org.freedesktop.Notifications.Notify|'blit'|0|'blit'|'Fine'|'Done in T s'|['default', 'Show']|{}|int32 -1|/"
     stubs = t.path("stub")
     t.check("a task that ends behind another window: the system told", heard(stubs, "blur;buildrun:It's flashed;buildwait"), said_failed)
     t.check("one that went well", heard(stubs, "blur;buildrun:Fine;buildwait"), said_done)

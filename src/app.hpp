@@ -2360,6 +2360,14 @@ private:
     std::string keys_conflict_text();
     void keys_conflicts();
     void text_tab(const std::string& title, const std::string& text);  // a read-only tab of text (the one of that title again, if it is there)
+    // Messages muted by kind (notify.muted): a kind is the message's first
+    // line with its numbers, paths and quoted words made general.
+    static std::string notify_kind(const std::string& text);
+    bool notify_muted(const std::string& text) const;
+    void notify_mute(const std::string& kind, bool mute);
+    void mute_choose();
+    void unmute_choose();
+    bool toast_menu(const SDL_MouseButtonEvent& b);  // a right click on a message: mute its kind
     // A cloned folder's own files wait for trust (trust.hpp): offered once
     // a run, without stopping anything; trusted, they are read again.
     void trust_offer(const std::string& dir);
@@ -2367,6 +2375,14 @@ private:
     void trust_here();
     void local_ignored_check(const std::string& dir);  // .blit/local.lua kept out of git, or offered to be
     void local_settings_open();                        // .blit/local.lua opened (made, and ignored, if it is not there)
+    struct JobItem {
+        std::string what;
+        std::function<void()> cancel;  // (null: cannot be stopped from here)
+    };
+    std::vector<JobItem> jobs_list();
+    void jobs_cancel_choose();
+    // A finished job's notification of the system's (behind another window, past notify.job_seconds): a click on it brings the tab back.
+    void job_notify(const std::string& title, const std::string& body, u64 doc, u64 started_ns);
     bool command_run_named(std::string_view title);  // a command of the command search's, by its name (appcommands.cpp)
     void palette_open();
     void palette_keys();  // appfind.cpp: the command search, looking up the next keys pressed

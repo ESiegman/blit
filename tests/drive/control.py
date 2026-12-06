@@ -80,3 +80,16 @@ def test_local_settings(t):
         t.check("Ignore it: .blit/.gitignore has it", f.read(), "local.lua\n")
     out = t.once("workdir:%s;frame;settle;toastdump" % t.path("proj"), t.path("proj/a.txt"))
     t.check("and then not asked", [l for l in out if "local.lua" in l], [])
+
+
+def test_muting(t):
+    setup(t)
+    t.write("init.lua", 'blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.notify.muted = { "Copied # lines" }\n')
+    out = t.once('lua:blit.notify("Copied 12 lines");lua:blit.notify("Something else");toastdump;lua:print(#blit.messages())', t.path("work/a.txt"))
+    t.check("a muted kind: no box, still in the history", [l for l in out if not l.startswith("blit: Something")][-2:], ["Something else", "blit: 2"])
+    t.write("init.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n")
+    t.once('lua:blit.notify("Saved 3 files to /tmp/x/y");command:Mute messages like;key:Return;wait:100', t.path("work/a.txt"))
+    with open(t.path("init.lua")) as f:
+        t.check("muted from the history's picker: kept in init.lua, the numbers and paths any", [l for l in f.read().split("\n") if "muted" in l], ['blit.opt.notify.muted = { "Saved # files to ..." }'])
+    out = t.once('lua:blit.notify("Saved 9 files to /elsewhere");toastdump', t.path("work/a.txt"))
+    t.check("and then not shown", [l for l in out if "Saved" in l and not l.startswith("blit:")], [])

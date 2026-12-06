@@ -249,6 +249,8 @@
 
 ---------------------------------------------------------------- building
 -- blit.opt.build.notify = true   -- a task that ends while blit is behind another window says so in a notification of the system's
+-- blit.opt.notify.job_seconds = 10   -- a test run, task or job longer than this that ends behind another window says so too (0: never)
+-- blit.opt.notify.muted = {}   -- kinds of message kept out of the boxes, still in the history ("build", "git", "lsp" ...: Mute on a message)
 
 ---------------------------------------------------------------- serial ports
 -- blit.opt.serial.baud = 115200  -- a serial tab's speed when the board's run configuration gives none

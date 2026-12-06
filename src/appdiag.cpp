@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 
@@ -11,6 +12,7 @@
 #include "applua.hpp"
 #include "fsio.hpp"
 #include "keymap.hpp"
+#include "notify.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
 #include "trust.hpp"
@@ -164,6 +166,109 @@ std::string App::keys_conflict_text() {
 
 void App::keys_conflicts() { text_tab("Key conflicts", keys_conflict_text()); }
 
+// ---------------------------------------------------------------- muting messages by kind
+
+// A message's kind: its first line, numbers as #, a path (a word with a
+// slash in it) and a quoted word as ..., so that "Built in 3.2 s" and
+// "Built in 41 s" are one kind, as are two files' "x/y.c: saved".
+std::string App::notify_kind(const std::string& text) {
+    const std::string line = text.substr(0, text.find('\n'));
+    std::string out;
+    for (size_t i = 0; i < line.size() && out.size() < 100;) {
+        const char c = line[i];
+        if (c >= '0' && c <= '9') {
+            while (i < line.size() && ((line[i] >= '0' && line[i] <= '9') || ((line[i] == '.' || line[i] == ',') && i + 1 < line.size() && line[i + 1] >= '0' && line[i + 1] <= '9'))) ++i;
+            out += '#';
+            continue;
+        }
+        if (c == '"' || c == '\'') {
+            const size_t close = line.find(c, i + 1);
+            if (close != std::string::npos && close - i < 80) {
+                out += c, out += "...", out += c;
+                i = close + 1;
+                continue;
+            }
+        }
+        if (c != ' ') {
+            const size_t end = std::min(line.find(' ', i), line.size());
+            const std::string_view word(line.data() + i, end - i);
+            if (word.find('/') != std::string_view::npos && word.size() > 1) {
+                out += "...";
+                if (word.back() == ':' || word.back() == ',') out += word.back();
+                i = end;
+                continue;
+            }
+        }
+        out += c;
+        ++i;
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
+// Muted: its kind is one of notify.muted, or it starts with one of them
+// ("Git:" mutes every message that starts so).
+bool App::notify_muted(const std::string& text) const {
+    if (cfg_.notify_muted.empty()) return false;
+    const std::string kind = notify_kind(text);
+    for (const std::string& m : cfg_.notify_muted)
+        if (!m.empty() && (kind == m || text.starts_with(m))) return true;
+    return false;
+}
+
+// Kept in the settings (init.lua's notify.muted), as the settings screen keeps one.
+void App::notify_mute(const std::string& kind, bool mute) {
+    if (kind.empty()) return;
+    ConfigValue v;
+    v.kind = ConfigValue::kList;
+    v.list = cfg_.notify_muted;
+    std::erase(v.list, kind);
+    if (mute) v.list.push_back(kind);
+    settings_write("notify.muted", &v);
+    if (script_) std::erase_if(script_->toasts, [&](const ScriptUi::Toast& t) { return mute && !t.act && notify_kind(t.text) == kind; });
+    keep_message(mute ? "Muted messages like \"" + kind + "\" (they stay in the messages' history; Unmute messages\xE2\x80\xA6 brings them back)" : "Unmuted messages like \"" + kind + "\"");
+    dirty_ = true;
+}
+
+// The kinds of the messages kept, newest first, to mute one.
+void App::mute_choose() {
+    std::vector<std::string> kinds;
+    if (script_)
+        for (size_t i = script_->messages.size(); i-- > 0 && kinds.size() < 60;) {
+            const std::string k = notify_kind(script_->messages[i]);
+            if (!k.empty() && std::ranges::find(kinds, k) == kinds.end() && std::ranges::find(cfg_.notify_muted, k) == cfg_.notify_muted.end()) kinds.push_back(k);
+        }
+    if (kinds.empty()) return notify("No messages to mute yet");
+    find_choose_item("Mute messages like", kinds, [this, kinds](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < kinds.size()) notify_mute(kinds[static_cast<size_t>(i)], true);
+    });
+}
+
+void App::unmute_choose() {
+    const std::vector<std::string> kinds = cfg_.notify_muted;
+    if (kinds.empty()) return notify("No kind of message is muted");
+    find_choose_item("Unmute messages like", kinds, [this, kinds](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < kinds.size()) notify_mute(kinds[static_cast<size_t>(i)], false);
+    });
+}
+
+// A right click on a message: a menu to mute its kind (or see them all).
+bool App::toast_menu(const SDL_MouseButtonEvent& b) {
+    if (!script_ || b.button != SDL_BUTTON_RIGHT) return false;
+    const int x = static_cast<int>(b.x * density_), y = static_cast<int>(b.y * density_);
+    for (size_t i = script_->toasts.size(); i-- > 0;) {
+        const ScriptUi::Toast& t = script_->toasts[i];
+        if (t.w <= 0 || x < t.x || x >= t.x + t.w || y < t.y || y >= t.y + t.h) continue;
+        const std::string kind = notify_kind(t.text);
+        std::vector<ContextItem> items;
+        items.push_back({"Mute messages like this", {}, [this, kind] { notify_mute(kind, true); }});
+        items.push_back({"Show the messages", {}, [this] { messages_show(); }});
+        context_open("toast", x, y, std::move(items));
+        return true;
+    }
+    return false;
+}
+
 // ---------------------------------------------------------------- trusting a folder
 
 namespace {
@@ -248,6 +353,41 @@ void App::local_settings_open() {
         }
     }
     open_path(file.c_str());
+}
+
+// ---------------------------------------------------------------- jobs, and the system's notifications of them
+
+void App::job_notify(const std::string& title, const std::string& body, u64 doc, u64 started_ns) {
+    if (front_ || cfg_.notify_job_seconds <= 0) return;
+    if (started_ns && static_cast<double>(now_ns() - started_ns) * 1e-9 < static_cast<double>(cfg_.notify_job_seconds)) return;
+    if (notify_missing().empty()) system_notify(title, body, doc);
+}
+
+// What is working in the background that can be stopped from here, and
+// the rest of what is working (busy_now's words), which cannot.
+std::vector<App::JobItem> App::jobs_list() {
+    std::vector<JobItem> out;
+    if (build_live()) out.push_back({"A task or run (the Build tab's)", [this] { build_stop(); }});
+    if (debugui_ && debug_running()) out.push_back({"A debug session", [this] { debug_command("stop"); }});
+    if (prof_busy()) out.push_back({"A profile recording", [this] { prof_stop(); }});
+    if (script_ && script_->jobs && script_->jobs->running() > 0)
+        out.push_back({"Programs the plugins (and blit's own errands) run: " + std::to_string(script_->jobs->running()), [this] {
+                           if (script_ && script_->jobs) script_->jobs->stop_all();
+                       }});
+    for (const std::string& b : busy_now())
+        if (b != "build" && b != "profile") out.push_back({"Working: " + b, nullptr});
+    return out;
+}
+
+void App::jobs_cancel_choose() {
+    std::vector<JobItem> all = jobs_list();
+    std::erase_if(all, [](const JobItem& j) { return !j.cancel; });
+    if (all.empty()) return notify("Nothing in the background that can be stopped");
+    std::vector<std::string> names;
+    for (const JobItem& j : all) names.push_back("Stop: " + j.what);
+    find_choose_item("Stop a background job", names, [all](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < all.size()) all[static_cast<size_t>(i)].cancel();
+    });
 }
 
 }  // namespace blit

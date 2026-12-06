@@ -367,6 +367,7 @@ std::vector<Leaf> leader_tree() {
     cmd("xr", "read from file\xE2\x80\xA6", "Read the problems from this file\xE2\x80\xA6");
     cmd("xq", "as quickfix list", "Quickfix: the build's problems");
     cmd("xm", "messages", "Show the messages");
+    cmd("xM", "mute messages like\xE2\x80\xA6", "Mute messages like\xE2\x80\xA6");
 
     group("p", "profile");
     cmd("pr", "record", "Record a profile of the Profile tab's program");

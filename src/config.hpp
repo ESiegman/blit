@@ -295,7 +295,11 @@ struct Config {
     std::string key_leader = " ";     // what <leader> in a mapping stands for (Space, as most Vim setups have it)
     float script_timeout_ms = 3000;   // a script that runs longer than this in one go is stopped
 
+    // [notify], [layout], [trust], [diag] (appdiag.cpp, applua.cpp).
+    std::vector<std::string> notify_muted;  // kinds of message not shown in a box (their words kept in the history): notify_kind()
+    float notify_job_seconds = 10;    // a test run, task or job longer than this that ends behind another window says so in a system notification
     bool trust_projects = true;       // a cloned folder's own files (.blit/init.lua, .blit/env, .blit/run.json ...) wait until the folder is trusted
+
     std::string warnings;  // one per line; empty when every setting was right
 
     const ThemeColors& theme(bool dark) const;

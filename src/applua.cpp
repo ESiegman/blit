@@ -722,6 +722,7 @@ void App::notify(const std::string& text, int level, const std::string& detail) 
     keep_message(full, level);
     ScriptUi& s = *script_;
     if (level == kError) ++s.errors;
+    if (!cfg_.notify_muted.empty() && notify_muted(text)) return;  // (muted: in the history only)
     if (level == kInfo && cfg_.modal && text.find('\n') == std::string::npos && width_of(text) < 120 && win_) {
         vim_.say(text, false);  // (kept already)
     } else {

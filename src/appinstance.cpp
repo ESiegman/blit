@@ -10,6 +10,7 @@
 
 #include "app.hpp"
 #include "applua.hpp"
+#include "notify.hpp"
 #include "remote.hpp"
 #include "wake.hpp"
 #if defined(__APPLE__)
@@ -41,6 +42,16 @@ static void instance_answer(InstanceAsk& ask) {
 // files open here as `blit -w` would open them, and the agent is told when
 // their tabs are closed. Taken in scripted runs too (instance_start is not).
 void App::instance_remote_edits() {
+    // (A notification of the system's that was clicked: its tab brought to the front, as a later `blit`'s ask is: notify.hpp.)
+    system_notify_on_click([this](u64 doc) {
+        InstanceAsk ask;
+        ask.focus_doc = doc;
+        {
+            std::lock_guard lock(instance_mu_);
+            instance_in_.push_back(std::move(ask));
+        }
+        post_wake(Wake::kInstance);
+    });
     Remote::set_edit_notify([this](const std::string& host, u32 edit, std::vector<std::string> files) {
         InstanceAsk ask;
         for (const std::string& f : files)

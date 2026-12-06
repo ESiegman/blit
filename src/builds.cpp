@@ -1370,7 +1370,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
                                                                                   : "Failed (" + ended_words(status) + ") after " + secs;
             if (r->errors) body += " \xC2\xB7 " + std::to_string(r->errors) + (r->errors == 1 ? " error" : " errors");
             if (r->warnings) body += std::string(r->errors ? ", " : " \xC2\xB7 ") + std::to_string(r->warnings) + (r->warnings == 1 ? " warning" : " warnings");
-            if (const std::string none = notify_missing(); none.empty()) system_notify(r->name, body);
+            if (const std::string none = notify_missing(); none.empty()) system_notify(r->name, body, doc);  // (a click on it: its output's tab)
             else if (!std::exchange(u.said_no_notifier, true)) host_.notify(not_installed(none, {}) + ": no system notification when a run ends (build.notify in Settings)", 1);
         }
     }

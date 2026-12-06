@@ -280,7 +280,7 @@ void App::term_sync() {
             // another window (terminal.notify), else the bottom line.
             for (auto& [title, body] : n.notes) {
                 const std::string head = title.empty() ? d.title : title;
-                if (!front_ && cfg_.term_notify && notify_missing().empty()) system_notify(head, body);
+                if (!front_ && cfg_.term_notify && notify_missing().empty()) system_notify(head, body, d.id);  // (a click on it: this terminal)
                 else notify(body.empty() ? head : head + ": " + body);
             }
             if (n.follow) {  // (a follow-file tab's: the problems in its lines under its name in the Problems tab; its end said, its tab kept)

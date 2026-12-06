@@ -324,6 +324,7 @@ struct App::ProfUi {
     };
     std::shared_ptr<GpuCode> gpu_code = std::make_shared<GpuCode>();
     std::unique_ptr<ProfileJob> job;
+    u64 job_started_ns = 0;  // (for the system's notification when it ends behind another window: job_notify)
     SDL_TimerID timer = 0;
     std::string error;
     std::vector<std::shared_ptr<Profile>> done;  // the latest first
@@ -478,6 +479,7 @@ void App::prof_record(bool built) {
     if (any || !word.empty()) r.args.push_back(std::move(word));
     u.error.clear();
     u.job = std::make_unique<ProfileJob>(std::move(r), wake);
+    u.job_started_ns = now_ns();
     if (!u.timer) u.timer = SDL_AddTimer(250, tick, nullptr);
     ++prof_gen_;
     dirty_ = true;
@@ -513,6 +515,7 @@ void App::prof_attach(i64 pid, const std::string& name) {
     r.kind = u.kind == ProfileRequest::kMemory || u.kind == ProfileRequest::kWaiting ? u.kind : ProfileRequest::kTime;
     u.error.clear();
     u.job = std::make_unique<ProfileJob>(std::move(r), wake);
+    u.job_started_ns = now_ns();
     if (!u.timer) u.timer = SDL_AddTimer(250, tick, nullptr);
     ++prof_gen_;
     dirty_ = true;
@@ -845,6 +848,7 @@ void App::prof_sync() {
     if (u.done.size() > 20) u.done.resize(20);
     u.done_files.resize(std::min(u.done_files.size(), u.done.size()));
     prof_open(p);
+    job_notify("Profile recorded", short_path(p->program), pane_->doc->id, u.job_started_ns);
 }
 
 // The graph and the list as they were in the stretch of time chosen (all

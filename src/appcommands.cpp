@@ -440,6 +440,8 @@ void App::commands_create() {
     own("Run the CI run's failed jobs again", {}, [this] { ci_rerun(false); });
     own("Cancel the CI run", {}, [this] { ci_rerun(true); });
     own("Show the messages", {}, [this] { messages_show(); });  // (each kept whole: :messages)
+    own("Mute messages like\xE2\x80\xA6", {}, [this] { mute_choose(); });
+    own("Unmute messages\xE2\x80\xA6", {}, [this] { unmute_choose(); });
     own("Show the key conflicts", {}, [this] { keys_conflicts(); });
     own("Trust this folder", {}, [this] { trust_here(); });
     own("Open the project's private settings (.blit/local.lua)", {}, [this] { local_settings_open(); });

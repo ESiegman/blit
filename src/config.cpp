@@ -696,6 +696,11 @@ struct Parser {
         if (key == "keys.timeout_ms") return number(key, v, 0, 60000, &c.key_timeout_ms);
         if (key == "keys.leader") return text(key, v, &c.key_leader);
         if (key == "script.timeout_ms") return number(key, v, 100, 600000, &c.script_timeout_ms);
+        if (key == "notify.muted") {
+            if (!as_string_array(v, &c.notify_muted)) warn("notify.muted should be a list of kinds like [\"build\", \"git\"]");
+            return;
+        }
+        if (key == "notify.job_seconds") return number(key, v, 0, 86400, &c.notify_job_seconds);
         if (key == "trust.projects") {
             if (!as_bool(v, &c.trust_projects)) warn("trust.projects should be true or false");
             return;
@@ -1199,6 +1204,8 @@ const Getter kGetters[] = {
     BLIT_GET("keys.timeout_ms", num(c.key_timeout_ms)),
     BLIT_GET("keys.leader", str(c.key_leader)),
     BLIT_GET("script.timeout_ms", num(c.script_timeout_ms)),
+    BLIT_GET("notify.muted", list(c.notify_muted)),
+    BLIT_GET("notify.job_seconds", num(c.notify_job_seconds)),
     BLIT_GET("trust.projects", flag(c.trust_projects)),
 };
 #undef BLIT_GET

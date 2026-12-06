@@ -38,13 +38,39 @@ int blit_mac_front_bundle(const char* program) {
     }
 }
 
-int blit_mac_notify(const char* title, const char* body) {
+// A click on one of blit's notifications: the tab it is about, in front
+// (blit itself is brought forward by the system).
+void blit_mac_notification_clicked(unsigned long long focus);
+
+@interface BlitNotifyDelegate : NSObject <UNUserNotificationCenterDelegate>
+@end
+
+@implementation BlitNotifyDelegate
+- (void)userNotificationCenter:(UNUserNotificationCenter*)center
+    didReceiveNotificationResponse:(UNNotificationResponse*)response
+             withCompletionHandler:(void (^)(void))completionHandler {
+    (void)center;
+    NSNumber* focus = response.notification.request.content.userInfo[@"blit-focus"];
+    if ([focus isKindOfClass:[NSNumber class]] && focus.unsignedLongLongValue) blit_mac_notification_clicked(focus.unsignedLongLongValue);
+    completionHandler();
+}
+@end
+
+int blit_mac_notify(const char* title, const char* body) { return blit_mac_notify_for(title, body, 0); }
+
+int blit_mac_notify_for(const char* title, const char* body, unsigned long long focus) {
     @autoreleasepool {
         // (Outside an app bundle the notification centre has no app to show
         // it under, and raises an exception rather than say so.)
         NSBundle* main = [NSBundle mainBundle];
         if (main.bundleIdentifier == nil || ![[main.bundlePath pathExtension] isEqualToString:@"app"]) return 0;
         UNUserNotificationCenter* centre = [UNUserNotificationCenter currentNotificationCenter];
+        static BlitNotifyDelegate* listener = nil;  // (the centre keeps its delegate weakly: kept here)
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+          listener = [[BlitNotifyDelegate alloc] init];
+          centre.delegate = listener;
+        });
         __block int taken = 0;
         dispatch_semaphore_t asked = dispatch_semaphore_create(0);
         // (Asked once: after that the answer given is what this says, at once.)
@@ -59,6 +85,7 @@ int blit_mac_notify(const char* title, const char* body) {
         content.title = [NSString stringWithUTF8String:title] ?: @"blit";
         content.body = [NSString stringWithUTF8String:body] ?: @"";
         content.sound = [UNNotificationSound defaultSound];
+        if (focus) content.userInfo = @{@"blit-focus" : @(focus)};
         UNNotificationRequest* request = [UNNotificationRequest requestWithIdentifier:[[NSUUID UUID] UUIDString] content:content trigger:nil];
         __block int shown = 1;
         dispatch_semaphore_t added = dispatch_semaphore_create(0);

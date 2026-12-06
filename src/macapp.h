@@ -22,6 +22,9 @@ int blit_mac_front_bundle(const char* program);
 // take it (then osascript's is the way, src/notify.cpp); true when it was
 // shown, or notifications were turned off for blit.
 int blit_mac_notify(const char* title, const char* body);
+// The same, kept with `focus` (a tab's id): a click on it calls
+// blit_mac_notification_clicked(focus) (notify.cpp), on the main thread.
+int blit_mac_notify_for(const char* title, const char* body, unsigned long long focus);
 
 // The menu bar: blit's commands in File, Edit, View, Go, Run and Help
 // menus (made as the first item goes in each), the keys each has shown

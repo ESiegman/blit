@@ -6,12 +6,20 @@
 // On Linux, the desktop's, freedesktop's Notify over D-Bus: through gdbus,
 // else notify-send, found on PATH (no D-Bus library is linked). Handed over
 // on a thread of its own: the caller never waits.
+#include <functional>
 #include <string>
 #include <vector>
 
+#include "common.hpp"
+
 namespace blit {
 
-void system_notify(const std::string& title, const std::string& body);
+// focus: a tab's id, for a click on the notification to bring blit to
+// the front with that tab (0: none; a click just comes to blit).
+void system_notify(const std::string& title, const std::string& body, u64 focus = 0);
+// What a click on one that named a tab does (called on another thread):
+// blit's to set at its start.
+void system_notify_on_click(std::function<void(u64)> fn);
 // The program that hands one over, with its words, as found on PATH now
 // (empty: there is none; on macOS, what is used outside an app bundle).
 std::vector<std::string> notify_command(const std::string& title, const std::string& body);

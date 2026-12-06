@@ -2118,6 +2118,7 @@ void App::handle_event(const SDL_Event& e) {
             mouse_y_ = e.button.y;
             if (context_mouse_down(e.button)) break;  // a right click's menu (a click elsewhere shuts it, and goes on)
             if (find_open_ && find_mouse_down(e.button)) break;  // on the box that finds things, or beside it (which shuts it)
+            if (toast_menu(e.button)) break;  // a right click on a message: mute its kind (appdiag.cpp)
             if (toast_mouse_down(e.button)) break;  // a message's button (Install)
             if (status_mouse_down(e.button)) break;
             if (studio_mouse_down(e.button)) break;  // the toolbar, the strips, a tool window's header (appstudio.cpp)

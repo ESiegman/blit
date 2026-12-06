@@ -294,6 +294,18 @@ and the Help menu; `:messages` with Vim's keys) shows the last forty. The
 Git tab's line on how a command went wraps too, and where git said more
 than its reason, Enter (or a click) on it shows all git said.
 
+**Muting a kind of message.** A right click on a message (bottom right)
+offers "Mute messages like this"; in the Messages tool window, Mute (or
+`m`) does the same for the one chosen; "Mute messages like…" in the
+command search picks from the kinds said lately, and "Unmute messages…"
+takes one back. A kind is the message with its numbers as `#`, its quoted
+words as `"..."` and its paths as `...`, so "Built in 3.2 s" and "Built in
+41 s" are one. The kinds are kept in `notify.muted` in init.lua (a list;
+an entry also mutes every message that starts with it, so `"Git:"` mutes
+all of Git's). A muted message is still kept for Show the messages and
+`:messages`; a message with a button (one that asks something) is never
+muted. No message takes the keyboard: typing goes on where it was.
+
 Everything blit does can be done from the keyboard. **Cmd+Shift+P**
 (Ctrl+Shift+P elsewhere) searches every command by its name or its keys,
 shows the keys of each, and runs the one chosen; typing `cmd+b` finds what
@@ -4582,7 +4594,11 @@ app bundle (one run from its build folder) hands it to `osascript`. On
 Linux freedesktop's Notify over D-Bus, through `gdbus` (or else
 `notify-send`), found on PATH. Where there is none of those, blit says
 so once, in its own window. `blit.opt.build.notify = false` stops
-them.
+them. A click on the notification brings blit to the front with the run's
+tab (on Linux through the notification's default action, which gdbus
+listens for; on macOS through blit.app's notification centre). A profile
+recording that ends behind another window says so too, once it has run for
+`notify.job_seconds` (10; 0 turns these off).
 
 What the build prints is read for problems as it comes, on the terminal's
 own reading thread (nothing per frame): GCC's and Clang's
