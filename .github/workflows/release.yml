@@ -152,9 +152,9 @@ jobs:
           if command -v apt-get >/dev/null; then
             apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q libvulkan1 mesa-vulkan-drivers libfontconfig1 libfreetype6 zlib1g curl
           elif command -v pacman >/dev/null; then
-            pacman -Syu --noconfirm --needed vulkan-icd-loader vulkan-swrast fontconfig freetype2 zlib curl
+            pacman -Syu --noconfirm --needed vulkan-icd-loader vulkan-swrast fontconfig freetype2 zlib curl ttf-dejavu
           else
-            dnf install -y -q vulkan-loader mesa-vulkan-drivers fontconfig freetype zlib curl
+            dnf install -y -q vulkan-loader mesa-vulkan-drivers fontconfig freetype zlib  # (curl: curl-minimal, there already)
           fi
 
       - name: It starts
