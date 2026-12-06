@@ -1505,6 +1505,51 @@ bool GitPanel::git_panel_key(const SDL_KeyboardEvent& k) {
 // A click in the panel while the Git tab shows; (row, col) are cells of the panel.
 void GitPanel::git_panel_click(int row, int col, const SDL_MouseButtonEvent& b) {
     State& g = *s_;
+    if (b.button == SDL_BUTTON_RIGHT && row >= 2) {  // a branch's, a file's or a commit's menu: what its keys do, by name
+        const size_t i = g.top + static_cast<size_t>(row - 2);
+        if (static_cast<u32>(row) >= g.foot_row || i >= g.rows.size()) return;
+        const State::Row r = g.rows[i];
+        std::vector<std::pair<std::string, u32>> acts;
+        if (r.kind == kRowBranch) {
+            const GitBranch& br = g.branches[r.index];
+            if (!br.current) {
+                acts.push_back({"Switch to " + br.name, kActSwitch});
+                acts.push_back({"Merge " + br.name + " into " + g.status.branch, kActMerge});
+                acts.push_back({"Rebase " + g.status.branch + " onto " + br.name, kActRebase});
+            }
+            acts.push_back({"Show its history", kActHistory});
+            if (!br.current && !br.remote) acts.push_back({"Delete " + br.name + "\xE2\x80\xA6", kActDeleteBranch});
+        } else if (r.kind == kRowEntry) {
+            const GitEntry& e = g.status.entries[r.index & ~kStagedBit];
+            const bool staged = r.index & kStagedBit;
+            acts.push_back({e.index == '?' ? "Open" : "Show the changes", kActOpenDiff});
+            acts.push_back({staged ? "Unstage" : "Stage", staged ? kActUnstage : kActStage});
+            if (!staged && e.index == '?') acts.push_back({"Ignore (.gitignore)", kActIgnore});
+            if (!staged && e.index != '?' && !e.conflict) acts.push_back({"Discard the changes\xE2\x80\xA6", kActDiscard});
+            acts.push_back({"Open the file", kActOpenFile});
+        } else if (r.kind == kRowCommit) {
+            acts.push_back({"Show the commit", kActShowCommit});
+            if (!g.log_of.empty() && g.log_of != g.status.branch) acts.push_back({"Cherry-pick onto " + g.status.branch, kActPick});
+        } else {
+            return;
+        }
+        g.input = 0;
+        g.pick(static_cast<int>(i));
+        ++gen_;
+        host_.redraw();
+        std::vector<std::string> names;
+        std::vector<u32> codes;
+        for (auto& [name, act] : acts) names.push_back(std::move(name)), codes.push_back(act);
+        host_.choose_item(g.name_of_row(r).empty() ? std::string("Git") : g.name_of_row(r), std::move(names), [this, codes, i](int k) {
+            if (k < 0 || static_cast<size_t>(k) >= codes.size()) return;
+            State& g2 = *s_;
+            if (i < g2.rows.size()) g2.pick(static_cast<int>(i));
+            git_do(codes[static_cast<size_t>(k)]);
+            ++gen_;
+            host_.redraw();
+        });
+        return;
+    }
     if (b.button != SDL_BUTTON_LEFT || row < 2) return;
     ++gen_;
     host_.redraw();

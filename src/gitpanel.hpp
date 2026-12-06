@@ -8,6 +8,7 @@
 // marks in the text, and is the Host: what the tab asks of the rest of blit.
 #include <SDL3/SDL.h>
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -185,6 +186,8 @@ public:
         virtual void stage_here(bool stage) = 0;
         virtual void blame_toggle() = 0;  // (the file in front's blame, shown or not)
         virtual void bisect_pick() = 0;   // (what git bisect run runs, asked: a task, its exit status or its benchmark results deciding)
+        // A row's right-click menu: what it can do, by name, one chosen (-1: none).
+        virtual void choose_item(const std::string& title, std::vector<std::string> items, std::function<void(int)> chose) = 0;
         // The pull request of the branch checked out and its checks, in a few
         // words ("#12 ✓3 ✗1"), as last heard ("": none, or not known yet).
         virtual std::string branch_pr(const std::string& root, const std::string& branch) = 0;

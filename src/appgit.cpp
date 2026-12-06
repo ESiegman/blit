@@ -195,6 +195,7 @@ struct App::GitUi final : GitPanel::Host {
         app.git_open_view(std::move(args), title, kind, path, goto_line);
     }
     void merge_open(const std::string& full) override { app.git_merge_open(full); }
+    void choose_item(const std::string& title, std::vector<std::string> items, std::function<void(int)> chose) override { app.find_choose_item(title, std::move(items), std::move(chose)); }
     void rebase_open(const std::string& base) override { app.git_rebase_open(base); }
     std::string branch_pr(const std::string& root, const std::string& branch) override { return app.pr_branch_state(root, branch); }
     void view_toggle() override { app.git_view_toggle(); }
