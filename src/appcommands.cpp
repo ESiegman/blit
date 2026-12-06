@@ -110,6 +110,7 @@ struct App::Commands {
         std::function<void()> run;      // none: its first chord is sent through on_key
         bool waves = false;             // the wave tab's: listed only while one is in front
         bool term = false;              // a terminal's: listed only while one is in front (its keys are the terminal's own: termtabs.cpp)
+        bool cells = false;             // a "# %%" cell's: listed only for a notebook or a file of a language with cells (Python, Julia, R, MATLAB)
     };
     std::vector<Command> all;
     // The side panel's tabs a command shows (the panel's own numbers are one
@@ -192,6 +193,11 @@ void App::commands_create() {
     auto sent = [&](std::string title, std::vector<Chord> keys) { c.push_back({std::move(title), std::move(keys), false, nullptr}); };
     // Keys handled here (or none at all), and what they do.
     auto own = [&](std::string title, std::vector<Chord> keys, std::function<void()> run) { c.push_back({std::move(title), std::move(keys), true, std::move(run)}); };
+    auto in_cells = [&](std::string title, std::vector<Chord> keys, std::function<void()> run) {
+        Commands::Command cmd{std::move(title), std::move(keys), true, std::move(run)};
+        cmd.cells = true;
+        c.push_back(std::move(cmd));
+    };
     // A side panel tab, shown (or, its key again, left).
     auto tab = [&](std::string title, std::vector<Chord> keys, int which) {
         own(std::move(title), std::move(keys), [this, which] { Commands::show_tab(*this, which, true); });
@@ -481,8 +487,8 @@ void App::commands_create() {
     own("Open the board's RTT", {}, [this] { rtt_open(); });
     own("Show the SWO trace's exceptions and PC samples", {}, [this] { swo_show(); });
     own("Stop the board's RTT server", {}, [this] { rtt_stop(); });
-    own("Run the cell (# %%)", {}, [this] { if (!nb_run_cell()) notify("The file has no # %% cells"); });
-    own("Run the cell in a kernel (# %%)", {}, [this] { nb_script_kernel(); });
+    in_cells("Run the cell (# %%)", {}, [this] { if (!nb_run_cell()) notify("The file has no # %% cells"); });
+    in_cells("Run the cell in a kernel (# %%)", {}, [this] { nb_script_kernel(); });
     own("Show the value at the cursor", {}, [this] { nb_value_at_cursor(); });
     own("Show the notebook's variables", {}, [this] { nb_variables(); });
     own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tensorboard_pick(); });
@@ -502,24 +508,24 @@ void App::commands_create() {
     own("Send the lines to the Tcl console", {}, [this] { tcl_send_lines(); });
     own("End the Tcl session", {}, [this] { tcl_end(); });
     own("Compare benchmark results\xE2\x80\xA6", {}, [this] { bench_compare_pick(); });
-    own("Run all the cells", {}, [this] { nb_run_all(); });
+    in_cells("Run all the cells", {}, [this] { nb_run_all(); });
     // A script's "# %%" cells (a notebook's, or any Python file's), as Jupyter's cell commands.
-    own("Run the cell and stay", {}, [this] { nb_cell(CellOp::kRunStay); });
-    own("Run the cell and insert one below", {}, [this] { nb_cell(CellOp::kRunInsert); });
-    own("Run the cells above", {}, [this] { nb_cell(CellOp::kRunAbove); });
-    own("Run the cell and those below", {}, [this] { nb_cell(CellOp::kRunBelow); });
-    own("Insert a cell above", {}, [this] { nb_cell(CellOp::kInsertAbove); });
-    own("Insert a cell below", {}, [this] { nb_cell(CellOp::kInsertBelow); });
-    own("Delete the cell", {}, [this] { nb_cell(CellOp::kDelete); });
-    own("Move the cell up", {}, [this] { nb_cell(CellOp::kMoveUp); });
-    own("Move the cell down", {}, [this] { nb_cell(CellOp::kMoveDown); });
-    own("Split the cell at the cursor", {}, [this] { nb_cell(CellOp::kSplit); });
-    own("Merge the cell with the next", {}, [this] { nb_cell(CellOp::kMerge); });
-    own("Make the cell code", {}, [this] { nb_cell(CellOp::kCode); });
-    own("Make the cell Markdown", {}, [this] { nb_cell(CellOp::kMarkdown); });
-    own("Go to the next cell", {}, [this] { nb_cell(CellOp::kNext); });
-    own("Go to the previous cell", {}, [this] { nb_cell(CellOp::kPrevious); });
-    own("Clear the cell's outputs", {}, [this] { nb_cell(CellOp::kClear); });
+    in_cells("Run the cell and stay", {}, [this] { nb_cell(CellOp::kRunStay); });
+    in_cells("Run the cell and insert one below", {}, [this] { nb_cell(CellOp::kRunInsert); });
+    in_cells("Run the cells above", {}, [this] { nb_cell(CellOp::kRunAbove); });
+    in_cells("Run the cell and those below", {}, [this] { nb_cell(CellOp::kRunBelow); });
+    in_cells("Insert a cell above", {}, [this] { nb_cell(CellOp::kInsertAbove); });
+    in_cells("Insert a cell below", {}, [this] { nb_cell(CellOp::kInsertBelow); });
+    in_cells("Delete the cell", {}, [this] { nb_cell(CellOp::kDelete); });
+    in_cells("Move the cell up", {}, [this] { nb_cell(CellOp::kMoveUp); });
+    in_cells("Move the cell down", {}, [this] { nb_cell(CellOp::kMoveDown); });
+    in_cells("Split the cell at the cursor", {}, [this] { nb_cell(CellOp::kSplit); });
+    in_cells("Merge the cell with the next", {}, [this] { nb_cell(CellOp::kMerge); });
+    in_cells("Make the cell code", {}, [this] { nb_cell(CellOp::kCode); });
+    in_cells("Make the cell Markdown", {}, [this] { nb_cell(CellOp::kMarkdown); });
+    in_cells("Go to the next cell", {}, [this] { nb_cell(CellOp::kNext); });
+    in_cells("Go to the previous cell", {}, [this] { nb_cell(CellOp::kPrevious); });
+    in_cells("Clear the cell's outputs", {}, [this] { nb_cell(CellOp::kClear); });
     own("Clear all the outputs", {}, [this] { nb_cell(CellOp::kClearAll); });
     own("Interrupt the kernel", {}, [this] { nb_interrupt(); });
     own("Restart the kernel", {}, [this] { nb_restart(); });
@@ -911,10 +917,15 @@ std::string App::command_keys(std::string_view title, size_t which) {
 std::vector<App::PaletteItem> App::palette_items() {
     std::vector<PaletteItem> out;
     if (!commands_) return out;
+    // (A "# %%" cell's commands: for a notebook, or a language that has them.)
+    const Doc& front = *pane_->doc;
+    const std::string lang = front.term ? std::string() : file_language();
+    const bool cells_here = front.nb || lang == "python" || lang == "julia" || lang == "r" || lang == "matlab";
     for (u32 i = 0; i < commands_->all.size(); ++i) {
         const Commands::Command& c = commands_->all[i];
         if (c.waves && !pane_->doc->wave) continue;
         if (c.term && !pane_->doc->term) continue;
+        if (c.cells && !cells_here) continue;
         PaletteItem it{c.title, {}, i};
         // (The keys that work in the tab in front first: Ctrl+W is Vim's in
         // Normal mode, so Close the tab shows Ctrl+F4 first there.)
@@ -1274,6 +1285,7 @@ void App::menu_create() {
         {"Run", "-"},
         {"Run", "Run the tests"},
         {"Run", "Run the test at the cursor"},
+        {"Run", "Debug the test at the cursor"},
         {"Run", "-"},
         {"Run", "Record a profile of the Profile tab's program"},
         // (Each shown only while the project has its kind of target: menu_filter.)

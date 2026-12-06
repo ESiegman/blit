@@ -33,6 +33,7 @@ struct AsmTab {
     std::vector<u64> addr;
     AsmView made;               // the text as made, before the samples' columns and the tones
     bool tones = false;         // ('t') each kind of instruction in a colour of its own
+    bool placed = false;        // (its cursor put on the file's own code, the first time there was some)
     const void* samples = nullptr;  // (the samples it was filled with)
     std::vector<u64> weight;    // each line's samples (for ]s and [s)
 };

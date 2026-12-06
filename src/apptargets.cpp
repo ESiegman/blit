@@ -27,9 +27,11 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <regex>
@@ -51,6 +53,20 @@
 namespace blit {
 
 namespace {
+
+// An Intel HEX file's image: the bytes its data records hold (what is
+// written to the board), not the text's size, about 2.8 times that.
+u64 hex_data_bytes(const std::filesystem::path& path, u64 text_bytes) {
+    if (text_bytes > (64u << 20)) return text_bytes;
+    std::ifstream in(path);
+    std::string line;
+    u64 n = 0;
+    while (std::getline(in, line)) {
+        if (line.size() < 11 || line[0] != ':' || line[7] != '0' || line[8] != '0') continue;  // (type 00: data)
+        n += static_cast<u64>(std::strtoul(line.substr(1, 2).c_str(), nullptr, 16));
+    }
+    return n ? n : text_bytes;
+}
 
 namespace fs = std::filesystem;
 
@@ -285,7 +301,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, bool* hdl, const std:
                     if (e == want) {
                         u64 bytes = 0;
                         const i64 t2 = mtime_of(it->path(), &bytes);
-                        if (t2 > best) best = t2, t.image = it->path().string(), t.image_time = t2, t.image_bytes = bytes;
+                        if (t2 > best) best = t2, t.image = it->path().string(), t.image_time = t2, t.image_bytes = e == ".hex" ? hex_data_bytes(it->path(), bytes) : bytes;
                     }
             }
         }

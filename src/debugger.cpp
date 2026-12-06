@@ -5457,6 +5457,23 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     };
     for (const auto& [path, lines] : u.breaks) lang_of(path);
     for (const State::Frame& f : u.frames) lang_of(f.path);
+    // (None yet, before a breakpoint or a stop: the project's own sources,
+    // its folder's and its src's, looked at once a project.)
+    if (langs.empty()) {
+        static std::string looked;
+        static std::set<std::string> found;
+        if (const std::string root = host_.build_root(); root != looked) {
+            looked = root;
+            found.clear();
+            std::swap(langs, found);
+            if (!root.empty() && !is_remote(root))
+                for (const std::string& dir : {root, root + "/src", root + "/source", root + "/lib"})
+                    for (const FsEntry& e : fs_list(dir))
+                        if (!e.dir && e.name.find('.') != std::string::npos) lang_of(e.name);
+            std::swap(langs, found);
+        }
+        langs = found;
+    }
     auto relevant = [&](const std::string& label) {
         if (langs.empty() || langs.contains("python")) return true;
         if (label.find("Objective-C") != std::string::npos) return langs.contains("objc");

@@ -222,7 +222,25 @@ void App::isa_fill(Doc& d) {
         if (k + 1 < lines) text += '\n';
     }
     if (text.empty()) text = "(no code)", off = {0}, style = {4};
-    debug_tab_fill(d, std::move(text), std::move(off), std::move(style), -1, 0);
+    // (The first time: at the file's own first function, a kernel say, not
+    // at the libraries' code linked in before it: its name's line above
+    // the first instruction from one of the file's lines.)
+    i64 at = -1;
+    if (!t.placed && t.program.empty())
+        for (size_t k = 0; k < lines && k < v.line.size(); ++k) {
+            if (!v.line[k]) continue;
+            t.placed = true;
+            at = static_cast<i64>(k);
+            for (size_t j = k; j-- > 0 && k - j < 400;) {
+                const std::string_view l = std::string_view(v.text).substr(starts[j], (j + 1 < lines ? starts[j + 1] - 1 : v.text.size()) - starts[j]);
+                if (!l.empty() && l.back() == ':' && l[0] != ' ' && l[0] != '\t' && l[0] != '.') {
+                    at = static_cast<i64>(j);
+                    break;
+                }
+            }
+            break;
+        }
+    debug_tab_fill(d, std::move(text), std::move(off), std::move(style), at, 0);
     d.style_bits[6] = (kInkDiagnostic + 1) << kCellInkShift;  // (a hot instruction's share)
     d.style_bits[7] = (kInkDiagnostic + 1) << kCellInkShift;  // (a kernel that spills or uses scratch)
     // The tones: memory in the warning's ink, waits in the error's, the matrix cores in the accent, ...
