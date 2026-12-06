@@ -1444,7 +1444,7 @@ void App::test_panel_draw(TextBox& box, bool focused) {
     }
     u32 passed = 0, failed = 0;
     for (const TestCase& t : u.tests) passed += t.result == TestCase::kPassed, failed += t.result == TestCase::kFailed;
-    std::string head = std::to_string(u.tests.size()) + " tests";
+    std::string head = std::to_string(u.tests.size()) + (u.tests.size() == 1 ? " test" : " tests");
     if (passed + failed) head += " \xC2\xB7 " + std::to_string(passed) + " passed, " + std::to_string(failed) + " failed";
     if (u.running) head += " \xC2\xB7 running\xE2\x80\xA6";
     put(box, font, 1, 0, fit_text(head, cols), failed ? ink::kError : ink::kMuted);

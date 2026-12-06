@@ -38,7 +38,7 @@ namespace blit {
 
 namespace {
 
-enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch };
+enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar };
 
 // The bar's tones (Popup::tones), behind Vim's mode: the muted ink's in
 // Normal and Command mode, the accent's in the modes that change the text.
@@ -400,7 +400,10 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 if (added) u.left.push_back({"+" + count_text(added), ink::kAdded, kGitTab, std::exchange(gap, 1u)});
                 if (changed) u.left.push_back({"~" + count_text(changed), ink::kChanged, kGitTab, std::exchange(gap, 1u)});
                 if (removed) u.left.push_back({(font.has(0x2212) ? "\xE2\x88\x92" : "-") + count_text(removed), ink::kRemoved, kGitTab, std::exchange(gap, 1u)});
-                if (g.changed) u.left.push_back({count_text(g.changed) + (g.changed == 1 ? " file changed" : " files changed"), ink::kMuted, kGitTab});
+                if (g.changed && g.untracked == g.changed)  // (all of them new: said so)
+                    u.left.push_back({count_text(g.changed) + (g.changed == 1 ? " new file" : " new files"), ink::kMuted, kGitTab});
+                else if (g.changed)
+                    u.left.push_back({count_text(g.changed) + (g.changed == 1 ? " file changed" : " files changed"), ink::kMuted, kGitTab});
             }
             // The file: its path in the project folder when it is in it, else
             // with ~ for the home folder. The project folder is the side
@@ -457,7 +460,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 if (mine) u.left.push_back({"loading " + how, ink::kMuted, kStopFetch, 2});
                 else if (d.loading) u.left.push_back({"loading\xE2\x80\xA6", ink::kMuted, kNone, 2});
                 else if (remote_saving(d.id)) u.left.push_back({"saving\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (remote_gen_ says when this changes)
-                else if (d.read_only && !d.term && !d.prof && !d.image && !d.pdf && !d.table && !d.wave) u.left.push_back({"read only", ink::kMuted, kNone, 2});
+                else if (d.read_only && !d.term && !d.prof && !d.image && !d.pdf && !d.table && !d.wave && !d.settings) u.left.push_back({"read only", ink::kMuted, kNone, 2});  // (the settings' page: changed with Enter, not typed into)
                 else if (ed.modified()) u.left.push_back({font.has(0x25CF) ? "\xE2\x97\x8F" : "*", ink::kAccent, kNone, 1});
                 if (coming && !mine) u.left.push_back({"fetching " + coming->path.substr(coming->path.find_last_of('/') + 1) + " " + how, ink::kMuted, kStopFetch, 2});
             }
@@ -542,7 +545,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 const bool hip = u.lang == "cpp" && (ed.path.ends_with(".hip") || ed.path.ends_with(".hip.cpp"));
                 u.right.push_back({hip ? std::string("HIP") : u.c_header ? std::string("C") : u.lang.empty() ? std::string("Plain text") : language_name(u.lang, cfg_.grammars), ink::kMuted, kLanguage, 2, 3});
                 // (What a narrow window drops first: the rest stays where it was without it.)
-                if (u.no_colours) u.right.push_back({"(no colours)", ink::kMuted, kLanguage, 1, 1});
+                // (A click fetches and builds its grammar, as the command does.)
+                if (u.no_colours) u.right.push_back({"(no colours)", ink::kMuted, kGrammar, 1, 1});
                 if (server && !server->empty()) {  // (the tab's own: none for a tab on no server; what it is busy with, as it says)
                     const std::string* busy = server_ready ? lsp_.progress_of(d.id) : nullptr;
                     std::string named = *server;
@@ -709,6 +713,7 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
                 else if (s.action == kIndent) status_pick(0);
                 else if (s.action == kLineEnds) status_pick(1);
                 else if (s.action == kLanguage) status_pick(2);
+                else if (s.action == kGrammar) grammar_install();
                 else if (s.action == kPython) py_choose();
                 else if (s.action == kStopFetch) Remote::stop_fetch(status_->fetch);
                 break;

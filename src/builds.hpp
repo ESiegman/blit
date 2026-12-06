@@ -138,6 +138,7 @@ public:
     void build_settle();   // looked at now, and waited for
     std::vector<BuildTask> build_tasks();
     bool build_ready_for(const std::string& root);
+    bool build_has_matlab() const;  // (the folder's tasks, as last looked at, run MATLAB: not waited for)
     void build_when_ready(std::function<void()> go);
     bool build_waiting() const;
     std::string build_looked_root(const std::string& otherwise) const;  // the folder its tasks are from, once looked at

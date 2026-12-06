@@ -222,6 +222,24 @@ void App::pane_beside(Pane* p, Pane* target, Edge edge) {
     dirty_ = true;
 }
 
+// Ctrl-W o and :only: the other splits go (not the terminals'), their
+// tabs joining the ones beside them until this split has them all.
+void App::split_only() {
+    Pane* const keep = pane_;
+    if (keep->floating || keep == dock_pane()) return;
+    for (size_t tries = panes_.size(); tries-- > 0;) {
+        Pane* other = nullptr;
+        for (const std::unique_ptr<Pane>& q : panes_)
+            if (q.get() != keep && q.get() != dock_pane() && !q->floating) other = q.get();
+        if (!other) break;
+        focus_pane(other);
+        split_close();
+    }
+    for (const std::unique_ptr<Pane>& q : panes_)
+        if (q.get() == keep) focus_pane(keep);
+    dirty_ = true;
+}
+
 // Cmd+Shift+W: the split with the keyboard goes. Its tabs join the split
 // beside it (the one that takes its room), in their order after that
 // split's own, the one that was in front staying in front; a new file

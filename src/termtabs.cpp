@@ -1193,6 +1193,28 @@ TermTabs::News TermTabs::sync(TermView& v) {
             while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
             if (dir != "~" && dir != "/") title = dir.substr(dir.find_last_of('/') + 1);
         }
+        else if (title.find(' ') != std::string::npos && title.size() > 24) {
+            // (A command line, as zsh's and bash's titles have it while it
+            // runs: its last command's program and what it opens, "nvim
+            // nums.txt", not the middle of the whole line.)
+            std::string last = title;
+            for (const char* sep : {"&&", "||", ";", "|"})
+                if (const size_t at = last.rfind(sep); at != std::string::npos) last = last.substr(at + std::strlen(sep));
+            std::string shown;
+            size_t words = 0;
+            for (size_t at = 0; at < last.size() && words < 2;) {
+                const size_t b = last.find_first_not_of(' ', at);
+                if (b == std::string::npos) break;
+                const size_t e = std::min(last.find(' ', b), last.size());
+                std::string w = last.substr(b, e - b);
+                at = e;
+                if (words && w.starts_with('-')) continue;  // (its options left out)
+                if (w.find('/') != std::string::npos && w.size() > 1) w = w.substr(w.find_last_of('/') + 1);
+                if (w.empty()) continue;
+                shown += (words++ ? " " : "") + w;
+            }
+            if (!shown.empty()) title = shown;
+        }
         if (title.size() > 60) title = "\xE2\x80\xA6" + title.substr(title.size() - 59);
         n.title = v.host.empty() ? title : title + " (" + v.host + ")";
     }

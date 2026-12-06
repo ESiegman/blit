@@ -169,6 +169,7 @@ struct ContainerPlan {
 
 // What a new init.lua starts as: every setting, commented out (init.example.lua).
 std::string_view init_template();
+std::string lua_meta_text();  // blit's Lua API as lua-language-server's library (luaapi.cpp)
 struct Doc;
 
 // Moves the places the other splits keep in a document two or more of them
@@ -1243,6 +1244,7 @@ private:
     void settings_open();
     void settings_lay(Doc& d);
     void settings_relay();
+    void settings_fit(Pane& p);  // laid out again if the split's width has changed since
     bool settings_key(const SDL_KeyboardEvent& k);
     void settings_change(const std::string& key);
     void settings_write(const std::string& key, const ConfigValue* v);
@@ -2097,6 +2099,15 @@ private:
     // Jupyter notebooks (appnotebook.cpp).
     bool nb_load(Doc& d);
     void mlx_load(Doc& d);
+    // The MATLAB kept running for runs (appmatlab.cpp).
+    struct MatlabUi;
+    void matlab_tick();
+    bool build_has_matlab() const;
+    int matlab_wait_ms() const;
+    void matlab_stop();
+    std::string matlab_warm(const std::string& cmd, const std::string& dir) const;
+    std::string matlab_dump() const;
+    void matlab_settle(u64 limit_ms);
     bool nb_save(Doc& d, std::string* err);
     std::string nb_json(Doc& d);
     bool nb_new(Doc& d);
@@ -2573,7 +2584,8 @@ private:
         std::string root, branch, head;
         std::string missing;  // (no repository, as git is not installed where the folder is: said)
         int ahead = 0, behind = 0;
-        size_t changed = 0;  // files that differ from the last commit, or are new
+        size_t changed = 0;    // files that differ from the last commit, or are new
+        size_t untracked = 0;  // (of them, git's untracked: new)
     };
     GitSummary git_summary() const;
     const GitStatus* git_status_known() const;  // (appgit.cpp) what git last said of the repository worked in; null: none, or git is off
@@ -2702,6 +2714,7 @@ private:
     Pane* split_pane(Pane* target, Edge edge);  // a new pane with no files yet, on that side of target
     void pane_beside(Pane* p, Pane* target, Edge edge);  // a pane, out of the tree and back in on that side of target
     void split_close();                         // Cmd+Shift+W: the split with the keyboard goes, its tabs to the one beside it
+    void split_only();                          // Ctrl-W o, :only: every other split goes, its tabs to this one
     void remove_pane(Pane* p);                  // takes it out of the arrangement and lets it go
     std::unique_ptr<Pane> take_pane(Pane* p, float* room);  // takes it out and keeps it whole (room: the share it had)
     bool put_pane(std::unique_ptr<Pane>& p, Pane* target, Edge edge, float room);  // puts it back beside target
@@ -3047,6 +3060,7 @@ private:
     std::shared_ptr<ValidUsage> validusage_;  // (made the first time a statement is asked for)
     std::shared_ptr<TestUi> testui_;
     std::shared_ptr<PyUi> pyui_;  // (made the first time a folder's Python is asked for)
+    std::shared_ptr<MatlabUi> matlabui_;  // (made on the first frame)
     // The probe and port picker (appprobe.cpp, probes.hpp): the USB devices
     // here (or on the project's machine) listed on a worker, and the one
     // chosen written into the run configuration's board.

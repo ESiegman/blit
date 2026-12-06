@@ -733,6 +733,10 @@ bool Builds::build_ready_for(const std::string& root) {
     return u.looked && u.root == root;
 }
 
+bool Builds::build_has_matlab() const {
+    return s_->looked && !is_remote(s_->root) && std::ranges::any_of(s_->tasks, [](const BuildTask& t) { return t.system == "MATLAB" || !t.matlab.empty(); });
+}
+
 std::string Builds::build_looked_root(const std::string& otherwise) const { return s_->looked ? s_->root : otherwise; }
 
 bool Builds::build_waiting() const { return !s_->when_ready.empty(); }

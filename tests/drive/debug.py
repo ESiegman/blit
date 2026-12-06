@@ -894,10 +894,11 @@ def test_fake_debug_console(t):
     # opens the value there a level more (and again shuts it), i comes back.
     got = fake(t, "lua:blit.opt.editor.modal = true;debug:program=%s;key:F5;debugwait:stopped;key:cmd+alt+y;text:df;key:Return;debugwait:answers;key:Escape;vim:k;key:Return;debugwait:answers;docdump:3;key:Return;text:i;text:ok;docdump:2" % prog, prog)
     check(t, "the debug console with Vim's keys: a member opened from the lines above, and back to the line", got, "Debug console ;;   › df ;;   ▾ DataFrame ;;     shape = (3, 2)  (tuple) ;; > |  ▾ columns = Index(['a', 'b'])  (Index) ;;       0 = 'a'  (str) ;;       1 = 'b'  (str) ;;   ›  ;; Debug console ;;     shape = (3, 2)  (tuple) ;;     ▸ columns = Index(['a', 'b'])  (Index) ;; > › ok|")
-    # Ctrl+` hides it with the terminals' split (it is the split's own, as
-    # they are), and Cmd+Option+Y brings it back.
+    # Ctrl+` from it opens a terminal beside it, in the same split (what is
+    # typed next is the shell's, never Vim's in the file above), and
+    # Cmd+Option+Y brings the console back to the front.
     got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;key:cmd+alt+y;dump;key:ctrl+`;dump;key:cmd+alt+y;dump" % prog, prog)
-    check(t, "the debug console hides with the terminals' split, and comes back", got, "V([prog*] / >[Debug console*])0.70 ;; >[prog*] ;; V([prog*] / >[Debug console*])0.70")
+    check(t, "Ctrl+` from the debug console: a terminal beside it; Cmd+Option+Y: the console again", got, "V([prog*] / >[Debug console*])0.70 ;; V([prog*] / >[Debug console Terminal*])0.70 ;; V([prog*] / >[Debug console* Terminal])0.70")
     # A monitor line (a gdb server's command: OpenOCD's, a probe's) goes to
     # gdb as it is; to lldb-dap as its command for it (above, on a Mac).
     fake(t, "debug:program=%s;key:F5;debugwait:stopped;key:cmd+alt+y;text:monitor reset halt;key:Return;debugwait:answers" % prog, env={"BLIT_FAKE_DAP_GDB": "1"})

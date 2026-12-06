@@ -12,6 +12,13 @@
 # MATLAB's profiler ("profile on; NAME; profile off; blit_profile('FILE')",
 # as Record runs it), NAME.profile.json is what blit_profile writes, where
 # blit put blit_profile.m on MATLABPATH.
+#
+# Kept running by blit (blit_session, src/appmatlab.cpp): ready once
+# FAKE_MATLAB_START seconds have gone (0 if not set), then each run asked
+# of it (FOLDER/NAME.job: its folder, BLIT_PLOTS, the statement) is run as
+# above, written down with "kept " before its folder, what it prints into
+# NAME.out and how it ended into NAME.done; until FOLDER/ready is taken
+# away or blit has gone.
 statement=
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -19,7 +26,29 @@ while [ $# -gt 0 ]; do
         *) shift ;;
     esac
 done
-[ -n "$FAKE_MATLAB_LOG" ] && printf '%s|%s|%s\n' "$(pwd -P)" "$statement" "$MATLABPATH" >>"$FAKE_MATLAB_LOG"
+case "$statement" in
+    "blit_session('"*)
+        d=$(printf '%s' "$statement" | sed "s/^blit_session('//; s/'.*//")
+        owner=$(printf '%s' "$statement" | sed "s/^blit_session('[^']*', *//; s/[^0-9].*//")
+        sleep "${FAKE_MATLAB_START:-0}"
+        echo $$ >"$d/ready.part" && mv "$d/ready.part" "$d/ready"
+        while [ -f "$d/ready" ] && kill -0 "$owner" 2>/dev/null; do
+            for j in "$d"/*.job; do
+                [ -f "$j" ] || continue
+                b=${j%.job}
+                folder=$(sed -n 1p "$j")
+                plots=$(sed -n 2p "$j")
+                run=$(sed -n '3,$p' "$j")
+                rm -f "$j"
+                (cd "$folder" && BLIT_PLOTS=$plots FAKE_MATLAB_KEPT=1 sh "$0" -batch "$run") >>"$b.out" 2>&1
+                echo $? >"$b.part" && mv "$b.part" "$b.done"
+            done
+            sleep 0.05
+        done
+        exit 0
+        ;;
+esac
+[ -n "$FAKE_MATLAB_LOG" ] && printf '%s%s|%s|%s\n' "${FAKE_MATLAB_KEPT:+kept }" "$(pwd -P)" "$statement" "$MATLABPATH" >>"$FAKE_MATLAB_LOG"
 name=$(printf '%s' "$statement" | sed 's/^profile on; //; s/[^A-Za-z0-9_.>].*//')
 status=0
 [ -f "$name.status" ] && status=$(cat "$name.status")

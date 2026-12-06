@@ -313,7 +313,7 @@ std::vector<DocLibrary::Hit> DocLibrary::search(const std::string& words, size_t
     std::vector<Hit> out;
     const std::string q = query_of(words, true);
     if (q.empty()) return out;
-    Stmt s(reader(), "SELECT d.path, d.name, p.page, snippet(pages, 0, '', '', '\xE2\x80\xA6', 12) FROM pages p JOIN docs d ON d.id = p.doc "
+    Stmt s(reader(), "SELECT d.path, d.name, p.page, snippet(pages, 0, '\x02', '\x03', '\xE2\x80\xA6', 12) FROM pages p JOIN docs d ON d.id = p.doc "
                      "WHERE pages MATCH ? ORDER BY rank LIMIT ?");
     if (!s) return out;
     s.text(1, q).num(2, static_cast<i64>(most));
@@ -321,6 +321,17 @@ std::vector<DocLibrary::Hit> DocLibrary::search(const std::string& words, size_t
         Hit h{s.col(0), s.col(1), static_cast<int>(s.coln(2)), s.col(3)};
         for (char& c : h.snippet)
             if (c == '\n' || c == '\r' || c == '\t') c = ' ';
+        // (The match near the start, a few words before it: a row cut at its
+        // right edge keeps it in view.)
+        if (const size_t m = h.snippet.find('\x02'); m != std::string::npos) {
+            size_t from = m, words = 0;
+            while (from > 0 && words < 4) {
+                --from;
+                if (h.snippet[from] == ' ' && from + 1 < m && h.snippet[from + 1] != ' ') ++words;
+            }
+            if (words == 4) h.snippet = "\xE2\x80\xA6" + h.snippet.substr(from + 1);
+        }
+        std::erase_if(h.snippet, [](char c) { return c == '\x02' || c == '\x03'; });
         out.push_back(std::move(h));
     }
     return out;
