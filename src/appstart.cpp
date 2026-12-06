@@ -923,7 +923,10 @@ void App::start_layout(FrameDesc& fd) {
     q.cells = s.box.cells.data();
     q.border_px = 0;
     q.bg = theme_.bg;
-    q.ui = true;
+    // (Its cells in the UI's face, but under the studio frame's welcome
+    // page, which covers them: drawn in that face, they were drawn after
+    // the page, over it.)
+    q.ui = !(s.page == 0 && ui_ && studio_on());
     q.code_from = s.box.code_rows();
     const Look lk = look();
     if (lk.pill > 0) {  // (the lit row a rounded bar, as in the side panel)

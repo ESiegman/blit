@@ -720,7 +720,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         // so that none is below the status bar (what still does not fit, on
         // the left, under a "More" button at the foot).
         const int count = right_side ? static_cast<int>(std::size(kRight) + script_panel_count(true)) : static_cast<int>(std::size(kLeftTop) + std::size(kLeftFoot) + script_panel_count(false));
-        const int room = (bottom - tb - pt(12)) / std::max(1, count) - gap;
+        const int room = (bottom - tb - pt(12) - (right_side ? 0 : pt(16))) / std::max(1, count) - gap;  // (the left: room for the rule above its foot)
         const int bhh = std::clamp(room, pt(26), pt(46));
         const bool named = bhh >= pt(40);
         auto tool_button = [&](Tool t, int y) {
