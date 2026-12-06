@@ -317,7 +317,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
     }
     if (!force && pane_->docs[i]->term && !term_may_close(i)) return false;  // a program still running there (appterm.cpp)
     if (!force && remote_hold_close(i)) return false;  // a save to another machine under way: closing waits for it (appremote.cpp)
-    if (pane_->docs[i]->ed.modified() && !force) {
+    if (pane_->docs[i]->ed.modified() && !force && !pane_->docs[i]->rebase) {  // (a rebase's to-do closed: nothing done, nothing to save)
         tab_show(i);  // what the question is about
         const std::string name(pane_->doc->ed.path.empty() ? std::string_view("this new file") : base_name(pane_->doc->ed.path));
         const std::string what = "Save the changes to " + name + " before closing it?";

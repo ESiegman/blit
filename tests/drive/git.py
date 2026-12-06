@@ -866,18 +866,30 @@ def test_interactive_rebase(t):
         return joined(lines(t, "frame;gitwait;command:Git: Rebase interactively onto…;key:ctrl+U;text:origin/main;key:Return;gitwait;" + script, poem))
 
     check(t, "the commits since the base, oldest first", rebase("rebasedump"), "pick C1; pick C2; pick C3; pick C4/")
-    got = rebase("key:Down;key:s;key:Down;key:r;key:ctrl+U;text:Third, better;key:Return;key:Down;key:d;rebasedump;key:cmd+s;gitwait")
+    got = rebase("key:Down;key:alt+s;key:Down;key:alt+r;key:ctrl+U;text:Third, better;key:Return;key:Down;key:alt+d;rebasedump;key:cmd+s;gitwait")
     got += " " + git(t, "ada", "log", "--format=%s|%b", "origin/main..HEAD").replace("\n", "/") + " " + "".join(f + " " for f in sorted(os.listdir(t.path("ada"))) if f != ".git")
     check(t, "squashed, reworded (its body kept) and dropped", got, "pick C1; squash C2; reword Third, better; drop C4/ Third, better|Body 3//C1|Body 1//C2//Body 2// f1.txt f2.txt f3.txt other.txt poem.txt ")
     fresh(t)
     four(t)
-    got = rebase("key:Down;key:Down;key:alt+Up;key:alt+Up;key:alt+Up;rebasedump;key:Up;key:s;rebasedump;key:cmd+s;gitwait")
+    got = rebase("key:Down;key:Down;key:alt+Up;key:alt+Up;key:alt+Up;rebasedump;key:Up;key:alt+s;rebasedump;key:cmd+s;gitwait")
     got += " " + "".join(l + " " for l in git(t, "ada", "log", "--format=%s", "origin/main..HEAD").splitlines())
     check(t, "one moved up (not past the first); a first one cannot be squashed", got, "pick C3; pick C1; pick C2; pick C4/blit: Nothing before it to fold it into/pick C3; pick C1; pick C2; pick C4/ C4 C2 C1 C3 ")
     fresh(t)
     four(t)
-    out = lines(t, "frame;gitwait;command:Git: Rebase interactively onto…;key:ctrl+U;text:origin/main;key:Return;gitwait;key:Down;key:e;key:cmd+s;gitwait;gitdump;git:continue;gitwait;gitdump", poem)
+    out = lines(t, "frame;gitwait;command:Git: Rebase interactively onto…;key:ctrl+U;text:origin/main;key:Return;gitwait;key:Down;key:alt+e;key:cmd+s;gitwait;gitdump;git:continue;gitwait;gitdump", poem)
     check(t, "an edit stops it there, as a rebase's stops are; Continue goes on", joined(re.sub(r" \| .*", "", l, count=1) for l in out), "(no branch) rebasing/main +4/")
+    # The to-do is text: a word changed, a subject rewritten on a reword
+    # line, a line taken out.
+    fresh(t)
+    four(t)
+    word = "key:Home;" + "key:shift+Right;" * 4
+    got = rebase("key:Down;" + word + "text:f;key:Down;" + word + "text:reword;key:End;text: (again);key:Down;key:Home;key:shift+End;key:BackSpace;rebasedump;key:cmd+s;gitwait")
+    got += " " + git(t, "ada", "log", "--format=%s|%b", "origin/main..HEAD").replace("\n", "/")
+    check(t, "edited as text: a fixup, a reword by its subject, one taken out", got, "pick C1; fixup C2; reword C3 (again)/ C3 (again)|Body 3//C1|Body 1//")
+    fresh(t)
+    four(t)
+    got = rebase("key:Down;key:Home;text:nonsense ;rebasedump;key:cmd+s;gitwait;tabsdump")
+    check(t, "a line that cannot be read: said, and nothing started", got, "line 2: \"nonsense\" is not something a rebase does/blit: Not started: line 2: \"nonsense\" is not something a rebase does/poem.txt | Rebase onto origin/main/")
 
 
 def test_the_status_bar(t):

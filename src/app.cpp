@@ -1191,7 +1191,7 @@ void App::request_quit() {
     std::vector<std::string> names;  // of the files with changes, in the order of their tabs
     Pane* first_pane = nullptr;
     size_t first = 0;
-    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote_saving_all(d) && !scratch_kept(d); };  // (a scratch tab is kept, not asked about)
+    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote_saving_all(d) && !scratch_kept(d) && !d.rebase; };  // (a scratch tab is kept, a rebase's to-do not saved: nothing to ask)
     for (size_t k = panes_.size(); k-- > 0;)
         for (size_t i = panes_[k]->docs.size(); i-- > 0;)
             if (unsaved_doc(*panes_[k]->docs[i])) ++unsaved, first_pane = panes_[k].get(), first = i;
@@ -1275,7 +1275,7 @@ void App::request_quit() {
         if (quit_after_ask_) return;
         for (size_t k = 0; k < panes_.size(); ++k)
             for (size_t i = 0; i < panes_[k]->docs.size(); ++i) {
-                if (!panes_[k]->docs[i]->ed.modified() || remote_saving(panes_[k]->docs[i]->id)) continue;
+                if (!panes_[k]->docs[i]->ed.modified() || remote_saving(panes_[k]->docs[i]->id) || panes_[k]->docs[i]->rebase) continue;
                 focus_pane(panes_[k].get());
                 tab_show(i);
                 quit_after_save_ = true;

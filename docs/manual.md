@@ -1604,13 +1604,21 @@ between markers) and, once none is, stages it. Then commit; or **Abort
 merge**.
 
 **Rebasing interactively.** "Git: Rebase interactively onto…" (the branch
-followed, to start with) or `i` on a commit in History lists the commits
-since that base in a tab, oldest first, each with what is to be done with
-it: `p` picks it, `r` rewords it (a new subject, the rest of its message
-kept), `e` stops at it to change it, `s` squashes it into the one before
-(their messages together), `f` fixes it up into that one (its message
-dropped), `d` drops it; Alt+Up and Alt+Down move it. Cmd+S starts the
-rebase. It stops where it was told to, or at a conflict, as below.
+followed, to start with) or `i` on a commit in History opens the to-do as
+text, as git's own editor would: a line a commit, oldest first, each an
+action, the short commit and its subject (`pick 1a2b3c4 Fix the parser`).
+It is edited as any text is: the action changed by its word or its letter
+(`p` pick, `r` reword, `e` edit, `s` squash, `f` fixup, `d` drop), lines
+moved (Alt+Up and Alt+Down) or taken out (a commit whose line is gone is
+dropped), and `exec` (`x`) and `break` (`b`) lines added. A reword line
+whose subject is changed there gives the commit that subject, the rest of
+its message kept. On a line, Alt+P, Alt+R, Alt+E, Alt+S, Alt+F and Alt+D put
+that action in one key (Alt+R asks for the new subject). Lines starting
+with `#` are not read. Cmd+S (or `:w`) starts the rebase; a line that
+cannot be read is said (*line 3: "pik" is not something a rebase does*,
+*no commit 9f9f9f9 in this rebase*, a squash with nothing before it) and
+nothing is started. It stops where it was told to, or at a conflict, as
+below.
 
 A rebase or a cherry-pick that conflicts, or a rebase told to stop, stops
 with "rebasing" or "cherry-picking" beside the branch: change or settle the

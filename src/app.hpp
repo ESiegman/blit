@@ -129,6 +129,14 @@ struct NotebookTab;  // a Jupyter notebook's tab (appnotebook.cpp)
 struct NotebookCell;  // (notebook.hpp)
 struct MergeView;    // a merge tab (appgit.cpp)
 struct RebaseView;   // an interactive rebase's tab (appgit.cpp)
+// A line of a rebase tab's to-do, read: its action, the commit (an index of
+// the tab's; none for an exec or a break, kept as it is written), and a
+// reworded commit's new subject.
+struct RebaseLine {
+    std::string action;
+    size_t item = ~size_t{0};
+    std::string reword, verbatim;
+};
 struct SettingsView;  // the settings screen's tab (appsettings.cpp)
 struct ImageView;    // an image file's tab (imagetabs.cpp)
 struct InspectRemote;  // a remote kernel's array (inspect.hpp)
@@ -3055,6 +3063,8 @@ private:
     std::string git_graph_dump();
     void git_rebase_open(const std::string& base);
     void git_rebase_lay(Doc& d);
+    void git_rebase_colour(Doc& d);
+    bool git_rebase_parse(const Doc& d, std::vector<RebaseLine>* out, std::string* why) const;
     bool git_rebase_key(const SDL_KeyboardEvent& k);
     void git_rebase_start();
     std::string git_rebase_dump();
