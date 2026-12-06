@@ -651,6 +651,14 @@ struct Syntax::Engine {
     void shift_paint(const TextEdit& e);
     void marks(Highlights* out) const;
     void shape(u32 lo, u32 hi, SyntaxStructure* out, bool paint_brackets);
+    // Other languages inside this one's strings (Syntax::injection_for), and
+    // Markdown's code blocks: painted over [lo, hi) with their own
+    // grammar's colours, their style names after the bundle's.
+    const SyntaxOptions* opt = nullptr;
+    std::string lang;
+    std::vector<std::string> extra_names;
+    void inject(u32 lo, u32 hi);
+    u8 style_for(const std::string& name);
 };
 
 // Puts `walk` on the node. From there its parents are a step away.
@@ -846,6 +854,151 @@ void Syntax::Engine::marks(Highlights* out) const {
         }
     }
     out->seal();
+}
+
+// ---------------------------------------------------------------- injections
+
+std::string Syntax::injection_for(std::string_view host, std::string_view node, std::string_view text, std::string_view before) {
+    auto lower = [](std::string_view w) {
+        std::string out(w);
+        for (char& c : out) c = static_cast<char>(std::tolower(static_cast<u8>(c)));
+        return out;
+    };
+    const bool raw = node == "raw_string_literal";
+    // A word in a comment just before the string: /* glsl */ R"(...)", or "// hlsl" on the line above.
+    if (raw) {
+        const std::string b = lower(before.substr(before.size() > 120 ? before.size() - 120 : 0));
+        const size_t block = b.rfind("/*"), line = b.rfind("//");
+        const size_t from = block == std::string::npos ? line : line == std::string::npos ? block : std::max(block, line);
+        if (from != std::string::npos) {
+            const std::string_view comment = std::string_view(b).substr(from);
+            for (const std::string_view l : {"glsl", "hlsl", "wgsl", "sql", "metal"}) {
+                const size_t at = comment.find(l);
+                if (at == std::string_view::npos) continue;
+                const size_t e = at + l.size();
+                if ((at > 0 && std::isalnum(static_cast<u8>(comment[at - 1]))) || (e < comment.size() && std::isalnum(static_cast<u8>(comment[e])))) continue;
+                return std::string(l);
+            }
+        }
+    }
+    // SQL: a string whose first word is one a statement starts with.
+    static constexpr std::string_view kHosts[] = {"python", "cpp", "c", "cuda", "rust", "go", "java", "javascript", "typescript", "lua", "ruby", "php", "bash", "kotlin", "c_sharp"};
+    if (std::ranges::find(kHosts, host) == std::end(kHosts)) return {};
+    size_t i = 0;
+    while (i < text.size() && std::isspace(static_cast<u8>(text[i]))) ++i;
+    size_t e = i;
+    while (e < text.size() && std::isalpha(static_cast<u8>(text[e]))) ++e;
+    if (e == i || e >= text.size() || !std::isspace(static_cast<u8>(text[e]))) return {};
+    const std::string word = lower(text.substr(i, e - i));
+    static constexpr std::string_view kSql[] = {"select", "insert", "update", "delete", "with", "create", "alter", "drop"};
+    if (std::ranges::find(kSql, word) == std::end(kSql)) return {};
+    // A statement, not a sentence: the word in capitals or in small
+    // letters ("Select the item" is a docstring's), and words after it that
+    // a statement of its kind has ("with you" is not one).
+    const std::string_view as_written = text.substr(i, e - i);
+    const bool upper = std::ranges::all_of(as_written, [](char c) { return std::isupper(static_cast<u8>(c)) != 0; });
+    const bool small = std::ranges::all_of(as_written, [](char c) { return std::islower(static_cast<u8>(c)) != 0; });
+    if (!upper && !small) return {};
+    const std::string rest = lower(text.substr(e, 300)) + " ";
+    auto has = [&](std::string_view w) { return rest.find(w) != std::string::npos; };
+    const bool fits = word == "select"   ? has(" from ") || has(" from\n") || rest.starts_with(" 1 ") || rest.starts_with(" *")
+                      : word == "insert" ? has(" into ")
+                      : word == "update" ? has(" set ")
+                      : word == "delete" ? has(" from ")
+                      : word == "with"   ? has(" as (") || has(" as(") || has(" recursive ")
+                                         : has(" table ") || has(" index ") || has(" view ") || has(" database ") || has(" schema ") || has(" trigger ");
+    if (!fits) return {};
+    return "sql";
+}
+
+u8 Syntax::Engine::style_for(const std::string& name) {
+    if (name.empty()) return 0;
+    {
+        std::lock_guard lk(bundle->mu);
+        const auto it = std::ranges::find(bundle->names, name);
+        if (it != bundle->names.end()) return static_cast<u8>(it - bundle->names.begin());
+        const size_t base = bundle->names.size();
+        const auto x = std::ranges::find(extra_names, name);
+        if (x != extra_names.end()) return static_cast<u8>(base + static_cast<size_t>(x - extra_names.begin()));
+        if (base + extra_names.size() >= 250) return 0;
+        extra_names.push_back(name);
+        names_sent = false;
+        return static_cast<u8>(base + extra_names.size() - 1);
+    }
+}
+
+void Syntax::Engine::inject(u32 lo, u32 hi) {
+    if (!opt || !tree || hi <= lo) return;
+    const bool markdown = lang == "markdown";
+    u32 done = 0, bytes = 0;
+    std::string buf, before;
+    // Down the tree through the nodes that meet [lo, hi), each string (or
+    // code block) once.
+    std::vector<TSNode> stack{ts_tree_root_node(tree)};
+    while (!stack.empty() && done < 64 && bytes < (256u << 10)) {
+        const TSNode n = stack.back();
+        stack.pop_back();
+        const u32 s = ts_node_start_byte(n), e = ts_node_end_byte(n);
+        if (e <= lo || s >= hi) continue;
+        const std::string_view type = ts_node_type(n);
+        std::string target;
+        u32 cs = 0, ce = 0;  // the contents
+        if (markdown && type == "fenced_code_block") {
+            for (u32 k = 0; k < ts_node_child_count(n); ++k) {
+                const TSNode c = ts_node_child(n, k);
+                const std::string_view ct = ts_node_type(c);
+                if (ct == "info_string") {
+                    std::string info(node_text(c, &buf, 64));
+                    const size_t sp = info.find_first_of(" \t{");
+                    if (sp != std::string::npos) info.resize(sp);
+                    target = Syntax::language_named(info, {}, *opt);
+                } else if (ct == "code_fence_content") {
+                    cs = ts_node_start_byte(c), ce = ts_node_end_byte(c);
+                }
+            }
+        } else if (!markdown && (type == "string_literal" || type == "raw_string_literal" || type == "string")) {
+            for (u32 k = 0; k < ts_node_child_count(n); ++k) {
+                const TSNode c = ts_node_child(n, k);
+                const std::string_view ct = ts_node_type(c);
+                if (ct == "string_content" || ct == "raw_string_content" || ct == "string_fragment") {
+                    if (!cs) cs = ts_node_start_byte(c);
+                    ce = ts_node_end_byte(c);
+                }
+            }
+            if (ce > cs) {
+                const u32 b0 = s > 120 ? s - 120 : 0;
+                before.clear();
+                snap.copy(b0, s - b0, &before);
+                buf.clear();
+                snap.copy(cs, std::min<u32>(ce - cs, 4096), &buf);
+                target = Syntax::injection_for(lang, type, buf, before);
+                if (target == lang) target.clear();
+            }
+        } else {
+            for (u32 k = ts_node_child_count(n); k-- > 0;) stack.push_back(ts_node_child(n, k));
+            continue;
+        }
+        if (target.empty() || ce <= cs || ce - cs > (64u << 10) || !Syntax::installed(target, *opt)) continue;
+        {
+            // (only a grammar whose query is ready: one still compiling is
+            // left for a later pass rather than holding this one up)
+            std::string err;
+            const std::shared_ptr<Bundle> other = get_bundle(parser_of(target, *opt), *opt, &err);
+            if (!other) continue;
+            std::lock_guard lk(other->mu);
+            if (!(other->whole_done && !other->whole.empty()) && !(other->parts_done && other->parts_usable && !other->parts.empty())) continue;
+        }
+        std::string inner;
+        snap.copy(cs, ce - cs, &inner);
+        std::vector<u8> styles;
+        std::vector<std::string> names;
+        if (!Syntax::highlight_text(target, inner, *opt, &styles, &names)) continue;
+        ++done;
+        bytes += ce - cs;
+        u8 map[256];
+        for (size_t k = 0; k < 256; ++k) map[k] = k < names.size() ? style_for(names[k]) : 0;
+        for (u32 k = std::max(cs, std::max(lo, paint_lo)); k < std::min({ce, hi, paint_hi}); ++k) paint[k - paint_lo] = map[styles[k - cs]];
+    }
 }
 
 // ---------------------------------------------------------------- shape
@@ -1441,6 +1594,8 @@ bool Syntax::attach(const Buffer& buf, const std::string& lang, const SyntaxOpti
     held_.store(opt.hold_full_parse);
     attached_ns_ = now_ns();
     engine_ = new Engine;
+    engine_->opt = &opt_;
+    engine_->lang = lang_;
     thread_ = DeepThread(kSyntaxStack, [this] { run(); });
     return true;
 }
@@ -1801,6 +1956,7 @@ void Syntax::work(Job& job) {
             e.use(pick);
             e.paint_valid = false;  // repaint with the query now in use
             e.names_sent = false;
+            e.extra_names.clear();  // (the bundle's names may have grown: the injected ones' ids come after them again)
             if (first) {
                 std::lock_guard lk2(mu_);
                 stats_.setup_ms = since(attached_ns_);
@@ -1817,6 +1973,7 @@ void Syntax::work(Job& job) {
         if (!e.names_sent) {
             std::lock_guard lk(e.bundle->mu);
             out.names = e.bundle->names;
+            out.names.insert(out.names.end(), e.extra_names.begin(), e.extra_names.end());
             out.has_names = true;
             e.names_sent = true;
         }
@@ -1840,6 +1997,7 @@ void Syntax::work(Job& job) {
         e.paint_hi = hi;
         e.paint_valid = true;
         e.paint_caps(lo, hi);
+        e.inject(lo, hi);
         e.shape(lo, hi, &e.shaped, true);
         return true;
     };
@@ -1910,6 +2068,7 @@ void Syntax::work(Job& job) {
         const u64 t0 = now_ns();
         if (!e.collect(vlo, vhi, gone)) return;
         e.paint_caps(vlo, vhi);
+        e.inject(vlo, vhi);
         e.shape(vlo, vhi, &e.shaped, true);
         send();
         std::lock_guard lk(mu_);
