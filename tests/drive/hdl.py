@@ -365,6 +365,7 @@ def wrun(t, p, script, **kw):
     open in a split on the right, top.sv on the left."""
     import shutil
     shutil.rmtree(p + "/.blit", ignore_errors=True)
+    shutil.rmtree(t.state(p, "waves"), ignore_errors=True)
     return run(t, "workdir:%s;key:cmd+\\;open:%s/sim.vcd;frame;wavewait;%s" % (p, p, script), p + "/top.sv", cwd=p, **kw)
 
 
@@ -916,8 +917,8 @@ def test_ila(t):
     # The ILA tab, with Vivado's Tcl session (a stand-in: no board here):
     # the probes file the project has, each probe's trigger, the settings;
     # Right steps the operator, Enter types a value or a setting, each sent
-    # as set_property; r arms and waits, the capture written in the
-    # project's .blit/ila and opened in a wave tab at its trigger; p
+    # as set_property; r arms and waits, the capture written in the ila/
+    # blit keeps for the project (its state folder) and opened in a wave tab at its trigger; p
     # programs with the .bit beside the probes file.
     import os
     import shutil
@@ -958,7 +959,7 @@ def test_ila(t):
     lines = [l for l in t.once(show + "key:r;ilawait;frame;iladump;frame;wavewait;wavedump", P + "/rtl/ila_top.v", size="1400x900", env=env) if not l.startswith("[")]
     dump = next((l for l in lines if l.startswith("ILA: ")), "")
     t.check("r: armed and waited for", "run_hw_ila hw_ila_1" in open(log).read().split("\n"), True)  # (after the probes file each new session sets)
-    t.check("the capture written in the project", os.path.exists(P + "/.blit/ila/capture-001.csv"), True)
+    t.check("the capture kept for the project", os.path.exists(t.state(P, "ila", "capture-001.csv")), True)
     t.check("said, and listed", "| Captured: capture-001.csv |" in dump and re.search(r"\| Captures \| capture-001\.csv +\d\d:\d\d:\d\d", dump) is not None, True)
     wave = next((l for l in lines if l.startswith("capture-001.csv: ")), "")
     t.check("opened in a wave tab, the cursor at the trigger", wave.startswith("capture-001.csv: read, cursor 100"), True)
@@ -966,7 +967,7 @@ def test_ila(t):
     open(log, "w").close()
     run(t, show + "key:t;ilawait;frame;command:Show the ILA;frame;ilawait;frame;key:p;ilawait;frame;iladump", P + "/rtl/ila_top.v", env=env)  # (the capture opens its waves in front: the ILA tab again for p)
     said = open(log).read()
-    t.check("t: captured at once", "run_hw_ila -trigger_now hw_ila_1" in said and os.path.exists(P + "/.blit/ila/capture-002.csv"), True)
+    t.check("t: captured at once", "run_hw_ila -trigger_now hw_ila_1" in said and os.path.exists(t.state(P, "ila", "capture-002.csv")), True)
     t.check("p: programmed with the .bit beside the probes file", "program %s/build/ila_top.bit" % P in said, True)
 
 

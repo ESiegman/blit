@@ -258,19 +258,20 @@ def gbench(times):
 
 
 def test_benchmarks(t):
-    # Benchmark results: a run kept beside the project with the power state
-    # (.blit/bench/), two compared in the table view: each benchmark's base,
-    # new and change, faster or slower only beyond the noise (a U test with
-    # each run's time); hyperfine's, and blit's bench tool's sides.
+    # Benchmark results: a run kept for the project with the power state
+    # (in blit's state folder, not the project's .blit), two compared in
+    # the table view: each benchmark's base, new and change, faster or
+    # slower only beyond the noise (a U test with each run's time);
+    # hyperfine's, and blit's bench tool's sides.
     t.init(INIT)
     import json as j
     t.write("p/base.json", gbench({"BM_fast": [100, 101, 99, 100, 102], "BM_same": [50, 52, 48, 51, 49], "BM_gone": [10, 10, 10]}))
     t.write("p/new.json", gbench({"BM_fast": [80, 81, 79, 80, 82], "BM_same": [51, 49, 50, 52, 48], "BM_new": [5, 5, 5]}))
     p = t.path("p")
     out = t.once("workdir:%s;open:%s/new.json;frame;command:Keep the benchmark results\u2026;frame;messagewait:Kept as" % (p, p), p + "/new.json", size="1400x700")
-    kept = sorted(os.listdir(t.path("p/.blit/bench"))) if os.path.isdir(t.path("p/.blit/bench")) else []
+    kept = sorted(os.listdir(t.state(t.path("p"), "bench"))) if os.path.isdir(t.state(t.path("p"), "bench")) else []
     t.check("kept: the results and what they were made in", [re.sub(r"^[0-9-]{17}", "WHEN", k) for k in kept], ["WHEN.json", "WHEN.meta"])
-    meta = open(t.path("p/.blit/bench", kept[1])).read() if len(kept) > 1 else ""
+    meta = open(t.state(t.path("p"), "bench", kept[1])).read() if len(kept) > 1 else ""
     t.check("its power state, said", "power " in meta and "power unknown" not in meta if t.mac else "power " in meta, True)
     got = run(t, "workdir:%s;command:Compare benchmark results\u2026;frame;key:Down;key:Return;frame;text:%s/base.json;key:Return;frame;key:Up;key:Up;key:Up;key:Return;frame;text:%s/new.json;key:Return;tablewait;frame;tabledump;tabsdump" % (p, p, p), p + "/new.json")
     t.check("the comparison: faster beyond the noise, the same within it, each side's own", got.split(" ;; ")[0],
@@ -294,7 +295,7 @@ def test_benchmarks(t):
 
 def test_a_bench_tasks_results_kept(t):
     # A task's run that writes benchmark results keeps them by itself
-    # (.blit/bench/, with the power state): the file its command names
+    # (blit's state folder's bench/ for the project, with the power state): the file its command names
     # (--benchmark_out), else its output when that is a run's JSON; a task
     # whose output is other JSON keeps nothing.
     t.init(INIT)
@@ -309,11 +310,11 @@ def test_a_bench_tasks_results_kept(t):
     p = t.path("p")
 
     def kept():
-        d = t.path("p/.blit/bench")
+        d = t.state(t.path("p"), "bench")
         return sorted(re.sub(r"^[0-9-]{17}", "WHEN", k) for k in os.listdir(d)) if os.path.isdir(d) else []
 
     def meta():
-        d = t.path("p/.blit/bench")
+        d = t.state(t.path("p"), "bench")
         m = [k for k in sorted(os.listdir(d)) if k.endswith(".meta")] if os.path.isdir(d) else []
         return open(os.path.join(d, m[-1])).read() if m else ""
 
@@ -323,7 +324,7 @@ def test_a_bench_tasks_results_kept(t):
     t.check("the file its command names kept, with the power state", (kept(), meta().split("\n")[0].replace(t.dir, "@"), "power " in meta()), (["WHEN.json", "WHEN.meta"], "from @/p/out.json", True))
     t.check("said", any("Kept as" in l and "google benchmark, 1 benchmarks" in l for l in got), True)
     import shutil
-    shutil.rmtree(t.path("p/.blit/bench"))
+    shutil.rmtree(t.state(t.path("p"), "bench"))
     t.once("workdir:%s;frame;buildsettle;buildrun:Bench as output;buildwait;messagewait:Kept as" % p, size="1000x700")
     t.check("its output kept when that is a run's JSON", (kept(), meta().split("\n")[0]), (["WHEN.json", "WHEN.meta"], "from the output of Bench as output"))
 

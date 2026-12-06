@@ -899,7 +899,7 @@ void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string
     t.cmd = cmd + program + (t.args.empty() ? "" : " " + t.args);
     // ROCm's preset: the run with rocr-debug-agent (ROCr loads the tools
     // HSA_TOOLS_LIB names), which writes the waves of a GPU fault to its
-    // --output, a file of the configuration's in .blit/gpu-dumps (taken away
+    // --output, a file of the configuration's in the project's gpu-dumps (taken away
     // first; the program's pid beside it, .pid, for "Dump the GPU's waves").
     // The library is looked for where the run is, under ROCm's folders, and
     // added to any already named. Only for Run: not under a
@@ -909,7 +909,9 @@ void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string
         split_remote(root, &h, &there);
         std::string name;
         for (const char c : t.name) name += std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.' ? c : '-';
-        const std::string dump = (there.empty() ? std::string(".") : there) + "/" + kGpuDumps + "/" + (name.empty() ? std::string("run") : name) + ".txt";
+        // (Where blit keeps the project's state; on another machine, its .blit/gpu-dumps there.)
+        const std::string kept = !is_remote(root) ? project_state(root.empty() ? full_path(".") : root, kGpuDumps) : (there.empty() ? std::string(".") : there) + "/.blit/" + kGpuDumps;
+        const std::string dump = kept + "/" + (name.empty() ? std::string("run") : name) + ".txt";
         static constexpr const char* kScript =
             "f=$1; shift; found=; "
             "for d in \"${ROCM_PATH:-/opt/rocm}/lib\" /opt/rocm*/lib /opt/rocm/core-*/lib; do "

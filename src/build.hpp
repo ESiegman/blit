@@ -187,7 +187,7 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
 // validation, a HUD or a trace is a choice rather than a copy of each
 // configuration. A capture preset among them: "capture": "metal" (the
 // program run with MTL_CAPTURE_ENABLED=1, and "Capture a frame" takes one
-// with gpucapture, into .blit/captures), or "capture": "rocm" (Run runs
+// with gpucapture, into the project's "captures", fsio.hpp's project_state), or "capture": "rocm" (Run runs
 // the program with ROCm's rocr-debug-agent, whose dump of a GPU fault is
 // opened after the run fails).
 struct RunEnvironment {
@@ -197,8 +197,8 @@ struct RunEnvironment {
 struct RunEnvironments {
     std::vector<RunEnvironment> list;  // (in the file's order)
 };
-inline constexpr const char* kCaptures = ".blit/captures";  // where captures go, from the folder
-inline constexpr const char* kGpuDumps = ".blit/gpu-dumps";  // where rocr-debug-agent's dumps go ("capture": "rocm")
+inline constexpr const char* kCaptures = "captures";  // where captures go (fsio.hpp's project_state)
+inline constexpr const char* kGpuDumps = "gpu-dumps";  // where rocr-debug-agent's dumps go ("capture": "rocm"; project_state's)
 inline constexpr const char* kGpuDumpWord = "blit-gpu-dump";  // (the run's word before its dump's file)
 // The file a run's rocr-debug-agent writes its dump to, as its command
 // says ("capture": "rocm"'s, or ROCM_DEBUG_AGENT_OPTIONS's --output=FILE;

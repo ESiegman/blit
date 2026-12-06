@@ -10,6 +10,7 @@
 #include <cstring>
 #include <limits>
 
+#include "fsio.hpp"
 #include "json.hpp"
 
 namespace blit {
@@ -611,9 +612,7 @@ std::string wave_view_path(const std::string& root, const std::string& dump) {
     const size_t slash = dump.find_last_of('/');
     std::string stem = slash == std::string::npos ? dump : dump.substr(slash + 1);
     if (const size_t dot = stem.find_last_of('.'); dot != std::string::npos && dot > 0) stem.resize(dot);
-    std::string dir = root;
-    while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
-    return dir + "/.blit/waves/" + stem + ".json";
+    return project_state(root, "waves") + "/" + stem + ".json";
 }
 
 }  // namespace blit

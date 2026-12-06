@@ -6,7 +6,7 @@
 // wait, Enter to type each. r arms it and waits for the trigger, t
 // captures at once, p programs the FPGA with the .bit beside the probes
 // file, R reads it all again. Each capture is written in Vivado's CSV form
-// in the project's .blit/ila folder and opened in a wave tab (the cursor
+// in the ila folder blit keeps for the project (project_state) and opened in a wave tab (the cursor
 // at the trigger); the captures are listed under the form, Enter opening
 // one. Every change is sent to Vivado as it is made, and what Vivado has
 // is shown: the form is the ILA's own.
@@ -102,10 +102,11 @@ void App::ila_show() {
     if (u.bit.empty() && !bits.empty()) u.bit = u.root + "/" + bits.front().path;
     // (The captures kept in the project.)
     u.captures.clear();
-    std::vector<FsEntry> kept = fs_list(u.root + "/.blit/ila");
+    const std::string ila = project_state(u.root, "ila");
+    std::vector<FsEntry> kept = fs_list(ila);
     std::ranges::sort(kept, [](const FsEntry& a, const FsEntry& b) { return a.name > b.name; });
     for (const FsEntry& e : kept)
-        if (!e.dir && e.name.ends_with(".csv")) u.captures.emplace_back(u.root + "/.blit/ila/" + e.name, std::string());
+        if (!e.dir && e.name.ends_with(".csv")) u.captures.emplace_back(ila + "/" + e.name, std::string());
     Doc* d = debug_tab(u.doc, "ILA");
     d->no_numbers = true;
     ila_fill(-1);
@@ -168,9 +169,9 @@ void App::ila_capture(bool now) {
     }
     char name[32];
     std::snprintf(name, sizeof name, "capture-%03u.csv", n);
-    const std::string path = u.root + "/.blit/ila/" + name;
+    const std::string path = project_state(u.root, "ila") + "/" + name;
     std::string err;
-    if (!fs_mkdirs(u.root + "/.blit/ila", &err)) return notify(err, 1);
+    if (!fs_mkdirs(project_state(u.root, "ila"), &err)) return notify(err, 1);
     u.busy = IlaUi::kWaiting;
     u.since_ns = now_ns();
     u.shown_s = 0;

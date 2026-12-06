@@ -1000,7 +1000,8 @@ def test_run_configurations(t):
     t.check("Metal's capture preset: MTL_CAPTURE_ENABLED", run(t, r, e + ";key:Return;key:Return;frame;runconfdump"), 'hello | debug: hello one in build GREETING=hi MTL_CAPTURE_ENABLED=1 | profile: hello one in build GREETING=hi MTL_CAPTURE_ENABLED=1')
     t.check('and round to none again', run(t, r, e + ";key:Return;key:Return;key:Return;frame;runconfdump"), 'hello | debug: hello one in build GREETING=hi | profile: hello one in build GREETING=hi')
     # "Capture a frame" under Metal's preset: gpucapture takes one of the
-    # program the Run button runs, into .blit/captures; not running, said.
+    # program the Run button runs, into the captures blit keeps for the
+    # project (its state folder); not running, said.
     # (On a Mac with Xcode's gpucapture and a Metal device.)
     if t.mac and shutil.which("gpucapture"):
         m = t.path("metal")
@@ -1016,8 +1017,9 @@ def test_run_configurations(t):
             for pid in r2.stdout.split():
                 subprocess.run(["kill", pid])
         stamp = lambda s: re.sub(r"-[0-9]{8}-[0-9]{6}\.", "-TIME.", s)
-        caps = " ".join(stamp(f) for f in sorted(os.listdir(m + "/.blit/captures"))) if os.path.isdir(m + "/.blit/captures") else ""
-        t.check("Capture a frame: gpucapture's, into .blit/captures", "%s ;; %s ;; %s" % (c, stamp(got), caps), 'blit: The program is not running: Run it first, in this environment ;; blit: Captured .blit/captures/spin-TIME.gputrace ;; spin-TIME.gputrace')
+        kept = t.state(m, "captures")
+        caps = " ".join(stamp(f) for f in sorted(os.listdir(kept))) if os.path.isdir(kept) else ""
+        t.check("Capture a frame: gpucapture's, into the captures blit keeps for the project", "%s ;; %s ;; %s" % (c, stamp(got).replace(kept, "@"), caps), 'blit: The program is not running: Run it first, in this environment ;; blit: Captured @/spin-TIME.gputrace ;; spin-TIME.gputrace')
     else:
         print("build: Capture a frame skipped (Metal's gpucapture is a Mac's)")
     t.write("rc/.blit/run.json", '{ "configurations": [ { "name": "x" } ] }\n')
