@@ -3896,7 +3896,22 @@ void App::cdb_check(const std::string& path) {
         if (path.ends_with(h)) return;
     if (!cdb_) cdb_ = std::make_shared<CdbUi>();
     if (!cdb_->asked.insert(path).second) return;
-    const std::string root = panel_root() ? *panel_root() : parent_of(path);
+    // (A file opened alone: its project is the folder above it that has a
+    // database, as clangd looks for one, else its repository's.)
+    std::string root = panel_root() ? *panel_root() : std::string();
+    if (root.empty()) {
+        std::string repo;
+        int up = 0;
+        for (std::string dir = parent_of(path); !dir.empty() && up < 8; dir = parent_of(dir), ++up) {
+            if (fs_kind(dir + "/compile_commands.json") == 1 || fs_kind(dir + "/build/compile_commands.json") == 1) {
+                root = dir;
+                break;
+            }
+            if (repo.empty() && fs_kind(dir + "/.git") != 0) repo = dir;
+            if (parent_of(dir) == dir) break;
+        }
+        if (root.empty()) root = repo.empty() ? parent_of(path) : repo;
+    }
     std::shared_ptr<CdbUi> keep = cdb_;
     cdb_->threads.emplace_back([keep, path, root](std::stop_token) {
         std::string db;

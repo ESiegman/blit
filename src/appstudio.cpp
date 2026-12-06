@@ -24,6 +24,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <set>
+#include <tuple>
 
 #include "app.hpp"
 #include "fsio.hpp"
@@ -118,6 +120,7 @@ struct App::Studio {
     std::vector<Spot> spots;  // this frame's
     Hit hover = kHNone;
     int hover_arg = -1;
+    bool tip_off = false;  // (clicked: its tooltip not drawn again until the mouse is over something else)
     bool in_status = false;  // the mouse is over the status bar (its parts light under it)
     // The run chooser: which half is open (0 none, 1 the task, 2 the target),
     // its rows, the one lit, and where it hangs from.
@@ -664,7 +667,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             ui.icon(target_icon(tk), mid + pt(10), by + (bh - pt(14)) / 2, pt(14), target_ink(c, tk));
             ui.text(mid + pt(31), by, bh, tname, title_pt, c.text, false, pt(130));
             ui.icon(UiIcon::kChevronDown, mid + pt(31) + tw2 + pt(6), by + (bh - pt(9)) / 2, pt(9), c.muted);
-            spot(x0, by, mid, by + bh, kHTask, 0, (system.empty() ? std::string() : system + ": ") + "the task Build and Run run");
+            spot(x0, by, mid, by + bh, kHTask, 0, system.empty() ? std::string("The task Run runs") : "The " + system + " task Run runs");
             spot(mid, by, mid + half2, by + bh, kHTarget, 0, "What it runs on");
             r -= pt(10);
         }
@@ -717,7 +720,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         // so that none is below the status bar (what still does not fit, on
         // the left, under a "More" button at the foot).
         const int count = right_side ? static_cast<int>(std::size(kRight) + script_panel_count(true)) : static_cast<int>(std::size(kLeftTop) + std::size(kLeftFoot) + script_panel_count(false));
-        const int room = (bottom - tb - pt(12)) / std::max(1, count) - gap;
+        const int room = (bottom - tb - pt(12) - (right_side ? 0 : pt(16))) / std::max(1, count) - gap;  // (the left: room for the rule above its foot)
         const int bhh = std::clamp(room, pt(26), pt(46));
         const bool named = bhh >= pt(40);
         auto tool_button = [&](Tool t, int y) {
@@ -745,9 +748,27 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             std::string badge;
             const float* bink = c.muted;
             if (t == kTProblems) {
-                u32 errors = build_counts_.errors, warnings = build_counts_.warnings;
-                for (const ProblemFile& f : lsp_.problems())
-                    for (const ProblemFile::Item& it : f.items) (it.severity == 1 ? errors : warnings) += it.severity <= 2;
+                // (The build's and the language servers', one both found, in the
+                // same file on the same line as serious, counted once, as the
+                // status bar counts them: worked out again as either changes.)
+                static u64 seen_lsp = ~0ull, seen_build = ~0ull;
+                static u32 lsp_errors = 0, lsp_warnings = 0;
+                if (seen_lsp != lsp_.diagnostics_generation() || seen_build != build_counts_.prob_gen) {
+                    seen_lsp = lsp_.diagnostics_generation(), seen_build = build_counts_.prob_gen;
+                    lsp_errors = lsp_warnings = 0;
+                    std::multiset<std::tuple<std::string, u32, u8>> built;
+                    for (const BuildProblem& p : build_problems()) built.emplace(p.path, p.line, p.severity);
+                    for (const ProblemFile& f : lsp_.problems())
+                        for (const ProblemFile::Item& it : f.items) {
+                            if (it.severity > 2) continue;
+                            if (const auto b = built.find({f.path, it.line + 1, it.severity}); b != built.end()) {
+                                built.erase(b);
+                                continue;
+                            }
+                            ++(it.severity == 1 ? lsp_errors : lsp_warnings);
+                        }
+                }
+                u32 errors = build_counts_.errors + lsp_errors, warnings = build_counts_.warnings + lsp_warnings;
                 if (errors) badge = std::to_string(errors), bink = c.red;
                 else if (warnings) badge = std::to_string(warnings), bink = c.amber;
             } else if (t == kTGit) {
@@ -965,7 +986,7 @@ void App::studio_end_layout(int w, int h, FrameDesc& fd) {
         s.spots.push_back({0, 0, w, h, kHMenuBack, 0, {}});
     }
     // A tooltip under what the mouse is over, in the toolbar and the strips.
-    if (!s.menu && s.hover != kHNone && s.hover != kHMenuBack && mouse_x_ >= 0 && fd.popup_count < std::size(fd.popups)) {
+    if (!s.menu && !s.tip_off && s.hover != kHNone && s.hover != kHMenuBack && mouse_x_ >= 0 && fd.popup_count < std::size(fd.popups)) {
         const Studio::Spot* at = nullptr;
         for (const Studio::Spot& sp : s.spots)
             if (sp.hit == s.hover && sp.arg == std::max(0, s.hover_arg) && !sp.tip.empty()) at = &sp;
@@ -1154,6 +1175,7 @@ bool App::studio_mouse_motion(const SDL_MouseMotionEvent& m) {
     if (s.menu && hit == kHMenuRow && arg != s.sel) s.sel = arg, dirty_ = true;
     if (hit != s.hover || arg != s.hover_arg) {
         s.hover = hit, s.hover_arg = arg;
+        s.tip_off = false;
         dirty_ = true;
     }
     return hit != kHNone || s.menu;
@@ -1182,6 +1204,7 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
     const Hit hit = at->hit;
     const int arg = at->arg;
     dirty_ = true;
+    s.tip_off = true;  // (what it opens, a dialog, a menu, is what the user looks at now)
     if (s.menu && hit != kHMenuRow && hit != kHMenuFoot) {
         const int was = s.menu;
         s.menu = 0;

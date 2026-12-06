@@ -1696,6 +1696,7 @@ private:
     void prof_gpu_check();  // (whether the program has the GPU's code in it, asked again when it changes)
     std::string prof_program();  // what Record runs: the one chosen, else the program the folder's build made
     bool prof_gpu_known() const;     // (that, for the tests: known now)
+    void prof_kind_default();         // the kind to record, as whether it has the GPU's code says
     std::string prof_kind_word() const;  // (what the next recording is of, for the tests: "time", "gputrace", ...)
     void prof_keep(const std::shared_ptr<Profile>& p);
     void prof_open_kept(const std::string& path);

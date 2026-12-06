@@ -159,6 +159,7 @@ std::vector<Leaf> leader_tree() {
     cmd("gd", "diff project", "Git: Show all the changes");
     cmd("gD", "diff file with\xE2\x80\xA6", "Git: Compare the file with\xE2\x80\xA6");
     cmd("gm", "merge conflicts", "Git: Merge the file's conflicts");
+    cmd("gM", "merge branch\xE2\x80\xA6", "Git: Merge another branch\xE2\x80\xA6");
     cmd("gz", "stash", "Git: Stash");
     cmd("gZ", "pop stash", "Git: Pop the latest stash");
     cmd("gR", "rebase -i onto\xE2\x80\xA6", "Git: Rebase interactively onto\xE2\x80\xA6");
@@ -237,6 +238,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dw", "watch live\xE2\x80\xA6", "Watch live\xE2\x80\xA6");
     cmd("dA", "attach to process", "Attach the debugger to a process\xE2\x80\xA6");
     cmd("dk", "core file\xE2\x80\xA6", "Debug a core file\xE2\x80\xA6");
+    cmd("dt", "test at cursor", "Debug the test at the cursor");
     group("dR", "rr");
     cmd("dRr", "record", "Record the program with rr");
     cmd("dRp", "replay\xE2\x80\xA6", "Replay an rr recording\xE2\x80\xA6");

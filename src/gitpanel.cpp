@@ -576,6 +576,23 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             if (host_.confirm("Throw away the changes to " + std::string(name_of(name)) + " that are not staged? This cannot be undone.", "Discard"))
                 run({"restore", "--", name}, "Discard");
             break;
+        case kActIgnore: {
+            if (!entry || entry->index != '?') break;
+            const std::string file = g.status.root + "/.gitignore";
+            std::string text, err;
+            fs_read(file, &text, 4u << 20);
+            if (!text.empty() && text.back() != '\n') text += '\n';
+            text += "/" + name + "\n";  // (from the top: this one, not every file of the name)
+            if (!fs_write(file, text, &err)) {
+                g.note = "Could not write .gitignore: " + err;
+                g.note_bad = true;
+                break;
+            }
+            g.note = name + " added to .gitignore";
+            g.note_bad = false;
+            git_.refresh();
+            break;
+        }
         case kActOpenFile:
             if (!name.empty()) host_.open_path(full.c_str());
             break;
@@ -1098,7 +1115,10 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
                     const GitGraphRow& gr = g.graph[row.index];
                     for (size_t k = 0; k < gr.cells.size() && at + 8 < cols; ++k, ++at) {
                         if (gr.cells[k] == U' ') continue;
-                        put(box, font, r, at, utf8_of(gr.cells[k]), tl_guides ? Ink{kInkGuide + gr.lanes[k] % tl_guides, 0} : ink::kMuted);
+                        // (The commit's dot in the text's ink, bold: a theme's guide inks,
+                        // faint on purpose for the lines between, would lose it.)
+                        if (gr.cells[k] == U'\u25CF') put(box, font, r, at, utf8_of(gr.cells[k]), Ink{ink::kText.ink, Font::kBold});
+                        else put(box, font, r, at, utf8_of(gr.cells[k]), tl_guides ? Ink{kInkGuide + gr.lanes[k] % tl_guides, 0} : ink::kMuted);
                     }
                     ++at;
                 }
@@ -1179,6 +1199,7 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
         } else if (e.index == '?' || e.conflict) {
             add("Enter", "open", kActOpenDiff);
             add("Right", "stage", kActStage);
+            if (e.index == '?') add("i", "ignore", kActIgnore);
         } else {
             add("Enter", "diff", kActOpenDiff);
             add("Right", "stage", kActStage);
@@ -1451,7 +1472,11 @@ bool GitPanel::git_panel_key(const SDL_KeyboardEvent& k) {
         case SDLK_C:
             if (kind == kRowCommit && !g.log_of.empty() && g.log_of != g.status.branch) git_do(kActPick);
             return changed();
-        case SDLK_I:  // an interactive rebase of the commits from this one on
+        case SDLK_I:  // an interactive rebase of the commits from this one on; a file git does not know, ignored
+            if (kind == kRowEntry && !(row->index & kStagedBit) && g.status.entries[row->index & ~kStagedBit].index == '?') {
+                git_do(kActIgnore);
+                return changed();
+            }
             if (kind == kRowCommit && g.log_of.empty() && g.log_find.empty() && g.sel >= 0) {
                 const std::string hash = g.name_of_row(g.rows[static_cast<size_t>(g.sel)]);
                 if (!hash.empty()) host_.rebase_open(hash + "~1");
@@ -1480,6 +1505,51 @@ bool GitPanel::git_panel_key(const SDL_KeyboardEvent& k) {
 // A click in the panel while the Git tab shows; (row, col) are cells of the panel.
 void GitPanel::git_panel_click(int row, int col, const SDL_MouseButtonEvent& b) {
     State& g = *s_;
+    if (b.button == SDL_BUTTON_RIGHT && row >= 2) {  // a branch's, a file's or a commit's menu: what its keys do, by name
+        const size_t i = g.top + static_cast<size_t>(row - 2);
+        if (static_cast<u32>(row) >= g.foot_row || i >= g.rows.size()) return;
+        const State::Row r = g.rows[i];
+        std::vector<std::pair<std::string, u32>> acts;
+        if (r.kind == kRowBranch) {
+            const GitBranch& br = g.branches[r.index];
+            if (!br.current) {
+                acts.push_back({"Switch to " + br.name, kActSwitch});
+                acts.push_back({"Merge " + br.name + " into " + g.status.branch, kActMerge});
+                acts.push_back({"Rebase " + g.status.branch + " onto " + br.name, kActRebase});
+            }
+            acts.push_back({"Show its history", kActHistory});
+            if (!br.current && !br.remote) acts.push_back({"Delete " + br.name + "\xE2\x80\xA6", kActDeleteBranch});
+        } else if (r.kind == kRowEntry) {
+            const GitEntry& e = g.status.entries[r.index & ~kStagedBit];
+            const bool staged = r.index & kStagedBit;
+            acts.push_back({e.index == '?' ? "Open" : "Show the changes", kActOpenDiff});
+            acts.push_back({staged ? "Unstage" : "Stage", staged ? kActUnstage : kActStage});
+            if (!staged && e.index == '?') acts.push_back({"Ignore (.gitignore)", kActIgnore});
+            if (!staged && e.index != '?' && !e.conflict) acts.push_back({"Discard the changes\xE2\x80\xA6", kActDiscard});
+            acts.push_back({"Open the file", kActOpenFile});
+        } else if (r.kind == kRowCommit) {
+            acts.push_back({"Show the commit", kActShowCommit});
+            if (!g.log_of.empty() && g.log_of != g.status.branch) acts.push_back({"Cherry-pick onto " + g.status.branch, kActPick});
+        } else {
+            return;
+        }
+        g.input = 0;
+        g.pick(static_cast<int>(i));
+        ++gen_;
+        host_.redraw();
+        std::vector<std::string> names;
+        std::vector<u32> codes;
+        for (auto& [name, act] : acts) names.push_back(std::move(name)), codes.push_back(act);
+        host_.choose_item(g.name_of_row(r).empty() ? std::string("Git") : g.name_of_row(r), std::move(names), [this, codes, i](int k) {
+            if (k < 0 || static_cast<size_t>(k) >= codes.size()) return;
+            State& g2 = *s_;
+            if (i < g2.rows.size()) g2.pick(static_cast<int>(i));
+            git_do(codes[static_cast<size_t>(k)]);
+            ++gen_;
+            host_.redraw();
+        });
+        return;
+    }
     if (b.button != SDL_BUTTON_LEFT || row < 2) return;
     ++gen_;
     host_.redraw();
@@ -1600,7 +1670,7 @@ void GitPanel::git_command(std::string_view name, const std::string& arg) {
         const char* name;
         u32 action;
     } known[] = {{"commit", kActCommit},       {"amend", kActAmend},       {"pull", kActPull},           {"push", kActPush},           {"fetch", kActFetch},
-                 {"stage", kActStage},         {"unstage", kActUnstage},     {"discard", kActDiscard},     {"diff", kActOpenDiff},
+                 {"stage", kActStage},         {"unstage", kActUnstage},     {"discard", kActDiscard},     {"diff", kActOpenDiff},       {"ignore", kActIgnore},
                  {"open", kActOpenFile},       {"switch", kActSwitch},       {"merge", kActMerge},         {"delete", kActDeleteBranch},
                  {"branch", kActNewBranch},    {"stageall", kActStageAll},   {"abort", kActAbortMerge},    {"show", kActShowCommit},
                  {"blame", kActBlame},         {"refresh", kActRefresh},     {"cancel", kActCancel},       {"init", kActInit},
