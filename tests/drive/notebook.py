@@ -1049,4 +1049,4 @@ def test_remote_array_as_picture(t):
             "blit-picture-PID-1.npy: inspect ready npy <f4 (500, 750) 3000x2000x1 overview 750x500 at step 4 parts 1 part 0,0 1500x1000 at step 2 ")
     t.check("actual size: a part at step 1", re.search(r"parts (\d+) part \S+ \S+ at step (\d+)", got[1]).groups() if len(got) > 1 and " part " in got[1] else None, ("2", "1"))
     m = re.search(r"under (\d+),(\d+)\s+(\S+)", got[2]) if len(got) > 2 else None
-    t.check("the value under the mouse: the array's", bool(m) and float(m.group(3)) == int(m.group(1)) + 10000 * int(m.group(2)), True)
+    t.check("the value under the mouse: the array's", bool(m) and abs(float(m.group(3)) - (int(m.group(1)) + 10000 * int(m.group(2)))) <= 1e-5 * float(m.group(3)), True)  # (as shown: 6 significant digits)

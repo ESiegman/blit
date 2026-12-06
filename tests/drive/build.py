@@ -695,6 +695,7 @@ def test_real_sanitizer_reports(t):
         t.path("none"),
         "open:%s;frame;term;frame;termwait:$;text:echo ../notes.txt:2:3: h''ere;key:Return;termwait:here;frame;termclick:notes.txt:2;frame;statusdump" % t.path("notes.txt"),
         env={"BLIT_TERM_SHELL": "exec env PS1='$ ' /bin/sh -i"},
+        size="1400x900",  # (room in the status bar for the indent with Linux's larger cells and the path in full)
     )
     t.check("Cmd+click in any terminal (a shell's)", re.sub(r"NORMAL [^ ]*notes\.txt", "NORMAL notes.txt", got), 'NORMAL notes.txt | Ln 2, Col 3 Tabs LF Plain text')
 
