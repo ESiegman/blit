@@ -862,3 +862,20 @@ def test_a_login_shells_environment(t):
     with open(t.path("cache", "login-env"), "rb") as f:
         t.check("kept for the next start", b"FROM_LOGIN=yes" in f.read().split(b"\0"), True)
     t.check("BLIT_LOGIN_ENV=0: not taken", lines(t, echo, env=dict(env, BLIT_LOGIN_ENV="0"))[-1].split("|")[1], "[ " + os.environ.get("PATH", "").split(":")[0] + "]")
+
+
+def test_the_python_console_reloads(t):
+    # python.autoreload: a module from the console's folder changed on disk
+    # is imported again before the next statement runs (off: as it was).
+    setup(t)
+    P = t.path("ar")
+    t.write("ar/mod.py", "def f():\n    return 1\n")
+    t.write("ar/main.py", "")
+    steps = ["import mod", 'print("one", mod.f())', "open('mod.py', 'w').write('def f():\\n    return 2\\n')", 'print("two", mod.f())']
+    script = lambda last: "workdir:%s;open:%s/main.py;command:Open the Python console;termwait:>>>;" % (P, P) + ";".join(
+        "text:%s;key:Return;termwait:%s" % (s, w) for s, w in zip(steps, (">>>", "one 1", ">>>", last))) + ";termtext"
+    got = py(t, script("two 2"))
+    t.check("changed on disk: imported again", any("two 2" in l for l in got), True)
+    t.write("ar/mod.py", "def f():\n    return 1\n")
+    got = py(t, "lua:blit.opt.python.autoreload = false;" + script("two 1"))
+    t.check("python.autoreload off: as it was", any("two 1" in l for l in got), True)

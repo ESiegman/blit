@@ -4506,6 +4506,15 @@ Python (IPython, where a venv has it), in the project's folder (the
 subproject's, for a Python file in front that is in one). Once started it
 is used again, until it ends.
 
+As a notebook's kernel does, the console imports again, before each
+statement you type or send, the modules from its folder (not a venv's or
+the system's) that have changed on disk since: edit a module, save, and
+call it again without restarting. Python's own prompt does it through a
+startup file of blit's (`PYTHONSTARTUP`, your own still run first) that
+listens for each statement being compiled; IPython by its `%autoreload
+2`. `blit.opt.python.autoreload = false` turns it off. A console on
+another machine does not reload.
+
 "Send the lines to the Python console" sends the lines selected (in Vim,
 Visual mode's), or, with none chosen, the whole top-level statement the
 cursor is in (a decorated `def` with its decorators, a call over several
