@@ -1225,6 +1225,20 @@ from outside that repository gets no marks and no blame. From the top:
   Search the history…" lists those whose message or author has the text
   in it, any case, or that changed it as a path, newest first and without
   lanes (nothing searched for: all of them again).
+- **Searching the changes.** "Git: Commits that added or removed text…"
+  (`\ g S`, git's pickaxe, `git log -S`) asks for the text (what is
+  selected is there to start with) and lists the commits that changed how
+  many times it appears: added it, took it out, or moved it between files.
+  "Git: Commits whose changes match a regular expression…" (`\ g X`,
+  `git log -G`) lists those with a changed line that matches. Each row has
+  the commit's short hash, date, subject and author; Enter shows the
+  commit with its diff.
+- **Searching another revision.** "Git: Search in files at a revision…"
+  (`\ g x`, `git grep`) asks for the revision (`HEAD~1` to start with; a
+  branch, a tag or a hash), then the text, looked for as it stands (small
+  letters match either case). The lines found are listed with their files
+  and numbers; Enter opens the file as it was at that revision, read only,
+  at the line.
 
 From the keyboard: Up and Down (or `j` and `k`) pick, Enter does the usual
 thing with what is picked (a file's diff, switch to a branch, show a
@@ -1607,6 +1621,15 @@ file) matches the pattern, `:cfilter! /pat/` those that do not. Without
 modes, the command search has **Quickfix: next entry**, **previous**,
 **first**, **last**, **open the list**, **close the list** and **the
 build's problems**.
+
+**Structural search.** **Structural search…** (`\ s a`) asks for an
+[ast-grep](https://ast-grep.github.io) pattern (`foo($A, $B)`,
+`if ($C) { return $R; }`) and runs `ast-grep` (or `sg`, its other name)
+over the project: its matches are a results tab and the quickfix list.
+**Structural replace…** (`\ s A`) asks for the pattern and a rewrite
+(`bar($B, $A)`), shows the matches, asks "Rewrite 12 matches in 4 files?"
+and then lets ast-grep rewrite them; open files are read again. Without
+ast-grep on the PATH it says so, and how to get it.
 
 Both look under the working directory (the folder the [side
 panel](#side-panel) shows). Files a `.gitignore` leaves out are left out,

@@ -155,6 +155,21 @@ def test_changed_files(t):
     )
 
 
+def test_pickaxe_and_grep_at_a_revision(t):
+    t.init(GIT_INIT)
+    repo(t)
+    got = git_run(t, "gitwait;command:Git: Commits that added or removed text…;text:gone_soon;key:Return;settle;finddump")
+    t.check("the pickaxe: the commits that added or took out the text, newest first", re.sub(r"[0-9a-f]{7}  [0-9-]{10}", "HASH DATE", got), "pick [] 2 : >HASH DATE  Take gone_soon out  · t HASH DATE  Add gone_soon  · t")
+    got = git_run(t, "gitwait;command:Git: Commits whose changes match a regular expression…;text:gone_s.*= 1;key:Return;settle;finddump")
+    t.check("-G: a changed line that matches", re.sub(r"[0-9a-f]{7}  [0-9-]{10}", "HASH DATE", got), "pick [] 2 : >HASH DATE  Take gone_soon out  · t HASH DATE  Add gone_soon  · t")
+    got = git_run(t, "gitwait;command:Git: Commits that added or removed text…;text:gone_soon;key:Return;settle;key:Down;key:Return;settle;dump")
+    t.check("Enter shows the commit", re.sub(r"[0-9a-f]{10}", "HASH", got), ">[README.md HASH*]")
+    got = git_run(t, "gitwait;command:Git: Search in files at a revision…;key:cmd+A;text:HEAD~1;key:Return;key:cmd+A;text:gone_soon;key:Return;settle;finddump")
+    t.check("git grep at a revision: the lines there", got, "pick [] 1 : >src/b.hpp:2  int gone_soon = 1;")
+    got = git_run(t, "gitwait;command:Git: Search in files at a revision…;key:cmd+A;text:HEAD~1;key:Return;key:cmd+A;text:gone_soon;key:Return;settle;key:Return;settle;vimdump;text:x;vimdump")
+    t.check("Enter opens the file as it was, read only, at the line", got, "NORMAL | E21: Cannot make changes, 'modifiable' is off | 2:1 | int gone_soon = 1;")
+
+
 def test_quickfix(t):
     vim = INIT + "blit.opt.editor.modal = true\n"
     t.init(vim)
@@ -185,3 +200,29 @@ def test_keep_case(t):
     t.check("Option+P: each match's case kept", got, "text [foo] with> [bar] Ab in [*.txt] 1 of 1 : >src/k.txt:1:1=bar Bar BAR bar")
     got = last(t.once("workdir:%s;frame;open:%s/src/k.txt;key:cmd+alt+F;text:foo;key:Tab;text:bar;key:alt+P;key:cmd+Return;vimdump" % (w, w), w + "/README.md", size="1400x800"))
     t.check("in the file too", got.split(" | ")[3], "bar Bar BAR bar")
+
+
+def test_structural(t):
+    t.init(INIT)
+    bin_dir = t.path("bin")
+    os.makedirs(bin_dir, exist_ok=True)
+    # A stand-in for ast-grep: the matches of "count" in a.cpp, as --json=stream gives them; --update-all writes.
+    t.write(
+        "bin/ast-grep",
+        "#!/bin/sh\n"
+        'for a in "$@"; do [ "$a" = --update-all ] && { sed -i.bak "s/recount(count)/tally(count)/" src/a.cpp && rm -f src/a.cpp.bak; exit 0; }; done\n'
+        'echo \'{"file":"src/a.cpp","range":{"start":{"line":2,"column":0}},"lines":"recount(count);","replacement":"tally(count)"}\'\n',
+        mode=0o755,
+    )
+    path = bin_dir + os.pathsep + os.environ.get("PATH", "")
+    w = t.path("work")
+    got = run(t, "command:Structural search…;text:recount($A);key:Return;settle;qfdump", env={"PATH": path})
+    t.check("its matches are the quickfix list", got, "quickfix [Structural: recount($A)] 1 at 0 : a.cpp:3")
+    got = run(t, "command:Structural replace…;text:recount($A);key:Return;key:cmd+A;text:tally($A);key:Return;settle;finddump", env={"PATH": path})
+    t.check("replace asks first", got, "pick [] 2 : >Rewrite them Not now")
+    run(t, "command:Structural replace…;text:recount($A);key:Return;key:cmd+A;text:tally($A);key:Return;settle;key:Return;settle", env={"PATH": path})
+    t.check("and rewrites", line(w + "/src/a.cpp", 3), "tally(count);")
+    if shutil.which("ast-grep"):
+        return
+    got = run(t, "command:Structural search…;text:x;key:Return;settle;messagewait:needs ast-grep, and it is not installed", env={"PATH": "/usr/bin:/bin"})
+    t.check("without ast-grep it says so", got.startswith("messagewait:"), False)

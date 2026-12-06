@@ -1251,6 +1251,16 @@ private:
     void qf_from_search();           // (appfind.cpp)
     void qf_from_problems();
     std::string qf_dump() const;
+    // History and other revisions (appnav.cpp): the commits that added or
+    // took away a piece of text (git log -S; with regex, -G: changed a line
+    // that matches), each with its diff; and git grep at a revision, its
+    // hits opened as the file was then (read only).
+    void git_pickaxe(bool regex);
+    void git_grep_rev();
+    // Structural search (appnav.cpp): ast-grep's pattern over the project,
+    // its matches as a results tab; with replace, its rewrite applied.
+    void structural_search(bool replace);
+    void structural_run(const std::string& dir, const std::string& pat, const std::string& rewrite, bool apply);
     void results_fill(Doc& d, i64 near_row);  // its text made again from the hits left, the cursor on the hit nearest that row
     bool results_lines(const std::string& path, std::vector<std::string>* lines);  // a file's lines: its tab's, else as on disk
     void pr_list();
@@ -2754,7 +2764,7 @@ private:
     void git_blame_commit();
     void git_blame_back();
     void git_blame_then(Doc& d);
-    void git_blame_open(const std::string& rev, const std::string& rel, u32 line);
+    void git_blame_open(const std::string& rev, const std::string& rel, u32 line, bool blame = true);  // (blame false: the file as it was, read only, with no blame column)
     // What git bisect run runs (appgit.cpp): a task of the folder's or a
     // command typed, decided by its exit status or by the benchmark results
     // it writes compared with a run kept (blit --bisect-bench).

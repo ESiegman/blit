@@ -164,6 +164,9 @@ std::vector<Leaf> leader_tree() {
     cmd("gZ", "pop stash", "Git: Pop the latest stash");
     cmd("gR", "rebase -i onto\xE2\x80\xA6", "Git: Rebase interactively onto\xE2\x80\xA6");
     cmd("g/", "search history\xE2\x80\xA6", "Git: Search the history\xE2\x80\xA6");
+    cmd("gS", "pickaxe (added / removed)\xE2\x80\xA6", "Git: Commits that added or removed text\xE2\x80\xA6");
+    cmd("gX", "pickaxe (regex)\xE2\x80\xA6", "Git: Commits whose changes match a regular expression\xE2\x80\xA6");
+    cmd("gx", "grep at revision\xE2\x80\xA6", "Git: Search in files at a revision\xE2\x80\xA6");
     cmd("gt", "tag\xE2\x80\xA6", "Git: New tag\xE2\x80\xA6");
     cmd("gw", "worktree\xE2\x80\xA6", "Git: New worktree\xE2\x80\xA6");
     group("gG", "github");
@@ -315,6 +318,8 @@ std::vector<Leaf> leader_tree() {
     cmd("so", "in open files", "Search in files: in the open files");
     cmd("sC", "in changed files", "Search in files: in the changed files");
     cmd("sF", "in a folder\xE2\x80\xA6", "Search in files: in a folder\xE2\x80\xA6");
+    cmd("sa", "structural (ast-grep)\xE2\x80\xA6", "Structural search\xE2\x80\xA6");
+    cmd("sA", "structural replace\xE2\x80\xA6", "Structural replace\xE2\x80\xA6");
     cmd("sq", "quickfix list", "Quickfix: open the list");
 
     group("w", "window");

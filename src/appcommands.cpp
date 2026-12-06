@@ -295,6 +295,12 @@ void App::commands_create() {
         if (qf_.title != "Problems") notify("The build found no problems in files");
         else qf_open();
     });
+    // Structural search (ast-grep, or its other name sg) and git's history.
+    own("Structural search\xE2\x80\xA6", {}, [this] { structural_search(false); });
+    own("Structural replace\xE2\x80\xA6", {}, [this] { structural_search(true); });
+    own("Git: Commits that added or removed text\xE2\x80\xA6", {}, [this] { git_pickaxe(false); });
+    own("Git: Commits whose changes match a regular expression\xE2\x80\xA6", {}, [this] { git_pickaxe(true); });
+    own("Git: Search in files at a revision\xE2\x80\xA6", {}, [this] { git_grep_rev(); });
     own("Allow editing this vendored file", {}, [this] { vendor_allow(); });
     own("Open the call hierarchy as a tab", {}, [this] { results_open(2); });
     own("Open the problems as a tab", {}, [this] { results_open(3); });
