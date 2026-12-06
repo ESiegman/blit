@@ -132,6 +132,7 @@ public:
         virtual std::string source_mapped(const std::string&) { return {}; }
         virtual std::vector<std::pair<std::string, std::string>> source_maps() { return {}; }
         virtual void source_chosen(const std::string&, const std::string&) {}
+        virtual bool debuginfod() { return true; }  // (debug.debuginfod: gdb fetches missing debug info from DEBUGINFOD_URLS's servers)
     };
 
     Debugger(Host& host, u64& gen);
@@ -175,6 +176,19 @@ public:
     void debug_board_begin(const BuildTask& c, const BoardDebug& plan, const std::string& elf, bool attach);
     std::string debug_board_name() const;  // the run configuration a board session under way debugs ("" none)
     bool debug_board_stopped(const json::Value& body);  // a board's stop: passed over on the way to main (true)
+    // Python and native together (debug_mixed_start): the native side's own
+    // stops passed over (true), the other side's stack asked for at a stop,
+    // py-spy's dump taken in.
+    bool debug_mix_stopped(const json::Value& body);
+    void debug_mix_ask();
+    void debug_mix_sync();
+    void debug_mix_snap();
+    // The signals tab, read and filled; what was changed in it given to a
+    // session as it starts; a sanitizer's report functions as breakpoints.
+    void debug_signals_read();
+    void debug_signals_fill();
+    void debug_signals_apply();
+    bool debug_sanitized();
     // A board's stop at a fault (fault.hpp): read, named, reported.
     struct DebugVar {  // a member of a reference, as the debugger gives it (debug_variables)
         std::string name, value, type;
@@ -244,6 +258,19 @@ public:
     void debug_py_attach(i64 pid);
     void debug_py_child(const std::string& args);
     void debug_native_too();
+    // Python and native together: the Python program under debugpy and the
+    // native debugger attached to its process, one call stack of the two
+    // (the Python frames where the interpreter's frames run them, between
+    // the C and C++ frames), the keys going to whichever side has stopped.
+    void debug_mixed_start();
+    std::string debug_mixed_dump();  // (the tests: that stack, inner first)
+    // The debugger's signals (gdb's `info signals`, lldb's `process handle`)
+    // in a tab: each stops the program, is said, is passed to it or not.
+    void debug_signals_open();
+    bool debug_signals_key(const SDL_KeyboardEvent& k);
+    std::string debug_signals_dump();
+    void debug_freeze_toggle();    // the other threads held while the one shown steps or goes on
+    void debug_sanitizer_toggle(); // a stop at a sanitizer's report (ASan, UBSan, TSan), before the program goes on or dies
     void debug_core(const std::string& program, const std::string& core);
     void debug_rr_record();  // "Record the program with rr" (Linux): in a terminal tab, into blit's cache
     void debug_rr_pick();    // "Replay an rr recording…": the cache's, the newest first
@@ -316,6 +343,7 @@ public:
     std::string debug_dump();
     std::string debug_breaks_dump();
     std::string debug_inline_dump();  // (the notes after the lines of the first view, as last drawn)
+    std::string debug_changed_dump();  // (the variables and watches changed since the stop before, and the values in the code drawn so)
     std::string debug_rows_dump(const std::string& from, u32 n);  // (the Debug tab's rows from a heading, as last drawn)
     bool debug_pick(const std::string& section, u32 n, const std::string& name = {});
     // The exceptions the debugger stops at (its filters, chosen in the Debug

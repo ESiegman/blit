@@ -266,6 +266,10 @@ struct Config {
 
     // [git]
     bool debug_inline_values = true;  // while stopped, the values of the variables a line names after its end
+    bool debug_debuginfod = true;     // gdb fetches the debug info and sources a library lacks from the servers DEBUGINFOD_URLS names (where it names any)
+    int test_repeat = 100;            // "Run the test until it fails": how many runs at most
+    std::string python_pytest_args;   // more words for pytest, each run's and each debugged test's (-x, -k EXPR, -p PLUGIN, --maxfail=2...)
+    bool python_strip_outputs = false;  // a notebook saved without its cells' outputs and counts (they stay in the view until it is opened again)
     std::vector<std::string> docs_hosts;
     std::string docs_packs;  // the index of CMSIS-Packs (apppacks.cpp): empty, Arm's (www.keil.com/pack/index.pidx)
     std::vector<std::string> docs_pdfs;  // the document library's folders (doclib.hpp): each setting's added (a relative one the working folder's)

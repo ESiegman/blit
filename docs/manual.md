@@ -3942,7 +3942,10 @@ where its threads waited:
   **Tachyon** (`python -m profiling.sampling run`, in Python 3.15 and
   later) where that Python has it, else by **py-spy** (`py-spy record
   --subprocesses`, so a `uv run` is followed into its Python; looked for
-  on the PATH and in `~/.local/bin`); its memory by **memray** (`python -m
+  on the PATH and in `~/.local/bin`; on Linux, x86-64 and ARM64, with
+  `--native` too, so a C extension's frames are in the flame graph between
+  the Python ones that call it and that it calls; `BLIT_PY_SPY_NATIVE=0`
+  leaves them out); its memory by **memray** (`python -m
   memray run`, then `memray transform speedscope`: the allocations that
   make up its high-water mark), installed in that Python or on the PATH.
   Where neither can, its time is recorded by the standard library's
@@ -4455,6 +4458,12 @@ above its folder. The Python is, first to last:
   `uv run python`);
 - the folder's `.venv`'s (or `venv`'s), IPython for the console where it
   has it;
+- pixi's default environment (`.pixi/envs/default`) for a pixi project (a
+  `pixi.toml`, or a `pyproject.toml` with `[tool.pixi]`);
+- Poetry's for a Poetry project (a `poetry.lock`, or `[tool.poetry]` in
+  `pyproject.toml`), as `poetry env info -p` names it;
+- Hatch's default environment for a Hatch project (a `hatch.toml`, or
+  `[tool.hatch.envs]` in `pyproject.toml`), as `hatch env find` names it;
 - `uv run python` for a uv project (a `uv.lock`, or a `pyproject.toml`
   that names `uv_build` or `[tool.uv]`, as the Build tab knows one);
 - the active conda environment's (`$CONDA_PREFIX`);
@@ -4470,11 +4479,12 @@ debugging session, a kernel) starts once it is known, a moment later.
 
 For a Python file, the status bar names it, "Python 3.12 (.venv)" (with
 what chose it: `.venv`, `venv`, `uv`, `conda NAME`, `pinned`, `chosen`,
-or nothing for the PATH's), or, where what would run it is not installed,
+`pixi`, `poetry`, `hatch`, or nothing for the PATH's), or, where what would run it is not installed,
 that (`python3 is not installed on this Mac`, `uv is not installed on
 lab` for a uv project); a click on it, or "Choose the project's
 Python…", lists the Pythons there are: the project's venvs (any folder
-in it with a `pyvenv.cfg`), uv's for a uv project and those uv has
+in it with a `pyvenv.cfg`, pixi's environments in `.pixi/envs`), Poetry's
+and Hatch's for a project of theirs, uv's for a uv project and those uv has
 installed, conda's (the active environment's base and its `envs`),
 pyenv's and those on the PATH. The one chosen is the project's (or the
 subproject's) from then on, kept in its session; Automatic, the first
@@ -4671,6 +4681,64 @@ it, Delete takes it away), and what the program printed.
   must be installed (`pip install py-spy`, or `uv tool install py-spy`;
   `~/.local/bin` is looked in), and one that may not read the process
   says why.
+- **Python and native together.** *Debug Python and native together*
+  (`\` d N) starts the Python program under debugpy as F5 would, and once
+  debugpy says which process it is, attaches lldb-dap or gdb to it too, a
+  second session beside the first (its stop as it attaches is gone on
+  from). While the Python side is stopped, the native side is paused a
+  moment to read the stack of the same thread (debugpy tells which, as
+  the system numbers it), and the Debug tab's *Call stack (Python and
+  native)* is the two as one, inner first: the Python frames where the
+  interpreter frames that run them are, the C and C++ of an extension
+  between the Python frames it calls and is called by, marked `py` and
+  `C`, and the interpreter's own frames folded into a quiet row
+  ("3 interpreter frames"; debugpy's own, as it waits, are left out).
+  Enter on a frame of the session's own chooses it, its variables shown;
+  on the other side's, its source opens. Stopped at a breakpoint in the C
+  code, the native session comes to the front, and its stack is merged
+  with the Python frames py-spy reads of the process (`py-spy dump
+  --nonblocking`, as debugpy cannot answer while the process is held; it
+  must be installed, and the Debug tab's stack is the native one alone
+  where it is not). Before Python 3.11 each Python frame has an
+  interpreter frame of its own; from 3.11 one runs the Python calls
+  Python makes itself, which are told apart by the caller's line calling
+  the callee by name. *Attach the native debugger to the Python program*,
+  with a Python session under way, makes the same pair.
+- **Values that changed.** At a stop, a variable (or a member opened)
+  whose value is not what it was at the stop before, in the same frame,
+  is in the accent colour in the Variables, as is a watched expression
+  whose value changed, and so is the value in the notes after the lines
+  of the code. The first stop in a frame has nothing to differ from.
+- **Signals.** *Show the signals the debugger stops at* (`\` d s) opens a
+  tab of gdb's `info signals` (lldb's `process handle`): each signal,
+  whether the debugger stops at it, says it, and passes it to the
+  program. On a signal's line **s**, **p** and **a** toggle stop, print
+  and pass (gdb's `handle SIGUSR1 nostop`; stopping at one says it, too),
+  **r** reads the table again. What was changed is given to each session
+  as it starts.
+- **Holding the other threads.** *Hold the other threads while stepping
+  (on or off)* (`\` d z) makes a step or a continue run the thread shown
+  alone (DAP's `singleThread`; gdb's `set scheduler-locking on` too), so
+  another thread's breakpoint does not take the stop away from the one
+  being followed. While it is on, the Debug tab's Threads say so; Enter
+  there turns it off.
+- **Sanitizer reports.** A program built with AddressSanitizer,
+  UndefinedBehaviorSanitizer or ThreadSanitizer (its runtime is looked
+  for in it) stops where the sanitizer reports, at a breakpoint blit puts
+  on the runtime's report hooks (`__asan_on_error`, `__ubsan_on_report`,
+  `__tsan_on_report`, `__sanitizer::Die`); the stop is called *sanitizer
+  report*, and the frame shown is the project's own one it is about, past
+  the runtime's. The report itself is printed as the program goes on
+  (UBSan's before the stop). The Debug tab's Exceptions have *Sanitizer
+  reports*, on or off (Enter); *Stop at sanitizer reports (on or off)*
+  (`\` d S) does the same, for a program whose runtime was not found too.
+- **Debug info from debuginfod.** Where `DEBUGINFOD_URLS` names servers
+  (as Fedora, Ubuntu, Debian and Arch set it), gdb is told to fetch the
+  debug info and source that a system library was shipped without, so a
+  stop in libc has names and lines; a fetch is said at the window's
+  foot as it happens. `blit.opt.debug.debuginfod = false` turns it off;
+  without servers, gdb is told it is off (it would otherwise ask, and
+  nothing can answer it). lldb uses debuginfod by its own settings.
 - **The disassembly.** *Show the disassembly* opens a tab of the
   instructions around where it stopped, under headings of the source lines
   they are of (the function, the file and line, and its text), the

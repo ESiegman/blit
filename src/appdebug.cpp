@@ -28,6 +28,7 @@ struct App::DebugUi final : Debugger::Host {
     bool modal() override { return app.cfg_.modal; }
     bool vim_normal_idle() override { return app.vim_.mode() == Vim::kNormal && !app.vim_.pending() && app.vim_.showcmd().empty(); }
     bool inline_values() override { return app.cfg_.debug_inline_values; }
+    bool debuginfod() override { return app.cfg_.debug_debuginfod; }
     void notify(const std::string& text, int level) override { app.notify(text, level); }
     void ask(Ask what, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) override {
         app.find_choose(what == kFile || what == kNewFile ? kFindOpen : what == kFolder ? kFindFolder : kFindInput, prompt, typed, std::move(answer));
@@ -401,7 +402,7 @@ void App::debug_repl(const std::string& line, std::function<void(bool, std::stri
 void App::debug_live_open() { debugui_->dbg.debug_live_open(); }
 void App::debug_live_add() { debugui_->dbg.debug_live_add(); }
 bool App::debug_live_key(const SDL_KeyboardEvent& k) {
-    if (!debugui_->dbg.debug_live_key(k)) return false;
+    if (!debugui_->dbg.debug_live_key(k) && !debugui_->dbg.debug_signals_key(k)) return false;  // (the live watch's, the signals tab's)
     term_drop_text_ = true;
     return true;
 }
@@ -501,6 +502,7 @@ void App::debug_set(const std::string& what, const std::string& value) { debugui
 std::string App::debug_dump() { return debugui_->dbg.debug_dump(); }
 std::string App::debug_breaks_dump() { return debugui_->dbg.debug_breaks_dump(); }
 std::string App::debug_inline_dump() { return debugui_->dbg.debug_inline_dump(); }
+Debugger& App::dbg() { return debugui_->dbg; }
 std::string App::debug_rows_dump(const std::string& from, u32 n) { return debugui_->dbg.debug_rows_dump(from, n); }
 bool App::debug_pick(const std::string& section, u32 n, const std::string& name) { return debugui_->dbg.debug_pick(section, n, name); }
 void App::debug_send_exceptions() { debugui_->dbg.debug_send_exceptions(); }

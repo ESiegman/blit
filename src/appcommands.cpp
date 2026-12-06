@@ -656,6 +656,11 @@ void App::commands_create() {
     own("Attach to debugpy listening\xE2\x80\xA6", {}, [this] { debug_py_listen_pick(); });
     own("Attach debugpy to a Python process\xE2\x80\xA6", {}, [this] { debug_py_attach_pick(); });
     own("Attach the native debugger to the Python program", {}, [this] { debug_native_too(); });
+    own("Debug Python and native together", {}, [this] { dbg().debug_mixed_start(); });
+    own("Show the signals the debugger stops at", {}, [this] { dbg().debug_signals_open(); });
+    own("Stop at sanitizer reports (on or off)", {}, [this] { dbg().debug_sanitizer_toggle(); });
+    own("Hold the other threads while stepping (on or off)", {}, [this] { dbg().debug_freeze_toggle(); });
+    own("Run the program under Valgrind's memcheck", {}, [this] { valgrind_run(); });
     own("Show what this process is doing\xE2\x80\xA6", {}, [this] { debug_pyspy_pick(); });
     own("Debug each MPI rank", {}, [this] { debug_ranks(); });
     own("Attach to the running board", {}, [this] { debug_board(true); });

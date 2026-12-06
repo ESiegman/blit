@@ -283,6 +283,11 @@ std::vector<Leaf> leader_tree() {
     cmd("dA", "attach to process", "Attach the debugger to a process\xE2\x80\xA6");
     cmd("dk", "core file\xE2\x80\xA6", "Debug a core file\xE2\x80\xA6");
     cmd("dt", "test at cursor", "Debug the test at the cursor");
+    cmd("dN", "python + native", "Debug Python and native together");
+    cmd("ds", "signals", "Show the signals the debugger stops at");
+    cmd("dS", "sanitizer stops", "Stop at sanitizer reports (on or off)");
+    cmd("dz", "hold other threads", "Hold the other threads while stepping (on or off)");
+    cmd("dV", "valgrind memcheck", "Run the program under Valgrind's memcheck");
     group("dR", "rr");
     cmd("dRr", "record", "Record the program with rr");
     cmd("dRp", "replay\xE2\x80\xA6", "Replay an rr recording\xE2\x80\xA6");
