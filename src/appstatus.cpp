@@ -20,6 +20,7 @@
 // frame that changes nothing in it costs a comparison of a few numbers.
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <utility>
 #include <cstdio>
@@ -39,11 +40,11 @@ namespace blit {
 
 namespace {
 
-enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar, kScript, kServers, kEncoding };
+enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar, kScript, kServers, kEncoding, kCiChecks };
 
 // The bar's tones (Popup::tones), behind Vim's mode: the muted ink's in
 // Normal and Command mode, the accent's in the modes that change the text.
-enum : u32 { kToneMuted = 1, kToneAccent = 2 };
+enum : u32 { kToneMuted = 1, kToneAccent = 2, kToneHost = 3 };  // (and the machine's own colour behind its name)
 
 // One part of the bar: its text, its ink, what a click on it does, how many
 // blank columns come before it (after the first), and (on the right) how
@@ -64,6 +65,7 @@ struct Seg {
     u32 skip = 0;
     u32 at = 0, span = 0;
     std::string script{};  // a plugin's item: its id (kScript)
+    bool timing = false;   // a measure of time (a connection's latency): left out of status_dump, whose tests cannot know it
 };
 constexpr float kStatusPt = 12;  // (the studio frame's bar: its text, in points)
 
@@ -172,6 +174,7 @@ struct App::StatusUi {
     size_t errors = 0, warnings = 0;
     u64 fetch = 0;  // the file on its way from another machine that a click on it stops (Remote::fetches)
     float tones[8][4] = {};  // (Popup::tones)
+    float host_tone[4] = {};  // the machine's colour behind its name (alpha 0: none)
 };
 
 int App::status_px() const {
@@ -223,6 +226,10 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(d.vendor_locked() ? 1 : 0);
     mix(d.loading ? 1 : 0);
     mix(remote_gen_);
+    mix(cfg_.host_colors ? 1 : 2);
+    const std::string ci = cfg_.git ? ci_status_text() : std::string();  // (the branch's checks, asked of gh a minute apart)
+    mix(std::hash<std::string>{}(ci));
+    for (const std::shared_ptr<Remote>& r : Remote::all()) mix(static_cast<u64>(r->latency_ms() + 2));  // (each connection's latency, as shown)
     mix(path_hash);
     mix(ed.path.empty() || d.table ? std::hash<std::string>{}(d.title) : 0);  // (a tab with no file is named by its title, which may change: a terminal's, a serial port's "(gone)"; so is a table blit wrote)
     // (Whether the colours are missing: what that depends on, as one number. The disk is looked at only when it changes.)
@@ -304,6 +311,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
         u.at_key = at_key;
         u.left.clear();
         u.right.clear();
+        u.host_tone[3] = 0;
         // A path as its folders (muted, and shortened from their start first
         // when there is not room) and its name.
         auto add_path = [&](const std::string& path, u32 gap) {
@@ -368,6 +376,10 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                     s.action = kNone;
                     s.icon = static_cast<u32>(std::strlen(icon));
                     if (s.icon) s.ui_icon = static_cast<int>(UiIcon::kServer), s.skip = s.icon;
+                    if (float rgb[3]; host_rgb(host, rgb)) {  // (its own colour behind its name, as behind its tabs' icons)
+                        s.tone = kToneHost;
+                        u.host_tone[0] = rgb[0], u.host_tone[1] = rgb[1], u.host_tone[2] = rgb[2], u.host_tone[3] = 1;
+                    }
                     if (st == Remote::kReady) {
                         s.text = icon + host;
                         s.in = ink::kText;
@@ -388,6 +400,11 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                         s.in = ink::kMuted;
                     }
                     u.left.push_back(std::move(s));
+                    // Its latency (the round trip of the pings the connection
+                    // makes), muted while it is short, as a warning once a
+                    // keystroke there would be felt to wait.
+                    if (const i64 ms = st == Remote::kReady ? r->latency_ms() : -1; ms >= 0)
+                        u.left.push_back({.text = std::to_string(ms) + " ms", .in = ms >= 300 ? ink::kWarning : ink::kMuted, .action = kNone, .gap = 1, .timing = true});
                 }
             }
 
@@ -406,6 +423,10 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 if (g.behind > 0) also((font.has(0x2193) ? "\xE2\x86\x93" : "-") + count_text(static_cast<u64>(g.behind)));
                 if (g.merging) also("merging");
                 if (!how.empty()) u.left.push_back({std::move(how), ink::kMuted, kGitTab, 1});
+                // The branch's pull request and its CI checks (the Git tab's
+                // word on them, "#12 ✓3 ✗1"): red while one has failed; a
+                // click opens the pull request's tab, its checks listed.
+                if (!ci.empty()) u.left.push_back({ci, ci.find("\xE2\x9C\x97") != std::string::npos ? ink::kError : ink::kMuted, kCiChecks, 1});
                 // This file's lines that differ from the last commit.
                 u64 added = 0, changed = 0, removed = 0;
                 for (const GitHunk& k : d.hunks) {
@@ -477,6 +498,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 if (mine) u.left.push_back({"loading " + how, ink::kMuted, kStopFetch, 2});
                 else if (d.loading) u.left.push_back({"loading\xE2\x80\xA6", ink::kMuted, kNone, 2});
                 else if (remote_saving(d.id)) u.left.push_back({"saving\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (remote_gen_ says when this changes)
+                else if (remote_save_queued(d.id)) u.left.push_back({"saved once " + (split_remote(ed.path, &host, &there) ? host : std::string("its machine")) + " is back", ink::kWarning, kNone, 2});
                 else if (d.merge) u.left.push_back({"t theirs  y yours  b both  e each  x undo  a all simple  ] [ conflicts  " + key_symbols("Cmd+S", font) + " save", ink::kMuted, kNone, 2});  // (a merge's keys: read only, but for these)
                 else if (d.read_only && !d.term && !d.prof && !d.image && !d.pdf && !d.table && !d.wave && !d.settings) u.left.push_back({"read only", ink::kMuted, kNone, 2});  // (the settings' page: changed with Enter, not typed into)
                 else if (d.vendor_locked()) u.left.push_back({d.vendored == "generated" ? "generated, read only" : "vendored, read only", ink::kMuted, kNone, 2});
@@ -663,6 +685,11 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     p.rows = 1;
     p.cells = u.box.cells.data();
     p.border_px = 0;
+    if (u.host_tone[3] > 0) {  // (the machine's colour behind its name)
+        for (int i = 0; i < 3; ++i) u.tones[kToneHost][i] = theme_.popup_bg[i] + (u.host_tone[i] - theme_.popup_bg[i]) * 0.5f;
+        u.tones[kToneHost][3] = 1;
+        p.tones = &u.tones[0][0];
+    }
     if (modal) {
         // The mode's tones: the bar's background washed with an ink's colour
         // (worked out each frame: the theme changes with the file in front).
@@ -727,6 +754,9 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
         for (const StatusUi::Spot& s : status_->spots)
             if (col >= s.c0 && col < s.c1) {
                 if (s.action == kGitTab) panel_show_git();
+                else if (s.action == kCiChecks) {
+                    if (const i64 n = s.text.starts_with("#") ? std::atoll(std::string(s.text.substr(1)).c_str()) : 0) pr_tab(n);
+                }
                 else if (s.action == kProblemsTab) panel_show_problems();
                 else if (s.action == kReconnect) remote_reconnect();
                 else if (s.action == kSettings) settings_open();
@@ -871,10 +901,11 @@ void App::set_language(Doc& d, const std::string& lang) {
 }
 
 // What the bar shows, as text (for the tests).
-std::string App::status_dump() const {
+std::string App::status_dump(bool timing) const {
     if (!status_ || !status_px()) return "no status bar";
     std::string out;
-    for (const Seg& s : status_->left) out += (out.empty() || s.gap == 0 ? "" : " ") + s.text;
+    for (const Seg& s : status_->left)
+        if (timing || !s.timing) out += (out.empty() || s.gap == 0 ? "" : " ") + s.text;
     out += " |";
     for (const Seg& s : status_->right) out += " " + s.text;
     return out;

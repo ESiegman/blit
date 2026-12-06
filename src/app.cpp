@@ -2240,6 +2240,7 @@ void App::handle_event(const SDL_Event& e) {
             on_mouse_motion(e.motion);
             break;
         case SDL_EVENT_DROP_FILE:  // (and a file opened from the Finder, or with "Open With")
+            if (e.drop.data && remote_drop(e.drop.data, e.drop.x, e.drop.y)) break;  // (onto another machine's folder in the tree: copied there)
             if (e.drop.data) open_place({e.drop.data, 0, 0});
             break;
         case SDL_EVENT_USER: {

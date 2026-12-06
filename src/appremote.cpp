@@ -8,12 +8,18 @@
 // too. Nothing on the main thread waits for the network: the threads are
 // RemoteFiles' (remotefiles.hpp); here, what they did put into the tabs,
 // the box that waits for saves, and the connections followed.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <map>
+#include <set>
 
 #include "app.hpp"
 #include "applua.hpp"
 #include "engine.hpp"
 #include "tabletabs.hpp"
+#include "termtabs.hpp"
 #include "mlx.hpp"
 #include "notebook.hpp"
 #include "remote.hpp"
@@ -36,6 +42,10 @@ struct App::RemoteUi {
     // status bar names that machine (to connect again), and it is opened
     // once the connection is up.
     std::string unreached;
+    // Saves that could not reach their machine (it was away, or went as the
+    // file was written), by document: made again once it is back. The text
+    // stays in its tab meanwhile, changed and not saved, to be typed into.
+    std::set<u64> queued;
 };
 
 namespace {
@@ -188,6 +198,13 @@ void App::remote_saved() {
             save_ask(x.doc, true);  // (a box opened meanwhile is not taken from under the typing)
             continue;
         }
+        if (!x.ok && x.offline && !x.was) {  // (its machine away: saved once it is back, the conflict looked for then)
+            std::string host, there;
+            split_remote(x.path, &host, &there);
+            if (u.queued.insert(x.doc).second)
+                notify(host + " cannot be reached: " + name_of(x.path) + " is saved there once it is back (its changes stay here meanwhile)", 1);
+            continue;
+        }
         if (!x.ok) {
             const std::string why = x.error.starts_with("cannot ") ? x.error : "cannot save " + name_of(x.path) + ": " + x.error;
             notify(why);
@@ -198,6 +215,7 @@ void App::remote_saved() {
             }
             continue;
         }
+        u.queued.erase(x.doc);
         d->ed.mark_saved_at(x.point);
         d->disk_stamp = x.modified;
         d->disk_moved = false;
@@ -410,6 +428,7 @@ void App::remote_sync() {
         if (st == Remote::kReady && was != Remote::kReady) {
             up = true;
             lsp_forget_failed("@" + r->host());
+            if (!r->host().starts_with("docker:")) remote_room_check(r->host());  // (the room left on its disk: said if low)
         }
         if (st == Remote::kFailed && was != Remote::kFailed) nb_connections();  // (a kernel there went with it)
         was = st;
@@ -428,6 +447,27 @@ void App::remote_sync() {
     }
     find_remote_ready();  // (a folder typed into the box, listed now)
     remote_saved();
+    // The saves that waited for a machine that is back: made now, each as
+    // the tab is (typed into since, it may be), against the file as it was
+    // read here: changed there meanwhile, it is asked about first (save over
+    // it, or compare the two).
+    for (auto it = remote_->queued.begin(); it != remote_->queued.end();) {
+        Doc* d = find_doc(*it);
+        std::string host, there;
+        if (!d || !d->ed.modified() || !split_remote(d->ed.path, &host, &there)) {
+            it = remote_->queued.erase(it);
+            continue;
+        }
+        bool back = false;
+        for (const std::shared_ptr<Remote>& r : Remote::all()) back |= r->host() == host && r->state() == Remote::kReady;
+        if (back && !remote_saving(d->id)) {
+            it = remote_->queued.erase(it);
+            notify(host + " is back: saving " + name_of(d->ed.path));
+            remote_save(*d);
+            continue;
+        }
+        ++it;
+    }
     for (const std::function<void()>& then : remote_->files.take_errands()) then();
     for (RemoteFiles::Done& x : remote_->files.take_done()) {
         Pane* where = nullptr;
@@ -532,6 +572,75 @@ void App::remote_settings() {
     std::map<std::string, RemoteHost> hosts;
     for (const auto& [name, h] : cfg_.remote_hosts) hosts[name] = RemoteHost{h.env, h.wrap, h.agent_dir, h.via, {}};
     Remote::set_hosts(std::move(hosts));
+}
+
+// Each machine's colour, for telling its tabs from another's at a glance.
+// One made from the name is the same every time and on every computer: a
+// hash of it picks the hue, at a lightness that reads on a dark theme and
+// a light one.
+bool App::host_rgb(const std::string& host, float rgb[3]) const {
+    if (host.empty() || !cfg_.host_colors) return false;
+    std::string own;
+    if (const auto it = cfg_.remote_hosts.find(host); it != cfg_.remote_hosts.end()) own = it->second.color;
+    if (own == "none") return false;
+    if (own.size() == 7 && own[0] == '#') {
+        const unsigned long v = std::strtoul(own.c_str() + 1, nullptr, 16);
+        rgb[0] = static_cast<float>((v >> 16) & 255) / 255.0f;
+        rgb[1] = static_cast<float>((v >> 8) & 255) / 255.0f;
+        rgb[2] = static_cast<float>(v & 255) / 255.0f;
+        return true;
+    }
+    u32 h = 2166136261u;
+    for (const char c : host) h = (h ^ static_cast<u8>(c)) * 16777619u;
+    // (Hue in twelfths and a half: neighbouring names land far apart.)
+    const float hue = static_cast<float>((h % 24) * 15) / 60.0f, sat = 0.55f, light = 0.55f;
+    const float chroma = (1 - std::fabs(2 * light - 1)) * sat;
+    const float x = chroma * (1 - std::fabs(std::fmod(hue, 2.0f) - 1));
+    float r = 0, g = 0, b = 0;
+    switch (static_cast<int>(hue)) {
+        case 0: r = chroma, g = x; break;
+        case 1: r = x, g = chroma; break;
+        case 2: g = chroma, b = x; break;
+        case 3: g = x, b = chroma; break;
+        case 4: r = x, b = chroma; break;
+        default: r = chroma, b = x; break;
+    }
+    const float m = light - chroma / 2;
+    rgb[0] = r + m, rgb[1] = g + m, rgb[2] = b + m;
+    return true;
+}
+
+bool App::remote_save_queued(u64 doc) const { return remote_ && remote_->queued.contains(doc); }
+
+std::string App::remote_queue_dump() const {
+    std::string out;
+    if (remote_)
+        for (const u64 id : remote_->queued)
+            if (const Doc* d = const_cast<App*>(this)->find_doc(id)) out += (out.empty() ? "" : " ") + name_of(d->ed.path);
+    return out.empty() ? "none waiting" : out;
+}
+
+std::string App::doc_host(const Doc& d) {
+    std::string host, there;
+    if (split_remote(d.term ? TermTabs::folder(*d.term) : d.ed.path, &host, &there)) return host;
+    return {};
+}
+
+std::string App::host_colors_dump() const {
+    std::string out;
+    std::vector<std::string> seen;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const std::shared_ptr<Doc>& d : p->docs) {
+            const std::string host = doc_host(*d);
+            if (host.empty() || std::ranges::find(seen, host) != seen.end()) continue;
+            seen.push_back(host);
+            float rgb[3];
+            char hex[8] = "none";
+            if (host_rgb(host, rgb))
+                std::snprintf(hex, sizeof hex, "#%02x%02x%02x", static_cast<int>(std::lround(rgb[0] * 255)), static_cast<int>(std::lround(rgb[1] * 255)), static_cast<int>(std::lround(rgb[2] * 255)));
+            out += (out.empty() ? "" : " ") + host + "=" + hex;
+        }
+    return out.empty() ? "none" : out;
 }
 
 std::string App::remote_log_text() const {

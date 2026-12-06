@@ -1312,6 +1312,72 @@ def test_the_agent_copied_once(t):
         there.end()
 
 
+def test_old_agents_deleted(t):
+    # Agents of other blits in the cache there are deleted as blit connects,
+    # once they have gone unused for a day and nothing runs them: a recent
+    # one is kept, and so is an old one still running.
+    there = There(t)
+    cache = there.home + "/.cache/blit"
+    os.makedirs(cache, exist_ok=True)
+    old, recent, running = (cache + "/blit-agent-Linux-x86_64-%016x" % n for n in (1, 2, 3))
+    for f in (old, recent):
+        t.write(f, "#!/bin/sh\n", mode=0o755)
+    shutil.copy(os.path.realpath(shutil.which("sh")), running)  # (a shell, which runs as itself: sleep may be one of coreutils' many names)
+    day_ago = time.time() - 2 * 86400
+    os.utime(old, (day_ago, day_ago))
+    os.utime(running, (day_ago, day_ago))
+    if not os.path.isdir("/proc/self"):
+        t.skip("no /proc here: old agents are left alone")
+    sleeper = subprocess.Popen([running, "-c", "sleep 60; :"], start_new_session=True)
+    try:
+        run(there, "remotewait", there.r + "/notes.txt")
+        drive.wait_for(lambda: not os.path.exists(old))
+        t.check("the old one deleted; the recent one and the running one kept", [os.path.exists(f) for f in (old, recent, running)], [False, True, True])
+    finally:
+        os.killpg(sleeper.pid, signal.SIGKILL)
+        sleeper.wait()
+        there.end()
+
+
+def test_latency_and_host_colours(t):
+    # The connection's round trip, measured every few seconds, after the
+    # machine's name in the status bar (statusdump leaves it out: it is a
+    # time). Each machine's colour: one made from its name, the same each
+    # time, or the settings' own; none with remote.host_colors off.
+    there = There(t)
+    r = there.r
+    try:
+        got = run(there, "remotewait;latencywait;frame;statustimingdump;statusdump;hostcolorsdump", r + "/notes.txt")
+        parts = got.split(" ;; ")
+        t.check("the latency after the name", re.sub(r"^\S+ [0-9]+ ms ", "box N ms ", parts[0].replace("⇄ ", "")).split(" |")[0], "box N ms ~/work/notes.txt")
+        t.check("statusdump without it", parts[1].replace("⇄ ", "").split(" |")[0], "box ~/work/notes.txt")
+        t.check("its own colour, from its name", re.sub(r"#[0-9a-f]{6}", "#C", parts[2]), "box=#C")
+        t.check("the same each time", run(there, "remotewait;hostcolorsdump", r + "/notes.txt"), parts[2])
+        own = t.write("own.lua", INIT + 'blit.opt.remote.hosts.box.color = "#3a7bd5"\n')
+        check(t, "one the settings give", run(there, "remotewait;hostcolorsdump", r + "/notes.txt", init=own), "box=#3a7bd5")
+        off = t.write("off.lua", INIT + "blit.opt.remote.host_colors = false\n")
+        check(t, "none with remote.host_colors off", run(there, "remotewait;hostcolorsdump", r + "/notes.txt", init=off), "box=none")
+    finally:
+        there.end()
+
+
+def test_a_save_while_the_machine_is_away(t):
+    # Saved while the connection is down: kept, said, and made once it is
+    # back; and one whose file changed there meanwhile is asked about first.
+    there = There(t)
+    r, w = there.r, there.work
+    try:
+        got = run(there, ["remotewait", there.drop(), "text:X;save;remotewait;frame;statusdump;remotequeuedump;%s;command:Reconnect to the servers that dropped;remotewait;remotewait;frame;statusdump;remotequeuedump" % there.back()], r + "/notes.txt")
+        check(t, "kept while it is away, saved once it is back", "%s | %s" % (got, flat(w + "/notes.txt")),
+              "blit: box cannot be reached: notes.txt is saved there once it is back (its changes stay here meanwhile) ;; reconnecting to box… ~/work/notes.txt saved once box is back | Ln 1, Col 2 Spaces: 4 LF Plain text ;; notes.txt ;; blit: box is back: saving notes.txt ;; box ~/work/notes.txt | Ln 1, Col 2 Spaces: 4 LF Plain text ;; none waiting | Xhello world ")
+        t.write(w + "/notes.txt", "hello\nworld\n")
+        changed = lua_write(w + "/notes.txt", "changed\nthere\n")
+        got = run(there, ["remotewait", there.drop(), "text:Y;save;remotewait;%s;%s;command:Reconnect to the servers that dropped;remotewait;remotewait;finddump" % (changed, there.back())], r + "/notes.txt")
+        check(t, "changed there meanwhile: asked first", "%s | %s" % (got.split(" ;; ")[-1], flat(w + "/notes.txt")), "pick [] (notes.txt changed on disk since it was read here) 2 : >Save over it Compare with disk | changed there ")
+    finally:
+        there.end()
+
+
 def test_no_ssh_on_this_machine(t):
     # Nor docker, for a container: which, said, and on the status bar in place
     # of "not connected".
@@ -1386,3 +1452,18 @@ def test_the_agents_for_boards(t):
         ran += 1
     if not ran:
         t.skip("no board agents built here, or Docker has not the images to run them in")
+
+
+def test_room_on_the_disk_there(t):
+    # As it connects: a disk there nearly full said (df, here a stand-in's
+    # answer); one with room enough not.
+    there = There(t)
+    r = there.r
+    df = t.write("df", "Filesystem 1024-blocks Used Available Capacity Mounted on\n"
+                       "/dev/sda1 100000000 99200000 800000 99% /home\n"
+                       "tmpfs 10000000 1000 9999000 1% /tmp\n")
+    try:
+        got = run(there, "remotewait;messagewait:left on", r + "/notes.txt", env={"BLIT_FAKE_DF": df})
+        t.check("the full one said, the other not", [l for l in got.split(" ;; ") if "left on" in l], ["blit: box: 781 MB left on /home (99% full)"])
+    finally:
+        there.end()

@@ -1327,6 +1327,9 @@ void App::studio_tabs(FrameDesc& fd, bool focused, bool keys) {
             ink = theme_.palette[file_icon(std::string_view(name).substr(name.find_last_of('/') + 1), false, false).ink];
         }
         const int is = pt(14);
+        // A tab on another machine: that machine's colour in a rule along
+        // its foot (remote.host_colors).
+        if (float rgb[4] = {0, 0, 0, 1}; host_rgb(doc_host(d), rgb)) ui.rect(a + pt(4), y0 + bar - pt(3), b - a - pt(8), pt(2), rgb, static_cast<float>(pt(1)));
         ui.icon(icon, col_x(sp.x0 + 1), y0 + (bar - is) / 2, is, ink);
         ui.text(col_x(sp.x0 + 4) - cw / 2, y0, bar, labels[i], 12.5f, front && keys ? c.text : front ? c.text : c.muted, false);
         const int mx = col_x(sp.mark) + cw / 2;

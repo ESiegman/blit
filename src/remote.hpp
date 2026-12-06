@@ -273,6 +273,11 @@ public:
     // How many times it has been up: a watch is asked for again when this
     // changes (the agent there forgets them with the connection).
     u32 connection() const;
+    // Its latency: the round trip, in ms, of the last of the requests made
+    // every few seconds while it is up (one still unanswered counts as long
+    // as it has waited), rounded the more the larger it is. -1: not known
+    // (not up). Told with set_notify when the number shown changes.
+    i64 latency_ms() const;
     int wait(u32 proc, int ms = -1);  // its exit status, once it has ended (-1 if the connection went; -2 still running after ms)
     void kill(u32 proc, int sig);
     void busy(u32 proc);  // a piece of work given to one started with `done`: it counts as working until it writes that

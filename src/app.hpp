@@ -1784,6 +1784,27 @@ private:
     void remote_reconnect();
     void remote_log();
     void remote_settings();  // the agent's times and the host table, from the settings, for the connections
+    // A machine's own colour (remote.host_colors), as red, green and blue
+    // from 0 to 1: its settings' (remote.hosts.NAME.color), else one made
+    // from its name. false: none (this machine, or colours off).
+    bool host_rgb(const std::string& host, float rgb[3]) const;
+    static std::string doc_host(const Doc& d);  // the machine a tab is on: its file's, its terminal's ("": this one)
+    std::string host_colors_dump() const;  // (tests) each machine of the tabs, with its colour as #RRGGBB
+    // (appremote.cpp) Saves made while a machine could not be reached: kept,
+    // and made once it is back (asked first if the file changed there meanwhile).
+    bool remote_save_queued(u64 doc) const;
+    std::string remote_queue_dump() const;  // (tests) the files whose saves wait for their machine
+    // (appremotemore.cpp) More for other machines: the room left on its
+    // disk (df, quota) looked at as it connects; Slurm's interactive
+    // allocation, in a terminal; files carried between this machine and
+    // another (dropped on the tree, or "Download…").
+    void remote_room_check(const std::string& host);
+    void slurm_salloc();
+    bool remote_drop(const std::string& file, float x, float y);  // a file dropped on the tree: false if not onto another machine's folder
+    void remote_upload(const std::string& from, const std::string& dir);
+    void remote_download();
+    std::string panel_folder_at(float x, float y);  // (apppanel.cpp) the tree's folder at a point of the window ("": not on the Files tab)
+    std::vector<std::string> room_said_;  // (tests) what the room check said
     // A copy of a file saved on another machine, or on this one from another
     // ("Save a copy on…"): read and written on a thread of its own, and said.
     // Batch jobs (appslurm.cpp): submitted, watched, and shown in the Build tab.
@@ -2997,7 +3018,7 @@ private:
     int status_px() const;
     void status_layout(int w, int h, FrameDesc& fd);
     bool status_mouse_down(const SDL_MouseButtonEvent& b);
-    std::string status_dump() const;
+    std::string status_dump(bool timing = false) const;
     bool status_click(const std::string& part);  // (tests) a click on the part of the bar that starts with this
     // What a click on the indentation (0), the line ends (1) or the language
     // (2) opens: a list that changes it for the file in front.

@@ -1057,6 +1057,15 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", start_dump().c_str());
         } else if (verb == "statusdump") {
             std::fprintf(stderr, "%s\n", status_dump().c_str());
+        } else if (verb == "statustimingdump") {  // the status bar with its measures of time too (a connection's latency), which statusdump leaves out
+            std::fprintf(stderr, "%s\n", status_dump(true).c_str());
+        } else if (verb == "latencywait") {  // each connection up knows its latency (10 s at most)
+            auto known = [] {
+                for (const std::shared_ptr<Remote>& r : Remote::all())
+                    if (r->state() == Remote::kReady && r->latency_ms() < 0) return false;
+                return true;
+            };
+            if (!settle_until(known, 10'000)) std::fprintf(stderr, "latencywait: not known\n");
         } else if (verb == "tokensdump") {  // once the colours are in: the grammar's language, and the kinds of token coloured
             settle_syntax();
             const Syntax& sx = pane_->doc->syntax;
@@ -1123,6 +1132,10 @@ void App::run_script(const char* script) {
 #endif
         } else if (verb == "gitgraph") {  // History as the Git tab draws it: lanes, what points at each commit, its subject
             std::fprintf(stderr, "%s\n", git_graph_dump().c_str());
+        } else if (verb == "remotequeuedump") {  // the files whose saves wait for their machine to be back
+            std::fprintf(stderr, "%s\n", remote_queue_dump().c_str());
+        } else if (verb == "hostcolorsdump") {  // each machine the tabs are on, with its colour (remote.host_colors)
+            std::fprintf(stderr, "%s\n", host_colors_dump().c_str());
         } else if (verb == "rebasedump") {  // the rebase tab in front: each commit's action and subject
             std::fprintf(stderr, "%s\n", git_rebase_dump().c_str());
         } else if (verb == "mergedump") {  // the merge tab in front: its changes, what is taken of each conflict, and how many are open

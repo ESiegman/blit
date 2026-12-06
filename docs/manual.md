@@ -3692,7 +3692,9 @@ one for Linux on x86_64, on 64-bit ARM, on 32-bit ARM (a Raspberry Pi's
 32-bit system: armv7l, and armv8l) and on RISC-V (riscv64), and for the
 machine blit itself runs on. After that
 it is only started. A new build of blit brings a new agent, kept next to
-the old one. Everything blit does with those files goes through the agent,
+the old one. The agents of older builds are deleted as blit connects,
+in the background, once none has been used for a day and nothing there is
+running one (where the machine has `/proc` to tell). Everything blit does with those files goes through the agent,
 over the one ssh connection:
 
 - **Files** are read and written whole by the agent. The tab appears at
@@ -3724,6 +3726,12 @@ over the one ssh connection:
   machine) there; the tab keeps its own file. The copy is made on a
   thread, the bottom line says when it is done, and a picture, a PDF or
   any other file goes as it is, up to 4 GB.
+  Files dragged from the system's file manager onto a folder there in the
+  tree are copied into it (a folder with all it holds), on a thread,
+  said when done; dropped elsewhere they open, as ever. "Download from
+  another machine…" (`\ R u`) copies the file or folder there chosen in the
+  tree (or the file in front) into a folder here, `~/Downloads` to start
+  with.
   The end of something blit ran there (a task or run configuration, the
   tests, a debug session, a notebook cell) is looked for too: a moment
   later (once for all that end meanwhile) the tree's open folders there
@@ -3794,6 +3802,35 @@ and goes then. One that could not be made when a file or folder there was
 opened (from the command line, say): connected again, it opens then
 (unless another file or folder has been opened since, which the status
 bar then shows instead).
+
+**Saved while the machine is away.** A save that cannot be made because
+the connection is down (after the ten seconds above) is kept: the bottom
+line says *box cannot be reached: notes.txt is saved there once it is back
+(its changes stay here meanwhile)*, the status bar says *saved once box is
+back*, and the tab keeps its changes. When the connection is back it is
+saved then (*box is back: saving notes.txt*), looking first, as every save
+there does, whether the file there changed since it was read: if it did,
+blit asks (save over it, or compare) rather than writing over it.
+
+**How far away it is.** While connected, blit asks the agent something
+small every three seconds, and the time the answer took is after the
+host's name on the status bar (`box 38 ms`), in the warning colour from
+300 ms.
+
+**Each machine's colour.** Each machine has a colour, made from its name
+(the same each time and on every computer), which tints its tabs' icons
+on the tab bar, a line along the foot of its tabs in the studio frame,
+and its name on the status bar, so that a file on `prod` is not taken for
+one on `dev`. `blit.opt.remote.hosts.NAME.color` gives one of your own
+(`"#d04040"`, or `"none"`), and `blit.opt.remote.host_colors = false`
+turns them off.
+
+**Room on its disk.** As each connection is made, blit looks (on a
+thread) at the disk under home, the working folder and `/tmp` there with
+`df`, and at the user's quota with `quota` where there is one, and says
+so when one has less than 1 GB free or is 95% full, or a quota is 90% used
+or past it: *box: 820 MB left on /home (97% full)*. Said once a
+connection.
 
 **The agent outlives the connection.** What ssh runs is only a go-between
 (`blit-agent --attach`): the agent itself runs apart from it, in a session
@@ -3953,6 +3990,13 @@ waves* sends its steps SIGQUIT (`scancel --signal=QUIT`, after asking):
 a program run with ROCm's rocr-debug-agent (`HSA_TOOLS_LIB` in the
 script) writes every wave to its log, which then opens as a *GPU dump*,
 its places problems; one without the agent ends.
+
+**An interactive allocation.** "Slurm: An interactive allocation…" (`\ R
+a`) asks for salloc's options (`blit.opt.slurm.salloc`, `--nodes=1
+--time=1:00:00`, to start with; the last ones typed after that) and opens a
+terminal on the project's machine running `salloc OPTIONS srun --pty
+$SHELL -l`: once the queue grants it, that terminal is a shell on the
+node, and the allocation ends with it.
 
 What it needs:
 

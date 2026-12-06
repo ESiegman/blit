@@ -99,6 +99,8 @@ struct HostSettings {
     std::vector<std::string> wrap;  // a command's words, the program's after them
     std::string agent_dir;          // ("" for ~/.cache/blit; $HOME, $USER and the like are the shell's there)
     std::vector<std::string> via;   // what the agent itself is started under there (srun --jobid=48211 --overlap)
+    std::string color;              // its tabs' and the status bar's colour ("#RRGGBB"; "": one made from its name; "none": none)
+    bool forward_agent = false;     // ssh's agent forwarded there (ssh -A), for git's pushes and signing with the keys here
     bool operator==(const HostSettings&) const = default;
 };
 
@@ -166,6 +168,8 @@ struct Config {
     // and no blit attached before it ends, and hours it keeps what is working
     // with no blit attached.
     u32 agent_idle = 10, agent_keep = 24;
+    std::string slurm_salloc = "--nodes=1 --time=1:00:00";  // what "Slurm: An interactive allocation…" offers salloc at first (slurm.salloc)
+    bool host_colors = true;  // each machine's tabs and its name in the status bar in a colour of its own (remote.host_colors)
     std::map<std::string, HostSettings> remote_hosts;  // remote.hosts.NAME
     std::map<std::string, PortPreset> remote_ports;    // remote.ports.NAME
     u32 remote_poll = 5;  // seconds between looks at another machine's folder where its agent cannot watch it (remotewatch.hpp)
