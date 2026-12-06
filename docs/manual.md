@@ -4465,7 +4465,8 @@ it, Delete takes it away), and what the program printed.
   started with `python -m debugpy --listen 5678` (here, or on the
   folder's machine), stopping at its breakpoints; its paths are taken to
   be the folder's, unless the run configuration's `debug` maps them
-  (`"pathMappings": [{"localRoot": ".", "remoteRoot": "/app"}]`).
+  (`"pathMappings": [{"localRoot": ".", "remoteRoot": "/app"}]`), or
+  `paths.map` does (below).
   *Attach debugpy to a Python process…* lists your Python processes there
   and puts debugpy into the one chosen (debugpy does that through gdb or
   lldb, which must be installed and allowed to attach: on Linux,
@@ -4475,6 +4476,16 @@ it, Delete takes it away), and what the program printed.
   native debugger to the Python program* attaches lldb-dap or gdb to the
   process the Python session in front runs, as another session beside it,
   for the C and C++ code under the Python.
+- **Sources built elsewhere.** A program built in another folder (a
+  container's `/build/src`, a build machine's) names its sources there.
+  The folders in `paths.map` (see [Terminal](#terminal)), and those learnt
+  from the project's files, are told to the debugger as it starts (gdb's
+  `set substitute-path`, lldb's `target.source-map`, debugpy's
+  `pathMappings`), so its breakpoints are found and its frames open here.
+  A frame whose source is still not here asks, once a session, "Where is
+  count.c here?", with the box that opens a file: the folders the two
+  paths differ in are mapped from then on, kept in the folder's session,
+  told to the debugger, and the frame opens.
 - **What a Python process is doing.** *Show what this process is doing…*
   lists your Python processes on the folder's machine and shows py-spy's
   dump of the one chosen (`py-spy dump --json --locals`) as a stop is
