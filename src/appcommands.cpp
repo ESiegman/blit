@@ -445,6 +445,12 @@ void App::commands_create() {
     own("Show the key conflicts", {}, [this] { keys_conflicts(); });
     own("Trust this folder", {}, [this] { trust_here(); });
     own("Open the project's private settings (.blit/local.lua)", {}, [this] { local_settings_open(); });
+    own("Show blit's own state", {}, [this] { diag_show(); });
+    own("Stop a background job\xE2\x80\xA6", {}, [this] { jobs_cancel_choose(); });
+    own("Show the network log", {}, [this] { net_log_show(); });
+    own("Show the language servers", {}, [this] { lsp_servers_show(); });
+    own("Show a language server's log\xE2\x80\xA6", {}, [this] { lsp_servers_choose(); });
+    own("Show the files the language servers could not read", {}, [this] { index_failures_show(); });
     own("Open a man page\xE2\x80\xA6", {}, [this] {
         find_choose(kFindInput, "Man page", {}, [this](const std::string& name) { man_open(name); });
     });

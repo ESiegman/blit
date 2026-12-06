@@ -2377,12 +2377,31 @@ private:
     void trust_here();
     void local_ignored_check(const std::string& dir);  // .blit/local.lua kept out of git, or offered to be
     void local_settings_open();                        // .blit/local.lua opened (made, and ignored, if it is not there)
+    // The self-diagnostics view, the background jobs, the slow-operation log.
+    struct SlowOp {
+        i64 when_ms = 0;
+        double ms = 0;
+        std::string what;
+    };
+    std::vector<SlowOp> slow_ops_;  // (the last 200)
+    void slow_note(const std::string& what, u64 ns);
+    void handle_timed(const SDL_Event& e);
+    std::string diag_text();
+    void diag_show();
     struct JobItem {
         std::string what;
         std::function<void()> cancel;  // (null: cannot be stopped from here)
     };
     std::vector<JobItem> jobs_list();
     void jobs_cancel_choose();
+    std::string net_log_text();
+    void net_log_show();
+    // The language servers: all of them, each with its state, log and restart; the files they could not read.
+    std::string lsp_servers_text();
+    void lsp_servers_show();
+    void lsp_servers_choose();
+    std::string index_failures_text();
+    void index_failures_show();
     // The instance socket's scripts (blit --remote-*): a command run, Lua
     // run, the state as JSON.
     std::string remote_state_json();
@@ -2391,6 +2410,7 @@ private:
     void job_notify(const std::string& title, const std::string& body, u64 doc, u64 started_ns);
     void text_new(const std::string& text);  // a new tab, never saved, with this text in it (stdin's)
     bool command_run_named(std::string_view title);  // a command of the command search's, by its name (appcommands.cpp)
+    std::vector<std::string> lsp_failed() const;     // the servers that would not start, or died (applsp.cpp)
     void palette_open();
     void palette_keys();  // appfind.cpp: the command search, looking up the next keys pressed
     void palette_run(u32 id);

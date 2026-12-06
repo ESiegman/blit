@@ -4,6 +4,7 @@
 #include "projenv.hpp"
 #include "imagetabs.hpp"
 #include "mlx.hpp"
+#include "netlog.hpp"
 #include "notebook.hpp"
 #include "pdftabs.hpp"
 #include "tabletabs.hpp"
@@ -275,6 +276,10 @@ bool App::init(std::string* err) {
     // may be where there is none (over ssh): SDL's driver without one.
     if (offscreen) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
 #endif
+    {  // (what blit asks of the network, kept across runs: Show the network log)
+        std::string ignored;
+        if (fs_mkdirs(cache_dir(), &ignored)) net_log_file(cache_dir() + "/network.log");
+    }
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         *err = std::string("SDL failed to start: ") + SDL_GetError();
         return false;
@@ -2897,7 +2902,7 @@ bool App::loop_once(int block_ms) {
     SDL_Event e;
     bool happened = false;
     if (dirty_ || animating_ || fx_moving_) {
-        while (SDL_PollEvent(&e)) handle(e), happened = true;
+        while (SDL_PollEvent(&e)) handle_timed(e), happened = true;
     } else {
         // Idle: block here, using no CPU, until something happens, or
         // until the mouse has rested long enough for a hover popup, or a
@@ -2907,9 +2912,9 @@ bool App::loop_once(int block_ms) {
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
-            handle(e);
+            handle_timed(e);
             happened = true;
-            while (SDL_PollEvent(&e)) handle(e);
+            while (SDL_PollEvent(&e)) handle_timed(e);
         }
         lsp_tick();
         git_tick();
@@ -2948,7 +2953,9 @@ bool App::loop_once(int block_ms) {
         if (!running_) gpu_.release();
     }
     if (dirty_ && running_) {
+        const u64 t0 = now_ns();
         frame();
+        slow_note("drawing a frame", now_ns() - t0);
         happened = true;
     } else {
         gpu_.release();

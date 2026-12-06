@@ -353,6 +353,20 @@ public:
     // (Tests.) Each server: its name, its project, how many documents.
     std::string servers_dump() const;
     size_t server_count() const;
+    // Each server running, for the servers' list (appdiag.cpp): its name as
+    // shown, its project, its program, how it is ("ready", "starting",
+    // "indexing", what it says it is busy with), its files and the errors it
+    // has said in them.
+    struct ServerRow {
+        std::string name, shown, root, program, state;
+        int docs = 0;
+        size_t errors = 0;
+    };
+    std::vector<ServerRow> server_rows() const;
+    // The files a server could not read whole: those it gave a fatal error
+    // (a header not found, too many errors, a file it could not compile), each
+    // with the error; open files and those it reported while closed.
+    std::vector<std::pair<std::string, std::string>> fatal_files(const std::string& shown) const;
 
     // ---- the one document of tests and benchmarks (attach() and the
     // caller's ed.listen(&lsp)): it is the one in front

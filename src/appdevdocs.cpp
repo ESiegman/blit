@@ -11,6 +11,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "netlog.hpp"
 #include "build.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
@@ -108,6 +109,7 @@ void App::devdocs_fetch(const std::string& what, const std::string& slug, const 
 // "Download a DevDocs set…": DevDocs' list of sets, one chosen fetched.
 void App::devdocs_choose() {
     notify("Asking DevDocs for its sets\xE2\x80\xA6");
+    net_log("DevDocs list", list_url(cfg_.docs_devdocs));
     devdocs_fetch("list", {}, "curl -fsSL --max-time 30 -A blit " + sh_word(list_url(cfg_.docs_devdocs)));
 }
 
@@ -154,6 +156,7 @@ void App::devdocs_done() {
                 fs_write(dir + "/name", c.name, &err);
                 notify("Downloading DevDocs' " + c.name + "\xE2\x80\xA6");
                 const std::string base = cfg_.docs_devdocs;
+                net_log("DevDocs set", set_url(base, c.slug, "db.json"));
                 devdocs_fetch("set", c.slug,
                               "cd " + sh_word(dir) + " && curl -fsSL --max-time 600 -A blit -o index.json.part " + sh_word(set_url(base, c.slug, "index.json")) +
                                   " && curl -fsSL --max-time 600 -A blit -o db.json.part " + sh_word(set_url(base, c.slug, "db.json")) +

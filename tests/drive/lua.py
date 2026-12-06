@@ -548,7 +548,7 @@ def test_toolbar_status_and_menu(t):
     t.check(
         "the command menu: a plugin's group and key",
         run(t, "leader:x;leader:?;leader:d;paneldump:demo"),
-        "\\x: x=problems n=next problem p=previous problem t=as a buffer r=read from file\u2026 q=as quickfix list m=messages d=demo panel ; shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma",
+        "\\x: x=problems n=next problem p=previous problem t=as a buffer r=read from file\u2026 q=as quickfix list m=messages M=mute messages like… s=blit's own state j=stop a job… N=network log l=language servers f=files not read d=demo panel ; shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma",
     )
     fresh(t)
     demo(t)
@@ -853,3 +853,10 @@ def test_key_conflicts(t):
     t.check("a mapping that waits for a longer one", "gx (n, init.lua) waits 1000 ms for gxy (init.lua)" in text, True)
     t.check("one over blit's command", re.search(r'<C-s> \(n, init\.lua: [^)]*\) over blit\'s Ctrl\+S: "Save"', text) is not None, True)
     t.check("one over Vim's own key", re.search(r"\bw \(Normal mode, init\.lua: b\) over Vim's own w", text) is not None, True)
+
+
+def test_a_plugin_that_never_ends(t):
+    fresh(t)
+    settings(t, "blit.opt.script.timeout_ms = 200")
+    demo(t, 'blit.map("n", "L", function() while true do end end)\n')
+    t.check("stopped, and the plugin named", run(t, "text:L;lua:print('still here')"), "mapping L: plugins/demo/plugin/demo.lua:1: stopped: the plugin demo ran for longer than script.timeout_ms ; still here")

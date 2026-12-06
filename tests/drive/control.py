@@ -126,3 +126,15 @@ def test_muting(t):
         t.check("muted from the history's picker: kept in init.lua, the numbers and paths any", [l for l in f.read().split("\n") if "muted" in l], ['blit.opt.notify.muted = { "Saved # files to ..." }'])
     out = t.once('lua:blit.notify("Saved 9 files to /elsewhere");toastdump', t.path("work/a.txt"))
     t.check("and then not shown", [l for l in out if "Saved" in l and not l.startswith("blit:")], [])
+
+
+def test_what_blit_says_about_itself(t):
+    setup(t)
+    out = t.once("command:Show blit's own state;lua:print(blit.info().name);lua:local s = blit.text(blit.buf()) print(s:find('Memory in use', 1, true) ~= nil, s:find('open tabs: 1', 1, true) ~= nil)", t.path("work/a.txt"))
+    t.check("its own state, in a tab", out[-2:], ["blit: blit's own state", "blit: true\ttrue"])
+    out = t.once("command:Show the network log;lua:print(blit.info().name);lua:print(select(2, blit.text(blit.buf()):gsub('\\n', '')))", t.path("work/a.txt"))
+    t.check("the network log: nothing asked of it yet", out[-2:], ["blit: Network log", "blit: 3"])
+    out = t.once("command:Show the language servers;lua:print(blit.text(blit.buf()):match('None running'))", t.path("work/a.txt"))
+    t.check("the language servers: none", out[-1:], ["blit: None running"])
+    out = t.once("command:Stop a background job;wait:100", t.path("work/a.txt"))
+    t.check("no job to stop: said", [l for l in out if "background" in l], ["blit: Nothing in the background that can be stopped"])

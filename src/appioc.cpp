@@ -17,6 +17,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "netlog.hpp"
 #include "build.hpp"
 #include "diagram.hpp"
 #include "fsio.hpp"
@@ -505,6 +506,7 @@ void App::ioc_fetch() {
         std::string why, out;
         fs_mkdirs(dir, &why);
         const std::string to = dir + "/" + name + ".xml";
+        net_log("CubeMX pin data", url);
         if (!fs_run(dir, "curl -fsSL --proto '=https,file' --max-time 120 -A blit -o " + sh_word(to + ".part") + " " + sh_word(url) + " 2>&1 && mv -f " + sh_word(to + ".part") + " " + sh_word(to), &out, 150'000)) {
             while (!out.empty() && out.back() == '\n') out.pop_back();
             r.why = url + ": " + (out.empty() ? std::string("curl failed") : out.substr(out.rfind('\n') == std::string::npos ? 0 : out.rfind('\n') + 1));

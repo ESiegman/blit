@@ -19,6 +19,7 @@
 #include <unordered_map>
 
 #include "app.hpp"
+#include "netlog.hpp"
 #include "fsio.hpp"
 #include "grammars.hpp"
 #include "missing.hpp"
@@ -334,6 +335,7 @@ Statement read_statement(std::mutex& mu, std::shared_ptr<Index>& index, const st
         std::string url = env("BLIT_VALIDUSAGE_URL");  // (another, for the tests)
         if (url.empty()) url = std::string("https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/") + kTag + "/registry/validusage.json";
         if (url.starts_with('/')) url = "file://" + url;
+        net_log("Vulkan valid usage", url);
         // (The shell's errors go nowhere: curl's are put with what it prints, and one not there is said.
         // The protocols quoted: zsh takes a bare =word for the path of a program called word.)
         fs_run(dir, "command -v curl >/dev/null 2>&1 || { echo blit-no-curl; exit 1; }; curl -fsSL --proto '=https,file' --max-time 300 -o " + sh_quote(to + ".part") + " " +

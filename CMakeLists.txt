@@ -419,6 +419,7 @@ target_sources(blit PRIVATE src/notify.cpp)
 # What blit says about itself: the keys' conflicts, its own state, what it
 # asked of the network; layouts by name; trusting a cloned folder.
 target_sources(blit PRIVATE src/appdiag.cpp)
+target_sources(blit_core PRIVATE src/netlog.cpp)
 # The probe and port picker, and the board object on a run configuration.
 target_sources(blit PRIVATE src/probes.cpp src/appprobe.cpp)
 # The quickfix list, history search, structural search, and the test and binding files of a file.

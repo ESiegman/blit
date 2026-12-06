@@ -16,6 +16,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "netlog.hpp"
 #include "doclib.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
@@ -66,6 +67,7 @@ bool fetch(const std::string& url, const std::string& to, std::string* why) {
     std::string err;
     fs_mkdirs(parent_of(to), &err);
     const std::string part = to + ".part";
+    net_log("chip pack", url);
     if (!run_sh("curl -fsSL --max-time 1800 -A blit -o " + sh_word(part) + " " + sh_word(url) + " && mv -f " + sh_word(part) + " " + sh_word(to), why)) {
         ::remove(part.c_str());
         *why = url + ": " + *why;

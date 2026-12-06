@@ -368,6 +368,11 @@ std::vector<Leaf> leader_tree() {
     cmd("xq", "as quickfix list", "Quickfix: the build's problems");
     cmd("xm", "messages", "Show the messages");
     cmd("xM", "mute messages like\xE2\x80\xA6", "Mute messages like\xE2\x80\xA6");
+    cmd("xs", "blit's own state", "Show blit's own state");
+    cmd("xj", "stop a job\xE2\x80\xA6", "Stop a background job\xE2\x80\xA6");
+    cmd("xN", "network log", "Show the network log");
+    cmd("xl", "language servers", "Show the language servers");
+    cmd("xf", "files not read", "Show the files the language servers could not read");
 
     group("p", "profile");
     cmd("pr", "record", "Record a profile of the Profile tab's program");

@@ -2387,7 +2387,10 @@ in place of the function, for some languages only.
 **When a script goes wrong** the editor carries on. An error is shown at
 the bottom right with where it happened, and the traceback is in
 `:messages`. A script that runs longer than `script.timeout_ms` (3 s) in
-one go is stopped. A mapping that types itself is stopped 20 deep. Things
+one go is stopped, and the message names the plugin it was ("stopped: the
+plugin demo ran for longer than script.timeout_ms"). A script that took
+long enough to hold up typing (`diag.slow_ms`) is in "Show blit's own
+state". A mapping that types itself is stopped 20 deep. Things
 `init.lua` asks for that need the window (`blit.open`, `blit.cmd`) happen
 once the window is there.
 
@@ -2846,6 +2849,16 @@ In `.blit/run.json`, `$NAME` and `${NAME}` in a configuration's program,
 arguments (a list of them), folder and variables are the project's, then
 blit's own (on another machine, the project's there; any other is left
 as it is written, `$$` for a `$`).
+
+**Show the language servers** (`\ xl`, or a click on the status bar's
+server) lists every server running: its state (starting, what it says it
+is doing, indexing, ready), its project folder and program, how many
+files it has and how many errors it found, and where its log is; then the
+servers that would not start or stopped. "Show a language server's log…"
+opens any one's log. **Show the files the language servers could not
+read** (`\ xf`) lists the files whose server gave up on them (a fatal
+error: a header not found, too many errors), with why, and the errors each
+server's log has (clangd's `E[...]` lines), the last thirty.
 
 **Restart the language server** (in the command palette) stops every
 server and starts the open files' servers again, trying once more any
@@ -8572,6 +8585,46 @@ as such; a value held is a dot.
 **Open the last run's waves** (`gW` in Normal mode, and in a wave tab;
 Command search) opens the dump the last simulation run wrote again, or,
 with no run yet, the newest dump in the project; with none, it says so.
+
+## blit's own state
+
+**Show blit's own state** (`\ xs`) opens a tab of what blit is using and
+doing: its memory in use (resident), the open tabs and how much text they
+hold, terminals, pictures, PDFs, tables, waves and profiles, the memory of
+Lua (init.lua and the plugins), the language servers; what is working in
+the background; and the slow operations, newest first: anything on the
+main thread (a key, a click, a worker's news, drawing a frame, a script)
+that took longer than `diag.slow_ms` (100), with what it was and when.
+**Stop a background job…** (`\ xj`) stops one of those that can be
+stopped: a task or run, a debug session, a profile recording, or the
+programs plugins run.
+
+## The network
+
+blit sends no telemetry, has no account and works offline. Nothing it
+does needs the network, and it asks for nothing until something you do
+needs it. Every request blit itself makes is in the network log (**Show
+the network log**, `\ xN`; kept across runs in blit's cache as
+`network.log`, the last megabyte), with when, what asked and where:
+
+- the update check: blit.app's look for a newer release on GitHub
+  (`blit.opt.updates.check = false` turns it off);
+- grammars fetched for highlighting a language
+  (see [Syntax highlighting](#syntax-highlighting));
+- documentation pages and docsets, devdocs, the document library's
+  downloads (only when asked for);
+- chip packs and their pins, CubeMX's data, libraries and Python's
+  debugpy, the validation spec (each when a feature needs it, and asked);
+- plugins installed or updated with `:PlugInstall` (git clone, pull,
+  fetch) and pictures from the web in Markdown;
+- GitHub through `gh` (issues, pull requests, CI runs) and git's own pull,
+  push and fetch from the Git tab;
+- connections to other machines with ssh, and blit's agent copied there.
+
+Programs blit starts (a language server, a build, a terminal's shell) and
+what plugins run with `blit.system` reach the network or not as they
+would anywhere; they are not in the log. Installing a missing program goes
+through the system's package manager, which says what it fetches first.
 
 ## How it is fast
 

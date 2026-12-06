@@ -24,6 +24,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "netlog.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
 #include "filelist.hpp"
@@ -138,6 +139,7 @@ void App::pins_fetch(const std::string& part) {
     std::string script = "for u in";
     for (const std::string& p : paths) script += " " + sh_word(base + "/" + p);
     script += "; do curl -fsSL --proto =https,file --max-time 30 -A blit \"$u\" && exit 0; done; exit 1";
+    net_log("FPGA pin database", base + "/" + paths.front());
     std::string err;
     fs_mkdirs(cache_dir() + "/parts", &err);
     script_run({"/bin/sh", "-c", script}, cache_dir() + "/parts", [this, part](int code, const std::string& out, const std::string& errs) {

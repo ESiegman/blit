@@ -2,17 +2,25 @@
 // keys' conflict report), what it is doing and how much memory it holds
 // (the self-diagnostics view), and what it has asked of the network.
 #include <SDL3/SDL.h>
+#include <unistd.h>
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
+#include <set>
 
 #include "app.hpp"
 #include "applua.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
 #include "keymap.hpp"
+#include "lsp.hpp"
+#include "netlog.hpp"
 #include "notify.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
@@ -568,5 +576,211 @@ void App::jobs_cancel_choose() {
         if (i >= 0 && static_cast<size_t>(i) < all.size()) all[static_cast<size_t>(i)].cancel();
     });
 }
+
+// ---------------------------------------------------------------- the slow-operation log
+
+void App::slow_note(const std::string& what, u64 ns) {
+    const double ms = static_cast<double>(ns) * 1e-6;
+    if (ms < static_cast<double>(cfg_.slow_ms)) return;
+    if (slow_ops_.size() >= 200) slow_ops_.erase(slow_ops_.begin());
+    const i64 when = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    slow_ops_.push_back({when, ms, what});
+}
+
+// An event taken in, timed: one that held the main thread past diag.slow_ms
+// goes in the log, by what it was.
+void App::handle_timed(const SDL_Event& e) {
+    const u64 t0 = now_ns();
+    handle(e);
+    const u64 took = now_ns() - t0;
+    if (static_cast<double>(took) * 1e-6 < static_cast<double>(cfg_.slow_ms)) return;
+    std::string what;
+    switch (e.type) {
+        case SDL_EVENT_KEY_DOWN: what = "the key " + chord_text(e.key.key, e.key.mod); break;
+        case SDL_EVENT_TEXT_INPUT: what = "typing \"" + std::string(e.text.text ? e.text.text : "") + "\""; break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN: what = "a click"; break;
+        case SDL_EVENT_MOUSE_WHEEL: what = "scrolling"; break;
+        case SDL_EVENT_MOUSE_MOTION: what = "the mouse moving"; break;
+        case SDL_EVENT_DROP_FILE: what = "a file dropped"; break;
+        default:
+            if (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST) what = "the window changing";
+            else if (e.type >= SDL_EVENT_USER) what = "a worker's news (wake " + std::to_string(e.user.code) + ")";
+            else what = "an event (" + std::to_string(e.type) + ")";
+            break;
+    }
+    slow_note(what, took);
+}
+
+// ---------------------------------------------------------------- the self-diagnostics view
+
+namespace {
+
+// This process's resident memory, in bytes (0: not known here).
+u64 resident_bytes() {
+#if defined(__APPLE__)
+    mach_task_basic_info info{};
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS) return info.resident_size;
+    return 0;
+#else
+    std::string text;
+    if (!fs_read("/proc/self/statm", &text, 4096)) return 0;
+    unsigned long long size = 0, rss = 0;
+    if (std::sscanf(text.c_str(), "%llu %llu", &size, &rss) != 2) return 0;
+    return rss * static_cast<u64>(::sysconf(_SC_PAGESIZE));
+#endif
+}
+
+std::string mb(u64 bytes) {
+    char b[32];
+    std::snprintf(b, sizeof b, bytes >= (10u << 20) ? "%.0f MB" : "%.1f MB", static_cast<double>(bytes) / (1 << 20));
+    return b;
+}
+
+std::string clock_of(i64 ms) {
+    const std::time_t t = static_cast<std::time_t>(ms / 1000);
+    std::tm tm{};
+    char b[16] = "";
+    if (::localtime_r(&t, &tm)) std::strftime(b, sizeof b, "%H:%M:%S", &tm);
+    return b;
+}
+
+}  // namespace
+
+std::string App::diag_text() {
+    std::string out = "blit's own state\n\n";
+    const u64 rss = resident_bytes();
+    out += "Memory in use (resident): " + (rss ? mb(rss) : std::string("not known here")) + "\n";
+    // (Each part's share, where it is cheap to know: estimates.)
+    u64 text_bytes = 0;
+    size_t docs = 0, terms = 0, pictures = 0, tables = 0, waves = 0, pdfs = 0, profiles = 0;
+    std::set<const Doc*> seen;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const std::shared_ptr<Doc>& d : p->docs) {
+            if (!seen.insert(d.get()).second) continue;
+            ++docs;
+            text_bytes += d->ed.buf.size();
+            terms += d->term != nullptr;
+            pictures += d->image != nullptr;
+            tables += d->table != nullptr;
+            waves += d->wave != nullptr;
+            pdfs += d->pdf != nullptr;
+            profiles += d->prof != nullptr;
+        }
+    out += "  open tabs: " + std::to_string(docs) + ", their text " + mb(text_bytes) + " (and as much again for undo, at most)\n";
+    out += "  terminals: " + std::to_string(terms) + ", pictures: " + std::to_string(pictures) + ", PDFs: " + std::to_string(pdfs) + ", tables: " + std::to_string(tables) +
+           ", waves: " + std::to_string(waves) + ", profiles: " + std::to_string(profiles) + "\n";
+    if (script_ && script_->L) out += "  Lua (init.lua and plugins): " + mb(static_cast<u64>(lua_gc(script_->L, LUA_GCCOUNT, 0)) * 1024) + "\n";
+    const std::vector<Lsp::ServerRow> servers = lsp_.server_rows();
+    out += "  language servers: " + std::to_string(servers.size()) + " (programs of their own: their memory is theirs)\n";
+    out += "\nWorking in the background (Stop a background job\xE2\x80\xA6 stops one):\n";
+    const std::vector<JobItem> jobs = jobs_list();
+    if (jobs.empty()) out += "  nothing\n";
+    for (const JobItem& j : jobs) out += "  " + j.what + (j.cancel ? "  (can be stopped)" : "") + "\n";
+    char limit[32];
+    std::snprintf(limit, sizeof limit, "%g", static_cast<double>(cfg_.slow_ms));
+    out += "\nSlow operations on the main thread (over diag.slow_ms, " + std::string(limit) + " ms), newest first:\n";
+    if (slow_ops_.empty()) out += "  none\n";
+    for (auto it = slow_ops_.rbegin(); it != slow_ops_.rend(); ++it) {
+        char ms[32];
+        std::snprintf(ms, sizeof ms, "%7.0f ms", it->ms);
+        out += "  " + clock_of(it->when_ms) + "  " + ms + "  " + it->what + "\n";
+    }
+    out += "\nRequests to the network this run: " + std::to_string(net_log_entries().size()) + " (Show the network log)\n";
+    return out;
+}
+
+void App::diag_show() { text_tab("blit's own state", diag_text()); }
+
+// ---------------------------------------------------------------- the network log
+
+std::string App::net_log_text() {
+    std::string out =
+        "What blit itself asked of the network this run, oldest first. blit sends no telemetry and has no account; the manual's \"The network\" says "
+        "what each of these is and how to turn it off. (Kept across runs in " + cache_dir() + "/network.log.)\n\n";
+    const std::vector<NetRequest> all = net_log_entries();
+    if (all.empty()) out += "Nothing yet.\n";
+    for (const NetRequest& r : all) out += clock_of(r.when_ms) + "  " + r.what + "  " + r.where + "\n";
+    return out;
+}
+
+void App::net_log_show() { text_tab("Network log", net_log_text()); }
+
+// ---------------------------------------------------------------- the language servers
+
+std::string App::lsp_servers_text() {
+    std::string out = "Language servers\n\n";
+    const std::vector<Lsp::ServerRow> rows = lsp_.server_rows();
+    if (rows.empty()) out += "None running.\n";
+    for (const Lsp::ServerRow& r : rows) {
+        out += r.shown + "  " + r.state + "  " + std::to_string(r.docs) + (r.docs == 1 ? " file" : " files") + ", " + std::to_string(r.errors) +
+               (r.errors == 1 ? " error" : " errors") + "\n";
+        out += "  project: " + r.root + "\n  program: " + r.program + "\n  log: " + Lsp::log_path(r.name) + "\n";
+        const std::vector<std::pair<std::string, std::string>> bad = lsp_.fatal_files(r.shown);
+        if (!bad.empty()) out += "  could not read " + std::to_string(bad.size()) + (bad.size() == 1 ? " file" : " files") + " whole (Show the files the language servers could not read)\n";
+    }
+    const std::vector<std::string> failed = lsp_failed();
+    if (!failed.empty()) {
+        out += "\nWould not start, or stopped working (Restart the language servers tries them again):\n";
+        for (const std::string& f : failed) out += "  " + f + "  log: " + Lsp::log_path(f.substr(0, f.find('@'))) + "\n";
+    }
+    out += "\nA server's log: Show a language server's log\xE2\x80\xA6  All of them started again: Restart the language servers.\n";
+    return out;
+}
+
+void App::lsp_servers_show() { text_tab("Language servers", lsp_servers_text()); }
+
+// Each server running (and each that failed): its log, opened.
+void App::lsp_servers_choose() {
+    std::vector<std::string> names;
+    for (const Lsp::ServerRow& r : lsp_.server_rows())
+        if (std::ranges::find(names, r.name) == names.end()) names.push_back(r.name);
+    for (const std::string& f : lsp_failed())
+        if (const std::string n = f.substr(0, f.find('@')); std::ranges::find(names, n) == names.end()) names.push_back(n);
+    if (names.empty()) return notify("No language server has run yet");
+    find_choose_item("A language server's log", names, [this, names](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= names.size()) return;
+        const std::string path = Lsp::log_path(names[static_cast<size_t>(i)]);
+        if (fs_kind(path) != 1) return notify("No log of " + names[static_cast<size_t>(i)] + " yet", 1);
+        open_path(path.c_str(), true);
+    });
+}
+
+// The files the servers could not read whole (fatal errors), and what
+// their logs say went wrong (clangd's "E[...]" lines, an "error" a server
+// logged), the last of them.
+std::string App::index_failures_text() {
+    std::string out = "Files the language servers could not read\n\n";
+    size_t any = 0;
+    for (const Lsp::ServerRow& r : lsp_.server_rows()) {
+        const std::vector<std::pair<std::string, std::string>> bad = lsp_.fatal_files(r.shown);
+        std::vector<std::string> said;
+        std::string log;
+        if (fs_read(Lsp::log_path(r.name), &log, 4u << 20)) {
+            for (size_t at = 0; at < log.size();) {
+                size_t nl = log.find('\n', at);
+                if (nl == std::string::npos) nl = log.size();
+                const std::string_view l(log.data() + at, nl - at);
+                at = nl + 1;
+                if (l.starts_with("E[") || l.starts_with("[error]") || l.find("Failed to compile") != std::string_view::npos ||
+                    l.find("Failed to prepare") != std::string_view::npos)
+                    said.emplace_back(l.substr(0, 300));
+            }
+            if (said.size() > 30) said.erase(said.begin(), said.end() - 30);
+        }
+        if (bad.empty() && said.empty()) continue;
+        out += r.shown + " (" + r.root + ")\n";
+        for (const auto& [path, why] : bad) out += "  " + path + "\n      " + why.substr(0, why.find('\n')) + "\n";
+        if (!said.empty()) {
+            out += "  its log's errors (the last " + std::to_string(said.size()) + "):\n";
+            for (const std::string& l : said) out += "    " + l + "\n";
+        }
+        ++any;
+    }
+    if (!any) out += "None: every file the servers were given was read (as far as they say).\n";
+    return out;
+}
+
+void App::index_failures_show() { text_tab("Files not read", index_failures_text()); }
 
 }  // namespace blit

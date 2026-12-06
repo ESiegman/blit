@@ -20,6 +20,7 @@
 //
 // The functions scripts call are in src/luaapi.cpp.
 #include "applua.hpp"
+#include "netlog.hpp"
 #include <ctime>
 
 #include <algorithm>
@@ -118,6 +119,20 @@ void App::script_run(std::vector<std::string> argv, std::string cwd, std::functi
         s.jobs->set_notify([] {
             post_wake(Wake::kScript);
         });
+    }
+    // (What of it goes to the network, in its log: curl's address (the
+    // update check's), a plugin's git clone and pull.)
+    if (!argv.empty() && argv[0] == "curl") {
+        std::string words;
+        for (const std::string& a : argv) words += a + " ";
+        net_log(argv.size() > 3 && words.find("releases") != std::string::npos ? "update check" : "download", net_url_of(words));
+    } else if (argv.size() > 1 && (argv[0] == "gh" || argv[0].ends_with("/gh"))) {
+        net_log("GitHub (gh " + argv[1] + ")", "github.com");
+    } else if (argv.size() > 1 && argv[0] == "git" && (argv[1] == "clone" || argv[1] == "pull" || argv[1] == "fetch")) {
+        std::string url;
+        for (const std::string& a : argv)
+            if (a.find("://") != std::string::npos || a.starts_with("git@")) url = a;
+        net_log("plugin (git " + argv[1] + ")", url.empty() ? cwd : url);
     }
     JobSpec spec;
     spec.argv = std::move(argv);
@@ -239,9 +254,11 @@ bool App::script_call(int nargs, int nres, const char* what) {
     const int base = lua_gettop(L) - nargs;
     lua_pushcfunction(L, traceback);
     lua_insert(L, base);
-    if (s.depth++ == 0) s.deadline = now_ns() + static_cast<u64>(std::max(100.0f, cfg_.script_timeout_ms)) * 1'000'000;
+    const u64 began = now_ns();
+    if (s.depth++ == 0) s.deadline = began + static_cast<u64>(std::max(100.0f, cfg_.script_timeout_ms)) * 1'000'000;
     const int rc = lua_pcall(L, nargs, nres, base);
     if (--s.depth == 0) {
+        slow_note(std::string("Lua") + (what && *what ? std::string(" (") + what + ")" : std::string()), now_ns() - began);
         if (s.deadline && now_ns() > s.deadline) lua_sethook(L, count_hook, LUA_MASKCOUNT, 10000);  // (the timeout's hook at every instruction, back to its usual pace)
         s.deadline = 0;
         for (const u64 id : s.grouped)

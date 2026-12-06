@@ -56,11 +56,18 @@ struct ScriptApi {
             // instruction with the same error, and so on out to blit's own
             // call, however many pcalls the script has round its loop.
             lua_sethook(L, hook, LUA_MASKCOUNT, 1);
-            lua_Debug ar;
-            if (lua_getstack(L, 0, &ar) && lua_getinfo(L, "Sl", &ar) && ar.currentline > 0)
-                lua_pushfstring(L, "%s:%d: stopped: a script ran for longer than script.timeout_ms", ar.short_src, ar.currentline);
-            else
-                lua_pushliteral(L, "stopped: a script ran for longer than script.timeout_ms");
+            {  // (named by the plugin whose Lua it was, the first on the stack; a block, so the string is gone before lua_error jumps)
+                std::string who;
+                lua_Debug at;
+                for (int level = 0; who.empty() && !s.plugins.empty() && lua_getstack(L, level, &at); ++level)
+                    if (lua_getinfo(L, "S", &at) && at.source && at.source[0] == '@') who = s.owner_of_source(at.source);
+                if (!who.empty()) who = "the plugin " + who + " ";
+                lua_Debug ar;
+                if (lua_getstack(L, 0, &ar) && lua_getinfo(L, "Sl", &ar) && ar.currentline > 0)
+                    lua_pushfstring(L, "%s:%d: stopped: %sran for longer than script.timeout_ms", ar.short_src, ar.currentline, who.empty() ? "a script " : who.c_str());
+                else
+                    lua_pushfstring(L, "stopped: %sran for longer than script.timeout_ms", who.empty() ? "a script " : who.c_str());
+            }
             lua_error(L);
         }
     }

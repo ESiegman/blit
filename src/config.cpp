@@ -705,6 +705,7 @@ struct Parser {
             if (!as_bool(v, &c.trust_projects)) warn("trust.projects should be true or false");
             return;
         }
+        if (key == "diag.slow_ms") return number(key, v, 1, 60000, &c.slow_ms);
 
         if (key == "syntax.install") {
             if (!as_string_array(v, &c.syntax_install)) warn("syntax.install should be a list like [\"cpp\", \"python\"]");
@@ -1207,6 +1208,7 @@ const Getter kGetters[] = {
     BLIT_GET("notify.muted", list(c.notify_muted)),
     BLIT_GET("notify.job_seconds", num(c.notify_job_seconds)),
     BLIT_GET("trust.projects", flag(c.trust_projects)),
+    BLIT_GET("diag.slow_ms", num(c.slow_ms)),
 };
 #undef BLIT_GET
 

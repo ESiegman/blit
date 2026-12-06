@@ -3270,6 +3270,61 @@ std::string Lsp::servers_dump() const {
 
 size_t Lsp::server_count() const { return servers_.size(); }
 
+std::vector<Lsp::ServerRow> Lsp::server_rows() const {
+    std::vector<ServerRow> out;
+    for (const std::unique_ptr<Server>& s : servers_) {
+        ServerRow r;
+        r.name = s->name;
+        r.shown = s->shown;
+        r.root = s->root;
+        r.program = s->program;
+        r.docs = s->docs;
+        r.state = !s->ready ? "starting" : !s->progress.empty() ? s->progress.back().said.empty() ? s->progress.back().title : s->progress.back().said
+                : s->index == 2 ? "indexing" : "ready";
+        for (const std::unique_ptr<Document>& d : docs_)
+            if (d->server == s.get())
+                for (const Diagnostic& g : d->diags) r.errors += g.severity == 1;
+        for (const auto& [path, items] : s->closed)
+            for (const ProblemFile::Item& it : items) r.errors += it.severity == 1;
+        out.push_back(std::move(r));
+    }
+    return out;
+}
+
+namespace {
+
+// An error that says the file could not be read whole: clangd's and
+// GCC-like compilers' "fatal error", a header not found, too many errors.
+bool fatal(std::string_view message, std::string_view code) {
+    return message.find("fatal") != std::string_view::npos || message.find("file not found") != std::string_view::npos ||
+           message.find("Too many errors") != std::string_view::npos || message.find("too many errors") != std::string_view::npos || code == "pp_file_not_found" ||
+           code == "fatal_too_many_errors";
+}
+
+}  // namespace
+
+std::vector<std::pair<std::string, std::string>> Lsp::fatal_files(const std::string& shown) const {
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const std::unique_ptr<Server>& s : servers_) {
+        if (!shown.empty() && s->shown != shown) continue;
+        for (const std::unique_ptr<Document>& d : docs_) {
+            if (d->server != s.get()) continue;
+            for (const Diagnostic& g : d->diags)
+                if (g.severity == 1 && fatal(g.message, g.code)) {
+                    out.emplace_back(d->path, g.message);
+                    break;
+                }
+        }
+        for (const auto& [path, items] : s->closed)
+            for (const ProblemFile::Item& it : items)
+                if (it.severity == 1 && fatal(it.message, {})) {
+                    out.emplace_back(path, it.message);
+                    break;
+                }
+    }
+    return out;
+}
+
 // ---------------------------------------------------------------- attach (tests and benchmarks)
 
 namespace {
