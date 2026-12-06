@@ -25,6 +25,8 @@
 //   - Rename with every edit shown (a results tab: dd drops one), and the
 //     refactorings the server offers, by name.
 #include <algorithm>
+#include <cctype>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <map>
