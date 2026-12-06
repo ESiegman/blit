@@ -13,6 +13,7 @@ shell=${1:-sh}
 here=$(cd "$(dirname "$0")" && pwd)
 script=$(cd "$here/../.." && pwd)/packaging/install.sh
 t=$(mktemp -d "${TMPDIR:-/tmp}/blit-installer-test.XXXXXX")
+t=$(cd "$t" && pwd -P)  # (as the installer lists it: macOS's /var is /private/var)
 trap 'rm -rf "$t"' EXIT
 fails=0
 checks=0
