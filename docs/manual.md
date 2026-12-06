@@ -2944,6 +2944,35 @@ made); on a Mac, every folder under it.
   **Option+D** (Alt+D elsewhere) leaves out symbols from outside the
   project folder (the standard library, dependencies) or brings them back;
   the footer says which.
+- **The test, header or binding file** with "Go to the test, header or
+  binding file…" (`\ c T`): the files that go with the one in front. For
+  `foo.cpp`, its tests (`foo_test.cpp`, `foo_tests.cpp`, `test_foo.cpp`,
+  `foo.test.cpp`, `foo_unittest.cpp`, `fooTest.cpp`; for `foo.py`,
+  `test_foo.py` and `foo_test.py`) beside it, or in a `tests`, `test`,
+  `unittests` or `testing` folder beside it or above it, as deep as it is
+  (`src/net/foo.cpp`: `tests/net/test_foo.cpp`); from a test, the file it
+  tests; its header or source; and its pybind11 or nanobind bindings (a C++
+  file: the binding files that include its header; a Python module: the
+  binding files that make a module of its name; a binding file: those
+  Python modules). One is opened at once; several are listed, each with
+  what it is.
+- **pybind11 and nanobind.** The project's C++ files that bind C++ to
+  Python are read (on a thread, again when a definition is asked for more
+  than half a minute later) for what they give Python:
+  `PYBIND11_MODULE(name, m)` and `NB_MODULE`, `m.def("foo", &cpp_foo)`,
+  `py::class_<Widget>(m, "Widget")` (and `enum_`, `exception`) with its
+  `.def("draw", &Widget::draw)`, `.def_static`, `.def_readwrite`,
+  `.def_property`, nanobind's `.def_rw` and `.def_prop_ro`; then the C and
+  C++ files for where the C++ named is defined. In a Python file, Go to
+  definition on a bound name goes to that C++ when the server finds
+  nothing (or there is no server); when the server finds only a stub
+  (`.pyi`) or a library's file, its place and the C++ are listed together.
+  The project's own Python is gone to as ever. From C++, "Find the Python
+  name of this C++" (`\ c P`) lists where the function, class or member
+  at the cursor is bound, and under what name in which module. These are
+  read from the text, not compiled: a name bound through a macro, or a
+  lambda (`m.def("f", [](int x) { ... })`, which has no C++ to go to but
+  the binding's line), is found only as far as its text says.
 - **The other uses** of the name under the cursor are marked in the file
   once the cursor has stopped on it for a moment (not while there is a
   selection, nor for a name used once).

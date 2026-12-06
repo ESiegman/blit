@@ -1261,6 +1261,27 @@ private:
     // its matches as a results tab; with replace, its rewrite applied.
     void structural_search(bool replace);
     void structural_run(const std::string& dir, const std::string& pat, const std::string& rewrite, bool apply);
+    // The test and binding files of the one in front (appnav.cpp): a list
+    // of those there are (foo.cpp: foo_test.cpp, test_foo.py, tests/...;
+    // a Python module's C++ bindings), one opened at once, several picked.
+    void other_file_open();
+    std::vector<std::string> related_files(const std::string& full, std::vector<std::string>* why = nullptr);
+    // pybind11 and nanobind (appnav.cpp): the names the project's C++
+    // gives Python (m.def("foo", &cpp_foo), .def("bar", &Class::bar),
+    // py::class_<T>(m, "Name")), read from its .cpp, .cc and .cxx files on a
+    // thread. Go to the definition in a Python file offers the C++ a name is
+    // bound to (gone to at once where the server finds nothing); in C++,
+    // "Find the Python name of this function" lists where it is bound.
+public:
+    struct Bindings;  // (public: appnav.cpp's readers fill it)
+
+private:
+    std::shared_ptr<Bindings> bindings_;
+    void bindings_index(bool again);
+    bool bindings_definition(const LspLocation* server);  // (true: it went somewhere, or offered a choice)
+    void bindings_python_name();
+    std::string bindings_dump();
+    bool bindings_busy() const;  // (the index being made)
     void results_fill(Doc& d, i64 near_row);  // its text made again from the hits left, the cursor on the hit nearest that row
     bool results_lines(const std::string& path, std::vector<std::string>* lines);  // a file's lines: its tab's, else as on disk
     void pr_list();

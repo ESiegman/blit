@@ -2342,6 +2342,10 @@ void App::run_script(const char* script) {
         } else if (verb == "qfdump") {  // the quickfix list: its title, how many, the one gone to and the first entries
             settle(5'000);
             std::fprintf(stderr, "%s\n", qf_dump().c_str());
+        } else if (verb == "bindings") {  // the pybind11 and nanobind index of the project, made again: each name bound and where its C++ is defined
+            bindings_index(true);
+            settle_until([&] { return !bindings_busy(); }, 20'000);
+            std::fprintf(stderr, "%s\n", bindings_dump().c_str());
         } else if (verb == "findedge") {  // over the start screen: how far the box's lower edge is from the edge of a row there (0: on one), or "no start screen"
             find_settle();
             frame();

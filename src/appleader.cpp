@@ -188,6 +188,8 @@ std::vector<Leaf> leader_tree() {
     cmd("cR", "references", "Find references");
     cmd("cp", "peek definition", "Peek the definition");
     cmd("ch", "header \xE2\x86\x94 source", "Switch between header and source");
+    cmd("cT", "test / binding file\xE2\x80\xA6", "Go to the test, header or binding file\xE2\x80\xA6");
+    cmd("cP", "Python name (bindings)", "Find the Python name of this C++");
     cmd("ck", "hover", "Show what this is");
     cmd("co", "outline", "Show the file's outline");
     cmd("cs", "project symbols", "Go to a symbol in the project");

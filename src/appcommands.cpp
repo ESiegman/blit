@@ -366,6 +366,8 @@ void App::commands_create() {
     own("Peek the definition", {key(SDLK_F12, kA | kS)}, [this] { peek_open(); });
     own("Go to the declaration", {}, [this] { lsp_places(Lsp::kDeclaration); });
     own("Switch between header and source", {key(SDLK_F12, kA)}, [this] { lsp_switch_header(); });
+    own("Go to the test, header or binding file\xE2\x80\xA6", {}, [this] { other_file_open(); });
+    own("Find the Python name of this C++", {}, [this] { bindings_python_name(); });
     own("Show the file's outline", {key(SDLK_O, kP | kA)}, [this] { lsp_outline(); });
     own("Go to a symbol in the project", {key(SDLK_P, kP | kA)}, [this] { lsp_find_symbols(); });
     own("Search everywhere", also({key(SDLK_K, kP)}, {key(SDLK_K, kP | kS)}), [this] { find_everywhere(); });  // (Ctrl+K is Vim's in Normal mode)

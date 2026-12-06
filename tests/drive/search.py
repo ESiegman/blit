@@ -226,3 +226,57 @@ def test_structural(t):
         return
     got = run(t, "command:Structural search…;text:x;key:Return;settle;messagewait:needs ast-grep, and it is not installed", env={"PATH": "/usr/bin:/bin"})
     t.check("without ast-grep it says so", got.startswith("messagewait:"), False)
+
+
+def test_tests_and_bindings(t):
+    t.init(INIT)
+    p = t.path("proj")
+    shutil.rmtree(p, ignore_errors=True)
+    t.write("proj/src/net/conn.cpp", "#include \"conn.hpp\"\nint Conn::send(int n) {\n    return n;\n}\nint open_conn(int port) {\n    return port;\n}\n")
+    t.write("proj/src/net/conn.hpp", "struct Conn {\n    int send(int n);\n};\nint open_conn(int port);\n")
+    t.write("proj/tests/net/test_conn.cpp", "// tests\n")
+    t.write("proj/src/util.cpp", "// util\n")
+    t.write("proj/src/util_test.cpp", "// util's test\n")
+    t.write(
+        "proj/bind/module.cpp",
+        "#include <pybind11/pybind11.h>\n#include \"net/conn.hpp\"\nnamespace py = pybind11;\n\n"
+        "PYBIND11_MODULE(_net, m) {\n"
+        '    m.def("open", &open_conn, "Opens one");\n'
+        '    py::class_<Conn>(m, "Connection")\n'
+        '        .def("send", &Conn::send)\n'
+        '        .def("close", [](Conn&) {});\n'
+        '    m.def("ping", [](int x) { return x; });\n'
+        "}\n",
+    )
+    t.write("proj/py/net.py", "from _net import open, Connection\n\nc = open(80)\nc.send(1)\n")
+
+    def go(script, opened):
+        return last(t.once("workdir:%s;frame;%s" % (p, script), p + "/" + opened, size="1400x800"))
+
+    t.check(
+        "the bindings read",
+        go("bindings", "README.md" if os.path.exists(p + "/README.md") else "src/util.cpp"),
+        "bindings 5: _net.open=open_conn _net.Connection=Conn _net.Connection.send=Conn::send _net.Connection.close=(lambda) _net.ping=(lambda) | defined: Conn@src/net/conn.hpp:1 Conn::send@src/net/conn.cpp:2 open_conn@src/net/conn.cpp:5 send@src/net/conn.cpp:2",
+    )
+    t.check("one test beside it: opened", go("command:Go to the test, header or binding file…;settle;dump", "src/util.cpp"), ">[util.cpp util_test.cpp*]")
+    t.check("and back", go("command:Go to the test, header or binding file…;settle;dump", "src/util_test.cpp"), ">[util_test.cpp util.cpp*]")
+    t.check(
+        "several: the test under tests/, the header, the binding file",
+        go("command:Go to the test, header or binding file…;settle;finddump", "src/net/conn.cpp"),
+        "pick [] 3 : >tests/net/test_conn.cpp  · test src/net/conn.hpp  · header or source bind/module.cpp  · binding",
+    )
+    t.check(
+        "from Python, with no server: the C++ the name is bound to",
+        go("vim:3G6|;key:F12;settle;vimdump", "py/net.py"),
+        "NORMAL |  | 5:5 | int open_conn(int port) {",
+    )
+    t.check(
+        "a method",
+        go("vim:4G3|;key:F12;settle;vimdump", "py/net.py"),
+        "NORMAL |  | 2:11 | int Conn::send(int n) {",
+    )
+    t.check(
+        "from C++: its Python name",
+        go("vim:5G5|;command:Find the Python name of this C++;settle;vimdump", "src/net/conn.cpp"),
+        "NORMAL |  | 6:11 |     m.def(\"open\", &open_conn, \"Opens one\");",
+    )

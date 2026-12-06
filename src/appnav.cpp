@@ -51,6 +51,29 @@ bool run_in(const std::string& folder, std::vector<std::string> argv, std::stop_
     return engine_capture(host, std::move(argv), {}, timeout_ms, stop, out, err, code, why);
 }
 
+// The word at an offset (letters, digits, underscores), and the one before
+// it with a dot between ("mymod" for mymod.foo), if any.
+std::string word_at(const Buffer& b, u64 at, std::string* qualifier) {
+    auto wordy = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    const u64 line = b.line_of(at), ls = b.line_start(line);
+    const std::string t = b.text(ls, std::min<u64>(b.line_count() > line + 1 ? b.line_start(line + 1) - ls : b.size() - ls, 4096));
+    size_t i = static_cast<size_t>(std::min<u64>(at - ls, t.size()));
+    if ((i >= t.size() || !wordy(t[i])) && i > 0 && wordy(t[i - 1])) --i;
+    if (i >= t.size() || !wordy(t[i])) return {};
+    size_t a = i, e = i;
+    while (a > 0 && wordy(t[a - 1])) --a;
+    while (e < t.size() && wordy(t[e])) ++e;
+    if (qualifier) {
+        qualifier->clear();
+        if (a > 1 && t[a - 1] == '.' && wordy(t[a - 2])) {
+            size_t q = a - 1;
+            while (q > 0 && wordy(t[q - 1])) --q;
+            *qualifier = t.substr(q, a - 1 - q);
+        }
+    }
+    return t.substr(a, e - a);
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------- the quickfix list
@@ -441,6 +464,576 @@ void App::structural_run(const std::string& dir, const std::string& pat, const s
             a.qf_set("Structural: " + pat, hits);
             a.results_show("Structural: " + pat, std::move(hits), nullptr);
         };
+    });
+}
+
+// ---------------------------------------------------------------- pybind11 and nanobind
+
+// What a binding file says: each name Python gets, the C++ it is bound to,
+// and where; and, for the definitions of that C++, where each is.
+struct App::Bindings {
+    struct Def {
+        std::string py;    // the name in Python: "foo", "Widget", "Widget.draw"
+        std::string cpp;   // the C++ as written after the "&" ("ns::cpp_foo", "Widget::draw"; a class: its type; a lambda: "")
+        std::string module;  // the module it is in (PYBIND11_MODULE's or NB_MODULE's name)
+        std::string path;  // the binding file, in full
+        u32 line = 0, col = 0;
+        char kind = 'f';   // 'f' a function, 'm' a method, 'c' a class, 'a' an attribute or property
+    };
+    struct Place {
+        std::string path;
+        u32 line = 0, col = 0;
+        std::string text;
+    };
+    struct File {
+        std::string path;
+        std::vector<std::string> modules, includes;
+    };
+    std::vector<Def> defs;
+    std::vector<File> files;
+    std::map<std::string, std::vector<Place>> found;  // a C++ name's last part: where it is defined
+    std::string root;
+    u64 made_ns = 0;
+    bool busy = false, ready = false;
+    std::function<void()> then;  // (asked for before it was ready: done once it is)
+};
+
+namespace {
+
+bool is_cpp_source(std::string_view p) {
+    for (const std::string_view e : {".cpp", ".cc", ".cxx", ".c++", ".cu"})
+        if (p.ends_with(e)) return true;
+    return false;
+}
+bool is_cpp_any(std::string_view p) {
+    if (is_cpp_source(p)) return true;
+    for (const std::string_view e : {".h", ".hpp", ".hh", ".hxx", ".inl", ".ipp"})
+        if (p.ends_with(e)) return true;
+    return false;
+}
+
+std::string_view last_part(std::string_view cpp) {
+    const size_t at = cpp.rfind("::");
+    return at == std::string_view::npos ? cpp : cpp.substr(at + 2);
+}
+
+// A binding file read: its modules, includes and the names it binds. The
+// text is gone through once, comments and strings stepped over, the
+// statement a class_<T>(m, "Name") starts kept as where its .def()s go.
+void scan_bindings(const std::string& path, std::string_view t, App::Bindings* out) {
+    App::Bindings::File file;
+    file.path = path;
+    std::vector<std::string> module_vars = {"m"};
+    std::string module;
+    std::string klass;      // the Python class a chain of .def()s is on
+    int klass_depth = -1;   // (the parentheses deep its statement is; -1: none)
+    int depth = 0;
+    u32 line = 0;
+    size_t line_start = 0;
+    auto ident_at = [&](size_t i) {
+        size_t e = i;
+        while (e < t.size() && (std::isalnum(static_cast<unsigned char>(t[e])) || t[e] == '_')) ++e;
+        return t.substr(i, e - i);
+    };
+    auto skip_ws = [&](size_t i) {
+        while (i < t.size() && (t[i] == ' ' || t[i] == '\t' || t[i] == '\n' || t[i] == '\r')) ++i;
+        return i;
+    };
+    auto string_at = [&](size_t i, size_t* end) -> std::string {  // a "literal" at i
+        if (i >= t.size() || t[i] != '"') return {};
+        const size_t close = t.find('"', i + 1);
+        if (close == std::string_view::npos) return {};
+        *end = close + 1;
+        return std::string(t.substr(i + 1, close - i - 1));
+    };
+    auto cpp_at = [&](size_t i) -> std::string {  // "&ns::name" (or a cast before it) after a comma
+        i = skip_ws(i);
+        if (t.compare(i, 1, "&") != 0) {  // (py::overload_cast<int>(&f), static_cast<...>(&f))
+            const size_t amp = t.find('&', i), stop = t.find_first_of(",)", i);
+            if (amp == std::string_view::npos || (stop != std::string_view::npos && amp > t.find('(', i) + 1 && amp > stop)) return {};
+            if (t.substr(i, amp - i).find_first_of("[\"") != std::string_view::npos) return {};
+            i = amp;
+        }
+        i = skip_ws(i + 1);
+        size_t e = i;
+        while (e < t.size() && (std::isalnum(static_cast<unsigned char>(t[e])) || t[e] == '_' || t[e] == ':' || t[e] == '~')) ++e;
+        return std::string(t.substr(i, e - i));
+    };
+    auto add = [&](std::string py, std::string cpp, char kind, size_t at) {
+        App::Bindings::Def d;
+        d.py = std::move(py), d.cpp = std::move(cpp), d.kind = kind, d.module = module, d.path = path;
+        d.line = line;
+        d.col = static_cast<u32>(at - line_start);
+        out->defs.push_back(std::move(d));
+    };
+    for (size_t i = 0; i < t.size(); ++i) {
+        const char c = t[i];
+        if (c == '\n') {
+            ++line;
+            line_start = i + 1;
+            continue;
+        }
+        if (c == '/' && i + 1 < t.size() && t[i + 1] == '/') {
+            const size_t nl = t.find('\n', i);
+            if (nl == std::string_view::npos) break;
+            i = nl - 1;
+            continue;
+        }
+        if (c == '/' && i + 1 < t.size() && t[i + 1] == '*') {
+            const size_t close = t.find("*/", i + 2);
+            if (close == std::string_view::npos) break;
+            for (size_t k = i; k < close; ++k)
+                if (t[k] == '\n') ++line, line_start = k + 1;
+            i = close + 1;
+            continue;
+        }
+        if (c == '"') {  // (a string: stepped over, unless it is what a call above took)
+            const size_t close = t.find('"', i + 1);
+            if (close == std::string_view::npos) break;
+            i = close;
+            continue;
+        }
+        if (c == '#' && t.compare(i, 8, "#include") == 0) {
+            const size_t a = t.find_first_of("\"<", i + 8), nl = t.find('\n', i);
+            if (a != std::string_view::npos && a < nl) {
+                const size_t b = t.find_first_of("\">", a + 1);
+                if (b != std::string_view::npos && b < nl) file.includes.emplace_back(t.substr(a + 1, b - a - 1));
+            }
+            continue;
+        }
+        if (c == '(') ++depth;
+        if (c == ')') --depth;
+        if (c == ';' && depth <= klass_depth) klass.clear(), klass_depth = -1;
+        if (!(std::isalpha(static_cast<unsigned char>(c)) || c == '_') || (i > 0 && (std::isalnum(static_cast<unsigned char>(t[i - 1])) || t[i - 1] == '_'))) continue;
+        const std::string_view word = ident_at(i);
+        if (word == "PYBIND11_MODULE" || word == "NB_MODULE") {
+            size_t k = skip_ws(i + word.size());
+            if (k < t.size() && t[k] == '(') {
+                k = skip_ws(k + 1);
+                module = std::string(ident_at(k));
+                file.modules.push_back(module);
+                const size_t comma = t.find(',', k);
+                if (comma != std::string_view::npos) module_vars.emplace_back(ident_at(skip_ws(comma + 1)));
+            }
+        } else if (word == "class_" || word == "enum_" || word == "exception") {
+            // class_<T, Base...>(scope, "Name", ...)
+            size_t k = i + word.size();
+            if (k >= t.size() || t[k] != '<') {
+                i = k - 1;
+                continue;
+            }
+            int angle = 0;
+            size_t type_end = std::string_view::npos, k2 = k;
+            for (; k2 < t.size(); ++k2) {
+                if (t[k2] == '<') ++angle;
+                else if (t[k2] == '>' && --angle == 0) break;
+                else if (t[k2] == ',' && angle == 1 && type_end == std::string_view::npos) type_end = k2;
+            }
+            if (k2 >= t.size()) break;
+            std::string type(t.substr(k + 1, (type_end == std::string_view::npos ? k2 : type_end) - k - 1));
+            while (!type.empty() && type.back() == ' ') type.pop_back();
+            while (!type.empty() && type.front() == ' ') type.erase(0, 1);
+            size_t p = skip_ws(k2 + 1);
+            if (p < t.size() && t[p] == '(') {
+                const size_t comma = t.find(',', p);
+                const size_t q = comma == std::string_view::npos ? comma : skip_ws(comma + 1);
+                size_t end = 0;
+                const std::string name = q == std::string_view::npos ? std::string() : string_at(q, &end);
+                if (!name.empty()) {
+                    add(name, type, 'c', q);
+                    klass = name;
+                    klass_depth = depth;
+                }
+            }
+            i = k2;
+        } else if (word.starts_with("def") && i > 0 && t[i - 1] == '.') {
+            // .def("name", &cpp, ...), .def_static, .def_readwrite("x", &T::x), .def_property("x", &get, &set), nanobind's .def_rw, .def_prop_ro
+            size_t p = skip_ws(i + word.size());
+            if (p >= t.size() || t[p] != '(') continue;
+            if (word == "def_buffer") continue;
+            const size_t q = skip_ws(p + 1);
+            size_t end = 0;
+            const std::string name = string_at(q, &end);
+            if (name.empty()) continue;  // (py::init<...>(), a __call__ by lambda: no name)
+            size_t comma = skip_ws(end);
+            const std::string cpp = comma < t.size() && t[comma] == ',' ? cpp_at(comma + 1) : std::string();
+            // Whose: m.def is the module's; a .def chained after class_<...>(...) is its class's.
+            size_t b = i - 1;
+            while (b > 0 && (t[b - 1] == ' ' || t[b - 1] == '\t')) --b;
+            size_t a = b;
+            while (a > 0 && (std::isalnum(static_cast<unsigned char>(t[a - 1])) || t[a - 1] == '_')) --a;
+            const std::string_view var = t.substr(a, b - a);
+            const bool module_level = !var.empty() && std::ranges::find(module_vars, std::string(var)) != module_vars.end();
+            const bool attribute = word != "def" && word != "def_static";
+            if (module_level || klass.empty()) add(name, cpp, attribute ? 'a' : 'f', q);
+            else add(klass + "." + name, cpp, attribute ? 'a' : 'm', q);
+            i = p;
+        }
+    }
+    out->files.push_back(std::move(file));
+}
+
+// Where the C++ a binding names is defined: a line in a C or C++ file with
+// the name followed by "(" that is a definition (the line does not end in
+// ";", and a type or a "Class::" comes before the name), or "class NAME" /
+// "struct NAME" opening a body. Looked for only for the names `wanted`.
+void scan_definitions(const std::string& path, std::string_view t, const std::set<std::string, std::less<>>& wanted, App::Bindings* out) {
+    u32 line = 0;
+    for (size_t at = 0; at < t.size(); ++line) {
+        size_t nl = t.find('\n', at);
+        if (nl == std::string_view::npos) nl = t.size();
+        const std::string_view l = t.substr(at, nl - at);
+        const size_t start = at;
+        at = nl + 1;
+        if (l.size() > 400 || l.find_first_not_of(" \t") == std::string_view::npos) continue;
+        const std::string_view trimmed = l.substr(l.find_first_not_of(" \t"));
+        if (trimmed.starts_with("//") || trimmed.starts_with("#") || trimmed.starts_with("*") || trimmed.find(".def") != std::string_view::npos) continue;
+        for (size_t i = 0; i < l.size();) {
+            if (!(std::isalpha(static_cast<unsigned char>(l[i])) || l[i] == '_') || (i > 0 && (std::isalnum(static_cast<unsigned char>(l[i - 1])) || l[i - 1] == '_'))) {
+                ++i;
+                continue;
+            }
+            size_t e = i;
+            while (e < l.size() && (std::isalnum(static_cast<unsigned char>(l[e])) || l[e] == '_')) ++e;
+            const std::string_view w = l.substr(i, e - i);
+            if (!wanted.contains(w)) {
+                i = e;
+                continue;
+            }
+            std::string_view before = l.substr(0, i);
+            while (!before.empty() && (before.back() == ' ' || before.back() == '\t' || before.back() == '*' || before.back() == '&')) before.remove_suffix(1);
+            size_t k = e;
+            while (k < l.size() && (l[k] == ' ' || l[k] == '\t')) ++k;
+            std::string_view end = l;
+            while (!end.empty() && (end.back() == ' ' || end.back() == '\t' || end.back() == '\r')) end.remove_suffix(1);
+            bool def = false;
+            if ((before.ends_with("class") || before.ends_with("struct")) && (k >= l.size() || l[k] == '{' || l[k] == ':' || l[k] == ' ' || !end.ends_with(";"))) def = !end.ends_with(";");
+            else if (k < l.size() && l[k] == '(' && !end.ends_with(";") && !before.empty()) {
+                const char b = before.back();
+                const bool typed = std::isalnum(static_cast<unsigned char>(b)) || b == '_' || b == '>' || before.ends_with("::");
+                def = typed && !before.ends_with("return") && !before.ends_with("new") && before.find('=') == std::string_view::npos && before.find('(') == std::string_view::npos;
+            }
+            if (def) {
+                App::Bindings::Place p;
+                p.path = path, p.line = line, p.col = static_cast<u32>(i);
+                p.text = std::string(trimmed.substr(0, 200));
+                // (Its class, for a member defined outside it: "Widget::draw" kept whole too.)
+                std::string key(w);
+                if (before.ends_with("::")) {
+                    size_t q = before.size() - 2;
+                    while (q > 0 && (std::isalnum(static_cast<unsigned char>(before[q - 1])) || before[q - 1] == '_')) --q;
+                    out->found[std::string(before.substr(q, before.size() - 2 - q)) + "::" + key].push_back(p);
+                }
+                out->found[key].push_back(std::move(p));
+            }
+            (void)start;
+            i = e;
+        }
+    }
+}
+
+}  // namespace
+
+// The index made (again) on a thread from the project's files: the binding
+// files first (those that name pybind11 or nanobind), then the C and C++
+// files for where what they bind is defined.
+void App::bindings_index(bool again) {
+    if (!bindings_) bindings_ = std::make_shared<Bindings>();
+    Bindings& b = *bindings_;
+    const std::string* top = panel_root();
+    const std::string root = top ? *top : default_workdir();
+    if (b.busy || is_remote(root)) return;
+    if (!again && b.ready && b.root == root && now_ns() - b.made_ns < 30'000'000'000ull) return;
+    b.busy = true;
+    FinderOptions o;
+    o.ignore = cfg_.search_ignore;
+    o.gitignore = cfg_.search_gitignore;
+    cpp_job([root, o](std::stop_token) -> std::function<void(App&)> {
+        auto made = std::make_shared<Bindings>();
+        made->root = root;
+        const std::shared_ptr<FileIndex> ix = Finder::walk(root, o);
+        std::string text;
+        std::set<std::string, std::less<>> wanted;
+        for (size_t i = 0; i < ix->size(); ++i) {
+            const std::string_view rel = ix->path(i);
+            if (!is_cpp_source(rel)) continue;
+            const std::string full = root + "/" + std::string(rel);
+            if (!fs_read(full, &text, 4u << 20)) continue;
+            if (text.find("pybind11") == std::string::npos && text.find("nanobind") == std::string::npos && text.find("PYBIND11_MODULE") == std::string::npos &&
+                text.find("NB_MODULE") == std::string::npos)
+                continue;
+            scan_bindings(full, text, made.get());
+        }
+        for (const Bindings::Def& d : made->defs)
+            if (!d.cpp.empty()) wanted.emplace(last_part(d.cpp));
+        if (!wanted.empty())
+            for (size_t i = 0; i < ix->size(); ++i) {
+                const std::string_view rel = ix->path(i);
+                if (!is_cpp_any(rel)) continue;
+                const std::string full = root + "/" + std::string(rel);
+                if (fs_read(full, &text, 4u << 20)) scan_definitions(full, text, wanted, made.get());
+            }
+        made->ready = true;
+        made->made_ns = now_ns();
+        return [made](App& a) {
+            std::function<void()> then = a.bindings_ ? std::move(a.bindings_->then) : nullptr;
+            a.bindings_ = made;
+            if (then) then();
+        };
+    });
+}
+
+namespace {
+
+// The rows a list of bindings shows, and where each goes.
+struct BindRow {
+    std::string row;
+    std::string path;
+    u32 line = 0, col = 0;
+};
+
+std::string shown_path(const std::string& path, const std::string& root) {
+    return path.starts_with(root + "/") ? path.substr(root.size() + 1) : path;
+}
+
+}  // namespace
+
+// Go to the definition in Python, through the bindings: the C++ the name
+// at the cursor is bound to (its definition, else the line that binds it).
+// `server`: where the language server says it is (null: nowhere): a place
+// in the project's own Python goes there as ever; else the server's place
+// (a stub, a library) and the C++ are offered in a list. True if this took it.
+bool App::bindings_definition(const LspLocation* server) {
+    Doc& d = *pane_->doc;
+    const std::string& path = d.ed.path;
+    if (!path.ends_with(".py") && !path.ends_with(".pyi") && !path.ends_with(".pyx")) return false;
+    const std::string* top = panel_root();
+    const std::string root = top ? *top : default_workdir();
+    if (server && server->valid() && server->path.starts_with(root + "/") && server->path.ends_with(".py")) return false;  // (the project's own Python: the server knows)
+    if (!bindings_ || !bindings_->ready || bindings_->root != root) {
+        // (Made first, then asked again: the cursor where it is then.)
+        // (The server's answer, if it has one, is gone to meanwhile.)
+        bindings_index(true);
+        if (server && server->valid()) return false;
+        if (bindings_) bindings_->then = [this] {
+            if (!bindings_definition(nullptr)) notify("No definition found, and no C++ binding of that name");
+        };
+        return bindings_ && bindings_->busy;
+    }
+    bindings_index(false);  // (made again in the background if it is old)
+    std::string qualifier;
+    const std::string word = word_at(d.ed.buf, d.ed.cursor(), &qualifier);
+    if (word.empty()) return false;
+    const Bindings& b = *bindings_;
+    std::vector<BindRow> rows;
+    for (const Bindings::Def& def : b.defs) {
+        const std::string_view leaf = def.kind == 'm' || def.kind == 'a' ? std::string_view(def.py).substr(def.py.rfind('.') + 1) : std::string_view(def.py);
+        if (leaf != word) continue;
+        // (A module named before the dot that is not this one's: not it.)
+        if (!qualifier.empty() && (def.kind == 'f' || def.kind == 'c') && qualifier != def.module && qualifier != "_" + def.module && "_" + qualifier != def.module &&
+            std::ranges::any_of(b.defs, [&](const Bindings::Def& x) { return x.module == qualifier; }))
+            continue;
+        const std::string what = def.cpp.empty() ? std::string("a lambda") : def.cpp;
+        bool defined = false;
+        if (!def.cpp.empty()) {
+            auto it = b.found.find(def.cpp);  // ("Widget::draw" whole first, then its last part)
+            if (it == b.found.end()) it = b.found.find(std::string(last_part(def.cpp)));
+            if (it != b.found.end())
+                for (const Bindings::Place& p : it->second) {
+                    rows.push_back({"C++ " + what + "  \xC2\xB7 " + shown_path(p.path, root) + ":" + std::to_string(p.line + 1) + "  " + p.text, p.path, p.line, p.col});
+                    defined = true;
+                }
+        }
+        rows.push_back({std::string(defined ? "Bound" : "C++ " + what + ", bound") + " as " + (def.module.empty() ? def.py : def.module + "." + def.py) + "  \xC2\xB7 " +
+                            shown_path(def.path, root) + ":" + std::to_string(def.line + 1),
+                        def.path, def.line, def.col});
+    }
+    if (rows.empty()) return false;
+    if (server && server->valid())
+        rows.insert(rows.begin(), {"Python  \xC2\xB7 " + shown_path(server->path, root) + ":" + std::to_string(server->line + 1), server->path, server->line, server->character});
+    if (rows.size() == 1 || (!server && rows.size() == 2 && rows[1].row.starts_with("Bound"))) {  // (one: gone to)
+        const BindRow& r = rows[0];
+        return go_to_place(r.path, r.line + 1, r.col + 1), true;
+    }
+    std::vector<std::string> items;
+    for (const BindRow& r : rows) items.push_back(r.row);
+    find_choose_item(word + ": the definition", std::move(items), [this, rows](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= rows.size()) return;
+        const BindRow& r = rows[static_cast<size_t>(i)];
+        go_to_place(r.path, r.line + 1, r.col + 1);
+    });
+    return true;
+}
+
+// From C++: the Python names the function (or class, or member) at the
+// cursor is bound as, each where it is bound; one is gone to.
+void App::bindings_python_name() {
+    const std::string* top = panel_root();
+    const std::string root = top ? *top : default_workdir();
+    if (!bindings_ || !bindings_->ready || bindings_->root != root) {
+        bindings_index(true);
+        if (bindings_) bindings_->then = [this] { bindings_python_name(); };
+        return;
+    }
+    bindings_index(false);
+    const std::string word = word_at(pane_->doc->ed.buf, pane_->doc->ed.cursor(), nullptr);
+    if (word.empty()) return notify("No name at the cursor");
+    std::vector<BindRow> rows;
+    for (const Bindings::Def& def : bindings_->defs)
+        if (!def.cpp.empty() && last_part(def.cpp) == word)
+            rows.push_back({(def.module.empty() ? def.py : def.module + "." + def.py) + "  \xC2\xB7 " + shown_path(def.path, root) + ":" + std::to_string(def.line + 1), def.path, def.line,
+                            def.col});
+    if (rows.empty()) return notify("No pybind11 or nanobind binding of " + word + " in the project");
+    if (rows.size() == 1) {
+        go_to_place(rows[0].path, rows[0].line + 1, rows[0].col + 1);
+        return notify(word + " is " + rows[0].row.substr(0, rows[0].row.find("  ")) + " in Python");
+    }
+    std::vector<std::string> items;
+    for (const BindRow& r : rows) items.push_back(r.row);
+    find_choose_item(word + " in Python", std::move(items), [this, rows](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < rows.size()) go_to_place(rows[static_cast<size_t>(i)].path, rows[static_cast<size_t>(i)].line + 1, rows[static_cast<size_t>(i)].col + 1);
+    });
+}
+
+bool App::bindings_busy() const { return bindings_ && bindings_->busy; }
+
+std::string App::bindings_dump() {
+    if (!bindings_ || !bindings_->ready) return "bindings: none";
+    const std::string root = bindings_->root;
+    std::string out = "bindings " + std::to_string(bindings_->defs.size()) + ":";
+    for (const Bindings::Def& d : bindings_->defs) out += " " + d.module + "." + d.py + "=" + (d.cpp.empty() ? std::string("(lambda)") : d.cpp);
+    out += " | defined:";
+    for (const auto& [name, places] : bindings_->found)
+        for (const Bindings::Place& p : places) out += " " + name + "@" + shown_path(p.path, root) + ":" + std::to_string(p.line + 1);
+    return out;
+}
+
+// ---------------------------------------------------------------- tests and bindings of a file
+
+// The files that go with this one, each with why: its tests (foo.cpp:
+// foo_test.cpp, test_foo.cpp, foo.test.cpp, in its folder or a tests/ or
+// test/ folder above it, as deep as its own; a test: what it tests), its
+// header or source, and its bindings (a C++ file: the binding files that
+// include its header; a Python module: the binding files that make a
+// module of its name; a binding file: those Python modules).
+std::vector<std::string> App::related_files(const std::string& full, std::vector<std::string>* why) {
+    std::vector<std::string> out;
+    auto add = [&](const std::string& p, const char* what) {
+        if (p == full || std::ranges::find(out, p) != out.end()) return;
+        if (SDL_PathInfo info; !SDL_GetPathInfo(p.c_str(), &info) || info.type != SDL_PATHTYPE_FILE) return;
+        out.push_back(p);
+        if (why) why->push_back(what);
+    };
+    const size_t slash = full.rfind('/'), dot = full.rfind('.');
+    if (slash == std::string::npos) return out;
+    const std::string dir = full.substr(0, slash), name = full.substr(slash + 1);
+    const std::string ext = dot != std::string::npos && dot > slash ? full.substr(dot) : std::string();
+    std::string stem = name.substr(0, name.size() - ext.size());
+    const std::string* top = panel_root();
+    const std::string root = top ? *top : default_workdir();
+    const bool py = ext == ".py" || ext == ".pyi";
+    const bool cpp = is_cpp_any(name);
+    // Is it a test? Then the stem of what it tests.
+    std::string tested;
+    for (const std::string_view pre : {"test_", "tests_"})
+        if (stem.starts_with(pre)) tested = stem.substr(pre.size());
+    for (const std::string_view suf : {"_test", "_tests", ".test", ".spec", "_spec", "Test", "Tests", "_unittest"})
+        if (tested.empty() && stem.size() > suf.size() && stem.ends_with(suf)) tested = stem.substr(0, stem.size() - suf.size());
+    const std::vector<std::string> source_exts = py ? std::vector<std::string>{".py", ".pyi"}
+                                                    : cpp ? std::vector<std::string>{".cpp", ".cc", ".cxx", ".c", ".h", ".hpp", ".hh", ".cu"}
+                                                          : std::vector<std::string>{ext};
+    // The folders to look in: its own, then each one up to the project's,
+    // with tests/ and test/ (and src/ for what a test tests), the path below
+    // that folder kept (src/net/foo.cpp: tests/net/).
+    std::vector<std::pair<std::string, std::string>> ups;  // (folder, the path from it to the file's folder)
+    for (std::string up = dir, below;;) {
+        ups.emplace_back(up, below);
+        if (up == root || up.size() <= root.size() || up.find('/') == std::string::npos) break;
+        const size_t s = up.rfind('/');
+        below = up.substr(s + 1) + (below.empty() ? "" : "/" + below);
+        up = up.substr(0, s);
+    }
+    if (tested.empty()) {  // its tests
+        const std::vector<std::string> names = py ? std::vector<std::string>{"test_" + stem, stem + "_test", stem + "_tests"}
+                                                  : std::vector<std::string>{stem + "_test", stem + "_tests", "test_" + stem, stem + ".test", stem + "_unittest", stem + "Test"};
+        for (const auto& [up, below] : ups) {
+            std::vector<std::string> places = {up};
+            for (const char* t : {"tests", "test", "unittests", "testing"}) {
+                places.push_back(up + "/" + t);
+                if (!below.empty()) {
+                    places.push_back(up + "/" + t + "/" + below);
+                    const size_t first = below.find('/');  // (src/net/foo.cpp: tests/net/)
+                    if (first != std::string::npos) places.push_back(up + "/" + t + "/" + below.substr(first + 1));
+                }
+            }
+            for (const std::string& place : places)
+                for (const std::string& n : names)
+                    for (const std::string& e : source_exts) add(place + "/" + n + e, "test");
+        }
+    } else {  // what it tests: beside it, or where the tests/ folder's path leads
+        for (const auto& [up, below] : ups) {
+            std::vector<std::string> places = {up, up + "/src", up + "/lib", up + "/include"};
+            std::string rest = below;  // (tests/net/test_foo.py: net/foo.py, src/net/foo.py)
+            for (const char* t : {"tests/", "test/", "unittests/", "testing/"})
+                if (rest.starts_with(t)) rest = rest.substr(std::strlen(t));
+            if (rest == "tests" || rest == "test") rest.clear();
+            if (!rest.empty() && rest != below) places.insert(places.end(), {up + "/" + rest, up + "/src/" + rest, up + "/lib/" + rest});
+            for (const std::string& place : places)
+                for (const std::string& e : source_exts) add(place + "/" + tested + e, "tested");
+        }
+    }
+    // Its other half (a header's source, a source's header).
+    if (cpp)
+        if (const std::string other = other_half(full); !other.empty()) add(other, "header or source");
+    // Bindings, from the index (made if it is not there: asked again once it is).
+    if (bindings_ && bindings_->ready && (py || cpp)) {
+        const std::string module = tested.empty() ? stem : tested;
+        for (const Bindings::File& f : bindings_->files) {
+            const bool makes = py && std::ranges::any_of(f.modules, [&](const std::string& m) { return m == module || m == "_" + module || "_" + m == module || m == module + "_ext"; });
+            const bool includes = cpp && std::ranges::any_of(f.includes, [&](const std::string& inc) {
+                const std::string leaf = inc.substr(inc.rfind('/') + 1);
+                return leaf.substr(0, leaf.rfind('.')) == stem;
+            });
+            if (makes || includes) add(f.path, "binding");
+            if (f.path == full)  // a binding file: the Python modules it makes
+                for (const std::string& m : f.modules)
+                    for (const std::string& n : {m, m.starts_with("_") ? m.substr(1) : m})
+                        for (const auto& [up, below] : ups)
+                            for (const std::string& p : {up + "/" + n + ".py", up + "/" + n + ".pyi", up + "/" + n + "/__init__.py", up + "/python/" + n + ".py", up + "/src/" + n + ".py"})
+                                add(p, "Python module");
+        }
+    }
+    return out;
+}
+
+// "Go to the test or binding file": one there is, opened; several, a list.
+void App::other_file_open() {
+    const Doc& d = *pane_->doc;
+    if (d.ed.path.empty() || is_remote(d.ed.path)) return notify("Not a file on this machine");
+    const std::string full = full_path(d.ed.path);
+    if (!bindings_ || !bindings_->ready) {  // (the bindings first: they are part of the answer)
+        bindings_index(true);
+        if (bindings_ && bindings_->busy) {
+            bindings_->then = [this] { other_file_open(); };
+            return;
+        }
+    }
+    std::vector<std::string> why;
+    const std::vector<std::string> files = related_files(full, &why);
+    if (files.empty()) return notify("No test, header or binding file found for " + leaf_of(full));
+    if (files.size() == 1) {
+        remember_place();
+        open_path(files[0].c_str());
+        return;
+    }
+    const std::string* top = panel_root();
+    const std::string root = top ? *top : default_workdir();
+    std::vector<std::string> items;
+    for (size_t i = 0; i < files.size(); ++i) items.push_back(shown_path(files[i], root) + "  \xC2\xB7 " + why[i]);
+    find_choose_item("Files that go with " + leaf_of(full), std::move(items), [this, files](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= files.size()) return;
+        remember_place();
+        open_path(files[static_cast<size_t>(i)].c_str());
     });
 }
 

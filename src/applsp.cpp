@@ -2541,10 +2541,14 @@ void App::lsp_mouse(float x, float y) {
 void App::goto_definition() {
     Assist& a = *assist_;
     if (!lsp_.ready()) {  // (Vim's gd, with nobody to ask)
+        if (bindings_definition(nullptr)) return;  // (Python: a pybind11 or nanobind binding's C++, appnav.cpp)
         if (server_text(*pane_->doc)) notify(why_no_server(cfg_, lsp_, lsp_doc_ == pane_->doc, a.failed, *pane_->doc));
         return;
     }
     const LspLocation loc = lsp_.definition_target();
+    // (Python, and the server finds nothing, or only a stub or a library's
+    // file: the C++ the name is bound to, from the project's bindings.)
+    if (bindings_definition(&loc)) return;
     if (!loc.valid()) return;
     const bool utf16 = lsp_.counts_utf16();
     const Assist::Place here{lsp_.path(), pane_->doc->ed.cursor()};
@@ -2718,6 +2722,7 @@ bool App::lsp_key(const SDL_KeyboardEvent& k) {
         return true;
     }
     if (!lsp_.ready()) {
+        if (k.key == SDLK_F12 && !cmd && !alt && !shift && !ctrl && bindings_definition(nullptr)) return true;  // (Python: a pybind11 or nanobind binding's C++, appnav.cpp)
         // The keys that ask a server for something say why nothing comes of them.
         const bool asks = (ctrl && k.key == SDLK_SPACE) || (alt && k.key == SDLK_ESCAPE) || (cmd && k.key == SDLK_I) || (k.key == SDLK_F12 && !cmd && !alt);
         if (cmd && k.key == SDLK_I && !shift && !alt && (kPrimaryMod == SDL_KMOD_CTRL || !ctrl)) {  // (a peripheral's register while a board is stopped needs no server; Ctrl is Cmd off a Mac)
