@@ -161,6 +161,41 @@ void add_builtin_themes(Config& c) {
     c.themes["blit-light"].guides = guide_colours(0xffffff, {0x325cc0, 0xa87b00, 0x448c27, 0xa626a4, 0xca3c2c, 0x0184bc});
     c.themes["blit-light"].brackets = {hex(0xa87b00), hex(0xa626a4), hex(0x325cc0)};
     style_all(c.themes["blit-light"], plain_styles);
+    // High contrast, dark and light: the text and the chrome at 7:1 or more
+    // against the ground (WCAG's AAA), no faint greys (comments are a
+    // light grey and italic, not a dim one), a yellow cursor, the outlines
+    // of boxes in the text's own colour.
+    //                                       background foreground selection cursor  scrollbar error     warning   info      hint      muted     accent    popup     border
+    c.themes["high-contrast-dark"] = base(0x000000, 0xffffff, 0x1d4f9e, 0xffff00, 0xd0d0d0, 0xff8080, 0xffd700, 0x7cc4ff, 0x66e0e0, 0xd0d0d0, 0x7cc4ff, 0x0a0a0a, 0xffffff);
+    set_all(c.themes["high-contrast-dark"], {
+        {"comment", 0xd0d0d0}, {"string", 0x9cff9c}, {"string.escape", 0x66e0e0}, {"string.regexp", 0x66e0e0},
+        {"character", 0x9cff9c}, {"number", 0xffc070}, {"boolean", 0xffc070}, {"constant", 0xffc070},
+        {"function", 0x7cc4ff}, {"constructor", 0xffe066}, {"keyword", 0xffa0ff}, {"keyword.operator", 0xffa0ff},
+        {"operator", 0xffffff}, {"punctuation", 0xffffff}, {"type", 0xffe066}, {"attribute", 0xffc070},
+        {"property", 0xffb0b0}, {"variable.builtin", 0xffb0b0}, {"variable.member", 0xffb0b0},
+        {"module", 0xffe066}, {"label", 0xffb0b0}, {"tag", 0xffb0b0}, {"tag.attribute", 0xffc070},
+        {"tag.delimiter", 0xffffff}, {"markup.heading", 0xffe066}, {"markup.link", 0x7cc4ff}, {"markup.raw", 0x9cff9c},
+        {"markup.list", 0xffa0ff}, {"markup.quote", 0xd0d0d0}, {"diff.plus", 0x9cff9c}, {"diff.minus", 0xff8080},
+        {"diff.delta", 0xffd700},
+    });
+    c.themes["high-contrast-dark"].guides = guide_colours(0x000000, {0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff});
+    c.themes["high-contrast-dark"].brackets = {hex(0xffe066), hex(0xffa0ff), hex(0x7cc4ff)};
+    style_all(c.themes["high-contrast-dark"], plain_styles);
+    c.themes["high-contrast-light"] = base(0xffffff, 0x000000, 0xa8c8ff, 0x000000, 0x404040, 0xa00000, 0x6b4a00, 0x003c9e, 0x005a5a, 0x3a3a3a, 0x003c9e, 0xf4f4f4, 0x000000);
+    set_all(c.themes["high-contrast-light"], {
+        {"comment", 0x3a3a3a}, {"string", 0x005c00}, {"string.escape", 0x005a5a}, {"string.regexp", 0x005a5a},
+        {"character", 0x005c00}, {"number", 0x7a3d00}, {"boolean", 0x7a3d00}, {"constant", 0x7a3d00},
+        {"function", 0x003c9e}, {"constructor", 0x5c4300}, {"keyword", 0x7a007a}, {"keyword.operator", 0x7a007a},
+        {"operator", 0x000000}, {"punctuation", 0x000000}, {"type", 0x5c4300}, {"attribute", 0x7a3d00},
+        {"property", 0x8a0000}, {"variable.builtin", 0x8a0000}, {"variable.member", 0x8a0000},
+        {"module", 0x5c4300}, {"label", 0x8a0000}, {"tag", 0x8a0000}, {"tag.attribute", 0x7a3d00},
+        {"tag.delimiter", 0x000000}, {"markup.heading", 0x8a0000}, {"markup.link", 0x003c9e}, {"markup.raw", 0x005c00},
+        {"markup.list", 0x7a007a}, {"markup.quote", 0x3a3a3a}, {"diff.plus", 0x005c00}, {"diff.minus", 0xa00000},
+        {"diff.delta", 0x6b4a00},
+    });
+    c.themes["high-contrast-light"].guides = guide_colours(0xffffff, {0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000});
+    c.themes["high-contrast-light"].brackets = {hex(0x5c4300), hex(0x7a007a), hex(0x003c9e)};
+    style_all(c.themes["high-contrast-light"], plain_styles);
     // Graphite and Paper (to pick, not the defaults). A warm graphite ground (or a paper
     // one) and its ink, the chrome a step off it, hairlines rather than
     // panels of grey; one signal colour, sodium, kept for state (a build
