@@ -232,7 +232,7 @@ def test_tasks(t):
     t.check("scripts: Run the file", run(t, "workdir:%s;frame;buildsettle;builddump" % P), "MATLAB: >Run the file")
     t.check("a buildfile: buildtool, the file, the tests", run(t, "workdir:%s;frame;buildsettle;builddump" % t.path("b")), "MATLAB: >Build Run the file Test")
     t.check("their commands", run(t, "workdir:%s;frame;buildsettle;%s" % (t.path("b"), tasks), n=3),
-            "Build = matlab -batch buildtool ;; Run the file = cd ${fileDirname} && matlab -batch '${fileBasenameNoExtension}; if exist(\"blit_figures\", \"file\"), blit_figures, end' ;; Test = matlab -batch 'assertSuccess(runtests('\\''IncludeSubfolders'\\'', true))'")
+            "Build = matlab -batch buildtool ;; Run the file = cd ${fileDirname} && matlab -batch '${fileBasenameNoExtension}; if exist(\"blit_figures\", \"file\"), blit_figures, end' ;; Test = matlab -batch 'r = runtests('\\''IncludeSubfolders'\\'', true); assert(~isempty(r), '\\''No tests ran: runtests found none (test*.m, *Test.m)'\\''); assertSuccess(r)'")
     t.check("Objective-C's .m files: none", run(t, "workdir:%s;frame;buildsettle;builddump" % t.path("o")), "nothing")
 
 

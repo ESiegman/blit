@@ -184,6 +184,19 @@ BoardStreams board_streams(const Board& b, const std::string& p, const RttElf& e
         }
     } else if (p == "qemu") {
         if (b.rtt) s.notes.push_back("QEMU has no RTT (no probe reads the board's memory); semihosting is its way out");
+        // (The machine's first UART, its console on a board, to a tab: QEMU
+        // serves it, and the tab connects. With none (-serial none) a UART
+        // that waits for its FIFO to drain, as sifive_e's does, never goes on;
+        // unconnected, what it writes is dropped.)
+        if (!standalone)
+            if (const u16 port = free_port()) {
+                s.qemu_serial = "tcp:127.0.0.1:" + std::to_string(port) + ",server=on,wait=off";
+                StreamPlan t;
+                t.kind = "uart";
+                t.name = "QEMU UART0";
+                t.port = port;
+                s.tabs.push_back(std::move(t));
+            }
         if (b.semihosting && !standalone) {
             // (QEMU 11.1.3 semihosting/arm-compat-semi.c: a SYS_OPEN of ":tt"
             // is QEMU's own stdout, lines 417-432, and SYS_WRITEC and

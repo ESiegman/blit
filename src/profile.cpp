@@ -2177,9 +2177,15 @@ struct ProfileJob::Impl {
             // of one would count as a single page), through this blit.
             if (tool == "perf" && req.kind == ProfileRequest::kMemory && !remote) argv.insert(argv.end(), {program_path(), "--exec-without-huge-pages"});
 #endif
-            if (tool == "perf" && !req.env.empty()) {  // (through env, which perf follows into the program)
+            // (A Python program, recorded natively: Python 3.12's perf
+            // support on, so its functions are frames of the native stacks,
+            // run.py:main above the eval loop. Older Pythons ignore it.)
+            const std::string base = there.substr(there.find_last_of('/') + 1);
+            const bool python = tool == "perf" && base.starts_with("python");
+            if (tool == "perf" && (!req.env.empty() || python)) {  // (through env, which perf follows into the program)
                 argv.push_back("env");
                 argv.insert(argv.end(), req.env.begin(), req.env.end());
+                if (python) argv.push_back("PYTHONPERFSUPPORT=1");
             }
             argv.push_back(there);
             argv.insert(argv.end(), req.args.begin(), req.args.end());
@@ -2297,12 +2303,40 @@ struct ProfileJob::Impl {
             return fail(perr + (why.empty() ? std::string() : " (" + why + ")"));
         }
         if (!host.empty()) p->program = remote_prefix(host) + there;
+        // (A program that crashed as it was recorded is not a profile like
+        // another: how it ended, and its last words, said first.)
+        if (const std::string how = crash_said(p->output); !how.empty()) p->note = how + (p->note.empty() ? "" : " " + p->note);
         p->finish();
         {
             std::lock_guard lock(mu);
             result = std::move(p);
         }
         set(kDone, "Done");
+    }
+
+    // What a program's output says of how it crashed: its signal, and the
+    // line that says why (an assertion, an uncaught exception); "" none.
+    static std::string crash_said(std::string_view out) {
+        static constexpr std::pair<std::string_view, std::string_view> kSignals[] = {
+            {"Aborted", "SIGABRT"}, {"Segmentation fault", "SIGSEGV"}, {"Bus error", "SIGBUS"}, {"Floating point exception", "SIGFPE"}, {"Illegal instruction", "SIGILL"}};
+        std::string sig;
+        for (const auto& [words, name] : kSignals)
+            if (out.find(words) != std::string_view::npos) sig = name;
+        std::string_view why;
+        for (size_t at = 0; at < out.size();) {
+            size_t nl = out.find('\n', at);
+            if (nl == std::string_view::npos) nl = out.size();
+            const std::string_view l = out.substr(at, nl - at);
+            at = nl + 1;
+            if (l.find("Assertion") != std::string_view::npos || l.find("assertion") != std::string_view::npos || l.starts_with("terminate called") ||
+                l.find("Traceback (most recent call last)") != std::string_view::npos || l.find("panicked at") != std::string_view::npos)
+                why = l;
+            if (sig.empty() && (l.find("SIGSEGV") != std::string_view::npos || l.find("SIGABRT") != std::string_view::npos)) sig = l.find("SIGSEGV") != std::string_view::npos ? "SIGSEGV" : "SIGABRT";
+        }
+        if (sig.empty() && why.empty()) return {};
+        std::string said = "The program crashed" + (sig.empty() ? std::string() : " (" + sig + ")") + " while it was recorded";
+        if (!why.empty()) said += ": " + std::string(why.substr(0, 200));
+        return said + ".";
     }
 };
 
@@ -2391,7 +2425,11 @@ bool program_has_gpu_code(const std::string& program) {
 }
 
 std::string perf_stat_tsv(std::string_view text) {
-    std::string out = "Event\tCount\tUnit\tRunning %\tMetric\n";
+    // (The count, then what it comes to (insn per cycle, % of branches
+    // missed): the figures first, the event's names after them to be cut
+    // where there is no room; an uncounted event's count left empty, and
+    // why in its metric's place, so the column is numbers alone.)
+    std::string out = "Count\tMetric\tEvent\tUnit\tRunning %\n";
     bool any = false;
     auto cell = [](std::string_view v) {
         std::string c(v);
@@ -2421,7 +2459,11 @@ std::string perf_stat_tsv(std::string_view text) {
         std::string metric = r["metric-value"].is_number() ? std::format("{:.3f}", r["metric-value"].number()) : std::string(r["metric-value"].str());
         if (!metric.empty() && !r["metric-unit"].str().empty()) metric += " " + std::string(r["metric-unit"].str());
         else if (r["metric-unit"].str().empty()) metric.clear();  // (a value of nothing)
-        out += cell(event) + "\t" + cell(count) + "\t" + cell(r["unit"].str()) + "\t" + running + "\t" + cell(metric) + "\n";
+        if (count.starts_with('<')) {
+            metric = count.substr(1, count.size() - (count.ends_with('>') ? 2 : 1));
+            count.clear();
+        }
+        out += cell(count) + "\t" + cell(metric) + "\t" + cell(event) + "\t" + cell(r["unit"].str()) + "\t" + running + "\n";
         any = true;
     }
     return any ? out : std::string();

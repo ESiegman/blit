@@ -822,6 +822,11 @@ bool App::docs_lookup(u64 off) {
         while (word.ends_with(':')) word.pop_back();
         if (devdocs_lookup(lang == "c" ? std::vector<std::string>{"c"} : std::vector<std::string>{"cpp", "c"}, word) || docset_lookup(word)) return true;
         const size_t scope = word.rfind("::");
+        // (A keyword or a built-in type has no man page: said so, not looked for.)
+        static constexpr std::string_view kWords[] = {"int", "double", "float", "char", "bool", "void", "long", "short", "unsigned", "signed", "auto", "const", "constexpr", "static", "struct",
+                                                       "class", "enum", "union", "return", "if", "else", "for", "while", "do", "switch", "case", "break", "continue", "namespace", "template",
+                                                       "typename", "using", "public", "private", "protected", "virtual", "override", "inline", "nullptr", "true", "false", "this", "new", "delete"};
+        if (scope == std::string::npos && std::ranges::find(kWords, std::string_view(word)) != std::end(kWords)) return notify(word + " is a keyword of the language: no documentation of its own", 1), true;
         return man_open(scope == std::string::npos ? word : word.substr(scope + 2), "3 2"), true;
     }
     if (py && nb_doc(d, word)) {  // (a notebook's kernel: the value the name has there)
@@ -886,10 +891,14 @@ void App::man_done() {
             }
             std::ranges::sort(names);
             names.erase(std::unique(names.begin(), names.end()), names.end());
+            // (Small letters before capitals, abort(3) before AllPlanes(3):
+            // the C library's names before X11's and the like.)
+            std::ranges::stable_sort(names, [](const std::string& a, const std::string& b) { return std::islower(static_cast<unsigned char>(a[0])) && !std::islower(static_cast<unsigned char>(b[0])); });
             // (The man pages in the order the file in front would want them:
             // C's library calls (3, then 2) for C and C++, commands (1, 8)
-            // for a shell or a Makefile, else commands; names that do not
-            // start with a letter, 4ccconv(1) and @TSET@(1), last. In each,
+            // for a shell or a Makefile, else commands; a library's own
+            // sections (3ssl, 3pm) after those; names that do not start
+            // with a letter, 4ccconv(1) and @TSET@(1), last. In each,
             // as the alphabet has them.)
             const std::string lang = pane_ && pane_->doc ? doc_language(*pane_->doc) : std::string();
             const bool c = lang == "c" || lang == "cpp" || lang == "cuda" || lang == "objc" || lang == "objcpp" || lang == "hip";
@@ -898,7 +907,8 @@ void App::man_done() {
                 const size_t open = n.rfind('(');
                 const char section = open + 1 < n.size() ? n[open + 1] : '?';
                 const size_t at = order.find(section);
-                return (std::isalpha(static_cast<unsigned char>(n[0])) ? 0 : 100) + static_cast<int>(at == std::string_view::npos ? order.size() : at);
+                const bool own = open + 3 < n.size();  // (a library's own section, 3ssl, 3pm, 3tcl: after the plain ones)
+                return (std::isalpha(static_cast<unsigned char>(n[0])) ? 0 : 100) + (own ? 10 : 0) + static_cast<int>(at == std::string_view::npos ? order.size() : at);
             };
             std::ranges::stable_sort(names, [&](const std::string& a, const std::string& b) { return rank(a) < rank(b); });
             // (The DevDocs sets' entries first, then Dash's and Zeal's

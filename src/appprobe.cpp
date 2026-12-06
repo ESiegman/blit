@@ -12,6 +12,7 @@
 // IOKit, sysfs, the agent and a file on another machine all take a while.
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -31,6 +32,7 @@ struct Found {
     std::vector<ProbeRow> rows;
     std::string why;  // (the devices could not be listed)
     std::string missing;  // (openFPGALoader is not there to name an FPGA's board: said, with the rows)
+    bool fpga = true;     // (the board may be an FPGA's: else the FPGA cables listed last)
 };
 
 struct Wrote {
@@ -58,13 +60,14 @@ void wake() {
 
 // The devices on the machine `root` is on, as rows (a worker's call: on
 // another machine the agent there is asked, which waits for its connection).
-Found list_for(const std::string& root) {
+Found list_for(const std::string& root, bool fpga) {
     Found f;
     f.root = root;
+    f.fpga = fpga;
     std::string host, there;
     if (!split_remote(root, &host, &there)) {
         f.rows = probe_rows(usb_list());
-        f.rows = ofl_merge(f.rows, fpga_boards({}, f.rows, 15'000, &f.missing));  // (the Boards view: what openFPGALoader sees, where it is installed)
+        if (fpga) f.rows = ofl_merge(f.rows, fpga_boards({}, f.rows, 15'000, &f.missing));  // (the Boards view: what openFPGALoader sees, where it is installed)
         return f;
     }
     const std::shared_ptr<Remote> r = remote_for(root, &there, kRemoteWaitMs);
@@ -80,7 +83,7 @@ Found list_for(const std::string& root) {
         return f;
     }
     f.rows = probe_rows(devices, host);
-    f.rows = ofl_merge(f.rows, fpga_boards(host, f.rows, 15'000, &f.missing));
+    if (fpga) f.rows = ofl_merge(f.rows, fpga_boards(host, f.rows, 15'000, &f.missing));
     return f;
 }
 
@@ -121,8 +124,16 @@ void App::probe_choose() {
     if (u.busy) return;
     if (u.worker.joinable()) u.worker.join();
     u.busy = true;
-    u.worker = std::jthread([&u, root] {
-        Found f = list_for(root);
+    // (openFPGALoader asked what is on each FTDI cable only where the board
+    // may be an FPGA: never for a microcontroller's, whose choosing would
+    // talk JTAG to a cable another tool (Vivado's hw_server) may hold.)
+    const BuildTask* c = debug_board_config();
+    if (!c) c = run_config();
+    const Board* b = c && c->board.set ? &c->board : nullptr;
+    const bool mcu = b && b->flash != "openfpgaloader" && b->flash != "vivado" && b->flash != "pgrcmd" &&
+                     (!b->chip.empty() || (!b->probe_kind.empty() && b->probe_kind != "ftdi") || !b->flash.empty());
+    u.worker = std::jthread([&u, root, fpga = !mcu] {
+        Found f = list_for(root, fpga);
         {
             std::lock_guard lock(u.mu);
             u.found = std::move(f);
@@ -152,6 +163,8 @@ void App::probe_sync() {
     if (!f->why.empty()) return notify(f->why, 1);
     if (f->rows.empty()) return notify("No USB devices are plugged in");
     if (!f->missing.empty()) notify(f->missing, 1);
+    if (!f->fpga)  // (a microcontroller's board: its probes and boot ROMs first, not an FPGA's cable)
+        std::ranges::stable_partition(f->rows, [](const ProbeRow& r) { return r.role != ProbeRole::kFpga; });
     std::vector<std::string> items;
     for (const ProbeRow& r : f->rows) items.push_back(r.text);
     find_choose_item("Probe", std::move(items), [this, rows = std::move(f->rows), root = f->root](int i) {

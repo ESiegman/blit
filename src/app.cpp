@@ -768,12 +768,20 @@ namespace {
 // inspector (whose own message says why a file that is no .npy is not read).
 bool npy_as_table(const std::string& full) {
     if (is_remote(full)) return false;
+    if (full.substr(full.find_last_of('/') + 1).starts_with("blit-picture-")) return false;  // (an array asked for as a picture: debugger.cpp, kernel.cpp)
     std::string head, why;
     if (!fs_read_range(full, 0, 4096, 4096, &head, &why, {})) return false;
     NpyHeader h;
     if (!npy_header(head, &h, &why, false)) return head.starts_with("\x93NUMPY");  // (an .npy that is not read: its table says why)
     if (h.kind != 'f' && h.kind != 'i' && h.kind != 'u' && h.kind != 'b') return true;
-    if (h.shape.size() == 2) return false;
+    // (A picture's: bytes or bits, or both sides 64 or more and not far from
+    // square; or a third dimension of 1 to 4 channels. A table of numbers,
+    // 500 rows of 13, is a table: P shows it as a picture.)
+    if (h.shape.size() == 2) {
+        if (h.kind == 'b' || (h.kind == 'u' && h.size == 1)) return false;
+        const u64 a = h.shape[0], b = h.shape[1];
+        return !(a >= 64 && b >= 64 && std::max(a, b) <= 8 * std::min(a, b));
+    }
     if (h.shape.size() == 3 && h.shape[2] >= 1 && h.shape[2] <= 4) return false;
     return true;
 }
@@ -805,6 +813,9 @@ bool App::open_path(const char* p, bool must_exist) {
         notify("No file " + full, 1);
         return false;
     }
+    // (The keyboard in the terminals' split, its few rows: a file opens in
+    // the split it came from, where it is read and edited.)
+    if (Pane* to = open_target(); to != pane_) focus_pane(to);
     if (!text_open_ && TableTabs::is_data_path(full)) return table_open(full);  // an .npz, Parquet, a workbook, HDF5: the table view (datafile.hpp)
     if (data_kind(full) == DataKind::kNpy && npy_as_table(full)) return table_open(full);  // an array that is not a picture's shape: its table
     if (ImageTabs::is_data_path(full)) return image_open(full, true);  // a picture read as data: the inspector (inspect.hpp)
@@ -1009,6 +1020,11 @@ bool App::save() {
     }
     history_before_save(*pane_->doc);  // (the first save this session: the text on disk kept first)
     std::string err;
+    // (A new file in a folder not made yet, :e newdir/x.py's: the folders made, and said.)
+    if (const std::string dir = parent_of(full_path(pane_->doc->ed.path)); !dir.empty() && fs_kind(dir) == 0) {
+        if (!fs_mkdirs(dir, &err)) return tell(SDL_MESSAGEBOX_ERROR, ("cannot make the folder " + dir + ": " + err).c_str()), false;
+        notify("Made the folder " + dir + " for it", 1);
+    }
     const bool notebook = (pane_->doc->nb && !nb_script(*pane_->doc)) || (is_notebook_path(pane_->doc->ed.path) && !pane_->doc->nb && nb_new(*pane_->doc));  // (a script run in a kernel: its text)
     const bool saved = notebook ? nb_save(*pane_->doc, &err) : pane_->doc->ed.save(&err);  // (a notebook: written as one)
     if (!saved) tell(SDL_MESSAGEBOX_ERROR, err.c_str());
@@ -1017,7 +1033,7 @@ bool App::save() {
     if (saved) lsp_saved_new(*pane_->doc);  // (one none took when it was opened, its folder not made yet: tried again)
     if (saved) {
         pane_->doc->disk_stamp = file_stamp(pane_->doc->ed.path);
-        pane_->doc->disk_moved = false;
+        pane_->doc->disk_moved = pane_->doc->gone = false;
     }
     if (cfg_.git) git_.refresh();  // git has something new to say about it
     const std::string path = pane_->doc->ed.path;
@@ -1540,7 +1556,9 @@ u32 App::indent_step() {
         bool known = false;
         d.indent_step = d.ed.guess_indent(&d.indent_tabs, &known);
         if (d.indent_tabs) d.indent_step = 0;  // (indented with tabs: a level is a tab, however wide tabs are made later)
-        if (!known && file_language() == "python") d.indent_tabs = false, d.indent_step = 4;  // (nothing indented yet: Python's own way)
+        // (Nothing indented yet: four spaces, as an untitled file has, but
+        // tabs where the language wants them, a Makefile's or Go's.)
+        if (const std::string lang = file_language(); !known) d.indent_tabs = lang == "make" || lang == "go", d.indent_step = d.indent_tabs ? 0 : 4;
     }
     return d.indent_step ? d.indent_step : std::max<u32>(1, d.ed.tab_width);
 }
@@ -1627,7 +1645,10 @@ void App::scroll_to_cursor(bool jump) {
     // must, keeping editor.scrolloff rows round the cursor.
     const double rows = std::max(1.0, std::floor(vh / ch));
     const double off = std::min<double>(cfg_.scrolloff, std::floor((rows - 1) / 2)) * ch;
-    if (jump && (y0 < pane_->target_y || y0 + ch > pane_->target_y + vh)) {
+    // (A jump's place at the very edge counts as out of view too: a stop on
+    // the last row, with nothing after it to read.)
+    const double edge = jump ? std::min(3.0, std::floor(rows / 4)) * ch : 0.0;
+    if (jump && (y0 < pane_->target_y + (pane_->target_y > 0 ? edge : 0.0) || y0 + ch > pane_->target_y + vh - edge)) {
         const double content = static_cast<double>(view_line_count()) * ch;  // (and not past the text's end: after G the last line is at the bottom)
         pane_->target_y = std::max(0.0, std::min(y0 - std::floor(rows / 3) * ch, content - vh));
     } else if (y0 - off < pane_->target_y) {
@@ -2701,6 +2722,8 @@ void App::edit_key(const SDL_KeyboardEvent& k, i64 page) {
                 pane_->doc->ed.backspace();
             } else if (word) {
                 pane_->doc->ed.backspace_word();
+            } else if (const u32 step = indent_step(); !pane_->doc->indent_tabs) {
+                pane_->doc->ed.backspace_indent(step);  // (in an indent of spaces: a level)
             } else {
                 pane_->doc->ed.backspace();
             }

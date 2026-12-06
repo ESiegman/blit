@@ -259,10 +259,10 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
                     socket = name;
                     where = "unix:" + socket + ",server=on,wait=off";
                 }
-                server = "\"$BLIT_SERVER\"" + words({"-M", machine, "-nographic", "-monitor", "none", "-serial", "none", "-kernel", elf, "-S", "-gdb", where}) + st.qemu_words;
+                server = "\"$BLIT_SERVER\"" + words({"-M", machine, "-nographic", "-monitor", "none", "-serial", st.qemu_serial, "-kernel", elf, "-S", "-gdb", where}) + st.qemu_words;
                 target = socket.empty() ? here : socket;
             } else {
-                target = "| exec \"$BLIT_SERVER\"" + words({"-M", machine, "-nographic", "-monitor", "none", "-serial", "none", "-kernel", elf, "-S", "-gdb", "stdio"}) + st.qemu_words;
+                target = "| exec \"$BLIT_SERVER\"" + words({"-M", machine, "-nographic", "-monitor", "none", "-serial", st.qemu_serial, "-kernel", elf, "-S", "-gdb", "stdio"}) + st.qemu_words;
             }
         }
         reset.clear();

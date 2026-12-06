@@ -548,13 +548,23 @@ void App::reload_changed() {
                 continue;
             }
             const i64 stamp = stamp_of(d->ed.path);
+            if (!stamp && d->disk_stamp && !d->gone) {  // (moved or deleted by another program: the tab says so, and what was said of the file goes)
+                d->gone = true;
+                d->disk_stamp = 0;
+                file_gone(d->ed.path);
+                const size_t slash = d->ed.path.rfind('/');
+                notify(d->ed.path.substr(slash + 1) + " is no longer on disk: its tab keeps the text, and saving writes it back", 1);
+                continue;
+            }
             if (!stamp || stamp == d->disk_stamp) continue;
             d->disk_stamp = stamp;
+            d->gone = false;
             if (d->ed.modified()) {  // (left alone, but not without a word: saving it asks first)
                 disk_changed_under(*d);
                 continue;
             }
             reread(*p, *d, nullptr);
+            project_files_check(d->ed.path);  // (a task file, the run configurations, a build file: read again, as saving them here would)
         }
     }
     picture_recheck();  // (and pictures, for their tabs and the Markdown preview)
@@ -1095,7 +1105,14 @@ void App::git_change_go(i64 n) {
         at = start(*next);
         any = true;
     }
-    if (!any) return notify(n > 0 ? "No change after the cursor" : "No change before the cursor");
+    // (None after it: round to the first, as gitsigns goes, and said; the
+    // one change there is, at the cursor already: said as none other.)
+    if (!any) {
+        const GitHunk& round = n > 0 ? d.hunks.front() : d.hunks.back();
+        if (start(round) == row) return notify(n > 0 ? "No change after the cursor" : "No change before the cursor");
+        at = start(round);
+        notify(n > 0 ? "Round to the first change" : "Round to the last change");
+    }
     if (gitui_->before.open && gitui_->before.doc == d.id) gitui_->before.open = false;
     d.ed.move_to(d.ed.buf.line_start(at), false);
     scroll_to_cursor();

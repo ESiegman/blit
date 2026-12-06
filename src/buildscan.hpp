@@ -170,7 +170,7 @@ private:
     // CMake's problem, whose message is the lines under it; one outside the
     // project (in a module of CMake's), held for its call stack's frames.
     bool cmake_ = false;
-    bool cmake_outside_ = false, cmake_held_ = false, cmake_stack_ = false;
+    bool cmake_outside_ = false, cmake_held_ = false, cmake_stack_ = false, cmake_value_ = false;
     BuildProblem cmake_problem_;
     // A sanitizer's report: what it says is wrong (and what was read or
     // written, or leaked); its stacks' frames and their headings, as notes;

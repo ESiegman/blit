@@ -680,8 +680,13 @@ void decorate_grid(const GridSpec& g, u32* cells) {
         u64 at = 0;
         each_row(n.line, [&](u32* row, u64 s, u64) { last = row, at = s; });
         if (!last) continue;
+        // (A note past the view's right edge, after a long line: drawn at
+        // the edge over the line's end, so that it is read; never left of
+        // the row's start.)
+        u64 from = n.col;
+        if (from + n.count > at + cols) from = std::max<u64>(at, at + cols > n.count ? at + cols - n.count : at);
         for (u32 k = 0; k < n.count; ++k) {
-            const u64 c = u64(n.col) + k;
+            const u64 c = from + k;
             if (c >= at && c < at + cols) last[c - at] = (last[c - at] & kCellSelected) | n.cells[k];
         }
     }

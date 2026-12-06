@@ -97,6 +97,17 @@ inline std::string first_line(const std::string& s) {
 // "error:", after what it said it was doing, as worktree add does), else
 // the first line.
 inline std::string why_failed(const std::string& s) {
+    // (A merge, rebase or pick that stopped at conflicts: which files, not
+    // git's first line, "Auto-merging x".)
+    std::string conflicts;
+    size_t count = 0;
+    for (size_t at = s.find("CONFLICT ("); at != std::string::npos; at = s.find("CONFLICT (", at + 1)) {
+        const size_t nl = s.find('\n', at), in = s.rfind(" in ", nl);
+        if (in == std::string::npos || in < at) continue;
+        ++count;
+        if (count <= 3) conflicts += (conflicts.empty() ? "" : ", ") + s.substr(in + 4, (nl == std::string::npos ? s.size() : nl) - in - 4);
+    }
+    if (count) return std::to_string(count) + (count == 1 ? " conflict: " : " conflicts: ") + conflicts + (count > 3 ? ", \xE2\x80\xA6" : "") + " (Enter on one under Conflicts merges it)";
     for (size_t at = 0; at < s.size();) {
         const size_t nl = s.find('\n', at);
         const std::string line = first_line(s.substr(at, nl == std::string::npos ? std::string::npos : nl - at));

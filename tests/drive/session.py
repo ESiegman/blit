@@ -130,8 +130,8 @@ def test_brought_back(t):
     doc_end = setup(t)
     W = t.path("work")
     left(t, doc_end)
-    check(t, "blit DIR: as it was left", run(t, "frame;dump;statusdump;builddump", W), "H([notes.txt long.txt*]@282 | >[main.cpp*])0.50 ;; src/main.cpp | Ln 1, Col 3 Tabs LF C++ ;; Make: make make all >make test compile_commands.json")
-    check(t, "each file's cursor", run(t, "frame;key:cmd+alt+Left;key:cmd+1;frame;statusdump", W), "notes.txt | Ln 2, Col 12 Tabs LF Plain text")
+    check(t, "blit DIR: as it was left", run(t, "frame;dump;statusdump;builddump", W), "H([notes.txt long.txt*]@282 | >[main.cpp*])0.50 ;; src/main.cpp | Ln 1, Col 3 Spaces: 4 LF C++ ;; Make: make make all >make test compile_commands.json")
+    check(t, "each file's cursor", run(t, "frame;key:cmd+alt+Left;key:cmd+1;frame;statusdump", W), "notes.txt | Ln 2, Col 12 Spaces: 4 LF Plain text")
     check(t, "Recent says what will come back", run(t, "frame;startdump"), START + "1:~/work/(3) 2:~/work/src/main.cpp 3:~/work/long.txt 4:~/work/notes.txt")
     check(t, "and the start screen's Recent brings it back", run(t, "frame;text:1;frame;dump;startdump"), "H([notes.txt long.txt*]@282 | >[main.cpp*])0.50 ;; no start screen")
     check(t, "so does the box that opens folders (d)", run(t, "workdir:%s;frame;text:d;text:work;key:Return;key:Return;frame;dump" % t.dir), "H([notes.txt long.txt*]@282 | >[main.cpp*])0.50")
@@ -186,7 +186,7 @@ def test_another_folder_opened(t):
         t,
         "the terminals' split along the bottom stays as it was, its shell still running",
         run(t, "folder:%s;key:ctrl+`;frame;termwait:$;key:space;text:echo kep''t;key:Return;termwait:kept;folder:%s;frame;dump;key:ctrl+`;frame;termwait:kept;dump" % (V, W)),
-        "H(V(>[notes.txt long.txt*]@282 / [Terminal*])0.70 | [main.cpp*])0.50 ;; H(V([notes.txt long.txt*]@282 / >[Terminal*])0.70 | [main.cpp*])0.50",
+        "V(H(>[notes.txt long.txt*]@282 | [main.cpp*])0.50 / [Terminal*])0.70 ;; V(H([notes.txt long.txt*]@282 | [main.cpp*])0.50 / >[Terminal*])0.70",
     )
 
 
@@ -236,7 +236,7 @@ def test_another_machines_folder(t):
     setup(t)
     R = "ssh://box%s/far" % t.path("there")
     run(t, "folder:%s;open:%s/a.txt;remotewait;key:Down;key:Right;quit" % (R, R))
-    check(t, "another machine's: back when it is here, the cursor where it was", run(t, "remotewait;frame;dump;statusdump", R), ">[a.txt*] ;; box a.txt | Ln 2, Col 2 Tabs LF Plain text")
+    check(t, "another machine's: back when it is here, the cursor where it was", run(t, "remotewait;frame;dump;statusdump", R), ">[a.txt*] ;; box a.txt | Ln 2, Col 2 Spaces: 4 LF Plain text")
     os.remove(t.path("there/far/a.txt"))
     check(t, "and one gone there goes quietly", run(t, "remotewait;frame;dump", R), ">[untitled*]")
     # An ILA capture's CSV there: its wave tab again (told by its first bytes
@@ -300,7 +300,7 @@ def test_vims_state(t):
             ["reg\ta\tl\tnotes\\n", "macro\tb\t0:65 0:33 1:0", "hist\t/third", "hist\t:1", "mark\tb\t49\t0\t~/work/long.txt", "mark\ta\t1\t0\t~/work/notes.txt"])
     t.write("vim.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n")
     back = lines(t, "frame;key:cmd+1;frame;vim:<C-o>;frame;vimdump;statusdump", W, init="vim")
-    t.check("<C-o> first thing: the last jump kept, in the other file", [l for l in back if l.startswith("NORMAL") or l.startswith("long")], ["NORMAL |  | 1:1 | line 1", "NORMAL long.txt | Ln 1, Col 1 Tabs LF Plain text"])
+    t.check("<C-o> first thing: the last jump kept, in the other file", [l for l in back if l.startswith("NORMAL") or l.startswith("long")], ["NORMAL |  | 1:1 | line 1", "NORMAL long.txt | Ln 1, Col 1 Spaces: 4 LF Plain text"])
     got = lines(t, "frame;key:cmd+1;frame;vim:G\"ap;vimdump;vim:'a;vimdump;vim:ggn;vimdump;vim:@b;vimdump;key:cmd+2;frame;vim:'b;vimdump;vim:<C-o>;vimdump", W, init="vim")
     t.check("brought back: \"a put, 'a, n, @b; 'b in the other file (its mark given as it comes in front), <C-o>",
             [l for l in got if l.startswith("NORMAL")],
@@ -332,8 +332,8 @@ def test_unsaved_snapshots(t):
             [2, "~/work/notes.txt", ""])
     got = run(t, "frame;dump;key:cmd+1;frame;statusdump;lsptext;key:cmd+2;frame;statusdump;lsptext;key:cmd+1;key:cmd+z;frame;statusdump;lsptext;key:cmd+shift+z;snapwait", W)
     t.check("brought back: the file's changes in its tab, not saved; the new file's in a new tab; one undo, the text on disk", got,
-            ">[notes.txt untitled*] ;; notes.txt ● | Ln 1, Col 15 Tabs LF Plain text ;; notes and more / second line / third /  ;; "
-            "untitled ● | Ln 1, Col 10 Tabs LF Plain text ;; a new one ;; notes.txt | Ln 1, Col 6 Tabs LF Plain text ;; notes / second line / third / ")
+            ">[notes.txt untitled*] ;; notes.txt ● | Ln 1, Col 15 Spaces: 4 LF Plain text ;; notes and more / second line / third /  ;; "
+            "untitled ● | Ln 1, Col 10 Spaces: 4 LF Plain text ;; a new one ;; notes.txt | Ln 1, Col 6 Spaces: 4 LF Plain text ;; notes / second line / third / ")
     t.check("(still kept, the undo put back: that run was ended by its script, not by quitting)", len(os.listdir(session_of(t, W) + ".unsaved")), 2)
     # Changed on disk since: its own text, and the changes in a new tab.
     t.write("work/notes.txt", "notes changed elsewhere\n")

@@ -45,9 +45,17 @@ struct App::Tables final : TableTabs::Host {
     void go_to(const std::string& path, u32 line, u32 col) override { app.go_to_place(path, line, col); }
     bool source_of(u64 doc, const std::string& cell) override { return app.report_cell_source(doc, cell); }
     void compute_compare(u64 doc, const std::string& path, std::shared_ptr<const ComputeModel> m) override { app.compute_compare(doc, path, std::move(m)); }
-    std::string python_for(const std::string& full) override {
-        const std::optional<PyFound> py = app.py_known(parent_of(full));
-        return py && !py->exe.empty() && py->from != "uv" ? py->exe : std::string("python3");
+    std::function<std::string()> python_for(const std::string& full) override {
+        // (Waited for on the reader's thread: a first open before the
+        // folder's Python is found asks the project's, not python3.)
+        const std::string dir = parent_of(full);
+        if (const std::optional<PyFound> py = app.py_known(dir))
+            return [exe = !py->exe.empty() && py->from != "uv" ? py->exe : std::string("python3")] { return exe; };
+        return [py = app.py_ui(), dir, top = app.py_top(dir)] {
+            PyFound f;
+            App::py_wait(py, dir, top, &f);
+            return !f.exe.empty() && f.from != "uv" ? f.exe : std::string("python3");
+        };
     }
     void open_picture(const std::string& full) override { app.image_open(full, true); }
     void query_buffer(const std::string& db) override { app.sql_buffer_open(db); }

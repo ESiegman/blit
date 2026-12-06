@@ -7,7 +7,10 @@
 #include <mutex>
 #include <thread>
 
+#include <sys/stat.h>
+
 #include "app.hpp"
+#include "applua.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
@@ -316,6 +319,109 @@ void App::crash_pick() {
         });
     });
 #endif
+}
+
+// A file's time of change here, in seconds (0: none).
+static i64 mtime_of(const std::string& path) {
+    struct stat st{};
+    return ::stat(path.c_str(), &st) == 0 ? static_cast<i64>(st.st_mtime) : 0;
+}
+
+// The program a command runs, by its file's name: behind KEY=VALUE, env,
+// nice and the like ("nice -n 5 ./build/inventory 100" is "inventory").
+static std::string run_program(std::string_view cmd) {
+    static constexpr std::string_view kWrappers[] = {"env", "nice", "nohup", "timeout", "stdbuf", "taskset", "chrt", "ionice", "time", "caffeinate", "exec"};
+    bool after_wrapper = false;
+    while (!cmd.empty()) {
+        while (!cmd.empty() && cmd.front() == ' ') cmd.remove_prefix(1);
+        size_t end = 0;
+        char quote = 0;
+        while (end < cmd.size() && (quote || cmd[end] != ' ')) {
+            if (cmd[end] == '"' || cmd[end] == '\'') quote = quote == cmd[end] ? 0 : quote ? quote : cmd[end];
+            ++end;
+        }
+        std::string word(cmd.substr(0, end));
+        cmd.remove_prefix(end);
+        std::erase(word, '"');
+        std::erase(word, '\'');
+        if (word.empty()) continue;
+        if (word.find('=') != std::string::npos && word.find('/') == std::string::npos) continue;
+        if (after_wrapper && (word.front() == '-' || std::isdigit(static_cast<unsigned char>(word.front())))) continue;
+        const std::string base = word.substr(word.find_last_of('/') + 1);
+        if (std::ranges::find(kWrappers, std::string_view(base)) != std::end(kWrappers)) {
+            after_wrapper = true;
+            continue;
+        }
+        return base;
+    }
+    return {};
+}
+
+// A run that crashed (SIGSEGV, SIGABRT...): its core, where the system
+// kept one (systemd's coredumpctl, a core file in the folder it ran in,
+// the Mac's /cores), offered to debug; on a Mac, else its crash report.
+void App::run_crashed(const std::string& cmd, const std::string& dir, const std::string& how, i64 started_at) {
+    if (is_remote(dir)) return;
+    const std::string program = run_program(cmd);
+    if (program.empty()) return;
+    cpp_job([program, dir, how, started_at](std::stop_token) -> std::function<void(App&)> {
+        // (The system writes the core as the program dies: a moment for it.)
+        for (int tries = 0; tries < 10; ++tries) {
+#if defined(__APPLE__)
+            for (const FsEntry& e : fs_list("/cores"))
+                if (!e.dir && e.name.starts_with("core.") && mtime_of("/cores/" + e.name) >= started_at)
+                    return [program, how, core = "/cores/" + e.name](App& a) {
+                        a.notify_act(program + " crashed (" + how + "), core dumped: " + core, kWarn, "Debug the core", [&a, program, core] { a.debug_core(program, core); });
+                    };
+            const char* home = std::getenv("HOME");
+            const std::string reports = std::string(home ? home : "") + "/Library/Logs/DiagnosticReports";
+            for (const FsEntry& e : fs_list(reports))
+                if (!e.dir && e.name.ends_with(".ips") && e.name.starts_with(program + "-") && mtime_of(reports + "/" + e.name) >= started_at)
+                    return [program, how, path = reports + "/" + e.name](App& a) {
+                        a.notify_act(program + " crashed (" + how + ")", kWarn, "Open the crash report", [&a, path] { a.build_read(path); });
+                    };
+#else
+            std::string out;
+            if (fs_run(dir, "coredumpctl list --no-pager --json=short -S @" + std::to_string(started_at) + " 2>/dev/null", &out, 10000) && !out.empty()) {
+                json::Doc doc;
+                if (doc.parse(out) && doc.root().is_array()) {
+                    i64 pid = 0;
+                    std::string exe;
+                    for (const json::Value c : doc.root()) {
+                        const std::string e(c["exe"].str());
+                        if (c["corefile"].str() == "present" && e.substr(e.find_last_of('/') + 1) == program) pid = c["pid"].integer(), exe = e;
+                    }
+                    if (pid)
+                        return [program, how, pid, exe](App& a) {
+                            a.notify_act(program + " crashed (" + how + "), core dumped (coredumpctl, pid " + std::to_string(pid) + ")", kWarn, "Debug the core", [&a, pid, exe] {
+                                const std::string folder = cache_dir() + "/cores";
+                                std::string err;
+                                fs_mkdirs(folder, &err);
+                                const std::string core = folder + "/core." + std::to_string(pid);
+                                a.notify("Writing out the core of " + exe.substr(exe.find_last_of('/') + 1) + "\xE2\x80\xA6");
+                                a.cpp_job([dir = a.default_workdir(), pid, exe, core](std::stop_token) -> std::function<void(App&)> {
+                                    std::string said;
+                                    const bool ok = fs_run(dir, "coredumpctl dump --no-pager -o " + sh_word(core) + " " + std::to_string(pid) + " >/dev/null 2>&1 && echo ok", &said, 120000) &&
+                                                    said.starts_with("ok");
+                                    if (!ok) return [](App& b) { b.notify("coredumpctl could not write the core out (it may need your group to read the journal's cores)"); };
+                                    return [exe, core](App& b) { b.debug_core(exe, core); };
+                                });
+                            });
+                        };
+                }
+            }
+#endif
+            for (const FsEntry& e : fs_list(dir))
+                if (!e.dir && (e.name == "core" || (e.name.starts_with("core.") && std::isdigit(static_cast<unsigned char>(e.name[5])))) && mtime_of(dir + "/" + e.name) >= started_at)
+                    return [program, how, dir, core = dir + "/" + e.name](App& a) {
+                        a.notify_act(program + " crashed (" + how + "), core dumped: " + core, kWarn, "Debug the core", [&a, program, dir, core] {
+                            a.debug_core(fs_kind(dir + "/" + program) == 1 ? dir + "/" + program : program, core);
+                        });
+                    };
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        }
+        return {};
+    });
 }
 
 // ---------------------------------------------------------------- vcpkg

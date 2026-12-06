@@ -285,7 +285,18 @@ bool Doc::parse(std::string text) {
         ok = ps.p == ps.end && root == 1;
     }
     if (!ok) nodes_.clear();
+    error_at_ = ok ? 0 : static_cast<size_t>(ps.p - text_.data());
     return ok;
+}
+
+std::string Doc::error_where() const {
+    const size_t at = std::min(error_at_, text_.size());
+    size_t line = 1, col = 1;
+    for (size_t i = 0; i < at; ++i) {
+        if (text_[i] == '\n') ++line, col = 1;
+        else if ((static_cast<unsigned char>(text_[i]) & 0xC0) != 0x80) ++col;
+    }
+    return "line " + std::to_string(line) + ", column " + std::to_string(col);
 }
 
 Type Value::type() const { return doc_ ? doc_->nodes_[node_].type : Type::None; }

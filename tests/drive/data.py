@@ -56,8 +56,10 @@ def test_npy_slices(t):
             " ;; c.npy 2 rows 5 cols npy <i4 (2, 2, 5) [1, :, :] | cursor 1,1 | cols 0# 1# 2# 3# 4# | rows 1:10,11,12,13,14 2:15,16,17,18,19 | The last slice"
             " ;; c.npy 2 rows 5 cols npy <i4 (2, 2, 5) [0, :, :] | cursor 1,1 | cols 0# 1# 2# 3# 4# | rows 1:0,1,2,3,4 2:5,6,7,8,9")
     f = t.write("f.npy", npy("<i4", (2, 3), struct.pack("<6i", 0, 3, 1, 4, 2, 5), fortran=True))
-    got = run(t, "frame;imagewait;frame;imagedump", f)
-    t.check("two dimensions of numbers: still a picture's, in the inspector", got.split(" ")[0:3], ["f.npy:", "inspect", "ready"])
+    t.check("two dimensions of numbers, a few: a table (in Fortran's order)", run(t, "tablewait;frame;tabledump", f).split(" | rows ")[1], "1:0,1,2 2:3,4,5")
+    g = t.write("g.npy", npy("|u1", (64, 80), bytes(range(256)) * 20))
+    got = run(t, "frame;imagewait;frame;imagedump", g)
+    t.check("bytes of a picture's shape: a picture, in the inspector", got.split(" ")[0:3], ["g.npy:", "inspect", "ready"])
 
 
 def test_npy_text_and_complex(t):

@@ -88,7 +88,9 @@ void App::instance_take() {
         std::lock_guard lock(instance_mu_);
         asks.swap(instance_in_);
     }
+    const u64 term = pane_ && pane_->doc && pane_->doc->term ? pane_->doc->id : 0;  // (EDITOR run in it, most likely)
     for (InstanceAsk& ask : asks) {
+        ask.term = term;
         bool any = false;
         for (const OpenAsk& f : ask.files) any = open_place(f) || any;
         if (ask.wait && any) instance_waits_.push_back(std::move(ask));
@@ -111,6 +113,14 @@ void App::instance_check_waits() {
             Pane* where = nullptr;
             size_t at = 0;
             if (find_open(is_remote(f.path) ? f.path : full_path(f.path), &where, &at)) return false;
+        }
+        // (The terminal whose program asked: the keyboard back to it, its
+        // program going on, as an editor in that terminal would have left it.)
+        Pane* where = nullptr;
+        size_t at = 0;
+        if (ask.term && find_doc(ask.term, &where, &at)) {
+            focus_pane(where);
+            tab_show(at);
         }
         instance_answer(ask);
         return true;

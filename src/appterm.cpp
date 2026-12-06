@@ -124,6 +124,16 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
             std::string host, there;
             if (fs_kind(venv + "/bin") == 2 || is_remote(venv)) s.env.push_back("BLIT_VENV=" + (split_remote(venv, &host, &there) ? there : venv));
         }
+    // A task's or a run's in such a project: VIRTUAL_ENV the project's venv,
+    // as activating it would set, so that CMake's FindPython (which looks
+    // there first) builds a pybind11 module for the project's Python, not
+    // the system's (its .so then not one the project's Python can load).
+    if (!command.empty() && !console && cfg_.python_activate)
+        if (const std::optional<PyFound> py = py_known(s.dir); py && (py->from == ".venv" || py->from == "venv" || py->from == "uv")) {
+            const std::string venv = py->root + "/" + (py->from == "venv" ? "venv" : ".venv");
+            std::string host, there;
+            if (!is_remote(venv) ? fs_kind(venv + "/bin") == 2 : true) s.env.push_back("VIRTUAL_ENV=" + (split_remote(venv, &host, &there) ? there : venv));
+        }
     // The tab's own size from the start, the pane it goes into placed: a
     // program that writes at once (a flash's progress bars, drawn in place
     // to the width it is told) is not drawn at one size and wrapped again
@@ -360,6 +370,20 @@ Pane* App::dock_pane() const {
     return nullptr;
 }
 
+// The split a file or a view opened now goes into: the one in front, but
+// for the terminals' split, whose rows are few: the split the keyboard came
+// from, else the one it is below, else another.
+Pane* App::open_target() {
+    Pane* const d = dock_pane();
+    if (!d || pane_ != d) return pane_;
+    for (const u64 id : {dock_->back, dock_->below})
+        for (const std::unique_ptr<Pane>& p : panes_)
+            if (id && p->id == id && p.get() != d) return p.get();
+    for (const std::unique_ptr<Pane>& p : panes_)
+        if (p.get() != d) return p.get();
+    return pane_;
+}
+
 Pane* App::dock_show(Pane* above) {
     TermDock& k = term_dock();
     if (Pane* p = dock_pane()) return p;
@@ -367,16 +391,24 @@ Pane* App::dock_show(Pane* above) {
     for (const std::unique_ptr<Pane>& p : panes_)
         if (p->id == k.below) below = p.get();
     if (!below) below = above ? above : pane_;
+    // (Along the bottom of the window, under every split, as the manual
+    // has it: not in the corner of the split that had the keyboard.)
+    const bool under_all = split_ && !split_->pane;
     if (k.away) {
         Pane* const p = k.away.get();
-        if (!put_pane(k.away, below, kEdgeBottom, k.room)) return nullptr;
+        if (under_all) {
+            if (!pane_under_all(&k.away)) return nullptr;
+            split_room(p, k.room);
+        } else if (!put_pane(k.away, below, kEdgeBottom, k.room)) {
+            return nullptr;
+        }
         k.below = below->id;
         return p;
     }
     // (Its height: terminal.split_height, a share of the space, or a number of rows and its tabs' strip.)
-    const double want = cfg_.term_split_height, space = below->y1 - below->y0;
+    const double want = cfg_.term_split_height, space = under_all ? static_cast<double>(px_h_) : below->y1 - below->y0;
     const float room = want < 1 ? static_cast<float>(want) : space > 0 ? static_cast<float>((want + 2) * font_->cell_h() / space) : 0.3f;
-    Pane* const p = split_pane(below, kEdgeBottom);  // (with no tabs yet: the caller gives it one)
+    Pane* const p = under_all ? pane_under_all(nullptr) : split_pane(below, kEdgeBottom);  // (with no tabs yet: the caller gives it one)
     if (!p) return nullptr;
     split_room(p, room);
     k.id = p->id;
@@ -645,7 +677,12 @@ void App::py_send_lines() {
     u64 lo = ed.sel_min(), hi = ed.sel_max();
     const bool chosen = cfg_.modal ? vim_selection(&lo, &hi) : ed.has_selection();
     if (!chosen) {
-        u64 line = ed.buf.line_of(ed.cursor()), end = line;
+        u64 line = ed.buf.line_of(ed.cursor());
+        // (On a blank line: the next statement's, as Shift+Enter in a cell would.)
+        auto blank = [&](u64 l) { const std::string t = ed.buf.text(ed.buf.line_start(l), ed.line_end(l) - ed.buf.line_start(l)); return t.find_first_not_of(" \t\r") == std::string::npos; };
+        while (line + 1 < ed.buf.line_count() && blank(line)) ++line;
+        if (blank(line)) return notify("Nothing to send here: the lines after the cursor are blank");
+        u64 end = line;
         const Doc& d = *pane_->doc;
         if (d.lang == "python" || d.ed.path.ends_with(".py")) {  // (the statement it is in, whole: a def, a loop, a call over lines)
             const std::string text = ed.buf.text(0, ed.buf.size());

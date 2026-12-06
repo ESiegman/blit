@@ -790,7 +790,7 @@ problems: 0""",
 def test_dfu_util(t):
     # dfu-util for an STM32's DFU boot ROM: the .bin beside the ELF, DfuSe's
     # address (then leave), the device by its ids and serial number; with no
-    # .bin, said.
+    # .bin, one made from the ELF.
     P = setup(t, "esp", "fwbin", "bits", "pico", "volumes")
     board(t, "{%s}" % DFU)
     t.check(
@@ -804,9 +804,12 @@ dfu-util -d 0483:df11 -S 205F34915741 -a 0 -s 0x08000000:leave -D build/fw.bin""
     t.check("dfu-util, a DFU device (not DfuSe): its alternate setting, reset after", last(flash(t, "dfu-util", F + ";" + END)), "dfu-util -d 1d50:6017 -a 1 -D build/fw.bin -R")
     os.rename(P + "/build/fw.bin", P + "/build/fw.away")
     board(t, "{%s}" % DFU)
-    got = flash(t, "dfu-util", F)
+    got = last(flash(t, "dfu-util", F + ";" + END))
+    made = os.path.exists(P + "/build/fw.bin")
+    if made:
+        os.remove(P + "/build/fw.bin")
     os.rename(P + "/build/fw.away", P + "/build/fw.bin")
-    t.check("dfu-util with no .bin: said", got, "blit: dfu-util writes a .bin or a .dfu: no build/fw.bin beside build/fw.elf")
+    t.check("dfu-util with no .bin: one made from the ELF, as objcopy would", [got, made], ["dfu-util -d 0483:df11 -S 205F34915741 -a 0 -s 0x08000000:leave -D build/fw.bin", True])
     # ST's DFU boot ROM as the picker writes it, with no flash.address: the .bin
     # where the ELF loads first (objcopy -O binary starts it there); a .bin
     # with no ELF, and no address: said (dfu-util itself says only "Only DfuSe
@@ -1123,6 +1126,9 @@ def test_another_machine(t):
     # to be missing. (A new image, so that it flashes again.)
     mkelf(t, T + "/build/fw.elf", "B", "y")
     t.check("a board on another machine, asked for before its folder is read", last(flash(t, "probe-rs", "remotewait;%s;go:a;buildwait;progressdump" % F, "ssh://box" + T, timed=True), 2), flashed)
+    # (The Boards view with no board chosen: one that may be an FPGA's, whose
+    # cables openFPGALoader is asked about. A microcontroller's is not.)
+    os.remove(T + "/.blit/run.json")
     t.check(
         "the Boards view there",
         flash(t, "probe-rs", "remotewait;command:Choose the probe;probedump", "ssh://box" + T, scan="basys3", detect="basys3"),
@@ -1148,7 +1154,9 @@ def test_the_tools_not_installed_there(t):
         return s[-1] if s else ""
 
     t.check("a tool not installed there: said, naming that machine", blit_said(flash(t, "probe-rs", "remotewait;%s;buildwait" % F, "ssh://box" + T, env=bare)), "blit: probe-rs is not installed on box")
+    os.rename(T + "/.blit/run.json", T + "/.blit/run.away")  # (no board chosen: one that may be an FPGA's)
     got = flash(t, "probe-rs", "remotewait;command:Choose the probe;probedump", "ssh://box" + T, scan="basys3", detect="basys3", env=bare)
+    os.rename(T + "/.blit/run.away", T + "/.blit/run.json")
     got = "".join(l + "/" for l in [l for l in got.split("\n") if not re.match(r"^blit: [^o]", l)][-2:])
     t.check(
         "the Boards view there without openFPGALoader: said",

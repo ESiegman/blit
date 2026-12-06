@@ -231,6 +231,8 @@ E yosys:1 Module `\\child' referenced in module `\\top' in cell `\\u0' is not pa
 problems: 1
 E syn.v:4 syntax error"""
     t.check('Icarus: syntax error', got, expected)
+    got = scan(t, 'iverilog-filelist')
+    t.check("Icarus: an error in its file list (-f)", got, "problems: 1\nE files.f:1 File name not terminated.")
     got = scan(t, 'iverilog-sorry')
     expected = """\
 problems: 3

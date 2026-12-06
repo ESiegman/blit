@@ -129,13 +129,13 @@ def test_back_and_forward(t):
     long_ = t.path("work/long.txt")
     to40 = "key:cmd+p;text:long.txt;findwait;key:Return;key:cmd+p;text::40;key:Return"
     t.check("Go to file and its :line go into the list", run(t, to40 + ";frame;jumpdump"), "notes.txt:1 long.txt:1 >")
-    t.check("Ctrl+- back to where each began, the file before too", run(t, to40 + ";keyof:Go back;keyof:Go back;frame;statusdump"), "notes.txt | Ln 1, Col 1 Tabs LF Plain text")
+    t.check("Ctrl+- back to where each began, the file before too", run(t, to40 + ";keyof:Go back;keyof:Go back;frame;statusdump"), "notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text")
     t.check(
         "Ctrl+Shift+- forward again, to where the walk back began",
         run(t, to40 + ";keyof:Go back;keyof:Go back;keyof:Go forward;keyof:Go forward;frame;jumpdump;statusdump"),
-        "long.txt | Ln 40, Col 1 Tabs LF Plain text",
+        "long.txt | Ln 40, Col 1 Spaces: 4 LF Plain text",
     )
-    t.check("a line found by Search in files, and back", run(t, "key:cmd+shift+f;text:the word;findwait;key:Return;keyof:Go back;frame;statusdump"), "notes.txt | Ln 1, Col 1 Tabs LF Plain text")
+    t.check("a line found by Search in files, and back", run(t, "key:cmd+shift+f;text:the word;findwait;key:Return;keyof:Go back;frame;statusdump"), "notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text")
     mark = "vim:G;key:cmd+p;text:short.txt;findwait;key:Return;vim:jjmagg'a"
     t.check("Vim's long moves go in too: G, a mark", run(t, mark + ";jumpdump", long_, modal=True), "long.txt:1 long.txt:60 short.txt:3 short.txt:1 >")
     t.check("Ctrl-O walks the same list, across files, and Ctrl-I comes back", run(t, mark + ";vim:<C-o>;vim:<C-o>;vim:<C-o>;vimdump;vim:<C-i>;vim:<C-i>;frame;vimdump", long_, modal=True), "NORMAL |  | 1:1 | one")

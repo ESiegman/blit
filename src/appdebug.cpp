@@ -30,7 +30,8 @@ struct App::DebugUi final : Debugger::Host {
     bool inline_values() override { return app.cfg_.debug_inline_values; }
     void notify(const std::string& text, int level) override { app.notify(text, level); }
     void ask(Ask what, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) override {
-        app.find_choose(what == kFile ? kFindOpen : what == kFolder ? kFindFolder : kFindInput, prompt, typed, std::move(answer));
+        app.find_choose(what == kFile || what == kNewFile ? kFindOpen : what == kFolder ? kFindFolder : kFindInput, prompt, typed, std::move(answer));
+        if (what == kNewFile) app.find_any_name();
     }
     void choose_item(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chose) override { app.find_choose_item(prompt, std::move(items), std::move(chose)); }
     void find_on_tab(std::function<void(const std::string&)> tab) override { app.find_on_tab(std::move(tab)); }
@@ -95,6 +96,7 @@ struct App::DebugUi final : Debugger::Host {
         app.dirty_ = true;
     }
     void open_at(const std::string& path, u64 line, bool beside, bool when_read) override {
+        app.hover_quiet();  // (no problem's popup over the line it stopped on)
         Pane* const keep = app.pane_;
         if (beside && (app.pane_ == app.dock_pane() || (app.pane_->doc && app.debug_console_doc(*app.pane_->doc))))
             for (const std::unique_ptr<Pane>& p : app.panes_)
@@ -106,7 +108,7 @@ struct App::DebugUi final : Debugger::Host {
                 d.goto_line = line, d.goto_col = 0, d.goto_utf16 = false;
             } else if (!d.loading) {
                 d.ed.move_to(d.ed.buf.line_start(std::min<u64>(line, d.ed.buf.line_count() - 1)), false);
-                app.scroll_to_cursor();
+                app.scroll_to_cursor(true);  // (a stop at the edge brought a third of the way down, what follows it in view)
             }
         }
         if (moved)
@@ -119,6 +121,7 @@ struct App::DebugUi final : Debugger::Host {
     std::string term_tty(u64 doc) override { return app.term_tty(doc); }
     const BuildTask* run_config() override { return app.run_config(); }
     std::string build_program() override { return app.build_program(); }
+    std::vector<std::string> build_programs() override { return app.build_programs(); }
     const BuildTask* board_config() override { return app.board_config(); }
     void build_first(const std::string& what, std::function<void()> go, const BuildTask* config) override { app.build_first(what, std::move(go), config); }
     bool build_first_busy() override { return app.build_first_busy(); }
@@ -307,6 +310,7 @@ bool App::debug_board_ending() const { return debugui_ && debugui_->dbg.debug_bo
 void App::debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how, const std::string& from) {
     debugui_->dbg.debug_take(program, args, cwd, env, how, from);
 }
+void App::debug_take_once(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env) { debugui_->dbg.debug_take_once(program, args, cwd, env); }
 std::string App::debug_target() const { return debugui_->dbg.debug_target(); }
 
 // ---------------------------------------------------------------- the debugger's own (debugger.hpp)
@@ -327,6 +331,25 @@ void App::debug_session_take(const std::vector<std::string>& lines) { debugui_->
 void App::debug_start() {
     // (Another tool's launch configuration: debugged only in a trusted folder.)
     if (const BuildTask* c = run_config(); c && c->foreign && !debug_running() && !trusted_for(build_root(), *c)) return;
+    // F5 in a Python file with breakpoints that the run configuration does
+    // not run (a module's, another file's): which, asked, not the
+    // configuration's taken without a word while the breakpoints never stop.
+    if (const BuildTask* c = run_config(); c && !debug_running() && pane_ && pane_->doc && pane_->doc->ed.path.ends_with(".py") && !debug_break_lines(*pane_->doc).empty()) {
+        const std::string path = full_path(pane_->doc->ed.path);
+        const bool python = c->program.starts_with("-m ") || c->program.ends_with(".py");
+        if (python && c->program != path) {
+            const std::string name = path.substr(path.find_last_of('/') + 1);
+            find_choose_item("Debug", {"This file, " + name, "The run configuration " + c->name}, [this, path](int i) {
+                if (i == 0) {
+                    debug_take_once(path, "", parent_of(path), {});
+                    debugui_->dbg.debug_start();
+                } else if (i == 1) {
+                    debugui_->dbg.debug_start();
+                }
+            });
+            return;
+        }
+    }
     debugui_->dbg.debug_start();
 }
 bool App::debug_open(const std::string& near, const std::string& dir, bool python, const std::string& adapter) { return debugui_->dbg.debug_open(near, dir, python, adapter); }
@@ -409,6 +432,9 @@ void App::debug_disasm_ask(bool from_ip) { debugui_->dbg.debug_disasm_ask(from_i
 void App::debug_send_instructions() { debugui_->dbg.debug_send_instructions(); }
 void App::debug_memory_pick() { debugui_->dbg.debug_memory_pick(); }
 void App::debug_memory_at(const std::string& expr, const std::string& name) { debugui_->dbg.debug_memory_at(expr, name); }
+void App::debug_target(std::string* program, std::string* args, std::string* cwd) const {
+    if (debugui_) debugui_->dbg.debug_target(program, args, cwd);
+}
 void App::debug_memory_open(u64 addr, const std::string& name) { debugui_->dbg.debug_memory_open(addr, name); }
 void App::debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 byte) { debugui_->dbg.debug_memory_show(addr, std::move(now), line, byte); }
 void App::debug_memory_page(int by) { debugui_->dbg.debug_memory_page(by); }
@@ -457,6 +483,7 @@ void App::debug_panel_draw(struct TextBox& box, bool focused) { debugui_->dbg.de
 void App::debug_do(u32 i) { debugui_->dbg.debug_do(i); }
 void App::debug_panel_click(int row, int col, const SDL_MouseButtonEvent& b) { debugui_->dbg.debug_panel_click(row, col, b); }
 bool App::debug_panel_key(const SDL_KeyboardEvent& k) { return debugui_->dbg.debug_panel_key(k); }
+void App::debug_panel_wheel(float dy) { debugui_->dbg.debug_panel_wheel(dy); }
 void App::debug_set(const std::string& what, const std::string& value) { debugui_->dbg.debug_set(what, value); }
 std::string App::debug_dump() { return debugui_->dbg.debug_dump(); }
 std::string App::debug_breaks_dump() { return debugui_->dbg.debug_breaks_dump(); }

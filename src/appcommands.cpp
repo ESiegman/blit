@@ -313,6 +313,8 @@ void App::commands_create() {
     own("Make the split narrower", {grow(SDLK_LEFT, SDLK_H)}, [this] { split_grow(true, -1); });
     own("Make the split taller", {grow(SDLK_DOWN, SDLK_J)}, [this] { split_grow(false, 1); });
     own("Make the split shorter", {grow(SDLK_UP, SDLK_K)}, [this] { split_grow(false, -1); });
+    own("Make the splits the same size", {}, [this] { splits_equal(); });
+    own("Give the split the whole window, or not", {}, [this] { split_fill(); });
     // Code.
     sent("Show completions", {key(SDLK_SPACE, kC)});
     sent("Show the function's parameters", {key(SDLK_SPACE, kC | kS)});
@@ -561,10 +563,11 @@ void App::commands_create() {
     own("Debug a core file\xE2\x80\xA6", {}, [this] { debug_core_pick(); });
     own("Record the program with rr", {}, [this] { debug_rr_record(); });
     own("Replay an rr recording\xE2\x80\xA6", {}, [this] { debug_rr_pick(); });
-    own("Step back (rr)", {}, [this] { debug_reverse("next"); });
-    own("Step back into (rr)", {}, [this] { debug_reverse("step"); });
-    own("Step back out of the function (rr)", {}, [this] { debug_reverse("finish"); });
-    own("Continue backwards (rr)", {}, [this] { debug_reverse("continue"); });
+    // (The forward keys with Shift, or Ctrl and Shift where Shift is taken already.)
+    own("Step back (rr)", {key(SDLK_F10, kS)}, [this] { debug_reverse("next"); });
+    own("Step back into (rr)", {key(SDLK_F7, kS)}, [this] { debug_reverse("step"); });
+    own("Step back out of the function (rr)", {key(SDLK_F11, kC | kS)}, [this] { debug_reverse("finish"); });
+    own("Continue backwards (rr)", {key(SDLK_F5, kC | kS)}, [this] { debug_reverse("continue"); });
     own("Break at a function\xE2\x80\xA6", {}, [this] { debug_break_function(); });
     // (Vim has Ctrl+D and Ctrl+U in every mode: Alt with them too where Ctrl is shared.)
     own("Add the next match to the carets", also({key(SDLK_D, kP)}, {key(SDLK_D, kA)}), [this] { caret_add_match(false); });
@@ -614,7 +617,7 @@ void App::commands_create() {
     own("Show memory as bytes or words\xE2\x80\xA6", {}, [this] { debug_memory_units(); });
     own("Save the memory shown\xE2\x80\xA6", {}, [this] { debug_memory_save(); });
     own("Show the disassembly at\xE2\x80\xA6", {}, [this] { debug_disasm_at(); });
-    own("Show where the bytes are", {}, [this] { size_open(); });
+    own("Show where the bytes are", {}, [this] { build_when_ready([this] { size_open(); }); });  // (the folder's tasks read first: its board's ELF)
     own("Compare with another image\xE2\x80\xA6", {}, [this] { fwimage_compare_ask(); });
     own("Read the flash back and compare", {}, [this] { fwimage_readback(); });
     own("Compare the sizes with an earlier build\xE2\x80\xA6", {}, [this] { size_compare_pick(); });
@@ -1052,6 +1055,68 @@ void App::split_grow(bool across, int by) {
         dirty_ = true;
         return;
     }
+}
+
+// Ctrl-W =: the splits of each row and column made the same size (the
+// terminals' split along the bottom kept as it is).
+void App::splits_equal() {
+    auto terms = [](const SplitNode* n) {
+        std::function<bool(const SplitNode*)> all = [&](const SplitNode* m) -> bool {
+            if (!m) return true;
+            if (m->pane) return !m->pane->docs.empty() && std::ranges::all_of(m->pane->docs, [](const std::shared_ptr<Doc>& d) { return static_cast<bool>(d->term); });
+            return all(m->a.get()) && all(m->b.get());
+        };
+        return all(n);
+    };
+    std::function<float(const SplitNode*, bool)> weight = [&](const SplitNode* n, bool across) -> float {
+        if (!n || n->pane) return 1.0f;
+        if (n->side_by_side == across) return weight(n->a.get(), across) + weight(n->b.get(), across);
+        return std::max(weight(n->a.get(), across), weight(n->b.get(), across));
+    };
+    std::function<void(SplitNode*)> even = [&](SplitNode* n) {
+        if (!n || n->pane || !n->a || !n->b) return;
+        if (!terms(n->a.get()) && !terms(n->b.get())) {
+            const float wa = weight(n->a.get(), n->side_by_side), wb = weight(n->b.get(), n->side_by_side);
+            n->share = std::clamp(wa / (wa + wb), 0.1f, 0.9f);
+        }
+        even(n->a.get()), even(n->b.get());
+    };
+    even(split_.get());
+    place_panes(px_w_, px_h_);
+    for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
+    dirty_ = true;
+}
+
+// The split in front all but the whole window (the output of a test run
+// read at length): each division above it gives its side nearly all; the
+// same again puts the divisions back as they were.
+void App::split_fill() {
+    std::vector<SplitNode*> path;
+    std::function<bool(SplitNode*)> find = [&](SplitNode* n) {
+        if (!n) return false;
+        path.push_back(n);
+        if (n->pane == pane_) return true;
+        if (find(n->a.get()) || find(n->b.get())) return true;
+        path.pop_back();
+        return false;
+    };
+    if (!split_filled_.empty()) {
+        std::function<bool(const SplitNode*, const SplitNode*)> holds = [&](const SplitNode* n, const SplitNode* x) { return n && (n == x || holds(n->a.get(), x) || holds(n->b.get(), x)); };
+        for (const auto& [n, share] : split_filled_)
+            if (holds(split_.get(), n)) n->share = share;
+        split_filled_.clear();
+    } else {
+        if (!find(split_.get()) || path.size() < 2) return notify("The only split: it has the whole window", 1);
+        for (size_t i = 0; i + 1 < path.size(); ++i) {
+            SplitNode* n = path[i];
+            if (!n->a || !n->b) continue;
+            split_filled_.emplace_back(n, n->share);
+            n->share = n->a.get() == path[i + 1] ? 0.95f : 0.05f;
+        }
+    }
+    place_panes(px_w_, px_h_);
+    for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
+    dirty_ = true;
 }
 
 }  // namespace blit

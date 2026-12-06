@@ -60,7 +60,7 @@ public:
         virtual void notify(const std::string& text, int level = 0) = 0;
         // The find box: text typed (or a file's path, or a folder's), one of several chosen,
         // and what is typed in it now.
-        enum Ask : u8 { kText, kFile, kFolder };
+        enum Ask : u8 { kText, kFile, kFolder, kNewFile };  // (kFile: one there; kNewFile: where to write, there or not)
         virtual void ask(Ask what, const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) = 0;
         virtual void choose_item(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chose) = 0;
         virtual void find_on_tab(std::function<void(const std::string&)> tab) = 0;
@@ -104,6 +104,7 @@ public:
         // The build, the board, Python.
         virtual const BuildTask* run_config() = 0;
         virtual std::string build_program() { return {}; }  // (the program the folder's build made)
+        virtual std::vector<std::string> build_programs() { return {}; }  // (every program the build makes that is there: CMake's executables)
         virtual const BuildTask* board_config() = 0;
         virtual void build_first(const std::string& what, std::function<void()> go, const BuildTask* config = nullptr) = 0;
         virtual bool build_first_busy() = 0;
@@ -134,6 +135,7 @@ public:
     bool debug_running() const;
     bool debug_stopped() const;  // (stopped at a breakpoint, a step's end, a fault)
     std::string debug_gpu_focus() const;  // ("wave (3,0,0)/1 lane 5" while stopped in a GPU wave; "" otherwise)
+    void debug_target(std::string* program, std::string* args, std::string* cwd) const;  // (the Debug tab's program, its arguments and folder)
     void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
     void debug_edit_break();
     void debug_send_breaks(const std::string& path);
@@ -154,6 +156,7 @@ public:
     void debug_pytest(const std::string& root, const std::string& id);  // (a pytest test, under debugpy)
     void debug_begin(const std::string& request, const std::string& arguments);
     void debug_send_after();
+    void choose_program(const std::string& start, std::function<void(const std::string&)> then);  // (the build's programs first, then any file)
     void debug_launch();   // (F5's, once what it builds first has been built)
     const BuildTask* debug_board_config();  // the run configuration F5 debugs as a board, through its preset
     void debug_board(bool attach);          // F5 on a board (built, flashed, reset, run to main), or the running board attached to
@@ -298,6 +301,7 @@ public:
     void debug_do(u32 i);
     void debug_panel_click(int row, int col, const SDL_MouseButtonEvent& b);
     bool debug_panel_key(const SDL_KeyboardEvent& k);
+    void debug_panel_wheel(float dy);  // (the mouse wheel over it)
     void debug_set(const std::string& what, const std::string& value);
     std::string debug_dump();
     std::string debug_breaks_dump();
@@ -309,6 +313,7 @@ public:
     // tab in the terminals' split: what the debugger says, and its command line.
     void debug_send_exceptions();
     void debug_exception_info(i64 thread);
+    void debug_signal_info(i64 thread);  // (gdb's: the signal its stop names none of, from $_siginfo)
     void debug_cond_failed();
     bool debug_console_doc(u64 doc) const;
     bool debug_console_key(const SDL_KeyboardEvent& k);
@@ -321,6 +326,8 @@ public:
     // What Debug runs (a run configuration's: its program, arguments,
     // folder, environment and how), and that in words (the tests').
     void debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how = {}, const std::string& from = {});
+    // The same, for one session (a test's): what was chosen is put back as it ends.
+    void debug_take_once(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env);
     std::string debug_target() const;
     // The line it stopped on and the values, in the views.
     void debug_marks(std::span<const View> views);
