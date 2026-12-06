@@ -164,11 +164,11 @@ def test_sticky_scroll(t):
     t.check("in Markdown: its headings", run(t, "workdir:%s;frame;line:20;frame;stickydump" % P, md), "1 5")
     t.check("(not with the breadcrumbs' setting)", run(t, "workdir:%s;frame;line:5;frame;stickydump" % P, S, init="nocrumbs"), "1 2")
     t.check("editor.sticky_scroll = false", run(t, "workdir:%s;frame;line:5;frame;stickydump" % P, S, init="nosticky"), "none")
-    t.check("a click on the struct's pinned line goes to it", run(t, "workdir:%s;frame;line:5;frame;click:300,60;release;frame;vimdump" % P, S), "NORMAL |  | 2:1 | struct Point {")
-    text = run(t, "workdir:%s;frame;line:5;frame;click:300,60;release;frame;vimdump" % P, S, init="nosticky")
+    t.check("a click on the struct's pinned line goes to it", run(t, "workdir:%s;frame;line:5;frame;click:@1,10;release;frame;vimdump" % P, S), "NORMAL |  | 2:1 | struct Point {")
+    text = run(t, "workdir:%s;frame;line:5;frame;click:@1,10;release;frame;vimdump" % P, S, init="nosticky")
     t.check(
         "turned off once they were shown, a click there goes to the text under it, not a line they showed",
-        run(t, "workdir:%s;frame;line:5;frame;lua:blit.opt.editor.sticky_scroll = false;frame;click:300,60;release;frame;vimdump" % P, S),
+        run(t, "workdir:%s;frame;line:5;frame;lua:blit.opt.editor.sticky_scroll = false;frame;click:@1,10;release;frame;vimdump" % P, S),
         text,
     )
 

@@ -760,6 +760,19 @@ int App::run_bench() {
 //   remotestream:BYTES     a program on the machine of the file in front writes that many bytes, read here only after a
 //                          second; print how many came and whether no more than a few MB were held here meanwhile
 // Scrolling is settled instantly, so the next event sees the final view.
+// A script's point written as @ROW,COL: that row and column
+// of the split in front's text as it is on screen (from 0: the first row
+// under its tab bar and breadcrumbs, the first column right of its line
+// numbers), wherever the frame puts the split; in window coordinates.
+bool App::script_at(const std::string& arg, float* x, float* y) const {
+    int row = 0, col = 0;
+    if (arg.empty() || arg[0] != '@' || !pane_ || !font_ || std::sscanf(arg.c_str(), "@%d,%d", &row, &col) != 2) return false;
+    const int cw = font_->cell_w(), ch = font_->cell_h();
+    *x = static_cast<float>(pane_->text_x + pad_x_ + col * cw + cw / 4) / density_;  // (its left quarter: a click there puts the caret before it)
+    *y = static_cast<float>(pane_->text_y + row * ch + ch / 2) / density_;
+    return true;
+}
+
 void App::run_script(const char* script) {
     std::string_view rest = script;
     if (!script_clock_ns_) script_clock_ns_ = now_ns();
@@ -966,7 +979,7 @@ void App::run_script(const char* script) {
             sync_panel();
         } else if (verb == "rclick") {
             float x = 0, y = 0;
-            std::sscanf(arg.c_str(), "%f,%f", &x, &y);
+            if (!script_at(arg, &x, &y)) std::sscanf(arg.c_str(), "%f,%f", &x, &y);
             e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
             e.button.button = SDL_BUTTON_RIGHT;
             e.button.x = x;
@@ -976,7 +989,8 @@ void App::run_script(const char* script) {
         } else if (verb == "click" || verb == "drag" || verb == "mouse") {
             float x = 0, y = 0;
             int clicks = 1;
-            std::sscanf(arg.c_str(), "%f,%f,%d", &x, &y, &clicks);
+            if (script_at(arg, &x, &y)) std::sscanf(arg.c_str(), "@%*d,%*d,%d", &clicks);
+            else std::sscanf(arg.c_str(), "%f,%f,%d", &x, &y, &clicks);
             // (",alt", ",cmd" (Ctrl off a Mac) or ",shift" at its end: with
             // that held, as long as the event takes.)
             const SDL_Keymod with = arg.ends_with(",alt") ? SDL_KMOD_ALT : arg.ends_with(",cmd") ? kPrimaryMod : arg.ends_with(",shift") ? SDL_KMOD_SHIFT : SDL_KMOD_NONE;
@@ -1695,9 +1709,10 @@ void App::run_script(const char* script) {
             }
             frame();
             std::fprintf(stderr, "%s\n", pr_dump().c_str());
-        } else if (verb == "panelwdump") {  // the side panel's width as a share of the window's, in hundredths
+        } else if (verb == "panelwdump") {  // the side panel's width as a share of the window's inside the frame's strips, in hundredths
             frame();
-            std::fprintf(stderr, "panel %d%%\n", px_w_ ? panel_px() * 100 / px_w_ : 0);
+            const int room = px_w_ - strip_px() - rstrip_px();
+            std::fprintf(stderr, "panel %d%%\n", room > 0 ? panel_px() * 100 / room : 0);
         } else if (verb == "focusdump") {  // distraction-free or presentation mode: which, the text's size, and what the chrome takes
             frame();
             std::fprintf(stderr, "%s\n", focus_dump().c_str());
@@ -2111,8 +2126,9 @@ void App::run_script(const char* script) {
                 for (const std::string& b : busy_now()) what += (what.empty() ? "" : ", ") + b;
                 std::fprintf(stderr, "settle: still busy: %s\n", what.empty() ? "nothing, but events still coming" : what.c_str());
             }
-        } else if (verb == "buildsettle") {  // the folder looked at for its tasks, as blit does as it starts, and what it found taken
+        } else if (verb == "buildsettle") {  // the folder looked at for its tasks and its targets, as blit does as it starts, and what it found taken
             build_settle();
+            settle_until([&] { return !lab_busy(); }, 10'000);
         } else if (verb == "buildwait") {  // the task run has ended, and the targets being listed are (60 s at most)
             if (!build_wait()) std::fprintf(stderr, "buildwait: still running at its limit (%s)\n", build_wait_left().c_str());
         } else if (verb == "progressdump") {  // the Run button's words and the last run's task row's (an engine's stage, then what it came to)
@@ -2217,6 +2233,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s", lab_dump().c_str());
         } else if (verb == "allows") {  // allows:TITLE, whether the project's targets offer that command (yes/no), to stderr
             std::fprintf(stderr, "%s\n", lab_allows(arg) ? "yes" : "no");
+        } else if (verb == "layoutdump") {  // where the frame's parts are, in window coordinates, a line each
+            std::fprintf(stderr, "%s\n", layout_dump().c_str());
         } else if (verb == "studiodump") {  // what the toolbar shows, to stderr
             std::fprintf(stderr, "%s\n", studio_dump().c_str());
         } else if (verb == "serialdock") {  // serialdock: the Serial button's docked picker shown or hidden; serialdock:? what it shows, to stderr

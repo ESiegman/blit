@@ -5,13 +5,16 @@ and key events. Each case starts from the same folder, made again.
 
 The tree is printed as its rows, each with where its middle is ("*"
 chosen, ">" selected). The mouse positions are for a 16 x 31 pixel cell
-(the default font at 13 pt on macOS); with another those cases are skipped.
+(the default font at 13 pt on macOS), moved to where the frame puts the
+tree; with another cell those cases are skipped.
 """
 
 import os
 import re
 import shutil
 import subprocess
+
+import drive
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\nblit.opt.git.enabled = false\n"
 
@@ -49,8 +52,36 @@ def tree_lines(t, script, env=None):
     return [l for l in out if l.startswith("tree:") or "watchwait" in l]
 
 
+# Where the rows are: the positions below are written for a tree whose first
+# row is at 42 down and whose panel starts at the window's left edge, and are
+# moved to where the frame puts them (moved()), the rows' own the same way.
+OFF = [0, 0]
+
+
+def where_rows(t):
+    """The frame's offsets from the positions written below."""
+    fresh(t)
+    out = t.once("key:cmd+B;panel;frame;layoutdump;treedump", t.path("work/x.txt"), size="1600x900")
+    lay = drive.Layout(out)
+    tree = [l for l in out if l.startswith("tree:")]
+    m = re.search(r" sub/@([0-9]+)", tree[-1] if tree else "")
+    OFF[0] = lay.panel[0] if lay.panel else 0
+    OFF[1] = int(m.group(1)) - 42 if m else 0
+
+
+def moved(script):
+    """A script's points moved by OFF."""
+    return re.sub(r"\b(click|drag|rclick|mouse):([0-9]+),([0-9]+)", lambda m: "%s:%d,%d" % (m.group(1), int(m.group(2)) + OFF[0], int(m.group(3)) + OFF[1]), script)
+
+
+def moved_rows(want):
+    """A treedump's rows moved down by OFF."""
+    return re.sub(r"@([0-9]+)", lambda m: "@%d" % (int(m.group(1)) + OFF[1]), want)
+
+
 def check(t, name, script, want, disk=None):
     """The last line the script's "treedump" prints; then, if given, the files on disk afterwards."""
+    script, want = moved(script), moved_rows(want)
     out = tree_lines(t, script)
     got = out[-1] if out else ""
     on_disk = files(t.path("work"))
@@ -147,6 +178,7 @@ def cell_or_skip(t):
     info = subprocess.run([t.binary, "--offscreen", "1600x900", "--info", t.path("work/x.txt")], env=t.env, cwd=t.dir, capture_output=True, text=True).stdout
     if "cell 16 x 31 px" not in info:
         t.skip("the cell size here is not the one the mouse positions were written for")
+    where_rows(t)
 
 
 def test_rows_chosen_trashed_and_dragged(t):
@@ -176,7 +208,7 @@ def test_rows_chosen_trashed_and_dragged(t):
     # (One of three chosen has its name in the folder already: the other two
     # moved all the same, and one notice says so and why that one was not.)
     fresh(t)
-    out = t.once("key:cmd+B;panel;lua:os.execute('echo old > %s/sub/y.txt');click:60,57;release;click:60,88,1,shift;release;click:60,88;drag:70,70;drag:60,42;release;panel;treedump" % T, t.path("work/x.txt"), size="1600x900")
+    out = t.once(moved("key:cmd+B;panel;lua:os.execute('echo old > %s/sub/y.txt');click:60,57;release;click:60,88,1,shift;release;click:60,88;drag:70,70;drag:60,42;release;panel;treedump" % T), t.path("work/x.txt"), size="1600x900")
     picked = set()  # (grep -A1 '^blit: \|^tree:': each, and the line after it; "--" between those apart)
     for i, l in enumerate(out):
         if l.startswith("blit: ") or l.startswith("tree:"):
@@ -189,7 +221,7 @@ def test_rows_chosen_trashed_and_dragged(t):
     if t.printing:
         print("some of those chosen dragged onto a folder\n    %s\n    %s" % (got, disk))
     else:
-        t.check("some of those chosen dragged onto a folder: the others moved, and said", got, 'blit: 2 of 3 moved into sub; not moved:#"y.txt" is already in sub#tree: sub/@42 y.txt@57#')
+        t.check("some of those chosen dragged onto a folder: the others moved, and said", got, moved_rows('blit: 2 of 3 moved into sub; not moved:#"y.txt" is already in sub#tree: sub/@42 y.txt@57#'))
         t.check("some of those chosen dragged onto a folder: the others moved, and said (on disk)", disk, "./sub/q.txt ./sub/x.txt ./sub/y.txt ./sub/z.txt ./y.txt ")
     # (A folder, opened, and a file in it chosen with it, the file first.)
     both = "lua:os.execute('mkdir %s/dest');watchwait;click:60,57;release;panel;click:60,73;release;click:60,57,1,cmd;release" % T

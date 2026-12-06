@@ -63,3 +63,21 @@ def test_hip_kernels(t):
     gpu = [l for l in out if l[2:].startswith("HIP kernels")]
     t.check("a .hip file: a GPU target", len(gpu), 1)
     t.check("its kernels found", "saxpy" in gpu[0], True)
+
+
+def test_menu_bar_follows_the_targets(t):
+    # macOS: the menu bar's Hardware menu has only what the project's
+    # targets offer (nothing for a plain C++ project; the FPGA's views for
+    # HDL with constraints).
+    import sys
+
+    if sys.platform != "darwin":
+        t.skip("the menu bar is macOS's")
+    t.write("plain/CMakeLists.txt", CMAKE)
+    t.write("plain/main.cpp", "int main() {}\n")
+    out = scan(t, t.path("plain"), "menudump:Hardware")
+    t.check("a C++ project: no Hardware items", out[-1], "Hardware: none")
+    t.write("hdl/rtl/top.sv", SV)
+    t.write("hdl/constraints/basys3.xdc", XDC)
+    out = scan(t, t.path("hdl"), "menudump:Hardware")
+    t.check("HDL with constraints: the FPGA's views", "Show the pins" in out[-1] and "Show the peripherals" not in out[-1] and "GPU" not in out[-1], True)
