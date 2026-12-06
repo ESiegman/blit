@@ -680,3 +680,18 @@ def test_plots_from_another_machine(t):
     with open(T + "/proj/end", "w"):
         pass
     b.close()
+
+
+def test_toml_schemas(t):
+    # taplo (a stand-in: the fake language server, under its name) is told
+    # to check pyproject.toml against its schema, from SchemaStore.
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    if not os.access(fake, os.X_OK):
+        t.skip("no %s" % fake)
+    setup(t)
+    t.write("bin/taplo", '#!/bin/sh\nexec %s --section evenBetterToml.schema.enabled --section evenBetterToml.schema.associations --configured %s\n' % (fake, t.path("configured")), 0o755)
+    f = t.write("tm/pyproject.toml", '[project]\nname = "tm"\n')
+    init = t.write("lsp.lua", "blit.opt.git.enabled = false\nblit.opt.editor.modal = false\nblit.opt.editor.restore = false\n")
+    run(t, "workdir:%s;frame;lspsettle;wait:500" % t.path("tm"), f, env={"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}, init=init)
+    got = configured(t, 2)
+    check(t, "the schema of pyproject.toml, SchemaStore's", got.split(" ;; ")[0] + " ;; " + ("pyproject.json" in got and "yes" or got), "evenBetterToml.schema.enabled = true ;; yes")

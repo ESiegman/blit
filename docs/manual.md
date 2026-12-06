@@ -3359,6 +3359,17 @@ installed.
 
 Tcl, Metal, assembly, linker scripts and Kconfig have none.
 
+**TOML and YAML against their schemas.** taplo is told to check
+`pyproject.toml`, `Cargo.toml`, `ruff.toml` and `pixi.toml` against their
+schemas from SchemaStore (and any other TOML file its catalog knows), and
+yaml-language-server GitHub's workflows and actions, `.pre-commit-config.yaml`,
+`.gitlab-ci.yml`, `.clang-format`, `.clangd`, conda's `environment.yml`
+and rattler-build's `recipe.yaml`: a misspelt key or a value of the wrong
+kind is a problem, completion offers the keys there can be, and hovering
+over one says what it is for. The server fetches a schema the first time
+and keeps it; offline, it checks only the syntax. Settings of your own
+for the server (`lsp.servers.taplo.settings`) win.
+
 **MATLAB's server** is MathWorks' own, which runs a MATLAB (R2021b or
 later) for what it knows: the Code Analyzer's problems and fixes,
 completion, hover, signatures, go to definition and references, rename,
