@@ -77,6 +77,12 @@ struct LabTarget {
     std::string missing;  // what was not found ("arm-none-eabi-gcc")
 };
 
+#if defined(__APPLE__)
+constexpr const char* kThisMachine = "this Mac";
+#else
+constexpr const char* kThisMachine = "this machine";
+#endif
+
 // The Basys 3's pins as Digilent's master constraints name them: what each
 // package pin is wired to on the board.
 const std::map<std::string, std::string>& basys3_pins() {
@@ -323,7 +329,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, bool* hdl, const std:
                 }
                 break;
             }
-            t.sub = "this Mac \xC2\xB7 CMake" + (generator.empty() ? std::string() : " \xC2\xB7 " + generator) + " \xC2\xB7 " + build_type;
+            t.sub = std::string(kThisMachine) + " \xC2\xB7 CMake" + (generator.empty() ? std::string() : " \xC2\xB7 " + generator) + " \xC2\xB7 " + build_type;
             if (!exe.empty()) t.facts.insert(t.facts.begin(), {"program", exe});
             if (!compiler.empty()) t.facts.push_back({"compiler", compiler + " \xC2\xB7 " + langs});
             out.push_back(std::move(t));
@@ -579,7 +585,8 @@ const UsbDevice* probe_for(const std::vector<UsbDevice>& usb, LabTarget::Kind k)
 
 std::string probe_name(const UsbDevice& d) {
     std::string n = d.product.empty() ? d.manufacturer : d.product;
-    if (d.vid == 0x0483) n = "ST-LINK" + std::string(d.pid == 0x374e || d.pid == 0x374f || d.pid == 0x3753 || d.pid == 0x3754 ? "/V3" : "/V2");
+    if (d.vid == 0x0483 && d.pid == 0xdf11) n = "STM32 DFU boot ROM";  // (the chip's own loader: no ST-LINK)
+    else if (d.vid == 0x0483) n = "ST-LINK" + std::string(d.pid == 0x374e || d.pid == 0x374f || d.pid == 0x3753 || d.pid == 0x3754 ? "/V3" : "/V2");
     if (!d.serial.empty()) n += " \xC2\xB7 SN " + d.serial.substr(0, std::min<size_t>(8, d.serial.size()));
     return n;
 }
@@ -609,7 +616,14 @@ std::vector<LabAction> card_actions(const std::vector<LabTarget>& targets, const
     if (i >= targets.size()) return {};
     const LabTarget& t = targets[i];
     if (!usable(t, usb)) return {setup_of(t)};
-    return actions_of(t.kind);
+    std::vector<LabAction> out = actions_of(t.kind);
+    // (Its board plugged in, its toolchain not here: setting that up comes
+    // first, in Build's place; a board reached through its boot ROM alone
+    // has no debugger, so no Debug.)
+    if (!t.tool && !out.empty() && out.front().key == 'b') out.front() = setup_of(t);
+    if (const UsbDevice* d = t.kind == LabTarget::kStm32 ? probe_for(usb, t.kind) : nullptr; d && d->vid == 0x0483 && d->pid == 0xdf11)
+        std::erase_if(out, [](const LabAction& a) { return a.key == 'd'; });
+    return out;
 }
 
 size_t lines_hash(const std::vector<InfoLine>& v) {
@@ -731,7 +745,7 @@ void App::lab_follow() {
     if (want != u.root) {
         const bool same = u.root == "\x01";
         u.root = want;
-        if (!same) u.sel = 0, u.targets.clear(), u.scanned = false;  // (another folder: nothing known of it yet)
+        if (!same) u.sel = 0, u.targets.clear(), u.scanned = false, u.built_at = 0, u.built_failed = false, u.failed_errors = 0;  // (another folder: nothing known of it yet, nor built)
         ++u.gen;
         u.scanning = true;
         std::shared_ptr<LabShared> sh = u.shared;
@@ -780,11 +794,7 @@ void App::lab_sync() {
                     std::string dir = u.root;
                     while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
                     t.name = u.root.empty() ? std::string("No project") : dir.substr(dir.find_last_of('/') + 1);
-#if defined(__APPLE__)
-                    t.sub = "this Mac";
-#else
-                    t.sub = "this machine";
-#endif
+                    t.sub = kThisMachine;
                     u.targets.insert(u.targets.begin(), std::move(t));
                 }
                 // The machines it runs on: those named in the settings, and those connected.
@@ -956,7 +966,21 @@ std::vector<std::pair<std::string, std::string>> App::lab_menu(size_t i) const {
         out.emplace_back("Look for targets again", "Look for targets again");
         return out;
     }
-    for (const auto& [label, command] : menu_of(t.kind)) out.emplace_back(label, command);
+    if (!t.tool) {  // (its board plugged in, its toolchain not here)
+        const LabAction a = setup_of(t);
+        out.emplace_back(a.label, a.command);
+    }
+    const UsbDevice* rom = t.kind == LabTarget::kStm32 ? probe_for(lab_->usb, t.kind) : nullptr;
+    if (rom && !(rom->vid == 0x0483 && rom->pid == 0xdf11)) rom = nullptr;
+    for (const auto& [label, command] : menu_of(t.kind)) {
+        const std::string_view c = command;
+        if (c == "Stop the build" && !build_live()) continue;  // (nothing to stop)
+#if defined(__APPLE__)
+        if (c.find("perf stat") != std::string_view::npos && !is_remote(build_root())) continue;  // (Linux's perf: none on a Mac)
+#endif
+        if (rom && (c == "Start or continue debugging" || c == "Attach to the running board" || c == "Show the peripherals" || c == "Open the board's RTT")) continue;  // (a boot ROM: no debugger)
+        out.emplace_back(label, command);
+    }
     return out;
 }
 

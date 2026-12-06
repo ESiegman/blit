@@ -884,7 +884,9 @@ void App::project_files_check(const std::string& saved) {
     }
     static const char* const kNames[] = {"CMakeLists.txt", "CMakePresets.json", "CMakeUserPresets.json", "meson.build", "Makefile", "makefile", "GNUmakefile",
                                          "Cargo.toml", "package.json", "pyproject.toml", "setup.py", "configure.ac", "platformio.ini", "justfile", "Justfile",
-                                         ".blit/run.json", ".blit/tasks.json", ".blit/init.lua", ".vscode/tasks.json", ".vscode/launch.json", ".git", "pytest.ini", "tox.ini"};
+                                         ".blit/run.json", ".blit/tasks.json", ".blit/init.lua", ".vscode/tasks.json", ".vscode/launch.json", ".git", "pytest.ini", "tox.ini",
+                                         // (what a Python project's tasks are read from too: uv sync makes uv.lock and .venv)
+                                         "uv.lock", ".venv", "venv", "requirements.txt", "setup.cfg", "conftest.py", "main.py"};
     std::string sig;
     for (const char* name : kNames) {
         struct stat st {};

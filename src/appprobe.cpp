@@ -23,6 +23,8 @@
 #include "remote.hpp"
 #include "wake.hpp"
 
+#include <sys/stat.h>
+
 namespace blit {
 
 namespace {
@@ -47,6 +49,7 @@ struct App::ProbeUi {
     std::optional<Found> found;  // (mu)
     std::optional<Wrote> wrote;  // (mu)
     bool busy = false;           // listing, or writing
+    std::function<void()> after; // what the board was chosen for (Flash with none): done once it is written
     std::vector<ProbeRow> rows;  // the last listing's, for the tests
     // Last, so that it is joined first, while all it uses is still there.
     std::jthread worker;
@@ -89,8 +92,9 @@ Found list_for(const std::string& root, bool fpga) {
 
 // The row written into the board of the configuration named `config` (else
 // the file's first; else one made for the folder, as "Edit the run
-// configurations" makes it). A worker's call.
-Wrote write_board(const std::string& root, std::string config, const ProbeRow& row) {
+// configurations" makes it, its program the one the build made, `program`,
+// where there is one: relative to the folder). A worker's call.
+Wrote write_board(const std::string& root, std::string config, const ProbeRow& row, std::string program) {
     const std::string path = root + "/" + kRunConfigs;
     std::string text, why;
     if (fs_kind(path) == 1) {
@@ -103,10 +107,21 @@ Wrote write_board(const std::string& root, std::string config, const ProbeRow& r
         }
     } else {
         config = root.substr(root.find_last_of('/') + 1);
-        std::string name, program;
+        // (None for this machine: firmware, the newest .elf a build folder
+        // has; an FPGA's board is not given one.)
+        if (program.empty() && !is_remote(root) && row.fpga_board.empty() && row.fpga_cable.empty() && row.kind != "ftdi") {
+            i64 newest = 0;
+            for (const FsEntry& e : fs_list(root))
+                if (e.dir && (e.name.starts_with("build") || e.name.starts_with("cmake-build") || e.name == "out"))
+                    for (const std::string& elf : files_under(root + "/" + e.name, {".elf"}, 3, 200))
+                        if (struct stat st {}; ::stat(elf.c_str(), &st) == 0 && static_cast<i64>(st.st_mtime) >= newest) newest = st.st_mtime, program = elf;
+        }
+        if (program.starts_with(root + "/")) program = program.substr(root.size() + 1);
+        if (program.empty()) program = "build/" + config;
+        std::string name, prog;
         json::quote(name, config);
-        json::quote(program, "build/" + config);
-        text = "{\n  \"configurations\": [\n    {\n      \"name\": " + name + ",\n      \"program\": " + program + "\n    }\n  ]\n}\n";
+        json::quote(prog, program);
+        text = "{\n  \"configurations\": [\n    {\n      \"name\": " + name + ",\n      \"program\": " + prog + "\n    }\n  ]\n}\n";
         if (!fs_mkdirs(root + "/.blit", &why)) return {"Cannot write " + path + ": " + why};
     }
     if (!board_set_probe(text, config, row, &why)) return {"Cannot give " + config + " the board: " + std::string(kRunConfigs) + ": " + why};
@@ -116,12 +131,13 @@ Wrote write_board(const std::string& root, std::string config, const ProbeRow& r
 
 }  // namespace
 
-void App::probe_choose() {
+void App::probe_choose(std::function<void()> after) {
     const std::string root = build_root();
     if (root.empty()) return notify("Open a folder first");
     if (!probeui_) probeui_ = std::make_shared<ProbeUi>();
     ProbeUi& u = *probeui_;
     if (u.busy) return;
+    u.after = std::move(after);
     if (u.worker.joinable()) u.worker.join();
     u.busy = true;
     // (openFPGALoader asked what is on each FTDI cable only where the board
@@ -156,6 +172,7 @@ void App::probe_sync() {
         u.busy = false;
         if (w->ok) build_changed();  // (the run configurations read again: the board is theirs)
         notify(w->said, w->ok ? 0 : 1);
+        if (std::function<void()> after = std::exchange(u.after, {}); w->ok && after) build_when_ready(std::move(after));
     }
     if (!f) return;
     u.busy = false;
@@ -169,18 +186,26 @@ void App::probe_sync() {
     for (const ProbeRow& r : f->rows) items.push_back(r.text);
     find_choose_item("Probe", std::move(items), [this, rows = std::move(f->rows), root = f->root](int i) {
         if (i >= 0 && static_cast<size_t>(i) < rows.size()) probe_take(root, rows[static_cast<size_t>(i)]);
+        else probeui_->after = {};
     });
 }
 
 void App::probe_take(const std::string& root, const ProbeRow& row) {
     ProbeUi& u = *probeui_;
     if (u.busy) return;
-    std::string config;  // (the Run button's, when it is a run configuration of this folder)
-    if (const BuildTask* c = run_config(); c && build_root() == root) config = c->name;
+    // (The Run button's, when it is a run configuration of run.json's in
+    // this folder. A new one runs the program the build made: a CMake Run
+    // task's, else the newest the build folder has.)
+    std::string config, program;
+    if (const BuildTask* c = run_config(); c && build_root() == root) {
+        if (c->system == "Run") config = c->name;
+        else program = c->program;
+    }
+    if (program.empty() && build_root() == root) program = build_program();
     if (u.worker.joinable()) u.worker.join();
     u.busy = true;
-    u.worker = std::jthread([&u, root, config, row] {
-        Wrote w = write_board(root, config, row);
+    u.worker = std::jthread([&u, root, config, row, program] {
+        Wrote w = write_board(root, config, row, program);
         {
             std::lock_guard lock(u.mu);
             u.wrote = std::move(w);

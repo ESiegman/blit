@@ -281,6 +281,18 @@ bool GitPanel::take_status(Git::Result& r) {
     }
     g.known = true;
     const bool moved = r.status.head != g.status.head || r.status.root != g.status.root;
+    // (Another repository: the message typed for the last one, and what it
+    // said, are not this one's.)
+    if (!g.status.root.empty() && r.status.root != g.status.root) {
+        g.message.clear();
+        g.given.clear();
+        g.caret = 0;
+        g.field_top = 0;
+        g.note.clear();
+        g.note_bad = false;
+        g.said.clear();
+        wrap_message(g.message, g.wrap ? g.wrap : 40, &g.segs);
+    }
     g.status = std::move(r.status);
     // A merge, a cherry-pick or a rebase that stopped: the message git
     // wrote for its commit in the field, if the field is empty; when it is
@@ -440,7 +452,17 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
                 break;
             }
             bool any_staged = false;
-            for (const GitEntry& e : g.status.entries) any_staged |= e.staged();
+            u32 known = 0, fresh = 0;
+            for (const GitEntry& e : g.status.entries) any_staged |= e.staged(), known += e.unstaged() && e.index != '?', fresh += e.index == '?';
+            // (Only files git does not know yet: a commit would take nothing,
+            // and git's "On branch main" would be all it said. A merge's
+            // commit takes its resolution, staged or not.)
+            if (!any_staged && !known && !g.status.merging) {
+                g.note = fresh ? "Nothing staged: " + std::to_string(fresh) + (fresh == 1 ? " new file is" : " new files are") + " not in git yet. Stage all (or a file's row, s), then commit"
+                               : std::string("Nothing to commit");
+                g.note_bad = false;
+                break;
+            }
             // With nothing staged, a commit takes every change to a file git already knows.
             // (The keyboard stays where it was: in the field, for the next message.)
             run(any_staged ? std::vector<std::string>{"commit", "-q", "-F", "-"} : std::vector<std::string>{"commit", "-q", "-a", "-F", "-"}, "Commit",
@@ -946,9 +968,10 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
                 if (staged) label = "Commit " + std::to_string(staged) + " staged";
                 else if (tracked == 1) label = "Commit 1 change";
                 else if (tracked) label = "Commit all " + std::to_string(tracked) + " changes";
-                else if (untracked) label = "Stage to commit: " + std::to_string(untracked) + " new";
+                else if (g.status.merging) label = "Commit the merge";
+                else if (untracked) label = std::to_string(untracked) + " new, not staged: stage them first";
                 else label = "Nothing to commit";
-                in = staged || tracked ? ink::kAccentStrong : ink::kMuted;  // (the tab's one button)
+                in = staged || tracked || g.status.merging ? ink::kAccentStrong : ink::kMuted;  // (the tab's one button)
                 break;
             case kActAmend: label = "Amend the last commit"; break;
             case kActPull: label = "Pull"; break;

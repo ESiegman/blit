@@ -75,7 +75,7 @@ def test_its_keys(t):
     t.check("Go to file's chord: its box, not a move on the list", "Go to file" if got.startswith("names [] ") else got, "Go to file")
     forget(t)
     # (What the command looks at first waited for: settle.)
-    t.check("Flash the board's chord: the command's", run(t, "keyof:Flash the board;settle"), "blit: No run configuration has a board")
+    t.check("Flash the board's chord: the command's", run(t, "keyof:Flash the board;settle"), "blit: No run configuration has a board: choose its probe, then it is flashed")
     t.check("Enter does what is chosen: the box that finds files", run(t, "text:j;text:j;text:j;key:Return;findwait;finddump"), "names [] 2 of 2 : >notes.txt src/main.cpp")
     t.check("o: a file opened by its path", run(t, "text:o;finddump"), "open [~/work/] 3 : >../ src/ notes.txt")
     t.check("Esc shuts the box, and the start screen is still there", run(t, "text:o;key:Escape;frame;startdump"), "start n:New file p:New project… >" + ACTIONS[len("n:New file p:New project… ") :])

@@ -171,6 +171,18 @@ def test_the_board_written(t):
     )
 
 
+def test_the_built_program_written(t):
+    # A folder that has built its firmware: the run configuration made for
+    # the board runs that (not build/ and the folder's name); and Flash with
+    # no board anywhere asks for the probe first.
+    setup(t)
+    P = t.path("fwdir")
+    t.write("fwdir/build/h743fw.elf", "\x7fELF\x01\x01\x01" + "\x00" * 9 + "\x02\x00\x28\x00" + "\x00" * 60, 0o755)  # (an Arm executable's header)
+    t.check("Flash with no board: the probe asked for", run(t, P, "command:Flash the board;probewait;finddump").split(" : ")[0], "pick [] 14")
+    run(t, P, "command:Choose the probe;probewait;text:V3E;key:Return;probewait")
+    t.check("the program the build made", '"program": "build/h743fw.elf"' in open(P + "/.blit/run.json").read(), True)
+
+
 def test_a_run_json_of_the_users(t):
     # A run.json of the user's: the configuration the Run button runs gets the
     # board; its other members, the other configuration, the order and the

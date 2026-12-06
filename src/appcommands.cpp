@@ -898,10 +898,13 @@ bool App::command_by_title(std::string_view title) {
     return false;
 }
 
-std::string App::command_keys(std::string_view title) {
+std::string App::command_keys(std::string_view title, size_t which) {
     if (!commands_ || !font_) return {};
     for (const Commands::Command& c : commands_->all)
-        if (c.title == title && !c.keys.empty()) return key_symbols(chord_text(c.keys[0].key, keymod_of(c.keys[0].mods)), *font_);
+        if (c.title == title && !c.keys.empty()) {
+            const auto& k = c.keys[std::min(which, c.keys.size() - 1)];
+            return key_symbols(chord_text(k.key, keymod_of(k.mods)), *font_);
+        }
     return {};
 }
 

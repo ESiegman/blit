@@ -40,7 +40,7 @@ namespace {
 
 enum Hit : u16 {
     kHNone, kHProject, kHBranch, kHActivity, kHTask, kHTarget, kHBuild, kHRun, kHDebug, kHFlash, kHStop, kHSearch, kHPanel,
-    kHBottom, kHSettings, kHStrip, kHHeadNew, kHHeadRefresh, kHHeadHide, kHMenuRow, kHMenuFoot, kHMenuBack, kHDockHide, kHDockNew,
+    kHBottom, kHSettings, kHStrip, kHHeadNew, kHHeadRefresh, kHHeadHide, kHMenuRow, kHMenuFoot, kHMenuBack, kHDockHide, kHDockNew, kHStripMore,
     kHScriptStrip, kHScriptAct, kHScriptButton  // a plugin's panel's button on a strip (arg: left i, or kRightPanels + i), its header's buttons, its toolbar button
 };
 constexpr int kRightPanels = 1000;  // (kHScriptStrip's arg for the right strip's: from here)
@@ -126,8 +126,9 @@ struct App::Studio {
         std::string title, detail, key;  // key: the task's (build_choose), or the target's number
         bool heading = false, current = false;
     };
-    int menu = 0;
+    int menu = 0;  // 1 the task, 2 the target, 3 a Targets card's, 4 the strip's "More"
     std::vector<Row> rows;
+    std::vector<Tool> strip_more;  // the strip's tools that did not fit
     int sel = 0;
     int ax = 0, ay = 0;
     // The targets found in the project, and the one chosen.
@@ -522,6 +523,18 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         ui.rect(x, pt(10), std::max(1, pt(1)), tb - pt(20), c.line);
         x += pt(6);
     }
+    // What the right side takes (its buttons, the search field), so the
+    // project and its branch are cut to what is left rather than drawn under
+    // them: a narrow window has the search as a button, then the branch's
+    // name shorter, then none.
+    const bool running = build_live(), debugging = debug_running();
+    const Target tk = s.target < s.targets.size() ? s.targets[s.target].kind : kHost;
+    const bool board = tk == kStm32 || tk == kEsp32 || tk == kFpga;
+    const bool flash_button = board && (!lab_scanned() || lab_ready(static_cast<int>(tk)));
+    const int right_fixed = pt(10) + (7 + (flash_button ? 1 : 0)) * pt(30) + pt(8) + pt(14) + pt(6);
+    int search_w = std::clamp(w / 6, pt(150), pt(250));
+    int left_room = w - right_fixed - search_w - x - pt(10);
+    if (left_room < pt(200)) search_w = 0, left_room = w - right_fixed - pt(28) - x - pt(10);
     // The project: its name, a click to open another.
     {
         std::error_code ec;
@@ -533,23 +546,26 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         if (welcome) name = "Open a Project";
         // (Where you are, as a path: the project, then its branch, no widgets.
         // The mouse over either rules it underneath: a click changes it.)
-        const int tw = std::min(ui.text_w(name, title_pt, true), pt(200));
+        const int cap = std::clamp(left_room - pt(12), pt(40), pt(200));
+        const int tw = std::min(ui.text_w(name, title_pt, true), cap);
         const int x1 = x + pt(6) + tw + pt(6);
+        left_room -= x1 - x;
         if (hovered(kHProject)) ui.rect(x + pt(6), by + bh - pt(5), tw, std::max(1, pt(1)), c.muted);
-        ui.text(x + pt(6), by, bh, name, title_pt, welcome ? c.muted : c.text, true, pt(200));
+        ui.text(x + pt(6), by, bh, name, title_pt, welcome ? c.muted : c.text, true, cap);
         spot(x, by, x1, by + bh, kHProject, 0, "Open a folder\xE2\x80\xA6");
         x = x1;
     }
     // The branch.
-    if (const GitSummary g = git_summary(); g.repo && !(!root && start_shown())) {
+    if (const GitSummary g = git_summary(); g.repo && !(!root && start_shown()) && left_room >= pt(14) + pt(16) + pt(40) + pt(14)) {
         const std::string br = g.branch.empty() ? "(" + g.head + ")" : g.branch;
-        const int tw = std::min(ui.text_w(br, title_pt), pt(160));
+        const int cap = std::min(pt(160), left_room - pt(14) - pt(16) - pt(14));
+        const int tw = std::min(ui.text_w(br, title_pt), cap);
         ui.text(x, by, bh, "/", title_pt, c.faint);
         const int bx = x + pt(14);
         const int x1 = bx + pt(16) + tw + pt(6);
         if (hovered(kHBranch)) ui.rect(bx + pt(16), by + bh - pt(5), tw, std::max(1, pt(1)), c.muted);
         ui.icon(UiIcon::kBranch, bx, by + (bh - pt(13)) / 2, pt(13), c.purple);
-        ui.text(bx + pt(16), by, bh, br, title_pt, c.muted, false, pt(160));
+        ui.text(bx + pt(16), by, bh, br, title_pt, c.muted, false, cap);
         spot(bx, by, x1, by + bh, kHBranch, 0, "Switch branch\xE2\x80\xA6");
         x = x1 + pt(8);
     }
@@ -597,13 +613,19 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         }
     }
     r -= pt(8);
-    {
-        const int fw = std::clamp(w / 6, pt(150), pt(250));
+    // (Its keys as they work where the keyboard is: in a terminal Cmd+K
+    // clears it, as a Mac's terminals do, and Cmd+Shift+K is the search's.)
+    const std::string search_keys = command_keys("Search everywhere", pane_ && pane_->doc && pane_->doc->term && !panel_has_keyboard() ? 1 : 0);
+    if (search_w == 0) {
+        button(UiIcon::kSearch, kHSearch, c.muted, false, true, "Search everywhere  " + search_keys, 15);
+        r -= pt(12);
+    } else {
+        const int fw = search_w;
         r -= fw;
         const bool hot = hovered(kHSearch);
         ui.frame(r, by, fw, bh, hot ? c.faint : c.line, c.field, pt(7), std::max(1, pt(1)));
         ui.icon(UiIcon::kSearch, r + pt(9), by + (bh - pt(13)) / 2, pt(13), c.muted);
-        const std::string keys = command_keys("Search everywhere");
+        const std::string& keys = search_keys;
         const int kw = keys.empty() ? 0 : ui.text_w(keys, small_pt);
         ui.text(r + pt(28), by, bh, "Search everywhere", title_pt, c.muted, false, fw - pt(36) - kw);
         if (!keys.empty()) ui.text_end(r + fw - pt(9), by, bh, keys, small_pt, c.faint);
@@ -611,12 +633,9 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         r -= pt(14);
     }
     // Run, debug, flash, stop.
-    const bool running = build_live(), debugging = debug_running();
-    const Target tk = s.target < s.targets.size() ? s.targets[s.target].kind : kHost;
-    const bool board = tk == kStm32 || tk == kEsp32 || tk == kFpga;
     button(UiIcon::kStop, kHStop, c.red, false, running || debugging, debugging ? "Stop debugging" : "Stop the build  " + command_keys("Stop the build"), 14);
     // (Flash, or Program, only for a board the project has: no gap for one it has not.)
-    if (board && (!lab_scanned() || lab_ready(static_cast<int>(tk)))) button(UiIcon::kBolt, kHFlash, c.amber, false, true, tk == kFpga ? "Program the FPGA" : "Flash the board  " + command_keys("Flash the board"));
+    if (flash_button) button(UiIcon::kBolt, kHFlash, c.amber, false, true, tk == kFpga ? "Program the FPGA" : "Flash the board  " + command_keys("Flash the board"));
     button(UiIcon::kBug, kHDebug, c.green, debugging, true, "Debug  " + command_keys("Start or continue debugging"));
     button(UiIcon::kPlay, kHRun, c.green, false, true, "Run  " + command_keys("Run the build task"), 15);
     button(UiIcon::kHammer, kHBuild, c.blue, running, true, "Build", 16);
@@ -656,7 +675,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         if (aw > pt(160)) {
             const int ax = left_end + (r - left_end - aw) / 2;
             ui.frame(ax, by, aw, bh, c.line, c.field, pt(7), std::max(1, pt(1)));
-            std::string label = build_label();
+            std::string label = build_activity();
             const bool busy_now = running;
             for (const char* lead : {"\xE2\x96\xB6 ", "\xE2\x96\xA0 "})
                 if (label.starts_with(lead)) label.erase(0, std::strlen(lead));
@@ -665,8 +684,9 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             if (busy_now) what = "Running", how = label;
             else if (dot != std::string::npos) what = label.substr(0, dot), how = label.substr(dot + 4);
             else what = label.empty() ? std::string("Ready") : label, how = label.empty() ? std::string() : "Ready";
-            if (const std::string failed = lab_failed_note(); !busy_now && !failed.empty()) what = "Build failed", how = failed;  // (Problems has come forward: a click there too)
-            const bool bad = how.find("error") != std::string::npos || how.find("failed") != std::string::npos || what == "Build failed";
+            bool failed_run = false;
+            if (const std::string failed = lab_failed_note(); !busy_now && !failed.empty()) what = (what.empty() || what == "Ready" ? std::string("Build") : what) + " failed", how = failed, failed_run = true;  // (Problems has come forward: a click there too)
+            const bool bad = how.find("error") != std::string::npos || how.find("failed") != std::string::npos || failed_run;
             const bool warn = !bad && how.find("warning") != std::string::npos;
             // Its lamp, a small square: dark while idle, the signal colour while
             // something runs, red when it failed, amber with warnings.
@@ -676,7 +696,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             tx += pt(18);
             const int ww = ui.text(tx, by, bh, what, small_pt + 0.5f, c.text, true, aw / 2);
             if (!how.empty()) ui.text(tx + ww + pt(8), by, bh, how, small_pt + 0.5f, c.muted, false, ax + aw - pt(10) - (tx + ww + pt(8)));
-            spot(ax, by, ax + aw, by + bh, kHActivity, 0, what == "Build failed" ? "Show the problems" : "Show the Build window");
+            spot(ax, by, ax + aw, by + bh, kHActivity, 0, failed_run ? "Show the problems" : "Show the Build window");
             // While it runs, a thin bar along the field's foot.
             if (busy_now) {
                 const double t = static_cast<double>(now_ns() % 1'600'000'000ull) / 1.6e9;
@@ -694,8 +714,9 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         const int bw = width - pt(8), gap = pt(2);
         // The buttons a strip has; when the window is too short for all of
         // them, they are made shorter, and then their names go (icons alone),
-        // so that none is below the status bar.
-        const int count = right_side ? static_cast<int>(std::size(kRight) + script_panel_count(true)) : static_cast<int>(std::size(kLeftTop) + script_panel_count(false));
+        // so that none is below the status bar (what still does not fit, on
+        // the left, under a "More" button at the foot).
+        const int count = right_side ? static_cast<int>(std::size(kRight) + script_panel_count(true)) : static_cast<int>(std::size(kLeftTop) + std::size(kLeftFoot) + script_panel_count(false));
         const int room = (bottom - tb - pt(12)) / std::max(1, count) - gap;
         const int bhh = std::clamp(room, pt(26), pt(46));
         const bool named = bhh >= pt(40);
@@ -745,6 +766,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             }
             spot(bx, y, bx + bw, y + bhh, kHStrip, t, d.name);
         };
+        const int space = bottom - tb - pt(12);
         // A plugin's panel's button: its icon (blit's, by name, or a glyph), its title, its badge.
         auto script_button = [&](const std::string& id, int arg, int y) {
             const bool lit = script_panel_shown(id);
@@ -773,20 +795,50 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             spot(bx, y, bx + bw, y + bhh, kHScriptStrip, arg, title);
         };
         if (!right_side) {
+            s.strip_more.clear();
+            std::vector<Tool> top(std::begin(kLeftTop), std::end(kLeftTop)), foot;
+            for (Tool t : kLeftFoot)
+                if (t != kTSerial || lab_allows("Open the board's serial monitor")) foot.push_back(t);  // (a board's monitor only with a board)
+            const int plugins = static_cast<int>(script_panel_count(false));
+            const int n = static_cast<int>(top.size() + foot.size()) + plugins;
+            std::vector<Tool> more;
+            if (n * (bhh + gap) + pt(16) > space) {
+                // (Those that fit, less one for "More", which has the rest, and the plugins' buttons.)
+                const size_t fit = static_cast<size_t>(std::max(1, space / (bhh + gap) - 1 - plugins));
+                for (Tool t : top) more.push_back(t);
+                for (Tool t : foot) more.push_back(t);
+                top.assign(more.begin(), more.begin() + static_cast<std::ptrdiff_t>(std::min(fit, more.size())));
+                more.erase(more.begin(), more.begin() + static_cast<std::ptrdiff_t>(top.size()));
+                foot.clear();
+            }
             int y = tb + pt(6);
-            for (Tool t : kLeftTop) tool_button(t, y), y += bhh + gap;
+            for (Tool t : top) tool_button(t, y), y += bhh + gap;
             for (u32 i = 0, n = script_panel_count(false); i < n; ++i) script_button(script_panel_id(false, i), static_cast<int>(i), y), y += bhh + gap;
+            if (!more.empty()) {
+                const int bx = x0 + (width - bw) / 2;
+                bool lit = false;
+                for (Tool t : more)
+                    if (const ToolDef& d = kToolDefs[t]; d.panel_tab >= 0 && panel_px() > 0 && static_cast<int>(panel_tab()) == d.panel_tab) lit = true;
+                if (hovered(kHStripMore) || s.menu == 4) ui.rect(bx, y, bw, bhh, c.hover, static_cast<float>(pt(3)));
+                ui.icon(UiIcon::kMore, bx + (bw - pt(18)) / 2, y + (bhh - pt(18)) / 2, pt(18), lit ? c.accent : c.muted);
+                std::string names;
+                for (Tool t : more) names += (names.empty() ? "" : ", ") + std::string(kToolDefs[t].name);
+                spot(bx, y, bx + bw, y + bhh, kHStripMore, 0, "More: " + names);
+                s.strip_more.assign(more.begin(), more.end());
+                y += bhh + gap;
+            }
             const int top_end = y;
-            y = bottom - pt(6) - static_cast<int>(std::size(kLeftFoot)) * (bhh + gap);
-            if (y > top_end + pt(10)) {
+            y = bottom - pt(6) - static_cast<int>(foot.size()) * (bhh + gap);
+            if (!foot.empty() && y > top_end + pt(10)) {
                 ui.rect(x0 + pt(14), y - pt(6), width - pt(28), std::max(1, pt(1)), c.line);
-                for (Tool t : kLeftFoot)
-                    if (t != kTSerial || lab_allows("Open the board's serial monitor")) tool_button(t, y), y += bhh + gap;  // (a board's monitor only with a board)
+                for (Tool t : foot) tool_button(t, y), y += bhh + gap;
             }
         } else {
             int y = tb + pt(6);
-            for (Tool t : kRight) tool_button(t, y), y += bhh + gap;
-            for (u32 i = 0, n = script_panel_count(true); i < n; ++i) script_button(script_panel_id(true, i), kRightPanels + static_cast<int>(i), y), y += bhh + gap;
+            for (Tool t : kRight)
+                if (y + bhh <= bottom) tool_button(t, y), y += bhh + gap;
+            for (u32 i = 0, n = script_panel_count(true); i < n; ++i)
+                if (y + bhh <= bottom) script_button(script_panel_id(true, i), kRightPanels + static_cast<int>(i), y), y += bhh + gap;
         }
     };
     strip(0, sw, false);
@@ -864,7 +916,8 @@ void App::studio_end_layout(int w, int h, FrameDesc& fd) {
         int mw = pt(260);
         for (const Studio::Row& r : s.rows) mw = std::max(mw, pt(44) + ui.text_w(r.title, title_pt) + pt(16) + ui.text_w(r.detail, small_pt) + pt(16));
         mw = std::min(mw, w - pt(20));
-        int mh = pad * 2 + pt(36);
+        const bool foot = s.menu != 4;  // (the strip's "More" has none)
+        int mh = pad * 2 + (foot ? pt(36) : 0);
         for (const Studio::Row& r : s.rows) mh += r.heading ? hh : rh;
         const int mx = std::clamp(s.ax, pt(6), w - mw - pt(6)), my = s.ay;
         static constexpr u32 kNone = 0;
@@ -899,12 +952,14 @@ void App::studio_end_layout(int w, int h, FrameDesc& fd) {
             s.spots.push_back({mx, y, mx + mw, y + rh, kHMenuRow, static_cast<int>(i), {}});
             y += rh;
         }
-        ui.rect(mx + pad, y + pt(4), mw - 2 * pad, std::max(1, pt(1)), c.line);
-        const bool foot_hot = s.hover == kHMenuFoot;
-        if (foot_hot) ui.rect(mx + pad, y + pt(8), mw - 2 * pad, pt(26), c.hover, pt(6));
-        ui.icon(UiIcon::kGear, mx + pt(16), y + pt(8) + (pt(26) - pt(14)) / 2, pt(14), c.muted);
-        ui.text(mx + pt(42), y + pt(8), pt(26), s.menu == 1 ? "Edit the run configurations\xE2\x80\xA6" : "Look for targets again", 12.5f, c.text);
-        s.spots.push_back({mx, y + pt(8), mx + mw, y + pt(34), kHMenuFoot, 0, {}});
+        if (foot) {
+            ui.rect(mx + pad, y + pt(4), mw - 2 * pad, std::max(1, pt(1)), c.line);
+            const bool foot_hot = s.hover == kHMenuFoot;
+            if (foot_hot) ui.rect(mx + pad, y + pt(8), mw - 2 * pad, pt(26), c.hover, pt(6));
+            ui.icon(UiIcon::kGear, mx + pt(16), y + pt(8) + (pt(26) - pt(14)) / 2, pt(14), c.muted);
+            ui.text(mx + pt(42), y + pt(8), pt(26), s.menu == 1 ? "Edit the run configurations\xE2\x80\xA6" : "Look for targets again", 12.5f, c.text);
+            s.spots.push_back({mx, y + pt(8), mx + mw, y + pt(34), kHMenuFoot, 0, {}});
+        }
         ui.unclip();
         // (Anything else the click lands on closes it.)
         s.spots.push_back({0, 0, w, h, kHMenuBack, 0, {}});
@@ -1016,6 +1071,7 @@ void App::studio_choose(int i) {
         lab_select(s.target);  // (the Targets cards pick the same)
     }
     if (which == 3 && !r.key.empty()) lab_run(r.key);
+    if (which == 4 && !r.key.empty()) studio_tool(std::stoi(r.key));
     dirty_ = true;
 }
 
@@ -1045,6 +1101,35 @@ void App::studio_card_menu(size_t card, int x, int y) {
     s.ax = x - pt(260);
     s.ay = y + pt(4);
     dirty_ = true;
+}
+
+// A strip's button, or the row of its "More" menu: its tool shown, or
+// hidden when it is on show.
+void App::studio_tool(int arg) {
+    const Tool t = static_cast<Tool>(arg);
+    const ToolDef& d = kToolDefs[t];
+    if (d.panel_tab >= 0) {
+        if (panel_px() > 0 && static_cast<int>(panel_tab()) == d.panel_tab) panel_toggle();  // (its button again: the panel hides)
+        else panel_show_tab(static_cast<u32>(d.panel_tab));
+    } else if (t == kTSerial && serial_dock_on()) {
+        serial_dock_show(false);  // (its button again: the picker goes)
+    } else if ((t == kTTerminal || t == kTSerial || t == kTConsole) && dock_tool() == dock_code(t)) {
+        dock_hide();  // (its button again: the bottom panel goes)
+    } else if (t == kTTerminal) {
+        dock_terminal();
+    } else if (t == kTSerial) {
+        command_by_title("Open the board's serial monitor");
+    } else if (t == kTConsole) {
+        debug_console(false);
+    } else if (t == kTOutline) {
+        right_toggle(kRightOutline);
+    } else if (t == kTHistory) {
+        right_toggle(kRightHistory);
+    } else if (t == kTMessages) {
+        right_toggle(kRightMessages);
+    } else if (t == kTInspector) {
+        lab_toggle_inspector();
+    }
 }
 
 // ---------------------------------------------------------------- the mouse
@@ -1100,7 +1185,7 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
     if (s.menu && hit != kHMenuRow && hit != kHMenuFoot) {
         const int was = s.menu;
         s.menu = 0;
-        if ((hit == kHTask && was == 1) || (hit == kHTarget && was == 2) || hit == kHMenuBack) return true;
+        if ((hit == kHTask && was == 1) || (hit == kHTarget && was == 2) || (hit == kHStripMore && was == 4) || hit == kHMenuBack) return true;
     }
     switch (hit) {
         case kHProject: find_open(kFindFolder); break;
@@ -1126,31 +1211,14 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
         case kHPanel: panel_toggle(); break;
         case kHBottom: command_by_title("Show or hide the terminal"); break;
         case kHSettings: settings_open(); break;
-        case kHStrip: {
-            const Tool t = static_cast<Tool>(arg);
-            const ToolDef& d = kToolDefs[t];
-            if (d.panel_tab >= 0) {
-                if (panel_px() > 0 && static_cast<int>(panel_tab()) == d.panel_tab) panel_toggle();  // (its button again: the panel hides)
-                else panel_show_tab(static_cast<u32>(d.panel_tab));
-            } else if (t == kTSerial && serial_dock_on()) {
-                serial_dock_show(false);  // (its button again: the picker goes)
-            } else if ((t == kTTerminal || t == kTSerial || t == kTConsole) && dock_tool() == dock_code(t)) {
-                dock_hide();  // (its button again: the bottom panel goes)
-            } else if (t == kTTerminal) {
-                dock_terminal();
-            } else if (t == kTSerial) {
-                command_by_title("Open the board's serial monitor");
-            } else if (t == kTConsole) {
-                debug_console(false);
-            } else if (t == kTOutline) {
-                right_toggle(kRightOutline);
-            } else if (t == kTHistory) {
-                right_toggle(kRightHistory);
-            } else if (t == kTMessages) {
-                right_toggle(kRightMessages);
-            } else if (t == kTInspector) {
-                lab_toggle_inspector();
-            }
+        case kHStrip: studio_tool(arg); break;
+        case kHStripMore: {
+            s.rows.clear();
+            s.menu = 4;
+            for (Tool t : s.strip_more) s.rows.push_back({kToolDefs[t].icon, kToolDefs[t].name, "", std::to_string(static_cast<int>(t)), false, false});
+            s.sel = 0;
+            s.ax = at->x1 + pt(4);
+            s.ay = std::max(toolbar_px(), at->y1 - static_cast<int>(s.rows.size()) * pt(30) - pt(12));
             break;
         }
         case kHHeadNew: command_by_title("New file in the project\xE2\x80\xA6") || (panel_show_tab(0), panel_focus(true), panel_begin_input(1), true); break;

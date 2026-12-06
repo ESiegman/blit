@@ -1008,7 +1008,11 @@ void App::start_studio(FrameDesc& fd) {
             const char* what;
         };
         static constexpr Big bigs[] = {{kProject, UiIcon::kPlus, "New Project", "From a template"},
+#if defined(__APPLE__)
                                        {kFolder, UiIcon::kFolderOpen, "Open Folder", "A project on this Mac"},
+#else
+                                       {kFolder, UiIcon::kFolderOpen, "Open Folder", "A project on this machine"},
+#endif
                                        {kOpen, UiIcon::kFile, "Open File", "By its path"},
                                        {kRemote, UiIcon::kServer, "Connect to Server", "Over SSH, or a container"}};
         const int gap = pt(12), bw = (W - gap * 3) / 4, bh = pt(76);

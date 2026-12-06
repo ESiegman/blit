@@ -366,15 +366,20 @@ void App::flash_board(FlashMode mode, bool force, std::function<void(bool)> then
         if (config) given = *config;
         return build_when_ready([this, mode, force, then, given] { flash_board(mode, force, then, given ? &*given : nullptr); });
     }
-    flashui_->then = std::move(then);
     // (A task of the Build tab's own, a finder's Flash: its firmware, on
-    // the run configuration's board if one has one: firmware_board.)
+    // the run configuration's board if one has one: firmware_board. None
+    // has one: the probe chosen first, and written into the run
+    // configurations, then flashed.)
     const BuildTask* found = config ? config : board_config();
     if (!found && (mode == FlashMode::kSram || mode == FlashMode::kFpgaFlash)) {  // (an FPGA's: its cable chosen here, the board then written)
         notify("No run configuration has a board: choose its cable, then program it again");
         return probe_choose();
     }
-    if (!found) return notify("No run configuration has a board");
+    if (!found) {
+        notify("No run configuration has a board: choose its probe, then it is flashed");
+        return probe_choose([this, mode, force] { flash_board(mode, force); });
+    }
+    flashui_->then = std::move(then);
     const BuildTask c = config ? firmware_board(*config) : *found;
     const std::string who = c.firmware.empty() ? c.name : c.firmware;
     std::string tool = flash_tool_for(c.board);

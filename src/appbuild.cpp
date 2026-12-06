@@ -81,6 +81,7 @@ struct App::BuildUi final : Builds::Host {
         app.debug_take(t.program, t.args, cwd, t.env, t.debug, name + (where.empty() ? std::string() : " (" + where + ")"));
         app.prof_take(t.program, t.args, cwd, t.env, t.matlab);
     }
+    void folder_left(const std::string& was, const std::string& now) override { app.folder_left(was, now); }
     bool trusted_for(const std::string& root, const BuildTask& t) override { return app.trusted_for(root, t); }
     void flash_task(const BuildTask& t) override { app.flash_board(FlashMode::kFlash, false, {}, &t); }
     void flash_ended(u64 doc, bool ok) override { app.flash_ended(doc, ok); }
@@ -245,6 +246,7 @@ void App::build_layout(int w, FrameDesc& fd) {
 bool App::build_mouse_down(const SDL_MouseButtonEvent& b) { return buildui_->builds.build_mouse_down(b, static_cast<int>(b.x * density_), static_cast<int>(b.y * density_)); }
 
 std::string App::build_label() const { return buildui_->builds.build_label(px_w_); }
+std::string App::build_activity() const { return buildui_->builds.build_activity(px_w_); }
 
 std::string App::build_progress_dump() { return buildui_->builds.build_progress_dump(px_w_); }
 
@@ -278,6 +280,7 @@ void App::run_config_edit() { buildui_->builds.run_config_edit(); }
 const BuildTask* App::board_config() { return buildui_->builds.board_config(); }
 const BuildTask* App::board_config_on(const SerialPortId& port) { return buildui_->builds.board_config_on(port); }
 std::string App::build_chosen() const { return buildui_ ? buildui_->builds.build_chosen() : std::string(); }
+bool App::build_chosen_auto() const { return !buildui_ || buildui_->builds.build_chosen_auto(); }
 std::string App::build_program() { return buildui_ ? buildui_->builds.build_program() : std::string(); }
 void App::build_choose(const std::string& key) { buildui_->builds.build_choose(key); }
 bool App::run_config_choose(const std::string& name) { return buildui_ && buildui_->builds.run_config_choose(name); }

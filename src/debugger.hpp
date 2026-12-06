@@ -329,6 +329,8 @@ public:
     // The same, for one session (a test's): what was chosen is put back as it ends.
     void debug_take_once(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env);
     std::string debug_target() const;
+    // Its program and folder forgotten if they are in `was` and not in `now` (another folder opened).
+    void debug_forget(const std::string& was, const std::string& now);
     // The line it stopped on and the values, in the views.
     void debug_marks(std::span<const View> views);
     // The debug console's tab: made by the app (its id given here), its text.

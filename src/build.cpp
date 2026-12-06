@@ -428,8 +428,13 @@ void python(Look& c) {
     } else if (!package.empty() && fs_kind(c.root + "/" + package + "/__main__.py") == 1)
         runs = "-m " + sh_quote(package);
     const bool tests = c.dir("tests") || c.dir("test") || c.file("conftest.py") || c.file("pytest.ini") || pyproject.find("pytest") != std::string::npos;
+    // (uv's, by its lock or its settings; or by dependency groups (PEP 735),
+    // which uv installs and an older pip does not, where no other tool's
+    // settings are.)
+    const bool groups = pyproject.find("[dependency-groups]") != std::string::npos && pyproject.find("[tool.poetry") == std::string::npos &&
+                        pyproject.find("[tool.pdm") == std::string::npos && pyproject.find("[tool.hatch.envs") == std::string::npos && !c.file("pixi.toml");
     const bool first_script = runs.empty() && !scripts.empty();  // (the Run button's, where nothing else runs it)
-    if (c.file("uv.lock") || pyproject.find("uv_build") != std::string::npos || pyproject.find("[tool.uv") != std::string::npos) {
+    if (c.file("uv.lock") || pyproject.find("uv_build") != std::string::npos || pyproject.find("[tool.uv") != std::string::npos || groups) {
         if (!runs.empty()) c.add("Run", env + "uv run python " + runs, true);
         for (size_t k = 0; k < scripts.size(); ++k) c.add("Run " + scripts[k], "uv run " + sh_quote(scripts[k]), first_script && k == 0);
         c.add("Run the file", "uv run python ${file}");

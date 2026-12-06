@@ -94,6 +94,7 @@ public:
         virtual void script_build_event(bool done, const std::string& name, const std::string& kind, const std::string& command, int status, u32 errors, u32 warnings, bool stopped, double seconds) = 0;
         // The others a run concerns.
         virtual void config_taken(const BuildTask& t, const std::string& cwd) = 0;  // the run configuration Debug and Profile take
+        virtual void folder_left(const std::string& was, const std::string& now) = 0;  // another folder's tasks read: what Debug and Profile ran in the last folder (and not in this one) forgotten
         // A task from another tool's files (BuildTask::foreign) run in `root`:
         // true where the folder is trusted, or is now (asked, its command shown).
         virtual bool trusted_for(const std::string& root, const BuildTask& t) = 0;
@@ -151,6 +152,7 @@ public:
     // Debug and Profile run when no run configuration or choice says.
     std::string build_program();
     std::string build_chosen() const;
+    bool build_chosen_auto() const;  // (blit chose it, as the default: a session does not keep it)
     void build_choose(const std::string& key);
     bool run_config_choose(const std::string& name);  // (the run configuration of that name chosen: false, none)
     void build_environment_apply();
@@ -204,6 +206,8 @@ public:
     void build_panel_click(int row, int col, const SDL_MouseButtonEvent& b);
     bool build_panel_key(const SDL_KeyboardEvent& k);
     std::string build_label(int window_w) const;
+    // The toolbar's activity field: the task that ran last, as it ended ("Run app · Done in 1.3 s"), or what runs now.
+    std::string build_activity(int window_w) const;
     void build_measure(int window_w, int bar, bool start_shown);
     int build_reserve() const;
     void build_layout(int w, int bar, FrameDesc& fd);

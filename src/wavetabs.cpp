@@ -1155,7 +1155,12 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
                 };
                 part((wv.samples ? "samples " : "") + wv.time_text(v.now.start) + " to " + wv.time_text(v.now.end), ink::kMuted);
                 if (wv.samples && v.now.done && !wv.windows.empty()) part(std::to_string(wv.windows.size() + 1) + " windows", ink::kMuted);
-                part(std::to_string(wv.vars.size()) + (wv.vars.size() == 1 ? " signal" : " signals"), ink::kMuted);
+                // (Aliases, a module's port and the wire it is tied to, are one
+                // lane and one row, under the name the dump gave it first:
+                // said, so the rows are not counted short.)
+                part(std::to_string(wv.lanes.size()) + (wv.lanes.size() == 1 ? " signal" : " signals") +
+                         (wv.vars.size() > wv.lanes.size() ? " (+" + std::to_string(wv.vars.size() - wv.lanes.size()) + " aliases)" : std::string()),
+                     ink::kMuted);
                 if (v.load && v.load->size()) part(size_text(v.load->size()), ink::kMuted);
                 if (!v.now.done && !v.now.settled) part(reading(v), ink::kMuted);
                 else if (v.now.settled && v.load && v.load->grown()) part("Following it as it grows", ink::kMuted);
@@ -1236,6 +1241,12 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
                         continue;
                     }
                     std::string name = wave_row_name(v.items, row, wv);
+                    // (A group's signal in the scope the group is named for:
+                    // its name under it without the scope's, "q[3:0]" under
+                    // counter_tb, as the column has the room for the rest.)
+                    if (row.kind == WaveRow::kSignal && row.member != ~0u && row.item < v.items.size())
+                        if (const std::string& g = v.items[row.item].name; !g.empty() && name.size() > g.size() + 1 && name.starts_with(g) && name[g.size()] == '.')
+                            name = name.substr(g.size() + 1);
                     Ink ink = ink::kText;
                     if (row.kind == WaveRow::kGroup) {
                         const WaveItem& it = v.items[row.item];

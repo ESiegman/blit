@@ -312,6 +312,7 @@ void App::debug_take(const std::string& program, const std::string& args, const 
 }
 void App::debug_take_once(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env) { debugui_->dbg.debug_take_once(program, args, cwd, env); }
 std::string App::debug_target() const { return debugui_->dbg.debug_target(); }
+void App::debug_forget(const std::string& was, const std::string& now) { debugui_->dbg.debug_forget(was, now); }
 
 // ---------------------------------------------------------------- the debugger's own (debugger.hpp)
 
