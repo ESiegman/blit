@@ -1115,7 +1115,10 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
                     const GitGraphRow& gr = g.graph[row.index];
                     for (size_t k = 0; k < gr.cells.size() && at + 8 < cols; ++k, ++at) {
                         if (gr.cells[k] == U' ') continue;
-                        put(box, font, r, at, utf8_of(gr.cells[k]), tl_guides ? Ink{kInkGuide + gr.lanes[k] % tl_guides, 0} : ink::kMuted);
+                        // (The commit's dot in the text's ink, bold: a theme's guide inks,
+                        // faint on purpose for the lines between, would lose it.)
+                        if (gr.cells[k] == U'\u25CF') put(box, font, r, at, utf8_of(gr.cells[k]), Ink{ink::kText.ink, Font::kBold});
+                        else put(box, font, r, at, utf8_of(gr.cells[k]), tl_guides ? Ink{kInkGuide + gr.lanes[k] % tl_guides, 0} : ink::kMuted);
                     }
                     ++at;
                 }
