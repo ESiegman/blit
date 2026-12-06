@@ -1282,6 +1282,22 @@ there. The same command in that tab goes back again, until the commit the
 line came in with (blit says there is nothing before it); Enter in it
 shows the commit that last changed the line there.
 
+Commits named in the repository's `.git-blame-ignore-revs` (reformatting,
+a rename across the tree) are passed over by blame, as `git blame
+--ignore-revs-file` does: a line is put down to the commit before them.
+`blit.opt.git.blame_ignore_revs = false` shows them as they are.
+
+**A link to the lines.** "Git: Copy a link to the lines on the server" (`\
+g y`) copies a link to the selected lines (or the cursor's line) as the
+server shows them, at the commit checked out, so that it still points at
+the same text after later commits: GitHub's `/blob/COMMIT/PATH#L2-L3`,
+GitLab's `/-/blob/…#L2-3`, Bitbucket's `/src/…#lines-2:3`, Gitea's and
+Forgejo's `/src/commit/…`, and sourcehut's. The remote is the branch's,
+else `origin`. The notice says when the file has changes not committed
+(the lines there may not be the same) or the commit is not pushed yet (the
+link does not work until it is). In a blame tab the link is to that
+commit's file.
+
 **The Git tab** (Ctrl+Shift+G, or click "Git" at the top of the side panel)
 is for the repository the working directory is in: the folder the Files tab
 shows. Choose another folder there and git follows. (Before the panel has

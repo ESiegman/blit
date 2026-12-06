@@ -901,6 +901,9 @@ void App::commands_create() {
     own("Git: The history of the lines chosen", {}, [this] {
         if (Commands::git_ready(*this)) git_history(true);
     });
+    own("Git: Copy a link to the lines on the server", {}, [this] {
+        if (Commands::git_ready(*this)) git_permalink();
+    });
 }
 
 // Cmd+F: a search in the file in front, starting from the selection (its

@@ -625,6 +625,10 @@ struct Parser {
             if (!as_bool(v, &c.git)) warn(std::string(key) + " should be true or false");
             return;
         }
+        if (key == "git.blame_ignore_revs") {
+            if (!as_bool(v, &c.git_blame_ignore_revs)) warn(std::string(key) + " should be true or false");
+            return;
+        }
         if (key == "python.interpreter") return text(key, v, &c.python_interpreter);
         if (key == "python.kernel_wrap") {
             if (!as_string_array(v, &c.python_kernel_wrap)) warn("python.kernel_wrap should be a list like [\"srun\", \"--pty\"]");
@@ -1209,6 +1213,7 @@ const Getter kGetters[] = {
     BLIT_GET("lsp.reference_counts", flag(c.lsp_ref_counts)),
     BLIT_GET("lsp.code_lenses", flag(c.lsp_code_lenses)),
     BLIT_GET("git.enabled", flag(c.git)),
+    BLIT_GET("git.blame_ignore_revs", flag(c.git_blame_ignore_revs)),
     BLIT_GET("build.notify", flag(c.build_notify)),
     BLIT_GET("terminal.shell_integration", flag(c.term_integration)),
     BLIT_GET("terminal.notify", flag(c.term_notify)),

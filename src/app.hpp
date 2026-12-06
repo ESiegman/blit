@@ -3007,6 +3007,11 @@ private:
     };
     GitSummary git_summary() const;
     const GitStatus* git_status_known() const;  // (appgit.cpp) what git last said of the repository worked in; null: none, or git is off
+    const std::vector<GitCommit>* git_log_known() const;  // and the commits the Git tab lists
+    void git_act(std::vector<std::string> args, const std::string& label, std::string input = {});  // a command that changes the repository, as the Git tab's
+    void git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool ok, std::string text)> then);  // a command's output, for code
+    std::map<u64, std::function<void(bool, std::string)>> git_asks_;  // (git_ask's, by the number they were asked with)
+    u64 git_asked_ = 0;
     void vim_marks(FrameDesc& fd);
     std::string vim_dump();
     std::string vim_line_dump() const;
@@ -3062,6 +3067,7 @@ private:
     std::string git_searched() const;  // what History is searched for
     std::string git_upstream() const;  // the branch the one checked out follows, if any
     void git_history(bool lines);
+    void git_permalink();  // a web link to the lines chosen, on the clipboard
     void git_compare_pick();
     void git_compare(const std::string& rev, const std::string& rel);
     // The whole project's diff (appgit.cpp): against a commit (the files as

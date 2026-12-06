@@ -363,6 +363,13 @@ void App::sync_git() {
                 break;
             }
             case Git::kText: {
+                if (const auto it = git_asks_.find(r.doc); it != git_asks_.end()) {  // (asked by git_ask: for the code that asked)
+                    auto then = std::move(it->second);
+                    git_asks_.erase(it);
+                    then(r.ok, std::move(r.text));
+                    shows = true;
+                    break;
+                }
                 Pane* where = nullptr;
                 Doc* d = find_doc(r.doc, &where);
                 if (const auto it = pic_diffs_.find(r.doc); it != pic_diffs_.end()) {  // a picture's version, for its diff tab (git_picture_view)
@@ -506,6 +513,31 @@ const GitStatus* App::git_status_known() const {
     return &gitui_->m().status;
 }
 
+const std::vector<GitCommit>* App::git_log_known() const {
+    if (!cfg_.git || !gitui_ || !gitui_->m().status.repo) return nullptr;
+    return &gitui_->m().log;
+}
+
+// A command that changes the repository, run as the Git tab's are: the tab
+// says it is busy, then how it went, and the status is read again.
+void App::git_act(std::vector<std::string> args, const std::string& label, std::string input) {
+    GitUi& g = *gitui_;
+    g.m().busy = label;
+    g.m().note.clear();
+    git_.run(std::move(args), label, std::move(input));
+    ++git_gen_;
+    dirty_ = true;
+}
+
+// What a git command prints, for the main thread to do something with
+// (not shown in a tab): `then` is called with it once it has come
+// (sync_git), with whether git succeeded (else the text is what it said).
+void App::git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool ok, std::string text)> then) {
+    const u64 id = (1ull << 62) + ++git_asked_;  // (above any document's number)
+    git_asks_[id] = std::move(then);
+    git_.text(id, std::move(args), label);
+}
+
 App::GitSummary App::git_summary() const {
     GitSummary s;
     if (!cfg_.git || !gitui_) return s;
@@ -535,6 +567,7 @@ void App::git_want(Doc& d) {
         if (cfg_.git && g.m().status.repo && d.blame_loaded && d.blame_asked != rev && d.blame_asked == d.blame_rev) {
             d.git = &git_;
             d.blame_asked = rev;
+            git_.set_blame_ignore_revs(cfg_.git_blame_ignore_revs);
             git_.blame_at(d.id, rev, d.blame_at, d.blame_rel);
         }
         return;
@@ -563,6 +596,7 @@ void App::git_want(Doc& d) {
         d.ed.buf.snapshot(&pieces);
         d.git = &git_;
         d.blame_asked = rev;
+        git_.set_blame_ignore_revs(cfg_.git_blame_ignore_revs);
         git_.blame(d.id, rev, full_path(d.ed.path), std::move(pieces));
     }
 }
@@ -2238,6 +2272,43 @@ void App::git_history(bool lines) {
         title += " (history)";
     }
     git_open_view(std::move(args), title, kViewOther, {});
+}
+
+// A web link to the lines chosen (the cursor's, if none) as the commit
+// checked out has them, on the server origin is on (GitHub, GitLab,
+// Bitbucket, Gitea and the like: see permalink()), put on the clipboard.
+// In a blame tab, as that tab's commit has them. Said with the link, and
+// with what may make it show other lines: changes since the commit, or a
+// commit the server does not have yet.
+void App::git_permalink() {
+    GitUi& g = *gitui_;
+    if (!cfg_.git || !g.m().status.repo) return notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
+    const GitStatus& st = g.m().status;
+    Doc& d = *pane_->doc;
+    std::string rel = d.blame_at.empty() ? std::string() : d.blame_rel;
+    std::string sha = d.blame_at.empty() ? st.head_full : d.blame_at;
+    if (rel.empty()) {
+        if (d.ed.path.empty() || d.gitview || d.term || d.loading) return notify("Not a file in the repository");
+        rel = in_repo(st.root, full_path(d.ed.path));
+    }
+    if (rel.empty()) return notify("Not in the repository");
+    if (sha.empty()) return notify("Nothing committed yet");
+    std::string url = st.origin;
+    if (url.empty()) return notify("No remote called origin to link to");
+    const u64 a = std::min(d.ed.cursor(), d.ed.anchor()), b = std::max(d.ed.cursor(), d.ed.anchor());
+    const u32 first = static_cast<u32>(d.ed.buf.line_of(a));
+    u32 last = static_cast<u32>(d.ed.buf.line_of(b));
+    if (last > first && b == d.ed.buf.line_start(last)) --last;  // (a selection to the start of a line ends on the line before)
+    const std::string link = permalink(url, {}, sha, rel, first + 1, last + 1);
+    if (link.empty()) return notify("Cannot make a web address of origin's URL (" + url + ")", 1);
+    if (win_) SDL_SetClipboardText(link.c_str());
+    std::string note;
+    if (d.blame_at.empty()) {
+        for (const GitHunk& h : d.hunks)
+            if (h.line <= last && h.line + std::max<u32>(h.count, 1) > first) note = " (these lines have changed since the commit: the link shows them as it has them)";
+        if (note.empty() && st.ahead > 0) note = " (the commit is not on the server until it is pushed)";
+    }
+    notify("Copied " + link + note);
 }
 
 // The commit a line of a history tab (or any log with patches) is in: the

@@ -113,6 +113,41 @@ def test_blame(t):
     check(t, "blame is no setting: init.lua cannot turn it on everywhere", run(t, poem, "frame;gitdump", init="blame.lua"), 'main | branches *main origin/main | commits 1 "Start" | lines')
 
 
+def test_blame_ignore_revs(t):
+    # A reformatting commit named in .git-blame-ignore-revs is passed over:
+    # its lines are blamed on the commit before it; with
+    # git.blame_ignore_revs off they are its own.
+    setup(t)
+    fresh(t)
+    poem = t.path("ada/poem.txt")
+    t.write("ada/poem.txt", "ONE\ntwo\nthree\nfour\nfive\n")
+    git(t, "ada", "commit", "-qam", "Reformat", "--author", "bo <bo@example.invalid>")
+    t.write("ada/.git-blame-ignore-revs", "# the reformatting\n" + git(t, "ada", "rev-parse", "HEAD"))
+    blame = "frame;gitwait;key:cmd+alt+B;gitwait;gitdump"
+    check(t, "the reformatting passed over", re.sub(r".* \| blame ", "", run(t, poem, blame)), "ada: Start")
+    t.write("noignore.lua", INIT + "blit.opt.git.blame_ignore_revs = false\n")
+    check(t, "git.blame_ignore_revs off: its own", re.sub(r".* \| blame ", "", run(t, poem, blame, init="noignore.lua")), "bo: Reformat")
+
+
+def test_permalink(t):
+    # A link to the lines chosen on the server origin is on, at the commit
+    # checked out: GitHub's form, GitLab's, Bitbucket's.
+    setup(t)
+    fresh(t)
+    poem = t.path("ada/poem.txt")
+    sha = git(t, "ada", "rev-parse", "HEAD").strip()
+    copy = "frame;gitwait;key:Down;key:shift+Down;key:shift+Down;command:Git: Copy a link to the lines on the server"
+    for url, want in (("git@github.com:ada/the-poem.git", "https://github.com/ada/the-poem/blob/%s/poem.txt#L2-L3"),
+                      ("https://gitlab.example.com/group/sub/poem.git", "https://gitlab.example.com/group/sub/poem/-/blob/%s/poem.txt#L2-3"),
+                      ("ssh://git@bitbucket.org:22/ada/poem.git", "https://bitbucket.org/ada/poem/src/%s/poem.txt#lines-2:3")):
+        git(t, "ada", "remote", "set-url", "origin", url)
+        got = [l for l in lines(t, copy, poem) if "Copied" in l]
+        check(t, "a link to lines 2 and 3 on " + url, got[-1] if got else "", "blit: Copied " + want % sha)
+    git(t, "ada", "remote", "set-url", "origin", "git@codeberg.org:ada/poem.git")
+    got = [l for l in lines(t, "frame;gitwait;key:Down;command:Git: Copy a link to the lines on the server", poem) if "Copied" in l]
+    check(t, "one line, on Codeberg (Gitea's form)", got[-1] if got else "", "blit: Copied https://codeberg.org/ada/poem/src/commit/%s/poem.txt#L2" % sha)
+
+
 def test_blame_to_the_commit_and_back(t):
     # Blame to the commit: the commit that last changed the cursor's line,
     # shown (blame worked out first if it is not on); then the file as that

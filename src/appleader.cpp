@@ -165,6 +165,7 @@ std::vector<Leaf> leader_tree() {
     cmd("gl", "log, all branches", "Git: History of all branches");
     cmd("gh", "file history", "Git: The file's history");
     cmd("gH", "lines' history", "Git: The history of the lines chosen");
+    cmd("gy", "copy link to lines", "Git: Copy a link to the lines on the server");
     cmd("gd", "diff project", "Git: Show all the changes");
     cmd("gD", "diff file with\xE2\x80\xA6", "Git: Compare the file with\xE2\x80\xA6");
     cmd("gm", "merge conflicts", "Git: Merge the file's conflicts");
