@@ -170,6 +170,7 @@ class Test:
                 "BLIT_FRAME_ROOM": "1",  # (the size asked for is the room inside the toolbar and strips: src/app.cpp)
                 "BLIT_DOCSETS": "",  # (no docsets but a test's own: not Dash's or Zeal's here)
                 "BLIT_PLUGIN_DIR": self.path("data", "blit", "plugins"),  # (the plugins of this test's own, none but where it writes them: not those installed here)
+                "BLIT_LOGIN_ENV": "0",  # (no login shell's environment taken, as a desktop's launch would: the test's own, but where a test asks)
                 "BLIT_MATLAB_SESSION": "0",  # (no MATLAB kept running for runs, but where a test asks: a Mac's real one is heavy)
             }
         )

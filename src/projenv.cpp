@@ -5,6 +5,7 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdlib>
 #include <map>
@@ -23,6 +24,7 @@ struct Entry {
     ProjectEnv env;
     std::chrono::steady_clock::time_point asked;
     unsigned gen = 0;
+    std::string stamp;  // (its files as they were when it was asked: stamp())
 };
 
 std::mutex g_mu;
@@ -175,6 +177,33 @@ void ask(const std::string& root, unsigned gen, unsigned wait_ms) {
     }).detach();
 }
 
+// The files a project's environment comes from, as they are now: each one's
+// time and size (.envrc, .blit/env, mise's, .env), and direnv's folder of
+// what is allowed (`direnv allow` after an edit changes it, the .envrc not).
+// A folder here only: one there is asked again when told to.
+std::string stamp(const std::string& root) {
+    std::string out;
+    auto add = [&](const std::string& path) {
+        struct stat st;
+        if (::stat(path.c_str(), &st) != 0) {
+            out += "-;";
+            return;
+        }
+#if defined(__APPLE__)
+        const long long ns = static_cast<long long>(st.st_mtimespec.tv_sec) * 1'000'000'000ll + st.st_mtimespec.tv_nsec;
+#else
+        const long long ns = static_cast<long long>(st.st_mtim.tv_sec) * 1'000'000'000ll + st.st_mtim.tv_nsec;
+#endif
+        out += std::to_string(ns) + ":" + std::to_string(static_cast<long long>(st.st_size)) + ";";
+    };
+    for (const char* f : {"/.envrc", "/.blit/env", "/mise.toml", "/.mise.toml", "/.tool-versions", "/.env"}) add(root + f);
+    std::string data;
+    if (const char* x = std::getenv("XDG_DATA_HOME"); x && *x) data = x;
+    else if (const char* home = std::getenv("HOME"); home && *home) data = std::string(home) + "/.local/share";
+    if (!data.empty()) add(data + "/direnv/allow");
+    return out;
+}
+
 }  // namespace
 
 std::string project_env_root(const std::string& dir) {
@@ -195,12 +224,26 @@ std::string project_env_root(const std::string& dir) {
 ProjectEnv project_env(const std::string& dir, unsigned wait_ms) {
     if (dir.empty()) return {true, {}, {}, {}};
     const std::string root = project_env_root(dir);
+    std::string host, there;
+    const std::string now = split_remote(root, &host, &there) ? std::string() : stamp(root);
     std::lock_guard l(g_mu);
     auto it = g_envs.find(root);
+    // Its files changed since it was asked (an .envrc edited, or allowed):
+    // asked again, what was had given meanwhile, for what cannot wait.
+    ProjectEnv was;
+    bool again = false;
+    if (it != g_envs.end() && it->second.env.ready && it->second.stamp != now) {
+        was = it->second.env;
+        again = true;
+        g_envs.erase(it);
+        it = g_envs.end();
+    }
     if (it == g_envs.end()) {
         Entry e;
         e.asked = std::chrono::steady_clock::now();
         e.gen = ++g_gen;
+        e.stamp = now;
+        if (again) e.env = was, e.env.ready = false;
         it = g_envs.emplace(root, std::move(e)).first;
         ask(root, it->second.gen, wait_ms);
     }
@@ -280,6 +323,73 @@ std::string project_env_exports(const std::vector<std::string>& vars) {
         const size_t eq = e.find('=');
         if (eq == std::string::npos || eq == 0) continue;
         out += "export " + e.substr(0, eq) + "=" + sh_word(e.substr(eq + 1)) + "; ";
+    }
+    return out;
+}
+
+std::vector<std::string> dotenv_parse(std::string_view text, const std::vector<std::string>& outer) {
+    std::vector<std::string> out;
+    auto lookup = [&] {  // (those read so far over the outer ones)
+        std::vector<std::string> all = outer;
+        all.insert(all.end(), out.begin(), out.end());
+        std::ranges::reverse(all);  // (the last given first: project_env_get takes the first)
+        return all;
+    };
+    size_t i = 0;
+    while (i < text.size()) {
+        size_t eol = text.find('\n', i);
+        if (eol == std::string_view::npos) eol = text.size();
+        std::string_view line = text.substr(i, eol - i);
+        const size_t next = eol + 1;
+        while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) line.remove_prefix(1);
+        if (line.starts_with("export ") || line.starts_with("export\t")) {
+            line.remove_prefix(7);
+            while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) line.remove_prefix(1);
+        }
+        const size_t eq = line.find('=');
+        auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.'; };
+        std::string_view name = eq == std::string_view::npos ? std::string_view() : line.substr(0, eq);
+        while (!name.empty() && (name.back() == ' ' || name.back() == '\t')) name.remove_suffix(1);
+        if (line.empty() || line.front() == '#' || name.empty() || std::isdigit(static_cast<unsigned char>(name.front())) || !std::ranges::all_of(name, word)) {
+            i = next;
+            continue;
+        }
+        // The value: from after the = (in the whole text, as a "..." one goes on over lines).
+        size_t at = static_cast<size_t>(line.data() - text.data()) + eq + 1;
+        while (at < text.size() && (text[at] == ' ' || text[at] == '\t')) ++at;
+        std::string value;
+        if (at < text.size() && text[at] == '\'') {
+            const size_t close = text.find('\'', at + 1);
+            const size_t end = close == std::string_view::npos ? eol : close;
+            value = std::string(text.substr(at + 1, end - at - 1));
+            const size_t after = close == std::string_view::npos ? eol : text.find('\n', close);
+            i = after == std::string_view::npos ? text.size() : after + 1;
+        } else if (at < text.size() && text[at] == '"') {
+            size_t k = at + 1;
+            std::string raw;
+            for (; k < text.size() && text[k] != '"'; ++k) {
+                if (text[k] == '\\' && k + 1 < text.size()) {
+                    const char e = text[++k];
+                    raw += e == 'n' ? '\n' : e == 't' ? '\t' : e == 'r' ? '\r' : e == '$' ? '\x01' : e;  // (\$ a $ that is not expanded)
+                } else {
+                    raw += text[k];
+                }
+            }
+            value = project_env_expand(raw, lookup(), true);
+            std::ranges::replace(value, '\x01', '$');
+            const size_t after = k < text.size() ? text.find('\n', k) : std::string_view::npos;
+            i = after == std::string_view::npos ? text.size() : after + 1;
+        } else {
+            std::string_view v = text.substr(at, eol - at);
+            if (const size_t hash = v.find(" #"); hash != std::string_view::npos) v = v.substr(0, hash);
+            if (const size_t hash = v.find("\t#"); hash != std::string_view::npos) v = v.substr(0, hash);
+            while (!v.empty() && (v.back() == ' ' || v.back() == '\t' || v.back() == '\r')) v.remove_suffix(1);
+            value = project_env_expand(v, lookup(), true);
+            i = next;
+        }
+        const std::string key(name);
+        std::erase_if(out, [&](const std::string& e) { return e.size() > key.size() && e[key.size()] == '=' && e.starts_with(key); });
+        out.push_back(key + "=" + value);
     }
     return out;
 }

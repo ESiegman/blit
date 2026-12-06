@@ -1,6 +1,7 @@
 #include "build.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <cctype>
 #include <chrono>
 #include <functional>
@@ -549,6 +550,71 @@ std::string cmake_preset_toolchain(const std::string& root, std::string_view pre
     return t;
 }
 
+namespace {
+// A configure preset's environment, what it inherits first (the earlier of
+// those it names winning, as CMake has it), its own over them; a null
+// value takes one away.
+void preset_env(const PresetLists& lists, std::string_view name, std::vector<std::pair<std::string, std::optional<std::string>>>* out, int depth = 0) {
+    if (depth > 8) return;
+    for (const json::Value& presets : lists)
+        for (json::Value p : presets) {
+            if (p["name"].str() != name) continue;
+            const json::Value up = p["inherits"];
+            if (up.is_string()) preset_env(lists, up.str(), out, depth + 1);
+            std::vector<std::string> ups;
+            for (json::Value u : up) ups.emplace_back(u.str());
+            for (size_t i = ups.size(); i-- > 0;) preset_env(lists, ups[i], out, depth + 1);
+            for (const json::Value e : p["environment"]) {
+                const std::string key(e.key());
+                std::erase_if(*out, [&](const auto& kv) { return kv.first == key; });
+                out->emplace_back(key, e.is_string() ? std::optional<std::string>(std::string(e.str())) : std::nullopt);
+            }
+            return;
+        }
+}
+}  // namespace
+
+std::vector<std::string> cmake_preset_env(const std::string& root, std::string_view preset) {
+    const PresetFiles f(root);
+    std::vector<std::pair<std::string, std::optional<std::string>>> kv;
+    preset_env(f.configures, preset, &kv);
+    std::vector<std::string> out;
+    // CMake's macros in the values: ${sourceDir}, ${presetName}, $env{NAME}
+    // (the preset's own, else the environment's) and $penv{NAME} (the environment's).
+    auto own = [&](std::string_view n) -> std::string {
+        for (const std::string& e : out)
+            if (e.size() > n.size() && e[n.size()] == '=' && e.starts_with(n)) return e.substr(n.size() + 1);
+        const char* v = std::getenv(std::string(n).c_str());
+        return v ? v : "";
+    };
+    for (const auto& [name, value] : kv) {
+        if (!value) continue;
+        std::string v = *value;
+        for (size_t at; (at = v.find("${sourceDir}")) != std::string::npos;) v.replace(at, 12, root);
+        for (size_t at; (at = v.find("${presetName}")) != std::string::npos;) v.replace(at, 13, preset);
+        for (const std::string_view macro : {std::string_view("$env{"), std::string_view("$penv{")})
+            for (size_t at = v.find(macro); at != std::string::npos; at = v.find(macro, at)) {
+                const size_t close = v.find('}', at);
+                if (close == std::string::npos) break;
+                const std::string n = v.substr(at + macro.size(), close - at - macro.size());
+                const std::string with = macro == "$env{" && n != name ? own(n) : [&] { const char* e = std::getenv(n.c_str()); return std::string(e ? e : ""); }();
+                v.replace(at, close + 1 - at, with);
+                at += with.size();
+            }
+        out.push_back(name + "=" + v);
+    }
+    return out;
+}
+
+std::string cmake_preset_of_dir(const std::string& root, const std::string& dir) {
+    if (dir.empty()) return {};
+    const PresetFiles f(root);
+    for (const json::Value& list : f.configures)
+        for (const json::Value p : list)
+            if (!p["hidden"].boolean() && !p["name"].str().empty() && preset_dir(f.configures, p["name"].str()) == dir) return std::string(p["name"].str());
+    return {};
+}
+
 std::vector<BuildTask> read_tasks(const std::string& root, std::string* problem) {
     std::vector<BuildTask> out;
     std::string text;
@@ -713,7 +779,18 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
         } else if (c["args"].is_string()) {
             t.args += (t.args.empty() ? "" : " ") + std::string(c["args"].str());  // (a line for the shell, which expands it)
         }
-        for (const json::Value e : c["env"]) t.env.push_back(std::string(e.key()) + "=" + expand(e.str()));
+        // "envFile": a .env file's variables (dotenv's lines: projenv.hpp), under its "env".
+        if (const std::string file = expand(c["envFile"].str()); !file.empty()) {
+            const std::string path = file.starts_with('/') ? (remote ? prefix + file : file) : root + "/" + file;
+            std::string lines;
+            if (fs_read(path, &lines, 1u << 20)) t.env = dotenv_parse(lines, penv.all.empty() ? penv.vars : penv.all);
+            else *problem = std::string(kRunConfigs) + ": " + t.name + "'s envFile " + file + " is not there";
+        }
+        for (const json::Value e : c["env"]) {
+            const std::string key(e.key());
+            std::erase_if(t.env, [&](const std::string& had) { return had.size() > key.size() && had[key.size()] == '=' && had.starts_with(key); });
+            t.env.push_back(key + "=" + expand(e.str()));
+        }
         const std::string cwd = expand(c["cwd"].str());
         t.cwd = cwd == "." ? std::string() : cwd;
         t.before = std::string(c["build"].str());

@@ -123,9 +123,13 @@ for text, source code, pictures, PDFs and folders (blit is offered there,
 never made the default). `cmake --install build --prefix /Applications`
 puts it in Applications (or drag it there). It is signed for this Mac only
 (ad hoc). Started from the Dock, blit has launchd's bare PATH, which has
-none of Homebrew's programs; it takes the PATH your login shell has instead
-(kept in `~/Library/Caches/blit/login-path` and asked for again in the
-background each time, so only the first start waits for the shell).
+none of Homebrew's programs; it takes the environment your login shell has
+instead: its PATH, and the variables it sets that blit was not given (kept
+in `~/Library/Caches/blit/login-env` and asked for again in the background
+each time, so only the first start waits for the shell). On Linux, a blit
+started from the desktop's launcher (with no terminal) does the same, from
+`~/.cache/blit/login-env`. `BLIT_LOGIN_ENV=1` asks for it however blit was
+started, `=0` never.
 
 **From the Releases page.** Each version tag (`v0.2.0`) builds blit on
 GitHub (`.github/workflows/release.yml`) and attaches, with their SHA-256:
@@ -2866,6 +2870,9 @@ nearest one up with `.blit`, `.envrc`, `mise.toml`, `.tool-versions` or
 `.git`. A server is looked for on that PATH first, so a clangd or a ruff
 that direnv or mise puts there is the one used. A file waits for its
 project's environment before its server starts, three seconds at most.
+It is asked again when one of those files changes (an `.envrc` edited,
+then allowed, a `mise.toml`, a `.env`): what starts next has the new one
+once it has come, and meanwhile the one before.
 A terminal's shell has its variables; a command a terminal runs (a task,
 a run configuration, the tests) exports them on its line, after the login
 shell's files, so a PATH they set is the one it runs with.
@@ -8902,7 +8909,7 @@ src/applua.hpp  what those two share: helpers, the events, the state kept for sc
 src/appbench.cpp  in-app benchmarks, scripted input, screenshots (Debug builds)
 src/instance.*     one blit takes the files: a later `blit file` hands them over through a socket (and waits, with -w)
 src/appinstance.cpp the files handed over, and folders dropped on the window, opened; the blit command put on the PATH
-src/loginpath.*    started from the Dock: the PATH a login shell has, kept from the last time
+src/loginpath.*    started from the Dock or a desktop's launcher: the environment a login shell has, kept from the last time
 src/cmakeproj.*    CMake's file API: the query blit leaves in a build folder, and its answer read (targets, commands, compilers)
 src/appcmake.cpp   the active CMake configuration: chosen, kept, and given to clangd, the tests, the assembly view, Run and the Target row
 src/editorconfig.* .editorconfig read: its files up to the root, its sections' globs, a file's properties
@@ -9206,9 +9213,7 @@ does not finish and takes all the memory the machine has.
   folder opened to work in (its session), not for files opened on their
   own.
 - Linux: the Vulkan renderer and the keys above; no momentum after a
-  flick (as below), and the blit started from a
-  desktop's launcher has the PATH the desktop has (no login shell is asked,
-  as a Mac's Dock start does). Windows has no renderer.
+  flick (as below). Windows has no renderer.
 - Scripts: mappings are for every buffer (none of one buffer's own), and
   their right-hand side is keys or a function (no `<expr>` mappings).
   Marks stay on their line and column when the text around them changes:

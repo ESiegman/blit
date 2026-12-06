@@ -219,6 +219,12 @@ std::string cmake_preset_dir(const std::string& root, std::string_view preset);
 // A configure preset's toolchain file, through what it inherits (its
 // ${sourceDir} filled in, a relative one made whole); "" if it has none.
 std::string cmake_preset_toolchain(const std::string& root, std::string_view preset);
+// A configure preset's environment ("NAME=value"), through what it
+// inherits, CMake's macros in its values filled in ($env{}, $penv{},
+// ${sourceDir}, ${presetName}); and the visible preset whose binaryDir is
+// `dir` (as cmake_preset_dir gives it), "" for none.
+std::vector<std::string> cmake_preset_env(const std::string& root, std::string_view preset);
+std::string cmake_preset_of_dir(const std::string& root, const std::string& dir);
 
 // The built-in systems' names, in the order they are looked for.
 const std::vector<std::string>& build_systems();

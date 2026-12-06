@@ -46,6 +46,13 @@ std::string project_env_expand(std::string_view text, const std::vector<std::str
 // "export NAME='value'; " for each, for a shell line that starts something.
 std::string project_env_exports(const std::vector<std::string>& vars);
 
+// A .env file's variables ("NAME=value"), as dotenv reads one: a line
+// each, `export ` before it allowed, # comments, values bare (a comment
+// after a blank left off), in '...' (as they are) or "..." (\n, \t, \" and
+// \\, and over several lines); $NAME and ${NAME} in a bare or "..." value
+// from those before it, then `outer`. Lines it cannot read are skipped.
+std::vector<std::string> dotenv_parse(std::string_view text, const std::vector<std::string>& outer = {});
+
 // The tests': the project's variables, sorted, " | " between them.
 std::string project_env_dump(const std::string& dir);
 
