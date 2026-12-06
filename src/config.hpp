@@ -170,6 +170,8 @@ struct Config {
     std::map<std::string, PortPreset> remote_ports;    // remote.ports.NAME
     u32 remote_poll = 5;  // seconds between looks at another machine's folder where its agent cannot watch it (remotewatch.hpp)
     bool tab_bar = true;        // the row of open files along the top
+    bool toolbar = true;        // the studio frame: a toolbar, labelled tool window strips, headers (appstudio.cpp); off: the plain one
+    std::string leader = "\\";  // the key that opens the command menu in Normal mode (appleader.cpp): "\\" (backslash), another key (",", "space"), or "none"
     bool status_bar = true;     // the row across the bottom: the repository, the file, the cursor, problems
     bool breadcrumbs = true;
     bool sticky_scroll = true;
@@ -282,7 +284,7 @@ struct Config {
 
     // [keys] and [script]: for init.lua and the plugins (applua.cpp).
     float key_timeout_ms = 1000;      // how long the first keys of a mapping wait for the rest (Vim's 'timeoutlen')
-    std::string key_leader = "\\";    // what <leader> in a mapping stands for
+    std::string key_leader = " ";     // what <leader> in a mapping stands for (Space, as most Vim setups have it)
     float script_timeout_ms = 3000;   // a script that runs longer than this in one go is stopped
 
     std::string warnings;  // one per line; empty when every setting was right

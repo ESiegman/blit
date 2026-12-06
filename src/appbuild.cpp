@@ -26,6 +26,7 @@ struct App::BuildUi final : Builds::Host {
     void redraw() override { app.dirty_ = true; }
     void frame() override { app.frame(); }
     bool front() override { return app.front_; }
+    bool toolbar() override { return app.studio_on(); }
     std::string root() override { return app.build_root(); }
     TaskVars vars() override { return app.build_vars(); }
     bool notify_runs() override { return app.cfg_.build_notify; }
@@ -233,9 +234,13 @@ int App::build_reserve(const Pane& p) const {
     return buildui_->builds.build_reserve();
 }
 
-void App::build_measure() { buildui_->builds.build_measure(px_w_, font_ ? tabs_px() : 0, start_shown()); }
+// (In the studio frame the toolbar has the Run button: the old one's cells are not made, and no tab bar keeps room for it.)
+void App::build_measure() { buildui_->builds.build_measure(px_w_, font_ && !studio_on() ? tabs_px() : 0, start_shown()); }
 
-void App::build_layout(int w, FrameDesc& fd) { buildui_->builds.build_layout(w, tabs_px(), fd); }
+void App::build_layout(int w, FrameDesc& fd) {
+    if (studio_on()) return;  // (the toolbar has the Run button: appstudio.cpp)
+    buildui_->builds.build_layout(w, tabs_px(), fd);
+}
 
 bool App::build_mouse_down(const SDL_MouseButtonEvent& b) { return buildui_->builds.build_mouse_down(b, static_cast<int>(b.x * density_), static_cast<int>(b.y * density_)); }
 

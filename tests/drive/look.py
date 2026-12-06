@@ -18,8 +18,12 @@ import filecmp
 import os
 import re
 
+import drive
+
 BASE = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.panel.open = true\n"
 MAP = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
+# (A window wide enough for a minimap: 80 columns and more.)
+MAPSIZE = "1600x700"
 
 
 def setup(t):
@@ -29,6 +33,7 @@ def setup(t):
     t.write("default.lua", BASE)
     t.write("square.lua", BASE + "blit.opt.look.rounding = 0\nblit.opt.look.shadows = false\n")
     t.write("still.lua", BASE + "blit.opt.look.rounding = 0\nblit.opt.look.shadows = false\nblit.opt.look.animations = false\nblit.opt.look.cursor_glide_ms = 0\n")
+    t.write("finer.lua", BASE + "blit.opt.look.rounding = 1\n")
     t.write("rounder.lua", BASE + "blit.opt.look.rounding = 9\n")
     t.write("map.lua", MAP)
 
@@ -40,6 +45,18 @@ def shot(t, name, config, script, settle=True):
     t.once("workdir:%s;panel;%s;%s;shotnow:%s" % (t.path("work"), script, end, p), t.path("work/a.txt"), size="1300x700", env={"BLIT_INIT": t.path(config + ".lua")})
     if not (os.path.exists(p) and os.path.getsize(p) > 0):
         t.check("no frame for " + name, False, True)
+
+
+def where(t, config, script, file="work/a.txt", size="1300x700"):
+    """Where the frame's parts are once SCRIPT has run (drive.Layout), and
+    the tree's rows: name, the middle of the row down the window."""
+    out = t.once("workdir:%s;panel;%s;frame;frame;layoutdump;treedump" % (t.path("work"), script), t.path(file), size=size, env={"BLIT_INIT": t.path(config + ".lua")})
+    tree = {}
+    for l in out:
+        if l.startswith("tree:"):
+            for name, y in re.findall(r" [>*]*([^ @]+)@(\d+)", l):
+                tree[name] = int(y)
+    return drive.Layout(out), tree
 
 
 def same(t, a, b, what):
@@ -61,8 +78,11 @@ def test_the_settings(t):
     differ(t, "one", "square", "rounding = 0 and shadows = false changed nothing")
     shot(t, "still", "still", scene)
     same(t, "square", "still", "with nothing moving, animations and cursor_glide_ms changed a scripted frame")
+    shot(t, "finer", "finer", scene)
+    differ(t, "one", "finer", "a finer rounding changed nothing")
+    # (The frame's boxes are rounded 3 points at most: a larger rounding is the default's.)
     shot(t, "rounder", "rounder", scene)
-    differ(t, "one", "rounder", "a larger rounding changed nothing")
+    same(t, "one", "rounder", "a rounding past the frame's most changed the frame")
     # Motion: the cursor glides and the menu fades in; once they are there the frame is the one drawn without.
     shot(t, "moved", "default", "motion;%s;frame;step:1000;step:1000" % scene)
     same(t, "one", "moved", "a frame drawn after the motion had finished differs from one drawn without motion")
@@ -75,13 +95,17 @@ def test_under_the_mouse(t):
     # What the mouse is over lights up, and goes out again.
     setup(t)
     plain = "open:%s;frame" % t.path("work/b.txt")
+    lay, tree = where(t, "default", plain)
+    tab = drive.xy(lay.splits[0].tab("a.txt"))  # (the tab not in front)
+    row = "%d,%d" % (lay.panel[0] + 40, tree["sub/"])
+    away = drive.xy(lay.splits[0].middle())
     shot(t, "rest", "default", plain)
-    shot(t, "tab", "default", plain + ";mouse:300,12")
+    shot(t, "tab", "default", plain + ";mouse:" + tab)
     differ(t, "rest", "tab", "the mouse over a tab changed nothing")
-    shot(t, "row", "default", plain + ";mouse:60,45")
+    shot(t, "row", "default", plain + ";mouse:" + row)
     differ(t, "rest", "row", "the mouse over a row of the side panel changed nothing")
     differ(t, "tab", "row", "the mouse over a tab and over a row gave the same frame")
-    shot(t, "left", "default", plain + ";mouse:300,12;mouse:60,45;mouse:700,400")
+    shot(t, "left", "default", plain + ";mouse:%s;mouse:%s;mouse:%s" % (tab, row, away))
     same(t, "rest", "left", "the frame did not go back to what it was when the mouse left the tab and the row")
     # Choose a theme: the one the choice comes to is put on at once, and Esc
     # puts back the frame there was.
@@ -131,14 +155,22 @@ def mm(t, config, size, script):
 
 def wm(t, config, script):
     """The lines the minimap's box spans, in wrap.txt."""
-    out = t.once("workdir:%s;frame;%s;frame;settle;frame;minimapdump" % (t.path("work"), script), t.path("work/wrap.txt"), size="1600x700", env={"BLIT_INIT": t.path(config + ".lua")})
+    out = t.once("workdir:%s;frame;%s;frame;settle;frame;minimapdump" % (t.path("work"), script), t.path("work/wrap.txt"), size=MAPSIZE, env={"BLIT_INIT": t.path(config + ".lua")})
     return re.sub(r".* box ", "", out[-1] if out else "")
 
 
 def mmbox(t, file, script):
     """The lines the minimap's box spans."""
-    out = t.once("workdir:%s;frame;%s;frame;minimapdump" % (t.path("work"), script), t.path("work", file), size="1600x700", env={"BLIT_INIT": t.path("map.lua")})
+    out = t.once("workdir:%s;frame;%s;frame;minimapdump" % (t.path("work"), script), t.path("work", file), size=MAPSIZE, env={"BLIT_INIT": t.path("map.lua")})
     return re.sub(r".* box ", "", out[-1] if out else "")
+
+
+def map_x(t):
+    """The middle of the minimap, across."""
+    lay, _ = where(t, "map", "", file="work/long.cpp", size=MAPSIZE)
+    m = lay.splits[0].map if lay.splits else None
+    t.check("a minimap to click on", m is not None, True)
+    return (m[0] + m[2]) // 2 if m else 0
 
 
 def lines_of(box):
@@ -151,21 +183,22 @@ def test_the_minimap(t):
     # narrow one, nor with editor.minimap off); a click on it scrolls there.
     setup(t)
     minimap_files(t)
-    got = mm(t, "map", "1600x700", "")
+    got = mm(t, "map", MAPSIZE, "")
     t.check("a wide split's minimap", "ok" if re.match(r"top 0 tiles [1-9]", got) else got, "ok")
     os.replace(t.path("map-mm.bmp"), t.path("mapone.bmp"))
     t.check("a narrow split has none", mm(t, "map", "700x700", ""), "none")
-    got = mm(t, "nomap", "1600x700", "")
+    got = mm(t, "nomap", MAPSIZE, "")
     os.replace(t.path("nomap-mm.bmp"), t.path("maptwo.bmp"))
     t.check("editor.minimap = false", got, "none")
-    got = mm(t, "map", "1600x700", "click:795,200;frame")
+    x = map_x(t)
+    got = mm(t, "map", MAPSIZE, "click:%d,200;frame" % x)
     t.check("a click on the minimap scrolled nothing", "scrolled" if not got.startswith("top 0 ") else got, "scrolled")
     # A file that wraps (its lines take rows of their own): the view's box over
     # the lines on show, at the end too; a click goes to the line clicked, as
     # it does where nothing wraps.
     got = wm(t, "wrap", "vim:G")
     t.check("the minimap's box at the end of a file that wraps", "ok" if re.fullmatch(r"19[0-9][0-9]-(1999|200[01])", got) else got, "ok")
-    flat, wrapped = wm(t, "flat", "click:795,200;release"), wm(t, "wrap", "click:795,200;release")
+    flat, wrapped = wm(t, "flat", "click:%d,200;release" % x), wm(t, "wrap", "click:%d,200;release" % x)
     a, b = sum(lines_of(flat)) // 2, sum(lines_of(wrapped)) // 2
     t.check("a click on the minimap of a file that wraps: lines %s, not about those of %s" % (wrapped, flat), abs(a - b) <= 3, True)
     differ(t, "mapone", "maptwo", "the minimap drew nothing")
@@ -181,7 +214,7 @@ def test_the_minimap(t):
 
 
 def mmshot(t, config, name, file, script):
-    t.once("workdir:%s;frame;frame;%s;frame;frame;settle;frame;shotnow:%s" % (t.path("work"), script, t.path(name + ".bmp")), t.path("work", file), size="1600x700", env={"BLIT_INIT": t.path(config + ".lua")})
+    t.once("workdir:%s;frame;frame;%s;frame;frame;settle;frame;shotnow:%s" % (t.path("work"), script, t.path(name + ".bmp")), t.path("work", file), size=MAPSIZE, env={"BLIT_INIT": t.path(config + ".lua")})
 
 
 def test_the_minimap_drawn_again(t):
@@ -208,13 +241,15 @@ def test_the_minimap_drawn_again(t):
     long_ = "abcdefghij" * 30
     for end in "ZQ":
         t.write("end%s/w/t.txt" % end, "short\n%sXY%s\nshort\n" % (long_, end))
-        t.once("workdir:%s;frame;vim:j$;frame;frame;frame;settle;frame;shotnow:%s" % (t.path("end%s/w" % end), t.path("end%s.bmp" % end)), t.path("end%s/w/t.txt" % end), size="1600x700", env={"BLIT_INIT": t.path("map.lua")})
+        t.once("workdir:%s;frame;vim:j$;frame;frame;frame;settle;frame;shotnow:%s" % (t.path("end%s/w" % end), t.path("end%s.bmp" % end)), t.path("end%s/w/t.txt" % end), size=MAPSIZE, env={"BLIT_INIT": t.path("map.lua")})
     differ(t, "endZ", "endQ", "the end of a long line, with the cursor on it, was under the minimap")
 
     # (Two clicks some way apart: the box lands as many lines apart as in a
     # file with nothing wrapped.)
+    x = map_x(t)
+
     def apart(file, script):
-        a, b = mmbox(t, file, script + ";click:795,200"), mmbox(t, file, script + ";click:795,260")
+        a, b = mmbox(t, file, script + ";click:%d,200" % x), mmbox(t, file, script + ";click:%d,260" % x)
         return lines_of(b)[0] - lines_of(a)[0]
 
     want = apart("long.cpp", "frame")

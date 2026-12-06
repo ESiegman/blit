@@ -1011,6 +1011,8 @@ void Debugger::State::Mover::on_edit(const TextEdit& e) {
 Debugger::Debugger(Host& host, u64& gen) : host_(host), gen_(gen), s_(std::make_shared<State>()) {}
 Debugger::~Debugger() = default;
 
+bool Debugger::debug_stopped() const { return s_ && s_->state == State::kStopped; }
+
 bool Debugger::debug_running() const {
     if (!s_) return false;
     return s_->state != State::kIdle || std::ranges::any_of(s_->others, [](const DebugSession& s) { return s.state != State::kIdle; });

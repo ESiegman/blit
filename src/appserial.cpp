@@ -23,6 +23,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "uipaint.hpp"
 #include "build.hpp"
 #include "crashscan.hpp"
 #include "fsio.hpp"
@@ -105,6 +106,19 @@ struct App::SerialUi {
     bool busy = false;
     std::vector<PortRow> rows;  // the last listing's, for the tests
     std::vector<std::weak_ptr<SerialTab>> released;  // let go of for a flash, to give back
+    // The docked picker (the Serial button with no board's port to open):
+    // the ports listed for it, the one chosen, the speed, and where its
+    // parts were drawn.
+    bool dock = false, for_dock = false;
+    std::vector<PortRow> dock_rows;
+    int dock_sel = 0, dock_hover = -1;
+    u32 dock_baud = 0;
+    struct Spot {
+        int x0, y0, x1, y1;
+        int kind;  // 0 a port (arg), 1 a speed (arg), 2 Open, 3 Rescan, 4 hide, 5 a path typed
+        int arg;
+    };
+    std::vector<Spot> spots;
     // Last, so that it is joined first, while all it uses is still there.
     std::jthread worker;
 };
@@ -159,6 +173,13 @@ void App::serial_sync() {
     if (!listed) return;
     u.busy = false;
     u.rows = *listed;
+    if (u.for_dock) {  // (the docked picker's: listed there, no box)
+        u.for_dock = false;
+        u.dock_rows = std::move(*listed);
+        u.dock_sel = std::clamp(u.dock_sel, 0, std::max(0, static_cast<int>(u.dock_rows.size()) - 1));
+        dirty_ = true;
+        return;
+    }
     const auto tabs = term_serials();
     std::vector<std::string> items;
     for (const PortRow& r : *listed) items.push_back(r.text + (open_on(tabs, r.id.serial, r.id.path, r.id.host) ? "  (open)" : ""));
@@ -215,7 +236,7 @@ void App::serial_settle() {
 void App::serial_board() {
     if (!build_root().empty() && !build_ready_for(build_root())) return build_when_ready([this] { serial_board(); });
     const BuildTask* c = board_config();
-    if (!c) return notify("No run configuration has a board");
+    if (!c) return serial_dock_show(true);  // (no board's port to open: the docked picker, a port and a speed chosen there)
     if (!c->action.empty()) return firmware_monitor(*c);  // (an ESP-IDF or PlatformIO project's own board: appfirmware.cpp)
     const Board& b = c->board;
     std::string host, there;
@@ -534,5 +555,210 @@ std::string App::serial_dump() {
 }
 
 bool App::serial_ports_busy() const { return serialui_ && serialui_->busy; }
+
+
+// ---------------------------------------------------------------- the docked picker
+
+// The Serial button with no run configuration's board to open: a panel
+// docked along the bottom (where the serial tab will be) with the USB
+// serial ports plugged in, the speeds, and Open; a path may be typed
+// instead ("Open a port by path", the picker's box).
+void App::serial_dock_show(bool on) {
+    if (!serialui_) serialui_ = std::make_shared<SerialUi>();
+    SerialUi& u = *serialui_;
+    u.dock = on;
+    u.dock_hover = -1;
+    if (on) {
+        if (!u.dock_baud) u.dock_baud = cfg_.serial_baud;
+        serial_dock_rescan();
+    }
+    dirty_ = true;
+}
+
+bool App::serial_dock_on() const { return serialui_ && serialui_->dock; }
+
+void App::serial_dock_rescan() {
+    SerialUi& u = *serialui_;
+    if (u.busy) return;
+    serial_pick();
+    u.for_dock = true;
+}
+
+int App::serial_dock_px() const { return serial_dock_on() && studio_on() ? pt(196) : 0; }
+
+void App::serial_dock_open() {
+    SerialUi& u = *serialui_;
+    if (u.dock_sel < 0 || static_cast<size_t>(u.dock_sel) >= u.dock_rows.size()) return;
+    const SerialPortId id = u.dock_rows[static_cast<size_t>(u.dock_sel)].id;
+    SerialConfig cfg;
+    cfg.baud = u.dock_baud ? u.dock_baud : cfg_.serial_baud;
+    SerialReturn ret = SerialReturn::kCR;
+    serial_return_parse(cfg_.serial_line_end, &ret);
+    serial_dock_show(false);
+    serial_open(id, cfg, ret, nullptr);
+}
+
+void App::serial_dock_layout(int w, int h, FrameDesc& fd) {
+    const int ph = serial_dock_px();
+    if (!ph || !ui_ || !ui_->ok() || fd.popup_count + 1 >= std::size(fd.popups)) return;
+    SerialUi& u = *serialui_;
+    UiPaint& ui = *ui_;
+    const Chrome c = chrome();
+    const int x0 = std::min(chrome_left(), w), x1 = std::max(x0 + 1, w - right_px());
+    const int y1 = h - vim_px() - status_px(), y0 = y1 - ph;
+    static constexpr u32 kNone = 0;
+    Popup& p = fd.popups[fd.popup_count++];
+    p = Popup{};
+    p.x = x0, p.y = y0, p.w = x1 - x0, p.h = ph;
+    p.cols = p.rows = 1;
+    p.cells = &kNone;
+    p.pad_x = p.w;
+    p.border_px = 0;
+    ui.over_popups();
+    ui.unclip();
+    ui.rect(x0, y0, x1 - x0, ph, c.chrome);
+    ui.rect(x0, y0, x1 - x0, std::max(1, pt(1)), c.line);
+    u.spots.clear();
+    auto hot = [&](int kind, int arg) {
+        return u.dock_hover >= 0 && static_cast<size_t>(u.dock_hover) < u.spots.size() && u.spots[static_cast<size_t>(u.dock_hover)].kind == kind && u.spots[static_cast<size_t>(u.dock_hover)].arg == arg;
+    };
+    // The header: what it is, and its buttons (look again, hide).
+    const int hh = head_px();
+    ui.icon(UiIcon::kPlug, x0 + pt(14), y0 + (hh - pt(14)) / 2, pt(14), c.accent);
+    const int tw = ui.text(x0 + pt(36), y0, hh, "Serial", 12.5f, c.text, true);
+    ui.text(x0 + pt(36) + tw + pt(8), y0, hh, "No run configuration has a board: choose a port and a speed", 11.5f, c.muted, false, x1 - x0 - tw - pt(140));
+    {
+        const int bs = pt(22), by = y0 + (hh - bs) / 2;
+        int bx = x1 - pt(10) - bs;
+        if (hot(4, 0)) ui.rect(bx, by, bs, bs, c.hover, static_cast<float>(pt(3)));
+        ui.icon(UiIcon::kMinus, bx + pt(4), by + pt(4), bs - pt(8), c.muted);
+        u.spots.push_back({bx, by, bx + bs, by + bs, 4, 0});
+        bx -= bs + pt(4);
+        if (hot(3, 0)) ui.rect(bx, by, bs, bs, c.hover, static_cast<float>(pt(3)));
+        ui.icon(UiIcon::kRefresh, bx + pt(4), by + pt(4), bs - pt(8), u.busy ? c.accent : c.muted);
+        u.spots.push_back({bx, by, bx + bs, by + bs, 3, 0});
+    }
+    ui.rect(x0, y0 + hh, x1 - x0, 1, c.line);
+    // The ports, on the left.
+    const int side = std::min(pt(330), (x1 - x0) / 2);
+    const int lx0 = x0 + pt(8), lx1 = x1 - side - pt(8), ly0 = y0 + hh + pt(6), ly1 = y1 - pt(6);
+    const int rh = pt(24);
+    ui.clip(lx0, ly0, lx1, ly1);
+    if (u.dock_rows.empty()) {
+        ui.text(lx0 + pt(8), ly0, rh, u.busy ? "Looking for serial ports\xE2\x80\xA6" : "No USB serial ports are plugged in", 12, c.text);
+        if (!u.busy) ui.text(lx0 + pt(8), ly0 + rh, rh, "Plug a board in and look again, or open a port by its path", 11.5f, c.muted);
+    }
+    for (size_t i = 0; i < u.dock_rows.size(); ++i) {
+        const int y = ly0 + static_cast<int>(i) * rh;
+        if (y + rh > ly1) break;
+        const bool chosen = static_cast<int>(i) == u.dock_sel;
+        if (chosen) {
+            ui.rect(lx0, y, lx1 - lx0, rh, c.sel, static_cast<float>(pt(3)));
+            ui.rect(lx0, y + pt(4), pt(2), rh - pt(8), c.accent);
+        } else if (hot(0, static_cast<int>(i))) {
+            ui.rect(lx0, y, lx1 - lx0, rh, c.hover, static_cast<float>(pt(3)));
+        }
+        u.spots.push_back({lx0, y, lx1, y + rh, 0, static_cast<int>(i)});
+        const PortRow& r = u.dock_rows[i];
+        ui.rect(lx0 + pt(10), y + (rh - pt(7)) / 2, pt(7), pt(7), c.green);
+        const std::string port = base_name(r.id.path);
+        const int pw = ui.text(lx0 + pt(24), y, rh, port, 12, c.text, chosen, (lx1 - lx0) / 2);
+        std::string about = r.id.name;
+        if (!r.id.serial.empty()) about += " \xC2\xB7 " + r.id.serial;
+        if (!r.id.host.empty()) about += " \xC2\xB7 on " + r.id.host;
+        ui.text(lx0 + pt(24) + pw + pt(10), y, rh, about, 11.5f, c.muted, false, lx1 - lx0 - pw - pt(40));
+    }
+    ui.unclip();
+    // The speed and Open, on the right.
+    const int sx0 = x1 - side, sx1 = x1 - pt(14);
+    ui.rect(sx0 - pt(1), y0 + hh, 1, ph - hh, c.line);
+    int y = ly0;
+    ui.text(sx0 + pt(12), y, pt(18), "Speed", 11, c.muted, true);
+    y += pt(22);
+    static constexpr u32 kChips[] = {9600, 19200, 57600, 115200, 230400, 460800, 921600, 1000000};
+    int x = sx0 + pt(12);
+    for (u32 b : kChips) {
+        const std::string t = std::to_string(b);
+        const int cw = ui.text_w(t, 11.5f) + pt(16), chh = pt(22);
+        if (x + cw > sx1) x = sx0 + pt(12), y += chh + pt(6);
+        const bool on = u.dock_baud == b;
+        if (on) ui.rect(x, y, cw, chh, c.wash, static_cast<float>(pt(3)));
+        ui.frame(x, y, cw, chh, on ? c.accent : hot(1, static_cast<int>(b)) ? c.muted : c.line, on ? c.wash : c.chrome, static_cast<float>(pt(3)), std::max(1, pt(1)));
+        ui.text_mid(x + cw / 2, y, chh, t, 11.5f, on ? c.accent : c.text, on);
+        u.spots.push_back({x, y, x + cw, y + chh, 1, static_cast<int>(b)});
+        x += cw + pt(6);
+    }
+    y += pt(22) + pt(14);
+    {
+        const bool can = !u.dock_rows.empty();
+        const int bw = pt(96), bh = pt(26);
+        ui.rect(sx0 + pt(12), y, bw, bh, can ? c.accent : c.field, static_cast<float>(pt(3)));
+        ui.text_mid(sx0 + pt(12) + bw / 2, y, bh, "Open", 12, can ? c.on_accent : c.muted, true);
+        if (can) u.spots.push_back({sx0 + pt(12), y, sx0 + pt(12) + bw, y + bh, 2, 0});
+        const int lx = sx0 + pt(12) + bw + pt(14);
+        const int lw = ui.text(lx, y, bh, "Open a port by path\xE2\x80\xA6", 11.5f, hot(5, 0) ? c.accent : c.muted);
+        u.spots.push_back({lx, y, lx + lw, y + bh, 5, 0});
+    }
+}
+
+bool App::serial_dock_in(int px, int py) {
+    const int ph = serial_dock_px();
+    if (!ph) return false;
+    const int y1 = px_h_ - vim_px() - status_px();
+    return px >= std::min(chrome_left(), px_w_) && px < px_w_ - right_px() && py >= y1 - ph && py < y1;
+}
+
+bool App::serial_dock_hover(int px, int py) {
+    if (!serial_dock_on()) return false;
+    SerialUi& u = *serialui_;
+    int hit = -1;
+    if (serial_dock_in(px, py))
+        for (size_t i = 0; i < u.spots.size(); ++i)
+            if (px >= u.spots[i].x0 && px < u.spots[i].x1 && py >= u.spots[i].y0 && py < u.spots[i].y1) hit = static_cast<int>(i);
+    if (hit == u.dock_hover) return false;
+    u.dock_hover = hit;
+    dirty_ = true;
+    return true;
+}
+
+bool App::serial_dock_mouse_down(int px, int py, int clicks) {
+    if (!serial_dock_in(px, py)) return false;
+    SerialUi& u = *serialui_;
+    for (const SerialUi::Spot& s : u.spots)
+        if (px >= s.x0 && px < s.x1 && py >= s.y0 && py < s.y1) {
+            serial_dock_act(s.kind, s.arg, clicks);
+            break;
+        }
+    dirty_ = true;
+    return true;
+}
+
+void App::serial_dock_act(int kind, int arg, int clicks) {
+    SerialUi& u = *serialui_;
+    switch (kind) {
+        case 0:
+            u.dock_sel = arg;
+            if (clicks >= 2) serial_dock_open();
+            break;
+        case 1: u.dock_baud = static_cast<u32>(arg); break;
+        case 2: serial_dock_open(); break;
+        case 3: serial_dock_rescan(); break;
+        case 4: serial_dock_show(false); break;
+        case 5:
+            serial_dock_show(false);
+            serial_pick();
+            break;
+        default: break;
+    }
+    dirty_ = true;
+}
+
+std::string App::serial_dock_dump() {
+    if (!serial_dock_on()) return "serial dock: closed";
+    const SerialUi& u = *serialui_;
+    std::string out = "serial dock: " + std::to_string(u.dock_rows.size()) + " ports, " + std::to_string(u.dock_baud);
+    if (u.busy) out += ", looking";
+    return out;
+}
 
 }  // namespace blit

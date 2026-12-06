@@ -7,6 +7,7 @@
 #include <ctime>
 
 #include "app.hpp"
+#include "uipaint.hpp"
 #include "tests.hpp"
 #include "look.hpp"
 #include "remote.hpp"
@@ -620,6 +621,7 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
         mix(static_cast<u64>(t.drop + 1));
         mix(static_cast<u64>(t.hover + 1));
         mix(keys);
+        mix(ui_ && studio_on() ? 7 : 3);
         for (const std::shared_ptr<Doc>& d : pane_->docs) {
             mix(d->id);
             mix(d->ed.modified());
@@ -636,10 +638,12 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
         // the close mark, a space.
         t.spans.resize(pane_->docs.size());
         int at = 0;
+        const bool studio = ui_ && studio_on();  // (the labels in the UI face, drawn over the bar: as many columns as they take)
         for (size_t i = 0; i < pane_->docs.size(); ++i) {
             TabBar::Span& s = t.spans[i];
             s.x0 = at;
-            s.mark = at + 4 + static_cast<int>(width_of(labels[i])) + 1;
+            const int label_cols = studio ? (ui_->text_w(labels[i], 12.5f) + cw - 1) / cw : static_cast<int>(width_of(labels[i]));
+            s.mark = at + 4 + label_cols + 1;
             s.x1 = s.mark + 2;
             at = s.x1;
         }
@@ -675,7 +679,7 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
             }
             if (c >= 0 && c < static_cast<int>(cols)) box.put(font, 0, static_cast<u32>(c), s.substr(i), ink, style);
         };
-        for (size_t i = 0; i < pane_->docs.size(); ++i) {
+        for (size_t i = 0; i < pane_->docs.size() && !studio; ++i) {
             const TabBar::Span& s = t.spans[i];
             if (s.x1 <= t.scroll || s.x0 - t.scroll >= static_cast<int>(cols)) continue;
             const bool front = i == pane_->tab, changed = pane_->docs[i]->ed.modified();
@@ -703,8 +707,8 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
                 for (int c = s.x0; c < s.x1; ++c)
                     if (u32* p = cell(c)) *p |= front ? kCellSelected : kCellHover;
         }
-        text(t.plus, "+", kInkMuted, 0);
-        if (t.hover == static_cast<int>(t.spans.size()))
+        if (!studio) text(t.plus, "+", kInkMuted, 0);
+        if (!studio && t.hover == static_cast<int>(t.spans.size()))
             for (int c = t.plus - 1; c <= t.plus + 1; ++c)
                 if (u32* p = cell(c)) *p |= kCellHover;
         // Where a tab being dragged in from another split would go.
@@ -731,6 +735,10 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
     p.cells = t.box.cells.data();
     p.border_px = 0;
     p.sel = theme_.bg;  // the tab in front is the colour of the text under it
+    if (ui_ && studio_on()) {
+        studio_tabs(fd, focused, keys);
+        return;
+    }
     // Each lit tab is a rounded box, a little taller than its letters and
     // with a gap to the next. (Not reaching out into the margin, as a lit
     // row does: a tab has blank cells of its own either side.) And once text

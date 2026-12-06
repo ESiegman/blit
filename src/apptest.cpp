@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <fnmatch.h>
@@ -371,6 +373,7 @@ void App::test_find() {
         std::string said;  // (pytest's last line, or its Python's: why none were found)
         if (python) {
             f.python = App::py_wait(py, root, root);  // (the project's, waited for on this worker thread: another machine's, as it names it)
+            if (std::getenv("BLIT_TRACE_TESTS")) std::fprintf(stderr, "trace: tests in %s by %s\n", root.c_str(), f.python.c_str());
             std::string out;
             fs_run(root, exports + python_module(f.python, "pytest") + " --collect-only -q 2>&1", &out, 60000);
             for (TestCase& t : parse_pytest_collect(out)) f.tests.push_back(std::move(t));

@@ -590,7 +590,7 @@ void App::vim_after(u32 result) {
     pane_->cache_rev = ~0ull;  // (the selection may have changed with the cursor where it was)
     bool scrolled = false;
     auto keep_errors = [&] {  // (what Vim said was wrong, for :messages)
-        for (const std::string& e : vim_.take_errors()) keep_message(e);
+        for (const std::string& e : vim_.take_errors()) keep_message(e, kError);
     };
     keep_errors();
     for (const VimRequest& q : vim_.take()) {
@@ -790,7 +790,7 @@ void App::vim_layout(int w, int h, FrameDesc& fd) {
     if (!tall || fd.popup_count >= std::size(fd.popups)) return;
     VimUi& u = *vimui_;
     const int cw = font_->cell_w(), ch = font_->cell_h();
-    const int x = std::min(panel_px(), w), width = std::max(1, w - x), pad_x = look().edge;
+    const int x = std::min(chrome_left(), w), width = std::max(1, w - x - right_px()), pad_x = look().edge;
     const u32 cols = static_cast<u32>(std::max(1, (width - 2 * pad_x) / cw));
     const bool command = vim_.mode() == Vim::kCommand;
     std::string status = vim_.status();

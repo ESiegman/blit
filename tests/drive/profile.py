@@ -10,6 +10,8 @@ import re
 import shutil
 import subprocess
 
+import drive
+
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
 
@@ -67,7 +69,12 @@ def test_recorded_here(t):
     t.check("the flame graph from the keyboard: Space zooms into the chosen function, Esc back out a level", " ".join(re.findall(r"zoom [a-z]*", got)), "zoom inner zoom outer")
     got = run(t, "prof:program=%s/spin;prof:args=40;prof:annotate=off;profrecord;profwait;frame;open:%s/spin.c;frame;profdump" % (here, here))
     t.check("inline performance labels turned off", got, "1 profiles; spin by %s, 1 thread, over 10%%: inner@spin.c outer@spin.c" % prof)
-    got = run(t, "prof:program=%s/spin;prof:args=20;profrecord;profwait;frame;open:%s/spin.c;frame;dump:tabs;click:200,12;drag:300,100;drag:760,250;release;frame;dump:moved" % (here, here))
+    # (Where the profile's tab is, and the split's right half, from the frame's layout.)
+    lay = drive.Layout(t.once("prof:program=%s/spin;prof:args=20;profrecord;profwait;frame;open:%s/spin.c;frame;layoutdump" % (here, here), size="1600x900"))
+    sp = lay.splits[0]
+    tab = next(name for name in sp.tabs if re.fullmatch(r"[0-9][0-9]:[0-9][0-9]:[0-9][0-9]", name))
+    (tx, ty), (rx, ry) = sp.tab(tab), sp.at(0.9, 0.5)
+    got = run(t, "prof:program=%s/spin;prof:args=20;profrecord;profwait;frame;open:%s/spin.c;frame;dump:tabs;click:%d,%d;drag:%d,%d;drag:%d,%d;release;frame;dump:moved" % (here, here, tx, ty, tx + 100, ty + 90, rx, ry))
     t.check(
         "a profile's tab is a tab like a file's: dragged into a split of its own",
         re.sub(r"[0-9][0-9]:[0-9][0-9]:[0-9][0-9]", "hh:mm:ss", got),

@@ -125,7 +125,7 @@ void App::for_each_pane(std::function_ref<void()> fn) {
 // divided the way the tree says.
 void App::place_panes(int w, int h) {
     if (!split_ || !font_) return;
-    place_node(*split_, std::min(panel_px(), w), 0, w, std::max(1, h - vim_px() - status_px()));  // (the bottom lines are the command line's and the status bar's)
+    place_node(*split_, std::min(chrome_left(), w), toolbar_px(), std::max(std::min(chrome_left(), w) + 1, w - right_px()), std::max(toolbar_px() + 1, h - vim_px() - status_px() - serial_dock_px()));  // (the bottom lines are the command line's and the status bar's; above them, the serial picker when it is docked)
     for_each_pane([this] {  // (never past the pane's own edges, however little room it has)
         pane_->text_y = std::min(pane_->y0 + tabs_px() + crumbs_px(*pane_), pane_->y1);
         pane_->text_x = std::min(pane_->x0 + gutter_px(), pane_->x1);
@@ -589,7 +589,7 @@ bool App::splits_mouse_motion(const SDL_MouseMotionEvent& m) {
     for (const std::unique_ptr<Pane>& p : panes_)
         if (p->id == d.pane) src = p.get();
     if (d.kind == kDragFile) {
-        if (px < panel_px()) {
+        if (px < chrome_left()) {
             nowhere();
             return true;
         }
@@ -840,6 +840,7 @@ void App::splits_carry_layout(int w, int h, FrameDesc& fd) {
         p.y = std::clamp(static_cast<int>(d.y * density_) + ch / 2, 0, std::max(0, px_h_ - p.h));
         p.cells = d.ghost.cells.data();
         p.border_px = static_cast<float>(l.hair);
+        p.ui = true;
         fx_float(p, kFxGhost);
         if (l.box > 0) p.opacity *= 0.94f;  // (what it is over shows through a little)
     }

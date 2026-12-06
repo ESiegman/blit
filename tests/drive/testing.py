@@ -177,6 +177,7 @@ def test_the_projects_pytest(t):
     # report made in the run configuration's environment too.
     V = venv_project(t)
     f = V + "/tests/test_v.py"
+    t.env["BLIT_TRACE_TESTS"] = "1"
     got = last(out(t, "workdir:%s;frame;builddump;command:Run the tests;testdump" % V, f))
     t.check("pytest in the project's .venv: found and run", got, "tests/test_v.py: +test_one xtest_two +test_p[1] +test_p[2] | here: 1+ 5x 10+ 10+")
     got = last(out(t, "workdir:%s;frame;testdump;vim:11G;command:Run the test at the cursor;testdump" % V, f))

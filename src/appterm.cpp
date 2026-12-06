@@ -484,6 +484,20 @@ void App::TermDock::enter(App& a, bool fresh, const std::string& dir_given) {
 }
 
 // Ctrl+`: the terminal with the keyboard; from there, the text again.
+// The strip's Terminal button: the terminals' split on show, its terminal in front.
+void App::dock_terminal() { TermDock::enter(*this, false); }
+
+// What the bottom panel has in front: 0 nothing (hidden), 1 a terminal (or
+// anything else), 2 a board's serial monitor, 3 the debug console.
+int App::dock_tool() {
+    Pane* const p = dock_pane();
+    if (!p || !p->doc) return 0;
+    if (debug_console_doc(*p->doc)) return 3;
+    for (const auto& [doc, tab] : term_serials())
+        if (doc && doc->id == p->doc->id) return 2;
+    return 1;
+}
+
 void App::term_toggle() {
     Pane* const p = dock_pane();
     if (p && p == pane_ && !panel_has_keyboard() && !find_open_) {

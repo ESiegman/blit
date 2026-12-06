@@ -608,6 +608,8 @@ void App::settings_lay(Doc& d) {
     h->style = std::move(style);
     h->seal();
     d.marks = std::move(h);
+    d.ui_face = true;      // (a page: in the UI face, in the studio frame)
+    d.no_numbers = true;
     d.style_bits[1] = kInkAdded << kCellInkShift;
     d.style_bits[3] = kInkAccent << kCellInkShift;
     d.style_bits[4] = kInkMuted << kCellInkShift;

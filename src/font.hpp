@@ -206,6 +206,17 @@ public:
     // sequence.
     u32 sequence_glyph(const u32* cps, size_t n);
 
+    // What a slot shows, for a picture of it in another face (the chrome's
+    // UI face over a popup's cells): the character, with its style in bits
+    // 21 and up and, on the right half of a wide one, kRightHalf; 0 when it
+    // is not one character (a ligature, a mark over another, an icon).
+    static constexpr u32 kRightHalf = 1u << 28;
+    u32 slot_char(u32 slot) const {
+        slot &= 0xFFFF;
+        if (slot < kAsciiSlots) return (slot & 127) | ((slot >> kStyleShift) << 21);
+        return slot < slot_cp_.size() ? slot_cp_[slot] : 0;
+    }
+
     // Changes whenever previously returned slots became invalid; never the
     // same as another font's (one that takes this one's place).
     u32 generation() const { return generation_; }
@@ -338,6 +349,13 @@ private:
     int colour_index_ = 0;
     std::unique_ptr<class Shaper> colour_shaper_;  // (elsewhere than a Mac: the colour font's sequences shaped)
     std::vector<u8> colour_marks_ = std::vector<u8>(0x10000, 0);
+    std::vector<u32> slot_cp_ = std::vector<u32>(0x10000, 0);  // (slot_char's answers)
+    void note_slot(u32 packed, u32 cp, u32 style) {
+        const u32 slot = packed & 0x1FFF;
+        if (slot < kAsciiSlots || slot + 1 >= slot_cp_.size()) return;
+        slot_cp_[slot] = cp | (style << 21);
+        if (packed & kWide) slot_cp_[slot + 1] = cp | (style << 21) | kRightHalf;
+    }
     u32 colour_used_ = 0, colour_lowest_ = ~0u;
 #if !defined(__APPLE__)
     bool colour_tried_ = false;

@@ -166,6 +166,7 @@ class Test:
                 "BLIT_PRJXRAY_URL": "file://" + self.path("prjxray"),  # (never GitHub's: tests/drive/hdl.py writes one there)
                 "BLIT_APPEARANCE": "dark",
                 "BLIT_CELL": "16x31",
+                "BLIT_FRAME_ROOM": "1",  # (the size asked for is the room inside the toolbar and strips: src/app.cpp)
                 "BLIT_DOCSETS": "",  # (no docsets but a test's own: not Dash's or Zeal's here)
             }
         )
@@ -269,3 +270,72 @@ def wait_for(cond, seconds=10, step=0.02):
             return True
         time.sleep(step)
     return cond()
+
+
+class Layout:
+    """Where the frame's parts are, from a script's layoutdump (window
+    coordinates, what click: and drag: take), so a test clicks on a tab, a
+    split's middle or a minimap wherever the frame puts them.
+
+    window: (w, h); toolbar, strip, right: (from, to); panel: (x0, x1, y0)
+    or None; splits: left to right, then top to bottom, each a Split; keys:
+    the split with the keyboard."""
+
+    class Split:
+        def __init__(self, line):
+            import re
+
+            self.keys = line.startswith("*")
+            m = re.search(r"split (-?\d+),(-?\d+)-(-?\d+),(-?\d+) text (-?\d+),(-?\d+)", line)
+            self.x0, self.y0, self.x1, self.y1, self.text_x, self.text_y = (int(v) for v in m.groups())
+            m = re.search(r" bar (\d+)-(\d+)", line)
+            self.bar = (int(m.group(1)), int(m.group(2))) if m else None
+            self.tabs = {}  # name: (left, right, close mark)
+            for name, a, b, c in re.findall(r" (\S+)@(-?\d+)-(-?\d+)~(-?\d+)", line):
+                self.tabs[name] = (int(a), int(b), int(c))
+            m = re.search(r" \+@(-?\d+)", line)
+            self.plus = int(m.group(1)) if m else None
+            m = re.search(r" map (-?\d+),(-?\d+)-(-?\d+),(-?\d+)", line)
+            self.map = tuple(int(v) for v in m.groups()) if m else None
+
+        def bar_y(self):
+            return (self.bar[0] + self.bar[1]) // 2
+
+        def tab(self, name):
+            """The middle of a tab."""
+            a, b, _ = self.tabs[name]
+            return ((a + b) // 2, self.bar_y())
+
+        def middle(self):
+            return ((self.x0 + self.x1) // 2, (self.text_y + self.y1) // 2)
+
+        def at(self, fx, fy):
+            """The point FX of the way across its text and FY of the way down."""
+            return (int(self.x0 + fx * (self.x1 - self.x0)), int(self.text_y + fy * (self.y1 - self.text_y)))
+
+    def __init__(self, lines):
+        import re
+
+        self.splits = []
+        self.panel = None
+        self.window = None
+        for l in lines:
+            if l.startswith("window "):
+                m = re.match(r"window (\d+)x(\d+)", l)
+                self.window = (int(m.group(1)), int(m.group(2)))
+                for k in ("toolbar", "strip", "right"):
+                    m = re.search(r"\| %s (\d+)-(\d+)" % k, l)
+                    setattr(self, k, (int(m.group(1)), int(m.group(2))))
+                m = re.search(r"\| panel (\d+)-(\d+) from (\d+)", l)
+                self.panel = tuple(int(v) for v in m.groups()) if m else None
+            elif l.startswith("split ") or l.startswith("*split "):
+                self.splits.append(Layout.Split(l))
+        if self.window is None:
+            raise Failed("no layoutdump in %r" % lines[-5:])
+        self.splits.sort(key=lambda s: (s.x0, s.y0))
+        self.keys = next((s for s in self.splits if s.keys), None)
+
+
+def xy(p):
+    """A point as a script's click: takes it."""
+    return "%d,%d" % p

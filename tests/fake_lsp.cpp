@@ -644,12 +644,24 @@ void highlight(Value id, Value params) {
     const std::string w = word_at(offset_of(params["position"]));
     std::string r = "[";
     bool first = true;
+    // (The places come in order: the line and column carried along from
+    // one to the next, not counted from the text's start for each, which
+    // for a word on every line of a big file took seconds.)
+    size_t at = 0;
+    long at_line = 0, at_ch = 0;
+    auto position = [&](size_t off) {
+        for (; at < off && at < text.size(); ++at) {
+            const unsigned char b = static_cast<unsigned char>(text[at]);
+            if (b == '\n') ++at_line, at_ch = 0;
+            else if (utf16) at_ch += ((b & 0xC0) != 0x80) + (b >= 0xF0);
+            else ++at_ch;
+        }
+        return "{\"line\":" + std::to_string(at_line) + ",\"character\":" + std::to_string(at_ch) + "}";
+    };
     for (const size_t a : places_of(text, w)) {
         if (!first) r += ',';
         first = false;
-        r += "{\"range\":";
-        range_json(r, a, a + w.size());
-        r += ",\"kind\":1}";
+        r += "{\"range\":{\"start\":" + position(a) + ",\"end\":" + position(a + w.size()) + "},\"kind\":1}";
     }
     r += "]";
     reply(id, r);

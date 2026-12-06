@@ -48,7 +48,9 @@ def run(t, script, size=NARROW, init=None, keep=False):
     """The last line the script prints, README.md open in work/ (afresh,
     unless `keep`: as the run before left it)."""
     w = t.path("work") if keep else fresh(t)
-    env = {"BLIT_INIT": init} if init else None
+    env = {"BLIT_FRAME_ROOM": "0"}  # the box is a share of the whole window, so the window is the size given
+    if init:
+        env["BLIT_INIT"] = init
     return last(t.once("workdir:%s;frame;%s" % (w, script), w + "/README.md", size=size, env=env))
 
 

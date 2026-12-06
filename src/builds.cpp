@@ -1401,7 +1401,7 @@ int Builds::build_wait_ms() const {
     if (!host_.front()) return -1;
     const State& u = *s_;
     const State::Run* r = u.ticking();
-    if (!r || !((r->doc == u.doc && u.reserve) || (host_.panel_px() > 0 && host_.panel_tab() == 5))) return -1;  // (5: the Build tab)
+    if (!r || !((r->doc == u.doc && (u.reserve || host_.toolbar())) || (host_.panel_px() > 0 && host_.panel_tab() == 5))) return -1;  // (5: the Build tab)
     const u64 ran = now_ns() - r->started_ns;
     if (static_cast<i64>(ran / 1'000'000'000ull) != u.clock_shown) return 0;
     return static_cast<int>((1'000'000'000ull - ran % 1'000'000'000ull) / 1'000'000ull) + 1;
@@ -1978,6 +1978,7 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
         }
         shown = fit_text(shown, room);
         if (room) put(box, font, y, c + 2, shown, in);
+        if (room && !last && !run) box.code(y, c + 2);  // (its command: in the code font)
 #if BLIT_DEV
         u.drawn_rows.push_back(t.name + ": " + after);
         u.drawn_shown.push_back(t.name + ": " + (room ? shown : std::string()));

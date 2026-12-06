@@ -612,6 +612,7 @@ struct App::Find {
     const FindPreview::Got* pv_inked = nullptr;
     u64 pv_theme = ~0ull;
     u32 list_cols = 0;  // the rows' columns, with a preview beside them (0: the box's)
+    std::vector<u16> code_from;  // (each row's: where what is in the code font starts, Popup::code_from)
     u32 pv_rows = 0;    // the preview's rows (beside: the list's; under it, its own)
     bool pv_beside = false;
 
@@ -1556,6 +1557,7 @@ void App::Find::load_commands(App& a) {
     f.item_syms.clear();
     f.item_ids.clear();
     for (PaletteItem& it : a.palette_items()) {
+        if (!a.lab_allows(it.title)) continue;  // (a kind of target the project does not have: an FPGA's, with no FPGA)
         std::string words = it.title + " " + it.keys;
         // (Words a command is looked for by that its name does not have.)
         static constexpr std::pair<std::string_view, std::string_view> kAlso[] = {{"Choose the probe\xE2\x80\xA6", " board cable port"}};
@@ -2775,6 +2777,12 @@ bool App::find_typed(const char* text) {
         f.chord_query = f.all = false;
         f.typed.clear();
     }
+    // (Search everywhere, empty: ">" goes to the commands alone, ":" to a line, as in other editors.)
+    if (const std::string_view t = text; f.mode == kFindAll && f.typed.empty() && (t == ">" || t == ":")) {
+        if (t == ">") palette_open();
+        else find_open(kFindNames, ":");
+        return true;
+    }
     f.typed += text;
     find_query();
     return true;
@@ -3131,6 +3139,14 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         // line down between, and the preview the rest.
         const u32 lc = f.pv_beside ? (text ? cols / 2 : cols * 2 / 5) : cols;
         f.list_cols = f.pv_beside ? lc : 0;
+        // In the UI face but for what is typed, the lines found (paths and
+        // code) and the preview: those in the code font.
+        f.code_from.assign(rows, 0xFFFF);
+        for (u32 r = 0; r < fields && r < rows; ++r) f.code_from[r] = static_cast<u16>(std::min<u32>(label_w + 2, 0xFFFE));
+        for (u32 r = fields; r < rows - 1; ++r) {
+            if (text || (under && r >= fields + f.list_rows)) f.code_from[r] = 0;
+            else if (f.pv_beside) f.code_from[r] = static_cast<u16>(lc);
+        }
 
         auto icon = [&](u32 row, u32 col, const FileIcon& ic) {
             if (col + 2 > cols) return;
@@ -3432,6 +3448,9 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
     p.border_px = static_cast<float>(l.hair);
     p.tones = &f.tones[0][0];
     p.palette = &f.palette[0][0];
+    p.ui = true;
+    p.code_inks = ((1u << kInkSyntaxEnd) - 1) & ~((1u << kInkSwatch) - 1);  // (the swatches' and the preview's)
+    if (f.code_from.size() == p.rows) p.code_from = f.code_from.data();
     f.rect = {p.x, p.y, p.w, p.h};
     fx_float(p, kFxFinder);
 }

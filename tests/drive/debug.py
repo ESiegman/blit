@@ -81,11 +81,16 @@ def system_frames(s):
     return re.sub(r"(main@[0-9]+) (start|___lldb_unnamed_symbol_[0-9]+)(@[0-9]+)?", r"\1", s)
 
 
+def rows_unplaced(s):
+    """A treedump's rows without where they are down the window (the frame's to say), in a line of " ;; " parts."""
+    return " ;; ".join(re.sub(r"@[0-9]+", "", p) if p.startswith("tree:") else p for p in s.split(" ;; "))
+
+
 def check(t, what, got, want):
     # (The status bar's icon beside another machine is the font's, where it has
     # one; and it says "no colours" where the C grammar is not installed.)
-    got = sort_vars(system_frames(got.replace("⇄ ", "").replace(" (no colours)", "")))
-    t.check(what, got, sort_vars(want))
+    got = sort_vars(system_frames(rows_unplaced(got.replace("⇄ ", "").replace(" (no colours)", ""))))
+    t.check(what, got, sort_vars(rows_unplaced(want)))
 
 
 def run(t, script, file=None, env=None):

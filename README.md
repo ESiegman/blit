@@ -11,6 +11,15 @@ before it stays; [BENCH.md](BENCH.md) has the numbers.
 
 ![blit on a small C++ project: the files, the code, and the README's preview beside it](docs/media/hero.png)
 
+The window is a toolbar (the project and branch, what the build is doing,
+the task and target, Build, Run, Debug and Search everywhere), a strip of
+tools down each side (the project's files, its targets, Git, problems,
+builds, the debugger, tests and the profiler on the left; the inspector,
+the outline, local history and messages on the right) and the splits
+between them, all in the theme's colours. What it offers follows the code:
+a board, an FPGA or a GPU target shows up when the project has that kind
+of code, and its commands once its tools are here.
+
 ## Code that knows what it is
 
 clangd, pyright and any other language server, several at once (each file

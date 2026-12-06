@@ -44,6 +44,12 @@ done
     )
     t.write("bin/espefuse", '#!/bin/sh\necho "espefuse $*" >>"$LOG"\ncat "%s/efuse-summary.txt"\n' % here, 0o755)
     t.env["PATH"] = t.path("bin") + os.pathsep + t.env["PATH"]
+    # The tasks run in a login shell, whose start on macOS (path_helper)
+    # puts /etc/paths.d's folders first: Homebrew's real probe-rs and
+    # espefuse would come before these. The home's profile puts them back
+    # in front, as a user's own profile does.
+    for profile in (".zprofile", ".profile", ".bash_profile"):
+        t.write("home/" + profile, 'PATH="%s:$PATH"\n' % t.path("bin"))
     return t.path("p")
 
 

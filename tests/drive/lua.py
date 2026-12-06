@@ -104,14 +104,14 @@ def test_choosing_a_theme(t):
     t.check(
         "the list, the one in use chosen; each put on as it is come to, Esc puts it back",
         run(t, "command:Choose a theme;finddump;key:Down;key:Down;lua:print(blit.opt.theme.dark);key:Escape;lua:print(blit.opt.theme.dark)"),
-        "pick [] 5 : >blit-dark blit-light rose-pine rose-pine-dawn rose-pine-moon ; rose-pine ; blit-dark",
+        "pick [] 7 : >blit-dark blit-light graphite paper rose-pine rose-pine-dawn ; graphite ; blit-dark",
     )
     fresh(t)
     init(t, '\n  blit.opt.theme.dark = "blit-light" -- for now\n')
     t.check(
         "Enter: put on, and the line that sets it changed, in init.lua's tab, unsaved",
         run(t, "command:Choose a theme;key:Down;key:Return;frame;dump;vimdump;lua:print(blit.opt.theme.dark, blit.info(0).modified)"),
-        '>[a.txt init.lua*] ; NORMAL |  | 2:3 |   blit.opt.theme.dark = "rose-pine" -- for now ; rose-pine\ttrue',
+        '>[a.txt init.lua*] ; NORMAL |  | 2:3 |   blit.opt.theme.dark = "graphite" -- for now ; graphite\ttrue',
     )
     fresh(t)
     got = run(t, "command:Choose a theme;text:moon;key:Return;vimdump")
@@ -176,7 +176,7 @@ def test_keys(t):
     t.check("Option and a letter: what it types goes with it", run(t, "text:i;key:alt+J;text:∆;vimdump"), "alt j ; INSERT | -- INSERT -- | 1:1 | one")
     fresh(t)
     init(t, 'blit.map("n", "Q", "dd")\nblit.unmap("n", "Q")\nblit.map("x", "<leader>y", function() print(blit.selection()) end)\nblit.map("o", "q", "w")\n')
-    t.check("unmap; Visual mode; an operator waiting", run(t, "text:Q;text:ve\\y;key:Escape;text:0dq;vimdump"), "one\t1\t1\t1\t4 ; NORMAL |  | 1:1 | ")
+    t.check("unmap; Visual mode; an operator waiting", run(t, "text:Q;text:ve y;key:Escape;text:0dq;vimdump"), "one\t1\t1\t1\t4 ; NORMAL |  | 1:1 | ")
     fresh(t)
     t.check(
         ":nnoremap and :nmap",
@@ -189,7 +189,7 @@ def test_keys(t):
     t.check("without Vim's modes the Insert mode mappings are the ones", run(t, "key:gui+K;text:ab;text:a;luawait:1100;lua:print(blit.lines(0, 1, 1)[1])"), "cmd k, no modes ; Xaone")
     fresh(t)
     init(t, 'blit.map("n", "<leader>h", function() blit.feed("ihi<Esc>") blit.normal("j") end)\n')
-    t.check("blit.feed and blit.normal", run(t, "text:\\h;vimdump"), "NORMAL |  | 2:2 | two")
+    t.check("blit.feed and blit.normal", run(t, "text: h;vimdump"), "NORMAL |  | 2:2 | two")
 
 
 def test_commands(t):
@@ -304,7 +304,7 @@ end)
     )
     t.check(
         "set_lines: replace, before, take away, after; one undo step",
-        run(t, "text:\\t;text:u;lua:print((blit.text():gsub('\\n', '|')))"),
+        run(t, "text: t;text:u;lua:print((blit.text():gsub('\\n', '|')))"),
         "zero|one|TWO|two and a half|last| ; a.txt\t5\ttrue\t ; one|two|three|",
     )
     fresh(t)
@@ -342,7 +342,7 @@ end)
     )
     t.check(
         "select (items of any kind), Esc, input, a picker another box replaced",
-        run(t, "text:\\p;text:an;finddump;key:Return;text:\\p;key:Escape;text:\\i;text:c;key:Return;text:\\i;key:cmd+P;key:Escape"),
+        run(t, "text: p;text:an;finddump;key:Return;text: p;key:Escape;text: i;text:c;key:Return;text: i;key:cmd+P;key:Escape"),
         "pick [an] 1 : >banana ; banana 2 ; nothing ; typed abc ; typed nil",
     )
     fresh(t)
@@ -357,7 +357,7 @@ end)
     )
     t.check(
         "boxes: shut by Esc, never, by the clock",
-        run(t, "text:\\f;luadump;key:Escape;luadump;lua:blit.ui.close(1);luadump"),
+        run(t, "text: f;luadump;key:Escape;luadump;lua:blit.ui.close(1);luadump"),
         "lua | maps 1 | commands 4 | handlers 0 | timers 0 | floats 3 [a box] [stays] [goes] | toasts 0 ; lua | maps 1 | commands 4 | handlers 0 | timers 0 | floats 1 [stays] | toasts 0 ; lua | maps 1 | commands 4 | handlers 0 | timers 0 | floats 1 [stays] | toasts 0",
     )
     fresh(t)
@@ -382,7 +382,7 @@ blit.notify("an error", "error")
     t.check("marks, the bottom line, messages", run(t, "luadump"), "a warning ; an error ; lua | maps 0 | commands 4 | handlers 1 | timers 0 | floats 0 | toasts 2")
     fresh(t)
     init(t, 'blit.ui.status("on the right")\n')
-    t.check("blit.ui.status: in the status bar (kept over the indentation, where there is not room for all)", run(t, "workdir:%s;frame;statusdump" % t.W), "NORMAL a.txt | on the right Ln 1, Col 1 LF Plain text")
+    t.check("blit.ui.status: in the status bar (kept over the indentation, where there is not room for all)", run(t, "workdir:%s;frame;statusdump" % t.W), "NORMAL a.txt | on the right Ln 1, Col 1 Tabs LF Plain text")
     # Marks put in out of order are drawn as the same marks put in in order.
     fresh(t)
     in_order, shot = t.path("in_order.bmp"), t.path("shot.bmp")

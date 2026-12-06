@@ -760,6 +760,19 @@ int App::run_bench() {
 //   remotestream:BYTES     a program on the machine of the file in front writes that many bytes, read here only after a
 //                          second; print how many came and whether no more than a few MB were held here meanwhile
 // Scrolling is settled instantly, so the next event sees the final view.
+// A script's point written as @ROW,COL: that row and column
+// of the split in front's text as it is on screen (from 0: the first row
+// under its tab bar and breadcrumbs, the first column right of its line
+// numbers), wherever the frame puts the split; in window coordinates.
+bool App::script_at(const std::string& arg, float* x, float* y) const {
+    int row = 0, col = 0;
+    if (arg.empty() || arg[0] != '@' || !pane_ || !font_ || std::sscanf(arg.c_str(), "@%d,%d", &row, &col) != 2) return false;
+    const int cw = font_->cell_w(), ch = font_->cell_h();
+    *x = static_cast<float>(pane_->text_x + pad_x_ + col * cw + cw / 4) / density_;  // (its left quarter: a click there puts the caret before it)
+    *y = static_cast<float>(pane_->text_y + row * ch + ch / 2) / density_;
+    return true;
+}
+
 void App::run_script(const char* script) {
     std::string_view rest = script;
     if (!script_clock_ns_) script_clock_ns_ = now_ns();
@@ -966,7 +979,7 @@ void App::run_script(const char* script) {
             sync_panel();
         } else if (verb == "rclick") {
             float x = 0, y = 0;
-            std::sscanf(arg.c_str(), "%f,%f", &x, &y);
+            if (!script_at(arg, &x, &y)) std::sscanf(arg.c_str(), "%f,%f", &x, &y);
             e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
             e.button.button = SDL_BUTTON_RIGHT;
             e.button.x = x;
@@ -976,7 +989,8 @@ void App::run_script(const char* script) {
         } else if (verb == "click" || verb == "drag" || verb == "mouse") {
             float x = 0, y = 0;
             int clicks = 1;
-            std::sscanf(arg.c_str(), "%f,%f,%d", &x, &y, &clicks);
+            if (script_at(arg, &x, &y)) std::sscanf(arg.c_str(), "@%*d,%*d,%d", &clicks);
+            else std::sscanf(arg.c_str(), "%f,%f,%d", &x, &y, &clicks);
             // (",alt", ",cmd" (Ctrl off a Mac) or ",shift" at its end: with
             // that held, as long as the event takes.)
             const SDL_Keymod with = arg.ends_with(",alt") ? SDL_KMOD_ALT : arg.ends_with(",cmd") ? kPrimaryMod : arg.ends_with(",shift") ? SDL_KMOD_SHIFT : SDL_KMOD_NONE;
@@ -999,6 +1013,21 @@ void App::run_script(const char* script) {
             if (alt) SDL_SetModState(held);
             script_mouse_x = x;
             script_mouse_y = y;
+        } else if (verb == "clickat") {  // clickat:LINE,COL[,CLICKS], a click on that character (from 1) of the split in front, wherever the frame puts it
+            int line = 1, col = 1, clicks = 1;
+            std::sscanf(arg.c_str(), "%d,%d,%d", &line, &col, &clicks);
+            const Pane& pn = *pane_;
+            const int cw = font_->cell_w(), ch = font_->cell_h();
+            const float px = static_cast<float>(pn.text_x + pad_x_ + (col - 1) * cw + cw / 2) - static_cast<float>(pn.scroll_x);
+            const float py = static_cast<float>(pn.text_y + (line - 1) * ch + ch / 2) - static_cast<float>(pn.scroll_y);
+            e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+            e.button.button = SDL_BUTTON_LEFT;
+            e.button.x = px / density_;
+            e.button.y = py / density_;
+            e.button.clicks = static_cast<Uint8>(clicks);
+            handle(e);
+            script_mouse_x = e.button.x;
+            script_mouse_y = e.button.y;
         } else if (verb == "release") {  // (where the mouse last was, as a real one says)
             e.type = SDL_EVENT_MOUSE_BUTTON_UP;
             e.button.button = SDL_BUTTON_LEFT;
@@ -1359,8 +1388,11 @@ void App::run_script(const char* script) {
             settle_until([&] { return !panel_busy(); }, 10'000);
             sync_panel();
         } else if (verb == "ranwait") {  // what ran on another machine has ended: the tree, the open files and git there asked again (not waited for)
-            if (!ran_due_ns_) std::fprintf(stderr, "ranwait: nothing ended there\n");
+            // (Looked at again already, while an earlier verb let the loop
+            // run on a slow machine, counts as ended.)
+            if (!ran_due_ns_ && ran_looks_ == ran_looks_seen_) std::fprintf(stderr, "ranwait: nothing ended there\n");
             settle_until([&] { return !ran_due_ns_; }, 10'000);  // (the loop's watch_tick, once it is due)
+            ran_looks_seen_ = ran_looks_;
         } else if (verb == "treewait") {
             settle_until([&] { return !panel_busy(); }, 20'000);
             sync_panel();
@@ -1680,9 +1712,10 @@ void App::run_script(const char* script) {
             }
             frame();
             std::fprintf(stderr, "%s\n", pr_dump().c_str());
-        } else if (verb == "panelwdump") {  // the side panel's width as a share of the window's, in hundredths
+        } else if (verb == "panelwdump") {  // the side panel's width as a share of the window's inside the frame's strips, in hundredths
             frame();
-            std::fprintf(stderr, "panel %d%%\n", px_w_ ? panel_px() * 100 / px_w_ : 0);
+            const int room = px_w_ - strip_px() - rstrip_px();
+            std::fprintf(stderr, "panel %d%%\n", room > 0 ? panel_px() * 100 / room : 0);
         } else if (verb == "focusdump") {  // distraction-free or presentation mode: which, the text's size, and what the chrome takes
             frame();
             std::fprintf(stderr, "%s\n", focus_dump().c_str());
@@ -2096,8 +2129,9 @@ void App::run_script(const char* script) {
                 for (const std::string& b : busy_now()) what += (what.empty() ? "" : ", ") + b;
                 std::fprintf(stderr, "settle: still busy: %s\n", what.empty() ? "nothing, but events still coming" : what.c_str());
             }
-        } else if (verb == "buildsettle") {  // the folder looked at for its tasks, as blit does as it starts, and what it found taken
+        } else if (verb == "buildsettle") {  // the folder looked at for its tasks and its targets, as blit does as it starts, and what it found taken
             build_settle();
+            settle_until([&] { return !lab_busy(); }, 10'000);
         } else if (verb == "buildwait") {  // the task run has ended, and the targets being listed are (60 s at most)
             if (!build_wait()) std::fprintf(stderr, "buildwait: still running at its limit (%s)\n", build_wait_left().c_str());
         } else if (verb == "progressdump") {  // the Run button's words and the last run's task row's (an engine's stage, then what it came to)
@@ -2192,6 +2226,27 @@ void App::run_script(const char* script) {
         } else if (verb == "termclick") {  // termclick:TEXT, Cmd+click on that text in a terminal on show
             term_sync();
             if (!term_click_text(arg)) std::fprintf(stderr, "termclick: no \"%s\" on show\n", arg.c_str());
+        } else if (verb == "leader") {  // leader:KEYS, the leader's menu opened and those keys typed into it ("" just opens it); leader:? its keys now, to stderr
+            if (arg == "?") std::fprintf(stderr, "%s\n", leader_dump().c_str());
+            else leader_press(arg == "SPC" ? std::string(" ") : arg);
+        } else if (verb == "leadercheck") {  // the leader's commands the command search does not have
+            const std::string bad = leader_check();
+            std::fprintf(stderr, "%s", bad.empty() ? "leader ok\n" : bad.c_str());
+        } else if (verb == "targets") {  // the targets found in the project, a line each (the one picked starred), to stderr
+            std::fprintf(stderr, "%s", lab_dump().c_str());
+        } else if (verb == "allows") {  // allows:TITLE, whether the project's targets offer that command (yes/no), to stderr
+            std::fprintf(stderr, "%s\n", lab_allows(arg) ? "yes" : "no");
+        } else if (verb == "layoutdump") {  // where the frame's parts are, in window coordinates, a line each
+            std::fprintf(stderr, "%s\n", layout_dump().c_str());
+        } else if (verb == "studiodump") {  // what the toolbar shows, to stderr
+            std::fprintf(stderr, "%s\n", studio_dump().c_str());
+        } else if (verb == "serialdock") {  // serialdock: the Serial button's docked picker shown or hidden; serialdock:? what it shows, to stderr
+            if (arg == "?") std::fprintf(stderr, "%s\n", serial_dock_dump().c_str());
+            else serial_dock_show(!serial_dock_on());
+        } else if (verb == "right") {  // right:outline|history|messages, the right strip's tool window shown or hidden; right:? what it shows, to stderr
+            if (arg == "?") std::fprintf(stderr, "%s\n", right_dump().c_str());
+            else if (arg.starts_with("fold:")) right_fold_named(arg.substr(5));  // right:fold:NAME, that symbol of the outline folded or opened
+            else right_toggle(arg == "outline" ? kRightOutline : arg == "history" ? kRightHistory : kRightMessages);
         } else if (verb == "commands") {  // every command, a line each: its name, a tab, its keys
             for (const PaletteItem& it : palette_items()) std::fprintf(stderr, "%s\t%s\n", it.title.c_str(), it.keys.c_str());
         } else if (verb == "command") {  // command:name runs that command, as the command search would

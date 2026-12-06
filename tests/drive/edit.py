@@ -180,8 +180,8 @@ def test_snippets(t):
     t.check("undo ends it (Tab then puts it in again, not on to its next stop)", snip("key:End;key:Return;text:fn;key:Tab;key:cmd+z;key:Tab"), "x / int name(void) / { /      / } /  @ *2:9-2:5")
     t.write("s.txt", "x\n")
     t.check("a trigger inside a longer word, or for another language: a tab", carets(t, "key:End;key:Return;text:afn;key:Tab", t.path("s.txt"), t.path("snip.lua")), "x / afn  /  @ *2:5")
-    if t.mac:  # (the cells' size is the font's: the Mac's, here)
-        t.check("Alt+click: a caret, gone again; Alt+drag: a column", carets(t, "click:70,50;release;click:70,76,alt;release;click:70,76,alt;release;click:70,63,alt;drag:90,89,alt;release;text:Q"), "fooQ one / fooQo / barQo / endQ /  @ 1:5 2:5 3:5 *4:5")
+    # (Points as rows and columns of the text, @ROW,COL: any font, any frame.)
+    t.check("Alt+click: a caret, gone again; Alt+drag: a column", carets(t, "click:@0,3;release;click:@2,3,1,alt;release;click:@2,3,1,alt;release;click:@1,3,1,alt;drag:@3,6,1,alt;release;text:Q"), "fooQ one / fooQo / barQo / endQ /  @ 1:5 2:5 3:5 *4:5")
 
 
 def test_local_history(t):
@@ -327,7 +327,7 @@ def test_soft_wrap(t):
         got = "rows"
     t.check("gj and gk by rows along the row (the line the same); j by lines", got, "rows")
     row2 = int(re.sub(r".*Col ([0-9]*).*", r"\1", wr(t, "vim:3G;vim:gj;frame;statusdump", md)[-1]))
-    got = ln_col(wr(t, "click:100,100;frame;statusdump", md)[-1])
+    got = ln_col(wr(t, "click:@3,5;frame;statusdump", md)[-1])  # (the second row of line 3)
     if got.startswith("3:") and int(got[2:]) >= row2 - 2:
         got = "row"
     t.check("a click on a wrapped row lands in its line, along that row", got, "row")
