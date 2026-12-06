@@ -270,6 +270,12 @@ struct Config {
     bool search_gitignore = true;            // leave out what .gitignore files say
     bool search_hidden = true;               // show files and folders whose names start with a dot
     bool search_preview = true;              // Go to file and Search in files show the chosen row's file
+    // Vendored and generated code: these globs (a name: any folder or file
+    // so named; with a slash: from the project folder), and files whose
+    // first lines say they were generated. Opened read only (until allowed),
+    // and left out of Search in files on Option+V.
+    std::vector<std::string> vendor_globs = {"third_party/", "third-party/", "3rdparty/", "vendor/", "external/", "extern/", "_deps/"};
+    bool vendor_read_only = true;
 
     // [markdown]
     bool markdown_web_pictures = false;  // the preview fetches pictures on the web (else their alt text shows, as a link)

@@ -666,6 +666,14 @@ struct Parser {
             if (!as_bool(v, key == "search.gitignore" ? &c.search_gitignore : &c.search_hidden)) warn(std::string(key) + " should be true or false");
             return;
         }
+        if (key == "search.vendor") {
+            if (!as_string_array(v, &c.vendor_globs)) warn("search.vendor should be a list like [\"third_party/\", \"*.pb.cc\"]");
+            return;
+        }
+        if (key == "search.vendor_read_only") {
+            if (!as_bool(v, &c.vendor_read_only)) warn(std::string(key) + " should be true or false");
+            return;
+        }
         if (key == "search.preview") {
             if (!as_bool(v, &c.search_preview)) warn(std::string(key) + " should be true or false");
             return;
@@ -1150,6 +1158,8 @@ const Getter kGetters[] = {
     BLIT_GET("search.gitignore", flag(c.search_gitignore)),
     BLIT_GET("search.hidden", flag(c.search_hidden)),
     BLIT_GET("search.preview", flag(c.search_preview)),
+    BLIT_GET("search.vendor", list(c.vendor_globs)),
+    BLIT_GET("search.vendor_read_only", flag(c.vendor_read_only)),
     BLIT_GET("markdown.web_pictures", flag(c.markdown_web_pictures)),
     BLIT_GET("look.rounding", num(c.look_rounding)),
     BLIT_GET("look.shadows", flag(c.look_shadows)),

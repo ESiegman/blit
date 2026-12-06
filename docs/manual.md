@@ -1537,6 +1537,15 @@ when on, and stays on until turned off. With regular expressions on, what a
 match becomes is read by `:s`'s rules: `&` and `\0` the match, `\1` to `\9`
 its groups, `\n` a new line, `\u` and `\U` upper case; without, it is put
 in as it stands. A pattern that is not one says why, in the footer.
+**Option+W** (or `W`) finds whole words only: `count` then finds `count`
+and `count()` but not `counter` or `recount` (a letter, a digit, `_` or a
+letter beyond ASCII on either side is part of a word). With Replace with
+open, **Option+P** (or `Ab` at the right of that field) keeps each match's
+case: a match all in capitals is replaced in capitals, one all in small
+letters in small letters, one with a capital first with a capital first
+(`foo` to `bar` replaces `Foo` with `Bar` and `FOO` with `BAR`); any other
+mix is replaced as typed. Each is in the command search too (**Find: whole
+words on or off**, **Replace: keep each match's case, or not**).
 
 **Cmd+Shift+F**, Search in files, finds text in files: the lines that have
 every word typed on them, in any order, with the file and line number of
@@ -1548,7 +1557,37 @@ are looked for as they stand, not as patterns; small letters match either
 case, and one letter alone is not searched for. Enter opens the file at
 that line with the cursor on the first of the words, and Ctrl-O (or
 Option+Left) comes back. The search runs on several threads and shows what
-it has found so far while it goes on; it stops at 3,000 lines.
+it has found so far while it goes on; it stops at 100,000 lines (the list
+is filled less often once it is long, so the box keeps up).
+
+**Which files.** **Option+G** shows a third field, In files, under what is
+typed (Tab goes round the fields): globs, separated by spaces, that a file
+must match, each with `!` (or `-`) in front for those it must not
+(`*.cpp *.hpp !test/`). A name with no slash matches the file's name or any
+folder's anywhere (`*.py`, `docs`); one with a slash is from the project
+folder (`src/net/*.cpp`); a trailing slash means a folder and all in it
+(`third_party/`). Option+G again goes back to what is typed, and the field
+stays while it has something in it. **Option+S** goes round where to look:
+every file, **the changed files** (those git says are changed, staged or
+new), **the open files** (their text as it is in the tabs, changes not yet
+saved included) and, after the file tree's **Search in this folder** (its
+menu on a folder or a file), that folder. **Option+V** leaves vendored
+code out (`search.vendor`, below) and files that say they were generated
+(`@generated`, `DO NOT EDIT`, `Code generated ... DO NOT EDIT` in their
+first lines). The footer says where it looks ("Changed files in ~/proj,
+vendored code left out"), and the command search has each: **Search in
+files: only some files (globs)**, **in the changed files**, **in the open
+files**, **in every file**, **in a folder…**, **leave vendored code out,
+or not**.
+
+**Vendored and generated code.** A file under one of `search.vendor`'s
+folders (`third_party/`, `vendor/`, `external/`, `_deps/` and the like), or
+one whose first lines say it was generated, opens read only: the status bar
+says "vendored, read only" (or "generated, read only"), and typing in it
+says why and changes nothing. The language server, git and saving work as
+in any file. **Allow editing this vendored file** lets you change it until
+it is closed (again: read only again).
+`blit.opt.search.vendor_read_only = false` opens them as any other file.
 
 Both look under the working directory (the folder the [side
 panel](#side-panel) shows). Files a `.gitignore` leaves out are left out,
@@ -1575,7 +1614,7 @@ that a build straight after sees the whole change. An open file that had
 changes of its own is changed but not saved (they are yours to save),
 and the bottom line names it. It says how it went: "Replaced 37 hits in
 5 files", or "...; main.cpp changed, not saved (it has changes of its
-own)". (When a search has stopped at 3,000 lines, it asks for
+own)". (When a search has stopped at 100,000 lines, it asks for
 a narrower one first.)
 
 **Results as a tab.** **Open Search in files' hits as a tab** (in the
@@ -1630,6 +1669,8 @@ blit.opt.search.ignore = { "*.log", "/dist/" }  -- more to leave out, as in a .g
 blit.opt.search.gitignore = true                -- false: .gitignore files are not heeded
 blit.opt.search.hidden = true                   -- false: names that start with a dot are left out
 blit.opt.search.preview = true                  -- false: no preview of the file chosen
+blit.opt.search.vendor = { "third_party/", "vendor/", "external/", "_deps/" }  -- vendored code: read only, and Option+V leaves it out
+blit.opt.search.vendor_read_only = true         -- false: vendored and generated files open as any other
 ```
 
 ## Scrolling
@@ -8920,7 +8961,7 @@ does not finish and takes all the memory the machine has.
   on another machine is asked of it by the plain text every match must
   have (two letters or more; a pattern without such text is not looked for
   there), and its lines are looked through here, so a match that runs
-  across lines is not found there. Replacing in files stops at the 3,000
+  across lines is not found there. Replacing in files stops at the 100,000
   lines a search keeps, and passes over a file over 8 MB. The count in the
   in-file box ("3 of 12") is left out in a file over 64 MB (8 MB with
   regular expressions on).

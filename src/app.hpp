@@ -259,6 +259,13 @@ struct Doc {
     // what it is called, that it is not to be typed in, and its colours.
     std::string title;
     bool read_only = false;
+    // Vendored or generated code (search.vendor, or its first lines say it
+    // was generated): why ("third_party/", "generated"), and whether the
+    // person has said it may be changed (Allow editing this vendored file). Until
+    // then typing in it is refused, with a word on why.
+    std::string vendored;
+    bool vendor_allowed = false;
+    bool vendor_locked() const { return !vendored.empty() && !vendor_allowed; }
     bool no_numbers = false;  // drawn with no line numbers (the debug console: its lines are not a file's)
     bool loading = false;  // a file on another machine, on its way (read only until it is here: see appremote.cpp)
     bool must_exist = false;  // (and asked for as one that is there, by gf or a click: if it is not, its tab goes)
@@ -998,6 +1005,13 @@ private:
     // (`moved` hears each, from 0), starting on `at`: Enter is `chose`, Esc
     // `cancelled` (appfind.cpp; the theme picker's).
     void find_on_side(std::function<bool(int, bool)> fn);
+    // A list of blit's own: which of its items are headings (not chosen,
+    // left out once something is typed); Option and a key, for the list
+    // (true: it was its); and what of the typed its rows are matched with
+    // (the rest is the list's own: a kind of symbol, "fn:").
+    void find_headings(std::vector<bool> heads);
+    void find_on_alt(std::function<bool(SDL_Keycode)> fn);
+    void find_filter_by(std::function<std::string(const std::string&)> fn);
     // Reference counts and the servers' code lenses after their lines (applsp.cpp).
     void lens_marks(FrameDesc& fd);
     void lens_saved();
@@ -1424,8 +1438,26 @@ private:
     void find_replace_in_files();                // appfind.cpp
     void find_file_step(int by);                 // appfind.cpp
     const Vim::Pattern* find_highlight() const;  // appfind.cpp
-    // The box's toggles: regular expressions (Option+R) and exact case (Option+C).
-    void find_toggle(bool regex);                // appfind.cpp
+    // The box's toggles: regular expressions (Option+R), exact case
+    // (Option+C), whole words (Option+W), the case of each match kept when
+    // replacing (Option+P), and in Search in files vendored code left out
+    // (Option+V).
+    enum : int { kToggleRegex, kToggleCase, kToggleWord, kToggleKeepCase, kToggleVendor };
+    void find_toggle(int which);                 // appfind.cpp
+    // Search in files' scope (every file, the changed ones, the open ones,
+    // a folder: the box opens with it), the next one (Option+S), and its In
+    // files field of globs (Option+G).
+    enum : int { kScopeAll, kScopeChanged, kScopeOpen, kScopeFolder };
+    void find_scope(int scope, const std::string& folder = {});  // appfind.cpp
+    void find_scope_next();                      // appfind.cpp
+    void find_globs();                           // appfind.cpp
+    // Vendored and generated code (appfind.cpp): why a file is that (""
+    // if it is not), noted on a document as it opens, a word on why an edit
+    // is refused (true: it was), and the person's leave to change it.
+    std::string vendor_reason(const std::string& full, std::string_view head) const;
+    void vendor_note(Doc& d);
+    bool vendor_refuse(Doc& d);
+    void vendor_allow();
     std::shared_ptr<Find> find_;
     // Files used lately in the project folder, for Go to file's ranking
     // (frecency): how many times each has come to the front, and when it

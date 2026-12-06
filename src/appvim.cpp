@@ -283,7 +283,10 @@ void App::vim_attach() {
         pane_->cache_rev = ~0ull;
     }
     vim_.buffer_id = d.id;
-    vim_.read_only = d.read_only;
+    vim_.read_only = d.read_only || d.vendor_locked();
+    vim_.read_only_why = d.vendor_locked() ? std::string(d.vendored == "generated" ? "This file says it was generated" : "Vendored code (" + d.vendored + ")") +
+                                                 ": not changed here (\"Allow editing this vendored file\" lets you change it)"
+                                           : std::string();
     const u64 ch = static_cast<u64>(font_->cell_h());
     vim_.view_top = static_cast<u64>(std::max(0.0, pane_->target_y)) / ch;
     vim_.view_rows = static_cast<u32>(std::max(1, visible_rows()));

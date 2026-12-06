@@ -864,17 +864,24 @@ Vim::Pattern Vim::parse_pattern(std::string_view typed, const std::string& last_
     return compiled(typed, o);
 }
 
-Vim::Pattern Vim::make_pattern(std::string_view typed, bool regex, bool exact_case) {
+Vim::Pattern Vim::make_pattern(std::string_view typed, bool regex, bool exact_case, bool whole_word) {
     if (regex) {
         VimRegex::Options o;
         o.ignore_case = !exact_case;
         o.smart_case = true;
+        // (Whole words: the pattern between \< and \>, its groups numbered as typed.)
+        if (whole_word && !typed.empty()) {
+            Pattern p = compiled("\\<\\%(" + std::string(typed) + "\\)\\>", o);
+            if (p.re) p.text = std::string(typed);  // (a pattern: as typed, for what is shown of it)
+            return p;
+        }
         return compiled(typed, o);
     }
     // Capitals typed: they count; none: neither do the text's.
     Pattern p;
     p.text = std::string(typed);
     p.ignore_case = !exact_case && std::none_of(p.text.begin(), p.text.end(), [](char ch) { return ch >= 'A' && ch <= 'Z'; });
+    p.word = whole_word;
     return p;
 }
 
@@ -1105,6 +1112,30 @@ void Vim::replacement(const RegexMatch& m, std::string_view with, bool rules, co
     else regex_expand(with, m, text, out, nl);
 }
 
+void Vim::match_case(std::string_view matched, std::string* made) {
+    u32 upper = 0, lower = 0;
+    char first = 0;
+    for (const char ch : matched) {
+        const bool up = ch >= 'A' && ch <= 'Z', low = ch >= 'a' && ch <= 'z';
+        if ((up || low) && !first) first = ch;
+        upper += up, lower += low;
+    }
+    if (!first) return;
+    auto each = [&](bool to_upper) {
+        for (char& ch : *made)
+            if (to_upper && ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 32);
+            else if (!to_upper && ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch + 32);
+    };
+    if (lower == 0 && upper >= 2) return each(true);
+    if (upper == 0) return each(false);
+    if (first >= 'A' && first <= 'Z')
+        for (char& ch : *made)
+            if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
+                if (ch >= 'a') ch = static_cast<char>(ch - 32);
+                break;
+            }
+}
+
 u64 Vim::replace_all(Editor& ed, const Pattern& p, std::string_view with, bool rules, u64 lo, u64 hi, bool per_line, u64* lines_out, u64* last_out) {
     // The matches are found first, where the text lies, and what each
     // becomes is made while the text is as it was (a group may be before
@@ -1115,14 +1146,20 @@ u64 Vim::replace_all(Editor& ed, const Pattern& p, std::string_view with, bool r
     };
     std::vector<Found> found;
     std::string made;
-    const bool same = !rules || regex_replacement_plain(with);
+    const bool same = (!rules || regex_replacement_plain(with)) && !p.keep_case;
     auto text = [&](u64 a, u64 b) { return ed.buf.text(a, b > a ? b - a : 0); };
     const std::string_view nl = line_break(ed);  // (what \r puts in)
     if (same) replacement(plain_match(0, 0), with, rules, text, &made, nl);
     const u32 runs = overruns(p);
     each_whole(ed.buf, p, lo, hi, per_line, [&](const RegexMatch& m) {
         found.push_back({m.start, m.end, same ? 0 : made.size()});
-        if (!same) replacement(m, with, rules, text, &made, nl);
+        if (!same && !p.keep_case) replacement(m, with, rules, text, &made, nl);
+        if (p.keep_case) {
+            std::string one;
+            replacement(m, with, rules, text, &one, nl);
+            match_case(text(m.start, m.end), &one);
+            made += one;
+        }
         return true;
     });
     if (found.empty() || overruns(p) != runs) return 0;  // (one that gave up part of the way changes nothing)
@@ -1201,7 +1238,14 @@ std::string Vim::replace_text(std::string_view text, const Pattern& p, std::stri
     const std::string_view nl = first_nl != std::string_view::npos && first_nl > 0 && text[first_nl - 1] == '\r' ? "\r\n" : "\n";  // (by its first line, as Editor reads a file's)
     each_whole(text, p, 0, regex_top(text), false, [&](const RegexMatch& m) {
         out.append(text.substr(from, m.start - from));
-        replacement(m, with, rules, part, &out, nl);
+        if (p.keep_case) {
+            std::string one;
+            replacement(m, with, rules, part, &one, nl);
+            match_case(text.substr(m.start, m.end - m.start), &one);
+            out += one;
+        } else {
+            replacement(m, with, rules, part, &out, nl);
+        }
         from = m.end;
         ++n;
         return true;
@@ -1243,7 +1287,7 @@ bool Vim::search(Editor& ed, bool forward, u32 count) {
 
 bool Vim::refuse() {
     if (!read_only) return false;
-    message_ = "E21: Cannot make changes, 'modifiable' is off";
+    message_ = read_only_why.empty() ? std::string("E21: Cannot make changes, 'modifiable' is off") : read_only_why;
     return true;
 }
 

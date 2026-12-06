@@ -737,7 +737,7 @@ def test_context_menus(t):
     t.check(
         "the file tree's menu (Shift+F10): its own items, then a plugin's for a file, with the path",
         run(t, "key:cmd+B;panel;rclick:%d,%d;contextdump;contextpick:Show its size" % tree_row(t, "a.txt")),
-        "menu tree: >New file | New folder | Rename | Move to Trash | Make it the project folder | Go to the parent folder | Choose a folder… | Refresh | Extract to… | - | Show its size ; size a.txt false",
+        "menu tree: >New file | New folder | Rename | Move to Trash | Make it the project folder | Go to the parent folder | Choose a folder… | Refresh | Extract to… | Search in this folder | - | Show its size ; size a.txt false",
     )
     fresh(t)
     demo(t, "blit.menu.context('editor', 'x', { label = 'X', run = function() end })\n")

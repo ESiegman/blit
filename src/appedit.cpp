@@ -24,7 +24,7 @@ void chosen_lines(const Editor& ed, u64 lo, u64 hi, u64* l0, u64* l1) {
 void App::lines_move(int dir) {
     Doc& d = *pane_->doc;
     Editor& ed = d.ed;
-    if (d.read_only) return;
+    if (d.read_only || vendor_refuse(d)) return;
     u64 vlo = 0, vhi = 0;
     const bool vim = vim_selection(&vlo, &vhi);
     const u64 lo = vim ? vlo : ed.sel_min(), hi = vim ? vhi : ed.sel_max();
@@ -66,7 +66,7 @@ void App::lines_move(int dir) {
 void App::lines_copy(int dir) {
     Doc& d = *pane_->doc;
     Editor& ed = d.ed;
-    if (d.read_only) return;
+    if (d.read_only || vendor_refuse(d)) return;
     u64 vlo = 0, vhi = 0;
     const bool vim = vim_selection(&vlo, &vhi);
     const u64 lo = vim ? vlo : ed.sel_min(), hi = vim ? vhi : ed.sel_max();
@@ -135,7 +135,7 @@ bool App::pair_text(const char* text) {
     if (!cfg_.close_pairs || !text[0] || text[1]) return false;
     Doc& d = *pane_->doc;
     Editor& ed = d.ed;
-    if (d.read_only || d.term) return false;
+    if (d.read_only || d.term || d.vendor_locked()) return false;
     const char c = text[0];
     if (pair_doc_ != d.id || pair_rev_ != ed.revision()) pair_closers_.clear();
     const u64 cur = ed.cursor();
@@ -209,7 +209,7 @@ bool App::pair_key(const SDL_KeyboardEvent& k) {
     if (cfg_.modal && vim_.mode() != Vim::kInsert) return false;
     Doc& d = *pane_->doc;
     Editor& ed = d.ed;
-    if (d.read_only || d.term || d.prof || d.image || d.pdf || d.table || d.md || ed.has_selection() || ed.multi()) return false;
+    if (d.read_only || d.vendor_locked() || d.term || d.prof || d.image || d.pdf || d.table || d.md || ed.has_selection() || ed.multi()) return false;
     const u64 cur = ed.cursor();
     if (cur == 0) return false;
     const char prev = char_at(ed, cur - 1), next = char_at(ed, cur);

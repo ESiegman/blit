@@ -44,9 +44,9 @@ constexpr u32 kHeadRows = 2;  // the tab bar and the line under it that names th
 constexpr u64 kAheadNs = 1'000'000'000;  // letters typed ahead in the tree within this of each other make one name
 
 const char* const kMenu[] = {"New file", "New folder", "Rename", "Move to Trash", "Make it the project folder",
-                             "Go to the parent folder", "Choose a folder\xE2\x80\xA6", "Refresh", "Extract to\xE2\x80\xA6"};
-const char* const kMenuKeys[] = {"Cmd+N", "Cmd+Shift+N", "F2", kCtrlShared ? "Delete" : "Cmd+Backspace", "", "Cmd+Up", "", "Cmd+R", ""};
-enum : u32 { kMenuNewFile, kMenuNewFolder, kMenuRename, kMenuTrash, kMenuSetRoot, kMenuParent, kMenuChoose, kMenuRefresh, kMenuExtract, kMenuCount };
+                             "Go to the parent folder", "Choose a folder\xE2\x80\xA6", "Refresh", "Extract to\xE2\x80\xA6", "Search in this folder"};
+const char* const kMenuKeys[] = {"Cmd+N", "Cmd+Shift+N", "F2", kCtrlShared ? "Delete" : "Cmd+Backspace", "", "Cmd+Up", "", "Cmd+R", "", ""};
+enum : u32 { kMenuNewFile, kMenuNewFolder, kMenuRename, kMenuTrash, kMenuSetRoot, kMenuParent, kMenuChoose, kMenuRefresh, kMenuExtract, kMenuSearch, kMenuCount };
 
 constexpr u32 kNoCell = 0;  // the one cell of a box that is all margin (a line)
 constexpr u32 kFieldTone = 1;  // the background of a field typed into (Popup::tones; the Git tab's message)
@@ -1286,6 +1286,9 @@ void App::panel_menu_do(u32 item) {
             }
             break;
         case kMenuExtract: archive_extract_to(target); break;
+        case kMenuSearch:  // (Search in files, in it alone; a file's own folder)
+            if (node && !node->archive) find_scope(kScopeFolder, node->dir ? target : parent_of(target));
+            break;
         case kMenuParent: panel_set_workdir(parent_of(s.tree.root())); break;
         case kMenuChoose: find_open(kFindFolder); break;  // typed, with the folders listed (appfind.cpp)
         case kMenuRefresh: s.tree.refresh(); break;

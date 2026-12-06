@@ -311,6 +311,10 @@ std::vector<Leaf> leader_tree() {
     cmd("sm", "man page\xE2\x80\xA6", "Open a man page\xE2\x80\xA6");
     cmd("sp", "chip pack\xE2\x80\xA6", "Find the pack for this chip\xE2\x80\xA6");
     cmd("st", "hits as a buffer", "Open Search in files' hits as a tab");
+    cmd("si", "in some files (globs)", "Search in files: only some files (globs)");
+    cmd("so", "in open files", "Search in files: in the open files");
+    cmd("sC", "in changed files", "Search in files: in the changed files");
+    cmd("sF", "in a folder\xE2\x80\xA6", "Search in files: in a folder\xE2\x80\xA6");
 
     group("w", "window");
     vim("wv", "split right", "<C-w>v");

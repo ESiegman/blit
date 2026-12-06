@@ -259,8 +259,22 @@ void App::commands_create() {
     for (u32 n = 1; n <= 4; ++n) own("Go to pinned file " + std::to_string(n), {key(static_cast<SDL_Keycode>(SDLK_0 + n), kA)}, [this, n] { pin_go(n - 1); });
     // (Their keys work while a find box is open, and are its own then: Option
     // and a letter types a character everywhere else.)
-    c.push_back({"Find: regular expressions on or off", {key(SDLK_R, kA)}, false, [this] { find_toggle(true); }});
-    c.push_back({"Find: match case on or off", {key(SDLK_C, kA)}, false, [this] { find_toggle(false); }});
+    c.push_back({"Find: regular expressions on or off", {key(SDLK_R, kA)}, false, [this] { find_toggle(kToggleRegex); }});
+    c.push_back({"Find: match case on or off", {key(SDLK_C, kA)}, false, [this] { find_toggle(kToggleCase); }});
+    c.push_back({"Find: whole words on or off", {key(SDLK_W, kA)}, false, [this] { find_toggle(kToggleWord); }});
+    // (These keys only in the box: Option and the letter types a character elsewhere.)
+    own("Replace: keep each match's case, or not", {}, [this] { find_toggle(kToggleKeepCase); });
+    own("Search in files: leave vendored code out, or not", {}, [this] { find_toggle(kToggleVendor); });
+    own("Search in files: only some files (globs)", {}, [this] { find_globs(); });
+    own("Search in files: in the changed files", {}, [this] { find_scope(kScopeChanged); });
+    own("Search in files: in the open files", {}, [this] { find_scope(kScopeOpen); });
+    own("Search in files: in every file", {}, [this] { find_scope(kScopeAll); });
+    own("Search in files: in a folder\xE2\x80\xA6", {}, [this] {
+        const std::string* root = panel_root();
+        find_choose(kFindFolder, "Search in", (root ? *root : default_workdir()) + "/", [this](const std::string& path) {
+            if (!path.empty()) find_scope(kScopeFolder, path);
+        });
+    });
     own("Find the next match", {mac ? key(SDLK_G, kP) : key(SDLK_F3)}, [this] { Commands::find_next(*this, true); });
     own("Find the previous match", {mac ? key(SDLK_G, kP | kS) : key(SDLK_F3, kS)}, [this] { Commands::find_next(*this, false); });
     // (Or of the references found, while their list is the last one made.)
@@ -269,6 +283,7 @@ void App::commands_create() {
     // Results as a tab (appresults.cpp): ] [ Enter and dd there; a search's replace in the hits left; the lines edited in place.
     own("Open Search in files' hits as a tab", {}, [this] { results_open(0); });
     own("Open the references as a tab", {}, [this] { results_open(1); });
+    own("Allow editing this vendored file", {}, [this] { vendor_allow(); });
     own("Open the call hierarchy as a tab", {}, [this] { results_open(2); });
     own("Open the problems as a tab", {}, [this] { results_open(3); });
     own("Replace in the hits left", {}, [this] { results_replace(); });
