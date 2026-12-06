@@ -378,9 +378,12 @@ def test_the_mouse(t):
     # that stretch.
     W = setup(t)
     icarus = W + "/icarus.vcd"
-    lines = run(t, "1600x900", "frame;wavewait;click:370,124;release;wavedump", icarus)
+    # (Points from the split's corner: the frame's toolbar and strip before it.)
+    sp = drive.Layout(run(t, "1600x900", "frame;wavewait;frame;layoutdump", icarus)).splits[0]
+    x, y = sp.x0, sp.y0
+    lines = run(t, "1600x900", "frame;wavewait;click:%d,%d;release;wavedump" % (x + 370, y + 124), icarus)
     t.check("a click on tb.count at 500 ns", J(l for l in lines if l.startswith("icarus") or l.startswith(">")), "icarus.vcd: read, cursor 495 ns, view 0 ps to 2.772 us ;; >  tb.count[7:0] = 2f hex")
-    lines = run(t, "1600x900", "frame;wavewait;click:400,31;drag:450,31;drag:500,31;release;wavedump", icarus)
+    lines = run(t, "1600x900", "frame;wavewait;click:%d,%d;drag:%d,%d;drag:%d,%d;release;wavedump" % (x + 400, y + 31, x + 450, y + 31, x + 500, y + 31), icarus)
     t.check("a drag along the ruler", head1(lines), "icarus.vcd: read, cursor 1.21 us, view 632.5 ns to 1.2375 us")
 
 

@@ -13,6 +13,8 @@ import shutil
 import subprocess
 import sys
 
+import drive
+
 # The terminal's first line: its key back to the file, in the Mac's symbols there.
 DOCK = "\u2303` back to the file" if sys.platform == "darwin" else "Ctrl+` back to the file"
 
@@ -40,6 +42,26 @@ def lines(t, script, size="1200x600", work=True, env=None):
     """Every line a run printed, the test's folder written @ (work: in work/)."""
     pre = "workdir:%s;" % t.path("work") if work else ""
     return [l.replace(t.dir, "@") for l in t.once(pre + script, size=size, env=env)]
+
+
+def origin(t, script="term;frame;termwait:$;frame", size="1200x600", env=None):
+    """Where the split in front starts, in window points: the frame's toolbar
+    and strip come before it, so a test's points are counted from here."""
+    sp = drive.Layout(lines(t, script + ";layoutdump", size=size, env=env)).splits[0]
+    return sp.x0, sp.y0
+
+
+def pts(o, script):
+    """The script's click, drag and mouse points moved by the origin o."""
+    return re.sub(r"\b(click|drag|mouse):(\d+),(\d+)", lambda m: "%s:%d,%d" % (m.group(1), int(m.group(2)) + o[0], int(m.group(3)) + o[1]), script)
+
+
+def pixels(o, script):
+    """The script's pixel points moved by the origin o (two pixels a point,
+    offscreen), and a function that says them as they were written."""
+    moved = re.sub(r"\bpixel:(\d+),(\d+)", lambda m: "pixel:%d,%d" % (int(m.group(1)) + 2 * o[0], int(m.group(2)) + 2 * o[1]), script)
+    back = lambda l: re.sub(r"^pixel (\d+),(\d+)", lambda m: "pixel %d,%d" % (int(m.group(1)) - 2 * o[0], int(m.group(2)) - 2 * o[1]), l)
+    return moved, back
 
 
 def run(t, script):
@@ -98,7 +120,7 @@ def test_a_shell(t):
     t.check("and back from it", got, "the shell's screen as it was")
     t.check(
         "a word chosen with a double click, copied, and pasted after the prompt",
-        run(t, "term;frame;termwait:$;text:echo copy-m''e;key:Return;termwait:copy-me;click:24,52,2;release;key:%s;key:%s;termwait:$ copy-me;termdump" % (k["copy"], k["paste"])),
+        run(t, pts(origin(t), "term;frame;termwait:$;text:echo copy-m''e;key:Return;termwait:copy-me;click:24,52,2;release;key:%s;key:%s;termwait:$ copy-me;termdump" % (k["copy"], k["paste"]))),
         "$ echo copy-m''e|copy-me|$ copy-me @2,9 15x74",
     )
     t.check("the shell ends: its tab goes", run(t, "term;frame;termwait:$;text:exit;key:Return;termend;frame;dump"), ">[untitled*]")
@@ -188,14 +210,15 @@ def test_the_mouse(t):
     setup(t)
     # (What cat shows waited for whole: the last report to its last byte.)
     mouse = "stty -icanon -echo && echo rea''dy && cat -v;key:Return;termwait:ready"
+    o = origin(t)
     t.check(
         "the mouse told as SGR: a press, two drags, the release, the wheel up and down",
-        run(t, r"term;frame;termwait:$;text:printf '\033[?1002h\033[?1006h' && %s;click:100,100;drag:150,100;drag:200,130;release;mouse:300,150;wheel:1;wheel:-1;termwait:^[[<65;38;9M;termdump" % mouse),
+        run(t, pts(o, r"term;frame;termwait:$;text:printf '\033[?1002h\033[?1006h' && %s;click:100,100;drag:150,100;drag:200,130;release;mouse:300,150;wheel:1;wheel:-1;termwait:^[[<65;38;9M;termdump" % mouse)),
         r"$ printf '\033[?1002h\033[?1006h' && stty -icanon -echo && echo rea''dy &&| cat -v|ready|^[[<0;13;5M^[[<32;19;5M^[[<32;25;7M^[[<0;25;7m^[[<64;38;9M^[[<65;38;9M @3,70 15x74",
     )
     t.check(
         "and as X10: a press and a release",
-        run(t, r"term;frame;termwait:$;text:printf '\033[?1000h' && %s;click:100,100;drag:150,100;release;termwait:^[[M#3%%;termdump" % mouse),
+        run(t, pts(o, r"term;frame;termwait:$;text:printf '\033[?1000h' && %s;click:100,100;drag:150,100;release;termwait:^[[M#3%%;termdump" % mouse)),
         r"$ printf '\033[?1000h' && stty -icanon -echo && echo rea''dy && cat -v|ready|^[[M -%^[[M#3% @2,14 15x74",
     )
 
@@ -219,9 +242,11 @@ def test_the_size_in_pixels(t):
 
 
 def runall(t, script):
-    """Every line a run printed joined by " ;; ", a pixel's colour said as red or not."""
+    """Every line a run printed joined by " ;; ", a pixel's colour said as red
+    or not (its point counted from the split's corner)."""
+    script, back = pixels(origin(t), script)
     out = []
-    for l in lines(t, script):
+    for l in map(back, lines(t, script)):
         l = re.sub(r": 255 0 0$", ": red", l)
         out.append(re.sub(r"^(pixel [0-9,]*): [0-9]* [0-9]* [0-9]*$", r"\1: not red", l))
     return " ;; ".join(out)
@@ -687,7 +712,8 @@ def test_the_theme_colours_of_a_terminal(t):
     t.write("ansi.lua", 'blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.themes.mine = { background = "#101010", ansi = %s }\nblit.opt.theme = "mine"\n' % ansi)
     # (What printf printed waited for: its "done" after it, then the prompt.)
     red = "term;frame;termwait:$;text:printf '\\033[41m%60s\\033[0m\\n' '' && echo do''ne;key:Return;termwait:done;termlast:$;frame;pixel:200,90"
-    t.check("a theme's colour 1", t.once("workdir:%s;%s" % (t.path("work"), red), size="1200x600", env={"BLIT_INIT": t.path("ansi.lua")})[-1], "pixel 200,90: 0 255 0")
+    red, back = pixels(origin(t), red)
+    t.check("a theme's colour 1", back(t.once("workdir:%s;%s" % (t.path("work"), red), size="1200x600", env={"BLIT_INIT": t.path("ansi.lua")})[-1]), "pixel 200,90: 0 255 0")
     t.check("without: the colours there were", run(t, red).endswith(": 0 255 0"), False)
     out = t.once("lua:blit.opt.themes.bad = { ansi = { '#000000' } };frame")
     t.check("not 16 of them: said", any("16 terminal colours" in l for l in out), True)

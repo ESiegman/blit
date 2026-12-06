@@ -141,7 +141,7 @@ def test_the_simulators(t):
     t.check("UVM: its id as the code, UVM_INFO and the summary not", got, "W ~/hdl/tb.sv:4 [CFG] no config for x | E ~/hdl/tb.sv:5 [SCBD] mismatch: got 3, expected 4 | E ~/hdl/tb.sv:6 [TIMEOUT] watchdog expired")
     got = run(t, H, "buildrun:make uvm;buildwait;key:F8;frame;statusdump", init=sims)
     got = got[: got.rfind(" LF ")] if " LF " in got else got  # (not the file's language)
-    t.check("F8 goes to them", got, "NORMAL tb.sv | × 2 ▲ 1 Ln 4, Col 1")
+    t.check("F8 goes to them", got, "NORMAL tb.sv | × 2 ▲ 1 Ln 4, Col 1 Spaces: 2")
 
 
 def test_which_a_task_reads_with(t):

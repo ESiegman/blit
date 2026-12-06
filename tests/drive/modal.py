@@ -8,8 +8,6 @@ does when Vim asks it to save, close, split.)
 import os
 import sys
 
-# (The view's rows as the plain frame has them: these count lines from its top.)
-PLAIN = "lua:blit.opt.editor.toolbar = false;"
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.syntax.grammars.systemverilog = { extensions = { \"sv\" } }\n"
 
 
@@ -159,10 +157,10 @@ def test_motions_views_and_comments(t):
     t.check("a search as an operator's motion", run(t, "frame;text:d;text:/;text:wor;key:Return;vimdump"), "NORMAL |  | 1:1 | world")
     t.check("a search in Visual mode moves the end of the selection", run(t, "frame;text:v;text:/;text:wor;key:Return;vimdump"), "VISUAL | -- VISUAL -- | 1:7 | hello world")
     t.check("G keeps the column (here the end of the line), as Neovim does", run(t, "frame;text:$;text:G;vimdump"), "NORMAL |  | 3:9 |     third")
-    t.check("a search's match out of view is shown a third of the way down", run(t, PLAIN + "frame;open:%s/n.txt;text:/;text:line 150;key:Return;rowsdump:1" % d), "rows | line 145")
-    t.check("above the view too", run(t, PLAIN + "frame;open:%s/n.txt;text:G;text:?;text:line 200;key:Return;rowsdump:1" % d), "rows | line 195")
-    t.check("a move that is no jump takes the view only as far as it must", run(t, PLAIN + "frame;open:%s/n.txt;text:3;text:0;text:j;rowsdump:1" % d), "rows | line 14")
-    t.check("editor.scrolloff keeps lines in view past the cursor", run(t, PLAIN + "frame;open:%s/n.txt;lua:blit.opt.editor.scrolloff = 3;text:3;text:0;text:j;rowsdump:1" % d), "rows | line 17")
+    t.check("a search's match out of view is shown a third of the way down", run(t, "frame;open:%s/n.txt;text:/;text:line 150;key:Return;rowsdump:1" % d), "rows | line 145")
+    t.check("above the view too", run(t, "frame;open:%s/n.txt;text:G;text:?;text:line 200;key:Return;rowsdump:1" % d), "rows | line 195")
+    t.check("a move that is no jump takes the view only as far as it must", run(t, "frame;open:%s/n.txt;text:3;text:0;text:j;rowsdump:1" % d), "rows | line 14")
+    t.check("editor.scrolloff keeps lines in view past the cursor", run(t, "frame;open:%s/n.txt;lua:blit.opt.editor.scrolloff = 3;text:3;text:0;text:j;rowsdump:1" % d), "rows | line 17")
     t.check("Backspace goes back onto the line before", run(t, "frame;text:j;key:Backspace;vimdump"), "NORMAL |  | 1:11 | hello world")
     t.check("and Space on to the next (Space is Vim's: the menu is on \\)", run(t, "frame;text:$;text: ;vimdump"), "NORMAL |  | 2:1 | second line")
     t.check("\\ opens the command menu by default", run(t, "frame;text:\\;leader:?")[:3], "\\: ")
