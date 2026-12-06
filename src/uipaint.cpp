@@ -35,7 +35,13 @@ bool exists(const char* path) {
     return SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_FILE;
 }
 
-u64 fnv(const void* p, size_t n, u64 h = 1469598103934665603ull) {
+// A text's key with what else it is drawn with (size, weight, colour) in
+// it: that seed hashed first, a byte at a time. (Taken as FNV's starting
+// value, it collided: "b" and "f", 4 apart, with seeds 4 apart, two sizes
+// or two inks, were one key, and the cache drew the other's letter.)
+u64 fnv(const void* p, size_t n, u64 seed = 0) {
+    u64 h = 1469598103934665603ull;
+    for (int i = 0; i < 8; ++i) h = (h ^ ((seed >> (i * 8)) & 0xFF)) * 1099511628211ull;
     const u8* b = static_cast<const u8*>(p);
     for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
     return h;
