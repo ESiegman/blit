@@ -4,6 +4,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #if !defined(_WIN32)
 #include <fcntl.h>
@@ -42,7 +43,8 @@ void usage() {
         "  --debug-gpu        enable GPU validation (Metal's debug layer, Vulkan's validation layers)\n"
         "  --info             print the settings and font in use, then exit\n"
         "  --grammars         list the tree-sitter grammars blit can install\n"
-        "  --install-grammar NAME[,NAME...]   fetch and build grammars (\"all\" for every one)"
+        "  --install-grammar NAME[,NAME...]   fetch and build grammars (\"all\" for every one)\n"
+        "  --uninstall [--purge]   take out the blit the installer put in (--purge: its settings and data too)"
 #if BLIT_DEV
         "\n"
         "benchmarks and tests (Debug builds only):\n"
@@ -112,6 +114,34 @@ bool start_apart() {
     return true;
 }
 
+// `blit --uninstall`: the installer's script that came with this blit
+// (packaging/install.sh: blit.app's Contents/Resources, or share/blit beside
+// bin/), run with --uninstall and whatever followed (--purge).
+int uninstall(int argc, char** argv) {
+    const std::string self = blit::program_path();
+    const size_t slash = self.find_last_of('/');
+    const std::string dir = slash == std::string::npos ? std::string(".") : self.substr(0, slash);
+#if defined(__APPLE__)
+    std::string script = dir + "/../Resources/install.sh";
+#else
+    std::string script = dir + "/../share/blit/install.sh";
+#endif
+    if (self.empty() || ::access(script.c_str(), R_OK) != 0) {
+        std::fprintf(stderr,
+                     "blit: this blit did not come with its uninstaller (a build of its own, or an AppImage: delete it as it is).\n"
+                     "For a blit the installer put in place:\n"
+                     "  curl -fsSL https://github.com/ESiegman/blit/releases/latest/download/install.sh | sh -s -- --uninstall\n");
+        return 1;
+    }
+    std::string sh = "sh", flag = "--uninstall";
+    std::vector<char*> args = {sh.data(), script.data(), flag.data()};
+    for (int i = 2; i < argc; ++i) args.push_back(argv[i]);
+    args.push_back(nullptr);
+    ::execv("/bin/sh", args.data());
+    std::perror("/bin/sh");
+    return 127;
+}
+
 void bring_front() {
 #if defined(__APPLE__)
     blit_mac_front_bundle(blit::program_path().c_str());
@@ -139,6 +169,9 @@ int main(int argc, char** argv) {
 #endif
     // Run by git bisect run, for benchmark results to decide (appgit.cpp).
     if (argc >= 2 && !std::strcmp(argv[1], "--bisect-bench")) return blit::bench_bisect(argc, argv);
+#if !defined(_WIN32)
+    if (argc >= 2 && !std::strcmp(argv[1], "--uninstall")) return uninstall(argc, argv);
+#endif
 #if !defined(_WIN32)
     // A write to a pipe whose reader has gone (a language server, git, ssh
     // that ended) fails with EPIPE, and never ends blit; from the start, not

@@ -158,9 +158,21 @@ round since the first.
 
 ## Get it
 
+- **The installer**, on an Apple silicon Mac or x86-64 Linux (Arch
+  included):
+
+  ```bash
+  curl -fsSL https://github.com/ESiegman/blit/releases/latest/download/install.sh | sh
+  ```
+
+  blit.app in Applications, or `~/.local/opt/blit` with its menu entry on
+  Linux, and the `blit` command on the PATH. blit then updates itself from
+  each new release, in the background, the new one starting next time;
+  `blit --uninstall` takes it out again (`--purge`: its settings and data
+  too). [The manual](docs/manual.md#getting-it) has the details.
 - **[Releases](https://github.com/ESiegman/blit/releases)**: blit.app for
   Apple silicon Macs, and an AppImage and a tarball for x86-64 Linux.
-  blit.app and the AppImage offer each newer release, and install it.
+  blit.app and the AppImage update themselves too.
 - **Homebrew**: `brew tap ESiegman/blit https://github.com/ESiegman/blit`
   and `brew install --HEAD ESiegman/blit/blit`.
 - **From source**, with GCC 16, CMake and Ninja:

@@ -1,0 +1,430 @@
+#!/bin/sh
+# blit's installer and uninstaller, for macOS (Apple silicon) and Linux
+# (x86-64): the latest release from GitHub (or the one named), its SHA-256
+# checked against the .sha256 published beside it, put where the person
+# alone can write, so that blit can update itself in place later on.
+#
+#   curl -fsSL https://github.com/ESiegman/blit/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/ESiegman/blit/releases/latest/download/install.sh | sh -s -- --uninstall
+#   blit --uninstall          (the copy of this script inside an installed blit)
+#
+# What goes where:
+#
+#   macOS  blit.app in /Applications (or ~/Applications, if /Applications
+#          cannot be written to), and the `blit` command linked to it.
+#   Linux  the release's tarball unpacked as ~/.local/opt/blit (bin, lib and
+#          share kept together), the `blit` command linked to it, and its
+#          entry in the applications menu with its icon
+#          (~/.local/share/applications, ~/.local/share/icons). With
+#          --system (as root): /opt/blit, and /usr/local's bin and share.
+#
+# The `blit` command goes in /usr/local/bin if that can be written to, else
+# ~/.local/bin. Each file put in place is listed in blit's data folder
+# (${XDG_DATA_HOME:-~/.local/share}/blit/installed), which is what the
+# uninstaller takes out and how blit knows that it may update itself.
+#
+# Options:
+#   --version VERSION  that release (v0.3.0, or 0.3.0), not the latest
+#   --dir DIR          macOS: the folder blit.app goes in; Linux: the folder
+#                      that is blit's (its bin, lib and share)
+#   --bin DIR          where the `blit` command is linked
+#   --no-menu          (Linux) no entry in the applications menu, no icon
+#   --system           (Linux, as root) for everyone: /opt/blit, and
+#                      /usr/local's bin and share (blit cannot update itself
+#                      there; run this again for each new release)
+#   --uninstall        take out what an install put in (blit.app or blit's
+#                      folder, the command, the menu entry and its icons)
+#   --purge            with --uninstall: blit's settings, data (grammars,
+#                      local history, plugins) and caches too
+#   -h, --help         this
+#
+# BLIT_RELEASE_JSON names the release's JSON, as GitHub's API gives it (a
+# file:// URL for the tests); BLIT_REPO another repository to install from.
+set -eu
+
+repo=${BLIT_REPO:-ESiegman/blit}
+version=
+dir=
+bin=
+menu=1
+mode=install
+purge=0
+system=0
+
+say() { printf '%s\n' "$*"; }
+warn() { printf 'blit: %s\n' "$*" >&2; }
+die() {
+    printf 'blit: %s\n' "$*" >&2
+    exit 1
+}
+
+usage() { sed -n '/^# Options:/,/^#   -h/p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//' || true; }
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --version) [ $# -ge 2 ] || die "--version needs a value"; version=$2; shift ;;
+    --version=*) version=${1#*=} ;;
+    --dir) [ $# -ge 2 ] || die "--dir needs a value"; dir=$2; shift ;;
+    --dir=*) dir=${1#*=} ;;
+    --bin) [ $# -ge 2 ] || die "--bin needs a value"; bin=$2; shift ;;
+    --bin=*) bin=${1#*=} ;;
+    --no-menu) menu=0 ;;
+    --system) system=1 ;;
+    --uninstall) mode=uninstall ;;
+    --purge) purge=1 ;;
+    -h | --help)
+        say "usage: install.sh [--version VERSION] [--dir DIR] [--bin DIR] [--no-menu] [--system]"
+        say "       install.sh --uninstall [--purge]"
+        usage
+        exit 0
+        ;;
+    *) die "unknown option $1 (--help lists them)" ;;
+    esac
+    shift
+done
+
+[ -n "${HOME:-}" ] || die "HOME is not set"
+os=$(uname -s)
+arch=$(uname -m)
+
+data_dir=${XDG_DATA_HOME:-$HOME/.local/share}/blit
+config_dir=${XDG_CONFIG_HOME:-$HOME/.config}/blit
+if [ "$os" = Darwin ]; then
+    cache_dir=$HOME/Library/Caches/blit
+else
+    cache_dir=${XDG_CACHE_HOME:-$HOME/.cache}/blit
+fi
+manifest=$data_dir/installed
+
+# A path with ~ for the home folder, as it is shown.
+shown() {
+    # shellcheck disable=SC2088 # (the ~ is what is shown)
+    case "$1" in
+    "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;;
+    *) printf '%s' "$1" ;;
+    esac
+}
+
+# The folder a path names, with its links followed (for comparing).
+real_dir() { (cd "$1" 2>/dev/null && pwd -P); }
+
+# Whether a folder can be written to, or would be made where it can.
+writable() {
+    d=$1
+    while [ ! -e "$d" ]; do d=$(dirname "$d"); done
+    [ -d "$d" ] && [ -w "$d" ]
+}
+
+on_path() {
+    case ":${PATH:-}:" in
+    *":$1:"*) return 0 ;;
+    esac
+    return 1
+}
+
+default_bin() {
+    if writable /usr/local/bin && [ -d /usr/local/bin ]; then
+        say /usr/local/bin
+    else
+        say "$HOME/.local/bin"
+    fi
+}
+
+# ---------------------------------------------------------------- uninstall
+
+# A link taken out only if it is one, and to blit's own files.
+unlink_ours() {
+    l=$1
+    want=$2
+    [ -L "$l" ] || return 0
+    to=$(readlink "$l")
+    case "$to" in
+    "$want" | "$want"/*)
+        rm -f "$l"
+        say "removed $(shown "$l")"
+        ;;
+    esac
+}
+
+remove_tree() {
+    [ -e "$1" ] || [ -L "$1" ] || return 0
+    rm -rf "$1"
+    say "removed $(shown "$1")"
+}
+
+uninstall() {
+    found=0
+    if [ -f "$manifest" ]; then
+        found=1
+        home_of=
+        while IFS= read -r line; do
+            case "$line" in
+            app=* | prefix=*) home_of=${line#*=} ;;
+            esac
+        done <"$manifest"
+        while IFS= read -r line; do
+            v=${line#*=}
+            case "$line" in
+            link=*) if [ -n "$home_of" ]; then unlink_ours "$v" "$home_of"; fi ;;
+            file=*) if [ -f "$v" ]; then rm -f "$v" && say "removed $(shown "$v")"; fi ;;
+            esac
+        done <"$manifest"
+        if [ -n "$home_of" ]; then remove_tree "$home_of"; fi
+        rm -f "$manifest"
+    else
+        # (No list: installed by hand from the Releases page, or before the
+        # list was kept. blit where the installer would have put it.)
+        if [ "$os" = Darwin ]; then
+            for app in /Applications/blit.app "$HOME/Applications/blit.app"; do
+                [ -d "$app" ] || continue
+                found=1
+                for l in /usr/local/bin/blit "$HOME/.local/bin/blit"; do unlink_ours "$l" "$app"; done
+                remove_tree "$app"
+            done
+        else
+            for p in "$HOME/.local/opt/blit" /opt/blit; do
+                [ -x "$p/bin/blit" ] || continue
+                found=1
+                for l in /usr/local/bin/blit "$HOME/.local/bin/blit"; do unlink_ours "$l" "$p"; done
+                remove_tree "$p"
+            done
+            for share in "${XDG_DATA_HOME:-$HOME/.local/share}" /usr/local/share; do
+                d=$share/applications/blit.desktop
+                if [ -f "$d" ] && grep -q '/blit/bin/blit' "$d"; then
+                    rm -f "$d" && say "removed $(shown "$d")"
+                    for s in 256 512; do
+                        i=$share/icons/hicolor/${s}x${s}/apps/blit.png
+                        if [ -f "$i" ]; then rm -f "$i" && say "removed $(shown "$i")"; fi
+                    done
+                fi
+            done
+        fi
+    fi
+    if [ "$os" != Darwin ]; then
+        for share in "${XDG_DATA_HOME:-$HOME/.local/share}" /usr/local/share; do
+            if [ -w "$share/applications" ] && command -v update-desktop-database >/dev/null 2>&1; then
+                update-desktop-database -q "$share/applications" 2>/dev/null || true
+            fi
+        done
+    fi
+    if [ "$purge" = 1 ]; then
+        for d in "$config_dir" "$data_dir" "$cache_dir"; do remove_tree "$d"; done
+    fi
+    if [ "$found" = 0 ]; then
+        say "No blit installed by this installer was found."
+    else
+        say "blit is uninstalled."
+        [ "$purge" = 1 ] || say "Its settings ($(shown "$config_dir")) and data ($(shown "$data_dir")) are kept: --purge takes them out too."
+    fi
+    if command -v brew >/dev/null 2>&1 && [ -d "$(brew --prefix 2>/dev/null)/opt/blit" ]; then
+        say "A blit from Homebrew is installed too: brew uninstall blit takes it out."
+    fi
+    if command -v pacman >/dev/null 2>&1 && pacman -Qq blit >/dev/null 2>&1; then
+        say "A blit from pacman is installed too: sudo pacman -R blit takes it out."
+    fi
+}
+
+if [ "$mode" = uninstall ]; then
+    uninstall
+    exit 0
+fi
+
+# ---------------------------------------------------------------- install
+
+case "$os/$arch" in
+Darwin/arm64) kind=mac ;;
+Darwin/*) die "blit's releases are for Apple silicon Macs; on this one, build it from its sources (https://github.com/$repo#get-it)" ;;
+Linux/x86_64 | Linux/amd64) kind=linux ;;
+Linux/*) die "blit's Linux releases are for x86-64; on $arch, build it from its sources (https://github.com/$repo#get-it)" ;;
+*) die "blit's releases are for macOS and Linux, not $os" ;;
+esac
+
+command -v curl >/dev/null 2>&1 || die "curl is needed to fetch blit"
+if command -v sha256sum >/dev/null 2>&1; then
+    sha() { sha256sum "$1" | cut -d' ' -f1; }
+elif command -v shasum >/dev/null 2>&1; then
+    sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
+else
+    die "sha256sum (or shasum) is needed to check what is fetched"
+fi
+if [ "$kind" = linux ] && ! command -v tar >/dev/null 2>&1; then die "tar is needed to unpack blit"; fi
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/blit-install.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' INT TERM
+
+fetch() { curl -fsSL --proto '=https,file' --retry 2 -o "$2" "$1"; }
+
+# The release: its tag, and each file's address.
+if [ -n "${BLIT_RELEASE_JSON:-}" ]; then
+    json_url=$BLIT_RELEASE_JSON
+elif [ -n "$version" ]; then
+    json_url=https://api.github.com/repos/$repo/releases/tags/v${version#v}
+else
+    json_url=https://api.github.com/repos/$repo/releases/latest
+fi
+fetch "$json_url" "$work/release.json" || die "could not ask GitHub for the release ($json_url)"
+# (Each "key": "value" on a line of its own, however the JSON was laid out.)
+# shellcheck disable=SC2020
+tr ',{}' '\n\n\n' <"$work/release.json" >"$work/release.txt"
+tag=$(sed -n 's/^[[:space:]]*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$work/release.txt" | head -1)
+[ -n "$tag" ] || die "the release's answer had no tag_name ($json_url)"
+v=${tag#v}
+case "$kind" in
+mac) asset=blit-$v-macos-arm64.zip ;;
+linux) asset=blit-$v-linux-x86_64.tar.gz ;;
+esac
+url_of() { sed -n 's/^[[:space:]]*"browser_download_url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$work/release.txt" | grep "/$1\$" | head -1; }
+url=$(url_of "$asset")
+sum_url=$(url_of "$asset.sha256")
+[ -n "$url" ] && [ -n "$sum_url" ] || die "blit $v has no $asset (and its .sha256) to install"
+
+say "Fetching blit $v ($asset)..."
+fetch "$url" "$work/$asset" || die "could not fetch $url"
+fetch "$sum_url" "$work/$asset.sha256" || die "could not fetch $sum_url"
+want=$(tr -s ' \t' '  ' <"$work/$asset.sha256" | cut -d' ' -f1 | tr 'A-F' 'a-f' | head -1)
+got=$(sha "$work/$asset")
+[ -n "$want" ] && [ "$got" = "$want" ] || die "$asset came with the wrong SHA-256 (it is $got, the release says $want): nothing installed"
+
+if [ -z "$bin" ]; then
+    if [ "$system" = 1 ]; then bin=/usr/local/bin; else bin=$(default_bin); fi
+fi
+list=$work/installed
+: >"$list"
+
+# What was there put back if the new one cannot go in: NEW becomes DEST.
+swap_in() {
+    new=$1
+    dest=$2
+    old=$dest.blit-old
+    rm -rf "$old"
+    if [ -e "$dest" ]; then mv "$dest" "$old"; fi
+    if ! mv "$new" "$dest"; then
+        if [ -e "$old" ]; then mv "$old" "$dest"; fi
+        die "could not put blit in $(shown "$dest")"
+    fi
+    rm -rf "$old"
+}
+
+link_command() {
+    target=$1
+    mkdir -p "$bin" || die "could not make $(shown "$bin")"
+    l=$bin/blit
+    if [ -e "$l" ] && [ ! -L "$l" ]; then
+        warn "there is a file at $(shown "$l") already: it was left as it is, and no blit command was made"
+        return 0
+    fi
+    rm -f "$l"
+    ln -s "$target" "$l" || die "could not link $(shown "$l")"
+    say "link=$l" >>"$list"
+}
+
+if [ "$kind" = mac ]; then
+    if [ -z "$dir" ]; then
+        if writable /Applications; then dir=/Applications; else dir=$HOME/Applications; fi
+    fi
+    mkdir -p "$dir" || die "could not make $(shown "$dir")"
+    writable "$dir" || die "$(shown "$dir") cannot be written to (--dir names another folder)"
+    command -v ditto >/dev/null 2>&1 || die "ditto is needed to unpack blit.app"
+    fresh=$dir/.blit-install
+    rm -rf "$fresh"
+    mkdir "$fresh"
+    ditto -x -k "$work/$asset" "$fresh" || die "could not unpack $asset"
+    [ -d "$fresh/blit.app" ] || { rm -rf "$fresh"; die "$asset had no blit.app in it"; }
+    # (Fetched by curl it has no quarantine, but a copy that came another way might.)
+    xattr -dr com.apple.quarantine "$fresh/blit.app" 2>/dev/null || true
+    app=$(real_dir "$dir")/blit.app
+    swap_in "$fresh/blit.app" "$app"
+    rm -rf "$fresh"
+    say "app=$app" >>"$list"
+    prog=$app/Contents/MacOS/blit
+    link_command "$prog"
+    # (In Launchpad, Spotlight and "Open With" now, not at the first start.)
+    lsreg=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+    if [ -x "$lsreg" ]; then "$lsreg" -f "$app" >/dev/null 2>&1 || true; fi
+    where=$app
+else
+    if [ -z "$dir" ]; then
+        if [ "$system" = 1 ]; then dir=/opt/blit; else dir=$HOME/.local/opt/blit; fi
+    fi
+    parent=$(dirname "$dir")
+    mkdir -p "$parent" || die "could not make $(shown "$parent")"
+    writable "$parent" || die "$(shown "$parent") cannot be written to (--dir names another folder)"
+    dir=$(real_dir "$parent")/$(basename "$dir")
+    fresh=$dir.blit-new
+    rm -rf "$fresh"
+    mkdir "$fresh"
+    tar -xzf "$work/$asset" -C "$fresh" || die "could not unpack $asset"
+    top=
+    for t in "$fresh"/blit-*; do if [ -x "$t/bin/blit" ]; then top=$t; fi; done
+    [ -n "$top" ] || { rm -rf "$fresh"; die "$asset had no bin/blit in it"; }
+    swap_in "$top" "$dir"
+    rm -rf "$fresh"
+    say "prefix=$dir" >>"$list"
+    prog=$dir/bin/blit
+    link_command "$prog"
+    if [ "$menu" = 1 ]; then
+        if [ "$system" = 1 ]; then share=/usr/local/share; else share=${XDG_DATA_HOME:-$HOME/.local/share}; fi
+        if [ -f "$dir/share/applications/blit.desktop" ]; then
+            mkdir -p "$share/applications"
+            case "$prog" in
+            *[[:space:]]*) exec_line="\"$prog\"" ;;
+            *) exec_line=$prog ;;
+            esac
+            sed "s|^Exec=blit|Exec=$exec_line|" "$dir/share/applications/blit.desktop" >"$share/applications/blit.desktop"
+            say "file=$share/applications/blit.desktop" >>"$list"
+        fi
+        for s in 256 512; do
+            i=$dir/share/icons/hicolor/${s}x${s}/apps/blit.png
+            [ -f "$i" ] || continue
+            mkdir -p "$share/icons/hicolor/${s}x${s}/apps"
+            cp "$i" "$share/icons/hicolor/${s}x${s}/apps/blit.png"
+            say "file=$share/icons/hicolor/${s}x${s}/apps/blit.png" >>"$list"
+        done
+        if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q "$share/applications" 2>/dev/null || true; fi
+        if command -v gtk-update-icon-cache >/dev/null 2>&1; then gtk-update-icon-cache -q -t "$share/icons/hicolor" 2>/dev/null || true; fi
+    fi
+    where=$dir
+fi
+
+mkdir -p "$data_dir"
+mv "$list" "$manifest"
+
+say "blit $v is installed in $(shown "$where")."
+if [ -L "$bin/blit" ]; then
+    if on_path "$bin"; then
+        say "Run it with: blit"
+    else
+        say "$(shown "$bin") is not on your PATH; add it (in ~/.zshrc, ~/.bashrc or the like):"
+        say "  export PATH=\"$bin:\$PATH\""
+    fi
+    first=$(command -v blit 2>/dev/null || true)
+    if [ -n "$first" ] && [ "$first" != "$bin/blit" ] && on_path "$bin"; then
+        say "(Another blit comes first on the PATH: $first)"
+    fi
+fi
+
+# What Linux has to have that blit does not carry.
+if [ "$kind" = linux ]; then
+    missing=
+    if command -v ldd >/dev/null 2>&1; then
+        missing=$(ldd "$prog" 2>/dev/null | sed -n 's/^[[:space:]]*\([^ ]*\) => not found.*/\1/p' | tr '\n' ' ')
+    fi
+    icd=0
+    for d in /usr/share/vulkan/icd.d /etc/vulkan/icd.d /usr/local/share/vulkan/icd.d; do
+        if ls "$d"/*.json >/dev/null 2>&1; then icd=1; fi
+    done
+    if [ -n "$missing" ] || [ "$icd" = 0 ]; then
+        if [ -n "$missing" ]; then warn "these libraries are not installed: $missing"; fi
+        if [ "$icd" = 0 ]; then warn "no Vulkan driver was found (blit draws with Vulkan)"; fi
+        if command -v pacman >/dev/null 2>&1; then
+            warn "on Arch: sudo pacman -S --needed vulkan-icd-loader fontconfig freetype2, and vulkan-radeon, vulkan-intel or nvidia-utils for the GPU"
+        elif command -v apt-get >/dev/null 2>&1; then
+            warn "on Debian or Ubuntu: sudo apt install libvulkan1 mesa-vulkan-drivers libfontconfig1 libfreetype6"
+        elif command -v dnf >/dev/null 2>&1; then
+            warn "on Fedora: sudo dnf install vulkan-loader mesa-vulkan-drivers fontconfig freetype"
+        fi
+    fi
+fi
+say "blit updates itself from GitHub's releases (blit.opt.updates.auto = false in ~/.config/blit/init.lua to be asked first)."
+say "To uninstall: blit --uninstall (--purge takes its settings and data too)."

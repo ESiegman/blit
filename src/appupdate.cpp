@@ -1,16 +1,27 @@
-// Updates: the latest release on GitHub looked for (at the start, once a
-// day, with updates.check; or with "Check for updates"), and, if it is newer
-// than this blit and the user says so, fetched, its SHA-256 checked against
-// the .sha256 published beside it, and put in place of this one: blit.app
-// in its folder (the new one unpacked beside it, then the two swapped), or
-// the AppImage (written beside it, then renamed over it). The new blit is
-// the one that starts next time. A blit installed some other way (the
-// tarball, Homebrew, a build) is only told of it.
+// Updates: the latest release on GitHub looked for (at the start and then
+// hourly, once a day at most, with updates.check; or with "Check for
+// updates"), and, if it is newer than this blit, fetched, its SHA-256
+// checked against the .sha256 published beside it, and put in place of this
+// one: blit.app in its folder (the new one unpacked beside it, then the two
+// swapped), the AppImage (written beside it, then renamed over it), or the
+// folder the installer unpacked the tarball as (packaging/install.sh: the
+// new one unpacked beside it, then the two swapped). The new blit is the
+// one that starts next time. Nothing of it waits on the main thread: curl,
+// the sum and the swap are programs run apart (script_run).
+//
+// A blit put where it was meant to be updated (by the installer, an
+// AppImage, blit.app in an Applications folder) is updated without asking,
+// with updates.auto on (as it is unless turned off); any other blit.app (one
+// built here) is asked about first, at the start with a toast's button
+// rather than a box in the way. A blit installed some other way (Homebrew,
+// a package, a build of the program alone) is only told of it.
 //
 // BLIT_UPDATES_URL names another place to ask (the tests: a file:// one),
-// BLIT_UPDATE_TARGET another blit to replace, and BLIT_UPDATE_VERSION
-// another version for this one.
+// BLIT_UPDATE_TARGET another blit to replace (and one meant to be), and
+// BLIT_UPDATE_VERSION another version for this one.
 #include <SDL3/SDL.h>
+#include <limits.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -22,6 +33,7 @@
 #include "fsio.hpp"
 #include "grammars.hpp"
 #include "json.hpp"
+#include "wake.hpp"
 
 #ifndef BLIT_VERSION
 #define BLIT_VERSION "0.0.0"
@@ -32,6 +44,11 @@ namespace blit {
 namespace {
 
 constexpr i64 kDaySeconds = 24 * 60 * 60;
+constexpr Uint32 kHourMs = 60 * 60 * 1000;
+
+// The version this run has already put in place (it starts next time): not
+// fetched again by the next day's look.
+std::string g_installed;
 
 std::string env(const char* name) {
     const char* v = std::getenv(name);
@@ -100,24 +117,69 @@ std::string running() {
     return own.empty() ? std::string(BLIT_VERSION) : own;
 }
 
-// The blit this one would be replaced as: its blit.app, or its AppImage
-// (empty: installed some other way).
-std::string target() {
-    if (std::string own = env("BLIT_UPDATE_TARGET"); !own.empty()) return own;
-#if defined(__APPLE__)
-    if (const char* base = SDL_GetBasePath()) {
-        const std::string b = base;
-        if (const size_t app = b.find(".app/"); app != std::string::npos) return b.substr(0, app + 4);
+std::string folder_of(const std::string& p) {
+    const size_t s = p.find_last_of('/');
+    return s == std::string::npos ? std::string(".") : s == 0 ? std::string("/") : p.substr(0, s);
+}
+
+bool is_dir(const std::string& p) {
+    struct stat st{};
+    return ::stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+// A path with its links followed (itself if it is not there).
+std::string real(const std::string& p) {
+    char buf[PATH_MAX];
+    return ::realpath(p.c_str(), buf) ? std::string(buf) : p;
+}
+
+// What the installer (packaging/install.sh) listed as KEY ("app", "prefix")
+// in blit's data folder: where it put blit.
+std::string installed(std::string_view key) {
+    std::string text, why;
+    if (!fs_read_whole(grammar_dir() + "/installed", &text, &why, 1 << 16, {})) return {};
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string::npos) nl = text.size();
+        const std::string_view line(text.data() + at, nl - at);
+        if (line.size() > key.size() && line.starts_with(key) && line[key.size()] == '=') return std::string(line.substr(key.size() + 1));
+        at = nl + 1;
     }
     return {};
+}
+
+// The blit this one would be replaced as: its blit.app, its AppImage, or
+// the installer's folder (empty: installed some other way), and whether it
+// was put there to be updated (else it is asked about first).
+struct Target {
+    std::string path;
+    bool meant = false;
+};
+
+Target target() {
+    if (std::string own = env("BLIT_UPDATE_TARGET"); !own.empty()) return {own, true};
+    const char* base = SDL_GetBasePath();
+    const std::string b = base ? base : "";
+#if defined(__APPLE__)
+    const size_t app = b.find(".app/");
+    if (app == std::string::npos) return {};
+    std::string where = b.substr(0, app + 4);
+    if (where.find("/Cellar/") != std::string::npos) return {};  // (Homebrew's: brew updates it)
+    const std::string listed = installed("app");
+    const bool meant = (!listed.empty() && real(where) == real(listed)) || folder_of(where).ends_with("/Applications");
+    return {where, meant};
 #else
-    return env("APPIMAGE");
+    if (std::string image = env("APPIMAGE"); !image.empty()) return {image, true};
+    const std::string prefix = installed("prefix");
+    if (!prefix.empty() && !b.empty() && real(b) == real(prefix + "/bin")) return {prefix, true};
+    return {};
 #endif
 }
 
 // The release's file for it.
 std::string asset_for(const std::string& where, const std::string& version) {
     if (where.ends_with(".app")) return "blit-" + version + "-macos-arm64.zip";
+    if (is_dir(where)) return "blit-" + version + "-linux-x86_64.tar.gz";
     return "blit-" + version + "-x86_64.AppImage";
 }
 
@@ -139,11 +201,6 @@ std::string sum_of(std::string_view s) {
     return out;
 }
 
-std::string folder_of(const std::string& p) {
-    const size_t s = p.find_last_of('/');
-    return s == std::string::npos ? std::string(".") : s == 0 ? std::string("/") : p.substr(0, s);
-}
-
 std::string stamp_path() { return grammar_dir() + "/update-checked"; }
 
 }  // namespace
@@ -151,19 +208,27 @@ std::string stamp_path() { return grammar_dir() + "/update-checked"; }
 std::string App::version() { return BLIT_VERSION; }
 
 // The latest release asked about: by the user (asked: told either way), or
-// at the start (at most once a day, and only with updates.check on).
+// at the start and each hour after (at most once a day, the day counted
+// from the last answer, and only with updates.check on). Returns at once:
+// curl answers on a job of its own.
 void App::update_check(bool asked) {
     if (!asked) {
         if (!cfg_.update_check) return;
 #if BLIT_DEV
         if (env("BLIT_UPDATES_URL").empty()) return;  // (a build of one's own is not replaced by a release)
 #endif
+        // (A blit left open for days looks again: each hour, the stamp says whether a day has passed.)
+        if (!update_timer_)
+            update_timer_ = SDL_AddTimer(
+                kHourMs,
+                [](void*, SDL_TimerID, Uint32 interval) -> Uint32 {
+                    post_wake(Wake::kUpdate);
+                    return interval;
+                },
+                nullptr);
         std::string last;
         std::string why;
         if (fs_read_whole(stamp_path(), &last, &why, 64, {}) && std::time(nullptr) - std::atoll(last.c_str()) < kDaySeconds) return;
-        SDL_CreateDirectory(grammar_dir().c_str());
-        const std::string now = std::to_string(static_cast<long long>(std::time(nullptr)));
-        SDL_SaveFile(stamp_path().c_str(), now.data(), now.size());
     }
     if (update_busy_) {
         if (asked) notify("Already looking for an update");
@@ -176,17 +241,24 @@ void App::update_check(bool asked) {
                    update_busy_ = false;
                    if (code != 0) {
                        if (asked) notify("Could not ask for the latest release: " + said(err, out), 2);
-                       return;
+                       return;  // (no stamp: asked again within the hour, the network back by then)
                    }
                    json::Doc doc;
                    if (!doc.parse(out)) return asked ? notify("The answer about the latest release was not JSON", 2) : void();
+                   const std::string now = std::to_string(static_cast<long long>(std::time(nullptr)));
+                   SDL_SaveFile(stamp_path().c_str(), now.data(), now.size());
                    const std::string tag(doc.root()["tag_name"].str());
                    const std::string version = tag.starts_with('v') ? tag.substr(1) : tag;
                    if (version.empty() || !newer(version, running())) {
                        if (asked) notify("blit " + running() + " is the latest");
                        return;
                    }
-                   const std::string where = target();
+                   if (version == g_installed) {
+                       if (asked) notify("blit " + version + " is installed: it starts next time");
+                       return;
+                   }
+                   const Target t = target();
+                   const std::string& where = t.path;
                    if (where.empty()) return notify("blit " + version + " is out (this one is " + running() + ")");
                    const std::string want = asset_for(where, version);
                    std::string url, sum;
@@ -196,9 +268,21 @@ void App::update_check(bool asked) {
                        if (name == want + ".sha256") sum = std::string(a["browser_download_url"].str());
                    }
                    if (url.empty() || sum.empty()) return notify("blit " + version + " is out, with no " + want + " (and its .sha256) to install", 1);
-                   if (!confirm("blit " + version + " is out (this one is " + running() + "). Install it? It starts next time.", "Install")) return;
-                   update_fetch(version, where, url, sum);
+                   if (t.meant && cfg_.update_auto) return update_fetch(version, where, url, sum);
+                   const std::string question = "blit " + version + " is out (this one is " + running() + ")";
+                   if (asked) {
+                       if (confirm(question + ". Install it? It starts next time.", "Install")) update_fetch(version, where, url, sum);
+                       return;
+                   }
+                   // (At the start, nothing in the way: a toast whose button installs it.)
+                   notify_act(question, 0, "Install", [this, version, where, url, sum] {
+                       if (!update_busy_) update_fetch(version, where, url, sum);
+                   });
                });
+}
+
+void App::update_tick() {
+    if (cfg_.update_check) update_check(false);
 }
 
 // The release's file and its sum fetched (into blit's data folder), the
@@ -235,8 +319,9 @@ void App::update_fetch(const std::string& version, const std::string& where, con
 
 // The checked file put in place of the blit there, by a few lines of sh
 // (rm -rf and mv, which follow no links): blit.app unpacked beside it and
-// the two swapped, the old one put back if the new one cannot go in; an
-// AppImage copied beside it, made a program, and renamed over it.
+// the two swapped, the old one put back if the new one cannot go in; the
+// installer's folder the same, from the tarball; an AppImage copied beside
+// it, made a program, and renamed over it.
 void App::update_install(const std::string& version, const std::string& where, const std::string& file) {
     const std::string folder = folder_of(where);
     if (::access(folder.c_str(), W_OK) != 0) {
@@ -250,13 +335,23 @@ void App::update_install(const std::string& version, const std::string& where, c
         "mv \"$1\" \"$old\" || exit 1; "
         "mv \"$new\" \"$1\" || { mv \"$old\" \"$1\"; exit 1; }; "
         "rm -rf \"$old\" \"$fresh\"";
+    const char* dir_swap =
+        "fresh=\"$1.blit-update\"; old=\"$1.blit-old\"; "
+        "rm -rf \"$fresh\" \"$old\" && mkdir \"$fresh\" && tar -xzf \"$2\" -C \"$fresh\" || exit 1; "
+        "new=''; for d in \"$fresh\"/blit-*; do [ -x \"$d/bin/blit\" ] && new=$d; done; "
+        "[ -n \"$new\" ] || { rm -rf \"$fresh\"; echo 'no blit in it' >&2; exit 1; }; "
+        "mv \"$1\" \"$old\" || exit 1; "
+        "mv \"$new\" \"$1\" || { mv \"$old\" \"$1\"; exit 1; }; "
+        "rm -rf \"$old\" \"$fresh\"";
     const char* file_swap =
         "fresh=\"$(dirname \"$1\")/.blit-update.AppImage\"; "
         "cp \"$2\" \"$fresh\" && chmod 755 \"$fresh\" && mv -f \"$fresh\" \"$1\" || { rm -f \"$fresh\"; exit 1; }";
-    script_run({"/bin/sh", "-c", where.ends_with(".app") ? app_swap : file_swap, "sh", where, file}, folder,
+    const char* swap = where.ends_with(".app") ? app_swap : is_dir(where) ? dir_swap : file_swap;
+    script_run({"/bin/sh", "-c", swap, "sh", where, file}, folder,
                [this, version, file](int code, const std::string& out, const std::string& err) {
                    update_busy_ = false;
                    if (code != 0) return notify("blit " + version + " could not be put in place: " + said(err, out), 2);
+                   g_installed = version;
                    SDL_RemovePath(file.c_str());
                    SDL_RemovePath((file + ".sha256").c_str());
                    notify("blit " + version + " is installed: it starts next time");

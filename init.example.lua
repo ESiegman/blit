@@ -258,7 +258,8 @@
 -- blit.opt.wave.remote_fetch_mb = 512  -- a dump on another machine up to this is fetched in parts and read here; a larger one is not shown
 
 ---------------------------------------------------------------- updates
--- blit.opt.updates.check = true   -- at the start, once a day: a newer release offered (blit.app and the AppImage install it)
+-- blit.opt.updates.check = true   -- at the start, and once a day while open: a newer release looked for on GitHub
+-- blit.opt.updates.auto = true    -- and installed without asking (it starts next time) where the installer, an AppImage or Applications put blit; false: asked first
 
 ---------------------------------------------------------------- keys and scripts
 -- blit.opt.keys.leader = " "          -- what <leader> in a mapping stands for (Space; the command menu does not open on this key)

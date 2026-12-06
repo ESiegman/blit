@@ -499,6 +499,7 @@ App::App() : assist_(std::make_unique<Assist>()) {
 // (Git goes before the documents do, and by then its worker has stopped: no
 // document needs to tell it anything on the way out.)
 App::~App() {
+    if (update_timer_) SDL_RemoveTimer(update_timer_);
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs) d->git = nullptr;
 }

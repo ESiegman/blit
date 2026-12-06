@@ -182,6 +182,30 @@ jobs:
             build-debug/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
+  # The installer and uninstaller (packaging/install.sh) against a release
+  # of stand-ins made by the test, with each shell that may run it: macOS's
+  # sh and bash (3.2), Debian's and Ubuntu's dash, and Arch's bash.
+  # (The release workflow runs the same test on the real files.)
+  installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, shells: 'dash bash', lint: true}
+          - {os: ubuntu-latest, container: 'archlinux:latest', shells: 'sh'}
+          - {os: macos-26, shells: 'sh bash'}
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 10
+    name: installer (${{ matrix.container || matrix.os }})
+    steps:
+      - uses: actions/checkout@v4
+      - name: ShellCheck
+        if: matrix.lint
+        run: shellcheck -s sh packaging/install.sh tests/installer/test.sh
+      - name: Install, update, uninstall
+        run: for s in ${{ matrix.shells }}; do tests/installer/test.sh "$s"; done
+
   # One check for the whole run, as before the tests were split.
   macos:
     needs: [build, test]

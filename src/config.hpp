@@ -216,6 +216,7 @@ struct Config {
     bool lsp_uses = true;            // the other uses of the symbol at the cursor marked, once it has rested
     bool spell = true;               // the words of comments, strings and prose checked, in English (appspell.cpp)
     bool update_check = true;        // the latest release looked for at the start, once a day (appupdate.cpp)
+    bool update_auto = true;         // and a newer one installed without asking, where blit was installed to update itself (appupdate.cpp)
     bool watch = true;               // the working folder watched for what changes on disk (apppanel.cpp)
     bool build_notify = true;        // a task that ends while blit is behind another window says so in a system notification (appbuild.cpp)
     bool term_integration = true;    // a terminal's shell started with blit's shell integration: its prompts and commands marked (shellint.hpp)
