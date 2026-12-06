@@ -971,8 +971,8 @@ bar's items for kinds of target the project has none of are hidden.
 
 **The command menu.** `\` in Normal mode opens a menu of keys grouped by
 what they are for: `f` files, `b` tabs, `g` Git, `c` code, `C` C and C++, `r` run and
-build, `d` debug, `h` hardware, `s` search, `w` windows, `t` terminals and
-more. Each key runs a command or opens a group of further keys, and the
+build, `d` debug, `y` Python, `h` hardware, `s` search, `w` windows, `t`
+terminals and more. Each key runs a command or opens a group of further keys, and the
 menu shows what the next key does, so the keys are learnt by using them;
 `\ :` is the command search. Space stays Vim's: `<leader>` in your
 mappings is Space (`blit.opt.keys.leader`). `blit.opt.editor.leader` sets
@@ -4517,6 +4517,36 @@ after the shell's own files have run, so a PATH they set does not hide
 it. `blit.opt.python.activate = false` leaves terminals as the shell
 makes them.
 
+### The project's packages
+
+These are in the `\` leader's **y** (python) group and the command palette:
+
+- **Show the Python packages** (`\` y p) opens a tab of what the project's
+  Python has installed (`pip list`, or `uv pip list` for a venv without
+  pip), beside the version its lock file pins (`uv.lock`, `poetry.lock`,
+  `pylock.toml`, `requirements.lock`, else `requirements.txt`'s `==`
+  pins): *differs* where they do not agree, `-` where the lock does not
+  have it, and those locked but not installed at the foot. Asked again,
+  it reads them again.
+- **Add the import's package to the project** (`\` y a) adds the package
+  of the `import` or `from` on the line to the project, the project's way:
+  `uv add` for a uv project, `poetry add`, `pixi add --pypi`, else `pip
+  install` into its Python; the name is the distribution's where it is not
+  the module's (`cv2` is `opencv-python`, `yaml` is `PyYAML`, `sklearn` is
+  `scikit-learn`, `PIL` is `pillow`). It runs as a task in the Build tab,
+  and the project's Python is looked for again after it.
+- **Build the Python package** (`\` y b) runs `uv build` for a uv project,
+  else `python -m build`, as a task; when it has built a wheel, **Show what
+  is in the wheel** (`\` y w, also for any `.whl` or `.tar.gz` chosen)
+  opens a tab of its metadata (name, version, dependencies) and each file
+  in it with its size, so a file left out or one put in by mistake shows.
+- **Go to the pytest fixture** (`\` y f) goes to where the fixture named
+  at the cursor (a test's argument, say) is defined: in the file, then in
+  each `conftest.py` from the file's folder up to the project's. pytest's
+  own (`tmp_path`, `monkeypatch`, `capsys`...) are said to be its.
+- **Strip notebook outputs in commits** (`\` y s): see
+  [Notebooks](#notebooks).
+
 ### The Python console
 
 "Open the Python console" starts the [project's
@@ -4551,7 +4581,9 @@ never leaving an empty prompt after a block IPython ran on the first. Lines sent
 wait for it. A Python that never asks for pastes is sent the lines one by
 one after five seconds, without their blank lines.
 
-Neither has a key of its own; map them in init.lua, for example
+The console is `\` y c on the command menu (and the project's Python is
+chosen with `\` y i); sending lines has no key of its own: map it in
+init.lua, for example
 `blit.map("nx", "<leader>r", function() blit.run("Send the lines to the Python console") end)`.
 
 ## Debugging
@@ -4767,6 +4799,14 @@ it, Delete takes it away), and what the program printed.
   foot as it happens. `blit.opt.debug.debuginfod = false` turns it off;
   without servers, gdb is told it is off (it would otherwise ask, and
   nothing can answer it). lldb uses debuginfod by its own settings.
+- **Valgrind.** *Run the program under Valgrind's memcheck* (`\` d V)
+  runs the program the Debug tab would start (else the build's), after
+  building it, under `valgrind --leak-check=full --track-origins=yes`, as
+  a task in the Build tab. Each error it reports (an invalid read, a use
+  of an uninitialised value, a leak) is put in the Problems tab at its
+  stack's first frame in a file of the project's, with the rest of the
+  stack under it. Valgrind runs on Linux; where it is not installed, the
+  task says so.
 - **The disassembly.** *Show the disassembly* opens a tab of the
   instructions around where it stopped, under headings of the source lines
   they are of (the function, the file and line, and its text), the
@@ -7677,6 +7717,15 @@ error's name and message. A cell changed since it ran shows none.
 
 Outputs are saved as Jupyter saves them: a stream's text, and the text,
 SVG and JavaScript in a result's data, as lists of their lines.
+
+`blit.opt.python.strip_outputs = true` saves notebooks without their
+outputs and counts (those of this session's runs stay on show).
+To keep them in the file but out of git, "Strip notebook outputs in
+commits" (`\` y s) sets the repository up to take them out as each
+notebook is committed: by `nbstripout --install` where nbstripout is
+installed, else by a small git filter of blit's (in `.git`, named in
+`.git/info/attributes`, so nothing in the project changes). `git diff`
+then shows only the cells' sources.
 
 ### The notebook's view
 

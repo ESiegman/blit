@@ -531,6 +531,12 @@ void App::commands_create() {
     own("Send the lines to the Python console", {}, [this] { py_send_lines(); });
     own("Choose the project's Python\xE2\x80\xA6", {}, [this] { py_choose(); });
     own("Find the project's Python again", {}, [this] { py_again(true); });
+    own("Show the Python packages", {}, [this] { py_packages(); });
+    own("Add the import's package to the project", {}, [this] { py_add_dependency(); });
+    own("Build the Python package", {}, [this] { py_build_dist(); });
+    own("Show what is in the wheel", {}, [this] { py_wheel_contents(); });
+    own("Go to the pytest fixture", {}, [this] { py_fixture_goto(); });
+    own("Strip notebook outputs in commits", {}, [this] { nb_strip_filter(); });
     own("Open the terminal's lines as text", {}, [this] { term_lines_tab(); });
     own("Follow the file as it grows", {}, [this] { term_follow(); });
     // (Their keys are the terminal's own, there: not the editor's anywhere else.)

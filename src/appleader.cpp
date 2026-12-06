@@ -263,6 +263,16 @@ std::vector<Leaf> leader_tree() {
     cmd("rn", "run cell (# %%)", "Run the cell (# %%)");
     cmd("rN", "run all cells", "Run all the cells");
 
+    group("y", "python");
+    cmd("yp", "packages", "Show the Python packages");
+    cmd("ya", "add import's package", "Add the import's package to the project");
+    cmd("yb", "build wheel", "Build the Python package");
+    cmd("yw", "wheel contents", "Show what is in the wheel");
+    cmd("yf", "pytest fixture", "Go to the pytest fixture");
+    cmd("ys", "strip nb outputs in git", "Strip notebook outputs in commits");
+    cmd("yc", "console", "Open the Python console");
+    cmd("yi", "interpreter\xE2\x80\xA6", "Choose the project's Python\xE2\x80\xA6");
+
     group("d", "debug");
     cmd("dd", "start / continue", "Start or continue debugging");
     cmd("dq", "stop", "Stop debugging");

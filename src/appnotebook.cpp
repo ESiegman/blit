@@ -242,10 +242,19 @@ bool App::nb_new(Doc& d) {
 // outputs (one changed since it ran too, as Jupyter keeps them). The model
 // stays as it is (as the script's cells are now): what was run keeps its
 // keys, and a cell changed since it ran is still said to be.
+// (python.strip_outputs: written without the cells' outputs and counts,
+// which the view keeps showing until the notebook is opened again.)
+static std::vector<NotebookCell> stripped(const std::vector<NotebookCell>& cells) {
+    std::vector<NotebookCell> out = cells;
+    for (NotebookCell& c : out) c.outputs.reset(), c.count = -1;
+    return out;
+}
+
 bool App::nb_save(Doc& d, std::string* err) {
     NotebookTab& nb = *d.nb;
     if (nb.running.key && nb.started) put_running(d, true);  // (all a running cell has given so far)
-    const std::string json = notebook_write(nb.original, d.ed.buf.text(0, d.ed.buf.size()), nb.cells.get());
+    const std::vector<NotebookCell> bare = cfg_.python_strip_outputs && nb.cells ? stripped(*nb.cells) : std::vector<NotebookCell>{};
+    const std::string json = notebook_write(nb.original, d.ed.buf.text(0, d.ed.buf.size()), cfg_.python_strip_outputs && nb.cells ? &bare : nb.cells.get());
     if (!fs_write(d.ed.path, json, err)) return false;
     nb.original = json;
     remodel(d, [](NotebookCell&) {});
@@ -258,7 +267,8 @@ bool App::nb_save(Doc& d, std::string* err) {
 std::string App::nb_json(Doc& d) {
     NotebookTab& nb = *d.nb;
     if (nb.running.key && nb.started) put_running(d, true);
-    nb.original = notebook_write(nb.original, d.ed.buf.text(0, d.ed.buf.size()), nb.cells.get());
+    const std::vector<NotebookCell> bare = cfg_.python_strip_outputs && nb.cells ? stripped(*nb.cells) : std::vector<NotebookCell>{};
+    nb.original = notebook_write(nb.original, d.ed.buf.text(0, d.ed.buf.size()), cfg_.python_strip_outputs && nb.cells ? &bare : nb.cells.get());
     remodel(d, [](NotebookCell&) {});
     return nb.original;
 }
